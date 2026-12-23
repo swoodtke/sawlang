@@ -1,0 +1,14 @@
+// A single quote begins no token, so the refusal says how a character and a
+// string are written. The lexer reports each line's first error.
+// EXPECT: error
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: diagnostics_quote_hints.saw:11:18 Unexpected character (parse-error): a string is written in double quotes, `"x"`; one character is a `Scalar`, `try! Scalar(character: "x")`
+// EXPECT-ERROR-CONTAINS: diagnostics_quote_hints.saw:12:19 Unexpected character (parse-error): a string is written in double quotes, `"\n"`; one character is a `Scalar`
+// EXPECT-ERROR-CONTAINS: diagnostics_quote_hints.saw:13:16
+// EXPECT-ERROR-CONTAINS: a string is written in double quotes, `"many words"`
+
+func main() {
+    let letter = 'x'
+    let newline = '\n'
+    let text = 'many words'
+}

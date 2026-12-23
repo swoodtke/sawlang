@@ -1,0 +1,13 @@
+// Names the did-you-mean programs import: one public, one private, and a type
+// with a private field.
+
+public func visible_total(n: Int) -> Int { n }
+
+func hidden_total(n: Int) -> Int { n }
+
+public struct SealedBox {
+    label: Int
+    private sealed: Int
+}
+
+public func sealed_box() -> SealedBox { SealedBox(label: 1, sealed: hidden_total(2)) }

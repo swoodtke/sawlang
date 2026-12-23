@@ -7,8 +7,9 @@
 // EXPECT: error
 // EXPECT-ERROR-RULE: resolve.parse-refused
 // EXPECT-ERROR-CONTAINS: (syntax.expr.refused-try-route)
-// EXPECT-ERROR-CONTAINS: try_routing_clause_refusals.saw:44:9
-// EXPECT-ERROR-CONTAINS: 2 more refusals follow
+// EXPECT-ERROR-CONTAINS: try_routing_clause_refusals.saw:45:9
+// EXPECT-ERROR-CONTAINS: try_routing_clause_refusals.saw:49:9
+// EXPECT-ERROR-CONTAINS: try_routing_clause_refusals.saw:53:16
 
 struct AllocFail { size: Int }
 extension AllocFail: Printable {

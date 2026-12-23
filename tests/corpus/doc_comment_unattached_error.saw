@@ -6,8 +6,9 @@
 // EXPECT: error
 // EXPECT-ERROR-RULE: resolve.parse-refused
 // EXPECT-ERROR-CONTAINS: (syntax.lex.doc-attach)
-// EXPECT-ERROR-CONTAINS: doc_comment_unattached_error.saw:12:1
-// EXPECT-ERROR-CONTAINS: 2 more refusals follow
+// EXPECT-ERROR-CONTAINS: doc_comment_unattached_error.saw:13:1
+// EXPECT-ERROR-CONTAINS: doc_comment_unattached_error.saw:18:1
+// EXPECT-ERROR-CONTAINS: doc_comment_unattached_error.saw:23:1
 
 /// In front of an import, which carries no documentation.
 import std.time.*

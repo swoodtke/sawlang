@@ -1,0 +1,18 @@
+// A reference parameter handed a value of another type, or one no place
+// holds, is refused with no sigil: adding one would not make it fit.
+// EXPECT: error
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: diagnostics_reference_argument_near_misses.saw:15:10
+// EXPECT-ERROR-CONTAINS: diagnostics_reference_argument_near_misses.saw:16:10
+// EXPECT-ERROR-CONTAINS: diagnostics_reference_argument_near_misses.saw:17:10
+// EXPECT-ERROR-ABSENT: the parameter borrows it
+
+func bump(n: &var Int) { n += 1 }
+
+func main() {
+    var text = "a"
+    var n = 1
+    bump(text)
+    bump(4)
+    bump(n + 1)
+}

@@ -1,0 +1,23 @@
+// The mistakes beside the ones a parse hint names, where what was meant is not
+// certain: each is refused with no hint.
+// EXPECT: error
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: diagnostics_parse_hints_near_misses.saw:19:17
+// EXPECT-ERROR-CONTAINS: diagnostics_parse_hints_near_misses.saw:20:24
+// EXPECT-ERROR-CONTAINS: diagnostics_parse_hints_near_misses.saw:21:19
+// EXPECT-ERROR-CONTAINS: diagnostics_parse_hints_near_misses.saw:23:1
+// EXPECT-ERROR-ABSENT: a negation is written
+// EXPECT-ERROR-ABSENT: does not continue the line before it
+// EXPECT-ERROR-ABSENT: hands a failed call's error
+// EXPECT-ERROR-ABSENT: no exponent form
+// EXPECT-ERROR-ABSENT: a map is written in braces
+
+func fetch() -> Bool { true }
+
+func main() {
+    let n = 1
+    let alone = !
+    let chosen = n > 0 ? 1 : 2
+    let units = 10em
+}
+&& fetch()

@@ -1,0 +1,49 @@
+// An undefined name, or a member a type does not have, with one near
+// neighbour the position could take is refused naming it; two that tie are
+// both named.
+
+import std.data
+import std.task.{yeild_now}
+import names.*
+
+static LIMIT: Int = 4
+
+struct Point { width: Int, height: Int }
+
+extension Point {
+    static func origin() -> Point { Point(width: 0, height: 0) }
+}
+
+enum Color { case Red, case Blue }
+
+trait Named { func label(&self) -> String }
+
+func scale(count: Int) -> Int { cuont * LIMTI }
+
+func show<T: Named>(value: T) {
+    print(vlaue.label())
+    print(value.lable())
+}
+
+func bound<T: Nmaed>(value: T) { }
+
+func types(a: Pont, b: Strng) { }
+
+func main() {
+    println("hello")
+    let color = Colr.Red
+    let bytes = dtaa.Data()
+    let seen = visible_totl(1)
+    let total1 = 1
+    let total2 = 2
+    print(totals)
+    let p = Point(width: 1, height: 2)
+    print(p.widht)
+    print("abc".lenght())
+    var v: Vector<Int> = [1]
+    try! v.pushh(2)
+    let o = Point.orgin()
+    let r = Color.Rde
+    let pair = (alpha: 1, beta: 2)
+    print(pair.alhpa)
+}

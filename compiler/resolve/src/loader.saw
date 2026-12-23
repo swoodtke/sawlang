@@ -5,7 +5,7 @@
 // else.
 
 import sawparse.api.{parse_interface, parse_source}
-import sawparse.diag.{diagnostic_id}
+import sawparse.diag.{diagnostic_id, independent_diagnostics}
 import sawparse.parser.{Parser}
 import sawparse.tree.{tree_problem}
 import sawresolve.collect.{res_is_top_level}
@@ -27,6 +27,9 @@ static RES_SPACE: Int = 32
 static RES_CAPITAL_A: Int = 65
 static RES_CAPITAL_Z: Int = 90
 static RES_CASE_DISTANCE: Int = 32
+
+// The most parse refusals one module reports.
+static RES_MAX_PARSE_REFUSALS: Int = 20
 
 // The text of the file at `path`, or None when it cannot be read as UTF-8.
 public func res_read_file(path: String) -> String? {
@@ -682,41 +685,15 @@ extension ResProgram {
         let parser = if info.interface_only { parse_interface(path, text) } else { parse_source(path, text, false) }
         let refused = if info.interface_only { not res_interface_intact(&parser) } else { parser.diagnostics.len() > 0 }
         if refused {
-            var msg = StringBuilder()
-            var at = 0
             if parser.diagnostics.len() > 0 {
-                let first = parser.diagnostics[0]
-                at = first.start
-                try! msg.append(first.message)
-                try! msg.append(" (")
-                try! msg.append(diagnostic_id(&first))
-                try! msg.append(")")
-                if first.hint.len() > 0 {
-                    try! msg.append(": ")
-                    try! msg.append(first.hint)
-                }
-                try! msg.append("; the parser refuses `")
-                try! msg.append(path)
-                try! msg.append("`, so its declarations are not available")
-                let more = parser.diagnostics.len() - 1
-                if more > 0 {
-                    try! msg.append(", and ")
-                    if more == 1 {
-                        try! msg.append("1 more refusal follows")
-                    } else {
-                        try! msg.append(more.to_string())
-                        try! msg.append(" more refusals follow")
-                    }
-                    try! msg.append(": `sawc parse --check ")
-                    try! msg.append(path)
-                    try! msg.append("` lists them")
-                }
+                self.refuse_unparsed(m, path, &parser)
             } else {
+                var msg = StringBuilder()
                 try! msg.append("the parser refuses `")
                 try! msg.append(path)
                 try! msg.append("`: its interface breaks the arena's invariants")
+                self.refuse_at(m, 0, "resolve.parse-refused", msg.build(), info.interface_only)
             }
-            self.refuse_at(m, at, "resolve.parse-refused", msg.build(), info.interface_only)
             self.current = saved
             return
         }
@@ -735,6 +712,47 @@ extension ResProgram {
         self.derive_header_extensions(m)
         self.collect_module(m)
         self.current = saved
+    }
+
+    // One refusal for each diagnostic of module `m`'s parse that no earlier
+    // one explains (`independent_diagnostics`), up to `RES_MAX_PARSE_REFUSALS`,
+    // the last of them counting the rest. An imported module's first says
+    // what the refusal means to its importers; an interface module, whose
+    // refusal is a note, has that one alone.
+    func refuse_unparsed(&var self, m: Int, path: String, parser: &Parser) {
+        let info = self.modules[m]
+        let shown = independent_diagnostics(&parser.diagnostics, &parser.obscured)
+        let most = if info.interface_only { 1 } else { RES_MAX_PARSE_REFUSALS }
+        var k = 0
+        while k < shown.len() && k < most {
+            let d = parser.diagnostics[shown[k]]
+            var msg = StringBuilder()
+            try! msg.append(d.message)
+            try! msg.append(" (")
+            try! msg.append(diagnostic_id(&d))
+            try! msg.append(")")
+            if d.hint.len() > 0 {
+                try! msg.append(": ")
+                try! msg.append(d.hint)
+            }
+            if k == 0 && info.kind != ResModuleKind.Entry {
+                try! msg.append("; the parser refuses `")
+                try! msg.append(path)
+                try! msg.append("`, so its declarations are not available")
+            }
+            let listed = if shown.len() < most { shown.len() } else { most }
+            let more = parser.diagnostics.len() - listed
+            if k == listed - 1 && more > 0 {
+                try! msg.append("; ")
+                try! msg.append(more.to_string())
+                try! msg.append(if more == 1 { " more refusal follows" } else { " more refusals follow" })
+                try! msg.append(": `sawc parse --check ")
+                try! msg.append(path)
+                try! msg.append("` lists them")
+            }
+            self.refuse_at(m, d.start, "resolve.parse-refused", msg.build(), info.interface_only)
+            k = k + 1
+        }
     }
 
     // A note for each declaration the interface parse of module `m` dropped,

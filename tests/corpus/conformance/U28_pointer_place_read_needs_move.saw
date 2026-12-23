@@ -5,7 +5,6 @@
 // written: codegen lowers `ptr[i]` to a raw load and hands the value on. The
 // source says so, and the refusal's fixit names the spelling rather than
 // sending the author at the pointer binding.
-// XFAIL: SL-1020
 // EXPECT: error
 // EXPECT-ERROR-RULE: transfer.implicit-copy
 // EXPECT-ERROR-CONTAINS: this read transfers ownership — spell it `move slot[0]`

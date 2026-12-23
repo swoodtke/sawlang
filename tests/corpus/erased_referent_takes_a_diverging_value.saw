@@ -1,0 +1,24 @@
+// A `Never` value reaches no slot, so it stands where a new value for the
+// referent of a `&var any Trait` would be refused.
+// EXPECT: panic
+// EXPECT-PANIC-CONTAINS: no shape
+
+trait Shape {
+    func area(&self) -> Int
+}
+
+struct Square { side: Int }
+
+extension Square: Shape {
+    func area(&self) -> Int { self.side * self.side }
+}
+
+func refuse(s: &var any Shape) {
+    print(s.area())
+    s = panic("no shape")
+}
+
+func main() {
+    var square = Square(side: 2)
+    refuse(&var square)
+}

@@ -8,7 +8,7 @@ import sawmir.lower.{mir_lower_program}
 import sawmir.model.{MirDiag}
 import sawmir.program.{MirProgram, mir_program}
 import sawmir.verify.{mir_verify_module}
-import sawresolve.api.{append_res_diag}
+import sawresolve.api.{append_res_diag, res_append_message}
 import sawresolve.layer.{FrontInputs, FrontLayer, FrontLayerKind, front_layer, front_layers}
 import sawresolve.verify.{res_verify_module}
 import sawasserts.layout.{asserts_inputs, asserts_run_layer}
@@ -237,6 +237,6 @@ public func mir_append_diag(out: &var StringBuilder, p: &MirProgram, d: &MirDiag
     try! out.append(":")
     try! out.append(p.tc.res.position_text(d.module, d.start))
     try! out.append("\t")
-    try! out.append(d.message)
+    res_append_message(&var out, &d.message)
     try! out.append("\n")
 }

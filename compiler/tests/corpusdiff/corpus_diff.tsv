@@ -67,7 +67,7 @@ array_length_nonconst_error.saw	pass	judged by its own directives	static.not-con
 array_length_nonint_static_error.saw	pass	judged by its own directives	static.not-constant: array length is not a compile-time constant: the `Bool` static `ENABLED` is not allowed here; a static is a constant here when it is an immutable static of an integer type whose o
 array_length_runtime_local_error.saw	pass	judged by its own directives	static.not-constant: `n` is not a constant, and an array length is a constant expression: it names a binding whose value is known only at run time
 array_literal_move_in.saw	pass	judged by its own directives	-
-array_no_extension_error.saw	pass	judged by its own directives	resolve.parse-refused: a fixed array takes no extension (syntax.decl.refused-array-extension): write a free function instead; the parser refuses `tests/corpus/array_no_extension_error.saw`, so its dec
+array_no_extension_error.saw	pass	judged by its own directives	resolve.parse-refused: a fixed array takes no extension (syntax.decl.refused-array-extension): write a free function instead
 array_nocopy_requires_move.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `[array_nocopy_requires_move.F; 2]`, which is NoCopy, by value: only a Copy type copies silently; write `move a` to take it, or borrow it
 array_string_field.saw	pass	judged by its own directives	-
 array_struct_containment.saw	pass	judged by its own directives	copy.undeclared-policy: `Holder` holds `Holder.files` of type `[array_struct_containment.F; 2]`, which is NoCopy, so it declares its own policy: `extension Holder: NoCopy {}`, or `@synthesize` an Expl
@@ -94,7 +94,7 @@ attr_bad_arity_error.saw	pass	judged by its own directives	resolve.parse-refused
 attr_duplicate_error.saw	pass	judged by its own directives	resolve.parse-refused: this attribute does not stand here, or stands here twice (syntax.rule.attribute-position): `@export` and `@section` go on a function or a static, `@weak` on a function beside `@
 attr_export_on_extension_error.saw	pass	judged by its own directives	resolve.parse-refused: this attribute does not stand here, or stands here twice (syntax.rule.attribute-position): `@export` and `@section` go on a function or a static, `@weak` on a function beside `@
 attr_on_local_error.saw	pass	judged by its own directives	resolve.parse-refused: this attribute does not stand here, or stands here twice (syntax.rule.attribute-position): `@export` and `@section` go on a function or a static, `@weak` on a function beside `@
-attr_on_method_error.saw	pass	judged by its own directives	resolve.parse-refused: a member takes no attribute but `@synthesize(shared)`, `@inline(always)`, `@inline(never)` and `@lint(allow=name)` (parse-error); the parser refuses `tests/corpus/attr_on_method
+attr_on_method_error.saw	pass	judged by its own directives	resolve.parse-refused: a member takes no attribute but `@synthesize(shared)`, `@inline(always)`, `@inline(never)` and `@lint(allow=name)` (parse-error)
 attr_on_struct_error.saw	pass	judged by its own directives	resolve.parse-refused: this attribute does not stand here, or stands here twice (syntax.rule.attribute-position): `@export` and `@section` go on a function or a static, `@weak` on a function beside `@
 attr_synthesize_arg_error.saw	pass	judged by its own directives	resolve.parse-refused: an attribute is `@export`, `@export("name")`, `@section("name")`, `@synthesize`, `@synthesize(shared)`, `@align(n)`, `@weak`, `@inline(always)`, `@inline(never)` or `@lint(allow
 attr_synthesize_on_func_error.saw	pass	judged by its own directives	resolve.parse-refused: this attribute does not stand here, or stands here twice (syntax.rule.attribute-position): `@export` and `@section` go on a function or a static, `@weak` on a function beside `@
@@ -263,7 +263,7 @@ conformance/B06_transitive_extension_invisible.saw	refused	typecheck member.unkn
 conformance/B08_direct_import_extension_visible.saw	pass	judged by its own directives	-
 conformance/B09_user_type_name_vs_private_std_type.saw	pass	judged by its own directives	-
 conformance/B12_prelude_type_name_stays_reserved.saw	pass	judged by its own directives	name.reserved: `Vector` is a prelude name, so it is reserved and cannot be declared again
-conformance/B13_import_is_not_reexport.saw	xfail	XFAIL SL-1020	refusal lacks its expected text: no error contains "`Header` is not part of `wall229`'s surface"
+conformance/B13_import_is_not_reexport.saw	pass	judged by its own directives	import.not-reexported: `Header` is imported by `wall229` but not re-exported, so `Header` is not part of `wall229`'s surface: add `public import` there, or import `wire229` directly
 conformance/B14_public_import_reexports.saw	pass	judged by its own directives	import.unknown-symbol: `wire229` is not defined in `facade229`
 conformance/B20_private_type_in_public_signature_error.saw	pass	judged by its own directives	visibility.signature: field `slot` of `Exposed` is public, but its type names `Hidden`, which is private — a public API needs public types: either widen the type — mark the struct `Hidden` `public` —
 conformance/B21_private_declaration_names_anything.saw	pass	judged by its own directives	-
@@ -524,7 +524,7 @@ conformance/U05_unsafe_return_undeclared.saw	pass	judged by its own directives	u
 conformance/U06_reads_unsafe_field_undeclared.saw	pass	judged by its own directives	unsafe.undeclared: `f` is not declared `unsafe`, but its body names a value of unsafe type (`UnsafePointer<Int>`) at 10:9: write `unsafe` after its parameter list, where every caller can see it
 conformance/U22_derivation_does_not_propagate.saw	pass	judged by its own directives	built
 conformance/U27_unsafe_body_via_safe_trait_call.saw	pass	judged by its own directives	unsafe.undeclared: `S.peek` is not declared `unsafe`, but its body names a value of unsafe type (`UnsafePointer<Int>`) at 12:31: write `unsafe` after its parameter list, where every caller can see it
-conformance/U28_pointer_place_read_needs_move.saw	xfail	XFAIL SL-1020	refusal lacks its expected text: no error contains 'this read transfers ownership — spell it `move slot[0]`'
+conformance/U28_pointer_place_read_needs_move.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `U28_pointer_place_read_needs_move.Res`, which is NoCopy, by value: only a Copy type copies silently; this read transfers ownership — spell it `move
 conformance/U29_pointer_place_move_out.saw	refused	typecheck slice.not-yet	`syntax.expr.move-deref.name` is not in the bootstrap slice yet
 conformance/U30_generic_instantiation_unsafe_signature.saw	xfail	XFAIL SL-1279	accepts a refusal test: its directives expect a refusal
 conformance/U31_funcpointer_zero_capture_coercion.saw	pass	judged by its own directives	-
@@ -656,7 +656,7 @@ conformance/V96_driven_capture_duplicates_once.saw	xfail	XFAIL SL-267	fails its 
 conformance/V97_frame_read_retains_once.saw	pass	judged by its own directives	-
 conformance/V98_driven_generic_judges_each_instance.saw	pass	judged by its own directives	-
 conformance/V99_every_payload_read_retains_once.saw	pass	judged by its own directives	-
-conformance/W02_import_gate_annotation_positions.saw	pass	judged by its own directives	name.not-in-prelude: `Path` is not in the prelude and must be imported: `import std.path.{Path}` selects it
+conformance/W02_import_gate_annotation_positions.saw	pass	judged by its own directives	name.not-in-prelude: `Path` is not in the prelude and must be imported: `import std.path.{Path}` selects it, `import std.path.*` takes the module's whole vocabulary bare, and `import std.path` lets yo
 conformance/W03_import_gate_qualified_annotation.saw	pass	judged by its own directives	-
 conformance/W04_import_gate_bare_import_forms.saw	pass	judged by its own directives	-
 conformance/W06_binop_mixed_width_operands.saw	pass	judged by its own directives	type.mismatch: an operator's operands agree on one type, and these are `Int` and `Int16`; convert one with `as`
@@ -707,7 +707,7 @@ const_generic_basic.saw	pass	judged by its own directives	-
 const_generic_default_and_arith.saw	pass	judged by its own directives	-
 const_generic_enum_and_function.saw	pass	judged by its own directives	-
 const_generic_infer_length.saw	pass	judged by its own directives	-
-const_generic_specialized_extension_unsupported.saw	pass	judged by its own directives	resolve.parse-refused: expected a generic parameter's name (parse-error); the parser refuses `tests/corpus/const_generic_specialized_extension_unsupported.saw`, so its declarations are not available
+const_generic_specialized_extension_unsupported.saw	pass	judged by its own directives	resolve.parse-refused: expected a generic parameter's name (parse-error)
 const_generic_type_for_value_error.saw	pass	judged by its own directives	type.argument-kind: this argument's parameter takes a value, and a type is written
 const_generic_value_for_type_error.saw	pass	judged by its own directives	type.argument-kind: this argument's parameter takes a type, and a value is written
 const_generic_value_full_width.saw	pass	judged by its own directives	-
@@ -919,7 +919,7 @@ coro_wildcard_discards_own_slots.saw	pass	judged by its own directives	-
 crossmodule_embed_annotation_positions.saw	pass	judged by its own directives	-
 crossmodule_embed_type_identity.saw	pass	judged by its own directives	-
 crossmodule_embed_type_name_head.saw	pass	judged by its own directives	-
-d144_bare_ambiguity_error.saw	pass	judged by its own directives	name.ambiguous: ambiguous `Widget`: two imports bind it to different declarations; qualify the use, or import it from a single module
+d144_bare_ambiguity_error.saw	pass	judged by its own directives	name.ambiguous: ambiguous struct `Widget`: defined in both `modules.d144_pub_a` and `modules.d144_pub_b`; qualify the use, or import it from a single module
 d144_docs_module_field.saw	pass	judged by its own directives	built
 d144_private_type_identity.saw	pass	judged by its own directives	-
 d144_public_same_name_alias.saw	pass	judged by its own directives	-
@@ -930,7 +930,7 @@ d249_glob_import_binds_whole_overload_set.saw	pass	judged by its own directives	
 d249_module_twins_qualified.saw	pass	judged by its own directives	-
 d249_own_declaration_beside_bare_std_import_error.saw	pass	judged by its own directives	call.ambiguous: ambiguous call: these candidates take the arguments equally well, so write labels or type arguments that pick one: dump_tasks() [d249_own_declaration_beside_bare_std_import_error]; dum
 d249_own_declaration_wins_over_unimported_std_name.saw	pass	judged by its own directives	-
-d249_prelude_gate_over_a_std_free_function.saw	pass	judged by its own directives	name.not-in-prelude: `dump_tasks` is not in the prelude and must be imported: `import std.task.{dump_tasks}` selects it
+d249_prelude_gate_over_a_std_free_function.saw	pass	judged by its own directives	name.not-in-prelude: `dump_tasks` is not in the prelude and must be imported: `import std.task.{dump_tasks}` selects it, `import std.task.*` takes the module's whole vocabulary bare, and `import std.t
 d249_selective_import_binds_whole_overload_set.saw	pass	judged by its own directives	-
 d249_selective_import_of_one_twin.saw	pass	judged by its own directives	-
 d249_std_json_and_cbor_both_name_encode.saw	pass	judged by its own directives	-
@@ -989,7 +989,7 @@ df151e_optional_element_repeat_error.saw	pass	judged by its own directives	trans
 df151f_tuple_drop_glue.saw	pass	judged by its own directives	-
 df151h_assign_rhs_retain.saw	pass	judged by its own directives	-
 df151i_tuple_copy.saw	pass	judged by its own directives	-
-df151i_tuple_copy_nocopy_error.saw	refused	typecheck member.unknown	`(df151i_tuple_copy_nocopy_error.Res, Int)` is NoCopy, so it has no `copy()`; move it instead
+df151i_tuple_copy_nocopy_error.saw	refused	typecheck member.unknown	`(df151i_tuple_copy_nocopy_error.Res, Int)` is NoCopy, so it has no `copy()`: element 0 of type `df151i_tuple_copy_nocopy_error.Res` is NoCopy; move it instead
 df151i_tuple_transfer_hint_agrees.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `(std.vector.Vector<Int, std.alloc.GlobalAllocator>, Int)`, which is ExplicitCopy, by value: only a Copy type copies silently; write `move t` to take
 df151j_tuple_element_mutate.saw	pass	judged by its own directives	-
 df151j_tuple_element_ref.saw	pass	judged by its own directives	-
@@ -1009,6 +1009,7 @@ df3_generic_no_wrap_error.saw	pass	judged by its own directives	-
 df3_move_nocopy_wrap.saw	pass	judged by its own directives	-
 df3_no_double_wrap.saw	pass	judged by its own directives	-
 df3_overload_exact_wins.saw	pass	judged by its own directives	-
+diagnostics_spellings_compile.saw	pass	judged by its own directives	built
 directory_current_long_path.saw	pass	judged by its own directives	-
 directory_error_surfaced.saw	pass	judged by its own directives	-
 directory_list_names_exact.saw	pass	judged by its own directives	-
@@ -1017,13 +1018,13 @@ discard_forms_release_matrix.saw	pass	judged by its own directives	-
 discard_let_deinit_immediate.saw	pass	judged by its own directives	-
 discard_let_read_error.saw	refused	resolve name.undefined	cannot find `_` in scope
 discard_let_two_same_scope.saw	pass	judged by its own directives	-
-discard_var_error.saw	pass	judged by its own directives	resolve.parse-refused: `_` binds nothing, so there is nothing to mutate (syntax.stmt.refused-var-discard): write `let _ = e`; the parser refuses `tests/corpus/discard_var_error.saw`, so its declaratio
+discard_var_error.saw	pass	judged by its own directives	resolve.parse-refused: `_` binds nothing, so there is nothing to mutate (syntax.stmt.refused-var-discard): write `let _ = e`
 distinct_type_value_access_error.saw	refused	typecheck member.unknown	`distinct_type_value_access_error.MyInt` has no member `value` this module can see
 div_by_zero_modulo.saw	pass	judged by its own directives	-
 div_by_zero_panics.saw	pass	judged by its own directives	-
 doc_comment_attachment.saw	pass	judged by its own directives	-
-doc_comment_module_placement_error.saw	pass	judged by its own directives	resolve.parse-refused: a `//!` comment stands only before the file's first token (syntax.lex.module-doc): make it a `//` comment, or move it to the top; the parser refuses `tests/corpus/doc_comment_mo
-doc_comment_unattached_error.saw	pass	judged by its own directives	resolve.parse-refused: this doc comment documents no declaration (syntax.lex.doc-attach): make it a `//` comment, or move it before a declaration; the parser refuses `tests/corpus/doc_comment_unattach
+doc_comment_module_placement_error.saw	pass	judged by its own directives	resolve.parse-refused: a `//!` comment stands only before the file's first token (syntax.lex.module-doc): make it a `//` comment, or move it to the top
+doc_comment_unattached_error.saw	pass	judged by its own directives	resolve.parse-refused: this doc comment documents no declaration (syntax.lex.doc-attach): make it a `//` comment, or move it before a declaration
 doc_emit_borrows.saw	pass	judged by its own directives	built
 doc_emit_effect.saw	pass	judged by its own directives	built
 doc_emit_json.saw	pass	judged by its own directives	built
@@ -1050,7 +1051,7 @@ enum145_raw_unbacked_cast_error.saw	pass	judged by its own directives	type.cast:
 enum145_raw_wire_struct.saw	refused	typecheck memory.enum	`UnsafeMemory<enum145_raw_wire_struct.SegHeader, Normal>` views `enum145_raw_wire_struct.SegHeader`, which holds an enum: a view reads bytes that no case was built from, so it views no enum, backed or
 enum145_traits.saw	pass	judged by its own directives	-
 enum_arc_struct_payload_match.saw	pass	judged by its own directives	-
-enum_bitwise_value_error.saw	xfail	XFAIL SL-1283	refusal lacks its expected text: no error contains 'an enum is a closed set of tags, not a bit set'
+enum_bitwise_value_error.saw	pass	judged by its own directives	operator.undefined: a bit operator takes integers; a `Bool` takes `&&`, `||` and `not`, and this is `enum_bitwise_value_error.Perm`; an enum is a closed set of tags, not a bit set: write `(a as UInt8)
 enum_extension_overloads.saw	pass	judged by its own directives	-
 enum_field_drop_glue.saw	pass	judged by its own directives	-
 enum_optional_payload_roundtrip.saw	pass	judged by its own directives	-
@@ -1065,7 +1066,7 @@ enum_raw_value_const_expression_needs_constant.saw	pass	judged by its own direct
 enum_raw_value_const_expression_out_of_range.saw	pass	judged by its own directives	constant.shift-range: constant expression shifts a value of type `UInt8` by a count outside its width
 enum_raw_value_takes_const_expression.saw	pass	judged by its own directives	-
 enum_ref_payload_escape.saw	pass	judged by its own directives	type.reference-position: an enum payload may not name a reference: `&Int` is one, and references are parameters only: a reference borrows storage for the duration of one call and may not escape it; us
-enum_variant_through_field_receiver_error.saw	refused	typecheck member.unknown	`enum_variant_through_field_receiver_error.Color` has no method `Custom` this module can see
+enum_variant_through_field_receiver_error.saw	refused	typecheck member.unknown	`Custom` is a variant of enum `Color` and cannot be constructed through a value: construct it on the type: `Color.Custom(...)`
 enums_associated.saw	pass	judged by its own directives	-
 enums_edge_cases.saw	pass	judged by its own directives	-
 enums_equality.saw	pass	judged by its own directives	-
@@ -1099,6 +1100,7 @@ erased_downcast_use_after_take_error.saw	refused	typecheck slice.not-yet	downcas
 erased_error_across_suspension.saw	pass	judged by its own directives	-
 erased_error_spawned_container_result.saw	refused	typecheck slice.not-yet	downcasting an erased box with `is` or `take` is not in the bootstrap slice yet
 erased_error_spawned_task.saw	pass	judged by its own directives	-
+erased_referent_takes_a_diverging_value.saw	pass	judged by its own directives	-
 erased_result_catch.saw	pass	judged by its own directives	-
 erased_result_return.saw	pass	judged by its own directives	-
 erased_result_try.saw	pass	judged by its own directives	-
@@ -1107,7 +1109,7 @@ error_split_conformance.saw	pass	judged by its own directives	-
 errors/align_above_cap.saw	pass	judged by its own directives	constant.align: `@align` on the local `body` is `8192`, above the largest alignment Saw will request (`4096`): `4096` is one page on every target Saw builds for, and a stack slot or an ordinary global
 errors/align_non_constant.saw	pass	judged by its own directives	static.not-constant: `width` is not a constant, and an `@align` argument is a constant expression: it names a binding whose value is known only at run time
 errors/align_on_function.saw	pass	judged by its own directives	resolve.parse-refused: this attribute does not stand here, or stands here twice (syntax.rule.attribute-position): `@export` and `@section` go on a function or a static, `@weak` on a function beside `@
-errors/align_on_struct_field.saw	pass	judged by its own directives	resolve.parse-refused: this declaration takes no attribute but `@lint` (syntax.rule.attribute-position): delete the attribute, or put `@lint(allow=name)` here; the parser refuses `tests/corpus/errors/
+errors/align_on_struct_field.saw	pass	judged by its own directives	resolve.parse-refused: this declaration takes no attribute but `@lint` (syntax.rule.attribute-position): delete the attribute, or put `@lint(allow=name)` here
 errors/alloc_try_twins_are_retired.saw	refused	typecheck member.unknown	`std.vector.Vector<Int, std.alloc.GlobalAllocator>` has no method `try_push` this module can see
 errors/alloc_type_distinct.saw	pass	judged by its own directives	type.mismatch: expected `std.vector.Vector<Int, std.alloc.GlobalAllocator>`, the type of the parameter, and found `std.vector.Vector<Int, alloc_type_distinct.LoudAlloc>`
 errors/any_associated_type.saw	pass	judged by its own directives	erasure.not-object-safe: cannot form `any any_associated_type.Producer`: `Producer` has the associated type `Producer.Item`, which an erased value cannot name; a trait that is not object-safe is a gen
@@ -1162,8 +1164,8 @@ errors/capture_assign_non_escaping.saw	pass	judged by its own directives	mutabil
 errors/capture_borrow_escaping_let.saw	pass	judged by its own directives	capture.escaping-borrow: an escaping closure cannot capture `sum` by borrow, and a borrow may not outlive the frame it points into: pass the closure straight to a parameter that does not escape, or ca
 errors/capture_borrowing_struct_escaping.saw	pass	judged by its own directives	capture.escaping-borrow: an escaping closure cannot capture `w`: it holds the borrowing struct `capture_borrowing_struct_escaping.View`, which is a value only inside the borrow window that lent it, an
 errors/capture_exclusivity_receiver.saw	pass	judged by its own directives	loan.closure-carrier: `b` is borrowed here while the closure capture at 23:12 holds `b` exclusively until the closure's last call; the closure carries the borrow from its creation to its last call
-errors/capture_self_move_requires_borrow_sigil.saw	pass	judged by its own directives	resolve.parse-refused: `self` is captured only by borrowing it (syntax.expr.refused-capture-self): write `[&self]` or `[&var self]`; the parser refuses `tests/corpus/errors/capture_self_move_requires_
-errors/capture_self_requires_borrow_sigil.saw	pass	judged by its own directives	resolve.parse-refused: `self` is captured only by borrowing it (syntax.expr.refused-capture-self): write `[&self]` or `[&var self]`; the parser refuses `tests/corpus/errors/capture_self_requires_borro
+errors/capture_self_move_requires_borrow_sigil.saw	pass	judged by its own directives	resolve.parse-refused: `self` is captured only by borrowing it (syntax.expr.refused-capture-self): write `[&self]` or `[&var self]`
+errors/capture_self_requires_borrow_sigil.saw	pass	judged by its own directives	resolve.parse-refused: `self` is captured only by borrowing it (syntax.expr.refused-capture-self): write `[&self]` or `[&var self]`
 errors/cast170_const_out_of_range.saw	pass	judged by its own directives	constant.cast-range: `1000` is not representable as `UInt8`, so this cast would always panic; `UInt8` holds 0 through 255; write `UInt8.from(truncating: ...)` to keep the low bits, or `UInt8.from(...)
 errors/cast170_from_bad_label.saw	pass	judged by its own directives	call.label: an integer's `from` takes an unlabeled argument, or `truncating:`
 errors/channel_not_send.saw	pass	judged by its own directives	type.bound: `channel_not_send.Handle` does not satisfy `Send`, the bound on `T` of `Channel`
@@ -1175,18 +1177,18 @@ errors/const_builtin_aggregate_length_error.saw	pass	judged by its own directive
 errors/const_operand_does_not_fit_error.saw	pass	judged by its own directives	constant.shift-range: constant expression shifts a value of type `UInt8` by a count outside its width
 errors/const_static_leaf_names_mutable_error.saw	pass	judged by its own directives	static.not-constant: `LIVE` is not a constant, and a static's initializer is a constant expression: it names an `unsafe static var`, whose value belongs to the running program; state that has to be co
 errors/constructor_inference_bound_violated.saw	pass	judged by its own directives	type.bound: `constructor_inference_bound_violated.Res` does not satisfy `Copy`, the bound on `T` of `NeedsCopy`
-errors/constructor_inference_slot_conflicts_with_argument.saw	xfail	XFAIL SL-1020	refusal lacks its expected text: no error contains 'cannot infer type argument `T` for struct `Wrap`'
+errors/constructor_inference_slot_conflicts_with_argument.saw	pass	judged by its own directives	type.mismatch: expected `Int`, the type of the field, and found `String`; cannot infer type argument `T` for struct `Wrap`: it is required to be both `Int` and `String`, by the declared type and by th
 errors/constructor_inference_underdetermined.saw	pass	judged by its own directives	infer.failed: cannot infer type argument `T` of `Vector`: nothing in the call determines it; write it, as `<T = ...>` does for a type
-errors/consumes_beside_borrows.saw	xfail	XFAIL SL-1020	refusal lacks its expected text: no error contains '`consumes` and `borrows` are mutually exclusive'
+errors/consumes_beside_borrows.saw	pass	judged by its own directives	consumes.borrows: `consumes` and `borrows` are mutually exclusive: a `borrows` method lends storage its receiver keeps, and a `consumes` method ends the receiver
 errors/consumes_conformance_method.saw	pass	judged by its own directives	conformance.signature: `Builder.finish` does not meet `Ender.finish`, as `Builder` conforms to `Ender` needs: a requirement is never met by a `consumes` method
 errors/consumes_field_move_in_a_loop.saw	pass	judged by its own directives	consumes.some-paths: a `consumes` body leaves `self.a` moved out on some paths to a return and not on others; move it on every path or on none, or assign it again where it stays out, since the receive
 errors/consumes_field_move_outside_a_consuming_body.saw	pass	judged by its own directives	consumes.move-self: `move` out of `self` is legal only in a `consumes` method, whose receiver ends with the call: declare the method `consumes`, or take the value with `take()` or `swap_out`
-errors/consumes_free_function.saw	xfail	XFAIL SL-1285	refusal lacks its expected text: no error contains 'declare the parameter by value and `move` at the call site'
-errors/consumes_function_type.saw	pass	judged by its own directives	resolve.parse-refused: `consumes` ends a method's receiver, and a function type has none (syntax.type.refused-func-consumes): call the method; the parser refuses `tests/corpus/errors/consumes_function
-errors/consumes_needs_a_receiver.saw	pass	judged by its own directives	resolve.parse-refused: `consumes` stands only on a method whose receiver is `&var self` (syntax.rule.effect-slot): declare the function as a method whose receiver is `&var self`; the parser refuses `t
-errors/consumes_needs_var_self.saw	pass	judged by its own directives	resolve.parse-refused: `consumes` stands only on a method whose receiver is `&var self` (syntax.rule.effect-slot): declare the function as a method whose receiver is `&var self`; the parser refuses `t
+errors/consumes_free_function.saw	pass	judged by its own directives	resolve.parse-refused: `consumes` stands only on a method whose receiver is `&var self` (syntax.rule.effect-slot): declare the parameter by value and `move` at the call site
+errors/consumes_function_type.saw	pass	judged by its own directives	resolve.parse-refused: `consumes` ends a method's receiver, and a function type has none (syntax.type.refused-func-consumes): call the method
+errors/consumes_needs_a_receiver.saw	pass	judged by its own directives	resolve.parse-refused: `consumes` stands only on a method whose receiver is `&var self` (syntax.rule.effect-slot): declare the function as a method whose receiver is `&var self`
+errors/consumes_needs_var_self.saw	pass	judged by its own directives	resolve.parse-refused: `consumes` stands only on a method whose receiver is `&var self` (syntax.rule.effect-slot): declare the function as a method whose receiver is `&var self`
 errors/consumes_receiver_through_a_field_or_place.saw	pass	judged by its own directives	transfer.partial-move: cannot move out of field `b` of `h`: a `move` takes a whole binding, and taking a part would leave its owner half-owned; move the whole value, or keep the part in a binding of i
-errors/consumes_trait_requirement.saw	pass	judged by its own directives	resolve.parse-refused: a trait requirement is never `consumes` (syntax.rule.requirement-borrows): declare the consuming method in an extension; the parser refuses `tests/corpus/errors/consumes_trait_r
+errors/consumes_trait_requirement.saw	pass	judged by its own directives	resolve.parse-refused: a trait requirement is never `consumes` (syntax.rule.requirement-borrows): declare the consuming method in an extension
 errors/copy_bound_missing.saw	pass	judged by its own directives	type.bound: `T` has no `copy()`: no bound makes it `ExplicitCopy`; declare `T: ExplicitCopy`, or `Copy`
 errors/copy_policy_hook_suspends_in_sync_fn.saw	pass	judged by its own directives	effect.sync: `silent` is declared `sync`, and a copy of `copy_policy_hook_suspends_in_sync_fn.Heavy` happens here, and `Heavy.copy()` suspends
 errors/coro_assign_rhs_move_beside_early_exit.saw	pass	judged by its own directives	-
@@ -1215,6 +1217,28 @@ errors/deinit_suspend.saw	pass	judged by its own directives	effect.sync: `Resour
 errors/df151j_tuple_element_exclusivity.saw	pass	judged by its own directives	loan.read-while-exclusive: `t.0` is borrowed here while the argument at 21:22 holds `t.0` exclusively for its call; an exclusive borrow admits no other access while it is live
 errors/df151j_tuple_let_root.saw	pass	judged by its own directives	mutability.immutable: this exclusive borrow of `t.0` would let it be written, and `t` is a `let` binding, which is never written: every binding is initialized where it is declared, so only a `var` tak
 errors/df151j_tuple_let_root_assign.saw	pass	judged by its own directives	mutability.immutable: this assignment writes `t.0`, and `t` is a `let` binding, which is never written: every binding is initialized where it is declared, so only a `var` takes a new value
+errors/diagnostics_brace_too_many.saw	pass	judged by its own directives	resolve.parse-refused: expected `{` to open the body (parse-error)
+errors/diagnostics_collection_literals.saw	pass	judged by its own directives	type.mismatch: expected `std.set.Set<Int, std.alloc.GlobalAllocator>`, the type of the annotated binding, and found `() sendable -> Int`; `{4}` is a closure, and a set of one value is `try! Set.of(4)`
+errors/diagnostics_collection_literals_near_misses.saw	pass	judged by its own directives	type.mismatch: expected `std.set.Set<Int, std.alloc.GlobalAllocator>`, the type of the annotated binding, and found `() sendable -> String`
+errors/diagnostics_every_parse_error.saw	pass	judged by its own directives	resolve.parse-refused: expected an expression (parse-error)
+errors/diagnostics_first_of_a_run.saw	pass	judged by its own directives	resolve.parse-refused: a method that is not `static` takes a receiver (syntax.rule.receiver-and-static)
+errors/diagnostics_innermost_bracket.saw	pass	judged by its own directives	resolve.parse-refused: this bracket is never closed (syntax.lex.unclosed-bracket); 4 more refusals follow: `sawc parse --check tests/corpus/errors/diagnostics_innermost_bracket.saw` lists them
+errors/diagnostics_interpolation_quote.saw	pass	judged by its own directives	resolve.parse-refused: Unexpected character (parse-error): a quote inside an interpolation is written with no `\`
+errors/diagnostics_lexical_errors.saw	pass	judged by its own directives	resolve.parse-refused: Unexpected character (parse-error)
+errors/diagnostics_lexical_errors_after_a_lost_quote.saw	pass	judged by its own directives	resolve.parse-refused: Unexpected character (parse-error); 3 more refusals follow: `sawc parse --check tests/corpus/errors/diagnostics_lexical_errors_after_a_lost_quote.saw` lists them
+errors/diagnostics_method_chain_line.saw	pass	judged by its own directives	name.unknown-case: no enum declares a case named `trim`; a line that starts with `.` does not continue the line before it: a method chain goes on to another line only inside parentheses (1 more line o
+errors/diagnostics_method_chain_line_after_dots.saw	pass	judged by its own directives	name.unknown-case: no enum declares a case named `Blu`
+errors/diagnostics_method_chain_line_near_misses.saw	pass	judged by its own directives	name.unknown-case: no enum declares a case named `Nroth`
+errors/diagnostics_parse_error_limit.saw	pass	judged by its own directives	resolve.parse-refused: a `;` joins two statements on one line; it does not end one (syntax.rule.statement-separator): put the next statement after the `;`, or drop the `;`
+errors/diagnostics_parse_hints.saw	pass	judged by its own directives	resolve.parse-refused: expected an expression (parse-error): a negation is written `not`, as in `not ready`
+errors/diagnostics_parse_hints_near_misses.saw	pass	judged by its own directives	resolve.parse-refused: expected an expression (parse-error)
+errors/diagnostics_quote_hints.saw	pass	judged by its own directives	resolve.parse-refused: Unexpected character (parse-error): a string is written in double quotes, `"x"`; one character is a `Scalar`, `try! Scalar(character: "x")`
+errors/diagnostics_quote_hints_near_misses.saw	pass	judged by its own directives	resolve.parse-refused: Unexpected character (parse-error)
+errors/diagnostics_reference_argument.saw	pass	judged by its own directives	type.mismatch: expected `&var Int`, the type of the parameter, and found `Int`; the parameter borrows it to write it: write `&var n`
+errors/diagnostics_reference_argument_near_misses.saw	pass	judged by its own directives	type.mismatch: expected `&var Int`, the type of the parameter, and found `String`
+errors/diagnostics_text_joined.saw	pass	judged by its own directives	operator.undefined: an arithmetic operator takes numbers, and this is `String`; text is joined by interpolation: write `"{first}{second}"`
+errors/diagnostics_text_joined_near_misses.saw	pass	judged by its own directives	operator.undefined: an arithmetic operator takes numbers, and this is `String`
+errors/diagnostics_unclosed_brackets_apart.saw	pass	judged by its own directives	resolve.parse-refused: this bracket is never closed (syntax.lex.unclosed-bracket)
 errors/enum_ordering.saw	pass	judged by its own directives	operator.undefined: `<` compares two `enum_ordering.Status`, which is not `Comparable`
 errors/enum_wrong_args.saw	pass	judged by its own directives	call.arity: missing an argument for `value` of OperationResult.Success(value: Int) [enum_wrong_args]
 errors/escaping_marker_redundant.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
@@ -1257,8 +1281,8 @@ errors/if_let_holds_the_place.saw	pass	judged by its own directives	loan.window-
 errors/if_let_immutable.saw	pass	judged by its own directives	mutability.immutable: this assignment writes `value`, and `value` is a pattern's binding, which is never written: every binding is initialized where it is declared, so only a `var` takes a new value
 errors/immutable.saw	pass	judged by its own directives	mutability.immutable: this assignment writes `x`, and `x` is a `let` binding, which is never written: every binding is initialized where it is declared, so only a `var` takes a new value
 errors/implicit_copy_containment.saw	pass	judged by its own directives	copy.undeclared-policy: `Container` holds `Container.data` of type `implicit_copy_containment.RefCounted`, which declares Copy, so it declares its own policy: `extension Container: NoCopy {}`, or `@sy
-errors/implicitcopy_renamed_to_copy.saw	refused	resolve name.undefined	cannot find `ImplicitCopy` in scope
-errors/import_std_symbol_elsewhere.saw	xfail	XFAIL SL-1284	refusal lacks its expected text: no error contains 'it is in the prelude and needs no import'
+errors/implicitcopy_renamed_to_copy.saw	refused	resolve name.undefined	cannot find `ImplicitCopy` in scope; did you mean `ExplicitCopy`?
+errors/import_std_symbol_elsewhere.saw	pass	judged by its own directives	import.unknown-symbol: `Duration` is not defined in `std.time`; it is in the prelude and needs no import
 errors/infer_bound_violation.saw	pass	judged by its own directives	type.bound: `Int` does not satisfy `Tagged`, the bound on `U` of `Bin.stash`
 errors/infer_conflict.saw	pass	judged by its own directives	infer.failed: cannot infer `T` for `both`: it is required to be both `Int` and `String`
 errors/infer_overload_ambiguous.saw	xfail	XFAIL SL-1280	accepts a refusal test: its directives expect a refusal
@@ -1320,8 +1344,8 @@ errors/optional_chain_non_optional.saw	pass	judged by its own directives	operato
 errors/optional_coalesce_default_too_deep.saw	pass	judged by its own directives	type.mismatch: expected `Int`, the type of the optional's payload, which `??` falls back to, and found `Int??`
 errors/optional_move_unwrap_field.saw	pass	judged by its own directives	transfer.partial-move: cannot move out of field `r` of `h`: a `move` takes a whole binding, and taking a part would leave its owner half-owned; `take()` moves an optional part's payload out and leaves
 errors/optional_move_unwrap_retires.saw	pass	judged by its own directives	move.use-after: `o` is used after it may have been moved (moved at 16:13); a moved value is gone until it is assigned again
-errors/optional_payload_read_explicit_copy.saw	xfail	XFAIL SL-1020	refusal lacks its expected text: no error contains '`v.take()`'
-errors/optional_payload_read_nocopy.saw	xfail	XFAIL SL-1020	refusal lacks its expected text: no error contains '`o.take()`'
+errors/optional_payload_read_explicit_copy.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `std.vector.Vector<Int, std.alloc.GlobalAllocator>`, which is ExplicitCopy, by value: only a Copy type copies silently; write `move v!` to take the p
+errors/optional_payload_read_nocopy.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `optional_payload_read_nocopy.Res`, which is NoCopy, by value: only a Copy type copies silently; write `move o!` to take the payload, `o.take()!` to
 errors/optional_presence_takes_no_arguments.saw	pass	judged by its own directives	call.arity: too many arguments: Optional.is_some() [std.prelude] takes 0
 errors/optional_take_exclusivity.saw	pass	judged by its own directives	loan.exclusive-twice: `h.r` is borrowed exclusively here while the argument at 16:15 holds `h` exclusively for its call; two exclusive borrows of one place cannot be live at once
 errors/optional_take_immutable.saw	pass	judged by its own directives	mutability.immutable: this exclusive borrow of `o` would let it be written, and `o` is a `let` binding, which is never written: every binding is initialized where it is declared, so only a `var` takes
@@ -1343,11 +1367,11 @@ errors/pointer_moved_out_of_read_only.saw	pass	judged by its own directives	muta
 errors/pointer_writable_from_read_only_pointer.saw	pass	judged by its own directives	unsafe.writable-pointer: a read-only pointer is converted to the writable pointer `UnsafePointer<Int>`: a writable pointer comes from a writable reference, `&var x`; address plumbing that must forge o
 errors/pointer_writable_from_shared.saw	pass	judged by its own directives	unsafe.writable-pointer: a shared reference is converted to the writable pointer `UnsafePointer<Int>`: a writable pointer comes from a writable reference; use `UnsafeConstPointer` where the pointer is
 errors/pointer_written_through_read_only.saw	pass	judged by its own directives	mutability.read-only-pointer: this assignment writes `words[0]`, and `words` is a read-only pointer (`UnsafeConstPointer<Int>`), through which nothing is written: a writable pointer comes from a writa
-errors/prelude_tcp_needs_import.saw	pass	judged by its own directives	name.not-in-prelude: `TcpStream` is not in the prelude and must be imported: `import std.net.{TcpStream}` selects it
+errors/prelude_tcp_needs_import.saw	pass	judged by its own directives	name.not-in-prelude: `TcpStream` is not in the prelude and must be imported: `import std.net.{TcpStream}` selects it, `import std.net.*` takes the module's whole vocabulary bare, and `import std.net`
 errors/primitive_box_erasure_refused.saw	pass	judged by its own directives	erasure.primitive: `String` is a primitive and cannot be erased to `any primitive_box_erasure_refused.Tagged`: an existential carries a vtable beside the value, and a primitive has no boxed form to ca
 errors/primitive_erasure_refused.saw	pass	judged by its own directives	erasure.primitive: `Int` is a primitive and cannot be erased to `any primitive_erasure_refused.Tagged`: an existential carries a vtable beside the value, and a primitive has no boxed form to carry one
 errors/primitive_type_called_as_a_function.saw	pass	judged by its own directives	init.no-implicit: `UInt8` has no implicit `init`, and no extension `init` this module sees takes `()`: a primitive is constructed only by an `init` an extension declares, so write the value itself, or
-errors/print_optional_not_printable.saw	xfail	XFAIL SL-1283	refusal lacks its expected text: no error contains 'unwrap it first'
+errors/print_optional_not_printable.saw	pass	judged by its own directives	format.argument: `Int?` is formatted here, and it is neither `Printable` nor a primitive: unwrap it first, with `if let` or a default after `??`
 errors/ref_associated_type_assignment.saw	pass	judged by its own directives	type.reference-position: an associated-type assignment may not name a reference: `&Int` is one, and references are parameters only: a reference borrows storage for the duration of one call and may not
 errors/ref_cast_to_int_not_blessed.saw	pass	judged by its own directives	type.reference-position: `&` here is not a call argument, and references are parameters only: a reference borrows storage for the duration of one call and may not be stored, returned or bound; pass it
 errors/ref_closure_return_inferred.saw	pass	judged by its own directives	type.reference-position: `&` here is not a call argument, and references are parameters only: a reference borrows storage for the duration of one call and may not be stored, returned or bound; pass it
@@ -1378,12 +1402,12 @@ errors/result_none_tail_needs_an_optional_ok.saw	pass	judged by its own directiv
 errors/retired_task_handle_names.saw	pass	judged by its own directives	name.retired: undefined type `TaskHandle`: `TaskHandle<T>` is `Task<T>` (design 242); the cooperative engine owns the `Task` vocabulary, and `Thread<T>` is what `Thread.spawn` hands back
 errors/runtime_provider_bad_signature.saw	pass	judged by its own directives	export.seam-signature: `@export` seam `__saw_rt_clock_monotonic_nanos` does not match the runtime ABI: it is `() -> word`, and runtime/ABI.md freezes it as `() -> i64`; a runtime is a link-time swap,
 errors/section_macho_specifier_error.saw	pass	judged by its own directives	section.invalid: `@section(".vector_table")` is not a valid section on this target: mach-O names a section by SEGMENT and section, separated by a comma; write the two-part form — `@section("__TEXT,vec
-errors/semicolon_at_end_of_file.saw	pass	judged by its own directives	resolve.parse-refused: declarations are not joined by `;`; put each on its own line (syntax.rule.declaration-separator); the parser refuses `tests/corpus/errors/semicolon_at_end_of_file.saw`, so its d
-errors/semicolon_at_line_start.saw	pass	judged by its own directives	resolve.parse-refused: a `;` joins two statements on one line; it does not end one (syntax.rule.statement-separator): put the next statement after the `;`, or drop the `;`; the parser refuses `tests/c
-errors/semicolon_before_closing_brace.saw	pass	judged by its own directives	resolve.parse-refused: a `;` joins two statements on one line; it does not end one (syntax.rule.statement-separator): put the next statement after the `;`, or drop the `;`; the parser refuses `tests/c
-errors/semicolon_before_newline.saw	pass	judged by its own directives	resolve.parse-refused: a `;` joins two statements on one line; it does not end one (syntax.rule.statement-separator): put the next statement after the `;`, or drop the `;`; the parser refuses `tests/c
-errors/semicolon_between_declarations.saw	pass	judged by its own directives	resolve.parse-refused: declarations are not joined by `;`; put each on its own line (syntax.rule.declaration-separator); the parser refuses `tests/corpus/errors/semicolon_between_declarations.saw`, so
-errors/semicolon_doubled.saw	pass	judged by its own directives	resolve.parse-refused: a `;` joins two statements on one line; it does not end one (syntax.rule.statement-separator): put the next statement after the `;`, or drop the `;`; the parser refuses `tests/c
+errors/semicolon_at_end_of_file.saw	pass	judged by its own directives	resolve.parse-refused: declarations are not joined by `;`; put each on its own line (syntax.rule.declaration-separator)
+errors/semicolon_at_line_start.saw	pass	judged by its own directives	resolve.parse-refused: a `;` joins two statements on one line; it does not end one (syntax.rule.statement-separator): put the next statement after the `;`, or drop the `;`
+errors/semicolon_before_closing_brace.saw	pass	judged by its own directives	resolve.parse-refused: a `;` joins two statements on one line; it does not end one (syntax.rule.statement-separator): put the next statement after the `;`, or drop the `;`
+errors/semicolon_before_newline.saw	pass	judged by its own directives	resolve.parse-refused: a `;` joins two statements on one line; it does not end one (syntax.rule.statement-separator): put the next statement after the `;`, or drop the `;`
+errors/semicolon_between_declarations.saw	pass	judged by its own directives	resolve.parse-refused: declarations are not joined by `;`; put each on its own line (syntax.rule.declaration-separator)
+errors/semicolon_doubled.saw	pass	judged by its own directives	resolve.parse-refused: a `;` joins two statements on one line; it does not end one (syntax.rule.statement-separator): put the next statement after the `;`, or drop the `;`
 errors/send_bound_not_satisfied.saw	pass	judged by its own directives	type.bound: `send_bound_not_satisfied.RawHandle` does not satisfy `Send`, the bound on `T` of `needs_send`
 errors/send_explicit_conformance.saw	pass	judged by its own directives	conformance.derived-only: cannot explicitly implement `Send`: it is a marker trait derived structurally by the compiler, so `Foo` is `Send` exactly when its members are; where an unsafe-typed member b
 errors/serde169_deserialize_not_any.saw	pass	judged by its own directives	erasure.not-object-safe: cannot form `any std.serialize.Deserialize`: its requirement `Deserialize.deserialize` is static: it is called on the type, so there is no receiver to dispatch on; a trait tha
@@ -1393,7 +1417,7 @@ errors/shadow_for_nested_loop.saw	pass	judged by its own directives	name.shadowi
 errors/shadow_for_nonderived.saw	pass	judged by its own directives	name.shadowing: `x` shadows the binding declared at tests/corpus/errors/shadow_for_nonderived.saw:12:9 without deriving from it; pick another name, or mention `x` in the initializer
 errors/shadow_for_tuple_pattern.saw	pass	judged by its own directives	name.shadowing: `a` shadows the binding declared at tests/corpus/errors/shadow_for_tuple_pattern.saw:11:9 without deriving from it; pick another name, or mention `a` in the initializer
 errors/shadow_inner_let.saw	pass	judged by its own directives	name.shadowing: `x` shadows the binding declared at tests/corpus/errors/shadow_inner_let.saw:14:9 without deriving from it; pick another name, or mention `x` in the initializer
-errors/shadow_match_pattern.saw	xfail	XFAIL SL-1284	refusal lacks its expected text: no error contains 'patterns bind new variables, they do not compare against `x`'
+errors/shadow_match_pattern.saw	pass	judged by its own directives	name.shadowing: `x` shadows the binding declared at tests/corpus/errors/shadow_match_pattern.saw:13:9: patterns bind new variables, they do not compare against `x`; pick another name, and compare in t
 errors/shadow_param.saw	pass	judged by its own directives	name.shadowing: `count` shadows the binding declared at tests/corpus/errors/shadow_param.saw:10:8, which a pattern, a parameter or a closure parameter may not do; pick another name
 errors/shadow_redef_nonderived.saw	pass	judged by its own directives	name.shadowing: `data` is already defined in this scope, at tests/corpus/errors/shadow_redef_nonderived.saw:14:9; a redefinition must derive from it, as `let data = f(data)` does
 errors/shared_lend_write_refused_at_every_opener.saw	pass	judged by its own directives	subscript.role: this subscript is used as a setitem: it declares no `[]=`, and its `[]` lends no writable place (`shared_lend_write_refused_at_every_opener.View` declares or derives no such role)
@@ -1414,34 +1438,34 @@ errors/spawn_result_not_send.saw	pass	judged by its own directives	spawn.send: c
 errors/specialized_method_wrong_type.saw	refused	typecheck member.unknown	`std.vector.Vector<Int, std.alloc.GlobalAllocator>` has no method `join` this module can see
 errors/spinlock_needs_atomics.saw	pass	judged by its own directives	atomics.target: `SpinLock` needs target atomics, and `riscv32-unknown-none-elf` has none without the `A` extension: a `SpinLock` spins on a hardware read-modify-write, so it needs native atomics — add
 errors/spinlock_suspending_body.saw	pass	judged by its own directives	borrows.sync-window: this call may suspend while a borrow from `SpinLock.lock` is open, and that accessor is `borrows(sync)`: its borrow cannot be held across a suspension, so end the borrow before th
-errors/statement_juxtaposition_in_closure_and_module_scope.saw	pass	judged by its own directives	resolve.parse-refused: two statements on one line need a `;` between them (syntax.rule.juxtaposition): put the second statement on a line of its own, or after a `;`; the parser refuses `tests/corpus/e
-errors/statement_juxtaposition_in_control_flow_bodies.saw	pass	judged by its own directives	resolve.parse-refused: two statements on one line need a `;` between them (syntax.rule.juxtaposition): put the second statement on a line of its own, or after a `;`; the parser refuses `tests/corpus/e
-errors/statement_juxtaposition_in_declaration_lists.saw	pass	judged by its own directives	resolve.parse-refused: two declarations on one line need a line break between them (syntax.rule.declaration-separator); the parser refuses `tests/corpus/errors/statement_juxtaposition_in_declaration_l
-errors/statement_juxtaposition_in_function_and_method_bodies.saw	pass	judged by its own directives	resolve.parse-refused: two statements on one line need a `;` between them (syntax.rule.juxtaposition): put the second statement on a line of its own, or after a `;`; the parser refuses `tests/corpus/e
-errors/statement_juxtaposition_in_match_guard_and_try_blocks.saw	pass	judged by its own directives	resolve.parse-refused: two statements on one line need a `;` between them (syntax.rule.juxtaposition): put the second statement on a line of its own, or after a `;`; the parser refuses `tests/corpus/e
+errors/statement_juxtaposition_in_closure_and_module_scope.saw	pass	judged by its own directives	resolve.parse-refused: two statements on one line need a `;` between them (syntax.rule.juxtaposition): put the second statement on a line of its own, or after a `;`
+errors/statement_juxtaposition_in_control_flow_bodies.saw	pass	judged by its own directives	resolve.parse-refused: two statements on one line need a `;` between them (syntax.rule.juxtaposition): put the second statement on a line of its own, or after a `;`
+errors/statement_juxtaposition_in_declaration_lists.saw	pass	judged by its own directives	resolve.parse-refused: two declarations on one line need a line break between them (syntax.rule.declaration-separator)
+errors/statement_juxtaposition_in_function_and_method_bodies.saw	pass	judged by its own directives	resolve.parse-refused: two statements on one line need a `;` between them (syntax.rule.juxtaposition): put the second statement on a line of its own, or after a `;`
+errors/statement_juxtaposition_in_match_guard_and_try_blocks.saw	pass	judged by its own directives	resolve.parse-refused: two statements on one line need a `;` between them (syntax.rule.juxtaposition): put the second statement on a line of its own, or after a `;`
 errors/static236_conformance_instance_requirement_static_impl.saw	pass	judged by its own directives	conformance.signature: `Point.label` does not meet `Namer.label`, as `Point` conforms to `Namer` needs: one is static and the other is not
 errors/static236_conformance_static_requirement_instance_impl.saw	pass	judged by its own directives	conformance.signature: `Point.make` does not meet `Maker.make`, as `Point` conforms to `Maker` needs: one is static and the other is not
-errors/static236_enum_method_no_receiver.saw	pass	judged by its own directives	resolve.parse-refused: a method that is not `static` takes a receiver (syntax.rule.receiver-and-static): declare `&self` or `&var self` first, or declare the method `static`; the parser refuses `tests
-errors/static236_generic_extension_no_receiver.saw	pass	judged by its own directives	resolve.parse-refused: a method that is not `static` takes a receiver (syntax.rule.receiver-and-static): declare `&self` or `&var self` first, or declare the method `static`; the parser refuses `tests
-errors/static236_static_init.saw	pass	judged by its own directives	resolve.parse-refused: an initializer takes no receiver by construction, and `static` follows the visibility (syntax.decl.refused-member-static): write `init(…)`, or `public static func`; the parser r
+errors/static236_enum_method_no_receiver.saw	pass	judged by its own directives	resolve.parse-refused: a method that is not `static` takes a receiver (syntax.rule.receiver-and-static): declare `&self` or `&var self` first, or declare the method `static`
+errors/static236_generic_extension_no_receiver.saw	pass	judged by its own directives	resolve.parse-refused: a method that is not `static` takes a receiver (syntax.rule.receiver-and-static): declare `&self` or `&var self` first, or declare the method `static`
+errors/static236_static_init.saw	pass	judged by its own directives	resolve.parse-refused: an initializer takes no receiver by construction, and `static` follows the visibility (syntax.decl.refused-member-static): write `init(…)`, or `public static func`
 errors/static236_static_with_receiver.saw	pass	judged by its own directives	resolve.parse-refused: a receiver is a method's first parameter, and only a method that is not `static` takes one (syntax.rule.receiver-and-static): declare `&self` or `&var self` first, or declare th
-errors/static236_struct_method_no_receiver.saw	pass	judged by its own directives	resolve.parse-refused: a method that is not `static` takes a receiver (syntax.rule.receiver-and-static): declare `&self` or `&var self` first, or declare the method `static`; the parser refuses `tests
-errors/static236_trait_default_no_receiver.saw	pass	judged by its own directives	resolve.parse-refused: a method that is not `static` takes a receiver (syntax.rule.receiver-and-static): declare `&self` or `&var self` first, or declare the method `static`; the parser refuses `tests
-errors/static236_trait_requirement_no_receiver.saw	pass	judged by its own directives	resolve.parse-refused: a method that is not `static` takes a receiver (syntax.rule.receiver-and-static): declare `&self` or `&var self` first, or declare the method `static`; the parser refuses `tests
+errors/static236_struct_method_no_receiver.saw	pass	judged by its own directives	resolve.parse-refused: a method that is not `static` takes a receiver (syntax.rule.receiver-and-static): declare `&self` or `&var self` first, or declare the method `static`
+errors/static236_trait_default_no_receiver.saw	pass	judged by its own directives	resolve.parse-refused: a method that is not `static` takes a receiver (syntax.rule.receiver-and-static): declare `&self` or `&var self` first, or declare the method `static`
+errors/static236_trait_requirement_no_receiver.saw	pass	judged by its own directives	resolve.parse-refused: a method that is not `static` takes a receiver (syntax.rule.receiver-and-static): declare `&self` or `&var self` first, or declare the method `static`
 errors/static_assign_element.saw	pass	judged by its own directives	mutability.immutable: this assignment writes `TABLE[0]`, and a `static` is immutable: only an `unsafe static var` is written (design 149)
 errors/static_assign_field.saw	pass	judged by its own directives	mutability.immutable: this assignment writes `ORIGIN.x`, and a `static` is immutable: only an `unsafe static var` is written (design 149)
 errors/static_assign_whole.saw	pass	judged by its own directives	mutability.immutable: this assignment writes `X`, and a `static` is immutable: only an `unsafe static var` is written (design 149)
 errors/static_forward_reference.saw	xfail	XFAIL SL-762	accepts a refusal test: its directives expect a refusal
-errors/static_in_function.saw	pass	judged by its own directives	resolve.parse-refused: expected an expression (parse-error); the parser refuses `tests/corpus/errors/static_in_function.saw`, so its declarations are not available
+errors/static_in_function.saw	pass	judged by its own directives	resolve.parse-refused: expected an expression (parse-error)
 errors/static_lend_var.saw	pass	judged by its own directives	mutability.immutable: this exclusive borrow of `X` would let it be written, and a `static` is immutable: only an `unsafe static var` is written (design 149)
 errors/static_non_const.saw	pass	judged by its own directives	static.not-constant: `compute()` is not a constant, and a static's initializer is a constant expression: a call runs only at run time, an `init` body included; only a type alias's construction, `sizeo
 errors/static_non_sync.saw	pass	judged by its own directives	static.not-sync: the static `P` has type `UnsafePointer<Int>`, which is not `Sync`, and a static is reachable from every thread; give the static a `Sync` type, such as `Atomic<Int>` or a `SpinLock`, o
 errors/static_string_not_const.saw	pass	judged by its own directives	static.not-constant: `"hello"` is not a constant, and a static's initializer is a constant expression: a `String` is never a constant; state that has to be computed wants `static X: Once<T>`, set once
 errors/static_user_init_not_const.saw	pass	judged by its own directives	static.not-constant: `Region(pages: 1)` is not a constant, and a static's initializer is a constant expression: a call runs only at run time, an `init` body included; only a type alias's construction,
-errors/static_var_without_unsafe.saw	pass	judged by its own directives	resolve.parse-refused: a mutable static is `unsafe static var`, and `unsafe` marks a mutable one (syntax.decl.refused-static): write `unsafe static var X: T = …`, or `static X: T = …`; the parser refu
+errors/static_var_without_unsafe.saw	pass	judged by its own directives	resolve.parse-refused: a mutable static is `unsafe static var`, and `unsafe` marks a mutable one (syntax.decl.refused-static): write `unsafe static var X: T = …`, or `static X: T = …`
 errors/std_iterator_body_mutates_source.saw	pass	judged by its own directives	loan.drop-while-borrowed: `text` is dropped here while the window of `bytes` opened at 14:14 holds `text` shared until the window closes; a borrowed value cannot be dropped, by its scope's end or by a
-errors/string_interpolation_unescaped_brace.saw	xfail	XFAIL SL-1285	refusal lacks its expected text: no error contains 'Use \\{ and \\} for literal braces'
-errors/string_unknown_escape.saw	pass	judged by its own directives	resolve.parse-refused: unknown escape in a string literal (syntax.lex.escape); the parser refuses `tests/corpus/errors/string_unknown_escape.saw`, so its declarations are not available
+errors/string_interpolation_unescaped_brace.saw	pass	judged by its own directives	resolve.parse-refused: Unexpected character (parse-error): an unescaped `{` in a string opens an interpolation. Use \{ and \} for literal braces
+errors/string_unknown_escape.saw	pass	judged by its own directives	resolve.parse-refused: unknown escape in a string literal (syntax.lex.escape)
 errors/suspend_in_deinit.saw	pass	judged by its own directives	effect.sync: `Resource.deinit` is a `deinit`, which runs where nothing may suspend, and it calls `__saw_suspend`, which may suspend
 errors/sync_blocking_extern.saw	pass	judged by its own directives	effect.sync: `handler` is declared `sync`, and it calls `slow_read`, which may suspend
 errors/sync_context_calls_a_closure_taking_helper.saw	pass	judged by its own directives	effect.sync: `doubled` is declared `sync`, and it calls `apply`, which is not sync-callable (`apply` → a call through a non-`sync` function value)
@@ -1465,7 +1489,7 @@ errors/synthesize_required_explicit_copy.saw	pass	judged by its own directives	s
 errors/synthesize_required_hashable.saw	pass	judged by its own directives	synthesize.required: `Keyed` conforms to `Hashable` with no `Hashable.hash` written: write it, or mark the extension `@synthesize` to derive it
 errors/taskgroup_threads_nonsend_reject.saw	pass	judged by its own directives	coro.spawn-not-send: cannot spawn `work`: parameter `jobs` of type `std.vector.Vector<() sync -> Int, std.alloc.GlobalAllocator>` is not `Send`; the function type `() sync -> Int` is not `sendable`: a
 errors/thread_body_reports_both_violations.saw	pass	judged by its own directives	effect.thread-body: cannot suspend in a `Thread.spawn { ... }` body: closure calls `boundary` → `yield_now` (parks the task): a spawned thread runs no executor, so there is nothing there to resume a s
-errors/trailing_dot_float.saw	pass	judged by its own directives	resolve.parse-refused: a float needs a digit after its point (syntax.lex.float-point): write `7.0`; the parser refuses `tests/corpus/errors/trailing_dot_float.saw`, so its declarations are not availab
+errors/trailing_dot_float.saw	pass	judged by its own directives	resolve.parse-refused: a float needs a digit after its point (syntax.lex.float-point): write `7.0`
 errors/trait_inheritance_missing_method.saw	pass	judged by its own directives	conformance.incomplete: `Number` conforms to `Child`, but nothing meets its requirement `Base.getValue`: no member of that name is written, and the trait gives no default
 errors/tuple_for_head_map_key_unwritable.saw	pass	judged by its own directives	for.var-needs-exclusive-lend: `std.map.Map<String, std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>` is walked through its `iter()`, which lends each element read-only (`f
 errors/two_exclusive_only_windows_conflict.saw	pass	judged by its own directives	loan.window-root: `b` is borrowed exclusively here while the window of `tally` opened at 43:18 holds `b` exclusively until the window closes; a window charges its whole root until it closes, so the ro
@@ -1479,13 +1503,13 @@ errors/unary_minus_unsigned_widths.saw	pass	judged by its own directives	operato
 errors/undefined_enum.saw	refused	resolve name.undefined	cannot find `Undefined` in scope
 errors/undefined_var.saw	refused	resolve name.undefined	cannot find `x` in scope
 errors/undefined_variant.saw	refused	typecheck member.unknown	`undefined_variant.Status` has no member `Unknown` this module can see
-errors/unknown_directive.saw	pass	judged by its own directives	resolve.parse-refused: unknown directive after `#` (syntax.lex.directive); the parser refuses `tests/corpus/errors/unknown_directive.saw`, so its declarations are not available
+errors/unknown_directive.saw	pass	judged by its own directives	resolve.parse-refused: unknown directive after `#` (syntax.lex.directive)
 errors/unknown_generic_type_name.saw	refused	resolve name.undefined	cannot find `Frobnicate` in scope
 errors/unnamed_lend_conflict_in_statement.saw	pass	judged by its own directives	loan.window-root: `v` is borrowed exclusively here while the window of `[]` opened at 18:10 holds `v` exclusively until the window closes; a window charges its whole root until it closes, so the root
 errors/unsafe_closure_in_safe_function.saw	pass	judged by its own directives	unsafe.undeclared: `read_byte` is not declared `unsafe`, but its body names a value of unsafe type (`UnsafePointer<Int8>`) at 16:16: write `unsafe` after its parameter list, where every caller can see
 errors/unsafe_contact_intake.saw	pass	judged by its own directives	unsafe.undeclared: `peek` is not declared `unsafe`, but its body names a value of unsafe type (`unsafe_contact_intake.UnsafeTag`) at 37:21: write `unsafe` after its parameter list, where every caller
 errors/unsafe_effect_slot_order.saw	pass	judged by its own directives	resolve.parse-refused: effect words stand once each, in one order (syntax.rule.effect-slot): write `consumes unsafe sync borrows` after a declaration's parameters, with `constexpr` or `blocking` in `s
-errors/unsafe_expression_marker_removed.saw	pass	judged by its own directives	resolve.parse-refused: unsafety belongs to a declaration, not to an expression (syntax.expr.refused-unsafe): mark the enclosing function `unsafe`, after its parameters; the parser refuses `tests/corpu
+errors/unsafe_expression_marker_removed.saw	pass	judged by its own directives	resolve.parse-refused: unsafety belongs to a declaration, not to an expression (syntax.expr.refused-unsafe): mark the enclosing function `unsafe`, after its parameters
 errors/unsafe_fn_type_missing_effect.saw	pass	judged by its own directives	unsafe.function-type: the function type `(unsafe_fn_type_missing_effect.UnsafeMmioReg) sync -> Int` names an unsafe type (`unsafe_fn_type_missing_effect.UnsafeMmioReg`) but its effect slot does not sa
 errors/unsafe_fn_type_safe_signature.saw	pass	judged by its own directives	unsafe.undeclared: `apply` is not declared `unsafe`, but its signature names a value of unsafe type (`(Int) unsafe sync -> Int`): write `unsafe` after its parameter list, where every caller can see it
 errors/unsafe_keyword_before_decl.saw	pass	judged by its own directives	resolve.parse-refused: a function's effects are written after its parameters (syntax.decl.refused-effect-prefix): move the word into the effect slot: `func f(…) unsafe -> T`, `func f(…) blocking -> T`
@@ -1495,13 +1519,13 @@ errors/unsafe_mem_device_whole_struct.saw	pass	judged by its own directives	memo
 errors/unsafe_mem_missing_use.saw	pass	judged by its own directives	type.arity: `UnsafeMemory` takes 2 type arguments, and 1 are written
 errors/unsafe_mem_ro_write.saw	pass	judged by its own directives	memory.read-only: `write(v)` of `UnsafeMemory<ReadOnly<UInt32>, Device>`, a `ReadOnly` field: the marker forbids it whatever the view's intent
 errors/unsafe_mem_wo_read.saw	pass	judged by its own directives	memory.write-only: `read()` of `UnsafeMemory<WriteOnly<UInt32>, Device>`, a `WriteOnly` field: the marker forbids it whatever the view's intent
-errors/unsafe_modifier_on_enum.saw	pass	judged by its own directives	resolve.parse-refused: an enum, a trait or an extension is not unsafe as a whole (syntax.decl.refused-unsafe-prefix): mark `unsafe` in the effect slot of each function that needs it; the parser refuse
-errors/unsafe_prefix_on_init.saw	xfail	XFAIL SL-1285	refusal lacks its expected text: no error contains 'init(...) unsafe -> T'
+errors/unsafe_modifier_on_enum.saw	pass	judged by its own directives	resolve.parse-refused: an enum, a trait or an extension is not unsafe as a whole (syntax.decl.refused-unsafe-prefix): mark `unsafe` in the effect slot of each function that needs it
+errors/unsafe_prefix_on_init.saw	pass	judged by its own directives	resolve.parse-refused: an `init`'s effects are written after its parameters (syntax.decl.refused-effect-prefix): move the word into the effect slot: `init(...) unsafe -> T`, `init(...) blocking -> T`,
 errors/unsafe_reference_param_triggers.saw	pass	judged by its own directives	unsafe.undeclared: `peek` is not declared `unsafe`, but its signature names a value of unsafe type (`UnsafePointer<Int8>`): write `unsafe` after its parameter list, where every caller can see it
 errors/unsafe_send_not_erasable.saw	pass	judged by its own directives	erasure.not-object-safe: cannot form `any UnsafeSend`: `UnsafeSend` is a declared thread-safety assertion, written only in a conformance header, and as a marker trait it has no requirement to dispatch
 errors/unsafe_static_needs_deinit.saw	pass	judged by its own directives	static.immortal: the static `HELD` has type `unsafe_static_needs_deinit.Guard`, which owns a resource (Deinit) through `unsafe_static_needs_deinit.Guard`, whose `deinit` is written by hand; statics ar
 errors/unsafe_static_trigger.saw	pass	judged by its own directives	unsafe.undeclared: `peek_owner` is not declared `unsafe`, but its body names an unsafe static (`TABLE`): write `unsafe` after its parameter list, where every caller can see it
-errors/unsafe_static_without_var.saw	pass	judged by its own directives	resolve.parse-refused: a mutable static is `unsafe static var`, and `unsafe` marks a mutable one (syntax.decl.refused-static): write `unsafe static var X: T = …`, or `static X: T = …`; the parser refu
+errors/unsafe_static_without_var.saw	pass	judged by its own directives	resolve.parse-refused: a mutable static is `unsafe static var`, and `unsafe` marks a mutable one (syntax.decl.refused-static): write `unsafe static var X: T = …`, or `static X: T = …`
 errors/unsafe_struct_name_not_prefixed.saw	pass	judged by its own directives	unsafe.type-name: an unsafe type must be named `Unsafe*`, but this one is named `MmioReg`: rename it to `UnsafeMmioReg`, or drop `unsafe` if the type is safe to name, hold and pass
 errors/unsafe_sync_already_derives.saw	pass	judged by its own directives	conformance.assertion-derives: `Plain` already derives `Sync`, so `UnsafeSync` asserts nothing: an assertion is legal only where the derivation fails, and one beside a type that derives cleanly tells
 errors/unsafe_sync_cell_static_undeclared.saw	pass	judged by its own directives	static.not-sync: the static `SHARED` has type `unsafe_sync_cell_static_undeclared.Cell`, which is not `Sync`, and a static is reachable from every thread: `Cell` holds an interior cell in `Cell.slot`
@@ -1521,7 +1545,7 @@ errors/use_after_move_reference.saw	pass	judged by its own directives	move.use-a
 errors/value_if_branch_without_value.saw	pass	judged by its own directives	type.mismatch: this branch produces no value, and the branches merge into `Int`
 errors/value_match_arm_without_value.saw	pass	judged by its own directives	type.mismatch: this branch produces no value, and the branches merge into `Int`
 errors/var_ref_into_shared_self.saw	pass	judged by its own directives	mutability.immutable: this exclusive borrow of `self.slot` would let it be written, and this method's receiver is `&self`, a shared borrow that writes neither the storage it borrows nor storage reache
-errors/var_self_receiver.saw	pass	judged by its own directives	resolve.parse-refused: a receiver is a reference (syntax.decl.refused-receiver): write `&self` or `&var self`; the parser refuses `tests/corpus/errors/var_self_receiver.saw`, so its declarations are n
+errors/var_self_receiver.saw	pass	judged by its own directives	resolve.parse-refused: a receiver is a reference (syntax.decl.refused-receiver): write `&self` or `&var self`
 errors/vector_copy_nocopy_elem.saw	pass	judged by its own directives	type.bound: `std.vector.Vector<std.file.File, std.alloc.GlobalAllocator>` has no member `copy`: it is declared where `T: ExplicitCopy`, and `std.file.File` does not satisfy `ExplicitCopy`
 errors/vector_get_nocopy_alias.saw	pass	judged by its own directives	type.bound: `std.vector.Vector<vector_get_nocopy_alias.Item, std.alloc.GlobalAllocator>` has no member `get`: it is declared where `T: Copy`, and `vector_get_nocopy_alias.Item` does not satisfy `Copy`
 errors/vector_iter_requires_copy.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `vector_iter_requires_copy.Res`, which is NoCopy, by value: only a Copy type copies silently; a binding that only borrows has nothing to move, so bor
@@ -1539,10 +1563,10 @@ errors/window_static_root_write.saw	pass	judged by its own directives	loan.windo
 errors/with_var_ref_invalidation.saw	pass	judged by its own directives	loan.window-root: `v` is borrowed exclusively here while the window of `[]` opened at 17:5 holds `v` exclusively until the window closes; a window charges its whole root until it closes, so the root i
 errors/withcstring_escape.saw	pass	judged by its own directives	escaping.stored: `body` is a non-escaping function value, a parameter whose type does not say `escaping` or a binding of one, and a field holds it past the call: mark the parameter `escaping`, as `()
 errors/wrong_args.saw	pass	judged by its own directives	call.arity: too many arguments: add(a: Int, b: Int) [wrong_args] takes 2
-errors/yield_now_bare_gated.saw	pass	judged by its own directives	name.not-in-prelude: `yield_now` is not in the prelude and must be imported: `import std.task.{yield_now}` selects it
+errors/yield_now_bare_gated.saw	pass	judged by its own directives	name.not-in-prelude: `yield_now` is not in the prelude and must be imported: `import std.task.{yield_now}` selects it, `import std.task.*` takes the module's whole vocabulary bare, and `import std.tas
 escaping_closure_borrow_capture_local_container.saw	pass	judged by its own directives	capture.escaping-borrow: an escaping closure cannot capture `n`, a reference (`&Int`), and a borrow may not outlive the frame it points into: pass the closure straight to a parameter that does not esc
 escaping_closure_borrow_capture_stored.saw	pass	judged by its own directives	capture.escaping-borrow: an escaping closure cannot capture `n`, a reference (`&Int`), and a borrow may not outlive the frame it points into: pass the closure straight to a parameter that does not esc
-escaping_on_declaration_rejected.saw	pass	judged by its own directives	resolve.parse-refused: `escaping` describes a closure's environment, and a named function has none (syntax.decl.refused-escaping): write `escaping` on the function type instead; the parser refuses `te
+escaping_on_declaration_rejected.saw	pass	judged by its own directives	resolve.parse-refused: `escaping` describes a closure's environment, and a named function has none (syntax.decl.refused-escaping): write `escaping` on the function type instead
 escaping_variance_safe.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
 exclusivity_assign_rhs_allowed_shapes.saw	pass	judged by its own directives	-
 exclusivity_assign_rhs_borrow.saw	pass	judged by its own directives	assign.rhs-borrow: `p.x` is written by this assignment while its right-hand side borrows `p` exclusively at 29:16; the right-hand side runs first, so what it writes through that borrow is overwritten
@@ -1562,14 +1586,14 @@ existential_arg_method.saw	pass	judged by its own directives	-
 explicit_copy_basic.saw	pass	judged by its own directives	-
 explicit_copy_derive.saw	pass	judged by its own directives	-
 explicit_copy_requires_move.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `explicit_copy_requires_move.Buf`, which is ExplicitCopy, by value: only a Copy type copies silently; write `move a` to take it, `a.copy()` for a cop
-export229_chain_error.saw	pass	judged by its own directives	import.unknown-symbol: `export229_leaf` is not defined in `modules.export229_wall`
+export229_chain_error.saw	pass	judged by its own directives	import.unknown-symbol: `export229_leaf` is not defined in `modules.export229_wall`; `modules.export229_wall` imports it, and an import is private, so `export229_leaf` is not part of `modules.export229
 export229_facade.saw	pass	judged by its own directives	-
-export229_scoped_import_error.saw	pass	judged by its own directives	resolve.parse-refused: an import takes no scoped visibility (syntax.decl.refused-scoped-import): `public import` is the only re-export form: write `public import m`; the parser refuses `tests/corpus/e
-export229_selective_error.saw	pass	judged by its own directives	import.not-reexported: `leaf_make` is imported by `modules.export229_wall` but not re-exported: add `public import` there, or import it directly
+export229_scoped_import_error.saw	pass	judged by its own directives	resolve.parse-refused: an import takes no scoped visibility (syntax.decl.refused-scoped-import): `public import` is the only re-export form: write `public import m`
+export229_selective_error.saw	pass	judged by its own directives	import.not-reexported: `leaf_make` is imported by `modules.export229_wall` but not re-exported, so `leaf_make` is not part of `modules.export229_wall`'s surface: add `public import` there, or import `
 export229_selective_facade_qualifier_error.saw	pass	judged by its own directives	import.unknown-symbol: `export229_leaf` is not defined in `modules.export229_facade`
-export229_std_through_module_error.saw	pass	judged by its own directives	import.not-reexported: `data` is imported by `modules.export229_wall` but not re-exported: add `public import` there, or import it directly
+export229_std_through_module_error.saw	pass	judged by its own directives	import.not-reexported: `data` is imported by `modules.export229_wall` but not re-exported, so `data` is not part of `modules.export229_wall`'s surface: add `public import` there, or import `std.data`
 export229_transitive_bare_error.saw	refused	resolve name.undefined	cannot find `Widget` in scope
-export229_transitive_qualified_error.saw	pass	judged by its own directives	import.not-reexported: `Widget` is imported by `modules.export229_wall` but not re-exported: add `public import` there, or import it directly
+export229_transitive_qualified_error.saw	pass	judged by its own directives	import.not-reexported: `Widget` is imported by `modules.export229_wall` but not re-exported, so `Widget` is not part of `modules.export229_wall`'s surface: add `public import` there, or import `module
 export229_whole_chain_call.saw	pass	judged by its own directives	-
 export_bool_error.saw	pass	judged by its own directives	export.c-abi: `@export` function `flag`: parameter `b` has type `Bool`, which is not C-ABI-safe: an exported signature takes fixed-width integers, `Int`/`UInt`, `Float` and pointers; pass an aggregate
 export_duplicate_symbol_error.saw	pass	judged by its own directives	export.duplicate: duplicate `@export` symbol `shared`, already exported by `a`: an unmangled C symbol is unique across the program
@@ -1577,7 +1601,7 @@ export_duplicate_symbol_with_spawn_error.saw	pass	judged by its own directives	e
 export_generic_error.saw	pass	judged by its own directives	export.generic: cannot `@export` the generic function `ident`: a C symbol has no type parameters; export a concrete wrapper instead
 export_in_entry_module_with_spawn.saw	pass	judged by its own directives	-
 export_never_noreturn.saw	pass	judged by its own directives	-
-export_outside_init_error.saw	pass	judged by its own directives	resolve.parse-refused: an `export` declaration is not Saw's re-export (syntax.decl.refused-export): write `public import m.{name}`, `public import m.{name as alias}` or `public import m.*`; the parser
+export_outside_init_error.saw	pass	judged by its own directives	resolve.parse-refused: an `export` declaration is not Saw's re-export (syntax.decl.refused-export): write `public import m.{name}`, `public import m.{name as alias}` or `public import m.*`
 export_overload_named_ok.saw	pass	judged by its own directives	-
 export_overload_two_unnamed_error.saw	pass	judged by its own directives	export.duplicate: duplicate `@export` symbol `combine`, already exported by `combine`: an unmangled C symbol is unique across the program
 export_reserved_symbol_error.saw	pass	judged by its own directives	export.reserved: `@export` symbol `saw_thing` collides with a reserved runtime symbol (`main`, `saw_*`, `__saw_*`); choose another with `@export("name")`
@@ -1634,8 +1658,8 @@ ext254_facade_overload_set.saw	pass	judged by its own directives	-
 ext254_facade_selective.saw	pass	judged by its own directives	-
 ext254_facade_visibility_error.saw	refused	typecheck member.unknown	`modules.ext254_panel.Panel` has no method `hidden` this module can see
 ext254_plain_import_no_forward_error.saw	refused	typecheck member.unknown	`modules.ext254_panel.Panel` has no method `kind` this module can see
-extension_head_visibility_error.saw	pass	judged by its own directives	resolve.parse-refused: an extension has no name to be visible (syntax.decl.refused-visibility-prefix): put the visibility on each member instead; the parser refuses `tests/corpus/extension_head_visibi
-extension_head_visibility_package_error.saw	pass	judged by its own directives	resolve.parse-refused: an extension has no name to be visible (syntax.decl.refused-visibility-prefix): put the visibility on each member instead; the parser refuses `tests/corpus/extension_head_visibi
+extension_head_visibility_error.saw	pass	judged by its own directives	resolve.parse-refused: an extension has no name to be visible (syntax.decl.refused-visibility-prefix): put the visibility on each member instead
+extension_head_visibility_package_error.saw	pass	judged by its own directives	resolve.parse-refused: an extension has no name to be visible (syntax.decl.refused-visibility-prefix): put the visibility on each member instead
 extension_init.saw	pass	judged by its own directives	-
 extension_method_duplicate_on_imported_type_error.saw	pass	judged by its own directives	overload.indistinguishable: `Reading.doubled()` is already declared at 18:10 as `Reading.doubled()`, and no call could tell the two apart: overloads must differ in a parameter's label or type, or in h
 extension_method_tie_break_distinguishes_nested_module_paths.saw	refused	resolve slice.not-yet	`syntax.decl.module.inline` is not in the bootstrap slice yet
@@ -1673,7 +1697,7 @@ fixed_width_return_out_of_range_error.saw	pass	judged by its own directives	type
 fixed_width_value_positions.saw	pass	judged by its own directives	-
 fixedbuf_get_out_of_range_none.saw	pass	judged by its own directives	-
 fixedbuf_set_oob_panic.saw	pass	judged by its own directives	-
-flag_enum_const.saw	refused	typecheck operator.undefined	`~` complements an integer, and this is `flag_enum_const.Perm`
+flag_enum_const.saw	refused	typecheck operator.undefined	`~` complements an integer, and this is `flag_enum_const.Perm`; an enum is a closed set of tags, not a bit set: write `~(e as UInt8)`
 flat_and_nested_module_paths_are_distinct.saw	refused	resolve slice.not-yet	`syntax.decl.module.inline` is not in the bootstrap slice yet
 flat_and_nested_modules_declare_distinct_types.saw	refused	resolve slice.not-yet	`syntax.decl.module.inline` is not in the bootstrap slice yet
 float_integer_operand_mix.saw	pass	judged by its own directives	type.mismatch: an operator's operands agree on one type, and these are `Int` and `Float`; convert one with `as`
@@ -1770,7 +1794,7 @@ generics_simple.saw	pass	judged by its own directives	-
 glob_import_conformance.saw	pass	judged by its own directives	-
 guard_let.saw	pass	judged by its own directives	-
 guard_let_deinit_binding.saw	pass	judged by its own directives	-
-guard_let_no_exit_error.saw	refused	resolve name.undefined	cannot find `Some` in scope
+guard_let_no_exit_error.saw	refused	resolve name.undefined	cannot find `Some` in scope; `Some` is a pattern only, and a value is wrapped for you where an Optional is expected: write the value alone
 guard_let_scope.saw	pass	judged by its own directives	-
 guard_var.saw	pass	judged by its own directives	-
 hashable_auto_struct.saw	pass	judged by its own directives	-
@@ -1793,10 +1817,10 @@ implicit_copy_implicit.saw	pass	judged by its own directives	-
 implicit_copy_interface.saw	pass	judged by its own directives	-
 implicit_copy_nested.saw	pass	judged by its own directives	-
 implicit_copy_reassign.saw	pass	judged by its own directives	-
-import150_bare_under_qualified_error.saw	xfail	XFAIL SL-1284	refusal lacks its expected text: no error contains '`import std.data.*`'
+import150_bare_under_qualified_error.saw	pass	judged by its own directives	name.not-in-prelude: `Data` is not in the prelude and must be imported: `import std.data.{Data}` selects it, `import std.data.*` takes the module's whole vocabulary bare, and `import std.data` lets yo
 import150_qualified_trait.saw	pass	judged by its own directives	-
 import150_qualifier_collision_alias.saw	pass	judged by its own directives	-
-import150_qualifier_collision_error.saw	xfail	XFAIL SL-1284	refusal lacks its expected text: no error contains 'rename one with `as`'
+import150_qualifier_collision_error.saw	pass	judged by its own directives	import.duplicate-qualifier: two imports bind the qualifier `data`: `std.data` and `data`; rename one with `as`, as `import data as <name>`
 import150_shadowed_qualifier_error.saw	refused	typecheck member.unknown	`Int` has no method `Data` this module can see
 import150_std_forms.saw	pass	judged by its own directives	-
 import150_std_qualified_positions.saw	pass	judged by its own directives	-
@@ -1804,7 +1828,7 @@ import150_warn_shadowed_qualifier.saw	pass	judged by its own directives	-
 import150_weak_qualifier.saw	pass	judged by its own directives	-
 import225e_bare_std_leaf_not_found.saw	refused	resolve import.unknown-module	no module `data` (looked for `tests/corpus/data.saw`)
 import247b_glob_pair_one_identity.saw	refused	resolve import.unknown-module	no module `std.compiler.frame`
-import247b_nonbinding_form_qualifier_error.saw	refused	resolve name.undefined	cannot find `data` in scope
+import247b_nonbinding_form_qualifier_error.saw	refused	resolve name.undefined	cannot find `data` in scope; `data` is not a module qualifier here: `import std.data.{...}` binds the names it takes and no qualifier — add `import std.data` to write `data.<name>`
 import247b_pair_one_identity.saw	pass	judged by its own directives	-
 import_rename_function_positions.saw	pass	judged by its own directives	-
 import_std_function_rename.saw	pass	judged by its own directives	-
@@ -1827,7 +1851,7 @@ int_bits_every_width.saw	pass	judged by its own directives	-
 int_checked_saturating_every_width.saw	pass	judged by its own directives	-
 int_clamp_reversed_panics.saw	pass	judged by its own directives	-
 int_limits.saw	pass	judged by its own directives	-
-int_literal_out_of_range.saw	pass	judged by its own directives	resolve.parse-refused: integer literal out of range for a 64-bit integer (syntax.lex.int-range); the parser refuses `tests/corpus/int_literal_out_of_range.saw`, so its declarations are not available
+int_literal_out_of_range.saw	pass	judged by its own directives	resolve.parse-refused: integer literal out of range for a 64-bit integer (syntax.lex.int-range)
 int_methods.saw	pass	judged by its own directives	-
 int_narrowing_transfer_through_platform_int.saw	pass	judged by its own directives	type.mismatch: expected `Int8`, the type of the annotated binding, and found `Int`; only a lossless widening into or out of `Int` or `UInt` is implicit: write `as` to panic out of range, `.from(...)`
 int_order_every_width.saw	pass	judged by its own directives	-
@@ -1876,7 +1900,7 @@ kernel_slab_idiom.saw	pass	judged by its own directives	-
 l18_module_qualified_annotation.saw	pass	judged by its own directives	-
 l3_private_struct_bare.saw	refused	resolve name.undefined	cannot find `Secret` in scope
 l3_qualified_still_works.saw	pass	judged by its own directives	-
-l3_struct_ambiguity.saw	pass	judged by its own directives	name.ambiguous: ambiguous `Shape`: two imports bind it to different declarations; qualify the use, or import it from a single module
+l3_struct_ambiguity.saw	pass	judged by its own directives	name.ambiguous: ambiguous struct `Shape`: defined in both `modules.l3_shape_a` and `modules.l3_shape_b`; qualify the use, or import it from a single module
 l6_module_qualified_signedness.saw	pass	judged by its own directives	-
 l6_module_uint_field.saw	pass	judged by its own directives	-
 labeled_args_basic.saw	pass	judged by its own directives	-
@@ -1909,11 +1933,11 @@ let_tuple_destructure.saw	pass	judged by its own directives	-
 let_tuple_destructure_owning_move.saw	pass	judged by its own directives	-
 let_tuple_destructure_use_after_move_error.saw	pass	judged by its own directives	move.use-after: `pair` is used after it may have been moved (moved at 13:5); a moved value is gone until it is assigned again
 let_var_self_method_error.saw	pass	judged by its own directives	mutability.immutable: this exclusive borrow of `c` would let it be written, and `c` is a `let` binding, which is never written: every binding is initialized where it is declared, so only a `var` takes
-lexer_unterminated_interpolation.saw	pass	judged by its own directives	resolve.parse-refused: unterminated string: this interpolation holds an odd number of quotes, so it took the literal's closing quote (syntax.lex.unterminated-string): write `\{` for a literal brace; t
+lexer_unterminated_interpolation.saw	pass	judged by its own directives	resolve.parse-refused: unterminated string: this interpolation holds an odd number of quotes, so it took the literal's closing quote (syntax.lex.unterminated-string): write `\{` for a literal brace
 link_dead_strip.saw	pass	judged by its own directives	-
 literal_coercion_positions.saw	pass	judged by its own directives	-
 literal_suffix_basic.saw	pass	judged by its own directives	-
-literal_suffix_out_of_range_error.saw	pass	judged by its own directives	resolve.parse-refused: integer literal out of range for its suffix (syntax.lex.int-range); the parser refuses `tests/corpus/literal_suffix_out_of_range_error.saw`, so its declarations are not availabl
+literal_suffix_out_of_range_error.saw	pass	judged by its own directives	resolve.parse-refused: integer literal out of range for its suffix (syntax.lex.int-range)
 literal_suffix_overflow_panic.saw	pass	judged by its own directives	-
 literal_suffix_type_mismatch_error.saw	pass	judged by its own directives	type.mismatch: expected `Int8`, the type of the annotated binding, and found `UInt16`; only a lossless widening into or out of `Int` or `UInt` is implicit: write `as` to panic out of range, `.from(...
 logical_ops.saw	pass	judged by its own directives	-
@@ -1988,9 +2012,9 @@ module_import_glob.saw	pass	judged by its own directives	-
 module_import_selective.saw	pass	judged by its own directives	-
 module_import_selective_error.saw	refused	resolve name.undefined	cannot find `triple` in scope
 module_import_simple.saw	pass	judged by its own directives	-
-module_import_unqualified_error.saw	refused	resolve name.undefined	cannot find `double` in scope
-module_matrix/graph_2cycle_error.saw	pass	judged by its own directives	import.cycle: import cycle: modules.graphcyc2.a -> modules.graphcyc2.b -> modules.graphcyc2.a
-module_matrix/graph_3cycle_error.saw	pass	judged by its own directives	import.cycle: import cycle: modules.graphcyc3.a -> modules.graphcyc3.b -> modules.graphcyc3.c -> modules.graphcyc3.a
+module_import_unqualified_error.saw	refused	resolve name.undefined	cannot find `double` in scope; this file reaches it as `utils.double`
+module_matrix/graph_2cycle_error.saw	pass	judged by its own directives	import.cycle: import cycle: modules.graphcyc2.a -> modules.graphcyc2.b -> modules.graphcyc2.a; `modules.graphcyc2.a` imports `modules.graphcyc2.b` at 5:1, `modules.graphcyc2.b` imports `modules.graphc
+module_matrix/graph_3cycle_error.saw	pass	judged by its own directives	import.cycle: import cycle: modules.graphcyc3.a -> modules.graphcyc3.b -> modules.graphcyc3.c -> modules.graphcyc3.a; `modules.graphcyc3.a` imports `modules.graphcyc3.b` at 5:1, `modules.graphcyc3.b`
 module_matrix/graph_diamond.saw	pass	judged by its own directives	-
 module_matrix/graph_export_through_facade.saw	pass	judged by its own directives	-
 module_matrix/graph_self_import.saw	pass	judged by its own directives	-
@@ -2001,16 +2025,17 @@ module_matrix/import_form_selective_positions.saw	pass	judged by its own directi
 module_matrix/visibility_package_adhoc_tree_is_one_package.saw	pass	judged by its own directives	-
 module_matrix/visibility_private_method_static_cross_module_error.saw	refused	typecheck member.unknown	`modules.visprivate.lib.Crate` has no method `secret_make` this module can see
 module_named_root_is_not_the_entry_module.saw	refused	resolve slice.not-yet	`syntax.decl.module.inline` is not in the bootstrap slice yet
-module_path_facade_selection_error.saw	xfail	XFAIL SL-1020	refusal lacks its expected text: no error contains 'is public(package)'
-module_path_glob_facade_no_widen_error.saw	xfail	XFAIL SL-1020	refusal lacks its expected text: no error contains '`pkg_secret` is public(package) in `pkgvis.secret`'
+module_path_facade_selection_error.saw	pass	judged by its own directives	visibility.private: `pkg_secret` is public(package) in `pkgvis.secret`; mark it `public` in `pkgvis.secret` to expose it
+module_path_glob_facade_bare_name_error.saw	pass	judged by its own directives	visibility.private: `pkg_secret` is public(package) in `pkgvis.secret`; mark it `public` in `pkgvis.secret` to expose it
+module_path_glob_facade_no_widen_error.saw	pass	judged by its own directives	visibility.private: `pkg_secret` is public(package) in `pkgvis.secret`; mark it `public` in `pkgvis.secret` to expose it
 module_path_glob_facade_sibling.saw	pass	judged by its own directives	-
 module_path_lib.saw	pass	judged by its own directives	-
 module_path_package_visibility.saw	pass	judged by its own directives	-
 module_path_package_visibility_error.saw	pass	judged by its own directives	visibility.private: `pkg_secret` is public(package) in `pkgvis.secret`; mark it `public` in `pkgvis.secret` to expose it; available: secret_is_reachable
 module_path_qualified_no_widen_error.saw	pass	judged by its own directives	visibility.private: `pkg_secret` is public(package) in `pkgvis.secret`; mark it `public` in `pkgvis.secret` to expose it
-module_path_reexport_kinds_no_widen_error.saw	xfail	XFAIL SL-1020	refusal lacks its expected text: no error contains '`PKG_LIMIT` is public(package) in `pkgvis.secret`'
-module_path_reexport_no_widen_error.saw	xfail	XFAIL SL-1020	refusal lacks its expected text: no error contains '`pkg_secret` is public(package) in `pkgvis.secret`'
-module_path_reexport_twohop_no_widen_error.saw	xfail	XFAIL SL-1020	refusal lacks its expected text: no error contains '`pkg_secret` is public(package) in `pkgvis.secret`'
+module_path_reexport_kinds_no_widen_error.saw	pass	judged by its own directives	visibility.private: `PKG_LIMIT` is public(package) in `pkgvis.secret`; mark it `public` in `pkgvis.secret` to expose it
+module_path_reexport_no_widen_error.saw	pass	judged by its own directives	visibility.private: `pkg_secret` is public(package) in `pkgvis.secret`; mark it `public` in `pkgvis.secret` to expose it
+module_path_reexport_twohop_no_widen_error.saw	pass	judged by its own directives	visibility.private: `pkg_secret` is public(package) in `pkgvis.secret`; mark it `public` in `pkgvis.secret` to expose it
 module_path_shadow.saw	xfail	XFAIL SL-1289	accepts a refusal test: its directives expect a refusal
 module_path_submodule.saw	pass	judged by its own directives	-
 module_path_whole_facade_no_widen_error.saw	pass	judged by its own directives	visibility.private: `pkg_secret` is public(package) in `pkgvis.secret`; mark it `public` in `pkgvis.secret` to expose it
@@ -2022,7 +2047,7 @@ module_tests/test_df3_module_wrap.saw	pass	judged by its own directives	-
 module_tests/test_enum_variant_access.saw	pass	judged by its own directives	-
 module_tests/test_function_contexts.saw	pass	judged by its own directives	-
 module_tests/test_guard_contexts.saw	pass	judged by its own directives	-
-module_tests/test_import_alias_collision_error.saw	pass	judged by its own directives	resolve.parse-refused: this import binds a name the list already binds (syntax.rule.import-names): import each name once, and give a second one its own alias; the parser refuses `tests/corpus/module_t
+module_tests/test_import_alias_collision_error.saw	pass	judged by its own directives	resolve.parse-refused: this import binds a name the list already binds (syntax.rule.import-names): import each name once, and give a second one its own alias
 module_tests/test_import_module_alias.saw	pass	judged by its own directives	-
 module_tests/test_import_symbol_alias.saw	pass	judged by its own directives	-
 module_tests/test_lib_all_contexts.saw	pass	judged by its own directives	-
@@ -2032,7 +2057,7 @@ module_tests/test_mod_lib_return_type.saw	refused	resolve slice.not-yet	`syntax.
 module_tests/test_reexport_module.saw	refused	resolve slice.not-yet	`syntax.decl.module.file` is not in the bootstrap slice yet
 module_tests/test_return_module_enum.saw	pass	judged by its own directives	-
 module_tests/test_return_type.saw	pass	judged by its own directives	-
-module_tests/test_static_collision.saw	pass	judged by its own directives	name.ambiguous: ambiguous `SHARED`: two imports bind it to different declarations; qualify the use, or import it from a single module
+module_tests/test_static_collision.saw	pass	judged by its own directives	name.ambiguous: ambiguous static `SHARED`: defined in both `static_dup_a` and `static_dup_b`; qualify the use, or import it from a single module
 module_tests/test_static_cross_module.saw	pass	judged by its own directives	-
 module_tests/test_static_methods.saw	pass	judged by its own directives	-
 module_tests/test_static_symbol_import.saw	pass	judged by its own directives	-
@@ -2055,8 +2080,8 @@ mutex_static_inline.saw	pass	judged by its own directives	-
 named_tuple_basic.saw	refused	typecheck subscript.role	`(x: Int, y: Int)` declares no subscript `[]`, so it has no getitem, setitem or place accessor
 named_tuple_different_names_error.saw	pass	judged by its own directives	type.mismatch: expected `(x: Int, y: Int)`, the type of the annotated binding, and found `(a: Int, b: Int)`
 named_tuple_equality.saw	pass	judged by its own directives	-
-named_tuple_mixed_labeling_error.saw	pass	judged by its own directives	resolve.parse-refused: a named tuple labels every element or none (syntax.expr.refused-partial-named-tuple): label every element, or none; the parser refuses `tests/corpus/named_tuple_mixed_labeling_e
-named_tuple_pattern_deferred_error.saw	pass	judged by its own directives	resolve.parse-refused: patterns destructure tuples by position only (syntax.pat.refused-named-tuple): drop the labels, as in `(a, b)`; the parser refuses `tests/corpus/named_tuple_pattern_deferred_err
+named_tuple_mixed_labeling_error.saw	pass	judged by its own directives	resolve.parse-refused: a named tuple labels every element or none (syntax.expr.refused-partial-named-tuple): label every element, or none
+named_tuple_pattern_deferred_error.saw	pass	judged by its own directives	resolve.parse-refused: patterns destructure tuples by position only (syntax.pat.refused-named-tuple): drop the labels, as in `(a, b)`
 named_tuple_positional_destructure.saw	pass	judged by its own directives	-
 named_tuple_reorder_error.saw	pass	judged by its own directives	type.mismatch: expected `(x: Int, y: Int)`, the type of the annotated binding, and found `(y: Int, x: Int)`
 nested_closure_captures_frame_local.saw	pass	judged by its own directives	-
@@ -2109,12 +2134,12 @@ net_write_to_closed_peer_is_an_error.saw	pass	judged by its own directives	-
 never_extern_module_abi.saw	pass	judged by its own directives	-
 newline_braces_stay_significant.saw	pass	judged by its own directives	-
 newline_comparison_unaffected.saw	pass	judged by its own directives	-
-newline_generic_call_trailing_comma_error.saw	pass	judged by its own directives	resolve.parse-refused: a generic argument list takes no trailing comma (syntax.generic.refused-arg-comma): drop the comma; the parser refuses `tests/corpus/newline_generic_call_trailing_comma_error.sa
-newline_generic_param_trailing_comma_error.saw	pass	judged by its own directives	resolve.parse-refused: a generic parameter list takes no trailing comma (syntax.generic.refused-param-comma): drop the comma; the parser refuses `tests/corpus/newline_generic_param_trailing_comma_erro
-newline_generic_trailing_comma_error.saw	pass	judged by its own directives	resolve.parse-refused: a generic argument list takes no trailing comma (syntax.generic.refused-arg-comma): drop the comma; the parser refuses `tests/corpus/newline_generic_trailing_comma_error.saw`, s
-newline_unclosed_bracket_error.saw	pass	judged by its own directives	resolve.parse-refused: this bracket is never closed (syntax.lex.unclosed-bracket); the parser refuses `tests/corpus/newline_unclosed_bracket_error.saw`, so its declarations are not available, and 1 mo
-newline_unclosed_paren_at_brace_error.saw	pass	judged by its own directives	resolve.parse-refused: this bracket is never closed (syntax.lex.unclosed-bracket); the parser refuses `tests/corpus/newline_unclosed_paren_at_brace_error.saw`, so its declarations are not available, a
-newline_unclosed_paren_error.saw	pass	judged by its own directives	resolve.parse-refused: this bracket is never closed (syntax.lex.unclosed-bracket); the parser refuses `tests/corpus/newline_unclosed_paren_error.saw`, so its declarations are not available, and 1 more
+newline_generic_call_trailing_comma_error.saw	pass	judged by its own directives	resolve.parse-refused: a generic argument list takes no trailing comma (syntax.generic.refused-arg-comma): drop the comma
+newline_generic_param_trailing_comma_error.saw	pass	judged by its own directives	resolve.parse-refused: a generic parameter list takes no trailing comma (syntax.generic.refused-param-comma): drop the comma
+newline_generic_trailing_comma_error.saw	pass	judged by its own directives	resolve.parse-refused: a generic argument list takes no trailing comma (syntax.generic.refused-arg-comma): drop the comma
+newline_unclosed_bracket_error.saw	pass	judged by its own directives	resolve.parse-refused: this bracket is never closed (syntax.lex.unclosed-bracket); 1 more refusal follows: `sawc parse --check tests/corpus/newline_unclosed_bracket_error.saw` lists them
+newline_unclosed_paren_at_brace_error.saw	pass	judged by its own directives	resolve.parse-refused: this bracket is never closed (syntax.lex.unclosed-bracket); 1 more refusal follows: `sawc parse --check tests/corpus/newline_unclosed_paren_at_brace_error.saw` lists them
+newline_unclosed_paren_error.saw	pass	judged by its own directives	resolve.parse-refused: this bracket is never closed (syntax.lex.unclosed-bracket); 1 more refusal follows: `sawc parse --check tests/corpus/newline_unclosed_paren_error.saw` lists them
 newline_wrapped_call.saw	pass	judged by its own directives	-
 newline_wrapped_generics.saw	pass	judged by its own directives	-
 newline_wrapped_literals.saw	pass	judged by its own directives	-
@@ -2166,7 +2191,7 @@ optional_chain_suspend_method.saw	pass	judged by its own directives	-
 optional_coalesce_ownership.saw	pass	judged by its own directives	-
 optional_coalesce_peel_depth.saw	pass	judged by its own directives	-
 optional_explicit_copy_deep.saw	pass	judged by its own directives	-
-optional_explicit_read_hints_error.saw	xfail	XFAIL SL-1020	refusal lacks its expected text: no error contains '`o.take()`'
+optional_explicit_read_hints_error.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `std.vector.Vector<Int, std.alloc.GlobalAllocator>?`, which is ExplicitCopy, by value: only a Copy type copies silently; write `move o` to take it, `
 optional_field_store_retain.saw	pass	judged by its own directives	-
 optional_force_unwrap_field_store.saw	pass	judged by its own directives	-
 optional_generic_chain_assign_place_head.saw	pass	judged by its own directives	-
@@ -2193,7 +2218,7 @@ optional_move_unwrap.saw	pass	judged by its own directives	-
 optional_nested_type_sugar.saw	pass	judged by its own directives	-
 optional_nested_wrap_depth.saw	pass	judged by its own directives	-
 optional_nocopy_move_ok.saw	pass	judged by its own directives	-
-optional_nocopy_whole_read_error.saw	xfail	XFAIL SL-1020	refusal lacks its expected text: no error contains '`o.take()`'
+optional_nocopy_whole_read_error.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `optional_nocopy_whole_read_error.Res?`, which is NoCopy, by value: only a Copy type copies silently; write `move o` to take it, `o.take()` to take i
 optional_payload_read_once.saw	pass	judged by its own directives	-
 optional_payload_read_retains.saw	pass	judged by its own directives	-
 optional_presence_tag_only.saw	pass	judged by its own directives	-
@@ -2247,7 +2272,7 @@ panic_location_shift.saw	pass	judged by its own directives	-
 panic_message_truncated.saw	pass	judged by its own directives	-
 panic_never_diverges.saw	pass	judged by its own directives	-
 panic_source_location.saw	pass	judged by its own directives	-
-parse_recovery_two_errors.saw	pass	judged by its own directives	resolve.parse-refused: expected a type (parse-error); the parser refuses `tests/corpus/parse_recovery_two_errors.saw`, so its declarations are not available, and 1 more refusal follows: `sawc parse --
+parse_recovery_two_errors.saw	pass	judged by its own directives	resolve.parse-refused: expected a type (parse-error)
 path_simple.saw	pass	judged by its own directives	-
 payload_derived_binding_fills_default_type_args.saw	pass	judged by its own directives	-
 place_abstract_value_read.saw	pass	judged by its own directives	-
@@ -2329,7 +2354,7 @@ recursive_type_through_user_generic_refused.saw	pass	judged by its own directive
 recursive_types_mutual_inline_refused.saw	pass	judged by its own directives	type.infinite-size: recursive type `Frame` has infinite size: its storage contains its own storage inline, through Frame.head -> Header.owner -> Frame; hold the recursive member behind a heap indirect
 recursive_types_mutual_through_vector.saw	pass	judged by its own directives	-
 recursive_types_one_indirection_is_enough.saw	pass	judged by its own directives	-
-reexport_import_error.saw	pass	judged by its own directives	import.not-reexported: `utils` is imported by `modules.lib_with_import` but not re-exported: add `public import` there, or import it directly
+reexport_import_error.saw	pass	judged by its own directives	import.not-reexported: `utils` is imported by `modules.lib_with_import` but not re-exported, so `utils` is not part of `modules.lib_with_import`'s surface: add `public import` there, or import `module
 reexport_private_module_error.saw	refused	resolve slice.not-yet	`syntax.decl.module.inline` is not in the bootstrap slice yet
 reexport_public_module.saw	refused	resolve slice.not-yet	`syntax.decl.module.inline` is not in the bootstrap slice yet
 ref_forwarding.saw	pass	judged by its own directives	-
@@ -2344,7 +2369,7 @@ ref_replace_bare_trait_error.saw	pass	judged by its own directives	type.not-a-ty
 ref_replace_bare_trait_shared_error.saw	pass	judged by its own directives	type.not-a-type: `Shape` is a trait; a type position names it as `any Shape`
 ref_replace_box_swap.saw	pass	judged by its own directives	-
 ref_replace_exclusivity_error.saw	pass	judged by its own directives	loan.read-while-exclusive: `x` is borrowed here while the argument at 11:7 holds `x` exclusively for its call; an exclusive borrow admits no other access while it is live
-ref_replace_existential_error.saw	xfail	XFAIL SL-1020	refusal lacks its expected text: no error contains 'Box<any Shape>'
+ref_replace_existential_error.saw	pass	judged by its own directives	type.mismatch: the concrete type behind `any Shape` is unknown here, so nothing assigned to it is known to fit: take a `&var Box<any Shape>`, and assign a new box
 ref_replace_explicit_copy_error.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `std.vector.Vector<Int, std.alloc.GlobalAllocator>`, which is ExplicitCopy, by value: only a Copy type copies silently; write `move v` to take it, `v
 ref_replace_forwarded.saw	pass	judged by its own directives	-
 ref_replace_generic.saw	pass	judged by its own directives	-
@@ -2431,7 +2456,7 @@ shadow255_local_declaration.saw	pass	judged by its own directives	-
 shadow255_prelude_name_reserved_error.saw	pass	judged by its own directives	name.reserved: `Duration` is a prelude name, so it is reserved and cannot be declared again
 shadow255_qualified_escape.saw	pass	judged by its own directives	-
 shadow255_selective_import.saw	pass	judged by its own directives	-
-shadow255_two_imports_ambiguous_error.saw	xfail	XFAIL SL-1020	refusal lacks its expected text: no error contains 'ambiguous struct `Widget`'
+shadow255_two_imports_ambiguous_error.saw	pass	judged by its own directives	name.ambiguous: ambiguous struct `Widget`: defined in both `modules.d144_pub_a` and `modules.d144_pub_b`; qualify the use, or import it from a single module
 shadow_derived.saw	pass	judged by its own directives	-
 shadow_for_derived.saw	pass	judged by its own directives	-
 shadow_for_tuple_derived.saw	pass	judged by its own directives	-
@@ -2473,7 +2498,7 @@ spawn_void_body.saw	pass	judged by its own directives	-
 spawned_task_runs_before_reactor_park.saw	pass	judged by its own directives	-
 spinlock_basic.saw	refused	typecheck call.arity	too many arguments: SpinLock.lock() [std.spinlock] takes 0
 spinlock_contention_mt.saw	pass	judged by its own directives	-
-spinlock_import_gate.saw	pass	judged by its own directives	name.not-in-prelude: `SpinLock` is not in the prelude and must be imported: `import std.spinlock.{SpinLock}` selects it
+spinlock_import_gate.saw	pass	judged by its own directives	name.not-in-prelude: `SpinLock` is not in the prelude and must be imported: `import std.spinlock.{SpinLock}` selects it, `import std.spinlock.*` takes the module's whole vocabulary bare, and `import s
 spinlock_no_hidden_alloc.saw	pass	judged by its own directives	-
 spinlock_waits_for_sleeping_holder.saw	pass	judged by its own directives	-
 static236_declared_static.saw	pass	judged by its own directives	-
@@ -2491,8 +2516,8 @@ static_const_expr_init.saw	pass	judged by its own directives	-
 static_derived_from_imported_const.saw	pass	judged by its own directives	-
 static_generic_struct_const_init.saw	pass	judged by its own directives	-
 static_method_args.saw	pass	judged by its own directives	-
-static_method_called_on_instance.saw	refused	typecheck member.unknown	`static_method_called_on_instance.Bag` has no method `solo` this module can see
-static_method_through_field_receiver.saw	refused	typecheck member.unknown	`static_method_through_field_receiver.Inner` has no method `nullary` this module can see
+static_method_called_on_instance.saw	refused	typecheck member.unknown	`solo` is a static method of `Bag` and cannot be called on a value: call it on the type: `Bag.solo(...)`
+static_method_through_field_receiver.saw	refused	typecheck member.unknown	`nullary` is a static method of `Inner` and cannot be called on a value: call it on the type: `Inner.nullary(...)`
 static_methods.saw	pass	judged by its own directives	-
 static_named_array_type_init.saw	pass	judged by its own directives	-
 static_non_optional_types_unaffected.saw	pass	judged by its own directives	-
@@ -2502,7 +2527,7 @@ static_pod.saw	pass	judged by its own directives	-
 static_zero_bss.saw	refused	driver directive.object-max-bytes	EXPECT-OBJECT-MAX-BYTES: which object it measures, and at which flags, is undetermined (SL-918)
 static_zero_init.saw	pass	judged by its own directives	-
 std_gated_name_redefined_by_user.saw	pass	judged by its own directives	-
-std_import_gate_signature_position.saw	pass	judged by its own directives	name.not-in-prelude: `Data` is not in the prelude and must be imported: `import std.data.{Data}` selects it
+std_import_gate_signature_position.saw	pass	judged by its own directives	name.not-in-prelude: `Data` is not in the prelude and must be imported: `import std.data.{Data}` selects it, `import std.data.*` takes the module's whole vocabulary bare, and `import std.data` lets yo
 std_time.saw	pass	judged by its own directives	-
 std_time_duration_overflow_panic.saw	pass	judged by its own directives	-
 string_byte_at_oob_panic.saw	pass	judged by its own directives	-
@@ -2657,8 +2682,8 @@ try_optional.saw	pass	judged by its own directives	-
 try_optional_void_result.saw	pass	judged by its own directives	-
 try_propagate.saw	pass	judged by its own directives	-
 try_routing_clause.saw	refused	typecheck slice.not-yet	`syntax.expr.try.route` is not in the bootstrap slice yet
-try_routing_clause_needs_a_case.saw	pass	judged by its own directives	resolve.parse-refused: a routing clause names an enum and a case (syntax.rule.try-route-case): write the case with its enum: `try(as ConfigError.Alloc)`; the parser refuses `tests/corpus/try_routing_c
-try_routing_clause_refusals.saw	pass	judged by its own directives	resolve.parse-refused: only a plain `try` routes its error, and a routed `try` takes no `catch` (syntax.expr.refused-try-route): write `try(as E.Case) f()` alone; the parser refuses `tests/corpus/try_
+try_routing_clause_needs_a_case.saw	pass	judged by its own directives	resolve.parse-refused: a routing clause names an enum and a case (syntax.rule.try-route-case): write the case with its enum: `try(as ConfigError.Alloc)`
+try_routing_clause_refusals.saw	pass	judged by its own directives	resolve.parse-refused: only a plain `try` routes its error, and a routed `try` takes no `catch` (syntax.expr.refused-try-route): write `try(as E.Case) f()` alone
 try_routing_clause_typecheck_refusals.saw	refused	resolve name.undefined	`Alloc` cannot be named through a path here
 tuple_element_literal_out_of_range_error.saw	pass	judged by its own directives	type.mismatch: integer literal 300 does not fit in `Int8` (range -128..=127)
 tuple_index_member_access.saw	pass	judged by its own directives	-
@@ -2675,7 +2700,7 @@ type_alias_construction_arity_error.saw	pass	judged by its own directives	call.a
 type_alias_construction_type_error.saw	pass	judged by its own directives	type.mismatch: expected `Int`, the type of the parameter, and found `String`
 type_alias_cross_module.saw	pass	judged by its own directives	-
 type_alias_cross_module_sibling_error.saw	pass	judged by its own directives	type.mismatch: expected `modules.alias63_handles.SystemHandle`, the type of the parameter, and found `modules.alias63_handles.ChannelHandle`; an alias is entered by its construction, not by a conversi
-type_alias_in_function_body_refused.saw	pass	judged by its own directives	resolve.parse-refused: a type alias is declared at module level (syntax.stmt.refused-local-type-alias): declare the alias at module level, or as an associated type; the parser refuses `tests/corpus/ty
+type_alias_in_function_body_refused.saw	pass	judged by its own directives	resolve.parse-refused: a type alias is declared at module level (syntax.stmt.refused-local-type-alias): declare the alias at module level, or as an associated type
 type_alias_no_implicit_from_underlying.saw	pass	judged by its own directives	type.mismatch: expected `type_alias_no_implicit_from_underlying.MyInt`, the type of the parameter, and found `Int`; an alias is entered by its construction, not by a conversion: write `MyInt(x)`
 type_alias_of_enum_error.saw	pass	judged by its own directives	type.alias-of-enum: type alias `Rank` names the enum `Level`, and an alias of an enum is not allowed: use `Level` itself, or wrap it in a struct you own
 type_alias_sibling_arg_error.saw	pass	judged by its own directives	type.mismatch: expected `type_alias_sibling_arg_error.OrderId`, the type of the parameter, and found `type_alias_sibling_arg_error.UserId`; an alias is entered by its construction, not by a conversion
@@ -2692,9 +2717,9 @@ unary_minus_fixed_width.saw	pass	judged by its own directives	-
 unary_minus_int8_min_panics.saw	pass	judged by its own directives	-
 unary_minus_signed_and_float_controls.saw	pass	judged by its own directives	-
 unicode_escape_basic.saw	pass	judged by its own directives	-
-unicode_escape_malformed_error.saw	pass	judged by its own directives	resolve.parse-refused: Unicode escape must contain 1-6 hexadecimal digits (syntax.lex.escape); the parser refuses `tests/corpus/unicode_escape_malformed_error.saw`, so its declarations are not availab
-unicode_escape_oversized_error.saw	pass	judged by its own directives	resolve.parse-refused: Unicode escape is greater than the maximum scalar 0x10FFFF (syntax.lex.escape); the parser refuses `tests/corpus/unicode_escape_oversized_error.saw`, so its declarations are not
-unicode_escape_surrogate_error.saw	pass	judged by its own directives	resolve.parse-refused: Unicode escape is a surrogate code point (syntax.lex.escape); the parser refuses `tests/corpus/unicode_escape_surrogate_error.saw`, so its declarations are not available
+unicode_escape_malformed_error.saw	pass	judged by its own directives	resolve.parse-refused: Unicode escape must contain 1-6 hexadecimal digits (syntax.lex.escape)
+unicode_escape_oversized_error.saw	pass	judged by its own directives	resolve.parse-refused: Unicode escape is greater than the maximum scalar 0x10FFFF (syntax.lex.escape)
+unicode_escape_surrogate_error.saw	pass	judged by its own directives	resolve.parse-refused: Unicode escape is a surrogate code point (syntax.lex.escape)
 unknown_type_name_diagnostic.saw	refused	resolve name.undefined	cannot find `MissingAlias` in scope
 unsafe_closure_domain.saw	pass	judged by its own directives	-
 unsafe_conformance_effects.saw	pass	judged by its own directives	-
@@ -2781,7 +2806,7 @@ vis258_field_inherits_public.saw	pass	judged by its own directives	-
 vis258_inherited_field_needs_public_type_error.saw	pass	judged by its own directives	visibility.signature: field `hidden` of `Shipment` is public, but its type names `Ledger`, which is private — a public API needs public types: either widen the type — mark the struct `Ledger` `public`
 vis258_private_is_an_ordinary_identifier.saw	pass	judged by its own directives	-
 vis258_private_narrows_error.saw	refused	typecheck member.unknown	`modules.vis258.Crate` has no member `seal` this module can see
-vis258_private_on_a_function_error.saw	pass	judged by its own directives	resolve.parse-refused: a declaration with no modifier is already module-private (syntax.decl.refused-visibility-prefix): delete `private`; the parser refuses `tests/corpus/vis258_private_on_a_function
+vis258_private_on_a_function_error.saw	pass	judged by its own directives	resolve.parse-refused: a declaration with no modifier is already module-private (syntax.decl.refused-visibility-prefix): delete `private`
 vis80_field_literal_error.saw	pass	judged by its own directives	call.label: no parameter is labeled `label` in Gadget.init(seed: Int) [modules.members80]
 vis80_field_read_error.saw	refused	typecheck member.unknown	`modules.members80.Gadget` has no member `secret` this module can see
 vis80_field_write_error.saw	refused	typecheck member.unknown	`modules.members80.Gadget` has no member `secret` this module can see
@@ -2790,7 +2815,7 @@ vis80_public_members_ok.saw	pass	judged by its own directives	-
 vis80_same_module_ok.saw	pass	judged by its own directives	-
 vis80_static_private_error.saw	refused	typecheck member.unknown	`modules.members80.Gadget` has no method `secret_make` this module can see
 vis80_vector_length_invariant.saw	refused	typecheck member.unknown	`std.vector.Vector<Int, std.alloc.GlobalAllocator>` has no member `length` this module can see
-visibility_invalid.saw	pass	judged by its own directives	resolve.parse-refused: expected a declaration (parse-error); the parser refuses `tests/corpus/visibility_invalid.saw`, so its declarations are not available
+visibility_invalid.saw	pass	judged by its own directives	resolve.parse-refused: expected a declaration (parse-error)
 visibility_package.saw	pass	judged by its own directives	-
 visibility_package_access.saw	pass	judged by its own directives	-
 visibility_parent.saw	pass	judged by its own directives	-
@@ -2811,7 +2836,7 @@ while_infinite.saw	pass	judged by its own directives	-
 while_let_channel_drain.saw	pass	judged by its own directives	-
 while_let_drain.saw	pass	judged by its own directives	-
 while_let_move_scrutinee.saw	pass	judged by its own directives	move.use-after: `slot` is used after it may have been moved (moved at 17:5); a moved value is gone until it is assigned again
-while_let_no_else_clause.saw	pass	judged by its own directives	resolve.parse-refused: a `while let` loop takes no `else`: it ends when the binding fails (syntax.expr.refused-while-let-else): write `if let … else` for a single test; the parser refuses `tests/corpu
+while_let_no_else_clause.saw	pass	judged by its own directives	resolve.parse-refused: a `while let` loop takes no `else`: it ends when the binding fails (syntax.expr.refused-while-let-else): write `if let … else` for a single test
 while_let_non_optional_scrutinee.saw	pass	judged by its own directives	operator.undefined: an optional binding unwraps an Optional, and this is `Int`
 while_let_payload_read_tier.saw	pass	judged by its own directives	-
 while_let_shadow_rules.saw	pass	judged by its own directives	name.shadowing: `x` shadows the binding declared at tests/corpus/while_let_shadow_rules.saw:14:9 without deriving from it; pick another name, or mention `x` in the initializer

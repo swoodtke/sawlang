@@ -1,7 +1,6 @@
 // The GLOB facade: `public import pkgvis.secret.*` in the facade, and the entry
 // outside the package reaches the name qualified. The refusal is the same tier
 // error as every other shape, not "not defined".
-// XFAIL: SL-1020
 // EXPECT: error
 // EXPECT-ERROR-CONTAINS: `pkg_secret` is public(package) in `pkgvis.secret`
 // COMPILE-FLAGS: --module-path pkgvis={TESTDIR}/modules/pkgvis232j_glob

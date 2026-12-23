@@ -1,12 +1,12 @@
 // The parse stage's entry points: a source text in, a tree and its
 // diagnostics out, and the record `sawc parse` prints for one file.
 
-import sawlex.{DocComment, lex}
+import sawlex.{DocComment, LexError, lex, lex_errors}
 import sawparse.diag.{append_diagnostic}
 import sawparse.grammar.{alt_name}
 import sawparse.parser.{Parser, new_parser}
 import sawparse.render.{render_tree}
-import sawparse.source.{source_file}
+import sawparse.source.{SourceFile, source_file}
 import sawparse.tokens.{InterpPiece, ParseToken, parser_tokens}
 import sawparse.tree.{tree_builder, tree_problem}
 
@@ -29,7 +29,8 @@ enum ParseStart {
 }
 
 // Parses `text`, the file `path`, from `source-file`, or from `refusal-unit`
-// when `unit` is set. A lex error is the parse's one diagnostic.
+// when `unit` is set. A file that does not lex is not parsed: its diagnostics
+// are its lex errors.
 public func parse_source(path: String, text: String, unit: Bool) -> Parser {
     let start = if unit { ParseStart.Unit } else { ParseStart.File }
     parse_from(path, text, start)
@@ -61,14 +62,49 @@ func parse_from(path: String, text: String, start: ParseStart) -> Parser {
             move parser
         },
         case Err(e) -> {
-            let at = source.offset_of(e.line, e.col)
             let no_docs = Vector<DocComment>()
+            // An interface module's refusal is one note, which its first says.
+            if start == ParseStart.Interface {
+                let at = source.offset_of(e.line, e.col)
+                var parser = new_parser(tree_builder(move source), Vector<ParseToken>(),
+                                        Vector<InterpPiece>(), &no_docs)
+                parser.lex_error(at, e.message, e.rule, e.hint)
+                return move parser
+            }
+            let all = lex_errors(text)
+            let offsets = lex_error_offsets(&source, &all.errors)
             var parser = new_parser(tree_builder(move source), Vector<ParseToken>(),
                                     Vector<InterpPiece>(), &no_docs)
-            parser.lex_error(at, e.message, e.rule, e.hint)
+            var k = 0
+            while k < all.errors.len() {
+                let found = all.errors[k]
+                parser.lex_error(offsets[k], found.message, found.rule, found.hint)
+                k = k + 1
+            }
+            if all.doubted_after >= 0 {
+                parser.obscure(all.doubted_after, text.len() + 1)
+            }
             move parser
         }
     }
+}
+
+// The byte offset of each of `errors`, each found from the one before it where
+// that one is earlier on its line, since a column costs a walk of the line.
+func lex_error_offsets(source: &SourceFile, errors: &Vector<LexError>) -> Vector<Int> {
+    var out = Vector<Int>()
+    var k = 0
+    while k < errors.len() {
+        let e = errors[k]
+        let near = k > 0 && errors[k - 1].line == e.line && errors[k - 1].col <= e.col
+        if near {
+            try! out.push(source.scalars_after(out[k - 1], e.col - errors[k - 1].col))
+        } else {
+            try! out.push(source.offset_of(e.line, e.col))
+        }
+        k = k + 1
+    }
+    move out
 }
 
 // The record of one parsed file, after its `FILE` line: the dump when it is

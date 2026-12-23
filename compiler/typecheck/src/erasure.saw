@@ -69,8 +69,16 @@ extension TcProgram {
             try! msg.append(self.type_text(t))
             try! msg.append("`: ")
             try! msg.append(reason)
+            // An assertion is no bound either: the property it proves is.
+            let bound = if tr == self.known.unsafe_send {
+                self.known.send
+            } else if tr == self.known.unsafe_sync {
+                self.known.sync
+            } else {
+                tr
+            }
             try! msg.append("; a trait that is not object-safe is a generic bound (`<T: ")
-            try! msg.append(self.res.decl_path(tr))
+            try! msg.append(self.res.decl_path(bound))
             try! msg.append(">`), never an existential")
             self.refuse_in(m, node, "erasure.not-object-safe", msg.build())
         }

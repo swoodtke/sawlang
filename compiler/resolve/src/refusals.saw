@@ -1,0 +1,135 @@
+// What the refusals made so far say about the next one: which undefined names
+// are listed often enough, which broken method chains are refused already, and
+// the names a near miss is looked for among. Every one is written as a refusal
+// is made, so a program with none pays nothing, and each belongs to this
+// process alone.
+
+import std.serialize.{Decoder, DecodeError, Encoder, EncodeError}
+import sawresolve.names.{ResIndex, ResNames}
+import sawresolve.suggest.{res_name_mark}
+
+// How many uses of one undefined or unimported name a module's refusals list.
+public static RES_MOST_USES: Int = 3
+
+// The refusals of one name by one rule in one module.
+public struct ResNameRefusals {
+    module: Int
+    name: Int
+    rule: String
+    // How many are listed, and how many have asked for a hint.
+    listed: Int
+    hinted: Int
+    // The last one listed, an index into the refusals, its message before the
+    // count, and how many later uses it counts.
+    last: Int
+    message: String
+    left_out: Int
+}
+
+// A refused line that starts with `.` whose refusal says how a method chain
+// goes on, for the lines of the same chain after it.
+public struct ResChainRefusal {
+    module: Int
+    start: Int
+    // Whether typecheck made it, and its index into that stage's refusals.
+    typed: Bool
+    diag: Int
+    message: String
+    // How many later lines it counts, and where the last of them starts.
+    left_out: Int
+    counted_to: Int
+}
+
+public struct ResRefusalLog {
+    uses: Vector<ResNameRefusals>
+    // (module, name) -> its entries in `uses`.
+    uses_of: ResIndex
+    chains: Vector<ResChainRefusal>
+    // `res_name_mark` of each interned name, as far as it has been asked for.
+    marks: Vector<Int>
+    // The names the scope of module `scope_module` binds past its locals, and
+    // how many entries its tables held when they were gathered.
+    scope_module: Int
+    scope_size: Int
+    scope_names: Vector<Int>
+}
+
+extension ResRefusalLog: NoCopy {}
+
+public func res_refusal_log() -> ResRefusalLog {
+    ResRefusalLog(uses: Vector<ResNameRefusals>(), uses_of: ResIndex(), chains: Vector<ResChainRefusal>(),
+                  marks: Vector<Int>(), scope_module: -1, scope_size: 0, scope_names: Vector<Int>())
+}
+
+extension ResRefusalLog {
+    // The entry of the refusals of `name` by `rule` in module `m`, made when
+    // there is none.
+    public func uses_at(&var self, m: Int, name: Int, rule: String) -> Int {
+        var at = self.uses_of.first(m, name)
+        while at >= 0 {
+            let k = self.uses_of.value(at)
+            if self.uses[k].rule.equals(rule) {
+                return k
+            }
+            at = self.uses_of.following(at)
+        }
+        let made = self.uses.len()
+        self.uses_of.add(m, name, made)
+        try! self.uses.push(ResNameRefusals(module: m, name: name, rule: rule, listed: 0, hinted: 0, last: -1,
+                                            message: "", left_out: 0))
+        made
+    }
+
+    // Marks every name interned so far.
+    public func mark_names(&var self, names: &ResNames) {
+        var k = self.marks.len()
+        while k < names.count() {
+            let text = names.text(k)
+            try! self.marks.push(res_name_mark(&text))
+            k = k + 1
+        }
+    }
+
+    // The refused chain of module `m` with a line that starts in the bytes
+    // `first..<past`, or -1.
+    public func chain_in(&self, m: Int, first: Int, past: Int) -> Int {
+        var k = self.chains.len() - 1
+        while k >= 0 {
+            let c = self.chains[k]
+            if c.module == m && c.start >= first && c.start < past {
+                return k
+            }
+            k = k - 1
+        }
+        -1
+    }
+
+    // Counts the line that starts at `start` on chain `k`, once, and gives the
+    // message its refusal then has.
+    public func count_chain_line(&var self, k: Int, start: Int) -> String {
+        var c = self.chains[k]
+        if start > c.counted_to {
+            c.left_out = c.left_out + 1
+            c.counted_to = start
+            self.chains[k] = c
+        }
+        if c.left_out == 1 {
+            return "{c.message} (1 more line of the chain is refused with it)"
+        }
+        "{c.message} ({c.left_out} more lines of the chain are refused with it)"
+    }
+}
+
+extension ResRefusalLog: Serialize {
+    public func serialize(&self, to: &var any Encoder) sync -> Result<Void, EncodeError> {
+        try to.begin_array(0)
+        return
+    }
+}
+
+extension ResRefusalLog: Deserialize {
+    public static func deserialize(from: &var any Decoder) sync -> Result<ResRefusalLog, DecodeError> {
+        try from.expect_array(0)
+        return res_refusal_log()
+    }
+}

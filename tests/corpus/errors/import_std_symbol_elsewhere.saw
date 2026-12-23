@@ -6,7 +6,6 @@
 //     list of alternatives would never suggest
 // `Duration` is in the prelude, so an import of it from `std.time` lands here.
 //
-// XFAIL: SL-1284
 // EXPECT: error
 // EXPECT-ERROR-RULE: import.unknown-symbol
 // EXPECT-ERROR-CONTAINS: `Duration` is not defined in `std.time`

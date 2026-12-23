@@ -2,7 +2,7 @@
 // checked, and the record `sawc typecheck` prints for it.
 
 import sawlex.stagetime.{StageTime, stagetime_begin, stagetime_end}
-import sawresolve.api.{append_res_diag, res_run_layer}
+import sawresolve.api.{append_res_diag, res_append_message, res_run_layer}
 import sawresolve.lang.{ResLang}
 import sawresolve.layer.{FrontInputs, FrontLayer, FrontLayerKind, front_inputs, front_layers}
 import sawresolve.program.{res_program}
@@ -379,6 +379,6 @@ public func append_tc_diag(out: &var StringBuilder, p: &TcProgram, d: &TcDiag) {
     try! out.append(":")
     try! out.append(p.res.position_text(d.module, d.start))
     try! out.append("\t")
-    try! out.append(d.message)
+    res_append_message(&var out, &d.message)
     try! out.append("\n")
 }

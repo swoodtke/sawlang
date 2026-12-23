@@ -4585,9 +4585,8 @@ receiver by construction and is already called on the type, as `Bag(...)`.
 
 The type is the only way to call a static, `Bag.make(seed: 5)` and never
 `b.make(seed: 5)`. A static has no receiver for a value to become, so the
-instance spelling is a clean error naming the type spelling (`sawc` refuses it
-without naming the type spelling yet, SL-1015), at every way of spelling a
-receiver — a local, `self`, a call result, an element, and a FIELD
+instance spelling is a clean error naming the type spelling, at every way of
+spelling a receiver — a local, `self`, a call result, an element, and a FIELD
 ACCESS (`outer.inner.make(seed: 5)`), which reads like the qualified
 `module.Type.method()` form and is not one. The two kinds may share a name:
 each call shape picks the one it can mean.
@@ -5166,7 +5165,7 @@ and duplicates the payload the way that tier duplicates: `None` copies to
 `Vector<Int>?` copies the buffer, a `File?` has no `.copy()` at all.
 
 A refused optional transfer names three ways out: `.copy()`, `move`, and
-`.take()` (the message does not name it yet, SL-1020). The last writes `None`
+`.take()` where the place is mutable. The last writes `None`
 back into the place and hands the payload over, which is what makes it the
 spelling that works on a *field* — `move` there would be a partial move.
 
@@ -5174,8 +5173,7 @@ A tuple works the same way. `t.copy()` exists when no element is move-only, and
 copies each element at that element's own tier: a `String` or `Arc` element
 retains, a `Vector<Int>` element gets its own buffer, a trivial one is copied
 bitwise. A tuple holding a `NoCopy` element has no `.copy()`, and the refusal
-names the offending element by position and type (the message does not name it
-yet, SL-1020).
+names the offending element by position and type.
 
 ```saw-body
 var v: Vector<Int> = [1, 2]
@@ -5442,8 +5440,7 @@ extension Conn {
 
 #### v1 boundaries
 
-Each is a clean error naming the boundary (the message does not name it yet,
-SL-1020).
+Each is a clean error naming the boundary.
 
 - `consumes` requires `&var self`; a `&self` receiver, a `static` method, an
   `init` and a free function are all refused where the word is written.
@@ -5565,7 +5562,7 @@ process(original)  // original is copied, unchanged
   must be a **statically-known** type — a `&var any Trait` **erased** referent is
   rejected (behind the erasure the caller's slot is a concrete type, so a
   differently-typed store would corrupt it), with a specific error pointing at
-  the `Box<any Trait>` level (the message does not name it yet, SL-1020). The
+  the `Box<any Trait>` level. The
   payload-swap idiom that *does* work: a
   `&var Box<any Shape>` referent is a sized concrete type, so
   `b = Box<any Shape>.make(Square(...))` replaces the payload and the caller's
@@ -16083,12 +16080,14 @@ The slot is peeled through the layers the position auto-wraps, so
 explicit argument list is the ordinary type-mismatch error at the declaration.
 A slot that disagrees with an *argument* is a solver conflict:
 
-```saw-pending SL-751
-// error-contains: required to be both `Int` and `String`
+```saw-error
+// error-rule: type.mismatch
+// error-contains: cannot infer type argument `T` for struct `Wrap`: it is required to be both `Int` and `String`
 struct Wrap<T> { value: T }
 let w: Wrap<Int> = Wrap(value: "x")
-// error: cannot infer type argument `T` for struct `Wrap`: it is
-//        required to be both `Int` and `String`
+// error: expected `Int`, the type of the field, and found `String`; cannot
+//        infer type argument `T` for struct `Wrap`: it is required to be both
+//        `Int` and `String`, by the declared type and by this argument
 ```
 
 A call argument's parameter type and a `return`'s declared type are expected
@@ -16658,10 +16657,9 @@ and the extension scope of the module it publishes (see
 [Import form and extension visibility](#import-form-and-extension-visibility)),
 never a wider tier. The import forms are sugar for the qualified reach and are
 never the stricter of the set. A refusal names the tier and the DEFINING
-module, so the reader learns which modifier to change and where (the message
-does not name it yet, SL-1020, for a name reached through a facade's selection
-or glob). At a selective
-import it also lists the names the module does offer:
+module, so the reader learns which modifier to change and where. At a selective
+import of a name the module itself declares, it also lists the names the module
+does offer:
 
 ```
 error: `internal_api` is public(package) in `pkg.secret`; mark it `public` in
@@ -17061,16 +17059,15 @@ let frame = WireHeader(kind: 2, length: 8)
 ```
 
 Importing both under the bare name is legal; using it is not. The error names
-both modules at the use site (the message does not name them yet, SL-1020):
+both modules at the use site:
 
 ```saw-fragment
 import parser.{Header}
 import wire.{Header}
 
 let h = Header(kind: 1)
-// error: ambiguous struct `Header`: defined in both `parser` and `wire`
-// hint: qualify the use (e.g. `parser.Header`), or import `Header` from a
-//       single module
+// error: ambiguous struct `Header`: defined in both `parser` and `wire`;
+//        qualify the use, or import it from a single module
 ```
 
 Names are unchanged by any of this. A diagnostic, a `--emit-docs` page and an
@@ -17151,7 +17148,8 @@ the import as much as one that constructs it:
 // error-contains: `Data` is not in the prelude and must be imported
 func take(d: &Data) -> Int { d.len() }
 // error: `Data` is not in the prelude and must be imported: `import
-//        std.data.{Data}` selects it
+//        std.data.{Data}` selects it, `import std.data.*` takes the module's
+//        whole vocabulary bare, and `import std.data` lets you write `data.Data`
 ```
 
 The full set: a parameter, a return type, a `let`/`var` annotation, a struct
@@ -17315,20 +17313,19 @@ A bare reference to a name that only a qualifier is in scope for is a clean
 error naming all three forms:
 
 ```
-error: `Data` is not in the prelude and must be imported
-hint: `import std.data.{Data}` selects it, `import std.data.*` takes the
-      module's whole vocabulary bare, and `import std.data` lets you write
-      `data.Data`
+error: `Data` is not in the prelude and must be imported: `import
+       std.data.{Data}` selects it, `import std.data.*` takes the module's whole
+       vocabulary bare, and `import std.data` lets you write `data.Data`
 ```
 
 And the mirror — a qualified reference whose qualifier no whole-module import
 bound — names the line that would bind it, in a type position and an expression
-position alike (the message does not name it yet, SL-1020):
+position alike:
 
 ```
-error: `data` is not a module qualifier here
-hint: `import std.data.{...}` binds the names it takes and no qualifier —
-      add `import std.data` to write `data.<name>`
+error: cannot find `data` in scope; `data` is not a module qualifier here:
+       `import std.data.{...}` binds the names it takes and no qualifier — add
+       `import std.data` to write `data.<name>`
 ```
 
 #### Re-export
@@ -17353,8 +17350,9 @@ func first(h: &parser.Header) -> Int { h.tag }
 ```
 
 ```
-error: `Header` is imported by `parser` but not re-exported: add `public
-       import` there, or import it directly
+error: `Header` is imported by `parser` but not re-exported, so `Header` is not
+       part of `parser`'s surface: add `public import` there, or import `wire`
+       directly
 ```
 
 Reachability is the visibility chain, so every spelling gets the same answer:
@@ -17417,14 +17415,12 @@ written, a second declaration of `Vector` or `Duration` is a redefinition error,
 and an import of one is refused for the same reason (`sawc` still accepts the
 import, SL-1042). And two EXPLICIT imports binding one name to two identities
 are genuinely ambiguous, since neither is the weaker: that is the use-site
-error, reported where the name is written and naming both modules (the message
-does not name them yet, SL-1020).
+error, reported where the name is written and naming both modules.
 
 ```
-error: ambiguous struct `Widget`: defined in both `modules.wire` and `modules.disk`
+error: ambiguous struct `Widget`: defined in both `modules.wire` and
+       `modules.disk`; qualify the use, or import it from a single module
   --> app.saw:18:13
-hint: qualify the use (e.g. `modules.wire.Widget`), or import `Widget` from a
-      single module
 ```
 
 #### Qualifier bindings are weak
@@ -17496,15 +17492,13 @@ Two modules that import each other, directly or around a longer loop, are a
 compile error naming the loop. There is no order in which to check them — each
 needs the other's names first — so the compiler says which modules are in the
 cycle and where each edge is written, rather than picking an order and letting
-the failure land on whichever module lost (the message does not name the edge
-lines yet, SL-1020):
+the failure land on whichever module lost:
 
 ```
-error: import cycle: pkg.a -> pkg.b -> pkg.a
+error: import cycle: pkg.a -> pkg.b -> pkg.a; `pkg.a` imports `pkg.b` at 5:1,
+       `pkg.b` imports `pkg.a` at 4:1: move what both sides need into a module
+       they both import
   --> pkg/a.saw:5:1
-hint: `pkg.a` imports `pkg.b` (line 5); `pkg.b` imports `pkg.a` (line 4)
-      — break the loop by moving the shared declarations into a module both
-      sides import
 ```
 
 A module importing ITSELF is not a cycle: it asks for names it already has, and
@@ -20193,8 +20187,7 @@ public func pop(&var self) unsafe -> T? {
 
 - **`move` is required for an `ExplicitCopy` or `NoCopy` element.** An unspelled
   read is refused, and the diagnostic names the spelling:
-  ``this read transfers ownership — spell it `move buf[index]` `` (the message
-  does not name it yet, SL-1020). An
+  ``this read transfers ownership — spell it `move buf[index]` ``. An
   `ExplicitCopy` element has a second answer, `ptr[i].copy()`, which duplicates
   the element and leaves the slot occupied. A trivial or `Copy` element
   reads as a copy with no spelling, exactly as it does elsewhere.

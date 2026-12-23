@@ -1,0 +1,15 @@
+// `+` adds numbers. Adding text is refused with the interpolation that joins
+// it, spelled over what is written.
+// EXPECT: error
+// EXPECT-ERROR-CONTAINS: text is joined by interpolation: write `"{first}{second}"`
+// EXPECT-ERROR-CONTAINS: text is joined by interpolation: write `"count: {n}"`
+// EXPECT-ERROR-CONTAINS: text is joined by interpolation: write `"{first.trim()}, {second}\n"`
+
+func main() {
+    let first = "a"
+    let second = "b"
+    let n = 3
+    print(first + second)
+    print("count: " + n)
+    print(first.trim() + ", " + second + "\n")
+}

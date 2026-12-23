@@ -3,7 +3,7 @@
 // source modules, not a silent dict-order resolution.
 // EXPECT: error
 // EXPECT-ERROR-RULE: name.ambiguous
-// EXPECT-ERROR-CONTAINS: ambiguous `Shape`
+// EXPECT-ERROR-CONTAINS: ambiguous struct `Shape`: defined in both `modules.l3_shape_a` and `modules.l3_shape_b`
 import modules.l3_shape_a.*
 import modules.l3_shape_b.*
 

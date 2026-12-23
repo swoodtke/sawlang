@@ -3,7 +3,6 @@
 // define the type, where the containment rule closes the method spelling: take
 // the value by value and `move` at the call site.
 //
-// XFAIL: SL-1285
 // EXPECT: error
 // EXPECT-ERROR-RULE: resolve.parse-refused
 // EXPECT-ERROR-CONTAINS: declare the parameter by value and `move` at the call site

@@ -1,0 +1,32 @@
+// A place handed bare to a reference parameter is refused with the sigil that
+// lends it, and a `let` is told what a `&var` needs first.
+// EXPECT: error
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: diagnostics_reference_argument.saw:26:10 expected `&var Int`, the type of the parameter, and found `Int`; the parameter borrows it to write it: write `&var n`
+// EXPECT-ERROR-CONTAINS: the parameter borrows it to write it: write `&var tally.count`
+// EXPECT-ERROR-CONTAINS: the parameter borrows it to write it: declare `fixed` with `var`, and write `&var fixed`
+// EXPECT-ERROR-CONTAINS: the parameter borrows it: write `&fixed`
+// EXPECT-ERROR-CONTAINS: the parameter borrows it: write `&tally`
+// EXPECT-ERROR-CONTAINS: the parameter borrows it: write `&list`
+
+trait Shape { func area(&self) -> Int }
+struct Tally { count: Int }
+extension Tally: Shape { func area(&self) -> Int { self.count } }
+
+func bump(n: &var Int) { n += 1 }
+func read(n: &Int) -> Int { n }
+func draw(shape: &any Shape) -> Int { shape.area() }
+func total(values: &[Int]) -> Int { values.len() }
+
+func main() {
+    var n = 1
+    let fixed = 2
+    var tally = Tally(count: 3)
+    let list: Vector<Int> = [1, 2]
+    bump(n)
+    bump(tally.count)
+    bump(fixed)
+    print(read(fixed))
+    print(draw(tally))
+    print(total(list))
+}

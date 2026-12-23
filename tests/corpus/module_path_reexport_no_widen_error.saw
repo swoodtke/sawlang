@@ -15,7 +15,6 @@
 //
 // `export229_scoped_import_error.saw` pins the neighbouring rule
 // (`public(package) import` is refused outright).
-// XFAIL: SL-1020
 // EXPECT: error
 // EXPECT-ERROR-CONTAINS: `pkg_secret` is public(package) in `pkgvis.secret`
 // EXPECT-ERROR-CONTAINS: mark it `public` in `pkgvis.secret` to expose it

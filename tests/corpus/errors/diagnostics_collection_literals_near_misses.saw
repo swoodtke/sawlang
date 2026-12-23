@@ -1,0 +1,15 @@
+// A closure whose value the collection does not hold, or that takes a
+// parameter, was meant as a closure, so no collection is named; nor is one
+// where the expected type is none.
+// EXPECT: error
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: diagnostics_collection_literals_near_misses.saw:12:26
+// EXPECT-ERROR-CONTAINS: diagnostics_collection_literals_near_misses.saw:13:26
+// EXPECT-ERROR-CONTAINS: diagnostics_collection_literals_near_misses.saw:14:18
+// EXPECT-ERROR-ABSENT: is a closure
+
+func main() {
+    let text: Set<Int> = {"a"}
+    let each: Set<Int> = { x: Int in x }
+    let n: Int = {4}
+}

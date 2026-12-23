@@ -1,0 +1,122 @@
+ERROR	import.duplicate-qualifier	compiler/tests/typecheck/multi/accented_text/main.saw:8:12	two imports bind the qualifier `shapes`: `one.shapes` and `two.shapes`; rename one with `as`, as `import two.shapes as <name>`
+ERROR	import.unknown-symbol	compiler/tests/typecheck/multi/accented_text/main.saw:16:24	`missing` is not defined in `one.shapes`
+ERROR	import.unknown-symbol	compiler/tests/typecheck/multi/accented_text/main.saw:18:19	`missing` is not defined in `one.shapes`
+ERROR	import.unknown-symbol	compiler/tests/typecheck/multi/accented_text/main.saw:19:18	`missing` is not defined in `one.shapes`
+ERROR	import.unknown-symbol	compiler/tests/typecheck/multi/accented_text/main.saw:20:17	`missing` is not defined in `one.shapes`
+ERROR	import.unknown-symbol	compiler/tests/typecheck/multi/accented_text/main.saw:21:18	`missing` is not defined in `one.shapes`
+ERROR	name.unknown-case	compiler/tests/typecheck/multi/accented_text/main.saw:23:10	no enum declares a case named `trim`; a line that starts with `.` does not continue the line before it: a method chain goes on to another line only inside parentheses (1 more line of the chain is refused with it)
+ERROR	name.undefined	compiler/tests/typecheck/multi/accented_text/main.saw:32:48	cannot find `Err` in scope; `Err` is a pattern only, and a `return` wraps its value for you: write `return "é😀"`
+ERROR	name.undefined	compiler/tests/typecheck/multi/accented_text/main.saw:34:45	cannot find `naem` in scope; did you mean `name`?
+ERROR	operator.undefined	compiler/tests/typecheck/multi/accented_text/main.saw:28:39	an arithmetic operator takes numbers, and this is `String`; text is joined by interpolation: write `"é{name}😀"`
+(Module main
+  (declarations
+    (func note 12:6 private (signature (params (text String owned) (n Int owned)) -> Void) (summary body (suspends no) (sync-callable yes)))
+    (func paths 14:6 private (signature (params) -> Void) (summary body (suspends no) (sync-callable yes)))
+    (func joined 28:6 private (signature (params (name String owned)) -> String) (summary body (suspends no) (sync-callable yes)))
+    (func values 30:6 private (signature (params (name String owned)) -> Result<Int, String>) (summary body (suspends no) (sync-callable yes)))
+    (func main 38:6 private (signature (params) -> Void) (summary body (suspends no) (sync-callable yes))))
+  (members)
+  (views)
+  (conformances)
+  (copy-tier)
+  (bodies
+    (note 12:6)
+    (paths 14:6
+      (15:5-15:32 Call.paren Void value temp (call main.note(text: String, n: Int)))
+      (15:10-15:13 StringLit String value temp)
+      (15:15-15:31 Call.paren (error) value temp)
+      (15:15-15:29 Member (error) value borrow)
+      (16:5-16:34 Call.paren Void value temp (call main.note(text: String, n: Int)))
+      (16:10-16:13 StringLit String value temp)
+      (16:15-16:33 Call.paren (error) value temp)
+      (16:15-16:31 Member (error) value borrow)
+      (18:5-18:29 Call.paren Void value temp (call main.note(text: String, n: Int)))
+      (18:10-18:14 StringLit String value temp)
+      (18:17-18:28 Call.paren (error) value temp)
+      (18:17-18:26 Member (error) value borrow)
+      (19:5-19:28 Call.paren Void value temp (call main.note(text: String, n: Int)))
+      (19:10-19:14 StringLit String value temp)
+      (19:16-19:27 Call.paren (error) value temp)
+      (19:16-19:25 Member (error) value borrow)
+      (20:5-20:27 Call.paren Void value temp (call main.note(text: String, n: Int)))
+      (20:10-20:14 StringLit String value temp)
+      (20:15-20:26 Call.paren (error) value temp)
+      (20:15-20:24 Member (error) value borrow)
+      (21:5-21:28 Call.paren Void value temp (call main.note(text: String, n: Int)))
+      (21:10-21:14 StringLit String value temp)
+      (21:16-21:27 Call.paren (error) value temp)
+      (21:16-21:25 Member (error) value borrow)
+      (22:9-22:13 BindingName String place temp)
+      (22:16-22:19 StringLit String value temp)
+      (23:9-23:16 Call.paren (error) value temp)
+      (25:9-25:24 Call.paren (error) value temp))
+    (joined 28:6
+      (28:39-28:55 Binary String value temp (op + +))
+      (28:39-28:42 StringLit String value temp)
+      (28:45-28:49 Name String place copy)
+      (28:52-28:55 StringLit String value temp))
+    (values 30:6
+      (31:5-33:6 If Void value temp)
+      (31:8-31:19 Binary.pair Bool value temp (op ==))
+      (31:8-31:12 Name String place borrow)
+      (31:16-31:19 StringLit String value borrow)
+      (32:9-32:59 If Void value temp)
+      (32:12-32:24 Binary.pair Bool value temp (op !=))
+      (32:12-32:16 Name String place borrow)
+      (32:20-32:24 StringLit String value borrow)
+      (32:27-32:39 Call.paren Void value temp (call main.note(text: String, n: Int)))
+      (32:32-32:35 StringLit String value temp)
+      (32:37-32:38 IntLit Int value temp)
+      (32:48-32:57 Call.paren (error) value temp)
+      (32:48-32:51 Name (error) value borrow)
+      (32:52-32:56 StringLit String value temp)
+      (34:5-34:55 If Void value temp)
+      (34:8-34:19 Binary.pair Bool value temp (op ==))
+      (34:8-34:12 Name String place borrow)
+      (34:16-34:19 StringLit String value borrow)
+      (34:29-34:30 IntLit Int (ok Result<Int, String>) value temp)
+      (34:40-34:53 Call.paren Void value temp (call main.note(text: String, n: Int)))
+      (34:45-34:49 Name (error) value temp)
+      (34:51-34:52 IntLit Int value temp)
+      (35:5-35:6 IntLit Int (ok Result<Int, String>) value temp))
+    (main 38:6))
+  (string-positions
+    (15:10 literal std.string.string_literal)
+    (16:10 literal std.string.string_literal)
+    (18:10 literal std.string.string_literal)
+    (19:10 literal std.string.string_literal)
+    (20:10 literal std.string.string_literal)
+    (21:10 literal std.string.string_literal)
+    (22:16 literal std.string.string_literal)
+    (28:39 literal std.string.string_literal)
+    (28:52 literal std.string.string_literal)
+    (31:16 literal std.string.string_literal)
+    (31:8 equality std.string.string_equals)
+    (32:20 literal std.string.string_literal)
+    (32:12 equality std.string.string_equals)
+    (32:32 literal std.string.string_literal)
+    (32:52 literal std.string.string_literal)
+    (34:16 literal std.string.string_literal)
+    (34:8 equality std.string.string_equals)))
+
+(Module one.shapes
+  (declarations
+    (func first 3:13 public (signature (params) -> Int) (summary body (suspends no) (sync-callable yes))))
+  (members)
+  (views)
+  (conformances)
+  (copy-tier)
+  (bodies
+    (first 3:13
+      (3:30-3:31 IntLit Int value temp))))
+
+(Module two.shapes
+  (declarations
+    (func second 3:13 public (signature (params) -> Int) (summary body (suspends no) (sync-callable yes))))
+  (members)
+  (views)
+  (conformances)
+  (copy-tier)
+  (bodies
+    (second 3:13
+      (3:31-3:32 IntLit Int value temp))))

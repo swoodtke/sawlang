@@ -2,7 +2,6 @@
 // re-export -> the entry, outside the package, reaches it qualified. Each hop is
 // legal alone; the tier survives the chain, so hop count does not matter, and
 // the refusal names the tier and the defining module.
-// XFAIL: SL-1020
 // EXPECT: error
 // EXPECT-ERROR-CONTAINS: `pkg_secret` is public(package) in `pkgvis.secret`
 // COMPILE-FLAGS: --module-path pkgvis={TESTDIR}/modules/pkgvis232j_twohop

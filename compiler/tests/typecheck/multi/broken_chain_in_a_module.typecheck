@@ -1,0 +1,78 @@
+ERROR	name.unknown-case	compiler/tests/typecheck/multi/broken_chain_in_a_module/pipe.saw:18:10	no enum declares a case named `total`
+ERROR	name.unknown-case	compiler/tests/typecheck/multi/broken_chain_in_a_module/pipe.saw:25:10	no enum declares a case named `add`; a line that starts with `.` does not continue the line before it: a method chain goes on to another line only inside parentheses (1 more line of the chain is refused with it)
+ERROR	implicit-member.no-type	compiler/tests/typecheck/multi/broken_chain_in_a_module/pipe.saw:24:9	`.twice` is an implicit member, and nothing here expects a type it could be a case of: write `Enum.twice`; a line that starts with `.` does not continue the line before it: a method chain goes on to another line only inside parentheses
+(Module main
+  (declarations
+    (func main 7:6 private (signature (params) -> Void) (summary body (suspends no) (sync-callable yes))))
+  (members)
+  (views
+    (pipe.Pipe n add twice)
+    (pipe.Step))
+  (conformances)
+  (copy-tier)
+  (bodies
+    (main 7:6
+      (8:5-8:24 Call.paren Void value temp (builtin print))
+      (8:11-8:23 Call.paren Int value borrow (call pipe.whole()))
+      (9:5-9:25 Call.paren Void value temp (builtin print))
+      (9:11-9:24 Call.paren Int value borrow (call pipe.broken())))))
+
+(Module pipe
+  (declarations
+    (struct Pipe 1:15 public)
+    (field Pipe.n 1:29 public Int)
+    (extension 3:1 (target pipe.Pipe))
+    (method Pipe.add 4:17 public (signature (receiver shared) (params (k Int owned)) -> pipe.Pipe) (summary body (suspends no) (sync-callable yes)))
+    (enum Step 8:6 private)
+    (case Step.twice 8:18)
+    (extension 10:1 (target pipe.Pipe))
+    (method Pipe.twice 11:17 public (signature (receiver shared) (params) -> pipe.Pipe) (summary body (suspends no) (sync-callable yes)))
+    (func whole 14:13 public (signature (params) -> Int) (summary body (suspends no) (sync-callable yes)))
+    (func broken 22:13 public (signature (params) -> Int) (summary body (suspends no) (sync-callable yes))))
+  (members
+    (pipe.Pipe
+      (field n Int public declared)
+      (method add public (extension pipe))
+      (method twice public (extension pipe)))
+    (pipe.Step
+      (case twice private declared)))
+  (views
+    (pipe.Pipe n add twice)
+    (pipe.Step twice))
+  (conformances)
+  (copy-tier
+    (pipe.Pipe Copy)
+    (pipe.Step Copy))
+  (bodies
+    (Pipe.add 4:17
+      (4:46-4:65 Call.paren pipe.Pipe value temp (memberwise pipe.Pipe (owner pipe.Pipe)))
+      (4:54-4:64 Binary Int value temp (op +))
+      (4:54-4:60 Member Int place copy)
+      (4:54-4:58 SelfExpr pipe.Pipe place project)
+      (4:63-4:64 Name Int place copy))
+    (Pipe.twice 11:17
+      (11:40-11:59 Call.paren pipe.Pipe value temp (memberwise pipe.Pipe (owner pipe.Pipe)))
+      (11:48-11:58 Binary Int value temp (op *))
+      (11:48-11:54 Member Int place copy)
+      (11:48-11:52 SelfExpr pipe.Pipe place project)
+      (11:57-11:58 IntLit Int value temp))
+    (whole 14:13
+      (15:9-15:10 BindingName pipe.Pipe place temp)
+      (15:14-17:16 Call.paren pipe.Pipe value temp (call pipe.Pipe.add(k: Int) (owner pipe.Pipe)))
+      (15:14-16:16 Call.paren pipe.Pipe (borrow &pipe.Pipe) value borrow (call pipe.Pipe.add(k: Int) (owner pipe.Pipe)))
+      (15:14-15:24 Call.paren pipe.Pipe (borrow &pipe.Pipe) value borrow (memberwise pipe.Pipe (owner pipe.Pipe)))
+      (15:22-15:23 IntLit Int value temp)
+      (16:14-16:15 IntLit Int value temp)
+      (17:14-17:15 IntLit Int value temp)
+      (18:9-18:17 Call.paren (error) value temp)
+      (19:5-19:6 IntLit Int value temp))
+    (broken 22:13
+      (23:9-23:10 BindingName pipe.Pipe place temp)
+      (23:13-23:23 Call.paren pipe.Pipe value temp (memberwise pipe.Pipe (owner pipe.Pipe)))
+      (23:21-23:22 IntLit Int value temp)
+      (24:9-24:15 ImplicitMember (error) value temp)
+      (25:9-25:16 Call.paren (error) value temp)
+      (25:14-25:15 IntLit Int value temp)
+      (26:9-26:16 Call.paren (error) value temp)
+      (26:14-26:15 IntLit Int value temp)
+      (27:5-27:6 IntLit Int value temp))))

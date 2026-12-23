@@ -1,0 +1,26 @@
+// A literal in another collection's brackets is refused with the form the
+// expected type takes. Braces around one value, or none, are a closure.
+// EXPECT: error
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: `{4}` is a closure, and a set of one value is `try! Set.of(4)`
+// EXPECT-ERROR-CONTAINS: diagnostics_collection_literals.saw:25:11
+// EXPECT-ERROR-CONTAINS: `{}` is a closure, and an empty map is `{:}`
+// EXPECT-ERROR-CONTAINS: `{}` is a closure, and an empty set is `Set()`
+// EXPECT-ERROR-CONTAINS: a set is written in braces, `{1, 2}`
+// EXPECT-ERROR-CONTAINS: a set of one value is `try! Set.of(5)`
+// EXPECT-ERROR-CONTAINS: a vector is written in brackets, `[6, 7]`
+// EXPECT-ERROR-CONTAINS: `{8}` is a closure, and a vector is written in brackets, `[8]`
+
+func count(s: Set<Int>) -> Int { s.len() }
+
+func main() {
+    let one: Set<Int> = {4}
+    let ages: Map<String, Int> = {}
+    let none: Set<Int> = {}
+    let two: Set<Int> = [1, 2]
+    let five: Set<Int> = [5]
+    let list: Vector<Int> = {6, 7}
+    let eight: Vector<Int> = {8}
+    let n = 9
+    count({n})
+}

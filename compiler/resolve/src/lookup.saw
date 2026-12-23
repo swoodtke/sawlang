@@ -14,12 +14,17 @@
 //     walk_catch_block
 
 import sawparse.grammar.{Alt}
+// For the extension writing `first_node_child`.
+import sawresolve.collect.{res_is_top_level}
 import sawresolve.imports.{res_decl_binding, res_is_function, res_same_binding}
+import sawresolve.kinds.{res_is_type_alt}
 import sawresolve.layer.{FrontLayer}
 import sawresolve.prelude.{res_is_std_intrinsic, res_is_test_driver, res_is_test_intrinsic}
 import sawresolve.model.{res_retired_hint, ResBindKind, ResBinding, ResDeclKind, ResImportForm, ResLocal,
                          ResModuleKind, ResPending, ResPendingKind, ResQualifierShadow}
 import sawresolve.program.{ResProgram}
+import sawresolve.refusals.{RES_MOST_USES}
+import sawresolve.suggest.{ResNearest, res_nearest}
 
 // Adds `b` to `out` unless a binding denoting the same thing is there.
 func res_add_distinct(out: &var Vector<ResBinding>, b: ResBinding) {
@@ -69,11 +74,16 @@ func res_join_names(names: &Vector<String>, last: String) -> String {
 // sees only type-level bindings (type parameters, `Self`, associated types).
 public enum ResSpace {
     case Value,
-    case Type
+    case Type,
+    // A type position that names a trait: a bound, a conformance, an `any`.
+    // It sees what `Type` sees.
+    case Trait
 }
 
 // How a new binding may relate to one it shadows.
 public enum ResShadow {
+    // A `match` arm's pattern, refused as `Flat` is, and told that it binds.
+    case Pattern,
     // A `let`, `var`, loop or optional binding: legal when its initializer
     // mentions the shadowed binding.
     case Derivable,
@@ -81,6 +91,83 @@ public enum ResShadow {
     case Flat,
     // A capture, which is the enclosing binding itself.
     case Capture
+}
+
+// The last segment of the dotted path `path`.
+func res_last_segment(path: String) -> String {
+    var at = path.len()
+    while at > 0 && (path.byte_at(at - 1) as Int) != 46 {
+        at = at - 1
+    }
+    path.substring(at, path.len())
+}
+
+// What a `return` does with a value a `Result` or an Optional would hold.
+enum ResWrap {
+    // It wraps the value.
+    case Sure,
+    // Both of the `Result`'s types could take it, so its case is named.
+    case Either,
+    case Unsure
+}
+
+// Whether `text` spells a built-in integer type.
+func res_names_integer(text: String) -> Bool {
+    let digits = if text.starts_with("UInt") { 4 } else if text.starts_with("Int") { 3 } else { -1 }
+    if digits < 0 {
+        return false
+    }
+    let width = text.substring(digits, text.len())
+    width.len() == 0 || width.equals("8") || width.equals("16") || width.equals("32") || width.equals("64")
+}
+
+// How the position of an undefined name uses it, which decides the
+// declarations that would do there.
+enum ResNameUse {
+    // `name(...)`.
+    case Called,
+    // `name.member`: a type, a value or a module qualifier.
+    case Head,
+    // `name.Member` in a type position: a module qualifier.
+    case TypeHead,
+    // Any other expression.
+    case Value,
+    case Type,
+    // A bound, a conformance or an `any`.
+    case Trait
+}
+
+// Whether a declaration of `kind` does for `use`.
+func res_kind_serves(kind: ResDeclKind, use: ResNameUse) -> Bool {
+    match use {
+        case Called -> match kind {
+            case Func -> true,
+            case Extern -> true,
+            case BuiltinFunc -> true,
+            case Struct -> true,
+            case Alias -> true,
+            case _ -> false
+        },
+        case Head -> match kind {
+            case Struct -> true,
+            case Enum -> true,
+            case Alias -> true,
+            case Primitive -> true,
+            case Static -> true,
+            case _ -> false
+        },
+        case Type -> match kind {
+            case Struct -> true,
+            case Enum -> true,
+            case Alias -> true,
+            case Primitive -> true,
+            case AssocType -> true,
+            case _ -> false
+        },
+        case Trait -> kind == ResDeclKind.Trait,
+        case Value -> kind == ResDeclKind.Static,
+        case TypeHead -> false
+    }
 }
 
 extension ResProgram {
@@ -185,7 +272,7 @@ extension ResProgram {
         }
         let found = self.lookup_outside(name, leaf, space)
         if self.inherit_from >= 0 && found.kind != ResBindKind.Error {
-            self.defer_inherited(name, leaf, true)
+            self.defer_inherited(name, leaf, true, "")
         }
         found
     }
@@ -237,6 +324,9 @@ extension ResProgram {
         }
         let gated = self.prelude.first(1, name)
         if gated >= 0 {
+            if self.selection_refused(name) {
+                return self.error_binding()
+            }
             let d = self.prelude.value(gated)
             self.refuse_gated(leaf, name, d)
             return self.error_binding()
@@ -293,21 +383,540 @@ extension ResProgram {
             return self.error_binding()
         }
         if self.inherit_from >= 0 {
-            self.defer_inherited(name, leaf, false)
+            // Only a name no trait declares an associated type of is sure to
+            // be refused, and a hint is worth its search only there.
+            let hint = if self.names_assoc_type(name) { "" } else { self.undefined_hint(text, leaf, space) }
+            self.defer_inherited(name, leaf, false, hint)
             return self.error_binding()
         }
-        if self.defer_bare_name(name, leaf) {
+        if self.defer_bare_name(name, leaf, space) {
             return self.error_binding()
         }
         if self.refuse_retired(leaf, text) {
             return self.error_binding()
         }
+        let hint = self.undefined_hint(text, leaf, space)
+        self.refuse_undefined(leaf, text, hint)
+        self.error_binding()
+    }
+
+    // THE UNDEFINED-NAME FUNNEL: bare `text` at `leaf`, which nothing binds,
+    // with `hint` after it (`undefined_hint`, or a fix-it of the caller's).
+    // ENTRY POINTS:
+    //     lookup_outside
+    //     settle_inherited
+    //     settle_bare
+    func refuse_undefined(&var self, leaf: Int, text: String, hint: String) {
+        var msg = StringBuilder()
         try! msg.append("cannot find `")
         try! msg.append(text)
         try! msg.append("` in scope")
-        self.note_effect_only(text, &var msg)
-        self.refuse(leaf, "name.undefined", msg.build())
-        self.error_binding()
+        try! msg.append(hint)
+        self.refuse_use(leaf, text, "name.undefined", msg.build())
+    }
+
+    // Refuses a use of name `text` for what the name is, not for the use: its
+    // module's first `RES_MOST_USES` refusals by `rule` are reported, and the
+    // last of them counts the later ones.
+    func refuse_use(&var self, leaf: Int, text: String, rule: String, message: String) {
+        let m = self.current
+        let name = self.intern(text)
+        let k = self.refusals.uses_at(m, name, rule)
+        var uses = self.refusals.uses[k]
+        // A derived twin repeats a use its accessor's body listed or counted.
+        if uses.listed > 0 && self.twin_at(leaf) >= 0 {
+            return
+        }
+        if uses.listed < RES_MOST_USES {
+            uses.listed = uses.listed + 1
+            uses.last = self.diags.len()
+            uses.message = message
+            self.refusals.uses[k] = uses
+            self.refuse(leaf, rule, message)
+            return
+        }
+        uses.left_out = uses.left_out + 1
+        self.refusals.uses[k] = uses
+        if uses.last >= self.diags.len() {
+            return
+        }
+        var d = self.diags[uses.last]
+        d.message = if uses.left_out == 1 {
+            "{uses.message} (1 more use of `{text}` is not listed)"
+        } else {
+            "{uses.message} ({uses.left_out} more uses of `{text}` are not listed)"
+        }
+        self.diags[uses.last] = d
+    }
+
+    // Whether a refusal of undefined `text` in the current module may still be
+    // one that is listed, so that its hint is worth the search.
+    func wants_hint(&var self, text: String) -> Bool {
+        let m = self.current
+        let name = self.intern(text)
+        let k = self.refusals.uses_at(m, name, "name.undefined")
+        var uses = self.refusals.uses[k]
+        uses.hinted = uses.hinted + 1
+        self.refusals.uses[k] = uses
+        uses.hinted <= RES_MOST_USES
+    }
+
+    // What the refusal of `text`, which nothing binds at `leaf`, adds: the
+    // import whose qualifier reaches it, what is written in place of a wrapping
+    // constructor, or the near miss it may be; "" when none is certain.
+    func undefined_hint(&var self, text: String, leaf: Int, space: ResSpace) -> String {
+        // An interface module's refusal is a note no build prints.
+        if self.modules[self.current].interface_only || self.twin_at(leaf) >= 0 || not self.wants_hint(text) {
+            return ""
+        }
+        var out = StringBuilder()
+        self.note_effect_only(text, &var out)
+        if out.len() > 0 {
+            return out.build()
+        }
+        guard let use = self.name_use(leaf, space) else {
+            return ""
+        }
+        let qualified = self.qualified_spelling(text, leaf)
+        if qualified.len() > 0 {
+            try! out.append("; this file reaches it as `")
+            try! out.append(qualified)
+            try! out.append("`")
+            return out.build()
+        }
+        if text.equals("Ok") || text.equals("Err") || text.equals("Some") {
+            return if use == ResNameUse.Called { self.wrapping_hint(text, leaf) } else { "" }
+        }
+        let unbound = self.unbound_qualifier_hint(text)
+        if unbound.len() > 0 {
+            return unbound
+        }
+        self.suggest_name(text, use)
+    }
+
+    // How the name at `leaf`, looked up in `space`, is used, by the byte that
+    // follows it and its generic arguments in the source; None where no
+    // declaration would do, as at a variant pattern's head.
+    func name_use(&self, leaf: Int, space: ResSpace) -> ResNameUse? {
+        let text = self.module_text(self.current)
+        let around = self.node_around(leaf)
+        let named = around >= 0 && self.is_alt(around, Alt.Expr_Name)
+        // Generic arguments are given to what a call takes, or to a type.
+        let generic = named && self.child_count(around) > 1
+        var at = self.nodes[if named { around } else { leaf }].end
+        var next = -1
+        while at < text.len() && next < 0 {
+            let b = text.byte_at(at) as Int
+            if b != 32 {
+                next = b
+            }
+            at = at + 1
+        }
+        let dotted = next == 46 && at < text.len() && (text.byte_at(at) as Int) != 46
+        match space {
+            case Value -> {
+                if dotted {
+                    if generic { ResNameUse.Type } else { ResNameUse.Head }
+                } else if next == 40 || generic {
+                    ResNameUse.Called
+                } else {
+                    ResNameUse.Value
+                }
+            },
+            case Trait -> {
+                if dotted { ResNameUse.TypeHead } else { ResNameUse.Trait }
+            },
+            case Type -> {
+                if next == 40 {
+                    return None
+                }
+                if dotted { ResNameUse.TypeHead } else { ResNameUse.Type }
+            }
+        }
+    }
+
+    // `; did you mean ...?` for `text`, which nothing binds at a position that
+    // uses it as `use`, or "": the names the lookup would find there that the
+    // position could take.
+    func suggest_name(&var self, text: String, use: ResNameUse) -> String {
+        self.gather_scope_names()
+        var nearest = res_nearest(text)
+        var k = 0
+        while k < self.local_top {
+            self.suggest_one(self.locals[k].name, use, &var nearest)
+            k = k + 1
+        }
+        k = 0
+        while k < self.refusals.scope_names.len() {
+            self.suggest_one(self.refusals.scope_names[k], use, &var nearest)
+            k = k + 1
+        }
+        nearest.question()
+    }
+
+    // Offers `name` to `nearest` when it is near and does for `use`.
+    func suggest_one(&self, name: Int, use: ResNameUse, nearest: &var ResNearest) {
+        if name < 0 || not nearest.may_reach(self.refusals.marks[name]) {
+            return
+        }
+        let spelled = self.names.text(name)
+        let d = nearest.reach(&spelled)
+        if d >= 0 && self.name_serves(name, use) {
+            nearest.offer(spelled, d)
+        }
+    }
+
+    // Gathers the names the current module's scope binds past its locals, each
+    // table `name_serves` reads, unless they are the ones gathered last.
+    func gather_scope_names(&var self) {
+        self.refusals.mark_names(&self.names)
+        let m = self.current
+        let size = self.top.count() + self.bare.count() + self.surface.count() + self.qualifiers.count() +
+            self.prelude.count()
+        if self.refusals.scope_module == m && self.refusals.scope_size == size {
+            return
+        }
+        var found = Vector<Int>()
+        self.top.keys_under(m, &var found)
+        self.bare.keys_under(m, &var found)
+        self.qualifiers.keys_under(m, &var found)
+        self.prelude.keys_under(0, &var found)
+        var g = self.qualifiers.first(m, -2)
+        while g >= 0 {
+            let target = self.imports[self.qualifiers.value(g)].target
+            self.surface.keys_under(target, &var found)
+            g = self.qualifiers.following(g)
+        }
+        self.refusals.scope_module = m
+        self.refusals.scope_size = size
+        self.refusals.scope_names = move found
+    }
+
+    // Whether bare `name`, looked up in the current module at the locals in
+    // scope, finds something `use` can take. It follows `lookup`'s order, and
+    // stops at the first scope that binds the name, as `lookup` does.
+    func name_serves(&self, name: Int, use: ResNameUse) -> Bool {
+        let types = use == ResNameUse.Type || use == ResNameUse.Trait || use == ResNameUse.TypeHead
+        let local = self.find_local(name, if types { ResSpace.Type } else { ResSpace.Value })
+        if local >= 0 {
+            return self.local_serves(self.locals[local], use)
+        }
+        let m = self.current
+        var at = self.top.first(m, name)
+        var declared = false
+        while at >= 0 {
+            let d = self.top.value(at)
+            let decl = self.decls[d]
+            if not decl.test_only || self.in_test {
+                if res_kind_serves(decl.kind, use) {
+                    return true
+                }
+                declared = true
+            }
+            at = self.top.following(at)
+        }
+        if declared {
+            return false
+        }
+        var found = 0
+        var serves = false
+        at = self.bare.first(m, name)
+        while at >= 0 {
+            let sym = self.symbols[self.bare.value(at)]
+            let hidden = self.imports[sym.import_at].test_only && not self.in_test
+            if not hidden && sym.binding.kind != ResBindKind.Error {
+                found = found + 1
+                serves = self.binding_serves(sym.binding, use)
+            }
+            at = self.bare.following(at)
+        }
+        var g = self.qualifiers.first(m, -2)
+        while g >= 0 {
+            let imp = self.imports[self.qualifiers.value(g)]
+            if not imp.test_only || self.in_test {
+                var e = self.surface.first(imp.target, name)
+                while e >= 0 {
+                    let entry = self.exports[self.surface.value(e)]
+                    if self.visible_to(entry.vis, entry.owner, m) {
+                        found = found + 1
+                        serves = self.binding_serves(entry.binding, use)
+                    }
+                    e = self.surface.following(e)
+                }
+            }
+            g = self.qualifiers.following(g)
+        }
+        // A name two imports supply may be refused as ambiguous.
+        if found > 0 {
+            return found == 1 && serves
+        }
+        let prelude = self.prelude.first(0, name)
+        if prelude >= 0 {
+            return res_kind_serves(self.decls[self.prelude.value(prelude)].kind, use)
+        }
+        let heads = use == ResNameUse.Head || use == ResNameUse.TypeHead
+        heads && self.prelude.first(1, name) < 0 && self.qualifiers.first(m, name) >= 0
+    }
+
+    // Whether local `local` does for `use`. What a call takes is a value whose
+    // type is known only to typecheck, so none is offered to one.
+    func local_serves(&self, local: ResLocal, use: ResNameUse) -> Bool {
+        match use {
+            case Called -> false,
+            case Trait -> false,
+            case TypeHead -> false,
+            case Type -> {
+                let named = local.binding.kind == ResBindKind.TypeParam || local.binding.kind == ResBindKind.Decl
+                named && not self.is_const_param(local.binding.node)
+            },
+            case Head -> true,
+            case Value -> not local.type_level || self.is_const_param(local.binding.node)
+        }
+    }
+
+    // Whether the generic parameter declared at `leaf` is a const one.
+    func is_const_param(&self, leaf: Int) -> Bool {
+        let at = self.param_nodes.first(0, leaf)
+        at >= 0 && self.is_alt(self.param_nodes.value(at), Alt.Generic_Param_Const)
+    }
+
+    func binding_serves(&self, b: ResBinding, use: ResNameUse) -> Bool {
+        match b.kind {
+            case Decl -> res_kind_serves(self.decls[b.decl].kind, use),
+            case Overload -> use == ResNameUse.Called,
+            case Overloads -> use == ResNameUse.Called,
+            case Module -> use == ResNameUse.Head || use == ResNameUse.TypeHead,
+            case _ -> false
+        }
+    }
+
+    // The spelling of undefined bare `text` through a whole-module import of
+    // the current file whose module offers it to this module, as `m.text`, or
+    // "". A local that shadows the qualifier leaves the module out of reach.
+    func qualified_spelling(&var self, text: String, leaf: Int) -> String {
+        let m = self.current
+        let name = self.intern(text)
+        var k = 0
+        while k < self.imports.len() {
+            let imp = self.imports[k]
+            if imp.module == m && self.qualifier_reaches(k) {
+                let found = self.surface_lookup(imp.target, name, leaf, false)
+                if found.kind != ResBindKind.Error {
+                    var out = StringBuilder()
+                    try! out.append(self.name_text(imp.qualifier))
+                    try! out.append(".")
+                    try! out.append(text)
+                    return out.build()
+                }
+            }
+            k = k + 1
+        }
+        ""
+    }
+
+    // Whether import `k` binds a qualifier that current-module source written
+    // here reaches its module by: every other tier of the lookup binds a name
+    // before a qualifier does, and two imports of one qualifier name neither.
+    func qualifier_reaches(&self, k: Int) -> Bool {
+        let imp = self.imports[k]
+        let m = self.current
+        let q = imp.qualifier
+        if imp.form != ResImportForm.Qualifier || imp.target < 0 || (imp.test_only && not self.in_test) {
+            return false
+        }
+        if self.find_local(q, ResSpace.Value) >= 0 || self.top.first(m, q) >= 0 || self.bare.first(m, q) >= 0 {
+            return false
+        }
+        if self.prelude.first(0, q) >= 0 || self.prelude.first(1, q) >= 0 {
+            return false
+        }
+        var at = self.qualifiers.first(m, q)
+        while at >= 0 {
+            if self.imports[self.qualifiers.value(at)].target != imp.target {
+                return false
+            }
+            at = self.qualifiers.following(at)
+        }
+        true
+    }
+
+    // How current-module source names declaration `d`, whichever module and
+    // import brings it: bare, by an `as` rename, or through a qualifier; ""
+    // where nothing here surely does.
+    public func decl_spelling(&self, d: Int) -> String {
+        let decl = self.decls[d]
+        let m = self.current
+        let text = self.name_text(decl.name)
+        let own = self.top.first(m, decl.name)
+        if own >= 0 && self.top.value(own) == d {
+            return text
+        }
+        var k = 0
+        while k < self.symbols.len() {
+            let sym = self.symbols[k]
+            let usable = sym.module == m && (not self.imports[sym.import_at].test_only || self.in_test)
+            if usable && sym.binding.kind == ResBindKind.Decl && sym.binding.decl == d {
+                return self.name_text(sym.bound)
+            }
+            k = k + 1
+        }
+        let free = own < 0 && self.bare.first(m, decl.name) < 0
+        var g = self.qualifiers.first(m, -2)
+        while g >= 0 && free {
+            let imp = self.imports[self.qualifiers.value(g)]
+            if (not imp.test_only || self.in_test) && self.surface_offers(imp.target, d) {
+                return text
+            }
+            g = self.qualifiers.following(g)
+        }
+        let prelude = self.prelude.first(0, decl.name)
+        if free && prelude >= 0 && self.prelude.value(prelude) == d {
+            return text
+        }
+        k = 0
+        while k < self.imports.len() {
+            let imp = self.imports[k]
+            if imp.module == m && self.qualifier_reaches(k) && self.surface_offers(imp.target, d) {
+                return "{self.name_text(imp.qualifier)}.{text}"
+            }
+            k = k + 1
+        }
+        ""
+    }
+
+    // Whether module `m`'s surface offers the current module declaration `d`
+    // under its own name.
+    func surface_offers(&self, m: Int, d: Int) -> Bool {
+        var at = self.surface.first(m, self.decls[d].name)
+        while at >= 0 {
+            let entry = self.exports[self.surface.value(at)]
+            let here = entry.binding.kind == ResBindKind.Decl && entry.binding.decl == d
+            if here && self.visible_to(entry.vis, entry.owner, self.current) {
+                return true
+            }
+            at = self.surface.following(at)
+        }
+        false
+    }
+
+    // The hint for `Ok(x)`, `Err(e)` or `Some(x)` as an expression: the value
+    // alone, which the position wraps. It is spelled where a `return` in a
+    // function whose written result type decides the wrap holds the call.
+    func wrapping_hint(&self, text: String, leaf: Int) -> String {
+        let call = self.node_around(self.node_around(leaf))
+        var operand = -1
+        var count = 0
+        var k = 1
+        while k < self.child_count(call) {
+            let c = self.child(call, k)
+            if not self.is_leaf(c) {
+                operand = c
+                count = count + 1
+            }
+            k = k + 1
+        }
+        let some = text.equals("Some")
+        let value = if count == 1 { self.quoted_source(self.current, self.last_node_child(operand)) } else { "" }
+        if text.equals("Ok") && (count == 0 || value.equals("()")) {
+            return "; `Ok` is a pattern only, and a function that returns `Result<Void, E>` succeeds with a bare `return`"
+        }
+        let wrap = if value.len() > 0 { self.returned_wrap(call, some) } else { ResWrap.Unsure }
+        match wrap {
+            case Sure -> "; `{text}` is a pattern only, and a `return` wraps its value for you: write `return {value}`",
+            case Either -> {
+                let label = if some || text.equals("Ok") { "value" } else { "error" }
+                "; both types of this `Result` could take the value, so name the case: write `return .{text}({label}: {value})`"
+            },
+            case Unsure -> {
+                let slot = if some { "an Optional" } else { "a `Result`" }
+                "; `{text}` is a pattern only, and a value is wrapped for you where {slot} is expected: write the value alone"
+            }
+        }
+    }
+
+    // What a `return` of the value call `call` wraps does in the function
+    // around it, by its written result type: `T?` when `some`, a `Result`
+    // otherwise.
+    func returned_wrap(&self, call: Int, some: Bool) -> ResWrap {
+        var k = self.node_around(call)
+        if k < 0 || not self.is_alt(k, Alt.Stmt_Return) || self.first_node_child(k) != call {
+            return ResWrap.Unsure
+        }
+        while k >= 0 && not self.is_alt(k, Alt.Decl_Func) && not self.is_alt(k, Alt.Decl_Method) {
+            // A closure's result type is its slot's, which typecheck knows.
+            if self.is_alt(k, Alt.Expr_Closure) {
+                return ResWrap.Unsure
+            }
+            k = self.node_around(k)
+        }
+        if k < 0 {
+            return ResWrap.Unsure
+        }
+        var result = -1
+        var j = 0
+        while j < self.child_count(k) {
+            let c = self.child(k, j)
+            if not self.is_leaf(c) && res_is_type_alt(self.alt_of(c)) {
+                result = c
+            }
+            j = j + 1
+        }
+        if result < 0 {
+            return ResWrap.Unsure
+        }
+        if some {
+            return if self.is_alt(result, Alt.Type_Suffix_Optional) { ResWrap.Sure } else { ResWrap.Unsure }
+        }
+        let m = self.current
+        let written = self.is_alt(result, Alt.Type_Named) && self.child_count(result) == 3
+        if not written || not self.text_of(m, self.child(result, 0)).equals("Result") {
+            return ResWrap.Unsure
+        }
+        let ok = self.text_of(m, self.child(result, 1))
+        let error = self.text_of(m, self.child(result, 2))
+        let alike = ok.equals(error) || (res_names_integer(ok) && res_names_integer(error))
+        if alike { ResWrap.Either } else { ResWrap.Sure }
+    }
+
+    // The hint for an undefined name that is the last segment of a module this
+    // file imports in a form that binds no qualifier, or "".
+    func unbound_qualifier_hint(&self, text: String) -> String {
+        let m = self.current
+        var k = 0
+        while k < self.imports.len() {
+            let imp = self.imports[k]
+            let named = imp.form == ResImportForm.Select || imp.form == ResImportForm.Glob
+            if imp.module == m && named && imp.target >= 0 && self.text_of(m, imp.leaf).equals(text) {
+                let path = self.text_of(m, imp.path)
+                var out = StringBuilder()
+                try! out.append("; `")
+                try! out.append(text)
+                try! out.append("` is not a module qualifier here: `import ")
+                try! out.append(path)
+                try! out.append(if imp.form == ResImportForm.Glob { ".*`" } else { ".\{...\}`" })
+                try! out.append(" binds the names it takes and no qualifier — add `import ")
+                try! out.append(path)
+                try! out.append("` to write `")
+                try! out.append(text)
+                try! out.append(".<name>`")
+                return out.build()
+            }
+            k = k + 1
+        }
+        ""
+    }
+
+    // Whether some trait of the program declares an associated type `name`.
+    func names_assoc_type(&self, name: Int) -> Bool {
+        var d = 0
+        while d < self.decls.len() {
+            let decl = self.decls[d]
+            if decl.kind == ResDeclKind.AssocType && decl.name == name {
+                return true
+            }
+            d = d + 1
+        }
+        false
     }
 
     // Whether a selective import of the current module names `name` and was
@@ -327,8 +936,7 @@ extension ResProgram {
     // THE EFFECT-ONLY HINT: an undefined name that is the last segment of a
     // module this file imports `as _` is told how to import it with a
     // qualifier. ENTRY POINTS:
-    //     lookup_outside
-    //     settle_bare
+    //     undefined_hint
     func note_effect_only(&self, text: String, msg: &var StringBuilder) {
         let m = self.current
         var i = 0
@@ -365,6 +973,16 @@ extension ResProgram {
                     return d
                 }
                 at = self.top.following(at)
+            }
+            // One the module re-exports, at the tier it was declared with.
+            at = self.surface.first(imp.target, name)
+            while at >= 0 {
+                let entry = self.exports[self.surface.value(at)]
+                let d = self.hidden_decl(entry.binding, name)
+                if d >= 0 && not self.visible_to(entry.vis, entry.owner, m) {
+                    return d
+                }
+                at = self.surface.following(at)
             }
             g = self.qualifiers.following(g)
         }
@@ -408,7 +1026,7 @@ extension ResProgram {
         let m = self.current
         try! self.pending.push(ResPending(kind: ResPendingKind.Projection, module: m, leaf: leaf,
                                           name: name, param: param, trait_decl: trait_decl,
-                                          chain: chain, first: 0, count: 0, bound: false))
+                                          chain: chain, first: 0, count: 0, bound: false, hint: ""))
     }
 
     // Records, for a bare name's fix-it, the in-scope type parameters that
@@ -434,23 +1052,25 @@ extension ResProgram {
     // type parameter in scope has a bound: `settle_pending` refuses it with
     // the `T.Item` spellings the bounds reach as its fix-it. Returns whether
     // it was deferred.
-    func defer_bare_name(&var self, name: Int, leaf: Int) -> Bool {
+    func defer_bare_name(&var self, name: Int, leaf: Int, space: ResSpace) -> Bool {
         let first = self.pending_params.len()
         let count = self.push_bounded_params()
         if count == 0 {
             return false
         }
         let m = self.current
+        let hint = self.undefined_hint(self.name_text(name), leaf, space)
         try! self.pending.push(ResPending(kind: ResPendingKind.Bare, module: m, leaf: leaf,
                                           name: name, param: ResBinding.unbound(), trait_decl: -1,
-                                          chain: -1, first: first, count: count, bound: false))
+                                          chain: -1, first: first, count: count, bound: false, hint: hint))
         true
     }
 
     // Defers bare `name` at `leaf` in a refining trait's members to
     // `settle_pending`, which binds it to an associated type the trait
-    // inherits of that name. `bound` says the lookup bound it elsewhere.
-    func defer_inherited(&var self, name: Int, leaf: Int, bound: Bool) {
+    // inherits of that name. `bound` says the lookup bound it elsewhere, and
+    // `hint` is the refusal's when nothing does.
+    func defer_inherited(&var self, name: Int, leaf: Int, bound: Bool, hint: String) {
         let first = self.pending_params.len()
         var count = 0
         if not bound {
@@ -460,7 +1080,7 @@ extension ResProgram {
         let t = self.inherit_from
         try! self.pending.push(ResPending(kind: ResPendingKind.Inherited, module: m, leaf: leaf,
                                           name: name, param: ResBinding.unbound(), trait_decl: t,
-                                          chain: -1, first: first, count: count, bound: bound))
+                                          chain: -1, first: first, count: count, bound: bound, hint: hint))
     }
 
     // Decides every deferred name, once every trait's parents are recorded.
@@ -540,11 +1160,7 @@ extension ResProgram {
         if self.refuse_retired(p.leaf, text) {
             return
         }
-        try! msg.append("cannot find `")
-        try! msg.append(text)
-        try! msg.append("` in scope")
-        self.note_effect_only(text, &var msg)
-        self.refuse(p.leaf, "name.undefined", msg.build())
+        self.refuse_undefined(p.leaf, text, p.hint)
     }
 
     // Adds to `out` each associated type named `name` that trait `t`'s
@@ -569,7 +1185,7 @@ extension ResProgram {
         let name = self.leaf_name(leaf)
         try! self.pending.push(ResPending(kind: ResPendingKind.Restated, module: m, leaf: leaf,
                                           name: name, param: ResBinding.unbound(), trait_decl: t,
-                                          chain: -1, first: 0, count: 0, bound: false))
+                                          chain: -1, first: 0, count: 0, bound: false, hint: ""))
     }
 
     // A refining trait's own associated type of a name it inherits: refused,
@@ -736,15 +1352,14 @@ extension ResProgram {
         if spellings.len() == 0 && self.refuse_retired(p.leaf, text) {
             return
         }
-        var msg = StringBuilder()
-        try! msg.append("cannot find `")
-        try! msg.append(text)
-        try! msg.append("` in scope")
-        if spellings.len() > 0 {
-            try! msg.append("; an associated type of a bound is named through its type parameter, as ")
-            try! msg.append(res_join_names(&spellings, " or "))
+        if spellings.len() == 0 {
+            self.refuse_undefined(p.leaf, text, p.hint)
+            return
         }
-        self.refuse(p.leaf, "name.undefined", msg.build())
+        var hint = StringBuilder()
+        try! hint.append("; an associated type of a bound is named through its type parameter, as ")
+        try! hint.append(res_join_names(&spellings, " or "))
+        self.refuse_undefined(p.leaf, text, hint.build())
     }
 
     // Replaces the binding recorded for `leaf`.
@@ -864,17 +1479,58 @@ extension ResProgram {
         var k = 0
         while k < candidates.len() {
             if candidates[k].kind != ResBindKind.Overload {
-                let text = self.name_text(name)
-                var msg = StringBuilder()
-                try! msg.append("ambiguous `")
-                try! msg.append(text)
-                try! msg.append("`: two imports bind it to different declarations; qualify the use, or import it from a single module")
-                self.refuse(leaf, "name.ambiguous", msg.build())
+                self.refuse_ambiguous(name, leaf, &candidates)
                 return self.error_binding()
             }
             k = k + 1
         }
         self.merge_overloads(name, &candidates)
+    }
+
+    // Bare `name` that two imports bind to different declarations, naming the
+    // modules that define them, and what they are when both are one kind.
+    func refuse_ambiguous(&var self, name: Int, leaf: Int, candidates: &Vector<ResBinding>) {
+        let text = self.name_text(name)
+        // The candidates come newest import first; the message keeps the order
+        // they are written in.
+        let first = candidates[candidates.len() - 1]
+        let second = candidates[candidates.len() - 2]
+        let kind = self.binding_kind_text(first)
+        var msg = StringBuilder()
+        try! msg.append("ambiguous ")
+        if kind.equals(self.binding_kind_text(second)) {
+            try! msg.append(kind)
+        }
+        try! msg.append("`")
+        try! msg.append(text)
+        if first.module >= 0 && second.module >= 0 {
+            try! msg.append("`: defined in both `")
+            try! msg.append(self.module_name(first.module))
+            try! msg.append("` and `")
+            try! msg.append(self.module_name(second.module))
+            try! msg.append("`; qualify the use, or import it from a single module")
+        } else {
+            try! msg.append("`: two imports bind it to different declarations; qualify the use, or import it from a single module")
+        }
+        self.refuse(leaf, "name.ambiguous", msg.build())
+    }
+
+    // The word for what binding `b` is, with a space after it, or "".
+    func binding_kind_text(&self, b: ResBinding) -> String {
+        if b.kind == ResBindKind.Overload {
+            return "function "
+        }
+        if b.kind != ResBindKind.Decl || b.decl < 0 {
+            return ""
+        }
+        match self.decls[b.decl].kind {
+            case Struct -> "struct ",
+            case Enum -> "enum ",
+            case Trait -> "trait ",
+            case Static -> "static ",
+            case Alias -> "type ",
+            case _ -> ""
+        }
     }
 
     // One overload set over the modules of `candidates`, the first the
@@ -945,8 +1601,16 @@ extension ResProgram {
         try! msg.append(module)
         try! msg.append(".\{")
         try! msg.append(text)
-        try! msg.append("\}` selects it")
-        self.refuse(leaf, "name.not-in-prelude", msg.build())
+        try! msg.append("\}` selects it, `import ")
+        try! msg.append(module)
+        try! msg.append(".*` takes the module's whole vocabulary bare, and `import ")
+        try! msg.append(module)
+        try! msg.append("` lets you write `")
+        try! msg.append(res_last_segment(module))
+        try! msg.append(".")
+        try! msg.append(text)
+        try! msg.append("`")
+        self.refuse_use(leaf, text, "name.not-in-prelude", msg.build())
     }
 
     // Declares a value binding named `name` at `leaf` in the innermost scope,
@@ -1030,6 +1694,14 @@ extension ResProgram {
             try! msg.append(" = f(")
             try! msg.append(text)
             try! msg.append(")` does")
+        } else if shadow == ResShadow.Pattern {
+            try! msg.append("`")
+            try! msg.append(text)
+            try! msg.append("` shadows the binding declared at ")
+            try! msg.append(site)
+            try! msg.append(": patterns bind new variables, they do not compare against `")
+            try! msg.append(text)
+            try! msg.append("`; pick another name, and compare in the arm's `if` guard")
         } else if shadow == ResShadow.Flat {
             try! msg.append("`")
             try! msg.append(text)

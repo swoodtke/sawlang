@@ -1,0 +1,33 @@
+// An unclosed bracket is the one record of its line, each that a different
+// closer leaves open has a record of its own, and the correct code after one is
+// never blamed: not the method below it, nor the declaration that starts the
+// next line.
+// EXPECT: error
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: diagnostics_unclosed_brackets_apart.saw:19:24 this bracket is never closed (syntax.lex.unclosed-bracket)
+// EXPECT-ERROR-CONTAINS: diagnostics_unclosed_brackets_apart.saw:25:14 this bracket is never closed (syntax.lex.unclosed-bracket): nor is the bracket around it
+// EXPECT-ERROR-CONTAINS: diagnostics_unclosed_brackets_apart.saw:32:13 expected an expression (parse-error); 2 more refusals follow: `sawc parse --check
+// EXPECT-ERROR-ABSENT: diagnostics_unclosed_brackets_apart.saw:19:5
+// EXPECT-ERROR-ABSENT: diagnostics_unclosed_brackets_apart.saw:21:
+// EXPECT-ERROR-ABSENT: diagnostics_unclosed_brackets_apart.saw:22:
+// EXPECT-ERROR-ABSENT: diagnostics_unclosed_brackets_apart.saw:26:
+// EXPECT-ERROR-ABSENT: diagnostics_unclosed_brackets_apart.saw:28:
+
+struct P { n: Int }
+extension P {
+    // Its missing receiver is counted, not listed.
+    func show() { print("a", 1 }
+
+    func other(&self) -> Int { self.n }
+}
+
+func first() {
+    let x = ((1
+}
+
+func second() { }
+
+func main() {
+    let n = 1
+    let m = / n
+}

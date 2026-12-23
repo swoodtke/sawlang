@@ -1,0 +1,42 @@
+// A build reports every parse error that no other explains, in source order,
+// two on one line included. An unclosed bracket hides what follows it up to the
+// closer that leaves it open, and an `else` whose `if` was refused is not
+// refused again. The last record counts what is hidden.
+// EXPECT: error
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: diagnostics_every_parse_error.saw:19:5 expected an expression
+// EXPECT-ERROR-CONTAINS: diagnostics_every_parse_error.saw:19:23 a `;` joins two statements on one line
+// EXPECT-ERROR-CONTAINS: diagnostics_every_parse_error.saw:23:16 this bracket is never closed
+// EXPECT-ERROR-CONTAINS: diagnostics_every_parse_error.saw:29:15 expected `{` to open the body
+// EXPECT-ERROR-CONTAINS: diagnostics_every_parse_error.saw:35:16 expected `->` and the arm's body
+// EXPECT-ERROR-CONTAINS: diagnostics_every_parse_error.saw:40:15 expected `:` and the parameter's type (parse-error); 1 more refusal follows: `sawc parse --check
+// EXPECT-ERROR-ABSENT: diagnostics_every_parse_error.saw:24:
+// EXPECT-ERROR-ABSENT: diagnostics_every_parse_error.saw:30:
+// EXPECT-ERROR-ABSENT: so its declarations are not available
+
+func area(width: Int, height: Int) -> Int {
+    let w = width *
+    return w * height;
+}
+
+func unclosed() -> Int {
+    let list = [1, 2, 3
+    let first = list[0]
+    first
+}
+
+func branch(x: Int) {
+    if x == 3 print("three")
+    else { print("other") }
+}
+
+func arrow(x: Int) -> Int {
+    match x {
+        case 0 => 1,
+        case _ => 2
+    }
+}
+
+func untyped(x) { }
+
+func main() { }

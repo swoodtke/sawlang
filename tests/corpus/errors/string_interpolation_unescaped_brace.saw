@@ -1,7 +1,6 @@
 // An unescaped brace in a string literal opens an interpolation, and the
 // refusal teaches the way out: `\{` and `\}` write a literal brace (spec:
 // String Literals).
-// XFAIL: SL-1285
 // EXPECT: error
 // EXPECT-ERROR-RULE: resolve.parse-refused
 // EXPECT-ERROR-CONTAINS: Use \{ and \} for literal braces

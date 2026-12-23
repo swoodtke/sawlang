@@ -59,16 +59,7 @@ extension SourceFile {
         if line < 1 || line > self.line_starts.len() {
             return n
         }
-        var at = self.line_starts[line - 1]
-        var k = col - 1
-        while k > 0 && at < n {
-            at = at + 1
-            while at < n && is_continuation(self.byte(at)) {
-                at = at + 1
-            }
-            k = k - 1
-        }
-        at
+        self.scalars_after(self.line_starts[line - 1], col - 1)
     }
 
     // The line and scalar column of a byte offset.
@@ -108,6 +99,24 @@ extension SourceFile {
         }
         true
     }
+
+    // The byte `count` scalars after byte `at`, clamped to the buffer.
+    public func scalars_after(&self, at: Int, count: Int) -> Int {
+        let n = self.text.len()
+        var to = at
+        var k = count
+        while k > 0 && to < n {
+            to = to + 1
+            while to < n && is_continuation(self.byte(to)) {
+                to = to + 1
+            }
+            k = k - 1
+        }
+        to
+    }
+
+    // Where the 1-based line `line` starts.
+    public func line_start(&self, line: Int) -> Int { self.line_starts[line - 1] }
 
     // Whether two spans of this buffer hold the same bytes.
     public func spans_equal(&self, a_start: Int, a_end: Int, b_start: Int, b_end: Int) -> Bool {

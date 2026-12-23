@@ -1,0 +1,10 @@
+// refuses: member.unknown at 9:7
+// an enum's case named through a value: the refusal names the type's spelling (spec, Static methods; SL-1015)
+// message: `Red` is a variant of enum `Color` and cannot be reached through a value: name it on the type: `Color.Red`
+
+enum Color { case Red, case Blue }
+struct Holder { color: Color }
+
+func red(c: Color) -> Color {
+    c.Red
+}

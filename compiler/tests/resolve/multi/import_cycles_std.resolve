@@ -1,9 +1,9 @@
-ERROR	import.cycle	compiler/tests/resolve/multi/import_cycles_std/pk/src/a.saw:1:1	import cycle: pk.a -> pk.b -> pk.a
-ERROR	import.cycle	compiler/tests/resolve/multi/import_cycles_std/main.saw:8:1	import cycle: main -> back -> main
-ERROR	import.cycle	compiler/tests/resolve/multi/import_cycles_std/ca.saw:1:1	import cycle: ca -> cb -> ca
-ERROR	import.cycle	compiler/tests/resolve/multi/import_cycles_std/sa.saw:1:1	import cycle: sa -> sb -> sa
-ERROR	import.cycle	compiler/tests/resolve/multi/import_cycles_std/ga.saw:1:1	import cycle: ga -> gb -> ga
-ERROR	import.cycle	compiler/tests/resolve/multi/import_cycles_std/t1.saw:1:1	import cycle: t1 -> t2 -> t3 -> t1
+ERROR	import.cycle	compiler/tests/resolve/multi/import_cycles_std/pk/src/a.saw:1:1	import cycle: pk.a -> pk.b -> pk.a; `pk.a` imports `pk.b` at 1:1, `pk.b` imports `pk.a` at 1:1: move what both sides need into a module they both import
+ERROR	import.cycle	compiler/tests/resolve/multi/import_cycles_std/main.saw:8:1	import cycle: main -> back -> main; `main` imports `back` at 8:1, `back` imports `main` at 1:1: move what both sides need into a module they both import
+ERROR	import.cycle	compiler/tests/resolve/multi/import_cycles_std/ca.saw:1:1	import cycle: ca -> cb -> ca; `ca` imports `cb` at 1:1, `cb` imports `ca` at 1:1: move what both sides need into a module they both import
+ERROR	import.cycle	compiler/tests/resolve/multi/import_cycles_std/sa.saw:1:1	import cycle: sa -> sb -> sa; `sa` imports `sb` at 1:1, `sb` imports `sa` at 1:1: move what both sides need into a module they both import
+ERROR	import.cycle	compiler/tests/resolve/multi/import_cycles_std/ga.saw:1:1	import cycle: ga -> gb -> ga; `ga` imports `gb` at 1:1, `gb` imports `ga` at 1:1: move what both sides need into a module they both import
+ERROR	import.cycle	compiler/tests/resolve/multi/import_cycles_std/t1.saw:1:1	import cycle: t1 -> t2 -> t3 -> t1; `t1` imports `t2` at 1:1, `t2` imports `t3` at 1:1, `t3` imports `t1` at 1:1: move what both sides need into a module they both import
 (Module pk.a
   (names
     (1:11 b (module pk.b))

@@ -264,8 +264,12 @@ record starts with the line `FILE<TAB>path` and holds:
 - for a refused file, one `ERROR<TAB>id<TAB>line:col<TAB>message[<TAB>hint]` line
   per diagnostic, in the order they were found, where `id` is the refusing
   rule's or removed production's stable name, a lexical rule's for a lex error
-  one names, or `parse-error`. An unclosed bracket is found before the parse
-  begins, so its refusal, at the opener, comes first;
+  one names, or `parse-error`. Unclosed brackets are found before the parse
+  begins, so their refusals come first, each at its opener; of several nested
+  ones that one closer leaves open, the innermost is refused, and its hint
+  counts the rest. A file that does not lex is not parsed, and has a line per
+  lex error. A build prints the ones that stand on their own
+  (`independent_diagnostics`), and counts the others;
 - for an accepted file, with `--dump`, its canonical dump; with
   `--alternatives`, one `ALT` line naming, tab-separated, every alternative its
   derivation took; and an `INVARIANT<TAB>message` line should its tree break

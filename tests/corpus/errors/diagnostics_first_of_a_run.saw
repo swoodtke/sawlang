@@ -1,0 +1,13 @@
+// The first mistake of a run of refused lines stands, though the parser meets it
+// inside the text it leaves unread: a reader who fixed only the later mistake
+// would find it next.
+// EXPECT: error
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: diagnostics_first_of_a_run.saw:9:15 a method that is not `static` takes a receiver
+// EXPECT-ERROR-CONTAINS: diagnostics_first_of_a_run.saw:12:10 expected the binding's name
+
+trait Shape { func area()self) -> Int }
+
+func main() {
+    let  = 3
+}

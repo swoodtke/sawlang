@@ -1,0 +1,13 @@
+// A tab in source a refusal repeats would end the field of the record it is
+// in, so a space stands there, and no hint of a spelling holds one.
+
+func parse(text: String) -> Result<Int, String> { return Err("a	b") }
+
+struct Res { id: Int }
+extension Res: NoCopy {}
+func take(r: Res) { }
+func pass(m: &var Map<String, Res>) { take(m["a	b"]) }
+func twice(m: &var Map<String, Res>) { let r = m["a	b"] }
+func again(m: &var Map<String, Res>) { let r = m["a	b"].copy() }
+
+func main() { }

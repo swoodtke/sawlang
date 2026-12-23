@@ -7,8 +7,10 @@
 // EXPECT: error
 // EXPECT-ERROR-RULE: resolve.parse-refused
 // EXPECT-ERROR-CONTAINS: (syntax.rule.juxtaposition)
-// EXPECT-ERROR-CONTAINS: statement_juxtaposition_in_match_guard_and_try_blocks.saw:17:29
-// EXPECT-ERROR-CONTAINS: 3 more refusals follow
+// EXPECT-ERROR-CONTAINS: statement_juxtaposition_in_match_guard_and_try_blocks.saw:19:29
+// EXPECT-ERROR-CONTAINS: statement_juxtaposition_in_match_guard_and_try_blocks.saw:45:51
+// EXPECT-ERROR-CONTAINS: statement_juxtaposition_in_match_guard_and_try_blocks.saw:51:21
+// EXPECT-ERROR-CONTAINS: statement_juxtaposition_in_match_guard_and_try_blocks.saw:56:34
 
 // ROW 8 — a `match` arm's BLOCK body.
 func match_arm_block_row(k: Int) {

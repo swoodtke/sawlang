@@ -3,7 +3,6 @@
 // the module's whole vocabulary bare, and the import already written lets the
 // author write `data.Data`. Offering only the import already written would send
 // a reader in a circle.
-// XFAIL: SL-1284
 // EXPECT: error
 // EXPECT-ERROR-RULE: name.not-in-prelude
 // EXPECT-ERROR-CONTAINS: `Data` is not in the prelude and must be imported

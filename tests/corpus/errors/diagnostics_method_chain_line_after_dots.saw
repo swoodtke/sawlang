@@ -1,0 +1,37 @@
+// A line that starts with `.` is refused though the line above it starts with
+// one too, where nothing on that line was refused: the end of a chain inside
+// parentheses, and a string's own text.
+// EXPECT: error
+// EXPECT-ERROR-CONTAINS: diagnostics_method_chain_line_after_dots.saw:17:6 no enum declares a case named `Blu`
+// EXPECT-ERROR-CONTAINS: diagnostics_method_chain_line_after_dots.saw:23:5 `.Blue` is an implicit member, and nothing here expects a type
+// EXPECT-ERROR-CONTAINS: diagnostics_method_chain_line_after_dots.saw:30:6 no enum declares a case named `Rd`
+
+enum Color {
+    case Red, case Blue
+}
+
+func chained(n: Int) -> Color {
+    let _ = (n
+        .abs()
+        .signum())
+    .Blu
+}
+
+func unexpected(n: Int) {
+    let _ = (n
+        .abs())
+    .Blue
+    print(n)
+}
+
+func texted() -> Color {
+    let _ = "a
+    .b"
+    .Rd
+}
+
+func main() {
+    let _ = chained(1)
+    unexpected(1)
+    let _ = texted()
+}

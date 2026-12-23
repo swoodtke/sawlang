@@ -1,0 +1,29 @@
+// A value whose type is undefined is refused once, where the type is named:
+// no overload set is ambiguous over it, and it is not refused again by an
+// operator, a call or a format. A name undefined at many uses is listed at the
+// first three.
+
+func pick(a: Int) -> Int { a }
+
+func larger<T: Comparable>(a: T, b: T) -> T { if a > b { a } else { b } }
+
+func show(c: &Settings) -> Int {
+    var out = StringBuilder()
+    try! out.append(c.message)
+    let sum = c.count + 1
+    if c.enabled { print("{c.message}") }
+    print("x = {}", c.message)
+    for item in c.items { print(item) }
+    let chosen = c.choice ?? 3
+    pick(c.count)
+    larger(c.count, 1)
+    if c.message == "x" { 1 } else { c.count }
+}
+
+func main() {
+    print(missing)
+    print(missing + 1)
+    print(missing)
+    print(missing)
+    print(missing)
+}

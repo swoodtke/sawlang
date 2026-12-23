@@ -1,0 +1,11 @@
+// refuses: transfer.implicit-copy at 9:18
+// an escaping closure in a `consumes` body that names a NoCopy `self`: the hint moves the part out first, since no capture list moves `self` (SL-1014)
+// message: move the field the closure needs into a local, `let part = move self.part`, and capture that with `[move part]`
+
+struct Box2 { n: Int }
+extension Box2: NoCopy {}
+extension Box2 {
+    func fin(&var self) consumes -> () -> Int {
+        return { self.n + 1 }
+    }
+}

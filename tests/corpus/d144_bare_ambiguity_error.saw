@@ -4,7 +4,7 @@
 // fix is the alias, which d144_public_same_name_alias.saw exercises.
 // EXPECT: error
 // EXPECT-ERROR-RULE: name.ambiguous
-// EXPECT-ERROR-CONTAINS: ambiguous `Widget`
+// EXPECT-ERROR-CONTAINS: ambiguous struct `Widget`: defined in both `modules.d144_pub_a` and `modules.d144_pub_b`
 import modules.d144_pub_a.{Widget}
 import modules.d144_pub_b.{Widget}
 

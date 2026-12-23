@@ -1,0 +1,10 @@
+// A line that starts with `.` after a chain in parentheses, refused in an
+// imported module: `typecheck --check` and `lint` both report it and fail, and
+// a chain broken over several lines is refused once, with a count.
+
+import pipe
+
+func main() {
+    print(pipe.whole())
+    print(pipe.broken())
+}

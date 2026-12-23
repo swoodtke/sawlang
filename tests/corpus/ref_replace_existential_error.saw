@@ -2,7 +2,6 @@
 // type behind the erasure is unknown, so a differently-typed store would
 // corrupt the caller's concrete slot. The specific diagnostic points at the
 // `Box<any Trait>` level.
-// XFAIL: SL-1020
 // EXPECT: error
 // EXPECT-ERROR-CONTAINS: Box<any Shape>
 

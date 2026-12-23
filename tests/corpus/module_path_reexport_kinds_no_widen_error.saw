@@ -1,7 +1,6 @@
 // KIND GENERALITY: the tier is not a function-table rule. A re-exported
 // package-tier STATIC and STRUCT are refused exactly as the function is, and the
 // refusal names the tier and the defining module.
-// XFAIL: SL-1020
 // EXPECT: error
 // EXPECT-ERROR-CONTAINS: `PKG_LIMIT` is public(package) in `pkgvis.secret`
 // EXPECT-ERROR-CONTAINS: `PkgBox` is public(package) in `pkgvis.secret`

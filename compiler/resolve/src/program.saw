@@ -8,6 +8,7 @@ import sawresolve.kinds.{res_is_type_alt}
 import sawresolve.model.{ResBinding, ResBindKind, ResCall, ResConformance, ResDecl, ResDeclKind, ResDiag, ResExport, ResHeader, ResImport, ResLocal, ResModule, ResName, ResPending, ResQualifierShadow, ResSymbol, ResTwin}
 import sawresolve.names.{ResIndex, ResNames}
 import sawresolve.realpath.{ResRealMemo, res_real_memo}
+import sawresolve.refusals.{ResRefusalLog, res_refusal_log}
 
 static RES_NEWLINE: Int = 10
 static RES_CONTINUATION_LOW: Int = 128
@@ -85,6 +86,8 @@ public struct ResProgram {
     std_dir_real: String
     // The real paths asked so far: this process's alone, never in an image.
     real_memo: ResRealMemo  // front: process-local
+    // What the refusals made so far say about the next: this process's alone.
+    refusals: ResRefusalLog  // front: process-local
     // The refusals of `--module-path` mappings that overlap another, reported
     // at the entry once it is loaded.
     mapping_refusals: Vector<String>
@@ -154,6 +157,7 @@ public func res_program(std_root: String) -> ResProgram {
                        surface: ResIndex(), bare: ResIndex(),
                        qualifiers: ResIndex(), prelude: ResIndex(), by_name: ResIndex(),
                        by_file: ResIndex(), std_dir_real: "", real_memo: res_real_memo(),
+                       refusals: res_refusal_log(),
                        mapping_refusals: Vector<String>(),
                        param_nodes: ResIndex(),
                        record_of: Vector<Int>(), twins: Vector<ResTwin>(), headers: Vector<ResHeader>(),
@@ -308,6 +312,48 @@ extension ResProgram {
         let n = self.nodes[id]
         let text = self.module_text(m)
         text.substring(n.start, n.end)
+    }
+
+    // The source of node `n` of module `m` as a hint may repeat it, or "": one
+    // line, since a refusal is one, and no tab, which would end the record's
+    // field.
+    public func quoted_source(&self, m: Int, n: Int) -> String {
+        let text = self.text_of(m, n)
+        var k = 0
+        while k < text.len() {
+            if (text.byte_at(k) as Int) < 32 {
+                return ""
+            }
+            k = k + 1
+        }
+        text
+    }
+
+    // Makes module `m`, in test code when `test`, the one the hints a later
+    // stage asks for are about, and gives the pair to put back after.
+    public func stand_at(&var self, m: Int, test: Bool) -> (Int, Bool) {
+        let saved = (self.current, self.in_test)
+        self.current = m
+        self.in_test = test
+        saved
+    }
+
+    // The innermost node around node `n`, or -1. A node is made after what it
+    // holds, so it is the first one after `n` that spans it.
+    public func node_around(&self, n: Int) -> Int {
+        if n < 0 {
+            return -1
+        }
+        let inner = self.nodes[n]
+        var k = n + 1
+        while k < self.nodes.len() {
+            let outer = self.nodes[k]
+            if outer.start <= inner.start && outer.end >= inner.end && not self.is_leaf(k) {
+                return k
+            }
+            k = k + 1
+        }
+        -1
     }
 
     // The interned text of leaf `id` of the current module.

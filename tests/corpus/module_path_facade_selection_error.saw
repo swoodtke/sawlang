@@ -9,7 +9,6 @@
 // The match is deliberately loose ("is public(package)"): today's diagnostic
 // names the FACADE (`in `pkgvis``) rather than the defining module — a wart
 // the DF-232j fix may correct without breaking this pin.
-// XFAIL: SL-1020
 // EXPECT: error
 // EXPECT-ERROR-CONTAINS: is public(package)
 // COMPILE-FLAGS: --module-path pkgvis={TESTDIR}/modules/pkgvis232f

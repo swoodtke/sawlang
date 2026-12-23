@@ -1,0 +1,106 @@
+ERROR	name.undefined	compiler/tests/typecheck/multi/did_you_mean_near_misses/main.saw:16:15	cannot find `Printble` in scope
+ERROR	name.undefined	compiler/tests/typecheck/multi/did_you_mean_near_misses/main.saw:18:15	cannot find `Strin` in scope
+ERROR	name.undefined	compiler/tests/typecheck/multi/did_you_mean_near_misses/main.saw:21:18	cannot find `hidden_totl` in scope
+ERROR	name.undefined	compiler/tests/typecheck/multi/did_you_mean_near_misses/main.saw:22:18	cannot find `probe_totl` in scope
+ERROR	name.undefined	compiler/tests/typecheck/multi/did_you_mean_near_misses/main.saw:23:19	cannot find `Chanel` in scope
+ERROR	name.undefined	compiler/tests/typecheck/multi/did_you_mean_near_misses/main.saw:27:11	cannot find `limits` in scope
+ERROR	name.undefined	compiler/tests/typecheck/multi/did_you_mean_near_misses/main.saw:30:11	cannot find `x` in scope
+ERROR	name.undefined	compiler/tests/typecheck/multi/did_you_mean_near_misses/main.saw:31:11	cannot find `ab` in scope
+ERROR	name.undefined	compiler/tests/typecheck/multi/did_you_mean_near_misses/main.saw:33:11	cannot find `port` in scope
+ERROR	member.unknown	compiler/tests/typecheck/multi/did_you_mean_near_misses/main.saw:34:24	`names.SealedBox` has no member `sealde` this module can see
+ERROR	member.unknown	compiler/tests/typecheck/multi/did_you_mean_near_misses/main.saw:35:26	`main.Queue` has no method `reverse` this module can see
+(Module main
+  (declarations
+    (func probe_total 8:12 private (signature (params) -> Int) (summary body (suspends no) (sync-callable yes)))
+    (struct Queue 10:8 private)
+    (field Queue.size 10:16 private Int)
+    (extension 12:1 (target main.Queue))
+    (method Queue.reserve 13:10 private (signature (receiver shared) (params) -> Int) (summary body (suspends no) (sync-callable yes)))
+    (func types 16:6 private (signature (params (a (error) owned)) -> Void) (summary body (suspends no) (sync-callable yes)))
+    (func bound 18:6 private (signature (generics (T)) (params (value T owned)) -> Void) (summary body (suspends no) (sync-callable yes)))
+    (func main 20:6 private (signature (params) -> Void) (summary body (suspends no) (sync-callable yes))))
+  (members
+    (main.Queue
+      (field size Int private declared)
+      (method reserve private (extension main))))
+  (views
+    (main.Queue size reserve)
+    (names.SealedBox label))
+  (conformances)
+  (copy-tier
+    (main.Queue Copy))
+  (bodies
+    (probe_total 8:12
+      (8:35-8:36 IntLit Int value temp))
+    (Queue.reserve 13:10
+      (13:34-13:43 Member Int place copy)
+      (13:34-13:38 SelfExpr main.Queue place project))
+    (types 16:6)
+    (bound 18:6)
+    (main 20:6
+      (21:9-21:15 BindingName (error) place temp)
+      (21:18-21:32 Call.paren (error) value temp)
+      (21:18-21:29 Name (error) value borrow)
+      (21:30-21:31 IntLit Int value temp)
+      (22:9-22:15 BindingName (error) place temp)
+      (22:18-22:30 Call.paren (error) value temp)
+      (22:18-22:28 Name (error) value borrow)
+      (23:9-23:16 BindingName (error) place temp)
+      (23:19-23:27 Call.paren (error) value temp)
+      (23:19-23:25 Name (error) value borrow)
+      (24:9-24:15 BindingName Int place temp)
+      (24:18-24:19 IntLit Int value temp)
+      (25:9-25:15 BindingName Int place temp)
+      (25:18-25:19 IntLit Int value temp)
+      (26:9-26:15 BindingName Int place temp)
+      (26:18-26:19 IntLit Int value temp)
+      (27:5-27:18 Call.paren Void value temp (builtin print))
+      (27:11-27:17 Name (error) value temp)
+      (28:9-28:10 BindingName Int place temp)
+      (28:13-28:14 IntLit Int value temp)
+      (29:9-29:11 BindingName Int place temp)
+      (29:14-29:15 IntLit Int value temp)
+      (30:5-30:13 Call.paren Void value temp (builtin print))
+      (30:11-30:12 Name (error) value temp)
+      (31:5-31:14 Call.paren Void value temp (builtin print))
+      (31:11-31:13 Name (error) value temp)
+      (32:9-32:13 BindingName Int place temp)
+      (32:16-32:18 IntLit Int value temp)
+      (33:5-33:16 Call.paren Void value temp (builtin print))
+      (33:11-33:15 Name (error) value temp)
+      (34:5-34:31 Call.paren Void value temp (builtin print))
+      (34:11-34:30 Member (error) value temp)
+      (34:11-34:23 Call.paren names.SealedBox value project (call names.sealed_box()))
+      (35:5-35:36 Call.paren Void value temp (builtin print))
+      (35:11-35:35 Call.paren (error) value temp)
+      (35:11-35:25 Call.paren main.Queue value borrow (memberwise main.Queue (owner main.Queue)))
+      (35:23-35:24 IntLit Int value temp))))
+
+(Module names
+  (declarations
+    (func visible_total 4:13 public (signature (params (n Int owned)) -> Int) (summary body (suspends no) (sync-callable yes)))
+    (func hidden_total 6:6 private (signature (params (n Int owned)) -> Int) (summary body (suspends no) (sync-callable yes)))
+    (struct SealedBox 8:15 public)
+    (field SealedBox.label 9:5 public Int)
+    (field SealedBox.sealed 10:13 private Int)
+    (func sealed_box 13:13 public (signature (params) -> names.SealedBox) (summary body (suspends no) (sync-callable yes))))
+  (members
+    (names.SealedBox
+      (field label Int public declared)
+      (field sealed Int private declared)))
+  (views
+    (main.Queue)
+    (names.SealedBox label sealed))
+  (conformances)
+  (copy-tier
+    (names.SealedBox Copy))
+  (bodies
+    (visible_total 4:13
+      (4:44-4:45 Name Int place copy))
+    (hidden_total 6:6
+      (6:36-6:37 Name Int place copy))
+    (sealed_box 13:13
+      (13:41-13:85 Call.paren names.SealedBox value temp (memberwise names.SealedBox (owner names.SealedBox)))
+      (13:58-13:59 IntLit Int value temp)
+      (13:69-13:84 Call.paren Int value temp (call names.hidden_total(n: Int)))
+      (13:82-13:83 IntLit Int value temp))))

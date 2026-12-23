@@ -158,6 +158,20 @@ extension ResIndex {
     }
 
     public func value(&self, entry: Int) -> Int { self.values[entry] }
+
+    public func count(&self) -> Int { self.values.len() }
+
+    // Adds to `out` the second half of each key whose first is `a`, once per
+    // entry. It reads every entry, so it serves a refusal, never a lookup.
+    public func keys_under(&self, a: Int, out: &var Vector<Int>) {
+        var k = 0
+        while k < self.key_a.len() {
+            if self.key_a[k] == a {
+                try! out.push(self.key_b[k])
+            }
+            k = k + 1
+        }
+    }
 }
 
 // The front-end image writes these types (sawmono.frontimage). They are

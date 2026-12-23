@@ -1,0 +1,15 @@
+// Another operator over text, and text added to what does not print, have no
+// interpolation to name; nor is `as` offered, which converts no text.
+// EXPECT: error
+// EXPECT-ERROR-CONTAINS: diagnostics_text_joined_near_misses.saw:13:11
+// EXPECT-ERROR-CONTAINS: diagnostics_text_joined_near_misses.saw:14:21
+// EXPECT-ERROR-ABSENT: interpolation
+// EXPECT-ERROR-ABSENT: convert one with `as`
+
+func main() {
+    let first = "a"
+    let second = "b"
+    let maybe: Int? = 3
+    print(first - second)
+    let t = first + maybe
+}

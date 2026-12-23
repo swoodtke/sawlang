@@ -1,0 +1,36 @@
+// What a suggestion never names: a private or test-only declaration, a std name
+// that is not imported, a name of another kind than the position takes, one
+// of three that tie, a word two letters away (`reserve` for `reverse`), and
+// anything at all for a name of one or two letters.
+
+import names.*
+
+@test func probe_total() -> Int { 1 }
+
+struct Queue { size: Int }
+
+extension Queue {
+    func reserve(&self) -> Int { self.size }
+}
+
+func types(a: Printble) { }
+
+func bound<T: Strin>(value: T) { }
+
+func main() {
+    let hidden = hidden_totl(1)
+    let probed = probe_totl()
+    let channel = Chanel()
+    let limit1 = 1
+    let limit2 = 2
+    let limit3 = 3
+    print(limits)
+    let y = 1
+    let ac = 2
+    print(x)
+    print(ab)
+    let sort = 80
+    print(port)
+    print(sealed_box().sealde)
+    print(Queue(size: 1).reverse())
+}

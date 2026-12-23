@@ -1,0 +1,38 @@
+// A hint reads the source around a refusal, which may be any text: accented
+// letters and emoji before the head of a path, above a chain, in the operands
+// of a call and in the text two operands join. A member of a qualifier two
+// imports bind is not refused beside the second import, and one of another
+// qualifier that ends in its name is.
+
+import one.shapes
+import two.shapes
+import one.shapes as s
+import one.shapes as myshapes
+
+func note(text: String, n: Int) { }
+
+func paths() {
+    note("é", shapes.missing())
+    note("é", myshapes.missing())
+    // The bytes `shapes.` would take before `missing` start inside the `é`.
+    note("aé" , s.missing())
+    note("aé", s.missing())
+    note("aé",s.missing())
+    note("a😀", s.missing())
+    let text = "é"  // é😀
+        .trim()
+        // é
+        .to_uppercase()
+}
+
+func joined(name: String) -> String { "é" + name + "😀" }
+
+func values(name: String) -> Result<Int, String> {
+    if name == "é" {
+        if name != "😀é" { note("é", 1); return Err("é😀") }
+    }
+    if name == "漢" { return 1 } else { note(naem, 1) }
+    2
+}
+
+func main() { }

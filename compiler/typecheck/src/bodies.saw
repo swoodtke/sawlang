@@ -23,6 +23,11 @@ import sawresolve.imports.{res_decl_binding}
 import sawresolve.kinds.{res_is_statement_alt, res_is_type_alt}
 import sawresolve.layer.{FrontLayer}
 import sawresolve.prelude.{res_is_print, res_is_test_driver, res_is_test_intrinsic, res_is_word_division}
+// For the extension writing `decl_spelling`.
+import sawresolve.lookup.{ResSpace}
+import sawresolve.suggest.{res_nearest}
+// For the extension writing `chain_break_hint` and `chain_above`.
+import sawresolve.walk.{res_resolve_bodies}
 import sawresolve.model.{ResBindKind, ResBinding, ResCallClass, ResDeclKind,
                              ResImportForm, ResModuleKind}
 import sawtypecheck.adjust.{TC_FIT_AMBIGUOUS, TC_FIT_CONVERTED, TC_FIT_EXACT, TC_FIT_NONE,
@@ -2060,6 +2065,15 @@ extension TcProgram {
             return from
         }
         var how = self.coerce(e, from, slot, allow)
+        if how == TC_FIT_NONE && pos == TcPosition.Assign && self.kind_of(slot) == TcKind.Any {
+            self.take(e, true)
+            self.refuse_erased_target(e, slot)
+            return from
+        }
+        if how == TC_FIT_NONE && ref_slot && pos == TcPosition.Argument && self.refuse_bare_place(e, from, slot) {
+            self.take(e, true)
+            return from
+        }
         self.take(e, borrowed)
         if how == TC_FIT_NONE && from >= 0 && self.adopts_alias_literal(e, slot, pos) && from == self.types.unaliased(slot) {
             self.add_adjust(e, TcAdjustKind.Adopt, slot)
@@ -4092,6 +4106,9 @@ extension TcProgram {
         try! msg.append("`")
         try! msg.append(self.type_text(t))
         try! msg.append("` is formatted here, and it is neither `Printable` nor a primitive")
+        if self.is_optional(t) {
+            try! msg.append(": unwrap it first, with `if let` or a default after `??`")
+        }
         try! msg.append(self.deinit_scope_note(self.current_decl))
         self.refuse(e, "format.argument", msg.build())
     }
@@ -4938,10 +4955,12 @@ extension TcProgram {
             }
             k = k + 1
         }
-        if found.len() > 0 {
-            self.not_in_slice(e, Alt.Expr_Member)
-        } else {
-            self.refuse_unknown_member(leaf, t)
+        if not self.refuse_type_member(leaf, t, name, false) {
+            if found.len() > 0 {
+                self.not_in_slice(e, Alt.Expr_Member)
+            } else {
+                self.refuse_unknown_member(leaf, t)
+            }
         }
         let poisoned = self.error_type
         self.set_type(e, poisoned, place)
@@ -5049,7 +5068,7 @@ extension TcProgram {
         if found.len() > 0 {
             self.not_in_slice(e, Alt.Expr_Member)
         } else {
-            self.refuse_unknown_member(leaf, t)
+            self.refuse_unknown_member(leaf, t, on_type: true)
         }
         let poisoned = self.error_type
         self.set_type(e, poisoned, false)
@@ -5252,7 +5271,7 @@ extension TcProgram {
             self.record_builtin(e, -1, TcRole.BuiltinOperator, "-")
         } else {
             if not self.adopts_integer(t) {
-                self.refuse_operand(e, "`~` complements an integer", t)
+                self.refuse_operand(e, "`~` complements an integer", t, self.enum_operands_hint(e, t))
             }
             self.record_builtin(e, -1, TcRole.BuiltinOperator, "~")
         }
@@ -5336,7 +5355,7 @@ extension TcProgram {
             } else if t < 0 {
                 t = ct
             } else if ct != t {
-                self.refuse_operands_disagree(c, t, ct)
+                self.refuse_operands_disagree(c, t, ct, self.interpolation_hint(e))
                 poisoned = true
             }
         }
@@ -5376,13 +5395,16 @@ extension TcProgram {
         let integral = (kinds & TC_OPS_INTEGRAL) != 0
         let logical = (kinds & TC_OPS_LOGICAL) != 0
         if integral && not self.is_integer(t) {
-            self.refuse_operand(e, "a shift or remainder operator takes integers", t)
+            self.refuse_operand(e, "a shift or remainder operator takes integers", t, self.enum_operands_hint(e, t))
         } else if (kinds & TC_OPS_WRAPPING) != 0 && not self.is_integer(t) {
-            self.refuse_operand(e, "a wrapping operator takes integers", t)
+            self.refuse_operand(e, "a wrapping operator takes integers", t, self.enum_operands_hint(e, t))
         } else if logical && not self.is_integer(t) {
-            self.refuse_operand(e, "a bit operator takes integers; a `Bool` takes `&&`, `||` and `not`", t)
+            self.refuse_operand(e, "a bit operator takes integers; a `Bool` takes `&&`, `||` and `not`", t,
+                                self.enum_operands_hint(e, t))
         } else if (kinds & TC_OPS_ARITHMETIC) != 0 && not self.is_numeric(t) {
-            self.refuse_operand(e, "an arithmetic operator takes numbers", t)
+            let hint = self.interpolation_hint(e)
+            self.refuse_operand(e, "an arithmetic operator takes numbers", t,
+                                if hint.len() > 0 { hint } else { self.enum_operands_hint(e, t) })
         }
         self.record_builtin(e, -1, TcRole.BuiltinOperator, spelling)
         self.set_type(e, t, false)
@@ -7267,8 +7289,14 @@ extension TcProgram {
         }
         if result < 0 {
             if element < 0 {
-                self.refuse(e, "infer.failed",
-                            "an empty array literal has no element type here; give the position a type")
+                let way = if want >= 0 && self.collection_slot(want, self.known.set) >= 0 {
+                    "an empty set is `Set()`"
+                } else if want >= 0 && self.collection_slot(want, self.known.map) >= 0 {
+                    "an empty map is `\{:\}`"
+                } else {
+                    "give the position a type"
+                }
+                self.refuse(e, "infer.failed", "an empty array literal has no element type here; {way}")
                 let poisoned = self.error_type
                 return self.set_type(e, poisoned, false)
             }
@@ -8023,7 +8051,7 @@ extension TcProgram {
                 }
             } else if fwant >= 0 && params.len() < self.types.ty(fwant).count {
                 t = self.types.arg(fwant, params.len())
-            } else {
+            } else if want < 0 || not self.has_error(want) {
                 self.refuse(c, "infer.failed",
                             "this closure parameter has no type: write one, as `x: Int`, or pass the closure where a function type is expected")
             }
@@ -10906,9 +10934,29 @@ extension TcProgram {
             try! msg.append(self.binding_form(base))
             try! msg.append("`")
         } else {
-            try! msg.append("` is NoCopy, so it has no `copy()`; move it instead")
+            try! msg.append("` is NoCopy, so it has no `copy()`")
+            try! msg.append(self.nocopy_element_text(t))
+            try! msg.append("; move it instead")
         }
         self.refuse(e, "member.unknown", msg.build())
+    }
+
+    // The first element that keeps tuple `t` from having a `copy()`, by its
+    // position and type; "" for any other type.
+    func nocopy_element_text(&var self, t: Int) -> String {
+        let info = self.types.ty(t)
+        if info.kind != TcKind.Tuple {
+            return ""
+        }
+        var k = 0
+        while k < info.count {
+            let part = self.types.arg(t, k)
+            if self.established_tier(part).equals("NoCopy") {
+                return ": element {k} of type `{self.type_text(part)}` is NoCopy"
+            }
+            k = k + 1
+        }
+        ""
     }
 
     // The first type parameter in `t` that does not meet trait `tr`, or -1.
@@ -11374,7 +11422,7 @@ extension TcProgram {
             if text.equals("deinit") {
                 self.refuse_manual_deinit(leaf)
             } else {
-                self.refuse_no_method(leaf, t, name)
+                self.refuse_no_method(leaf, t, name, on_type: true)
             }
             let poisoned = self.error_type
             return self.set_type(e, poisoned, false)
@@ -13459,6 +13507,11 @@ extension TcProgram {
 
     // `.Case(...)`: a case of the enum its position expects.
     func implicit_case_call(&var self, e: Int, callee: Int, name: Int, args: &TcArgs, want: Int) -> Int {
+        if self.binding_at(self.res.first_leaf(callee)).kind == ResBindKind.Error {
+            self.type_args_alone(&args)
+            let poisoned = self.error_type
+            return self.set_type(e, poisoned, false)
+        }
         if want >= 0 && self.has_error(want) {
             self.type_args_alone(&args)
             return self.set_type(e, want, false)
@@ -14227,8 +14280,26 @@ extension TcProgram {
         if paired >= 0 {
             return paired
         }
-        self.refuse_ambiguous(e, &cands, &best)
+        // An argument refused already fits every candidate, so a tie over one
+        // says nothing the first refusal did not.
+        if not self.holds_poisoned(&args) {
+            self.refuse_ambiguous(e, &cands, &best)
+        }
         return -1
+    }
+
+    // Whether some typed argument of `args` was refused, its type the error
+    // type.
+    func holds_poisoned(&self, args: &TcArgs) -> Bool {
+        var k = 0
+        while k < args.values.len() {
+            let v = args.values[k]
+            if self.is_typed(v) && self.has_error(self.final_type(v)) {
+                return true
+            }
+            k = k + 1
+        }
+        false
     }
 
     // Of two tied candidates of one name and parameters, one plain and one
@@ -14630,7 +14701,7 @@ extension TcProgram {
                     if not self.mentions_unsolved(pt, &solve) {
                         let s2 = self.solve_subst(&solve)
                         let target = self.subst(pt, &s2)
-                        self.check_call_argument(c, v, target, raw, bind.arg_param[k])
+                        self.check_call_argument(e, c, v, target, raw, bind.arg_param[k])
                         done[k] = true
                         progress = true
                     }
@@ -14654,7 +14725,7 @@ extension TcProgram {
                     if not self.mentions_unsolved(pt, &solve) {
                         let s2 = self.solve_subst(&solve)
                         let target = self.subst(pt, &s2)
-                        self.check_call_argument(c, v, target, raw, bind.arg_param[k])
+                        self.check_call_argument(e, c, v, target, raw, bind.arg_param[k])
                         done[k] = true
                         changed = true
                     } else if not self.is_typed(v) && self.types_itself(v) {
@@ -14693,7 +14764,7 @@ extension TcProgram {
                 let pt = self.subst(raw, &sub)
                 let s2 = self.solve_subst(&solve)
                 let target = self.subst(pt, &s2)
-                self.check_call_argument(c, v, target, raw, bind.arg_param[k])
+                self.check_call_argument(e, c, v, target, raw, bind.arg_param[k])
             }
             k = k + 1
         }
@@ -15003,7 +15074,38 @@ extension TcProgram {
     // An argument, through the funnel entry for what it fills; `raw` is the
     // parameter's declared type, before any type argument is substituted,
     // and `k` the parameter.
-    func check_call_argument(&var self, c: TcCand, v: Int, target: Int, raw: Int, k: Int) {
+    func check_call_argument(&var self, e: Int, c: TcCand, v: Int, target: Int, raw: Int, k: Int) {
+        let refused = self.diags.len()
+        self.check_argument_of(c, v, target, raw, k)
+        if self.diags.len() == refused + 1 && self.diags[refused].id.equals("type.mismatch") {
+            self.explain_slot_conflict(e, c, v, target, raw, refused)
+        }
+    }
+
+    // Adds to refusal `at`, of argument `v` against field type `target`, that
+    // construction `call`'s type argument is the one its slot declares and `v`
+    // would be another: `let w: Wrap<Int> = Wrap(value: "x")`. Nothing where
+    // the head writes its arguments, or the parameter is not the field's type.
+    func explain_slot_conflict(&var self, call: Int, c: TcCand, v: Int, target: Int, raw: Int, at: Int) {
+        if c.kind != TcCandKind.Memberwise || c.owner < 0 || self.kind_of(raw) != TcKind.Param {
+            return
+        }
+        let callee = self.res.first_node_child(call)
+        let head = self.binding_at(self.res.first_leaf(callee))
+        if head.kind != ResBindKind.Decl || head.decl != c.decl || self.explicit_type_args(callee).len() > 0 {
+            return
+        }
+        let given = self.final_type(v)
+        if given < 0 || given == target || self.has_error(given) {
+            return
+        }
+        var d = self.diags[at]
+        let name = self.name_text(self.res.decls[c.decl].name)
+        d.message = "{d.message}; cannot infer type argument `{self.type_text(raw)}` for struct `{name}`: it is required to be both `{self.type_text(target)}` and `{self.type_text(given)}`, by the declared type and by this argument"
+        self.diags[at] = d
+    }
+
+    func check_argument_of(&var self, c: TcCand, v: Int, target: Int, raw: Int, k: Int) {
         match c.kind {
             case Function -> {
                 self.check_argument(v, target)
@@ -18048,7 +18150,7 @@ extension TcProgram {
         } else if receiver && not consumes {
             frame = true
         } else if not reference && t >= 0 && not self.has_error(t) && not self.copies_silently(t) {
-            self.refuse_capture_by_value(site, binding, t)
+            self.refuse_capture_by_value(site, binding, t, escapes)
         } else if not reference && t >= 0 && not self.has_error(t) && self.mentions_param(t) {
             // A silent by-value capture copies at the closure's creation,
             // design 219's inferred requirement, checked at each call (D30).
@@ -18226,7 +18328,7 @@ extension TcProgram {
         self.text(m, binding)
     }
 
-    func refuse_capture_by_value(&var self, site: Int, binding: Int, t: Int) {
+    func refuse_capture_by_value(&var self, site: Int, binding: Int, t: Int, escapes: Bool) {
         let name = self.capture_name(binding)
         var msg = StringBuilder()
         try! msg.append("the closure captures `")
@@ -18241,10 +18343,15 @@ extension TcProgram {
             try! msg.append("` only borrows it: capture it with `[&")
             try! msg.append(name)
             try! msg.append("]` in a closure that does not escape, or copy it into a local the closure captures")
-        } else {
+        } else if not self.has_alt(binding, Alt.Decl_Param_Receiver) {
             try! msg.append(", which does not copy silently: capture it with `[move ")
             try! msg.append(name)
             try! msg.append("]`, or copy it into a local the closure captures")
+        } else if escapes {
+            // `[move self]` is no capture the grammar has.
+            try! msg.append(", which does not copy silently: move the field the closure needs into a local, `let part = move self.part`, and capture that with `[move part]`")
+        } else {
+            try! msg.append(", which does not copy silently: borrow it with `[&self]`")
         }
         self.refuse(site, "transfer.implicit-copy", msg.build())
     }
@@ -18537,6 +18644,12 @@ extension TcProgram {
         if hint.len() == 0 {
             hint = self.construction_hint(e, from, slot)
         }
+        if hint.len() == 0 && pos == TcPosition.Argument {
+            hint = self.reference_hint(e, from, slot)
+        }
+        if hint.len() == 0 {
+            hint = self.literal_form_hint(e, from, slot)
+        }
         let reason = self.allowance_reason(from, slot, allow)
         if hint.len() == 0 && reason.len() == 0 {
             hint = self.lone_case_cast_hint(e, slot, pos)
@@ -18547,6 +18660,154 @@ extension TcProgram {
             try! msg.append(reason)
         }
         self.refuse(e, "type.mismatch", msg.build())
+    }
+
+    // Refuses place `e`, of a type `from` that does not copy silently, handed
+    // bare to the reference parameter `slot` that would borrow it: one
+    // refusal of the copy, whose way out is the sigil, since a moved or copied
+    // value is no reference either. Whether it refused; a type the sigil does
+    // not make fit is left to the ordinary refusals.
+    func refuse_bare_place(&var self, e: Int, from: Int, slot: Int) -> Bool {
+        if self.copies_silently(from) {
+            return false
+        }
+        let hint = self.reference_hint(e, from, slot)
+        if hint.len() == 0 {
+            return false
+        }
+        let tier = self.established_tier(from)
+        let reason = if tier.len() > 0 { "is {tier}" } else { "no bound in scope makes `Copy`" }
+        self.refuse(e, "transfer.implicit-copy",
+                    "this reads a place of type `{self.type_text(from)}`, which {reason}, by value: only a Copy type copies silently{hint}")
+        true
+    }
+
+    // The way out when a reference parameter `slot` is handed place `e` of
+    // type `from` bare: its sigil, where the sigil makes the argument one the
+    // parameter takes. "" otherwise, and where nothing may borrow the place
+    // exclusively.
+    func reference_hint(&var self, e: Int, from: Int, slot: Int) -> String {
+        let kind = self.kind_of(slot)
+        if (kind != TcKind.Ref && kind != TcKind.Slice) || self.is_reference(from) || not self.expr_place[e] {
+            return ""
+        }
+        let exclusive = self.types.ty(slot).a == 1
+        let borrowed = self.mk_ref(exclusive, from)
+        if self.fit(borrowed, slot, self.allowance(TcPosition.Argument)) <= TC_FIT_NONE {
+            return ""
+        }
+        let m = self.node_module(e)
+        let written = self.res.quoted_source(m, e)
+        let sigil = if exclusive { "&var" } else { "&" }
+        let spelled = if written.len() == 0 {
+            "write `{sigil}` before it"
+        } else if exclusive {
+            "write `&var {written}`"
+        } else {
+            "write `&{written}`"
+        }
+        if not exclusive {
+            return "; the parameter borrows it: {spelled}"
+        }
+        let root = self.hint_root(e)
+        if root.writable {
+            return "; the parameter borrows it to write it: {spelled}"
+        }
+        if root.node >= 0 && root.binder == TcBinder.Let {
+            let name = self.text(m, root.node)
+            return "; the parameter borrows it to write it: declare `{name}` with `var`, and {spelled}"
+        }
+        ""
+    }
+
+    // Refuses `e` as the new value of the referent of a `&var any Trait`,
+    // `slot`: the caller's slot holds one concrete type, which the erasure
+    // hides, so no value is known to fit it. The box is replaced whole
+    // instead (spec, Reference Semantics).
+    func refuse_erased_target(&var self, e: Int, slot: Int) {
+        let d = self.types.ty(slot).decl
+        let name = self.name_text(self.res.decls[d].name)
+        let spelled = self.type_spelling(d)
+        let way = if spelled.len() > 0 { "a `&var Box<any {spelled}>`" } else { "a `&var` to a `Box` of it" }
+        self.refuse(e, "type.mismatch",
+                    "the concrete type behind `any {name}` is unknown here, so nothing assigned to it is known to fit: take {way}, and assign a new box")
+    }
+
+    // The way out when literal `e` of type `from` stands where another
+    // collection does: braces around one value or none are a closure, never a
+    // set or a map, and brackets are never either. "" when the literal would
+    // not do in its other form, or does not stand on one line. `Set.of` makes a
+    // set of its argument's own type, so it is named for that type alone.
+    func literal_form_hint(&var self, e: Int, from: Int, slot: Int) -> String {
+        let set = self.collection_slot(slot, self.known.set)
+        let map = self.collection_slot(slot, self.known.map)
+        let vector = self.collection_slot(slot, self.known.vector)
+        if set < 0 && map < 0 && vector < 0 {
+            return ""
+        }
+        let m = self.node_module(e)
+        let written = self.res.quoted_source(m, e)
+        if written.len() < 2 {
+            return ""
+        }
+        let inside = written.substring(1, written.len() - 1).trim()
+        let element = if set >= 0 {
+            self.arg_of(set, 0)
+        } else if vector >= 0 {
+            self.arg_of(vector, 0)
+        } else {
+            -1
+        }
+        let info = self.types.ty(from)
+        if self.has_alt(e, Alt.Expr_Closure) {
+            if info.kind != TcKind.Func || info.count > 0 {
+                return ""
+            }
+            if inside.len() == 0 {
+                let empty = if map >= 0 {
+                    "an empty map is `\{:\}`"
+                } else if set >= 0 {
+                    "an empty set is `Set()`"
+                } else {
+                    "an empty vector is `[]`"
+                }
+                return "; `\{\}` is a closure, and {empty}"
+            }
+            // The body is one expression, with no capture list before it.
+            let body = self.res.first_node_child(e)
+            if self.child_count(e) != 1 || not self.has_alt(body, Alt.Stmt_Expr) || element < 0 {
+                return ""
+            }
+            let value = self.text(m, self.res.first_node_child(body))
+            if set >= 0 && info.b == element {
+                return "; `\{{inside}\}` is a closure, and a set of one value is `try! Set.of({value})`"
+            }
+            if vector >= 0 && self.fit(info.b, element, self.allowance(TcPosition.Element)) > TC_FIT_NONE {
+                return "; `\{{inside}\}` is a closure, and a vector is written in brackets, `[{value}]`"
+            }
+            return ""
+        }
+        if self.has_alt(e, Alt.Expr_Array) && set >= 0 {
+            if self.child_count(e) == 1 && info.b == element {
+                let value = self.text(m, self.res.first_node_child(e))
+                return "; a set of one value is `try! Set.of({value})`"
+            }
+            if self.child_count(e) > 1 && self.fit(info.b, element, self.allowance(TcPosition.Element)) > TC_FIT_NONE {
+                return "; a set is written in braces, `\{{inside}\}`"
+            }
+            return ""
+        }
+        if self.has_alt(e, Alt.Expr_Set) && vector >= 0 && self.set_elements_fit(from, element) {
+            return "; a vector is written in brackets, `[{inside}]`"
+        }
+        ""
+    }
+
+    // Whether the elements of a set of type `from` fit a slot of type
+    // `element`.
+    func set_elements_fit(&var self, from: Int, element: Int) -> Bool {
+        let made = self.collection_slot(from, self.known.set)
+        made >= 0 && self.fit(self.arg_of(made, 0), element, self.allowance(TcPosition.Element)) > TC_FIT_NONE
     }
 
     // The way out when `e` names a module static of an integer type where an
@@ -18787,15 +19048,40 @@ extension TcProgram {
     func implicit_copy_fixes(&var self, e: Int, t: Int) -> String {
         let place = self.unparenthesized(e)
         let m = self.node_module(place)
-        let text = self.text(m, place)
+        let text = self.res.quoted_source(m, place)
+        if text.len() == 0 {
+            return "borrow it"
+        }
         var out = StringBuilder()
         var offered = false
         var part = ""
+        if self.is_pointer_place(place) {
+            let moved = self.pointer_move(place)
+            try! out.append("this read transfers ownership")
+            if moved.len() > 0 {
+                try! out.append(" — spell it `move ")
+                try! out.append(moved)
+                try! out.append("`")
+            }
+            let copied = self.established_tier(t).equals("ExplicitCopy")
+            if copied {
+                try! out.append(", `")
+                try! out.append(if self.has_alt(place, Alt.Expr_Deref) { "({text})" } else { text })
+                try! out.append(".copy()` for a copy")
+            }
+            try! out.append(if moved.len() > 0 || copied { ", or borrow it" } else { ", so borrow it" })
+            return out.build()
+        }
         if self.owns_binding(place) {
             try! out.append("write `move ")
             try! out.append(text)
             try! out.append("` to take it, ")
             offered = true
+            if self.is_optional(t) && self.hint_root(place).writable {
+                try! out.append("`")
+                try! out.append(text)
+                try! out.append(".take()` to take it and leave `None`, ")
+            }
         } else if self.has_alt(place, Alt.Expr_Force) {
             let base = self.res.first_node_child(place)
             let base_text = self.text(m, base)
@@ -18804,11 +19090,16 @@ extension TcProgram {
                 try! out.append(text)
                 try! out.append("` to take the payload, ")
                 offered = true
+                if self.hint_root(base).writable {
+                    try! out.append("`")
+                    try! out.append(base_text)
+                    try! out.append(".take()!` to take it and leave `None`, ")
+                }
             } else if self.expr_place[base] {
-                offered = self.offer_take(&var out, base, &base_text, "the payload")
+                offered = self.offer_take(&var out, base, "{base_text}.take()!", "the payload")
             }
         } else if self.is_optional(t) && (self.has_alt(place, Alt.Expr_Member) || self.has_alt(place, Alt.Expr_TupleIndex)) {
-            offered = self.offer_take(&var out, place, &text, "it")
+            offered = self.offer_take(&var out, place, "{text}.take()", "it")
         } else if self.has_alt(place, Alt.Expr_Member) {
             part = "a field"
         } else if self.has_alt(place, Alt.Expr_TupleIndex) {
@@ -18847,6 +19138,42 @@ extension TcProgram {
         out.build()
     }
 
+    // How a `move` spells pointee `e`, whose pointer a place path from a local
+    // or `self` reaches, the only operand a `move` takes: `p[i]`, and `p[0]`
+    // for `*p`, whose `move` is no form sawc builds. "" for any other, and for a
+    // read-only pointer's, which nothing moves (`check_pointee_moves`).
+    func pointer_move(&self, e: Int) -> String {
+        let pointer = self.res.first_node_child(e)
+        var t = self.final_type(pointer)
+        if self.is_reference(t) {
+            t = self.deref_type(t)
+        }
+        if self.nominal_decl(t) != self.known.unsafe_pointer {
+            return ""
+        }
+        var root = pointer
+        while root >= 0 && (self.has_alt(root, Alt.Expr_Member) || self.has_alt(root, Alt.Expr_TupleIndex) || self.has_alt(root, Alt.Expr_Subscript_Single)) {
+            root = self.res.first_node_child(root)
+        }
+        if root < 0 {
+            return ""
+        }
+        let local = self.has_alt(root, Alt.Expr_Name) && self.binding_at(self.res.first_leaf(root)).kind == ResBindKind.Local
+        if not local && not self.has_alt(root, Alt.Expr_Self) {
+            return ""
+        }
+        let m = self.node_module(e)
+        if self.has_alt(e, Alt.Expr_Deref) { "{self.text(m, pointer)}[0]" } else { self.text(m, e) }
+    }
+
+    // Whether place `e` is the pointee of a raw pointer: `p[i]` or `*p`.
+    func is_pointer_place(&self, e: Int) -> Bool {
+        if self.has_alt(e, Alt.Expr_Deref) {
+            return true
+        }
+        self.has_alt(e, Alt.Expr_Subscript_Single) && self.is_pointer_type(self.final_type(self.res.first_node_child(e)))
+    }
+
     // Whether place `e` is read out of a lend: a lend's place, or a part of
     // one, or a `borrow` binding of a conditional lend.
     func read_from_lend(&self, e: Int) -> Bool {
@@ -18873,12 +19200,12 @@ extension TcProgram {
     // through it lands; through an owned root that is never written, a move
     // of the root into a `var` first, as the mutability refusal names it.
     // Whether it offered either.
-    func offer_take(&var self, out: &var StringBuilder, opt: Int, written: &String, what: String) -> Bool {
+    func offer_take(&var self, out: &var StringBuilder, opt: Int, taking: String, what: String) -> Bool {
         let root = self.hint_root(opt)
         if root.writable {
             try! out.append("write `")
-            try! out.append(written)
-            try! out.append(".take()` to take ")
+            try! out.append(taking)
+            try! out.append("` to take ")
             try! out.append(what)
             try! out.append(" and leave `None`, ")
             return true
@@ -18889,8 +19216,8 @@ extension TcProgram {
         let m = self.node_module(root.node)
         let name = self.text(m, root.node)
         try! out.append("`")
-        try! out.append(written)
-        try! out.append(".take()` would write `")
+        try! out.append(taking)
+        try! out.append("` would write `")
         try! out.append(name)
         try! out.append("`, ")
         try! out.append(tc_binder_text(root.binder))
@@ -19088,16 +19415,14 @@ extension TcProgram {
         let m = self.current
         let name_id = self.res.decls[d].name
         let name = self.name_text(name_id)
+        if not self.owns_binding(self.unparen(receiver)) {
+            self.refuse(receiver, "consumes.move",
+                        "`{name}` consumes its receiver, and only a binding that owns its value is moved whole: take the value out of its place into one, as `value`, and write `(move value).{name}(...)`")
+            return
+        }
         let written = self.text(m, receiver)
-        var msg = StringBuilder()
-        try! msg.append("`")
-        try! msg.append(name)
-        try! msg.append("` consumes its receiver, so the transfer is spelled at the call: write `(move ")
-        try! msg.append(written)
-        try! msg.append(").")
-        try! msg.append(name)
-        try! msg.append("(...)`; a temporary receiver needs no `move`")
-        self.refuse(receiver, "consumes.move", msg.build())
+        self.refuse(receiver, "consumes.move",
+                    "`{name}` consumes its receiver, so the transfer is spelled at the call: write `(move {written}).{name}(...)`; a temporary receiver needs no `move`")
     }
 
     // A `consumes` method called through a `?.` hop whose base is a place,
@@ -19105,21 +19430,25 @@ extension TcProgram {
     func refuse_chain_consume(&var self, base: Int, d: Int) {
         let m = self.current
         let name = self.name_text(self.res.decls[d].name)
-        let written = self.text(m, base)
+        let written = self.res.quoted_source(m, base)
+        let taken = written.len() > 0 && self.hint_root(base).writable
+        let moved = written.len() > 0 && self.owns_binding(base)
         var msg = StringBuilder()
         try! msg.append("`")
         try! msg.append(name)
-        try! msg.append("` consumes its receiver, and a `?.` hop reads `")
-        try! msg.append(written)
-        try! msg.append("`'s payload in place, never moving it out: take it first, as `")
-        try! msg.append(written)
-        try! msg.append(".take()?.")
-        try! msg.append(name)
-        try! msg.append("(...)`, or bind a moved optional, as `if let x = move ")
-        try! msg.append(written)
-        try! msg.append(" \{ x.")
-        try! msg.append(name)
-        try! msg.append("(...) \}`")
+        try! msg.append("` consumes its receiver, and a `?.` hop reads ")
+        try! msg.append(if written.len() > 0 { "`{written}`'s" } else { "its" })
+        try! msg.append(" payload in place, never moving it out: ")
+        if taken {
+            try! msg.append("take it first, as `{written}.take()?.{name}(...)`")
+        }
+        if moved {
+            try! msg.append(if taken { ", or bind a moved optional" } else { "bind a moved optional" })
+            try! msg.append(", as `if let x = move {written} \{ (move x).{name}(...) \}`")
+        }
+        if not taken && not moved {
+            try! msg.append("take the optional out of its place first")
+        }
         self.refuse(base, "consumes.move", msg.build())
     }
 
@@ -19144,13 +19473,36 @@ extension TcProgram {
 
     func refuse_implicit_without_type(&var self, e: Int, name: Int) {
         let text = self.name_text(name)
-        var msg = StringBuilder()
-        try! msg.append("`.")
-        try! msg.append(text)
-        try! msg.append("` is an implicit member, and nothing here expects a type it could be a case of: write `Enum.")
-        try! msg.append(text)
-        try! msg.append("`")
-        self.refuse(e, "implicit-member.no-type", msg.build())
+        let leaf = self.res.first_leaf(e)
+        let saved = self.res.stand_at(self.current, self.current_test)
+        let chain = self.res.chain_above(leaf)
+        if chain >= 0 {
+            let message = self.res.count_on_chain(chain, leaf)
+            let c = self.res.refusals.chains[chain]
+            if c.typed {
+                var d = self.diags[c.diag]
+                d.message = message
+                self.diags[c.diag] = d
+            }
+        } else {
+            let hint = self.res.chain_break_hint(leaf)
+            let message = "`.{text}` is an implicit member, and nothing here expects a type it could be a case of: write `Enum.{text}`{hint}"
+            let refused = self.diags.len()
+            self.refuse(e, "implicit-member.no-type", message)
+            if hint.len() > 0 && self.diags.len() > refused {
+                self.res.note_chain(leaf, true, refused, message)
+            }
+        }
+        let _ = self.res.stand_at(saved.0, saved.1)
+    }
+
+    // How the source being checked names type or trait `d`, or ""
+    // (`decl_spelling`).
+    func type_spelling(&var self, d: Int) -> String {
+        let saved = self.res.stand_at(self.current, self.current_test)
+        let spelled = self.res.decl_spelling(d)
+        let _ = self.res.stand_at(saved.0, saved.1)
+        spelled
     }
 
     func refuse_no_such_case(&var self, e: Int, name: Int, want: Int) {
@@ -19302,20 +19654,26 @@ extension TcProgram {
         true
     }
 
-    func refuse_unknown_member(&var self, leaf: Int, t: Int) {
+    // `on_type` says the member was named on the type, not on a value.
+    func refuse_unknown_member(&var self, leaf: Int, t: Int, on_type: Bool = false) {
         let m = self.current
+        let text = self.text(m, leaf)
         var msg = StringBuilder()
         try! msg.append("`")
         try! msg.append(self.type_text(t))
         try! msg.append("` has no member `")
-        try! msg.append(self.text(m, leaf))
+        try! msg.append(text)
         try! msg.append("` this module can see")
         try! msg.append(self.deinit_scope_note(self.current_decl))
+        try! msg.append(self.near_member(t, text, false, on_type))
         self.refuse(leaf, "member.unknown", msg.build())
     }
 
-    func refuse_no_method(&var self, leaf: Int, t: Int, name: Int) {
+    func refuse_no_method(&var self, leaf: Int, t: Int, name: Int, on_type: Bool = false) {
         if self.refuse_unmet_member(leaf) {
+            return
+        }
+        if not on_type && self.refuse_type_member(leaf, t, name, true) {
             return
         }
         var msg = StringBuilder()
@@ -19325,7 +19683,121 @@ extension TcProgram {
         try! msg.append(self.name_text(name))
         try! msg.append("` this module can see")
         try! msg.append(self.deinit_scope_note(self.current_decl))
+        try! msg.append(self.near_member(t, self.name_text(name), true, on_type))
         self.refuse(leaf, "member.unknown", msg.build())
+    }
+
+    // THE TYPE-MEMBER FUNNEL: `name` written on a value of type `t`, `called`
+    // or read, that `t` declares on the type instead: a `static` method, or an
+    // enum's variant. Neither has a receiver for the value to become, so the
+    // refusal names the type's spelling (spec, Static methods). Whether it
+    // refused.
+    // ENTRY POINTS:
+    //     refuse_no_method
+    //     member_place
+    func refuse_type_member(&var self, leaf: Int, t: Int, name: Int, called: Bool) -> Bool {
+        let d = self.nominal_decl(t)
+        if d < 0 {
+            return false
+        }
+        let text = self.name_text(name)
+        let owner = self.name_text(self.res.decls[d].name)
+        // A generic type's arguments may be ones its call leaves unsolved, and
+        // a type may have no name here.
+        self.build_decl(d)
+        let spelled = if self.sigs[d].generic_count == 0 { self.type_spelling(d) } else { "" }
+        let c = if self.is_enum_decl(d) { self.case_named(d, name) } else { -1 }
+        if c >= 0 {
+            let made = if self.case_has_payload(c) { "{spelled}.{text}(...)" } else { "{spelled}.{text}" }
+            let way = if spelled.len() > 0 { ": `{made}`" } else { "" }
+            let refusal = if called {
+                "`{text}` is a variant of enum `{owner}` and cannot be constructed through a value: construct it on the type{way}"
+            } else {
+                "`{text}` is a variant of enum `{owner}` and cannot be reached through a value: name it on the type{way}"
+            }
+            self.refuse(leaf, "member.unknown", refusal)
+            return true
+        }
+        if not called {
+            return false
+        }
+        var statics = Vector<TcCand>()
+        self.method_candidates(&var statics, t, name, true)
+        if statics.len() == 0 {
+            return false
+        }
+        let way = if spelled.len() > 0 { ": `{spelled}.{text}(...)`" } else { "" }
+        self.refuse(leaf, "member.unknown",
+                    "`{text}` is a static method of `{owner}` and cannot be called on a value: call it on the type{way}")
+        true
+    }
+
+    // `; did you mean ...?` for member `text` that type `t` does not have, or
+    // "": the members this module sees that the position could use, methods
+    // for a call and fields for a read, on the type its statics and cases.
+    func near_member(&var self, t: Int, text: String, called: Bool, on_type: Bool) -> String {
+        self.res.refusals.mark_names(&self.res.names)
+        var nearest = res_nearest(text)
+        let count = self.res.names.count()
+        var name = 0
+        while name < count {
+            if nearest.may_reach(self.res.refusals.marks[name], prefixes: true) {
+                let spelled = self.name_text(name)
+                let d = nearest.reach(&spelled, prefixes: true)
+                if d >= 0 && not spelled.equals("deinit") && self.has_member(t, name, called, on_type) {
+                    nearest.offer(spelled, d)
+                }
+            }
+            name = name + 1
+        }
+        nearest.question()
+    }
+
+    // Whether type `t` has a member named `name` this module can write in the
+    // position `near_member` describes.
+    func has_member(&var self, t: Int, name: Int, called: Bool, on_type: Bool) -> Bool {
+        let d = self.nominal_decl(t)
+        if on_type && d >= 0 && self.is_enum_decl(d) {
+            let c = self.case_named(d, name)
+            if c >= 0 {
+                return self.case_has_payload(c) == called
+            }
+        }
+        if called {
+            let text = self.name_text(name)
+            if not on_type && self.is_builtin_method(t, &text) {
+                return not text.equals("copy")
+            }
+            var found = Vector<TcCand>()
+            self.method_candidates(&var found, t, name, on_type)
+            return found.len() > 0
+        }
+        let info = self.types.ty(t)
+        if on_type {
+            return false
+        }
+        if info.kind == TcKind.Tuple {
+            var k = 0
+            while k < info.count {
+                if self.types.label(t, k) == name {
+                    return true
+                }
+                k = k + 1
+            }
+            return false
+        }
+        let m = self.current
+        let in_test = self.current_test
+        let seen = self.members_in_phase(d, name, m, in_test)
+        var k = 0
+        while k < seen.len() {
+            let member = self.members[seen[k]]
+            if self.res.decls[member.decl].kind == ResDeclKind.Field && self.extension_applies(member.ext, t) {
+                return true
+            }
+            k = k + 1
+        }
+        false
     }
 
     // The owner member-table entry `k`, found by its type alone, is called
@@ -19377,13 +19849,108 @@ extension TcProgram {
         true
     }
 
-    func refuse_operand(&var self, e: Int, what: String, t: Int) {
+    // `hint` follows the sentence, with its own separator.
+    func refuse_operand(&var self, e: Int, what: String, t: Int, hint: String = "") {
         var msg = StringBuilder()
         try! msg.append(what)
         try! msg.append(", and this is `")
         try! msg.append(self.type_text(t))
         try! msg.append("`")
+        try! msg.append(hint)
         self.refuse(e, "operator.undefined", msg.build())
+    }
+
+    // The way out of operator `e` over values of enum `t`: the cast to the
+    // enum's backing of each operand the operator reads at it, or that the
+    // enum has none, so its cases are no numbers. "" for any other type
+    // (design 185).
+    func enum_operands_hint(&var self, e: Int, t: Int) -> String {
+        let d = self.nominal_decl(t)
+        if d < 0 || not self.is_enum_decl(d) {
+            return ""
+        }
+        self.build_decl(d)
+        let backing = self.sigs[d].result
+        let name = self.name_text(self.res.decls[d].name)
+        if backing < 0 {
+            return "; an enum is a closed set of tags, not a bit set, and `{name}` has no raw backing, so its cases are not numbers"
+        }
+        let cast = self.type_text(backing)
+        let m = self.node_module(e)
+        var op = ""
+        var k = 0
+        while k < self.child_count(e) {
+            let c = self.child(e, k)
+            if self.is_leaf(c) {
+                op = self.text(m, c)
+            }
+            k = k + 1
+        }
+        let shift = op.equals("<<") || op.equals(">>")
+        let spelled = if op.len() == 0 {
+            "~(e as {cast})"
+        } else if shift {
+            "(e as {cast}) {op} n"
+        } else {
+            "(a as {cast}) {op} (b as {cast})"
+        }
+        "; an enum is a closed set of tags, not a bit set: write `{spelled}`"
+    }
+
+    // The way out of adding text: the interpolation of what `e` adds, every
+    // operand a `String` or a number and every operator `+`. It is spelled
+    // where it surely lexes: on one line, with no brace or quote in the
+    // expressions it embeds, which would end the segment or the text for a
+    // reader. "" for any other chain, in a static's initializer, which holds no
+    // text, and for an interpolation under `--no-hidden-alloc`, which refuses it.
+    func interpolation_hint(&var self, e: Int) -> String {
+        let m = self.node_module(e)
+        let n = self.child_count(e)
+        var out = StringBuilder()
+        var texts = 0
+        var embeds = false
+        var spelled = true
+        var k = 0
+        while k < n {
+            let c = self.child(e, k)
+            k = k + 1
+            let written = self.text(m, c)
+            if self.is_leaf(c) {
+                if not written.equals("+") {
+                    return ""
+                }
+                continue
+            }
+            if not self.is_typed(c) {
+                return ""
+            }
+            let t = self.final_type(c)
+            if self.is_string(t) {
+                texts = texts + 1
+            } else if not self.is_numeric(t) {
+                return ""
+            }
+            if self.res.quoted_source(m, c).len() == 0 {
+                spelled = false
+            }
+            if self.has_alt(c, Alt.Expr_String) || self.has_alt(c, Alt.Expr_Interpolation) {
+                embeds = embeds || self.has_alt(c, Alt.Expr_Interpolation)
+                try! out.append(written.substring(1, written.len() - 1))
+            } else {
+                embeds = true
+                spelled = spelled && not (written.contains("\"") || written.contains("\{") || written.contains("\}"))
+                try! out.append("\{{written}\}")
+            }
+        }
+        let d = self.current_decl
+        let constant = d >= 0 && self.res.decls[d].kind == ResDeclKind.Static
+        if texts == 0 || constant || (embeds && self.no_hidden_alloc) {
+            return ""
+        }
+        if not spelled {
+            return "; text is joined by interpolation: write each value in the text, as in `\"\{a\}\{b\}\"`"
+        }
+        "; text is joined by interpolation: write `\"{out.build()}\"`"
     }
 
     func refuse_operator_type(&var self, s: Int, op: String, t: Int) {
@@ -19396,16 +19963,20 @@ extension TcProgram {
         self.refuse(s, "operator.undefined", msg.build())
     }
 
-    func refuse_operands_disagree(&var self, e: Int, a: Int, b: Int) {
+    // `joined` is what the chain the operand stands in is written as instead
+    // where it adds text (`interpolation_hint`), or "".
+    func refuse_operands_disagree(&var self, e: Int, a: Int, b: Int, joined: String = "") {
         var msg = StringBuilder()
         try! msg.append("an operator's operands agree on one type, and these are `")
         try! msg.append(self.type_text(a))
         try! msg.append("` and `")
         try! msg.append(self.type_text(b))
-        let hint = self.static_cast_hint(e, b, a)
+        let hint = if joined.len() > 0 { joined } else { self.static_cast_hint(e, b, a) }
         if hint.len() > 0 {
             try! msg.append("`")
             try! msg.append(hint)
+        } else if self.is_string(a) || self.is_string(b) {
+            try! msg.append("`")
         } else {
             try! msg.append("`; convert one with `as`")
         }

@@ -11,7 +11,6 @@
 //
 // The refusal teaches: an enum is a closed set of tags, the fixit is the cast,
 // and an enum with no raw backing is told that its cases are not numbers.
-// XFAIL: SL-1283
 // EXPECT: error
 // EXPECT-ERROR-RULE: operator.undefined
 // EXPECT-ERROR-CONTAINS: an enum is a closed set of tags, not a bit set

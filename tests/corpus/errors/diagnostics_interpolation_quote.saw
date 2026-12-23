@@ -1,0 +1,11 @@
+// An interpolation holds an expression, whose own strings need no escape: the
+// refusal of an escaped quote in one says so, and never that a brace is text.
+// EXPECT: error
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: diagnostics_interpolation_quote.saw:10:26 Unexpected character (parse-error): a quote inside an interpolation is written with no `\`
+// EXPECT-ERROR-ABSENT: literal braces
+
+func main() {
+    let text = "a-b"
+    print("{text.replace(\"-\", \" \")}")
+}

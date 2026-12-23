@@ -8,8 +8,9 @@
 // EXPECT: error
 // EXPECT-ERROR-RULE: resolve.parse-refused
 // EXPECT-ERROR-CONTAINS: (syntax.rule.juxtaposition)
-// EXPECT-ERROR-CONTAINS: statement_juxtaposition_in_function_and_method_bodies.saw:16:15
-// EXPECT-ERROR-CONTAINS: 2 more refusals follow
+// EXPECT-ERROR-CONTAINS: statement_juxtaposition_in_function_and_method_bodies.saw:17:15
+// EXPECT-ERROR-CONTAINS: statement_juxtaposition_in_function_and_method_bodies.saw:24:39
+// EXPECT-ERROR-CONTAINS: statement_juxtaposition_in_function_and_method_bodies.saw:31:64
 
 // ROW 1 — a FUNCTION body.
 func function_body_row() {

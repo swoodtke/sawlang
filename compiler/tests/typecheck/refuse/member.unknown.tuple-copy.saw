@@ -1,0 +1,11 @@
+// refuses: member.unknown at 9:13
+// `copy()` of a tuple with a NoCopy element, which the refusal names by position and type (spec, Optionals and tuples)
+// message: element 1 of type `member.unknown.tuple-copy.Res` is NoCopy
+
+struct Res { id: Int }
+extension Res: NoCopy {}
+func pair() -> Int {
+    let t = (1, Res(id: 2))
+    let u = t.copy()
+    u.0
+}

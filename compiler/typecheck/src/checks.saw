@@ -15,7 +15,7 @@ import sawtypecheck.candidates.{tc_contains}
 import sawtypecheck.conform.{TcSubst}
 import sawtypecheck.declarations.{tc_build_signatures}
 import sawtypecheck.members.{tc_build_members}
-import sawtypecheck.model.{TC_EFFECT_CONSUMES, TC_EFFECT_SYNC, TC_EFFECT_UNSAFE, TC_FLAG_SAFE, TC_FLAG_UNSAFE_STRUCT,
+import sawtypecheck.model.{TC_EFFECT_BORROWS, TC_EFFECT_CONSUMES, TC_EFFECT_SYNC, TC_EFFECT_UNSAFE, TC_FLAG_SAFE, TC_FLAG_UNSAFE_STRUCT,
                                TC_FLAG_WRITTEN_RETURN, TcHeadKind, TcReceiver, TcStatus, TcStatusKind}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.signatures.{TcContext}
@@ -1605,6 +1605,11 @@ extension TcProgram {
             }
             let ext = info.parent
             if self.res.decls[ext].kind != ResDeclKind.Extension {
+                continue
+            }
+            if (self.sigs[m].effects & TC_EFFECT_BORROWS) != 0 {
+                self.refuse_in(info.module, info.leaf, "consumes.borrows",
+                               "`consumes` and `borrows` are mutually exclusive: a `borrows` method lends storage its receiver keeps, and a `consumes` method ends the receiver")
                 continue
             }
             let target = self.consumes_receiver(ext)

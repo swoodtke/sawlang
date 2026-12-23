@@ -1,0 +1,9 @@
+// A wrapping name that wraps nothing, and one a program declares, get no hint.
+
+struct Err { code: Int }
+
+func main() {
+    let kept = Err(code: 1)
+    let choice = Some
+    let other = Okay(1)
+}

@@ -1,0 +1,3 @@
+// A module whose last path segment another module's is too.
+
+public func second() -> Int { 2 }

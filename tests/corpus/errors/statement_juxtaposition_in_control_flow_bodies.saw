@@ -5,8 +5,10 @@
 // EXPECT: error
 // EXPECT-ERROR-RULE: resolve.parse-refused
 // EXPECT-ERROR-CONTAINS: (syntax.rule.juxtaposition)
-// EXPECT-ERROR-CONTAINS: statement_juxtaposition_in_control_flow_bodies.saw:13:28
-// EXPECT-ERROR-CONTAINS: 3 more refusals follow
+// EXPECT-ERROR-CONTAINS: statement_juxtaposition_in_control_flow_bodies.saw:15:28
+// EXPECT-ERROR-CONTAINS: statement_juxtaposition_in_control_flow_bodies.saw:20:37
+// EXPECT-ERROR-CONTAINS: statement_juxtaposition_in_control_flow_bodies.saw:26:26
+// EXPECT-ERROR-CONTAINS: statement_juxtaposition_in_control_flow_bodies.saw:32:32
 
 // ROW 4 — an `if` body.
 func if_body_row(k: Int) {

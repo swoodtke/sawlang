@@ -1,0 +1,26 @@
+// A line that starts with `.` is an implicit member, not the rest of the line
+// above it (GRAMMAR.md, syntax.rule.implicit-member). Where it names a method
+// or a field some type has, the refusal says how a chain goes on, once for the
+// chain, and counts its other lines, whether or not some enum has the case.
+// EXPECT: error
+// EXPECT-ERROR-CONTAINS: diagnostics_method_chain_line.saw:19:10 no enum declares a case named `trim`; a line that starts with `.` does not continue the line before it: a method chain goes on to another line only inside parentheses (1 more line of the chain is refused with it)
+// EXPECT-ERROR-CONTAINS: diagnostics_method_chain_line.saw:24:9 `.north` is an implicit member, and nothing here expects a type it could be a case of: write `Enum.north`; a line that starts with `.`
+// EXPECT-ERROR-ABSENT: to_uppercase
+// EXPECT-ERROR-ABSENT: diagnostics_method_chain_line.saw:21:
+
+enum Direction { case north, case south }
+
+struct Compass { north: Int }
+
+func main() {
+    let text = " abc "
+    let compass = Compass(north: 1)
+    let loud = text   // the chain goes on below
+        .trim()
+        // and further
+        .to_uppercase()
+    print(loud)
+    let n = compass
+        .north
+    print(1)
+}

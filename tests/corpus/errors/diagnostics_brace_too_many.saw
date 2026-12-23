@@ -1,0 +1,26 @@
+// A `{` left out leaves its `}` closing the function around it, so the rest is
+// read one brace off, up to a `}` that closes nothing. The missing `{` is
+// reported and the correct code after it is not, while an error in a function
+// further on is.
+// EXPECT: error
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: diagnostics_brace_too_many.saw:18:9 expected `{` to open the body
+// EXPECT-ERROR-CONTAINS: diagnostics_brace_too_many.saw:25:13 expected an expression (parse-error); 3 more refusals follow
+// EXPECT-ERROR-ABSENT: diagnostics_brace_too_many.saw:20:
+// EXPECT-ERROR-ABSENT: diagnostics_brace_too_many.saw:21:
+// EXPECT-ERROR-ABSENT: diagnostics_brace_too_many.saw:22:
+
+func count(limit: Int) -> Int {
+    var n = 0
+    var sum = 0
+    // The `{` after `limit` is the one left out.
+    while n < limit
+        n = n + 1
+    }
+    sum = sum + n
+    sum
+}
+
+func main() {
+    let n = / 2
+}

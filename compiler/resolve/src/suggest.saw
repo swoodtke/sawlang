@@ -1,0 +1,231 @@
+// The near miss: which of the names a position could take lie an edit or a few
+// from the one written there, for a refusal's `did you mean`. Computed only as
+// a refusal is made, so a program with none pays nothing.
+
+static RES_SUGGEST_FEWEST_BYTES: Int = 3
+static RES_BYTE_UNDERSCORE: Int = 95
+// How far a prefix of the miss lies from it, less its length: past any edit.
+static RES_PREFIX_DISTANCE: Int = 1000
+static RES_LONGEST_PREFIX: Int = 100
+
+// The byte `i` of `text` in lower case.
+func res_lower_byte(text: &String, i: Int) -> Int {
+    let b = text.byte_at(i) as Int
+    if b >= 65 && b <= 90 { b + 32 } else { b }
+}
+
+// How far a miss of `length` bytes may lie from the name it meant, in the
+// costs `res_edit_distance` sums: one edit, two from six bytes, three from
+// nine. Two changed bytes are past the second, since `reverse` and `reserve`
+// are two words.
+func res_edit_allowance(length: Int) -> Int {
+    if length < RES_SUGGEST_FEWEST_BYTES {
+        return 0
+    }
+    if length < 6 {
+        return 3
+    }
+    if length < 9 { 5 } else { 7 }
+}
+
+// What an edit costs: a byte added or dropped, or two neighbours swapped.
+static RES_EDIT_COST: Int = 2
+
+// Where a name's mark keeps its length, above a bit per letter, digit and `_`.
+static RES_MARK_LENGTH: Int = 40
+static RES_MARK_BYTES: Int = (1 << 40) - 1
+static RES_MARK_LONGEST: Int = 1023
+
+// What the bytes of `text` are, for a test far cheaper than a distance: which
+// letters (their case aside) and digits it holds, and its length.
+public func res_name_mark(text: &String) -> Int {
+    var mark = 0
+    var k = 0
+    while k < text.len() {
+        let b = res_lower_byte(&text, k)
+        if b >= 97 && b <= 122 {
+            mark = mark | (1 << (b - 97))
+        } else if b >= 48 && b <= 57 {
+            mark = mark | (1 << (b - 48 + 26))
+        } else {
+            mark = mark | (1 << 36)
+        }
+        k = k + 1
+    }
+    let length = if text.len() > RES_MARK_LONGEST { RES_MARK_LONGEST } else { text.len() }
+    mark | (length << RES_MARK_LENGTH)
+}
+
+// The cost of the edits between `a` and `b`, or -1 past `allowed`. A changed
+// byte costs more than any other edit, and past one edit's allowance in a
+// name under five bytes, since `port` and `sort` are two words. Letter case
+// costs one edit however many letters differ in it alone. `rows` is scratch.
+func res_edit_distance(a: &String, b: &String, allowed: Int, rows: &var Vector<Int>) -> Int {
+    let n = a.len()
+    let m = b.len()
+    let gap = if n > m { n - m } else { m - n }
+    if gap * RES_EDIT_COST > allowed || allowed == 0 {
+        return -1
+    }
+    var same = n == m
+    var k = 0
+    while same && k < n {
+        same = res_lower_byte(&a, k) == res_lower_byte(&b, k)
+        k = k + 1
+    }
+    if same {
+        return if a.equals(b) { 0 } else { RES_EDIT_COST }
+    }
+    let changed = if n < 5 { 2 * RES_EDIT_COST } else { RES_EDIT_COST + 1 }
+    // Three rows of `width`, each a prefix of `a` against every one of `b`: at
+    // `above` the one a byte shorter, and at `before` the one two shorter.
+    let width = m + 1
+    while rows.len() < 3 * width {
+        try! rows.push(0)
+    }
+    var before = 0
+    var above = width
+    var row = 2 * width
+    k = 0
+    while k <= m {
+        rows[above + k] = k * RES_EDIT_COST
+        k = k + 1
+    }
+    var i = 1
+    while i <= n {
+        rows[row] = i * RES_EDIT_COST
+        var least = rows[row]
+        var j = 1
+        while j <= m {
+            let x = a.byte_at(i - 1) as Int
+            let y = b.byte_at(j - 1) as Int
+            var cost = rows[above + j - 1] + (if x == y { 0 } else { changed })
+            if rows[above + j] + RES_EDIT_COST < cost {
+                cost = rows[above + j] + RES_EDIT_COST
+            }
+            if rows[row + j - 1] + RES_EDIT_COST < cost {
+                cost = rows[row + j - 1] + RES_EDIT_COST
+            }
+            let swapped = i > 1 && j > 1 && x == (b.byte_at(j - 2) as Int) && y == (a.byte_at(i - 2) as Int)
+            if swapped && rows[before + j - 2] + RES_EDIT_COST < cost {
+                cost = rows[before + j - 2] + RES_EDIT_COST
+            }
+            rows[row + j] = cost
+            if cost < least {
+                least = cost
+            }
+            j = j + 1
+        }
+        if least > allowed {
+            return -1
+        }
+        let spare = before
+        before = above
+        above = row
+        row = spare
+        i = i + 1
+    }
+    if rows[above + m] <= allowed { rows[above + m] } else { -1 }
+}
+
+// The names nearest a miss, as they are offered to it.
+public struct ResNearest {
+    private text: String
+    private mark: Int
+    private allowed: Int
+    private distance: Int
+    private names: Vector<String>
+    private rows: Vector<Int>
+}
+
+extension ResNearest: NoCopy {}
+
+public func res_nearest(text: String) -> ResNearest {
+    ResNearest(text: text, mark: res_name_mark(&text), allowed: res_edit_allowance(text.len()), distance: -1,
+               names: Vector<String>(), rows: Vector<Int>())
+}
+
+extension ResNearest {
+    // Whether a name of mark `mark` can lie within reach, `reach` with
+    // `prefixes` when that is set: one that differs in more letters than the
+    // allowance pays for, a changed byte differing in two and any other edit in
+    // one at most, cannot.
+    public func may_reach(&self, mark: Int, prefixes: Bool = false) -> Bool {
+        let own = self.mark >> RES_MARK_LENGTH
+        let length = mark >> RES_MARK_LENGTH
+        var differing = (mark ^ self.mark) & RES_MARK_BYTES
+        if prefixes && length <= own && ((mark & RES_MARK_BYTES) & ~self.mark) == 0 {
+            return true
+        }
+        let gap = if own > length { own - length } else { length - own }
+        if self.allowed == 0 || gap * RES_EDIT_COST > self.allowed {
+            return false
+        }
+        var most = self.allowed * 2 / (RES_EDIT_COST + 1)
+        while differing != 0 && most >= 0 {
+            differing = differing & (differing - 1)
+            most = most - 1
+        }
+        most >= 0
+    }
+
+    // The cost of the edits from the miss to `name` when they would make it a
+    // nearest one, or -1: past the allowance, farther than one offered, the
+    // miss itself, or a name of the compiler's. With `prefixes`, a name the
+    // miss begins with and is at most twice as long as, as `length` begins
+    // with `len`, lies past every edit, the longest nearest.
+    public func reach(&var self, name: &String, prefixes: Bool = false) -> Int {
+        let n = name.len()
+        if n < 2 || (name.byte_at(0) as Int) == RES_BYTE_UNDERSCORE || self.text.equals(name) {
+            return -1
+        }
+        var d = res_edit_distance(&self.text, &name, self.allowed, &var self.rows)
+        let extends = prefixes && n >= RES_SUGGEST_FEWEST_BYTES && self.text.len() <= 2 * n && n <= RES_LONGEST_PREFIX
+        if d < 0 && extends && self.text.starts_with(name) {
+            d = RES_PREFIX_DISTANCE - n
+        }
+        if d < 0 || (self.distance >= 0 && d > self.distance) { -1 } else { d }
+    }
+
+    // Offers `name`, which `reach` put at `distance`.
+    public func offer(&var self, name: String, distance: Int) {
+        if self.distance < 0 || distance < self.distance {
+            self.names.clear()
+            self.distance = distance
+        }
+        var k = 0
+        while k < self.names.len() {
+            if self.names[k].equals(name) {
+                return
+            }
+            k = k + 1
+        }
+        try! self.names.push(name)
+    }
+
+    // Offers `name` when it is near.
+    public func consider(&var self, name: String) {
+        let d = self.reach(&name)
+        if d >= 0 {
+            self.offer(name, d)
+        }
+    }
+
+    // `; did you mean ...?` for the one nearest name, or the two that tie, in
+    // the order they were offered; "" for none, and for more, which say nothing
+    // about the one meant.
+    public func question(&self) -> String {
+        if self.names.len() == 0 || self.names.len() > 2 {
+            return ""
+        }
+        var out = StringBuilder()
+        try! out.append("; did you mean `")
+        try! out.append(self.names[0])
+        if self.names.len() == 2 {
+            try! out.append("` or `")
+            try! out.append(self.names[1])
+        }
+        try! out.append("`?")
+        out.build()
+    }
+}

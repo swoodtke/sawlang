@@ -1,12 +1,11 @@
 // An ExplicitCopy payload is never implicitly duplicated either. The compiler
 // offers all three ways out: deep copy, whole-binding move, or take the payload
 // in place.
-// XFAIL: SL-1020
 // EXPECT: error
 // EXPECT-ERROR-RULE: transfer.implicit-copy
 // EXPECT-ERROR-CONTAINS: `v!.copy()`
 // EXPECT-ERROR-CONTAINS: `move v!`
-// EXPECT-ERROR-CONTAINS: `v.take()`
+// EXPECT-ERROR-CONTAINS: `v.take()!`
 
 func mk() -> Vector<Int>? {
     var b = Vector<Int>()

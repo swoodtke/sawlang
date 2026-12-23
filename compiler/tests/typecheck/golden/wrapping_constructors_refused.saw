@@ -1,0 +1,16 @@
+// `Ok`, `Err` and `Some` are patterns only: a value is wrapped where a `Result`
+// or an Optional is expected, so the refusal says to write the value.
+
+func reason(n: Int) -> String { "bad {n}" }
+
+func double(n: Int) -> Result<Int, String> {
+    if n > 0 { Ok(n * 2) } else { Err(reason(n)) }
+}
+
+func positive(n: Int) -> Int? {
+    if n > 0 { Some(n) } else { None }
+}
+
+func finish() -> Result<Void, String> { Ok(()) }
+
+func main() { }

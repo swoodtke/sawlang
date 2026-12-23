@@ -13,6 +13,8 @@ typecheck/
   golden/            NAME.saw, a program, and NAME.typecheck, its expected record
   multi/             NAME/main.saw and its modules, and NAME.typecheck
   refuse/            RULE[.VARIANT].saw
+  hints.txt          small wrong programs, and what their refusals say to
+                     write; hints_check.py writes it, and the result builds
   inject/            NAME.saw, a program a unit program checks, then edits, to
                      prove the body verifier reports a record no check makes,
                      or asks a predicate no refusal shows of each row
@@ -1887,6 +1889,7 @@ category `sawc lint --categories` lists needs a fixture.
 | `borrows.optional-place-write` | the same funnel: a conditional lend's optional place written whole, assigned, by `&var` (`.reference`), as an exclusive receiver, `take()` among them (`.take`), or through a `borrow var` binding (`.bound`), at every copy tier: no Optional is stored there, so the refusal names `if var x = … { x = … }` (SL:borrowing §2.4; SL-899) |
 | `consumes.move` | a bare call of a `consumes` method on a place, at every Copy tier: the call spells `(move x).m()`, and a temporary receiver needs no `move` (spec, `consumes`) |
 | `consumes.move-self` | `move self` or `move` of a part of `self` outside a `consumes` method (SL-414) |
+| `consumes.borrows` | a method declared both `consumes` and `borrows`, at its name: a lend out of a receiver the method ends (spec, `consumes`, v1 boundaries) |
 | `consumes.foreign-type` | a `consumes` method declared outside the module that defines its receiver type, which would replace that type's teardown: a plain, conforming or generic extension, of a user type or a std one, the receiver read through an alias (`.plain`, `.conformance`, `.generic`, `.generic-std`, `.thread`, `.alias`; spec, "The callee is the release point"; SL-832) |
 | `match.non-exhaustive` | a `match` some value of its scrutinee's type reaches no unguarded arm of, each missing value named as a pattern: enums (`Optional` and `Result` included), `Bool`, tuples, split by their constructors at any depth; any other type, matched by literals and ranges, covered only by a wildcard or a binding |
 | `match.duplicate` | an unguarded arm whose pattern repeats an earlier unguarded arm's exactly, holes alike whatever they are named and literals compared by value, at the second arm, naming the first's line; a guarded arm and a pattern holding a range are never duplicates (spec, Control Flow; the duplicate-arm matrix) |

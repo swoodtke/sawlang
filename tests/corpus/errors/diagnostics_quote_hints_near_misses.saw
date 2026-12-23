@@ -1,0 +1,11 @@
+// A character that begins no token and is no quoted text gets no hint: a lone
+// quote may be a lifetime, and a backtick may be anything.
+// EXPECT: error
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: diagnostics_quote_hints_near_misses.saw:10:16
+// EXPECT-ERROR-CONTAINS: diagnostics_quote_hints_near_misses.saw:11:19
+// EXPECT-ERROR-ABSENT: double quotes
+// EXPECT-ERROR-ABSENT: literal braces
+
+func first(x: &'a String) -> Int { x.len() }
+func main() { let `name` = 1 }

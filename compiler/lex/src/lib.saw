@@ -20,6 +20,7 @@ static B_CR: Int = 13
 static B_SPACE: Int = 32
 static B_EXCLAIM: Int = 33
 static B_QUOTE: Int = 34
+static B_APOSTROPHE: Int = 39
 static B_HASH: Int = 35
 static B_DOLLAR: Int = 36
 static B_PERCENT: Int = 37
@@ -958,7 +959,20 @@ struct Lexer {
     // Whether `src` is an interpolation's expression, lexed on its own
     // (`lex_segment`), which only the non-ASCII hint tells apart.
     segment: Bool
+    // Whether the lexer goes on past an error, keeping it in `errors`
+    // (`lex_errors`), rather than stopping there.
+    collecting: Bool
+    errors: Vector<LexError>
+    // Where the first string that runs past its line starts, or -1: where a
+    // missing or an extra quote would have turned the text after it inside out.
+    spanning: Int
+    // Whether the text ended inside a string.
+    unclosed: Bool
+    // Where the token being read starts.
+    token_start: Int
 }
+
+extension Lexer: NoCopy {}
 
 extension Lexer {
     // The byte `offset` places past `pos`, or -1 past the end.
@@ -993,6 +1007,40 @@ extension Lexer {
 
     func err_at(&self, msg: String, rule: String, hint: String, l: Int, c: Int) -> LexError {
         LexError(line: l, col: c, message: msg, rule: rule, hint: hint)
+    }
+
+    // Keeps error `e` where the lexer goes on past one, and stops at it
+    // elsewhere.
+    func fail(&var self, e: LexError) -> Result<Void, LexError> {
+        if not self.collecting {
+            return e
+        }
+        try! self.errors.push(e)
+        return
+    }
+
+    // Moves past what the error of the token that starts at byte `start` is
+    // about, so that lexing goes on after it: a text in single quotes, a `\`
+    // and the quote it was meant to escape, else the rest of the word or of
+    // the run of characters no token holds.
+    func skip_failed(&var self, start: Int) {
+        if self.pos == start {
+            let first = self.peek()
+            let quoted = if first == B_APOSTROPHE { self.quoted_end() } else { -1 }
+            while self.pos < quoted {
+                let _ = self.advance()
+            }
+            let _ = self.advance()
+            if first == B_BACKSLASH && self.peek() == B_QUOTE {
+                let _ = self.advance()
+            }
+            while self.peek() == first {
+                let _ = self.advance()
+            }
+        }
+        while is_alnum(self.peek()) || self.peek() == B_UNDERSCORE || self.peek() >= B_CONT_LO {
+            let _ = self.advance()
+        }
     }
 
     // A token at the CURRENT position (used before advancing over operators).
@@ -1151,11 +1199,15 @@ extension Lexer {
                 else if ch == B_LBRACE { try! out.append(to_byte(B_LBRACE)) }
                 else if ch == B_RBRACE { try! out.append(to_byte(B_RBRACE)) }
                 else if ch == B_LO_U {
-                    try self.read_unicode_escape(&var out, esc_line, esc_col)
+                    match self.read_unicode_escape(&var out, esc_line, esc_col) {
+                        case Ok(_) -> {},
+                        case Err(e) -> { try self.fail(e) }
+                    }
                 }
                 else {
-                    return self.err_at("unknown escape in a string literal", "syntax.lex.escape", "",
-                                       esc_line, esc_col)
+                    let unknown = self.err_at("unknown escape in a string literal", "syntax.lex.escape", "",
+                                              esc_line, esc_col)
+                    try self.fail(unknown)
                 }
             } else if self.peek() == B_LBRACE {
                 // An unescaped `{` opens an interpolation: close the pending text
@@ -1184,9 +1236,15 @@ extension Lexer {
                 }
                 let text = raw.build()
                 if odd_quotes(&text) {
-                    return self.err_at("unterminated string: this interpolation holds an odd number of quotes, so it took the literal's closing quote",
-                                       "syntax.lex.unterminated-string",
-                                       "write `\\\{` for a literal brace", open_line, open_col)
+                    let took = self.err_at("unterminated string: this interpolation holds an odd number of quotes, so it took the literal's closing quote",
+                                           "syntax.lex.unterminated-string",
+                                           "write `\\\{` for a literal brace", open_line, open_col)
+                    try self.fail(took)
+                    // The literal goes on with the brace as its text.
+                    self.pos = open_offset + 1
+                    self.line = open_line
+                    self.col = open_col + 1
+                    continue
                 }
                 // An interpolation that runs to the end of input ends the loop.
                 open_interp = depth > 0
@@ -1197,7 +1255,11 @@ extension Lexer {
             }
         }
 
+        if self.line > start_line && self.spanning < 0 {
+            self.spanning = content_start - 1
+        }
         if self.peek() == -1 {
+            self.unclosed = true
             let hint = if open_interp { "an interpolation in it is never closed either; write `\\\{` for a literal brace" } else { "" }
             return self.err_at("unterminated string: this quote opens a literal that is never closed",
                                "syntax.lex.unterminated-string", hint, start_line, start_col)
@@ -1542,10 +1604,11 @@ extension Lexer {
 
     // Run the lexer to EOF. Doc-comment trivia is appended to `docs` (design 121),
     // every interpolated string's typed segments to `segments` (design 268), and
-    // each token's byte offset to `offsets`, index for index with the result.
-    func tokenize(&var self, docs: &var Vector<DocComment>, segments: &var Vector<StringSegment>,
-                  offsets: &var Vector<Int>) -> Result<Vector<Token>, LexError> {
-        var tokens = Vector<Token>()
+    // each token's byte offset to `offsets`, index for index with `tokens`. After
+    // an error, a second run goes on from where the first stopped
+    // (`skip_failed`).
+    func tokenize(&var self, tokens: &var Vector<Token>, docs: &var Vector<DocComment>,
+                  segments: &var Vector<StringSegment>, offsets: &var Vector<Int>) -> Result<Void, LexError> {
         while self.pos < self.slen {
             self.skip_whitespace()
             self.skip_comment(&var docs)
@@ -1558,6 +1621,7 @@ extension Lexer {
             // that ends its header; the lexer's unit program `offsets` holds
             // every kind to that.
             let at = self.pos
+            self.token_start = at
 
             if ch == B_NL && refusal_header_at(&tokens) >= 0 {
                 let _ = self.advance()
@@ -1777,7 +1841,7 @@ extension Lexer {
                 return self.err("a character outside ASCII stands only in the text of a string or a comment",
                                 "syntax.lex.ascii-identifier", self.non_ascii_hint())
             } else {
-                return self.err("Unexpected character", "parse-error", "")
+                return self.err("Unexpected character", "parse-error", self.unexpected_hint())
             }
             if offsets.len() < tokens.len() {
                 try! offsets.push(at)
@@ -1791,7 +1855,80 @@ extension Lexer {
         }
         try! tokens.push(self.tok(TokenKind.Eof, ""))
         try! offsets.push(self.pos)
-        move tokens
+        return
+    }
+
+    // The hint for an ASCII character at `pos` that begins no token: how a
+    // character or a string in single quotes is written, and, for a `\` in an
+    // interpolation's expression, that the quote after it needs none or that
+    // the brace before it is not text. "" for any other.
+    func unexpected_hint(&self) -> String {
+        if self.segment && self.peek() == B_BACKSLASH && self.peek1() == B_QUOTE {
+            return "a quote inside an interpolation is written with no `\\`"
+        }
+        if self.segment && self.peek() == B_BACKSLASH {
+            return "an unescaped `\{` in a string opens an interpolation. Use \\\{ and \\\} for literal braces"
+        }
+        let start = self.pos + 1
+        let end = self.quoted_end()
+        // After a word it closes nothing a reader would call a literal.
+        let before = ubyte(&self.src, self.pos - 1)
+        if end < 0 || is_alnum(before) || before == B_UNDERSCORE {
+            return ""
+        }
+        // The quoted text's scalars, an escape counting as one.
+        var k = start
+        var count = 0
+        while k < end {
+            let b = ubyte(&self.src, k)
+            if b == B_TAB || b == B_CR || b == B_QUOTE || b == B_LBRACE || b == B_RBRACE {
+                return ""
+            }
+            if b == B_BACKSLASH {
+                k = k + 1
+                let escaped = ubyte(&self.src, k)
+                let known = escaped == B_LO_N || escaped == B_LO_T || escaped == B_LO_R ||
+                    escaped == B_D0 || escaped == B_BACKSLASH
+                if not known {
+                    return ""
+                }
+                count = count + 1
+            } else if b < B_CONT_LO || b > B_CONT_HI {
+                count = count + 1
+            }
+            k = k + 1
+        }
+        let text = self.src.substring(start, end)
+        var out = StringBuilder()
+        try! out.append("a string is written in double quotes, `\"")
+        try! out.append(text)
+        try! out.append("\"`")
+        if count == 1 {
+            try! out.append("; one character is a `Scalar`, `try! Scalar(character: \"")
+            try! out.append(text)
+            try! out.append("\")`")
+        }
+        out.build()
+    }
+
+    // Where the text in single quotes that `pos` opens is closed on its line,
+    // or -1.
+    func quoted_end(&self) -> Int {
+        if self.peek() != B_APOSTROPHE {
+            return -1
+        }
+        var k = self.pos + 1
+        while {
+            let b = ubyte(&self.src, k)
+            if b == B_APOSTROPHE {
+                break
+            }
+            if b == -1 || b == B_NL {
+                return -1
+            }
+            k = if b == B_BACKSLASH { k + 2 } else { k + 1 }
+        }
+        k
     }
 
     // The hint for a character outside ASCII at `pos`, naming it: its UTF-8
@@ -1865,10 +2002,55 @@ public func lex_segment(source: String) -> Result<LexResult, LexError> {
 }
 
 func lex_as(source: String, segment: Bool) -> Result<LexResult, LexError> {
-    var lexer = Lexer(src: source, slen: source.len(), pos: 0, line: 1, col: 1, segment: segment)
+    var lexer = new_lexer(source, segment, false)
+    var tokens = Vector<Token>()
     var docs = Vector<DocComment>()
     var segments = Vector<StringSegment>()
     var offsets = Vector<Int>()
-    let toks = try lexer.tokenize(&var docs, &var segments, &var offsets)
-    LexResult(tokens: move toks, offsets: move offsets, docs: move docs, segments: move segments)
+    try lexer.tokenize(&var tokens, &var docs, &var segments, &var offsets)
+    LexResult(tokens: move tokens, offsets: move offsets, docs: move docs, segments: move segments)
+}
+
+func new_lexer(source: String, segment: Bool, collecting: Bool) -> Lexer {
+    Lexer(src: source, slen: source.len(), pos: 0, line: 1, col: 1, segment: segment, collecting: collecting,
+          errors: Vector<LexError>(), spanning: -1, unclosed: false, token_start: 0)
+}
+
+// Every lex error of a file, in the order the lexer meets them, the first the
+// one `lex` returns.
+public struct LexErrors {
+    errors: Vector<LexError>
+    // The byte past which an error may be a string's own text read inside out,
+    // or -1: where the first string that runs past its line starts, when the
+    // file ends inside one, so that some quote before its end is missing or
+    // extra.
+    doubted_after: Int
+}
+
+extension LexErrors: NoCopy {}
+
+// The lex errors of `source`, the lexer going on after each past what it is
+// about.
+public func lex_errors(source: String) -> LexErrors {
+    var lexer = new_lexer(source, false, true)
+    var tokens = Vector<Token>()
+    var docs = Vector<DocComment>()
+    var segments = Vector<StringSegment>()
+    var offsets = Vector<Int>()
+    while {
+        match lexer.tokenize(&var tokens, &var docs, &var segments, &var offsets) {
+            case Ok(_) -> { break },
+            case Err(e) -> { try! lexer.errors.push(e) }
+        }
+        let start = lexer.token_start
+        lexer.skip_failed(start)
+    }
+    (move lexer).collected()
+}
+
+extension Lexer {
+    func collected(&var self) consumes -> LexErrors {
+        let doubted_after = if self.unclosed { self.spanning } else { -1 }
+        LexErrors(errors: move self.errors, doubted_after: doubted_after)
+    }
 }

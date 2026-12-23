@@ -5,7 +5,7 @@
 // EXPECT: error
 // EXPECT-ERROR-RULE: import.not-reexported
 // EXPECT-ERROR-CONTAINS: `data` is imported by `modules.export229_wall` but not re-exported
-// EXPECT-ERROR-CONTAINS: import it directly
+// EXPECT-ERROR-CONTAINS: or import `std.data` directly
 import modules.export229_wall
 
 func take(d: &export229_wall.data.Data) -> Int {

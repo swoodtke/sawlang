@@ -1,0 +1,654 @@
+The cases of hints_check.py, which says how one is written.
+
+=== err-returned
+// text: return Err("missing )")
+// apply: return "missing )"
+func j(n: Int) -> Result<Int, String> { return Err("missing )") }
+func main() { let _ = j(1) }
+
+=== ok-returned-labelled
+// text: return Ok(value: n)
+// apply: return n
+func g(n: Int) -> Result<Int, String> { return Ok(value: n) }
+func main() { let _ = g(1) }
+
+=== ok-returned-over-two-lines
+// says: write the value alone
+func f(n: Int) -> Result<Int, String> {
+    let x = 5
+    return Ok(n
+        + x)
+}
+func main() { let _ = f(1) }
+
+=== ok-as-the-last-expression
+// says: write the value alone
+func f(n: Int) -> Result<Int, String> { Ok(n) }
+func main() { let _ = f(1) }
+
+=== ok-returned-from-a-closure
+// says: write the value alone
+func run(f: () -> Result<Int, String>) -> Int { (try? f()) ?? 0 }
+func main() -> Result<Int, String> {
+    let n = run({ return Ok(1) })
+    n
+}
+
+=== err-of-two-like-types
+// text: return Err("x")
+// apply: return .Err(error: "x")
+func same(b: Bool) -> Result<String, String> { return Err("x") }
+func main() { let _ = same(true) }
+
+=== ok-of-two-integers
+// text: return Ok(4)
+// apply: return .Ok(value: 4)
+func same(b: Bool) -> Result<Int32, Int8> { return Ok(4) }
+func main() { let _ = same(true) }
+
+=== ok-of-nothing
+// text: return Ok()
+// apply: return
+// says: a bare `return`
+func done(b: Bool) -> Result<Void, String> { return Ok() }
+func main() { let _ = done(true) }
+
+=== err-boxed
+// text: return Err(e)
+// apply: return e
+import std.systemerror.{SystemError}
+func same(e: SystemError) -> Result<Int, Box<any Error>> { return Err(e) }
+func main() { }
+
+=== some-returned
+// text: return Some(n + 1)
+// apply: return n + 1
+func half(n: Int) -> Int? { return Some(n + 1) }
+func main() { let _ = half(1) }
+
+=== some-of-two-layers
+// says: write the value alone
+func deep(n: Int) -> Int?? { return Some(n) }
+func main() { let _ = deep(1) }
+
+=== near-name
+// text: lenght
+// apply: length
+func f(length: Int) -> Int { lenght }
+func main() { print(f(1)) }
+
+=== near-generic-call
+// text: Vectr
+// apply: Vector
+static Vectro: Int = 1
+func main() { let j = Vectr<Int>(); print(j.len() + Vectro) }
+
+=== near-type
+// text: Strng
+// apply: String
+func f(s: Strng) -> Int { s.len() }
+func main() { print(f("a")) }
+
+=== near-method
+// text: lenn
+// apply: len
+func main() { let v: Vector<Int> = [1]; print(v.lenn()) }
+
+=== near-field
+// text: widht
+// apply: width
+struct Box2 { width: Int }
+func main() { let b = Box2(width: 1); print(b.widht) }
+
+=== near-case
+// text: Rde
+// apply: Red
+enum Color { case Red, case Green }
+func main() { let c = Color.Rde; let _ = c }
+
+=== name-behind-a-qualifier
+// text: Point
+// apply: shapes.Point
+import shapes
+func main() { let p = Point(x: 1); print(p.x) }
+--- shapes.saw
+public struct Point { x: Int }
+
+=== name-behind-a-qualifier-taken
+// silent
+import shapes
+struct shapes { n: Int }
+func main() { let p = Point(x: 1) }
+--- shapes.saw
+public struct Point { x: Int }
+
+=== bare-shared-argument
+// text: r
+// apply: &r
+struct Res { id: Int }
+extension Res: NoCopy {}
+func look(r: &Res) -> Int { r.id }
+func main() { let r = Res(id: 1); print(look(r)) }
+
+=== bare-exclusive-argument
+// text: n
+// apply: &var n
+func bump(n: &var Int) { n += 1 }
+func main() { var n = 1; bump(n); print(n) }
+
+=== bare-exclusive-argument-of-a-let
+// text: n
+// also: let n => var n
+// apply: &var n
+func bump(n: &var Int) { n += 1 }
+func main() { let n = 1; bump(n); print(n) }
+
+=== bare-exclusive-field-of-an-if-let
+// silent
+struct P { x: Int }
+func bump(n: &var Int) { n += 1 }
+func main() { let o: P? = P(x: 1); if let p = o { bump(p.x) } }
+
+=== bare-argument-over-two-lines
+// says: write `&` before it
+struct Res { id: Int }
+extension Res: NoCopy {}
+struct Pair { a: Res, b: Int }
+extension Pair: NoCopy {}
+func look(r: &Res) -> Int { r.id }
+func main() {
+    let p = Pair(a: Res(id: 1), b: 2)
+    print(look(p
+        .a))
+}
+
+=== bare-subscript-argument
+// text: m["a"]
+// apply: &m["a"]
+struct Res { id: Int }
+extension Res: NoCopy {}
+func look(r: &Res) -> Int { r.id }
+func main() {
+    var m: Map<String, Res> = {:}
+    try! m.insert("a", Res(id: 1))
+    print(look(m["a"]))
+}
+
+=== vector-to-a-slice
+// text: v
+// apply: &v
+func total(xs: &[Int]) -> Int { xs.len() }
+func main() { let v: Vector<Int> = [1]; print(total(v)) }
+
+=== set-in-brackets
+// text: [1, 2]
+// apply: {1, 2}
+func main() { let s: Set<Int> = [1, 2]; print(s.len()) }
+
+=== set-of-one-in-brackets
+// text: [1,]
+// apply: try! Set.of(1)
+func main() { let s: Set<Int> = [1,]; print(s.len()) }
+
+=== set-of-one-in-braces
+// text: {1}
+// apply: try! Set.of(1)
+func main() { let s: Set<Int> = {1}; print(s.len()) }
+
+=== set-of-one-wider
+// silent
+func main() { let s: Set<Int64> = {1}; print(s.len()) }
+
+=== set-of-two-statements
+// silent
+func f(x: Int) -> Int { x }
+func main() { let j: Set<Int> = { f(1); f(2) }; print(j.len()) }
+
+=== set-of-a-returned-value
+// silent
+func main() { let j: Set<Int> = { return 1 }; print(j.len()) }
+
+=== set-with-a-capture-list
+// silent
+func main() { let n = 1; let j: Set<Int> = { [n] in n }; print(j.len()) }
+
+=== set-of-the-wrong-element
+// silent
+func main() { let j: Set<Int> = ["a", "b"]; print(j.len()) }
+
+=== empty-set-in-braces
+// text: {}
+// apply: Set()
+func main() { let c: Set<Int> = {}; print(c.len()) }
+
+=== empty-set-in-braces-as-an-argument
+// text: {}
+// apply: Set()
+func size(s: Set<Int>) -> Int { s.len() }
+func main() { print(size({})) }
+
+=== empty-set-in-brackets
+// text: []
+// apply: Set()
+func main() { let c: Set<Int> = []; print(c.len()) }
+
+=== empty-map-in-brackets
+// text: []
+// apply: {:}
+func main() { let c: Map<String, Int> = []; print(c.len()) }
+
+=== empty-map-in-braces
+// text: {}
+// apply: {:}
+func main() { let c: Map<String, Int> = {}; print(c.len()) }
+
+=== empty-vector-in-braces
+// text: {}
+// apply: []
+func main() { let c: Vector<Int> = {}; print(c.len()) }
+
+=== vector-of-one-in-braces
+// text: {n}
+// apply: [n]
+func main() { let n = 1; let c: Vector<Int> = {n}; print(c.len()) }
+
+=== vector-in-braces
+// text: {"a", "b"}
+// apply: ["a", "b"]
+func main() { let c: Vector<String> = {"a", "b"}; print(c.len()) }
+
+=== text-joined
+// text: "x" + name + "y"
+// apply: "x{name}y"
+func greet(name: String) -> String { "x" + name + "y" }
+func main() { print(greet("a")) }
+
+=== text-joined-to-a-number
+// text: "n = " + n
+// apply: "n = {n}"
+func show(n: Int) -> String { "n = " + n }
+func main() { print(show(1)) }
+
+=== text-joined-with-a-nested-brace
+// says: write each value in the text, as in `"{a}{b}"`
+func g(s: String) -> String { s }
+func main() { print("x" + g("}")) }
+
+=== moved-binding
+// text: r
+// apply: move r
+struct Res { id: Int }
+extension Res: NoCopy {}
+func use_it(r: Res) { }
+func main() { let r = Res(id: 1); use_it(r) }
+
+=== copied-binding
+// text: v
+// apply: move v
+// apply: v.copy()
+func use_it(v: Vector<Int>) { }
+func main() { let v: Vector<Int> = [1]; use_it(v) }
+
+=== optional-binding
+// text: p
+// apply: move p
+// apply: p.take()
+struct Res { id: Int }
+extension Res: NoCopy {}
+func use_it(r: Res?) { }
+func main() { var p: Res? = Res(id: 1); use_it(p) }
+
+=== payload-of-a-var
+// text: p!
+// apply: move p!
+// apply: p.take()!
+struct Res { id: Int }
+extension Res: NoCopy {}
+func use_it(r: Res) { }
+func main() { var p: Res? = Res(id: 1); use_it(p!) }
+
+=== payload-of-a-field
+// text: h.p!
+// apply: h.p.take()!
+struct Res { id: Int }
+extension Res: NoCopy {}
+struct Holder { p: Res? }
+extension Holder: NoCopy {}
+func use_it(r: Res) { }
+func main() { var h = Holder(p: Res(id: 1)); use_it(h.p!) }
+
+=== optional-field
+// text: h.p
+// apply: h.p.take()
+struct Res { id: Int }
+extension Res: NoCopy {}
+struct Holder { p: Res? }
+extension Holder: NoCopy {}
+func use_it(r: Res?) { }
+func main() { var h = Holder(p: Res(id: 1)); use_it(h.p) }
+
+=== pointee-by-star
+// text: *p
+// apply: move p[0]
+struct Res { id: Int }
+extension Res: NoCopy {}
+func use_it(r: Res) { }
+func f(p: UnsafePointer<Res>) unsafe { use_it(*p) }
+func main() { }
+
+=== pointee-by-index
+// text: t.p[i]
+// apply: move t.p[i]
+struct Res { id: Int }
+extension Res: NoCopy {}
+struct Two { p: UnsafePointer<Res>, n: Int }
+func use_it(r: Res) { }
+func f(t: Two, i: Int) unsafe { use_it(t.p[i]) }
+func main() { }
+
+=== pointee-that-copies
+// text: *p
+// apply: move p[0]
+// apply: (*p).copy()
+func use_it(v: Vector<Int>) { }
+func f(p: UnsafePointer<Vector<Int>>) unsafe { use_it(*p) }
+func main() { }
+
+=== pointee-of-a-read-only-pointer
+// says: this read transfers ownership, so borrow it
+// silent
+struct Res { id: Int }
+extension Res: NoCopy {}
+func use_it(r: Res) { }
+func f(p: UnsafeConstPointer<Res>) unsafe { use_it(p[0]) }
+func main() { }
+
+=== pointee-of-a-read-only-pointer-that-copies
+// text: p[0]
+// apply: p[0].copy()
+func use_it(v: Vector<Int>) { }
+func f(p: UnsafeConstPointer<Vector<Int>>) unsafe { use_it(p[0]) }
+func main() { }
+
+=== pointee-through-a-reference
+// text: t.p[i]
+// apply: move t.p[i]
+struct Res { id: Int }
+extension Res: NoCopy {}
+struct Two { p: UnsafePointer<Res>, n: Int }
+func use_it(r: Res) { }
+func f(t: &Two, i: Int) unsafe { use_it(t.p[i]) }
+func main() { }
+
+=== pointee-of-a-referenced-pointer
+// text: p[0]
+// apply: move p[0]
+struct Res { id: Int }
+extension Res: NoCopy {}
+func use_it(r: Res) { }
+func f(p: &UnsafePointer<Res>) unsafe { use_it(p[0]) }
+func main() { }
+
+=== pointee-through-self
+// text: self.p[0]
+// apply: move self.p[0]
+struct Res { id: Int }
+extension Res: NoCopy {}
+struct Two { p: UnsafePointer<Res>, n: Int }
+func use_it(r: Res) { }
+extension Two { func f(&var self) unsafe { use_it(self.p[0]) } }
+func main() { }
+
+=== pointee-through-an-element
+// text: v[0][0]
+// apply: move v[0][0]
+struct Res { id: Int }
+extension Res: NoCopy {}
+func use_it(r: Res) { }
+func f(v: &Vector<UnsafePointer<Res>>) unsafe { use_it(v[0][0]) }
+func main() { }
+
+=== pointee-through-an-optional
+// says: this read transfers ownership, so borrow it
+// silent
+struct Res { id: Int }
+extension Res: NoCopy {}
+struct Two { p: UnsafePointer<Res>?, n: Int }
+func use_it(r: Res) { }
+func f(t: &Two) unsafe { use_it(t.p![0]) }
+func main() { }
+
+=== pointee-of-a-cast
+// says: this read transfers ownership, so borrow it
+// silent
+struct Res { id: Int }
+extension Res: NoCopy {}
+func use_it(r: Res) { }
+func f(n: Int) unsafe { use_it((n as UnsafePointer<Res>)[0]) }
+func main() { }
+
+=== static-through-a-value
+// text: s.make(3)
+// says: `Shape.make(...)`
+struct Shape { n: Int }
+extension Shape { static func make(n: Int) -> Shape { Shape(n: n) } }
+func main() { let s = Shape(n: 1); print(s.make(3).n) }
+
+=== static-through-a-value-renamed
+// says: `S.make(...)`
+import shapes.{Shape as S}
+func main() { let s = S(n: 1); print(s.make(3).n) }
+--- shapes.saw
+public struct Shape { n: Int }
+extension Shape { public static func make(n: Int) -> Shape { Shape(n: n) } }
+
+=== static-through-a-value-qualified
+// says: `shapes.Shape.make(...)`
+import shapes
+func main() { let s = shapes.Shape(n: 1); print(s.make(3).n) }
+--- shapes.saw
+public struct Shape { n: Int }
+extension Shape { public static func make(n: Int) -> Shape { Shape(n: n) } }
+
+=== static-through-a-value-of-an-unnamed-type
+// silent
+// says: call it on the type
+import shapes.{fresh}
+func main() { let s = fresh(); print(s.make(3).n) }
+--- shapes.saw
+public struct Shape { n: Int }
+public func fresh() -> Shape { Shape(n: 1) }
+extension Shape { public static func make(n: Int) -> Shape { Shape(n: n) } }
+
+=== case-through-a-value
+// text: c.Green
+// apply: Color.Green
+enum Color { case Red, case Green }
+func main() { let c = Color.Red; let d = c.Green; let _ = d }
+
+=== case-through-a-value-in-a-module
+// says: name it on the type: `Color.Green`
+import shapes
+func main() { shapes.go() }
+--- shapes.saw
+enum Color { case Red, case Green }
+public func go() { let c = Color.Red; let d = c.Green; let _ = d }
+
+=== qualifier-no-import-binds
+// text: shapes
+// also: import shapes.{Point} => import shapes\nimport shapes.{Point}
+// apply: shapes
+// says: add `import shapes` to write `shapes.<name>`
+import shapes.{Point}
+func main() { let p = Point(x: 1); print(p.x + shapes.one()) }
+--- shapes.saw
+public struct Point { x: Int }
+public func one() -> Int { 1 }
+
+=== name-the-module-does-not-re-export
+// text: Point
+// also: import facade => import shapes
+// apply: Point
+// says: or import `shapes` directly
+import facade.{Point}
+func main() { let p = Point(x: 1); print(p.x) }
+--- facade.saw
+import shapes.{Point}
+public func made() -> Int { Point(x: 1).x }
+--- shapes.saw
+public struct Point { x: Int }
+
+=== std-name-in-another-module
+// text: Path
+// also: import std.file.{Path} => import std.path.{Path}
+// apply: Path
+// says: import `std.path` directly
+import std.file.{Path}
+func main() { print(Path(s: "a").as_string()) }
+
+=== near-name-in-an-import
+// text: Piont
+// also: print(Piont => print(Point
+// apply: Point
+import shapes.{Piont}
+func main() { print(Piont(x: 1).x) }
+--- shapes.saw
+public struct Point { x: Int }
+
+=== enum-operands
+// says: write `(a as UInt8) | (b as UInt8)`
+enum Perm: UInt8 { case Read = 1, case Write = 2 }
+func both(a: Perm, b: Perm) { let _ = a | b }
+func main() { both(Perm.Read, Perm.Write) }
+
+=== closure-over-a-consumed-receiver
+// text: self
+// also: { self.part => { [&self] in self.part
+// apply: self
+// says: borrow it with `[&self]`
+struct Res { id: Int }
+extension Res: NoCopy {}
+struct Holder { part: Res }
+extension Holder: NoCopy {}
+func run(f: () -> Int) -> Int { f() }
+extension Holder { func go(&var self) consumes -> Int { run({ self.part.id }) } }
+func main() { let h = Holder(part: Res(id: 1)); print((move h).go()) }
+
+=== escaping-closure-over-a-consumed-receiver
+// text: self
+// also: let f = { self.part => let part = move self.part; let f = { [move part] in part
+// apply: self
+// says: `let part = move self.part`, and capture that with `[move part]`
+struct Res { id: Int }
+extension Res: NoCopy {}
+struct Holder { part: Res }
+extension Holder: NoCopy {}
+extension Holder { func go(&var self) consumes -> Int { let f = { self.part.id }; f() } }
+func main() { let h = Holder(part: Res(id: 1)); print((move h).go()) }
+
+=== captured-binding
+// text: r
+// also: { r.id => { [move r] in r.id
+// apply: r
+// says: capture it with `[move r]`
+struct Res { id: Int }
+extension Res: NoCopy {}
+func main() { let r = Res(id: 1); let f = { r.id }; print(f()) }
+
+=== optional-in-text
+// says: unwrap it first
+func main() { let o: Int? = 1; print("{o}") }
+
+=== optional-hop-to-a-consuming-method
+// text: p?.finish()
+// says: `p.take()?.finish(...)`
+// says: `if let x = move p { (move x).finish(...) }`
+struct Res { id: Int }
+extension Res: NoCopy {}
+extension Res { func finish(&var self) consumes -> Int { self.id } }
+func main() { var p: Res? = Res(id: 1); let _ = p?.finish() }
+
+=== consuming-method-on-a-binding
+// text: b
+// says: write `(move b).finish(...)`
+struct Res { id: Int }
+extension Res: NoCopy {}
+extension Res { func finish(&var self) consumes -> Int { self.id } }
+func main() { var b = Res(id: 1); let _ = b.finish() }
+
+=== consuming-method-on-a-field
+// says: write `(move value).finish(...)`
+struct Res { id: Int }
+extension Res: NoCopy {}
+extension Res { func finish(&var self) consumes -> Int { self.id } }
+struct Holder { part: Res }
+extension Holder: NoCopy {}
+func main() { var h = Holder(part: Res(id: 1)); let _ = h.part.finish() }
+
+=== case-that-continues-no-chain
+// silent
+enum Color { case Red, case Green }
+func f(n: Int) -> Color {
+    print(n)
+    .Rde
+}
+func main() { let _ = f(1) }
+
+=== optional-hop-on-a-let
+// says: bind a moved optional, as `if let x = move p { (move x).finish(...) }`
+struct Res { id: Int }
+extension Res: NoCopy {}
+extension Res { func finish(&var self) consumes -> Int { self.id } }
+func main() { let p: Res? = Res(id: 1); let _ = p?.finish() }
+
+=== not-in-the-prelude
+// text: Data
+// also: func size => import std.data; func size
+// says: `import std.data.{Data}` selects it
+// says: `import std.data` lets you write `data.Data`
+func size(d: &Data) -> Int { d.len() }
+func main() { }
+
+=== integer-that-fits-no-slot
+// silent
+struct Wrap<T> { value: T }
+func main() { let n: Wrap<Int8> = Wrap(value: 300); print(n.value) }
+
+=== slot-and-argument-disagree
+// says: required to be both `Int` and `String`
+struct Wrap<T> { value: T }
+func main() { let n: Wrap<Int> = Wrap(value: "x"); print(n.value) }
+
+=== erased-referent
+// says: take a `&var Box<any Shape>`
+trait Shape { func area(&self) -> Int }
+struct Square { side: Int }
+extension Square: Shape { func area(&self) -> Int { self.side } }
+func f(s: &var any Shape) { s = Square(side: 1) }
+func main() { }
+
+=== single-quoted-character
+// text: 'x'
+// apply: "x"
+// says: `try! Scalar(character: "x")`
+func main() { print('x') }
+
+=== single-quoted-accented-text
+// text: 'é😀'
+// apply: "é😀"
+func main() { let a = "ß"; print('é😀'); print(a) }
+
+=== number-with-an-exponent
+// text: 1.5e6
+// apply: 1_500_000.0
+func main() { print(1.5e6) }
+
+=== number-with-a-negative-exponent
+// text: 25e-4
+// apply: 0.0025
+func main() { print(25e-4) }
+
+=== negation-by-bang
+// text: !ready
+// says: a negation is written `not`, as in `not ready`
+func main() { let ready = true; print(!ready) }

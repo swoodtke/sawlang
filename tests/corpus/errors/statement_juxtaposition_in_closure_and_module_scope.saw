@@ -8,7 +8,7 @@
 // EXPECT-ERROR-RULE: resolve.parse-refused
 // EXPECT-ERROR-CONTAINS: (syntax.rule.juxtaposition)
 // EXPECT-ERROR-CONTAINS: statement_juxtaposition_in_closure_and_module_scope.saw:17:26
-// EXPECT-ERROR-CONTAINS: 1 more refusal follows
+// EXPECT-ERROR-CONTAINS: statement_juxtaposition_in_closure_and_module_scope.saw:21:23
 
 func run(body: (Int) sync -> Int) -> Int { body(1) }
 

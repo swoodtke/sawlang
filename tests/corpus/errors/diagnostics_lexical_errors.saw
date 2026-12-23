@@ -1,0 +1,36 @@
+// A file that does not lex reports each error it has, twenty at most, and the
+// last counts the rest. A comment's odd quote, as in a 5" disk, turns no text
+// inside out, and neither does a quote in single quotes or after a `\`.
+// EXPECT: error
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: diagnostics_lexical_errors.saw:14:14 Unexpected character
+// EXPECT-ERROR-CONTAINS: diagnostics_lexical_errors.saw:15:14 Unexpected character
+// EXPECT-ERROR-CONTAINS: diagnostics_lexical_errors.saw:16:17 unknown escape in a string literal
+// EXPECT-ERROR-CONTAINS: diagnostics_lexical_errors.saw:32:14 Unexpected character (parse-error); 3 more refusals follow: `sawc parse --check
+// EXPECT-ERROR-ABSENT: diagnostics_lexical_errors.saw:33:
+// EXPECT-ERROR-ABSENT: diagnostics_lexical_errors.saw:34:
+
+func main() {
+    let a0 = '"'
+    let a1 = \"text\"
+    let a2 = "a \q b"
+    let a3 = `
+    let a4 = `
+    let a5 = `
+    let a6 = `
+    let a7 = `
+    let a8 = `
+    let a9 = `
+    let b0 = `
+    let b1 = `
+    let b2 = `
+    let b3 = `
+    let b4 = `
+    let b5 = `
+    let b6 = `
+    let b7 = `
+    let b8 = `
+    let b9 = `
+    let c0 = `
+    let c1 = `
+}

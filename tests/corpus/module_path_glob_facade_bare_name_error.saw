@@ -1,0 +1,13 @@
+// A name a facade's glob re-exports at `public(package)`, reached bare through
+// a glob of the facade: the refusal names the tier and the defining module, as
+// the qualified reach's does (module_path_glob_facade_no_widen_error.saw).
+// EXPECT: error
+// EXPECT-ERROR-RULE: visibility.private
+// EXPECT-ERROR-CONTAINS: `pkg_secret` is public(package) in `pkgvis.secret`
+// EXPECT-ERROR-ABSENT: cannot find `pkg_secret`
+// COMPILE-FLAGS: --module-path pkgvis={TESTDIR}/modules/pkgvis232j_glob
+import pkgvis.*
+
+func main() {
+    print(pkg_secret())
+}

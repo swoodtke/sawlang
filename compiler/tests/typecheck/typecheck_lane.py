@@ -37,6 +37,8 @@ directory specifies:
   on the third row says the category has no fix-it, and `sawc fix` leaves
   the file as it is; a fixture's modules, when it imports any, are the files of
   `warn/NAME.modules/`, copied beside the entry in a scratch directory;
+- every spelling a case of `hints.txt` is told to write builds once it is
+  written (`hints_check.py`);
 - every rule typecheck refuses has a fixture, and so has every lint
   category `sawc lint --categories` lists;
 - the compiler's own source, the sawc build and each unit program, checks
@@ -60,6 +62,7 @@ sys.path.insert(0, os.path.join(COMPILER, "tools"))
 
 import build  # noqa: E402
 import fixture_headers  # noqa: E402
+import hints_check  # noqa: E402
 
 GOLDEN = os.path.join(HERE, "golden")
 MULTI = os.path.join(HERE, "multi")
@@ -585,6 +588,22 @@ def check_acceptance(failures, counts, nonsync=None):
     counts["compiler functions summarized"] = len(summarized)
 
 
+# A program an imported module of which is refused, and nothing else.
+REFUSED_MODULE = os.path.join(MULTI, "broken_chain_in_a_module", "main.saw")
+
+
+def check_refused_exits(failures):
+    """A refusal in an imported module fails `typecheck --check` and `lint`."""
+    for command, expected in (("typecheck", 1), ("lint", 3)):
+        arguments = ["--check"] if command == "typecheck" else []
+        # `build.run_sawc` takes lint's 3 for a compiler that died.
+        r = subprocess.run([build.SAWC, command] + with_std_root(arguments + [rel(REFUSED_MODULE)]), cwd=REPO,
+                           timeout=TIMEOUT, capture_output=True, text=True)
+        if r.returncode != expected or "\nERROR\t" not in r.stdout:
+            failures.append("typecheck: `sawc %s` on %s exits %d, not %d, with %d errors"
+                            % (command, rel(REFUSED_MODULE), r.returncode, expected, r.stdout.count("\nERROR\t")))
+
+
 def check_invariants(failures, output_records):
     for path, record in output_records.items():
         for line in record.split("\n"):
@@ -718,6 +737,11 @@ def run(write=False, fill=False, nonsync=None):
     check_golden(failures, counts, write)
     named = check_refusals(failures, counts, fill)
     drawn = check_warnings(failures, counts, write)
+    try:
+        hints_check.run(failures, counts)
+        check_refused_exits(failures)
+    except build.SawcDied as died:
+        failures.append("typecheck hints: %s" % died)
     try:
         code, out = sawc_files(["--check"], [rel(p) for p in refusal_cases()]
                                + [rel(src) for src, _ in golden_cases()])

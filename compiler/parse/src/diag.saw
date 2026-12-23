@@ -5,14 +5,36 @@
 import sawparse.grammar.{Rule, rule_name}
 import sawparse.source.{SourceFile}
 
+// What the file's own bracket balance says of a diagnostic.
+public enum DiagnosticStanding {
+    // Nothing.
+    case Plain,
+    // It names a bracket the balance leaves open (`Parser.check_brackets`).
+    case Opener,
+    // It names a bracket the balance closes, in a file where it leaves another
+    // one open: the parse lost count at that one.
+    case Miscounted
+}
+
 public struct Diagnostic {
     // The rule, lexical rule or removed production that refuses; None for a
     // plain parse error.
     rule: Rule?
     start: Int
     end: Int
+    // Where the parse stood when it refused, at or past `start`: a rule's
+    // refusal of an earlier token is met only there.
+    met: Int
     message: String
     hint: String
+    standing: DiagnosticStanding
+}
+
+// A stretch of a refused file, `after < offset <= until`, that one of its
+// diagnostics makes unreadable, so that a diagnostic in it says nothing sure.
+public struct Obscured {
+    after: Int
+    until: Int
 }
 
 // The name a refusal is compared by: its rule's, or `parse-error`.
@@ -22,6 +44,113 @@ public func diagnostic_id(d: &Diagnostic) -> String {
     } else {
         "parse-error"
     }
+}
+
+// The indices of `offsets`, which are byte offsets or -1, in the order of the
+// offsets, equal ones in their own.
+func in_order(offsets: &Vector<Int>) -> Vector<Int> {
+    let n = offsets.len()
+    var out = Vector<Int>()
+    var k = 0
+    while k < n {
+        try! out.push((offsets[k] + 1) * n + k)
+        k = k + 1
+    }
+    out.sort()
+    k = 0
+    while k < n {
+        out[k] = out[k] % n
+        k = k + 1
+    }
+    move out
+}
+
+// `obscured` with overlapping stretches joined, in source order.
+func joined_stretches(obscured: &Vector<Obscured>) -> Vector<Obscured> {
+    var starts = Vector<Int>()
+    var k = 0
+    while k < obscured.len() {
+        try! starts.push(obscured[k].after)
+        k = k + 1
+    }
+    let order = in_order(&starts)
+    var out = Vector<Obscured>()
+    k = 0
+    while k < order.len() {
+        let next = obscured[order[k]]
+        k = k + 1
+        let last = out.len() - 1
+        if last < 0 || next.after > out[last].until {
+            try! out.push(next)
+        } else if next.until > out[last].until {
+            out[last] = Obscured(after: out[last].after, until: next.until)
+        }
+    }
+    move out
+}
+
+// The first of `stretches`, which are disjoint and in source order, that ends at
+// byte `offset` or after it, as an index, or their count.
+func stretch_reaching(stretches: &Vector<Obscured>, offset: Int) -> Int {
+    var low = 0
+    var high = stretches.len()
+    while low < high {
+        let mid = (low + high) / 2
+        if stretches[mid].until < offset {
+            low = mid + 1
+        } else {
+            high = mid
+        }
+    }
+    low
+}
+
+// Whether byte `offset` lies in one of `stretches`.
+func lies_in(stretches: &Vector<Obscured>, offset: Int) -> Bool {
+    let at = stretch_reaching(&stretches, offset)
+    at < stretches.len() && stretches[at].after < offset
+}
+
+// Whether one of `stretches` begins at byte `offset`: the refusal there is the
+// first of the run the stretch was read from.
+func begins_one(stretches: &Vector<Obscured>, offset: Int) -> Bool {
+    let at = stretch_reaching(&stretches, offset)
+    at < stretches.len() && stretches[at].after == offset
+}
+
+// The diagnostics of `diags`, a refused file's, that a reader fixes one by
+// one, as indices in source order. A bracket the file's balance leaves open
+// always stands. Left out is what another one explains: a bracket the parse
+// miscounted, and whatever lies in a stretch of `obscured` or was met in one,
+// but for the refusal a stretch begins with, which is met in its own. The first
+// stands where all would be left out.
+public func independent_diagnostics(diags: &Vector<Diagnostic>, obscured: &Vector<Obscured>) -> Vector<Int> {
+    var starts = Vector<Int>()
+    var k = 0
+    while k < diags.len() {
+        try! starts.push(diags[k].start)
+        k = k + 1
+    }
+    let order = in_order(&starts)
+    let stretches = joined_stretches(&obscured)
+    var out = Vector<Int>()
+    k = 0
+    while k < order.len() {
+        let d = diags[order[k]]
+        let stands = match d.standing {
+            case Plain -> not lies_in(&stretches, d.start) && (begins_one(&stretches, d.start) || not lies_in(&stretches, d.met)),
+            case Opener -> true,
+            case Miscounted -> false
+        }
+        if stands {
+            try! out.push(order[k])
+        }
+        k = k + 1
+    }
+    if out.len() == 0 && order.len() > 0 {
+        try! out.push(order[0])
+    }
+    move out
 }
 
 // One record, `ERROR<TAB>id<TAB>line:col<TAB>message`, then `<TAB>hint` when

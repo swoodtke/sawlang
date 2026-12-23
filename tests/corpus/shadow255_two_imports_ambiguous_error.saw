@@ -1,13 +1,12 @@
 // Two EXPLICIT imports binding one name to two identities are genuinely
 // ambiguous: neither is a weaker tier than the other, and the author has said
 // the name twice. The error is at the USE and names both modules.
-// XFAIL: SL-1020
 // EXPECT: error
 // EXPECT-ERROR-RULE: name.ambiguous
 // EXPECT-ERROR-CONTAINS: ambiguous struct `Widget`
 // EXPECT-ERROR-CONTAINS: modules.d144_pub_a
 // EXPECT-ERROR-CONTAINS: modules.d144_pub_b
-// EXPECT-ERROR-CONTAINS: shadow255_two_imports_ambiguous_error.saw:16:13
+// EXPECT-ERROR-CONTAINS: shadow255_two_imports_ambiguous_error.saw:15:13
 
 import modules.d144_pub_a.{Widget}
 import modules.d144_pub_b.{Widget}

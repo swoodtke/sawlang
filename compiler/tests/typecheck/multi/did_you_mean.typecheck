@@ -1,0 +1,154 @@
+ERROR	import.unknown-symbol	compiler/tests/typecheck/multi/did_you_mean/main.saw:6:18	`yeild_now` is not defined in `std.task`; did you mean `yield_now`?
+ERROR	name.undefined	compiler/tests/typecheck/multi/did_you_mean/main.saw:21:33	cannot find `cuont` in scope; did you mean `count`?
+ERROR	name.undefined	compiler/tests/typecheck/multi/did_you_mean/main.saw:21:41	cannot find `LIMTI` in scope; did you mean `LIMIT`?
+ERROR	name.undefined	compiler/tests/typecheck/multi/did_you_mean/main.saw:28:15	cannot find `Nmaed` in scope; did you mean `Named`?
+ERROR	name.undefined	compiler/tests/typecheck/multi/did_you_mean/main.saw:30:15	cannot find `Pont` in scope; did you mean `Point`?
+ERROR	name.undefined	compiler/tests/typecheck/multi/did_you_mean/main.saw:30:24	cannot find `Strng` in scope; did you mean `String`?
+ERROR	name.undefined	compiler/tests/typecheck/multi/did_you_mean/main.saw:33:5	cannot find `println` in scope; did you mean `print`?
+ERROR	name.undefined	compiler/tests/typecheck/multi/did_you_mean/main.saw:34:17	cannot find `Colr` in scope; did you mean `Color`?
+ERROR	name.undefined	compiler/tests/typecheck/multi/did_you_mean/main.saw:35:17	cannot find `dtaa` in scope; did you mean `data`?
+ERROR	name.undefined	compiler/tests/typecheck/multi/did_you_mean/main.saw:36:16	cannot find `visible_totl` in scope; did you mean `visible_total`?
+ERROR	name.undefined	compiler/tests/typecheck/multi/did_you_mean/main.saw:39:11	cannot find `totals` in scope; did you mean `total1` or `total2`?
+ERROR	name.undefined	compiler/tests/typecheck/multi/did_you_mean/main.saw:24:11	cannot find `vlaue` in scope; did you mean `value`?
+ERROR	member.unknown	compiler/tests/typecheck/multi/did_you_mean/main.saw:25:17	`T` has no method `lable` this module can see; did you mean `label`?
+ERROR	member.unknown	compiler/tests/typecheck/multi/did_you_mean/main.saw:41:13	`main.Point` has no member `widht` this module can see; did you mean `width`?
+ERROR	member.unknown	compiler/tests/typecheck/multi/did_you_mean/main.saw:42:17	`String` has no method `lenght` this module can see; did you mean `len`?
+ERROR	member.unknown	compiler/tests/typecheck/multi/did_you_mean/main.saw:44:12	`std.vector.Vector<Int, std.alloc.GlobalAllocator>` has no method `pushh` this module can see; did you mean `push`?
+ERROR	member.unknown	compiler/tests/typecheck/multi/did_you_mean/main.saw:45:19	`main.Point` has no method `orgin` this module can see; did you mean `origin`?
+ERROR	member.unknown	compiler/tests/typecheck/multi/did_you_mean/main.saw:46:19	`main.Color` has no member `Rde` this module can see; did you mean `Red`?
+ERROR	member.unknown	compiler/tests/typecheck/multi/did_you_mean/main.saw:48:16	`(alpha: Int, beta: Int)` has no member `alhpa` this module can see; did you mean `alpha`?
+(Module main
+  (declarations
+    (static LIMIT 9:8 private Int)
+    (struct Point 11:8 private)
+    (field Point.width 11:16 private Int)
+    (field Point.height 11:28 private Int)
+    (extension 13:1 (target main.Point))
+    (method Point.origin 14:17 private (signature (params) -> main.Point static) (summary body (suspends no) (sync-callable yes)))
+    (enum Color 17:6 private)
+    (case Color.Red 17:19)
+    (case Color.Blue 17:29)
+    (trait Named 19:7 private)
+    (requirement Named.label 19:20 (signature (receiver shared) (params) -> String))
+    (func scale 21:6 private (signature (params (count Int owned)) -> Int) (summary body (suspends no) (sync-callable yes)))
+    (func show 23:6 private (signature (generics (T (bounds main.Named))) (params (value T owned)) -> Void) (summary body (suspends no) (sync-callable yes)))
+    (func bound 28:6 private (signature (generics (T)) (params (value T owned)) -> Void) (summary body (suspends no) (sync-callable yes)))
+    (func types 30:6 private (signature (params (a (error) owned) (b (error) owned)) -> Void) (summary body (suspends no) (sync-callable yes)))
+    (func main 32:6 private (signature (params) -> Void) (summary body (suspends no) (sync-callable yes))))
+  (members
+    (main.Point
+      (field width Int private declared)
+      (field height Int private declared)
+      (static origin private (extension main)))
+    (main.Color
+      (case Red private declared)
+      (case Blue private declared)))
+  (views
+    (main.Point width height origin)
+    (main.Color Red Blue)
+    (names.SealedBox label))
+  (conformances)
+  (copy-tier
+    (main.Point Copy)
+    (main.Color Copy))
+  (bodies
+    (LIMIT 9:8
+      (9:21-9:22 IntLit Int value temp))
+    (Point.origin 14:17
+      (14:37-14:63 Call.paren main.Point value temp (memberwise main.Point (owner main.Point)))
+      (14:50-14:51 IntLit Int value temp)
+      (14:61-14:62 IntLit Int value temp))
+    (scale 21:6
+      (21:33-21:46 Binary (error) value temp)
+      (21:33-21:38 Name (error) value temp)
+      (21:41-21:46 Name (error) value temp))
+    (show 23:6
+      (24:5-24:25 Call.paren Void value temp (builtin print))
+      (24:11-24:24 Call.paren (error) value temp)
+      (24:11-24:16 Name (error) value borrow)
+      (25:5-25:25 Call.paren Void value temp (builtin print))
+      (25:11-25:24 Call.paren (error) value temp)
+      (25:11-25:16 Name T place borrow))
+    (bound 28:6)
+    (types 30:6)
+    (main 32:6
+      (33:5-33:21 Call.paren (error) value temp)
+      (33:5-33:12 Name (error) value borrow)
+      (33:13-33:20 StringLit String value temp)
+      (34:9-34:14 BindingName (error) place temp)
+      (34:17-34:25 Member (error) place copy)
+      (34:17-34:21 Name (error) value project)
+      (35:9-35:14 BindingName (error) place temp)
+      (35:17-35:28 Call.paren (error) value temp)
+      (35:17-35:21 Name (error) value borrow)
+      (36:9-36:13 BindingName (error) place temp)
+      (36:16-36:31 Call.paren (error) value temp)
+      (36:16-36:28 Name (error) value borrow)
+      (36:29-36:30 IntLit Int value temp)
+      (37:9-37:15 BindingName Int place temp)
+      (37:18-37:19 IntLit Int value temp)
+      (38:9-38:15 BindingName Int place temp)
+      (38:18-38:19 IntLit Int value temp)
+      (39:5-39:18 Call.paren Void value temp (builtin print))
+      (39:11-39:17 Name (error) value temp)
+      (40:9-40:10 BindingName main.Point place temp)
+      (40:13-40:39 Call.paren main.Point value temp (memberwise main.Point (owner main.Point)))
+      (40:26-40:27 IntLit Int value temp)
+      (40:37-40:38 IntLit Int value temp)
+      (41:5-41:19 Call.paren Void value temp (builtin print))
+      (41:11-41:18 Member (error) place copy)
+      (41:11-41:12 Name main.Point place project)
+      (42:5-42:26 Call.paren Void value temp (builtin print))
+      (42:11-42:25 Call.paren (error) value temp)
+      (42:11-42:16 StringLit String value borrow)
+      (43:9-43:10 BindingName std.vector.Vector<Int, std.alloc.GlobalAllocator> place temp)
+      (43:26-43:29 Array std.vector.Vector<Int, std.alloc.GlobalAllocator> value temp)
+      (43:27-43:28 IntLit Int value temp)
+      (44:5-44:20 Try.force (error) value temp)
+      (44:10-44:20 Call.paren (error) value temp)
+      (44:10-44:11 Name std.vector.Vector<Int, std.alloc.GlobalAllocator> place borrow)
+      (44:18-44:19 IntLit Int value temp)
+      (45:9-45:10 BindingName (error) place temp)
+      (45:13-45:26 Call.paren (error) value temp)
+      (46:9-46:10 BindingName (error) place temp)
+      (46:13-46:22 Member (error) value temp)
+      (47:9-47:13 BindingName (alpha: Int, beta: Int) place temp)
+      (47:16-47:35 Tuple.named (alpha: Int, beta: Int) value temp)
+      (47:24-47:25 IntLit Int value temp)
+      (47:33-47:34 IntLit Int value temp)
+      (48:5-48:22 Call.paren Void value temp (builtin print))
+      (48:11-48:21 Member (error) place copy)
+      (48:11-48:15 Name (alpha: Int, beta: Int) place project)))
+  (string-positions
+    (33:13 literal std.string.string_literal)
+    (42:11 literal std.string.string_literal)))
+
+(Module names
+  (declarations
+    (func visible_total 4:13 public (signature (params (n Int owned)) -> Int) (summary body (suspends no) (sync-callable yes)))
+    (func hidden_total 6:6 private (signature (params (n Int owned)) -> Int) (summary body (suspends no) (sync-callable yes)))
+    (struct SealedBox 8:15 public)
+    (field SealedBox.label 9:5 public Int)
+    (field SealedBox.sealed 10:13 private Int)
+    (func sealed_box 13:13 public (signature (params) -> names.SealedBox) (summary body (suspends no) (sync-callable yes))))
+  (members
+    (names.SealedBox
+      (field label Int public declared)
+      (field sealed Int private declared)))
+  (views
+    (main.Point)
+    (main.Color)
+    (names.SealedBox label sealed))
+  (conformances)
+  (copy-tier
+    (names.SealedBox Copy))
+  (bodies
+    (visible_total 4:13
+      (4:44-4:45 Name Int place copy))
+    (hidden_total 6:6
+      (6:36-6:37 Name Int place copy))
+    (sealed_box 13:13
+      (13:41-13:85 Call.paren names.SealedBox value temp (memberwise names.SealedBox (owner names.SealedBox)))
+      (13:58-13:59 IntLit Int value temp)
+      (13:69-13:84 Call.paren Int value temp (call names.hidden_total(n: Int)))
+      (13:82-13:83 IntLit Int value temp))))

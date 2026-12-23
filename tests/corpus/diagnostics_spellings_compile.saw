@@ -1,0 +1,134 @@
+// Every spelling a refusal's hint names, compiled and run: a hint that names a
+// form sawc refuses sends the reader from one error to another. The programs
+// in `errors/diagnostics_*.saw` pin the hints; this one holds what they say to
+// write.
+// EXPECT: a-b
+// EXPECT: 1e-9 is small
+// EXPECT: 1500000.0
+// EXPECT: false
+// EXPECT: a b
+// EXPECT: 2 0 1 0 2 1
+// EXPECT: x x
+// EXPECT: fail: bad 0
+// EXPECT: none
+// EXPECT: 3 2 4
+// EXPECT: TRIMMED
+// EXPECT: 7 8
+// EXPECT: 5
+// EXPECT: 3
+// EXPECT: 2
+// EXPECT: 9
+// EXPECT: 6
+
+struct Res { id: Int }
+extension Res: NoCopy {}
+extension Res {
+    static func make(id: Int) -> Res { Res(id: id) }
+    func finish(&var self) consumes -> Int { self.id }
+}
+
+struct Pair { first: Res, count: Int }
+extension Pair: NoCopy {}
+extension Pair {
+    func inside(&var self) consumes -> Int { run({ [&self] in self.count }) }
+    func later(&var self) consumes -> () -> Int {
+        let part = move self.first
+        return { [move part] in part.id }
+    }
+}
+
+enum Flag: UInt8 { case Read = 1, case Write = 2 }
+
+trait Shape { func area(&self) -> Int }
+struct Square { side: Int }
+extension Square: Shape { func area(&self) -> Int { self.side * self.side } }
+
+func run(body: () -> Int) -> Int { body() }
+
+func bump(n: &var Int) { n += 1 }
+
+func resize(shape: &var Box<any Shape>) { shape = Box<any Shape>.make(Square(side: 3)) }
+
+func check(n: Int) -> Result<Int, String> {
+    if n > 0 { n } else { "bad {n}" }
+}
+
+func forward(n: Int) -> Result<Int, String> {
+    let kept = try check(n)
+    kept + 1
+}
+
+func finish(ready: Bool) -> Result<Void, String> {
+    if ready { return }
+    return "late"
+}
+
+func positive(n: Int) -> Int? { if n > 0 { n } else { None } }
+
+func take(slot: UnsafePointer<Res>) unsafe -> Int {
+    let taken = move slot[0]
+    slot[0] = Res(id: 0)
+    taken.id
+}
+
+func take_local() unsafe -> Int {
+    var slot = Res.make(id: 6)
+    take((&var slot) as UnsafePointer<Res>)
+}
+
+func main() {
+    let text = "a-b"
+    print("{text.replace("-", "-")}")
+    if 0.000000001 < 0.00000001 { print("1e-9 is small") }
+    print(1_500_000.0)
+    let ready = true
+    let both = not ready &&
+        ready
+    print(both)
+    let a = "a"
+    print("{a} b")
+
+    let ages = {"ada": 1, "bob": 2}
+    let no_ages: Map<String, Int> = {:}
+    let one: Set<Int> = try! Set.of(4)
+    let none: Set<Int> = Set<Int>()
+    let two: Set<Int> = {1, 2}
+    let list: Vector<Int> = [8]
+    print("{ages.len()} {no_ages.len()} {one.len()} {none.len()} {two.len()} {list.len()}")
+
+    let letter = try! Scalar(character: "x")
+    let word = "x"
+    print("{letter} {word}")
+
+    match forward(0) {
+        case Ok(n) -> print(n),
+        case Err(e) -> print("fail: {e}")
+    }
+    try! finish(true)
+    let absent = positive(0)
+    if let n = absent { print(n) } else { print("none") }
+
+    let held = (Flag.Read as UInt8) | (Flag.Write as UInt8)
+    let flag = Flag.Read
+    print("{held} {(flag as UInt8) << 1} {~(flag as UInt8) & 4}")
+
+    let loud = (" trimmed "
+        .trim()
+        .to_uppercase())
+    print(loud)
+
+    var o: Res? = Res(id: 7)
+    let payload = o.take()!
+    var p: Res? = Res(id: 8)
+    if let x = move p { print("{payload.id} {(move x).finish()}") }
+
+    print(Pair(first: Res(id: 1), count: 5).inside())
+    print(Pair(first: Res(id: 3), count: 5).later()())
+    var n = 1
+    bump(&var n)
+    print(n)
+    var shape: Box<any Shape> = Box<any Shape>.make(Square(side: 1))
+    resize(&var shape)
+    print(shape.area())
+    print(take_local())
+}

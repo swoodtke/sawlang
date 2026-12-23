@@ -2,7 +2,6 @@
 // that disagrees with an argument is an ordinary solver CONFLICT (one parameter
 // required to be two things), not a silent pick of either side. The message
 // names the parameter.
-// XFAIL: SL-1020
 // EXPECT: error
 // EXPECT-ERROR-CONTAINS: cannot infer type argument `T` for struct `Wrap`
 // EXPECT-ERROR-CONTAINS: required to be both `Int` and `String`

@@ -1,0 +1,49 @@
+ERROR	name.undefined	compiler/tests/typecheck/golden/wrapping_constructors_refused.saw:7:16	cannot find `Ok` in scope; `Ok` is a pattern only, and a value is wrapped for you where a `Result` is expected: write the value alone
+ERROR	name.undefined	compiler/tests/typecheck/golden/wrapping_constructors_refused.saw:7:35	cannot find `Err` in scope; `Err` is a pattern only, and a value is wrapped for you where a `Result` is expected: write the value alone
+ERROR	name.undefined	compiler/tests/typecheck/golden/wrapping_constructors_refused.saw:11:16	cannot find `Some` in scope; `Some` is a pattern only, and a value is wrapped for you where an Optional is expected: write the value alone
+ERROR	name.undefined	compiler/tests/typecheck/golden/wrapping_constructors_refused.saw:14:41	cannot find `Ok` in scope; `Ok` is a pattern only, and a function that returns `Result<Void, E>` succeeds with a bare `return`
+(Module wrapping_constructors_refused
+  (declarations
+    (func reason 4:6 private (signature (params (n Int owned)) -> String) (summary body (suspends no) (sync-callable yes)))
+    (func double 6:6 private (signature (params (n Int owned)) -> Result<Int, String>) (summary body (suspends no) (sync-callable yes)))
+    (func positive 10:6 private (signature (params (n Int owned)) -> Int?) (summary body (suspends no) (sync-callable yes)))
+    (func finish 14:6 private (signature (params) -> Result<Void, String>) (summary body (suspends no) (sync-callable yes)))
+    (func main 16:6 private (signature (params) -> Void) (summary body (suspends no) (sync-callable yes))))
+  (members)
+  (views)
+  (conformances)
+  (copy-tier)
+  (bodies
+    (reason 4:6
+      (4:33-4:42 Interp String value temp)
+      (4:39-4:40 Name Int place borrow))
+    (double 6:6
+      (7:5-7:51 If Result<Int, String> value temp)
+      (7:8-7:13 Binary.pair Bool value temp (op >))
+      (7:8-7:9 Name Int place borrow)
+      (7:12-7:13 IntLit Int value borrow)
+      (7:16-7:25 Call.paren (error) value temp)
+      (7:16-7:18 Name (error) value borrow)
+      (7:19-7:24 Binary Int value temp (op *))
+      (7:19-7:20 Name Int place copy)
+      (7:23-7:24 IntLit Int value temp)
+      (7:35-7:49 Call.paren (error) value temp)
+      (7:35-7:38 Name (error) value borrow)
+      (7:39-7:48 Call.paren String value temp (call wrapping_constructors_refused.reason(n: Int)))
+      (7:46-7:47 Name Int place copy))
+    (positive 10:6
+      (11:5-11:39 If Int? value temp)
+      (11:8-11:13 Binary.pair Bool value temp (op >))
+      (11:8-11:9 Name Int place borrow)
+      (11:12-11:13 IntLit Int value borrow)
+      (11:16-11:23 Call.paren (error) value temp)
+      (11:16-11:20 Name (error) value borrow)
+      (11:21-11:22 Name Int place copy)
+      (11:33-11:37 NoneLit Int? value temp))
+    (finish 14:6
+      (14:41-14:47 Call.paren (error) value temp)
+      (14:41-14:43 Name (error) value borrow)
+      (14:44-14:46 Tuple.unit () value temp))
+    (main 16:6))
+  (string-positions
+    (4:33 interpolation std.stringbuilder.StringBuilder)))

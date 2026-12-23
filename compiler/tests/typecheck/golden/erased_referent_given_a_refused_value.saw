@@ -1,0 +1,12 @@
+// A refused value assigned to the referent of a `&var any Trait` is refused
+// once, for what is wrong with it.
+
+trait Shape {
+    func area(&self) -> Int
+}
+
+func replace(s: &var any Shape) {
+    s = nope
+}
+
+func main() { }

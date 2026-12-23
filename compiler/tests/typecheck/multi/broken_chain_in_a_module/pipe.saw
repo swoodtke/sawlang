@@ -1,0 +1,28 @@
+public struct Pipe { public n: Int }
+
+extension Pipe {
+    public func add(&self, k: Int) -> Pipe { Pipe(n: self.n + k) }
+}
+
+// `twice` is both a case and a method, so typecheck is the one to refuse it.
+enum Step { case twice }
+
+extension Pipe {
+    public func twice(&self) -> Pipe { Pipe(n: self.n * 2) }
+}
+
+public func whole() -> Int {
+    let q = (Pipe(n: 1)
+        .add(2)
+        .add(3))
+        .total()
+    3
+}
+
+public func broken() -> Int {
+    let q = Pipe(n: 1)
+        .twice
+        .add(2)
+        .add(3)
+    3
+}

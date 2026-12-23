@@ -93,23 +93,20 @@ PARSE_REFUSED_AT = "broken.saw:2:9"
 # refusal fixture does, and is written under .build because a tracked file the
 # grammar refuses would need a grammar-corpus row (SL-1037).
 PARSE_MESSAGE_CASES = {
-    "two-diagnostics": (
-        "// refuses: resolve.parse-refused at 5:13\n"
-        "// message: this bracket is never closed (syntax.lex.unclosed-bracket); the parser refuses `\n"
-        "// message: `, so its declarations are not available, and 1 more refusal follows: `sawc parse --check \n"
+    "unclosed-bracket": (
+        "// refuses: resolve.parse-refused at 4:13\n"
+        "// message: this bracket is never closed (syntax.lex.unclosed-bracket)\n"
         "func main() {\n    let a = [1, 2\n}\n"),
     "with-hint": (
-        "// refuses: resolve.parse-refused at 5:1\n"
+        "// refuses: resolve.parse-refused at 4:1\n"
         "// message: a mutable static is `unsafe static var`, and `unsafe` marks a mutable one (syntax.decl.refused-static): \n"
         "// message: write `unsafe static var X: T = \n"
-        "// message: ; the parser refuses `\n"
         "static var a: Int = 1\n\nfunc main() {\n}\n"),
     # An alias construction is no generic argument: the list has no call, and
     # the refusal is the parser's, with no hint toward a `static` (SL-1108).
     "alias-construction-argument": (
-        "// refuses: resolve.parse-refused at 8:23\n"
-        "// message: expected `,` or `>` in the generic list (parse-error); the parser refuses `\n"
-        "// message: `, so its declarations are not available\n"
+        "// refuses: resolve.parse-refused at 7:23\n"
+        "// message: expected `,` or `>` in the generic list (parse-error)\n"
         "type Count = Int\n\nstruct Buf<const N: Int> { bytes: [UInt8; N] }\n\n"
         "func take(b: Buf<Count(8)>) { }\n\nfunc main() {\n}\n"),
 }

@@ -1,0 +1,14 @@
+// refuses: consumes.move at 13:6
+// a consuming method through a `?.` hop over a place, whose hint names only spellings that compile: a parameter is never written, so no `take()` (SL-1014)
+// message: bind a moved optional, as `if let x = move p { (move x).finish(...) }`
+
+
+struct Res { id: Int }
+extension Res: NoCopy {}
+extension Res {
+    func finish(&var self) consumes -> Int { self.id }
+}
+
+func last(p: Res?) -> Int {
+    (p?.finish()) ?? 0
+}

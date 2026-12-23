@@ -1,0 +1,13 @@
+// refuses: transfer.implicit-copy at 11:15
+// a non-escaping closure in a `consumes` body that names a NoCopy `self`: the hint borrows it, since no capture list moves `self` (SL-1014)
+// message: borrow it with `[&self]`
+
+struct Box2 { n: Int }
+extension Box2: NoCopy {}
+func run(body: () -> Int) -> Int { body() }
+
+extension Box2 {
+    func fin(&var self) consumes -> Int {
+        run({ self.n + 1 })
+    }
+}

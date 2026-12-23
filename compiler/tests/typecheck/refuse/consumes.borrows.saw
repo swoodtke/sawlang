@@ -1,0 +1,16 @@
+// refuses: consumes.borrows at 13:10
+// a method that is both `consumes` and `borrows`: a lend out of a receiver the method ends (spec, `consumes`)
+// message: `consumes` and `borrows` are mutually exclusive
+
+struct Bag {
+    first: Int
+    second: Int
+}
+
+extension Bag: NoCopy {}
+
+extension Bag {
+    func at(&var self, last: Bool) consumes borrows -> &var Int { lend self.first }
+}
+
+func main() { }

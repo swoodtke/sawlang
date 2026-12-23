@@ -1,0 +1,5 @@
+// refuses: erasure.not-object-safe at 5:19
+// `any` of a thread-safety assertion: the hint bounds by the property, since the assertion is no bound (SL-1014)
+// message: is a generic bound (`<T: Sync>`)
+
+func share(item: &any UnsafeSync) { }

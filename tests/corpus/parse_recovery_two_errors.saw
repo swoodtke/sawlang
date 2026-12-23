@@ -1,12 +1,12 @@
 // Two independent syntax errors in one file: after the first, inside the
 // struct, the parser synchronizes to the next declaration (`func good` parses
-// cleanly) and finds the second at `extension`. The build reports the first
-// refusal and counts the other; `sawc parse --check` lists both.
+// cleanly) and finds the second at `extension`. The build reports both, each
+// at its own place.
 // EXPECT: error
 // EXPECT-ERROR-RULE: resolve.parse-refused
 // EXPECT-ERROR-CONTAINS: expected a type
 // EXPECT-ERROR-CONTAINS: parse_recovery_two_errors.saw:12:7
-// EXPECT-ERROR-CONTAINS: 1 more refusal follows
+// EXPECT-ERROR-CONTAINS: parse_recovery_two_errors.saw:19:11
 
 struct Bad {
     x:

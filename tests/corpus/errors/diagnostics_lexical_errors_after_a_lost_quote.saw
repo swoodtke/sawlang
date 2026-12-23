@@ -1,0 +1,15 @@
+// A quote left out turns the text after it inside out, so what the lexer meets
+// there is counted and not listed. The error above the lost quote stands.
+// EXPECT: error
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: diagnostics_lexical_errors_after_a_lost_quote.saw:11:13 Unexpected character (parse-error); 3 more refusals follow: `sawc parse --check
+// EXPECT-ERROR-ABSENT: diagnostics_lexical_errors_after_a_lost_quote.saw:12:
+// EXPECT-ERROR-ABSENT: diagnostics_lexical_errors_after_a_lost_quote.saw:13:
+// EXPECT-ERROR-ABSENT: diagnostics_lexical_errors_after_a_lost_quote.saw:14:
+
+func main() {
+    let a = `
+    print("one)
+    print("two `")
+    print("three `")
+}

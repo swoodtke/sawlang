@@ -13,14 +13,15 @@
 // one run reports every independent error.
 
 import sawlex.{DocComment, TokenKind, lex_segment}
-import sawparse.source.{source_file}
-import sawparse.diag.{Diagnostic}
+import sawparse.source.{SourceFile, source_file}
+import sawparse.diag.{Diagnostic, DiagnosticStanding, Obscured}
 import sawparse.grammar.{ALT_COUNT, Alt, Rule, begins_expression, begins_extension_member,
                              begins_extern_func, begins_range_bound, begins_statement,
                              begins_statement_only, begins_top_level_item, begins_trait_member,
                              follows_cast_list, holds_capture, holds_closure_head, rule_named,
                              stops_list_scan}
-import sawparse.tokens.{InterpPiece, ParseToken, closes_bracket, opens_bracket, parser_tokens}
+import sawparse.tokens.{InterpPiece, ParseToken, closes_bracket, closes_opener, depth_after_closer, opens_bracket,
+                        parser_tokens}
 import sawparse.tree.{BuilderCheckpoint, NodeShape, TreeBuilder, put_at, trim_to}
 
 public static PARSE_MAX_DEPTH: Int = 256
@@ -30,6 +31,14 @@ static PARSE_DIGIT_0: Int = 48
 static PARSE_DIGIT_9: Int = 57
 
 static PARSE_LETTER_C: Int = 67
+static PARSE_LETTER_E: Int = 69
+static PARSE_LETTER_LOWER_E: Int = 101
+static PARSE_PLUS: Int = 43
+static PARSE_MINUS: Int = 45
+static PARSE_POINT: Int = 46
+// The largest exponent whose decimal a hint writes out.
+static PARSE_MAX_EXPONENT: Int = 18
+
 // The tokens of a refusal case's end marker, `@ test ( end : refuses )`.
 static END_MARKER_TOKENS: Int = 7
 
@@ -59,10 +68,19 @@ struct DocRun {
 }
 
 // Where a statement list stands between items: whether it holds one yet, and
-// whether a `;` is waiting for the statement it joins.
+// whether a `;` is waiting for the statement it joins. For
+// `explain_stray_closer`, also how many diagnostics stood when the line it is
+// on began, and where the first refusal of the run of refused lines it is in
+// starts, or -1.
 struct ListState {
     any: Bool
     need: Bool
+    reported: Int
+    run: Int
+}
+
+func list_state(any: Bool, reported: Int) -> ListState {
+    ListState(any: any, need: false, reported: reported, run: -1)
 }
 
 // A token a generic list's close split, and the token it was before, so that
@@ -532,6 +550,30 @@ public struct Parser {
     private prev_end: Int
     private depth: Int
     diagnostics: Vector<Diagnostic>
+    // The stretches of the file its unclosed brackets, or a string that never
+    // ends, make unreadable (`independent_diagnostics`).
+    obscured: Vector<Obscured>
+    // How many of the file's own brackets are never closed.
+    private open_brackets: Int
+    // How many of `tokens` are the file's own, before any segment's.
+    private file_tokens: Int
+    // Where each `}` that leaves a `(` or `[` in its block open starts.
+    private cutting_braces: Vector<Int>
+    // Where the last `)` or `]` a recovery passed that closes nothing starts,
+    // or -1.
+    private stray_closer: Int
+    // Where the last refusal that a `{` is missing starts, until a sound item
+    // or member follows it; -1 for none.
+    private missing_brace: Int
+    // Where the first refusal of the run of failed items and members the parse
+    // is in starts, or -1 outside one; where the item or member before that
+    // run starts; and where the last one parsed does (`note_unit`). An item
+    // whose body ends in a run of refused lines, which starts at `tail_run`,
+    // begins one too.
+    private run_start: Int
+    private run_after: Int
+    private unit_start: Int
+    private tail_run: Int
     // Which alternatives the derivation took, and the same set in the order
     // first taken; the first `taken_count` of `taken` are live.
     private seen: Vector<Bool>
@@ -652,7 +694,10 @@ public func new_parser(builder: TreeBuilder, tokens: Vector<ParseToken>,
     var parser = Parser(builder: move builder, tokens: move tokens, token_count: token_count,
                         pieces: move pieces, piece_count: piece_count, docs: move own_docs,
                         runs: Vector<DocRun>(), pos: 0, limit: token_count - 1, prev_end: 0,
-                        depth: 0, diagnostics: Vector<Diagnostic>(), seen: move seen,
+                        depth: 0, diagnostics: Vector<Diagnostic>(), obscured: Vector<Obscured>(),
+                        open_brackets: 0, file_tokens: token_count, cutting_braces: Vector<Int>(),
+                        stray_closer: -1, missing_brace: -1, run_start: -1, run_after: -1, unit_start: -1,
+                        tail_run: -1, seen: move seen,
                         taken: Vector<Alt>(), taken_count: 0, edits: Vector<TokenEdit>(),
                         edit_count: 0, lists: 0, speculating: 0, dropped: 0, trailing_comma: -1,
                         rejected_list: -1, failed_lists: Vector<Bool>(),
@@ -759,8 +804,7 @@ func compound_op(kind: TokenKind) -> Alt {
 }
 
 // The bracket depth after a token of this kind, where `open` holds the
-// openers still open, innermost at `depth - 1`. A closer pops only an opener
-// of its own kind.
+// openers still open, innermost at `depth - 1`.
 func track_bracket(open: &var Vector<TokenKind>, depth: Int, kind: TokenKind) -> Int {
     if opens_bracket(kind) {
         if depth < open.len() {
@@ -770,19 +814,7 @@ func track_bracket(open: &var Vector<TokenKind>, depth: Int, kind: TokenKind) ->
         }
         return depth + 1
     }
-    if depth > 0 && closes_bracket(kind) && closes_opener(kind, open[depth - 1]) {
-        return depth - 1
-    }
-    depth
-}
-
-func closes_opener(closer: TokenKind, opener: TokenKind) -> Bool {
-    match closer {
-        case RParen -> opener == TokenKind.LParen,
-        case RBracket -> opener == TokenKind.LBracket,
-        case RBrace -> opener == TokenKind.LBrace,
-        case _ -> false
-    }
+    if closes_bracket(kind) { depth_after_closer(&open, depth, kind) } else { depth }
 }
 
 // Whether a token of this kind begins a declaration at a top-level item's head.
@@ -894,6 +926,136 @@ func is_assignment(kind: TokenKind) -> Bool {
         case CaretAssign -> true,
         case ShlAssign -> true,
         case ShrAssign -> true,
+        case _ -> false
+    }
+}
+
+// The decimal of the number the bytes from `start` spell with an exponent:
+// the digits up to `end`, then `e` or `E` at `at`, an optional sign and digits.
+// "" when they spell something else, or a number too long to write out.
+func decimal_spelling(source: &SourceFile, start: Int, end: Int, at: Int) -> String {
+    let n = source.len()
+    let letter = source.byte(at)
+    if letter != PARSE_LETTER_E && letter != PARSE_LETTER_LOWER_E {
+        return ""
+    }
+    var k = at + 1
+    var negative = false
+    if k < n && (source.byte(k) == PARSE_MINUS || source.byte(k) == PARSE_PLUS) {
+        negative = source.byte(k) == PARSE_MINUS
+        k = k + 1
+    }
+    let first = k
+    var exponent = 0
+    while k < n && is_decimal_byte(source.byte(k)) && exponent <= PARSE_MAX_EXPONENT {
+        exponent = exponent * 10 + source.byte(k) - PARSE_DIGIT_0
+        k = k + 1
+    }
+    let ends_word = k == n || not is_word_byte(source.byte(k))
+    if k == first || exponent > PARSE_MAX_EXPONENT || not ends_word {
+        return ""
+    }
+    var digits = StringBuilder()
+    var count = 0
+    var point = -1
+    k = start
+    while k < end {
+        let b = source.byte(k)
+        if is_decimal_byte(b) {
+            try! digits.append(source.slice(k, k + 1))
+            count = count + 1
+        } else if b == PARSE_POINT {
+            point = count
+        } else if b != PARSE_UNDERSCORE {
+            return ""
+        }
+        k = k + 1
+    }
+    if point < 0 {
+        point = count
+    }
+    let moved = if negative { point - exponent } else { point + exponent }
+    var out = StringBuilder()
+    if moved <= 0 {
+        try! out.append("0.")
+        append_zeros(&var out, 0 - moved)
+        try! out.append(digits.build())
+        return out.build()
+    }
+    append_zeros(&var digits, moved - count)
+    let text = digits.build()
+    k = 0
+    while k < moved {
+        if k > 0 && moved > 4 && (moved - k) % 3 == 0 {
+            try! out.append("_")
+        }
+        try! out.append(text.substring(k, k + 1))
+        k = k + 1
+    }
+    try! out.append(".")
+    if moved < text.len() {
+        try! out.append(text.substring(moved, text.len()))
+    } else {
+        try! out.append("0")
+    }
+    out.build()
+}
+
+func append_zeros(out: &var StringBuilder, count: Int) {
+    var k = 0
+    while k < count {
+        try! out.append("0")
+        k = k + 1
+    }
+}
+
+// Whether byte `b` may stand in a name.
+func is_word_byte(b: Int) -> Bool {
+    let letter = (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+    letter || b == PARSE_UNDERSCORE || is_decimal_byte(b)
+}
+
+// Whether a token of this kind is a binary operator and nothing else, so an
+// expression never starts with it.
+func is_binary_operator(kind: TokenKind) -> Bool {
+    match kind {
+        case DoubleQuestion -> true,
+        case Or -> true,
+        case And -> true,
+        case Pipe -> true,
+        case Caret -> true,
+        case Eq -> true,
+        case Neq -> true,
+        case Lt -> true,
+        case Gt -> true,
+        case Lte -> true,
+        case Gte -> true,
+        case Plus -> true,
+        case Slash -> true,
+        case Percent -> true,
+        case WrapAdd -> true,
+        case WrapSub -> true,
+        case WrapMul -> true,
+        case _ -> false
+    }
+}
+
+// Whether a token of this kind can only be the end of an expression where a
+// line ends in it.
+func ends_expression(kind: TokenKind) -> Bool {
+    match kind {
+        case Ident -> true,
+        case IntLit -> true,
+        case FloatLit -> true,
+        case StringLit -> true,
+        case InterpString -> true,
+        case True_ -> true,
+        case False_ -> true,
+        case NoneKw -> true,
+        case SelfKw -> true,
+        case RParen -> true,
+        case RBracket -> true,
+        case Exclaim -> true,
         case _ -> false
     }
 }
@@ -1020,6 +1182,16 @@ extension Parser {
     //     dropped_declarations: unchanged, because only the item and member loops drop a declaration, and never inside a speculation
     //     accounted: unchanged, because only the item and member loops write it, and never inside a speculation
     //     own_generics: unchanged, because only parse_signature writes it, and no speculation holds a signature
+    //     obscured: unchanged, because check_brackets, note_unit and explain_stray_brace write it outside any speculation, and note_line only from a run that starts at a recorded diagnostic
+    //     open_brackets: unchanged, because only check_brackets writes it, before the parse begins
+    //     file_tokens: unchanged, because nothing writes it after the parser is built
+    //     cutting_braces: unchanged, because only check_brackets writes it, before the parse begins
+    //     stray_closer: unchanged, because recover writes it outside a speculation alone
+    //     missing_brace: unchanged, because error_braceless writes it only where a diagnostic was recorded
+    //     run_start: unchanged, because only the item and member loops write it, and never inside a speculation
+    //     run_after: unchanged, because only the item and member loops write it, and never inside a speculation
+    //     unit_start: unchanged, because only the item and member loops write it, and never inside a speculation
+    //     tail_run: kept, because the statement list an item's body is ends after every speculation in it
     public func checkpoint(&var self) -> Checkpoint {
         let tree = self.builder.checkpoint()
         let saved = Checkpoint(tree: tree, tokens: self.token_count, pieces: self.piece_count,
@@ -1131,10 +1303,102 @@ extension Parser {
         }
     }
 
-    func report(&var self, rule: Rule?, at: Int, message: String, hint: String) {
+    func report(&var self, rule: Rule?, at: Int, message: String, hint: String,
+                standing: DiagnosticStanding = DiagnosticStanding.Plain) {
         let t = self.tokens[at]
-        self.record(Diagnostic(rule: rule, start: t.start, end: t.end, message: message,
-                               hint: hint))
+        let met = self.here()
+        self.record(Diagnostic(rule: rule, start: t.start, end: t.end, met: if met > t.start { met } else { t.start },
+                               message: message, hint: hint, standing: standing))
+    }
+
+    // `error`, where a `{` was expected.
+    func error_braceless(&var self, message: String) -> Bool {
+        let before = self.diagnostics.len()
+        let _ = self.error(message)
+        if self.diagnostics.len() > before {
+            self.missing_brace = self.diagnostics[before].start
+        }
+        false
+    }
+
+    // Notes that the item or member starting at byte `start` was parsed, with
+    // `before` diagnostics recorded ahead of it, for `explain_stray_brace`: a
+    // run of failed ones goes on through one that fails, and ends at a sound one
+    // or at one whose errors all lie in its body, before its last lines.
+    func note_unit(&var self, ok: Bool, start: Int, before: Int) {
+        let fresh = self.diagnostics.len() > before
+        if not fresh {
+            self.run_start = -1
+            self.missing_brace = -1
+        } else if not ok && self.run_start < 0 {
+            self.run_start = self.diagnostics[before].start
+            self.run_after = self.unit_start
+        } else if ok && self.run_start < self.diagnostics[before].start {
+            let tail = self.tail_run
+            self.run_start = if tail >= self.diagnostics[before].start { tail } else { -1 }
+            self.run_after = self.unit_start
+        }
+        self.unit_start = start
+        let run = self.run_start
+        self.explain_stray_closer(run)
+    }
+
+    // Notes that one of the parse's lines ends in a statement list: a run of
+    // refused lines goes on through one with a refusal, and ends at a sound one.
+    func note_line(&var self, list: &var ListState) {
+        let reported = self.diagnostics.len()
+        if reported == list.reported {
+            list.run = -1
+        } else if list.run < 0 {
+            list.run = self.diagnostics[list.reported].start
+        }
+        list.reported = reported
+        self.explain_stray_closer(list.run)
+    }
+
+    // Obscures what the `}` at byte `at`, which closes nothing, says was read
+    // one brace off: the text after a missing `{` the parse refused, or the run
+    // of failed items that leads here, after its first, or whole where a `}`
+    // that cut a `(` or `[` short began it.
+    func explain_stray_brace(&var self, at: Int) {
+        let missing = self.missing_brace
+        if missing >= 0 {
+            self.missing_brace = -1
+            self.obscure(missing, at)
+            return
+        }
+        let running = self.run_start >= 0
+        let first = if running { self.run_start } else { at }
+        let since = if running { self.run_after } else { self.unit_start }
+        self.run_start = -1
+        var cut = false
+        var k = 0
+        while k < self.cutting_braces.len() {
+            let brace = self.cutting_braces[k]
+            cut = cut || (brace >= since && brace < first)
+            k = k + 1
+        }
+        if cut {
+            self.obscure(first - 1, at)
+        } else if running {
+            self.obscure(first, at)
+        }
+    }
+
+    // Obscures what the last `)` or `]` that closes nothing says was read
+    // without the opener it belongs to: the run of refused lines, or of failed
+    // items, that leads to it from the refusal at byte `run`, after that one.
+    func explain_stray_closer(&var self, run: Int) {
+        let at = self.stray_closer
+        if run >= 0 && at > run {
+            self.obscure(run, at)
+            self.stray_closer = -1
+        }
+    }
+
+    // Marks the bytes `after < offset <= until` as ones no diagnostic is sure in.
+    public func obscure(&var self, after: Int, until: Int) {
+        try! self.obscured.push(Obscured(after: after, until: until))
     }
 
     // A plain parse error at the current token. Always false, so a method
@@ -1142,6 +1406,12 @@ extension Parser {
     // list its reading could have gone on with, the error is that rule's
     // refusal, at the list's `<` (syntax.rule.generic-or-less).
     func error(&var self, message: String) -> Bool {
+        self.error_hinted(message, "")
+    }
+
+    // `error` with a hint of its own, or, when it has none, the one the
+    // tokens here call for (`gap_hint`).
+    func error_hinted(&var self, message: String, hint: String) -> Bool {
         if self.head_restricted() {
             return self.refuse_head_restriction()
         }
@@ -1162,8 +1432,75 @@ extension Parser {
                                "a shift is two `<` or two `>` with no space between them",
                                "write `<<` or `>>`, or parenthesize a comparison")
         }
-        self.report(None, self.pos, message, "")
+        let told = if hint.len() > 0 { hint } else { self.gap_hint() }
+        self.report(None, self.pos, message, told)
         false
+    }
+
+    // The hint for a current token that cannot go on from the expression
+    // before it, or "" when what was meant is not certain: the exponent of
+    // `1e-9`, and the `?` of `f()?`.
+    func gap_hint(&self) -> String {
+        if self.pos == 0 || self.speculating > 0 {
+            return ""
+        }
+        let prev = self.tokens[self.pos - 1]
+        let t = self.tokens[self.pos]
+        if prev.end != t.start {
+            return ""
+        }
+        if t.kind == TokenKind.Ident && (prev.kind == TokenKind.IntLit || prev.kind == TokenKind.FloatLit) {
+            return self.exponent_hint(&prev, &t)
+        }
+        if t.kind == TokenKind.Question && prev.kind == TokenKind.RParen {
+            let next = self.kind_at(1)
+            let ends = next == TokenKind.Newline || next == TokenKind.Eof || next == TokenKind.RBrace ||
+                next == TokenKind.RParen || next == TokenKind.Comma || next == TokenKind.Semicolon
+            if ends {
+                return "no `?` follows a call: `try f()` hands a failed call's error to the caller"
+            }
+        }
+        ""
+    }
+
+    // The hint for number `number` with the word `word` written against it,
+    // when the two spell an exponent: `1e9`, or `1e` and a signed integer.
+    func exponent_hint(&self, number: &ParseToken, word: &ParseToken) -> String {
+        let spelled = decimal_spelling(&self.builder.tree.source, number.start, number.end, word.start)
+        if spelled.len() == 0 {
+            return ""
+        }
+        var out = StringBuilder()
+        try! out.append("a number has no exponent form: write the decimal, `")
+        try! out.append(spelled)
+        try! out.append("`")
+        out.build()
+    }
+
+    // The hint for a token no expression begins with, where one is expected:
+    // `!a`, an operator that starts a line, `[:]`, or what `gap_hint` says.
+    func operand_hint(&self) -> String {
+        let kind = self.kind()
+        if kind == TokenKind.Exclaim && begins_expression(self.kind_at(1)) {
+            return "a negation is written `not`, as in `not ready`"
+        }
+        if self.pos == 0 {
+            return ""
+        }
+        var before = self.pos - 1
+        if kind == TokenKind.Colon && self.tokens[before].kind == TokenKind.LBracket &&
+            self.kind_at(1) == TokenKind.RBracket {
+            return "an empty map is written `\{:\}`"
+        }
+        if is_binary_operator(kind) && self.tokens[before].kind == TokenKind.Newline {
+            while before > 0 && self.tokens[before].kind == TokenKind.Newline {
+                before = before - 1
+            }
+            if ends_expression(self.tokens[before].kind) {
+                return "a line that starts with an operator does not continue the line before it: end that line with the operator, or put the whole expression in parentheses"
+            }
+        }
+        ""
     }
 
     // A refusal named by `rule` at the current token, where the productions
@@ -1201,13 +1538,14 @@ extension Parser {
                     "a generic list is kept before `(`, `.` or `\{`; parenthesize a comparison")
     }
 
-    // The lexer's refusal, at byte `at`: the whole parse, since the lexer
-    // stops at its first error. `rule` is the name the lexer gives it, which
+    // A refusal of the lexer's, at byte `at`: the parse of a file or segment
+    // that does not lex holds nothing else. `rule` is the name the lexer
+    // gives it, which
     // is a section 2.7 rule's or else no refusal's (`parse-error`, or a
     // token production's), and is reported as a plain parse error.
     public func lex_error(&var self, at: Int, message: String, rule: String, hint: String) {
-        self.record(Diagnostic(rule: rule_named(rule), start: at, end: at, message: message,
-                               hint: hint))
+        self.record(Diagnostic(rule: rule_named(rule), start: at, end: at, met: at, message: message,
+                               hint: hint, standing: DiagnosticStanding.Plain))
     }
 
     // A refusal named by `rule`, at the token `at`. A rule that refuses a
@@ -1272,8 +1610,9 @@ extension Parser {
     // Skips what is left of a construct that failed, from the token it started
     // at: forward to the line break or `;` that ends it at its own bracket
     // depth, or to the `}` or end of input that ends what holds it. A closer
-    // ends only a bracket of its own kind, so an unclosed `(` never swallows
-    // the block's `}`, and a `)` or `]` that closes nothing is stray.
+    // ends the innermost bracket of its own kind, so an unclosed `(` never
+    // swallows the `}` of a block in the construct or around it, and a `)` or
+    // `]` that closes nothing is stray.
     func recover(&var self, from: Int) {
         var open = Vector<TokenKind>()
         var depth = 0
@@ -1288,12 +1627,53 @@ extension Parser {
             if depth == 0 && boundary {
                 return
             }
-            if kind == TokenKind.RBrace && (depth == 0 || open[depth - 1] != TokenKind.LBrace) {
+            let after = track_bracket(&var open, depth, kind)
+            if kind == TokenKind.RBrace && after == depth {
                 return
             }
-            depth = track_bracket(&var open, depth, kind)
+            if closes_bracket(kind) && after == depth && self.speculating == 0 {
+                self.stray_closer = self.here()
+            }
+            depth = after
             self.advance()
         }
+    }
+
+    // Skips what is left of the statement that failed, which began at token
+    // `from`, and each `else` or `catch` on a line of its own after it that the
+    // statement would have taken.
+    func recover_statement(&var self, from: Int) {
+        self.recover(from)
+        var at = from
+        while self.goes_on_after_break(at) {
+            self.skip_newlines()
+            at = self.pos
+            self.advance()
+            self.recover(at)
+        }
+    }
+
+    // Whether line breaks here lead to an `else` or a `catch` that the failed
+    // text from token `from` on asks for.
+    func goes_on_after_break(&self, from: Int) -> Bool {
+        let next = self.kind_at(self.breaks_ahead(0))
+        if next != TokenKind.Else && next != TokenKind.Catch {
+            return false
+        }
+        var k = from
+        while k < self.pos {
+            let kind = self.tokens[k].kind
+            let asks = if next == TokenKind.Catch {
+                kind == TokenKind.Try
+            } else {
+                kind == TokenKind.If || kind == TokenKind.Guard
+            }
+            if asks {
+                return true
+            }
+            k = k + 1
+        }
+        false
     }
 
     // ---- the depth funnel -----------------------------------------------------
@@ -1512,9 +1892,10 @@ extension Parser {
             let d = self.docs[i]
             if d.kind.equals("module") && d.line > first_line {
                 let at = self.builder.tree.source.offset_of(d.line, d.col)
-                self.record(Diagnostic(rule: Rule.Lex_ModuleDoc, start: at, end: at + 3,
+                self.record(Diagnostic(rule: Rule.Lex_ModuleDoc, start: at, end: at + 3, met: at,
                                        message: "a `//!` comment stands only before the file's first token",
-                                       hint: "make it a `//` comment, or move it to the top"))
+                                       hint: "make it a `//` comment, or move it to the top",
+                                       standing: DiagnosticStanding.Plain))
                 return
             }
             i = i + 1
@@ -1545,20 +1926,23 @@ extension Parser {
             try! message.append(":")
             try! message.append(e.col)
             try! message.append("; a declaration takes one")
-            self.record(Diagnostic(rule: Rule.Lex_DocAttach, start: at, end: at + 3,
+            self.record(Diagnostic(rule: Rule.Lex_DocAttach, start: at, end: at + 3, met: at,
                                    message: message.build(),
-                                   hint: "join the two runs, or make one a `//` comment"))
+                                   hint: "join the two runs, or make one a `//` comment",
+                                   standing: DiagnosticStanding.Plain))
             return
         }
         if run.after_attributes {
-            self.record(Diagnostic(rule: Rule.Lex_DocAttach, start: at, end: at + 3,
+            self.record(Diagnostic(rule: Rule.Lex_DocAttach, start: at, end: at + 3, met: at,
                                    message: "this doc comment documents no declaration: it stands after the declaration's attributes",
-                                   hint: "move it above the attributes"))
+                                   hint: "move it above the attributes",
+                                   standing: DiagnosticStanding.Plain))
             return
         }
-        self.record(Diagnostic(rule: Rule.Lex_DocAttach, start: at, end: at + 3,
+        self.record(Diagnostic(rule: Rule.Lex_DocAttach, start: at, end: at + 3, met: at,
                                message: "this doc comment documents no declaration",
-                               hint: "make it a `//` comment, or move it before a declaration"))
+                               hint: "make it a `//` comment, or move it before a declaration",
+                               standing: DiagnosticStanding.Plain))
     }
 
     // The first doc line of another run attached to the declaration at token
@@ -1666,9 +2050,13 @@ extension Parser {
                 any = true
             }
             let from = self.pos
+            let start = self.here()
             let before = self.diagnostics.len()
             let point = self.resume_point()
             self.begin_statement()
+            if kind == TokenKind.RBrace {
+                self.explain_stray_brace(start)
+            }
             let statement = (group && begins_statement(kind)
                              && not begins_top_level_item(kind, self.current_word()))
             let ok = if statement { self.refuse_group_statement() } else { self.parse_item() }
@@ -1677,13 +2065,28 @@ extension Parser {
                 self.recover(from)
             }
             self.drop_refused(ok, from, before, &point)
+            self.note_unit(ok, start, before)
             let after = self.kind()
-            if after == TokenKind.Newline {
+            if after == TokenKind.RBrace && not inline && not ok && not self.interface {
+                // One refusal covers it. An interface parse adds the one below,
+                // which no dropped declaration accounts for, so that such a
+                // file is refused whole.
+                self.advance()
+                self.skip_newlines()
+            } else if after == TokenKind.Newline {
                 self.skip_newlines()
             } else if after == TokenKind.Eof || (inline && after == TokenKind.RBrace) {
                 break
             } else {
                 let from_here = self.pos
+                let refused_at = self.here()
+                if after == TokenKind.RBrace {
+                    self.explain_stray_brace(refused_at)
+                }
+                if self.run_start < 0 {
+                    self.run_start = refused_at
+                    self.run_after = self.unit_start
+                }
                 if after == TokenKind.Semicolon {
                     let _ = self.error_by(Rule.Rule_DeclarationSeparator,
                                           "declarations are not joined by `;`; put each on its own line",
@@ -1853,7 +2256,7 @@ extension Parser {
         self.skip_newlines()
         self.see(alt)
         if self.kind() != TokenKind.LBrace {
-            return self.error("expected `\{` to open the test case's body")
+            return self.error_braceless("expected `\{` to open the test case's body")
         }
         if not self.parse_block() {
             return false
@@ -2290,6 +2693,15 @@ extension Parser {
     }
 
     func refuse_effect_prefix(&var self, at: Int) -> Bool {
+        var k = at
+        while self.tokens[k].kind != TokenKind.Func && self.tokens[k].kind != TokenKind.Init {
+            k = k + 1
+        }
+        if self.tokens[k].kind == TokenKind.Init {
+            return self.refuse(Rule.Decl_RefusedEffectPrefix, at,
+                               "an `init`'s effects are written after its parameters",
+                               "move the word into the effect slot: `init(...) unsafe -> T`, `init(...) blocking -> T`, or `constexpr` for `const`")
+        }
         self.refuse(Rule.Decl_RefusedEffectPrefix, at,
                     "a function's effects are written after its parameters",
                     "move the word into the effect slot: `func f(…) unsafe -> T`, `func f(…) blocking -> T`, or `constexpr` for `const`")
@@ -2588,7 +3000,7 @@ extension Parser {
     func open_body(&var self, message: String) -> Int {
         self.skip_newlines()
         if self.kind() != TokenKind.LBrace {
-            let _ = self.error(message)
+            let _ = self.error_braceless(message)
             return -1
         }
         let open = self.pos
@@ -2902,6 +3314,7 @@ extension Parser {
                 any = true
             }
             let from = self.pos
+            let start = self.here()
             let before = self.diagnostics.len()
             let point = self.resume_point()
             self.begin_statement()
@@ -2911,6 +3324,7 @@ extension Parser {
                 self.recover(from)
             }
             self.drop_refused(ok, from, before, &point)
+            self.note_unit(ok, start, before)
             let after = self.kind()
             if after == TokenKind.Newline {
                 self.skip_newlines()
@@ -3278,7 +3692,7 @@ extension Parser {
     func parse_body_block(&var self, message: String) -> Bool {
         self.skip_newlines()
         if self.kind() != TokenKind.LBrace {
-            return self.error(message)
+            return self.error_braceless(message)
         }
         if self.interface {
             return self.skip_body()
@@ -3836,9 +4250,10 @@ extension Parser {
                 if self.builder.tree.source.spans_equal(a.start, a.end, b.start, b.end) {
                     let symbol = self.builder.node_at(first + 1 + i)
                     self.record(Diagnostic(rule: Rule.Rule_ImportNames, start: symbol.start,
-                                           end: symbol.end,
+                                           end: symbol.end, met: symbol.start,
                                            message: "this import binds a name the list already binds",
-                                           hint: "import each name once, and give a second one its own alias"))
+                                           hint: "import each name once, and give a second one its own alias",
+                                           standing: DiagnosticStanding.Plain))
                     return false
                 }
                 j = j + 1
@@ -3908,19 +4323,20 @@ extension Parser {
             }
             k = k + 1
         }
-        self.report(Rule.Lex_UnclosedBracket, open, "this bracket is never closed", "")
+        let miscounted = self.open_brackets > 0 && open < self.file_tokens
+        self.report(Rule.Lex_UnclosedBracket, open, "this bracket is never closed", "",
+                    if miscounted { DiagnosticStanding.Miscounted } else { DiagnosticStanding.Plain })
         false
     }
 
-    // The file's first unclosed bracket, reported at its opener before any
-    // other refusal (syntax.lex.unclosed-bracket): the parse would otherwise
-    // meet a later token first, where the text stops making sense. A closer
-    // that closes an opener deeper in the stack leaves the ones above it
-    // unclosed, and one that closes nothing is stray, which the parse reports.
+    // The file's unclosed brackets, reported at their openers before any other
+    // refusal (syntax.lex.unclosed-bracket): the parse would otherwise meet a
+    // later token first, where the text stops making sense. A closer that
+    // closes an opener deeper in the stack leaves the ones above it unclosed,
+    // and one that closes nothing is stray, which the parse reports.
     func check_brackets(&var self) {
         var open = Vector<Int>()
         var depth = 0
-        var first = -1
         var k = 0
         while k < self.limit {
             let kind = self.tokens[k].kind
@@ -3933,20 +4349,55 @@ extension Parser {
                     j = j - 1
                 }
                 if j >= 0 {
-                    if j + 1 < depth && (first < 0 || open[j + 1] < first) {
-                        first = open[j + 1]
+                    if j + 1 < depth {
+                        self.refuse_open_run(&open, j + 1, depth, k)
                     }
                     depth = j
                 }
             }
             k = k + 1
         }
-        if depth > 0 && (first < 0 || open[0] < first) {
-            first = open[0]
+        if depth > 0 {
+            let end = self.limit
+            self.refuse_open_run(&open, 0, depth, end)
         }
-        if first >= 0 {
-            let _ = self.refuse_unclosed(first)
+    }
+
+    // Brackets `first..<past` of `open`, nested in one another, that token `at`,
+    // a closer of one around them or the end of input, leaves open: one
+    // refusal, at the innermost, whose hint counts the rest. The parse reads
+    // the text from the outermost as if it stood in them, up to `at`, or to the
+    // end where one is a `{`, which takes a later `}` for its own. On its own
+    // line the refusal stands alone.
+    func refuse_open_run(&var self, open: &Vector<Int>, first: Int, past: Int, at: Int) {
+        let source_end = self.builder.tree.source.len() + 1
+        let inner = self.tokens[open[past - 1]]
+        var braced = false
+        var k = first
+        while k < past {
+            braced = braced || self.tokens[open[k]].kind == TokenKind.LBrace
+            k = k + 1
         }
+        let around = past - 1 - first
+        let hint = if around == 0 {
+            ""
+        } else if around == 1 {
+            "nor is the bracket around it"
+        } else {
+            "nor are the {around} brackets around it"
+        }
+        self.open_brackets = self.open_brackets + around + 1
+        if self.tokens[at].kind == TokenKind.RBrace {
+            try! self.cutting_braces.push(self.tokens[at].start)
+        }
+        self.report(Rule.Lex_UnclosedBracket, open[past - 1], "this bracket is never closed", hint,
+                    DiagnosticStanding.Opener)
+        let outer = self.tokens[open[first]].start
+        self.obscure(outer, if braced { source_end } else { self.tokens[at].start })
+        let line_start = self.builder.tree.source.line_start(inner.line)
+        let last = inner.line == self.builder.tree.source.line_count()
+        let line_end = if last { source_end } else { self.builder.tree.source.line_start(inner.line + 1) - 1 }
+        self.obscure(line_start - 1, line_end)
     }
 
     // ---- functions -------------------------------------------------------------
@@ -4144,6 +4595,11 @@ extension Parser {
                                "a trait requirement is never `consumes`",
                                "declare the consuming method in an extension")
         }
+        if consumes >= 0 && host == EffectHost.Function {
+            return self.refuse(Rule.Rule_EffectSlot, consumes,
+                               "`consumes` stands only on a method whose receiver is `&var self`",
+                               "declare the parameter by value and `move` at the call site")
+        }
         if consumes >= 0 && not (host == EffectHost.Method && exclusive) {
             return self.refuse(Rule.Rule_EffectSlot, consumes,
                                "`consumes` stands only on a method whose receiver is `&var self`",
@@ -4203,14 +4659,15 @@ extension Parser {
     // after its first statement when `any`, which a brace whose first
     // element decided it is a closure has parsed already.
     func parse_statement_list(&var self, any: Bool) {
-        var list = ListState(any: any, need: false)
+        let reported = self.diagnostics.len()
+        var list = list_state(any, reported)
         while self.next_item(false, &var list) {
             let from = self.pos
             let point = self.resume_point()
             self.begin_statement()
             if not self.parse_statement(StatementPlace.Block) {
                 self.resume(&point)
-                self.recover(from)
+                self.recover_statement(from)
             }
         }
     }
@@ -4281,7 +4738,8 @@ extension Parser {
     // as statements are, up to the end of input. A separate loop from a
     // block's, so that no block can reach a declaration.
     func parse_unit_items(&var self) {
-        var list = ListState(any: false, need: false)
+        let reported = self.diagnostics.len()
+        var list = list_state(false, reported)
         while self.next_item(true, &var list) {
             let from = self.pos
             let point = self.resume_point()
@@ -4296,7 +4754,7 @@ extension Parser {
             }
             if not ok {
                 self.resume(&point)
-                self.recover(from)
+                self.recover_statement(from)
                 self.skip_unit_closer()
             }
         }
@@ -4325,6 +4783,11 @@ extension Parser {
                 if list.need {
                     let _ = self.refuse_semicolon()
                 }
+                // After a line break the last line is noted already.
+                if self.pos == 0 || self.tokens[self.pos - 1].kind != TokenKind.Newline {
+                    self.note_line(&var list)
+                }
+                self.tail_run = list.run
                 return false
             }
             if list.need && kind == TokenKind.Newline {
@@ -4332,6 +4795,7 @@ extension Parser {
                 list.need = false
             }
             if kind == TokenKind.Newline {
+                self.note_line(&var list)
                 self.skip_newlines()
                 let closes = self.kind() == TokenKind.Eof || (not unit && self.kind() == TokenKind.RBrace)
                 if list.any && not closes {
@@ -4381,9 +4845,9 @@ extension Parser {
         // Every identifier begins a statement, so a unit's items differ from
         // its statements only by their keywords.
         if begins_statement(kind) || (unit && begins_top_level_item(kind, "")) {
-            return self.error_by(Rule.Rule_Juxtaposition,
-                                 "two statements on one line need a `;` between them",
-                                 "put the second statement on a line of its own, or after a `;`")
+            let meant = self.gap_hint()
+            let hint = if meant.len() > 0 { meant } else { "put the second statement on a line of its own, or after a `;`" }
+            return self.error_by(Rule.Rule_Juxtaposition, "two statements on one line need a `;` between them", hint)
         }
         if is_assignment(kind) {
             return self.refuse_target()
@@ -5098,7 +5562,7 @@ extension Parser {
     func parse_body(&var self) -> Bool {
         self.skip_newlines()
         if self.kind() != TokenKind.LBrace {
-            return self.error("expected `\{` to open the body")
+            return self.error_braceless("expected `\{` to open the body")
         }
         self.parse_block()
     }
@@ -5745,7 +6209,7 @@ extension Parser {
         }
         self.skip_newlines()
         if self.kind() != TokenKind.LBrace {
-            return self.error("expected `\{` to open the match arms")
+            return self.error_braceless("expected `\{` to open the match arms")
         }
         let brace = self.pos
         let head = self.head
@@ -7845,7 +8309,7 @@ extension Parser {
         self.advance()
         self.skip_newlines()
         if self.kind() != TokenKind.LBrace {
-            return self.error("expected `\{` to open the `catch` block")
+            return self.error_braceless("expected `\{` to open the `catch` block")
         }
         if not self.parse_block() {
             return false
@@ -7885,7 +8349,7 @@ extension Parser {
         self.advance()
         self.skip_newlines()
         if self.kind() != TokenKind.LBrace {
-            return self.error("expected `\{` to open the `catch` block")
+            return self.error_braceless("expected `\{` to open the `catch` block")
         }
         if not self.parse_block() {
             return false
@@ -8290,7 +8754,8 @@ extension Parser {
         if kind == TokenKind.LBrace {
             return self.parse_brace()
         }
-        self.error("expected an expression")
+        let hint = self.operand_hint()
+        self.error_hinted("expected an expression", hint)
     }
 
     // After the integer literal at `digits`, a `.` written against it that no
@@ -8789,11 +9254,21 @@ extension Parser {
         if is_bracket_closer(closer) {
             return self.list_error(open, message)
         }
+        if closer == ListCloser.Body {
+            return self.error_braceless(message)
+        }
         self.error(message)
     }
 
     // A token that neither separates the list's elements nor closes it.
     func list_gap(&var self, shape: ListShape, open: Int) -> Bool {
+        if self.kind() == TokenKind.Colon && shape.list == CommaList.ArrayElements {
+            return self.error_hinted(list_gap_message(shape), "a map is written in braces: `\{\"a\": 1, \"b\": 2\}`")
+        }
+        if self.kind() == TokenKind.Colon && shape.list == CommaList.SetElements {
+            return self.error_hinted(list_gap_message(shape),
+                                     "every entry of a map is `key: value`, and no element of a set is")
+        }
         if shape.list == CommaList.BorrowBindings {
             return self.refuse_blockless_binding(open)
         }
@@ -8981,7 +9456,7 @@ extension Parser {
         if form == BraceForm.Closure {
             if not ok {
                 self.resume(&point)
-                self.recover(first)
+                self.recover_statement(first)
             }
             self.shadow_brace = saved_shadow
             if ok && bare {

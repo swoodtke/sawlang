@@ -1,0 +1,17 @@
+// An implicit member that is no line's start, or that starts one under an
+// opened block, continues nothing, so no chain is named.
+// EXPECT: error
+// EXPECT-ERROR-CONTAINS: diagnostics_method_chain_line_near_misses.saw:12:13
+// EXPECT-ERROR-CONTAINS: diagnostics_method_chain_line_near_misses.saw:14:9
+// EXPECT-ERROR-CONTAINS: no enum declares a case named `Nroth`
+// EXPECT-ERROR-ABSENT: a method chain
+
+enum Direction { case North, case South }
+
+func main() {
+    let d = .North
+    if true {
+        .South
+    }
+    let e: Direction = .Nroth
+}

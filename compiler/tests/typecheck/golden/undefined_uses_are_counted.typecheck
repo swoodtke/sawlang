@@ -1,0 +1,71 @@
+ERROR	name.undefined	compiler/tests/typecheck/golden/undefined_uses_are_counted.saw:5:31	cannot find `countr` in scope; did you mean `counter`?
+ERROR	name.undefined	compiler/tests/typecheck/golden/undefined_uses_are_counted.saw:6:31	cannot find `countr` in scope; did you mean `counter`?
+ERROR	name.undefined	compiler/tests/typecheck/golden/undefined_uses_are_counted.saw:7:31	cannot find `countr` in scope; did you mean `counter`? (2 more uses of `countr` are not listed)
+ERROR	name.undefined	compiler/tests/typecheck/golden/undefined_uses_are_counted.saw:10:19	cannot find `missing` in scope
+ERROR	name.undefined	compiler/tests/typecheck/golden/undefined_uses_are_counted.saw:17:21	cannot find `absent` in scope
+ERROR	name.undefined	compiler/tests/typecheck/golden/undefined_uses_are_counted.saw:18:22	cannot find `absent` in scope
+ERROR	name.undefined	compiler/tests/typecheck/golden/undefined_uses_are_counted.saw:19:21	cannot find `absent` in scope (1 more use of `absent` is not listed)
+(Module undefined_uses_are_counted
+  (declarations
+    (func f 5:6 private (signature (params (counter Int owned)) -> Int) (summary body (suspends no) (sync-callable yes)))
+    (func g 6:6 private (signature (params (counter Int owned)) -> Int) (summary body (suspends no) (sync-callable yes)))
+    (func h 7:6 private (signature (params (counter Int owned)) -> Int) (summary body (suspends no) (sync-callable yes)))
+    (func i 8:6 private (signature (params) -> Int) (summary body (suspends no) (sync-callable yes)))
+    (func j 9:6 private (signature (params) -> Int) (summary body (suspends no) (sync-callable yes)))
+    (func k 10:6 private (signature (params) -> Int) (summary body (suspends no) (sync-callable yes)))
+    (struct Row 13:8 private)
+    (field Row.cells 13:14 private [Int; 3])
+    (extension 14:1 (target undefined_uses_are_counted.Row))
+    (method Row.cell 16:10 private (signature (receiver exclusive) (params) (effects borrows) (lend place exclusive) -> &var Int synthesize-shared) (summary body (suspends no) (sync-callable yes)))
+    (method Row.cell 16:10 private (signature (receiver shared) (params) (effects borrows) (lend place shared) -> &Int derived-twin) (summary body (suspends no) (sync-callable yes)))
+    (func main 25:6 private (signature (params) -> Void) (summary body (suspends no) (sync-callable yes))))
+  (members
+    (undefined_uses_are_counted.Row
+      (field cells [Int; 3] private declared)
+      (method cell private (extension undefined_uses_are_counted))
+      (method cell private (extension undefined_uses_are_counted))))
+  (views
+    (undefined_uses_are_counted.Row cells cell cell))
+  (conformances)
+  (copy-tier
+    (undefined_uses_are_counted.Row Copy))
+  (bodies
+    (f 5:6
+      (5:31-5:37 Name (error) value temp))
+    (g 6:6
+      (6:31-6:37 Name (error) value temp))
+    (h 7:6
+      (7:31-7:37 Name (error) value temp))
+    (i 8:6
+      (8:19-8:25 Name (error) value temp))
+    (j 9:6
+      (9:19-9:25 Name (error) value temp))
+    (k 10:6
+      (10:19-10:26 Name (error) value temp))
+    (Row.cell 16:10
+      (17:13-17:18 BindingName (error) place temp)
+      (17:21-17:27 Name (error) value temp)
+      (18:13-18:19 BindingName (error) place temp)
+      (18:22-18:28 Name (error) value temp)
+      (19:13-19:18 BindingName (error) place temp)
+      (19:21-19:27 Name (error) value temp)
+      (20:13-20:19 BindingName (error) place temp)
+      (20:22-20:28 Name (error) value temp)
+      (21:14-21:31 Subscript.single Int place borrow-var (op []))
+      (21:14-21:24 Member [Int; 3] place project)
+      (21:14-21:18 SelfExpr undefined_uses_are_counted.Row place project)
+      (21:25-21:30 Name (error) place copy))
+    (Row.cell 16:10
+      (17:13-17:18 BindingName (error) place temp)
+      (17:21-17:27 Name (error) value temp)
+      (18:13-18:19 BindingName (error) place temp)
+      (18:22-18:28 Name (error) value temp)
+      (19:13-19:18 BindingName (error) place temp)
+      (19:21-19:27 Name (error) value temp)
+      (20:13-20:19 BindingName (error) place temp)
+      (20:22-20:28 Name (error) value temp)
+      (21:14-21:31 Subscript.single Int place borrow (op []))
+      (21:14-21:24 Member [Int; 3] place project)
+      (21:14-21:18 SelfExpr undefined_uses_are_counted.Row place project)
+      (21:25-21:30 Name (error) place copy))
+    (main 25:6)))

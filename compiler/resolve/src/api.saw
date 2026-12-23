@@ -176,6 +176,26 @@ public func resolve_record_from(out: &var StringBuilder, p: &var ResProgram, sta
     0
 }
 
+// A record's message: a tab or a line break in the source a refusal repeats
+// would end its field, or the record, so each control character is a space.
+// ENTRY POINTS:
+//     append_res_diag
+//     append_tc_diag
+//     mir_append_diag
+public func res_append_message(out: &var StringBuilder, message: &String) {
+    var from = 0
+    var k = 0
+    while k < message.len() {
+        if (message.byte_at(k) as Int) < 32 {
+            try! out.append(message.substring(from, k))
+            try! out.append(" ")
+            from = k + 1
+        }
+        k = k + 1
+    }
+    try! out.append(message.substring(from, message.len()))
+}
+
 // `ERROR<TAB>id<TAB>file:line:col<TAB>message`, or `NOTE` for a note.
 public func append_res_diag(out: &var StringBuilder, p: &ResProgram, d: &ResDiag) {
     if d.note {
@@ -189,6 +209,6 @@ public func append_res_diag(out: &var StringBuilder, p: &ResProgram, d: &ResDiag
     try! out.append(":")
     try! out.append(p.position_text(d.module, d.start))
     try! out.append("\t")
-    try! out.append(d.message)
+    res_append_message(&var out, &d.message)
     try! out.append("\n")
 }

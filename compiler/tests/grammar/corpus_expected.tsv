@@ -106,17 +106,30 @@ tests/corpus/attr_unknown_error.saw	FAIL	a-error: 7:2 refused by syntax.rule.att
 tests/corpus/const_generic_specialized_extension_unsupported.saw	FAIL	a-error: 31:16 near INT '4'
 tests/corpus/discard_var_error.saw	FAIL	a-removed: syntax.stmt.refused-var-discard
 tests/corpus/doc_comment_module_placement_error.saw	LEXERR	a-error: 12:1 refused by syntax.lex.module-doc
-tests/corpus/doc_comment_unattached_error.saw	FAIL	a-error: 12:1 refused by syntax.lex.doc-attach
+tests/corpus/doc_comment_unattached_error.saw	FAIL	a-error: 13:1 refused by syntax.lex.doc-attach
 tests/corpus/errors/align_on_function.saw	FAIL	a-error: 7:1 refused by syntax.rule.attribute-position
 tests/corpus/errors/align_on_struct_field.saw	FAIL	a-error: 8:5 refused by syntax.rule.attribute-position
 tests/corpus/errors/borrows_effect_slot_order.saw	FAIL	a-error: 15:43 refused by syntax.rule.effect-slot
 tests/corpus/errors/capture_self_move_requires_borrow_sigil.saw	FAIL	a-removed: syntax.expr.refused-capture-self
 tests/corpus/errors/capture_self_requires_borrow_sigil.saw	FAIL	a-removed: syntax.expr.refused-capture-self
-tests/corpus/errors/consumes_free_function.saw	FAIL	a-error: 11:21 refused by syntax.rule.effect-slot
+tests/corpus/errors/consumes_free_function.saw	FAIL	a-error: 10:21 refused by syntax.rule.effect-slot
 tests/corpus/errors/consumes_function_type.saw	FAIL	a-removed: syntax.type.refused-func-consumes
 tests/corpus/errors/consumes_needs_a_receiver.saw	FAIL	a-error: 15:32 refused by syntax.rule.effect-slot
 tests/corpus/errors/consumes_needs_var_self.saw	FAIL	a-error: 14:24 refused by syntax.rule.effect-slot
 tests/corpus/errors/consumes_trait_requirement.saw	FAIL	a-error: 14:28 refused by syntax.rule.requirement-borrows
+tests/corpus/errors/diagnostics_brace_too_many.saw	FAIL	a-error: 18:9 near IDENT 'n'
+tests/corpus/errors/diagnostics_every_parse_error.saw	FAIL	a-error: 19:5 near RETURN 'return'
+tests/corpus/errors/diagnostics_first_of_a_run.saw	FAIL	a-error: 9:26 near SELF 'self'
+tests/corpus/errors/diagnostics_innermost_bracket.saw	FAIL	a-error: 19:23 near RPAREN ')'
+tests/corpus/errors/diagnostics_interpolation_quote.saw	SEGLEX	a-error: 10:12 Lexer error at 1:14: Unexpected character
+tests/corpus/errors/diagnostics_lexical_errors.saw	LEXERR	a-error: Lexer error at 14:14: Unexpected character
+tests/corpus/errors/diagnostics_lexical_errors_after_a_lost_quote.saw	LEXERR	a-error: Lexer error at 11:13: Unexpected character
+tests/corpus/errors/diagnostics_parse_error_limit.saw	FAIL	a-error: 10:15 refused by syntax.rule.statement-separator
+tests/corpus/errors/diagnostics_parse_hints.saw	FAIL	a-error: 19:19 near EXCLAIM '!'
+tests/corpus/errors/diagnostics_parse_hints_near_misses.saw	FAIL	a-error: 19:17 near EXCLAIM '!'
+tests/corpus/errors/diagnostics_quote_hints.saw	LEXERR	a-error: Lexer error at 11:18: Unexpected character
+tests/corpus/errors/diagnostics_quote_hints_near_misses.saw	LEXERR	a-error: Lexer error at 10:16: Unexpected character
+tests/corpus/errors/diagnostics_unclosed_brackets_apart.saw	FAIL	a-error: 19:32 near RBRACE '}'
 tests/corpus/errors/semicolon_at_end_of_file.saw	FAIL	a-error: 13:22 refused by syntax.rule.declaration-separator
 tests/corpus/errors/semicolon_at_line_start.saw	FAIL	a-error: 14:5 refused by syntax.rule.statement-separator
 tests/corpus/errors/semicolon_before_closing_brace.saw	FAIL	a-error: 13:21 refused by syntax.rule.statement-separator
@@ -124,10 +137,10 @@ tests/corpus/errors/semicolon_before_newline.saw	FAIL	a-error: 12:15 refused by 
 tests/corpus/errors/semicolon_between_declarations.saw	FAIL	a-error: 12:24 refused by syntax.rule.declaration-separator
 tests/corpus/errors/semicolon_doubled.saw	FAIL	a-error: 12:15 refused by syntax.rule.statement-separator
 tests/corpus/errors/statement_juxtaposition_in_closure_and_module_scope.saw	FAIL	a-error: 17:26 refused by syntax.rule.juxtaposition
-tests/corpus/errors/statement_juxtaposition_in_control_flow_bodies.saw	FAIL	a-error: 13:28 refused by syntax.rule.juxtaposition
-tests/corpus/errors/statement_juxtaposition_in_declaration_lists.saw	FAIL	a-error: 16:50 refused by syntax.rule.declaration-separator
-tests/corpus/errors/statement_juxtaposition_in_function_and_method_bodies.saw	FAIL	a-error: 16:15 refused by syntax.rule.juxtaposition
-tests/corpus/errors/statement_juxtaposition_in_match_guard_and_try_blocks.saw	FAIL	a-error: 17:29 refused by syntax.rule.juxtaposition
+tests/corpus/errors/statement_juxtaposition_in_control_flow_bodies.saw	FAIL	a-error: 15:28 refused by syntax.rule.juxtaposition
+tests/corpus/errors/statement_juxtaposition_in_declaration_lists.saw	FAIL	a-error: 18:50 refused by syntax.rule.declaration-separator
+tests/corpus/errors/statement_juxtaposition_in_function_and_method_bodies.saw	FAIL	a-error: 17:15 refused by syntax.rule.juxtaposition
+tests/corpus/errors/statement_juxtaposition_in_match_guard_and_try_blocks.saw	FAIL	a-error: 19:29 refused by syntax.rule.juxtaposition
 tests/corpus/errors/static236_enum_method_no_receiver.saw	FAIL	a-error: 13:5 refused by syntax.rule.receiver-and-static
 tests/corpus/errors/static236_generic_extension_no_receiver.saw	FAIL	a-error: 13:5 refused by syntax.rule.receiver-and-static
 tests/corpus/errors/static236_static_init.saw	FAIL	a-removed: syntax.decl.refused-member-static
@@ -137,7 +150,7 @@ tests/corpus/errors/static236_trait_default_no_receiver.saw	FAIL	a-error: 14:5 r
 tests/corpus/errors/static236_trait_requirement_no_receiver.saw	FAIL	a-error: 12:5 refused by syntax.rule.receiver-and-static
 tests/corpus/errors/static_in_function.saw	FAIL	a-error: 8:5 near STATIC 'static'
 tests/corpus/errors/static_var_without_unsafe.saw	FAIL	a-removed: syntax.decl.refused-static
-tests/corpus/errors/string_interpolation_unescaped_brace.saw	SEGLEX	a-error: 11:27 Lexer error at 1:1: Unexpected character
+tests/corpus/errors/string_interpolation_unescaped_brace.saw	SEGLEX	a-error: 10:27 Lexer error at 1:1: Unexpected character
 tests/corpus/errors/string_unknown_escape.saw	LEXERR	a-error: 9:14 refused by syntax.lex.escape: unknown escape in a string literal
 tests/corpus/errors/trailing_dot_float.saw	FAIL	a-error: 9:13 refused by syntax.lex.float-point
 tests/corpus/errors/unknown_directive.saw	LEXERR	a-error: 9:13 refused by syntax.lex.directive: unknown directive after `#`

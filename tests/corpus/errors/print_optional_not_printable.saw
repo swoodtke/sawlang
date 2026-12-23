@@ -5,7 +5,6 @@
 //
 // The hint names what works: `Int?` is not a nominal type, and the orphan rule
 // would forbid a conformance even if it were, so the way out is to unwrap it.
-// XFAIL: SL-1283
 // EXPECT: error
 // EXPECT-ERROR-RULE: format.argument
 // EXPECT-ERROR-CONTAINS: unwrap it first

@@ -18,6 +18,11 @@ import sawresolve.kinds.{res_is_capture, res_is_closure_param, res_is_decl_item,
 import sawresolve.lookup.{ResShadow, ResSpace}
 import sawresolve.model.{ResBindKind, ResBinding, ResCall, ResCallClass, ResConformance, ResDeclKind}
 import sawresolve.program.{ResProgram}
+import sawresolve.refusals.{ResChainRefusal}
+
+static RES_WALK_TAB: Int = 9
+static RES_WALK_NEWLINE: Int = 10
+static RES_WALK_SPACE: Int = 32
 
 // Phase 3 over `layer`'s modules.
 public func res_resolve_bodies(p: &var ResProgram, layer: &FrontLayer) {
@@ -259,7 +264,7 @@ extension ResProgram {
                 while j < m {
                     let c = self.child(g, j)
                     if self.is_alt(c, Alt.Type_Path) {
-                        let _ = self.walk_path(c, ResSpace.Type)
+                        let _ = self.walk_path(c, ResSpace.Trait)
                     } else if not self.is_leaf(c) {
                         self.walk_type(c)
                     }
@@ -417,7 +422,7 @@ extension ResProgram {
                 while j < parts {
                     let b = self.child(c, j)
                     if self.is_alt(b, Alt.Type_Path) {
-                        let _ = self.walk_path(b, ResSpace.Type)
+                        let _ = self.walk_path(b, ResSpace.Trait)
                     }
                     j = j + 1
                 }
@@ -432,7 +437,7 @@ extension ResProgram {
         while k < n {
             let c = self.child(t, k)
             if self.is_alt(c, Alt.Type_Path) {
-                let _ = self.walk_path(c, ResSpace.Type)
+                let _ = self.walk_path(c, ResSpace.Trait)
                 refines = true
             }
             k = k + 1
@@ -486,7 +491,7 @@ extension ResProgram {
         while k < n {
             let c = self.child(x, k)
             if c != head && self.is_alt(c, Alt.Type_Path) {
-                let trait_binding = self.walk_path(c, ResSpace.Type)
+                let trait_binding = self.walk_path(c, ResSpace.Trait)
                 let m = self.current
                 try! self.conformances.push(ResConformance(module: m, ext: ext, path: c,
                                                            target: target,
@@ -781,18 +786,175 @@ extension ResProgram {
         }
     }
 
+    // Where the line that holds the `.` before `leaf` starts, when nothing but
+    // blanks stands before the `.` on it; -1 otherwise.
+    func leading_dot_line(&self, leaf: Int) -> Int {
+        let text = self.module_text(self.current)
+        var at = self.nodes[leaf].start - 1
+        while at > 0 {
+            let b = text.byte_at(at - 1) as Int
+            if b == RES_WALK_NEWLINE {
+                return at
+            }
+            if b != RES_WALK_SPACE && b != RES_WALK_TAB {
+                return -1
+            }
+            at = at - 1
+        }
+        at
+    }
+
+    // The last line before the one that starts at byte `start` that holds more
+    // than blanks and a comment, trimmed, its trailing comment cut; "" for none.
+    func code_line_above(&self, start: Int) -> String {
+        let text = self.module_text(self.current)
+        var end = start - 1
+        while end > 0 {
+            var begin = end
+            while begin > 0 && (text.byte_at(begin - 1) as Int) != RES_WALK_NEWLINE {
+                begin = begin - 1
+            }
+            let line = text.substring(begin, self.comment_start(&text, begin, end)).trim()
+            if line.len() > 0 {
+                return line
+            }
+            end = begin - 1
+        }
+        ""
+    }
+
+    // The first `//` in the bytes `begin..<end` of `text`, or `end`.
+    func comment_start(&self, text: &String, begin: Int, end: Int) -> Int {
+        var k = begin
+        while k + 1 < end {
+            if text.byte_at(k) == 47 && text.byte_at(k + 1) == 47 {
+                return k
+            }
+            k = k + 1
+        }
+        end
+    }
+
+    // What the refusal of the implicit member at `leaf` adds when it starts a
+    // line under an expression and some type has a method or a field of its
+    // name, where a method chain was meant to go on: "" elsewhere (GRAMMAR.md,
+    // syntax.rule.implicit-member).
+    // ENTRY POINTS:
+    //     record_cases
+    //     refuse_implicit_without_type (typecheck)
+    public func chain_break_hint(&var self, leaf: Int) -> String {
+        let start = self.leading_dot_line(leaf)
+        if start <= 0 {
+            return ""
+        }
+        let name = self.leaf_name(leaf)
+        if not self.names_member(name) {
+            return ""
+        }
+        let above = self.code_line_above(start)
+        if above.len() == 0 {
+            return ""
+        }
+        let last = above.byte_at(above.len() - 1) as Int
+        let word = (last >= 48 && last <= 57) || (last >= 65 && last <= 90) || (last >= 97 && last <= 122) || last == 95
+        // `)`, `]`, `"`, `!`
+        let closes = last == 41 || last == 93 || last == 34 || last == 33
+        if not (word || closes) || above.ends_with("return") {
+            return ""
+        }
+        "; a line that starts with `.` does not continue the line before it: a method chain goes on to another line only inside parentheses"
+    }
+
+    // Whether some type of the program declares a method or a field `name`.
+    func names_member(&self, name: Int) -> Bool {
+        var d = 0
+        while d < self.decls.len() {
+            let decl = self.decls[d]
+            let member = decl.kind == ResDeclKind.Method || decl.kind == ResDeclKind.Requirement ||
+                decl.kind == ResDeclKind.Field
+            if member && decl.name == name {
+                return true
+            }
+            d = d + 1
+        }
+        false
+    }
+
+    // The refused chain the line `leaf` starts goes on from, an index into
+    // `refusals.chains`, or -1: one whose own line is among the lines that
+    // start with a `.` right above this one, so that its refusal says all that
+    // this one's would. The lines alone prove nothing: a chain inside
+    // parentheses starts them too, and so does a string's text.
+    // ENTRY POINTS:
+    //     record_cases
+    //     refuse_implicit_without_type (typecheck)
+    public func chain_above(&self, leaf: Int) -> Int {
+        let line = self.leading_dot_line(leaf)
+        if line <= 0 {
+            return -1
+        }
+        let text = self.module_text(self.current)
+        var first = line
+        var end = line - 1
+        while end > 0 {
+            var begin = end
+            while begin > 0 && (text.byte_at(begin - 1) as Int) != RES_WALK_NEWLINE {
+                begin = begin - 1
+            }
+            let code = text.substring(begin, self.comment_start(&text, begin, end)).trim()
+            if code.len() > 0 {
+                if not code.starts_with(".") {
+                    break
+                }
+                first = begin
+            }
+            end = begin - 1
+        }
+        self.refusals.chain_in(self.current, first, line)
+    }
+
+    // Notes that refusal `diag`, `typed` when it is typecheck's, says with
+    // `message` how the chain that the line of `leaf` breaks goes on.
+    public func note_chain(&var self, leaf: Int, typed: Bool, diag: Int, message: String) {
+        let m = self.current
+        let start = self.nodes[leaf].start
+        try! self.refusals.chains.push(ResChainRefusal(module: m, start: start, typed: typed, diag: diag,
+                                                       message: message, left_out: 0, counted_to: start))
+    }
+
+    // Counts the line of `leaf` on the refused chain `k` instead of refusing
+    // it. Gives the refusal's new message when it is typecheck's to change.
+    public func count_on_chain(&var self, k: Int, leaf: Int) -> String {
+        let start = self.nodes[leaf].start
+        let message = self.refusals.count_chain_line(k, start)
+        let c = self.refusals.chains[k]
+        if not c.typed {
+            var d = self.diags[c.diag]
+            d.message = message
+            self.diags[c.diag] = d
+        }
+        message
+    }
+
     // Records a case selector: the cases named `name` in the current module's
     // import closure, among which typecheck chooses. A name no enum there
     // declares as a case is refused.
     func record_cases(&var self, leaf: Int, name: Int) {
         if not self.sees_case(name, false) {
             let text = self.name_text(name)
-            var msg = StringBuilder()
-            try! msg.append("no enum declares a case named `")
-            try! msg.append(text)
-            try! msg.append("`")
-            self.refuse(leaf, "name.unknown-case", msg.build())
             self.record_error(leaf)
+            let chain = self.chain_above(leaf)
+            if chain >= 0 {
+                let _ = self.count_on_chain(chain, leaf)
+                return
+            }
+            let hint = self.chain_break_hint(leaf)
+            let message = "no enum declares a case named `{text}`{hint}"
+            let refused = self.diags.len()
+            self.refuse(leaf, "name.unknown-case", message)
+            if hint.len() > 0 && self.diags.len() > refused {
+                self.note_chain(leaf, false, refused, message)
+            }
             return
         }
         self.record(leaf, ResBinding(kind: ResBindKind.Cases, module: -1, decl: -1, name: name,
@@ -1332,7 +1494,7 @@ extension ResProgram {
         let pattern = self.first_node_child(arm)
         let body = self.last_node_child(arm)
         let now = self.records.len()
-        self.bind_pattern(pattern, ResShadow.Flat, now)
+        self.bind_pattern(pattern, ResShadow.Pattern, now)
         let n = self.child_count(arm)
         var k = 0
         while k < n {
@@ -1419,7 +1581,7 @@ extension ResProgram {
             },
             case Type_Any -> {
                 let path = self.first_node_child(t)
-                let _ = self.walk_path(path, ResSpace.Type)
+                let _ = self.walk_path(path, ResSpace.Trait)
             },
             case Type_Array -> {
                 let element = self.first_node_child(t)

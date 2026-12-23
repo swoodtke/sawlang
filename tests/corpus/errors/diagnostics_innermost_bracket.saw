@@ -1,0 +1,23 @@
+// The bracket reported is the one the text leaves open, the innermost of
+// several, and never one a closer matches that the parse lost count of. The
+// last record counts what is left out.
+// EXPECT: error
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: diagnostics_innermost_bracket.saw:19:15 this bracket is never closed (syntax.lex.unclosed-bracket); 4 more refusals follow: `sawc parse --check
+// EXPECT-ERROR-ABSENT: diagnostics_innermost_bracket.saw:16:
+// EXPECT-ERROR-ABSENT: diagnostics_innermost_bracket.saw:21:
+// EXPECT-ERROR-ABSENT: diagnostics_innermost_bracket.saw:23:
+
+func run(f: () -> Int) -> Int {
+    f()
+}
+
+// The parse gives `main`'s own `}` to the closure and finds `main` unclosed.
+func main() {
+    let a = 1
+    let b = 2
+    print(run({ a + b ))
+    print("c")
+}
+
+func after() { }

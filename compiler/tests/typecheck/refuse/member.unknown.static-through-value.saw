@@ -1,0 +1,14 @@
+// refuses: member.unknown at 13:14
+// a `static` method called on a value: the refusal names the type's spelling (spec, Static methods; SL-1015)
+// message: `make` is a static method of `Bag` and cannot be called on a value: call it on the type: `Bag.make(...)`
+
+struct Bag { n: Int }
+
+extension Bag {
+    static func make(seed: Int) -> Bag { Bag(n: seed) }
+}
+
+func again(b: Bag) -> Bag {
+    let c = b
+    return c.make(seed: 5)
+}

@@ -207,6 +207,9 @@ public struct ResPending {
     // An Inherited name the lookup bound outside the trait: an inherited
     // associated type of its name shadows that binding, and none leaves it.
     bound: Bool
+    // What a bare or an unbound inherited name's refusal adds, computed while
+    // the locals it was looked up among are in scope.
+    hint: String
 }
 
 // One name occurrence and what it denotes.

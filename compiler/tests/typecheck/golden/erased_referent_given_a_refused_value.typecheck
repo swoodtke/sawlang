@@ -1,0 +1,16 @@
+ERROR	name.undefined	compiler/tests/typecheck/golden/erased_referent_given_a_refused_value.saw:9:9	cannot find `nope` in scope
+(Module erased_referent_given_a_refused_value
+  (declarations
+    (trait Shape 4:7 private)
+    (requirement Shape.area 5:10 (signature (receiver shared) (params) -> Int))
+    (func replace 8:6 private (signature (params (s &var any erased_referent_given_a_refused_value.Shape exclusive)) -> Void) (summary body (suspends no) (sync-callable yes)))
+    (func main 12:6 private (signature (params) -> Void) (summary body (suspends no) (sync-callable yes))))
+  (members)
+  (views)
+  (conformances)
+  (copy-tier)
+  (bodies
+    (replace 8:6
+      (9:5-9:6 Name &var any erased_referent_given_a_refused_value.Shape (deref any erased_referent_given_a_refused_value.Shape) place write)
+      (9:9-9:13 Name (error) value temp))
+    (main 12:6)))

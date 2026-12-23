@@ -3,7 +3,6 @@
 // wrong module, which is the wrong place to learn that two imports disagree
 // about a name. `as` is the fix, and the hint says so; the refusal reports once,
 // with no cascade at the use.
-// XFAIL: SL-1284
 // COMPILE-FLAGS: --module-path data={TESTDIR}/modules/import150_dup
 // EXPECT: error
 // EXPECT-ERROR-RULE: import.duplicate-qualifier

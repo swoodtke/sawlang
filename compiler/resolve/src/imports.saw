@@ -5,6 +5,7 @@
 // cycles are found with an explicit stack (principle 6), and each module's
 // import closure bounds the cases its patterns consult.
 
+import sawparse.grammar.{Alt}
 import sawresolve.collect.{res_is_top_level}
 import sawresolve.layer.{FrontLayer}
 import sawresolve.model.{ResBindKind, ResBinding, ResDecl, ResDeclKind, ResExport, ResImportForm, ResModuleKind, ResName, ResVis}
@@ -13,6 +14,7 @@ import sawresolve.loader.{res_after_first_segment, res_base_name, res_import_pla
                               res_stored_case}
 import sawresolve.names.{ResIndex}
 import sawresolve.program.{ResProgram}
+import sawresolve.suggest.{res_nearest}
 
 // Whether two bindings denote the same thing.
 public func res_same_binding(a: &ResBinding, b: &ResBinding) -> Bool {
@@ -386,7 +388,9 @@ extension ResProgram {
                         try! msg.append(a)
                         try! msg.append("` and `")
                         try! msg.append(b)
-                        try! msg.append("`")
+                        try! msg.append("`; rename one with `as`, as `import ")
+                        try! msg.append(self.text_of(imp.module, imp.path))
+                        try! msg.append(" as <name>`")
                         self.refuse(imp.qualifier_leaf, "import.duplicate-qualifier", msg.build())
                     }
                     at = self.qualifiers.following(at)
@@ -500,6 +504,18 @@ extension ResProgram {
             k = k + 1
         }
         try! msg.append(self.module_name(target))
+        k = from
+        while k < top {
+            let e = if k < top - 1 { self.imports[edge[k] - 1] } else { self.imports[closing] }
+            try! msg.append(if k == from { "; `" } else { ", `" })
+            try! msg.append(self.module_name(stack[k]))
+            try! msg.append("` imports `")
+            try! msg.append(self.module_name(e.target))
+            try! msg.append("` at ")
+            try! msg.append(self.node_position(e.module, e.node))
+            k = k + 1
+        }
+        try! msg.append(": move what both sides need into a module they both import")
         let imp = self.imports[first_edge]
         self.current = imp.module
         self.refuse(imp.node, "import.cycle", msg.build())
@@ -950,14 +966,36 @@ extension ResProgram {
             self.refuse_hidden(leaf, d, selected_from: if selecting { m } else { -1 })
             return
         }
-        if self.bare.first(m, name) >= 0 || self.qualifiers.first(m, name) >= 0 {
+        // A name the module does re-export, at a tier that stops short of here.
+        let entry = self.surface.first(m, name)
+        if entry >= 0 {
+            let binding = self.exports[self.surface.value(entry)].binding
+            let hidden = self.hidden_decl(binding, name)
+            if hidden >= 0 {
+                self.refuse_hidden(leaf, hidden)
+                return
+            }
+        }
+        let from = self.import_source(m, name)
+        if from >= 0 {
             var msg = StringBuilder()
             try! msg.append("`")
             try! msg.append(text)
             try! msg.append("` is imported by `")
             try! msg.append(module)
-            try! msg.append("` but not re-exported: add `public import` there, or import it directly")
+            try! msg.append("` but not re-exported, so `")
+            try! msg.append(text)
+            try! msg.append("` is not part of `")
+            try! msg.append(module)
+            try! msg.append("`'s surface: ")
+            // No program can change std.
+            try! msg.append(if self.is_std_module(m) { "import `" } else { "add `public import` there, or import `" })
+            try! msg.append(self.module_name(from))
+            try! msg.append("` directly")
             self.refuse(leaf, "import.not-reexported", msg.build())
+            return
+        }
+        if self.qualifier_is_contested(m, leaf) {
             return
         }
         var msg = StringBuilder()
@@ -966,7 +1004,119 @@ extension ResProgram {
         try! msg.append("` is not defined in `")
         try! msg.append(module)
         try! msg.append("`")
+        try! msg.append(self.elsewhere_hint(m, name))
         self.refuse(leaf, "import.unknown-symbol", msg.build())
+    }
+
+    // The declaration binding `b` of a module's surface names, for the refusal
+    // of a viewer its tier hides it from; -1 for what has no declaration.
+    public func hidden_decl(&self, b: ResBinding, name: Int) -> Int {
+        if b.kind == ResBindKind.Overload {
+            let own = self.top.first(b.module, b.name)
+            return if own >= 0 { self.top.value(own) } else { -1 }
+        }
+        if b.kind == ResBindKind.Decl { b.decl } else { -1 }
+    }
+
+    // The module `m`'s own imports bring `name` from: a selected symbol's, or
+    // the one `name` is the qualifier of; -1 for none.
+    func import_source(&self, m: Int, name: Int) -> Int {
+        let bare = self.bare.first(m, name)
+        if bare >= 0 {
+            return self.imports[self.symbols[self.bare.value(bare)].import_at].target
+        }
+        let qualifier = self.qualifiers.first(m, name)
+        if qualifier >= 0 {
+            return self.imports[self.qualifiers.value(qualifier)].target
+        }
+        -1
+    }
+
+    // Whether the name before `leaf` in its path is a qualifier two imports of
+    // the current module bind: which of the two modules was meant is refused
+    // at the second import, so a member the first lacks says nothing.
+    func qualifier_is_contested(&self, target: Int, leaf: Int) -> Bool {
+        let m = self.current
+        var k = 0
+        while k < self.imports.len() {
+            let a = self.imports[k]
+            k = k + 1
+            if a.module != m || a.form != ResImportForm.Qualifier || a.target != target {
+                continue
+            }
+            var j = 0
+            while j < self.imports.len() {
+                let b = self.imports[j]
+                let clashes = b.module == m && b.form == ResImportForm.Qualifier && b.qualifier == a.qualifier &&
+                    b.target >= 0 && b.target != target
+                if clashes && self.head_spells(leaf, a.qualifier) {
+                    return true
+                }
+                j = j + 1
+            }
+        }
+        false
+    }
+
+    // Whether the segment before `leaf`, in the member access or the path that
+    // holds it, is `name`.
+    func head_spells(&self, leaf: Int, name: Int) -> Bool {
+        let around = self.node_around(leaf)
+        var head = -1
+        if around >= 0 && self.is_alt(around, Alt.Expr_Member) {
+            let base = self.child(around, 0)
+            if self.is_alt(base, Alt.Expr_Name) {
+                head = self.child(base, 0)
+            }
+        } else if around >= 0 && self.is_alt(around, Alt.Type_Path) {
+            var k = 1
+            while k < self.child_count(around) {
+                if self.child(around, k) == leaf {
+                    head = self.child(around, k - 1)
+                }
+                k = k + 1
+            }
+        }
+        head >= 0 && self.text_of(self.current, head).equals(self.name_text(name))
+    }
+
+    // What a name module `m` does not declare adds to its refusal: where std
+    // has it, or the near miss on `m`'s surface.
+    func elsewhere_hint(&var self, m: Int, name: Int) -> String {
+        if self.prelude.first(0, name) >= 0 {
+            return "; it is in the prelude and needs no import"
+        }
+        let gated = self.prelude.first(1, name)
+        if gated >= 0 {
+            let owner = self.module_name(self.decls[self.prelude.value(gated)].module)
+            let text = self.name_text(name)
+            return "; it is in `{owner}`: `import {owner}.\{{text}\}`"
+        }
+        // A module `m` imports by name or by glob alone: it binds no qualifier
+        // there, so nothing `m` writes would hand one on.
+        var k = 0
+        while k < self.imports.len() {
+            let imp = self.imports[k]
+            if imp.module == m && imp.target >= 0 && not imp.reexport && self.text_of(m, imp.leaf).equals(self.name_text(name)) {
+                let text = self.name_text(name)
+                let module = self.module_name(m)
+                return "; `{module}` imports it, and an import is private, so `{text}` is not part of `{module}`'s surface: import `{self.module_name(imp.target)}` directly"
+            }
+            k = k + 1
+        }
+        let viewer = self.current
+        self.refusals.mark_names(&self.names)
+        var nearest = res_nearest(self.name_text(name))
+        var e = 0
+        while e < self.exports.len() {
+            let entry = self.exports[e]
+            let near = entry.module == m && nearest.may_reach(self.refusals.marks[entry.name])
+            if near && self.visible_to(entry.vis, entry.owner, viewer) {
+                nearest.consider(self.name_text(entry.name))
+            }
+            e = e + 1
+        }
+        nearest.question()
     }
 }
 

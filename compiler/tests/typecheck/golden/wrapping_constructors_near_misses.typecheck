@@ -1,0 +1,26 @@
+ERROR	name.undefined	compiler/tests/typecheck/golden/wrapping_constructors_near_misses.saw:7:18	cannot find `Some` in scope
+ERROR	name.undefined	compiler/tests/typecheck/golden/wrapping_constructors_near_misses.saw:8:17	cannot find `Okay` in scope
+(Module wrapping_constructors_near_misses
+  (declarations
+    (struct Err 3:8 private)
+    (field Err.code 3:14 private Int)
+    (func main 5:6 private (signature (params) -> Void) (summary body (suspends no) (sync-callable yes))))
+  (members
+    (wrapping_constructors_near_misses.Err
+      (field code Int private declared)))
+  (views
+    (wrapping_constructors_near_misses.Err code))
+  (conformances)
+  (copy-tier
+    (wrapping_constructors_near_misses.Err Copy))
+  (bodies
+    (main 5:6
+      (6:9-6:13 BindingName wrapping_constructors_near_misses.Err place temp)
+      (6:16-6:28 Call.paren wrapping_constructors_near_misses.Err value temp (memberwise wrapping_constructors_near_misses.Err (owner wrapping_constructors_near_misses.Err)))
+      (6:26-6:27 IntLit Int value temp)
+      (7:9-7:15 BindingName (error) place temp)
+      (7:18-7:22 Name (error) value temp)
+      (8:9-8:14 BindingName (error) place temp)
+      (8:17-8:24 Call.paren (error) value temp)
+      (8:17-8:21 Name (error) value borrow)
+      (8:22-8:23 IntLit Int value temp))))

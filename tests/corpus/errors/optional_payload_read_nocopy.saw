@@ -1,11 +1,10 @@
 // A NoCopy payload is never read out of a place: `let g = o!` can't silently
 // duplicate a move-only resource. The error names the consuming spellings,
-// `move o!` and `o.take()`.
-// XFAIL: SL-1020
+// `move o!` and `o.take()!`.
 // EXPECT: error
 // EXPECT-ERROR-RULE: transfer.implicit-copy
 // EXPECT-ERROR-CONTAINS: `move o!`
-// EXPECT-ERROR-CONTAINS: `o.take()`
+// EXPECT-ERROR-CONTAINS: `o.take()!`
 
 struct Res { id: Int }
 

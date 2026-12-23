@@ -1,0 +1,29 @@
+// A parse error at a common mistake says how Saw writes it. Every one here is
+// reported in one build.
+// EXPECT: error
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: a negation is written `not`, as in `not ready`
+// EXPECT-ERROR-CONTAINS: diagnostics_parse_hints.saw:21:9 expected an expression (parse-error): a line that starts with an operator does not continue the line before it
+// EXPECT-ERROR-CONTAINS: no `?` follows a call: `try f()` hands a failed call's error to the caller
+// EXPECT-ERROR-CONTAINS: a number has no exponent form: write the decimal, `0.000000001`
+// EXPECT-ERROR-CONTAINS: write the decimal, `1_500_000.0`
+// EXPECT-ERROR-CONTAINS: write the decimal, `0.0125`
+// EXPECT-ERROR-CONTAINS: a map is written in braces: `{"a": 1, "b": 2}`
+// EXPECT-ERROR-CONTAINS: an empty map is written `{:}`
+// EXPECT-ERROR-CONTAINS: every entry of a map is `key: value`, and no element of a set is
+
+func fetch() -> Result<Int, String> { 1 }
+
+func main() {
+    let ready = true
+    let waiting = !ready
+    let both = ready
+        && waiting
+    let fetched = fetch()?
+    let tiny = 1e-9
+    let large = 1.5E6
+    let small = 1.25e-2
+    let ages = ["ada": 36]
+    let none = [:]
+    let mixed = {1, 2: 3}
+}

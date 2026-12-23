@@ -1,0 +1,25 @@
+// A name undefined at many uses is listed at the first three, and the last of
+// them counts the rest, whether or not each use would have had the same hint.
+
+// Functions with a parameter of the near name, then two without one.
+func f(counter: Int) -> Int { countr }
+func g(counter: Int) -> Int { countr }
+func h(counter: Int) -> Int { countr }
+func i() -> Int { countr }
+func j() -> Int { countr }
+func k() -> Int { missing }
+
+// The body is checked again as its shared twin, which counts nothing twice.
+struct Row { cells: [Int; 3] }
+extension Row {
+    @synthesize(shared)
+    func cell(&var self) borrows -> &var Int {
+        let first = absent
+        let second = absent
+        let third = absent
+        let fourth = absent
+        lend self.cells[first]
+    }
+}
+
+func main() { }

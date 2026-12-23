@@ -9,8 +9,10 @@
 // EXPECT: error
 // EXPECT-ERROR-RULE: resolve.parse-refused
 // EXPECT-ERROR-CONTAINS: (syntax.rule.declaration-separator)
-// EXPECT-ERROR-CONTAINS: statement_juxtaposition_in_declaration_lists.saw:16:50
-// EXPECT-ERROR-CONTAINS: 3 more refusals follow
+// EXPECT-ERROR-CONTAINS: statement_juxtaposition_in_declaration_lists.saw:18:50
+// EXPECT-ERROR-CONTAINS: statement_juxtaposition_in_declaration_lists.saw:23:57
+// EXPECT-ERROR-CONTAINS: statement_juxtaposition_in_declaration_lists.saw:26:25
+// EXPECT-ERROR-CONTAINS: statement_juxtaposition_in_declaration_lists.saw:29:42
 
 // ROW 14 — an inline `module m { … }` body.
 module inline_row { public func a() -> Int { 1 } public func b() -> Int { 2 } }
