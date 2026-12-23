@@ -303,13 +303,6 @@ char **__saw_environ_get(void) {
     return SAW_ENVIRON;
 }
 
-/* The tree's runtime never sets `environ`, but the bootstrap seed's pinned
- * runtime IR does, and the seed links against this file, so the setter stays
- * until a seed bump retires it. */
-void __saw_environ_set(char **env) {
-    SAW_ENVIRON = env;
-}
-
 /* ---- The portable tag of an error a call returns -----------------------
  * The pthread functions return their error number instead of setting errno,
  * and the one classifier, `__saw_rt_last_syserror` (net_os.saw), reads errno.
@@ -615,74 +608,6 @@ long __saw_rt_proc_exit_status(long pid) {
         if (info.si_code == CLD_KILLED || info.si_code == CLD_DUMPED) return 256 + info.si_status;
     }
     return -__saw_classify_code(EAGAIN);
-}
-
-/* ---- What the bootstrap seed's pinned runtime still calls --------------
- * The tree's runtime starts a child with posix_spawn, but the seed's IR of
- * rt/common/proc.saw forks, and the seed links against this file, so its
- * helpers stay until a seed bump retires them: the raw errno in the forked
- * child; the PATH search's rule for it, `__saw_launch_next`'s from the
- * child's side; the descriptor limit; and the close of every descriptor from
- * 3 up but `keep`, which on macOS lists the ones it has with `proc_pidinfo`
- * where a loop to the limit would take tens of milliseconds. */
-#ifdef __linux__
-#include <sys/syscall.h>
-#endif
-#ifdef __APPLE__
-#include <libproc.h>
-#include <sys/proc_info.h>
-#endif
-
-long __saw_errno(void) {
-    return errno;
-}
-
-long __saw_exec_next(long code, const char *candidate) {
-    switch (code) {
-    case ENOENT:
-    case ENOTDIR:
-    case ELOOP:
-    case ENAMETOOLONG:
-        return 1;
-    case E2BIG:
-    case ENOMEM:
-        return 0;
-    default:
-        if (access(candidate, F_OK) != 0) return 1;
-        return code == EACCES ? 2 : 0;
-    }
-}
-
-long __saw_fd_limit(void) {
-    return getdtablesize();
-}
-
-/* How many open descriptors the macOS child lists at once before it falls
- * back to the close loop. */
-#define SAW_LISTED_FDS 512
-
-void __saw_close_inherited(long keep, long limit) {
-#if defined(__linux__) && defined(SYS_close_range)
-    long first_done = keep <= 3 ? 0 : syscall(SYS_close_range, 3u, (unsigned)(keep - 1), 0u);
-    if (first_done == 0 && syscall(SYS_close_range, (unsigned)(keep < 3 ? 3 : keep + 1), ~0u, 0u) == 0) {
-        return;
-    }
-#endif
-#ifdef __APPLE__
-    struct proc_fdinfo listed[SAW_LISTED_FDS];
-    int bytes = proc_pidinfo(getpid(), PROC_PIDLISTFDS, 0, listed, (int)sizeof listed);
-    if (bytes > 0 && bytes < (int)sizeof listed) {
-        int count = bytes / (int)PROC_PIDLISTFD_SIZE;
-        for (int i = 0; i < count; i++) {
-            int fd = listed[i].proc_fd;
-            if (fd >= 3 && fd != keep) close(fd);
-        }
-        return;
-    }
-#endif
-    for (long fd = 3; fd < limit; fd++) {
-        if (fd != keep) close((int)fd);
-    }
 }
 
 /* ---- The message of a stack overflow -----------------------------------

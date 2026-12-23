@@ -1,6 +1,6 @@
 # The cone of compiler/tests/std/cone/process_wait_blocking.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 132 declarations in 14 modules
+# 141 declarations in 14 modules
 
 std.alloc: 8
   extern __saw_rt_alloc
@@ -41,7 +41,7 @@ std.panic: 2
   extern __saw_rt_panic
   func panic_sink
 
-std.prelude: 15
+std.prelude: 17
   enum Optional
   enum Result
   func atomic_compare_exchange
@@ -50,6 +50,8 @@ std.prelude: 15
   method Atomic.compare_exchange
   method Atomic.load
   method Atomic.store
+  method Optional.is_none
+  method Optional.is_some
   method Result.is_err
   method Result.is_ok
   method UnsafeMutableInterior.ptr
@@ -58,30 +60,37 @@ std.prelude: 15
   struct Range
   struct UnsafeMutableInterior
 
-std.process: 23
-  extern __saw_rt_proc_spawn
-  extern __saw_rt_proc_spawn_env
-  extern __saw_rt_proc_try_wait
+std.process: 30
+  enum ProcessStream
+  extern __saw_rt_proc_exit_status
+  extern __saw_rt_proc_reap
+  extern __saw_rt_proc_start
   extern __saw_rt_sleep_ns
+  func orphans_push
   func orphans_sweep
+  func process_awaited
   func process_exit_code
   func process_holds_nul
-  func process_reaped
+  func process_let_go
+  func process_outcome
   func process_running
   func process_spawn_failure
+  func process_strings
   func process_sweep
   init Command.init
   method Child.deinit
   method Child.take_wait
   method Child.wait
-  method Command.redirection
   method Command.spawn
-  method Command.spawn_seam
-  method Command.spawned
+  method Command.started
   method Command.wait
+  method ProcessStrings.deinit
+  method ProcessStrings.first
   struct Child
   struct Command
   struct ProcessOrphans
+  struct ProcessRequest
+  struct ProcessStrings
 
 std.scalar: 2
   method Scalar.value

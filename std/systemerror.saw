@@ -248,11 +248,10 @@ extension SystemError {
     //     File.try_lock
     //     File.unlock
     //     Path.canonical
-    //     Child.wait
-    //     Command.spawn_seam
+    //     Command.captured
     //     std.process.process_spawn_failure
     //     std.process.process_outcome
-    //     std.process.process_drain_pipe
+    //     std.process.process_drained
     //     Thread.__saw_started
     //     std.panic.print_failure
     //     std.taskgroup.dump_tasks

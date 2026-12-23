@@ -404,7 +404,6 @@ runtime/shim.c	refs.position	1	Three rules hold for the block as a whole. Design
 runtime/shim.c	refs.position	1	to be destroyed before the block goes (SL-765). The layout is frozen in
 std/data.saw	refs.position	1	views, for the compiler's whole-container coercion (SL-988): null and 0
 std/map.saw	refs.position	1	The reporting twin of `copy`; its `try_` name awaits DF-257b's ruling.
-std/process.saw	refs.position	1	would run on until the child closed the pipe (SL-896). Each read lands in the
 std/set.saw	refs.position	1	The reporting twin of `copy`; its `try_` name awaits DF-257b's ruling.
 std/systemerror.saw	refs.position	1	the subject (SL-898): a retain of a string the caller already holds,
 std/task.saw	numbers.line	1	// at worker.saw:27 in middle

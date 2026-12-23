@@ -1,0 +1,114 @@
+// probe: stated
+// about: a child's process id stays its own until its `Child` is dropped: after `wait` has returned its exit code the id still names the ended child, in a task and in a thread, and the drop reaps it, conformance row K331 (SL-1093)
+// speeds: -O0 -O2
+// c helper: process_reaps_counted.c
+// prints: in a task: exited 7, its pid is held, and the drop frees it
+// prints: in a thread: exited 7, its pid is held, and the drop frees it
+// prints: after a cancelled wait: the drop leaves the child running, and the next launch after its end frees its pid
+// The child writes its pid to its standard error, a pipe of this program's.
+// `kill(pid, 0)` answers 0 while a process has the pid, a zombie included, and
+// -1 once it has been reaped. The C helper waits for a child's end without
+// reaping it, so one launch after that is enough.
+import std.process.{Child, Command}
+import std.thread.{Thread}
+
+extern "C" {
+    func pipe(ends: UnsafePointer<Int32>) -> Int32
+    func dup(fd: Int32) safe -> Int32
+    func dup2(from: Int32, to: Int32) -> Int32
+    func close(fd: Int32) -> Int32
+    func read(fd: Int32, bytes: UnsafePointer<UInt8>, count: Int) -> Int
+    func kill(pid: Int32, signal: Int32) -> Int32
+    func probe_await_an_end() safe
+}
+
+static STANDARD_INPUT: Int32 = 0
+static STANDARD_ERROR: Int32 = 2
+static NEWLINE: UInt8 = 10
+static ZERO: UInt8 = 48
+static WAITING: Atomic<Bool> = Atomic(false)
+
+func pipe_ends() unsafe -> (Int32, Int32) {
+    var ends: [Int32; 2] = [0; 2]
+    if pipe((&var ends) as UnsafePointer<Int32>) != 0 {
+        panic("pipe(2) failed")
+    }
+    (ends[0], ends[1])
+}
+
+// A child running `script`, and the pid it wrote.
+func started(script: String) unsafe -> (Child, Int32) {
+    let (said_read, said_write) = pipe_ends()
+    let saved = dup(STANDARD_ERROR)
+    let _ = dup2(said_write, STANDARD_ERROR)
+    let _ = close(said_write)
+    var c = Command(program: "/bin/sh")
+    try! c.arg("-c")
+    try! c.arg("echo $$ >&2; {script}")
+    let child = try! c.spawn()
+    let _ = dup2(saved, STANDARD_ERROR)
+    let _ = close(saved)
+    var pid: Int32 = 0
+    var byte: [UInt8; 1] = [0; 1]
+    while read(said_read, (&var byte) as UnsafePointer<UInt8>, 1) == 1 && byte[0] != NEWLINE {
+        pid = pid * 10 + ((byte[0] - ZERO) as Int32)
+    }
+    let _ = close(said_read)
+    (move child, pid)
+}
+
+func exists(pid: Int32) unsafe -> Bool {
+    kill(pid, 0) == 0
+}
+
+func told(code: Int32, held: Bool, freed: Bool) -> String {
+    let hold = if held { "is held" } else { "was freed by the wait" }
+    let drop = if freed { "the drop frees it" } else { "the drop leaves a zombie" }
+    "exited {code}, its pid {hold}, and {drop}"
+}
+
+func waits_and_drops() unsafe -> String {
+    var (child, pid) = started("exit 7")
+    let code = try! child.wait()
+    let held = exists(pid)
+    let _ = move child
+    told(code, held, not exists(pid))
+}
+
+func waits_forever(child: Child) -> Bool {
+    var waited = move child
+    WAITING.store(true)
+    waited.wait().is_err()
+}
+
+func cancelled_wait() unsafe -> String {
+    let (gate_read, gate_write) = pipe_ends()
+    let saved = dup(STANDARD_INPUT)
+    let _ = dup2(gate_read, STANDARD_INPUT)
+    let _ = close(gate_read)
+    let (child, pid) = started("read gate")
+    let _ = dup2(saved, STANDARD_INPUT)
+    let _ = close(saved)
+    var group = TaskGroup()
+    let waiter = group.spawn(waits_forever(move child))
+    while not WAITING.load() { sleep(Duration.ms(1)) }
+    waiter.cancel()
+    if not waiter.join() {
+        return "the wait was not cancelled"
+    }
+    let running = exists(pid)
+    let _ = close(gate_write)
+    probe_await_an_end()
+    let ended = exists(pid)
+    let _ = try! Command(program: "true").wait()
+    if not running || not ended { return "the child's pid was freed before a launch" }
+    if exists(pid) { return "the launch left a zombie" }
+    "the drop leaves the child running, and the next launch after its end frees its pid"
+}
+
+func main() unsafe {
+    print("in a task: {}", waits_and_drops())
+    var thread = try! Thread.spawn { waits_and_drops() }
+    print("in a thread: {}", thread.join())
+    print("after a cancelled wait: {}", cancelled_wait())
+}

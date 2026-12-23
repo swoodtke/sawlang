@@ -351,8 +351,8 @@ errno accessor. `IsConnected` (3) names `EISCONN` for a seam that meets it;
 **A seam classifies a number in its own call's context.** The table reads an
 errno the way a nonblocking descriptor call means it. Where a call gives the
 number another meaning, the seam reports that meaning: `EAGAIN` from
-`pthread_create` or `fork` is a thread or process limit, so
-`__saw_rt_thread_spawn`, `__saw_rt_offload_start` and the process spawns
+`pthread_create` or `posix_spawn` is a thread or process limit, so
+`__saw_rt_thread_spawn`, `__saw_rt_offload_start` and `__saw_rt_proc_start`
 report `Exhausted`, and `EAGAIN` from `pthread_mutex_init` or
 `pthread_cond_init` ("the system lacked the resources") is `Exhausted` too.
 `WouldBlock` there would invite a retry loop that cannot
@@ -903,7 +903,9 @@ shares no memory; the child exits 127 instead. The hosted body looks at the
 file before it starts one, so a missing file, a directory and a file without
 execute permission are reported there too. A file that is no program, a missing
 `#!` interpreter and an argument list the kernel refuses are not: there they
-read as a child that exited with 127.
+read as a child that exited with 127. A program there whose threads start many
+children side by side may also hang, every thread blocked inside Rosetta, as a C
+program over `posix_spawn` or `fork` does.
 
 **A process id is held until the reap.** A child that has ended keeps its id,
 and its group's, until this process reaps it (POSIX.1-2024, Base Definitions
@@ -914,12 +916,12 @@ ignored has its children reaped by the system, so every launch first restores
 the default (and clears `SA_NOCLDWAIT`). C code in the same process that reaps
 every child (`waitpid(-1)`) breaks this.
 
-**The child wait uses no thread (design 182).** `__saw_rt_proc_exit_status` and
-`try_wait` answer `-WouldBlock` while the child lives, and a caller that has to
-wait asks for a descriptor (`__saw_rt_proc_exit_fd`, or `wait_fd` of a job) and
-parks it on the reactor with the ordinary read-interest registration. A runtime
-that cannot hand out a wait descriptor is still correct: asking again is a
-poll, slower but never wedging anything.
+**The child wait uses no thread (design 182).** `__saw_rt_proc_exit_status`
+answers `-WouldBlock` while the child lives, and a caller that has to wait asks
+for a descriptor (`__saw_rt_proc_exit_fd`) and parks on it with the reactor's
+ordinary read-interest registration. A runtime that cannot hand out a wait
+descriptor is still correct: asking again is a poll, slower but never wedging
+anything.
 
 ### `__saw_rt_proc_start(request: word*) -> word`
 Start the program `request` describes: its process id once it is running,
@@ -978,95 +980,12 @@ otherwise have its child inherit an end as that stream. The caller owns both,
 hands the child's end to `__saw_rt_proc_start` as a standard stream, and then
 closes it.
 
-### The job seams
-
-The launch above behind an opaque handle. std moves to the four seams above
-once the bootstrap seed's runtime defines them, and these seven go with that
-change; they are kept until then because Stage 1 links the seed's runtime
-(compiler/README.md, "The seed").
-
-A **job** is an opaque heap record owning the child's pid and, when capturing,
-the read end of its stdout pipe. Single-owner discipline, as in the offload
-family: `spawn` creates the job, the reap destroys it.
-
-**The stdout drain uses no thread either (SL-896).** std takes the pipe's read
-end out of the job (`take_stdout`), makes it nonblocking and parks on it like a
-socket, so a cancelled task stops waiting on the pipe as it does on the exit.
-`read_stdout`, the blocking read of a pipe the job still owns, stays for a
-caller that wants it offloaded. The v1 blocking reap `__saw_rt_proc_wait` is
-not part of this contract (see the change table).
-
-### `__saw_rt_proc_spawn(path: i8*, argv: i8**, flags: word) -> word`
-Launch `path` with the NULL-terminated `argv` array (`argv[0]` is the program
-name, as `execvp` expects). Returns the job handle (`> 0`), `-tag` when the
-launch failed, or `-(256 + tag)` when the program could not be executed
-(above).
-
-`flags` is a redirection bit set, one bit per stream (`0` and `1` mean what
-they meant before bit 1 existed):
-
-| bit | value | meaning |
-|-----|-------|---------|
-| 0   | 1     | the child's stdout goes into a pipe the job owns (`read_stdout` drains it) |
-| 1   | 2     | the child's stderr goes wherever its stdout goes — into the pipe with bit 0, and plain `2>&1` without it |
-
-Bit 1 exists because a spawner that captures a child's output but inherits its
-diagnostics cannot keep its own output clean: a tool that runs many children it
-expects some of to fail would interleave their error text with its own report.
-
-### `__saw_rt_proc_spawn_env(path: i8*, argv: i8**, envp: i8**, flags: word) -> word`
-The same launch with environment overrides (design 155). `envp` is a
-NULL-terminated `NAME=VALUE` array; the child gets the spawning process's
-environment **with each of those names set to the given value and everything
-else inherited**, not a replacement environment. Names are unique (std replaces
-rather than appends), so no precedence question reaches the seam. Returns what
-`__saw_rt_proc_spawn` returns, and `-Exhausted` when the merged array cannot be
-allocated.
-
-### `__saw_rt_proc_read_stdout(job: word, buf: i8*, len: word) -> word`
-Read up to `len` bytes of the child's captured stdout: the byte count (`0` =
-EOF, and `0` immediately for a job spawned without capture) or `-tag`.
-
-**Blocking (design 187).** The pipe is a blocking descriptor and a child may
-write nothing for as long as it likes, so this call is unbounded. std declares
-it `extern blocking`, so every call is offloaded to a worker thread by design
-183's machinery and the calling task parks; a runtime implementing this seam
-may take as long as it needs, and what it may not do is assume a caller is
-willing to wait on the calling thread. `buf` obeys design 183's pointer rule:
-it addresses the parked task's frame or the heap, so the worker may write
-through it for the whole call, cancellation included.
-
-### `__saw_rt_proc_take_stdout(job: word) -> word`
-Hand the read end of the child's captured stdout to the caller: the descriptor
-(`>= 0`), or `-Invalid` for a job spawned without capture or whose pipe was
-already taken. From then on the caller owns it and closes it; the job no longer
-does, so the reap and `release` leave it alone, and `read_stdout` on the job
-answers `0` at once.
-
-This is what makes the drain an ordinary reactor park (SL-896): std sets the
-descriptor nonblocking (`__saw_rt_set_nonblocking`), reads it with
-`__saw_rt_fs_read`, and parks on read interest between reads. A cancel then
-ends the drain where an offloaded read could not be ended, and the canceller
-closes the pipe while the job, holding only the child, goes on to be reaped.
-
-### `__saw_rt_proc_wait_fd(job: word) -> word`
-A descriptor that becomes **readable once the child has exited**, or `-tag`.
-Acquired on the first ask (a spawn nobody waits on costs no descriptor), cached
-in the job, and owned by the job. This is what turns the child wait into an
-ordinary reactor park: register it for read interest, and the poll that would
-have blocked in `waitpid` blocks in `kevent`/`epoll_wait` alongside every other
-parked task.
-
-`-tag` is not a failure of the wait: it means only that this child cannot be
-waited for by descriptor right now, and the caller falls back to polling
-`try_wait`. The common reason is benign: on macOS the child became a zombie
-between the caller's poll and this call, and there is no exit left to register
-for (see `__saw_rt_proc_exit_fd`).
-
 ### `__saw_rt_proc_exit_fd(pid: word) -> word`
-**OS-divergent**: the one host-specific piece of the wait, and the seam
-`wait_fd` is built on. A descriptor readable once process `pid` has exited, or
-`-tag`.
+**OS-divergent**: the one host-specific piece of the wait. A descriptor
+readable once process `pid` has exited, the caller's to close, or `-tag`: this
+child cannot be waited for by descriptor right now, and the caller asks
+`__saw_rt_proc_exit_status` again. Each call opens a new one, so any number of
+waits may stand on one child.
 
 - **Linux** (`rt/host_linux/proc_wait.saw`): `pidfd_open(pid, 0)`. epoll reports
   a pidfd readable when the process exits; a zombie is fine (the descriptor opens
@@ -1079,22 +998,7 @@ for (see `__saw_rt_proc_exit_fd`).
   readable from the exit onward and a re-park fires again instead of hanging.
   Attaching to a process that is ALREADY a zombie fails with `ESRCH`, which is
   reported as `-tag`: there is no exit left to wait for, and the caller's next
-  `try_wait` reaps immediately.
-
-### `__saw_rt_proc_try_wait(job: word) -> word`
-Reap the child **if it has already exited**: the **RAW POSIX wait status**
-(`>= 0`), `-WouldBlock` while it is still running, or `-tag`. Raw, not an exit
-code: std decodes it, because the signal bits are what distinguish a crashed
-child from a clean exit 0 (design 59 DF2). Retries on `Interrupted`.
-
-The job is **destroyed** — descriptors closed, record freed — on every answer but
-`-WouldBlock`, which leaves it intact so the caller can park and ask again.
-
-### `__saw_rt_proc_release(job: word) -> void`
-Abandon the job without waiting: one `WNOHANG` reap (so a child that already
-exited does not linger as a zombie), then close its descriptors and free the
-record. The cancellation exit: cancellation cancels the wait, not the child, so
-a child still running keeps running and this process never collects its status.
+  `__saw_rt_proc_exit_status` says how it ended.
 
 ## Cooperative-scheduler fairness (design 89-c)
 
@@ -1948,6 +1852,7 @@ a flag bit.
 | SL-1365 | `__saw_rt_fs_metadata`, `__saw_rt_fs_readable`, `__saw_rt_core_count` and `__saw_rt_exit`: four new symbols, behind `File.metadata`, `std.console`, `Env.core_count` and `Process.exit`. A hosted runtime owes all four. `__saw_rt_write_error` gains a caller, `print_error`, which writes its line through it under the output lock pair, so a freestanding runtime supplies the three when a program calls `print_error`. No existing signature moved |
 | SL-1093 | `__saw_rt_proc_start`, `__saw_rt_proc_exit_status`, `__saw_rt_proc_reap` and `__saw_rt_pipe_open`: four new symbols, a launch described by a record, a child's end read without the reap, the reap, and a child's pipe. A hosted runtime owes all four. `__saw_rt_proc_spawn` and `__saw_rt_proc_spawn_env` **changed** contract with the same signatures: the child starts with every signal at its default and none blocked, where it inherited those the program ignored or blocked, and a launch restores `SIGCHLD`'s default. The hosted bodies call `posix_spawn` (SL-911). No existing signature moved |
 | SL-900 | `__saw_rt_fs_readable` gains the answer `3`, a FIFO whose end the reactor does not report, on macOS alone; a caller that read `3` as ready would hold its thread. `std.console` is its caller. No signature moved |
+| SL-1093 (jobs) | `__saw_rt_proc_{spawn,spawn_env,read_stdout,take_stdout,wait_fd,try_wait,release}` **removed**: std launches and waits through the four seams above and `__saw_rt_proc_exit_fd`, which stays, so a runtime need not provide any of the seven |
 
 ## The compiler → executor boundary (design 118)
 
@@ -2159,8 +2064,7 @@ and moves to Saw when its gap closes:
   macros and struct layouts, an extern global, a signal handler's function
   pointer): `__saw_open_flags`, the `getaddrinfo` projections
   (`__saw_ai_next`, `__saw_ai_ipv4`, `__saw_gai_tag`),
-  `__saw_environ_get` (and `_set`, which only the bootstrap seed's pinned
-  runtime still calls), the socket-option and SIGPIPE helpers,
+  `__saw_environ_get`, the socket-option and SIGPIPE helpers,
   `__saw_socket_pending_error` (a socket's `SO_ERROR`),
   `__saw_fifo_end_unseen` (whether the host hides a FIFO's end), the
   signal family, `__saw_classify_code` (an error number a call returned,
@@ -2169,9 +2073,7 @@ and moves to Saw when its gap closes:
   `posix_spawn`'s opaque types; `__saw_launch_next`, the PATH search's
   per-errno rule; `__saw_default_path`; `__saw_directory_open`,
   `__saw_descriptor_above`, `__saw_null_device` and
-  `__saw_keep_ended_children`), the helpers only the bootstrap seed's pinned
-  runtime, which forks, still calls (`__saw_errno`, `__saw_exec_next`,
-  `__saw_fd_limit`, `__saw_close_inherited`), the
+  `__saw_keep_ended_children`), the
   close-on-exec family (`__saw_pipe_cloexec`, `__saw_accept_cloexec`,
   `__saw_socket_cloexec_type`, `__saw_mark_cloexec`), and on Linux
   `__saw_epoll_event_size`/`_data_offset`.

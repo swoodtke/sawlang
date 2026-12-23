@@ -4210,12 +4210,22 @@ def held_probe(src, header):
     return failures + ll_failures + leak_failures, counts
 
 
+# The probe whose threads start hundreds of children side by side. A target that
+# is not the host's runs under Rosetta, where a program that does so is
+# sometimes left with every thread blocked inside Rosetta for ever, as a C
+# program over `posix_spawn` or `fork` shows too, so it is left out there
+# (SL-1093).
+CONCURRENT_LAUNCHES = "process_thousand_children.saw"
+
+
 def check_probe(src):
     """(failures, counts) for one probe whose kind is not `custom`."""
     header = probe_header(src)
     problems = probe_problems(src, header)
     if problems:
         return problems, {}
+    if os.path.basename(src) == CONCURRENT_LAUNCHES and TARGET is not None and TARGET != build.host_triple():
+        return [], {"run launches from many threads left out under Rosetta": 1}
     if header["probe"][0] == "module":
         problems = module_problems(src)
         return problems, {} if problems else {PROBE_COUNTS["module"]: 1}

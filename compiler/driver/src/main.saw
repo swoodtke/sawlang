@@ -3782,12 +3782,14 @@ func driver_thinlto_cache_arguments(arguments: &var Vector<String>, dir: String,
 // them in order up to the bound, then waits for the oldest and starts the
 // next, so nothing but child processes runs in parallel and sawc stays
 // single-threaded. Returns each job's outcome in job order, its time from its
-// start to its reaping, and a status of 1 for a job that could not run, once
+// start to its end, and a status of 1 for a job that could not run, once
 // the reason is printed.
 // The driver runs no executor, so waiting on a child blocks its thread.
 func driver_run_jobs(jobs: &Vector<DriverJob>, workers: Int) blocking -> Vector<DriverDone> {
     let count = jobs.len()
-    var children = Vector<Child>()
+    // Each is taken out for its wait and dropped after it, which reaps it, so
+    // the children that have ended never add up to the process limit.
+    var children = Vector<Child?>()
     var started = Vector<time.Instant>()
     var launched = Vector<Int>()
     var out = Vector<DriverDone>()
@@ -3823,7 +3825,9 @@ func driver_run_jobs(jobs: &Vector<DriverJob>, workers: Int) blocking -> Vector<
         }
         if oldest < children.len() {
             let job = launched[oldest]
-            let waited = children[oldest].wait()
+            var child = children[oldest].take()!
+            let waited = child.wait()
+            let _ = move child
             out[job].nanos = started[oldest].elapsed().as_nanos() as Int
             match waited {
                 case Ok(code) -> {

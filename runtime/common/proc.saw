@@ -17,13 +17,6 @@
 // the child exits and parks on the reactor as it would for a socket (design
 // 182).
 //
-// The `spawn` family is the same launch behind an opaque job handle, a heap
-// record owning the child's pid and, when capturing, the read end of its
-// stdout pipe: `try_wait` reaps the child, releases the record and returns the
-// raw POSIX wait status. Spawn creates the job; the reap or `release` destroys
-// it. `read_stdout` blocks the calling thread, because its pipe is blocking; a
-// caller that must be able to stop waiting takes the pipe (`take_stdout`).
-//
 // The environment seams live here too, beside the launch that reads `environ`
 // for a child, because every one of them takes the one environment lock and
 // a file's statics are its own.
@@ -42,16 +35,12 @@ extern "C" {
     func __saw_rt_lock_acquire(state: UnsafePointer<Int>)
     func __saw_rt_lock_release(state: UnsafePointer<Int>)
     func close(fd: Int32) -> Int32
-    func read(fd: Int32, buf: UnsafePointer<Int8>, count: Int) -> Int
     func waitpid(pid: Int32, status: UnsafePointer<Int32>, options: Int32) -> Int32
     func __saw_rt_last_syserror() safe -> Int
     // An error number classified as `__saw_rt_last_syserror` classifies errno,
     // its raw code stamped (shim.c).
     func __saw_classify_code(code: Int) safe -> Int
     func __saw_rt_set_nonblocking(fd: Int) -> Int
-    // The host-divergent child-exit descriptor (host_macos/host_linux
-    // proc_wait.saw).
-    func __saw_rt_proc_exit_fd(pid: Int) safe -> Int
     // The launch's C half (shim.c). `__saw_launch` starts one candidate, its
     // pid or a negated error number, and `__saw_launch_next` says what that
     // number means to the PATH search. `__saw_directory_open` answers a
@@ -159,14 +148,6 @@ enum RequestFlag: UInt8 {
     case LeadsSession = 1 << 2
 }
 static REQUEST_FLAGS: Int = 7
-
-// The spawn `flags` word, one bit per redirection (ABI.md). The enum is the
-// single source of the bit values; `flags` stays the plain integer set,
-// masked with `as` projections.
-enum RedirectFlag: UInt8 {
-    case CaptureStdout = 1,
-    case MergeStderr = 2
-}
 
 // What `__saw_rt_proc_start` is given (ABI.md, which fixes this layout). A
 // pointer it leaves out is NULL_ADDRESS.
@@ -631,13 +612,14 @@ func launch_plan(request: UnsafePointer<ProcRequest>, launch: &var Launch, pairs
     status
 }
 
-// The launch every start of a child goes through. Nothing it opens outlives
-// it, and the child is given nothing it does not name, whatever another thread
-// opens meanwhile.
-// ENTRY POINTS:
-//   rt_proc_start
-//   proc_spawn_job
-func proc_launch(request: UnsafePointer<ProcRequest>) unsafe -> Int {
+// Starts the program `request` describes and returns once it is running: its
+// pid, `-tag`, `-(256 + tag)` when the program could not be executed or
+// `-(512 + tag)` when the directory could not be entered. The child is this
+// process's to reap. Nothing the launch opens outlives it, and the child is
+// given nothing the request does not name, whatever another thread opens
+// meanwhile.
+@export("__saw_rt_proc_start")
+func rt_proc_start(request: UnsafePointer<ProcRequest>) unsafe -> Int {
     if not is_valid(request) {
         return failed(SysError.Invalid)
     }
@@ -682,32 +664,16 @@ func proc_launch(request: UnsafePointer<ProcRequest>) unsafe -> Int {
     answer
 }
 
-// Starts the program `request` describes and returns once it is running: its
-// pid, `-tag`, `-(256 + tag)` when the program could not be executed or
-// `-(512 + tag)` when the directory could not be entered. The child is this
-// process's to reap.
-@export("__saw_rt_proc_start")
-func rt_proc_start(request: UnsafePointer<Int8>) unsafe -> Int {
-    proc_launch(request as UnsafePointer<ProcRequest>)
-}
-
 // Reaps the child `pid` if it has ended, which frees its process id: 0,
-// `-WouldBlock` while it runs, or -tag.
+// `-WouldBlock` while it runs, or -tag. A signal's interruption is retried.
 @export("__saw_rt_proc_reap")
 func rt_proc_reap(pid: Int) unsafe -> Int {
     if pid < 1 || pid > MAX_INT32 {
         return failed(SysError.Invalid)
     }
     var status: Int32 = 0
-    reaped(pid as Int32, &var status)
-}
-
-// One `waitpid(WNOHANG)` of `pid`, a signal's interruption retried so that it
-// never loses the child's status: 0 with the raw status stored, `-WouldBlock`
-// while the child runs, or -tag.
-func reaped(pid: Int32, status: &var Int32) unsafe -> Int {
     while {
-        let r = waitpid(pid, (&var status) as UnsafePointer<Int32>, WNOHANG)
+        let r = waitpid(pid as Int32, (&var status) as UnsafePointer<Int32>, WNOHANG)
         if r > (0 as Int32) {
             return 0
         }
@@ -780,184 +746,6 @@ func rt_pipe_open(ends_out: UnsafePointer<Int>, ours: Int) unsafe -> Int {
     ends_out[0] = fds.r as Int
     ends_out[1] = fds.w as Int
     0
-}
-
-// The opaque job record handed back to std as a word.
-struct ProcJob {
-    pid: Int32
-    stdout_fd: Int32   // the read end when capturing, NO_FD otherwise
-    // The child-exit descriptor, acquired on the first `wait_fd` call and owned
-    // by the job from then on. NO_FD until someone asks (a spawn nobody waits on
-    // costs no descriptor) and NO_FD again if the host refuses to hand one out.
-    wait_fd: Int32
-}
-
-// Close whichever descriptors this job still owns. Idempotent: each is stamped
-// back to NO_FD, so the reap path and the abandon path cannot double-close.
-func proc_job_close(p: UnsafePointer<ProcJob>) unsafe sync {
-    let sfd = p[0].stdout_fd
-    if sfd >= (0 as Int32) {
-        let _ = close(sfd)
-        p[0].stdout_fd = NO_FD
-    }
-    let wfd = p[0].wait_fd
-    if wfd >= (0 as Int32) {
-        let _ = close(wfd)
-        p[0].wait_fd = NO_FD
-    }
-}
-
-// The launch both spawn seams share, behind a job. `envp` is NULL_ADDRESS to
-// inherit this process's environment, or the changes to it.
-func proc_spawn_job(path: UnsafePointer<Int8>, argv: UnsafePointer<Int8>, envp: Int, flags: Int) unsafe -> Int {
-    // The job record is allocated before the pipe and the launch: a refusal
-    // here leaves no descriptor or child to undo (SL-768).
-    let raw = malloc(sizeof<ProcJob>())
-    if raw as Int == 0 {
-        return failed(SysError.Exhausted)
-    }
-    let p = raw as UnsafePointer<ProcJob>
-    let inherited = Stream.Inherited as Int
-    var request = ProcRequest(program: path, arguments: argv, environment: envp, directory: NULL_ADDRESS,
-                              standard_input: inherited, standard_output: inherited, standard_error: inherited,
-                              passed: NULL_ADDRESS, passed_count: 0, flags: 0)
-    var fds = PipeFds(r: NO_FD, w: NO_FD)
-    if (flags & ((RedirectFlag.CaptureStdout as UInt8) as Int)) != 0 {
-        let made = pipe_make(&var fds)
-        if made != 0 {
-            free(raw)
-            return made
-        }
-        request.standard_output = fds.w as Int
-    }
-    if (flags & ((RedirectFlag.MergeStderr as UInt8) as Int)) != 0 {
-        request.standard_error = Stream.StandardOutput as Int
-    }
-    let pid = proc_launch((&var request) as UnsafePointer<ProcRequest>)
-    // The write end is the child's now.
-    if fds.w >= (0 as Int32) {
-        let _ = close(fds.w)
-    }
-    if pid < 0 {
-        if fds.r >= (0 as Int32) {
-            let _ = close(fds.r)
-        }
-        free(raw)
-        return pid
-    }
-    p[0].pid = pid as Int32
-    p[0].stdout_fd = fds.r
-    p[0].wait_fd = NO_FD
-    raw as Int
-}
-
-// Spawn `path` with `argv` (a NULL-terminated char* array whose [0] is the
-// program name, exactly as execvp wants), inheriting this process's
-// environment. `flags` is the redirection bit set (ABI.md): bit 0 sends the
-// child's stdout into a pipe this job owns, bit 1 sends its stderr wherever its
-// stdout goes. Returns the job handle (> 0), -tag, or -(EXEC_FAILED_BIAS +
-// tag) when the program could not be executed.
-@export("__saw_rt_proc_spawn")
-func rt_proc_spawn(path: UnsafePointer<Int8>, argv: UnsafePointer<Int8>, flags: Int) unsafe -> Int {
-    proc_spawn_job(path, argv, NULL_ADDRESS, flags)
-}
-
-// The same spawn with environment overrides. `envp` is a NULL-terminated
-// `NAME=VALUE` array; the child inherits this process's environment with each
-// of those names set.
-@export("__saw_rt_proc_spawn_env")
-func rt_proc_spawn_env(path: UnsafePointer<Int8>, argv: UnsafePointer<Int8>, envp: UnsafePointer<Int8>, flags: Int) unsafe -> Int {
-    proc_spawn_job(path, argv, envp as Int, flags)
-}
-
-// Read up to `len` bytes of the child's captured stdout. Returns the byte count
-// (0 = EOF, and 0 immediately for a job spawned without capture) or -tag.
-//
-// Blocks the calling thread until the child writes or closes: the pipe is a
-// blocking descriptor. std declares the seam `blocking`, so the caller is never
-// the executor thread; rt/ABI.md states the contract for implementers.
-@export("__saw_rt_proc_read_stdout")
-func rt_proc_read_stdout(job: Int, buf: UnsafePointer<Int8>, len: Int) unsafe -> Int {
-    let p = job as UnsafePointer<ProcJob>
-    let fd = p[0].stdout_fd
-    if fd < (0 as Int32) {
-        return 0
-    }
-    let n = read(fd, buf, len)
-    if n >= 0 {
-        return n
-    }
-    0 - __saw_rt_last_syserror()
-}
-
-// Hand the read end of the child's captured stdout to the caller, who owns it
-// from here and closes it; the job stops owning it, so neither the reap nor a
-// release closes it a second time. Returns the descriptor, or -Invalid for a job
-// spawned without capture or whose pipe was already taken.
-@export("__saw_rt_proc_take_stdout")
-func rt_proc_take_stdout(job: Int) unsafe -> Int {
-    let p = job as UnsafePointer<ProcJob>
-    let fd = p[0].stdout_fd
-    if fd < (0 as Int32) {
-        return 0 - ((SysError.Invalid as UInt8) as Int)
-    }
-    p[0].stdout_fd = NO_FD
-    fd as Int
-}
-
-// A descriptor that becomes readable once the child has exited, so a waiting
-// task parks on the reactor instead of sitting in `waitpid`. Acquired on first
-// ask and cached; the job owns it and closes it with the rest of the record.
-// Returns the fd or -tag; a caller that cannot get one can still poll
-// `try_wait`, which never blocks.
-@export("__saw_rt_proc_wait_fd")
-func rt_proc_wait_fd(job: Int) unsafe -> Int {
-    let p = job as UnsafePointer<ProcJob>
-    let have = p[0].wait_fd
-    if have >= (0 as Int32) {
-        return have as Int
-    }
-    let fd = __saw_rt_proc_exit_fd(p[0].pid as Int)
-    if fd < 0 {
-        return fd
-    }
-    p[0].wait_fd = fd as Int32
-    fd
-}
-
-// Reap the child if it has already exited. Returns the raw POSIX wait status
-// (>= 0, decoded by std), `-WouldBlock` while the child is still running, or
-// -tag.
-//
-// The job is destroyed (descriptors closed, record freed) on every answer but
-// `-WouldBlock`, which leaves it intact so the caller can park and ask again.
-@export("__saw_rt_proc_try_wait")
-func rt_proc_try_wait(job: Int) unsafe -> Int {
-    let p = job as UnsafePointer<ProcJob>
-    var status: Int32 = 0
-    let answer = reaped(p[0].pid, &var status)
-    if answer == failed(SysError.WouldBlock) {
-        return answer
-    }
-    proc_job_close(p)
-    free(job as UnsafePointer<Int8>)
-    if answer != 0 {
-        return answer
-    }
-    status as Int
-}
-
-// Abandon the job without waiting for the child: close its descriptors and free
-// the record. One WNOHANG reap first, so a child that has already exited does not
-// linger as a zombie; a child still running keeps running (cancelling the wait
-// cancels the wait, not the child) and this process never collects it.
-@export("__saw_rt_proc_release")
-func rt_proc_release(job: Int) unsafe {
-    let p = job as UnsafePointer<ProcJob>
-    var status: Int32 = 0
-    let _ = waitpid(p[0].pid, (&var status) as UnsafePointer<Int32>, WNOHANG)
-    proc_job_close(p)
-    free(job as UnsafePointer<Int8>)
 }
 
 // =============================================================================

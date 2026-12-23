@@ -1,0 +1,110 @@
+// probe: stated
+// about: a thousand children started and waited for by the tasks of a pool, and a thousand by threads, are each reaped once, leave no zombie, and leave no descriptor open, conformance row K331 (SL-1093)
+// speeds: -O0 -O2
+// c helper: process_reaps_counted.c
+// prints: tasks of a pool: 1000 exited as told, 1000 reaped, descriptors as they were: true
+// prints: threads: 1000 exited as told, 1000 reaped, descriptors as they were: true
+// prints: asked after a process that was not a child: 0
+// prints: children left: false
+// The descriptors open are counted between rounds, when no child is being
+// started or waited for, against those open after the first. The C helper
+// counts the reaps, and each question about a process that is no child of this
+// one, which is what a second reap or a wait after the reap would be.
+import std.process.{Command}
+import std.thread.{Thread}
+
+extern "C" {
+    func probe_reaps() safe -> Int
+    func probe_strangers() safe -> Int
+    func probe_has_child() safe -> Int
+    func probe_open_descriptors() safe -> Int
+}
+
+static ROUNDS: Int = 5
+static WAITERS: Int = 8
+static EACH: Int = 25
+static CODES: Int = 200
+
+func told(code: Int) -> Command {
+    var c = Command(program: "/bin/sh")
+    try! c.arg("-c")
+    try! c.arg("exit {code}")
+    move c
+}
+
+// Starts and waits for EACH children in turn, by `Child.wait` and
+// `Command.wait` alternately, and returns how many exited with their own code.
+func waits(first: Int) -> Int {
+    var right = 0
+    for i in 0..EACH {
+        let code = (first + i) % CODES
+        let got = if i % 2 == 0 {
+            var child = try! told(code).spawn()
+            try! child.wait()
+        } else {
+            try! told(code).wait()
+        }
+        if got as Int == code { right = right + 1 }
+    }
+    right
+}
+
+func captures(first: Int) -> Int {
+    var right = 0
+    for i in 0..EACH {
+        let code = (first + i) % CODES
+        let got = try! told(code).output()
+        if got.exit_code as Int == code { right = right + 1 }
+    }
+    right
+}
+
+func report(what: String, right: Int, reaped: Int, flat: Bool) {
+    print("{}: {} exited as told, {} reaped, descriptors as they were: {}", what, right, reaped, flat)
+}
+
+func tasks() {
+    let before = probe_reaps()
+    var pool = try! TaskGroup(threads: 4)
+    var right = 0
+    var open = 0
+    var flat = true
+    for round in 0..ROUNDS {
+        var waiters = Vector<Task<Int>>()
+        for w in 0..WAITERS {
+            let first = (round * WAITERS + w) * EACH
+            try! waiters.push(if w % 2 == 0 { pool.spawn(waits(first)) } else { pool.spawn(captures(first)) })
+        }
+        while let waiter = waiters.pop() { right = right + waiter.join() }
+        let now = probe_open_descriptors()
+        if round == 0 { open = now }
+        flat = flat && now == open
+    }
+    report("tasks of a pool", right, probe_reaps() - before, flat)
+}
+
+func threads() {
+    let before = probe_reaps()
+    var right = 0
+    var open = 0
+    var flat = true
+    for round in 0..ROUNDS {
+        var waiters = Vector<Thread<Int>>()
+        for w in 0..WAITERS {
+            let first = (round * WAITERS + w) * EACH
+            try! waiters.push(try! Thread.spawn { [first] in waits(first) })
+        }
+        while var waiter = waiters.pop() { right = right + waiter.join() }
+        let now = probe_open_descriptors()
+        if round == 0 { open = now }
+        flat = flat && now == open
+    }
+    report("threads", right, probe_reaps() - before, flat)
+}
+
+func main() {
+    tasks()
+    threads()
+    print("asked after a process that was not a child: {}", probe_strangers())
+    print("children left: {}", probe_has_child() != 0)
+}

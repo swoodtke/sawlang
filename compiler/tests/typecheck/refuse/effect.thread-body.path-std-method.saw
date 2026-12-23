@@ -1,6 +1,6 @@
 // refuses: effect.thread-body at 16:33
 // flags: --std-root std
-// message: closure calls `exit_code` → `Command.output` → `process_captured` → `process_drained` → `process_drain_pipe` → `yield_now` (parks the task):
+// message: closure calls `exit_code` → `Command.output` → `Command.captured` → `process_drained` → `yield_now` (parks the task):
 // a `Thread.spawn` body reaching a non-generic std method that parks: the
 // path runs through std's helpers to the park (SL-982)
 

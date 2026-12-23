@@ -1,5 +1,5 @@
 // probe: panics
-// about: a cancelled `Child.wait` settles its handle, so a second wait panics as it does after one that reaped the child; a task cancelled before it waits is told `Interrupted` too, while its child runs, conformance row K315 (SL-900)
+// about: a cancelled `Child.wait` settles its handle, so a second wait panics as it does after a finished one; a task cancelled before it waits is told `Interrupted` too, while its child runs, conformance row K315 (SL-900)
 // speeds: -O0 -O2
 // prints: wait "/bin/sh" failed (interrupted)
 // panics: Child.wait: the child `/bin/sh` was already waited for

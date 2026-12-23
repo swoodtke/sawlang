@@ -1,6 +1,6 @@
 // refuses: effect.sync at 11:20
 // flags: --std-root std
-// message: it calls `Command.output`, which may suspend (`Command.output` → `process_captured` → `process_drained` → `process_drain_pipe` → `yield_now` (parks the task))
+// message: it calls `Command.output`, which may suspend (`Command.output` → `Command.captured` → `process_drained` → `yield_now` (parks the task))
 // a `sync` body calling a non-generic std method that parks: the refusal
 // names the path through std's helpers to the park (SL-982)
 

@@ -16,11 +16,13 @@
 //! `env` sets a variable in the child's environment only. A `Command` holds no
 //! process, so its deinit has nothing to wait for (SL:hazards S28).
 //!
-//! A wait that is cancelled leaves its child running. The child's record is
-//! kept on a process-wide list, and each later spawn reaps the children on it
-//! that have exited, so a cancelled `wait` or `output` leaves no zombie behind.
-//! A spawn in a process started with `SIGCHLD` ignored restores the default,
-//! since the system would otherwise reap the child before its `wait`.
+//! A child is reaped when its `Child` is dropped, so its process id is its own
+//! until then. A wait that is cancelled leaves its child running. Its id is
+//! then kept on a process-wide list, and each later spawn reaps the children on
+//! it that have exited, so a cancelled `wait` or `output` leaves no zombie
+//! behind. A process started with `SIGCHLD` ignored has its children reaped by
+//! the system, so a spawn restores the default. C code in this process that
+//! reaps every child, with `waitpid(-1)`, takes them from their `Child`.
 //!
 //! `Process.exit` ends this process.
 
@@ -30,32 +32,25 @@ import std.systemerror.{SystemError, SystemErrorKind, system_error_kind}
 import std.task.{io_wait, sleep, yield_now}
 
 extern "C" {
-    // A job handle (`> 0`) or a negated portable tag; `argv` is the program's
-    // name, then its arguments, then NULL (runtime/ABI.md, "Process spawn").
-    func __saw_rt_proc_spawn(path: UnsafePointer<Int8>, argv: UnsafePointer<UnsafePointer<Int8>>, flags: Int) -> Int
-    // The same spawn with `envp`, a NULL-terminated array of `NAME=VALUE`
-    // entries the child gets on top of this process's environment, each
-    // replacing an inherited variable of its name.
-    func __saw_rt_proc_spawn_env(path: UnsafePointer<Int8>, argv: UnsafePointer<UnsafePointer<Int8>>, envp: UnsafePointer<UnsafePointer<Int8>>, flags: Int) -> Int
-    // The raw POSIX wait status of a child that has exited, `-WouldBlock`
-    // while it runs, or another negated tag; every answer but `-WouldBlock`
-    // destroys the job.
-    func __saw_rt_proc_try_wait(job: Int) -> Int
-    // Hands the read end of the child's captured stdout over, or a negated tag.
-    // The caller owns the descriptor from then on, and the job never closes it.
-    func __saw_rt_proc_take_stdout(job: Int) -> Int
-    // Sets O_NONBLOCK on a descriptor: 0 or a negated tag.
-    func __saw_rt_set_nonblocking(fd: Int) -> Int
+    // Starts the program a request describes (runtime/ABI.md, "Process
+    // spawn"): its process id, a negated portable tag, or one biased by
+    // `EXEC_FAILED_BIAS` for a program that could not be executed.
+    func __saw_rt_proc_start(request: UnsafePointer<ProcessRequest>) -> Int
+    // How a child ended, without reaping it: an exit code, `SIGNAL_BIAS` plus
+    // a signal's number, `-WouldBlock` while it runs, or another negated tag.
+    func __saw_rt_proc_exit_status(pid: Int) -> Int
+    // Reaps an ended child, which frees its id: 0, `-WouldBlock` while it
+    // runs, or another negated tag.
+    func __saw_rt_proc_reap(pid: Int) -> Int
+    // A pipe, its read end then its write end, whose end `ours` (0 or 1) is
+    // non-blocking and this process's: 0 or a negated tag.
+    func __saw_rt_pipe_open(ends_out: UnsafePointer<Int>, ours: Int) -> Int
     // One read(2): the count (0 at end of stream) or a negated tag.
     func __saw_rt_fs_read(fd: Int, buf: UnsafePointer<Int8>, count: Int) -> Int
     func close(fd: Int32) -> Int32
-    // A descriptor readable once the child has exited, owned by the job, or a
-    // negated tag when this child cannot be waited for by descriptor.
-    func __saw_rt_proc_wait_fd(job: Int) -> Int
-    // Drops the job without waiting: the child keeps running, and one that
-    // exits later is never reaped. Std calls it only when the orphan list
-    // cannot take the job.
-    func __saw_rt_proc_release(job: Int)
+    // A descriptor readable once the child has exited, the caller's to close,
+    // or a negated tag when this child cannot be waited for by descriptor.
+    func __saw_rt_proc_exit_fd(pid: Int) safe -> Int
     // Ends the process with the status, through the C library's exit(3).
     func __saw_rt_exit(status: Int) safe -> Never
     // Parks the calling thread for the given nanoseconds.
@@ -66,17 +61,38 @@ extern "C" {
     func __saw_rt_op_budget_reset() safe
 }
 
-// The spawn seam's redirection bits (runtime/ABI.md, "Process spawn"). With
-// none set, the child inherits standard input, output and error.
-static NO_REDIRECTION: Int = 0
-// The child's standard output goes into a pipe the job owns.
-static CAPTURE_STDOUT: Int = 1
-// The child's standard error goes wherever its standard output goes.
-static MERGE_STDERR: Int = 2
-// What the spawn seam adds to the tag of a program it could not execute,
-// before negating it, against a spawn that failed before its child existed
+// What stands at a standard stream of a request that is given no descriptor
 // (runtime/ABI.md, "Process spawn").
+enum ProcessStream: Int {
+    case Inherited = -1,
+    case NullDevice = -2,
+    case StandardOutput = -3
+}
+
+// What `__saw_rt_proc_start` is given; runtime/ABI.md fixes its layout. A
+// pointer it leaves out is 0.
+struct ProcessRequest {
+    program: UnsafePointer<Int8>
+    arguments: UnsafePointer<UnsafePointer<Int8>>
+    environment: Int
+    directory: Int
+    standard_input: Int
+    standard_output: Int
+    standard_error: Int
+    passed: Int
+    passed_count: Int
+    flags: Int
+}
+
+// What the start seam adds to the tag of a program it could not execute,
+// before negating it, against a launch that could not make a child.
 static EXEC_FAILED_BIAS: Int = 256
+// What the exit status seam adds to the number of the signal that ended a
+// child, and what a shell adds to it for the exit code it reports.
+static SIGNAL_BIAS: Int = 256
+static SHELL_SIGNAL_BIAS: Int = 128
+// The end of the output pipe this process keeps: the read end.
+static KEEP_READ_END: Int = 0
 // The poll interval of a wait that blocks its thread, in nanoseconds: short at
 // first, since most children are quick, doubling to a ceiling that bounds how
 // late an exit is noticed.
@@ -86,7 +102,6 @@ static POLL_MAX_NS: UInt64 = 32_000_000
 // cannot hand out a wait descriptor for the child.
 static PARK_POLL_START_MS: UInt64 = 1
 static PARK_POLL_MAX_MS: UInt64 = 32
-static ARGV_END_BYTE: Int8 = 0
 // The largest status a parent can read back.
 static MAX_EXIT_CODE: Int = 255
 // `=`, which ends an environment entry's name, so a name may not hold one.
@@ -97,14 +112,14 @@ static DRAIN_CHUNK: Int = 4096
 // no deadline.
 static READ_INTEREST: Int = 0
 static PARK_NO_DEADLINE: UInt64 = 0
-// The first capacity of the orphan list, in jobs.
+// The first capacity of the orphan list, in children.
 static ORPHANS_FIRST_CAPACITY: Int = 8
 
-// The jobs whose child was still running when the wait for it ended. Zero is
+// The children that were still running when their `Child` was dropped. Zero is
 // the empty list, so a static holds it with no initializer.
 struct ProcessOrphans {
-    // The address of a heap block of `capacity` job handles, 0 while none.
-    jobs: Int
+    // The address of a heap block of `capacity` process ids, 0 while none.
+    pids: Int
     count: Int
     capacity: Int
 }
@@ -298,8 +313,7 @@ extension Command {
     /// run at once. Returns the `Err(SystemError)` `wait()` returns for a
     /// program that cannot be run.
     public func spawn(&self) unsafe -> Result<Child, SystemError> {
-        let job = try self.spawned(self.redirection(false))
-        Child(job: job, program: self.program, waited: false)
+        self.started(ProcessStream.Inherited as Int)
     }
 
     /// Runs the program and captures its standard output, parking the task
@@ -324,22 +338,25 @@ extension Command {
     /// exited. A child whose output was read to its end and that exited before
     /// the cancel is reported as if there had been none.
     public func output(&self) unsafe -> Result<CommandOutput, SystemError> {
-        let job = try self.spawned(self.redirection(true))
-        let data = try process_captured(job, self.program)
+        // Dropped on every way out, which lets the child go: reaped once it
+        // has exited, and left to a later spawn while it runs.
+        let (child, data) = try self.captured()
         // The park loop is this body's own, not a helper's: a refusal in a
         // thread body names `Command.output` and the primitive it parks on.
-        // The task waits on the child's wait descriptor, and a child the host
+        // The task waits on the child's exit descriptor, and a child the host
         // cannot hand one for is polled on a doubling sleep of the task.
+        var exit = ProcessDescriptor(fd: -1)
         var nap = PARK_POLL_START_MS
-        var status = __saw_rt_proc_try_wait(job)
+        var status = __saw_rt_proc_exit_status(child.pid)
         while process_running(status) {
             if cancelled() {
-                process_abandon(job)
                 return SystemError.raised("output", SystemErrorKind.Interrupted, self.program)
             }
-            let descriptor = __saw_rt_proc_wait_fd(job)
-            if descriptor >= 0 {
-                match io_wait(descriptor, READ_INTEREST, PARK_NO_DEADLINE) {
+            if exit.fd < 0 {
+                exit = ProcessDescriptor(fd: __saw_rt_proc_exit_fd(child.pid))
+            }
+            if exit.fd >= 0 {
+                match io_wait(exit.fd, READ_INTEREST, PARK_NO_DEADLINE) {
                     // The next turn looks once more before it gives the child up,
                     // so an exit that beat the cancel is still reported.
                     case Cancelled -> {},
@@ -355,13 +372,14 @@ extension Command {
                     nap = nap * 2
                 }
             }
-            status = __saw_rt_proc_try_wait(job)
+            status = __saw_rt_proc_exit_status(child.pid)
         }
+        // Built before the yield, which another failing seam call may follow.
+        let code = try process_outcome(status, self.program)
         // A wait that never parked must not keep its siblings from running.
         if __saw_rt_op_budget_tick() != 0 {
             yield_now()
         }
-        let code = try process_outcome(status, self.program)
         match data.to_string() {
             case Ok(text) -> CommandOutput(stdout: text, exit_code: code),
             case Err(_) -> SystemError.raised("output", SystemErrorKind.InvalidUtf8, self.program)
@@ -375,20 +393,23 @@ extension Command {
     /// `sync` function cannot call it, and it reports the same failures but
     /// `InvalidUtf8`, which bytes cannot be.
     public func output_bytes(&self) unsafe -> Result<CommandByteOutput, SystemError> {
-        let job = try self.spawned(self.redirection(true))
-        let data = try process_captured(job, self.program)
+        // Dropped on every way out, which lets the child go: reaped once it
+        // has exited, and left to a later spawn while it runs.
+        let (child, data) = try self.captured()
         // The park loop is this body's own, as `output()`'s is, so a refusal
         // in a thread body names `Command.output_bytes`.
+        var exit = ProcessDescriptor(fd: -1)
         var nap = PARK_POLL_START_MS
-        var status = __saw_rt_proc_try_wait(job)
+        var status = __saw_rt_proc_exit_status(child.pid)
         while process_running(status) {
             if cancelled() {
-                process_abandon(job)
                 return SystemError.raised("output", SystemErrorKind.Interrupted, self.program)
             }
-            let descriptor = __saw_rt_proc_wait_fd(job)
-            if descriptor >= 0 {
-                match io_wait(descriptor, READ_INTEREST, PARK_NO_DEADLINE) {
+            if exit.fd < 0 {
+                exit = ProcessDescriptor(fd: __saw_rt_proc_exit_fd(child.pid))
+            }
+            if exit.fd >= 0 {
+                match io_wait(exit.fd, READ_INTEREST, PARK_NO_DEADLINE) {
                     // The next turn looks once more before it gives the child up,
                     // so an exit that beat the cancel is still reported.
                     case Cancelled -> {},
@@ -404,136 +425,157 @@ extension Command {
                     nap = nap * 2
                 }
             }
-            status = __saw_rt_proc_try_wait(job)
+            status = __saw_rt_proc_exit_status(child.pid)
         }
+        // Built before the yield, which another failing seam call may follow.
+        let code = try process_outcome(status, self.program)
         // A wait that never parked must not keep its siblings from running.
         if __saw_rt_op_budget_tick() != 0 {
             yield_now()
         }
-        let code = try process_outcome(status, self.program)
         CommandByteOutput(stdout: data, exit_code: code)
     }
 
-    // The redirection bits a spawn asks for: the pipe when `capture`, and the
-    // merge when `merge_stderr()` was called.
-    func redirection(&self, capture: Bool) -> Int {
-        var flags = NO_REDIRECTION
-        if capture {
-            flags = flags | CAPTURE_STDOUT
+    // Starts the child with its standard output captured, and reads that to its
+    // end, or the failure or cancel that ended the drain. The child is settled:
+    // its drop asks for no wait.
+    func captured(&self) unsafe -> Result<(Child, Data), SystemError> {
+        var ends: [Int; 2] = [-1; 2]
+        let opened = __saw_rt_pipe_open((&var ends) as UnsafePointer<Int>, KEEP_READ_END)
+        if opened < 0 {
+            return SystemError.of("spawn", 0 - opened, self.program)
         }
-        if self.merged_stderr {
-            flags = flags | MERGE_STDERR
-        }
-        flags
+        let pipe = ProcessDescriptor(fd: ends[0])
+        let theirs = ProcessDescriptor(fd: ends[1])
+        var child = try self.started(theirs.fd)
+        // The child has the write end now, and the read end sees its end only
+        // once no one else holds it.
+        let _ = move theirs
+        child.waited = true
+        let data = try process_drained(pipe.fd, self.program)
+        (move child, data)
     }
 
-    // Spawns the child with `flags` and returns its job handle, or the cause
-    // the spawn gave.
-    func spawned(&self, flags: Int) unsafe -> Result<Int, SystemError> {
+    // Starts the child with `output` at its standard output, a descriptor or a
+    // `ProcessStream`, or the cause the launch gave.
+    func started(&self, output: Int) unsafe -> Result<Child, SystemError> {
         process_sweep()
         if process_holds_nul(self.program) || self.bad_environment {
             return SystemError.raised("spawn", SystemErrorKind.InvalidArgument, self.program)
         }
-        let count = self.args.len()
-        let slots = count + 2
-        let size = slots * sizeof<UnsafePointer<Int8>>()
-        let align = alignof<UnsafePointer<Int8>>()
-        guard let block = GlobalAllocator().alloc(size, align) else {
-            return SystemError.raised("spawn", SystemErrorKind.ResourcesExhausted, self.program)
-        }
-        let argv = block as UnsafePointer<UnsafePointer<Int8>>
-        argv[0] = self.program.c_bytes()
         var i = 0
-        while i < count {
-            let argument = self.args.get(i) ?? ""
-            if process_holds_nul(argument) {
-                GlobalAllocator().dealloc(block, size, align)
+        while i < self.args.len() {
+            if process_holds_nul(self.args.get(i) ?? "") {
                 return SystemError.raised("spawn", SystemErrorKind.InvalidArgument, self.program)
             }
-            argv[i + 1] = argument.c_bytes()
             i = i + 1
         }
-        // The NULL that ends the vector, written as zero bytes: there is no
-        // null-pointer literal.
-        var k = 0
-        let end = (slots - 1) * sizeof<UnsafePointer<Int8>>()
-        while k < sizeof<UnsafePointer<Int8>>() {
-            block[end + k] = ARGV_END_BYTE
-            k = k + 1
-        }
-        let answer = self.spawn_seam(argv, flags)
-        GlobalAllocator().dealloc(block, size, align)
-        answer
-    }
-
-    // Spawns through the plain seam, or, for a command with environment
-    // overrides, through the one that takes an `envp` built from them.
-    func spawn_seam(&self, argv: UnsafePointer<UnsafePointer<Int8>>, flags: Int) unsafe -> Result<Int, SystemError> {
-        if self.environment.is_empty() {
-            let job = __saw_rt_proc_spawn(self.program.c_bytes(), argv, flags)
-            if job < 0 {
-                return process_spawn_failure(0 - job, self.program)
-            }
-            return job
-        }
-        let count = self.environment.len()
-        let slots = count + 1
-        let size = slots * sizeof<UnsafePointer<Int8>>()
-        let align = alignof<UnsafePointer<Int8>>()
-        guard let block = GlobalAllocator().alloc(size, align) else {
+        guard let argv = process_strings(self.program, &self.args) else {
             return SystemError.raised("spawn", SystemErrorKind.ResourcesExhausted, self.program)
         }
-        let envp = block as UnsafePointer<UnsafePointer<Int8>>
-        var i = 0
-        while i < count {
-            let entry = self.environment.get(i) ?? ""
-            envp[i] = entry.c_bytes()
-            i = i + 1
+        var envp: ProcessStrings? = None
+        if not self.environment.is_empty() {
+            envp = process_strings(None, &self.environment)
+            if envp.is_none() {
+                return SystemError.raised("spawn", SystemErrorKind.ResourcesExhausted, self.program)
+            }
         }
-        // The NULL that ends the array, as `argv`'s is written.
-        var k = 0
-        let end = count * sizeof<UnsafePointer<Int8>>()
-        while k < sizeof<UnsafePointer<Int8>>() {
-            block[end + k] = ARGV_END_BYTE
-            k = k + 1
+        let inherited = ProcessStream.Inherited as Int
+        var request = ProcessRequest(
+            program: self.program.c_bytes(), arguments: argv.first(),
+            environment: if let changes = envp { changes.first() as Int } else { 0 }, directory: 0,
+            standard_input: inherited, standard_output: output,
+            standard_error: if self.merged_stderr { ProcessStream.StandardOutput as Int } else { inherited },
+            passed: 0, passed_count: 0, flags: 0)
+        let pid = __saw_rt_proc_start((&var request) as UnsafePointer<ProcessRequest>)
+        if pid < 0 {
+            return process_spawn_failure(0 - pid, self.program)
         }
-        let job = __saw_rt_proc_spawn_env(self.program.c_bytes(), argv, envp, flags)
-        if job < 0 {
-            let failure = process_spawn_failure(0 - job, self.program)
-            GlobalAllocator().dealloc(block, size, align)
-            return move failure
-        }
-        GlobalAllocator().dealloc(block, size, align)
-        job
+        Child(pid: pid, program: self.program, waited: false)
     }
 }
 
-// Ends the wait for `job`'s child without ending the child. A child that has
-// exited is reaped here; one still running goes on the orphan list for a later
-// sweep. The list's block cannot grow only when the allocator refuses, and then
-// the job is released, which leaves that one exit unreaped.
-func process_abandon(job: Int) unsafe {
-    if not process_running(__saw_rt_proc_try_wait(job)) {
+// A descriptor this module opened, closed when it is dropped; below zero, none.
+struct ProcessDescriptor { fd: Int }
+
+extension ProcessDescriptor: NoCopy {
+    func deinit(&var self) unsafe {
+        if self.fd >= 0 {
+            let _ = close(self.fd as Int32)
+        }
+    }
+}
+
+// A NULL-terminated array of C strings for the start seam, which borrow the
+// strings it was made from.
+struct ProcessStrings {
+    block: UnsafePointer<Int8>
+    slots: Int
+}
+
+extension ProcessStrings {
+    func first(&self) unsafe -> UnsafePointer<UnsafePointer<Int8>> {
+        self.block as UnsafePointer<UnsafePointer<Int8>>
+    }
+}
+
+extension ProcessStrings: NoCopy {
+    func deinit(&var self) unsafe {
+        GlobalAllocator().dealloc(self.block, self.slots * sizeof<UnsafePointer<Int8>>(), alignof<UnsafePointer<Int8>>())
+    }
+}
+
+// The strings of `rest`, behind `head` when there is one, or None when the
+// array cannot be allocated.
+func process_strings(head: String?, rest: &Vector<String>) unsafe -> ProcessStrings? {
+    var slots = rest.len() + 1
+    if head.is_some() {
+        slots = slots + 1
+    }
+    guard let block = GlobalAllocator().alloc(slots * sizeof<UnsafePointer<Int8>>(), alignof<UnsafePointer<Int8>>()) else {
+        return None
+    }
+    let strings = ProcessStrings(block: block, slots: slots)
+    let out = strings.first()
+    var w = 0
+    if let text = head {
+        out[w] = text.c_bytes()
+        w = w + 1
+    }
+    var i = 0
+    while i < rest.len() {
+        let text = rest.get(i) ?? ""
+        out[w] = text.c_bytes()
+        w = w + 1
+        i = i + 1
+    }
+    out[w] = 0 as UnsafePointer<Int8>
+    move strings
+}
+
+// Lets the child `pid` go once nothing will name it again: one that has ended
+// is reaped here, which frees its id, and one still running goes on the orphan
+// list for a later sweep. The list's block cannot grow only when the allocator
+// refuses, and then that one end is left unreaped.
+func process_let_go(pid: Int) unsafe {
+    if not process_running(__saw_rt_proc_reap(pid)) {
         return
     }
-    let kept = borrow var orphans = PROCESS_ORPHANS.lock() {
-        orphans_push(&var orphans, job)
-    }
-    if not kept {
-        __saw_rt_proc_release(job)
+    let _ = borrow var orphans = PROCESS_ORPHANS.lock() {
+        orphans_push(&var orphans, pid)
     }
 }
 
-// Reaps every orphan whose child has exited. Only polls, so a running child
-// costs one `waitpid` and nothing waits.
+// Reaps every orphan that has ended. Only polls, so a running child costs one
+// `waitpid` and nothing waits.
 func process_sweep() unsafe {
     borrow var orphans = PROCESS_ORPHANS.lock() {
         orphans_sweep(&var orphans)
     }
 }
 
-// Adds `job` to the list, growing its block; false when the block cannot grow.
-func orphans_push(list: &var ProcessOrphans, job: Int) unsafe sync -> Bool {
+// Adds `pid` to the list, growing its block; false when the block cannot grow.
+func orphans_push(list: &var ProcessOrphans, pid: Int) unsafe sync -> Bool {
     if list.count == list.capacity {
         var wider = ORPHANS_FIRST_CAPACITY
         if list.capacity > 0 {
@@ -545,7 +587,7 @@ func orphans_push(list: &var ProcessOrphans, job: Int) unsafe sync -> Bool {
             return false
         }
         let fresh = block as UnsafePointer<Int>
-        let old = list.jobs as UnsafePointer<Int>
+        let old = list.pids as UnsafePointer<Int>
         var i = 0
         while i < list.count {
             fresh[i] = old[i]
@@ -554,71 +596,57 @@ func orphans_push(list: &var ProcessOrphans, job: Int) unsafe sync -> Bool {
         if list.capacity > 0 {
             GlobalAllocator().dealloc(old as UnsafePointer<Int8>, list.capacity * sizeof<Int>(), align)
         }
-        list.jobs = fresh as Int
+        list.pids = fresh as Int
         list.capacity = wider
     }
-    let jobs = list.jobs as UnsafePointer<Int>
-    jobs[list.count] = job
+    let pids = list.pids as UnsafePointer<Int>
+    pids[list.count] = pid
     list.count = list.count + 1
     true
 }
 
-// Drops each orphan whose child has exited (the poll reaps it and destroys the
-// job), keeping the running ones in order, and frees the block once it is empty.
+// Reaps and drops each orphan that has ended, keeping the running ones in
+// order, and frees the block once it is empty.
 func orphans_sweep(list: &var ProcessOrphans) unsafe sync {
     if list.count == 0 {
         return
     }
-    let jobs = list.jobs as UnsafePointer<Int>
+    let pids = list.pids as UnsafePointer<Int>
     var kept = 0
     var i = 0
     while i < list.count {
-        let job = jobs[i]
-        if process_running(__saw_rt_proc_try_wait(job)) {
-            jobs[kept] = job
+        let pid = pids[i]
+        if process_running(__saw_rt_proc_reap(pid)) {
+            pids[kept] = pid
             kept = kept + 1
         }
         i = i + 1
     }
     list.count = kept
     if kept == 0 {
-        GlobalAllocator().dealloc(jobs as UnsafePointer<Int8>, list.capacity * sizeof<Int>(), alignof<Int>())
-        list.jobs = 0
+        GlobalAllocator().dealloc(pids as UnsafePointer<Int8>, list.capacity * sizeof<Int>(), alignof<Int>())
+        list.pids = 0
         list.capacity = 0
     }
 }
 
-// The raw wait status of `job`'s child once it has exited, or the negated tag
-// of a failing reap, polling on a doubling sleep of the calling thread. Only a
-// wait in thread context runs it: in a task it would stop every sibling.
-func process_reaped(job: Int) unsafe -> Int {
+// How the child `pid` ended, once it has, or a negated tag, polling on a
+// doubling sleep of the calling thread. Only a wait in thread context runs it:
+// in a task it would stop every sibling.
+func process_awaited(pid: Int) unsafe -> Int {
     var nap = POLL_START_NS
-    var answer = __saw_rt_proc_try_wait(job)
+    var answer = __saw_rt_proc_exit_status(pid)
     while process_running(answer) {
         __saw_rt_sleep_ns(nap)
         if nap < POLL_MAX_NS {
             nap = nap * 2
         }
-        answer = __saw_rt_proc_try_wait(job)
+        answer = __saw_rt_proc_exit_status(pid)
     }
     answer
 }
 
-// The captured bytes of `job`'s child, or the failure that ended the drain, a
-// cancel included. The drain has closed the pipe by then, so the child is not
-// waited on: it goes on the orphan list, still running, to be reaped later.
-func process_captured(job: Int, program: String) unsafe -> Result<Data, SystemError> {
-    match process_drained(job, program) {
-        case Ok(bytes) -> bytes,
-        case Err(failure) -> {
-            process_abandon(job)
-            failure
-        }
-    }
-}
-
-// The exit code a parked wait's final `status` reports, or the failed reap it
-// stands for.
+// The exit code a wait's final `status` reports, or the failure it stands for.
 func process_outcome(status: Int, program: String) unsafe -> Result<Int32, SystemError> {
     if status < 0 {
         return SystemError.of("wait", 0 - status, program)
@@ -626,9 +654,9 @@ func process_outcome(status: Int, program: String) unsafe -> Result<Int32, Syste
     process_exit_code(status)
 }
 
-// The error a spawn seam's negated `answer` stands for: `launch` for a program
-// the child could not execute, `spawn` for a spawn that never made one. Built
-// at once, as the code funnel requires.
+// The error a negated `answer` of the start seam stands for: `launch` for a
+// program that could not be executed, `spawn` for a launch that never made a
+// child. Built at once, as the code funnel requires.
 func process_spawn_failure(answer: Int, program: String) -> SystemError {
     if answer > EXEC_FAILED_BIAS {
         return SystemError.of("launch", answer - EXEC_FAILED_BIAS, program)
@@ -636,31 +664,14 @@ func process_spawn_failure(answer: Int, program: String) -> SystemError {
     SystemError.of("spawn", answer, program)
 }
 
-// Everything the child writes to its captured stdout, read until it closes the
-// pipe, or the failure or cancel that ended the drain. The pipe is taken out of
-// the job and closed here on every path, so a drain that stops early leaves the
-// child no reader. A read that fails is the failure, never the bytes read
-// before it.
-func process_drained(job: Int, program: String) unsafe -> Result<Data, SystemError> {
-    let fd = __saw_rt_proc_take_stdout(job)
-    if fd < 0 {
-        return SystemError.raised("read", system_error_kind(0 - fd), program)
-    }
-    let answer = process_drain_pipe(fd, program)
-    let _ = close(fd as Int32)
-    answer
-}
-
-// The drain of the pipe `fd`, made nonblocking so that its wait is a reactor
-// park: a cancel ends that park, where a read offloaded to a worker thread
-// would run on until the child closed the pipe (SL-896). Each read lands in the
-// captured bytes' own spare room, asked for afresh, so no raw pointer stays in
-// the suspended frame.
-func process_drain_pipe(fd: Int, program: String) unsafe -> Result<Data, SystemError> {
-    let set = __saw_rt_set_nonblocking(fd)
-    if set < 0 {
-        return SystemError.of("fcntl", 0 - set, program)
-    }
+// Everything the child writes to the pipe `fd`, read until it closes it, or
+// the failure or cancel that ended the drain. A read that fails is the failure,
+// never the bytes read before it. Each read lands in the captured bytes' own
+// spare room, asked for afresh, so no raw pointer stays in the suspended frame.
+// The pipe is non-blocking, so its wait is a reactor park: a cancel ends that
+// park, where a read offloaded to a worker thread would run on until the child
+// closed the pipe (SL-896).
+func process_drained(fd: Int, program: String) unsafe -> Result<Data, SystemError> {
     var collected = Data()
     while not cancelled() {
         match collected.reserve(DRAIN_CHUNK) {
@@ -702,7 +713,7 @@ func process_drain_pipe(fd: Int, program: String) unsafe -> Result<Data, SystemE
     SystemError.raised("output", SystemErrorKind.Interrupted, program)
 }
 
-// Whether a reap's answer says the child is still running: `-WouldBlock`.
+// Whether an answer about a child says it is still running: `-WouldBlock`.
 func process_running(answer: Int) -> Bool {
     if answer >= 0 {
         return false
@@ -713,20 +724,13 @@ func process_running(answer: Int) -> Bool {
     }
 }
 
-// The exit code a raw POSIX wait status stands for, as a shell reports it:
-// the exit byte for a normal exit, 128 plus the signal for a child a signal
-// killed, and 128 plus the stop signal for a stopped one, so only a normal
-// exit 0 is 0.
+// The exit code an exit status stands for, as a shell reports it: 128 plus the
+// signal's number for a child a signal ended, so only a normal exit 0 is 0.
 func process_exit_code(status: Int) -> Int32 {
-    let low = status & 0x7F
-    let high = (status >> 8) & 0xFF
-    if low == 0 {
-        Int32.from(truncating: high)
-    } else if low == 0x7F {
-        Int32.from(truncating: 128 + high)
-    } else {
-        Int32.from(truncating: 128 + low)
+    if status >= SIGNAL_BIAS {
+        return (SHELL_SIGNAL_BIAS + (status - SIGNAL_BIAS)) as Int32
     }
+    status as Int32
 }
 
 // Whether the `NAME=VALUE` entry is the one for `name`: `PATH=/bin` names
@@ -750,16 +754,18 @@ func process_holds_nul(text: String) -> Bool {
 
 extension Command: NoCopy {}
 
-/// A child process `Command.spawn` started, which runs until `wait` reaps it.
+/// A child process `Command.spawn` started, whose process id is its own until
+/// the `Child` is dropped.
 ///
 /// A `Child` cannot be copied, so exactly one place owns its wait, and every
 /// one is waited for: dropping one before its `wait` panics, naming the
-/// program, since a child nobody waits for would be left a zombie.
+/// program, since a child nobody waits for would be left a zombie. One that has
+/// ended still counts against the system's limit on processes until the drop,
+/// so a program that runs many drops each once it has waited for it.
 public struct Child {
-    private job: Int
+    private pid: Int
     private program: String
-    // Set once a `wait` has taken the job: it reaps the child, or a cancel
-    // hands the job to the orphan list.
+    // Set once a `wait` has begun, which is the one it allows.
     private waited: Bool
 }
 
@@ -786,16 +792,18 @@ extension Child {
         self.take_wait()
         // The park loop is this body's own, as `Command.output`'s is, so a
         // refusal names `Child.wait` and the primitive it parks on.
+        var exit = ProcessDescriptor(fd: -1)
         var nap = PARK_POLL_START_MS
-        var status = __saw_rt_proc_try_wait(self.job)
+        var status = __saw_rt_proc_exit_status(self.pid)
         while process_running(status) {
             if cancelled() {
-                process_abandon(self.job)
                 return SystemError.raised("wait", SystemErrorKind.Interrupted, self.program)
             }
-            let descriptor = __saw_rt_proc_wait_fd(self.job)
-            if descriptor >= 0 {
-                match io_wait(descriptor, READ_INTEREST, PARK_NO_DEADLINE) {
+            if exit.fd < 0 {
+                exit = ProcessDescriptor(fd: __saw_rt_proc_exit_fd(self.pid))
+            }
+            if exit.fd >= 0 {
+                match io_wait(exit.fd, READ_INTEREST, PARK_NO_DEADLINE) {
                     // The next turn looks once more before it gives the child up,
                     // so an exit that beat the cancel is still reported.
                     case Cancelled -> {},
@@ -811,7 +819,7 @@ extension Child {
                     nap = nap * 2
                 }
             }
-            status = __saw_rt_proc_try_wait(self.job)
+            status = __saw_rt_proc_exit_status(self.pid)
         }
         // Built before the yield, which another failing seam call may follow.
         let outcome = process_outcome(status, self.program)
@@ -824,11 +832,7 @@ extension Child {
 
     public func wait(&var self) unsafe blocking -> Result<Int32, SystemError> {
         self.take_wait()
-        let status = process_reaped(self.job)
-        if status < 0 {
-            return SystemError.of("wait", 0 - status, self.program)
-        }
-        process_exit_code(status)
+        process_outcome(process_awaited(self.pid), self.program)
     }
 
     // Settles the handle for the one wait it allows, panicking on a second.
@@ -843,9 +847,10 @@ extension Child {
 // The language writes a fate for `Thread` and `Task` handles only, so an
 // unwaited child is caught here, when it is dropped.
 extension Child: NoCopy {
-    func deinit(&var self) {
+    func deinit(&var self) unsafe {
         if not self.waited {
             panic("Child: the child `{}` was dropped without being waited for", self.program)
         }
+        process_let_go(self.pid)
     }
 }

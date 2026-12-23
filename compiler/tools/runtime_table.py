@@ -103,15 +103,8 @@ RUNTIME_SEAMS = frozenset({
     "__saw_rt_proc_exit_status",
     "__saw_rt_proc_reap",
     "__saw_rt_pipe_open",
-    # The same launch behind a job, and the child wait no thread sits in.
-    "__saw_rt_proc_spawn",
-    "__saw_rt_proc_spawn_env",
-    "__saw_rt_proc_read_stdout",
-    "__saw_rt_proc_take_stdout",
+    # What a child wait parks on, so that no thread sits in it.
     "__saw_rt_proc_exit_fd",
-    "__saw_rt_proc_wait_fd",
-    "__saw_rt_proc_try_wait",
-    "__saw_rt_proc_release",
     # The cooperative scheduler's fairness budget and executor word.
     "__saw_rt_op_budget_tick",
     "__saw_rt_op_budget_reset",

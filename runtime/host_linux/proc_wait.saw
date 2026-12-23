@@ -11,7 +11,7 @@
 //
 // A zombie needs no special case here, unlike kqueue: `pidfd_open` succeeds for a
 // child that has exited but not been reaped, and the descriptor is readable at
-// once, so the caller's park returns immediately and its next poll reaps.
+// once, so the caller's park returns immediately and its next look says how it ended.
 
 extern "C" {
     func pidfd_open(pid: Int32, flags: UInt32) safe -> Int32

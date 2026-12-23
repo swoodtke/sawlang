@@ -18485,8 +18485,9 @@ for a program that cannot be run, so several children can run at once; the
 returns the same exit code, and `Command.wait()` is a spawn and that wait. A
 `Child` is NoCopy and its fate is written: one dropped before its `wait`
 panics naming the program, and a second `wait` panics too, after a cancelled
-one as well. `output() -> Result<CommandOutput,
-SystemError>` is COOPERATIVE: the stdout drain parks on the child's pipe and the
+one as well. The drop is what reaps the child, never the `wait`, so its process
+id names no other process while the `Child` lives. `output() ->
+Result<CommandOutput, SystemError>` is COOPERATIVE: the stdout drain parks on the child's pipe and the
 wait parks on the child's exit, both through the reactor, so siblings run for the
 child's whole lifetime and no thread waits. A capture that is not UTF-8 is
 `output()`'s `InvalidUtf8`; `output_bytes() -> Result<CommandByteOutput,
@@ -18508,9 +18509,9 @@ ended by `SIGHUP`. A program started with `SIGCHLD` ignored has the default
 restored by its first spawn, since the system would otherwise reap its children
 before their `wait()`.
 Cancelling a task parked in a `wait()` or an `output()` ends the WAIT, on the
-pipe or on the exit, with `Interrupted`. The child keeps running, and a later
-spawn reaps it once it has exited. After an `output()` its standard output is
-closed, so a later write of its own raises `SIGPIPE`),
+pipe or on the exit, with `Interrupted`. The child keeps running, and once it
+has exited and its `Child` is gone a later spawn reaps it. After an `output()`
+its standard output is closed, so a later write of its own raises `SIGPIPE`),
 `std.net` (`TcpListener`/`TcpStream`), `std.console` (standard input),
 `std.duration` (`Duration`) and `std.time` (`Instant`), plus the integers' and
 `Float`'s numeric extensions and the

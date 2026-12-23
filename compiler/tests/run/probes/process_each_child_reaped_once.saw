@@ -1,0 +1,251 @@
+// probe: stated
+// about: on every way a `Child` ends its child is reaped exactly once, by the drop when it has ended and by a later launch when it runs on: a finished, a failed and a cancelled wait, a `Child` moved into a task or out of one, and an `output` that finishes, fails or is cancelled at each of its parks, conformance row K331 (SL-1093)
+// speeds: -O0 -O2
+// c helper: process_reaps_counted.c
+// prints: a program that is not there: 0 on its return
+// prints: a wait in a task: 0 at the wait, 1 at the drop
+// prints: a wait in a thread: 0 at the wait, 1 at the drop
+// prints: Command.wait: 1 on its return
+// prints: a failed wait: 0 at the wait, 0 at the drop
+// prints: a failed wait in a thread: 0 at the wait, 0 at the drop
+// prints: a cancelled wait: 0 on its return, 1 at the next launch
+// prints: a cancelled wait whose child ends before the drop: 0 at the wait, 1 at the drop
+// prints: moved into a task: 0 at the wait, 1 once the task has ended
+// prints: moved out of a task: 0 once the task has ended, 1 at the drop
+// prints: output: 1 on its return
+// prints: output_bytes: 1 on its return
+// prints: output that is not UTF-8: 1 on its return
+// prints: output whose read fails: 0 on its return, 1 at the next launch
+// prints: output cancelled at its drain: 0 on its return, 1 at the next launch
+// prints: output cancelled while it has bytes to read: 0 on its return, 1 at the next launch
+// prints: output cancelled at the exit: 0 on its return, 1 at the next launch
+// prints: a cancelled wait on a pool: 0 on its return, 1 at the next launch
+// prints: asked after a process that was not a child: 0
+// prints: children left: false
+// The C helper counts each `waitpid` that reaped a child, and each question
+// about a process that is no child of this one: what a second reap of one child
+// would be. A child runs until the gate at its standard input is opened, and
+// the program looks for its end without reaping it before it goes on.
+import std.process.{Child, Command}
+import std.thread.{Thread}
+
+extern "C" {
+    func pipe(ends: UnsafePointer<Int32>) -> Int32
+    func dup2(from: Int32, to: Int32) -> Int32
+    func close(fd: Int32) -> Int32
+    func probe_reaps() safe -> Int
+    func probe_strangers() safe -> Int
+    func probe_fail_next_drain() safe
+    func probe_await_an_end() safe
+    func probe_steal_an_end() safe
+    func probe_has_child() safe -> Int
+}
+
+static STANDARD_INPUT: Int32 = 0
+static SETTLE_TURNS: Int = 20
+static GATE_WRITE: Atomic<Int> = Atomic(-1)
+// What `failed_wait` asked after a child stolen from it, on purpose.
+static EXPECTED_STRANGERS: Atomic<Int> = Atomic(0)
+
+// Puts the read end of a fresh gate at standard input, which the next child
+// inherits; the write end is this process's alone.
+func new_gate() unsafe {
+    var ends: [Int32; 2] = [0; 2]
+    if pipe((&var ends) as UnsafePointer<Int32>) != 0 || dup2(ends[0], STANDARD_INPUT) < 0 {
+        panic("no gate for the child")
+    }
+    let _ = close(ends[0])
+    GATE_WRITE.store(ends[1] as Int)
+}
+
+func open_gate() unsafe {
+    let _ = close(GATE_WRITE.load() as Int32)
+}
+
+func shell(script: String) -> Command {
+    var c = Command(program: "/bin/sh")
+    try! c.arg("-c")
+    try! c.arg(script)
+    move c
+}
+
+// The children one launch reaps beside its own.
+func reaped_by_a_launch() -> Int {
+    let before = probe_reaps()
+    let _ = try! Command(program: "true").wait()
+    probe_reaps() - before - 1
+}
+
+func finished_wait() -> String {
+    let before = probe_reaps()
+    var child = try! shell("exit 3").spawn()
+    let _ = try! child.wait()
+    let waited = probe_reaps() - before
+    let _ = move child
+    "{waited} at the wait, {probe_reaps() - before} at the drop"
+}
+
+// The child is reaped behind std's back, so its wait has nothing to find.
+func failed_wait() -> String {
+    let before = probe_reaps()
+    let strangers = probe_strangers()
+    var child = try! shell("exit 3").spawn()
+    probe_steal_an_end()
+    if child.wait().is_ok() {
+        return "the wait found a child that was gone"
+    }
+    let waited = probe_reaps() - before
+    let _ = move child
+    let _ = EXPECTED_STRANGERS.fetch_add(probe_strangers() - strangers)
+    "{waited} at the wait, {probe_reaps() - before} at the drop"
+}
+
+func waits_gated() -> Bool {
+    var child = try! shell("read gate").spawn()
+    child.wait().is_err()
+}
+
+func settle() {
+    for _ in 0..SETTLE_TURNS { sleep(Duration.ms(1)) }
+}
+
+func report_left_running(what: String, stopped: Bool, before: Int) {
+    if not stopped {
+        print("{}: it was not stopped", what)
+        return
+    }
+    let returned = probe_reaps() - before
+    open_gate()
+    probe_await_an_end()
+    print("{}: {} on its return, {} at the next launch", what, returned, reaped_by_a_launch())
+}
+
+func cancelled_wait() {
+    new_gate()
+    let before = probe_reaps()
+    var group = TaskGroup()
+    let waiter = group.spawn(waits_gated())
+    settle()
+    waiter.cancel()
+    report_left_running("a cancelled wait", waiter.join(), before)
+}
+
+func cancelled_on_a_pool() {
+    new_gate()
+    let before = probe_reaps()
+    var pool = try! TaskGroup(threads: 2)
+    let waiter = pool.spawn(waits_gated())
+    settle()
+    waiter.cancel()
+    report_left_running("a cancelled wait on a pool", waiter.join(), before)
+}
+
+func ends_before_the_drop(before: Int) -> String {
+    var child = try! shell("read gate").spawn()
+    if child.wait().is_ok() {
+        return "it was not stopped"
+    }
+    open_gate()
+    probe_await_an_end()
+    let waited = probe_reaps() - before
+    let _ = move child
+    "{waited} at the wait, {probe_reaps() - before} at the drop"
+}
+
+func cancelled_before_the_drop() {
+    new_gate()
+    var group = TaskGroup()
+    let waiter = group.spawn(ends_before_the_drop(probe_reaps()))
+    settle()
+    waiter.cancel()
+    print("a cancelled wait whose child ends before the drop: {}", waiter.join())
+}
+
+func waits_for(child: Child, before: Int) -> Int {
+    var mine = move child
+    let _ = try! mine.wait()
+    probe_reaps() - before
+}
+
+func waits_and_returns(child: Child) -> Child {
+    var mine = move child
+    let _ = try! mine.wait()
+    move mine
+}
+
+func moved() {
+    var group = TaskGroup()
+    var before = probe_reaps()
+    let into = group.spawn(waits_for(try! shell("exit 0").spawn(), before))
+    let waited = into.join()
+    print("moved into a task: {} at the wait, {} once the task has ended", waited, probe_reaps() - before)
+    before = probe_reaps()
+    let through = group.spawn(waits_and_returns(try! shell("exit 0").spawn()))
+    let child = through.join()
+    let ended = probe_reaps() - before
+    let _ = move child
+    print("moved out of a task: {} once the task has ended, {} at the drop", ended, probe_reaps() - before)
+}
+
+func captures(script: String) -> Bool {
+    shell(script).output().is_err()
+}
+
+func finished_outputs() {
+    var before = probe_reaps()
+    let _ = try! shell("echo text").output()
+    print("output: {} on its return", probe_reaps() - before)
+    before = probe_reaps()
+    let _ = try! shell("echo bytes").output_bytes()
+    print("output_bytes: {} on its return", probe_reaps() - before)
+    before = probe_reaps()
+    let refused = captures("printf '\\377'")
+    print("output that is not UTF-8: {} on its return", if refused { probe_reaps() - before } else { -1 })
+}
+
+func failed_read() {
+    new_gate()
+    let before = probe_reaps()
+    probe_fail_next_drain()
+    report_left_running("output whose read fails", captures("read gate"), before)
+}
+
+// The child writes for ever, or holds its output open until the gate opens, or
+// closes it at once and then waits for the gate.
+func cancelled_output(what: String, script: String) {
+    new_gate()
+    let before = probe_reaps()
+    var group = TaskGroup()
+    let capture = group.spawn(captures(script))
+    settle()
+    capture.cancel()
+    report_left_running(what, capture.join(), before)
+}
+
+func main() {
+    // First, since on macOS a launch the system refuses may show for a moment as
+    // a child, which the system ends and reaps itself.
+    let launches = probe_reaps()
+    let missing = Command(program: "saw_probe_no_such_program").wait()
+    print("a program that is not there: {} on its return", if missing.is_err() { probe_reaps() - launches } else { -1 })
+    print("a wait in a task: {}", finished_wait())
+    var thread = try! Thread.spawn { finished_wait() }
+    print("a wait in a thread: {}", thread.join())
+    let before = probe_reaps()
+    let _ = try! shell("exit 3").wait()
+    print("Command.wait: {} on its return", probe_reaps() - before)
+    print("a failed wait: {}", failed_wait())
+    var failing = try! Thread.spawn { failed_wait() }
+    print("a failed wait in a thread: {}", failing.join())
+    cancelled_wait()
+    cancelled_before_the_drop()
+    moved()
+    finished_outputs()
+    failed_read()
+    cancelled_output("output cancelled at its drain", "read gate")
+    cancelled_output("output cancelled while it has bytes to read", "exec yes")
+    cancelled_output("output cancelled at the exit", "exec >&-; read gate")
+    cancelled_on_a_pool()
+    print("asked after a process that was not a child: {}", probe_strangers() - EXPECTED_STRANGERS.load())
+    print("children left: {}", probe_has_child() != 0)
+}

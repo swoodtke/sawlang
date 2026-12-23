@@ -124,7 +124,8 @@ func main() {
   thread context. A `sync` function can't call it.
   `output()` captures standard output as text, and `output_bytes()` as `Data`;
   neither works in thread context. `spawn()` returns a `Child` with the same `wait()`, and
-  panics if it is dropped before that.
+  panics if it is dropped before that. The drop is what reaps the child, so one
+  kept after its wait stays a zombie: drop each.
 - Cancelling a task ends its wait with an error of kind `Interrupted`. The child
   runs on, and its `Child` counts as waited for: a second `wait()` panics.
 - `env(name, value)` sets a variable for the child only. `merge_stderr()` sends
