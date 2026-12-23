@@ -1,0 +1,454 @@
+// probe: stated
+// about: a pattern that binds nothing copies and destroys nothing in a generic body with no `Copy` bound: every head, over every place an element or a payload is read from, at every copy tier, in a plain body, a closure, a driven body, a trait's default body over `Self` and a body over an associated type; the owner then destroys each value once (SL-1386)
+// speeds: -O0 -O2
+// prints: Int if let: 11 hits, 0 copies, 0 ends
+// prints: Int while let: 7 hits, 0 copies, 0 ends
+// prints: Int guard let: 1 hits, 0 copies, 0 ends
+// prints: Int match: 12 hits, 0 copies, 0 ends
+// prints: Int closure: 3 hits, 0 copies, 0 ends
+// prints: Int driven: 4 hits, 0 copies, 0 ends
+// prints: Int case: 2 hits, 0 copies, 0 ends
+// prints: Int tuple: 4 hits, 0 copies, 0 ends
+// prints: Int nested Optional: 2 hits, 0 copies, 0 ends
+// prints: Int open element: 1 hits, 0 copies, 0 ends
+// prints: Int pointee: 5 hits, 0 copies, 0 ends
+// prints: Int Self and Item: 6 hits, 0 copies, 0 ends
+// prints: Int root written: 4 hits, 0 copies, 0 ends
+// prints: Copy if let: 11 hits, 0 copies, 0 ends
+// prints: Copy while let: 7 hits, 0 copies, 0 ends
+// prints: Copy guard let: 1 hits, 0 copies, 0 ends
+// prints: Copy match: 12 hits, 0 copies, 0 ends
+// prints: Copy closure: 3 hits, 0 copies, 0 ends
+// prints: Copy driven: 4 hits, 0 copies, 0 ends
+// prints: Copy owners: 0 copies, 7 ends
+// prints: Copy case: 2 hits, 0 copies, 0 ends
+// prints: Copy tuple: 4 hits, 0 copies, 0 ends
+// prints: Copy nested Optional: 2 hits, 0 copies, 0 ends
+// prints: Copy open element: 1 hits, 0 copies, 0 ends
+// prints: Copy pointee: 5 hits, 0 copies, 0 ends
+// prints: Copy owners: 0 copies, 5 ends
+// prints: Copy Self and Item: 6 hits, 0 copies, 0 ends
+// prints: Copy root written: 4 hits, 0 copies, 3 ends
+// prints: ExplicitCopy if let: 11 hits, 0 copies, 0 ends
+// prints: ExplicitCopy while let: 7 hits, 0 copies, 0 ends
+// prints: ExplicitCopy guard let: 1 hits, 0 copies, 0 ends
+// prints: ExplicitCopy match: 12 hits, 0 copies, 0 ends
+// prints: ExplicitCopy closure: 3 hits, 0 copies, 0 ends
+// prints: ExplicitCopy driven: 4 hits, 0 copies, 0 ends
+// prints: ExplicitCopy owners: 0 copies, 7 ends
+// prints: ExplicitCopy case: 2 hits, 0 copies, 0 ends
+// prints: ExplicitCopy tuple: 4 hits, 0 copies, 0 ends
+// prints: ExplicitCopy nested Optional: 2 hits, 0 copies, 0 ends
+// prints: ExplicitCopy open element: 1 hits, 0 copies, 0 ends
+// prints: ExplicitCopy pointee: 5 hits, 0 copies, 0 ends
+// prints: ExplicitCopy owners: 0 copies, 5 ends
+// prints: ExplicitCopy Self and Item: 6 hits, 0 copies, 0 ends
+// prints: ExplicitCopy root written: 4 hits, 0 copies, 3 ends
+// prints: NoCopy if let: 11 hits, 0 copies, 0 ends
+// prints: NoCopy while let: 7 hits, 0 copies, 0 ends
+// prints: NoCopy guard let: 1 hits, 0 copies, 0 ends
+// prints: NoCopy match: 12 hits, 0 copies, 0 ends
+// prints: NoCopy closure: 3 hits, 0 copies, 0 ends
+// prints: NoCopy driven: 4 hits, 0 copies, 0 ends
+// prints: NoCopy owners: 0 copies, 7 ends
+// prints: NoCopy case: 2 hits, 0 copies, 0 ends
+// prints: NoCopy tuple: 4 hits, 0 copies, 0 ends
+// prints: NoCopy nested Optional: 2 hits, 0 copies, 0 ends
+// prints: NoCopy open element: 1 hits, 0 copies, 0 ends
+// prints: NoCopy pointee: 5 hits, 0 copies, 0 ends
+// prints: NoCopy owners: 0 copies, 5 ends
+// prints: NoCopy Self and Item: 6 hits, 0 copies, 0 ends
+// prints: NoCopy root written: 4 hits, 0 copies, 3 ends
+// prints: Copy known type: 4 hits, 0 copies, 0 ends
+// prints: NoCopy known type, root written: 2 hits, 0 copies, 2 ends
+// leaks: none
+
+import std.task.{yield_now}
+
+static COPIES: Atomic<Int>
+static ENDS: Atomic<Int>
+static HITS: Atomic<Int>
+
+struct Shared { n: Int }
+extension Shared: Copy {
+    func copy(&self) -> Shared {
+        let _ = COPIES.fetch_add(1)
+        return Shared(n: self.n)
+    }
+    func deinit(&var self) { let _ = ENDS.fetch_add(1) }
+}
+
+struct Spelled { n: Int }
+extension Spelled: ExplicitCopy {
+    func copy(&self) -> Spelled {
+        let _ = COPIES.fetch_add(1)
+        return Spelled(n: self.n)
+    }
+    func deinit(&var self) { let _ = ENDS.fetch_add(1) }
+}
+
+struct Held { n: Int }
+extension Held: NoCopy {
+    func deinit(&var self) { let _ = ENDS.fetch_add(1) }
+}
+
+func hit() { let _ = HITS.fetch_add(1) }
+func yes() -> Bool { true }
+func run(body: () -> Void) { body() }
+
+enum Cell<T> {
+    case Full(item: T),
+    case Empty
+}
+extension Cell<T>: NoCopy {}
+
+struct Lender<U> { u: U }
+extension Lender<U>: NoCopy {}
+extension Lender<U> {
+    func [](&self, i: Int) borrows -> &U { lend self.u }
+}
+
+struct Record<U> { u: U }
+extension Record<U>: NoCopy {}
+
+struct Shelf<T> {
+    items: Vector<T?>
+    keyed: Map<Int, T?>
+    fixed: [T?; 1]
+    lender: Lender<T?>
+    nested: Vector<Vector<T?>>
+    records: Vector<Record<T?>>
+    one: T?
+}
+extension Shelf<T>: NoCopy {}
+
+func shelf<T>(a: T, b: T, c: T, d: T, e: T, f: T, g: T) -> Shelf<T> {
+    var items = Vector<T?>()
+    try! items.push(move a)
+    var keyed = Map<Int, T?>()
+    let _ = try! keyed.insert(0, move b)
+    let fixed: [T?; 1] = [move c]
+    var row = Vector<T?>()
+    try! row.push(move e)
+    var nested = Vector<Vector<T?>>()
+    try! nested.push(move row)
+    var records = Vector<Record<T?>>()
+    try! records.push(Record<T?>(u: move f))
+    Shelf<T>(items: move items, keyed: move keyed, fixed: move fixed, lender: Lender<T?>(u: move d),
+             nested: move nested, records: move records, one: move g)
+}
+
+// Every head over every place, each looking at a present payload once.
+extension Shelf<T> {
+    func if_heads(&self) {
+        if let _ = self.items[0] { hit() }
+        if let _ = self.keyed[0] { hit() }
+        if let _ = self.fixed[0] { hit() }
+        if let _ = self.lender[0] { hit() }
+        if let _ = self.nested[0][0] { hit() }
+        if let _ = self.records[0].u { hit() }
+        if let _ = self.one { hit() }
+        if let _ = (self.items[0]) { hit() }
+        if not yes() { } else if let _ = self.items[0] { hit() }
+        if not yes() { } else if let _ = self.keyed[0] { hit() }
+        let n = if let _ = self.items[0] { 1 } else { 0 }
+        if n == 1 { hit() }
+    }
+
+    func while_heads(&self) {
+        while let _ = self.items[0] { hit(); break }
+        while let _ = self.keyed[0] { hit(); break }
+        while let _ = self.fixed[0] { hit(); break }
+        while let _ = self.lender[0] { hit(); break }
+        while let _ = self.nested[0][0] { hit(); break }
+        while let _ = self.records[0].u { hit(); break }
+        while let _ = self.one { hit(); break }
+    }
+
+    func guards(&self) {
+        guard let _ = self.items[0] else { return }
+        guard let _ = self.keyed[0] else { return }
+        guard let _ = self.fixed[0] else { return }
+        guard let _ = self.lender[0] else { return }
+        guard let _ = self.nested[0][0] else { return }
+        guard let _ = self.records[0].u else { return }
+        guard let _ = self.one else { return }
+        hit()
+    }
+
+    func matches(&self) {
+        match self.items[0] { case Some(_) -> hit(), case None -> { } }
+        match self.keyed[0] { case Some(_) -> hit(), case None -> { } }
+        match self.fixed[0] { case Some(_) -> hit(), case None -> { } }
+        match self.lender[0] { case Some(_) -> hit(), case None -> { } }
+        match self.nested[0][0] { case Some(_) -> hit(), case None -> { } }
+        match self.records[0].u { case Some(_) -> hit(), case None -> { } }
+        match self.one { case Some(_) -> hit(), case None -> { } }
+        match (self.items[0]) { case Some(_) -> hit(), case None -> { } }
+        match self.items[0] { case None -> { }, case _ -> hit() }
+        match self.items[0] { case _ -> hit() }
+        match self.items[0] { case Some(_) if yes() -> hit(), case _ -> { } }
+        let n = match self.lender[0] { case Some(_) -> 1, case None -> 0 }
+        if n == 1 { hit() }
+    }
+
+    func in_a_closure(&self) {
+        run({
+            if let _ = self.items[0] { hit() }
+            match self.keyed[0] { case Some(_) -> hit(), case None -> { } }
+            while let _ = self.lender[0] { hit(); break }
+        })
+    }
+
+    func driven(&self) {
+        yield_now()
+        if let _ = self.items[0] {
+            yield_now()
+            hit()
+        }
+        match self.keyed[0] {
+            case Some(_) -> {
+                yield_now()
+                hit()
+            },
+            case None -> { }
+        }
+        while let _ = self.lender[0] {
+            yield_now()
+            hit()
+            break
+        }
+        guard let _ = self.nested[0][0] else { return }
+        yield_now()
+        hit()
+    }
+}
+
+// An element that holds its open part in a case, a tuple or a deeper Optional.
+func cells<T>(v: &Vector<Cell<T>>) {
+    match v[0] { case Full(_) -> hit(), case Empty -> { } }
+    match v[0] { case Empty -> { }, case _ -> hit() }
+}
+
+func pairs<T>(v: &Vector<(T, Int)?>) {
+    if let (_, _) = v[0] { hit() }
+    if let (_, 3) = v[0] { hit() }
+    match v[0] { case Some((_, _)) -> hit(), case None -> { } }
+    match v[0] { case Some((_, 3)) -> hit(), case _ -> { } }
+}
+
+func layers<T>(v: &Vector<T??>) {
+    match v[0] { case Some(Some(_)) -> hit(), case _ -> { } }
+    if let _ = v[0] { hit() }
+}
+
+// An element of the open type itself.
+func bare<T>(v: &Vector<T>) {
+    match v[0] { case _ -> hit() }
+}
+
+func pointees<T>(p: UnsafePointer<T?>) unsafe {
+    if let _ = p[0] { hit() }
+    if let _ = *p { hit() }
+    while let _ = p[0] { hit(); break }
+    match p[0] { case Some(_) -> hit(), case None -> { } }
+    match *p { case Some(_) -> hit(), case None -> { } }
+}
+
+// A block that binds nothing holds nothing, so it may write the root.
+func writes_the_root<T>(v: &var Vector<T?>) {
+    if let _ = v[0] {
+        v[0] = None
+        hit()
+    }
+    if let _ = v[1] { } else { hit() }
+    while let _ = v[2] {
+        v[2] = None
+        hit()
+    }
+    match v[3] {
+        case Some(_) -> {
+            v[3] = None
+            hit()
+        },
+        case None -> { }
+    }
+}
+
+// `Self` and an associated type are open the same way.
+trait Kept {
+    static func look(v: &Vector<Self?>) {
+        if let _ = v[0] { hit() }
+        while let _ = v[0] { hit(); break }
+        match v[0] { case Some(_) -> hit(), case None -> { } }
+        guard let _ = v[0] else { return }
+        hit()
+    }
+}
+extension Int: Kept {}
+extension Shared: Kept {}
+extension Spelled: Kept {}
+extension Held: Kept {}
+
+trait Source { type Item }
+struct Ints { n: Int }
+struct Shareds { n: Int }
+struct Spelleds { n: Int }
+struct Helds { n: Int }
+extension Ints: Source { type Item = Int }
+extension Shareds: Source { type Item = Shared }
+extension Spelleds: Source { type Item = Spelled }
+extension Helds: Source { type Item = Held }
+
+func projected<S: Source>(v: &Vector<S.Item?>) {
+    if let _ = v[0] { hit() }
+    match v[0] { case Some(_) -> hit(), case None -> { } }
+}
+
+func begin() {
+    COPIES.store(0)
+    ENDS.store(0)
+    HITS.store(0)
+}
+
+// What the heads run since `begin` did, before any owner has ended.
+func seen(name: String, payload: String) {
+    print("{} {}: {} hits, {} copies, {} ends", payload, name, HITS.load(), COPIES.load(), ENDS.load())
+    HITS.store(0)
+}
+
+func every_place<T>(shelf: Shelf<T>, payload: String) {
+    shelf.if_heads()
+    seen("if let", payload)
+    shelf.while_heads()
+    seen("while let", payload)
+    shelf.guards()
+    seen("guard let", payload)
+    shelf.matches()
+    seen("match", payload)
+    shelf.in_a_closure()
+    seen("closure", payload)
+    shelf.driven()
+    seen("driven", payload)
+}
+
+func every_shape<T>(a: T, b: T, c: T, d: T, e: T, payload: String) unsafe {
+    var v = Vector<Cell<T>>()
+    try! v.push(Cell.Full(item: move a))
+    cells(&v)
+    seen("case", payload)
+    var w = Vector<(T, Int)?>()
+    try! w.push((move b, 3))
+    pairs(&w)
+    seen("tuple", payload)
+    var x = Vector<T??>()
+    let inner: T? = move c
+    try! x.push(Optional.Some(move inner))
+    layers(&x)
+    seen("nested Optional", payload)
+    var y = Vector<T>()
+    try! y.push(move d)
+    bare(&y)
+    seen("open element", payload)
+    var o: T? = move e
+    pointees((&var o) as UnsafePointer<T?>)
+    seen("pointee", payload)
+}
+
+func ended(payload: String) {
+    print("{} owners: {} copies, {} ends", payload, COPIES.load(), ENDS.load())
+}
+
+func ints() unsafe {
+    begin()
+    every_place(shelf(1, 2, 3, 4, 5, 6, 7), "Int")
+    every_shape(1, 2, 3, 4, 5, "Int")
+    var v: Vector<Int?> = [1, None, 3, 4]
+    Int.look(&v)
+    projected<Ints>(&v)
+    seen("Self and Item", "Int")
+    writes_the_root(&var v)
+    seen("root written", "Int")
+}
+
+func shareds() unsafe {
+    begin()
+    every_place(shelf(Shared(n: 1), Shared(n: 2), Shared(n: 3), Shared(n: 4), Shared(n: 5), Shared(n: 6), Shared(n: 7)), "Copy")
+    ended("Copy")
+    begin()
+    every_shape(Shared(n: 1), Shared(n: 2), Shared(n: 3), Shared(n: 4), Shared(n: 5), "Copy")
+    ended("Copy")
+    begin()
+    var v: Vector<Shared?> = [Shared(n: 1), None, Shared(n: 3), Shared(n: 4)]
+    Shared.look(&v)
+    projected<Shareds>(&v)
+    seen("Self and Item", "Copy")
+    writes_the_root(&var v)
+    seen("root written", "Copy")
+}
+
+func spelleds() unsafe {
+    begin()
+    every_place(shelf(Spelled(n: 1), Spelled(n: 2), Spelled(n: 3), Spelled(n: 4), Spelled(n: 5), Spelled(n: 6), Spelled(n: 7)), "ExplicitCopy")
+    ended("ExplicitCopy")
+    begin()
+    every_shape(Spelled(n: 1), Spelled(n: 2), Spelled(n: 3), Spelled(n: 4), Spelled(n: 5), "ExplicitCopy")
+    ended("ExplicitCopy")
+    begin()
+    var v: Vector<Spelled?> = [Spelled(n: 1), None, Spelled(n: 3), Spelled(n: 4)]
+    Spelled.look(&v)
+    projected<Spelleds>(&v)
+    seen("Self and Item", "ExplicitCopy")
+    writes_the_root(&var v)
+    seen("root written", "ExplicitCopy")
+}
+
+func helds() unsafe {
+    begin()
+    every_place(shelf(Held(n: 1), Held(n: 2), Held(n: 3), Held(n: 4), Held(n: 5), Held(n: 6), Held(n: 7)), "NoCopy")
+    ended("NoCopy")
+    begin()
+    every_shape(Held(n: 1), Held(n: 2), Held(n: 3), Held(n: 4), Held(n: 5), "NoCopy")
+    ended("NoCopy")
+    begin()
+    var v: Vector<Held?> = [Held(n: 1), None, Held(n: 3), Held(n: 4)]
+    Held.look(&v)
+    projected<Helds>(&v)
+    seen("Self and Item", "NoCopy")
+    writes_the_root(&var v)
+    seen("root written", "NoCopy")
+}
+
+// The same element where its type is known.
+func known(v: &Vector<Shared?>) {
+    if let _ = v[0] { hit() }
+    while let _ = v[0] { hit(); break }
+    match v[0] { case Some(_) -> hit(), case None -> { } }
+    guard let _ = v[0] else { return }
+    hit()
+}
+
+func known_writes_the_root(v: &var Vector<Held?>) {
+    if let _ = v[0] {
+        v[0] = None
+        hit()
+    }
+    while let _ = v[1] {
+        v[1] = None
+        hit()
+    }
+}
+
+func main() unsafe {
+    ints()
+    shareds()
+    spelleds()
+    helds()
+    begin()
+    let v: Vector<Shared?> = [Shared(n: 1)]
+    known(&v)
+    seen("known type", "Copy")
+    var w: Vector<Held?> = [Held(n: 1), Held(n: 2)]
+    known_writes_the_root(&var w)
+    seen("known type, root written", "NoCopy")
+}

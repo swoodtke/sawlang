@@ -1,0 +1,15 @@
+// refuses: transfer.implicit-copy at 11:15
+// a `guard let` over a vector's element the root may write: the `take()` the
+// hint names reaches the element through the writable accessor (SL-1386)
+// message: take the payload out, `guard let r = v[0].take() else { … }`, or borrow it for a block, `if let r = v[0] { … } else { … }`
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+func taken(v: &var Vector<Res?>) -> Int {
+    guard let first = v[0].take() else { return 0 }
+    guard let r = v[0] else { return 0 }
+    first.n + r.n
+}
+
+func main() {}

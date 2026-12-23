@@ -1,0 +1,57 @@
+// A pattern that binds nothing, over a subscript's element: the head opens the
+// place accessor's window, switches on the tag where it sits and closes the
+// window before the block, on both edges, with no copy and no drop, at an open
+// type and at a known one of every tier. A head that binds a name reads the
+// element through the getitem, whose copy an open type owes a requirement for
+// (SL-1386).
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+enum Cell<T> {
+    case Full(item: T),
+    case Empty
+}
+extension Cell<T>: NoCopy {}
+
+func open_if<T>(v: &Vector<T?>) -> Int {
+    if let _ = v[0] { 1 } else { 0 }
+}
+
+func open_guard<T>(v: &Vector<T?>) -> Int {
+    guard let _ = v[0] else { return 0 }
+    1
+}
+
+func open_while<T>(v: &var Vector<T?>) {
+    while let _ = v[0] { v[0] = None }
+}
+
+func open_match<T>(v: &Vector<Cell<T>>) -> Int {
+    match v[0] { case Full(_) -> 1, case Empty -> 0 }
+}
+
+func open_tuple<T>(v: &Vector<(T, Int)?>) -> Int {
+    if let (_, 3) = v[0] { 1 } else { 0 }
+}
+
+func open_bound<T>(v: &Vector<T?>) -> Int {
+    match v[0] { case Some(x) -> 1, case None -> 0 }
+}
+
+func known_if(v: &Vector<Res?>) -> Int {
+    if let _ = v[0] { 1 } else { 0 }
+}
+
+func known_copy(v: &Vector<String?>) -> Int {
+    if let _ = v[0] { 1 } else { 0 }
+}
+
+func main() {
+    var v: Vector<String?> = ["a"]
+    let r: Vector<Res?> = [Res(n: 1)]
+    let c: Vector<Cell<Int>> = [Cell.Full(item: 1)]
+    let t: Vector<(Int, Int)?> = [(1, 3)]
+    print(open_if(&v) + open_guard(&v) + open_match(&c) + open_tuple(&t) + open_bound(&v) + known_if(&r) + known_copy(&v))
+    open_while(&var v)
+}

@@ -6694,6 +6694,7 @@ extension MirProgram {
     //     lower_while_let
     func open_head(&var self, head: Int, subject: Int, unwrap: Bool, target: Int) -> MirHead {
         let depth = self.open_scope()
+        let mark = self.scope.len()
         let chain = self.tc.chain_subject(head)
         var test = if chain >= 0 { self.assignment_test(head, chain) } else { self.optional_switch(subject, unwrap, target) }
         let none = test.absent
@@ -6715,6 +6716,13 @@ extension MirProgram {
             }
             self.goto(none)
             self.enter(matched)
+        }
+        // A pattern that binds nothing holds nothing of the place its subject
+        // lends, so the block runs with the subject's windows closed, as a
+        // `match` arm that binds nothing does (SL:borrowing §12, rule 1).
+        if target >= 0 && self.tc.binds_nothing(target) {
+            var closed = Vector<Int>()
+            self.close_windows_from(mark, &var closed)
         }
         MirHead(test: test, depth: depth, absent: absent)
     }

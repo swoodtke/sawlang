@@ -514,6 +514,10 @@ golden `scrutinees`:
 | `guard let` | `guard_let_borrow_let` | | `guard_let_parameter` | `guard_let_field` | | |
 | `while let` | `while_let_borrow_let` | | `while_let_parameter` | `while_let_field` | | |
 
+A head whose pattern binds nothing closes its subject's windows before the block,
+as a `match` arm that binds nothing does, and copies nothing (SL-1386): golden
+`presence_tests`.
+
 An `if let` or `while let` over a place whose payload does not copy aliases it as
 a borrowed scrutinee's arm does (SL-1357): golden `if_let_places`. A by-value
 binding of a NoCopy payload is refused by typecheck under `guard let`

@@ -1,0 +1,23 @@
+// refuses: copy.requirement at 22:5
+// one arm that binds a name is enough for the scrutinee's element to be read
+// through the getitem, whose copy owes `T: Copy` (SL-1386)
+// message: requires `T` to be Copy
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+func bound<T>(v: &Vector<(T, Int)?>) -> Int {
+    match v[0] {
+        case Some((_, 3)) -> 3,
+        case Some((_, n)) -> n,
+        case None -> 0
+    }
+}
+
+func main() {
+    var v = Vector<(Res, Int)?>()
+    try! v.push((Res(n: 1), 3))
+    let w: Vector<(Int, Int)?> = [(1, 3)]
+    print(bound(&w))
+    bound(&v)
+}

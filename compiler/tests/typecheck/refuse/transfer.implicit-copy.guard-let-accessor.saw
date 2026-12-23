@@ -1,0 +1,18 @@
+// refuses: transfer.implicit-copy at 14:15
+// a `guard let` over a field of a box's place: the `take()` the hint names
+// reaches it through the box's writable accessor (SL-1386)
+// message: take the payload out, `guard let r = b.value().item.take() else { … }`, or borrow it for a block
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+struct Shelf { item: Res? }
+extension Shelf: NoCopy {}
+
+func taken(b: &var Box<Shelf>) -> Int {
+    guard let first = b.value().item.take() else { return 0 }
+    guard let r = b.value().item else { return 0 }
+    first.n + r.n
+}
+
+func main() {}

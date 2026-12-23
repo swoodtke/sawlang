@@ -1,0 +1,25 @@
+// refuses: copy.requirement at 24:5
+// a name bound out of an open element reads it through the getitem, whose copy
+// owes `T: Copy`; the head beside it binds nothing, so it owes nothing (SL-1386)
+// message: requires `T` to be Copy
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+struct Shelf<T> { items: Vector<T?> }
+extension Shelf<T>: NoCopy {}
+
+extension Shelf<T> {
+    func held(&self) -> Bool {
+        if let _ = self.items[0] { true } else { false }
+    }
+    func bound(&self) -> Bool {
+        if let x = self.items[0] { true } else { false }
+    }
+}
+
+func main() {
+    let shelf = Shelf<Res>(items: [Res(n: 1)])
+    print(shelf.held())
+    shelf.bound()
+}

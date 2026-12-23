@@ -1,0 +1,76 @@
+// Conformance row V200 — a pattern that binds nothing looks at an element
+// where it sits, in a generic body with no `Copy` bound too: it copies nothing
+// and destroys nothing, whatever `T` is, and the owner destroys the value once
+// (SL-1386).
+//
+// EXPECT: success
+// EXPECT-OUTPUT:
+// if let
+// else if let
+// while let
+// guard let
+// match
+// end 1
+// if let
+// else if let
+// while let
+// guard let
+// match
+// end 2
+// if let
+// else if let
+// while let
+// guard let
+// match
+
+struct Res { id: Int }
+extension Res: NoCopy {
+    func deinit(&var self) { print("end {}", self.id) }
+}
+
+struct Tag { id: Int }
+extension Tag: Copy {
+    func copy(&self) -> Tag {
+        print("copy {}", self.id)
+        return Tag(id: self.id)
+    }
+    func deinit(&var self) { print("end {}", self.id) }
+}
+
+struct Shelf<T> { items: Vector<T?> }
+extension Shelf<T>: NoCopy {}
+
+extension Shelf<T> {
+    func look(&self) {
+        if let _ = self.items[0] { print("if let") }
+        if self.items.is_empty() { } else if let _ = self.items[0] { print("else if let") }
+        while let _ = self.items[0] {
+            print("while let")
+            break
+        }
+        guard let _ = self.items[0] else { return }
+        print("guard let")
+        match self.items[0] {
+            case Some(_) -> print("match"),
+            case None -> { }
+        }
+    }
+}
+
+func held() {
+    var items = Vector<Res?>()
+    try! items.push(Res(id: 1))
+    Shelf<Res>(items: move items).look()
+}
+
+func shared() {
+    var items = Vector<Tag?>()
+    try! items.push(Tag(id: 2))
+    Shelf<Tag>(items: move items).look()
+}
+
+func main() {
+    held()
+    shared()
+    Shelf<Int>(items: [3]).look()
+}

@@ -1,0 +1,71 @@
+// Conformance row V201 — a head whose pattern binds nothing holds nothing of
+// the place its subject lends: the window closes before the block runs, as it
+// does before a `match` arm that binds nothing, so the block may write the
+// root. A head that binds a name keeps the window for its block (SL-1386).
+//
+// EXPECT: success
+// EXPECT-OUTPUT:
+// closed
+// if let
+// closed
+// while let
+// closed
+// else
+// closed
+// guard let
+// closed
+// match
+// bound 1
+// closed
+// emptied 2
+
+struct Res { id: Int }
+extension Res: NoCopy {}
+
+struct Shelf<U> { items: Vector<U> }
+extension Shelf<U>: NoCopy {}
+
+extension Shelf<U> {
+    func [](&self, i: Int) borrows -> &U {
+        lend self.items[i]
+        print("closed")
+    }
+}
+
+func guarded(s: &Shelf<Res?>) {
+    guard let _ = s[0] else { return }
+    print("guard let")
+}
+
+func main() {
+    var items = Vector<Res?>()
+    try! items.push(Res(id: 1))
+    try! items.push(None)
+    let shelf = Shelf<Res?>(items: move items)
+    if let _ = shelf[0] { print("if let") }
+    while let _ = shelf[0] {
+        print("while let")
+        break
+    }
+    if let _ = shelf[1] { } else { print("else") }
+    guarded(&shelf)
+    match shelf[0] {
+        case Some(_) -> print("match"),
+        case None -> { }
+    }
+    if let r = shelf[0] { print("bound {}", r.id) }
+
+    var v = Vector<Res?>()
+    try! v.push(Res(id: 2))
+    try! v.push(Res(id: 3))
+    var emptied = 0
+    if let _ = v[0] {
+        v[0] = None
+        emptied += 1
+    }
+    while let _ = v[1] {
+        v[1] = None
+        emptied += 1
+    }
+    print("emptied {}", emptied)
+}

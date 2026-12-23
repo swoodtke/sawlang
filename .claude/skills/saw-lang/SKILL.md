@@ -5559,7 +5559,9 @@ construct in the owner and lend `&driver` down.
   `if let _ = doc.root().table(name)`, `guard let _ = ...`, and a `match` arm like
   `case Empty` or `case Occupied(_)` look at the discriminant through the
   borrow — no copy, no drop — so they work on a move-only place, where a value
-  read is refused. A `match` on a place matches it WHERE IT SITS, and an arm
+  read is refused, and in a generic body they need no bound
+  (`if let _ = self.items[i]` at any `T`), while an arm or head that binds a
+  name there owes `T: Copy`. A `match` on a place matches it WHERE IT SITS, and an arm
   that does bind binds the payload in place, so the copy tier is consulted for
   that one binding rather than the whole element.
   Reading several values (`t.optional_string("a")`, `t.optional_string("b")`)

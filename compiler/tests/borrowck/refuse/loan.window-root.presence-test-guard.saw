@@ -1,0 +1,18 @@
+// refuses: loan.window-root at 15:31
+// a `match` looks at a lent element where it sits even when no arm binds a
+// name, so a guard runs with the window open and may not write the root; an
+// arm that binds nothing runs with it closed and may (SL:borrowing §12)
+// message: is borrowed exclusively here while the window of `[]`
+
+func empty(v: &var Vector<Int?>) -> Bool {
+    v[0] = None
+    true
+}
+
+func main() {
+    var v: Vector<Int?> = [1]
+    match v[0] {
+        case Some(_) if empty(&var v) -> { },
+        case _ -> { v[0] = None }
+    }
+}

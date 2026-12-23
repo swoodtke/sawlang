@@ -3043,7 +3043,8 @@ func main() {
   copies the payload; without that bound `if let v = self.item` borrows a `T`,
   whatever type it is instantiated with. An element of an open type,
   `self.items[i]`, is still read through its getitem, as a `match` reads it, and
-  that copy requires `T: Copy` (see [Value reads](#value-reads)).
+  that copy requires `T: Copy` (see [Value reads](#value-reads)). A pattern that
+  binds nothing makes no copy, so `if let _ = self.items[i]` needs no bound.
 
 ```saw-error
 // error-rule: loan.drop-while-borrowed
@@ -7570,7 +7571,8 @@ Each of these is an unnamed lend, so its window is the statement.
 **A pattern that binds nothing is a presence test, not a read.** `if let _ = e`
 and a `match` arm like `case Empty` or `case Occupied(_)` take no payload out:
 they look at the discriminant through the lend. So they are legal for every
-tier, move-only elements included, and they emit no copy and no drop. A `match`
+tier, move-only elements included, and they emit no copy and no drop. A generic
+body needs no bound for one, whatever its element type is. A `match`
 on a lent place matches it where it sits, and an arm that binds a name
 reborrows that payload's place, read-only for a plain name and writable for
 `var` (see [Conditional lends](#conditional-lends-borrows---t)).

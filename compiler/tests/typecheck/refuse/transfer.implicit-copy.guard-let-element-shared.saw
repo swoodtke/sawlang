@@ -1,0 +1,14 @@
+// refuses: transfer.implicit-copy at 10:15
+// a `guard let` over an element of a shared vector: nothing may write the
+// element, so the hint offers the block alone (SL-1386)
+// message: to the end of the scope: borrow it for a block, `if let r = v[0] { … } else { … }`
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+func seen(v: &Vector<Res?>) -> Int {
+    guard let r = v[0] else { return 0 }
+    r.n
+}
+
+func main() {}

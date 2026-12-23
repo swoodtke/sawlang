@@ -57,7 +57,8 @@ PROBE_KINDS = ("stated", "panics")
 # accessor's exclusive body, an optional copy built from a lent reference on
 # one edge of its window, owned elements dropped on a decode's error path,
 # a derived body's fields dropped when a later one fails, an alias place a
-# comparison reads where it is, a slot a collection edit vacates).
+# comparison reads where it is, a slot a collection edit vacates, an element
+# a pattern that binds nothing looks at and may not free).
 PROBE_PATTERNS = (
     "thread_*.saw",
     "coro_*.saw",
@@ -93,6 +94,7 @@ PROBE_PATTERNS = (
     "iterable_for_*.saw",
     "heap_frame_*.saw",
     "format_site_*.saw",
+    "presence_test_*.saw",
 )
 INJECTOR = os.path.join(TESTS, "coro", "inject", "asan_inject.saw")
 BUILD_TIMEOUT = 600

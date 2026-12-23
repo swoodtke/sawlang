@@ -14,6 +14,8 @@ mono/
   refuse/                 RULE.saw or RULE.VARIANT.saw, a program refused
   backend/                RULE.VARIANT.saw, a program the backend refuses
                           through mono's refusal
+  inject/                 NAME.saw, a program a unit program brings to mono,
+                          then edits, to hold mono's own checks
 ```
 
 ## `sawc mono`
@@ -266,6 +268,18 @@ marked never to suspend, since it runs no code; a unit struct's, an
 allocator's `A()`, stores nothing. A construction that no status meets is an
 `INVARIANT` line: typecheck admits one only through a requirement every
 conformance meets.
+
+**Silent copies.** An item's `copy` operand, or its call of `Copy.copy`, copies
+a value with nothing written, so its concrete type copies silently; any other
+is an `INVARIANT` line (THE SILENT-COPY GUARD, `check_silent_copy`), since the
+copy would give the value a second owner. A generic body's copy owes the
+requirement typecheck records and each call answers (`copy.requirement`), and
+the MIR verifier admits every copy of an open type, so only the instance can
+show one whose requirement was never recorded. Copy glue is exempt, its whole
+value's copy being judged where it is made, and so is a cast that reads a
+raw-backed enum's tag. `compiler/mono/tests/silent_copy.saw` edits
+`inject/silent_copies.saw` into one of each and requires exactly those lines
+(SL-1386).
 
 **Budget points.** Mono keeps every op-budget point; the backend writes
 nothing for one. Coroutine lowering decides which stay live (SL:architecture

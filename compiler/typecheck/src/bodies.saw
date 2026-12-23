@@ -8778,7 +8778,7 @@ extension TcProgram {
             try! msg.append(tier)
         }
         try! msg.append(", so its binding could only borrow it, and a `guard` would keep that borrow to the end of the scope: ")
-        let takes = self.hint_root(place).writable
+        let takes = self.take_reaches(place)
         if takes || self.owns_binding(place) {
             self.append_head(&var msg, "take the payload out, `", "guard", target, if takes { " = " } else { " = move " })
             try! msg.append(written)
@@ -8789,6 +8789,39 @@ extension TcProgram {
         try! msg.append(written)
         try! msg.append(" \{ … \} else \{ … \}`")
         self.refuse(at, "transfer.implicit-copy", msg.build())
+    }
+
+    // Whether `PLACE.take()` compiles for place `e`, as far as a hint may
+    // say: every lend on the way, a subscript's or a call's, has an accessor
+    // lending writably, and the root under them is writable.
+    func take_reaches(&self, e: Int) -> Bool {
+        var at = e
+        var steps = 0
+        while steps < 64 && at >= 0 {
+            steps = steps + 1
+            let c = self.call_at[at]
+            if c >= 0 {
+                let call = self.calls[c]
+                if not self.lends_writably(call.target) && not self.lends_writably(call.twin) {
+                    return false
+                }
+                at = self.call_receiver(at)
+            } else if self.has_alt(at, Alt.Expr_Member) || self.has_alt(at, Alt.Expr_TupleIndex) || self.payload_step(at) || self.has_alt(at, Alt.Expr_Paren) {
+                at = self.res.first_node_child(at)
+            } else {
+                return self.hint_root(at).writable
+            }
+        }
+        false
+    }
+
+    // Whether declaration `d` is an accessor that lends a writable place.
+    func lends_writably(&self, d: Int) -> Bool {
+        if d < 0 {
+            return false
+        }
+        let s = self.sigs[d]
+        (s.effects & TC_EFFECT_BORROWS) != 0 && s.lending_exclusive
     }
 
     // `lead`, then an Optional head `word let NAMES`, then `joint`.
@@ -16622,7 +16655,10 @@ extension TcProgram {
                 continue
             }
             let u = self.expr_use[e]
-            let reads = u == TcUse.Borrow || u == TcUse.Project || (u == TcUse.Test && self.scrutinizes_bound(e, &parents))
+            // A derived getitem copies its element whatever reads it, and the
+            // copy has no other record.
+            let copied_out = c.role == TcRole.Getitem && c.derived
+            let reads = u == TcUse.Borrow || u == TcUse.Project || (u == TcUse.Test && (copied_out || self.scrutinizes_bound(e, &parents)))
             if not reads {
                 continue
             }
@@ -17120,6 +17156,34 @@ extension TcProgram {
         self.arm_bindings(m) != TcArmBinds.Nothing
     }
 
+    // Whether subscript `e` is the scrutinee of a `match`, or the subject of
+    // an Optional head, whose patterns bind no name. They look at the element
+    // where it sits, so its accessor lends it and no getitem copies it, at
+    // every copy tier (spec, Value reads): an open type's copy here would
+    // owe a requirement the test does not (SL-1386).
+    func only_tested(&self, e: Int, parents: &TcNodeTable<Int>) -> Bool {
+        if self.expr_use[e] != TcUse.Test {
+            return false
+        }
+        let m = parents[e]
+        if m < 0 {
+            return false
+        }
+        guard let alt = self.node_alt(m) else {
+            return false
+        }
+        if alt == Alt.Expr_Match {
+            return self.res.first_node_child(m) == e && self.arm_bindings(m) == TcArmBinds.Nothing
+        }
+        let binding = alt == Alt.Expr_OptionalBinding_Let || alt == Alt.Expr_OptionalBinding_Var
+        let guarded = alt == Alt.Stmt_Guard_Let || alt == Alt.Stmt_Guard_Var
+        let looped = alt == Alt.Expr_WhileLet_Let || alt == Alt.Expr_WhileLet_Var
+        if not binding && not guarded && not looped {
+            return false
+        }
+        self.head_subject(m) == e && self.binds_nothing(self.res.first_node_child(m))
+    }
+
     // What match `m`'s arm patterns bind, at any depth.
     func arm_bindings(&self, m: Int) -> TcArmBinds {
         var stack = Vector<Int>()
@@ -17149,6 +17213,11 @@ extension TcProgram {
         var stack = Vector<Int>()
         try! stack.push(p)
         self.patterns_bind(move stack)
+    }
+
+    // Whether pattern `p` binds no name, so it only tests its value.
+    public func binds_nothing(&self, p: Int) -> Bool {
+        self.pattern_binds(p) == TcArmBinds.Nothing
     }
 
     func patterns_bind(&self, patterns: Vector<Int>) -> TcArmBinds {
@@ -17357,7 +17426,7 @@ extension TcProgram {
                 role = TcRole.Setitem
             } else if direct == TcUse.Copy || direct == TcUse.Temp || direct == TcUse.Move {
                 role = TcRole.Getitem
-            } else if (direct == TcUse.Project || direct == TcUse.Test) && not writes && not lent_now && plain {
+            } else if (direct == TcUse.Project || direct == TcUse.Test) && not writes && not lent_now && plain && not (lending && self.only_tested(e, &parents)) {
                 role = TcRole.Getitem
             }
             self.settle_subscript(at, role, writes, lending)

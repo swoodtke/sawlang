@@ -1414,7 +1414,7 @@ the walk meets a `move` (`check_whole_move`):
 | a `var` binding of an owned value's payload, `case Ok(var x)` and `if var x`, `guard var`, `while var` (SL-1370) | takes the part of a temporary or a moved local; an `if var` over a local of a NoCopy payload not moved is refused, `transfer.implicit-copy` | run probe match_var_payload_of_temporary; transfer.implicit-copy.if-var-local |
 | a `var` binding of a lent optional place's payload: `if var` over each of the three lends, `guard var`, `while var`, a lent place's optional field (SL-492) | refused | borrowing.var-unwrap, .shared, .cell, .guard, .while, .field |
 | `if let`, `else if let` and `while let` over a place whose payload does not copy, or that an unbounded generic body leaves open, bound in place (`unwrap_origin`, SL-1357); a `move`, a by-value read, a by-value or escaping capture and a write of the binding | allowed; refused | mir golden if_let_places; transfer.move-from-borrow.if-let-payload, .else-if-let-payload, .while-let-payload, transfer.implicit-copy.if-let-payload-value, .if-let-payload-capture, capture.escaping-borrow.if-let-payload, mutability.immutable.if-let-payload |
-| a `guard let` over such a place, whose binding no block bounds (SL-1357) | refused, the hint naming `take()` or `move` and the `if let` | transfer.implicit-copy.guard-let-field, .guard-let-local, .guard-let-shared, .guard-let-tuple, .guard-let-explicit |
+| a `guard let` over such a place, whose binding no block bounds (SL-1357) | refused, the hint naming `take()` or `move` and the `if let` | transfer.implicit-copy.guard-let-field, .guard-let-element, .guard-let-accessor, .guard-let-element-shared, .guard-let-local, .guard-let-shared, .guard-let-tuple, .guard-let-explicit |
 | the same heads copying a Copy payload; `borrow let|var` binding it in place; `_` testing presence; a conditional lend called without `borrow`, whose payload is copied out, so `if var` writes the copy (SL-492) | allowed | lent_unwrap |
 | a whole binding, `move o!`, `move self.f` in a `consumes` body, `move buf[i]` through a raw pointer | allowed | field_moves |
 | `move c.at[i]`, the raw pointer held behind a reference (SL-1375) | allowed | run probe pointer_moved_out_behind_reference |
@@ -1493,6 +1493,7 @@ abbreviating `refuse/transfer.implicit-copy.getitem-`:
 | a member hop or a subscript off an ExplicitCopy element, with no `.copy()` | refused | g.explicit, g.subscript |
 | a `match` whose arm binds a payload | refused | g.scrutinee |
 | an element of a type parameter's type, hopped off in a generic body | design 219's inferred requirement, refused at a NoCopy call | copy.requirement.getitem-hop |
+| an element of an open type, or one holding it, under a head that binds a name: `if let x`, one arm of a `match` | the same requirement | copy.requirement.subscript-if-let, copy.requirement.subscript-match |
 | each position spelled `borrow`; `.copy()` on an ExplicitCopy element; Copy-tier elements plain; a `match` binding nothing; a generic at a Copy type | allowed | plain_subscript_reads |
 
 **Sigils on an accessor's place** (SL:borrowing §2.2, §9: `bump(&var g[4])`

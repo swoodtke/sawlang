@@ -1,0 +1,51 @@
+// The program compiler/mono/tests/silent_copy.saw runs through the front end,
+// then edits: `hand` moves its parameter, which the edit turns into a copy no
+// Copy requirement records, and `twin` spells a `.copy()`, which the edit turns
+// into the silent copy's call. Mono must refuse each edited copy at the types
+// that do not copy silently and admit it at `String`. `tag_of` reads a NoCopy
+// raw-backed enum's tag through a cast, which copies no value.
+
+struct Res {
+    n: Int
+}
+
+extension Res: NoCopy {
+    func deinit(&var self) { print("end {}", self.n) }
+}
+
+struct Note {
+    text: String
+}
+
+extension Note: ExplicitCopy {
+    func copy(&self) -> Note { Note(text: self.text) }
+}
+
+enum Code: UInt8 {
+    case A = 1,
+    case B = 2
+}
+
+extension Code: NoCopy {}
+
+func hand<T>(x: T) -> T {
+    move x
+}
+
+func twin<T: ExplicitCopy>(x: &T) -> T {
+    x.copy()
+}
+
+func tag_of(c: &Code) -> UInt8 {
+    c as UInt8
+}
+
+func main() {
+    let r = hand(Res(n: 1))
+    let n = hand(Note(text: "note"))
+    let s = hand("text")
+    let m = twin(&n)
+    let t = twin(&s)
+    let c = Code.A
+    print("{} {} {} {} {}", r.n, m.text, s, t, tag_of(&c))
+}

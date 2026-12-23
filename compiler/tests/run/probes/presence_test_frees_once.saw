@@ -1,0 +1,77 @@
+// probe: stated
+// about: a NoCopy payload that owns a boxed heap `String`, which a silent copy would alias, tested by a pattern that binds nothing in a generic body, a closure, a driven body and a trait's default body, is read afterwards and freed once by its owner; the sanitizer lane builds it under AddressSanitizer (SL-1386)
+// speeds: -O0 -O2
+// prints: tested 5 times
+// prints: name one of a length the heap holds
+// prints: name two of a length the heap holds
+// prints: ends 2
+// leaks: none
+
+import std.task.{yield_now}
+
+static ENDS: Atomic<Int>
+static TESTS: Atomic<Int>
+
+struct Named { name: Box<String> }
+extension Named: NoCopy {
+    func deinit(&var self) { let _ = ENDS.fetch_add(1) }
+}
+
+func tested() { let _ = TESTS.fetch_add(1) }
+func run(body: () -> Void) { body() }
+
+// Built at run time, so the text is the heap's and no literal's.
+func named(word: String) -> Named {
+    var text = StringBuilder()
+    try! text.append("name ")
+    try! text.append(word)
+    try! text.append(" of a length the heap holds")
+    Named(name: try! Box<String>.make(text.build()))
+}
+
+struct Shelf<T> { items: Vector<T?> }
+extension Shelf<T>: NoCopy {}
+
+extension Shelf<T> {
+    func plain(&self) {
+        if let _ = self.items[0] { tested() }
+        match self.items[1] { case Some(_) -> tested(), case None -> { } }
+    }
+
+    func captured(&self) {
+        run({ if let _ = self.items[0] { tested() } })
+    }
+
+    func driven(&self) {
+        yield_now()
+        guard let _ = self.items[0] else { return }
+        yield_now()
+        tested()
+    }
+}
+
+trait Kept {
+    static func look(v: &Vector<Self?>) {
+        while let _ = v[0] { tested(); break }
+    }
+}
+extension Named: Kept {}
+
+func shelve() {
+    var items = Vector<Named?>()
+    try! items.push(named("one"))
+    try! items.push(named("two"))
+    let shelf = Shelf<Named>(items: move items)
+    shelf.plain()
+    shelf.captured()
+    shelf.driven()
+    Named.look(&shelf.items)
+    print("tested {} times", TESTS.load())
+    if let a = shelf.items[0] { print(a.name.value()) }
+    if let b = shelf.items[1] { print(b.name.value()) }
+}
+
+func main() {
+    shelve()
+    print("ends {}", ENDS.load())
+}

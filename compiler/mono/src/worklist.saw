@@ -1283,8 +1283,9 @@ extension MonoProgram {
     }
 
     // An operand of item `k`: a copy of a type that is not the bits alone
-    // runs that type's copy glue.
-    func need_operand(&var self, k: Int, o: Int, node: Int) {
+    // runs that type's copy glue. `tag` says a cast reads only the operand's
+    // raw backing, so the value keeps its one owner.
+    func need_operand(&var self, k: Int, o: Int, node: Int, tag: Bool) {
         if o < 0 {
             return
         }
@@ -1300,7 +1301,44 @@ extension MonoProgram {
         if info.kind != MirOperandKind.Copy || mono_copies_bitwise(&var self.dp.bc.mir.tc, info.ty) {
             return
         }
+        // Copy glue copies the parts of a value whose whole copy is already
+        // judged, an ExplicitCopy one's spelled `.copy()` among them.
+        if self.items[k].kind != MonoItemKind.CopyGlue && not tag {
+            self.check_silent_copy(k, info.ty, node)
+        }
         let _ = self.glue_of(info.ty, MONO_KEY_COPY, k, node)
+    }
+
+    // THE SILENT-COPY GUARD: a copy item `k` makes with nothing written is of
+    // a type `t` that copies silently. Any other is a second owner of the
+    // value: a double free at a NoCopy type, a `copy()` nothing spells at an
+    // ExplicitCopy one. The generic body it comes from owed typecheck a
+    // requirement (`copy.requirement`) and recorded none, or lowered a copy
+    // where its position makes none, and the MIR verifier can't tell, since an
+    // open type's tier is its instance's (pinned by
+    // compiler/mono/tests/silent_copy.saw).
+    // ENTRY POINTS:
+    //     need_operand
+    //     resolve_call
+    func check_silent_copy(&var self, k: Int, t: Int, node: Int) {
+        if self.dp.bc.mir.tc.copies_silently(t) {
+            return
+        }
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(self.instance_text(k))
+        try! msg.append("` copies a `")
+        try! msg.append(self.dp.bc.mir.tc.type_text(t))
+        try! msg.append("` with nothing written, which does not copy silently: its generic body recorded no Copy requirement for the copy")
+        let m = if node >= 0 { self.dp.bc.mir.tc.node_module(node) } else { -1 }
+        if m >= 0 {
+            try! msg.append(" (at ")
+            try! msg.append(self.dp.bc.mir.tc.res.module_file(m))
+            try! msg.append(":")
+            try! msg.append(self.dp.bc.mir.tc.res.node_position(m, node))
+            try! msg.append(")")
+        }
+        try! self.problems.push(msg.build())
     }
 
     // THE CODE-ADDRESS FUNNEL: the item a `FuncPointer`'s code or a named
@@ -1873,7 +1911,7 @@ extension MonoProgram {
             if block.term == MirTermKind.Call {
                 self.resolve_call(k, block.call)
             } else if block.term == MirTermKind.Switch && block.switch_kind == MirSwitchKind.Bool {
-                self.need_operand(k, block.operand, block.term_node)
+                self.need_operand(k, block.operand, block.term_node, false)
             }
             b = b + 1
         }
@@ -1893,7 +1931,9 @@ extension MonoProgram {
         var j = 0
         while j < rv.count {
             let o = self.dp.bc.mir.lists[rv.first + j]
-            self.need_operand(k, o, stmt.node)
+            let from = self.dp.bc.mir.operands[o].ty
+            let tag = rv.kind == MirRvalueKind.Cast && self.dp.bc.mir.tc.casts_backing(from, rv.ty)
+            self.need_operand(k, o, stmt.node, tag)
             j = j + 1
         }
         if rv.kind == MirRvalueKind.Aggregate && rv.aggregate == MirAggregate.Closure {
@@ -2063,7 +2103,7 @@ extension MonoProgram {
         var a = 0
         while a < info.arg_count {
             let o = self.dp.bc.mir.lists[info.arg_first + a]
-            self.need_operand(k, o, info.node)
+            self.need_operand(k, o, info.node, false)
             a = a + 1
         }
         match info.kind {
@@ -2092,7 +2132,7 @@ extension MonoProgram {
                 self.check_format_arguments(k, c, &name)
             },
             case Value -> {
-                self.need_operand(k, info.callee, info.node)
+                self.need_operand(k, info.callee, info.node, false)
                 self.note_value_call(c, info.callee)
             },
             case Lend -> try! self.problems.push("a lend outside an accessor's split reached mono"),
@@ -2113,6 +2153,9 @@ extension MonoProgram {
                 }
                 if self.unruled_ordering(&info) {
                     return
+                }
+                if self.dp.bc.mir.tc.is_copy_requirement(info.target) && decl.parent == self.dp.bc.mir.tc.known.copy {
+                    self.check_silent_copy(k, info.owner, info.node)
                 }
                 var target = MonoTarget(decl: info.target, self_type: -1, item: -1)
                 if decl.kind == ResDeclKind.Requirement {
