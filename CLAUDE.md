@@ -194,10 +194,9 @@ JSON, which `tools/sawdoc.py html|page|pdf` renders.
   nor the battery's `compiler` stage, which stays for manual runs; every
   local run holds the one suite lock the server's gate also waits on. No
   branch owes the full battery, and no merge waits for it: sawtracker runs
-  `./build.sh battery` on main at night once `.sawtracker/tests.json` has a
-  `periodic` block (add it only when the LIVE server knows the key: an older
-  one refuses the file, and every patch with it), and tells the chat of a red
-  run. `sawtracker gate battery SL` runs one by hand.
+  `./build.sh battery` on main at night, as the `periodic` block of
+  `.sawtracker/tests.json` says, and tells the chat of a red run.
+  `sawtracker gate battery SL` runs one by hand.
   SawOS work happens in the sawos repo under
   its own gate (`make sos-test` there) and its own CLAUDE.md. XFAIL policy (user, Aug 7): a
   `// XFAIL: reason` test is legal ONLY as a pin of a filed finding —

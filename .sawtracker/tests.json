@@ -1,1 +1,9 @@
-{"command": ["sh", "-c", "./build.sh test --changed-since HEAD^"]}
+{"command": ["sh", "-c", "./build.sh test --changed-since HEAD^"],
+ "periodic": {"command": ["sh", "-c", "./build.sh battery"],
+              "window": ["23:00", "07:00"],
+              "interval_hours": 12,
+              "expected_minutes": 90,
+              "grace_seconds": 120,
+              "cleanup": ["tools/suite_lock.sh", "release-if", "--run"],
+              "idle_check": ["tools/suite_lock.sh", "free"],
+              "ignore": ["designs/", "benchmarks/", "editor/"]}}
