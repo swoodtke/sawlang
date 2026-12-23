@@ -2504,6 +2504,8 @@ string_escaped_brace_keeps_control_byte.saw	pass	judged by its own directives	-
 string_escapes.saw	pass	judged by its own directives	-
 string_from_bytes.saw	pass	judged by its own directives	-
 string_from_bytes_errors.saw	pass	judged by its own directives	-
+string_from_utf8.saw	pass	judged by its own directives	-
+string_from_utf8_every_sequence.saw	pass	judged by its own directives	-
 string_implicit_copy.saw	pass	judged by its own directives	-
 string_interp_owned.saw	pass	judged by its own directives	-
 string_interpolation.saw	pass	judged by its own directives	-

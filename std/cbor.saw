@@ -79,23 +79,6 @@ static HIGH_WORD_SHIFT: Int = 32
 // std-module static is not visible. They are 64 levels of nesting, 16 MiB of
 // input, and 100000 items.
 
-// UTF-8 lead and continuation boundaries, from RFC 3629's table. They are
-// `Byte`, like the `byte_at` values `utf8_width` compares them against, and
-// every ordered comparison over them lowers unsigned.
-static UTF8_ASCII_MAX: Byte = 127
-static UTF8_LEAD_MIN: Byte = 194
-static UTF8_LEAD_3: Byte = 224
-static UTF8_LEAD_3_SURROGATE: Byte = 237
-static UTF8_LEAD_4: Byte = 240
-static UTF8_LEAD_4_MAX: Byte = 244
-static UTF8_LEAD_MAX: Byte = 245
-static UTF8_CONT_MIN: Byte = 128
-static UTF8_CONT_MAX: Byte = 191
-static UTF8_E0_MIN: Byte = 160
-static UTF8_ED_MAX: Byte = 159
-static UTF8_F0_MIN: Byte = 144
-static UTF8_F4_MAX: Byte = 143
-
 // One open array or map. `remaining` counts the items still owed (a map owes
 // two per pair) and `start` is where the container's own head byte went, so a
 // finished level can report itself to its parent as one completed item.
@@ -685,96 +668,18 @@ extension CborDecoder {
     }
 
     // One byte of the input, for a position the caller has already bounded.
-    // Both callers order what they read (`utf8_width`'s class boundaries,
-    // `compare_in`'s key ordering), which must compare unsigned: `Byte` does.
+    // `compare_in` orders what it reads, which must compare unsigned: `Byte`
+    // does.
     func byte_at(&self, i: Int) sync -> Byte {
         self.input.get(i) ?? Byte(0)
     }
 
-    // The length in bytes of the UTF-8 sequence starting at `i`, or 0 if the
-    // bytes up to `end` do not form one. The bounds follow RFC 3629, so an
-    // overlong form, a surrogate and a scalar past U+10FFFF are each rejected.
-    func utf8_width(&self, i: Int, end: Int) sync -> Int {
-        let b0 = self.byte_at(i)
-        if b0 <= UTF8_ASCII_MAX {
-            return 1
-        }
-        if b0 < UTF8_LEAD_MIN {
-            return 0
-        }
-        if b0 < UTF8_LEAD_3 {
-            if i + 1 >= end {
-                return 0
-            }
-            let b1 = self.byte_at(i + 1)
-            if b1 < UTF8_CONT_MIN || b1 > UTF8_CONT_MAX {
-                return 0
-            }
-            return 2
-        }
-        if b0 < UTF8_LEAD_4 {
-            if i + 2 >= end {
-                return 0
-            }
-            var lo = UTF8_CONT_MIN
-            var hi = UTF8_CONT_MAX
-            if b0 == UTF8_LEAD_3 {
-                lo = UTF8_E0_MIN
-            }
-            if b0 == UTF8_LEAD_3_SURROGATE {
-                hi = UTF8_ED_MAX
-            }
-            let b1 = self.byte_at(i + 1)
-            if b1 < lo || b1 > hi {
-                return 0
-            }
-            let b2 = self.byte_at(i + 2)
-            if b2 < UTF8_CONT_MIN || b2 > UTF8_CONT_MAX {
-                return 0
-            }
-            return 3
-        }
-        if b0 < UTF8_LEAD_MAX {
-            if i + 3 >= end {
-                return 0
-            }
-            var lo = UTF8_CONT_MIN
-            var hi = UTF8_CONT_MAX
-            if b0 == UTF8_LEAD_4 {
-                lo = UTF8_F0_MIN
-            }
-            if b0 == UTF8_LEAD_4_MAX {
-                hi = UTF8_F4_MAX
-            }
-            let b1 = self.byte_at(i + 1)
-            if b1 < lo || b1 > hi {
-                return 0
-            }
-            let b2 = self.byte_at(i + 2)
-            if b2 < UTF8_CONT_MIN || b2 > UTF8_CONT_MAX {
-                return 0
-            }
-            let b3 = self.byte_at(i + 3)
-            if b3 < UTF8_CONT_MIN || b3 > UTF8_CONT_MAX {
-                return 0
-            }
-            return 4
-        }
-        0
-    }
-
     // Validate `n` bytes at `at` as UTF-8, reporting the item's own start.
     // Building a String to validate one would put the scan at the allocator's
-    // mercy on hostile input, so the decode runs over the bytes in place.
+    // mercy on hostile input, so the bytes are checked where they sit.
     func check_utf8(&self, at: Int, n: Int, item: Int) sync -> Result<Void, DecodeError> {
-        let end = at + n
-        var i = at
-        while i < end {
-            let w = self.utf8_width(i, end)
-            if w == 0 {
-                return DecodeError(offset: item, fault: DecodeFault.Malformed)
-            }
-            i = i + w
+        if String.validate_utf8(&self.input[at..at + n]).is_err() {
+            return DecodeError(offset: item, fault: DecodeFault.Malformed)
         }
         return
     }

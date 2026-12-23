@@ -1,0 +1,29 @@
+// `String.validate_utf8` allocates nothing, so a program with no allocator to
+// call can check text it was handed: the arena behind `__saw_rt_alloc` is
+// untouched after the checks. `String.from_utf8`, which makes a `String`, moves
+// it, so the count is one that can move.
+
+import fscore.*
+import fsrt
+
+func error_offset(bytes: &[UInt8]) -> Int {
+    match String.validate_utf8(&bytes) {
+        case Ok(_) -> -1,
+        case Err(e) -> e.offset
+    }
+}
+
+@export("fs_main")
+func fs_main() unsafe {
+    let text: [UInt8; 8] = [104, 195, 169, 108, 108, 111, 33, 255]   // "héllo!", then a stray byte
+    check_value("valid", error_offset(&text[..7]), -1)
+    check_value("empty", error_offset(&text[..0]), -1)
+    check_value("stray_byte", error_offset(&text), 7)
+    check_value("cut_character", error_offset(&text[..2]), 1)
+    check_unsigned("validate_allocates_nothing", fsrt.arena_used(), 0)
+
+    print("fs: {}", String.from_utf8(&text, replacement: "?"))
+    check("from_utf8_allocates", fsrt.arena_used() > 0)
+
+    finish("utf8_validate_no_alloc")
+}

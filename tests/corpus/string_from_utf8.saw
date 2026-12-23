@@ -1,0 +1,93 @@
+// `String.validate_utf8` and the two `String.from_utf8`s: the containers and
+// ranges they take, the offset an error names, and the replacement, once for
+// each maximal invalid part and any text at all.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// valid
+// invalid UTF-8 at byte offset 5
+// [héllo] 6
+// invalid UTF-8 at byte offset 2
+// [hé] 3
+// [] []
+// [a\0b] 3
+// array, vector, data: true true true
+// boxed: invalid UTF-8 at byte offset 3
+// [caf?!] [caf�!] [caf!] [caf<é>!]
+// [héllo] unchanged
+// cut at the end: [x?] [x?] [x?]
+// cut then text: [?a] [?é]
+// overlong: [??] [???] [????]
+// surrogate: [???]
+// above U+10FFFF: [????] [????]
+// stray: [??]
+// all dropped: [] 0
+
+import std.data.{Data}
+import std.string.{Utf8Error}
+
+func show(r: Result<String, Utf8Error>) {
+    match r {
+        case Ok(s) -> print("[{}] {}", s, s.len()),
+        case Err(e) -> print("{}", e)
+    }
+}
+
+func check_boxed(bytes: &[UInt8]) -> Result<Void, Box<any Error>> {
+    try String.validate_utf8(&bytes)
+    return
+}
+
+// `bytes` with `?` for what is invalid, in brackets.
+func marked(bytes: Vector<UInt8>) -> String {
+    let text = String.from_utf8(&bytes, replacement: "?")
+    "[{text}]"
+}
+
+func main() {
+    let text: [UInt8; 6] = [104, 195, 169, 108, 108, 111]
+    match String.validate_utf8(&text) {
+        case Ok(_) -> print("valid"),
+        case Err(e) -> print("{}", e)
+    }
+    let broken: [UInt8; 7] = [104, 105, 32, 195, 169, 233, 33]
+    match String.validate_utf8(&broken) {
+        case Ok(_) -> print("valid"),
+        case Err(e) -> print("{}", e)
+    }
+    show(String.from_utf8(&text))
+    // The offset counts from the start of the range, not of its base.
+    show(String.from_utf8(&broken[3..]))
+    show(String.from_utf8(&text[..3]))
+    print("[{}] [{}]", try! String.from_utf8(&text[3..3]), String.from_utf8(&Data(), replacement: "?"))
+    let nul: [UInt8; 3] = [97, 0, 98]
+    let kept = try! String.from_utf8(&nul)
+    print("[{}] {}", kept.replace("\0", "\\0"), kept.len())
+
+    let vector: Vector<UInt8> = [195, 169]
+    let data = try! "é".to_data()
+    print("array, vector, data: {} {} {}", String.validate_utf8(&text).is_ok(), String.validate_utf8(&vector).is_ok(),
+          String.validate_utf8(&data).is_ok())
+    match check_boxed(&broken[2..]) {
+        case Ok(_) -> print("valid"),
+        case Err(e) -> print("boxed: {e}")
+    }
+
+    let latin: [UInt8; 5] = [99, 97, 102, 233, 33]
+    print("[{}] [{}] [{}] [{}]", String.from_utf8(&latin, replacement: "?"), String.from_utf8(&latin, "\u{FFFD}"),
+          String.from_utf8(&latin, replacement: ""), String.from_utf8(&latin, replacement: "<é>"))
+    print("[{}] unchanged", String.from_utf8(&text, replacement: "?"))
+
+    // Every byte of a character cut short is one part, however many arrived.
+    let cut: [UInt8; 5] = [120, 0xF0, 0x9F, 0x98, 0x80]
+    print("cut at the end: {} {} {}", marked(cut[..2].copy()), marked(cut[..3].copy()), marked(cut[..4].copy()))
+    print("cut then text: {} {}", marked([0xE2, 0x82, 97]), marked([0xE2, 0x82, 0xC3, 0xA9]))
+    // A lead that begins nothing, or whose second byte rules it out, is a part
+    // of its own, and so is each byte after it.
+    print("overlong: {} {} {}", marked([0xC0, 0x80]), marked([0xE0, 0x80, 0x80]), marked([0xF0, 0x80, 0x80, 0x80]))
+    print("surrogate: {}", marked([0xED, 0xA0, 0x80]))
+    print("above U+10FFFF: {} {}", marked([0xF4, 0x90, 0x80, 0x80]), marked([0xF5, 0x80, 0x80, 0x80]))
+    print("stray: {}", marked([0x80, 0xFF]))
+    let stray: [UInt8; 2] = [0x80, 0xFF]
+    let nothing = String.from_utf8(&stray, replacement: "")
+    print("all dropped: [{}] {}", nothing, nothing.len())
+}

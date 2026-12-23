@@ -295,7 +295,7 @@ func numeric_text(bits: UInt64, negative: Bool, radix: Int) unsafe -> String {
         start = start - 1
         text[start] = TEXT_MINUS
     }
-    string_from_bytes((&var text[start]) as UnsafePointer<Int8>, MAX_TEXT - start)
+    string_from_bytes((&text[start]) as UnsafeConstPointer<Int8>, MAX_TEXT - start)
 }
 
 extension Int {

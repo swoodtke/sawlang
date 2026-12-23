@@ -736,6 +736,19 @@ TEST_CASES = [
         "expect_clean_exit": True,
     },
     {
+        # UTF-8 checked with no allocation: the suite's arena is untouched.
+        "name": "utf8_validate_no_alloc",
+        "expect_out": ["fs check valid=1",
+                       "fs check empty=1",
+                       "fs check stray_byte=1",
+                       "fs check cut_character=1",
+                       "fs check validate_allocates_nothing=1",
+                       "fs: héllo!?",
+                       "fs check from_utf8_allocates=1",
+                       "fs done utf8_validate_no_alloc ok"],
+        "expect_clean_exit": True,
+    },
+    {
         # Float text with no libc: the formatter is Saw over integer tables.
         "name": "float_text",
         "expect_out": ["fs check integral=1",

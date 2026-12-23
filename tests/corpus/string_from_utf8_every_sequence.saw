@@ -1,0 +1,68 @@
+// `String.from_utf8` and Python's decoder agree on every one- and two-byte
+// sequence and on every three- and four-byte sequence of the bytes where
+// UTF-8's rules change: where the first malformed sequence begins, and how many
+// replacements the malformed bytes take. Each line is a digest of the offsets
+// and the replaced texts of one length, and Python's for the same bytes is
+//
+//     h = 0
+//     for t in itertools.product(values, repeat=length):
+//         try: bytes(t).decode(); at = 255
+//         except UnicodeDecodeError as e: at = e.start
+//         for b in [at, *bytes(t).decode(errors="replace").encode(), 10]:
+//             h = (h * 31 + b) % 1000000007
+//
+// EXPECT: success
+// EXPECT-OUTPUT:
+// 1: 256 sequences, 477642135
+// 2: 65536 sequences, 487980838
+// 3: 8000 sequences, 13542041
+// 4: 160000 sequences, 34675929
+
+static MODULUS: Int = 1_000_000_007
+
+// `h` with byte `b` added.
+func mixed(h: Int, b: Int) -> Int {
+    (h * 31 + b) % MODULUS
+}
+
+// The digest line for every sequence of `length` of `values`, in order.
+func digest(values: &[UInt8], length: Int) {
+    var bytes: [UInt8; 4] = [0; 4]
+    var total = 1
+    for _ in 0..length {
+        total = total * values.len()
+    }
+    var h = 0
+    for n in 0..total {
+        var rest = n
+        for k in 0..length {
+            bytes[length - 1 - k] = values[rest % values.len()]
+            rest = rest / values.len()
+        }
+        match String.from_utf8(&bytes[..length]) {
+            case Ok(_) -> { h = mixed(h, 255) },
+            case Err(e) -> { h = mixed(h, e.offset) }
+        }
+        for b in String.from_utf8(&bytes[..length], replacement: "\u{FFFD}").bytes() {
+            h = mixed(h, b as Int)
+        }
+        h = mixed(h, 10)
+    }
+    print("{}: {} sequences, {}", length, total, h)
+}
+
+func main() {
+    var every: [UInt8; 256] = [0; 256]
+    for i in 0..256 {
+        every[i] = i as UInt8
+    }
+    digest(&every, 1)
+    digest(&every, 2)
+    // The first and last byte of each range RFC 3629 gives a meaning.
+    let edges: [UInt8; 20] = [
+        0x00, 0x7F, 0x80, 0x8F, 0x90, 0x9F, 0xA0, 0xBF, 0xC1, 0xC2,
+        0xDF, 0xE0, 0xE1, 0xED, 0xEE, 0xF0, 0xF1, 0xF4, 0xF5, 0xFF,
+    ]
+    digest(&edges, 3)
+    digest(&edges, 4)
+}

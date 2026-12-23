@@ -16,6 +16,7 @@
 
 import std.float.{float_parse}
 import std.mem.{copy_bytes}
+import std.utf8.{utf8_error_offset, utf8_sequence_width}
 
 // The String layer's blocks go straight to the runtime's allocation seams, as
 // Stage 0's synthesized helpers do, so a program whose only Strings are
@@ -130,7 +131,7 @@ func string_compare(left: &String, right: &String) unsafe -> Ordering {
 ///
 /// Panics if the allocation is refused: every String producer returns a plain
 /// `String`, so the String layer has no error channel for it.
-public(package) func string_from_bytes(source: UnsafePointer<Int8>, count: Int) unsafe -> String {
+public(package) func string_from_bytes(source: UnsafeConstPointer<Int8>, count: Int) unsafe -> String {
     let header_bytes = HEADER_WORDS * sizeof<Int>()
     let total = header_bytes + count + 1
     guard let block = __saw_rt_alloc(total, BLOCK_ALIGN) else {
@@ -160,7 +161,7 @@ func scratch_buffer(count: Int) unsafe -> UnsafePointer<Int8> {
 
 // The String holding the first `count` scratch bytes; frees the scratch.
 func string_from_scratch(scratch: UnsafePointer<Int8>, count: Int) unsafe -> String {
-    let result = string_from_bytes(scratch, count)
+    let result = string_from_bytes(scratch as UnsafeConstPointer<Int8>, count)
     __saw_rt_dealloc(scratch, count, 1)
     result
 }
@@ -207,6 +208,128 @@ public(package) func joined_strings(parts: &Vector<String>, separator: &String) 
         i = i + 1
     }
     return string_from_scratch(scratch, total)
+}
+
+// The address of the first of `bytes`, which holds at least one.
+func bytes_start(bytes: &[UInt8]) unsafe -> UnsafeConstPointer<Int8> {
+    (&bytes[0]) as UnsafeConstPointer<UInt8> as UnsafeConstPointer<Int8>
+}
+
+// Where `bytes` stop being UTF-8, or `None` when all of them are.
+func bytes_error_offset(bytes: &[UInt8]) unsafe -> Int? {
+    if bytes.len() == 0 {
+        return None
+    }
+    utf8_error_offset(bytes_start(&bytes), bytes.len())
+}
+
+// A String holding a copy of `bytes`, which are UTF-8.
+func bytes_copied(bytes: &[UInt8]) unsafe -> String {
+    if bytes.len() == 0 {
+        return ""
+    }
+    string_from_bytes(bytes_start(&bytes), bytes.len())
+}
+
+// `bytes` with `replacement` in place of each maximal invalid part, the first
+// of which begins at `first`. The scans here start there, so the bytes before
+// it are read once. One scan measures the text and one writes it, so the
+// scratch is allocated once, at its exact size.
+func bytes_replaced(bytes: &[UInt8], first: Int, replacement: &String) unsafe -> String {
+    let source = bytes_start(&bytes)
+    let count = bytes.len()
+    let inserted = replacement.len()
+    var total = first
+    var i = first
+    while i < count {
+        let width = utf8_sequence_width(source, count, i)
+        total = total + if width < 0 { inserted } else { width }
+        i = i + if width < 0 { -width } else { width }
+    }
+    if total == 0 {
+        return ""
+    }
+    let scratch = scratch_buffer(total)
+    var out = 0
+    while out < first {
+        scratch[out] = source[out]
+        out = out + 1
+    }
+    i = first
+    while i < count {
+        let width = utf8_sequence_width(source, count, i)
+        if width < 0 {
+            out = copy_into_scratch(scratch, out, replacement.bytes, 0, inserted)
+            i = i - width
+        } else {
+            let end = i + width
+            while i < end {
+                scratch[out] = source[i]
+                out = out + 1
+                i = i + 1
+            }
+        }
+    }
+    return string_from_scratch(scratch, total)
+}
+
+// THE WAYS IN FROM BYTES. Each asks `std.utf8`, whose decoder `Data.to_string`
+// and the system's text use too, so all of them agree on what is UTF-8.
+extension String {
+    /// Checks that `bytes` are UTF-8, allocating nothing.
+    ///
+    /// Returns `Err(Utf8Error)` when they are not, its `offset` the index
+    /// where the first malformed sequence begins. A `Vector<UInt8>`, a `Data`,
+    /// an array and a range of any of them pass as `&bytes`. Use it on bytes
+    /// from outside the program before giving them to a `StringBuilder`; to
+    /// make a `String` of them, call `from_utf8`, which checks too.
+    ///
+    /// ```saw
+    /// let line: [UInt8; 4] = [79, 75, 32, 255]
+    /// match String.validate_utf8(&line) {
+    ///     case Ok(_) -> print("text"),
+    ///     case Err(e) -> print("{}", e)      // invalid UTF-8 at byte offset 3
+    /// }
+    /// ```
+    public static func validate_utf8(bytes: &[UInt8]) unsafe -> Result<Void, Utf8Error> {
+        if let offset = bytes_error_offset(&bytes) {
+            return Utf8Error(offset: offset)
+        }
+        return
+    }
+
+    /// Returns a new `String` holding a copy of `bytes`.
+    ///
+    /// Returns `Err(Utf8Error)` when they are not UTF-8, its `offset` the index
+    /// where the first malformed sequence begins. Panics if the allocator
+    /// refuses the `String`.
+    public static func from_utf8(bytes: &[UInt8]) unsafe -> Result<String, Utf8Error> {
+        if let offset = bytes_error_offset(&bytes) {
+            return Utf8Error(offset: offset)
+        }
+        bytes_copied(&bytes)
+    }
+
+    /// Returns a new `String` holding a copy of `bytes`, with `replacement` in
+    /// place of what is not UTF-8.
+    ///
+    /// Each maximal invalid part is replaced once: the bytes of a character
+    /// that is cut short are one part, and a byte that can begin or continue
+    /// nothing is one of its own. That is what the Unicode standard recommends.
+    /// `replacement` can be any text: `"\u{FFFD}"` is the character Unicode
+    /// reserves for this, and `""` drops the invalid bytes. Panics if the
+    /// allocator refuses the `String`.
+    ///
+    /// ```saw
+    /// let name: [UInt8; 5] = [99, 97, 102, 233, 33]     // "café!" in Latin-1
+    /// print(String.from_utf8(&name, replacement: "?"))  // caf?!
+    /// ```
+    public static func from_utf8(bytes: &[UInt8], replacement: String) unsafe -> String {
+        if let first = bytes_error_offset(&bytes) {
+            return bytes_replaced(&bytes, first, &replacement)
+        }
+        bytes_copied(&bytes)
+    }
 }
 
 extension String {
@@ -641,7 +764,7 @@ extension String {
     // A new String of the `count` bytes from `start`, which the caller has
     // bounds-checked.
     func copy_range(&self, start: Int, count: Int) unsafe -> String {
-        string_from_bytes((&var self.bytes[start]) as UnsafePointer<Int8>, count)
+        string_from_bytes((&self.bytes[start]) as UnsafeConstPointer<Int8>, count)
     }
 
     /// Returns the string with each ASCII letter in uppercase.
@@ -1257,7 +1380,8 @@ extension OwnedScalars: Iterator {
 extension String: UnsafeSend {}
 extension String: UnsafeSync {}
 
-/// The error a decode reports when bytes are not UTF-8.
+/// The error `String.validate_utf8`, `String.from_utf8` and `Data.to_string`
+/// report when bytes are not UTF-8.
 ///
 /// `offset` is the byte index at which the first malformed sequence begins;
 /// the bytes before it decode cleanly. It renders as

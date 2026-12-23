@@ -221,16 +221,18 @@ extension Path {
 //     Directory.current
 //     Directory.list
 public(package) func system_text(operation: String, bytes: UnsafePointer<Int8>, count: Int) unsafe -> Result<String, SystemError> {
-    if utf8_error_offset(bytes, count).is_some() {
+    let source = bytes as UnsafeConstPointer<Int8>
+    if utf8_error_offset(source, count).is_some() {
         return SystemError.raised(operation, SystemErrorKind.InvalidUtf8)
     }
-    string_from_bytes(bytes, count)
+    string_from_bytes(source, count)
 }
 
 // The funnel for an operation given `subject`, which its `InvalidUtf8` names.
 public(package) func system_text(operation: String, subject: String, bytes: UnsafePointer<Int8>, count: Int) unsafe -> Result<String, SystemError> {
-    if utf8_error_offset(bytes, count).is_some() {
+    let source = bytes as UnsafeConstPointer<Int8>
+    if utf8_error_offset(source, count).is_some() {
         return SystemError.raised(operation, SystemErrorKind.InvalidUtf8, subject)
     }
-    string_from_bytes(bytes, count)
+    string_from_bytes(source, count)
 }

@@ -619,7 +619,11 @@ The standard library lives in `std/`. The prelude needs no import; the other
 modules do.
 
 - **String**, **StringBuilder**: immutable, reference-counted UTF-8 text, and a
-  growable builder whose fixed-capacity mode allocates nothing.
+  growable builder whose fixed-capacity mode allocates nothing. Bytes become text
+  through a check: `String.from_utf8(&bytes)` returns a `Result`,
+  `String.from_utf8(&bytes, replacement: "?")` replaces what is not UTF-8, and
+  `String.validate_utf8(&bytes)` checks without allocating
+  ([spec](LANGUAGE_SPEC.md#string)).
 - **Byte**: `type Byte = UInt8`, the type of every byte a std API hands back.
   It reads as its `UInt8`, and a plain integer enters one through `Byte(65)`
   (or a `static` initializer), not implicitly.

@@ -5606,6 +5606,13 @@ construct in the owner and lend `&driver` down.
   of the type, so one where the other is expected is `type.mismatch` (older
   builds accepted it and ICEd in codegen). Byte BUFFERS are `Data`, and there is
   no `Vector<UInt8>` in the tree for that reason.
+- **BYTES BECOME TEXT THROUGH `String.from_utf8` (SL-1355).**
+  `String.from_utf8(&bytes)` is `Result<String, Utf8Error>` (`e.offset` is where
+  the bytes stop being UTF-8), `String.from_utf8(&bytes, replacement: "?")` never
+  fails and replaces each maximal invalid part, and `String.validate_utf8(&bytes)`
+  (`Result<Void, Utf8Error>`) checks and allocates nothing. Each takes a
+  `Vector<UInt8>`, a `Data`, an array or a range of one (`&d[4..]`).
+  `Data.to_string()` is the same check over a whole `Data`.
 - `index_of_char`/`last_index_of_char`/`append_char` are GONE (design 250):
   `index_of(b: UInt8)`, `last_index_of(b: UInt8)`, `append(b: Byte)`. The
   "char" names lied — each was one byte of a possibly multi-byte scalar.

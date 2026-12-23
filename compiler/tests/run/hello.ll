@@ -3149,7 +3149,7 @@ bb6:
   %t30 = icmp ne i8 %t29, 0
   br i1 %t30, label %bb10, label %bb11
 bb7:
-  call void @__saw_fail(ptr @.bytes.44, i64 10, i64 1081, ptr @.bytes.45, i64 63)
+  call void @__saw_fail(ptr @.bytes.44, i64 10, i64 1204, ptr @.bytes.45, i64 63)
   unreachable
   unreachable
 bb8:
@@ -3174,7 +3174,7 @@ bb13:
   %t36 = extractvalue { i64, i1 } %t34, 1
   br i1 %t36, label %check.0, label %checked.1
 check.0:
-  call void @__saw_fail_overflow(ptr @.bytes.44, i64 10, i64 1085)
+  call void @__saw_fail_overflow(ptr @.bytes.44, i64 10, i64 1208)
   unreachable
 checked.1:
   store i64 %t35, ptr %l17
@@ -3201,7 +3201,7 @@ checked.1:
   %t51 = extractvalue { i64, i1 } %t49, 1
   br i1 %t51, label %check.2, label %checked.3
 check.2:
-  call void @__saw_fail_overflow(ptr @.bytes.44, i64 10, i64 1087)
+  call void @__saw_fail_overflow(ptr @.bytes.44, i64 10, i64 1210)
   unreachable
 checked.3:
   store i64 %t50, ptr %l23
@@ -3211,7 +3211,7 @@ checked.3:
   %t55 = extractvalue { i64, i1 } %t53, 1
   br i1 %t55, label %check.4, label %checked.5
 check.4:
-  call void @__saw_fail_overflow(ptr @.bytes.44, i64 10, i64 1087)
+  call void @__saw_fail_overflow(ptr @.bytes.44, i64 10, i64 1210)
   unreachable
 checked.5:
   store i64 %t54, ptr %l24
@@ -4236,7 +4236,7 @@ entry:
 bb0:
   %t0 = load i64, ptr %l1
   %t1 = load i64, ptr %l2
-  notail call void @"saw fail site 0,1,0,1,0,"(ptr @.bytes.44, i64 10, i64 43, ptr @.bytes.50, i64 0, ptr @.bytes.47, i64 36, i64 %t0, ptr @.bytes.48, i64 6, i64 %t1, ptr @.bytes.49, i64 1)
+  notail call void @"saw fail site 0,1,0,1,0,"(ptr @.bytes.44, i64 10, i64 44, ptr @.bytes.50, i64 0, ptr @.bytes.47, i64 36, i64 %t0, ptr @.bytes.48, i64 6, i64 %t1, ptr @.bytes.49, i64 1)
   unreachable
   unreachable
 }

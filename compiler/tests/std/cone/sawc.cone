@@ -1,6 +1,6 @@
 # The cone of compiler/driver/src/main.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 428 declarations in 26 modules
+# 430 declarations in 26 modules
 
 std.alloc: 9
   extern __saw_rt_alloc
@@ -18,7 +18,7 @@ std.atomic: 3
   enum MemoryOrder
   enum StoreOrder
 
-std.cbor: 41
+std.cbor: 40
   enum CborMajor
   enum CborSimple
   func cbor_encoded
@@ -43,7 +43,6 @@ std.cbor: 41
   method CborDecoder.read_uint
   method CborDecoder.reserve_stack_frame
   method CborDecoder.scan
-  method CborDecoder.utf8_width
   method CborEncoder.begin_array
   method CborEncoder.check_ready
   method CborEncoder.compare_out
@@ -332,9 +331,11 @@ std.spinlock: 7
   method SpinLock.release
   struct SpinLock
 
-std.string: 52
+std.string: 55
   extern __saw_rt_alloc
   extern __saw_rt_dealloc
+  func bytes_error_offset
+  func bytes_start
   func copy_into_scratch
   func digit_value
   func is_whitespace_byte
@@ -381,6 +382,7 @@ std.string: 52
   method String.trim
   method String.trim_end
   method String.trim_start
+  method String.validate_utf8
   struct ByteRun
   struct OwnedScalars
   struct String

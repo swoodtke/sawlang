@@ -272,7 +272,7 @@ extension FixedStringBuilder<N> {
     /// does. On a path that must not allocate at all, write the bytes out
     /// through the buffer instead of building a String from them.
     public func as_string(&var self) unsafe -> String {
-        string_from_bytes(self.storage.ptr(), self.length)
+        string_from_bytes(self.storage.ptr() as UnsafeConstPointer<Int8>, self.length)
     }
 
     // Writes one byte at the end, or seals the builder when the text limit is

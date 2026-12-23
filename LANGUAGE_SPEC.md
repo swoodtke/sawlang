@@ -1547,16 +1547,40 @@ language with no `move` discipline — `greet(s)` does not consume `s`.
   files are decoded as UTF-8 before lexing, and the only escape that introduces
   a code point (`\u{...}`) is scalar-validated at lex time (there are no
   byte/`\x` escapes), so an invalid-UTF-8 literal cannot be written; and
-  **`Data.to_string() -> Result<String, Utf8Error>`** copies the bytes
-  into a fresh string after a full runtime UTF-8 scan (rejecting invalid
-  lead/continuation bytes, overlong encodings, UTF-16 surrogates, scalars beyond
-  U+10FFFF, and truncated sequences). `Utf8Error.offset` is the byte index where
-  the first malformed sequence begins (bytes before it decode cleanly —
-  `valid_up_to()` semantics). Validation is written in Saw, not the compiler.
-  Decoding a byte buffer read off a socket or a file through it (design 122)
+  **`String.from_utf8(bytes: &[UInt8]) -> Result<String, Utf8Error>`** copies
+  the bytes into a fresh string after a full runtime UTF-8 scan (rejecting
+  invalid lead/continuation bytes, overlong encodings, UTF-16 surrogates,
+  scalars beyond U+10FFFF, and truncated sequences), as
+  **`Data.to_string()`** does for a whole `Data`. `Utf8Error.offset` is the byte
+  index where the first malformed sequence begins (bytes before it decode
+  cleanly — `valid_up_to()` semantics). Validation is written in Saw, not the
+  compiler. Decoding a byte buffer read off a socket or a file this way
   surfaces the failure instead of minting a String that breaks the invariant.
   `Utf8Error` conforms to `Error`, so it interpolates and boxes at an erased
   `Result<T, Box<any Error>>` boundary.
+
+  Two more static functions of `String` take bytes.
+  `String.validate_utf8(bytes: &[UInt8]) -> Result<Void, Utf8Error>` runs the
+  same scan and builds nothing, so it allocates nothing in either profile.
+  `String.from_utf8(bytes: &[UInt8], replacement: String) -> String` never
+  fails: it puts `replacement` in place of each maximal invalid part, which is
+  the Unicode standard's recommended practice ("Substitution of Maximal
+  Subparts"). The bytes of a character that is cut short are one part, and a
+  byte that can neither begin nor continue a character is a part of its own.
+  `replacement` may be any text, `""` included, and it has no default, so a
+  call that changes the text says so. A `Vector<UInt8>`, a `Data`, an array and
+  a range of any of them pass as the slice.
+
+  ```saw-body
+  let reply: [UInt8; 5] = [99, 97, 102, 233, 33]        // "café!" in Latin-1
+  match String.from_utf8(&reply) {
+      case Ok(text) -> print(text),
+      case Err(e) -> print("{}", e)                     // prints: invalid UTF-8 at byte offset 3
+  }
+  print(String.from_utf8(&reply, replacement: "?"))     // prints: caf?!
+  print(String.validate_utf8(&reply[..3]).is_ok())      // prints: true
+  ```
+
   The std operations that take text from the operating system (an environment
   value, an argument, a path) run the same scan and report bytes that fail it
   as `SystemErrorKind.InvalidUtf8` (§9, "Text from the operating system").

@@ -683,7 +683,7 @@ extension Data {
         guard let block = self.block else {
             return ""
         }
-        let bytes = (&var data_bytes(block)[self.offset]) as UnsafePointer<Int8>
+        let bytes = (&data_bytes(block)[self.offset]) as UnsafeConstPointer<Int8>
         if let offset = utf8_error_offset(bytes, self.length) {
             return Utf8Error(offset: offset)
         }

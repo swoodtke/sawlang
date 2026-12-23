@@ -24,7 +24,7 @@ item #22: member glue Printable.format(into: &var std.stringbuilder.StringBuilde
 item #23: std.string.String.deinit()  (frame no)
 item #24: atomic_load(a: &Atomic<T>, order: UInt8) inst Int  (frame no)
 item #25: atomic_compare_exchange(a: &Atomic<T>, expected: T, desired: T, success: UInt8, failure: UInt8) inst Int  (frame no)
-item #26: std.string.string_from_bytes(source: UnsafePointer<Int8>, count: Int)  (frame no)
+item #26: std.string.string_from_bytes(source: UnsafeConstPointer<Int8>, count: Int)  (frame no)
 item #27: std.stringbuilder.StringBuilder.deinit()  (frame no)
 item #28: std.stringbuilder.StringBuilder.init(bytes: UnsafePointer<Int8>, capacity: Int)  (frame no)
 item #29: std.stringbuilder.StringBuilder.len()  (frame no)

@@ -359,7 +359,7 @@ extension StringBuilder {
     /// does.
     public func build(&self) unsafe -> String {
         if let buf = self.buffer {
-            return string_from_bytes(buf, self.length)
+            return string_from_bytes(buf as UnsafeConstPointer<Int8>, self.length)
         }
         ""
     }

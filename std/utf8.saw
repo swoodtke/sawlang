@@ -31,11 +31,11 @@ static MAX_SCALAR_HIGH: Int = 143
 ///
 /// The bytes before the offset decode cleanly. A sequence cut off by the end
 /// of the bytes is malformed where it begins.
-public(package) func utf8_error_offset(bytes: UnsafePointer<Int8>, count: Int) unsafe -> Int? {
+public(package) func utf8_error_offset(bytes: UnsafeConstPointer<Int8>, count: Int) unsafe -> Int? {
     var i = 0
     while i < count {
         let width = utf8_sequence_width(bytes, count, i)
-        if width == 0 {
+        if width < 0 {
             return i
         }
         i = i + width
@@ -44,30 +44,33 @@ public(package) func utf8_error_offset(bytes: UnsafePointer<Int8>, count: Int) u
 }
 
 // The byte at `at`, read unsigned.
-func utf8_byte(bytes: UnsafePointer<Int8>, at: Int) unsafe -> Int {
+func utf8_byte(bytes: UnsafeConstPointer<Int8>, at: Int) unsafe -> Int {
     UInt8.from(truncating: bytes[at]) as Int
 }
 
 // Whether the byte at `at` lies in `low..=high`.
-func utf8_byte_in(bytes: UnsafePointer<Int8>, at: Int, low: Int, high: Int) unsafe -> Bool {
+func utf8_byte_in(bytes: UnsafeConstPointer<Int8>, at: Int, low: Int, high: Int) unsafe -> Bool {
     let b = utf8_byte(bytes, at)
     b >= low && b <= high
 }
 
-// The length of the well-formed sequence that begins at `at`, or 0 when the
-// sequence there is malformed. The caller keeps `at` below `count`.
-func utf8_sequence_width(bytes: UnsafePointer<Int8>, count: Int, at: Int) unsafe -> Int {
+/// Returns the length of the well-formed sequence that begins at `at`, or,
+/// when the sequence there is malformed, the length of its maximal invalid
+/// part, negated.
+///
+/// The maximal invalid part is the longest run of bytes from `at` that begins
+/// some well-formed sequence, and one byte when no such sequence begins
+/// there: the unit the Unicode standard replaces by one U+FFFD (section 3.9,
+/// "Substitution of Maximal Subparts"). The caller keeps `at` below `count`.
+public(package) func utf8_sequence_width(bytes: UnsafeConstPointer<Int8>, count: Int, at: Int) unsafe -> Int {
     let lead = utf8_byte(bytes, at)
     if lead < ASCII_END {
         return 1
     }
     if lead < TWO_BYTE_LEAD_LOW || lead >= LEAD_END {
-        return 0
+        return -1
     }
     let width = if lead < THREE_BYTE_LEAD_LOW { 2 } else if lead < FOUR_BYTE_LEAD_LOW { 3 } else { 4 }
-    if at + width > count {
-        return 0
-    }
     var low = CONTINUATION_LOW
     var high = CONTINUATION_HIGH
     if lead == OVERLONG_THREE_LEAD {
@@ -79,14 +82,13 @@ func utf8_sequence_width(bytes: UnsafePointer<Int8>, count: Int, at: Int) unsafe
     } else if lead == MAX_SCALAR_LEAD {
         high = MAX_SCALAR_HIGH
     }
-    if not utf8_byte_in(bytes, at + 1, low, high) {
-        return 0
-    }
-    var k = 2
+    var k = 1
     while k < width {
-        if not utf8_byte_in(bytes, at + k, CONTINUATION_LOW, CONTINUATION_HIGH) {
-            return 0
+        if at + k >= count || not utf8_byte_in(bytes, at + k, low, high) {
+            return -k
         }
+        low = CONTINUATION_LOW
+        high = CONTINUATION_HIGH
         k = k + 1
     }
     width
