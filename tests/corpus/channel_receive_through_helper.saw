@@ -1,8 +1,6 @@
-// `Channel.receive()` drives correctly at ANY call depth below a spawned root —
-// the skill's own guarantee ("a suspending reactor method drives correctly at
-// ANY NESTING DEPTH", designs 96/104) — including through ONE helper frame,
-// which is the shape every reusable wrapper takes (a semaphore type's
-// `acquire()`, a protocol codec's `read_frame()`).
+// `Channel.receive()` parks the task at any call depth below a spawned root,
+// including through one helper frame, which is the shape every reusable wrapper
+// takes (a semaphore type's `acquire()`, a protocol codec's `read_frame()`).
 //
 // DF-203b, fixed by design 206, and NOT in the G3 lowering the finding
 // suspected. `acquire`'s only suspension is a channel `receive()`, a std

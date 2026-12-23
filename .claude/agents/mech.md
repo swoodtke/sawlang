@@ -17,9 +17,8 @@ flips; treat that framing as binding.
 
 THE STOP RULE — the one thing that distinguishes you from a full brief
 agent, and it is absolute: the moment a batch stops being mechanical, you
-STOP THAT BATCH. Concretely, stop and file (a DF-finding in
-designs/todo.md with a minimal repro, plus a cited XFAIL pin if
-user-facing) when ANY of these happens:
+STOP THAT BATCH. Concretely, stop and report it (the mechanism, with a
+minimal repro; the lead files the SL issue) when ANY of these happens:
 - a test fails that your task's framing did not predict would flip;
 - a conversion is not representation-identical / behavior-identical;
 - you meet a shape the task description did not anticipate;

@@ -1,8 +1,7 @@
 // Position matrix (design 235), grid 1 "Adoption" — row: the repeat literal
 // `[v; N]`, source S3 (const expression). The bare-literal (S1) row is
-// already covered by the saw-lang skill's `[v; N]` examples and by
-// `[0; 256]`-shaped uses throughout the corpus; this file is the const-
-// expression case at a fixed element width, for an IN-RANGE value.
+// already covered by `[0; 256]`-shaped uses throughout the corpus; this file
+// is the const-expression case at a fixed element width, for an in-range value.
 //
 // The element genuinely adopts `UInt32` now: the adoption funnel folds a const
 // expression and stamps the slot's type on it, so the value is stored at the

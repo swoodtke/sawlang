@@ -1,5 +1,5 @@
 # Saw design index
-Navigation only. One line per design brief in `designs/` (number, file, the brief's own title), then the archived tracker done-files. Open work lives in `designs/todo.md`.
+Navigation only. One line per design brief in `designs/` (number, file, the brief's own title), then the archived tracker done-files. Open work, and every new brief, is a sawtracker issue (project SL). Older briefs and the done files cite `designs/todo.md`, the tracker file that preceded it; its last version is `git show 62e56c98d:designs/todo.md`.
 - **01** — `01-safety-xfail-tests.md` — Safety XFAIL Test Suite
 - **02** — `02-typed-ast.md` — Typed AST: single source of type truth
 - **03** — `03-value-transfer-checkpoint.md` — Value-transfer checkpoint (copy/move enforcement)

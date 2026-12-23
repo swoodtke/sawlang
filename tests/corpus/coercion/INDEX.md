@@ -3,10 +3,9 @@
 Two grids, on the `examples/conformance/` template (design 191): every cell
 maps to a covering file — an existing `examples/` test cited rather than
 duplicated, or a file in this directory — and a red cell (compiles when it
-should refuse, refuses when it should work, ICEs, or mis-executes) is a DF
-entry in `designs/todo.md` plus a cited XFAIL pin. See `designs/235-position-
-matrices.md` for the brief and `designs/todo.md`'s DF-235a/b entries for the
-mechanism this unit found.
+should refuse, refuses when it should work, ICEs, or mis-executes) is an SL
+issue plus a cited XFAIL pin. See `designs/235-position-matrices.md` for the
+brief and the mechanism this unit found (DF-235a/b).
 
 ## Conventions
 
@@ -73,7 +72,7 @@ covered once, here.
 | bare tail | `adopt_argument_return.saw` | `adopt_argument_return.saw` (in-range) + `const_expression_range_checked_narrow.saw` |
 | struct-literal field | `adopt_struct_literal_field.saw` | `adopt_struct_literal_field.saw` (in-range) + `const_expression_range_checked_narrow.saw` |
 | array element | `existing: literal_coercion_positions.saw` | `array_literal_const_element_mixed.saw` (mixed widths) + `array_literal_const_element_range_check.saw` (uniform, range) |
-| repeat literal `[v; N]` | `existing:` saw-lang skill / corpus `[0; N]` usage (see `LANGUAGE_SPEC.md`) | `adopt_repeat_literal_const.saw` (in-range) + `const_expression_range_checked_wide.saw` |
+| repeat literal `[v; N]` | `existing:` corpus `[0; N]` usage (see `LANGUAGE_SPEC.md`) | `adopt_repeat_literal_const.saw` (in-range) + `const_expression_range_checked_wide.saw` |
 | compound-assign RHS | `existing: literal_coercion_positions.saw` | `compound_assign_const_expression.saw` |
 | value `if` arm | `existing: literal_coercion_positions.saw` | `adopt_compound_and_arms_const.saw` (in-range) + `const_expression_range_checked_narrow.saw` |
 | `match` arm | `existing: literal_coercion_positions.saw` | `adopt_compound_and_arms_const.saw` (in-range) + `const_expression_range_checked_narrow.saw` |
@@ -151,11 +150,10 @@ per-position in-range file, exactly as the S1 column always did.
 ## Grid 2 — Qualified-name-as-target: access path × operation
 
 Rule authority: DF-232d's mechanism (member-access assignment routing) plus
-its Aug 20 correction (design 235's own sweep — see `designs/todo.md`).
+its Aug 20 correction (design 235's own sweep).
 Operations: read, assign, compound-assign, `&var` argument, place window
 (an accessor-mediated exclusive/shared window — design 141/146; NOT plain
-fixed-array indexing, which is exempt from the place mechanism by the
-saw-lang skill's own note).
+fixed-array indexing, which goes through no accessor).
 
 | Access path | read | assign | compound-assign | `&var` argument | place window |
 |---|---|---|---|---|---|

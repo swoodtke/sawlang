@@ -240,6 +240,18 @@ class Pending(unittest.TestCase):
         self.assertIn("one issue id", r.detail)
 
 
+class SkillFiles(unittest.TestCase):
+    def test_every_file_is_a_source_and_named_in_the_skill(self):
+        directory = docverify.REPO / docverify.SKILL_DIR
+        skill = (directory / "SKILL.md").read_text(encoding="utf-8")
+        names = sorted(path.name for path in directory.iterdir())
+        self.assertIn("SKILL.md", names)
+        for name in names:
+            self.assertIn(f"{docverify.SKILL_DIR}/{name}", docverify.SOURCES)
+            if name != "SKILL.md":
+                self.assertIn(f"]({name})", skill)
+
+
 if __name__ == "__main__":
     if not docverify.ensure_sawc():
         sys.exit(1)

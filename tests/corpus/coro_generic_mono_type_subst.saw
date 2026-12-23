@@ -21,7 +21,7 @@
 // `resolved_type` and to every annotation -- i.e. reproducing exactly what the
 // pre-R1 grafts hid from it -- still passes the whole suite, this test included.
 // So the un-substituted annotations are a latent contract defect that R1 closes,
-// not a reachable miscompile in today's corpus. See designs/todo.md (DF-126a).
+// not a reachable miscompile in today's corpus (SL-139).
 // EXPECT: success
 // EXPECT-OUTPUT:
 // 7

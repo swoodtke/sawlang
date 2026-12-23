@@ -428,21 +428,6 @@ tools/battery.sh	refs.position	1	Until design 192 this lived as an untracked scr
 tools/bench_compile.py	refs.count	1	while something else compiles. Run by hand, and post the table to SL-955.
 tools/bench_compile.py	refs.position	1	The compile-time benchmark (SL-955): five fixed builds, timed by
 tools/bench_compile.py	refs.position	1	while something else compiles. Run by hand, and post the table to SL-955.
-tools/check_citations.py	date	1	"— CLOSED", "— LANDED Aug 21", "(filed …) — FIXED", "— **CLOSED**".
-tools/check_citations.py	date	1	SL ISSUE IDS anchor exactly as DF numbers do (Sep 9). Real lines from the
-tools/check_citations.py	date	1	TWO ID SCHEMES, TWO AUTHORITIES (Sep 9). A citation may name a `DF-` number or
-tools/check_citations.py	date	1	the three blocks that reached main on Aug 24.
-tools/check_citations.py	date	1	tree's citations; found live at integration, lead fix Aug 24).
-tools/check_citations.py	history	1	an `SL-` sawtracker issue, since the user's Sep-9 ruling retired MINTING new DF
-tools/check_citations.py	history	1	the Sep-9 ruling retired new DF numbers. NO LETTER SUFFIX: a DF number could
-tools/check_citations.py	refs.count	1	`visibility_package_relative_import_fails_open.saw`, which cited DF-232n for two
-tools/check_citations.py	refs.position	1	`visibility_package_relative_import_fails_open.saw`, which cited DF-232n for two
-tools/check_citations.py	refs.position	1	days after DF-232n closed.
-tools/check_citations.py	refs.position	1	for the reason it names (DF-248c face 2). That needs the RUN's character, which
-tools/check_citations.py	refs.position	2	part: DF-218w narrowed to one shape, DF-248b's window half landed while its
-tools/check_citations.py	refs.position	1	shape of gap DF-248c is about in the first place.
-tools/check_citations.py	refs.position	1	the half that would have caught DF-232n.
-tools/check_citations.py	refs.position	1	which is not a status about DF-239b at all.
 tools/freestanding_runner.py	refs.position	1	it leaves undefined is a stray (SL-948). support.c still defines the memory
 tools/freestanding_runner.py	refs.position	1	pin becomes a RUN case with SL-955's one final link per image.
 tools/gmgate.py	refs.position	1	Stage 0 refuses `try! Thread.spawn` at parse (SL-765 Q1 (b)), so no

@@ -1,19 +1,8 @@
-// XFAIL: DF-257d the `$0` shorthand is invisible to the implicit-parameter scan
-// when it sits inside a `try`/`try!`/`try?` operand, so the closure infers
-// arity 0 and the argument is refused as `() -> Void`.
+// XFAIL: SL-828 the `$0` closure shorthand is not built
 //
-// PRE-EXISTING — nothing here needs a fallible container. Design 234 meets it
-// because `try!` is the corpus's migration spelling and `$0` closures are
-// everywhere: `v.each { [&var out] in out.push($0 * 2) }` becomes
-// `v.each { [&var out] in try! out.push($0 * 2) }`, and the shorthand vanishes.
-//
-//   error: undefined variable `$0`
-//   error: argument `body` expects `(Int) -> Void` but got `() -> Void`
-//
-// The control below — the same `$0` with no `try` around it — compiles, which
-// is what makes the `try` the whole delta. The named-parameter spelling
-// (`{ n in try! ... }`) is the workaround the corpus takes meanwhile, cited at
-// each site.
+// `$0` inside a `try` operand is the closure's parameter, exactly as it is
+// outside one, and a closure body that is nothing but a `try` still infers
+// one parameter.
 //
 // EXPECT: success
 // EXPECT-OUTPUT:

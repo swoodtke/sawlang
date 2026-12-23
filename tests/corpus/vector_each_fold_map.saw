@@ -32,9 +32,8 @@ func main() {
 
     // map: build a new Vector by pushing into a borrow-captured result
     var out = Vector<Int>()
-    // The parameter is NAMED here rather than `$0`: DF-257d makes the shorthand
-    // invisible to the implicit-parameter scan when it sits inside a `try`
-    // operand, so `try! out.push($0 * 2)` infers a zero-argument closure.
+    // The parameter is named here because the shorthand inside a `try` operand
+    // is a separate case, pinned by closure_shorthand_parameter_inside_a_try.saw.
     v.each { [&var out] n in
         try! out.push(n * 2)
     }

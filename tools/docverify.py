@@ -6,13 +6,14 @@ claims, checked by sawc's front end through coroutines (`sawc coro --check`,
 which needs no `main`). A doc example nothing compiles is as correct as the
 last person to read it; this lane is what compiles them.
 
-ENTRY POINTS (brief obligation 1 — this list IS the funnel; adding a fifth
-source is editing `SOURCES` and nothing else):
+ENTRY POINTS (brief obligation 1 — this list IS the funnel; adding a source is
+editing `SOURCES` and nothing else, and a file in the skill's directory joins
+by being there):
 
     README.md
     CLAUDE.md
     LANGUAGE_SPEC.md
-    .claude/skills/saw-lang/SKILL.md
+    .claude/skills/saw-lang/*.md
 
 THE MARKERS:
 
@@ -107,13 +108,15 @@ import build  # noqa: E402
 import check_citations  # noqa: E402
 import patch_gate  # noqa: E402
 
+# The saw-lang skill: SKILL.md, and the files it sends a reader to.
+SKILL_DIR = ".claude/skills/saw-lang"
+
 # The funnel's entry points. Everything else in this file is generic over them.
 SOURCES = [
     "README.md",
     "CLAUDE.md",
     "LANGUAGE_SPEC.md",
-    ".claude/skills/saw-lang/SKILL.md",
-]
+] + sorted(f"{SKILL_DIR}/{path.name}" for path in (REPO / SKILL_DIR).glob("*.md"))
 
 MARKERS = ("saw", "saw-body", "saw-error", "saw-fragment")
 PENDING_RE = re.compile(r"^saw-pending\s+(?P<issue>SL-\d+)$")
@@ -662,13 +665,13 @@ def main() -> int:
             print(f"{'ok  ' if r.ok else 'FAIL'} {r.block.where:<28} {r.marker}")
 
     print()
-    print(f"{'source':<36} {'compiled':>9} {'run':>5} {'refused':>8} {'pending':>8} "
+    print(f"{'source':<40} {'compiled':>9} {'run':>5} {'refused':>8} {'pending':>8} "
           f"{'exempt':>7} {'exempt %':>9} {'unrun pins':>11}")
     total = SourceCounts()
     for source in sources:
         c = counts[source]
         pct = (100.0 * c.exempt / c.total) if c.total else 0.0
-        print(f"{source:<36} {c.compiled:>9} {c.run:>5} {c.refused:>8} {c.pending:>8} "
+        print(f"{source:<40} {c.compiled:>9} {c.run:>5} {c.refused:>8} {c.pending:>8} "
               f"{c.exempt:>7} {pct:>8.1f}% {c.unrun:>11}")
         total.unrun += c.unrun
         total.compiled += c.compiled
@@ -677,7 +680,7 @@ def main() -> int:
         total.pending += c.pending
         total.exempt += c.exempt
     tpct = (100.0 * total.exempt / total.total) if total.total else 0.0
-    print(f"{'TOTAL':<36} {total.compiled:>9} {total.run:>5} {total.refused:>8} "
+    print(f"{'TOTAL':<40} {total.compiled:>9} {total.run:>5} {total.refused:>8} "
           f"{total.pending:>8} {total.exempt:>7} {tpct:>8.1f}% {total.unrun:>11}")
 
     failures = [r for r in results if not r.ok]

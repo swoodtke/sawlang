@@ -20732,12 +20732,14 @@ is a zero-field unit struct wiring its own statics in ~10 lines:
 import std.slab.*
 
 struct Job { n: Int }
+@align(16)                               // an `[Int8; N]` alone is 1-aligned
 unsafe static var JOB_REGION: [Int8; 64] = [0; 64]             // 4 chunks × 16B, .bss
 static JOB_HEAD: SlabHead = SlabHead(bump: Atomic(0), free: Atomic(0))
 
 struct JobSlab {}
 extension JobSlab: Allocator {
     func alloc(&self, size: Int, align: Int) unsafe -> UnsafePointer<Int8>? {
+        if size > 16 || align > 16 { return None }   // a chunk cannot hold it
         slab_alloc((&var JOB_REGION) as UnsafePointer<Int8>, 4, 16, &JOB_HEAD)
     }
     func dealloc(&self, ptr: UnsafePointer<Int8>, size: Int, align: Int) unsafe {
@@ -20762,10 +20764,16 @@ func main() {
 `Box<Job, JobSlab>`, so the construction `JobBox(move made)` is what enters the
 alias, and a `&JobBox` parameter takes `&job` and not a reference to the plain box.
 
-The region reaches the slab as `(&STATIC) as UnsafePointer<Int8>` — a reference,
-cast to a raw pointer, over a bare-declared (writable `.bss`) static. `alloc`
+The region reaches the slab as `(&var STATIC) as UnsafePointer<Int8>`, a writable
+reference cast to a raw pointer, over an `unsafe static var` in `.bss`. `slab_alloc`
 returns `None` on exhaustion, which is what `Box.make` turns into
-`Err(AllocError)`; `dealloc` pushes the chunk back onto the free-list.
+`Err(AllocError)`; `slab_dealloc` pushes the chunk back onto the free-list.
+
+`slab_alloc` is not told the size or the alignment asked for, so the conformance
+compares both with the chunk's and refuses what a chunk cannot hold. Without that
+test a container that asks for more than one element, such as
+`Vector<Int, JobSlab>`, is handed a chunk it writes past. The region is aligned
+for the same reason: a chunk is only as aligned as the region it is cut from.
 The chunk size must be ≥ 8 bytes (a freed chunk stores the free-list link in its
 own first word) and ≥ the payload. The CAS loops are lock-free; classic ABA is
 possible and accepted at this stage (documented in `std/slab.saw`).

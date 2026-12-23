@@ -1,0 +1,253 @@
+# The hosted standard library
+
+What the common modules look like, with the surprises. `std/*.saw` has the full
+surface, and `sawc build --emit-docs` prints it. Read [SKILL.md](SKILL.md) first.
+
+Files, directories, environment, processes, sockets, signals, `std.console` and
+`std.time` are refused in a freestanding build (`import.hosted-only`).
+
+| Module | Names |
+|---|---|
+| `std.file`, `std.directory`, `std.path` | `File`, `FileMetadata`, `FileKind`, `Directory`, `Path` |
+| `std.env`, `std.process` | `Env`, `Command`, `Process` |
+| `std.console` | `read_line`, `read_all` |
+| `std.systemerror` | `SystemError`, `SystemErrorKind`: what the modules above fail with |
+| `std.net` | `TcpListener`, `TcpStream`, `Timed`, `IoError`, `IoErrorKind` |
+| `std.signal`, `std.time` | `Signal`, `SignalWatch`; `Instant`, `unix_timestamp` |
+| `std.data` | `Data`, and `"text".to_data()` |
+| `std.json`, `std.cbor`, `std.serialize` | encoders, decoders, `JsonValue`; the traits and errors behind them |
+| `std.fixedbuf` | `FixedBuf<N>`, `FixedStringBuilder<N>`: no allocation |
+| `std.channel`, `std.mutex`, `std.once`, `std.spinlock`, `std.task`, `std.thread` | see [concurrency.md](concurrency.md) |
+
+## Files and paths
+
+```saw
+import std.data.{Data}
+import std.file.{File}
+import std.path.{Path}
+import std.systemerror.{SystemError, SystemErrorKind}
+
+func save(path: Path, text: String) -> Result<Void, SystemError> {
+    var file = try File.create(path)
+    let _ = try file.write(try! text.to_data())
+    return
+}
+
+func load(path: Path) -> Result<String, SystemError> {
+    var file = try File.open(path)
+    let bytes = try file.read()
+    (try! bytes.to_string())
+}
+
+func main() {
+    let path = Path("note.txt")
+    try! save(path, "one\ntwo")
+    for line in try! (try! load(path)).split("\n") { print(line) }
+    try! File.remove(path)
+    match load(path) {
+        case Ok(_) -> print("still there"),
+        case Err(e) if e.kind() == SystemErrorKind.NotFound -> print(e),
+        case Err(e) -> panic("{}", e)
+    }
+    // prints: one
+    // prints: two
+    // prints: open "note.txt" failed (not found)
+}
+```
+
+- `read()` returns the rest of a regular file. `read(size: n)` returns at most
+  `n` bytes from anything, and an empty `Data` at the end. `write` returns the
+  count written.
+- `File.open` reads, `create` truncates, `open_append` appends. The file closes
+  when its value dies; `close()` reports the error.
+- `lock()` waits for a whole-file lock, and parks a task; `try_lock()` returns
+  `Ok(false)` when another process has it.
+- `File.metadata(path)` gives `size`, `modified` (seconds, as
+  `unix_timestamp()`) and `kind`; a link is reported as itself.
+- `Directory` has `list`, `create`, `create_all` (like `mkdir -p`), `remove`,
+  `exists`, `current` and `set_current`. `Directory.exists` is false for a file,
+  `File.exists` true for either. `Path` has `join`, `parent`, `file_name`,
+  `stem`, `file_extension` and `as_string`.
+- A `SystemError` names what the operation was given. Branch on `e.kind()`;
+  `e.code()` is the platform's number, for a log.
+- Text from the system that is not UTF-8 is an error of kind `InvalidUtf8`.
+
+## Standard input
+
+```saw
+import std.console
+import std.systemerror.{SystemError}
+
+func main() -> Result<Void, SystemError> {
+    var count = 0
+    while let line = try console.read_line() {    // `None` at the end of input
+        if line.is_empty() { print_error("line {} is empty", count) }
+        count += 1
+    }
+    print(count)
+    return
+}
+```
+
+- The line comes without its ending. One that is not UTF-8 is an `Err` of kind
+  `InvalidUtf8`, and the next call reads the line after it. `read_all()` returns
+  the bytes as a `Data`.
+- A task parks while it waits, and a cancel loses no input. In thread context the
+  call blocks, and panics if a task of the same thread is part way through a
+  read. A `sync` function can't call either.
+- They read ahead, so don't also open standard input as a `File`.
+
+## Environment and processes
+
+- `Env.get(name)` and `Env.argument(i)` return `Err` of kind `NotFound` when
+  there is none, so a default is a `match` on the kind. `try?` would also hide a
+  bad value. `Env.args()` is the whole vector. `Env.core_count()` is the
+  machine's cores.
+- `Process.exit(code)` ends the program at once, with no `deinit` run and no task
+  joined. Otherwise return the status from `main`.
+- `Command` runs a program with exact arguments and never a shell:
+
+```saw
+import std.process.{Command}
+
+func main() {
+    var list = Command(program: "echo")
+    try! list.arg("a b; $HOME")               // one argument, sent as it is
+    let output = try! list.output()
+    print(output.stdout.trim())               // prints: a b; $HOME
+    print(output.success())                   // prints: true
+}
+```
+
+- `wait()` returns the exit code (128 plus the signal for a killed child). It
+  parks a task, so the child may depend on what a sibling does, and blocks in
+  thread context. A `sync` function can't call it.
+  `output()` captures standard output as text, and `output_bytes()` as `Data`;
+  neither works in thread context. `spawn()` returns a `Child` with the same `wait()`, and
+  panics if it is dropped before that.
+- Cancelling a task ends its wait with an error of kind `Interrupted`. The child
+  runs on, and its `Child` counts as waited for: a second `wait()` panics.
+- `env(name, value)` sets a variable for the child only. `merge_stderr()` sends
+  its errors where its output goes. A program that can't start is an `Err`, not
+  code 127.
+- A child starts with every signal at its default and none blocked, whatever this
+  program ignores, blocks or watches, so under `nohup` a hang-up still ends it. It
+  gets the three standard descriptors and no other one of yours.
+
+## Sockets
+
+```saw
+import std.net.{TcpListener, TcpStream, Timed, IoError}
+
+func echo(listener: TcpListener) -> Result<Void, IoError> {
+    let client = try listener.accept()
+    while {
+        let bytes = try client.read()
+        if bytes.is_empty() { return }        // an empty read is the end
+        try client.write(bytes)
+    }
+}
+
+func main() {
+    let listener = try! TcpListener.listen(0)
+    let port = try! listener.local_port()
+    let group = TaskGroup()
+    let server = group.spawn(echo(move listener))
+    let stream = try! TcpStream.connect("127.0.0.1", port)
+    try! stream.write("ping")
+    match try! stream.read(timeout: Duration.secs(5)) {
+        case Value(reply) -> print(try! reply.to_string()),
+        case TimedOut -> print("no answer")
+    }
+    // prints: ping
+    let _ = move stream                       // closes, so the server sees the end
+    try! server.join()
+}
+```
+
+- Both types are move-only and close when they die. A server loop spawns a task
+  per connection and drops the handle.
+- `accept`, `read`, `read_into` and `connect` take a `timeout:` and then return
+  `Timed<T>`. A timeout is not an `IoError`. Without one the call waits for the
+  peer.
+- `write` sends everything. Writing to a closed peer is an error of kind
+  `BrokenPipe`; the process does not die.
+- `listen(port, host: "0.0.0.0")` accepts from elsewhere; the default is
+  loopback. `connect` takes an IPv4 address or a name.
+
+## Signals and time
+
+- `SignalWatch.watch(Signal.Terminate)` returns a handle whose `next()` waits.
+  While it lives, the signal's default action is off. One watch per signal;
+  repeats may merge. [concurrency.md](concurrency.md) shows a graceful shutdown.
+- `Instant.now()` and `elapsed()` measure with a monotonic clock. `Duration`
+  constructors take a `UInt64`: `Duration.ms(n as UInt64)`. Durations compare but
+  don't add.
+
+## Data
+
+`Data` is a byte buffer that copies for free: copies and `slice(start, end)`
+share storage, and the first write separates them. `d[i]` reads a `UInt8` and
+panics out of range, `d.get(i)` returns a `Byte?`. `detached()` makes an owned
+copy of a small slice of a large buffer. `to_string()` checks UTF-8, as
+`String.from_utf8(&d[a..b])` does for a part.
+
+## Serialization
+
+```saw
+import std.json.{JsonDecoder, JsonValue, encode}
+
+@synthesize
+struct Endpoint: Serialize, Deserialize { host: String, port: Int, note: String? }
+
+func main() {
+    let endpoint = Endpoint(host: "localhost", port: 8080, note: None)
+    let text = try! encode(&endpoint)
+    print(text)                                // an array of the fields, in order
+    var decoder = try! JsonDecoder.open(text: text)
+    let back = try! Endpoint.deserialize(from: &var decoder)
+    try! decoder.finish()
+    print(back.port)
+
+    let doc = try! JsonValue.parse("\{\"tls\": true, \"ports\": [80, 443]\}")
+    if let tls = doc.as_object()!["tls"].as_bool() { print(tls) }
+    if let ports = doc.as_object()!.find(&"ports") { print(ports.as_array()!.len()) }
+    // prints: ["localhost",8080,null]
+    // prints: 8080
+    // prints: true
+    // prints: 2
+}
+```
+
+- `@synthesize` covers a struct whose fields are integers, `Bool`, `String`,
+  Optionals, `Vector`s or types that conform, and an enum with a backing, which
+  needs its own `@synthesize` before a struct can hold it. A `Map`, a tuple or a
+  `Float` field, and an enum with payloads, need the two methods written by hand.
+- A struct is written as an **array** of its fields. For someone else's schema,
+  read a `JsonValue` or write the methods.
+- Bad input is a `DecodeError` with its byte offset, never a panic.
+- `std.cbor` mirrors it with `CborEncoder` and `CborDecoder.open(bytes:)`.
+- Escape braces in an inline JSON string: `\{` and `\}`.
+
+## Fixed-size text
+
+`FixedStringBuilder<N>` holds `N` bytes, four of them reserved, and cuts what
+doesn't fit without an error:
+
+```saw
+import std.fixedbuf.{FixedStringBuilder}
+
+func main() {
+    var label = FixedStringBuilder<16>()
+    label.append("0123456789abcdef")
+    print(label.as_string())                   // prints: 0123456789ab…
+    print(label.is_truncated())                // prints: true
+}
+```
+
+## Floats and text
+
+`f.to_string()`, `print` and interpolation all give the shortest text that reads
+back as the same value: `0.1 + 0.2` is `0.30000000000000004`, `1.0` is `1.0`.
+`"1e3".to_float()` parses an exponent. Float division by zero is an infinity;
+`is_nan()`, `is_finite()` and `to_bits()` inspect a value.

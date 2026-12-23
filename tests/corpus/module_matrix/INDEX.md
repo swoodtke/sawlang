@@ -76,7 +76,7 @@ same package / cross package) × member kind (struct field, extension
 method, static, type, enum case) × access form (qualified path, bare via
 selective, bare via `*`). Rule authority: design 80 (member visibility),
 design 229 (import privacy + re-export), the DF-232j/f/n family (the
-package tier's own history — see `designs/todo.md`).
+package tier's own history, now SL-173).
 
 Full cross-product is 135 nominal cells; as `examples/conformance/`'s own
 B15-B17 rows already do for this exact tier, this ledger consolidates by

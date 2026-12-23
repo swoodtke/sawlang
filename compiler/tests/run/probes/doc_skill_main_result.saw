@@ -1,5 +1,5 @@
 // probe: stated
-// about: the saw-lang skill's `main`-returns-the-exit-status example, as written, run where no `saw.toml` is: it writes the error on standard error and exits 1 (SL-874)
+// about: a `main` returning a `Result`, run where the file it opens is absent: it writes the error on standard error and exits 1 (SL-874)
 // speeds: -O0 -O2
 // exits: 1
 // stderr: error: open "saw.toml" failed (not found)

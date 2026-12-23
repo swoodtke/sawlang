@@ -669,7 +669,7 @@ and "they are red and so is the fixpoint" are different situations — and the
 exit code is the number of failing stages.
 
 `docverify` (`tools/docverify.py`) checks every fenced Saw block in README.md,
-CLAUDE.md, LANGUAGE_SPEC.md and the saw-lang skill with `sawc coro --check`,
+CLAUDE.md, LANGUAGE_SPEC.md and every file of the saw-lang skill with `sawc coro --check`,
 against what its fence claims:
 
 - `saw` and `saw-body` must compile (`saw-body` is wrapped in a `main`).
@@ -752,16 +752,14 @@ program through the tool's `compare_units`.
 ./.venv/bin/python tools/check_citations.py --list   # every citation, with its verdict
 ```
 
-Every other lane in this battery compiles something. A file nothing compiles — a
-tracker entry, an INDEX row, an XFAIL citation — can say anything at all and no
-gate notices. This lane reads those files. Two checks, one blind spot (DF-248c).
+Every other lane in this battery compiles something. A file nothing compiles,
+such as an INDEX row or an XFAIL citation, can say anything and no gate notices.
+This lane reads those files, for two things.
 
 #### Committed conflict markers
 
 A line beginning `<<<<<<<` PAIRED with a later line beginning `>>>>>>>` in the
-same file is a git conflict block somebody committed. Three of them were found
-on `main` on Aug 24, one of which had been sitting in `designs/todo.md` since
-Aug 22 — through every gate the tree has, because none of them read it.
+same file is a git conflict block somebody committed.
 
 The PAIR is the test. `=======` on its own is ordinary content (a markdown rule,
 a banner) and the opener alone could be ASCII art, but the two together are the
@@ -771,56 +769,32 @@ exclusions — verified by grep when the lane landed. If a file ever legitimatel
 carries the shape, add its path to `CONFLICT_ALLOWED` in the tool with a comment
 saying why; never widen it to a directory.
 
-The fix is the tracker's own rule: resolve hunk by hunk in the editor, keeping
-BOTH sides of an accumulator file (`todo.md`, `INDEX.md`, `SKILL.md`) unless
-they are genuine duplicates, and never by taking one whole side.
+The fix is to resolve hunk by hunk in the editor, keeping BOTH sides of an
+accumulator file (`INDEX.md`, `SKILL.md`) unless they are genuine duplicates,
+and never by taking one whole side.
 
 #### Stale citations
 
-The other direction of the XFAIL policy. An XFAIL marker PROMISES that a
-finding is still open, and every gate reads that promise one way only: a pin
-that starts passing is an XPASS and breaks the build. A pin whose finding was
-CLOSED by a ruling that superseded the behaviour the pin asserts keeps FAILING,
-so it stays a well-behaved known failure forever, while the ledger it belongs
-to reports a red cell that is green.
-`visibility_package_relative_import_fails_open.saw` sat that way for two days
-after DF-232n closed.
+The other direction of the XFAIL policy. An XFAIL marker promises that an issue
+is still open, and every other gate reads that promise one way only: a pin that
+starts passing is an XPASS and breaks the build. A pin whose issue was closed by
+a ruling that superseded the behaviour it asserts keeps failing, so it looks like
+a known failure while the ledger it belongs to reports a red cell that is green.
 
-The lane collects the first finding id of every `// XFAIL:` reason in the
-tracked `.saw` corpus — a second id later in the same reason is prose, and
-holding prose to the citation's standard is how a lint starts crying wolf — and
-checks each against the tracker. An `SL-` id asks `.sawtracker/issues/`, the
-server's own record. A `DF-` id asks the markdown tracker:
+The lane takes the first `SL-` id of every `// XFAIL:` reason in the tracked
+`.saw` files (a second id in the same reason is prose) and reads that issue's
+status from `.sawtracker/issues/`, the server's own record. An issue that is not
+open makes the citation stale and fails the lane. A reason that cites no issue,
+and an id this checkout has no file for, are reported and pass.
 
-| Evidence | Reading |
-|----------|---------|
-| An entry in a `designs/done_*.md` file | CLOSED, full stop — the lead moves an entry there only once it is closed |
-| A `designs/todo.md` entry struck through (`~~DF-xxx~~`) or opening `— CLOSED`/`FIXED`/`LANDED`/`RETIRED` | closed |
-| ANY other `designs/todo.md` entry anchored on that DF | OPEN, and open WINS over every closure |
-| No entry anchored on it anywhere | undecided — reported as info, not a failure |
+Every recogniser in this lane runs against known lines on each invocation,
+because a lint whose recognisers match nothing reports a clean tree exactly as a
+clean tree does.
 
-That third row is the one that keeps the lane honest. A finding is often closed
-in PART — DF-218w narrowed to one shape, DF-248b's window half landed and its
-closure half did not — and the tracker spells the remainder as a RESIDUE entry.
-Both keep a pinned XFAIL that is exactly right, so a citation is stale only when
-nothing anchored on that DF is still open. A lint that cries wolf gets deleted.
-
-An entry is a heading or a list item whose SUBJECT is the DF number; a wrapped
-paragraph line that merely begins with a bolded cross-reference is not one.
-
-Every recogniser in this lane — the entry anchors, the closure words, and the
-conflict markers — is checked on EVERY invocation against real lines copied into
-the tool, because a lint whose recognisers have quietly stopped recognising
-anything reports a clean tree exactly the way a clean tree does, which is the
-shape of gap this lane exists to close. The self-test earned its keep the day it
-was written, catching `~~DF-218s remainder + DF-218w~~`: the strikethrough spans
-two DFs there, so there is no `~~DF-218s~~` to match.
-
-Fixing a stale row is the ledger's own rule, in whichever direction is true:
-either the pin asserts a behaviour the closing ruling SUPERSEDED, in which case
-it becomes the accept row under the behaviour's own name and the marker goes; or
-the finding is not closed after all and the tracker entry is what needs
-correcting.
+To fix a stale row, decide which side is wrong. Either the pin asserts a
+behaviour the closing ruling superseded, in which case it becomes the accept row
+under the behaviour's own name and the marker goes, or the issue should be
+reopened.
 
 ### The toolchain stage
 

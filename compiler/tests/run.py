@@ -45,7 +45,7 @@ to be reported at its access; runs the complexity lane over `complexity/`,
 which holds the growth of a build in one long construct under a ceiling per
 shape; and checks that a serial and a parallel run print the same
 (`parallel_order.py`); checks every Saw example in README.md, CLAUDE.md,
-LANGUAGE_SPEC.md and the saw-lang skill as its fence and output pins claim
+LANGUAGE_SPEC.md and the saw-lang skill's files as its fence and output pins claim
 (`tools/docverify.py`); renders the API-docs fixture with `tools/sawdoc.py` and
 checks the pages (`sawdoc`, no sawc); and checks LANGUAGE_SPEC.md's std module table against
 resolve's prelude list, with its fixtures (`prelude_doc/`). No step runs Stage 0.

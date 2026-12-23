@@ -82,11 +82,11 @@ CASES = (
     ({"tools/patch_gate.py"}, ALL),
     ({".sawtracker/tests.json"}, ALL),
     ({"tools/lima/sawlang-linux.yaml"}, ()),
-    ({"designs/todo.md", "designs/reviews/new.md", "TESTING.md"}, ()),
+    ({"designs/INDEX.md", "designs/reviews/new.md", "TESTING.md"}, ()),
     ({"benchmarks/warehouse/warehouse.saw"}, (GRAMMAR_FILES,)),
     ({".claude/skills/saw-docs/SKILL.md", ".claude/agents/mech.md", ".github/workflows/ci.yml"}, ()),
     # One path off the list runs the compiler tests, whatever else changed.
-    ({"tools/lima/sawlang-linux.yaml", "designs/todo.md", "README.md"}, ("compiler tests",)),
+    ({"tools/lima/sawlang-linux.yaml", "designs/INDEX.md", "README.md"}, ("compiler tests",)),
     ({"tools/lima/sawlang-linux.yaml", "std/vector.saw"}, BACKEND),
     # commentlint reads a script wherever it is under tools/.
     ({"tools/lima/provision.sh"}, ("compiler tests",)),
@@ -94,7 +94,7 @@ CASES = (
     ({".claude/skills/saw-lang/SKILL.md"}, ("compiler tests",)),
     ({"compiler/README.md"}, ("compiler tests", "fixpoint")),
     ({".gitattributes"}, ("compiler tests",)),
-    ({"designs/todo.md", ".sawtracker/version"}, ALL),
+    ({"designs/INDEX.md", ".sawtracker/version"}, ALL),
     (set(), ("compiler tests",)),
     ({"tools/gate_report.py"}, ALL),
     ({"tools/leaks_probe.py"}, ALL),
