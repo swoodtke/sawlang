@@ -65,6 +65,8 @@ Debian 12 aarch64, Rosetta, pinned clang-19 and x86_64 cross toolchain). The
 USER starts it (`limactl start sawlang-linux`); a sandboxed session cannot, and
 `tools/linux.py` never tries. `tools/linux.py sync` clones this checkout's
 HEAD (commits only) into the VM's `~/sawlang/<checkout>` with its own `.venv`;
+a checkout whose git directory no mount covers, such as the server's, is sent
+as a `git bundle`, and `lane` removes the clone it made for one;
 `shell CMD...` runs there; `run-lane --arch aarch64|x86_64` builds the stages
 in the VM and runs the run lane, x86_64 cross-built and run under Rosetta.
 `status` shows the VM's free space and each clone's size; `sync`, `run-lane`,
@@ -258,7 +260,8 @@ JSON, which `tools/sawdoc.py html|page|pdf` renders.
   runner over hanging children and requires every one gone; a launch either
   stays in its runner's process group or starts its own through
   `tools/child_groups.py`, whose handler ends it, and the lane fails on any
-  tracked source that makes a group some other way), `floatvectors` (design
+  tracked source that makes a group some other way; only a test program may,
+  saying what ends that group in a comment `// own group: WHY` at the place), `floatvectors` (design
   253: the committed Float↔text vectors, bit-exact, plus the Ryū table
   re-derivation), `abidoc`, `blade` (the gate part above), `freestanding` (the gate part above, after
   `tools/test_freestanding_runner.py` pins its skip-or-fail rule against stub
@@ -270,7 +273,10 @@ JSON, which `tools/sawdoc.py html|page|pdf` renders.
   that a dropped retain still faults; SL-697) and `linux` (the run
   lane in the Linux VM, both arches; see "Linux"). `bench`, a benchmark report
   that gates nothing, runs only when named. Every stage RUNS even after
-  one fails; the exit code is the number of failing stages. Adding a lane
+  one fails; the exit code is the number of failing stages, and each one's own
+  failures are reprinted just before the summary line
+  (`tools/battery_stage.py`, with the gate's `gate_report.py`; a stage's whole
+  output stays in `.build/battery/STAGE.log`). Adding a lane
   means editing `STAGES`.
 
 ## Scratch compilations

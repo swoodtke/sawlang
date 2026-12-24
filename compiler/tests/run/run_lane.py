@@ -135,6 +135,7 @@ sys.path.append(os.path.join(REPO, "tools"))
 import build  # noqa: E402
 import child_groups  # noqa: E402
 import gate_jobs  # noqa: E402
+import gate_report  # noqa: E402
 import leaks_probe  # noqa: E402
 
 sys.path.insert(0, HERE)
@@ -8296,6 +8297,7 @@ def main():
     failures, counts, dues = run(names, "--write" in args)
     for failure in failures:
         print(failure)
+        gate_report.record(failure)
     for due in dues:
         print("due: %s" % due)
     summary = ", ".join("%d %s" % (n, key) for key, n in sorted(counts.items()))

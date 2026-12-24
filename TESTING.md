@@ -595,6 +595,8 @@ A TERM, INT or HUP to the gate's process group ends `build.sh` with 128 plus
 the signal's number, and it gives the lock back on the way out; the runners
 end the programs they started in sessions of their own first
 (`tools/child_groups.py`, which the `childgroups` battery stage holds them to).
+A test program that needs a session or a group of its own says what ends it in
+a comment at the place, `// own group: WHY`; without one the stage fails.
 A KILL can't be caught, so a gate killed that way leaves the lock held. Release
 it with `tools/suite_lock.sh release --force` once `status` names a holder that
 is gone.
@@ -720,6 +722,19 @@ Everything a design brief runs before it is called landed, in one tracked
 script. Every stage runs even after one fails — "the compiler tests are red"
 and "they are red and so is the fixpoint" are different situations — and the
 exit code is the number of failing stages.
+
+Just before its summary line the battery prints each failed stage's own
+failures again, cut to fit the 4,000 bytes the server keeps, as the gate does
+for its parts. Each stage's whole output stays in `.build/battery/STAGE.log`
+until the next battery in that checkout runs the stage.
+
+The `linux` stage runs in a clone inside the VM. The VM can see this
+repository's directory and nothing else of the Mac, so a checkout whose git
+directory lies elsewhere, such as the server's, sends its commits in as a
+`git bundle`. The stage removes the clone it made for such a checkout; one that
+was there before the stage stays. A battery ended by a signal in this stage
+leaves the clone behind: `tools/linux.py status` lists it, and
+`tools/linux.py remove-clone NAME` removes it.
 
 `docverify` (`tools/docverify.py`) checks every fenced Saw block in README.md,
 CLAUDE.md, LANGUAGE_SPEC.md and every file of the saw-lang skill with `sawc coro --check`,

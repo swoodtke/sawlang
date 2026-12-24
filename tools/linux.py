@@ -31,6 +31,10 @@ with limactl's message: the VM's state is unknown, and the lane fails on it
 The host checkout is mounted read-only, so the VM builds in a clone on its own
 disk, `~/sawlang/<checkout name>`. `sync` carries COMMITS: the clone is checked
 out at this checkout's HEAD, and uncommitted changes stay behind (it warns).
+A checkout whose git directory no mount covers, such as the merge server's,
+sends the clone what it lacks as a `git bundle` through standard input, so the
+VM sees nothing else of that place. Such a checkout is made for one run, so
+`lane` removes the clone it made for it.
 The clone gets its own `.venv`, Python 3.14 from uv with no packages (the
 tools use the standard library alone), and every stage is built natively
 there from the Linux seed. The run lane's Linux records are v0.18.0's
@@ -46,9 +50,13 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 VM = "sawlang-linux"
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, "tools"))
+import gate_report  # noqa: E402
+
 CONFIG = os.path.join(REPO, "tools", "lima", "sawlang-linux.yaml")
 EXIT_NOT_RUNNING = 3
 # limactl is installed but cannot report Lima's state (a sandbox that cannot
@@ -66,6 +74,8 @@ CLONE_NAME = re.compile(r"[A-Za-z0-9_.-]+")
 ARCHES = {"aarch64": None, "x86_64": "x86_64-unknown-linux-gnu"}
 # The targets whose seed a bump emits in the VM.
 LINUX_SEEDS = ("aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu")
+# Where a run lane in the VM records its failures, in the clone.
+LANE_FAILURES = ".build/linux-lane.failures"
 
 
 class VmError(Exception):
@@ -123,13 +133,14 @@ def instance():
 
 
 def vm_path(record, host_path):
-    """Where the VM sees `host_path`, through the mounts its config names."""
+    """Where the VM sees `host_path`, through the mounts its config names;
+    None when none covers it."""
     for mount in record.get("config", {}).get("mounts", []):
         location = os.path.expanduser(mount.get("location", ""))
         point = mount.get("mountPoint") or location
         if host_path == location or host_path.startswith(location.rstrip("/") + "/"):
             return point.rstrip("/") + host_path[len(location.rstrip("/")):]
-    raise VmError("linux: no mount of the `%s` VM covers %s (the mounts are in %s)" % (VM, host_path, rel(CONFIG)))
+    return None
 
 
 def run_in_vm(argv, workdir="/tmp", capture=False, stdin=subprocess.DEVNULL):
@@ -208,17 +219,30 @@ def host_git(args):
 
 # Run in the VM as `bash -c SCRIPT sync SOURCE SHA DEST`: the clone is made
 # once, then fetched and checked out at the host's HEAD; ignored files (the
-# venv, `.build/`'s caches) survive, anything else untracked does not.
+# venv, `.build/`'s caches) survive, anything else untracked does not. SOURCE is
+# the host's git directory as the VM sees it, or `-` for a bundle on standard
+# input, which is empty when the clone lacks nothing.
 SYNC_SCRIPT = r"""
 set -eu
 source="$1"; sha="$2"; dest="$3"
 git_() { git -c safe.directory='*' "$@"; }
 if [ ! -d "$dest/.git" ]; then
     mkdir -p "$(dirname "$dest")"
-    git_ clone -q --no-checkout "$source" "$dest"
+    if [ "$source" = - ]; then
+        git_ init -q "$dest"
+    else
+        git_ clone -q --no-checkout "$source" "$dest"
+    fi
 fi
 cd "$dest"
-git_ fetch -q "$source" "$sha"
+if [ "$source" = - ]; then
+    bundle=$(mktemp "$dest/.git/sync.XXXXXX")
+    trap 'rm -f "$bundle"' EXIT
+    cat > "$bundle"
+    [ ! -s "$bundle" ] || git_ fetch -q "$bundle" HEAD
+else
+    git_ fetch -q "$source" "$sha"
+fi
 git_ checkout -q --force --detach "$sha"
 git_ clean -fdq
 if [ ! -x .venv/bin/python ]; then
@@ -227,20 +251,73 @@ fi
 echo "linux: $dest at $(git_ rev-parse --short HEAD), $(.venv/bin/python --version)"
 """.replace("__UV__", UV).replace("__PYTHON__", PYTHON)
 
+# Run in the VM as `bash -c SCRIPT known DEST SHA`: prints SHA when the clone at
+# DEST has it, else the commit the clone is at, else nothing.
+KNOWN_SCRIPT = r"""
+[ -d "$1/.git" ] || exit 0
+git_() { git -c safe.directory='*' -C "$1" "${@:2}"; }
+if git_ "$1" cat-file -e "$2^{commit}" 2>/dev/null; then echo "$2"; exit 0; fi
+git_ "$1" rev-parse -q --verify 'HEAD^{commit}' || true
+"""
+
+
+def bundle_for(dest, sha, common):
+    """An open file holding what the VM's clone at `dest` lacks of `sha`, this
+    checkout's HEAD, as a git bundle; an empty one when it lacks nothing."""
+    r = run_in_vm(["bash", "-c", KNOWN_SCRIPT, "known", dest, sha], capture=True)
+    if r.returncode != 0:
+        raise VmError("linux: cannot tell what the VM's clone %s holds (exit %d): %s"
+                      % (dest, r.returncode, r.stderr.strip()[:300]))
+    known = r.stdout.strip()
+    data = tempfile.TemporaryFile()
+    if known == sha:
+        return data
+    # A commit only the clone has is no base for a bundle, so all of HEAD goes.
+    ours = known and subprocess.run(["git", "cat-file", "-e", known + "^{commit}"], cwd=REPO,
+                                    capture_output=True, stdin=subprocess.DEVNULL).returncode == 0
+    made = subprocess.run(["git", "bundle", "create", "-q", "-", "HEAD"] + (["^" + known] if ours else []),
+                          cwd=REPO, stdout=data, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL)
+    if made.returncode != 0:
+        raise VmError("linux: no mount of the `%s` VM covers %s, and git cannot bundle its commits: %s"
+                      % (VM, common, made.stderr.decode("utf-8", "replace").strip()))
+    print("linux: no mount of the VM covers %s, so its commits go as a git bundle: %.1f MiB%s"
+          % (common, data.seek(0, os.SEEK_END) / 2 ** 20, ", from %s on" % known[:9] if ours else ""))
+    data.seek(0)
+    return data
+
+
+def git_directory():
+    """The git directory that holds this checkout's commits, a worktree's
+    being its repository's."""
+    return host_git(["rev-parse", "--path-format=absolute", "--git-common-dir"])
+
+
+def has_clone(dest):
+    """Whether the VM holds a clone at `dest`. limactl's own failure exits 1,
+    as a false `test` does, and is told apart by what it prints."""
+    r = run_in_vm(["test", "-d", dest + "/.git"], capture=True)
+    if r.returncode not in (0, 1) or "level=fatal" in r.stderr:
+        raise VmError("linux: cannot tell whether the VM has a clone at %s (exit %d): %s"
+                      % (dest, r.returncode, r.stderr.strip()[:300]))
+    return r.returncode == 0
+
 
 def sync(record):
     """The VM's clone of this checkout, brought to its HEAD; its path.
     Every command that syncs (`sync`, `run-lane`, `lane`, `seed`) reaches the
     disk check here, before it does anything."""
     require_space()
-    common = host_git(["rev-parse", "--path-format=absolute", "--git-common-dir"])
+    common = git_directory()
     sha = host_git(["rev-parse", "HEAD"])
     if host_git(["status", "--porcelain", "--untracked-files=no"]):
         print("linux: warning: this checkout has uncommitted changes, which sync does not carry")
     dest = clone_dir()
-    r = run_in_vm(["bash", "-c", SYNC_SCRIPT, "sync", vm_path(record, common), sha, dest])
+    source = vm_path(record, common)
+    with open(os.devnull, "rb") if source else bundle_for(dest, sha, common) as given:
+        r = run_in_vm(["bash", "-c", SYNC_SCRIPT, "sync", source or "-", sha, dest], capture=True, stdin=given)
     if r.returncode != 0:
-        raise VmError("linux: sync failed (exit %d)" % r.returncode)
+        raise VmError("linux: sync of %s failed (exit %d): %s" % (common, r.returncode, (r.stdout + r.stderr).strip()))
+    print(r.stdout + r.stderr, end="")
     return dest
 
 
@@ -274,7 +351,7 @@ def command_remove_clone(record, name):
     """Removes `~/sawlang/NAME` in the VM, once `name` passed
     `clone_name_problem` and the directory holds a `.git`."""
     dest = "%s/sawlang/%s" % (vm_home(), name)
-    if run_in_vm(["test", "-d", dest + "/.git"], capture=True).returncode != 0:
+    if not has_clone(dest):
         print("linux: %s is not a clone (no %s/.git); nothing removed" % (dest, dest))
         return 1
     r = run_in_vm(["rm", "-rf", "--", dest])
@@ -322,12 +399,22 @@ def command_run_lane(record, args):
     target = ARCHES[arch]
     dest = sync(record)
     stages = [".venv/bin/python", "compiler/tools/build.py"] + (["--runtime", target] if target else [])
-    build = run_in_vm(stages, workdir=dest)
+    build = run_in_vm(stages, workdir=dest, capture=True)
+    print(build.stdout + build.stderr, end="")
     if build.returncode != 0:
-        print("linux: the stages do not build in the VM (exit %d)" % build.returncode)
+        why = "linux: the stages do not build in the VM (exit %d)" % build.returncode
+        print(why)
+        gate_report.record("%s\n%s" % (why, (build.stdout + build.stderr).strip()), arch)
         return build.returncode
-    lane = [".venv/bin/python", "compiler/tests/run/run_lane.py"] + (["--target", target] if target else [])
-    return run_in_vm(lane + names, workdir=dest).returncode
+    run_in_vm(["rm", "-f", LANE_FAILURES], workdir=dest)
+    lane = ["env", "%s=%s/%s" % (gate_report.VARIABLE, dest, LANE_FAILURES), ".venv/bin/python",
+            "compiler/tests/run/run_lane.py"] + (["--target", target] if target else [])
+    status = run_in_vm(lane + names, workdir=dest).returncode
+    if status != 0:
+        told = run_in_vm(["cat", LANE_FAILURES], workdir=dest, capture=True)
+        if not gate_report.record_all(told.stdout, arch):
+            gate_report.record("the run lane exits %d and records no failing case" % status, arch)
+    return status
 
 
 def command_seed(record, args):
@@ -378,28 +465,53 @@ def lane(argv):
     """The battery's `linux` lane: the run lane on every arch, or a SKIP that
     passes when the VM is known not to run (exit 3). Any other refusal,
     limactl failing to report Lima's state among them, fails with its reason.
-    Returns the number of failing arches, or the refusal's status."""
+    A clone made here for a checkout no mount covers is removed at the end: the
+    merge server's checkout has a new name each night, and the clones would
+    fill the VM's disk. Returns the number of failing arches, or the refusal's
+    status."""
     if argv:
         return usage()
     try:
         record = instance()
+        temporary = vm_path(record, git_directory()) is None and not has_clone(clone_dir())
     except VmError as e:
         if e.status == EXIT_NOT_RUNNING:
             print("linux: SKIPPED, not failed: %s" % e)
             return 0
         print(e)
+        gate_report.record(str(e))
         return e.status
     failed = 0
-    for arch in ARCHES:
-        print("--- linux run lane, %s" % arch)
-        try:
-            status = command_run_lane(record, ["--arch", arch])
-        except VmError as e:
-            print(e)
-            status = e.status
-        if status != 0:
+    try:
+        for arch in ARCHES:
+            print("--- linux run lane, %s" % arch)
+            try:
+                status = command_run_lane(record, ["--arch", arch])
+                if temporary:
+                    # Both arches' programs at once might not fit the VM's disk.
+                    run_in_vm(["bash", "-c", "rm -rf .build/run-lane*"], workdir=clone_dir())
+            except VmError as e:
+                print(e)
+                gate_report.record(str(e), arch)
+                status = e.status
+            if status != 0:
+                failed += 1
+    finally:
+        if temporary and not removed(record):
             failed += 1
     return failed
+
+
+def removed(record):
+    """Whether this checkout's clone is gone from the VM, removed here."""
+    name = os.path.basename(REPO)
+    try:
+        return not has_clone(clone_dir()) or command_remove_clone(record, name) == 0
+    except VmError as e:
+        why = "linux: the clone %s is not removed from the VM: %s" % (name, e)
+        print(why)
+        gate_report.record(why)
+        return False
 
 
 def remove_clone(argv):

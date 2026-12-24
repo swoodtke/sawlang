@@ -388,25 +388,8 @@ def _log_path(name):
 
 
 def _start(command, env, log):
-    """The one place a part's command becomes a process; its exit code. Its
-    output goes to `log` and is passed on from there as it comes: a pipe would
-    stay open, and hold the gate, as long as any process the command left
-    behind."""
-    with open(log, "ab") as out, open(log, "rb") as back:
-        back.seek(0, os.SEEK_END)
-        proc = subprocess.Popen([sys.executable] + command, cwd=REPO, env=env, stdout=out, stderr=subprocess.STDOUT)
-        try:
-            while True:
-                code = proc.poll()
-                shutil.copyfileobj(back, sys.stdout.buffer)
-                sys.stdout.buffer.flush()
-                if code is not None:
-                    return code
-                time.sleep(0.1)
-        except BaseException:
-            proc.kill()
-            proc.wait()
-            raise
+    """The one place a part's command becomes a process; its exit code."""
+    return gate_report.run_logged([sys.executable] + command, REPO, env, log)
 
 
 def run_part(commands, env, start):

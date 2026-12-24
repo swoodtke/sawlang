@@ -1,27 +1,34 @@
-"""The failures a gate part records, and the text the gate reprints last.
+"""The failures a part of a run records, and the text the run reprints last.
 
 The merge server shows only the end of a run's output, so a part that fails
 early would lose its reason under the parts after it. Each runner hands its
-failures to `record`; `tools/patch_gate.py` prints `reprint`'s text just before
-its summary, bounded so that every failed part keeps a share (SL-742).
+failures to `record`; `tools/patch_gate.py` for its parts, and
+`tools/battery_stage.py` for the battery's stages, print `reprint`'s text just
+before the summary, bounded so that every failed part keeps a share (SL-742).
 
 ENTRY POINTS:
   record
+  record_all
   line
+  run_logged
   reprint
 """
 import json
 import os
 import re
+import shutil
 import signal
+import subprocess
+import sys
+import time
 
 VARIABLE = "SAW_GATE_FAILURES"
 # Taken out of the environment on import, so a runner that this process starts
 # never writes a failure it provokes on purpose into this part's record.
 _RECORD = os.environ.pop(VARIABLE, None)
 
-# Bytes. The server keeps the last 4,000, which hold the gate's summary, its
-# time line and the lock's release line after this text.
+# Bytes. The server keeps the last 4,000, which hold the summary, the lines
+# beside it and the lock's release line after this text.
 ROOM = 3000
 # The least room a failure is worth printing in: its name and a word of why.
 ITEM_ROOM = 120
@@ -34,12 +41,21 @@ GAP = "  ..."
 
 
 def record(text, group=None):
-    """One failure of the running gate part: the failing test's name first,
-    then its reason. `group` is the step it belongs to, for a part with steps.
-    Outside a gate run this does nothing."""
+    """One failure of the running part: the failing test's name first, then
+    its reason. `group` is the step it belongs to, for a part with steps.
+    Outside a gate or battery run this does nothing."""
     if _RECORD:
         with open(_RECORD, "a", encoding="utf-8") as fh:
             fh.write(line(text, group))
+
+
+def record_all(lines, group):
+    """The failures a runner on another machine recorded, `lines` being its
+    record file's text, as `group`'s; how many there were."""
+    items = _parsed(lines)
+    for _, text in items:
+        record(text, group)
+    return len(items)
 
 
 def line(text, group=None):
@@ -47,17 +63,44 @@ def line(text, group=None):
     return json.dumps([group, text]) + "\n"
 
 
-def reprint(failed, room=ROOM):
+def run_logged(argv, cwd, env, log, signalled=lambda: None):
+    """`argv`'s exit code, its output appended to `log` and passed on from
+    there as it comes: a pipe would stay open, and hold the caller, as long as
+    any process the command left behind. A caller that handles signals names
+    the one it got in `signalled`, and the command gets it once."""
+    with open(log, "ab") as out, open(log, "rb") as back:
+        back.seek(0, os.SEEK_END)
+        proc = subprocess.Popen(argv, cwd=cwd, env=env, stdout=out, stderr=subprocess.STDOUT)
+        told = False
+        try:
+            while True:
+                if signalled() is not None and not told:
+                    told = True
+                    proc.send_signal(signalled())
+                code = proc.poll()
+                shutil.copyfileobj(back, sys.stdout.buffer)
+                sys.stdout.buffer.flush()
+                if code is not None:
+                    return code
+                time.sleep(0.1)
+        except BaseException:
+            proc.kill()
+            proc.wait()
+            raise
+
+
+def reprint(failed, room=ROOM, run="gate"):
     """The text for `failed`, [(part name, exit status, record path, log path,
-    the log's name)], at most `room` bytes: per part a heading, then its
-    failures, or its output's last lines when it recorded none."""
+    the log's name)], at most `room` bytes: per part a heading, which `run`
+    opens, then its failures, or its output's last lines when it recorded
+    none."""
     if not failed:
         return ""
     heads, bodies = [], []
     for name, code, record_path, log_path, log_name in failed:
         items = _recorded(record_path)
         log = _read(log_path)
-        heads.append(_cut("gate: %s FAILED: %s; its output: %s" % (name, _ending(code, items, log), log_name),
+        heads.append(_cut("%s: %s FAILED: %s; its output: %s" % (run, name, _ending(code, items, log), log_name),
                           LINE_ROOM))
         bodies.append((items, log))
     room -= sum(_size(head) + 1 for head in heads)
@@ -196,10 +239,15 @@ def _size(text):
 
 
 def _recorded(path):
-    """[(group or None, text)] a part recorded; a line cut short by a kill is
-    left out, since the part's ending says it was killed."""
+    """[(group or None, text)] a part recorded."""
+    return _parsed(_read(path))
+
+
+def _parsed(lines):
+    """[(group or None, text)] in a record file's text; a line cut short by a
+    kill is left out, since the part's ending says it was killed."""
     items = []
-    for line in _read(path).split("\n"):
+    for line in lines.split("\n"):
         try:
             group, text = json.loads(line)
         except ValueError:

@@ -399,7 +399,9 @@ func main() unsafe {
     print("standard error follows standard output: {}",
           shell_said("echo out; echo err >&2", move merged).replace("\n", " "))
     descriptors(program)
+    // own group: the child prints one line, waits for nothing and ends.
     print("a group of its own: {}", lead_said(program, LEADS_GROUP).starts_with("true"))
+    // own group: the child prints one line, waits for nothing and ends.
     print("a session of its own: {}", lead_said(program, LEADS_SESSION).equals("true true"))
     print("neither: {}", lead_said(program, 0).starts_with("true"))
     refusals()

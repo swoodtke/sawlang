@@ -49,7 +49,21 @@ fi
 #
 # `slow` stages are the ones --quick drops: minutes each. A `manual` stage runs
 # only when it is named: it is long and gates nothing, so a full battery leaves
-# it out.
+# it out. A command of several, joined by ` && `, stops at the first that fails.
+#
+# The freestanding suite needs QEMU, ld.lld and a clang for the target, which are
+# host prerequisites. Known absent, it SKIPS and passes; present but unable to
+# answer, it FAILS. That decision is the runner's, pinned first by
+# tools/test_freestanding_runner.py against stub tools, which needs neither.
+#
+# The Linux lanes run in the sawlang-linux Lima VM through tools/linux.py, which
+# never starts it (only the user can, from outside a sandboxed session). So the
+# lane is opt-in by the VM's state: down (or no Lima installed), it SKIPS with
+# linux.py's reason and passes; up, both arches must pass against the macOS run
+# lane's expectations. A limactl that cannot report the state FAILS the lane:
+# the skip stands for a VM known not to run, never for one nobody could see.
+# That decision is `tools/linux.py lane`'s, pinned first by tools/test_linux.py
+# against stub limactls, which needs no VM.
 STAGES=(
     "compiler|no|the self-hosted compiler: unit programs, golden fixtures, the subset checker, the grammar lint|$PY compiler/tests/run.py"
     "fixpoint|no|Stage 2 (sawc built by sawc) agrees with Stage 1 on every lane's invocations, and Stage 3 = Stage 2|env SAW_FIXPOINT_FULL=1 $PY compiler/tests/fixpoint/fixpoint_lane.py"
@@ -63,11 +77,11 @@ STAGES=(
     "floatvectors|no|the Float<->text vectors against CPython's own conversions|$PY tools/sawfloat.py verify --rule"
     "abidoc|no|runtime/ABI.md describes exactly the frozen seam set|$PY tools/test_runtime_abi_doc.py"
     "blade|no|sawc builds Blade and Blade builds itself, then blade test passes in blade/ and each libs/ package, and blade new + blade run work|$PY tools/blade_lane.py"
-    "freestanding|no|sawc's freestanding objects linked and run under QEMU (tests/freestanding); skips when QEMU, ld.lld or a target clang is absent|__FREESTANDING__"
+    "freestanding|no|sawc's freestanding objects linked and run under QEMU (tests/freestanding); skips when QEMU, ld.lld or a target clang is absent|$PY tools/test_freestanding_runner.py && $PY tools/freestanding_runner.py"
     "fuzz|no|random programs against their generators' judges, at a fresh seed that the summary line names; a failure prints the command that repeats it|$PY compiler/tests/fuzz/fuzz_lane.py --nightly"
     "gmgate|yes|ownership + concurrency oracles, built by sawc, under Guard Malloc (macOS)|$PY tools/gmgate.py"
     "bench|manual|the warehouse benchmark: each implementation built and checked against EXPECTED.txt, then timed; a report that gates nothing|$PY benchmarks/run.py --rounds 3"
-    "linux|yes|the run lane on Linux aarch64 and x86_64 (Rosetta) in the sawlang-linux VM; skips when it is down|__LINUX__"
+    "linux|yes|the run lane on Linux aarch64 and x86_64 (Rosetta) in the sawlang-linux VM; skips when it is down|$PY tools/test_linux.py && $PY tools/linux.py lane"
 )
 
 usage() {
@@ -102,27 +116,11 @@ wanted() {
     return 1
 }
 
-# The Linux lanes run in the sawlang-linux Lima VM through tools/linux.py, which
-# never starts it (only the user can, from outside a sandboxed session). So the
-# lane is opt-in by the VM's state: down (or no Lima installed), it SKIPS with
-# linux.py's reason and passes; up, both arches must pass against the macOS run
-# lane's expectations. A limactl that cannot report the state FAILS the lane:
-# the skip stands for a VM known not to run, never for one nobody could see.
-# That decision is `tools/linux.py lane`'s, pinned first by tools/test_linux.py
-# against stub limactls, which needs no VM.
-run_linux() {
-    "$PY" tools/test_linux.py || return 1
-    "$PY" tools/linux.py lane
-}
-
-# The freestanding suite needs QEMU, ld.lld and a clang for the target, which
-# are host prerequisites. Known absent, it SKIPS and passes; present but unable
-# to answer, it FAILS. That decision is the runner's, pinned first by
-# tools/test_freestanding_runner.py against stub tools, which needs neither.
-run_freestanding() {
-    "$PY" tools/test_freestanding_runner.py || return 1
-    "$PY" tools/freestanding_runner.py
-}
+# Each stage's output, kept so that what failed can be printed again at the end:
+# the merge server shows only that much of a log. A battery that a test starts
+# inside a stage of another one names a directory of its own.
+LOGS="${SAW_BATTERY_LOGS:-$REPO/.build/battery}"
+unset SAW_BATTERY_LOGS
 
 # Every stage shares one sawc cache of this run's own, never the user's: its
 # first compile makes std's front-end image and the rest load it. A directory
@@ -145,9 +143,13 @@ fi
 # stages: a battery that one of them starts holds no lock to hand over.
 LOCK_PID="${SAW_BATTERY_LOCK_PID:-}"
 unset SAW_BATTERY_LOCK_PID
+report_failed() {
+    [ ${#FAILED[@]} -eq 0 ] || "$PY" tools/battery_stage.py failed "$LOGS" "${STATUSES[@]}"
+}
 give_way() {
     [ -n "$LOCK_PID" ] || return 0
     sh tools/suite_lock.sh hand-over --pid "$LOCK_PID" && return 0
+    report_failed
     echo "battery: the suite lock is not this run's any more, so no other stage runs"
     exit $(( ${#FAILED[@]} + 1 ))
 }
@@ -161,6 +163,7 @@ echo "battery: $REPO"
 echo "battery: python $PY"
 started=$(date +%s)
 FAILED=()
+STATUSES=()
 RAN=0
 SKIPPED=()
 
@@ -182,18 +185,13 @@ for entry in "${STAGES[@]}"; do
     echo "=============================================================="
     stage_start=$(date +%s)
     [ "$name" = "fuzz" ] && SEEDED="; fuzz seed $SAW_FUZZ_SEED"
-    if [ "$cmd" = "__LINUX__" ]; then
-        run_linux
-    elif [ "$cmd" = "__FREESTANDING__" ]; then
-        run_freestanding
-    else
-        $cmd
-    fi
+    "$PY" tools/battery_stage.py run "$LOGS" "$name" $cmd
     rc=$?
     stage_elapsed=$(( $(date +%s) - stage_start ))
     RAN=$((RAN + 1))
     if [ $rc -ne 0 ]; then
         FAILED+=("$name")
+        STATUSES+=("$name=$rc")
         echo "  ---> $name FAILED (rc=$rc, ${stage_elapsed}s)"
     else
         echo "  ---> $name ok (${stage_elapsed}s)"
@@ -210,6 +208,7 @@ if [ ${#FAILED[@]} -eq 0 ]; then
     echo "battery: $RAN stage(s) GREEN in ${elapsed}s$SEEDED"
     exit 0
 fi
+report_failed
 echo "battery: ${#FAILED[@]} of $RAN stage(s) FAILED in ${elapsed}s: ${FAILED[*]}$SEEDED"
 echo
 echo "Re-run one with its name: tools/battery.sh ${FAILED[0]}"

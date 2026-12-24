@@ -7,7 +7,7 @@ started behind (SL-603).
 A launch either stays in the runner's process group, which the TERM reaches
 directly, or starts a group of its own through `tools/child_groups.py`, whose
 handler ends it; `bypasses` fails on any tracked source that makes a group
-some other way. One case per runner: a driver runs the runner's own launch
+some other way, unless it is a test program that says why. One case per runner: a driver runs the runner's own launch
 code on a hanging child, the case TERMs the driver's group, and every process
 of the case must be gone within the grace. A child in a group of its own
 ignores TERM, so the KILL after the grace is on trial too, and each hanging
@@ -26,6 +26,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "tools"))
 import child_groups  # noqa: E402
 import gate_jobs  # noqa: E402
+import gate_report  # noqa: E402
 
 # Slack on top of a grace, for polling and process teardown.
 SLACK_SECONDS = 3.0
@@ -76,7 +77,7 @@ RUNNERS = {
 # The interpreter the battery is given: the battery itself runs, and its one
 # stage is the driver.
 BATTERY_PYTHON = """#!/bin/sh
-case "$1" in tools/run_battery.py) exec "%s" "$@" ;; esac
+case "$1" in tools/run_battery.py|tools/battery_stage.py) exec "%s" "$@" ;; esac
 exec "%s" "%s" --drive battery "%s" "%s"
 """
 HANDLER_LINE = "SIGTERM: ended its child process groups"
@@ -257,7 +258,7 @@ def run_case(runner):
         with open(python, "w") as fh:
             fh.write(BATTERY_PYTHON % (sys.executable, sys.executable, os.path.abspath(__file__), work, pidfile))
         os.chmod(python, 0o755)
-        env.update(SAW_PYTHON=python, SAW_SUITE_LOCK=lock)
+        env.update(SAW_PYTHON=python, SAW_SUITE_LOCK=lock, SAW_BATTERY_LOGS=os.path.join(work, "logs"))
         cmd = ["./build.sh", "battery", "gmgate"]
     steps_before = _step_results()
     with open(log_path, "w") as log:
@@ -294,32 +295,111 @@ def run_case(runner):
 
 
 # Each way a tracked source can put a child in a session or group of its own:
-# Python's, the C and Saw seams under them, and a shell's job control.
-NEW_GROUP = re.compile(r"start_new_session|setsid|preexec_fn|setpgid|setpgrp|process_group\s*="
-                       r"|POSIX_SPAWN_SET(PGROUP|SID)|\bset -[a-zA-Z]*m")
+# Python's, the C seams under them and the libc calls that make a session on
+# the way, a shell's job control, and the flags a Saw launch asks with
+# (runtime/ABI.md, `__saw_rt_proc_start`).
+NEW_GROUP = re.compile(r"start_new_session|setsid|preexec_fn|setpgid|setpgrp|setpgroup|process_group\s*="
+                       r"|POSIX_SPAWN_SET(PGROUP|SID)|login_tty|forkpty|\bpty\.(fork|spawn)\b|\bdaemon\("
+                       r"|\bset -[a-zA-Z]*m|\bset -o monitor|\bsetopt monitor|(?i:leads_?(group|session))")
 # Prose describes these mechanisms without using them.
 PROSE = (".md", ".txt", ".tsv", ".json")
+# The runtime makes a group only for a program whose launch asks for one.
+EXEMPT = {"tools/child_groups.py", "tools/test_child_groups.py", "runtime/shim.c", "runtime/common/proc.saw"}
+# A test program whose subject needs a group says at the place what ends that
+# group when its runner is stopped: `// own group: WHY`. A runner has no such
+# way out, since `child_groups.start` serves it.
+TEST_PROGRAM = re.compile(r"^(compiler/tests|tests)/.*\.(saw|c)$")
+REASON = re.compile(r"//\s*own group:\s*(\S.*)")
+# The name's declaration in Saw, which every use then has to spell again.
+DECLARATION = re.compile(r"^\s*(func setsid\(\)|static LEADS_(GROUP|SESSION): )[^{]*$")
+
+
+def sites(name, lines):
+    """[(line number, the line, why or None)] of each place in the tracked
+    source `name` that makes a group without `child_groups.start`. The reason
+    stands in the line's own comment or in the comment block right above it."""
+    found = []
+    program = TEST_PROGRAM.match(name)
+    block = []
+    for number, line in enumerate(lines, 1):
+        text = line.strip()
+        if NEW_GROUP.search(line) and not text.startswith("//") \
+                and not (name.endswith(".saw") and DECLARATION.match(line)):
+            said = [m for m in map(REASON.search, block + [text]) if m]
+            found.append((number, text, said[-1].group(1) if program and said else None))
+        block = block + [text] if text.startswith("//") else []
+    return found
 
 
 def bypasses():
-    """Tracked source that starts a child in a group of its own without
-    `child_groups.start`, which a TERM to its runner would leave behind."""
+    """([a place nobody explains], [one a test program explains]) over every
+    tracked source: a TERM to its runner would leave the first kind behind."""
     names = subprocess.run(["git", "ls-files", "-z"], cwd=REPO, capture_output=True,
                            text=True, check=True).stdout.split("\0")
-    # The runtime makes a group only for a program whose launch asks for one.
-    exempt = {"tools/child_groups.py", "tools/test_child_groups.py", "runtime/shim.c"}
-    found = []
+    unexplained, explained = [], []
     for name in names:
-        if not name or name in exempt or name.endswith(PROSE) or name.startswith(".sawtracker/"):
+        if not name or name in EXEMPT or name.endswith(PROSE) or name.startswith(".sawtracker/"):
             continue
         path = os.path.join(REPO, name)
         if not os.path.isfile(path):
             continue
         with open(path, encoding="utf-8", errors="replace") as fh:
-            for number, line in enumerate(fh, 1):
-                if NEW_GROUP.search(line):
-                    found.append("%s:%d: %s" % (name, number, line.strip()))
-    return found
+            for number, line, why in sites(name, fh):
+                if why:
+                    explained.append("%s:%d: %s" % (name, number, why))
+                else:
+                    unexplained.append("%s:%d: %s" % (name, number, line))
+    return unexplained, explained
+
+
+WHY = "// own group: it has no child, and its alarm ends it"
+PROBE = "compiler/tests/run/probes/p.saw"
+# (a tracked file, its lines, whether the lane lets it through)
+RULE_CASES = (
+    (PROBE, ["assert(setsid() > 0)"], False),
+    (PROBE, [WHY, "assert(setsid() > 0)"], True),
+    (PROBE, ["assert(setsid() > 0)  " + WHY], True),
+    (PROBE, ["// It leads a session.", WHY, "// The rest of why.", "assert(setsid() > 0)"], True),
+    ("tests/corpus/p.c", [WHY, "setsid();"], True),
+    # The reason is for one place, and is more than the marker.
+    (PROBE, [WHY, "let a = setsid()", "let b = setsid()"], False),
+    (PROBE, [WHY, "", "let a = setsid()"], False),
+    (PROBE, ["// own group:", "let a = setsid()"], False),
+    (PROBE, ["// it needs a session", "let a = setsid()"], False),
+    # Only a test program can give one.
+    ("compiler/tests/run/run_lane.py", [WHY, "os.setsid()"], False),
+    ("compiler/tests/run/run_lane.py", ["os.setsid()  # own group: because"], False),
+    ("blade/src/main.saw", [WHY, "let a = setsid()"], False),
+    # A declaration starts nothing; what uses its name does.
+    (PROBE, ["    func setsid() safe -> Int32", "static LEADS_GROUP: Int = 2"], True),
+    (PROBE, ["func setsid() -> Int32 { other() }"], False),
+    (PROBE, ["static LEADS_GROUP: Int = 2", "setup.flags = LEADS_GROUP"], False),
+    (PROBE, ["let make = setsid"], False),
+    ("runtime/common/other.saw", ["flags: RequestFlag.LeadsSession"], False),
+    ("tools/x.py", ["subprocess.Popen(a, start_new_session=True)"], False),
+    ("tools/x.py", ["os.posix_spawn(a, b, c, setpgroup=0)"], False),
+    ("tools/x.py", ["pid, fd = pty.fork()"], False),
+    ("tools/x.py", ["ours, theirs = pty.openpty()"], True),
+    ("tools/x.sh", ["set -um"], False),
+    ("tools/x.sh", ["set -o monitor"], False),
+    ("tools/x.sh", ["set -eu"], True),
+    ("tools/x.sh", ["setopt monitor"], False),
+    ("tests/corpus/p.c", ["pid_t p = forkpty(&fd, 0, 0, 0);"], False),
+    ("tests/corpus/p.c", ["login_tty(fd);"], False),
+    ("tests/corpus/p.c", ["daemon(0, 0);"], False),
+    # A comment that names one of them makes nothing.
+    (PROBE, ["// setsid would fail here", "let a = 1"], True),
+)
+
+
+def rule_problems():
+    """What `sites` gets wrong in RULE_CASES: a rule that matches nothing
+    reports a clean tree exactly as a clean tree does."""
+    wrong = []
+    for name, lines, passes in RULE_CASES:
+        if all(why for _, _, why in sites(name, lines)) != passes:
+            wrong.append("the rule %s %r in %s" % ("refuses" if passes else "lets through", lines, name))
+    return wrong
 
 
 def main():
@@ -337,9 +417,14 @@ def main():
         print("child groups: unknown runner(s) %s; known: %s" % (", ".join(unknown), ", ".join(RUNNERS)))
         return 2
     failed = 0
-    for site in bypasses():
+    unexplained, explained = bypasses()
+    for problem in rule_problems() + ["a new process group outside child_groups.start: %s" % site
+                                      for site in unexplained]:
         failed += 1
-        print("child groups: FAIL: a new process group outside child_groups.start: %s" % site)
+        print("child groups: FAIL: %s" % problem)
+        gate_report.record(problem)
+    for site in explained:
+        print("child groups: a group of a test program's own: %s" % site)
     for runner in wanted:
         started = time.monotonic()
         problem, output = run_case(runner)
@@ -348,6 +433,7 @@ def main():
             failed += 1
             print("child groups: FAIL: %s: %s (%.0fs)" % (runner, problem, took))
             print("    " + output.strip().replace("\n", "\n    "))
+            gate_report.record("%s: %s\n%s" % (runner, problem, output.strip()))
         else:
             print("child groups: ok: %s (%.0fs)" % (runner, took))
     if failed:

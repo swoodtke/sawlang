@@ -433,7 +433,6 @@ tools/gmgate.py	refs.position	1	Stage 0 refuses `try! Thread.spawn` at parse (SL
 tools/signal_hook_shim.py	refs.count	1	Design 272 unit 3 / SL-228 review r3. Two of the pins have to PAUSE A REAL
 tools/signal_hook_shim.py	refs.position	2	Design 272 unit 3 / SL-228 review r3. Two of the pins have to PAUSE A REAL
 tools/sl350_ir_measure.py	refs.position	1	Read-only SL-350 LLVM-IR census, comparison, and structural proof utility.
-tools/test_linux.py	history	1	limactl first on a PATH that holds no real one; no VM is touched. The retired
 tools/test_toolchain.py	refs.count	1	because design 238 unit 6's negative tests read exactly those words: a
 tools/test_toolchain.py	refs.position	1	because design 238 unit 6's negative tests read exactly those words: a
 tools/toolchain.py	date	1	RESOLUTION ORDER (design 238 D-b, ruled Aug 19): explicit intent first, then

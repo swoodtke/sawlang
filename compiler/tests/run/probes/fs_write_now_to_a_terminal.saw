@@ -61,6 +61,7 @@ func main() {
 
 func terminal() unsafe {
     // This process leads a session with no terminal, so an open could give it one.
+    // own group: a TERM to the runner misses this process, which starts no child and which the alarm above ends.
     assert(setsid() > 0, "no session")
     let master = posix_openpt(READ_AND_WRITE | no_controlling_terminal())
     assert(master >= 0 && grantpt(master) == 0 && unlockpt(master) == 0, "no terminal")

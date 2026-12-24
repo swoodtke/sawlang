@@ -10,15 +10,22 @@ run: limactl absent, no `sawlang-linux` instance, or one that is stopped. A
 limactl that cannot report Lima's state (a sandbox that cannot read ~/.lima)
 leaves the VM's state unknown, so `status` exits 4 with limactl's own message
 and the lane fails on it. Each case runs `status` and `lane` with a stub
-limactl first on a PATH that holds no real one; no VM is touched. The retired
-`stage0` command is refused with the usage.
+limactl first on a PATH that holds no real one; no VM is touched. The commits'
+way into the VM and the lane's clone run for real, in a small repository of
+their own with a stub limactl that runs each command here. There is no `stage0`
+command: it is refused with the usage.
 """
+import json
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import gate_report  # noqa: E402
+
 REPO = os.path.dirname(HERE)
 LINUX = os.path.join(HERE, "linux.py")
 OUT = os.path.join(REPO, ".build", "test-linux")
@@ -162,9 +169,8 @@ def check_disk(failures):
         if any(call.startswith("[bash]") or call.startswith("[git]") for call in calls):
             failures.append("`%s` with 1 GiB free still syncs: %r" % (command[0], calls))
     code, said, calls = run_disk(["sync"], 5 * GIB, "enough")
-    # The stub has no mounts, so a sync that gets past the check stops at
-    # its mount lookup.
-    if "under the" in said or "no mount of the" not in said:
+    # The stub has no mounts, so a sync that gets past the check sends a bundle.
+    if "under the" in said or "[sync][-]" not in "".join(calls):
         failures.append("`sync` with 5 GiB free is refused for its disk or never goes on: %r %s"
                         % (calls, said.strip()[:300]))
     own = os.path.basename(REPO)
@@ -193,10 +199,200 @@ def check_disk(failures):
         failures.append("`remove-clone %s --self` exits %d, sends %r" % (own, code, calls))
 
 
+# A limactl whose VM is this machine with a home of its own: each command runs
+# here, in the directory it names, and STUB_MOUNTS is the VM's list of mounts.
+HERE_STUB = """#!/bin/sh
+if [ "$1" = list ]; then
+    printf '{"name":"sawlang-linux","status":"Running","config":{"mounts":%s}}\\n' "$STUB_MOUNTS"
+    exit 0
+fi
+if [ -e "$STUB_HOME/stopped" ]; then
+    echo 'level=fatal msg="instance is stopped"' >&2
+    exit 1
+fi
+cd "$3" 2>/dev/null || cd /
+while [ "$1" != "--" ]; do shift; done
+shift
+echo "$*" | head -1 >> "$STUB_LOG"
+HOME="$STUB_HOME"; export HOME
+case "$1" in
+    df) printf 'Avail\\n9999999999999\\n'; exit 0 ;;
+    du) exit 0 ;;
+esac
+exec "$@"
+"""
+UV_STUB = """#!/bin/sh
+mkdir -p .venv/bin && ln -s "%s" .venv/bin/python
+""" % sys.executable
+# The run lane of the small repository: it fails on x86_64, by the case below.
+LANE_FILES = {
+    "compiler/tools/build.py": """import os
+os.makedirs(".build", exist_ok=True)
+print("build: built")
+if os.path.exists(os.path.expanduser("~/stop")):
+    open(os.path.expanduser("~/stopped"), "w").close()
+""",
+    "compiler/tests/run/run_lane.py": """import json, os, sys
+print("outputs there: %s" % sorted(n for n in os.listdir(".build") if n.startswith("run-lane")))
+os.makedirs(".build/run-lane" + "-".join(sys.argv[1:]), exist_ok=True)
+if "--target" not in sys.argv:
+    print("run lane: ok"); sys.exit(0)
+with open(os.environ["SAW_GATE_FAILURES"], "a") as fh:
+    fh.write(json.dumps([None, "probes/late.saw -O2: exit 1"]) + "\\n")
+print("run lane: FAIL (1)"); sys.exit(1)
+""",
+}
+
+
+class SmallCheckout:
+    """A worktree of a small repository that holds linux.py, as the merge
+    server lays out a run, and the VM's home beside it."""
+
+    def __init__(self, root):
+        self.root = os.path.realpath(root)
+        self.repo = os.path.join(self.root, "server", "repo")
+        self.tree = os.path.join(self.root, "server", "worktrees", "SL-r1")
+        self.home = os.path.join(self.root, "home")
+        self.log = os.path.join(self.root, "calls.log")
+        self.record = os.path.join(self.root, "failures")
+        bin_dir = os.path.join(self.root, "bin")
+        files = {os.path.join(self.repo, name): text for name, text in LANE_FILES.items()}
+        files[os.path.join(self.repo, ".gitignore")] = ".venv/\n.build/\n__pycache__/\n"
+        files[os.path.join(bin_dir, "limactl")] = HERE_STUB
+        files[os.path.join(self.home, ".local", "bin", "uv")] = UV_STUB
+        for path, text in files.items():
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as fh:
+                fh.write(text)
+            os.chmod(path, 0o755)
+        os.makedirs(os.path.join(self.repo, "tools"))
+        for name in ("linux.py", "gate_report.py"):
+            shutil.copy(os.path.join(HERE, name), os.path.join(self.repo, "tools"))
+        self.path = bin_dir + os.pathsep + "/usr/bin" + os.pathsep + "/bin"
+        self.git(self.repo, "init", "-q")
+        self.git(self.repo, "add", ".")
+        self.git(self.repo, "commit", "-q", "-m", "one")
+        self.git(self.repo, "worktree", "add", "-q", "--detach", self.tree)
+
+    @property
+    def clone(self):
+        return os.path.join(self.home, "sawlang", "SL-r1")
+
+    def git(self, where, *args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t"] + list(args), cwd=where, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def commit(self, text):
+        """Another commit in the worktree; its id."""
+        with open(os.path.join(self.tree, "more"), "w") as fh:
+            fh.write(text)
+        self.git(self.tree, "add", "more")
+        self.git(self.tree, "commit", "-q", "-m", text)
+        return self.git(self.tree, "rev-parse", "HEAD")
+
+    def linux(self, *args, mounts=()):
+        """(exit, output, the calls the VM got) of the worktree's linux.py."""
+        for path in (self.log, self.record):
+            open(path, "w").close()
+        env = dict(os.environ, PATH=self.path, STUB_LOG=self.log, STUB_HOME=self.home, STUB_MOUNTS=json.dumps(mounts),
+                   SAW_GATE_FAILURES=self.record)
+        r = subprocess.run([sys.executable, os.path.join(self.tree, "tools", "linux.py")] + list(args), cwd=self.tree,
+                           env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+        return r.returncode, r.stdout + r.stderr, open(self.log).read()
+
+    def at(self):
+        return self.git(self.clone, "rev-parse", "HEAD") if os.path.isdir(self.clone) else None
+
+
+def check_uncovered(failures):
+    """A checkout whose git directory no mount covers reaches the VM as a
+    bundle of what the clone lacks, one that a mount covers is cloned through
+    it, and a git directory that neither way can serve fails by name."""
+    def check(cond, what, said):
+        if not cond:
+            failures.append("%s: %s" % (what, said.strip()[-600:]))
+
+    with tempfile.TemporaryDirectory() as root:
+        one = SmallCheckout(root)
+        common = os.path.join(one.repo, ".git")
+        first = one.git(one.tree, "rev-parse", "HEAD")
+        code, said, _ = one.linux("sync")
+        check(code == 0 and one.at() == first and "no mount of the VM covers %s, so" % common in said
+              and ", from " not in said,
+              "a first sync of an uncovered checkout, exit %d, at %s" % (code, one.at()), said)
+        code, said, _ = one.linux("sync")
+        check(code == 0 and "bundle" not in said, "a sync of a clone that lacks nothing, exit %d" % code, said)
+        second = one.commit("two")
+        code, said, _ = one.linux("sync")
+        check(code == 0 and one.at() == second and "MiB, from %s on" % first[:9] in said,
+              "a sync sends what the clone lacks, exit %d, at %s" % (code, one.at()), said)
+        one.git(one.tree, "checkout", "-q", "--detach", first)
+        code, said, _ = one.linux("sync")
+        check(code == 0 and one.at() == first,
+              "a sync back to an older commit, exit %d, at %s" % (code, one.at()), said)
+        one.git(one.clone, "commit", "-q", "--allow-empty", "-m", "the clone's own")
+        third = one.commit("three")
+        code, said, _ = one.linux("sync")
+        check(code == 0 and one.at() == third and ", from " not in said,
+              "a clone at a commit of its own gets all of HEAD, exit %d, at %s" % (code, one.at()), said)
+        check(not [n for n in os.listdir(os.path.join(one.clone, ".git")) if n.startswith("sync.")],
+              "a sync leaves its bundle in the clone", said)
+
+        # The lane keeps a clone that was there, and removes the one it makes.
+        os.makedirs(os.path.join(one.clone, ".build"), exist_ok=True)
+        with open(os.path.join(one.clone, ".build", "linux-lane.failures"), "w") as fh:
+            fh.write(gate_report.line("probes/old.saw -O0: an earlier run's"))
+        code, said, _ = one.linux("lane")
+        check(code == 1 and os.path.isdir(one.clone) and "SKIPPED" not in said,
+              "the lane with a clone there exits %d" % code, said)
+        check("probes/old.saw" not in open(one.record).read(),
+              "the lane records an earlier run's failures", open(one.record).read())
+        shutil.rmtree(one.clone)
+        code, said, _ = one.linux("lane")
+        recorded = open(one.record).read()
+        check(code == 1 and not os.path.exists(one.clone) and said.count("build: built") == 2
+              and "linux: removed %s" % one.clone in said and said.count("outputs there: []") == 2,
+              "the lane removes each arch's output and the clone it makes, exit %d" % code, said)
+        check(recorded == gate_report.line("probes/late.saw -O2: exit 1", "x86_64"),
+              "the lane records what the VM's run lane did: %r" % recorded, said)
+
+        # A VM that goes away in the lane leaves the clone, and the lane says so.
+        open(os.path.join(one.home, "stop"), "w").close()
+        code, said, _ = one.linux("lane")
+        check(code == 3 and os.path.isdir(one.clone) and all(
+            "linux: the clone SL-r1 is not removed from the VM: " in text for text in (said, open(one.record).read())),
+              "the lane in a VM that stops exits %d without a word of the clone it leaves" % code, said)
+        os.remove(os.path.join(one.home, "stop"))
+        os.remove(os.path.join(one.home, "stopped"))
+        shutil.rmtree(one.clone)
+
+        # Through a mount, as `limactl list` reports one.
+        mounts = [{"location": os.path.join(one.root, "server"), "mountPoint": os.path.join(one.root, "server")}]
+        code, said, calls = one.linux("lane", mounts=mounts)
+        check(code == 1 and "bundle" not in said and one.at() == third and "origin" in one.git(one.clone, "remote"),
+              "a covered checkout is cloned through its mount, and its clone stays, exit %d" % code, said)
+        shutil.rmtree(one.clone)
+        mounts[0]["mountPoint"] = os.path.join(one.root, "nowhere")
+        for command in ("sync", "lane"):
+            code, said, _ = one.linux(command, mounts=mounts)
+            check(code != 0 and common in said and "SKIPPED" not in said,
+                  "`%s` through a mount that is not there exits %d without naming the git directory"
+                  % (command, code), said)
+
+        # What git cannot read, neither way can send.
+        os.rename(os.path.join(common, "objects"), os.path.join(common, "gone"))
+        os.mkdir(os.path.join(common, "objects"))
+        for command in ("sync", "lane"):
+            code, said, _ = one.linux(command)
+            check(code != 0 and "linux: " in said and "SKIPPED" not in said and "Traceback" not in said,
+                  "`%s` of a git directory with no objects exits %d" % (command, code), said)
+
+
 def main():
     failures = []
     check_shell_input(failures)
     check_disk(failures)
+    check_uncovered(failures)
     for name, body, want_status, text, want_lane in CASES:
         status, said, lane, lane_said = run_case(name, body)
         if status != want_status or text not in said:
@@ -217,7 +413,9 @@ def main():
                         % (r.returncode, (r.stdout + r.stderr).strip()[:300]))
     for failure in failures:
         print(failure)
-    print("linux tool: %s: %d stub cases, `stage0` refused, `shell` carries its standard input, the disk checks"
+        gate_report.record(failure)
+    print("linux tool: %s: %d stub cases, `stage0` refused, `shell` carries its standard input, the disk checks, "
+          "a checkout no mount covers"
           % ("FAIL (%d)" % len(failures) if failures else "ok", len(CASES)))
     return 1 if failures else 0
 
