@@ -125,8 +125,8 @@ func rt_reactor_create(r_out: UnsafePointer<Int>) unsafe -> Int {
 }
 
 // Arm one-shot readiness on `fd` for read (w==0) or write (w!=0). `token` is the
-// parked task's park-word address, carried as kevent.udata; 0 (a registration
-// made outside any frame) is never latched.
+// address of the waiting task's event word, carried as kevent.udata; 0 (a
+// registration made outside any frame) is never latched.
 //
 // Returns 0 when armed, else the negated tag. With an empty event list kevent
 // reports a failed change as -1 and errno (EBADF for a closed fd, ENOMEM,
@@ -148,13 +148,11 @@ func rt_reactor_register(r: Int, fd: Int, w: Int, token: Int) unsafe -> Int {
 
 // Drop readiness interest on `fd` for read (w==0) or write (w!=0).
 //
-// A park loop that exits without its event firing (a cancellation or a
-// timeout) must disarm, because the kevent's `udata` points at the frame's
-// `__wake` word. While the task owns the fd, closing it drops the kevent too.
-// When the fd outlives the frame (the task returns its stream as its result),
-// the registration outlives it as well, and the frame box is freed at task
-// completion, so the next readiness event would write into freed memory
-// (DF-134a).
+// A wait that ends without its event (a cancellation or a timeout) disarms, so
+// the kevent does not stay behind on a descriptor that outlives the wait and end
+// a later one early. It cannot call back an event a thread in the poll below has
+// taken, and need not: the word a token names is never freed (runtime/ABI.md,
+// `__saw_rt_reactor_register`).
 //
 // Idempotent: EV_DELETE against an already-fired one-shot, a closed fd, or an
 // fd that was never armed returns ENOENT/EBADF, the "nothing is armed" state
@@ -218,11 +216,13 @@ func rt_reactor_poll(r: Int, timeout_ms: Int, count_out: UnsafePointer<Int>) uns
         }
         let ud = evs[i].udata
         if ud != 0 {
-            // The latch is a compare-and-swap from parked (-1) to ready (0).
+            // The latch is a compare-and-swap from awaited (-1) to ready (0).
             // The parking side stored -1 before it armed, so the swap finds
-            // it; a word that has moved on since (its park ended by a cancel
-            // or a deadline, and the task now sleeps or parks elsewhere) is
-            // left alone (SL-355).
+            // it. This thread may have been stopped since `kevent64` returned
+            // while another ended the wait, its task and the task's cell. The
+            // word is sound to write even so, since the executor never frees
+            // one (THE EVENT WORD RULE in std/taskgroup.saw, at
+            // `FREE_EVENT_WORDS`; the run probes `late_latch_*`). (SL-1422)
             let tokptr = ud as UnsafePointer<Atomic<Int>>
             let _ = tokptr[0].compare_exchange(-1, 0)
         }

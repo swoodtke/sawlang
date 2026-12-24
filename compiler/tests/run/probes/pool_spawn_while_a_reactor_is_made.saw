@@ -6,10 +6,13 @@
 // prints: sleeper woke
 // Both workers are idle over one sleeper, and each is held inside the making of
 // the reactor until the spawn is posted. The spawn cannot poke a reactor that
-// does not exist, so a worker has to look at the queue again once it has one.
+// does not exist, so a worker has to look at the queue again once it has one. The
+// sleeper goes on until both are there: a worker that started after its last
+// sleep would find nothing to wait for and make no reactor.
 import std.task.*
 
 static WORKERS: Int = 2
+static BOTH_THERE: Atomic<Bool>
 
 extern "C" {
     func probe_await_makers(threads: Int) safe
@@ -18,7 +21,7 @@ extern "C" {
 }
 
 func sleeper() -> String {
-    sleep(Duration.ms(20))
+    while not BOTH_THERE.load() { sleep(Duration.ms(20)) }
     "sleeper woke"
 }
 
@@ -31,6 +34,7 @@ func main() {
     var pool = try! TaskGroup(threads: WORKERS)
     let nap = pool.spawn(sleeper())
     probe_await_makers(WORKERS)
+    BOTH_THERE.store(true)
     let late = pool.spawn(spawned())
     probe_posted()
     print(late.join())

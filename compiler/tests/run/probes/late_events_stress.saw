@@ -1,0 +1,252 @@
+// probe: stated
+// about: waits on sockets, pipes, children and offloaded calls that end by their event, a deadline, a cancel and the end of their task, on pools of one to four threads and on two threads' own groups, while polls stop before they latch and latch old events again: no wait writes freed memory, no byte or status is lost, and no sleep is cut short, conformance rows K362 and K363 (SL-1422)
+// speeds: -O0 -O2
+// c helper: reactor_events_replayed.c
+// prints: 1 thread: bytes true, relayed true, dialled true, cancels true, calls true, children true, short sleeps 0
+// prints: 2 threads: bytes true, relayed true, dialled true, cancels true, calls true, children true, short sleeps 0
+// prints: 3 threads: bytes true, relayed true, dialled true, cancels true, calls true, children true, short sleeps 0
+// prints: 4 threads: bytes true, relayed true, dialled true, cancels true, calls true, children true, short sleeps 0
+// prints: two threads of their own: bytes true, relayed true, dialled true, cancels true, calls true, children true, short sleeps 0
+// prints: old events were latched again: true
+// leaks: none
+// The choices follow a fixed seed for each task; the stops, the old events and the
+// order of the tasks across threads do not.
+import std.duration.{Timed}
+import std.net.{IoErrorKind, TcpListener, TcpStream}
+import std.process.{Command}
+import std.task.{yield_now}
+import std.thread.{Thread}
+import std.time.{Instant}
+
+extern "C" {
+    func probe_replayed() safe -> Int
+    blocking func usleep(microseconds: UInt32) safe -> Int32
+}
+
+static MOST_THREADS: Int = 4
+static OWN_THREADS: Int = 2
+static STREAMS: Int = 3
+static WRITES: Int = 20
+static LARGEST_WRITE: UInt64 = 2000
+static RELAYS: Int = 2
+static LEGS: Int = 25
+static DIALS: Int = 4
+static VICTIMS: Int = 6
+static CALLS: Int = 4
+static CHILDREN: Int = 2
+static NAPS: Int = 15
+static LONGEST_US: UInt64 = 400
+static MOST_YIELDS: UInt64 = 8
+// A linear congruential generator over 64 bits, read from its top bits.
+static MULTIPLIER: UInt64 = 6_364_136_223_846_793_005
+static INCREMENT: UInt64 = 1_442_695_040_888_963_407
+static TOP_SHIFT: UInt64 = 33
+
+static SENT: Atomic<Int> = Atomic(0)
+static RECEIVED: Atomic<Int> = Atomic(0)
+static RELAYED: Atomic<Int> = Atomic(0)
+static DIALLED: Atomic<Int> = Atomic(0)
+static STOPPED: Atomic<Int> = Atomic(0)
+static CALLED: Atomic<Int> = Atomic(0)
+static STATUSES: Atomic<Int> = Atomic(0)
+static CUT_SHORT: Atomic<Int> = Atomic(0)
+
+struct Dice { state: UInt64 }
+
+extension Dice {
+    init(seed: Int) -> Dice { Dice(state: UInt64.from(truncating: seed)) }
+
+    func roll(&var self, below: UInt64) -> UInt64 {
+        self.state = self.state &* MULTIPLIER &+ INCREMENT
+        (self.state >> TOP_SHIFT) % below
+    }
+
+    func moment(&var self) -> Duration { Duration.us(self.roll(LONGEST_US)) }
+}
+
+func pauses(count: UInt64) {
+    for i in 0..Int.from(truncating: count) { yield_now() }
+}
+
+func writes(stream: TcpStream, seed: Int) {
+    var dice = Dice(seed: seed)
+    for i in 0..WRITES {
+        let text = try! "s".repeat(count: 1 + Int.from(truncating: dice.roll(LARGEST_WRITE)))
+        let _ = SENT.fetch_add(text.len())
+        try! stream.write(text)
+        if dice.roll(2) == 0 { sleep(dice.moment()) } else { pauses(dice.roll(MOST_YIELDS)) }
+    }
+}
+
+// Every other wait has a deadline, which many of them reach.
+func reads(stream: TcpStream, seed: Int) {
+    var dice = Dice(seed: seed)
+    while {
+        match try! stream.read(timeout: dice.moment()) {
+            case Value(bytes) -> {
+                if bytes.is_empty() { return }
+                let _ = RECEIVED.fetch_add(bytes.len())
+            },
+            case TimedOut -> {
+                let bytes = try! stream.read()
+                if bytes.is_empty() { return }
+                let _ = RECEIVED.fetch_add(bytes.len())
+            }
+        }
+    }
+}
+
+// One task's one wait on a descriptor that outlives it.
+func reads_one_leg(stream: TcpStream, patience: Duration) -> TcpStream {
+    match stream.read(timeout: patience) {
+        case Ok(Value(bytes)) -> { let _ = RELAYED.fetch_add(bytes.len()) },
+        case Ok(TimedOut) -> {},
+        case Err(e) if e.kind() == IoErrorKind.Interrupted -> {},
+        case Err(e) -> panic("{}", e)
+    }
+    move stream
+}
+
+// Hands one descriptor from task to task, each ending by its byte, its deadline
+// or a cancel, while its bytes come.
+func relays(seed: Int) {
+    var dice = Dice(seed: seed)
+    let (here, there) = try! TcpStream.pair()
+    var baton: TcpStream? = move there
+    for leg in 0..LEGS {
+        let group = TaskGroup()
+        let reader = group.spawn(reads_one_leg(move baton!, dice.moment()))
+        pauses(dice.roll(MOST_YIELDS))
+        try! here.write("x")
+        if dice.roll(3) == 0 { reader.cancel() }
+        baton = reader.join()
+    }
+    let _ = move here
+    let last = move baton!
+    while let bytes = try? last.read() {
+        if bytes.is_empty() { return }
+        let _ = RELAYED.fetch_add(bytes.len())
+    }
+}
+
+func answers(listener: TcpListener) {
+    var taken = 0
+    while taken < DIALS {
+        match try! listener.accept(timeout: Duration.us(LONGEST_US)) {
+            case Value(stream) -> {
+                try! stream.write("hello")
+                taken += 1
+            },
+            case TimedOut -> {}
+        }
+    }
+}
+
+func dials(port: Int) {
+    for i in 0..DIALS {
+        let stream = try! TcpStream.connect("127.0.0.1", port)
+        var got = 0
+        while got < 5 { got += (try! stream.read()).len() }
+        let _ = DIALLED.fetch_add(1)
+    }
+}
+
+// Waits for bytes that never come, until it is cancelled.
+func waits_for_nothing(stream: TcpStream) {
+    match stream.read() {
+        case Ok(_) -> panic("bytes nobody sent"),
+        case Err(e) if e.kind() == IoErrorKind.Interrupted -> { let _ = STOPPED.fetch_add(1) },
+        case Err(e) -> panic("{}", e)
+    }
+}
+
+func offloads(seed: Int) {
+    var dice = Dice(seed: seed)
+    let _ = usleep(UInt32.from(truncating: dice.roll(LONGEST_US)))
+    let _ = CALLED.fetch_add(1)
+}
+
+func runs_a_child() {
+    var command = Command(program: "echo")
+    try! command.arg("done")
+    let output = try! command.output()
+    if output.status.success() && output.stdout == "done\n" { let _ = STATUSES.fetch_add(1) }
+}
+
+func naps(seed: Int) {
+    var dice = Dice(seed: seed)
+    for i in 0..NAPS {
+        let nap = dice.moment()
+        let began = Instant.now()
+        sleep(nap)
+        if began.elapsed() < nap { let _ = CUT_SHORT.fetch_add(1) }
+    }
+}
+
+// Spawns one of everything into `group`, and ends once all of it has.
+func fills(group: &TaskGroup, seed: Int) {
+    var held = Vector<TcpStream>()
+    var victims = Vector<Task<Void>>()
+    for i in 0..STREAMS {
+        let (here, there) = try! TcpStream.pair()
+        group.spawn(reads(move there, seed + i))
+        group.spawn(writes(move here, seed + 10 + i))
+    }
+    for i in 0..RELAYS { group.spawn(relays(seed + 20 + i)) }
+    let listener = try! TcpListener.listen(port: 0)
+    let port = try! listener.local_port()
+    group.spawn(answers(move listener))
+    group.spawn(dials(port))
+    for i in 0..VICTIMS {
+        let (here, there) = try! TcpStream.pair()
+        try! held.push(move here)
+        try! victims.push(group.spawn(waits_for_nothing(move there)))
+    }
+    for i in 0..CALLS { group.spawn(offloads(seed + 30 + i)) }
+    for i in 0..CHILDREN { group.spawn(runs_a_child()) }
+    group.spawn(naps(seed + 40))
+    var dice = Dice(seed: seed + 50)
+    while let victim = victims.pop() {
+        sleep(dice.moment())
+        victim.cancel()
+        victim.join()
+    }
+    group.join()
+}
+
+func on_its_own(seed: Int) {
+    let group = TaskGroup()
+    fills(&group, seed)
+}
+
+// The body of a thread that runs its own tasks.
+func runs_its_own(seed: Int) {
+    let group = TaskGroup()
+    group.spawn(on_its_own(seed)).join()
+}
+
+func tell(name: String, times: Int) {
+    let bytes = RECEIVED.swap(0) == SENT.swap(0)
+    let relayed = RELAYED.swap(0) == times * RELAYS * LEGS
+    let dialled = DIALLED.swap(0) == times * DIALS
+    let cancels = STOPPED.swap(0) == times * VICTIMS
+    let calls = CALLED.swap(0) == times * CALLS
+    let children = STATUSES.swap(0) == times * CHILDREN
+    print("{name}: bytes {bytes}, relayed {relayed}, dialled {dialled}, cancels {cancels}, calls {calls}, children {children}, short sleeps {CUT_SHORT.swap(0)}")
+}
+
+func main() {
+    for threads in 1..=MOST_THREADS {
+        let group = try! TaskGroup(threads: threads)
+        fills(&group, 1000 * threads)
+        tell(if threads == 1 { "1 thread" } else { "{threads} threads" }, 1)
+    }
+    var others = Vector<Thread<Void>>()
+    for i in 0..OWN_THREADS { try! others.push(try! Thread.spawn { [i] in runs_its_own(10_000 * (i + 1)) }) }
+    while let other = others.pop() {
+        var ended = move other
+        ended.join()
+    }
+    tell("two threads of their own", OWN_THREADS)
+    print("old events were latched again: {probe_replayed() > 0}")
+}

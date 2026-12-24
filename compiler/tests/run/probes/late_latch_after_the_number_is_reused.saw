@@ -1,0 +1,14 @@
+// probe: stated
+// about: a task whose descriptor has the number of one an ended task closed, and whose event word was that task's, is woken early by its late event, waits again and gets its byte, conformance row K363 (SL-1422)
+// speeds: -O0 -O2
+// c helper: reactor_event_held.c
+// prints: a new task woken early, armed again, its byte left unread: false
+import std.thread.{Thread}
+import late_latch_rows.*
+
+func main() {
+    var taker = try! Thread.spawn { takes() }
+    waits_with_what_it_left()
+    ends()
+    taker.join()
+}

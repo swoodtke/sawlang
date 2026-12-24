@@ -88,13 +88,13 @@ extern "C" {
 //   1    a timer, whose deadline is the context's `deadline` word
 //   -1   a descriptor's readiness, armed through `__saw_exec_io_register`,
 //        and bounded by the context's `deadline` when that is nonzero; the
-//        reactor's poll latches the word from -1 to 0 when the descriptor is
-//        ready, so a latched park reads as a ready one
+//        reactor's poll latches the task's event word, never this one, and a
+//        latched park reads as a ready one (`park_word`)
 //   3    unset: nothing recorded since the last resume
 //
-// The compiler's park lowering writes the first three as constants and the
-// runtime's reactors latch -1, so those values are fixed. Any other word on
-// the null address names no park, and a frame that records one is refused.
+// The compiler's park lowering writes the first three as constants, so those
+// values are fixed. Any other word on the null address names no park, and a frame
+// that records one is refused.
 // That refusal checks those bits alone: every other word is read as an
 // address, so a stray aligned non-null value is taken for a park on memory,
 // not caught. Only std and the compiler's lowering write a park word, so no
@@ -393,13 +393,127 @@ public enum TaskProvenance {
     case Group
 }
 
+// What `TaskContext.park` addresses in every context a frame is resumed with: the
+// park word a frame records, and beside it the address of the event word its
+// descriptor waits are armed with, 0 until the first (`arm_event_word`). The
+// compiler's lowering is handed the park word's address alone, so `word` stays
+// the first field.
+struct ParkWords {
+    word: Int
+    event: Int
+}
+
+// The one word of a task's that the reactor writes, and a link in the list of the
+// free ones (`FREE_EVENT_WORDS`).
+struct EventWord {
+    // `EVENT_AWAITED` from a wait's arm until the poll that takes its event, which
+    // swaps it for 0, the one write a runtime makes (runtime/ABI.md, "The IO
+    // reactor").
+    word: Int
+    next: Int
+}
+
+static EVENT_AWAITED: Int = -1
+
+// THE EVENT WORD RULE: a block that has been an event word is one for good. A
+// registration's token is the address of one. A thread that has taken an event
+// from the kernel may be stopped before it latches it, for any length of time,
+// while another ends the wait, then the task, and frees its cell; and a
+// registration may stay armed on a descriptor that outlives its task. So the
+// reactor is never given an address that can be freed: not a cell's, which
+// `free_cell` frees, nor one on a drive's stack. A task takes an event word at
+// its first descriptor wait and gives it back when it ends, so there are never
+// more of them than tasks that held one at one time.
+//
+// A word in use again may still be latched for a wait it served before. That ends
+// its present wait early, which every wait on a descriptor allows for (`io_wait`
+// in std.task). The run probes `late_latch_*` and `late_events_stress` hold both
+// (SL-1422).
+//
+// ENTRY POINTS:
+//   take_event_word
+//   release_event_word
+static FREE_EVENT_WORDS: Atomic<Int> = Atomic(0)
+
+// Held by the one thread that is taking a word off the free list. Were there two,
+// the word one has read the link of could be taken by the other, given back, and
+// be the head again with another link. Giving back needs no turn.
+static EVENT_WORD_TAKER: Atomic<Int> = Atomic(0)
+
+// The word an offload's registration carries, which no poll finds awaited: only
+// the call's end makes that park ready, and what the park needs of the reactor is
+// that the poll returns.
+static NO_EVENT_AWAITED: Atomic<Int> = Atomic(0)
+
+// Makes the event word of the task or drive whose park words are at `park` await
+// an event, taking one if it has none, and answers its address.
+func arm_event_word(park: UnsafePointer<ParkWords>) unsafe -> Int {
+    if park[0].event == 0 {
+        park[0].event = take_event_word()
+    }
+    store_word(park[0].event as UnsafePointer<Int>, EVENT_AWAITED)
+    park[0].event
+}
+
+// An event word no task holds, from the free list or a fresh one.
+func take_event_word() unsafe -> Int {
+    var tries = 0
+    while EVENT_WORD_TAKER.compare_exchange(0, 1).is_err() {
+        tries = tries + 1
+        if tries >= WALK_SPINS {
+            __saw_rt_sleep_ns(WALK_NAP_NANOS)
+            tries = 0
+        }
+    }
+    var at = FREE_EVENT_WORDS.load()
+    while at != 0 {
+        match FREE_EVENT_WORDS.compare_exchange(at, (at as UnsafePointer<EventWord>)[0].next) {
+            case Ok(_) -> break,
+            case Err(found) -> { at = found }
+        }
+    }
+    EVENT_WORD_TAKER.store(0)
+    if at != 0 {
+        return at
+    }
+    let raw = exec_alloc(sizeof<EventWord>(), alignof<EventWord>(), "a wait for a descriptor")
+    (raw as UnsafePointer<EventWord>)[0] = EventWord(word: 0, next: 0)
+    raw as Int
+}
+
+// Gives back the event word of the task or drive whose park words are at `park`,
+// which has ended, if it ever took one. It waits for nothing, since a task ends
+// with its run queue's lock held.
+//
+// ENTRY POINTS:
+//   GroupCore.complete
+//   drive_frame
+func release_event_word(park: UnsafePointer<ParkWords>) unsafe {
+    let word = park[0].event
+    if word == 0 {
+        return
+    }
+    park[0].event = 0
+    var given = false
+    while not given {
+        let head = FREE_EVENT_WORDS.load()
+        (word as UnsafePointer<EventWord>)[0].next = head
+        given = FREE_EVENT_WORDS.compare_exchange(head, word).is_ok()
+    }
+}
+
+// Whether a poll latched the descriptor park whose words are at `park`.
+func event_latched(park: UnsafePointer<ParkWords>) unsafe -> Bool {
+    park[0].event != 0 && load_word(park[0].event as UnsafePointer<Int>) != EVENT_AWAITED
+}
+
 // A spawned task's cell: its context, park and cancel words, and the storage
 // its result is moved into when the frame finishes. One heap block holds the
 // cell and, at `result`, its result bytes, so every address the context hands
 // out is stable for the task's life (design 134).
 struct TaskCell {
     context: TaskContext
-    park: Int
+    park: ParkWords
     cancel: Bool
     // No handle will take the result: its handle detached, or was dropped
     // before the task finished.
@@ -1704,10 +1818,10 @@ func new_cell(descriptor: UnsafePointer<FrameDescriptor>, turn: UInt64) unsafe -
     let result = (raw as Int + header) as UnsafePointer<UInt8>
     let context = TaskContext(park: 0 as UnsafePointer<Int>, cancel: 0 as UnsafePointer<Bool>,
                               task: raw as Int, deadline: 0)
-    cell[0] = TaskCell(context: context, park: PARK_READY, cancel: false, unclaimed: false,
+    cell[0] = TaskCell(context: context, park: ParkWords(word: PARK_READY, event: 0), cancel: false, unclaimed: false,
                        holding: false, finished: 0, slept: 0, turn: turn, descriptor: descriptor, result: result,
                        bytes: bytes, align: align, holds: 0)
-    let park = (&var cell[0].park) as UnsafePointer<Int>
+    let park = (&var cell[0].park) as UnsafePointer<ParkWords> as UnsafePointer<Int>
     let cancel = (&var cell[0].cancel) as UnsafePointer<Bool>
     cell[0].context.park = park
     cell[0].context.cancel = cancel
@@ -1723,6 +1837,8 @@ func drop_held_result(cell: UnsafePointer<TaskCell>) unsafe {
     }
 }
 
+// Frees a cell at once, whatever the reactor is doing: no registration and no
+// event ever carried its address (THE EVENT WORD RULE, at `FREE_EVENT_WORDS`).
 func free_cell(cell: UnsafePointer<TaskCell>) unsafe {
     drop_held_result(cell)
     let bytes = cell[0].bytes
@@ -1979,6 +2095,7 @@ extension GroupCore {
                                           descriptor[0].align)
             }
         }
+        release_event_word((&var cell[0].park) as UnsafePointer<ParkWords>)
         borrow var self.slots[slot].frame = None
         // Ahead of `done`, which the deadlock walk reads first: a walk that finds
         // the slot done finds the word set when it reads the driving join's park
@@ -2103,11 +2220,14 @@ func park_wakes(cx: UnsafePointer<TaskContext>) unsafe -> Bool {
     reason == ParkReason.Timer && monotonic_now() >= cx[0].deadline
 }
 
-// The park word recorded through `cx`, read atomically: the reactor's poll
-// latches a descriptor park from whichever thread polls, a pool worker's
-// among them.
+// The park word recorded through `cx`, or `PARK_READY` for a descriptor park that
+// the reactor's poll has latched, from whichever thread polled.
 func park_word(cx: UnsafePointer<TaskContext>) unsafe -> Int {
-    __saw_atomic_load_i64_seq_cst(cx[0].park)
+    let park = load_word(cx[0].park)
+    if park == PARK_FD && event_latched(cx[0].park as UnsafePointer<ParkWords>) {
+        return PARK_READY
+    }
+    park
 }
 
 func monotonic_now() -> UInt64 {
@@ -2291,7 +2411,8 @@ static RESUMES_PER_LOOK: Int = 64
 // program that never waits for one pays for the count alone.
 //
 // ENTRY POINTS:
-//   begin_turn (every resume: a sweep's, a drive's and a pool worker's)
+//   begin_turn (each resume of a sweep and of a pool worker; a drive's is not
+//   counted, so a driven frame alone never looks, and it keeps no other waiting)
 func look_at_reactor(record: UnsafePointer<ExecutorRecord>) unsafe {
     if record[0].turns - record[0].polled < RESUMES_PER_LOOK {
         return
@@ -2357,7 +2478,7 @@ func resume_slot(at: UnsafePointer<GroupCore>, slot: Int, record: UnsafePointer<
     }
     borrow var g[0].slots[slot].active = true
     borrow var g[0].slots[slot].runner = record as Int
-    cell[0].park = PARK_UNSET
+    cell[0].park.word = PARK_UNSET
     cell[0].turn = record[0].drives
     unlock_queue(at)
     let context = (&var cell[0].context) as UnsafePointer<TaskContext>
@@ -2378,7 +2499,7 @@ func resume_slot(at: UnsafePointer<GroupCore>, slot: Int, record: UnsafePointer<
     match poll {
         case Ready -> { retired = g[0].complete(slot) },
         case Pending -> {
-            let reason = park_reason(cell[0].park)
+            let reason = park_reason(cell[0].park.word)
             if reason == ParkReason.Unset {
                 // The section's writes are done, so the latch goes back first
                 // and the panic's dump names this task.
@@ -4257,7 +4378,7 @@ func worker_resume(at: UnsafePointer<GroupCore>, slot: Int, record: UnsafePointe
     if let frame = s.frame {
         borrow var g[0].slots[slot].active = true
         borrow var g[0].slots[slot].runner = record as Int
-        cell[0].park = PARK_UNSET
+        cell[0].park.word = PARK_UNSET
         let context = (&var cell[0].context) as UnsafePointer<TaskContext>
         let descriptor = cell[0].descriptor
         unlock_queue(at)
@@ -4294,7 +4415,7 @@ func worker_resume(at: UnsafePointer<GroupCore>, slot: Int, record: UnsafePointe
                 finished = true
             },
             case Pending -> {
-                let reason = park_reason(cell[0].park)
+                let reason = park_reason(cell[0].park.word)
                 if reason == ParkReason.Unset {
                     // As the cooperative resume does: the lock goes back
                     // first, so the panic's dump names this task.
@@ -4416,32 +4537,27 @@ public(package) func __saw_exec_timer_deadline(nanos: UInt64) -> UInt64 {
 /// Panics if the arm fails, naming the descriptor, the direction and the
 /// platform's error code.
 public(package) func __saw_exec_io_register(fd: Int, dir: Int, token: UnsafePointer<Int>) unsafe {
-    // The one arm funnel. The park value its park recorded is published
-    // through `token` again, atomically, before the arm, so every latch the
-    // reactor's poll makes, from any thread, lands after it and is never
-    // erased by it (SL-355). The value is the park's own: a descriptor park's
-    // `PARK_FD`, which the poll latches, or an offload's completion word, which
-    // it leaves alone, since only the C call's end makes that park ready.
+    // The one arm funnel. The reactor is handed the task's event word, never
+    // `token`, which is freed with the task (THE EVENT WORD RULE, at
+    // `FREE_EVENT_WORDS`). The word awaits its event before the arm, so every
+    // latch, from any thread, lands after that store and is never erased by it.
     //
     // A failed arm panics: no park has an error channel to send it down, and
     // there is nothing to recover, since the descriptor was closed under the
     // park or was never pollable. A silent failure would park the task
     // forever, which reads exactly like a lost wake.
     //
-    // `token` is a task's park word, which lives as long as the task; a park
-    // that ends without its event withdraws the registration before the task
-    // can end (`__saw_exec_io_unregister`).
-    //
     // ENTRY POINTS:
     //   coro_lower_park's descriptor park (`__saw_park_fd`, `__saw_park_fd_until`)
     //   coro_lower_park's offload park (`__saw_park_offload`)
-    let word = token as UnsafePointer<Atomic<Int>>
-    let recorded = __saw_atomic_load_i64_seq_cst(token)
-    word[0].store(recorded)
+    var word = NO_EVENT_AWAITED.pointer() as Int
+    if token[0] == PARK_FD {
+        word = arm_event_word(token as UnsafePointer<ParkWords>)
+    }
     if DESCRIPTORS_ARMED.load() == 0 {
         DESCRIPTORS_ARMED.store(1)
     }
-    let status = __saw_rt_reactor_register(host_reactor(), fd, dir, token as Int)
+    let status = __saw_rt_reactor_register(host_reactor(), fd, dir, word)
     if status != 0 {
         let direction = if dir != 0 { "write" } else { "read" }
         panic("reactor: arming fd {} for {} readiness failed (errno {})", fd, direction,
@@ -4450,10 +4566,11 @@ public(package) func __saw_exec_io_register(fd: Int, dir: Int, token: UnsafePoin
 }
 
 // Withdraws the registration a descriptor park armed for `fd` in direction
-// `dir`, from a park that ended without its event: a cancel or a deadline.
-// The reactor carries the task's park-word address, so a registration left
-// behind would latch a word the task no longer parks on, or one in a freed
-// cell. Withdrawing an already-fired or never-armed registration does
+// `dir`, from a park that ended without its event: a cancel or a deadline. One
+// left behind would take a place in the reactor and end another wait early. It
+// would harm nothing (THE EVENT WORD RULE, at `FREE_EVENT_WORDS`), and nothing
+// may rest on this call for that: an event a thread has already taken is past
+// withdrawing. Withdrawing an already-fired or never-armed registration does
 // nothing.
 public(package) func __saw_exec_io_unregister(fd: Int, dir: Int) unsafe {
     __saw_rt_reactor_unregister(host_reactor(), fd, dir)
@@ -4755,12 +4872,12 @@ public(package) func __saw_exec_drive_steps(descriptor: UnsafePointer<FrameDescr
 // and the site, rather than spin, which would mask a lost wake.
 func drive_frame(descriptor: UnsafePointer<FrameDescriptor>, frame: UnsafePointer<UInt8>,
                  site: &String) unsafe -> Int {
-    var park = PARK_UNSET
+    var park = ParkWords(word: PARK_UNSET, event: 0)
+    let words = (&var park) as UnsafePointer<ParkWords>
     var cancel = false
-    var context = TaskContext(park: (&var park) as UnsafePointer<Int>, cancel: (&var cancel) as UnsafePointer<Bool>,
+    var context = TaskContext(park: words as UnsafePointer<Int>, cancel: (&var cancel) as UnsafePointer<Bool>,
                               task: frame as Int, deadline: 0)
     let cx = (&var context) as UnsafePointer<TaskContext>
-    let word = cx[0].park
     let record = this_executor()
     var steps = 0
     var link = TurnLink(context: 0, outer: 0)
@@ -4775,10 +4892,11 @@ func drive_frame(descriptor: UnsafePointer<FrameDescriptor>, frame: UnsafePointe
         record[0].pool_task = outer_task
         end_turn(record, outer, link_at)
         if poll == Poll.Ready {
+            release_event_word(words)
             return steps
         }
         steps = steps + 1
-        let parked = word[0]
+        let parked = park_word(cx)
         let reason = park_reason(parked)
         if reason == ParkReason.Unset {
             panic("{}: the driven frame reported Pending without recording a park", site)
@@ -4795,7 +4913,7 @@ func drive_frame(descriptor: UnsafePointer<FrameDescriptor>, frame: UnsafePointe
             }
             sweep(0, -1, 0, cx as Int, order)
         }
-        word[0] = PARK_UNSET
+        words[0].word = PARK_UNSET
     }
     steps
 }

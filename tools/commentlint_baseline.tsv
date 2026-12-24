@@ -415,7 +415,6 @@ std/taskgroup.saw	refs.position	1	A drive point's loop (SL:coroutines §4, A4b a
 std/taskgroup.saw	refs.position	1	The executor halves the park lowerings call (SL:coroutines §3.1). Each park
 std/taskgroup.saw	refs.position	1	The executor's side of the hidden-allocation boundary (design 234): a spawn
 std/taskgroup.saw	refs.position	1	The pool (SL:coroutines A17a). One mutex-protected run queue, the group's
-std/taskgroup.saw	refs.position	1	erased by it (SL-355). The value is the park's own: a descriptor park's
 std/taskgroup.saw	refs.position	1	released (SL:coroutines §3.1). The outstanding-handle check sits between the
 std/taskgroup.saw	refs.position	1	that child has returned and its slot is released or reused (SL-863). A
 std/thread.saw	refs.position	1	(SL:coroutines §3.1): the coroutine lowering replaces each call with its

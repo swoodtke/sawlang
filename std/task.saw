@@ -83,7 +83,7 @@ public func cancelled() -> Bool {
 
 // How a descriptor wait ended (`io_wait`).
 public(package) enum IoWaitOutcome {
-    // The descriptor became ready.
+    // The descriptor became ready, or may have (`io_wait`).
     case Ready,
     // The wait's deadline passed first.
     case TimedOut,
@@ -97,9 +97,21 @@ public(package) enum IoWaitOutcome {
 // cancelled, and reports which. The raw layer std's descriptor-backed types
 // drive; it is not part of the public surface.
 //
-// A wait that ends without its descriptor withdraws the registration it
-// armed, before the task can end, since the reactor holds the address of the
-// task's park word.
+// `Ready` is a hint. The event of a wait that is over may be latched late, by a
+// thread that took it and was stopped, and then it ends whichever wait has the
+// word now (THE EVENT WORD RULE in std.taskgroup). So every caller tries its
+// operation again, and waits again if it must. The run probe
+// `late_events_stress` latches old events at random under them.
+//
+// ENTRY POINTS:
+//   park (std.net)
+//   SignalWatch.next
+//   File.read, File.write
+//   process_awaited_until, process_drained
+//   read_line, read_all (std.console)
+//
+// A wait that ends by its deadline or a cancel withdraws the registration it
+// armed.
 public(package) func io_wait(fd: Int, dir: Int, deadline: UInt64) -> IoWaitOutcome {
     if deadline == 0 {
         __saw_park_fd(fd, dir)

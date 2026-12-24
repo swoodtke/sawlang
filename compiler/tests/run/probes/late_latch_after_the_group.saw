@@ -1,0 +1,14 @@
+// probe: stated
+// about: a reactor's event that one thread has taken is latched after the task it was for and its group ended on another thread: the word it writes is not in the cell the group's end freed, conformance row K362 (SL-1422)
+// speeds: -O0 -O2
+// c helper: reactor_event_held.c
+// prints: ended with its group
+import std.thread.{Thread}
+import late_latch_rows.*
+
+func main() {
+    var taker = try! Thread.spawn { takes() }
+    ended_with_its_group()
+    ends()
+    taker.join()
+}

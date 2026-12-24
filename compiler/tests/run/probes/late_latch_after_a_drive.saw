@@ -1,0 +1,15 @@
+// probe: stated
+// about: a reactor's event that one thread has taken is latched after the driven frame it was for returned and its thread ended: the word it writes is not on that thread's stack, conformance row K362 (SL-1422)
+// speeds: -O0 -O2
+// c helper: reactor_event_held.c
+// prints: driven to its end
+// leaks: none
+import std.thread.{Thread}
+import late_latch_rows.*
+
+func main() {
+    var taker = try! Thread.spawn { takes() }
+    driven_and_returned()
+    ends()
+    taker.join()
+}

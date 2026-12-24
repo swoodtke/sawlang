@@ -58,7 +58,8 @@ PROBE_KINDS = ("stated", "panics")
 # one edge of its window, owned elements dropped on a decode's error path,
 # a derived body's fields dropped when a later one fails, an alias place a
 # comparison reads where it is, a slot a collection edit vacates, an element
-# a pattern that binds nothing looks at and may not free).
+# a pattern that binds nothing looks at and may not free, a word a poll writes
+# for an event it took before the task the event was for ended).
 PROBE_PATTERNS = (
     "thread_*.saw",
     "coro_*.saw",
@@ -96,6 +97,7 @@ PROBE_PATTERNS = (
     "heap_frame_*.saw",
     "format_site_*.saw",
     "presence_test_*.saw",
+    "late_*.saw",
 )
 INJECTOR = os.path.join(TESTS, "coro", "inject", "asan_inject.saw")
 BUILD_TIMEOUT = 600
@@ -132,11 +134,14 @@ def cases(names=None):
 
 
 def build_one(src, sanitize):
-    """sawc's -O0 build of `src`, sanitized or not: (linked, binary, what it
-    printed)."""
+    """sawc's -O0 build of `src`, sanitized or not, a probe's C helper linked in:
+    (linked, binary, what it printed)."""
     name = os.path.splitext(os.path.basename(src))[0]
     out = os.path.join(OUT, name + (".asan" if sanitize else ".plain"))
     flags = ["--sanitize", "address"] if sanitize else []
+    helper = run_lane.c_helper(run_lane.probe_header(src))
+    if helper is not None:
+        return run_lane.build_with_helper(src, "-O0", helper, out, flags)
     r = subprocess.run([build.SAWC, "build", "-O0", "--std-root", "std"] + flags + [rel(src), "-o", out],
                        cwd=REPO, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
     return r.returncode == 0, out, (r.stdout + r.stderr).strip()

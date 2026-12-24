@@ -1,0 +1,14 @@
+// probe: stated
+// about: a latch ends one wait, and the task's next waits for its own event and does not spin, conformance row K363 (SL-1422)
+// speeds: -O0 -O2
+// c helper: reactor_event_held.c
+// prints: 5 waits, 5 arms
+import std.thread.{Thread}
+import late_latch_rows.*
+
+func main() {
+    var taker = try! Thread.spawn { takes() }
+    armed_once_for_each_wait()
+    ends()
+    taker.join()
+}

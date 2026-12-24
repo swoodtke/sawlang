@@ -1,0 +1,14 @@
+// probe: stated
+// about: a task whose last event is latched late sleeps its whole time, conformance row K363 (SL-1422)
+// speeds: -O0 -O2
+// c helper: reactor_event_held.c
+// prints: its sleep cut short: false
+import std.thread.{Thread}
+import late_latch_rows.*
+
+func main() {
+    var taker = try! Thread.spawn { takes() }
+    waits_for_a_sleep()
+    ends()
+    taker.join()
+}

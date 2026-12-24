@@ -1,0 +1,14 @@
+// probe: stated
+// about: a task whose last event is latched late goes on waiting for its channel, conformance row K363 (SL-1422)
+// speeds: -O0 -O2
+// c helper: reactor_event_held.c
+// prints: still waits for its channel: true, and receives 5
+import std.thread.{Thread}
+import late_latch_rows.*
+
+func main() {
+    var taker = try! Thread.spawn { takes() }
+    waits_for_a_channel()
+    ends()
+    taker.join()
+}

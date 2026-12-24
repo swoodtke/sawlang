@@ -1,0 +1,15 @@
+// probe: stated
+// about: a reactor's event that one thread has taken is latched after the task it was for was cancelled on another thread, ended and was joined: the word it writes is not the freed cell's, conformance row K362 (SL-1422)
+// speeds: -O0 -O2
+// c helper: reactor_event_held.c
+// prints: cancelled and joined
+// leaks: none
+import std.thread.{Thread}
+import late_latch_rows.*
+
+func main() {
+    var taker = try! Thread.spawn { takes() }
+    ended_by_a_cancel()
+    ends()
+    taker.join()
+}

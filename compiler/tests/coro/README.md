@@ -445,20 +445,20 @@ arguments taken, ends the last block the rewrite leaves: it is the park.
 | offload | `bbB` gains `(*_C).deadline = const 0` and `_j = JOB` and ends in `_w = __saw_exec_offload_park(copy _j)`; a new block records `(*(*_C).park) = move _w` and the token and ends in `_p = __saw_exec_offload_pipe(copy _q)`, `_q = cast(copy _j as UnsafePointer<UInt8>)` (the job as the pointer it is); another ends in the arm `__saw_exec_io_register(move _p, const 0, move _t)`; another parks |
 
 A signal watch parks as a descriptor does. So in every reason the record
-dominates the arm, and an arm's token is the park word's address, which
-lives as long as the task. The executor functions each lowering calls are
+dominates the arm, and an arm's token is the park word's address, by which
+the executor finds the task's event word, the one it hands the reactor. The executor functions each lowering calls are
 `std.taskgroup`'s; mono reaches them from the park's call. A park this
 executor does not wait on yet panics, never returns early: an offload park
 panics naming the unit that brings its executor half (SL:coroutines A14b). A
 descriptor park's arm is the reactor's (A12a): it panics when the arm fails,
-and the reactor's poll latches the park word once the descriptor is ready. A
+and the reactor's poll latches the event word once the descriptor is ready. A
 channel park arms nothing: it is resumed once the readiness word it names is
 nonzero, which a send or a close on that channel sets (A13a). A thread park
 arms nothing either: it is resumed once the handshake word it names is
 negative, which the thread's exit sets before it lowers the live-thread
 count, and a cancel does not wake it (SL-782). An offload park arms its
-job's pipe, so the C call's end rouses the reactor's poll, but the poll's
-latch leaves its word alone: it is resumed once the job's C call has
+job's pipe, so the C call's end rouses the reactor's poll, and the poll
+latches nothing for it: it is resumed once the job's C call has
 returned, and a cancel does not wake it either (SL-807). A timer park,
 which arms nothing either, is resumed once its deadline passes, at a drive
 point (SL-645) and in the entry executor alike (the run lane's

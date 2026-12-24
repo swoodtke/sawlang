@@ -1,0 +1,14 @@
+// probe: stated
+// about: an event that another thread takes and latches while the task's own thread is still arming the descriptor wakes the task, conformance row K363 (SL-1422)
+// speeds: -O0 -O2
+// c helper: reactor_event_held.c
+// prints: latched before its arm returned, its byte left unread: false
+import std.thread.{Thread}
+import late_latch_rows.*
+
+func main() {
+    var taker = try! Thread.spawn { takes() }
+    latched_before_its_arm_returns()
+    ends()
+    taker.join()
+}

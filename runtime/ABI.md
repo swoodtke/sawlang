@@ -1138,8 +1138,8 @@ and the executor would spin through every timed wait.
 
 ### `__saw_rt_reactor_register(r: ptr, fd: word, write: word, token: word) -> word  (0/-tag)`
 Arm **one-shot** readiness interest on `fd` in `r` for read (`write==0`) or write
-(`write!=0`). `token` is carried as the event's user-data and is **the parked
-frame's `__wake`-word address** (design 91), the precise-routing contract, or
+(`write!=0`). `token` is carried as the event's user-data and is **the address of
+the waiting task's event word** (design 91), the precise-routing contract, or
 `0` for a registration made outside any frame (never latched). One-shot
 (`EV_ONESHOT`/`EPOLLONESHOT`) plus fd close drop the registration; epoll re-arms a
 known fd with `EPOLL_CTL_MOD` when the `EPOLL_CTL_ADD` fails with `EEXIST`.
@@ -1159,9 +1159,23 @@ failed arm is a runtime invariant violation, never a recoverable condition. A
 runtime that implements this seam must report.
 
 **The park order** the executor keeps around this call: the parking side writes
-the park value (`-1`) into the token's word before it calls register, and
-nothing on the parking side writes that word while the park lasts, so a latch
-`poll` makes from any thread is never overwritten by the park it ends.
+`-1` into the token's word before it calls register, and nothing on the parking
+side writes that word while the park lasts, so a latch `poll` makes from any
+thread is never overwritten by the park it ends.
+
+**A nonzero token's word is never freed (SL-1422).** The executor guarantees it
+for the life of the process: the address is always that of an aligned word which
+a runtime may latch, whatever became of the registration, the task or its thread.
+So a runtime may keep a token for as long as it likes, use it after
+`__saw_rt_reactor_unregister` has returned, and use it more than once. It needs
+no lock and no handshake with an unregister on the token's account. In return
+`poll` makes the one latch below, of `-1` to `0`, and neither writes the word
+in another way nor rests anything on what it finds there. The executor may have
+given the word to another wait by then. A late latch ends that wait early, and
+the task tries its operation, finds nothing, and waits again.
+
+The words of an offload's registrations hold a value `poll` never finds to be
+`-1`, so their events rouse the poll and latch nothing.
 
 ### `__saw_rt_reactor_unregister(r: ptr, fd: word, write: word) -> void`
 Drop readiness interest on `fd` in `r` for read (`write==0`) or write
@@ -1171,25 +1185,24 @@ return `ENOENT`/`EBADF`, which is the state the caller asked for, so the result
 is ignored. (Linux keeps one interest per `(epfd, fd)` covering both directions,
 so `write` is accepted for uniformity and unused there.)
 
-The token a registration carries is the parked frame's `__wake`-word address,
-so a registration that outlives its frame is a dangling write, not a leak, and
-the frame box is released at task completion, which makes the window real
-(DF-134a). Two callers: std's park loops call it when they leave without their
-event firing (a cancellation or a timeout), and a coroutine frame's synthesized
-`release` calls it for the last `(fd, dir)` the frame armed, ahead of its own
-field drops so the fd is still open and still the frame's. A frame whose body
-contains no literal `io_wait` gets neither the bookkeeping fields nor the call.
+std's descriptor wait (`io_wait`) calls it when it leaves without its event (a
+cancellation or a timeout), so an interest nobody waits for takes no place in the
+instance and ends no later wait early. Memory safety does not rest on it. A
+thread in `poll` may have taken the event already and not yet latched it, and an
+unregister finds nothing of that; the token's word outlives both (above).
 
 ### `__saw_rt_reactor_poll(r: ptr, timeout_ms: word, count_out: word*) -> word  (0/-tag)`
 Block in `kevent`/`epoll_wait` on `r` up to `timeout_ms` (`< 0` = forever). For
 each ready event with a nonzero token, **latch its token word to 0 (ready)**,
 waking the task whose frame registered for that `(fd, direction)`. The token
 names an `Atomic<Int>` word, and the latch is a sequentially consistent
-compare-and-swap from parked (`-1`) to ready (`0`): a word that no longer holds
-the park it was armed for (the park ended by a cancel or a deadline, and the
-task now sleeps or parks on something else) is left alone. The latch is a
-persistent word, not an edge, so a latch that lands before the scheduler reads
-the park is never lost. Token `0` is never latched:
+compare-and-swap from awaited (`-1`) to ready (`0`): a word that awaits nothing
+is left alone. A task that now sleeps, or waits for a channel, is not disturbed
+either, since its park word is another one, which no runtime is given. The latch
+is a persistent word, not an edge, so a latch that lands before the scheduler
+reads it is never lost. A thread stopped between taking an event and latching it
+holds nobody up, and its latch is sound however late it comes ("A nonzero
+token's word is never freed", above). Token `0` is never latched:
 it belongs to the wake source and to registrations made outside any frame.
 Consuming the wake event makes the poll re-post the wake while another poller
 is blocked (the cascade above) and clear the source so it does not busy-fire.
@@ -1222,7 +1235,8 @@ parked on an idle fd stays parked); the broadcast is over pollers, not frames.
 
 ### `__saw_rt_reactor_destroy(r: ptr) -> void`
 Close the instance's fds and free it. (Called by the singleton getter on the
-CAS-loser's spare; the process-lifetime instance itself is never destroyed.)
+CAS-loser's spare, which no other thread has seen; the process-lifetime instance
+itself is never destroyed, so no poll meets a destroyed one.)
 
 ## Freestanding executor set (SL-933)
 
@@ -1914,6 +1928,7 @@ a flag bit.
 | SL-1093 (jobs) | `__saw_rt_proc_{spawn,spawn_env,read_stdout,take_stdout,wait_fd,try_wait,release}` **removed**: std launches and waits through the four seams above and `__saw_rt_proc_exit_fd`, which stays, so a runtime need not provide any of the seven |
 | SL-900 | `__saw_rt_fs_write_now`: one new symbol, a write that does not wait, behind `File.write` in a task. A hosted runtime owes it; no signature moved |
 | SL-1093 (signal) | `__saw_rt_proc_signal`: one new symbol, a signal to a child that is not reaped yet, behind `Child.signal`, `Child.kill` and `Command.kill_on_drop`. The signal table gains tags `8`, `SIGKILL`, and `9`, `SIGBUS`, which no watch takes. A hosted runtime owes it; no signature moved |
+| SL-1422 | `__saw_rt_reactor_register` **widened** its guarantee: a nonzero token names a word that is never freed, so a runtime may latch it at any time, after an unregister too. It was the task's park word, which lived as long as the task, and a poll that had taken an event could latch it after it was freed. A runtime that satisfied the old contract satisfies this one; no signature moved |
 
 ## The compiler → executor boundary (design 118)
 
@@ -2128,7 +2143,8 @@ and moves to Saw when its gap closes:
   `__saw_environ_get`, the socket-option and SIGPIPE helpers,
   `__saw_socket_pending_error` (a socket's `SO_ERROR`),
   `__saw_fifo_end_unseen` (whether the host hides a FIFO's end), on Linux
-  `__saw_open_terminal_again` (a terminal's second open file), the
+  `__saw_open_terminal_again` (a terminal's second open file, none for the
+  master side of a pseudo-terminal), the
   signal family, `__saw_classify_code` (an error number a call returned,
   stored into the per-host errno macro and classified by
   `__saw_rt_last_syserror`), the launch's C half (`__saw_launch`, over

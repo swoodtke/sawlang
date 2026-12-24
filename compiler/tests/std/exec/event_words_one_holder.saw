@@ -1,0 +1,49 @@
+// The free list of event words (THE EVENT WORD RULE in std.taskgroup), taken from
+// and given back to by several threads at once: no word has two holders, and no
+// more words are made than were held at one time (SL-1422).
+import std.mutex.{Mutex}
+import std.taskgroup.{ParkWords, release_event_word, take_event_word}
+import std.thread.{Thread}
+
+static THREADS: Int = 4
+static HELD: Int = 3
+static ROUNDS: Int = 400_000
+
+static SHARED: Atomic<Int> = Atomic(0)
+static STARTED: Atomic<Int> = Atomic(0)
+
+// Takes HELD words and marks each as this thread's, then gives each back unmarked.
+func takes_and_gives(mine: Int, made: Arc<Mutex<Set<Int>>>) unsafe {
+    var known = Set<Int>()
+    let _ = STARTED.fetch_add(1)
+    while STARTED.load() < THREADS { }
+    for round in 0..ROUNDS {
+        var held: [Int; HELD] = [0; HELD]
+        for i in 0..HELD {
+            held[i] = take_event_word()
+            let mark = held[i] as UnsafePointer<Atomic<Int>>
+            if mark[0].swap(mine) != 0 { let _ = SHARED.fetch_add(1) }
+            try! known.insert(held[i])
+        }
+        for i in 0..HELD {
+            let mark = held[i] as UnsafePointer<Atomic<Int>>
+            if mark[0].swap(0) != mine { let _ = SHARED.fetch_add(1) }
+            var park = ParkWords(word: 0, event: held[i])
+            release_event_word((&var park) as UnsafePointer<ParkWords>)
+        }
+    }
+    borrow var all = made.value().lock() { for word in known { try! all.insert(word) } }
+}
+
+func main() blocking {
+    let made = try! Arc(value: Mutex(value: Set<Int>()))
+    var threads = Vector<Thread<Void>>()
+    for i in 1..=THREADS { try! threads.push(try! Thread.spawn { [i, made] in takes_and_gives(i, made) }) }
+    while let thread = threads.pop() {
+        var ended = move thread
+        ended.join()
+    }
+    let words = borrow var all = made.value().lock() { all.len() }
+    print("words with two holders: {SHARED.load()}")
+    print("no more words than were held at once: {words <= THREADS * HELD}")
+}

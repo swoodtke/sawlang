@@ -1,10 +1,11 @@
 // probe: stated
-// about: `__saw_rt_fs_write_now` writes lines to a terminal nobody reads without waiting, keeps their order beside plain writes, gives nobody a controlling terminal, still writes where the terminal cannot be opened again, and reports one that has hung up (SL-900)
+// about: `__saw_rt_fs_write_now` writes lines to a terminal nobody reads without waiting, keeps their order beside plain writes, gives nobody a controlling terminal, still writes where the terminal cannot be opened again, gives what is written to the master side to its own slave, and reports a terminal that has hung up (SL-900)
 // speeds: -O0 -O2
 // prints: full, and each line read back
 // prints: 200 lines in order, by turns with write(2)
 // prints: no controlling terminal
 // prints: with no permission on the device: 10 lines
+// prints: the master's bytes at its own slave
 // prints: hung up: failed
 extern "C" {
     func __saw_rt_fs_write_now(fd: Int, bytes: UnsafePointer<UInt8>, count: Int) -> Int
@@ -104,6 +105,15 @@ func terminal() unsafe {
     }
     let _ = chmod(path, OWNER_ONLY)
     print("with no permission on the device: 10 lines")
+
+    // Opened again, the master would be another pair's, and the read would wait
+    // for ever.
+    let typed = line(3)
+    assert(__saw_rt_fs_write_now(master as Int, typed, LINE) == LINE, "the master took too little")
+    let back = (&var BACK) as UnsafePointer<UInt8>
+    assert(read(slave, back, LINE) == LINE, "the slave read too little")
+    for k in 0..LINE { assert(back[k] == typed[k], "byte {} is {}, not {}", k, back[k], typed[k]) }
+    print("the master's bytes at its own slave")
 
     let _ = close(master)
     let n = __saw_rt_fs_write_now(slave as Int, line(0), LINE)

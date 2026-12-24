@@ -1,0 +1,14 @@
+// probe: stated
+// about: the event of an offloaded call's end, taken by one thread, is latched after the task saw the end for itself on another, ended and was joined: the word it reads is not the freed cell's, conformance row K362 (SL-1422)
+// speeds: -O0 -O2
+// c helper: reactor_event_held.c
+// prints: its offloaded call answered 7
+import std.thread.{Thread}
+import late_latch_rows.*
+
+func main() {
+    var taker = try! Thread.spawn { takes() }
+    ended_by_its_call()
+    ends()
+    taker.join()
+}

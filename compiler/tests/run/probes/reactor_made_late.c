@@ -11,6 +11,7 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 #include <unistd.h>
 
 #define PATIENCE_MS 10000
@@ -19,10 +20,18 @@ static atomic_int makers;
 static atomic_int posted;
 static atomic_int seen;
 
-/* Spins, a millisecond at a time, until `word` reaches `least`. */
+static long now_ms(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+/* Looks at `word` until it reaches `least`, for PATIENCE_MS by the clock, since a
+   short sleep may last twice what it asks for. */
 static void wait_for(atomic_int *word, int least, const char *what) {
-    for (int waited = 0; atomic_load(word) < least; waited++) {
-        if (waited > PATIENCE_MS) {
+    long until = now_ms() + PATIENCE_MS;
+    while (atomic_load(word) < least) {
+        if (now_ms() > until) {
             fprintf(stderr, "reactor_made_late: %s\n", what);
             _exit(1);
         }
@@ -54,7 +63,6 @@ static void refuse_unseen(int events) {
 #ifdef __APPLE__
 #include <dlfcn.h>
 #include <sys/event.h>
-#include <time.h>
 
 int kqueue(void) {
     hold_maker();

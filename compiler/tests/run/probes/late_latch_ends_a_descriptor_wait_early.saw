@@ -1,0 +1,14 @@
+// probe: stated
+// about: the next wait of a task whose last event is latched late, on another descriptor, ends early, is armed again and gets its byte, conformance row K363 (SL-1422)
+// speeds: -O0 -O2
+// c helper: reactor_event_held.c
+// prints: woken early, armed again, its byte left unread: false
+import std.thread.{Thread}
+import late_latch_rows.*
+
+func main() {
+    var taker = try! Thread.spawn { takes() }
+    waits_for_another_descriptor()
+    ends()
+    taker.join()
+}

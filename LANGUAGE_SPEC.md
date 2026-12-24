@@ -14634,13 +14634,16 @@ rather than at the deadline.
 
 **Precise wakeup (design 91).** A readiness event wakes EXACTLY the frame(s)
 registered for that `(fd, direction)` — not every io-parked frame. Each park
-registers its fd carrying the parked frame's wake-word ADDRESS as the event's
+registers its fd carrying the address of the task's event word as the event's
 user-data (`kevent.udata` / `epoll_event.data`); on a ready event the poller
 latches that word, and the scheduler resumes only the frame whose word changed. The
 latch is a persistent word (not an edge), so a readiness that races the park is
-never lost. The token is per-PARK (the frame's own word), not per-fd-number, and
-one-shot interest plus close both drop a registration — so a reused fd number can
-never route a wake to a stale frame. Level-vs-edge posture: interest is one-shot
+never lost. A thread that has taken an event may latch it late, after the wait
+has ended by its deadline or a cancel, or after its task has ended. The executor
+never frees an event word, so a late latch is safe. It may end another wait
+early; that task tries its operation again and waits again, and no operation
+reports a readiness that did not come. A reused fd number never routes a wake to
+memory that is gone. Level-vs-edge posture: interest is one-shot
 per park (`EV_ONESHOT` / `EPOLLONESHOT`), and each re-park re-registers. Two frames
 waiting DIFFERENT directions on one fd are independent registrations (both woken
 precisely); concurrent SAME-direction waiters on one fd collapse to one kernel

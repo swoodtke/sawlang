@@ -1,0 +1,321 @@
+// probe: module
+// about: the waits the `late_latch_*` probes end while another thread holds an event for them, each printing how its task ended (SL-1422)
+// Each row parks a task on a descriptor, has the taker stop with its event
+// ahead of the latch, ends the task or moves it on, and only then lets the
+// latch be made. `reactor_event_held.c` holds the taker.
+import std.channel.{Channel}
+import std.duration.{Timed}
+import std.net.{TcpStream}
+import std.task.{yield_now}
+import std.time.{Instant}
+
+extern "C" {
+    func probe_take_events() safe
+    func probe_arms() safe -> Int
+    func probe_hold_arms(hold: Int32) safe
+    func probe_stop_the_taker() safe
+    func probe_await_the_taker() safe
+    func probe_let_the_taker_latch() safe
+    func probe_free_the_taker() safe
+    func probe_end_the_job() safe
+    blocking func probe_job(answer: Int32) safe -> Int32
+}
+
+static OVER: Atomic<Bool>
+static READ_ONCE: Atomic<Bool>
+static BRIEF_MS: UInt64 = 20
+static POOL_THREADS: Int = 2
+static HOLD: Int32 = 1
+static LET_GO: Int32 = 0
+static WAITS: Int = 5
+
+func naps_until_over() {
+    while not OVER.load() { sleep(Duration.ms(1)) }
+}
+
+// The taker's body: a sleeper keeps its thread in the reactor's poll.
+public func takes() {
+    probe_take_events()
+    let group = TaskGroup()
+    group.spawn(naps_until_over()).join()
+}
+
+// The taker's thread may end.
+public func ends() {
+    OVER.store(true)
+    probe_free_the_taker()
+}
+
+func reads(stream: TcpStream) -> TcpStream {
+    let _ = stream.read()
+    move stream
+}
+
+// Waits until its time is up. A read whose time went by before it could park has
+// armed nothing, and a test that waits for the arm would wait for ever, so it reads
+// again.
+func waits_briefly(stream: &TcpStream) {
+    let before = probe_arms()
+    while probe_arms() == before { let _ = stream.read(timeout: Duration.ms(BRIEF_MS)) }
+}
+
+func reads_briefly(stream: TcpStream) -> TcpStream {
+    waits_briefly(&stream)
+    move stream
+}
+
+func reads_two(first: TcpStream, second: TcpStream) -> TcpStream {
+    waits_briefly(&first)
+    let _ = second.read()
+    move second
+}
+
+func offloads() -> Int { probe_job(7) as Int }
+
+// Gives way until `count` waits have been armed since the program began.
+func await_arms(count: Int) {
+    while probe_arms() < count { yield_now() }
+}
+
+// Has the taker stop with the event a write makes. It gives way to no sibling, so
+// a wait on this thread keeps its registration until the event is taken.
+func writes_for_the_taker(stream: &TcpStream) {
+    probe_stop_the_taker()
+    try! stream.write("x")
+    probe_await_the_taker()
+}
+
+func writes_once_armed(stream: TcpStream) -> TcpStream {
+    await_arms(1)
+    writes_for_the_taker(&stream)
+    move stream
+}
+
+public func ended_by_a_cancel() {
+    let (here, there) = try! TcpStream.pair()
+    let group = TaskGroup()
+    let reader = group.spawn(reads(move there))
+    await_arms(1)
+    writes_for_the_taker(&here)
+    reader.cancel()
+    let _ = reader.join()
+    probe_let_the_taker_latch()
+    print("cancelled and joined")
+}
+
+public func ended_by_a_deadline() {
+    let (here, there) = try! TcpStream.pair()
+    let group = TaskGroup()
+    let reader = group.spawn(reads_briefly(move there))
+    await_arms(1)
+    writes_for_the_taker(&here)
+    let _ = reader.join()
+    probe_let_the_taker_latch()
+    print("past its deadline and joined")
+}
+
+// The task's cancel address is taken, so its cell is freed with the group.
+public func ended_with_its_group() {
+    let (here, there) = try! TcpStream.pair()
+    let group = TaskGroup()
+    let reader = group.spawn(reads_briefly(move there))
+    let _ = reader.cancel_addr()
+    await_arms(1)
+    writes_for_the_taker(&here)
+    let _ = move reader
+    let _ = move group
+    probe_let_the_taker_latch()
+    print("ended with its group")
+}
+
+public func ended_on_a_pool() {
+    let (here, there) = try! TcpStream.pair()
+    let group = try! TaskGroup(threads: POOL_THREADS)
+    let reader = group.spawn(reads(move there))
+    await_arms(1)
+    writes_for_the_taker(&here)
+    reader.cancel()
+    let _ = reader.join()
+    probe_let_the_taker_latch()
+    print("cancelled on a pool and joined")
+}
+
+// The event is the end of the call, which the task also sees for itself.
+public func ended_by_its_call() {
+    let group = TaskGroup()
+    let caller = group.spawn(offloads())
+    await_arms(1)
+    probe_stop_the_taker()
+    probe_end_the_job()
+    probe_await_the_taker()
+    let answer = caller.join()
+    probe_let_the_taker_latch()
+    print("its offloaded call answered {answer}")
+}
+
+// The late latch may wake the task's next wait, whose bytes come before it
+// looks, so that wait's own registration is still armed when the task ends.
+public func left_armed_by_a_late_latch() {
+    let (first_here, first_there) = try! TcpStream.pair()
+    let (here, there) = try! TcpStream.pair()
+    let group = TaskGroup()
+    let reader = group.spawn(reads_two(move first_there, move there))
+    await_arms(1)
+    writes_for_the_taker(&first_here)
+    await_arms(2)
+    probe_let_the_taker_latch()
+    try! here.write("y")
+    let kept = reader.join()
+    writes_for_the_taker(&here)
+    probe_let_the_taker_latch()
+    let left = try! kept.read()
+    print("its next descriptor kept {left.len()} byte")
+}
+
+// The rows below: a late latch that finds another wait ends it early at most.
+
+func has_bytes(stream: &TcpStream) -> Bool {
+    match try! stream.read(timeout: Duration.ms(BRIEF_MS)) {
+        case Value(_) -> true,
+        case TimedOut -> false
+    }
+}
+
+// The task's next wait on another descriptor is armed again, and gets its byte.
+public func waits_for_another_descriptor() {
+    let (first_here, first_there) = try! TcpStream.pair()
+    let (here, there) = try! TcpStream.pair()
+    let group = TaskGroup()
+    let reader = group.spawn(reads_two(move first_there, move there))
+    await_arms(1)
+    writes_for_the_taker(&first_here)
+    await_arms(2)
+    probe_let_the_taker_latch()
+    await_arms(3)
+    probe_free_the_taker()
+    try! here.write("y")
+    let kept = reader.join()
+    print("woken early, armed again, its byte left unread: {has_bytes(&kept)}")
+}
+
+func reads_then_receives(stream: TcpStream, from: Channel<Int>) -> Int {
+    waits_briefly(&stream)
+    READ_ONCE.store(true)
+    let got = try! from.receive()
+    READ_ONCE.store(false)
+    got
+}
+
+func pauses(count: Int) {
+    for i in 0..count { yield_now() }
+}
+
+// A channel's wait and a sleep are not the reactor's to end.
+public func waits_for_a_channel() {
+    let (here, there) = try! TcpStream.pair()
+    let queue = try! Channel<Int>()
+    let group = TaskGroup()
+    let receiver = group.spawn(reads_then_receives(move there, queue))
+    await_arms(1)
+    writes_for_the_taker(&here)
+    while not READ_ONCE.load() { yield_now() }
+    pauses(3)
+    probe_let_the_taker_latch()
+    pauses(3)
+    let waits = READ_ONCE.load()
+    try! queue.send(5)
+    print("still waits for its channel: {waits}, and receives {receiver.join()}")
+}
+
+func reads_then_sleeps(stream: TcpStream) -> Bool {
+    waits_briefly(&stream)
+    let nap = Duration.ms(3 * BRIEF_MS)
+    let began = Instant.now()
+    READ_ONCE.store(true)
+    sleep(nap)
+    began.elapsed() < nap
+}
+
+public func waits_for_a_sleep() {
+    let (here, there) = try! TcpStream.pair()
+    let group = TaskGroup()
+    let sleeper = group.spawn(reads_then_sleeps(move there))
+    await_arms(1)
+    writes_for_the_taker(&here)
+    while not READ_ONCE.load() { yield_now() }
+    probe_let_the_taker_latch()
+    print("its sleep cut short: {sleeper.join()}")
+    READ_ONCE.store(false)
+}
+
+func reads_and_closes(stream: TcpStream) { let _ = stream.read() }
+
+// The first task has ended and closed its descriptor. The second's wait takes the
+// descriptor's number and the event word.
+public func waits_with_what_it_left() {
+    let (first_here, first_there) = try! TcpStream.pair()
+    let group = TaskGroup()
+    let first = group.spawn(reads_and_closes(move first_there))
+    await_arms(1)
+    writes_for_the_taker(&first_here)
+    first.cancel()
+    first.join()
+    let (there, here) = try! TcpStream.pair()
+    let second = group.spawn(reads(move there))
+    await_arms(2)
+    probe_let_the_taker_latch()
+    await_arms(3)
+    probe_free_the_taker()
+    try! here.write("z")
+    let kept = second.join()
+    print("a new task woken early, armed again, its byte left unread: {has_bytes(&kept)}")
+}
+
+// The event is latched while the task's thread is still in the arm.
+public func latched_before_its_arm_returns() {
+    let (here, there) = try! TcpStream.pair()
+    let group = try! TaskGroup(threads: POOL_THREADS)
+    probe_hold_arms(HOLD)
+    let reader = group.spawn(reads(move there))
+    await_arms(1)
+    writes_for_the_taker(&here)
+    probe_let_the_taker_latch()
+    probe_hold_arms(LET_GO)
+    let kept = reader.join()
+    probe_free_the_taker()
+    print("latched before its arm returned, its byte left unread: {has_bytes(&kept)}")
+}
+
+func reads_times(stream: TcpStream, count: Int) {
+    for i in 0..count { let _ = stream.read() }
+}
+
+// A wait that follows a latched one waits for its own event.
+public func armed_once_for_each_wait() {
+    let (here, there) = try! TcpStream.pair()
+    let group = TaskGroup()
+    let reader = group.spawn(reads_times(move there, WAITS))
+    for i in 1..=WAITS {
+        await_arms(i)
+        pauses(3)
+        try! here.write("x")
+    }
+    reader.join()
+    print("{WAITS} waits, {probe_arms()} arms")
+}
+
+// A driven frame's park is a local of the drive, which has returned by then.
+func drives(here: TcpStream, there: TcpStream) blocking {
+    let group = TaskGroup()
+    let writer = group.spawn(writes_once_armed(move here))
+    let _ = __saw_drive(reads_briefly(move there))
+    let _ = writer.join()
+}
+
+public func driven_and_returned() {
+    let (here, there) = try! TcpStream.pair()
+    var driver = try! Thread.spawn { [move here, move there] in drives(move here, move there) }
+    driver.join()
+    probe_let_the_taker_latch()
+    print("driven to its end")
+}

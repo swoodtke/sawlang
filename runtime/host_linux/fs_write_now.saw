@@ -46,8 +46,8 @@ static WRITE_WOULD_WAIT_UNWATCHED: Int = -256
 
 // Writes what `fd` takes of the `count` bytes now, without waiting: how many, or
 // why none (runtime/ABI.md). An error or a hang-up is room, since a write
-// reports each at once. A terminal that cannot be opened again is written as a
-// pipe is, and may wait.
+// reports each at once. A terminal that cannot be opened again, as the master
+// side of a pseudo-terminal cannot, is written as a pipe is, and may wait.
 @export("__saw_rt_fs_write_now")
 func rt_fs_write_now(fd: Int, bytes: UnsafePointer<Int8>, count: Int) unsafe -> Int {
     if fd < 0 || fd > MAX_DESCRIPTOR || count < 1 {

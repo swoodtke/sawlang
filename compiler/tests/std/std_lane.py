@@ -128,9 +128,9 @@ EXEC_ENTRIES = ("__saw_exec_offload_park", "__saw_exec_record_count", "__saw_exe
                 "__saw_exec_frame_alloc", "__saw_exec_frame_free")
 # The private functions of `std/taskgroup.saw` an executor program calls, each
 # declared `public` in the same copy.
-EXEC_PRIVATE = ("frame_failure_text", "bt_child")
-# The private struct their signatures name, declared `public` there too.
-EXEC_PRIVATE_TYPES = ("BtFrameAt",)
+EXEC_PRIVATE = ("frame_failure_text", "bt_child", "take_event_word", "release_event_word")
+# The private structs their signatures name, declared `public` there too.
+EXEC_PRIVATE_TYPES = ("BtFrameAt", "ParkWords")
 # The generic atomic intrinsics are std-only, so the `atomics/` programs check
 # against copies of std whose `prelude.saw` ends in probes over them: the
 # good ones, and those with the refusals' text after them (SL-1226).

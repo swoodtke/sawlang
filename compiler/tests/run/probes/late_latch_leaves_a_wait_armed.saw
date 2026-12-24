@@ -1,0 +1,14 @@
+// probe: stated
+// about: a late latch ends a task's next wait early, and its bytes come before it looks, so its registration stays armed when the task ends: the event that fires later writes no freed memory, conformance row K362 (SL-1422)
+// speeds: -O0 -O2
+// c helper: reactor_event_held.c
+// prints: its next descriptor kept 1 byte
+import std.thread.{Thread}
+import late_latch_rows.*
+
+func main() {
+    var taker = try! Thread.spawn { takes() }
+    left_armed_by_a_late_latch()
+    ends()
+    taker.join()
+}

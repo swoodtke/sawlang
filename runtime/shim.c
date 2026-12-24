@@ -1049,12 +1049,20 @@ long __saw_fifo_end_unseen(long fd) {
  * file of its own, so the flag is on nobody else's. -1 when it cannot, as with
  * no /proc, with no permission on the device, or once the terminal has hung up,
  * and when what opened is not the same terminal. Never makes it the session's
- * controlling terminal. In C because the `O_*` flags are macros numbered per
- * host and `struct stat` is laid out per architecture (DF-113a). */
+ * controlling terminal. The master side of a pseudo-terminal is refused before
+ * the open, which would make a new pair that no comparison tells from the
+ * first: both are the device `/dev/ptmx`, and `isatty` says yes to each. Only a
+ * master has the pair's number to give. In C because the `O_*` flags and the
+ * request are macros numbered per host and `struct stat` is laid out per
+ * architecture (DF-113a). */
 #ifdef __linux__
+#include <sys/ioctl.h>
+
 long __saw_open_terminal_again(long fd) {
     char path[40];
     struct stat first, second;
+    unsigned int pair;
+    if (ioctl((int)fd, TIOCGPTN, &pair) == 0) return -1;
     snprintf(path, sizeof path, "/proc/self/fd/%ld", fd);
     int again = open(path, O_WRONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
     if (again < 0) return -1;

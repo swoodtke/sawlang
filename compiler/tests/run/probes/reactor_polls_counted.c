@@ -22,13 +22,21 @@ static atomic_int hold;
 static atomic_int taken;
 static atomic_int found;
 
-/* Before a poll: whether it is the one to hold, which then waits here. */
+static long now_ms(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+/* Before a poll: whether it is the one to hold, which then waits here, for
+   PATIENCE_MS by the clock, since a short sleep may last twice what it asks for. */
 static int before(int may_block) {
     int asked = ASKED;
     atomic_fetch_add(may_block ? &waits : &looks, 1);
     if (!may_block || !atomic_compare_exchange_strong(&hold, &asked, AT_THE_DOOR)) return 0;
-    for (int waited = 0; atomic_load(&taken) == 0; waited++) {
-        if (waited > PATIENCE_MS) {
+    long until = now_ms() + PATIENCE_MS;
+    while (atomic_load(&taken) == 0) {
+        if (now_ms() > until) {
             fprintf(stderr, "reactor_polls_counted: no look took the event\n");
             _exit(1);
         }

@@ -32,9 +32,9 @@
 //
 // The eventfd is registered with data 0, the value the latch loop skips, so a
 // ready event with `data == 0` is taken as the wake. The executor's own tokens
-// are frame `__wake`-word addresses, but the outside-frame `io_wait` fallback
-// registers its fd with token 0 as well, and its readiness event is taken as a
-// wake too: it sets `woke`, drains the eventfd and may re-post.
+// are the addresses of event words, never 0; an event of a registration made with
+// token 0 is taken as a wake too: it sets `woke`, drains the eventfd and may
+// re-post.
 
 extern "C" {
     func epoll_create1(flags: Int32) safe -> Int32
@@ -143,8 +143,8 @@ func rt_reactor_create(r_out: UnsafePointer<Int>) unsafe -> Int {
 }
 
 // Arm one-shot readiness on `fd` for read (w==0) or write (w!=0). `token` is the
-// parked task's park-word address, stored as epoll_event.data; 0 comes from a
-// registration made outside any frame (see the header).
+// address of the waiting task's event word, stored as epoll_event.data; 0 comes
+// from a registration made outside any frame (see the header).
 //
 // Returns 0 when armed, else the negated tag, as the kqueue side does. ADD is
 // tried first; EEXIST means the fd is already in the set (a one-shot that
@@ -177,8 +177,7 @@ func rt_reactor_register(r: Int, fd: Int, w: Int, token: Int) unsafe -> Int {
 }
 
 // Drop readiness interest on `fd`: the epoll mirror of the kqueue EV_DELETE.
-// See host_macos/reactor.saw for why an unfired registration that outlives its
-// frame is a use-after-free rather than a leak.
+// See host_macos/reactor.saw for what it is for, and what it cannot do.
 //
 // `w` is accepted for ABI uniformity and unused: epoll keeps one interest per
 // (epfd, fd) pair covering both directions, so EPOLL_CTL_DEL drops whichever
@@ -240,8 +239,11 @@ func rt_reactor_poll(r: Int, timeout_ms: Int, count_out: UnsafePointer<Int>) uns
         let datap = (buf + (i * ev_size + data_off)) as UnsafePointer<Int>
         let ud = datap[0]
         if ud != 0 {
-            // A compare-and-swap from parked (-1) to ready (0), as on kqueue:
-            // a word whose park has ended is left alone (SL-355).
+            // A compare-and-swap from awaited (-1) to ready (0), as on kqueue.
+            // The word is sound to write however long this thread was stopped
+            // since `epoll_wait` returned: the executor never frees one (THE
+            // EVENT WORD RULE in std/taskgroup.saw, at `FREE_EVENT_WORDS`; the
+            // run probes `late_latch_*`). (SL-1422)
             let tokptr = ud as UnsafePointer<Atomic<Int>>
             let _ = tokptr[0].compare_exchange(-1, 0)
         } else {
