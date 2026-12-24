@@ -649,12 +649,16 @@ def run_mono(run):
 
 def run_front_parts(run):
     """The front cache's per-layer slicer, `compiler/mono/src/frontparts.saw`,
-    is what `compiler/tools/front_parts.py` writes from the stages' structs."""
+    is what `compiler/tools/front_parts.py` writes from the stages' structs;
+    and the tool refuses a process-local field no rewind could make anew."""
     stale = front_parts.check()
     if stale:
         run.fail("front parts: " + stale)
-    else:
-        run.count("front parts tables", front_parts.table_count())
+        return
+    run.count("front parts tables", front_parts.table_count())
+    why = front_parts.check(extra_local=("DropsProgram", "pinned", "DropsProgram"))
+    if not why or "drops.pinned is `front: process-local`" not in why:
+        run.fail("front parts: a process-local field of a type nothing makes is taken: %s" % why)
 
 
 def run_coro(run):

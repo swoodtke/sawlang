@@ -1,6 +1,6 @@
 # The cone of compiler/driver/src/main.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 481 declarations in 26 modules
+# 482 declarations in 26 modules
 
 std.alloc: 9
   extern __saw_rt_alloc
@@ -502,7 +502,7 @@ std.utf8: 5
   func utf8_error_offset
   func utf8_sequence_width
 
-std.vector: 31
+std.vector: 32
   func greater_at
   func insertion_sort
   func merge_sort
@@ -531,6 +531,7 @@ std.vector: 31
   method Vector.sort
   method Vector.swap
   method Vector.swap_blocks
+  method Vector.truncate
   requirement SortOrder.greater
   struct NaturalOrder
   struct Vector

@@ -9,7 +9,15 @@ carry the marker `// front: rewritten in place` at its declaration, which
 makes its part the entries changed against a snapshot; every hash index's
 `heads` and every `TcMemo` field is rewritten in place by rule; a field reset
 or cut back counts as written. The verify pins (`SAWC_FRONT_VERIFY=1`) fail on
-a missing marker (SL-955 unit 4b).
+a missing marker.
+
+The rewind puts a layer's start back from the same facts: each appended table
+is cut to its watermark, each rewritten one and each scalar copied from the
+snapshot, and each `// front: process-local` field made anew. That last needs
+a constructor, so a process-local field is a `Vector`, or a struct for which a
+`public func NAME() -> TYPE` with no parameters makes the empty value; any
+other is refused here, and so is a part of one that nothing can compare
+(SL-955 unit 4b).
 """
 import argparse
 import os
@@ -33,6 +41,7 @@ DECL = re.compile(r"^(?:public(?:\([a-z]+\))?\s+)?(?:borrows\s+)?(?:unsafe\s+)?(
                   r"(?:<[^>{]*>)?\s*(?::\s*(\w+)\s*)?\{(.*?)^\}", re.M | re.S)
 FIELD = re.compile(r"^\s*(?:private\s+)?(\w+)\s*:\s*([^/\n]+?)\s*(?://.*)?$")
 IDENT = re.compile(r"[A-Za-z_]\w*")
+MAKER = re.compile(r"^public func (\w+)\(\)\s*->\s*(\w+)\s*\{", re.M)
 BUILTIN = {"Int", "UInt", "Bool", "String", "Vector", "Optional", "Int8", "Int16", "Int32", "Int64", "UInt8",
            "UInt16", "UInt32", "UInt64", "Byte", "Float"}
 # Element types a changed entry is found for by comparing, each by a
@@ -41,11 +50,19 @@ BUILTIN = {"Int", "UInt", "Bool", "String", "Vector", "Optional", "Int8", "Int16
 # `load`). A rewritten table of any other element type is written whole.
 COMPARED = {"Int", "Bool", "String"}
 BACKINGS = {}
+# {struct: its process-local fields, each (name, type)} and {type: the
+# (function, module) that makes an empty one}, filled by `load`.
+LOCALS = {}
+MAKERS = {}
+
+
+class Refused(Exception):
+    """A declaration the slicer cannot be written for, and why."""
 
 
 def load():
-    """{type: (module, fields)} for every struct, and {type: module} for every
-    enum, of the front end's packages; a field is (name, type, marked)."""
+    """{struct: its fields} and {type: its module}, of the front end's
+    packages; a field is (name, type, marked)."""
     structs, modules = {}, {}
     for package, rel in PACKAGES:
         root = os.path.join(REPO, rel)
@@ -58,6 +75,8 @@ def load():
                 module = package if stem == "lib" else package + "." + stem.replace(os.sep, ".")
                 with open(path, encoding="utf-8") as fh:
                     text = fh.read()
+                for m in MAKER.finditer(text):
+                    MAKERS.setdefault(m.group(2), (m.group(1), module))
                 for m in DECL.finditer(text):
                     kind, name, backing, body = m.group(1), m.group(2), m.group(3), m.group(4)
                     if name in modules:
@@ -67,11 +86,15 @@ def load():
                         BACKINGS[name] = backing
                     if kind == "struct":
                         fields = []
+                        LOCALS[name] = []
                         for line in body.split("\n"):
                             fm = FIELD.match(line)
                             if fm and not line.strip().startswith("//"):
-                                if LOCAL not in line:
-                                    fields.append((fm.group(1), fm.group(2).strip().rstrip(","), MARKER in line))
+                                ftype = fm.group(2).strip().rstrip(",")
+                                if LOCAL in line:
+                                    LOCALS[name].append((fm.group(1), ftype))
+                                else:
+                                    fields.append((fm.group(1), ftype, MARKER in line))
                         structs[name] = fields
     return structs, modules
 
@@ -84,7 +107,7 @@ def walk(structs, owner, path, tables, scalars, unmarked):
         if vector:
             if "%s.%s" % (owner, name) == unmarked:
                 if not marked:
-                    raise SystemExit("front parts: %s carries no marker to leave out" % unmarked)
+                    raise Refused("%s carries no marker to leave out" % unmarked)
                 marked = False
             rewritten = marked or name == "heads" or owner == "TcMemo"
             tables.append((".".join(p), vector.group(1), rewritten))
@@ -92,6 +115,44 @@ def walk(structs, owner, path, tables, scalars, unmarked):
             walk(structs, base, p, tables, scalars, unmarked)
         else:
             scalars.append((".".join(p), ftype))
+
+
+def walk_locals(structs, owner, path, out):
+    """Every process-local field under `owner`, as (path, type)."""
+    for name, ftype in LOCALS[owner]:
+        out.append((".".join(path + [name]), ftype))
+    for name, ftype, _ in structs[owner]:
+        if ftype in structs:
+            walk_locals(structs, ftype, path + [name], out)
+
+
+def fresh(path, ftype, spell):
+    """The expression that makes the process-local field `path` anew."""
+    if re.match(r"^Vector<.+>$", ftype):
+        return "%s()" % spell(ftype)
+    if ftype not in MAKERS:
+        raise Refused("%s is `%s` and holds a `%s`, which no `public func NAME() -> %s` makes, so a rewind cannot "
+                      "put it back" % (path, LOCAL[3:], ftype, ftype))
+    return MAKERS[ftype][0] + "()"
+
+
+def local_leaves(structs, path, ftype, below=""):
+    """What `front_part_local_left` compares of a process-local field with a
+    fresh one's: each leaf under `path`, as (its path, how it is read). A
+    function value has no `==` and is left to the rewind."""
+    if re.match(r"^(Vector|Map)<.+>$", ftype):
+        return [(below, ".len()")]
+    if ftype in ("Int", "Bool", "String"):
+        return [(below, "")]
+    if ftype.startswith("("):
+        return []
+    if ftype not in structs:
+        raise Refused("%s is `%s`, and its `%s` is a `%s`, which nothing compares with a fresh one's"
+                      % (path, LOCAL[3:], below.lstrip("."), ftype))
+    out = []
+    for name, inner, _ in structs[ftype]:
+        out += local_leaves(structs, path, inner, below + "." + name)
+    return out
 
 
 def compares(t):
@@ -137,9 +198,10 @@ def chunk_snaps(chunk):
     return [e for e in chunk if e[0] == "v" or e[4]]
 
 
-def render_chunk(add, n, chunk, spell):
+def render_chunk(add, n, chunk, spell, uncut):
     """Piece `n` of the slicer: its part, its snapshot, and the functions each
-    whole-part function calls for it."""
+    whole-part function calls for it. The rewind cuts no table that ends in
+    `uncut`, the fault pin's."""
     snaps = chunk_snaps(chunk)
     first = chunk[0][2].rsplit(".", 1)[0] if "." in chunk[0][2] else "FrontCut"
     add("// Piece %d of the slicer, from `%s` on." % (n, first))
@@ -215,14 +277,35 @@ def render_chunk(add, n, chunk, spell):
             add("    front_append(&var c.%s, &part.t%d)" % (e[2], e[1]))
     add("}")
     add("")
+    add("func front_rewind_%d(c: &var FrontCut, lo: &Vector<Int>%s) {"
+        % (n, ", before: &FrontSnap%d" % n if snaps else ""))
+    for e in chunk:
+        if e[0] == "v":
+            add("    c.%s = before.v%d" % (e[2], e[1]))
+        elif e[4]:
+            add("    c.%s = front_copy(&before.r%d)" % (e[2], e[1]))
+        elif uncut is None or not e[2].endswith("." + uncut):
+            add("    c.%s.truncate(to: lo[%d])" % (e[2], e[1]))
+    add("}")
+    add("")
 
 
-def render(unmarked=None):
-    """The slicer's text; with `unmarked`, a field `Type.field`, as though that
-    field's marker were missing, for the fault-injection pin alone."""
+def render(unmarked=None, uncut=None, unreset=None, extra_local=None):
+    """The slicer's text. The three arguments each make one faulty slicer, for
+    the fault-injection pins alone: `unmarked`, a field `Type.field`, as though
+    its marker were missing; `uncut`, the end of a table's path, whose cut the
+    rewind leaves out; `unreset`, that of a process-local field's, which it
+    leaves as the layer did. `extra_local`, a process-local field (struct,
+    name, type) no source declares, is the refusal's pin."""
     structs, modules = load()
-    tables, scalars = [], []
+    if extra_local is not None:
+        LOCALS[extra_local[0]].append(extra_local[1:])
+    tables, scalars, locals_ = [], [], []
     walk(structs, "FrontCut", [], tables, scalars, unmarked)
+    walk_locals(structs, "FrontCut", [], locals_)
+    for fault, paths in ((uncut, [p for p, _, r in tables if not r]), (unreset, [p for p, _ in locals_])):
+        if fault is not None and not any(p.endswith("." + fault) for p in paths):
+            raise Refused("no such field to leave out ends in %s" % fault)
     used = {}
 
     def spell(t):
@@ -242,7 +325,7 @@ def render(unmarked=None):
     add("public func front_part_tables() -> Int { %d }" % len(tables))
     add("")
     for n, chunk in enumerate(chunks):
-        render_chunk(add, n, chunk, spell)
+        render_chunk(add, n, chunk, spell, uncut)
     snapped = [n for n, chunk in enumerate(chunks) if chunk_snaps(chunk)]
     add("// Each table's length, by table index, which the pieces do not follow: a")
     add("// layer's watermarks.")
@@ -316,6 +399,40 @@ def render(unmarked=None):
         add("    front_apply_%d(&var c, &part.p%d)" % (n, n))
     add("}")
     add("")
+    add("// THE REWIND: `c` put back to the state whose lengths are `lo` and whose")
+    add("// rewritten tables and scalars are `before`, undoing every layer run on it")
+    add("// since, whole or in part. A table shorter than its length in `lo` cannot be")
+    add("// put back (`front_part_shrunk`), which the caller asks first.")
+    add("// ENTRY POINTS:")
+    add("//     driver_rewind")
+    add("//     put_back")
+    add("public func front_part_rewind(c: &var FrontCut, lo: &Vector<Int>, before: &FrontSnap) {")
+    for n, chunk in enumerate(chunks):
+        add("    front_rewind_%d(&var c, &lo%s)" % (n, ", &before.s%d" % n if chunk_snaps(chunk) else ""))
+    made = {}
+    for path, ftype in locals_:
+        value = fresh(path, ftype, spell)
+        if ftype in MAKERS:
+            made[MAKERS[ftype][0]] = MAKERS[ftype][1]
+        if unreset is None or not path.endswith("." + unreset):
+            add("    c.%s = %s" % (path, value))
+    add("}")
+    add("")
+    add("// The first process-local field of `c` that is not as its constructor makes")
+    add("// it, or \"\": state no image holds, so a comparison of two images misses it.")
+    add("public func front_part_local_left(c: &FrontCut) -> String {")
+    for k, (path, ftype) in enumerate(locals_):
+        leaves = local_leaves(structs, path, ftype)
+        if not leaves:
+            continue
+        add("    let f%d = %s" % (k, fresh(path, ftype, spell)))
+        for below, read in leaves:
+            add("    if c.%s%s%s != f%d%s%s {" % (path, below, read, k, below, read))
+            add("        return \"%s%s\"" % (path, below))
+            add("    }")
+    add("    \"\"")
+    add("}")
+    add("")
     compared = sorted({t for _, t, r in tables if r and compares(t)})
     for t in compared:
         same = {"String": "after[i].equals(before[i])"}.get(t, "after[i] == before[i]")
@@ -354,6 +471,8 @@ def render(unmarked=None):
     for n, mod in sorted(used.items()):
         if n != "FrontCut":
             lines.append("import %s.{%s as T_%s}" % (mod, n, n))
+    for mod in sorted(set(made.values())):
+        lines.append("import %s.{%s}" % (mod, ", ".join(sorted(n for n, m in made.items() if m == mod))))
     lines.append("")
     return "\n".join(lines + body) + "\n"
 
@@ -366,9 +485,13 @@ def table_count():
     return len(tables)
 
 
-def check():
-    """A failure line, or None when the committed slicer is current."""
-    want = render()
+def check(extra_local=None):
+    """A failure line, or None when the committed slicer is current;
+    `extra_local` is `render`'s."""
+    try:
+        want = render(extra_local=extra_local)
+    except Refused as why:
+        return "compiler/tools/front_parts.py: %s" % why
     try:
         with open(OUT, encoding="utf-8") as fh:
             have = fh.read()
@@ -384,17 +507,24 @@ def main(argv=None):
     ap.add_argument("--check", action="store_true", help="fail when the file is stale")
     ap.add_argument("--unmarked", metavar="TYPE.FIELD",
                     help="write the slicer as though this field's marker were missing (the fault pin's)")
-    ap.add_argument("--out", metavar="PATH", help="write here instead; required with --unmarked")
+    ap.add_argument("--uncut", metavar="PATH", help="write the slicer with a rewind that leaves this table long")
+    ap.add_argument("--unreset", metavar="PATH", help="write it with a rewind that leaves this process-local field")
+    ap.add_argument("--out", metavar="PATH", help="write here instead; required with the three above")
     args = ap.parse_args(argv)
     if args.check:
         problem = check()
         print(problem or "front parts: current")
         return 1 if problem else 0
-    if args.unmarked and not args.out:
-        ap.error("--unmarked writes a faulty slicer, which never replaces the committed one: name --out")
+    if (args.unmarked or args.uncut or args.unreset) and not args.out:
+        ap.error("a faulty slicer never replaces the committed one: name --out")
     out = args.out or OUT
+    try:
+        text = render(args.unmarked, args.uncut, args.unreset)
+    except Refused as why:
+        print("front parts: %s" % why)
+        return 1
     with open(out, "w", encoding="utf-8") as fh:
-        fh.write(render(args.unmarked))
+        fh.write(text)
     print("front parts: wrote %s" % os.path.relpath(out, REPO))
     return 0
 

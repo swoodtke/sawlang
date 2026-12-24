@@ -1,0 +1,884 @@
+// The front end's state before an entry's own layer: std's cut and each
+// `--module-path` package's layer, read from the front cache or computed and
+// stored there.
+
+import cache.{DriverCache, DriverCacheKind, driver_cache_directory, driver_cache_read, driver_cache_rotate,
+              driver_cache_token, driver_cache_warning, driver_cache_write, driver_object_digest}
+import host.{driver_environment, driver_make_directories, driver_path, driver_read_bytes, driver_time_line}
+import sawasserts.layout.{asserts_inputs}
+import sawmono.api.{mono_front_layer, mono_front_std}
+import sawmono.frontchain.{FRONT_PART_FORMAT, front_part_decode, front_part_encode}
+import sawmono.frontimage.{FRONT_IMAGE_FORMAT, FrontCut, front_image_decode, front_image_encode}
+import sawmono.frontparts.{FrontPart, FrontSnap, front_part_apply, front_part_lengths, front_part_local_left,
+                           front_part_make, front_part_rewind, front_part_shrunk, front_part_snapshot}
+import sawresolve.layer.{FrontLayerKind}
+import sawresolve.loader.{res_mapping}
+import sawresolve.scan.{ResLayerPlan, ResPlannedLayer, res_layer_plan}
+import sawtypecheck.program.{TcTarget}
+import sha256.{Sha256}
+import std.data.{Data}
+import std.directory.{Directory}
+import std.env.{Env}
+import std.path.{Path}
+import std.thread.{Thread}
+import std.time
+
+// The front cache's bound, in entries, std's images and the layers' parts
+// alike: a generation holds half of it, and a build of sawc stores fifteen.
+static DRIVER_FRONT_ENTRIES: Int = 256
+
+// The most threads a command stores its computed layers on.
+static DRIVER_STORE_THREADS: Int = 4
+
+// The number a front entry's header and every front key's description carry.
+static DRIVER_FRONT_FORMAT: Int = 1
+
+// The front cache's entries: an image of std's cut, or one layer's part, each
+// of which carries its own length and digest (`front_image_decode`,
+// `front_part_decode`), so the entry's first line records no SHA-256 of its
+// own.
+func driver_front_kind() -> DriverCacheKind {
+    DriverCacheKind(under: "front", suffix: ".img", magic: "sawc-front-entry", format: DRIVER_FRONT_FORMAT,
+                    digested: false, what: "front cache", redo: "computing std's front end",
+                    without: "std's front end is computed")
+}
+
+// Where one command's cuts of std come from: std's layer for one std root,
+// target and profile, read from the std front cache when it holds the cut's
+// key, else computed, and stored there when the cache is `on`. Once the
+// command has one, `image` holds it, so each later program the command
+// compiles decodes that instead of computing std's layer again. `timed`
+// prints the cache's time line (`--time-stages`).
+// The threads storing the layers this command computed (`stores`) are joined
+// when it ends, as the value drops; `verify` is the lanes' check that every
+// stored layer rebuilds to the state computed (`SAWC_FRONT_VERIFY=1`).
+public struct DriverFront {
+    std_root: String
+    target: TcTarget
+    runtime: Bool
+    freestanding: Bool
+    provider: Bool
+    on: Bool
+    timed: Bool
+    opened: Bool
+    cache: DriverCache
+    key: String
+    image: Data
+    verify: Bool
+    stores: Vector<Thread<Int>>
+    // How many store threads the command has started, each one's suffix to
+    // the command's token: two threads may write one key, when a later input
+    // misses a layer an earlier input's thread is still storing.
+    writers: Int
+}
+
+extension DriverFront: NoCopy {
+    // Waits for the store threads, which hold copies and write the front
+    // cache's layers while the rest of the command runs: a command ends with
+    // every layer it computed stored or warned about. The join blocks; it
+    // never spins.
+    func deinit(&var self) blocking {
+        let started = time.Instant.now()
+        let waited = self.stores.len() > 0
+        while self.stores.len() > 0 {
+            var handle = self.stores.pop()!
+            let _ = handle.join()
+        }
+        if waited && self.timed {
+            driver_time_line("front layers join", started.elapsed().as_nanos() as Int)
+        }
+    }
+}
+
+// The source of std's cuts for a command compiling against `std_root` for
+// `target` under the profile the three flags name, using the std front cache
+// when `on`.
+public func driver_front(std_root: String, target: TcTarget, runtime: Bool, freestanding: Bool, provider: Bool,
+                         on: Bool, timed: Bool) unsafe -> DriverFront {
+    let none = DriverCache(kind: driver_front_kind(), dir: "", thinlto: "", clang: "", fingerprint: "",
+                           entries: DRIVER_FRONT_ENTRIES, token: "")
+    DriverFront(std_root: std_root, target: target, runtime: runtime, freestanding: freestanding, provider: provider,
+                on: on, timed: timed, opened: false, cache: none, key: "", image: Data(),
+                verify: driver_environment("SAWC_FRONT_VERIFY").equals("1"), stores: Vector<Thread<Int>>(),
+                writers: 0)
+}
+
+// THE FRONT CUT: std's cut for `front`'s std root, target and profile. It is
+// decoded from the image the command already holds; else, with the cache on,
+// read from the entry under its key (`driver_front_key`); else computed by
+// mono's one maker of it (`mono_front_std`), then, with the cache on, stored.
+// An entry that cannot be read or decoded is a warning, and the cut is
+// computed and stored again; the cache never fails a command. A loaded cut
+// skips std's verifiers, which ran when its image was made, and their lines
+// are in it. Under `--time-stages` a load is `front cache load`, and a
+// computed cut `std front end`, then, with the cache on, `front cache store`.
+// ENTRY POINTS:
+//     driver_front_chain
+//     driver_session
+//     driver_session_stand
+public(package) func driver_front_cut(front: &var DriverFront) unsafe -> FrontCut {
+    if front.image.len() > 0 {
+        match front_image_decode(front.image.copy()) {
+            case Ok(cut) -> { return move cut },
+            case Err(_) -> {
+                front.image = Data()
+            }
+        }
+    }
+    let started = time.Instant.now()
+    if front.on && not front.opened {
+        driver_front_open(&var front)
+    }
+    if front.on {
+        if let found = driver_cache_read(&front.cache, front.key) {
+            match front_image_decode(found.body.copy()) {
+                case Ok(cut) -> {
+                    front.image = found.body.copy()
+                    if front.timed {
+                        driver_time_line("front cache load", started.elapsed().as_nanos() as Int)
+                    }
+                    return move cut
+                },
+                case Err(e) -> {
+                    let at = found.path
+                    driver_cache_warning("the front cache entry {at} is damaged: {e}; computing std's front end")
+                }
+            }
+        }
+    }
+    let none = Vector<String>()
+    let inputs = asserts_inputs("", &none, &none, front.target, front.freestanding)
+    let computing = time.Instant.now()
+    let cut = mono_front_std(front.std_root, front.target, &inputs, runtime: front.runtime,
+                             freestanding: front.freestanding, provider: front.provider)
+    let computed = computing.elapsed().as_nanos() as Int
+    if front.timed {
+        driver_time_line("std front end", computed)
+    }
+    if front.on {
+        match front_image_encode(&cut) {
+            case Ok(image) -> {
+                driver_cache_write(&front.cache, front.key, image.copy(), "std's front-end image")
+                driver_cache_rotate(&front.cache)
+                front.image = image
+            },
+            case Err(e) -> {
+                driver_cache_warning("the front cache does not store std's front-end image: {e}")
+            }
+        }
+        if front.timed {
+            driver_time_line("front cache store", (started.elapsed().as_nanos() as Int) - computed)
+        }
+    }
+    move cut
+}
+
+// Opens `front`'s cache: its directory made and its key computed, or, once a
+// warning says why neither can be, the cache turned off for the command.
+func driver_front_open(front: &var DriverFront) unsafe {
+    front.opened = true
+    let root = driver_cache_directory(&front.cache.kind)
+    if root.len() == 0 {
+        front.on = false
+        return
+    }
+    let dir = driver_path(root, front.cache.kind.under, "")
+    let problem = driver_make_directories(dir)
+    if problem.len() > 0 {
+        driver_cache_warning("no front cache: {problem}, so std's front end is computed")
+        front.on = false
+        return
+    }
+    guard let key = driver_front_key(&front) else {
+        front.on = false
+        return
+    }
+    front.cache.dir = dir
+    front.cache.token = driver_cache_token()
+    front.key = key
+}
+
+// The layers the front end of entry file `path` runs after std's, under the
+// mappings `names` to `dirs` (`res_layer_plan`).
+public func driver_plan(front: &DriverFront, path: String, names: &Vector<String>,
+                        dirs: &Vector<String>) -> ResLayerPlan {
+    res_layer_plan(front.std_root, path, &names, &dirs)
+}
+
+// The mappings the entry's layer of `plan` adds, as `--module-path` names
+// and directories: the record of a command that stops before drops runs that
+// layer itself, with these.
+public func driver_entry_names(plan: &ResLayerPlan) -> Vector<String> {
+    plan.layers[plan.layers.len() - 1].step.inputs.names.copy()
+}
+
+public func driver_entry_dirs(plan: &ResLayerPlan) -> Vector<String> {
+    plan.layers[plan.layers.len() - 1].step.inputs.dirs.copy()
+}
+
+// A state of the front end that can be put back once later layers have run on
+// it (`driver_rewind`): its tables' lengths, and a copy of what a layer
+// rewrites in place. `key` is the state's chain key (`driver_layer_key`), and
+// `known` says the key covers everything the state is a function of, which is
+// what lets a layer be stored: a refused layer's messages can depend on files
+// the key leaves out. Under the verify switch `image` is the state as the
+// image codec writes it.
+public struct DriverMark {
+    lengths: Vector<Int>
+    snap: FrontSnap
+    key: String
+    known: Bool
+    image: Data
+}
+
+extension DriverMark: NoCopy {}
+
+// The mark of the state `cut`.
+public func driver_mark(cut: &FrontCut, key: String, known: Bool, verify: Bool) -> DriverMark {
+    DriverMark(lengths: front_part_lengths(&cut), snap: front_part_snapshot(&cut), key: key, known: known,
+               image: if verify { driver_verify_image(&cut) } else { Data() })
+}
+
+// Puts `cut` back to `mark`, a state it has been in, whatever has run on it
+// since: any number of layers, one that stopped before drops, one refused at
+// any stage. False when a table is shorter than it was at the mark, which
+// nothing recorded can undo: `cut` is then as it was, and the caller loads the
+// state again. With `verify`, that is a panic, and so is a state put back that
+// differs from the one before in any table, scalar or process-local field.
+// ENTRY POINTS:
+//     driver_session_stand
+//     driver_session_check
+//     driver_verify_rewinds
+public func driver_rewind(cut: &var FrontCut, mark: &DriverMark, verify: Bool) -> Bool {
+    let shrunk = front_part_shrunk(&cut, &mark.lengths)
+    if shrunk.len() > 0 {
+        if verify {
+            driver_verify_shrunk(shrunk)
+        }
+        return false
+    }
+    front_part_rewind(&var cut, &mark.lengths, &mark.snap)
+    if verify {
+        let left = front_part_local_left(&cut)
+        if left.len() > 0 {
+            panic("sawc: front cache verify: a rewind leaves the process-local field {} as the layer did", left)
+        }
+        driver_verify_same(&driver_verify_image(&cut), &mark.image, "the state a rewind puts back",
+                           "the state before the layer")
+    }
+    true
+}
+
+// THE FRONT CHAIN: the front end of `plan`'s program for `front`'s std root,
+// target and profile, through drop elaboration, every layer before the
+// entry's and, with `through_entry`, the entry's too: std's cut
+// (`driver_front_cut`), then each layer (`driver_front_extend`). Under the
+// verify switch the state is then put back to each layer's start in turn.
+// ENTRY POINTS:
+//     driver_build
+//     driver_emit
+//     driver_runtime
+//     driver_build_lint_gate
+//     driver_emit_docs
+//     driver_resolve
+//     driver_mono
+//     driver_coro
+public(package) func driver_front_chain(front: &var DriverFront, plan: &ResLayerPlan, through_entry: Bool,
+                                        no_hidden_alloc: Bool) unsafe -> FrontCut {
+    var cut = driver_front_cut(&var front)
+    let count = if through_entry { plan.layers.len() } else { plan.layers.len() - 1 }
+    var marks = Vector<DriverMark>()
+    driver_front_extend(&var front, &var cut, &plan, 0, count, no_hidden_alloc, &var marks, false)
+    if front.verify && marks.len() > 0 {
+        driver_verify_rewinds(&var cut, &marks)
+    }
+    move cut
+}
+
+// THE LAYERS PAST STD: `cut`, the state after the first `from` of `plan`'s
+// layers, brought through the ones before `count`. Each layer's part is read
+// from the front cache under its chain key (`driver_layer_key`) and applied,
+// as long as the cache holds it, and the layers after that are computed. Each
+// computed layer is stored when its state is the plan's: none left the program blocked, it
+// loaded the modules the scan expected, and no appending table was cut back.
+// At the end of drops each part is copied (`front_part_make`), and threads
+// encode and write them while the rest of the command runs (`stores`, joined
+// when `front` drops). A fallback plan computes its one program layer and
+// stores nothing past std. With `kept`, `marks` holds the mark of `cut` last
+// and gains one for each layer, loaded or computed; without, it comes empty
+// and is left with the marks storing took. Under `--time-stages` each layer is
+// `front layer NAME loaded` or `front layer NAME computed`, the copy before
+// the threads start is `front layers store`, and waiting for them at the
+// end `front layers join`.
+// ENTRY POINTS:
+//     driver_front_chain
+//     driver_session_stand
+public(package) func driver_front_extend(front: &var DriverFront, cut: &var FrontCut, plan: &ResLayerPlan, from: Int,
+                                         count: Int, no_hidden_alloc: Bool, marks: &var Vector<DriverMark>,
+                                         kept: Bool) {
+    let caching = front.on && front.key.len() > 0 && not plan.fallback
+    var key = if kept { marks[marks.len() - 1].key } else { front.key }
+    var loaded = from
+    // A layer's entry that cannot be used is a warning that says so.
+    var layer_cache = front.cache
+    layer_cache.kind.redo = "computing the layer again"
+    while caching && loaded < count {
+        let started = time.Instant.now()
+        let next = driver_layer_key(key, &plan.layers[loaded], no_hidden_alloc)
+        guard let found = driver_cache_read(&layer_cache, next) else {
+            break
+        }
+        match front_part_decode(found.body) {
+            case Ok(part) -> {
+                front_part_apply(&var cut, &part)
+                key = next
+                loaded = loaded + 1
+                if kept {
+                    try! marks.push(driver_mark(&cut, key, true, front.verify))
+                }
+                if front.timed {
+                    var line = StringBuilder()
+                    try! line.append("front layer ")
+                    try! line.append(plan.layers[loaded - 1].step.name)
+                    try! line.append(" loaded")
+                    driver_time_line(line.build(), started.elapsed().as_nanos() as Int)
+                }
+            },
+            case Err(e) -> {
+                let at = found.path
+                driver_cache_warning("the front cache entry {at} is damaged: {e}; computing the layer again")
+                break
+            }
+        }
+    }
+    if loaded == count {
+        return
+    }
+    if not kept {
+        try! marks.push(driver_mark(&cut, "", false, front.verify))
+    }
+    // The mark of the state layer `loaded` starts from.
+    let base = marks.len() - 1
+    var known = true
+    var state = key
+    var j = loaded
+    while j < count {
+        let started = time.Instant.now()
+        let first_module = cut.drops.bc.mir.tc.res.module_count()
+        mono_front_layer(&var cut, &plan.layers[j].step, no_hidden_alloc)
+        if front.timed {
+            var line = StringBuilder()
+            try! line.append("front layer ")
+            try! line.append(plan.layers[j].step.name)
+            try! line.append(" computed")
+            driver_time_line(line.build(), started.elapsed().as_nanos() as Int)
+        }
+        known = known && not cut.blocked && driver_loaded_planned(&cut, first_module, &plan.layers[j])
+        if kept && known {
+            state = driver_layer_key(state, &plan.layers[j], no_hidden_alloc)
+        }
+        try! marks.push(driver_mark(&cut, state, known, front.verify))
+        j = j + 1
+    }
+    if not caching || not known {
+        return
+    }
+    // A part cuts an appending table's run out of the state at the end, so
+    // a table cut back after any layer's end stores nothing; under the
+    // verify switch it is the missing marker it is.
+    var w = base
+    while w < marks.len() {
+        let shrunk = front_part_shrunk(&cut, &marks[w].lengths)
+        if shrunk.len() > 0 {
+            if front.verify {
+                driver_verify_shrunk(shrunk)
+            }
+            return
+        }
+        w = w + 1
+    }
+    let started = time.Instant.now()
+    var keys = Vector<String>()
+    var parts = Vector<FrontPart>()
+    var named = Vector<String>()
+    j = loaded
+    while j < count {
+        key = driver_layer_key(key, &plan.layers[j], no_hidden_alloc)
+        let at = base + j - loaded
+        try! keys.push(key)
+        try! parts.push(front_part_make(&cut, &marks[at].lengths, &marks[at + 1].lengths, &marks[at].snap,
+                                        &marks[at + 1].snap))
+        try! named.push(plan.layers[j].step.name)
+        j = j + 1
+    }
+    if front.verify {
+        let _ = driver_store_parts(front.cache, move keys, move parts, move named)
+        driver_verify_chain(&var front, &plan, loaded, count, &marks, base, no_hidden_alloc)
+        return
+    }
+    driver_spawn_stores(&var front, move keys, move parts, move named)
+    if front.timed {
+        driver_time_line("front layers store", started.elapsed().as_nanos() as Int)
+    }
+}
+
+// Whether the modules `cut` loaded from module `first` on are the ones the
+// scan expected `layer` to load: a layer is stored only when its key covers
+// what it read.
+func driver_loaded_planned(cut: &FrontCut, first: Int, layer: &ResPlannedLayer) -> Bool {
+    if cut.drops.bc.mir.tc.res.module_count() - first != layer.modules.len() {
+        return false
+    }
+    var m = first
+    while m < cut.drops.bc.mir.tc.res.module_count() {
+        let info = cut.drops.bc.mir.tc.res.module(m)
+        let real = cut.drops.bc.mir.tc.res.name_text(info.real)
+        var k = 0
+        var found = false
+        while k < layer.modules.len() && not found {
+            found = layer.modules[k].real.equals(real)
+            k = k + 1
+        }
+        if not found {
+            return false
+        }
+        m = m + 1
+    }
+    true
+}
+
+// The parts `parts`, each stored as `keys`' entry, split over at most
+// DRIVER_STORE_THREADS threads, which `front` holds until it drops.
+func driver_spawn_stores(front: &var DriverFront, keys: Vector<String>, parts: Vector<FrontPart>,
+                         named: Vector<String>) unsafe {
+    var threads = if parts.len() < DRIVER_STORE_THREADS { parts.len() } else { DRIVER_STORE_THREADS }
+    var groups_keys = Vector<Vector<String>>()
+    var groups_parts = Vector<Vector<FrontPart>>()
+    var groups_named = Vector<Vector<String>>()
+    var g = 0
+    while g < threads {
+        try! groups_keys.push(Vector<String>())
+        try! groups_parts.push(Vector<FrontPart>())
+        try! groups_named.push(Vector<String>())
+        g = g + 1
+    }
+    var all_keys = move keys
+    var all_parts = move parts
+    var all_named = move named
+    var k = 0
+    while all_parts.len() > 0 {
+        let part = all_parts.pop()!
+        let key = all_keys.pop()!
+        let name = all_named.pop()!
+        let to = k % threads
+        borrow var mine = groups_parts[to] {
+            try! mine.push(move part)
+        }
+        borrow var mine_keys = groups_keys[to] {
+            try! mine_keys.push(key)
+        }
+        borrow var mine_named = groups_named[to] {
+            try! mine_named.push(name)
+        }
+        k = k + 1
+    }
+    while groups_parts.len() > 0 {
+        let mine = groups_parts.pop()!
+        let mine_keys = groups_keys.pop()!
+        let mine_named = groups_named.pop()!
+        var cache = front.cache
+        var token = StringBuilder()
+        try! token.append(front.cache.token)
+        try! token.append("-w")
+        try! token.append(front.writers)
+        cache.token = token.build()
+        front.writers = front.writers + 1
+        let spawned = Thread.spawn { [move cache, move mine_keys, move mine, move mine_named] in
+            driver_store_parts(move cache, move mine_keys, move mine, move mine_named)
+        }
+        match spawned {
+            case Ok(handle) -> { try! front.stores.push(move handle) },
+            case Err(e) -> { driver_cache_warning("the front cache stores no layer: no thread to write them: {e}") }
+        }
+    }
+}
+
+// Each of `parts` encoded and stored as `keys`' entry, then the cache
+// bounded; returns how many were stored. Runs on a store thread, or inline
+// under the verify switch.
+func driver_store_parts(cache: DriverCache, keys: Vector<String>, parts: Vector<FrontPart>,
+                        named: Vector<String>) unsafe -> Int {
+    var stored = 0
+    var k = 0
+    while k < parts.len() {
+        let name = named[k]
+        match front_part_encode(&parts[k]) {
+            case Ok(image) -> {
+                var what = StringBuilder()
+                try! what.append("the layer ")
+                try! what.append(name)
+                driver_cache_write(&cache, keys[k], image, what.build())
+                stored = stored + 1
+            },
+            case Err(e) -> {
+                driver_cache_warning("the front cache does not store the layer {name}: {e}")
+            }
+        }
+        k = k + 1
+    }
+    driver_cache_rotate(&cache)
+    stored
+}
+
+// The state `cut` as the image codec writes it, for the verify switch.
+func driver_verify_image(cut: &FrontCut) -> Data {
+    match front_image_encode(&cut) {
+        case Ok(image) -> image,
+        case Err(e) -> panic("sawc: front cache verify: the state cannot be encoded: {}", e)
+    }
+}
+
+// THE FRONT CACHE VERIFY: under `SAWC_FRONT_VERIFY=1`, a lanes' switch never
+// set in a user's build, every layer `driver_front_extend` just stored is read
+// back from the front cache, applied to the state before it, and the result
+// encoded and compared with the state computed, `marks[base]` being the state
+// before layer `loaded` and `marks[base + k]` the state after layer
+// `loaded + k - 1`.
+// A difference is a part that does not rebuild its layer, which a table
+// rewritten in place without its marker makes (compiler/tools/front_parts.py),
+// and fails the command.
+func driver_verify_chain(front: &var DriverFront, plan: &ResLayerPlan, loaded: Int, count: Int,
+                         marks: &Vector<DriverMark>, base: Int, no_hidden_alloc: Bool) unsafe {
+    var rebuilt = match front_image_decode(marks[base].image.copy()) {
+        case Ok(c) -> move c,
+        case Err(e) -> panic("sawc: front cache verify: the state before the first stored layer does not decode: {}", e)
+    }
+    var key = front.key
+    var j = 0
+    while j < loaded {
+        key = driver_layer_key(key, &plan.layers[j], no_hidden_alloc)
+        j = j + 1
+    }
+    while j < count {
+        key = driver_layer_key(key, &plan.layers[j], no_hidden_alloc)
+        let name = plan.layers[j].step.name
+        guard let found = driver_cache_read(&front.cache, key) else {
+            panic("sawc: front cache verify: the layer {} was not stored", name)
+        }
+        let part = match front_part_decode(found.body) {
+            case Ok(p) -> move p,
+            case Err(e) -> panic("sawc: front cache verify: the layer {} does not decode: {}", name, e)
+        }
+        front_part_apply(&var rebuilt, &part)
+        driver_verify_same(&driver_verify_image(&rebuilt), &marks[base + j - loaded + 1].image,
+                           "the layer {name} rebuilt from its part", "its computed state")
+        j = j + 1
+    }
+}
+
+// The verify switch's check of the rewind over a chain's layers: `cut`, the
+// state the last of `marks` was taken of, put back to each of the others,
+// latest first (`driver_rewind`). `cut` is then the last mark's state again,
+// read from its image, which holds nothing process-local.
+func driver_verify_rewinds(cut: &var FrontCut, marks: &Vector<DriverMark>) {
+    let last = marks.len() - 1
+    var k = last - 1
+    while k >= 0 {
+        let _ = driver_rewind(&var cut, &marks[k], true)
+        k = k - 1
+    }
+    match front_image_decode(marks[last].image.copy()) {
+        case Ok(back) -> { cut = move back },
+        case Err(e) -> panic("sawc: front cache verify: the state after the last layer does not decode: {}", e)
+    }
+}
+
+// Fails the verify switch when `have`, the state `what`, is not `want`, the
+// state `against`, byte for byte.
+func driver_verify_same(have: &Data, want: &Data, what: String, against: String) {
+    var at = 0
+    while at < have.len() && at < want.len() && have[at] == want[at] {
+        at = at + 1
+    }
+    if at < have.len() || at < want.len() {
+        panic("sawc: front cache verify: {} differs from {}, first at byte {} ({} bytes against {})", what, against, at,
+              have.len(), want.len())
+    }
+}
+
+// Fails the verify switch over the appended table `table`, which a layer left
+// shorter than it found it.
+func driver_verify_shrunk(table: String) {
+    panic("sawc: front cache verify: the table {} is cut back below a layer's watermark, and its field carries no `front: rewritten in place` marker", table)
+}
+
+// THE LAYER KEY CHAIN: the hex SHA-256 of a versioned description of what one
+// layer's part is a function of, `parent` the key of the state before it
+// (std's key for the first layer after std's, `driver_front_key`), so a key
+// covers every layer before its own:
+//
+//   in the key                              why
+//   the parent's key                        the binary, std, the target and the
+//                                           profile, then each layer before
+//   the part and image formats              another layout is never looked up
+//   the layer's kind and name               the entry's layer checks `main`
+//   `--no-hidden-alloc`                     every layer after std's reads it
+//   each mapping the layer adds: its name,  `add_package` interns them; the
+//   its directory as spelled, its real      spelling reaches diagnostics and
+//   path                                    `#file`, the real path identity
+//   each module, in the scan's order: its   identity, diagnostics and `#file`,
+//   name, its file as spelled, its real     positions; the order fixes arena
+//   path, its package, its length and bytes positions in a package layer
+//
+//   not in it                               why
+//   later layers, other layers' mappings    no phase reads a later table; an
+//                                           overlap falls back to one layer
+//   files probed and not found, Saw.toml    they decide which files the scan
+//                                           reaches, and which package a
+//                                           module is of, and both are in it; a
+//                                           refusal's text is never stored
+//   codegen, cache and output flags, `-W`   read after drops, or only printed
+//   the environment, the working directory  no stage reads the first; the
+//                                           spellings and real paths cover the
+//                                           second
+// ENTRY POINTS:
+//     driver_front_extend
+//     driver_verify_chain
+//     driver_session_stand
+public func driver_layer_key(parent: String, layer: &ResPlannedLayer, no_hidden_alloc: Bool) unsafe -> String {
+    var hash = Sha256()
+    var head = StringBuilder()
+    try! head.append("sawc-front-layer ")
+    try! head.append(DRIVER_FRONT_FORMAT)
+    try! head.append("\npart ")
+    try! head.append(FRONT_PART_FORMAT)
+    try! head.append(" image ")
+    try! head.append(FRONT_IMAGE_FORMAT)
+    try! head.append("\nparent ")
+    try! head.append(parent)
+    try! head.append("\nlayer ")
+    try! head.append(if layer.step.kind == FrontLayerKind.Package { "package " } else { "program " })
+    driver_key_text(&var head, layer.step.name)
+    try! head.append(if no_hidden_alloc { "\nno-hidden-alloc" } else { "\nhidden-alloc" })
+    var k = 0
+    while k < layer.step.inputs.names.len() {
+        try! head.append("\nmap ")
+        driver_key_text(&var head, layer.step.inputs.names[k])
+        let dir = layer.step.inputs.dirs[k]
+        driver_key_text(&var head, dir)
+        driver_key_text(&var head, res_mapping(layer.step.inputs.names[k], dir).real)
+        k = k + 1
+    }
+    try! head.append("\nentry ")
+    driver_key_text(&var head, layer.step.inputs.path)
+    try! head.append("\n")
+    let text = head.build()
+    hash.update(&text)
+    k = 0
+    while k < layer.modules.len() {
+        var line = StringBuilder()
+        try! line.append("module ")
+        driver_key_text(&var line, layer.modules[k].name)
+        driver_key_text(&var line, layer.modules[k].file)
+        driver_key_text(&var line, layer.modules[k].real)
+        driver_key_text(&var line, layer.modules[k].package)
+        try! line.append(layer.modules[k].text.len())
+        try! line.append("\n")
+        let named = line.build()
+        hash.update(&named)
+        hash.update(&layer.modules[k].text)
+        k = k + 1
+    }
+    hash.finish()
+}
+
+// `text` with its length ahead of it, then a space: a field of a key's
+// description that no other field's text can run into.
+public func driver_key_text(out: &var StringBuilder, text: String) {
+    try! out.append(text.len())
+    try! out.append(" ")
+    try! out.append(text)
+    try! out.append(" ")
+}
+
+// THE FRONT CACHE KEY: the hex SHA-256 of a versioned description of what
+// std's cut is a function of, or None once a warning says what could not be
+// read. `mono_front_std` reads only these, so two builds whose keys agree
+// make one cut:
+//
+//   in the key                              why
+//   the entry format, the image format      another layout is never looked up
+//   the running binary's SHA-256            the suspension and runtime-ABI
+//                                           tables are compiled in; Stage 1
+//                                           and Stage 2 never share an image
+//   the std root as spelled, its real path  diagnostics and `#file` quote the
+//                                           spelling; the real path is each
+//                                           module's identity
+//   every `.saw` file std's layer can read: its path, length and bytes
+//                                           (`driver_front_std_files`)
+//   the target record: triple, word bits,   the only target facts std's layer
+//   atomics, FP unit                        reads; the builtins modules follow
+//   `runtime`, `freestanding`, `provider`   the profile record (`tc_profile`)
+//
+//   not in it                               why
+//   `--no-hidden-alloc`                     std is exempt; the program's
+//                                           layer sets it
+//   `--module-path`, the entry file         loaded in the program's layer
+//   `-O`, `-g`, `-c`, `--sanitize`, the     read after drops
+//   codegen-unit, LTO and cache flags, `-o`
+//   `-W`, `--notes`, the dump modes         what is printed, not std's state
+//   the environment                         no front-end stage reads one
+//   the working directory                   covered by the root's spelling and
+//                                           real path
+// ENTRY POINTS:
+//     driver_front_open
+func driver_front_key(front: &DriverFront) unsafe -> String? {
+    var problem = ""
+    let compiler = driver_binary_digest(&var problem)
+    if problem.len() > 0 {
+        driver_cache_warning("no front cache: {problem}, so std's front end is computed")
+        return None
+    }
+    let real = match Path(s: front.std_root).canonical() {
+        case Ok(p) -> p.as_string(),
+        case Err(e) -> {
+            let root = front.std_root
+            driver_cache_warning("no front cache: cannot find the real path of {root}: {e}, so std's front end is computed")
+            return None
+        }
+    }
+    guard let files = driver_front_std_files(front.std_root) else {
+        let root = front.std_root
+        driver_cache_warning("no front cache: cannot list the std root {root}, so std's front end is computed")
+        return None
+    }
+    var hash = Sha256()
+    var head = StringBuilder()
+    try! head.append("sawc-front-cache ")
+    try! head.append(DRIVER_FRONT_FORMAT)
+    try! head.append("\nimage ")
+    try! head.append(FRONT_IMAGE_FORMAT)
+    try! head.append("\ncompiler ")
+    try! head.append(compiler)
+    try! head.append("\nstd-root ")
+    try! head.append(front.std_root.len())
+    try! head.append(" ")
+    try! head.append(front.std_root)
+    try! head.append("\nstd-real ")
+    try! head.append(real.len())
+    try! head.append(" ")
+    try! head.append(real)
+    try! head.append("\ntarget ")
+    try! head.append(front.target.triple)
+    try! head.append(" ")
+    try! head.append(front.target.word_bits)
+    try! head.append(if front.target.atomics { " atomics" } else { " no-atomics" })
+    try! head.append(if front.target.float_unit { " float-unit" } else { " no-float-unit" })
+    try! head.append(if front.target.hardware_divide { " hardware-divide" } else { " no-hardware-divide" })
+    try! head.append("\nprofile")
+    try! head.append(if front.runtime { " runtime" } else { " no-runtime" })
+    try! head.append(if front.freestanding { " freestanding" } else { " hosted" })
+    try! head.append(if front.provider { " provider" } else { " no-provider" })
+    try! head.append("\n")
+    let text = head.build()
+    hash.update(&text)
+    let unread = driver_hash_std_files(&var hash, front.std_root, &files)
+    if unread.len() > 0 {
+        driver_cache_warning("no front cache: {unread}, so std's front end is computed")
+        return None
+    }
+    hash.finish()
+}
+
+// The hex SHA-256 of the running binary, which both the front cache's key and
+// `sawc --build-id` hold; "" once `problem` says why it cannot be had.
+public func driver_binary_digest(problem: &var String) unsafe -> String {
+    let binary = match Env.executable_path() {
+        case Ok(path) -> path,
+        case Err(e) -> {
+            problem = "cannot find this executable's path: {e}"
+            return ""
+        }
+    }
+    match driver_read_bytes(binary) {
+        case Ok(bytes) -> driver_object_digest(&bytes),
+        case Err(e) -> {
+            problem = "cannot read {binary}: {e}"
+            ""
+        }
+    }
+}
+
+// Feeds `hash`, for each of `files` (`driver_front_std_files`' list) under the
+// std root `root`, a line naming its path and length, then its bytes, which
+// is the part of the front cache's key and of `sawc --build-id` that reads
+// std; "" once it is done, else why a file could not be read.
+public func driver_hash_std_files(hash: &var Sha256, root: String, files: &Vector<String>) unsafe -> String {
+    var k = 0
+    while k < files.len() {
+        let rel = files[k]
+        k = k + 1
+        let bytes = match driver_read_bytes(driver_path(root, rel, "")) {
+            case Ok(b) -> b,
+            case Err(e) -> {
+                return "cannot read {rel} in the std root: {e}"
+            }
+        }
+        var line = StringBuilder()
+        try! line.append("file ")
+        try! line.append(rel.len())
+        try! line.append(" ")
+        try! line.append(rel)
+        try! line.append(" ")
+        try! line.append(bytes.len())
+        try! line.append("\n")
+        let named = line.build()
+        hash.update(&named)
+        hash.update(&bytes)
+    }
+    ""
+}
+
+// Every `.saw` file std's layer can read under the std root `root`, as paths
+// relative to it in byte order: the whole root; None when a directory cannot
+// be listed.
+public func driver_front_std_files(root: String) unsafe -> Vector<String>? {
+    var out = Vector<String>()
+    if not driver_front_walk(root, "", &var out) {
+        return None
+    }
+    out.sort()
+    move out
+}
+
+// Adds each `.saw` file under `root`'s `rel` (the root itself when empty),
+// in every directory below it, to `out`; false when a directory cannot be
+// listed. An entry that is neither a `.saw` file nor a directory is no
+// source of std's.
+func driver_front_walk(root: String, rel: String, out: &var Vector<String>) unsafe -> Bool {
+    let dir = if rel.len() == 0 { root } else { driver_path(root, rel, "") }
+    let entries = match Directory.list(Path(s: dir)) {
+        case Ok(found) -> move found,
+        case Err(_) -> {
+            return false
+        }
+    }
+    var k = 0
+    while k < entries.len() {
+        let name = entries[k].file_name() ?? ""
+        k = k + 1
+        let child = if rel.len() == 0 { name } else { driver_path(rel, name, "") }
+        if name.ends_with(".saw") {
+            try! out.push(child)
+            continue
+        }
+        let directory = match Directory.list(Path(s: driver_path(root, child, ""))) {
+            case Ok(_) -> true,
+            case Err(_) -> false
+        }
+        if directory && not driver_front_walk(root, child, &var out) {
+            return false
+        }
+    }
+    true
+}

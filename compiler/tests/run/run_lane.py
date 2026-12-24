@@ -3270,14 +3270,19 @@ def front_cache_commands():
     every run program's `.ll`, Blade's and each of its and its libraries'
     test files', a refused program's record, each
     stage subcommand's dump of two programs and of the layered fixture,
-    `fix --check`, `-W`'s warnings, a freestanding program's `.ll` and each
-    builtin lowering program's, and a provider and a runtime source's."""
+    `fix --check`, `-W`'s warnings, `lint` and `fix --check` over all of
+    Blade's sources at once, which one session checks, a freestanding
+    program's `.ll` and each builtin lowering program's, and a provider and a
+    runtime source's."""
     commands = [["build", "--emit-ll", "--std-root", "std", rel(src)] for src in cases()]
     blade = []
     for name, directory in (("blade", "blade/src"), ("toml", "libs/toml/src"), ("semver", "libs/semver/src"),
                             ("sha256", "libs/sha256/src"), ("imgformat", "libs/imgformat/src")):
         blade += ["--module-path", "%s=%s" % (name, directory)]
     commands.append(["build", "--emit-ll", "--std-root", "std"] + blade + ["blade/src/main.saw"])
+    sources = sorted(glob.glob(os.path.join(REPO, "blade", "src", "**", "*.saw"), recursive=True))
+    for command in (["lint", "-W", "all"], ["fix", "--check", "-W", "all"]):
+        commands.append(command + ["--std-root", "std"] + blade + [rel(source) for source in sources])
     # The packages' test files, each an entry outside its package's sources
     # with every package a layer before it.
     for test in sorted(glob.glob(os.path.join(REPO, "blade", "tests", "*.saw"))
@@ -3449,7 +3454,9 @@ def check_front_layers(failures, counts):
     again; six cold builds at once share one store. The verify switch
     (`SAWC_FRONT_VERIFY=1`) passes over the fixture and Blade, printing what
     the uncached build prints, and fails with a slicer built without one
-    marker (`front_parts.py --unmarked`)."""
+    marker (`front_parts.py --unmarked`), over a build and over a lint, whose
+    session puts the state back; and the rewind's pin fails with each faulty
+    slicer (`check_front_rewind_faults`)."""
     work = os.path.join(OUT, "front-layers")
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)
@@ -3813,7 +3820,8 @@ def check_front_verify(failures, work, tree, sawc):
     """The verify switch over the fixture and Blade, each on a fresh cache:
     it passes and prints what the uncached build prints. Then the fault pin:
     sawc built with a slicer that leaves out LAYERS_FAULT_FIELD's marker
-    fails the switch over the fixture. Returns the cases checked."""
+    fails the switch over the fixture, and over a lint of a program that
+    extends std's types and stores nothing. Returns the cases checked."""
     checked = 0
     for name, args in (("the layered fixture", layers_arguments(tree)), ("Blade", blade_arguments())):
         off = sawc(["build", "--emit-ll"] + args, extra={"SAWC_FRONT_CACHE": "off"})
@@ -3854,7 +3862,55 @@ def check_front_verify(failures, work, tree, sawc):
     if r.returncode == 0 or "front cache verify: the layer" not in r.stderr:
         failures.append("run front verify: with %s's marker left out the switch exits %d: %s"
                         % (LAYERS_FAULT_FIELD, r.returncode, r.stderr.strip()[:300]))
-    return checked + 1
+    r = sawc(["lint", "--std-root", os.path.join(REPO, "std"), os.path.join(REPO, REWIND_EXTENDS)],
+             os.path.join(fault, "cache"), {"SAWC_FRONT_VERIFY": "1"}, binary=faulty)
+    if r.returncode == 0 or "front cache verify: the state a rewind puts back" not in r.stderr:
+        failures.append("run front verify: with %s's marker left out a lint under the switch exits %d: %s"
+                        % (LAYERS_FAULT_FIELD, r.returncode, r.stderr.strip()[:300]))
+    return checked + 2 + check_front_rewind_faults(failures, fault)
+
+
+# A program whose layer extends std's types, so it rewrites their member runs.
+REWIND_EXTENDS = "compiler/tests/std/layers/ext_probe.saw"
+# Each fault a rewind can have, by the flag that makes it, the field it is
+# made at, and what the pin says: a table left long, a table rewritten in
+# place and only cut, and state no image holds left as the layer made it.
+REWIND_FAULTS = (("--uncut", "tc.res.records", "the state put back differs"),
+                 ("--unmarked", LAYERS_FAULT_FIELD, "the state put back differs"),
+                 ("--unreset", "tc.lint_sites", "the process-local field"))
+
+
+def check_front_rewind_faults(failures, work):
+    """`compiler/mono/tests/front_rewind.saw` built with a slicer of each of
+    REWIND_FAULTS fails over REWIND_EXTENDS, which it passes with the
+    committed one. Returns the cases checked."""
+    for k, (flag, field, said) in enumerate(((None, None, "1 programs put back"),) + REWIND_FAULTS):
+        mono = os.path.join(work, "rewind%d" % k)
+        shutil.copytree(os.path.join(COMPILER, "mono", "src"), mono)
+        if flag is not None:
+            r = subprocess.run([sys.executable, os.path.join(COMPILER, "tools", "front_parts.py"), flag, field,
+                                "--out", os.path.join(mono, "frontparts.saw")],
+                               cwd=REPO, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+            if r.returncode != 0:
+                failures.append("run front rewind: no slicer with %s %s: %s"
+                                % (flag, field, (r.stdout + r.stderr).strip()[:300]))
+                continue
+        packages = []
+        for name, path in build.STAGE_PACKAGES:
+            packages += ["--module-path", "%s=%s" % (name, mono if name == "sawmono" else os.path.join(REPO, path))]
+        exe = os.path.join(work, "rewind%d.out" % k)
+        r = subprocess.run([build.SAWC, "build", "-g0", "--std-root", "std"] + packages
+                           + ["compiler/mono/tests/front_rewind.saw", "-o", exe], cwd=REPO, capture_output=True,
+                           text=True, timeout=BUILD_TIMEOUT)
+        if r.returncode != 0:
+            failures.append("run front rewind: the pin does not build with %s %s: %s"
+                            % (flag, field, (r.stdout + r.stderr).strip()[:300]))
+            continue
+        r = subprocess.run([exe, REWIND_EXTENDS], cwd=REPO, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+        if (r.returncode == 0) != (flag is None) or said not in r.stdout + r.stderr:
+            failures.append("run front rewind: with %s %s the pin exits %d: %s"
+                            % (flag, field, r.returncode, (r.stdout + r.stderr).strip()[:300]))
+    return 1 + len(REWIND_FAULTS)
 
 
 def time_stage_lines(failures, stderr, split):

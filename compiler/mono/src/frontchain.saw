@@ -30,7 +30,7 @@ public func front_part_encode(part: &FrontPart) -> Result<Data, FrontImageError>
 
 // The part an entry's body holds, or why it holds none.
 // ENTRY POINTS:
-//     driver_front_chain
+//     driver_front_extend
 //     driver_verify_chain
 public func front_part_decode(image: Data) -> Result<FrontPart, FrontImageError> {
     let body = match front_unframe(move image, "sawc-front-part", FRONT_PART_FORMAT) {

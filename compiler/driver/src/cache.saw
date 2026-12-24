@@ -1,0 +1,458 @@
+// The driver's caches on disk, the object cache and the front cache alike:
+// entries under a key, in generations, each written whole under its writer's
+// own name and renamed into place.
+
+import host.{DRIVER_NEWLINE, driver_directory_exists, driver_environment, driver_make_directories, driver_path,
+             driver_read_bytes, driver_write_bytes, driver_write_error}
+import sha256.{Sha256}
+import std.data.{Data}
+import std.directory.{Directory}
+import std.file.{File}
+import std.path.{Path}
+import std.time
+
+// The furthest into an entry its header's line break may be:
+// `sawc-object N KEY LENGTH DIGEST`, with a 64-digit key and digest.
+static DRIVER_CACHE_HEADER_MAX: Int = 192
+
+// The bytes of /dev/urandom an entry's temporary name carries.
+static DRIVER_CACHE_TOKEN_BYTES: Int = 8
+
+// How often a store tries again in the newest generation when rotations by
+// other builds remove the one it writes into (`driver_cache_store`).
+static DRIVER_CACHE_STORE_ATTEMPTS: Int = 3
+
+// The cache's directory: `SAWC_CACHE_DIR`, else `$XDG_CACHE_HOME/sawc`, else
+// `$HOME/.cache/sawc`; "" once a warning says there is none, for a cache of
+// `kind`.
+public func driver_cache_directory(kind: &DriverCacheKind) unsafe -> String {
+    let named = driver_environment("SAWC_CACHE_DIR")
+    if named.len() > 0 {
+        return named
+    }
+    let xdg = driver_environment("XDG_CACHE_HOME")
+    if xdg.len() > 0 {
+        return driver_path(xdg, "sawc", "")
+    }
+    let home = driver_environment("HOME")
+    if home.len() > 0 {
+        return driver_path(driver_path(home, ".cache", ""), "sawc", "")
+    }
+    let what = kind.what
+    let without = kind.without
+    driver_cache_warning("no {what}: none of SAWC_CACHE_DIR, XDG_CACHE_HOME and HOME is set, so {without}")
+    ""
+}
+
+// What a cache's entries are: the directory under the cache's root holding
+// their generations, their file suffix, their first line's magic word and
+// format, and whether that line records the body's SHA-256; and, for its
+// warnings, the cache's name, what a build does instead of a fetch it cannot
+// make, and what it does with no cache at all.
+public struct DriverCacheKind {
+    under: String
+    suffix: String
+    magic: String
+    format: Int
+    digested: Bool
+    what: String
+    redo: String
+    without: String
+}
+
+// A cache one build uses, of `kind`: `dir`, the generations of its entries,
+// "" when the build uses none; for the object cache, `thinlto`, the ThinLTO
+// link's own, and `clang` and `fingerprint`, which every object key covers;
+// `entries`, the bound; and `token`, which names this build's temporary
+// entries.
+public struct DriverCache {
+    kind: DriverCacheKind
+    dir: String
+    thinlto: String
+    clang: String
+    fingerprint: String
+    entries: Int
+    token: String
+}
+
+// A name no other build's temporary entry takes: random bytes in hex, or,
+// where /dev/urandom cannot be read, the time.
+// The driver runs no executor, so the device read blocks its thread.
+public func driver_cache_token() unsafe blocking -> String {
+    var out = StringBuilder()
+    match File.open(Path(s: "/dev/urandom")) {
+        case Ok(handle) -> {
+            var file = move handle
+            match file.read(size: DRIVER_CACHE_TOKEN_BYTES) {
+                case Ok(bytes) -> {
+                    var k = 0
+                    while k < bytes.len() {
+                        try! out.append((bytes.get(k) ?? Byte(0)) as Int)
+                        try! out.append("-")
+                        k = k + 1
+                    }
+                },
+                case Err(_) -> {}
+            }
+            let _ = file.close()
+        },
+        case Err(_) -> {}
+    }
+    try! out.append(time.unix_timestamp() as Int)
+    out.build()
+}
+
+// The numbers of the cache's generations, the directories `DIR/gN`, in
+// ascending order; anything else there is left alone.
+func driver_cache_generations(cache: &DriverCache) unsafe -> Vector<Int> {
+    var out = Vector<Int>()
+    match Directory.list(Path(s: cache.dir)) {
+        case Ok(entries) -> {
+            var k = 0
+            while k < entries.len() {
+                let name = entries[k].file_name() ?? ""
+                if name.starts_with("g") {
+                    let n = name.substring(1, name.len()).to_int() ?? 0
+                    if n > 0 {
+                        try! out.push(n)
+                    }
+                }
+                k = k + 1
+            }
+        },
+        case Err(e) -> {
+            let what = cache.kind.what
+            let dir = cache.dir
+            driver_cache_warning("cannot list the {what}'s generations in {dir}: {e}")
+        }
+    }
+    out.sort()
+    move out
+}
+
+// The directory of generation `n` in `dir`.
+func driver_cache_generation(dir: String, n: Int) -> String {
+    var name = StringBuilder()
+    try! name.append("g")
+    try! name.append(n)
+    driver_path(dir, name.build(), "")
+}
+
+// Where generation `n` holds `key`'s entry.
+func driver_cache_entry(cache: &DriverCache, n: Int, key: String) -> String {
+    driver_path(driver_cache_generation(cache.dir, n), key, cache.kind.suffix)
+}
+
+// An entry's first line, which a read checks: the magic and format, the key,
+// the length of the body that follows it, and, for a kind that records one,
+// the body's SHA-256 `digest`.
+func driver_cache_header(cache: &DriverCache, key: String, length: Int, digest: String) -> String {
+    var line = StringBuilder()
+    try! line.append(driver_cache_header_head(&cache, key, length))
+    if cache.kind.digested {
+        try! line.append(" ")
+        try! line.append(digest)
+    }
+    line.build()
+}
+
+// An entry's first line up to its digest.
+func driver_cache_header_head(cache: &DriverCache, key: String, length: Int) -> String {
+    var line = StringBuilder()
+    try! line.append(cache.kind.magic)
+    try! line.append(" ")
+    try! line.append(cache.kind.format)
+    try! line.append(" ")
+    try! line.append(key)
+    try! line.append(" ")
+    try! line.append(length)
+    line.build()
+}
+
+// The hex SHA-256 of an entry's body, which its header records for a kind
+// that records one.
+public func driver_object_digest(bytes: &Data) unsafe -> String {
+    var hash = Sha256()
+    hash.update(&bytes)
+    hash.finish()
+}
+
+// The newest generation's number, `g1` made when there is none; 0 once a
+// warning says it cannot be.
+func driver_cache_newest(cache: &DriverCache) unsafe -> Int {
+    let generations = driver_cache_generations(&cache)
+    if generations.len() > 0 {
+        return generations[generations.len() - 1]
+    }
+    let problem = driver_make_directories(driver_cache_generation(cache.dir, 1))
+    if problem.len() > 0 {
+        let what = cache.kind.what
+        driver_cache_warning("the {what} stores nothing: {problem}")
+        return 0
+    }
+    1
+}
+
+// An entry read from a cache: where it was found, and its body.
+public struct DriverCached {
+    path: String
+    body: Data
+}
+
+extension DriverCached: NoCopy {}
+
+// THE CACHE READ: `key`'s entry's body, found in the newest generation, or in
+// an older one and moved into the newest, so an entry in use outlives the
+// next rotation. An entry that cannot be read, whose header is not its own,
+// or whose body's bytes are not the ones its header's SHA-256 names, is a
+// warning and a miss: the build does the work instead, and stores the entry
+// again.
+// ENTRY POINTS:
+//     driver_cache_fetch
+//     driver_front_cut
+//     driver_front_extend
+//     driver_verify_chain
+public func driver_cache_read(cache: &DriverCache, key: String) unsafe -> DriverCached? {
+    let what = cache.kind.what
+    let redo = cache.kind.redo
+    let generations = driver_cache_generations(&cache)
+    if generations.len() == 0 {
+        return None
+    }
+    let newest = generations[generations.len() - 1]
+    let current = driver_cache_entry(&cache, newest, key)
+    var found = ""
+    var k = generations.len() - 1
+    while k >= 0 && found.len() == 0 {
+        let at = driver_cache_entry(&cache, generations[k], key)
+        if File.exists(Path(s: at)) {
+            if generations[k] == newest {
+                found = at
+            } else {
+                // A rename another build makes first leaves this one nothing
+                // to move, and the entry where that build put it.
+                match File.rename(Path(s: at), Path(s: current)) {
+                    case Ok(_) -> {
+                        found = current
+                    },
+                    case Err(_) -> {
+                        if File.exists(Path(s: current)) {
+                            found = current
+                        }
+                    }
+                }
+            }
+        }
+        k = k - 1
+    }
+    if found.len() == 0 {
+        return None
+    }
+    let entry = match driver_read_bytes(found) {
+        case Ok(bytes) -> bytes,
+        case Err(e) -> {
+            driver_cache_warning("cannot read the {what} entry {found}: {e}; {redo}")
+            return None
+        }
+    }
+    var line = 0 - 1
+    var i = 0
+    while i < entry.len() && i < DRIVER_CACHE_HEADER_MAX && line < 0 {
+        if ((entry.get(i) ?? Byte(0)) as Int) == DRIVER_NEWLINE {
+            line = i
+        }
+        i = i + 1
+    }
+    var header = ""
+    if line > 0 {
+        if let head = entry.slice(0, line) {
+            header = match head.to_string() {
+                case Ok(text) -> text,
+                case Err(_) -> ""
+            }
+        }
+    }
+    let head = driver_cache_header_head(&cache, key, entry.len() - line - 1)
+    var prefix = StringBuilder()
+    try! prefix.append(head)
+    if cache.kind.digested {
+        try! prefix.append(" ")
+    }
+    let begins = prefix.build()
+    let whole = cache.kind.digested && header.starts_with(begins)
+    if line < 0 || not (whole || header.equals(begins)) {
+        driver_cache_warning("the {what} entry {found} is damaged: its first line does not begin `{head}`; {redo}")
+        return None
+    }
+    guard let body = entry.slice(line + 1, entry.len()) else {
+        return None
+    }
+    if cache.kind.digested {
+        let digest = driver_object_digest(&body)
+        if not header.equals(driver_cache_header(&cache, key, body.len(), digest)) {
+            driver_cache_warning("the {what} entry {found} is damaged: its object's SHA-256 is {digest}, not the one its first line records; {redo}")
+            return None
+        }
+    }
+    DriverCached(path: found, body: body)
+}
+
+// THE CACHE WRITE: `body` stored as `key`'s entry in the newest generation,
+// `stored` naming it in a warning: written under its writer's own temporary
+// name, `cache.token`, which no other command and no other store thread of
+// this one holds (`driver_spawn_stores`), then renamed into place, so a build
+// reading the cache meanwhile finds
+// the whole entry or none, and two builds storing one key both succeed. When
+// a rotation removes the generation, or the temporary entry, meanwhile, the
+// store starts again in the newest generation; one that fails every attempt
+// is a warning, and the build goes on.
+// ENTRY POINTS:
+//     driver_cache_store
+//     driver_front_cut
+//     driver_store_parts
+public func driver_cache_write(cache: &DriverCache, key: String, body: Data, stored: String) unsafe blocking {
+    let what = cache.kind.what
+    let digest = if cache.kind.digested { driver_object_digest(&body) } else { "" }
+    let header = driver_cache_header(&cache, key, body.len(), digest)
+    var line = StringBuilder()
+    try! line.append(header)
+    try! line.append("\n")
+    var entry = match line.build().to_data() {
+        case Ok(bytes) -> bytes,
+        case Err(e) -> {
+            driver_cache_warning("the {what} does not store {stored}: {e}")
+            return
+        }
+    }
+    match entry.append(body) {
+        case Ok(_) -> {},
+        case Err(e) -> {
+            driver_cache_warning("the {what} does not store {stored}: {e}")
+            return
+        }
+    }
+    var why = ""
+    var attempt = 0
+    while attempt < DRIVER_CACHE_STORE_ATTEMPTS {
+        let generation = driver_cache_newest(&cache)
+        if generation == 0 {
+            return
+        }
+        let final = driver_cache_entry(&cache, generation, key)
+        var named = StringBuilder()
+        try! named.append(final)
+        try! named.append(".")
+        try! named.append(cache.token)
+        try! named.append(".tmp")
+        let temporary = named.build()
+        match driver_write_bytes(temporary, entry) {
+            case Ok(_) -> {
+                match File.rename(Path(s: temporary), Path(s: final)) {
+                    case Ok(_) -> {
+                        return
+                    },
+                    case Err(e) -> {
+                        why = "{e}"
+                    }
+                }
+            },
+            case Err(e) -> {
+                why = "{e}"
+            }
+        }
+        attempt = attempt + 1
+    }
+    driver_cache_warning("the {what} does not store {stored}: {why}")
+}
+
+// Bounds the cache: when the newest generation holds more than half of
+// `cache.entries`, a new generation starts and every one older than the one
+// before it is removed, so the cache holds about `entries` entries and every
+// entry used since the last rotation survives the next. Two builds rotating
+// at once both succeed: the second finds the new generation made, and each
+// removal tolerates the other's (`driver_cache_remove_generation`).
+public func driver_cache_rotate(cache: &DriverCache) unsafe {
+    let generations = driver_cache_generations(&cache)
+    if generations.len() == 0 {
+        return
+    }
+    let newest = generations[generations.len() - 1]
+    let held = match Directory.list(Path(s: driver_cache_generation(cache.dir, newest))) {
+        case Ok(entries) -> entries.len(),
+        case Err(_) -> 0
+    }
+    if held <= cache.entries / 2 {
+        return
+    }
+    let next = driver_cache_generation(cache.dir, newest + 1)
+    match Directory.create(Path(s: next)) {
+        case Ok(_) -> {},
+        case Err(e) -> {
+            if not driver_directory_exists(next) {
+                driver_cache_warning("the {cache.kind.what} cannot start a generation: cannot create {next}: {e}")
+                return
+            }
+        }
+    }
+    var k = 0
+    while k < generations.len() {
+        if generations[k] < newest {
+            driver_cache_remove_generation(&cache, generations[k])
+        }
+        k = k + 1
+    }
+}
+
+// Removes generation `n` and its entries. An entry or the directory already
+// gone is another build's removal, and an entry that appears meanwhile, which
+// a build still storing into this generation writes, keeps the directory for
+// the next rotation: that build's rename then fails and it stores the entry
+// in the newest generation (`driver_cache_store`).
+func driver_cache_remove_generation(cache: &DriverCache, n: Int) unsafe {
+    let what = cache.kind.what
+    let dir = driver_cache_generation(cache.dir, n)
+    let listed = Directory.list(Path(s: dir))
+    let entries = match listed {
+        case Ok(found) -> move found,
+        case Err(_) -> {
+            return
+        }
+    }
+    var k = 0
+    while k < entries.len() {
+        match File.remove(entries[k]) {
+            case Ok(_) -> {},
+            case Err(e) -> {
+                match e.kind() {
+                    case NotFound -> {},
+                    case _ -> {
+                        driver_cache_warning("cannot remove the {what} entry {entries[k].as_string()}: {e}")
+                    }
+                }
+            }
+        }
+        k = k + 1
+    }
+    match Directory.remove(Path(s: dir)) {
+        case Ok(_) -> {},
+        case Err(e) -> {
+            let left = match Directory.list(Path(s: dir)) {
+                case Ok(found) -> found.len(),
+                case Err(_) -> 0
+            }
+            if driver_directory_exists(dir) && left == 0 {
+                driver_cache_warning("cannot remove the {what} generation {dir}: {e}")
+            }
+        }
+    }
+}
+
+// `sawc build: warning: TEXT` on standard error: what the object cache or
+// the std front cache could not do, which changes how a build gets an object
+// or std's cut and never which one it gets, so the build goes on.
+public func driver_cache_warning(text: String) unsafe {
+    var line = StringBuilder()
+    try! line.append("sawc build: warning: ")
+    try! line.append(text)
+    driver_write_error(line.build())
+}

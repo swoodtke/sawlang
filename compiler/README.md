@@ -70,7 +70,12 @@ compiler/
                       (tests/run/README.md has its translation and `sawc build`)
     src/*.saw
   driver/             the `sawc` binary, package `sawc`
-    src/main.saw
+    src/main.saw      the commands
+    src/session.saw   one front end that checks many entries ("The session")
+    src/front.saw     std's and the packages' layers, loaded or computed, and the
+                      front cache's keys, stores and verify switch
+    src/cache.saw     the caches' entries on disk; src/host.saw, files and the
+                      environment; src/docs.saw, the API JSON
   seed/               the bootstrap seed's manifest (sawc's own IR per host target,
                       by SHA-256, on the blob host) and the commit it was emitted
                       from (pin); see "The seed"
@@ -380,7 +385,7 @@ brought through drop elaboration, the state the image codec
 so a build whose key the cache holds reads std's front end instead of
 computing it, and std's verifiers, which ran when the image was made, do not
 run again; their lines are in the image. `driver_front_cut` in
-`driver/src/main.saw` loads the cut or computes it with `mono_front_std` (the
+`driver/src/front.saw` loads the cut or computes it with `mono_front_std` (the
 one maker of it) and stores it, and hands it down to each stage's entry, so a
 loaded cut and a computed one are one value to every stage. The key
 (`driver_front_key`, whose comment holds the table of what is in it and what is
@@ -448,6 +453,43 @@ the computed state's, any difference a panic. The run lane runs it over every
 command of the front cache differential and over the layered fixture, Blade
 and a sawc built without one marker, which must fail; the fixpoint lane runs it
 once over sawc's own build.
+
+### The session
+
+`sawc lint` and `sawc fix` check every file they are given in one session
+(`driver/src/session.saw`), which loads std and the packages once. A check
+runs the entry's own layer on top of them, the command reads the program, and
+the next check first puts the state back. Each file prints what a command of
+its own would.
+
+Putting the state back is the slicer's third use of what it knows.
+`front_part_rewind` cuts each appended table to its length at the mark, and
+copies each table rewritten in place and each scalar from the mark's snapshot,
+so a layer can be undone wherever it stopped: at typecheck, at a refusal of any
+stage, or after drops. State marked `// front: process-local` is in no
+snapshot, and is made anew by its type's constructor; `front_parts.py` refuses
+such a field when it finds none. An appended table that a layer left shorter than it
+found it cannot be put back, and the session then loads the state again.
+
+A session keeps a mark after std and after each package. The next entry's plan
+reads every file it reaches, and a package's layer stays only while its chain
+key is the one it was loaded under; the state goes back to the last mark the
+two plans share, and the layers after it are loaded or computed. So an edit to
+a package between two checks is seen, `sawc fix`'s own rewrites included, and
+so is one to a module beside the entry, which every check reads from disk. A
+refused package's layer has no key, since its messages can depend on files the
+key leaves out, and runs again for each entry. Std is read once: a session
+that outlives one command has to compute std's key again and start over when it
+changes.
+
+`SAWC_FRONT_VERIFY=1` checks the rewind too. A command that computes layers puts
+its state back to each layer's start in turn, and a session runs each entry
+through drops and through typecheck, undoing both; each time the state's image
+must be the one before, byte for byte, and each process-local field as its
+constructor makes it. `mono/tests/front_rewind.saw` pins it over a program
+refused at each stage, a broken invariant and a hundred checks, the run lane
+over slicers with a fault in the rewind, and the lint lane over entries that
+share some of their packages and modules.
 
 Every step of `build.py` is cached by key, so an unchanged tree compiles and
 links nothing. The seed's files are cached under `.build/blobs/` by SHA-256,

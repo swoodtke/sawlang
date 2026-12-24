@@ -133,7 +133,8 @@ public func mono_front_program(front: &var FrontCut, inputs: &FrontInputs, no_hi
 // `--no-hidden-alloc` reaches every layer after std's.
 // ENTRY POINTS:
 //     mono_front_program
-//     driver_front_chain
+//     driver_front_extend
+//     driver_session_check
 public func mono_front_layer(front: &var FrontCut, step: &FrontStep, no_hidden_alloc: Bool) {
     mono_front_inputs(&var front, step.kind, &step.inputs, no_hidden_alloc)
 }

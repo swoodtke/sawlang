@@ -1,0 +1,118 @@
+// What the driver asks of the host: files, directories, the environment and
+// standard error.
+
+import std.data.{Data}
+import std.directory.{Directory}
+import std.env.{Env}
+import std.file.{File}
+import std.path.{Path}
+import std.systemerror.{SystemError}
+
+extern "C" {
+    func __saw_rt_write_error(ptr: UnsafePointer<Int8>, len: Int)
+}
+
+public static DRIVER_NEWLINE: Int = 10
+public static DRIVER_SLASH: Int = 47
+
+// The value of environment variable `name`, or "" when it is unset or holds
+// no text.
+public func driver_environment(name: String) -> String {
+    match Env.get(name) {
+        case Ok(value) -> value,
+        case Err(_) -> ""
+    }
+}
+
+// Whether `path` names a directory, or a link to one. A path that ends in a
+// separator resolves only when what comes before it is a directory (POSIX,
+// Pathname Resolution). `Directory.exists` asks a runtime seam the seed's
+// runtime lacks, and Stage 1 links that runtime (SL-1365).
+public func driver_directory_exists(path: String) -> Bool {
+    if path.is_empty() {
+        return false
+    }
+    var entered = StringBuilder()
+    try! entered.append(path)
+    try! entered.append("/")
+    File.exists(Path(s: entered.build()))
+}
+
+// Makes the directory `path` and each missing one above it; the reason one
+// cannot be made, or "". One another build makes meanwhile is no failure.
+public func driver_make_directories(path: String) unsafe -> String {
+    var k = 1
+    while k <= path.len() {
+        if k == path.len() || (path.byte_at(k) as Int) == DRIVER_SLASH {
+            let prefix = path.substring(0, k)
+            if not driver_directory_exists(prefix) {
+                match Directory.create(Path(s: prefix)) {
+                    case Ok(_) -> {},
+                    case Err(e) -> {
+                        if not driver_directory_exists(prefix) {
+                            return "cannot create {prefix}: {e}"
+                        }
+                    }
+                }
+            }
+        }
+        k = k + 1
+    }
+    ""
+}
+
+// The bytes of the file at `path`.
+public func driver_read_bytes(path: String) unsafe -> Result<Data, SystemError> {
+    var file = try File.open(Path(s: path))
+    let bytes = try file.read()
+    try file.close()
+    return bytes
+}
+
+// Writes `bytes` to the file at `path`, replacing what it holds.
+// The driver runs no executor, so the write blocks its thread.
+public func driver_write_bytes(path: String, bytes: Data) unsafe blocking -> Result<Void, SystemError> {
+    var file = try File.create(Path(s: path))
+    let _ = try file.write(bytes)
+    try file.close()
+    return
+}
+
+// `text` and a newline on standard error.
+public func driver_write_error(text: String) unsafe {
+    var line = StringBuilder()
+    try! line.append(text)
+    try! line.append("\n")
+    let message = line.build()
+    if let bytes = message.c_string() {
+        __saw_rt_write_error(bytes, message.len())
+    }
+}
+
+// `time: NAME MS ms` on standard error, the milliseconds rounded to one
+// decimal, as `--time-stages` reports its steps.
+public func driver_time_line(name: String, nanos: Int) unsafe {
+    let tenths = (nanos + 50_000) / 100_000
+    var text = StringBuilder()
+    try! text.append("time: ")
+    try! text.append(name)
+    try! text.append(" ")
+    try! text.append(tenths / 10)
+    try! text.append(".")
+    try! text.append(tenths % 10)
+    try! text.append(" ms\n")
+    let line = text.build()
+    if let bytes = line.c_string() {
+        __saw_rt_write_error(bytes, line.len())
+    }
+}
+
+// `DIR/NAME` followed by `suffix`.
+public func driver_path(dir: String, name: String, suffix: String) -> String {
+    var out = StringBuilder()
+    try! out.append(dir)
+    try! out.append("/")
+    try! out.append(name)
+    try! out.append(suffix)
+    out.build()
+}

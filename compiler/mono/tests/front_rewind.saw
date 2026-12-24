@@ -1,0 +1,199 @@
+// The rewind's pins: once a program's layer has run on std's cut, whole or
+// through typecheck alone, `front_part_rewind` gives the cut back, byte for
+// byte as the image codec writes it and with every process-local field as its
+// constructor makes it.
+//
+// With no arguments it runs a program that is clean through drops, one refused
+// at each stage, one whose layer ends in an `INVARIANT`, and a hundred checks
+// in a row. With arguments it runs each file named, and says how many it ran;
+// the run lane gives it one refused fixture of every stage against a slicer
+// with a fault, which it must fail on. Paths are the repository root's, where
+// the runner runs.
+
+import sawasserts.layout.{asserts_inputs, asserts_program_layer}
+import sawmono.api.{mono_front_layer, mono_front_std}
+import sawmono.frontimage.{FrontCut, front_image_encode}
+import sawmono.frontparts.{FrontSnap, front_part_lengths, front_part_local_left, front_part_rewind,
+                           front_part_shrunk, front_part_snapshot}
+import sawresolve.layer.{front_program_step}
+import sawtarget.layout.{target_front_end}
+import std.data.{Data}
+import std.env.{Env}
+
+static ROUNDS: Int = 100
+
+// Where the front end stops at a program.
+enum Stage {
+    case Clean,
+    case Parse,
+    case Resolve,
+    case Typecheck,
+    case Borrowck,
+    case Drops
+}
+
+extension Stage: Printable {
+    func format(&self, into: &var StringBuilder) {
+        let name = match self {
+            case Clean -> "no stage",
+            case Parse -> "the parser",
+            case Resolve -> "resolve",
+            case Typecheck -> "typecheck",
+            case Borrowck -> "the borrow check",
+            case Drops -> "drop elaboration"
+        }
+        try! into.append(name)
+    }
+}
+
+// Std's cut, and what puts it back: its lengths, its snapshot and its image.
+struct Held {
+    cut: FrontCut
+    lengths: Vector<Int>
+    snap: FrontSnap
+    image: Data
+}
+
+extension Held: NoCopy {}
+
+func main() {
+    let args = try! Env.args()
+    var held = hold()
+    if args.len() > 1 {
+        for i in 1..args.len() {
+            let _ = pin_rewind(&var held, args[i])
+        }
+        print("{} programs put back", args.len() - 1)
+        return
+    }
+    pin_stage(&var held, "compiler/tests/run/hello.saw", Stage.Clean)
+    pin_stage(&var held, "compiler/tests/std/layers/ext_probe.saw", Stage.Clean)
+    pin_stage(&var held, "tests/corpus/attr_duplicate_error.saw", Stage.Parse)
+    pin_stage(&var held, "compiler/tests/resolve/refuse/name.undefined.value.saw", Stage.Resolve)
+    pin_stage(&var held, "compiler/tests/typecheck/refuse/type.mismatch.argument.saw", Stage.Typecheck)
+    pin_stage(&var held, "compiler/tests/borrowck/refuse/loan.drop-while-borrowed.saw", Stage.Borrowck)
+    pin_stage(&var held, "compiler/tests/drops/refuse/drop.must-consume.bare.saw", Stage.Drops)
+    pin_invariant(&var held, "compiler/tests/run/hello.saw")
+    pin_many(&var held, "compiler/tests/run/traits.saw")
+}
+
+func image_of(cut: &FrontCut) -> Data {
+    match front_image_encode(&cut) {
+        case Ok(d) -> move d,
+        case Err(e) -> panic("the image of a cut cannot be written: {}", e)
+    }
+}
+
+func hold() -> Held {
+    let target = target_front_end("arm64-apple-darwin", "")
+    let none = Vector<String>()
+    let inputs = asserts_inputs("", &none, &none, target, false)
+    let cut = mono_front_std("std", target, &inputs)
+    let lengths = front_part_lengths(&cut)
+    let snap = front_part_snapshot(&cut)
+    let image = image_of(&cut)
+    Held(cut: move cut, lengths: move lengths, snap: move snap, image: move image)
+}
+
+// Whether `held`'s cut is the state it was made in, after `what`.
+func expect_put_back(held: &Held, path: String, what: String) {
+    let left = front_part_local_left(&held.cut)
+    assert(left.is_empty(), "{path}: after {what}, the process-local field {left} is not put back")
+    if let at = first_difference(&image_of(&held.cut), &held.image) {
+        panic("{path}: after {what}, the state put back differs from the one before, first at byte {at}")
+    }
+}
+
+// The first byte `a` and `b` differ at, the shorter one's end included.
+func first_difference(a: &Data, b: &Data) -> Int? {
+    var at = 0
+    while at < a.len() && at < b.len() && a[at] == b[at] {
+        at += 1
+    }
+    if at == a.len() && at == b.len() { None } else { at }
+}
+
+// Puts `held`'s cut back to the state it was made in.
+func put_back(held: &var Held, path: String) {
+    let shrunk = front_part_shrunk(&held.cut, &held.lengths)
+    assert(shrunk.is_empty(), "{path}: the layer leaves the table {shrunk} shorter than it found it")
+    front_part_rewind(&var held.cut, &held.lengths, &held.snap)
+}
+
+// The layer of `path` through typecheck alone, which is what a lint runs.
+func run_typecheck(held: &var Held, path: String) {
+    let none = Vector<String>()
+    asserts_program_layer(&var held.cut.drops.bc.mir.tc, path, &none, &none, false)
+}
+
+// The layer of `path` through every stage before mono.
+func run_whole(held: &var Held, path: String) {
+    let none = Vector<String>()
+    mono_front_layer(&var held.cut, &front_program_step(path, &none, &none), false)
+}
+
+// Where the layer just run on `held`'s cut stops.
+func stopped_at(held: &Held) -> Stage {
+    borrow let p = held.cut.drops {
+        if p.bc.mir.tc.res.diags.len() > 0 {
+            let first = p.bc.mir.tc.res.diags[0]
+            return if first.id == "resolve.parse-refused" { Stage.Parse } else { Stage.Resolve }
+        }
+        if p.bc.mir.tc.diags.len() > 0 {
+            return Stage.Typecheck
+        }
+        if p.bc.diags.len() > 0 {
+            return Stage.Borrowck
+        }
+        if p.diags.len() > 0 { Stage.Drops } else { Stage.Clean }
+    }
+}
+
+// `path`'s layer run whole and undone, then through typecheck and undone, and
+// the state then compared: what one rewind misses, the next one leaves. Says
+// where the whole layer stopped.
+// THE REWIND's pin.
+func pin_rewind(held: &var Held, path: String) -> Stage {
+    run_whole(&var held, path)
+    let stage = stopped_at(&held)
+    put_back(&var held, path)
+    run_typecheck(&var held, path)
+    put_back(&var held, path)
+    expect_put_back(&held, path, "its layer whole and its layer through typecheck")
+    stage
+}
+
+func pin_stage(held: &var Held, path: String, want: Stage) {
+    let stage = pin_rewind(&var held, path)
+    assert("{stage}" == "{want}", "{path}: stops at {stage}, not {want}")
+}
+
+// A layer that breaks an invariant: MIR's problem list gains one of the module
+// the layer is about to load, which the lowering reports as it reports its
+// own.
+func pin_invariant(held: &var Held, path: String) {
+    try! held.cut.drops.bc.mir.problem_modules.push(held.cut.drops.bc.mir.tc.res.module_count())
+    try! held.cut.drops.bc.mir.problems.push("a problem the pin put there")
+    run_whole(&var held, path)
+    assert(held.cut.blocked && held.cut.checked.contains("INVARIANT\t"),
+           "{path}: the layer reports no broken invariant")
+    put_back(&var held, path)
+    expect_put_back(&held, path, "a layer with a broken invariant")
+}
+
+// Many checks, each undone; and what the layer makes is the same after them
+// all.
+func pin_many(held: &var Held, path: String) {
+    run_whole(&var held, path)
+    let first = image_of(&held.cut)
+    put_back(&var held, path)
+    for round in 0..ROUNDS {
+        if round % 10 == 0 { run_whole(&var held, path) } else { run_typecheck(&var held, path) }
+        put_back(&var held, path)
+    }
+    expect_put_back(&held, path, "{ROUNDS} checks")
+    run_whole(&var held, path)
+    if let at = first_difference(&image_of(&held.cut), &first) {
+        panic("{path}: its layer makes another state after {ROUNDS} checks, first at byte {at}")
+    }
+}

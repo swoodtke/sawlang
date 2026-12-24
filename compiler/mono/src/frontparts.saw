@@ -69,6 +69,9 @@ import sawtypecheck.types.{TcType as T_TcType}
 import sawtypecheck.model.{TcUnit as T_TcUnit}
 import sawtypecheck.model.{TcUse as T_TcUse}
 import sawtypecheck.model.{TcWarning as T_TcWarning}
+import sawresolve.realpath.{res_real_memo}
+import sawresolve.refusals.{res_refusal_log}
+import sawtypecheck.program.{tc_field_memo, tc_idle_hook, tc_lint_sites}
 
 // The number of tables `front_part_lengths` measures.
 public func front_part_tables() -> Int { 322 }
@@ -325,6 +328,41 @@ func front_apply_0(c: &var FrontCut, part: &FrontPart0) {
     front_rewrite_apply(&var c.drops.bc.mir.tc.res.scope_marks, &part.t81)
 }
 
+func front_rewind_0(c: &var FrontCut, lo: &Vector<Int>, before: &FrontSnap0) {
+    c.drops.bc.mir.tc.res.names.texts.truncate(to: lo[0])
+    c.drops.bc.mir.tc.res.names.hashes.truncate(to: lo[1])
+    c.drops.bc.mir.tc.res.names.next.truncate(to: lo[2])
+    c.drops.bc.mir.tc.res.names.heads = front_copy(&before.r3)
+    c.drops.bc.mir.tc.res.lang = front_copy(&before.r4)
+    c.drops.bc.mir.tc.res.packages.truncate(to: lo[5])
+    c.drops.bc.mir.tc.res.modules.truncate(to: lo[6])
+    c.drops.bc.mir.tc.res.texts.truncate(to: lo[7])
+    c.drops.bc.mir.tc.res.nodes.truncate(to: lo[8])
+    c.drops.bc.mir.tc.res.children.truncate(to: lo[9])
+    c.drops.bc.mir.tc.res.line_starts.truncate(to: lo[10])
+    c.drops.bc.mir.tc.res.line_ascii.truncate(to: lo[11])
+    c.drops.bc.mir.tc.res.decls.truncate(to: lo[12])
+    c.drops.bc.mir.tc.res.imports.truncate(to: lo[13])
+    c.drops.bc.mir.tc.res.symbols.truncate(to: lo[14])
+    c.drops.bc.mir.tc.res.exports.truncate(to: lo[15])
+    c.drops.bc.mir.tc.res.records.truncate(to: lo[16])
+    c.drops.bc.mir.tc.res.calls.truncate(to: lo[17])
+    c.drops.bc.mir.tc.res.conformances.truncate(to: lo[18])
+    c.drops.bc.mir.tc.res.diags.truncate(to: lo[19])
+    c.drops.bc.mir.tc.res.skipped.truncate(to: lo[20])
+    c.drops.bc.mir.tc.res.merges.truncate(to: lo[21])
+    c.drops.bc.mir.tc.res.closure = front_copy(&before.r37)
+    c.drops.bc.mir.tc.res.mapping_refusals.truncate(to: lo[68])
+    c.drops.bc.mir.tc.res.record_of.truncate(to: lo[74])
+    c.drops.bc.mir.tc.res.twins.truncate(to: lo[75])
+    c.drops.bc.mir.tc.res.headers.truncate(to: lo[76])
+    c.drops.bc.mir.tc.res.qualifier_shadows.truncate(to: lo[77])
+    c.drops.bc.mir.tc.res.pending.truncate(to: lo[78])
+    c.drops.bc.mir.tc.res.pending_params.truncate(to: lo[79])
+    c.drops.bc.mir.tc.res.locals = front_copy(&before.r80)
+    c.drops.bc.mir.tc.res.scope_marks = front_copy(&before.r81)
+}
+
 // Piece 1 of the slicer, from `drops.bc.mir.tc.res` on.
 public struct FrontPart1 {
     t82: FrontRewrite<Int>
@@ -545,6 +583,41 @@ func front_apply_1(c: &var FrontCut, part: &FrontPart1) {
     front_append(&var c.drops.bc.mir.tc.res.cases.key_b, &part.t34)
     front_append(&var c.drops.bc.mir.tc.res.cases.values, &part.t35)
     front_append(&var c.drops.bc.mir.tc.res.cases.next, &part.t36)
+}
+
+func front_rewind_1(c: &var FrontCut, lo: &Vector<Int>, before: &FrontSnap1) {
+    c.drops.bc.mir.tc.res.name_newest = front_copy(&before.r82)
+    c.drops.bc.mir.tc.res.local_prev = front_copy(&before.r83)
+    c.drops.bc.mir.tc.res.std_root = before.v0
+    c.drops.bc.mir.tc.res.std_prelude = before.v1
+    c.drops.bc.mir.tc.res.closure_stride = before.v2
+    c.drops.bc.mir.tc.res.std_dir_real = before.v3
+    c.drops.bc.mir.tc.res.local_top = before.v4
+    c.drops.bc.mir.tc.res.scope_top = before.v5
+    c.drops.bc.mir.tc.res.current = before.v6
+    c.drops.bc.mir.tc.res.current_decl = before.v7
+    c.drops.bc.mir.tc.res.inherit_from = before.v18
+    c.drops.bc.mir.tc.res.in_test = before.v19
+    c.drops.bc.mir.tc.res.builtin = before.v20
+    c.drops.bc.mir.tc.res.entry = before.v21
+    c.drops.bc.mir.tc.res.name_self_type = before.v22
+    c.drops.bc.mir.tc.res.name_error = before.v23
+    c.drops.bc.mir.tc.res.name_std = before.v24
+    c.drops.bc.mir.tc.res.top.heads = front_copy(&before.r22)
+    c.drops.bc.mir.tc.res.top.key_a.truncate(to: lo[23])
+    c.drops.bc.mir.tc.res.top.key_b.truncate(to: lo[24])
+    c.drops.bc.mir.tc.res.top.values.truncate(to: lo[25])
+    c.drops.bc.mir.tc.res.top.next.truncate(to: lo[26])
+    c.drops.bc.mir.tc.res.members.heads = front_copy(&before.r27)
+    c.drops.bc.mir.tc.res.members.key_a.truncate(to: lo[28])
+    c.drops.bc.mir.tc.res.members.key_b.truncate(to: lo[29])
+    c.drops.bc.mir.tc.res.members.values.truncate(to: lo[30])
+    c.drops.bc.mir.tc.res.members.next.truncate(to: lo[31])
+    c.drops.bc.mir.tc.res.cases.heads = front_copy(&before.r32)
+    c.drops.bc.mir.tc.res.cases.key_a.truncate(to: lo[33])
+    c.drops.bc.mir.tc.res.cases.key_b.truncate(to: lo[34])
+    c.drops.bc.mir.tc.res.cases.values.truncate(to: lo[35])
+    c.drops.bc.mir.tc.res.cases.next.truncate(to: lo[36])
 }
 
 // Piece 2 of the slicer, from `drops.bc.mir.tc.res.surface` on.
@@ -782,6 +855,39 @@ func front_apply_2(c: &var FrontCut, part: &FrontPart2) {
     front_append(&var c.drops.bc.mir.tc.res.by_file.key_b, &part.t65)
     front_append(&var c.drops.bc.mir.tc.res.by_file.values, &part.t66)
     front_append(&var c.drops.bc.mir.tc.res.by_file.next, &part.t67)
+}
+
+func front_rewind_2(c: &var FrontCut, lo: &Vector<Int>, before: &FrontSnap2) {
+    c.drops.bc.mir.tc.res.surface.heads = front_copy(&before.r38)
+    c.drops.bc.mir.tc.res.surface.key_a.truncate(to: lo[39])
+    c.drops.bc.mir.tc.res.surface.key_b.truncate(to: lo[40])
+    c.drops.bc.mir.tc.res.surface.values.truncate(to: lo[41])
+    c.drops.bc.mir.tc.res.surface.next.truncate(to: lo[42])
+    c.drops.bc.mir.tc.res.bare.heads = front_copy(&before.r43)
+    c.drops.bc.mir.tc.res.bare.key_a.truncate(to: lo[44])
+    c.drops.bc.mir.tc.res.bare.key_b.truncate(to: lo[45])
+    c.drops.bc.mir.tc.res.bare.values.truncate(to: lo[46])
+    c.drops.bc.mir.tc.res.bare.next.truncate(to: lo[47])
+    c.drops.bc.mir.tc.res.qualifiers.heads = front_copy(&before.r48)
+    c.drops.bc.mir.tc.res.qualifiers.key_a.truncate(to: lo[49])
+    c.drops.bc.mir.tc.res.qualifiers.key_b.truncate(to: lo[50])
+    c.drops.bc.mir.tc.res.qualifiers.values.truncate(to: lo[51])
+    c.drops.bc.mir.tc.res.qualifiers.next.truncate(to: lo[52])
+    c.drops.bc.mir.tc.res.prelude.heads = front_copy(&before.r53)
+    c.drops.bc.mir.tc.res.prelude.key_a.truncate(to: lo[54])
+    c.drops.bc.mir.tc.res.prelude.key_b.truncate(to: lo[55])
+    c.drops.bc.mir.tc.res.prelude.values.truncate(to: lo[56])
+    c.drops.bc.mir.tc.res.prelude.next.truncate(to: lo[57])
+    c.drops.bc.mir.tc.res.by_name.heads = front_copy(&before.r58)
+    c.drops.bc.mir.tc.res.by_name.key_a.truncate(to: lo[59])
+    c.drops.bc.mir.tc.res.by_name.key_b.truncate(to: lo[60])
+    c.drops.bc.mir.tc.res.by_name.values.truncate(to: lo[61])
+    c.drops.bc.mir.tc.res.by_name.next.truncate(to: lo[62])
+    c.drops.bc.mir.tc.res.by_file.heads = front_copy(&before.r63)
+    c.drops.bc.mir.tc.res.by_file.key_a.truncate(to: lo[64])
+    c.drops.bc.mir.tc.res.by_file.key_b.truncate(to: lo[65])
+    c.drops.bc.mir.tc.res.by_file.values.truncate(to: lo[66])
+    c.drops.bc.mir.tc.res.by_file.next.truncate(to: lo[67])
 }
 
 // Piece 3 of the slicer, from `drops.bc.mir.tc.res.param_nodes` on.
@@ -1037,6 +1143,41 @@ func front_apply_3(c: &var FrontCut, part: &FrontPart3) {
     front_append(&var c.drops.bc.mir.tc.skipped, &part.t126)
 }
 
+func front_rewind_3(c: &var FrontCut, lo: &Vector<Int>, before: &FrontSnap3) {
+    c.drops.bc.mir.tc.res.param_nodes.heads = front_copy(&before.r69)
+    c.drops.bc.mir.tc.res.param_nodes.key_a.truncate(to: lo[70])
+    c.drops.bc.mir.tc.res.param_nodes.key_b.truncate(to: lo[71])
+    c.drops.bc.mir.tc.res.param_nodes.values.truncate(to: lo[72])
+    c.drops.bc.mir.tc.res.param_nodes.next.truncate(to: lo[73])
+    c.drops.bc.mir.tc.types.types.truncate(to: lo[84])
+    c.drops.bc.mir.tc.types.args.truncate(to: lo[85])
+    c.drops.bc.mir.tc.types.labels.truncate(to: lo[86])
+    c.drops.bc.mir.tc.types.heads = front_copy(&before.r87)
+    c.drops.bc.mir.tc.types.next.truncate(to: lo[88])
+    c.drops.bc.mir.tc.sigs.truncate(to: lo[89])
+    c.drops.bc.mir.tc.generics.truncate(to: lo[90])
+    c.drops.bc.mir.tc.traits.truncate(to: lo[91])
+    c.drops.bc.mir.tc.params.truncate(to: lo[92])
+    c.drops.bc.mir.tc.root_fields.truncate(to: lo[93])
+    c.drops.bc.mir.tc.node_types.truncate(to: lo[94])
+    c.drops.bc.mir.tc.type_builds.truncate(to: lo[95])
+    c.drops.bc.mir.tc.conformances.truncate(to: lo[106])
+    c.drops.bc.mir.tc.statuses.truncate(to: lo[107])
+    c.drops.bc.mir.tc.members.truncate(to: lo[108])
+    c.drops.bc.mir.tc.member_first = front_copy(&before.r109)
+    c.drops.bc.mir.tc.member_count = front_copy(&before.r110)
+    c.drops.bc.mir.tc.tiers.truncate(to: lo[111])
+    c.drops.bc.mir.tc.obligations.truncate(to: lo[112])
+    c.drops.bc.mir.tc.func_nodes.truncate(to: lo[113])
+    c.drops.bc.mir.tc.diags.truncate(to: lo[114])
+    c.drops.bc.mir.tc.quiet_refused.truncate(to: lo[115])
+    c.drops.bc.mir.tc.warnings.truncate(to: lo[116])
+    c.drops.bc.mir.tc.lint_allows.truncate(to: lo[117])
+    c.drops.bc.mir.tc.lend_tops.truncate(to: lo[118])
+    c.drops.bc.mir.tc.lend_heads.truncate(to: lo[119])
+    c.drops.bc.mir.tc.skipped.truncate(to: lo[126])
+}
+
 // Piece 4 of the slicer, from `drops.bc.mir.tc` on.
 public struct FrontPart4 {
     t127: Vector<Int>
@@ -1287,6 +1428,41 @@ func front_apply_4(c: &var FrontCut, part: &FrontPart4) {
     front_rewrite_apply(&var c.drops.bc.mir.tc.borrow_captures, &part.t156)
     front_append(&var c.drops.bc.mir.tc.param_leaves, &part.t157)
     front_append(&var c.drops.bc.mir.tc.poisoned, &part.t158)
+}
+
+func front_rewind_4(c: &var FrontCut, lo: &Vector<Int>, before: &FrontSnap4) {
+    c.drops.bc.mir.tc.string_positions.truncate(to: lo[127])
+    c.drops.bc.mir.tc.expr_types.truncate(to: lo[128])
+    c.drops.bc.mir.tc.typed_count.truncate(to: lo[129])
+    c.drops.bc.mir.tc.expr_place.truncate(to: lo[130])
+    c.drops.bc.mir.tc.expr_use.truncate(to: lo[131])
+    c.drops.bc.mir.tc.copy_partner.truncate(to: lo[132])
+    c.drops.bc.mir.tc.adj_head.truncate(to: lo[133])
+    c.drops.bc.mir.tc.adj_tail.truncate(to: lo[134])
+    c.drops.bc.mir.tc.adjusts.truncate(to: lo[135])
+    c.drops.bc.mir.tc.call_at.truncate(to: lo[136])
+    c.drops.bc.mir.tc.for_iters.truncate(to: lo[137])
+    c.drops.bc.mir.tc.copy_receivers.truncate(to: lo[138])
+    c.drops.bc.mir.tc.calls.truncate(to: lo[139])
+    c.drops.bc.mir.tc.insts.truncate(to: lo[140])
+    c.drops.bc.mir.tc.spawn_roots.truncate(to: lo[141])
+    c.drops.bc.mir.tc.drive_roots.truncate(to: lo[142])
+    c.drops.bc.mir.tc.binds.truncate(to: lo[143])
+    c.drops.bc.mir.tc.local_types.truncate(to: lo[144])
+    c.drops.bc.mir.tc.aliasing_bindings.truncate(to: lo[145])
+    c.drops.bc.mir.tc.lent_bindings.truncate(to: lo[146])
+    c.drops.bc.mir.tc.lent_optional_bindings.truncate(to: lo[147])
+    c.drops.bc.mir.tc.nonescaping_bindings.truncate(to: lo[148])
+    c.drops.bc.mir.tc.res_call_at.truncate(to: lo[149])
+    c.drops.bc.mir.tc.body_roots.truncate(to: lo[150])
+    c.drops.bc.mir.tc.body_decls.truncate(to: lo[151])
+    c.drops.bc.mir.tc.ext_visible = front_copy(&before.r152)
+    c.drops.bc.mir.tc.loop_breaks = front_copy(&before.r153)
+    c.drops.bc.mir.tc.catch_frames = front_copy(&before.r154)
+    c.drops.bc.mir.tc.catch_errors = front_copy(&before.r155)
+    c.drops.bc.mir.tc.borrow_captures = front_copy(&before.r156)
+    c.drops.bc.mir.tc.param_leaves.truncate(to: lo[157])
+    c.drops.bc.mir.tc.poisoned.truncate(to: lo[158])
 }
 
 // Piece 5 of the slicer, from `drops.bc.mir.tc` on.
@@ -1541,6 +1717,41 @@ func front_apply_5(c: &var FrontCut, part: &FrontPart5) {
     front_append(&var c.drops.bc.mir.tc.function_values, &part.t215)
 }
 
+func front_rewind_5(c: &var FrontCut, lo: &Vector<Int>, before: &FrontSnap5) {
+    c.drops.bc.mir.tc.summaries.truncate(to: lo[159])
+    c.drops.bc.mir.tc.atoms.truncate(to: lo[160])
+    c.drops.bc.mir.tc.units.truncate(to: lo[161])
+    c.drops.bc.mir.tc.items.truncate(to: lo[162])
+    c.drops.bc.mir.tc.decl_unit.truncate(to: lo[163])
+    c.drops.bc.mir.tc.defaults.truncate(to: lo[169])
+    c.drops.bc.mir.tc.root_keys.truncate(to: lo[175])
+    c.drops.bc.mir.tc.sig_key.truncate(to: lo[176])
+    c.drops.bc.mir.tc.root_sets.truncate(to: lo[177])
+    c.drops.bc.mir.tc.summary_problems.truncate(to: lo[183])
+    c.drops.bc.mir.tc.summary_problem_modules.truncate(to: lo[184])
+    c.drops.bc.mir.tc.copy_walk = front_copy(&before.r185)
+    c.drops.bc.mir.tc.meets_trait = front_copy(&before.r186)
+    c.drops.bc.mir.tc.closures.truncate(to: lo[187])
+    c.drops.bc.mir.tc.closure_decls.truncate(to: lo[188])
+    c.drops.bc.mir.tc.capture_first.truncate(to: lo[189])
+    c.drops.bc.mir.tc.capture_count.truncate(to: lo[190])
+    c.drops.bc.mir.tc.captures.truncate(to: lo[191])
+    c.drops.bc.mir.tc.closure_escaping.truncate(to: lo[202])
+    c.drops.bc.mir.tc.closure_blocker.truncate(to: lo[203])
+    c.drops.bc.mir.tc.closure_blocker_trait.truncate(to: lo[204])
+    c.drops.bc.mir.tc.thread_forms.truncate(to: lo[205])
+    c.drops.bc.mir.tc.thread_braces.truncate(to: lo[206])
+    c.drops.bc.mir.tc.implied_copies.truncate(to: lo[207])
+    c.drops.bc.mir.tc.narrow_atomics.truncate(to: lo[208])
+    c.drops.bc.mir.tc.narrow_reported = front_copy(&before.r209)
+    c.drops.bc.mir.tc.memory_views.truncate(to: lo[210])
+    c.drops.bc.mir.tc.memory_reported = front_copy(&before.r211)
+    c.drops.bc.mir.tc.func_pointer_types.truncate(to: lo[212])
+    c.drops.bc.mir.tc.func_pointer_reported = front_copy(&before.r213)
+    c.drops.bc.mir.tc.func_pointer_literals.truncate(to: lo[214])
+    c.drops.bc.mir.tc.function_values.truncate(to: lo[215])
+}
+
 // Piece 6 of the slicer, from `drops.bc.mir.tc` on.
 public struct FrontPart6 {
     t216: Vector<Int>
@@ -1786,6 +1997,41 @@ func front_apply_6(c: &var FrontCut, part: &FrontPart6) {
     front_append(&var c.drops.bc.mir.tc.instance_check_indexes, &part.t247)
 }
 
+func front_rewind_6(c: &var FrontCut, lo: &Vector<Int>, before: &FrontSnap6) {
+    c.drops.bc.mir.tc.memory_constructions.truncate(to: lo[216])
+    c.drops.bc.mir.tc.memory_addresses.truncate(to: lo[217])
+    c.drops.bc.mir.tc.layout_asserts.truncate(to: lo[218])
+    c.drops.bc.mir.tc.layout_assert_messages.truncate(to: lo[219])
+    c.drops.bc.mir.tc.layout_assert_decls.truncate(to: lo[220])
+    c.drops.bc.mir.tc.layout_assert_generic.truncate(to: lo[221])
+    c.drops.bc.mir.tc.measured_nodes = front_copy(&before.r222)
+    c.drops.bc.mir.tc.measured_values = front_copy(&before.r223)
+    c.drops.bc.mir.tc.instance_params.truncate(to: lo[224])
+    c.drops.bc.mir.tc.instance_values.truncate(to: lo[225])
+    c.drops.bc.mir.tc.instance_types.truncate(to: lo[226])
+    c.drops.bc.mir.tc.pending_constants.truncate(to: lo[227])
+    c.drops.bc.mir.tc.phase_problems.truncate(to: lo[228])
+    c.drops.bc.mir.tc.phase_problem_modules.truncate(to: lo[229])
+    c.drops.bc.mir.tc.static_typing = front_copy(&before.r230)
+    c.drops.bc.mir.tc.static_verdicts = front_copy(&before.r231)
+    c.drops.bc.mir.tc.static_values = front_copy(&before.r232)
+    c.drops.bc.mir.tc.static_reasons = front_copy(&before.r233)
+    c.drops.bc.mir.tc.length_param_owners.truncate(to: lo[234])
+    c.drops.bc.mir.tc.length_param_indexes.truncate(to: lo[235])
+    c.drops.bc.mir.tc.export_symbols = front_copy(&before.r236)
+    c.drops.bc.mir.tc.export_nodes = front_copy(&before.r237)
+    c.drops.bc.mir.tc.export_yields_to = front_copy(&before.r238)
+    c.drops.bc.mir.tc.erased_nodes.truncate(to: lo[239])
+    c.drops.bc.mir.tc.blocking_twins = front_copy(&before.r240)
+    c.drops.bc.mir.tc.sync_twins = front_copy(&before.r241)
+    c.drops.bc.mir.tc.pair_defaults = front_copy(&before.r242)
+    c.drops.bc.mir.tc.instance_checks.truncate(to: lo[243])
+    c.drops.bc.mir.tc.instance_check_types.truncate(to: lo[244])
+    c.drops.bc.mir.tc.instance_check_holders.truncate(to: lo[245])
+    c.drops.bc.mir.tc.instance_check_owners.truncate(to: lo[246])
+    c.drops.bc.mir.tc.instance_check_indexes.truncate(to: lo[247])
+}
+
 // Piece 7 of the slicer, from `drops.bc.mir.tc` on.
 public struct FrontPart7 {
     t248: Vector<T_TcConstPosition>
@@ -1979,6 +2225,41 @@ func front_apply_7(c: &var FrontCut, part: &FrontPart7) {
     c.drops.bc.mir.tc.generic_default = part.v132
     c.drops.bc.mir.tc.fold_written = part.v133
     c.drops.bc.mir.tc.closure_never = part.v134
+}
+
+func front_rewind_7(c: &var FrontCut, lo: &Vector<Int>, before: &FrontSnap7) {
+    c.drops.bc.mir.tc.instance_check_uses.truncate(to: lo[248])
+    c.drops.bc.mir.tc.obligations_checked = before.v25
+    c.drops.bc.mir.tc.obligations_open = before.v26
+    c.drops.bc.mir.tc.keep_escaping = before.v27
+    c.drops.bc.mir.tc.chosen_pair = before.v28
+    c.drops.bc.mir.tc.unfit_handed = before.v29
+    c.drops.bc.mir.tc.lend_head = before.v30
+    c.drops.bc.mir.tc.place_wanted = before.v31
+    c.drops.bc.mir.tc.exclusive_head = before.v32
+    c.drops.bc.mir.tc.presence_chain = before.v33
+    c.drops.bc.mir.tc.current = before.v107
+    c.drops.bc.mir.tc.current_decl = before.v108
+    c.drops.bc.mir.tc.current_trait = before.v109
+    c.drops.bc.mir.tc.current_ext = before.v110
+    c.drops.bc.mir.tc.current_self = before.v111
+    c.drops.bc.mir.tc.current_test = before.v112
+    c.drops.bc.mir.tc.error_type = before.v113
+    c.drops.bc.mir.tc.body_result = before.v116
+    c.drops.bc.mir.tc.result_open = before.v117
+    c.drops.bc.mir.tc.body_lends = before.v118
+    c.drops.bc.mir.tc.chosen_twin = before.v123
+    c.drops.bc.mir.tc.unmet_member = before.v124
+    c.drops.bc.mir.tc.unmet_owner = before.v125
+    c.drops.bc.mir.tc.current_root = before.v126
+    c.drops.bc.mir.tc.borrow_head = before.v127
+    c.drops.bc.mir.tc.drive_decl = before.v128
+    c.drops.bc.mir.tc.copy_depth = before.v129
+    c.drops.bc.mir.tc.negated_literal = before.v130
+    c.drops.bc.mir.tc.negation = before.v131
+    c.drops.bc.mir.tc.generic_default = before.v132
+    c.drops.bc.mir.tc.fold_written = before.v133
+    c.drops.bc.mir.tc.closure_never = before.v134
 }
 
 // Piece 8 of the slicer, from `drops.bc.mir.tc` on.
@@ -2190,6 +2471,38 @@ func front_apply_8(c: &var FrontCut, part: &FrontPart8) {
     front_append(&var c.drops.bc.mir.tc.summary_deps.key_b, &part.t166)
     front_append(&var c.drops.bc.mir.tc.summary_deps.values, &part.t167)
     front_append(&var c.drops.bc.mir.tc.summary_deps.next, &part.t168)
+}
+
+func front_rewind_8(c: &var FrontCut, lo: &Vector<Int>, before: &FrontSnap8) {
+    c.drops.bc.mir.tc.constants_final = before.v135
+    c.drops.bc.mir.tc.constants_running = before.v136
+    c.drops.bc.mir.tc.mapped_calls = before.v137
+    c.drops.bc.mir.tc.members_built = before.v138
+    c.drops.bc.mir.tc.tiers_ready = before.v139
+    c.drops.bc.mir.tc.no_hidden_alloc = before.v141
+    c.drops.bc.mir.tc.param_owners.heads = front_copy(&before.r96)
+    c.drops.bc.mir.tc.param_owners.key_a.truncate(to: lo[97])
+    c.drops.bc.mir.tc.param_owners.key_b.truncate(to: lo[98])
+    c.drops.bc.mir.tc.param_owners.values.truncate(to: lo[99])
+    c.drops.bc.mir.tc.param_owners.next.truncate(to: lo[100])
+    c.drops.bc.mir.tc.extensions_of.heads = front_copy(&before.r101)
+    c.drops.bc.mir.tc.extensions_of.key_a.truncate(to: lo[102])
+    c.drops.bc.mir.tc.extensions_of.key_b.truncate(to: lo[103])
+    c.drops.bc.mir.tc.extensions_of.values.truncate(to: lo[104])
+    c.drops.bc.mir.tc.extensions_of.next.truncate(to: lo[105])
+    c.drops.bc.mir.tc.walks.keys_a = front_copy(&before.r120)
+    c.drops.bc.mir.tc.walks.keys_b = front_copy(&before.r121)
+    c.drops.bc.mir.tc.walks.values = front_copy(&before.r122)
+    c.drops.bc.mir.tc.walks.used = before.v114
+    c.drops.bc.mir.tc.holds.keys_a = front_copy(&before.r123)
+    c.drops.bc.mir.tc.holds.keys_b = front_copy(&before.r124)
+    c.drops.bc.mir.tc.holds.values = front_copy(&before.r125)
+    c.drops.bc.mir.tc.holds.used = before.v115
+    c.drops.bc.mir.tc.summary_deps.heads = front_copy(&before.r164)
+    c.drops.bc.mir.tc.summary_deps.key_a.truncate(to: lo[165])
+    c.drops.bc.mir.tc.summary_deps.key_b.truncate(to: lo[166])
+    c.drops.bc.mir.tc.summary_deps.values.truncate(to: lo[167])
+    c.drops.bc.mir.tc.summary_deps.next.truncate(to: lo[168])
 }
 
 // Piece 9 of the slicer, from `drops.bc.mir.tc.default_at` on.
@@ -2445,6 +2758,41 @@ func front_apply_9(c: &var FrontCut, part: &FrontPart9) {
     front_append(&var c.drops.bc.mir.types, &part.t260)
 }
 
+func front_rewind_9(c: &var FrontCut, lo: &Vector<Int>, before: &FrontSnap9) {
+    c.drops.bc.mir.tc.default_at.heads = front_copy(&before.r170)
+    c.drops.bc.mir.tc.default_at.key_a.truncate(to: lo[171])
+    c.drops.bc.mir.tc.default_at.key_b.truncate(to: lo[172])
+    c.drops.bc.mir.tc.default_at.values.truncate(to: lo[173])
+    c.drops.bc.mir.tc.default_at.next.truncate(to: lo[174])
+    c.drops.bc.mir.tc.closure_units.heads = front_copy(&before.r178)
+    c.drops.bc.mir.tc.closure_units.key_a.truncate(to: lo[179])
+    c.drops.bc.mir.tc.closure_units.key_b.truncate(to: lo[180])
+    c.drops.bc.mir.tc.closure_units.values.truncate(to: lo[181])
+    c.drops.bc.mir.tc.closure_units.next.truncate(to: lo[182])
+    c.drops.bc.mir.tc.closure_index.heads = front_copy(&before.r192)
+    c.drops.bc.mir.tc.closure_index.key_a.truncate(to: lo[193])
+    c.drops.bc.mir.tc.closure_index.key_b.truncate(to: lo[194])
+    c.drops.bc.mir.tc.closure_index.values.truncate(to: lo[195])
+    c.drops.bc.mir.tc.closure_index.next.truncate(to: lo[196])
+    c.drops.bc.mir.tc.window_index.heads = front_copy(&before.r197)
+    c.drops.bc.mir.tc.window_index.key_a.truncate(to: lo[198])
+    c.drops.bc.mir.tc.window_index.key_b.truncate(to: lo[199])
+    c.drops.bc.mir.tc.window_index.values.truncate(to: lo[200])
+    c.drops.bc.mir.tc.window_index.next.truncate(to: lo[201])
+    c.drops.bc.mir.funcs.truncate(to: lo[249])
+    c.drops.bc.mir.locals.truncate(to: lo[250])
+    c.drops.bc.mir.blocks.truncate(to: lo[251])
+    c.drops.bc.mir.stmts.truncate(to: lo[252])
+    c.drops.bc.mir.places.truncate(to: lo[253])
+    c.drops.bc.mir.projs.truncate(to: lo[254])
+    c.drops.bc.mir.operands.truncate(to: lo[255])
+    c.drops.bc.mir.rvalues.truncate(to: lo[256])
+    c.drops.bc.mir.lists.truncate(to: lo[257])
+    c.drops.bc.mir.arms.truncate(to: lo[258])
+    c.drops.bc.mir.calls.truncate(to: lo[259])
+    c.drops.bc.mir.types.truncate(to: lo[260])
+}
+
 // Piece 10 of the slicer, from `drops.bc.mir` on.
 public struct FrontPart10 {
     t261: Vector<String>
@@ -2673,6 +3021,41 @@ func front_apply_10(c: &var FrontCut, part: &FrontPart10) {
     c.drops.bc.mir.refused = part.v151
     c.drops.bc.mir.order_now = part.v152
     c.drops.bc.mir.at = part.v153
+}
+
+func front_rewind_10(c: &var FrontCut, lo: &Vector<Int>, before: &FrontSnap10) {
+    c.drops.bc.mir.conds.truncate(to: lo[261])
+    c.drops.bc.mir.roots.truncate(to: lo[262])
+    c.drops.bc.mir.windows.truncate(to: lo[263])
+    c.drops.bc.mir.diags.truncate(to: lo[264])
+    c.drops.bc.mir.problems.truncate(to: lo[265])
+    c.drops.bc.mir.problem_modules.truncate(to: lo[266])
+    c.drops.bc.mir.scope = front_copy(&before.r272)
+    c.drops.bc.mir.scope_marks = front_copy(&before.r273)
+    c.drops.bc.mir.loops = front_copy(&before.r274)
+    c.drops.bc.mir.catches = front_copy(&before.r275)
+    c.drops.bc.mir.chains = front_copy(&before.r276)
+    c.drops.bc.mir.leaf_local.truncate(to: lo[277])
+    c.drops.bc.mir.touched = front_copy(&before.r278)
+    c.drops.bc.mir.leaf_capture.truncate(to: lo[279])
+    c.drops.bc.mir.pending = front_copy(&before.r280)
+    c.drops.bc.mir.pending_parents = front_copy(&before.r281)
+    c.drops.bc.mir.copy_costs = front_copy(&before.r292)
+    c.drops.bc.mir.statement_windows.truncate(to: lo[293])
+    c.drops.bc.mir.moved_parts = front_copy(&before.r294)
+    c.drops.bc.mir.leftover_parts = front_copy(&before.r295)
+    c.drops.bc.mir.release_fields = front_copy(&before.r296)
+    c.drops.bc.mir.release_types = front_copy(&before.r297)
+    c.drops.bc.mir.aux.truncate(to: lo[298])
+    c.drops.bc.mir.accessors.truncate(to: lo[299])
+    c.drops.bc.mir.accessor_of.truncate(to: lo[300])
+    c.drops.bc.mir.cur = before.v147
+    c.drops.bc.mir.local_base = before.v148
+    c.drops.bc.mir.block_base = before.v149
+    c.drops.bc.mir.current = before.v150
+    c.drops.bc.mir.refused = before.v151
+    c.drops.bc.mir.order_now = before.v152
+    c.drops.bc.mir.at = before.v153
 }
 
 // Piece 11 of the slicer, from `drops.bc.mir` on.
@@ -2921,6 +3304,41 @@ func front_apply_11(c: &var FrontCut, part: &FrontPart11) {
     front_append(&var c.drops.flag_place, &part.t313)
 }
 
+func front_rewind_11(c: &var FrontCut, lo: &Vector<Int>, before: &FrontSnap11) {
+    c.drops.bc.mir.at_closing = before.v154
+    c.drops.bc.mir.lend_top_open = before.v155
+    c.drops.bc.mir.borrow_spine = before.v156
+    c.drops.bc.mir.borrow_mark = before.v157
+    c.drops.bc.mir.func_of.heads = front_copy(&before.r267)
+    c.drops.bc.mir.func_of.key_a.truncate(to: lo[268])
+    c.drops.bc.mir.func_of.key_b.truncate(to: lo[269])
+    c.drops.bc.mir.func_of.values.truncate(to: lo[270])
+    c.drops.bc.mir.func_of.next.truncate(to: lo[271])
+    c.drops.bc.mir.closure_counts.heads = front_copy(&before.r282)
+    c.drops.bc.mir.closure_counts.key_a.truncate(to: lo[283])
+    c.drops.bc.mir.closure_counts.key_b.truncate(to: lo[284])
+    c.drops.bc.mir.closure_counts.values.truncate(to: lo[285])
+    c.drops.bc.mir.closure_counts.next.truncate(to: lo[286])
+    c.drops.bc.mir.function_targets.heads = front_copy(&before.r287)
+    c.drops.bc.mir.function_targets.key_a.truncate(to: lo[288])
+    c.drops.bc.mir.function_targets.key_b.truncate(to: lo[289])
+    c.drops.bc.mir.function_targets.values.truncate(to: lo[290])
+    c.drops.bc.mir.function_targets.next.truncate(to: lo[291])
+    c.drops.bc.diags.truncate(to: lo[301])
+    c.drops.bc.labels.truncate(to: lo[302])
+    c.drops.bc.parents.truncate(to: lo[303])
+    c.drops.diags.truncate(to: lo[304])
+    c.drops.problems.truncate(to: lo[305])
+    c.drops.problem_modules.truncate(to: lo[306])
+    c.drops.partial_drops.truncate(to: lo[307])
+    c.drops.guards.truncate(to: lo[308])
+    c.drops.elaborated.truncate(to: lo[309])
+    c.drops.flag_first.truncate(to: lo[310])
+    c.drops.flag_count.truncate(to: lo[311])
+    c.drops.flag_local.truncate(to: lo[312])
+    c.drops.flag_place.truncate(to: lo[313])
+}
+
 // Piece 12 of the slicer, from `eval` on.
 public struct FrontPart12 {
     t314: Vector<T_EvalValue>
@@ -3129,6 +3547,41 @@ func front_apply_12(c: &var FrontCut, part: &FrontPart12) {
     c.drops.bc.mir.tc.known.copy = part.v41
 }
 
+func front_rewind_12(c: &var FrontCut, lo: &Vector<Int>, before: &FrontSnap12) {
+    c.eval.values.truncate(to: lo[314])
+    c.eval.ends.truncate(to: lo[315])
+    c.eval.active.truncate(to: lo[316])
+    c.eval.parts.truncate(to: lo[317])
+    c.eval.constant_of.truncate(to: lo[318])
+    c.eval.stack = front_copy(&before.r319)
+    c.eval.diags.truncate(to: lo[320])
+    c.eval.steps = before.v158
+    c.eval.last_fault = before.v159
+    c.layers.truncate(to: lo[321])
+    c.checked = before.v160
+    c.verified = before.v161
+    c.elaborated = before.v162
+    c.blocked = before.v163
+    c.drops.bc.mir.tc.res.receiver.kind = before.v8
+    c.drops.bc.mir.tc.res.receiver.module = before.v9
+    c.drops.bc.mir.tc.res.receiver.decl = before.v10
+    c.drops.bc.mir.tc.res.receiver.name = before.v11
+    c.drops.bc.mir.tc.res.receiver.node = before.v12
+    c.drops.bc.mir.tc.res.self_type.kind = before.v13
+    c.drops.bc.mir.tc.res.self_type.module = before.v14
+    c.drops.bc.mir.tc.res.self_type.decl = before.v15
+    c.drops.bc.mir.tc.res.self_type.name = before.v16
+    c.drops.bc.mir.tc.res.self_type.node = before.v17
+    c.drops.bc.mir.tc.known.optional = before.v34
+    c.drops.bc.mir.tc.known.result = before.v35
+    c.drops.bc.mir.tc.known.string = before.v36
+    c.drops.bc.mir.tc.known.void_type = before.v37
+    c.drops.bc.mir.tc.known.never = before.v38
+    c.drops.bc.mir.tc.known.unsafe_pointer = before.v39
+    c.drops.bc.mir.tc.known.unsafe_const_pointer = before.v40
+    c.drops.bc.mir.tc.known.copy = before.v41
+}
+
 // Piece 13 of the slicer, from `drops.bc.mir.tc.known` on.
 public struct FrontPart13 {
     v42: Int
@@ -3320,6 +3773,41 @@ func front_apply_13(c: &var FrontCut, part: &FrontPart13) {
     c.drops.bc.mir.tc.known.float = part.v71
     c.drops.bc.mir.tc.known.bool_type = part.v72
     c.drops.bc.mir.tc.known.range = part.v73
+}
+
+func front_rewind_13(c: &var FrontCut, lo: &Vector<Int>, before: &FrontSnap13) {
+    c.drops.bc.mir.tc.known.explicit_copy = before.v42
+    c.drops.bc.mir.tc.known.no_copy = before.v43
+    c.drops.bc.mir.tc.known.deinit = before.v44
+    c.drops.bc.mir.tc.known.equatable = before.v45
+    c.drops.bc.mir.tc.known.comparable = before.v46
+    c.drops.bc.mir.tc.known.hashable = before.v47
+    c.drops.bc.mir.tc.known.printable = before.v48
+    c.drops.bc.mir.tc.known.addable = before.v49
+    c.drops.bc.mir.tc.known.subtractable = before.v50
+    c.drops.bc.mir.tc.known.multipliable = before.v51
+    c.drops.bc.mir.tc.known.error = before.v52
+    c.drops.bc.mir.tc.known.send = before.v53
+    c.drops.bc.mir.tc.known.sync = before.v54
+    c.drops.bc.mir.tc.known.unsafe_send = before.v55
+    c.drops.bc.mir.tc.known.unsafe_sync = before.v56
+    c.drops.bc.mir.tc.known.interior = before.v57
+    c.drops.bc.mir.tc.known.atomic = before.v58
+    c.drops.bc.mir.tc.known.serialize = before.v59
+    c.drops.bc.mir.tc.known.deserialize = before.v60
+    c.drops.bc.mir.tc.known.int = before.v61
+    c.drops.bc.mir.tc.known.uint = before.v62
+    c.drops.bc.mir.tc.known.int8 = before.v63
+    c.drops.bc.mir.tc.known.int16 = before.v64
+    c.drops.bc.mir.tc.known.int32 = before.v65
+    c.drops.bc.mir.tc.known.int64 = before.v66
+    c.drops.bc.mir.tc.known.uint8 = before.v67
+    c.drops.bc.mir.tc.known.uint16 = before.v68
+    c.drops.bc.mir.tc.known.uint32 = before.v69
+    c.drops.bc.mir.tc.known.uint64 = before.v70
+    c.drops.bc.mir.tc.known.float = before.v71
+    c.drops.bc.mir.tc.known.bool_type = before.v72
+    c.drops.bc.mir.tc.known.range = before.v73
 }
 
 // Piece 14 of the slicer, from `drops.bc.mir.tc.known` on.
@@ -3515,6 +4003,41 @@ func front_apply_14(c: &var FrontCut, part: &FrontPart14) {
     c.drops.bc.mir.tc.known.write_only = part.v105
 }
 
+func front_rewind_14(c: &var FrontCut, lo: &Vector<Int>, before: &FrontSnap14) {
+    c.drops.bc.mir.tc.known.range_inclusive = before.v74
+    c.drops.bc.mir.tc.known.range_from = before.v75
+    c.drops.bc.mir.tc.known.range_to = before.v76
+    c.drops.bc.mir.tc.known.range_to_inclusive = before.v77
+    c.drops.bc.mir.tc.known.range_full = before.v78
+    c.drops.bc.mir.tc.known.iterator = before.v79
+    c.drops.bc.mir.tc.known.lending_iterator = before.v80
+    c.drops.bc.mir.tc.known.iterable = before.v81
+    c.drops.bc.mir.tc.known.box = before.v82
+    c.drops.bc.mir.tc.known.vector = before.v83
+    c.drops.bc.mir.tc.known.map = before.v84
+    c.drops.bc.mir.tc.known.set = before.v85
+    c.drops.bc.mir.tc.known.data = before.v86
+    c.drops.bc.mir.tc.known.slice_get = before.v87
+    c.drops.bc.mir.tc.known.slice_sort = before.v88
+    c.drops.bc.mir.tc.known.slice_fill = before.v89
+    c.drops.bc.mir.tc.known.slice_copy = before.v90
+    c.drops.bc.mir.tc.known.arc = before.v91
+    c.drops.bc.mir.tc.known.task_group = before.v92
+    c.drops.bc.mir.tc.known.task = before.v93
+    c.drops.bc.mir.tc.known.thread = before.v94
+    c.drops.bc.mir.tc.known.system_error = before.v95
+    c.drops.bc.mir.tc.known.func_pointer = before.v96
+    c.drops.bc.mir.tc.known.ordering = before.v97
+    c.drops.bc.mir.tc.known.hasher = before.v98
+    c.drops.bc.mir.tc.known.panic_sink = before.v99
+    c.drops.bc.mir.tc.known.zero_init = before.v100
+    c.drops.bc.mir.tc.known.unsafe_memory = before.v101
+    c.drops.bc.mir.tc.known.device = before.v102
+    c.drops.bc.mir.tc.known.normal = before.v103
+    c.drops.bc.mir.tc.known.read_only = before.v104
+    c.drops.bc.mir.tc.known.write_only = before.v105
+}
+
 // Piece 15 of the slicer, from `drops.bc.mir.tc.known` on.
 public struct FrontPart15 {
     v106: Int
@@ -3601,6 +4124,20 @@ func front_apply_15(c: &var FrontCut, part: &FrontPart15) {
     c.drops.bc.mir.tc.target.atomics = part.v144
     c.drops.bc.mir.tc.target.float_unit = part.v145
     c.drops.bc.mir.tc.target.hardware_divide = part.v146
+}
+
+func front_rewind_15(c: &var FrontCut, lo: &Vector<Int>, before: &FrontSnap15) {
+    c.drops.bc.mir.tc.known.allocator = before.v106
+    c.drops.bc.mir.tc.branch_allow.optionals = before.v119
+    c.drops.bc.mir.tc.branch_allow.results = before.v120
+    c.drops.bc.mir.tc.branch_allow.erases = before.v121
+    c.drops.bc.mir.tc.branch_allow.widens = before.v122
+    c.drops.bc.mir.tc.profile.kind = before.v140
+    c.drops.bc.mir.tc.target.triple = before.v142
+    c.drops.bc.mir.tc.target.word_bits = before.v143
+    c.drops.bc.mir.tc.target.atomics = before.v144
+    c.drops.bc.mir.tc.target.float_unit = before.v145
+    c.drops.bc.mir.tc.target.hardware_divide = before.v146
 }
 
 // Each table's length, by table index, which the pieces do not follow: a
@@ -3814,6 +4351,146 @@ public func front_part_apply(c: &var FrontCut, part: &FrontPart) {
     front_apply_13(&var c, &part.p13)
     front_apply_14(&var c, &part.p14)
     front_apply_15(&var c, &part.p15)
+}
+
+// THE REWIND: `c` put back to the state whose lengths are `lo` and whose
+// rewritten tables and scalars are `before`, undoing every layer run on it
+// since, whole or in part. A table shorter than its length in `lo` cannot be
+// put back (`front_part_shrunk`), which the caller asks first.
+// ENTRY POINTS:
+//     driver_rewind
+//     put_back
+public func front_part_rewind(c: &var FrontCut, lo: &Vector<Int>, before: &FrontSnap) {
+    front_rewind_0(&var c, &lo, &before.s0)
+    front_rewind_1(&var c, &lo, &before.s1)
+    front_rewind_2(&var c, &lo, &before.s2)
+    front_rewind_3(&var c, &lo, &before.s3)
+    front_rewind_4(&var c, &lo, &before.s4)
+    front_rewind_5(&var c, &lo, &before.s5)
+    front_rewind_6(&var c, &lo, &before.s6)
+    front_rewind_7(&var c, &lo, &before.s7)
+    front_rewind_8(&var c, &lo, &before.s8)
+    front_rewind_9(&var c, &lo, &before.s9)
+    front_rewind_10(&var c, &lo, &before.s10)
+    front_rewind_11(&var c, &lo, &before.s11)
+    front_rewind_12(&var c, &lo, &before.s12)
+    front_rewind_13(&var c, &lo, &before.s13)
+    front_rewind_14(&var c, &lo, &before.s14)
+    front_rewind_15(&var c, &lo, &before.s15)
+    c.drops.bc.mir.absent_blocks = Vector<Int>()
+    c.drops.bc.mir.absent_roots = Vector<Int>()
+    c.drops.bc.mir.absent_chains = Vector<Int>()
+    c.drops.bc.mir.unreached = Vector<Int>()
+    c.drops.bc.mir.unreached_nodes = Vector<Int>()
+    c.drops.bc.mir.tc.lint_sites = tc_lint_sites()
+    c.drops.bc.mir.tc.path_keys = Vector<Int>()
+    c.drops.bc.mir.tc.evaluate_hook = tc_idle_hook()
+    c.drops.bc.mir.tc.field_memo = tc_field_memo()
+    c.drops.bc.mir.tc.res.real_memo = res_real_memo()
+    c.drops.bc.mir.tc.res.refusals = res_refusal_log()
+}
+
+// The first process-local field of `c` that is not as its constructor makes
+// it, or "": state no image holds, so a comparison of two images misses it.
+public func front_part_local_left(c: &FrontCut) -> String {
+    let f0 = Vector<Int>()
+    if c.drops.bc.mir.absent_blocks.len() != f0.len() {
+        return "drops.bc.mir.absent_blocks"
+    }
+    let f1 = Vector<Int>()
+    if c.drops.bc.mir.absent_roots.len() != f1.len() {
+        return "drops.bc.mir.absent_roots"
+    }
+    let f2 = Vector<Int>()
+    if c.drops.bc.mir.absent_chains.len() != f2.len() {
+        return "drops.bc.mir.absent_chains"
+    }
+    let f3 = Vector<Int>()
+    if c.drops.bc.mir.unreached.len() != f3.len() {
+        return "drops.bc.mir.unreached"
+    }
+    let f4 = Vector<Int>()
+    if c.drops.bc.mir.unreached_nodes.len() != f4.len() {
+        return "drops.bc.mir.unreached_nodes"
+    }
+    let f5 = tc_lint_sites()
+    if c.drops.bc.mir.tc.lint_sites.seen.keys_a.len() != f5.seen.keys_a.len() {
+        return "drops.bc.mir.tc.lint_sites.seen.keys_a"
+    }
+    if c.drops.bc.mir.tc.lint_sites.seen.keys_b.len() != f5.seen.keys_b.len() {
+        return "drops.bc.mir.tc.lint_sites.seen.keys_b"
+    }
+    if c.drops.bc.mir.tc.lint_sites.seen.values.len() != f5.seen.values.len() {
+        return "drops.bc.mir.tc.lint_sites.seen.values"
+    }
+    if c.drops.bc.mir.tc.lint_sites.seen.used != f5.seen.used {
+        return "drops.bc.mir.tc.lint_sites.seen.used"
+    }
+    let f6 = Vector<Int>()
+    if c.drops.bc.mir.tc.path_keys.len() != f6.len() {
+        return "drops.bc.mir.tc.path_keys"
+    }
+    let f8 = tc_field_memo()
+    if c.drops.bc.mir.tc.field_memo.starts.len() != f8.starts.len() {
+        return "drops.bc.mir.tc.field_memo.starts"
+    }
+    if c.drops.bc.mir.tc.field_memo.runs.len() != f8.runs.len() {
+        return "drops.bc.mir.tc.field_memo.runs"
+    }
+    let f9 = res_real_memo()
+    if c.drops.bc.mir.tc.res.real_memo.cwd != f9.cwd {
+        return "drops.bc.mir.tc.res.real_memo.cwd"
+    }
+    if c.drops.bc.mir.tc.res.real_memo.asked != f9.asked {
+        return "drops.bc.mir.tc.res.real_memo.asked"
+    }
+    if c.drops.bc.mir.tc.res.real_memo.heads.len() != f9.heads.len() {
+        return "drops.bc.mir.tc.res.real_memo.heads"
+    }
+    if c.drops.bc.mir.tc.res.real_memo.next.len() != f9.next.len() {
+        return "drops.bc.mir.tc.res.real_memo.next"
+    }
+    if c.drops.bc.mir.tc.res.real_memo.keys.len() != f9.keys.len() {
+        return "drops.bc.mir.tc.res.real_memo.keys"
+    }
+    if c.drops.bc.mir.tc.res.real_memo.reals.len() != f9.reals.len() {
+        return "drops.bc.mir.tc.res.real_memo.reals"
+    }
+    let f10 = res_refusal_log()
+    if c.drops.bc.mir.tc.res.refusals.uses.len() != f10.uses.len() {
+        return "drops.bc.mir.tc.res.refusals.uses"
+    }
+    if c.drops.bc.mir.tc.res.refusals.uses_of.heads.len() != f10.uses_of.heads.len() {
+        return "drops.bc.mir.tc.res.refusals.uses_of.heads"
+    }
+    if c.drops.bc.mir.tc.res.refusals.uses_of.key_a.len() != f10.uses_of.key_a.len() {
+        return "drops.bc.mir.tc.res.refusals.uses_of.key_a"
+    }
+    if c.drops.bc.mir.tc.res.refusals.uses_of.key_b.len() != f10.uses_of.key_b.len() {
+        return "drops.bc.mir.tc.res.refusals.uses_of.key_b"
+    }
+    if c.drops.bc.mir.tc.res.refusals.uses_of.values.len() != f10.uses_of.values.len() {
+        return "drops.bc.mir.tc.res.refusals.uses_of.values"
+    }
+    if c.drops.bc.mir.tc.res.refusals.uses_of.next.len() != f10.uses_of.next.len() {
+        return "drops.bc.mir.tc.res.refusals.uses_of.next"
+    }
+    if c.drops.bc.mir.tc.res.refusals.chains.len() != f10.chains.len() {
+        return "drops.bc.mir.tc.res.refusals.chains"
+    }
+    if c.drops.bc.mir.tc.res.refusals.marks.len() != f10.marks.len() {
+        return "drops.bc.mir.tc.res.refusals.marks"
+    }
+    if c.drops.bc.mir.tc.res.refusals.scope_module != f10.scope_module {
+        return "drops.bc.mir.tc.res.refusals.scope_module"
+    }
+    if c.drops.bc.mir.tc.res.refusals.scope_size != f10.scope_size {
+        return "drops.bc.mir.tc.res.refusals.scope_size"
+    }
+    if c.drops.bc.mir.tc.res.refusals.scope_names.len() != f10.scope_names.len() {
+        return "drops.bc.mir.tc.res.refusals.scope_names"
+    }
+    ""
 }
 
 // What a layer did to a table of `Bool` that stood at `before` and ends at

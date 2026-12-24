@@ -37,7 +37,10 @@ holds what a category does not decide:
   has a fix-it, and a `while true` program takes two `sawc fix` runs to clean;
 - `@lint(allow=…)` beats every flag, a build and `sawc fix` included, a name
   that suppresses nothing is an `unused-lint` finding that fails `sawc lint`,
-  and an unknown name is a compile error in every command.
+  and an unknown name is a compile error in every command;
+- `sawc lint` and `sawc fix` over many files, which one session checks one
+  after another, print what a command per file prints and write the same
+  files, with the front cache off, on and under its verify switch.
 """
 import os
 import re
@@ -251,12 +254,13 @@ def write(name, text):
     return os.path.relpath(path, REPO)
 
 
-def sawc(args):
+def sawc(args, extra=None):
     """(exit status, standard output, standard error) of `sawc ARGS` with the
-    repository's std. Unlike `build.run_sawc`, every status is data: exits 2
-    and 3 are what this lane tests."""
+    repository's std, under the variables `extra` adds. Unlike
+    `build.run_sawc`, every status is data: exits 2 and 3 are what this lane
+    tests."""
     r = subprocess.run([build.SAWC, args[0], "--std-root", "std"] + args[1:], cwd=REPO, capture_output=True,
-                       text=True, timeout=TIMEOUT)
+                       text=True, timeout=TIMEOUT, env=dict(os.environ, **(extra or {})))
     return r.returncode, r.stdout, r.stderr
 
 
@@ -1126,6 +1130,95 @@ def check_while_true_fix(lane):
     lane.check(got.returncode == 0 and got.stdout == "213\n", "the fixed program prints 213: %r" % got.stdout)
 
 
+# The session's tree: package `beta` over package `alpha`, `gamma`, which does
+# not typecheck, and entries that reach different ones of them, some refused.
+SESSION_FILES = {
+    "alpha/lib.saw": DEP_LIB,
+    "beta/lib.saw": "import alpha\n\npublic func twice() -> Int {\n    borrowed(alpha.touch()) * 2\n}\n\n"
+                    "func borrowed(n: Int) -> Int {\n    var made = n\n    made\n}\n",
+    "gamma/lib.saw": "public func wrong() -> Int {\n    \"not an Int\"\n}\n",
+    "helper.saw": DEP_LIB,
+    "all.saw": "import beta\nimport helper\n\nfunc main() {\n    print(beta.twice() + helper.touch())\n}\n",
+    "one.saw": "import alpha\nimport helper\n\nfunc main() {\n    print(alpha.touch() + helper.touch())\n}\n",
+    "alone.saw": PREFIXED,
+    "extends.saw": "extension Int {\n    func doubled(&self) -> Int { self * 2 }\n}\n\n"
+                   "func main() {\n    print(21.doubled())\n}\n",
+    "unlexed.saw": "import alpha\n\nfunc main() {\n    print(\"open)\n}\n",
+    "unparsed.saw": "import alpha\n\nfunc main() {\n    let = 3\n}\n",
+    "unfound.saw": "import alpha\nimport missing\n\nfunc main() {\n    print(alpha.touch())\n}\n",
+    "unresolved.saw": "import beta\n\nfunc main() {\n    print(nowhere)\n    print(nowhere)\n    print(nowhere)\n"
+                      "    print(nowhere)\n    print(nowhere)\n}\n",
+    "untyped.saw": BROKEN,
+    "over_gamma.saw": "import gamma\n\nfunc main() {\n    print(gamma.wrong())\n}\n",
+    "unborrowed.saw": "func main() {\n    var v: Vector<Int> = [1]\n    let w = move v\n    print(v.len() + w.len())\n}\n",
+}
+# The entries, each after one whose state differs from what it needs.
+SESSION_ORDER = ("all", "all", "one", "unlexed", "all", "unparsed", "one", "unfound", "alone", "extends", "alone",
+                 "unresolved", "unresolved", "untyped", "over_gamma", "over_gamma", "all", "unborrowed", "alpha/lib",
+                 "extends", "one", "helper", "all")
+
+
+def check_session(lane):
+    """One command over SESSION_ORDER prints what a command per file prints,
+    in order, and exits with the status those give together; `fix` writes the
+    same files, one an earlier entry's fix has already rewritten included."""
+    def tree(name):
+        for file, text in SESSION_FILES.items():
+            write("%s/%s" % (name, file), text)
+        root = os.path.relpath(os.path.join(WORK, name), REPO)
+        maps = []
+        for package in ("alpha", "beta", "gamma"):
+            maps += ["--module-path", "%s=%s/%s" % (package, root, package)]
+        return maps + ["--lint-module", "alpha", "--lint-module", "beta"], ["%s/%s.saw" % (root, e) for e in SESSION_ORDER]
+
+    flags, entries = tree("session")
+    switches = (("the cache off", {"SAWC_FRONT_CACHE": "off"}), ("the cache on", {}),
+                ("the verify switch", {"SAWC_FRONT_VERIFY": "1"}))
+    alone = [sawc(["lint"] + flags + [e]) for e in entries]
+    codes = [code for code, _, _ in alone]
+    lane.check(set(codes) == {0, 1, 3}, "the session's entries exit %r alone, not every status" % codes)
+    want = (3, "".join(out for _, out, _ in alone), "")
+    for name, extra in switches:
+        # The verify switch checks what a command stores, so its cache is new.
+        if "SAWC_FRONT_VERIFY" in extra:
+            extra = dict(extra, SAWC_CACHE_DIR=os.path.join(WORK, "session-cache"))
+        got = sawc(["lint"] + flags + entries, extra)
+        lane.check(got == want, "one lint of %d files under %s prints otherwise than a lint of each: exit %d, %s"
+                   % (len(entries), name, got[0], first_difference(got[1] + got[2], want[1])))
+    fixable = {"alpha/lib.saw", "beta/lib.saw", "helper.saw", "alone.saw", "unborrowed.saw"}
+    for name, args, wanted in (("fix --check", ["fix", "--check"], set()), ("fix", ["fix"], fixable)):
+        def held(where):
+            return {f: read(os.path.relpath(os.path.join(WORK, where, f), REPO)) for f in SESSION_FILES}
+
+        flags, entries = tree("fix-each")
+        alone = [sawc(args + flags + [e]) for e in entries]
+        want = (max(code for code, _, _ in alone),
+                "".join(out for _, out, _ in alone).replace("/fix-each/", "/fix-once/"), "")
+        left = held("fix-each")
+        changed = {f for f, text in SESSION_FILES.items() if left[f] != text.encode()}
+        lane.check(changed == wanted, "%s of the session's files rewrites %r, not %r" % (name, changed, wanted))
+        for switch, extra in switches:
+            flags, entries = tree("fix-once")
+            if "SAWC_FRONT_VERIFY" in extra:
+                extra = dict(extra, SAWC_CACHE_DIR=os.path.join(WORK, "session-cache-" + name.replace(" ", "")))
+            got = sawc(args + flags + entries, extra)
+            lane.check(got == want, "one %s of %d files under %s prints otherwise than one of each: exit %d, %s"
+                       % (name, len(entries), switch, got[0], first_difference(got[1] + got[2], want[1])))
+            now = held("fix-once")
+            lane.check(now == left, "one %s under %s leaves %r otherwise than one of each"
+                       % (name, switch, [f for f in now if now[f] != left[f]]))
+
+
+def first_difference(got, want):
+    """The first line `got` and `want` differ at, each as it is there."""
+    a, b = got.split("\n"), want.split("\n")
+    for k in range(max(len(a), len(b))):
+        x, y = (a[k] if k < len(a) else None), (b[k] if k < len(b) else None)
+        if x != y:
+            return "line %d is %r, not %r" % (k, x, y)
+    return "no line differs"
+
+
 def run():
     """(failures, counts) for `compiler/tests/run.py`."""
     shutil.rmtree(WORK, ignore_errors=True)
@@ -1155,6 +1248,7 @@ def run():
         check_style(lane)
         check_dead_code(lane)
         check_while_true_fix(lane)
+        check_session(lane)
     except subprocess.TimeoutExpired as expired:
         lane.failures.append("lint: %s timed out" % " ".join(expired.cmd[:3]))
     return lane.failures, {"lint checks": lane.checked}

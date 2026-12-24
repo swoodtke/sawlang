@@ -1,0 +1,106 @@
+// One front end checking many entries: std and the packages are loaded once,
+// and each entry's own layer runs on top of them and is then undone.
+
+import front.{DriverFront, DriverMark, driver_entry_dirs, driver_entry_names, driver_front_cut, driver_front_extend,
+              driver_layer_key, driver_mark, driver_plan, driver_rewind}
+import sawasserts.layout.{asserts_program_layer}
+import sawmono.api.{mono_front_layer}
+import sawmono.frontimage.{FrontCut}
+import sawresolve.scan.{ResLayerPlan}
+import std.data.{Data}
+
+// THE SESSION: the front end kept from one check to the next. `cut` is its
+// state, and `marks` the ones it can be put back to: after std, then after
+// each package of the last plan. `ran` says an entry's layer is on top of the
+// last of them, whose program `cut` then holds for the caller to read.
+//
+// A check gives the program a command of its own would, since it starts from
+// the same state. Which layers that state keeps is decided by the files as
+// they are when the check begins: its plan reads every file the entry
+// reaches, and a layer stays only while its chain key (`driver_layer_key`),
+// which covers its files' bytes, is still the one it was loaded under. So a
+// package another program edited between two checks, or that `sawc fix`
+// rewrote for the entry before, is loaded again with every layer after it, and
+// one that is refused is run again for every entry. The entry's own layer, the
+// modules beside the entry included, is read from disk for every check. Std
+// alone is read once: a session assumes, as one command does, that std does
+// not change under it.
+public struct DriverSession {
+    front: DriverFront
+    hidden: Bool
+    cut: FrontCut
+    marks: Vector<DriverMark>
+    ran: Bool
+}
+
+extension DriverSession: NoCopy {
+    // Its front end's store threads are waited for (`DriverFront`).
+    func deinit(&var self) blocking {}
+}
+
+// A session over `front`'s std, target and profile, std loaded; `hidden` is
+// `--no-hidden-alloc`, for every layer after it.
+public(package) func driver_session(front: DriverFront, hidden: Bool) -> DriverSession {
+    var mine = move front
+    let cut = driver_front_cut(&var mine)
+    // The rewind makes std's state again, so its image is not wanted twice.
+    mine.image = Data()
+    let std_mark = driver_mark(&cut, mine.key, true, mine.verify)
+    var marks = Vector<DriverMark>()
+    try! marks.push(move std_mark)
+    DriverSession(front: move mine, hidden: hidden, cut: move cut, marks: move marks, ran: false)
+}
+
+// The program of entry file `path`, under the mappings `names` to `dirs`,
+// checked through typecheck; `session.cut` holds it until the next check.
+// Returns the index of the first module of the entry's layer. Under the verify
+// switch the layer first runs through drops and is undone, then through
+// typecheck and is undone, each held to the state before it.
+// ENTRY POINTS:
+//     driver_fix_file
+//     driver_lint_file
+public(package) func driver_session_check(session: &var DriverSession, path: String, names: &Vector<String>,
+                                 dirs: &Vector<String>) -> Int {
+    let plan = driver_plan(&session.front, path, &names, &dirs)
+    driver_session_stand(&var session, &plan)
+    let entry_names = driver_entry_names(&plan)
+    let entry_dirs = driver_entry_dirs(&plan)
+    let first = session.cut.drops.bc.mir.tc.res.module_count()
+    if session.front.verify {
+        let top = session.marks.len() - 1
+        mono_front_layer(&var session.cut, &plan.layers[plan.layers.len() - 1].step, session.hidden)
+        let _ = driver_rewind(&var session.cut, &session.marks[top], true)
+        asserts_program_layer(&var session.cut.drops.bc.mir.tc, path, &entry_names, &entry_dirs, session.hidden)
+        let _ = driver_rewind(&var session.cut, &session.marks[top], true)
+    }
+    asserts_program_layer(&var session.cut.drops.bc.mir.tc, path, &entry_names, &entry_dirs, session.hidden)
+    session.ran = true
+    first
+}
+
+// Brings `session` to the state `plan`'s entry layer starts from: put back to
+// the last layer it shares with the plan, then through the plan's others. A
+// state that cannot be put back is loaded again from std on.
+func driver_session_stand(session: &var DriverSession, plan: &ResLayerPlan) {
+    let count = plan.layers.len() - 1
+    var held = 0
+    while held < count && held + 1 < session.marks.len() && session.marks[held + 1].known {
+        let key = driver_layer_key(session.marks[held].key, &plan.layers[held], session.hidden)
+        if not key.equals(session.marks[held + 1].key) {
+            break
+        }
+        held = held + 1
+    }
+    if session.ran || held + 1 < session.marks.len() {
+        if not driver_rewind(&var session.cut, &session.marks[held], session.front.verify) {
+            session.cut = driver_front_cut(&var session.front)
+            session.front.image = Data()
+            session.marks[0] = driver_mark(&session.cut, session.front.key, true, session.front.verify)
+            held = 0
+        }
+    }
+    session.ran = false
+    session.marks.truncate(to: held + 1)
+    driver_front_extend(&var session.front, &var session.cut, &plan, held, count, session.hidden, &var session.marks,
+                        true)
+}

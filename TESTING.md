@@ -625,16 +625,20 @@ image. The run lane's `check_front_cache_differential` requires every
 command it names, every run program's `--emit-ll`, Blade's and its and its
 libraries' test files', a refused
 program's record, each stage subcommand's dump (of the layered fixture,
-`compiler/tests/run/layers/`, among them), `fix --check`, `-W`, the builtin
-lowering programs and a freestanding, a provider and a runtime source, to
+`compiler/tests/run/layers/`, among them), `fix --check`, `-W`, `lint` and
+`fix --check` over all of Blade's sources in one command, the builtin lowering
+programs and a freestanding, a provider and a runtime source, to
 print the same bytes cold, on a cache of its own holding only std's image,
 and warm as with the cache off. The cold pass runs under
 `SAWC_FRONT_VERIFY=1`, which rebuilds every layer a command stores from its
-part and holds it to the state computed (compiler/README.md). Beside it,
+part and holds it to the state computed, then puts the state back to each
+layer's start and holds that to the state before (compiler/README.md). Beside it,
 `check_front_layers` holds the layered fixture's loads, misses, damaged
 parts and concurrent stores, the switch over the fixture and Blade, and the
 fault pin, a sawc built at -O0 from a slicer without one marker
-(`front_parts.py --unmarked`), which the switch must fail;
+(`front_parts.py --unmarked`), which the switch must fail, and the rewind's
+own pin (`compiler/mono/tests/front_rewind.saw`) over a slicer that leaves a
+table long, one without a marker and one that keeps process-local state;
 `check_front_layer_edits` holds edits in std, a package and the entry, each to
 a body, a generic's body or a signature, warm against cold and uncached. The
 fixpoint lane builds the driver's `.ll` with Stage 2 under the switch on a
