@@ -262,7 +262,10 @@ JSON, which `tools/sawdoc.py html|page|pdf` renders.
   253: the committed Float↔text vectors, bit-exact, plus the Ryū table
   re-derivation), `abidoc`, `blade` (the gate part above), `freestanding` (the gate part above, after
   `tools/test_freestanding_runner.py` pins its skip-or-fail rule against stub
-  tools), then the slow two: `gmgate` (the ownership and
+  tools), `fuzz` (`compiler/tests/fuzz/`: random programs held to their
+  generators' judges, written from the spec, at a fresh seed the summary line
+  names; run.py's `fuzz` step runs a few at fixed seeds on
+  every patch, and a failure prints the command that repeats it), then the slow two: `gmgate` (the ownership and
   concurrency oracles, built by sawc, under Guard Malloc, after a self-test
   that a dropped retain still faults; SL-697) and `linux` (the run
   lane in the Linux VM, both arches; see "Linux"). `bench`, a benchmark report

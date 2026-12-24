@@ -506,7 +506,7 @@ extension MirProgram {
         self.blocks[base + b]
     }
 
-    func set_block(&var self, b: Int, info: MirBlock) {
+    public func set_block(&var self, b: Int, info: MirBlock) {
         let at = self.block_base + b
         self.blocks[at] = info
     }
@@ -1105,6 +1105,7 @@ extension MirProgram {
     //     compile_rows (a `match` whose value or guard leaves)
     //     window_open_record (an accessor whose arguments leave)
     //     emit_call, call_and_continue (a call whose arguments leave)
+    //     empty_block (a call built where no path comes)
     public func leave_out(&var self) {
         let f = self.cur
         var info = self.funcs[f]

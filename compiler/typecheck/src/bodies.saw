@@ -1444,7 +1444,107 @@ extension TcProgram {
         let target = self.res.first_node_child(s)
         let value = self.res.last_node_child(s)
         let t = self.check_target(target, TcUse.Update)
+        self.record_compound_setitem(s, target)
         self.check_compound_operands(s, value, t)
+    }
+
+    // `m[k] op= v` over a declared getitem and a declared setitem, with no
+    // place accessor between them (spec, Subscripts): the subscript's own
+    // record is the getitem's call, and the setitem's is recorded at the
+    // statement `s`, so each call's effects count. Both calls take every key,
+    // which is evaluated once, so a key passed by value must copy silently.
+    func record_compound_setitem(&var self, s: Int, target: Int) {
+        let at = self.call_at[target]
+        if at < 0 || not (self.has_alt(target, Alt.Expr_Subscript_Single) || self.has_alt(target, Alt.Expr_Subscript_Multi)) {
+            return
+        }
+        let c = self.calls[at]
+        if c.target < 0 || c.role == TcRole.BuiltinOperator {
+            return
+        }
+        // The place accessor wins where one is declared.
+        if self.borrows_effect(c.target) || self.borrows_effect(c.twin) || self.borrows_effect(c.pair) {
+            return
+        }
+        let setter = self.setitem_of(c.owner, c.target)
+        if setter < 0 {
+            return
+        }
+        var inst = Vector<Int>()
+        var k = 0
+        while k < c.inst_count {
+            try! inst.push(self.insts[c.inst_first + k])
+            k = k + 1
+        }
+        let _ = self.record_call(s, setter, TcRole.Setitem, c.owner, &inst)
+        let keys = self.subscript_keys(target)
+        k = 0
+        while k < keys.len() {
+            self.check_repeated_key(keys[k], target)
+            k = k + 1
+        }
+    }
+
+    // Whether `d` is a `borrows` member; false for -1.
+    func borrows_effect(&self, d: Int) -> Bool {
+        d >= 0 && (self.sigs[d].effects & TC_EFFECT_BORROWS) != 0
+    }
+
+    // Key `e` of compound subscript `target`, which the getitem takes and then
+    // the setitem: refused where the second call would need a copy its type
+    // does not make silently. A place read by value has its copy checked
+    // where it is read.
+    func check_repeated_key(&var self, e: Int, target: Int) {
+        let t = self.final_type(e)
+        if self.has_error(t) || self.expr_use[e] == TcUse.Copy || self.kind_of(t) == TcKind.Ref || self.kind_of(t) == TcKind.Slice || self.bound_copies(t) {
+            return
+        }
+        let m = self.current
+        var msg = StringBuilder()
+        try! msg.append("a compound assignment to `")
+        try! msg.append(self.text(m, target))
+        try! msg.append("` calls its getitem and then its setitem, and each takes the key `")
+        try! msg.append(self.text(m, e))
+        try! msg.append("`, a `")
+        try! msg.append(self.type_text(t))
+        try! msg.append("`, which does not copy silently: declare the key by reference, `&")
+        try! msg.append(self.type_text(t))
+        try! msg.append("`, in both")
+        self.refuse(e, "transfer.implicit-copy", msg.build())
+    }
+
+    // A subscript's written key expressions, in order.
+    public func subscript_keys(&self, e: Int) -> Vector<Int> {
+        let base = self.res.first_node_child(e)
+        var out = Vector<Int>()
+        let n = self.child_count(e)
+        var k = 0
+        while k < n {
+            let c = self.child(e, k)
+            k = k + 1
+            if c == base || self.is_leaf(c) {
+                continue
+            }
+            if self.has_alt(c, Alt.Expr_Argument_Positional) {
+                try! out.push(self.res.first_node_child(c))
+            } else if self.has_alt(c, Alt.Expr_Argument_Labelled) {
+                try! out.push(self.res.last_node_child(c))
+            } else {
+                try! out.push(c)
+            }
+        }
+        move out
+    }
+
+    // Whether subscript `e` is the target of a compound assignment that
+    // `record_compound_setitem` made a getitem and a setitem of.
+    func compound_sets(&self, e: Int, parents: &TcNodeTable<Int>) -> Bool {
+        let s = parents[e]
+        if self.expr_use[e] != TcUse.Update || s < 0 || self.call_at[s] < 0 {
+            return false
+        }
+        let c = self.calls[self.call_at[s]]
+        c.node == s && c.role == TcRole.Setitem
     }
 
     // A compound assignment's operator and right side `value`, against its
@@ -10199,12 +10299,20 @@ extension TcProgram {
         try! msg.append("`")
         try! msg.append(place)
         try! msg.append("` lends a place, and a `guard` would keep it to the end of the scope. Use `if ")
-        try! msg.append(if self.head_binds_var(head) { "&var" } else { "let" })
+        // A pattern that binds nothing closes the lend before the block, so
+        // the two things it may have meant are each spelled out.
+        let nameless = self.binds_nothing(target)
+        try! msg.append(if self.head_binds_var(head) && not nameless { "&var" } else { "let" })
         try! msg.append(" ")
-        try! msg.append(self.text(m, target))
+        try! msg.append(if nameless { "_held" } else { self.text(m, target) })
         try! msg.append(" = ")
         try! msg.append(place)
         try! msg.append(" \{ … \} else \{ … \}`")
+        if nameless {
+            try! msg.append(" to hold it, or `guard ")
+            try! msg.append(place)
+            try! msg.append(".is_some() else \{ … \}` for the test alone")
+        }
         self.refuse(head, "borrows.guard-lend", msg.build())
     }
 
@@ -19071,7 +19179,10 @@ extension TcProgram {
         if subscript {
             let direct = self.expr_use[e]
             var role = TcRole.Place
-            if direct == TcUse.Write {
+            let compound = self.compound_sets(e, &parents)
+            if compound {
+                role = TcRole.Getitem
+            } else if direct == TcUse.Write {
                 role = TcRole.Setitem
             } else if direct == TcUse.Copy || direct == TcUse.Temp || direct == TcUse.Move {
                 role = TcRole.Getitem
@@ -19087,7 +19198,7 @@ extension TcProgram {
             self.settle_subscript(at, role, writes, lending)
             let settled = self.calls[at]
             let forced = self.exclusive_at_every_use(settled.target)
-            exclusive = settled.role == TcRole.Setitem || (settled.role == TcRole.Place && writes) || forced
+            exclusive = settled.role == TcRole.Setitem || (settled.role == TcRole.Place && writes) || forced || compound
         }
         if receiver < 0 || self.expr_use[receiver] != TcUse.Unused {
             return
@@ -19165,14 +19276,14 @@ extension TcProgram {
         let quiet = self.lend_refused(c.target)
         c.role = role
         if role == TcRole.Setitem {
-            let setter = self.setitem_of(c.owner)
+            let setter = self.setitem_of(c.owner, c.target)
             if setter >= 0 {
                 c.target = setter
                 c.derived = false
             } else if lending && target_sig.lending_exclusive {
                 c.derived = true
             } else if not quiet {
-                self.refuse_role(c.node, c.owner, "a setitem: it declares no `[]=`, and its `[]` lends no writable place")
+                self.refuse_role(c.node, c.owner, if self.declares_setitem(c.owner) { "a setitem: no `[]=` it declares takes these keys, and its `[]` lends no writable place" } else { "a setitem: it declares no `[]=`, and its `[]` lends no writable place" })
             }
         } else if role == TcRole.Getitem {
             c.derived = lending
@@ -19190,8 +19301,10 @@ extension TcProgram {
         self.calls[at] = c
     }
 
-    // The `[]=` of type `t` this module sees, or -1.
-    func setitem_of(&var self, t: Int) -> Int {
+    // The `[]=` of type `t` this module sees whose keys are those of `[]`
+    // member `getter`, the subscript's own overload (spec: "Within one family,
+    // the key parameters … match"), one that names them alike first; or -1.
+    func setitem_of(&var self, t: Int, getter: Int) -> Int {
         let d = self.nominal_decl(t)
         if d < 0 {
             return -1
@@ -19200,15 +19313,50 @@ extension TcProgram {
         let m = self.current
         let in_test = self.current_test
         let found = self.members_in_phase(d, name, m, in_test)
+        var taken = -1
         var k = 0
         while k < found.len() {
             if self.is_method_member(found[k], false) {
-                let member = self.members[found[k]]
-                return member.decl
+                let setter = self.members[found[k]].decl
+                if self.same_keys(getter, setter, true) {
+                    return setter
+                }
+                if taken < 0 && self.same_keys(getter, setter, false) {
+                    taken = setter
+                }
             }
             k = k + 1
         }
-        return -1
+        taken
+    }
+
+    // Whether type `t` has a `[]=` this module sees, whatever its keys.
+    func declares_setitem(&var self, t: Int) -> Bool {
+        let d = self.nominal_decl(t)
+        let name = self.res.intern("[]=")
+        let m = self.current
+        let in_test = self.current_test
+        d >= 0 && self.members_in_phase(d, name, m, in_test).len() > 0
+    }
+
+    // Whether setitem `setter` takes the keys of `[]` member `getter` before
+    // its value, of the same types and, with `named`, the same names.
+    func same_keys(&self, getter: Int, setter: Int, named: Bool) -> Bool {
+        let a = self.sigs[getter]
+        let b = self.sigs[setter]
+        if b.param_count != a.param_count + 1 {
+            return false
+        }
+        var k = 0
+        while k < a.param_count {
+            let pa = self.params[a.param_first + k]
+            let pb = self.params[b.param_first + k]
+            if pa.ty != pb.ty || (named && pa.name != pb.name) {
+                return false
+            }
+            k = k + 1
+        }
+        true
     }
 
     func refuse_role(&var self, e: Int, t: Int, what: String) {

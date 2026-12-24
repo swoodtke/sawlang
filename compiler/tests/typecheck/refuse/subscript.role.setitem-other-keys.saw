@@ -1,0 +1,20 @@
+// refuses: subscript.role at 19:5
+// a `[]=` declared for other keys than the subscript's `[]` is no setitem of
+// it: the store is refused, never handed to the wrong one (SL-1414)
+// message: used as a setitem: no `[]=` it declares takes these keys
+
+struct Tally { n: Int }
+
+extension Tally {
+    func [](&self, i: Int) -> Int { self.n }
+
+    func [](&self, name: String) -> Int { self.n }
+
+    func []=(&var self, i: Int, value: Int) { self.n = value }
+}
+
+func main() {
+    var tally = Tally(n: 0)
+    tally[0] = 1
+    tally["all"] = 2
+}

@@ -1,0 +1,24 @@
+// refuses: effect.sync at 18:5
+// a compound assignment over a getitem and a setitem calls the setitem too, so
+// one that suspends is refused in a `sync` body whose getitem does not
+// (SL-1414)
+
+import std.task.{yield_now}
+
+struct Tally { n: Int }
+
+extension Tally {
+    func [](&self, i: Int) -> Int { self.n }
+
+    func []=(&var self, i: Int, value: Int) { yield_now() }
+}
+
+func bump(tally: &var Tally) sync {
+    // The setitem's own call is the statement's.
+    tally[0] += 1
+}
+
+func main() {
+    var tally = Tally(n: 0)
+    bump(&var tally)
+}

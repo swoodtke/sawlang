@@ -64,6 +64,7 @@ STAGES=(
     "abidoc|no|runtime/ABI.md describes exactly the frozen seam set|$PY tools/test_runtime_abi_doc.py"
     "blade|no|sawc builds Blade and Blade builds itself, then blade test passes in blade/ and each libs/ package, and blade new + blade run work|$PY tools/blade_lane.py"
     "freestanding|no|sawc's freestanding objects linked and run under QEMU (tests/freestanding); skips when QEMU, ld.lld or a target clang is absent|__FREESTANDING__"
+    "fuzz|no|random programs against their generators' judges, at a fresh seed that the summary line names; a failure prints the command that repeats it|$PY compiler/tests/fuzz/fuzz_lane.py --nightly"
     "gmgate|yes|ownership + concurrency oracles, built by sawc, under Guard Malloc (macOS)|$PY tools/gmgate.py"
     "bench|manual|the warehouse benchmark: each implementation built and checked against EXPECTED.txt, then timed; a report that gates nothing|$PY benchmarks/run.py --rounds 3"
     "linux|yes|the run lane on Linux aarch64 and x86_64 (Rosetta) in the sawlang-linux VM; skips when it is down|__LINUX__"
@@ -151,6 +152,11 @@ give_way() {
     exit $(( ${#FAILED[@]} + 1 ))
 }
 
+# The fuzz stage's seed, taken here so that the summary line can name it. Set
+# it to run that battery's programs again.
+export SAW_FUZZ_SEED="${SAW_FUZZ_SEED:-$(date +%s)}"
+SEEDED=""
+
 echo "battery: $REPO"
 echo "battery: python $PY"
 started=$(date +%s)
@@ -175,6 +181,7 @@ for entry in "${STAGES[@]}"; do
     echo "  $name — $desc"
     echo "=============================================================="
     stage_start=$(date +%s)
+    [ "$name" = "fuzz" ] && SEEDED="; fuzz seed $SAW_FUZZ_SEED"
     if [ "$cmd" = "__LINUX__" ]; then
         run_linux
     elif [ "$cmd" = "__FREESTANDING__" ]; then
@@ -200,10 +207,10 @@ if [ ${#SKIPPED[@]} -gt 0 ]; then
     echo "battery: skipped, by --quick or as run only when named: ${SKIPPED[*]}"
 fi
 if [ ${#FAILED[@]} -eq 0 ]; then
-    echo "battery: $RAN stage(s) GREEN in ${elapsed}s"
+    echo "battery: $RAN stage(s) GREEN in ${elapsed}s$SEEDED"
     exit 0
 fi
-echo "battery: ${#FAILED[@]} of $RAN stage(s) FAILED in ${elapsed}s: ${FAILED[*]}"
+echo "battery: ${#FAILED[@]} of $RAN stage(s) FAILED in ${elapsed}s: ${FAILED[*]}$SEEDED"
 echo
 echo "Re-run one with its name: tools/battery.sh ${FAILED[0]}"
 exit ${#FAILED[@]}

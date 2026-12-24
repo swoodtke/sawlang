@@ -443,6 +443,33 @@ N = 1,600, by the unit that makes it near-linear. On Linux the counter is
 `perf stat -e instructions`; with no counter there, only rows under a ceiling
 of 2.5 are checked, by wall time against 3.0.
 
+### Random programs (the fuzz lane)
+
+`compiler/tests/fuzz/fuzz_lane.py` builds random programs at -O0, at -O2 and
+under AddressSanitizer, and requires each to print the same every time and to
+satisfy its generator's judge, which is written from LANGUAGE_SPEC.md and never
+from what `sawc` does. A generator is a module of that directory; `drops` is
+the first, whose model says every line that a function over owned values
+prints. The lane runs in two places:
+
+- run.py's `fuzz` step, on every patch, at fixed seeds, so a gate run always
+  builds the same programs;
+- the battery's `fuzz` stage, with a fresh seed and many more cases. The
+  seed is the first line it prints and is in the battery's summary line.
+
+A failure prints the program's seed, leaves its source under `.build/fuzz/` and
+gives the command that repeats it:
+
+```bash
+./.venv/bin/python compiler/tests/fuzz/fuzz_lane.py --generator drops --seed 1766534400   # one case
+SAW_FUZZ_SEED=1766534400 tools/battery.sh fuzz                                            # a whole night's
+```
+
+A program is the same at the same seed only on the same version of its
+generator, so repeat a failure on the commit that reported it.
+`compiler/tests/fuzz/README.md` says how to read a failure, how to keep an open
+bug's shape out, and what a new generator owes.
+
 The full-corpus recognizer run is the battery's `grammarcorpus` lane:
 
 ```bash

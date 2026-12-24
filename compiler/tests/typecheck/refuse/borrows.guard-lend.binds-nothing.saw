@@ -1,0 +1,16 @@
+// refuses: borrows.guard-lend at 9:5
+// a `guard let _` over a lock: the hint names the lend to hold it, or writes
+// the test alone, and never the `if let _` that `unheld-lend` reports
+// (SL-1391)
+// message: Use `if let _held = lock.try_lock() { … } else { … }` to hold it, or `guard lock.try_lock().is_some() else { … }` for the test alone
+
+import std.spinlock.{SpinLock}
+func enter(lock: &SpinLock<Int>) {
+    guard let _ = lock.try_lock() else { return }
+    print("entered")
+}
+
+func main() {
+    let lock = SpinLock(0)
+    enter(&lock)
+}

@@ -43,7 +43,8 @@ builds the coroutine programs with `sawc build --sanitize address`, holds
 each to its plain build and requires an overlap injected past the verifier
 to be reported at its access; runs the complexity lane over `complexity/`,
 which holds the growth of a build in one long construct under a ceiling per
-shape; and checks that a serial and a parallel run print the same
+shape; runs the fuzz lane over `fuzz/`, which holds random programs to their
+generators' judges; and checks that a serial and a parallel run print the same
 (`parallel_order.py`); checks every Saw example in README.md, CLAUDE.md,
 LANGUAGE_SPEC.md and the saw-lang skill's files as its fence and output pins claim
 (`tools/docverify.py`); renders the API-docs fixture with `tools/sawdoc.py` and
@@ -146,6 +147,9 @@ import sanitize_lane  # noqa: E402
 
 sys.path.insert(0, os.path.join(HERE, "complexity"))
 import complexity_lane  # noqa: E402
+
+sys.path.insert(0, os.path.join(HERE, "fuzz"))
+import fuzz_lane  # noqa: E402
 
 UNIT_OUT = os.path.join(REPO, ".build", "compiler-tests")
 LEX_FIXTURES = os.path.join(HERE, "lex")
@@ -701,6 +705,12 @@ def run_lockstress(run):
     _run_module(run, lock_stress)
 
 
+def run_fuzz(run):
+    """The fuzz lane (compiler/tests/fuzz/fuzz_lane.py) at its fixed seeds:
+    random programs, each held to its generator's judge."""
+    _run_module(run, fuzz_lane)
+
+
 def run_complexity(run):
     """The complexity lane (compiler/tests/complexity/complexity_lane.py): each
     generated shape's median instruction ratio between 2N and N under its
@@ -810,6 +820,7 @@ STEPS = (
     Step("programs", "built", calls_overlap=True),
     Step("sanitize", "built", calls_overlap=True),
     Step("lockstress", "built"),
+    Step("fuzz", "built", calls_overlap=True),
     Step("complexity", "built", calls_overlap=True),
     Step("parallel_order", "built", calls_overlap=True),
 )

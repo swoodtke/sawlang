@@ -7095,7 +7095,10 @@ match v[0] {
 - `counts[k] += 1` is a getitem and then a setitem, and panics if `k` is
   absent. The receiver and every key expression are evaluated exactly once,
   even though getitem and setitem are two calls, so `counts[next_key()] += 1`
-  calls `next_key()` once.
+  calls `next_key()` once. The keys come first, then the right side, then the
+  getitem and the setitem. Both calls take every key, so a key passed by value
+  must copy silently; a type with a key that does not declares it `&K`
+  (`transfer.implicit-copy`).
 - `Map`'s getitem panics on a missing key, as `Vector`'s does out of range, and
   `m.get(k)` is the optional copy. An optional place is a named accessor, such
   as `m.find(&k)` lending `&var V?`, because `[]` as a place panics on absence

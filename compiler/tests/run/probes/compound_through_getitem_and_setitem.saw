@@ -1,0 +1,230 @@
+// probe: stated
+// about: a compound assignment to a subscript with a declared getitem and setitem and no place accessor calls the two in turn, over keys and a right side evaluated once and first: each operator, a `&var self` getitem, a suspending pair, several keys, a tuple, a labelled, a reference and a String key, an owned element and a generic one; a place accessor still wins (SL-1414)
+// speeds: -O0 -O2
+// leaks: none
+// prints: key
+// prints: value
+// prints: get 2
+// prints: set 2 8
+// prints: 8
+// prints: get 1
+// prints: get 0
+// prints: set 0 17
+// prints: 17
+// prints: 22 1
+// prints: 5
+// prints: 241
+// prints: 409
+// prints: x5=6 x5
+// prints: drop 1
+// prints: drop 6
+// prints: drop 2
+// prints: 62
+// prints: 7
+// prints: 11
+// prints: place
+// prints: 6
+// prints: int
+// prints: string
+// prints: 5 7
+// prints: 30
+// prints: drop 62
+// prints: drop 4
+
+import std.task.{yield_now}
+
+struct Cell { n: Int }
+
+extension Cell {
+    func [](&self, i: Int) -> Int {
+        print("get {i}")
+        self.n + i
+    }
+
+    func []=(&var self, i: Int, value: Int) {
+        print("set {i} {value}")
+        self.n = value
+    }
+}
+
+struct Quiet { n: Int, reads: Int }
+
+extension Quiet {
+    func [](&var self, i: Int) -> Int {
+        self.reads += 1
+        self.n
+    }
+
+    func []=(&var self, i: Int, value: Int) { self.n = value }
+}
+
+struct Slow { n: Int }
+
+extension Slow {
+    func [](&self, i: Int) -> Int {
+        yield_now()
+        self.n
+    }
+
+    func []=(&var self, i: Int, value: Int) {
+        yield_now()
+        self.n = value
+    }
+}
+
+struct Matrix { last: Int }
+
+extension Matrix {
+    func [](&self, row: Int, col: Int) -> Int { row * col }
+
+    func []=(&var self, row: Int, col: Int, value: Int) { self.last = row * 100 + col * 10 + value }
+}
+
+struct Res: NoCopy { id: Int }
+
+extension Res { func deinit(&var self) { print("drop {self.id}") } }
+
+struct ByReference { last: Int }
+
+extension ByReference {
+    func [](&self, key: &Res) -> Int { key.id }
+
+    func []=(&var self, key: &Res, value: Int) { self.last = key.id * 100 + value }
+}
+
+struct Named { log: String }
+
+extension Named {
+    func [](&self, key: String) -> Int { 1 }
+
+    func []=(&var self, key: String, value: Int) { self.log = "{key}={value}" }
+}
+
+extension Res: Addable {
+    func add(&self, other: &Res) -> Res { Res(id: self.id * 10 + other.id) }
+}
+
+struct Owning: NoCopy { held: Res }
+
+extension Owning {
+    func [](&self, i: Int) -> Res { Res(id: self.held.id + 5) }
+
+    func []=(&var self, i: Int, value: Res) { self.held = move value }
+}
+
+struct Slot<V> { value: V }
+
+extension Slot<V: Copy> {
+    func [](&self, i: Int) -> V { self.value }
+
+    func []=(&var self, i: Int, value: V) { self.value = value }
+}
+
+struct Placed { n: Int }
+
+extension Placed {
+    func [](&self, i: Int) -> Int { self.n }
+
+    func []=(&var self, i: Int, value: Int) { print("set") }
+
+    func [](&var self, i: Int) borrows -> &var Int {
+        print("place")
+        lend self.n
+    }
+}
+
+struct Both { a: Int, b: Int }
+
+extension Both {
+    func [](&self, i: Int) -> Int { self.a }
+
+    func [](&self, key: String) -> Int { self.b }
+
+    func []=(&var self, i: Int, value: Int) {
+        print("int")
+        self.a = value
+    }
+
+    func []=(&var self, key: String, value: Int) {
+        print("string")
+        self.b = value
+    }
+}
+
+func add_to<V: Copy + Addable>(slot: &var Slot<V>, by: V) { slot[0] += by }
+
+func key() -> Int {
+    print("key")
+    2
+}
+
+func value() -> Int {
+    print("value")
+    5
+}
+
+func main() {
+    var cell = Cell(n: 1)
+    cell[key()] += value()
+    print(cell.n)
+    cell[0] += cell[1]
+    print(cell.n)
+
+    var quiet = Quiet(n: 7, reads: 0)
+    quiet[0] -= 2
+    quiet[0] *= 3
+    quiet[0] /= 2
+    quiet[0] %= 4
+    quiet[0] <<= 3
+    quiet[0] >>= 1
+    quiet[0] |= 16
+    quiet[0] &= 28
+    quiet[0] ^= 14
+    quiet.reads = 0
+    quiet[0] += 4
+    print("{quiet.n} {quiet.reads}")
+
+    var slow = Slow(n: 1)
+    slow[1] += 4
+    print(slow.n)
+
+    var matrix = Matrix(last: 0)
+    matrix[2, 3] += 5
+    print(matrix.last)
+
+    let owner = Res(id: 4)
+    var by_reference = ByReference(last: 0)
+    by_reference[&owner] += 5
+    print(by_reference.last)
+
+    var named = Named(log: "")
+    let name = "x{cell.n - 12}"
+    named[name] += 5
+    print("{named.log} {name}")
+
+    var owning = Owning(held: Res(id: 1))
+    owning[0] += Res(id: 2)
+    print(owning.held.id)
+
+    var slot = Slot<Int>(value: 1)
+    slot[0] += 6
+    print(slot.value)
+    add_to(&var slot, 4)
+    print(slot.value)
+
+    var placed = Placed(n: 1)
+    placed[0] += 5
+    print(placed.n)
+
+    var both = Both(a: 0, b: 0)
+    both[1] += 5
+    both["x"] = 7
+    print("{both.a} {both.b}")
+
+    var row: Vector<Quiet> = [Quiet(n: 10, reads: 0), Quiet(n: 20, reads: 0)]
+    for i in 0..3 {
+        if i == 2 { break }
+        row[1][i] += 5 * (i + 1) - 5 * i
+    }
+    print(row[1].n)
+}

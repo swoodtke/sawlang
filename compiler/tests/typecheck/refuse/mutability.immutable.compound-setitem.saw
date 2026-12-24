@@ -1,0 +1,17 @@
+// refuses: mutability.immutable at 16:5
+// a compound assignment over a getitem and a setitem writes the receiver, as
+// the setitem alone does (SL-1414)
+// message: `tally` is a `let` binding, which is never written
+
+struct Tally { n: Int }
+
+extension Tally {
+    func [](&self, i: Int) -> Int { self.n }
+
+    func []=(&var self, i: Int, value: Int) { self.n = value }
+}
+
+func main() {
+    let tally = Tally(n: 0)
+    tally[0] += 1
+}

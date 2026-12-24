@@ -1,0 +1,87 @@
+// probe: stated
+// about: an operand that never gives its value, before one that branches, builds and never runs the call: before an `if`, a `match`, `??`, `?.`, `&&`, a `catch` and `try?`, as an argument, a key, a setitem's value, an accessor's argument, a literal's element, a format slot and a condition (SL-1413)
+// speeds: -O0 -O2
+// leaks: none
+// prints: 21
+// prints: drop 1
+// prints: returned 3
+
+struct Res: NoCopy { id: Int }
+
+extension Res { func deinit(&var self) { print("drop {self.id}") } }
+
+struct Grid { n: Int }
+
+extension Grid {
+    func [](&self, row: Int, col: Int) -> Int { self.n + row + col }
+
+    func []=(&var self, row: Int, col: Int, value: Int) { self.n = row + col + value }
+
+    func at(&var self, row: Int, col: Int) borrows -> &var Int {
+        lend self.n
+    }
+
+    func plus(&self, a: Int, b: Int) -> Int { self.n + a + b }
+}
+
+func add(a: Int, b: Int) -> Int { a + b }
+
+func pick(a: Int, b: Bool) -> Int { if b { a } else { 0 } }
+
+func keep(r: Res, a: Int, b: Int) -> Int { r.id + a + b }
+
+func either(a: Int, b: Int?) -> Int { a + (b ?? 0) }
+
+func same(a: Int, b: Int) -> Bool { a == b }
+
+func maybe(n: Int) -> Int? { if n > 5 { n } else { None } }
+
+func risky(n: Int) -> Result<Int, String> {
+    if n > 5 { return "big" }
+    n
+}
+
+func stop() -> Never { panic("stopped") }
+
+// Case `k` of `n` leaves before its call; every other `k` gives `k`.
+func leaves(k: Int, n: Int, grid: &var Grid) -> Int {
+    if k + n == 100 { return add(stop(), if n > 2 { 1 } else { 2 }) }
+    if k + n == 101 { return add(stop(), match maybe(n) { case Some(x) -> x, case None -> 0 }) }
+    if k + n == 102 { return add(stop(), maybe(n) ?? 2) }
+    if k + n == 103 { return either(stop(), maybe(n)?.copy()) }
+    if k + n == 104 { return pick(stop(), n > 2 && n < 9) }
+    if k + n == 105 { return add(stop(), try risky(n) catch { 4 }) }
+    if k + n == 106 { return either(stop(), try? risky(n)) }
+    if k + n == 107 { return grid[stop(), maybe(n) ?? 1] }
+    if k + n == 108 { grid[1, stop()] = maybe(n) ?? 1 }
+    if k + n == 109 { grid.at(stop(), if n > 2 { 1 } else { 0 }) = 5 }
+    if k + n == 110 { return grid.plus(stop(), maybe(n) ?? 1) }
+    if k + n == 111 { return keep(Res(id: 9), stop(), maybe(n) ?? 1) }
+    if k + n == 112 {
+        let list: Vector<Int> = [stop(), maybe(n) ?? 1]
+        return list.len()
+    }
+    if k + n == 113 { print("{} {}", stop(), maybe(n) ?? 1) }
+    if k + n == 114 { assert(same(stop(), 1), "{maybe(n) ?? 1}") }
+    if same(k, 0) && k + n == 115 {
+        if same(stop(), maybe(n) ?? 1) { return 1 }
+    }
+    if k + n == 116 { while same(stop(), maybe(n) ?? 1) { grid.n += 1 } }
+    if k + n == 117 { return add(add(stop(), maybe(n) ?? 1), if n > 2 { 1 } else { 2 }) }
+    k
+}
+
+// The value is `return`'s way out, not a panic: `held` is dropped once.
+func returns(n: Int) -> Int {
+    let held = Res(id: 1)
+    let got = add(if n > 2 { return 3 } else { return 4 }, maybe(n) ?? held.id)
+    got
+}
+
+func main() {
+    var grid = Grid(n: 0)
+    var total = 0
+    for k in 0..7 { total += leaves(k, 7, &var grid) }
+    print(total)
+    print("returned {returns(7)}")
+}

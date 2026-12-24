@@ -1,0 +1,23 @@
+// refuses: transfer.implicit-copy at 17:11
+// a compound assignment over a getitem and a setitem gives each key to both
+// calls, so a key passed by value must copy silently (SL-1414)
+// message: calls its getitem and then its setitem, and each takes the key `move id`
+// message: declare the key by reference, `&
+
+struct Id: NoCopy { n: Int }
+
+struct Tally { n: Int }
+
+extension Tally {
+    func [](&self, id: Id) -> Int { self.n }
+    func []=(&var self, id: Id, value: Int) { self.n = value }
+}
+
+func bump(tally: &var Tally, id: Id) {
+    tally[move id] += 1
+}
+
+func main() {
+    var tally = Tally(n: 0)
+    bump(&var tally, Id(n: 1))
+}

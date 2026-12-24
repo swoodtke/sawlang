@@ -1,0 +1,13 @@
+// An operand that never gives its value, before one that branches: the blocks
+// built after it are on no path, so each is empty and unreachable, and the
+// call is in none of them (SL-1413).
+
+func add(a: Int, b: Int) -> Int { a + b }
+
+func before_an_if(c: Bool) -> Int {
+    add(panic("first"), if c { 1 } else { 2 })
+}
+
+func after_an_if(c: Bool) -> Int {
+    add(if c { 1 } else { 2 }, panic("second"))
+}

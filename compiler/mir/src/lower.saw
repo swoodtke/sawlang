@@ -411,8 +411,12 @@ extension MirProgram {
         self.funcs[f] = info
     }
 
-    // Ends the function: the path still open leaves every scope and returns;
-    // a block nothing reaches and nothing terminated is unreachable.
+    // Ends the function: the path still open leaves every scope and returns,
+    // and a block no path from the entry reaches is emptied. A construct
+    // enters its join whether or not a branch comes to it, so an `if` after an
+    // operand that leaves goes on building, over that operand's placeholder
+    // (`dead_operand`), code that never runs and has no value to run on
+    // (SL-1413).
     public func finish_function(&var self) {
         if self.live() {
             let root = self.funcs[self.cur].root
@@ -431,24 +435,12 @@ extension MirProgram {
         info.window_count = self.windows.len() - info.window_first
         info.refused = self.refused
         self.funcs[f] = info
-        var referenced = Vector<Bool>()
+        let reached = self.reached_blocks(info.block_count)
+        self.check_unreached(&reached)
         var b = 0
         while b < info.block_count {
-            try! referenced.push(b == 0)
-            b = b + 1
-        }
-        b = 0
-        while b < info.block_count {
-            self.mark_successors(b, &var referenced)
-            b = b + 1
-        }
-        self.check_unreached(&referenced)
-        b = 0
-        while b < info.block_count {
-            let block = self.block(b)
-            if block.term == MirTermKind.Open && not referenced[b] {
-                self.enter(b)
-                self.unreachable()
+            if not reached[b] {
+                self.empty_block(b)
             }
             b = b + 1
         }
@@ -486,12 +478,51 @@ extension MirProgram {
         self.unreachable()
     }
 
-    // `end_unreached`'s blocks against `referenced`, whether a block of the
-    // function is the entry or has an edge to it.
-    func check_unreached(&var self, referenced: &Vector<Bool>) {
+    // Whether each of the function's `count` blocks is on a path from its entry.
+    func reached_blocks(&self, count: Int) -> Vector<Bool> {
+        var reached = Vector<Bool>()
+        var b = 0
+        while b < count {
+            try! reached.push(b == 0)
+            b = b + 1
+        }
+        var work: Vector<Int> = [0]
+        while let at = work.pop() {
+            var next = Vector<Int>()
+            self.push_successors(at, &var next)
+            var k = 0
+            while k < next.len() {
+                let t = next[k]
+                k = k + 1
+                if not reached[t] {
+                    reached[t] = true
+                    try! work.push(t)
+                }
+            }
+        }
+        move reached
+    }
+
+    // Block `b`, which nothing reaches, holds nothing and ends unreachable.
+    func empty_block(&var self, b: Int) {
+        var info = self.block(b)
+        if info.term == MirTermKind.Call {
+            self.leave_out()
+        }
+        info.first = -1
+        info.last = -1
+        info.term = MirTermKind.Open
+        self.set_block(b, info)
+        self.enter(b)
+        self.unreachable()
+    }
+
+    // `end_unreached`'s blocks against `reached`, whether a path from the
+    // function's entry comes to each.
+    func check_unreached(&var self, reached: &Vector<Bool>) {
         var k = 0
         while k < self.unreached.len() {
-            if referenced[self.unreached[k]] {
+            if reached[self.unreached[k]] {
                 self.missing(self.unreached_nodes[k], "control reaches an end that typecheck says nothing reaches")
                 let f = self.cur
                 var info = self.funcs[f]
@@ -505,27 +536,28 @@ extension MirProgram {
         self.unreached_nodes = Vector<Int>()
     }
 
-    func mark_successors(&self, b: Int, seen: &var Vector<Bool>) {
+    // The blocks that block `b`'s end goes on to.
+    func push_successors(&self, b: Int, out: &var Vector<Int>) {
         let block = self.block(b)
         if block.term == MirTermKind.Goto {
-            seen[block.target] = true
+            try! out.push(block.target)
         } else if block.term == MirTermKind.Switch {
             var k = 0
             while k < block.arm_count {
                 let arm = self.arms[block.arm_first + k]
-                seen[arm.target] = true
+                try! out.push(arm.target)
                 k = k + 1
             }
             if block.otherwise >= 0 {
-                seen[block.otherwise] = true
+                try! out.push(block.otherwise)
             }
         } else if block.term == MirTermKind.Call {
             let c = self.calls[block.call]
             if c.next >= 0 {
-                seen[c.next] = true
+                try! out.push(c.next)
             }
             if c.absent >= 0 {
-                seen[c.absent] = true
+                try! out.push(c.absent)
             }
         }
     }
@@ -1434,6 +1466,11 @@ extension MirProgram {
         let target = self.tc.res.first_node_child(s)
         let value = self.tc.res.last_node_child(s)
         let op = self.compound_op(s)
+        let getter = self.tc.call_at[target]
+        if getter >= 0 && self.tc.calls[getter].role == TcRole.Getitem && self.tc.call_at[s] >= 0 {
+            self.lower_compound_subscript(s, target, value, op)
+            return
+        }
         let _ = self.open_scope()
         var steps = Vector<MirStep>()
         self.prepare_target(target, &var steps)
@@ -1455,6 +1492,62 @@ extension MirProgram {
         let rv = self.rv_over(MirRvalueKind.Binary, t, op, &ops)
         self.assign(p, rv)
         self.close_scope()
+    }
+
+    // `m[k] op= value` over a declared getitem and setitem: the receiver's
+    // subexpressions, the keys and the value, each once and in that order,
+    // then the getitem's call, the operator on what it returned, and the
+    // setitem's call on the result. What the getitem returned is a temporary
+    // of the statement.
+    func lower_compound_subscript(&var self, s: Int, target: Int, value: Int, op: String) {
+        let c = self.tc.calls[self.tc.call_at[target]]
+        let set = self.tc.calls[self.tc.call_at[s]]
+        let t = self.tc.expr_types[target]
+        let _ = self.open_scope()
+        var steps = Vector<MirStep>()
+        self.prepare_base(self.tc.res.first_node_child(target), &var steps)
+        let keys = self.call_arguments(target, &c, true)
+        let leaf = self.operator_leaf(s)
+        let called = self.tc.call_at[leaf] >= 0
+        let right = self.snapshot(if called { self.operator_operand(value) } else { self.operand(value) })
+        let p = self.realize_all(&steps)
+        var first = Vector<Int>()
+        var second = Vector<Int>()
+        var k = 0
+        while k < keys.len() {
+            let q = self.place_local(self.temp_of(self.rv_use(keys[k])))
+            let kept = self.op_move(q)
+            self.hold_operand(kept)
+            try! first.push(self.snapshot(self.key_again(q)))
+            try! second.push(kept)
+            k = k + 1
+        }
+        let old = self.place_local(self.new_temp(t))
+        self.call_getitem(target, &c, p, &first, old)
+        self.own_temp(old)
+        var result = -1
+        if called {
+            result = self.operator_step(leaf, self.shared_ref(old), right)
+        } else {
+            var ops = Vector<Int>()
+            try! ops.push(self.op_copy(old))
+            try! ops.push(right)
+            result = self.move_local(self.temp_of(self.rv_over(MirRvalueKind.Binary, t, op, &ops)))
+        }
+        self.call_setitem(s, &set, p, &second, result)
+        self.close_scope()
+    }
+
+    // Key place `q` read for the first of two calls that take it: a copy, or
+    // for an exclusive reference a reborrow, which leaves `q` for the second.
+    func key_again(&var self, q: Int) -> Int {
+        let t = self.place_type(q)
+        if self.tc.kind_of(t) == TcKind.Ref && self.tc.is_exclusive_ref(t) {
+            let inner = self.tc.referent(t)
+            let r = self.temp_of(self.rv_ref(true, self.project(q, MirProjKind.Deref, -1, -1, inner)))
+            return self.move_local(r)
+        }
+        self.copy_place(q)
     }
 
     // `a?.b = v` and `a?.b op= v` (spec, Optionals, "Chained assignment"),
@@ -3696,7 +3789,7 @@ extension MirProgram {
         let base = self.tc.res.first_node_child(e)
         if c.role == TcRole.BuiltinOperator {
             self.prepare_base(base, &var steps)
-            let key = self.subscript_values(e)
+            let key = self.tc.subscript_keys(e)
             let o = self.operand(key[0])
             let p = self.as_place(MirVal(operand: o), key[0])
             let l = self.bare_local(p)
@@ -3724,29 +3817,6 @@ extension MirProgram {
         }
         try! steps.push(MirStep(kind: kind, node: e, place: -1, decl: c.target, index: exclusive, first: first,
                                 count: keys.len(), ty: self.tc.expr_types[e], fresh: false))
-    }
-
-    // A subscript's written key expressions, in order.
-    func subscript_values(&self, e: Int) -> Vector<Int> {
-        let base = self.tc.res.first_node_child(e)
-        var out = Vector<Int>()
-        let n = self.tc.child_count(e)
-        var k = 0
-        while k < n {
-            let c = self.tc.child(e, k)
-            k = k + 1
-            if c == base || self.tc.is_leaf(c) {
-                continue
-            }
-            if self.tc.has_alt(c, Alt.Expr_Argument_Positional) {
-                try! out.push(self.tc.res.first_node_child(c))
-            } else if self.tc.has_alt(c, Alt.Expr_Argument_Labelled) {
-                try! out.push(self.tc.res.last_node_child(c))
-            } else {
-                try! out.push(c)
-            }
-        }
-        move out
     }
 
     // Whether call `e` calls a `borrows` accessor that lends a place.
@@ -4137,32 +4207,49 @@ extension MirProgram {
         let result = self.new_temp(t)
         let dest = self.place_local(result)
         if not c.derived {
-            // Its receiver mode is an ordinary method's, so a getitem that
-            // takes `&var self` borrows its receiver exclusively (SL-1403).
-            let rv = self.rv_ref(self.tc.sigs[c.target].receiver == TcReceiver.Exclusive, p)
-            let r = self.place_local(self.temp_of(rv))
-            var args = Vector<Int>()
-            try! args.push(self.op_move(r))
-            var k = 0
-            while k < keys.len() {
-                try! args.push(keys[k])
-                k = k + 1
-            }
-            var call = self.blank_call(MirCallKind.Function, e)
-            call.target = c.target
-            call.owner = c.owner
-            self.instantiate(&var call, &c)
-            call.arg_first = self.push_args(&args)
-            call.arg_count = args.len()
-            call.dest = dest
-            self.suspension(e, &var call)
-            let _ = self.call_and_continue(call)
+            self.call_getitem(e, &c, p, &keys, dest)
             return self.place_local(result)
         }
         let first = self.push_args(&keys)
         let opened = self.window_open(e, p, false, first, keys.len(), true)
         self.copy_out(&opened, t, dest)
         self.place_local(result)
+    }
+
+    // Declared getitem `c`, called at `e` on receiver place `p` with `keys`,
+    // its value into `dest`. Its receiver mode is an ordinary method's, so one
+    // that takes `&var self` borrows its receiver exclusively (SL-1403).
+    func call_getitem(&var self, e: Int, c: &TcCall, p: Int, keys: &Vector<Int>, dest: Int) {
+        let exclusive = self.tc.sigs[c.target].receiver == TcReceiver.Exclusive
+        self.call_subscript(e, &c, exclusive, p, &keys, -1, dest)
+    }
+
+    // Declared setitem `c`, called at `e` on receiver place `p` with `keys`
+    // and then `value`.
+    func call_setitem(&var self, e: Int, c: &TcCall, p: Int, keys: &Vector<Int>, value: Int) {
+        self.call_subscript(e, &c, true, p, &keys, value, -1)
+    }
+
+    func call_subscript(&var self, e: Int, c: &TcCall, exclusive: Bool, p: Int, keys: &Vector<Int>, value: Int, dest: Int) {
+        var args = Vector<Int>()
+        try! args.push(self.move_local(self.temp_of(self.rv_ref(exclusive, p))))
+        var k = 0
+        while k < keys.len() {
+            try! args.push(keys[k])
+            k = k + 1
+        }
+        if value >= 0 {
+            try! args.push(value)
+        }
+        var call = self.blank_call(MirCallKind.Function, e)
+        call.target = c.target
+        call.owner = c.owner
+        self.instantiate(&var call, &c)
+        call.arg_first = self.push_args(&args)
+        call.arg_count = args.len()
+        call.dest = dest
+        self.suspension(e, &var call)
+        let _ = self.call_and_continue(call)
     }
 
     // What an open window lends, copied into `dest` of type `t`, and the
@@ -4469,25 +4556,13 @@ extension MirProgram {
             self.close_window(opened.window)
             return
         }
-        let rv = self.rv_ref(true, base)
-        let rl = self.temp_of(rv)
-        var args = Vector<Int>()
-        let rp = self.place_local(rl)
-        try! args.push(self.op_move(rp))
+        var keys = Vector<Int>()
         var k = 0
         while k < last.count {
-            try! args.push(self.lists[last.first + k])
+            try! keys.push(self.lists[last.first + k])
             k = k + 1
         }
-        try! args.push(value)
-        var call = self.blank_call(MirCallKind.Function, e)
-        call.target = c.target
-        call.owner = c.owner
-        self.instantiate(&var call, &c)
-        call.arg_first = self.push_args(&args)
-        call.arg_count = args.len()
-        self.suspension(e, &var call)
-        let _ = self.call_and_continue(call)
+        self.call_setitem(e, &c, base, &keys, value)
     }
 
     // `v[i]` lowered as a value or a place, by its role.
@@ -4516,7 +4591,7 @@ extension MirProgram {
         var ops = Vector<Int>()
         let mark = self.scope.len()
         if spelling.equals("memory_index") {
-            let keys = self.subscript_values(e)
+            let keys = self.tc.subscript_keys(e)
             var view = self.operand(base)
             if not self.is_pure(keys[0]) {
                 view = self.snapshot(view)
@@ -4880,7 +4955,7 @@ extension MirProgram {
     // The argument expressions call or subscript `e` writes, in order.
     func written_arguments(&self, e: Int) -> Vector<Int> {
         if self.tc.has_alt(e, Alt.Expr_Subscript_Single) || self.tc.has_alt(e, Alt.Expr_Subscript_Multi) {
-            return self.subscript_values(e)
+            return self.tc.subscript_keys(e)
         }
         let callee = self.tc.res.first_node_child(e)
         var out = Vector<Int>()
