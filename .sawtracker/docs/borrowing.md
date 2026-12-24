@@ -1056,6 +1056,11 @@ charge still follows the declaration (§3), never the use.
 | `m[k] += 1`, `m[k].field = v`, `m[k].push(x)`, `bump(&var m[k])` | the place accessor when one is declared; for `op=` with none, getitem then setitem (§5.1) |
 | `borrow var e = m[k] { … }`, `for … in`, `if let` heads | the place accessor |
 
+**Replaced (Ruled, Dec 24 2026, SL-1438):** "declaring 2 functions with the
+same name, one which borrows and one which copies should be an error". The
+paragraph below no longer holds, and in the table a declared getitem never
+stands beside a place accessor of the same keys.
+
 A plain member and a `borrows` member of one name and parameters (SL-684) are
 separated the same way: a value read picks the plain one and a write position or
 a binding head picks the `borrows` one. Where neither position decides (a
