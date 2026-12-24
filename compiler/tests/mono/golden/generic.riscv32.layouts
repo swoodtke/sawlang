@@ -8,15 +8,22 @@
 &var Int: size 4 align 4 pointer
 &var Result<Int, Int>: size 4 align 4 pointer
 &var String: size 4 align 4 pointer
+&var UInt32: size 4 align 4 pointer
+&var UInt64: size 4 align 4 pointer
 &var generic.Crate: size 4 align 4 pointer
 &var generic.Slot: size 4 align 4 pointer
 (Int, Bool): size 8 align 4 record offsets 0 4
 Bool: size 1 align 1 int
 FuncPointer<(UnsafePointer<Int8>, Int) unsafe sync -> Void>: size 4 align 4 pointer
 Int: size 4 align 4 int
+Int32: size 4 align 4 int
+Int64: size 8 align 8 int
 Never: size 0 align 1 zero
 Result<Int, Int>: size 8 align 4 enum tag 4, Ok=0 @4, Err=1 @4
 String: size 4 align 4 record offsets 0
+UInt: size 4 align 4 int
+UInt32: size 4 align 4 int
+UInt64: size 8 align 8 int
 UInt8: size 1 align 1 int
 UnsafePointer<Int8>: size 4 align 4 pointer
 UnsafePointer<Int>: size 4 align 4 pointer

@@ -1,6 +1,7 @@
 // The stack probe policy, one row per (triple, hosted) cell: probes exactly
-// where a hosted runtime makes the stacks, so never for a freestanding build
-// and never for a bare-metal triple, `-c` without `--freestanding` included.
+// where a hosted runtime makes the stacks, a bare-metal triple's provider
+// included, so never for a freestanding build, and never on Xtensa, whose
+// clang ignores the attribute.
 // The run lane's `stack_probe_frames.saw` holds the same answer in the IR.
 import sawtarget.layout.{Target}
 
@@ -18,7 +19,7 @@ func main() {
     }
     let bare: Vector<String> = ["aarch64-unknown-none-elf", "riscv32-unknown-none-elf", "xtensa-esp-unknown-elf"]
     for triple in bare {
-        row(triple, true, "")
+        row(triple, true, if triple.starts_with("xtensa") { "" } else { "inline-asm" })
         row(triple, false, "")
     }
     print("stack probe: ok")

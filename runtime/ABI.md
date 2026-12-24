@@ -1389,6 +1389,32 @@ none and the thread's own has no room. The same holds on macOS for a child that
 C code makes with `fork` and that calls no `exec`: it keeps the handler and
 loses the alternate stack.
 
+### The guard below each stack
+
+**A hosted runtime puts below every stack its program runs on, the main
+thread's and each one `__saw_rt_thread_spawn` makes, a range of addresses that
+no load and no store may touch: 4 KiB at least, and 8 KiB on RISC-V.** The other
+half is the compiler's. A hosted program's functions touch each 4 KiB of the
+stack they take, on every target but Xtensa, so a frame of any size that runs
+past the stack faults inside the range and never reaches what lies below it.
+
+- **A read-only page is no guard.** The touch is a store in some clangs' output
+  and a load in others' (LLVM 23 on arm64), and a load from a read-only page
+  passes: the frame then steps over the page and writes below it.
+- **RISC-V needs two pages.** There a function that calls nothing takes up to a
+  page without touching it, below a caller whose own last touch may be a page
+  above, so 4 KiB can be stepped over.
+- **C is not covered on a bare-metal target.** clang ignores
+  `-fstack-clash-protection` there, so a frame of C larger than the range can
+  pass it.
+- **Xtensa has no probes.** Its clang ignores the request, so a large frame may
+  step over a guard, and a runtime for a board that cannot refuse an access
+  makes none.
+
+On macOS and Linux the range is the guard page the system puts below each
+thread's stack. A freestanding object has no probes, and its environment owes no
+guard.
+
 ## Threads — spawn/join/detach (designs 21 / 117 / 242)
 
 v1's `__saw_rt_pthread_create`/`__saw_rt_pthread_join` are replaced by
@@ -1977,6 +2003,7 @@ a flag bit.
 | SL-1093 (signal) | `__saw_rt_proc_signal`: one new symbol, a signal to a child that is not reaped yet, behind `Child.signal`, `Child.kill` and `Command.kill_on_drop`. The signal table gains tags `8`, `SIGKILL`, and `9`, `SIGBUS`, which no watch takes. A hosted runtime owes it; no signature moved |
 | SL-1422 | `__saw_rt_reactor_register` **widened** its guarantee: a nonzero token names a word that is never freed, so a runtime may latch it at any time, after an unregister too. It was the task's park word, which lived as long as the task, and a poll that had taken an event could latch it after it was freed. A runtime that satisfied the old contract satisfies this one; no signature moved |
 | SL-1093 (pipes) | `__saw_rt_pipe_write`, `__saw_rt_set_blocking`, `__saw_rt_descriptors_ready_fd` and `__saw_rt_descriptor_wait`: four new symbols, behind `PipeWriter`, `Command.redirect_stdin`, `Child.output` and the pipes in thread context. A hosted runtime owes all four. `__saw_rt_pipe_open` gains a promise: a write end this process keeps is ready for `__saw_rt_pipe_write`. No signature moved |
+| SL-1428 | the guard below each stack is written down: a range no load or store may touch, 4 KiB or, on RISC-V, 8, which a hosted runtime puts below every stack. A hosted object for a bare-metal triple now probes its stack against it, and defines the memory, integer and soft-float routines a freestanding one does. No symbol, no signature |
 
 ## The compiler → executor boundary (design 118)
 
@@ -2123,7 +2150,9 @@ on one side alone.
    the 64-bit integer helpers, on a target with no floating-point unit the
    soft-float routines, and the seams "Weak defaults" lists, each weakly, so a
    kernel need not supply them and its own definition wins when it does
-   (LANGUAGE_SPEC.md, Profiles).
+   (LANGUAGE_SPEC.md, Profiles). A hosted object for a bare-metal triple, a
+   program over a runtime such as sos-hosted, defines the same routines but the
+   defaulted seams, which its runtime owes.
 
 ## Authoring a runtime in Saw (design 113b)
 

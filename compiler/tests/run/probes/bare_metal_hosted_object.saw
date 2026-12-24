@@ -1,0 +1,37 @@
+// probe: custom
+// about: a hosted object for a bare-metal triple leaves nothing undefined but runtime seams, gives each function its own section and keeps the dump table in read-only data (SL-1428)
+// Built `-c --runtime` for each bare-metal triple, as a program over a system's
+// own runtime is. It copies, divides 64-bit words, computes with `Float` and
+// runs a task, so the object needs every kind of routine a C library or
+// compiler-rt gives a hosted program elsewhere. The lane reads the object's
+// symbols, sections and relocations, which no header can state.
+
+struct Reading { samples: [Int64; 40] }
+
+@inline(never)
+func readings(n: Int64) -> Reading {
+    var r = Reading(samples: [0; 40])
+    for i in 0..40 { r.samples[i] = n / (i as Int64 + 1) }
+    r
+}
+
+func average(n: Int64) -> Int64 {
+    let r = readings(n)
+    var sum: Int64 = 0
+    for i in 0..40 {
+        sleep(Duration.ms(1))
+        sum += r.samples[i]
+    }
+    sum / 40
+}
+
+@export("probe_hosted_ratio")
+func ratio(a: Int64, b: Int64) -> Int64 {
+    ((a as Float) / (b as Float) * 100.0) as Int64
+}
+
+func main() {
+    let group = TaskGroup()
+    let h = group.spawn(average(ratio(1_000_000, 7)))
+    print(h.join())
+}

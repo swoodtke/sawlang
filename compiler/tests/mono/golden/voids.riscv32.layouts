@@ -5,16 +5,23 @@
 &UnsafeMutableInterior<Int>: size 4 align 4 pointer
 &var Result<Int, Int>: size 4 align 4 pointer
 &var Result<Void, Int8>: size 4 align 4 pointer
+&var UInt32: size 4 align 4 pointer
+&var UInt64: size 4 align 4 pointer
 &var voids.Carrier: size 4 align 4 pointer
 (Int, Bool): size 8 align 4 record offsets 0 4
 (Void?, UInt8): size 2 align 1 record offsets 0 1
 Bool: size 1 align 1 int
 FuncPointer<(UnsafePointer<Int8>, Int) unsafe sync -> Void>: size 4 align 4 pointer
 Int: size 4 align 4 int
+Int32: size 4 align 4 int
+Int64: size 8 align 8 int
 Never: size 0 align 1 zero
 Result<Int, Int>: size 8 align 4 enum tag 4, Ok=0 @4, Err=1 @4
 Result<Void, Int8>: size 8 align 4 enum tag 4, Ok=0 @4, Err=1 @4
 String: size 4 align 4 record offsets 0
+UInt: size 4 align 4 int
+UInt32: size 4 align 4 int
+UInt64: size 8 align 8 int
 UInt8: size 1 align 1 int
 UnsafePointer<Int8>: size 4 align 4 pointer
 UnsafePointer<Int>: size 4 align 4 pointer

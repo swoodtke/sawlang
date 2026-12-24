@@ -1,0 +1,32 @@
+// An ordinary hosted program on a bare-metal target: what C's library gives a
+// program over an operating system, this one's object defines itself.
+//
+// Copies and zeroed arrays call `memcpy` and `memset`, 64-bit division and
+// shifts call their helpers on a 32-bit word, and `Float` calls the soft-float
+// routines where the target has no unit. The runner requires that the object
+// leaves none of them undefined; the program shows that they answer right. Each
+// operand comes through `fshost.unknown`, so the work is done at run time.
+
+import fshost.{unknown}
+
+struct Ledger { name: String, amounts: [Int64; 40] }
+
+@inline(never)
+func filled(n: Int64) -> Ledger {
+    var ledger = Ledger(name: "march", amounts: [0; 40])
+    for i in 0..40 { ledger.amounts[i] = n * (i as Int64) }
+    ledger
+}
+
+func main() -> Int {
+    let copy = filled(unknown(1_000_000_007))
+    print("fs value last={}", copy.amounts[39])
+    print("fs value quotient={}", unknown(1_000_000_000_000) / unknown(7_001))
+    print("fs value remainder={}", unknown(-1_000_000_000_000) % unknown(7_001))
+    print("fs value shifted={}", unknown(3) << unknown(41))
+    print("fs value rounded={}", ((unknown(10) as Float) / (unknown(4) as Float) * 1000.0) as Int)
+    var names: Vector<String> = ["ada", "grace"]
+    try! names.push(copy.name)
+    print("fs value names={} {}", names.len(), names[2])
+    unknown(3) as Int
+}

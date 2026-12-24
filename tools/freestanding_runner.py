@@ -62,7 +62,12 @@ MODULES = {
     "fsgroup": os.path.join(FS_DIR, "group", "src"),
     "fsdrive": os.path.join(FS_DIR, "drive", "src"),
     "fshook": os.path.join(FS_DIR, "hook", "src"),
+    "fshost": os.path.join(FS_DIR, "host", "src"),
 }
+# The C start-up of a hosted case, and the script its process image is linked
+# with (`process_image_problem`).
+HOSTED_C = os.path.join(HAL_DIR, "hosted.c")
+PROCESS_LD = os.path.join(HAL_DIR, "process.ld")
 
 QEMU_TIMEOUT_S = 20
 
@@ -136,7 +141,9 @@ def xtensa_cc_args(windowed, extra=(), cpu="esp32s3"):
 # share a linker script. `windowed` is whether the Xtensa row's objects use
 # the windowed ABI, which `check_abi` holds every object of its images to.
 # Everything a row builds or links is keyed by its `name`: two rows may share
-# a triple.
+# a triple. `guard_bytes`, on a row whose board can take a range of addresses
+# away (`hal/<arch>/guard.c`), is the size of the guard below a hosted case's
+# stack: the least runtime/ABI.md allows there.
 ARCHES = [
     {
         "name": "riscv32",
@@ -163,6 +170,7 @@ ARCHES = [
                        "support": os.path.join(HAL_DIR, "riscv32", "atomics.c")},
         "word_bytes": 4,
         "load_base": 0x8000_0000,
+        "guard_bytes": 8192,
         "ram_reads_negative": True,
         "off": None,
     },
@@ -190,6 +198,7 @@ ARCHES = [
         "no_atomics": None,
         "word_bytes": 8,
         "load_base": 0x4000_0000,
+        "guard_bytes": 4096,
         "ram_reads_negative": False,
         "off": None,
     },
@@ -346,7 +355,7 @@ def atomic_routines(case, arch):
 # building, so the check is mechanical. Comments count.
 
 ARCH_FREE_DIRS = [MODULES["fsrt"], MODULES["fscore"], MODULES["fsdata"], MODULES["fsentry"], MODULES["fsgroup"],
-                  MODULES["fsdrive"], MODULES["fshook"]]
+                  MODULES["fsdrive"], MODULES["fshook"], MODULES["fshost"]]
 
 ARCH_WORDS = [
     "riscv", "rv32", "rv64", "aarch64", "arm64", "armv8",
@@ -421,6 +430,15 @@ def arch_free_problems():
 # from a case that is about an allocation the flag refuses. `std_division`
 # links the C floor built without its 64-bit division libcalls, whose strong
 # definitions would otherwise win over std's weak ones.
+# A `hosted` case is an ordinary program with a `main`, built `-c --runtime` for
+# the row's target over `fsrt` and `fshost`, and started by `hal/hosted.c`, on
+# a stack with a guard below it where the row has one. Its object is held to the
+# same symbols: no routine of a C library.
+# `c_program` names a C file of `hal/` that stands in for the program of a hosted
+# case (`build_c_program`).
+# `process_image` links the case's object a second time, with `hal/process.ld`,
+# and requires that the image stores none of its zeroed memory
+# (`process_image_problem`). Every booted image is held to the same.
 # A LINK-REFUSAL case carries `expect_link_error` and `second_object`, the
 # source of another sawc object compiled with no runtime and no suite module:
 # the two objects and the HAL's must fail to link, the error holding those
@@ -973,6 +991,7 @@ TEST_CASES = [
                        "task group 1 slot 0 gen 1 channel-parked",
                        "at cooperative_deadlock.saw:",
                        " in drained"],
+        "process_image": True,
         "expect_clean_exit": False,
         "expect_status": 64,
     },
@@ -1021,6 +1040,7 @@ TEST_CASES = [
                        "fs check locker_joined=1",
                        "fs check total=1",
                        "fs done mutex_park_task_holder_dump ok"],
+        "process_image": True,
         "expect_clean_exit": True,
     },
     {
@@ -1611,6 +1631,89 @@ TEST_CASES = [
                        "fs done clock_rate ok"],
         "expect_clean_exit": True,
     },
+    # --- hosted programs over a runtime of the case's own ---------------------
+    {
+        # What a C library gives a hosted program on another target: copies,
+        # 64-bit division and shifts, and soft floats, std's own here.
+        "name": "hosted_everyday",
+        "hosted": True,
+        "std_division": True,
+        "no_hidden_alloc": False,
+        "expect_out": ["fs value last=39000000273",
+                       "fs value quotient=142836737",
+                       "fs value remainder=-4263",
+                       "fs value shifted=6597069766656",
+                       "fs value rounded=2500",
+                       "fs value names=3 march",
+                       "fs hosted status=3"],
+        "expect_clean_exit": False,
+        "expect_status": 3,
+    },
+    {
+        # The same unoptimised, where nothing is folded.
+        "name": "hosted_everyday_unoptimized",
+        "source": "hosted_everyday",
+        "hosted": True,
+        "std_division": True,
+        "no_hidden_alloc": False,
+        "extra_flags": ["-O0"],
+        "expect_out": ["fs value quotient=142836737", "fs value names=3 march", "fs hosted status=3"],
+        "expect_clean_exit": False,
+        "expect_status": 3,
+    },
+    {
+        # The deadlock report and dump of a hosted program, read from a table
+        # in read-only data.
+        "name": "hosted_task_dump",
+        "hosted": True,
+        "expect_out": ["fs check reached_the_join=1",
+                       "panic at ",
+                       "deadlock: every task is waiting to receive from a channel",
+                       "saw tasks: 1 live (as-of panic, unsynchronized)",
+                       "at hosted_task_dump.saw:",
+                       " in drained"],
+        "process_image": True,
+        "expect_clean_exit": False,
+        "expect_status": 64,
+    },
+    {
+        # T46: one frame larger than what is left of the stack and the guard
+        # together ends in the guard, and no byte below it changes. 72 is
+        # `hal/hosted.c`'s `EXIT_GUARD`.
+        "name": "hosted_stack_guard",
+        "hosted": True,
+        "arches": ["riscv32", "arm64"],
+        "expect_out": ["fs check frame_in_the_stack=6",
+                       "fs hosted fault_in_guard=1",
+                       "fs hosted bytes_changed_below=0"],
+        "expect_clean_exit": False,
+        "expect_status": 72,
+    },
+    {
+        "name": "hosted_stack_guard_unoptimized",
+        "source": "hosted_stack_guard",
+        "hosted": True,
+        "arches": ["riscv32", "arm64"],
+        "extra_flags": ["-O0"],
+        "expect_out": ["fs check frame_in_the_stack=6",
+                       "fs hosted fault_in_guard=1",
+                       "fs hosted bytes_changed_below=0"],
+        "expect_clean_exit": False,
+        "expect_status": 72,
+    },
+    {
+        # T46: two frames, each a little under a page and neither touched whole,
+        # end in the guard too. It holds the size: a guard of 4 KiB on riscv32 is
+        # stepped over, and the case then ends with a byte below it changed.
+        "name": "hosted_guard_two_frames",
+        "hosted": True,
+        "c_program": "two_frames.c",
+        "arches": ["riscv32", "arm64"],
+        "expect_out": ["fs hosted fault_in_guard=1",
+                       "fs hosted bytes_changed_below=0"],
+        "expect_clean_exit": False,
+        "expect_status": 72,
+    },
     # --- atomics --------------------------------------------------------------
     {
         # The word's atomics where the target has them: `Atomic<Int>`, a
@@ -2057,7 +2160,19 @@ def build_shared(arch, clang):
     # std's own (`std_division`).
     support_std_o = os.path.join(out, "support_std_division.o")
     checked([clang, target] + arch["cc_args"] + floor + ["-DFS_STD_DIVISION", SUPPORT_C, "-o", support_std_o])
-    shared = {"all": [boot_o, support_o], "std_division": [boot_o, support_std_o], "no_atomics": None}
+    # A hosted case's start-up, with the guard the row's board can place.
+    hosted_o = os.path.join(out, "hosted.o")
+    guard = arch.get("guard_bytes")
+    checked([clang, target] + arch["cc_args"] + floor + (["-DFS_GUARD_BYTES=%d" % guard] if guard else [])
+            + [HOSTED_C, "-o", hosted_o])
+    hosted = [hosted_o]
+    if guard:
+        guard_o = os.path.join(out, "guard.o")
+        checked([clang, target] + arch["cc_args"] + floor + [os.path.join(HAL_DIR, arch["hal_dir"], "guard.c"),
+                                                              "-o", guard_o])
+        hosted.append(guard_o)
+    shared = {"all": [boot_o, support_o], "std_division": [boot_o, support_std_o], "no_atomics": None,
+              "hosted": hosted}
     if arch["no_atomics"]:
         atomics_o = os.path.join(out, "atomics.o")
         checked([clang, target] + arch["no_atomics"]["cc_args"] + floor + [arch["no_atomics"]["support"],
@@ -2169,7 +2284,7 @@ def undefined_problem(case, arch, found):
 def sawc_command(case, arch, obj):
     """The compile a case asks for: the flags are half of what is under test."""
     cmd = [build.SAWC, "build", os.path.join(CASES_DIR, case.get("source", case["name"]) + ".saw"), "-o", obj,
-           "--freestanding", "--target", arch["triple"]]
+           "-c" if case.get("hosted") else "--freestanding", "--target", arch["triple"]]
     if case.get("no_hidden_alloc", True):
         cmd.append("--no-hidden-alloc")
     if case.get("runtime", True):
@@ -2292,6 +2407,84 @@ def build_with_blade(case, arch, lld, clang):
     if not os.path.exists(elf):
         raise ToolError("blade build --target %s left no %s\n%s" % (arch["triple"], elf, out))
     return elf
+
+
+def build_c_program(case, arch, clang, obj):
+    """The object of a case whose program is C, `hal/` + its `c_program`, each
+    function asking for stack probes as sawc's do, which only the IR can say:
+    clang ignores `-fstack-clash-protection` for a bare-metal target."""
+    ll = os.path.splitext(obj)[0] + ".ll"
+    target = "--target=" + arch["triple"]
+    checked([clang, target] + arch["cc_args"] + ["-ffreestanding", "-O2", "-S", "-emit-llvm",
+                                                  os.path.join(HAL_DIR, case["c_program"]), "-o", ll])
+    with open(ll) as fh:
+        text, asked = re.subn(r"(?m)^(attributes #\d+ = \{ )", r"\1" + build.STACK_PROBE_ATTRIBUTE, fh.read())
+    if not asked:
+        raise ToolError("%s has no attributes to add the stack probes to" % ll)
+    with open(ll, "w") as fh:
+        fh.write(text)
+    checked([clang, target] + arch["cc_args"] + ["-O2", "-c", "-x", "ir", ll, "-o", obj])
+
+
+ELF_SHT_NOBITS = 8
+ELF_SHF_ALLOC = 2
+
+
+def stored_zeroes(elf):
+    """[(section, bytes)] of the zeroed memory the little-endian ELF image
+    `elf` stores: the bytes of a NOBITS section that a segment holds in the
+    file, which happens when a section with contents lies past it."""
+    with open(elf, "rb") as fh:
+        data = fh.read()
+    if data[:4] != b"\x7fELF" or data[5] != 1:
+        raise ToolError("%s is not a little-endian ELF" % elf)
+    wide = data[4] == 2
+    phoff, shoff = struct.unpack_from("<QQ" if wide else "<II", data, 32 if wide else 28)
+    phentsize, phnum, shentsize, shnum, shstrndx = struct.unpack_from("<5H", data, 54 if wide else 42)
+    # (address, bytes in the file) of each segment, whose fields a 32-bit file
+    # orders another way.
+    segments = []
+    for i in range(phnum):
+        at = phoff + i * phentsize
+        if wide:
+            kind, _flags, _offset, vaddr, _paddr, filesz = struct.unpack_from("<IIQQQQ", data, at)
+        else:
+            kind, _offset, vaddr, _paddr, filesz = struct.unpack_from("<5I", data, at)
+        if kind == ELF_PT_LOAD:
+            segments.append((vaddr, filesz))
+    sections = [struct.unpack_from("<IIQQQQ" if wide else "<6I", data, shoff + i * shentsize) for i in range(shnum)]
+    names = sections[shstrndx][4]
+    found = []
+    for name, kind, flags, addr, _offset, size in sections:
+        if kind != ELF_SHT_NOBITS or not flags & ELF_SHF_ALLOC:
+            continue
+        held = sum(max(0, min(vaddr + filesz, addr + size) - max(vaddr, addr)) for vaddr, filesz in segments)
+        if held:
+            found.append((data[names + name:data.index(b"\0", names + name)].decode(), held))
+    return found
+
+
+def stored_zeroes_problem(elf, what):
+    """Why `what`, the image at `elf`, stores its zeroed memory, or None."""
+    held = stored_zeroes(elf)
+    if not held:
+        return None
+    return ("%s stores its zeroed memory, %s: the link placed a section with contents past it, one the script "
+            "does not name (%s)" % (what, ", ".join("%d bytes of %s" % (n, name) for name, n in held), elf))
+
+
+def process_image_problem(case, arch, obj, shared, lld):
+    """Why the case's object, linked the way a kernel links a program
+    (`hal/process.ld`), gives an image that stores its zeroed memory, or None.
+    The suite's own scripts state a fixed address between the data and the
+    zeroed memory, so a section they do not name never lands past it. The image
+    is not booted, so the boot stub's symbols stay unresolved."""
+    elf = os.path.join(build_dir(arch), case["name"] + ".process.elf")
+    if os.path.exists(elf):
+        os.remove(elf)
+    checked([lld, "-T", PROCESS_LD, "--gc-sections", "-e", "main" if case.get("hosted") else "fs_main",
+             "--unresolved-symbols=ignore-all", "-o", elf, shared["all"][1], obj])
+    return stored_zeroes_problem(elf, "the process image")
 
 
 FLASH_BYTES = 4 * 1024 * 1024
@@ -2421,18 +2614,31 @@ def check_run(case, arch, shared, tools):
     objects = list(shared["std_division" if case.get("std_division") else "all"])
     if case.get("no_atomics"):
         objects.append(shared["no_atomics"])
+    if case.get("hosted"):
+        objects += shared["hosted"]
     try:
         if case.get("blade"):
             elf = build_with_blade(case, arch, lld, clang)
         else:
-            checked(sawc_command(case, arch, obj))
-            problem = references_problem(case, arch, obj, clang)
+            if case.get("c_program"):
+                build_c_program(case, arch, clang, obj)
+                problem = None
+            else:
+                checked(sawc_command(case, arch, obj))
+                problem = references_problem(case, arch, obj, clang)
             if problem:
                 return problem
             problem = abi_problem(arch, objects + [obj], clang)
             if problem:
                 return problem
             checked([lld, "-T", hal_file(arch, "link.ld"), "--gc-sections", "-o", elf] + objects + [obj])
+            if case.get("process_image"):
+                problem = process_image_problem(case, arch, obj, shared, lld)
+                if problem:
+                    return problem
+        problem = stored_zeroes_problem(elf, "the image")
+        if problem:
+            return problem
     except ToolError as e:
         return "build error\n%s" % e
     try:

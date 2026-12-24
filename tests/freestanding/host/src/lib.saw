@@ -1,0 +1,32 @@
+//! `fshost` — what a hosted program needs of its runtime beside `fsrt`.
+//!
+//! A hosted case is an ordinary program, compiled with `-c --runtime` for a
+//! target with no system of its own, over the runtime this module completes.
+//! `fsrt` holds the seams every profile reaches; the two here are those a
+//! hosted runtime owes and a freestanding one does not (runtime/ABI.md). The
+//! C start-up that calls the program's `main` is `hal/hosted.c`.
+
+import fsrt
+
+extern "C" {
+    func fs_clock_ticks() safe -> UInt64
+}
+
+/// Nothing to ready: one hart, one thread, no message of a stack overflow.
+@export("__saw_rt_main_start")
+func rt_main_start() {
+}
+
+/// No other thread to yield to.
+@export("__saw_rt_thread_yield")
+func rt_thread_yield() {
+}
+
+/// How far from its argument the optimizer must take `unknown`'s answer to be.
+static SPREAD: UInt64 = 1_000_003
+
+/// `n`, which the optimizer cannot know: it adds a multiple of the clock's top
+/// bit, clear for centuries, and nothing the compiler sees says so.
+public func unknown(n: Int64) -> Int64 {
+    n + ((fs_clock_ticks() >> 63) * SPREAD) as Int64
+}

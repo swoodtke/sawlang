@@ -454,9 +454,13 @@ extension LlEmitter {
     // debugger finds it by its symbol; it is 8-aligned, so a walker reads its
     // words in place; and with `section` it sits in a section of its own,
     // Mach-O's needing a segment, as Stage 0 places it, where a freestanding
-    // object leaves it to the read-only data a kernel's linker script places
-    // (`TcProfile.backtrace_section`). With `accessor`, the function std
-    // declares to read the table is defined beside it.
+    // object (`TcProfile.backtrace_section`) and any for a bare-metal triple
+    // leave it to the read-only data an image's linker script places. With
+    // `accessor`, the function std declares to read the table is defined beside
+    // it. A table with no section of its own is `dso_local`: the image that
+    // links it defines it, and arm64 would otherwise read it through a global
+    // offset table, a section no such script names, which the link then puts
+    // after the zeroed memory and so stores that memory in the image.
     public func bt_table_global(&self, triple: String, accessor: Bool, section: Bool, placed: &Vector<String>) -> String {
         if self.lowering.bt_table.len() == 0 {
             return ""
@@ -464,7 +468,7 @@ extension LlEmitter {
         let bits = self.word_bits
         let bytes = coro_bt_with_word_bits(&self.lowering.bt_table, bits)
         var out = StringBuilder()
-        try! out.append("@__saw_bt_table = constant [")
+        try! out.append(if section { "@__saw_bt_table = constant [" } else { "@__saw_bt_table = dso_local constant [" })
         try! out.append(bytes.len())
         try! out.append(" x i8] ")
         try! out.append(ll_c_string(&bytes))

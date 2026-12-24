@@ -308,6 +308,11 @@ func main() {
   (`--target-cpu esp32` for the original), needs Espressif's clang, and its
   list is added to.
 - The object supplies `memcpy`, 64-bit division and soft-float itself.
+- An ordinary program for a system of your own is hosted, not freestanding:
+  `sawc build -c --runtime --target TRIPLE`, over a package that defines every
+  seam it reaches. Its object also supplies those routines, and each function
+  touches the stack it takes, so keep a range nothing may load or store below
+  every stack, 4 KiB or, on RISC-V, 8 (`runtime/ABI.md`).
 - A kernel image is described by `[sos]` in `Saw.toml` (spec, "Image manifests").
   Blade keeps its compiled Saw and C objects in a store under `~/.cache/blade`
   that every checkout shares; build with `BLADE_OBJECT_CACHE=off` when a secret is

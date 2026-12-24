@@ -388,7 +388,7 @@ def clang_candidates(triple):
 # The module is compiled rather than a version parsed, since Apple's clang
 # numbers its versions apart from LLVM's.
 OPAQUE_POINTER_MODULE = "define ptr @f(ptr %p) {\n  ret ptr %p\n}\n"
-# The other capability, where the target asks for it (`asks_stack_probes`): a
+# The other capability, where a hosted build asks for it (`asks_stack_probes`): a
 # clang that honours the attribute sawc's functions carry, so a frame larger
 # than the guard page faults on it. A clang that does not know it says
 # nothing, so the module is compiled with the attribute and without it, and
@@ -397,7 +397,7 @@ STACK_PROBE_ATTRIBUTE = '"probe-stack"="inline-asm" '
 STACK_PROBE_MODULE = ("declare void @use(ptr)\n\ndefine void @f() %s{\n  %%a = alloca [80000 x i8]\n"
                       "  call void @use(ptr %%a)\n  ret void\n}\n")
 CLANG_REQUIREMENT = ("sawc's .ll needs a clang that compiles opaque-pointer IR (`ptr`), LLVM 15 or later, and that "
-                     "emits stack probes for a target with an operating system, LLVM 18 or later on arm64")
+                     "emits stack probes for every target but Xtensa, LLVM 18 or later on arm64")
 _CHOSEN_CLANGS = {}
 
 
@@ -472,8 +472,10 @@ def clang_capable(clang, triple):
 def asks_stack_probes(triple):
     """Whether a hosted build for `triple` carries stack probes:
     `Target.stack_probe` in compiler/target/src/layout.saw, which the two
-    must agree with; the run lane compares them."""
-    return triple not in BARE_METAL_TARGETS
+    must agree with; the run lane compares them. A bare-metal target's record
+    names one clang for its hosted and its freestanding builds, so it is held
+    to the hosted answer."""
+    return not triple.startswith("xtensa")
 
 
 def clang_probes(clang, triple):
@@ -678,13 +680,15 @@ def configure_bare_metal_targets():
     them and no lane depends on another having run. The probe is cached: it
     runs again only when the record is missing or edited, or when what
     `pick_clang` would look at changes (`SAWC_CLANG`, the candidates `PATH`
-    finds). A target no capable clang serves gets no record, and nothing is
-    said here: the driver's refusal names why when a build asks for it."""
+    finds, whether the clang must emit stack probes). A target no capable clang
+    serves gets no record, and nothing is said here: the driver's refusal names
+    why when a build asks for it."""
     for triple in BARE_METAL_TARGETS:
         record = runtime_manifest(triple)
         key_path = record + ".key"
         looked_at = ([os.environ.get("SAWC_CLANG") or ""] + [shutil.which(c) or "" for c in clang_candidates(triple)]
-                     + [RECORD_FORMAT, shutil.which("llvm-objcopy") or "", shutil.which("llvm-ar") or ""])
+                     + [RECORD_FORMAT, shutil.which("llvm-objcopy") or "", shutil.which("llvm-ar") or ""]
+                     + (["probes"] if asks_stack_probes(triple) else []))
         current = None
         if os.path.exists(record):
             with open(record) as fh:

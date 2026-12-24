@@ -1029,7 +1029,7 @@ func driver_read_target_runtime(triple: String, objects: &var Vector<String>, cl
 // no clang, headed by `command`: the one text `sawc build` and `sawc tools`
 // share.
 func driver_no_clang_refusal(command: String, triple: String) -> String {
-    "{command}: --target {triple} has no clang configured to compile for it: compiler/tools/build.py records one on every build, the one SAWC_CLANG names or else the first that compiles IR for that target of each clang-NN on PATH (the newest first), clang, and Homebrew's LLVM clang ($HOMEBREW_PREFIX/opt/llvm/bin/clang, /opt/homebrew when unset), and found none (`compiler/tools/build.py --runtime {triple}` says why)"
+    "{command}: --target {triple} has no clang configured to compile for it: compiler/tools/build.py records one on every build, the one SAWC_CLANG names or else the first that compiles IR for that target, with the stack probes a hosted program asks for, of each clang-NN on PATH (the newest first), clang, and Homebrew's LLVM clang ($HOMEBREW_PREFIX/opt/llvm/bin/clang, /opt/homebrew when unset), and found none (`compiler/tools/build.py --runtime {triple}` says why)"
 }
 
 // The refusal for a hosted `triple` other than `host` that has no runtime record
@@ -1407,10 +1407,12 @@ func driver_lto_flag(lto: String) -> String {
     flag.build()
 }
 
-// A freestanding object's code generation flags (`driver_object_arguments`),
-// which a link that optimises its units passes again for the code it writes.
-func driver_freestanding_arguments(arguments: &var Vector<String>, freestanding: Bool) {
-    if freestanding {
+// The code generation flags of an object an image's linker script places, a
+// `freestanding` one or one for a bare-metal `triple`, hosted or not
+// (`driver_object_arguments`), which a link that optimises its units passes
+// again for the code it writes.
+func driver_image_arguments(arguments: &var Vector<String>, freestanding: Bool, triple: String) {
+    if freestanding || target_bare_metal(triple) {
         try! arguments.push("-ffunction-sections")
         try! arguments.push("-fdata-sections")
         try! arguments.push("-fno-pic")
@@ -1861,7 +1863,7 @@ func driver_split_link(split: &DriverSplit, dir: String, compiled: &Vector<Strin
         try! jobs.append("-flto-jobs=")
         try! jobs.append(workers)
         try! arguments.push(jobs.build())
-        driver_freestanding_arguments(&var arguments, split.freestanding)
+        driver_image_arguments(&var arguments, split.freestanding, split.triple)
         // An LTO backend run by `ld.lld -r` generates static code, whose
         // absolute relocations do not link into a hosted ELF executable
         // (PIE by default); a whole-module object is position-independent.
@@ -2501,13 +2503,13 @@ func driver_run_jobs(jobs: &Vector<DriverJob>, workers: Int) blocking -> Vector<
 
 // THE OBJECT COMPILE: the arguments clang compiles the module at `ll` to the
 // object `out` with, `-c -target TRIPLE SPEED [-fsanitize=address]
-// [FREESTANDING] [-flto=LTO] -x ir LL -o OUT`, for the clang triple `triple`.
+// [IMAGE] [-flto=LTO] -x ir LL -o OUT`, for the clang triple `triple`.
 // The module's attribute group already names its subtarget features and size
-// level, which clang reads from the IR. A `freestanding` object puts each
-// function and each global in a section of its own, so a kernel's
-// `--gc-sections` link drops what nothing reaches, and is not
-// position-independent, since a kernel is linked at the address its script
-// names: `-ffunction-sections -fdata-sections -fno-pic`. An `lto` of `thin`
+// level, which clang reads from the IR. A `freestanding` object, and any object
+// for a bare-metal triple, puts each function and each global in a section of
+// its own, so an image's `--gc-sections` link drops what nothing reaches, and
+// is not position-independent, since an image is linked at the address its
+// script names: `-ffunction-sections -fdata-sections -fno-pic`. An `lto` of `thin`
 // or `full` writes a codegen unit's bitcode for the link to optimise.
 // ENTRY POINTS:
 //     driver_build
@@ -2525,7 +2527,7 @@ func driver_object_arguments(triple: String, speed: String, sanitize: Bool, free
     if sanitize {
         try! arguments.push("-fsanitize=address")
     }
-    driver_freestanding_arguments(&var arguments, freestanding)
+    driver_image_arguments(&var arguments, freestanding, triple)
     if not lto.equals("none") {
         try! arguments.push(driver_lto_flag(lto))
     }

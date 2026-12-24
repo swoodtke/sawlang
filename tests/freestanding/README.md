@@ -38,6 +38,25 @@ about an event the runtime delivers between drives imports `fshook` (`hook`):
 a call to the case's `fs_between_drives(n)` export, whose answer 1 says it
 delivered an event, so a no-deadline answer drives again.
 
+The `hosted_*` cases are ordinary programs with a `main`, under the hosted
+profile: sawc builds them `-c --runtime` for the row's target, over `fsrt` and a
+module of its own, `fshost` (`host`), and `hal/hosted.c` starts them, since Saw
+cannot name C's `main`. Each object is held to the same symbols as a
+freestanding one, so a routine of a C library is a failure. riscv32 and arm64
+run `main` on a stack with a guard below it (`hal/<arch>/guard.c`: a locked PMP
+entry, and pages mapped nowhere), of the least size runtime/ABI.md allows, over
+memory in which every byte is marked: `hosted_stack_guard` overflows by one
+large frame, and `hosted_guard_two_frames`, a C program (`hal/two_frames.c`), by
+two a little under a page each, which on riscv32 step over a guard of 4 KiB. Each
+must fault in the guard with every mark in place (conformance row T46). The Xtensa rows have no such case, since their clang has
+no stack probes.
+
+No image may store its zeroed memory: the runner reads each booted ELF for a
+segment that holds bytes of a zeroed section, and links the cases that dump
+tasks (`process_image`) a second time with `hal/process.ld`, the shape of a
+kernel's script for its programs. There a section the script does not name lands
+past the zeroed memory, and the link then writes all of it out.
+
 ```
 tools/freestanding_runner.py                # every architecture that is on
 tools/freestanding_runner.py hello          # named cases

@@ -286,17 +286,21 @@ def check_golden(failures, counts, write, rules, mode, suffix, park_root, prefix
         counts[key] = counts.get(key, 0) + 1
 
 
-_BT_GLOBAL = re.compile(r'^@__saw_bt_table = constant \[(\d+) x i8\] c".*", section "([^"]+)", align 8$')
+_BT_GLOBAL = re.compile(r'^@__saw_bt_table = (dso_local )?constant \[(\d+) x i8\] c"[^"]*"(?:, section "([^"]+)")?, align 8$')
 _BT_USED = "@llvm.used = appending global [1 x ptr] [ptr @__saw_bt_table], section \"llvm.metadata\""
 _DESCRIPTOR = re.compile(r'^@"saw frame (.+)" = private unnamed_addr constant \{.*\} \{.* i64 (-?\d+), i64 [01] \}$')
-# Each object format's section for the table.
-BT_SECTIONS = (("arm64-apple-darwin", "__TEXT,__sawbt"), ("x86_64-unknown-linux-gnu", ".saw_bt"))
+# Each object format's section for the table: none for a bare-metal triple, whose
+# image's link script names the read-only data the table then lies in. The table
+# is `dso_local` exactly there, or arm64 reads it through a global offset table.
+BT_SECTIONS = (("arm64-apple-darwin", "__TEXT,__sawbt"), ("x86_64-unknown-linux-gnu", ".saw_bt"),
+               ("aarch64-unknown-none-elf", None))
 
 
 def check_bt_ir(failures, counts):
     """Each `bt_table_` golden's `.ll`, for each object format: the table is
-    one 8-aligned constant `__saw_bt_table` in its section, as many bytes as
-    its `.bttable` record says, kept by `@llvm.used`; and each task root's
+    one 8-aligned constant `__saw_bt_table` in its section, or `dso_local` and
+    in none (`BT_SECTIONS`), as many bytes as its `.bttable` record says, kept
+    by `@llvm.used`; and each task root's
     frame descriptor names its frame's index in that table."""
     for src in sorted(glob.glob(os.path.join(GOLDEN, BT_PREFIX + "*.saw"))):
         expectation = os.path.splitext(src)[0] + ".bttable"
@@ -315,9 +319,10 @@ def check_bt_ir(failures, counts):
                 continue
             ll = r.stdout.split("\n")
             tables = [m for m in (_BT_GLOBAL.match(line) for line in ll) if m]
-            if len(tables) != 1 or tables[0].group(1) != size or tables[0].group(2) != section:
-                failures.append("%s: wants one %s-byte `__saw_bt_table` in section %s, got %s"
-                                % (where, size, section, [(m.group(1), m.group(2)) for m in tables]))
+            if (len(tables) != 1 or tables[0].group(2) != size or tables[0].group(3) != section
+                    or bool(tables[0].group(1)) != (section is None)):
+                failures.append("%s: wants one %s-byte `__saw_bt_table` in section %s, `dso_local` where it has "
+                                "none, got %s" % (where, size, section, [m.groups() for m in tables]))
             if _BT_USED not in ll:
                 failures.append("%s: `@llvm.used` does not keep `__saw_bt_table`" % where)
             roots = [m for m in (_DESCRIPTOR.match(line) for line in ll) if m]

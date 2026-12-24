@@ -27,7 +27,9 @@ flash window; builds an esptool image from one (its header, chip id, checksum
 and offset) and refuses a segment outside the ROM's RAM, too many segments and
 an image past the flash; holds the ESP32 rows' `-mcpu=esp32` and
 `--target-cpu esp32` and the S3 rows' lack of one; and requires the windowed Xtensa row to refuse a call0 object
-(`abi_problem`), by name, while passing windowed and data-only ones.
+(`abi_problem`), by name, while passing windowed and data-only ones; and
+requires an image that stores its zeroed memory to be refused
+(`stored_zeroes_problem`), in either ELF class, by the bytes it stores.
 """
 import os
 import re
@@ -333,6 +335,52 @@ def synthetic_elf(segments, entry=0):
         phs += struct.pack("<8I", 1, data_at + len(body), paddr, paddr, len(data), len(data), 5, 4)
         body += data
     return bytes(header + phs + body)
+
+
+def sectioned_elf(wide, zeroed, stored):
+    """A little-endian ELF, 64-bit when `wide`, of one segment that holds 16
+    bytes of `.data` at 0x1000, then `zeroed` bytes of `.bss`, of which the file
+    holds the first `stored`."""
+    names = b"\0.data\0.bss\0.shstrtab\0"
+    header, program, section = (64, 56, 64) if wide else (52, 32, 40)
+    held = 16 + stored
+    contents_at = header + program
+    names_at = contents_at + held
+    sections_at = names_at + len(names)
+    if wide:
+        ident = b"\x7fELF\x02\x01\x01" + bytes(9)
+        head = ident + struct.pack("<HHIQQQIHHHHHH", 2, 183, 1, 0, header, sections_at, 0, header, program, 1,
+                                   section, 4, 3)
+        segment = struct.pack("<IIQQQQQQ", 1, 6, contents_at, 0x1000, 0x1000, held, 16 + zeroed, 16)
+        layout = "<IIQQQQIIQQ"
+    else:
+        ident = b"\x7fELF\x01\x01\x01" + bytes(9)
+        head = ident + struct.pack("<HHIIIIIHHHHHH", 2, 243, 1, 0, header, sections_at, 0, header, program, 1,
+                                   section, 4, 3)
+        segment = struct.pack("<8I", 1, contents_at, 0x1000, 0x1000, held, 16 + zeroed, 6, 16)
+        layout = "<10I"
+    table = [(0, 0, 0, 0, 0, 0), (names.index(b".data"), 1, 3, 0x1000, contents_at, 16),
+             (names.index(b".bss"), 8, 3, 0x1010, contents_at + 16, zeroed),
+             (names.index(b".shstrtab"), 3, 0, 0, names_at, len(names))]
+    return (head + segment + bytes(held) + names
+            + b"".join(struct.pack(layout, *row, 0, 0, 1, 0) for row in table))
+
+
+def stored_zeroes_problems():
+    """Why `stored_zeroes_problem` does not tell an image that stores its zeroed
+    memory from one that does not, or []."""
+    problems = []
+    os.makedirs(OUT, exist_ok=True)
+    path = os.path.join(OUT, "sectioned.elf")
+    for wide in (True, False):
+        for stored, want in ((0, None), (256, "256 bytes of .bss"), (4096, "4096 bytes of .bss")):
+            with open(path, "wb") as fh:
+                fh.write(sectioned_elf(wide, 4096, stored))
+            said = freestanding_runner.stored_zeroes_problem(path, "the image")
+            if (said is None) != (want is None) or (want and want not in said):
+                problems.append("an ELF%d that stores %d of its 4096 zeroed bytes is answered %r"
+                                % (64 if wide else 32, stored, said))
+    return problems
 
 
 def esptool_problems():
@@ -691,11 +739,12 @@ def main():
     failures += esptool_problems()
     failures += cpu_problems()
     failures += abi_problems()
+    failures += stored_zeroes_problems()
     failures += code_lines_problems()
     for failure in failures:
         print(failure)
     print("freestanding runner: %s: %d tool-decision cases, the soft-float list and symbol check, the integer helpers' "
-          "vectors, the soft-float checksums, the esptool image and the rows' CPUs, the windowed row's ABI check" %("FAIL (%d)" % len(failures) if failures else "ok", ran))
+          "vectors, the soft-float checksums, the esptool image and the rows' CPUs, the windowed row's ABI check, the zeroed memory an image stores" % ("FAIL (%d)" % len(failures) if failures else "ok", ran))
     return 1 if failures else 0
 
 

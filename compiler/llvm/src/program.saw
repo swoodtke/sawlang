@@ -26,7 +26,7 @@ import sawresolve.collect.{res_is_top_level}
 import sawresolve.model.{ResDeclKind}
 import sawmir.model.{MirFuncKind}
 import sawmono.program.{MONO_KEY_DROP, MonoItemKind, MonoProgram}
-import sawtarget.layout.{Target, TargetKind, TargetLayout, target_mach_o}
+import sawtarget.layout.{Target, TargetKind, TargetLayout, target_bare_metal, target_mach_o}
 // For the extensions giving the placement funnel's fold and judge.
 import sawtypecheck.bodies.{tc_check_bodies}
 import sawtypecheck.checks.{tc_check_unsafe}
@@ -250,7 +250,8 @@ public func llvm_emit_leveled(mono: &var MonoProgram, target: &var Target, lower
     }
     var table = ""
     if profile.backtrace_table() {
-        table = e.bt_table_global(target.triple, bt_accessor, profile.backtrace_section(), &kept)
+        let section = profile.backtrace_section() && not target_bare_metal(target.triple)
+        table = e.bt_table_global(target.triple, bt_accessor, section, &kept)
     }
     if table.len() == 0 {
         table = ll_used_global(false, &kept)

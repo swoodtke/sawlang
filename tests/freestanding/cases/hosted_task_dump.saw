@@ -1,0 +1,26 @@
+// The deadlock report of a hosted program on a bare-metal target: the panic
+// and the dump after it, which names the waiting task and the line it waits at.
+//
+// The names and lines come from the table the compiler writes. It lies in
+// read-only data there, which the image's link script places, and not in the
+// section a hosted linker keeps it in, which no such script names. The runner
+// also links the object as a kernel links a program and requires that its
+// zeroed memory is not stored in the image.
+
+import fshost
+import std.channel.{Channel}
+
+func drained(orders: Channel<Int>) -> Int {
+    match orders.receive() {
+        case Ok(order) -> order,
+        case Err(_) -> 0
+    }
+}
+
+func main() {
+    let orders = try! Channel<Int>()
+    var group = TaskGroup()
+    let waiter = group.spawn(drained(orders))
+    print("fs check reached_the_join=1")
+    print("fs check never_joined={}", waiter.join())
+}

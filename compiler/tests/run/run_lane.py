@@ -5218,7 +5218,8 @@ STACK_FRAMES_PROBE = "stack_probe_frames.saw"
 # The store or load that touches a page the prologue has just taken.
 STACK_TOUCH = {"arm64": re.compile(r"^\s+(str|ldr)\s+xzr, \[sp\]", re.M),
                "aarch64": re.compile(r"^\s+(str|ldr)\s+xzr, \[sp\]", re.M),
-               "x86_64": re.compile(r"^\s+(movq|orq)\s+\$0, \(%rsp\)", re.M)}
+               "x86_64": re.compile(r"^\s+(movq|orq)\s+\$0, \(%rsp\)", re.M),
+               "riscv32": re.compile(r"^\s+sw\s+zero, 0\(sp\)", re.M)}
 STACK_UNPROBED = ("aarch64-unknown-none-elf", "riscv32-unknown-none-elf", "xtensa-esp-unknown-elf",
                   "aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu")
 
@@ -5231,24 +5232,31 @@ def assembly_of(text, symbol):
 
 def check_stack_probe_frames(failures, counts):
     """`probes/stack_probe_frames.saw`'s `.ll` carries `STACK_PROBE` in every
-    attribute group for each hosted target, and the host's clang makes of it,
-    at -O0 and -O2, an 80,000-byte frame that touches its pages and an 80-byte
-    one that does not. Built `--freestanding`, for a bare-metal triple or a
-    Linux one, no group carries it."""
+    attribute group for each hosted target, a bare-metal triple's hosted build
+    included, and the host's clang, or the one that triple's record names, makes
+    of it, at -O0 and -O2, a frame of ten thousand words that touches its pages
+    and one of ten that does not. Built `--freestanding`, for a bare-metal triple
+    or a Linux one, no group carries it, nor for Xtensa, whose clang ignores
+    it."""
     probe = os.path.join(PROBES, STACK_FRAMES_PROBE)
-    clang = manifest_clang(build.host_triple())
-    for triple, extra in [(t, []) for t in TARGETS] + [(t, ["--freestanding"]) for t in STACK_UNPROBED]:
+    rows = [(t, [], build.asks_stack_probes(t)) for t in TARGETS + build.BARE_METAL_TARGETS]
+    for triple, extra, probed in rows + [(t, ["--freestanding"], False) for t in STACK_UNPROBED]:
         for speed in ("-O0", "-O2"):
             where = "run %s %s --target %s" % (rel(probe), " ".join(extra + [speed]), triple)
             r = subprocess.run([build.SAWC, "build", speed, "-g0", "--emit-ll", "--std-root", "std", "--target", triple]
                                + extra + [rel(probe)], cwd=REPO, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
             groups = [line for line in r.stdout.split("\n") if line.startswith("attributes #")]
-            if r.returncode != 0 or not groups or any(("probe-stack" in g) if extra else (STACK_PROBE not in g)
+            if r.returncode != 0 or not groups or any((STACK_PROBE not in g) if probed else ("probe-stack" in g)
                                                       for g in groups):
                 failures.append("%s --emit-ll: exit %d, attribute groups %r, not each %s %s"
-                                % (where, r.returncode, groups, "without" if extra else "with", STACK_PROBE))
+                                % (where, r.returncode, groups, "with" if probed else "without", STACK_PROBE))
                 continue
-            if not extra:
+            if probed:
+                bare = triple in build.BARE_METAL_TARGETS
+                if bare and not os.path.exists(build.runtime_manifest(triple)):
+                    counts["run stack probe frames skipped: no clang for %s" % triple] = 1
+                    continue
+                clang = manifest_clang(triple if bare else build.host_triple())
                 ll = os.path.join(OUT, "stack_probe_frames.ll")
                 with open(ll, "w") as fh:
                     fh.write(r.stdout)
@@ -5614,26 +5622,108 @@ FREESTANDING_EXPLICIT_FEATURES = "+neon,+fp-armv8"
 FREESTANDING_MACH_O_RULE = "driver.freestanding-mach-o"
 
 
+def elf_text(data, at):
+    """The NUL-terminated string of `data` at `at`."""
+    return data[at:data.index(b"\0", at)].decode("utf-8", "replace")
+
+
+def elf_headers(data):
+    """The section headers of the little-endian ELF object `data`, each
+    (name, type, offset, size, link)."""
+    wide = data[4] == 2
+    shoff, = struct.unpack_from("<Q" if wide else "<I", data, 0x28 if wide else 0x20)
+    shentsize, shnum, shstrndx = struct.unpack_from("<3H", data, 0x3A if wide else 0x2E)
+    raw = [struct.unpack_from("<IIQQQQI" if wide else "<7I", data, shoff + k * shentsize) for k in range(shnum)]
+    names_at = raw[shstrndx][4]
+    return [(elf_text(data, names_at + name), kind, offset, size, link)
+            for name, kind, _flags, _addr, offset, size, link in raw]
+
+
 def elf_sections(path):
-    """{name: size} of the ELF64 little-endian object at `path`'s sections."""
+    """{name: size} of the little-endian ELF object at `path`'s sections."""
+    with open(path, "rb") as fh:
+        return {name: size for name, _, _, size, _ in elf_headers(fh.read())}
+
+
+ELF_SHT_RELA = 4
+# R_AARCH64_ADR_GOT_PAGE and R_AARCH64_LD64_GOT_LO12_NC: an address read out of
+# the global offset table.
+ELF_AARCH64_GOT = (311, 312)
+
+
+def elf_offset_table_symbols(path):
+    """The symbols the ELF64 AArch64 object at `path` reaches through a global
+    offset table."""
     with open(path, "rb") as fh:
         data = fh.read()
-    shoff = int.from_bytes(data[0x28:0x30], "little")
-    shentsize = int.from_bytes(data[0x3A:0x3C], "little")
-    shnum = int.from_bytes(data[0x3C:0x3E], "little")
-    shstrndx = int.from_bytes(data[0x3E:0x40], "little")
+    headers = elf_headers(data)
+    found = set()
+    for _, kind, offset, size, link in headers:
+        if kind != ELF_SHT_RELA:
+            continue
+        _, _, symbols_at, _, strings = headers[link]
+        for at in range(offset, offset + size, 24):
+            _, info, _ = struct.unpack_from("<QQq", data, at)
+            if info & 0xFFFFFFFF in ELF_AARCH64_GOT:
+                name, = struct.unpack_from("<I", data, symbols_at + (info >> 32) * 24)
+                found.add(elf_text(data, headers[strings][2] + name))
+    return found
 
-    def header(k):
-        at = shoff + k * shentsize
-        return (int.from_bytes(data[at:at + 4], "little"), int.from_bytes(data[at + 24:at + 32], "little"),
-                int.from_bytes(data[at + 32:at + 40], "little"))
-    _, names_at, _ = header(shstrndx)
-    sections = {}
-    for k in range(shnum):
-        name, _, size = header(k)
-        end = data.index(b"\0", names_at + name)
-        sections[data[names_at + name:end].decode("utf-8", "replace")] = size
-    return sections
+
+# A hosted object for each bare-metal triple, its runtime the program's own:
+# what `probes/bare_metal_hosted_object.saw` is built with.
+HOSTED_OBJECT_PROBE = "bare_metal_hosted_object.saw"
+HOSTED_OBJECT_EXPORT = "probe_hosted_ratio"
+BACKTRACE_TABLE = "__saw_bt_table"
+
+
+def check_bare_metal_hosted_object(failures, counts):
+    """`sawc build -c --runtime` for each bare-metal triple whose clang is
+    recorded, at -O0, -O2 and -Oz whole, and split with ThinLTO (the default)
+    and with none: no symbol is undefined but a
+    runtime seam, each function sits in a section of its own, no `.saw_bt`
+    holds the dump table, and on arm64 the table is not reached through a global
+    offset table."""
+    probe = os.path.join(PROBES, HOSTED_OBJECT_PROBE)
+    for triple in build.BARE_METAL_TARGETS:
+        if not os.path.exists(build.runtime_manifest(triple)):
+            key = "run hosted bare-metal objects skipped: no clang for %s" % triple
+            counts[key] = 1
+            continue
+        for flags in (["-O0"], ["-O2"], ["-Oz"], ["-O2", "--codegen-units=module"],
+                      ["-O2", "--codegen-units=module", "--lto=none"]):
+            where = "run %s --target %s %s" % (rel(probe), triple, " ".join(flags))
+            obj = os.path.join(OUT, "bare_metal_hosted.o")
+            if os.path.exists(obj):
+                os.remove(obj)
+            r = subprocess.run([build.SAWC, "build", "-c", "--runtime"] + flags
+                               + ["--std-root", "std", "--target", triple, rel(probe), "-o", obj], cwd=REPO,
+                               capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+            said = (r.stdout + r.stderr).strip()
+            if r.returncode != 0 or said or not os.path.exists(obj):
+                failures.append("%s: sawc build -c exits %d: %s" % (where, r.returncode, said[:300]))
+                continue
+            symbols, why = object_symbols(obj, False)
+            if symbols is None:
+                failures.append("%s: nm cannot read the object: %s" % (where, why))
+                continue
+            problems = []
+            stray = sorted(name for name, kind in symbols.items() if kind == "U" and not name.startswith("__saw_rt_"))
+            if stray:
+                problems.append("it leaves %s undefined, which nothing in an image without a C library defines"
+                                % ", ".join(stray))
+            sections = elf_sections(obj)
+            if ".text." + HOSTED_OBJECT_EXPORT not in sections or sections.get(".text", 0) != 0:
+                problems.append("its functions are not each in a section of its own: `.text` holds %d bytes"
+                                % sections.get(".text", 0))
+            if ".saw_bt" in sections:
+                problems.append("the dump table is in `.saw_bt`, which no image's link script names")
+            if triple == BARE_METAL_TARGET and BACKTRACE_TABLE in elf_offset_table_symbols(obj):
+                problems.append("`%s` is reached through a global offset table" % BACKTRACE_TABLE)
+            for problem in problems:
+                failures.append("%s: %s" % (where, problem))
+            if not problems:
+                counts["run hosted bare-metal objects"] = counts.get("run hosted bare-metal objects", 0) + 1
 
 
 def check_freestanding_object(failures, counts):
@@ -6144,9 +6234,10 @@ def check_clang_probes(failures, counts):
     answers as `Target.stack_probe` does in the `.ll` of a build that is not
     `--freestanding`, for every target. The host's clang probes on each hosted
     target; one that drops the attribute (`UNPROBED_CLANG`) compiles sawc's IR
-    and is refused for the host by name, and is still taken for a bare-metal
-    target, which asks for none. Espressif's, which drops it for Xtensa,
-    stays that target's clang. sawc refuses such a clang itself where
+    and is refused by name for the host and for a bare-metal target, whose
+    record names one clang for its hosted and its freestanding builds.
+    Espressif's, which drops it for Xtensa, stays that target's clang, since
+    nothing asks for it there. sawc refuses such a clang itself where
     `build.py` did not judge it: named to `sawc runtime`, and the host's own
     compiling a provider for another hosted target, but not a freestanding
     object there."""
@@ -6179,9 +6270,11 @@ def check_clang_probes(failures, counts):
             "%s emits no stack probes for %s" % (stub, host)) not in why:
         failures.append("%s: a clang that drops the attribute is answered %s, not a refusal naming it: %s"
                         % (where, chosen, why))
-    if build.clang_capable(clang, BARE_METAL_TARGET) and build.pick_clang(BARE_METAL_TARGET, stub)[0] != stub:
-        failures.append("%s: %s refuses a clang without probes: %s"
-                        % (where, BARE_METAL_TARGET, build.pick_clang(BARE_METAL_TARGET, stub)[1]))
+    chosen, why = build.pick_clang(BARE_METAL_TARGET, stub)
+    if build.clang_capable(clang, BARE_METAL_TARGET) and (chosen is not None or (
+            "%s emits no stack probes for %s" % (stub, BARE_METAL_TARGET)) not in why):
+        failures.append("%s: for %s a clang that drops the attribute is answered %s, not a refusal naming it: %s"
+                        % (where, BARE_METAL_TARGET, chosen, why))
     espressif = [c for c in build.espressif_clangs() if build.clang_capable(c, XTENSA_TARGET)]
     if espressif and (build.clang_probes(espressif[0], XTENSA_TARGET)
                       or build.pick_clang(XTENSA_TARGET, None)[0] != build.recorded_tool_path(espressif[0])):
@@ -8071,6 +8164,7 @@ CUSTOM_PROBES = {
     VOLATILE_PROBE: check_volatile_accesses,
     LEVELS_PROBE: check_function_levels,
     BARE_METAL_PROBE: check_bare_metal_object,
+    HOSTED_OBJECT_PROBE: check_bare_metal_hosted_object,
     XTENSA_PROBE: check_xtensa_object,
     XTENSA_WINDOWED_PROBE: check_xtensa_windowed,
     FRAME_SIZE_PROBE: check_format_site_frames,

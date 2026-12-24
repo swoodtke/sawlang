@@ -48,7 +48,8 @@ the exports are the roots, a `main` is an ordinary function, there is no C
 entry and no argument accessor, the seams are declarations the environment
 defines, the backtrace table sits in no named section, and a hosted-only std
 import is refused (`import.hosted-only`). The object is compiled with
-`-ffunction-sections -fdata-sections -fno-pic` (`driver_object_arguments`).
+`-ffunction-sections -fdata-sections -fno-pic` (`driver_object_arguments`), as is
+any object for a bare-metal triple.
 The target's default features apply when `--target-features` names none
 (`target_effective_features`: `-neon,-fp-armv8` on aarch64). A Mach-O target
 is refused by a `driver.freestanding-mach-o` record naming the bare-metal ELF
@@ -267,8 +268,10 @@ target it must also emit the stack probes sawc's functions ask for
 (`asks_stack_probes`, `Target.stack_probe`'s answer): LLVM reads the attribute
 on arm64 only from 18, and an older one drops it without a word, so one large
 frame is compiled with the attribute and without it, and a clang whose two
-outputs are equal is refused (`clang_probes`). A bare-metal target asks for
-none, so Espressif's clang, which drops it, stays Xtensa's. sawc makes the
+outputs are equal is refused (`clang_probes`). A bare-metal target is held to
+the same, since its record names one clang for its hosted and its freestanding
+builds. Xtensa alone asks for none, so Espressif's clang, which drops the
+attribute, stays its clang. sawc makes the
 same check itself where `build.py` judged no clang for the target
 (`driver_check_stack_probes`): `sawc runtime`'s clang, and the host's clang
 compiling a provider for another hosted target with no record (SL-1366). Each
@@ -347,7 +350,9 @@ description's (`compiler/tests/mono/README.md`, "Layouts").
   every hosted build (`Target.stack_probe` in `compiler/target`), so the
   prologue of a frame larger than a page touches each page it takes, and a
   thread that overflows its stack faults on the guard page instead of writing
-  into the next thread's stack. A freestanding build has none: nothing says
+  into the next thread's stack. A bare-metal triple's hosted build has them too,
+  over a runtime that owes the guard, but for Xtensa, whose clang ignores the
+  attribute. A freestanding build has none: nothing says
   its stacks have a guard page, and a probe is code size (SL-1354). Every
   define's closing attributes are `ll_function_attributes` in
   `compiler/llvm/src/attributes.saw`, whose entry points are named there.
@@ -1033,6 +1038,12 @@ at -O0 and -O2, with the target's clang record the stage build wrote, whose
 absence fails the probe: the object must be an ELF64 AArch64 relocatable file whose export
 `nm` reads defined and external, and the same build without `-c` must be
 refused with exit status 2, naming `-c`, writing nothing.
+`bare_metal_hosted_object.saw` is built with `-c --runtime` for each bare-metal
+triple with a recorded clang, at -O0, -O2 and -Oz, and split, with ThinLTO and
+without: its object must leave nothing undefined but runtime seams, hold each
+function in a section of its own and no `.saw_bt`, and on arm64 reach the dump
+table through no global offset table, whose section an image's script does not
+name (SL-1428).
 `object_output_linkage.saw` is built with `-c` at -O0 and -O2 under an `-o`
 naming no `.o`, and `nm` must read its export defined and external, `helper`
 internal (or inlined away at -O2), the panic seam undefined, and no `main` or
@@ -1112,9 +1123,10 @@ the next thread's stack: run under a 512 KiB stack limit, built at -O0, at
 -O2, with either LTO, none, and as one module, it must end by SIGSEGV or
 SIGBUS in a round, no round reporting an element of another thread's stack
 changed (no header states a signal). `stack_probe_frames.saw` holds the policy
-itself: for each hosted target every attribute group names the probes, and
-the host's clang gives the 80,000-byte frame a page touch and the 80-byte one
-none, at -O0 and -O2; a `--freestanding` build's groups never name them
+itself: for each hosted target, and for a bare-metal triple's hosted build but
+Xtensa's, every attribute group names the probes, and
+the target's clang gives the frame of ten thousand words a page touch and the
+one of ten none, at -O0 and -O2; a `--freestanding` build's groups never name them
 (SL-1354). `stack_overflow_message.saw` overflows the main thread, a spawned
 one, a pool's worker and an offloaded call's, by recursion, by one large frame
 and by the drop of a long `Box` chain, at -O0 and -O2: each must end by the

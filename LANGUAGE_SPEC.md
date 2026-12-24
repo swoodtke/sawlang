@@ -10393,7 +10393,10 @@ is what keeps "a raw-backed enum value is always a declared case" true.
   nothing. Neither does an overflow the runtime cannot see: on a thread C code
   made, or in a child it forked without an `exec`, which on macOS end by `SIGILL`; in a program whose `main` is C's; on
   Linux's main thread under `ulimit -s unlimited`; and in a program where a
-  sanitizer or a C library already handles the two signals. A freestanding
+  sanitizer or a C library already handles the two signals. A hosted program
+  for a bare-metal target faults the same way, in the guard its runtime owes
+  each stack (`runtime/ABI.md`), and what is said is the runtime's; Xtensa has
+  no such check. A freestanding
   build checks nothing: a guard below the stack is the environment's to
   provide.
 
@@ -19260,9 +19263,9 @@ environment does not supply them: `memcpy`, `memset` and `memmove` on every
 target, and on a 32-bit word the 64-bit integer helpers `__divdi3`,
 `__moddi3`, `__udivdi3` and `__umoddi3` (64-bit division and remainder) and
 `__ashldi3`, `__ashrdi3` and `__lshrdi3` (64-bit shifts by a variable count,
-which LLVM calls at `-Oz`). std writes them in Saw, and only a freestanding
-compile includes them, so a hosted program takes them from the C library as
-before; no program can import them. The division helpers divide in steps of a
+which LLVM calls at `-Oz`). std writes them in Saw. A hosted object for a
+bare-metal triple defines them too, and every other hosted program takes them
+from the C library; no program can import them. The division helpers divide in steps of a
 word where the target has an instruction that divides one (riscv32 with `M`,
 Xtensa with the Div32 option) and one bit at a time where it has none. Each is
 declared `@weak`, so an
@@ -19343,6 +19346,31 @@ freestanding provider (`--freestanding --runtime`, the kernel shape) exports
 the seams it defines and leaves the rest undefined in its object, for its
 link to supply. `sawc build --runtime-build`, v0.18.0's build of its own
 runtime, is refused, naming `sawc runtime`.
+
+**A hosted program may target a bare-metal triple.** `sawc build -c --runtime
+--target aarch64-unknown-none-elf`, or either of the other two, compiles an
+ordinary program over a runtime of its own, for a system `sawc` does not know.
+The profile is hosted, so the hosted-only std modules may be imported, `Task.spawn`
+needs no runtime that owns its group, and the object defines the C entry `main`,
+which the image's start-up calls. The object is one an image's link script
+places, as a freestanding one is:
+
+- each function, and each global clang does not merge with others, sits in a
+  section of its own, for a `--gc-sections` link, and the code is not
+  position-independent;
+- it defines the memory routines, the 64-bit integer helpers and the soft-float
+  routines above, weakly, since no C library is linked;
+- the table a task dump reads (`__saw_bt_table`) lies in read-only data, where a
+  hosted object for macOS or Linux puts it in a section of its own.
+
+Unlike a freestanding object it carries stack probes, on every target but Xtensa,
+whose clang has none: a function touches each page of the stack it takes, so an
+overflow faults in the guard the runtime owes each stack (`runtime/ABI.md`, "The
+guard below each stack"). It gets no weak default of a seam. Beside the seams,
+std's file, directory, environment and socket types call `access`, `close`,
+`closedir`, `free` and `readdir` by name, and the image supplies the ones a program
+reaches. A `blocking` extern and `std.net` do not compile for a 32-bit word today
+(`backend.not-yet`).
 
 **Tasks run freestanding on the cooperative engine.** A cooperative
 `TaskGroup` is available under the profile: `group.spawn`, `join`,
@@ -21602,7 +21630,7 @@ sawc --build-id [--std-root DIR]
   boolean-register instruction by default; `--target-features` adds to that
   default). A bare-metal triple has no C library or runtime
   to link against, so it builds only with `-c` or `--freestanding`; a link for
-  it is refused.
+  it is refused. Its objects are an image's, hosted or not (see Profiles).
 - `--target-features FEATURES` names the LLVM subtarget features every
   function is compiled for, a comma-separated list such as `+m,+a,+c` (see
   Profiles).

@@ -13,7 +13,8 @@ directory specifies:
   table in `golden/NAME.layouts` (`--layouts`), neither carrying an `ERROR` or
   `INVARIANT` line;
 - each golden program's records for a target with layouts of its own
-  (`OWN_LAYOUT_TARGETS`: riscv32) equal `golden/NAME.riscv32.mono` and
+  (`OWN_LAYOUT_TARGETS`: riscv32) equal `golden/NAME.riscv32.mono`, the items of
+  std's builtin routines left out (`own_items`), and
   `golden/NAME.riscv32.layouts`;
 - each fixture in `refuse/` is refused first at its header's position by the
   rule its name starts with, checked with the flags a second line
@@ -127,16 +128,50 @@ def check_golden_records(failures, counts, write, mode, suffix, cases, out):
         counts["mono golden records"] = counts.get("mono golden records", 0) + 1
 
 
-# Each pair of triples whose layouts are one table: the bare-metal AArch64
-# target is LP64 with the Linux target's C convention, so nothing a layout
-# says may differ between them.
+# An item's header in a `--dump` record, and a mention of an item by number; a
+# closure's own number follows a letter.
+_ITEM = re.compile(r"^item #(\d+): (.*)$")
+_ITEM_NUMBER = re.compile(r"(?<![A-Za-z])#(\d+)")
+BUILTIN_ITEM = "std.builtins."
+
+
+def own_items(record):
+    """A `--dump` record without the items of std's builtin routines, the
+    others numbered as if those were not there. Every program for a target with
+    no C library holds the routines, whatever it does, so a golden record that
+    held them would state std's code once per program."""
+    lines = record.split("\n")
+    kept, numbers, dropping = [], {}, False
+    for line in lines:
+        m = _ITEM.match(line)
+        if m:
+            dropping = m.group(2).startswith(BUILTIN_ITEM)
+            if not dropping:
+                numbers[m.group(1)] = str(len(numbers))
+        if not dropping:
+            kept.append(line)
+    # An item only a builtin reaches would keep a number that names nothing.
+    return "\n".join(_ITEM_NUMBER.sub(lambda m: "#" + numbers.get(m.group(1), "builtin"), line) for line in kept)
+
+
+def missing_layout(expected, record):
+    """The first line of the layout table `expected` that `record` lacks or
+    holds out of order, or None."""
+    lines = iter(record.split("\n"))
+    return next((line for line in expected.split("\n") if line not in lines), None)
+
+
+# Each pair of triples whose layouts agree: the bare-metal AArch64
+# target is LP64 with the Linux target's C convention, so no type's layout
+# may differ between them. The bare-metal table also holds the types std's
+# builtin routines use, which only that target's object defines.
 SAME_LAYOUT_TARGETS = (("aarch64-unknown-none-elf", "aarch64-unknown-linux-gnu"),)
 
 
 def check_target_layouts(failures, counts):
     """Each golden program's `--layouts` record for a target of
-    `SAME_LAYOUT_TARGETS` equals its record for the target it is paired
-    with, and carries no `ERROR` or `INVARIANT` line."""
+    `SAME_LAYOUT_TARGETS` holds every line of its record for the target it is
+    paired with, in order, and carries no `ERROR` or `INVARIANT` line."""
     cases = golden_sources()
     for target, twin in SAME_LAYOUT_TARGETS:
         _, out = sawc(["--layouts", "--target", target, "--std-root", "std"] + [rel(s) for s in cases])
@@ -149,9 +184,10 @@ def check_target_layouts(failures, counts):
             if record is None or twin_record is None:
                 failures.append("mono layouts %s: no --layouts record for %s or %s" % (rel(src), target, twin))
                 continue
-            if record != twin_record:
-                failures.append("mono layouts %s: the %s record differs from the %s one at %s"
-                                % (rel(src), target, twin, borrowck_lane.first_difference(twin_record, record)))
+            missing = missing_layout(twin_record, record)
+            if missing is not None:
+                failures.append("mono layouts %s: the %s record lacks a line of the %s one: %r"
+                                % (rel(src), target, twin, missing))
                 continue
             if any(line.startswith(("ERROR\t", "INVARIANT\t")) for line in record.split("\n")):
                 failures.append("mono layouts %s: the %s record holds a refusal" % (rel(src), target))
@@ -168,7 +204,7 @@ OWN_LAYOUT_TARGETS = (("riscv32-unknown-none-elf", "riscv32"),)
 
 def check_own_targets(failures, counts, write):
     """Each golden program's `--dump` and `--layouts` records for a target of
-    `OWN_LAYOUT_TARGETS` equal `golden/NAME.SUFFIX.mono` and
+    `OWN_LAYOUT_TARGETS` equal `golden/NAME.SUFFIX.mono` (its `own_items`) and
     `golden/NAME.SUFFIX.layouts`, and carry no `ERROR` or `INVARIANT` line."""
     cases = golden_sources()
     for target, suffix in OWN_LAYOUT_TARGETS:
@@ -181,6 +217,8 @@ def check_own_targets(failures, counts, write):
                 if record is None:
                     failures.append("mono %s %s: no %s record" % (suffix, rel(src), mode))
                     continue
+                if mode == "--dump":
+                    record = own_items(record)
                 if write:
                     with open(exp, "w") as fh:
                         fh.write(record)

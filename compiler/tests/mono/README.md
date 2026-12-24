@@ -446,8 +446,12 @@ the depth however a type shares its parts (`mono.depth.branching`).
 `mono_lane.py` checks that each golden program's `--dump` and `--layouts`
 records equal its `.mono` and `.layouts` files byte for byte (`--write`
 rewrites them, for review) and carry no `ERROR` or `INVARIANT` line; that each
-golden program's `--layouts` record for `aarch64-unknown-none-elf` equals its
-record for `aarch64-unknown-linux-gnu` (`SAME_LAYOUT_TARGETS`); that each
+golden program's `--layouts` record for `aarch64-unknown-none-elf` holds every
+line of its record for `aarch64-unknown-linux-gnu`, in order
+(`SAME_LAYOUT_TARGETS`), beside the types of std's builtin routines, which a
+program for a target with no C library holds (`target_builtins_modules`); that a
+`.riscv32.mono` record is the program's own items, those routines' left out and
+the rest numbered without them (`own_items`); that each
 fixture in `refuse/` is refused first at its header's position by the rule its
 name starts with, that refusal's message holding each `// message: TEXT` line
 of the fixture's leading comment and its record holding exactly N `ERROR`

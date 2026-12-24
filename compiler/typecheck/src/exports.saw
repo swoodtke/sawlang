@@ -603,7 +603,7 @@ extension TcProgram {
 
 extension TcProgram {
     // Whether declaration `d` is in one of std's builtins modules, which only a
-    // freestanding compile loads (`target_builtins_modules`).
+    // compile with no C library under it loads (`target_builtins_modules`).
     func builtin_routine(&self, d: Int) -> Bool {
         let m = self.res.decls[d].module
         self.res.module(m).kind == ResModuleKind.Std && self.res.module_name(m).starts_with("std.builtins.")

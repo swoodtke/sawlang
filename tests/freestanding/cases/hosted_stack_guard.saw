@@ -1,0 +1,48 @@
+// A hosted program's frame larger than its stack and the guard below it, on a
+// bare-metal target (conformance row T46).
+//
+// `deep` has a large local it initializes on one path only, so on the other
+// nothing in the source touches the memory between the frame's top and the
+// small locals at its bottom, which lie past the guard, in memory of somebody
+// else's. The prologue has to touch each page it takes: the first one in the
+// guard faults, and `hal/hosted.c` prints that the fault was in the guard and
+// that no byte below it changed. A build without the stack probes writes there
+// and returns.
+//
+// The stack is 32 KiB and the guard at most 8, so one frame of 48 KiB ends
+// past both. An unoptimised build holds the array twice, which
+// `hal/hosted.c`'s memory below the guard has room for.
+
+import fshost.{unknown}
+
+static OVER_THE_GUARD: Int = 48 * 1024
+static INSIDE_THE_STACK: Int = 8 * 1024
+
+@inline(never)
+func fill(a: &var [UInt8; 64], n: Int) {
+    for i in 0..64 { a[i] = UInt8.from(truncating: n + i) }
+    print("fs check filled={}", a[1])
+}
+
+@inline(never)
+func total(a: &[UInt8]) -> Int {
+    var sum = 0
+    for i in 0..a.len() { sum += a[i] as Int }
+    sum
+}
+
+@inline(never)
+func deep<const N: Int>(n: Int) -> Int {
+    if n == 99 {
+        var cold: [UInt8; N] = [1; N]
+        return total(&cold)
+    }
+    var hot: [UInt8; 64] = [0; 64]
+    fill(&var hot, n)
+    hot[n] as Int
+}
+
+func main() {
+    print("fs check frame_in_the_stack={}", deep<INSIDE_THE_STACK>(unknown(3) as Int))
+    print("fs check returned_over_the_guard={}", deep<OVER_THE_GUARD>(unknown(3) as Int))
+}

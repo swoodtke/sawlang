@@ -5,7 +5,8 @@
 // bits (the division in `builtins.divide` where the target has a divide
 // instruction, else in `builtins.integer`, and the shifts in `builtins.shift`),
 // the soft-float routines where the target has no FP unit, the seams' weak
-// defaults on every freestanding target, and none hosted (SL-948).
+// defaults on every freestanding target, and none for a system with a C
+// library (SL-948).
 import sawtarget.layout.{target_builtins_modules, target_cpu, target_effective_features, target_float_unit,
                          target_front_end, target_hardware_divide}
 
@@ -45,13 +46,16 @@ func divide(triple: String, features: String, want: Bool) {
 }
 
 func main() {
-    // Hosted: nothing, whatever the target's FP unit.
+    // Hosted over a system's C library: nothing, whatever the target's FP unit.
     row("arm64-apple-darwin", "", false, "")
     row("x86_64-unknown-linux-gnu", "", false, "")
     row("aarch64-unknown-linux-gnu", "", false, "")
-    row("aarch64-unknown-none-elf", "", false, "")
-    row("riscv32-unknown-none-elf", "", false, "")
-    row("xtensa-esp-unknown-elf", "", false, "")
+    // Hosted over a provider on a bare-metal triple: what a C library would
+    // supply, and no seam, since the provider owes them all.
+    row("aarch64-unknown-none-elf", "", false, "builtins.memory")
+    row("aarch64-unknown-none-elf", "-neon,-fp-armv8", false, "builtins.memory builtins.float")
+    row("riscv32-unknown-none-elf", "", false, "builtins.memory builtins.divide builtins.shift builtins.float")
+    row("xtensa-esp-unknown-elf", "", false, "builtins.memory builtins.divide builtins.shift builtins.float")
     // aarch64: the freestanding default turns `fp-armv8` off; a part whose
     // boot code enables the FP unit names it.
     row("aarch64-unknown-none-elf", "", true, "builtins.memory builtins.seams builtins.float")

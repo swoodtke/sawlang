@@ -736,7 +736,9 @@ the new std's executor has a layout to describe (SL-577).
 
 The backend emits it into every program but a runtime as one constant,
 `@__saw_bt_table`, external, 8-aligned, in section `__TEXT,__sawbt` on Mach-O
-and `.saw_bt` on ELF, and kept by `@llvm.used`, as Stage 0 emits it; the
+and `.saw_bt` on ELF, and kept by `@llvm.used`, as Stage 0 emits it. A
+freestanding object's, and any for a bare-metal triple, has no section of its
+own and is `dso_local`, so arm64 reaches it without a global offset table; the
 header's word width is the emitter's. Each task root's frame descriptor
 names its frame's index in the table, which is where a dump's walk of the
 task starts.
@@ -967,8 +969,10 @@ record its `.lowered` file, and a `bt_table_` program's `--bt-table` record
 its `.bttable` file, byte for byte (`--write` rewrites them, for
 review), with no `INVARIANT` line and no
 refusal but this stage's; that each `bt_table_` program's `sawc build
---emit-ll`, for `arm64-apple-darwin` and `x86_64-unknown-linux-gnu`, holds one
-`@__saw_bt_table` of its record's size in that format's section, kept by
+--emit-ll`, for `arm64-apple-darwin`, `x86_64-unknown-linux-gnu` and
+`aarch64-unknown-none-elf`, holds one
+`@__saw_bt_table` of its record's size in that format's section, or `dso_local`
+and in none for the last, kept by
 `@llvm.used`, and gives each task root's descriptor its frame's index in the
 table; that each fixture in `refuse/` is refused first at
 its header's position by the rule its name starts with, the refusal's

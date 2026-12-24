@@ -221,7 +221,9 @@ extension TcProfile {
 
     // Whether the backtrace table sits in a section of its own, which a hosted
     // linker keeps. A kernel's linker script names the sections it places, so
-    // a freestanding table stays in the read-only data it would land in.
+    // a freestanding table stays in the read-only data it would land in, and so
+    // does a bare-metal triple's, which the backend decides
+    // (`llvm_emit_program`).
     public func backtrace_section(&self) -> Bool {
         self.hosted() && not self.runtime_source()
     }

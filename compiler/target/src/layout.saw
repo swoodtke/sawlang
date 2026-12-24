@@ -351,8 +351,9 @@ public func target_hardware_divide(triple: String, features: String) -> Bool {
 // THE BUILTINS FUNNEL: the std builtins modules a compile for `triple` loads,
 // each named by its path under the std root (`builtins.memory` is
 // `std/builtins/memory.saw`). They hold the routines LLVM emits calls to on its
-// own, which a hosted program takes from the C library, so only a
-// `freestanding` compile loads any: the memory routines on every target, the
+// own, which a program for a system takes from its C library, so only a
+// `freestanding` compile and one for a bare-metal triple, which has no C
+// library, load any: the memory routines on every target, the
 // 64-bit integer helpers where the word is 32 bits, the one place LLVM calls
 // them, and the soft-float routines where the target has no `float_unit`
 // (`target_float_unit`). The 64-bit division helpers come in two modules, each
@@ -360,17 +361,20 @@ public func target_hardware_divide(triple: String, features: String) -> Bool {
 // where the target has a `hardware_divide` (`target_hardware_divide`) and
 // `builtins.integer`, the bit-serial one, where it has none. The shifts are
 // `builtins.shift` on every 32-bit word. `builtins.seams` holds std's weak
-// defaults of the runtime seams runtime/ABI.md marks defaulted (SL-948).
+// defaults of the runtime seams runtime/ABI.md marks defaulted, which a hosted
+// program's provider defines itself (SL-948).
 // ENTRY POINTS:
 //     asserts_typecheck_program
 public func target_builtins_modules(triple: String, freestanding: Bool, float_unit: Bool,
                                     hardware_divide: Bool) -> Vector<String> {
     var out = Vector<String>()
-    if not freestanding {
+    if not (freestanding || target_bare_metal(triple)) {
         return move out
     }
     try! out.push("builtins.memory")
-    try! out.push("builtins.seams")
+    if freestanding {
+        try! out.push("builtins.seams")
+    }
     if target_word_bytes(triple) == 4 {
         try! out.push(if hardware_divide { "builtins.divide" } else { "builtins.integer" })
         try! out.push("builtins.shift")
@@ -1266,15 +1270,15 @@ extension Target {
     // frame that steps over it untouched writes whatever is mapped below,
     // another thread's stack included. With `inline-asm` the prologue touches
     // each page as it takes it, so an overflow always faults on the guard, and
-    // it needs no routine at the link. A freestanding build (`hosted` false)
-    // and a bare-metal triple get none: nothing there says a guard page
-    // exists, and a probe is code size. An image that maps a guard would need
-    // a build flag to ask for them, and Espressif's clang ignores the
-    // attribute on Xtensa (SL-1354).
+    // it needs no routine at the link. A hosted program has them on every
+    // triple, since its runtime owes each stack a guard page (runtime/ABI.md),
+    // but on Xtensa, whose clang ignores the attribute. A freestanding build
+    // (`hosted` false) gets none: nothing there says a guard page exists, and a
+    // probe is code size (SL-1354).
     // ENTRY POINTS:
     //     ll_function_attribute_group
     public func stack_probe(&self, hosted: Bool) -> String {
-        if not hosted || target_bare_metal(self.triple) {
+        if not hosted || self.triple.starts_with("xtensa") {
             return ""
         }
         "inline-asm"

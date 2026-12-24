@@ -784,6 +784,10 @@ atomics call `__atomic_*` routines your kernel supplies, and `SpinLock` is
 refused. On aarch64 the profile defaults to `-neon,-fp-armv8`; pass
 `+neon,+fp-armv8` once your boot code enables `CPACR_EL1.FPEN`.
 
+An ordinary program can be compiled for an operating system `sawc` does not know:
+`sawc build -c --runtime --target TRIPLE`, over a runtime written in Saw, writes an
+object that needs no C library for `memcpy`, 64-bit division or `Float`.
+
 See [Interoperability](LANGUAGE_SPEC.md#10-interoperability),
 [Module-level statics](LANGUAGE_SPEC.md#module-level-statics) and
 [Profiles](LANGUAGE_SPEC.md#profiles-hosted-and-freestanding) in the spec.
@@ -794,7 +798,8 @@ See [Interoperability](LANGUAGE_SPEC.md#10-interoperability),
 
 - Python 3.14, standard library only (the build and test tools are Python)
 - Clang, which compiles and links `sawc`'s output: LLVM 15 or later (opaque
-  pointers), and on arm64 LLVM 18 or later (stack probes). The build tests the
+  pointers), and for arm64, bare metal included, LLVM 18 or later (stack
+  probes). The build tests the
   clang it finds and does not read its version, since Apple's clang has its own
   version numbers
 - HTTPS to `blobs.sawlang.com` on the first build, which fetches the bootstrap

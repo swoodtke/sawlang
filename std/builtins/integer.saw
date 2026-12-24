@@ -1,7 +1,7 @@
 //! The 64-bit division helpers LLVM calls on a 32-bit word: `__divdi3`,
 //! `__moddi3`, `__udivdi3` and `__umoddi3`, one bit at a time, for a target
-//! with no instruction that divides a word. A freestanding compile for such a
-//! target loads this module, and no program can import it. A target with the
+//! with no instruction that divides a word. A compile for such a target with
+//! no C library loads this module, and no program can import it. A target with the
 //! instruction loads `builtins.divide` instead, which defines the same four,
 //! and `builtins.shift` holds the shifts for both. Each helper is defined
 //! weak, so an environment's own definition wins at the link.

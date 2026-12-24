@@ -26,12 +26,15 @@ sys.path.insert(0, os.path.join(COMPILER, "tools"))
 import build  # noqa: E402
 
 WORK = os.path.join(REPO, ".build", "tool-records-test")
-# A clang that compiles anything and names `$FAKE_OBJCOPY` as its llvm-objcopy.
+# A clang that compiles anything, its output the module itself, so one that asks for
+# stack probes differs from one that does not (`build.clang_probes`), and names
+# `$FAKE_OBJCOPY` as its llvm-objcopy.
 FAKE_CLANG = """#!/bin/sh
 case "$1" in
-  -print-prog-name=llvm-ar) echo "$FAKE_AR" ;;
-  -print-prog-name=*) echo "$FAKE_OBJCOPY" ;;
+  -print-prog-name=llvm-ar) echo "$FAKE_AR"; exit 0 ;;
+  -print-prog-name=*) echo "$FAKE_OBJCOPY"; exit 0 ;;
 esac
+case " $* " in *" -x ir - "*) cat ;; esac
 exit 0
 """
 
