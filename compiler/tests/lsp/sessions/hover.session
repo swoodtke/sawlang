@@ -1,0 +1,145 @@
+# What a name is: its declaration's head, a local's type, a type where it stands,
+# and the doc comment.
+=== main.saw
+import shapes
+import std.path.{Path}
+
+/// The most items a bag holds.
+public static /*limit*/LIMIT: Int = 1 << 4
+
+/// A place in the plane.
+///
+/// ```saw-body
+/// let p = Point(x: 1, y: 2)
+/// ```
+struct /*point*/Point {
+    /// How far right.
+    /*x*/x: Int,
+    y: Int
+}
+
+extension Point {
+    /// Moves by `by`, at `speed`.
+    func /*shift*/shift(&var self,
+                        by: Int, speed: Int = 1) { self.x += by * speed }
+}
+
+enum /*shape*/Shape: Equatable { case Dot, case /*circle*/Circle(at: Int, radius: Int) }
+
+@synthesize
+struct Cell</*t*/T: Copy>: ExplicitCopy { /*value*/value: T }
+
+type /*meters*/Meters = Int
+
+trait /*sized*/Sized { func /*size*/size(&self) -> Int }
+
+extern "C" { func /*getpid*/getpid() safe -> Int32 }
+
+func main() {
+    let /*p*/p = Point(x: 1, y: 2)
+    var q = p
+    q.shift(by: /*literal*/2)
+    let cell = Cell(value: 1)
+    print(cell./*cell_value*/value + q.x + LIMIT)
+    let names: Vector<String> = ["a"]
+    print(names./*len*/len())
+    let twice = { /*z*/z: Int in z * 2 }
+    print(/*twice*/twice(3) + /*shapes*/shapes.area() + getpid() as Int)
+    /*print*/print(Path(s: "a").as_string())
+    let n: /*int*/Int = 3
+    print(n)
+}
+=== shapes.saw
+//! Shapes and their areas.
+
+public func area() -> Int { 1 }
+=== steps
+open main.saw
+hover main.saw:limit
+  | ```saw
+  | public static LIMIT: Int = 1 << 4
+  | ```
+  |
+  | The most items a bag holds.
+hover main.saw:point
+  | ```saw
+  | struct Point
+  | ```
+  |
+  | A place in the plane.
+  |
+  | ```saw
+  | let p = Point(x: 1, y: 2)
+  | ```
+hover main.saw:x
+  | ```saw
+  | x: Int
+  | ```
+  |
+  | How far right.
+hover main.saw:shift
+  | ```saw
+  | func shift(&var self, by: Int, speed: Int = 1)
+  | ```
+  |
+  | Moves by `by`, at `speed`.
+hover main.saw:shape
+  | ```saw
+  | enum Shape: Equatable
+  | ```
+hover main.saw:circle
+  | ```saw
+  | case Shape.Circle(at: Int, radius: Int)
+  | ```
+hover main.saw:t
+  | ```saw
+  | type T: Copy
+  | ```
+hover main.saw:value
+  | ```saw
+  | value: T
+  | ```
+hover main.saw:cell_value
+  | ```saw
+  | value: T
+  | // here: Int
+  | ```
+hover main.saw:meters
+  | ```saw
+  | type Meters = Int
+  | ```
+hover main.saw:sized
+  | ```saw
+  | trait Sized
+  | ```
+hover main.saw:size
+  | ```saw
+  | func size(&self) -> Int
+  | ```
+hover main.saw:getpid
+  | ```saw
+  | extern "C" func getpid() safe -> Int32
+  | ```
+hover main.saw:p
+  | ```saw
+  | p: Point
+  | ```
+hover main.saw:z
+  | ```saw
+  | z: Int
+  | ```
+hover main.saw:twice
+  | ```saw
+  | twice: (Int) sendable -> Int
+  | ```
+hover main.saw:shapes
+  | ```saw
+  | module shapes
+  | ```
+  |
+  | Shapes and their areas.
+hover main.saw:int
+  | ```saw
+  | Int
+  | ```
+hover main.saw:literal -> nothing

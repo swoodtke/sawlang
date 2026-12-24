@@ -1,0 +1,30 @@
+# Characters of one, two, three and four bytes, tabs, a path with a space and a
+# letter past ASCII, and a file without a last newline.
+=== a b/é/main.saw
+import helpers
+
+func main() {
+	let /*tab*/text = "é日😀"; print(/*u_text*/text)
+	print("é日😀 {} {}", /*u_text2*/text, helpers./*u_help*/help()) // é日😀
+    print("😀😀 {}", /*wrong*/missing)
+}
+=== a b/é/helpers.saw
+public func /*help*/help() -> Int { 1 }
+=== steps
+open a b/é/main.saw
+definition a b/é/main.saw:u_text -> "a b/é/main.saw:tab"
+definition a b/é/main.saw:u_text2 -> "a b/é/main.saw:tab"
+definition a b/é/main.saw:u_help -> "a b/é/helpers.saw" "public func help()"
+errors a b/é/main.saw
+  | wrong name.undefined missing
+hover a b/é/main.saw:u_text2
+  | ```saw
+  | text: String
+  | ```
+edit "a b/é/main.saw:wrong" "missing" "text"
+save a b/é/main.saw
+errors a b/é/main.saw
+write end.saw "func main() { print(/*u*/there()) }\nfunc /*d*/there() -> Int { 1 }"
+open end.saw
+definition end.saw:u -> end.saw:d
+errors end.saw

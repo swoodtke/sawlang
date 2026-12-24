@@ -1,0 +1,127 @@
+# The matrix's rows for locals, types, functions and calls.
+=== main.saw
+import shapes
+import shapes.{Point as Spot, area}
+import std.path.{Path}
+import std.time
+
+static /*d_limit*/LIMIT: Int = 4
+
+type /*d_count*/Count = Int
+
+trait /*d_shape*/Shape {
+    type /*d_unit*/Unit
+    func /*d_size*/size(&self) -> Int
+}
+
+struct /*d_box*/Square</*d_t*/T> { /*d_side*/side: Int, held: /*t_field*/T }
+
+extension Square</*d_t2*/T> {
+    init(/*d_width*/width: Int, held: /*t_ext*/T) -> Square<T> {
+        Square(side: /*u_width*/width, held: move held)
+    }
+
+    static func /*d_unit_square*/unit(held: T) -> /*u_self_type*/Square<T> { Square(width: 1, held: move held) }
+}
+
+extension Square<T>: Shape {
+    type Unit = Int
+    func size(&self) -> Int { self.side * self.side }
+}
+
+enum /*d_event*/Event { case /*d_quit*/Quit, case /*d_key*/Key(/*d_code*/code: Int) }
+
+func /*d_twice*/twice(/*d_n*/n: Int) -> Int { /*u_n*/n * 2 }
+
+func /*d_pick_int*/pick(a: Int) -> Int { a }
+func /*d_pick_text*/pick(a: String) -> Int { a.len() }
+
+func /*d_largest*/largest</*d_s*/S: /*u_bound*/Shape>(one: &S, unit: S./*u_item*/Unit) -> Int { one./*u_requirement*/size() }
+
+func describe(event: &Event) -> Int {
+    match event {
+        case /*u_quit*/Quit -> 0,
+        case /*u_key*/Key(/*d_bound*/c) -> /*u_bound_name*/c
+    }
+}
+
+func main() {
+    let /*d_square*/square = /*u_init*/Square(width: 3, held: 1)
+    let plain = /*u_plain*/Spot(x: 1, y: 2)
+    let other = /*u_static_type*/Square</*u_int*/Int>./*u_static*/unit(held: 2)
+    print(/*u_local*/square./*u_method*/size() + /*u_limit*/LIMIT)
+    print(/*u_twice*/twice(2) + /*u_pick_int*/pick(1) + /*u_pick_text*/pick("a"))
+    let apply: (Int) -> Int = /*u_value*/twice
+    print(/*u_apply*/apply(3))
+    let next: Event = ./*u_dot*/Quit
+    let key = Event./*u_case*/Key(code: 1)
+    print(describe(&next) + describe(&key) + other.side)
+    let count: /*u_alias*/Count = 3
+    print(/*u_area*/area(&plain) + count)
+    let add = { /*d_z*/z: Int in /*u_z*/z + square./*u_side*/side }
+    print(add(1))
+    print(largest(&square, 2))
+    let now = time./*u_instant*/Instant./*u_now*/now()
+    let path = /*u_path*/Path(s: "a")
+    let real = try path.canonical() catch {
+        print(/*u_error*/error)
+        return
+    }
+    print(real.as_string())
+    print(now./*u_elapsed*/elapsed().as_secs() < 100)
+    for /*d_i*/i in 0../*u_limit2*/LIMIT { print(/*u_i*/i) }
+}
+=== shapes.saw
+public struct /*d_point*/Point { /*d_x*/x: Int, y: Int }
+
+public func /*d_area*/area(of: &Point) -> Int { of.x * of.y }
+=== steps
+open main.saw
+errors main.saw
+silent
+definition main.saw:u_local -> main.saw:d_square
+definition main.saw:u_n -> main.saw:d_n
+definition main.saw:u_width -> main.saw:d_width
+definition main.saw:u_z -> main.saw:d_z
+definition main.saw:u_i -> main.saw:d_i
+definition main.saw:u_bound_name -> main.saw:d_bound
+definition main.saw:t_field -> main.saw:d_t
+definition main.saw:t_ext -> main.saw:d_t2
+definition main.saw:u_limit -> main.saw:d_limit
+definition main.saw:u_limit2 -> main.saw:d_limit
+definition main.saw:u_bound -> main.saw:d_shape
+definition main.saw:u_alias -> main.saw:d_count
+definition main.saw:u_self_type -> main.saw:d_box
+definition main.saw:u_static_type -> main.saw:d_box
+definition main.saw:u_item -> main.saw:d_unit
+definition main.saw:u_int -> nothing
+definition main.saw:u_instant -> std/time.saw "public struct Instant"
+definition main.saw:u_now -> std/time.saw "public static func now("
+definition main.saw:u_elapsed -> std/time.saw "public func elapsed("
+definition main.saw:u_twice -> main.saw:d_twice
+definition main.saw:u_pick_int -> main.saw:d_pick_int
+definition main.saw:u_pick_text -> main.saw:d_pick_text
+definition main.saw:u_area -> shapes.saw:d_area
+definition main.saw:u_value -> main.saw:d_twice
+definition main.saw:u_method -> main.saw "func size(&self) -> Int { self.side * self.side }"
+definition main.saw:u_requirement -> main.saw:d_size
+definition main.saw:u_static -> main.saw:d_unit_square
+definition main.saw:u_init -> main.saw "init(width: Int"
+definition main.saw:u_plain -> shapes.saw:d_point
+definition main.saw:u_path -> std/path.saw "public init(s: String)"
+definition main.saw:u_side -> main.saw:d_side
+definition main.saw:u_quit -> main.saw:d_quit
+definition main.saw:u_key -> main.saw:d_key
+definition main.saw:u_dot -> main.saw:d_quit
+definition main.saw:u_case -> main.saw:d_key
+definition main.saw:u_error -> main.saw "catch {"
+# A name that declares something is its own definition.
+definition main.saw:d_square -> main.saw:d_square
+definition main.saw:d_twice -> main.saw:d_twice
+definition main.saw:d_t -> main.saw:d_t
+definition main.saw:d_s -> main.saw:d_s
+definition main.saw:d_side -> main.saw:d_side
+definition main.saw:d_code -> main.saw:d_code
+definition main.saw:d_n -> main.saw:d_n
+definition main.saw:d_size -> main.saw:d_size
+definition main.saw:d_unit -> main.saw:d_unit

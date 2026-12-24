@@ -1,0 +1,59 @@
+# A file that does not parse answers from its last text that did, and the files
+# around it are still checked.
+=== main.saw
+import shapes
+
+func main() {
+    let /*n*/n = shapes./*u_area*/area()
+/*gap*/    print(/*u_n*/n)
+}
+=== shapes.saw
+public func /*area*/area() -> Int { 1 }
+
+public func /*side*/side() -> Int { /*u_area*/area() }
+=== steps
+open main.saw
+open shapes.saw
+errors main.saw
+edit main.saw:gap "" "    let m = /*stop*/\n"
+save main.saw
+errors main.saw
+  | stop parse-error expected an expression
+definition main.saw:u_n -> main.saw:n
+definition main.saw:u_area -> shapes.saw:area
+hover main.saw:u_n
+  | ```saw
+  | n: Int
+  | ```
+# The other file, saved while this one is broken, is checked all the same.
+edit shapes.saw:u_area "area()" "/*wrong*/aera()"
+save shapes.saw
+errors shapes.saw
+  | wrong name.undefined aera
+errors main.saw
+  | stop parse-error expected an expression
+definition main.saw:u_area -> shapes.saw:area
+edit shapes.saw:wrong "aera" "area"
+save shapes.saw
+errors shapes.saw
+# Mended by taking the line out again, which is the text that parsed last.
+edit main.saw:gap "    let m = \n" ""
+save main.saw
+errors main.saw
+edit main.saw:gap "" "    let m = /*stop*/\n"
+save main.saw
+errors main.saw
+  | stop parse-error expected an expression
+# Broken inside a string, which leaves the file no tokens at all.
+edit main.saw:stop "" "\"open"
+save main.saw
+definition main.saw:u_n -> main.saw:n
+# Mended.
+edit main.saw:stop "\"open" "2"
+save main.saw
+errors main.saw
+definition main.saw:u_n -> main.saw:n
+# A file that is broken from the start has no answers, and its importer has the
+# errors a build gives it.
+close shapes.saw
+close main.saw

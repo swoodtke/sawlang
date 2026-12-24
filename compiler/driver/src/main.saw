@@ -15,6 +15,7 @@
 //   sawc lint FILE...              each entry file's lint findings, and an exit status of 1 when there are any
 //                                  (without `--module-path`, lint and fix check each file as its project describes
 //                                  it, `project.saw`)
+//   sawc lsp                       the language server an editor starts, over standard input and output (`lsp.saw`)
 //   sawc lint --categories         the lint categories, one `CATEGORY` line each
 //   sawc mir --dump FILE...        each entry file's program lowered to MIR, and its dump
 //   sawc mir --check FILE...       each entry file's program lowered, refusals and invariants only
@@ -97,8 +98,8 @@ import sawparse.reader.{redump}
 import sawparse.report.{Report, ReportCount, ReportEntry, ReportKind}
 import sawparse.source.{Position}
 import sawresolve.api.{ResolveOptions, ResolveStart, res_report_entry, resolve_record_from}
-import sawtarget.layout.{Target, TargetFeatureState, target_bare_metal, target_clang_triple, target_cpu, target_cpu_refusal,
-                         target_effective_features, target_feature_state, target_front_end, target_known,
+import sawtarget.layout.{Target, target_bare_metal, target_clang_triple, target_cpu, target_cpu_refusal,
+                         target_effective_features, target_front_end, target_known,
                          target_mach_o, target_object_machine, target_triples, target_word_bytes}
 import sawtypecheck.model.{TcWarning}
 import sawtypecheck.program.{TcProgram, TcTarget}
@@ -116,9 +117,12 @@ import std.systemerror.{SystemError}
 import std.time
 import cache.{DriverCache, DriverCacheKind, driver_cache_directory, driver_cache_read, driver_cache_rotate,
               driver_cache_token, driver_cache_warning, driver_cache_write}
+import checkroot.{driver_check_triple, driver_features_problem, driver_file_exists, driver_locate_sawlang_root,
+                  driver_locate_std_root, driver_parent, driver_target_record}
 import docs.{docs_json}
 import front.{DriverFront, driver_binary_digest, driver_entry_dirs, driver_entry_names, driver_front,
               driver_front_chain, driver_front_std_files, driver_hash_std_files, driver_key_text, driver_plan}
+import lsp.{driver_lsp, driver_lsp_coverage}
 import host.{DRIVER_NEWLINE, DRIVER_SLASH, driver_directory_exists, driver_environment, driver_make_directories,
              driver_path, driver_read_bytes, driver_time_line, driver_write_bytes, driver_write_error}
 import project.{driver_project_checking, driver_projects}
@@ -158,6 +162,9 @@ func driver_usage() -> Int {
     print("       (without --module-path, lint and fix take each FILE's packages, target and lint table from its")
     print("        project: a saw-project.json above it that names its package, else the Saw.toml above it, which")
     print("        `blade project --json` describes, else the file alone; the command's flags stand over both)")
+    print("       sawc lsp [--no-front-cache]   the language server: an editor starts it and speaks the Language Server")
+    print("                                     Protocol with it over standard input and output")
+    print("       sawc lsp --coverage FILE...   how many of each FILE's names the server can say the meaning of")
     print("       sawc mir (--dump | --check) [--notes] [--spans] [--lowerings] [--std-root DIR] [--target TRIPLE]")
     print("                [--target-features FEATURES] [--target-cpu NAME] [--module-path NAME=DIR]... [FILE | @LIST]...")
     print("       sawc eval (--dump | --check) [--notes] [--lowerings] [--std-root DIR] [--target TRIPLE]")
@@ -442,7 +449,9 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
                 }
                 sanitize = true
             } else if arg.equals("--target-features") {
-                if not driver_features_ok(value) {
+                let problem = driver_features_problem(value)
+                if problem.len() > 0 {
+                    print("sawc build: {}", problem)
                     return DRIVER_EXIT_USAGE
                 }
                 features = value
@@ -1066,33 +1075,6 @@ func driver_std_root(command: String, given: String) -> String {
     root
 }
 
-// `driver_std_root`'s search, printing nothing: the root lands in `root` and
-// the result is "", or the refusal text, headed by `command`, with `root`
-// left empty. `sawc --build-id` reports the refusal on standard error.
-// ENTRY POINTS:
-//     driver_std_root
-//     driver_build_id
-func driver_locate_std_root(command: String, given: String, root: &var String) -> String {
-    if given.len() > 0 {
-        if driver_file_exists(driver_path(given, "prelude.saw", "")) {
-            root = given
-            return ""
-        }
-        return "{command}: --std-root {given} holds no std: prelude.saw is not there"
-    }
-    var tree = ""
-    let problem = driver_locate_sawlang_root(command, &var tree)
-    if problem.len() > 0 {
-        return problem
-    }
-    let found = driver_path(tree, "std", "")
-    if not driver_file_exists(driver_path(found, "prelude.saw", "")) {
-        return "{command}: no std at {found}: the sawlang tree this binary was built in holds no std/prelude.saw; pass --std-root DIR"
-    }
-    root = found
-    ""
-}
-
 // The runtime root `sawc runtime` reads its sources from: `given`, the
 // `--rt-root` it was handed, as written; with none, the `runtime/` of the
 // sawlang tree this binary was built in. "" once the reason is printed.
@@ -1122,49 +1104,6 @@ func driver_sawlang_root(command: String) -> String {
         return ""
     }
     root
-}
-
-// `driver_sawlang_root`'s search, printing nothing: the tree lands in `root`
-// and the result is "", or the refusal text with `root` left empty.
-func driver_locate_sawlang_root(command: String, root: &var String) -> String {
-    let found = Env.executable_path()
-    let binary = match found {
-        case Ok(path) -> path,
-        case Err(e) -> {
-            return "{command}: cannot find this executable's path: {e}"
-        }
-    }
-    root = driver_parent(driver_parent(binary))
-    ""
-}
-
-// `path` without its last `/` and what follows it: "." when it has none, and
-// "/" for a name directly under the root.
-func driver_parent(path: String) -> String {
-    var slash = 0 - 1
-    var i = 0
-    while i < path.len() {
-        if (path.byte_at(i) as Int) == DRIVER_SLASH {
-            slash = i
-        }
-        i = i + 1
-    }
-    if slash < 0 {
-        return "."
-    }
-    if slash == 0 {
-        return "/"
-    }
-    path.substring(0, slash)
-}
-
-// Whether the file at `path` opens for reading.
-func driver_file_exists(path: String) -> Bool {
-    let opened = File.open(Path(s: path))
-    match opened {
-        case Ok(_) -> true,
-        case Err(_) -> false
-    }
 }
 
 // The target a runtime manifest's `text`, read from `at`, names, its clang
@@ -2598,33 +2537,6 @@ func driver_object_arguments(triple: String, speed: String, sanitize: Bool, free
     move arguments
 }
 
-// Whether `features`, the operand of `--target-features`, is a feature list
-// the module's attribute group can carry as written: letters, digits and
-// `+-,._` alone, which also keeps a quote from ending the attribute's
-// string, and one that leaves `forced-atomics` off. One that is not is a usage
-// error, printed first.
-func driver_features_ok(features: String) -> Bool {
-    var k = 0
-    while k < features.len() {
-        let b = features.byte_at(k) as Int
-        let letter = (b >= 97 && b <= 122) || (b >= 65 && b <= 90)
-        let digit = b >= 48 && b <= 57
-        let mark = b == 43 || b == 45 || b == 44 || b == 46 || b == 95
-        if not (letter || digit || mark) {
-            print("sawc build: --target-features takes a comma-separated list such as `+m,+a,+c`, of letters, digits and `+-,._`, not `{}`", features)
-            return false
-        }
-        k = k + 1
-    }
-    // `forced-atomics` has LLVM call `__sync_*` routines, which no
-    // environment is told to supply (SL-948).
-    if target_feature_state(features, "forced-atomics") == TargetFeatureState.On {
-        print("sawc build: --target-features turns on `forced-atomics`, which has LLVM call `__sync_*` routines for the word's atomics, and no environment is told to supply those: without `+a`, sawc's output calls the five `__atomic_*_4` routines the environment supplies (LANGUAGE_SPEC.md, Profiles), so leave `forced-atomics` off")
-        return false
-    }
-    true
-}
-
 // THE TASK FRAME SIZE: the bytes `--max-task-frame=` names, from `value`, the
 // text after the `=`: a whole number of bytes, or a whole number then `KiB`,
 // `MiB` or `GiB` (binary). Anything else, zero, and a size that does not fit
@@ -3895,42 +3807,22 @@ func driver_stem(path: String) -> String {
     path.substring(start, stop)
 }
 
-// `sawc mono`: one record per entry file, in order, each file the entry of
-// its own program; `--dump` prints the items, `--layouts` the layout table of
-// the types they reach.
-// The triple a checking subcommand checks for when `--target` names none: an
-// LP64 host's, which every hosted triple sawc describes is.
-func driver_check_triple() -> String {
-    "arm64-apple-darwin"
-}
-
-// The target record of a checking subcommand, for `triple` with the
-// subtarget features `features`, the `--target-features` operand, which the
-// record is asked about as the effective list (`target_effective_features`)
-// the build subcommand compiles under, and the CPU `requested`, the
-// `--target-cpu` operand; or none, once the reason is printed under
-// `command`'s name, for a triple sawc does not describe, a malformed feature
-// list or a CPU the triple does not take.
+// `driver_target_record`, or none once its refusal is printed.
 func driver_check_target(command: String, triple: String, requested: String, features: String,
                          freestanding: Bool) -> TcTarget? {
-    if not target_known(triple) {
-        print("sawc: unknown target {triple}")
-        return None
+    match driver_target_record(command, triple, requested, features, freestanding) {
+        case Ok(found) -> found,
+        case Err(problem) -> {
+            print("{}", problem)
+            None
+        }
     }
-    if features.len() > 0 && not driver_features_ok(features) {
-        return None
-    }
-    guard let cpu = driver_target_cpu(command, triple, requested) else {
-        return None
-    }
-    target_front_end(triple, target_effective_features(triple, cpu, features, freestanding))
 }
 
-// The driver's one reader of `--target-cpu`: the CPU `requested` names for
+// The build commands' reader of `--target-cpu`: the CPU `requested` names for
 // `triple` (`target_cpu`), or none once `command`'s refusal is printed.
 // ENTRY POINTS:
 //     driver_build
-//     driver_check_target
 //     driver_tools
 func driver_target_cpu(command: String, triple: String, requested: String) -> String? {
     guard let cpu = target_cpu(triple, requested) else {
@@ -3940,6 +3832,9 @@ func driver_target_cpu(command: String, triple: String, requested: String) -> St
     cpu
 }
 
+// `sawc mono`: one record per entry file, in order, each file the entry of
+// its own program; `--dump` prints the items, `--layouts` the layout table of
+// the types they reach.
 func driver_mono(args: &Vector<String>) -> Int {
     var dump = false
     var layouts = false
@@ -4191,6 +4086,9 @@ func main() -> Int {
     }
     if command.equals("lint") {
         return driver_lint(&args)
+    }
+    if command.equals("lsp") {
+        return driver_lsp_command(&args)
     }
     if command.equals("mir") {
         return driver_resolve(&args, DRIVER_STAGE_MIR)
@@ -4652,7 +4550,7 @@ extension DriverLintRun: NoCopy {
 //     driver_fix
 func driver_lint_runs(flags: &DriverLintFlags, command: String, mode: LintMode) -> Vector<DriverLintRun>? {
     var runs = Vector<DriverLintRun>()
-    var projects = driver_projects(command)
+    var projects = driver_projects()
     var refusals = Vector<String>()
     var k = 0
     while k < flags.inputs.len() {
@@ -4670,7 +4568,14 @@ func driver_lint_runs(flags: &DriverLintFlags, command: String, mode: LintMode) 
         var words = Vector<String>()
         var described = ""
         if flags.names.len() == 0 {
-            match driver_project_checking(&var projects, path, triple, cpu) {
+            let checking = driver_project_checking(&var projects, path, triple, cpu)
+            var w = 0
+            while w < projects.warnings.len() {
+                driver_write_error("{command}: warning: {projects.warnings[w]}")
+                w = w + 1
+            }
+            projects.warnings.clear()
+            match checking {
                 case Ok(found) -> {
                     names = found.names.copy()
                     dirs = found.dirs.copy()
@@ -5056,6 +4961,33 @@ func driver_lint_file(run: &DriverLintRun, session: &var DriverSession, shown: &
         return 1
     }
     0
+}
+
+// `sawc lsp`: the language server (`driver_lsp`), which an editor starts and
+// which takes what it needs to know from the files it is asked about.
+func driver_lsp_command(args: &Vector<String>) -> Int {
+    var no_front = false
+    var counting = false
+    var files = Vector<String>()
+    for i in 2..args.len() {
+        if args[i].equals("--no-front-cache") {
+            no_front = true
+        } else if args[i].equals("--coverage") {
+            counting = true
+        } else if counting && not args[i].starts_with("-") {
+            try! files.push(args[i])
+        } else {
+            return driver_usage()
+        }
+    }
+    let front_on = driver_front_choice("sawc lsp", no_front)
+    if front_on < 0 {
+        return DRIVER_EXIT_USAGE
+    }
+    if counting {
+        return driver_lsp_coverage(&files, front_on == 1)
+    }
+    driver_lsp(driver_version(), front_on == 1)
 }
 
 // `sawc lint --categories`: one `CATEGORY<TAB>NAME<TAB>GROUP<TAB>on|off<TAB>

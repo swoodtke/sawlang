@@ -1,0 +1,91 @@
+# The matrix's rows for fields, labels, import paths, std's own members and the
+# names that lead nowhere.
+=== app/main.saw
+import /*u_package*/geometry./*u_module*/lines
+import /*u_root*/geometry
+import /*u_std*/std./*u_std_module*/vector
+import /*u_rootless*/parts.bolts
+import helpers
+
+struct Point { /*d_x*/x: Int, /*d_y*/y: Int }
+
+extension Point {
+    init(/*d_diagonal*/diagonal: Int) -> Point { Point(/*l_field*/x: diagonal, y: diagonal) }
+    func add(&self, other: &Point, /*d_scale*/scale: Int = 1) -> Int { self./*u_self_x*/x + other./*u_ref_y*/y * scale }
+}
+
+struct Holder: NoCopy { /*d_next*/next: Point?, points: Vector<Point> }
+
+enum Shape { case Circle(at: Int, /*d_radius*/radius: Int) }
+
+extension Vector</*u_specialized*/String> {
+    func joined(&self) -> Int { self.len() }
+}
+
+extern "C" {
+    func getpriority(/*d_which*/which: Int32, who: UInt32) safe -> Int32
+}
+
+func main() {
+    let p = Point(/*l_init*/diagonal: 3)
+    let shape = Shape.Circle(at: 1, /*l_payload*/radius: 2)
+    var holder = Holder(next: p, points: [p])
+    print(p.add(&p, /*l_param*/scale: 2))
+    print(holder./*u_next*/next?./*u_chained*/x ?? 0)
+    print(holder.next!./*u_forced*/y)
+    print(holder.points[0]./*u_element*/x)
+    holder./*u_points*/points[0].x = 4
+    var numbers: Vector<Int> = [3, 1, 2]
+    numbers[..]./*u_sort*/sort()
+    let copied = numbers[0..2]./*u_copy*/copy()
+    print(numbers[0..2]./*u_len*/len() + copied./*u_vector_len*/len())
+    print(Int./*u_max*/max.count_ones())
+    print(1, /*l_builtin*/terminator: "")
+    let pair = (one: 1, two: 2)
+    print(pair./*u_tuple*/one)
+    print(lines.length() + geometry.area() + helpers.help() + bolts.count())
+    print(getpriority(/*l_extern*/which: 0, who: 0))
+    match shape { case Circle(_, r) -> print(r) }
+}
+=== app/helpers.saw
+public func help() -> Int { 1 }
+=== packages/geometry/src/lib.saw
+public func area() -> Int { 1 }
+=== packages/geometry/src/lines.saw
+public func length() -> Int { 1 }
+=== packages/parts/src/bolts.saw
+public func count() -> Int { 1 }
+=== saw-project.json
+{"version": 1, "packages": [{"name": "app", "root": "app"},
+                            {"name": "geometry", "root": "packages/geometry/src"},
+                            {"name": "parts", "root": "packages/parts/src"}]}
+=== steps
+open app/main.saw
+errors app/main.saw
+definition app/main.saw:u_self_x -> app/main.saw:d_x
+definition app/main.saw:u_ref_y -> app/main.saw:d_y
+definition app/main.saw:u_next -> app/main.saw:d_next
+definition app/main.saw:u_chained -> app/main.saw:d_x
+definition app/main.saw:u_forced -> app/main.saw:d_y
+definition app/main.saw:u_element -> app/main.saw:d_x
+definition app/main.saw:l_field -> app/main.saw:d_x
+definition app/main.saw:l_init -> app/main.saw:d_diagonal
+definition app/main.saw:l_payload -> app/main.saw:d_radius
+definition app/main.saw:l_param -> app/main.saw:d_scale
+definition app/main.saw:l_extern -> app/main.saw:d_which
+definition app/main.saw:d_which -> app/main.saw:d_which
+definition app/main.saw:l_builtin -> nothing
+definition app/main.saw:u_package -> packages/geometry/src/lib.saw start
+definition app/main.saw:u_module -> packages/geometry/src/lines.saw start
+definition app/main.saw:u_root -> packages/geometry/src/lib.saw start
+definition app/main.saw:u_std -> std/prelude.saw "//!"
+definition app/main.saw:u_std_module -> std/vector.saw "//!"
+# A package with no file of its own name has nothing to open.
+definition app/main.saw:u_rootless -> nothing
+definition app/main.saw:u_specialized -> std/string.saw "public struct String"
+definition app/main.saw:u_sort -> std/vector.saw "func slice_sort"
+definition app/main.saw:u_copy -> std/vector.saw "func slice_copy"
+definition app/main.saw:u_vector_len -> std/vector.saw "public func len("
+definition app/main.saw:u_len -> nothing
+definition app/main.saw:u_max -> nothing
+definition app/main.saw:u_tuple -> nothing

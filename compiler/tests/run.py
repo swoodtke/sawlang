@@ -27,7 +27,8 @@ depth-funnel lane with its fixtures in `funnel/`, runs the parse lane, which
 holds `sawc parse` to the parser corpus as far as `compiler/parse/CLAIMS.tsv`
 claims, and times the line-length cells, which hold a parse to linear time on
 one very long line; and runs the resolve lane over `resolve/`, the typecheck
-lane over `typecheck/`, the lint lane over `lint/`, the diagnostics lane over `diagnostics/`, the MIR
+lane over `typecheck/`, the lint lane over `lint/`, the diagnostics lane over `diagnostics/`, the language
+server's lane over `lsp/`, the MIR
 lane over `mir/` and the evaluator lane over `eval/`, whose golden dumps, refusal fixtures and the compiler's own source
 hold `sawc resolve`, `sawc typecheck`, `sawc mir` and `sawc eval` to their
 specifications, the evaluator lane also holding the evaluator and typecheck's
@@ -133,6 +134,8 @@ import mono_lane  # noqa: E402
 
 sys.path.insert(0, os.path.join(HERE, "lint"))
 import lint_lane  # noqa: E402
+sys.path.insert(0, os.path.join(HERE, "lsp"))
+import lsp_lane  # noqa: E402
 import project_file  # noqa: E402
 
 sys.path.insert(0, os.path.join(HERE, "diagnostics"))
@@ -642,6 +645,13 @@ def run_lint(run):
     _run_module(run, lint_lane)
 
 
+def run_lsp(run):
+    """The language server's lane (compiler/tests/lsp/lsp_lane.py): sessions as an
+    editor holds them, the protocol's edges, projects and std that change, and how
+    many names have a definition."""
+    _run_module(run, lsp_lane)
+
+
 def run_diagnostics(run):
     """The diagnostics lane (compiler/tests/diagnostics/diagnostics_lane.py):
     the records and the text of `--diagnostics`, golden by shape and by place,
@@ -816,6 +826,7 @@ STEPS = (
     Step("typechecker", "built"),
     Step("lint", "built"),
     Step("diagnostics", "built"),
+    Step("lsp", "built"),
     Step("mir", "built"),
     Step("eval", "built"),
     Step("std", "built", calls_overlap=True),

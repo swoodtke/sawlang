@@ -69,6 +69,7 @@ import sawtypecheck.types.{TcType as T_TcType}
 import sawtypecheck.model.{TcUnit as T_TcUnit}
 import sawtypecheck.model.{TcUse as T_TcUse}
 import sawtypecheck.model.{TcWarning as T_TcWarning}
+import sawresolve.given.{res_given}
 import sawresolve.realpath.{res_real_memo}
 import sawresolve.refusals.{res_refusal_log}
 import sawtypecheck.program.{tc_field_memo, tc_idle_hook, tc_lint_sites}
@@ -4349,6 +4350,7 @@ public func front_part_rewind(c: &var FrontCut, lo: &Vector<Int>, before: &Front
     c.drops.bc.mir.tc.field_memo = tc_field_memo()
     c.drops.bc.mir.tc.res.real_memo = res_real_memo()
     c.drops.bc.mir.tc.res.refusals = res_refusal_log()
+    c.drops.bc.mir.tc.res.given = res_given()
 }
 
 // The first process-local field of `c` that is not as its constructor makes
@@ -4450,6 +4452,13 @@ public func front_part_local_left(c: &FrontCut) -> String {
     }
     if c.drops.bc.mir.tc.res.refusals.scope_names.len() != f10.scope_names.len() {
         return "drops.bc.mir.tc.res.refusals.scope_names"
+    }
+    let f11 = res_given()
+    if c.drops.bc.mir.tc.res.given.reals.len() != f11.reals.len() {
+        return "drops.bc.mir.tc.res.given.reals"
+    }
+    if c.drops.bc.mir.tc.res.given.texts.len() != f11.texts.len() {
+        return "drops.bc.mir.tc.res.given.texts"
     }
     ""
 }

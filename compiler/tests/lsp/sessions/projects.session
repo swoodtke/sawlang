@@ -1,0 +1,73 @@
+# Projects that do not read: one message with the cause, the files checked alone
+# until it is mended, and a description that changes under the server.
+=== app/src/main.saw
+import dep.things
+import /*import*/beside
+
+func main() { print(things./*u_thing*/thing() + beside./*u_near*/near()) }
+=== app/src/beside.saw
+public func /*near*/near() -> Int { 1 }
+=== app/Saw.toml
+=== app/describe.json
+{"version": 1, "packages": [{"name": "app", "root": "src"}, {"name": "dep", "root": "/*root*/../nowhere"}]}
+=== dep/things.saw
+public func /*thing*/thing() -> Int { 1 }
+=== target/main.saw
+func main() { print(/*u_help*/help()) }
+func /*help*/help() -> Int { 1 }
+=== target/saw-project.json
+{"version": 1, "packages": [{"name": "own", "root": "."}],
+ "targets": [{"name": "board", "triple": "/*triple*/no-such-triple"}]}
+=== absent/src/main.saw
+func main() { print(/*u_help*/help()) }
+func /*help*/help() -> Int { 1 }
+=== absent/Saw.toml
+=== absent/describe.json
+{"version": 1, "packages": [{"name": "absent", "root": "src"}],
+ "missing": [{"name": "far", "why": "it is not fetched"}]}
+=== steps
+# A package whose directory is not there.
+open app/src/main.saw
+said "the root of the package `dep`, ../nowhere, is no directory"
+definition app/src/main.saw:u_near -> app/src/beside.saw:near
+definition app/src/main.saw:u_thing -> nothing
+# Said once, however often the file is saved.
+save app/src/main.saw
+silent
+disk app/describe.json:root "../nowhere" "/*mended*/../dep"
+save app/src/main.saw
+silent
+errors app/src/main.saw
+definition app/src/main.saw:u_thing -> dep/things.saw:thing
+# What Blade says is asked for again when the manifest changes, and a new fault
+# is said.
+write app/fail.txt "error: Saw.toml:1: no table is `[pakage]`\n"
+write app/Saw.toml "[pakage]\n"
+definition app/src/main.saw:u_thing -> dep/things.saw:thing
+save app/src/main.saw
+said "Saw.toml:1: no table is `[pakage]`"
+definition app/src/main.saw:u_near -> app/src/beside.saw:near
+definition app/src/main.saw:u_thing -> nothing
+remove app/fail.txt
+write app/Saw.toml "[package]\n"
+save app/src/main.saw
+silent
+errors app/src/main.saw
+# A target sawc does not have: the project's own file, in place of Blade's.
+open target/main.saw
+said "the target `board` it describes: sawc: unknown target no-such-triple"
+definition target/main.saw:u_help -> target/main.saw:help
+errors target/main.saw
+# A dependency that is not fetched. This is the third program, so the first is
+# let go, and what it found of its files is still taken back when it is mended.
+edit app/src/main.saw:import "beside" "/*far*/besides"
+save app/src/main.saw
+open absent/src/main.saw
+said "the dependency `far` is left out: it is not fetched"
+definition absent/src/main.saw:u_help -> absent/src/main.saw:help
+save absent/src/main.saw
+silent
+save target/main.saw
+edit app/src/main.saw:far "besides" "beside"
+save app/src/main.saw
+errors app/src/main.saw

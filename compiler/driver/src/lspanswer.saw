@@ -1,0 +1,319 @@
+// What the language server says about a checked program: a name's hover text and
+// a file's outline.
+
+import docs.{docs_doc, docs_signature, docs_type, docs_vis_prefix}
+import lsptarget.{LspTarget, lsp_declares_parameter}
+import lsptext.{LspScreen}
+import sawparse.grammar.{Alt}
+import sawresolve.model.{ResDeclKind, ResVis}
+import sawtypecheck.checks.{tc_check_inits}
+import sawtypecheck.model.{TC_FLAG_DERIVED_TWIN}
+import sawtypecheck.program.{TcProgram}
+import std.json.{JsonValue}
+
+static ANSWER_BRACE: Int = 123
+static ANSWER_SPACE: Int = 32
+// The bytes of a type's text past which a hover leaves its further parts out.
+static ANSWER_TYPE: Int = 1_000
+
+// The protocol's numbers for what a symbol is.
+enum LspSymbol: UInt8 {
+    case Module = 2,
+    case Class = 5,
+    case Method = 6,
+    case Field = 8,
+    case Constructor = 9,
+    case Enum = 10,
+    case Interface = 11,
+    case Function = 12,
+    case Constant = 14,
+    case EnumMember = 22,
+    case Struct = 23,
+    case TypeParameter = 26
+}
+
+// `text` on one line: each run of blanks and line breaks one space.
+func answer_one_line(text: String) -> String {
+    var out = StringBuilder()
+    var gap = false
+    var some = false
+    for i in 0..text.len() {
+        let b = text.byte_at(i) as Int
+        if b <= ANSWER_SPACE {
+            gap = some
+            continue
+        }
+        if gap {
+            try! out.append(" ")
+        }
+        gap = false
+        some = true
+        try! out.append(text.byte_at(i))
+    }
+    out.build()
+}
+
+// The source of declaration `d` up to its body, on one line.
+func answer_head(p: &TcProgram, d: Int) -> String {
+    let info = p.res.decls[d]
+    let n = p.res.nodes[info.node]
+    let text = p.res.module_text(info.module)
+    var end = n.start
+    while end < n.end && (text.byte_at(end) as Int) != ANSWER_BRACE {
+        end = end + 1
+    }
+    answer_one_line(text.substring(n.start, end))
+}
+
+// Declaration `d` as a reader would write its head.
+func answer_declaration(p: &TcProgram, d: Int) -> String {
+    let info = p.res.decls[d]
+    let name = if info.name >= 0 { p.name_text(info.name) } else { "" }
+    if info.node < 0 {
+        return name
+    }
+    let vis = docs_vis_prefix(info.vis)
+    match info.kind {
+        case Func -> docs_signature(&p, d, info.vis, ANSWER_TYPE),
+        case Method -> docs_signature(&p, d, info.vis, ANSWER_TYPE),
+        case Init -> docs_signature(&p, d, info.vis, ANSWER_TYPE),
+        case Requirement -> docs_signature(&p, d, ResVis.Private, ANSWER_TYPE),
+        case InitRequirement -> docs_signature(&p, d, ResVis.Private, ANSWER_TYPE),
+        case Extern -> "extern \"C\" {answer_head(&p, d)}",
+        case Field -> "{vis}{name}: {docs_type(&p, p.sigs[d].result, ANSWER_TYPE)}",
+        case Case -> "case {answer_case(&p, d, name)}",
+        case _ -> "{vis}{answer_head(&p, d)}"
+    }
+}
+
+// Case `d` behind its enum's name, with its payload.
+func answer_case(p: &TcProgram, d: Int, name: String) -> String {
+    var out = StringBuilder()
+    let owner = p.res.decls[d].parent
+    if owner >= 0 {
+        try! out.append(p.name_text(p.res.decls[owner].name))
+        try! out.append(".")
+    }
+    try! out.append(name)
+    let s = p.sigs[d]
+    for k in 0..s.param_count {
+        let field = p.params[s.param_first + k]
+        try! out.append(if k == 0 { "(" } else { ", " })
+        try! out.append(p.name_text(field.name))
+        try! out.append(": ")
+        try! out.append(docs_type(&p, field.ty, ANSWER_TYPE))
+    }
+    if s.param_count > 0 {
+        try! out.append(")")
+    }
+    out.build()
+}
+
+// The type the name at `leaf` has where it stands, when that says more than its
+// declaration does: a field of a generic type, a generic type's method. "" when
+// it does not.
+func answer_type_here(p: &TcProgram, t: &LspTarget, leaf: Int) -> String {
+    if t.decl < 0 {
+        return ""
+    }
+    let kind = p.res.decls[t.decl].kind
+    if kind == ResDeclKind.Field {
+        let around = p.res.node_around(leaf)
+        if around >= 0 && p.expr_types[around] >= 0 {
+            let here = docs_type(&p, p.expr_types[around], ANSWER_TYPE)
+            if not here.equals(docs_type(&p, p.sigs[t.decl].result, ANSWER_TYPE)) {
+                return here
+            }
+        }
+    }
+    if kind == ResDeclKind.Method || kind == ResDeclKind.Init || kind == ResDeclKind.Requirement {
+        var at = p.res.node_around(leaf)
+        for _ in 0..3 {
+            if at < 0 {
+                break
+            }
+            if p.call_at[at] >= 0 {
+                let call = p.calls[p.call_at[at]]
+                if call.target == t.decl && call.owner >= 0 && p.types.ty(call.owner).count > 0 {
+                    return docs_type(&p, call.owner, ANSWER_TYPE)
+                }
+                break
+            }
+            at = p.res.node_around(at)
+        }
+    }
+    ""
+}
+
+// THE HOVER: Markdown for the target `t` of the name at `leaf` of module `m`: its
+// declaration's head, a local's type, a module's name, and the doc comment.
+// ENTRY POINTS:
+//     question
+public func lsp_hover(p: &TcProgram, t: &LspTarget, m: Int, leaf: Int) -> String {
+    var shown = ""
+    var doc: String? = None
+    if t.decl >= 0 {
+        shown = answer_declaration(&p, t.decl)
+        let info = p.res.decls[t.decl]
+        if info.node >= 0 {
+            doc = docs_doc(&p, info.module, info.outer, info.node)
+        }
+    } else if t.node >= 0 {
+        shown = answer_local(&p, t.node, p.text(m, leaf))
+    } else if t.module >= 0 {
+        shown = "module {p.res.module_name(t.module)}"
+        let root = p.res.module(t.module).root
+        if root >= 0 {
+            doc = docs_doc(&p, t.module, root, root)
+        }
+    } else {
+        shown = t.file
+    }
+    var out = StringBuilder()
+    try! out.append("```saw\n")
+    try! out.append(shown)
+    let here = answer_type_here(&p, &t, leaf)
+    if not here.is_empty() {
+        try! out.append("\n// here: ")
+        try! out.append(here)
+    }
+    try! out.append("\n```")
+    if let text = doc {
+        try! out.append("\n\n")
+        try! out.append(answer_markdown(text))
+    }
+    out.build()
+}
+
+// The local, parameter or type parameter declared at node `node` and used as
+// `name`, with its type.
+func answer_local(p: &TcProgram, node: Int, name: String) -> String {
+    if p.param_owner(node) >= 0 {
+        let around = p.res.node_around(node)
+        if around >= 0 && (p.has_alt(around, Alt.Generic_Param_Type) || p.has_alt(around, Alt.Generic_Param_Const)) {
+            let word = if p.has_alt(around, Alt.Generic_Param_Const) { "" } else { "type " }
+            return "{word}{answer_one_line(p.text(p.node_module(around), around))}"
+        }
+    }
+    let ty = p.local_types[node]
+    if ty >= 0 {
+        return "{name}: {docs_type(&p, ty, ANSWER_TYPE)}"
+    }
+    let around = p.res.node_around(node)
+    if around >= 0 && lsp_declares_parameter(&p, around) {
+        return answer_one_line(p.text(p.node_module(around), around))
+    }
+    name
+}
+
+// A doc comment as Markdown: a code block marked `saw-body` or the like, which a
+// reader's highlighter does not know, is marked `saw`.
+func answer_markdown(text: String) -> String {
+    text.replace("```saw-body", "```saw").replace("```saw-pending", "```saw")
+}
+
+// How the protocol names a declaration of kind `kind`.
+func answer_symbol(kind: ResDeclKind) -> LspSymbol {
+    match kind {
+        case Struct -> LspSymbol.Struct,
+        case Enum -> LspSymbol.Enum,
+        case Case -> LspSymbol.EnumMember,
+        case Trait -> LspSymbol.Interface,
+        case Alias -> LspSymbol.Class,
+        case Static -> LspSymbol.Constant,
+        case Field -> LspSymbol.Field,
+        case Method -> LspSymbol.Method,
+        case Requirement -> LspSymbol.Method,
+        case Init -> LspSymbol.Constructor,
+        case InitRequirement -> LspSymbol.Constructor,
+        case Extension -> LspSymbol.Module,
+        case TypeAssign -> LspSymbol.TypeParameter,
+        case AssocType -> LspSymbol.TypeParameter,
+        case _ -> LspSymbol.Function
+    }
+}
+
+// THE OUTLINE: every declaration written in module `m`, in the order written,
+// each type's and extension's members under it, or, not `nested`, behind it with
+// its name as their container; one whose name the editor no longer shows as it
+// was checked is left out. What the compiler derives is not written, so it is
+// not listed.
+// ENTRY POINTS:
+//     symbols
+public func lsp_outline(p: &TcProgram, m: Int, screen: &LspScreen, uri: String, nested: Bool,
+                        utf8: Bool) -> JsonValue {
+    var flat = Vector<JsonValue>()
+    let top = answer_members(&p, m, -1, "", &screen, uri, nested, utf8, &var flat)
+    JsonValue.Array(items: if nested { move top } else { move flat })
+}
+
+func answer_members(p: &TcProgram, m: Int, parent: Int, container: String, screen: &LspScreen, uri: String,
+                    nested: Bool, utf8: Bool, flat: &var Vector<JsonValue>) -> Vector<JsonValue> {
+    var out = Vector<JsonValue>()
+    let info = p.res.module(m)
+    for d in info.decl_first..info.decl_first + info.decl_count {
+        let decl = p.res.decls[d]
+        if decl.parent != parent || decl.node < 0 || (p.sigs[d].flags & TC_FLAG_DERIVED_TWIN) != 0 {
+            continue
+        }
+        let extends = decl.kind == ResDeclKind.Extension
+        if extends && p.res.is_header_extension(decl.node, false) {
+            continue
+        }
+        let makes = decl.kind == ResDeclKind.Init || decl.kind == ResDeclKind.InitRequirement
+        let name = (if extends {
+            "extension {docs_type(&p, p.sigs[d].result, ANSWER_TYPE)}"
+        } else if makes {
+            "init"
+        } else {
+            p.name_text(decl.name)
+        })
+        let whole = p.res.nodes[if decl.outer >= 0 { decl.outer } else { decl.node }]
+        // An `init` and an extension have no name to stand on.
+        let unnamed = extends || makes || decl.leaf < 0
+        let site = p.res.nodes[if unnamed { decl.node } else { decl.leaf }]
+        let end = if unnamed { answer_first_word(&p.res.module_text(m), site.start, site.end) } else { site.end }
+        guard let selection = screen.range(site.start, end, utf8) else {
+            continue
+        }
+        guard let range = screen.range(whole.start, whole.end, utf8) else {
+            continue
+        }
+        var fields: Map<String, JsonValue> = {"name": JsonValue.Text(value: name),
+                                              "kind": JsonValue.Number(value: answer_symbol(decl.kind) as Int)}
+        let holds = (extends || decl.kind == ResDeclKind.Struct || decl.kind == ResDeclKind.Enum
+                     || decl.kind == ResDeclKind.Trait)
+        if nested {
+            fields["range"] = move range
+            fields["selectionRange"] = move selection
+            if holds {
+                let members = answer_members(&p, m, d, name, &screen, uri, nested, utf8, &var flat)
+                fields["children"] = JsonValue.Array(items: move members)
+            }
+            try! out.push(JsonValue.Object(fields: move fields))
+            continue
+        }
+        fields["location"] = JsonValue.Object(fields: {"uri": JsonValue.Text(value: uri), "range": move selection})
+        if not container.is_empty() {
+            fields["containerName"] = JsonValue.Text(value: container)
+        }
+        try! flat.push(JsonValue.Object(fields: move fields))
+        if holds {
+            let _ = answer_members(&p, m, d, name, &screen, uri, nested, utf8, &var flat)
+        }
+    }
+    move out
+}
+
+// The end of the word at byte `start` of `text`, before byte `end`.
+func answer_first_word(text: &String, start: Int, end: Int) -> Int {
+    var k = start
+    while k < end {
+        let b = text.byte_at(k) as Int
+        if not ((b >= 97 && b <= 122) || (b >= 65 && b <= 90) || b == 95) {
+            return k
+        }
+        k = k + 1
+    }
+    end
+}

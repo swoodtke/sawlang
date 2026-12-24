@@ -1,0 +1,363 @@
+// The language server's wire: messages framed as the Language Server Protocol
+// frames them, their JSON, `file:` names, and the two units a column is counted
+// in.
+
+import host.{driver_read_input, driver_write_output}
+import std.data.{Data}
+import std.json.{JsonValue}
+
+static LSP_NEWLINE: Int = 10
+static LSP_RETURN: Int = 13
+static LSP_COLON: Int = 58
+static LSP_ZERO: Int = 48
+static LSP_NINE: Int = 57
+static LSP_SLASH: Int = 47
+static LSP_PERCENT: Int = 37
+
+// The longest header block read before the framing counts as lost, and the
+// longest message.
+static LSP_HEADER_MAX: Int = 1 << 13
+static LSP_MESSAGE_MAX: Int = 1 << 28
+
+// The first byte of each length of a UTF-8 sequence past one.
+static LSP_CONTINUATION: Int = 0x80
+static LSP_TWO_BYTES: Int = 0xC0
+static LSP_FOUR_BYTES: Int = 0xF0
+
+// What reading the next message came to.
+public enum LspRead {
+    case Message(text: String),
+    // A whole message whose bytes are not UTF-8.
+    case NotText,
+    // The client closed its end.
+    case Ended,
+    // Where the next message starts is unknown, and why.
+    case Lost(why: String)
+}
+
+// Standard input as a run of messages: the bytes read and not yet taken are
+// `held` from `at` on.
+public struct LspInput: NoCopy {
+    held: Data
+    at: Int
+}
+
+public func lsp_input() -> LspInput {
+    LspInput(held: Data(), at: 0)
+}
+
+extension LspInput {
+    // Reads more bytes behind the ones held; false at the end of the input.
+    func more(&var self) -> Bool {
+        if self.at == self.held.len() {
+            self.held = Data()
+            self.at = 0
+        }
+        driver_read_input(&var self.held) > 0
+    }
+
+    // THE FRAMING: the next message, however its bytes are cut into reads. A
+    // header names its length, `Content-Length`, in a block of lines ended by an
+    // empty one; every other header is passed over. A block without a length, or
+    // one no reader could hold, leaves nowhere to look for the next message.
+    public func next(&var self) -> LspRead {
+        var length = -1
+        var line = StringBuilder()
+        var size = 0
+        while {
+            while self.at >= self.held.len() {
+                if not self.more() {
+                    if size > 0 {
+                        return LspRead.Lost(why: "the input ends inside a message's header")
+                    }
+                    return LspRead.Ended
+                }
+            }
+            let b = self.held[self.at] as Int
+            self.at = self.at + 1
+            size = size + 1
+            if size > LSP_HEADER_MAX {
+                return LspRead.Lost(why: "a message's header has no end")
+            }
+            if b == LSP_RETURN {
+                continue
+            }
+            if b != LSP_NEWLINE {
+                // A byte no header may hold cannot spoil the text it is put in.
+                try! line.append(Byte((if b < LSP_CONTINUATION { b } else { 63 }) as UInt8))
+                continue
+            }
+            let text = line.build()
+            line = StringBuilder()
+            if text.is_empty() {
+                break
+            }
+            if let found = lsp_content_length(text) {
+                length = found
+            }
+        }
+        if length < 0 || length > LSP_MESSAGE_MAX {
+            return LspRead.Lost(why: "a message's header has no `Content-Length` a message could have")
+        }
+        while self.held.len() - self.at < length {
+            if not self.more() {
+                return LspRead.Lost(why: "the input ends inside a message")
+            }
+        }
+        let from = self.at
+        self.at = from + length
+        match String.from_utf8(&self.held[from..from + length]) {
+            case Ok(text) -> LspRead.Message(text: text),
+            case Err(_) -> LspRead.NotText
+        }
+    }
+}
+
+// The length the header line `line` gives, -1 for one that is no number, or
+// None when it is another header.
+func lsp_content_length(line: String) -> Int? {
+    guard let colon = line.index_of(LSP_COLON as UInt8) else {
+        return None
+    }
+    let name = line.substring(0, colon).trim().to_lowercase()
+    if not name.equals("content-length") {
+        return None
+    }
+    let digits = line.substring(colon + 1, line.len()).trim()
+    var k = 0
+    while k < digits.len() {
+        let b = digits.byte_at(k) as Int
+        if b < LSP_ZERO || b > LSP_NINE {
+            return -1
+        }
+        k = k + 1
+    }
+    digits.to_int() ?? -1
+}
+
+// The messages going out, on the descriptor `to`, which only this writes.
+// `gone` says the client no longer reads.
+public struct LspOutput {
+    to: Int
+    gone: Bool
+}
+
+extension LspOutput {
+    func send(&var self, body: String) {
+        let head = "Content-Length: {body.len()}\r\n\r\n"
+        if not driver_write_output(self.to, head) || not driver_write_output(self.to, body) {
+            self.gone = true
+        }
+    }
+
+    // The answer `result` to the request `id`, JSON as it came.
+    public func answer(&var self, id: String, result: &JsonValue) {
+        let text = lsp_json(&result)
+        self.send("\{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{text}\}")
+    }
+
+    public func refuse(&var self, id: String, code: Int, why: String) {
+        let message = lsp_json(&JsonValue.Text(value: why))
+        self.send("\{\"jsonrpc\":\"2.0\",\"id\":{id},\"error\":\{\"code\":{code},\"message\":{message}\}\}")
+    }
+
+    public func notify(&var self, method: String, params: &JsonValue) {
+        let text = lsp_json(&params)
+        self.send("\{\"jsonrpc\":\"2.0\",\"method\":\"{method}\",\"params\":{text}\}")
+    }
+}
+
+// No value the server makes holds what JSON cannot spell or nests too deep.
+public func lsp_json(value: &JsonValue) -> String {
+    match value.to_json_string() {
+        case Ok(text) -> text,
+        case Err(e) -> panic("sawc lsp: a value it made is not JSON: {}", e)
+    }
+}
+
+// The member `key` of the object `value`, null when there is none.
+public func lsp_member(value: &JsonValue, key: String) -> JsonValue {
+    if let fields = value.as_object() {
+        if let found = fields.find(&key) {
+            return found.copy()
+        }
+    }
+    JsonValue.Null
+}
+
+// The value under `keys`, words between dots, each a member of the one before.
+public func lsp_at(value: &JsonValue, keys: String) -> JsonValue {
+    let names = try! keys.split(".")
+    var here = lsp_member(&value, names[0])
+    var k = 1
+    while k < names.len() {
+        here = lsp_member(&here, names[k])
+        k = k + 1
+    }
+    move here
+}
+
+public func lsp_text(value: &JsonValue, keys: String) -> String {
+    lsp_at(&value, keys).as_text() ?? ""
+}
+
+public func lsp_int(value: &JsonValue, keys: String) -> Int? {
+    lsp_at(&value, keys).as_int()
+}
+
+// Whether the array under `keys` holds the string `wanted`.
+public func lsp_lists(value: &JsonValue, keys: String, wanted: String) -> Bool {
+    let found = lsp_at(&value, keys)
+    if let items = found.as_array() {
+        for i in 0..items.len() {
+            if (items[i].as_text() ?? "").equals(wanted) {
+                return true
+            }
+        }
+    }
+    false
+}
+
+// The path a `file:` name gives, its percent escapes decoded, or None for
+// another scheme, another host or an escape that spells no text.
+public func lsp_path(uri: String) -> String? {
+    if not uri.starts_with("file://") {
+        return None
+    }
+    let rest = uri.substring(7, uri.len())
+    guard let slash = rest.index_of(LSP_SLASH as UInt8) else {
+        return None
+    }
+    let host = rest.substring(0, slash)
+    if not host.is_empty() && not host.equals("localhost") {
+        return None
+    }
+    var out = Data()
+    var k = slash
+    while k < rest.len() {
+        let b = rest.byte_at(k) as Int
+        if b == LSP_PERCENT {
+            guard let value = lsp_escape(rest, k) else {
+                return None
+            }
+            try! out.push(value as UInt8)
+            k = k + 3
+            continue
+        }
+        try! out.push(b as UInt8)
+        k = k + 1
+    }
+    match String.from_utf8(&out[..]) {
+        case Ok(text) -> text,
+        case Err(_) -> None
+    }
+}
+
+// The byte the escape `%XX` at `at` spells.
+func lsp_escape(text: String, at: Int) -> Int? {
+    if at + 3 > text.len() {
+        return None
+    }
+    guard let high = lsp_hex_digit(text.byte_at(at + 1) as Int) else {
+        return None
+    }
+    guard let low = lsp_hex_digit(text.byte_at(at + 2) as Int) else {
+        return None
+    }
+    high * 16 + low
+}
+
+func lsp_hex_digit(b: Int) -> Int? {
+    if b >= LSP_ZERO && b <= LSP_NINE {
+        return b - LSP_ZERO
+    }
+    if b >= 97 && b <= 102 {
+        return b - 87
+    }
+    if b >= 65 && b <= 70 {
+        return b - 55
+    }
+    None
+}
+
+// The `file:` name of the absolute path `path`: every byte but a letter, a
+// digit, a separator and `-._~` escaped.
+public func lsp_uri(path: String) -> String {
+    let hex = "0123456789ABCDEF"
+    var out = StringBuilder()
+    try! out.append("file://")
+    var run = 0
+    var k = 0
+    while k < path.len() {
+        let b = path.byte_at(k) as Int
+        let letter = (b >= 97 && b <= 122) || (b >= 65 && b <= 90)
+        let plain = (letter || (b >= LSP_ZERO && b <= LSP_NINE) || b == LSP_SLASH || b == 45 || b == 46 || b == 95
+                     || b == 126)
+        if not plain {
+            // A cut may not fall inside a character, not even an empty one.
+            if run < k {
+                try! out.append(path.substring(run, k))
+            }
+            try! out.append("%")
+            try! out.append(hex.substring(b / 16, b / 16 + 1))
+            try! out.append(hex.substring(b % 16, b % 16 + 1))
+            run = k + 1
+        }
+        k = k + 1
+    }
+    if run < path.len() {
+        try! out.append(path.substring(run, path.len()))
+    }
+    out.build()
+}
+
+// The bytes the sequence that starts with byte `b` takes, one for a byte that
+// starts none.
+func lsp_sequence(b: Int) -> Int {
+    if b < LSP_TWO_BYTES {
+        return 1
+    }
+    if b < 0xE0 {
+        return 2
+    }
+    if b < LSP_FOUR_BYTES { 3 } else { 4 }
+}
+
+// THE COLUMN UNITS: how far byte `end` of `text` lies past byte `start` of the
+// same line, as the client counts: in bytes, or in UTF-16 units, where a
+// character of four bytes is two.
+// ENTRY POINTS:
+//     place
+public func lsp_column(text: &String, start: Int, end: Int, utf8: Bool) -> Int {
+    if utf8 {
+        return end - start
+    }
+    var units = 0
+    var k = start
+    while k < end {
+        let size = lsp_sequence(text.byte_at(k) as Int)
+        units = units + if size == 4 { 2 } else { 1 }
+        k = k + size
+    }
+    units
+}
+
+// The byte `column` units past byte `start` of `text`, on the line that ends at
+// byte `end`: the line's end for a column past it, and a character's first byte
+// for a column inside one.
+// ENTRY POINTS:
+//     offset
+public func lsp_byte(text: &String, start: Int, end: Int, column: Int, utf8: Bool) -> Int {
+    var units = 0
+    var k = start
+    while k < end {
+        let size = lsp_sequence(text.byte_at(k) as Int)
+        let width = if utf8 { size } else if size == 4 { 2 } else { 1 }
+        if units + width > column {
+            return k
+        }
+        units = units + width
+        k = k + size
+    }
+    end
+}

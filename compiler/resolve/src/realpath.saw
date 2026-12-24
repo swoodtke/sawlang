@@ -20,7 +20,7 @@ static RES_FNV_MASK: Int = 4_294_967_295
 // is answered with its own spelling, which the read that follows refuses.
 // ENTRY POINTS:
 //     ResProgram.real_path
-//     res_layer_plan
+//     res_view_plan
 //     res_stored_case
 public struct ResRealMemo {
     cwd: String

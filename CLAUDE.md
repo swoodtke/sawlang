@@ -93,6 +93,8 @@ bin/sawc FILE.saw [-o OUT]             # `sawc build`, the word left out; -O0 by
 bin/sawc lint FILE...                  # exits 1 on a finding, 3 when a file does not typecheck;
                                        # `lint --categories` lists them, `-W`/`-Wno-NAME` pick them
 bin/sawc fix [--check] FILE...         # the fix-its of what `lint` reports
+bin/sawc lsp                           # the language server, for an editor (editor/nvim/README.md);
+                                       # it runs the Stage 2 that is there and never rebuilds it
 bin/sawc lex|parse|resolve|typecheck|mir|eval|borrowck|drops|mono|coro ...   # one stage, --dump or --check
 bin/sawc runtime ... ; bin/sawc tools [--target TRIPLE]   # the runtime objects; the clang, ld.lld, ... recorded
 bin/sawc --help                        # every form and flag, --optimize-functions and the --link-* set included
@@ -268,7 +270,9 @@ JSON, which `tools/sawdoc.py html|page|pdf` renders.
   tools), `fuzz` (`compiler/tests/fuzz/`: random programs held to their
   generators' judges, written from the spec, at a fresh seed the summary line
   names; run.py's `fuzz` step runs a few at fixed seeds on
-  every patch, and a failure prints the command that repeats it), then the slow two: `gmgate` (the ownership and
+  every patch, and a failure prints the command that repeats it), `nvim`
+  (`compiler/tests/lsp/nvim_lane.py`: the language server in a headless Neovim
+  with its own directories; skips where there is no `nvim`), then the slow two: `gmgate` (the ownership and
   concurrency oracles, built by sawc, under Guard Malloc, after a self-test
   that a dropped retain still faults; SL-697) and `linux` (the run
   lane in the Linux VM, both arches; see "Linux"). `bench`, a benchmark report

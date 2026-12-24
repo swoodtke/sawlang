@@ -1,0 +1,30 @@
+# A file that never parsed has no answers until it does; the others have theirs.
+=== main.saw
+import /*import*/shapes
+import sizes
+
+func main() {
+    print(shapes./*u_area*/area() + sizes./*u_size*/size())
+}
+=== shapes.saw
+public func /*area*/area/*open*/( -> Int { 1 }
+=== sizes.saw
+public func /*size*/size() -> Int { 1 }
+=== steps
+open main.saw
+errors main.saw
+  | import import.unavailable `shapes` could not be read or parsed
+  | u_area import.unknown-symbol area
+errors shapes.saw
+  | open syntax.lex.unclosed-bracket never closed
+definition main.saw:u_size -> sizes.saw:size
+definition main.saw:u_area -> nothing
+open shapes.saw
+definition shapes.saw:area -> nothing
+outline shapes.saw
+edit shapes.saw:area "area( ->" "/*mended*/area() ->"
+save shapes.saw
+errors shapes.saw
+# The save has the file that imports it checked again too.
+errors main.saw
+definition main.saw:u_area -> shapes.saw:mended

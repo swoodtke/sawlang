@@ -1,0 +1,431 @@
+// What a name of a checked program means, by its position: the one question
+// every feature of the language server asks.
+
+import checkroot.{driver_file_exists}
+import host.{driver_path}
+import sawparse.grammar.{Alt}
+import sawparse.tree.{NodeShape}
+// For the extension writing `first_leaf` and its siblings.
+import sawresolve.collect.{res_is_top_level}
+// For the extension writing `overload_decls`.
+import sawresolve.imports.{res_decl_binding}
+import sawresolve.model.{ResBindKind, ResBinding, ResDeclKind}
+import sawresolve.verify.{res_is_declared_name}
+import sawtypecheck.model.{TcCall}
+import sawtypecheck.program.{TcProgram}
+// For the extension writing `field_named`.
+import sawtypecheck.typeops.{TcClient}
+import sawtypecheck.types.{TcKind}
+
+// How far a name's own node, its member and its call lie apart in the tree.
+static TARGET_HOPS: Int = 4
+
+// What a name means: at most one of a declaration of the program, the leaf or
+// the node that declares a local, a parameter or a type parameter, a module of
+// the program, and a file the program reads no module from. The others are -1
+// and "".
+public struct LspTarget {
+    decl: Int
+    node: Int
+    module: Int
+    file: String
+}
+
+extension LspTarget {
+    static func none() -> LspTarget { LspTarget(decl: -1, node: -1, module: -1, file: "") }
+    static func of_decl(d: Int) -> LspTarget { LspTarget(decl: d, node: -1, module: -1, file: "") }
+    static func of_node(node: Int) -> LspTarget { LspTarget(decl: -1, node: node, module: -1, file: "") }
+    static func of_module(m: Int) -> LspTarget { LspTarget(decl: -1, node: -1, module: m, file: "") }
+
+    public func found(&self) -> Bool {
+        self.decl >= 0 || self.node >= 0 || self.module >= 0 || not self.file.is_empty()
+    }
+}
+
+// The word of module `m` that holds byte `at`, or, when none does, the one that
+// ends there, where a cursor stands behind it; -1 for neither.
+public func lsp_leaf(p: &TcProgram, m: Int, at: Int) -> Int {
+    let info = p.res.module(m)
+    var behind = -1
+    for k in info.node_base..info.node_base + info.node_count {
+        let n = p.res.nodes[k]
+        if n.shape == NodeShape.Token && n.start <= at && n.end >= at {
+            if at < n.end {
+                return k
+            }
+            if behind < 0 {
+                behind = k
+            }
+        }
+    }
+    behind
+}
+
+// THE USE-TO-DEFINITION FUNNEL: what the name at leaf `leaf` of module `m`
+// means. Its matrix, a fixture per row (compiler/tests/lsp/sessions/matrix):
+//
+//   the name is                             the answer
+//   a local, a parameter, a type parameter  the leaf in resolve's binding
+//   a type, a static, a trait, an alias, a  the declaration in the binding
+//   case, `Self`, `T.Item`
+//   a function, one of several overloads    the call record's target
+//   a function used as a value              the record at its own node, else its
+//                                           first candidate
+//   a method, a static method               the call record's target
+//   `Type(...)`                             the `init` it calls when one is
+//                                           written, else the type
+//   a field, plain or after `?.`            the field of the base's type, past
+//                                           `&` and the Optional
+//   a case in a pattern or after a bare `.` the call record at the pattern
+//   an import's last word, a qualifier      the module
+//   an import's earlier word                the module of that name, and for
+//                                           the first word the package's root
+//   an argument's label                     the parameter, payload or field
+//   the name a declaration declares, a      itself
+//   type parameter's included
+//   a type a specialized extension names    its declaration
+//   a slice's method                        the function of std it calls; one
+//                                           no declaration writes, as `len` or
+//                                           an integer's `max`, has no answer
+//
+// ENTRY POINTS:
+//     question
+//     lsp_coverage
+public func lsp_target(p: &TcProgram, m: Int, leaf: Int) -> LspTarget {
+    let around = p.res.node_around(leaf)
+    let b = p.binding_at(leaf)
+    match b.kind {
+        case Local -> { return LspTarget.of_node(b.node) },
+        case TypeParam -> { return LspTarget.of_node(b.node) },
+        case Module -> { return LspTarget.of_module(b.module) },
+        case Case -> { return LspTarget.of_decl(b.decl) },
+        case SelfType -> { return LspTarget.of_decl(b.decl) },
+        case Projection -> { return LspTarget.of_decl(b.decl) },
+        case Decl -> {
+            let called = target_call(&p, m, leaf, around)
+            let makes = called >= 0 && p.res.decls[called].kind == ResDeclKind.Init
+            return LspTarget.of_decl(if makes { called } else { b.decl })
+        },
+        case _ -> {}
+    }
+    if around < 0 {
+        return LspTarget.none()
+    }
+    if let named = target_label(&p, m, leaf, around) {
+        return named
+    }
+    if p.has_alt(around, Alt.Type_Path) {
+        return target_import_word(&p, m, leaf, around)
+    }
+    let called = target_call(&p, m, leaf, around)
+    if called >= 0 {
+        return LspTarget.of_decl(called)
+    }
+    let field = target_field(&p, m, leaf, around)
+    if field >= 0 {
+        return LspTarget.of_decl(field)
+    }
+    let candidate = target_candidate(&p, m, &b)
+    if candidate >= 0 {
+        return LspTarget.of_decl(candidate)
+    }
+    target_own(&p, m, leaf, around)
+}
+
+// The first function the overload set `b` holds for module `m`, or -1: what a
+// name stands for where no call picks one, as in an import.
+func target_candidate(p: &TcProgram, m: Int, b: &ResBinding) -> Int {
+    var sources = Vector<Int>()
+    if b.kind == ResBindKind.Overload {
+        try! sources.push(b.module)
+    } else if b.kind == ResBindKind.Overloads && b.decl >= 0 {
+        for k in 0..p.res.merges[b.decl] {
+            try! sources.push(p.res.merges[b.decl + 1 + k])
+        }
+    }
+    for source in sources {
+        let functions = p.res.overload_decls(source, b.name, m, true)
+        for k in 0..functions.len() {
+            if not p.is_pair_twin(functions[k]) {
+                return functions[k]
+            }
+        }
+    }
+    -1
+}
+
+// Whether the call `c` answers for the name `text`: what it calls has that
+// name, or is an `init`, which is written as its type's. A subscript's `[]` and
+// a loop's `next` are found at the nodes around a name and are not what it
+// means.
+func target_named(p: &TcProgram, c: &TcCall, text: &String) -> Bool {
+    let d = p.res.decls[c.target]
+    if d.kind == ResDeclKind.Init || (d.name >= 0 && p.name_text(d.name).equals(text)) {
+        return true
+    }
+    // A slice's methods are functions of std under names of their own.
+    c.spelling >= 0 && p.name_text(c.spelling).equals(text)
+}
+
+// The declaration that the call or the pattern whose callee leaf `leaf` names
+// resolved to, looked for from node `from` outwards, or -1.
+func target_call(p: &TcProgram, m: Int, leaf: Int, from: Int) -> Int {
+    let end = p.res.nodes[leaf].end
+    var at = from
+    for _ in 0..TARGET_HOPS {
+        if at < 0 {
+            return -1
+        }
+        if p.call_at[at] >= 0 {
+            let call = p.calls[p.call_at[at]]
+            let callee = if p.res.child_count(at) > 0 { p.res.child(at, 0) } else { at }
+            let names = (p.res.nodes[callee].end == end || p.res.first_leaf(at) == leaf
+                         || p.res.last_leaf_of(callee) == leaf)
+            if names && call.target >= 0 && target_named(&p, &call, &p.text(m, leaf)) {
+                return call.target
+            }
+            return -1
+        }
+        at = p.res.node_around(at)
+    }
+    -1
+}
+
+// The nominal declaration of type `t`, past references and, with `chained`, one
+// Optional, or -1.
+func target_nominal(p: &TcProgram, t: Int, chained: Bool) -> Int {
+    var at = t
+    while at >= 0 && p.types.ty(at).kind == TcKind.Ref {
+        at = p.types.ty(at).b
+    }
+    if at < 0 {
+        return -1
+    }
+    let d = p.nominal_decl(at)
+    if chained && d >= 0 && d == p.known.optional {
+        return target_nominal(&p, p.types.arg(at, 0), false)
+    }
+    d
+}
+
+// The member leaf `leaf` selects on a value, by the member table of the value's
+// type, or -1: a field, and a method of a call that did not resolve.
+func target_field(p: &TcProgram, m: Int, leaf: Int, from: Int) -> Int {
+    var at = from
+    for _ in 0..TARGET_HOPS {
+        if at < 0 {
+            return -1
+        }
+        let chained = p.has_alt(at, Alt.Expr_OptionalMember)
+        if (chained || p.has_alt(at, Alt.Expr_Member)) && p.res.last_leaf_of(at) == leaf {
+            let base = p.res.first_node_child(at)
+            if base < 0 {
+                return -1
+            }
+            return target_member(&p, target_nominal(&p, p.expr_types[base], chained), &p.text(m, leaf))
+        }
+        at = p.res.node_around(at)
+    }
+    -1
+}
+
+// The first member of nominal `owner` named `name`, or -1.
+func target_member(p: &TcProgram, owner: Int, name: &String) -> Int {
+    if owner < 0 || p.member_first[owner] < 0 {
+        return -1
+    }
+    let first = p.member_first[owner]
+    for k in first..first + p.member_count[owner] {
+        let member = p.members[k]
+        if member.name >= 0 && p.name_text(member.name).equals(name) {
+            return member.decl
+        }
+    }
+    -1
+}
+
+// What the label `leaf` of an argument names: a parameter of what is called, a
+// payload field of a case, or a field of the struct built memberwise. None when
+// the leaf is no label, and no target for a call no declaration answers.
+func target_label(p: &TcProgram, m: Int, leaf: Int, around: Int) -> LspTarget? {
+    if not p.has_alt(around, Alt.Expr_Argument_Labelled) || p.res.first_leaf(around) != leaf {
+        return None
+    }
+    var at = p.res.node_around(around)
+    for _ in 0..TARGET_HOPS {
+        if at < 0 || p.call_at[at] >= 0 {
+            break
+        }
+        at = p.res.node_around(at)
+    }
+    if at < 0 || p.call_at[at] < 0 {
+        return LspTarget.none()
+    }
+    let call = p.calls[p.call_at[at]]
+    let name = p.text(m, leaf)
+    // The memberwise construction's record names the struct, or nothing.
+    let builds = call.target < 0 || p.is_struct_decl(call.target)
+    if builds {
+        let owner = if call.target >= 0 { call.target } else { target_nominal(&p, p.expr_types[at], false) }
+        let field = if owner >= 0 && p.is_struct_decl(owner) { p.field_named(owner, p.res.names.find(name)) } else { -1 }
+        return if field >= 0 { LspTarget.of_decl(field) } else { LspTarget.none() }
+    }
+    let s = p.sigs[call.target]
+    for k in s.param_first..s.param_first + s.param_count {
+        if p.params[k].leaf >= 0 && p.name_text(p.params[k].name).equals(name) {
+            return LspTarget.of_node(p.params[k].leaf)
+        }
+    }
+    LspTarget.none()
+}
+
+// What a word of an import path names before its last, which resolve binds: the
+// module the words up to it spell, or, for the first, the file its package
+// starts from.
+func target_import_word(p: &TcProgram, m: Int, leaf: Int, path: Int) -> LspTarget {
+    var spelled = StringBuilder()
+    var words = 0
+    for k in 0..p.res.child_count(path) {
+        let word = p.res.child(path, k)
+        if words > 0 {
+            try! spelled.append(".")
+        }
+        try! spelled.append(p.text(m, word))
+        words = words + 1
+        if word == leaf {
+            break
+        }
+    }
+    let name = spelled.build()
+    let module = p.module_named(name)
+    if module >= 0 {
+        return LspTarget.of_module(module)
+    }
+    if words > 1 {
+        return LspTarget.none()
+    }
+    if name.equals("std") {
+        return LspTarget.of_module(p.res.std_prelude)
+    }
+    for k in 0..p.res.packages.len() {
+        let package = p.res.packages[k]
+        if p.name_text(package.name).equals(name) {
+            let starts: Vector<String> = ["lib", "main"]
+            for start in starts {
+                let file = driver_path(p.name_text(package.real), start, ".saw")
+                if driver_file_exists(file) {
+                    let loaded = lsp_module(&p, &file)
+                    return if loaded >= 0 {
+                        LspTarget.of_module(loaded)
+                    } else {
+                        LspTarget(decl: -1, node: -1, module: -1, file: file)
+                    }
+                }
+            }
+        }
+    }
+    LspTarget.none()
+}
+
+// What `sawc lsp --coverage` prints of module `m`, read from the file `path`: a
+// line for each name without a target, one for each whose target has another
+// name and is no `init`, then the count of names and of those with a target. A
+// word of the grammar that is a leaf of the tree, as `else` or an effect, is no
+// name.
+// ENTRY POINTS:
+//     driver_lsp_coverage
+public func lsp_coverage(out: &var StringBuilder, p: &TcProgram, m: Int, path: String) {
+    let info = p.res.module(m)
+    let words = try! "else as in guard private unsafe sync borrows consumes blocking escaping sendable safe synthesize shared lint allow export section align weak inline always never not and or self true false".split(" ")
+    var names = 0
+    var found = 0
+    for k in info.node_base..info.node_base + info.node_count {
+        let n = p.res.nodes[k]
+        if n.shape != NodeShape.Token || n.end == n.start {
+            continue
+        }
+        let text = p.text(m, k)
+        if not res_is_declared_name(&text) {
+            continue
+        }
+        let target = lsp_target(&p, m, k)
+        if not target.found() {
+            if words.contains(&text) {
+                continue
+            }
+            try! out.append("MISS\t{text}\t{p.res.position_text(m, n.start)}\n")
+        } else {
+            found = found + 1
+            if target.decl >= 0 && p.res.decls[target.decl].kind != ResDeclKind.Init {
+                let name = p.name_text(p.res.decls[target.decl].name)
+                if not name.equals(text) {
+                    try! out.append("OTHER\t{text}\t{name}\t{p.res.position_text(m, n.start)}\n")
+                }
+            }
+        }
+        names = names + 1
+    }
+    try! out.append("COVERAGE\t{path}\t{names}\t{found}\n")
+}
+
+// The module read from the file whose real path is `real`, or -1.
+public func lsp_module(p: &TcProgram, real: &String) -> Int {
+    for m in 0..p.res.module_count() {
+        if p.name_text(p.res.module(m).real).equals(real) {
+            return m
+        }
+    }
+    -1
+}
+
+// The target of a name that is no use of another: the one its declaration
+// declares, or the type a specialized extension stands for.
+func target_own(p: &TcProgram, m: Int, leaf: Int, around: Int) -> LspTarget {
+    let info = p.res.module(m)
+    for d in info.decl_first..info.decl_first + info.decl_count {
+        if p.res.decls[d].leaf == leaf {
+            return LspTarget.of_decl(d)
+        }
+    }
+    if p.has_alt(around, Alt.Generic_Param_Type) {
+        let specialized = target_specialized(&p, m, leaf, around)
+        return if specialized >= 0 { LspTarget.of_decl(specialized) } else { LspTarget.of_node(leaf) }
+    }
+    if p.param_owner(leaf) >= 0 || p.local_types[leaf] >= 0 {
+        return LspTarget.of_node(leaf)
+    }
+    if lsp_declares_parameter(&p, around) && p.res.first_leaf(around) == leaf {
+        return LspTarget.of_node(leaf)
+    }
+    LspTarget.none()
+}
+
+// Whether node `n` declares a parameter or a payload field by its first word.
+public func lsp_declares_parameter(p: &TcProgram, n: Int) -> Bool {
+    (p.has_alt(n, Alt.Decl_Param_Plain) || p.has_alt(n, Alt.Decl_Param_Default) || p.has_alt(n, Alt.Decl_ExternParam)
+     || p.has_alt(n, Alt.Decl_PayloadField))
+}
+
+// The type the parameter node `param` names in the head of a specialized
+// extension, `String` in `extension Vector<String>`, or -1.
+func target_specialized(p: &TcProgram, m: Int, leaf: Int, param: Int) -> Int {
+    let info = p.res.module(m)
+    let head = p.res.node_around(param)
+    for d in info.decl_first..info.decl_first + info.decl_count {
+        if p.res.decls[d].node != head || p.res.decls[d].kind != ResDeclKind.Extension {
+            continue
+        }
+        let target = p.sigs[d].result
+        if target < 0 {
+            return -1
+        }
+        for k in 0..p.types.ty(target).count {
+            let named = target_nominal(&p, p.types.arg(target, k), false)
+            if named >= 0 && p.name_text(p.res.decls[named].name).equals(p.text(m, leaf)) {
+                return named
+            }
+        }
+        return -1
+    }
+    -1
+}

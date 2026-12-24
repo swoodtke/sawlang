@@ -741,6 +741,7 @@ extension ResProgram {
     // ENTRY POINTS:
     //     lookup_outside
     //     free_candidates (typecheck)
+    //     target_candidate (the driver)
     public func overload_decls(&self, m: Int, name: Int, viewer: Int, in_test: Bool) -> Vector<Int> {
         var newest = Vector<Int>()
         var at = self.top.first(m, name)

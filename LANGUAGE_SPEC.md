@@ -18370,8 +18370,8 @@ reports `while-true` and nothing else of `style`.
 
 ### Project descriptions (`saw-project.json`)
 
-`sawc lint` and `sawc fix` need to know which packages a file imports from.
-`--module-path` says so on the command line. A command with no `--module-path`
+`sawc lint`, `sawc fix` and the language server, `sawc lsp`, need to know which
+packages a file imports from. `--module-path` says so on the command line. A command with no `--module-path`
 reads it from the description of the project each file belongs to, and so may
 name files of several projects. The other `sawc` commands read no description.
 
@@ -18452,6 +18452,12 @@ that is not there, a lint name `sawc` does not know, a Blade that fails and a
 $ sawc lint src/main.saw
 sawc lint: /work/kernel/saw-project.json: the root of the package `hal`, hal/arm64, is no directory: there is none at /work/kernel/hal/arm64
 ```
+
+`sawc lsp` takes no flags of a check, so the description decides alone. It reads
+one again when the file, the `Saw.lock` beside a `Saw.toml` or the manifest of a
+package it names has changed and an open file is saved. Where a command stops, it
+shows the error in the editor and checks the project's files alone until the
+description reads.
 
 `blade project --json` fetches nothing and writes nothing. It names the package
 itself when it has a `src/`, each dependency on disk, one target per `[sos]`

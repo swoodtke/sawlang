@@ -3,6 +3,8 @@
 // the layers before it and its own sources alone, which is what lets a later
 // build start from it (SL-955 unit 4).
 
+import sawresolve.given.{ResGiven, res_given}
+
 // What a layer loads: std (the builtin module, std's modules and the target's
 // builtins modules); a package (one `--module-path` package's modules, the
 // ones the import scan found the program reaching, in module-name order); or
@@ -136,7 +138,9 @@ public func front_layers() -> Vector<FrontLayer> {
 // builtins modules the target takes (`target_builtins_modules`). Std's layer
 // reads only the builtins modules; a package's adds its mapping and loads
 // `files`, each the module named alike in `modules`, of package `package`;
-// the program's adds its mappings and loads the entry.
+// the program's adds its mappings and loads the entry, then `files`, modules of
+// the entry's own package that nothing the entry reaches need import, which only
+// a view of a whole package lists (`res_view_plan`). `given` is any layer's.
 public struct FrontInputs {
     path: String
     names: Vector<String>
@@ -145,6 +149,7 @@ public struct FrontInputs {
     package: String
     files: Vector<String>
     modules: Vector<String>
+    given: ResGiven
 }
 
 extension FrontInputs: NoCopy {}
@@ -152,18 +157,18 @@ extension FrontInputs: NoCopy {}
 public func front_inputs(path: String, names: &Vector<String>, dirs: &Vector<String>,
                          builtins: Vector<String>) -> FrontInputs {
     FrontInputs(path: path, names: names.copy(), dirs: dirs.copy(), builtins: move builtins, package: "",
-                files: Vector<String>(), modules: Vector<String>())
+                files: Vector<String>(), modules: Vector<String>(), given: res_given())
 }
 
 // A package layer's inputs: mapping `name` to `dir`, then its modules.
-public func front_package_inputs(name: String, dir: String, files: &Vector<String>,
-                                 modules: &Vector<String>) -> FrontInputs {
+public func front_package_inputs(name: String, dir: String, files: &Vector<String>, modules: &Vector<String>,
+                                 given: &ResGiven) -> FrontInputs {
     var names = Vector<String>()
     try! names.push(name)
     var dirs = Vector<String>()
     try! dirs.push(dir)
     FrontInputs(path: "", names: move names, dirs: move dirs, builtins: Vector<String>(), package: name,
-                files: files.copy(), modules: modules.copy())
+                files: files.copy(), modules: modules.copy(), given: given.copy())
 }
 
 // One layer after std's to run: its kind, its name for `--time-stages` and
@@ -180,8 +185,16 @@ extension FrontStep: NoCopy {}
 // the last step of every plan, and the only one after std's when the import
 // scan falls back.
 public func front_program_step(path: String, names: &Vector<String>, dirs: &Vector<String>) -> FrontStep {
-    FrontStep(kind: FrontLayerKind.Program, name: "program", inputs: front_inputs(path, &names, &dirs,
-                                                                                  Vector<String>()))
+    front_view_step(path, &names, &dirs, &Vector<String>(), &Vector<String>(), "", &res_given())
+}
+
+// `front_program_step` with `files`, each the module named alike in `modules`,
+// of the entry's package `package`, and the texts `given` in place of files.
+public func front_view_step(path: String, names: &Vector<String>, dirs: &Vector<String>, files: &Vector<String>,
+                            modules: &Vector<String>, package: String, given: &ResGiven) -> FrontStep {
+    let inputs = FrontInputs(path: path, names: names.copy(), dirs: dirs.copy(), builtins: Vector<String>(),
+                             package: package, files: files.copy(), modules: modules.copy(), given: given.copy())
+    FrontStep(kind: FrontLayerKind.Program, name: "program", inputs: move inputs)
 }
 
 // The front-end image writes these types (sawmono.frontimage). They are

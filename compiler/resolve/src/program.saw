@@ -5,6 +5,7 @@
 import sawparse.grammar.{Alt}
 import sawparse.source.{Position}
 import sawparse.tree.{AstNode, AstTree, is_leaf_shape}
+import sawresolve.given.{ResGiven, res_given}
 import sawresolve.kinds.{res_is_type_alt}
 import sawresolve.model.{ResBinding, ResBindKind, ResCall, ResConformance, ResDecl, ResDeclKind, ResDiag, ResExport, ResHeader, ResImport, ResLocal, ResModule, ResName, ResPending, ResQualifierShadow, ResSymbol, ResTwin}
 import sawresolve.names.{ResIndex, ResNames}
@@ -89,6 +90,8 @@ public struct ResProgram {
     real_memo: ResRealMemo  // front: process-local
     // What the refusals made so far say about the next: this process's alone.
     refusals: ResRefusalLog  // front: process-local
+    // The texts read in place of files while a layer loads.
+    given: ResGiven  // front: process-local
     // The refusals of `--module-path` mappings that overlap another, reported
     // at the entry once it is loaded.
     mapping_refusals: Vector<String>
@@ -158,7 +161,7 @@ public func res_program(std_root: String) -> ResProgram {
                        surface: ResIndex(), bare: ResIndex(),
                        qualifiers: ResIndex(), prelude: ResIndex(), by_name: ResIndex(),
                        by_file: ResIndex(), std_dir_real: "", real_memo: res_real_memo(),
-                       refusals: res_refusal_log(),
+                       refusals: res_refusal_log(), given: res_given(),
                        mapping_refusals: Vector<String>(),
                        param_nodes: ResIndex(),
                        record_of: Vector<Int>(), twins: Vector<ResTwin>(), headers: Vector<ResHeader>(),

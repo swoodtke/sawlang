@@ -3,21 +3,22 @@
 // its roots; and the record `sawc mono` prints for it.
 
 import sawborrowck.program.{borrowck_program}
-import sawdrops.api.{drops_append_elaboration, drops_append_front, drops_has_invariant, drops_layer_elaborate,
-                         drops_layer_front}
+import sawdrops.api.{drops_append_elaboration, drops_append_front, drops_has_invariant, drops_layer_checked,
+                     drops_layer_elaborate}
 import sawdrops.program.{DropsProgram, drops_program}
 import saweval.check
 import saweval.program.{EvalEnd, EvalProgram, eval_program}
 import saweval.interp.{eval_step_budget}
 import sawlex.stagetime.{StageTime, stagetime_begin, stagetime_end}
-import sawmir.api.{mir_append_diag, mir_append_invariants, mir_empty_front, mir_status}
+import sawmir.api.{mir_append_diag, mir_append_invariants, mir_empty_front, mir_lower_layer, mir_run_layer,
+                   mir_status}
 import sawparse.report.{Report}
 import sawresolve.layer.{FrontInputs, FrontLayer, FrontLayerKind, FrontStep, front_inputs, front_layer}
 import sawmono.dump.{mono_dump_layouts}
 import sawmono.frontimage.{FrontCut}
 import sawmono.program.{MonoItemKind, MonoProgram, mono_program}
 import sawmono.worklist.{mono_rules}
-import sawasserts.layout.{asserts_inputs, asserts_verdict}
+import sawasserts.layout.{asserts_inputs, asserts_run_layer, asserts_verdict}
 import sawtarget.layout.{Target}
 import sawtypecheck.arith.{TcFault}
 import sawtypecheck.bodies.{tc_check_bodies}
@@ -112,8 +113,9 @@ public func mono_front_std(std_root: String, target: TcTarget, inputs: &FrontInp
     var verified = StringBuilder()
     var elaborated = StringBuilder()
     var layer = front_layer(FrontLayerKind.Std)
-    let blocked = mono_layer(&var p, &var ev, &var layer, &inputs, &var checked, &var verified, &var elaborated,
-                             false, verify_values: true)
+    mir_run_layer(&var p.bc.mir, &var layer, &inputs)
+    let blocked = mono_layer(&var p, &var ev, &layer, &var checked, &var verified, &var elaborated, false,
+                             verify_values: true)
     var layers = Vector<FrontLayer>()
     try! layers.push(layer)
     FrontCut(drops: move p, eval: move ev, layers: move layers, checked: checked.build(), verified: verified.build(),
@@ -141,15 +143,29 @@ public func mono_front_layer(front: &var FrontCut, step: &FrontStep, no_hidden_a
 
 func mono_front_inputs(front: &var FrontCut, kind: FrontLayerKind, inputs: &FrontInputs, no_hidden_alloc: Bool) {
     front.drops.bc.mir.tc.no_hidden_alloc = no_hidden_alloc
+    var layer = front_layer(kind)
+    asserts_run_layer(&var front.drops.bc.mir.tc, &var layer, &inputs)
+    mono_front_typed(&var front, layer)
+}
+
+// The rest of `mono_front_layer` for `typed`, a layer typechecked on `front`
+// (`asserts_step_layer`): lowered, borrow checked, evaluated and elaborated. The
+// two halves leave the state the whole does, so a caller may read what typecheck
+// found before the rest runs.
+// ENTRY POINTS:
+//     mono_front_inputs
+//     driver_session_borrows
+public func mono_front_typed(front: &var FrontCut, typed: FrontLayer) {
+    var layer = typed
     var checked = StringBuilder()
     try! checked.append(front.checked)
     var verified = StringBuilder()
     try! verified.append(front.verified)
     var elaborated = StringBuilder()
     try! elaborated.append(front.elaborated)
-    var layer = front_layer(kind)
-    let blocked = mono_layer(&var front.drops, &var front.eval, &var layer, &inputs, &var checked, &var verified,
-                             &var elaborated, front.blocked)
+    mir_lower_layer(&var front.drops.bc.mir, &var layer)
+    let blocked = mono_layer(&var front.drops, &var front.eval, &layer, &var checked, &var verified, &var elaborated,
+                             front.blocked)
     try! front.layers.push(layer)
     front.checked = checked.build()
     front.verified = verified.build()
@@ -157,17 +173,17 @@ func mono_front_inputs(front: &var FrontCut, kind: FrontLayerKind, inputs: &Fron
     front.blocked = blocked
 }
 
-// One layer through every stage before mono: lowered, checked and borrow
+// One layer, lowered, through every stage before mono: verified and borrow
 // checked, its constants evaluated, then elaborated unless a layer so far is
 // blocked. With `verify_values`, the evaluator's verifier then checks the
 // layer's values, its lines appended to `checked`: std's layer is verified so
 // in full once, when its cut is made, which is what lets a cut read from an
 // image skip every verifier. Returns whether the program is blocked after it.
-func mono_layer(p: &var DropsProgram, ev: &var EvalProgram, layer: &var FrontLayer, inputs: &FrontInputs,
-                checked: &var StringBuilder, verified: &var StringBuilder, elaborated: &var StringBuilder,
-                blocked_before: Bool, verify_values: Bool = false) -> Bool {
+func mono_layer(p: &var DropsProgram, ev: &var EvalProgram, layer: &FrontLayer, checked: &var StringBuilder,
+                verified: &var StringBuilder, elaborated: &var StringBuilder, blocked_before: Bool,
+                verify_values: Bool = false) -> Bool {
     var blocked = blocked_before
-    if drops_layer_front(&var p, &var layer, &inputs, &var checked, &var verified) {
+    if drops_layer_checked(&var p, &layer, &var checked, &var verified) {
         blocked = true
     }
     // The constants are evaluated over the layer as lowered, before drop

@@ -13,7 +13,8 @@ import sawmono.frontparts.{FrontPart, FrontSnap, front_part_apply, front_part_le
                            front_part_make, front_part_rewind, front_part_shrunk, front_part_snapshot}
 import sawresolve.layer.{FrontLayerKind}
 import sawresolve.loader.{res_mapping}
-import sawresolve.scan.{ResLayerPlan, ResPlannedLayer, res_layer_plan}
+import sawresolve.given.{ResGiven}
+import sawresolve.scan.{ResLayerPlan, ResPlannedLayer, res_layer_plan, res_view_plan}
 import sawtypecheck.program.{TcTarget}
 import sha256.{Sha256}
 import std.data.{Data}
@@ -66,6 +67,11 @@ public struct DriverFront {
     image: Data
     verify: Bool
     stores: Vector<Thread<Int>>
+    // The running binary's digest, which every key covers, or "" to read the
+    // file the binary was started from when the first key is made. A process
+    // that outlives a rebuild gives the one it read at its start: the file is
+    // another compiler's by then, and its key would name states this one makes.
+    compiler: String
     // How many store threads the command has started, each one's suffix to
     // the command's token: two threads may write one key, when a later input
     // misses a layer an earlier input's thread is still storing.
@@ -100,7 +106,7 @@ public func driver_front(std_root: String, target: TcTarget, runtime: Bool, free
     DriverFront(std_root: std_root, target: target, runtime: runtime, freestanding: freestanding, provider: provider,
                 on: on, timed: timed, opened: false, cache: none, key: "", image: Data(),
                 verify: driver_environment("SAWC_FRONT_VERIFY").equals("1"), stores: Vector<Thread<Int>>(),
-                writers: 0)
+                compiler: "", writers: 0)
 }
 
 // THE FRONT CUT: std's cut for `front`'s std root, target and profile. It is
@@ -205,6 +211,14 @@ public func driver_plan(front: &DriverFront, path: String, names: &Vector<String
     res_layer_plan(front.std_root, path, &names, &dirs)
 }
 
+// `driver_plan` for a view: `files` of the entry's package are loaded with the
+// entry, whether or not it reaches them, and `given` replaces files' texts
+// (`res_view_plan`).
+public func driver_view_plan(front: &DriverFront, path: String, names: &Vector<String>, dirs: &Vector<String>,
+                             files: &Vector<String>, given: &ResGiven) -> ResLayerPlan {
+    res_view_plan(front.std_root, path, &names, &dirs, &files, &given)
+}
+
 // The mappings the entry's layer of `plan` adds, as `--module-path` names
 // and directories: the record of a command that stops before drops runs that
 // layer itself, with these.
@@ -247,7 +261,7 @@ public func driver_mark(cut: &FrontCut, key: String, known: Bool, verify: Bool) 
 // differs from the one before in any table, scalar or process-local field.
 // ENTRY POINTS:
 //     driver_session_stand
-//     driver_session_check
+//     driver_session_view
 //     driver_verify_rewinds
 public func driver_rewind(cut: &var FrontCut, mark: &DriverMark, verify: Bool) -> Bool {
     let shrunk = front_part_shrunk(&cut, &mark.lengths)
@@ -732,9 +746,11 @@ public func driver_key_text(out: &var StringBuilder, text: String) {
 //                                           real path
 // ENTRY POINTS:
 //     driver_front_open
-func driver_front_key(front: &DriverFront) unsafe -> String? {
+//     view_session
+//     stand_std
+public func driver_front_key(front: &DriverFront) unsafe -> String? {
     var problem = ""
-    let compiler = driver_binary_digest(&var problem)
+    let compiler = if front.compiler.is_empty() { driver_binary_digest(&var problem) } else { front.compiler }
     if problem.len() > 0 {
         driver_cache_warning("no front cache: {problem}, so std's front end is computed")
         return None

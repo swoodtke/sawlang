@@ -66,6 +66,14 @@ public func mir_empty_front(std_root: String, target: TcTarget, runtime: Bool = 
 // accessors, its bodies and its derived bodies, after every earlier layer's.
 public func mir_run_layer(p: &var MirProgram, layer: &var FrontLayer, inputs: &FrontInputs) {
     asserts_run_layer(&var p.tc, &var layer, &inputs)
+    mir_lower_layer(&var p, &var layer)
+}
+
+// `layer`, which the layout-assert funnel has typechecked, lowered.
+// ENTRY POINTS:
+//     mir_run_layer
+//     mono_front_typed
+public func mir_lower_layer(p: &var MirProgram, layer: &var FrontLayer) {
     stagetime_begin(StageTime.Mir)
     p.begin_layer(&var layer)
     mir_lower_program(&var p, &layer)

@@ -6,7 +6,8 @@
 // instantiation (`mono_check_layout_asserts`).
 
 import sawlex.stagetime.{StageTime, stagetime_begin, stagetime_end}
-import sawresolve.layer.{FrontInputs, FrontLayer, FrontLayerKind, front_inputs, front_layer}
+import sawresolve.layer.{FrontInputs, FrontLayer, FrontLayerKind, FrontStep, front_inputs, front_layer,
+                         front_program_step}
 import sawtarget.layout.{Target, target_builtins_modules, target_overflow_message}
 import sawtypecheck.api.{tc_empty_program, tc_run_layer}
 import sawtypecheck.bodies.{tc_check_bodies}
@@ -41,13 +42,22 @@ public func asserts_typecheck_program(path: String, std_root: String, names: &Ve
 //     driver_resolve
 //     driver_build_lint_gate
 //     driver_emit_docs
-//     driver_session_check
 public func asserts_program_layer(p: &var TcProgram, path: String, names: &Vector<String>, dirs: &Vector<String>,
                                   no_hidden_alloc: Bool) {
+    let _ = asserts_step_layer(&var p, &front_program_step(path, &names, &dirs), no_hidden_alloc)
+}
+
+// The layer `step` describes, on `p`, which every earlier layer has run over,
+// typechecked through the layout-assert funnel. The layer returned is what the
+// later stages go on from (`mono_front_typed`).
+// ENTRY POINTS:
+//     asserts_program_layer
+//     driver_session_view
+public func asserts_step_layer(p: &var TcProgram, step: &FrontStep, no_hidden_alloc: Bool) -> FrontLayer {
     p.no_hidden_alloc = no_hidden_alloc
-    let inputs = front_inputs(path, &names, &dirs, Vector<String>())
-    var layer = front_layer(FrontLayerKind.Program)
-    asserts_run_layer(&var p, &var layer, &inputs)
+    var layer = front_layer(step.kind)
+    asserts_run_layer(&var p, &var layer, &step.inputs)
+    layer
 }
 
 // What the layers load for entry file `path` compiled for `target`. The
@@ -65,7 +75,9 @@ public func asserts_inputs(path: String, names: &Vector<String>, dirs: &Vector<S
 // refuses a false one as surely as a build does.
 // ENTRY POINTS:
 //     asserts_typecheck_program
+//     asserts_step_layer
 //     mir_run_layer
+//     mono_front_inputs
 public func asserts_run_layer(p: &var TcProgram, layer: &var FrontLayer, inputs: &FrontInputs) {
     tc_run_layer(&var p, &var layer, &inputs)
     stagetime_begin(StageTime.Asserts)

@@ -1,0 +1,55 @@
+# A package is checked whole, whichever of its files is open: a jump there and
+# back, an error in a file that imports the one saved, one in a file nothing
+# imports, a new file, and a program of the package's `tests`.
+=== app/src/main.saw
+import shapes
+
+func main() { print(shapes./*u_area*/area()) }
+=== app/src/shapes.saw
+import sizes
+
+public func /*area*/area() -> Int { sizes./*u_size*/size() }
+=== app/src/sizes.saw
+public func /*size*/size() -> Int { 1 }
+=== app/src/apart.saw
+import sizes
+
+func alone() -> Int { sizes./*u_size*/size() }
+=== app/tests/first.saw
+import app.shapes
+
+func main() { print(shapes./*u_area*/area()) }
+=== app/Saw.toml
+=== app/describe.json
+{"version": 1, "packages": [{"name": "app", "root": "src"}]}
+=== steps
+open app/src/shapes.saw
+silent
+definition app/src/shapes.saw:u_size -> app/src/sizes.saw:size
+open app/src/sizes.saw
+definition app/src/sizes.saw:size -> app/src/sizes.saw:size
+# Back in the first file, whose importer is main.saw.
+definition app/src/shapes.saw:u_size -> app/src/sizes.saw:size
+open app/src/main.saw
+definition app/src/main.saw:u_area -> app/src/shapes.saw:area
+edit app/src/sizes.saw:size "size" "/*measure*/measure"
+save app/src/sizes.saw
+errors app/src/sizes.saw
+errors app/src/shapes.saw
+  | u_size import.unknown-symbol size
+errors app/src/apart.saw
+  | u_size import.unknown-symbol size
+edit app/src/sizes.saw:measure "measure" "size"
+save app/src/sizes.saw
+errors app/src/shapes.saw
+errors app/src/apart.saw
+write app/src/later.saw "func wrong() -> Int { /*wrong*/missing }\n"
+save app/src/main.saw
+errors app/src/later.saw
+  | wrong name.undefined missing
+remove app/src/later.saw
+save app/src/main.saw
+open app/tests/first.saw
+errors app/tests/first.saw
+definition app/tests/first.saw:u_area -> app/src/shapes.saw:area
+silent

@@ -2,12 +2,13 @@
 // the files' import lines before anything is loaded (SL-955 unit 4b).
 
 import sawlex.{Token, TokenKind, lex}
-import sawresolve.layer.{FrontLayerKind, FrontStep, front_package_inputs, front_program_step}
+import sawresolve.given.{ResGiven, res_given}
+import sawresolve.layer.{FrontLayerKind, FrontStep, front_package_inputs, front_view_step}
 import sawresolve.loader.{ResMapping, res_base_name, res_dir_of, res_import_place,
                               res_is_within, res_join, res_loose_module_name, res_mapped_module_name, res_mapping,
                               res_mapping_holding, res_package_of, res_read_file, res_std_modules,
                               res_stored_case}
-import sawresolve.realpath.{res_real_memo}
+import sawresolve.realpath.{ResRealMemo, res_real_memo}
 
 static SCAN_UNDERSCORE: Int = 95
 static SCAN_NEWLINE: Int = 10
@@ -59,10 +60,62 @@ extension ResLayerPlan: NoCopy {}
 // resolve to a file or a std module, a case mismatch, overlapping mappings,
 // a cycle among packages (the entry's included), and a package module
 // reaching a module no mapping holds.
-// ENTRY POINTS:
-//     driver_plan
 public func res_layer_plan(std_root: String, entry: String, names: &Vector<String>,
                            dirs: &Vector<String>) -> ResLayerPlan {
+    res_view_plan(std_root, entry, &names, &dirs, &Vector<String>(), &res_given())
+}
+
+// The plan of `res_layer_plan` for a view: the entry's layer also loads
+// `files`, which the entry's mapping holds, and whatever they reach, and each
+// text in `given` is read in place of its file. With no file and no text the
+// two are one plan.
+// ENTRY POINTS:
+//     res_layer_plan
+//     driver_view_plan
+public func res_view_plan(std_root: String, entry: String, names: &Vector<String>, dirs: &Vector<String>,
+                          view: &Vector<String>, given: &ResGiven) -> ResLayerPlan {
+    let plan = scan_view(std_root, entry, &names, &dirs, &view, &given)
+    if not plan.fallback {
+        return move plan
+    }
+    var maps = Vector<ResMapping>()
+    var k = 0
+    while k < names.len() {
+        try! maps.push(res_mapping(names[k], dirs[k]))
+        k = k + 1
+    }
+    var memo = res_real_memo()
+    let entry_real = memo.real(&entry)
+    let holder = res_mapping_holding(&maps, &entry_real)
+    let modules = scan_view_modules(&maps, holder, &view, &var memo)
+    let step = front_view_step(entry, &names, &dirs, &view, &modules, res_package_of(&maps, &entry_real, ""), &given)
+    var layers = Vector<ResPlannedLayer>()
+    try! layers.push(ResPlannedLayer(step: move step, modules: Vector<ResScanned>()))
+    ResLayerPlan(fallback: true, why: plan.why, layers: move layers)
+}
+
+// The name of the module each of the files `view` is, all held by mapping
+// `holder`, or "" for each when none holds the entry.
+func scan_view_modules(maps: &Vector<ResMapping>, holder: Int, view: &Vector<String>,
+                       memo: &var ResRealMemo) -> Vector<String> {
+    var out = Vector<String>()
+    var k = 0
+    while k < view.len() {
+        let real = memo.real(&view[k])
+        try! out.push(if holder >= 0 { res_mapped_module_name(&maps[holder], &real) } else { "" })
+        k = k + 1
+    }
+    move out
+}
+
+// The text of the file at `path`, whose real path is `real`: the one given for
+// it, else what the disk holds.
+func scan_text(path: String, real: &String, given: &ResGiven) -> String? {
+    given.text(&real) ?? res_read_file(path)
+}
+
+func scan_view(std_root: String, entry: String, names: &Vector<String>, dirs: &Vector<String>, view: &Vector<String>,
+               given: &ResGiven) -> ResLayerPlan {
     var maps = Vector<ResMapping>()
     var k = 0
     while k < names.len() {
@@ -100,7 +153,8 @@ public func res_layer_plan(std_root: String, entry: String, names: &Vector<Strin
     // entry's layer.
     var from = Vector<Int>()
     var to = Vector<Int>()
-    guard let entry_text = res_read_file(entry) else {
+    let view_modules = scan_view_modules(&maps, entry_holder, &view, &var memo)
+    guard let entry_text = scan_text(entry, &entry_real, &given) else {
         return scan_fallback(entry, &names, &dirs, "the entry cannot be read")
     }
     try! found.push(ResScanned(name: res_base_name(&entry), file: entry, real: entry_real, package: entry_package,
@@ -109,6 +163,22 @@ public func res_layer_plan(std_root: String, entry: String, names: &Vector<Strin
     try! owner.push(-1)
     try! spelled_seen.push(memo.absolute(&entry))
     try! spelled_at.push(0)
+    k = 0
+    while k < view.len() {
+        let file = view[k]
+        let real = memo.real(&file)
+        if scan_index(&seen, &real) < 0 {
+            guard let text = scan_text(file, &real, &given) else {
+                return scan_fallback(entry, &names, &dirs, "a file of the view cannot be read")
+            }
+            try! spelled_seen.push(memo.absolute(&file))
+            try! spelled_at.push(found.len())
+            try! found.push(ResScanned(name: view_modules[k], file: file, real: real, package: entry_package, text: text))
+            try! seen.push(real)
+            try! owner.push(-1)
+        }
+        k = k + 1
+    }
     var at = 0
     while at < found.len() {
         let here = found[at]
@@ -149,10 +219,10 @@ public func res_layer_plan(std_root: String, entry: String, names: &Vector<Strin
                 }
                 continue
             }
-            guard let text_found = res_read_file(spelled) else {
+            let real = memo.real(&spelled)
+            guard let text_found = scan_text(spelled, &real, &given) else {
                 return scan_fallback(entry, &names, &dirs, "an import reaches no readable file")
             }
-            let real = memo.real(&spelled)
             if res_is_within(&real, &std_real) {
                 return scan_fallback(entry, &names, &dirs, "an import reaches a std file")
             }
@@ -247,7 +317,7 @@ public func res_layer_plan(std_root: String, entry: String, names: &Vector<Strin
             f = f + 1
         }
         let step = FrontStep(kind: FrontLayerKind.Package, name: maps[m].name,
-                             inputs: front_package_inputs(maps[m].name, dirs[m], &files, &modules))
+                             inputs: front_package_inputs(maps[m].name, dirs[m], &files, &modules, &given))
         try! layers.push(ResPlannedLayer(step: move step, modules: move mine))
     }
     var entry_names = Vector<String>()
@@ -264,14 +334,17 @@ public func res_layer_plan(std_root: String, entry: String, names: &Vector<Strin
         }
         f = f + 1
     }
-    try! layers.push(ResPlannedLayer(step: front_program_step(entry, &entry_names, &entry_dirs), modules: move rest))
+    let step = front_view_step(entry, &entry_names, &entry_dirs, &view, &view_modules, entry_package, &given)
+    try! layers.push(ResPlannedLayer(step: move step, modules: move rest))
     ResLayerPlan(fallback: false, why: "", layers: move layers)
 }
 
 // 4a3's plan: one program layer after std's, every mapping added there.
 func scan_fallback(entry: String, names: &Vector<String>, dirs: &Vector<String>, why: String) -> ResLayerPlan {
     var layers = Vector<ResPlannedLayer>()
-    try! layers.push(ResPlannedLayer(step: front_program_step(entry, &names, &dirs), modules: Vector<ResScanned>()))
+    let none = Vector<String>()
+    let step = front_view_step(entry, &names, &dirs, &none, &none, "", &res_given())
+    try! layers.push(ResPlannedLayer(step: move step, modules: Vector<ResScanned>()))
     ResLayerPlan(fallback: true, why: why, layers: move layers)
 }
 

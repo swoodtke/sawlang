@@ -819,7 +819,8 @@ make install PREFIX=/usr/local/bin  # -> somewhere else
 
 The shims exec this checkout. Before each run `sawc` has
 `compiler/tools/build.py` bring its build up to date, so an edit or a `git pull`
-changes what the name means with no reinstall. `blade` runs the `sawc` beside it unless `SAWC` names another compiler. To
+changes what the name means with no reinstall. `sawc lsp` alone runs the build
+that is there, so an editor never waits for one. `blade` runs the `sawc` beside it unless `SAWC` names another compiler. To
 install nothing, put `<checkout>/bin` on your `PATH`.
 
 `sawc --version` prints the release.
@@ -926,6 +927,31 @@ A `root` is relative to the file and is the directory `--module-path NAME=DIR`
 would name. The spec's "Project descriptions" section has the other fields
 (targets, the lint table), the order of the search, and how flags combine with a
 description. A description that does not read is an error, and no file is checked.
+
+## Editor support
+
+`sawc lsp` is a language server: an editor starts it and speaks the Language
+Server Protocol with it over standard input and output. It goes to definitions
+(in std too), shows a name's signature or type with its doc comment, lists a
+file's declarations, and reports a package's errors when one of its files is
+opened or saved, the borrow check's included.
+
+Neovim 0.11 and later have the client built in. Put `editor/nvim` of this
+checkout on the runtime path and enable the server in your `init.lua`:
+
+```lua
+vim.opt.runtimepath:append("/path/to/sawlang/editor/nvim")
+vim.lsp.enable("saw")
+```
+
+`CTRL-]` goes to a definition and `CTRL-T` comes back, `K` shows what a name is,
+and `gO` lists the file. The server is the `sawc` on your `PATH`, or the one of
+the checkout `SAWLANG_ROOT` names. It runs the compiler that is built and never
+builds one itself. A file's packages are found as `sawc lint` finds them, so a
+Blade package needs the `blade` that `make install` builds.
+[editor/nvim/README.md](editor/nvim/README.md) has the plugin managers' lines,
+the keys and what a file with a syntax error does. The same directory holds the
+syntax files for Neovim and Vim.
 
 ## API documentation
 

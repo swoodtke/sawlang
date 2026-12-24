@@ -3,7 +3,7 @@
 // "Project descriptions"), found by going up from the file.
 
 import cache.{driver_cache_token}
-import host.{driver_directory_exists, driver_environment, driver_path, driver_read_bytes, driver_write_error}
+import host.{driver_directory_exists, driver_environment, driver_path, driver_read_bytes}
 import sawtypecheck.lint.{LintGroup, LintMode, lint_config_apply, lint_config_start}
 import std.env.{Env}
 import std.file.{File}
@@ -51,15 +51,30 @@ public struct DriverProject: NoCopy {
     packages: Vector<DriverProjectPackage>
     targets: Vector<DriverProjectTarget>
     words: Vector<String>
+    // The files it was made from and what each held then, read only for a
+    // process that asks again (`driver_projects_refresh`), and whether a
+    // dependency is missing, which only another run of Blade can settle.
+    inputs: Vector<DriverProjectInput>
+    partial: Bool
 }
 
-// The descriptions one command has read, each once: `command` heads what they
-// make it say, and `cwd` is the working directory's real path, "" when it
-// cannot be had, which package directories are spelled from.
+// A file a description was made from, and its text then, "" for one that was
+// not there.
+public struct DriverProjectInput {
+    path: String
+    text: String
+}
+
+// The descriptions a process has read, each once: `cwd` is the working
+// directory's real path, "" when it cannot be had, which package directories are
+// spelled from; `warnings` is what reading them has to say to the user since the
+// caller last took it; and `refreshed` says the process asks again whether they
+// still hold.
 public struct DriverProjects: NoCopy {
-    command: String
     cwd: String
     known: Vector<DriverProject>
+    warnings: Vector<String>
+    refreshed: Bool
 }
 
 // What one file is checked with, as the description `from` says of its target
@@ -81,12 +96,33 @@ public struct DriverChecking: ExplicitCopy {
     words: Vector<String>
 }
 
-public func driver_projects(command: String) -> DriverProjects {
+public func driver_projects(refreshed: Bool = false) -> DriverProjects {
     let cwd = match Path(s: ".").canonical() {
         case Ok(found) -> found.as_string(),
         case Err(_) -> ""
     }
-    DriverProjects(command: command, cwd: cwd, known: Vector<DriverProject>())
+    DriverProjects(cwd: cwd, known: Vector<DriverProject>(), warnings: Vector<String>(), refreshed: refreshed)
+}
+
+// Forgets each description that may no longer hold: one of the files it was made
+// from holds another text, or a dependency was missing. The next search reads it
+// again.
+public func driver_projects_refresh(projects: &var DriverProjects) {
+    var k = 0
+    while k < projects.known.len() {
+        var stale = projects.known[k].partial
+        var j = 0
+        while j < projects.known[k].inputs.len() && not stale {
+            let input = projects.known[k].inputs[j]
+            stale = not ((try? driver_project_text(input.path)) ?? "").equals(input.text)
+            j = j + 1
+        }
+        if stale {
+            projects.known.remove(at: k)
+        } else {
+            k = k + 1
+        }
+    }
 }
 
 // THE PROJECT SEARCH: what the file `path` is checked with when its command
@@ -107,26 +143,17 @@ public func driver_projects(command: String) -> DriverProjects {
 // cannot be read.
 // ENTRY POINTS:
 //     driver_lint_runs
+//     checking_of
 public func driver_project_checking(projects: &var DriverProjects, path: String, triple: String,
                                     cpu: String) blocking -> Result<DriverChecking, DriverProjectError> {
-    var alone = DriverChecking(from: "", target: "", std_root: "", triple: triple, cpu: cpu, features: "",
-                               freestanding: false, provider: false, hidden: false, names: Vector<String>(),
-                               dirs: Vector<String>(), words: Vector<String>())
+    let alone = driver_checking_alone(path, triple, cpu)
     let real = match Path(s: path).canonical() {
         case Ok(found) -> found.as_string(),
         case Err(_) -> { return move alone }
     }
     let above = driver_directories_above(real)
-    var k = 0
-    while k < above.len() && alone.std_root.is_empty() {
-        let std_root = driver_path(above[k], "std", "")
-        if File.exists(Path(s: driver_path(std_root, "prelude.saw", ""))) {
-            alone.std_root = std_root
-        }
-        k = k + 1
-    }
     var project = -1
-    k = 0
+    var k = 0
     while k < above.len() && project < 0 {
         let at = driver_path(above[k], "saw-project.json", "")
         if File.exists(Path(s: at)) {
@@ -150,6 +177,29 @@ public func driver_project_checking(projects: &var DriverProjects, path: String,
     }
     let std_root = alone.std_root
     driver_project_choice(&projects.known[project], real, std_root, triple, cpu)
+}
+
+// What the file `path` is checked with when it belongs to no project, or to one
+// whose description does not read: itself alone, against the `std/` nearest above
+// it.
+public func driver_checking_alone(path: String, triple: String, cpu: String) -> DriverChecking {
+    var alone = DriverChecking(from: "", target: "", std_root: "", triple: triple, cpu: cpu, features: "",
+                               freestanding: false, provider: false, hidden: false, names: Vector<String>(),
+                               dirs: Vector<String>(), words: Vector<String>())
+    let real = match Path(s: path).canonical() {
+        case Ok(found) -> found.as_string(),
+        case Err(_) -> { return move alone }
+    }
+    let above = driver_directories_above(real)
+    var k = 0
+    while k < above.len() && alone.std_root.is_empty() {
+        let std_root = driver_path(above[k], "std", "")
+        if File.exists(Path(s: driver_path(std_root, "prelude.saw", ""))) {
+            alone.std_root = std_root
+        }
+        k = k + 1
+    }
+    move alone
 }
 
 // The directories the search looks in for the file at the real path `real`:
@@ -312,17 +362,42 @@ func driver_project_known(projects: &var DriverProjects, at: String, dir: String
         }
         k = k + 1
     }
+    // The manifests are read before Blade reads them, so one that changes while
+    // it runs is stale at the next look.
+    var inputs = Vector<DriverProjectInput>()
+    if projects.refreshed {
+        driver_add_input(&var inputs, at)
+        if by_blade {
+            driver_add_input(&var inputs, driver_path(dir, "Saw.lock", ""))
+        }
+    }
     let text = if by_blade { try driver_blade_describes(at, dir) } else { try driver_project_text(at) }
     let read = DriverProjectReader(from: at, dir: dir, cwd: projects.cwd, by_blade: by_blade)
     var missing = Vector<String>()
-    let project = try read.project(text, &var missing)
+    var project = try read.project(text, &var missing)
     k = 0
     while k < missing.len() {
-        driver_write_error("{projects.command}: warning: {at}: {missing[k]}")
+        try! projects.warnings.push("{at}: {missing[k]}")
         k = k + 1
     }
+    k = 0
+    while projects.refreshed && by_blade && k < project.packages.len() {
+        if let home = Path(s: project.packages[k].real).parent() {
+            let manifest = driver_path(home.as_string(), "Saw.toml", "")
+            if not manifest.equals(at) {
+                driver_add_input(&var inputs, manifest)
+            }
+        }
+        k = k + 1
+    }
+    project.inputs = move inputs
+    project.partial = missing.len() > 0
     try! projects.known.push(move project)
     projects.known.len() - 1
+}
+
+func driver_add_input(inputs: &var Vector<DriverProjectInput>, path: String) {
+    try! inputs.push(DriverProjectInput(path: path, text: (try? driver_project_text(path)) ?? ""))
 }
 
 func driver_project_text(at: String) -> Result<String, DriverProjectError> {
@@ -342,7 +417,8 @@ func driver_project_text(at: String) -> Result<String, DriverProjectError> {
 // output is captured through a file `sh` makes and never replaces, before it
 // goes to `dir`, since a relative `TMPDIR` is this directory's. Every path
 // reaches `sh` as an argument. Blade reports a failure on standard
-// output, whose first line is the cause quoted here.
+// output, whose first line is the cause quoted here. Its standard input is
+// empty: a language server's own is the editor's.
 func driver_blade_describes(at: String, dir: String) blocking -> Result<String, DriverProjectError> {
     var beside = ""
     if let binary = try? Env.executable_path() {
@@ -355,7 +431,7 @@ func driver_blade_describes(at: String, dir: String) blocking -> Result<String, 
     let scratch = driver_path(if given.is_empty() { "/tmp" } else { given }, "sawc-project-", driver_cache_token())
     var shell = Command(program: "/bin/sh")
     try! shell.arg("-c")
-    try! shell.arg("set -C; (: >\"$3\") 2>/dev/null || exit 125; exec 3>>\"$3\"; cd \"$1\" || exit 126; command -v \"$2\" >/dev/null || exit 127; exec \"$2\" project --json >&3 3>&-")
+    try! shell.arg("set -C; (: >\"$3\") 2>/dev/null || exit 125; exec 3>>\"$3\"; cd \"$1\" || exit 126; command -v \"$2\" >/dev/null || exit 127; exec \"$2\" project --json </dev/null >&3 3>&-")
     try! shell.arg("sh")
     try! shell.arg(dir)
     try! shell.arg(blade)
@@ -475,7 +551,8 @@ extension DriverProjectReader {
         }
         let words = try self.lint_words(&fields)
         let from = self.from
-        DriverProject(from: from, packages: move packages, targets: move targets, words: move words)
+        DriverProject(from: from, packages: move packages, targets: move targets, words: move words,
+                      inputs: Vector<DriverProjectInput>(), partial: false)
     }
 
     // One entry of `targets`.

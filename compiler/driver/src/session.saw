@@ -1,11 +1,13 @@
 // One front end checking many entries: std and the packages are loaded once,
 // and each entry's own layer runs on top of them and is then undone.
 
-import front.{DriverFront, DriverMark, driver_entry_dirs, driver_entry_names, driver_front_cut, driver_front_extend,
-              driver_layer_key, driver_mark, driver_plan, driver_rewind}
-import sawasserts.layout.{asserts_program_layer}
-import sawmono.api.{mono_front_layer}
+import front.{DriverFront, DriverMark, driver_front_cut, driver_front_extend, driver_layer_key, driver_mark,
+              driver_rewind, driver_view_plan}
+import sawasserts.layout.{asserts_step_layer}
+import sawmono.api.{mono_front_layer, mono_front_typed}
 import sawmono.frontimage.{FrontCut}
+import sawresolve.given.{ResGiven, res_given}
+import sawresolve.layer.{FrontLayer}
 import sawresolve.scan.{ResLayerPlan}
 import std.data.{Data}
 
@@ -53,29 +55,47 @@ public(package) func driver_session(front: DriverFront, hidden: Bool) -> DriverS
 
 // The program of entry file `path`, under the mappings `names` to `dirs`,
 // checked through typecheck; `session.cut` holds it until the next check.
-// Returns the index of the first module of the entry's layer. Under the verify
-// switch the layer first runs through drops and is undone, then through
-// typecheck and is undone, each held to the state before it.
+// Returns the index of the first module of the entry's layer.
 // ENTRY POINTS:
 //     driver_fix_file
 //     driver_lint_file
 public(package) func driver_session_check(session: &var DriverSession, path: String, names: &Vector<String>,
                                  dirs: &Vector<String>) -> Int {
-    let plan = driver_plan(&session.front, path, &names, &dirs)
+    driver_session_view(&var session, path, &names, &dirs, &Vector<String>(), &res_given()).module_first
+}
+
+// `driver_session_check` for a view: `files` of the entry's package are checked
+// with the entry, and `given` replaces files' texts. Returns the entry's layer,
+// which `driver_session_borrows` goes on from. Under the verify switch the
+// layer first runs through drops and is undone, then through typecheck and is
+// undone, each held to the state before it.
+// ENTRY POINTS:
+//     driver_session_check
+//     check
+public(package) func driver_session_view(session: &var DriverSession, path: String, names: &Vector<String>,
+                                         dirs: &Vector<String>, files: &Vector<String>,
+                                         given: &ResGiven) -> FrontLayer {
+    let plan = driver_view_plan(&session.front, path, &names, &dirs, &files, &given)
     driver_session_stand(&var session, &plan)
-    let entry_names = driver_entry_names(&plan)
-    let entry_dirs = driver_entry_dirs(&plan)
-    let first = session.cut.drops.bc.mir.tc.res.module_count()
+    let last = plan.layers.len() - 1
     if session.front.verify {
         let top = session.marks.len() - 1
-        mono_front_layer(&var session.cut, &plan.layers[plan.layers.len() - 1].step, session.hidden)
+        mono_front_layer(&var session.cut, &plan.layers[last].step, session.hidden)
         let _ = driver_rewind(&var session.cut, &session.marks[top], true)
-        asserts_program_layer(&var session.cut.drops.bc.mir.tc, path, &entry_names, &entry_dirs, session.hidden)
+        let _ = asserts_step_layer(&var session.cut.drops.bc.mir.tc, &plan.layers[last].step, session.hidden)
         let _ = driver_rewind(&var session.cut, &session.marks[top], true)
     }
-    asserts_program_layer(&var session.cut.drops.bc.mir.tc, path, &entry_names, &entry_dirs, session.hidden)
     session.ran = true
-    first
+    asserts_step_layer(&var session.cut.drops.bc.mir.tc, &plan.layers[last].step, session.hidden)
+}
+
+// The rest of the check whose layer `driver_session_view` returned: the entry's
+// layer lowered, borrow checked and elaborated, its findings added to
+// `session.cut` beside typecheck's, which stay as they are.
+// ENTRY POINTS:
+//     check_borrows
+public(package) func driver_session_borrows(session: &var DriverSession, layer: FrontLayer) {
+    mono_front_typed(&var session.cut, layer)
 }
 
 // Brings `session` to the state `plan`'s entry layer starts from: put back to

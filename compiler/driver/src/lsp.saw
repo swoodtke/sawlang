@@ -1,0 +1,861 @@
+// `sawc lsp`: the language server. It speaks the Language Server Protocol over
+// standard input and output, one message at a time on one thread, and answers
+// from programs it keeps checked: where a name is defined, what it is, a file's
+// outline, and its errors when it is opened and saved (README.md, "The language
+// server").
+
+import front.{driver_binary_digest}
+import host.{driver_note_abort, driver_note_work, driver_take_output, driver_write_error}
+import lspanswer.{lsp_hover, lsp_outline}
+import lsptarget.{LspTarget, lsp_coverage, lsp_leaf, lsp_target}
+import lsptext.{LspScreen, lsp_screen}
+import lspview.{LspError, LspSetup, LspView, lsp_expected_size, lsp_setup, lsp_view}
+import lspwire.{LspOutput, lsp_input, lsp_int, lsp_json, lsp_lists, lsp_member, lsp_path, lsp_text, lsp_uri}
+import project.{DriverChecking, DriverProjects, driver_checking_alone, driver_project_checking, driver_projects,
+                driver_projects_refresh}
+import sawresolve.loader.{res_dir_of}
+// For the extension writing `node_module`.
+import sawtypecheck.checks.{tc_check_inits}
+import std.file.{File}
+import std.json.{JsonValue}
+import std.path.{Path}
+
+// The protocol's error codes.
+static LSP_PARSE_ERROR: Int = -32_700
+static LSP_INVALID_REQUEST: Int = -32_600
+static LSP_METHOD_NOT_FOUND: Int = -32_601
+static LSP_INVALID_PARAMS: Int = -32_602
+static LSP_NOT_INITIALIZED: Int = -32_002
+
+// The protocol's numbers for a message's kind and an error's.
+static LSP_MESSAGE_ERROR: Int = 1
+static LSP_MESSAGE_WARNING: Int = 2
+static LSP_SEVERITY_ERROR: Int = 1
+
+// Each change is sent as the range it replaces.
+static LSP_SYNC_INCREMENTAL: Int = 2
+
+// How many views are kept, the ones used last, and how many syntax nodes they
+// may hold together: a node costs a program about a kilobyte in all its tables,
+// so the whole compiler's view is kept alone.
+static LSP_VIEWS: Int = 2
+static LSP_NODES: Int = 1_000_000
+
+// A file open in the editor: the name the client gives it, its path as that
+// spells it, its real path, "" while it is not on disk, and what it shows.
+// `checking` is what its project said when it was last asked, which is at the
+// first question after any file is opened or saved.
+struct LspBuffer: NoCopy {
+    uri: String
+    path: String
+    real: String
+    version: Int
+    screen: LspScreen
+    checking: DriverChecking?
+}
+
+// Something the user was told in the editor, about the files of the directory
+// `about`, so it is said once and not at every save.
+struct LspTold {
+    about: String
+    text: String
+}
+
+struct LspServer: NoCopy {
+    output: LspOutput
+    // The release this compiler is, and its digest.
+    release: String
+    compiler: String
+    // Whether the front cache is on.
+    cached: Bool
+    started: Bool
+    stopping: Bool
+    // Whether positions count bytes, and whether outlines nest.
+    utf8: Bool
+    nested: Bool
+    projects: DriverProjects
+    views: Vector<LspView>
+    buffers: Vector<LspBuffer>
+    told: Vector<LspTold>
+    // The files the editor has been given errors of and not taken back.
+    shown: Vector<String>
+    clock: Int
+}
+
+// `sawc lsp --coverage FILE...`, which the language server's lane holds to a
+// floor: how many of each file's names have a target, checked as the server
+// checks a file it is asked about (`lsp_coverage`). Returns the exit status, 1
+// when a file has no view.
+public(package) func driver_lsp_coverage(files: &Vector<String>, cached: Bool) -> Int {
+    var server = lsp_server(LspOutput(to: 1, gone: false), "", "", cached)
+    for k in 0..files.len() {
+        let path = files[k]
+        let real = lsp_real(path)
+        try! server.buffers.push(LspBuffer(uri: path, path: path, real: real, version: 0, screen: lsp_screen(""),
+                                           checking: None))
+        let v = server.view_answering(k)
+        let m = if v >= 0 { server.views[v].module(real) } else { -1 }
+        if m < 0 {
+            driver_write_error("sawc lsp: {path} is in no program that can be checked")
+            return 1
+        }
+        var out = StringBuilder()
+        lsp_coverage(&var out, &server.views[v].session.cut.drops.bc.mir.tc, m, path)
+        print(out.build(), terminator: "")
+    }
+    0
+}
+
+func lsp_server(output: LspOutput, release: String, compiler: String, cached: Bool) -> LspServer {
+    LspServer(output: output, release: release, compiler: compiler, cached: cached, started: false, stopping: false,
+              utf8: false, nested: false, projects: driver_projects(refreshed: true), views: Vector<LspView>(),
+              buffers: Vector<LspBuffer>(), told: Vector<LspTold>(), shown: Vector<String>(),
+              clock: 0)
+}
+
+// THE SERVER LOOP. Returns the process's exit status: 0 once the client has
+// asked for `shutdown` and then `exit`, else 1.
+// ENTRY POINTS:
+//     main
+public(package) func driver_lsp(release: String, cached: Bool) -> Int {
+    let to = driver_take_output()
+    if to < 0 {
+        driver_write_error("sawc lsp: standard output cannot be given to the protocol alone")
+        return 1
+    }
+    driver_note_abort()
+    var problem = ""
+    let compiler = driver_binary_digest(&var problem)
+    if not problem.is_empty() {
+        driver_write_error("sawc lsp: no front cache: {problem}")
+    }
+    var server = lsp_server(LspOutput(to: to, gone: false), release, compiler, cached && problem.is_empty())
+    var input = lsp_input()
+    while {
+        match input.next() {
+            case Message(text) -> {
+                if let status = server.receive(text) {
+                    return status
+                }
+            },
+            case NotText -> server.output.refuse("null", LSP_PARSE_ERROR, "the message is not UTF-8"),
+            case Ended -> { return if server.stopping { 0 } else { 1 } },
+            case Lost(why) -> {
+                driver_write_error("sawc lsp: {why}")
+                return 1
+            }
+        }
+        if server.output.gone {
+            driver_write_error("sawc lsp: the client no longer reads")
+            return 1
+        }
+    }
+}
+
+extension LspServer {
+    // One message acted on; the exit status when it ends the server.
+    func receive(&var self, text: String) -> Int? {
+        driver_note_work(text)
+        let message = match JsonValue.parse(text, max_size: text.len()) {
+            case Ok(value) -> move value,
+            case Err(e) -> {
+                self.output.refuse("null", LSP_PARSE_ERROR, "the message is not JSON: {e}")
+                return None
+            }
+        }
+        let method = lsp_text(&message, "method")
+        let id = lsp_member(&message, "id")
+        if method.is_empty() {
+            // An answer to a request, and the server makes none.
+            if lsp_member(&message, "result").is_null() && lsp_member(&message, "error").is_null() {
+                self.output.refuse(lsp_json(&id), LSP_INVALID_REQUEST, "the message has no method")
+            }
+            return None
+        }
+        if method.equals("exit") {
+            return if self.stopping { 0 } else { 1 }
+        }
+        let params = lsp_member(&message, "params")
+        if id.is_null() {
+            if self.started && not self.stopping {
+                return self.told_of(method, &params)
+            }
+            return None
+        }
+        return self.asked(method, lsp_json(&id), &params)
+    }
+
+    // THE REQUESTS, each answered once. What the server does not do is not
+    // among its capabilities, and asking for it anyway is the protocol's error.
+    func asked(&var self, method: String, id: String, params: &JsonValue) -> Int? {
+        if self.stopping {
+            self.output.refuse(id, LSP_INVALID_REQUEST, "the server is shutting down")
+            return None
+        }
+        if method.equals("initialize") {
+            if self.started {
+                self.output.refuse(id, LSP_INVALID_REQUEST, "the server is initialized already")
+                return None
+            }
+            self.output.answer(id, &self.initialize(&params))
+            return None
+        }
+        if not self.started {
+            self.output.refuse(id, LSP_NOT_INITIALIZED, "the server is not initialized")
+            return None
+        }
+        if method.equals("shutdown") {
+            self.stopping = true
+            self.output.answer(id, &JsonValue.Null)
+            return None
+        }
+        let outline = method.equals("textDocument/documentSymbol")
+        let hover = method.equals("textDocument/hover")
+        if not outline && not hover && not method.equals("textDocument/definition") {
+            self.output.refuse(id, LSP_METHOD_NOT_FOUND, "`{method}` is not something this server does")
+            return None
+        }
+        let uri = lsp_text(&params, "textDocument.uri")
+        let line = lsp_int(&params, "position.line")
+        let character = lsp_int(&params, "position.character")
+        if uri.is_empty() || (not outline && (line == None || character == None)) {
+            self.output.refuse(id, LSP_INVALID_PARAMS, "`{method}` needs a `textDocument.uri` and a `position`")
+            return None
+        }
+        let b = self.buffer(uri)
+        if b < 0 {
+            self.output.refuse(id, LSP_INVALID_PARAMS, "`{uri}` is not open")
+            return None
+        }
+        let v = self.view_answering(b)
+        var answer = JsonValue.Null
+        if v >= 0 {
+            answer = if outline { self.symbols(v, b) } else { self.question(v, b, line ?? 0, character ?? 0, hover) }
+        }
+        self.output.answer(id, &answer)
+        let status = self.settle(v)
+        self.make_room()
+        status
+    }
+
+    // Lets go of the views used longest ago when a new one has grown past what
+    // is kept beside it.
+    func make_room(&var self) {
+        while self.views.len() > 1 && self.nodes() > LSP_NODES {
+            self.drop_oldest()
+        }
+    }
+
+    // THE NOTIFICATIONS: the ones the server knows; any other is passed over, as
+    // the protocol asks.
+    func told_of(&var self, method: String, params: &JsonValue) -> Int? {
+        let uri = lsp_text(&params, "textDocument.uri")
+        if method.equals("textDocument/didOpen") {
+            return self.open(uri, &params)
+        }
+        let b = self.buffer(uri)
+        if b < 0 {
+            return None
+        }
+        if method.equals("textDocument/didChange") {
+            self.change(b, &params)
+        } else if method.equals("textDocument/didSave") {
+            return self.saved(b)
+        } else if method.equals("textDocument/didClose") {
+            self.buffers.remove(at: b)
+        }
+        None
+    }
+
+    func initialize(&var self, params: &JsonValue) -> JsonValue {
+        self.started = true
+        self.utf8 = lsp_lists(&params, "capabilities.general.positionEncodings", "utf-8")
+        let outlines = lsp_member(&params, "capabilities")
+        self.nested = lsp_wants(&outlines, "textDocument.documentSymbol.hierarchicalDocumentSymbolSupport")
+        let sync = JsonValue.Object(fields: {"openClose": JsonValue.Bool(value: true),
+                                             "change": JsonValue.Number(value: LSP_SYNC_INCREMENTAL),
+                                             "save": JsonValue.Bool(value: true)})
+        let encoding = if self.utf8 { "utf-8" } else { "utf-16" }
+        let capabilities = JsonValue.Object(fields: {"positionEncoding": JsonValue.Text(value: encoding),
+                                                     "textDocumentSync": move sync,
+                                                     "definitionProvider": JsonValue.Bool(value: true),
+                                                     "hoverProvider": JsonValue.Bool(value: true),
+                                                     "documentSymbolProvider": JsonValue.Bool(value: true)})
+        let info = JsonValue.Object(fields: {"name": JsonValue.Text(value: "sawc"),
+                                             "version": JsonValue.Text(value: self.release)})
+        JsonValue.Object(fields: {"capabilities": move capabilities, "serverInfo": move info})
+    }
+
+    // The open file `uri` names, or -1.
+    func buffer(&self, uri: String) -> Int {
+        for b in 0..self.buffers.len() {
+            if self.buffers[b].uri.equals(uri) {
+                return b
+            }
+        }
+        -1
+    }
+
+    // The open file whose real path is `real`, or -1.
+    func buffer_of(&self, real: String) -> Int {
+        for b in 0..self.buffers.len() {
+            if self.buffers[b].real.equals(real) {
+                return b
+            }
+        }
+        -1
+    }
+
+    func open(&var self, uri: String, params: &JsonValue) -> Int? {
+        let known = self.buffer(uri)
+        if known >= 0 {
+            self.buffers.remove(at: known)
+        }
+        let path = lsp_path(uri) ?? ""
+        try! self.buffers.push(LspBuffer(uri: uri, path: path, real: lsp_real(path),
+                                         version: lsp_int(&params, "textDocument.version") ?? 0,
+                                         screen: lsp_screen(lsp_text(&params, "textDocument.text")), checking: None))
+        let b = self.buffers.len() - 1
+        self.look_again()
+        let v = self.view_answering(b, anew: true)
+        if v >= 0 && self.views[v].layer == None {
+            // The errors were sent when the view was checked, under the name this
+            // file had while it was not open.
+            self.publish_file(v, self.buffers[b].real)
+        }
+        let status = self.settle(v)
+        self.make_room()
+        status
+    }
+
+    // THE CHANGES of one message, in order, each to the text the one before
+    // left. A change without a range replaces the whole text.
+    func change(&var self, b: Int, params: &JsonValue) {
+        let utf8 = self.utf8
+        let changes = lsp_member(&params, "contentChanges")
+        borrow var buffer = self.buffers[b] {
+            buffer.version = lsp_int(&params, "textDocument.version") ?? buffer.version
+            if let items = changes.as_array() {
+                for k in 0..items.len() {
+                    let text = lsp_text(&items[k], "text")
+                    if lsp_member(&items[k], "range").is_null() {
+                        let checked = buffer.screen.checked
+                        buffer.screen = lsp_screen(text)
+                        buffer.screen.stand(checked)
+                        continue
+                    }
+                    let start = buffer.screen.offset(lsp_int(&items[k], "range.start.line") ?? 0,
+                                                     lsp_int(&items[k], "range.start.character") ?? 0, utf8)
+                    let end = buffer.screen.offset(lsp_int(&items[k], "range.end.line") ?? 0,
+                                                   lsp_int(&items[k], "range.end.character") ?? 0, utf8)
+                    buffer.screen.edit(start, if end < start { start } else { end }, text)
+                }
+            }
+        }
+    }
+
+    // A save: the file's own package is checked as its files now are, whatever
+    // view answers questions about it. A save that changed nothing finds the
+    // errors it had.
+    func saved(&var self, b: Int) -> Int? {
+        let path = self.buffers[b].path
+        self.buffers[b].real = lsp_real(path)
+        self.look_again()
+        let v = self.view_own(b)
+        if v < 0 {
+            return None
+        }
+        if not self.refresh(v, true) {
+            self.publish(v)
+        }
+        if let status = self.settle(v) {
+            return status
+        }
+        // A kept file that is no package's may import this one, and nothing else
+        // would check it again before it is asked about.
+        for k in 0..self.views.len() {
+            if k != v && self.views[k].setup.package < 0 {
+                let _ = self.refresh(k, true)
+                if let status = self.settle(k) {
+                    return status
+                }
+            }
+        }
+        self.make_room()
+        None
+    }
+
+    // ---------------------------------------------------------------- the views
+
+    // Has every project asked again what may have changed since.
+    func look_again(&var self) {
+        driver_projects_refresh(&var self.projects)
+        for b in 0..self.buffers.len() {
+            self.buffers[b].checking = None
+        }
+    }
+
+    // What the file at `path` is checked with. A project that cannot be read
+    // is said in the editor, and the file is then checked alone, so what needs
+    // no other package still answers. `anew` says the descriptions that may have
+    // changed are read again, which is when one is known to be in order.
+    // ENTRY POINTS:
+    //     setup_of
+    func checking_of(&var self, path: String, about: String, anew: Bool) -> DriverChecking {
+        let checking = driver_project_checking(&var self.projects, path, "", "")
+        let warnings = self.projects.warnings.copy()
+        self.projects.warnings.clear()
+        match checking {
+            case Ok(found) -> {
+                if anew && warnings.len() == 0 {
+                    self.settled(about)
+                }
+                for k in 0..warnings.len() {
+                    self.tell(LSP_MESSAGE_WARNING, about, warnings[k])
+                }
+                move found
+            },
+            case Err(e) -> {
+                self.tell(LSP_MESSAGE_ERROR, about, "{e.text}{LspServer.alone_text()}")
+                driver_checking_alone(path, "", "")
+            }
+        }
+    }
+
+    static func alone_text() -> String {
+        ". Until it is mended, its files are checked alone, without their packages"
+    }
+
+    // The setup of open file `b`, or None once the user is told why it has none;
+    // a file that is not on disk has none either, and needs no word. A project
+    // that names a target no program can be checked for leaves its files alone,
+    // as one that does not read does.
+    func setup_of(&var self, b: Int, anew: Bool) -> LspSetup? {
+        let real = self.buffers[b].real
+        if real.is_empty() {
+            return None
+        }
+        let about = res_dir_of(&real)
+        if self.buffers[b].checking.is_none() {
+            self.buffers[b].checking = self.checking_of(self.buffers[b].path, about, anew)
+        }
+        match lsp_setup(&self.buffers[b].checking!, real) {
+            case Ok(setup) -> { return move setup },
+            case Err(why) -> self.tell(LSP_MESSAGE_ERROR, about, "{why}{LspServer.alone_text()}")
+        }
+        match lsp_setup(&driver_checking_alone(self.buffers[b].path, "", ""), real) {
+            case Ok(setup) -> move setup,
+            case Err(why) -> {
+                self.tell(LSP_MESSAGE_ERROR, about, "{why}. Nothing is checked until there is one")
+                None
+            }
+        }
+    }
+
+    // Says `text` in the editor, unless it was said and nothing about those
+    // files has been in order since.
+    func tell(&var self, kind: Int, about: String, text: String) {
+        for k in 0..self.told.len() {
+            if self.told[k].text.equals(text) {
+                return
+            }
+        }
+        try! self.told.push(LspTold(about: about, text: text))
+        let params = JsonValue.Object(fields: {"type": JsonValue.Number(value: kind),
+                                               "message": JsonValue.Text(value: "sawc: {text}")})
+        self.output.notify("window/showMessage", &params)
+    }
+
+    func settled(&var self, about: String) {
+        self.told.retain { said in not said.about.equals(about) }
+    }
+
+    // The view that answers a question about open file `b`: its own when it is
+    // kept, else a kept one that holds the file on the same ground, since a file
+    // means the same in either, else its own, made. Up to date with the disk; -1
+    // when there is none. `anew` is an opened file's, for which everything that
+    // may have changed is looked at again.
+    func view_answering(&var self, b: Int, anew: Bool = false) -> Int {
+        guard let setup = self.setup_of(b, anew) else {
+            return -1
+        }
+        let dropped = self.drop_former(&setup)
+        var v = self.view_kept(&setup)
+        if v < 0 {
+            for k in 0..self.views.len() {
+                if self.views[k].setup.same_ground(&setup) && self.views[k].module(self.buffers[b].real) >= 0 {
+                    v = k
+                }
+            }
+        }
+        if v < 0 {
+            v = self.view_made(move setup)
+        }
+        self.use_view(v)
+        if not self.refresh(v, anew) && dropped {
+            self.publish(v)
+        }
+        v
+    }
+
+    // Lets go of each view that `setup` replaces, of the same package or the same
+    // file checked another way, as after a project's description has changed:
+    // what it found would be shown against what the new one finds. Whether there
+    // was one.
+    func drop_former(&var self, setup: &LspSetup) -> Bool {
+        var dropped = false
+        var k = 0
+        while k < self.views.len() {
+            if self.views[k].setup.replaced_by(&setup) {
+                let _ = self.views.remove(at: k)
+                dropped = true
+            } else {
+                k = k + 1
+            }
+        }
+        dropped
+    }
+
+    // The view a save of open file `b` checks: its package's. A file of std is
+    // in every view on its ground.
+    func view_own(&var self, b: Int) -> Int {
+        guard let setup = self.setup_of(b, true) else {
+            return -1
+        }
+        let _ = self.drop_former(&setup)
+        var v = self.view_kept(&setup)
+        if v < 0 && setup.in_std(self.buffers[b].real) {
+            for k in 0..self.views.len() {
+                if self.views[k].setup.same_ground(&setup) {
+                    v = k
+                }
+            }
+        }
+        if v < 0 {
+            v = self.view_made(move setup)
+        }
+        self.use_view(v)
+        v
+    }
+
+    func view_kept(&self, setup: &LspSetup) -> Int {
+        for k in 0..self.views.len() {
+            if self.views[k].setup.same_view(&setup) {
+                return k
+            }
+        }
+        -1
+    }
+
+    // How many nodes the kept views hold.
+    func nodes(&self) -> Int {
+        var sum = 0
+        for k in 0..self.views.len() {
+            sum = sum + self.views[k].size()
+        }
+        sum
+    }
+
+    func drop_oldest(&var self) {
+        var oldest = 0
+        for k in 1..self.views.len() {
+            if self.views[k].used < self.views[oldest].used {
+                oldest = k
+            }
+        }
+        let _ = self.views.remove(at: oldest)
+    }
+
+    // A view of `setup`, in place of the ones used longest ago when there are as
+    // many as are kept or they leave no room.
+    func view_made(&var self, setup: LspSetup) -> Int {
+        let more = lsp_expected_size(&setup)
+        while self.views.len() >= LSP_VIEWS || (self.views.len() > 0 && self.nodes() + more > LSP_NODES) {
+            self.drop_oldest()
+        }
+        try! self.views.push(lsp_view(move setup, self.compiler, self.cached))
+        self.views.len() - 1
+    }
+
+    // Marks view `v` as the one used last.
+    func use_view(&var self, v: Int) {
+        self.clock = self.clock + 1
+        self.views[v].used = self.clock
+    }
+
+    // Checks view `v` again when it has never been checked or a file it was read
+    // from has changed, and sends the errors typecheck finds; whether it did.
+    // `settle` sends the rest, after the answer that is waited for. `missing` is
+    // `LspView.stale`'s.
+    func refresh(&var self, v: Int, missing: Bool) -> Bool {
+        let checked = self.views[v].files.len() > 0 || self.views[v].session.ran
+        if checked && not self.views[v].stale(missing) {
+            return false
+        }
+        self.views[v].check(self.compiler, self.cached)
+        self.publish(v)
+        true
+    }
+
+    // Runs the rest of view `v`'s check when only its first half has run, and
+    // sends the errors again with what that adds. A broken invariant is a fault
+    // of the compiler's own that no later answer can be trusted after, so it
+    // ends the server, whose exit status this is.
+    func settle(&var self, v: Int) -> Int? {
+        if v < 0 || self.views[v].layer == None {
+            return None
+        }
+        let fault = self.views[v].check_borrows()
+        self.publish(v)
+        if fault.is_empty() {
+            return None
+        }
+        self.tell(LSP_MESSAGE_ERROR, "", "the compiler broke a rule of its own, and the language server ends: {fault}")
+        driver_write_error(fault)
+        // The abort writes what was being answered.
+        panic("sawc lsp: {}", fault)
+    }
+
+    // --------------------------------------------------------------- the errors
+
+    // Sends the errors of view `v`: one list for each file that has some, and an
+    // empty one for each that had, whichever view found them, and that this one
+    // holds or that is gone. A file another view alone holds keeps its list.
+    func publish(&var self, v: Int) {
+        var files = Vector<String>()
+        for k in 0..self.views[v].errors.len() {
+            let real = self.views[v].errors[k].real
+            if not files.contains(&real) {
+                try! files.push(real)
+            }
+        }
+        for k in 0..files.len() {
+            self.publish_file(v, files[k])
+        }
+        var kept = Vector<String>()
+        for k in 0..self.shown.len() {
+            let real = self.shown[k]
+            if files.contains(&real) {
+                continue
+            }
+            if self.views[v].holds(real) || not File.exists(Path(s: real)) {
+                self.publish_file(v, real)
+            } else {
+                try! kept.push(real)
+            }
+        }
+        try! files.append(&kept)
+        self.shown = move files
+    }
+
+    // THE PUBLISHED LIST: the errors view `v` has of the file whose real path is
+    // `real`, where the editor shows them. An error on a line edited since is
+    // left out until the next save finds where it is.
+    func publish_file(&var self, v: Int, real: String) {
+        var list = Vector<JsonValue>()
+        let b = self.buffer_of(real)
+        let utf8 = self.utf8
+        for k in 0..self.views[v].errors.len() {
+            let e = self.views[v].errors[k]
+            if not e.real.equals(real) {
+                continue
+            }
+            if b >= 0 {
+                borrow var screen = self.buffers[b].screen {
+                    screen.stand(e.text)
+                    lsp_add_error(&var list, &e, screen.range(e.start, e.end, utf8))
+                }
+                continue
+            }
+            var screen = lsp_screen(e.text)
+            screen.stand(e.text)
+            lsp_add_error(&var list, &e, screen.range(e.start, e.end, utf8))
+        }
+        var fields: Map<String, JsonValue> = {"uri": JsonValue.Text(value: self.name_of(real)),
+                                              "diagnostics": JsonValue.Array(items: move list)}
+        if b >= 0 {
+            fields["version"] = JsonValue.Number(value: self.buffers[b].version)
+        }
+        self.output.notify("textDocument/publishDiagnostics", &JsonValue.Object(fields: move fields))
+    }
+
+    // The name the client knows the file at the real path `real` by: an open
+    // file's own, else its path as the client spells the directories it opened
+    // files under, so that one directory reached through a link has one name.
+    func name_of(&self, real: String) -> String {
+        let b = self.buffer_of(real)
+        if b >= 0 {
+            return self.buffers[b].uri
+        }
+        for k in 0..self.buffers.len() {
+            let path = self.buffers[k].path
+            let own = self.buffers[k].real
+            if own.is_empty() || path.equals(own) {
+                continue
+            }
+            var same = 0
+            while same < path.len() && same < own.len() &&
+                  path.byte_at(path.len() - 1 - same) == own.byte_at(own.len() - 1 - same) {
+                same = same + 1
+            }
+            // The part that differs ends where a directory does.
+            let tail = own.substring(own.len() - same, own.len())
+            guard let slash = tail.index_of("/") else {
+                continue
+            }
+            let linked = own.substring(0, own.len() - same + slash)
+            if real.starts_with("{linked}/") {
+                let spelled = path.substring(0, path.len() - same + slash)
+                return lsp_uri("{spelled}{real.substring(linked.len(), real.len())}")
+            }
+        }
+        lsp_uri(real)
+    }
+
+    // -------------------------------------------------------------- the answers
+
+    // Where the name at a position of open file `b` is defined, or, for a
+    // `hover`, what it is: null when the line has changed since the file was
+    // checked, or nothing there has an answer.
+    func question(&var self, v: Int, b: Int, line: Int, character: Int, hover: Bool) -> JsonValue {
+        let m = self.views[v].module(self.buffers[b].real)
+        if m < 0 {
+            return JsonValue.Null
+        }
+        let text = self.views[v].session.cut.drops.bc.mir.tc.res.module_text(m)
+        let shown = self.buffers[b].screen.offset(line, character, self.utf8)
+        self.buffers[b].screen.stand(text)
+        let at = self.buffers[b].screen.checked_at(shown)
+        if at < 0 {
+            return JsonValue.Null
+        }
+        let base = self.views[v].session.cut.drops.bc.mir.tc.res.module(m)
+        let leaf = lsp_leaf(&self.views[v].session.cut.drops.bc.mir.tc, m, at)
+        if leaf < base.node_base {
+            return JsonValue.Null
+        }
+        let target = lsp_target(&self.views[v].session.cut.drops.bc.mir.tc, m, leaf)
+        if not target.found() {
+            return JsonValue.Null
+        }
+        if not hover {
+            return self.location(v, &target)
+        }
+        let word = self.views[v].session.cut.drops.bc.mir.tc.res.node(leaf)
+        let value = lsp_hover(&self.views[v].session.cut.drops.bc.mir.tc, &target, m, leaf)
+        let contents = JsonValue.Object(fields: {"kind": JsonValue.Text(value: "markdown"),
+                                                 "value": JsonValue.Text(value: value)})
+        var fields: Map<String, JsonValue> = {"contents": move contents}
+        if let range = self.buffers[b].screen.range(word.start, word.end, self.utf8) {
+            fields["range"] = move range
+        }
+        JsonValue.Object(fields: move fields)
+    }
+
+    // The place of `target` as the editor shows it, null for one that is not
+    // written anywhere or whose line has changed.
+    func location(&var self, v: Int, target: &LspTarget) -> JsonValue {
+        var m = target.module
+        var start = 0
+        var end = 0
+        if not target.file.is_empty() {
+            return lsp_location(lsp_uri(target.file), lsp_start())
+        }
+        if m < 0 {
+            borrow let p = self.views[v].session.cut.drops.bc.mir.tc {
+                let site = if target.decl >= 0 { p.decl_site(target.decl) } else { target.node }
+                if site < 0 {
+                    return JsonValue.Null
+                }
+                m = p.node_module(site)
+                let n = p.res.node(site)
+                start = n.start
+                // A binding no name declares, such as a `catch` block's `error`,
+                // stands at the start of what introduces it.
+                end = if p.res.is_leaf(site) { n.end } else { n.start }
+            }
+        }
+        if m < 0 {
+            return JsonValue.Null
+        }
+        let info = self.views[v].session.cut.drops.bc.mir.tc.res.module(m)
+        let text = self.views[v].session.cut.drops.bc.mir.tc.res.module_text(m)
+        let real = self.views[v].session.cut.drops.bc.mir.tc.res.name_text(info.real)
+        if info.line_count == 0 || not real.starts_with("/") {
+            return JsonValue.Null
+        }
+        let name = self.name_of(real)
+        if target.module >= 0 {
+            return lsp_location(name, lsp_start())
+        }
+        let b = self.buffer_of(real)
+        if b >= 0 {
+            self.buffers[b].screen.stand(text)
+            if let range = self.buffers[b].screen.range(start, end, self.utf8) {
+                return lsp_location(name, move range)
+            }
+            return JsonValue.Null
+        }
+        // The file as it is on disk, which for a broken one is not the text its
+        // answers come from.
+        var screen = lsp_screen(self.views[v].broken_text(real) ?? text)
+        screen.stand(text)
+        if let range = screen.range(start, end, self.utf8) {
+            return lsp_location(name, move range)
+        }
+        JsonValue.Null
+    }
+
+    func symbols(&var self, v: Int, b: Int) -> JsonValue {
+        let m = self.views[v].module(self.buffers[b].real)
+        if m < 0 {
+            return JsonValue.Array(items: Vector<JsonValue>())
+        }
+        self.buffers[b].screen.stand(self.views[v].session.cut.drops.bc.mir.tc.res.module_text(m))
+        lsp_outline(&self.views[v].session.cut.drops.bc.mir.tc, m, &self.buffers[b].screen, self.buffers[b].uri,
+                    self.nested, self.utf8)
+    }
+}
+
+// The real path of the file at `path`, "" when there is none.
+func lsp_real(path: String) -> String {
+    if path.is_empty() {
+        return ""
+    }
+    match Path(s: path).canonical() {
+        case Ok(found) -> found.as_string(),
+        case Err(_) -> ""
+    }
+}
+
+// Whether the client's capability under `keys` is on.
+func lsp_wants(capabilities: &JsonValue, keys: String) -> Bool {
+    let names = try! keys.split(".")
+    var here = capabilities.copy()
+    for k in 0..names.len() {
+        here = lsp_member(&here, names[k])
+    }
+    here.as_bool() ?? false
+}
+
+func lsp_location(uri: String, range: JsonValue) -> JsonValue {
+    JsonValue.Object(fields: {"uri": JsonValue.Text(value: uri), "range": move range})
+}
+
+// The empty range at a file's start.
+func lsp_start() -> JsonValue {
+    let at = JsonValue.Object(fields: {"line": JsonValue.Number(value: 0), "character": JsonValue.Number(value: 0)})
+    JsonValue.Object(fields: {"start": at.copy(), "end": move at})
+}
+
+// Adds the error `e`, shown at `range`, to `list`; nothing when it is not shown.
+func lsp_add_error(list: &var Vector<JsonValue>, e: &LspError, range: JsonValue?) {
+    guard let shown = move range else {
+        return
+    }
+    try! list.push(JsonValue.Object(fields: {"range": move shown,
+                                             "severity": JsonValue.Number(value: LSP_SEVERITY_ERROR),
+                                             "source": JsonValue.Text(value: "sawc"),
+                                             "code": JsonValue.Text(value: e.id),
+                                             "message": JsonValue.Text(value: e.message)}))
+}

@@ -315,7 +315,7 @@ public func res_package_root(maps: &Vector<ResMapping>, real: &String, dir: Stri
 // ENTRY POINTS:
 //     load_entry
 //     load_import
-//     res_layer_plan
+//     res_view_plan
 public func res_package_of(maps: &Vector<ResMapping>, real: &String, importer: String) -> String {
     let k = res_mapping_holding(&maps, &real)
     if k >= 0 {
@@ -396,7 +396,7 @@ func res_place(kind: ResPlaceKind) -> ResPlace {
 // answer.
 // ENTRY POINTS:
 //     import_target
-//     res_layer_plan
+//     res_view_plan
 public func res_import_place(text: &String, importer_name: &String, importer_dir: String, importer_real: &String,
                              importer_package: String, maps: &Vector<ResMapping>) -> ResPlace {
     let first = res_first_segment(&text)
@@ -611,6 +611,7 @@ extension ResProgram {
     //     load_builtins_modules
     //     load_entry
     //     load_import
+    //     res_run_layer
     public func module_for_file(&var self, path: String, real: String, name: String,
                                 kind: ResModuleKind, package: String, listed: Bool = true) -> Int {
         let known = self.module_of_file(&real)
@@ -657,7 +658,8 @@ extension ResProgram {
     // there is none, so `texts` stays indexed by module.
     func read_module(&var self, m: Int, path: String) {
         let info = self.modules[m]
-        let source = res_read_file(path)
+        let real = self.name_text(info.real)
+        let source = self.given.text(&real) ?? res_read_file(path)
         guard let text = source else {
             try! self.texts.push("")
             var msg = StringBuilder()

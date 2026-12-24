@@ -1,0 +1,57 @@
+// Texts that stand in for files: `sawc lsp` checks a program with a file's last
+// text that parsed while the one on disk does not (SL-1379).
+
+import std.serialize.{DecodeError, Decoder, EncodeError, Encoder}
+
+// THE GIVEN TEXTS: by a file's real path, the text to read in its place. Only
+// the text of a file a program loads is replaced; whether a file is there is
+// always asked of the disk. A program holds them while a layer loads and no
+// longer (`res_run_layer`), so they serialize as nothing.
+// ENTRY POINTS:
+//     read_module
+//     res_view_plan
+public struct ResGiven {
+    reals: Vector<String>
+    texts: Vector<String>
+}
+
+@synthesize
+extension ResGiven: ExplicitCopy {}
+
+public func res_given() -> ResGiven {
+    ResGiven(reals: Vector<String>(), texts: Vector<String>())
+}
+
+extension ResGiven {
+    // `text` in place of the file whose real path is `real`.
+    public func add(&var self, real: String, text: String) {
+        try! self.reals.push(real)
+        try! self.texts.push(text)
+    }
+
+    // The text given for the file whose real path is `real`, or None.
+    public func text(&self, real: &String) -> String? {
+        var k = 0
+        while k < self.reals.len() {
+            if self.reals[k].equals(real) {
+                return self.texts[k]
+            }
+            k = k + 1
+        }
+        None
+    }
+}
+
+extension ResGiven: Serialize {
+    public func serialize(&self, to: &var any Encoder) sync -> Result<Void, EncodeError> {
+        try to.begin_array(0)
+        return
+    }
+}
+
+extension ResGiven: Deserialize {
+    public static func deserialize(from: &var any Decoder) sync -> Result<ResGiven, DecodeError> {
+        try from.expect_array(0)
+        return res_given()
+    }
+}

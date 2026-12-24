@@ -3,6 +3,7 @@
 
 import sawparse.report.{Report, ReportEntry, ReportKind}
 import sawresolve.dump.{res_sort_strings}
+import sawresolve.given.{res_given}
 import sawresolve.imports.{res_same_binding}
 import sawresolve.lang.{ResLang}
 import sawresolve.layer.{FrontInputs, FrontLayer, FrontLayerKind, front_inputs, front_layer, front_layers}
@@ -49,6 +50,7 @@ public func resolve_program(path: String, std_root: String, names: &Vector<Strin
 // the `--module-path` packages are mapped in the program's.
 public func res_run_layer(p: &var ResProgram, layer: &var FrontLayer, inputs: &FrontInputs) {
     p.begin_layer(&var layer)
+    p.given = inputs.given.copy()
     match layer.kind {
         case Std -> {
             if not p.detect_std_layout() {
@@ -68,6 +70,7 @@ public func res_run_layer(p: &var ResProgram, layer: &var FrontLayer, inputs: &F
                 k = k + 1
             }
             let _ = p.load_entry(inputs.path)
+            p.load_files(&inputs)
         },
         case Package -> {
             var k = 0
@@ -75,22 +78,29 @@ public func res_run_layer(p: &var ResProgram, layer: &var FrontLayer, inputs: &F
                 p.add_package(inputs.names.get(k) ?? "", inputs.dirs.get(k) ?? "")
                 k = k + 1
             }
-            k = 0
-            while k < inputs.files.len() {
-                let file = inputs.files[k]
-                let real = p.real_path(&file)
-                let _ = p.module_for_file(file, real, inputs.modules[k], ResModuleKind.Package, inputs.package)
-                k = k + 1
-            }
+            p.load_files(&inputs)
         }
     }
     p.process_imports(&layer)
+    // Imports load the last modules, so nothing reads a given text past here.
+    p.given = res_given()
     p.check_none_cases(&layer)
     res_resolve_bodies(&var p, &layer)
     p.check_conformances(&layer)
 }
 
 extension ResProgram {
+    // Each of `inputs`' files, a module of the package it names.
+    func load_files(&var self, inputs: &FrontInputs) {
+        var k = 0
+        while k < inputs.files.len() {
+            let file = inputs.files[k]
+            let real = self.real_path(&file)
+            let _ = self.module_for_file(file, real, inputs.modules[k], ResModuleKind.Package, inputs.package)
+            k = k + 1
+        }
+    }
+
     // Stamps resolve's watermarks on `layer`, whose step begins.
     public func begin_layer(&self, layer: &var FrontLayer) {
         layer.module_first = self.modules.len()

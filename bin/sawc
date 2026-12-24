@@ -7,7 +7,8 @@
 # run first has build.py bring the stages up to date (a cached check when
 # nothing changed), so an installed `sawc` is always this tree's compiler, and
 # editing or pulling the compiler changes what the name means immediately. A
-# tree that cannot build its compiler fails here, naming why.
+# tree that cannot build its compiler fails here, naming why. `sawc lsp` alone
+# builds nothing.
 #
 # It is also usable without installing anything: put `<checkout>/bin` on $PATH.
 set -eu
@@ -26,6 +27,18 @@ done
 # `SAWLANG_ROOT` wins, matching the resolver's own precedence (design 238 D-b):
 # what the operator named beats what was inferred.
 ROOT=${SAWLANG_ROOT:-$(CDPATH= cd -- "$(dirname -- "$self")/.." && pwd)}
+
+# An editor starts the language server and waits for it, and one opened over a
+# compiler that does not build still needs it: it is the Stage 2 that is there,
+# whatever has changed since (SL-1379). With none there, the status is the one a
+# shell gives a command it cannot find, which editor/nvim/lsp/saw.lua reads.
+if [ "${1:-}" = lsp ]; then
+    if [ ! -x "$ROOT/.build/sawc-stage2" ]; then
+        echo "sawc lsp: no compiler is built in $ROOT yet, and an editor cannot wait for one: run \`sawc --version\` once, which builds it" >&2
+        exit 127
+    fi
+    exec "$ROOT/.build/sawc-stage2" "$@"
+fi
 
 # build.py needs only Python's standard library; the checkout's venv is
 # preferred where there is one.

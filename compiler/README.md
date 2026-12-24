@@ -78,7 +78,13 @@ compiler/
     src/front.saw     std's and the packages' layers, loaded or computed, and the
                       front cache's keys, stores and verify switch
     src/cache.saw     the caches' entries on disk; src/host.saw, files and the
-                      environment; src/docs.saw, the API JSON
+                      environment; src/docs.saw, the API JSON; src/checkroot.saw,
+                      the target and std a command checks against
+    src/lsp.saw       `sawc lsp`, the server ("The language server");
+                      src/lspview.saw, a checked package; src/lsptarget.saw, what
+                      a name means; src/lspanswer.saw, hover text and outlines;
+                      src/lsptext.saw, a file as shown against as checked;
+                      src/lspwire.saw, the protocol's framing and JSON
   seed/               the bootstrap seed's manifest (sawc's own IR per host target,
                       by SHA-256, on the blob host) and the commit it was emitted
                       from (pin); see "The seed"
@@ -501,6 +507,46 @@ refused at each stage, a broken invariant and a hundred checks, the run lane
 over slicers with a fault in the rewind, and the lint lane over entries that
 share some of their packages and modules.
 
+### The language server
+
+`sawc lsp` (`driver/src/lsp.saw`) reads a message, acts on it and answers, on one
+thread. It keeps two views, the ones used last (`driver/src/lspview.saw`), or one
+when they are too large together. A view is a session whose last layer is a whole
+package, every `.saw` file under its root, whichever of them is open; a file no
+package holds, a program under `tests/` among them, is a view of its own.
+`driver_session_view` is `driver_session_check` with those files listed, and
+`driver_session_borrows` runs the rest of the layer, through drops, once the
+errors typecheck found have been sent.
+
+There is no watcher. Before each answer the view's files are read and compared
+with the text it was checked with, and it is checked again when one differs or the
+package has another. The plan then finds which layers stand. When std's key is
+another, std is loaded again in a new session. Every key covers the digest of the
+running binary read at the start, since a rebuild replaces the file under a
+server that goes on running.
+
+A file that does not parse is read as it was when it last did
+(`resolve/src/given.saw`): the plan and the loader take the texts a layer is given
+in place of the files', so the rest of the program is checked and the file still
+answers, and only its own parse errors are shown for it. A broken file of std
+leaves the std that is loaded in place. A file that never parsed is left out, as a
+build leaves it out.
+
+Answers come through one funnel, `lsp_target`, whose comment has the matrix of
+what a name can be. Positions are the checked text's, and `LspScreen` keeps, for
+each line shown, which line of that text it is: an edit moves lines and unmoors
+the ones it touches, and a line with none has no answer.
+
+Standard output belongs to the protocol. The server moves it to a descriptor of
+its own before anything else and joins the first one to standard error, so a stray
+`print` cannot reach the client. A panic or a broken invariant ends the process
+with the request it was answering on standard error (`driver_note_abort`), and the
+editor starts another.
+
+`sawc lsp --coverage FILE...` prints how many of a file's names have a target and
+lists the others. `tests/lsp/soak.py` drives a server at random against a fresh
+`sawc`.
+
 Every step of `build.py` is cached by key, so an unchanged tree compiles and
 links nothing. The seed's files are cached under `.build/blobs/` by SHA-256,
 and the seed binary is built under `.build/seed/<key>/`, its key covering the
@@ -698,6 +744,14 @@ below that runs sawc runs Stage 2. It checks these things.
   refusal fixtures, requires a fixture for every rule it refuses by, evaluates
   the compiler's own source whole, and fails on any constant of tests/corpus/
   where the evaluator and typecheck's fold disagree.
+- **The language server** (`tests/lsp/lsp_lane.py`): `sessions/` holds what someone
+  does in an editor, a step a line, over files whose places have names, and each
+  runs with columns in bytes and in UTF-16 units. The matrix of what a name can
+  mean has a fixture a row. `edges.py` holds the bytes on the wire, the server's
+  end, std changing under it, and that nothing it runs prints. The names of Blade's
+  `builder.saw` and of `bodies.saw` with a definition may not fall below their
+  floors. `tests/lsp/nvim_lane.py`, the battery's `nvim` stage, does the same in a
+  headless Neovim with `editor/nvim` and nothing of the user's.
 - **The new std** (`tests/std/std_lane.py`): every module of `std/` resolves,
   typechecks, lowers and has its constants evaluated with no refusal and no
   invariant; the subset checker's std profile accepts it; each lang-item

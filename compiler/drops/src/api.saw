@@ -137,11 +137,19 @@ func drops_run_layer(p: &var DropsProgram, layer: &var FrontLayer, inputs: &Fron
 // elaborated.
 // ENTRY POINTS:
 //     drops_run_layer
-//     mono_front_std
-//     mono_front_program
 public func drops_layer_front(p: &var DropsProgram, layer: &var FrontLayer, inputs: &FrontInputs,
                               checked: &var StringBuilder, verified: &var StringBuilder) -> Bool {
     mir_run_layer(&var p.bc.mir, &var layer, &inputs)
+    drops_layer_checked(&var p, &layer, &var checked, &var verified)
+}
+
+// The layer front past the lowering: `layer`, lowered, verified and borrow
+// checked.
+// ENTRY POINTS:
+//     drops_layer_front
+//     mono_front_typed
+public func drops_layer_checked(p: &var DropsProgram, layer: &FrontLayer, checked: &var StringBuilder,
+                                verified: &var StringBuilder) -> Bool {
     var lines = StringBuilder()
     mir_append_module_checks(out: &var lines, p: &var p.bc.mir, first: layer.module_first)
     stagetime_begin(StageTime.Borrowck)

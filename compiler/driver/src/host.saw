@@ -1,5 +1,5 @@
-// What the driver asks of the host: files, directories, the environment and
-// standard error.
+// What the driver asks of the host: files, directories, the environment,
+// standard error, and the two streams the language server speaks over.
 
 import std.data.{Data}
 import std.directory.{Directory}
@@ -10,10 +10,34 @@ import std.systemerror.{SystemError}
 
 extern "C" {
     func __saw_rt_write_error(ptr: UnsafePointer<Int8>, len: Int)
+    func __saw_rt_fs_read(fd: Int, buf: UnsafePointer<Int8>, count: Int) -> Int
+    func __saw_rt_fs_write(fd: Int, buf: UnsafePointer<Int8>, count: Int) -> Int
+    func __saw_rt_sleep_ns(ns: UInt64) safe
+    func dup(fd: Int32) safe -> Int32
+    func dup2(from: Int32, to: Int32) safe -> Int32
+    func signal(number: Int32, handler: FuncPointer<(Int32) sync -> Void>) safe -> Int
 }
 
 public static DRIVER_NEWLINE: Int = 10
 public static DRIVER_SLASH: Int = 47
+
+// The runtime's tags for a wait and for a signal's interruption
+// (runtime/ABI.md, "Errors").
+static HOST_WOULD_BLOCK: Int = -1
+static HOST_INTERRUPTED: Int = -4
+// How long a stream that would block is left before it is tried again.
+static HOST_NAP_NANOS: UInt64 = 1_000_000
+
+static HOST_READ_SIZE: Int = 1 << 16
+static HOST_INPUT: Int = 0
+static HOST_OUTPUT: Int32 = 1
+static HOST_ERROR: Int32 = 2
+static HOST_ABORT: Int32 = 6
+
+// The request the language server is answering, for `driver_note_abort`.
+static HOST_NOTE_SIZE: Int = 1 << 12
+unsafe static var HOST_NOTE: [UInt8; HOST_NOTE_SIZE] = [0; HOST_NOTE_SIZE]
+unsafe static var HOST_NOTE_LENGTH: Int = 0
 
 // The value of environment variable `name`, or "" when it is unset or holds
 // no text.
@@ -76,6 +100,78 @@ public func driver_write_bytes(path: String, bytes: Data) unsafe blocking -> Res
     let _ = try file.write(bytes)
     try file.close()
     return
+}
+
+// Takes standard output for the caller alone and returns the descriptor that
+// writes to it. The first two streams a program prints to are one from here:
+// what the compiler, or a program it runs, writes to standard output goes to
+// standard error, so it can never land between the caller's own bytes. -1 when
+// the system refuses.
+public func driver_take_output() -> Int {
+    let own = dup(HOST_OUTPUT)
+    if own < 0 || dup2(HOST_ERROR, HOST_OUTPUT) < 0 {
+        return -1
+    }
+    own as Int
+}
+
+// Reads what standard input has, waiting for it, behind the bytes of `into`, and
+// returns how many bytes that was: 0 at the end, and on an error, after which
+// nothing more can be read either. It is one plain read(2) that holds the
+// thread, since the driver runs no executor (SL-1379).
+public func driver_read_input(into: &var Data) unsafe -> Int {
+    var buffer: [Int8; HOST_READ_SIZE] = [0; HOST_READ_SIZE]
+    while {
+        let n = __saw_rt_fs_read(HOST_INPUT, (&var buffer[0]) as UnsafePointer<Int8>, HOST_READ_SIZE)
+        if n >= 0 {
+            try! into.append_bytes((&var buffer[0]) as UnsafePointer<Int8>, n)
+            return n
+        }
+        if n == HOST_WOULD_BLOCK {
+            __saw_rt_sleep_ns(HOST_NAP_NANOS)
+        } else if n != HOST_INTERRUPTED {
+            return 0
+        }
+    }
+}
+
+// Writes all of `text` to the descriptor `to`; false when nothing reads it any
+// more.
+public func driver_write_output(to: Int, text: String) unsafe -> Bool {
+    let bytes = try! text.to_data()
+    var done = 0
+    while done < bytes.len() {
+        let n = __saw_rt_fs_write(to, bytes.byte_ptr() + done, bytes.len() - done)
+        if n >= 0 {
+            done = done + n
+        } else if n == HOST_WOULD_BLOCK {
+            __saw_rt_sleep_ns(HOST_NAP_NANOS)
+        } else if n != HOST_INTERRUPTED {
+            return false
+        }
+    }
+    true
+}
+
+// Has an abort, which is how a panic and a broken invariant end the process,
+// write what `driver_note_work` noted last to standard error first.
+public func driver_note_abort() unsafe {
+    let _ = signal(HOST_ABORT, { _ in
+        __saw_rt_write_error((&var HOST_NOTE[0]) as UnsafePointer<UInt8> as UnsafePointer<Int8>, HOST_NOTE_LENGTH)
+    })
+}
+
+// Notes `text` as what the process is doing, cut to what the note holds.
+public func driver_note_work(text: String) unsafe {
+    let bytes = try! "sawc lsp: it was answering: {text}\n".to_data()
+    let length = if bytes.len() < HOST_NOTE_SIZE { bytes.len() } else { HOST_NOTE_SIZE }
+    var k = 0
+    while k < length {
+        HOST_NOTE[k] = bytes[k]
+        k = k + 1
+    }
+    HOST_NOTE[length - 1] = DRIVER_NEWLINE as UInt8
+    HOST_NOTE_LENGTH = length
 }
 
 // `text` and a newline on standard error.

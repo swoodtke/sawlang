@@ -1,6 +1,6 @@
 # The cone of compiler/driver/src/main.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 568 declarations in 29 modules
+# 584 declarations in 29 modules
 
 std.alloc: 9
   extern __saw_rt_alloc
@@ -60,7 +60,7 @@ std.cbor: 40
   struct CborLevel
   struct CborScanFrame
 
-std.data: 33
+std.data: 34
   func data_bytes
   func data_capacity
   func data_of_string
@@ -68,6 +68,7 @@ std.data: 33
   func data_refused
   init Data.init
   method Data.append
+  method Data.append_bytes
   method Data.byte_ptr
   method Data.copy
   method Data.count
@@ -228,7 +229,7 @@ std.float: 35
   struct FloatDecimal
   struct FloatScan
 
-std.json: 46
+std.json: 49
   enum JsonValue
   func hex_digit
   func hex_value
@@ -254,9 +255,12 @@ std.json: 46
   method JsonReader.skip_whitespace
   method JsonReader.string
   method JsonReader.unexpected
+  method JsonValue.as_array
   method JsonValue.as_bool
   method JsonValue.as_int
+  method JsonValue.as_object
   method JsonValue.as_text
+  method JsonValue.is_null
   method JsonValue.parse
   method JsonValue.read
   method JsonValue.read_array
@@ -333,7 +337,7 @@ std.path: 13
   method Path.realpath_text
   struct Path
 
-std.prelude: 26
+std.prelude: 28
   enum Optional
   enum Ordering
   enum Result
@@ -349,6 +353,7 @@ std.prelude: 26
   method Optional.is_some
   method Optional.take
   method Optional.take_payload
+  method Range.next
   method Result.is_err
   method Result.is_ok
   method UnsafeMutableInterior.ptr
@@ -359,6 +364,7 @@ std.prelude: 26
   struct Atomic
   struct Hasher
   struct Range
+  struct RangeFull
   struct UnsafeMutableInterior
 
 std.process: 33
@@ -459,10 +465,12 @@ std.spinlock: 8
   method SpinLock.release
   struct SpinLock
 
-std.string: 57
+std.string: 62
   extern __saw_rt_alloc
   extern __saw_rt_dealloc
+  func bytes_copied
   func bytes_error_offset
+  func bytes_replaced
   func bytes_start
   func copy_into_scratch
   func digit_value
@@ -495,11 +503,13 @@ std.string: 57
   method String.ends_with
   method String.equals
   method String.find
+  method String.from_utf8
   method String.index_of
   method String.inside_character
   method String.is_empty
   method String.last_index_of
   method String.len
+  method String.map_ascii_case
   method String.parse_signed
   method String.parse_unsigned
   method String.replace
@@ -508,6 +518,7 @@ std.string: 57
   method String.substring
   method String.to_float
   method String.to_int
+  method String.to_lowercase
   method String.to_uint
   method String.trim
   method String.trim_end
@@ -588,7 +599,7 @@ std.utf8: 5
   func utf8_error_offset
   func utf8_sequence_width
 
-std.vector: 38
+std.vector: 43
   func greater_at
   func insertion_sort
   func merge_sort
@@ -596,6 +607,8 @@ std.vector: 38
   func sym_merge
   func vector_append_buffer_empty
   func vector_push_buffer_empty
+  func vector_remove_buffer_empty
+  func vector_remove_index_out_of_range
   func vector_swap_index_out_of_range
   init Vector.init
   method NaturalOrder.greater
@@ -615,8 +628,11 @@ std.vector: 38
   method Vector.len
   method Vector.pop
   method Vector.push
+  method Vector.relocate
+  method Vector.remove
   method Vector.reserve
   method Vector.reserve_slots
+  method Vector.retain
   method Vector.rotate
   method Vector.sort
   method Vector.swap

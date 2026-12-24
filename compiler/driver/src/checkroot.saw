@@ -1,0 +1,136 @@
+// What a checking command checks against, found without printing a word: the
+// target's record and the std root. The command says a refusal in its own way,
+// on standard output or, for `sawc lsp`, in the editor.
+
+import host.{DRIVER_SLASH, driver_path}
+import sawtarget.layout.{TargetFeatureState, target_cpu, target_cpu_refusal, target_effective_features,
+                         target_feature_state, target_front_end, target_known}
+import sawtypecheck.program.{TcTarget}
+import std.env.{Env}
+import std.file.{File}
+import std.path.{Path}
+
+// The triple a checking subcommand checks for when `--target` names none: an
+// LP64 host's, which every hosted triple sawc describes is.
+public func driver_check_triple() -> String {
+    "arm64-apple-darwin"
+}
+
+// The target record of a checking command, for `triple` with the subtarget
+// features `features`, the `--target-features` operand, which the record is
+// asked about as the effective list (`target_effective_features`) the build
+// subcommand compiles under, and the CPU `requested`, the `--target-cpu`
+// operand; or the refusal, headed by `command`, of a triple sawc does not
+// describe, a malformed feature list or a CPU the triple does not take.
+// ENTRY POINTS:
+//     driver_check_target
+//     lsp_setup
+public func driver_target_record(command: String, triple: String, requested: String, features: String,
+                                 freestanding: Bool) -> Result<TcTarget, String> {
+    if not target_known(triple) {
+        return Result<TcTarget, String>.Err(error: "sawc: unknown target {triple}")
+    }
+    let problem = driver_features_problem(features)
+    if problem.len() > 0 {
+        return Result<TcTarget, String>.Err(error: "sawc build: {problem}")
+    }
+    guard let cpu = target_cpu(triple, requested) else {
+        return Result<TcTarget, String>.Err(error: target_cpu_refusal(command, triple, requested))
+    }
+    return target_front_end(triple, target_effective_features(triple, cpu, features, freestanding))
+}
+
+// Why `features`, the operand of `--target-features`, is no feature list the
+// module's attribute group can carry as written, or "" when it is one: letters,
+// digits and `+-,._` alone, which also keeps a quote from ending the attribute's
+// string, and `forced-atomics` left off.
+public func driver_features_problem(features: String) -> String {
+    var k = 0
+    while k < features.len() {
+        let b = features.byte_at(k) as Int
+        let letter = (b >= 97 && b <= 122) || (b >= 65 && b <= 90)
+        let digit = b >= 48 && b <= 57
+        let mark = b == 43 || b == 45 || b == 44 || b == 46 || b == 95
+        if not (letter || digit || mark) {
+            return "--target-features takes a comma-separated list such as `+m,+a,+c`, of letters, digits and `+-,._`, not `{features}`"
+        }
+        k = k + 1
+    }
+    // `forced-atomics` has LLVM call `__sync_*` routines, which no
+    // environment is told to supply (SL-948).
+    if target_feature_state(features, "forced-atomics") == TargetFeatureState.On {
+        return "--target-features turns on `forced-atomics`, which has LLVM call `__sync_*` routines for the word's atomics, and no environment is told to supply those: without `+a`, sawc's output calls the five `__atomic_*_4` routines the environment supplies (LANGUAGE_SPEC.md, Profiles), so leave `forced-atomics` off"
+    }
+    ""
+}
+
+// `driver_std_root`'s search, printing nothing: the root lands in `root` and
+// the result is "", or the refusal text, headed by `command`, with `root`
+// left empty. `sawc --build-id` reports the refusal on standard error.
+// ENTRY POINTS:
+//     driver_std_root
+//     driver_build_id
+//     lsp_setup
+public func driver_locate_std_root(command: String, given: String, root: &var String) -> String {
+    if given.len() > 0 {
+        if driver_file_exists(driver_path(given, "prelude.saw", "")) {
+            root = given
+            return ""
+        }
+        return "{command}: --std-root {given} holds no std: prelude.saw is not there"
+    }
+    var tree = ""
+    let problem = driver_locate_sawlang_root(command, &var tree)
+    if problem.len() > 0 {
+        return problem
+    }
+    let found = driver_path(tree, "std", "")
+    if not driver_file_exists(driver_path(found, "prelude.saw", "")) {
+        return "{command}: no std at {found}: the sawlang tree this binary was built in holds no std/prelude.saw; pass --std-root DIR"
+    }
+    root = found
+    ""
+}
+
+// `driver_sawlang_root`'s search, printing nothing: the tree lands in `root`
+// and the result is "", or the refusal text with `root` left empty.
+public func driver_locate_sawlang_root(command: String, root: &var String) -> String {
+    let found = Env.executable_path()
+    let binary = match found {
+        case Ok(path) -> path,
+        case Err(e) -> {
+            return "{command}: cannot find this executable's path: {e}"
+        }
+    }
+    root = driver_parent(driver_parent(binary))
+    ""
+}
+
+// `path` without its last `/` and what follows it: "." when it has none, and
+// "/" for a name directly under the root.
+public func driver_parent(path: String) -> String {
+    var slash = 0 - 1
+    var i = 0
+    while i < path.len() {
+        if (path.byte_at(i) as Int) == DRIVER_SLASH {
+            slash = i
+        }
+        i = i + 1
+    }
+    if slash < 0 {
+        return "."
+    }
+    if slash == 0 {
+        return "/"
+    }
+    path.substring(0, slash)
+}
+
+// Whether the file at `path` opens for reading.
+public func driver_file_exists(path: String) -> Bool {
+    let opened = File.open(Path(s: path))
+    match opened {
+        case Ok(_) -> true,
+        case Err(_) -> false
+    }
+}

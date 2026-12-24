@@ -205,7 +205,7 @@ func docs_member_visibility(p: &TcProgram, d: Int) -> ResVis {
     tc_effective_visibility(&p, d)
 }
 
-func docs_vis_prefix(v: ResVis) -> String {
+public func docs_vis_prefix(v: ResVis) -> String {
     if v == ResVis.Private {
         return ""
     }
@@ -251,7 +251,7 @@ func docs_doc_child(p: &TcProgram, node: Int) -> Int {
 // The doc comment of a declaration, its lines joined by newlines, held by
 // `outer` (a Declaration or an ExtensionMember) or by the declaration's own
 // node; None when it has none.
-func docs_doc(p: &TcProgram, m: Int, outer: Int, node: Int) -> String? {
+public func docs_doc(p: &TcProgram, m: Int, outer: Int, node: Int) -> String? {
     var doc = docs_doc_child(&p, outer)
     if doc < 0 {
         doc = docs_doc_child(&p, node)
@@ -311,16 +311,24 @@ func docs_line(p: &TcProgram, m: Int, outer: Int, node: Int) -> Int {
 
 // --------------------------------------------------------------------- types
 
+// The length of a type's text in the API JSON, which has every type whole.
+public static DOCS_WHOLE: Int = Int.max
+
 // Type `t` in Saw syntax with every nominal type by its short name; `named`
 // lets a distinct alias print as its own name, which the alias's own target
-// must not.
-func docs_type_text(p: &TcProgram, t: Int, named: Bool) -> String {
+// must not. Past `most` bytes each further part is `…`: a type that holds the
+// one before it twice has a text that doubles at each level.
+func docs_type_text(p: &TcProgram, t: Int, named: Bool, most: Int) -> String {
     var out = StringBuilder()
-    docs_append_type(&p, &var out, t, named)
+    docs_append_type(&p, &var out, t, named, most)
     out.build()
 }
 
-func docs_append_type(p: &TcProgram, out: &var StringBuilder, t: Int, named: Bool) {
+func docs_append_type(p: &TcProgram, out: &var StringBuilder, t: Int, named: Bool, most: Int) {
+    if out.len() >= most {
+        try! out.append("…")
+        return
+    }
     if t < 0 {
         try! out.append("?")
         return
@@ -339,7 +347,7 @@ func docs_append_type(p: &TcProgram, out: &var StringBuilder, t: Int, named: Boo
                 if wrap {
                     try! out.append("(")
                 }
-                docs_append_type(&p, &var out, inner, true)
+                docs_append_type(&p, &var out, inner, true, most)
                 if wrap {
                     try! out.append(")")
                 }
@@ -354,7 +362,7 @@ func docs_append_type(p: &TcProgram, out: &var StringBuilder, t: Int, named: Boo
                     if k > 0 {
                         try! out.append(", ")
                     }
-                    docs_append_type(&p, &var out, p.types.arg(t, k), true)
+                    docs_append_type(&p, &var out, p.types.arg(t, k), true, most)
                     k = k + 1
                 }
                 try! out.append(">")
@@ -370,7 +378,7 @@ func docs_append_type(p: &TcProgram, out: &var StringBuilder, t: Int, named: Boo
         },
         case SelfType -> try! out.append("Self"),
         case Projection -> {
-            docs_append_type(&p, &var out, p.types.arg(t, 0), true)
+            docs_append_type(&p, &var out, p.types.arg(t, 0), true, most)
             try! out.append(".")
             try! out.append(p.name_text(p.res.decls[info.decl].name))
         },
@@ -386,7 +394,7 @@ func docs_append_type(p: &TcProgram, out: &var StringBuilder, t: Int, named: Boo
                     try! out.append(p.name_text(label))
                     try! out.append(": ")
                 }
-                docs_append_type(&p, &var out, p.types.arg(t, k), true)
+                docs_append_type(&p, &var out, p.types.arg(t, k), true, most)
                 k = k + 1
             }
             if info.count == 1 && not info.labeled {
@@ -401,28 +409,28 @@ func docs_append_type(p: &TcProgram, out: &var StringBuilder, t: Int, named: Boo
                 if k > 0 {
                     try! out.append(", ")
                 }
-                docs_append_type(&p, &var out, p.types.arg(t, k), true)
+                docs_append_type(&p, &var out, p.types.arg(t, k), true, most)
                 k = k + 1
             }
             try! out.append(")")
             try! out.append(tc_effects_text(info.a))
             try! out.append(" -> ")
-            docs_append_type(&p, &var out, info.b, true)
+            docs_append_type(&p, &var out, info.b, true, most)
         },
         case Ref -> {
             try! out.append(if info.a == 1 { "&var " } else { "&" })
-            docs_append_type(&p, &var out, info.b, true)
+            docs_append_type(&p, &var out, info.b, true, most)
         },
         case Slice -> {
             try! out.append(if info.a == 1 { "&var [" } else { "&[" })
-            docs_append_type(&p, &var out, info.b, true)
+            docs_append_type(&p, &var out, info.b, true, most)
             try! out.append("]")
         },
         case Array -> {
             try! out.append("[")
-            docs_append_type(&p, &var out, info.b, true)
+            docs_append_type(&p, &var out, info.b, true, most)
             try! out.append("; ")
-            docs_append_type(&p, &var out, p.types.arg(t, 0), true)
+            docs_append_type(&p, &var out, p.types.arg(t, 0), true, most)
             try! out.append("]")
         },
         case Any -> {
@@ -435,8 +443,8 @@ func docs_append_type(p: &TcProgram, out: &var StringBuilder, t: Int, named: Boo
     }
 }
 
-func docs_type(p: &TcProgram, t: Int) -> String {
-    docs_type_text(&p, t, true)
+public func docs_type(p: &TcProgram, t: Int, most: Int = DOCS_WHOLE) -> String {
+    docs_type_text(&p, t, true, most)
 }
 
 // ------------------------------------------------------------------ generics
@@ -670,26 +678,14 @@ func docs_self_kind(p: &TcProgram, d: Int) -> String? {
     "borrows"
 }
 
-// One func, method or init. `vis` is what it reports: a trait method has none
-// of its own and takes its trait's.
-func docs_write_callable(w: &var DocWriter, p: &TcProgram, d: Int, vis: ResVis) {
+// The signature of func, method or init `d`, as the source spells it, under the
+// visibility `vis`.
+public func docs_signature(p: &TcProgram, d: Int, vis: ResVis, most: Int = DOCS_WHOLE) -> String {
     let info = p.res.decls[d]
     let s = p.sigs[d]
     let is_init = info.kind == ResDeclKind.Init || info.kind == ResDeclKind.InitRequirement
     let is_static = (s.flags & TC_FLAG_STATIC) != 0 && not is_init
-    var twin = false
-    var source = d
-    if (s.flags & TC_FLAG_DERIVED_TWIN) != 0 {
-        twin = true
-        let original = p.res.twin_accessor(d)
-        if original >= 0 {
-            source = original
-        }
-    }
-    let from = p.res.decls[source]
     let name = p.name_text(info.name)
-    let owned = info.parent >= 0
-    // The signature, as the source spells it.
     var rendered = Vector<String>()
     if s.receiver == TcReceiver.Shared {
         try! rendered.push("&self")
@@ -702,7 +698,7 @@ func docs_write_callable(w: &var DocWriter, p: &TcProgram, d: Int, vis: ResVis) 
         var text = StringBuilder()
         try! text.append(p.name_text(param.name))
         try! text.append(": ")
-        try! text.append(docs_type(&p, param.ty))
+        try! text.append(docs_type(&p, param.ty, most))
         if let default = docs_default_text(&p, d, k) {
             try! text.append(" = ")
             try! text.append(default)
@@ -710,7 +706,7 @@ func docs_write_callable(w: &var DocWriter, p: &TcProgram, d: Int, vis: ResVis) 
         try! rendered.push(text.build())
         k = k + 1
     }
-    let returns = docs_type(&p, s.result)
+    let returns = docs_type(&p, s.result, most)
     var signature = StringBuilder()
     try! signature.append(docs_vis_prefix(vis))
     if is_init {
@@ -735,6 +731,29 @@ func docs_write_callable(w: &var DocWriter, p: &TcProgram, d: Int, vis: ResVis) 
         try! signature.append(" -> ")
         try! signature.append(returns)
     }
+    signature.build()
+}
+
+// One func, method or init. `vis` is what it reports: a trait method has none
+// of its own and takes its trait's.
+func docs_write_callable(w: &var DocWriter, p: &TcProgram, d: Int, vis: ResVis) {
+    let info = p.res.decls[d]
+    let s = p.sigs[d]
+    let is_init = info.kind == ResDeclKind.Init || info.kind == ResDeclKind.InitRequirement
+    let is_static = (s.flags & TC_FLAG_STATIC) != 0 && not is_init
+    var twin = false
+    var source = d
+    if (s.flags & TC_FLAG_DERIVED_TWIN) != 0 {
+        twin = true
+        let original = p.res.twin_accessor(d)
+        if original >= 0 {
+            source = original
+        }
+    }
+    let from = p.res.decls[source]
+    let name = p.name_text(info.name)
+    let owned = info.parent >= 0
+    let returns = docs_type(&p, s.result)
     let suspension = if docs_suspends(&p, d) { "suspending" } else { "sync" }
     var effect = suspension
     if (s.effects & TC_EFFECT_UNSAFE) != 0 {
@@ -747,12 +766,12 @@ func docs_write_callable(w: &var DocWriter, p: &TcProgram, d: Int, vis: ResVis) 
     w.open("\{")
     w.str_field("kind", if is_init { "init" } else if owned { "method" } else { "func" })
     w.str_field("name", name)
-    w.str_field("signature", signature.build())
+    w.str_field("signature", docs_signature(&p, d, vis))
     w.str_field("visibility", docs_vis_text(vis))
     docs_write_generics(&var w, &p, d)
     w.key("params")
     w.open("[")
-    k = 0
+    var k = 0
     while k < s.param_count {
         let param = p.params[s.param_first + k]
         let ptype = p.types.ty(param.ty)
@@ -1025,7 +1044,7 @@ func docs_extension_target(p: &TcProgram, d: Int) -> String {
         if info.kind == TcKind.Nominal && info.decl >= 0 {
             return p.res.decl_path(info.decl)
         }
-        return docs_type_text(&p, result, false)
+        return docs_type_text(&p, result, false, DOCS_WHOLE)
     }
     "?"
 }
@@ -1056,7 +1075,7 @@ func docs_extension_item(w: &var DocWriter, p: &TcProgram, d: Int, all: Bool) {
 func docs_alias_item(w: &var DocWriter, p: &TcProgram, d: Int) {
     let info = p.res.decls[d]
     let name = p.name_text(info.name)
-    let target = docs_type_text(&p, p.sigs[d].result, false)
+    let target = docs_type_text(&p, p.sigs[d].result, false, DOCS_WHOLE)
     var signature = StringBuilder()
     try! signature.append(docs_vis_prefix(info.vis))
     try! signature.append("type ")

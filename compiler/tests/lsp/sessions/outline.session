@@ -1,0 +1,60 @@
+# A file's outline: what is written, as it nests, and nothing the compiler derives.
+=== main.saw
+static LIMIT: Int = 4
+
+type Meters = Int
+
+@synthesize
+struct Bag<T: Copy>: ExplicitCopy, Equatable {
+    /// How many.
+    count: Int,
+    first: T
+}
+
+extension Bag<T> {
+    init(only: T) -> Bag<T> { Bag(count: 1, first: only) }
+    func size(&self) -> Int { self.count }
+    static func none(first: T) -> Bag<T> { Bag(count: 0, first: first) }
+}
+
+enum Shape { case Dot, case Circle(radius: Int) }
+
+trait Sized {
+    type Unit
+    func size(&self) -> Int
+}
+
+extension Shape: Sized {
+    type Unit = Int
+    func size(&self) -> Int { 1 }
+}
+
+extern "C" { func getpid() safe -> Int32 }
+
+@test func helper() -> Int { 1 }
+
+func main() { print(getpid()) }
+=== steps
+open main.saw
+outline main.saw
+  | Constant LIMIT
+  | Class Meters
+  | Struct Bag
+  |   Field count
+  |   Field first
+  | Module extension Bag<T>
+  |   Constructor init
+  |   Method size
+  |   Method none
+  | Enum Shape
+  |   EnumMember Dot
+  |   EnumMember Circle
+  | Interface Sized
+  |   TypeParameter Unit
+  |   Method size
+  | Module extension Shape
+  |   TypeParameter Unit
+  |   Method size
+  | Function getpid
+  | Function helper
+  | Function main

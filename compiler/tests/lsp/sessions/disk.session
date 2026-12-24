@@ -1,0 +1,30 @@
+# Files that change on disk behind the editor's back: a branch switched, another
+# program's edit, a file made and one removed.
+=== main.saw
+import shapes
+
+func main() {
+    print(shapes./*u_area*/area())
+}
+=== shapes.saw
+/*top*/public func /*area*/area() -> Int { 1 }
+=== steps
+open main.saw
+definition main.saw:u_area -> shapes.saw:area
+disk shapes.saw:top "" "// One line more.\n\n"
+definition main.saw:u_area -> shapes.saw:area
+disk shapes.saw:area "area" "space"
+definition main.saw:u_area -> nothing
+errors main.saw
+  | u_area import.unknown-symbol area
+disk shapes.saw:area "space" "/*back*/area"
+save main.saw
+errors main.saw
+definition main.saw:u_area -> shapes.saw:back
+remove shapes.saw
+save main.saw
+definition main.saw:u_area -> nothing
+write shapes.saw "public func /*made*/area() -> Int { 2 }\n"
+save main.saw
+errors main.saw
+definition main.saw:u_area -> shapes.saw:made
