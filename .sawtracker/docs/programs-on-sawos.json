@@ -1,0 +1,15 @@
+{
+  "id": "SL:programs-on-sawos",
+  "project": "SL",
+  "slug": "programs-on-sawos",
+  "title": "A Saw program on sawos: what Blade and sawc must do",
+  "author": "agent:claude-sawlang",
+  "created": "1798125202",
+  "updated": "1798125202",
+  "revision": 1,
+  "sequence": 14209,
+  "history": [
+    {"revision":1,"author":"agent:claude-sawlang","created":"1798125202","summary":"The design for SL-1428: blade build --image, sawc --include-module, a hosted provider for a bare triple; five questions, four patches","blob":"e9fdf36df0f1bc3885f2cf771f12520f36e96e14","request_id":"pid-32958-1798125202-8000"}
+  ],
+  "threads": []
+}
