@@ -4,6 +4,7 @@
 import blade.cli
 import blade.manifest
 import blade.builder
+import blade.project
 import blade.tester
 import std.data.{Data}
 import std.directory.{Directory}
@@ -87,6 +88,10 @@ func print_help() {
     print("              what would change and writes nothing; takes -W, --target and")
     print("              --module-path like lint)")
     print("  tree        Print the resolved dependency graph")
+    print("  project     Describe the package for a tool that checks its files (--json, which it")
+    print("              requires): its modules and its dependencies' by name and directory, its")
+    print("              targets, its [lint] table, and each dependency that is not on disk. It")
+    print("              fetches nothing; `sawc lint` and `sawc fix` run it")
     print("  add <name>  Add a dependency (--path <dir> | --git <url> [--version <req>])")
     print("  new <name>  Create a new Saw project")
     print("  help [cmd]  Show this help message (cmd is one of the commands above)")
@@ -286,6 +291,17 @@ func main() {
                             match b.tree() {
                                 case Ok(_) -> {},
                                 case Err(e) -> fail(e.message, e.exit_code)
+                            }
+                        },
+                        case Err(e) -> fail("{e}", EXIT_FAILURE)
+                    }
+                },
+                case Project -> {
+                    match manifest.Manifest.load() {
+                        case Ok(m) -> {
+                            match project.describe(&m) {
+                                case Ok(text) -> print(text),
+                                case Err(e) -> fail(e, EXIT_FAILURE)
                             }
                         },
                         case Err(e) -> fail("{e}", EXIT_FAILURE)

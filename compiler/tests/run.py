@@ -14,7 +14,8 @@ compares `sawc lex` with the golden fixtures in `lex/`, whose token
 kinds and lex errors must cover the lexer's; runs the subset checker over the
 compiler source and its own fixtures in `subset/`; holds the seed's fetch funnel to its
 cases against a local blob host (`seed/`); requires the driver's release
-number, what `--version` prints and the release tag to agree; holds every code
+number, what `--version` prints and the release tag to agree; holds the
+compiler's `saw-project.json` to `STAGE_PACKAGES` (`project_file.py`); holds every code
 comment to the mechanical comment rules against a baseline that may only shrink
 (`tools/commentlint.py`); compares the
 runtime ABI table compiled into sawc with `runtime/ABI.md` and the runtime's
@@ -132,6 +133,7 @@ import mono_lane  # noqa: E402
 
 sys.path.insert(0, os.path.join(HERE, "lint"))
 import lint_lane  # noqa: E402
+import project_file  # noqa: E402
 
 sys.path.insert(0, os.path.join(HERE, "diagnostics"))
 import diagnostics_lane  # noqa: E402
@@ -486,6 +488,12 @@ def run_version(run):
     run.count("version sources agreeing", len(found) + 1)
 
 
+def run_project_file(run):
+    """The compiler's `saw-project.json` against `STAGE_PACKAGES`, and the
+    comparison against descriptions with one fault each."""
+    _run_module(run, project_file)
+
+
 def run_comments(run):
     """The comment lint's own cases, then the tree against its shrink-only baseline."""
     _run_module(run, test_commentlint)
@@ -797,6 +805,7 @@ STEPS = (
     Step("prelude_doc", "always"),
     Step("seed", "always"),
     Step("version", "built"),
+    Step("project_file", "always"),
     Step("comments", "always"),
     Step("runtime_table", "after build"),
     Step("grammar_lint", "after build"),

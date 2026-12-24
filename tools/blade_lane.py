@@ -61,6 +61,9 @@ Steps, each printed, the first failure ending the run:
      (hosted and image) and not `blade test`; a dependency's `[lint]` is not read; a name in two
      lists, an unknown name and a wrong type are refused. `blade lint` and `blade fix` compile as
      `blade build` does (a runtime package, an `[sos]` image under `--target`, `--module-path`).
+  5j-project. `sawc lint` of a file of blade/ and of each package under libs/, with no `--module-path`,
+     asks `blade project --json` and finds in it what `blade lint` finds; a dependency that is not
+     there is a warning, `[lint]` applies, and a manifest Blade refuses is refused, naming it.
   5k. `blade build` of a program that is refused shows sawc's diagnostics as text with the source
      line on a pseudo-terminal, and as records through a pipe.
   6. `blade new` and `blade run` make and run a package in a directory under
@@ -3567,6 +3570,60 @@ def check_blade_lint_build_inputs(binary):
     blade_refused(binary, ["lint", "--module-path", "shared=../nodir"], app, "blade lint: `--module-path shared=../nodir`")
 
 
+def lint_findings(out, base):
+    """{(real path, line, column, category)} of the WARNING records of `out`, printed from `base`."""
+    found = set()
+    for line in out.splitlines():
+        cells = line.split("\t")
+        if cells[0] == "WARNING":
+            path, row, column = cells[2].rsplit(":", 2)
+            found.add((os.path.realpath(os.path.join(base, path)), row, column, cells[1]))
+    return found
+
+
+def check_project_description(binary=None):
+    """`sawc lint FILE` with no `--module-path` against `blade lint`, through the real
+    `blade project --json`: a copy of sawc stands beside a copy of `binary`, which is the Blade it
+    then runs."""
+    tree = os.path.join(WORK_DIR, "project")
+    shutil.rmtree(tree, ignore_errors=True)
+    os.makedirs(os.path.join(tree, ".build"))
+    sawc = os.path.join(tree, ".build", "sawc")
+    shutil.copy2(build.SAWC, sawc)
+    shutil.copy2(binary or SELF_BUILT, os.path.join(tree, ".build", "blade"))
+    os.symlink(os.path.join(REPO, "std"), os.path.join(tree, "std"))
+    for package in [BLADE_DIR] + [os.path.join(LIBS_DIR, name) for name in LIBRARIES]:
+        name = os.path.relpath(package, REPO)
+        print("blade: sawc lint of %s's files, with no flag, finds what blade lint finds" % name, flush=True)
+        files = sorted(os.path.join(at, f) for part in ("src", "tests")
+                       for at, _, held in os.walk(os.path.join(package, part)) for f in held
+                       if f.endswith(".saw") and os.sep + "fixtures" not in at)
+        code, out = run([sawc, "lint"] + files, BUILD_TIMEOUT_S)
+        blade_code, blade_out = run_blade(binary or SELF_BUILT, ["lint"], package)
+        ours, theirs = lint_findings(out, REPO), lint_findings(blade_out, package)
+        if code != blade_code or ours != theirs or code not in (0, 1):
+            raise Failure("sawc lint of %s exited %s and blade lint %s; found by one alone: %s\n%s"
+                          % (name, code, blade_code, sorted(ours ^ theirs)[:5], out[-2000:]))
+    package = os.path.join(tree, "lp")
+    write_text(os.path.join(package, "src", "main.saw"), LINT_MAIN)
+    write_text(os.path.join(package, "src", "util.saw"), LINT_UTIL)
+    manifest = os.path.join(package, "Saw.toml")
+    write_text(manifest, lint_manifest('allow = ["style"]\ndeny = ["naming-case"]\n',
+                                       extra='\n[dependencies]\ngone = { path = "../gone" }\n'))
+    print("blade: sawc lint applies [lint] and warns of a dependency that is not there", flush=True)
+    main = os.path.join(package, "src", "main.saw")
+    code, out = run([sawc, "lint", main], BUILD_TIMEOUT_S)
+    if code != 1 or [f[3] for f in lint_findings(out, REPO)] != ["naming-case"]:
+        raise Failure("sawc lint did not apply the package's [lint] table (exit %s)\n%s" % (code, out))
+    if "warning: %s: the dependency `gone` is left out: " % os.path.realpath(manifest) not in out:
+        raise Failure("sawc lint did not say that a dependency is missing\n%s" % out)
+    print("blade: sawc lint refuses a file whose Saw.toml Blade refuses, naming it", flush=True)
+    write_text(manifest, "[package]\nname = 1\n")
+    code, out = run([sawc, "lint", main], BUILD_TIMEOUT_S)
+    if code != 2 or "sawc lint: %s: " % os.path.realpath(manifest) not in out or "project --json` exited 1: " not in out:
+        raise Failure("sawc lint of a package with a broken manifest exited %s\n%s" % (code, out))
+
+
 def check_blade_lint_image(binary):
     """The `[sos]` image build passes the same flags: a `deny` entry refuses the image, and
     `warn` builds it."""
@@ -3710,6 +3767,7 @@ def lane():
         check_blade_native_link_flags()
         check_blade_image_link_flags()
         check_blade_lint()
+        check_project_description()
         check_lz4_image()
         check_blade_test_diagnostics()
         check_blade_diagnostics_form()

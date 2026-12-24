@@ -400,6 +400,8 @@ full; in short, the runner:
 - compares `sawc lex` with each golden fixture in `compiler/tests/lex/`
   (`NAME.saw` beside its expected `NAME.tokens`, and `NAME.docs` for doc
   trivia), byte for byte;
+- holds the compiler's `saw-project.json` to `STAGE_PACKAGES` in `build.py` (the
+  `project_file` step): a new stage is added to both;
 - requires one release number everywhere it is written (the `version` step):
   the driver's `driver_version`, what `sawc --version` prints and the release
   tag in `.sawtracker/version`, so a release bump edits both files;

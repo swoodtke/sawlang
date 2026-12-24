@@ -970,7 +970,8 @@ func main() {
   counted (`k += 1`), a `var` never written,
   `while true`, a redundant `public` and more; `sawc fix FILE` applies the
   fix-its, and `sawc lint --categories` lists them all. Suppress one with
-  `@lint(allow=unused-private)` on the declaration.
+  `@lint(allow=unused-private)` on the declaration. With no `--module-path`, both
+  find the file's packages through its `saw-project.json` or `Saw.toml`.
 - `///` documents the declaration below it and `//!` the file. One that
   documents nothing is an error. Follow the saw-docs skill for the text.
 

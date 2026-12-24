@@ -4,8 +4,9 @@
 // constructor makes it.
 //
 // With no arguments it runs a program that is clean through drops, one refused
-// at each stage, one whose layer ends in an `INVARIANT`, and a hundred checks
-// in a row. With arguments it runs each file named, and says how many it ran;
+// at each stage, two that write rows of std's few other programs write
+// (`compiler/tests/run/rewind/`), one whose layer ends in an `INVARIANT`, and a
+// hundred checks in a row. With arguments it runs each file named, and says how many it ran;
 // the run lane gives it one refused fixture of every stage against a slicer
 // with a fault, which it must fail on. Paths are the repository root's, where
 // the runner runs.
@@ -68,6 +69,8 @@ func main() {
     }
     pin_stage(&var held, "compiler/tests/run/hello.saw", Stage.Clean)
     pin_stage(&var held, "compiler/tests/std/layers/ext_probe.saw", Stage.Clean)
+    pin_stage(&var held, "compiler/tests/run/rewind/meets_trait.saw", Stage.Clean)
+    pin_stage(&var held, "compiler/tests/run/rewind/device_holds.saw", Stage.Typecheck)
     pin_stage(&var held, "tests/corpus/attr_duplicate_error.saw", Stage.Parse)
     pin_stage(&var held, "compiler/tests/resolve/refuse/name.undefined.value.saw", Stage.Resolve)
     pin_stage(&var held, "compiler/tests/typecheck/refuse/type.mismatch.argument.saw", Stage.Typecheck)

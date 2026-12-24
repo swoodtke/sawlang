@@ -393,17 +393,6 @@ func with_dependency(manifest: String, name: String, entry: String) -> Result<St
     return text
 }
 
-// The message of a `[sos]` failure: Blade's own wording gets the `Saw.toml
-// [sos]:` prefix, and one that already names the manifest's file (a TOML
-// error, which is read through `in_manifest`) stands as it is.
-public func sos_failure_text(manifest_path: String, error: String) -> String {
-    if error.starts_with(manifest_path) {
-        error
-    } else {
-        "Saw.toml [sos]: {error}"
-    }
-}
-
 // =============================================================================
 // Builder - Compiles Saw projects
 // =============================================================================
@@ -578,11 +567,7 @@ extension Builder {
     // The local directory a resolved dependency lives in: the path dir itself,
     // or the git checkout under .blade/deps/.
     public func dep_dir(&self, res: &Resolution, i: Int) -> String {
-        if res.kind(i).equals("git") {
-            ".blade/deps/{res.name(i)}-{res.version(i)}"
-        } else {
-            res.loc(i)
-        }
+        res.directory(i)
     }
 
     // The first line `<compiler> --version` prints, run as `compiler_command`

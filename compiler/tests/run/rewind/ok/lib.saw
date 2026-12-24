@@ -1,0 +1,4 @@
+// The package of `package_length.saw` and `package_length_refused.saw`: its own
+// layer uses neither static as a length.
+public static LANES: Int = 4
+public static PAIR: [Int; 2] = [1, 2]

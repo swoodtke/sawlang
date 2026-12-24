@@ -508,6 +508,46 @@ public func load_sos_config(dir: Path, requested: String = "") -> Result<SosConf
     return SosError(msg: "internal: [sos] vanished")
 }
 
+// The message of a `[sos]` failure: Blade's own wording gets the `Saw.toml
+// [sos]:` prefix, and one that already names the manifest's file (a TOML
+// error, which is read through `in_manifest`) stands as it is.
+public func sos_failure_text(manifest_path: String, error: String) -> String {
+    if error.starts_with(manifest_path) {
+        error
+    } else {
+        "Saw.toml [sos]: {error}"
+    }
+}
+
+/// Every triple the `[sos]` table of the manifest in `dir` describes a machine
+/// for, `load_sos_config`'s to ask about: its flat `target` first, then each
+/// `[sos.<triple>]`, in the manifest's order; none without an `[sos]` table. One
+/// that names no machine is refused as a build refuses it.
+public func sos_target_triples(dir: Path) -> Result<Vector<String>, Box<any Error>> {
+    let manifest = dir.join("Saw.toml")
+    let doc = try read_manifest(manifest)
+    let named = manifest.as_string()
+    var triples = Vector<String>()
+    if not try in_manifest(named, doc.root().expect("sos", TomlKind.Table)) {
+        return move triples
+    }
+    if let sos = doc.root().table("sos") {
+        let flat = try in_manifest(named, sos.optional_string("target")) ?? ""
+        if not flat.is_empty() {
+            try! triples.push(flat)
+        }
+        for section in sos_target_sections(&sos).iter() {
+            if not section.equals(flat) {
+                try! triples.push(section)
+            }
+        }
+    }
+    if triples.len() == 0 {
+        let _ = try load_sos_config(dir)
+    }
+    return move triples
+}
+
 // `load_sos_config` from the `[sos]` table on; `manifest` is the manifest's path.
 func sos_config_from(sos: &TomlTable, manifest: String, requested: String) -> Result<SosConfig?, Box<any Error>> {
     let emit = try in_manifest(manifest, sos.optional_string("emit")) ?? ""

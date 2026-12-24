@@ -144,6 +144,23 @@ ignores the table. Pass `-W NAME` or `-Wno-NAME` to `blade lint` or `blade
 fix` to override the table for one run; those flags come last, so they win.
 Only the root package's table counts, and a dependency is never reported.
 
+## Project description
+
+`blade project --json` prints what a tool needs to check one of the package's
+files: the package's modules and its dependencies' by name and directory, its
+targets with their flags, and its `[lint]` table. `sawc lint FILE` and `sawc fix
+FILE` run it for a file below a `Saw.toml` when no `--module-path` is given, so a
+single file can be linted without `blade lint`. The format is
+`saw-project.json`'s, in the spec's "Project descriptions" section.
+
+The command runs no git and writes no file. A git dependency is read from
+`.blade/deps/`, where `blade build` puts it. A dependency that is not on disk is
+listed in `missing` with the reason, and the package is described without it.
+
+For an `[sos]` package with several machines, `sawc lint FILE` checks for the
+first one in the manifest unless `--target` picks another, where `blade lint`
+requires `--target`.
+
 ## Object store
 
 A build of an `[sos]` image keeps the objects it compiled in a store that every

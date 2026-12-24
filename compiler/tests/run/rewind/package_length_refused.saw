@@ -1,0 +1,7 @@
+// An array length from a package's static that is no integer, which is refused:
+// the reason goes into a row the package's layer made.
+import ok.{PAIR}
+
+struct Grid { cells: [Int; PAIR] }
+
+func main() { print(PAIR[0]) }

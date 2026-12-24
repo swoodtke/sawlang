@@ -46,6 +46,7 @@ public enum BladeCommand: ExplicitCopy {
     case Clean(target: String),
     case New(name: String),
     case Tree,
+    case Project,
     case Add(name: String, kind: String, loc: String, version: String),
     case Help,
     case Version,
@@ -183,6 +184,11 @@ public func command_spec(command: String) -> CommandSpec? {
     }
     if command.equals("update") || command.equals("tree") || command.equals("version") {
         return CommandSpec(command: command, positionals: 0)
+    }
+    if command.equals("project") {
+        var spec = CommandSpec(command: command, positionals: 0)
+        spec.flag("--json", false, false)
+        return move spec
     }
     None
 }
@@ -565,6 +571,12 @@ extension Cli {
         }
         if cmd.equals("version") {
             return Cli(command: BladeCommand.Version)
+        }
+        if cmd.equals("project") {
+            if not scanned.has("--json") {
+                return ParseError(msg: "blade project requires --json, the one form it prints")
+            }
+            return Cli(command: BladeCommand.Project)
         }
         return Cli(command: BladeCommand.Tree)
     }

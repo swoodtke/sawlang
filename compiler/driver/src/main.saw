@@ -13,6 +13,8 @@
 //   sawc typecheck --check FILE... each entry file's signatures checked, refusals only
 //   sawc fix FILE...               the fix-its applied in every file `sawc lint` reports on, for the categories on by default
 //   sawc lint FILE...              each entry file's lint findings, and an exit status of 1 when there are any
+//                                  (without `--module-path`, lint and fix check each file as its project describes
+//                                  it, `project.saw`)
 //   sawc lint --categories         the lint categories, one `CATEGORY` line each
 //   sawc mir --dump FILE...        each entry file's program lowered to MIR, and its dump
 //   sawc mir --check FILE...       each entry file's program lowered, refusals and invariants only
@@ -119,6 +121,7 @@ import front.{DriverFront, driver_binary_digest, driver_entry_dirs, driver_entry
               driver_front_chain, driver_front_std_files, driver_hash_std_files, driver_key_text, driver_plan}
 import host.{DRIVER_NEWLINE, DRIVER_SLASH, driver_directory_exists, driver_environment, driver_make_directories,
              driver_path, driver_read_bytes, driver_time_line, driver_write_bytes, driver_write_error}
+import project.{driver_project_checking, driver_projects}
 import session.{DriverSession, driver_session, driver_session_check}
 import sha256.{Sha256}
 
@@ -152,6 +155,9 @@ func driver_usage() -> Int {
     print("                [--no-front-cache] [--diagnostics=records|text|auto] [--module-path NAME=DIR]... [BUILD-FLAG]...")
     print("                (FILE | @LIST)...")
     print("       (fix rewrites every file lint would report on, with lint's flags)")
+    print("       (without --module-path, lint and fix take each FILE's packages, target and lint table from its")
+    print("        project: a saw-project.json above it that names its package, else the Saw.toml above it, which")
+    print("        `blade project --json` describes, else the file alone; the command's flags stand over both)")
     print("       sawc mir (--dump | --check) [--notes] [--spans] [--lowerings] [--std-root DIR] [--target TRIPLE]")
     print("                [--target-features FEATURES] [--target-cpu NAME] [--module-path NAME=DIR]... [FILE | @LIST]...")
     print("       sawc eval (--dump | --check) [--notes] [--lowerings] [--std-root DIR] [--target TRIPLE]")
@@ -4510,6 +4516,8 @@ struct DriverLintFlags {
     cpu: String
     names: Vector<String>
     dirs: Vector<String>
+    // The operands of the `-W` flags, in order, each of them already in `lint`.
+    words: Vector<String>
     inputs: Vector<DriverInput>
 }
 
@@ -4518,8 +4526,8 @@ extension DriverLintFlags: NoCopy {}
 func driver_lint_flags_start(mode: LintMode) -> DriverLintFlags {
     DriverLintFlags(lint: lint_config_start(mode), form: DriverForm.Auto, categories: false, check: false, no_front: false,
                     provider: false, freestanding: false, hidden: false, std_root: "",
-                    triple: driver_check_triple(), features: "", cpu: "", names: Vector<String>(),
-                    dirs: Vector<String>(), inputs: Vector<DriverInput>())
+                    triple: "", features: "", cpu: "", names: Vector<String>(), dirs: Vector<String>(),
+                    words: Vector<String>(), inputs: Vector<DriverInput>())
 }
 
 // THE LINT COMMANDS' FLAG PARSER: reads the arguments of `sawc lint` (or, with
@@ -4550,6 +4558,9 @@ func driver_lint_flags(args: &Vector<String>, command: String, fixing: Bool, fla
             let taken = driver_lint_arg(&args, i, &var flags.lint, command)
             if taken < 0 {
                 return DRIVER_EXIT_USAGE
+            }
+            if arg.starts_with("-W") {
+                try! flags.words.push(if taken == 2 { args.get(i + 1) ?? "" } else { arg.substring(2, arg.len()) })
             }
             i = i + taken - 1
         } else if arg.equals("--runtime") || arg.equals("--runtime-provider") {
@@ -4596,6 +4607,138 @@ func driver_lint_flags(args: &Vector<String>, command: String, fixing: Bool, fla
     -1
 }
 
+// One file `sawc lint` or `sawc fix` checks: the program's packages, std,
+// target and profile, and the findings asked for.
+struct DriverLintRun {
+    path: String
+    std_root: String
+    triple: String
+    cpu: String
+    features: String
+    target: TcTarget
+    freestanding: Bool
+    provider: Bool
+    hidden: Bool
+    names: Vector<String>
+    dirs: Vector<String>
+    lint: LintConfig
+}
+
+extension DriverLintRun: NoCopy {
+    // Whether one session checks both, which is one std, target and profile.
+    func same_session(&self, other: &DriverLintRun) -> Bool {
+        (self.std_root.equals(other.std_root) && self.triple.equals(other.triple) && self.cpu.equals(other.cpu)
+         && self.features.equals(other.features) && self.freestanding == other.freestanding
+         && self.provider == other.provider && self.hidden == other.hidden)
+    }
+
+    func session(&self, front_on: Bool) -> DriverSession {
+        driver_session(driver_front(self.std_root, self.target, false, self.freestanding, self.provider, front_on,
+                                    false), self.hidden)
+    }
+}
+
+// THE LINT COMMANDS' FILES: what each file `flags` lists is checked with, in
+// order, or None once every reason is printed that one cannot be. With a
+// `--module-path` the command line says it all; without one, each file is
+// checked as the project it belongs to describes it (`driver_project_checking`),
+// so that a flag of the command stands over the description: `--std-root`,
+// `--target`, `--target-cpu` and `--target-features` replace what it says, and
+// `--freestanding`, `--runtime`, `--no-hidden-alloc` and the `-W` flags add to it.
+// Nothing is checked, and `sawc fix` writes nothing, while a description does
+// not read. `mode` is the command's.
+// ENTRY POINTS:
+//     driver_lint
+//     driver_fix
+func driver_lint_runs(flags: &DriverLintFlags, command: String, mode: LintMode) -> Vector<DriverLintRun>? {
+    var runs = Vector<DriverLintRun>()
+    var projects = driver_projects(command)
+    var refusals = Vector<String>()
+    var k = 0
+    while k < flags.inputs.len() {
+        let path = flags.inputs[k].path
+        k = k + 1
+        var names = flags.names.copy()
+        var dirs = flags.dirs.copy()
+        var std_root = flags.std_root
+        var triple = flags.triple
+        var cpu = flags.cpu
+        var features = flags.features
+        var freestanding = flags.freestanding
+        var provider = flags.provider
+        var hidden = flags.hidden
+        var words = Vector<String>()
+        var described = ""
+        if flags.names.len() == 0 {
+            match driver_project_checking(&var projects, path, triple, cpu) {
+                case Ok(found) -> {
+                    names = found.names.copy()
+                    dirs = found.dirs.copy()
+                    std_root = if std_root.is_empty() { found.std_root } else { std_root }
+                    triple = found.triple
+                    cpu = found.cpu
+                    features = if features.is_empty() { found.features } else { features }
+                    freestanding = freestanding || found.freestanding
+                    provider = provider || found.provider
+                    hidden = hidden || found.hidden
+                    words = found.words.copy()
+                    if not found.target.is_empty() {
+                        described = "{found.from}: this is the target `{found.target}` it describes"
+                    }
+                },
+                case Err(e) -> {
+                    if not refusals.contains(&e.text) {
+                        print("{}: {}", command, e.text)
+                        try! refusals.push(e.text)
+                    }
+                    continue
+                }
+            }
+        }
+        if triple.is_empty() {
+            triple = driver_check_triple()
+        }
+        guard let target = driver_check_target(command, triple, cpu, features, freestanding) else {
+            if not described.is_empty() {
+                print("{}: {}", command, described)
+            }
+            return None
+        }
+        std_root = driver_std_root(command, std_root)
+        if std_root.len() == 0 {
+            return None
+        }
+        var lint = driver_lint_config(&words, &flags, mode)
+        driver_lint_scope(&var lint, path, &names)
+        try! runs.push(DriverLintRun(path: path, std_root: std_root, triple: triple, cpu: cpu, features: features,
+                                     target: target, freestanding: freestanding, provider: provider, hidden: hidden,
+                                     names: move names, dirs: move dirs, lint: move lint))
+    }
+    if refusals.len() > 0 {
+        return None
+    }
+    move runs
+}
+
+// The findings asked for by a project's `-W` operands `words` and then by the
+// command's own flags, which come last and so decide.
+func driver_lint_config(words: &Vector<String>, flags: &DriverLintFlags, mode: LintMode) -> LintConfig {
+    var config = lint_config_start(mode)
+    var k = 0
+    // Every operand has been applied once already, so none is refused here.
+    while k < words.len() {
+        try! lint_config_apply(&var config, words[k])
+        k = k + 1
+    }
+    k = 0
+    while k < flags.words.len() {
+        try! lint_config_apply(&var config, flags.words[k])
+        k = k + 1
+    }
+    config.modules = flags.lint.modules.copy()
+    move config
+}
+
 // `sawc fix`: the fix-its of the lint categories `sawc lint` would report,
 // applied where they stand, in every file the same flags make loud: each FILE
 // as an entry, the modules beside it, and the `--module-path` modules
@@ -4615,32 +4758,25 @@ func driver_fix(args: &Vector<String>) -> Int {
     if flags.inputs.len() == 0 {
         return driver_usage()
     }
-    guard let checked_for = driver_check_target("sawc fix", flags.triple, flags.cpu, flags.features,
-                                                flags.freestanding) else {
-        return DRIVER_EXIT_USAGE
-    }
-    flags.std_root = driver_std_root("sawc fix", flags.std_root)
-    if flags.std_root.len() == 0 {
+    guard let runs = driver_lint_runs(&flags, "sawc fix", LintMode.Fix) else {
         return DRIVER_EXIT_USAGE
     }
     let front_on = driver_front_choice("sawc fix", flags.no_front)
     if front_on < 0 {
         return DRIVER_EXIT_USAGE
     }
-    var session = driver_session(driver_front(flags.std_root, checked_for, false, flags.freestanding, flags.provider,
-                                              front_on == 1, false), flags.hidden)
     var shown = driver_shown(flags.form)
     var status = 0
     var k = 0
-    while k < flags.inputs.len() {
-        if let input = flags.inputs.get(k) {
-            driver_lint_scope(&var flags.lint, input.path, &flags.names)
-            if not driver_fix_file(input.path, &var session, flags.check, &flags.names, &flags.dirs, &flags.lint,
-                                   &var shown) {
+    while k < runs.len() {
+        let first = k
+        var session = runs[k].session(front_on == 1)
+        while k < runs.len() && runs[k].same_session(&runs[first]) {
+            if not driver_fix_file(&runs[k], &var session, flags.check, &var shown) {
                 status = 1
             }
+            k = k + 1
         }
-        k = k + 1
     }
     driver_show_count(&shown)
     status
@@ -4648,10 +4784,9 @@ func driver_fix(args: &Vector<String>) -> Int {
 
 // One entry of `sawc fix`, checked in `session`; false when a file could not be
 // written.
-func driver_fix_file(path: String, session: &var DriverSession, check: Bool, names: &Vector<String>,
-                     dirs: &Vector<String>, lint: &LintConfig, shown: &var DriverShown) -> Bool {
-    let _ = driver_session_check(&var session, path, &names, &dirs)
-    driver_fix_checked(path, &session.cut.drops.bc.mir.tc, check, &lint, &var shown)
+func driver_fix_file(run: &DriverLintRun, session: &var DriverSession, check: Bool, shown: &var DriverShown) -> Bool {
+    let _ = driver_session_check(&var session, run.path, &run.names, &run.dirs)
+    driver_fix_checked(run.path, &session.cut.drops.bc.mir.tc, check, &run.lint, &var shown)
 }
 
 // The first resolve refusal in module `m` (any module when `m` is negative) as
@@ -4870,33 +5005,26 @@ func driver_lint(args: &Vector<String>) -> Int {
     if flags.inputs.len() == 0 {
         return driver_usage()
     }
-    guard let checked_for = driver_check_target("sawc lint", flags.triple, flags.cpu, flags.features,
-                                                flags.freestanding) else {
-        return DRIVER_EXIT_USAGE
-    }
-    flags.std_root = driver_std_root("sawc lint", flags.std_root)
-    if flags.std_root.len() == 0 {
+    guard let runs = driver_lint_runs(&flags, "sawc lint", LintMode.Lint) else {
         return DRIVER_EXIT_USAGE
     }
     let front_on = driver_front_choice("sawc lint", flags.no_front)
     if front_on < 0 {
         return DRIVER_EXIT_USAGE
     }
-    var session = driver_session(driver_front(flags.std_root, checked_for, false, flags.freestanding, flags.provider,
-                                              front_on == 1, false), flags.hidden)
     var shown = driver_shown(flags.form)
     var status = 0
     var k = 0
-    while k < flags.inputs.len() {
-        if let input = flags.inputs.get(k) {
-            driver_lint_scope(&var flags.lint, input.path, &flags.names)
-            let found = driver_lint_file(input.path, &var session, &flags.names, &flags.dirs, &flags.lint,
-                                         flags.std_root, &var shown)
+    while k < runs.len() {
+        let first = k
+        var session = runs[k].session(front_on == 1)
+        while k < runs.len() && runs[k].same_session(&runs[first]) {
+            let found = driver_lint_file(&runs[k], &var session, &var shown)
             if found == 3 || (found == 1 && status != 3) {
                 status = found
             }
+            k = k + 1
         }
-        k = k + 1
     }
     driver_show_count(&shown)
     status
@@ -4905,19 +5033,18 @@ func driver_lint(args: &Vector<String>) -> Int {
 // One file of `sawc lint`, checked in `session`: 0 when it has no finding, 1
 // when it has some, and 3 after printing its refusals when the program does
 // not typecheck.
-func driver_lint_file(path: String, session: &var DriverSession, names: &Vector<String>, dirs: &Vector<String>,
-                      lint: &LintConfig, std_root: String, shown: &var DriverShown) -> Int {
-    let first = driver_session_check(&var session, path, &names, &dirs)
-    let checking = TypecheckOptions(std_root: std_root, dump: false, notes: false, interfaces: false,
+func driver_lint_file(run: &DriverLintRun, session: &var DriverSession, shown: &var DriverShown) -> Int {
+    let first = driver_session_check(&var session, run.path, &run.names, &run.dirs)
+    let checking = TypecheckOptions(std_root: run.std_root, dump: false, notes: false, interfaces: false,
                                     summaries: false, lint: lint_config_start(LintMode.Build))
-    let head = driver_file_line(path)
+    let head = driver_file_line(run.path)
     var report = Report()
     let refused = typecheck_report(out: &var report, p: &session.cut.drops.bc.mir.tc, options: &checking, first: first)
     if refused != 0 || report.has_invariants() {
         driver_show(head, &report, "", &var shown)
         return 3
     }
-    let selection = lint_select(&session.cut.drops.bc.mir.tc, &lint)
+    let selection = lint_select(&session.cut.drops.bc.mir.tc, &run.lint)
     append_lint_findings(out: &var report, p: &session.cut.drops.bc.mir.tc, selection: &selection,
                          kind: ReportKind.Warning)
     var total = StringBuilder()

@@ -1,0 +1,113 @@
+// `blade project --json` describes the package without fetching: its packages by
+// name and directory, a target per machine or the host, the runtime and
+// hidden-allocation keys, the lint table, and each dependency that is not on
+// disk. It writes nothing, and refuses what a build would refuse.
+
+import blade.manifest.*
+import blade.project.*
+import std.directory.{Directory}
+import std.file.{File}
+import std.json.{JsonValue}
+import std.path.{Path}
+
+extern "C" {
+    func system(command: UnsafePointer<Int8>) -> Int32
+}
+
+func sh(command: String) unsafe {
+    let status = system(command.c_string()!)
+    assert(status == 0, "failed: {command}")
+}
+
+func description(dir: String) -> Result<String, String> {
+    match Manifest.load_from(Path(s: dir)) {
+        case Ok(m) -> { return describe(&m) },
+        case Err(e) -> { return Result<String, String>.Err(error: "{e}") }
+    }
+}
+
+func described(dir: String) -> String {
+    match description(dir) {
+        case Ok(text) -> {
+            assert(JsonValue.parse(text).is_ok(), "{dir}: not JSON: {text}")
+            text
+        },
+        case Err(e) -> panic("{dir}: {e}")
+    }
+}
+
+func refusal(dir: String) -> String {
+    match description(dir) {
+        case Ok(text) -> panic("{dir} should be refused: {text}"),
+        case Err(e) -> e
+    }
+}
+
+func says(text: String, part: String) {
+    assert(text.contains(part), "`{part}` is not in `{text}`")
+}
+
+func machines() {
+    let host = described("tests/fixtures/buildapp/app")
+    says(host, "\"version\": 1,")
+    says(host, "\{\"name\": \"host\", \"freestanding\": false, \"runtime\": false, \"no_hidden_alloc\": false\}")
+    says(host, "\"missing\": []")
+    says(described("tests/fixtures/runtime_pkg"), "\"runtime\": true")
+    says(described("tests/fixtures/no_hidden_alloc_true"), "\"no_hidden_alloc\": true")
+
+    let several = described("tests/fixtures/sosmulti")
+    says(several, "\{\"name\": \"riscv32-unknown-none-elf\", \"triple\": \"riscv32-unknown-none-elf\", \"features\": \"+m,+a,+c\", \"freestanding\": true")
+    says(several, "\"triple\": \"aarch64-unknown-none-elf\", \"freestanding\": true")
+    assert(not several.contains("\"host\""), "an image package has no host target: {several}")
+    says(described("tests/fixtures/sosxtensa_cpu"), "\"cpu\": \"esp32\"")
+    says(refusal("tests/fixtures/sosunknown_subtable"), "Saw.toml [sos]: [sos.")
+}
+
+func lint_table() {
+    let text = described("tests/fixtures/lint_ok")
+    says(text, "\"lint\": \{\"deny\": [\"")
+    says(refusal("tests/fixtures/lint_bad_key"), "lint_bad_key/Saw.toml: [lint] has an unknown key")
+}
+
+func packages() unsafe {
+    let root = ".build/scratch/project_json"
+    sh("rm -rf {root}")
+    sh("mkdir -p {root}/app/src {root}/near/src {root}/hollow {root}/app/.blade/deps")
+    let app = "[package]\\nname = \\\"app\\\"\\nversion = \\\"1.0.0\\\"\\n\\n[dependencies]\\n"
+    let git = "git = \\\"file:///nowhere/at/all\\\""
+    sh("printf \"{app}near = \{ path = \\\"../near\\\" \}\\nhollow = \{ path = \\\"../hollow\\\" \}\\ngone = \{ path = \\\"../gone\\\" \}\\nkept = \{ {git}, version = \\\"^1.0.0\\\" \}\\nfar = \{ {git}, version = \\\"^2.0.0\\\" \}\\n\" > {root}/app/Saw.toml")
+    for name in (try! "near hollow kept-1.2.0 kept-1.10.0 kept-2.0.0 far-1.0.0".split(" ")).iter() {
+        let at = if name.contains("-") { "{root}/app/.blade/deps/{name}" } else { "{root}/{name}" }
+        let short = (try! name.split("-")).get(0) ?? ""
+        sh("mkdir -p {at} && printf '[package]\\nname = \"{short}\"\\nversion = \"1.0.0\"\\n' > {at}/Saw.toml")
+        if name.contains("-") {
+            sh("mkdir -p {at}/src")
+        }
+    }
+    let home = try! Directory.current()
+    try! Directory.set_current(Path(s: "{root}/app"))
+    let here = (try! Directory.current()).as_string()
+    let text = described(here)
+    says(text, "\{\"name\": \"app\", \"root\": \"{here}/src\"\}")
+    says(text, "\"name\": \"near\", \"root\": \"/")
+    says(text, "/project_json/near/src\"")
+    // The highest checkout that satisfies the requirement, as a fetch chooses.
+    says(text, "\{\"name\": \"kept\", \"root\": \"{here}/.blade/deps/kept-1.10.0/src\"\}")
+    says(text, "\{\"name\": \"gone\", \"why\": \"")
+    says(text, "/project_json/gone holds no Saw.toml\"")
+    says(text, "\{\"name\": \"hollow\", \"why\": \"there is no directory ")
+    says(text, "\{\"name\": \"far\", \"why\": \"no checkout of file:///nowhere/at/all that satisfies `^2.0.0` is under .blade/deps; `blade build` fetches one\"\}")
+    assert(not File.exists(Path(s: "Saw.lock")), "describing a package writes no Saw.lock")
+    assert(not File.exists(Path(s: ".blade/.gitignore")), "nor anything under .blade")
+    try! Directory.set_current(home)
+
+    says(refusal("tests/fixtures/cycle/p"), "dependency resolution failed: dependency cycle: ")
+    says(refusal("tests/fixtures/twosrc/app"), "is required from two different sources")
+}
+
+func main() {
+    machines()
+    lint_table()
+    packages()
+    print("project_json: ok")
+}

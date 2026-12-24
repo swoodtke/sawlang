@@ -259,6 +259,14 @@ func main() {
     expect_accepted("version")
     expect_refused("help --x", "blade help: unknown flag `--x`")
     expect_refused("version --x", "blade version: unknown flag `--x`")
+
+    // -------------------------------------------------------------- project
+    expect_accepted("project --json")
+    expect_refused("project", "blade project requires --json, the one form it prints")
+    expect_refused("project --json --json", "blade project: `--json` was given twice")
+    expect_refused("project --json=x", "blade project: `--json` takes no value")
+    expect_refused("project --target x", "blade project: unknown flag `--target`")
+    expect_refused("project --json app", "blade project takes no arguments, got `app`")
     // `help` takes zero or one word: a subcommand prints the one help text.
     match parsed("help build") {
         case Help -> {},

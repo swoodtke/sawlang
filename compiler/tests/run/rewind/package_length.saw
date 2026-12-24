@@ -1,0 +1,11 @@
+// An array length from a package's static, which is evaluated for this program
+// and not for the package: the static's typing, verdict and value are rows the
+// package's layer made.
+import ok.{LANES}
+
+struct Grid { cells: [Int; LANES] }
+
+func main() {
+    let g = Grid(cells: [0; LANES])
+    print(g.cells[0])
+}

@@ -120,8 +120,6 @@ public struct MirProgram {
     // The closures met while a function is lowered, lowered after it.
     pending: Vector<Int>  // front: rewritten in place
     pending_parents: Vector<Int>  // front: rewritten in place
-    // How many closures each declaration's bodies hold so far.
-    closure_counts: ResIndex
     // (spelling of a `Function` constant, 0) -> the declaration it names
     // (`function_constant`); a `FuncPointer`'s address is that function's.
     function_targets: ResIndex
@@ -281,7 +279,7 @@ func mir_empty_program(tc: TcProgram) -> MirProgram {
                absent_chains: Vector<Int>(), unreached: Vector<Int>(), unreached_nodes: Vector<Int>(),
                leaf_local: Vector<Int>(),
                touched: Vector<Int>(), leaf_capture: Vector<Int>(), pending: Vector<Int>(),
-               pending_parents: Vector<Int>(), closure_counts: ResIndex(), function_targets: ResIndex(),
+               pending_parents: Vector<Int>(), function_targets: ResIndex(),
                copy_costs: Vector<Int>(), statement_windows: Vector<Int>(), refused: false, moved_parts: Vector<Int>(),
                leftover_parts: Vector<Int>(), release_fields: Vector<Int>(), release_types: Vector<Int>(),
                aux: Vector<Int>(), accessors: Vector<MirAccessor>(), accessor_of: Vector<Int>(),

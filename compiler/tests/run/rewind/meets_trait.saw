@@ -1,0 +1,13 @@
+// Asks std's types whether they meet a trait of the program: each answer fills in
+// a row of `meets_trait` that std's own check left unknown.
+trait Measured { func len(&self) -> Int }
+extension String: Measured {}
+extension Vector: Measured {}
+
+func size<S: Measured>(s: &S) -> Int { s.len() }
+
+func main() {
+    let s = "abc"
+    let v: Vector<Int> = [1, 2]
+    print(size(&s) + size(&v))
+}

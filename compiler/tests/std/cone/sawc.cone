@@ -1,6 +1,6 @@
 # The cone of compiler/driver/src/main.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 491 declarations in 28 modules
+# 568 declarations in 29 modules
 
 std.alloc: 9
   extern __saw_rt_alloc
@@ -191,8 +191,11 @@ std.file: 56
   struct WriteTurns
   struct WriterGate
 
-std.float: 14
+std.float: 35
   func __float_decimal_length
+  func __float_is_digit
+  func __float_leading_zeros
+  func __float_lemire
   func __float_log10_pow2
   func __float_log10_pow5
   func __float_mul_high
@@ -202,12 +205,78 @@ std.float: 14
   func __float_multiple_of_pow5
   func __float_pow5bits
   func float_append
+  func float_digit
+  func float_exact
+  func float_nonfinite
+  func float_parse
+  func float_scan
   method Float._raw_exponent
   method Float._raw_mantissa
   method Float._shortest
+  method Float.from
+  method Float.is_finite
   method Float.to_bits
+  method FloatDecimal.double
+  method FloatDecimal.empty
+  method FloatDecimal.halve
+  method FloatDecimal.push
+  method FloatDecimal.rounded_integer
+  method FloatDecimal.shift
+  method FloatDecimal.should_round_up
+  method FloatDecimal.to_bits
+  method FloatDecimal.trim
+  struct FloatDecimal
+  struct FloatScan
 
-std.map: 27
+std.json: 46
+  enum JsonValue
+  func hex_digit
+  func hex_value
+  func is_digit
+  func json_decoded
+  func json_encoded
+  func json_encoded_keys
+  func short_escape
+  init JsonWriter.init
+  method JsonReader.at
+  method JsonReader.digits
+  method JsonReader.escaped_scalar
+  method JsonReader.fault
+  method JsonReader.hex4
+  method JsonReader.integer
+  method JsonReader.literal
+  method JsonReader.next_item
+  method JsonReader.number
+  method JsonReader.open
+  method JsonReader.peek
+  method JsonReader.peek_is
+  method JsonReader.required_digits
+  method JsonReader.skip_whitespace
+  method JsonReader.string
+  method JsonReader.unexpected
+  method JsonValue.as_bool
+  method JsonValue.as_int
+  method JsonValue.as_text
+  method JsonValue.parse
+  method JsonValue.read
+  method JsonValue.read_array
+  method JsonValue.read_number
+  method JsonValue.read_object
+  method JsonValue.to_json_string
+  method JsonValue.write
+  method JsonValue.write_array
+  method JsonValue.write_object
+  method JsonWriter.byte
+  method JsonWriter.close
+  method JsonWriter.float
+  method JsonWriter.integer
+  method JsonWriter.open
+  method JsonWriter.string
+  method JsonWriter.text
+  struct JsonReader
+  struct JsonWriter
+
+std.map: 29
   enum MapSlot
   func is_occupied
   func is_tombstone
@@ -220,10 +289,12 @@ std.map: 27
   method Map.copy
   method Map.copy_slot
   method Map.deinit
+  method Map.find
   method Map.get
   method Map.hash_of
   method Map.insert
   method Map.key_slot
+  method Map.keys
   method Map.len
   method Map.place
   method Map.rehash
@@ -388,7 +459,7 @@ std.spinlock: 8
   method SpinLock.release
   struct SpinLock
 
-std.string: 55
+std.string: 57
   extern __saw_rt_alloc
   extern __saw_rt_dealloc
   func bytes_error_offset
@@ -396,6 +467,7 @@ std.string: 55
   func copy_into_scratch
   func digit_value
   func is_whitespace_byte
+  func joined_strings
   func maximal_suffix
   func scratch_buffer
   func search_run
@@ -434,6 +506,7 @@ std.string: 55
   method String.split
   method String.starts_with
   method String.substring
+  method String.to_float
   method String.to_int
   method String.to_uint
   method String.trim
@@ -515,7 +588,7 @@ std.utf8: 5
   func utf8_error_offset
   func utf8_sequence_width
 
-std.vector: 32
+std.vector: 38
   func greater_at
   func insertion_sort
   func merge_sort
@@ -529,12 +602,16 @@ std.vector: 32
   method Vector.append
   method Vector.append_copies
   method Vector.clear
+  method Vector.contains
   method Vector.copy
   method Vector.copy_elements
   method Vector.deinit
   method Vector.get
   method Vector.grow_target
+  method Vector.index_of
   method Vector.is_empty
+  method Vector.iter
+  method Vector.join
   method Vector.len
   method Vector.pop
   method Vector.push
@@ -545,6 +622,8 @@ std.vector: 32
   method Vector.swap
   method Vector.swap_blocks
   method Vector.truncate
+  method VectorIterator.next
   requirement SortOrder.greater
   struct NaturalOrder
   struct Vector
+  struct VectorIterator

@@ -18007,7 +18007,9 @@ sawc lint --categories
 
 `sawc lint` lints each FILE as the entry of its own program, taking the build
 flags that shape the front end (`--std-root`, `--target`, `--module-path`, and
-the rest). It prints the file, a `WARNING` record per finding and a `LINT`
+the rest). With no `--module-path`, each FILE's packages, target and lint table
+come from the project it belongs to (see [Project
+descriptions](#project-descriptions-saw-projectjson)). It prints the file, a `WARNING` record per finding and a `LINT`
 line with their count, or on a terminal each finding with its source line (see
 [Diagnostics](#diagnostics)). Its exit status is 0 when no file has a finding, 1 when
 some file has one, 2 for a usage error, and 3 when some file does not
@@ -18207,7 +18209,8 @@ names the nearest key.
 `sawc fix [--check] [-W NAME | -Wno-NAME]... [BUILD-FLAG]... FILE...` applies
 the fix-its of the categories `sawc lint` would report for each FILE, and takes
 `sawc lint`'s flags, so `--target`, `--freestanding`, `--module-path` and
-`--lint-module` shape the program it checks as they do for `sawc lint`. It
+`--lint-module` shape the program it checks as they do for `sawc lint`, and with
+no `--module-path` each FILE's project describes it. It
 rewrites every file `sawc lint` with the same flags reports on: the entry file,
 the modules beside it, and the `--module-path` modules `--lint-module` names,
 never std or another package. Each file is written once; `--check` rewrites
@@ -18364,6 +18367,98 @@ and fails the build. A package with nothing denied builds with no lint flags.
 Every group's flags come before every category's, so a category in one list
 beats its group in another: `allow = ["style"]` with `deny = ["while-true"]`
 reports `while-true` and nothing else of `style`.
+
+### Project descriptions (`saw-project.json`)
+
+`sawc lint` and `sawc fix` need to know which packages a file imports from.
+`--module-path` says so on the command line. A command with no `--module-path`
+reads it from the description of the project each file belongs to, and so may
+name files of several projects. The other `sawc` commands read no description.
+
+The search goes up from the file's real path, no further than the top of the
+git checkout the file is in, and the first of these that applies describes it:
+
+1. A `saw-project.json` that names a package holding the file, the nearest one
+   first. A package holds the files under its `root`. When `root` is a directory
+   named `src`, it also holds the files in the `tests` directory beside it.
+2. The nearest `Saw.toml`, whatever part of the package's directory the file is
+   in. `sawc` runs `blade project --json` there, once per command. It takes the
+   `blade` in its own directory, else the one on `PATH`.
+
+A file that neither describes is checked alone: it can import std and the
+modules beside it. The files of a worktree, or of a clone, that lies inside
+another checkout never get that checkout's packages. A submodule's files belong
+to the checkout around it.
+
+A file below a directory that holds `std/prelude.saw` is checked against that
+`std`, so a file of a sawlang checkout uses the checkout's own.
+
+`saw-project.json` is for a tree Blade does not build. `blade project --json`
+prints the same format for a package it does:
+
+```json
+{
+  "version": 1,
+  "packages": [{"name": "kcore", "root": "kernel/core"}],
+  "targets": [
+    {"name": "arm64", "triple": "aarch64-unknown-none-elf", "freestanding": true,
+     "runtime": true, "no_hidden_alloc": true,
+     "packages": [{"name": "hal", "root": "hal/arm64/kernel"}]}
+  ],
+  "lint": {"allow": ["naming-case"]}
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `version` | The format's version, 1. Required. |
+| `packages` | The packages every target has. `name` is the word an `import` starts with and `root` the directory of the package's modules, as in `--module-path NAME=DIR`. Both are required. |
+| `targets` | What the project is built for. With no `targets`, files are checked as `sawc lint` checks a file for the host. |
+| `lint` | The lists `deny`, `warn` and `allow` of a [`[lint]` table](#lint-tables-lint). `sawc lint` and `sawc fix` turn on the names in `deny` and `warn` alike and turn off those in `allow`. |
+| `missing` | Written by Blade: each dependency that is not on disk, by `name` and `why`. |
+
+A target has a `name`, which is required and used by no other target. Every
+other field of it is optional:
+
+| Field of a target | The flag it stands for |
+|---|---|
+| `triple` | `--target`. The host's target when absent. |
+| `cpu`, `features` | `--target-cpu`, `--target-features` |
+| `freestanding`, `runtime`, `no_hidden_alloc` | `--freestanding`, `--runtime`, `--no-hidden-alloc`, each `true` or `false`, the default |
+| `packages` | The packages this target has beside the project's |
+
+A path is relative to the directory of the file it is written in, or absolute.
+Every `root` has to be a directory, and a target may not have two packages of
+one name.
+
+A file is checked for one target: the first that has a package of its own
+holding the file, else the first listed. `--target TRIPLE` chooses the first
+with that triple, or a target that names none. It is an error when the project
+has targets and none of them fits.
+
+The command's other flags stand over the description. `--std-root`,
+`--target-cpu` and `--target-features` replace what it says. `--freestanding`,
+`--runtime` and `--no-hidden-alloc` add to it. The `-W` flags apply after its
+`lint` lists and so win. A single `--module-path` leaves every description
+unread: the command line then names all the packages, and the target.
+
+A description that cannot be used is an error that names its file and the
+cause, exit status 2, and no file of the command is checked. That covers text
+that is not JSON, another `version`, a field the format does not have, a `root`
+that is not there, a lint name `sawc` does not know, a Blade that fails and a
+`Saw.toml` with no `blade` to read it:
+
+```
+$ sawc lint src/main.saw
+sawc lint: /work/kernel/saw-project.json: the root of the package `hal`, hal/arm64, is no directory: there is none at /work/kernel/hal/arm64
+```
+
+`blade project --json` fetches nothing and writes nothing. It names the package
+itself when it has a `src/`, each dependency on disk, one target per `[sos]`
+machine in the manifest's order (or one called `host`), and the `[lint]` table.
+A git dependency is the highest version under `.blade/deps/` that meets the
+requirement. A dependency that is not on disk is listed in `missing`, and `sawc`
+warns on standard error that it is left out.
 
 ### Image manifests (`[sos]`)
 

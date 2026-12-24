@@ -907,6 +907,26 @@ the categories `sawc lint` reports. `sawc lint --categories` lists them, among t
 `--module-path` packages are never reported unless `--lint-module NAME` names a
 package.
 
+`sawc lint` and `sawc fix` find a file's packages, target and lint table by
+themselves when no `--module-path` is given. In a Blade package they run
+`blade project --json`. A tree Blade does not build describes itself in a
+`saw-project.json` at its root, as this repository does for the compiler:
+
+```json
+{
+  "version": 1,
+  "packages": [
+    {"name": "sawlex", "root": "compiler/lex/src"},
+    {"name": "sawparse", "root": "compiler/parse/src"}
+  ]
+}
+```
+
+A `root` is relative to the file and is the directory `--module-path NAME=DIR`
+would name. The spec's "Project descriptions" section has the other fields
+(targets, the lint table), the order of the search, and how flags combine with a
+description. A description that does not read is an error, and no file is checked.
+
 ## API documentation
 
 `tools/sawdoc.py` renders the `///` and `//!` doc comments of a program as
@@ -953,6 +973,7 @@ make blade                     # builds with bin/sawc -> .build/blade
 ./.build/blade test            # compile and run the project's tests/
 ./.build/blade clean           # remove build output
 ./.build/blade tree            # print the resolved dependency graph
+./.build/blade project --json  # describe the package for sawc lint and editors
 ./.build/blade add foo --path ../foo         # add a path dependency
 ./.build/blade add bar --git <url> --version ^1.0.0   # add a git dependency
 ```

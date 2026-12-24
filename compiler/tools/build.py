@@ -33,7 +33,8 @@ clang, and HTTPS to the blob host while the seed's files are not yet cached;
 and `build_program` builds a program with `SAWC`, after the stages.
 `STAGE_PACKAGES` is the one place that maps a stage package to its directory:
 the stages, the unit programs and the runner all read it, so a new stage is
-registered here once.
+registered here, and in `saw-project.json` at the repository's root, which
+compiler/tests/project_file.py holds equal.
 """
 import argparse
 import fcntl

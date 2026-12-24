@@ -3818,7 +3818,8 @@ def check_front_layer_edits(failures, counts):
 
 def check_front_verify(failures, work, tree, sawc):
     """The verify switch over the fixture and Blade, each on a fresh cache:
-    it passes and prints what the uncached build prints. Then the fault pin:
+    it passes and prints what the uncached build prints. It passes over a lint
+    of each of REWIND_ROWS too. Then the fault pin:
     sawc built with a slicer that leaves out LAYERS_FAULT_FIELD's marker
     fails the switch over the fixture, and over a lint of a program that
     extends std's types and stores nothing. Returns the cases checked."""
@@ -3832,6 +3833,13 @@ def check_front_verify(failures, work, tree, sawc):
             failures.append("run front verify: over %s the switch exits %d, its .ll %s the uncached one's: %s"
                             % (name, verified.returncode, "is" if verified.stdout == off.stdout else "is not",
                                verified.stderr.strip()[:300]))
+        checked += 1
+    for name, args, status in REWIND_ROWS:
+        r = sawc(["lint", "--std-root", os.path.join(REPO, "std")] + args + [os.path.join(REWIND_DIR, name)],
+                 os.path.join(work, "verify-rows"), {"SAWC_FRONT_VERIFY": "1"})
+        if (r.returncode, r.stderr) != (status, ""):
+            failures.append("run front verify: a lint of %s under the switch exits %d, not %d: %s"
+                            % (name, r.returncode, status, r.stderr.strip()[:300]))
         checked += 1
     fault = os.path.join(work, "fault")
     shutil.rmtree(fault, ignore_errors=True)
@@ -3870,6 +3878,15 @@ def check_front_verify(failures, work, tree, sawc):
     return checked + 2 + check_front_rewind_faults(failures, fault)
 
 
+# Programs that rewrite rows no other program here does, each with its flags and
+# the exit status of its lint: a runtime that takes a symbol std's builtins
+# export (the export tables), and a length from a package's static, accepted and
+# refused (the tables of what a static is worth). `front_rewind.saw` has the two
+# that need no flag.
+REWIND_DIR = os.path.join(HERE, "rewind")
+REWIND_ROWS = (("own_yield.saw", ["--freestanding", "--runtime"], 0),
+               ("package_length.saw", ["--module-path", "ok=" + os.path.join(REWIND_DIR, "ok")], 0),
+               ("package_length_refused.saw", ["--module-path", "ok=" + os.path.join(REWIND_DIR, "ok")], 3))
 # A program whose layer extends std's types, so it rewrites their member runs.
 REWIND_EXTENDS = "compiler/tests/std/layers/ext_probe.saw"
 # Each fault a rewind can have, by the flag that makes it, the field it is

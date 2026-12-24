@@ -71,10 +71,16 @@ public struct Resolution: NoCopy {
     // row. A diamond records the shared package's edge once per requirer.
     private edge_froms: Vector<String>
     private edge_tos: Vector<String>
+    // Whether the walk reads only what is on disk (`resolve_on_disk`): it runs
+    // no git, and a dependency it cannot find is a row of `missing`, by name and
+    // why, in place of an error.
+    private on_disk: Bool
+    private missing_names: Vector<String>
+    private missing_whys: Vector<String>
 }
 
 extension Resolution {
-    public init() -> Resolution {
+    public init(on_disk: Bool = false) -> Resolution {
         let a = Vector<String>()
         let b = Vector<String>()
         let c = Vector<String>()
@@ -84,7 +90,8 @@ extension Resolution {
         let g = Vector<String>()
         let h = Vector<String>()
         Resolution(names: move a, versions: move b, kinds: move c, locs: move d, declareds: move f, revs: move e,
-                   edge_froms: move g, edge_tos: move h)
+                   edge_froms: move g, edge_tos: move h, on_disk: on_disk,
+                   missing_names: Vector<String>(), missing_whys: Vector<String>())
     }
 
     public func len(&self) -> Int {
@@ -109,6 +116,35 @@ extension Resolution {
     public func loc(&self, i: Int) -> String { self.locs.get(i) ?? "" }
     public func declared(&self, i: Int) -> String { self.declareds.get(i) ?? "" }
     public func rev(&self, i: Int) -> String { self.revs.get(i) ?? "" }
+
+    // The local directory package `i` lives in: a path dependency's own, or a
+    // git one's checkout under `.blade/deps/`, relative to the root package.
+    public func directory(&self, i: Int) -> String {
+        if self.kind(i).equals("git") {
+            ".blade/deps/{self.name(i)}-{self.version(i)}"
+        } else {
+            self.loc(i)
+        }
+    }
+
+    public func is_on_disk(&self) -> Bool { self.on_disk }
+    public func missing_count(&self) -> Int { self.missing_names.len() }
+    public func missing_name(&self, i: Int) -> String { self.missing_names.get(i) ?? "" }
+    public func missing_why(&self, i: Int) -> String { self.missing_whys.get(i) ?? "" }
+
+    // Records that dependency `name` is not on disk, once however many packages
+    // require it.
+    public func add_missing(&var self, name: String, why: String) {
+        var i = 0
+        while i < self.missing_names.len() {
+            if self.missing_name(i).equals(name) {
+                return
+            }
+            i = i + 1
+        }
+        try! self.missing_names.push(name)
+        try! self.missing_whys.push(why)
+    }
 
     public func edge_count(&self) -> Int { self.edge_froms.len() }
     public func edge_from(&self, k: Int) -> String { self.edge_froms.get(k) ?? "" }
@@ -186,6 +222,37 @@ func git_url(source: DepSource) -> String {
         case PathDep(_) -> "",
         case GitDep(url) -> url
     }
+}
+
+// The version of the checkout of `dep_name` under `.blade/deps/` that a fetch
+// for `constraint` would choose among those there, the highest that satisfies
+// it, or None when none does.
+func checked_out_version(dep_name: String, constraint: String) -> String? {
+    guard let entries = try? Directory.list(Path(s: ".blade/deps")) else {
+        return None
+    }
+    let prefix = "{dep_name}-"
+    var best: Version? = None
+    var found: String? = None
+    for entry in entries.iter() {
+        let name = entry.file_name() ?? ""
+        if not name.starts_with(prefix) {
+            continue
+        }
+        let text = name.substring(prefix.len(), name.len())
+        guard let version = try? parse_version(text) else {
+            continue
+        }
+        if not (req_ok(constraint, version) ?? false) {
+            continue
+        }
+        let better = if let held = best { version > held } else { true }
+        if better {
+            best = version
+            found = text
+        }
+    }
+    found
 }
 
 // Create `.blade/` (self-gitignoring) and `.blade/deps/` for git checkouts.
@@ -406,7 +473,16 @@ func visit(
     var resolved_version = ""
     var resolved_rev = ""
 
-    if is_git {
+    if is_git && resolution.is_on_disk() {
+        resolved_kind = "git"
+        guard let version = checked_out_version(dep_name, constraint) else {
+            let wanted = if constraint.is_empty() { "" } else { " that satisfies `{constraint}`" }
+            resolution.add_missing(dep_name, "no checkout of {dep_loc}{wanted} is under .blade/deps; `blade build` fetches one")
+            return true
+        }
+        resolved_version = version
+        dep_dir = Path(s: ".blade/deps/{dep_name}-{version}")
+    } else if is_git {
         resolved_kind = "git"
         guard let cands = ls_remote_tags(dep_loc) else {
             return ResolveError(msg: "git ls-remote failed for `{dep_loc}` (dependency `{dep_name}`)")
@@ -444,6 +520,11 @@ func visit(
             }
         }
         dep_dir = checkout_path
+    }
+
+    if resolution.is_on_disk() && not File.exists(dep_dir.join("Saw.toml")) {
+        resolution.add_missing(dep_name, "{dep_dir.as_string()} holds no Saw.toml")
+        return true
     }
 
     // Read the dependency's own manifest for its deps (and, for a path dep, its
@@ -550,7 +631,20 @@ func validate(resolution: &Resolution, reqs: &ReqList) -> Result<Bool, ResolveEr
 
 // Resolve the full transitive path-dependency graph of `root`.
 public func resolve(root: Manifest) -> Result<Resolution, ResolveError> {
-    var resolution = Resolution()
+    resolve_into(root, Resolution())
+}
+
+// The same graph from what is on disk, for a command that only describes the
+// package: no git runs and nothing is written, a git dependency is the
+// checkout under `.blade/deps/`, and one that is not there is recorded
+// (`missing_name`) with what only it requires left out. Every other error is
+// `resolve`'s.
+public func resolve_on_disk(root: Manifest) -> Result<Resolution, ResolveError> {
+    resolve_into(root, Resolution(on_disk: true))
+}
+
+func resolve_into(root: Manifest, start: Resolution) -> Result<Resolution, ResolveError> {
+    var resolution = move start
     var reqs = ReqList()
     var stack = Vector<String>()
     var work = Vector<WorkItem>()

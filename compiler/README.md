@@ -72,6 +72,9 @@ compiler/
   driver/             the `sawc` binary, package `sawc`
     src/main.saw      the commands
     src/session.saw   one front end that checks many entries ("The session")
+    src/project.saw   the packages, target and std a file is checked with, from
+                      the description of its project (LANGUAGE_SPEC.md,
+                      "Project descriptions")
     src/front.saw     std's and the packages' layers, loaded or computed, and the
                       front cache's keys, stores and verify switch
     src/cache.saw     the caches' entries on disk; src/host.saw, files and the
@@ -121,7 +124,9 @@ compiler/
     lint/             the lint lane (lint_lane.py): `sawc lint`'s exit codes, the
                       `-W` flags of `build`, `typecheck` and `fix` and their
                       precedence, which modules are reported, `--categories`
-                      against the spec's table, and a `sawc fix` round trip
+                      against the spec's table, and a `sawc fix` round trip;
+                      project_checks.py, the project descriptions' matrix
+    project_file.py   `saw-project.json` against `STAGE_PACKAGES`
     mir/              the MIR lane (mir_lane.py): the dump's specification
                       (README.md), golden dumps, refusal fixtures, and how much
                       of tests/corpus/ lowers (corpus_info.py, for information)
@@ -470,6 +475,11 @@ stage, or after drops. State marked `// front: process-local` is in no
 snapshot, and is made anew by its type's constructor; `front_parts.py` refuses
 such a field when it finds none. An appended table that a layer left shorter than it
 found it cannot be put back, and the session then loads the state again.
+
+A session has one std, target and profile. When the files of a command belong
+to projects that differ in one of those, the next file starts a new session
+(`driver_lint_runs` in `driver/src/main.saw`), so files are best listed project
+by project.
 
 A session keeps a mark after std and after each package. The next entry's plan
 reads every file it reaches, and a package's layer stays only while its chain

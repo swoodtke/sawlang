@@ -1,0 +1,173 @@
+// Project - `blade project --json`: the package described for a tool that checks
+// its files, in the format of `saw-project.json` (LANGUAGE_SPEC.md, "Project
+// descriptions"), which `sawc` reads. What it says is what `blade lint` passes
+// to `sawc lint`: the same packages, targets, mode flags and lint table.
+
+import blade.lint.{LintConfig, load_lint}
+import blade.manifest.{Manifest}
+import blade.resolver.{resolve_on_disk}
+import blade.sosimg.{SosConfig, load_sos_config, sos_failure_text, sos_target_triples}
+import std.directory.{Directory}
+import std.json.{JsonValue}
+import std.path.{Path}
+
+/// The format version this Blade writes.
+static PROJECT_VERSION: Int = 1
+
+// `text` as a JSON string.
+func quoted(text: String) -> String {
+    try! JsonValue.Text(value: text).to_json_string()
+}
+
+// `names` as a JSON array of strings.
+func quoted_list(names: &Vector<String>) -> String {
+    var out = StringBuilder()
+    try! out.append("[")
+    var i = 0
+    while i < names.len() {
+        if i > 0 {
+            try! out.append(", ")
+        }
+        try! out.append(quoted(names.get(i) ?? ""))
+        i = i + 1
+    }
+    try! out.append("]")
+    out.build()
+}
+
+// The rows of one array of the document, a line each, joined as JSON wants them.
+func rows(lines: &Vector<String>) -> String {
+    if lines.len() == 0 {
+        return "[]"
+    }
+    var out = StringBuilder()
+    try! out.append("[\n")
+    var i = 0
+    while i < lines.len() {
+        try! out.append("    ")
+        try! out.append(lines.get(i) ?? "")
+        try! out.append(if i + 1 < lines.len() { ",\n" } else { "\n" })
+        i = i + 1
+    }
+    try! out.append("  ]")
+    out.build()
+}
+
+func package_row(name: String, root: String) -> String {
+    "\{\"name\": {quoted(name)}, \"root\": {quoted(root)}\}"
+}
+
+// The row of target `name`: `cfg`'s machine, or the host when there is none,
+// with the package's own `runtime` and `no-hidden-alloc`.
+func target_row(m: &Manifest, name: String, cfg: &SosConfig?) -> String {
+    var out = StringBuilder()
+    try! out.append("\{\"name\": ")
+    try! out.append(quoted(name))
+    if let machine = cfg {
+        try! out.append(", \"triple\": ")
+        try! out.append(quoted(machine.target))
+        if not machine.target_cpu.is_empty() {
+            try! out.append(", \"cpu\": ")
+            try! out.append(quoted(machine.target_cpu))
+        }
+        if not machine.target_features.is_empty() {
+            try! out.append(", \"features\": ")
+            try! out.append(quoted(machine.target_features))
+        }
+    }
+    let freestanding = cfg.is_some()
+    let runtime = m.is_runtime()
+    let hidden = m.is_no_hidden_alloc()
+    try! out.append(", \"freestanding\": {freestanding}, \"runtime\": {runtime}, \"no_hidden_alloc\": {hidden}\}")
+    out.build()
+}
+
+// The row of each target the package is built for: the host, or, with an
+// `[sos]` table, each machine it names, in the manifest's order.
+func target_rows(m: &Manifest) -> Result<Vector<String>, String> {
+    let manifest = m.root_dir.join("Saw.toml").as_string()
+    var found = Vector<String>()
+    let triples = match sos_target_triples(m.root_dir) {
+        case Ok(listed) -> move listed,
+        case Err(e) -> { return Result<Vector<String>, String>.Err(error: sos_failure_text(manifest, "{e}")) }
+    }
+    var i = 0
+    while i < triples.len() {
+        match load_sos_config(m.root_dir, triples.get(i) ?? "") {
+            case Ok(cfg) -> { try! found.push(target_row(&m, triples.get(i) ?? "", &cfg)) },
+            case Err(e) -> { return Result<Vector<String>, String>.Err(error: sos_failure_text(manifest, "{e}")) }
+        }
+        i = i + 1
+    }
+    if found.len() == 0 {
+        let hosted: SosConfig? = None
+        try! found.push(target_row(&m, "host", &hosted))
+    }
+    return move found
+}
+
+/// The description of the package in `m`'s directory, as JSON, or why it has
+/// none: a manifest that does not read, a graph `blade build` would refuse. It
+/// runs no program and writes no file. A dependency that is not on disk is a
+/// row of `missing` and the package is described without it. Every path is
+/// absolute when `m`'s directory is, as `Manifest.load`'s is.
+public func describe(m: &Manifest) -> Result<String, String> {
+    let targets = try target_rows(&m)
+    let config = match load_lint(&m) {
+        case Ok(found) -> move found,
+        case Err(e) -> { return Result<String, String>.Err(error: "{e}") }
+    }
+    let res = match resolve_on_disk(m) {
+        case Ok(found) -> move found,
+        case Err(e) -> { return Result<String, String>.Err(error: "dependency resolution failed: {e.text()}") }
+    }
+    var packages = Vector<String>()
+    var missing = Vector<String>()
+    let own = m.root_dir.join("src")
+    // A package whose one source is a root `main.saw` has no modules to name.
+    if Directory.exists(own) {
+        try! packages.push(package_row(m.name(), own.as_string()))
+    }
+    var i = 0
+    while i < res.len() {
+        // A path dependency's directory already starts from the root's; a
+        // checkout's is relative to it.
+        let home = if res.kind(i).equals("git") { m.root_dir } else { Path(s: "") }
+        let at = home.join(res.directory(i)).join("src")
+        if Directory.exists(at) {
+            try! packages.push(package_row(res.name(i), at.as_string()))
+        } else {
+            try! missing.push(missing_row(res.name(i), "there is no directory {at.as_string()}"))
+        }
+        i = i + 1
+    }
+    i = 0
+    while i < res.missing_count() {
+        try! missing.push(missing_row(res.missing_name(i), res.missing_why(i)))
+        i = i + 1
+    }
+    var out = StringBuilder()
+    try! out.append("\{\n  \"version\": ")
+    try! out.append(PROJECT_VERSION)
+    try! out.append(",\n  \"packages\": ")
+    try! out.append(rows(&packages))
+    try! out.append(",\n  \"targets\": ")
+    try! out.append(rows(&targets))
+    try! out.append(",\n  \"lint\": ")
+    try! out.append(lint_row(&config))
+    try! out.append(",\n  \"missing\": ")
+    try! out.append(rows(&missing))
+    try! out.append("\n\}")
+    return Result<String, String>.Ok(value: out.build())
+}
+
+func missing_row(name: String, why: String) -> String {
+    "\{\"name\": {quoted(name)}, \"why\": {quoted(why)}\}"
+}
+
+func lint_row(config: &LintConfig) -> String {
+    let deny = quoted_list(&config.deny)
+    let warn = quoted_list(&config.warn)
+    let allow = quoted_list(&config.allow)
+    "\{\"deny\": {deny}, \"warn\": {warn}, \"allow\": {allow}\}"
+}

@@ -1,0 +1,11 @@
+// A generic instance asks whether its argument holds a `String`: the answers are
+// remembered for the types, std's `String` among them.
+struct Reg { a: UInt32, s: String }
+struct Wrap<T> { m: UnsafeMemory<T, Device>? }
+
+func made<T>(t: T) unsafe -> Wrap<T> { Wrap(m: None) }
+
+func main() unsafe {
+    let x = made(Reg(a: 1, s: "x"))
+    if x.m.is_some() { print("a") }
+}

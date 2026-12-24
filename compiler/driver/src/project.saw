@@ -1,0 +1,719 @@
+// Which packages, target and std a file is checked with when its command names
+// none: the description of the project it belongs to (LANGUAGE_SPEC.md,
+// "Project descriptions"), found by going up from the file.
+
+import cache.{driver_cache_token}
+import host.{driver_directory_exists, driver_environment, driver_path, driver_read_bytes, driver_write_error}
+import sawtypecheck.lint.{LintGroup, LintMode, lint_config_apply, lint_config_start}
+import std.env.{Env}
+import std.file.{File}
+import std.json.{JsonValue}
+import std.path.{Path}
+import std.process.{Command}
+
+static DRIVER_PROJECT_VERSION: Int = 1
+static DRIVER_NOT_FOUND: Int = 127
+// The status `driver_blade_describes`'s script has when it cannot make the file
+// for Blade's output.
+static DRIVER_NO_SCRATCH: Int = 125
+
+// Why a project has no description a command can check with, naming its file.
+public struct DriverProjectError {
+    text: String
+}
+
+// A package: its name, its module root as the front end is told it, and that
+// directory's real path.
+public struct DriverProjectPackage {
+    name: String
+    dir: String
+    real: String
+}
+
+// One target of a project. An empty `triple` is the target a command without
+// `--target` checks for.
+@synthesize
+public struct DriverProjectTarget: ExplicitCopy {
+    name: String
+    triple: String
+    cpu: String
+    features: String
+    freestanding: Bool
+    provider: Bool
+    hidden: Bool
+    packages: Vector<DriverProjectPackage>
+}
+
+// A project as described by the file `from`: the packages of every target,
+// each target with its own, and the `-W` operands its lint table stands for.
+public struct DriverProject: NoCopy {
+    from: String
+    packages: Vector<DriverProjectPackage>
+    targets: Vector<DriverProjectTarget>
+    words: Vector<String>
+}
+
+// The descriptions one command has read, each once: `command` heads what they
+// make it say, and `cwd` is the working directory's real path, "" when it
+// cannot be had, which package directories are spelled from.
+public struct DriverProjects: NoCopy {
+    command: String
+    cwd: String
+    known: Vector<DriverProject>
+}
+
+// What one file is checked with, as the description `from` says of its target
+// `target`, each "" where there is none. An empty `std_root` or `triple` is the
+// command's own default.
+@synthesize
+public struct DriverChecking: ExplicitCopy {
+    from: String
+    target: String
+    std_root: String
+    triple: String
+    cpu: String
+    features: String
+    freestanding: Bool
+    provider: Bool
+    hidden: Bool
+    names: Vector<String>
+    dirs: Vector<String>
+    words: Vector<String>
+}
+
+public func driver_projects(command: String) -> DriverProjects {
+    let cwd = match Path(s: ".").canonical() {
+        case Ok(found) -> found.as_string(),
+        case Err(_) -> ""
+    }
+    DriverProjects(command: command, cwd: cwd, known: Vector<DriverProject>())
+}
+
+// THE PROJECT SEARCH: what the file `path` is checked with when its command
+// names no package. It goes up from the file's real path, no further than the
+// top of the git checkout the file is in (`driver_checkout_top`), and takes the
+// first of these that applies:
+//
+//   1. a `saw-project.json` that names a package holding the file
+//      (`driver_holding_target`), the nearest one first;
+//   2. the nearest `Saw.toml`, described by `blade project --json`;
+//   3. neither: the file alone.
+//
+// The std is the `std/` nearest above it either way, so a file of a sawlang
+// checkout, std's own included, is checked against that checkout's. `triple`
+// and `cpu` are the command's `--target` and `--target-cpu`, "" without them;
+// they choose among the project's targets, and the caller puts its other flags
+// over the answer. A file with no real path is alone, and the check says why it
+// cannot be read.
+// ENTRY POINTS:
+//     driver_lint_runs
+public func driver_project_checking(projects: &var DriverProjects, path: String, triple: String,
+                                    cpu: String) blocking -> Result<DriverChecking, DriverProjectError> {
+    var alone = DriverChecking(from: "", target: "", std_root: "", triple: triple, cpu: cpu, features: "",
+                               freestanding: false, provider: false, hidden: false, names: Vector<String>(),
+                               dirs: Vector<String>(), words: Vector<String>())
+    let real = match Path(s: path).canonical() {
+        case Ok(found) -> found.as_string(),
+        case Err(_) -> { return move alone }
+    }
+    let above = driver_directories_above(real)
+    var k = 0
+    while k < above.len() && alone.std_root.is_empty() {
+        let std_root = driver_path(above[k], "std", "")
+        if File.exists(Path(s: driver_path(std_root, "prelude.saw", ""))) {
+            alone.std_root = std_root
+        }
+        k = k + 1
+    }
+    var project = -1
+    k = 0
+    while k < above.len() && project < 0 {
+        let at = driver_path(above[k], "saw-project.json", "")
+        if File.exists(Path(s: at)) {
+            let read = try driver_project_known(&var projects, at, above[k], false)
+            if driver_holding_target(&projects.known[read], real) != None {
+                project = read
+            }
+        }
+        k = k + 1
+    }
+    k = 0
+    while k < above.len() && project < 0 {
+        let at = driver_path(above[k], "Saw.toml", "")
+        if File.exists(Path(s: at)) {
+            project = try driver_project_known(&var projects, at, above[k], true)
+        }
+        k = k + 1
+    }
+    if project < 0 {
+        return move alone
+    }
+    let std_root = alone.std_root
+    driver_project_choice(&projects.known[project], real, std_root, triple, cpu)
+}
+
+// The directories the search looks in for the file at the real path `real`:
+// each one above it, up to the top of its checkout or the root.
+func driver_directories_above(real: String) -> Vector<String> {
+    var found = Vector<String>()
+    var at = Path(s: real)
+    while let dir = at.parent() {
+        let text = dir.as_string()
+        try! found.push(text)
+        if text.equals("/") || text.is_empty() || driver_checkout_top(text) {
+            break
+        }
+        at = dir
+    }
+    move found
+}
+
+// Whether `dir` is the top of a git checkout: a clone, whose `.git` is a
+// directory, or a worktree, whose `.git` is a file naming the clone's record of
+// it. A submodule's `.git` file names a record under `modules/`, and its files
+// belong to the checkout around it.
+func driver_checkout_top(dir: String) -> Bool {
+    let git = driver_path(dir, ".git", "")
+    if not File.exists(Path(s: git)) {
+        return false
+    }
+    if driver_directory_exists(git) {
+        return true
+    }
+    guard let bytes = try? driver_read_bytes(git) else {
+        return true
+    }
+    guard let text = try? bytes.to_string() else {
+        return true
+    }
+    (text.last_index_of("/modules/") ?? -1) <= (text.last_index_of("/worktrees/") ?? -1)
+}
+
+// Whether the real path `file` lies below the directory `dir`.
+func driver_below(file: String, dir: String) -> Bool {
+    dir.equals("/") || (file.starts_with(dir) && file.len() > dir.len() && file.byte_at(dir.len()) == Byte(47))
+}
+
+// Whether one of `packages` holds the file at the real path `file`: it lies
+// under the package's root or, for a root that is a `src` directory, under the
+// `tests` beside it, which is where a package keeps the programs over it.
+func driver_packages_hold(packages: &Vector<DriverProjectPackage>, file: String) -> Bool {
+    var k = 0
+    while k < packages.len() {
+        let real = packages[k].real
+        k = k + 1
+        if driver_below(file, real) {
+            return true
+        }
+        if real.ends_with("/src") && driver_below(file, driver_path(real.substring(0, real.len() - 4), "tests", "")) {
+            return true
+        }
+    }
+    false
+}
+
+// The first target of `project` with a package of its own that holds `file`, -1
+// when a package of every target does, and None when none does.
+func driver_holding_target(project: &DriverProject, file: String) -> Int? {
+    if driver_packages_hold(&project.packages, file) {
+        return -1
+    }
+    var k = 0
+    while k < project.targets.len() {
+        if driver_packages_hold(&project.targets[k].packages, file) {
+            return k
+        }
+        k = k + 1
+    }
+    None
+}
+
+// What `project` checks `file` with. The target is the first one for `triple`
+// when it is given, of the CPU `cpu` when one has it, else the first that holds
+// the file by a package of its own, else the first listed. A target that names
+// no triple takes any `--target`; a project whose every target names another
+// one refuses it.
+func driver_project_choice(project: &DriverProject, file: String, std_root: String, triple: String,
+                           cpu: String) -> Result<DriverChecking, DriverProjectError> {
+    var chosen = -1
+    if triple.is_empty() {
+        chosen = driver_holding_target(&project, file) ?? -1
+        if chosen < 0 && project.targets.len() > 0 {
+            chosen = 0
+        }
+    } else {
+        var k = 0
+        while k < project.targets.len() {
+            let same = project.targets[k].triple.equals(triple)
+            let better = (chosen < 0 || not project.targets[chosen].triple.equals(triple)
+                          || (not cpu.is_empty() && not project.targets[chosen].cpu.equals(cpu)
+                              && project.targets[k].cpu.equals(cpu)))
+            if (same && better) || (chosen < 0 && project.targets[k].triple.is_empty()) {
+                chosen = k
+            }
+            k = k + 1
+        }
+        if chosen < 0 && project.targets.len() > 0 {
+            return driver_no_target(&project, triple)
+        }
+    }
+    var found = DriverChecking(from: project.from, target: "", std_root: std_root, triple: triple, cpu: cpu,
+                               features: "", freestanding: false, provider: false, hidden: false,
+                               names: Vector<String>(), dirs: Vector<String>(), words: project.words.copy())
+    driver_add_packages(&var found, &project.packages)
+    if chosen >= 0 {
+        found.target = project.targets[chosen].name
+        if triple.is_empty() {
+            found.triple = project.targets[chosen].triple
+        }
+        if cpu.is_empty() {
+            found.cpu = project.targets[chosen].cpu
+        }
+        found.features = project.targets[chosen].features
+        found.freestanding = project.targets[chosen].freestanding
+        found.provider = project.targets[chosen].provider
+        found.hidden = project.targets[chosen].hidden
+        driver_add_packages(&var found, &project.targets[chosen].packages)
+    }
+    move found
+}
+
+func driver_add_packages(found: &var DriverChecking, packages: &Vector<DriverProjectPackage>) {
+    var k = 0
+    while k < packages.len() {
+        try! found.names.push(packages[k].name)
+        try! found.dirs.push(packages[k].dir)
+        k = k + 1
+    }
+}
+
+func driver_no_target(project: &DriverProject, triple: String) -> Result<DriverChecking, DriverProjectError> {
+    let from = project.from
+    var listed = Vector<String>()
+    var k = 0
+    while k < project.targets.len() {
+        try! listed.push(project.targets[k].triple)
+        k = k + 1
+    }
+    let named = listed.join(", ")
+    DriverProjectError(text: "{from}: the project has no target {triple}; its targets are {named}")
+}
+
+// The index among `projects` of the description the file `at` in the directory
+// `dir` gives, read when no file before asked for it: the file itself, or, for
+// a `Saw.toml` (`by_blade`), what Blade prints of it. Each dependency Blade
+// found missing is a warning, once.
+func driver_project_known(projects: &var DriverProjects, at: String, dir: String,
+                          by_blade: Bool) blocking -> Result<Int, DriverProjectError> {
+    var k = 0
+    while k < projects.known.len() {
+        if projects.known[k].from.equals(at) {
+            return k
+        }
+        k = k + 1
+    }
+    let text = if by_blade { try driver_blade_describes(at, dir) } else { try driver_project_text(at) }
+    let read = DriverProjectReader(from: at, dir: dir, cwd: projects.cwd, by_blade: by_blade)
+    var missing = Vector<String>()
+    let project = try read.project(text, &var missing)
+    k = 0
+    while k < missing.len() {
+        driver_write_error("{projects.command}: warning: {at}: {missing[k]}")
+        k = k + 1
+    }
+    try! projects.known.push(move project)
+    projects.known.len() - 1
+}
+
+func driver_project_text(at: String) -> Result<String, DriverProjectError> {
+    let bytes = match driver_read_bytes(at) {
+        case Ok(found) -> found,
+        case Err(e) -> { return DriverProjectError(text: "cannot read {at}: {e}") }
+    }
+    match bytes.to_string() {
+        case Ok(text) -> text,
+        case Err(e) -> DriverProjectError(text: "{at} is not valid UTF-8 (byte {e.offset})")
+    }
+}
+
+// What `blade project --json` prints for the manifest `at` in the directory
+// `dir`. The Blade is the one beside this binary, which the tree that built
+// sawc built, else the first on PATH. sawc runs nothing that suspends, so its
+// output is captured through a file `sh` makes and never replaces, before it
+// goes to `dir`, since a relative `TMPDIR` is this directory's. Every path
+// reaches `sh` as an argument. Blade reports a failure on standard
+// output, whose first line is the cause quoted here.
+func driver_blade_describes(at: String, dir: String) blocking -> Result<String, DriverProjectError> {
+    var beside = ""
+    if let binary = try? Env.executable_path() {
+        if let home = Path(s: binary).parent() {
+            beside = driver_path(home.as_string(), "blade", "")
+        }
+    }
+    let blade = if not beside.is_empty() && File.exists(Path(s: beside)) { beside } else { "blade" }
+    let given = driver_environment("TMPDIR")
+    let scratch = driver_path(if given.is_empty() { "/tmp" } else { given }, "sawc-project-", driver_cache_token())
+    var shell = Command(program: "/bin/sh")
+    try! shell.arg("-c")
+    try! shell.arg("set -C; (: >\"$3\") 2>/dev/null || exit 125; exec 3>>\"$3\"; cd \"$1\" || exit 126; command -v \"$2\" >/dev/null || exit 127; exec \"$2\" project --json >&3 3>&-")
+    try! shell.arg("sh")
+    try! shell.arg(dir)
+    try! shell.arg(blade)
+    try! shell.arg(scratch)
+    let code = match shell.wait() {
+        case Ok(status) -> status.shell_code() as Int,
+        case Err(e) -> { return DriverProjectError(text: "{at}: cannot run {blade} project --json: {e}") }
+    }
+    if code == DRIVER_NO_SCRATCH {
+        return DriverProjectError(text: "{at}: cannot make {scratch} for what `blade project --json` prints: TMPDIR names its directory")
+    }
+    let said = driver_project_text(scratch)
+    if File.exists(Path(s: scratch)) {
+        match File.remove(Path(s: scratch)) {
+            case Ok(_) -> {},
+            case Err(e) -> { return DriverProjectError(text: "{at}: cannot remove {scratch}: {e}") }
+        }
+    }
+    if code == DRIVER_NOT_FOUND {
+        return DriverProjectError(text: "{at}: Blade describes this package, and there is no `blade` beside this sawc ({beside}) or on PATH: build it with `make blade` in the sawlang tree, or name the packages with --module-path NAME=DIR")
+    }
+    let text = try said
+    if code != 0 {
+        let first = if let end = text.index_of("\n") { text.substring(0, end) } else { text }
+        let cause = if first.starts_with("error: ") { first.substring(7, first.len()) } else { first }
+        return DriverProjectError(text: "{at}: `{blade} project --json` exited {code}: {cause}")
+    }
+    text
+}
+
+// The reader of one description: `from` is the file it is read from, which every
+// refusal names, `dir` the directory its relative paths start from, and `cwd`
+// the working directory's real path. `by_blade` says Blade printed the text for
+// the `Saw.toml` at `from`.
+struct DriverProjectReader {
+    from: String
+    dir: String
+    cwd: String
+    by_blade: Bool
+}
+
+extension DriverProjectReader {
+    // The refusal `why`, headed by the file it is about.
+    func refusal(&self, why: String) -> DriverProjectError {
+        let from = self.from
+        if self.by_blade {
+            return DriverProjectError(text: "{from}: in what `blade project --json` prints: {why}")
+        }
+        DriverProjectError(text: "{from}: {why}")
+    }
+
+    // The project `text` describes, with a line in `missing` for each dependency
+    // it says is not there.
+    func project(&self, text: String, missing: &var Vector<String>) -> Result<DriverProject, DriverProjectError> {
+        let value = match JsonValue.parse(text) {
+            case Ok(found) -> move found,
+            case Err(e) -> {
+                let at = driver_line_and_column(text, e.offset)
+                return self.refusal("it is not JSON: line {at.0}, column {at.1}: {e}")
+            }
+        }
+        self.whole(&value, &var missing)
+    }
+
+    func whole(&self, value: &JsonValue,
+               missing: &var Vector<String>) -> Result<DriverProject, DriverProjectError> {
+        match value {
+            case Object(fields) -> self.document(&fields, &var missing),
+            case _ -> self.refusal("it is not a JSON object")
+        }
+    }
+
+    // The version is read before any other field: another version may name
+    // fields this one does not.
+    func document(&self, fields: &Map<String, JsonValue>,
+                  missing: &var Vector<String>) -> Result<DriverProject, DriverProjectError> {
+        var written = ""
+        var version = -1
+        let key = "version"
+        if let value = fields.find(&key) {
+            version = value.as_int() ?? -1
+            written = (try? value.to_json_string()) ?? "?"
+        }
+        if written.is_empty() {
+            return self.refusal("it has no `version`; this sawc reads version {DRIVER_PROJECT_VERSION}")
+        }
+        if version != DRIVER_PROJECT_VERSION {
+            return self.refusal("its `version` is {written}, and this sawc reads version {DRIVER_PROJECT_VERSION}")
+        }
+        try self.known_fields(&fields, "the description", "version packages targets lint missing")
+        let packages = try self.packages(&fields, "the description")
+        var targets = Vector<DriverProjectTarget>()
+        let listed = try self.objects(&fields, "targets", "the description")
+        var k = 0
+        while k < listed.len() {
+            let target = try self.target(&listed[k])
+            var j = 0
+            while j < targets.len() {
+                if targets[j].name.equals(target.name) {
+                    return self.refusal("it has two targets named `{target.name}`")
+                }
+                j = j + 1
+            }
+            try self.distinct(&packages, &target.packages)
+            try! targets.push(move target)
+            k = k + 1
+        }
+        try self.distinct(&packages, &Vector<DriverProjectPackage>())
+        let absent = try self.objects(&fields, "missing", "the description")
+        k = 0
+        while k < absent.len() {
+            try self.known_fields(&absent[k], "an entry of `missing`", "name why")
+            let name = try self.text(&absent[k], "name", "an entry of `missing`", true)
+            let why = try self.text(&absent[k], "why", "an entry of `missing`", true)
+            try! missing.push("the dependency `{name}` is left out: {why}")
+            k = k + 1
+        }
+        let words = try self.lint_words(&fields)
+        let from = self.from
+        DriverProject(from: from, packages: move packages, targets: move targets, words: move words)
+    }
+
+    // One entry of `targets`.
+    func target(&self, fields: &Map<String, JsonValue>) -> Result<DriverProjectTarget, DriverProjectError> {
+        let name = try self.text(&fields, "name", "a target", true)
+        let what = "the target `{name}`"
+        try self.known_fields(&fields, what,
+                              "name triple cpu features freestanding runtime no_hidden_alloc packages")
+        let triple = try self.text(&fields, "triple", what, false)
+        let cpu = try self.text(&fields, "cpu", what, false)
+        let features = try self.text(&fields, "features", what, false)
+        let freestanding = try self.flag(&fields, "freestanding", what)
+        let provider = try self.flag(&fields, "runtime", what)
+        let hidden = try self.flag(&fields, "no_hidden_alloc", what)
+        let packages = try self.packages(&fields, what)
+        DriverProjectTarget(name: name, triple: triple, cpu: cpu, features: features, freestanding: freestanding,
+                            provider: provider, hidden: hidden, packages: move packages)
+    }
+
+    // The `packages` of `fields`, each directory found on disk.
+    func packages(&self, fields: &Map<String, JsonValue>,
+                  what: String) -> Result<Vector<DriverProjectPackage>, DriverProjectError> {
+        let listed = try self.objects(&fields, "packages", what)
+        var found = Vector<DriverProjectPackage>()
+        var k = 0
+        while k < listed.len() {
+            let name = try self.text(&listed[k], "name", "a package of {what}", true)
+            let one = "the package `{name}`"
+            try self.known_fields(&listed[k], one, "name root")
+            let root = try self.text(&listed[k], "root", one, true)
+            k = k + 1
+            let at = Path(s: self.dir).join(root).as_string()
+            if not driver_directory_exists(at) {
+                return self.refusal("the root of {one}, {root}, is no directory: there is none at {at}")
+            }
+            let real = match Path(s: at).canonical() {
+                case Ok(path) -> path.as_string(),
+                case Err(e) -> { return self.refusal("the root of {one}, {root}, has no real path: {e}") }
+            }
+            try! found.push(DriverProjectPackage(name: name, dir: self.spelled(real), real: real))
+        }
+        return move found
+    }
+
+    // The real path `real` as the front end is told it: from the working
+    // directory when it lies below it, as a person there would type it, since
+    // messages quote it.
+    func spelled(&self, real: String) -> String {
+        if self.cwd.is_empty() || self.cwd.equals("/") || not driver_below(real, self.cwd) {
+            return if real.equals(self.cwd) { "." } else { real }
+        }
+        real.substring(self.cwd.len() + 1, real.len())
+    }
+
+    // Refuses two packages of one name among those a target is checked with.
+    func distinct(&self, shared: &Vector<DriverProjectPackage>,
+                  own: &Vector<DriverProjectPackage>) -> Result<Void, DriverProjectError> {
+        var names = Vector<String>()
+        var k = 0
+        while k < shared.len() + own.len() {
+            let name = if k < shared.len() { shared[k].name } else { own[k - shared.len()].name }
+            if names.contains(&name) {
+                return self.refusal("it names two packages `{name}` for one target")
+            }
+            try! names.push(name)
+            k = k + 1
+        }
+        return
+    }
+
+    // The `-W` operands of the `lint` table: `deny` and `warn` turn a name on
+    // and `allow` off, with `all` before a group and a group before a category,
+    // so the more specific name decides whichever list it is in, as `blade lint`
+    // orders them.
+    func lint_words(&self, fields: &Map<String, JsonValue>) -> Result<Vector<String>, DriverProjectError> {
+        var words = Vector<String>()
+        let key = "lint"
+        var lists = Map<String, JsonValue>()
+        if let table = fields.find(&key) {
+            match table {
+                case Object(held) -> { lists = held.copy() },
+                case _ -> { return self.refusal("`lint` is not an object") }
+            }
+        }
+        try self.known_fields(&lists, "`lint`", "deny warn allow")
+        var seen = Vector<String>()
+        var operands = Vector<String>()
+        let order = ["deny", "warn", "allow"]
+        var o = 0
+        while o < order.len() {
+            let list = order[o]
+            o = o + 1
+            let names = try self.names(&lists, list)
+            var k = 0
+            while k < names.len() {
+                let name = names[k]
+                k = k + 1
+                if seen.contains(&name) {
+                    return self.refusal("`{name}` is in `lint` twice; a name takes one list")
+                }
+                try! seen.push(name)
+                try! operands.push(if list.equals("allow") { "no-{name}" } else { name })
+            }
+        }
+        var rank = 0
+        while rank < 3 {
+            var k = 0
+            while k < seen.len() {
+                if driver_lint_rank(seen[k]) == rank {
+                    try! words.push(operands[k])
+                }
+                k = k + 1
+            }
+            rank = rank + 1
+        }
+        var tried = lint_config_start(LintMode.Lint)
+        var k = 0
+        while k < words.len() {
+            match lint_config_apply(&var tried, words[k]) {
+                case Ok(_) -> {},
+                case Err(e) -> { return self.refusal("`lint`: {e}") }
+            }
+            k = k + 1
+        }
+        return move words
+    }
+
+    // Refuses a field of `fields` that is none of `known`, words between spaces:
+    // a misspelled one would otherwise be a setting silently left out.
+    func known_fields(&self, fields: &Map<String, JsonValue>, what: String,
+                      known: String) -> Result<Void, DriverProjectError> {
+        let names = try! known.split(" ")
+        var written = try! fields.keys()
+        written.sort()
+        var k = 0
+        while k < written.len() {
+            if not names.contains(&written[k]) {
+                let listed = names.join(", ")
+                return self.refusal("{what} has an unknown field `{written[k]}`: the fields are {listed}")
+            }
+            k = k + 1
+        }
+        return
+    }
+
+    // The string `key` of `fields`, "" when it is absent and not `wanted`. One
+    // that is there and empty is refused, since "" stands for absent.
+    func text(&self, fields: &Map<String, JsonValue>, key: String, what: String,
+              wanted: Bool) -> Result<String, DriverProjectError> {
+        if let value = fields.find(&key) {
+            let text = value.as_text() ?? ""
+            if text.is_empty() {
+                return self.refusal("the `{key}` of {what} is not a string with text in it")
+            }
+            return text
+        }
+        if wanted {
+            return self.refusal("{what} has no `{key}`")
+        }
+        ""
+    }
+
+    // The boolean `key` of `fields`, false when it is absent.
+    func flag(&self, fields: &Map<String, JsonValue>, key: String, what: String) -> Result<Bool, DriverProjectError> {
+        if let value = fields.find(&key) {
+            guard let on = value.as_bool() else {
+                return self.refusal("the `{key}` of {what} is not true or false")
+            }
+            return on
+        }
+        false
+    }
+
+    // The objects of the array `key` of `fields`, none when it is absent.
+    func objects(&self, fields: &Map<String, JsonValue>, key: String,
+                 what: String) -> Result<Vector<Map<String, JsonValue>>, DriverProjectError> {
+        var found = Vector<Map<String, JsonValue>>()
+        if let value = fields.find(&key) {
+            match value {
+                case Array(items) -> {
+                    var k = 0
+                    while k < items.len() {
+                        borrow let item = items[k] {
+                            match item {
+                                case Object(held) -> { try! found.push(held.copy()) },
+                                case _ -> { return self.refusal("an entry of the `{key}` of {what} is not an object") }
+                            }
+                        }
+                        k = k + 1
+                    }
+                },
+                case _ -> { return self.refusal("the `{key}` of {what} is not an array") }
+            }
+        }
+        return move found
+    }
+
+    // The strings of the array `key` of the `lint` table, none when it is absent.
+    func names(&self, lists: &Map<String, JsonValue>, key: String) -> Result<Vector<String>, DriverProjectError> {
+        var found = Vector<String>()
+        if let value = lists.find(&key) {
+            match value {
+                case Array(items) -> {
+                    var k = 0
+                    while k < items.len() {
+                        guard let text = items[k].as_text() else {
+                            return self.refusal("an entry of `lint`'s `{key}` is not a string")
+                        }
+                        try! found.push(text)
+                        k = k + 1
+                    }
+                },
+                case _ -> { return self.refusal("`lint`'s `{key}` is not an array") }
+            }
+        }
+        return move found
+    }
+}
+
+// How specific the lint name `name` is: `all` is 0, a group 1, any other 2.
+func driver_lint_rank(name: String) -> Int {
+    if name.equals("all") {
+        return 0
+    }
+    if LintGroup.named(name) != None { 1 } else { 2 }
+}
+
+// The line and column, from 1, of the byte `offset` of `text`.
+func driver_line_and_column(text: String, offset: Int) -> (Int, Int) {
+    var line = 1
+    var start = 0
+    var k = 0
+    while k < offset && k < text.len() {
+        if text.byte_at(k) == Byte(10) {
+            line = line + 1
+            start = k + 1
+        }
+        k = k + 1
+    }
+    (line, offset - start + 1)
+}

@@ -1,0 +1,8 @@
+// A runtime that defines a seam std's builtins export too: the later `@export`
+// takes the symbol, which rewrites the export tables' rows for std's. Built with
+// `--freestanding --runtime`.
+@export("__saw_rt_thread_yield")
+func mine() { }
+
+@export("entry")
+public func entry() -> Int { 1 }

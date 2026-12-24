@@ -40,7 +40,9 @@ holds what a category does not decide:
   and an unknown name is a compile error in every command;
 - `sawc lint` and `sawc fix` over many files, which one session checks one
   after another, print what a command per file prints and write the same
-  files, with the front cache off, on and under its verify switch.
+  files, with the front cache off, on and under its verify switch;
+- without a `--module-path`, both commands check a file by the description of
+  the project it belongs to (`project_checks.py`).
 """
 import os
 import re
@@ -53,8 +55,10 @@ TESTS = os.path.dirname(HERE)
 COMPILER = os.path.dirname(TESTS)
 REPO = os.path.dirname(COMPILER)
 sys.path.insert(0, os.path.join(COMPILER, "tools"))
+sys.path.insert(0, HERE)
 
 import build  # noqa: E402
+import project_checks  # noqa: E402
 
 WORK = os.path.join(REPO, ".build", "lint-lane")
 SPEC = os.path.join(REPO, "LANGUAGE_SPEC.md")
@@ -1249,6 +1253,7 @@ def run():
         check_dead_code(lane)
         check_while_true_fix(lane)
         check_session(lane)
+        project_checks.check(lane, build.SAWC, REPO, WORK)
     except subprocess.TimeoutExpired as expired:
         lane.failures.append("lint: %s timed out" % " ".join(expired.cmd[:3]))
     return lane.failures, {"lint checks": lane.checked}

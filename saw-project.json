@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "packages": [
+    {"name": "sawlex", "root": "compiler/lex/src"},
+    {"name": "sawparse", "root": "compiler/parse/src"},
+    {"name": "sawresolve", "root": "compiler/resolve/src"},
+    {"name": "sawtypecheck", "root": "compiler/typecheck/src"},
+    {"name": "sawtarget", "root": "compiler/target/src"},
+    {"name": "sawasserts", "root": "compiler/asserts/src"},
+    {"name": "sawmir", "root": "compiler/mir/src"},
+    {"name": "saweval", "root": "compiler/eval/src"},
+    {"name": "sawborrowck", "root": "compiler/borrowck/src"},
+    {"name": "sawdrops", "root": "compiler/drops/src"},
+    {"name": "sawmono", "root": "compiler/mono/src"},
+    {"name": "sawcoro", "root": "compiler/coro/src"},
+    {"name": "sawllvm", "root": "compiler/llvm/src"},
+    {"name": "sawc", "root": "compiler/driver/src"}
+  ]
+}
