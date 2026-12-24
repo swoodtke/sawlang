@@ -62,16 +62,17 @@ int kqueue(void) {
     return real();
 }
 
-int kevent(int kq, const struct kevent *changes, int nchanges, struct kevent *events, int nevents,
-           const struct timespec *timeout) {
+int kevent64(int kq, const struct kevent64_s *changes, int nchanges, struct kevent64_s *events, int nevents,
+             unsigned int flags, const struct timespec *timeout) {
     static const struct timespec patience = {PATIENCE_MS / 1000, 0};
-    int (*real)(int, const struct kevent *, int, struct kevent *, int, const struct timespec *) =
-        (int (*)(int, const struct kevent *, int, struct kevent *, int, const struct timespec *))
-            dlsym(RTLD_NEXT, "kevent");
+    int (*real)(int, const struct kevent64_s *, int, struct kevent64_s *, int, unsigned int,
+                const struct timespec *) =
+        (int (*)(int, const struct kevent64_s *, int, struct kevent64_s *, int, unsigned int,
+                 const struct timespec *))dlsym(RTLD_NEXT, "kevent64");
     if (nevents == 0 || atomic_load(&seen)) {
-        return real(kq, changes, nchanges, events, nevents, timeout);
+        return real(kq, changes, nchanges, events, nevents, flags, timeout);
     }
-    int n = real(kq, changes, nchanges, events, nevents, &patience);
+    int n = real(kq, changes, nchanges, events, nevents, 0, &patience);
     refuse_unseen(n);
     return n;
 }

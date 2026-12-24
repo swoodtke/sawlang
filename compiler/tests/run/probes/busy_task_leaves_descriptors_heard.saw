@@ -1,0 +1,197 @@
+// probe: stated
+// about: a task that waits for a descriptor goes on beside one that is always ready: a socket's bytes, its room, a child's end and a signal, beside a task that yields, one that only computes, one whose own socket always has bytes and two that wake each other, conformance row K360 (SL-1419)
+// speeds: -O0 -O2
+// c helper: process_reaps_counted.c
+// prints: bytes beside a task that yields: within the bound
+// prints: room beside a task that yields: within the bound
+// prints: a child's end beside a task that yields: heard
+// prints: a signal beside a task that yields: heard
+// prints: bytes beside a task that computes: heard
+// prints: bytes beside a socket that always has some: heard
+// prints: bytes beside two tasks that wake each other: heard
+// The busy task makes the event itself, so nothing else is running, then counts
+// its own resumes until the waiter has gone on. The first two are ready when
+// the call that makes them returns, so they are held to the spec's count; the
+// others only to a budget of resumes that a starved waiter would use up.
+import std.channel.{Channel}
+import std.net.{TcpStream}
+import std.process.{Command}
+import std.signal.{Signal, SignalWatch}
+import std.task.{yield_now}
+
+extern "C" {
+    func probe_await_end_of(pid: Int) safe -> Int
+    func probe_new_gate() safe -> Int
+    func probe_open_gate(gate: Int) safe
+}
+
+// What the spec promises: the thread looks once in this many resumes.
+static RESUMES_PER_LOOK: Int = 64
+// The resume that parked the waiter and the one the waiter is seen after.
+static AT_THE_ENDS: Int = 2
+static BUDGET: Int = 20_000_000
+// More than a socket holds.
+static MUCH: Int = 1 << 22
+
+static HEARD: Atomic<Bool>
+static CHILD: Atomic<Int> = Atomic(0)
+
+func reads(stream: TcpStream) {
+    let _ = try! stream.read()
+    HEARD.store(true)
+}
+
+func writes(stream: TcpStream) {
+    let _ = stream.write(try! "x".repeat(count: MUCH))
+    HEARD.store(true)
+}
+
+// `cat` ends once the gate at its standard input opens.
+func waits() {
+    let child = try! Command(program: "cat").spawn()
+    CHILD.store(child.pid())
+    let _ = try! child.wait()
+    HEARD.store(true)
+}
+
+func watches(watch: SignalWatch) {
+    try! watch.next()
+    HEARD.store(true)
+}
+
+// The caller's own resumes until the waiter is heard, or `BUDGET`.
+func resumes_until_heard() -> Int {
+    var resumes = 0
+    while not HEARD.load() && resumes < BUDGET {
+        resumes += 1
+        yield_now()
+    }
+    resumes
+}
+
+func verdict(resumes: Int, bound: Int) -> String {
+    if resumes >= BUDGET { return "never heard" }
+    if resumes > bound { return "after {resumes} resumes" }
+    if bound == BUDGET { "heard" } else { "within the bound" }
+}
+
+// Each phase of the count, so the longest wait is among them.
+func bytes_beside_yields() -> Int {
+    var longest = 0
+    for phase in 0..RESUMES_PER_LOOK {
+        HEARD.store(false)
+        let (here, there) = try! TcpStream.pair()
+        let group = TaskGroup()
+        group.spawn(reads(move there))
+        for i in 0..=phase { yield_now() }
+        try! here.write("x")
+        longest = longest.max(resumes_until_heard())
+        if longest >= BUDGET { return longest }
+    }
+    longest
+}
+
+func room_beside_yields() -> Int {
+    HEARD.store(false)
+    let (here, there) = try! TcpStream.pair()
+    let group = TaskGroup()
+    group.spawn(writes(move there))
+    yield_now()
+    // The peer goes, so the write that waits for room is told at once.
+    let _ = move here
+    resumes_until_heard()
+}
+
+func child_beside_yields() -> Int {
+    HEARD.store(false)
+    let gate = probe_new_gate()
+    let group = TaskGroup()
+    group.spawn(waits())
+    while CHILD.load() == 0 { yield_now() }
+    yield_now()
+    probe_open_gate(gate)
+    let _ = probe_await_end_of(CHILD.load())
+    resumes_until_heard()
+}
+
+func signal_beside_yields() -> Int {
+    HEARD.store(false)
+    let watch = try! SignalWatch.watch(Signal.User1)
+    let group = TaskGroup()
+    group.spawn(watches(move watch))
+    yield_now()
+    try! Signal.User1.send_to_self()
+    resumes_until_heard()
+}
+
+// Answers how often its loop ran, which the compiler makes yield.
+func computes(peer: TcpStream) -> Int {
+    try! peer.write("x")
+    var turns = 0
+    while not HEARD.load() && turns < BUDGET * 10 { turns += 1 }
+    turns / 10
+}
+
+func exchanges(peer: TcpStream) -> Int {
+    let (a, b) = try! TcpStream.pair()
+    try! peer.write("x")
+    var turns = 0
+    while not HEARD.load() && turns < BUDGET / 20 {
+        turns += 1
+        try! a.write("y")
+        let _ = try! b.read()
+    }
+    turns * 20
+}
+
+func passes_on(from: Channel<Int>, to: Channel<Int>) -> Int {
+    var turns = 0
+    while let n = try? from.receive() {
+        turns += 1
+        if HEARD.load() || turns >= BUDGET / 4 {
+            let _ = to.close()
+            let _ = from.close()
+        } else {
+            let _ = to.send(n)
+        }
+    }
+    turns * 4
+}
+
+func bytes_beside_a_chain() -> Int {
+    HEARD.store(false)
+    let (here, there) = try! TcpStream.pair()
+    let group = TaskGroup()
+    group.spawn(reads(move there))
+    yield_now()
+    let ping = try! Channel<Int>()
+    let pong = try! Channel<Int>()
+    try! ping.send(0)
+    try! here.write("x")
+    let a = group.spawn(passes_on(ping, pong))
+    let b = group.spawn(passes_on(pong, ping))
+    a.join().max(b.join())
+}
+
+func main() {
+    let bound = RESUMES_PER_LOOK + AT_THE_ENDS
+    print("bytes beside a task that yields: {}", verdict(bytes_beside_yields(), bound))
+    print("room beside a task that yields: {}", verdict(room_beside_yields(), bound))
+    print("a child's end beside a task that yields: {}", verdict(child_beside_yields(), BUDGET))
+    print("a signal beside a task that yields: {}", verdict(signal_beside_yields(), BUDGET))
+
+    HEARD.store(false)
+    let (h1, t1) = try! TcpStream.pair()
+    let group = TaskGroup()
+    group.spawn(reads(move t1))
+    yield_now()
+    print("bytes beside a task that computes: {}", verdict(group.spawn(computes(move h1)).join(), BUDGET))
+
+    HEARD.store(false)
+    let (h2, t2) = try! TcpStream.pair()
+    group.spawn(reads(move t2))
+    yield_now()
+    print("bytes beside a socket that always has some: {}", verdict(group.spawn(exchanges(move h2)).join(), BUDGET))
+
+    print("bytes beside two tasks that wake each other: {}", verdict(bytes_beside_a_chain(), BUDGET))
+}

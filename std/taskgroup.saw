@@ -1260,6 +1260,11 @@ struct ExecutorRecord {
     // thread alone: a walk that sees any record's count move did not read
     // one moment (`quiescent_now`).
     turns: Int
+    // What `turns` was when this thread last polled the reactor, blocking or
+    // not (`reactor_poll`): the count since then says when a thread that never
+    // goes idle looks (`look_at_reactor`). Only the record's own thread reads or
+    // writes it.
+    polled: Int
     // The address of the context of the task whose turn this thread is
     // running, or 0 outside every turn: the task `cancelled()` answers for
     // in code no frame lowers. Only the record's own thread reads or writes
@@ -1302,6 +1307,12 @@ struct ExecutorRecord {
     // wait a worker makes in place runs that pool's slots bound to it
     // (`resume_bound`), since nothing else may.
     worker: Int
+    // The slot of its pool a worker's next look at the run queue begins at, one
+    // past the last it resumed, so a frame that is always ready does not keep
+    // the slots after it waiting (`worker_turn`). Each worker keeps its own:
+    // one shared by them all could pass a frame bound to one worker for as long
+    // as the others move it. Only the record's own thread reads or writes it.
+    next_slot: Int
     // The address of the cell of the pool task whose turn this thread is
     // running, or 0 outside every pool turn and inside a cooperative turn
     // nested in one: the task a thread-bound value made now is counted in
@@ -1529,8 +1540,8 @@ func claim_record() unsafe -> UnsafePointer<ExecutorRecord> {
     let raw = exec_alloc(size, align, "executor")
     let fresh = raw as UnsafePointer<ExecutorRecord>
     fresh[0] = ExecutorRecord(groups: 0, waiting: 0, sweeps: 0, background: 0, next: 0, live: 1, latch: 0,
-                              turns: 0, current: 0, turn: 0, sleeps: 0, drives: 0, regroups: 0, walks: 0, wake: SleepQueue(),
-                              worker: 0, pool_task: 0)
+                              turns: 0, polled: 0, current: 0, turn: 0, sleeps: 0, drives: 0, regroups: 0, walks: 0,
+                              wake: SleepQueue(), worker: 0, next_slot: 0, pool_task: 0)
     var linked = false
     while not linked {
         let head = EXEC_RECORDS.load()
@@ -2231,12 +2242,16 @@ func resume_frame(descriptor: UnsafePointer<FrameDescriptor>, frame: UnsafePoint
 // record's `turn` chain threads through: begin and end bracket it in one
 // frame, so a drive (which has no cell) takes part like any turn (SL-1202).
 //
+// Every caller holds no lock here, so this is also where a thread that never
+// goes idle looks at the reactor (`look_at_reactor`).
+//
 // ENTRY POINTS:
 //   resume_slot
 //   worker_resume
 //   drive_frame
 func begin_turn(record: UnsafePointer<ExecutorRecord>, context: UnsafePointer<TaskContext>,
                 link: UnsafePointer<TurnLink>) unsafe -> Int {
+    look_at_reactor(record)
     let outer = record[0].current
     link[0] = TurnLink(context: context as Int, outer: record[0].turn)
     record[0].turn = link as Int
@@ -2247,6 +2262,51 @@ func begin_turn(record: UnsafePointer<ExecutorRecord>, context: UnsafePointer<Ta
 func end_turn(record: UnsafePointer<ExecutorRecord>, outer: Int, link: UnsafePointer<TurnLink>) unsafe {
     record[0].current = outer
     record[0].turn = link[0].outer
+}
+
+// How many resumes a thread makes between two polls of the reactor when none of
+// its passes is idle. It is a count, never a clock, so a program's interleaving
+// does not depend on how fast it runs. A look costs a system call, which this
+// many resumes share, and a poll of the hosted runtimes delivers this many
+// events, so a busy thread finds ready descriptors as fast as it resumes their
+// tasks.
+static RESUMES_PER_LOOK: Int = 64
+
+// THE BUSY LOOK: polls the reactor without blocking once the thread of `record`
+// has made `RESUMES_PER_LOOK` resumes since it last polled. A descriptor's
+// readiness reaches its task only through a poll, and the poll that waits
+// (`idle`, `worker_turn`) is made only when nothing can run, so without this
+// one task that is always ready would keep every task that waits for a
+// descriptor waiting. Every other wake is a word or a clock that each pass
+// reads for itself (`park_wakes`).
+//
+// The look latches what it finds as any poll does, for whichever thread's task
+// it is, and it may take the wake a poke left. Either may be another thread's
+// to act on: one that waits in the poll, or is about to. So after a look that
+// found anything the others are poked. A thread enters the executor before its
+// last look at the parks, so the count read here, after the latch, includes
+// every thread that did not see the latch.
+//
+// Until a descriptor has been armed there is nothing for a poll to latch, so a
+// program that never waits for one pays for the count alone.
+//
+// ENTRY POINTS:
+//   begin_turn (every resume: a sweep's, a drive's and a pool worker's)
+func look_at_reactor(record: UnsafePointer<ExecutorRecord>) unsafe {
+    if record[0].turns - record[0].polled < RESUMES_PER_LOOK {
+        return
+    }
+    record[0].polled = record[0].turns
+    if DESCRIPTORS_ARMED.load() == 0 {
+        return
+    }
+    if reactor_poll(0, record) == 0 {
+        return
+    }
+    let own = if record[0].waiting > 0 { 1 } else { 0 }
+    if WAITING_THREADS.load() > own {
+        poke_reactor()
+    }
 }
 
 // One open turn on a thread's stack: the task context it runs and the
@@ -3021,15 +3081,15 @@ func idle(waiter: Int, record: UnsafePointer<ExecutorRecord>) unsafe -> Bool {
         if look.earliest == UInt64.max {
             // Only unbounded descriptor parks wait, so nothing but a
             // descriptor becoming ready can wake one.
-            idle_poll(-1)
+            idle_poll(-1, record)
         } else {
-            wait_until(look.earliest)
+            wait_until(look.earliest, record)
         }
         return true
     }
     if look.channel {
         check_quiescent(waiter, record)
-        idle_poll(-1)
+        idle_poll(-1, record)
         return true
     }
     false
@@ -3155,13 +3215,13 @@ static SHARED_POLL_CAP_MILLIS: Int = 50
 //   idle
 //   wait_until
 //   pool_wait
-func idle_poll(millis: Int) unsafe {
+func idle_poll(millis: Int, record: UnsafePointer<ExecutorRecord>) unsafe {
     var bound = millis
     let shared = LIVE_POOLS.load() > 0 || WAITING_THREADS.load() > 1
     if shared && (bound < 0 || bound > SHARED_POLL_CAP_MILLIS) {
         bound = SHARED_POLL_CAP_MILLIS
     }
-    reactor_poll(bound)
+    let _ = reactor_poll(bound, record)
 }
 
 // The confirmation nap between the deadlock walk's two looks.
@@ -3481,6 +3541,11 @@ func refuse_park(lead: &String, subject: String, park: Int) -> Never {
 // (runtime/ABI.md, "The IO reactor").
 static REACTOR: Atomic<Int> = Atomic(0)
 
+// 1 once any thread has armed a descriptor (`__saw_exec_io_register`), and for
+// good: until then a poll has nothing to latch, so a busy thread makes none
+// (`look_at_reactor`).
+static DESCRIPTORS_ARMED: Atomic<Int> = Atomic(0)
+
 // The process-wide reactor. A thread that loses the race to publish its new
 // instance destroys it and takes the winner's.
 //
@@ -3516,8 +3581,12 @@ func host_reactor() unsafe -> Int {
 //
 // ENTRY POINTS:
 //   thread_event
+//   __saw_exec_lock_wake
 //   enqueue_pooled
+//   shutdown_crew
+//   drain_pool
 //   worker_resume
+//   look_at_reactor
 //   Task.cancel
 func poke_reactor() unsafe {
     let r = REACTOR.load()
@@ -4048,6 +4117,7 @@ func exec_worker(addr: Int) unsafe {
     let at = addr as UnsafePointer<GroupCore>
     let record = this_executor()
     record[0].worker = addr
+    record[0].next_slot = 0
     enter_executor(record)
     lock_queue(at)
     while worker_turn(at, record) {}
@@ -4067,6 +4137,11 @@ func exec_worker(addr: Int) unsafe {
 // that wakes first (`pool_turn`), or waits for one to, and answers false once
 // the worker is to leave. `record` is the worker's own.
 //
+// The look begins one slot past the last this worker resumed and goes once
+// round (`ExecutorRecord.next_slot`), so a woken frame a worker may resume waits
+// for at most one resume of each other task by that worker. As in the
+// cooperative walk, a turn given to another sleeper keeps the look where it is.
+//
 // A frame bound to another worker (`TaskSlot.bound`) is that worker's to
 // resume, but while it is not active its park is read as any other's: parked
 // on a channel it counts as parked, so a deadlock among frames pinned to
@@ -4084,8 +4159,17 @@ func worker_turn(at: UnsafePointer<GroupCore>, record: UnsafePointer<ExecutorRec
     var busy = false
     var look = IdleLook(waits: false, channel: false, earliest: UInt64.max)
     let me = record as Int
-    var i = g[0].next_live(0)
-    while i >= 0 {
+    let start = record[0].next_slot
+    var i = g[0].next_live(start)
+    var wrapped = false
+    while true {
+        if i < 0 && not wrapped {
+            wrapped = true
+            i = g[0].next_live(0)
+        }
+        if i < 0 || (wrapped && i >= start) {
+            break
+        }
         let s = g[0].slots[i]
         if not s.done {
             live = true
@@ -4103,6 +4187,7 @@ func worker_turn(at: UnsafePointer<GroupCore>, record: UnsafePointer<ExecutorRec
                         if bound != 0 && bound != me {
                             pick = i
                         }
+                        record[0].next_slot = if pick == i { i + 1 } else { i }
                         worker_resume(at, pick, record)
                         return true
                     }
@@ -4136,7 +4221,7 @@ func worker_turn(at: UnsafePointer<GroupCore>, record: UnsafePointer<ExecutorRec
     }
     g[0].pollers += 1
     unlock_queue(at)
-    pool_wait(look.waits, look.earliest, look.channel && not look.waits && not busy)
+    pool_wait(look.waits, look.earliest, look.channel && not look.waits && not busy, record)
     lock_queue(at)
     g[0].pollers -= 1
     true
@@ -4249,14 +4334,14 @@ func worker_resume(at: UnsafePointer<GroupCore>, slot: Int, record: UnsafePointe
 // poll cap, whichever is first (`idle_poll`). When every live task of the
 // group is parked on a channel and no peer is resuming one, the deadlock walk
 // looks first.
-func pool_wait(waits: Bool, earliest: UInt64, walk: Bool) unsafe {
+func pool_wait(waits: Bool, earliest: UInt64, walk: Bool, record: UnsafePointer<ExecutorRecord>) unsafe {
     if walk {
-        check_quiescent(0, this_executor())
+        check_quiescent(0, record)
     }
     if waits && earliest != UInt64.max {
-        wait_until(earliest)
+        wait_until(earliest, record)
     } else {
-        idle_poll(-1)
+        idle_poll(-1, record)
     }
 }
 
@@ -4271,7 +4356,7 @@ static IDLE_POLL_CAP_MILLIS: Int = 60_000
 // timeout is rounded up to whole milliseconds, since a sub-millisecond rest
 // rounded down would be a zero timeout, and a poll that returns before the
 // deadline costs one more pass of the sweep, which polls again.
-func wait_until(deadline: UInt64) unsafe {
+func wait_until(deadline: UInt64, record: UnsafePointer<ExecutorRecord>) unsafe {
     let now = monotonic_now()
     if now >= deadline {
         return
@@ -4281,23 +4366,31 @@ func wait_until(deadline: UInt64) unsafe {
     if rest < (IDLE_POLL_CAP_MILLIS as UInt64) * POLL_TICK_NANOS {
         millis = ((rest + POLL_TICK_NANOS - 1) / POLL_TICK_NANOS) as Int
     }
-    idle_poll(millis)
+    idle_poll(millis, record)
 }
 
 // The portable tag of a poll a signal cut short (runtime/ABI.md).
 static POLL_INTERRUPTED_TAG: Int = 4
 
-// Blocks this thread in the reactor's poll for up to `millis` milliseconds,
-// forever when negative. Every caller looks again at what changed once it
-// returns, so a poll a signal cut short is an early return like any other.
-// Any other failure is a broken instance, which nothing can recover from, so
-// it panics with the cause.
-func reactor_poll(millis: Int) unsafe {
+// Blocks this thread, `record`'s, in the reactor's poll for up to `millis`
+// milliseconds, forever when negative and not at all when 0, and answers how
+// many events it took, a poke's wake among them. Every caller looks again at
+// what changed once it returns, so a poll a signal cut short is an early return
+// like any other. Any other failure is a broken instance, which nothing can
+// recover from, so it panics with the cause.
+//
+// ENTRY POINTS:
+//   idle_poll
+//   look_at_reactor
+//   __saw_exec_runtime_drive_background
+func reactor_poll(millis: Int, record: UnsafePointer<ExecutorRecord>) unsafe -> Int {
+    record[0].polled = record[0].turns
     var count = 0
     let status = __saw_rt_reactor_poll(host_reactor(), millis, (&var count) as UnsafePointer<Int>)
     if status != 0 && status != 0 - POLL_INTERRUPTED_TAG {
         panic("reactor: polling the reactor failed (errno {})", __saw_rt_last_raw_code())
     }
+    count
 }
 
 // The executor halves the park lowerings call (SL:coroutines §3.1). Each park
@@ -4345,6 +4438,9 @@ public(package) func __saw_exec_io_register(fd: Int, dir: Int, token: UnsafePoin
     let word = token as UnsafePointer<Atomic<Int>>
     let recorded = __saw_atomic_load_i64_seq_cst(token)
     word[0].store(recorded)
+    if DESCRIPTORS_ARMED.load() == 0 {
+        DESCRIPTORS_ARMED.store(1)
+    }
     let status = __saw_rt_reactor_register(host_reactor(), fd, dir, token as Int)
     if status != 0 {
         let direction = if dir != 0 { "write" } else { "read" }
@@ -4499,7 +4595,7 @@ public(package) func __saw_exec_runtime_drive_background() unsafe -> Int64 {
         return DRIVE_NOTHING_LIVE
     }
     if REACTOR.load() != 0 {
-        reactor_poll(0)
+        let _ = reactor_poll(0, record)
     }
     enter_executor(record)
     record[0].sweeps += 1

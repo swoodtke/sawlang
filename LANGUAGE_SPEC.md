@@ -12594,6 +12594,28 @@ anti-suspension boundary, so it is `sync`) plus `wake_reason(&self) sync -> Int`
   that the loop it guards joins the frame's state machine (its variables become
   frame fields). Measured at 1.53x on a maximally tight arithmetic loop (200M
   iterations of an LCG step, arm64). Loops outside task bodies are untouched.
+- **A busy thread still hears its descriptors.** A task waiting for a socket, a
+  pipe, a child process or a signal waits for a file descriptor, whose readiness
+  the executor learns only by asking the operating system. A thread with nothing
+  to run asks as it waits. A thread whose tasks keep it busy asks, without
+  waiting, once every **64 resumes**. So a task whose descriptor is ready runs
+  after at most 64 more resumes on that thread, and then at most one turn of each
+  other task that is ready there. Each time it asks it hears of up to 64
+  descriptors, so when more are ready at once the rest are heard 64 resumes
+  later.
+
+  The threads of a program share what they hear. Another thread that asks may be
+  told first of this thread's descriptor, and it passes the news on at once. If
+  the operating system stops that thread in between, the task waits until it runs
+  again, which no count of resumes bounds.
+
+  This is a count and not a clock, for the reason the budget above is one. The
+  rule is the same on every thread that runs tasks: `main`'s, a `Thread.spawn`
+  body's, a pool's worker, and a thread that runs its tasks during a wait in
+  thread context. The other wakes need no such count. Each pass over a thread's
+  tasks sees for itself a deadline that has passed, a cancel, a channel's message,
+  a finished join or offloaded call and a released `Mutex`. A program that never
+  waits for a descriptor never asks.
 - **Suspending channel receive (design 62 G3, design 230).**
   `Channel.receive() -> Result<T, ChannelError>` is the first-class cooperative
   suspending receive: it dequeues a value if ready, else PARKS the *task* (not
@@ -12749,7 +12771,7 @@ threads, no lock).
 - **The pool is live.** The N workers start at the group's FIRST spawn and run
   until its `Deinit`, so a task spawned into a multi-threaded group begins
   immediately and runs alongside the thread that owns the group. A worker LOCKS
-  the queue, claims the first runnable frame by moving its box out of the slot,
+  the queue, claims the next runnable frame by moving its box out of the slot,
   UNLOCKS, `resume()`s it, then re-locks to put it back and record the outcome;
   an idle worker parks on a condition variable beside the queue lock at no CPU
   cost, and a group that never spawns starts no thread.
@@ -12857,6 +12879,9 @@ threads, no lock).
   and the thread running the ambient scheduler, gets its own count of
   non-parking io ops before it is made to cede. The loop-backedge budget that
   covers pure-compute tasks is frame-resident, so it is per-task already.
+  Each worker takes the pool's tasks in turn, starting after the one it last
+  resumed, so a task that is ready waits for at most one resume of each other
+  task by any one worker, however many tasks are always ready.
 - **Shared timer / cancellation.** Sleeps advance by the earliest deadline under the
   queue lock (a shared timer, no per-worker wheel). Cross-task cancellation:
   `Task.cancel_addr() -> Int` yields the `__cancel` word's address (a `Send`

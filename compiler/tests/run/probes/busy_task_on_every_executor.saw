@@ -1,0 +1,162 @@
+// probe: stated
+// about: whichever executor runs it, a task that waits for a socket goes on beside one that is always ready: a thread's own group, its background tasks, the tasks a join of a pool's task, a receive and a `Thread.join` run in thread context, and a pool whose every worker is busy, conformance row K360 (SL-1419)
+// speeds: -O0 -O2
+// prints: a thread's group: within the bound
+// prints: background tasks: within the bound
+// prints: a join of a pool's task: within the bound
+// prints: a receive in thread context: within the bound
+// prints: a `Thread.join` in thread context: within the bound
+// prints: a pool with every worker busy: heard
+// `main` is `blocking`, so no thread but the one under test ever waits in the
+// reactor's poll: one that did would hear the socket for it. Where no other
+// thread polls at all, the spec's count holds. The workers of a busy pool each
+// do, and one may be stopped between taking an event and passing it on, so the
+// pool is held to a budget that a starved task uses up.
+import std.channel.{Channel}
+import std.net.{TcpStream}
+import std.task.{yield_now}
+import std.thread.{Thread}
+
+static RESUMES_PER_LOOK: Int = 64
+static AT_THE_ENDS: Int = 2
+static BUDGET: Int = 20_000_000
+static WORKERS: Int = 2
+
+static HEARD: Atomic<Bool>
+static DONE: Atomic<Bool>
+static LONGEST: Atomic<Int> = Atomic(0)
+
+func reads(stream: TcpStream) {
+    let _ = try! stream.read()
+    HEARD.store(true)
+}
+
+// Writes to a parked reader and counts its own resumes until the reader has
+// read, at each phase of the thread's count; then lets the wait under test end.
+func writes_and_counts() {
+    var longest = 0
+    for phase in 0..RESUMES_PER_LOOK {
+        HEARD.store(false)
+        let (here, there) = try! TcpStream.pair()
+        let reader = Task.spawn(reads(move there))
+        for i in 0..=phase { yield_now() }
+        try! here.write("x")
+        var resumes = 0
+        while not HEARD.load() && resumes < BUDGET {
+            resumes += 1
+            yield_now()
+        }
+        reader.join()
+        longest = longest.max(resumes)
+        if longest >= BUDGET { break }
+    }
+    LONGEST.store(longest)
+    DONE.store(true)
+}
+
+func verdict(bound: Int) -> String {
+    let longest = LONGEST.load()
+    if longest >= BUDGET { return "never heard" }
+    if longest > bound { return "after {longest} resumes" }
+    if bound == BUDGET { "heard" } else { "within the bound" }
+}
+
+func report(executor: String) {
+    print("{}: {}", executor, verdict(RESUMES_PER_LOOK + AT_THE_ENDS))
+    DONE.store(false)
+}
+
+func own_group() {
+    let group = TaskGroup()
+    group.spawn(writes_and_counts())
+}
+
+func background() {
+    Task.spawn(writes_and_counts()).join()
+}
+
+// A pool's task that ends once the count is made, in one turn, so its worker
+// never looks at the reactor.
+func ends_when_done() {
+    spins_until_done()
+}
+
+func pool_join() {
+    let group = TaskGroup()
+    group.spawn(writes_and_counts())
+    let pool = try! TaskGroup(threads: WORKERS)
+    pool.spawn(ends_when_done()).join()
+}
+
+func spins_until_done() sync {
+    while not DONE.load() {}
+}
+
+func receive() {
+    let group = TaskGroup()
+    group.spawn(writes_and_counts())
+    let done = try! Channel<Int>()
+    var teller = try! Thread.spawn { [done] in
+        spins_until_done()
+        let _ = done.send(1)
+    }
+    let _ = try! done.receive()
+    teller.join()
+}
+
+func thread_join() {
+    let group = TaskGroup()
+    group.spawn(writes_and_counts())
+    (try! Thread.spawn { spins_until_done() }).join()
+}
+
+static PARKED: Atomic<Int> = Atomic(0)
+
+func parks_and_reads(stream: TcpStream) {
+    PARKED.store(1)
+    let _ = try! stream.read()
+    HEARD.store(true)
+}
+
+func yields_until_heard() -> Int {
+    var resumes = 0
+    while not HEARD.load() && resumes < BUDGET {
+        resumes += 1
+        yield_now()
+    }
+    resumes
+}
+
+// As many tasks that are always ready as workers, and one more that writes once
+// the reader has parked.
+func busy_pool() {
+    HEARD.store(false)
+    let (here, there) = try! TcpStream.pair()
+    let pool = try! TaskGroup(threads: WORKERS)
+    pool.spawn(parks_and_reads(move there))
+    let spinners = [pool.spawn(yields_until_heard()), pool.spawn(yields_until_heard())]
+    pool.spawn(writes_once_parked(move here))
+    LONGEST.store(0)
+    for i in 0..spinners.len() { LONGEST.store(LONGEST.load().max(spinners[i].join())) }
+    print("a pool with every worker busy: {}", verdict(BUDGET))
+}
+
+func writes_once_parked(stream: TcpStream) {
+    while PARKED.load() == 0 { yield_now() }
+    try! stream.write("x")
+    while not HEARD.load() && LONGEST.load() < BUDGET { yield_now() }
+}
+
+func main() blocking {
+    (try! Thread.spawn { own_group() }).join()
+    report("a thread's group")
+    (try! Thread.spawn { background() }).join()
+    report("background tasks")
+    (try! Thread.spawn { pool_join() }).join()
+    report("a join of a pool's task")
+    (try! Thread.spawn { receive() }).join()
+    report("a receive in thread context")
+    (try! Thread.spawn { thread_join() }).join()
+    report("a `Thread.join` in thread context")
+    busy_pool()
+}

@@ -27,10 +27,16 @@
 // A wake with no poller blocked is not lost (EV_CLEAR leaves the trigger
 // pending until the next `kevent` delivers it once), and a consumed wake does
 // not busy-fire (EV_CLEAR resets the state as it delivers).
+//
+// Every call here is `kevent64`, for its KEVENT_FLAG_IMMEDIATE. A `kevent` with
+// a zero timeout does not wait, but the system takes the processor from the
+// thread before it returns, so a busy thread that looks at the reactor would
+// give up its time slice at each look. A kqueue serves one family of calls: once
+// `kevent64` has used it, `kevent` on it fails with EINVAL.
 
 extern "C" {
     func kqueue() safe -> Int32
-    func kevent(kq: Int32, changelist: UnsafePointer<Int8>, nchanges: Int32, eventlist: UnsafePointer<Int8>, nevents: Int32, timeout: UnsafePointer<Int8>) -> Int32
+    func kevent64(kq: Int32, changelist: UnsafePointer<Int8>, nchanges: Int32, eventlist: UnsafePointer<Int8>, nevents: Int32, flags: UInt32, timeout: UnsafePointer<Int8>) -> Int32
     func close(fd: Int32) -> Int32
     func calloc(count: Int, size: Int) -> UnsafePointer<Int8>
     func malloc(size: Int) -> UnsafePointer<Int8>
@@ -52,8 +58,8 @@ struct Reactor {
 // is only ever reached through its instance pointer anyway.
 extension Reactor: NoCopy {}
 
-// struct kevent { uintptr ident; i16 filter; u16 flags; u32 fflags; intptr data;
-//                 void* udata; } — 32 bytes, natural layout.
+// struct kevent64_s { u64 ident; i16 filter; u16 flags; u32 fflags; i64 data;
+//                     u64 udata; u64 ext[2]; } — 48 bytes, natural layout.
 struct KEvent {
     ident: Int
     filter: Int16
@@ -61,6 +67,8 @@ struct KEvent {
     fflags: UInt32
     data: Int
     udata: Int
+    ext0: Int
+    ext1: Int
 }
 
 // struct timespec { time_t tv_sec; long tv_nsec; } — 16 bytes.
@@ -82,6 +90,8 @@ static NOTE_TRIGGER: UInt32 = 0x01000000
 // with a file descriptor watched under EVFILT_READ/EVFILT_WRITE.
 static WAKE_IDENT: Int = 1
 static POLL_EVENTS: Int = 64
+// The flag of a `kevent64` that returns at once, whatever its timeout.
+static KEVENT_FLAG_IMMEDIATE: UInt32 = 0x1
 
 // Create an instance and store it through `r_out`: 0, or the negated tag of
 // the kqueue, the allocation or the wake event's arm, with whatever the
@@ -102,9 +112,9 @@ func rt_reactor_create(r_out: UnsafePointer<Int>) unsafe -> Int {
     let rp = raw as UnsafePointer<Reactor>
     rp[0].fd = kfd as Int
     // Arm the wake event once, for the instance's whole life (see the header).
-    var kev = KEvent(ident: WAKE_IDENT, filter: EVFILT_USER, flags: EV_ADD_CLEAR, fflags: 0 as UInt32, data: 0, udata: 0)
+    var kev = KEvent(ident: WAKE_IDENT, filter: EVFILT_USER, flags: EV_ADD_CLEAR, fflags: 0 as UInt32, data: 0, udata: 0, ext0: 0, ext1: 0)
     let nullp = 0 as UnsafePointer<Int8>
-    if kevent(kfd as Int32, (&var kev) as UnsafePointer<Int8>, 1, nullp, 0, nullp) < (0 as Int32) {
+    if kevent64(kfd as Int32, (&var kev) as UnsafePointer<Int8>, 1, nullp, 0, 0 as UInt32, nullp) < (0 as Int32) {
         let e = __saw_rt_last_syserror()
         let _ = close(kfd)
         free(raw)
@@ -127,9 +137,9 @@ func rt_reactor_register(r: Int, fd: Int, w: Int, token: Int) unsafe -> Int {
     let rp = r as UnsafePointer<Reactor>
     let kfd = rp[0].fd
     let filt: Int16 = if w != 0 { -2 } else { -1 }
-    var kev = KEvent(ident: fd, filter: filt, flags: EV_ADD_ONESHOT, fflags: 0 as UInt32, data: 0, udata: token)
+    var kev = KEvent(ident: fd, filter: filt, flags: EV_ADD_ONESHOT, fflags: 0 as UInt32, data: 0, udata: token, ext0: 0, ext1: 0)
     let nullp = 0 as UnsafePointer<Int8>
-    let rc = kevent(kfd as Int32, (&var kev) as UnsafePointer<Int8>, 1, nullp, 0, nullp)
+    let rc = kevent64(kfd as Int32, (&var kev) as UnsafePointer<Int8>, 1, nullp, 0, 0 as UInt32, nullp)
     if rc < (0 as Int32) {
         return 0 - __saw_rt_last_syserror()
     }
@@ -154,16 +164,16 @@ func rt_reactor_unregister(r: Int, fd: Int, w: Int) unsafe {
     let rp = r as UnsafePointer<Reactor>
     let kfd = rp[0].fd
     let filt: Int16 = if w != 0 { -2 } else { -1 }
-    var kev = KEvent(ident: fd, filter: filt, flags: EV_DELETE, fflags: 0 as UInt32, data: 0, udata: 0)
+    var kev = KEvent(ident: fd, filter: filt, flags: EV_DELETE, fflags: 0 as UInt32, data: 0, udata: 0, ext0: 0, ext1: 0)
     let nullp = 0 as UnsafePointer<Int8>
-    kevent(kfd as Int32, (&var kev) as UnsafePointer<Int8>, 1, nullp, 0, nullp)
+    kevent64(kfd as Int32, (&var kev) as UnsafePointer<Int8>, 1, nullp, 0, 0 as UInt32, nullp)
 }
 
 // Fire the wake event. Both `wake` and the cascade inside `poll` use it.
 func rt_reactor_trigger(kfd: Int) unsafe {
-    var kev = KEvent(ident: WAKE_IDENT, filter: EVFILT_USER, flags: 0 as UInt16, fflags: NOTE_TRIGGER, data: 0, udata: 0)
+    var kev = KEvent(ident: WAKE_IDENT, filter: EVFILT_USER, flags: 0 as UInt16, fflags: NOTE_TRIGGER, data: 0, udata: 0, ext0: 0, ext1: 0)
     let nullp = 0 as UnsafePointer<Int8>
-    kevent(kfd as Int32, (&var kev) as UnsafePointer<Int8>, 1, nullp, 0, nullp)
+    kevent64(kfd as Int32, (&var kev) as UnsafePointer<Int8>, 1, nullp, 0, 0 as UInt32, nullp)
 }
 
 // Block in kevent up to `timeout_ms` (< 0 = forever), latch each ready event's
@@ -186,7 +196,8 @@ func rt_reactor_poll(r: Int, timeout_ms: Int, count_out: UnsafePointer<Int>) uns
     // that are scanning. A thread counted just before it enters `kevent` finds
     // a re-trigger pending and consumes it at once.
     let _ = rp[0].waiters.fetch_add(1)
-    let n = kevent(kfd as Int32, 0 as UnsafePointer<Int8>, 0, buf, POLL_EVENTS as Int32, tsp)
+    let flags = if timeout_ms == 0 { KEVENT_FLAG_IMMEDIATE } else { 0 as UInt32 }
+    let n = kevent64(kfd as Int32, 0 as UnsafePointer<Int8>, 0, buf, POLL_EVENTS as Int32, flags, tsp)
     // Classified before anything else runs; the count's decrement touches no
     // errno.
     var failure = 0

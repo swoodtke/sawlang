@@ -51,6 +51,9 @@ scheduler runs there, so a call either blocks the thread or is refused.
   `sync` function or a closure it never does: a helper that spins on an `Atomic`
   its sibling sets, or on `while not cancelled() { … }`, hangs the program. Put
   `yield_now()` (from `std.task`) in the loop.
+- A task that is always ready doesn't starve the others. One whose socket, pipe,
+  child or signal is ready runs within 64 resumes of its thread, plus one turn of
+  each other ready task. A long turn delays them all, so keep each one short.
 - A suspending call may stand anywhere an expression may, and references and
   locals live across it.
 - Recursion that suspends, a call through `any Trait` to an implementation that

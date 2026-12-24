@@ -1200,6 +1200,12 @@ return and polls again; any other tag is a broken instance or a refused event
 buffer. The event buffer is a per-call heap allocation (see Concurrency
 above).
 
+**A `timeout_ms` of `0` returns at once.** Once a descriptor has been armed, a
+thread whose tasks never let it wait makes this call every 64 resumes, so the
+body must neither wait nor give up the processor. The macOS body passes
+`KEVENT_FLAG_IMMEDIATE` to `kevent64` for this: a `kevent` with a zero timeout
+costs the thread its time slice.
+
 > **Amended in sawc 0.15.0 (SL-765 T3a, SL-768):** it returned the count
 > itself, and `-1` with no cause on a failure.
 

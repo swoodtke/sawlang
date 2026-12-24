@@ -1,0 +1,68 @@
+// probe: stated
+// about: a reader cancelled, or whose peer has gone, at each point around a busy thread's look at its descriptor ends once, with the byte or with none taken, and what it left the next reader gets; a later sleep of the same task is not cut short by the look, conformance row K360 (SL-1419)
+// speeds: -O0 -O2
+// prints: cancelled: every byte read once: true
+// prints: the peer gone: every byte read once: true
+// prints: some readers got the byte, some a cancel: true true
+// prints: sleeps cut short: 0
+// The byte is written, the busy task takes `gap` more resumes, and then it
+// cancels the reader or drops the peer, so across all the gaps the look falls
+// before, between and after the two.
+import std.net.{TcpStream}
+import std.task.{yield_now}
+import std.time.{Instant}
+
+static RESUMES_PER_LOOK: Int = 64
+static GAPS: Int = 2 * RESUMES_PER_LOOK + 2
+static NAP: UInt64 = 200
+
+static GOT: Atomic<Int> = Atomic(0)
+static CANCELLED: Atomic<Int> = Atomic(0)
+static CUT_SHORT: Atomic<Int> = Atomic(0)
+
+// Reads once, and gives the stream back so a byte it left can be read. Unless it
+// was asked to stop, it then sleeps: a park the look's latch must not end.
+func reads_once(stream: TcpStream) -> TcpStream {
+    match stream.read() {
+        case Ok(bytes) -> { let _ = GOT.fetch_add(bytes.len()) },
+        case Err(_) -> { let _ = CANCELLED.fetch_add(1) }
+    }
+    if not cancelled() {
+        let began = Instant.now()
+        sleep(Duration.us(NAP))
+        if not cancelled() && began.elapsed() < Duration.us(NAP) { let _ = CUT_SHORT.fetch_add(1) }
+    }
+    move stream
+}
+
+func reads_to_the_end(stream: TcpStream) {
+    while let bytes = try? stream.read() {
+        if bytes.is_empty() { return }
+        let _ = GOT.fetch_add(bytes.len())
+    }
+}
+
+func rounds(cancels: Bool) -> Bool {
+    GOT.store(0)
+    let group = TaskGroup()
+    for gap in 0..GAPS {
+        let (here, there) = try! TcpStream.pair()
+        let reader = group.spawn(reads_once(move there))
+        yield_now()
+        try! here.write("x")
+        for i in 0..gap { yield_now() }
+        if cancels { reader.cancel() }
+        let _ = move here
+        let left = reader.join()
+        group.spawn(reads_to_the_end(move left)).join()
+    }
+    GOT.load() == GAPS
+}
+
+func main() {
+    print("cancelled: every byte read once: {}", rounds(true))
+    let cancels = CANCELLED.load()
+    print("the peer gone: every byte read once: {}", rounds(false))
+    print("some readers got the byte, some a cancel: {} {}", cancels < GAPS, cancels > 0)
+    print("sleeps cut short: {}", CUT_SHORT.load())
+}

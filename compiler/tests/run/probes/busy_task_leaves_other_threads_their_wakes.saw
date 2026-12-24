@@ -1,0 +1,80 @@
+// probe: stated
+// about: a busy thread's look at the reactor keeps no wake from a thread about to wait in the poll: a descriptor it latches for that thread's task, and a poke it takes, each still rouse that thread at once, not at the end of its wait, conformance row K360 (SL-1419)
+// speeds: -O0 -O2
+// c helper: reactor_polls_counted.c
+// prints: a descriptor the look latched: roused 20 of 20
+// prints: a poke the look took: roused 20 of 20
+// One thread's only task waits for a socket and then for a channel. The helper
+// holds that thread at the door of its poll, past its last look at its tasks,
+// until a look of `main`'s busy thread has taken the event, then lets it in and
+// says whether something roused it or its time ran out.
+import std.channel.{Channel}
+import std.net.{TcpStream}
+import std.task.{yield_now}
+import std.thread.{Thread}
+
+extern "C" {
+    func probe_hold_a_wait() safe
+    func probe_wait_is_held() safe -> Int
+    func probe_held_wait_found() safe -> Int
+}
+
+static ROUNDS: Int = 20
+static ROUSED: Int = 1
+
+static ANSWERS: Atomic<Int> = Atomic(0)
+
+func answers(stream: TcpStream, asked: Channel<Int>) {
+    for i in 0..ROUNDS {
+        let _ = try! stream.read()
+        let _ = ANSWERS.fetch_add(1)
+    }
+    for i in 0..ROUNDS {
+        let _ = try! asked.receive()
+        let _ = ANSWERS.fetch_add(1)
+    }
+}
+
+func drives(stream: TcpStream, asked: Channel<Int>) {
+    let group = TaskGroup()
+    group.spawn(answers(move stream, asked))
+}
+
+// Waits, always ready, until the other thread is held at the door of its poll.
+func holds() {
+    probe_hold_a_wait()
+    while probe_wait_is_held() == 0 { yield_now() }
+}
+
+// 1 when something roused the held thread, 0 when its wait ran out, once its
+// task has given `answered` answers.
+func was_roused(answered: Int) -> Int {
+    while probe_held_wait_found() == 0 || ANSWERS.load() < answered { yield_now() }
+    if probe_held_wait_found() == ROUSED { 1 } else { 0 }
+}
+
+func asks(stream: TcpStream, asked: Channel<Int>) {
+    var roused = 0
+    for i in 1..=ROUNDS {
+        holds()
+        try! stream.write("x")
+        roused += was_roused(i)
+    }
+    print("a descriptor the look latched: roused {roused} of {ROUNDS}")
+    roused = 0
+    for i in 1..=ROUNDS {
+        holds()
+        try! asked.send(i)
+        roused += was_roused(ROUNDS + i)
+    }
+    print("a poke the look took: roused {roused} of {ROUNDS}")
+}
+
+func main() {
+    let (here, there) = try! TcpStream.pair()
+    let asked = try! Channel<Int>()
+    var other = try! Thread.spawn { [move there, asked] in drives(move there, asked) }
+    let group = TaskGroup()
+    group.spawn(asks(move here, asked)).join()
+    other.join()
+}

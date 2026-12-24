@@ -1,0 +1,98 @@
+// probe: stated
+// about: a pool whose every worker has a task that is always ready still runs each of its other tasks in turn: one just spawned, one that yields, a sleeper, a channel's receiver and tasks that hold a group and so stay on their worker, conformance row K361 (SL-1419)
+// speeds: -O0 -O2
+// prints: a task spawned last: ran
+// prints: a task that yields: ran
+// prints: a sleeper: ran
+// prints: a receiver: ran
+// prints: tasks tied to their workers: ran
+// More tasks spin than the pool has workers, and all were spawned first. They
+// stop at a budget of resumes, which only a task no worker reached lets them
+// use up.
+import std.channel.{Channel}
+import std.task.{yield_now}
+
+static WORKERS: Int = 2
+static SPINNERS: Int = 3
+static BUDGET: Int = 10_000_000
+static TURNS: Int = 100
+static TIED: Int = 4
+
+static STOP: Atomic<Bool>
+static STARVED: Atomic<Bool>
+
+func spins() {
+    var resumes = 0
+    while not STOP.load() {
+        resumes += 1
+        if resumes >= BUDGET {
+            STARVED.store(true)
+            return
+        }
+        yield_now()
+    }
+}
+
+func once() {}
+
+func yields() {
+    for i in 0..TURNS { yield_now() }
+}
+
+func sleeps() { sleep(Duration.us(1)) }
+
+func receives(from: Channel<Int>) {
+    for i in 0..TURNS { let _ = try! from.receive() }
+}
+
+func sends(to: Channel<Int>) {
+    for i in 0..TURNS {
+        try! to.send(i)
+        yield_now()
+    }
+}
+
+// Its group keeps the task on the worker that first ran it, across each yield.
+func tied() {
+    let held = TaskGroup()
+    let child = held.spawn(once())
+    yields()
+    child.join()
+    yields()
+}
+
+enum Case { case Once, case Yields, case Sleeps, case Receives, case Tied }
+
+func reached(which: Case) -> String {
+    STOP.store(false)
+    STARVED.store(false)
+    let pool = try! TaskGroup(threads: WORKERS)
+    for i in 0..SPINNERS { pool.spawn(spins()) }
+    match which {
+        case Once -> { pool.spawn(once()).join() },
+        case Yields -> { pool.spawn(yields()).join() },
+        case Sleeps -> { pool.spawn(sleeps()).join() },
+        case Receives -> {
+            let queue = try! Channel<Int>()
+            let receiver = pool.spawn(receives(queue))
+            pool.spawn(sends(queue))
+            receiver.join()
+        },
+        case Tied -> {
+            var tasks = Vector<Task<Void>>()
+            for i in 0..TIED { try! tasks.push(pool.spawn(tied())) }
+            while let task = tasks.pop() { task.join() }
+        }
+    }
+    let starved = STARVED.load()
+    STOP.store(true)
+    if starved { "starved" } else { "ran" }
+}
+
+func main() {
+    print("a task spawned last: {}", reached(Case.Once))
+    print("a task that yields: {}", reached(Case.Yields))
+    print("a sleeper: {}", reached(Case.Sleeps))
+    print("a receiver: {}", reached(Case.Receives))
+    print("tasks tied to their workers: {}", reached(Case.Tied))
+}

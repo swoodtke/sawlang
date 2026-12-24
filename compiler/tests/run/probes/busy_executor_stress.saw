@@ -1,0 +1,174 @@
+// probe: stated
+// about: sockets, child processes and their pipes, channels, sleeps and cancels beside more always-ready tasks than there are workers, on one thread and on pools of two to four: every byte, message and status arrives once and every cancelled wait ends once, conformance rows K360 and K361 (SL-1419)
+// speeds: -O0 -O2
+// prints: 1 worker: bytes true, output true, statuses true, messages true, cancels true, sleeps true
+// prints: 2 workers: bytes true, output true, statuses true, messages true, cancels true, sleeps true
+// prints: 3 workers: bytes true, output true, statuses true, messages true, cancels true, sleeps true
+// prints: 4 workers: bytes true, output true, statuses true, messages true, cancels true, sleeps true
+// The choices follow a fixed seed for each task; the order of the tasks across
+// threads does not. The busy tasks run until everything else has ended, so any
+// one task they starved would leave the program running for ever.
+import std.channel.{Channel, ChannelError}
+import std.data.{Data}
+import std.net.{IoErrorKind, TcpStream}
+import std.process.{Command}
+import std.task.{yield_now}
+
+static MOST_WORKERS: Int = 4
+static STREAMS: Int = 6
+static WRITES: Int = 40
+static LARGEST_WRITE: UInt64 = 3000
+static CHILDREN: Int = 5
+static OUTPUT_LINES: Int = 2000
+static QUEUES: Int = 3
+static MESSAGES: Int = 200
+static VICTIMS: Int = 6
+static SLEEPERS: Int = 4
+static NAPS: Int = 20
+static LONGEST_NAP_US: UInt64 = 200
+static MOST_YIELDS: UInt64 = 90
+// A linear congruential generator over 64 bits, read from its top bits.
+static MULTIPLIER: UInt64 = 6_364_136_223_846_793_005
+static INCREMENT: UInt64 = 1_442_695_040_888_963_407
+static TOP_SHIFT: UInt64 = 33
+
+static STOP: Atomic<Bool>
+static SENT: Atomic<Int> = Atomic(0)
+static RECEIVED: Atomic<Int> = Atomic(0)
+static STATUSES: Atomic<Int> = Atomic(0)
+static OUTPUTS: Atomic<Int> = Atomic(0)
+static MESSAGE_SUM: Atomic<Int> = Atomic(0)
+static STOPPED: Atomic<Int> = Atomic(0)
+static SLEPT: Atomic<Int> = Atomic(0)
+
+struct Dice { state: UInt64 }
+
+extension Dice {
+    func roll(&var self, below: UInt64) -> Int {
+        self.state = self.state &* MULTIPLIER &+ INCREMENT
+        Int.from(truncating: (self.state >> TOP_SHIFT) % below)
+    }
+}
+
+func busy(computes: Bool) {
+    var n = 0
+    while not STOP.load() {
+        n = n &+ 1
+        if not computes { yield_now() }
+    }
+}
+
+func pauses(count: Int) {
+    for i in 0..count { yield_now() }
+}
+
+func writes(stream: TcpStream, seed: Int) {
+    var dice = Dice(state: UInt64.from(truncating: seed))
+    for i in 0..WRITES {
+        let text = try! "s".repeat(count: 1 + dice.roll(LARGEST_WRITE))
+        let _ = SENT.fetch_add(text.len())
+        try! stream.write(text)
+        pauses(dice.roll(MOST_YIELDS))
+    }
+}
+
+func reads(stream: TcpStream) {
+    while {
+        let bytes = try! stream.read()
+        if bytes.is_empty() { return }
+        let _ = RECEIVED.fetch_add(bytes.len())
+    }
+}
+
+// Its output, longer than one read of the pipe, and the status beside it.
+func runs_a_child(code: Int) {
+    var command = Command(program: "sh")
+    try! command.arg("-c")
+    try! command.arg("yes | head -n {OUTPUT_LINES}; exit {code}")
+    let output = try! command.output()
+    if output.stdout.len() == 2 * OUTPUT_LINES { let _ = OUTPUTS.fetch_add(1) }
+    if let got = output.status.code() {
+        if got == code as Int32 { let _ = STATUSES.fetch_add(1) }
+    }
+}
+
+func sends(to: Channel<Int>, seed: Int) {
+    var dice = Dice(state: UInt64.from(truncating: seed))
+    for i in 1..=MESSAGES {
+        try! to.send(i)
+        if i % 16 == 0 { pauses(dice.roll(MOST_YIELDS)) }
+    }
+    try! to.close()
+}
+
+func receives(from: Channel<Int>) {
+    while let n = try? from.receive() { let _ = MESSAGE_SUM.fetch_add(n) }
+}
+
+// Waits for bytes that never come, until it is cancelled.
+func waits_for_nothing(stream: TcpStream) {
+    match stream.read() {
+        case Ok(_) -> panic("bytes nobody sent"),
+        case Err(e) if e.kind() == IoErrorKind.Interrupted -> { let _ = STOPPED.fetch_add(1) },
+        case Err(e) -> panic("{}", e)
+    }
+}
+
+func naps(seed: Int) {
+    var dice = Dice(state: UInt64.from(truncating: seed))
+    for i in 0..NAPS { sleep(Duration.us(UInt64.from(truncating: dice.roll(LONGEST_NAP_US)))) }
+    let _ = SLEPT.fetch_add(1)
+}
+
+func round(workers: Int) {
+    STOP.store(false)
+    SENT.store(0)
+    RECEIVED.store(0)
+    STATUSES.store(0)
+    OUTPUTS.store(0)
+    MESSAGE_SUM.store(0)
+    STOPPED.store(0)
+    SLEPT.store(0)
+    let group = try! TaskGroup(threads: workers)
+    var work = Vector<Task<Void>>()
+    var victims = Vector<Task<Void>>()
+    var held = Vector<TcpStream>()
+    for i in 0..=workers { group.spawn(busy(i % 2 == 0)) }
+    for i in 0..STREAMS {
+        let (here, there) = try! TcpStream.pair()
+        try! work.push(group.spawn(reads(move there)))
+        try! work.push(group.spawn(writes(move here, 100 * workers + i)))
+    }
+    for i in 0..VICTIMS {
+        let (here, there) = try! TcpStream.pair()
+        try! held.push(move here)
+        try! victims.push(group.spawn(waits_for_nothing(move there)))
+    }
+    for i in 0..CHILDREN { try! work.push(group.spawn(runs_a_child(i))) }
+    for i in 0..QUEUES {
+        let queue = try! Channel<Int>()
+        try! work.push(group.spawn(receives(queue)))
+        try! work.push(group.spawn(sends(queue, 200 * workers + i)))
+    }
+    for i in 0..SLEEPERS { try! work.push(group.spawn(naps(300 * workers + i))) }
+
+    var dice = Dice(state: UInt64.from(truncating: workers))
+    while let task = work.pop() {
+        task.join()
+        if let victim = victims.pop() {
+            pauses(dice.roll(MOST_YIELDS))
+            victim.cancel()
+            victim.join()
+        }
+    }
+    STOP.store(true)
+    group.join()
+    let name = if workers == 1 { "worker" } else { "workers" }
+    let bytes = RECEIVED.load() == SENT.load() && SENT.load() > 0
+    let messages = MESSAGE_SUM.load() == QUEUES * MESSAGES * (MESSAGES + 1) / 2
+    print("{workers} {name}: bytes {bytes}, output {OUTPUTS.load() == CHILDREN}, statuses {STATUSES.load() == CHILDREN}, messages {messages}, cancels {STOPPED.load() == VICTIMS}, sleeps {SLEPT.load() == SLEEPERS}")
+}
+
+func main() {
+    for workers in 1..=MOST_WORKERS { round(workers) }
+}

@@ -1,0 +1,107 @@
+// probe: stated
+// about: a thread that never goes idle looks at the reactor once in a fixed count of resumes, never blocking, makes no call before a descriptor is first armed, and starts its count again at a poll it waits in, conformance row K360 (SL-1419)
+// speeds: -O0 -O2
+// c helper: reactor_polls_counted.c
+// prints: before a descriptor: no look, no wait
+// prints: beside a sleeper: no look, no wait
+// prints: beside a parked reader: one look in each 64 resumes, no wait
+// prints: beside a pool's parked reader: one look in each 64 resumes
+// prints: idle after every resume: no look, some waits
+// Nothing in the count is a clock, so the looks are as many as the resumes say,
+// or one more for the count the task began at. The pool has two workers and
+// `occupy` keeps one of them in a single turn, so every resume counted is the
+// other's; `main`'s own thread waits in the poll meanwhile.
+import std.net.{TcpStream}
+import std.task.{yield_now}
+
+extern "C" {
+    func probe_looks() safe -> Int
+    func probe_waits() safe -> Int
+}
+
+static RESUMES_PER_LOOK: Int = 64
+static LOOKS: Int = 100
+static NAPS: Int = 2 * RESUMES_PER_LOOK
+
+static PARKED: Atomic<Bool>
+static OCCUPIED: Atomic<Bool>
+static COUNTED: Atomic<Bool>
+
+func reads(stream: TcpStream) {
+    PARKED.store(true)
+    let _ = stream.read()
+}
+
+func sleeps() { sleep(Duration.secs(600)) }
+
+func yields(count: Int) {
+    for i in 0..count { yield_now() }
+}
+
+func forget() {
+    let _ = probe_looks()
+    let _ = probe_waits()
+}
+
+func looks_seen() -> String {
+    let looks = probe_looks()
+    if looks == 0 { return "no look" }
+    if looks == LOOKS || looks == LOOKS + 1 { return "one look in each {RESUMES_PER_LOOK} resumes" }
+    "{looks} looks"
+}
+
+func report(what: String) {
+    let waits = probe_waits()
+    print("{}: {}, {}", what, looks_seen(), if waits == 0 { "no wait" } else { "some waits" })
+}
+
+// A call that never suspends, so its task keeps its worker.
+func spin() sync {
+    while not COUNTED.load() {}
+}
+
+func occupy() {
+    OCCUPIED.store(true)
+    spin()
+}
+
+func counts_in_a_pool(peer: TcpStream) {
+    while not PARKED.load() || not OCCUPIED.load() { yield_now() }
+    forget()
+    yields(LOOKS * RESUMES_PER_LOOK)
+    print("beside a pool's parked reader: {}", looks_seen())
+    COUNTED.store(true)
+    let _ = move peer
+}
+
+func main() {
+    forget()
+    let group = TaskGroup()
+    group.spawn(yields(LOOKS * RESUMES_PER_LOOK)).join()
+    report("before a descriptor")
+
+    let sleeper = group.spawn(sleeps())
+    group.spawn(yields(LOOKS * RESUMES_PER_LOOK)).join()
+    report("beside a sleeper")
+    sleeper.cancel()
+
+    let (here, there) = try! TcpStream.pair()
+    group.spawn(reads(move there))
+    yield_now()
+    forget()
+    group.spawn(yields(LOOKS * RESUMES_PER_LOOK)).join()
+    report("beside a parked reader")
+
+    PARKED.store(false)
+    let (near, far) = try! TcpStream.pair()
+    let pool = try! TaskGroup(threads: 2)
+    pool.spawn(occupy())
+    pool.spawn(reads(move far))
+    pool.spawn(counts_in_a_pool(move near)).join()
+    pool.join()
+
+    forget()
+    for i in 0..NAPS { sleep(Duration.ms(1)) }
+    report("idle after every resume")
+    let _ = move here
+}

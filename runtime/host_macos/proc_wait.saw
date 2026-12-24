@@ -25,7 +25,8 @@ extern "C" {
 
 // struct kevent { uintptr ident; i16 filter; u16 flags; u32 fflags; intptr data;
 //                 void* udata; } — 32 bytes, natural ABI.
-// Keep in step with host_macos/reactor.saw, which describes the same struct.
+// The reactor's struct is `kevent64_s`: its kqueue is served by `kevent64` alone,
+// and this one by `kevent` alone.
 struct KEvent {
     ident: Int
     filter: Int16

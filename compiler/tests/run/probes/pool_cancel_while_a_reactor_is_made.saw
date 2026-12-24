@@ -19,10 +19,15 @@ static OCCUPIED: Atomic<Bool>
 static ALL_SPAWNED: Atomic<Bool>
 static FINISHED: Atomic<Bool>
 
-// `sync`, so its worker runs nothing else until the program is done.
-func occupy() sync {
-    OCCUPIED.store(true)
+func await_the_end() sync {
     while not FINISHED.load() { }
+}
+
+// A loop in a `sync` call never yields, so its worker runs nothing else until the
+// program is done.
+func occupy() {
+    OCCUPIED.store(true)
+    await_the_end()
 }
 
 func await_spawns() sync {

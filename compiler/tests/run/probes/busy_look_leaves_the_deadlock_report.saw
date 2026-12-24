@@ -1,0 +1,46 @@
+// probe: panics
+// about: a deadlock that begins after a pool's workers and `main`'s thread have looked at the reactor many times, with a descriptor heard on the way, is reported, and none is while the descriptor is still to come, conformance row K360 (SL-1419)
+// speeds: -O0 -O2
+// prints: the reader read 1
+// prints: every busy task ended
+// panics: deadlock: every task is waiting to receive from a channel
+// The receivers wait for good from the start. While the byte is still to come
+// some task can run, so the report must wait; once the busy tasks end, nothing
+// can, and a wake a look left behind must not put the report off for ever.
+import std.channel.{Channel}
+import std.net.{TcpStream}
+import std.task.{yield_now}
+
+static RESUMES: Int = 5000
+
+func receives(from: Channel<Int>) { let _ = try! from.receive() }
+
+func busy() {
+    for i in 0..RESUMES { yield_now() }
+}
+
+func reads(stream: TcpStream) -> Int { (try! stream.read()).len() }
+
+func writes_late(stream: TcpStream) {
+    busy()
+    try! stream.write("x")
+    busy()
+}
+
+func main() {
+    let never = try! Channel<Int>()
+    let (here, there) = try! TcpStream.pair()
+    let pool = try! TaskGroup(threads: 2)
+    let group = TaskGroup()
+    pool.spawn(receives(never))
+    group.spawn(receives(never))
+    let reader = pool.spawn(reads(move there))
+    let first = pool.spawn(busy())
+    let second = pool.spawn(writes_late(move here))
+    let third = group.spawn(busy())
+    print("the reader read {}", reader.join())
+    first.join()
+    second.join()
+    third.join()
+    print("every busy task ended")
+}
