@@ -583,7 +583,7 @@ extension TcProgram {
     // Whether types `x` of `def`'s signature and `y` of `twin`'s are one
     // type, each function's own type parameter read as the other's of its
     // index.
-    func same_twin_type(&self, x: Int, y: Int, def: Int, twin: Int) -> Bool {
+    public func same_twin_type(&self, x: Int, y: Int, def: Int, twin: Int) -> Bool {
         if x == y {
             return true
         }

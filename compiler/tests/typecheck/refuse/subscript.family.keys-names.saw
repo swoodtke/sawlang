@@ -1,0 +1,18 @@
+// refuses: subscript.family at 11:10
+// errors: 1
+// the keys match by name too, since a use may label them: with the names exchanged, `tally[row: 1, col: 2] = 7` stored at row 2 and column 1 (SL-1418)
+// message: write `[]=(row: Int, col: Int, value: Int)`
+
+struct Tally { n: Int }
+
+extension Tally {
+    func [](&self, row: Int, col: Int) -> Int { self.n }
+
+    func []=(&var self, col: Int, row: Int, value: Int) { self.n = row * 10 + col }
+}
+
+func main() {
+    var tally = Tally(n: 0)
+    tally[row: 1, col: 2] = 7
+    print(tally.n)
+}

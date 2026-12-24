@@ -1,0 +1,16 @@
+// refuses: subscript.signature at 9:17
+// errors: 1
+// a subscript is a use of a value, so its setitem is not `static` (SL-1420)
+// message: a store `c[k] = v` calls its setitem on `c`: take `&var self` in place of `static`
+
+struct Tally { n: Int }
+
+extension Tally {
+    static func []=(i: Int, value: Int) { print(value) }
+}
+
+func main() {
+    var tally = Tally(n: 0)
+    tally[0] = 4
+    print(tally.n)
+}

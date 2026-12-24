@@ -1,0 +1,8 @@
+public struct Tally { public n: Int }
+
+extension Tally {
+    public func [](&self, i: Int) -> Int { self.n }
+    public func []=(&var self, i: Int, value: String) { self.n = value.len() }
+}
+
+public func bump(x: &var Int) { x = x + 1 }

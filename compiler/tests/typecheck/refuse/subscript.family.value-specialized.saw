@@ -1,0 +1,17 @@
+// refuses: subscript.family at 14:10
+// errors: 1
+// a specialized extension's setitem is of one family with a generic extension's `[]`, read at the type it names (SL-1418)
+// message: stores `Int`, and
+// message: gives `String`
+
+struct Table<K, V> { key: K, value: V }
+
+extension Table<K: Copy, V: Copy> {
+    func [](&self, key: K) -> V { self.value }
+}
+
+extension Table<Int, String> {
+    func []=(&var self, key: Int, value: Int) { self.key = value }
+}
+
+func main() {}

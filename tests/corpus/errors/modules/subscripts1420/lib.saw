@@ -1,0 +1,20 @@
+public struct Shelf { public n: Int }
+
+extension Shelf {
+    public func [](&self, i: Int) -> Int { self.n }
+    public func []=(&self, i: Int, value: Int) { print(value) }
+}
+
+public struct Crate { public n: Int }
+
+extension Crate {
+    public func [](&var self, i: Int) consumes -> Int { self.n }
+}
+
+public struct Board { public n: Int }
+
+extension Board {
+    public func [](&self, i: Int, j: Int = 1) -> Int { self.n + j }
+}
+
+public func bump(x: &var Int) { x = x + 1 }

@@ -46,6 +46,10 @@ public static TC_FLAG_BORROWS_TYPE: Int = 4096
 // An extern's effect slot word: `safe`, or an explicit `unsafe` (SL-1312).
 public static TC_FLAG_SAFE: Int = 8192
 public static TC_FLAG_UNSAFE_WRITTEN: Int = 16384
+// A subscript refused for its signature, and one refused for its family: every
+// use asks, so the answer is no search of the refusals (SL-1418).
+public static TC_FLAG_SIGNATURE_REFUSED: Int = 32768
+public static TC_FLAG_FAMILY_REFUSED: Int = 65536
 
 // The three Copy tiers (design 219), strongest last: a composite takes the
 // strongest of its parts.

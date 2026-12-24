@@ -1,0 +1,77 @@
+// probe: stated
+// about: a getitem's result may itself be a `Result`, which a read must handle, and a setitem's effects are an ordinary method's: `blocking`, `sync`, `unsafe`, or none of them and it suspends (SL-1420)
+// speeds: -O0 -O2
+// leaks: none
+// prints: 7
+// prints: gone
+// prints: blocking 3
+// prints: sync 4
+// prints: unsafe 5
+// prints: waits 6
+
+struct Maybe { n: Int }
+
+extension Maybe {
+    func [](&self, i: Int) -> Result<Int, String> {
+        if i > 0 { return "gone" }
+        self.n
+    }
+}
+
+struct Blocks { n: Int }
+
+extension Blocks {
+    func [](&self, i: Int) blocking -> Int { self.n }
+    func []=(&var self, i: Int, value: Int) blocking { self.n = value }
+}
+
+struct Syncs { n: Int }
+
+extension Syncs {
+    func [](&self, i: Int) sync -> Int { self.n }
+    func []=(&var self, i: Int, value: Int) sync { self.n = value }
+}
+
+struct Risks { n: Int }
+
+extension Risks {
+    func [](&self, i: Int) -> Int { self.n }
+    func []=(&var self, i: Int, value: Int) unsafe { self.n = value }
+}
+
+struct Waits { n: Int }
+
+extension Waits {
+    func [](&self, i: Int) -> Int { self.n }
+    func []=(&var self, i: Int, value: Int) { sleep(Duration.ms(1)); self.n = value }
+}
+
+func blocks() {
+    var value = Blocks(n: 0)
+    value[0] = 3
+    let read = value[0]
+    print("blocking {read}")
+}
+
+func main() {
+    let maybe = Maybe(n: 7)
+    let there = try! maybe[0]
+    print(there)
+    let absent = try maybe[1] catch { print(error); 0 }
+    assert(absent == 0, "the catch gives the value")
+
+    var worker = try! Thread.spawn { blocks() }
+    worker.join()
+
+    var syncs = Syncs(n: 0)
+    syncs[0] = 4
+    print("sync {syncs.n}")
+
+    var risks = Risks(n: 0)
+    risks[0] = 5
+    print("unsafe {risks.n}")
+
+    var waits = Waits(n: 0)
+    waits[0] = 6
+    print("waits {waits.n}")
+}

@@ -1,0 +1,19 @@
+// refuses: subscript.signature at 10:10
+// errors: 1
+// a key with a default would read an element the use does not name, so a getitem's key has none, and a use of it says no more (SL-1420)
+// message: gives the key `j` a default, and a subscript's key has none
+// message: write a method that returns an Optional, as `Map.get` does, and `c.get(k) ?? value` at the use
+
+struct Tally { n: Int }
+
+extension Tally {
+    func [](&self, i: Int, j: Int = 1) -> Int { self.n + j }
+    func []=(&var self, i: Int, j: Int, value: Int) { self.n = value + j }
+}
+
+func main() {
+    var tally = Tally(n: 0)
+    tally[0] = 3
+    let n = tally[0]
+    print(n)
+}

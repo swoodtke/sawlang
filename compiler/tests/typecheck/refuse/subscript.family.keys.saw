@@ -1,0 +1,19 @@
+// refuses: subscript.family at 12:10
+// errors: 1
+// a setitem's keys are those of a `[]` beside it: one no `[]` takes is reached by no use (SL-1418)
+// message: takes keys that no `[]` beside it takes
+// message: write `[]=(i: Int, value: Int)`
+
+struct Tally { n: Int }
+
+extension Tally {
+    func [](&self, i: Int) -> Int { self.n }
+
+    func []=(&var self, i: String, value: Int) { self.n = value }
+}
+
+func main() {
+    var tally = Tally(n: 0)
+    tally[0] = 3
+    print(tally.n)
+}

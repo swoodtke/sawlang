@@ -1,0 +1,14 @@
+// refuses: subscript.family at 11:10
+// errors: 1
+// a shared view and an exclusive one of the same keys are of one element type (SL-1418)
+// message: gives `&var [String]`, and
+// message: gives `&[Int]`
+
+struct Shelf: NoCopy { sizes: Vector<Int>, names: Vector<String> }
+
+extension Shelf {
+    func [](&self, range: Range) borrows -> &[Int] { lend self.sizes[range] }
+    func [](&var self, range: Range) borrows -> &var [String] { lend self.names[range] }
+}
+
+func main() {}

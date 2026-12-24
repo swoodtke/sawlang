@@ -363,7 +363,7 @@ public struct TcProgram {
     keep_escaping: Bool
     diags: Vector<TcDiag>
     // The modules refused with no message of their own: each calls a
-    // `borrows` accessor whose declaration `borrows.result` refuses, so no
+    // `borrows` accessor or a subscript refused where it is declared, so no
     // later stage lowers a call typecheck left unsettled (SL-916).
     quiet_refused: Vector<Int>
     // The warnings and the kept old `borrow` prefixes, in the order made;

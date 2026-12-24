@@ -1586,7 +1586,7 @@ extension TcProgram {
     }
 
     // Whether module `m` already has a refusal by `rule` at node `id`.
-    func refused_with(&self, m: Int, id: Int, rule: String) -> Bool {
+    public func refused_with(&self, m: Int, id: Int, rule: String) -> Bool {
         let start = self.res.nodes[id].start
         var k = 0
         while k < self.diags.len() {

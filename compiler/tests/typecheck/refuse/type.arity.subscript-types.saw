@@ -1,0 +1,36 @@
+// refuses: type.arity at 11:40
+// errors: 4
+// a type that could not be formed is one mistake, in a setitem's value, in a key, in what a `[]` gives and in what a setitem returns, and nothing more is said of the subscript (SL-1418)
+// message: takes 2 to 3 type arguments
+
+struct Value { n: Int }
+
+extension Value {
+    func [](&self, i: Int) -> Int { self.n }
+
+    func []=(&var self, i: Int, value: Map<Int>) { self.n = i }
+}
+
+struct Key { n: Int }
+
+extension Key {
+    func [](&self, i: Int) -> Int { self.n }
+
+    func []=(&var self, i: Map<Int>, value: Int) { self.n = value }
+}
+
+struct Given { n: Int }
+
+extension Given {
+    func [](&self, i: Int) -> Map<Int> { panic("{i}") }
+
+    func [](&var self, i: Int) borrows -> &var Int { lend self.n }
+}
+
+struct Returned { n: Int }
+
+extension Returned {
+    func []=(&var self, i: Int, value: Int) -> Map<Int> { panic("{i}") }
+}
+
+func main() {}

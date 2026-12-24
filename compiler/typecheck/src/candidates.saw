@@ -74,7 +74,7 @@ extension TcProgram {
     //     static_member
     //     function_field
     //     inferred_static_call
-    //     setitem_of
+    //     declares_setitem
     //     construction_candidates
     //     partial_prefix
     public func members_in_phase(&var self, d: Int, name: Int, viewer: Int, in_test: Bool) -> Vector<Int> {
@@ -150,6 +150,7 @@ extension TcProgram {
     // - iterator_item (a `for` loop's `next`)
     // - finish_call (an `init`, or a static on a type written bare, once
     //   inference solves its type's arguments)
+    // - setitem_of (a subscript's `[]=`)
     public func members_for(&var self, owner: Int, name: Int, viewer: Int, in_test: Bool) -> Vector<Int> {
         self.unmet_member = -1
         self.unmet_owner = -1

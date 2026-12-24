@@ -1,0 +1,16 @@
+// refuses: subscript.family at 10:10
+// errors: 1
+// a setitem of one key more than the `[]` beside it is of no family, whatever its first keys are (SL-1418)
+// message: write `[]=(i: Int, value: Int)`
+
+struct Tally { n: Int }
+
+extension Tally {
+    func [](&self, i: Int) -> Int { self.n }
+    func []=(&var self, i: Int, j: Int, value: Int) { self.n = value }
+}
+
+func main() {
+    let tally = Tally(n: 0)
+    print(tally.n)
+}

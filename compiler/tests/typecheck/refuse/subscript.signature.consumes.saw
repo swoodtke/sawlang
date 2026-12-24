@@ -1,0 +1,22 @@
+// refuses: subscript.signature at 9:10
+// errors: 2
+// neither a store nor a read ends its receiver (SL-1420)
+// message: is `consumes`, and a store `c[k] = v` leaves `c` in place
+
+struct Tally { n: Int }
+
+extension Tally {
+    func []=(&var self, i: Int, value: Int) consumes { print(value) }
+}
+
+struct Board: NoCopy { cells: Vector<Int> }
+
+extension Board {
+    func [](&var self, i: Int) consumes -> Int { self.cells[i] }
+}
+
+func main() {
+    var board = Board(cells: [1])
+    let cell = board[0]
+    let again = board[0]
+}

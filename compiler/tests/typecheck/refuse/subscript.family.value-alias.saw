@@ -1,0 +1,21 @@
+// refuses: subscript.family at 14:10
+// errors: 1
+// a distinct alias of the type `[]` gives is a type of its own (SL-1418)
+// message: .Id`, and
+// message: write `value: Int` in the setitem
+
+type Id = Int
+
+struct Tally { n: Int }
+
+extension Tally {
+    func [](&self, i: Int) -> Int { self.n }
+
+    func []=(&var self, i: Int, value: Id) { self.n = value }
+}
+
+func main() {
+    var tally = Tally(n: 0)
+    tally[0] = 3
+    print(tally.n)
+}

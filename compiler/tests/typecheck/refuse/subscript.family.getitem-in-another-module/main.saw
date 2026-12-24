@@ -1,0 +1,17 @@
+// refuses: subscript.family at 10:10
+// errors: 1
+// a `[]` in another module than the setitem's, which does not see it, is judged where it is written (SL-1418)
+// message: at 4:17 of module `tallies` stores `String`, and
+// message: write `value: Int` in the setitem
+import tallies.{Tally}
+
+extension Tally {
+    // The later of the two, in the module that sees both.
+    func [](&self, i: Int) -> Int { self.n }
+}
+
+func main() {
+    var tally = Tally(n: 0)
+    tally[0] = 3
+    print(tally.n)
+}

@@ -1,0 +1,18 @@
+// SL-1418: a setitem that does not match the `[]` beside it, declared in one
+// module and used from another, is ONE error, at the declaration. The using
+// module is refused with no message of its own, so no later stage lowers a
+// store typecheck left unsettled.
+// COMPILE-FLAGS: --module-path subscripts1418={TESTDIR}/modules/subscripts1418
+// EXPECT: error
+// EXPECT-ERROR-CONTAINS: write `value: Int` in the setitem
+
+import subscripts1418.*
+
+func main() {
+    var tally = Tally(n: 0)
+    tally[0] = 3
+    tally[1] += 2
+    bump(&var tally[2])
+    let n = tally[0]
+    print(n)
+}

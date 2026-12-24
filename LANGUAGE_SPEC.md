@@ -7137,9 +7137,50 @@ extension Matrix {
 
 - The setitem's `value` is its last parameter, so `m[r, c] = x` calls
   `[]=(r, c, value: x)`.
+- **A setitem has one shape.** It takes `&var self`, one key or more, and then
+  the value, by value, and it returns nothing. A store has no place for a result,
+  so an error returned there would be lost. Write an operation that can fail as a
+  method with a name, which returns the `Result` and is called with `try`.
+- A getitem takes one key or more and returns the element, which may itself be a
+  `Result`. No subscript is `static` or `consumes`, and a setitem is not
+  `borrows`. `blocking`, `sync` and `unsafe` mean what they do on any method. A
+  subscript of another shape is refused where it is declared
+  (`subscript.signature`).
+
+```saw-error
+// error-rule: subscript.signature
+// error-contains: so the error would be lost
+struct Shelf { n: Int }
+
+extension Shelf {
+    func [](&self, i: Int) -> Int { self.n }
+    func []=(&var self, i: Int, value: Int) -> Result<Void, String> { return "no room" }
+}
+```
+
 - Within one family, the key parameters of `[]`, of `[]=` without its `value`,
-  and of the place accessor match, and `value`'s type is the getitem's return
-  type.
+  and of the place accessor match, by name and type, and `value`'s type is the
+  getitem's return type, or the type of the place the accessor lends. A type with
+  overloads has a family for each set of keys. A setitem beside a `[]` whose keys
+  it does not take, or whose value is of another type, is refused where it is
+  declared (`subscript.family`), and so are a getitem and a place accessor of the
+  same keys that give two types. Extensions of one type share its families, a
+  generic one's and a specialized one's included.
+- A setitem with no `[]` in sight is accepted, since the `[]` may come from
+  another module. Until one is in sight, a store through it is refused
+  (`subscript.role`).
+
+```saw-error
+// error-rule: subscript.family
+// error-contains: write `value: Int` in the setitem
+struct Tally { n: Int }
+
+extension Tally {
+    func [](&self, i: Int) -> Int { self.n }
+    func []=(&var self, i: Int, value: String) { self.n = value.len() }
+}
+```
+
 - `m[r, c]` (two arguments) and `m[(r, c)]` (one tuple argument) are different
   signatures (`syntax.rule.subscript-arguments`).
 
@@ -7192,7 +7233,9 @@ The receiver and the key are evaluated exactly once, first:
 
 A user-defined type gets `default:` by conforming to `KeyedPlace`. There is no
 default parameter value on a getitem, which would silently undo the
-missing-key panic.
+missing-key panic. No other member of the family has one on a key either, nor a
+setitem on its value: a use writes every key and every store its value, and a
+declaration that gives one a default is refused (`subscript.signature`).
 
 #### Read-only lends
 

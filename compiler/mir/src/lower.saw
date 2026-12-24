@@ -4933,7 +4933,9 @@ extension MirProgram {
 
     // The default value parameter `j` of call `c`'s target takes: a call of
     // the default's own body, instantiated as the call is, and a suspension
-    // point as that default's summary makes it (`call_effect`).
+    // point as that default's summary makes it (`call_effect`). The value is
+    // held until its call: a store through a named accessor evaluates its right
+    // side after the accessor's arguments, and that may leave the statement.
     func default_argument(&var self, e: Int, c: &TcCall, j: Int) -> Int {
         let s = self.tc.sigs[c.target]
         let param = self.tc.params[s.param_first + j]
@@ -4949,7 +4951,9 @@ extension MirProgram {
         self.suspension(e, &var call)
         let _ = self.call_and_continue(call)
         let p = self.place_local(l)
-        self.op_move(p)
+        let value = self.op_move(p)
+        self.hold_operand(value)
+        value
     }
 
     // The argument expressions call or subscript `e` writes, in order.

@@ -108,7 +108,11 @@ func main() {
   `if &var x = self.inner.find(i) { lend x } else { return None }`. A direct
   `lend self.inner.find(i)` is not built (SL-869).
 - `func []=(&var self, i: Int, value: T)` declares the setter that `c[i] = x`
-  runs. Without one the assignment writes through the place. Don't give a method
+  runs. Without one the assignment writes through the place. Its keys repeat those
+  of a `[]` beside it, names included, and `value` has the type that `[]` gives
+  (`subscript.family`). No key has a default value, and a `[]=` returns nothing
+  (`subscript.signature`), so write a use that leaves a key out, or a store that
+  can fail, as a method with a name. Don't give a method
   that returns a plain value and a `borrows` one the same name: a write through it
   is `type.not-a-place`. Make both `borrows`, or name them apart.
 - A lend may span a suspension. Declare `borrows(sync)` when the place must not

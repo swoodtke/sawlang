@@ -185,8 +185,9 @@ def _program(shape, n):
     return path
 
 
-def measure(method, path):
-    """The instructions, or the fastest wall time, of building `path`."""
+def measure(method, path, status):
+    """The instructions, or the fastest wall time, of building `path`, which
+    exits with `status`."""
     argv = [build.SAWC, "build", "--emit-ll", path]
     name = os.path.basename(path)
     if method == "wall":
@@ -195,8 +196,8 @@ def measure(method, path):
             began = time.monotonic()
             r = subprocess.run(argv, capture_output=True, env=ENV, timeout=BUILD_TIMEOUT)
             took = time.monotonic() - began
-            if r.returncode != 0:
-                raise CannotTell("%s: `sawc build --emit-ll` exits %d" % (name, r.returncode))
+            if r.returncode != status:
+                raise CannotTell("%s: `sawc build --emit-ll` exits %d, not %d" % (name, r.returncode, status))
             best = took if best is None else min(best, took)
         return best
     if platform.system() == "Darwin":
@@ -209,8 +210,8 @@ def measure(method, path):
                            text=True, env=ENV, timeout=BUILD_TIMEOUT)
         value = _perf_value(r.stderr)
         count = value if isinstance(value, int) else None
-    if r.returncode != 0:
-        raise CannotTell("%s: `sawc build --emit-ll` exits %d" % (name, r.returncode))
+    if r.returncode != status:
+        raise CannotTell("%s: `sawc build --emit-ll` exits %d, not %d" % (name, r.returncode, status))
     if count is None:
         raise CannotTell("%s: the build's instruction count cannot be read" % name)
     return count
@@ -227,7 +228,7 @@ def ratios(method, sizes, runs):
     cells = [(shape, size, k) for shape, n in sizes for k in range(runs) for size in (2, n, 2 * n)]
     # Wall times are measured one at a time, so that the builds do not share
     # the machine with each other.
-    values = gate_jobs.map_ordered(lambda cell: measure(method, paths[cell[:2]]), cells,
+    values = gate_jobs.map_ordered(lambda cell: measure(method, paths[cell[:2]], shapes.STATUS.get(cell[0], 0)), cells,
                                    most=1 if method == "wall" else None)
     got = dict(zip(cells, values))
     out = {}

@@ -1,0 +1,12 @@
+// refuses: subscript.role at 10:5
+// errors: 1
+// a `[]` and a `[]=` of two modules that do not see each other are one family only where both are seen: the store is refused there, never handed a value of another type (SL-1418)
+// message: used as a setitem: no `[]=` it declares takes these keys and the type its `[]` gives
+import readers as _
+import tallies.{Tally}
+import writers as _
+func main() {
+    var tally = Tally(n: 0)
+    tally[0] = 3
+    print(tally.n)
+}

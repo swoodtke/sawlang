@@ -1,0 +1,17 @@
+// refuses: subscript.family at 14:10
+// errors: 1
+// a generic type's `[]` and `[]=` in two extensions are one family, whatever each names the type's parameters (SL-1418)
+// message: stores `K`, and
+// message: gives `V`
+
+struct Table<K, V> { key: K, value: V }
+
+extension Table<A: Copy, B: Copy> {
+    func [](&self, key: A) -> B { self.value }
+}
+
+extension Table<P: Copy, Q: Copy> {
+    func []=(&var self, key: P, value: P) { self.key = value }
+}
+
+func main() {}

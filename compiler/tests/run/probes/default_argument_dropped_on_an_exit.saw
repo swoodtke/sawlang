@@ -1,0 +1,100 @@
+// probe: stated
+// about: the owned default a named accessor's call takes is made before the right side of the store through it, and is dropped when that right side leaves the function, the loop or the `try` block (SL-1420)
+// speeds: -O0 -O2
+// leaks: none
+// prints: made
+// prints: right
+// prints: dropped
+// prints: refused
+// prints: made
+// prints: right
+// prints: lent
+// prints: dropped
+// prints: 9
+// prints: made
+// prints: right
+// prints: dropped
+// prints: refused
+// prints: made
+// prints: right
+// prints: dropped
+// prints: refused
+// prints: made
+// prints: right
+// prints: dropped
+// prints: left the loop
+// prints: made
+// prints: right
+// prints: dropped
+// prints: caught refused
+
+struct Key: NoCopy { n: Int }
+
+extension Key {
+    init(from: Int) -> Key { print("made"); Key(n: from) }
+    func deinit(&var self) { print("dropped") }
+}
+
+struct Shelf { n: Int }
+
+extension Shelf {
+    func at(&var self, i: Int, key: Key = Key(from: 1)) borrows -> &var Int {
+        print("lent")
+        lend self.n
+    }
+
+    func maybe(&var self, i: Int, key: Key = Key(from: 2)) borrows -> &var Int? {
+        if i == 0 { lend self.n } else { return None }
+    }
+}
+
+func right(n: Int) -> Result<Int, String> {
+    print("right")
+    if n == 0 { return "refused" }
+    n
+}
+
+func stores(n: Int) -> Result<Int, String> {
+    var shelf = Shelf(n: 0)
+    shelf.at(0) = try right(n)
+    shelf.n
+}
+
+func adds(n: Int) -> Result<Int, String> {
+    var shelf = Shelf(n: 0)
+    shelf.at(0) += try right(n)
+    shelf.n
+}
+
+func forces(n: Int) -> Result<Int, String> {
+    var shelf = Shelf(n: 0)
+    shelf.maybe(0)! = try right(n)
+    shelf.n
+}
+
+func loops() {
+    var shelf = Shelf(n: 0)
+    while {
+        shelf.at(0) = try right(0) catch { break }
+    }
+    print("left the loop")
+}
+
+func show(result: Result<Int, String>) {
+    match result {
+        case Ok(n) -> print(n),
+        case Err(e) -> print(e)
+    }
+}
+
+func main() {
+    show(stores(0))
+    show(stores(9))
+    show(adds(0))
+    show(forces(0))
+    loops()
+    try {
+        var shelf = Shelf(n: 0)
+        shelf.at(0) = try right(0)
+    } catch { print("caught {error}") }
+}

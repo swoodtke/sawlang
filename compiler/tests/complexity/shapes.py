@@ -12,9 +12,14 @@ shape, each beside the same small `main` so that only the construct grows.
                          guarded literal a later plain one repeats
     match_tuple_guarded  one `match` over an (Int, Int) with N arms, wildcards
                          in either element, and guarded wildcards among them
+    refused  one function of N type errors, each beside a store and a read
+             through a subscript: what one mistake asks must not search the
+             others
 """
 
-SHAPES = ("ctor", "lets", "calls", "match", "params", "yields", "match_mixed", "match_tuple_guarded")
+SHAPES = ("ctor", "lets", "calls", "match", "params", "yields", "match_mixed", "match_tuple_guarded", "refused")
+# The exit status of a shape's build, 0 where it is not named.
+STATUS = {"refused": 1}
 
 # Arm k of `match_mixed`, by k % 6. A guarded range sends every later row down
 # both edges of its test, and its guard's false edge compiles them again: the
@@ -79,6 +84,11 @@ def program(shape, n):
         lines += ["func g(" + ", ".join("p%d: Int" % k for k in range(n)) + ") -> Int {",
                   "    p0 + p%d" % (n - 1), "}", ""]
         lines += ["func f(s: &S) -> Int {", "    g(" + ", ".join("s.v.len()" for _ in range(n)) + ")", "}"]
+    elif shape == "refused":
+        lines += ["func f(s: &S) -> Int {", "    var v = Vector<Int>()"]
+        for k in range(n):
+            lines += ["    v[%d] = v[%d] + 1" % (k, k + 1), "    let x%d: String = %d" % (k, k)]
+        lines += ["    v[0]", "}"]
     else:
         raise ValueError("unknown shape %r" % shape)
     lines += _MAIN

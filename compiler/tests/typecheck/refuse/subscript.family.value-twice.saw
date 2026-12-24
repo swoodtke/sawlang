@@ -1,0 +1,19 @@
+// refuses: subscript.family at 12:10
+// errors: 1
+// a setitem that disagrees with a getitem and with an accessor of its keys is one mistake (SL-1418)
+// message: write `value: Int` in the setitem
+
+struct Tally { n: Int }
+
+extension Tally {
+    func [](&self, i: Int) -> Int { self.n }
+    func [](&var self, i: Int) borrows -> &var Int { lend self.n }
+
+    func []=(&var self, i: Int, value: String) { self.n = value.len() }
+}
+
+func main() {
+    var tally = Tally(n: 0)
+    tally[0] = 3
+    print(tally.n)
+}

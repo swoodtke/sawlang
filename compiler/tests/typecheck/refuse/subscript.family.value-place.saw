@@ -1,0 +1,18 @@
+// refuses: subscript.family at 11:10
+// errors: 1
+// a setitem's value is of the type a place accessor beside it lends (SL-1418)
+// message: gives `Int`: within one family
+
+struct Tally { n: Int }
+
+extension Tally {
+    func [](&var self, i: Int) borrows -> &var Int { lend self.n }
+
+    func []=(&var self, i: Int, value: String) { self.n = value.len() }
+}
+
+func main() {
+    var tally = Tally(n: 0)
+    tally[0] = 3
+    print(tally.n)
+}

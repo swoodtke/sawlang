@@ -1,0 +1,17 @@
+// refuses: subscript.signature at 10:10
+// errors: 1
+// a setitem stores and a place accessor lends, and only the second is `borrows` (SL-1420)
+// message: a setitem lends nothing: name the place accessor `[]`
+
+struct Tally { n: Int }
+
+extension Tally {
+    func [](&self, i: Int) -> Int { self.n }
+    func []=(&var self, i: Int, value: Int) borrows -> &var Int { self.n = value; lend self.n }
+}
+
+func main() {
+    var tally = Tally(n: 0)
+    tally[0] = 4
+    print(tally.n)
+}

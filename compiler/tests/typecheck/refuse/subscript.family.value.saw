@@ -1,0 +1,19 @@
+// refuses: subscript.family at 11:10
+// errors: 1
+// a setitem's value is of the type its `[]` gives: the pair is refused where it is written, and neither a store nor a compound one says more (SL-1418)
+// message: gives `Int`: within one family of subscripts the value's type is the one `[]` gives; write `value: Int` in the setitem
+
+struct Tally { n: Int }
+
+extension Tally {
+    func [](&self, i: Int) -> Int { self.n }
+
+    func []=(&var self, i: Int, value: String) { self.n = value.len() }
+}
+
+func main() {
+    var tally = Tally(n: 0)
+    tally[0] = 3
+    tally[0] += 1
+    print(tally.n)
+}

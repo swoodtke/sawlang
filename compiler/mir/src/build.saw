@@ -326,6 +326,7 @@ extension MirProgram {
     // ENTRY POINTS (hold_operand):
     //     operand_at
     //     snapshot
+    //     default_argument
     public func hold_operand(&var self, o: Int) {
         if o < 0 || not self.live() {
             return

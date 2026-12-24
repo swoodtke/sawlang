@@ -1,0 +1,18 @@
+// refuses: subscript.family at 11:10
+// errors: 1
+// a setitem generic over its value takes no family's type (SL-1418)
+// message: stores `T`, and
+
+struct Tally { n: Int }
+
+extension Tally {
+    func [](&self, i: Int) -> Int { self.n }
+
+    func []=<T: Copy>(&var self, i: Int, value: T) { self.n = 1 }
+}
+
+func main() {
+    var tally = Tally(n: 0)
+    tally[0] = 3
+    print(tally.n)
+}

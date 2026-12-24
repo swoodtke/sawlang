@@ -1,0 +1,18 @@
+// refuses: subscript.family at 12:10
+// errors: 1
+// a getitem and a place accessor of the same keys give one type (SL-1418)
+// message: gives `Int`, and
+// message: the getitem and the place accessor give one type
+
+struct Tally { n: Int }
+
+extension Tally {
+    func [](&self, i: Int) -> String { "{self.n}" }
+
+    func [](&var self, i: Int) borrows -> &var Int { lend self.n }
+}
+
+func main() {
+    var tally = Tally(n: 0)
+    print(tally.n)
+}

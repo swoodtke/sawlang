@@ -1,0 +1,11 @@
+// refuses: subscript.family at lib.saw:5:17
+// flags: --module-path tallies=compiler/tests/typecheck/package/tallies
+// errors: 3
+// a package's subscripts are judged in its own layer, each once, and a program that imports it does not judge them again (SL-1418)
+// message: write `value: Int` in the setitem
+import tallies.{Tally}
+
+func main() {
+    let tally = Tally(n: 0)
+    print(tally.n)
+}

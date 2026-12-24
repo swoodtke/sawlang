@@ -1,0 +1,15 @@
+// refuses: subscript.signature at 9:10
+// errors: 1
+// a setitem's signature is judged with no `[]` in sight and no use of it (SL-1420)
+// message: returns `Never`, so no store could go on: delete it
+
+struct Tally { n: Int }
+
+extension Tally {
+    func []=(&var self, i: Int, value: Int) -> Never { panic("read only") }
+}
+
+func main() {
+    let tally = Tally(n: 0)
+    print(tally.n)
+}

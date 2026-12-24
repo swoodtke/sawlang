@@ -1,0 +1,17 @@
+// refuses: subscript.signature at 10:10
+// errors: 1
+// a setitem returns nothing, since a store has nowhere to put it (SL-1420)
+// message: returns `Int?`, and a store `c[k] = v` has no place for a result, so it would be lost: return nothing, or give the method a name
+
+struct Tally { n: Int }
+
+extension Tally {
+    func [](&self, i: Int) -> Int { self.n }
+    func []=(&var self, i: Int, value: Int) -> Int? { let old = self.n; self.n = value; old }
+}
+
+func main() {
+    var tally = Tally(n: 0)
+    tally[0] = 4
+    print(tally.n)
+}

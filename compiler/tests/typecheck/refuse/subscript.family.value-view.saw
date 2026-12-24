@@ -1,0 +1,14 @@
+// refuses: subscript.family at 11:10
+// errors: 1
+// a view of several elements has no setitem (SL-1418)
+// message: gives `&var [Int]`, a view of several elements, which no setitem stores
+
+struct Cells: NoCopy { cells: Vector<Int> }
+
+extension Cells {
+    func [](&var self, range: Range) borrows -> &var [Int] { lend self.cells[range] }
+
+    func []=(&var self, range: Range, value: Int) { self.cells[0] = value }
+}
+
+func main() {}

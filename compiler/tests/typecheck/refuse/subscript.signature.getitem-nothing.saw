@@ -1,0 +1,15 @@
+// refuses: subscript.signature at 9:10
+// errors: 1
+// a getitem copies an element out, so it returns one (SL-1420)
+// message: returns nothing, and a subscript `c[k]` is a value
+
+struct Tally { n: Int }
+
+extension Tally {
+    func [](&self, i: Int) { print(i) }
+}
+
+func main() {
+    let tally = Tally(n: 0)
+    tally[0]
+}

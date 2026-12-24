@@ -1,0 +1,23 @@
+// refuses: subscript.signature at 10:10
+// errors: 2
+// a place accessor's key has no default either, and an accessor whose shared twin is derived is refused once (SL-1420)
+// message: gives the key `i` a default, and a subscript's key has none
+
+struct Tally { n: Int }
+
+extension Tally {
+    @synthesize(shared)
+    func [](&var self, i: Int = 0) borrows -> &var Int { lend self.n }
+}
+
+struct Board { n: Int }
+
+extension Board {
+    func [](&self, i: Int, j: Int) -> Int { self.n + i + j }
+    func [](&var self, i: Int, j: Int = 1) borrows -> &var Int { lend self.n }
+}
+
+func main() {
+    var board = Board(n: 0)
+    board[0] = 3
+}

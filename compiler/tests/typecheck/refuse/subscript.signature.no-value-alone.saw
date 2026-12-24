@@ -1,0 +1,15 @@
+// refuses: subscript.signature at 9:10
+// errors: 1
+// a setitem with no value is refused with no `[]` beside it too (SL-1418)
+// message: takes no value to store
+
+struct Tally { n: Int }
+
+extension Tally {
+    func []=(&var self) { self.n = 1 }
+}
+
+func main() {
+    let tally = Tally(n: 0)
+    print(tally.n)
+}

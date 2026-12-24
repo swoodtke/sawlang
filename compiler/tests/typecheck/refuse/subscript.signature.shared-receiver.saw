@@ -1,0 +1,17 @@
+// refuses: subscript.signature at 10:10
+// errors: 1
+// a store borrows its receiver exclusively, so its setitem takes it so (SL-1420)
+// message: takes `&self`, and a store borrows what it writes exclusively: declare the receiver `&var self`
+
+struct Tally { n: Int }
+
+extension Tally {
+    func [](&self, i: Int) -> Int { self.n }
+    func []=(&self, i: Int, value: Int) { print(value) }
+}
+
+func main() {
+    var tally = Tally(n: 0)
+    tally[0] = 4
+    print(tally.n)
+}

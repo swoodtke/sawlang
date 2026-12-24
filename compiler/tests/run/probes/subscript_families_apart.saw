@@ -1,0 +1,127 @@
+// probe: stated
+// about: subscripts that only look alike are families of their own: two specialized extensions of one type, a `[]` of one key and of two, two setitems of one signature for two types, whose store runs its own type's body, and two views; and those that only look apart are one: a specialized `[]` beside a generic `[]=`, keys of a type parameter each member names itself, a derived shared twin (SL-1418)
+// speeds: -O0 -O2
+// leaks: none
+// prints: specialized 2 z
+// prints: counts 1 two
+// prints: one signature 10 2
+// prints: compound 110 4
+// prints: views 1 9
+// prints: generic setitem b
+// prints: own parameters 5
+// prints: derived twin 6
+
+struct Cell<T> { value: T }
+
+extension Cell<Int> {
+    func [](&self, i: Int) -> Int { self.value }
+    func []=(&var self, i: Int, value: Int) { self.value = value }
+}
+
+extension Cell<String> {
+    func [](&self, i: Int) -> String { self.value }
+    func []=(&var self, i: Int, value: String) { self.value = value }
+}
+
+struct Counts { n: Int }
+
+extension Counts {
+    func [](&self, i: Int) -> Int { self.n }
+    func [](&self, i: Int, j: Int) -> String { "two" }
+}
+
+struct Pair<K, V> { key: K, value: V }
+
+extension Pair<K, V: Copy> {
+    func [](&self, i: Int) -> V { self.value }
+}
+
+// Of one signature, and each for a type the other is not for.
+extension Pair<Int, Int64> {
+    func []=(&var self, i: Int, value: Int64) { self.value = value * 10 }
+}
+
+extension Pair<Bool, Int64> {
+    func []=(&var self, i: Int, value: Int64) { self.value = value + 1 }
+}
+
+struct Views: NoCopy { items: Vector<Int> }
+
+extension Views {
+    func [](&self, range: Range) borrows -> &[Int] { lend self.items[range] }
+    func [](&var self, range: Range) borrows -> &var [Int] { lend self.items[range] }
+}
+
+struct Entry<K, V> { key: K, value: V }
+
+extension Entry<Int, String> {
+    func [](&self, k: Int) -> String { self.value }
+}
+
+extension Entry<K: Copy, V: Copy> {
+    func []=(&var self, k: K, value: V) { self.key = k; self.value = value }
+}
+
+struct Named { n: Int }
+
+extension Named {
+    func []<K: Printable>(&self, k: K) -> Int { self.n }
+    func []=<J: Printable>(&var self, k: J, value: Int) { self.n = value }
+}
+
+struct Doubled { n: Int }
+
+extension Doubled {
+    @synthesize(shared)
+    func [](&var self, i: Int) borrows -> &var Int { lend self.n }
+
+    func []=(&var self, i: Int, value: Int) { self.n = value * 2 }
+}
+
+func first(values: &[Int]) -> Int { values[0] }
+
+func main() {
+    var number = Cell(value: 1)
+    number[0] = 2
+    let two = number[0]
+    var word = Cell(value: "a")
+    word[0] = "z"
+    let z = word[0]
+    print("specialized {two} {z}")
+
+    let counts = Counts(n: 1)
+    let one = counts[0]
+    let both = counts[0, 0]
+    print("counts {one} {both}")
+
+    var by_int = Pair<Int, Int64>(key: 1, value: 0)
+    by_int[0] = 1
+    let a = by_int[0]
+    var by_bool = Pair<Bool, Int64>(key: true, value: 0)
+    by_bool[0] = 1
+    let b = by_bool[0]
+    print("one signature {a} {b}")
+    by_int[0] += 1
+    by_bool[0] += 1
+    print("compound {by_int.value} {by_bool.value}")
+
+    var views = Views(items: [1, 2, 3])
+    let before = first(&views[0..2])
+    views[0..2][0] = 9
+    print("views {before} {views.items[0]}")
+
+    var entry = Entry(key: 1, value: "a")
+    entry[0] = "b"
+    let value = entry[0]
+    print("generic setitem {value}")
+
+    var named = Named(n: 1)
+    named["a"] = 5
+    let n = named[2]
+    print("own parameters {n}")
+
+    var doubled = Doubled(n: 0)
+    doubled[0] = 3
+    let six = doubled[0]
+    print("derived twin {six}")
+}

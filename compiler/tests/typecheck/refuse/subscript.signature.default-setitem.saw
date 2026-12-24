@@ -1,0 +1,16 @@
+// refuses: subscript.signature at 10:10
+// errors: 1
+// a store writes every key, so a setitem's key has no default (SL-1420)
+// message: gives the key `j` a default, and a subscript's key has none
+// message: to leave a key out, write a method with a name
+
+struct Tally { n: Int }
+
+extension Tally {
+    func []=(&var self, i: Int, j: Int = 2, value: Int) { self.n = value + j }
+}
+
+func main() {
+    let tally = Tally(n: 0)
+    print(tally.n)
+}

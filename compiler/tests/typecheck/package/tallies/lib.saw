@@ -1,0 +1,20 @@
+public struct Tally { public n: Int }
+
+extension Tally {
+    public func [](&self, i: Int) -> Int { self.n }
+    public func []=(&var self, i: Int, value: String) { self.n = value.len() }
+}
+
+public struct Board { public n: Int }
+
+extension Board {
+    public func [](&self, i: Int) -> Int { self.n }
+    public func []=(&var self, i: Int, value: Int) -> Result<Void, String> { return "no room" }
+}
+
+public struct Shelf { public n: Int }
+
+extension Shelf {
+    public func [](&self, i: Int) -> Int { self.n }
+    public func []=(&var self, i: Int = 1, value: Int) { self.n = value }
+}

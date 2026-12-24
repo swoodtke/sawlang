@@ -1,0 +1,16 @@
+// refuses: subscript.signature at 10:10
+// errors: 1
+// a setitem's last parameter is the value it stores, so it has one (SL-1418)
+// message: takes no value to store
+
+struct Tally { n: Int }
+
+extension Tally {
+    func [](&self, i: Int) -> Int { self.n }
+    func []=(&var self) { self.n = 1 }
+}
+
+func main() {
+    var tally = Tally(n: 0)
+    print(tally.n)
+}

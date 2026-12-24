@@ -39,6 +39,8 @@ import sawtypecheck.declarations.{tc_build_signatures}
 import sawtypecheck.erasure.{tc_check_object_safety}
 import sawtypecheck.arith.{TcFault, tc_arith_convert, tc_arith_fits, tc_arith_max, tc_arith_min, tc_arith_text, tc_float_bits}
 import sawtypecheck.binders.{TcBinder, tc_binder_of, tc_binder_text, tc_binding_pattern}
+// For the extension writing `same_subscript_keys` and `family_refused`.
+import sawtypecheck.families.{tc_check_subscript_families}
 import sawtypecheck.fold.{TcFold}
 import sawtypecheck.infer.{TcSolve, tc_solve}
 import sawtypecheck.lint.{Lint}
@@ -17621,7 +17623,7 @@ extension TcProgram {
         if cands.len() == 0 {
             self.set_use(base, TcUse.Project)
             self.type_args_alone(&args)
-            if self.refuse_unmet_member(e) || self.refuse_after_chain(e, base, t, "subscript.role", "subscript") {
+            if self.family_refused(t) || self.refuse_unmet_member(e) || self.refuse_after_chain(e, base, t, "subscript.role", "subscript") {
                 let poisoned = self.error_type
                 return self.set_type(e, poisoned, true)
             }
@@ -19273,7 +19275,7 @@ extension TcProgram {
     func settle_subscript(&var self, at: Int, role: TcRole, writes: Bool, lending: Bool) {
         var c = self.calls[at]
         let target_sig = self.sigs[c.target]
-        let quiet = self.lend_refused(c.target)
+        let quiet = self.lend_refused(c.target) || self.family_refused(c.owner)
         c.role = role
         if role == TcRole.Setitem {
             let setter = self.setitem_of(c.owner, c.target)
@@ -19283,7 +19285,7 @@ extension TcProgram {
             } else if lending && target_sig.lending_exclusive {
                 c.derived = true
             } else if not quiet {
-                self.refuse_role(c.node, c.owner, if self.declares_setitem(c.owner) { "a setitem: no `[]=` it declares takes these keys, and its `[]` lends no writable place" } else { "a setitem: it declares no `[]=`, and its `[]` lends no writable place" })
+                self.refuse_role(c.node, c.owner, if self.declares_setitem(c.owner) { "a setitem: no `[]=` it declares takes these keys and the type its `[]` gives, and its `[]` lends no writable place" } else { "a setitem: it declares no `[]=`, and its `[]` lends no writable place" })
             }
         } else if role == TcRole.Getitem {
             c.derived = lending
@@ -19301,33 +19303,27 @@ extension TcProgram {
         self.calls[at] = c
     }
 
-    // The `[]=` of type `t` this module sees whose keys are those of `[]`
+    // The `[]=` of type `t` this module sees that is of one family with `[]`
     // member `getter`, the subscript's own overload (spec: "Within one family,
-    // the key parameters … match"), one that names them alike first; or -1.
+    // the key parameters … match"), or -1. A pair whose two modules do not see
+    // each other is judged at no declaration, so the value is looked at too.
     func setitem_of(&var self, t: Int, getter: Int) -> Int {
-        let d = self.nominal_decl(t)
-        if d < 0 {
+        if self.nominal_decl(t) < 0 {
             return -1
         }
         let name = self.res.intern("[]=")
         let m = self.current
         let in_test = self.current_test
-        let found = self.members_in_phase(d, name, m, in_test)
-        var taken = -1
+        let found = self.members_for(t, name, m, in_test)
         var k = 0
         while k < found.len() {
-            if self.is_method_member(found[k], false) {
-                let setter = self.members[found[k]].decl
-                if self.same_keys(getter, setter, true) {
-                    return setter
-                }
-                if taken < 0 && self.same_keys(getter, setter, false) {
-                    taken = setter
-                }
+            let setter = self.members[found[k]].decl
+            if self.is_method_member(found[k], false) && self.same_subscript_keys(getter, setter, t) && self.gives_the_value(getter, setter, t) {
+                return setter
             }
             k = k + 1
         }
-        taken
+        return -1
     }
 
     // Whether type `t` has a `[]=` this module sees, whatever its keys.
@@ -19337,26 +19333,6 @@ extension TcProgram {
         let m = self.current
         let in_test = self.current_test
         d >= 0 && self.members_in_phase(d, name, m, in_test).len() > 0
-    }
-
-    // Whether setitem `setter` takes the keys of `[]` member `getter` before
-    // its value, of the same types and, with `named`, the same names.
-    func same_keys(&self, getter: Int, setter: Int, named: Bool) -> Bool {
-        let a = self.sigs[getter]
-        let b = self.sigs[setter]
-        if b.param_count != a.param_count + 1 {
-            return false
-        }
-        var k = 0
-        while k < a.param_count {
-            let pa = self.params[a.param_first + k]
-            let pb = self.params[b.param_first + k]
-            if pa.ty != pb.ty || (named && pa.name != pb.name) {
-                return false
-            }
-            k = k + 1
-        }
-        true
     }
 
     func refuse_role(&var self, e: Int, t: Int, what: String) {

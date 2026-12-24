@@ -1,0 +1,15 @@
+// refuses: subscript.signature at 9:17
+// errors: 1
+// a subscript is a use of a value, so a `[]` is not `static`, and a use of one that is says no more (SL-1420)
+// message: a subscript `c[k]` is a use of the value `c`: take `&self` in place of `static`
+
+struct Board { n: Int }
+
+extension Board {
+    static func [](i: Int) -> Int { i }
+}
+
+func main() {
+    let board = Board(n: 0)
+    let cell = board[0]
+}

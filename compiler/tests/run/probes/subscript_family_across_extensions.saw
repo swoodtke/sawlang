@@ -1,0 +1,55 @@
+// probe: stated
+// about: a generic type's `[]` and `[]=` in two extensions are one family, whatever each names the type's parameters, and a specialized extension's `[]=` is reached at the one type it names: a store, a compound store and a read of each (SL-1418)
+// speeds: -O0 -O2
+// leaks: none
+// prints: renamed 3 5
+// prints: words sb
+// prints: numbers 5 8
+
+struct Table<K, V> { key: K, value: V }
+
+extension Table<A: Copy, B: Copy> {
+    func [](&self, key: A) -> B { self.value }
+}
+
+extension Table<P: Copy, Q: Copy> {
+    func []=(&var self, key: P, value: Q) {
+        self.key = key
+        self.value = value
+    }
+}
+
+struct Pair<K, V> { key: K, value: V }
+
+extension Pair<K, V: Copy> {
+    func [](&self, i: Int) -> V { self.value }
+}
+
+extension Pair<Int, String> {
+    func []=(&var self, i: Int, value: String) { self.value = "s{value}" }
+}
+
+extension Pair<String, Int> {
+    func []=(&var self, i: Int, value: Int) { self.value = value + 1 }
+}
+
+func main() {
+    var table = Table(key: "a", value: 1)
+    table["b"] = 3
+    let first = table["b"]
+    table["b"] += 2
+    let second = table["b"]
+    print("renamed {first} {second}")
+
+    var words = Pair(key: 1, value: "a")
+    words[0] = "b"
+    let word = words[0]
+    print("words {word}")
+
+    var numbers = Pair(key: "a", value: 1)
+    numbers[0] = 4
+    let number = numbers[0]
+    numbers[0] += 2
+    let sum = numbers[0]
+    print("numbers {number} {sum}")
+}

@@ -1,0 +1,18 @@
+// refuses: subscript.signature at 11:10
+// errors: 1
+// an error a setitem returned would be dropped by every store, with nothing said (SL-1420)
+// message: returns `Result<Void, String>`, and a store `c[k] = v` has no place for a result, so the error would be lost
+// message: write what can fail as a method with a name that returns the `Result`, called with `try`
+
+struct Tally { n: Int }
+
+extension Tally {
+    func [](&self, i: Int) -> Int { self.n }
+    func []=(&var self, i: Int, value: Int) -> Result<Void, String> { return "no room" }
+}
+
+func main() {
+    var tally = Tally(n: 0)
+    tally[0] = 4
+    print(tally.n)
+}

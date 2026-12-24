@@ -1,0 +1,11 @@
+// refuses: subscript.signature at tallies.saw:5:17
+// errors: 1
+// a setitem is refused in the module that writes it, and a store in another says no more (SL-1420)
+// message: so the error would be lost
+import tallies.{Tally}
+
+func main() {
+    var tally = Tally(n: 0)
+    tally[0] = 3
+    print(tally.n)
+}

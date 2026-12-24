@@ -1,0 +1,23 @@
+// refuses: subscript.signature at 9:10
+// errors: 3
+// `c[]` is no subscript, so one with no key has no use (SL-1420)
+// message: takes no key, and a subscript writes at least one, `c[k]`
+
+struct Tally { n: Int }
+
+extension Tally {
+    func [](&self) -> Int { self.n }
+    func []=(&var self, value: Int) { self.n = value }
+}
+
+struct Board { n: Int }
+
+extension Board {
+    @synthesize(shared)
+    func [](&var self) borrows -> &var Int { lend self.n }
+}
+
+func main() {
+    var tally = Tally(n: 0)
+    print(tally.n)
+}

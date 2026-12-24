@@ -1,0 +1,571 @@
+// The declaration-site rule of subscripts: within one family, the key
+// parameters of `[]`, of `[]=` without its value and of the place accessor
+// match, and the value's type is the one `[]` gives (spec, Subscripts). A use
+// takes the keys and the target's type from `[]` and hands both to `[]=`, so a
+// pair that disagrees is refused where it is written and no use meets it.
+//
+// A family is the subscripts of one type that take the same keys, so a type
+// with overloads has several, and a `[]` with no `[]=` is a whole one.
+//
+// What a subscript's signature says apart from its family is checked first
+// (`usable_subscripts`). (SL-1418)
+
+// For the extension writing `member_seen` and `owner_subst`.
+import sawtypecheck.candidates.{tc_contains}
+// For the extension writing `refused_with`.
+import sawtypecheck.checks.{tc_check_unsafe}
+import sawtypecheck.conform.{TcSubst}
+import sawtypecheck.members.{tc_build_members}
+import sawtypecheck.model.{TC_EFFECT_BORROWS, TC_EFFECT_CONSUMES, TC_FLAG_FAMILY_REFUSED, TC_FLAG_SIGNATURE_REFUSED, TC_FLAG_STATIC, TcCall,
+                           TcHeadKind, TcMember, TcReceiver, TcSource}
+// For the extension writing `overload_text` and `same_twin_type`.
+import sawtypecheck.overloads.{tc_check_redeclarations}
+import sawtypecheck.program.{TcProgram}
+// For the extension writing `ext_self_type` and `extensions_disjoint`.
+import sawtypecheck.signatures.{TcContext}
+// For the extension writing `type_text`.
+import sawtypecheck.spell.{tc_effects_text}
+import sawtypecheck.typeops.{TcClient}
+import sawtypecheck.types.{TcKind}
+import sawresolve.layer.{FrontLayer}
+
+// Every type's subscripts, once the member tables stand. A trait has none: the
+// grammar gives a requirement an identifier's name.
+public func tc_check_subscript_families(p: &var TcProgram, layer: &FrontLayer) {
+    p.check_subscript_families(&layer)
+}
+
+extension TcProgram {
+    func check_subscript_families(&var self, layer: &FrontLayer) {
+        let plain = self.res.intern("[]")
+        let store = self.res.intern("[]=")
+        var d = 0
+        while d < self.res.decls.len() {
+            if self.is_nominal(d) {
+                self.check_type_family(d, plain, store, layer.decl_first)
+            }
+            d = d + 1
+        }
+    }
+
+    // The member-table entries of type `d` named `name`.
+    func entries_named(&self, d: Int, name: Int) -> Vector<Int> {
+        var out = Vector<Int>()
+        if d >= self.member_first.len() || self.member_first[d] < 0 {
+            return move out
+        }
+        var k = self.member_first[d]
+        let end = k + self.member_count[d]
+        while k < end {
+            if self.members[k].name == name && not self.is_pair_twin(self.members[k].decl) {
+                try! out.push(k)
+            }
+            k = k + 1
+        }
+        move out
+    }
+
+    // Whether a subscript of type `t` was refused for its signature or its
+    // family, so a use of one says no more.
+    public func family_refused(&var self, t: Int) -> Bool {
+        let d = self.nominal_decl(t)
+        if d < 0 || self.diags.len() == 0 {
+            return false
+        }
+        let plain = self.res.intern("[]")
+        let store = self.res.intern("[]=")
+        self.any_refused(&self.entries_named(d, plain)) || self.any_refused(&self.entries_named(d, store))
+    }
+
+    // Whether call `c` is of a subscript whose use says no more
+    // (`family_refused`).
+    public func uses_refused_subscript(&var self, c: &TcCall) -> Bool {
+        if c.target < 0 || c.owner < 0 || self.diags.len() == 0 {
+            return false
+        }
+        let name = self.res.decls[c.target].name
+        (name == self.res.intern("[]") || name == self.res.intern("[]=")) && self.family_refused(c.owner)
+    }
+
+    func any_refused(&self, entries: &Vector<Int>) -> Bool {
+        var k = 0
+        while k < entries.len() {
+            let decl = self.members[entries[k]].decl
+            if (self.sigs[decl].flags & (TC_FLAG_SIGNATURE_REFUSED | TC_FLAG_FAMILY_REFUSED)) != 0 {
+                return true
+            }
+            k = k + 1
+        }
+        false
+    }
+
+    // Type `d`'s subscripts, each pair judged in the layer of the later one,
+    // in a module that sees both: the setitem's own where it does. `since` is
+    // the layer's first declaration.
+    func check_type_family(&var self, d: Int, plain: Int, store: Int, since: Int) {
+        let getters = self.usable_subscripts(&self.entries_named(d, plain), false, since)
+        let setters = self.usable_subscripts(&self.entries_named(d, store), true, since)
+        var i = 0
+        while i < setters.len() {
+            self.check_setitem(d, setters[i], &getters, since)
+            i = i + 1
+        }
+        var p = 0
+        while p < getters.len() {
+            var q = 0
+            while q < p {
+                let first = self.members[getters[q]].decl < self.members[getters[p]].decl
+                if first {
+                    self.check_getters(d, getters[q], getters[p], since)
+                } else {
+                    self.check_getters(d, getters[p], getters[q], since)
+                }
+                q = q + 1
+            }
+            p = p + 1
+        }
+    }
+
+    // Setitem entry `s` of type `d` beside each `[]` of `getters` that some
+    // module of the layer sees it with.
+    func check_setitem(&var self, d: Int, s: Int, getters: &Vector<Int>, since: Int) {
+        let setter = self.members[s]
+        var near = -1
+        var met = false
+        var judged = false
+        var j = 0
+        while j < getters.len() {
+            let g = getters[j]
+            j = j + 1
+            let getter = self.members[g]
+            if self.extensions_disjoint(setter.ext, getter.ext) {
+                continue
+            }
+            let own = self.family_self(d, setter, getter)
+            let same = self.same_subscript_keys(getter.decl, setter.decl, own)
+            if self.judges(s, g, since) {
+                judged = true
+                met = met || same
+                if near < 0 { near = g }
+                if same && not self.gives_the_value(getter.decl, setter.decl, own) {
+                    self.refuse_family_value(setter.decl, getter.decl, own, setter.decl)
+                }
+            } else if same && self.judges(g, s, since) && not self.gives_the_value(getter.decl, setter.decl, own) {
+                self.refuse_family_value(setter.decl, getter.decl, own, getter.decl)
+            }
+        }
+        if judged && not met {
+            let getter = self.members[near]
+            self.refuse_family_keys(setter.decl, getter.decl, self.family_self(d, setter, getter))
+        }
+    }
+
+    // `[]` entries `earlier` and `later` of type `d`, in declaration order,
+    // judged at the later one where its module sees the other and at the
+    // earlier one where only that module sees both.
+    func check_getters(&var self, d: Int, earlier: Int, later: Int, since: Int) {
+        let site = if self.judges(later, earlier, since) { later } else { earlier }
+        let other = if site == later { earlier } else { later }
+        let a = self.members[other]
+        let b = self.members[site]
+        if not self.judges(site, other, since) || self.extensions_disjoint(a.ext, b.ext) {
+            return
+        }
+        let own = self.family_self(d, a, b)
+        if self.sigs[a.decl].param_count != self.sigs[b.decl].param_count || not self.same_first_keys(a.decl, b.decl, own) {
+            return
+        }
+        self.check_getter_pair(a.decl, b.decl, own)
+    }
+
+    // Whether `[]` member `d` is a place accessor and no getitem.
+    func lends_place(&self, d: Int) -> Bool {
+        (self.sigs[d].effects & TC_EFFECT_BORROWS) != 0
+    }
+
+    // The first parameter of `d` that writes a default value, or -1.
+    func first_default(&self, d: Int) -> Int {
+        let s = self.sigs[d]
+        var k = 0
+        while k < s.param_count {
+            let p = self.params[s.param_first + k]
+            if p.has_default {
+                return k
+            }
+            k = k + 1
+        }
+        -1
+    }
+
+    // Whether member entry `a` is where a pair with entry `b` is judged: an
+    // extension of the layer that starts at declaration `since` writes it, and
+    // its module sees the other.
+    func judges(&self, a: Int, b: Int, since: Int) -> Bool {
+        let member = self.members[a]
+        if member.decl < since || member.source != TcSource.Extension {
+            return false
+        }
+        self.member_seen(b, member.module, self.res.decls[member.decl].test_only)
+    }
+
+    // The type both `a` and `b` are members of: the instantiation a
+    // specialized extension names, or type `d` of its own parameters.
+    func family_self(&var self, d: Int, a: TcMember, b: TcMember) -> Int {
+        if a.ext >= 0 && self.head_kind(a.ext) == TcHeadKind.Specialized {
+            return self.ext_self_type(a.ext)
+        }
+        if b.ext >= 0 && self.head_kind(b.ext) == TcHeadKind.Specialized {
+            return self.ext_self_type(b.ext)
+        }
+        self.self_type_of(d)
+    }
+
+    // Type `t` of a member as a value of type `own` has it.
+    func type_in(&var self, t: Int, own: Int) -> Int {
+        if t < 0 {
+            return t
+        }
+        let sub = self.owner_subst(own)
+        self.subst(t, &sub)
+    }
+
+    // Whether setitem `setter` takes the keys of `[]` member `getter` before
+    // its value, both read as members of type `own`: of the same types and the
+    // same names, since a use may label them.
+    public func same_subscript_keys(&var self, getter: Int, setter: Int, own: Int) -> Bool {
+        let a = self.sigs[getter]
+        let b = self.sigs[setter]
+        b.param_count == a.param_count + 1 && self.same_first_keys(getter, setter, own)
+    }
+
+    // The same of `getter`'s parameters and as many of `other`'s first ones.
+    func same_first_keys(&var self, getter: Int, other: Int, own: Int) -> Bool {
+        let a = self.sigs[getter]
+        let b = self.sigs[other]
+        var k = 0
+        while k < a.param_count {
+            let pa = self.params[a.param_first + k]
+            let pb = self.params[b.param_first + k]
+            k = k + 1
+            let ta = self.type_in(pa.ty, own)
+            let tb = self.type_in(pb.ty, own)
+            if pa.name != pb.name || not self.same_family_type(ta, tb, getter, other) {
+                return false
+            }
+        }
+        true
+    }
+
+    // Whether type `x` of member `a` and `y` of member `b` are one type, each
+    // member's own type parameter read as the other's of its index. An alias is
+    // a type of its own, which only a member with parameters of its own reads
+    // past.
+    func same_family_type(&self, x: Int, y: Int, a: Int, b: Int) -> Bool {
+        x == y || (self.sigs[a].generic_count > 0 && self.sigs[b].generic_count > 0 && self.same_twin_type(x, y, a, b))
+    }
+
+    // What `[]` member `d` gives as a member of type `own`: the getitem's
+    // result, or the type of the place an accessor lends.
+    func given_type(&var self, d: Int, own: Int) -> Int {
+        let result = self.sigs[d].result
+        let inner = self.referent(result)
+        self.type_in(if inner >= 0 { inner } else { result }, own)
+    }
+
+    // Whether the value setitem `setter` takes is what `getter` gives. A type
+    // that could not be formed is refused where it is written.
+    public func gives_the_value(&var self, getter: Int, setter: Int, own: Int) -> Bool {
+        let s = self.sigs[setter]
+        let value = self.type_in(self.params[s.param_first + s.param_count - 1].ty, own)
+        let given = self.given_type(getter, own)
+        value < 0 || given < 0 || self.has_error(value) || self.has_error(given) || self.same_family_type(given, value, getter, setter)
+    }
+
+    // Two `[]` members of the same keys, which give one type: a getitem and a
+    // place accessor, or two accessors. Two views of a run differ by what they
+    // let the caller write and not by what they show. A pair that does not is
+    // refused at declaration `site`.
+    func check_getter_pair(&var self, other: Int, site: Int, own: Int) {
+        let a = self.given_type(other, own)
+        let b = self.given_type(site, own)
+        if a < 0 || b < 0 || self.has_error(a) || self.has_error(b) || self.same_family_type(a, b, other, site) {
+            return
+        }
+        let ia = self.types.ty(a)
+        let ib = self.types.ty(b)
+        if ia.kind == TcKind.Slice && ib.kind == TcKind.Slice && self.same_family_type(ia.b, ib.b, other, site) {
+            return
+        }
+        var msg = StringBuilder()
+        self.append_member(&var msg, site)
+        try! msg.append(" gives `")
+        try! msg.append(self.type_text(b))
+        try! msg.append("`, and ")
+        self.append_member_at(&var msg, other, site)
+        try! msg.append(" gives `")
+        try! msg.append(self.type_text(a))
+        try! msg.append("`: within one family of subscripts the getitem and the place accessor give one type, since a use reads and writes the same element")
+        self.refuse_family(site, msg.build())
+    }
+
+    // Refuses, at declaration `site`, one of the two, a pair of the same keys
+    // whose value and element types differ.
+    func refuse_family_value(&var self, setter: Int, getter: Int, own: Int, site: Int) {
+        let s = self.sigs[setter]
+        let value = self.params[s.param_first + s.param_count - 1]
+        let given = self.given_type(getter, own)
+        var msg = StringBuilder()
+        if site == setter {
+            self.append_member(&var msg, setter)
+        } else {
+            self.append_member_at(&var msg, setter, site)
+        }
+        try! msg.append(" stores `")
+        try! msg.append(self.type_text(self.type_in(value.ty, own)))
+        try! msg.append("`, and ")
+        if site == setter {
+            self.append_member_at(&var msg, getter, site)
+        } else {
+            self.append_member(&var msg, getter)
+        }
+        try! msg.append(" gives `")
+        try! msg.append(self.type_text(given))
+        if self.types.ty(given).kind == TcKind.Slice {
+            try! msg.append("`, a view of several elements, which no setitem stores: write each through the view, or give this member a name")
+            self.refuse_family(site, msg.build())
+            return
+        }
+        try! msg.append("`: within one family of subscripts the value's type is the one `[]` gives; write `")
+        try! msg.append(self.name_text(value.name))
+        try! msg.append(": ")
+        try! msg.append(self.type_text(given))
+        try! msg.append("` in the setitem")
+        self.refuse_family(site, msg.build())
+    }
+
+    // Refuses a setitem whose keys no `[]` of its type takes; `near` is the
+    // one shown.
+    func refuse_family_keys(&var self, setter: Int, near: Int, own: Int) {
+        let g = self.sigs[near]
+        let s = self.sigs[setter]
+        if self.any_unformed(near) || self.any_unformed(setter) {
+            return
+        }
+        var msg = StringBuilder()
+        self.append_member(&var msg, setter)
+        try! msg.append(" takes keys that no `[]` beside it takes, so no use reaches it: within one family of subscripts the keys match, by name and type; for ")
+        self.append_member_at(&var msg, near, setter)
+        try! msg.append(" write `[]=(")
+        var k = 0
+        while k < g.param_count {
+            let p = self.params[g.param_first + k]
+            k = k + 1
+            try! msg.append(self.name_text(p.name))
+            try! msg.append(": ")
+            try! msg.append(self.type_text(self.type_in(p.ty, own)))
+            try! msg.append(", ")
+        }
+        try! msg.append(self.name_text(self.params[s.param_first + s.param_count - 1].name))
+        try! msg.append(": ")
+        try! msg.append(self.type_text(self.given_type(near, own)))
+        try! msg.append(")`")
+        self.refuse_family(setter, msg.build())
+    }
+
+    // Whether a parameter of `d` has a type that could not be formed, which is
+    // refused where it is written.
+    func any_unformed(&self, d: Int) -> Bool {
+        let s = self.sigs[d]
+        var k = 0
+        while k < s.param_count {
+            if self.has_error(self.params[s.param_first + k].ty) {
+                return true
+            }
+            k = k + 1
+        }
+        false
+    }
+
+    func append_member(&var self, msg: &var StringBuilder, d: Int) {
+        try! msg.append("`")
+        try! msg.append(self.overload_text(d))
+        try! msg.append("`")
+    }
+
+    // Member `d` and where it is, for a refusal at declaration `site`.
+    func append_member_at(&var self, msg: &var StringBuilder, d: Int, site: Int) {
+        self.append_member(&var msg, d)
+        let node = self.res.nodes[self.decl_site(d)]
+        try! msg.append(" at ")
+        let m = self.res.decls[d].module
+        try! msg.append(self.res.position_text(m, node.start))
+        if m != self.res.decls[site].module {
+            try! msg.append(" of module `")
+            try! msg.append(self.res.module_name(m))
+            try! msg.append("`")
+        }
+    }
+
+    // THE SUBSCRIPT-FAMILY REFUSAL, at declaration `d`, once: a member that
+    // disagrees with two others of its family is one mistake.
+    // ENTRY POINTS:
+    //     check_getter_pair
+    //     refuse_family_value
+    //     refuse_family_keys
+    func refuse_family(&var self, d: Int, message: String) {
+        if (self.sigs[d].flags & TC_FLAG_FAMILY_REFUSED) != 0 {
+            return
+        }
+        self.mark_refused(d, TC_FLAG_FAMILY_REFUSED)
+        self.refuse_in(self.res.decls[d].module, self.decl_site(d), "subscript.family", message)
+    }
+}
+
+// What one subscript's signature says, apart from its family (SL-1420).
+extension TcProgram {
+    // The entries of `found` whose signatures a use can call, each one that the
+    // layer starting at declaration `since` writes checked first. One refused
+    // is no member of a family, so its mistake is reported once.
+    func usable_subscripts(&var self, found: &Vector<Int>, setitem: Bool, since: Int) -> Vector<Int> {
+        var out = Vector<Int>()
+        var k = 0
+        while k < found.len() {
+            let member = self.members[found[k]]
+            let written = member.decl >= since && member.source == TcSource.Extension && self.res.twin_accessor(member.decl) < 0
+            if written && setitem {
+                self.check_setitem_signature(member.decl)
+            } else if written {
+                self.check_subscript_signature(member.decl)
+            }
+            if not self.signature_refused(member.decl) {
+                try! out.push(found[k])
+            }
+            k = k + 1
+        }
+        move out
+    }
+
+    func signature_refused(&self, d: Int) -> Bool {
+        (self.sigs[d].flags & TC_FLAG_SIGNATURE_REFUSED) != 0
+    }
+
+    // Records on subscript `d` that it is refused, by `flag`. It is written in
+    // the layer that is being checked, as the signature it is recorded in is.
+    func mark_refused(&var self, d: Int, flag: Int) {
+        self.sigs[d].flags = self.sigs[d].flags | flag
+    }
+
+    // Setitem `d`, which is `func []=(&var self, key: K, value: V)` and
+    // nothing else (spec, Subscripts): a store has no place for a result, so
+    // one would be lost, and an error with it. `blocking`, `sync` and `unsafe`
+    // are an ordinary method's.
+    func check_setitem_signature(&var self, d: Int) {
+        let s = self.sigs[d]
+        if (s.flags & TC_FLAG_STATIC) != 0 {
+            self.refuse_signature(d, " is `static`, and a store `c[k] = v` calls its setitem on `c`: take `&var self` in place of `static`")
+        } else if self.lends_place(d) {
+            self.refuse_signature(d, " is `borrows`, and a setitem lends nothing: name the place accessor `[]`, and return nothing here")
+        } else if not self.is_void(s.result) && not self.has_error(s.result) {
+            self.refuse_setitem_result(d)
+        } else if (s.effects & TC_EFFECT_CONSUMES) != 0 {
+            self.refuse_signature(d, " is `consumes`, and a store `c[k] = v` leaves `c` in place: delete `consumes`, or give the method a name")
+        } else if s.receiver == TcReceiver.Shared {
+            self.refuse_signature(d, " takes `&self`, and a store borrows what it writes exclusively: declare the receiver `&var self`")
+        } else if s.param_count == 0 {
+            self.refuse_signature(d, " takes no value to store: a setitem's last parameter is the value")
+        } else if s.param_count == 1 {
+            self.refuse_signature(d, " takes no key, and a store writes at least one, `c[k] = v`: take the key before the value, or give the method a name")
+        } else if self.first_default(d) >= 0 {
+            self.refuse_default(d, self.first_default(d))
+        } else {
+            self.check_value_by_reference(d)
+        }
+    }
+
+    func check_value_by_reference(&var self, d: Int) {
+        let s = self.sigs[d]
+        let value = self.params[s.param_first + s.param_count - 1]
+        let inner = self.referent(value.ty)
+        if inner < 0 {
+            return
+        }
+        var what = StringBuilder()
+        try! what.append(" takes its value by reference, and a store hands the value itself over: write `")
+        try! what.append(self.name_text(value.name))
+        try! what.append(": ")
+        try! what.append(self.type_text(inner))
+        try! what.append("`")
+        self.refuse_signature(d, what.build())
+    }
+
+    // Refuses setitem `d` for what it returns.
+    func refuse_setitem_result(&var self, d: Int) {
+        let result = self.sigs[d].result
+        if self.is_never(result) {
+            self.refuse_signature(d, " returns `Never`, so no store could go on: delete it, and a store is refused where it is written")
+            return
+        }
+        var what = StringBuilder()
+        try! what.append(" returns `")
+        try! what.append(self.type_text(result))
+        if self.is_result(result) {
+            try! what.append("`, and a store `c[k] = v` has no place for a result, so the error would be lost: return nothing, and write what can fail as a method with a name that returns the `Result`, called with `try`")
+        } else {
+            try! what.append("`, and a store `c[k] = v` has no place for a result, so it would be lost: return nothing, or give the method a name")
+        }
+        self.refuse_signature(d, what.build())
+    }
+
+    // Refuses the default value subscript `d` writes for parameter `k`: a use
+    // names every key, and a default would undo the panic at a missing element
+    // without a word (SL:borrowing §5.4).
+    func refuse_default(&var self, d: Int, k: Int) {
+        let s = self.sigs[d]
+        let name = self.name_text(self.params[s.param_first + k].name)
+        var what = StringBuilder()
+        if self.res.decls[d].name == self.res.intern("[]=") && k == s.param_count - 1 {
+            try! what.append(" gives its value `")
+            try! what.append(name)
+            try! what.append("` a default, and every store writes its value: delete the default")
+        } else {
+            try! what.append(" gives the key `")
+            try! what.append(name)
+            try! what.append("` a default, and a subscript's key has none: for an element that may be missing, write a method that returns an Optional, as `Map.get` does, and `c.get(k) ?? value` at the use; to leave a key out, write a method with a name")
+        }
+        self.refuse_signature(d, what.build())
+    }
+
+    // `[]` member `d`, a getitem `func [](&self, key: K) -> V` or a place
+    // accessor.
+    func check_subscript_signature(&var self, d: Int) {
+        let s = self.sigs[d]
+        if (s.flags & TC_FLAG_STATIC) != 0 {
+            self.refuse_signature(d, " is `static`, and a subscript `c[k]` is a use of the value `c`: take `&self` in place of `static`, or give the function a name")
+        } else if s.param_count == 0 {
+            self.refuse_signature(d, " takes no key, and a subscript writes at least one, `c[k]`: take a key, or give the method a name")
+        } else if self.first_default(d) >= 0 {
+            self.refuse_default(d, self.first_default(d))
+        } else if self.lends_place(d) {
+            return
+        } else if self.is_void(s.result) {
+            self.refuse_signature(d, " returns nothing, and a subscript `c[k]` is a value: return the element, or give the method a name")
+        } else if (s.effects & TC_EFFECT_CONSUMES) != 0 {
+            self.refuse_signature(d, " is `consumes`, and a read `c[k]` leaves `c` in place: give the method a name, and call it on `(move c)`")
+        }
+    }
+
+    // THE SUBSCRIPT-SIGNATURE REFUSAL, at declaration `d`: its name and `what`.
+    // ENTRY POINTS:
+    //     check_setitem_signature
+    //     check_value_by_reference
+    //     refuse_setitem_result
+    //     refuse_default
+    //     check_subscript_signature
+    func refuse_signature(&var self, d: Int, what: String) {
+        var msg = StringBuilder()
+        self.append_member(&var msg, d)
+        try! msg.append(what)
+        self.mark_refused(d, TC_FLAG_SIGNATURE_REFUSED)
+        self.refuse_in(self.res.decls[d].module, self.decl_site(d), "subscript.signature", msg.build())
+    }
+}

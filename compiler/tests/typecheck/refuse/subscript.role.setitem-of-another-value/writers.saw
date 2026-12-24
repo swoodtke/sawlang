@@ -1,0 +1,5 @@
+import tallies.{Tally}
+
+extension Tally {
+    public func []=(&var self, i: Int, value: String) { self.n = value.len() }
+}

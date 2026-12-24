@@ -15,6 +15,8 @@ import sawtypecheck.candidates.{tc_contains}
 import sawtypecheck.checks.{tc_check_unsafe}
 import sawtypecheck.conform.{TcSubst}
 import sawtypecheck.declarations.{tc_build_signatures}
+// For the extension writing `uses_refused_subscript`.
+import sawtypecheck.families.{tc_check_subscript_families}
 import sawtypecheck.fold.{TcFold}
 import sawtypecheck.members.{tc_build_members}
 import sawtypecheck.nodetable.{TcNodeTable, tc_node_table}
@@ -68,7 +70,7 @@ public func tc_record_root_paths(p: &var TcProgram, layer: &FrontLayer) {
 
 public func tc_check_body_rules(p: &var TcProgram, layer: &FrontLayer) {
     p.check_containment_signatures(&layer)
-    p.mark_lend_refused_uses(&layer)
+    p.mark_quiet_uses(&layer)
     p.check_body_rules(&layer)
     p.check_root_naming(&layer)
     p.check_lend_origins(&layer)
@@ -202,15 +204,16 @@ extension TcProgram {
     }
 
     // Refuses, with no message of its own, each module whose body calls a
-    // `borrows` accessor `borrows.result` refuses: its uses report nothing
-    // (`lend_refused`), and a later stage would otherwise lower a call this
+    // `borrows` accessor `borrows.result` refuses, or uses a subscript refused
+    // where it is declared: a use of either reports nothing (`lend_refused`,
+    // `family_refused`), and a later stage would otherwise lower a call this
     // stage left unsettled (SL-916).
-    func mark_lend_refused_uses(&var self, layer: &FrontLayer) {
+    func mark_quiet_uses(&var self, layer: &FrontLayer) {
         var k = layer.tc_call_first
         while k < self.calls.len() {
             let c = self.calls[k]
             k = k + 1
-            if not self.lend_refused(c.target) {
+            if not self.lend_refused(c.target) && not self.uses_refused_subscript(&c) {
                 continue
             }
             let m = self.node_module(c.node)

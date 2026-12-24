@@ -1,0 +1,17 @@
+// refuses: subscript.signature at 10:10
+// errors: 1
+// a store always writes its value, so no use takes a default for it (SL-1420)
+// message: gives its value `value` a default, and every store writes its value: delete the default
+
+struct Tally { n: Int }
+
+extension Tally {
+    func [](&self, i: Int) -> Int { self.n }
+    func []=(&var self, i: Int, value: Int = 1) { self.n = value }
+}
+
+func main() {
+    var tally = Tally(n: 0)
+    tally[0] = 3
+    print(tally.n)
+}

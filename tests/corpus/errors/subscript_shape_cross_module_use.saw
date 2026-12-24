@@ -1,0 +1,25 @@
+// SL-1420: a subscript of a shape no use calls, declared in one module and
+// used from another, is ONE error for each, at the declaration: a setitem that
+// takes `&self`, a getitem that `consumes`, and one whose key has a default.
+// The using module is refused with no message of its own, so no later stage
+// lowers a use typecheck left unsettled.
+// COMPILE-FLAGS: --module-path subscripts1420={TESTDIR}/modules/subscripts1420
+// EXPECT: error
+// EXPECT-ERROR-CONTAINS: declare the receiver `&var self`
+
+import subscripts1420.*
+
+func main() {
+    var shelf = Shelf(n: 0)
+    shelf[0] = 3
+    shelf[1] += 2
+
+    var crate = Crate(n: 0)
+    let one = crate[0]
+    bump(&var crate[1])
+
+    var board = Board(n: 0)
+    board[0] = one
+    let two = board[0]
+    borrow var cell = board[0] { cell = two }
+}
