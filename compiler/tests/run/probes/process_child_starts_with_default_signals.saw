@@ -42,7 +42,7 @@ func shell_exit(script: String) -> Int32 {
     var c = Command(program: "/bin/sh")
     try! c.arg("-c")
     try! c.arg(script)
-    try! c.wait()
+    (try! c.wait()).shell_code()
 }
 
 func main() -> Int {
@@ -54,7 +54,7 @@ func main() -> Int {
     print("this program ignores or blocks its five signals: {}", probe_signals_disturbed() >= DISTURBED)
     var counting = Command(program: try! Env.executable_path())
     try! counting.arg("count")
-    print("signals its child ignores or blocks: {}", try! counting.wait())
+    print("signals its child ignores or blocks: {}", (try! counting.wait()).shell_code())
     print("ignored here, SIGTERM ends the child: {}", shell_exit("kill -TERM $$; exit 0"))
     print("blocked here, SIGQUIT ends the child: {}", shell_exit("ulimit -c 0; kill -QUIT $$; exit 0"))
     print("watched here, SIGINT ends the child: {}", shell_exit("kill -INT $$; exit 0"))

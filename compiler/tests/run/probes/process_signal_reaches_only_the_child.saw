@@ -1,0 +1,190 @@
+// probe: stated
+// about: `Child.signal` and `Child.kill` reach the child or nobody: each signal of `std.signal` arrives, one sent to a child that ended is no failure and changes nothing, and signals sent by a pool's task, a thread and the program at once race the child's own end, the waits that see it and the drop without one going to a process that is not a child, conformance row K332 (SL-1093)
+// speeds: -O0 -O2
+// c helper: process_reaps_counted.c
+// prints: its pid names a process: true
+// prints: heard: SIGTERM SIGINT SIGHUP SIGQUIT SIGUSR1 SIGUSR2 SIGWINCH
+// prints: and then it exited with code 9
+// prints: after its end: its pid is held true, a signal is no failure true, a kill gives exited with code 9
+// prints: after the drop its pid is held: false
+// prints: left to its default: ended by signal 15 (SIGTERM)
+// prints: signalled until it exits by itself: 20 of 20 exited with their own code
+// prints: signalled to death or exited first: 20 of 20 told one status by all three
+// prints: killed by three at once: 20 of 20 ended by SIGKILL
+// prints: signals sent to a process that was not a child: 0
+// prints: asked after a process that was not a child: 0
+// prints: children reaped: 62 of 62
+// The C helper looks for a child of this id before and after each `kill` the
+// program makes, so one sent just as the child is reaped is caught. The child
+// that hears each signal is this program again, run with `hears`: it says a
+// letter for each on its standard error, a pipe of this program's, and the next
+// is sent only then. A resized window's signal does nothing to a child that does
+// not ask for it, so a child sent only that always ends with its own code.
+import std.env.{Env}
+import std.process.{Child, Command, ExitStatus}
+import std.signal.{Signal, SignalWatch}
+
+extern "C" {
+    func probe_listen() safe -> Int
+    func probe_stop_listening() safe
+    func probe_hear(ear: Int) safe -> Int
+    func probe_exists(pid: Int) safe -> Int
+    func probe_reaps() safe -> Int
+    func probe_strangers() safe -> Int
+    func probe_stray_signals() safe -> Int
+}
+
+static ROUNDS: Int = 20
+static SENDERS: Int = 3
+static AFTER_THE_END: Int = 20
+static HEARD_ALL: Int = 9
+static LETTER_READY: Int = 114
+static LETTER_A: Int = 97
+
+struct Named { signal: Signal, name: String }
+
+func signals() -> Vector<Named> {
+    [Named(signal: Signal.Terminate, name: "SIGTERM"), Named(signal: Signal.Interrupt, name: "SIGINT"),
+     Named(signal: Signal.Hangup, name: "SIGHUP"), Named(signal: Signal.Quit, name: "SIGQUIT"),
+     Named(signal: Signal.User1, name: "SIGUSR1"), Named(signal: Signal.User2, name: "SIGUSR2"),
+     Named(signal: Signal.WindowChanged, name: "SIGWINCH")]
+}
+
+func says(watch: SignalWatch, letter: String) {
+    try! watch.next()
+    print_error(letter, terminator: "")
+}
+
+// The child's part: a letter for each signal, in the order of `signals`.
+func hears() -> Int {
+    let letters = "abcdefg"
+    let group = TaskGroup()
+    var i = 0
+    for named in signals() {
+        group.spawn(says(try! SignalWatch.watch(named.signal), letters.substring(i, i + 1)))
+        i += 1
+    }
+    print_error("r", terminator: "")
+    group.join()
+    HEARD_ALL
+}
+
+func is_the_child() -> Bool {
+    let words = try! Env.args()
+    words.len() > 1 && words[1] == "hears"
+}
+
+func shell(script: String) -> Child {
+    var c = Command(program: "/bin/sh")
+    try! c.arg("-c")
+    try! c.arg(script)
+    try! c.spawn()
+}
+
+func hears_each() {
+    let ear = probe_listen()
+    var again = Command(program: try! Env.executable_path())
+    try! again.arg("hears")
+    let child = try! again.spawn()
+    probe_stop_listening()
+    if probe_hear(ear) != LETTER_READY { panic("the child never watched its signals") }
+    print("its pid names a process: {}", probe_exists(child.pid()) != 0)
+    var text = StringBuilder()
+    var i = 0
+    for named in signals() {
+        try! child.signal(named.signal)
+        if probe_hear(ear) != LETTER_A + i { panic("{} was not heard", named.name) }
+        try! text.append(" ")
+        try! text.append(named.name)
+        i += 1
+    }
+    print("heard:{}", text.build())
+    print("and then it {}", try! child.wait())
+    let pid = child.pid()
+    let held = probe_exists(pid) != 0
+    let quiet = child.signal(Signal.Terminate).is_ok()
+    print("after its end: its pid is held {held}, a signal is no failure {quiet}, a kill gives {try! child.kill()}")
+    let _ = move child
+    print("after the drop its pid is held: {}", probe_exists(pid) != 0)
+}
+
+// Sends `which` until the child has ended and a while longer, and returns how it
+// ended.
+func signals_until_the_end(child: Arc<Child>, which: Signal) -> ExitStatus {
+    while {
+        try! child.value().signal(which)
+        match try! child.value().wait(timeout: Duration.ms(0)) {
+            case Value(status) -> {
+                for _ in 0..AFTER_THE_END { try! child.value().signal(which) }
+                return status
+            },
+            case TimedOut -> {}
+        }
+    }
+}
+
+func kills(child: Arc<Child>) -> ExitStatus {
+    try! child.value().kill()
+}
+
+enum Way { case Signals(which: Signal), case Kills }
+
+// What a pool's task, a thread and the caller are told of one child each of them
+// acts on. The last of them to let the child go drops it.
+func three_act(child: Child, way: Way) -> Vector<ExitStatus> {
+    let shared = try! Arc(value: move child)
+    let pool = try! TaskGroup(threads: 1)
+    var told = Vector<ExitStatus>()
+    match way {
+        case Signals(which) -> {
+            let task = pool.spawn(signals_until_the_end(shared, which))
+            var thread = try! Thread.spawn { [shared, which] in signals_until_the_end(shared, which) }
+            try! told.push(signals_until_the_end(move shared, which))
+            try! told.push(task.join())
+            try! told.push(thread.join())
+        },
+        case Kills -> {
+            let task = pool.spawn(kills(shared))
+            var thread = try! Thread.spawn { [shared] in kills(shared) }
+            try! told.push(kills(move shared))
+            try! told.push(task.join())
+            try! told.push(thread.join())
+        }
+    }
+    move told
+}
+
+func all(told: &Vector<ExitStatus>, status: ExitStatus) -> Bool {
+    for one in told { if one != status { return false } }
+    told.len() == SENDERS
+}
+
+func races() {
+    var own = 0
+    var one = 0
+    var killed = 0
+    for round in 0..ROUNDS {
+        let ends = ExitStatus.Exited(code: round as Int32)
+        if all(&three_act(shell("exit {round}"), Way.Signals(which: Signal.WindowChanged)), ends) { own += 1 }
+        let told = three_act(shell("exit {round}"), Way.Signals(which: Signal.Terminate))
+        if all(&told, told[0]) && (told[0] == ends || told[0] == ExitStatus.Signaled(number: 15)) { one += 1 }
+        if all(&three_act(shell("while :; do :; done"), Way.Kills), ExitStatus.Signaled(number: 9)) { killed += 1 }
+    }
+    print("signalled until it exits by itself: {} of {} exited with their own code", own, ROUNDS)
+    print("signalled to death or exited first: {} of {} told one status by all three", one, ROUNDS)
+    print("killed by three at once: {} of {} ended by SIGKILL", killed, ROUNDS)
+}
+
+func main() -> Int {
+    if is_the_child() { return hears() }
+    hears_each()
+    let child = shell("while :; do :; done")
+    try! child.signal(Signal.Terminate)
+    print("left to its default: {}", try! child.wait())
+    let _ = move child
+    races()
+    print("signals sent to a process that was not a child: {}", probe_stray_signals())
+    print("asked after a process that was not a child: {}", probe_strangers())
+    print("children reaped: {} of {}", probe_reaps(), 2 + 3 * ROUNDS)
+    0
+}

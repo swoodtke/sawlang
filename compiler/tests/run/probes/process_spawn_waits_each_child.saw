@@ -1,8 +1,8 @@
 // probe: stated
 // about: `Command.spawn` starts a child and returns, so a second starts while the first runs, and each `Child.wait` returns its own child's exit code; a program that cannot be executed is the spawn's `Err`, naming it (SL-955)
 // speeds: -O0 -O2
-// prints: first exits 3
-// prints: second exits 5
+// prints: first exited with code 3
+// prints: second exited with code 5
 // prints: missing: launch "saw_probe_no_such_program" failed (not found)
 import std.process.{Child, Command}
 
@@ -17,15 +17,14 @@ func started(code: Int) -> Child {
 }
 
 func main() {
-    var first = started(3)
-    var second = started(5)
-    print("first exits {}", try! first.wait())
-    print("second exits {}", try! second.wait())
+    let first = started(3)
+    let second = started(5)
+    print("first {}", try! first.wait())
+    print("second {}", try! second.wait())
     let missing = Command(program: "saw_probe_no_such_program")
     match missing.spawn() {
         case Ok(child) -> {
-            var unexpected = move child
-            let _ = unexpected.wait()
+            let _ = child.wait()
             print("missing: spawned")
         },
         case Err(e) -> print("missing: {}", e)

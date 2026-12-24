@@ -523,6 +523,8 @@ are per-host macros (`SIGUSR1` is 30 on macOS and 10 on Linux).
 | 5   | User1           | `SIGUSR1`  |
 | 6   | User2           | `SIGUSR2`  |
 | 7   | WindowChanged   | `SIGWINCH` |
+| 8   | (none)          | `SIGKILL`, for `__saw_rt_proc_signal`: no process can watch it |
+| 9   | (none)          | `SIGBUS`, for the name of the signal that ended a child |
 
 `__saw_signal_watch(signo) -> word` installs a handler and returns the watch
 pipe's read end, or `-1` (bad signal) / `-2` (already watched) / `-3` (the pipe
@@ -1007,6 +1009,18 @@ the same answer until the reap. The hosted body is `waitid` with `WNOWAIT`, in
 ### `__saw_rt_proc_reap(pid: word) -> word`
 Reap the child `pid` if it has ended: `0`, which frees its process id,
 `-WouldBlock` while it runs, or `-tag`. Never waits.
+
+### `__saw_rt_proc_signal(pid: word, group: word, signal: word) -> word`
+Send a signal to the child `pid`: `0`, or `-tag`. `signal` is a tag of the table
+under "Runtime-internal signal helpers", `8` for `SIGKILL`; one this host lacks
+is `-Invalid`, and so is a `pid` below 1, which `kill(2)` would read as a group
+or as every process.
+**Called only before `__saw_rt_proc_reap`**, while the id is still the child's,
+which is what keeps the signal from reaching any other process. A child that has
+ended answers `0`: the signal has no effect, and
+`__saw_rt_proc_exit_status` says how it ended. `group` is reserved for
+signalling the group a child leads. Every value but `0` is `-Invalid`, so a std
+that asks for a group never has the child alone signalled instead.
 
 ### `__saw_rt_pipe_open(ends_out: word*, ours: word) -> word`
 A pipe between this process and a child it is about to start: `0` with the read
@@ -1893,6 +1907,7 @@ a flag bit.
 | SL-900 | `__saw_rt_fs_readable` gains the answer `3`, a FIFO whose end the reactor does not report, on macOS alone; a caller that read `3` as ready would hold its thread. `std.console` is its caller. No signature moved |
 | SL-1093 (jobs) | `__saw_rt_proc_{spawn,spawn_env,read_stdout,take_stdout,wait_fd,try_wait,release}` **removed**: std launches and waits through the four seams above and `__saw_rt_proc_exit_fd`, which stays, so a runtime need not provide any of the seven |
 | SL-900 | `__saw_rt_fs_write_now`: one new symbol, a write that does not wait, behind `File.write` in a task. A hosted runtime owes it; no signature moved |
+| SL-1093 (signal) | `__saw_rt_proc_signal`: one new symbol, a signal to a child that is not reaped yet, behind `Child.signal`, `Child.kill` and `Command.kill_on_drop`. The signal table gains tags `8`, `SIGKILL`, and `9`, `SIGBUS`, which no watch takes. A hosted runtime owes it; no signature moved |
 
 ## The compiler → executor boundary (design 118)
 

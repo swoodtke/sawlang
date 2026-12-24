@@ -136,8 +136,8 @@ extension Tester {
         // warning of sawc reaches the terminal as it prints, once; a nonzero
         // exit makes the caller report this test FAILED.
         match compile.wait() {
-            case Ok(code) -> {
-                if code != (0 as Int32) {
+            case Ok(status) -> {
+                if not status.success() {
                     return false
                 }
             },

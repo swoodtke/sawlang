@@ -1,5 +1,5 @@
 // probe: stated
-// about: in thread context `Command.wait` and `Child.wait` take their `blocking` twins, from a `Thread.spawn` body, a `blocking` `main` and a helper either calls, and a program that waits only there asks for no wait descriptor and links none of the task executor, conformance row K316 (SL-900)
+// about: in thread context `Command.wait`, `Child.wait`, timed or not, and `Child.kill` take their `blocking` twins, from a `Thread.spawn` body, a `blocking` `main` and a helper either calls, and a program that waits only there asks for no wait descriptor and links none of the task executor, conformance rows K316 and K333 (SL-900)
 // speeds: -O0 -O2
 // ll omits: __saw_rt_proc_exit_fd
 // ll omits: __saw_rt_reactor_create
@@ -7,11 +7,23 @@
 // ll omits: __saw_rt_set_thread_executor
 // ll omits: saw std.taskgroup.sweep
 // ll omits: saw std.taskgroup.this_executor
-// prints: a thread's Command.wait: 3
-// prints: a thread's Child.wait: 4
-// prints: main's Command.wait: 5
-// prints: main's Child.wait: 6
-import std.process.{Command}
+// prints: a thread's Command.wait: exited with code 3
+// prints: a thread's Child.wait: exited with code 4
+// prints: a thread's timed wait: timed out, then exited with code 7
+// prints: a thread's kill: ended by signal 9 (SIGKILL)
+// prints: main's Command.wait: exited with code 5
+// prints: main's Child.wait: exited with code 6
+// prints: main's timed wait: timed out, then exited with code 8
+// prints: main's kill: ended by signal 9 (SIGKILL)
+import std.process.{Command, ExitStatus}
+
+extern "C" {
+    func pipe(ends: UnsafePointer<Int32>) -> Int32
+    func dup2(from: Int32, to: Int32) -> Int32
+    func close(fd: Int32) -> Int32
+}
+
+static STANDARD_INPUT: Int32 = 0
 
 func exiting(code: Int) -> Command {
     var c = Command(program: "/bin/sh")
@@ -20,13 +32,43 @@ func exiting(code: Int) -> Command {
     move c
 }
 
-func command_exit(code: Int) -> Int {
-    (try! exiting(code).wait()) as Int
+func command_exit(code: Int) -> ExitStatus {
+    try! exiting(code).wait()
 }
 
-func child_exit(code: Int) -> Int {
-    var child = try! exiting(code).spawn()
-    (try! child.wait()) as Int
+func child_exit(code: Int) -> ExitStatus {
+    let child = try! exiting(code).spawn()
+    try! child.wait()
+}
+
+// A child that reads a gate at its standard input runs until this opens it, so
+// the first wait runs out and the second, with all the time it needs, does not.
+func timed_exit(code: Int) unsafe -> String {
+    var ends: [Int32; 2] = [0; 2]
+    if pipe((&var ends) as UnsafePointer<Int32>) != 0 || dup2(ends[0], STANDARD_INPUT) < 0 {
+        panic("no gate for the child")
+    }
+    let _ = close(ends[0])
+    var c = Command(program: "/bin/sh")
+    try! c.arg("-c")
+    try! c.arg("read gate; exit {code}")
+    let child = try! c.spawn()
+    let first = match try! child.wait(timeout: Duration.ms(3)) {
+        case Value(status) -> "{status}",
+        case TimedOut -> "timed out"
+    }
+    let _ = close(ends[1])
+    match try! child.wait(timeout: Duration.secs(60)) {
+        case Value(status) -> "{first}, then {status}",
+        case TimedOut -> "{first} twice"
+    }
+}
+
+func killed() -> ExitStatus {
+    var c = Command(program: "sleep")
+    try! c.arg("1000")
+    let child = try! c.spawn()
+    try! child.kill()
 }
 
 func main() blocking {
@@ -34,6 +76,12 @@ func main() blocking {
     print("a thread's Command.wait: {}", first.join())
     var second = try! Thread.spawn { child_exit(4) }
     print("a thread's Child.wait: {}", second.join())
+    var third = try! Thread.spawn { timed_exit(7) }
+    print("a thread's timed wait: {}", third.join())
+    var fourth = try! Thread.spawn { killed() }
+    print("a thread's kill: {}", fourth.join())
     print("main's Command.wait: {}", command_exit(5))
     print("main's Child.wait: {}", child_exit(6))
+    print("main's timed wait: {}", timed_exit(8))
+    print("main's kill: {}", killed())
 }

@@ -33,7 +33,7 @@ func own_count() -> Int {
 func child_count(program: String) -> Int {
     var c = Command(program: program)
     try! c.arg("count")
-    (try! c.wait()) as Int
+    (try! c.wait()).shell_code() as Int
 }
 
 // Launches the counting child and the missing program `rounds` times each, and

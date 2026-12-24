@@ -1,0 +1,37 @@
+// probe: panics
+// about: a wait whose time ran out, and a signal, settle nothing: a `Child` dropped after them alone panics naming the program, as one nobody waited for does, conformance rows K333 and K334 (SL-1093)
+// speeds: -O0 -O2
+// prints: timed out
+// panics: Child: the child `/bin/sh` was dropped without being waited for
+// The child reads its standard input, a gate this program never opens, so it
+// still runs at the drop; the abort closes the gate and ends it.
+import std.process.{Command}
+import std.signal.{Signal}
+
+extern "C" {
+    func pipe(ends: UnsafePointer<Int32>) -> Int32
+    func dup2(from: Int32, to: Int32) -> Int32
+}
+
+static STANDARD_INPUT: Int32 = 0
+
+func hold_gate() unsafe {
+    var ends: [Int32; 2] = [0; 2]
+    if pipe((&var ends) as UnsafePointer<Int32>) != 0 || dup2(ends[0], STANDARD_INPUT) < 0 {
+        panic("no gate for the child")
+    }
+}
+
+func main() {
+    hold_gate()
+    var c = Command(program: "/bin/sh")
+    try! c.arg("-c")
+    try! c.arg("read gate")
+    let child = try! c.spawn()
+    match try! child.wait(timeout: Duration.ms(1)) {
+        case Value(status) -> print("{}", status),
+        case TimedOut -> print("timed out")
+    }
+    try! child.signal(Signal.WindowChanged)
+    let _ = move child
+}

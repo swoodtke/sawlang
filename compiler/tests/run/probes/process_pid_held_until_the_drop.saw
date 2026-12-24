@@ -1,15 +1,15 @@
 // probe: stated
-// about: a child's process id stays its own until its `Child` is dropped: after `wait` has returned its exit code the id still names the ended child, in a task and in a thread, and the drop reaps it, conformance row K331 (SL-1093)
+// about: a child's process id is what `Child.pid` says and stays its own until its `Child` is dropped: after `wait` has returned its exit code the id still names the ended child, in a task and in a thread, and the drop reaps it, conformance row K331 (SL-1093)
 // speeds: -O0 -O2
 // c helper: process_reaps_counted.c
-// prints: in a task: exited 7, its pid is held, and the drop frees it
-// prints: in a thread: exited 7, its pid is held, and the drop frees it
+// prints: in a task: exited with code 7, its pid is held, and the drop frees it
+// prints: in a thread: exited with code 7, its pid is held, and the drop frees it
 // prints: after a cancelled wait: the drop leaves the child running, and the next launch after its end frees its pid
 // The child writes its pid to its standard error, a pipe of this program's.
 // `kill(pid, 0)` answers 0 while a process has the pid, a zombie included, and
 // -1 once it has been reaped. The C helper waits for a child's end without
 // reaping it, so one launch after that is enough.
-import std.process.{Child, Command}
+import std.process.{Child, Command, ExitStatus}
 import std.thread.{Thread}
 
 extern "C" {
@@ -61,24 +61,24 @@ func exists(pid: Int32) unsafe -> Bool {
     kill(pid, 0) == 0
 }
 
-func told(code: Int32, held: Bool, freed: Bool) -> String {
+func told(status: ExitStatus, held: Bool, freed: Bool) -> String {
     let hold = if held { "is held" } else { "was freed by the wait" }
     let drop = if freed { "the drop frees it" } else { "the drop leaves a zombie" }
-    "exited {code}, its pid {hold}, and {drop}"
+    "{status}, its pid {hold}, and {drop}"
 }
 
 func waits_and_drops() unsafe -> String {
-    var (child, pid) = started("exit 7")
-    let code = try! child.wait()
+    let (child, pid) = started("exit 7")
+    if child.pid() != pid as Int { return "the child says it is {pid}, and its handle {child.pid()}" }
+    let status = try! child.wait()
     let held = exists(pid)
     let _ = move child
-    told(code, held, not exists(pid))
+    told(status, held, not exists(pid))
 }
 
 func waits_forever(child: Child) -> Bool {
-    var waited = move child
     WAITING.store(true)
-    waited.wait().is_err()
+    child.wait().is_err()
 }
 
 func cancelled_wait() unsafe -> String {

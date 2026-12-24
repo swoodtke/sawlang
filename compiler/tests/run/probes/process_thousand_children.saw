@@ -10,7 +10,7 @@
 // started or waited for, against those open after the first. The C helper
 // counts the reaps, and each question about a process that is no child of this
 // one, which is what a second reap or a wait after the reap would be.
-import std.process.{Command}
+import std.process.{Command, ExitStatus}
 import std.thread.{Thread}
 
 extern "C" {
@@ -39,12 +39,12 @@ func waits(first: Int) -> Int {
     for i in 0..EACH {
         let code = (first + i) % CODES
         let got = if i % 2 == 0 {
-            var child = try! told(code).spawn()
+            let child = try! told(code).spawn()
             try! child.wait()
         } else {
             try! told(code).wait()
         }
-        if got as Int == code { right = right + 1 }
+        if got == ExitStatus.Exited(code: code as Int32) { right = right + 1 }
     }
     right
 }

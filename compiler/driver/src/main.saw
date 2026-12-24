@@ -2530,16 +2530,16 @@ func driver_run_jobs(jobs: &Vector<DriverJob>, workers: Int) blocking -> Vector<
         }
         if oldest < children.len() {
             let job = launched[oldest]
-            var child = children[oldest].take()!
+            let child = children[oldest].take()!
             let waited = child.wait()
             let _ = move child
             out[job].nanos = started[oldest].elapsed().as_nanos() as Int
             match waited {
-                case Ok(code) -> {
-                    if code != 0 {
-                        print("sawc build: {} exited {}", jobs[job].tool, code)
+                case Ok(status) -> {
+                    if not status.success() {
+                        print("sawc build: {} exited {}", jobs[job].tool, status.shell_code())
                     }
-                    out[job].status = code as Int
+                    out[job].status = status.shell_code() as Int
                 },
                 case Err(e) -> {
                     if not driver_tool_missing("sawc build", jobs[job].tool, jobs[job].program) {
@@ -3492,11 +3492,11 @@ func driver_tool(command: String, tool: String, program: String, arguments: &Vec
     }
     let waited = child.wait()
     match waited {
-        case Ok(code) -> {
-            if code != 0 {
-                print("{}: {} exited {}", command, tool, code)
+        case Ok(status) -> {
+            if not status.success() {
+                print("{}: {} exited {}", command, tool, status.shell_code())
             }
-            code as Int
+            status.shell_code() as Int
         },
         case Err(e) -> {
             if not driver_tool_missing(command, tool, program) {

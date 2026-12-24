@@ -28,7 +28,7 @@ func run_shell(script: String) {
 
 func waited(program: String) -> String {
     match Command(program: program).wait() {
-        case Ok(code) -> "Ok({code})",
+        case Ok(status) -> "Ok({status.shell_code()})",
         case Err(e) -> "{e}"
     }
 }

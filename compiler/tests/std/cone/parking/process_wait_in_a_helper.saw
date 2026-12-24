@@ -4,7 +4,7 @@
 import std.process.{Command}
 
 func command_exit() -> Int32 {
-    try! Command(program: "true").wait()
+    (try! Command(program: "true").wait()).shell_code()
 }
 
 func main() blocking {

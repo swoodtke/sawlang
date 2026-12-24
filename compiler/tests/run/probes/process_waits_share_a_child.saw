@@ -1,0 +1,195 @@
+// probe: stated
+// about: any number of waits stand on one child at once, from tasks of one group, of a pool and from threads, and each gets the status, as a later wait does; a cancelled wait and one whose time ran out leave the child and the other waits alone; and a task that asks with no time to wait, again and again, lets its siblings run, conformance row K333 (SL-1093)
+// speeds: -O0 -O2
+// c helper: process_reaps_counted.c
+// prints: before the end: timed out
+// prints: 3 tasks, 3 of a pool, 2 threads, the timed and the later wait: 10 of 10 told 7
+// prints: reaped by the waits: 0, by the drop: 1
+// prints: the cancelled wait: wait "/bin/sh" failed (interrupted)
+// prints: the others: 2 of 2 told 7
+// prints: the cancelled timed wait: wait "/bin/sh" failed (interrupted)
+// prints: with no time to wait: 256 of 256 timed out, a sibling ran meanwhile: true
+// prints: an end within the time: exited with code 7
+// prints: the longest timeout there is: exited with code 7
+// prints: asked after a process that was not a child: 0
+// Each child reads its standard input, a gate only this program opens. A waiting
+// task counts itself in the turn that parks it, and a thread before it waits, so
+// every wait stands on the child when the gate opens. On one thread only a
+// sibling can open the gate, so a wait that held the thread would hang.
+import std.process.{Child, Command, ExitStatus}
+import std.task.{yield_now}
+import std.thread.{Thread}
+
+extern "C" {
+    func probe_new_gate() safe -> Int
+    func probe_open_gate(gate: Int) safe
+    func probe_reaps() safe -> Int
+    func probe_strangers() safe -> Int
+}
+
+static CODE: Int32 = 7
+static SETTLE_TURNS: Int = 20
+static WAITING: Atomic<Int> = Atomic(0)
+static SIBLING_RAN: Atomic<Bool> = Atomic(false)
+
+func gated() -> Arc<Child> {
+    var c = Command(program: "/bin/sh")
+    try! c.arg("-c")
+    try! c.arg("read gate; exit {CODE}")
+    try! Arc(value: try! c.spawn())
+}
+
+func told(child: Arc<Child>) -> Bool {
+    let _ = WAITING.fetch_add(1)
+    (try! child.value().wait()) == ExitStatus.Exited(code: CODE)
+}
+
+func told_in_time(child: Arc<Child>) -> Bool {
+    let _ = WAITING.fetch_add(1)
+    match try! child.value().wait(timeout: Duration.secs(60)) {
+        case Value(status) -> status == ExitStatus.Exited(code: CODE),
+        case TimedOut -> false
+    }
+}
+
+func failure(child: Arc<Child>, timed: Bool) -> String {
+    let _ = WAITING.fetch_add(1)
+    if timed {
+        return match child.value().wait(timeout: Duration.secs(60)) {
+            case Ok(Value(status)) -> "{status}",
+            case Ok(TimedOut) -> "timed out",
+            case Err(e) -> "{e}"
+        }
+    }
+    match child.value().wait() {
+        case Ok(status) -> "{status}",
+        case Err(e) -> "{e}"
+    }
+}
+
+// Lets every ready task run, and those of `count` waits begin.
+func settle(count: Int) {
+    while WAITING.load() < count { sleep(Duration.ms(1)) }
+    for _ in 0..SETTLE_TURNS { sleep(Duration.ms(1)) }
+    WAITING.store(0)
+}
+
+func many() {
+    let gate = probe_new_gate()
+    let before = probe_reaps()
+    let child = gated()
+    match try! child.value().wait(timeout: Duration.ms(1)) {
+        case Value(status) -> print("before the end: {}", status),
+        case TimedOut -> print("before the end: timed out")
+    }
+    let group = TaskGroup()
+    let pool = try! TaskGroup(threads: 2)
+    var tasks = Vector<Task<Bool>>()
+    var threads = Vector<Thread<Bool>>()
+    for _ in 0..3 {
+        try! tasks.push(group.spawn(told(child)))
+        try! tasks.push(pool.spawn(told(child)))
+    }
+    try! tasks.push(group.spawn(told_in_time(child)))
+    for _ in 0..2 { try! threads.push(try! Thread.spawn { [child] in told(child) }) }
+    settle(9)
+    probe_open_gate(gate)
+    var right = 0
+    while let task = tasks.pop() { if task.join() { right += 1 } }
+    while var thread = threads.pop() { if thread.join() { right += 1 } }
+    if told(child) { right += 1 }
+    print("3 tasks, 3 of a pool, 2 threads, the timed and the later wait: {} of 10 told 7", right)
+    let waited = probe_reaps() - before
+    let _ = move child
+    print("reaped by the waits: {}, by the drop: {}", waited, probe_reaps() - before - waited)
+    WAITING.store(0)
+}
+
+func one_is_cancelled() {
+    let gate = probe_new_gate()
+    let child = gated()
+    let group = TaskGroup()
+    let first = group.spawn(told(child))
+    let stopped = group.spawn(failure(child, false))
+    let last = group.spawn(told(child))
+    settle(3)
+    stopped.cancel()
+    print("the cancelled wait: {}", stopped.join())
+    let timed = group.spawn(failure(child, true))
+    settle(1)
+    timed.cancel()
+    let said = timed.join()
+    probe_open_gate(gate)
+    var right = 0
+    if first.join() { right += 1 }
+    if last.join() { right += 1 }
+    print("the others: {} of 2 told 7", right)
+    print("the cancelled timed wait: {}", said)
+}
+
+func opens(gate: Int) {
+    for _ in 0..SETTLE_TURNS { yield_now() }
+    probe_open_gate(gate)
+}
+
+func ask(child: &Child) -> Int {
+    match try! child.wait(timeout: Duration.ms(0)) {
+        case Value(_) -> 0,
+        case TimedOut -> 1
+    }
+}
+
+func ask_four(child: &Child) -> Int {
+    ask(&child) + ask(&child) + ask(&child) + ask(&child)
+}
+
+func ask_sixteen(child: &Child) -> Int {
+    ask_four(&child) + ask_four(&child) + ask_four(&child) + ask_four(&child)
+}
+
+func ask_sixty_four(child: &Child) -> Int {
+    ask_sixteen(&child) + ask_sixteen(&child) + ask_sixteen(&child) + ask_sixteen(&child)
+}
+
+func asks(child: Arc<Child>) -> String {
+    let late = ask_sixty_four(&child.value()) + ask_sixty_four(&child.value()) +
+               ask_sixty_four(&child.value()) + ask_sixty_four(&child.value())
+    "{late} of 256 timed out, a sibling ran meanwhile: {SIBLING_RAN.load()}"
+}
+
+func runs() {
+    SIBLING_RAN.store(true)
+}
+
+// The waits of `asks` never park, and no loop is there to cede for them, so the
+// sibling spawned after it runs meanwhile only because a wait cedes.
+func asks_again_and_again() {
+    let gate = probe_new_gate()
+    let child = gated()
+    let group = TaskGroup()
+    let asking = group.spawn(asks(child))
+    group.spawn(runs())
+    print("with no time to wait: {}", asking.join())
+    probe_open_gate(gate)
+    let _ = try! child.value().wait()
+}
+
+func in_time(what: String, timeout: Duration) {
+    let gate = probe_new_gate()
+    let child = gated()
+    let group = TaskGroup()
+    group.spawn(opens(gate))
+    match try! child.value().wait(timeout: timeout) {
+        case Value(status) -> print("{}: {}", what, status),
+        case TimedOut -> print("{}: timed out", what)
+    }
+}
+
+func main() {
+    many()
+    one_is_cancelled()
+    asks_again_and_again()
+    in_time("an end within the time", Duration.secs(60))
+    in_time("the longest timeout there is", Duration.ns(UInt64.max))
+    print("asked after a process that was not a child: {}", probe_strangers())
+}

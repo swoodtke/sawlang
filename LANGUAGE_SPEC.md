@@ -13261,7 +13261,7 @@ such calls: a pool's `join()` and `Deinit`, and in thread context
 `Task.join()`, `Thread.join()` and `Channel.receive()`, run the thread's
 tasks while it has any (see [Cooperative
 tasks](#cooperative-tasks-taskgroup), *Multi-threaded execution*).
-`Command.wait()`, `Child.wait()`, `File.read(size:)`, `File.write()`, and
+`Command.wait()`, `Child.wait()`, `Child.kill()`, `File.read(size:)`, `File.write()`, and
 `std.console`'s `read_line()` and `read_all()` are such calls: in thread context they block the thread and run
 none of its tasks.
 
@@ -13297,8 +13297,8 @@ redundant, the way `constexpr sync` is, and a `sync` function may call a
 
 One operation may need to suspend in a task and block in a thread;
 `Channel.receive`, `Thread.join`, `Task.join`, `TaskGroup.join`,
-`Command.wait`, `Child.wait`, `File.read(size:)` and `File.write` are among
-std's. It is declared
+`Command.wait`, `Child.wait`, `Child.kill`, `File.read(size:)` and `File.write`
+are among std's. It is declared
 twice: the DEFAULT declaration, and a `blocking` TWIN with the same signature.
 
 ```saw-fragment
@@ -13340,12 +13340,12 @@ the calling thread's own cooperative tasks while one of them is live, ready or
 parked, and block the thread only when it has none, so a thread may wait on
 what one of its own tasks sends.
 
-`Command.wait()` and `Child.wait()` from a task park the task until the child
-process exits, while the executor runs the others, so a child may wait on what
-a sibling task gives it. Unlike a join, the wait is a cancellation point: a
-cancel ends it with `Interrupted`, and the child keeps running (see [Standard
-Library Overview](#9-standard-library-overview)). A child that exited before the
-cancel still gives its exit code. In thread context the wait
+`Command.wait()`, `Child.wait()` and `Child.kill()` from a task park the task
+until the child process ends, while the executor runs the others, so a child may
+wait on what a sibling task gives it. Unlike a join, the wait is a cancellation
+point: a cancel ends it with `Interrupted`, and the child keeps running (see
+[Standard Library Overview](#9-standard-library-overview)). A child that ended
+before the cancel still gives its status. In thread context the wait
 blocks the calling thread and runs none of its tasks, so a child that waits on
 one of them never exits.
 
@@ -14696,7 +14696,9 @@ surface.
 
 `accept`, `read`, `read_into` and `connect` each have a twin taking
 `timeout: Duration`. The twin returns `Result<Timed<T>, IoError>`, where
-`Timed<T>` is `Value(value: T)` or `TimedOut`. Without a timeout the untimed
+`Timed<T>` is `Value(value: T)` or `TimedOut`. It is `std.duration`'s, which
+`std.net` re-exports, since `Child.wait(timeout:)` returns one too. Without a
+timeout the untimed
 method parks until the peer acts, which for a connection that never sends
 anything means until the peer closes.
 
@@ -18648,29 +18650,42 @@ so the module list below is also the import list: a leaf name is what
 Actually shipped today: `String`, `StringBuilder`, `Vector<T, A>`,
 `Map<K, V, A>`, `Set<T, A>`, `Arc<T>`, `Box<T, A>`, `Mutex<T>`, `Channel<T>`,
 `Thread<T>`, `TaskGroup`, `File`, `Directory`, `Path`, `Data`, `Env`,
-`Process`/`Command`/`Child`/`CommandOutput`/`CommandByteOutput` (std.process — a real argv spawn, never a shell: one
+`Process`/`Command`/`Child`/`ExitStatus`/`CommandOutput`/`CommandByteOutput` (std.process — a real argv spawn, never a shell: one
 `arg()` is one argv element and nothing in it is split, expanded or executed;
 run `/bin/sh -c` explicitly if a shell is what you want, design 122. `env(name:
 value:)` sets one environment variable in the child's environment only, under
 the same rule, on top of the environment it inherits; a name that is empty or
 holds `=`, or a NUL byte in a name, value, program or argument, is
 `InvalidArgument` when the command runs. `merge_stderr()` sends the child's
-standard error wherever its standard output goes. `wait() -> Result<Int32,
-SystemError>` runs the program to its exit and is a pair (see
-[Pairs](#pairs)): a task parks on the child's exit through the reactor, so its
+standard error wherever its standard output goes. `wait() -> Result<ExitStatus,
+SystemError>` runs the program to its end and is a pair (see
+[Pairs](#pairs)): a task parks on the child's end through the reactor, so its
 siblings run for the child's whole lifetime, and in thread context the call
-blocks the thread. A `sync` function may not call it. `spawn() -> Result<Child,
+blocks the thread. A `sync` function may not call it. An `ExitStatus` is
+`Exited(code)` or `Signaled(number)`, so a child that exits with 137 and one
+that signal 9 ended are two different answers; `success()` is exit code 0 alone,
+`code()` is `None` for a signal, and `shell_code()` is the one number a shell
+reports, 128 plus the signal's. `spawn() -> Result<Child,
 SystemError>` starts the child and returns at once, failing as `wait()` fails
-for a program that cannot be run, so several children can run at once; the
-`Child`'s `wait() -> Result<Int32, SystemError>` is a pair in the same way and
-returns the same exit code, and `Command.wait()` is a spawn and that wait. A
-`Child` is NoCopy and its fate is written: one dropped before its `wait`
-panics naming the program, and a second `wait` panics too, after a cancelled
-one as well. The drop is what reaps the child, never the `wait`, so its process
-id names no other process while the `Child` lives. `output() ->
+for a program that cannot be run, so several children can run at once, and
+`Command.wait()` is a spawn and its `Child`'s `wait()`.
+A `Child` is NoCopy. `pid()`, its waits and its signals take `&self`, so tasks
+and threads share one through an `Arc<Child>`: any number of `wait()`s, at once
+or later, get the same status, each a pair, and `wait(timeout:) ->
+Result<Timed<ExitStatus>, SystemError>` gives up after its timeout and leaves
+the child as it was. `signal(which:)` sends one of `std.signal`'s signals, and
+`kill()` sends `SIGKILL` and waits. The drop is what reaps the child, and
+nothing else does, so its process id names no other process while the `Child`
+lives, and a signal sent through it reaches that child or nobody: one that has
+ended is no failure, and its status stays what it was. A `Child`'s fate is
+written: one dropped with no finished or cancelled `wait` or `kill` panics
+naming the program, a wait that timed out not counting; `kill_on_drop()` on the
+`Command` makes the drop kill the child instead, and `detach()` consumes the
+`Child` and lets the child run on, to be reaped by a later spawn. `output() ->
 Result<CommandOutput, SystemError>` is COOPERATIVE: the stdout drain parks on the child's pipe and the
-wait parks on the child's exit, both through the reactor, so siblings run for the
-child's whole lifetime and no thread waits. A capture that is not UTF-8 is
+wait parks on the child's end, both through the reactor, so siblings run for the
+child's whole lifetime and no thread waits. Its result carries the text, the
+`status` and `exit_code`, the status's `shell_code()`. A capture that is not UTF-8 is
 `output()`'s `InvalidUtf8`; `output_bytes() -> Result<CommandByteOutput,
 SystemError>` runs and waits the same way and hands back the captured `Data`
 undecoded, for a child whose output is not text. A program named without a `/`
@@ -18689,12 +18704,14 @@ program ignores, blocks or watches: a child of a program run under `nohup` is
 ended by `SIGHUP`. A program started with `SIGCHLD` ignored has the default
 restored by its first spawn, since the system would otherwise reap its children
 before their `wait()`.
-Cancelling a task parked in a `wait()` or an `output()` ends the WAIT, on the
-pipe or on the exit, with `Interrupted`. The child keeps running, and once it
-has exited and its `Child` is gone a later spawn reaps it. After an `output()`
-its standard output is closed, so a later write of its own raises `SIGPIPE`),
+Cancelling a task parked in a `wait()` or an `output()` ends that WAIT, on the
+pipe or on the child's end, with `Interrupted`. Other waits go on, the `Child`
+can be waited for again, and the child keeps running unless its command says
+`kill_on_drop()`; once it has ended and its `Child` is gone a later spawn reaps
+it. After an `output()` its standard output is closed, so a later write of its
+own raises `SIGPIPE`),
 `std.net` (`TcpListener`/`TcpStream`), `std.console` (standard input),
-`std.duration` (`Duration`) and `std.time` (`Instant`), plus the integers' and
+`std.duration` (`Duration`, `Timed<T>`) and `std.time` (`Instant`), plus the integers' and
 `Float`'s numeric extensions and the
 `Equatable`/`Comparable`/`Hashable`/`Printable`/`Error` traits (and
 `Result`/optionals as language features). `RwLock` and I/O beyond files,
@@ -18881,8 +18898,8 @@ need one of the three [import forms](#imports).
 | `std.console` | `read_line`, `read_all` | no |
 | `std.net` | `TcpListener`, `TcpStream`, `IoError`, `Timed<T>` | no |
 | `std.signal` | `Signal`, `SignalWatch` | no |
-| `std.process` / `std.env` | `Process`, `Command`, `CommandOutput`, `Env` | no |
-| `std.duration` | `Duration` | yes |
+| `std.process` / `std.env` | `Process`, `Command`, `Child`, `ExitStatus`, `CommandOutput`, `CommandByteOutput`, `Env` | no |
+| `std.duration` | `Duration`, `Timed<T>` | `Duration` |
 | `std.time` | `Instant`, `unix_timestamp` | no |
 | `std.fixedbuf` | `FixedBuf<N>`, `FixedStringBuilder<N>` | no |
 | `std.serialize` | `Serialize`, `Deserialize`, `Encoder`, `Decoder`, the error types | `Serialize`, `Deserialize` |

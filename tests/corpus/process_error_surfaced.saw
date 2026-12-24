@@ -16,10 +16,10 @@ import std.systemerror.{SystemErrorKind}
 func main() {
     var cmd = Command(program: "this_command_does_not_exist_zzq")
     match cmd.wait() {
-        case Ok(code) -> {
-            // A real launch would print the exit code here; the not-found
+        case Ok(status) -> {
+            // A real launch would print the status here; the not-found
             // program must NOT reach this arm.
-            print("launched: true (code {code})")
+            print("launched: true ({status})")
         },
         case Err(e) -> {
             print("launched: false")

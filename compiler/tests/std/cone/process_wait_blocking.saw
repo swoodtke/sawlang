@@ -5,11 +5,11 @@
 import std.process.{Command}
 
 func child_exit() blocking -> Int32 {
-    var child = try! Command(program: "true").spawn()
-    try! child.wait()
+    let child = try! Command(program: "true").spawn()
+    (try! child.wait()).shell_code()
 }
 
 func main() blocking {
     print(child_exit())
-    print(try! Command(program: "true").wait())
+    print((try! Command(program: "true").wait()).shell_code())
 }

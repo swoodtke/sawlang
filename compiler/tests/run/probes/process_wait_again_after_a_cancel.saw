@@ -1,0 +1,67 @@
+// probe: stated
+// about: a cancelled `Child.wait` leaves its handle usable: after one, and in a task cancelled before it waits at all, the child still runs, a signal reaches it, another task's wait gives its status and so does a kill's, and the drop asks for nothing more, conformance row K315 (SL-1093)
+// speeds: -O0 -O2
+// prints: cancelled before it waits: wait "/bin/sh" failed (interrupted), and again: wait "/bin/sh" failed (interrupted)
+// prints: signalled after that: true, waited for again: exited with code 6
+// prints: cancelled and then killed: ended by signal 9 (SIGKILL)
+// The child reads its standard input, a gate this program opens only after it
+// has seen both waits end.
+import std.process.{Child, Command}
+import std.signal.{Signal}
+
+extern "C" {
+    func pipe(ends: UnsafePointer<Int32>) -> Int32
+    func dup2(from: Int32, to: Int32) -> Int32
+    func close(fd: Int32) -> Int32
+}
+
+static STANDARD_INPUT: Int32 = 0
+
+// Puts the read end of a fresh gate at standard input, and returns its write end.
+func new_gate() unsafe -> Int32 {
+    var ends: [Int32; 2] = [0; 2]
+    if pipe((&var ends) as UnsafePointer<Int32>) != 0 || dup2(ends[0], STANDARD_INPUT) < 0 {
+        panic("no gate for the child")
+    }
+    let _ = close(ends[0])
+    ends[1]
+}
+
+func gated() -> Child {
+    var c = Command(program: "/bin/sh")
+    try! c.arg("-c")
+    try! c.arg("read gate; exit 6")
+    try! c.spawn()
+}
+
+func told(child: &Child) -> String {
+    match child.wait() {
+        case Ok(status) -> "{status}",
+        case Err(e) -> "{e}"
+    }
+}
+
+func waits_twice(child: Child) -> (Child, String) {
+    let first = told(&child)
+    let second = told(&child)
+    (move child, "{first}, and again: {second}")
+}
+
+func after_two_cancelled_waits() -> (Child, String) {
+    let group = TaskGroup()
+    let task = group.spawn(waits_twice(gated()))
+    task.cancel()
+    task.join()
+}
+
+func main() unsafe {
+    let gate = new_gate()
+    let (child, said) = after_two_cancelled_waits()
+    print("cancelled before it waits: {}", said)
+    let sent = child.signal(Signal.WindowChanged).is_ok()
+    let _ = close(gate)
+    print("signalled after that: {}, waited for again: {}", sent, told(&child))
+    let _ = new_gate()
+    let (other, _) = after_two_cancelled_waits()
+    print("cancelled and then killed: {}", try! other.kill())
+}

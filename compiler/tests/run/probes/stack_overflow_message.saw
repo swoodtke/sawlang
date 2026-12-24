@@ -131,7 +131,7 @@ func main() blocking {
         var c = Command(program: "/bin/sh")
         try! c.arg("-c")
         try! c.arg("kill -SEGV $$")
-        print("child {}", try! c.wait())
+        print("child {}", (try! c.wait()).shell_code())
     }
     if name.equals("stack") {
         // The plain thread first: glibc gives a new thread the stack of one that

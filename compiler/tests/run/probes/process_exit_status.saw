@@ -1,0 +1,61 @@
+// probe: stated
+// about: a child's status tells an exit code from a signal, through `Command.wait`, `Child.wait`, `output` and `output_bytes`: how each prints, its `code`, its `shell_code`, which signals it names on each host, and that two are equal only as the same case with the same number, conformance row K332 (SL-1093)
+// speeds: -O0 -O2
+// prints: exited with code 0: success true, code 0, shell 0
+// prints: exited with code 3: success false, code 3, shell 3
+// prints: exited with code 137: success false, code 137, shell 137
+// prints: ended by signal 9 (SIGKILL): success false, code none, shell 137
+// prints: ended by signal 15 (SIGTERM): success false, code none, shell 143
+// prints: this host's number for it: (SIGUSR1)
+// prints: this host's number for it: (SIGBUS)
+// prints: ended by signal 11 (SIGSEGV)
+// prints: ended by signal 64
+// prints: 137 by its code is 137 by a signal: false
+// prints: two of one code are equal: true
+// prints: output: said, exited with code 4, exit_code 4, success false
+// prints: output_bytes: 4 bytes, ended by signal 9 (SIGKILL), exit_code 137, success false
+import std.process.{Command, ExitStatus}
+
+// SIGUSR1's number on macOS, whose SIGBUS is 10 where Linux's is 7.
+static DARWIN_USER1: Int32 = 30
+static DARWIN_BUS_ERROR: Int32 = 10
+static LINUX_BUS_ERROR: Int32 = 7
+
+func shell(script: String) -> Command {
+    var c = Command(program: "/bin/sh")
+    try! c.arg("-c")
+    try! c.arg(script)
+    move c
+}
+
+func show(script: String) {
+    let status = try! shell(script).wait()
+    let code = if let code = status.code() { "{code}" } else { "none" }
+    print("{status}: success {status.success()}, code {code}, shell {status.shell_code()}")
+}
+
+func name_of(status: ExitStatus) -> String {
+    let text = "{status}"
+    text.substring(text.index_of("(") ?? 0, text.len())
+}
+
+func main() {
+    show("exit 0")
+    show("exit 3")
+    show("exit 137")
+    show("kill -KILL $$")
+    show("kill -TERM $$")
+    let user1 = try! (try! shell("kill -USR1 $$").spawn()).wait()
+    print("this host's number for it: {}", name_of(user1))
+    let bus = if user1 == ExitStatus.Signaled(number: DARWIN_USER1) { DARWIN_BUS_ERROR } else { LINUX_BUS_ERROR }
+    print("this host's number for it: {}", name_of(ExitStatus.Signaled(number: bus)))
+    print(ExitStatus.Signaled(number: 11))
+    print(ExitStatus.Signaled(number: 64))
+    let coded = try! shell("exit 137").wait()
+    print("137 by its code is 137 by a signal: {}", coded == (try! shell("kill -KILL $$").wait()))
+    print("two of one code are equal: {}", coded == ExitStatus.Exited(code: 137))
+    let text = try! shell("echo said; exit 4").output()
+    print("output: {text.stdout.trim()}, {text.status}, exit_code {text.exit_code}, success {text.success()}")
+    let bytes = try! shell("printf 'four'; kill -KILL $$").output_bytes()
+    print("output_bytes: {bytes.stdout.len()} bytes, {bytes.status}, exit_code {bytes.exit_code}, success {bytes.success()}")
+}

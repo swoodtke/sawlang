@@ -16,9 +16,13 @@
 //! ```
 //!
 //! A failure is an `IoError`: the operation, a portable `IoErrorKind`, and
-//! the platform's own code.
+//! the platform's own code. A timed operation returns a `Timed<T>`, which is
+//! `std.duration`'s and can be imported from here too. Its `TimedOut` is not an
+//! `IoError`, since `IoErrorKind.TimedOut` already means the platform's own
+//! timeout.
 
 import std.data.{Data}
+public import std.duration.{Timed}
 import std.systemerror.{append_subject, system_error_kind}
 import std.task.{IoWaitOutcome, io_wait, yield_now}
 
@@ -547,37 +551,6 @@ func resolve_first(host: String) unsafe -> Result<Int, IoError> {
 // failure on the worker's thread, not this one.
 func resolve_error(host: String, kind: IoErrorKind) -> IoError {
     IoError.of(syscall: "resolve", subject: host, kind: kind)
-}
-
-/// The outcome of a network operation given a deadline.
-///
-/// A timed read ends three ways, which are three different facts: bytes
-/// arrived, the peer closed, or the deadline ran out first. A failure is the
-/// fourth, and stays an `Err`. The deadline is not an `IoError`, since
-/// `IoErrorKind.TimedOut` already means the platform's own timeout.
-///
-/// ```saw-fragment
-/// import std.net.{TcpStream, Timed}
-///
-/// func serve(stream: TcpStream) -> Int {
-///     var total = 0
-///     while true {
-///         match try! stream.read(timeout: Duration.secs(30)) {
-///             case Value(chunk) -> {
-///                 if chunk.len() == 0 { break }   // the peer closed
-///                 total = total + chunk.len()
-///             },
-///             case TimedOut -> { break }          // idle too long
-///         }
-///     }
-///     total
-/// }
-/// ```
-public enum Timed<T> {
-    /// The operation finished before the deadline, carrying its result.
-    case Value(value: T),
-    /// The deadline passed first. Nothing was read, accepted or connected.
-    case TimedOut
 }
 
 /// A listening TCP socket, which owns its descriptor.

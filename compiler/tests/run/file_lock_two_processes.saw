@@ -105,7 +105,7 @@ func scenario(how: String) {
         touch("{tag}.done")
         let _ = try! child.wait()
     } else {
-        let code = try! child.wait()
+        let code = (try! child.wait()).shell_code()
         if not try_take(lock_path) {
             print("{how}: STILL BUSY AFTER THE HOLDER ENDED")
         } else if how == "kill" {

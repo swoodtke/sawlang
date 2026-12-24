@@ -250,8 +250,9 @@ extension SystemError {
     //     Path.canonical
     //     Command.captured
     //     std.process.process_spawn_failure
-    //     std.process.process_outcome
     //     std.process.process_drained
+    //     Child.send
+    //     Child.settled_by
     //     Thread.__saw_started
     //     std.panic.print_failure
     //     std.taskgroup.dump_tasks

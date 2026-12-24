@@ -9,10 +9,11 @@ Files, directories, environment, processes, sockets, signals, `std.console` and
 | Module | Names |
 |---|---|
 | `std.file`, `std.directory`, `std.path` | `File`, `FileMetadata`, `FileKind`, `Directory`, `Path` |
-| `std.env`, `std.process` | `Env`, `Command`, `Process` |
+| `std.env`, `std.process` | `Env`, `Command`, `Child`, `ExitStatus`, `Process` |
 | `std.console` | `read_line`, `read_all` |
 | `std.systemerror` | `SystemError`, `SystemErrorKind`: what the modules above fail with |
-| `std.net` | `TcpListener`, `TcpStream`, `Timed`, `IoError`, `IoErrorKind` |
+| `std.net` | `TcpListener`, `TcpStream`, `IoError`, `IoErrorKind` |
+| `std.duration` | `Timed`, what a call with a `timeout:` returns; `std.net` gives it too |
 | `std.signal`, `std.time` | `Signal`, `SignalWatch`; `Instant`, `unix_timestamp` |
 | `std.data` | `Data`, and `"text".to_data()` |
 | `std.json`, `std.cbor`, `std.serialize` | encoders, decoders, `JsonValue`; the traits and errors behind them |
@@ -125,15 +126,44 @@ func main() {
 }
 ```
 
-- `wait()` returns the exit code (128 plus the signal for a killed child). It
-  parks a task, so the child may depend on what a sibling does, and blocks in
-  thread context. A `sync` function can't call it.
-  `output()` captures standard output as text, and `output_bytes()` as `Data`;
-  neither works in thread context. `spawn()` returns a `Child` with the same `wait()`, and
-  panics if it is dropped before that. The drop is what reaps the child, so one
-  kept after its wait stays a zombie: drop each.
+- `wait()` returns an `ExitStatus`, `Exited(code)` or `Signaled(number)`. Ask
+  `status.success()`, or `status.code() == 3`; `shell_code()` is the one number a
+  shell gives, 128 plus the signal. It parks a task, so the child may depend on
+  what a sibling does, and blocks in thread context. A `sync` function can't call
+  it. `output()` captures standard output as text, and `output_bytes()` as `Data`,
+  with `status` beside them; neither works in thread context.
+- `spawn()` returns a `Child`, to wait for and to stop:
+
+```saw
+import std.process.{Command, ExitStatus}
+import std.systemerror.{SystemError}
+
+func run(program: String, limit: Duration) -> Result<ExitStatus, SystemError> {
+    var command = Command(program: program)
+    try! command.arg("5")
+    command.kill_on_drop()                    // so an early return leaves nothing
+    let child = try command.spawn()
+    match try child.wait(timeout: limit) {
+        case Value(status) -> status,
+        case TimedOut -> try child.kill()
+    }
+}
+
+func main() {
+    let status = try! run("sleep", Duration.ms(20))
+    print("{status}, {status.success()}")     // prints: ended by signal 9 (SIGKILL), false
+}
+```
+
+- A `Child`'s waits, `signal(Signal.Terminate)`, `kill()` and `pid()` take
+  `&self`, so share one as an `Arc<Child>`: every wait gets the same status, and a
+  signal reaches that child or nobody, ended or not.
+- A dropped `Child` panics unless a wait or a kill finished or was cancelled; one
+  that timed out does not count. `kill_on_drop()` on the command kills it instead,
+  and `(move child).detach()` lets it run on. The drop is what reaps the child, so
+  one kept after its wait stays a zombie: drop each.
 - Cancelling a task ends its wait with an error of kind `Interrupted`. The child
-  runs on, and its `Child` counts as waited for: a second `wait()` panics.
+  runs on, and can be waited for again.
 - `env(name, value)` sets a variable for the child only. `merge_stderr()` sends
   its errors where its output goes. A program that can't start is an `Err`, not
   code 127.

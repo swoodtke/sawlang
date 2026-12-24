@@ -162,7 +162,7 @@ public func clone_tag(url: String, tag: String, dir: String) -> Bool {
     try! cmd.arg(url)
     try! cmd.arg(dir)
     match cmd.wait() {
-        case Ok(code) -> code == (0 as Int32),
+        case Ok(status) -> status.success(),
         case Err(_) -> false
     }
 }
@@ -176,7 +176,7 @@ public func checkout_rev(url: String, rev: String, dir: String) -> Bool {
     try! clone.arg(url)
     try! clone.arg(dir)
     let clone_ok = match clone.wait() {
-        case Ok(code) -> code == (0 as Int32),
+        case Ok(status) -> status.success(),
         case Err(_) -> false
     }
     if not clone_ok {
@@ -189,7 +189,7 @@ public func checkout_rev(url: String, rev: String, dir: String) -> Bool {
     try! co.arg("--quiet")
     try! co.arg(rev)
     match co.wait() {
-        case Ok(code) -> code == (0 as Int32),
+        case Ok(status) -> status.success(),
         case Err(_) -> false
     }
 }

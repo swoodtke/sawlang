@@ -1,0 +1,208 @@
+// probe: stated
+// about: children signalled, waited for, killed, cancelled, detached and dropped at random by four tasks on one thread, by four on a pool of four and by four threads: each child is reaped exactly once, everyone who learns how one ended is told the same, and no signal and no question goes to a process that is not a child, conformance rows K331 and K332 (SL-1093)
+// speeds: -O0 -O2
+// c helper: process_reaps_counted.c
+// prints: tasks on one thread: every child reaped once: true, told apart: 0, failed: 0
+// prints: tasks on four threads: every child reaped once: true, told apart: 0, failed: 0
+// prints: threads: every child reaped once: true, told apart: 0, failed: 0
+// prints: some were told an end, some timed out and some were cancelled: true true true
+// prints: signals sent to a process that was not a child: 0
+// prints: asked after a process that was not a child: 0
+// The choices follow a fixed seed; their order across threads does not. A child
+// either exits by itself at once or sleeps until a signal ends it, and only the
+// first kind is waited for with no time limit. Whoever holds the last handle
+// drops the child: half the commands say `kill_on_drop`, and for the others the
+// program kills or waits at the end.
+import std.process.{Child, Command, ExitStatus}
+import std.signal.{Signal}
+import std.systemerror.{SystemError, SystemErrorKind}
+import std.thread.{Thread}
+
+extern "C" {
+    func probe_reaps() safe -> Int
+    func probe_strangers() safe -> Int
+    func probe_stray_signals() safe -> Int
+    func probe_has_child() safe -> Int
+}
+
+static ROUNDS: Int = 60
+static HANDS: Int = 4
+static STEPS: Int = 24
+static LONGEST_WAIT_US: UInt64 = 400
+// A linear congruential generator over 64 bits, read from its top bits.
+static MULTIPLIER: UInt64 = 6_364_136_223_846_793_005
+static INCREMENT: UInt64 = 1_442_695_040_888_963_407
+static TOP_SHIFT: UInt64 = 33
+
+static TOLD_APART: Atomic<Int> = Atomic(0)
+static FAILED: Atomic<Int> = Atomic(0)
+static ENDS: Atomic<Int> = Atomic(0)
+static TIMEOUTS: Atomic<Int> = Atomic(0)
+static CANCELS: Atomic<Int> = Atomic(0)
+static LAUNCHES: Atomic<Int> = Atomic(0)
+
+struct Dice { state: UInt64 }
+
+extension Dice {
+    func roll(&var self, below: UInt64) -> UInt64 {
+        self.state = self.state &* MULTIPLIER &+ INCREMENT
+        (self.state >> TOP_SHIFT) % below
+    }
+}
+
+enum Hands { case OneThread, case Pool, case Threads }
+
+// What one hand has learned of a child: how it ended, once it knows.
+struct Told { status: ExitStatus? }
+
+extension Told {
+    func learn(&var self, answer: Result<ExitStatus, SystemError>) {
+        match answer {
+            case Ok(status) -> {
+                let _ = ENDS.fetch_add(1)
+                if let known = self.status {
+                    if known != status { let _ = TOLD_APART.fetch_add(1) }
+                }
+                self.status = status
+            },
+            case Err(e) if e.kind() == SystemErrorKind.Interrupted -> { let _ = CANCELS.fetch_add(1) },
+            case Err(e) -> {
+                print_error("{e}")
+                let _ = FAILED.fetch_add(1)
+            }
+        }
+    }
+
+    func learn_in_time(&var self, child: &Child, timeout: Duration) {
+        match child.wait(timeout: timeout) {
+            case Ok(Value(status)) -> self.learn(status),
+            case Ok(TimedOut) -> {
+                let _ = TIMEOUTS.fetch_add(1)
+                if self.status.is_some() { let _ = TOLD_APART.fetch_add(1) }
+            },
+            case Err(e) -> self.learn(e)
+        }
+    }
+}
+
+func acts(child: Arc<Child>, seed: UInt64, ends_itself: Bool) -> ExitStatus? {
+    var dice = Dice(state: seed)
+    var told = Told(status: None)
+    let pid = child.value().pid()
+    for _ in 0..STEPS {
+        match dice.roll(12) {
+            case 0..=3 -> send(&child.value(), Signal.WindowChanged),
+            case 4 -> { if dice.roll(6) == 0 { send(&child.value(), Signal.Terminate) } },
+            case 5..=7 -> told.learn_in_time(&child.value(), Duration.us(dice.roll(LONGEST_WAIT_US))),
+            case 8 -> told.learn_in_time(&child.value(), Duration.ns(0)),
+            case 9 -> { if child.value().pid() != pid { let _ = FAILED.fetch_add(1) } },
+            case 10 -> { if dice.roll(8) == 0 { told.learn(child.value().kill()) } },
+            case _ -> { if ends_itself { told.learn(child.value().wait()) } }
+        }
+    }
+    told.status
+}
+
+func send(child: &Child, which: Signal) {
+    if child.signal(which).is_err() { let _ = FAILED.fetch_add(1) }
+}
+
+func launched(command: &Command) -> Child {
+    let _ = LAUNCHES.fetch_add(1)
+    try! command.spawn()
+}
+
+func quick(code: UInt64) -> Command {
+    var c = Command(program: "/bin/sh")
+    try! c.arg("-c")
+    try! c.arg("exit {code}")
+    move c
+}
+
+func sleeper() -> Command {
+    var c = Command(program: "sleep")
+    try! c.arg("1000")
+    move c
+}
+
+// Every hand's answer, with some of the tasks cancelled on the way.
+func answers(hands: Hands, child: Arc<Child>, dice: &var Dice, ends_itself: Bool) -> Vector<ExitStatus?> {
+    var told = Vector<ExitStatus?>()
+    match hands {
+        case Threads -> {
+            var threads = Vector<Thread<ExitStatus?>>()
+            for _ in 0..HANDS {
+                let seed = dice.roll(UInt64.max)
+                try! threads.push(try! Thread.spawn { [child, seed, ends_itself] in acts(child, seed, ends_itself) })
+            }
+            let _ = move child
+            while var thread = threads.pop() { try! told.push(thread.join()) }
+        },
+        case _ -> {
+            let group = if hands == Hands.Pool { try! TaskGroup(threads: HANDS) } else { TaskGroup() }
+            var tasks = Vector<Task<ExitStatus?>>()
+            for _ in 0..HANDS { try! tasks.push(group.spawn(acts(child, dice.roll(UInt64.max), ends_itself))) }
+            let _ = move child
+            if dice.roll(2) == 0 { sleep(Duration.us(dice.roll(LONGEST_WAIT_US))) }
+            for i in 0..tasks.len() { if dice.roll(3) == 0 { tasks[i].cancel() } }
+            while let task = tasks.pop() { try! told.push(task.join()) }
+        }
+    }
+    move told
+}
+
+func agreed(told: &Vector<ExitStatus?>, last: ExitStatus?) {
+    var known = last
+    for one in told {
+        if let status = one {
+            if let before = known { if before != status { let _ = TOLD_APART.fetch_add(1) } }
+            known = status
+        }
+    }
+}
+
+func round(hands: Hands, dice: &var Dice) {
+    let ends_itself = dice.roll(2) == 0
+    let kills = dice.roll(2) == 0
+    var command = if ends_itself { quick(dice.roll(100)) } else { sleeper() }
+    if kills { command.kill_on_drop() }
+    if ends_itself && dice.roll(4) == 0 { launched(&command).detach() }
+    let shared = try! Arc(value: launched(&command))
+    if kills {
+        // The last hand to finish drops it, and may be the first to learn nothing.
+        agreed(&answers(hands, move shared, &var dice, ends_itself), None)
+        return
+    }
+    let told = answers(hands, shared, &var dice, ends_itself)
+    let last = if ends_itself { try! shared.value().wait() } else { try! shared.value().kill() }
+    agreed(&told, last)
+}
+
+func rounds(what: String, hands: Hands, seed: UInt64) {
+    var dice = Dice(state: seed)
+    let reaps = probe_reaps()
+    TOLD_APART.store(0)
+    FAILED.store(0)
+    let launches = LAUNCHES.load()
+    for _ in 0..ROUNDS { round(hands, &var dice) }
+    // What was detached or killed by its drop ends by itself, and a launch reaps
+    // it.
+    while probe_has_child() != 0 {
+        let last = launched(&Command(program: "true"))
+        let _ = try! last.wait()
+        let _ = move last
+        sleep(Duration.ms(1))
+    }
+    let each = probe_reaps() - reaps == LAUNCHES.load() - launches
+    print("{what}: every child reaped once: {each}, told apart: {TOLD_APART.load()}, failed: {FAILED.load()}")
+}
+
+func main() {
+    rounds("tasks on one thread", Hands.OneThread, 11)
+    rounds("tasks on four threads", Hands.Pool, 22)
+    rounds("threads", Hands.Threads, 33)
+    print("some were told an end, some timed out and some were cancelled: {} {} {}",
+          ENDS.load() > 0, TIMEOUTS.load() > 0, CANCELS.load() > 0)
+    print("signals sent to a process that was not a child: {}", probe_stray_signals())
+    print("asked after a process that was not a child: {}", probe_strangers())
+}

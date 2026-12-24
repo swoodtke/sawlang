@@ -40,7 +40,7 @@ func shell(script: String) {
     var c = Command(program: "/bin/sh")
     try! c.arg("-c")
     try! c.arg(script)
-    assert(try! c.wait() == 0, "the shell step failed")
+    assert((try! c.wait()).success(), "the shell step failed")
 }
 
 func there(name: String) -> Bool {

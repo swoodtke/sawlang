@@ -1552,7 +1552,7 @@ extension Builder {
             n = n + 1
         }
         match cmd.wait() {
-            case Ok(code) -> code as Int,
+            case Ok(status) -> status.shell_code() as Int,
             case Err(e) -> BuildError(msg: "could not launch compiler: {e}")
         }
     }
@@ -1627,9 +1627,9 @@ extension Builder {
         // (DF-140e) — the arms unify to the error type and the auto-wrap into
         // `Err` is dropped, so the function returns a raw BuildError.
         match cmd.wait() {
-            case Ok(code) -> {
-                if code != (0 as Int32) {
-                    return BuildError(msg: "{what} failed", code: code)
+            case Ok(status) -> {
+                if not status.success() {
+                    return BuildError(msg: "{what} failed", code: status.shell_code())
                 }
             },
             case Err(e) -> {
@@ -2180,18 +2180,18 @@ extension Builder {
             n = n + 1
         }
 
-        let exit_code = match cmd.wait() {
-            case Ok(code) -> code,
+        let status = match cmd.wait() {
+            case Ok(status) -> status,
             case Err(e) -> {
                 return BuildError(msg: "could not launch compiler: {e}")
             }
         }
-        if exit_code == (0 as Int32) {
+        if status.success() {
             record_build_stamp(self.layout.stamp(), &hash)
             print("    Finished {output_path}")
             0
         } else {
-            BuildError(msg: "sawc failed", code: exit_code)
+            BuildError(msg: "sawc failed", code: status.shell_code())
         }
     }
 
@@ -2306,7 +2306,7 @@ extension Builder {
             i = i + 1
         }
         match cmd.wait() {
-            case Ok(code) -> code as Int,
+            case Ok(status) -> status.shell_code() as Int,
             case Err(e) -> BuildError(msg: "could not launch `{binary_name}`: {e}")
         }
     }

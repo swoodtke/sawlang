@@ -47,7 +47,7 @@ func shell(script: String) {
     try! c.arg("-c")
     try! c.arg(script)
     try! c.env("TZ", "UTC")
-    assert(try! c.wait() == 0, "the shell step failed")
+    assert((try! c.wait()).success(), "the shell step failed")
 }
 
 func write(name: String, text: String) {

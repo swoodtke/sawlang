@@ -705,8 +705,12 @@ modules do.
 - **std.signal**: OS signals as suspending events. `SignalWatch.watch(which:)`
   takes a `Signal` case such as `.Terminate` and returns a `Result` holding a
   watch whose `next()` suspends until the signal arrives.
-- **std.process**, **std.time**: child processes and `Process.exit(code:)`, and
-  `Instant` and `unix_timestamp`.
+- **std.process**: child processes. `Command` runs a program to its end and
+  returns an `ExitStatus`, which tells an exit code from a signal. `spawn()`
+  returns a `Child`, which tasks and threads can share: wait for it, with a
+  timeout or without, `signal` it, `kill` it or `detach` it. A signal reaches
+  that child or nobody. `Process.exit(code:)` ends the program.
+- **std.time**: `Instant` and `unix_timestamp`.
 - **std.json**, **std.cbor**, **std.serialize**: `JsonValue` with `parse` and
   `to_json_string`, deterministic CBOR (RFC 8949), and the `Serialize` /
   `Deserialize` seam with `@synthesize` derivation.

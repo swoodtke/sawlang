@@ -7,6 +7,8 @@
 //! `Duration` is in the prelude and needs no import, because `sleep` is in the
 //! prelude and this is the only type it takes. Nothing here allocates and
 //! nothing here touches the OS.
+//!
+//! `Timed` is what an operation given a deadline returns. It needs an import.
 
 // The seed's prelude list lacks the two, so they are imported until the next
 // seed bump (SL-1372).
@@ -161,4 +163,36 @@ extension Duration: Printable {
         try! into.append(ns as Int)
         try! into.append("ns")
     }
+}
+
+/// The outcome of an operation given a deadline.
+///
+/// `TimedOut` is an answer and not a failure: a timed operation returns
+/// `Result<Timed<T>, E>`, so its value, its deadline and its failure stay three
+/// different facts.
+///
+/// ```saw-fragment
+/// import std.duration.{Timed}
+/// import std.net.{TcpStream}
+///
+/// func serve(stream: TcpStream) -> Int {
+///     var total = 0
+///     while {
+///         match try! stream.read(timeout: Duration.secs(30)) {
+///             case Value(chunk) -> {
+///                 if chunk.is_empty() { break }   // the peer closed
+///                 total += chunk.len()
+///             },
+///             case TimedOut -> { break }          // idle too long
+///         }
+///     }
+///     total
+/// }
+/// ```
+public enum Timed<T> {
+    /// The operation finished before the deadline, carrying its result.
+    case Value(value: T),
+    /// The deadline passed first, and the operation did nothing: nothing was
+    /// read, accepted, connected or waited for to its end.
+    case TimedOut
 }

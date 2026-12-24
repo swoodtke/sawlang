@@ -58,7 +58,7 @@ func link(path: String, target: String) {
     try! ln.arg("-s")
     try! ln.arg(target)
     try! ln.arg(at.as_string())
-    assert(try! ln.wait() == 0, "ln -s {target} {path}")
+    assert((try! ln.wait()).success(), "ln -s {target} {path}")
 }
 
 // 1024 entries, each the parity of its index's bits, plus `flip`, modulo 2.

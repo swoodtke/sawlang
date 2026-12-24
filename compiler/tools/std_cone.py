@@ -57,10 +57,10 @@ def _line_under(lines, i):
 # each reached type's `deinit` and `copy` and each reached requirement's
 # implementations. The panic sink is always in it, since any body may panic.
 #
-# A pair's two declarations share a name, which other overloads may have too, so
-# each is a node of its own (`DEFAULT`, `TWIN`) and the others are a third
-# (`OTHERS`). A call names its declaration's parameters, so it reaches the
-# pair or the others. It does not reach the parking default when it can only run
+# A pair's two declarations share a name, which other overloads may have too, a
+# second pair among them, so each is a node of its own (`DEFAULT` or `TWIN`, and
+# its parameters' labels) and the unpaired others are one more (`OTHERS`). A call
+# names its declaration's parameters, so it reaches that pair or the others. It does not reach the parking default when it can only run
 # in thread context: its body never suspends and is marked `(blocks-thread)`, and
 # it is in no closure, whose body the mark does not cover. Every other route
 # reaches all three, so a cone may list too much and never too little.
@@ -69,7 +69,14 @@ _NEW_DECL = re.compile(r"^    \((\w[\w-]*) ([^ ]+) (\d+:\d+)")
 _NEW_SIGNATURE = re.compile(r"\(signature.*?(?= \(summary |$)")
 _NEW_BLOCKING = re.compile(r"(\(effects(?: \w+(?:\(\w+\))?)*) blocking\b")
 DEFAULT, TWIN, OTHERS = " default", " blocking", " others"
-_ROLE = re.compile("(?:%s)$" % "|".join((DEFAULT, TWIN, OTHERS)))
+_ROLE = re.compile(r"(?:%s)(?:\(\S*\))?$" % "|".join((DEFAULT, TWIN, OTHERS)))
+
+
+def _node(row):
+    """What the node of the declaration `row`, one of a name that has a pair,
+    adds to the name."""
+    role, labels = row[3], row[4]
+    return role if role == OTHERS else "%s(%s)" % (role, ",".join(labels))
 _NEW_CLOSURE = re.compile(r"^\s*\((\d+):(\d+)-(\d+):(\d+) Closure ")
 _NEW_RANGE = re.compile(r"^\s*\((\d+):(\d+)-")
 _NEW_BODY = re.compile(r"^    \(([^ ]+) (\d+:\d+)$")
@@ -212,7 +219,7 @@ def new_std_cone(entry, std_root="std", extra=()):
             if m:
                 current = "%s.%s" % (module, m.group(1))
                 if any(row[3] == TWIN for row in rows.get(current, ())):
-                    current += next((row[3] for row in rows[current] if row[0] == m.group(2)), OTHERS)
+                    current += next((_node(row) for row in rows[current] if row[0] == m.group(2)), OTHERS)
                 # Overloads share an identity, so their bodies are one.
                 bodies.setdefault(current, [])
                 body_module[current] = module
@@ -231,8 +238,9 @@ def new_std_cone(entry, std_root="std", extra=()):
     for identity, found in rows.items():
         decls[identity] = found[-1][1]
         paired = any(row[3] == TWIN for row in found)
-        for _, kind, in_thread, role, _ in found:
-            node = identity + role if paired else identity
+        for row in found:
+            kind, in_thread = row[1], row[2]
+            node = identity + _node(row) if paired else identity
             decls[node] = kind
             thread_only[node] = thread_only.get(node, True) and in_thread
             if paired:
@@ -275,8 +283,8 @@ def new_std_cone(entry, std_root="std", extra=()):
                     work.append(found)
                     continue
                 labels = _labels(line, call.end() + 1, True) if call.group(2) else None
-                named = {found + row[3] for row in rows[found] if row[4] == labels} or parts[found]
-                work += named - ({found + DEFAULT} if in_thread else set())
+                named = {found + _node(row) for row in rows[found] if row[4] == labels} or parts[found]
+                work += {n for n in named if not (in_thread and n.startswith(found + DEFAULT))}
             start = _NEW_LINE_START.match(line)
             if start:
                 for role in positions.get((body_module[d], start.group(1)), ()):

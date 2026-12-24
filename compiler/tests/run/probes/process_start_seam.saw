@@ -1,5 +1,5 @@
 // probe: stated
-// about: `__saw_rt_proc_start` puts each part of its record in place, the directory, the environment's changes, the standard streams, passed descriptors at their numbers and nothing else, a group or a session, and names what it could not do, conformance row K330; and a child's end is read any number of times before the reap that frees its pid (SL-1093)
+// about: `__saw_rt_proc_start` puts each part of its record in place, the directory, the environment's changes, the standard streams, passed descriptors at their numbers and nothing else, a group or a session, and names what it could not do, conformance row K330; a child's end is read any number of times before the reap that frees its pid; and `__saw_rt_proc_signal` signals a child by a portable tag, answers 0 for one that has ended, and refuses a tag or a group it does not know (SL-1093)
 // speeds: -O0 -O2
 // c helper: process_start_seam.c
 // prints: environment: added, removed, kept
@@ -30,6 +30,9 @@
 // prints: its pid is free: true
 // prints: ended by SIGKILL: 265
 // prints: no process: -14 -14
+// prints: signalled with SIGUSR1's tag, then SIGKILL's: 0 0, ended by SIGKILL: 265
+// prints: signalled after its end: 0, its status as before: 265
+// prints: a tag nobody defines, a group: -14 -14
 // prints: with standard input closed, a pipe's ends are above the streams: true
 // The seams are called as std calls them (runtime/ABI.md, "Process spawn").
 // The child that lists its descriptors is this program again, run with
@@ -56,6 +59,7 @@ extern "C" {
     func __saw_rt_proc_start(request: UnsafePointer<Request>) -> Int
     func __saw_rt_proc_exit_status(pid: Int) -> Int
     func __saw_rt_proc_reap(pid: Int) -> Int
+    func __saw_rt_proc_signal(pid: Int, group: Int, signal: Int) -> Int
     func __saw_rt_pipe_open(ends_out: UnsafePointer<Int>, ours: Int) -> Int
     func __saw_rt_sleep_ns(ns: UInt64) safe
     func close(fd: Int32) -> Int32
@@ -80,6 +84,9 @@ static CLEAR_ENVIRONMENT: Int = 1
 static LEADS_GROUP: Int = 2
 static LEADS_SESSION: Int = 4
 static WOULD_BLOCK: Int = -1
+// Portable signal tags (runtime/ABI.md).
+static USER1_TAG: Int = 5
+static KILL_TAG: Int = 8
 static TICK_NANOS: UInt64 = 1_000_000
 static F_GETFD: Int32 = 1
 static LETTER_A: UInt8 = 97
@@ -327,6 +334,33 @@ func ends() unsafe {
     print("no process: {} {}", __saw_rt_proc_exit_status(0), __saw_rt_proc_reap(-1))
 }
 
+// A child that ignores SIGUSR1 and reads for ever, which only SIGKILL ends. It
+// says that it does on standard output, a pipe of this program's.
+func signals() unsafe {
+    let (said, says) = pipe_ends(0)
+    let (theirs, ours) = pipe_ends(1)
+    var gated = Setup()
+    gated.input = theirs
+    gated.output = says
+    let pid = start("/bin/sh", ["-c", "trap '' USR1; echo ready; exec >&-; read gate"], &gated)
+    let _ = close(theirs as Int32)
+    let _ = close(says as Int32)
+    if pid < 0 {
+        panic("the child did not start: {}", pid)
+    }
+    let _ = collected(said)
+    let first = __saw_rt_proc_signal(pid, 0, USER1_TAG)
+    let second = __saw_rt_proc_signal(pid, 0, KILL_TAG)
+    print("signalled with SIGUSR1's tag, then SIGKILL's: {} {}, ended by SIGKILL: {}", first, second, unreaped(pid))
+    print("signalled after its end: {}, its status as before: {}", __saw_rt_proc_signal(pid, 0, KILL_TAG),
+          __saw_rt_proc_exit_status(pid))
+    print("a tag nobody defines, a group: {} {}", __saw_rt_proc_signal(pid, 0, 99),
+          __saw_rt_proc_signal(pid, 1, KILL_TAG))
+    let _ = ended(pid)
+    let _ = close(said as Int32)
+    let _ = close(ours as Int32)
+}
+
 func main() unsafe {
     let program = try! Env.executable_path()
     if child_mode(program) {
@@ -370,6 +404,7 @@ func main() unsafe {
     print("neither: {}", lead_said(program, 0).starts_with("true"))
     refusals()
     ends()
+    signals()
     let _ = close(0)
     let (low, high) = pipe_ends(0)
     print("with standard input closed, a pipe's ends are above the streams: {}", low > 2 && high > 2)

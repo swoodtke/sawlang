@@ -72,12 +72,13 @@ static NO_TIMEOUT: UInt64 = 0
 // The readiness a signal park waits for, as `io_wait` numbers it.
 static READ_READY: Int = 0
 
-/// A signal this process can watch.
+/// A signal this process can watch, or send to a child with
+/// `std.process`'s `Child.signal`.
 ///
 /// Curated rather than exhaustive: every case is one a program has a reason to
 /// handle. `SIGKILL` and `SIGSTOP` are absent because the OS does not let any
 /// process intercept them, so there is no refusal to report: there is no way
-/// to spell the request.
+/// to spell the request. `Child.kill` sends a child `SIGKILL`.
 public enum Signal {
     /// `SIGTERM`, a polite request to shut down. What service managers send.
     case Terminate,
@@ -98,7 +99,7 @@ public enum Signal {
 
 // The portable tag the host maps. It sits beside the enum so the two orders
 // cannot drift apart, and matches the table in runtime/ABI.md.
-func signal_tag(which: Signal) -> Int {
+public(package) func signal_tag(which: Signal) -> Int {
     match which {
         case Terminate -> 1,
         case Interrupt -> 2,
@@ -121,6 +122,62 @@ func signal_name(which: Signal) -> String {
         case User2 -> "SIGUSR2",
         case WindowChanged -> "SIGWINCH"
     }
+}
+
+// The signals a process is likely to be ended by whose number every host shares.
+// The runtime knows the others' numbers.
+enum CommonSignal: UInt8 {
+    case Hangup = 1,
+    case Interrupt = 2,
+    case Quit = 3,
+    case IllegalInstruction = 4,
+    case Trap = 5,
+    case Abort = 6,
+    case FloatingPoint = 8,
+    case Kill = 9,
+    case SegmentationFault = 11,
+    case BrokenPipe = 13,
+    case Alarm = 14,
+    case Terminate = 15,
+    case ProcessorTime = 24,
+    case FileSize = 25
+}
+
+// The runtime's tag of SIGBUS, which is no case of `Signal` (runtime/ABI.md).
+static BUS_ERROR_TAG: Int = 9
+
+// The POSIX name of the signal this host gives `number`, or `None` for one with
+// no name here.
+public(package) func platform_signal_name(number: Int) -> String? {
+    guard let byte = UInt8.from(number) else { return None }
+    if let common = CommonSignal.from(raw: byte) {
+        return match common {
+            case Hangup -> "SIGHUP",
+            case Interrupt -> "SIGINT",
+            case Quit -> "SIGQUIT",
+            case IllegalInstruction -> "SIGILL",
+            case Trap -> "SIGTRAP",
+            case Abort -> "SIGABRT",
+            case FloatingPoint -> "SIGFPE",
+            case Kill -> "SIGKILL",
+            case SegmentationFault -> "SIGSEGV",
+            case BrokenPipe -> "SIGPIPE",
+            case Alarm -> "SIGALRM",
+            case Terminate -> "SIGTERM",
+            case ProcessorTime -> "SIGXCPU",
+            case FileSize -> "SIGXFSZ"
+        }
+    }
+    if __saw_signal_number(BUS_ERROR_TAG) == number { return "SIGBUS" }
+    let hosts: [Signal; 3] = [Signal.User1, Signal.User2, Signal.WindowChanged]
+    var i = 0
+    while i < hosts.len() {
+        if __saw_signal_number(signal_tag(hosts[i])) == number {
+            return signal_name(hosts[i])
+        }
+        i = i + 1
+    }
+    None
 }
 
 // The error for a refusal `__saw_signal_watch` or `__saw_signal_number` gave

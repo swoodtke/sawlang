@@ -36,7 +36,11 @@ extern "C" {
     func __saw_rt_lock_release(state: UnsafePointer<Int>)
     func close(fd: Int32) -> Int32
     func waitpid(pid: Int32, status: UnsafePointer<Int32>, options: Int32) -> Int32
+    func kill(pid: Int32, signal: Int32) -> Int32
     func __saw_rt_last_syserror() safe -> Int
+    func __saw_rt_last_raw_code() safe -> Int
+    // A portable signal tag's number on this host, -1 for none (shim.c).
+    func __saw_signal_number(tag: Int) safe -> Int
     // An error number classified as `__saw_rt_last_syserror` classifies errno,
     // its raw code stamped (shim.c).
     func __saw_classify_code(code: Int) safe -> Int
@@ -96,6 +100,9 @@ enum SysError: UInt8 {
 
 // waitpid(2)'s "do not block" option — 1 on both hosts.
 static WNOHANG: Int32 = 1
+
+// ESRCH, the error number of a process that is not there: 3 on both hosts.
+static NO_SUCH_PROCESS: Int = 3
 
 // `=`, the byte that ends the NAME of a `NAME=VALUE` environment entry.
 static EQUALS_BYTE: Int8 = 61
@@ -685,6 +692,27 @@ func rt_proc_reap(pid: Int) unsafe -> Int {
             return 0 - tag
         }
     }
+}
+
+// Sends the signal of portable tag `signal` to the child `pid`, which this
+// process has not reaped: 0, or -tag. A child that has ended is 0 too: its id
+// is still its own, so nobody else is reached, and macOS answers ESRCH while it
+// is on its way out. `group` is reserved, and only 0 is taken (ABI.md).
+@export("__saw_rt_proc_signal")
+func rt_proc_signal(pid: Int, group: Int, signal: Int) unsafe -> Int {
+    let number = __saw_signal_number(signal)
+    // `kill` reads an id of zero or less as a group or as every process.
+    if pid < 1 || pid > MAX_INT32 || group != 0 || number < 0 {
+        return failed(SysError.Invalid)
+    }
+    if kill(pid as Int32, number as Int32) == (0 as Int32) {
+        return 0
+    }
+    let tag = __saw_rt_last_syserror()
+    if __saw_rt_last_raw_code() == NO_SUCH_PROCESS {
+        return 0
+    }
+    0 - tag
 }
 
 // A close-on-exec pipe, both ends clear of the standard streams: in a program

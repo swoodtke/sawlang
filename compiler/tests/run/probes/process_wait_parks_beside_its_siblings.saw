@@ -63,14 +63,14 @@ func gated(code: Int) -> Command {
 }
 
 func child_exit(code: Int) -> Int {
-    var child = try! gated(code).spawn()
+    let child = try! gated(code).spawn()
     let _ = WAITING.fetch_add(1)
-    (try! child.wait()) as Int
+    (try! child.wait()).shell_code() as Int
 }
 
 func command_exit(code: Int) -> Int {
     let _ = WAITING.fetch_add(1)
-    (try! gated(code).wait()) as Int
+    (try! gated(code).wait()).shell_code() as Int
 }
 
 func open_after(waits: Int) {

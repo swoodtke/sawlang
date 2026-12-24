@@ -18,22 +18,21 @@
 
 import std.process.{Command}
 func main() {
-    // Each of these LAUNCHES, so wait() yields Ok(code); `try!` unwraps the
-    // exit code.
+    // Each of these LAUNCHES, so wait() yields Ok(status); `try!` unwraps it.
     var crash = Command(program: "/bin/sh")
     try! crash.arg("-c")
     try! crash.arg("kill -ABRT $$")
     let crashed = try! crash.wait()
-    let signal_nonzero = crashed != (0 as Int32)
+    let signal_nonzero = not crashed.success() && crashed.code() == None
     print("signal death nonzero: {signal_nonzero}")
 
     var three = Command(program: "/bin/sh")
     try! three.arg("-c")
     try! three.arg("exit 3")
-    let normal_ok = (try! three.wait()) == (3 as Int32)
+    let normal_ok = (try! three.wait()).code() == 3
     print("normal exit 3 preserved: {normal_ok}")
 
     var good = Command(program: "true")
-    let zero_ok = (try! good.wait()) == (0 as Int32)
+    let zero_ok = (try! good.wait()).success()
     print("success is zero: {zero_ok}")
 }

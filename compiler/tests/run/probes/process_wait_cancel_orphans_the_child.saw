@@ -64,10 +64,10 @@ func gated() -> Command {
 }
 
 func waits_for_a_child() -> String {
-    var child = try! gated().spawn()
+    let child = try! gated().spawn()
     WAITING.store(true)
     match child.wait() {
-        case Ok(code) -> "exited {code}",
+        case Ok(status) -> "{status}",
         case Err(e) -> "{e}"
     }
 }
@@ -75,7 +75,7 @@ func waits_for_a_child() -> String {
 func waits_for_a_command() -> String {
     WAITING.store(true)
     match gated().wait() {
-        case Ok(code) -> "exited {code}",
+        case Ok(status) -> "{status}",
         case Err(e) -> "{e}"
     }
 }

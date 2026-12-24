@@ -1266,7 +1266,9 @@ static void __saw_sig_discard(int s) {
 }
 
 /* A portable signal tag to this host's number (SIGUSR1 is 30 on macOS, 10 on
- * Linux). Tags match rt/ABI.md and the `Signal` enum in std/signal.saw. */
+ * Linux). Tags match rt/ABI.md and the `Signal` enum in std/signal.saw,
+ * which leaves out the last two: no process can watch SIGKILL, and SIGBUS is
+ * asked about only to name it. */
 long __saw_signal_number(long tag) {
     switch (tag) {
         case 1: return SIGTERM;
@@ -1278,6 +1280,8 @@ long __saw_signal_number(long tag) {
 #ifdef SIGWINCH
         case 7: return SIGWINCH;
 #endif
+        case 8: return SIGKILL;
+        case 9: return SIGBUS;
         default: return -1;
     }
 }

@@ -1,0 +1,223 @@
+// probe: stated
+// about: `Child.kill` ends a child that ignores SIGTERM, sends its signal even in a cancelled task, and gives an ended child's own status; a `kill_on_drop` command kills its child on every way out, an early return, the last shared handle, a cancelled `Command.wait` and a cancelled `output`; and `detach` lets a child run on, `kill_on_drop` or not, and leaves no zombie, conformance rows K331 and K334 (SL-1093)
+// speeds: -O0 -O2
+// c helper: process_reaps_counted.c
+// prints: a child that ignores SIGTERM: runs on after one, killed: ended by signal 9 (SIGKILL)
+// prints: a kill in a cancelled task: is sent, and a later wait gives ended by signal 9 (SIGKILL)
+// prints: a kill after the end: exited with code 4
+// prints: an early return: failed early, killed, reaped once
+// prints: the last shared handle, in a task: killed, reaped once
+// prints: a cancelled Command.wait: wait "/bin/sh" failed (interrupted), killed, reaped once
+// prints: a cancelled output: output "/bin/sh" failed (interrupted), killed, reaped once
+// prints: a cancelled output_bytes: output "/bin/sh" failed (interrupted), killed, reaped once
+// prints: kill_on_drop after a wait: exited with code 5, reaped once
+// prints: detached: runs on until its gate opens, reaped once
+// prints: detached with kill_on_drop: runs on until its gate opens, reaped once
+// prints: detached after its end: reaped once
+// prints: signals sent to a process that was not a child: 0
+// prints: children left: false
+// A child that reads its gate ends only when this program opens it or by a
+// signal, so one that ended with its gate shut was killed. Killing is not
+// waiting: the drop may leave the end for the next launch to reap, so the reaps
+// are counted after one.
+import std.process.{Child, Command, ExitStatus}
+import std.signal.{Signal}
+import std.systemerror.{SystemError, SystemErrorKind}
+
+extern "C" {
+    func probe_new_gate() safe -> Int
+    func probe_open_gate(gate: Int) safe
+    func probe_listen() safe -> Int
+    func probe_stop_listening() safe
+    func probe_hear(ear: Int) safe -> Int
+    func probe_exists(pid: Int) safe -> Int
+    func probe_await_an_end() safe
+    func probe_await_end_of(pid: Int) safe -> Int
+    func probe_has_child() safe -> Int
+    func probe_reaps() safe -> Int
+    func probe_stray_signals() safe -> Int
+}
+
+static SETTLE_TURNS: Int = 20
+static WAITING: Atomic<Bool> = Atomic(false)
+
+func shell(script: String) -> Command {
+    var c = Command(program: "/bin/sh")
+    try! c.arg("-c")
+    try! c.arg(script)
+    move c
+}
+
+func gated() -> Command {
+    var c = shell("read gate")
+    c.kill_on_drop()
+    move c
+}
+
+// Lets a waiting task reach its park.
+func settle() {
+    while not WAITING.load() { sleep(Duration.ms(1)) }
+    for _ in 0..SETTLE_TURNS { sleep(Duration.ms(1)) }
+    WAITING.store(false)
+}
+
+func ignores_a_polite_one() {
+    let ear = probe_listen()
+    let gate = probe_new_gate()
+    let child = try! shell("trap '' TERM; printf r >&2; read gate").spawn()
+    probe_stop_listening()
+    let _ = probe_hear(ear)
+    try! child.signal(Signal.Terminate)
+    // The shell reads its gate again only if the signal did not end it.
+    let after = match try! child.wait(timeout: Duration.ms(20)) {
+        case Value(status) -> "{status} by one",
+        case TimedOut -> "runs on after one"
+    }
+    print("a child that ignores SIGTERM: {after}, killed: {try! child.kill()}")
+    probe_open_gate(gate)
+}
+
+func kills(child: Arc<Child>) -> Bool {
+    while not cancelled() { sleep(Duration.ms(1)) }
+    match child.value().kill() {
+        case Ok(status) -> status == ExitStatus.Signaled(number: 9),
+        case Err(e) -> e.kind() == SystemErrorKind.Interrupted
+    }
+}
+
+func kills_when_cancelled() {
+    let gate = probe_new_gate()
+    let child = try! Arc(value: try! shell("read gate").spawn())
+    let group = TaskGroup()
+    let task = group.spawn(kills(child))
+    task.cancel()
+    let sent = if task.join() { "is sent" } else { "failed" }
+    print("a kill in a cancelled task: {sent}, and a later wait gives {try! child.value().wait()}")
+    probe_open_gate(gate)
+}
+
+// Whether the child that is to end with its gate shut did, and was reaped once
+// by the drop or by a launch after its end.
+func ending(before: Int) -> String {
+    probe_await_an_end()
+    let _ = try! Command(program: "true").wait()
+    let left = if probe_has_child() == 0 { "killed" } else { "left running" }
+    "{left}, {reaped(before + 1)}"
+}
+
+func reaped(before: Int) -> String {
+    let count = probe_reaps() - before
+    if count == 1 { "reaped once" } else { "reaped {count} times" }
+}
+
+func gives_up() -> Result<ExitStatus, SystemError> {
+    let child = try gated().spawn()
+    let _ = try Command(program: "saw_probe_no_such_program").wait()
+    child.wait()
+}
+
+func holds(child: Arc<Child>) {
+    sleep(Duration.ms(1))
+    let _ = child.value().pid()
+}
+
+func waits() -> String {
+    WAITING.store(true)
+    match gated().wait() { case Ok(status) -> "{status}", case Err(e) -> "{e}" }
+}
+
+func captures() -> String {
+    WAITING.store(true)
+    match gated().output() { case Ok(out) -> "{out.status}", case Err(e) -> "{e}" }
+}
+
+func captures_bytes() -> String {
+    WAITING.store(true)
+    match gated().output_bytes() { case Ok(out) -> "{out.status}", case Err(e) -> "{e}" }
+}
+
+func dropped() {
+    let gate = probe_new_gate()
+    var before = probe_reaps()
+    let early = if gives_up().is_err() { "failed early" } else { "went on" }
+    print("an early return: {early}, {ending(before)}")
+    before = probe_reaps()
+    let shared = try! Arc(value: try! gated().spawn())
+    let group = TaskGroup()
+    let last = group.spawn(holds(shared))
+    let _ = move shared
+    last.join()
+    print("the last shared handle, in a task: {}", ending(before))
+    before = probe_reaps()
+    let waiting = group.spawn(waits())
+    settle()
+    waiting.cancel()
+    print("a cancelled Command.wait: {waiting.join()}, {ending(before)}")
+    before = probe_reaps()
+    let capturing = group.spawn(captures())
+    settle()
+    capturing.cancel()
+    print("a cancelled output: {capturing.join()}, {ending(before)}")
+    before = probe_reaps()
+    let bytes = group.spawn(captures_bytes())
+    settle()
+    bytes.cancel()
+    print("a cancelled output_bytes: {bytes.join()}, {ending(before)}")
+    probe_open_gate(gate)
+}
+
+func dropped_after_a_wait() {
+    let before = probe_reaps()
+    var c = shell("exit 5")
+    c.kill_on_drop()
+    let child = try! c.spawn()
+    let status = try! child.wait()
+    let _ = move child
+    print("kill_on_drop after a wait: {status}, {reaped(before)}")
+}
+
+// The child's own exit code says that nothing ended it before its gate opened.
+func detaches(what: String, kill: Bool) {
+    let gate = probe_new_gate()
+    let before = probe_reaps()
+    var command = shell("read gate; exit 6")
+    if kill { command.kill_on_drop() }
+    let child = try! command.spawn()
+    let pid = child.pid()
+    (move child).detach()
+    // A launch sweeps, and must leave the one that runs.
+    let _ = try! Command(program: "true").wait()
+    let swept = probe_reaps() - before - 1
+    probe_open_gate(gate)
+    let runs = if swept == 0 && probe_await_end_of(pid) == 6 { "runs on until its gate opens" } else { "was ended" }
+    let _ = try! Command(program: "true").wait()
+    let freed = if probe_exists(pid) == 0 { reaped(before + 2) } else { "still a zombie" }
+    print("{what}: {runs}, {freed}")
+}
+
+func detaches_an_ended_one() {
+    let before = probe_reaps()
+    let child = try! shell("exit 0").spawn()
+    probe_await_an_end()
+    (move child).detach()
+    print("detached after its end: {}", reaped(before))
+}
+
+func main() {
+    ignores_a_polite_one()
+    kills_when_cancelled()
+    print("a kill after the end: {}", ended_first())
+    dropped()
+    dropped_after_a_wait()
+    detaches("detached", false)
+    detaches("detached with kill_on_drop", true)
+    detaches_an_ended_one()
+    print("signals sent to a process that was not a child: {}", probe_stray_signals())
+    print("children left: {}", probe_has_child() != 0)
+}
+
+func ended_first() -> ExitStatus {
+    let child = try! shell("exit 4").spawn()
+    probe_await_an_end()
+    try! child.kill()
+}

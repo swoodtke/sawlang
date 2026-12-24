@@ -1,10 +1,10 @@
 // probe: stated
 // about: a child that exits before its waiting task is cancelled still gives its exit code, through `Child.wait`, `Command.wait`, `Command.output` and `Command.output_bytes`, conformance row K315 (SL-900)
 // speeds: -O0 -O2
-// prints: Child.wait: exited 7
-// prints: Command.wait: exited 7
-// prints: Command.output: exited 7
-// prints: Command.output_bytes: exited 7
+// prints: Child.wait: exited with code 7
+// prints: Command.wait: exited with code 7
+// prints: Command.output: exited with code 7
+// prints: Command.output_bytes: exited with code 7
 // Each child closes its standard output, says so on its standard error, the
 // write end of a pipe, and then waits on its standard input, a gate this
 // program opens. Once the waiting task is parked on the child's exit, the
@@ -58,22 +58,22 @@ func waits(how: Wait) -> String {
     let command = gated()
     match how {
         case Child -> {
-            var child = try! command.spawn()
+            let child = try! command.spawn()
             match child.wait() {
-                case Ok(code) -> "exited {code}",
+                case Ok(status) -> "{status}",
                 case Err(e) -> "{e}"
             }
         },
         case Command -> match command.wait() {
-            case Ok(code) -> "exited {code}",
+            case Ok(status) -> "{status}",
             case Err(e) -> "{e}"
         },
         case Output -> match command.output() {
-            case Ok(out) -> "exited {out.exit_code}",
+            case Ok(out) -> "{out.status}",
             case Err(e) -> "{e}"
         },
         case OutputBytes -> match command.output_bytes() {
-            case Ok(out) -> "exited {out.exit_code}",
+            case Ok(out) -> "{out.status}",
             case Err(e) -> "{e}"
         }
     }
