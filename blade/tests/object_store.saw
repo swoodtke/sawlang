@@ -1,7 +1,8 @@
 // The object store: an entry comes back byte for byte under its own key and no
 // other; a damaged, truncated or misnamed one is a miss and is removed; a
 // directory that cannot be made or written keeps nothing and stops nothing; the
-// generations hold the bound and keep an entry in use; and the environment
+// generations hold the bound and keep an entry in use; a build with a small bound
+// drops nothing of one with a larger that shares the directory; and the environment
 // names the directory, the bound and the two switches.
 
 import blade.layout.*
@@ -133,6 +134,91 @@ func check_bound() {
     assert(holds(&var store, "k 39:0:0", "object 39"), "the newest is there")
 }
 
+// Every file beside the generations of the store at `root`.
+func marks(root: String) -> Vector<String> {
+    var out = Vector<String>()
+    for entry in (try! Directory.list(Path(s: "{root}/objects"))).iter() {
+        let name = entry.file_name() ?? ""
+        if name.starts_with("bound-") {
+            try! out.push(name)
+        }
+    }
+    out.sort()
+    move out
+}
+
+func check_shared_bounds() {
+    let root = "{scratch()}/shared"
+    // The large store's bound of 40 keeps 20 entries in a generation.
+    var large = ObjectStore.at(root, saw_objects(), 40)
+    var i = 0
+    while i < 18 {
+        put(&var large, "large {i}", "large {i}")
+        i = i + 1
+    }
+    // As many as the small one alone would keep nothing of the others after.
+    i = 0
+    while i < 20 {
+        var small = ObjectStore.at(root, saw_objects(), 4)
+        put(&var small, "small {i}", "small {i}")
+        i = i + 1
+    }
+    i = 0
+    while i < 18 {
+        assert(holds(&var large, "large {i}", "large {i}"), "a build with a bound of 4 dropped entry {i} of one with 40")
+        i = i + 1
+    }
+    // A warm run of the large one only fetches, and that keeps its bound too.
+    var warm = ObjectStore.at(root, saw_objects(), 40)
+    assert(holds(&var warm, "large 0", "large 0"), "a warm run")
+    let kept = marks(root)
+    assert(kept.len() > 0 && kept[kept.len() - 1].ends_with("-40"), "leaves its bound beside the generation it uses")
+
+    // With no build of the large bound left, the small one's comes to hold.
+    i = 0
+    while i < 80 {
+        var small = ObjectStore.at(root, saw_objects(), 4)
+        put(&var small, "later {i}", "later {i}")
+        i = i + 1
+    }
+    assert(entries(root).len() <= 6, "a bound nobody asks for any more goes: {entries(root).len()} entries of 4")
+    for mark in marks(root).iter() {
+        assert(mark.ends_with("-4"), "and so does its mark: {mark}")
+    }
+    assert(marks(root).len() <= 2, "one mark for each generation")
+}
+
+// A build that outlives the generation it began in leaves its bound beside
+// each one it uses.
+func check_a_long_build() {
+    let root = "{scratch()}/long"
+    var large = ObjectStore.at(root, saw_objects(), 40)
+    for i in 0..18 {
+        put(&var large, "large {i}", "large {i}")
+    }
+    for round in 0..6 {
+        for i in 0..12 {
+            var small = ObjectStore.at(root, saw_objects(), 4)
+            put(&var small, "small {round} {i}", "small {round} {i}")
+        }
+        for i in 0..18 {
+            assert(holds(&var large, "large {i}", "large {i}"),
+                   "round {round}: a build with a bound of 4 dropped entry {i} of one that still runs with 40")
+        }
+    }
+}
+
+// The note is for a build's own entries: one that drops what others stored has
+// lost nothing.
+func check_silence() {
+    let root = "{scratch()}/silent"
+    for i in 0..12 {
+        var one = ObjectStore.at(root, saw_objects(), 4)
+        put(&var one, "one {i}", "one {i}")
+        assert(not one.has_noted(), "a build that stored one entry says that it dropped its own")
+    }
+}
+
 func check_environment() {
     let names: Vector<String> = ["BLADE_CACHE_DIR", "XDG_CACHE_HOME", "HOME", "BLADE_CACHE_ENTRIES",
                                  "BLADE_OBJECT_CACHE", "SAWC_OBJECT_CACHE"]
@@ -150,7 +236,7 @@ func check_environment() {
     assert(cache_directory()!.equals("/b"), "BLADE_CACHE_DIR is the directory itself")
 
     let plain = try! store_setting()
-    assert(plain.on && plain.entries == 2048, "the store is on by default")
+    assert(plain.on && plain.entries == 8192, "the store is on by default")
     let switches: Vector<String> = ["BLADE_OBJECT_CACHE", "SAWC_OBJECT_CACHE"]
     for name in switches.iter() {
         try! Env.set(name, "off")
@@ -178,6 +264,9 @@ func main() {
     check_damage()
     check_unusable()
     check_bound()
+    check_shared_bounds()
+    check_a_long_build()
+    check_silence()
     check_environment()
     print("object_store: ok")
 }

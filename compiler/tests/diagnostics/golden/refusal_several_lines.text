@@ -1,0 +1,6 @@
+main.saw:6:17: `bag.items[…` is lent, and a `let` would keep the lend past this statement. Copy it out with `bag.items[…`, or name the place for a block: `borrow let first = bag.items[…`
+    6 |     let first = bag.items[
+      |                 ^^^^^^^^^^
+  [borrows.let-lend]
+
+1 error

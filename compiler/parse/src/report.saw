@@ -10,6 +10,7 @@ static REPORT_NEWLINE: Int = 10
 static REPORT_RETURN: Int = 13
 static REPORT_TAB: Int = 9
 static REPORT_SPACE: Int = 32
+static REPORT_BACKTICK: Int = 96
 static REPORT_DELETE: Int = 127
 
 // The columns of a source line the text shows; a longer line is cut.
@@ -45,7 +46,8 @@ public struct ReportEntry {
     // `start`, for a place between two characters.
     start: Int
     end: Int
-    // As the record prints it.
+    // As it was written, with the line breaks of the source it repeats: the
+    // record puts it on one line and the text cuts it (`shown_message`).
     message: String
     // The form of a fix or a kept spelling, which its record names; else "".
     form: String
@@ -75,7 +77,7 @@ public struct ReportCount {
 
 // `message` on one line: a tab or a line break in the source it repeats would
 // end its field, or the record, so each control character is a space.
-public func report_one_line(message: String) -> String {
+func report_one_line(message: String) -> String {
     var out = StringBuilder()
     var from = 0
     var k = 0
@@ -248,7 +250,7 @@ func append_entry_record(out: &var StringBuilder, e: &ReportEntry) {
     }
     if not fixes {
         try! out.append("\t")
-        try! out.append(e.message)
+        try! out.append(report_one_line(e.message))
     }
     try! out.append("\n")
 }
@@ -279,7 +281,7 @@ public func entry_text(e: &ReportEntry) -> String {
         case Kept -> try! out.append("kept: "),
         case Skipped -> try! out.append("skipped: ")
     }
-    try! out.append(shown_text(&e.message))
+    try! out.append(shown_text(&shown_message(&e.message)))
     try! out.append("\n")
     if let source = e.source {
         append_snippet(&var out, &source, e.at.line, e.start, e.end)
@@ -290,6 +292,43 @@ public func entry_text(e: &ReportEntry) -> String {
         try! out.append("]\n")
     }
     out.build()
+}
+
+// `message` with each part between backticks cut at its first line break, an `…`
+// in place of the rest: a repair or a call that takes several lines shows its
+// first. A break outside them, or in a part no backtick closes, stands.
+func shown_message(message: &String) -> String {
+    var out = StringBuilder()
+    var from = 0
+    while let opened = next_byte(&message, from, REPORT_BACKTICK) {
+        guard let closed = next_byte(&message, opened + 1, REPORT_BACKTICK) else {
+            break
+        }
+        let quoted = message.substring(opened + 1, closed)
+        try! out.append(message.substring(from, opened + 1))
+        if let broken = next_byte(&quoted, 0, REPORT_NEWLINE) {
+            try! out.append(quoted.substring(0, broken).trim_end())
+            try! out.append("…")
+        } else {
+            try! out.append(quoted)
+        }
+        try! out.append("`")
+        from = closed + 1
+    }
+    try! out.append(message.substring(from, message.len()))
+    out.build()
+}
+
+// Where `byte` first stands in `text` at `from` or after it.
+func next_byte(text: &String, from: Int, byte: Int) -> Int? {
+    var at = from
+    while at < text.len() {
+        if (text.byte_at(at) as Int) == byte {
+            return at
+        }
+        at = at + 1
+    }
+    None
 }
 
 func is_control(b: Int) -> Bool { b < REPORT_SPACE || b == REPORT_DELETE }

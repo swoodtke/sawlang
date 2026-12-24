@@ -70,11 +70,15 @@ extension Places {
         Places(names: move held_names, roots: move held_roots)
     }
 
-    // The name of the file at `path`: its place in its package, or `path` when
-    // it is in none, as a system header is, or is written relative.
+    // The name of the file or directory at `path`: its place in its package,
+    // `<PACKAGE>` for the package's own directory, or `path` when it is in none,
+    // as a system header is, or is written relative.
     public func place(&self, path: String) -> String {
         var i = 0
         while i < self.roots.len() {
+            if path.len() + 1 == self.roots[i].len() && self.roots[i].starts_with(path) {
+                return "<{self.names[i]}>"
+            }
             if path.starts_with(self.roots[i]) {
                 return "<{self.names[i]}>/{path.substring(self.roots[i].len(), path.len())}"
             }
@@ -83,10 +87,18 @@ extension Places {
         path
     }
 
-    // The file a name from `place` is here.
+    // The directory of package `i` as a path names it, with no slash at its end.
+    func directory(&self, i: Int) -> String {
+        self.roots[i].substring(0, self.roots[i].len() - 1)
+    }
+
+    // The file or directory a name from `place` is here.
     public func path(&self, place: String) -> String {
         var i = 0
         while i < self.names.len() {
+            if place.equals("<{self.names[i]}>") {
+                return self.directory(i)
+            }
             let head = "<{self.names[i]}>/"
             if place.starts_with(head) {
                 return "{self.roots[i]}{place.substring(head.len(), place.len())}"
@@ -118,12 +130,18 @@ extension Places {
     // The clang arguments that keep the packages' directories out of an
     // object: `__FILE__` and debug information say `PACKAGE/PATH`, and the
     // compilation directory is `.`. clang takes the last map that matches, so
-    // the longest root goes last.
+    // the longest root goes last. DWARF 4 names the directory of an assembly
+    // source by itself, with no slash after it, so a package's own directory has
+    // a map too: of debug information alone, since clang matches the text of a
+    // path and a directory `PACKAGE-old` beside it begins the same.
     public func map_flags(&self) -> Vector<String> {
         var flags = Vector<String>()
         try! flags.push("-ffile-compilation-dir=.")
         var i = self.roots.len() - 1
         while i >= 0 {
+            if self.roots[i].len() > 1 {
+                try! flags.push("-fdebug-prefix-map={self.directory(i)}={self.names[i]}")
+            }
             try! flags.push("-ffile-prefix-map={self.roots[i]}={self.names[i]}/")
             i = i - 1
         }
@@ -253,7 +271,8 @@ func directory_of(path: String) -> String {
 // of the same last components, or of the same path below a searched directory,
 // in one of `search.dirs` or in the directory of a file that was read. A header
 // that newly shadows another adds one, and changes the key, and so does one that
-// a `__has_include` in the sources or the inputs asks for.
+// a `__has_include` in the sources or the inputs asks for, and a precompiled
+// header clang would read for an `-include`.
 func shadows(inputs: &Vector<String>, search: &Search, facts: &var Facts) -> Vector<String> {
     var dirs = Vector<String>()
     var known: Set<String> = Set<String>()
@@ -302,6 +321,12 @@ func shadows(inputs: &Vector<String>, search: &Search, facts: &var Facts) -> Vec
     for path in inputs.iter() {
         add_asked(path, &var tails, &var seen, &var facts)
     }
+    for name in search.precompiled.iter() {
+        if not seen.contains(name) {
+            let _ = try! seen.insert(name)
+            try! tails.push(name)
+        }
+    }
     var out = Vector<String>()
     for dir in dirs.iter() {
         for tail in tails.iter() {
@@ -347,7 +372,7 @@ func first_key(job: &CJob, identity: String, places: &Places, maps: &Set<String>
             i = i + 1
             continue
         }
-        if argument.starts_with("-ffile-") && maps.contains(argument) {
+        if argument.starts_with("-f") && maps.contains(argument) {
             continue
         }
         let is_path = argument.equals(job.source) || (i >= 2 && job.arguments[i - 2].equals("-I"))
@@ -355,7 +380,7 @@ func first_key(job: &CJob, identity: String, places: &Places, maps: &Set<String>
         try! b.append("argument {named.len()} {named}\n")
     }
     try! b.append("source {facts.digest(job.source)}\n")
-    "blade-c-1 {text_digest(b.build())}"
+    "blade-c-2 {text_digest(b.build())}"
 }
 
 // The key of what a compile under `first` makes of `inputs`, the places of the
@@ -416,17 +441,21 @@ struct Unit: NoCopy {
 }
 
 // Where clang looks for what a unit's sources include: `dirs` are each source's
-// directory, where a quoted `#include` looks first, each `-I`, and those the
-// environment names.
+// directory, where a quoted `#include` looks first, each `-I`, those the
+// environment names, and for an `-include` the build's own directory, where
+// clang looks for its file first.
 struct Search: NoCopy {
     dirs: Vector<String>
     sources: Vector<String>
+    // The precompiled headers clang reads in place of an `-include`'s file when
+    // one is there.
+    precompiled: Vector<String>
     held: Set<String>
 }
 
 extension Search {
     init() -> Search {
-        Search(dirs: Vector<String>(), sources: Vector<String>(), held: Set<String>())
+        Search(dirs: Vector<String>(), sources: Vector<String>(), precompiled: Vector<String>(), held: Set<String>())
     }
 
     func add_directory(&var self, dir: String) {
@@ -459,7 +488,35 @@ extension Search {
         for dir in facts.environment.iter() {
             self.add_directory(dir)
         }
+        for file in forced_includes(&job.flags).iter() {
+            self.add_directory(".")
+            for name in precompiled_names(file).iter() {
+                if not contains_name(&self.precompiled, name) {
+                    try! self.precompiled.push(name)
+                }
+            }
+        }
     }
+}
+
+// The files the `c-flags` `flags` have clang read before a source: the word
+// after each `-include`.
+func forced_includes(flags: &Vector<String>) -> Vector<String> {
+    var files = Vector<String>()
+    var i = 0
+    while i + 1 < flags.len() {
+        if flags[i].equals("-include") {
+            i = i + 1
+            try! files.push(flags[i])
+        }
+        i = i + 1
+    }
+    move files
+}
+
+// What clang reads in place of `-include FILE` when one is there.
+func precompiled_names(file: String) -> Vector<String> {
+    ["{file}.pch", "{file}.gch"]
 }
 
 func search_of(job: &CJob, facts: &Facts) -> Search {
@@ -469,8 +526,9 @@ func search_of(job: &CJob, facts: &Facts) -> Search {
 }
 
 // Whether what `job` makes of `inputs`, the places of what it read, is told by
-// its key alone. What lies in no package and under none of the unit's own
-// directories is the clang's, whose identity is in the key.
+// its key alone. An absolute path in no package and under none of the unit's own
+// directories is the clang's, whose identity is in the key. A precompiled header
+// is named by no depfile, so an object that may have read one is not told.
 func is_told(job: &CJob, inputs: &Vector<String>, search: &Search, places: &Places, facts: &var Facts) -> Bool {
     if not is_storable(&job.flags) || facts.is_hidden(job.source) {
         return false
@@ -480,9 +538,17 @@ func is_told(job: &CJob, inputs: &Vector<String>, search: &Search, places: &Plac
             return false
         }
     }
+    for file in forced_includes(&job.flags).iter() {
+        for name in precompiled_names(file).iter() {
+            if facts.exists(name) {
+                return false
+            }
+        }
+    }
     for place in inputs.iter() {
         let path = places.path(place)
-        if (place.starts_with("<") || search.holds(path)) && facts.is_hidden(path) {
+        let is_own = place.starts_with("<") || not path.starts_with("/") || search.holds(path)
+        if is_own && facts.is_hidden(path) {
             return false
         }
     }
@@ -554,12 +620,12 @@ func record(path: String, inputs: &Vector<String>, key: String) -> Bool {
 
 // Whether an object compiled with a package's `c-flags` `flags` may be stored:
 // each is known to have clang read no file its depfile does not name, search no
-// directory `-I` does not name, and write or name none beside the object. This
+// directory `Search` does not name, and write or name none beside the object. This
 // is a list of what is allowed; the object of any other flag stays in its output
 // directory, where it is kept as fresh as its depfile says.
 public func is_storable(flags: &Vector<String>) -> Bool {
     let alone: Vector<String> = [
-        "-w", "-ansi", "-pedantic", "-pipe", "-nostdinc", "-ffreestanding", "-fno-builtin",
+        "-w", "-ansi", "-pedantic", "-pipe", "-nostdinc", "-ffreestanding", "-fhosted", "-fno-builtin",
         "-fstrict-aliasing", "-fno-strict-aliasing", "-fwrapv", "-ftrapv", "-fcommon", "-fno-common",
         "-ffast-math", "-frounding-math", "-fno-math-errno", "-fsigned-char", "-funsigned-char",
         "-fomit-frame-pointer", "-fno-omit-frame-pointer", "-fstack-protector", "-fstack-protector-strong",
@@ -568,7 +634,15 @@ public func is_storable(flags: &Vector<String>) -> Bool {
         "-g", "-g0", "-g1", "-g2", "-g3", "-gdwarf-4", "-gdwarf-5", "-gline-tables-only"]
     let joined: Vector<String> = ["-std=", "-W", "-U", "-ffp-contract=", "-fexcess-precision=", "-fvisibility=",
                                   "-fno-builtin-"]
-    for flag in flags.iter() {
+    var i = 0
+    while i < flags.len() {
+        let flag = flags[i]
+        i = i + 1
+        // The word after it is the file it names, whatever that is.
+        if flag.equals("-include") && i < flags.len() {
+            i = i + 1
+            continue
+        }
         var known = contains_name(&alone, flag)
         for prefix in joined.iter() {
             known = known || (flag.starts_with(prefix) && flag.len() > prefix.len())

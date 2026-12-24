@@ -1,0 +1,4 @@
+FILE	main.saw
+WARNING	unused-binding	main.saw:5:9	`one.n = 3` is a lost write, since `one` is a copy of `counts[         0     ]` and nothing reads it afterwards
+LINT	1
+# 2 newlines end it

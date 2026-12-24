@@ -61,7 +61,7 @@ func print_help() {
     print("              which every output directory shares: $BLADE_CACHE_DIR, else")
     print("              $XDG_CACHE_HOME/blade, else $HOME/.cache/blade. A build that takes one")
     print("              prints `Linking <name> (object from the store)`. BLADE_CACHE_ENTRIES")
-    print("              bounds each kind (2048), BLADE_OBJECT_CACHE=off or SAWC_OBJECT_CACHE=off builds")
+    print("              bounds each kind (8192), BLADE_OBJECT_CACHE=off or SAWC_OBJECT_CACHE=off builds")
     print("              without it, and --force compiles and replaces the entry")
     print("              --linker-script <file> replaces [sos.<triple>] linker-script")
     print("              (an image build only)")

@@ -198,8 +198,11 @@ arguments and its source find the lists of headers earlier compiles read, and
 the contents of one list's files name the object. A file that newly shadows one
 of them, in an include directory or beside a file that was read, is part of
 that name too. An archive is found the same way, by its members' and the
-archiver's. Files go by package name and path under it here as well, and an
-output directory copied into another checkout is fresh there.
+archiver's. Files and include directories go by package name and path under it
+here as well, a package's own directory (`include-dirs = ["."]`) among them, and an
+output directory copied into another checkout is fresh there. A source or an include
+directory that lies in no package, such as `../shared`, goes by its whole path, which
+its object can hold, so another checkout compiles that C again.
 
 An object that depends on something no depfile names is never stored, and stays
 in its output directory as fresh as its depfile says, which misses such a change.
@@ -208,9 +211,12 @@ package or an include directory: `.incbin`, the assembler's `.include`, `__DATE_
 `__TIMESTAMP__`, or a `__has_include` whose operand is not a name in quotes or
 angle brackets, in a comment too. A header a plain `__has_include(<X>)` asks for
 is part of the key. The other is a word of the package's `c-flags` that is not
-known to name no file: `-std=`, `-W...`, `-U`, `-g` and the usual `-f` code
-generation flags are known, and any other (`-isystem`, `-include`,
-`-fprofile-use=`, `-gsplit-dwarf`, `-save-temps`) is not. An archive is one
+known to have clang read only what its depfile names: `-std=`, `-W...`, `-U`, `-g`,
+`-fhosted`, the usual `-f` code generation flags, and `-include` with its file as
+the next word are known. Any other (`-includeFILE` in one word, `-imacros`, `-isystem`,
+`-fprofile-use=`, `-gsplit-dwarf`, `-save-temps`) is not. clang reads a precompiled
+header `FILE.pch` or `FILE.gch` in place of an `-include`'s `FILE` without naming it,
+so C compiled while one is there is not stored. An archive is one
 entry, so the first edit of a member after an archive came from the store
 compiles every member once. A checkout whose path holds a `=` shares no C with
 another, since clang cannot map such a directory out of an object.
@@ -218,9 +224,21 @@ another, since clang cannot map such a directory out of an object.
 | Variable | Meaning |
 |---|---|
 | `BLADE_CACHE_DIR` | Blade's cache directory; the store is `objects/` (Saw) and `c-objects/` (C) in it. Without it the directory is `$XDG_CACHE_HOME/blade`, else `$HOME/.cache/blade`. |
-| `BLADE_CACHE_ENTRIES` | The most entries of each kind the store keeps, at least 2. The default is 2048: about 1.2 GB of 600 KB Saw objects, and as many C entries, an object and its lists of inputs being two. As the store fills, the objects no build has used for longest are removed. |
+| `BLADE_CACHE_ENTRIES` | The most entries of each kind the store keeps, at least 2. The default is 8192: about 3.4 GB of 410 KB Saw objects, and as many C entries, an object and its lists of inputs being two. As the store fills, the objects no build has used for longest are removed. |
 | `BLADE_OBJECT_CACHE` | `off` builds without the store: nothing is read or written. |
 | `SAWC_OBJECT_CACHE` | `off` turns off `sawc`'s object cache and Blade's store too. |
+
+At least the entries of the last half of the bound stay, so a set of builds finds
+all its objects at its next run when they are no more than half of
+`BLADE_CACHE_ENTRIES`. A build that stores more than that, and drops objects it
+stored itself, says so in one note.
+
+Builds with different bounds share one store. Each leaves its bound beside the
+entries it uses, as an empty file `bound-gN-ENTRIES`, and every build keeps to the
+largest it finds there or its own, so a build with a small bound does not drop what
+one with a large bound uses. A lower bound takes effect once builds have filled the
+store without the higher one, or when the directory is deleted. Blade 0.36 and older
+reads no such file: it keeps to its own bound, 2048 by default, and drops the rest.
 
 Use either `off` for a build that compiles a secret in, such as a credential in
 a `--module-path` module: the object holds it, and the store would keep it
@@ -426,7 +444,8 @@ unit that saves FP state still assembles.
 
 An image's objects are shared between output directories
 ([Object store](#object-store)). So that they can be, an image's C compiles with
-`-ffile-prefix-map` for each package's directory and `-ffile-compilation-dir=.`:
+`-ffile-prefix-map` and `-fdebug-prefix-map` for each package's directory and
+`-ffile-compilation-dir=.`:
 `__FILE__` in a dependency's C is `PACKAGE/PATH` (`lz4wrap/c/glue.c`), which
 `#include __FILE__` does not find, and with
 `c-flags = ["-g"]` so are the names in its debug information. Point the debugger

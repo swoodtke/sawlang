@@ -2,7 +2,7 @@
 // checked, and the record `sawc typecheck` prints for it.
 
 import sawlex.stagetime.{StageTime, stagetime_begin, stagetime_end}
-import sawparse.report.{Report, ReportKind, report_one_line}
+import sawparse.report.{Report, ReportKind}
 import sawresolve.api.{append_res_diag, res_report_entry, res_run_layer}
 import sawresolve.lang.{ResLang}
 import sawresolve.layer.{FrontInputs, FrontLayer, FrontLayerKind, front_inputs, front_layers}
@@ -386,5 +386,5 @@ func append_invariants(out: &var StringBuilder, p: &TcProgram, m: Int, problems:
 
 public func append_tc_diag(out: &var Report, p: &TcProgram, d: &TcDiag) {
     let kind = if d.note { ReportKind.Note } else { ReportKind.Error }
-    out.add(res_report_entry(&p.res, d.module, d.start, d.end, kind, d.id, report_one_line(d.message)))
+    out.add(res_report_entry(&p.res, d.module, d.start, d.end, kind, d.id, d.message))
 }

@@ -198,7 +198,38 @@ func check_obeyed_characters() {
     }
 }
 
+// A message that repeats source of several lines: the entry holds it as it
+// was written, its record is one line, and the text shows the first line of each part
+// between backticks.
+func check_messages_over_lines() {
+    let rows: Vector<(String, String, String)> = [
+        // The message, its record and its text.
+        ("write `for x in bag.walk() \{\n        print(x)\n    \}`", "write `for x in bag.walk() \{         print(x)     \}`",
+         "write `for x in bag.walk() \{…`"),
+        ("`a(\r\n  1)` is not `b(  \n2)`, no", "`a(    1)` is not `b(   2)`, no", "`a(…` is not `b(…`, no"),
+        ("`one` and `two`", "`one` and `two`", "`one` and `two`"),
+        ("no part\nis quoted", "no part is quoted", "no part is quoted"),
+        ("`a` then\n`b\nc", "`a` then `b c", "`a` then `b c"),
+        ("``\n`\n`", "`` ` `", "`` `…`"),
+        ("", "", "")
+    ]
+    for row in rows.iter() {
+        let (message, record, text) = row
+        var e = entry(ReportKind.Warning, None, 0, 0)
+        e.message = message
+        var report = Report()
+        report.add(e)
+        check("the record of a message over lines", report.records(), "WARNING\tsome.rule\tgone.saw:1:1\t{record}\n")
+        check("the text of one", entry_text(&e), "gone.saw:1:1: warning: {text}\n  [some.rule]\n")
+        e.kind = ReportKind.Kept
+        report = Report()
+        report.add(e)
+        check("the record of a kept one", report.records(), "KEEP\tgone.saw:1:1\ta form\t{record}\n")
+    }
+}
+
 func main() {
+    check_messages_over_lines()
     check_obeyed_characters()
     check_held_text()
     check_line_number_width()

@@ -1,7 +1,7 @@
 // The resolve stage's entry points: a program resolved from its entry file,
 // and the record `sawc resolve` prints for it.
 
-import sawparse.report.{Report, ReportEntry, ReportKind, report_one_line}
+import sawparse.report.{Report, ReportEntry, ReportKind}
 import sawresolve.dump.{res_sort_strings}
 import sawresolve.imports.{res_same_binding}
 import sawresolve.lang.{ResLang}
@@ -197,5 +197,5 @@ public func res_report_entry(p: &ResProgram, m: Int, start: Int, end: Int, kind:
 
 public func append_res_diag(out: &var Report, p: &ResProgram, d: &ResDiag) {
     let kind = if d.note { ReportKind.Note } else { ReportKind.Error }
-    out.add(res_report_entry(&p, d.module, d.start, d.end, kind, d.id, report_one_line(d.message)))
+    out.add(res_report_entry(&p, d.module, d.start, d.end, kind, d.id, d.message))
 }

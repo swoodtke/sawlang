@@ -18561,8 +18561,9 @@ in place of compiling it, and the image is the one a `--force` build makes.
 Dependencies and `--module-path` modules are compared by name and content, never
 by where they lie, and an image's C is compiled so that no object holds a
 package's directory: `__FILE__` in a dependency's C is `PACKAGE/PATH`. A C object
-is stored with every header it read. The store holds about 2048 entries of each
-kind (`BLADE_CACHE_ENTRIES`), dropping the ones no build has used for longest. Each
+is stored with every header it read. The store holds about 8192 entries of each
+kind (`BLADE_CACHE_ENTRIES`), dropping the ones no build has used for longest. Builds
+with different bounds that share a store keep to the largest in use. Each
 entry records its key and a digest of its object, checked on every use; a store
 that cannot be read or written costs a compile and never fails the build.
 `BLADE_OBJECT_CACHE=off`, or `SAWC_OBJECT_CACHE=off`, builds without it, which a
@@ -21606,6 +21607,9 @@ and a run over several files closes with one count, such as
   and a file it leaves whole says `skipped:`.
 - A span over several lines has carets to the end of its first line. An empty
   span, or one at the end of a line or of the file, has one caret.
+- A message that quotes source of several lines, such as the repair of a loop,
+  shows the first of them and `…`. The records keep the whole on one line, a space
+  for each line break.
 - A tab is copied into the caret line. Any other control character prints as a
   space, U+0080 to U+009F among them, and so does one that turns the direction of
   the text around it, such as U+202E: in the source line, the message and the

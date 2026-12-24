@@ -1,0 +1,6 @@
+main.saw:5:9: warning: `one.n = 3` is a lost write, since `one` is a copy of `counts[…` and nothing reads it afterwards
+    5 |     var one = counts[
+      |         ^^^
+  [unused-binding]
+
+1 finding

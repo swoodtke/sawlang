@@ -27,7 +27,8 @@ Steps, each printed, the first failure ending the run:
   5b-store. An image's Saw object holds no path of where its roots lie, which its key rests on;
      a second output directory takes the object the first compiled from the object store, each
      changed input misses it, and no state of the store fails a build. An image's C is shared as the
-     Saw object is, an archive whole, and a header that changes or comes to shadow another misses.
+     Saw object is, an archive whole, and a header that changes or comes to shadow another misses;
+     so is C that names its package's own directory, and C compiled with `-include`.
   5c. A package with `no-hidden-alloc = true` has `blade build` and `blade test`
      refuse an interpolation with sawc's diagnostic, builds without the key, and
      rebuilds when the key changes; a dependency's key does not reach its dependents.
@@ -1235,10 +1236,11 @@ def store_environment(directory, extra=None):
 
 
 def store_entries(directory):
-    """The paths of the store's entries under `directory`, temporary ones included."""
+    """The paths of the store's entries under `directory`, temporary ones included, and not the bounds
+    that builds leave beside the generations."""
     out = []
     for where, _, names in os.walk(directory):
-        out += [os.path.join(where, name) for name in names]
+        out += [os.path.join(where, name) for name in names if not name.startswith("bound-")]
     return sorted(out)
 
 
@@ -2117,9 +2119,151 @@ def check_blade_c_store(binary=None):
             raise Failure("%s=off made %s" % (name, store_entries(absent)))
     bounded = os.path.join(root, "bounded")
     env = dict(base, BLADE_CACHE_DIR=bounded, BLADE_CACHE_ENTRIES="6")
-    built(every, env=env)
+    _, said = built(every, env=env)
+    if said.count("note: object store:") != 1 or "raise BLADE_CACHE_ENTRIES (now 6)" not in said:
+        raise Failure("a build that drops C objects of its own does not say so once\n%s" % said)
     if len(store_entries(os.path.join(bounded, "objects"))) != 1 or len(c_objects(bounded)) > 8:
         raise Failure("a bound of 6 left %s" % store_entries(bounded))
+
+
+def check_blade_c_places(binary=None):
+    """An image's C that names a package's own directory, by `include-dirs = ["."]` and by assembly in it whose
+    debug information names the directory, and C compiled with `-include` and `-fhosted`: a second checkout
+    compiles none of it and has the objects of a build of its own. Two packages whose objects differ by a path
+    alone have a key each. What an `-include` reads is part of the key: its file, one that comes to stand before
+    it, and a precompiled header, which keeps the object out of the store."""
+    binary = binary or SELF_BUILT
+    triple = "riscv32-unknown-none-elf"
+    if not has_sawc_record(triple):
+        print("blade: no sawc record for %s: the places of an image's C are not checked" % triple, flush=True)
+        return
+    root = os.path.join(WORK_DIR, "cplaces")
+    shutil.rmtree(root, ignore_errors=True)
+    checkouts = [os.path.join(root, "one"), os.path.join(root, "another", "checkout", "two")]
+    packages = [c_store_checkout(at) for at in checkouts]
+    for at in checkouts:
+        for name in ("clib", "cobj"):
+            lib = os.path.join(at, name)
+            manifest = os.path.join(lib, "Saw.toml")
+            text = read_bytes(manifest).decode()
+            text = text.replace('"c/*.s"]', '"c/*.s", "*.S", "*.s"]').replace('["first", "inc"]', '[".", "../%s/first", "inc/"]' % name)
+            write_text(manifest, text + 'c-flags = ["-gdwarf-4", "-fhosted", "-include", "forced.h"]\n')
+            # The same bytes in two of the include directories, so that only the path a compile finds one by differs.
+            for where in ("", "inc"):
+                write_text(os.path.join(lib, where, "where.h"), "static const char *const where = __FILE__;\n")
+            write_text(os.path.join(lib, "inc", "forced.h"), "#include <sys/deep.h>\n#define FORCED DEEP\n")
+            write_text(os.path.join(lib, "c", "four.c"),
+                       "#include <where.h>\n_Static_assert(__STDC_HOSTED__, \"hosted\");\n"
+                       "const char *%s_found(void) { return where; }\nint %s_forced = FORCED;\n" % (name, name))
+            write_text(os.path.join(lib, "top.S"), ".text\n%s_top:\n .word 1\n" % name)
+            write_text(os.path.join(lib, "bare.s"), ".text\n%s_bare:\n .word 1\n" % name)
+    with open(os.path.join(os.path.dirname(build.SAWC), "sawc-runtime-%s.txt" % triple), encoding="utf-8") as f:
+        real_clang = re.search(r"^clang (.+)$", f.read(), re.M).group(1)
+    clang, compiled = os.path.join(root, "clang.sh"), os.path.join(root, "compiled")
+    counting_clang(clang, compiled, real_clang, os.path.join(root, "no-hook"))
+    base = store_environment(os.path.join(root, "store"), {"SOS_CLANG": clang})
+    outs, seen = [], []
+
+    def built(compiles, where=packages[0], env=None):
+        """Build into a fresh output directory and hold how many C files clang compiled."""
+        outs.append(None)
+        out = os.path.join(root, "outs", "o%d" % len(outs))
+        shutil.rmtree(compiled, ignore_errors=True)
+        said = blade_ok(binary, ["build", "--target", triple, "--out-dir", out], where, "Finished", env or base)
+        ran = [read_bytes(path).decode() for path in store_entries(compiled)]
+        if len(ran) != compiles:
+            raise Failure("clang compiled %d C files, wanted %d\n%s\n%s" % (len(ran), compiles, "\n".join(ran), said))
+        seen.extend(ran)
+        return out
+
+    def linked(out):
+        """What the link takes of the two packages, and the image, by path."""
+        native = os.path.join(out, "native")
+        found = [os.path.join(native, "clib", "archive.a"), os.path.join(out, "fsblade.elf"), os.path.join(out, "fsblade.sosimg")]
+        found += [os.path.join(native, "cobj", n) for n in sorted(os.listdir(os.path.join(native, "cobj"))) if n.endswith(".o")]
+        return {os.path.relpath(path, out): read_bytes(path) for path in found}
+
+    # Seven files of each library, fscore's one, and the image's two `[sos] native` units.
+    every = 17
+    print("blade: C that names its package's own directory is shared with another checkout", flush=True)
+    first = linked(built(every))
+    taken = linked(built(0, packages[1]))
+    apart = linked(built(every, packages[1], dict(base, BLADE_OBJECT_CACHE="off")))
+    for what, found in (("from the store", taken), ("of its own", apart)):
+        differ = [n for n in first if found.get(n) != first[n]]
+        if differ or set(found) != set(first):
+            raise Failure("the second checkout's build %s has another %s" % (what, differ or sorted(found)))
+    holding = [n for n, data in first.items() if root.encode() in data]
+    if holding:
+        raise Failure("%s hold the directory a package lies in" % holding)
+
+    print("blade: two packages whose objects differ by a path alone share none", flush=True)
+    cobj = os.path.join(checkouts[1], "cobj")
+    manifest = os.path.join(cobj, "Saw.toml")
+    original = read_bytes(manifest).decode()
+    four = [n for n in first if n.startswith(os.path.join("native", "cobj")) and n.endswith("-four.o")]
+    if len(four) != 1 or b"cobj/where.h" not in first[four[0]]:
+        raise Failure("the object of cobj's four.c does not name the header it read: %s" % four)
+    # Beside the package, a directory whose path only begins like its own.
+    old = os.path.join(checkouts[1], "cobj-old")
+    write_text(os.path.join(old, "where.h"), read_bytes(os.path.join(cobj, "where.h")).decode())
+    for dirs, name in (('"inc/", "."', b"cobj/inc/where.h"), ('"../cobj-old", "."', old.encode() + b"/where.h")):
+        write_text(manifest, original.replace('["."', "[" + dirs))
+        found = linked(built(7, packages[1]))[four[0]]
+        if name not in found or found == first[four[0]]:
+            raise Failure("an include directory of its own gave four.c the object of another")
+    write_text(manifest, original)
+    built(0, packages[1])
+
+    print("blade: what an `-include` reads is part of the key", flush=True)
+    cobj = os.path.join(checkouts[0], "cobj")
+    forced = os.path.join(cobj, "inc", "forced.h")
+    original = read_bytes(forced).decode()
+    # Preprocessed files alone read it: five of the seven.
+    append_text(forced, "#define MORE 1\n")
+    built(5)
+    built(0)
+    write_text(forced, original)
+    built(0)
+    # clang looks in the directory it runs in first, the root package's, for both packages' C: the archive's
+    # seven files, and the five of the other that are preprocessed.
+    here = os.path.join(packages[0], "forced.h")
+    write_text(here, "#define FORCED 9\n#define DEEP 9\n")
+    changed = linked(built(12))
+    built(0)
+    if changed[four[0]] == first[four[0]]:
+        raise Failure("a file that comes to stand before an `-include`'s was not read")
+    built(0, packages[1])
+    os.remove(here)
+    built(0)
+    # A precompiled header is read in place of the file, and no depfile names it, so nothing of it is stored.
+    texts = {}
+    for name in ("clib", "cobj"):
+        path = os.path.join(checkouts[0], name, "Saw.toml")
+        texts[path] = read_bytes(path).decode()
+        write_text(path, re.sub(r"c-sources = \[.*\]", 'c-sources = ["c/four.c"]', texts[path]))
+    built(1)
+    built(0)
+    # One here that gives the time is named by a relative path, and its key would not tell what it makes.
+    write_text(here, '#define FORCED 9\nstatic const char *const forced_at = __TIME__;\n')
+    built(2)
+    built(2)
+    os.remove(here)
+    built(0)
+    line = next(text for text in seen if "/cobj/c/four.c" in text).split()
+    at = line.index("-c")
+    shared = line[:at] + line[at + 2:line.index("-o")] + line[line.index("-I"):line.index("-include")]
+    for kind in ("pch", "gch"):
+        code, said = run([real_clang] + shared + ["-x", "c-header", forced, "-o", "%s.%s" % (here, kind)], SMOKE_TIMEOUT_S)
+        if code != 0:
+            raise Failure("clang made no precompiled header\n%s" % said)
+        built(2)
+        built(2)
+        os.remove("%s.%s" % (here, kind))
+        built(0)
+    for path, text in texts.items():
+        write_text(path, text)
+    built(0)
 
 
 def check_blade_freshness_closure(binary, package, root, triple, unset, linker):
@@ -3754,6 +3898,7 @@ def lane():
         check_blade_object_paths()
         check_blade_object_store()
         check_blade_c_store()
+        check_blade_c_places()
         check_blade_no_hidden_alloc()
         check_blade_max_task_frame()
         check_blade_native()

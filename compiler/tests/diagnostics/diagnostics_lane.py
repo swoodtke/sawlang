@@ -139,6 +139,12 @@ CASES = [
          command=("build", "--freestanding", "--target", "arm64-apple-darwin")),
     Case("api_docs", "public func area() -> Int { sdie }\n", command=("build", "--emit-docs")),
     Case("lint", REDUNDANT, command=("lint",)),
+    # A finding and a refusal whose messages repeat source of several lines.
+    Case("lint_several_lines", "struct Count { n: Int }\n\nfunc main() {\n    let counts: Vector<Count> = [Count(n: 1)]\n"
+                               "    var one = counts[\n        0\n    ]\n    one.n = 3\n}\n", command=("lint",)),
+    Case("refusal_several_lines", "struct Bag { items: Vector<Vector<Int>> }\nextension Bag: NoCopy {}\n\nfunc main() {\n"
+                                  "    let bag = Bag(items: [[1]])\n    let first = bag.items[\n        0\n    ]\n"
+                                  "    print(first.len())\n}\n"),
     Case("lint_several_files", {"main.saw": REDUNDANT, "broken.saw": "func main() {\n    print(missing)\n}\n",
                                 "clean.saw": "func main() {\n    print(1)\n}\n"},
          command=("lint",), last=("main.saw", "broken.saw", "clean.saw")),
@@ -181,6 +187,12 @@ def recorded(out):
     return found
 
 
+def is_heading(line, heading):
+    """Whether `line`, of the text form, is the record's `heading`. An `…` before a backtick stands for the
+    lines after the first of what the backticks quote."""
+    return re.fullmatch(".*?`".join(re.escape(part) for part in line.split("…`")), heading) is not None
+
+
 def shown(out):
     """The same of `out`, text: each entry's first and last line, and the line
     that closes the report."""
@@ -203,7 +215,9 @@ def forms_agree(lane, name, records, text):
     lane.check(records[2] == text[2], "%s: the forms differ on standard error" % name)
     listed = recorded(records[1])
     entries, closing = shown(text[1])
-    lane.check(len(listed) > 0 and entries == listed, "%s: the text lists %s, and the records %s"
+    agree = len(entries) == len(listed) and all(
+        rule == closes and is_heading(line, heading) for (line, closes), (heading, rule) in zip(entries, listed))
+    lane.check(len(listed) > 0 and agree, "%s: the text lists %s, and the records %s"
                % (name, entries[:3], listed[:3]))
     lane.check(closing == counted(records[1]), "%s: the text closes with %r, for %r"
                % (name, closing, counted(records[1])))

@@ -1,7 +1,8 @@
 // A file of an image's C goes by its place, its package's name and its path
-// there, which reads back to the file: a package that lies inside another names
-// its own files, a directory whose name only begins like a package's is in
-// none, and a system header or a relative path stands as written. The clang
+// there, which reads back to the file, and so does a directory, the package's
+// own included: a package that lies inside another names its own files, a
+// directory whose name only begins like a package's is in none, and a system
+// header or a relative path stands as written. The clang
 // maps name each root, the innermost last, since clang takes the last match. And
 // an object goes to the store only when each `c-flags` word is one known to have
 // clang read and write nothing its depfile does not name. And the paths one
@@ -21,30 +22,56 @@ func main() {
     assert(places.place("/w/musl/src/a.c").equals("<musl>/src/a.c"), "a dependency's file")
     assert(places.place("/w/app/c/a.c").equals("<app>/c/a.c"), "the root's file")
     assert(places.place("/w/app/.blade/deps/inner/a.c").equals("<inner>/a.c"), "a package inside another")
-    let elsewhere: Vector<String> = ["/w/muslin/a.c", "/w/musl", "/usr/include/stdio.h", "c/a.c", "../musl/a.c"]
+    assert(places.place("/w/musl").equals("<musl>"), "a package's own directory")
+    assert(places.place("/w/app/.blade/deps/inner").equals("<inner>"), "that of a package inside another")
+    let elsewhere: Vector<String> = ["/w/muslin/a.c", "/w/muslin", "/w/mus", "/w", "/", "/usr/include/stdio.h", "c/a.c",
+                                     "../musl/a.c", "../musl", "."]
     for path in elsewhere.iter() {
         assert(places.place(path).equals(path), "{path} is in no package's directory as written")
         assert(places.path(path).equals(path), "and reads back as it is")
     }
-    let inside: Vector<String> = ["/w/musl/src/a.c", "/w/app/c/a.c", "/w/app/.blade/deps/inner/a.c"]
+    let inside: Vector<String> = ["/w/musl/src/a.c", "/w/app/c/a.c", "/w/app/.blade/deps/inner/a.c", "/w/musl", "/w/app",
+                                  "/w/app/.blade/deps/inner"]
     for path in inside.iter() {
         assert(places.path(places.place(path)).equals(path), "{path} reads back")
     }
 
     let moved = places_of("/z/y/app", "/z/musl/")
     assert(moved.path(places.place("/w/musl/src/a.c")).equals("/z/musl/src/a.c"), "the same place in another checkout")
+    assert(moved.path(places.place("/w/musl")).equals("/z/musl"), "the same package's directory there")
+    // Paths that name different files or directories never share a name.
+    let apart: Vector<String> = ["/w/musl", "/w/app", "/w/musl/inc", "/w/app/inc", "/w/app/musl", "/w/musl-old", "/w"]
+    var names: Set<String> = Set<String>()
+    for path in apart.iter() {
+        assert(try! names.insert(places.place(path)), "{path} has a name of its own")
+    }
+
+    // A dependency from git lies at a relative path, and its version is part of it.
+    let library: Vector<String> = ["lib"]
+    let checkout: Vector<String> = [".blade/deps/lib-1.0.0"]
+    let fetched = Places(names: &library, dirs: &checkout)
+    assert(fetched.place(".blade/deps/lib-1.0.0").equals("<lib>"), "a relative package's own directory")
+    assert(fetched.place(".blade/deps/lib-1.0.0/a.c").equals("<lib>/a.c"), "and a file of it")
 
     let flags = places.map_flags()
     assert(flags[0].equals("-ffile-compilation-dir=."), "the compilation directory is fixed: {flags[0]}")
     assert(flags[flags.len() - 1].equals("-ffile-prefix-map=/w/app/.blade/deps/inner/=inner/"), "the innermost root is mapped last")
-    assert(flags.len() == 4, "one map for each package")
+    assert(flags.len() == 7, "two maps for each package")
+    let own: Vector<String> = ["-fdebug-prefix-map=/w/app=app", "-fdebug-prefix-map=/w/musl=musl",
+                               "-fdebug-prefix-map=/w/app/.blade/deps/inner=inner"]
+    for flag in own.iter() {
+        assert(flags.contains(&flag), "debug information names no package's own directory: {flag}")
+    }
 
     let none = Vector<String>()
     assert(is_storable(&none), "no flags")
-    let known: Vector<String> = ["-std=c99", "-nostdinc", "-Wall", "-Wno-unused-parameter", "-g", "-ffp-contract=off", "-UMODE"]
+    let known: Vector<String> = ["-std=c99", "-nostdinc", "-Wall", "-Wno-unused-parameter", "-g", "-ffp-contract=off", "-UMODE",
+                                 "-ffreestanding", "-fhosted"]
     assert(is_storable(&known), "flags that name no file")
+    let forced: Vector<String> = ["-w", "-include", "a,b.h", "-include", "-include", "-Wall"]
+    assert(is_storable(&forced), "an `-include` and the file after it, whatever its name")
     let unknown: Vector<String> = ["-save-temps=obj", "-gsplit-dwarf", "--coverage", "-fprofile-use=p.profdata", "-Wa,-I,inc",
-                                   "-Wp,-MD,x.d", "-include", "extra.h", "-isystem", "-fplugin=p.so", "@flags.txt", "-std=",
+                                   "-Wp,-MD,x.d", "-include", "extra.h", "-includeextra.h", "-include-pch", "-imacros", "-isystem", "-fplugin=p.so", "@flags.txt", "-std=",
                                    "-fsome-later-flag"]
     for flag in unknown.iter() {
         let one: Vector<String> = ["-Wall", flag]

@@ -8,6 +8,36 @@ struct Row {
     n: Int
 }
 
+// `next` lends each row `&var`, so every form that writes a loop's element
+// takes it.
+borrows struct Walk {
+    private rows: &var Rows
+    private index: Int
+}
+
+extension Walk: LendingIterator {
+    type Item = Row
+
+    public func next(&var self) borrows -> &var Row? {
+        if self.index >= self.rows.items.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.rows.items[i]
+    }
+}
+
+struct Rows: NoCopy {
+    items: Vector<Row>
+}
+
+extension Rows {
+    func walk(&var self) borrows -> Walk {
+        Walk(rows: lends self, index: 0)
+    }
+}
+
 func below(n: Int) -> Int? {
     if n < 3 { n } else { None }
 }
@@ -71,8 +101,37 @@ func passes(o: &var Int?, v: &Vector<Int>) {
     }
 }
 
+func borrowed(o: &var Int?, rows: &var Rows) {
+    var a = Row(n: 1)
+    for borrow let x in rows.walk() {
+        print(a.n + x.n)
+        a.n = 2
+    }
+    var b = Row(n: 1)
+    for borrow var x in rows.walk() {
+        x.n += 1
+        print(b.n)
+        b.n = 2
+    }
+    var c = Row(n: 1)
+    for &var x in rows.walk() {
+        x.n += 1
+        print(c.n)
+        c.n = 2
+    }
+    var d = Row(n: 1)
+    while borrow var x = o {
+        x += 1
+        print(d.n)
+        d.n = 2
+        if x > 9 { break }
+    }
+}
+
 func main() {
     var o: Int? = 1
     let v: Vector<Int> = [1, 2]
     passes(&var o, &v)
+    var rows = Rows(items: [Row(n: 1), Row(n: 2)])
+    borrowed(&var o, &var rows)
 }

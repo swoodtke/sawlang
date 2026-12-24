@@ -12,7 +12,13 @@
 // C ones never push a Saw object out. Each kind lies in generations,
 // `DIR/KIND/gN`. A build moves an entry it
 // uses into the newest one, and when that holds half the bound a new one
-// starts and all but the last are removed, so an entry in use stays. (SL-1352)
+// starts and all but the last are removed, so an entry in use stays.
+//
+// Builds of different bounds share a directory. Each one that uses a generation
+// leaves its bound beside it, as an empty file `DIR/KIND/bound-gN-ENTRIES`, and
+// a build keeps to the largest left by the last two generations or its own. So
+// a build with a small bound never drops what one with a larger keeps in use,
+// and a bound nobody asks for any more goes with its generations. (SL-1409)
 
 import blade.linkinputs.{data_digest, read_bytes}
 import blade.sosimg.{environment_value}
@@ -28,7 +34,7 @@ extern "C" {
 
 // The default bound, in entries: a generation holds half of it, enough for the
 // distinct processes of one full test run of an operating system's images.
-static STORE_ENTRIES: Int = 2048
+static STORE_ENTRIES: Int = 8192
 // The least bound that leaves each of two generations an entry.
 static STORE_ENTRIES_LEAST: Int = 2
 // The number each entry's first line carries; a change to its layout takes the
@@ -39,6 +45,10 @@ static STORE_HEADER_MAX: Int = 512
 // How often a publish tries again when another build's rotation removes the
 // generation it writes into.
 static STORE_ATTEMPTS: Int = 3
+// The part of a generation's room a build fills before it counts the entries
+// again: listing a large one costs as much as a small compile, and other builds
+// may fill the rest meanwhile.
+static ROOM_PER_COUNT: Int = 8
 static NEWLINE: Int = 10
 
 // The directories of the two kinds of entry.
@@ -121,7 +131,7 @@ func make_directories(path: Path) -> String {
 }
 
 // THE OBJECT STORE: every read and write of a shared object. A build prints at
-// most one note about what the store could not do.
+// most one note about what the store could not do or keep.
 // ENTRY POINTS:
 //     ObjectStore.open
 //     ObjectStore.at
@@ -133,12 +143,20 @@ public struct ObjectStore: NoCopy {
     private dir: String
     private entries: Int
     private noted: Bool
+    // The generation this build has left its bound beside, 0 for none yet.
+    private marked: Int
+    // The generation whose entries this build last counted, 0 for none, and how
+    // many publishes may pass before it counts them again.
+    private counted: Int
+    private unchecked: Int
+    // The paths of the entries this build published.
+    private published: Set<String>
 }
 
 extension ObjectStore {
     // A store that holds nothing and keeps nothing.
     public static func none() -> ObjectStore {
-        ObjectStore(dir: "", entries: STORE_ENTRIES, noted: false)
+        ObjectStore(dir: "", entries: STORE_ENTRIES, noted: false, marked: 0, counted: 0, unchecked: 0, published: Set<String>())
     }
 
     // The store of `kind` that `setting` asks for, its directory made; none,
@@ -160,7 +178,7 @@ extension ObjectStore {
     // The store of `kind` under the cache directory `root`, bounded to
     // `entries`.
     public static func at(root: String, kind: String, entries: Int, noted: Bool = false) -> ObjectStore {
-        var store = ObjectStore(dir: "{root}/{kind}", entries: entries, noted: noted)
+        var store = ObjectStore(dir: "{root}/{kind}", entries: entries, noted: noted, marked: 0, counted: 0, unchecked: 0, published: Set<String>())
         let problem = make_directories(Path(s: store.dir))
         if not problem.is_empty() {
             store.note("not used: {problem}")
@@ -204,6 +222,39 @@ extension ObjectStore {
         }
         out.sort()
         move out
+    }
+
+    // The bounds builds left beside the generations: each file's generation and
+    // its bound.
+    func bounds(&self) -> Vector<(Int, Int)> {
+        var out = Vector<(Int, Int)>()
+        guard let files = try? Directory.list(Path(s: self.dir)) else {
+            return move out
+        }
+        for file in files.iter() {
+            let words = try! (file.file_name() ?? "").split("-")
+            if words.len() == 3 && words[0].equals("bound") && words[1].starts_with("g") {
+                let n = words[1].substring(1, words[1].len()).to_int() ?? 0
+                let entries = words[2].to_int() ?? 0
+                if n > 0 && entries > 0 {
+                    try! out.push((n, entries))
+                }
+            }
+        }
+        move out
+    }
+
+    func bound_path(&self, n: Int, entries: Int) -> String {
+        "{self.dir}/bound-g{n}-{entries}"
+    }
+
+    // Leaves this build's bound beside generation `n`, which it uses. One that
+    // cannot be left lets a build with a smaller bound keep to its own.
+    func mark(&var self, n: Int) {
+        if self.marked != n {
+            let _ = write_bytes(self.bound_path(n, self.entries), Data())
+            self.marked = n
+        }
     }
 
     func generation_directory(&self, n: Int) -> String {
@@ -261,6 +312,7 @@ extension ObjectStore {
             }
         }
         if let object = entry_object(&entry, key) {
+            self.mark(generations[generations.len() - 1])
             return object
         }
         self.note("the entry {found} is damaged and is removed")
@@ -302,6 +354,8 @@ extension ObjectStore {
             let pending = "{final}.{getpid()}.tmp"
             match write_entry(pending, final, entry) {
                 case Ok(_) -> {
+                    let _ = try! self.published.insert(final)
+                    self.mark(newest)
                     self.rotate()
                     return
                 },
@@ -314,7 +368,7 @@ extension ObjectStore {
         self.note("cannot store {object}: {why}")
     }
 
-    // Starts a generation when the newest holds more than half of `entries`,
+    // Starts a generation when the newest holds more than half of the bound,
     // and removes those older than the one before it. Two builds that rotate
     // at once both succeed, each tolerating the other's removals.
     func rotate(&var self) {
@@ -323,11 +377,24 @@ extension ObjectStore {
             return
         }
         let newest = generations[generations.len() - 1]
+        if newest == self.counted && self.unchecked > 0 {
+            self.unchecked = self.unchecked - 1
+            return
+        }
         let held = match Directory.list(Path(s: self.generation_directory(newest))) {
             case Ok(entries) -> entries.len(),
             case Err(_) -> 0
         }
-        if held <= self.entries / 2 {
+        let bounds = self.bounds()
+        var bound = self.entries
+        for (n, entries) in bounds.iter() {
+            if n >= newest - 1 && entries > bound {
+                bound = entries
+            }
+        }
+        if held <= bound / 2 {
+            self.counted = newest
+            self.unchecked = (bound / 2 - held) / ROOM_PER_COUNT
             return
         }
         let next = self.generation_directory(newest + 1)
@@ -341,15 +408,24 @@ extension ObjectStore {
                 self.remove_generation(n)
             }
         }
+        for (n, entries) in bounds.iter() {
+            if n < newest {
+                let _ = File.remove(Path(s: self.bound_path(n, entries)))
+            }
+        }
     }
 
     // Removes generation `n`. What another build removes first is gone, and an
-    // entry one writes meanwhile keeps the directory for the next rotation.
-    func remove_generation(&self, n: Int) {
+    // entry one writes meanwhile keeps the directory for the next rotation. A
+    // build whose own entries go says so: its next run compiles them again.
+    func remove_generation(&var self, n: Int) {
         let dir = self.generation_directory(n)
         match Directory.list(Path(s: dir)) {
             case Ok(entries) -> {
                 for entry in entries.iter() {
+                    if self.published.contains(entry.as_string()) {
+                        self.note("this build made more objects than the store keeps, and dropped some of its own: raise BLADE_CACHE_ENTRIES (now {self.entries})")
+                    }
                     let _ = File.remove(entry)
                 }
             },

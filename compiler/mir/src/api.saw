@@ -8,7 +8,7 @@ import sawmir.lower.{mir_lower_program}
 import sawmir.model.{MirDiag}
 import sawmir.program.{MirProgram, mir_program}
 import sawmir.verify.{mir_verify_module}
-import sawparse.report.{Report, ReportKind, report_one_line}
+import sawparse.report.{Report, ReportKind}
 import sawresolve.api.{append_res_diag, res_report_entry}
 import sawresolve.layer.{FrontInputs, FrontLayer, FrontLayerKind, front_layer, front_layers}
 import sawresolve.verify.{res_verify_module}
@@ -223,5 +223,5 @@ public func mir_append_invariants(out: &var StringBuilder, p: &MirProgram, m: In
 }
 
 public func mir_append_diag(out: &var Report, p: &MirProgram, d: &MirDiag) {
-    out.add(res_report_entry(&p.tc.res, d.module, d.start, d.end, ReportKind.Error, d.id, report_one_line(d.message)))
+    out.add(res_report_entry(&p.tc.res, d.module, d.start, d.end, ReportKind.Error, d.id, d.message))
 }
