@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-r"""The hints check: every spelling a refusal says to write is written, and builds.
+r"""The hints check: every spelling a refusal or a lint finding says to write is
+written, and builds.
 
     python compiler/tests/typecheck/hints_check.py [CASE...]
 
@@ -19,6 +20,8 @@ mistake each, in cases:
                           edit is all it asks for, T and X are one name
     // says: S            text the message holds
     // silent             the message gives nothing to write
+    // lint: CATEGORY     the mistake is a finding of `sawc lint -W CATEGORY` in a
+                          program with no refusal; a spelling also ends it
     --- FILE              another file of the case, up to the next marker
 
 A head's spelling ends in ` { … }`, or ` { … } else { … }`, for the blocks the
@@ -64,7 +67,7 @@ def head_of(spelling):
 class Case:
     def __init__(self, name):
         self.name = name
-        self.text, self.silent = None, False
+        self.text, self.silent, self.lint = None, False, None
         self.applies, self.says, self.also, self.fill = [], [], [], None
         self.files = {"main.saw": []}
 
@@ -93,6 +96,8 @@ def load(path=CASES):
                 case.also = case.also + [(old, new.replace("\\n", "\n"))]
             elif line.startswith("// says: "):
                 case.says.append(line[9:])
+            elif line.startswith("// lint: "):
+                case.lint = line[9:]
             elif line == "// silent":
                 case.silent = True
             else:
@@ -139,6 +144,29 @@ def check(paths, list_name):
     return found
 
 
+def findings(paths, category, list_name):
+    """{path: [(category, line, col, message)]} from one `sawc lint`."""
+    listing = os.path.join(OUT, list_name)
+    with open(listing, "w") as fh:
+        fh.write("\n".join(paths) + "\n")
+    run = build.run_sawc([build.SAWC, "lint", "-Wno-all", "-W", category, "--std-root", "std", "@" + listing],
+                         cwd=REPO, timeout=TIMEOUT)
+    found = {path: [] for path in paths}
+    for line in run.stdout.split("\n"):
+        fields = line.split("\t")
+        if fields[0] == "WARNING":
+            path, row, col = fields[2].rsplit(":", 2)
+            found.setdefault(path, []).append((fields[1], int(row), int(col), fields[3]))
+    return found
+
+
+def add_findings(records, cases, list_name):
+    """Adds the findings of each lint case that no refusal stops to its record."""
+    for category in sorted({case.lint for case, _ in cases.values() if case.lint}):
+        paths = sorted(path for path, (case, _) in cases.items() if case.lint == category and records.get(path) == [])
+        records.update(findings(paths, category, list_name))
+
+
 def replaced(source, text, new, line, col):
     """`source` with the `text` that holds line:col replaced, or None."""
     lines = source.split("\n")
@@ -157,12 +185,13 @@ def run(failures, counts, only=()):
         files = {name: "\n".join(rows) + "\n" for name, rows in case.files.items()}
         wrong[write(case, "wrong", files)] = (case, files)
     records = check(sorted(wrong), "wrong.txt")
+    add_findings(records, wrong, "wrong-lint.txt")
     fixed = {}
     for path, (case, files) in sorted(wrong.items()):
         where = "typecheck hint %s" % case.name
         found = records.get(path, [])
         if len(found) != 1:
-            failures.append("%s: %d refusals, not one: %s" % (where, len(found), found[:3]))
+            failures.append("%s: %d refusals and findings, not one: %s" % (where, len(found), found[:3]))
             continue
         _, line, col, message = found[0]
         for said in case.says:
@@ -195,6 +224,7 @@ def run(failures, counts, only=()):
                 continue
             fixed[write(case, "fixed%d" % k, dict(files, **{"main.saw": text}))] = (case, spelling)
     records = check(sorted(fixed), "fixed.txt")
+    add_findings(records, fixed, "fixed-lint.txt")
     for path, (case, spelling) in sorted(fixed.items()):
         found = records.get(path)
         if found is None or found:

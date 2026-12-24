@@ -7675,6 +7675,10 @@ any depth of cases.
   `guard` takes none, since nothing would show how long it holds the original:
   write `if &var p = e { … } else { … }`.
 
+**A write to your own copy** that nothing reads afterwards is lost, as in
+`if var p = best { p.score = 20 }`. The `unused-binding` lint reports it and
+names the `&var` spelling (see [Lost writes](#lost-writes)).
+
 **An unmarked `var` that writes in place.** Over a lend, `if var`, `while var`
 and `for var` bind the place itself, and so does a `var` payload in a `match`
 over a lend, a field, an element, `self` or a `&var` parameter. Those are the
@@ -18028,7 +18032,7 @@ wherever a category's is.
 | `naming-case` | style | a type, associated type or enum case that is not UpperCamelCase (one trailing `_` that escapes a keyword, as in `True_`, is ignored), a static that is not SCREAMING_SNAKE_CASE, or a function, method, requirement, field, parameter, `let`/`var` binding or generic parameter that is not snake_case (a const generic parameter is SCREAMING_SNAKE_CASE); leading `_` is ignored. Exempt: `@export` and `extern` declarations and members of a conformance extension, whose names something else fixes. Pattern bindings, `for` variables and closure parameters are not checked | no | on |
 | `missing-docs` | docs | a `public` declaration, a case of a public enum, a member of a public trait, a method or `init` whose tier is `public`, or a field of a public struct that is not `private`, with no `///` doc comment. Exempt: conformance members, `main`, and every declaration of a module that declares `main` | no | off |
 | `unused-private` | unused | a module-private declaration (function, static, struct, enum, trait, type alias, extension member or field) that nothing in its module names; `main`, `@export`/`@section`/`@weak` declarations, test declarations, members that meet a trait requirement and fields a `@synthesize`d body reads are exempt. A field that only assembly, hardware or a layout reads takes `@lint(allow=unused-private)` on the field (see [`@lint`](#lint)) | no | on |
-| `unused-binding` | unused | a local, parameter or pattern binding whose value is never read, including a `var` that is only assigned; a `_`-prefixed name, a value whose drop runs a hand-written `deinit`, a closure parameter and the parameters of a conformance member, a trait's default body or an `@export` function are exempt | no | on |
+| `unused-binding` | unused | a local, parameter or pattern binding whose value is never read, including a `var` that is only assigned, with `=` or a compound assignment, and a `var` whose part is written when nothing can read it afterwards (see [Lost writes](#lost-writes)); a `_`-prefixed name, a value whose drop runs a hand-written `deinit`, a closure parameter and the parameters of a conformance member, a trait's default body or an `@export` function are exempt | no | on |
 | `unreachable-code` | unused | the first statement after one that never completes (`return`, `break`, `continue`, `panic`, a call of a `-> Never` function, a `while` with no `break`), once per block. The fix-it deletes it and every statement after it to the end of the block, with the comment that ends each of their lines | yes | on |
 | `pointer-from-shared` | migration | nothing: a shared reference `&x` converted to a writable `UnsafePointer<T>` is the compile error `unsafe.writable-pointer` (see [Writable pointers](#writable-pointers-come-from-writable-references)). The name stays registered, so an `@lint(allow=pointer-from-shared)` that is left over is reported by `unused-lint` | no | on |
 | `unwritten-var` | redundant | a `var` statement, or a tuple destructuring `var`, whose names nothing writes, so `let` says the same; a write is every use the writability check judges (an assignment, a compound or `?.` assignment, `&var`, a `&var self` receiver such as `take()`, a `[&var x]` capture, an exclusive window or exclusive-only accessor read, a `lend`), and a `for` head. `if var`, `while var`, `case` patterns, `for var` and `borrow var` are left alone | yes | on |
@@ -18060,6 +18064,52 @@ puts `m` in the program. An extension the file's calls took from `m` counts as
 an effect. `prelude-import` takes a
 prelude name out of a selective import, and the line when nothing else is left
 in it and it supplies no extension the file uses.
+
+#### Lost writes
+
+`unused-binding` also reports a `var` when a part of its own value is written and
+nothing can read the `var` after that write. Most often the `var` is a copy, and
+the write was meant for the original:
+
+```saw
+struct Player { score: Int }
+
+func main() {
+    var best: Player? = Player(score: 1)
+    if var p = best { p.score = 9 }
+    // unused-binding: `p.score = 9` is a lost write, since `p` is a copy and
+    //                 nothing reads it afterwards: write `if &var p = best { … }`
+    //                 to change the original
+    print(best!.score)                    // prints: 1
+}
+```
+
+- **A write of a part** is an assignment, compound or not, through fields, tuple
+  elements, payloads (`p.o! = v`, `p.o?.x = v`), and elements of a fixed array, a
+  `Vector`, a `Map` or a `Data` the value holds. Those elements end with the
+  value, so nothing else sees the write.
+- **A read** is any other use of the binding or of a part of it that can run
+  after the write: on one path, or in the next turn of a loop. A use that runs
+  only before the write is none, so `if q.n < 3 { q.n = 3 }` is reported. A
+  compound assignment reads its target only to write it back, and is none
+  either. A closure that captures the binding, and an address taken of it, count
+  as reads wherever they stand.
+- **A whole variable** is reported when nothing reads it anywhere but its own
+  compound assignments: `var k = 0; k += f()` is, though `f` still runs, and so
+  is `k += k`. One that is read before its last write is not, as in
+  `print(k); k += 1`.
+- **Not reported:** the exempt bindings of the table; a value of a type parameter
+  that no bound makes `Copy`, since its end may run a `deinit`; a write that
+  stores or releases an `Arc`, which its other holders see; a write through a
+  pointer, a slice or another type's `[]`, which lands in storage something else
+  may hold; and a name for the original, such as a `&var` parameter, a `&var`
+  binding or a `borrow` block's.
+
+The message names what to write where the binding copied a place that can be
+written: the `&var` head or pattern, `v[0].n = 3` or a `borrow var` block for
+`var q = v[0]`, and `v.find(0)` for `v.get(0)`. There is no fix-it, since a copy
+may be what was meant. A copy that is written and then read is not reported, even
+when the reader expected the original to change.
 
 #### Turning categories on and off
 

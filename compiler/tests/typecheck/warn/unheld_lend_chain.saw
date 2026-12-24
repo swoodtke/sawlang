@@ -1,0 +1,27 @@
+// warns: 4
+// lint: unheld-lend
+// fix: none
+// a condition of a chain that binds nothing over a lock is closed before the
+// next condition, and the finding names the head the chain is written with
+// (SL-1391, SL-1358)
+// message: name it to hold it, `if let _held = lock.try_lock()`
+// message: name it to hold it, `while let _held = lock.try_lock()`
+
+import std.spinlock.{SpinLock}
+
+func more(n: Int) -> Bool {
+    n > 0
+}
+
+func main() {
+    let lock = SpinLock(1)
+    if let _ = lock.try_lock() && more(1) { print("first") }
+    if more(1) && let _ = lock.try_lock() { print("last") }
+    while let _ = lock.try_lock() && more(1) { break }
+    if more(0) {
+        print("no")
+    } else if let _ = lock.try_lock() && more(1) {
+        print("else")
+    }
+    if let n = lock.try_lock() && more(n) { print("held {n}") }
+}

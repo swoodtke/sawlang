@@ -1,0 +1,631 @@
+// The part-write half of the `unused-binding` rule (`check_unused_binding`):
+// which assignments write a part of a local's own value, whether anything can
+// read the local after one, and the message that names the original a copy was
+// taken from. (SL-1384)
+
+import sawparse.grammar.{Alt}
+import sawresolve.collect.{res_is_top_level}
+import sawresolve.layer.{FrontLayer}
+import sawresolve.model.{ResBindKind}
+import sawtypecheck.adjust.{TC_FIT_EXACT}
+import sawtypecheck.binders.{TcBinder}
+import sawtypecheck.bodies.{tc_check_bodies}
+import sawtypecheck.checks.{tc_check_unsafe}
+import sawtypecheck.lint.{Lint}
+import sawtypecheck.lintselect.{tc_module_is_std}
+import sawtypecheck.members.{tc_build_members}
+import sawtypecheck.model.{TC_EFFECT_UNSAFE, TcRole}
+import sawtypecheck.mutability.{TcMutTables, tc_mut_tables}
+import sawtypecheck.nodetable.{TcNodeTable, tc_node_table}
+import sawtypecheck.program.{TcProgram}
+import sawtypecheck.redundantuse.{tc_check_redundant_copy}
+import sawtypecheck.signatures.{TcContext}
+import sawtypecheck.typeops.{TcClient}
+import sawtypecheck.types.{TcKind}
+
+// The nodes noted for each binding, a list per declaring leaf. `head` holds
+// the entry noted last.
+public struct TcMentions {
+    head: TcNodeTable<Int>
+    nodes: Vector<Int>
+    next: Vector<Int>
+}
+
+extension TcMentions: NoCopy {}
+
+extension TcMentions {
+    public func note(&var self, binding: Int, node: Int) {
+        try! self.nodes.push(node)
+        try! self.next.push(self.head[binding])
+        self.head[binding] = self.nodes.len() - 1
+    }
+}
+
+public func tc_mentions(base: Int, end: Int) -> TcMentions {
+    TcMentions(head: tc_node_table(base, end, -1), nodes: Vector<Int>(), next: Vector<Int>())
+}
+
+// The construct a binding stands in, which decides how its original is
+// written in place.
+enum TcCopyForm {
+    case Statement,
+    case IfHead,
+    case WhileHead,
+    case GuardHead,
+    case Payload,
+    // One that copies no place, such as a `for` over values.
+    case Other
+}
+
+// Where a binding's value was taken from: the initializer, optional head
+// subject or scrutinee `subject`, and the `.0` steps to the binding's part.
+struct TcCopySource {
+    form: TcCopyForm
+    subject: Int
+    // The pattern a `match` arm writes, or the target of any other head.
+    pattern: Int
+    steps: String
+}
+
+extension TcCopySource {
+    static func none() -> TcCopySource {
+        TcCopySource(form: TcCopyForm.Other, subject: -1, pattern: -1, steps: "")
+    }
+}
+
+// The std containers that own their elements outright, so a write of one ends
+// with the container. A shared `Data` separates its bytes before the write.
+func tc_owns_elements(name: String) -> Bool {
+    name.equals("Vector") || name.equals("Map") || name.equals("Data")
+}
+
+extension TcProgram {
+    // The assignment that writes a part of the local named at `leaf` in the
+    // local's own value, or -1: `x.a.b = v`, `x.0 = v`, `x[i] = v`, `x.o! = v`,
+    // `x.o?.a = v`, and each compound form, which reads the part only to write
+    // it back. Each step stays in storage that ends with the local: a field, a
+    // tuple element, a payload, or an element of a fixed array or of a
+    // container that owns it (`tc_owns_elements`). A step through a pointer, a
+    // slice or another type's accessor reaches storage somebody else may hold,
+    // and a field of a type with a hand-written `deinit` is read by it, so that
+    // assignment reads the local instead. A reference is never such a local:
+    // the rule leaves out the parameters and lends that are one. A part that
+    // holds an `Arc` is `writes_arc`'s to judge.
+    // ENTRY POINTS:
+    //     check_unused_binding
+    public func part_write(&self, parents: &TcNodeTable<Int>, leaf: Int) -> Int {
+        var at = parents[leaf]
+        if at < 0 || not self.has_alt(at, Alt.Expr_Name) {
+            return -1
+        }
+        var steps = 0
+        while {
+            let up = parents[at]
+            if up < 0 || self.res.first_node_child(up) != at {
+                return -1
+            }
+            if self.has_alt(up, Alt.Stmt_Assign) || self.has_alt(up, Alt.Stmt_CompoundAssign) ||
+                self.has_alt(up, Alt.Stmt_OptionalAssign_Plain) || self.has_alt(up, Alt.Stmt_OptionalAssign_Compound) {
+                return if steps > 0 { up } else { -1 }
+            }
+            if not self.owned_step(up, at) {
+                return -1
+            }
+            steps = steps + 1
+            at = up
+        }
+    }
+
+    // Whether place step `up` over `base` stays in the storage `base`'s own
+    // value holds. A refused program is asked too, whose types may be missing.
+    func owned_step(&self, up: Int, base: Int) -> Bool {
+        // The type before any adjustment, which borrows a container for its
+        // accessor. An element has the type of the reference it is lent by.
+        var t = self.expr_types[base]
+        if self.is_subscript(base) && self.referent(t) >= 0 {
+            t = self.referent(t)
+        }
+        if t < 0 {
+            return false
+        }
+        if self.is_subscript(up) {
+            let kind = self.kind_of(t)
+            if kind == TcKind.Array {
+                let element = self.expr_types[up]
+                return element >= 0 && self.kind_of(element) != TcKind.Slice
+            }
+            let d = self.nominal_decl(t)
+            return kind == TcKind.Nominal && tc_module_is_std(&self, self.res.decls[d].module) &&
+                tc_owns_elements(self.name_text(self.res.decls[d].name))
+        }
+        let optional = self.has_alt(up, Alt.Expr_OptionalMember)
+        if not optional && not self.has_alt(up, Alt.Expr_Member) {
+            return self.has_alt(up, Alt.Expr_TupleIndex) || self.has_alt(up, Alt.Expr_Paren) || self.payload_step(up)
+        }
+        if optional && not self.is_optional(t) {
+            return false
+        }
+        let owner = self.nominal_decl(if optional { self.arg_of(t, 0) } else { t })
+        let hook = self.res.names.find("deinit")
+        owner < 0 || hook < 0 || not self.has_written_deinit(owner, hook)
+    }
+
+    func is_subscript(&self, e: Int) -> Bool {
+        self.has_alt(e, Alt.Expr_Subscript_Single) || self.has_alt(e, Alt.Expr_Subscript_Multi)
+    }
+
+    // The first of `writes`, binding `leaf`'s part writes or its compound
+    // assignments, that nothing can read the binding after, or -1.
+    // ENTRY POINTS:
+    //     check_unused_binding
+    public func first_lost_write(&var self, leaf: Int, writes: &TcMentions, uses: &TcMentions, parents: &TcNodeTable<Int>) -> Int {
+        var found = -1
+        var w = writes.head[leaf]
+        while w >= 0 {
+            let write = writes.nodes[w]
+            w = writes.next[w]
+            var read = false
+            var u = uses.head[leaf]
+            while u >= 0 && not read {
+                read = self.can_follow(uses.nodes[u], write, leaf, &parents)
+                u = uses.next[u]
+            }
+            if not read && (found < 0 || self.res.nodes[write].start < self.res.nodes[found].start) {
+                found = write
+            }
+        }
+        found
+    }
+
+    // Whether `node`'s span holds `inner`'s.
+    public func spans(&self, node: Int, inner: Int) -> Bool {
+        let outer = self.res.nodes[node]
+        let n = self.res.nodes[inner]
+        outer.start <= n.start && n.end <= outer.end
+    }
+
+    // THE ORDER RULE: whether `use`, a mention of binding `leaf`, can run after
+    // assignment `write` has landed. It answers yes wherever the source does
+    // not decide:
+    //   - a closure that captures the binding, and a pointer to it, may read it
+    //     at any time;
+    //   - a loop the binding is declared outside of runs both again;
+    //   - otherwise the order is the source's, except that every part of the
+    //     assignment runs before its write, and two arms of one `if` or
+    //     `match` never both run.
+    // A use written earlier in the same expression counts as later, since a
+    // receiver is read after its arguments.
+    func can_follow(&var self, use: Int, write: Int, leaf: Int, parents: &TcNodeTable<Int>) -> Bool {
+        if self.keeps_address(use, &parents) {
+            return true
+        }
+        var meet = use
+        while meet >= 0 && not self.spans(meet, write) {
+            meet = parents[meet]
+        }
+        if meet < 0 {
+            return true
+        }
+        var at = use
+        while at >= 0 && not self.spans(at, leaf) {
+            if self.has_alt(at, Alt.Expr_Closure) || (self.repeats(at) && self.spans(at, write)) {
+                return true
+            }
+            at = parents[at]
+        }
+        if meet == write {
+            return false
+        }
+        if self.res.nodes[use].start > self.res.nodes[write].start {
+            return not self.excludes_later(meet, write)
+        }
+        not self.runs_in_order(meet)
+    }
+
+    // Whether node `e` is a loop.
+    func repeats(&self, e: Int) -> Bool {
+        guard let alt = self.node_alt(e) else {
+            return false
+        }
+        match alt {
+            case Expr_While_Conditional -> true,
+            case Expr_While_Reference -> true,
+            case Expr_While_Borrow -> true,
+            case Expr_While_Infinite -> true,
+            case Expr_WhileLet_Let -> true,
+            case Expr_WhileLet_Var -> true,
+            case Expr_While_Chain -> true,
+            case Expr_For_Plain -> true,
+            case Expr_For_Var -> true,
+            case Expr_For_Reference -> true,
+            case Expr_For_Borrow -> true,
+            case Borrow_For_Let -> true,
+            case Borrow_For_Var -> true,
+            case _ -> false
+        }
+    }
+
+    // Whether what follows `write` inside `e` is another arm: `e` is an `if`
+    // or a `match`, and `write` stands in an arm's body.
+    func excludes_later(&self, e: Int, write: Int) -> Bool {
+        if not self.has_alt(e, Alt.Expr_If) && not self.has_alt(e, Alt.Expr_Match) {
+            return false
+        }
+        let n = self.child_count(e)
+        var k = 0
+        while k < n {
+            let arm = self.child(e, k)
+            k = k + 1
+            if self.is_leaf(arm) || not self.spans(arm, write) {
+                continue
+            }
+            if self.has_alt(arm, Alt.Stmt_Block) {
+                return true
+            }
+            let arms = self.has_alt(arm, Alt.Expr_ElseIf) || self.has_alt(arm, Alt.Expr_MatchArm)
+            return arms && self.spans(self.res.last_node_child(arm), write)
+        }
+        false
+    }
+
+    // Whether the children of `e` run in the order they are written: a
+    // statement list, or a construct whose head runs before its body.
+    func runs_in_order(&self, e: Int) -> Bool {
+        if self.repeats(e) {
+            return true
+        }
+        guard let alt = self.node_alt(e) else {
+            return false
+        }
+        match alt {
+            case Stmt_Block -> true,
+            case Expr_Closure -> true,
+            case Expr_If -> true,
+            case Expr_ElseIf -> true,
+            case Expr_Match -> true,
+            case Expr_MatchArm -> true,
+            case Stmt_Guard_Let -> true,
+            case Stmt_Guard_Var -> true,
+            case Stmt_Guard_Condition -> true,
+            case Stmt_Guard_Chain -> true,
+            case Stmt_GuardChain -> true,
+            case Expr_ConditionChain -> true,
+            case Borrow_Block -> true,
+            case Expr_TryBlock -> true,
+            case Expr_Try_Catch -> true,
+            case _ -> false
+        }
+    }
+
+    // Whether the use at `leaf` leaves an address of the local behind, which
+    // something may read it through later: a reference cast to a pointer, and
+    // a reference or a receiver handed to a call that can keep one.
+    func keeps_address(&var self, leaf: Int, parents: &TcNodeTable<Int>) -> Bool {
+        var at = parents[leaf]
+        while at >= 0 {
+            let up = parents[at]
+            if up < 0 {
+                return false
+            }
+            if self.has_alt(at, Alt.Expr_Ref_Shared) || self.has_alt(at, Alt.Expr_Ref_Exclusive) {
+                if self.has_alt(up, Alt.Expr_Paren) {
+                    return true
+                }
+                let argument = self.has_alt(up, Alt.Expr_Argument_Positional) || self.has_alt(up, Alt.Expr_Argument_Labelled)
+                return not argument || self.call_keeps(parents[up])
+            }
+            if self.res.first_node_child(up) != at {
+                return false
+            }
+            let called = self.has_alt(up, Alt.Expr_Call_Paren) || self.has_alt(up, Alt.Expr_Call_ParenTrailing) || self.has_alt(up, Alt.Expr_TrailingCall)
+            if called {
+                return self.member_callee(at) && self.call_keeps(up)
+            }
+            let step = self.has_alt(up, Alt.Expr_Member) || self.has_alt(up, Alt.Expr_TupleIndex) || self.has_alt(up, Alt.Expr_Paren) ||
+                self.is_subscript(up) || self.has_alt(up, Alt.Expr_Ref_Shared) || self.has_alt(up, Alt.Expr_Ref_Exclusive) || self.payload_step(up)
+            if not step {
+                return false
+            }
+            at = up
+        }
+        false
+    }
+
+    // Whether call `e` can keep the address of what it is lent. Only an
+    // `unsafe` function can make an address from a reference; std's hands one
+    // out only as a pointer its signature names.
+    func call_keeps(&var self, e: Int) -> Bool {
+        let c = if e >= 0 { self.call_at[e] } else { -1 }
+        if c < 0 {
+            return true
+        }
+        let call = self.calls[c]
+        if call.target < 0 {
+            return call.role != TcRole.Builtin && call.role != TcRole.BuiltinOperator
+        }
+        if (self.sigs[call.target].effects & TC_EFFECT_UNSAFE) == 0 {
+            return false
+        }
+        not tc_module_is_std(&self, self.res.decls[call.target].module) || self.signature_unsafe_named(call.target) >= 0
+    }
+
+    // Whether the end of binding `leaf`'s value can run a `deinit` its type
+    // leaves open: a type parameter no bound makes `Copy` may be a guard. A
+    // value held whole and never read is reported either way.
+    // ENTRY POINTS:
+    //     check_unused_binding
+    public func drop_is_open(&var self, leaf: Int, parents: &TcNodeTable<Int>, owners: &TcNodeTable<Int>) -> Bool {
+        let t = self.local_types[leaf]
+        self.open_tier(t) && not self.copies_here(leaf, t, &parents, &owners)
+    }
+
+    // Records the finding for binding `leaf` of module `m`, whose assignment
+    // `write` is lost. It names the original where the binding copied a place
+    // that can be written, and was not `replaced` whole since. The first call
+    // builds `tables`, which the layer's other findings read.
+    // ENTRY POINTS:
+    //     check_unused_binding
+    public func record_lost_write(&var self, m: Int, leaf: Int, write: Int, replaced: Bool, layer: &FrontLayer, tables: &var TcMutTables?,
+                                  parents: &TcNodeTable<Int>, owners: &TcNodeTable<Int>) {
+        let name = self.res.text_of(m, leaf)
+        let saved = self.save_context()
+        self.enter_owner(leaf, &parents, &owners)
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(self.write_text(m, write, leaf, ""))
+        try! msg.append("` is a lost write, since ")
+        let from = if replaced { TcCopySource.none() } else { self.copy_source(leaf, &parents) }
+        let place = from.subject >= 0 && self.names_held_place(from.subject) && self.copied_as_is(leaf, &from)
+        var way = StringBuilder()
+        if place {
+            if tables.is_none() {
+                tables = tc_mut_tables(&self, &layer)
+            }
+            if self.exclusive_borrow_ok(from.subject, &var tables!) {
+                self.append_in_place(&var way, m, leaf, write, &from)
+            }
+        } else if from.subject >= 0 && (from.form == TcCopyForm.IfHead || from.form == TcCopyForm.WhileHead || from.form == TcCopyForm.GuardHead) {
+            var key = StringBuilder()
+            let lookup = self.lending_lookup(&var key, from.subject)
+            if lookup.len() > 0 && self.has_alt(from.pattern, Alt.Stmt_BindingName) {
+                try! way.append(key.build())
+                self.append_optional_head(&var way, m, leaf, write, &from, lookup)
+            }
+        }
+        let written = way.build()
+        if place || written.len() > 0 {
+            try! msg.append("`")
+            try! msg.append(name)
+            // A payload that does not copy silently moved out of its local.
+            let copied = self.copies_silently(self.local_types[leaf])
+            try! msg.append(if copied { "` is a copy" } else { "` took its value" })
+            if place && (written.len() == 0 || not copied) {
+                try! msg.append(if copied { " of `" } else { " out of `" })
+                try! msg.append(self.place_text(m, &from))
+                try! msg.append("`")
+            }
+            try! msg.append(" and nothing reads it afterwards")
+        } else {
+            try! msg.append("nothing reads `")
+            try! msg.append(name)
+            try! msg.append("` afterwards")
+        }
+        if written.len() > 0 {
+            try! msg.append(": ")
+            try! msg.append(written)
+        }
+        self.restore_context(saved)
+        self.lint_record(m, leaf, Lint.UnusedBinding, "part", msg.build(), -1, -1, "", false)
+    }
+
+    // Enters the declaration whose body holds node `e`.
+    func enter_owner(&var self, e: Int, parents: &TcNodeTable<Int>, owners: &TcNodeTable<Int>) {
+        var at = e
+        while at >= 0 {
+            if owners[at] >= 0 {
+                self.enter_decl(owners[at])
+                return
+            }
+            at = parents[at]
+        }
+    }
+
+    // Where binding `leaf` took its value from.
+    func copy_source(&self, leaf: Int, parents: &TcNodeTable<Int>) -> TcCopySource {
+        var at = parents[leaf]
+        var steps = ""
+        while at >= 0 {
+            let up = parents[at]
+            if up < 0 {
+                break
+            }
+            if self.has_alt(up, Alt.Expr_MatchArm) {
+                let whole = parents[up]
+                return TcCopySource(form: TcCopyForm.Payload, subject: self.res.first_node_child(whole), pattern: at, steps: "")
+            }
+            if self.has_alt(up, Alt.Pat_Tuple_Positional) {
+                steps = ".{self.element_index(up, at)}{steps}"
+            } else if self.has_alt(up, Alt.Stmt_Let_Mutable) || self.has_alt(up, Alt.Stmt_Destructure_Mutable) {
+                return TcCopySource(form: TcCopyForm.Statement, subject: self.res.last_node_child(up), pattern: at, steps: steps)
+            } else if self.has_alt(up, Alt.Expr_OptionalBinding_Var) {
+                return TcCopySource(form: TcCopyForm.IfHead, subject: self.head_subject(up), pattern: at, steps: steps)
+            } else if self.has_alt(up, Alt.Expr_WhileLet_Var) {
+                return TcCopySource(form: TcCopyForm.WhileHead, subject: self.head_subject(up), pattern: at, steps: steps)
+            } else if self.has_alt(up, Alt.Stmt_Guard_Var) {
+                return TcCopySource(form: TcCopyForm.GuardHead, subject: self.head_subject(up), pattern: at, steps: steps)
+            } else if not self.has_alt(up, Alt.Pat_Variant) {
+                break
+            }
+            at = up
+        }
+        TcCopySource.none()
+    }
+
+    // The place of `part` among the elements of tuple pattern `tuple`.
+    func element_index(&self, tuple: Int, part: Int) -> Int {
+        var index = 0
+        var k = 0
+        while k < self.child_count(tuple) {
+            let c = self.child(tuple, k)
+            k = k + 1
+            if c == part {
+                return index
+            }
+            if not self.is_leaf(c) {
+                index = index + 1
+            }
+        }
+        index
+    }
+
+    // Whether a statement's binding has the type of the place it copies, so a
+    // write of its part is spelled the same on the original. An annotation may
+    // wrap the value (`var q: P? = v[0]`).
+    func copied_as_is(&self, leaf: Int, from: &TcCopySource) -> Bool {
+        if from.form != TcCopyForm.Statement || from.steps.len() > 0 {
+            return true
+        }
+        var t = self.expr_types[from.subject]
+        let inner = self.referent(t)
+        if inner >= 0 {
+            t = inner
+        }
+        t == self.local_types[leaf]
+    }
+
+    // The place `from` was copied out of, as an expression a step may follow.
+    func place_text(&self, m: Int, from: &TcCopySource) -> String {
+        let text = self.text(m, from.subject)
+        if self.has_alt(from.subject, Alt.Expr_Deref) {
+            return "({text}){from.steps}"
+        }
+        "{text}{from.steps}"
+    }
+
+    // Appends what to write to reach the original place `from` names.
+    func append_in_place(&self, way: &var StringBuilder, m: Int, leaf: Int, write: Int, from: &TcCopySource) {
+        let name = self.res.text_of(m, leaf)
+        if from.form == TcCopyForm.Payload {
+            try! way.append("write `case ")
+            try! way.append(self.respelled(from.pattern, true))
+            try! way.append("` to change the original")
+            return
+        }
+        if from.form != TcCopyForm.Statement {
+            self.append_optional_head(&var way, m, leaf, write, &from, self.text(m, from.subject))
+            return
+        }
+        let place = self.place_text(m, &from)
+        try! way.append("write `")
+        if self.same_place_later(from.subject) {
+            try! way.append(self.write_text(m, write, leaf, place))
+            // A reference parameter is a name for the original already.
+            if self.is_reference(self.expr_types[from.subject]) && self.has_alt(from.subject, Alt.Expr_Name) {
+                try! way.append("` to change the original")
+                return
+            }
+            try! way.append("`, or `")
+        }
+        try! way.append("borrow var ")
+        try! way.append(name)
+        try! way.append(" = ")
+        try! way.append(place)
+        try! way.append(" \{ … \}` around the writes, to change the original")
+    }
+
+    // Appends the optional head that binds the original in `subject`. A tuple
+    // of names takes no `&var`, so the head binds the whole.
+    func append_optional_head(&self, way: &var StringBuilder, m: Int, leaf: Int, write: Int, from: &TcCopySource, subject: String) {
+        let whole = self.has_alt(from.pattern, Alt.Stmt_BindingName)
+        try! way.append(if whole { "write `" } else { "bind the whole, `" })
+        try! way.append(if from.form == TcCopyForm.WhileHead { "while" } else { "if" })
+        try! way.append(" &var ")
+        try! way.append(if whole { self.text(m, from.pattern) } else { "pair" })
+        try! way.append(" = ")
+        try! way.append(subject)
+        try! way.append(if from.form == TcCopyForm.GuardHead { " \{ … \} else \{ … \}`" } else { " \{ … \}`" })
+        if not whole {
+            try! way.append(", and write `")
+            try! way.append(self.write_text(m, write, leaf, "pair{from.steps}"))
+            try! way.append("`,")
+        }
+        try! way.append(" to change the original")
+    }
+
+    // Whether place `e`, written again after its copy was taken, still names
+    // the same storage: it calls nothing, and no index of it is a `var`.
+    func same_place_later(&self, e: Int) -> Bool {
+        var stack = Vector<Int>()
+        try! stack.push(e)
+        var root = true
+        while let at = stack.pop() {
+            if self.has_alt(at, Alt.Expr_Call_Paren) || self.has_alt(at, Alt.Expr_Call_ParenTrailing) || self.has_alt(at, Alt.Expr_TrailingCall) {
+                return false
+            }
+            if self.has_alt(at, Alt.Expr_Name) {
+                let b = self.binding_at(self.res.first_leaf(at))
+                if not root && b.kind == ResBindKind.Local && self.binder_above(b.node) == TcBinder.Mutable {
+                    return false
+                }
+                root = false
+            }
+            var k = self.child_count(at)
+            while k > 0 {
+                k = k - 1
+                let c = self.child(at, k)
+                if not self.is_leaf(c) {
+                    try! stack.push(c)
+                }
+            }
+        }
+        true
+    }
+
+    // Assignment `write` as written, with each mention of binding `leaf` in it
+    // spelled `place` unless that is empty; past one line, only up to its `=`.
+    func write_text(&self, m: Int, write: Int, leaf: Int, place: String) -> String {
+        let text = self.res.module_text(m)
+        let whole = self.res.nodes[write]
+        let line = text.substring(whole.start, whole.end)
+        let broken = line.contains("\n")
+        var out = StringBuilder()
+        var at = whole.start
+        let stop = if broken { self.res.nodes[self.res.first_node_child(write)].end } else { whole.end }
+        if place.len() > 0 {
+            var names = Vector<Int>()
+            self.collect_mentions(write, leaf, &var names)
+            var k = 0
+            while k < names.len() && self.res.nodes[names[k]].start < stop {
+                let mention = self.res.nodes[names[k]]
+                try! out.append(text.substring(at, mention.start))
+                try! out.append(place)
+                at = mention.end
+                k = k + 1
+            }
+        }
+        try! out.append(text.substring(at, stop))
+        if broken {
+            let value = self.res.nodes[self.res.last_node_child(write)].start
+            try! out.append(" ")
+            try! out.append(text.substring(stop, value).trim())
+            try! out.append(" …")
+        }
+        out.build()
+    }
+
+    // Collects the leaves under `e` that name binding `leaf`, in source order.
+    func collect_mentions(&self, e: Int, leaf: Int, out: &var Vector<Int>) {
+        if self.is_leaf(e) {
+            let b = self.binding_at(e)
+            if b.kind == ResBindKind.Local && b.node == leaf && e != leaf {
+                try! out.push(e)
+            }
+            return
+        }
+        var k = 0
+        while k < self.child_count(e) {
+            self.collect_mentions(self.child(e, k), leaf, &var out)
+            k = k + 1
+        }
+    }
+}

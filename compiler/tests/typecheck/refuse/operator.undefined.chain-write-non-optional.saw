@@ -1,0 +1,17 @@
+// refuses: operator.undefined at 16:5
+// a `?.` write through a value that is no Optional is refused, and the
+// `unused-binding` rule, which walks the target's steps, asks it for no payload
+// (SL-1384)
+
+struct P {
+    x: Int
+}
+
+func main() {
+    p_write(P(x: 1))
+}
+
+func p_write(p: P) {
+    var own = p
+    own?.x = 3
+}

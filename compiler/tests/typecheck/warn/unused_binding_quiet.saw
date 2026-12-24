@@ -2,7 +2,7 @@
 // lint: unused-binding
 // fix: none
 // `unused-binding` stays quiet for a `_`-prefixed name, a binding read only in
-// a closure or by a compound assignment, a guard whose type writes a `deinit`
+// a closure, a guard whose type writes a `deinit`
 // (also inside a Vector), an `&var` parameter that is only assigned, a closure
 // parameter, a parameter of a conformance member and of a trait's default
 // body, and an `@export` function's parameter (SL-1292)
@@ -49,8 +49,6 @@ func main() {
     let lock = Guard(n: 1)
     var guards = Vector<Guard>()
     try! guards.push(Guard(n: 2))
-    var counted = 0
-    counted += 1
     let seen = 5
     let show = { x: Int in print(seen) }
     show(1)

@@ -1,0 +1,66 @@
+// The `unreachable-code` lint category: the first statement after one that
+// never completes. (SL-1292)
+
+import sawparse.grammar.{Alt}
+import sawresolve.collect.{res_is_top_level}
+import sawtypecheck.lint.{Lint}
+import sawtypecheck.program.{TcProgram}
+
+extension TcProgram {
+    // THE `unreachable-code` rule, recorded where `check_block` meets the
+    // first statement `s` of block `b` after one that diverges: `return`,
+    // `break`, `continue`, or an expression typed `Never` (`panic`, a
+    // `-> Never` call, a `while` with no `break`). Once per block. Every
+    // statement from `s` to the block's end is as unreachable as `s`, and a
+    // block that diverges is typed `Never` with or without them, so the fix-it
+    // deletes them, each whole line they fill and the comment ending it, and
+    // leaves any comment of its own and the closing brace.
+    // ENTRY POINTS:
+    //     check_block
+    public func record_unreachable(&var self, s: Int, b: Int) {
+        let m = self.current
+        let text = self.res.module_text(m)
+        let first = self.res.nodes[s]
+        var last_end = first.end
+        let count = self.res.child_count(b)
+        var k = 0
+        var seen = false
+        while k < count {
+            let c = self.res.child(b, k)
+            k = k + 1
+            if c == s {
+                seen = true
+            }
+            let separator = self.has_alt(c, Alt.Stmt_Sep_Newline) || self.has_alt(c, Alt.Stmt_Sep_Semicolon)
+            if seen && not self.res.is_leaf(c) && not separator {
+                last_end = self.res.nodes[c].end
+            }
+        }
+        var start = first.start
+        var lead = start
+        while lead > 0 && (text.byte_at(lead - 1) == 32 || text.byte_at(lead - 1) == 9) {
+            lead = lead - 1
+        }
+        let line_start = lead == 0 || text.byte_at(lead - 1) == 10
+        if line_start {
+            start = lead
+        } else if lead > 0 && text.byte_at(lead - 1) == 59 {
+            start = lead - 1
+        }
+        var end = last_end
+        var after = end
+        while after < text.len() && (text.byte_at(after) == 32 || text.byte_at(after) == 9) {
+            after = after + 1
+        }
+        if after + 1 < text.len() && text.byte_at(after) == 47 && text.byte_at(after + 1) == 47 {
+            while after < text.len() && text.byte_at(after) != 10 {
+                after = after + 1
+            }
+        }
+        if line_start && (after >= text.len() || text.byte_at(after) == 10) {
+            end = if after < text.len() { after + 1 } else { after }
+        }
+        self.lint_record(m, s, Lint.UnreachableCode, "statement",
+                         "this statement is unreachable: the statement before it never completes", start, end, "", false)
+    }
+}

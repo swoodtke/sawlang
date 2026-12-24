@@ -1,0 +1,211 @@
+// warns: 35
+// lint: unused-binding
+// fix: none
+// a `var` whose part is written and that nothing can read afterwards is
+// reported, for each form of the write and at each copy tier, and the message
+// names the original where the binding copied a place that can be written
+// (SL-1384)
+// message: `field.n = 3` is a lost write, since `field` is a copy and nothing reads it afterwards: write `v[0].n = 3`, or `borrow var field = v[0] { … }` around the writes, to change the original
+// message: `deep.inner.x = 3` is a lost write
+// message: `element.pair.0 = 3` is a lost write
+// message: `slot.cells[1] = 3` is a lost write
+// message: `forced.maybe! = 3` is a lost write
+// message: `chained.part?.x = 3` is a lost write
+// message: `compound.n += 3` is a lost write
+// message: `chain_compound.part?.x += 3` is a lost write
+// message: `long.n = …` is a lost write, since `long` is a copy and nothing reads it afterwards: write `v[0].n = …`, or
+// message: `moving.n = 3` is a lost write, since `moving` is a copy and nothing reads it afterwards: write `borrow var moving = v[at] { … }` around the writes, to change the original
+// message: `trivial.n = 9` is a lost write, since `trivial` is a copy and nothing reads it afterwards: write `if &var trivial = local { … }` to change the original
+// message: `counted.n = 9` is a lost write, since `counted` is a copy and nothing reads it afterwards: write `if &var counted = named { … }` to change the original
+// message: `each.n = 9` is a lost write, since `each` is a copy and nothing reads it afterwards: write `while &var each = local { … }` to change the original
+// message: `got.n = 1` is a lost write, since `got` is a copy and nothing reads it afterwards: write `if &var got = v.find(0) { … }` to change the original
+// message: `kept.n = 1` is a lost write, since `kept` is a copy and nothing reads it afterwards: write `if &var kept = v.find(0) { … } else { … }` to change the original
+// message: `payload.n = 3` is a lost write, since `payload` is a copy and nothing reads it afterwards: write `case Some(&var payload)` to change the original
+// message: `taken.n = 3` is a lost write, since `taken` took its value out of `listed` and nothing reads it afterwards: write `case Some(&var taken)` to change the original
+// message: `owned.n = 3` is a lost write, since `owned` took its value out of `unique` and nothing reads it afterwards: write `case Some(&var owned)` to change the original
+// message: `first.n = 3` is a lost write, since `first` is a copy and nothing reads it afterwards: write `pair.0.n = 3`, or `borrow var first = pair.0 { … }` around the writes, to change the original
+// message: `left.n = 3` is a lost write, since `left` is a copy and nothing reads it afterwards: bind the whole, `if &var pair = couple { … }`, and write `pair.0.n = 3`, to change the original
+// message: `fixed.n = 3` is a lost write, since `fixed` is a copy of `best` and nothing reads it afterwards
+// message: `own.n = 2` is a lost write, since nothing reads `own` afterwards
+// message: `cells[0] = 5` is a lost write, since nothing reads `cells` afterwards
+// message: `list[0] = 5` is a lost write, since nothing reads `list` afterwards
+// message: `rows[0].n = 5` is a lost write, since nothing reads `rows` afterwards
+// message: `table[1] = 5` is a lost write, since nothing reads `table` afterwards
+// message: `bytes[0] = 5` is a lost write, since nothing reads `bytes` afterwards
+// message: `explicit.names[0] = "b"` is a lost write, since nothing reads `explicit` afterwards
+// message: `single.n = 3` is a lost write, since nothing reads `single` afterwards
+// message: `wrapped!.n = 3` is a lost write, since nothing reads `wrapped` afterwards
+// message: `generic.n = 3` is a lost write, since `generic` is a copy
+// message: `generic_own.value = x` is a lost write, since nothing reads `generic_own` afterwards
+// message: `keeper.n = 3` is a lost write, since nothing reads `keeper` afterwards
+// message: `kept_by?.n = 3` is a lost write, since nothing reads `kept_by` afterwards
+// message: `item.n = 3` is a lost write, since nothing reads `item` afterwards
+
+import std.data.{Data}
+
+struct Inner {
+    x: Int
+}
+
+struct Row {
+    n: Int
+    inner: Inner
+    part: Inner?
+    pair: (Int, Int)
+    cells: [Int; 2]
+    maybe: Int?
+}
+
+// Copies silently, with a retain.
+struct Named {
+    n: Int
+    name: String
+}
+
+// Copied only by `.copy()`.
+@synthesize
+struct Listed: ExplicitCopy {
+    n: Int
+    names: Vector<String>
+}
+
+// Moves only, and its drop frees nothing a program can see.
+struct Unique: NoCopy {
+    n: Int
+    names: Vector<String>
+}
+
+struct Slot<T> {
+    value: T
+    n: Int
+}
+
+func row() -> Row {
+    Row(n: 1, inner: Inner(x: 1), part: Inner(x: 2), pair: (1, 2), cells: [1, 2], maybe: 3)
+}
+
+func forms(v: &var Vector<Row>) {
+    var field = v[0]
+    field.n = 3
+    var deep = v[0]
+    deep.inner.x = 3
+    var element = v[0]
+    element.pair.0 = 3
+    var slot = v[0]
+    slot.cells[1] = 3
+    var forced = v[0]
+    forced.maybe! = 3
+    var chained = v[0]
+    chained.part?.x = 3
+    var compound = v[0]
+    compound.n += 3
+    var chain_compound = v[0]
+    chain_compound.part?.x += 3
+    var long = v[0]
+    long.n = long.n +
+        1
+    var at = 0
+    var moving = v[at]
+    at += 1
+    moving.n = 3
+}
+
+func heads(v: &var Vector<Row>, best: Row?) {
+    var local: Row? = row()
+    if var trivial = local { trivial.n = 9 }
+    var named: Named? = Named(n: 1, name: "a")
+    if var counted = named { counted.n = 9 }
+    while var each = local {
+        each.n = 9
+        break
+    }
+    if var got = v.get(0) { got.n = 1 }
+    if var fixed = best { fixed.n = 3 }
+    local = None
+    named = None
+    guard var kept = v.get(0) else { return }
+    kept.n = 1
+}
+
+func payloads(o: Row?) {
+    var local = o
+    match local {
+        case Some(var payload) -> payload.n = 3,
+        case None -> {}
+    }
+    var listed: Listed? = Listed(n: 1, names: ["a"])
+    match listed {
+        case Some(var taken) -> taken.n = 3,
+        case None -> {}
+    }
+    var unique: Unique? = Unique(n: 1, names: ["a"])
+    match unique {
+        case Some(var owned) -> owned.n = 3,
+        case None -> {}
+    }
+    var pair = (row(), 2)
+    var (first, second) = pair
+    first.n = 3
+    print(second)
+    var couple: (Row, Int)? = pair
+    if var (left, _) = couple { left.n = 3 }
+}
+
+func values(rows_in: &Vector<Row>) {
+    var own = row()
+    own.n = 2
+    var cells = [1, 2, 3]
+    cells[0] = 5
+    var list: Vector<Int> = [1, 2]
+    list[0] = 5
+    var rows = rows_in.copy()
+    rows[0].n = 5
+    var table: Map<Int, Int> = {:}
+    table[1] = 5
+    var bytes = Data()
+    try! bytes.push(1)
+    bytes[0] = 5
+    var explicit = Listed(n: 1, names: ["a"])
+    explicit.names[0] = "b"
+    var single = Unique(n: 1, names: ["a"])
+    single.n = 3
+    var wrapped: Row? = rows_in[0]
+    wrapped!.n = 3
+}
+
+// A part beside an `Arc` is the value's own.
+@synthesize
+struct Keeper: Copy {
+    state: Arc<Int>
+    n: Int
+}
+
+func beside_an_arc(state: Arc<Int>) {
+    var keeper = Keeper(state: state, n: 1)
+    keeper.n = 3
+    var kept_by: Keeper? = Keeper(state: state, n: 1)
+    kept_by?.n = 3
+}
+
+func generic_part<T: Copy>(v: &var Vector<Slot<T>>, x: T) {
+    var generic = v[0]
+    generic.n = 3
+    var generic_own = Slot<T>(value: x, n: 1)
+    generic_own.value = x
+}
+
+func each_value(o: &var Vector<Row>) {
+    while var item = o.pop() { item.n = 3 }
+}
+
+func main() {
+    var v: Vector<Row> = [row()]
+    forms(&var v)
+    heads(&var v, row())
+    payloads(row())
+    values(&v)
+    var slots: Vector<Slot<Int>> = [Slot(value: 1, n: 1)]
+    generic_part(&var slots, 2)
+    each_value(&var v)
+    beside_an_arc(try! Arc(value: 1))
+}

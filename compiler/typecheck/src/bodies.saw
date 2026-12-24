@@ -35,7 +35,6 @@ import sawtypecheck.adjust.{TC_FIT_AMBIGUOUS, TC_FIT_CONVERTED, TC_FIT_EXACT, TC
 import sawtypecheck.candidates.{tc_contains}
 import sawtypecheck.checks.{tc_check_unsafe}
 import sawtypecheck.conform.{TcSubst, tc_copy_ints, tc_extension_sets_from}
-import sawtypecheck.deadcode.{tc_check_unused_private}
 import sawtypecheck.declarations.{tc_build_signatures}
 import sawtypecheck.erasure.{tc_check_object_safety}
 import sawtypecheck.arith.{TcFault, tc_arith_convert, tc_arith_fits, tc_arith_max, tc_arith_min, tc_arith_text, tc_float_bits}
@@ -57,6 +56,8 @@ import sawtypecheck.tier.{tc_max}
 import sawtypecheck.typeops.{TcClient}
 import sawtypecheck.types.{TC_CONST_ADOPT, TC_CONST_CAST, TC_CONST_NEG, TC_CONST_NOT, TC_CONST_SHL, TC_CONST_SHR,
                                TC_HOLDS_PARAM, TC_HOLDS_UNFOLDED, TcKind, tc_const_op_of, tc_kind_wraps}
+// For the extension writing `record_unreachable`.
+import sawtypecheck.unreachable as _
 import sawtypecheck.walks.{TC_INSTANTIATION_DEPTH, TcMemo, tc_memo}
 
 // A constant over const parameters as typecheck's type for it, `t`, and the
@@ -9619,7 +9620,7 @@ extension TcProgram {
 
     // Pattern `p` as written, with every `var` binding spelled `&var`
     // (`marked`), or every `&var` spelled `var`.
-    func respelled(&self, p: Int, marked: Bool) -> String {
+    public func respelled(&self, p: Int, marked: Bool) -> String {
         var edits = Vector<Int>()
         self.collect_patterns(p, if marked { Alt.Pat_VarBinding } else { Alt.Pat_ReferenceBinding }, &var edits)
         let text = self.res.module_text(self.node_module(p))
@@ -9665,7 +9666,8 @@ extension TcProgram {
     // ENTRY POINTS:
     //     check_borrow_unwrap
     //     check_marks
-    func names_held_place(&self, e: Int) -> Bool {
+    //     record_lost_write (lostwrites.saw)
+    public func names_held_place(&self, e: Int) -> Bool {
         var at = self.unparen(e)
         var steps = 0
         while at >= 0 && steps < 10_000 {
@@ -9830,7 +9832,7 @@ extension TcProgram {
     // written, the call of the receiver's lookup that lends the same element
     // writable, `c.find(k)`, or "" when there is none. A key the lookup takes
     // by reference is named first, in `msg`, when it is written as a value.
-    func lending_lookup(&var self, msg: &var StringBuilder, subject: Int) -> String {
+    public func lending_lookup(&var self, msg: &var StringBuilder, subject: Int) -> String {
         let at = self.unparen(subject)
         if not self.is_getter(at) {
             return ""
@@ -20871,7 +20873,7 @@ extension TcProgram {
 
     // What declares the binding at leaf `binding`: the nearest binding
     // construct above it, as the mutability funnel reads it.
-    func binder_above(&self, binding: Int) -> TcBinder {
+    public func binder_above(&self, binding: Int) -> TcBinder {
         let path = self.path_to(binding)
         if path.len() == 0 {
             return TcBinder.Unknown

@@ -1372,3 +1372,258 @@ func g(o: Int?, n: Int) {
     print(x)
 }
 func main() { g(3, 4) }
+
+=== lost-write-of-an-element
+// lint: unused-binding
+// text: var q = v[0]; q.n = 3
+// apply: v[0].n = 3
+// also: borrow var q = v[0] => borrow var q = v[0] { q.n = 3 }
+// apply: borrow var q = v[0]
+struct P { n: Int }
+func f(v: &var Vector<P>) {
+    var q = v[0]; q.n = 3
+}
+func main() { }
+
+=== lost-write-that-reads-its-copy
+// lint: unused-binding
+// text: var q = v[0]; q.n = q.n + 1
+// apply: v[0].n = v[0].n + 1
+// also: borrow var q = v[0] => borrow var q = v[0] { q.n = q.n + 1 }
+// apply: borrow var q = v[0]
+struct P { n: Int }
+func f(v: &var Vector<P>) {
+    var q = v[0]; q.n = q.n + 1
+}
+func main() { }
+
+=== lost-write-of-an-element-at-a-moving-index
+// lint: unused-binding
+// text: var q = v[i]; i += 1; q.n = 3
+// also: borrow var q = v[i] => borrow var q = v[i] { q.n = 3 }; i += 1
+// apply: borrow var q = v[i]
+struct P { n: Int }
+func f(v: &var Vector<P>) {
+    var i = 0
+    var q = v[i]; i += 1; q.n = 3
+    print(i)
+}
+func main() { }
+
+=== lost-write-of-a-field-of-self
+// lint: unused-binding
+// text: var q = self.best; q.n += 3
+// apply: self.best.n += 3
+// also: borrow var q = self.best => borrow var q = self.best { q.n += 3 }
+// apply: borrow var q = self.best
+struct P { n: Int }
+struct Game { best: P }
+extension Game {
+    func f(&var self) {
+        var q = self.best; q.n += 3
+    }
+}
+func main() { }
+
+=== lost-write-of-a-parameter
+// lint: unused-binding
+// text: var q = p; q.n = 3
+// apply: p.n = 3
+struct P { n: Int }
+func f(p: &var P) {
+    var q = p; q.n = 3
+}
+func main() { }
+
+=== lost-write-of-a-local
+// lint: unused-binding
+// text: var q = p; q.n = 3
+// apply: p.n = 3
+// also: borrow var q = p => borrow var q = p { q.n = 3 }
+// apply: borrow var q = p
+struct P { n: Int }
+func main() {
+    var p = P(n: 1)
+    var q = p; q.n = 3
+    print(p.n)
+}
+
+=== lost-write-of-a-pointee
+// lint: unused-binding
+// text: var q = *p; q.n = 3
+// apply: (*p).n = 3
+// also: borrow var q = (*p) => borrow var q = (*p) { q.n = 3 }
+// apply: borrow var q = (*p)
+struct P { n: Int }
+func f(p: UnsafePointer<P>) unsafe {
+    var q = *p; q.n = 3
+}
+func main() { }
+
+=== lost-write-of-a-tuple-part
+// lint: unused-binding
+// text: var (a, b) = pair; a.n = b
+// also: pair.0.n = b => let (_, b) = pair; pair.0.n = b
+// apply: pair.0.n = b
+// also: borrow var a = pair.0 => let (_, b) = pair; borrow var a = pair.0 { a.n = b }
+// apply: borrow var a = pair.0
+struct P { n: Int }
+func main() {
+    var pair = (P(n: 1), 2)
+    var (a, b) = pair; a.n = b
+    print(pair.0.n)
+}
+
+=== lost-write-of-a-payload
+// lint: unused-binding
+// text: if var p = best
+// apply: if &var p = best
+struct P { n: Int }
+func main() {
+    var best: P? = P(n: 1)
+    if var p = best { p.n = 9 }
+}
+
+=== lost-write-of-a-payload-of-the-same-name
+// lint: unused-binding
+// text: if var best = best
+// apply: if &var best = best
+struct P { n: Int }
+func main() {
+    var best: P? = P(n: 1)
+    if var best = best { best.n = 9 }
+}
+
+=== lost-write-in-an-else-if
+// lint: unused-binding
+// text: else if var p = best
+// also: { print(1) } if &var => { print(1) } else if &var
+// apply: if &var p = best
+struct P { n: Int }
+func f(c: Bool) {
+    var best: P? = P(n: 1)
+    if c { print(1) } else if var p = best { p.n = 9 }
+}
+func main() { }
+
+=== lost-write-in-a-loop-head
+// lint: unused-binding
+// text: while var p = best
+// apply: while &var p = best
+struct P { n: Int }
+func f(best: &var P?) { while var p = best { p.n = 9; best = None } }
+func main() { }
+
+=== lost-write-of-parts-of-a-payload
+// lint: unused-binding
+// says: bind the whole, `if &var pair = both { … }`, and write `pair.0.n = 9`, to change the original
+// text: if var (a, _) = both { a.n = 9 }
+// also: if &var pair = both => if &var pair = both { pair.0.n = 9 }
+// apply: if &var pair = both
+struct P { n: Int }
+func f(both: &var (P, Int)?) {
+    if var (a, _) = both { a.n = 9 }
+}
+func main() { }
+
+=== lost-write-of-a-getters-copy
+// lint: unused-binding
+// text: if var p = v.get(0)
+// apply: if &var p = v.find(0)
+struct P { n: Int }
+func f(v: &var Vector<P>) { if var p = v.get(0) { p.n = 9 } }
+func main() { }
+
+=== lost-write-of-a-getters-copy-by-a-value-key
+// lint: unused-binding
+// says: name the key, `let key = 3`, then write
+// text: if var p = m.get(3)
+// also: if &var p => let key = 3; if &var p
+// apply: if &var p = m.find(&key)
+struct P { n: Int }
+func f(m: &var Map<Int, P>) {
+    if var p = m.get(3) { p.n = 9 }
+}
+func main() { }
+
+=== lost-write-after-a-guard
+// lint: unused-binding
+// text: guard var p = best else { return }; p.n = 9
+// also: if &var p = best => if &var p = best { p.n = 9 } else { return }
+// apply: if &var p = best
+struct P { n: Int }
+func f(best: &var P?) {
+    guard var p = best else { return }; p.n = 9
+}
+func main() { }
+
+=== lost-write-of-a-match-payload
+// lint: unused-binding
+// text: case Some(var p)
+// apply: case Some(&var p)
+struct P { n: Int }
+func main() {
+    var best: P? = P(n: 1)
+    match best {
+        case Some(var p) -> p.n = 9,
+        case None -> {}
+    }
+}
+
+=== lost-write-of-a-payload-that-moves
+// lint: unused-binding
+// text: case Some(var p)
+// apply: case Some(&var p)
+struct P: NoCopy { n: Int, names: Vector<String> }
+func main() {
+    var best: P? = P(n: 1, names: [])
+    match best {
+        case Some(var p) -> p.n = 9,
+        case None -> {}
+    }
+}
+
+=== lost-write-of-a-place-that-cannot-be-written
+// lint: unused-binding
+// says: since `p` is a copy of `best` and nothing reads it afterwards
+// silent
+struct P { n: Int }
+func f(best: &P?) { if var p = best { p.n = 9 } }
+func main() { }
+
+=== lost-write-of-a-value-of-its-own
+// lint: unused-binding
+// says: `p.n = 9` is a lost write, since nothing reads `p` afterwards
+// silent
+struct P { n: Int }
+func make() -> P? { P(n: 1) }
+func main() { if var p = make() { p.n = 9 } }
+
+=== lost-count-of-a-field
+// lint: unused-binding
+// text: var k = s.count; k += 1
+// apply: s.count += 1
+// also: borrow var k = s.count => borrow var k = s.count { k += 1 }
+// apply: borrow var k = s.count
+struct Stats { count: Int }
+func f(s: &var Stats) {
+    var k = s.count; k += 1
+}
+func main() { }
+
+=== lost-count-of-a-payload
+// lint: unused-binding
+// text: if var n = s.count
+// apply: if &var n = s.count
+struct Stats { count: Int? }
+func f(s: &var Stats) { if var n = s.count { n += 1 } }
+func main() { }
+
+=== lost-count-of-its-own
+// lint: unused-binding
+// says: `k += 1` is a lost write, since nothing reads `k` afterwards
+// silent
+func main() {
+    var k = 0
+    k += 1
+}

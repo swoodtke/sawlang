@@ -1,17 +1,21 @@
-// The dead-code lint categories: `unused-private` (a module-private
-// declaration nothing in its module names), `unused-binding` (a local,
-// parameter or pattern binding never read) and `unreachable-code` (the first
-// statement after one that never completes). All three are report-only, since
-// deleting code is a person's call. (SL-1292)
+// Two dead-code lint categories: `unused-private` (a module-private
+// declaration nothing in its module names) and `unused-binding` (a local,
+// parameter or pattern binding never read, or never after a part of it is
+// written). Both are report-only, since deleting code is a person's call; the
+// third, `unreachable-code`, is in unreachable.saw. (SL-1292)
 
 import sawparse.grammar.{Alt}
 import sawresolve.collect.{res_is_top_level}
 import sawresolve.layer.{FrontLayer, FrontLayerKind}
 import sawresolve.model.{ResBindKind, ResBinding, ResDeclKind, ResVis}
+import sawtypecheck.adjust.{TC_FIT_EXACT}
+import sawtypecheck.candidates.{tc_contains}
 import sawtypecheck.conform.{TcSubst}
 import sawtypecheck.lint.{Lint}
 import sawtypecheck.lintselect.{tc_module_is_std}
+import sawtypecheck.lostwrites.{TcMentions, tc_mentions}
 import sawtypecheck.members.{tc_build_members}
+import sawtypecheck.mutability.{TcMutTables}
 import sawtypecheck.nodetable.{TcNodeTable, tc_node_table}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.tier.{tc_compute_tiers}
@@ -293,8 +297,11 @@ extension TcProgram {
 
     // THE `unused-binding` rule: a binding's declaring leaf (`local_types`
     // holds one per binding) that no resolved name reads. An assignment's
-    // target does not read, so a `var` only assigned is reported too. Exempt:
-    // `_`-prefixed names, a value whose drop runs a hand-written `deinit` (a
+    // target does not read, a compound one's included, so a `var` only
+    // assigned is reported too. Nor does the target of an assignment that
+    // writes a part of the binding's own value (`part_write`), unless it stores
+    // an `Arc`: the binding is also reported when nothing can read it after
+    // such a write, whatever read it before. Exempt: `_`-prefixed names, a value whose drop runs a hand-written `deinit` (a
     // guard exists for its drop), the parameters of a member that meets a
     // trait requirement, a trait's default body, an `@export` function, and
     // every closure parameter, whose function type fixes it.
@@ -303,6 +310,9 @@ extension TcProgram {
         let parents = self.layer_parents(&layer)
         var read = tc_node_table(layer.node_first, n, false)
         var assigned = tc_node_table(layer.node_first, n, false)
+        var writes = tc_mentions(layer.node_first, n)
+        var compounds = tc_mentions(layer.node_first, n)
+        var uses = tc_mentions(layer.node_first, n)
         var k = layer.name_first
         while k < self.res.records.len() {
             let r = self.res.records[k]
@@ -310,10 +320,21 @@ extension TcProgram {
             if r.binding.kind != ResBindKind.Local || r.binding.node < layer.node_first {
                 continue
             }
-            if self.is_assignment_target(&parents, r.leaf) {
+            if self.whole_write(&parents, r.leaf, Alt.Stmt_Assign) >= 0 {
                 assigned[r.binding.node] = true
+                continue
+            }
+            let compound = self.whole_write(&parents, r.leaf, Alt.Stmt_CompoundAssign)
+            if compound >= 0 && not self.writes_arc(compound) {
+                compounds.note(r.binding.node, compound)
+                continue
+            }
+            let write = self.part_write(&parents, r.leaf)
+            if write >= 0 && not self.writes_arc(write) {
+                writes.note(r.binding.node, write)
             } else {
                 read[r.binding.node] = true
+                uses.note(r.binding.node, r.leaf)
             }
         }
         k = layer.call_first
@@ -322,9 +343,20 @@ extension TcProgram {
             k = k + 1
             if c.binding.kind == ResBindKind.Local && c.binding.node >= layer.node_first {
                 read[c.binding.node] = true
+                uses.note(c.binding.node, c.node)
             }
         }
+        var owners = tc_node_table(layer.node_first, n, -1)
+        var d = layer.decl_first
+        while d < self.res.decls.len() {
+            let node = self.res.decls[d].node
+            if node >= layer.node_first {
+                owners[node] = d
+            }
+            d = d + 1
+        }
         let fixed = self.fixed_parameters(&layer)
+        var tables: TcMutTables? = None
         var m = layer.module_first
         while m < self.res.modules.len() {
             let info = self.res.modules[m]
@@ -338,7 +370,14 @@ extension TcProgram {
                 if leaf >= self.local_types.len() || self.local_types[leaf] < 0 || not self.res.is_leaf(leaf) {
                     continue
                 }
-                if read[leaf] || fixed[leaf] {
+                if fixed[leaf] {
+                    continue
+                }
+                var lost = self.first_lost_write(leaf, &writes, &uses, &parents)
+                if lost < 0 && not self.read_outside(leaf, &compounds, &uses) {
+                    lost = self.first_lost_write(leaf, &compounds, &uses, &parents)
+                }
+                if read[leaf] && lost < 0 {
                     continue
                 }
                 let text = self.res.text_of(module, leaf)
@@ -357,11 +396,17 @@ extension TcProgram {
                 }
                 // Assigning through an `&var` parameter hands the value to the
                 // caller, and through a binding of a place to what holds it.
-                if assigned[leaf] && (self.kind_of(self.local_types[leaf]) == TcKind.Ref || self.lent_bindings[leaf]) {
+                if (assigned[leaf] || lost >= 0) && (self.kind_of(self.local_types[leaf]) == TcKind.Ref || self.lent_bindings[leaf]) {
                     continue
                 }
                 var seen = Vector<Int>()
                 if self.drop_runs_written_deinit(self.local_types[leaf], &var seen) {
+                    continue
+                }
+                if lost >= 0 {
+                    if not self.drop_is_open(leaf, &parents, &owners) {
+                        self.record_lost_write(module, leaf, lost, assigned[leaf], &layer, &var tables, &parents, &owners)
+                    }
                     continue
                 }
                 var msg = StringBuilder()
@@ -380,15 +425,38 @@ extension TcProgram {
         }
     }
 
-    // Whether name leaf `leaf` is the whole target of a plain assignment,
-    // `x = v`, which writes the binding and reads nothing of it.
-    func is_assignment_target(&self, parents: &TcNodeTable<Int>, leaf: Int) -> Bool {
+    // The assignment of form `alt` whose whole target is name leaf `leaf`, or
+    // -1: `x = v`, which reads nothing of the binding, or `x += v`, which reads
+    // it only to write it back.
+    func whole_write(&self, parents: &TcNodeTable<Int>, leaf: Int, alt: Alt) -> Int {
         let name = parents[leaf]
         if name < 0 || not self.res.is_alt(name, Alt.Expr_Name) {
-            return false
+            return -1
         }
         let stmt = parents[name]
-        stmt >= 0 && self.res.is_alt(stmt, Alt.Stmt_Assign) && self.res.first_node_child(stmt) == name
+        if stmt >= 0 && self.res.is_alt(stmt, alt) && self.res.first_node_child(stmt) == name { stmt } else { -1 }
+    }
+
+    // Whether anything reads binding `leaf` outside its own compound
+    // assignments. A value read there goes nowhere but back into the binding,
+    // as in `x += x`. A whole variable some other code reads is left alone,
+    // wherever that code stands, as one that is assigned plainly is.
+    func read_outside(&self, leaf: Int, compounds: &TcMentions, uses: &TcMentions) -> Bool {
+        var u = uses.head[leaf]
+        while u >= 0 {
+            let use = uses.nodes[u]
+            u = uses.next[u]
+            var inside = false
+            var c = compounds.head[leaf]
+            while c >= 0 && not inside {
+                inside = self.spans(compounds.nodes[c], use)
+                c = compounds.next[c]
+            }
+            if not inside {
+                return true
+            }
+        }
+        false
     }
 
     // The parameter leaves of `layer`'s functions whose signature something
@@ -511,6 +579,57 @@ extension TcProgram {
         false
     }
 
+    // Whether part write `write` stores or releases an `Arc`, whose other
+    // holders see it: `with_unique` asks whether there are any. A `?.` target
+    // has no type of its own part, so the value's type is asked too.
+    func writes_arc(&var self, write: Int) -> Bool {
+        var seen = Vector<Int>()
+        let t = self.expr_types[self.res.first_node_child(write)]
+        let inner = self.referent(t)
+        self.holds_arc(if inner >= 0 { inner } else { t }, &var seen) ||
+            self.holds_arc(self.final_type(self.res.last_node_child(write)), &var seen)
+    }
+
+    // Whether a value of type `t` holds an `Arc`. `seen` holds the types on the
+    // way, so a recursive type ends.
+    func holds_arc(&var self, t: Int, seen: &var Vector<Int>) -> Bool {
+        if t < 0 || tc_contains(&seen, t) {
+            return false
+        }
+        try! seen.push(t)
+        let info = self.types.ty(t)
+        if info.kind == TcKind.Array {
+            return self.holds_arc(info.b, &var seen)
+        }
+        if info.kind != TcKind.Nominal && info.kind != TcKind.Tuple {
+            return false
+        }
+        if info.kind == TcKind.Nominal && info.decl == self.known.arc {
+            return true
+        }
+        var k = 0
+        while k < info.count {
+            if self.holds_arc(self.types.arg(t, k), &var seen) {
+                return true
+            }
+            k = k + 1
+        }
+        if info.kind == TcKind.Tuple {
+            return false
+        }
+        let sub = TcSubst(owner: info.decl, args: self.nominal_args(t))
+        let parts = self.held_part_types(info.decl)
+        k = 0
+        while k < parts.len() {
+            let part = self.subst(parts[k], &sub)
+            if self.holds_arc(part, &var seen) {
+                return true
+            }
+            k = k + 1
+        }
+        false
+    }
+
     // The written types of type declaration `d`'s parts: each field's and
     // each case's payload types.
     func held_part_types(&self, d: Int) -> Vector<Int> {
@@ -533,62 +652,5 @@ extension TcProgram {
             }
         }
         move out
-    }
-
-    // THE `unreachable-code` rule, recorded where `check_block` meets the
-    // first statement `s` of block `b` after one that diverges: `return`,
-    // `break`, `continue`, or an expression typed `Never` (`panic`, a
-    // `-> Never` call, a `while` with no `break`). Once per block. Every
-    // statement from `s` to the block's end is as unreachable as `s`, and a
-    // block that diverges is typed `Never` with or without them, so the fix-it
-    // deletes them, each whole line they fill and the comment ending it, and
-    // leaves any comment of its own and the closing brace.
-    // ENTRY POINTS:
-    //     check_block
-    public func record_unreachable(&var self, s: Int, b: Int) {
-        let m = self.current
-        let text = self.res.module_text(m)
-        let first = self.res.nodes[s]
-        var last_end = first.end
-        let count = self.res.child_count(b)
-        var k = 0
-        var seen = false
-        while k < count {
-            let c = self.res.child(b, k)
-            k = k + 1
-            if c == s {
-                seen = true
-            }
-            let separator = self.has_alt(c, Alt.Stmt_Sep_Newline) || self.has_alt(c, Alt.Stmt_Sep_Semicolon)
-            if seen && not self.res.is_leaf(c) && not separator {
-                last_end = self.res.nodes[c].end
-            }
-        }
-        var start = first.start
-        var lead = start
-        while lead > 0 && (text.byte_at(lead - 1) == 32 || text.byte_at(lead - 1) == 9) {
-            lead = lead - 1
-        }
-        let line_start = lead == 0 || text.byte_at(lead - 1) == 10
-        if line_start {
-            start = lead
-        } else if lead > 0 && text.byte_at(lead - 1) == 59 {
-            start = lead - 1
-        }
-        var end = last_end
-        var after = end
-        while after < text.len() && (text.byte_at(after) == 32 || text.byte_at(after) == 9) {
-            after = after + 1
-        }
-        if after + 1 < text.len() && text.byte_at(after) == 47 && text.byte_at(after + 1) == 47 {
-            while after < text.len() && text.byte_at(after) != 10 {
-                after = after + 1
-            }
-        }
-        if line_start && (after >= text.len() || text.byte_at(after) == 10) {
-            end = if after < text.len() { after + 1 } else { after }
-        }
-        self.lint_record(m, s, Lint.UnreachableCode, "statement",
-                         "this statement is unreachable: the statement before it never completes", start, end, "", false)
     }
 }

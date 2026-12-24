@@ -965,7 +965,9 @@ func main() {
 - A package's tests are programs in `tests/`, run by `blade test`. `@test
   "name" { … }` cases and `@test func` helpers parse and are left out of every
   build, since no test build exists yet (SL-708).
-- `sawc lint FILE` reports unused names and imports, a `var` never written,
+- `sawc lint FILE` reports unused names and imports, a write to a part of a copy
+  that nothing reads afterwards (`var q = v[0]; q.n = 3`), a counter only ever
+  counted (`k += 1`), a `var` never written,
   `while true`, a redundant `public` and more; `sawc fix FILE` applies the
   fix-its, and `sawc lint --categories` lists them all. Suppress one with
   `@lint(allow=unused-private)` on the declaration.

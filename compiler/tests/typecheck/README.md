@@ -13,8 +13,9 @@ typecheck/
   golden/            NAME.saw, a program, and NAME.typecheck, its expected record
   multi/             NAME/main.saw and its modules, and NAME.typecheck
   refuse/            RULE[.VARIANT].saw
-  hints.txt          small wrong programs, and what their refusals say to
-                     write; hints_check.py writes it, and the result builds
+  hints.txt          small wrong programs, and what their refusals and lint
+                     findings say to write; hints_check.py writes it, and the
+                     result builds
   inject/            NAME.saw, a program a unit program checks, then edits, to
                      prove the body verifier reports a record no check makes,
                      or asks a predicate no refusal shows of each row

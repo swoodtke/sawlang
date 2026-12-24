@@ -167,7 +167,7 @@ extension Lint {
             case NamingCase -> "a name outside its kind's case: UpperCamelCase types and cases, SCREAMING_SNAKE_CASE statics, snake_case the rest",
             case MissingDocs -> "a public declaration, public member or public field with no `///` doc comment",
             case UnusedPrivate -> "a module-private declaration nothing in its module names",
-            case UnusedBinding -> "a local, parameter or pattern binding whose value is never read",
+            case UnusedBinding -> "a local, parameter or pattern binding whose value is never read, or never after a part of it is written",
             case UnreachableCode -> "the first statement after one that never completes",
             case PointerFromShared -> "nothing: a shared reference turned into a writable pointer is the compile error `unsafe.writable-pointer`",
             case UnwrittenVar -> "a `var` binding that nothing writes, which `let` spells",

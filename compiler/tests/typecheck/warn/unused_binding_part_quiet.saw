@@ -1,0 +1,300 @@
+// warns: 0
+// lint: unused-binding
+// fix: none
+// a part write is not lost where the binding can be read after it, on any
+// path, or where the write or the end of the value can be seen without the
+// binding; and a binding that is the original is never a copy (SL-1384)
+
+import std.data.{Data}
+import std.mutex.{Mutex}
+
+struct Row {
+    n: Int
+    maybe: Int?
+}
+
+extension Row {
+    func low(&self) -> Bool {
+        self.n < 3
+    }
+
+    func plus(&self, other: Int) -> Int {
+        self.n + other
+    }
+}
+
+func row() -> Row {
+    Row(n: 1, maybe: 2)
+}
+
+func show(r: &Row) {
+    print(r.n)
+}
+
+func fill(r: &var Row) {
+    r.n = 4
+}
+
+func eat(r: Row) -> Int {
+    r.n
+}
+
+// A use after the write reads it.
+func read_after(v: &var Vector<Row>, some: Bool) -> Int {
+    var branch = v[0]
+    branch.n = 1
+    if some { show(&branch) }
+    var passed = v[0]
+    passed.n = 1
+    let _ = eat(passed)
+    var lent = v[0]
+    lent.n = 1
+    fill(&var lent)
+    var asked = v[0]
+    asked.n = 1
+    print(asked.low())
+    var compared = v[0]
+    compared.n = 1
+    if compared.n == 1 { print(1) }
+    var printed = v[0]
+    printed.n = 1
+    print("{printed.n}")
+    var other_part = v[0]
+    other_part.n = 1
+    print(other_part.maybe ?? 0)
+    var early = v[0]
+    if some {
+        early.n = 1
+        return early.n
+    }
+    var tail = v[0]
+    tail.n = 1
+    tail.n
+}
+
+func returned(v: &Vector<Row>) -> Row {
+    var whole = v[0]
+    whole.n = 1
+    whole
+}
+
+// The next turn of a loop reads what this one wrote.
+func loops(v: &var Vector<Row>, some: Bool) {
+    var turn = v[0]
+    while some {
+        print(turn.n)
+        turn.n = 3
+    }
+    var head = v[0]
+    while head.n < 3 { head.n = head.n + 1 }
+    var each = v[0]
+    for i in 0..3 {
+        if each.n > i { print(i) }
+        each.n = i
+    }
+}
+
+// A counter something reads, before its last step or after it, is a counter.
+unsafe static var TOTAL: Int = 0
+
+func counters(v: &Vector<Row>, out: &var Int) unsafe {
+    var i = 0
+    while i < v.len() { i += 1 }
+    var shown = 0
+    print(shown)
+    shown += 1
+    var doubled = 1
+    while v.is_empty() { doubled += doubled }
+    var seen = 0
+    v.each { [&var seen] r in seen += r.n }
+    TOTAL += 1
+    out += 1
+    var _ignored = 0
+    _ignored += 1
+    var held: Int? = 1
+    if &var n = held { n += 1 }
+}
+
+// A closure that borrows the binding may run after the write, and one that
+// takes its value takes the write with it.
+func closures(v: &var Vector<Row>) {
+    var borrowed = v[0]
+    let list: Vector<Int> = [1, 2]
+    list.each { [&var borrowed] x in borrowed.n = x }
+    var taken = v[0]
+    taken.n = 1
+    let later = { [taken] in print(taken.n) }
+    later()
+}
+
+// An argument runs before the receiver is read, so the write in it is read.
+func arguments(v: &var Vector<Row>, some: Bool) {
+    var early = v[0]
+    print(early.plus(if some { early.n = 5; 1 } else { 0 }))
+}
+
+// The end of the value runs a `deinit` somebody wrote.
+struct Guard: NoCopy {
+    n: Int
+}
+
+extension Guard {
+    func deinit(&var self) {
+        print(self.n)
+    }
+}
+
+struct Holder: NoCopy {
+    n: Int
+    guards: Vector<Guard>
+}
+
+func guards() {
+    var direct = Guard(n: 1)
+    direct.n = 2
+    var inside = Holder(n: 1, guards: [])
+    inside.n = 2
+    var pair = (1, Guard(n: 1))
+    pair.0 = 2
+}
+
+// A type parameter no bound makes `Copy` may be such a guard.
+struct Slot<T>: NoCopy {
+    value: T
+    n: Int
+}
+
+func open_value<T>(x: T, y: T) {
+    var slot = Slot<T>(value: move x, n: 1)
+    slot.value = move y
+}
+
+// A write through the value lands in storage that outlives it.
+struct Block {
+    bytes: UnsafePointer<Int>
+    n: Int
+}
+
+func pointers(storage: UnsafePointer<Int>) unsafe {
+    var block = Block(bytes: storage, n: 1)
+    block.bytes[0] = 3
+    var raw = storage
+    raw[1] = 4
+    var starred = storage
+    *starred = 5
+}
+
+func shared(total: Arc<Mutex<Int>>) {
+    var mine = total
+    borrow var t = mine.value().lock() { t = 3 }
+}
+
+// Storing or releasing an `Arc` changes what its other holders can do.
+@synthesize
+struct Cache: Copy {
+    state: Arc<Int>?
+    n: Int
+}
+
+func releases(state: Arc<Int>) {
+    var cache = Cache(state: state, n: 1)
+    cache.state = None
+    var maybe: Cache? = Cache(state: state, n: 1)
+    maybe?.state = None
+    var stored: Cache? = Cache(state: None, n: 1)
+    stored?.state = state
+    var table: Map<Int, Arc<Int>> = {:}
+    table[1] = state
+    print(state.strong_count())
+}
+
+// Another type's accessor runs a body of its own, which may write anywhere.
+struct Window {
+    base: Arc<Mutex<Int>>
+}
+
+extension Window: Copy {
+    func copy(&self) -> Self {
+        Window(base: self.base)
+    }
+}
+
+extension Window {
+    func [](&self, index: Int) -> Int {
+        index
+    }
+
+    func []=(&var self, index: Int, value: Int) {
+        borrow var t = self.base.value().lock() { t = value + index }
+    }
+}
+
+func accessors(total: Arc<Mutex<Int>>) {
+    var window = Window(base: total)
+    window[1] = 2
+}
+
+// An address taken before the write may be read through after it.
+func keep(r: &var Row) unsafe -> Int {
+    (&var r.n) as UnsafePointer<Int> as Int
+}
+
+func addresses() unsafe {
+    var cast = row()
+    let pointer = (&var cast) as UnsafePointer<Row>
+    cast.n = 3
+    print(pointer[0].n)
+    var kept = row()
+    let address = keep(&var kept)
+    kept.n = 3
+    print(address == 0)
+    var list: Vector<Int> = [1, 2]
+    let first = (&var list[0]) as UnsafePointer<Int>
+    list[0] = 3
+    print(first[0])
+}
+
+// These names are the original.
+func originals(v: &var Vector<Row>, out: &var Row) {
+    out.n = 3
+    if &var marked = v.find(0) { marked.n = 3 }
+    borrow var block = v[0] { block.n = 3 }
+    var local: Row? = row()
+    if &var place = local { place.n = 3 }
+    if var unmarked = v.find(0) { unmarked.n = 3 }
+    match v.find(0) {
+        case Some(var older) -> older.n = 3,
+        case None -> {}
+    }
+}
+
+// A name that says it is not read.
+func named(v: &Vector<Row>) {
+    var _scratch = v[0]
+    _scratch.n = 3
+}
+
+func main() unsafe {
+    var v: Vector<Row> = [row()]
+    print(read_after(&var v, false))
+    show(&returned(&v))
+    loops(&var v, false)
+    var counted = 0
+    counters(&v, &var counted)
+    print(counted)
+    closures(&var v)
+    arguments(&var v, true)
+    guards()
+    open_value(1, 2)
+    var storage = [1, 2]
+    pointers((&var storage[0]) as UnsafePointer<Int>)
+    let total = try! Arc(value: Mutex(value: 0))
+    shared(total)
+    accessors(total)
+    releases(try! Arc(value: 1))
+    addresses()
+    var out = row()
+    originals(&var v, &var out)
+    show(&out)
+    named(&v)
+}

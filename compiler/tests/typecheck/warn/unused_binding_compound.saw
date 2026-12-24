@@ -1,0 +1,76 @@
+// warns: 10
+// lint: unused-binding
+// fix: none
+// a `var` that only its own compound assignments read is reported as one that
+// is only assigned is; the right side still runs, and the message names the
+// original where the binding copied a place that can be written (SL-1384)
+// message: `counted += 1` is a lost write, since nothing reads `counted` afterwards
+// message: `summed += step()` is a lost write, since nothing reads `summed` afterwards
+// message: `doubled += doubled` is a lost write, since nothing reads `doubled` afterwards
+// message: `each += 1` is a lost write, since nothing reads `each` afterwards
+// message: `both += 1` is a lost write, since nothing reads `both` afterwards
+// message: `shifted <<= 2` is a lost write, since nothing reads `shifted` afterwards
+// message: `copied += 1` is a lost write, since `copied` is a copy and nothing reads it afterwards: write `s.count += 1`, or `borrow var copied = s.count { … }` around the writes, to change the original
+// message: `n += 1` is a lost write, since `n` is a copy and nothing reads it afterwards: write `if &var n = s.maybe { … }` to change the original
+// message: `absent?.n += 1` is a lost write, since nothing reads `absent` afterwards
+// message: `spent += Money(cents: 2)` is a lost write, since nothing reads `spent` afterwards
+
+struct Stats {
+    count: Int
+    maybe: Int?
+}
+
+struct Part {
+    n: Int
+}
+
+struct Money {
+    cents: Int
+}
+
+extension Money: Addable {
+    func add(&self, other: &Self) -> Self {
+        Money(cents: self.cents + other.cents)
+    }
+}
+
+func step() -> Int {
+    print("step")
+    2
+}
+
+func totals(some: Bool) {
+    var counted = 0
+    counted += 1
+    var summed = 0
+    summed += step()
+    var doubled = 1
+    doubled += doubled
+    var each = 0
+    while some { each += 1 }
+    var both = 0
+    both = 3
+    both += 1
+    var shifted = 1
+    shifted <<= 2
+    var spent = Money(cents: 1)
+    spent += Money(cents: 2)
+}
+
+func copies(s: &var Stats) {
+    var copied = s.count
+    copied += 1
+    if var n = s.maybe { n += 1 }
+}
+
+func chained() {
+    var absent: Part? = None
+    absent?.n += 1
+}
+
+func main() {
+    totals(false)
+    var s = Stats(count: 1, maybe: 2)
+    copies(&var s)
+    chained()
+}

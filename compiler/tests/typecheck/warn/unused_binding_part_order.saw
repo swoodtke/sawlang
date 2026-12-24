@@ -1,0 +1,136 @@
+// warns: 17
+// lint: unused-binding
+// fix: none
+// what a binding does before a part of it is written is no read of the write:
+// each binding here is used, and nothing can read it after its last part write
+// (SL-1384)
+// message: `tested.n = 3` is a lost write
+// message: `asked.n = 3` is a lost write
+// message: `passed.n = 3` is a lost write
+// message: `mended.n = 3` is a lost write
+// message: `grown[0] = 3` is a lost write
+// message: `printed.n = 3` is a lost write
+// message: `raised.n = raised.n + 1` is a lost write, since `raised` is a copy and nothing reads it afterwards: write `v[0].n = v[0].n + 1`, or
+// message: `again.n = 4` is a lost write
+// message: `either.n = 1` is a lost write
+// message: `later_arm.n = 1` is a lost write
+// message: `matched.n = 2` is a lost write
+// message: `whole.n = 3` is a lost write, since nothing reads `whole` afterwards
+// message: `turn.n = 3` is a lost write
+// message: `total.n += 1` is a lost write
+// message: `inside.n = 4` is a lost write
+// message: `waited.n = pause()` is a lost write
+// message: `held.n = 3` is a lost write
+
+struct Row {
+    n: Int
+    maybe: Int?
+}
+
+extension Row {
+    func low(&self) -> Bool {
+        self.n < 3
+    }
+
+    func reset(&var self) {
+        self.n = 0
+    }
+}
+
+func show(row: &Row) {
+    print(row.n)
+}
+
+func before(v: &var Vector<Row>) {
+    var tested = v[0]
+    if tested.n < 3 { tested.n = 3 }
+    var asked = v[0]
+    if asked.low() { asked.n = 3 }
+    var passed = v[0]
+    show(&passed)
+    passed.n = 3
+    var mended = v[0]
+    mended.reset()
+    mended.n = 3
+    var grown: Vector<Int> = []
+    try! grown.push(1)
+    grown[0] = 3
+    var printed = v[0]
+    print("{printed.n}")
+    printed.n = 3
+    var raised = v[0]
+    raised.n = raised.n + 1
+    var again = v[0]
+    again.n = 3
+    show(&again)
+    again.n = 4
+}
+
+func arms(v: &var Vector<Row>, some: Bool) {
+    var either = v[0]
+    if some { either.n = 1 } else { print(either.n) }
+    var later_arm = v[0]
+    if some {
+        print(1)
+    } else if later_arm.low() {
+        later_arm.n = 1
+    } else {
+        print(later_arm.n)
+    }
+    var matched = v[0]
+    match matched.maybe {
+        case Some(_) -> matched.n = 2,
+        case None -> print(matched.n)
+    }
+}
+
+func replaced(v: &var Vector<Row>) {
+    var whole = v[0]
+    print(whole.n)
+    whole = Row(n: 2, maybe: None)
+    whole.n = 3
+}
+
+func loops(v: &var Vector<Row>, some: Bool) {
+    while some {
+        var turn = v[0]
+        print(turn.n)
+        turn.n = 3
+    }
+    var total = v[0]
+    while some { total.n += 1 }
+}
+
+func closures(v: &Vector<Row>) {
+    v.each { row in
+        var inside = row.copy()
+        print(inside.n)
+        inside.n = 4
+    }
+}
+
+func pause() -> Int {
+    sleep(Duration.ms(1))
+    1
+}
+
+func task(row: Row) {
+    var waited = row
+    waited.n = pause()
+    pause()
+    var held = row
+    print(held.n)
+    held.n = 3
+    let _ = pause()
+}
+
+func main() {
+    var v: Vector<Row> = [Row(n: 1, maybe: 1)]
+    before(&var v)
+    arms(&var v, false)
+    replaced(&var v)
+    loops(&var v, false)
+    closures(&v)
+    let group = TaskGroup()
+    group.spawn(task(v[0]))
+}

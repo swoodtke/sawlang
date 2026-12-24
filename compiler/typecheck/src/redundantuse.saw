@@ -142,7 +142,7 @@ extension TcProgram {
     // Whether a value of type `t` copies silently where node `e` stands: its
     // tier says so, or, for a type naming a parameter, the bounds of the
     // declaration around `e` do. `owners` holds each declaration at its node.
-    func copies_here(&var self, e: Int, t: Int, parents: &TcNodeTable<Int>, owners: &TcNodeTable<Int>) -> Bool {
+    public func copies_here(&var self, e: Int, t: Int, parents: &TcNodeTable<Int>, owners: &TcNodeTable<Int>) -> Bool {
         if not self.open_tier(t) {
             return self.copies_silently(t)
         }

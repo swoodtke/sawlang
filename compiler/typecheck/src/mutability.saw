@@ -84,7 +84,7 @@ extension TcWriteRefusal {
 
 // The per-check tables over the layer's nodes: each node's parent and each
 // declaration by its node.
-struct TcMutTables {
+public struct TcMutTables {
     parents: TcNodeTable<Int>
     decl_of_node: TcNodeTable<Int>
     // The binding leaves a write-shaped use reaches the root of.
@@ -92,6 +92,24 @@ struct TcMutTables {
 }
 
 extension TcMutTables: NoCopy {}
+
+// The tables over `layer`. A declaration's node lies in its own module, so
+// only the layer's declarations name the layer's nodes.
+public func tc_mut_tables(p: &TcProgram, layer: &FrontLayer) -> TcMutTables {
+    let n = p.res.nodes.len()
+    var tables = TcMutTables(parents: p.layer_parents(&layer),
+                             decl_of_node: tc_node_table(layer.node_first, n, -1),
+                             written: tc_node_table(layer.node_first, n, false))
+    var k = layer.decl_first
+    while k < p.res.decls.len() {
+        let node = p.res.decls[k].node
+        if node >= layer.node_first {
+            tables.decl_of_node[node] = k
+        }
+        k = k + 1
+    }
+    move tables
+}
 
 extension TcProgram {
     // THE writability funnel: each write-shaped use of a place asks whether
@@ -131,22 +149,10 @@ extension TcProgram {
     // parents of its nodes alone.
     public func check_mutability(&var self, layer: &FrontLayer) {
         let n = self.res.nodes.len()
-        var tables = TcMutTables(parents: self.layer_parents(&layer),
-                                 decl_of_node: tc_node_table(layer.node_first, n, -1),
-                                 written: tc_node_table(layer.node_first, n, false))
-        // A declaration's node lies in its own module, so only the layer's
-        // declarations name the layer's nodes.
-        var k = layer.decl_first
-        while k < self.res.decls.len() {
-            let node = self.res.decls[k].node
-            if node >= layer.node_first {
-                tables.decl_of_node[node] = k
-            }
-            k = k + 1
-        }
+        var tables = tc_mut_tables(&self, &layer)
         let receivers = self.window_receivers(n, &layer)
         let skipped = self.layer_outside_marks(layer.node_first)
-        k = layer.node_first
+        var k = layer.node_first
         while k < n {
             let at = k
             k = k + 1
@@ -421,7 +427,7 @@ extension TcProgram {
     // subscript on the path to the root is judged the way that check judges
     // it: a read-only lend refuses, and an exclusive one refuses wherever
     // its receiver does. (SL-1327)
-    func exclusive_borrow_ok(&var self, place: Int, tables: &var TcMutTables) -> Bool {
+    public func exclusive_borrow_ok(&var self, place: Int, tables: &var TcMutTables) -> Bool {
         if not self.place_verdict(place, &var tables).ok {
             return false
         }

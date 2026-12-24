@@ -1,0 +1,78 @@
+// warns: 0
+// lint: unused-binding
+// fix: none
+// a part written in a loop's body is read by the next pass, whatever the loop:
+// one line here for each form the grammar has (SL-1384)
+
+struct Row {
+    n: Int
+}
+
+func below(n: Int) -> Int? {
+    if n < 3 { n } else { None }
+}
+
+func passes(o: &var Int?, v: &Vector<Int>) {
+    var i = 0
+    var a = Row(n: 1)
+    while i < 3 {
+        print(a.n)
+        a.n = 2
+        i += 1
+    }
+    var b = Row(n: 1)
+    while {
+        print(b.n)
+        b.n = 2
+        i += 1
+        if i > 6 { break }
+    }
+    var c = Row(n: 1)
+    while let x = below(i - 7) {
+        print(c.n + x)
+        c.n = 2
+        i += 1
+    }
+    var d = Row(n: 1)
+    while var x = below(i - 10) {
+        x += 1
+        print(d.n + x)
+        d.n = 2
+        i += 1
+    }
+    var e = Row(n: 1)
+    while let x = below(i - 13) && x < 9 {
+        print(e.n)
+        e.n = 2
+        i += 1
+    }
+    var f = Row(n: 1)
+    while &var x = o {
+        x += 1
+        print(f.n)
+        f.n = 2
+        if x > 3 { break }
+    }
+    var g = Row(n: 1)
+    for x in 0..3 {
+        print(g.n + x)
+        g.n = 2
+    }
+    var h = Row(n: 1)
+    for var x in 0..3 {
+        x += 1
+        print(h.n + x)
+        h.n = 2
+    }
+    var k = Row(n: 1)
+    for x in v.iter() {
+        print(k.n + x)
+        k.n = 2
+    }
+}
+
+func main() {
+    var o: Int? = 1
+    let v: Vector<Int> = [1, 2]
+    passes(&var o, &v)
+}

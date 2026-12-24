@@ -10,6 +10,7 @@ import sawtypecheck.bodies.{TcCandKind}
 import sawtypecheck.checks.{tc_check_unsafe}
 import sawtypecheck.lint.{Lint}
 import sawtypecheck.model.{TC_EFFECT_BORROWS, TC_EFFECT_BORROWS_SYNC}
+import sawtypecheck.nodetable.{TcNodeTable}
 import sawtypecheck.program.{TcProgram}
 
 // Records the `unheld-lend` findings of `layer`'s modules.
@@ -30,6 +31,7 @@ extension TcProgram {
     // things, so there is no fix-it.
     func check_unheld_lends(&var self, layer: &FrontLayer) {
         let n = self.res.nodes.len()
+        let parents = self.layer_parents(&layer)
         var id = layer.node_first
         while id < n {
             let at = id
@@ -37,12 +39,12 @@ extension TcProgram {
             guard let alt = self.node_alt(at) else {
                 continue
             }
-            let loops = alt == Alt.Expr_WhileLet_Let || alt == Alt.Expr_WhileLet_Var
-            if loops || alt == Alt.Expr_OptionalBinding_Let || alt == Alt.Expr_OptionalBinding_Var {
+            let lone = alt == Alt.Expr_WhileLet_Let || alt == Alt.Expr_WhileLet_Var
+            if lone || alt == Alt.Expr_OptionalBinding_Let || alt == Alt.Expr_OptionalBinding_Var {
                 let target = self.res.first_node_child(at)
                 let subject = self.head_subject(at)
                 if self.binds_nothing(target) && self.is_irrefutable(target) && self.lends_with_a_close(subject) {
-                    self.record_unheld(target, subject, if loops { "while let " } else { "if let " })
+                    self.record_unheld(target, subject, if self.stands_in_while(at, &parents) { "while let " } else { "if let " })
                 }
             } else if alt == Alt.Expr_Match {
                 let scrutinee = self.res.first_node_child(at)
@@ -204,6 +206,18 @@ extension TcProgram {
             }
         }
         false
+    }
+
+    // Whether binding head `head` is a `while`'s, alone or in its chain.
+    func stands_in_while(&self, head: Int, parents: &TcNodeTable<Int>) -> Bool {
+        if self.has_alt(head, Alt.Expr_WhileLet_Let) || self.has_alt(head, Alt.Expr_WhileLet_Var) {
+            return true
+        }
+        var at = parents[head]
+        while at >= 0 && self.has_alt(at, Alt.Expr_ConditionChain) {
+            at = parents[at]
+        }
+        at >= 0 && self.has_alt(at, Alt.Expr_While_Chain)
     }
 
     // The finding at `pattern`, which binds nothing over `subject`; `head`
