@@ -39,6 +39,7 @@ import sawtypecheck.importlints.{tc_check_import_lints}
 import sawtypecheck.deadcode.{tc_check_unused_binding, tc_check_unused_private}
 import sawtypecheck.redundantuse.{tc_check_redundant_copy}
 import sawtypecheck.redundantvis.{tc_check_redundant_visibility}
+import sawtypecheck.lendlints.{tc_check_unheld_lends}
 import sawtypecheck.lintstyle.{tc_check_style_lints}
 import sawtypecheck.missingdocs.{tc_check_missing_docs}
 import sawtypecheck.overloads.{tc_check_redeclarations}
@@ -158,6 +159,7 @@ public func tc_run_layer(p: &var TcProgram, layer: &var FrontLayer, inputs: &Fro
     tc_check_redundant_visibility(&var p, &layer)
     tc_check_import_lints(&var p, &layer)
     tc_check_style_lints(&var p, &layer)
+    tc_check_unheld_lends(&var p, &layer)
     tc_check_missing_docs(&var p, &layer)
     tc_check_unused_private(&var p, &layer)
     tc_check_unused_binding(&var p, &layer)

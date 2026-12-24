@@ -1,0 +1,112 @@
+// probe: stated
+// about: a `borrow` block over a reference parameter binds what the reference refers to: a struct, a scalar, a NoCopy value, a tuple's parts, an `any` value, a closure's parameter, several bindings, and a value given back by the block (SL-1410)
+// speeds: -O0 -O2
+// leaks: none
+// prints: 3
+// prints: 7
+// prints: 8
+// prints: 12 5
+// prints: 9
+// prints: 4
+// prints: 10 20
+// prints: 44
+// prints: 25
+// prints: 2
+// prints: 13
+// prints: drop 8
+
+struct Point { n: Int }
+
+extension Point { func bump(&var self) { self.n += 1 } }
+
+struct Res: NoCopy { n: Int }
+
+extension Res { func deinit(&var self) { print("drop {self.n}") } }
+
+trait Shape { func area(&self) -> Int }
+
+struct Square { side: Int }
+
+extension Square: Shape { func area(&self) -> Int { self.side * self.side } }
+
+func set(p: &var Point) {
+    borrow var q = p { q.n = 3 }
+}
+
+func set_scalar(n: &var Int) {
+    borrow var q = n { q = 7 }
+}
+
+func set_owned(r: &var Res) {
+    borrow var q = r { q.n = 8 }
+}
+
+func set_parts(t: &var (Int, Int)) {
+    borrow var (a, b) = t {
+        a = 12
+        b += 3
+    }
+}
+
+func area(s: &any Shape) -> Int {
+    borrow let q = s { q.area() }
+}
+
+func apply(p: &var Point, f: ((&var Point) -> Void)) { f(&var p) }
+
+func set_both(a: &var Point, b: &var Point) {
+    borrow var p = a, var q = b {
+        p.n = 10
+        q.n = 20
+    }
+}
+
+func replace(p: &var Point) {
+    borrow var q = p { q = Point(n: 44) }
+}
+
+func read(p: &Point) -> Int {
+    let n = borrow let q = p { q.n + 5 }
+    n
+}
+
+func forward(p: &var Point) {
+    borrow var q = p { q.bump() }
+}
+
+func nested(p: &var Point) {
+    borrow var q = p {
+        borrow var r = q.n { r = 13 }
+    }
+}
+
+func main() {
+    var p = Point(n: 1)
+    set(&var p)
+    print(p.n)
+    var n = 0
+    set_scalar(&var n)
+    print(n)
+    var r = Res(n: 1)
+    set_owned(&var r)
+    print(r.n)
+    var t = (1, 2)
+    set_parts(&var t)
+    print("{t.0} {t.1}")
+    print(area(&Square(side: 3)))
+    apply(&var p, { q in
+        borrow var inner = q { inner.n += 1 }
+    })
+    print(p.n)
+    var other = Point(n: 0)
+    set_both(&var p, &var other)
+    print("{p.n} {other.n}")
+    replace(&var p)
+    print(p.n)
+    print(read(&other))
+    var one = Point(n: 1)
+    forward(&var one)
+    print(one.n)
+    nested(&var one)
+    print(one.n)
+}

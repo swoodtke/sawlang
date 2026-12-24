@@ -1,0 +1,47 @@
+// warns: 0
+// lint: unheld-lend
+// fix: none
+// `unheld-lend` stays quiet for a name, one that begins with `_` too, which
+// holds the lend; for `.is_some()`; for a pattern that tests the payload; for
+// an arm no lent place reaches; for an accessor whose close runs nothing; and
+// for an owned Optional (SL-1391)
+
+import std.spinlock.{SpinLock}
+
+struct Shelf: NoCopy { items: Vector<Int> }
+
+extension Shelf {
+    func top(&var self) borrows -> &var Int? {
+        guard self.items.len() > 0 else { return None }
+        lend self.items[0]
+    }
+}
+
+func main() {
+    let lock = SpinLock(0)
+    var shelf = Shelf(items: [1, 2])
+    if let _held = lock.try_lock() { print("held") }
+    while let _held = lock.try_lock() { break }
+    if lock.try_lock().is_some() { print("free") }
+    match lock.try_lock() {
+        case Some(_held) -> print("held"),
+        case None -> print("busy")
+    }
+    match lock.try_lock() {
+        case Some(n) -> print(n),
+        case _ -> print("busy")
+    }
+    match lock.try_lock() {
+        case Some(0) -> print("zero"),
+        case Some(_other) -> print("other"),
+        case None -> print("busy")
+    }
+    if let _ = shelf.top() { print("any") }
+    if let _ = shelf.items.find(0) { print("first") }
+    match shelf.items.find(1) {
+        case Some(_) -> print("second"),
+        case None -> print("short")
+    }
+    let count: Int? = 3
+    if let _ = count { print("count") }
+}

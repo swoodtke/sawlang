@@ -1,0 +1,123 @@
+// probe: stated
+// about: a function whose only suspending call is unreachable, after a `return`, a `continue`, a `panic` or a loop with no end, in a `catch` no `try` reaches or in an operand after one that leaves, builds and runs as a plain function, and so do its callers and a task spawned on it (SL-1411)
+// speeds: -O0 -O2
+// prints: returned
+// prints: turn 0
+// prints: turn 1
+// prints: tried
+// prints: 3
+// prints: 4
+// prints: 5
+// prints: caller
+// prints: 6
+// prints: 9
+// prints: 7
+// prints: 8
+// prints: live
+
+import std.task.{yield_now}
+
+trait Job { func work(&self) -> Int }
+
+struct Fixed { n: Int }
+
+extension Fixed: Job {
+    func work(&self) -> Int {
+        return self.n
+        yield_now()
+        0
+    }
+}
+
+func after_return() {
+    print("returned")
+    return
+    yield_now()
+}
+
+func after_continue() {
+    for i in 0..2 {
+        print("turn {i}")
+        continue
+        yield_now()
+    }
+}
+
+func in_catch() {
+    try { print("tried") } catch { yield_now() }
+}
+
+func after_loop() -> Int {
+    var n = 0
+    while {
+        n += 1
+        if n == 3 { return n }
+    }
+    yield_now()
+    n
+}
+
+func later() -> Int {
+    yield_now()
+    1
+}
+
+func add(a: Int, b: Int) -> Int { a + b }
+
+func operand(n: Int) -> Int {
+    if n > 4 { return add(panic("{n} is too large"), later()) }
+    n
+}
+
+func generic<T: Copy>(value: T) -> T {
+    return value
+    yield_now()
+    value
+}
+
+func caller() {
+    in_quiet()
+    print("caller")
+}
+
+func in_quiet() {
+    return
+    yield_now()
+}
+
+func run(job: &any Job) -> Int { job.work() }
+
+func late() -> Int {
+    return 9
+    yield_now()
+    1
+}
+
+func filled(n: Int = late()) -> Int { n }
+
+func call(f: (() -> Int)) -> Int { f() }
+
+func eight() -> Int {
+    in_quiet()
+    8
+}
+
+func main() {
+    after_return()
+    after_continue()
+    in_catch()
+    print(after_loop())
+    print(operand(4))
+    print(generic(5))
+    caller()
+    print(run(&Fixed(n: 6)))
+    print(filled())
+    print(call({
+        return 7
+        yield_now()
+        0
+    }))
+    print(Task.spawn(eight()).join())
+    yield_now()
+    print("live")
+}

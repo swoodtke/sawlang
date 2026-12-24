@@ -571,17 +571,18 @@ extension TcProgram {
         self.refuse_in(m, head, "unsafe.writable-pointer", msg.build())
     }
 
-    // Every window through an accessor that borrows its receiver
-    // exclusively at every use (`accessor_exclusive_only`) whose own use
-    // reads: its receiver is judged as an exclusive borrow, since nothing
-    // else asks. A window whose use writes is judged by that write's walk.
+    // Every window through an accessor, and every read through a getitem, that
+    // borrows its receiver exclusively at every use (`exclusive_at_every_use`)
+    // and whose own use reads: its receiver is judged as an exclusive borrow,
+    // since nothing else asks. A window whose use writes is judged by that
+    // write's walk.
     func check_exclusive_windows(&var self, skipped: &TcNodeTable<Bool>, tables: &var TcMutTables,
                                  layer: &FrontLayer) {
         var k = layer.tc_call_first
         while k < self.calls.len() {
             let c = self.calls[k]
             k = k + 1
-            if c.target < 0 || c.role == TcRole.Iterable || not self.accessor_exclusive_only(c.target) {
+            if c.target < 0 || c.role == TcRole.Iterable || not self.exclusive_at_every_use(c.target) {
                 continue
             }
             let e = c.node
@@ -1147,11 +1148,20 @@ extension TcProgram {
         }
         try! msg.append("`")
         try! msg.append(self.res.decl_path(d))
-        try! msg.append("` takes `&var self` and declares no shared twin, so every use borrows its receiver exclusively, a read included; this use of `")
+        let getitem = (self.sigs[d].effects & TC_EFFECT_BORROWS) == 0
+        if getitem {
+            try! msg.append("` takes `&var self`, so every read through it borrows its receiver exclusively; this use of `")
+        } else {
+            try! msg.append("` takes `&var self` and declares no shared twin, so every use borrows its receiver exclusively, a read included; this use of `")
+        }
         try! msg.append(self.text(m, e))
         try! msg.append("` would let its receiver be written")
         self.append_write_reason(&var msg, verdict)
-        try! msg.append("; or give the accessor a shared twin, `@synthesize(shared)` or a `&self` overload")
+        if getitem {
+            try! msg.append("; or declare the getitem with `&self`, if it writes nothing")
+        } else {
+            try! msg.append("; or give the accessor a shared twin, `@synthesize(shared)` or a `&self` overload")
+        }
         self.refuse_in(m, e, verdict.reason.rule(), msg.build())
     }
 

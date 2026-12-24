@@ -1,0 +1,50 @@
+// Conformance row V262 — over a conditional lend, a `match` arm that binds
+// nothing runs with the window closed, and an arm that binds the place, under
+// a name that begins with `_` too, runs with it open (SL-1391).
+//
+// EXPECT: success
+// EXPECT-OUTPUT:
+// open
+// close
+// some
+// open
+// close
+// rest
+// open
+// held
+// close
+// open
+// absent
+
+struct Lamp: NoCopy { n: Int }
+
+extension Lamp {
+    // Absent once `n` reaches zero.
+    func watch(&var self) borrows -> &var Int? {
+        print("open")
+        guard self.n > 0 else { return None }
+        lend self.n
+        print("close")
+    }
+}
+
+func main() {
+    var lamp = Lamp(n: 2)
+    match lamp.watch() {
+        case Some(_) -> print("some"),
+        case None -> print("absent")
+    }
+    match lamp.watch() {
+        case None -> print("absent"),
+        case _ -> print("rest")
+    }
+    match lamp.watch() {
+        case Some(_held) -> print("held"),
+        case None -> print("absent")
+    }
+    lamp.n = 0
+    match lamp.watch() {
+        case Some(_) -> print("some"),
+        case None -> print("absent")
+    }
+}

@@ -1,0 +1,51 @@
+// The suspension decision agrees with typecheck's summary
+// (compiler/tests/coro/README.md, "Agreement with typecheck"). The fixture
+// `compiler/tests/coro/inject/summaries.saw` is decided clean, `dead`
+// included, whose one suspending call lowering left out. Then the calls of
+// `live` are marked as ones that never suspend and the decision is made
+// again: `live` is reported, whose body holds the call its summary counts,
+// and `through` is not, since `live` is judged itself. Paths are the
+// repository root's, where the runner runs (SL-1411).
+import sawcoro.api.{coro_lower_file}
+import sawcoro.suspends.{coro_solve_suspension}
+import sawmir.model.{MirSuspend, MirTermKind}
+import sawtarget.layout.{target_front_end}
+// For the extension writing `item_name`.
+import sawmono.dump.{mono_dump_layouts}
+
+func main() {
+    let names = Vector<String>()
+    let dirs = Vector<String>()
+    var front = StringBuilder()
+    var coro = coro_lower_file(out: &var front, path: "compiler/tests/coro/inject/summaries.saw", std_root: "std",
+                               notes: false, names: &names, dirs: &dirs,
+                               target: target_front_end("arm64-apple-darwin", ""))
+    assert(not coro.blocked && coro.diags.len() == 0, "the fixture is refused")
+    assert(coro.problems.len() == 0, "the fixture's decision is not clean: {}", coro.problems.get(0) ?? "")
+    var edited = 0
+    var k = 0
+    while k < coro.mono.items.len() {
+        let name = coro.mono.item_name(k)
+        let body = coro.mono.items[k].body
+        k = k + 1
+        if body < 0 || not name.equals("summaries.live()") {
+            continue
+        }
+        let info = coro.mono.dp.bc.mir.funcs[body]
+        var b = 0
+        while b < info.block_count {
+            let block = coro.mono.dp.bc.mir.blocks[info.block_first + b]
+            b = b + 1
+            if block.term == MirTermKind.Call && coro.mono.dp.bc.mir.calls[block.call].suspend != MirSuspend.Never {
+                coro.mono.dp.bc.mir.calls[block.call].suspend = MirSuspend.Never
+                edited = edited + 1
+            }
+        }
+    }
+    assert(edited > 0, "`live` has no suspending call to edit")
+    coro_solve_suspension(&var coro)
+    assert(coro.problems.len() == 1, "{} problems, wanted `live`'s alone: {}", coro.problems.len(),
+           coro.problems.get(0) ?? "")
+    let problem = coro.problems[0]
+    assert(problem.contains("`summaries.live()`"), "the wrong item is reported: {}", problem)
+}

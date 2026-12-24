@@ -1,0 +1,13 @@
+// refuses: member.unknown at 12:23
+// errors: 2
+// a type parameter the refused argument does not mention is still reported:
+// `U` is in no argument of `convert` (SL-1406)
+
+struct P { n: Int }
+
+func convert<T, U>(x: T) -> U? { None }
+
+func main() {
+    let p = P(n: 1)
+    let a = convert(p.nope)
+}

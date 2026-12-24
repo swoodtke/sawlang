@@ -874,7 +874,7 @@ extension MirProgram {
                                      block_first: block_first, block_count: 0, param_count: 0,
                                      window_first: window_first, window_count: 0, owner: source.owner,
                                      refused: false, order: source.order, record_first: 0, record_count: 0,
-                                     record_flags_first: 0, carried_first: 0, carried_count: 0))
+                                     record_flags_first: 0, carried_first: 0, carried_count: 0, left_out: source.left_out))
         var half = self.start_half(epilogue, &source, &keep, &record, v, record_type, false)
         let entry = self.new_block()
         self.map_blocks(&source, &var half, &keep)

@@ -379,7 +379,7 @@ extension MirProgram {
                                      block_first: block_first, block_count: 0, param_count: 0,
                                      window_first: window_first, window_count: 0, owner: owner,
                                      refused: false, order: order, record_first: 0, record_count: 0,
-                                     record_flags_first: 0, carried_first: 0, carried_count: 0))
+                                     record_flags_first: 0, carried_first: 0, carried_count: 0, left_out: false))
         self.func_of.add(root, 0, f)
         self.cur = f
         self.local_base = self.locals.len()
@@ -1067,6 +1067,7 @@ extension MirProgram {
                 continue
             }
             if not self.live() {
+                self.leave_out()
                 return
             }
             if s == last && dest >= 0 && self.tc.has_alt(s, Alt.Stmt_Expr) {
@@ -4023,6 +4024,7 @@ extension MirProgram {
         call.window = w
         self.open_half(e, &var call)
         if not self.live() {
+            self.leave_out()
             return MirOpen(window: w, dest: d, present: -1, absent: -1)
         }
         let present = self.new_block()
@@ -4113,9 +4115,12 @@ extension MirProgram {
         let result = self.new_temp(t)
         let dest = self.place_local(result)
         if not c.derived {
-            let r = self.shared_ref(p)
+            // Its receiver mode is an ordinary method's, so a getitem that
+            // takes `&var self` borrows its receiver exclusively (SL-1403).
+            let rv = self.rv_ref(self.tc.sigs[c.target].receiver == TcReceiver.Exclusive, p)
+            let r = self.place_local(self.temp_of(rv))
             var args = Vector<Int>()
-            try! args.push(r)
+            try! args.push(self.op_move(r))
             var k = 0
             while k < keys.len() {
                 try! args.push(keys[k])
@@ -4372,6 +4377,19 @@ extension MirProgram {
         let leaf = self.tc.res.first_leaf(x)
         let b = self.tc.binding_at(leaf)
         b.kind == ResBindKind.Local && b.node >= 0 && self.tc.lent_optional_bindings[b.node]
+    }
+
+    // Whether chain base `e` is read through a `?.` hop of its own.
+    func takes_hop(&self, e: Int) -> Bool {
+        var a = self.tc.adj_head[e]
+        while a >= 0 {
+            let adj = self.tc.adjusts[a]
+            if adj.kind == TcAdjustKind.Payload || adj.kind == TcAdjustKind.PayloadVar {
+                return true
+            }
+            a = adj.next
+        }
+        false
     }
 
     // Whether call record `c` calls Optional's `is_some` or `is_none`, and
@@ -4968,8 +4986,10 @@ extension MirProgram {
             if self.borrows_receiver(base) {
                 var steps = Vector<MirStep>()
                 self.prepare_base(base, &var steps)
-                // The optional copy the read makes is the copy `copy()` asks for.
-                if lent_optional && name.equals("copy") {
+                // The optional copy the read makes is the copy `copy()` asks
+                // for. Past a `?.` the receiver is the lent payload, which is
+                // copied as any place's value is.
+                if lent_optional && name.equals("copy") && not self.takes_hop(base) {
                     let copied = self.realize_read_as(&steps, false, e)
                     return MirVal(place: copied.place, fresh: copied.fresh)
                 }
@@ -6842,6 +6862,7 @@ extension MirProgram {
             let block = blocks[k]
             k = k + 1
             if not self.live() {
+                self.leave_out()
                 break
             }
             let binding = self.tc.has_alt(head, Alt.Expr_OptionalBinding_Let) || self.tc.has_alt(head, Alt.Expr_OptionalBinding_Var)
@@ -7755,7 +7776,12 @@ extension MirProgram {
                     self.bind_optional_place(target, subject)
                     continue
                 }
-                let p = self.place_of(place)
+                // A head that names a reference binds what it refers to.
+                var steps = Vector<MirStep>()
+                self.prepare_base(place, &var steps)
+                let q = self.realize_all(&steps)
+                let fresh = steps.len() == 1 && steps[0].fresh
+                let p = self.as_place(MirVal(place: q, fresh: fresh), place)
                 var bound = Vector<Int>()
                 self.bind_pattern(target, p, false, &var bound)
             } else if self.tc.has_alt(c, Alt.Stmt_Block) {
@@ -7878,6 +7904,8 @@ extension MirProgram {
             self.enter(entry)
             self.lower_catch_block(handler, l, dest)
             self.goto(join)
+        } else {
+            self.leave_out()
         }
         self.enter(join)
     }
@@ -8373,6 +8401,7 @@ extension MirProgram {
         let subject = self.lend_subject(scrutinee)
         var window_mark = -1
         if self.conditional_lend(subject) {
+            window_mark = self.scope.len()
             let lent = self.bind_optional_place(-1, subject)
             root = self.place_local(lent)
         } else if self.tc.expr_use[scrutinee] == TcUse.Move {
@@ -8455,7 +8484,9 @@ extension MirProgram {
         k = 0
         while k < state.arms.len() {
             let entry = state.entries[k]
-            if entry >= 0 {
+            if entry < 0 {
+                self.leave_out()
+            } else {
                 self.enter(entry)
                 // An arm whose pattern binds nothing of the lent place runs
                 // with the scrutinee's windows closed, since the head's lend
@@ -8544,6 +8575,7 @@ extension MirProgram {
     // and copies no rows per step.
     func compile_rows(&var self, state: &var MirMatch, rows: &Vector<MirRow>, root: Int) {
         if not self.live() {
+            self.leave_out()
             return
         }
         var simple = Vector<MirRow>()

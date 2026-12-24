@@ -6662,7 +6662,12 @@ it, and they close in reverse order.
   lives to the end of the `match` and does not hold the window open. An
   `if let`, `if &var`, `while let` or `while &var` over a lent place follows the
   same rule: its block keeps the window when its pattern binds the place, and
-  its `else` runs with the window closed.
+  its `else` runs with the window closed. So `if let _ = lock.try_lock()` tests
+  the lock and has released it before its block runs. A name holds the window,
+  one that begins with `_` included: `if let _held = lock.try_lock()`. The
+  `unheld-lend` [lint category](#lint-categories) reports a pattern that binds
+  nothing over a lock, or over any conditional lend whose accessor runs code
+  after its `lend`.
 - A conditional lend reached into inline needs `!`, which panics if the place
   is absent, or `?`, which skips if it is absent. An absent conditional write
   still evaluates its right side: `v.find(9)?.value = loud(3)` calls `loud(3)`
@@ -6936,7 +6941,10 @@ and `KeyedPlace` are planned. A subscript has three roles, and each is an ordina
 method, so its receiver mode, effects, visibility, overloads, doc comment and
 `@synthesize` apply unchanged. A method named `[]` with a `borrows` effect is
 the place accessor, one without is the getitem, and `[]=` is the setitem, whose
-last parameter is the value (`syntax.rule.subscript-declaration`):
+last parameter is the value (`syntax.rule.subscript-declaration`). A getitem that
+takes `&var self` borrows its receiver exclusively at every read, so `b[0]` then
+needs a `b` that may be written, and a `let`, a shared reference or a value
+captured by copy is refused (`mutability.immutable`):
 
 | Role | Declared as | Used as | Meaning |
 |---|---|---|---|
@@ -11621,7 +11629,10 @@ Observable rules:
 
 - **What suspends is inferred, not annotated.** A function suspends iff it
   transitively reaches a suspension point; the `sync` effect check
-  (design 22) already identifies every such point. No keyword marks it.
+  (design 22) already identifies every such point. No keyword marks it. Code
+  no path reaches counts as it does to every other check, so a function whose
+  only suspending call follows a `return` is not `sync`; it runs as a plain
+  function, since nothing in it suspends.
 - **A spawned task's frame has a size limit.** `Task.spawn` and `group.spawn`
   allocate the task's whole frame, each embedded suspending callee's frame
   inside it included, as one heap block, and sawc computes that size at compile
@@ -17911,6 +17922,7 @@ wherever a category's is.
 | `prelude-import` | redundant | a name taken bare from a std module that the prelude already binds, as in `import std.vector.{Vector}` | yes | on |
 | `unused-import` | unused | an import, or a name a selective import takes, that nothing in the file uses, an `import m as _` that brings nothing into the build, or one that repeats another import of `m` in the file (see below) | yes | on |
 | `shadowed-qualifier` | suspicious | a local binding that takes the name of a module qualifier in scope (see [Qualifier bindings are weak](#qualifier-bindings-are-weak)) | no | on |
+| `unheld-lend` | suspicious | a pattern that binds nothing over a conditional lend whose close runs code, a lock's `try_lock()` or an accessor with a statement after its `lend`: an `if let _`, `else if let _` or `while let _` head, or a `match` arm that a lent place reaches (`case Some(_)`, `_`). The lend is closed before the block runs (see [Lends and their windows](#lends-and-their-windows)); a name that begins with `_` holds it | no | on |
 | `while-true` | style | a `while true` loop, which the conditionless `while` spells (see [Diverging loops](#diverging-loops)). The fix-it applies only where the loop's type does not change: its body holds a plain `break`, or holds none and the loop is not the last expression of a closure or spawn brace. A valued `break` reports with no fix-it. A statement after a loop with no `break` becomes unreachable only once the loop is rewritten, so `sawc fix` clears it, through `unreachable-code`'s fix-it, on a second run | yes | on |
 | `literal-grouping` | style | an integer literal of five or more digits whose `_` groups are not by thousands (decimal) or fours (hex), counted from the right; binary and octal literals and a type suffix are left alone | yes | on |
 | `naming-case` | style | a type, associated type or enum case that is not UpperCamelCase (one trailing `_` that escapes a keyword, as in `True_`, is ignored), a static that is not SCREAMING_SNAKE_CASE, or a function, method, requirement, field, parameter, `let`/`var` binding or generic parameter that is not snake_case (a const generic parameter is SCREAMING_SNAKE_CASE); leading `_` is ignored. Exempt: `@export` and `extern` declarations and members of a conformance extension, whose names something else fixes. Pattern bindings, `for` variables and closure parameters are not checked | no | on |

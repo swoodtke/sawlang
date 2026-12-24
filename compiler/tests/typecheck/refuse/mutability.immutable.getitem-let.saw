@@ -1,0 +1,20 @@
+// refuses: mutability.immutable at 18:13
+// a read through a getitem that takes `&var self` borrows its receiver
+// exclusively, so a `let` is not a root it can read (SL-1403)
+// message: `Counter.[]` takes `&var self`, so every read through it borrows its receiver exclusively
+// message: declare the getitem with `&self`, if it writes nothing
+
+struct Counter { reads: Int }
+
+extension Counter {
+    func [](&var self, step: Int) -> Int {
+        self.reads += 1
+        self.reads * step
+    }
+}
+
+func main() {
+    let c = Counter(reads: 0)
+    let n = c[1]
+    print(n)
+}

@@ -270,7 +270,6 @@ fn conditional_places.direct(r: &var conditional_places.Row) -> Int {
     }
 
     bb6: {
-        _0 = const 0: Int;
         switch discriminant(_2) -> [Some: bb10, None: bb11];
     }
 
@@ -291,6 +290,7 @@ fn conditional_places.direct(r: &var conditional_places.Row) -> Int {
     }
 
     bb11: {
+        _0 = const 0: Int;
         goto -> bb2;
     }
 

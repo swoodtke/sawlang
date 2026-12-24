@@ -470,6 +470,10 @@ func main() {
 - An unmarked `var` over a lend, or as a payload of a borrowed scrutinee, still
   writes in place. That is the older spelling, and a later release refuses it:
   never write it. `unmarked-var` reports it and `sawc fix` writes the `&var`.
+- A pattern that binds nothing holds nothing: `if let _ = lock.try_lock()`, or a
+  `case Some(_)` arm, has released the lock before its block runs. Name it to
+  hold it, `if let _held = lock.try_lock()`; write `.is_some()` for the test
+  alone. `unheld-lend` reports it.
 - `guard let x = maybe else { return }` and `guard cond else { … }` must leave
   the scope on every path (`guard.falls-through`). `while let` has no `else`.
 - There is no `if let` over a `Result`: use `try?`, `match` or an inline catch.

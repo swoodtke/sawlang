@@ -614,6 +614,8 @@ conformance/V256_never_payload_is_read_and_ends.saw	pass	judged by its own direc
 conformance/V25_implicitcopy_deinit_once.saw	pass	judged by its own directives	-
 conformance/V260_guard_never_writes_the_scrutinee.saw	pass	judged by its own directives	mutability.immutable: this exclusive borrow of `slots[0]` would let it be written, and a guard only reads `slots[0]`, since a later arm must find the value unchanged when it fails: write it in the arm
 conformance/V261_pattern_payload_never_writes_a_let.saw	pass	judged by its own directives	mutability.immutable: this exclusive borrow of `pair` would let it be written, and `pair` is a `let` binding, which is never written: every binding is initialized where it is declared, so only a `var`
+conformance/V262_absent_lend_arm_holds_no_window.saw	pass	judged by its own directives	-
+conformance/V263_exclusive_getitem_reads_only_a_writable_root.saw	pass	judged by its own directives	mutability.immutable: `Counter.[]` takes `&var self`, so every read through it borrows its receiver exclusively; this use of `c[1]` would let its receiver be written, and `c` is a `let` binding, which
 conformance/V26_copy_atomic_local.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `Atomic<Int>`, which is NoCopy, by value: only a Copy type copies silently; write `move a` to take it, or borrow it
 conformance/V27_atomic_field_no_policy.saw	pass	judged by its own directives	copy.undeclared-policy: `Holder` holds `Holder.n` of type `Atomic<Int>`, which is NoCopy, so it declares its own policy: `extension Holder: NoCopy {}`, or `@synthesize` an ExplicitCopy
 conformance/V28_atomic_holder_declares_nocopy.saw	pass	judged by its own directives	-

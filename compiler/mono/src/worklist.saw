@@ -1466,7 +1466,8 @@ extension MonoProgram {
                                                order: src.order, record_first: src.record_first,
                                                record_count: src.record_count,
                                                record_flags_first: src.record_flags_first,
-                                               carried_first: src.carried_first, carried_count: src.carried_count))
+                                               carried_first: src.carried_first, carried_count: src.carried_count,
+                                               left_out: src.left_out))
         f
     }
 

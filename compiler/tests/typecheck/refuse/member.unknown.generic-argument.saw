@@ -1,0 +1,27 @@
+// refuses: member.unknown at 20:29
+// errors: 7
+// a refused argument is one mistake: the type parameter its type would have
+// solved is not reported as one nothing determines, at a case, an initializer
+// a memberwise construction, a function, a static method, a second argument
+// and a closure's body (SL-1406)
+
+struct P { n: Int }
+
+struct Wrapper<A> { value: A }
+
+func same<T>(x: T) -> T { x }
+
+func pair<T, U>(x: T, y: U) -> (T, U) { (x, y) }
+
+func apply<R>(f: () -> R) -> R { f() }
+
+func main() {
+    let p = P(n: 1)
+    let a = Optional.Some(p.nope)
+    let b = Wrapper(value: p.nope)
+    let c = Wrapper(p.nope)
+    let d = same(p.nope)
+    let e = Box.make(p.nope)
+    let f = pair(1, p.nope)
+    let g = apply({ p.nope })
+}

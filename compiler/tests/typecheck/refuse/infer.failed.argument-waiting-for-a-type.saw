@@ -1,0 +1,13 @@
+// refuses: infer.failed at 11:18
+// errors: 4
+// an argument that takes its type from its position, `None` and an empty
+// collection, has none because nothing determines the type parameter, so the
+// parameter is still reported beside it: the message says what to write
+// (SL-1406)
+
+func same<T>(x: T) -> T { x }
+
+func main() {
+    let a = same(None)
+    let b = same([])
+}

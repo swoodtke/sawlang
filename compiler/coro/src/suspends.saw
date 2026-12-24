@@ -879,7 +879,10 @@ public func coro_source_label(coro: &CoroProgram, c: Int) -> String {
 // unconditional: a body that typecheck says suspends at every
 // instantiation suspends at each, one it says never suspends suspends at
 // none; a closure body, which has no summary, is not compared. A
-// disagreement is a broken invariant.
+// disagreement is a broken invariant, but for a suspension only unreachable
+// code holds: typecheck counts it, as it checks all code where it stands, and
+// the body that runs has none, so it is a plain function
+// (`coro_suspends_unreached`).
 func coro_check_summaries(coro: &var CoroProgram) {
     var k = 0
     while k < coro.mono.items.len() {
@@ -908,12 +911,40 @@ func coro_check_summaries(coro: &var CoroProgram) {
         if s.state != TC_SUMMARY_BODY {
             continue
         }
-        if s.suspends && not mine {
+        if s.suspends && not mine && not coro_suspends_unreached(&coro, item) {
             coro_disagree(&var coro, item, "typecheck's summary says it suspends")
         } else if not s.suspends && s.suspend_count == 0 && mine && not coro.dynamic[item] && not coro_parks_only(&coro, item) {
             coro_disagree(&var coro, item, "typecheck's summary says it never suspends")
         }
     }
+}
+
+// Whether every suspension typecheck counts in item `k` stands in code
+// control never reaches, or behind a call of such an item, which is judged
+// there: lowering left some of the body out, or a call typecheck flags
+// reaches an item whose summary suspends and whose body does not (SL-1411).
+func coro_suspends_unreached(coro: &CoroProgram, k: Int) -> Bool {
+    let info = coro.mono.dp.bc.mir.funcs[coro.mono.items[k].body]
+    if info.left_out {
+        return true
+    }
+    var b = 0
+    while b < info.block_count {
+        let block = coro.mono.dp.bc.mir.blocks[info.block_first + b]
+        b = b + 1
+        if block.term != MirTermKind.Call || coro.mono.dp.bc.mir.calls[block.call].suspend == MirSuspend.Never {
+            continue
+        }
+        let t = coro.mono.call_item(block.call)
+        if t < 0 || coro.suspending[t] {
+            continue
+        }
+        let d = coro.item_decl(t)
+        if d >= 0 && d < coro.mono.dp.bc.mir.tc.summaries.len() && coro.mono.dp.bc.mir.tc.summaries[d].suspends {
+            return true
+        }
+    }
+    false
 }
 
 // Whether item `k`'s suspension is a park the PARK rewrite made: a PARK item

@@ -1,0 +1,25 @@
+// The program compiler/coro/tests/verify_summaries.saw decides, then edits:
+// `live` suspends, `dead` counts a suspension no path reaches, and `through`
+// suspends by its call of `live` alone.
+import std.task.{yield_now}
+
+func live() {
+    yield_now()
+    print("live")
+}
+
+func dead() {
+    print("dead")
+    return
+    yield_now()
+}
+
+func through() {
+    live()
+}
+
+func main() {
+    live()
+    dead()
+    through()
+}

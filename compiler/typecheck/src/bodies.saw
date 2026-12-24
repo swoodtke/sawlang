@@ -5409,9 +5409,9 @@ extension TcProgram {
         self.set_type(e, t, false)
     }
 
-    // The enum type `E<A>.Case` names when its head writes the arguments:
-    // `member` is the `E<A>.Case` node and `d` the enum. -1 when none are
-    // written.
+    // The enum type `E<A>.Case` names when its head writes the arguments, or is
+    // an extension's `Self`: `member` is the `E<A>.Case` node and `d` the enum.
+    // -1 when neither holds.
     func written_enum_owner(&var self, member: Int, d: Int) -> Int {
         if member < 0 || not self.has_alt(member, Alt.Expr_Member) {
             return -1
@@ -5419,7 +5419,7 @@ extension TcProgram {
         let base = self.res.first_node_child(member)
         let written = self.explicit_type_args(base)
         if written.len() == 0 {
-            return -1
+            return self.self_head_type(base, d)
         }
         let leaf = self.res.first_leaf(base)
         self.named_owner(d, &written, leaf, base)
@@ -9909,7 +9909,7 @@ extension TcProgram {
 
     // The subject of Optional head `head`: the node after its pattern. A
     // `while let` or a `guard let` holds its block after it.
-    func head_subject(&self, head: Int) -> Int {
+    public func head_subject(&self, head: Int) -> Int {
         self.node_after(head, self.res.first_node_child(head))
     }
 
@@ -13985,10 +13985,22 @@ extension TcProgram {
         false
     }
 
+    // The type head `head` names when it is a bare `Self` over nominal `d`:
+    // the type at the extension's own parameters, so nothing is left to infer.
+    // -1 for any other head.
+    func self_head_type(&self, head: Int, d: Int) -> Int {
+        let named = self.binding_at(self.res.first_leaf(head))
+        if named.kind == ResBindKind.SelfType && self.is_nominal_of(self.current_self, d) {
+            return self.current_self
+        }
+        -1
+    }
+
     // THE TYPE-HEAD FUNNEL: nominal `d` named as the head of a construction,
     // a static call or a case, with the type arguments `written` there. Its
     // three answers are distinct: the type; the error type once a written
     // list is refused; or `TC_OWNER_INFER` for a generic type written bare,
+    // which an extension's `Self` is not (`self_head_type`),
     // whose call builds its candidates owner-less so that inference solves
     // the type's parameters from the arguments and the expected type, and
     // refuses `infer.failed` where nothing determines one (SL-657). A written
@@ -14004,6 +14016,10 @@ extension TcProgram {
         self.ensure_generics(d)
         let s = self.sigs[d]
         if written.len() == 0 {
+            let own = self.self_head_type(head, d)
+            if own >= 0 {
+                return own
+            }
             if s.generic_count == 0 {
                 return self.self_type_of(d)
             }
@@ -16166,11 +16182,16 @@ extension TcProgram {
                 let v = args.values[k]
                 let raw = self.cand_param_type(c, bind.arg_param[k])
                 let pt = self.subst(raw, &sub)
-                if not self.is_typed(v) {
+                let waited = not self.is_typed(v)
+                if waited {
                     self.type_alone(v, pt, &solve)
                 }
                 let a = self.arg_value_type(v, pt)
-                let _ = self.unify(pt, a, &var solve)
+                // One that waited has no type because nothing solved its
+                // parameter, so the parameter is still the error to report.
+                if not waited || not self.has_error(a) {
+                    let _ = self.unify(pt, a, &var solve)
+                }
             }
             k = k + 1
         }
@@ -16570,7 +16591,8 @@ extension TcProgram {
     }
 
     // What inference left unsolved takes its parameter's default, or is
-    // refused naming the parameter; a solved or conflicting parameter is
+    // refused naming the parameter, unless a refused argument would have
+    // solved it; a solved or conflicting parameter is
     // held to its bounds (design 109).
     func settle_solutions(&var self, e: Int, owner: Int, solve: &var TcSolve) {
         if owner < 0 {
@@ -16584,6 +16606,8 @@ extension TcProgram {
             if solve.sol[k] < 0 {
                 if g.default_type >= 0 {
                     solve.sol[k] = g.default_type
+                } else if tc_contains(&solve.poisoned, k) {
+                    solve.sol[k] = self.error_type
                 } else {
                     var msg = StringBuilder()
                     if tc_contains(&solve.symbolic, k) && solve.symbolic_type >= 0 {
@@ -19019,7 +19043,7 @@ extension TcProgram {
             }
             self.settle_subscript(at, role, writes, lending)
             let settled = self.calls[at]
-            let forced = self.accessor_exclusive_only(settled.target)
+            let forced = self.exclusive_at_every_use(settled.target)
             exclusive = settled.role == TcRole.Setitem || (settled.role == TcRole.Place && writes) || forced
         }
         if receiver < 0 || self.expr_use[receiver] != TcUse.Unused {
@@ -19053,6 +19077,19 @@ extension TcProgram {
             return false
         }
         s.receiver == TcReceiver.Exclusive
+    }
+
+    // Whether a subscript or a window through `d` borrows its receiver
+    // exclusively at every use: an accessor that takes `&var self`, or a
+    // getitem that does, whose receiver mode is an ordinary method's (spec,
+    // Subscripts), so a read of it needs a writable root (SL-1403).
+    public func exclusive_at_every_use(&self, d: Int) -> Bool {
+        if d < 0 {
+            return false
+        }
+        let name = self.res.decls[d].name
+        let getitem = name >= 0 && self.name_text(name).equals("[]") && self.sigs[d].receiver == TcReceiver.Exclusive
+        getitem || self.accessor_exclusive_only(d)
     }
 
     // Whether the use that ends place `e`'s projection writes: an

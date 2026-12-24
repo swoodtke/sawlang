@@ -90,7 +90,7 @@ extension MonoProgram {
                                                block_first: block_first, block_count: 0, param_count: 1,
                                                window_first: window_first, window_count: 0, owner: -1,
                                                refused: false, order: 0, record_first: 0, record_count: 0,
-                                               record_flags_first: 0, carried_first: 0, carried_count: 0))
+                                               record_flags_first: 0, carried_first: 0, carried_count: 0, left_out: false))
         self.dp.bc.mir.cur = f
         self.dp.bc.mir.local_base = local_first
         self.dp.bc.mir.block_base = block_first

@@ -1,0 +1,29 @@
+// warns: 1
+// lint: unheld-lend
+// fix: none
+// `@lint(allow=unheld-lend)` and its group keep a presence test over a lock
+// where it stands; the function beside them is still reported (SL-1391)
+// message: write `lock.try_lock().is_some()`
+
+import std.spinlock.{SpinLock}
+
+@lint(allow=unheld-lend)
+func kept(lock: &SpinLock<Int>) {
+    if let _ = lock.try_lock() { print("free") }
+}
+
+@lint(allow=suspicious)
+func kept_by_group(lock: &SpinLock<Int>) {
+    if let _ = lock.try_lock() { print("free") }
+}
+
+func reported(lock: &SpinLock<Int>) {
+    if let _ = lock.try_lock() { print("free") }
+}
+
+func main() {
+    let lock = SpinLock(0)
+    kept(&lock)
+    kept_by_group(&lock)
+    reported(&lock)
+}

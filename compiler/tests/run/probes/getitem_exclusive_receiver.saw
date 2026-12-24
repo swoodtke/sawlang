@@ -1,0 +1,104 @@
+// probe: stated
+// about: a getitem that takes `&var self` borrows its receiver exclusively at every read, over a local, a field, a `&var` parameter, a temporary, an argument, its own index, a `match`, a chain and a capture by borrow, in a generic type and where it suspends (SL-1403)
+// speeds: -O0 -O2
+// prints: 1 4 2
+// prints: 3 3
+// prints: 4
+// prints: 5
+// prints: 1
+// prints: 607
+// prints: 32
+// prints: two
+// prints: 10
+// prints: 11
+// prints: 5 1
+// prints: 1 5
+
+import std.task.{yield_now}
+
+struct Counter { reads: Int }
+
+extension Counter {
+    func [](&var self, step: Int) -> Int {
+        self.reads += 1
+        self.reads * step
+    }
+}
+
+struct Holder { counter: Counter }
+
+extension Holder {
+    func next(&var self) -> Int { self.counter[1] }
+}
+
+struct Named { value: Int }
+
+struct Names { reads: Int }
+
+extension Names {
+    func [](&var self, step: Int) -> Named {
+        self.reads += step
+        Named(value: self.reads)
+    }
+}
+
+struct Pile<T: Copy> { item: T, reads: Int }
+
+extension Pile<T: Copy> {
+    func [](&var self, i: Int) -> T {
+        self.reads += 1
+        self.item
+    }
+}
+
+struct Slow { reads: Int }
+
+extension Slow {
+    func [](&var self, step: Int) -> Int {
+        yield_now()
+        self.reads += step
+        self.reads
+    }
+}
+
+func read(c: &var Counter) -> Int { c[1] }
+
+func join(a: Int, b: Int) -> Int { a * 100 + b }
+
+func call(f: (() -> Int)) -> Int { f() }
+
+func main() {
+    var c = Counter(reads: 0)
+    let a = c[1]
+    let b = c[2]
+    print("{a} {b} {c.reads}")
+    var holder = Holder(counter: c)
+    let d = holder.counter[1]
+    print("{d} {holder.counter.reads}")
+    print(holder.next())
+    c = holder.counter
+    print(read(&var c))
+    let t = Counter(reads: 0)[1]
+    print(t)
+    print(join(c[1], c[1]))
+    // The index is read first: 8, then the ninth read times 8.
+    let nested = c[c[1]]
+    print(nested - 40)
+    c = Counter(reads: 1)
+    match c[1] {
+        case 2 -> print("two"),
+        case _ -> print("other")
+    }
+    var names = Names(reads: 4)
+    let n = names[6].value
+    print(n)
+    var last = Counter(reads: 10)
+    print(call({ [&var last] in last[1] }))
+    var pile = Pile(item: 5, reads: 0)
+    let top = pile[0]
+    print("{top} {pile.reads}")
+    var slow = Slow(reads: 0)
+    let first = slow[1]
+    let second = slow[4]
+    print("{first} {second}")
+}

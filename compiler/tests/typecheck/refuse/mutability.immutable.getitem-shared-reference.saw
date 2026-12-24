@@ -1,0 +1,22 @@
+// refuses: mutability.immutable at 17:5
+// a read through a getitem that takes `&var self` over a shared reference
+// would write what the reference reads (SL-1403)
+// message: `Counter.[]` takes `&var self`, so every read through it borrows its receiver exclusively
+// message: declare the getitem with `&self`, if it writes nothing
+
+struct Counter { reads: Int }
+
+extension Counter {
+    func [](&var self, step: Int) -> Int {
+        self.reads += 1
+        self.reads * step
+    }
+}
+
+func read(c: &Counter) -> Int {
+    c[1]
+}
+
+func main() {
+    print(read(&Counter(reads: 0)))
+}

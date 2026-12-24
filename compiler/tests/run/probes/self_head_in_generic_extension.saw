@@ -1,0 +1,72 @@
+// probe: stated
+// about: in an extension of a generic type `Self` is the type at the extension's own parameters, so a static call, an initializer, a memberwise construction and a case through it leave nothing to infer (SL-1405)
+// speeds: -O0 -O2
+// prints: true
+// prints: true
+// prints: true
+// prints: true
+// prints: true
+// prints: 0
+
+struct Slot<T> { value: T? }
+
+extension Slot<T> {
+    static func empty() -> Self { Slot<T>(value: None) }
+
+    // A static method calls another through `Self`.
+    static func fresh() -> Self { Self.empty() }
+
+    init(count: Int) {
+        Slot<T>(value: None)
+    }
+
+    func cleared(&self) -> Bool { Self.empty().value.is_none() }
+
+    func rebuilt(&self) -> Bool { Self(value: None).value.is_none() }
+
+    func counted(&self) -> Bool { Self(count: 4).value.is_none() }
+
+    static func kind() -> Bool {
+        let made = Self.fresh()
+        made.value.is_none()
+    }
+}
+
+enum Tree<T> { case Leaf, case Node(value: T) }
+
+extension Tree<T> {
+    static func leaf() -> Self { Self.Leaf }
+
+    func is_leaf(&self) -> Bool {
+        match self {
+            case Leaf -> true,
+            case Node(_) -> false
+        }
+    }
+
+    func reset(&self) -> Bool {
+        let bare = Self.Leaf
+        bare.is_leaf()
+    }
+}
+
+struct Bits<const N: Int> { count: Int }
+
+extension Bits<const N: Int> {
+    static func zero() -> Self { Bits<N>(count: 0) }
+
+    func again(&self) -> Int {
+        let z = Self.zero()
+        z.count
+    }
+}
+
+func main() {
+    let slot = Slot<Int>(value: 1)
+    print(slot.cleared())
+    print(slot.rebuilt())
+    print(slot.counted())
+    print(Slot<String>.kind())
+    print(Tree<Int>.leaf().reset())
+    print(Bits<8>(count: 3).again())
+}

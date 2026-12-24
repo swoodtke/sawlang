@@ -1,0 +1,21 @@
+// refuses: mutability.immutable at 20:25
+// a read through a getitem that takes `&var self`, of a capture by value
+// (SL-1403)
+// message: `Counter.[]` takes `&var self`, so every read through it borrows its receiver exclusively
+// message: declare the getitem with `&self`, if it writes nothing
+
+struct Counter { reads: Int }
+
+extension Counter {
+    func [](&var self, step: Int) -> Int {
+        self.reads += 1
+        self.reads * step
+    }
+}
+
+func call(f: (() -> Int)) -> Int { f() }
+
+func main() {
+    var c = Counter(reads: 0)
+    print(call({ [c] in c[1] }))
+}

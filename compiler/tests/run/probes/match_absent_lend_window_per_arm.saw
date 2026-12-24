@@ -1,0 +1,127 @@
+// probe: stated
+// about: over a conditional lend, a `match` arm that binds nothing runs with the window closed, so it may use the root, take the lock again and suspend; one that binds the place holds the window to its end (SL-1391)
+// speeds: -O0 -O2
+// prints: open
+// prints: close
+// prints: some
+// prints: open
+// prints: close
+// prints: rest
+// prints: open
+// prints: close
+// prints: guarded rest
+// prints: open
+// prints: bound 2
+// prints: close
+// prints: open
+// prints: held
+// prints: close
+// prints: open
+// prints: close
+// prints: tested
+// prints: open
+// prints: close
+// prints: value 7
+// prints: open
+// prints: close
+// prints: open
+// prints: close
+// prints: inner
+// prints: open
+// prints: close
+// prints: left
+// prints: open
+// prints: absent
+// prints: 3
+// prints: suspended
+// prints: relocked true
+
+import std.spinlock.{SpinLock}
+import std.task.{yield_now}
+
+struct Lamp: NoCopy { n: Int }
+
+extension Lamp {
+    // Absent once `n` reaches zero.
+    func watch(&var self) borrows -> &var Int? {
+        print("open")
+        guard self.n > 0 else { return None }
+        lend self.n
+        print("close")
+    }
+}
+
+func leaves(lamp: &var Lamp) {
+    match lamp.watch() {
+        case Some(_) -> {
+            print("left")
+            return
+        },
+        case None -> {}
+    }
+    print("unreached")
+}
+
+func main() {
+    var lamp = Lamp(n: 2)
+    match lamp.watch() {
+        case Some(_) -> print("some"),
+        case None -> print("absent")
+    }
+    match lamp.watch() {
+        case _ -> print("rest")
+    }
+    match lamp.watch() {
+        case Some(n) if n > 5 -> print("big"),
+        case _ -> print("guarded rest")
+    }
+    match lamp.watch() {
+        case Some(n) -> print("bound {n}"),
+        case _ -> print("absent")
+    }
+    match lamp.watch() {
+        case Some(_held) -> print("held"),
+        case None -> print("absent")
+    }
+    match lamp.watch() {
+        case Some(2) -> print("tested"),
+        case _ -> print("rest")
+    }
+    let value = match lamp.watch() {
+        case Some(_) -> 7,
+        case None -> 0
+    }
+    print("value {value}")
+    // The arm opens the lamp's own window again.
+    match lamp.watch() {
+        case Some(_) -> {
+            if lamp.watch().is_some() { print("inner") }
+        },
+        case None -> print("absent")
+    }
+    leaves(&var lamp)
+    lamp.n = 0
+    match lamp.watch() {
+        case Some(_) -> print("some"),
+        case None -> print("absent")
+    }
+
+    var items: Vector<Int> = [1, 2]
+    match items.find(0) {
+        case Some(_) -> { try! items.push(3) },
+        case None -> {}
+    }
+    print(items.len())
+    let lock = SpinLock(0)
+    match lock.try_lock() {
+        case Some(_) -> {
+            yield_now()
+            print("suspended")
+        },
+        case None -> print("busy")
+    }
+    match lock.try_lock() {
+        case Some(_) -> print("relocked {lock.try_lock().is_some()}"),
+        case None -> print("busy")
+    }
+}

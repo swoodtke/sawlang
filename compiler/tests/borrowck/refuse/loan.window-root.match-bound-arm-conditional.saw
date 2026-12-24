@@ -1,0 +1,29 @@
+// refuses: loan.window-root at 26:31
+// over a conditional lend, a `match` arm that binds the lent place, here under
+// a name that begins with `_`, keeps the window for its block, so a write of
+// the root there conflicts with it; the arm beside it binds nothing and writes
+// the root (SL-1391)
+
+struct Row {
+    cells: [Int; 4]
+    reads: Int
+}
+
+extension Row {
+    func find(&var self, i: Int) borrows -> &var Int? {
+        guard i < 4 else { return None }
+        lend self.cells[i]
+    }
+}
+
+func main() {
+    var row = Row(cells: [0; 4], reads: 0)
+    match row.find(1) {
+        case Some(_) -> { row.reads = 1 },
+        case None -> { row.reads = 2 }
+    }
+    match row.find(2) {
+        case Some(_held) -> { row.reads = 3 },
+        case None -> { row.reads = 4 }
+    }
+}

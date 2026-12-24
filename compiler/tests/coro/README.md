@@ -138,6 +138,15 @@ not, and a closure body, which has no summary, is not compared: it suspends
 where its calls do. A disagreement is an `INVARIANT`
 line, not a refusal: one of the two stages is wrong.
 
+A suspension only unreachable code holds is no disagreement. Typecheck counts
+it, as it checks all code where it stands, so what a `sync` function accepts
+does not depend on reachability; lowering leaves it out
+(`MirFunc.left_out`), and the body is decided a plain function. So the
+"suspends" disagreement is skipped for a body that left some source out, and
+for one that calls an item whose summary suspends and which was itself decided
+not to: that item is judged on its own (`compiler/coro/tests/verify_summaries.saw`;
+`compiler/tests/run/probes/unreachable_suspension.saw`).
+
 A **park** is a suspension the summary does not count: mono rewrites a call
 that parks at a park site to `Always` and records it (`MonoProgram.park_calls`),
 and a PARK item (the copy of a helper made for such a call) suspends by it

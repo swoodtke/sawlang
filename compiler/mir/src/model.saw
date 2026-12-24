@@ -563,6 +563,9 @@ public struct MirFunc {
     record_flags_first: Int
     carried_first: Int
     carried_count: Int
+    // Whether some of its source is not lowered, since control never reaches
+    // it: a call typecheck counts there is no call of this body.
+    left_out: Bool
 }
 
 public struct MirDiag {

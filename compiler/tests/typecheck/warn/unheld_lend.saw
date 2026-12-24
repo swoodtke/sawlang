@@ -1,0 +1,66 @@
+// warns: 9
+// lint: unheld-lend
+// fix: none
+// a pattern that binds nothing over a lock, or over another lend whose close
+// runs code, holds nothing in its block: `if let`, `else if let`, `while let`,
+// a tuple of `_` alone, a `match` arm the lent place reaches, and an accessor
+// that lends through such a one (SL-1391)
+// message: `_` binds nothing, so `lock.try_lock()` is closed before this block runs: name it to hold it, `if let _held = lock.try_lock()`, or write `lock.try_lock().is_some()` if the test is all you want
+// message: name it to hold it, `while let _held = lock.try_lock()`
+// message: `(_, _)` binds nothing, so `gate.pair()` is closed before this block runs
+// message: `Some(_)` binds nothing, so `lock.try_lock()` is closed before this arm runs: name it to hold it, `case Some(_held)`, or match `lock.try_lock().is_some()` if the test is all you want
+// message: `_` binds nothing, so `lock.try_lock()` is closed before this arm runs
+// message: `_` binds nothing, so `gate.through()` is closed before this block runs
+
+import std.spinlock.{SpinLock}
+
+struct Gate: NoCopy { both: (Int, Int), n: Int }
+
+extension Gate {
+    func pair(&var self) borrows -> &var (Int, Int)? {
+        lend self.both
+        self.n += 1
+    }
+
+    func count(&var self) borrows -> &var Int? {
+        guard self.n >= 0 else { return None }
+        lend self.n
+        self.n += 1
+    }
+
+    // Its own `lend` is last, but the window it lends through closes after.
+    func through(&var self) borrows -> &var Int? {
+        lend self.count()!
+    }
+}
+
+func main() {
+    let lock = SpinLock(0)
+    var gate = Gate(both: (1, 2), n: 0)
+    if let _ = lock.try_lock() { print("in") }
+    if gate.n > 5 {
+        print("many")
+    } else if let _ = lock.try_lock() {
+        print("else")
+    }
+    while let _ = lock.try_lock() { break }
+    if let (_, _) = gate.pair() { print("pair") }
+    if let _ = gate.through() { print("through") }
+    match lock.try_lock() {
+        case Some(_) -> print("some"),
+        case None -> print("busy")
+    }
+    match lock.try_lock() {
+        case None -> print("busy"),
+        case _ -> print("rest")
+    }
+    match lock.try_lock() {
+        case Some(n) if n > 0 -> print("positive"),
+        case _ -> print("rest")
+    }
+    match lock.try_lock() {
+        case Some(0) -> print("zero"),
+        case Some(_) -> print("other"),
+        case None -> print("busy")
+    }
+}

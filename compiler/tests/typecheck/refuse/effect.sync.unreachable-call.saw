@@ -1,0 +1,15 @@
+// refuses: effect.sync at 10:5
+// a call no path reaches counts as any call does: unreachable code is checked
+// where it stands, so `sync` refuses the suspension after the `return`
+// (SL-1411)
+
+import std.task.{yield_now}
+
+func quiet() sync {
+    return
+    yield_now()
+}
+
+func main() {
+    quiet()
+}

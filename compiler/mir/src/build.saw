@@ -1094,9 +1094,28 @@ extension MirProgram {
         self.current = -1
     }
 
+    // Records that some source of the function being lowered is not, since
+    // control never reaches it (SL-1411).
+    //
+    // ENTRY POINTS:
+    //     lower_statements (what follows a statement that leaves)
+    //     lower_try_block (a catch block no `try` reaches)
+    //     lower_match (an arm no value reaches)
+    //     lower_if (an `if` whose condition leaves)
+    //     compile_rows (a `match` whose value or guard leaves)
+    //     window_open_record (an accessor whose arguments leave)
+    //     emit_call, call_and_continue (a call whose arguments leave)
+    public func leave_out(&var self) {
+        let f = self.cur
+        var info = self.funcs[f]
+        info.left_out = true
+        self.funcs[f] = info
+    }
+
     // Ends the current block in call `c`, whose edges its record names.
     public func emit_call(&var self, c: MirCall) -> Int {
         if self.current < 0 {
+            self.leave_out()
             return -1
         }
         let at = self.calls.len()
@@ -1130,6 +1149,7 @@ extension MirProgram {
     // return edge.
     public func call_and_continue(&var self, c: MirCall) -> Int {
         if self.current < 0 {
+            self.leave_out()
             return -1
         }
         let next = self.new_block()

@@ -1,0 +1,86 @@
+// probe: stated
+// about: `?.copy()` copies the payload it reaches through a `?.`, a tuple, an array, an Optional or a Result of a type that does not copy silently, and the original keeps its own (SL-1404)
+// speeds: -O0 -O2
+// leaks: none
+// prints: 2 1
+// prints: 2 1
+// prints: 3 2
+// prints: true
+// prints: 2 1
+// prints: 2 1
+// prints: 2 1
+// prints: 2 1
+// prints: 1
+// prints: none
+
+@synthesize
+struct Bag: ExplicitCopy { items: Vector<Int> }
+
+func bag() -> Bag { Bag(items: [1]) }
+
+func some_bag() -> Bag? { bag() }
+
+func no_bag() -> Bag? { None }
+
+func good() -> Result<Bag, String> { bag() }
+
+func first<T: ExplicitCopy>(v: &Vector<T>) -> T? { v.first()?.copy() }
+
+func show(copied: Int, kept: Int) { print("{copied} {kept}") }
+
+func main() {
+    var pairs = Vector<(Bag, Int)>()
+    try! pairs.push((bag(), 1))
+    if var pair = pairs.first()?.copy() {
+        try! pair.0.items.push(2)
+        show(pair.0.items.len(), pairs[0].0.items.len())
+    }
+
+    var rows = Vector<[Bag; 2]>()
+    try! rows.push([bag(), bag()])
+    if var row = rows.first()?.copy() {
+        try! row[1].items.push(2)
+        show(row[1].items.len(), rows[0][1].items.len())
+    }
+
+    var slots = Vector<Bag?>()
+    try! slots.push(some_bag())
+    try! slots.push(no_bag())
+    if var slot = slots.first()?.copy() {
+        try! slot.items.push(2)
+        try! slot.items.push(3)
+        let _ = slots[0]?.items.push(2)
+        show(slot.items.len(), slots[0]?.items.len() ?? 0)
+    }
+    if let _bag = slots.find(1)?.copy() { print(false) } else { print(true) }
+
+    var results = Vector<Result<Bag, String>>()
+    try! results.push(good())
+    if let result = results.first()?.copy() {
+        match result {
+            case Ok(var b) -> {
+                try! b.items.push(2)
+                show(b.items.len(), 1)
+            },
+            case Err(e) -> print(e)
+        }
+    }
+
+    var map = Map<Int, (Bag, Int)>()
+    map[4] = (bag(), 1)
+    if var pair = map.find(&4)?.copy() {
+        try! pair.0.items.push(2)
+        show(pair.0.items.len(), map.find(&4)!.0.items.len())
+    }
+
+    for _ in 0..2 {
+        if var pair = first(&pairs) {
+            try! pair.0.items.push(2)
+            show(pair.0.items.len(), pairs[0].0.items.len())
+        }
+    }
+    let last = pairs.first()?.copy()
+    print(last!.0.items.len())
+    pairs.clear()
+    if let _pair = pairs.first()?.copy() { print("some") } else { print("none") }
+}

@@ -24,6 +24,9 @@ public struct TcSolve {
     // binds nothing, and the first such expression.
     symbolic: Vector<Int>
     symbolic_type: Int
+    // Each parameter of `owner` that the type of a refused argument would have
+    // solved: one of these left unsolved is no second mistake.
+    poisoned: Vector<Int>
 }
 
 extension TcSolve: NoCopy {}
@@ -37,7 +40,7 @@ public func tc_solve(owner: Int, count: Int) -> TcSolve {
         k = k + 1
     }
     TcSolve(owner: owner, sol: move sol, conflict_index: -1, conflict_a: -1, conflict_b: -1,
-            symbolic: Vector<Int>(), symbolic_type: -1)
+            symbolic: Vector<Int>(), symbolic_type: -1, poisoned: Vector<Int>())
 }
 
 extension TcProgram {
@@ -54,6 +57,10 @@ extension TcProgram {
     // solution, once set, changes only from `Never`, so a second walk of the
     // pair answers as the first did and solves nothing new.
     func unify_in(&var self, p: Int, a: Int, s: &var TcSolve, pairs: &var TcMemo) -> Bool {
+        if p >= 0 && a >= 0 && self.has_error(a) {
+            var seen = TcMemo.empty()
+            self.note_poisoned_params(p, &var s, &var seen)
+        }
         if p < 0 || a < 0 || self.has_error(a) {
             return true
         }
@@ -155,6 +162,32 @@ extension TcProgram {
             }
         }
         agreed
+    }
+
+    // Records each parameter of `s.owner` that `p` names, the type a refused
+    // argument was to have (SL-1406).
+    func note_poisoned_params(&self, p: Int, s: &var TcSolve, seen: &var TcMemo) {
+        let info = self.types.ty(p)
+        if (info.holds & TC_HOLDS_PARAM) == 0 {
+            return
+        }
+        if info.kind == TcKind.Param {
+            if info.decl == s.owner && s.owner >= 0 {
+                try! s.poisoned.push(info.a)
+            }
+            return
+        }
+        if self.types.branches(p) && not seen.mark(p, 0) {
+            return
+        }
+        var k = 0
+        while k < info.count {
+            self.note_poisoned_params(self.types.arg(p, k), &var s, &var seen)
+            k = k + 1
+        }
+        if tc_kind_wraps(info.kind) && info.b >= 0 {
+            self.note_poisoned_params(info.b, &var s, &var seen)
+        }
     }
 
     // Records each parameter of `s.owner` that constant expression `p` names.

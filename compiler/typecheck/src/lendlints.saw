@@ -1,0 +1,237 @@
+// The `unheld-lend` lint category: a pattern that binds nothing over a lend
+// whose close runs code (LANGUAGE_SPEC, Lint categories). (SL-1391)
+
+import sawparse.grammar.{Alt}
+// For the extension writing `last_node_child`.
+import sawresolve.collect.{res_is_top_level}
+import sawresolve.layer.{FrontLayer, FrontLayerKind}
+// For the extensions writing `lends_conditionally` and `node_module`.
+import sawtypecheck.bodies.{TcCandKind}
+import sawtypecheck.checks.{tc_check_unsafe}
+import sawtypecheck.lint.{Lint}
+import sawtypecheck.model.{TC_EFFECT_BORROWS, TC_EFFECT_BORROWS_SYNC}
+import sawtypecheck.program.{TcProgram}
+
+// Records the `unheld-lend` findings of `layer`'s modules.
+public func tc_check_unheld_lends(p: &var TcProgram, layer: &FrontLayer) {
+    if layer.kind != FrontLayerKind.Std {
+        p.check_unheld_lends(&layer)
+    }
+}
+
+extension TcProgram {
+    // THE `unheld-lend` rule: an `if let`, an `else if let` or a `while let`
+    // whose pattern binds nothing, or a `match` arm that the lent place reaches
+    // and that binds nothing, over a conditional lend whose close runs code
+    // (`close_runs_code`). The window closes before the block, so a lock taken
+    // that way guards nothing in it. A name holds the lend, one that begins
+    // with `_` too. A pattern that tests the payload, `Some(5)`, says what it
+    // is for and is left alone. Holding the lend and testing it mean different
+    // things, so there is no fix-it.
+    func check_unheld_lends(&var self, layer: &FrontLayer) {
+        let n = self.res.nodes.len()
+        var id = layer.node_first
+        while id < n {
+            let at = id
+            id = id + 1
+            guard let alt = self.node_alt(at) else {
+                continue
+            }
+            let loops = alt == Alt.Expr_WhileLet_Let || alt == Alt.Expr_WhileLet_Var
+            if loops || alt == Alt.Expr_OptionalBinding_Let || alt == Alt.Expr_OptionalBinding_Var {
+                let target = self.res.first_node_child(at)
+                let subject = self.head_subject(at)
+                if self.binds_nothing(target) && self.is_irrefutable(target) && self.lends_with_a_close(subject) {
+                    self.record_unheld(target, subject, if loops { "while let " } else { "if let " })
+                }
+            } else if alt == Alt.Expr_Match {
+                let scrutinee = self.res.first_node_child(at)
+                if self.lends_with_a_close(scrutinee) {
+                    let pattern = self.unheld_arm(at)
+                    if pattern >= 0 {
+                        self.record_unheld(pattern, scrutinee, "")
+                    }
+                }
+            }
+        }
+    }
+
+    // The first arm pattern of `match` `e` that a lent place may reach and
+    // that binds nothing, or -1. A `_` after an arm that takes every lent
+    // place is what the absent path runs, as `None` is.
+    func unheld_arm(&self, e: Int) -> Int {
+        let n = self.child_count(e)
+        var k = 0
+        while k < n {
+            let arm = self.child(e, k)
+            k = k + 1
+            if not self.has_alt(arm, Alt.Expr_MatchArm) {
+                continue
+            }
+            let pattern = self.res.first_node_child(arm)
+            let some = self.names_some(pattern)
+            if some && self.tests_payload(pattern) {
+                continue
+            }
+            if self.binds_nothing(pattern) {
+                if some || self.text(self.node_module(pattern), pattern).equals("_") {
+                    return pattern
+                }
+            } else if some && self.res.child_count(arm) == 2 {
+                return -1
+            }
+        }
+        -1
+    }
+
+    // Whether pattern `p` takes every value.
+    func is_irrefutable(&self, p: Int) -> Bool {
+        self.refutable_element(p) < 0
+    }
+
+    // Whether pattern `p` is written `Some(…)`.
+    func names_some(&self, p: Int) -> Bool {
+        let leaf = self.res.first_leaf(p)
+        leaf >= 0 && self.text(self.node_module(p), leaf).equals("Some")
+    }
+
+    // Whether pattern `p`, a `Some(…)`, refuses some payload.
+    func tests_payload(&self, p: Int) -> Bool {
+        let n = self.child_count(p)
+        var k = 0
+        while k < n {
+            let c = self.child(p, k)
+            k = k + 1
+            if not self.is_leaf(c) && not self.is_irrefutable(c) {
+                return true
+            }
+        }
+        false
+    }
+
+    // Whether `e` calls a conditional accessor whose close runs code.
+    func lends_with_a_close(&self, e: Int) -> Bool {
+        let call = self.unparen(e)
+        if not self.lends_conditionally(call) {
+            return false
+        }
+        var seen = Vector<Int>()
+        self.close_runs_code(self.calls[self.call_at[call]].target, &var seen)
+    }
+
+    // Whether the window of accessor `d` runs code as it closes: it is a
+    // `borrows(sync)` one, as a lock's is, a statement follows its `lend`, or
+    // the place it lends comes through such an accessor. An accessor whose
+    // body this program does not hold is judged by its signature alone.
+    func close_runs_code(&self, d: Int, seen: &var Vector<Int>) -> Bool {
+        if d < 0 {
+            return false
+        }
+        let effects = self.sigs[d].effects
+        if (effects & TC_EFFECT_BORROWS_SYNC) != 0 {
+            return true
+        }
+        var k = 0
+        while k < seen.len() {
+            if seen[k] == d {
+                return false
+            }
+            k = k + 1
+        }
+        try! seen.push(d)
+        let node = self.res.decls[d].node
+        if (effects & TC_EFFECT_BORROWS) == 0 || node < 0 {
+            return false
+        }
+        let body = self.res.last_node_child(node)
+        if body < 0 || not self.has_alt(body, Alt.Stmt_Block) {
+            return false
+        }
+        self.lend_is_followed(body, &var seen) == LEND_FOLLOWED
+    }
+
+    // What node `id` of an accessor's body says of the `lend`s under it.
+    func lend_is_followed(&self, id: Int, seen: &var Vector<Int>) -> Int {
+        if self.is_leaf(id) || self.has_alt(id, Alt.Expr_Closure) {
+            return LEND_ABSENT
+        }
+        let block = self.has_alt(id, Alt.Stmt_Block)
+        var found = if self.has_alt(id, Alt.Stmt_Lend) { LEND_LAST } else { LEND_ABSENT }
+        let n = self.child_count(id)
+        var k = 0
+        while k < n {
+            let c = self.child(id, k)
+            k = k + 1
+            if self.is_leaf(c) {
+                continue
+            }
+            if block && found == LEND_LAST {
+                return LEND_FOLLOWED
+            }
+            let under = self.lend_is_followed(c, &var seen)
+            if under == LEND_FOLLOWED {
+                return LEND_FOLLOWED
+            }
+            if under == LEND_LAST {
+                found = LEND_LAST
+            }
+        }
+        // A window the place comes through, in the `lend` itself or in the
+        // head of a block around it, closes after the `lend`.
+        if found == LEND_LAST && not block && self.reads_a_close(id, &var seen) {
+            return LEND_FOLLOWED
+        }
+        found
+    }
+
+    // Whether a head of construct `id`, or the place a `lend` names, comes
+    // through an accessor whose close runs code.
+    func reads_a_close(&self, id: Int, seen: &var Vector<Int>) -> Bool {
+        let n = self.child_count(id)
+        var k = 0
+        while k < n {
+            let c = self.child(id, k)
+            k = k + 1
+            if self.is_leaf(c) || self.has_alt(c, Alt.Stmt_Block) || self.has_alt(c, Alt.Expr_Closure) || self.has_alt(c, Alt.Expr_MatchArm) {
+                continue
+            }
+            let at = self.call_at[c]
+            if at >= 0 && self.close_runs_code(self.calls[at].target, &var seen) {
+                return true
+            }
+            if self.reads_a_close(c, &var seen) {
+                return true
+            }
+        }
+        false
+    }
+
+    // The finding at `pattern`, which binds nothing over `subject`; `head`
+    // is the binding head's words, or "" for a `match` arm.
+    func record_unheld(&var self, pattern: Int, subject: Int, head: String) {
+        let m = self.node_module(pattern)
+        let source = self.text(m, subject)
+        let arm = head.is_empty()
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(self.text(m, pattern))
+        try! msg.append("` binds nothing, so `")
+        try! msg.append(source)
+        try! msg.append(if arm { "` is closed before this arm runs: name it to hold it, `case Some(_held)`, or match `" } else { "` is closed before this block runs: name it to hold it, `" })
+        if not arm {
+            try! msg.append(head)
+            try! msg.append("_held = ")
+            try! msg.append(source)
+            try! msg.append("`, or write `")
+        }
+        try! msg.append(source)
+        try! msg.append(".is_some()` if the test is all you want")
+        self.lint_record(m, pattern, Lint.UnheldLend, if arm { "arm" } else { "head" }, msg.build(), -1, -1, "", false)
+    }
+}
+
+// Where a `lend` stands in a piece of an accessor's body (`lend_is_followed`):
+// nowhere in it, as the last thing it does, or before something else.
+static LEND_ABSENT: Int = 0
+static LEND_LAST: Int = 1
+static LEND_FOLLOWED: Int = 2

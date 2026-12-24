@@ -1,0 +1,22 @@
+// Conformance row V263 — a read through a getitem that takes `&var self`
+// never writes a `let`, a shared reference or a value captured by copy: it
+// borrows its receiver exclusively, as a call of any `&var self` method does,
+// so the root must be writable (SL-1403).
+// EXPECT: error
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: `c` is a `let` binding, which is never written
+
+struct Counter { reads: Int }
+
+extension Counter {
+    func [](&var self, step: Int) -> Int {
+        self.reads += 1
+        self.reads * step
+    }
+}
+
+func main() {
+    let c = Counter(reads: 0)
+    let n = c[1]
+    print(n)
+}
