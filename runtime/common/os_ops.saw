@@ -727,11 +727,14 @@ struct PollDescriptor {
 }
 
 static POLL_IN: Int16 = 1
+static POLL_OUT: Int16 = 4
 // What poll(2) answers for a descriptor it cannot ask about.
 static POLL_NOT_VALID: Int16 = 0x20
 // poll(2)'s timeouts: answer at once, and wait without end.
 static POLL_AT_ONCE: Int32 = 0
 static POLL_UNBOUNDED: Int32 = -1
+static POLL_LONGEST: Int32 = 2_147_483_647
+static NANOS_PER_MILLISECOND: Int = 1_000_000
 
 // `struct timeval`, both of its words, which are 16 bytes on either host.
 struct SelectTimeout {
@@ -789,8 +792,34 @@ func rt_fs_readable(fd: Int, wait: Int) unsafe -> Int {
     }
 }
 
-// The same question put to select(2), which answers `waiting` for a read that
-// would wait. Two descriptors come here, both macOS's, whose poll is a
+// Blocks the calling thread until `fd` is ready, for reading, or for writing
+// when `write` is nonzero: 1 once it is, an error or a hang-up included, which
+// the operation itself then reports. 0 once `nanoseconds` have passed, when they
+// are not negative, or earlier, for a signal or a wait longer than poll(2) can
+// make, so the caller looks at its clock and asks again.
+@export("__saw_rt_descriptor_wait")
+func rt_descriptor_wait(fd: Int, write: Int, nanoseconds: Int) unsafe -> Int {
+    if not descriptor_in_range(fd) {
+        return invalid_argument()
+    }
+    var timeout = POLL_UNBOUNDED
+    if nanoseconds >= 0 {
+        // Rounded up, or the last part of a millisecond would be spent asking.
+        let whole = nanoseconds / NANOS_PER_MILLISECOND
+        let milliseconds = if nanoseconds % NANOS_PER_MILLISECOND == 0 { whole } else { whole + 1 }
+        timeout = milliseconds.min(POLL_LONGEST as Int) as Int32
+    }
+    var asked = PollDescriptor(fd: fd as Int32, events: if write != 0 { POLL_OUT } else { POLL_IN }, revents: 0)
+    let ready = poll((&var asked) as UnsafePointer<PollDescriptor>, 1, timeout)
+    if ready >= (0 as Int32) {
+        return ready as Int
+    }
+    let tag = __saw_rt_last_syserror()
+    if tag == ((SysError.Interrupted as UInt8) as Int) { 0 } else { 0 - tag }
+}
+
+// Whether a read of `fd` would wait, put to select(2), which answers `waiting`
+// for one that would. Two descriptors come here, both macOS's, whose poll is a
 // kqueue's and so knows what the reactor knows. One poll calls not valid is
 // closed, which select refuses, or `/dev/tty`, which a kqueue cannot watch. A
 // FIFO's end a kqueue never reports, and select does. A descriptor past what an

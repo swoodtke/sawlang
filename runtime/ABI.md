@@ -458,6 +458,14 @@ Set `O_NONBLOCK` on `fd`. **OS-divergent** flag value; C shim (DF-113c: variadic
 `fcntl`). Returns 0 on success, or the negated tag of whichever of the
 `F_GETFL` read and the `F_SETFL` write failed.
 
+What the flag reaches is the system's to say. On macOS and Linux it belongs to
+the open file, so every process that has the file sees it. A runtime may keep it
+to this process's own reads and writes, and std relies on neither.
+
+A read or a write on a stream may answer `-WouldBlock` though its descriptor was
+ready, as when another process took the bytes first. The task parks again, so a
+runtime need not promise that readiness holds until the call.
+
 > **Amended in sawc 0.15.0 (SL-765 T3a, SL-768):** it returned `-1` with no
 > cause on an `F_GETFL` failure and ignored `F_SETFL`'s result.
 
@@ -1031,7 +1039,46 @@ socket. The other blocks, as the child expects. Both are close-on-exec, and
 neither is 0, 1 or 2: a program started with a standard stream closed would
 otherwise have its child inherit an end as that stream. The caller owns both,
 hands the child's end to `__saw_rt_proc_start` as a standard stream, and then
-closes it.
+closes it. A write end this process keeps is written with `__saw_rt_pipe_write`.
+
+### `__saw_rt_pipe_write(fd: word, bytes: i8*, count: word) -> word`
+One write of `count` bytes to `fd`, the write end of a pipe that
+`__saw_rt_pipe_open` gave this process to keep: how many it took, which may be
+fewer, `-WouldBlock` when the pipe is full, `-BrokenPipe` when nobody can read it
+any more, or another `-tag`. **It never raises `SIGPIPE`**, whatever the program
+does with that signal, and it changes nothing the program can see: neither the
+disposition nor the thread's mask, nor a `SIGPIPE` that was pending before. The
+hosted body is in `shim.c`. macOS sets `F_SETNOSIGPIPE` on the end as
+`__saw_rt_pipe_open` makes it. Linux has no such flag for a pipe, so the call
+blocks the signal in its own thread, writes, and takes the raised one away. A
+child being started holds a copy of every descriptor of this process until its
+exec, whatever their flags, so a write made then to a pipe nobody else reads is
+taken and lost.
+
+### `__saw_rt_set_blocking(fd: word) -> word  (0/-tag)`
+Clear `O_NONBLOCK` on `fd`, as `__saw_rt_set_nonblocking` sets it. The flag
+belongs to the open file and not to the descriptor, so a child given a pipe's end
+this process kept would have it too, and a program expects its standard input to
+block. std calls it before it hands such an end on.
+
+### `__saw_rt_descriptors_ready_fd(pairs: word*, count: word) -> word`
+**OS-divergent** (`rt/host_*/descriptors_ready.saw`). A descriptor readable
+once any of `count` descriptors is ready, the caller's to close, or `-tag`.
+`pairs` holds `count` (descriptor, write) pairs, `write` nonzero for room to
+write and `0` for bytes to read; an end that has gone is ready in either
+direction. The reactor and `__saw_rt_descriptor_wait` take the answer as any
+other descriptor, so one task or one thread can serve a child's three pipes. It
+answers for one wait: on macOS it may stay readable once the readiness has gone, so
+the caller opens another for the next. It is a `kqueue` on macOS and an `epoll` set
+on Linux, level-triggered, and nobody reads its events.
+
+### `__saw_rt_descriptor_wait(fd: word, write: word, nanoseconds: word) -> word`
+Block the calling thread until `fd` is ready, to read, or to write when `write`
+is nonzero: `1` once it is, an error or a hang-up included, which the operation
+itself then reports, or `-tag`. `0` when it is not yet: `nanoseconds` have
+passed, when they are not negative, or a signal came, or the wait is longer than
+the host makes one, so the caller looks at its clock and asks again. Only thread
+context calls it; a task parks on the reactor.
 
 ### `__saw_rt_proc_exit_fd(pid: word) -> word`
 **OS-divergent**: the one host-specific piece of the wait. A descriptor
@@ -1929,6 +1976,7 @@ a flag bit.
 | SL-900 | `__saw_rt_fs_write_now`: one new symbol, a write that does not wait, behind `File.write` in a task. A hosted runtime owes it; no signature moved |
 | SL-1093 (signal) | `__saw_rt_proc_signal`: one new symbol, a signal to a child that is not reaped yet, behind `Child.signal`, `Child.kill` and `Command.kill_on_drop`. The signal table gains tags `8`, `SIGKILL`, and `9`, `SIGBUS`, which no watch takes. A hosted runtime owes it; no signature moved |
 | SL-1422 | `__saw_rt_reactor_register` **widened** its guarantee: a nonzero token names a word that is never freed, so a runtime may latch it at any time, after an unregister too. It was the task's park word, which lived as long as the task, and a poll that had taken an event could latch it after it was freed. A runtime that satisfied the old contract satisfies this one; no signature moved |
+| SL-1093 (pipes) | `__saw_rt_pipe_write`, `__saw_rt_set_blocking`, `__saw_rt_descriptors_ready_fd` and `__saw_rt_descriptor_wait`: four new symbols, behind `PipeWriter`, `Command.redirect_stdin`, `Child.output` and the pipes in thread context. A hosted runtime owes all four. `__saw_rt_pipe_open` gains a promise: a write end this process keeps is ready for `__saw_rt_pipe_write`. No signature moved |
 
 ## The compiler → executor boundary (design 118)
 
@@ -2094,9 +2142,10 @@ runtime/
   host_macos/   kqueue reactor + macOS specifics: clock, net_os (errno→tag,
                 raw code, sin_set_family), dirent (the d_name offset), lock
                 (os_unfair_lock), proc_wait (the EVFILT_PROC child-exit
-                descriptor)
+                descriptor), descriptors_ready (a kqueue over several)
   host_linux/   epoll reactor + Linux specifics: clock, net_os, dirent,
-                proc_wait (pidfd_open); the Linux lock is in shim.c
+                proc_wait (pidfd_open), descriptors_ready (an epoll set);
+                the Linux lock is in shim.c
   shim.c        the bodies a Saw FFI gap blocks (below)
 ```
 
@@ -2131,9 +2180,12 @@ and moves to Saw when its gap closes:
 - `__saw_rt_fs_metadata`, `__saw_rt_core_count` and
   `__saw_rt_proc_exit_status`: a per-host struct layout (`stat`, `siginfo_t`)
   or a per-host C macro (DF-113a).
-- `__saw_rt_set_nonblocking`: calls the variadic `fcntl(fd, F_SETFL, ...)`.
-  It is in C for a reason that no longer holds (DF-113c): Saw does declare
-  variadic externs now (`open` in `rt/common/os_ops.saw`).
+- `__saw_rt_set_nonblocking` and `__saw_rt_set_blocking`: each calls the variadic
+  `fcntl(fd, F_SETFL, ...)`. They are in C for a reason that no longer holds
+  (DF-113c): Saw does declare variadic externs now (`open` in
+  `rt/common/os_ops.saw`).
+- `__saw_rt_pipe_write` and its helper `__saw_pipe_raises_no_signal`: `sigset_t`
+  and an `F_*` macro of one host (DF-113a).
 - `__saw_rt_lock_acquire` / `_release` / `_try_acquire` on Linux: a futex needs
   32-bit atomics through a pointer (DF-186c).
 - Runtime-internal helpers the Saw bodies call, for the same gaps (per-host C

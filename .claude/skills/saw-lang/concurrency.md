@@ -43,8 +43,8 @@ scheduler runs there, so a call either blocks the thread or is refused.
 
 | Call | In a task | In thread context |
 |---|---|---|
-| `Channel.receive`, `join`, `Mutex.lock`, `File.lock`, `Command.wait`, `Child.wait`, `Child.kill`, `File.read(size:)` and `File.write` of a pipe or terminal, `console.read_line`, `console.read_all`, a `blocking` C function | parks (but see pools, above) | blocks the thread |
-| `sleep`, `yield_now`, socket calls, `Command.output`, `SignalWatch.next` | parks | refused (`effect.thread-body`, `effect.blocking-body`) |
+| `Channel.receive`, `join`, `Mutex.lock`, `File.lock`, `Command.wait`, `Command.output`, `Child.wait`, `Child.kill`, `Child.output`, a child's `PipeReader` and `PipeWriter`, `File.read(size:)` and `File.write` of a pipe or terminal, `console.read_line`, `console.read_all`, a `blocking` C function | parks (but see pools, above) | blocks the thread |
+| `sleep`, `yield_now`, socket calls, `SignalWatch.next` | parks | refused (`effect.thread-body`, `effect.blocking-body`) |
 
 - **Only some loops give way.** A loop yields by itself every so often in a
   task's root function and in a function that suspends. In any other helper, a
@@ -197,7 +197,7 @@ a way that can't be handed to a worker. It runs in thread context only.
 ## Cancellation
 
 `h.cancel()` asks. A task parked in `sleep`, `receive`, a socket call, a child's
-`wait()`, a pipe's `File.read(size:)` or `File.write`, or `std.console` wakes:
+`wait()`, `output()` or pipe, a pipe's `File.read(size:)` or `File.write`, or `std.console` wakes:
 `receive` returns `Err(Cancelled)` and the others an error of kind `Interrupted`.
 A task waiting for a join or a lock doesn't wake. Loops check `cancelled()`.
 

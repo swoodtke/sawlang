@@ -1,0 +1,145 @@
+// probe: stated
+// about: a child whose pipes always have bytes and room holds nobody up: each call with a timeout ends at it, `read_until`, `output` and `write`, in a task and in a thread, and each lets a sibling run; `read_until` over a mebibyte that comes in small pieces costs twice as much for twice the bytes; and with no descriptor left to watch two pipes through, `output` serves them all the same, conformance rows K336 and K337 (SL-1093)
+// speeds: -O0 -O2
+// c helper: process_pipes_never_empty.c
+// prints: in a task: read_until timed out, output timed out, write cut short: true
+// prints: in a thread: the same: true
+// prints: a sibling ran while one read: true, was given all output: true, wrote: true
+// prints: a mebibyte in small pieces costs twice what half of it does: true
+// prints: no descriptor left: 1048576 and 1048576 bytes, exited with code 0, the same in a thread: true
+// The C helper answers each read and write for the system while it is told to, so
+// no call ever waits, and only a clock or a limit ends one. The cost is counted in
+// instructions, as the complexity lane counts it, and never in time. Where the
+// system counts none, standard error says so.
+import std.data.{Data}
+import std.process.{Child, Command}
+import std.task.{yield_now}
+
+extern "C" {
+    func probe_endless(piece: Int) safe
+    func probe_instructions() safe -> Int
+    func probe_take_all_descriptors() safe
+    func probe_give_them_back() safe
+}
+
+static MINUTE_S: UInt64 = 60
+static SHORT_MS: UInt64 = 3
+static MUCH: Int = 1 << 20
+static FEW: Int = 2000
+// The most one read takes, and a piece of a console that prints as it goes.
+static WHOLE_READ: Int = 4096
+static SMALL_PIECE: Int = 16
+// Twice the bytes for twice the instructions, with room for the counter's noise;
+// a search that began again with each piece would take four times as many.
+static MOST_TIMES_100: Int = 250
+static TURNS: Atomic<Int> = Atomic(0)
+
+func talking(script: String) -> Child {
+    var c = Command(program: "/bin/sh")
+    try! c.args(["-c", script])
+    c.pipe_stdin()
+    c.pipe_stdout()
+    c.pipe_stderr()
+    c.kill_on_drop()
+    try! c.spawn()
+}
+
+func filled(size: Int) -> Data {
+    var bytes = Data()
+    try! bytes.reserve(size)
+    for _ in 0..size { try! bytes.push(120) }
+    bytes
+}
+
+func cut_in_time() -> String {
+    var child = talking("exec sleep 1000")
+    let much = filled(MUCH)
+    let short = Duration.ms(SHORT_MS)
+    probe_endless(WHOLE_READ)
+    let until = match try! child.stdout!.read_until("never", timeout: short) { case Value(_) -> "found", case TimedOut -> "timed out" }
+    let output = match try! child.output(timeout: short) { case Value(_) -> "ended", case TimedOut -> "timed out" }
+    let wrote = try! child.stdin!.write(much, timeout: Duration.ns(0))
+    probe_endless(0)
+    "read_until {until}, output {output}, write cut short: {wrote > 0 && wrote < MUCH}"
+}
+
+func counts() {
+    while not cancelled() {
+        let _ = TURNS.fetch_add(1)
+        yield_now()
+    }
+}
+
+// Whether the sibling had a turn since the last look.
+func ran(since: &var Int) -> Bool {
+    let turns = TURNS.load()
+    let more = turns > since
+    since = turns
+    more
+}
+
+func beside_a_sibling() -> String {
+    let group = TaskGroup()
+    let sibling = group.spawn(counts())
+    var child = talking("exec sleep 1000")
+    let few = filled(FEW)
+    probe_endless(WHOLE_READ)
+    var seen = TURNS.load()
+    let _ = child.stdout!.read_until("never", timeout: Duration.secs(MINUTE_S), limit: MUCH)
+    let read = ran(&var seen)
+    let _ = child.output(limit: 2 * MUCH)
+    let gathered = ran(&var seen)
+    try! child.stdin!.write(few)
+    let wrote = ran(&var seen)
+    probe_endless(0)
+    sibling.cancel()
+    "while one read: {read}, was given all output: {gathered}, wrote: {wrote}"
+}
+
+// The instructions `read_until` takes to look for a text in `size` bytes that do
+// not hold it, or -1 where nothing counts them.
+func cost(size: Int) -> Int {
+    var child = talking("exec sleep 1000")
+    probe_endless(SMALL_PIECE)
+    let before = probe_instructions()
+    let _ = child.stdout!.read_until("never here", timeout: Duration.secs(MINUTE_S), limit: size)
+    let after = probe_instructions()
+    probe_endless(0)
+    if before < 0 || after < 0 { -1 } else { after - before }
+}
+
+func grows_with_the_bytes() -> Bool {
+    let least = cost(SMALL_PIECE)
+    if least < 0 {
+        print_error("this system counts no instructions, so the cost is not measured")
+        return true
+    }
+    let half = cost(MUCH / 2) - least
+    let whole = cost(MUCH) - least
+    whole * 100 < half * MOST_TIMES_100
+}
+
+// A wait for several pipes needs a descriptor, and so does one for a child's end.
+func with_none_left() -> String {
+    var child = talking("read go; head -c {MUCH} /dev/zero >&2; exec head -c {MUCH} /dev/zero")
+    probe_take_all_descriptors()
+    try! child.stdin!.write("\n")
+    let all = try! child.output_bytes()
+    probe_give_them_back()
+    "{all.stdout.len()} and {all.stderr.len()} bytes, {all.status}"
+}
+
+func main() {
+    let group = TaskGroup()
+    let cut = group.spawn(cut_in_time())
+    let in_a_task = cut.join()
+    print("in a task: {in_a_task}")
+    var thread = try! Thread.spawn { cut_in_time() }
+    print("in a thread: the same: {thread.join() == in_a_task}")
+    print("a sibling ran {beside_a_sibling()}")
+    print("a mebibyte in small pieces costs twice what half of it does: {grows_with_the_bytes()}")
+    let served = group.spawn(with_none_left())
+    let first = served.join()
+    var last = try! Thread.spawn { with_none_left() }
+    print("no descriptor left: {first}, the same in a thread: {last.join() == first}")
+}

@@ -1,0 +1,33 @@
+// probe: panics
+// about: a `Child` whose `output(limit:)` reached its limit still runs and still asks for its end: `output` again gives all it printed, and one dropped with nothing but a limit reached panics naming the program, as one that timed out does, conformance rows K334 and K337 (SL-1093)
+// speeds: -O0 -O2
+// prints: output "/bin/sh" failed (limit reached)
+// prints: then "12345", exited with code 0
+// prints: output "/bin/sh" failed (limit reached)
+// panics: Child: the child `/bin/sh` was dropped without being waited for
+import std.process.{Child, Command}
+
+static TOO_FEW: Int = 4
+
+func printing() -> Child {
+    var c = Command(program: "/bin/sh")
+    try! c.args(["-c", "printf 12345"])
+    c.pipe_stdout()
+    try! c.spawn()
+}
+
+func too_much(child: &var Child) {
+    match child.output(limit: TOO_FEW) {
+        case Ok(all) -> print("all of it: {all.stdout}"),
+        case Err(e) -> print(e)
+    }
+}
+
+func main() {
+    var first = printing()
+    too_much(&var first)
+    let all = try! first.output()
+    print("then \"{all.stdout}\", {all.status}")
+    var second = printing()
+    too_much(&var second)
+}

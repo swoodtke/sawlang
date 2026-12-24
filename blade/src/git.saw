@@ -139,9 +139,7 @@ public func parse_ls_remote(output: String) -> GitTags {
 // `git ls-remote --tags <url>` -> parsed candidates, or None if git fails.
 public func ls_remote_tags(url: String) -> GitTags? {
     var cmd = Command(program: "git")
-    try! cmd.arg("ls-remote")
-    try! cmd.arg("--tags")
-    try! cmd.arg(url)
+    try! cmd.args(["ls-remote", "--tags", url])
     guard let out = try? cmd.output() else {
         return None
     }
@@ -154,13 +152,7 @@ public func ls_remote_tags(url: String) -> GitTags? {
 // Shallow-clone a specific tag into `dir`. True on success.
 public func clone_tag(url: String, tag: String, dir: String) -> Bool {
     var cmd = Command(program: "git")
-    try! cmd.arg("clone")
-    try! cmd.arg("--depth")
-    try! cmd.arg("1")
-    try! cmd.arg("--branch")
-    try! cmd.arg(tag)
-    try! cmd.arg(url)
-    try! cmd.arg(dir)
+    try! cmd.args(["clone", "--depth", "1", "--branch", tag, url, dir])
     match cmd.wait() {
         case Ok(status) -> status.success(),
         case Err(_) -> false
@@ -172,9 +164,7 @@ public func clone_tag(url: String, tag: String, dir: String) -> Bool {
 // arbitrary rev; the checkout pins the exact commit the lock recorded.
 public func checkout_rev(url: String, rev: String, dir: String) -> Bool {
     var clone = Command(program: "git")
-    try! clone.arg("clone")
-    try! clone.arg(url)
-    try! clone.arg(dir)
+    try! clone.args(["clone", url, dir])
     let clone_ok = match clone.wait() {
         case Ok(status) -> status.success(),
         case Err(_) -> false
@@ -183,11 +173,7 @@ public func checkout_rev(url: String, rev: String, dir: String) -> Bool {
         return false
     }
     var co = Command(program: "git")
-    try! co.arg("-C")
-    try! co.arg(dir)
-    try! co.arg("checkout")
-    try! co.arg("--quiet")
-    try! co.arg(rev)
+    try! co.args(["-C", dir, "checkout", "--quiet", rev])
     match co.wait() {
         case Ok(status) -> status.success(),
         case Err(_) -> false

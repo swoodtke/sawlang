@@ -1,0 +1,122 @@
+// probe: stated
+// about: `Command.redirect_stdin` makes a running child's output the next child's standard input, with no byte through this process: three in a row carry a mebibyte, the child's standard input blocks as any program expects, a reader that goes early ends the writer with SIGPIPE, and a second spawn, a pipe with bytes already read and a program that is not there are each told, conformance row K338 (SL-1093)
+// speeds: -O0 -O2
+// leaks: none
+// prints: in a task
+// prints: three in a row: 1048576, exited with code 0, exited with code 0
+// prints: the next child waits for its input: "late"
+// prints: a reader that goes early: "y", ended by signal 13 (SIGPIPE)
+// prints: a second spawn: spawn "cat" failed (invalid argument)
+// prints: a program that is not there: launch "saw_probe_no_such_program" failed (not found), and the writer still runs: true, then killed: ended by signal 9 (SIGKILL)
+// prints: bytes already read: redirect "cat" failed (invalid argument)
+// prints: what was read before: "one", what the child got: "two"
+// prints: replaced: "" and ended by signal 13 (SIGPIPE)
+// prints: in a thread: the same
+// `cat` ends with an error when a read of its input would block, which is what an
+// end this process kept for itself would have it do.
+import std.process.{Child, Command, CommandOutput}
+import std.systemerror.{SystemError}
+
+static MUCH: Int = 1 << 20
+static MINUTE_S: UInt64 = 60
+static SHORT_MS: UInt64 = 3
+
+func sh(script: String) -> Child {
+    var c = Command(program: "/bin/sh")
+    try! c.args(["-c", script])
+    c.pipe_stdin()
+    c.pipe_stdout()
+    try! c.spawn()
+}
+
+func program(name: String, arguments: Vector<String>) -> Command {
+    var c = Command(program: name)
+    try! c.args(move arguments)
+    move c
+}
+
+func refusal(answer: Result<CommandOutput, SystemError>) -> String {
+    match answer { case Ok(all) -> "\"{all.stdout}\"", case Err(e) -> "{e}" }
+}
+
+func all() -> String {
+    var said = StringBuilder()
+    var first = sh("head -c {MUCH} /dev/zero")
+    var middle = program("tr", ["\\000", "x"])
+    try! middle.redirect_stdin(from: first.stdout.take()!)
+    middle.pipe_stdout()
+    var second = try! middle.spawn()
+    var last = program("wc", ["-c"])
+    try! last.redirect_stdin(from: second.stdout.take()!)
+    let counted = try! last.output()
+    try! said.append("three in a row: {counted.stdout.trim()}, {try! first.wait()}, {try! second.wait()}\n")
+
+    var slow = sh("read x; printf late")
+    var reads = program("cat", [])
+    try! reads.redirect_stdin(from: slow.stdout.take()!)
+    reads.pipe_stdout()
+    var waiting = try! reads.spawn()
+    // A `cat` whose input did not block would have ended by itself by now.
+    let _ = try! waiting.wait(timeout: Duration.ms(SHORT_MS))
+    try! slow.stdin!.write("\n")
+    try! said.append("the next child waits for its input: \"{(try! waiting.output()).stdout}\"\n")
+    let _ = try! slow.wait()
+
+    var endless = sh("exec yes")
+    var head = program("head", ["-n", "1"])
+    try! head.redirect_stdin(from: endless.stdout.take()!)
+    let one = try! head.output()
+    try! said.append("a reader that goes early: \"{one.stdout.trim()}\", {try! endless.wait()}\n")
+
+    var once = sh("printf x")
+    var spent = program("cat", [])
+    try! spent.redirect_stdin(from: once.stdout.take()!)
+    let _ = try! spent.output()
+    try! said.append("a second spawn: {refusal(spent.output())}\n")
+    let _ = try! once.wait()
+
+    var kept = sh("exec sleep 1000")
+    var missing = Command(program: "saw_probe_no_such_program")
+    try! missing.redirect_stdin(from: kept.stdout.take()!)
+    let refused = refusal(missing.output())
+    // The command still holds the pipe, so it can be tried again.
+    let again = refusal(missing.output())
+    let runs = match try! kept.wait(timeout: Duration.ns(0)) { case Value(_) -> false, case TimedOut -> refused == again }
+    try! said.append("a program that is not there: {refused}, and the writer still runs: {runs}, then killed: {try! kept.kill()}\n")
+
+    var two = sh("printf 'one two'; read x")
+    let _ = try! two.stdout!.read_until("one", timeout: Duration.secs(MINUTE_S))
+    var refuses = program("cat", [])
+    let held = match refuses.redirect_stdin(from: two.stdout.take()!) { case Ok(_) -> "taken", case Err(e) -> "{e}" }
+    two.stdin!.close()
+    let _ = try! two.wait()
+    var three = sh("printf one; read x; printf two")
+    let before = try! (try! three.stdout!.read()).to_string()
+    var accepts = program("cat", [])
+    try! accepts.redirect_stdin(from: three.stdout.take()!)
+    accepts.pipe_stdout()
+    var got = try! accepts.spawn()
+    try! three.stdin!.write("\n")
+    try! said.append("bytes already read: {held}\n")
+    try! said.append("what was read before: \"{before}\", what the child got: \"{(try! got.output()).stdout}\"\n")
+    let _ = try! three.wait()
+
+    // The last word on standard input closes the pipe an earlier one gave.
+    var dropped = sh("exec yes")
+    var replaced = program("cat", [])
+    try! replaced.redirect_stdin(from: dropped.stdout.take()!)
+    replaced.discard_stdin()
+    try! said.append("replaced: \"{(try! replaced.output()).stdout}\" and {try! dropped.wait()}\n")
+    said.build()
+}
+
+func main() {
+    let group = TaskGroup()
+    let task = group.spawn(all())
+    let expected = task.join()
+    print("in a task")
+    print(expected, terminator: "")
+    var thread = try! Thread.spawn { all() }
+    let in_a_thread = thread.join()
+    print("in a thread: {if in_a_thread == expected { "the same" } else { in_a_thread }}")
+}

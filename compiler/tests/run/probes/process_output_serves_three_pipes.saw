@@ -1,0 +1,139 @@
+// probe: stated
+// about: `Command.output(input:)` and `Child.output` serve every pipe of a child at once, so neither side waits for the other whichever goes first and however much there is: a mebibyte each way with as much on standard error, a child that fills its error pipe before it reads, one that prints before it reads, one that reads everything first and one that stops reading, in a task, on a pool and in a thread, conformance row K336 (SL-1093)
+// speeds: -O0 -O2
+// leaks: none
+// prints: in a task
+// prints: both ways at once: out true, err true, exited with code 0
+// prints: errors first: out true, err true, exited with code 0
+// prints: prints first: out true, err true, exited with code 0
+// prints: reads first: out true, err true, exited with code 0
+// prints: stops reading: out true, err true, exited with code 7
+// prints: fed by hand: out true, err true, exited with code 0
+// prints: on a pool: the same
+// prints: in a thread: the same
+// Each amount is many times what a pipe holds, so a call that served one pipe
+// before another would wait for ever for a child that waits for it. The child that
+// copies its input to both its outputs is this program again, run with `mirror`.
+import std.data.{Data}
+import std.env.{Env}
+import std.process.{Command, CommandByteOutput, PipeWriter}
+
+extern "C" {
+    func read(fd: Int32, bytes: UnsafePointer<UInt8>, count: Int) -> Int
+    func write(fd: Int32, bytes: UnsafePointer<UInt8>, count: Int) -> Int
+}
+
+static MUCH: Int = 1 << 20
+static FILLED: UInt8 = 0
+static CHUNK: Int = 4096
+
+func sh(script: String) -> Command {
+    var c = Command(program: "/bin/sh")
+    try! c.args(["-c", script])
+    c.pipe_stderr()
+    move c
+}
+
+func mirror() unsafe {
+    var bytes: [UInt8; CHUNK] = [0; CHUNK]
+    let at = (&var bytes) as UnsafePointer<UInt8>
+    while {
+        let n = read(0, at, CHUNK)
+        if n <= 0 { return }
+        for to in 1..=2 {
+            var done = 0
+            while done < n {
+                let wrote = write(to as Int32, at + done, n - done)
+                if wrote <= 0 { panic("a mirror that cannot write") }
+                done += wrote
+            }
+        }
+    }
+}
+
+func mirroring() -> Command {
+    var c = Command(program: try! Env.executable_path())
+    try! c.arg("mirror")
+    c.pipe_stderr()
+    move c
+}
+
+func pattern() -> Data {
+    var bytes = Data()
+    try! bytes.reserve(MUCH)
+    for i in 0..MUCH { try! bytes.push(UInt8.from(truncating: i * 7 + i / 251)) }
+    bytes
+}
+
+func zeros() -> Data {
+    var bytes = Data()
+    try! bytes.reserve(MUCH)
+    for _ in 0..MUCH { try! bytes.push(FILLED) }
+    bytes
+}
+
+func same(a: &Data, b: &Data) -> Bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i] != b[i] { return false } }
+    true
+}
+
+func said(what: String, all: CommandByteOutput, out: &Data, err: &Data) -> String {
+    "{what}: out {same(&all.stdout, &out)}, err {same(&all.stderr, &err)}, {all.status}\n"
+}
+
+func ran(what: String, script: String, input: &Data, out: &Data, err: &Data) -> String {
+    said(what, try! sh(script).output_bytes(input: input.copy()), &out, &err)
+}
+
+func feeds(writer: PipeWriter, bytes: Data) {
+    var w = move writer
+    try! w.write(bytes)
+}
+
+func all() -> String {
+    let input = pattern()
+    let none = zeros()
+    let nothing = Data()
+    var text = StringBuilder()
+    let much = "head -c {MUCH} /dev/zero"
+    try! text.append(said("both ways at once", try! mirroring().output_bytes(input: input), &input, &input))
+    try! text.append(ran("errors first", "{much} >&2; exec cat", &input, &input, &none))
+    try! text.append(ran("prints first", "{much}; exec cat >&2", &input, &none, &input))
+    try! text.append(ran("reads first", "cat > /dev/null; {much}; {much} >&2", &input, &none, &none))
+    try! text.append(ran("stops reading", "exec <&-; {much} >&2; exit 7", &input, &nothing, &none))
+    text.build()
+}
+
+// The same with a task that writes while this one reads.
+func by_hand() -> String {
+    let input = pattern()
+    var c = mirroring()
+    c.pipe_stdin()
+    c.pipe_stdout()
+    var child = try! c.spawn()
+    let group = TaskGroup()
+    group.spawn(feeds(child.stdin.take()!, input))
+    said("fed by hand", try! child.output_bytes(), &input, &input)
+}
+
+func in_a_task() -> String { "{all()}{by_hand()}" }
+
+func main() {
+    if (try! Env.args()).len() > 1 {
+        mirror()
+        return
+    }
+    let group = TaskGroup()
+    let task = group.spawn(in_a_task())
+    let expected = task.join()
+    print("in a task")
+    print(expected, terminator: "")
+    let pool = try! TaskGroup(threads: 2)
+    let first = pool.spawn(in_a_task())
+    let second = pool.spawn(in_a_task())
+    let pooled = first.join() == expected && second.join() == expected
+    print("on a pool: {if pooled { "the same" } else { "something else" }}")
+    var thread = try! Thread.spawn { all() }
+    print("in a thread: {if expected.starts_with(thread.join()) { "the same" } else { "something else" }}")
+}

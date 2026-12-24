@@ -1,0 +1,132 @@
+// probe: stated
+// about: what comes into a pipe just after a look that found nothing, as the call's time runs out, is found by a last look: bytes by `read` and `read_until`, bytes, the end and the child's own end by `output`, and room by `write`, in a task and in a thread; and what comes just before a cancel is there for the next read, conformance row K337 (SL-1093)
+// speeds: -O0 -O2
+// c helper: process_bytes_as_they_are_asked.c
+// prints: a task's read: late
+// prints: a task's read_until: late
+// prints: a task's output: late, exited with code 3
+// prints: a task's write: some
+// prints: a thread's read: late
+// prints: a thread's read_until: late
+// prints: a thread's output: late, exited with code 3
+// prints: a thread's write: some
+// prints: a cancelled read: read "/bin/sh" failed (interrupted), then late
+// prints: a cancelled output: output "/bin/sh" failed (interrupted), then late, exited with code 3
+// The C helper has the bytes, the end or the room come right after the first look,
+// before it answers that there is none, so no clock decides whether the last look
+// is made: a call with no time looks when it starts and once more at its end.
+import std.data.{Data}
+import std.process.{Child, Command, PipeReader}
+import std.task.{yield_now}
+
+extern "C" {
+    func probe_new_gate() safe
+    func probe_open_after_the_next_look(pid: Int) safe
+    func probe_make_room_after_the_next_look(pid: Int) safe
+}
+
+static MUCH: Int = 1 << 20
+
+func late_one() -> Child {
+    probe_new_gate()
+    var c = Command(program: "/bin/sh")
+    try! c.args(["-c", "read gate; printf late; exit 3"])
+    c.pipe_stdout()
+    c.kill_on_drop()
+    let child = try! c.spawn()
+    probe_open_after_the_next_look(child.pid())
+    move child
+}
+
+func text(bytes: Data) -> String { try! bytes.to_string() }
+
+func now() -> Duration { Duration.ns(0) }
+
+func reads_now(who: String) {
+    var child = late_one()
+    match try! child.stdout!.read(timeout: now()) {
+        case Value(bytes) -> print("{who}'s read: {text(bytes)}"),
+        case TimedOut -> print("{who}'s read: nothing")
+    }
+}
+
+func reads_until_now(who: String) {
+    var child = late_one()
+    match try! child.stdout!.read_until("late", timeout: now()) {
+        case Value(bytes) -> print("{who}'s read_until: {text(bytes)}"),
+        case TimedOut -> print("{who}'s read_until: nothing")
+    }
+}
+
+func gathers_now(who: String) {
+    var child = late_one()
+    match try! child.output(timeout: now()) {
+        case Value(all) -> print("{who}'s output: {all.stdout}, {all.status}"),
+        case TimedOut -> print("{who}'s output: nothing")
+    }
+}
+
+func writes_now(who: String) {
+    var c = Command(program: "/bin/sh")
+    try! c.args(["-c", "exec cat > /dev/null"])
+    c.pipe_stdin()
+    c.kill_on_drop()
+    var child = try! c.spawn()
+    probe_make_room_after_the_next_look(child.pid())
+    var much = Data()
+    for _ in 0..MUCH { try! much.push(120) }
+    // The first write fills the pipe, and the second finds it full.
+    let _ = try! child.stdin!.write(much, timeout: now())
+    let more = try! child.stdin!.write(much, timeout: now())
+    print("{who}'s write: {if more > 0 { "some" } else { "none" }}")
+}
+
+func in_no_time(who: String) {
+    reads_now(who)
+    reads_until_now(who)
+    gathers_now(who)
+    writes_now(who)
+}
+
+func reads(reader: PipeReader) -> (String, PipeReader) {
+    var r = move reader
+    let answer = match r.read() { case Ok(bytes) -> text(bytes), case Err(e) -> "{e}" }
+    (answer, move r)
+}
+
+func asks(child: Child) -> (String, Child) {
+    var c = move child
+    let answer = match c.output() { case Ok(all) -> all.stdout, case Err(e) -> "{e}" }
+    (answer, move c)
+}
+
+// Each task looks, and parks, before it is cancelled.
+func cancelled_read() {
+    let group = TaskGroup()
+    var child = late_one()
+    let task = group.spawn(reads(child.stdout.take()!))
+    yield_now()
+    task.cancel()
+    var (answer, reader) = task.join()
+    print("a cancelled read: {answer}, then {text(try! reader.read())}")
+}
+
+func cancelled_output() {
+    let group = TaskGroup()
+    let task = group.spawn(asks(late_one()))
+    yield_now()
+    task.cancel()
+    var (answer, child) = task.join()
+    let all = try! child.output()
+    print("a cancelled output: {answer}, then {all.stdout}, {all.status}")
+}
+
+func main() {
+    let group = TaskGroup()
+    let task = group.spawn(in_no_time("a task"))
+    task.join()
+    var thread = try! Thread.spawn { in_no_time("a thread") }
+    thread.join()
+    cancelled_read()
+    cancelled_output()
+}

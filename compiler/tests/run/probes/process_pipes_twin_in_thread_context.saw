@@ -1,0 +1,74 @@
+// probe: stated
+// about: in a `blocking` `main`, a helper it calls and a `Thread.spawn` body every pipe call blocks its thread, `Command.output` among them, and a program that uses pipes only there links none of the task executor and asks for no exit descriptor, conformance row K336 (SL-1093)
+// speeds: -O0 -O2
+// leaks: none
+// ll omits: __saw_rt_proc_exit_fd
+// ll omits: __saw_rt_reactor_create
+// ll omits: __saw_rt_reactor_poll
+// ll omits: __saw_rt_set_thread_executor
+// ll omits: saw std.taskgroup.sweep
+// ll omits: saw std.taskgroup.this_executor
+// prints: main: asked "name?", said "hello Ada", exited with code 0
+// prints: main: timed out, then "first last"
+// prints: main: output "LOUD", with an error "why"
+// prints: a thread: asked "name?", said "hello Ada", exited with code 0
+// prints: a thread: timed out, then "first last"
+// prints: a thread: output "LOUD", with an error "why"
+import std.data.{Data}
+import std.process.{Command}
+
+static MINUTE_S: UInt64 = 60
+static SHORT_MS: UInt64 = 3
+
+func sh(script: String) -> Command {
+    var c = Command(program: "/bin/sh")
+    try! c.args(["-c", script])
+    move c
+}
+
+func asks() -> String {
+    var c = sh("printf 'name?'; read name; printf \"hello $name\"")
+    c.pipe_stdin()
+    c.pipe_stdout()
+    var child = try! c.spawn()
+    let asked = match try! child.stdout!.read_until("?", timeout: Duration.secs(MINUTE_S), limit: 64) {
+        case Value(bytes) -> try! bytes.to_string(),
+        case TimedOut -> "nothing"
+    }
+    try! child.stdin!.write("Ada\n")
+    let said = try! (try! child.stdout!.read()).to_string()
+    "asked \"{asked}\", said \"{said}\", {try! child.wait()}"
+}
+
+func waits() -> String {
+    var c = sh("printf 'first '; read x; printf last")
+    c.pipe_stdin()
+    c.pipe_stdout()
+    var child = try! c.spawn()
+    let early = match try! child.output(timeout: Duration.ms(SHORT_MS)) {
+        case Value(all) -> all.stdout,
+        case TimedOut -> "timed out"
+    }
+    let _ = try! child.stdin!.write(try! "\n".to_data(), timeout: Duration.secs(MINUTE_S))
+    child.stdin!.close()
+    "{early}, then \"{(try! child.output()).stdout}\""
+}
+
+func captures() -> String {
+    var c = sh("tr a-z A-Z; printf why >&2")
+    c.pipe_stderr()
+    let all = try! c.output(input: try! "loud".to_data())
+    "output \"{all.stdout}\", with an error \"{all.stderr}\""
+}
+
+func main() blocking {
+    print("main: {asks()}")
+    print("main: {waits()}")
+    print("main: {captures()}")
+    var first = try! Thread.spawn { asks() }
+    print("a thread: {first.join()}")
+    var second = try! Thread.spawn { waits() }
+    print("a thread: {second.join()}")
+    var third = try! Thread.spawn { captures() }
+    print("a thread: {third.join()}")
+}

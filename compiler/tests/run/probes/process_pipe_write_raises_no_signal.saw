@@ -1,0 +1,175 @@
+// probe: stated
+// about: a write to a child nobody reads for is `BrokenPipe` and never SIGPIPE, whatever this program does with that signal: the default, which would end it, ignored, handled, or blocked with one already pending for the thread or for the process, from a task, a thread and four threads at once, and neither the disposition, the mask nor that pending signal changes; and the pipe seams answer as runtime/ABI.md says, conformance row K335 (SL-1093)
+// speeds: -O0 -O2
+// c helper: process_pipe_signals.c
+// prints: by default: broken pipe, broken pipe in a thread, heard 0, as before: true
+// prints: ignored: broken pipe, broken pipe in a thread, heard 0, as before: true
+// prints: handled: broken pipe, broken pipe in a thread, heard 0, as before: true
+// prints: blocked with one pending for the thread: broken pipe, still pending: true, heard after it was let through: 1
+// prints: blocked with one pending for the process: broken pipe, still pending: true, heard after it was let through: 1
+// prints: 400 writes from four threads: broken 400, heard 0
+// prints: input a child does not read: exited with code 0, heard 0
+// prints: a full pipe: takes some true, then -1, and waits for room: 0, then 1
+// prints: an empty pipe: waits for bytes: 0, then 1 with them and 1 at its end
+// prints: any of two: 0, then 1 for bytes, and 1 for a reader that has gone
+// prints: an end made blocking: false, then true
+// prints: ends that close on exec: true
+// prints: refused: -14 -14 -22 -22 -22
+import std.data.{Data}
+import std.process.{Child, Command}
+import std.thread.{Thread}
+
+extern "C" {
+    func probe_pipe_action(how: Int) safe
+    func probe_pipe_action_now() safe -> Int
+    func probe_heard() safe -> Int
+    func probe_pipe_masked() safe -> Int
+    func probe_leave_one_pending(whole: Int) safe
+    func probe_one_is_pending() safe -> Int
+    func probe_let_it_through() safe
+    func probe_blocks(fd: Int) safe -> Int
+    func probe_closes_on_exec(fd: Int) safe -> Int
+    func probe_close(fd: Int) safe
+    func __saw_rt_pipe_open(ends_out: UnsafePointer<Int>, ours: Int) -> Int
+    func __saw_rt_pipe_write(fd: Int, bytes: UnsafePointer<Int8>, count: Int) -> Int
+    func __saw_rt_fs_read(fd: Int, bytes: UnsafePointer<Int8>, count: Int) -> Int
+    func __saw_rt_set_blocking(fd: Int) safe -> Int
+    func __saw_rt_descriptors_ready_fd(pairs: UnsafePointer<Int>, count: Int) -> Int
+    func __saw_rt_descriptor_wait(fd: Int, write: Int, nanoseconds: Int) safe -> Int
+}
+
+// What the program does with SIGPIPE, as the helper numbers it.
+enum Action: Int { case Default = 0, case Ignored = 1, case Handled = 2 }
+
+static THREADS: Int = 4
+static WRITES: Int = 100
+static MUCH: Int = 1 << 20
+static CHUNK: Int = 4096
+static NO_LIMIT: Int = -1
+static BROKEN: Atomic<Int> = Atomic(0)
+
+// A child that has ended, so nobody reads its input.
+func ended() -> Child {
+    var c = Command(program: "true")
+    c.pipe_stdin()
+    let child = try! c.spawn()
+    let _ = try! child.wait()
+    move child
+}
+
+func writes_to_nobody() -> String {
+    var child = ended()
+    match child.stdin!.write("x") { case Ok(_) -> "written", case Err(e) -> "{e.kind()}" }
+}
+
+func under(what: String, action: Action) {
+    probe_pipe_action(action as Int)
+    let _ = probe_heard()
+    let first = writes_to_nobody()
+    var thread = try! Thread.spawn { writes_to_nobody() }
+    let second = thread.join()
+    let as_before = probe_pipe_action_now() == (action as Int) && probe_pipe_masked() == 0
+    print("{what}: {first}, {second} in a thread, heard {probe_heard()}, as before: {as_before}")
+}
+
+func with_one_pending(whose: String, whole: Int) {
+    probe_pipe_action(Action.Handled as Int)
+    var child = ended()
+    probe_leave_one_pending(whole)
+    let told = match child.stdin!.write("x") { case Ok(_) -> "written", case Err(e) -> "{e.kind()}" }
+    let still = probe_one_is_pending() != 0 && probe_heard() == 0
+    probe_let_it_through()
+    print("blocked with one pending for the {whose}: {told}, still pending: {still}, heard after it was let through: {probe_heard()}")
+}
+
+func many(ended: Child) {
+    var child = move ended
+    for _ in 0..WRITES {
+        match child.stdin!.write("x") { case Ok(_) -> {}, case Err(_) -> { let _ = BROKEN.fetch_add(1) } }
+    }
+}
+
+func from_threads() {
+    var threads = Vector<Thread<Void>>()
+    // Started first: a child in the making holds a copy of every pipe for a
+    // moment, and takes what is written then.
+    var children = Vector<Child>()
+    for _ in 0..THREADS { try! children.push(ended()) }
+    while let child = children.pop() {
+        try! threads.push(try! Thread.spawn { [move child] in many(move child) })
+    }
+    while var thread = threads.pop() { thread.join() }
+    print("{THREADS * WRITES} writes from four threads: broken {BROKEN.load()}, heard {probe_heard()}")
+}
+
+func unread_input() {
+    var much = Data()
+    for _ in 0..MUCH { try! much.push(120) }
+    let all = try! Command(program: "true").output(input: much)
+    print("input a child does not read: {all.status}, heard {probe_heard()}")
+}
+
+func seams() unsafe {
+    var ends: [Int; 2] = [0; 2]
+    var bytes: [Int8; CHUNK] = [0; CHUNK]
+    let from = (&var bytes) as UnsafePointer<Int8>
+    if __saw_rt_pipe_open((&var ends) as UnsafePointer<Int>, 1) != 0 { panic("no pipe") }
+    var held = 0
+    var last = 1
+    while last > 0 {
+        last = __saw_rt_pipe_write(ends[1], from, CHUNK)
+        if last > 0 { held += last }
+    }
+    let full = __saw_rt_descriptor_wait(ends[1], 1, 0)
+    // Another descriptor for a pair that is never ready.
+    var other: [Int; 2] = [0; 2]
+    if __saw_rt_pipe_open((&var other) as UnsafePointer<Int>, 0) != 0 { panic("no pipe") }
+    var pairs: [Int; 4] = [ends[1], 1, other[0], 0]
+    let any = __saw_rt_descriptors_ready_fd((&var pairs) as UnsafePointer<Int>, 2)
+    let neither = __saw_rt_descriptor_wait(any, 0, 1000)
+    var taken = 0
+    while taken < held { taken += __saw_rt_fs_read(ends[0], from, CHUNK) }
+    print("a full pipe: takes some {held > 0}, then {last}, and waits for room: {full}, then {__saw_rt_descriptor_wait(ends[1], 1, NO_LIMIT)}")
+
+    let empty = __saw_rt_descriptor_wait(other[0], 0, 0)
+    while __saw_rt_pipe_write(ends[1], from, CHUNK) > 0 {}
+    // One answers for one wait: macOS may leave it readable after that.
+    probe_close(any)
+    let next = __saw_rt_descriptors_ready_fd((&var pairs) as UnsafePointer<Int>, 2)
+    let full_again = __saw_rt_descriptor_wait(next, 0, 0)
+    // The child's end of `other`, which blocks.
+    if __saw_rt_pipe_write(other[1], from, 1) != 1 { panic("no byte") }
+    let of_bytes = __saw_rt_descriptor_wait(next, 0, NO_LIMIT)
+    let with_bytes = __saw_rt_descriptor_wait(other[0], 0, NO_LIMIT)
+    let _ = __saw_rt_fs_read(other[0], from, CHUNK)
+    probe_close(ends[0])
+    probe_close(next)
+    let last_one = __saw_rt_descriptors_ready_fd((&var pairs) as UnsafePointer<Int>, 2)
+    let of_the_gone = __saw_rt_descriptor_wait(last_one, 0, NO_LIMIT)
+    probe_close(last_one)
+    probe_close(other[1])
+    print("an empty pipe: waits for bytes: {empty}, then {with_bytes} with them and {__saw_rt_descriptor_wait(other[0], 0, NO_LIMIT)} at its end")
+    print("any of two: {if neither == 0 { full_again } else { neither }}, then {of_bytes} for bytes, and {of_the_gone} for a reader that has gone")
+
+    let kept = probe_blocks(other[0]) != 0
+    let set = __saw_rt_set_blocking(other[0])
+    print("an end made blocking: {kept}, then {set == 0 && probe_blocks(other[0]) != 0}")
+    print("ends that close on exec: {}", probe_closes_on_exec(ends[1]) != 0 && probe_closes_on_exec(other[0]) != 0)
+    probe_close(ends[1])
+    probe_close(other[0])
+    pairs[0] = ends[1]
+    print("refused: {} {} {} {} {}", __saw_rt_descriptor_wait(-1, 0, 0), __saw_rt_pipe_open((&var other) as UnsafePointer<Int>, 2),
+          __saw_rt_descriptors_ready_fd((&var pairs) as UnsafePointer<Int>, 2), __saw_rt_set_blocking(ends[1]),
+          __saw_rt_pipe_write(ends[1], from, 1))
+}
+
+func main() {
+    under("by default", Action.Default)
+    under("ignored", Action.Ignored)
+    under("handled", Action.Handled)
+    with_one_pending("thread", 0)
+    with_one_pending("process", 1)
+    from_threads()
+    unread_input()
+    seams()
+}

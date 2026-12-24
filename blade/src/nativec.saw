@@ -468,11 +468,7 @@ public struct RunDone {
 
 public func run_job(job: &RunJob) -> RunDone {
     var cmd = Command(program: job.program)
-    var i = 0
-    while i < job.arguments.len() {
-        try! cmd.arg(job.arguments.get(i) ?? "")
-        i = i + 1
-    }
+    try! cmd.args(job.arguments.copy())
     cmd.merge_stderr()
     match cmd.output() {
         case Ok(out) -> {
@@ -669,11 +665,8 @@ public func run_compiles(jobs: &Vector<CJob>, pending: Vector<RunJob>) -> Result
 /// compilation directory it prints is fixed. "" when it cannot be asked.
 public func clang_behaviour(clang: String, target: String, language: String) -> String {
     var ask = Command(program: clang)
-    let words: Vector<String> = ["-###", "-c", "-target", target, "-ffile-compilation-dir=/",
-                                 "-x", language, "/dev/null", "-o", "/dev/null"]
-    for word in words.iter() {
-        try! ask.arg(word)
-    }
+    try! ask.args(["-###", "-c", "-target", target, "-ffile-compilation-dir=/",
+                   "-x", language, "/dev/null", "-o", "/dev/null"])
     ask.merge_stderr()
     guard let out = try? ask.output() else {
         return ""

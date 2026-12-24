@@ -10,7 +10,7 @@
 // assertion.
 //
 // THE MECHANISM being pinned. std bodies are checked once, by the builtin
-// typechecker, so the entry graph's edge to `Command.output` names a node the
+// typechecker, so the entry graph's edge to `TcpStream.write` names a node the
 // entry compile never built; `_effect_seed_std_methods` mints a leaf for it,
 // keyed by `Method.node_id`. That key has to be the SAME node-id generation the
 // entry graph's edges carry, and for a RESTORED std cache blob it was not:
@@ -26,16 +26,16 @@
 // apart.
 //
 // `boundary` is decided directly at the first settling (a cooperative
-// primitive); `Command.output` is the seeded leaf, reached here through four
+// primitive); `TcpStream.write` is the seeded leaf, reached here through four
 // hops so the propagation has somewhere to go wrong. K112 keeps its own file:
 // its cell asserts the MESSAGE, and a message is only emitted for the first
 // error a settling reports.
 //
 // EXPECT: error
 // EXPECT-ERROR-CONTAINS: closure calls `boundary` → `yield_now`
-// EXPECT-ERROR-CONTAINS: closure calls `run_job` → `execute` → `checked` → `Command.output` → `Command.captured` → `process_drained` → `yield_now`
+// EXPECT-ERROR-CONTAINS: closure calls `run_job` → `execute` → `checked` → `TcpStream.write` → `TcpStream.write` → `park` → `io_wait`
 
-import std.process.{Command}
+import std.net.{TcpStream}
 import std.task.{yield_now}
 
 func boundary() -> Int {
@@ -44,9 +44,8 @@ func boundary() -> Int {
 }
 
 func checked(name: String) -> Int {
-    var c = Command(program: name)
-    try! c.arg("hi")
-    let _ = c.output()
+    let (here, _there) = try! TcpStream.pair()
+    let _ = here.write(name)
     0
 }
 

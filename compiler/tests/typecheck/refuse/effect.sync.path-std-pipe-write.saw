@@ -1,0 +1,11 @@
+// refuses: effect.sync at 10:10
+// flags: --std-root std
+// message: it calls `PipeWriter.write`, which may suspend (`PipeWriter.write` → `PipeWriter.written` → `process_cede` → `yield_now` (parks the task))
+// a `sync` body writing to a child's pipe: the write parks its task while the
+// pipe is full, conformance row K336 (SL-1093)
+import std.data.{Data}
+import std.process.{PipeWriter}
+
+func types(pipe: &var PipeWriter, bytes: Data) sync {
+    try! pipe.write(bytes)
+}

@@ -1,0 +1,55 @@
+// One descriptor for the readiness of several — macOS, authored in Saw.
+//
+// A task parks on one descriptor, and a program that feeds a child while it
+// reads both its outputs waits for whichever pipe moves first. A kqueue is a
+// descriptor that another kqueue, and poll(2), report readable once it has an
+// event pending, so this hands out a kqueue that watches them all.
+//
+// Nobody reads its events, and none is one-shot or cleared by a delivery, so it
+// is readable for at least as long as one of its descriptors is ready. It may
+// stay so after that, since only a reader of its events would look again, so each
+// wait opens one of its own.
+
+extern "C" {
+    func kqueue() safe -> Int32
+    func kevent(kq: Int32, changelist: UnsafePointer<Int8>, nchanges: Int32, eventlist: UnsafePointer<Int8>, nevents: Int32, timeout: UnsafePointer<Int8>) -> Int32
+    func close(fd: Int32) -> Int32
+    func __saw_rt_last_syserror() safe -> Int
+}
+
+// struct kevent; keep in step with host_macos/reactor.saw.
+struct KEvent {
+    ident: Int
+    filter: Int16
+    flags: UInt16
+    fflags: UInt32
+    data: Int
+    udata: Int
+}
+
+static EVFILT_READ: Int16 = -1
+static EVFILT_WRITE: Int16 = -2
+static EV_ADD: UInt16 = 0x0001
+
+// A descriptor readable once any of the `count` (descriptor, write) pairs is
+// ready, the caller's to close, or -tag.
+@export("__saw_rt_descriptors_ready_fd")
+func rt_descriptors_ready_fd(pairs: UnsafePointer<Int>, count: Int) unsafe -> Int {
+    let kq = kqueue()
+    if kq < (0 as Int32) {
+        return 0 - __saw_rt_last_syserror()
+    }
+    let nothing = 0 as UnsafePointer<Int8>
+    var i = 0
+    while i < count {
+        let filter = if pairs[2 * i + 1] != 0 { EVFILT_WRITE } else { EVFILT_READ }
+        var event = KEvent(ident: pairs[2 * i], filter: filter, flags: EV_ADD, fflags: 0, data: 0, udata: 0)
+        if kevent(kq, (&var event) as UnsafePointer<Int8>, 1, nothing, 0, nothing) < (0 as Int32) {
+            let tag = __saw_rt_last_syserror()
+            let _ = close(kq)
+            return 0 - tag
+        }
+        i = i + 1
+    }
+    kq as Int
+}

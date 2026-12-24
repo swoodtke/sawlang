@@ -1,0 +1,18 @@
+// refuses: loan.exclusive-twice at 16:5
+// a child's pipe closed while a task writes to it: the write holds the pipe
+// exclusively until its join, so its descriptor cannot go, or be reused, under a
+// task that waits for room, conformance row K338 (SL-1093)
+//
+import std.data.{Data}
+import std.process.{Child, PipeWriter}
+
+func writes(pipe: &var PipeWriter, bytes: Data) {
+    try! pipe.write(bytes)
+}
+
+func feeds(child: &var Child, bytes: Data) {
+    let group = TaskGroup()
+    let parked = group.spawn(writes(&var child.stdin!, bytes))
+    child.stdin!.close()
+    parked.join()
+}

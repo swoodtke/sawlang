@@ -1,0 +1,310 @@
+// probe: stated
+// about: a child's pipes tell bytes, the end, a timeout and a limit apart, and keep what they read: `PipeReader.read`, timed or not, and `read_until`, `PipeWriter.write` and `close`, `Child.output` with a timeout and a limit, and each `pipe_`, `discard_` and `merge_` of a `Command`, the same in a task and in a thread, conformance rows K335 and K337 (SL-1093)
+// speeds: -O0 -O2
+// leaks: none
+// prints: in a task
+// prints: read: "one", nothing yet, "two", the end, the end again
+// prints: not UTF-8: read "/bin/sh" failed (unexpected end of data), 3 bytes, the second 255
+// prints: read_until: "a-b-", then "a-c", left: "d"
+// prints: a timeout in the middle: timed out, then "half and half."
+// prints: the end in the middle: read "/bin/sh" failed (unexpected end of data), left: "no more"
+// prints: a limit: "ab;" at 3, read "/bin/sh" failed (limit reached) at 2, left: "ab;cd"
+// prints: a limit and what was held: "ab;", then read "/bin/sh" failed (limit reached), then "cd;", with nothing more printed: timed out
+// prints: the same call again: read "/bin/sh" failed (limit reached), then read "/bin/sh" failed (limit reached), and once the bytes are taken: "cd;"
+// prints: nobody reads after a limit: output "/bin/sh" failed (limit reached), so it still runs: true, and read on: 1048576 bytes, exited with code 0
+// prints: a limit where the output ends: read "/bin/sh" failed (limit reached), left: "wxyz"
+// prints: the same with the end known: read "/bin/sh" failed (unexpected end of data), then read "/bin/sh" failed (limit reached), and with more room: read "/bin/sh" failed (unexpected end of data)
+// prints: from a child that prints nothing: a text longer than the limit: read "/bin/sh" failed (limit reached), no text at all: ""
+// prints: a write: "ready", "got ping", exited with code 0
+// prints: a write with no time: 65536 bytes or fewer: true, all of them arrived: true
+// prints: a write to an ended child: write "/bin/sh" failed (broken pipe)
+// prints: a timed write to an ended child: write "/bin/sh" failed (broken pipe)
+// prints: a write to a closed input: write "/bin/sh" failed (broken pipe)
+// prints: a write after close: write "/bin/sh" failed (invalid descriptor)
+// prints: both streams: "out" and "err", exited with code 3
+// prints: merged: "out err" and ""
+// prints: error alone: "" and "err"
+// prints: the last call wins: "out" and ""
+// prints: discarded input: "end"
+// prints: a piped command waited for: spawn "/bin/sh" failed (invalid argument)
+// prints: output of a piped input: spawn "/bin/sh" failed (invalid argument)
+// prints: input given: "2 words", whatever was said before: "2 words"
+// prints: input nobody reads: "", exited with code 0
+// prints: output within a limit: "12345678"
+// prints: output past it: output "/bin/sh" failed (limit reached), then "12345678", exited with code 0
+// prints: past it with what was held: output "/bin/sh" failed (limit reached), then "12345678"
+// prints: output in time: timed out, then "first last", exited with code 0
+// prints: output not UTF-8: output "/bin/sh" failed (not valid UTF-8), then 2 bytes
+// prints: output with the end known: "", exited with code 4, and again exited with code 4
+// prints: the pipes taken out: "", and from the reader "mine"
+// prints: detached, with its pipes taken first: "on its own"
+// prints: in a thread: the same
+// Every child that prints more waits first for a line on its standard input, so
+// what has come by each read is stated and not a matter of time. A timeout that
+// is to run out is short and its child waits; one that is not is a minute.
+import std.data.{Data}
+import std.duration.{Timed}
+import std.process.{Child, Command, CommandOutput}
+import std.systemerror.{SystemError}
+
+static LONG_S: UInt64 = 60
+static SHORT_MS: UInt64 = 3
+static MORE_THAN_A_PIPE: Int = 1 << 20
+
+func sh(script: String) -> Command {
+    var c = Command(program: "/bin/sh")
+    try! c.args(["-c", script])
+    move c
+}
+
+// A child with its input and output piped, killed when it is dropped.
+func talking(script: String) -> Child {
+    var c = sh(script)
+    c.pipe_stdin()
+    c.pipe_stdout()
+    c.kill_on_drop()
+    try! c.spawn()
+}
+
+func long() -> Duration { Duration.secs(LONG_S) }
+func short() -> Duration { Duration.ms(SHORT_MS) }
+
+func text(bytes: Data) -> String { try! bytes.to_string() }
+
+func quoted(answer: Result<Timed<Data>, SystemError>) -> String {
+    match answer {
+        case Ok(Value(bytes)) -> "\"{text(bytes)}\"",
+        case Ok(TimedOut) -> "timed out",
+        case Err(e) -> "{e}"
+    }
+}
+
+func written(answer: Result<Void, SystemError>) -> String {
+    match answer { case Ok(_) -> "written", case Err(e) -> "{e}" }
+}
+
+func streams(answer: Result<CommandOutput, SystemError>) -> String {
+    match answer {
+        case Ok(all) -> "\"{all.stdout.trim()}\" and \"{all.stderr.trim()}\"",
+        case Err(e) -> "{e}"
+    }
+}
+
+func one_stream(answer: Result<CommandOutput, SystemError>) -> String {
+    match answer { case Ok(all) -> "\"{all.stdout.trim()}\"", case Err(e) -> "{e}" }
+}
+
+func reads(into: &var StringBuilder) {
+    var child = talking("printf one; read x; printf two")
+    let first = text(try! child.stdout!.read())
+    let none = quoted(child.stdout!.read(timeout: short()))
+    try! child.stdin!.write("\n")
+    let second = quoted(child.stdout!.read(timeout: long()))
+    let end = if (try! child.stdout!.read()).is_empty() { "the end" } else { "more" }
+    let again = quoted(child.stdout!.read(timeout: Duration.ns(0)))
+    try! into.append("read: \"{first}\", {if none == "timed out" { "nothing yet" } else { none }}, {second}, {end}, ")
+    try! into.append("{if again == "\"\"" { "the end again" } else { again }}\n")
+    var raw = talking("printf 'a\\377b'")
+    let none_there = quoted(raw.stdout!.read_until("never", timeout: long()))
+    let bytes = try! raw.stdout!.read()
+    try! into.append("not UTF-8: {none_there}, {bytes.len()} bytes, the second {bytes[1]}\n")
+}
+
+func reads_until(into: &var StringBuilder) {
+    var child = talking("printf a-b-a-; read x; printf cd; read x; printf 'half '; read x; printf 'and half.'; read x; printf 'no more'")
+    let one = quoted(child.stdout!.read_until("b-", timeout: long()))
+    try! child.stdin!.write("\n")
+    let two = quoted(child.stdout!.read_until("-c", timeout: long()))
+    // Both bytes came in one write, so the second is held already.
+    let left = quoted(child.stdout!.read(timeout: long()))
+    try! into.append("read_until: {one}, then {two}, left: {left}\n")
+    try! child.stdin!.write("\n")
+    let early = quoted(child.stdout!.read_until("half.", timeout: short()))
+    try! child.stdin!.write("\n")
+    let whole = quoted(child.stdout!.read_until("half.", timeout: long()))
+    try! into.append("a timeout in the middle: {early}, then {whole}\n")
+    try! child.stdin!.write("\n")
+    let ended = quoted(child.stdout!.read_until("never", timeout: long()))
+    try! into.append("the end in the middle: {ended}, left: \"{text(try! child.stdout!.read())}\"\n")
+}
+
+func limits(into: &var StringBuilder) {
+    var within = talking("printf 'ab;cd'")
+    let at = quoted(within.stdout!.read_until(";", timeout: long(), limit: 3))
+    var child = talking("printf 'ab;cd'")
+    let past = quoted(child.stdout!.read_until(";", timeout: long(), limit: 2))
+    let left = quoted(child.stdout!.read_until("cd", timeout: long(), limit: 5))
+    try! into.append("a limit: {at} at 3, {past} at 2, left: {left}\n")
+    // All seven bytes are held after the first call, and the child prints no more
+    // until it is asked, so the next two answer from those alone.
+    var chatty = talking("printf 'xab;cd;'; read x")
+    let _ = quoted(chatty.stdout!.read_until("x", timeout: long()))
+    let found = quoted(chatty.stdout!.read_until(";", timeout: Duration.ns(0), limit: 3))
+    let none = quoted(chatty.stdout!.read_until(";", timeout: long(), limit: 2))
+    let again = quoted(chatty.stdout!.read_until(";", timeout: Duration.ns(0), limit: 3))
+    let quiet = quoted(chatty.stdout!.read_until(";", timeout: short(), limit: 3))
+    try! into.append("a limit and what was held: {found}, then {none}, then {again}, with nothing more printed: {quiet}\n")
+    var spinning = talking("printf 'ab'; read x; printf 'cd;'")
+    let one = quoted(spinning.stdout!.read_until(";", timeout: long(), limit: 2))
+    try! spinning.stdin!.write("\n")
+    let two = quoted(spinning.stdout!.read_until(";", timeout: long(), limit: 2))
+    let _ = try! spinning.stdout!.read()
+    let three = quoted(spinning.stdout!.read_until(";", timeout: long(), limit: 3))
+    try! into.append("the same call again: {one}, then {two}, and once the bytes are taken: {three}\n")
+    // It stops in a write to its full pipe, whatever time it is given.
+    var stuck = talking("exec head -c {MORE_THAN_A_PIPE} /dev/zero")
+    let some = one_stream(stuck.output(limit: 1))
+    let runs = match try! stuck.wait(timeout: short()) { case Value(_) -> false, case TimedOut -> true }
+    let rest = try! stuck.output_bytes()
+    try! into.append("nobody reads after a limit: {some}, so it still runs: {runs}, and read on: {rest.stdout.len()} bytes, {rest.status}\n")
+    var ending = talking("printf wxyz")
+    let reached = quoted(ending.stdout!.read_until("!", timeout: long(), limit: 4))
+    try! into.append("a limit where the output ends: {reached}, left: \"{text(try! ending.stdout!.read())}\"\n")
+    var known = talking("printf wxyz")
+    let end = quoted(known.stdout!.read_until("!", timeout: long()))
+    let four = quoted(known.stdout!.read_until("!", timeout: long(), limit: 4))
+    let five = quoted(known.stdout!.read_until("!", timeout: long(), limit: 5))
+    try! into.append("the same with the end known: {end}, then {four}, and with more room: {five}\n")
+    // A call that waited for this one would take its whole timeout.
+    var silent = talking("read x")
+    let longer = quoted(silent.stdout!.read_until("text", timeout: long(), limit: 3))
+    let empty = quoted(silent.stdout!.read_until("", timeout: long()))
+    try! into.append("from a child that prints nothing: a text longer than the limit: {longer}, no text at all: {empty}\n")
+}
+
+func writes(into: &var StringBuilder) {
+    var child = talking("printf ready; read word; printf 'got %s' \"$word\"")
+    let ready = quoted(child.stdout!.read(timeout: long()))
+    try! child.stdin!.write("ping\n")
+    let reply = quoted(child.stdout!.read_until("ping", timeout: long()))
+    try! into.append("a write: {ready}, {reply}, {try! child.wait()}\n")
+
+    var much = Data()
+    for i in 0..MORE_THAN_A_PIPE { try! much.push(UInt8.from(truncating: i)) }
+    var counting = talking("read go < /dev/null; exec wc -c")
+    let took = try! counting.stdin!.write(much, timeout: Duration.ns(0))
+    counting.stdin!.close()
+    let counted = (try! counting.output()).stdout.trim().to_int()
+    try! into.append("a write with no time: 65536 bytes or fewer: {took > 0 && took <= 1 << 16}, ")
+    try! into.append("all of them arrived: {counted == took}\n")
+
+    var gone = talking("exit 0")
+    let _ = try! gone.wait()
+    try! into.append("a write to an ended child: {written(gone.stdin!.write("x"))}\n")
+    let timed = match gone.stdin!.write(much, timeout: long()) { case Ok(n) -> "{n} bytes", case Err(e) -> "{e}" }
+    try! into.append("a timed write to an ended child: {timed}\n")
+    var deaf = talking("exec <&-; printf closed; exec sleep 1000")
+    let _ = try! deaf.stdout!.read_until("closed", timeout: long())
+    try! into.append("a write to a closed input: {written(deaf.stdin!.write("x"))}\n")
+    deaf.stdin!.close()
+    deaf.stdin!.close()
+    try! into.append("a write after close: {written(deaf.stdin!.write("x"))}\n")
+}
+
+func settings(into: &var StringBuilder) {
+    let script = "echo out; echo err >&2; exit 3"
+    var both = sh(script)
+    both.pipe_stderr()
+    let all = try! both.output()
+    try! into.append("both streams: \"{all.stdout.trim()}\" and \"{all.stderr.trim()}\", {all.status}\n")
+    var merged = sh(script)
+    merged.pipe_stderr()
+    merged.merge_stderr()
+    let one = try! merged.output()
+    try! into.append("merged: \"{one.stdout.trim().replace("\n", " ")}\" and \"{one.stderr}\"\n")
+    var error = sh(script)
+    error.discard_stdout()
+    error.pipe_stderr()
+    try! into.append("error alone: {streams(error.output())}\n")
+    var last = sh(script)
+    last.discard_stdout()
+    last.pipe_stdout()
+    last.pipe_stderr()
+    last.discard_stderr()
+    try! into.append("the last call wins: {streams(last.output())}\n")
+    var blind = sh("read x || printf end")
+    blind.discard_stdin()
+    try! into.append("discarded input: {one_stream(blind.output())}\n")
+    var piped = sh(script)
+    piped.pipe_stdout()
+    let waited = match piped.wait() { case Ok(status) -> "{status}", case Err(e) -> "{e}" }
+    try! into.append("a piped command waited for: {waited}\n")
+    var fed = sh("wc -w | tr -d ' \\n'; printf ' words'")
+    fed.pipe_stdin()
+    try! into.append("output of a piped input: {one_stream(fed.output())}\n")
+    let given = one_stream(fed.output(input: try! "two words".to_data()))
+    fed.discard_stdin()
+    let after = one_stream(fed.output(input: try! "two words".to_data()))
+    try! into.append("input given: {given}, whatever was said before: {after}\n")
+    var much = Data()
+    for _ in 0..MORE_THAN_A_PIPE { try! much.push(120) }
+    let unread = try! sh("exec <&-; exit 0").output(input: much)
+    try! into.append("input nobody reads: \"{unread.stdout}\", {unread.status}\n")
+}
+
+func outputs(into: &var StringBuilder) {
+    var c = sh("printf 1234; printf 5678 >&2")
+    c.pipe_stdout()
+    c.pipe_stderr()
+    var exact = try! c.spawn()
+    let within = try! exact.output(limit: 8)
+    try! into.append("output within a limit: \"{within.stdout}{within.stderr}\"\n")
+    var over = try! c.spawn()
+    let past = streams(over.output(limit: 7))
+    let rest = try! over.output()
+    try! into.append("output past it: {past}, then \"{rest.stdout}{rest.stderr}\", {rest.status}\n")
+    var held = talking("printf 12345678")
+    let _ = quoted(held.stdout!.read_until("never", timeout: long()))
+    let much = one_stream(held.output(limit: 3))
+    try! into.append("past it with what was held: {much}, then {one_stream(held.output(limit: 8))}\n")
+
+    var slow = talking("printf 'first '; read x; printf last")
+    let _ = quoted(slow.stdout!.read_until("never", timeout: short()))
+    let early = match try! slow.output(timeout: short()) { case Value(_) -> "it ended", case TimedOut -> "timed out" }
+    try! slow.stdin!.write("\n")
+    let whole = match try! slow.output(timeout: long()) {
+        case Value(all) -> "\"{all.stdout}\", {all.status}",
+        case TimedOut -> "timed out"
+    }
+    try! into.append("output in time: {early}, then {whole}\n")
+    var raw = talking("printf '\\377\\376'")
+    let refused = one_stream(raw.output())
+    try! into.append("output not UTF-8: {refused}, then {(try! raw.output_bytes()).stdout.len()} bytes\n")
+    var ended = talking("exit 4")
+    let _ = try! ended.stdout!.read()
+    let first = try! ended.output()
+    try! into.append("output with the end known: \"{first.stdout}\", {first.status}, and again {(try! ended.output()).status}\n")
+    var shared = talking("printf mine")
+    var reader = shared.stdout.take()!
+    let none = one_stream(shared.output())
+    try! into.append("the pipes taken out: {none}, and from the reader \"{text(try! reader.read())}\"\n")
+    // The command says `kill_on_drop`, which a child that was let go does not feel.
+    var free = talking("read x; printf 'on its own'")
+    var input = free.stdin.take()!
+    var output = free.stdout.take()!
+    (move free).detach()
+    try! input.write("\n")
+    try! into.append("detached, with its pipes taken first: {quoted(output.read_until("own", timeout: long()))}\n")
+}
+
+func all() -> String {
+    var into = StringBuilder()
+    reads(&var into)
+    reads_until(&var into)
+    limits(&var into)
+    writes(&var into)
+    settings(&var into)
+    outputs(&var into)
+    into.build()
+}
+
+func main() {
+    let group = TaskGroup()
+    let task = group.spawn(all())
+    let in_a_task = task.join()
+    print("in a task")
+    print(in_a_task, terminator: "")
+    var thread = try! Thread.spawn { all() }
+    let in_a_thread = thread.join()
+    print("in a thread: {if in_a_thread == in_a_task { "the same" } else { in_a_thread }}")
+}

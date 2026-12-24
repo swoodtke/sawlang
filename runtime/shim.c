@@ -1097,6 +1097,61 @@ long __saw_rt_set_nonblocking(long fd) {
     return 0;
 }
 
+/* The way back, for a descriptor another program is to have. */
+long __saw_rt_set_blocking(long fd) {
+    int flags = fcntl((int)fd, F_GETFL, 0);
+    if (flags < 0) return -__saw_rt_last_syserror();
+    if (fcntl((int)fd, F_SETFL, flags & ~O_NONBLOCK) < 0) return -__saw_rt_last_syserror();
+    return 0;
+}
+
+/* ---- A pipe's write without SIGPIPE ------------------------------------
+ * A write to a pipe nobody reads raises SIGPIPE beside its EPIPE, and the
+ * default action ends the process. The disposition is the program's own, so
+ * nothing here touches it. macOS sends the signal to the process, where another
+ * thread may take it, and can be told for one descriptor not to send it
+ * (`__saw_pipe_raises_no_signal`, once, as the pipe is made). Linux has no such
+ * flag for a pipe and sends the signal to the writing thread, which therefore
+ * blocks it for the write and takes back the one the write raised. One that was
+ * pending before is somebody else's and stays. For the thread it is one with the
+ * write's, so it is raised again once taken. For the process it is another, which
+ * is taken only when the thread has none, and so is still there. In C because
+ * `sigset_t` and the `F_*` names are per host (DF-113a). */
+long __saw_pipe_raises_no_signal(long fd) {
+#ifdef __APPLE__
+    return fcntl((int)fd, F_SETNOSIGPIPE, 1) < 0 ? -__saw_rt_last_syserror() : 0;
+#else
+    (void)fd;
+    return 0;
+#endif
+}
+
+long __saw_rt_pipe_write(long fd, const char *bytes, long count) {
+#ifdef __APPLE__
+    ssize_t n = write((int)fd, bytes, (size_t)count);
+    return n < 0 ? -__saw_rt_last_syserror() : (long)n;
+#else
+    sigset_t pipe_signal, before, pending;
+    sigemptyset(&pipe_signal);
+    sigaddset(&pipe_signal, SIGPIPE);
+    pthread_sigmask(SIG_BLOCK, &pipe_signal, &before);
+    sigpending(&pending);
+    int already = sigismember(&pending, SIGPIPE);
+    ssize_t n = write((int)fd, bytes, (size_t)count);
+    int code = errno;
+    long answer = n < 0 ? -__saw_rt_last_syserror() : (long)n;
+    if (n < 0 && code == EPIPE) {
+        const struct timespec at_once = {0, 0};
+        while (sigtimedwait(&pipe_signal, NULL, &at_once) < 0 && errno == EINTR) {}
+        if (already && sigpending(&pending) == 0 && !sigismember(&pending, SIGPIPE))
+            pthread_kill(pthread_self(), SIGPIPE);
+    }
+    pthread_sigmask(SIG_SETMASK, &before, NULL);
+    errno = code;
+    return answer;
+#endif
+}
+
 /* ---- DF-113a: no C macro (design 272) ----------------------------------
  * A portable socket-option tag to this host's (level, name). Tags are the
  * table in rt/ABI.md: 1 NoDelay, 2 KeepAlive, 3 ReuseAddress. -1 means the

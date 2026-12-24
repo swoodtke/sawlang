@@ -1,0 +1,47 @@
+// probe: stated
+// about: a child that ends just after a wait has found it running, as its time runs out or its task is cancelled, is reported as ended, in a task and in a thread, conformance rows K315 and K333 (SL-1093)
+// speeds: -O0 -O2
+// c helper: process_ends_as_it_is_asked.c
+// prints: a task's time is up: ended by signal 15 (SIGTERM)
+// prints: a thread's time is up: ended by signal 15 (SIGTERM)
+// prints: a cancelled task: ended by signal 15 (SIGTERM)
+// The C helper has the child end right after a look that found it running, so no
+// clock decides whether the last look is made.
+import std.process.{Child, Command}
+import std.task.{yield_now}
+
+extern "C" {
+    func probe_end_after_the_next_look() safe
+}
+
+func sleeper() -> Child {
+    var command = Command(program: "sleep")
+    try! command.arg("1000")
+    try! command.spawn()
+}
+
+func in_no_time(who: String, child: &Child) {
+    probe_end_after_the_next_look()
+    match try! child.wait(timeout: Duration.ns(0)) {
+        case Value(status) -> print("{who}'s time is up: {status}"),
+        case TimedOut -> { print("{who}'s time is up: it runs"); let _ = try! child.wait() }
+    }
+}
+
+func cancelled_first() -> String {
+    let child = sleeper()
+    while not cancelled() { yield_now() }
+    probe_end_after_the_next_look()
+    match child.wait() { case Ok(status) -> "{status}", case Err(e) -> "{e}" }
+}
+
+func main() {
+    in_no_time("a task", &sleeper())
+    var thread = try! Thread.spawn { in_no_time("a thread", &sleeper()) }
+    thread.join()
+    let group = TaskGroup()
+    let task = group.spawn(cancelled_first())
+    sleep(Duration.ms(1))
+    task.cancel()
+    print("a cancelled task: {task.join()}")
+}

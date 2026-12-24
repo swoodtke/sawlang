@@ -1,0 +1,313 @@
+// probe: stated
+// about: no pipe call holds a task's thread: while a `read`, a `read_until`, a `write` to a full pipe, a `Child.output` or a `Command.output(input:)` waits, a sibling on the same thread runs and gives the child what the call waits for; a cancel ends each with `Interrupted` and a kill or the child's own end wakes each, and no byte that came is lost in any of them, conformance rows K336 and K337 (SL-1093)
+// speeds: -O0 -O2
+// leaks: none
+// prints: a read, fed by a sibling: "go"
+// prints: a read_until, fed by a sibling: "go go."
+// prints: a full write, read by a sibling: all 1048576 came back
+// prints: an output, fed by a sibling: "go"
+// prints: the same four on a pool of two: true
+// prints: a child that keeps printing lets a sibling run: true
+// prints: and is cut in time: read_until timed out, output timed out, then killed: ended by signal 9 (SIGKILL)
+// prints: a cancelled read: read "/bin/sh" failed (interrupted), then "later"
+// prints: a cancelled read_until: read "/bin/sh" failed (interrupted), then "half later"
+// prints: a cancelled write: write "/bin/sh" failed (interrupted), and what went out is whole: true
+// prints: a cancelled output: output "/bin/sh" failed (interrupted), then "half later", exited with code 0
+// prints: cancelled before each began: interrupted interrupted interrupted, then "here"
+// prints: killed under a read: "", the end
+// prints: killed under a read_until: read "/bin/sh" failed (unexpected end of data), then "half "
+// prints: killed under a full write: write "/bin/sh" failed (broken pipe)
+// prints: killed under an output: "half ", ended by signal 9 (SIGKILL)
+// prints: ended under a read: "", the end
+// prints: ended under a full write: write "/bin/sh" failed (broken pipe)
+// A plain `TaskGroup` runs a task until it parks before anyone else goes on, so
+// after a `yield_now` each call waits. Its child waits too, for a line only the
+// program can write or for a signal, and a call that held its thread would never
+// end.
+import std.data.{Data}
+import std.process.{Child, Command, PipeReader, PipeWriter}
+import std.systemerror.{SystemError}
+import std.task.{yield_now}
+
+static MINUTE_S: UInt64 = 60
+static SHORT_MS: UInt64 = 3
+static MUCH: Int = 1 << 20
+static SOME_TURNS: Int = 2
+
+func talking(script: String) -> Child {
+    var c = Command(program: "/bin/sh")
+    try! c.args(["-c", script])
+    c.pipe_stdin()
+    c.pipe_stdout()
+    c.kill_on_drop()
+    try! c.spawn()
+}
+
+func text(bytes: Data) -> String { try! bytes.to_string() }
+
+func pattern(count: Int) -> Data {
+    var bytes = Data()
+    try! bytes.reserve(count)
+    for i in 0..count { try! bytes.push(UInt8.from(truncating: i * 7 + i / 251)) }
+    bytes
+}
+
+// Whether `got` is how `whole` begins.
+func begins(whole: &Data, got: &Data) -> Bool {
+    if got.len() > whole.len() { return false }
+    for i in 0..got.len() { if got[i] != whole[i] { return false } }
+    true
+}
+
+// Each task gives back what it was lent beside its answer, so the program can go
+// on with it.
+
+func reads(reader: PipeReader) -> (String, PipeReader) {
+    var r = move reader
+    let answer = match r.read() { case Ok(bytes) -> text(bytes), case Err(e) -> "{e}" }
+    (answer, move r)
+}
+
+func reads_until(reader: PipeReader, wanted: String) -> (String, PipeReader) {
+    var r = move reader
+    let answer = match r.read_until(wanted, timeout: Duration.secs(MINUTE_S)) {
+        case Ok(Value(bytes)) -> text(bytes),
+        case Ok(TimedOut) -> "timed out",
+        case Err(e) -> "{e}"
+    }
+    (answer, move r)
+}
+
+func writes(writer: PipeWriter, bytes: Data) -> (String, PipeWriter) {
+    var w = move writer
+    let answer = match w.write(bytes) { case Ok(_) -> "written", case Err(e) -> "{e}" }
+    (answer, move w)
+}
+
+func asks(child: Child) -> (String, Child) {
+    var c = move child
+    let answer = match c.output() { case Ok(all) -> "\"{all.stdout}\", {all.status}", case Err(e) -> "{e}" }
+    (answer, move c)
+}
+
+func fed_by_a_sibling() -> Vector<String> {
+    var said = Vector<String>()
+    let group = TaskGroup()
+    var child = talking("read x; printf go; read x; printf ' '; read x; printf 'go.'; exec cat")
+    let read = group.spawn(reads(child.stdout.take()!))
+    yield_now()
+    try! child.stdin!.write("\n")
+    let (first, one) = read.join()
+    try! said.push("a read, fed by a sibling: \"{first}\"")
+    let until = group.spawn(reads_until(move one, "o."))
+    yield_now()
+    try! child.stdin!.write("\n")
+    yield_now()
+    try! child.stdin!.write("\n")
+    var (second, two) = until.join()
+    try! said.push("a read_until, fed by a sibling: \"go{second}\"")
+
+    let much = pattern(MUCH)
+    let write = group.spawn(writes(child.stdin.take()!, much))
+    yield_now()
+    var back = Data()
+    while back.len() < MUCH { try! back.append(try! two.read()) }
+    let (third, _) = write.join()
+    let whole = third == "written" && back.len() == MUCH && begins(&much, &back)
+    try! said.push("a full write, read by a sibling: {if whole { "all {MUCH} came back" } else { "{back.len()}" }}")
+
+    var asked = talking("read x; printf go")
+    var input = asked.stdin.take()!
+    let output = group.spawn(asks(move asked))
+    yield_now()
+    try! input.write("\n")
+    let (fourth, _) = output.join()
+    try! said.push("an output, fed by a sibling: {fourth.replace(", exited with code 0", "")}")
+    move said
+}
+
+func same_on_a_pool(expected: &Vector<String>) -> Bool {
+    let pool = try! TaskGroup(threads: 2)
+    let first = pool.spawn(fed_by_a_sibling())
+    let second = pool.spawn(fed_by_a_sibling())
+    let one = first.join()
+    let two = second.join()
+    for i in 0..expected.len() {
+        if one[i] != expected[i] || two[i] != expected[i] { return false }
+    }
+    true
+}
+
+func counts(turns: Arc<Atomic<Int>>) {
+    for _ in 0..SOME_TURNS {
+        let _ = turns.value().fetch_add(1)
+        yield_now()
+    }
+}
+
+// `yes` never waits, so its reader never parks for long, and gives way all the
+// same. Its sibling asks for turns and never for time, since all of it may come
+// within a millisecond or two.
+func keeps_printing() -> Bool {
+    let turns = try! Arc(value: Atomic(0))
+    let group = TaskGroup()
+    let sibling = group.spawn(counts(turns))
+    var c = Command(program: "yes")
+    c.pipe_stdout()
+    c.kill_on_drop()
+    var child = try! c.spawn()
+    let _ = child.stdout!.read_until("never", timeout: Duration.secs(MINUTE_S), limit: MUCH)
+    let had = turns.value().load()
+    sibling.join()
+    had == SOME_TURNS
+}
+
+// Its pipe has bytes whenever a call looks, so only the clock ends one.
+func cut_in_time() -> String {
+    var c = Command(program: "yes")
+    c.pipe_stdout()
+    var child = try! c.spawn()
+    let short = Duration.ms(SHORT_MS)
+    let until = match try! child.stdout!.read_until("never", timeout: short) { case Value(_) -> "found", case TimedOut -> "timed out" }
+    let output = match try! child.output(timeout: short) { case Value(_) -> "ended", case TimedOut -> "timed out" }
+    "read_until {until}, output {output}, then killed: {try! child.kill()}"
+}
+
+// A reader that already holds "half ", the rest of a write whose first byte was
+// asked for.
+func holding_half(child: &var Child) {
+    match child.stdout!.read_until(">", timeout: Duration.secs(MINUTE_S)) {
+        case Ok(Value(_)) -> {},
+        case _ -> panic("the child printed no mark")
+    }
+}
+
+func cancelled_calls() {
+    let group = TaskGroup()
+    var child = talking("read x; printf later")
+    let read = group.spawn(reads(child.stdout.take()!))
+    yield_now()
+    read.cancel()
+    var (first, one) = read.join()
+    try! child.stdin!.write("\n")
+    print("a cancelled read: {first}, then \"{text(try! one.read())}\"")
+
+    var half = talking("printf '>half '; read x; printf later")
+    holding_half(&var half)
+    let until = group.spawn(reads_until(half.stdout.take()!, "later"))
+    yield_now()
+    until.cancel()
+    let (second, two) = until.join()
+    try! half.stdin!.write("\n")
+    let (rest, _) = reads_until(move two, "later")
+    print("a cancelled read_until: {second}, then \"{rest}\"")
+
+    let much = pattern(MUCH)
+    var slow = talking("exec cat")
+    let write = group.spawn(writes(slow.stdin.take()!, much))
+    yield_now()
+    write.cancel()
+    var (third, three) = write.join()
+    three.close()
+    let came = (try! slow.output_bytes()).stdout
+    print("a cancelled write: {third}, and what went out is whole: {came.len() > 0 && begins(&much, &came)}")
+
+    var asked = talking("printf '>half '; read x; printf later")
+    holding_half(&var asked)
+    var input = asked.stdin.take()!
+    let output = group.spawn(asks(move asked))
+    yield_now()
+    output.cancel()
+    var (fourth, four) = output.join()
+    try! input.write("\n")
+    let all = try! four.output()
+    print("a cancelled output: {fourth}, then \"{all.stdout}\", {all.status}")
+}
+
+func kind(e: &SystemError) -> String { "{e.kind()}" }
+
+func refuses(child: Child) -> (String, Child) {
+    var c = move child
+    while not cancelled() { yield_now() }
+    let read = match c.stdout!.read() { case Ok(_) -> "read", case Err(e) -> kind(&e) }
+    let wrote = match c.stdin!.write("x") { case Ok(_) -> "wrote", case Err(e) -> kind(&e) }
+    let all = match c.output() { case Ok(_) -> "all", case Err(e) -> kind(&e) }
+    ("{read} {wrote} {all}", move c)
+}
+
+func cancelled_first() {
+    let group = TaskGroup()
+    let task = group.spawn(refuses(talking("printf here; read x")))
+    task.cancel()
+    var (answer, child) = task.join()
+    child.stdin!.close()
+    print("cancelled before each began: {answer}, then \"{(try! child.output()).stdout}\"")
+}
+
+func end(reader: &var PipeReader) -> String {
+    if (try! reader.read()).is_empty() { "the end" } else { "more" }
+}
+
+func ended_under() {
+    let group = TaskGroup()
+    var child = talking("exec sleep 1000")
+    let read = group.spawn(reads(child.stdout.take()!))
+    yield_now()
+    let _ = try! child.kill()
+    var (first, one) = read.join()
+    print("killed under a read: \"{first}\", {end(&var one)}")
+
+    var half = talking("printf '>half '; exec sleep 1000")
+    holding_half(&var half)
+    let until = group.spawn(reads_until(half.stdout.take()!, "never"))
+    yield_now()
+    let _ = try! half.kill()
+    var (second, two) = until.join()
+    print("killed under a read_until: {second}, then \"{text(try! two.read())}\"")
+
+    var full = talking("exec sleep 1000")
+    let write = group.spawn(writes(full.stdin.take()!, pattern(MUCH)))
+    yield_now()
+    let _ = try! full.kill()
+    let (third, _) = write.join()
+    print("killed under a full write: {third}")
+
+    var asked = talking("printf '>half '; exec sleep 1000")
+    holding_half(&var asked)
+    let pid = asked.pid()
+    let output = group.spawn(asks(move asked))
+    yield_now()
+    let _ = try! killer(pid).wait()
+    let (fourth, _) = output.join()
+    print("killed under an output: {fourth}")
+
+    var ends = talking("read x; exit 0")
+    let last = group.spawn(reads(ends.stdout.take()!))
+    yield_now()
+    try! ends.stdin!.write("\n")
+    var (fifth, five) = last.join()
+    print("ended under a read: \"{fifth}\", {end(&var five)}")
+    // It reads a line and then nothing, so the pipe is full when it ends.
+    var short = talking("exec head -c 1 > /dev/null")
+    let much = group.spawn(writes(short.stdin.take()!, pattern(MUCH)))
+    let (sixth, _) = much.join()
+    print("ended under a full write: {sixth}")
+}
+
+// The `kill` program, since the `Child` is in the task that waits.
+func killer(pid: Int) -> Command {
+    var c = Command(program: "/bin/kill")
+    try! c.args(["-9", "{pid}"])
+    move c
+}
+
+func main() {
+    let said = fed_by_a_sibling()
+    for line in said { print(line) }
+    print("the same four on a pool of two: {}", same_on_a_pool(&said))
+    print("a child that keeps printing lets a sibling run: {}", keeps_printing())
+    print("and is cut in time: {cut_in_time()}")
+    cancelled_calls()
+    cancelled_first()
+    ended_under()
+}

@@ -1,0 +1,50 @@
+// One descriptor for the readiness of several — Linux, authored in Saw.
+//
+// The epoll mirror of host_macos/descriptors_ready.saw, which says what it is
+// for. An epoll set is a descriptor that another epoll set, and poll(2), report
+// readable while one of its own is ready. Each is watched level-triggered, so it
+// stays readable for as long as that holds.
+
+extern "C" {
+    func epoll_create1(flags: Int32) safe -> Int32
+    func epoll_ctl(epfd: Int32, op: Int32, fd: Int32, event: UnsafePointer<Int8>) -> Int32
+    func close(fd: Int32) -> Int32
+    func __saw_rt_last_syserror() safe -> Int
+}
+
+// Room for a `struct epoll_event` of either layout, whose `events` is a u32 at
+// byte 0 in both; keep in step with host_linux/reactor.saw. Its data is never
+// read, since nobody asks this set for its events.
+struct EpollEv {
+    lo: Int
+    hi: Int
+}
+
+static EV_IN: UInt32 = 0x0000_0001
+static EV_OUT: UInt32 = 0x0000_0004
+static EPOLL_CTL_ADD: Int32 = 1
+// EPOLL_CLOEXEC, which is O_CLOEXEC (0o2000000).
+static CLOEXEC: Int32 = 0x8_0000
+
+// A descriptor readable once any of the `count` (descriptor, write) pairs is
+// ready, the caller's to close, or -tag.
+@export("__saw_rt_descriptors_ready_fd")
+func rt_descriptors_ready_fd(pairs: UnsafePointer<Int>, count: Int) unsafe -> Int {
+    let set = epoll_create1(CLOEXEC)
+    if set < (0 as Int32) {
+        return 0 - __saw_rt_last_syserror()
+    }
+    var i = 0
+    while i < count {
+        var event = EpollEv(lo: 0, hi: 0)
+        let at = (&var event) as UnsafePointer<Int8>
+        (at as UnsafePointer<UInt32>)[0] = if pairs[2 * i + 1] != 0 { EV_OUT } else { EV_IN }
+        if epoll_ctl(set, EPOLL_CTL_ADD, pairs[2 * i] as Int32, at) != (0 as Int32) {
+            let tag = __saw_rt_last_syserror()
+            let _ = close(set)
+            return 0 - tag
+        }
+        i = i + 1
+    }
+    set as Int
+}

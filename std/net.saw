@@ -190,7 +190,8 @@ extension IoErrorKind {
             case InputOutputFailed -> IoErrorKind.InputOutputFailed,
             case UnexpectedEnd -> IoErrorKind.Unknown,
             case NotExecutable -> IoErrorKind.Unknown,
-            case InvalidUtf8 -> IoErrorKind.Unknown
+            case InvalidUtf8 -> IoErrorKind.Unknown,
+            case LimitReached -> IoErrorKind.Unknown
         }
     }
 

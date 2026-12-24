@@ -1,0 +1,109 @@
+// probe: stated
+// about: twelve children started at the same moment, by tasks of one thread, by a pool's tasks and by threads, hold no end of each other's pipes: with all twelve running, closing one's standard input ends that one and its output at once, and killing one ends its output, conformance row K338 (SL-1093)
+// speeds: -O0 -O2
+// leaks: none
+// prints: tasks on one thread: 60 children answered, ended alone: true
+// prints: tasks on four threads: 60 children answered, ended alone: true
+// prints: threads: 60 children answered, ended alone: true
+// prints: descriptors left open: 0
+// Each child answers once, so all twelve have started, and then waits for the end
+// of its input. The turn goes round, and the one that has it closes that input and
+// reads to the end while the others still run: an end one of them had inherited
+// would keep the pipe open, and the program would never end.
+import std.channel.{Channel}
+import std.directory.{Directory}
+import std.path.{Path}
+import std.process.{Command, ExitStatus}
+import std.thread.{Thread}
+
+static CHILDREN: Int = 12
+static ROUNDS: Int = 5
+static WORKERS: Int = 4
+static MINUTE_S: UInt64 = 60
+static ANSWERED: Atomic<Int> = Atomic(0)
+
+// Whether child `id` ended by itself, its output with it. `ready` tells that it
+// has answered, and `turn` that it may end.
+func one(id: Int, ready: Channel<Int>, turn: Channel<Int>, next: Channel<Int>) -> Bool {
+    var c = Command(program: "/bin/sh")
+    try! c.args(["-c", "read line; echo \"child $line\"; exec cat"])
+    c.pipe_stdin()
+    c.pipe_stdout()
+    c.pipe_stderr()
+    var child = try! c.spawn()
+    try! child.stdin!.write("{id}\n")
+    match try! child.stdout!.read_until("child {id}\n", timeout: Duration.secs(MINUTE_S)) {
+        case Value(_) -> { let _ = ANSWERED.fetch_add(1) },
+        case TimedOut -> {}
+    }
+    try! ready.send(id)
+    let _ = try! turn.receive()
+    // Every other one is killed instead, so its error pipe ends too.
+    let expected = if id % 2 == 0 {
+        child.stdin!.close()
+        ExitStatus.Exited(code: 0)
+    } else {
+        let _ = try! child.kill()
+        ExitStatus.Signaled(number: 9)
+    }
+    let all = try! child.output()
+    let _ = move child
+    try! next.send(id)
+    all.status == expected && all.stdout.is_empty()
+}
+
+enum Hands { case OneThread, case Pool, case Threads }
+
+func round(hands: Hands) -> Bool {
+    let ready = try! Channel<Int>()
+    var turns = Vector<Channel<Int>>()
+    for _ in 0..=CHILDREN { try! turns.push(try! Channel<Int>()) }
+    var alone = true
+    match hands {
+        case Threads -> {
+            var threads = Vector<Thread<Bool>>()
+            for id in 0..CHILDREN {
+                let turn = turns[id]
+                let next = turns[id + 1]
+                try! threads.push(try! Thread.spawn { [id, ready, turn, next] in one(id, ready, turn, next) })
+            }
+            go_round(ready, turns[0], turns[CHILDREN])
+            while var thread = threads.pop() { alone = thread.join() && alone }
+        },
+        case _ -> {
+            let group = if hands == Hands.Pool { try! TaskGroup(threads: WORKERS) } else { TaskGroup() }
+            var tasks = Vector<Task<Bool>>()
+            for id in 0..CHILDREN { try! tasks.push(group.spawn(one(id, ready, turns[id], turns[id + 1]))) }
+            go_round(ready, turns[0], turns[CHILDREN])
+            while let task = tasks.pop() { alone = task.join() && alone }
+        }
+    }
+    alone
+}
+
+func go_round(ready: Channel<Int>, first: Channel<Int>, last: Channel<Int>) {
+    for _ in 0..CHILDREN { let _ = try! ready.receive() }
+    try! first.send(0)
+    let _ = try! last.receive()
+}
+
+func rounds(what: String, hands: Hands) {
+    ANSWERED.store(0)
+    var alone = true
+    for _ in 0..ROUNDS { alone = round(hands) && alone }
+    print("{what}: {ANSWERED.load()} children answered, ended alone: {alone}")
+}
+
+func open_descriptors() -> Int {
+    (try! Directory.list(Path("/dev/fd"))).len()
+}
+
+func main() {
+    // The reactor, and whatever else a first use opens, is open before the count.
+    let _ = round(Hands.OneThread)
+    let before = open_descriptors()
+    rounds("tasks on one thread", Hands.OneThread)
+    rounds("tasks on four threads", Hands.Pool)
+    rounds("threads", Hands.Threads)
+    print("descriptors left open: {}", open_descriptors() - before)
+}

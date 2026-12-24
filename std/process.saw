@@ -1,12 +1,13 @@
-//! `Command`: a program run as a child process, waited for, signalled or let go.
+//! `Command`: a program run as a child process, talked to, waited for, signalled
+//! or let go.
 //!
 //! The child is spawned with a real argument vector, never a shell command
 //! line, so each argument reaches it as one element, whatever bytes it holds.
-//! It inherits this process's standard input, output and error and no other
-//! descriptor, and it starts with every signal at its default and none
-//! blocked, whatever this process ignores, blocks or watches. Every failure
-//! names the program, and a program that cannot be executed is a failure of
-//! its own, so an exit status is always the child's.
+//! It inherits this process's standard input, output and error, unless the
+//! command says otherwise, and no other descriptor, and it starts with every
+//! signal at its default and none blocked, whatever this process ignores, blocks
+//! or watches. Every failure names the program, and a program that cannot be
+//! executed is a failure of its own, so an exit status is always the child's.
 //!
 //! `Command.wait` runs the program to its end and returns an `ExitStatus`, which
 //! tells an exit code from a signal. `spawn` starts the child and returns at
@@ -39,8 +40,52 @@
 //! }
 //! ```
 //!
-//! `output` and `output_bytes` park on the child's pipe and on its end, and a
-//! `sync` function or a `Thread.spawn` body cannot call them.
+//! `Command.output` runs the program to its end and returns what it printed.
+//! With `output(input:)` it also types: it writes the input and reads both outputs
+//! side by side, so neither waits for the other.
+//!
+//! For a conversation, `pipe_stdin`, `pipe_stdout` and `pipe_stderr` give the
+//! `Child` a `PipeWriter` and `PipeReader`s. Each read takes a timeout, and a
+//! timeout, a cancel or a limit in bytes loses nothing that came:
+//!
+//! ```saw
+//! import std.process.{Child, Command}
+//! import std.systemerror.{SystemError}
+//!
+//! // What the child asks, up to the question mark.
+//! func question(child: &var Child) -> Result<String, SystemError> {
+//!     match try child.stdout!.read_until("? ", timeout: Duration.secs(60), limit: 4096) {
+//!         case Value(text) -> (try! text.to_string()),
+//!         case TimedOut -> panic("the child asks nothing")
+//!     }
+//! }
+//!
+//! func main() -> Result<Void, SystemError> {
+//!     var command = Command(program: "sh")
+//!     try! command.args(["-c", "printf 'name? '; read name; printf 'town? '; read town; echo \"$name of $town\""])
+//!     command.pipe_stdin()
+//!     command.pipe_stdout()
+//!     command.kill_on_drop()
+//!     var child = try command.spawn()
+//!     let answers: Vector<String> = ["Ada\n", "London\n"]
+//!     for answer in answers {
+//!         print((try question(&var child)).trim())
+//!         try child.stdin!.write(answer)
+//!     }
+//!     let rest = try child.output()
+//!     print("{rest.stdout.trim()}, {rest.status}")
+//!     // prints: name?
+//!     // prints: town?
+//!     // prints: Ada of London, exited with code 0
+//!     return
+//! }
+//! ```
+//!
+//! `redirect_stdin` joins two children as `|` does in a shell, `discard_stdout` and
+//! its like throw a stream away, and `merge_stderr` puts errors where the output
+//! goes. A read or write parks its task, and in thread context blocks the thread,
+//! as a wait does.
+//!
 //! `env` sets a variable in the child's environment only. A `Command` holds no
 //! process, so its deinit has nothing to wait for (SL:hazards S28).
 //!
@@ -82,6 +127,18 @@ extern "C" {
     func __saw_rt_pipe_open(ends_out: UnsafePointer<Int>, ours: Int) -> Int
     // One read(2): the count (0 at end of stream) or a negated tag.
     func __saw_rt_fs_read(fd: Int, buf: UnsafePointer<Int8>, count: Int) -> Int
+    // One write to a pipe's end this process kept, which never raises SIGPIPE:
+    // the count or a negated tag.
+    func __saw_rt_pipe_write(fd: Int, bytes: UnsafePointer<Int8>, count: Int) -> Int
+    // Makes such an end blocking, as the program it is handed to expects: 0 or a
+    // negated tag.
+    func __saw_rt_set_blocking(fd: Int) safe -> Int
+    // A descriptor readable once any of `count` (descriptor, interest) pairs is
+    // ready, for one wait and the caller's to close, or a negated tag.
+    func __saw_rt_descriptors_ready_fd(pairs: UnsafePointer<Int>, count: Int) -> Int
+    // Blocks the calling thread until `fd` is ready: 1, 0 when it is not yet, or a
+    // negated tag. Below zero, `nanoseconds` is no limit.
+    func __saw_rt_descriptor_wait(fd: Int, write: Int, nanoseconds: Int) safe -> Int
     func close(fd: Int32) -> Int32
     // A descriptor readable once the child has exited, the caller's to close,
     // or a negated tag when this child cannot be waited for by descriptor.
@@ -128,8 +185,9 @@ static EXEC_FAILED_BIAS: Int = 256
 // child, and what a shell adds to that number for the exit code it reports.
 static SIGNAL_BIAS: Int = 256
 static SHELL_SIGNAL_BIAS: Int32 = 128
-// The end of the output pipe this process keeps: the read end.
+// Which end of a pipe this process keeps, as `__saw_rt_pipe_open` numbers them.
 static KEEP_READ_END: Int = 0
+static KEEP_WRITE_END: Int = 1
 // The runtime's tag of SIGKILL, which is no case of `Signal` (runtime/ABI.md).
 static KILL_SIGNAL: Int = 8
 // The poll interval of a wait that blocks its thread, in nanoseconds: short at
@@ -142,10 +200,21 @@ static POLL_MAX_NS: UInt64 = 32_000_000
 static MAX_EXIT_CODE: Int = 255
 // `=`, which ends an environment entry's name, so a name may not hold one.
 static NAME_END: Byte = 61
-// The most one read of the child's stdout takes.
+// The most one read of a child's output takes.
 static DRAIN_CHUNK: Int = 4096
-// The pipe and the exit-wait descriptor are both waited on for reading.
+// What a pipe holds before a write to it waits, as both hosts make one.
+static PIPE_HOLDS: Int = 1 << 16
+// How many reads a call may still make once its time is up: enough to take what
+// a full pipe holds and see its end, and no more, or a child that never stops
+// printing would keep the call going for ever.
+static LATE_READS: Int = PIPE_HOLDS / DRAIN_CHUNK + 1
+// A child's standard streams.
+static STANDARD_STREAMS: Int = 3
+// What a wait on a descriptor waits for, as `io_wait` numbers it.
 static READ_INTEREST: Int = 0
+static WRITE_INTEREST: Int = 1
+// A descriptor a `ProcessDescriptor` does not have.
+static NO_DESCRIPTOR: Int = -1
 // The deadline of a wait that has none, as `io_wait` takes it, and the latest
 // one a wait can have, which a longer timeout is cut to.
 static NO_DEADLINE: UInt64 = 0
@@ -264,12 +333,33 @@ extension ExitStatus: Printable {
     }
 }
 
+// What a command gives its child at one standard stream.
+enum CommandStream {
+    // This process's own.
+    case Inherited,
+    // The null device: at its end for a read, and gone for a write.
+    case Discarded,
+    // A pipe, whose other end the `Child` has.
+    case Piped,
+    // Standard error alone: wherever standard output goes.
+    case Merged,
+    // Standard input alone: the pipe `redirect_stdin` was given.
+    case Handed
+}
+
 /// A program to run as a child process, with its arguments.
+///
+/// Each of the child's standard streams is this process's own unless a `pipe_`,
+/// `discard_`, `redirect_` or `merge_` method says otherwise, and the last call
+/// for a stream wins.
 public struct Command {
     private program: String
-    private args: Vector<String>
-    // Whether the child's standard error follows its standard output.
-    private merged_stderr: Bool
+    private arguments: Vector<String>
+    private stdin: CommandStream
+    private stdout: CommandStream
+    private stderr: CommandStream
+    // The pipe a `Handed` standard input is, until a spawn gives it to the child.
+    private handed: HandedPipe
     // The child's environment overrides, one `NAME=VALUE` entry per name.
     private environment: Vector<String>
     // Whether `env` was given a name or value no environment entry can
@@ -282,11 +372,13 @@ public struct Command {
     private killer: FuncPointer<(Int) unsafe sync -> Int>?
 }
 
-/// What a command that ran to completion printed on standard output, and how
-/// it exited.
+/// What a command that ran to completion printed, and how it ended.
 public struct CommandOutput {
     /// The child's standard output, decoded as UTF-8.
     stdout: String
+    /// The child's standard error, decoded as UTF-8, or empty when the command
+    /// did not ask for it with `pipe_stderr`.
+    stderr: String
     /// The child's exit code: 128 plus the signal's number for a child a
     /// signal killed, so only a normal exit with code 0 is 0.
     exit_code: Int32
@@ -301,11 +393,14 @@ extension CommandOutput {
     }
 }
 
-/// What a command that ran to completion wrote on standard output, as the
-/// bytes it wrote, and how it exited.
+/// What a command that ran to completion wrote, as the bytes it wrote, and how
+/// it ended.
 public struct CommandByteOutput {
     /// The child's standard output, exactly as it wrote it.
     stdout: Data
+    /// The child's standard error, exactly as it wrote it, or empty when the
+    /// command did not ask for it with `pipe_stderr`.
+    stderr: Data
     /// The child's exit code, as `CommandOutput.exit_code` reads it.
     exit_code: Int32
     /// How the child ended, which tells a signal from an exit code.
@@ -326,8 +421,10 @@ extension Command {
     /// Creates a command that runs `program`, found on `PATH` when it names no
     /// directory, with no arguments.
     public init(program: String) -> Command {
-        Command(program: program, args: Vector<String>(), merged_stderr: false,
-                environment: Vector<String>(), bad_environment: false, killer: None)
+        Command(program: program, arguments: Vector<String>(), stdin: CommandStream.Inherited,
+                stdout: CommandStream.Inherited, stderr: CommandStream.Inherited,
+                handed: HandedPipe(fd: Atomic(NO_DESCRIPTOR)), environment: Vector<String>(),
+                bad_environment: false, killer: None)
     }
 
     /// Adds one argument, which the child receives as exactly one element of
@@ -335,7 +432,15 @@ extension Command {
     ///
     /// Returns `Err(AllocError)` when the argument list cannot grow.
     public func arg(&var self, argument: String) -> Result<Void, AllocError> {
-        self.args.push(argument)
+        self.arguments.push(argument)
+    }
+
+    /// Adds each argument in order, as `arg` adds one.
+    ///
+    /// Returns `Err(AllocError)`, with none of them added, when the argument list
+    /// cannot grow.
+    public func args(&var self, arguments: Vector<String>) -> Result<Void, AllocError> {
+        self.arguments.append(&arguments)
     }
 
     /// Sets the environment variable `name` to `value` for the child only;
@@ -373,15 +478,112 @@ extension Command {
         self.environment.push(text)
     }
 
+    /// Makes a pipe to the child's standard input, whose writing end is
+    /// `Child.stdin`.
+    ///
+    /// The child reads what is written there, and waits while there is nothing,
+    /// for as long as the `PipeWriter` is open. For input that is already in
+    /// memory, `output(input:)` needs no pipe of yours.
+    public func pipe_stdin(&var self) {
+        self.reads(CommandStream.Piped, NO_DESCRIPTOR)
+    }
+
+    /// Gives the child a standard input that is at its end.
+    public func discard_stdin(&var self) {
+        self.reads(CommandStream.Discarded, NO_DESCRIPTOR)
+    }
+
+    /// Makes another child's output this child's standard input, as `|` does in a
+    /// shell: the bytes go from one to the other and never through this process.
+    ///
+    /// ```saw
+    /// import std.process.{Command}
+    ///
+    /// func main() {
+    ///     var list = Command(program: "printf")
+    ///     try! list.args(["pear\napple\n"])
+    ///     list.pipe_stdout()
+    ///     var listing = try! list.spawn()
+    ///
+    ///     var sort = Command(program: "sort")
+    ///     try! sort.redirect_stdin(from: listing.stdout.take()!)
+    ///     print((try! sort.output()).stdout, terminator: "")
+    ///     print(try! listing.wait())
+    ///     // prints: apple
+    ///     // prints: pear
+    ///     // prints: exited with code 0
+    /// }
+    /// ```
+    ///
+    /// The command holds the pipe until it is spawned, and the child holds it from
+    /// then on. So a command given one can be spawned once, and a second spawn is
+    /// `InvalidArgument`; one that failed to start a child can be tried again. When
+    /// this child ends early, the other gets `SIGPIPE` at its next write, as in a
+    /// shell.
+    ///
+    /// Bytes `from` has read and not handed out cannot go back into the pipe.
+    /// While there are some, as after a `read_until`, this is
+    /// `Err(SystemError)` of kind `InvalidArgument`, and they are lost with
+    /// `from`: take them with `read()` first.
+    public func redirect_stdin(&var self, from: PipeReader) -> Result<Void, SystemError> {
+        if not from.held.is_empty() {
+            return SystemError.raised("redirect", SystemErrorKind.InvalidArgument, self.program)
+        }
+        var reader = move from
+        // The flag is the open file's, so the child would have it too.
+        let set = __saw_rt_set_blocking(reader.pipe.fd)
+        if set < 0 {
+            return SystemError.of("redirect", 0 - set, self.program)
+        }
+        self.reads(CommandStream.Handed, reader.pipe.released())
+        return
+    }
+
+    // Sets what the child's standard input is, closing a pipe an earlier
+    // `redirect_stdin` left here.
+    func reads(&var self, from: CommandStream, pipe: Int) {
+        self.stdin = from
+        self.handed = HandedPipe(fd: Atomic(pipe))
+    }
+
+    /// Makes a pipe from the child's standard output, whose reading end is
+    /// `Child.stdout`.
+    ///
+    /// A pipe holds a few tens of kilobytes. A child that prints more waits until
+    /// somebody reads, so read the output, or move the `PipeReader` to a task
+    /// that does, before you wait for the child.
+    public func pipe_stdout(&var self) {
+        self.stdout = CommandStream.Piped
+    }
+
+    /// Throws the child's standard output away.
+    public func discard_stdout(&var self) {
+        self.stdout = CommandStream.Discarded
+    }
+
+    /// Makes a pipe from the child's standard error, whose reading end is
+    /// `Child.stderr`.
+    ///
+    /// `output()` then reads it too, beside standard output, and returns it in
+    /// `CommandOutput.stderr`.
+    public func pipe_stderr(&var self) {
+        self.stderr = CommandStream.Piped
+    }
+
+    /// Throws the child's standard error away.
+    public func discard_stderr(&var self) {
+        self.stderr = CommandStream.Discarded
+    }
+
     /// Sends the child's standard error wherever its standard output goes: into
     /// the captured text under `output()`, and to this process's own standard
     /// output under `wait()`, as `2>&1` does in a shell.
     ///
     /// Without it, `output()` captures standard output while standard error
     /// still reaches the terminal. The capture holds both streams in the order
-    /// the child wrote them.
+    /// the child wrote them. `pipe_stderr` keeps the two apart instead.
     public func merge_stderr(&var self) {
-        self.merged_stderr = true
+        self.stderr = CommandStream.Merged
     }
 
     /// Kills the child when its `Child` is dropped, however the program leaves
@@ -416,6 +618,10 @@ extension Command {
     ///
     /// Every exit code, 127 included, is the program's own.
     ///
+    /// A command with a piped stream is `InvalidArgument` and starts nothing:
+    /// nobody could serve the pipe, so the child might never end. `spawn` it, or
+    /// ask for its `output()`.
+    ///
     /// Returns `Err(SystemError)` naming the program when it cannot be run.
     /// One it cannot execute is a `launch` failure: `launch "tool" failed (not
     /// found)` when no file of that name is on `PATH` (or at the path given),
@@ -426,11 +632,13 @@ extension Command {
     /// argument holding a NUL byte, which no argument vector can carry, or a
     /// variable `env` could not set (see `env`): `InvalidArgument`.
     public func wait(&self) unsafe -> Result<ExitStatus, SystemError> {
+        try self.unpiped()
         let child = try self.spawn()
         child.wait()
     }
 
     public func wait(&self) unsafe blocking -> Result<ExitStatus, SystemError> {
+        try self.unpiped()
         let child = try self.spawn()
         child.wait()
     }
@@ -442,91 +650,140 @@ extension Command {
     /// Returns the `Err(SystemError)` `wait()` returns for a program that cannot
     /// be run.
     public func spawn(&self) unsafe -> Result<Child, SystemError> {
-        self.started(ProcessStream.Inherited as Int)
+        self.started(self.stdin, self.stdout)
     }
 
-    /// Runs the program and captures its standard output, parking the task
-    /// until the child exits.
+    /// Runs the program and captures what it prints: its standard output, and its
+    /// standard error too when `pipe_stderr` asked for it.
     ///
-    /// Cooperative: the drain parks on the child's pipe and the wait on its
-    /// exit, so sibling tasks run for the child's whole life and no executor
-    /// thread waits. A `sync` function cannot call it, and neither can a
-    /// `Thread.spawn` body, which has no executor to resume a parked task.
+    /// A task parks while it waits, on the child's pipes and then on its end, so
+    /// its siblings run for the child's whole life. In a `Thread.spawn` body or a
+    /// `blocking` function the call blocks the calling thread instead, and runs
+    /// none of that thread's tasks meanwhile. Both streams are read at once, so
+    /// neither fills up while the other is waited for.
     ///
-    /// The child's standard error is inherited unless `merge_stderr()` was
-    /// called. Returns the captured text and how the child ended (see
+    /// **It waits for whoever holds the pipes**, not only for the child. A process
+    /// the child started and left behind, a daemon say, has them too, and as long
+    /// as one keeps its output open the output has not ended. For such a program,
+    /// `spawn` it and ask its `Child` for `output(timeout:)`, or throw the output
+    /// away with `discard_stdout` and `wait()`.
+    ///
+    /// Standard input is this process's own unless the command says otherwise, and
+    /// piped it is `InvalidArgument`, as nobody could write to it: use
+    /// `output(input:)`. Standard error is inherited unless the command says
+    /// otherwise. A stream the command discards is not captured, and its text is
+    /// empty.
+    ///
+    /// Returns the captured text and how the child ended (see
     /// `CommandOutput`), or `Err(SystemError)` naming the program when no
-    /// complete output exists: the causes `wait()` reports, a read of the
-    /// child's pipe that failed, standard output that is not UTF-8
+    /// complete output exists: the causes `wait()` reports, a read of a
+    /// child's pipe that failed, output that is not UTF-8
     /// (`InvalidUtf8`; `output_bytes()` takes it as it is), and a capture that
     /// could not grow (`ResourcesExhausted`). A task cancelled while it waits,
-    /// on the pipe or on the exit, gets `Interrupted`: cancellation ends the
-    /// wait, not the child. The child keeps running with its standard output closed, so a
+    /// on a pipe or on the child's end, gets `Interrupted`: cancellation ends the
+    /// wait, not the child. The child keeps running with its pipes closed, so a
     /// later write of its own gets `SIGPIPE`, as it would writing into a shell
     /// pipeline whose reader has gone, and a later spawn reaps it once it has
-    /// exited; `kill_on_drop()` ends it instead. A child whose output was read to
-    /// its end and that exited before the cancel is reported as if there had been
+    /// ended; `kill_on_drop()` ends it instead. A child whose output was read to
+    /// its end and that ended before the cancel is reported as if there had been
     /// none.
+    ///
+    /// It has no `timeout:` and no `limit:`, since what came before either would
+    /// be lost with the child: `Child.output` has both.
     public func output(&self) unsafe -> Result<CommandOutput, SystemError> {
-        // Dropped on every way out, which lets the child go: reaped once it
-        // has exited, and left to a later spawn while it runs.
-        let (child, data) = try self.captured()
-        let status = try child.settled_by(process_awaited(child.pid), "output")
-        match data.to_string() {
-            case Ok(text) -> CommandOutput(stdout: text, exit_code: status.shell_code(), status: status),
-            case Err(_) -> SystemError.raised("output", SystemErrorKind.InvalidUtf8, self.program)
-        }
+        var child = try self.captured()
+        child.output()
     }
 
-    /// Runs the program and captures its standard output as the bytes the
-    /// child wrote, decoding nothing, for a child whose output is not text.
+    /// Runs the program as `output()` does, writes `input` to its standard input
+    /// and closes that.
     ///
-    /// Everything else is `output()`'s: it parks the task the same way, so a
-    /// `sync` function cannot call it, and it reports the same failures but
+    /// Writing and reading go on side by side, so neither waits for the other
+    /// however much there is of each. A child that closes its standard input or
+    /// ends before it has read everything is no failure, and the rest is not
+    /// written. `input` is what the child reads whatever the command said of its
+    /// standard input.
+    ///
+    /// ```saw
+    /// import std.data.{Data}
+    /// import std.process.{Command}
+    ///
+    /// func main() {
+    ///     let sort = Command(program: "sort")
+    ///     let sorted = try! sort.output(input: try! "pear\napple\n".to_data())
+    ///     print(sorted.stdout, terminator: "")
+    ///     // prints: apple
+    ///     // prints: pear
+    /// }
+    /// ```
+    public func output(&self, input: Data) unsafe -> Result<CommandOutput, SystemError> {
+        var child = try self.captured_from(CommandStream.Piped)
+        child.decoded(try child.gathered(input, NO_DEADLINE, Int.max))
+    }
+
+    /// Runs the program and captures what it prints as the bytes the child wrote,
+    /// decoding nothing, for a child whose output is not text.
+    ///
+    /// Everything else is `output()`'s, and it reports the same failures but
     /// `InvalidUtf8`, which bytes cannot be.
     public func output_bytes(&self) unsafe -> Result<CommandByteOutput, SystemError> {
-        // Dropped on every way out, which lets the child go: reaped once it
-        // has exited, and left to a later spawn while it runs.
-        let (child, data) = try self.captured()
-        let status = try child.settled_by(process_awaited(child.pid), "output")
-        CommandByteOutput(stdout: data, exit_code: status.shell_code(), status: status)
+        var child = try self.captured()
+        child.output_bytes()
     }
 
-    // Starts the child with its standard output captured, and reads that to its
-    // end, or the failure or cancel that ended the drain. The child is settled:
-    // its drop asks for no wait.
-    func captured(&self) unsafe -> Result<(Child, Data), SystemError> {
-        var ends: [Int; 2] = [-1; 2]
-        let opened = __saw_rt_pipe_open((&var ends) as UnsafePointer<Int>, KEEP_READ_END)
-        if opened < 0 {
-            return SystemError.of("spawn", 0 - opened, self.program)
+    /// Runs the program as `output(input:)` does, and captures the bytes as
+    /// `output_bytes()` does.
+    public func output_bytes(&self, input: Data) unsafe -> Result<CommandByteOutput, SystemError> {
+        var child = try self.captured_from(CommandStream.Piped)
+        child.taken(try child.gathered(input, NO_DEADLINE, Int.max))
+    }
+
+    // Starts a child whose output its caller reads to the end. It is settled: the
+    // caller drops it on every way out, which lets the child go, reaped once it
+    // has ended and left to a later spawn while it runs.
+    func captured(&self) unsafe -> Result<Child, SystemError> {
+        if self.stdin == CommandStream.Piped {
+            return SystemError.raised("spawn", SystemErrorKind.InvalidArgument, self.program)
         }
-        let pipe = ProcessDescriptor(fd: ends[0])
-        let theirs = ProcessDescriptor(fd: ends[1])
-        let child = try self.started(theirs.fd)
-        // The child has the write end now, and the read end sees its end only
-        // once no one else holds it.
-        let _ = move theirs
-        child.settled.store(SETTLED)
-        let data = try process_drained(pipe.fd, self.program)
-        (move child, data)
+        self.captured_from(self.stdin)
     }
 
-    // Starts the child with `output` at its standard output, a descriptor or a
-    // `ProcessStream`, or the cause the launch gave.
-    func started(&self, output: Int) unsafe -> Result<Child, SystemError> {
+    func captured_from(&self, stdin: CommandStream) unsafe -> Result<Child, SystemError> {
+        let stdout = if self.stdout == CommandStream.Inherited { CommandStream.Piped } else { self.stdout }
+        let child = try self.started(stdin, stdout)
+        child.settled.store(SETTLED)
+        move child
+    }
+
+    // Refuses a command whose child would have a pipe nobody serves.
+    func unpiped(&self) -> Result<Void, SystemError> {
+        let piped = CommandStream.Piped
+        if self.stdin == piped || self.stdout == piped || self.stderr == piped {
+            return SystemError.raised("spawn", SystemErrorKind.InvalidArgument, self.program)
+        }
+        return
+    }
+
+    // THE LAUNCH: starts the child with `stdin` and `stdout` at its first two
+    // standard streams, or answers the cause it could not. This process's ends of
+    // the pipes go to the `Child`, and the child's are closed here on every way
+    // out, since a pipe ends only once nobody else holds its other end.
+    // ENTRY POINTS:
+    //     Command.spawn
+    //     Command.captured_from
+    func started(&self, stdin: CommandStream, stdout: CommandStream) unsafe -> Result<Child, SystemError> {
         process_sweep()
         if process_holds_nul(self.program) || self.bad_environment {
             return SystemError.raised("spawn", SystemErrorKind.InvalidArgument, self.program)
         }
         var i = 0
-        while i < self.args.len() {
-            if process_holds_nul(self.args.get(i) ?? "") {
+        while i < self.arguments.len() {
+            if process_holds_nul(self.arguments.get(i) ?? "") {
                 return SystemError.raised("spawn", SystemErrorKind.InvalidArgument, self.program)
             }
             i = i + 1
         }
-        guard let argv = process_strings(self.program, &self.args) else {
+        guard let argv = process_strings(self.program, &self.arguments) else {
             return SystemError.raised("spawn", SystemErrorKind.ResourcesExhausted, self.program)
         }
         var envp: ProcessStrings? = None
@@ -536,23 +793,107 @@ extension Command {
                 return SystemError.raised("spawn", SystemErrorKind.ResourcesExhausted, self.program)
             }
         }
-        let inherited = ProcessStream.Inherited as Int
+        var input = try stream_ends(stdin, KEEP_WRITE_END, self.program)
+        var output = try stream_ends(stdout, KEEP_READ_END, self.program)
+        var error = try stream_ends(self.stderr, KEEP_READ_END, self.program)
+        if stdin == CommandStream.Handed {
+            input.theirs = ProcessDescriptor(fd: self.handed.take())
+            input.stands = input.theirs.fd
+            if input.stands < 0 {
+                // An earlier spawn gave the pipe to its child.
+                return SystemError.raised("spawn", SystemErrorKind.InvalidArgument, self.program)
+            }
+        }
         var request = ProcessRequest(
             program: self.program.c_bytes(), arguments: argv.first(),
             environment: if let changes = envp { changes.first() as Int } else { 0 }, directory: 0,
-            standard_input: inherited, standard_output: output,
-            standard_error: if self.merged_stderr { ProcessStream.StandardOutput as Int } else { inherited },
+            standard_input: input.stands, standard_output: output.stands, standard_error: error.stands,
             passed: 0, passed_count: 0, flags: 0)
         let pid = __saw_rt_proc_start((&var request) as UnsafePointer<ProcessRequest>)
         if pid < 0 {
-            return process_spawn_failure(0 - pid, self.program)
+            let failure = process_spawn_failure(0 - pid, self.program)
+            if stdin == CommandStream.Handed {
+                self.handed.put(input.theirs.released())
+            }
+            return failure
         }
-        Child(pid: pid, program: self.program, settled: Atomic(0), killer: self.killer)
+        Child(stdin: process_writer(input.ours.released(), self.program),
+              stdout: process_reader(output.ours.released(), self.program),
+              stderr: process_reader(error.ours.released(), self.program),
+              pid: pid, program: self.program, settled: Atomic(0), killer: self.killer)
+    }
+}
+
+// What a launch puts at one of the child's standard streams, and this process's
+// end when that is a pipe.
+struct StreamEnds: NoCopy {
+    ours: ProcessDescriptor
+    theirs: ProcessDescriptor
+    // What the request says: a descriptor, or a `ProcessStream`.
+    stands: Int
+}
+
+// The ends of `stream`, a new pipe of which this process keeps the end `keep`, or
+// neither end for a stream that has none. A `Handed` one is its caller's to fill
+// in.
+func stream_ends(stream: CommandStream, keep: Int, program: String) unsafe -> Result<StreamEnds, SystemError> {
+    var ends: [Int; 2] = [NO_DESCRIPTOR; 2]
+    let stands = match stream {
+        case Inherited -> ProcessStream.Inherited as Int,
+        case Discarded -> ProcessStream.NullDevice as Int,
+        case Merged -> ProcessStream.StandardOutput as Int,
+        case Handed -> NO_DESCRIPTOR,
+        case Piped -> {
+            let opened = __saw_rt_pipe_open((&var ends) as UnsafePointer<Int>, keep)
+            if opened < 0 {
+                return SystemError.of("spawn", 0 - opened, program)
+            }
+            ends[1 - keep]
+        }
+    }
+    StreamEnds(ours: ProcessDescriptor(fd: ends[keep]), theirs: ProcessDescriptor(fd: ends[1 - keep]), stands: stands)
+}
+
+// The pipe a command holds for its child's standard input, or none. A spawn
+// takes it through a shared reference, so the word is atomic and one of two
+// spawns at once gets it.
+struct HandedPipe {
+    fd: Atomic<Int>
+}
+
+extension HandedPipe {
+    // The descriptor, the caller's from now on, or `NO_DESCRIPTOR`.
+    func take(&self) -> Int {
+        let fd = self.fd.load()
+        if fd >= 0 && self.fd.compare_exchange(fd, NO_DESCRIPTOR).is_ok() {
+            return fd
+        }
+        NO_DESCRIPTOR
+    }
+
+    // Gives back what `take` answered, for a child that never started.
+    func put(&self, fd: Int) {
+        self.fd.store(fd)
+    }
+}
+
+extension HandedPipe: NoCopy {
+    func deinit(&var self) {
+        let _ = ProcessDescriptor(fd: self.take())
     }
 }
 
 // A descriptor this module opened, closed when it is dropped; below zero, none.
 struct ProcessDescriptor { fd: Int }
+
+extension ProcessDescriptor {
+    // The descriptor, which is the caller's to close from now on.
+    func released(&var self) -> Int {
+        let fd = self.fd
+        self.fd = NO_DESCRIPTOR
+        fd
+    }
+}
 
 extension ProcessDescriptor: NoCopy {
     func deinit(&var self) unsafe {
@@ -697,8 +1038,7 @@ func orphans_sweep(list: &var ProcessOrphans) unsafe sync {
 // ENTRY POINTS:
 //     Child.wait
 //     Child.kill
-//     Command.output
-//     Command.output_bytes
+//     Child.gathered
 func process_awaited(pid: Int) unsafe -> Int {
     process_awaited_until(pid, NO_DEADLINE)
 }
@@ -801,53 +1141,132 @@ func process_spawn_failure(answer: Int, program: String) -> SystemError {
     SystemError.of("spawn", answer, program)
 }
 
-// Everything the child writes to the pipe `fd`, read until it closes it, or
-// the failure or cancel that ended the drain. A read that fails is the failure,
-// never the bytes read before it. Each read lands in the captured bytes' own
-// spare room, asked for afresh, so no raw pointer stays in the suspended frame.
-// The pipe is non-blocking, so its wait is a reactor park: a cancel ends that
-// park, where a read offloaded to a worker thread would run on until the child
-// closed the pipe (SL-896).
-func process_drained(fd: Int, program: String) unsafe -> Result<Data, SystemError> {
-    var collected = Data()
-    while not cancelled() {
-        match collected.reserve(DRAIN_CHUNK) {
-            case Ok(_) -> {},
-            case Err(_) -> {
-                return SystemError.raised("read", SystemErrorKind.ResourcesExhausted, program)
-            }
+// THE PIPE WAITS: the places where a pipe's reader or writer waits, or gives way.
+// Each is a pair, so everything above them is written once: in a task it parks,
+// and in thread context it blocks the thread and links no executor.
+//
+// Waits until `fd` is ready for `interest`, or until `deadline`, or for less: the
+// caller tries again and then looks at what else could have ended the wait.
+// ENTRY POINTS:
+//     PipeReader.filled
+//     PipeWriter.written
+//     process_await_any
+func process_await(fd: Int, interest: Int, deadline: UInt64) unsafe {
+    let _ = io_wait(fd, interest, deadline)
+    // A park ceded to the scheduler, so the run of operations that never parked
+    // starts over.
+    __saw_rt_op_budget_reset()
+}
+
+func process_await(fd: Int, interest: Int, deadline: UInt64) unsafe blocking {
+    if __saw_rt_descriptor_wait(fd, interest, process_left(deadline)) < 0 {
+        // The host cannot wait for it, so the caller asks on a timer.
+        __saw_rt_sleep_ns(process_nap(POLL_START_NS, deadline))
+    }
+}
+
+// Waits until one of the first `count` (descriptor, interest) pairs is ready, as
+// `process_await` does. A host with no descriptor left to watch them through is
+// asked again on a timer.
+func process_await_any(pairs: [Int; 2 * STANDARD_STREAMS], count: Int, deadline: UInt64) unsafe {
+    if count == 1 {
+        process_await(pairs[0], pairs[1], deadline)
+        return
+    }
+    var asked = pairs
+    let any = ProcessDescriptor(fd: __saw_rt_descriptors_ready_fd((&var asked) as UnsafePointer<Int>, count))
+    if any.fd >= 0 {
+        process_await(any.fd, READ_INTEREST, deadline)
+    } else {
+        process_pause(process_nap(POLL_MAX_NS, deadline))
+    }
+}
+
+func process_pause(nanoseconds: UInt64) {
+    sleep(Duration.ns(nanoseconds))
+}
+
+func process_pause(nanoseconds: UInt64) blocking {
+    __saw_rt_sleep_ns(nanoseconds)
+}
+
+// Called after each transfer that did not wait: a pipe that always has bytes, or
+// room, must not keep the task's siblings from running.
+func process_cede() {
+    if __saw_rt_op_budget_tick() != 0 {
+        yield_now()
+    }
+}
+
+func process_cede() blocking {}
+
+// Whether the task was cancelled. Thread context has no cancel.
+func process_stopped() -> Bool {
+    cancelled()
+}
+
+func process_stopped() blocking -> Bool {
+    false
+}
+
+// The nanoseconds left before `deadline`, as `__saw_rt_descriptor_wait` takes
+// them: below zero for no deadline.
+func process_left(deadline: UInt64) -> Int {
+    if deadline == NO_DEADLINE {
+        return -1
+    }
+    process_nap(Int.max as UInt64, deadline) as Int
+}
+
+// How long a call that reads may go on: until `deadline`, and then for as many
+// reads as take what a full pipe holds, so that what had come by then is found.
+struct ReadTime {
+    deadline: UInt64
+    late: Int
+}
+
+extension ReadTime {
+    // Counts a read that found something, and answers whether it was the last.
+    func spent(&var self) -> Bool {
+        if process_passed(self.deadline) {
+            self.late = self.late + 1
         }
-        let n = __saw_rt_fs_read(fd, collected.spare(), DRAIN_CHUNK)
-        if n == 0 {
-            return collected
-        }
-        if n > 0 {
-            collected.grow(n)
-            // A pipe that always has bytes must not keep the task's siblings
-            // from running.
-            if __saw_rt_op_budget_tick() != 0 {
-                yield_now()
-            }
-        } else {
-            match system_error_kind(0 - n) {
-                case WouldBlock -> {
-                    match io_wait(fd, READ_INTEREST, NO_DEADLINE) {
-                        case Cancelled -> {
-                            return SystemError.raised("output", SystemErrorKind.Interrupted, program)
-                        },
-                        case _ -> {
-                            __saw_rt_op_budget_reset()
-                        }
-                    }
-                },
-                case Interrupted -> {},
-                case _ -> {
-                    return SystemError.of("read", 0 - n, program)
-                }
-            }
+        self.late > LATE_READS
+    }
+}
+
+// A call's `limit`, in bytes, with none as the most an `Int` holds.
+func process_limit(operation: String, limit: Int?) -> Int {
+    let most = limit ?? Int.max
+    if most < 0 {
+        panic("{}: the limit {} is negative", operation, most)
+    }
+    most
+}
+
+func process_reader(fd: Int, program: String) -> PipeReader? {
+    if fd < 0 {
+        return None
+    }
+    PipeReader(pipe: ProcessDescriptor(fd: fd), held: Data(), ended: false, program: program)
+}
+
+// What `reader` holds as text, empty for no reader, or None when it is not UTF-8.
+func held_text(reader: &PipeReader?) -> String? {
+    if let r = reader {
+        return match r.held.to_string() {
+            case Ok(text) -> text,
+            case Err(_) -> None
         }
     }
-    SystemError.raised("output", SystemErrorKind.Interrupted, program)
+    ""
+}
+
+func process_writer(fd: Int, program: String) -> PipeWriter? {
+    if fd < 0 {
+        return None
+    }
+    PipeWriter(pipe: ProcessDescriptor(fd: fd), program: program)
 }
 
 // Whether an answer about a child says it is still running: `-WouldBlock`.
@@ -882,11 +1301,330 @@ func process_holds_nul(text: String) -> Bool {
 
 extension Command: NoCopy {}
 
+/// The reading end of a pipe from a child, `Child.stdout` or `Child.stderr`.
+///
+/// It cannot be copied, and dropping it closes it: the child's next write then
+/// raises `SIGPIPE` in the child, as when a shell pipeline's reader goes. A task
+/// parks while a read waits, and a cancel, which ends the wait with an error of
+/// kind `Interrupted`, takes nothing: what the child printed is there for the
+/// next read. In a `Thread.spawn` body or a `blocking` function a read blocks the
+/// thread instead. Every error names the program.
+///
+/// To read one stream while something else happens to the child, take the reader
+/// out of its `Child` and give it to a task: `child.stdout.take()!`.
+public struct PipeReader {
+    private pipe: ProcessDescriptor
+    // What was read and not handed out yet.
+    private held: Data
+    // Whether a read found the end.
+    private ended: Bool
+    private program: String
+}
+
+extension PipeReader: NoCopy {}
+
+extension PipeReader {
+    /// Returns the next bytes the child printed, waiting until some arrive.
+    ///
+    /// They come as the child wrote them or in other pieces, a few kilobytes at a
+    /// time. Empty means the end: every process that could write to the pipe has
+    /// closed it or ended, and each later read says so again.
+    public func read(&var self) unsafe -> Result<Data, SystemError> {
+        let _ = try self.arrived(NO_DEADLINE)
+        self.take_held()
+    }
+
+    /// Returns the next bytes the child printed, waiting at most `timeout`.
+    ///
+    /// Bytes, the end of the output (an empty `Value`) and `TimedOut` are three
+    /// answers. A timeout of zero asks without waiting.
+    public func read(&var self, timeout: Duration) unsafe -> Result<Timed<Data>, SystemError> {
+        if not try self.arrived(process_deadline(timeout)) {
+            return Timed<Data>.TimedOut
+        }
+        Timed<Data>.Value(value: self.take_held())
+    }
+
+    /// Returns everything the child printed up to and including `text`, waiting at
+    /// most `timeout` for all of it.
+    ///
+    /// What follows `text` is there for the next read. An empty `text` is found at
+    /// once, before any byte. When `text` does not come, the bytes that did come
+    /// stay too, and the next read has them, whichever of these ended the wait:
+    ///
+    /// - `TimedOut`: the time ran out.
+    /// - `Err(SystemError)` of kind `UnexpectedEnd`: the output ended.
+    /// - `Err(SystemError)` of kind `LimitReached`: the first `limit` bytes do not
+    ///   hold all of `text`. A child that prints without end would otherwise fill
+    ///   the memory until the time runs out. The child runs on, so the caller
+    ///   decides what becomes of it.
+    ///
+    /// A text whose last byte is the last one `limit` allows is found. The limit
+    /// counts from the first byte not handed out yet, so what an earlier call left
+    /// counts too. When that alone holds `text`, or `limit` bytes without it, the
+    /// call answers and reads nothing: to go on after `LimitReached`, first take the
+    /// bytes with `read()`, or the same call gives the same answer.
+    ///
+    /// After `TimedOut` or `LimitReached` nobody reads the pipe any more. The child
+    /// runs on until the pipe is full, and then it stops in its next write, and a
+    /// `wait` for it never returns. Read on, or `kill` it.
+    ///
+    /// ```saw
+    /// import std.process.{Command}
+    ///
+    /// func main() {
+    ///     var command = Command(program: "sh")
+    ///     try! command.args(["-c", "printf 'name? '; read name; echo \"hello $name\""])
+    ///     command.pipe_stdin()
+    ///     command.pipe_stdout()
+    ///     command.kill_on_drop()
+    ///     var child = try! command.spawn()
+    ///     match try! child.stdout!.read_until("? ", timeout: Duration.secs(60), limit: 1 << 20) {
+    ///         case Value(_) -> try! child.stdin!.write("Ada\n"),
+    ///         case TimedOut -> print("it never asked")
+    ///     }
+    ///     print((try! child.output()).stdout, terminator: "")     // prints: hello Ada
+    /// }
+    /// ```
+    ///
+    /// Panics if `limit` is negative.
+    public func read_until(&var self, text: String, timeout: Duration, limit: Int? = None) unsafe -> Result<Timed<Data>, SystemError> {
+        let most = process_limit("PipeReader.read_until", limit)
+        var time = ReadTime(deadline: process_deadline(timeout), late: 0)
+        var from = 0
+        var late = false
+        while {
+            if process_stopped() {
+                return SystemError.raised("read", SystemErrorKind.Interrupted, self.program)
+            }
+            let within = self.held.count().min(most)
+            if let end = self.end_of(text, from, within) {
+                let all = self.held
+                self.held = all.slice(end, all.count()) ?? Data()
+                return Timed<Data>.Value(value: all.slice(0, end) ?? Data())
+            }
+            // Neither a byte past the limit nor any byte for a text longer than it
+            // could help, so none is waited for.
+            if within == most || text.len() > most {
+                return SystemError.raised("read", SystemErrorKind.LimitReached, self.program)
+            }
+            if self.ended {
+                return SystemError.raised("read", SystemErrorKind.UnexpectedEnd, self.program)
+            }
+            // `text` may lie across two reads, so all but its last byte is looked
+            // at again.
+            from = (within - text.len() + 1).max(0)
+            if late || not try self.filled(DRAIN_CHUNK.min(most - within), time.deadline) {
+                return Timed<Data>.TimedOut
+            }
+            late = time.spent()
+        }
+    }
+
+    // Where `text` ends in the first `within` bytes held, looked for from `from`.
+    func end_of(&self, text: String, from: Int, within: Int) unsafe -> Int? {
+        let bytes = self.held.byte_ptr()
+        let size = text.len()
+        var at = from
+        while at + size <= within {
+            var same = 0
+            while same < size && UInt8.from(truncating: bytes[at + same]) == text.byte_at(same) {
+                same = same + 1
+            }
+            if same == size {
+                return at + size
+            }
+            at = at + 1
+        }
+        None
+    }
+
+    // Waits until something is held or the end is known: false when `deadline`
+    // passed first.
+    func arrived(&var self, deadline: UInt64) unsafe -> Result<Bool, SystemError> {
+        if not self.held.is_empty() && not process_stopped() {
+            return true
+        }
+        self.filled(DRAIN_CHUNK, deadline)
+    }
+
+    // Waits for one more read of up to `most` bytes, or the end: false when
+    // `deadline` passed first. The bytes go into `held` at once, so no wait that a
+    // cancel or a deadline ends ever has any. The pipe is looked at once more after
+    // the deadline is seen, so what came before it is always found.
+    func filled(&var self, most: Int, deadline: UInt64) unsafe -> Result<Bool, SystemError> {
+        var last = false
+        while {
+            if process_stopped() {
+                return SystemError.raised("read", SystemErrorKind.Interrupted, self.program)
+            }
+            if try self.fill(most) {
+                process_cede()
+                return true
+            }
+            if last {
+                return false
+            }
+            last = process_passed(deadline)
+            if not last {
+                process_await(self.pipe.fd, READ_INTEREST, deadline)
+            }
+        }
+    }
+
+    // One read(2) of up to `most` bytes behind what is held: false when nothing is
+    // there yet, true for bytes or the end.
+    func fill(&var self, most: Int) unsafe -> Result<Bool, SystemError> {
+        if self.ended {
+            return true
+        }
+        if self.held.reserve(most).is_err() {
+            return SystemError.raised("read", SystemErrorKind.ResourcesExhausted, self.program)
+        }
+        while {
+            let n = __saw_rt_fs_read(self.pipe.fd, self.held.spare(), most)
+            if n >= 0 {
+                self.held.grow(n)
+                self.ended = n == 0
+                return true
+            }
+            match system_error_kind(0 - n) {
+                case WouldBlock -> {
+                    return false
+                },
+                case Interrupted -> {},
+                case _ -> {
+                    return SystemError.of("read", 0 - n, self.program)
+                }
+            }
+        }
+    }
+
+    func take_held(&var self) -> Data {
+        let all = self.held
+        self.held = Data()
+        all
+    }
+}
+
+/// The writing end of a pipe to a child, `Child.stdin`.
+///
+/// It cannot be copied. The child waits for more input for as long as it is open,
+/// and reads the end of its input once it is closed or dropped.
+///
+/// A write to a child that has ended, or that has closed its standard input, is an
+/// error of kind `BrokenPipe` and never the signal `SIGPIPE`, whatever this
+/// process does with that signal. A task parks while the pipe is full, and in a
+/// `Thread.spawn` body or a `blocking` function a write blocks the thread instead.
+/// Every error names the program.
+///
+/// A write that succeeds has reached the pipe, not the child, which may end before
+/// it reads. While another thread is starting a child, a write to one that has
+/// ended may succeed too, since the new one holds a copy of the pipe for a moment.
+///
+/// A child that prints while it reads may stop reading until somebody takes its
+/// output, so a program that writes much to one reads from it at the same time, in
+/// another task, or lets `Command.output(input:)` do both.
+public struct PipeWriter {
+    // Closed once below zero.
+    private pipe: ProcessDescriptor
+    private program: String
+}
+
+extension PipeWriter: NoCopy {}
+
+extension PipeWriter {
+    /// Writes every byte of `bytes`, waiting while the pipe is full.
+    ///
+    /// Returns `Err(SystemError)` of kind `BrokenPipe` when nobody can read them
+    /// any more, `InvalidDescriptor` after `close()`, and `Interrupted` when the
+    /// task is cancelled. Bytes that went out before the error stay sent, and how
+    /// many is not told.
+    public func write(&var self, bytes: Data) unsafe -> Result<Void, SystemError> {
+        let _ = try self.written(bytes, NO_DEADLINE)
+        return
+    }
+
+    /// Writes the UTF-8 bytes of `text`, as `write(bytes)` does.
+    public func write(&var self, text: String) unsafe -> Result<Void, SystemError> {
+        match text.to_data() {
+            case Ok(bytes) -> self.write(bytes),
+            case Err(_) -> SystemError.raised("write", SystemErrorKind.ResourcesExhausted, self.program)
+        }
+    }
+
+    /// Writes `bytes` for at most `timeout`, and returns how many went out: fewer
+    /// than all when the time ran out first.
+    ///
+    /// With a timeout of zero it writes what the pipe has room for. In every other
+    /// way it is `write(bytes)`.
+    public func write(&var self, bytes: Data, timeout: Duration) unsafe -> Result<Int, SystemError> {
+        self.written(bytes, process_deadline(timeout))
+    }
+
+    /// Closes the pipe, so the child reads the end of its input once it has read
+    /// what was written. Closing it again does nothing.
+    public func close(&var self) {
+        self.pipe = ProcessDescriptor(fd: NO_DESCRIPTOR)
+    }
+
+    // THE WRITE: how many of `bytes` went out, fewer than all only at `deadline`.
+    func written(&var self, bytes: Data, deadline: UInt64) unsafe -> Result<Int, SystemError> {
+        if self.pipe.fd < 0 {
+            return SystemError.raised("write", SystemErrorKind.InvalidDescriptor, self.program)
+        }
+        var done = 0
+        var last = false
+        while done < bytes.count() {
+            if process_stopped() {
+                return SystemError.raised("write", SystemErrorKind.Interrupted, self.program)
+            }
+            let n = try self.put(&bytes, done)
+            done = done + n
+            // Looked at after a write that took some too, since a child that keeps
+            // up would otherwise keep the call going past its time. A full pipe is
+            // tried once more after that, for room that came before it.
+            if process_passed(deadline) {
+                if n > 0 || last {
+                    break
+                }
+                last = true
+            } else if n > 0 {
+                process_cede()
+            } else {
+                process_await(self.pipe.fd, WRITE_INTEREST, deadline)
+            }
+        }
+        done
+    }
+
+    // One write of `bytes` from `from` on, which are some: how many the pipe took,
+    // zero while it is full.
+    func put(&var self, bytes: &Data, from: Int) unsafe -> Result<Int, SystemError> {
+        while {
+            let n = __saw_rt_pipe_write(self.pipe.fd, bytes.byte_ptr() + from, bytes.count() - from)
+            if n > 0 {
+                return n
+            }
+            match system_error_kind(0 - n) {
+                case WouldBlock -> {
+                    return 0
+                },
+                case Interrupted -> {},
+                case _ -> {
+                    return SystemError.of("write", 0 - n, self.program)
+                }
+            }
+        }
+    }
+}
+
 /// A child process `Command.spawn` started.
 ///
 /// It cannot be copied. Its waits and signals take `&self`, so tasks and threads
 /// share one child through an `Arc<Child>`: one follows it while another stops
-/// it.
+/// it. Its pipes and `output` need the `Child` itself, so take a pipe out of it
+/// before you share it.
 ///
 /// The child's process id is its own until the `Child` is dropped, which is what
 /// reaps the child. So a signal reaches this child or nobody, whatever other
@@ -895,10 +1633,18 @@ extension Command: NoCopy {}
 /// each once it has waited for it.
 ///
 /// Every child's end is asked for. Dropping one panics, naming the program,
-/// unless a `wait` or a `kill` has finished or been cancelled; a timed wait that
-/// ran out does not count. For a child that is meant to outlive its `Child`, call
-/// `detach`, and for one that must not, `Command.kill_on_drop`.
+/// unless a `wait`, a `kill` or an `output` has finished, failed or been
+/// cancelled; one that ran out of time or reached its limit does not count. For a child that is
+/// meant to outlive its `Child`, call `detach`, and for one that must not,
+/// `Command.kill_on_drop`. The drop closes the pipes that are still in the
+/// `Child`.
 public struct Child {
+    /// The pipe to its standard input, when the command said `pipe_stdin()`.
+    stdin: PipeWriter?
+    /// The pipe from its standard output, when the command said `pipe_stdout()`.
+    stdout: PipeReader?
+    /// The pipe from its standard error, when the command said `pipe_stderr()`.
+    stderr: PipeReader?
     private pid: Int
     private program: String
     // `SETTLED` once a wait has finished or been cancelled, so the drop asks for
@@ -983,6 +1729,10 @@ extension Child {
     /// it waits gets `Interrupted`, with the signal sent. Returns the failure
     /// `signal` returns when the system refuses, and then nothing is waited for.
     /// Processes the child started are not killed.
+    ///
+    /// What the child printed before it ended is still in its pipes, and a read
+    /// that waits for one gets that and then the end. Should a process the child
+    /// started hold the pipe, the end does not come until that one closes it.
     public func kill(&self) unsafe -> Result<ExitStatus, SystemError> {
         try self.send("kill", KILL_SIGNAL)
         self.settled_by(process_awaited(self.pid), "kill")
@@ -993,8 +1743,244 @@ extension Child {
         self.settled_by(process_awaited(self.pid), "kill")
     }
 
+    /// Reads the rest of the child's piped output, waits until the child ends, and
+    /// returns both, as text.
+    ///
+    /// It returns what earlier reads left and all that follows, of each stream
+    /// whose pipe is still in this `Child`; the text of any other is empty. Both
+    /// pipes are read at once. Standard input is left as it is: close it first,
+    /// with `child.stdin!.close()`, for a child that reads to its end. It waits
+    /// for every process that holds the pipes, as `Command.output` does.
+    ///
+    /// When the output is longer than `limit` bytes, both streams together and
+    /// what earlier calls left included, it is `Err(SystemError)` of kind
+    /// `LimitReached`. What was read stays, for the next read of `stdout` and
+    /// `stderr` or another `output`, and counts against its limit again. The child
+    /// runs on until a pipe is full, and then it stops in its next write, since
+    /// nobody reads: read on, or `kill` it, before you wait for it.
+    ///
+    /// Its other failures are those of `Command.output`, and no bytes are lost with
+    /// one: output that is not UTF-8 is there for `output_bytes()`, and a cancelled
+    /// task's is there for whoever asks next. Panics if `limit` is negative.
+    public func output(&var self, limit: Int? = None) unsafe -> Result<CommandOutput, SystemError> {
+        self.decoded(try self.gathered(None, NO_DEADLINE, process_limit("Child.output", limit)))
+    }
+
+    /// Reads and waits as `output()` does, but for at most `timeout`.
+    ///
+    /// After `TimedOut` nothing the child printed is lost: the next read or
+    /// `output` has what came. The child still runs, until a pipe that nobody reads
+    /// is full, so read on or `kill` it before you wait for it. Kill it and ask
+    /// again for all it printed before it hung:
+    ///
+    /// ```saw
+    /// import std.process.{Command}
+    ///
+    /// func main() {
+    ///     var command = Command(program: "sh")
+    ///     try! command.args(["-c", "echo started; exec sleep 60"])
+    ///     command.pipe_stdout()
+    ///     command.kill_on_drop()
+    ///     var child = try! command.spawn()
+    ///     let _ = try! child.stdout!.read()
+    ///     match try! child.output(timeout: Duration.ms(50)) {
+    ///         case Value(all) -> print(all.status),
+    ///         case TimedOut -> print("hung: {try! child.kill()}")
+    ///     }
+    ///     // prints: hung: ended by signal 9 (SIGKILL)
+    /// }
+    /// ```
+    public func output(&var self, timeout: Duration, limit: Int? = None) unsafe -> Result<Timed<CommandOutput>, SystemError> {
+        let most = process_limit("Child.output", limit)
+        guard let status = try self.gathered(None, process_deadline(timeout), most) else {
+            return Timed<CommandOutput>.TimedOut
+        }
+        Timed<CommandOutput>.Value(value: try self.decoded(status))
+    }
+
+    /// Reads and waits as `output()` does, and returns the bytes as the child wrote
+    /// them.
+    public func output_bytes(&var self, limit: Int? = None) unsafe -> Result<CommandByteOutput, SystemError> {
+        self.taken(try self.gathered(None, NO_DEADLINE, process_limit("Child.output_bytes", limit)))
+    }
+
+    /// Reads and waits as `output(timeout:)` does, and returns the bytes as the
+    /// child wrote them.
+    public func output_bytes(&var self, timeout: Duration, limit: Int? = None) unsafe -> Result<Timed<CommandByteOutput>, SystemError> {
+        let most = process_limit("Child.output_bytes", limit)
+        guard let status = try self.gathered(None, process_deadline(timeout), most) else {
+            return Timed<CommandByteOutput>.TimedOut
+        }
+        Timed<CommandByteOutput>.Value(value: self.taken(status))
+    }
+
+    // THE OUTPUT: reads both pipes to their ends, waits for the child's own, and
+    // answers how it ended, or None when `deadline` passed first. With an `input`,
+    // feeds it to standard input meanwhile and then closes that. What is read stays
+    // in the readers, so a cancel, a deadline and a limit lose nothing.
+    // ENTRY POINTS:
+    //     Child.output
+    //     Child.output_bytes
+    //     Command.output
+    //     Command.output_bytes
+    func gathered(&var self, input: Data?, deadline: UInt64, most: Int) unsafe -> Result<ExitStatus?, SystemError> {
+        let ended = try self.serve(input, deadline, most) catch {
+            // A limit is no end, as a deadline is none: the child is still to be
+            // asked after.
+            if error.kind() != SystemErrorKind.LimitReached {
+                self.settled.store(SETTLED)
+            }
+            return error
+        }
+        if not ended {
+            return None
+        }
+        let answer = process_awaited_until(self.pid, deadline)
+        if process_running(answer) && not process_stopped() {
+            return None
+        }
+        try self.settled_by(answer, "output")
+    }
+
+    // Serves the pipes until the outputs have ended: true then, and false when
+    // `deadline` passed first. Each turn moves what it can of each of the three,
+    // and waits for any of them only when none moved: a child that waits for one
+    // of its pipes would otherwise never serve the one this waits for.
+    func serve(&var self, input: Data?, deadline: UInt64, most: Int) unsafe -> Result<Bool, SystemError> {
+        let bytes = input ?? Data()
+        var fed = 0
+        var feeding = input.is_some()
+        var time = ReadTime(deadline: deadline, late: 0)
+        var last = false
+        // What earlier reads left may be too much by itself.
+        try self.check_limit(most)
+        while {
+            if process_stopped() {
+                return SystemError.raised("output", SystemErrorKind.Interrupted, self.program)
+            }
+            var waits: [Int; 2 * STANDARD_STREAMS] = [0; 2 * STANDARD_STREAMS]
+            var count = 0
+            var moved = false
+            if feeding {
+                let n = try self.fed(&bytes, fed)
+                fed = fed + n
+                moved = n > 0
+                feeding = self.stdin!.pipe.fd >= 0
+                if feeding {
+                    waits[0] = self.stdin!.pipe.fd
+                    waits[1] = WRITE_INTEREST
+                    count = 1
+                }
+            }
+            if self.stdout.is_some() && not self.stdout!.ended {
+                moved = try self.stdout!.fill(self.room(most)) || moved
+                try self.check_limit(most)
+                waits[2 * count] = self.stdout!.pipe.fd
+                waits[2 * count + 1] = READ_INTEREST
+                count = count + 1
+            }
+            if self.stderr.is_some() && not self.stderr!.ended {
+                moved = try self.stderr!.fill(self.room(most)) || moved
+                try self.check_limit(most)
+                waits[2 * count] = self.stderr!.pipe.fd
+                waits[2 * count + 1] = READ_INTEREST
+                count = count + 1
+            }
+            if count == 0 {
+                return true
+            }
+            if moved {
+                process_cede()
+                if time.spent() {
+                    return false
+                }
+            } else if last {
+                return false
+            } else {
+                // The pipes are looked at once more after the deadline is seen, so
+                // what came before it is always found.
+                last = process_passed(deadline)
+                if not last {
+                    process_await_any(waits, count, deadline)
+                }
+            }
+        }
+    }
+
+    // Writes what standard input takes of `bytes` from `from` on, and closes it
+    // once that is all, or once nobody reads it any more: how many it took.
+    func fed(&var self, bytes: &Data, from: Int) unsafe -> Result<Int, SystemError> {
+        var n = 0
+        if from < bytes.count() {
+            match self.stdin!.put(&bytes, from) {
+                case Ok(took) -> {
+                    n = took
+                },
+                case Err(e) if e.kind() == SystemErrorKind.BrokenPipe -> self.stdin!.close(),
+                case Err(e) -> {
+                    return e
+                }
+            }
+        }
+        if from + n == bytes.count() {
+            self.stdin!.close()
+        }
+        n
+    }
+
+    // How many bytes the readers hold.
+    func held(&self) -> Int {
+        var all = 0
+        if let reader = self.stdout {
+            all = reader.held.count()
+        }
+        if let reader = self.stderr {
+            all = all + reader.held.count()
+        }
+        all
+    }
+
+    // How many bytes the next read may take: one more than `most` allows at the
+    // end, which says that there is more.
+    func room(&self, most: Int) -> Int {
+        let left = most - self.held()
+        if left < DRAIN_CHUNK { left + 1 } else { DRAIN_CHUNK }
+    }
+
+    func check_limit(&self, most: Int) -> Result<Void, SystemError> {
+        if self.held() > most {
+            return SystemError.raised("output", SystemErrorKind.LimitReached, self.program)
+        }
+        return
+    }
+
+    // What the readers hold, with `status`, which is known.
+    func taken(&var self, status: ExitStatus?) -> CommandByteOutput {
+        let ended = status!
+        let stdout = if self.stdout.is_some() { self.stdout!.take_held() } else { Data() }
+        let stderr = if self.stderr.is_some() { self.stderr!.take_held() } else { Data() }
+        CommandByteOutput(stdout: stdout, stderr: stderr, exit_code: ended.shell_code(), status: ended)
+    }
+
+    // The same as text, or `InvalidUtf8` with the bytes left where they are.
+    func decoded(&var self, status: ExitStatus?) -> Result<CommandOutput, SystemError> {
+        let ended = status!
+        guard let stdout = held_text(&self.stdout) else {
+            return SystemError.raised("output", SystemErrorKind.InvalidUtf8, self.program)
+        }
+        guard let stderr = held_text(&self.stderr) else {
+            return SystemError.raised("output", SystemErrorKind.InvalidUtf8, self.program)
+        }
+        let _ = self.taken(ended)
+        CommandOutput(stdout: stdout, stderr: stderr, exit_code: ended.shell_code(), status: ended)
+    }
+
     /// Consumes the `Child` and lets the child run on with nobody waiting for
     /// it, even one started with `kill_on_drop`.
+    ///
+    /// The pipes still in the `Child` close, so the child's next write to one ends
+    /// it with `SIGPIPE` unless it says otherwise. Take a pipe out first to keep it
+    /// open.
     ///
     /// The child is still reaped, by a later spawn once it has ended, or by the
     /// system when this process ends first. Its process id may be another

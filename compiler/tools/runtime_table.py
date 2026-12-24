@@ -106,8 +106,14 @@ RUNTIME_SEAMS = frozenset({
     "__saw_rt_proc_reap",
     "__saw_rt_proc_signal",
     "__saw_rt_pipe_open",
+    "__saw_rt_pipe_write",
+    "__saw_rt_set_blocking",
     # What a child wait parks on, so that no thread sits in it.
     "__saw_rt_proc_exit_fd",
+    # What serving several pipes at once parks on, and a thread's wait for one
+    # descriptor.
+    "__saw_rt_descriptors_ready_fd",
+    "__saw_rt_descriptor_wait",
     # The cooperative scheduler's fairness budget and executor word.
     "__saw_rt_op_budget_tick",
     "__saw_rt_op_budget_reset",

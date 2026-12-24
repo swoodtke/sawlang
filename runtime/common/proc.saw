@@ -45,6 +45,9 @@ extern "C" {
     // its raw code stamped (shim.c).
     func __saw_classify_code(code: Int) safe -> Int
     func __saw_rt_set_nonblocking(fd: Int) -> Int
+    // Keeps a pipe's write end from raising SIGPIPE, on a host that can say so
+    // for one descriptor (shim.c): 0 or a negated tag.
+    func __saw_pipe_raises_no_signal(fd: Int) safe -> Int
     // The launch's C half (shim.c). `__saw_launch` starts one candidate, its
     // pid or a negated error number, and `__saw_launch_next` says what that
     // number means to the PATH search. `__saw_directory_open` answers a
@@ -753,7 +756,8 @@ func moved_above_streams(fd: Int) unsafe -> Int {
 // A pipe between this process and a child it is about to start. `ends_out`
 // gets the read end, then the write end; `ours`, 0 or 1, says which of them
 // this process keeps, and that one is made non-blocking, so a task parks on
-// it. 0, or -tag with nothing left open.
+// it, and ready for `__saw_rt_pipe_write` when it is the write end. 0, or -tag
+// with nothing left open.
 @export("__saw_rt_pipe_open")
 func rt_pipe_open(ends_out: UnsafePointer<Int>, ours: Int) unsafe -> Int {
     if ours != 0 && ours != 1 {
@@ -765,7 +769,10 @@ func rt_pipe_open(ends_out: UnsafePointer<Int>, ours: Int) unsafe -> Int {
         return made
     }
     let kept = if ours == 0 { fds.r } else { fds.w }
-    let set = __saw_rt_set_nonblocking(kept as Int)
+    var set = __saw_rt_set_nonblocking(kept as Int)
+    if set == 0 && ours == 1 {
+        set = __saw_pipe_raises_no_signal(kept as Int)
+    }
     if set < 0 {
         let _ = close(fds.r)
         let _ = close(fds.w)

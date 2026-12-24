@@ -709,7 +709,11 @@ modules do.
   returns an `ExitStatus`, which tells an exit code from a signal. `spawn()`
   returns a `Child`, which tasks and threads can share: wait for it, with a
   timeout or without, `signal` it, `kill` it or `detach` it. A signal reaches
-  that child or nobody. `Process.exit(code:)` ends the program.
+  that child or nobody. `output(input:)` feeds a child and reads what it prints
+  at the same time, and `pipe_stdin()` and `pipe_stdout()` give you the pipes, to
+  talk to one that runs: each read takes a timeout, which loses no byte.
+  `redirect_stdin` gives one child's output to the next, as `|` does.
+  `Process.exit(code:)` ends the program.
 - **std.time**: `Instant` and `unix_timestamp`.
 - **std.json**, **std.cbor**, **std.serialize**: `JsonValue` with `parse` and
   `to_json_string`, deterministic CBOR (RFC 8949), and the `Serialize` /

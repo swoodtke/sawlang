@@ -9,7 +9,7 @@ Files, directories, environment, processes, sockets, signals, `std.console` and
 | Module | Names |
 |---|---|
 | `std.file`, `std.directory`, `std.path` | `File`, `FileMetadata`, `FileKind`, `Directory`, `Path` |
-| `std.env`, `std.process` | `Env`, `Command`, `Child`, `ExitStatus`, `Process` |
+| `std.env`, `std.process` | `Env`, `Command`, `Child`, `PipeReader`, `PipeWriter`, `ExitStatus`, `Process` |
 | `std.console` | `read_line`, `read_all` |
 | `std.systemerror` | `SystemError`, `SystemErrorKind`: what the modules above fail with |
 | `std.net` | `TcpListener`, `TcpStream`, `IoError`, `IoErrorKind` |
@@ -119,7 +119,7 @@ import std.process.{Command}
 
 func main() {
     var list = Command(program: "echo")
-    try! list.arg("a b; $HOME")               // one argument, sent as it is
+    try! list.arg("a b; $HOME")               // one argument, sent as it is; `args([…])` adds several
     let output = try! list.output()
     print(output.stdout.trim())               // prints: a b; $HOME
     print(output.success())                   // prints: true
@@ -131,7 +131,10 @@ func main() {
   shell gives, 128 plus the signal. It parks a task, so the child may depend on
   what a sibling does, and blocks in thread context. A `sync` function can't call
   it. `output()` captures standard output as text, and `output_bytes()` as `Data`,
-  with `status` beside them; neither works in thread context.
+  with `status` beside them; `pipe_stderr()` first captures standard error in
+  `stderr` too. `output(input: data)` feeds the child meanwhile. Each parks or blocks
+  as `wait` does, until everyone who holds the pipe has closed it, a daemon the
+  child left behind included.
 - `spawn()` returns a `Child`, to wait for and to stop:
 
 ```saw
@@ -164,6 +167,47 @@ func main() {
   one kept after its wait stays a zombie: drop each.
 - Cancelling a task ends its wait with an error of kind `Interrupted`. The child
   runs on, and can be waited for again.
+- To talk to a child that runs, pipe its streams:
+
+```saw
+import std.process.{Command}
+import std.systemerror.{SystemError, SystemErrorKind}
+
+func main() -> Result<Void, SystemError> {
+    var command = Command(program: "sh")
+    try! command.args(["-c", "printf 'name? '; read name; echo \"hello $name\""])
+    command.pipe_stdin()
+    command.pipe_stdout()
+    command.kill_on_drop()
+    var child = try command.spawn()                     // `var`: a pipe is used through it
+    match child.stdout!.read_until("? ", timeout: Duration.secs(60), limit: 4096) {
+        case Ok(Value(asked)) -> print((try! asked.to_string()).trim()),
+        case Ok(TimedOut) -> print("it hangs"),
+        case Err(e) if e.kind() == SystemErrorKind.UnexpectedEnd -> print("it ended"),
+        case Err(e) if e.kind() == SystemErrorKind.LimitReached -> print("it prints too much"),
+        case Err(e) -> { return e }
+    }
+    try child.stdin!.write("Ada\n")
+    print((try child.output()).stdout.trim())
+    // prints: name?
+    // prints: hello Ada
+    return
+}
+```
+
+- `read()` and `read(timeout:)` return what has come, and empty bytes at the end.
+  Whatever cuts a read short, a cancel, a timeout or a limit, the bytes stay for the
+  next one. They count against its `limit:` again, so after `LimitReached` take them
+  with `read()`, or the same call fails the same way. `Child.output` takes `timeout:`
+  and `limit:` too; `Command.output` has neither.
+- After a timeout or a limit, read on or `kill()`. A child nobody reads from stops
+  once its pipe is full, and `wait()` then never returns.
+- A write to a child that has gone is an `Err` of kind `BrokenPipe`, never a signal.
+  `stdin!.close()` ends its input, and a child that reads to the end waits for that.
+  A child that prints more than a pipe holds waits for a reader, so read before you
+  `wait()`, or move `child.stdout.take()!` to a task.
+- `next.redirect_stdin(from: child.stdout.take()!)` is `|`. `discard_stdin()`,
+  `discard_stdout()` and `discard_stderr()` are `/dev/null`.
 - `env(name, value)` sets a variable for the child only. `merge_stderr()` sends
   its errors where its output goes. A program that can't start is an `Err`, not
   code 127.

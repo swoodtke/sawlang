@@ -2011,11 +2011,7 @@ extension Builder {
         }
         let _ = File.remove(Path(s: link_depfile))
         var ld = Command(program: linker)
-        var n = 0
-        while n < ld_args.len() {
-            try! ld.arg(ld_args.get(n) ?? "")
-            n = n + 1
-        }
+        try! ld.args(move ld_args)
         try! ld.arg("--dependency-file={link_depfile}")
         try self.run_tool(&ld, "ld.lld")
 
@@ -2283,13 +2279,7 @@ extension Builder {
         print("     Running `{binary_name}`")
 
         var cmd = Command(program: binary_name)
-        var i = 0
-        while i < args.len() {
-            if let arg = args.get(i) {
-                try! cmd.arg(arg)
-            }
-            i = i + 1
-        }
+        try! cmd.args(move args)
         match cmd.wait() {
             case Ok(status) -> status.shell_code() as Int,
             case Err(e) -> BuildError(msg: "could not launch `{binary_name}`: {e}")

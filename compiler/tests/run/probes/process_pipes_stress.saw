@@ -1,0 +1,349 @@
+// probe: stated
+// about: children that echo their input, written to, read from, closed, killed, cancelled and dropped at random by tasks on one thread, by a pool of four and by threads: every byte comes back once and in order, none is lost at a cancel, a timeout, a limit or a kill, no descriptor stays open and every child is reaped once, conformance rows K335 to K338 (SL-1093)
+// speeds: -O0 -O2
+// c helper: process_reaps_counted.c
+// prints: tasks on one thread: bytes out of place 0, counts that do not hold 0, wrong answers 0
+// prints: tasks on four threads: bytes out of place 0, counts that do not hold 0, wrong answers 0
+// prints: threads: bytes out of place 0, counts that do not hold 0, wrong answers 0
+// prints: seen: true true true true true true true
+// prints: every child reaped once: true
+// prints: descriptors left open: 0
+// prints: signals sent to a process that was not a child: 0
+// The byte at each place of a child's input follows from its round and its place,
+// so a byte lost, doubled or moved shows at once. They are made once and compared
+// by the C library, or a build with no optimization would spend its time on them
+// and not on the pipes. A writer knows how much went
+// out, but for the one write a cancel or a broken pipe cut, so what comes back is
+// between two counts, and exactly one of them when nothing was cut. The choices
+// follow a fixed seed; their order across threads does not.
+import std.data.{Data}
+import std.process.{Child, Command, PipeReader, PipeWriter}
+import std.signal.{Signal}
+import std.systemerror.{SystemError, SystemErrorKind}
+
+extern "C" {
+    func probe_reaps() safe -> Int
+    func probe_has_child() safe -> Int
+    func probe_stray_signals() safe -> Int
+    func probe_open_descriptors() safe -> Int
+    func malloc(size: Int) -> UnsafePointer<Int8>
+    func memcmp(a: UnsafePointer<Int8>, b: UnsafePointer<Int8>, count: Int) -> Int32
+}
+
+static ROUNDS: Int = 80
+static WORKERS: Int = 4
+static STEPS: Int = 24
+static LONGEST_WRITE: UInt64 = 40_000
+static LONGEST_WAIT_US: UInt64 = 300
+static LONGEST_LIMIT: UInt64 = 60_000
+// How far a round's bytes begin after those of the round before, and how many
+// there are for them all.
+static ROUND_SHIFT: Int = 977
+static PATTERN_LENGTH: Int = ROUNDS * ROUND_SHIFT + STEPS * (LONGEST_WRITE as Int)
+// A linear congruential generator over 64 bits, read from its top bits.
+static MULTIPLIER: UInt64 = 6_364_136_223_846_793_005
+static INCREMENT: UInt64 = 1_442_695_040_888_963_407
+static TOP_SHIFT: UInt64 = 33
+
+// Where the bytes are, for good.
+static PATTERN: Atomic<Int> = Atomic(0)
+static MISPLACED: Atomic<Int> = Atomic(0)
+static MISCOUNTED: Atomic<Int> = Atomic(0)
+static WRONG: Atomic<Int> = Atomic(0)
+static LAUNCHES: Atomic<Int> = Atomic(0)
+// How often each thing that may cut a call short did.
+static CANCELS: Atomic<Int> = Atomic(0)
+static TIMEOUTS: Atomic<Int> = Atomic(0)
+static LIMITS: Atomic<Int> = Atomic(0)
+static ENDS: Atomic<Int> = Atomic(0)
+static BROKEN: Atomic<Int> = Atomic(0)
+static WHOLE: Atomic<Int> = Atomic(0)
+static FOUND: Atomic<Int> = Atomic(0)
+
+struct Dice { state: UInt64 }
+
+extension Dice {
+    func roll(&var self, below: UInt64) -> UInt64 {
+        self.state = self.state &* MULTIPLIER &+ INCREMENT
+        (self.state >> TOP_SHIFT) % below
+    }
+
+    func span(&var self) -> Duration { Duration.us(self.roll(LONGEST_WAIT_US)) }
+}
+
+enum Hands { case OneThread, case Pool, case Threads }
+
+func make_pattern() unsafe {
+    let at = malloc(PATTERN_LENGTH)
+    for i in 0..PATTERN_LENGTH { at[i] = Int8.from(truncating: i * 7 + i / 251) }
+    PATTERN.store(at as Int)
+}
+
+// The bytes of a round from `start` on.
+func pattern(round: Int, start: Int) unsafe -> UnsafePointer<Int8> {
+    let all = PATTERN.load() as UnsafePointer<Int8>
+    all + (round * ROUND_SHIFT + start)
+}
+
+func run_of(round: Int, start: Int, count: Int) unsafe -> Data {
+    var bytes = Data()
+    try! bytes.append_bytes(pattern(round, start), count)
+    bytes
+}
+
+func count(what: &Atomic<Int>) { let _ = what.fetch_add(1) }
+
+// How much of a child's input went out: at least and at most.
+struct Sent { least: Int, most: Int }
+
+// Writes at random and then closes the pipe by dropping it.
+func writes(writer: PipeWriter, round: Int, seed: UInt64) -> Sent {
+    var w = move writer
+    var dice = Dice(state: seed)
+    var at = 0
+    for _ in 0..STEPS {
+        let size = dice.roll(LONGEST_WRITE) as Int
+        let bytes = run_of(round, at, size)
+        let answer = if dice.roll(2) == 0 {
+            w.write(bytes, timeout: dice.span())
+        } else {
+            match w.write(bytes) { case Ok(_) -> Result<Int, SystemError>.Ok(value: size), case Err(e) -> e }
+        }
+        match answer {
+            case Ok(n) -> { at += n },
+            case Err(e) -> {
+                noted(&e)
+                return Sent(least: at, most: at + size)
+            }
+        }
+        if dice.roll(16) == 0 { break }
+    }
+    Sent(least: at, most: at)
+}
+
+func noted(e: &SystemError) {
+    let kind = e.kind()
+    if kind == SystemErrorKind.Interrupted && cancelled() {
+        count(&CANCELS)
+    } else if kind == SystemErrorKind.BrokenPipe {
+        count(&BROKEN)
+    } else {
+        print_error("{e}")
+        count(&WRONG)
+    }
+}
+
+// What was read of one child so far.
+struct Seen { round: Int, next: Int, ended: Bool }
+
+extension Seen {
+    func take(&var self, bytes: &Data) unsafe {
+        let n = bytes.len()
+        let there = self.round * ROUND_SHIFT + self.next + n <= PATTERN_LENGTH
+        if not there || memcmp(bytes.byte_ptr(), pattern(self.round, self.next), n) != 0 {
+            count(&MISPLACED)
+        }
+        self.next += n
+    }
+
+    // Reads once: false when the call was cut by a cancel.
+    func reads(&var self, reader: &var PipeReader, dice: &var Dice) -> Bool {
+        match dice.roll(3) {
+            case 0 -> match reader.read() {
+                case Ok(bytes) -> self.read(&bytes),
+                case Err(e) -> { noted(&e); return false }
+            },
+            case 1 -> match reader.read(timeout: dice.span()) {
+                case Ok(Value(bytes)) -> self.read(&bytes),
+                case Ok(TimedOut) -> count(&TIMEOUTS),
+                case Err(e) -> { noted(&e); return false }
+            },
+            case _ -> {
+                let limit = dice.roll(LONGEST_LIMIT) as Int
+                match reader.read_until("ah", timeout: dice.span(), limit: limit) {
+                    case Ok(Value(bytes)) -> {
+                        let n = bytes.len()
+                        if n > limit || bytes[n - 2] != 97 || bytes[n - 1] != 104 { count(&WRONG) }
+                        count(&FOUND)
+                        self.take(&bytes)
+                    },
+                    case Ok(TimedOut) -> count(&TIMEOUTS),
+                    case Err(e) if e.kind() == SystemErrorKind.LimitReached -> count(&LIMITS),
+                    case Err(e) if e.kind() == SystemErrorKind.UnexpectedEnd -> count(&ENDS),
+                    case Err(e) -> { noted(&e); return false }
+                }
+            }
+        }
+        true
+    }
+
+    func read(&var self, bytes: &Data) {
+        if bytes.is_empty() { self.ended = true } else { self.take(&bytes) }
+    }
+
+    // Reads what is left.
+    func drain(&var self, reader: PipeReader) {
+        var r = move reader
+        while not self.ended { self.read(&(try! r.read())) }
+    }
+
+    func held_to(&self, sent: Sent, cut: Bool) {
+        // A child that was killed, or whose reader went, may have kept some.
+        let least = if cut { 0 } else { sent.least }
+        if self.next < least || self.next > sent.most { count(&MISCOUNTED) }
+        if not cut && sent.least == sent.most { count(&WHOLE) }
+    }
+}
+
+// Reads at random, and gives the reader back unless it dropped it.
+func reads(reader: PipeReader, round: Int, seed: UInt64) -> (Seen, PipeReader?) {
+    var r = move reader
+    var dice = Dice(state: seed)
+    var seen = Seen(round: round, next: 0, ended: false)
+    for _ in 0..STEPS {
+        if not seen.reads(&var r, &var dice) || seen.ended { break }
+        if dice.roll(100) == 0 { return (seen, None) }
+    }
+    (seen, move r)
+}
+
+// Meddles with the child from the side: whether it ended it.
+func meddles(child: Arc<Child>, seed: UInt64) -> Bool {
+    var dice = Dice(state: seed)
+    for _ in 0..STEPS {
+        match dice.roll(24) {
+            case 0 -> {
+                let _ = child.value().kill()
+                return true
+            },
+            case 1 -> {
+                try! child.value().signal(Signal.Terminate)
+                return true
+            },
+            case _ -> { let _ = child.value().wait(timeout: dice.span()) }
+        }
+    }
+    false
+}
+
+func echoing(dice: &var Dice) -> Child {
+    var c = Command(program: "cat")
+    c.pipe_stdin()
+    c.pipe_stdout()
+    c.kill_on_drop()
+    if dice.roll(2) == 0 { c.pipe_stderr() }
+    count(&LAUNCHES)
+    try! c.spawn()
+}
+
+// One child with a hand on each pipe and one at its side. The last handle on the
+// child goes here at the end, and kills it.
+func apart(hands: Hands, round: Int, dice: &var Dice) {
+    var child = echoing(&var dice)
+    let writer = child.stdin.take()!
+    let reader = child.stdout.take()!
+    let shared = try! Arc(value: move child)
+    let one = dice.roll(UInt64.max)
+    let two = dice.roll(UInt64.max)
+    let three = dice.roll(UInt64.max)
+    if hands == Hands.Threads {
+        var write = try! Thread.spawn { [move writer, round, one] in writes(move writer, round, one) }
+        var read = try! Thread.spawn { [move reader, round, two] in reads(move reader, round, two) }
+        var meddle = try! Thread.spawn { [shared, three] in meddles(shared, three) }
+        var (seen, back) = read.join()
+        let dropped = back.is_none()
+        if let r = move back { seen.drain(move r) }
+        let sent = write.join()
+        seen.held_to(sent, meddle.join() || dropped)
+        return
+    }
+    let group = if hands == Hands.Pool { try! TaskGroup(threads: WORKERS) } else { TaskGroup() }
+    let write = group.spawn(writes(move writer, round, one))
+    let read = group.spawn(reads(move reader, round, two))
+    let meddle = group.spawn(meddles(shared, three))
+    if dice.roll(3) == 0 { sleep(dice.span()); read.cancel() }
+    if dice.roll(3) == 0 { sleep(dice.span()); write.cancel() }
+    var (seen, back) = read.join()
+    let dropped = back.is_none()
+    if let r = move back { seen.drain(move r) }
+    let sent = write.join()
+    seen.held_to(sent, meddle.join() || dropped)
+}
+
+// Asks for all the output again and again, with little time and little room.
+func gathers(child: Child, round: Int, seed: UInt64) -> (Seen, Child) {
+    var c = move child
+    var dice = Dice(state: seed)
+    var seen = Seen(round: round, next: 0, ended: false)
+    for _ in 0..STEPS {
+        match c.output_bytes(timeout: dice.span(), limit: dice.roll(LONGEST_LIMIT) as Int) {
+            case Ok(Value(all)) -> {
+                seen.take(&all.stdout)
+                break
+            },
+            case Ok(TimedOut) -> count(&TIMEOUTS),
+            case Err(e) if e.kind() == SystemErrorKind.LimitReached -> count(&LIMITS),
+            case Err(e) -> { noted(&e); break }
+        }
+        if dice.roll(2) == 0 && not seen.reads(&var c.stdout!, &var dice) { break }
+    }
+    (seen, move c)
+}
+
+// One child that somebody writes to while its output is gathered.
+func together(hands: Hands, round: Int, dice: &var Dice) {
+    var child = echoing(&var dice)
+    let writer = child.stdin.take()!
+    let one = dice.roll(UInt64.max)
+    let two = dice.roll(UInt64.max)
+    if hands == Hands.Threads {
+        var write = try! Thread.spawn { [move writer, round, one] in writes(move writer, round, one) }
+        var gather = try! Thread.spawn { [move child, round, two] in gathers(move child, round, two) }
+        var (seen, back) = gather.join()
+        seen.take(&(try! back.output_bytes()).stdout)
+        seen.held_to(write.join(), false)
+        return
+    }
+    let group = if hands == Hands.Pool { try! TaskGroup(threads: WORKERS) } else { TaskGroup() }
+    let write = group.spawn(writes(move writer, round, one))
+    let gather = group.spawn(gathers(move child, round, two))
+    if dice.roll(3) == 0 { sleep(dice.span()); gather.cancel() }
+    var (seen, back) = gather.join()
+    seen.take(&(try! back.output_bytes()).stdout)
+    seen.held_to(write.join(), false)
+}
+
+func rounds(what: String, hands: Hands, seed: UInt64) {
+    var dice = Dice(state: seed)
+    MISPLACED.store(0)
+    MISCOUNTED.store(0)
+    WRONG.store(0)
+    for round in 0..ROUNDS {
+        if round % 3 == 0 { together(hands, round, &var dice) } else { apart(hands, round, &var dice) }
+    }
+    print("{what}: bytes out of place {MISPLACED.load()}, counts that do not hold {MISCOUNTED.load()}, wrong answers {WRONG.load()}")
+}
+
+func main() {
+    make_pattern()
+    // The reactor is made at the first wait that lasts, and stays open.
+    sleep(Duration.ms(1))
+    let before = probe_open_descriptors()
+    let reaps = probe_reaps()
+    rounds("tasks on one thread", Hands.OneThread, 11)
+    rounds("tasks on four threads", Hands.Pool, 22)
+    rounds("threads", Hands.Threads, 33)
+    print("seen: {} {} {} {} {} {} {}", CANCELS.load() > 0, TIMEOUTS.load() > 0, LIMITS.load() > 0,
+          ENDS.load() > 0, BROKEN.load() > 0, WHOLE.load() > 0, FOUND.load() > 0)
+    // A dropped child is killed and ends by itself, and a launch reaps it.
+    while probe_has_child() != 0 {
+        count(&LAUNCHES)
+        let last = try! Command(program: "true").spawn()
+        let _ = try! last.wait()
+        let _ = move last
+        sleep(Duration.ms(1))
+    }
+    print("every child reaped once: {}", probe_reaps() - reaps == LAUNCHES.load())
+    print("descriptors left open: {}", probe_open_descriptors() - before)
+    print("signals sent to a process that was not a child: {}", probe_stray_signals())
+}

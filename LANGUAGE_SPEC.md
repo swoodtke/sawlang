@@ -13286,7 +13286,8 @@ such calls: a pool's `join()` and `Deinit`, and in thread context
 `Task.join()`, `Thread.join()` and `Channel.receive()`, run the thread's
 tasks while it has any (see [Cooperative
 tasks](#cooperative-tasks-taskgroup), *Multi-threaded execution*).
-`Command.wait()`, `Child.wait()`, `Child.kill()`, `File.read(size:)`, `File.write()`, and
+`Command.wait()`, `Child.wait()`, `Child.kill()`, the reads, writes and `output()` of a
+child's pipes, `File.read(size:)`, `File.write()`, and
 `std.console`'s `read_line()` and `read_all()` are such calls: in thread context they block the thread and run
 none of its tasks.
 
@@ -18780,8 +18781,8 @@ so the module list below is also the import list: a leaf name is what
 Actually shipped today: `String`, `StringBuilder`, `Vector<T, A>`,
 `Map<K, V, A>`, `Set<T, A>`, `Arc<T>`, `Box<T, A>`, `Mutex<T>`, `Channel<T>`,
 `Thread<T>`, `TaskGroup`, `File`, `Directory`, `Path`, `Data`, `Env`,
-`Process`/`Command`/`Child`/`ExitStatus`/`CommandOutput`/`CommandByteOutput` (std.process — a real argv spawn, never a shell: one
-`arg()` is one argv element and nothing in it is split, expanded or executed;
+`Process`/`Command`/`Child`/`PipeReader`/`PipeWriter`/`ExitStatus`/`CommandOutput`/`CommandByteOutput` (std.process — a real argv spawn, never a shell: one
+`arg()`, or one element of `args()`, is one argv element and nothing in it is split, expanded or executed;
 run `/bin/sh -c` explicitly if a shell is what you want, design 122. `env(name:
 value:)` sets one environment variable in the child's environment only, under
 the same rule, on top of the environment it inherits; a name that is empty or
@@ -18808,17 +18809,21 @@ the child as it was. `signal(which:)` sends one of `std.signal`'s signals, and
 nothing else does, so its process id names no other process while the `Child`
 lives, and a signal sent through it reaches that child or nobody: one that has
 ended is no failure, and its status stays what it was. A `Child`'s fate is
-written: one dropped with no finished or cancelled `wait` or `kill` panics
-naming the program, a wait that timed out not counting; `kill_on_drop()` on the
+written: one dropped with no finished or cancelled `wait`, `kill` or `output` panics
+naming the program, one that timed out or reached its limit not counting; `kill_on_drop()` on the
 `Command` makes the drop kill the child instead, and `detach()` consumes the
 `Child` and lets the child run on, to be reaped by a later spawn. `output() ->
-Result<CommandOutput, SystemError>` is COOPERATIVE: the stdout drain parks on the child's pipe and the
-wait parks on the child's end, both through the reactor, so siblings run for the
-child's whole lifetime and no thread waits. Its result carries the text, the
-`status` and `exit_code`, the status's `shell_code()`. A capture that is not UTF-8 is
+Result<CommandOutput, SystemError>` runs the program and captures what it prints, and is
+selected by context as `wait()` is: in a task it parks on the child's pipes and
+then on its end, so siblings run for the child's whole lifetime, and in thread
+context it blocks the thread. Its result carries `stdout`, `stderr` (empty unless
+`pipe_stderr()` asked for it), the `status` and `exit_code`, the status's
+`shell_code()`. It ends once nobody holds the pipes any more, a process the child
+left behind among them. A capture that is not UTF-8 is
 `output()`'s `InvalidUtf8`; `output_bytes() -> Result<CommandByteOutput,
 SystemError>` runs and waits the same way and hands back the captured `Data`
-undecoded, for a child whose output is not text. A program named without a `/`
+undecoded, for a child whose output is not text. Each takes an `input: Data`
+too (see *A child's pipes* below). A program named without a `/`
 is found on the `PATH` of the environment the child gets, by `execvp`'s rules
 (an empty entry is the working directory, and a file it may not execute is
 reported only if no later entry runs one), and executed directly: a file the
@@ -18838,8 +18843,8 @@ Cancelling a task parked in a `wait()` or an `output()` ends that WAIT, on the
 pipe or on the child's end, with `Interrupted`. Other waits go on, the `Child`
 can be waited for again, and the child keeps running unless its command says
 `kill_on_drop()`; once it has ended and its `Child` is gone a later spawn reaps
-it. After an `output()` its standard output is closed, so a later write of its
-own raises `SIGPIPE`),
+it. After an `output()` of a `Command` its pipes are closed, so a later write of
+its own raises `SIGPIPE`),
 `std.net` (`TcpListener`/`TcpStream`), `std.console` (standard input),
 `std.duration` (`Duration`, `Timed<T>`) and `std.time` (`Instant`), plus the integers' and
 `Float`'s numeric extensions and the
@@ -18847,6 +18852,45 @@ own raises `SIGPIPE`),
 `Result`/optionals as language features). `RwLock` and I/O beyond files,
 sockets and standard input are still planned. There is no `async`/`future`
 module: concurrency is colorless (no `async`/`await`).
+
+**A child's pipes.** Each standard stream of a child is this process's own until
+its `Command` says otherwise, and the last call for a stream wins:
+
+| Call | The child's stream |
+|---|---|
+| `pipe_stdin()`, `pipe_stdout()`, `pipe_stderr()` | a pipe, whose other end is `Child.stdin`, a `PipeWriter?`, or `Child.stdout` or `Child.stderr`, a `PipeReader?` |
+| `discard_stdin()`, `discard_stdout()`, `discard_stderr()` | at its end for a read, and gone for a write |
+| `redirect_stdin(from: PipeReader)` | another child's output, which never passes through this process |
+| `merge_stderr()` | standard error goes wherever standard output goes |
+
+A `PipeReader`'s `read()` returns the next bytes, and empty bytes at the end.
+`read(timeout:)` tells `TimedOut` apart from both. `read_until(text, timeout:,
+limit:)` returns everything up to and including `text`. When the text does not
+come, the time ran out (`TimedOut`), the output ended (`UnexpectedEnd`), or its
+first `limit` bytes do not hold it (`LimitReached`), and the bytes stay for the
+next read. A text that ends on the limit's last byte is found, and what an earlier
+call left counts against the limit, so such a call may answer without a read.
+A `PipeWriter`'s `write` takes `Data` or a `String` and writes all of
+it, `write(bytes, timeout:)` returns how many bytes went out, and `close()` or
+the drop lets the child read the end of its input. A write nobody can read any
+more is `BrokenPipe`, and no write raises `SIGPIPE`, whatever the program does
+with that signal. Both types are NoCopy and own their end of the pipe. They can
+be taken out of the `Child`, `child.stdout.take()!`, and moved to a task.
+
+`Command.output(input:)` writes the input while it reads both outputs, so neither
+side waits for the other whichever goes first. `Child.output()` reads what is
+left of the pipes that are still in the `Child` and waits for its end, and its
+`timeout:` and `limit:` (in bytes, both outputs together) stop it early with the
+child running and the bytes kept. Nobody reads the pipe then, so a child that
+prints on stops in its write once the pipe is full, and a `wait()` for it never
+returns: read on, or `kill()` it. A `Command` has neither, since the bytes would go
+with its child. `Command.wait()` of a command with a piped stream, and its
+`output()` when standard input is piped, are `InvalidArgument`: nobody could serve
+the pipe.
+
+Each of these calls parks a task and blocks a thread, by the selection
+[Pairs](#pairs) describes, and a `sync` function may not make one. A cancel ends
+the wait with `Interrupted` and loses nothing that was read.
 
 **`Env` across threads.** `Env.get`, `Env.contains`, `Env.set` and
 `Env.unset`, and a spawn's read of the environment it hands a child, all take
@@ -19028,7 +19072,7 @@ need one of the three [import forms](#imports).
 | `std.console` | `read_line`, `read_all` | no |
 | `std.net` | `TcpListener`, `TcpStream`, `IoError`, `Timed<T>` | no |
 | `std.signal` | `Signal`, `SignalWatch` | no |
-| `std.process` / `std.env` | `Process`, `Command`, `Child`, `ExitStatus`, `CommandOutput`, `CommandByteOutput`, `Env` | no |
+| `std.process` / `std.env` | `Process`, `Command`, `Child`, `PipeReader`, `PipeWriter`, `ExitStatus`, `CommandOutput`, `CommandByteOutput`, `Env` | no |
 | `std.duration` | `Duration`, `Timed<T>` | `Duration` |
 | `std.time` | `Instant`, `unix_timestamp` | no |
 | `std.fixedbuf` | `FixedBuf<N>`, `FixedStringBuilder<N>` | no |

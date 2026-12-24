@@ -16,8 +16,8 @@ extern "C" {
 
 /// What kind of failure an operating-system operation reported.
 ///
-/// The kinds are the runtime's portable tags, plus `UnexpectedEnd` and
-/// `InvalidUtf8`, which the standard library raises itself. Several platform codes share one kind (`EACCES` and `EPERM` are
+/// The kinds are the runtime's portable tags, plus `UnexpectedEnd`,
+/// `InvalidUtf8` and `LimitReached`, which the standard library raises itself. Several platform codes share one kind (`EACCES` and `EPERM` are
 /// both `PermissionDenied`), and `Unknown` is a failure the portable set has
 /// no word for.
 public enum SystemErrorKind {
@@ -76,7 +76,9 @@ public enum SystemErrorKind {
     /// The operating system gave text that is not valid UTF-8, such as a
     /// file name or an environment variable's value, which no `String` may
     /// hold.
-    case InvalidUtf8
+    case InvalidUtf8,
+    /// The data went on past the limit the caller set for it.
+    case LimitReached
 }
 
 // The runtime's portable tags (runtime/ABI.md, "Errors"). Tag 0 is success
@@ -188,7 +190,8 @@ extension SystemErrorKind {
             case InputOutputFailed -> "input/output failed",
             case UnexpectedEnd -> "unexpected end of data",
             case NotExecutable -> "not an executable",
-            case InvalidUtf8 -> "not valid UTF-8"
+            case InvalidUtf8 -> "not valid UTF-8",
+            case LimitReached -> "limit reached"
         }
     }
 }
@@ -248,9 +251,11 @@ extension SystemError {
     //     File.try_lock
     //     File.unlock
     //     Path.canonical
-    //     Command.captured
+    //     Command.redirect_stdin
+    //     std.process.stream_ends
     //     std.process.process_spawn_failure
-    //     std.process.process_drained
+    //     PipeReader.fill
+    //     PipeWriter.put
     //     Child.send
     //     Child.settled_by
     //     Thread.__saw_started

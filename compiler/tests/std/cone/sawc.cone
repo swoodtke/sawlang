@@ -1,6 +1,6 @@
 # The cone of compiler/driver/src/main.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 584 declarations in 29 modules
+# 601 declarations in 29 modules
 
 std.alloc: 9
   extern __saw_rt_alloc
@@ -367,22 +367,28 @@ std.prelude: 28
   struct RangeFull
   struct UnsafeMutableInterior
 
-std.process: 33
+std.process: 50
+  enum CommandStream
   enum ExitStatus
   enum ProcessStream
+  extern __saw_rt_pipe_open
   extern __saw_rt_proc_exit_status
   extern __saw_rt_proc_reap
   extern __saw_rt_proc_start
   extern __saw_rt_sleep_ns
+  extern close
   func orphans_push
   func orphans_sweep
   func process_awaited
   func process_holds_nul
   func process_let_go
+  func process_reader
   func process_running
   func process_spawn_failure
   func process_strings
   func process_sweep
+  func process_writer
+  func stream_ends
   init Command.init
   method Child.deinit
   method Child.settled_by
@@ -390,17 +396,28 @@ std.process: 33
   method Command.arg
   method Command.spawn
   method Command.started
+  method Command.unpiped
   method Command.wait
   method ExitStatus.format
   method ExitStatus.shell_code
   method ExitStatus.success
+  method HandedPipe.deinit
+  method HandedPipe.put
+  method HandedPipe.take
+  method ProcessDescriptor.deinit
+  method ProcessDescriptor.released
   method ProcessStrings.deinit
   method ProcessStrings.first
   struct Child
   struct Command
+  struct HandedPipe
+  struct PipeReader
+  struct PipeWriter
+  struct ProcessDescriptor
   struct ProcessOrphans
   struct ProcessRequest
   struct ProcessStrings
+  struct StreamEnds
 
 std.scalar: 8
   enum CharacterError

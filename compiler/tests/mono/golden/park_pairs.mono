@@ -1580,7 +1580,7 @@ fn -> String {
     let _1: &std.systemerror.SystemErrorKind;  // self
 
     bb0: {
-        switch discriminant((*_1)) -> [WouldBlock: bb2, InProgress: bb3, AlreadyConnected: bb4, Interrupted: bb5, ConnectionReset: bb6, ConnectionRefused: bb7, ConnectionAborted: bb8, BrokenPipe: bb9, NotConnected: bb10, NotFound: bb11, PermissionDenied: bb12, AlreadyExists: bb13, AddressInUse: bb14, InvalidArgument: bb15, ResourcesExhausted: bb16, Unknown: bb17, HostUnreachable: bb18, NetworkUnreachable: bb19, TimedOut: bb20, HostDown: bb21, NetworkDown: bb22, InvalidDescriptor: bb23, InputOutputFailed: bb24, UnexpectedEnd: bb25, NotExecutable: bb26, InvalidUtf8: bb27];
+        switch discriminant((*_1)) -> [WouldBlock: bb2, InProgress: bb3, AlreadyConnected: bb4, Interrupted: bb5, ConnectionReset: bb6, ConnectionRefused: bb7, ConnectionAborted: bb8, BrokenPipe: bb9, NotConnected: bb10, NotFound: bb11, PermissionDenied: bb12, AlreadyExists: bb13, AddressInUse: bb14, InvalidArgument: bb15, ResourcesExhausted: bb16, Unknown: bb17, HostUnreachable: bb18, NetworkUnreachable: bb19, TimedOut: bb20, HostDown: bb21, NetworkDown: bb22, InvalidDescriptor: bb23, InputOutputFailed: bb24, UnexpectedEnd: bb25, NotExecutable: bb26, InvalidUtf8: bb27, LimitReached: bb28];
     }
 
     bb1: {
@@ -1588,236 +1588,245 @@ fn -> String {
     }
 
     bb2: {
-        goto -> bb28;
-    }
-
-    bb3: {
         goto -> bb29;
     }
 
-    bb4: {
+    bb3: {
         goto -> bb30;
     }
 
-    bb5: {
+    bb4: {
         goto -> bb31;
     }
 
-    bb6: {
+    bb5: {
         goto -> bb32;
     }
 
-    bb7: {
+    bb6: {
         goto -> bb33;
     }
 
-    bb8: {
+    bb7: {
         goto -> bb34;
     }
 
-    bb9: {
+    bb8: {
         goto -> bb35;
     }
 
-    bb10: {
+    bb9: {
         goto -> bb36;
     }
 
-    bb11: {
+    bb10: {
         goto -> bb37;
     }
 
-    bb12: {
+    bb11: {
         goto -> bb38;
     }
 
-    bb13: {
+    bb12: {
         goto -> bb39;
     }
 
-    bb14: {
+    bb13: {
         goto -> bb40;
     }
 
-    bb15: {
+    bb14: {
         goto -> bb41;
     }
 
-    bb16: {
+    bb15: {
         goto -> bb42;
     }
 
-    bb17: {
+    bb16: {
         goto -> bb43;
     }
 
-    bb18: {
+    bb17: {
         goto -> bb44;
     }
 
-    bb19: {
+    bb18: {
         goto -> bb45;
     }
 
-    bb20: {
+    bb19: {
         goto -> bb46;
     }
 
-    bb21: {
+    bb20: {
         goto -> bb47;
     }
 
-    bb22: {
+    bb21: {
         goto -> bb48;
     }
 
-    bb23: {
+    bb22: {
         goto -> bb49;
     }
 
-    bb24: {
+    bb23: {
         goto -> bb50;
     }
 
-    bb25: {
+    bb24: {
         goto -> bb51;
     }
 
-    bb26: {
+    bb25: {
         goto -> bb52;
     }
 
-    bb27: {
+    bb26: {
         goto -> bb53;
     }
 
+    bb27: {
+        goto -> bb54;
+    }
+
     bb28: {
+        goto -> bb55;
+    }
+
+    bb29: {
         _0 = const "would block": String;
         goto -> bb1;
     }
 
-    bb29: {
+    bb30: {
         _0 = const "in progress": String;
         goto -> bb1;
     }
 
-    bb30: {
+    bb31: {
         _0 = const "already connected": String;
         goto -> bb1;
     }
 
-    bb31: {
+    bb32: {
         _0 = const "interrupted": String;
         goto -> bb1;
     }
 
-    bb32: {
+    bb33: {
         _0 = const "connection reset": String;
         goto -> bb1;
     }
 
-    bb33: {
+    bb34: {
         _0 = const "connection refused": String;
         goto -> bb1;
     }
 
-    bb34: {
+    bb35: {
         _0 = const "connection aborted": String;
         goto -> bb1;
     }
 
-    bb35: {
+    bb36: {
         _0 = const "broken pipe": String;
         goto -> bb1;
     }
 
-    bb36: {
+    bb37: {
         _0 = const "not connected": String;
         goto -> bb1;
     }
 
-    bb37: {
+    bb38: {
         _0 = const "not found": String;
         goto -> bb1;
     }
 
-    bb38: {
+    bb39: {
         _0 = const "permission denied": String;
         goto -> bb1;
     }
 
-    bb39: {
+    bb40: {
         _0 = const "already exists": String;
         goto -> bb1;
     }
 
-    bb40: {
+    bb41: {
         _0 = const "address in use": String;
         goto -> bb1;
     }
 
-    bb41: {
+    bb42: {
         _0 = const "invalid argument": String;
         goto -> bb1;
     }
 
-    bb42: {
+    bb43: {
         _0 = const "resources exhausted": String;
         goto -> bb1;
     }
 
-    bb43: {
+    bb44: {
         _0 = const "other error": String;
         goto -> bb1;
     }
 
-    bb44: {
+    bb45: {
         _0 = const "host unreachable": String;
         goto -> bb1;
     }
 
-    bb45: {
+    bb46: {
         _0 = const "network unreachable": String;
         goto -> bb1;
     }
 
-    bb46: {
+    bb47: {
         _0 = const "timed out": String;
         goto -> bb1;
     }
 
-    bb47: {
+    bb48: {
         _0 = const "host is down": String;
         goto -> bb1;
     }
 
-    bb48: {
+    bb49: {
         _0 = const "network is down": String;
         goto -> bb1;
     }
 
-    bb49: {
+    bb50: {
         _0 = const "invalid descriptor": String;
         goto -> bb1;
     }
 
-    bb50: {
+    bb51: {
         _0 = const "input/output failed": String;
         goto -> bb1;
     }
 
-    bb51: {
+    bb52: {
         _0 = const "unexpected end of data": String;
         goto -> bb1;
     }
 
-    bb52: {
+    bb53: {
         _0 = const "not an executable": String;
         goto -> bb1;
     }
 
-    bb53: {
+    bb54: {
         _0 = const "not valid UTF-8": String;
+        goto -> bb1;
+    }
+
+    bb55: {
+        _0 = const "limit reached": String;
         goto -> bb1;
     }
 }
