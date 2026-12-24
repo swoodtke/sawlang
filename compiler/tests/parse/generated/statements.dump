@@ -932,6 +932,90 @@
       (Block
         (Guard.condition guard (Name b) else (Block))))))
 
+// case: syntax.stmt.guard.chain/alt
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (Guard.chain
+          (Chain
+            (Name b)
+            &&
+            (LetArm.let (BindingName c) (Name d)))
+          (Block))))))
+
+// case: syntax.stmt.guard.chain/rep:2:NEWLINE*=0
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (Guard.chain
+          (Chain
+            (Name b)
+            &&
+            (LetArm.let (BindingName c) (Name d)))
+          (Block))))))
+
+// case: syntax.stmt.guard.chain/rep:2:NEWLINE*=1
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (Guard.chain
+          (Chain
+            (Name b)
+            &&
+            (LetArm.let (BindingName c) (Name d)))
+          (Block))))))
+
+// case: syntax.stmt.guard.chain/rep:2:NEWLINE*=many
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (Guard.chain
+          (Chain
+            (Name b)
+            &&
+            (LetArm.let (BindingName c) (Name d)))
+          (Block))))))
+
+// case: syntax.stmt.guard.chain/rep:4:NEWLINE*=0
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (Guard.chain
+          (Chain
+            (Name b)
+            &&
+            (LetArm.let (BindingName c) (Name d)))
+          (Block))))))
+
+// case: syntax.stmt.guard.chain/rep:4:NEWLINE*=1
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (Guard.chain
+          (Chain
+            (Name b)
+            &&
+            (LetArm.let (BindingName c) (Name d)))
+          (Block))))))
+
+// case: syntax.stmt.guard.chain/rep:4:NEWLINE*=many
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (Guard.chain
+          (Chain
+            (Name b)
+            &&
+            (LetArm.let (BindingName c) (Name d)))
+          (Block))))))
+
 // case: syntax.stmt.guard.let/pair:5:NEWLINE*=many,7:NEWLINE*=many
 (File
   (Declaration.func
@@ -945,6 +1029,18 @@
     (Func a
       (Block
         (Guard.var (BindingName b) (Name c) (Block))))))
+
+// case: syntax.stmt.guard.chain/pair:2:NEWLINE*=many,4:NEWLINE*=many
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (Guard.chain
+          (Chain
+            (Name b)
+            &&
+            (LetArm.let (BindingName c) (Name d)))
+          (Block))))))
 
 // case: syntax.stmt.guard-condition/alt
 (File
@@ -1002,6 +1098,128 @@
       (Block
         (Guard.condition guard (Name b) else (Block))))))
 
+// case: syntax.stmt.guard-chain/alt
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (Guard.chain
+          (Chain
+            (Name b)
+            &&
+            (LetArm.let (BindingName c) (Name d)))
+          (Block))))))
+
+// case: syntax.stmt.guard-chain/choice:0:((chain-condition "&&" NEWLINE*)+ optional-binding | optional-binding "&&" NEWLINE* guard-term)=1
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (Guard.chain
+          (Chain
+            (Name b)
+            &&
+            (LetArm.let (BindingName c) (Name d)))
+          (Block))))))
+
+// case: syntax.stmt.guard-chain/choice:0:((chain-condition "&&" NEWLINE*)+ optional-binding | optional-binding "&&" NEWLINE* guard-term)=2
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (Guard.chain
+          (Chain
+            (LetArm.let (BindingName b) (Name c))
+            &&
+            (Name d))
+          (Block))))))
+
+// case: syntax.stmt.guard-chain/rep:1:("&&" NEWLINE* guard-term)*=0
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (Guard.chain
+          (Chain
+            (Name b)
+            &&
+            (LetArm.let (BindingName c) (Name d)))
+          (Block))))))
+
+// case: syntax.stmt.guard-chain/rep:1:("&&" NEWLINE* guard-term)*=1
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (Guard.chain
+          (Chain
+            (Name b)
+            &&
+            (LetArm.let (BindingName c) (Name d))
+            &&
+            (Name e))
+          (Block))))))
+
+// case: syntax.stmt.guard-chain/rep:1:("&&" NEWLINE* guard-term)*=many
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (Guard.chain
+          (Chain
+            (Name b)
+            &&
+            (LetArm.let (BindingName c) (Name d))
+            &&
+            (Name e)
+            &&
+            (Name f)
+            &&
+            (Name g))
+          (Block))))))
+
+// case: syntax.stmt.guard-chain/pair:0:((chain-condition "&&" NEWLINE*)+ optional-binding | optional-binding "&&" NEWLINE* guard-term)=2,1:("&&" NEWLINE* guard-term)*=many
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (Guard.chain
+          (Chain
+            (LetArm.let (BindingName b) (Name c))
+            &&
+            (Name d)
+            &&
+            (Name e)
+            &&
+            (Name f)
+            &&
+            (Name g))
+          (Block))))))
+
+// case: syntax.stmt.guard-term.condition/alt
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (Guard.chain
+          (Chain
+            (LetArm.let (BindingName b) (Name c))
+            &&
+            (Name d))
+          (Block))))))
+
+// case: syntax.stmt.guard-term.binding/alt
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (Guard.chain
+          (Chain
+            (LetArm.let (BindingName b) (Name c))
+            &&
+            (LetArm.let (BindingName d) (Name e)))
+          (Block))))))
+
 // case: syntax.stmt.binding-subject.value/alt
 (File
   (Declaration.func
@@ -1041,6 +1259,44 @@
                   (OptionalMember (Name c) d)))
               =
               (Name e))
+            (Block)))))))
+
+// case: syntax.stmt.binding-value/alt
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (WhileLet.let (BindingName b) (Name c) (Block)))))))
+
+// case: syntax.stmt.binding-value/rep:1:("??" NEWLINE* bitor-expr)*=0
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (WhileLet.let (BindingName b) (Name c) (Block)))))))
+
+// case: syntax.stmt.binding-value/rep:1:("??" NEWLINE* bitor-expr)*=1
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (WhileLet.let
+            (BindingName b)
+            (Coalesce (Name c) ?? (Name d))
+            (Block)))))))
+
+// case: syntax.stmt.binding-value/rep:1:("??" NEWLINE* bitor-expr)*=many
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (WhileLet.let
+            (BindingName b)
+            (Coalesce (Name c) ?? (Name d) ?? (Name e) ?? (Name f))
             (Block)))))))
 
 // case: syntax.stmt.let/cell:stmt
@@ -1510,6 +1766,18 @@
                 (Name a)
                 else
                 (Block (Return))))))))))
+
+// case: syntax.stmt.guard-chain/cell:cond
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (Guard.chain
+          (Chain
+            (LetArm.let (BindingName x) (Name a))
+            &&
+            (Name b))
+          (Block (Return)))))))
 
 // case: syntax.stmt.attributed-local/cell:stmt
 (File

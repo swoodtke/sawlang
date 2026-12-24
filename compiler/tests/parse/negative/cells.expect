@@ -814,6 +814,165 @@ refuses parse-error at 1:22
 // case: syntax.expr.reference-binding/cell:cap
 refuses parse-error at 2:23
 
+// case: syntax.expr.condition-chain/cell:stmt
+parses as another construct
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (Let.immutable
+          (BindingName x)
+          (Binary (Name a) && (Name b)))
+        (ExprStmt (Name x))))))
+
+// case: syntax.expr.condition-chain/cell:tail
+parses as another construct
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (Let.immutable
+          (BindingName x)
+          (Binary (Name a) && (Name b)))))))
+
+// case: syntax.expr.condition-chain/cell:clos
+parses as another construct
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (Let.immutable
+          (BindingName c)
+          (Closure
+            (Let.immutable
+              (BindingName x)
+              (Binary (Name a) && (Name b)))
+            (ExprStmt (Name x))))))))
+
+// case: syntax.expr.condition-chain/cell:catch
+parses as another construct
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (TryBlock
+            (Block
+              (ExprStmt (Name x)))
+            (Block
+              (Let.immutable
+                (BindingName x)
+                (Binary (Name a) && (Name b)))
+              (ExprStmt (Name x)))))))))
+
+// case: syntax.expr.condition-chain/cell:arm
+parses as another construct
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (Match
+            (Name x)
+            (MatchArm
+              (WildcardPat)
+              (Let.immutable
+                (BindingName x)
+                (Binary (Name a) && (Name b))))))))))
+
+// case: syntax.expr.condition-chain/cell:opnd
+refuses parse-error at 2:13
+
+// case: syntax.expr.condition-chain/cell:rhs
+refuses parse-error at 2:18
+
+// case: syntax.expr.condition-chain/cell:arg
+refuses parse-error at 2:7
+
+// case: syntax.expr.condition-chain/cell:larg
+refuses parse-error at 2:10
+
+// case: syntax.expr.condition-chain/cell:elem
+refuses parse-error at 2:14
+
+// case: syntax.expr.condition-chain/cell:recv
+refuses parse-error at 2:13
+
+// case: syntax.expr.condition-chain/cell:idx
+refuses parse-error at 2:15
+
+// case: syntax.expr.condition-chain/cell:interp
+refuses parse-error
+
+// case: syntax.expr.condition-chain/cell:subj
+refuses parse-error at 2:16
+
+// case: syntax.expr.condition-chain/cell:scrut
+refuses parse-error at 2:11
+
+// case: syntax.expr.condition-chain/cell:aguard
+refuses parse-error at 3:19
+
+// case: syntax.expr.condition-chain/cell:iter
+refuses parse-error at 2:14
+
+// case: syntax.expr.condition-chain/cell:rend
+refuses parse-error at 2:14
+
+// case: syntax.expr.condition-chain/cell:bhead
+refuses syntax.rule.borrow-form at 2:20
+
+// case: syntax.expr.condition-chain/cell:init
+refuses parse-error at 2:13
+
+// case: syntax.expr.condition-chain/cell:asgn
+refuses parse-error at 2:9
+
+// case: syntax.expr.condition-chain/cell:crhs
+refuses parse-error at 2:10
+
+// case: syntax.expr.condition-chain/cell:atgt
+refuses syntax.rule.assignment-target at 2:20
+
+// case: syntax.expr.condition-chain/cell:ret
+refuses syntax.rule.juxtaposition at 2:12
+
+// case: syntax.expr.condition-chain/cell:brk
+refuses syntax.rule.juxtaposition at 3:15
+
+// case: syntax.expr.condition-chain/cell:lend
+refuses parse-error at 2:10
+
+// case: syntax.expr.condition-chain/cell:try
+refuses parse-error at 2:17
+
+// case: syntax.expr.condition-chain/cell:dflt
+refuses parse-error at 1:15
+
+// case: syntax.expr.condition-chain/cell:sinit
+refuses parse-error at 1:15
+
+// case: syntax.expr.condition-chain/cell:alen
+refuses parse-error at 2:16
+
+// case: syntax.expr.condition-chain/cell:rcnt
+refuses parse-error at 2:17
+
+// case: syntax.expr.condition-chain/cell:cgen
+refuses parse-error at 2:14
+
+// case: syntax.expr.condition-chain/cell:raw
+refuses parse-error at 2:14
+
+// case: syntax.expr.condition-chain/cell:aarg
+refuses parse-error at 1:8
+
+// case: syntax.expr.condition-chain/cell:sassert
+refuses parse-error at 1:15
+
+// case: syntax.expr.condition-chain/cell:cap
+refuses parse-error at 2:16
+
 // case: syntax.borrow.unwrap/cell:stmt
 refuses syntax.rule.borrow-form at 3:5
 
@@ -1984,6 +2143,165 @@ refuses parse-error at 1:8
 refuses parse-error at 1:15
 
 // case: syntax.stmt.guard-condition/cell:cap
+refuses parse-error at 2:16
+
+// case: syntax.stmt.guard-chain/cell:stmt
+parses as another construct
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (Let.immutable
+          (BindingName x)
+          (Binary (Name a) && (Name b)))
+        (ExprStmt (Name x))))))
+
+// case: syntax.stmt.guard-chain/cell:tail
+parses as another construct
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (Let.immutable
+          (BindingName x)
+          (Binary (Name a) && (Name b)))))))
+
+// case: syntax.stmt.guard-chain/cell:clos
+parses as another construct
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (Let.immutable
+          (BindingName c)
+          (Closure
+            (Let.immutable
+              (BindingName x)
+              (Binary (Name a) && (Name b)))
+            (ExprStmt (Name x))))))))
+
+// case: syntax.stmt.guard-chain/cell:catch
+parses as another construct
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (TryBlock
+            (Block
+              (ExprStmt (Name x)))
+            (Block
+              (Let.immutable
+                (BindingName x)
+                (Binary (Name a) && (Name b)))
+              (ExprStmt (Name x)))))))))
+
+// case: syntax.stmt.guard-chain/cell:arm
+parses as another construct
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (Match
+            (Name x)
+            (MatchArm
+              (WildcardPat)
+              (Let.immutable
+                (BindingName x)
+                (Binary (Name a) && (Name b))))))))))
+
+// case: syntax.stmt.guard-chain/cell:opnd
+refuses parse-error at 2:13
+
+// case: syntax.stmt.guard-chain/cell:rhs
+refuses parse-error at 2:18
+
+// case: syntax.stmt.guard-chain/cell:arg
+refuses parse-error at 2:7
+
+// case: syntax.stmt.guard-chain/cell:larg
+refuses parse-error at 2:10
+
+// case: syntax.stmt.guard-chain/cell:elem
+refuses parse-error at 2:14
+
+// case: syntax.stmt.guard-chain/cell:recv
+refuses parse-error at 2:13
+
+// case: syntax.stmt.guard-chain/cell:idx
+refuses parse-error at 2:15
+
+// case: syntax.stmt.guard-chain/cell:interp
+refuses parse-error
+
+// case: syntax.stmt.guard-chain/cell:subj
+refuses parse-error at 2:16
+
+// case: syntax.stmt.guard-chain/cell:scrut
+refuses parse-error at 2:11
+
+// case: syntax.stmt.guard-chain/cell:aguard
+refuses parse-error at 3:19
+
+// case: syntax.stmt.guard-chain/cell:iter
+refuses parse-error at 2:14
+
+// case: syntax.stmt.guard-chain/cell:rend
+refuses parse-error at 2:14
+
+// case: syntax.stmt.guard-chain/cell:bhead
+refuses syntax.rule.borrow-form at 2:20
+
+// case: syntax.stmt.guard-chain/cell:init
+refuses parse-error at 2:13
+
+// case: syntax.stmt.guard-chain/cell:asgn
+refuses parse-error at 2:9
+
+// case: syntax.stmt.guard-chain/cell:crhs
+refuses parse-error at 2:10
+
+// case: syntax.stmt.guard-chain/cell:atgt
+refuses syntax.rule.assignment-target at 2:20
+
+// case: syntax.stmt.guard-chain/cell:ret
+refuses syntax.rule.juxtaposition at 2:12
+
+// case: syntax.stmt.guard-chain/cell:brk
+refuses syntax.rule.juxtaposition at 3:15
+
+// case: syntax.stmt.guard-chain/cell:lend
+refuses parse-error at 2:10
+
+// case: syntax.stmt.guard-chain/cell:try
+refuses parse-error at 2:17
+
+// case: syntax.stmt.guard-chain/cell:dflt
+refuses parse-error at 1:15
+
+// case: syntax.stmt.guard-chain/cell:sinit
+refuses parse-error at 1:15
+
+// case: syntax.stmt.guard-chain/cell:alen
+refuses parse-error at 2:16
+
+// case: syntax.stmt.guard-chain/cell:rcnt
+refuses parse-error at 2:17
+
+// case: syntax.stmt.guard-chain/cell:cgen
+refuses parse-error at 2:14
+
+// case: syntax.stmt.guard-chain/cell:raw
+refuses parse-error at 2:14
+
+// case: syntax.stmt.guard-chain/cell:aarg
+refuses parse-error at 1:8
+
+// case: syntax.stmt.guard-chain/cell:sassert
+refuses parse-error at 1:15
+
+// case: syntax.stmt.guard-chain/cell:cap
 refuses parse-error at 2:16
 
 // case: syntax.decl.static-assert/cell:tail

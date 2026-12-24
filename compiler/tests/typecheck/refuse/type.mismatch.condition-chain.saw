@@ -1,0 +1,10 @@
+// refuses: type.mismatch at 7:21
+// a chain's condition that binds nothing is a `Bool`, and an Optional is none
+// (SL-1358)
+// message: a condition is a `Bool`, and this is `Int?`
+
+func f(o: Int?, p: Int?) {
+    if let x = o && p { print(x) }
+}
+
+func main() {}

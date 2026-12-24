@@ -1,0 +1,228 @@
+// probe: stated
+// about: a condition chain at an `if`, an `else if`, a `guard` and a `while` asks its conditions in order, each seeing the names before it, and a condition that fails skips every later one, its calls, writes and copies with it, for the one `else` (SL-1358)
+// speeds: -O0 -O2
+// prints: motivating true
+// prints: a
+// prints: b
+// prints: if 1 2
+// prints: a
+// prints: none
+// prints: if else
+// prints: no
+// prints: if else
+// prints: yes
+// prints: a
+// prints: no
+// prints: if else
+// prints: else if 5
+// prints: no
+// prints: none
+// prints: else if last
+// prints: guard 9
+// prints: guard none
+// prints: guard small
+// prints: guard small
+// prints: guard var 7
+// prints: outer some
+// prints: turn 3
+// prints: turn 2
+// prints: ends at 0
+// prints: skipped
+// prints: resumed 5
+// prints: loop 9
+// prints: outer 2
+// prints: passed 2
+// prints: passed 6
+// prints: ran out
+// prints: passed 2
+// prints: left with 9
+// prints: shadow 4
+// prints: chained shadow 2
+// prints: tuple 3 4
+// prints: refutable 8
+// prints: refutable else
+// prints: coalesced 6
+// prints: coalesced else
+// prints: written true
+// prints: not written
+// prints: field 0
+// prints: value 12
+// prints: value 0
+// prints: write last 3
+// prints: write skipped 3
+// prints: grouped 1
+// prints: negated 1
+// prints: nested 2
+// prints: total 5
+// prints: not the total
+// leaks: none
+
+struct Counter { hits: Int, next: Int? }
+
+struct Meters { n: Int }
+extension Meters: Addable { func add(&self, other: &Self) -> Self { Meters(n: self.n + other.n) } }
+@synthesize
+extension Meters: Equatable {}
+
+// A condition may be an operator a conformance answers.
+func operators(a: Meters?, b: Meters?, total: Meters) {
+    if let x = a && let y = b && x + y == total { print("total {}", (x + y).n) }
+    if let x = a ?? b && x + x == total { print("no") } else { print("not the total") }
+}
+
+func some(name: String, n: Int) -> Int? { print(name); n }
+func none() -> Int? { print("none"); None }
+func yes() -> Bool { print("yes"); true }
+func no() -> Bool { print("no"); false }
+
+func ifs() {
+    let wrapped: Bool? = true
+    if let unwrapped = wrapped && unwrapped { print("motivating {}", unwrapped) }
+    if let x = some("a", 1) && x > 0 && let y = some("b", x + 1) && y > x {
+        print("if {} {}", x, y)
+    } else {
+        print("if else")
+    }
+    if let x = some("a", 1) && let y = none() && let z = some("c", x + y) { print(z) } else { print("if else") }
+    if no() && let x = some("a", 1) { print(x) } else { print("if else") }
+    if yes() && let x = some("a", 1) && no() && let y = some("b", x) { print(y) } else { print("if else") }
+}
+
+func else_ifs(first: Int?, second: Int?) {
+    if let x = first && x > 100 {
+        print("first")
+    } else if let y = second && y > 3 {
+        print("else if {}", y)
+    } else if no() && let z = first {
+        print(z)
+    } else if let z = none() && z > 0 {
+        print(z)
+    } else {
+        print("else if last")
+    }
+}
+
+func guards(a: Int?, least: Int) -> String {
+    guard let x = a else { return "guard none" }
+    guard let y = a && y > least && let z = a else { return "guard small" }
+    "guard {x + y + z}"
+}
+
+func guard_var(a: Int?) {
+    guard a.is_some() && var x = a && x > 0 else { return }
+    x += 2
+    print("guard var {}", x)
+}
+
+// The `else` sees the outer binding, and the rest of the scope the new one.
+func guard_shadow(a: Int?) {
+    guard let a = a && a > 10 else {
+        print("outer {}", if a.is_some() { "some" } else { "none" })
+        return
+    }
+    print(a)
+}
+
+func whiles() {
+    let v: Vector<Int> = [3, 2, 0, 5, 9]
+    var i = 0
+    while let n = v.get(i) && n > 0 {
+        print("turn {}", n)
+        i += 1
+    }
+    print("ends at {}", v[i])
+    while no_more(i) && let n = v.get(i) && n > 0 { print(n) }
+    var passes = 0
+    while i < 4 && let n = v.get(i + 1) {
+        i += 1
+        if n == 5 { print("resumed {}", n); continue }
+        passes += 1
+        print("loop {}", n)
+        if passes == 1 { break }
+    }
+    print("outer {}", passes + 1)
+}
+
+func no_more(i: Int) -> Bool { print("skipped"); i > 100 }
+
+// Each way out of a chain's `else`, and one taken by a branch each.
+func leaves(v: Vector<Int>) -> String {
+    var i = -1
+    while i < 9 {
+        i += 1
+        guard let n = v.get(i) && n != 2 else {
+            if i < v.len() { continue } else { break }
+        }
+        guard n < 9 && let m = v.get(i) else { return "left with {n}" }
+        print("passed {}", n + m)
+    }
+    guard i > 100 && let n = v.get(0) else { return if i == v.len() { "ran out" } else { "no" } }
+    "{n}"
+}
+
+func shadows() {
+    let x: Int? = 4
+    if let x = x && x > 0 { print("shadow {}", x) }
+    let c: Counter? = Counter(hits: 1, next: 2)
+    if let c = c && let c = c.next { print("chained shadow {}", c) }
+}
+
+func patterns(p: (Int, Int)?) {
+    if let (a, b) = p && a < b { print("tuple {} {}", a, b) }
+    if let (3, b) = p && b > 0 { print("refutable {}", b * 2) }
+    if let (b, 3) = p && b > 0 { print(b) } else { print("refutable else") }
+}
+
+func values(o: Int?, flag: Bool) {
+    if let x = o ?? some_quiet(6) && flag { print("coalesced {}", x) } else { print("coalesced else") }
+}
+
+func some_quiet(n: Int) -> Int? { n }
+
+func writes() {
+    var c: Counter? = Counter(hits: 0, next: None)
+    if let c2 = c && c2.hits == 0 && let _ = c?.hits = 3 { print("written {}", c!.hits == 3) }
+    var absent: Counter? = None
+    if let _ = absent?.hits = 3 { print("written") } else { print("not written") }
+    print("field {}", absent?.hits ?? 0)
+}
+
+func value(o: Int?) -> Int { if let x = o && x > 5 { x } else { 0 } }
+
+func write_last(go: Bool) {
+    var c: Counter? = Counter(hits: 3, next: None)
+    if go && let _ = c?.hits = 9 { print("no") } else { print("write skipped {}", c!.hits) }
+}
+
+func groups(o: Int?, a: Bool, b: Bool?) {
+    if let x = o && (a || x > 5) && (b ?? true) { print("grouped {}", x) }
+    if let x = o && not (a && x > 5) { print("negated {}", x) }
+    if let x = o && (if let y = b && y { false } else { true }) { print("nested {}", x + 1) }
+}
+
+func main() {
+    ifs()
+    else_ifs(1, 5)
+    else_ifs(None, 2)
+    print(guards(3, 2))
+    print(guards(None, 2))
+    print(guards(3, 3))
+    print(guards(3, 9))
+    guard_var(5)
+    guard_shadow(3)
+    whiles()
+    print(leaves([1, 2, 3]))
+    print(leaves([1, 9, 3]))
+    shadows()
+    patterns((3, 4))
+    values(None, true)
+    values(None, false)
+    writes()
+    print("value {}", value(12))
+    print("value {}", value(3))
+    var c: Counter? = Counter(hits: 0, next: 1)
+    if let n = c?.next && let _ = c?.hits = n + 2 { print("write last {}", c!.hits) }
+    write_last(false)
+    groups(1, true, None)
+    operators(Meters(n: 2), Meters(n: 3), Meters(n: 5))
+}

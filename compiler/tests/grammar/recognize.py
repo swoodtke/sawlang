@@ -84,10 +84,17 @@ FILTERS = [
     ("optional-chain-target", "_trailing_closure", "syntax.rule.trailing-closure"),
     ("head-expr", "_head_restriction", "syntax.rule.head-restriction"),
     ("binding-subject", "_head_restriction", "syntax.rule.head-restriction"),
+    ("binding-value", "_head_restriction", "syntax.rule.head-restriction"),
+    ("chain-condition", "_head_restriction", "syntax.rule.head-restriction"),
     ("borrow-place", "_borrow_form", "syntax.rule.borrow-form"),
     ("if-head", "_head_binding", "syntax.rule.borrow-form"),
     ("while-expr", "_head_binding", "syntax.rule.borrow-form"),
     ("guard-condition", "_head_binding", "syntax.rule.borrow-form"),
+    ("condition-chain", "_head_binding", "syntax.rule.borrow-form"),
+    ("guard-chain", "_head_binding", "syntax.rule.borrow-form"),
+    ("condition-chain", "_chain_assignment", "syntax.rule.chain-assignment"),
+    ("guard-chain", "_chain_assignment", "syntax.rule.chain-assignment"),
+    ("while-expr", "_loop_assignment", "syntax.rule.chain-assignment"),
     ("try-expr", "_try_block", "syntax.rule.try-block"),
     ("while-expr", "_infinite_loop", "syntax.rule.infinite-loop"),
     ("refused-brace-condition", "_brace_condition", "syntax.rule.infinite-loop"),
@@ -1278,7 +1285,10 @@ class Forest:
 
     def _condition_head(self, d):
         """The condition an `if` head, a conditional `while` or a boolean
-        `guard` holds, or None for another alternative of theirs."""
+        `guard` holds, or None for another alternative of theirs. A chain
+        begins with its first condition."""
+        if d.nt in ("condition-chain", "guard-chain"):
+            return d
         alt = self._alt(d)
         if alt == "syntax.expr.if-head.condition":
             return d
@@ -1288,6 +1298,36 @@ class Forest:
             if not isinstance(k, int) and k.nt == "head-expr":
                 return k
         return None
+
+    def _chain_assignment(self, d):
+        """A chained assignment is a chain's last condition, so a `&&` after its
+        value is refused at the `&&` (syntax.rule.chain-assignment)."""
+        for binding, _ in self._assignments(d):
+            if binding.j < d.j:
+                return binding.j
+        return None
+
+    def _loop_assignment(self, d):
+        """A `while` chain takes no chained assignment, so one is refused at its
+        `=` (syntax.rule.chain-assignment)."""
+        for chain in self._kids_named(d, "condition-chain"):
+            for _, subject in self._assignments(chain):
+                return self._word(subject, "=")
+        return None
+
+    def _assignments(self, chain):
+        """(binding, subject) of each chained assignment a chain tests itself, a
+        construct nested in one of its conditions left out."""
+        out = []
+        for k in self._real_kids(chain):
+            if isinstance(k, int) or k.nt == "chain-condition":
+                continue
+            if k.nt != "optional-binding":
+                out.extend(self._assignments(k))
+                continue
+            out.extend((k, subject) for subject in self._kids_named(k, "binding-subject")
+                       if self._alt(subject) != "syntax.stmt.binding-subject.value")
+        return out
 
     def _try_block(self, d):
         """`try` directly followed by `{` is a try block (syntax.rule.try-block)."""

@@ -1122,7 +1122,8 @@ over a lend; the parser refuses v0.18.0's `guard borrow let e = … else { … }
 (syntax.stmt.refused-guard-borrow), and so a bare `borrow` block there, which
 reads as that binding (§13, syntax.rule.borrow-form); a parenthesized `borrow`
 block is a boolean condition. A reference binding, `guard &var p = e else { … }`,
-is refused for the same reason (syntax.stmt.refused-guard-reference).
+is refused for the same reason (syntax.stmt.refused-guard-reference), as any
+condition of a chain too (§7.6).
 
 ```ebnf
 # syntax.stmt.guard  status=current  spec="Control Flow"  node=Guard
@@ -1130,17 +1131,35 @@ guard-stmt ::= "guard" "let" binding-target "=" binding-subject NEWLINE* "else" 
     | "guard" "var" binding-target "=" binding-subject NEWLINE* "else" NEWLINE* block  @syntax.stmt.guard.var
     | "guard" ( "let" | "var" ) refused-reference-let "=" binding-subject NEWLINE* "else" NEWLINE* block  @syntax.stmt.guard.refused-reference-let
     | guard-condition  @syntax.stmt.guard.condition
+    | "guard" guard-chain NEWLINE* "else" NEWLINE* block  @syntax.stmt.guard.chain
     | refused-guard-borrow  @syntax.stmt.guard.refused-borrow
     | refused-guard-reference  @syntax.stmt.guard.refused-reference
+    | "guard" refused-chain-operator NEWLINE* "else" NEWLINE* block  @syntax.stmt.guard.refused-chain-operator
 
 # syntax.stmt.guard-condition  status=lockdown  spec="Control Flow"  node=-  ref="SL-400 c6"
 guard-condition ::= "guard" head-expr NEWLINE* "else" NEWLINE* block
 
+# syntax.stmt.guard-chain  status=lockdown  spec="Condition chains"  node=Chain  ref="SL-1358"
+guard-chain ::= ( ( chain-condition "&&" NEWLINE* )+ optional-binding | optional-binding "&&" NEWLINE* guard-term ) ( "&&" NEWLINE* guard-term )*
+
+# syntax.stmt.guard-term  status=lockdown  spec="Condition chains"  node=-  ref="SL-1358"
+guard-term ::= chain-condition  @syntax.stmt.guard-term.condition
+    | optional-binding  @syntax.stmt.guard-term.binding
+
 # syntax.stmt.binding-subject  status=current  spec="Optionals"  node=-
-binding-subject ::= head-expr  @syntax.stmt.binding-subject.value
-    | optional-chain-target "=" expr  @syntax.stmt.binding-subject.chain-assign
-    | borrow-optional-target "=" expr  @syntax.stmt.binding-subject.borrow-chain-assign
+binding-subject ::= binding-value  @syntax.stmt.binding-subject.value
+    | optional-chain-target "=" binding-value  @syntax.stmt.binding-subject.chain-assign
+    | borrow-optional-target "=" binding-value  @syntax.stmt.binding-subject.borrow-chain-assign
+
+# syntax.stmt.binding-value  status=lockdown  spec="Condition chains"  node=Coalesce  ref="SL-1358"
+binding-value ::= bitor-expr ( "??" NEWLINE* bitor-expr )*
 ```
+
+A binding's value at an `if`, `else if`, `while` or `guard` head is an expression
+with no `&&` or `||` at its outer level: a `&&` there ends the value and starts
+the head's next condition (§7.6), and a `||` is refused
+(syntax.expr.refused-chain-operator). In parentheses either is part of the
+value, as in `if let ok = saved ?? (a && b) { … }`.
 
 ## 7. Expressions
 
@@ -1604,7 +1623,10 @@ else-arm ::= NEWLINE* "else" NEWLINE* block
 if-head ::= head-expr  @syntax.expr.if-head.condition
     | optional-binding  @syntax.expr.if-head.binding
     | reference-binding  @syntax.expr.if-head.reference
+    | condition-chain  @syntax.expr.if-head.chain
     | borrow-unwrap  @syntax.expr.if-head.borrow
+    | refused-chain-operator  @syntax.expr.if-head.refused-chain-operator
+    | refused-chain-borrow  @syntax.expr.if-head.refused-chain-borrow
 
 # syntax.expr.optional-binding  status=current  spec="Optionals"  node=LetArm
 optional-binding ::= "let" binding-target "=" binding-subject  @syntax.expr.optional-binding.let
@@ -1612,8 +1634,36 @@ optional-binding ::= "let" binding-target "=" binding-subject  @syntax.expr.opti
     | ( "let" | "var" ) refused-reference-let "=" binding-subject  @syntax.expr.optional-binding.refused-reference
 
 # syntax.expr.reference-binding  status=lockdown  spec="Reference bindings (`&var`)"  node=RefArm  ref="SL-1383"
-reference-binding ::= "&" "var" binding-name "=" head-expr  @syntax.expr.reference-binding.name
-    | refused-reference-tuple "=" head-expr  @syntax.expr.reference-binding.refused-tuple
+reference-binding ::= "&" "var" binding-name "=" binding-value  @syntax.expr.reference-binding.name
+    | refused-reference-tuple "=" binding-value  @syntax.expr.reference-binding.refused-tuple
+```
+
+A head may join its conditions with `&&`, some of them bindings, as in
+`if let user = find(id) && user.active { … }`. With a binding among them they
+are a condition chain, one flat node holding the conditions in order; with none
+the head is an ordinary `&&` expression. Each condition sees the names the ones
+before it bind. A `while` takes the same chain, and a `guard` the same but for a
+reference binding, which it refuses anywhere. A chain joins with `&&` alone: a
+`||` in one, or a `??` in a condition that is not a binding's value, is refused
+unless parentheses hold it (syntax.expr.refused-chain-operator). A chained
+assignment, `let _ = a?.b = v`, is the last condition of an `if` or `guard` chain,
+and a `while` chain takes none (§13, syntax.rule.chain-assignment). v0.18.0's
+`borrow` head joins no chain (syntax.expr.refused-chain-borrow).
+
+```ebnf
+# syntax.expr.condition-chain  status=lockdown  spec="Condition chains"  node=Chain  ref="SL-1358"
+condition-chain ::= ( ( chain-condition "&&" NEWLINE* )+ chain-binding | chain-binding "&&" NEWLINE* chain-term ) ( "&&" NEWLINE* chain-term )*
+
+# syntax.expr.chain-term  status=lockdown  spec="Condition chains"  node=-  ref="SL-1358"
+chain-term ::= chain-condition  @syntax.expr.chain-term.condition
+    | chain-binding  @syntax.expr.chain-term.binding
+
+# syntax.expr.chain-condition  status=lockdown  spec="Condition chains"  node=-  ref="SL-1358"
+chain-condition ::= bitor-expr
+
+# syntax.expr.chain-binding  status=lockdown  spec="Condition chains"  node=-  ref="SL-1358"
+chain-binding ::= optional-binding  @syntax.expr.chain-binding.optional
+    | reference-binding  @syntax.expr.chain-binding.reference
 ```
 
 A `match` takes arms that start with `case`. Arms are separated by a comma, a
@@ -1659,14 +1709,17 @@ parentheses, `for key, value in m`, is refused (syntax.expr.refused-for-names).
 # syntax.expr.while  status=current  spec="Control Flow"  node=While
 while-expr ::= "while" head-expr NEWLINE* block  @syntax.expr.while.conditional
     | "while" reference-binding NEWLINE* block  @syntax.expr.while.reference
+    | "while" condition-chain NEWLINE* block  @syntax.expr.while.chain
     | "while" borrow-unwrap NEWLINE* block  @syntax.expr.while.borrow
     | "while" block  @syntax.expr.while.infinite
     | refused-brace-condition  @syntax.expr.while.refused-brace-condition
+    | "while" refused-chain-operator NEWLINE* block  @syntax.expr.while.refused-chain-operator
+    | "while" refused-chain-borrow NEWLINE* block  @syntax.expr.while.refused-chain-borrow
 
 # syntax.expr.while-let  status=current  spec="Optional binding in a loop header (`while let`)"  node=WhileLet
-while-let-expr ::= "while" "let" binding-target "=" head-expr NEWLINE* block  @syntax.expr.while-let.let
-    | "while" "var" binding-target "=" head-expr NEWLINE* block  @syntax.expr.while-let.var
-    | "while" ( "let" | "var" ) refused-reference-let "=" head-expr NEWLINE* block  @syntax.expr.while-let.refused-reference
+while-let-expr ::= "while" "let" binding-target "=" binding-value NEWLINE* block  @syntax.expr.while-let.let
+    | "while" "var" binding-target "=" binding-value NEWLINE* block  @syntax.expr.while-let.var
+    | "while" ( "let" | "var" ) refused-reference-let "=" binding-value NEWLINE* block  @syntax.expr.while-let.refused-reference
     | refused-while-let-else  @syntax.expr.while-let.refused-else
 
 # syntax.expr.for  status=current  spec="Control Flow"  node=For
@@ -1798,8 +1851,8 @@ borrow-place ::= "borrow" postfix-expr  @syntax.borrow.place.shared
 borrow-optional-target ::= "borrow" "var" optional-chain-target
 
 # syntax.borrow.unwrap  status=deprecated  spec="Conditional lends (`borrows -> &T?`)"  node=BorrowArm  ref="SL:borrowing §12"
-borrow-unwrap ::= "borrow" "let" binding-name "=" head-expr  @syntax.borrow.unwrap.let
-    | "borrow" "var" binding-name "=" head-expr  @syntax.borrow.unwrap.var
+borrow-unwrap ::= "borrow" "let" binding-name "=" binding-value  @syntax.borrow.unwrap.let
+    | "borrow" "var" binding-name "=" binding-value  @syntax.borrow.unwrap.var
 
 # syntax.borrow.for  status=deprecated  spec="Borrowing structs"  node=ForBorrow  ref="SL:borrowing §12"
 for-borrow ::= "for" "borrow" "let" binding-name "in" head-expr NEWLINE* block  @syntax.borrow.for.let
@@ -1918,7 +1971,15 @@ refused-partial-named-tuple ::= "(" tuple-field "," expr ( "," ( expr | tuple-fi
     | "(" expr "," tuple-field ( "," ( expr | tuple-field ) )* ")"  @syntax.expr.refused-partial-named-tuple.positional-first
 
 # syntax.expr.refused-while-let-else  status=removed  spec="Optional binding in a loop header (`while let`)"  node=Error
-refused-while-let-else ::= "while" "let" binding-target "=" head-expr NEWLINE* block NEWLINE* "else" NEWLINE* block
+refused-while-let-else ::= "while" "let" binding-target "=" binding-value NEWLINE* block NEWLINE* "else" NEWLINE* block  @syntax.expr.refused-while-let-else.let
+    | "while" condition-chain NEWLINE* block NEWLINE* "else" NEWLINE* block  @syntax.expr.refused-while-let-else.chain
+
+# syntax.expr.refused-chain-operator  status=removed  spec="Condition chains"  node=Error  ref="SL-1358"
+refused-chain-operator ::= ( chain-condition "&&" NEWLINE* )* chain-condition ( "||" | "??" ) NEWLINE* ( chain-condition ( "&&" | "||" | "??" ) NEWLINE* )* chain-binding ( ( "&&" | "||" ) NEWLINE* ( chain-binding | chain-condition ( "??" NEWLINE* chain-condition )* ) )*  @syntax.expr.refused-chain-operator.before
+    | ( chain-condition "&&" NEWLINE* )* chain-binding ( "&&" NEWLINE* chain-term )* ( "||" NEWLINE* ( chain-binding | chain-condition ( "??" NEWLINE* chain-condition )* ) | "&&" NEWLINE* chain-condition ( "??" NEWLINE* chain-condition )+ ) ( ( "&&" | "||" ) NEWLINE* ( chain-binding | chain-condition ( "??" NEWLINE* chain-condition )* ) )*  @syntax.expr.refused-chain-operator.after
+
+# syntax.expr.refused-chain-borrow  status=removed  spec="Condition chains"  node=Error  ref="SL-1358"
+refused-chain-borrow ::= borrow-unwrap ( ( "&&" | "||" ) NEWLINE* chain-term )+
 
 # syntax.expr.refused-brace-condition  status=removed  spec="Control Flow"  node=Error  ref="SL-440"
 refused-brace-condition ::= "while" head-expr NEWLINE* block
@@ -1950,7 +2011,7 @@ refused-guard-borrow ::= "guard" "borrow" "let" binding-name "=" head-expr NEWLI
     | "guard" "borrow" "var" binding-name "=" head-expr NEWLINE* "else" NEWLINE* block  @syntax.stmt.refused-guard-borrow.var
 
 # syntax.stmt.refused-guard-reference  status=removed  spec="Reference bindings (`&var`)"  node=Error  ref="SL-1383"
-refused-guard-reference ::= "guard" "&" "var" binding-target "=" head-expr NEWLINE* "else" NEWLINE* block
+refused-guard-reference ::= "guard" ( guard-term "&&" NEWLINE* )* "&" "var" binding-target "=" binding-value ( "&&" NEWLINE* chain-term )* NEWLINE* "else" NEWLINE* block
 
 # syntax.stmt.refused-reference-let  status=removed  spec="Reference bindings (`&var`)"  node=Error  ref="SL-1383"
 refused-reference-let ::= "&" "var" binding-name
@@ -2009,6 +2070,8 @@ Each refused form, why it is refused, and what its diagnostic suggests:
 | syntax.expr.refused-capture-self | `self` may be captured only as a borrow. | `[&self]` or `[&var self]` |
 | syntax.expr.refused-partial-named-tuple | A named tuple labels every element or none. | label every element, or none |
 | syntax.expr.refused-while-let-else | The loop ends when the binding fails, so an `else` has nothing to mean. | `if let … else` |
+| syntax.expr.refused-chain-operator | A binding's name is there only where its condition held, so no `\|\|` joins one to another condition: the block would run with the name unbound. `??` binds looser than `&&`, so unbracketed it would take the whole chain before it as its left side. | `if let x = o && (a \|\| b) { … }`, `if let x = o && (flag ?? false) { … }`, or an `if` for each side: `if let x = o { … } else if b { … }` |
+| syntax.expr.refused-chain-borrow | v0.18.0's `borrow` head is deprecated, and a plain `let` or `&var` binds the same place in a chain. | `if let e = m.find(&k) && e.ready { … }` |
 | syntax.expr.refused-brace-condition | A `{` right after `while` begins the infinite loop's body (syntax.rule.infinite-loop), so the condition never starts with a closure, map or set literal. | `while ({ check() }()) { step() }` |
 | syntax.expr.refused-for-names | A `for` head destructures its item with a tuple pattern. | `for (key, value) in m` |
 | syntax.stmt.refused-var-discard | `_` binds nothing, so there is nothing to mutate. The statement is the one position whose refusal is this production's; syntax.rule.discard-binding refuses `var _` at every other. | `let _ = e` |
@@ -2063,8 +2126,8 @@ postfix chain is the exception: each hop's charge is held until the whole chain
 ends, so a chain of 300 hops is refused at its 257th hop. The braces a
 construct requires (the body of an `if`, a `match` arm's block) add no charge
 of their own. Flat chains charge nothing per element: a binary chain of any
-length, a `??` chain, the arms of one `if` chain, a list of statements, a list
-of top-level items, and the `?` suffixes of a type.
+length, a `??` chain, a head's condition chain, the arms of one `if` chain, a
+list of statements, a list of top-level items, and the `?` suffixes of a type.
 
 | construct | charge | held until |
 |---|---|---|
@@ -2147,7 +2210,7 @@ generator covers every construct in every context the table allows.
 | recv | the expression a postfix hop applies to | only primaries and postfix chains; wider ones need parentheses |
 | idx | a subscript argument | none |
 | interp | an interpolation segment | parsed on its own; head restrictions do not carry in |
-| cond | the condition of `if`, `else if`, `while`, or a boolean `guard` | head |
+| cond | the condition of `if`, `else if`, `while`, or a boolean `guard`, or one condition of a chain there | head |
 | subj | the subject of `if let`, `guard let`, `while let`, `if &var`, `while &var`, `if borrow` or `while borrow` | head |
 | scrut | the scrutinee of `match` | head |
 | aguard | a match-arm guard, `case p if g` | head |
@@ -2233,8 +2296,8 @@ column:
 | syntax.expr.bitand | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | P | Y | Y | H | H | H | H | H | P | H | Y | Y | Y | N | Y | Y | S | P | Y | K | K | K | N | K | K | K | N |
 | syntax.expr.bitxor | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | P | Y | Y | H | H | H | H | H | P | H | Y | Y | Y | N | Y | Y | S | P | Y | K | K | K | N | K | K | K | N |
 | syntax.expr.bitor | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | P | Y | Y | H | H | H | H | H | P | H | Y | Y | Y | N | Y | Y | S | P | Y | K | K | K | N | K | K | K | N |
-| syntax.expr.and | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | P | Y | Y | H | H | H | H | H | P | H | Y | Y | Y | N | Y | Y | S | P | Y | K | K | K | N | K | K | K | N |
-| syntax.expr.or | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | P | Y | Y | H | H | H | H | H | P | H | Y | Y | Y | N | Y | Y | S | P | Y | K | K | K | N | K | K | K | N |
+| syntax.expr.and | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | P | Y | Y | H | P | H | H | H | P | H | Y | Y | Y | N | Y | Y | S | P | Y | K | K | K | N | K | K | K | N |
+| syntax.expr.or | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | P | Y | Y | H | P | H | H | H | P | H | Y | Y | Y | N | Y | Y | S | P | Y | K | K | K | N | K | K | K | N |
 | syntax.expr.coalesce | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | P | Y | Y | H | H | H | H | H | P | H | Y | Y | Y | N | Y | Y | S | P | Y | S | S | S | N | S | S | S | N |
 | syntax.expr.if | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | N | Y | Y | S | Y | Y | S | S | S | N | S | S | S | N |
 | syntax.expr.match | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | N | Y | Y | S | Y | Y | S | S | S | N | S | S | S | N |
@@ -2247,6 +2310,7 @@ column:
 | syntax.borrow.block | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | P | Y | Y | Y | Y | Y | S | Y | Y | Y | N | Y | Y | S | Y | S | S | S | S | N | S | S | S | N |
 | syntax.expr.optional-binding | N | N | N | N | N | N | N | N | N | N | N | N | N | Y | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N |
 | syntax.expr.reference-binding | N | N | N | N | N | N | N | N | N | N | N | N | N | Y | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N |
+| syntax.expr.condition-chain | N | N | N | N | N | N | N | N | N | N | N | N | N | Y | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N |
 | syntax.borrow.unwrap | N | N | N | N | N | N | N | N | N | N | N | N | N | Y | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N |
 | syntax.stmt.let | Y | N | Y | Y | Y | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N |
 | syntax.stmt.destructure | Y | N | Y | Y | Y | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N |
@@ -2258,6 +2322,7 @@ column:
 | syntax.stmt.lend | Y | N | Y | Y | Y | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N |
 | syntax.stmt.guard | Y | N | Y | Y | Y | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N |
 | syntax.stmt.guard-condition | Y | N | Y | Y | Y | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N |
+| syntax.stmt.guard-chain | N | N | N | N | N | N | N | N | N | N | N | N | N | Y | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N |
 | syntax.decl.static-assert | Y | N | Y | Y | Y | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N |
 | syntax.stmt.attributed-local | Y | N | Y | Y | Y | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N |
 | syntax.stmt.optional-assign | Y | N | Y | Y | Y | N | N | N | N | N | N | N | N | N | Y | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N |
@@ -2270,8 +2335,10 @@ refused binding (syntax.rule.borrow-form). The unwrap, syntax.borrow.unwrap (Y),
 and the reference binding, syntax.expr.reference-binding (Y), stand at an `if`,
 `else if` or `while` head, and at a `guard` head are refused
 (syntax.stmt.refused-guard-borrow, syntax.stmt.refused-guard-reference).
-syntax.expr.optional-binding (Y) is the `if` host's; `guard let` and
-`while let` are productions of their own.
+syntax.expr.optional-binding (Y) is the `if` host's, and a chain's at every host;
+`guard let` and `while let` are productions of their own. A chain,
+syntax.expr.condition-chain (Y), stands at an `if`, `else if` or `while` head, and
+at a `guard` head it is syntax.stmt.guard-chain (Y).
 
 ## 13. Disambiguation
 
@@ -2284,7 +2351,7 @@ decides. The constructs column names the productions a rule governs.
 | syntax.rule.generic-or-less | syntax.expr.name, syntax.expr.member, syntax.expr.optional-member, syntax.generic.args, syntax.expr.compare, syntax.type.cast-target | After a name or a member in an expression, `<` starts a speculative generic list. It is kept only if it parses and its `>` is followed by `(`, `.`, or, where a trailing closure may attach, `{`. Otherwise the tokens are re-read as comparisons. Once kept, the list ignores line breaks, and an error inside it, such as a trailing comma, is reported rather than re-read. So `f < g > (x)` is the generic call `f<g>(x)`, `show(a < b, c > (d))` calls `a<b, c>(d)`, and `FixedBuf<1 << 4>()` compares, because a shift is not in the constant grammar. Parenthesize a comparison to force it. A `<` after a complete cast target is speculative too, and the parser decides it at the list, never after a later failure. It opens a generic list when two things hold. First, the tokens up to its `>` parse as generic arguments, with a closing `>=` or `>>=` split as in a type. Second, the token after that `>` is one the productions allow after the cast target's type: `?`, another `as`, or any token that can follow a cast expression, such as a binary operator, a closing bracket, `,`, a line break, the end of input, a head's `{`, or `else` or `case`. Otherwise the `<` compares. A list opened this way ignores line breaks, as a committed one does. So `g(x as T<a, b> - c)` casts to `T<a, b>` and subtracts `c`, `for e in xs as Vector<Int> { }` casts, and `let t = x as Map<String,` followed by `Int>` on the next line is one cast. `n as Int < lim` compares the result of the cast, because no `>` closes a list. `let t = (n as Int < lim, m >= 0)` is a tuple of two comparisons, because `=` cannot follow a cast, and `(n as Int < lim, m > 0)` is too, because `0` cannot. In every other type, `<` always opens a generic list. | Layout; SL:architecture §3.2; SL-406 c17; SL-406 c22; SL-406 c23; SL-406 c25 | current |
 | syntax.rule.generic-close-split | syntax.generic.args, syntax.generic.params, syntax.type.named | The lexer keeps longest match (syntax.lex.longest-match). Where the first `>` of a `>=` or `>>=` token closes a generic list the parser has committed to, the parser splits the token after that `>`, and splits what remains the same way when it closes an enclosing list: `let v: Vector<Int>= w` closes the list and assigns, and `let m: Map<K, Vector<V>>= w` closes both lists and assigns. `>>` needs no split, because the lexer has no `>>` token. Elsewhere longest match stands, and a warning, never an error, flags the two spellings whose longest-match reading may not be the one meant: `o!= 5`, a comparison written directly after what reads as a postfix `!`, compares where `o! = 5` writes the payload; and `a&-b`, a wrapping operator written where a unary minus could follow `&`, subtracts where `a & -b` is a bitwise and of a negation. The warnings' category name is not part of the grammar. | Appendix B: Operators; SL-400 c6 | lockdown |
 | syntax.rule.trailing-closure | syntax.expr.call, syntax.expr.trailing-call, syntax.expr.closure, syntax.expr.implicit-member | A closure literal right after a call's `)`, or right after a name, a member or an implicit member, is a trailing-closure argument when its `{` is on the same line and the position allows one (syntax.rule.head-restriction). A name takes one bare (`run { 10 }`), with or without generic arguments. Only a name, member or implicit-member callee takes a trailing closure, and `.Case` takes one exactly as `Enum.Case` does; `foo() { }` attaches to `foo`, and a general callee such as `foo()(1)` takes none. There is at most one trailing closure. A line break before the `{` ends the call. | Functions; SL-310; SL-73 | current |
-| syntax.rule.head-restriction | syntax.expr.head, syntax.expr.if-head, syntax.expr.while, syntax.expr.while-let, syntax.expr.for, syntax.expr.match, syntax.expr.arm-guard, syntax.stmt.guard, syntax.stmt.binding-subject, syntax.borrow.binding, syntax.borrow.unwrap, syntax.borrow.for | In a head context (an `if`, `else if` or `while` condition, a binding subject, a `match` scrutinee, a match-arm guard, a `for` iterable, a `borrow` head) no trailing closure attaches at the outer level, because a `{` there begins the construct's body. `if v.any { $0 } { }` is refused; write `if v.any({ $0 }) { }`. Where this rule refuses one reading of a text and another rule refuses another reading, a parser reports this rule: `if v.any { $0 } { }` is also refused as a trailing closure on the `if`, and `borrow let x = f { a } {` as a place borrow, yet each is reported as a head restriction. | Control Flow; SL-2 c24; SL-411 c1 | current |
+| syntax.rule.head-restriction | syntax.expr.head, syntax.expr.if-head, syntax.expr.while, syntax.expr.while-let, syntax.expr.for, syntax.expr.match, syntax.expr.arm-guard, syntax.expr.chain-condition, syntax.stmt.guard, syntax.stmt.binding-subject, syntax.stmt.binding-value, syntax.borrow.binding, syntax.borrow.unwrap, syntax.borrow.for | In a head context (an `if`, `else if` or `while` condition, a binding subject, a `match` scrutinee, a match-arm guard, a `for` iterable, a `borrow` head) no trailing closure attaches at the outer level, because a `{` there begins the construct's body. `if v.any { $0 } { }` is refused; write `if v.any({ $0 }) { }`. Where this rule refuses one reading of a text and another rule refuses another reading, a parser reports this rule: `if v.any { $0 } { }` is also refused as a trailing closure on the `if`, and `borrow let x = f { a } {` as a place borrow, yet each is reported as a head restriction. | Control Flow; SL-2 c24; SL-411 c1 | current |
 | syntax.rule.head-reset | syntax.expr.head, syntax.expr.paren, syntax.expr.tuple, syntax.expr.array, syntax.expr.closure, syntax.expr.args, syntax.expr.subscript, syntax.expr.interpolation, syntax.stmt.block, syntax.expr.match-arms | Inside a head, any bracket, an interpolation segment and any brace-delimited block nested in the head start a fresh level where trailing closures attach again. The nested blocks are a closure body, a `match` expression's arms, and the body of an `if`, `else`, `while`, `for`, `try`, `catch` or `borrow` construct. So `if f(v.map { $0 }) { }`, `if (v.any { $0 > 1 }) { }` and `while match mode { case Draining -> queue.any { $0.urgent }, case _ -> false } { step() }` parse. | Control Flow; SL-400 c6; SL-406 c11 | lockdown |
 | syntax.rule.interpolation-segment | syntax.expr.interpolation, syntax.expr.interp-segment | Each expression segment of an interpolated string is parsed on its own as `interp-segment`. A blank segment is a format placeholder. Positions are source positions, and the nesting depth continues from the string's. | String; SL:architecture §3.1 | current |
 | syntax.rule.static-head | syntax.decl.static, syntax.decl.method, syntax.decl.requirement, syntax.decl.refused-effect-prefix | At a top-level item, `static` followed by a name declares a static, so `static sync: Int = 0` names a static `sync`. In an extension or trait body, `static` must be followed by `func`, and marks a static method. In either place, an effect word after `static` that is followed by `func`, `init`, a visibility, `static` or another effect word begins a refused head (syntax.rule.contextual-words). | Static methods | current |
@@ -2302,8 +2369,8 @@ decides. The constructs column names the productions a rule governs.
 | syntax.rule.arm-statement-end | syntax.expr.arm-body, syntax.stmt.return, syntax.stmt.break | In an unbraced arm body, `,` and `case` also end a statement, so `case 0 -> return case _ -> 1` is two arms and `return` has no operand. | Control Flow; SL-59 | current |
 | syntax.rule.one-call-node | syntax.expr.call, syntax.expr.argument | `Name(…)` is one call node whether `Name` is a function, a type, an enum case or a value; the tree records the arguments with their labels, and resolution decides. Labelled and positional arguments mix freely, so `f(a: 1, 2)` parses. | Functions; SL:architecture §3.2 | current |
 | syntax.rule.flat-else-if | syntax.expr.if, syntax.expr.else-if, syntax.expr.else | An `if` with its `else if` arms and final `else` is one node with an ordered arm list. `else if let` and `else if borrow` arms join the same list. | Control Flow; SL:architecture §3.2; SL-380 | current |
-| syntax.rule.flat-chains | syntax.expr.coalesce, syntax.expr.or, syntax.expr.and, syntax.expr.bitor, syntax.expr.bitxor, syntax.expr.bitand, syntax.expr.shift, syntax.expr.additive, syntax.expr.multiplicative, syntax.const.expr, syntax.const.term | A chain of one precedence tier is one node holding its operands and the operator between each pair. The tree's depth follows source nesting, not chain length. | SL:architecture §3.2; SL-380 | current |
-| syntax.rule.coalesce-grouping | syntax.expr.coalesce | A `??` chain is one flat node, and its operands group right to left: `a ?? b ?? 0` means `a ?? (b ?? 0)`, so it works over two optionals. | Optionals; SL-400 c6 | lockdown |
+| syntax.rule.flat-chains | syntax.expr.coalesce, syntax.expr.or, syntax.expr.and, syntax.expr.bitor, syntax.expr.bitxor, syntax.expr.bitand, syntax.expr.shift, syntax.expr.additive, syntax.expr.multiplicative, syntax.const.expr, syntax.const.term, syntax.expr.condition-chain, syntax.stmt.guard-chain | A chain of one precedence tier is one node holding its operands and the operator between each pair. The tree's depth follows source nesting, not chain length. | SL:architecture §3.2; SL-380 | current |
+| syntax.rule.coalesce-grouping | syntax.expr.coalesce, syntax.stmt.binding-value | A `??` chain is one flat node, and its operands group right to left: `a ?? b ?? 0` means `a ?? (b ?? 0)`, so it works over two optionals. | Optionals; SL-400 c6 | lockdown |
 | syntax.rule.compare-chain | syntax.expr.compare, syntax.expr.refused-compare-chain | A comparison takes exactly two operands. A chain such as `a < b < c` or `a == b == c` is refused, with the fixit `a < b && b < c`, so no comparison silently compares a `Bool`. | Ordering (`Comparable`); SL-400 c6 | lockdown |
 | syntax.rule.prefix-or-cast | syntax.expr.cast, syntax.expr.unary, syntax.expr.ref, syntax.expr.deref | A prefix operator binds tighter than `as`, following Appendix B: `-x as Int8` is `(-x) as Int8`, and `~b as UInt64` is `(~b) as UInt64`, which complements `b` before widening it. | Appendix B: Operators; SL-400 c6 | lockdown |
 | syntax.rule.try-extent | syntax.expr.try, syntax.expr.cast | `try`, `try?` and `try!` sit at the prefix tier and apply to the prefix expression after them, so `try parse_id() as UserId` casts the unwrapped value and `try f() + 1` adds to it. | Error routing at `try`; SL-400 c6 | lockdown |
@@ -2340,6 +2407,7 @@ decides. The constructs column names the productions a rule governs.
 | syntax.rule.borrows-root | syntax.decl.borrows-effect, syntax.decl.borrows-sync, syntax.decl.borrows-root, syntax.decl.root-path | Inside `borrows(`, a lone `sync` is the window effect and never a root, so `borrows(sync)` keeps its meaning. With a root, `sync` comes first and a comma follows: `borrows(sync, ROOT)`. A static named `sync` cannot be a root. The root form stands where `borrows` stands, so the effect order is unchanged. A function type takes no root, so `(Int) borrows(X) -> T` is refused. | Lending a static; SL-1156 | pending |
 | syntax.rule.requirement-borrows | syntax.decl.requirement, syntax.decl.borrows-effect | A trait requirement may be `borrows` or `borrows(sync)`. It may not be `consumes`. | Traits; SL:borrowing §5.4 | lockdown |
 | syntax.rule.reference-position | syntax.expr.ref | `&x` and `&var x` stand only as a call argument, or as the operand of a cast to a pointer type. | Reference passing | current |
+| syntax.rule.chain-assignment | syntax.expr.condition-chain, syntax.stmt.guard-chain, syntax.stmt.binding-subject | A chained assignment tested at a head, `let _ = a?.b = v`, is the last condition of its chain. A `&&` after its value could go on the value or start the next condition, and the two write different things, so it is refused at the `&&`: `if let _ = s?.on = (a && b) { … }` assigns the whole value, and `if let _ = s?.on = a { if b { … } }` tests `b` after the write. A `\|\|` there is refused by syntax.expr.refused-chain-operator. A `while` head takes no chained assignment, so one in its chain is refused at its `=`. | Condition chains; SL-1358 | lockdown |
 | syntax.rule.discard-binding | syntax.stmt.let, syntax.stmt.refused-var-discard, syntax.pat.var-binding, syntax.pat.borrow-binding, syntax.expr.optional-binding, syntax.expr.while-let, syntax.stmt.guard, syntax.borrow.binding, syntax.borrow.unwrap, syntax.expr.reference-binding, syntax.pat.reference-binding, syntax.expr.for, syntax.borrow.for | `let _ = e` discards the value, and `_` is the wildcard pattern. No `var` binding is named `_`: `_` binds nothing, so there is nothing to mutate, and in a `match` on a borrowed place a `var` binding may take an exclusive borrow for a name that does not exist. The rule refuses `var _` wherever a `var` binding stands: a payload's `var _`, `&var _` and `borrow var _` (write `_`), `if var _`, `else if var _`, `while var _` and `guard var _` (write `let _`), `if &var _`, `while &var _`, `if borrow var _` and `while borrow var _` (write `let _`), a `borrow` block's `var _` binding (write `let _`, so `borrow let _` for the first), and `for var _`, `for &var _` and `for borrow var _` (write `for _ in`). The statement `var _ = e` matches the refused form, never a binding, so its refusal is named by syntax.stmt.refused-var-discard; every other position is refused by this rule's name. | Variables and Mutability; SL-980 | current |
 | syntax.rule.try-route-case | syntax.expr.try-route | The routing clause names an enum and a case, so its path has at least two segments: `try(as ConfigError.Alloc)`. | Error routing at `try` | current |
 | syntax.rule.import-names | syntax.decl.import-symbols, syntax.decl.import-symbol | One selective import binds each local name once, so `import m.{a, b as a}` is refused. | Imports | current |

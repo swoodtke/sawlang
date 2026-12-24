@@ -429,6 +429,20 @@ parses as another construct
             &&
             (Member (Name b) b)))))))
 
+// case: syntax.expr.and/bare:subj
+parses as another construct
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (If
+            (Chain
+              (LetArm.let (BindingName x) (Name a))
+              &&
+              (Name b))
+            (Block)))))))
+
 // case: syntax.expr.and/bare:rend
 parses as another construct
 (File
@@ -469,6 +483,9 @@ parses as another construct
             (Name a)
             ||
             (Member (Name b) b)))))))
+
+// case: syntax.expr.or/bare:subj
+refuses syntax.expr.refused-chain-operator
 
 // case: syntax.expr.or/bare:rend
 parses as another construct

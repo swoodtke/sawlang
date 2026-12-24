@@ -1,0 +1,50 @@
+// Conformance row R70 — a lend a condition binds stays open for the conditions
+// after it and for the body, and closes at the body's end or where a later
+// condition fails, the newest first and before the `else`; a condition that
+// binds nothing holds nothing, so the next may lend the same root (SL-1358).
+//
+// EXPECT: success
+// EXPECT-OUTPUT:
+// open a
+// open b
+// body 1 2
+// close b
+// close a
+// open a
+// open b
+// close b
+// close a
+// else 0
+// open a
+// close a
+// absent
+// open a
+// close a
+// open a
+// tested, then bound 1
+// close a
+
+struct Shelf { name: String, items: Vector<Int>, opened: Int }
+extension Shelf: NoCopy {}
+
+extension Shelf {
+    func at(&self, i: Int) borrows -> &Int? {
+        if i >= self.items.len() { return None }
+        print("open {}", self.name)
+        lend self.items[i]
+        print("close {}", self.name)
+    }
+}
+
+func main() {
+    var a = Shelf(name: "a", items: [1], opened: 0)
+    let b = Shelf(name: "b", items: [2], opened: 0)
+    if let x = a.at(0) && let y = b.at(0) && y > x { print("body {} {}", x, y) }
+    if let x = a.at(0) && let y = b.at(0) && x > y { print("no {}", x) } else {
+        a.items.clear()
+        print("else {}", a.items.len())
+        try! a.items.push(1)
+    }
+    if let x = a.at(0) && let y = b.at(5) { print(x + y) } else { print("absent") }
+    if let _ = a.at(0) && let x = a.at(0) { print("tested, then bound {}", x) }
+}

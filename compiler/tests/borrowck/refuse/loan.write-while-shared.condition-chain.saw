@@ -1,0 +1,17 @@
+// refuses: loan.write-while-shared at 14:32
+// a later condition may not write the place an earlier `let` borrows, whose
+// name the body still uses (SL-1358)
+// message: holds `s.item!` shared until its last use
+
+struct Res { id: Int }
+extension Res: NoCopy {}
+struct Shelf { item: Res?, spare: Int? }
+extension Shelf: NoCopy {}
+
+func clear(s: &var Shelf) -> Bool { s.item = None; true }
+
+func f(s: &var Shelf) {
+    if let r = s.item && clear(&var s) { print(r.id) }
+}
+
+func main() {}

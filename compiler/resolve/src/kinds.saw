@@ -93,6 +93,7 @@ public func res_is_statement_alt(alt: Alt?) -> Bool {
         case Stmt_AttributedLocal -> true,
         case Stmt_Guard_Let -> true,
         case Stmt_Guard_Var -> true,
+        case Stmt_Guard_Chain -> true,
         case _ -> false
     }
 }
@@ -189,6 +190,15 @@ public func res_is_closure_param(alt: Alt?) -> Bool {
         case Expr_ClosureParam_RefExclusive -> true,
         case _ -> false
     }
+}
+
+// Whether a node recording `alt` is a condition chain: an `if`'s, a `while`'s
+// or a `guard`'s conditions joined with `&&`, bindings among them.
+public func res_is_chain(alt: Alt?) -> Bool {
+    guard let a = alt else {
+        return false
+    }
+    a == Alt.Expr_ConditionChain || a == Alt.Stmt_GuardChain
 }
 
 // Whether a node recording `alt` is a head that binds: an optional binding, a

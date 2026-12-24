@@ -1,0 +1,378 @@
+// case: syntax.expr.condition-chain/if-and-else-if-heads
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (If
+            (Chain
+              (LetArm.let (BindingName x) (Name o))
+              &&
+              (Binary.pair (Name x) > (IntLit 0)))
+            (Block
+              (ExprStmt
+                (Call.paren
+                  (Name g)
+                  (Arg.positional (Name x)))))
+            (IfArm
+              (Chain
+                (Name a)
+                &&
+                (LetArm.var (BindingName y) (Name p))
+                &&
+                (LetArm.let
+                  (BindingName z)
+                  (Member (Name y) next)))
+              (Block
+                (ExprStmt
+                  (Call.paren
+                    (Name g)
+                    (Arg.positional (Name z))))))
+            else
+            (Block
+              (ExprStmt
+                (Call.paren (Name g))))))))))
+
+// case: syntax.expr.condition-chain/conditions-before-a-binding
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (If
+            (Chain
+              (Name a)
+              &&
+              (Name b)
+              &&
+              (LetArm.let (BindingName x) (Name o)))
+            (Block
+              (ExprStmt
+                (Call.paren
+                  (Name g)
+                  (Arg.positional (Name x)))))))))))
+
+// case: syntax.expr.condition-chain/a-reference-binding
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (If
+            (Chain
+              (RefArm.name (BindingName p) (Name best))
+              &&
+              (Binary.pair
+                (Member (Name p) score)
+                >
+                (IntLit 3))
+              &&
+              (RefArm.name
+                (BindingName q)
+                (Member (Name p) next)))
+            (Block
+              (Assign
+                (Member (Name q) score)
+                (IntLit 9)))))))))
+
+// case: syntax.expr.condition-chain/a-tuple-pattern
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (If
+            (Chain
+              (LetArm.let
+                (TuplePat.positional (NamePat a) (NamePat b))
+                (Name pair))
+              &&
+              (Binary.pair (Name a) == (Name b)))
+            (Block
+              (ExprStmt
+                (Call.paren
+                  (Name g)
+                  (Arg.positional (Name a)))))))))))
+
+// case: syntax.expr.condition-chain/a-line-ending-in-its-operator
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (If
+            (Chain
+              (LetArm.let (BindingName x) (Name o))
+              &&
+              (Member (Name x) ready)
+              &&
+              (LetArm.let
+                (BindingName y)
+                (Member (Name x) next)))
+            (Block
+              (ExprStmt
+                (Call.paren
+                  (Name g)
+                  (Arg.positional (Name y)))))))))))
+
+// case: syntax.expr.condition-chain/value-position
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (Let.immutable
+          (BindingName n)
+          (If
+            (Chain
+              (LetArm.let (BindingName x) (Name o))
+              &&
+              (Binary.pair (Name x) > (IntLit 0)))
+            (Block
+              (ExprStmt (Name x)))
+            else
+            (Block
+              (ExprStmt (IntLit 0)))))))))
+
+// case: syntax.expr.condition-chain/a-chain-inside-a-chain
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (If
+            (Chain
+              (LetArm.let (BindingName x) (Name o))
+              &&
+              (If
+                (Chain
+                  (LetArm.let (BindingName y) (Name x))
+                  &&
+                  (Binary.pair (Name y) > (IntLit 0)))
+                (Block
+                  (ExprStmt (BoolLit.true)))
+                else
+                (Block
+                  (ExprStmt (BoolLit.false)))))
+            (Block
+              (ExprStmt
+                (Call.paren
+                  (Name g)
+                  (Arg.positional (Name x)))))))))))
+
+// case: syntax.expr.condition-chain/a-loose-operator-in-parentheses
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (If
+            (Chain
+              (LetArm.let (BindingName x) (Name o))
+              &&
+              (Binary (Name a) || (Name b))
+              &&
+              (Coalesce (Name c) ?? (BoolLit.false)))
+            (Block
+              (ExprStmt
+                (Call.paren
+                  (Name g)
+                  (Arg.positional (Name x)))))))))))
+
+// case: syntax.expr.condition-chain/a-borrow-block-as-a-later-condition
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (If
+            (Chain
+              (LetArm.let (BindingName x) (Name o))
+              &&
+              (BorrowBlock
+                (BorrowBinding.let
+                  (BindingName y)
+                  (Subscript.single (Name v) (IntLit 0)))
+                (Block
+                  (ExprStmt
+                    (Member (Name y) ok)))))
+            (Block
+              (ExprStmt
+                (Call.paren
+                  (Name g)
+                  (Arg.positional (Name x)))))))))))
+
+// case: syntax.stmt.binding-value/a-coalesced-value-ends-at-the-operator
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (If
+            (Chain
+              (LetArm.let
+                (BindingName x)
+                (Coalesce (Name o) ?? (Name p) ?? (Name q)))
+              &&
+              (Binary.pair (Name x) > (IntLit 0)))
+            (Block
+              (ExprStmt
+                (Call.paren
+                  (Name g)
+                  (Arg.positional (Name x)))))))))))
+
+// case: syntax.stmt.binding-value/parentheses-keep-the-operator
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (If
+            (LetArm.let
+              (BindingName x)
+              (Coalesce
+                (Name o)
+                ??
+                (Binary (Name a) && (Name b))))
+            (Block
+              (ExprStmt
+                (Call.paren
+                  (Name g)
+                  (Arg.positional (Name x)))))))))))
+
+// case: syntax.stmt.binding-value/an-operator-inside-brackets
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (If
+            (Chain
+              (LetArm.let
+                (BindingName x)
+                (Call.paren
+                  (Name find)
+                  (Arg.positional
+                    (Binary (Name a) && (Name b)))))
+              &&
+              (LetArm.let
+                (BindingName y)
+                (Subscript.single
+                  (Name v)
+                  (Binary (Name i) | (IntLit 1)))))
+            (Block
+              (ExprStmt
+                (Call.paren
+                  (Name g)
+                  (Arg.positional (Name x)))))))))))
+
+// case: syntax.expr.while/a-chain
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (While.chain
+            (Chain
+              (LetArm.let
+                (BindingName x)
+                (Call.paren (Name next)))
+              &&
+              (Binary.pair (Name x) > (IntLit 0)))
+            (Block
+              (ExprStmt
+                (Call.paren
+                  (Name g)
+                  (Arg.positional (Name x)))))))
+        (ExprStmt
+          (While.chain
+            (Chain
+              (Name a)
+              &&
+              (RefArm.name
+                (BindingName p)
+                (Member (Name q) item)))
+            (Block
+              (CompoundAssign
+                (Member (Name p) n)
+                +=
+                (IntLit 1)))))))))
+
+// case: syntax.stmt.guard/a-chain
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (Guard.chain
+          (Chain
+            (LetArm.let (BindingName x) (Name o))
+            &&
+            (Binary.pair (Name x) > (IntLit 0)))
+          (Block (Return)))
+        (Guard.chain
+          (Chain
+            (Name a)
+            &&
+            (LetArm.var (BindingName y) (Name p))
+            &&
+            (LetArm.let
+              (BindingName _)
+              (OptionalChain
+                (OptionalMember (Name s) n))
+              =
+              (Name y)))
+          (Block (Return)))))))
+
+// case: syntax.rule.chain-assignment/a-chained-assignment-last
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (If
+            (Chain
+              (Name a)
+              &&
+              (LetArm.let
+                (BindingName _)
+                (OptionalChain
+                  (OptionalMember (Name s) n))
+                =
+                (Coalesce (Name b) ?? (Name c))))
+            (Block
+              (ExprStmt
+                (Call.paren (Name g))))))))))
+
+// case: syntax.rule.chain-assignment/its-value-in-parentheses
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (If
+            (LetArm.let
+              (BindingName _)
+              (OptionalChain
+                (OptionalMember (Name s) on))
+              =
+              (Binary (Name a) && (Name b)))
+            (Block
+              (ExprStmt
+                (Call.paren (Name g))))))))))
+
+// case: syntax.expr.and/a-head-with-no-binding-is-an-expression
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (If
+            (Coalesce
+              (Binary
+                (Binary (Name a) && (Name b))
+                ||
+                (Name c))
+              ??
+              (Name d))
+            (Block
+              (ExprStmt
+                (Call.paren (Name g))))))))))

@@ -13,7 +13,7 @@ import sawresolve.imports.{res_decl_binding}
 import sawresolve.layer.{FrontLayer}
 import sawresolve.lang.{ResLang}
 import sawresolve.kinds.{res_is_capture, res_is_closure_param, res_is_decl_item,
-                             res_is_head_binding, res_is_plain_expr, res_is_plain_statement,
+                             res_is_chain, res_is_head_binding, res_is_plain_expr, res_is_plain_statement,
                              res_is_statement_alt, res_is_type_alt, res_names_type}
 import sawresolve.lookup.{ResShadow, ResSpace}
 import sawresolve.model.{ResBindKind, ResBinding, ResCall, ResCallClass, ResConformance, ResDeclKind}
@@ -599,6 +599,7 @@ extension ResProgram {
             },
             case Stmt_Guard_Let -> self.walk_guard_binding(s),
             case Stmt_Guard_Var -> self.walk_guard_binding(s),
+            case Stmt_Guard_Chain -> self.walk_guard_chain(s),
             case _ -> {
                 if res_is_plain_statement(alt) {
                     self.walk_expr_children(s)
@@ -706,6 +707,46 @@ extension ResProgram {
             k = k + 1
         }
         self.bind_target(target, ResShadow.Derivable, before)
+    }
+
+    // `guard CHAIN else { ... }`: the else block, which sees none of the
+    // chain's bindings, then the chain, whose bindings join the enclosing scope
+    // as they are made.
+    func walk_guard_chain(&var self, s: Int) {
+        let block = self.last_node_child(s)
+        self.walk_block(block)
+        let chain = self.first_node_child(s)
+        let _ = self.walk_chain(chain, false)
+    }
+
+    // A condition chain's terms in order, each seeing the bindings of those
+    // before it. `nested`, a binding opens a scope of its own, so a later one
+    // may shadow it by deriving from it. Returns how many scopes are left open,
+    // for the caller to close past the body.
+    // ENTRY POINTS:
+    //     walk_guard_chain
+    //     open_head
+    func walk_chain(&var self, chain: Int, nested: Bool) -> Int {
+        var opened = 0
+        let n = self.child_count(chain)
+        var k = 0
+        while k < n {
+            let term = self.child(chain, k)
+            k = k + 1
+            if self.is_leaf(term) {
+                continue
+            }
+            let before = self.records.len()
+            self.walk_head(term)
+            if res_is_head_binding(self.alt_of(term)) {
+                if nested {
+                    self.push_scope()
+                    opened = opened + 1
+                }
+                self.bind_head(term, before)
+            }
+        }
+        opened
     }
 
     // A binding target: a BindingName or a tuple pattern.
@@ -1060,6 +1101,10 @@ extension ResProgram {
                 self.walk_expr_children(e)
                 self.unbound()
             },
+            case Expr_While_Chain -> {
+                self.walk_arm(e)
+                self.unbound()
+            },
             case Expr_While_Reference -> {
                 self.walk_arm(e)
                 self.unbound()
@@ -1401,10 +1446,9 @@ extension ResProgram {
             } else if self.is_alt(c, Alt.Stmt_Block) {
                 if head >= 0 {
                     self.push_scope()
-                    let before = self.records.len()
-                    self.walk_head(head)
-                    self.bind_head(head, before)
+                    let opened = self.open_head(head)
                     self.walk_block(c)
+                    self.close_head(opened)
                     self.pop_scope()
                     head = -1
                 } else {
@@ -1417,14 +1461,35 @@ extension ResProgram {
         }
     }
 
+    // A head whose bindings its block sees: resolved, then bound. Returns the
+    // scopes a chain leaves open, which `close_head` closes.
+    func open_head(&var self, head: Int) -> Int {
+        if res_is_chain(self.alt_of(head)) {
+            return self.walk_chain(head, true)
+        }
+        let before = self.records.len()
+        self.walk_head(head)
+        self.bind_head(head, before)
+        0
+    }
+
+    func close_head(&var self, opened: Int) {
+        var k = 0
+        while k < opened {
+            self.pop_scope()
+            k = k + 1
+        }
+    }
+
     // A construct of a head and a block: an `else if` arm, a `while` with a
-    // borrow head, a `while let`. The head's bindings are in scope in the
-    // block only.
+    // borrow head, a reference binding or a chain, a `while let`. The head's
+    // bindings are in scope in the block only.
     func walk_arm(&var self, e: Int) {
         self.push_scope()
         let n = self.child_count(e)
         var k = 0
         var target = -1
+        var opened = 0
         let before = self.records.len()
         while k < n {
             let c = self.child(e, k)
@@ -1440,14 +1505,12 @@ extension ResProgram {
                 self.walk_block(c)
             } else if self.is_binding_target(c) && target < 0 {
                 target = c
-            } else if res_is_head_binding(self.alt_of(c)) {
-                self.walk_head(c)
-                self.bind_head(c, before)
             } else {
-                let _ = self.walk_expr(c)
+                opened = self.open_head(c)
             }
             k = k + 1
         }
+        self.close_head(opened)
         self.pop_scope()
     }
 

@@ -1317,6 +1317,9 @@ func a() { if let b = c { } }
 // case: syntax.expr.if-head.reference/alt
 func a() { if & var b = c { } }
 
+// case: syntax.expr.if-head.chain/alt
+func a() { if b && let c = d { } }
+
 // case: syntax.expr.if-head.borrow/alt
 func a() { if borrow let b = c { } }
 
@@ -1328,6 +1331,42 @@ func a() { if var b = c { } }
 
 // case: syntax.expr.reference-binding.name/alt
 func a() { while & var b = c { } }
+
+// case: syntax.expr.condition-chain/alt
+func a() { while b && let c = d { } }
+
+// case: syntax.expr.condition-chain/choice:0:((chain-condition "&&" NEWLINE*)+ chain-binding | chain-binding "&&" NEWLINE* chain-term)=1
+func a() { while b && let c = d { } }
+
+// case: syntax.expr.condition-chain/choice:0:((chain-condition "&&" NEWLINE*)+ chain-binding | chain-binding "&&" NEWLINE* chain-term)=2
+func a() { while let b = c && d { } }
+
+// case: syntax.expr.condition-chain/rep:1:("&&" NEWLINE* chain-term)*=0
+func a() { while b && let c = d { } }
+
+// case: syntax.expr.condition-chain/rep:1:("&&" NEWLINE* chain-term)*=1
+func a() { while b && let c = d && e { } }
+
+// case: syntax.expr.condition-chain/rep:1:("&&" NEWLINE* chain-term)*=many
+func a() { while b && let c = d && e && f && g { } }
+
+// case: syntax.expr.condition-chain/pair:0:((chain-condition "&&" NEWLINE*)+ chain-binding | chain-binding "&&" NEWLINE* chain-term)=2,1:("&&" NEWLINE* chain-term)*=many
+func a() { while let b = c && d && e && f && g { } }
+
+// case: syntax.expr.chain-term.condition/alt
+func a() { while let b = c && d { } }
+
+// case: syntax.expr.chain-term.binding/alt
+func a() { while let b = c && let d = e { } }
+
+// case: syntax.expr.chain-condition/alt
+func a() { while b && let c = d { } }
+
+// case: syntax.expr.chain-binding.optional/alt
+func a() { while let b = c && d { } }
+
+// case: syntax.expr.chain-binding.reference/alt
+func a() { while & var b = c && d { } }
 
 // case: syntax.expr.match/alt
 func a() { match b { } }
@@ -1510,6 +1549,22 @@ func a() { while & var b = c
 
 // case: syntax.expr.while.reference/rep:2:NEWLINE*=many
 func a() { while & var b = c
+
+
+    { } }
+
+// case: syntax.expr.while.chain/alt
+func a() { while b && let c = d { } }
+
+// case: syntax.expr.while.chain/rep:2:NEWLINE*=0
+func a() { while b && let c = d { } }
+
+// case: syntax.expr.while.chain/rep:2:NEWLINE*=1
+func a() { while b && let c = d
+    { } }
+
+// case: syntax.expr.while.chain/rep:2:NEWLINE*=many
+func a() { while b && let c = d
 
 
     { } }
@@ -8747,7 +8802,7 @@ func f() {
 
 // case: syntax.expr.and/cell:subj
 func f() {
-    if let x = a && b {
+    if let x = (a && b) {
     }
 }
 
@@ -8933,7 +8988,7 @@ func f() {
 
 // case: syntax.expr.or/cell:subj
 func f() {
-    if let x = a || b {
+    if let x = (a || b) {
     }
 }
 
@@ -10331,6 +10386,12 @@ func f() {
 // case: syntax.expr.reference-binding/cell:cond
 func f() {
     if &var x = a {
+    }
+}
+
+// case: syntax.expr.condition-chain/cell:cond
+func f() {
+    if let x = a && b {
     }
 }
 

@@ -14,6 +14,7 @@
 import sawparse.grammar.{Alt}
 import sawresolve.collect.{res_is_top_level}
 import sawresolve.dump.{res_sort_strings}
+import sawresolve.kinds.{res_is_chain}
 import sawresolve.layer.{FrontLayer}
 import sawresolve.model.{ResDeclKind, ResVis}
 import sawresolve.lang.{res_is_park_point}
@@ -3585,6 +3586,27 @@ extension TcProgram {
                     accessor = self.sync_lender(c)
                 }
             }
+        } else if res_is_chain(self.node_alt(id)) {
+            // A condition after the one that opened the window runs in it.
+            let n = self.child_count(id)
+            var k = 0
+            while k < n {
+                let term = self.child(id, k)
+                k = k + 1
+                if self.is_leaf(term) {
+                    continue
+                }
+                if accessor >= 0 {
+                    try! blocks.push(term)
+                    try! accessors.push(accessor)
+                } else {
+                    accessor = self.head_lender(term)
+                }
+            }
+            return
+        } else if self.has_alt(id, Alt.Expr_While_Chain) {
+            accessor = self.head_lender(self.res.first_node_child(id))
+            block = self.res.last_node_child(id)
         } else if self.lend_heads[id] || self.has_alt(id, Alt.Expr_While_Borrow) || self.has_alt(id, Alt.Expr_While_Reference) {
             // A `while let` or `while var` over a lend, `while &var` or `while
             // borrow`.
@@ -3605,8 +3627,31 @@ extension TcProgram {
         try! accessors.push(accessor)
     }
 
+    // The first `borrows(sync)` accessor whose lend head `head` binds for its
+    // block, `if let`, `if var`, `if &var` or `if borrow`, or a condition of the
+    // chain it is; -1 when none does.
+    func head_lender(&self, head: Int) -> Int {
+        if res_is_chain(self.node_alt(head)) {
+            let n = self.child_count(head)
+            var k = 0
+            while k < n {
+                let term = self.child(head, k)
+                k = k + 1
+                let found = if self.is_leaf(term) { -1 } else { self.head_lender(term) }
+                if found >= 0 {
+                    return found
+                }
+            }
+            return -1
+        }
+        if self.lend_heads[head] || self.has_alt(head, Alt.Expr_ReferenceBinding_Name) || self.has_alt(head, Alt.Borrow_Unwrap_Let) || self.has_alt(head, Alt.Borrow_Unwrap_Var) {
+            return self.sync_lender(self.res.last_node_child(head))
+        }
+        -1
+    }
+
     // Each arm of `if` node `id` whose head binds a `borrows(sync)` lend for
-    // its block: `if let`, `if var`, `if &var` or `if borrow`.
+    // its block (`head_lender`).
     public func sync_if_arms(&self, id: Int, blocks: &var Vector<Int>, accessors: &var Vector<Int>) {
         var accessor = -1
         let n = self.child_count(id)
@@ -3623,8 +3668,8 @@ extension TcProgram {
                     try! accessors.push(accessor)
                 }
                 accessor = -1
-            } else if self.lend_heads[c] || self.has_alt(c, Alt.Expr_ReferenceBinding_Name) || self.has_alt(c, Alt.Borrow_Unwrap_Let) || self.has_alt(c, Alt.Borrow_Unwrap_Var) {
-                accessor = self.sync_lender(self.res.last_node_child(c))
+            } else {
+                accessor = self.head_lender(c)
             }
         }
     }

@@ -1,5 +1,11 @@
 # Design 211 — let-chains: `if let x = opt && cond`
 
+**Built by SL-1358**, against today's language: the owner's answers of Dec 22 are
+on that issue. `while` takes the same chain, `&var` bindings join it, and an
+unbracketed `&&` after a chained assignment's value is refused, so "Explicitly
+out" no longer holds for `while`. The units and gates below describe the retired
+Python compiler; the spec's "Condition chains" is the rule.
+
 **Status: RULED Aug 11 (user: "let chains are useful, write the brief
 with Rust's spelling") + AUTHORED; queue after 208 (parser + binding
 machinery family, serial with parser-touching briefs). The motivating

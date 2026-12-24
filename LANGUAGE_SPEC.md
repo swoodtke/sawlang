@@ -366,6 +366,8 @@ if branch {
   function parameter shadowing a module `static`, and a closure parameter
   shadowing an enclosing local. The single-name `if let x = x` / `guard let x = x`
   stay legal by the main rule (the scrutinee references the shadowed binding).
+- A binding is not in scope in its own initializer. With no outer `x`, `let x = x`
+  is refused, and the message says so.
 - **Same-scope redefinition** obeys the same mentions-rule (design 107):
   `var data = read(); let data = parse(move data)` in *one* scope is legal because
   the initializer mentions `data`; a non-deriving `let data = fresh()` after a
@@ -1166,7 +1168,9 @@ Binding rules are `if let`'s, applied once per iteration:
   scrutinee is evaluated again (see [The Deinit trait](#the-deinit-trait)).
 
 There is no `else` clause. The absent case is the loop exit, so writing one is a
-parse error naming `if let ... else` as the one-shot form.
+parse error naming `if let ... else` as the one-shot form. A condition may follow
+the binding, `while let n = queue.pop() && n > 0` (see
+[Condition chains](#condition-chains)).
 
 A `while let` produces no value and cannot be used as an expression:
 
@@ -1195,6 +1199,100 @@ and act on the error.
 The scrutinee may suspend, in a driven or a spawned body alike; it is hoisted
 per iteration exactly as an `if let` scrutinee is (see the Concurrency section's
 G2 note).
+
+#### Condition chains
+
+An `if`, an `else if`, a `while` and a `guard` may join their conditions with
+`&&` when some of them are bindings: `let`, `var`, or, except at a `guard`,
+[`&var`](#reference-bindings-var). The conditions are asked left to right, and
+each sees the names the ones before it bound.
+
+```saw
+struct Player { name: String, score: Int }
+
+func find(id: Int) -> Player? {
+    if id == 1 { Player(name: "Ada", score: 9) } else { None }
+}
+
+func rank(id: Int, least: Int) -> Int {
+    guard let p = find(id) && p.score > least else { return 0 }
+    p.score
+}
+
+func main() {
+    if let p = find(1) && p.score > 5 { print(p.name) }     // prints: Ada
+    if let p = find(2) && p.score > 5 { print(p.name) } else { print("none") }
+    // prints: none
+    print(rank(1, 3))                                       // prints: 9
+
+    var best = find(1)
+    if &var p = best && p.score < 10 { p.score = 10 }
+    print(best!.score)                                      // prints: 10
+
+    var queue: Vector<Int> = [0, 3, 2]
+    while let n = queue.pop() && n > 0 { print(n) }
+    // prints: 2
+    // prints: 3
+}
+```
+
+- **A condition that fails skips the rest.** A binding fails on `None`, and any
+  other condition when it is `false`. Nothing written after it runs: no call, no
+  move, no assignment, no suspension.
+- **There is one `else`**, for whichever condition failed. It sees none of the
+  chain's names. The body of an `if` or a `while` sees all of them, and so does
+  the rest of the scope after a `guard`.
+- **A `while` asks the whole chain again on each pass**, and stops at the first
+  condition that fails. It takes no `else`.
+- **Each binding follows the rules it has alone**: the payload's copy tier, the
+  patterns it may take, a `move` scrutinee, shadowing. `if let x = x && x > 0`
+  and `if let c = c && let c = c.next` derive what they shadow, so both are
+  legal.
+- **What the chain bound ends once.** Where a later condition fails, the bindings
+  made before it are destroyed, newest first, and then the `else` runs. In a
+  `guard` chain, a binding made before the `guard` that a new one replaces is
+  destroyed once every condition has passed, since the `else` still sees it. One
+  that an earlier condition of the chain made is destroyed as it is replaced, as
+  between two `guard`s in a row.
+- **A lend stays open for the rest of the chain.** After
+  `if let e = m.find(&k) && …`, the later conditions and the body all run with
+  `m` borrowed, and a lock stays held: under a `borrows(sync)` lend no later
+  condition may suspend. A condition that binds nothing holds nothing, so
+  `if let _ = spin.try_lock() && let v = spin.try_lock()` over a `SpinLock` takes
+  the lock twice in turn.
+- **A place borrowed or marked is held to the name's last use**, as it is without
+  a chain. In `if &var p = s.best && s.best.is_some() { p.score = 1 }` the second
+  condition reads `s.best` while the body still needs `p`, so it is refused.
+  Where nothing after a condition uses `p`, that condition may name `s.best`.
+
+A binding's value ends at the first `&&` outside brackets, and a `??` before that
+belongs to it: `if let x = a ?? b && x > 0` binds `a ?? b` and then tests `x`.
+Brackets put a `&&` inside the value, as in `if let x = saved ?? (a && b)`.
+
+**A chain joins with `&&` alone.** An operator that binds looser is refused beside
+a binding unless brackets hold it, and the message writes your line with them:
+
+```saw-error
+// error-rule: syntax.expr.refused-chain-operator
+// error-contains: write `if let x = o && (x > 0 || force) { … }`
+func show(o: Int?, force: Bool) {
+    if let x = o && x > 0 || force { print(x) }
+    // error: `||` binds looser than `&&`, so one side of it would bind a name
+    //        the other does not, and the block could run without it: write
+    //        `if let x = o && (x > 0 || force) { … }`
+}
+```
+
+| Written | Refused because | Write |
+|---|---|---|
+| `if let x = o \|\| force { … }` | the block would run with `x` unbound | `if let x = o { … } else if force { … }` |
+| `if let x = o && flag ?? false { … }` | `??` would take the chain before it as its left side | `if let x = o && (flag ?? false) { … }` |
+| `if let _ = s?.on = a && b { … }` | `&& b` could be part of the value written or the next condition | `if let _ = s?.on = (a && b) { … }`, or an `if b` inside the block |
+
+A [chained assignment](#optionals) is therefore the last condition of its chain,
+and a `while` head takes none. Through v0.36.0 a `Bool??` read `if let x = o ?? a && b`
+as `o ?? (a && b)`. It now binds `o ?? a`, so write the brackets to keep the old
+reading.
 
 ---
 
@@ -8557,7 +8655,9 @@ included — is released at the end of the then-branch, on that same list of
 edges, so a `return` out of the branch releases it exactly as falling off the
 end of the branch does. A `guard let` binding is the deliberate exception: it
 outlives the guard by design, so it belongs to the enclosing scope and is
-released with it.
+released with it. Where a later condition of the same head fails, the bindings
+made before it are released before the `else` runs (see
+[Condition chains](#condition-chains)).
 
 A part the pattern discards dies when the construct that took it completes,
 the rule [Match consumes an owned enum](#match-consumes-an-owned-enum) states

@@ -64,6 +64,7 @@ PROBE_PATTERNS = (
     "coro_*.saw",
     "generic_default_*.saw",
     "conditional_lend_*.saw",
+    "condition_chain_*.saw",
     "borrow_value_read_*.saw",
     "temporary_part_*.saw",
     "match_whole_binding_*.saw",

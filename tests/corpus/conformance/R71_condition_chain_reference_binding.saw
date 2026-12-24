@@ -1,0 +1,33 @@
+// Conformance row R71 — a `&var` binding is a condition of an `if`, `else if`
+// or `while` chain: a later condition and the body read and write the original
+// through it. A plain place is held to the name's last use, so a later condition
+// that names the same place is refused while the body still uses the name, and
+// legal once nothing does; a lend is held to the `}` (SL-1358).
+//
+// EXPECT: error
+// EXPECT-ERROR-CONTAINS: `s.best` is borrowed here while the borrow
+// EXPECT-ERROR-CONTAINS: `p` now holds `v.find(0)`'s place for this block, so `v` is borrowed until the `}`
+
+struct Player { score: Int }
+extension Player: NoCopy {}
+struct Team { best: Player?, bench: Player? }
+extension Team: NoCopy {}
+
+func raise(p: &var Player) -> Bool { p.score += 1; true }
+
+// Legal: another place; the same place past the name's last use.
+func apart(s: &var Team) {
+    if &var p = s.best && raise(&var p) && &var q = s.bench && q.score < p.score { q.score = p.score }
+    if &var p = s.best && raise(&var p) && let again = s.best { print(again.score) }
+    while &var p = s.best && p.score < 9 { p.score += 1 }
+}
+
+func overlaps(s: &var Team) {
+    if &var p = s.best && s.best.is_some() { p.score = 9 }
+}
+
+func lent(v: &var Vector<Player>) {
+    if &var p = v.find(0) && raise(&var p) && v.len() > 0 { print("held") }
+}
+
+func main() {}

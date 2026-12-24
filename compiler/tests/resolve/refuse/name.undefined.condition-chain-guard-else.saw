@@ -1,0 +1,10 @@
+// refuses: name.undefined at 6:44
+// a `guard` chain's `else` sees none of its bindings (SL-1358)
+// message: cannot find `x` in scope
+
+func f(o: Int?) -> Int {
+    guard let x = o && x > 0 else { return x }
+    x
+}
+
+func main() {}

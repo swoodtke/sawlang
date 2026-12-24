@@ -1,0 +1,10 @@
+// refuses: name.undefined at 7:53
+// a chain's bindings are in scope in its later conditions and its body, never
+// in the `else` (SL-1358)
+// message: cannot find `x` in scope
+
+func f(o: Int?) {
+    if let x = o && x > 0 { print(x) } else { print(x) }
+}
+
+func main() {}

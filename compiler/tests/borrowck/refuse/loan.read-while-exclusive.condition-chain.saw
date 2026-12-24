@@ -1,0 +1,15 @@
+// refuses: loan.read-while-exclusive at 12:27
+// a later condition reads the place a `&var` condition holds, whose name the
+// body still uses (SL-1358)
+// message: holds `s.item!` exclusively until its last use
+
+struct Res { id: Int }
+extension Res: NoCopy {}
+struct Shelf { item: Res?, spare: Int? }
+extension Shelf: NoCopy {}
+
+func f(s: &var Shelf) {
+    if &var p = s.item && s.item.is_some() { p.id = 2 }
+}
+
+func main() {}

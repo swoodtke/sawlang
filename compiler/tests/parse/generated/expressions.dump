@@ -3118,6 +3118,19 @@
             (RefArm.name (BindingName b) (Name c))
             (Block)))))))
 
+// case: syntax.expr.if-head.chain/alt
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (If
+            (Chain
+              (Name b)
+              &&
+              (LetArm.let (BindingName c) (Name d)))
+            (Block)))))))
+
 // case: syntax.expr.if-head.borrow/alt
 (File
   (Declaration.func
@@ -3156,6 +3169,176 @@
         (ExprStmt
           (While.reference
             (RefArm.name (BindingName b) (Name c))
+            (Block)))))))
+
+// case: syntax.expr.condition-chain/alt
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (While.chain
+            (Chain
+              (Name b)
+              &&
+              (LetArm.let (BindingName c) (Name d)))
+            (Block)))))))
+
+// case: syntax.expr.condition-chain/choice:0:((chain-condition "&&" NEWLINE*)+ chain-binding | chain-binding "&&" NEWLINE* chain-term)=1
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (While.chain
+            (Chain
+              (Name b)
+              &&
+              (LetArm.let (BindingName c) (Name d)))
+            (Block)))))))
+
+// case: syntax.expr.condition-chain/choice:0:((chain-condition "&&" NEWLINE*)+ chain-binding | chain-binding "&&" NEWLINE* chain-term)=2
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (While.chain
+            (Chain
+              (LetArm.let (BindingName b) (Name c))
+              &&
+              (Name d))
+            (Block)))))))
+
+// case: syntax.expr.condition-chain/rep:1:("&&" NEWLINE* chain-term)*=0
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (While.chain
+            (Chain
+              (Name b)
+              &&
+              (LetArm.let (BindingName c) (Name d)))
+            (Block)))))))
+
+// case: syntax.expr.condition-chain/rep:1:("&&" NEWLINE* chain-term)*=1
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (While.chain
+            (Chain
+              (Name b)
+              &&
+              (LetArm.let (BindingName c) (Name d))
+              &&
+              (Name e))
+            (Block)))))))
+
+// case: syntax.expr.condition-chain/rep:1:("&&" NEWLINE* chain-term)*=many
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (While.chain
+            (Chain
+              (Name b)
+              &&
+              (LetArm.let (BindingName c) (Name d))
+              &&
+              (Name e)
+              &&
+              (Name f)
+              &&
+              (Name g))
+            (Block)))))))
+
+// case: syntax.expr.condition-chain/pair:0:((chain-condition "&&" NEWLINE*)+ chain-binding | chain-binding "&&" NEWLINE* chain-term)=2,1:("&&" NEWLINE* chain-term)*=many
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (While.chain
+            (Chain
+              (LetArm.let (BindingName b) (Name c))
+              &&
+              (Name d)
+              &&
+              (Name e)
+              &&
+              (Name f)
+              &&
+              (Name g))
+            (Block)))))))
+
+// case: syntax.expr.chain-term.condition/alt
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (While.chain
+            (Chain
+              (LetArm.let (BindingName b) (Name c))
+              &&
+              (Name d))
+            (Block)))))))
+
+// case: syntax.expr.chain-term.binding/alt
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (While.chain
+            (Chain
+              (LetArm.let (BindingName b) (Name c))
+              &&
+              (LetArm.let (BindingName d) (Name e)))
+            (Block)))))))
+
+// case: syntax.expr.chain-condition/alt
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (While.chain
+            (Chain
+              (Name b)
+              &&
+              (LetArm.let (BindingName c) (Name d)))
+            (Block)))))))
+
+// case: syntax.expr.chain-binding.optional/alt
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (While.chain
+            (Chain
+              (LetArm.let (BindingName b) (Name c))
+              &&
+              (Name d))
+            (Block)))))))
+
+// case: syntax.expr.chain-binding.reference/alt
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (While.chain
+            (Chain
+              (RefArm.name (BindingName b) (Name c))
+              &&
+              (Name d))
             (Block)))))))
 
 // case: syntax.expr.match/alt
@@ -3598,6 +3781,58 @@
         (ExprStmt
           (While.reference
             (RefArm.name (BindingName b) (Name c))
+            (Block)))))))
+
+// case: syntax.expr.while.chain/alt
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (While.chain
+            (Chain
+              (Name b)
+              &&
+              (LetArm.let (BindingName c) (Name d)))
+            (Block)))))))
+
+// case: syntax.expr.while.chain/rep:2:NEWLINE*=0
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (While.chain
+            (Chain
+              (Name b)
+              &&
+              (LetArm.let (BindingName c) (Name d)))
+            (Block)))))))
+
+// case: syntax.expr.while.chain/rep:2:NEWLINE*=1
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (While.chain
+            (Chain
+              (Name b)
+              &&
+              (LetArm.let (BindingName c) (Name d)))
+            (Block)))))))
+
+// case: syntax.expr.while.chain/rep:2:NEWLINE*=many
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (While.chain
+            (Chain
+              (Name b)
+              &&
+              (LetArm.let (BindingName c) (Name d)))
             (Block)))))))
 
 // case: syntax.expr.while.borrow/alt
@@ -20956,6 +21191,19 @@
         (ExprStmt
           (If
             (RefArm.name (BindingName x) (Name a))
+            (Block)))))))
+
+// case: syntax.expr.condition-chain/cell:cond
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (If
+            (Chain
+              (LetArm.let (BindingName x) (Name a))
+              &&
+              (Name b))
             (Block)))))))
 
 // case: syntax.expr.capture/cell:cap

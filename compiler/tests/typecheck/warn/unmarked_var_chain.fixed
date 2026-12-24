@@ -1,0 +1,23 @@
+// warns: 3
+// lint: unmarked-var
+// an unmarked `var` in a condition chain at an `if`, an `else if` and a `while`,
+// the first condition and a later one, each with the head of its own construct (SL-1358)
+// message: write `if &var e`
+// message: write `while &var e`
+
+struct Hit { hits: Int }
+
+func count(m: &var Map<String, Hit>, key: String, least: Int?) {
+    if let n = least && &var e = m.find(&key) && e.hits > n {
+        e.hits += 1
+    } else if &var e = m.find(&key) && e.hits > 0 {
+        e.hits = 0
+    }
+    while &var e = m.find(&key) && e.hits < 3 { e.hits += 1 }
+}
+
+func main() {
+    var m = Map<String, Hit>()
+    m["a"] = Hit(hits: 1)
+    count(&var m, "a", 0)
+}

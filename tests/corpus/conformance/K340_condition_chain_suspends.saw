@@ -1,0 +1,76 @@
+// Conformance row K340 — a condition of a chain may suspend, at an `if`, a
+// `guard` and a `while`: a sibling runs while it waits, what earlier conditions
+// bound lives across it, a condition the chain never reaches does not suspend,
+// and a cancel between two conditions leaves through the `else` with each
+// binding dropped once (SL-1358).
+//
+// EXPECT: success
+// EXPECT-OUTPUT:
+// ask a
+// ask b
+// got a
+// ask a again
+// got b
+// end 1
+// got a again
+// end 2
+// sums 3 0
+// ask guard
+// got guard
+// guarded 5
+// looped 3
+// end 9
+// cancelled
+
+import std.channel.{Channel}
+import std.task.{yield_now}
+
+struct Res { id: Int }
+extension Res: NoCopy {
+    func deinit(&var self) { print("end {}", self.id) }
+}
+
+func ask(name: String, n: Int) -> Int? {
+    print("ask {}", name)
+    yield_now()
+    print("got {}", name)
+    n
+}
+
+func work(name: String, n: Int, least: Int) -> Int {
+    let held: Res? = Res(id: if least == 0 { 2 } else { 1 })
+    if let r = move held && let x = ask(name, n) && x > least && let y = ask("{name} again", x + r.id) { return y }
+    return 0
+}
+
+func guarded() -> Int {
+    guard let x = ask("guard", 4) && x > 3 else { return 0 }
+    x + 1
+}
+
+func quiet(n: Int) -> Int? { yield_now(); n }
+
+func looped() -> Int {
+    var n = 3
+    var turns = 0
+    while let x = quiet(n) && x > 0 { turns += 1; n -= 1 }
+    turns
+}
+
+func waits(ch: Channel<Int>) {
+    let held: Res? = Res(id: 9)
+    if let r = move held && let n = try? ch.receive() && let m = quiet(n) { print(r.id + m) } else if cancelled() { print("cancelled") }
+}
+
+func main() {
+    var group = TaskGroup()
+    let a = group.spawn(work("a", 1, 0))
+    let b = group.spawn(work("b", 5, 7))
+    print("sums {} {}", a.join(), b.join())
+    print("guarded {}", guarded())
+    print("looped {}", looped())
+    let w = group.spawn(waits(try! Channel<Int>()))
+    yield_now()
+    w.cancel()
+    w.join()
+}

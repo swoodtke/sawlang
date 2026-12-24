@@ -1,0 +1,17 @@
+// refuses: transfer.move-from-borrow at 14:45
+// a `while` chain borrows a payload that does not copy, so its binding is not
+// moved out (SL-1358)
+// message: it names a payload this `while let` borrows in place
+
+struct Res { id: Int }
+extension Res: NoCopy {}
+struct Shelf { item: Res?, spare: Int? }
+extension Shelf: NoCopy {}
+
+func take(r: Res) {}
+
+func f(s: &var Shelf) {
+    while let r = s.item && r.id > 0 { take(move r) }
+}
+
+func main() {}

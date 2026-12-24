@@ -1189,6 +1189,206 @@ func f() {
     let c = { [&var x = a] in x }
 }
 
+// case: syntax.expr.condition-chain/cell:stmt
+// parses as another construct
+func f() {
+    let x = a && b
+    x
+}
+
+// case: syntax.expr.condition-chain/cell:tail
+// parses as another construct
+func f() {
+    let x = a && b
+}
+
+// case: syntax.expr.condition-chain/cell:clos
+// parses as another construct
+func f() {
+    let c = {
+        let x = a && b
+        x
+    }
+}
+
+// case: syntax.expr.condition-chain/cell:catch
+// parses as another construct
+func f() {
+    try {
+        x
+    } catch {
+        let x = a && b
+        x
+    }
+}
+
+// case: syntax.expr.condition-chain/cell:arm
+// parses as another construct
+func f() {
+    match x {
+        case _ -> let x = a && b
+    }
+}
+
+// case: syntax.expr.condition-chain/cell:opnd
+func f() {
+    let v = let x = a && b * x
+}
+
+// case: syntax.expr.condition-chain/cell:rhs
+func f() {
+    let v = x && let x = a && b
+}
+
+// case: syntax.expr.condition-chain/cell:arg
+func f() {
+    f(let x = a && b)
+}
+
+// case: syntax.expr.condition-chain/cell:larg
+func f() {
+    f(a: let x = a && b)
+}
+
+// case: syntax.expr.condition-chain/cell:elem
+func f() {
+    let v = [let x = a && b]
+}
+
+// case: syntax.expr.condition-chain/cell:recv
+func f() {
+    let v = let x = a && b.b
+}
+
+// case: syntax.expr.condition-chain/cell:idx
+func f() {
+    let v = a[let x = a && b]
+}
+
+// case: syntax.expr.condition-chain/cell:interp
+func f() {
+    print("{let x = a && b}")
+}
+
+// case: syntax.expr.condition-chain/cell:subj
+func f() {
+    if let x = let x = a && b {
+    }
+}
+
+// case: syntax.expr.condition-chain/cell:scrut
+func f() {
+    match let x = a && b {
+        case _ -> x
+    }
+}
+
+// case: syntax.expr.condition-chain/cell:aguard
+func f() {
+    match x {
+        case _ if let x = a && b -> x
+    }
+}
+
+// case: syntax.expr.condition-chain/cell:iter
+func f() {
+    for i in let x = a && b {
+    }
+}
+
+// case: syntax.expr.condition-chain/cell:rend
+func f() {
+    for i in let x = a && b..x {
+    }
+}
+
+// case: syntax.expr.condition-chain/cell:bhead
+func f() {
+    borrow let x = let x = a && b {
+    }
+}
+
+// case: syntax.expr.condition-chain/cell:init
+func f() {
+    let v = let x = a && b
+}
+
+// case: syntax.expr.condition-chain/cell:asgn
+func f() {
+    v = let x = a && b
+}
+
+// case: syntax.expr.condition-chain/cell:crhs
+func f() {
+    v += let x = a && b
+}
+
+// case: syntax.expr.condition-chain/cell:atgt
+func f() {
+    let x = a && b = x
+}
+
+// case: syntax.expr.condition-chain/cell:ret
+func f() {
+    return let x = a && b
+}
+
+// case: syntax.expr.condition-chain/cell:brk
+func f() {
+    while x {
+        break let x = a && b
+    }
+}
+
+// case: syntax.expr.condition-chain/cell:lend
+func f() {
+    lend let x = a && b
+}
+
+// case: syntax.expr.condition-chain/cell:try
+func f() {
+    let v = try let x = a && b
+}
+
+// case: syntax.expr.condition-chain/cell:dflt
+func f(p: T = let x = a && b) {
+}
+
+// case: syntax.expr.condition-chain/cell:sinit
+static S: T = let x = a && b
+
+// case: syntax.expr.condition-chain/cell:alen
+func f() {
+    let v: [T; let x = a && b] = w
+}
+
+// case: syntax.expr.condition-chain/cell:rcnt
+func f() {
+    let v = [x; let x = a && b]
+}
+
+// case: syntax.expr.condition-chain/cell:cgen
+func f() {
+    let v: A<let x = a && b> = w
+}
+
+// case: syntax.expr.condition-chain/cell:raw
+enum E: T {
+    case A = let x = a && b
+}
+
+// case: syntax.expr.condition-chain/cell:aarg
+@align(let x = a && b)
+static S: T = x
+
+// case: syntax.expr.condition-chain/cell:sassert
+static_assert(let x = a && b, "m")
+
+// case: syntax.expr.condition-chain/cell:cap
+func f() {
+    let c = { [let x = a && b] in x }
+}
+
 // case: syntax.borrow.unwrap/cell:stmt
 func f() {
     borrow let x = a
@@ -3094,6 +3294,206 @@ static_assert(guard a else { return }, "m")
 // case: syntax.stmt.guard-condition/cell:cap
 func f() {
     let c = { [guard a else { return }] in x }
+}
+
+// case: syntax.stmt.guard-chain/cell:stmt
+// parses as another construct
+func f() {
+    let x = a && b
+    x
+}
+
+// case: syntax.stmt.guard-chain/cell:tail
+// parses as another construct
+func f() {
+    let x = a && b
+}
+
+// case: syntax.stmt.guard-chain/cell:clos
+// parses as another construct
+func f() {
+    let c = {
+        let x = a && b
+        x
+    }
+}
+
+// case: syntax.stmt.guard-chain/cell:catch
+// parses as another construct
+func f() {
+    try {
+        x
+    } catch {
+        let x = a && b
+        x
+    }
+}
+
+// case: syntax.stmt.guard-chain/cell:arm
+// parses as another construct
+func f() {
+    match x {
+        case _ -> let x = a && b
+    }
+}
+
+// case: syntax.stmt.guard-chain/cell:opnd
+func f() {
+    let v = let x = a && b * x
+}
+
+// case: syntax.stmt.guard-chain/cell:rhs
+func f() {
+    let v = x && let x = a && b
+}
+
+// case: syntax.stmt.guard-chain/cell:arg
+func f() {
+    f(let x = a && b)
+}
+
+// case: syntax.stmt.guard-chain/cell:larg
+func f() {
+    f(a: let x = a && b)
+}
+
+// case: syntax.stmt.guard-chain/cell:elem
+func f() {
+    let v = [let x = a && b]
+}
+
+// case: syntax.stmt.guard-chain/cell:recv
+func f() {
+    let v = let x = a && b.b
+}
+
+// case: syntax.stmt.guard-chain/cell:idx
+func f() {
+    let v = a[let x = a && b]
+}
+
+// case: syntax.stmt.guard-chain/cell:interp
+func f() {
+    print("{let x = a && b}")
+}
+
+// case: syntax.stmt.guard-chain/cell:subj
+func f() {
+    if let x = let x = a && b {
+    }
+}
+
+// case: syntax.stmt.guard-chain/cell:scrut
+func f() {
+    match let x = a && b {
+        case _ -> x
+    }
+}
+
+// case: syntax.stmt.guard-chain/cell:aguard
+func f() {
+    match x {
+        case _ if let x = a && b -> x
+    }
+}
+
+// case: syntax.stmt.guard-chain/cell:iter
+func f() {
+    for i in let x = a && b {
+    }
+}
+
+// case: syntax.stmt.guard-chain/cell:rend
+func f() {
+    for i in let x = a && b..x {
+    }
+}
+
+// case: syntax.stmt.guard-chain/cell:bhead
+func f() {
+    borrow let x = let x = a && b {
+    }
+}
+
+// case: syntax.stmt.guard-chain/cell:init
+func f() {
+    let v = let x = a && b
+}
+
+// case: syntax.stmt.guard-chain/cell:asgn
+func f() {
+    v = let x = a && b
+}
+
+// case: syntax.stmt.guard-chain/cell:crhs
+func f() {
+    v += let x = a && b
+}
+
+// case: syntax.stmt.guard-chain/cell:atgt
+func f() {
+    let x = a && b = x
+}
+
+// case: syntax.stmt.guard-chain/cell:ret
+func f() {
+    return let x = a && b
+}
+
+// case: syntax.stmt.guard-chain/cell:brk
+func f() {
+    while x {
+        break let x = a && b
+    }
+}
+
+// case: syntax.stmt.guard-chain/cell:lend
+func f() {
+    lend let x = a && b
+}
+
+// case: syntax.stmt.guard-chain/cell:try
+func f() {
+    let v = try let x = a && b
+}
+
+// case: syntax.stmt.guard-chain/cell:dflt
+func f(p: T = let x = a && b) {
+}
+
+// case: syntax.stmt.guard-chain/cell:sinit
+static S: T = let x = a && b
+
+// case: syntax.stmt.guard-chain/cell:alen
+func f() {
+    let v: [T; let x = a && b] = w
+}
+
+// case: syntax.stmt.guard-chain/cell:rcnt
+func f() {
+    let v = [x; let x = a && b]
+}
+
+// case: syntax.stmt.guard-chain/cell:cgen
+func f() {
+    let v: A<let x = a && b> = w
+}
+
+// case: syntax.stmt.guard-chain/cell:raw
+enum E: T {
+    case A = let x = a && b
+}
+
+// case: syntax.stmt.guard-chain/cell:aarg
+@align(let x = a && b)
+static S: T = x
+
+// case: syntax.stmt.guard-chain/cell:sassert
+static_assert(let x = a && b, "m")
+
+// case: syntax.stmt.guard-chain/cell:cap
+func f() {
+    let c = { [let x = a && b] in x }
 }
 
 // case: syntax.decl.static-assert/cell:tail

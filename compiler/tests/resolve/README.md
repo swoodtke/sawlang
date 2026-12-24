@@ -250,7 +250,7 @@ is resolved with.
 
 | rule | refuses |
 |---|---|
-| `name.undefined` | a name nothing binds, or a path segment its module does not have as a type; `T.Item` when no bound of `T` reaches an associated type of that name |
+| `name.undefined` | a name nothing binds, one in its own initializer among them (`explain_self_reference`), or a path segment its module does not have as a type; `T.Item` when no bound of `T` reaches an associated type of that name |
 | `name.duplicate-declaration` | two top-level declarations of one name that are not both functions, a function beside a type of its name included (a reading: types and values share one namespace, which the spec does not state); a case or field declared twice; a refining trait's associated type of a name it inherits (SL:open-questions D34) |
 | `name.reserved` | a declaration named like a prelude name (design 255) |
 | `name.shadowing` | a binding that shadows a local or a module static and does not derive from it: a `let`, `var`, loop or optional binding whose initializer does not mention it, a same-scope redefinition, and always a pattern binding, a parameter and a closure parameter (designs 100 and 107) |

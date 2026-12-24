@@ -225,6 +225,18 @@ extension TreeBuilder {
         id
     }
 
+    // A leaf over [start, end) put before what the construct begun at `mark`
+    // has pushed: a first token whose leaf waits for what follows it.
+    public func leaf_before(&var self, mark: Int, shape: NodeShape, start: Int, end: Int) {
+        let id = self.leaf(shape, start, end)
+        var k = self.top - 1
+        while k > mark {
+            self.scratch[k] = self.scratch[k - 1]
+            k = k - 1
+        }
+        self.scratch[mark] = id
+    }
+
     // Closes the construct that began at `mark` into one node whose children
     // are everything pushed since, and pushes that node in their place.
     public func close(&var self, mark: Int, shape: NodeShape, alt: Alt?, start: Int, end: Int) -> Int {

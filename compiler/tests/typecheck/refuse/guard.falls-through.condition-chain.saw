@@ -1,0 +1,11 @@
+// refuses: guard.falls-through at 7:46
+// a `guard` over a chain counts on every condition, so its `else` block leaves
+// as a lone one's does (SL-1358)
+// message: counts on `let x = o && x > 3`: leave with `return …` (a value of `Int`) or `panic("…")`. Where both paths go on, use `if let x = o && x > 3 { … } else { … }`
+
+func f(o: Int?) -> Int {
+    guard let x = o && x > 3 else { print(1) }
+    x
+}
+
+func main() {}

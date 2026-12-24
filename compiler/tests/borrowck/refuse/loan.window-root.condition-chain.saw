@@ -1,0 +1,12 @@
+// refuses: loan.window-root at 9:36
+// a lend a condition binds holds its root for the conditions after it
+// (SL-1358)
+// message: `x` now holds `m.find(&k)`'s place for this block, so `m` is borrowed until the `}`
+
+func clear(m: &var Map<String, Int>) -> Bool { m.clear(); true }
+
+func f(m: &var Map<String, Int>, k: String) {
+    if let x = m.find(&k) && clear(&var m) { print(x) }
+}
+
+func main() {}

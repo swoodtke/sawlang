@@ -89,6 +89,10 @@ if let value = maybe {       // bind if present
     print(value)
 }
 
+if let value = maybe && value > 0 {  // bind, then test what was bound
+    print(value)
+}
+
 guard let value = maybe else {  // bind or return
     return
 }

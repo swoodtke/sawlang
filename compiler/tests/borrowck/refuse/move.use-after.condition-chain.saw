@@ -1,0 +1,16 @@
+// refuses: move.use-after at 13:70
+// a scrutinee a condition moved is gone in the `else`, whichever condition
+// failed (SL-1358)
+// message: `o` is used after it may have been moved
+
+struct Res { id: Int }
+extension Res: NoCopy {}
+struct Shelf { item: Res?, spare: Int? }
+extension Shelf: NoCopy {}
+
+func f(go: Bool) {
+    let o: Res? = Res(id: 1)
+    if go && let r = move o && r.id > 1 { print(r.id) } else { print(o.is_some()) }
+}
+
+func main() {}

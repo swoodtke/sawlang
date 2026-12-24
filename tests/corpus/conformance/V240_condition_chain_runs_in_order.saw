@@ -1,0 +1,61 @@
+// Conformance row V240 — a condition chain asks its conditions in order, each
+// seeing the names bound before it, and one that fails skips every later one,
+// its calls, moves and writes with it, for the one `else`; a `guard` chain's
+// names join the rest of its scope, and a `while` asks its chain again on each
+// pass (SL-1358).
+//
+// EXPECT: success
+// EXPECT-OUTPUT:
+// true
+// ask 1
+// ask 2
+// both 1 2
+// ask 1
+// else
+// not asked
+// still held 7
+// guard 9
+// guard 0
+// turn 3
+// turn 2
+// last 0
+// written false
+
+struct Res { id: Int }
+extension Res: NoCopy {}
+struct Switch { on: Bool }
+
+func ask(n: Int) -> Int? { print("ask {}", n); n }
+func take(r: Res?) -> Res? { move r }
+
+func guarded(o: Int?, least: Int) -> Int {
+    guard let x = o && x > least && let y = o else { return 0 }
+    x + y + 1
+}
+
+func main() {
+    let wrapped: Bool? = true
+    if let unwrapped = wrapped && unwrapped { print(unwrapped) }
+
+    if let x = ask(1) && let y = ask(x + 1) && y > x { print("both {} {}", x, y) } else { print("no") }
+    if let x = ask(1) && x > 1 && let y = ask(2) { print(y) } else { print("else") }
+
+    // A move and a write that were never reached did not happen.
+    let go = false
+    let held: Res? = Res(id: 7)
+    var s: Switch? = Switch(on: false)
+    if go && let r = take(move held) { print(r.id) } else { print("not asked") }
+    let kept: Res? = Res(id: 7)
+    if go && let r = kept { print(r.id) } else if let r = kept { print("still held {}", r.id) }
+
+    print("guard {}", guarded(4, 3))
+    print("guard {}", guarded(4, 9))
+
+    let turns: Vector<Int> = [3, 2, 0, 5]
+    var i = 0
+    while let n = turns.get(i) && n > 0 { print("turn {}", n); i += 1 }
+    print("last {}", turns[i])
+
+    if go && let _ = s?.on = true { print("no") }
+    print("written {}", s!.on)
+}

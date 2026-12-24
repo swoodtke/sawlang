@@ -1,0 +1,57 @@
+// A condition chain at an `if`, a `while` and a `guard`: its conditions in
+// order, each in the scopes the ones before it opened. Every condition that
+// fails leaves for one absent block, past the drops and window closes of what
+// the earlier ones bound, so the `else` body stands once. A `while` asks the
+// chain again at its head, and a `guard` moves its bindings into the enclosing
+// scope once all have passed, releasing what they replace there (SL-1358).
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+struct Holder { res: Res?, count: Int? }
+extension Holder: NoCopy {}
+
+func made(n: Int) -> Res? { Res(n: n) }
+
+func two_owned() -> Int {
+    if let a = made(1) && a.n > 0 && let b = made(2) {
+        a.n + b.n
+    } else {
+        0
+    }
+}
+
+func moved_payload(o: Res?) -> Bool {
+    if let r = move o && r.n > 5 { return true }
+    false
+}
+
+func lent(v: &Vector<Res>, w: &Vector<Res>) -> Int {
+    if let a = v.find(0) && let b = w.find(a.n) && b.n > 1 { a.n + b.n } else { -1 }
+}
+
+func written(h: &var Holder) {
+    if &var r = h.res && r.n > 0 && let c = h.count { r.n = c }
+}
+
+func loop(n: Int) -> Int {
+    var left = n
+    while let r = made(left) && r.n > 0 {
+        left -= 1
+        if r.n == 2 { continue }
+        if r.n == 1 { break }
+    }
+    left
+}
+
+func guarded(h: &Holder) -> Int {
+    let r = Res(n: 3)
+    guard h.count.is_some() && let r = made(r.n) && let c = h.count else { return r.n }
+    r.n + c
+}
+
+func tested(o: &Int?, go: Bool) -> Bool {
+    if let _ = o && go { true } else { false }
+}
+
+func main() {}

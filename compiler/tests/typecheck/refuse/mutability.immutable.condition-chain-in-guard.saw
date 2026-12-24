@@ -1,0 +1,18 @@
+// refuses: mutability.immutable at 13:79
+// a chain inside a `match` guard writes its own names and never the arm's,
+// which a guard only reads (SL-1358)
+// message: a guard only reads `p`, since a later arm must find the value unchanged when it fails
+
+struct Player { score: Int }
+extension Player: NoCopy {}
+
+func raise(p: &var Player) -> Bool { p.score += 1; true }
+
+func f(o: &var Player?, best: &var Player?) -> Int {
+    match o {
+        case Some(&var p) if (if &var b = best && raise(&var b) && raise(&var p) { true } else { false }) -> p.score,
+        case _ -> 0
+    }
+}
+
+func main() {}

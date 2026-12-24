@@ -1,0 +1,10 @@
+// refuses: name.shadowing at 7:25
+// a later condition may shadow an earlier one's name only by deriving from it
+// (SL-1358)
+// message: `x` shadows the binding declared at
+
+func f(o: Int?, p: Int?) {
+    if let x = o && let x = p { print(x) }
+}
+
+func main() {}

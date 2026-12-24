@@ -13,6 +13,7 @@ compiler/tests/grammar/fixtures/refusals/call_after_a_move.saw	FAIL	a-error: 4:1
 compiler/tests/grammar/fixtures/refusals/cast_target_then_coalesce.saw	FAIL	a-error: 4:22 refused by syntax.rule.cast-target-question
 compiler/tests/grammar/fixtures/refusals/catch_after_a_cast.saw	FAIL	a-error: 4:28 refused by syntax.rule.try-extent
 compiler/tests/grammar/fixtures/refusals/chained_assignment.saw	FAIL	a-error: 4:11 refused by syntax.rule.assignment-target
+compiler/tests/grammar/fixtures/refusals/chained_assignment_before_a_condition.saw	FAIL	a-error: 4:26 refused by syntax.rule.chain-assignment
 compiler/tests/grammar/fixtures/refusals/clause_on_a_test_only_declaration.saw	FAIL	a-error: 3:29 refused by syntax.rule.test-form
 compiler/tests/grammar/fixtures/refusals/consumes_on_a_free_function.saw	FAIL	a-error: 3:16 refused by syntax.rule.effect-slot
 compiler/tests/grammar/fixtures/refusals/consumes_on_a_requirement.saw	FAIL	a-error: 4:23 refused by syntax.rule.requirement-borrows
@@ -104,6 +105,7 @@ tests/corpus/attr_synthesize_arg_error.saw	FAIL	a-error: 8:13 refused by syntax.
 tests/corpus/attr_synthesize_on_func_error.saw	FAIL	a-error: 7:1 refused by syntax.rule.attribute-position
 tests/corpus/attr_unknown_error.saw	FAIL	a-error: 7:2 refused by syntax.rule.attribute-position
 tests/corpus/conformance/V214_reference_binding_spellings.saw	FAIL	a-error: 18:20 near ASSIGN '='
+tests/corpus/conformance/V242_condition_chain_refuses_a_loose_operator.saw	FAIL	a-error: 22:60 near OR '||'
 tests/corpus/const_generic_specialized_extension_unsupported.saw	FAIL	a-error: 31:16 near INT '4'
 tests/corpus/discard_var_error.saw	FAIL	a-removed: syntax.stmt.refused-var-discard
 tests/corpus/doc_comment_module_placement_error.saw	LEXERR	a-error: 12:1 refused by syntax.lex.module-doc

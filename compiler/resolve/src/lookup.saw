@@ -1626,10 +1626,40 @@ extension ResProgram {
         }
         let depth = self.scope_top
         if shadow != ResShadow.Capture {
+            if shadow == ResShadow.Derivable && self.diags.len() > 0 {
+                self.explain_self_reference(name, mentions_from)
+            }
             self.check_shadow(name, leaf, shadow, mentions_from, depth)
             self.note_qualifier_shadow(name, leaf)
         }
         self.push_local(ResLocal(name: name, binding: binding, depth: depth, type_level: false))
+    }
+
+    // Says of each use of `name` refused as undefined since record
+    // `mentions_from`, a binding's initializer, that the binding made there is
+    // not in scope in it.
+    func explain_self_reference(&var self, name: Int, mentions_from: Int) {
+        let m = self.current
+        var k = mentions_from
+        while k < self.records.len() {
+            let r = self.records[k]
+            k = k + 1
+            if r.binding.kind != ResBindKind.Error || self.leaf_name(r.leaf) != name {
+                continue
+            }
+            let start = self.nodes[r.leaf].start
+            var at = self.diags.len() - 1
+            while at >= 0 {
+                var d = self.diags[at]
+                if d.module == m && d.start == start && d.id.equals("name.undefined") {
+                    let text = self.name_text(name)
+                    d.message = "{d.message}; `{text}` is not in scope in its own initializer"
+                    self.diags[at] = d
+                    break
+                }
+                at = at - 1
+            }
+        }
     }
 
     // Files a binding named `name` at `leaf` under the module qualifier of

@@ -1583,6 +1583,17 @@ extension MirProgram {
         self.emit_exits(from)
     }
 
+    // Leaves the scopes from `depth` up to `inner` on the current path, where
+    // `inner` and those within it have run their exits already.
+    public func unwind_between(&var self, depth: Int, inner: Int) {
+        var k = self.scope_marks[inner] - 1
+        while k >= self.scope_marks[depth] {
+            let entry = self.scope[k]
+            self.emit_exit(&entry)
+            k = k - 1
+        }
+    }
+
     // The exits of scope entries `from` onward, newest first.
     public func emit_exits(&var self, from: Int) {
         var k = self.scope.len() - 1
@@ -1623,6 +1634,8 @@ extension MirProgram {
     // ENTRY POINTS:
     //     lower_let
     //     lower_guard_let
+    //     lower_guard_chain
+    //     open_conditions
     public func release_replaced(&var self, bound: &Vector<Int>, depth: Int) {
         if depth < 0 || depth >= self.scope_marks.len() || not self.live() {
             return

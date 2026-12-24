@@ -1,0 +1,129 @@
+// case: syntax.expr.condition-chain/if-and-else-if-heads
+func f() {
+    if let x = o && x > 0 {
+        g(x)
+    } else if a && var y = p && let z = y.next {
+        g(z)
+    } else {
+        g()
+    }
+}
+
+// case: syntax.expr.condition-chain/conditions-before-a-binding
+func f() {
+    if a && b && let x = o {
+        g(x)
+    }
+}
+
+// case: syntax.expr.condition-chain/a-reference-binding
+func f() {
+    if &var p = best && p.score > 3 && &var q = p.next {
+        q.score = 9
+    }
+}
+
+// case: syntax.expr.condition-chain/a-tuple-pattern
+func f() {
+    if let (a, b) = pair && a == b {
+        g(a)
+    }
+}
+
+// case: syntax.expr.condition-chain/a-line-ending-in-its-operator
+func f() {
+    if let x = o &&
+        x.ready &&
+        let y = x.next
+    {
+        g(y)
+    }
+}
+
+// case: syntax.expr.condition-chain/value-position
+func f() {
+    let n = if let x = o && x > 0 { x } else { 0 }
+}
+
+// case: syntax.expr.condition-chain/a-chain-inside-a-chain
+func f() {
+    if let x = o && (if let y = x && y > 0 { true } else { false }) {
+        g(x)
+    }
+}
+
+// case: syntax.expr.condition-chain/a-loose-operator-in-parentheses
+func f() {
+    if let x = o && (a || b) && (c ?? false) {
+        g(x)
+    }
+}
+
+// case: syntax.expr.condition-chain/a-borrow-block-as-a-later-condition
+func f() {
+    if let x = o && borrow let y = v[0] { y.ok } {
+        g(x)
+    }
+}
+
+// case: syntax.stmt.binding-value/a-coalesced-value-ends-at-the-operator
+func f() {
+    if let x = o ?? p ?? q && x > 0 {
+        g(x)
+    }
+}
+
+// case: syntax.stmt.binding-value/parentheses-keep-the-operator
+func f() {
+    if let x = o ?? (a && b) {
+        g(x)
+    }
+}
+
+// case: syntax.stmt.binding-value/an-operator-inside-brackets
+func f() {
+    if let x = find(a && b) && let y = v[i | 1] {
+        g(x)
+    }
+}
+
+// case: syntax.expr.while/a-chain
+func f() {
+    while let x = next() && x > 0 {
+        g(x)
+    }
+    while a && &var p = q.item {
+        p.n += 1
+    }
+}
+
+// case: syntax.stmt.guard/a-chain
+func f() {
+    guard let x = o && x > 0 else {
+        return
+    }
+    guard a && var y = p && let _ = s?.n = y else {
+        return
+    }
+}
+
+// case: syntax.rule.chain-assignment/a-chained-assignment-last
+func f() {
+    if a && let _ = s?.n = b ?? c {
+        g()
+    }
+}
+
+// case: syntax.rule.chain-assignment/its-value-in-parentheses
+func f() {
+    if let _ = s?.on = (a && b) {
+        g()
+    }
+}
+
+// case: syntax.expr.and/a-head-with-no-binding-is-an-expression
+func f() {
+    if a && b || c ?? d {
+        g()
+    }
+}

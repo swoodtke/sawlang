@@ -1,0 +1,9 @@
+// refuses: name.undefined at 6:8
+// a condition sees the names bound before it, never one bound after (SL-1358)
+// message: cannot find `x` in scope
+
+func f(o: Int?) {
+    if x > 0 && let x = o { print(x) }
+}
+
+func main() {}

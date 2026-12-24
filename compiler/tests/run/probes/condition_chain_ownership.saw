@@ -1,0 +1,198 @@
+// probe: stated
+// about: what a condition chain bound is dropped once, before the one `else`, on every way out: a later condition that fails, the block's end, `return`, `break`, `continue` and a propagating `try`; a moved or temporary payload goes with its binding, one a condition never reached is untouched, and a payload that does not copy is borrowed where it stands (SL-1358)
+// speeds: -O0 -O2
+// prints: moved then failed
+// prints: end 1
+// prints: else
+// prints: moved then held 2
+// prints: end 2
+// prints: not reached
+// prints: end 3
+// prints: still whole 3
+// prints: end 3
+// prints: two 5 4
+// prints: end 5
+// prints: end 4
+// prints: end 7
+// prints: end 6
+// prints: else
+// prints: explicit 2 else
+// prints: explicit still 2
+// prints: explicit taken
+// prints: explicit freed true
+// prints: borrowed 8
+// prints: borrowed whole
+// prints: replaced
+// prints: end 8
+// prints: end 9
+// prints: part 11
+// prints: end 11
+// prints: end 10
+// prints: end 13
+// prints: end 12
+// prints: part else
+// prints: return 14
+// prints: end 14
+// prints: end 15
+// prints: return -1
+// prints: end 17
+// prints: try 1
+// prints: end 16
+// prints: end 17
+// prints: end 18
+// prints: end 19
+// prints: end 20
+// prints: loop 20
+// prints: end 20
+// prints: end 21
+// prints: guard kept 22
+// prints: end 22
+// prints: end 23
+// prints: guard else
+// prints: copy 2
+// prints: copy 1
+// prints: end 24
+// prints: scope end
+// prints: end 25
+// prints: old in the else 26
+// prints: end 26
+// prints: end 27
+// prints: chained 28
+// prints: end 28
+// leaks: none
+
+struct Res { id: Int }
+extension Res: NoCopy {
+    func deinit(&var self) { print("end {}", self.id) }
+}
+
+struct Shelf { item: Res?, spare: Res? }
+extension Shelf: NoCopy {}
+
+enum Bad { case Low }
+
+func res(id: Int) -> Res? { Res(id: id) }
+func pair(a: Int, b: Int) -> (Res, Res)? { (Res(id: a), Res(id: b)) }
+func check(id: Int) -> Result<Bool, Bad> { if id % 2 == 0 { return Bad.Low } else { return true } }
+
+func moves() {
+    var o: Res? = Res(id: 1)
+    if let r = move o && r.id > 1 { print(r.id) } else { print("else") }
+    o = Res(id: 2)
+    if let r = move o && r.id > 1 { print("moved then held {}", r.id) } else { print("else") }
+    var kept: Res? = Res(id: 3)
+    let go = false
+    if go && let r = move kept { print(r.id) } else { print("not reached") }
+}
+
+// A condition that never ran moved nothing, so the owner is still whole.
+func unreached() {
+    let kept: Res? = Res(id: 3)
+    let shelf = Shelf(item: move kept, spare: None)
+    if let s = shelf.spare && let r = shelf.item { print(r.id + s.id) } else if let r = shelf.item {
+        print("still whole {}", r.id)
+    }
+}
+
+func temporaries() {
+    if let a = res(4) && let b = res(5) && b.id > a.id { print("two {} {}", b.id, a.id) }
+    if let a = res(6) && let b = res(7) && a.id > b.id { print("no") } else { print("else") }
+}
+
+func explicit() {
+    var v: Vector<Int>? = [1, 2]
+    if let x = v && x.len() > 5 { print(x.len()) } else { print("explicit {} else", v!.len()) }
+    print("explicit still {}", v!.len())
+    if let x = v.take() && x.len() == 2 { print("explicit taken") }
+    if v.is_some() { print("no") }
+    v = [1, 2, 3]
+    if let x = v.take() && x.len() > 9 && let y = v { print(x.len() + y.len()) } else { print("explicit freed {}", v.is_none()) }
+}
+
+func borrowed() {
+    var s = Shelf(item: Res(id: 8), spare: None)
+    if let r = s.item && r.id == 8 { print("borrowed {}", r.id) }
+    if let r = s.item && r.id == 0 { print(r.id) } else { print("borrowed whole") }
+    // The binding's last use is the chain's own, so the block may write.
+    if let r = s.item && r.id == 8 { print("replaced"); s.item = Res(id: 9) }
+}
+
+func parts() {
+    if let (_, b) = pair(10, 11) && b.id == 11 { print("part {}", b.id) }
+    if let (_, b) = pair(12, 13) && b.id == 0 { print(b.id) } else { print("part else") }
+}
+
+func returns(id: Int, least: Int) -> Int {
+    if let r = res(id) && r.id > least { print("return {}", r.id); return r.id }
+    return -1
+}
+
+func tries(id: Int) -> Result<Int, Bad> {
+    if let r = res(id) && try check(r.id) { return 1 }
+    return 0
+}
+
+func loops() {
+    var i = 17
+    while let r = res(i) && r.id < 20 {
+        i += 1
+        if r.id == 18 { continue }
+    }
+    while let r = res(i) && r.id > 0 {
+        i += 1
+        if r.id == 21 { break }
+        print("loop {}", r.id)
+    }
+}
+
+func guarded(id: Int) {
+    guard let r = res(id) && r.id == 22 else { print("guard else"); return }
+    print("guard kept {}", r.id)
+}
+
+// A redefinition releases the binding it replaces once the chain has passed.
+func redefined() {
+    let r = Res(id: 24)
+    guard let r = res(r.id + 1) && r.id == 25 else { return }
+    print("scope end")
+}
+
+func redefined_else() {
+    let r = Res(id: 26)
+    guard let r = none(r.id) && r.id == 25 else { print("old in the else {}", r.id); return }
+    print(r.id)
+}
+
+func none(id: Int) -> Res? { None }
+
+// A later condition replaces an earlier one's binding.
+func chained() {
+    guard let r = res(27) && let r = res(r.id + 1) else { return }
+    print("chained {}", r.id)
+}
+
+func main() {
+    print("moved then failed")
+    moves()
+    unreached()
+    temporaries()
+    explicit()
+    borrowed()
+    parts()
+    let _ = returns(14, 0)
+    print("return {}", returns(15, 100))
+    print("try {}", (try? tries(17)) ?? -1)
+    let _ = tries(16)
+    loops()
+    guarded(22)
+    guarded(23)
+    let shared = try! Arc(value: 5)
+    let held: Arc<Int>? = shared
+    if let a = held && a.strong_count() > 9 { print("no") } else { print("copy {}", shared.strong_count()) }
+    let gone = move held
+    let _ = move gone
+    print("copy {}", shared.strong_count())
+    redefined()
+    redefined_else()
+    chained()
+}

@@ -1173,3 +1173,202 @@ func main() {
     var rows: Vector<Vector<Int>> = [[1]]
     if &var row = rows.find(0) { try! row.push(2); try! rows.push([3]) }
 }
+
+=== chain-or-between-conditions
+// text: if let x = o && x > 0 || force
+// apply: if let x = o && (x > 0 || force)
+func f(o: Int?, force: Bool) { if let x = o && x > 0 || force { print(x) } }
+func main() { }
+
+=== chain-or-beside-a-later-binding
+// text: if a || b && let x = o
+// apply: if (a || b) && let x = o
+func f(o: Int?, a: Bool, b: Bool) { if a || b && let x = o { print(x) } }
+func main() { }
+
+=== chain-or-over-two-lines
+// text: if let x = o &&\n        a ||\n        b
+// apply: if let x = o && (a || b)
+func f(o: Int?, a: Bool, b: Bool) {
+    if let x = o &&
+        a ||
+        b
+    { print(x) }
+}
+func main() { }
+
+=== chain-or-after-a-binding
+// text: if let x = o || force { print(1) }
+// fill: print(x) ;; print(1)
+// apply: if let x = o { … } else if force { … }
+func f(o: Int?, force: Bool) { if let x = o || force { print(1) } }
+func main() { }
+
+=== chain-or-between-bindings
+// text: if let x = o || let y = p && y > 1 { print(1) }
+// fill: print(x) ;; print(y)
+// apply: if let x = o { … } else if let y = p && y > 1 { … }
+func f(o: Int?, p: Int?) { if let x = o || let y = p && y > 1 { print(1) } }
+func main() { }
+
+=== chain-or-in-a-value
+// text: if let x = o ?? a || b { print(x) }
+// says: if the `||` belongs to the value
+// fill: print(x)
+// apply: if let x = o ?? (a || b) { … }
+// fill: print(x) ;; print(1)
+// apply: if let x = o ?? a { … } else if b { … }
+func f(o: Bool??, a: Bool, b: Bool) { if let x = o ?? a || b { print(x) } }
+func main() { }
+
+=== chain-or-in-a-value-that-is-no-bool
+// text: if let x = o ?? p || b { print(1) }
+// says: write `if let x = o ?? (p || b) { … }` if the `||` belongs to the value
+// fill: print(x) ;; print(1)
+// apply: if let x = o ?? p { … } else if b { … }
+func f(o: Int??, p: Int?, b: Bool) { if let x = o ?? p || b { print(1) } }
+func main() { }
+
+=== chain-or-in-an-assigned-value
+// text: if let _ = s?.on = a || b { print(1) }
+// fill: print(1)
+// apply: if let _ = s?.on = (a || b) { … }
+// fill: print(1) ;; print(2)
+// apply: if let _ = s?.on = a { … } else if b { … }
+struct Switch { on: Bool }
+func f(s: &var Switch?, a: Bool, b: Bool) { if let _ = s?.on = a || b { print(1) } }
+func main() { }
+
+=== chain-or-at-a-while
+// text: while let x = next() || a { print(1) }
+// fill: print(x) ;; print(1)
+// apply: while { if let x = next() { … } else if a { … } else { break } }
+func next() -> Int? { None }
+func f(a: Bool) { while let x = next() || a { print(1) } }
+func main() { }
+
+=== chain-or-in-a-while-condition
+// text: while let x = next() && x > 0 || a
+// apply: while let x = next() && (x > 0 || a)
+func next() -> Int? { None }
+func f(a: Bool) { while let x = next() && x > 0 || a { print(x) } }
+func main() { }
+
+=== chain-or-at-a-guard
+// text: guard let x = o || a else { return }
+// fill: print(x) ;; print(1) ;; return
+// apply: if let x = o { … } else if a { … } else { … }
+func f(o: Int?, a: Bool) { guard let x = o || a else { return } }
+func main() { }
+
+=== chain-or-in-a-guard-condition
+// text: guard let x = o && a || b else { return }
+// fill: return
+// apply: guard let x = o && (a || b) else { … }
+func f(o: Int?, a: Bool, b: Bool) { guard let x = o && a || b else { return }; print(x) }
+func main() { }
+
+=== chain-coalesce-after-a-binding
+// text: if let x = o && x > 0 && flag ?? false
+// apply: if let x = o && x > 0 && (flag ?? false)
+func f(o: Int?, flag: Bool?) { if let x = o && x > 0 && flag ?? false { print(x) } }
+func main() { }
+
+=== chain-coalesce-before-a-binding
+// text: while flag ?? false && let x = next()
+// apply: while (flag ?? false) && let x = next()
+func next() -> Int? { None }
+func f(flag: Bool?) { while flag ?? false && let x = next() { print(x) } }
+func main() { }
+
+=== chain-coalesce-at-a-guard
+// text: guard let x = o && flag ?? a || b else { return }
+// fill: return
+// apply: guard let x = o && ((flag ?? a) || b) else { … }
+func f(o: Int?, flag: Bool?, a: Bool, b: Bool) { guard let x = o && flag ?? a || b else { return }; print(x) }
+func main() { }
+
+=== chain-after-an-assigned-value
+// text: if let _ = s?.on = a && b { print(1) }
+// says: and in its block `if b { … }`
+// fill: print(1)
+// apply: if let _ = s?.on = (a && b) { … }
+// fill: if b { print(1) }
+// apply: if let _ = s?.on = a { … }
+struct Switch { on: Bool }
+func f(s: &var Switch?, a: Bool, b: Bool) { if let _ = s?.on = a && b { print(1) } }
+func main() { }
+
+=== chain-after-an-assigned-number
+// text: if let y = o && let _ = s?.n = 5 && let x = o { print(x) }
+// says: and in its block `if let x = o { … }`
+// fill: if let x = o { print(x) }
+// apply: if let y = o && let _ = s?.n = 5 { … }
+struct Count { n: Int }
+func f(s: &var Count?, o: Int?) { if let y = o && let _ = s?.n = 5 && let x = o { print(x) } }
+func main() { }
+
+=== chain-after-an-assigned-value-at-a-guard
+// text: guard let _ = s?.on = a && b else { return }
+// says: and after it `guard b else { … }`
+// fill: return
+// apply: guard let _ = s?.on = (a && b) else { … }
+// also: print(2) => guard b else { return }; print(2)
+// fill: return
+// apply: guard let _ = s?.on = a else { … }
+struct Switch { on: Bool }
+func f(s: &var Switch?, a: Bool, b: Bool) {
+    guard let _ = s?.on = a && b else { return }
+    print(2)
+}
+func main() { }
+
+=== chain-at-a-borrow-head
+// text: if borrow let x = m.find(&k) && x > 0
+// apply: if let x = m.find(&k) && x > 0
+func f(m: &Map<String, Int>, k: String) { if borrow let x = m.find(&k) && x > 0 { print(x) } }
+func main() { }
+
+=== chain-at-a-borrow-var-loop
+// text: while borrow var x = m.find(&k) && x > 0
+// apply: while &var x = m.find(&k) && x > 0
+func f(m: &var Map<String, Int>, k: String) { while borrow var x = m.find(&k) && x > 0 { x -= 1 } }
+func main() { }
+
+=== chain-reference-binding-at-a-guard
+// text: guard a && &var p = o && p > 0 else { return }
+// fill: p = 1 ;; return
+// apply: if a && &var p = o && p > 0 { … } else { … }
+func f(o: &var Int?, a: Bool) { guard a && &var p = o && p > 0 else { return } }
+func main() { }
+
+=== chain-assignment-at-a-while
+// says: `guard let _ = … else { break }`
+struct Count { n: Int }
+func f(s: &var Count?, a: Bool) { while a && let _ = s?.n = 5 { print(1) } }
+func main() { }
+
+=== guard-chain-that-goes-on
+// text: guard let x = o && x > 3 else { print(1) }
+// says: `return …` (a value of `Int`)
+// also: return x => return 0
+// fill: print(x) ;; print(1)
+// apply: if let x = o && x > 3 { … } else { … }
+func g(o: Int?) -> Int {
+    guard let x = o && x > 3 else { print(1) }
+    return x
+}
+func main() { print(g(3)) }
+
+=== guard-chain-that-goes-on-in-a-void-function
+// text: print(1) }
+// says: use `if n > 3 && let x = o { … } else { … }`
+// also: // done => }
+// apply: return
+// also: // done => }
+// apply: panic("…")
+func g(o: Int?, n: Int) {
+    guard n > 3 && let x = o else { print(1) } // done
+    print(x)
+}
+func main() { g(3, 4) }

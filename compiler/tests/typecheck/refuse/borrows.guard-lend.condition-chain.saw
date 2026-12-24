@@ -1,0 +1,11 @@
+// refuses: borrows.guard-lend at 7:26
+// a `guard` chain's condition over a lend is refused as a lone `guard let` is,
+// the first or a later one (SL-1358)
+// message: a `guard` would keep it to the end of the scope. Use `if let x = m.find(&k) { … } else { … }`
+
+func f(m: &Map<String, Int>, k: String) -> Int {
+    guard k.len() > 0 && let x = m.find(&k) && x > 0 else { return 0 }
+    x
+}
+
+func main() {}

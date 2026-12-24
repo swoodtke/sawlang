@@ -2489,11 +2489,59 @@ func  (  a ) { guard b else { } }
 // case: syntax.stmt.guard.condition/alt/close:10
 func a() { guard b else {   }
 
+// case: syntax.stmt.guard.chain/alt/drop:14
+func a() { guard b && let c = d else   } }
+
+// case: syntax.stmt.guard.chain/alt/dup:1
+func func a() { guard b && let c = d else { } }
+
+// case: syntax.stmt.guard.chain/alt/swap:3
+func a )  (  { guard b && let c = d else { } }
+
+// case: syntax.stmt.guard.chain/alt/close:16
+func a() { guard b && let c = d else { }
+
 // case: syntax.stmt.guard-condition/alt/dup:9
 func a() { guard b else { { } }
 
 // case: syntax.stmt.guard-condition/alt/swap:6
 func a() {  b   guard  else { } }
+
+// case: syntax.stmt.guard-chain/alt/drop:5
+func a()   guard b && let c = d else { } }
+
+// case: syntax.stmt.guard-chain/alt/dup:12
+func a() { guard b && let c = d d else { } }
+
+// case: syntax.stmt.guard-chain/alt/swap:4
+func a( {   )  guard b && let c = d else { } }
+
+// case: syntax.stmt.guard-chain/alt/close:4
+func a(  { guard b && let c = d else { } }
+
+// case: syntax.stmt.guard-term.condition/alt/drop:2
+func  () { guard let b = c && d else { } }
+
+// case: syntax.stmt.guard-term.condition/alt/dup:12
+func a() { guard let b = c && d d else { } }
+
+// case: syntax.stmt.guard-term.condition/alt/swap:11
+func a() { guard let b = c  d   &&  else { } }
+
+// case: syntax.stmt.guard-term.condition/alt/close:15
+func a() { guard let b = c && d else {   }
+
+// case: syntax.stmt.guard-term.binding/alt/drop:10
+func a() { guard let b =   && let d = e else { } }
+
+// case: syntax.stmt.guard-term.binding/alt/dup:11
+func a() { guard let b = c && && let d = e else { } }
+
+// case: syntax.stmt.guard-term.binding/alt/swap:3
+func a )  (  { guard let b = c && let d = e else { } }
+
+// case: syntax.stmt.guard-term.binding/alt/close:18
+func a() { guard let b = c && let d = e else {   }
 
 // case: syntax.stmt.binding-subject.value/alt/drop:7
 func a() { if   b = c { } }
@@ -2530,6 +2578,18 @@ func a() { if let b =  var   borrow  c?.d = e { } }
 
 // case: syntax.stmt.binding-subject.borrow-chain-assign/alt/close:19
 func a() { if let b = borrow var c?.d = e { }
+
+// case: syntax.stmt.binding-value/alt/drop:10
+func a() { while let b =   { } }
+
+// case: syntax.stmt.binding-value/alt/dup:7
+func a() { while let let b = c { } }
+
+// case: syntax.stmt.binding-value/alt/swap:11
+func a() { while let b = c  }   {  }
+
+// case: syntax.stmt.binding-value/alt/close:12
+func a() { while let b = c {   }
 
 // case: syntax.expr.expr/alt/dup:4
 func a() ) { b }
@@ -4085,6 +4145,18 @@ func a() { if & var var b = c { } }
 // case: syntax.expr.if-head.reference/alt/close:13
 func a() { if & var b = c {   }
 
+// case: syntax.expr.if-head.chain/alt/drop:6
+func a() {   b && let c = d { } }
+
+// case: syntax.expr.if-head.chain/alt/dup:12
+func a() { if b && let c = d d { } }
+
+// case: syntax.expr.if-head.chain/alt/swap:11
+func a() { if b && let c  d   =  { } }
+
+// case: syntax.expr.if-head.chain/alt/close:15
+func a() { if b && let c = d { }
+
 // case: syntax.expr.if-head.borrow/alt/drop:1
   a() { if borrow let b = c { } }
 
@@ -4120,6 +4192,66 @@ func a() { while & var b = c { } } }
 
 // case: syntax.expr.reference-binding.name/alt/swap:1
  a   func () { while & var b = c { } }
+
+// case: syntax.expr.condition-chain/alt/drop:12
+func a() { while b && let c =   { } }
+
+// case: syntax.expr.condition-chain/alt/dup:9
+func a() { while b && let let c = d { } }
+
+// case: syntax.expr.condition-chain/alt/swap:13
+func a() { while b && let c = d  }   {  }
+
+// case: syntax.expr.condition-chain/alt/close:4
+func a(  { while b && let c = d { } }
+
+// case: syntax.expr.chain-term.condition/alt/drop:7
+func a() { while   b = c && d { } }
+
+// case: syntax.expr.chain-term.condition/alt/dup:15
+func a() { while let b = c && d { } } }
+
+// case: syntax.expr.chain-term.condition/alt/swap:8
+func a() { while let  =   b  c && d { } }
+
+// case: syntax.expr.chain-term.condition/alt/close:4
+func a(  { while let b = c && d { } }
+
+// case: syntax.expr.chain-term.binding/alt/drop:9
+func a() { while let b   c && let d = e { } }
+
+// case: syntax.expr.chain-term.binding/alt/dup:15
+func a() { while let b = c && let d = e e { } }
+
+// case: syntax.expr.chain-term.binding/alt/swap:16
+func a() { while let b = c && let d = e  }   {  }
+
+// case: syntax.expr.chain-term.binding/alt/close:18
+func a() { while let b = c && let d = e { }
+
+// case: syntax.expr.chain-condition/alt/dup:10
+func a() { while b && let c c = d { } }
+
+// case: syntax.expr.chain-condition/alt/swap:10
+func a() { while b && let  =   c  d { } }
+
+// case: syntax.expr.chain-binding.optional/alt/drop:2
+func  () { while let b = c && d { } }
+
+// case: syntax.expr.chain-binding.optional/alt/swap:12
+func a() { while let b = c &&  {   d  } }
+
+// case: syntax.expr.chain-binding.optional/alt/close:14
+func a() { while let b = c && d {   }
+
+// case: syntax.expr.chain-binding.reference/alt/dup:12
+func a() { while & var b = c && && d { } }
+
+// case: syntax.expr.chain-binding.reference/alt/swap:10
+func a() { while & var b  c   =  && d { } }
+
+// case: syntax.expr.chain-binding.reference/alt/close:16
+func a() { while & var b = c && d { }
 
 // case: syntax.expr.match/alt/drop:3
 func a ) { match b { } }
@@ -4250,6 +4382,18 @@ func a() { while while & var b = c { } }
 
 // case: syntax.expr.while.reference/alt/close:4
 func a(  { while & var b = c { } }
+
+// case: syntax.expr.while.chain/alt/drop:11
+func a() { while b && let c   d { } }
+
+// case: syntax.expr.while.chain/alt/dup:13
+func a() { while b && let c = d { { } }
+
+// case: syntax.expr.while.chain/alt/swap:12
+func a() { while b && let c =  {   d  } }
+
+// case: syntax.expr.while.chain/alt/close:14
+func a() { while b && let c = d {   }
 
 // case: syntax.expr.while.borrow/alt/drop:10
 func a() { while borrow let b   c { } }

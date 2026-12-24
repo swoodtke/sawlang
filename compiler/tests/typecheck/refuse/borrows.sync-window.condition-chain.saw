@@ -1,0 +1,21 @@
+// refuses: borrows.sync-window at 18:28
+// a condition after the one that takes a lock runs with the lock held, so it
+// may not suspend; one before it may, and so may one after a condition that
+// binds nothing (SL-1358)
+
+import std.mutex.{Mutex}
+import std.task.{yield_now}
+
+struct Res { id: Int }
+extension Res: NoCopy {}
+
+func slow() -> Bool { yield_now(); true }
+
+func before(m: &Mutex<Res?>) { if slow() && let r = m.lock() { print(r.id) } }
+func tested(m: &Mutex<Res?>) { if let _ = m.lock() && slow() { print(1) } }
+
+func after(m: &Mutex<Res?>) {
+    if let r = m.lock() && slow() { print(r.id) }
+}
+
+func main() {}

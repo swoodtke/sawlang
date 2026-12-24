@@ -1,0 +1,15 @@
+// refuses: guard.falls-through at 9:49
+// one branch of a chain's `else` leaves and the other goes on, in a loop,
+// which `break` leaves too (SL-1358)
+// message: leave with `return`, `break`, `continue` or `panic("…")`
+
+func f(o: Int?, quiet: Bool) {
+    while quiet {
+        guard quiet && let x = o && x > 3 else {
+            if quiet { return } else { print(1) }
+        }
+        print(x)
+    }
+}
+
+func main() {}

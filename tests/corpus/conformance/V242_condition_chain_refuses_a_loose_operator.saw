@@ -1,0 +1,31 @@
+// Conformance row V242 — a `||` beside a binding would run the block with the
+// name unbound, a `??` in a plain condition would take the binding as an
+// operand, and a `&&` after a chained assignment's value may belong to either
+// side, so each is refused where it stands, and the refusal writes the line
+// with its brackets, or an arm for each side (SL-1358).
+//
+// EXPECT: error
+// EXPECT-ERROR-CONTAINS: one side of it would bind a name the other does not
+// EXPECT-ERROR-CONTAINS: this `||` could go on the value before it
+// EXPECT-ERROR-CONTAINS: write `if let x = o && (x > 0 || force) { … }`
+// EXPECT-ERROR-CONTAINS: write `if let x = o { … } else if force { … }`
+// EXPECT-ERROR-CONTAINS: write `while { if let x = o { … } else if force { … } else { break } }`
+// EXPECT-ERROR-CONTAINS: write `if let x = o { … } else if force { … } else { … }`
+// EXPECT-ERROR-CONTAINS: write `if let y = flag ?? (a || b) { … }` if the `||` belongs to the value
+// EXPECT-ERROR-CONTAINS: write `if let x = o && (set ?? false) { … }`
+// EXPECT-ERROR-CONTAINS: write `if let _ = s?.on = (a && b) { … }` to assign the whole value
+// EXPECT-ERROR-CONTAINS: write `if let _ = s?.on = a { … }` and in its block `if b { … }`
+// EXPECT-ERROR-CONTAINS: write `if let _ = s?.on = (a || b) { … }`
+
+struct Switch { on: Bool }
+
+func between(o: Int?, force: Bool) { if let x = o && x > 0 || force { print(1) } }
+func beside(o: Int?, force: Bool) { if let x = o || force { print(1) } }
+func looped(o: Int?, force: Bool) { while let x = o || force { print(1) } }
+func guarded(o: Int?, force: Bool) { guard let x = o || force else { return } }
+func default(flag: Bool??, a: Bool, b: Bool) { if let y = flag ?? a || b { print(1) } }
+func coalesced(o: Int?, set: Bool?) { if let x = o && set ?? false { print(1) } }
+func written(s: &var Switch?, a: Bool, b: Bool) { if let _ = s?.on = a && b { print(1) } }
+func either(s: &var Switch?, a: Bool, b: Bool) { if let _ = s?.on = a || b { print(1) } }
+
+func main() {}

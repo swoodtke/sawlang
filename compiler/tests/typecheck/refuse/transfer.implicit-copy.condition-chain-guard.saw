@@ -1,0 +1,16 @@
+// refuses: transfer.implicit-copy at 12:34
+// a `guard` chain's binding of a payload that does not copy is refused,
+// whichever condition it is (SL-1358)
+// message: a `guard` would keep that borrow to the end of the scope
+
+struct Res { id: Int }
+extension Res: NoCopy {}
+struct Shelf { item: Res?, spare: Int? }
+extension Shelf: NoCopy {}
+
+func f(s: &Shelf) -> Int {
+    guard s.spare != None && let r = s.item else { return 0 }
+    r.id
+}
+
+func main() {}

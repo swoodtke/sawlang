@@ -527,6 +527,11 @@ binding of a NoCopy payload is refused by typecheck under `guard let`
 (`transfer.move-from-borrow`); one it missed would lower through the alias,
 and the verifier would report it.
 
+**Condition chains** (`open_conditions`, SL-1358). A chain's conditions are
+lowered in order, each inside the scopes of those before it. Every failing edge
+runs the exits of the earlier ones and joins one absent block, so an `else` is
+lowered once: golden `condition_chains`, at an `if`, a `while` and a `guard`.
+
 **Closure environments** (`lower_closure`). Where the environment lives is
 `closure_environment`'s answer (`compiler/mir/src/build.saw`, whose
 docstring lists its entry points). A closure that captures something, does

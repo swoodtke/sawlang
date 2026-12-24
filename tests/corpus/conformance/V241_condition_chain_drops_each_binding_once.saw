@@ -1,0 +1,67 @@
+// Conformance row V241 — what a condition chain bound is dropped once on every
+// way out: where a later condition fails, before the `else`, newest first; at
+// the end of the body; at a `return`, a `break` and a `continue`. A payload a
+// condition moved goes with its binding, and one that does not copy and was not
+// moved stays with its owner (SL-1358).
+//
+// EXPECT: success
+// EXPECT-OUTPUT:
+// end 2
+// end 1
+// else
+// body 4
+// end 4
+// end 3
+// end 5
+// moved, then else
+// borrowed 6
+// owner 6
+// end 6
+// end 7
+// returned 7
+// end 8
+// end 9
+// end 10
+// loop left
+// end 12
+// end 11
+// guard
+
+struct Res { id: Int }
+extension Res: NoCopy {
+    func deinit(&var self) { print("end {}", self.id) }
+}
+
+func make(id: Int) -> Res? { Res(id: id) }
+
+func first(id: Int) -> Int {
+    if let r = make(id) && r.id > 0 { return r.id }
+    0
+}
+
+func owner() {
+    let o: Res? = Res(id: 6)
+    if let r = o && r.id == 6 { print("borrowed {}", r.id) }
+    print("owner {}", o!.id)
+}
+
+func guarded() {
+    guard let a = make(11) && let b = make(a.id + 1) && b.id > 100 else { print("guard"); return }
+    print(b.id)
+}
+
+func main() {
+    if let a = make(1) && let b = make(2) && a.id > b.id { print("no") } else { print("else") }
+    if let a = make(3) && let b = make(4) && a.id < b.id { print("body {}", b.id) }
+    let o: Res? = Res(id: 5)
+    if let r = move o && r.id > 5 { print("no") } else { print("moved, then else") }
+    owner()
+    print("returned {}", first(7))
+    var id = 8
+    while let r = make(id) && r.id < 10 {
+        id += 1
+        if r.id == 8 { continue }
+    }
+    print("loop left")
+    guarded()
+}

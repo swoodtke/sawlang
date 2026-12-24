@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The hints check: every spelling a refusal says to write is written, and builds.
+r"""The hints check: every spelling a refusal says to write is written, and builds.
 
     python compiler/tests/typecheck/hints_check.py [CASE...]
 
@@ -8,10 +8,12 @@ mistake each, in cases:
 
     === NAME              a program, `main.saw`, up to the next `===`
     // text: T            the source at the refusal that a spelling replaces;
-                          it holds the refused position
+                          it holds the refused position; `\n` is a line break
     // apply: X           a spelling the message gives in backquotes: with `T`
                           replaced by it the program has no refusal; one line
                           for each the message gives
+    // fill: B ;; B       what stands at each `…` of the next `apply`, which is
+                          then the whole construct, its blocks included
     // also: A => B       a second edit the message asks for, made with the
                           next `apply`; `\n` in B is a line break. Where the
                           edit is all it asks for, T and X are one name
@@ -20,7 +22,8 @@ mistake each, in cases:
     --- FILE              another file of the case, up to the next marker
 
 A head's spelling ends in ` { … }`, or ` { … } else { … }`, for the blocks the
-source has: `apply` and `text` leave that off, and so stop at the head.
+source has: `apply` and `text` leave that off, and so stop at the head. A
+spelling whose blocks the source does not have is filled instead.
 
 A message's own `write `X``, `spell it `X`` and `did you mean `X`` are read too:
 one that no `apply` line lists fails, so a new spelling cannot go unbuilt. A
@@ -62,7 +65,7 @@ class Case:
     def __init__(self, name):
         self.name = name
         self.text, self.silent = None, False
-        self.applies, self.says, self.also = [], [], []
+        self.applies, self.says, self.also, self.fill = [], [], [], None
         self.files = {"main.saw": []}
 
 
@@ -79,10 +82,12 @@ def load(path=CASES):
                 current = line[4:].strip()
                 case.files[current] = []
             elif line.startswith("// text: "):
-                case.text = line[9:]
+                case.text = line[9:].replace("\\n", "\n")
             elif line.startswith("// apply: "):
-                case.applies.append((line[10:], case.also))
-                case.also = []
+                case.applies.append((line[10:], case.also, case.fill))
+                case.also, case.fill = [], None
+            elif line.startswith("// fill: "):
+                case.fill = line[9:].split(" ;; ")
             elif line.startswith("// also: "):
                 old, new = line[9:].split(" => ")
                 case.also = case.also + [(old, new.replace("\\n", "\n"))]
@@ -93,6 +98,15 @@ def load(path=CASES):
             else:
                 case.files[current].append(line)
     return cases
+
+
+def filled(spelling, fill):
+    """`spelling` with each `…` replaced by its part of `fill`, or None when
+    their counts differ."""
+    parts = spelling.split("…")
+    if len(parts) != len(fill) + 1:
+        return None
+    return "".join(a + b for a, b in zip(parts, fill + [""]))
 
 
 def write(case, variant, files):
@@ -154,18 +168,22 @@ def run(failures, counts, only=()):
         for said in case.says:
             if said not in message:
                 failures.append("%s: the message lacks `%s`: %s" % (where, said, message))
-        listed = [spelling for spelling, _ in case.applies]
+        listed = [spelling for spelling, _, _ in case.applies]
         for told in _TOLD.findall(message):
             form = "..." in told or any(told in said for said in case.says)
-            if head_of(told) not in listed and not form:
+            if head_of(told) not in listed and told not in listed and not form:
                 failures.append("%s: no `apply` line for `%s`: %s" % (where, told, message))
         if case.silent and case.applies:
             failures.append("%s: `silent` beside an `apply` line" % where)
-        for k, (spelling, also) in enumerate(case.applies):
+        for k, (spelling, also, fill) in enumerate(case.applies):
             if not any("`%s%s`" % (spelling, blocks) in message for blocks in ("",) + _BLOCKS):
                 failures.append("%s: the message does not give `%s`: %s" % (where, spelling, message))
                 continue
-            text = replaced(files["main.saw"], case.text or "", spelling, line, col)
+            new = spelling if fill is None else filled(spelling, fill)
+            if new is None:
+                failures.append("%s: `fill` does not match the blocks of `%s`" % (where, spelling))
+                continue
+            text = replaced(files["main.saw"], case.text or "", new, line, col)
             for old, new in also:
                 if text is None or text.count(old) != 1:
                     text = None

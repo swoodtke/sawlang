@@ -1,0 +1,164 @@
+// probe: stated
+// about: a lend a chain's condition binds stays open for the later conditions and the body, and closes, the newest first, at the body's end or when a later condition fails, before the `else`; a `&var` condition writes the original, over a plain place to its last use and over a lend to the `}`; and a condition that binds nothing holds nothing, so the next may take the same lock (SL-1358)
+// speeds: -O0 -O2
+// prints: open a
+// prints: open b
+// prints: both 1 2
+// prints: close b
+// prints: close a
+// prints: open a
+// prints: open b
+// prints: close b
+// prints: close a
+// prints: else
+// prints: open a
+// prints: close a
+// prints: absent
+// prints: open a
+// prints: close a
+// prints: open b
+// prints: unnamed 2
+// prints: close b
+// prints: open a
+// prints: write 11
+// prints: close a
+// prints: open a
+// prints: close a
+// prints: raised
+// prints: now 12
+// prints: open a
+// prints: close a
+// prints: open a
+// prints: close a
+// prints: open a
+// prints: close a
+// prints: looped 14
+// prints: open a
+// prints: close a
+// prints: live false
+// prints: again 2
+// prints: emptied true
+// prints: through 8
+// prints: last 9
+// prints: locked 4
+// prints: free true
+// prints: field 3
+// prints: field once 3
+// prints: field gone true
+// prints: seat 2
+// prints: seat 1
+// prints: best 50
+// leaks: none
+
+import std.mutex.{Mutex}
+
+struct Cell { n: Int, live: Bool }
+extension Cell: NoCopy {}
+
+struct Grid { name: String, cells: Vector<Cell> }
+extension Grid: NoCopy {}
+
+extension Grid {
+    @synthesize(shared)
+    func at(&var self, i: Int) borrows -> &var Cell? {
+        if i >= self.cells.len() { return None }
+        let name = self.name
+        print("open {}", name)
+        lend self.cells[i]
+        print("close {}", name)
+    }
+}
+
+func grid(name: String, n: Int) -> Grid {
+    var cells = Vector<Cell>()
+    try! cells.push(Cell(n: n, live: true))
+    Grid(name: name, cells: move cells)
+}
+
+func reads(a: &Grid, b: &Grid) {
+    if let x = a.at(0) && x.live && let y = b.at(0) && y.n > x.n { print("both {} {}", x.n, y.n) }
+    if let x = a.at(0) && let y = b.at(0) && y.n > 100 { print(x.n) } else { print("else") }
+    if let x = a.at(0) && let y = b.at(9) { print(x.n + y.n) } else { print("absent") }
+    // A condition that names no lend ends its window with itself.
+    if a.at(0)!.live && let y = b.at(0) { print("unnamed {}", y.n) }
+}
+
+func writes(a: &var Grid) {
+    if &var c = a.at(0) && c.n > 0 { c.n += 10; print("write {}", c.n) }
+    if &var c = a.at(0) && raise(&var c) && c.n > 100 { print("no") } else { print("raised") }
+    print("now {}", a.cells[0].n)
+    while &var c = a.at(0) && c.n < 14 { c.n += 1 }
+    print("looped {}", a.cells[0].n)
+    if a.cells.len() == 9 { print("no") } else if &var c = a.at(0) && c.live { c.live = false }
+    print("live {}", a.cells[0].live)
+}
+
+func raise(c: &var Cell) -> Bool { c.n += 1; true }
+
+struct Best { best: Cell?, score: Int }
+extension Best: NoCopy {}
+
+// Over a plain place the borrow ends with the name's last use, so a later
+// condition, and the body, may name the place again.
+func plain_places() {
+    var s = Best(best: Cell(n: 1, live: true), score: 5)
+    if &var p = s.best && raise(&var p) && s.score == 5 && let q = s.best {
+        print("again {}", q.n)
+        s.best = None
+    }
+    print("emptied {}", s.best.is_none())
+    s.best = Cell(n: 7, live: true)
+    if &var p = s.best && let q = Optional<Int>.Some(p.n) && q == 7 { p.n = q + 1 }
+    print("through {}", s.best!.n)
+    if s.score > 0 && &var p = s.best && let live = Optional<Bool>.Some(p.live) && live { p.n += 1; print("last {}", p.n) }
+}
+
+func locks() {
+    let m = try! Arc(value: Mutex<Int?>(value: 4))
+    let n = try! Arc(value: Mutex<Int>(value: 0))
+    // The first condition tests the lock's value and holds nothing.
+    if let _ = m.value().lock() && let v = m.value().lock() { print("locked {}", v) }
+    if &var v = m.value().lock() && v > 3 { v = 6 }
+    // A lock the body takes again is free once the chain has failed.
+    if let v = m.value().lock() && v > 100 { print(v) } else {
+        borrow var k = n.value().lock() { k = 1 }
+        borrow var again = m.value().lock() { again = None }
+    }
+    print("free {}", m.value().get() == None)
+}
+
+// An `if let` over a field borrows it, chain or no chain.
+func fields() {
+    var s = Best(best: Cell(n: 3, live: true), score: 1)
+    if let b = s.best && b.live && b.n == 3 && s.score > 0 { print("field {}", b.n) }
+    while let b = s.best && b.n == 3 { print("field once {}", b.n); s.best = None }
+    print("field gone {}", s.best.is_none())
+}
+
+enum Seat { case Taken(cell: Cell?), case Free }
+extension Seat: NoCopy {}
+
+// A chain in a `match` guard writes through its own names; the arm's are only
+// read there. A later condition of a chain is no guard, so it writes them.
+func in_a_guard(s: &var Seat, best: &var Cell?) -> Int {
+    match s {
+        case Taken(c) if (if let q = c && &var b = best && raise(&var b) && q.n > 1 { b.n = 50; true } else { false }) -> 1,
+        case Taken(&var c) -> { if &var q = c && raise(&var q) && q.n > 1 { q.n } else { 0 } },
+        case Free -> -1
+    }
+}
+
+func main() {
+    var a = grid("a", 1)
+    let b = grid("b", 2)
+    reads(&a, &b)
+    writes(&var a)
+    plain_places()
+    locks()
+    fields()
+    var seat = Seat.Taken(cell: Cell(n: 1, live: true))
+    var best: Cell? = Cell(n: 5, live: true)
+    print("seat {}", in_a_guard(&var seat, &var best))
+    print("seat {}", in_a_guard(&var seat, &var best))
+    print("best {}", best!.n)
+}

@@ -1,0 +1,20 @@
+// refuses: borrows.sync-window at 15:17
+// the body of a chain with a lock's place among its bindings runs with the
+// lock held (SL-1358)
+
+import std.mutex.{Mutex}
+import std.task.{yield_now}
+
+struct Res { id: Int }
+extension Res: NoCopy {}
+
+func slow() -> Bool { yield_now(); true }
+
+func f(m: &Mutex<Res?>) {
+    while let r = m.lock() && r.id > 0 {
+        let _ = slow()
+        print(r.id)
+    }
+}
+
+func main() {}

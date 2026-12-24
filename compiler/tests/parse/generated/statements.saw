@@ -368,6 +368,35 @@ func a() { guard var b = c else
 // case: syntax.stmt.guard.condition/alt
 func a() { guard b else { } }
 
+// case: syntax.stmt.guard.chain/alt
+func a() { guard b && let c = d else { } }
+
+// case: syntax.stmt.guard.chain/rep:2:NEWLINE*=0
+func a() { guard b && let c = d else { } }
+
+// case: syntax.stmt.guard.chain/rep:2:NEWLINE*=1
+func a() { guard b && let c = d
+    else { } }
+
+// case: syntax.stmt.guard.chain/rep:2:NEWLINE*=many
+func a() { guard b && let c = d
+
+
+    else { } }
+
+// case: syntax.stmt.guard.chain/rep:4:NEWLINE*=0
+func a() { guard b && let c = d else { } }
+
+// case: syntax.stmt.guard.chain/rep:4:NEWLINE*=1
+func a() { guard b && let c = d else
+    { } }
+
+// case: syntax.stmt.guard.chain/rep:4:NEWLINE*=many
+func a() { guard b && let c = d else
+
+
+    { } }
+
 // case: syntax.stmt.guard.let/pair:5:NEWLINE*=many,7:NEWLINE*=many
 func a() { guard let b = c
 
@@ -379,6 +408,15 @@ func a() { guard let b = c
 
 // case: syntax.stmt.guard.var/pair:5:NEWLINE*=many,7:NEWLINE*=many
 func a() { guard var b = c
+
+
+    else
+
+
+    { } }
+
+// case: syntax.stmt.guard.chain/pair:2:NEWLINE*=many,4:NEWLINE*=many
+func a() { guard b && let c = d
 
 
     else
@@ -424,6 +462,33 @@ func a() { guard b
 
     { } }
 
+// case: syntax.stmt.guard-chain/alt
+func a() { guard b && let c = d else { } }
+
+// case: syntax.stmt.guard-chain/choice:0:((chain-condition "&&" NEWLINE*)+ optional-binding | optional-binding "&&" NEWLINE* guard-term)=1
+func a() { guard b && let c = d else { } }
+
+// case: syntax.stmt.guard-chain/choice:0:((chain-condition "&&" NEWLINE*)+ optional-binding | optional-binding "&&" NEWLINE* guard-term)=2
+func a() { guard let b = c && d else { } }
+
+// case: syntax.stmt.guard-chain/rep:1:("&&" NEWLINE* guard-term)*=0
+func a() { guard b && let c = d else { } }
+
+// case: syntax.stmt.guard-chain/rep:1:("&&" NEWLINE* guard-term)*=1
+func a() { guard b && let c = d && e else { } }
+
+// case: syntax.stmt.guard-chain/rep:1:("&&" NEWLINE* guard-term)*=many
+func a() { guard b && let c = d && e && f && g else { } }
+
+// case: syntax.stmt.guard-chain/pair:0:((chain-condition "&&" NEWLINE*)+ optional-binding | optional-binding "&&" NEWLINE* guard-term)=2,1:("&&" NEWLINE* guard-term)*=many
+func a() { guard let b = c && d && e && f && g else { } }
+
+// case: syntax.stmt.guard-term.condition/alt
+func a() { guard let b = c && d else { } }
+
+// case: syntax.stmt.guard-term.binding/alt
+func a() { guard let b = c && let d = e else { } }
+
 // case: syntax.stmt.binding-subject.value/alt
 func a() { if let b = c { } }
 
@@ -432,6 +497,18 @@ func a() { if let b = c?.d = e { } }
 
 // case: syntax.stmt.binding-subject.borrow-chain-assign/alt
 func a() { if let b = borrow var c?.d = e { } }
+
+// case: syntax.stmt.binding-value/alt
+func a() { while let b = c { } }
+
+// case: syntax.stmt.binding-value/rep:1:("??" NEWLINE* bitor-expr)*=0
+func a() { while let b = c { } }
+
+// case: syntax.stmt.binding-value/rep:1:("??" NEWLINE* bitor-expr)*=1
+func a() { while let b = c ?? d { } }
+
+// case: syntax.stmt.binding-value/rep:1:("??" NEWLINE* bitor-expr)*=many
+func a() { while let b = c ?? d ?? e ?? f { } }
 
 // case: syntax.stmt.let/cell:stmt
 func f() {
@@ -740,6 +817,13 @@ func f() {
 func f() {
     match x {
         case _ -> guard a else { return }
+    }
+}
+
+// case: syntax.stmt.guard-chain/cell:cond
+func f() {
+    guard let x = a && b else {
+        return
     }
 }
 

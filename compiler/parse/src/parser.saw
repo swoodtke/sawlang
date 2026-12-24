@@ -148,6 +148,65 @@ enum StatementPlace {
     case BraceFirst
 }
 
+// The construct whose head of conditions is being parsed.
+enum HeadHost {
+    case If,
+    case While,
+    case Guard
+}
+
+extension HeadHost {
+    // The token the construct takes after its head.
+    func follow(&self) -> TokenKind {
+        match self { case Guard -> TokenKind.Else, case _ -> TokenKind.LBrace }
+    }
+
+    // The construct as a hint writes it, its head `mark` and then `text`.
+    func head(&self, mark: String, text: String) -> String {
+        match self {
+            case If -> "if {mark}{text} \{ … \}",
+            case While -> "while {mark}{text} \{ … \}",
+            case Guard -> "guard {mark}{text} else \{ … \}"
+        }
+    }
+}
+
+// What a head of conditions turned out to hold: one condition, one binding of
+// the named mode, or a chain.
+enum HeadForm {
+    case Failed,
+    case Condition,
+    case Let,
+    case Var,
+    case Reference,
+    case Chain
+}
+
+// One binding of a head, and whether it tests a chained assignment.
+struct HeadTerm {
+    form: HeadForm
+    writes: Bool
+}
+
+// What a binding at a head unwraps: a value, or a chained assignment.
+enum BindingSubject {
+    case Failed,
+    case Value,
+    case Write
+}
+
+// One condition or binding of a refused chain: its tokens `first` up to `last`,
+// the operator token before it and that token's kind (`&&` for the first), and
+// where the last operand of a binding's value begins, or -1 for one operand.
+struct ConditionTerm {
+    first: Int
+    last: Int
+    operator: Int
+    joint: TokenKind
+    binds: Bool
+    operand: Int
+}
+
 // The head the parser stood in before it entered another.
 struct HeadFrame {
     state: HeadState
@@ -856,9 +915,16 @@ func continues_postfix(kind: TokenKind) -> Bool {
      || kind == TokenKind.QuestionDot)
 }
 
+// Whether a token of this kind joins the conditions of a head, one a chain takes
+// or one it is refused for.
+func joins_conditions(kind: TokenKind) -> Bool {
+    kind == TokenKind.And || kind == TokenKind.Or || kind == TokenKind.DoubleQuestion
+}
+
 // Whether an alternative builds a loop: a `while` of any form, or a `for`.
 func is_loop_alt(alt: Alt) -> Bool {
     match alt {
+        case Expr_While_Chain -> true,
         case Expr_While_Conditional -> true,
         case Expr_While_Reference -> true,
         case Expr_While_Borrow -> true,
@@ -1596,7 +1662,8 @@ extension Parser {
         // under never recurs through it uncharged.
         var goes = self.enter_level(at)
         if goes {
-            goes = self.parse_expr()
+            let conditions = follow == TokenKind.LBrace || follow == TokenKind.Else
+            goes = if conditions { self.read_conditions() } else { self.parse_expr() }
         }
         // A borrow binding's head goes on to the next binding's `,` or to the
         // body's `{`, which `,` stands for.
@@ -5651,25 +5718,26 @@ extension Parser {
         self.kind_at(ahead) == TokenKind.If
     }
 
-    // `if-head ::= head-expr | optional-binding | reference-binding |
-    // borrow-unwrap`. A binding after `borrow` is the unwrap, never a `borrow`
-    // block read as the condition (syntax.rule.borrow-form).
+    // `if-head`: a condition, a binding, a condition chain or a borrow unwrap. A
+    // binding after `borrow` is the unwrap, never a `borrow` block read as the
+    // condition (syntax.rule.borrow-form).
     func parse_if_head(&var self) -> Bool {
-        let kind = self.kind()
-        if kind == TokenKind.Let || kind == TokenKind.Var {
-            self.see(Alt.Expr_IfHead_Binding)
-            return self.parse_optional_binding()
-        }
-        if self.reference_binding_end(0) > 0 {
-            self.see(Alt.Expr_IfHead_Reference)
-            return self.parse_reference_binding()
-        }
         if self.borrow_binding_end(0) > 0 {
             self.see(Alt.Expr_IfHead_Borrow)
-            return self.parse_borrow_unwrap()
+            return self.parse_borrow_unwrap(HeadHost.If)
         }
-        self.see(Alt.Expr_IfHead_Condition)
-        self.parse_head_expr(TokenKind.LBrace)
+        let start = self.here()
+        let mark = self.builder.mark()
+        let form = self.parse_conditions(HeadHost.If)
+        self.close_binding(HeadHost.If, form, mark, start)
+        match form {
+            case Failed -> { return false },
+            case Condition -> self.see(Alt.Expr_IfHead_Condition),
+            case Reference -> self.see(Alt.Expr_IfHead_Reference),
+            case Chain -> self.see(Alt.Expr_IfHead_Chain),
+            case _ -> self.see(Alt.Expr_IfHead_Binding)
+        }
+        true
     }
 
     // How many tokens on the `=` of the borrow binding that begins `ahead`
@@ -5727,7 +5795,7 @@ extension Parser {
         if self.kind_at(k) == TokenKind.Assign { k } else { -1 }
     }
 
-    // `reference-binding ::= "&" "var" binding-name "=" head-expr`, at an
+    // `reference-binding ::= "&" "var" binding-name "=" binding-value`, at an
     // `if`, `else if` or `while` head.
     func parse_reference_binding(&var self) -> Bool {
         if self.kind_at(2) != TokenKind.Ident {
@@ -5743,7 +5811,7 @@ extension Parser {
         self.advance()
         let _ = self.binding_name()
         self.advance()
-        if not self.parse_head_expr(TokenKind.LBrace) {
+        if not self.parse_binding_value() {
             return false
         }
         self.close(mark, Alt.Expr_ReferenceBinding_Name, start)
@@ -5780,7 +5848,8 @@ extension Parser {
 
     // A borrow binding at an `if`, `else if` or `while` head, which only a
     // name may take (syntax.rule.borrow-form).
-    func parse_borrow_unwrap(&var self) -> Bool {
+    func parse_borrow_unwrap(&var self, host: HeadHost) -> Bool {
+        let first = self.pos
         if self.kind_at(2) != TokenKind.Ident {
             let at = self.pos
             return self.refuse(Rule.Rule_BorrowForm, at,
@@ -5801,35 +5870,596 @@ extension Parser {
         if not begins_expression(self.kind()) {
             return self.refuse_valueless_binding()
         }
-        if not self.parse_head_expr(TokenKind.LBrace) {
+        let saved = self.enter_head(host.follow())
+        if not self.parse_binding_value() {
             return false
         }
+        if joins_conditions(self.kind()) {
+            return self.refuse_chain_borrow(host, first)
+        }
+        self.leave_head(&saved)
         self.close(mark, alt, start)
         true
     }
 
-    // `optional-binding ::= ("let" | "var") binding-target "=" binding-subject`
-    func parse_optional_binding(&var self) -> Bool {
-        if self.refused_var_discard(0, Rule.Rule_DiscardBinding, "write `let _`") {
-            return false
+    // ---- condition heads -------------------------------------------------------------
+
+    // The head of an `if`, an `else if`, a `while` or a `guard`: one condition,
+    // one binding, or a chain of them joined with `&&` that holds a binding
+    // (syntax.expr.condition-chain, syntax.stmt.guard-chain). A condition's and
+    // a chain's node is closed here. A lone binding's is its host's to close,
+    // since a `while let` and a `guard let` hold its parts directly. The head is
+    // one head to the head restriction, whatever it holds.
+    // ENTRY POINTS:
+    //     parse_if_head
+    //     parse_guard
+    //     parse_while
+    func parse_conditions(&var self, host: HeadHost) -> HeadForm {
+        let saved = self.enter_head(host.follow())
+        let form = self.parse_open_conditions(host)
+        if form != HeadForm.Failed {
+            self.leave_head(&saved)
         }
-        let alt = if self.kind() == TokenKind.Var { Alt.Expr_OptionalBinding_Var } else { Alt.Expr_OptionalBinding_Let }
-        self.see(alt)
+        form
+    }
+
+    func parse_open_conditions(&var self, host: HeadHost) -> HeadForm {
+        let first = self.pos
         let start = self.here()
         let mark = self.builder.mark()
+        if not self.binding_ahead(0) {
+            return self.parse_leading_conditions(host)
+        }
+        let term = self.parse_term_binding(host, first)
+        if term.form == HeadForm.Failed || (self.kind() != TokenKind.And && self.kind() != TokenKind.Or) {
+            return term.form
+        }
+        self.close_binding(host, term.form, mark, start)
+        self.see_binding(host, term.form)
+        self.parse_chain(host, first, mark, start, term.writes, true)
+    }
+
+    // A head that begins with a condition: an ordinary expression, or a chain
+    // once a binding follows a `&&`. Until then the head is parsed as
+    // `parse_expr` parses it, tier by tier, and the operands taken so far are
+    // the chain's first conditions as they stand. Past a `||` or a `??` they
+    // are not, and the chain is refused.
+    func parse_leading_conditions(&var self, host: HeadHost) -> HeadForm {
+        let first = self.pos
+        let start = self.here()
+        let mark = self.builder.mark()
+        var coalesces = false
+        while {
+            let either = self.builder.mark()
+            var alternates = false
+            while {
+                let both = self.builder.mark()
+                var joins = false
+                while {
+                    if not self.parse_bitor() {
+                        return HeadForm.Failed
+                    }
+                    if self.kind() != TokenKind.And {
+                        break
+                    }
+                    self.take_leaf()
+                    self.skip_newlines()
+                    joins = true
+                    if self.binding_ahead(0) {
+                        if alternates || coalesces {
+                            return self.refuse_chain_operator(host, first, "")
+                        }
+                        self.see(Alt.Expr_ChainCondition)
+                        return self.parse_chain(host, first, mark, start, false, false)
+                    }
+                }
+                if joins {
+                    self.close_chain(both, Alt.Expr_And)
+                }
+                if self.kind() != TokenKind.Or {
+                    break
+                }
+                self.take_leaf()
+                self.skip_newlines()
+                alternates = true
+                if self.binding_ahead(0) {
+                    return self.refuse_chain_operator(host, first, "")
+                }
+            }
+            if alternates {
+                self.close_chain(either, Alt.Expr_Or)
+            }
+            if self.kind() != TokenKind.DoubleQuestion {
+                break
+            }
+            self.take_leaf()
+            self.skip_newlines()
+            coalesces = true
+            if self.binding_ahead(0) {
+                return self.refuse_chain_operator(host, first, "")
+            }
+        }
+        if coalesces {
+            self.close_chain(mark, Alt.Expr_Coalesce)
+        }
+        self.see(Alt.Expr_Head)
+        self.see(Alt.Expr_Expr)
+        self.see(Alt.Expr_Coalesce)
+        self.see(Alt.Expr_Or)
+        self.see(Alt.Expr_And)
+        HeadForm.Condition
+    }
+
+    // A condition chain begun at `mark`, from the operator after its first
+    // term, or, not `bound`, from its first binding, whose `&&` is taken.
+    // `writes` says the term just read is a chained assignment, which ends a
+    // chain (syntax.rule.chain-assignment).
+    func parse_chain(&var self, host: HeadHost, first: Int, mark: Int, start: Int, writes: Bool, bound: Bool) -> HeadForm {
+        var follows = bound
+        var written = writes
+        var ready = not bound
+        while {
+            if not ready {
+                if self.kind() == TokenKind.Or || self.kind() == TokenKind.DoubleQuestion {
+                    return self.refuse_chain_operator(host, first, "")
+                }
+                if self.kind() != TokenKind.And {
+                    break
+                }
+                if written {
+                    return self.refuse_chain_assignment(host, first)
+                }
+                self.take_leaf()
+                self.skip_newlines()
+            }
+            ready = false
+            if self.binding_ahead(0) {
+                let at = self.here()
+                let opened = self.builder.mark()
+                let term = self.parse_term_binding(host, first)
+                if term.form == HeadForm.Failed {
+                    return HeadForm.Failed
+                }
+                self.close_binding(host, term.form, opened, at)
+                self.see_binding(host, term.form)
+                if follows {
+                    self.see(if host == HeadHost.Guard { Alt.Stmt_GuardTerm_Binding } else { Alt.Expr_ChainTerm_Binding })
+                }
+                follows = true
+                written = term.writes
+            } else {
+                if not self.parse_bitor() {
+                    return HeadForm.Failed
+                }
+                self.see(if host == HeadHost.Guard { Alt.Stmt_GuardTerm_Condition } else { Alt.Expr_ChainTerm_Condition })
+                self.see(Alt.Expr_ChainCondition)
+                written = false
+            }
+        }
+        let alt = if host == HeadHost.Guard { Alt.Stmt_GuardChain } else { Alt.Expr_ConditionChain }
+        self.see(alt)
+        self.close(mark, alt, start)
+        HeadForm.Chain
+    }
+
+    // Closes a head's `let` or `var` binding into its node; a reference
+    // binding closes its own.
+    func close_binding(&var self, host: HeadHost, form: HeadForm, mark: Int, start: Int) {
+        if form != HeadForm.Let && form != HeadForm.Var {
+            return
+        }
+        if host == HeadHost.While {
+            self.see(Alt.Stmt_BindingSubject_Value)
+        }
+        let alt = if form == HeadForm.Var { Alt.Expr_OptionalBinding_Var } else { Alt.Expr_OptionalBinding_Let }
+        self.see(alt)
+        self.close(mark, alt, start)
+    }
+
+    // Records the alternative a chain's binding derives through.
+    func see_binding(&var self, host: HeadHost, form: HeadForm) {
+        if host != HeadHost.Guard {
+            self.see(if form == HeadForm.Reference { Alt.Expr_ChainBinding_Reference } else { Alt.Expr_ChainBinding_Optional })
+        }
+    }
+
+    // Whether a binding begins `ahead` tokens on: `let`, `var`, or `&var` and a
+    // target with its `=`. No expression begins with one.
+    func binding_ahead(&self, ahead: Int) -> Bool {
+        let kind = self.kind_at(ahead)
+        kind == TokenKind.Let || kind == TokenKind.Var || self.reference_binding_end(ahead) > 0
+    }
+
+    // One binding of the head that begins at token `first`: `let` or `var`, its
+    // target and its subject, left unclosed (`close_binding`), or a reference
+    // binding, which a `guard` never takes.
+    func parse_term_binding(&var self, host: HeadHost, first: Int) -> HeadTerm {
+        let failed = HeadTerm(form: HeadForm.Failed, writes: false)
+        if self.reference_ahead(0) {
+            if host == HeadHost.Guard {
+                let _ = self.refuse_guard_reference(first)
+                return failed
+            }
+            if not self.parse_reference_binding() {
+                return failed
+            }
+            return HeadTerm(form: HeadForm.Reference, writes: false)
+        }
+        if self.refused_var_discard(0, Rule.Rule_DiscardBinding, "write `let _`") {
+            return failed
+        }
+        let form = if self.kind() == TokenKind.Var { HeadForm.Var } else { HeadForm.Let }
         self.advance()
-        if not self.parse_binding_target("if &var", " = … \{ … \}") {
-            return false
+        let head = if host == HeadHost.While { "while &var" } else { "if &var" }
+        let tail = if host == HeadHost.Guard { " = … \{ … \} else \{ … \}" } else { " = … \{ … \}" }
+        if not self.parse_binding_target(head, tail) {
+            return failed
         }
         if self.kind() != TokenKind.Assign {
-            return self.error("expected `=` and the optional to bind")
+            let _ = self.error("expected `=` and the optional to bind")
+            return failed
         }
         self.advance()
-        if not self.parse_binding_subject(TokenKind.LBrace) {
+        let subject = self.parse_binding_subject(host)
+        if subject == BindingSubject.Failed {
+            return failed
+        }
+        HeadTerm(form: form, writes: subject == BindingSubject.Write)
+    }
+
+    // `binding-value ::= bitor-expr ( "??" NEWLINE* bitor-expr )*`: what a
+    // binding at a head unwraps, which a `&&` or a `||` at its outer level ends.
+    func parse_binding_value(&var self) -> Bool {
+        self.see(Alt.Stmt_BindingValue)
+        let mark = self.operand_mark()
+        if not self.parse_bitor() {
             return false
         }
-        self.close(mark, alt, start)
+        if self.kind() != TokenKind.DoubleQuestion {
+            return true
+        }
+        while self.kind() == TokenKind.DoubleQuestion {
+            self.take_leaf()
+            self.skip_newlines()
+            if not self.parse_bitor() {
+                return false
+            }
+        }
+        self.close_chain(mark, Alt.Expr_Coalesce)
         true
+    }
+
+    // Reads a condition head on from here, a term or the operator before one,
+    // to its end, whichever of `&&`, `||`, `??` and a chained assignment's `=`
+    // join its parts: a refused chain's reading, whose nodes are no result.
+    // False when a part does not parse.
+    // ENTRY POINTS:
+    //     refuse_chain_operator
+    //     refuse_chain_assignment
+    //     refuse_chain_borrow
+    //     refuse_guard_reference
+    //     head_restricted
+    func read_conditions(&var self) -> Bool {
+        while {
+            if joins_conditions(self.kind()) {
+                self.advance()
+                self.skip_newlines()
+            }
+            if self.binding_ahead(0) {
+                var steps = if self.reference_ahead(0) { 2 } else { 1 }
+                steps = self.binding_equals(steps) + 1
+                while steps > 0 {
+                    self.advance()
+                    steps = steps - 1
+                }
+            }
+            if not self.parse_bitor() {
+                return false
+            }
+            if self.kind() == TokenKind.Assign {
+                self.advance()
+                if not self.parse_bitor() {
+                    return false
+                }
+            }
+            if not joins_conditions(self.kind()) {
+                return true
+            }
+        }
+    }
+
+    // A `||` or a `??` that joins a binding's chain, whose head begins at
+    // token `first` (syntax.expr.refused-chain-operator). `mark` stands before
+    // the head's first token in what the hint writes. The refusal stands on the
+    // first such operator.
+    func refuse_chain_operator(&var self, host: HeadHost, first: Int, mark: String) -> HeadForm {
+        if not self.read_conditions() {
+            return HeadForm.Failed
+        }
+        let terms = self.head_terms(first, self.pos)
+        var at = first
+        var valued = false
+        var k = 1
+        while k < terms.len() {
+            if terms[k].joint != TokenKind.And {
+                at = terms[k].operator
+                valued = terms[k - 1].operand >= 0
+                break
+            }
+            k = k + 1
+        }
+        let message = if self.tokens[at].kind == TokenKind.DoubleQuestion {
+            "`??` binds looser than `&&`, so it would take everything beside it, the binding included, as one operand"
+        } else if valued {
+            "this `||` could go on the value before it, or join its binding to another condition, and the block could then run without the binding"
+        } else {
+            "`||` binds looser than `&&`, so one side of it would bind a name the other does not, and the block could run without it"
+        }
+        let hint = self.chain_hint(host, &terms, mark)
+        let _ = self.refuse(Rule.Expr_RefusedChainOperator, at, message, hint)
+        HeadForm.Failed
+    }
+
+    // What to write for the refused head of `terms`: the reader's own line with
+    // the conditions around each loose operator in parentheses, or, where one
+    // side of a `||` is a binding, a construct with an arm for each side. A
+    // binding whose value ends in a `??` operand or an assigned value may have
+    // meant the `||` for that value, so its line is given too.
+    func chain_hint(&self, host: HeadHost, terms: &Vector<ConditionTerm>, mark: String) -> String {
+        var sides = Vector<String>()
+        var from = 0
+        var split = -1
+        var k = 1
+        while k < terms.len() {
+            if terms[k].joint == TokenKind.Or && (terms[k].binds || terms[k - 1].binds) {
+                if split < 0 {
+                    split = k
+                }
+                try! sides.push(self.joined_terms(&terms, from, k))
+                from = k
+            }
+            k = k + 1
+        }
+        try! sides.push(self.joined_terms(&terms, from, terms.len()))
+        var out = StringBuilder()
+        if sides.len() == 1 {
+            try! out.append("write `")
+            try! out.append(host.head(mark, sides[0]))
+            try! out.append("`")
+            return out.build()
+        }
+        let value = self.value_hint(host, &terms, split, mark)
+        if value.len() > 0 {
+            try! out.append("write `")
+            try! out.append(value)
+            try! out.append("` if the `||` belongs to the value. Otherwise give each side a block: ")
+        } else {
+            try! out.append("give each side a block: ")
+        }
+        let looped = host == HeadHost.While
+        try! out.append(if looped { "write `while \{ if " } else { "write `if " })
+        try! out.append(mark)
+        k = 0
+        while k < sides.len() {
+            if k > 0 {
+                try! out.append(" else if ")
+            }
+            try! out.append(sides[k])
+            try! out.append(" \{ … \}")
+            k = k + 1
+        }
+        if looped {
+            try! out.append(" else \{ break \} \}")
+        } else if host == HeadHost.Guard {
+            try! out.append(" else \{ … \}")
+        }
+        try! out.append("`")
+        out.build()
+    }
+
+    // The head of `terms` with everything from the last operand of the binding
+    // before term `split` on in parentheses, as that binding's value, or ""
+    // when a later term binds or the value has one operand alone.
+    func value_hint(&self, host: HeadHost, terms: &Vector<ConditionTerm>, split: Int, mark: String) -> String {
+        let at = terms[split - 1].operand
+        if at < 0 {
+            return ""
+        }
+        var k = split
+        while k < terms.len() {
+            if terms[k].binds {
+                return ""
+            }
+            k = k + 1
+        }
+        host.head(mark, self.grouped_from(terms[0].first, at, terms[terms.len() - 1].last))
+    }
+
+    // The tokens from `first` up to `last`, those from `at` on in parentheses.
+    func grouped_from(&self, first: Int, at: Int, last: Int) -> String {
+        var out = StringBuilder()
+        try! out.append(self.flat_text(first, at))
+        try! out.append(" (")
+        try! out.append(self.flat_text(at, last))
+        try! out.append(")")
+        out.build()
+    }
+
+    // Terms `from` up to `to`, each run of conditions a `||` joins in
+    // parentheses, and each `??` chain inside or outside one in its own.
+    func joined_terms(&self, terms: &Vector<ConditionTerm>, from: Int, to: Int) -> String {
+        var out = StringBuilder()
+        var k = from
+        while k < to {
+            if k > from {
+                try! out.append(" && ")
+            }
+            if terms[k].binds {
+                try! out.append(self.flat_text(terms[k].first, terms[k].last))
+                k = k + 1
+                continue
+            }
+            var end = k + 1
+            var alternates = false
+            while end < to && not terms[end].binds {
+                alternates = alternates || terms[end].joint == TokenKind.Or
+                end = end + 1
+            }
+            if alternates {
+                try! out.append("(")
+            }
+            var j = k
+            while j < end {
+                if j > k {
+                    try! out.append(if terms[j].joint == TokenKind.Or { " || " } else { " && " })
+                }
+                var tail = j + 1
+                while tail < end && terms[tail].joint == TokenKind.DoubleQuestion {
+                    tail = tail + 1
+                }
+                if tail > j + 1 {
+                    try! out.append("(")
+                }
+                try! out.append(self.flat_text(terms[j].first, terms[tail - 1].last))
+                if tail > j + 1 {
+                    try! out.append(")")
+                }
+                j = tail
+            }
+            if alternates {
+                try! out.append(")")
+            }
+            k = end
+        }
+        out.build()
+    }
+
+    // The head's terms from token `first` up to `last`, which it holds no
+    // error in: each condition or binding between the operators at the head's
+    // own bracket depth. A `??` in a binding's value joins no terms.
+    func head_terms(&self, first: Int, last: Int) -> Vector<ConditionTerm> {
+        var out = Vector<ConditionTerm>()
+        var term = self.term_at(first, first, TokenKind.And)
+        var depth = 0
+        var assigns = 0
+        var k = first
+        while k < last {
+            let kind = self.tokens[k].kind
+            if kind == TokenKind.LParen || kind == TokenKind.LBracket || kind == TokenKind.LBrace {
+                depth = depth + 1
+            } else if kind == TokenKind.RParen || kind == TokenKind.RBracket || kind == TokenKind.RBrace {
+                depth = depth - 1
+            } else if depth == 0 && kind == TokenKind.Assign {
+                assigns = assigns + 1
+                if assigns == 2 {
+                    term.operand = k + 1
+                }
+            } else if depth == 0 && kind == TokenKind.DoubleQuestion && term.binds {
+                if assigns < 2 {
+                    term.operand = self.past_breaks(k + 1)
+                }
+            } else if depth == 0 && joins_conditions(kind) {
+                term.last = k
+                try! out.push(term)
+                term = self.term_at(self.past_breaks(k + 1), k, kind)
+                assigns = 0
+            }
+            k = k + 1
+        }
+        term.last = last
+        try! out.push(term)
+        move out
+    }
+
+    func term_at(&self, first: Int, operator: Int, joint: TokenKind) -> ConditionTerm {
+        ConditionTerm(first: first, last: first, operator: operator, joint: joint,
+                      binds: self.binding_ahead(first - self.pos), operand: -1)
+    }
+
+    // The first token from `at` on that is no line break.
+    func past_breaks(&self, at: Int) -> Int {
+        var k = at
+        while k < self.limit && self.tokens[k].kind == TokenKind.Newline {
+            k = k + 1
+        }
+        k
+    }
+
+    // The source of the tokens from `first` up to `last` on one line, with one
+    // space where any spacing, a line break or a comment stood.
+    func flat_text(&self, first: Int, last: Int) -> String {
+        var out = StringBuilder()
+        var end = -1
+        var k = first
+        while k < last {
+            let t = self.tokens[k]
+            k = k + 1
+            if t.kind == TokenKind.Newline {
+                continue
+            }
+            if end >= 0 && t.start > end {
+                try! out.append(" ")
+            }
+            try! out.append(self.builder.tree.source.slice(t.start, t.end))
+            end = t.end
+        }
+        out.build()
+    }
+
+    // A `&&` after a chained assignment's value, in the head that begins at
+    // token `first` (syntax.rule.chain-assignment): the value may have meant to
+    // go on past it, or the next condition to begin after it.
+    func refuse_chain_assignment(&var self, host: HeadHost, first: Int) -> HeadForm {
+        let at = self.pos
+        if not self.read_conditions() {
+            return HeadForm.Failed
+        }
+        let terms = self.head_terms(first, self.pos)
+        var next = 0
+        while next < terms.len() && terms[next].operator != at {
+            next = next + 1
+        }
+        var hint = StringBuilder()
+        try! hint.append("write `")
+        if next > 0 && next < terms.len() {
+            let value = self.value_hint(host, &terms, next, "")
+            if value.len() > 0 {
+                try! hint.append(value)
+                try! hint.append("` to assign the whole value, or write `")
+            }
+            try! hint.append(host.head("", self.flat_text(first, at)))
+            try! hint.append(if host == HeadHost.Guard { "` and after it `" } else { "` and in its block `" })
+            try! hint.append(host.head("", self.joined_terms(&terms, next, terms.len())))
+        }
+        try! hint.append("` to test the rest once it is written")
+        let _ = self.refuse(Rule.Rule_ChainAssignment, at,
+                            "this `&&` could go on the value the chained assignment writes, or begin the next condition, and the two write different values",
+                            hint.build())
+        HeadForm.Failed
+    }
+
+    // A chained assignment at a `while` head, which takes none
+    // (syntax.rule.chain-assignment).
+    func refuse_loop_assignment(&var self) -> BindingSubject {
+        let at = self.pos
+        let _ = self.refuse(Rule.Rule_ChainAssignment, at,
+                            "a `while` head takes no chained assignment",
+                            "assign in the body, and leave the loop where nothing was written: `guard let _ = … else \{ break \}`")
+        BindingSubject.Failed
+    }
+
+    // v0.18.0's `borrow` head, begun at token `first`, joined to another
+    // condition (syntax.expr.refused-chain-borrow).
+    func refuse_chain_borrow(&var self, host: HeadHost, first: Int) -> Bool {
+        let at = self.pos
+        if not self.read_conditions() {
+            return false
+        }
+        let mark = if self.tokens[first + 1].kind == TokenKind.Var { "&" } else { "" }
+        let terms = self.head_terms(first + 1, self.pos)
+        let hint = self.chain_hint(host, &terms, mark)
+        self.refuse(Rule.Expr_RefusedChainBorrow, at,
+                    "a deprecated `borrow` head joins no other condition: a plain `let` or `&var` binds the same place", hint)
     }
 
     // `binding-target ::= binding-name | tuple-pattern`, at a head whose
@@ -5863,44 +6493,39 @@ extension Parser {
         true
     }
 
-    // `binding-subject ::= head-expr | optional-chain-target "=" expr`: a
-    // chain whose optional run is open at its end, then `=`, writes through
-    // the chain and tests whether it did; anything else is the value tested.
-    func parse_binding_subject(&var self, follow: TokenKind) -> Bool {
+    // `binding-subject ::= binding-value | optional-chain-target "=" binding-value`:
+    // a chain whose optional run is open at its end, then `=`, writes through the
+    // chain and tests whether it did; anything else is the value tested. A lone
+    // `while let` takes the value directly, so `close_binding` records it for a
+    // `while` chain's.
+    func parse_binding_subject(&var self, host: HeadHost) -> BindingSubject {
         let place = self.kind() == TokenKind.Borrow && self.kind_at(1) == TokenKind.Var
         if place && self.borrow_binding_end(0) < 0 {
-            return self.parse_borrow_subject(follow)
+            return self.parse_borrow_subject(host)
         }
-        if not self.starts_postfix() {
-            self.see(Alt.Stmt_BindingSubject_Value)
-            return self.parse_head_expr(follow)
-        }
-        let head = self.enter_head(follow)
         let base = self.spine_count
-        if not self.parse_postfix(true) {
-            return false
-        }
-        let optional = self.open_optional_hop(base + 1)
-        if self.kind() == TokenKind.Assign && optional >= 0 {
-            self.see(Alt.Stmt_BindingSubject_ChainAssign)
-            self.see_chain_target(base, optional)
-            self.take_leaf()
-            if not self.parse_expr() {
-                return false
+        if self.starts_postfix() {
+            if not self.parse_postfix(true) {
+                return BindingSubject.Failed
             }
-            self.leave_head(&head)
-            return true
+            let optional = self.open_optional_hop(base + 1)
+            if self.kind() == TokenKind.Assign && optional >= 0 {
+                if host == HeadHost.While {
+                    return self.refuse_loop_assignment()
+                }
+                self.see(Alt.Stmt_BindingSubject_ChainAssign)
+                self.see_chain_target(base, optional)
+                self.take_leaf()
+                return if self.parse_binding_value() { BindingSubject.Write } else { BindingSubject.Failed }
+            }
+            self.see(Alt.Expr_Prefix_Postfix)
+            self.release_spine(base)
+            self.primed = true
         }
-        self.see(Alt.Stmt_BindingSubject_Value)
-        self.see(Alt.Expr_Head)
-        self.see(Alt.Expr_Prefix_Postfix)
-        self.release_spine(base)
-        self.primed = true
-        if not self.parse_expr() {
-            return false
+        if host != HeadHost.While {
+            self.see(Alt.Stmt_BindingSubject_Value)
         }
-        self.leave_head(&head)
-        true
+        if self.parse_binding_value() { BindingSubject.Value } else { BindingSubject.Failed }
     }
 
     // A binding subject that begins with `borrow var`: an exclusive place
@@ -5908,39 +6533,34 @@ extension Parser {
     // through the chain and tests whether it did
     // (syntax.stmt.binding-subject.borrow-chain-assign); otherwise the place
     // is the first operand of the value tested.
-    func parse_borrow_subject(&var self, follow: TokenKind) -> Bool {
-        let head = self.enter_head(follow)
+    func parse_borrow_subject(&var self, host: HeadHost) -> BindingSubject {
         let base = self.spine_count
         let start = self.here()
         let mark = self.builder.mark()
         if not self.parse_borrow_place(true) {
-            return false
+            return BindingSubject.Failed
         }
         let optional = self.open_optional_hop(base + 2)
         if self.kind() == TokenKind.Assign && optional >= 0 {
+            if host == HeadHost.While {
+                return self.refuse_loop_assignment()
+            }
             self.see(Alt.Stmt_BindingSubject_BorrowChainAssign)
             self.see(Alt.Borrow_OptionalTarget)
             self.see_chain_target(base + 1, optional)
             self.spine_count = base
             self.close(mark, Alt.Borrow_OptionalTarget, start)
             self.take_leaf()
-            if not self.parse_expr() {
-                return false
-            }
-            self.leave_head(&head)
-            return true
+            return if self.parse_binding_value() { BindingSubject.Write } else { BindingSubject.Failed }
         }
-        self.see(Alt.Stmt_BindingSubject_Value)
-        self.see(Alt.Expr_Head)
+        if host != HeadHost.While {
+            self.see(Alt.Stmt_BindingSubject_Value)
+        }
         self.see(Alt.Expr_Prefix_Borrow)
         self.release_spine(base)
         self.close(mark, Alt.Borrow_Place_Var, start)
         self.primed = true
-        if not self.parse_expr() {
-            return false
-        }
-        self.leave_head(&head)
-        true
+        if self.parse_binding_value() { BindingSubject.Value } else { BindingSubject.Failed }
     }
 
     // The kept hop of a chain, from `first` on, that is its optional-chain
@@ -5982,9 +6602,9 @@ extension Parser {
         self.see(Alt.Stmt_OptionalChainTarget)
     }
 
-    // `guard-stmt`: `guard let` or `guard var` and a binding, or a boolean
-    // `guard` condition, then `else` and a block, one level held to the end
-    // of the block.
+    // `guard-stmt`: `guard let` or `guard var` and a binding, a boolean `guard`
+    // condition, or a chain of both, then `else` and a block, one level held to
+    // the end of the block.
     func parse_guard(&var self) -> Bool {
         let open = self.pos
         if not self.enter_level(open) {
@@ -5993,38 +6613,24 @@ extension Parser {
         if self.borrow_binding_end(1) > 0 {
             return self.refuse_guard_borrow()
         }
-        if self.reference_binding_end(1) > 0 {
-            return self.refuse_guard_reference()
-        }
         let start = self.here()
         let mark = self.builder.mark()
+        let word = self.current()
+        self.advance()
+        let form = self.parse_conditions(HeadHost.Guard)
         var alt = Alt.Stmt_Guard_Condition
-        if self.kind_at(1) == TokenKind.Let || self.kind_at(1) == TokenKind.Var {
-            if self.refused_var_discard(1, Rule.Rule_DiscardBinding, "write `let _`") {
-                return false
-            }
-            alt = if self.kind_at(1) == TokenKind.Var { Alt.Stmt_Guard_Var } else { Alt.Stmt_Guard_Let }
-            self.see(alt)
-            self.advance()
-            self.advance()
-            if not self.parse_binding_target("if &var", " = … \{ … \} else \{ … \}") {
-                return false
-            }
-            if self.kind() != TokenKind.Assign {
-                return self.error("expected `=` and the optional to bind")
-            }
-            self.advance()
-            if not self.parse_binding_subject(TokenKind.Else) {
-                return false
-            }
-        } else {
-            self.see(alt)
-            self.see(Alt.Stmt_GuardCondition)
-            self.take_leaf()
-            if not self.parse_head_expr(TokenKind.Else) {
-                return false
+        match form {
+            case Failed -> { return false },
+            case Let -> { alt = Alt.Stmt_Guard_Let },
+            case Var -> { alt = Alt.Stmt_Guard_Var },
+            case Chain -> { alt = Alt.Stmt_Guard_Chain },
+            case _ -> {
+                // A boolean guard's `guard` and `else` are leaves of its node.
+                self.see(Alt.Stmt_GuardCondition)
+                self.builder.leaf_before(mark, NodeShape.Token, word.start, word.end)
             }
         }
+        self.see(alt)
         self.skip_newlines()
         if self.kind() != TokenKind.Else {
             return self.error("expected `else` and a block that leaves the scope")
@@ -6072,31 +6678,26 @@ extension Parser {
                     "parenthesize a `borrow` block condition: `guard (borrow let e = … \{ … \}) else \{ … \}`")
     }
 
-    // A reference binding at a `guard` head, read through its head to the
-    // `else` (syntax.stmt.refused-guard-reference). Over a plain place, a name
-    // or `self` and its fields, a presence test then a write reaches the
-    // payload too; over anything else the head may lend, which no guard holds.
-    func refuse_guard_reference(&var self) -> Bool {
-        let word = self.pos + 1
-        let named = self.kind_at(3) == TokenKind.Ident
-        let name = if named { self.word_text(3) } else { "p" }
-        let steps = self.reference_binding_end(1) + 1
-        var k = 0
-        while k < steps {
-            self.advance()
-            k = k + 1
-        }
-        let first = self.pos
-        if not self.parse_head_expr(TokenKind.Else) {
+    // A reference binding here, in a `guard` head that begins at token `first`,
+    // read through its head to the `else` (syntax.stmt.refused-guard-reference).
+    // Where it is the whole head and over a plain place, a name or `self` and its
+    // fields, a presence test then a write reaches the payload too; over anything
+    // else the head may lend, which no guard holds.
+    func refuse_guard_reference(&var self, first: Int) -> Bool {
+        let word = self.pos
+        let value = word + self.reference_binding_end(0) + 1
+        if not self.read_conditions() {
             return false
         }
         let last = self.pos
         if not self.else_ahead() {
             return self.error("expected `else` and a block that leaves the scope")
         }
-        let head = self.token_text(first, last)
-        var hint = "write `if &var {name} = {head} \{ … \} else \{ … \}`"
-        if self.plain_place(first, last) {
+        let terms = self.head_terms(first, last)
+        var hint = self.chain_hint(HeadHost.If, &terms, "")
+        hint = "{hint.substring(0, hint.len() - 1)} else \{ … \}`"
+        if terms.len() == 1 && self.plain_place(value, last) {
+            let head = self.token_text(value, last)
             hint = "{hint}, or test it, `guard let _ = {head} else \{ … \}`, and write through `{head}!`"
         }
         self.refuse(Rule.Stmt_RefusedGuardReference, word,
@@ -6137,54 +6738,36 @@ extension Parser {
         var alt = Alt.Expr_While_Conditional
         if next == TokenKind.LBrace {
             alt = Alt.Expr_While_Infinite
+            self.see(Alt.Expr_Primary_While)
             self.see(alt)
             self.advance()
             return self.parse_infinite_while(mark, start)
-        } else if self.borrow_binding_end(1) > 0 {
+        }
+        self.advance()
+        if self.borrow_binding_end(0) > 0 {
             // A binding after `borrow` is the unwrap, never a `borrow` block
             // read as the condition (syntax.rule.borrow-form).
             alt = Alt.Expr_While_Borrow
-            self.see(alt)
-            self.advance()
-            if not self.parse_borrow_unwrap() {
-                return false
-            }
-        } else if self.reference_binding_end(1) > 0 {
-            alt = Alt.Expr_While_Reference
-            self.see(alt)
-            self.advance()
-            if not self.parse_reference_binding() {
-                return false
-            }
-        } else if next == TokenKind.Let || next == TokenKind.Var {
-            if self.refused_var_discard(1, Rule.Rule_DiscardBinding, "write `let _`") {
-                return false
-            }
-            alt = if next == TokenKind.Var { Alt.Expr_WhileLet_Var } else { Alt.Expr_WhileLet_Let }
-            self.see(alt)
-            self.advance()
-            self.advance()
-            if not self.parse_binding_target("while &var", " = … \{ … \}") {
-                return false
-            }
-            if self.kind() != TokenKind.Assign {
-                return self.error("expected `=` and the optional to bind")
-            }
-            self.advance()
-            if not self.parse_head_expr(TokenKind.LBrace) {
+            if not self.parse_borrow_unwrap(HeadHost.While) {
                 return false
             }
         } else {
-            self.see(alt)
-            self.advance()
-            if not self.parse_head_expr(TokenKind.LBrace) {
-                return false
+            match self.parse_conditions(HeadHost.While) {
+                case Failed -> { return false },
+                case Let -> { alt = Alt.Expr_WhileLet_Let },
+                case Var -> { alt = Alt.Expr_WhileLet_Var },
+                case Reference -> { alt = Alt.Expr_While_Reference },
+                case Chain -> { alt = Alt.Expr_While_Chain },
+                case Condition -> {}
             }
         }
+        let lone = alt == Alt.Expr_WhileLet_Let || alt == Alt.Expr_WhileLet_Var
+        self.see(if lone { Alt.Expr_Primary_WhileLet } else { Alt.Expr_Primary_While })
+        self.see(alt)
         if not self.parse_body() {
             return false
         }
-        let binds = alt == Alt.Expr_WhileLet_Let || alt == Alt.Expr_WhileLet_Var
+        let binds = lone || alt == Alt.Expr_While_Chain
         if binds && self.else_ahead() {
             self.skip_newlines()
             let at = self.pos
@@ -8902,9 +9485,6 @@ extension Parser {
             return self.parse_match()
         }
         if kind == TokenKind.While {
-            let binds = self.kind_at(1) == TokenKind.Let || self.kind_at(1) == TokenKind.Var
-            let form = if binds { Alt.Expr_Primary_WhileLet } else { Alt.Expr_Primary_While }
-            self.see(form)
             return self.parse_while()
         }
         if kind == TokenKind.For {

@@ -65,7 +65,6 @@ last one it accepts and leaves out.
 | one `try { }` block raising two error types | SL-680 | a block per type, or an inline `catch` |
 | `m[k, default: e]` | SL-990 | `m.get(k) ?? e`, then `m[k] = …` |
 | `extension S: Trait<Int>` (conforming to a generic trait) | SL-990 | an associated type |
-| `if let x = a && x > 0` | SL-1358 | a nested `if` |
 | `for x in array_or_slice` | SL-1222 | an index loop |
 | `for x in c` or a `borrows` call through a generic bound | SL-1024 | take the concrete type, or a `&[T]` |
 | `o?.find(0)`, a chain ending in a `borrows` accessor | SL-917 | `if let` the payload first |
@@ -476,6 +475,28 @@ func main() {
   alone. `unheld-lend` reports it.
 - `guard let x = maybe else { return }` and `guard cond else { … }` must leave
   the scope on every path (`guard.falls-through`). `while let` has no `else`.
+- **`if let x = o && x > 0`** joins conditions with `&&`, at `if`, `else if`,
+  `while` and `guard`; `&var` joins too, but not at a `guard`:
+
+```saw
+func rank(score: Int?, least: Int) -> Int {
+    guard let s = score && s > least else { return 0 }
+    s
+}
+
+func main() {
+    let name: String? = "Ada"
+    if let n = name && n.len() < 9 && let first = n.index_of(65) { print("{n} {first}") }
+    // prints: Ada 0
+    print(rank(7, least: 3))                     // prints: 7
+}
+```
+
+- A condition that fails skips the rest, and what was bound before it is destroyed
+  before the one `else` runs. A lend or a lock stays open for the later
+  conditions and the body.
+- Bracket a looser operator beside a binding: `&& (a || b)`, `&& (flag ?? false)`.
+  A `||` between a binding and anything else needs an `else if` instead.
 - There is no `if let` over a `Result`: use `try?`, `match` or an inline catch.
 
 ## Errors

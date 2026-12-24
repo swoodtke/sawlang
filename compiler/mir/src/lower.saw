@@ -18,7 +18,7 @@ import sawmir.split.{MirHalf}
 import sawparse.grammar.{Alt, alt_name}
 import sawparse.tree.{NodeShape}
 import sawresolve.collect.{res_is_top_level}
-import sawresolve.kinds.{res_is_statement_alt}
+import sawresolve.kinds.{res_is_chain, res_is_statement_alt}
 import sawresolve.layer.{FrontLayer}
 import sawresolve.model.{ResBindKind, ResCallClass, ResDeclKind}
 import sawresolve.prelude.{res_is_print}
@@ -1145,6 +1145,7 @@ extension MirProgram {
             case Stmt_Guard_Let -> self.lower_guard_let(s),
             case Stmt_Guard_Var -> self.lower_guard_let(s),
             case Stmt_Guard_Condition -> self.lower_guard_condition(s),
+            case Stmt_Guard_Chain -> self.lower_guard_chain(s),
             case Decl_StaticAssert -> {},
             case _ -> self.not_yet(s, alt_name(alt))
         }
@@ -1297,6 +1298,7 @@ func mir_is_control_alt(alt: Alt) -> Bool {
         case Expr_WhileLet_Let -> true,
         case Expr_WhileLet_Var -> true,
         case Expr_While_Reference -> true,
+        case Expr_While_Chain -> true,
         case Expr_While_Borrow -> true,
         case Expr_For_Plain -> true,
         case Expr_For_Var -> true,
@@ -1845,6 +1847,25 @@ extension MirProgram {
         self.scope_all(&bound)
     }
 
+    // `guard CHAIN else { ... }`: the `else` block runs once every binding made
+    // before the condition that failed has dropped, and the chain's bindings
+    // join the enclosing scope once all have passed. A binding of that scope
+    // they replace is released only then, since the `else` block still sees it.
+    func lower_guard_chain(&var self, s: Int) {
+        let chain = self.tc.res.first_node_child(s)
+        let block = self.tc.res.last_node_child(s)
+        var bound = Vector<Int>()
+        let opened = self.open_conditions(chain, true, &var bound)
+        self.discard_scope()
+        let present = self.current
+        self.enter(opened.absent)
+        self.lower_guard_else(block)
+        self.enter(present)
+        let depth = self.scope_depth()
+        self.release_replaced(&bound, depth)
+        self.scope_all(&bound)
+    }
+
     // `guard cond else { ... }`.
     func lower_guard_condition(&var self, s: Int) {
         var cond = -1
@@ -1877,6 +1898,7 @@ extension MirProgram {
     //
     // ENTRY POINTS:
     //     lower_guard_let
+    //     lower_guard_chain
     //     lower_guard_condition
     func lower_guard_else(&var self, block: Int) {
         self.lower_block(block, -1)
@@ -6765,6 +6787,13 @@ public struct MirTest {
     consuming: Bool
 }
 
+// A condition chain opened (`open_conditions`): its outermost scope, and the block
+// every condition that fails goes to, past the exits it owes.
+public struct MirConditions {
+    depth: Int
+    absent: Int
+}
+
 // An Optional head's scope and its test (`open_head`). The test's own absent
 // edge is withheld: `absent` is that edge past the head scope's exits, and
 // only `close_head` hands it out.
@@ -6799,6 +6828,7 @@ extension MirProgram {
             case Expr_WhileLet_Let -> self.lower_while_let(e),
             case Expr_WhileLet_Var -> self.lower_while_let(e),
             case Expr_While_Reference -> self.lower_while_borrow(e),
+            case Expr_While_Chain -> self.lower_while_chain(e),
             case Expr_While_Borrow -> self.lower_while_borrow(e),
             case Expr_For_Plain -> self.lower_for(e),
             case Expr_For_Var -> self.lower_for(e),
@@ -6865,7 +6895,16 @@ extension MirProgram {
                 self.leave_out()
                 break
             }
-            let binding = self.tc.has_alt(head, Alt.Expr_OptionalBinding_Let) || self.tc.has_alt(head, Alt.Expr_OptionalBinding_Var)
+            if res_is_chain(self.tc.node_alt(head)) {
+                var bound = Vector<Int>()
+                let opened = self.open_conditions(head, false, &var bound)
+                self.lower_block(block, dest)
+                self.close_conditions(&opened, block)
+                self.goto(join)
+                self.enter(opened.absent)
+                continue
+            }
+            let binding = self.binds_optional(head)
             let unwrap = self.binds_lend(head)
             if binding || unwrap {
                 let target = self.tc.res.first_node_child(head)
@@ -6901,6 +6940,109 @@ extension MirProgram {
         self.enter(join)
     }
 
+    // A condition chain (spec, Condition chains): its conditions in order, each
+    // in the scopes the ones before it opened. One that fails leaves for the
+    // chain's single absent edge, running on its way the exits of every earlier
+    // one, so what they bound and the windows they hold end once, before the
+    // `else` or whatever follows. On the present path the scopes stay open for
+    // the body, from `depth` in; `joins`, as for a `guard`, whose bindings
+    // outlive it, each condition's own scope closes and the bindings, listed in
+    // `bound`, wait in the one scope left open, less those a later one replaces.
+    //
+    // ENTRY POINTS:
+    //     lower_if
+    //     lower_while_chain
+    //     lower_guard_chain
+    func open_conditions(&var self, chain: Int, joins: Bool, bound: &var Vector<Int>) -> MirConditions {
+        let depth = self.open_scope()
+        let absent = self.new_block()
+        let n = self.tc.child_count(chain)
+        var k = 0
+        while k < n && self.live() {
+            let term = self.tc.child(chain, k)
+            k = k + 1
+            if self.tc.is_leaf(term) {
+                continue
+            }
+            let saved = self.source_at(term)
+            let unwrap = self.binds_lend(term)
+            if not unwrap && not self.binds_optional(term) {
+                let c = self.condition_operand(term)
+                let yes = self.new_block()
+                let no = self.new_block()
+                self.switch_bool(c, yes, no)
+                self.enter(no)
+                self.unwind_to(depth)
+                self.goto(absent)
+                self.enter(yes)
+                self.source_restore(saved)
+                continue
+            }
+            let target = self.tc.res.first_node_child(term)
+            let subject = self.tc.res.last_node_child(term)
+            let opened = self.open_head(term, subject, unwrap, target)
+            let present = self.current
+            self.enter(opened.absent)
+            self.unwind_between(depth, opened.depth)
+            self.goto(absent)
+            self.enter(present)
+            var made = Vector<Int>()
+            if joins {
+                self.bind_test(&opened.test, target, false, -1, &var made)
+                let _ = self.close_head(&opened)
+                self.release_replaced(&made, depth)
+                self.replace_bound(&var bound, &made)
+            } else {
+                let _ = self.open_scope()
+                self.bind_test(&opened.test, target, unwrap, opened.depth, &var made)
+            }
+            self.scope_all(&made)
+            self.source_restore(saved)
+        }
+        MirConditions(depth: depth, absent: absent)
+    }
+
+    // Adds `made`, one condition's bindings, to a guard chain's `bound`, less
+    // each earlier one whose name it takes.
+    func replace_bound(&self, bound: &var Vector<Int>, made: &Vector<Int>) {
+        var kept = Vector<Int>()
+        var k = 0
+        while k < bound.len() {
+            let l = bound[k]
+            k = k + 1
+            var taken = false
+            var j = 0
+            while j < made.len() {
+                taken = taken || self.local(made[j]).name == self.local(l).name
+                j = j + 1
+            }
+            if not taken {
+                try! kept.push(l)
+            }
+        }
+        k = 0
+        while k < made.len() {
+            try! kept.push(made[k])
+            k = k + 1
+        }
+        bound = move kept
+    }
+
+    // Ends chain `opened`'s scopes on the present path, past body `block`.
+    func close_conditions(&var self, opened: &MirConditions, block: Int) {
+        let saved = self.source_closing(block)
+        self.unwind_to(opened.depth)
+        while self.scope_marks.len() > opened.depth {
+            self.discard_scope()
+        }
+        self.source_restore(saved)
+    }
+
+    // Whether `head` is an `if`'s or a chain's `let` or `var` binding.
+    func binds_optional(&self, head: Int) -> Bool {
+        self.tc.has_alt(head, Alt.Expr_OptionalBinding_Let) || self.tc.has_alt(head, Alt.Expr_OptionalBinding_Var)
+    }
+
     // Whether binding head `head` binds the place its subject lends for its
     // block, so its window stays open there: `if &var`, `if borrow`, or an `if let`,
     // `if var`, `while let` or `while var` whose subject is a lend or a place
@@ -6923,6 +7065,7 @@ extension MirProgram {
     //     lower_if
     //     lower_guard_let
     //     lower_while_let
+    //     open_conditions
     func open_head(&var self, head: Int, subject: Int, unwrap: Bool, target: Int) -> MirHead {
         let depth = self.open_scope()
         let mark = self.scope.len()
@@ -7417,6 +7560,29 @@ extension MirProgram {
         let target = self.tc.res.first_node_child(arm)
         let subject = self.tc.res.last_node_child(arm)
         self.lower_while_binding(e, arm, target, subject, block)
+    }
+
+    // `while CHAIN { }`: the chain asked at each iteration's head, and the
+    // scopes it opens closed at the body's end, before it is asked again.
+    func lower_while_chain(&var self, e: Int) {
+        let chain = self.tc.res.first_node_child(e)
+        let block = self.tc.res.last_node_child(e)
+        let head = self.new_block()
+        let exit = self.new_block()
+        self.goto(head)
+        self.enter(head)
+        var bound = Vector<Int>()
+        let opened = self.open_conditions(chain, false, &var bound)
+        let yields = self.budget_class()
+        try! self.loops.push(MirLoop(head: head, exit: exit, depth: opened.depth, yields: yields, node: e))
+        self.loop_budget(e, yields)
+        self.lower_block(block, -1)
+        self.close_conditions(&opened, block)
+        self.goto(head)
+        self.pop_loop()
+        self.enter(opened.absent)
+        self.goto(exit)
+        self.enter(exit)
     }
 
     // The loop `e` whose binding head is `head_node`.

@@ -1,0 +1,179 @@
+// probe: stated
+// about: a chain's condition may suspend at an `if`, an `else if`, a `guard` and a `while`, driven and spawned: siblings run while it waits, the bindings before it keep their values across it, one it never reaches does not suspend, and a cancel that lands between two conditions drops each binding once (SL-1358)
+// speeds: -O0 -O2
+// prints: ask a1
+// prints: ask b1
+// prints: ask c1
+// prints: told a1
+// prints: ask a2
+// prints: told b1
+// prints: ask b4
+// prints: told c1
+// prints: ask c4
+// prints: told a2
+// prints: ask a3
+// prints: told b4
+// prints: told c4
+// prints: sums 3 -1 200
+// prints: ask m1
+// prints: told m1
+// prints: ask m2
+// prints: told m2
+// prints: ask m3
+// prints: 9
+// prints: ask held
+// prints: end 11
+// prints: end 10
+// prints: held else
+// prints: held 0
+// prints: ask g1
+// prints: told g1
+// prints: end 30
+// prints: end 35
+// prints: 40
+// prints: ask g1
+// prints: told g1
+// prints: guard else 30
+// prints: end 30
+// prints: 0
+// prints: ask turn 3
+// prints: end 3
+// prints: ask turn 2
+// prints: end 2
+// prints: ask turn 1
+// prints: end 1
+// prints: ask turn 0
+// prints: end 0
+// prints: total 6
+// prints: ask through
+// prints: pair 3
+// prints: end 50
+// prints: cancelled true
+// prints: pass 55
+// prints: end 1
+// prints: end 54
+// prints: end 54
+// prints: loop cancelled true
+// prints: end 52
+// prints: guard cancelled true
+// prints: threads 32
+// leaks: none
+
+import std.channel.{Channel}
+import std.task.{yield_now}
+
+struct Res { id: Int }
+extension Res: NoCopy {
+    func deinit(&var self) { print("end {}", self.id) }
+}
+
+func slow(tag: String, n: Int) -> Int? {
+    print("ask {}", tag)
+    yield_now()
+    print("told {}", tag)
+    if n < 0 { None } else { n }
+}
+
+func slow_res(id: Int) -> Res? { yield_now(); Res(id: id) }
+func slow_bool(tag: String, b: Bool) -> Bool { print("ask {}", tag); yield_now(); b }
+
+func ifs(name: String, first: Int, second: Int) -> Int {
+    if let x = slow("{name}1", first) && x > 0 && let y = slow("{name}2", second) && slow_bool("{name}3", y > x) {
+        x + y
+    } else if let z = slow("{name}4", second) && z > 100 {
+        z
+    } else {
+        -1
+    }
+}
+
+func held(id: Int) -> Int {
+    if let r = slow_res(id) && let s = slow_res(r.id + 1) && slow_bool("held", s.id > 100) { return r.id }
+    print("held else")
+    return 0
+}
+
+func guarded(first: Int) -> Int {
+    let r = Res(id: 30)
+    guard let x = slow("g1", first) && x > 1 && let r = slow_res(r.id + x) else { print("guard else {}", r.id); return 0 }
+    yield_now()
+    r.id + x
+}
+
+func loops() -> Int {
+    var total = 0
+    var n = 3
+    while let r = slow_res(n) && slow_bool("turn {r.id}", r.id > 0) { total += r.id; n -= 1 }
+    total
+}
+
+struct Pair { a: Int?, b: Int? }
+
+// A reference to a place spans the suspension of a later condition.
+func through(p: &var Pair) {
+    if &var a = p.a && slow_bool("through", a > 0) && let b = p.b { a = a + b }
+}
+
+func waits(ch: Channel<Int>, id: Int) {
+    if let r = slow_res(id) && let n = try? ch.receive() && let s = slow_res(n) { print("no {}", r.id + s.id) } else { print("cancelled {}", cancelled()) }
+}
+
+func waits_guarded(ch: Channel<Int>, id: Int) {
+    guard let r = slow_res(id) && let n = try? ch.receive() && let s = slow_res(n) else { print("guard cancelled {}", cancelled()); return }
+    print("no {}", r.id + s.id)
+}
+
+func waits_looped(ch: Channel<Int>, id: Int) {
+    while let r = slow_res(id) && let n = try? ch.receive() && let s = slow_res(n) { print("pass {}", r.id + s.id) }
+    print("loop cancelled {}", cancelled())
+}
+
+func main() {
+    var group = TaskGroup()
+    let a = group.spawn(ifs("a", 1, 2))
+    let b = group.spawn(ifs("b", 0, 7))
+    let c = group.spawn(ifs("c", -1, 200))
+    print("sums {} {} {}", a.join(), b.join(), c.join())
+    print(ifs("m", 4, 5))
+    print("held {}", held(10))
+    print(guarded(5))
+    print(guarded(0))
+    print("total {}", loops())
+    var p = Pair(a: 1, b: 2)
+    let t = group.spawn(through(&var p))
+    t.join()
+    print("pair {}", p.a!)
+    let ch = try! Channel<Int>()
+    let w = group.spawn(waits(ch, 50))
+    yield_now()
+    yield_now()
+    yield_now()
+    w.cancel()
+    w.join()
+    let g = group.spawn(waits_guarded(try! Channel<Int>(), 52))
+    let l = group.spawn(waits_looped(ch, 54))
+    try! ch.send(1)
+    var turns = 0
+    while turns < 12 { yield_now(); turns += 1 }
+    g.cancel()
+    l.cancel()
+    g.join()
+    l.join()
+    let m = try! TaskGroup(threads: 2)
+    let sums = try! spawn_two(move m)
+    print("threads {}", sums)
+}
+
+func spawn_two(group: TaskGroup) -> Result<Int, AllocError> {
+    var g = move group
+    let x = g.spawn(quiet(3))
+    let y = g.spawn(quiet(4))
+    return x.join() + y.join()
+}
+
+func quiet(n: Int) -> Int {
+    if let x = wait_quiet(n) && let y = wait_quiet(x + 1) && y > x { return x * y }
+    return 0
+}
+
+func wait_quiet(n: Int) -> Int? { yield_now(); n }

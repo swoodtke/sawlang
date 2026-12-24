@@ -843,6 +843,7 @@ public func tc_is_expression_alt(alt: Alt) -> Bool {
         case Expr_WhileLet_Let -> true,
         case Expr_WhileLet_Var -> true,
         case Expr_While_Reference -> true,
+        case Expr_While_Chain -> true,
         case Expr_While_Borrow -> true,
         case Expr_For_Plain -> true,
         case Expr_For_Var -> true,

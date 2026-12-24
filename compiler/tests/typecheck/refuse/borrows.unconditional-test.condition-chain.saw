@@ -1,0 +1,9 @@
+// refuses: borrows.unconditional-test at 6:11
+// a lend that is always present is no test, in a `while` chain too (SL-1358)
+// message: there is nothing for `while let` to test
+
+func f(v: &Vector<Int>) {
+    while let x = v[0] && x > 0 { print(x) }
+}
+
+func main() {}

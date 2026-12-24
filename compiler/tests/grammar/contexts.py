@@ -25,6 +25,7 @@ LOOP_WORDS = ("while", "for")
 # optional assignment tested as a binding subject.
 PRODUCTION_CONSTRUCTS = {
     "syntax.expr.name-ref": "syntax.expr.name",
+    "syntax.stmt.binding-value": "syntax.expr.coalesce",
     "syntax.const.expr": "syntax.expr.additive",
     "syntax.const.term": "syntax.expr.multiplicative",
     "syntax.const.layout-query": "syntax.expr.call",
@@ -52,12 +53,11 @@ SLOTS = {
     "destructure-stmt": {"expr": "init"},
     "assign-stmt": {"assign-target": "atgt", "expr": "asgn"},
     "compound-assign-stmt": {"compound-target": "atgt", "expr": "crhs"},
-    "binding-subject": {"head-expr": INHERIT, "optional-chain-target": "atgt",
-                        "borrow-optional-target": "atgt", "expr": "asgn"},
     "return-stmt": {"expr": "ret"},
     "break-stmt": {"expr": "brk"},
     "lend-stmt": {"expr": "lend"},
-    "guard-stmt": {"binding-subject": "subj"},
+    "guard-stmt": {"binding-subject": "subj", "guard-chain": "cond"},
+    "guard-chain": {"chain-condition": "cond", "optional-binding": "cond", "guard-term": "cond"},
     "guard-condition": {"head-expr": "cond"},
     "static-assert": {"expr": "sassert"},
     "param": {"expr": "dflt"},
@@ -80,10 +80,12 @@ SLOTS = {
     "if-expr": {"if-head": "cond"},
     "else-if-arm": {"if-head": "cond"},
     "optional-binding": {"binding-subject": "subj"},
-    "reference-binding": {"head-expr": "subj"},
-    "borrow-unwrap": {"head-expr": "subj"},
-    "while-expr": {"head-expr": "cond", "reference-binding": "cond", "borrow-unwrap": "cond"},
-    "while-let-expr": {"head-expr": "subj"},
+    "reference-binding": {"binding-value": "subj"},
+    "condition-chain": {"chain-condition": "cond", "chain-binding": "cond", "chain-term": "cond"},
+    "borrow-unwrap": {"binding-value": "subj"},
+    "while-expr": {"head-expr": "cond", "reference-binding": "cond", "borrow-unwrap": "cond",
+                   "condition-chain": "cond"},
+    "while-let-expr": {"binding-value": "subj"},
     "for-expr": {"head-expr": "iter"},
     "for-borrow": {"head-expr": "iter"},
     "match-expr": {"head-expr": "scrut"},
@@ -115,13 +117,15 @@ OPERANDS = {
     "const-term": "const-unary",
 }
 # `&&`, `||` and `??`: the first operand is an operand, every later one a right side.
-SHORT_CIRCUIT = {"coalesce-expr": "or-expr", "or-expr": "and-expr", "and-expr": "bitor-expr"}
+SHORT_CIRCUIT = {"coalesce-expr": "or-expr", "or-expr": "and-expr", "and-expr": "bitor-expr",
+                 "binding-value": "bitor-expr"}
 # A range's endpoints, which are `rend` when the range is a `for` iterable.
 RANGES = ("range-expr", "range-from", "range-upto")
 # Hop chains: the last hop stands in the chain's context, the rest are receivers.
 CHAINS = ("postfix-expr", "projection-target", "call-target", "optional-chain-target")
 # Slots that depend on a child's position or the parent's alternative (`_special`).
-SPECIAL =("block-body", "try-block", "argument", "repeat-literal", "optional-assign-stmt")
+SPECIAL = ("block-body", "try-block", "argument", "repeat-literal", "optional-assign-stmt",
+           "binding-subject")
 
 
 class Walker:
@@ -226,6 +230,10 @@ class Walker:
             return [(k, role, False) for k in nts]
         if nt == "repeat-literal":
             return [(k, "elem" if n == 0 else "rcnt", False) for n, k in enumerate(nts)]
+        if nt == "binding-subject":
+            if alt == "syntax.stmt.binding-subject.value":
+                return [(k,) + default for k in nts]
+            return [(k, "asgn" if k.nt == "binding-value" else "atgt", False) for k in nts]
         if nt == "optional-assign-stmt":
             compound = alt in ("syntax.stmt.optional-assign.compound",
                                "syntax.stmt.optional-assign.borrow-compound")
@@ -283,7 +291,7 @@ def problems(model):
             out.append("contexts: %s is not a context-matrix row" % construct)
     for name in ("syntax.stmt.statement.expr", "syntax.expr.argument.labelled",
                  "syntax.stmt.optional-assign.compound",
-                 "syntax.stmt.optional-assign.borrow-compound"):
+                 "syntax.stmt.optional-assign.borrow-compound", "syntax.stmt.binding-subject.value"):
         if name not in alts:
             out.append("contexts: %s is not an alternative" % name)
     for ctx in sorted(produced - contexts):

@@ -221,6 +221,13 @@ func f() {
     let v = a && b.b
 }
 
+// case: syntax.expr.and/bare:subj
+// parses as another construct
+func f() {
+    if let x = a && b {
+    }
+}
+
 // case: syntax.expr.and/bare:rend
 // parses as another construct
 func f() {
@@ -238,6 +245,12 @@ func f() {
 // parses as another construct
 func f() {
     let v = a || b.b
+}
+
+// case: syntax.expr.or/bare:subj
+func f() {
+    if let x = a || b {
+    }
 }
 
 // case: syntax.expr.or/bare:rend

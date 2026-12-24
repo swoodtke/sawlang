@@ -386,6 +386,7 @@ conformance/K31_generic_arc_share_at_non_sync_refused.saw	pass	judged by its own
 conformance/K320_suspending_operator_refused_in_sync.saw	pass	judged by its own directives	effect.sync: `total` is declared `sync`, and it calls `Reading.add`, which may suspend (`Reading.add` → `yield_now` (parks the task))
 conformance/K32_task_cell_result_and_cancel.saw	pass	judged by its own directives	-
 conformance/K33_suspending_enum_method_embedded.saw	pass	judged by its own directives	-
+conformance/K340_condition_chain_suspends.saw	pass	judged by its own directives	-
 conformance/K34_suspending_generic_struct_method_embedded.saw	pass	judged by its own directives	-
 conformance/K35_suspending_generic_method_embedded.saw	pass	judged by its own directives	-
 conformance/K36_suspending_conformance_method_embedded.saw	pass	judged by its own directives	-
@@ -516,6 +517,8 @@ conformance/R61_if_let_payload_never_leaves.saw	pass	judged by its own directive
 conformance/R62_if_let_holds_its_place.saw	pass	judged by its own directives	loan.drop-while-borrowed: `h.res` is dropped here while the borrow at 26:12 holds `h.res!` shared until its last use; a borrowed value cannot be dropped, by its scope's end or by an assignment, while
 conformance/R65_reference_binding_holds_its_place.saw	pass	judged by its own directives	loan.exclusive-twice: `o` is written here while the borrow at 23:13 holds `o!` exclusively until its last use; two exclusive borrows of one place cannot be live at once
 conformance/R66_reference_binding_never_leaves.saw	pass	judged by its own directives	transfer.move-from-borrow: cannot move out of `r`: it names a place it only borrows, a `borrow` binding or a part of a scrutinee a match borrows, so the place's owner still ends it; read or borrow it
+conformance/R70_condition_chain_holds_its_lends.saw	pass	judged by its own directives	-
+conformance/R71_condition_chain_reference_binding.saw	pass	judged by its own directives	loan.read-while-exclusive: `s.best` is borrowed here while the borrow at 26:13 holds `s.best!` exclusively until its last use; an exclusive borrow admits no other access while it is live
 conformance/S09_same_scope_redefinition_owning_across_suspend.saw	pass	judged by its own directives	-
 conformance/T10_vector_index_oob.saw	pass	judged by its own directives	-
 conformance/T11_vector_negative_index.saw	pass	judged by its own directives	-
@@ -604,6 +607,9 @@ conformance/V212_reference_binding_beside_a_move.saw	pass	judged by its own dire
 conformance/V213_for_reference_writes_each_element.saw	pass	judged by its own directives	-
 conformance/V214_reference_binding_spellings.saw	pass	judged by its own directives	resolve.parse-refused: `&var` refers to one place, so it binds one name, never a tuple (syntax.stmt.refused-reference-tuple): write `&var pair`, then reach the parts as `pair.0` and `pair.1`
 conformance/V21_optional_explicitcopy_transfer.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `std.vector.Vector<Int, std.alloc.GlobalAllocator>?`, which is ExplicitCopy, by value: only a Copy type copies silently; write `move o` to take it, `
+conformance/V240_condition_chain_runs_in_order.saw	pass	judged by its own directives	-
+conformance/V241_condition_chain_drops_each_binding_once.saw	pass	judged by its own directives	-
+conformance/V242_condition_chain_refuses_a_loose_operator.saw	pass	judged by its own directives	resolve.parse-refused: `||` binds looser than `&&`, so one side of it would bind a name the other does not, and the block could run without it (syntax.expr.refused-chain-operator): write `if let x = o
 conformance/V250_guard_else_leaves.saw	pass	judged by its own directives	guard.falls-through: this `else` block goes on when this `if` takes no branch, and the code after a `guard` counts on `let x = o`: leave with `return …` (a value of `Int`) or `panic("…")`. Where both
 conformance/V251_guard_else_every_way_out.saw	pass	judged by its own directives	-
 conformance/V252_never_body_reaches_no_end.saw	pass	judged by its own directives	type.mismatch: this body can reach its end, and its function returns `Never`, which says that a call of it never comes back: end it with `panic("…")`, `while { }` or a call of a `-> Never` function

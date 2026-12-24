@@ -95,6 +95,9 @@ func a() { guard borrow let b = c else { } }
 // case: syntax.stmt.guard.refused-reference
 func a() { guard & var b = c else { } }
 
+// case: syntax.stmt.guard.refused-chain-operator
+func a() { guard b || let c = d else { } }
+
 // case: syntax.expr.compare.refused-chain
 func a() { b == c == d }
 
@@ -116,6 +119,12 @@ func a() { (b: c, d) }
 // case: syntax.expr.capture.refused-self
 func a() { { [self] in } }
 
+// case: syntax.expr.if-head.refused-chain-operator
+func a() { if b || let c = d { } }
+
+// case: syntax.expr.if-head.refused-chain-borrow
+func a() { if borrow let b = c && d { } }
+
 // case: syntax.expr.optional-binding.refused-reference
 func a() { if let & var b = c { } }
 
@@ -126,6 +135,12 @@ func a() { while & var () = b { } }
 func a() {
     while {:}.b { }
 }
+
+// case: syntax.expr.while.refused-chain-operator
+func a() { while b || let c = d { } }
+
+// case: syntax.expr.while.refused-chain-borrow
+func a() { while borrow let b = c && d { } }
 
 // case: syntax.expr.while-let.refused-reference
 func a() { while let & var b = c { } }
@@ -295,8 +310,20 @@ func a() { (b: c, d) }
 // case: syntax.expr.refused-partial-named-tuple.positional-first
 func a() { (b, c: d) }
 
-// case: syntax.expr.refused-while-let-else
+// case: syntax.expr.refused-while-let-else.let
 func a() { while let b = c { } else { } }
+
+// case: syntax.expr.refused-while-let-else.chain
+func a() { while b && let c = d { } else { } }
+
+// case: syntax.expr.refused-chain-operator.before
+func a() { while b || let c = d { } }
+
+// case: syntax.expr.refused-chain-operator.after
+func a() { while let b = c || d { } }
+
+// case: syntax.expr.refused-chain-borrow
+func a() { while borrow let b = c && d { } }
 
 // case: syntax.expr.refused-brace-condition
 func a() {

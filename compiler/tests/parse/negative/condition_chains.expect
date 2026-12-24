@@ -1,0 +1,89 @@
+// case: syntax.expr.refused-chain-operator/or-after-a-binding
+refuses syntax.expr.refused-chain-operator
+
+// case: syntax.expr.refused-chain-operator/or-before-a-binding
+refuses syntax.expr.refused-chain-operator
+
+// case: syntax.expr.refused-chain-operator/or-between-conditions
+refuses syntax.expr.refused-chain-operator
+
+// case: syntax.expr.refused-chain-operator/or-between-bindings
+refuses syntax.expr.refused-chain-operator
+
+// case: syntax.expr.refused-chain-operator/or-before-a-later-binding
+refuses syntax.expr.refused-chain-operator
+
+// case: syntax.expr.refused-chain-operator/or-in-a-coalesced-value
+refuses syntax.expr.refused-chain-operator
+
+// case: syntax.expr.refused-chain-operator/or-in-an-assigned-value
+refuses syntax.expr.refused-chain-operator
+
+// case: syntax.expr.refused-chain-operator/coalesce-after-a-binding
+refuses syntax.expr.refused-chain-operator
+
+// case: syntax.expr.refused-chain-operator/coalesce-before-a-binding
+refuses syntax.expr.refused-chain-operator
+
+// case: syntax.expr.refused-chain-operator/a-reference-binding
+refuses syntax.expr.refused-chain-operator
+
+// case: syntax.expr.refused-chain-operator/else-if
+refuses syntax.expr.refused-chain-operator
+
+// case: syntax.expr.refused-chain-operator/while
+refuses syntax.expr.refused-chain-operator
+
+// case: syntax.expr.refused-chain-operator/while-condition
+refuses syntax.expr.refused-chain-operator
+
+// case: syntax.expr.refused-chain-operator/guard
+refuses syntax.expr.refused-chain-operator
+
+// case: syntax.expr.refused-chain-operator/guard-condition
+refuses syntax.expr.refused-chain-operator
+
+// case: syntax.rule.chain-assignment/a-condition-after-the-value
+refuses syntax.rule.chain-assignment at 2:26
+
+// case: syntax.rule.chain-assignment/a-binding-after-the-value
+refuses syntax.rule.chain-assignment at 2:31
+
+// case: syntax.rule.chain-assignment/guard
+refuses syntax.rule.chain-assignment at 2:29
+
+// case: syntax.rule.chain-assignment/while
+refuses syntax.rule.chain-assignment at 2:30
+
+// case: syntax.expr.refused-chain-borrow/if-let
+refuses syntax.expr.refused-chain-borrow
+
+// case: syntax.expr.refused-chain-borrow/while-var
+refuses syntax.expr.refused-chain-borrow
+
+// case: syntax.stmt.refused-guard-reference/later-in-a-chain
+refuses syntax.stmt.refused-guard-reference
+
+// case: syntax.stmt.refused-guard-reference/first-in-a-chain
+refuses syntax.stmt.refused-guard-reference
+
+// case: syntax.expr.refused-while-let-else/chain
+refuses syntax.expr.refused-while-let-else
+
+// case: syntax.rule.discard-binding/a-later-condition
+refuses syntax.rule.discard-binding at 2:25
+
+// case: syntax.rule.head-restriction/a-later-condition
+refuses syntax.rule.head-restriction at 2:27
+
+// case: syntax.expr.condition-chain/a-binding-in-parentheses
+refuses parse-error at 2:9
+
+// case: syntax.expr.condition-chain/a-binding-in-a-match-guard
+refuses parse-error at 3:19
+
+// case: syntax.expr.condition-chain/a-binding-in-a-statement
+refuses parse-error at 2:18
+
+// case: syntax.expr.condition-chain/a-condition-missing-after-the-operator
+refuses parse-error at 5:1

@@ -94,6 +94,9 @@ refuses syntax.stmt.refused-guard-borrow
 // case: syntax.stmt.guard.refused-reference
 refuses syntax.stmt.refused-guard-reference
 
+// case: syntax.stmt.guard.refused-chain-operator
+refuses syntax.expr.refused-chain-operator
+
 // case: syntax.expr.compare.refused-chain
 refuses syntax.expr.refused-compare-chain
 
@@ -115,6 +118,12 @@ refuses syntax.expr.refused-partial-named-tuple
 // case: syntax.expr.capture.refused-self
 refuses syntax.expr.refused-capture-self
 
+// case: syntax.expr.if-head.refused-chain-operator
+refuses syntax.expr.refused-chain-operator
+
+// case: syntax.expr.if-head.refused-chain-borrow
+refuses syntax.expr.refused-chain-borrow
+
 // case: syntax.expr.optional-binding.refused-reference
 refuses syntax.stmt.refused-reference-let
 
@@ -123,6 +132,12 @@ refuses syntax.stmt.refused-reference-tuple
 
 // case: syntax.expr.while.refused-brace-condition
 refuses syntax.expr.refused-brace-condition
+
+// case: syntax.expr.while.refused-chain-operator
+refuses syntax.expr.refused-chain-operator
+
+// case: syntax.expr.while.refused-chain-borrow
+refuses syntax.expr.refused-chain-borrow
 
 // case: syntax.expr.while-let.refused-reference
 refuses syntax.stmt.refused-reference-let
@@ -292,8 +307,20 @@ refuses syntax.expr.refused-partial-named-tuple
 // case: syntax.expr.refused-partial-named-tuple.positional-first
 refuses syntax.expr.refused-partial-named-tuple
 
-// case: syntax.expr.refused-while-let-else
+// case: syntax.expr.refused-while-let-else.let
 refuses syntax.expr.refused-while-let-else
+
+// case: syntax.expr.refused-while-let-else.chain
+refuses syntax.expr.refused-while-let-else
+
+// case: syntax.expr.refused-chain-operator.before
+refuses syntax.expr.refused-chain-operator
+
+// case: syntax.expr.refused-chain-operator.after
+refuses syntax.expr.refused-chain-operator
+
+// case: syntax.expr.refused-chain-borrow
+refuses syntax.expr.refused-chain-borrow
 
 // case: syntax.expr.refused-brace-condition
 refuses syntax.expr.refused-brace-condition

@@ -1,0 +1,9 @@
+// refuses: name.undefined at 7:13
+// a `let` that names itself with no outer binding to derive from is told so
+// (SL-1358)
+// message: cannot find `x` in scope; `x` is not in scope in its own initializer
+
+func main() {
+    let x = x
+    print(x)
+}

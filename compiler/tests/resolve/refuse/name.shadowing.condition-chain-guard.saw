@@ -1,0 +1,11 @@
+// refuses: name.shadowing at 7:28
+// a `guard` chain's bindings join one scope, where a redefinition derives from
+// what it replaces (SL-1358)
+// message: a redefinition must derive from it, as `let x = f(x)` does
+
+func f(o: Int?, p: Int?) -> Int {
+    guard let x = o && let x = p else { return 0 }
+    x
+}
+
+func main() {}

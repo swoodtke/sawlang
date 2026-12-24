@@ -1,0 +1,211 @@
+// case: syntax.expr.refused-chain-operator/or-after-a-binding
+func f() {
+    if let x = o || a {
+        g()
+    }
+}
+
+// case: syntax.expr.refused-chain-operator/or-before-a-binding
+func f() {
+    if a || let x = o {
+        g()
+    }
+}
+
+// case: syntax.expr.refused-chain-operator/or-between-conditions
+func f() {
+    if let x = o && x > 0 || a {
+        g()
+    }
+}
+
+// case: syntax.expr.refused-chain-operator/or-between-bindings
+func f() {
+    if let x = o || let x = p {
+        g()
+    }
+}
+
+// case: syntax.expr.refused-chain-operator/or-before-a-later-binding
+func f() {
+    if a || b && let x = o {
+        g()
+    }
+}
+
+// case: syntax.expr.refused-chain-operator/or-in-a-coalesced-value
+func f() {
+    if let x = o ?? a || b {
+        g()
+    }
+}
+
+// case: syntax.expr.refused-chain-operator/or-in-an-assigned-value
+func f() {
+    if let _ = s?.on = a || b {
+        g()
+    }
+}
+
+// case: syntax.expr.refused-chain-operator/coalesce-after-a-binding
+func f() {
+    if let x = o && a ?? b {
+        g()
+    }
+}
+
+// case: syntax.expr.refused-chain-operator/coalesce-before-a-binding
+func f() {
+    if a ?? b && let x = o {
+        g()
+    }
+}
+
+// case: syntax.expr.refused-chain-operator/a-reference-binding
+func f() {
+    if &var p = o || a {
+        g()
+    }
+}
+
+// case: syntax.expr.refused-chain-operator/else-if
+func f() {
+    if a {
+    } else if let x = o || b {
+        g()
+    }
+}
+
+// case: syntax.expr.refused-chain-operator/while
+func f() {
+    while let x = next() || a {
+        g()
+    }
+}
+
+// case: syntax.expr.refused-chain-operator/while-condition
+func f() {
+    while let x = next() && a ?? b {
+        g()
+    }
+}
+
+// case: syntax.expr.refused-chain-operator/guard
+func f() {
+    guard let x = o || a else {
+        return
+    }
+}
+
+// case: syntax.expr.refused-chain-operator/guard-condition
+func f() {
+    guard a ?? b && let x = o else {
+        return
+    }
+}
+
+// case: syntax.rule.chain-assignment/a-condition-after-the-value
+func f() {
+    if let _ = s?.on = a && b {
+        g()
+    }
+}
+
+// case: syntax.rule.chain-assignment/a-binding-after-the-value
+func f() {
+    if a && let _ = s?.on = b && let x = o {
+        g()
+    }
+}
+
+// case: syntax.rule.chain-assignment/guard
+func f() {
+    guard let _ = s?.on = a && b else {
+        return
+    }
+}
+
+// case: syntax.rule.chain-assignment/while
+func f() {
+    while a && let _ = s?.on = b {
+        g()
+    }
+}
+
+// case: syntax.expr.refused-chain-borrow/if-let
+func f() {
+    if borrow let x = m.find(&k) && a {
+        g()
+    }
+}
+
+// case: syntax.expr.refused-chain-borrow/while-var
+func f() {
+    while borrow var x = m.find(&k) && a {
+        g()
+    }
+}
+
+// case: syntax.stmt.refused-guard-reference/later-in-a-chain
+func f() {
+    guard a && &var p = s.best else {
+        return
+    }
+}
+
+// case: syntax.stmt.refused-guard-reference/first-in-a-chain
+func f() {
+    guard &var p = s.best && p.ok else {
+        return
+    }
+}
+
+// case: syntax.expr.refused-while-let-else/chain
+func f() {
+    while let x = next() && x > 0 {
+        g()
+    } else {
+        g()
+    }
+}
+
+// case: syntax.rule.discard-binding/a-later-condition
+func f() {
+    if let x = o && var _ = p {
+        g()
+    }
+}
+
+// case: syntax.rule.head-restriction/a-later-condition
+func f() {
+    if let x = o && v.any { $0 } {
+        g()
+    }
+}
+
+// case: syntax.expr.condition-chain/a-binding-in-parentheses
+func f() {
+    if (let x = o) && x > 0 {
+        g()
+    }
+}
+
+// case: syntax.expr.condition-chain/a-binding-in-a-match-guard
+func f() {
+    match x {
+        case n if let y = n && y -> g()
+        case _ -> {}
+    }
+}
+
+// case: syntax.expr.condition-chain/a-binding-in-a-statement
+func f() {
+    let b = a && let x = o
+}
+
+// case: syntax.expr.condition-chain/a-condition-missing-after-the-operator
+func f() {
+    if let x = o && {
+        g()
+    }
+}
