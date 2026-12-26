@@ -1,0 +1,21 @@
+//! The options of a search.
+
+/// What must surround a match.
+public enum Whole {
+    /// Nothing: the match may lie anywhere.
+    case Anything
+    /// No word character, a letter, a digit or `_` of ASCII, stands on either side of the match.
+    case Word
+    /// The match is a whole line: the text between two newlines, or the whole text without `lines`.
+    case Line
+}
+
+/// The options that change what a search finds, as the program reads them.
+public(package) struct Options {
+    ignore_case: Bool
+    lines: Bool
+    /// The byte, of ASCII, that ends a line when `lines` is asked for.
+    line_ending: UInt8
+    whole: Whole
+    bytes: Bool
+}

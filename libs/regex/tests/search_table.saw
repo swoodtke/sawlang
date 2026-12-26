@@ -1,0 +1,193 @@
+// The design's table of POSIX cases (SL:regex section 10), written from the rules of XBD chapter 9
+// by hand: a pattern, a text and the span of the match, or `no` for none and `refused` where the
+// pattern is not read. The table also gives the groups of each match, which come with the groups.
+// A back-reference (`\1`) and a lazy `+?` are read by later units, and `^*` is an error in the
+// extended notation (R9g of design_table), so their rows say `refused`. Every row is run with
+// `find` and `matches`, then again with a table of 600 bytes.
+import regex.{Regex, Syntax}
+import support.harness.*
+
+// One row of the table. `flags` is the notation, `b` or `e`, then `i` for either case, `n` for
+// lines and `c` for bytes.
+func row(id: String, flags: String, pattern: String, text: String, want: String) -> Int {
+    let syntax = if flags.starts_with("b") { Syntax.Basic } else { Syntax.Extended }
+    let fold = flags.contains("i")
+    let lines = flags.contains("n")
+    let bytes = flags.contains("c")
+    var failed = 0
+    let limits: Vector<Int> = [8 << 20, 600]
+    for limit in limits {
+        match Regex(pattern, syntax, ignore_case: fold, lines: lines, bytes: bytes, memory_limit: limit) {
+            case Err(e) -> {
+                if want != "refused" { print("FAIL {id}: refused: {e}"); failed += 1 }
+            },
+            case Ok(regex) -> {
+                let data = data_of(text)
+                let found = try! regex.find(&data[..])
+                let got = if let m = found { "({m.start},{m.end})" } else { "no" }
+                if got != want {
+                    print("FAIL {id}: {flags} {pattern} on {text}: want {want}, got {got}")
+                    failed += 1
+                }
+                if try! regex.matches(&data[..]) != (want != "no") {
+                    print("FAIL {id}: matches disagrees with find")
+                    failed += 1
+                }
+            }
+        }
+    }
+    failed
+}
+
+func main() {
+    var failed = 0
+    failed += row("T1", "e", "abc", "xabcy", "(1,4)")
+    failed += row("T2", "e", "a", "b", "no")
+    failed += row("T3", "e", "", "abc", "(0,0)")
+    failed += row("T4", "e", "a", "", "no")
+    failed += row("T5", "e", "(a|ab)(c|bcd)", "abcd", "(0,4)")
+    failed += row("T6", "e", "(a|ab)(c|bcd)(d*)", "abcd", "(0,4)")
+    failed += row("T7", "e", "(a|ab)(bcd|c)(d*)", "abcd", "(0,4)")
+    failed += row("T8", "e", "(ab|a)(c|bcd)(d|.*)", "abcd", "(0,4)")
+    failed += row("T9", "e", "(a|ab)(c|bcd)(d|.*)", "abcd", "(0,4)")
+    failed += row("T10", "e", "a|ab|abc", "abcd", "(0,3)")
+    failed += row("T11", "e", "xyz|abcdef|abc", "zabcdefg", "(1,7)")
+    failed += row("T12", "e", "(a*)(ab)*(b*)", "abb", "(0,3)")
+    failed += row("T13", "e", "(a*)(ab)*(b)*", "abb", "(0,3)")
+    failed += row("T14", "e", "(a*)(a*)", "aaa", "(0,3)")
+    failed += row("T15", "e", "(a*)(a|aa)", "aaaa", "(0,4)")
+    failed += row("T16", "e", "(a*)*", "a", "(0,1)")
+    failed += row("T17", "e", "(a*)*", "b", "(0,0)")
+    failed += row("T18", "e", "(a*)+", "a", "(0,1)")
+    failed += row("T19", "e", "(a*)+", "b", "(0,0)")
+    failed += row("T20", "e", "(a|b)*", "ab", "(0,2)")
+    failed += row("T21", "e", "(a*|b)*", "ab", "(0,2)")
+    failed += row("T22", "e", "((a)|(b))*", "ab", "(0,2)")
+    failed += row("T23", "e", "((a)|(b))*", "ba", "(0,2)")
+    failed += row("T24", "e", "((a)|b)*", "ab", "(0,2)")
+    failed += row("T25", "e", "(a|ab|c|bcd)*(d*)", "ababcd", "(0,6)")
+    failed += row("T26", "e", "(ab|cd)+", "abcdab", "(0,6)")
+    failed += row("T27", "e", "((foo)|(bar))*", "foobar", "(0,6)")
+    failed += row("T28", "e", "(a?)((ab)?)", "ab", "(0,2)")
+    failed += row("T29", "e", "(a?)((ab)?)(b?)", "ab", "(0,2)")
+    failed += row("T30", "e", "((a?)((ab)?))(b?)", "ab", "(0,2)")
+    failed += row("T31", "e", "(aa|a)(aa|a)(aa|a)", "aaaa", "(0,4)")
+    failed += row("T32", "e", "(a|aa)\{2\}", "aaa", "(0,3)")
+    failed += row("T33", "e", "(a*)\{2\}", "a", "(0,1)")
+    failed += row("T34", "e", "(a*)\{0,2\}", "a", "(0,1)")
+    failed += row("T35", "e", "(a)\{0\}b", "ab", "(1,2)")
+    failed += row("T36", "e", "a\{2\}", "aaa", "(0,2)")
+    failed += row("T37", "e", "a\{2,\}", "aaaa", "(0,4)")
+    failed += row("T38", "e", "a\{1,2\}", "aaaa", "(0,2)")
+    failed += row("T39", "e", "(a\{1,2\})\{2\}", "aaa", "(0,3)")
+    failed += row("T40", "e", "(ab|a|bcd)?(bcd)?", "abcd", "(0,4)")
+    failed += row("T41", "e", "(a|ab)(bc|c)?", "abc", "(0,3)")
+    failed += row("T42", "e", "x*", "aaa", "(0,0)")
+    failed += row("T43", "e", "(^)a", "a", "(0,1)")
+    failed += row("T44", "e", "(^|b)a", "ba", "(0,2)")
+    failed += row("T45", "e", "a$", "aba", "(2,3)")
+    failed += row("T46", "e", "^$", "", "(0,0)")
+    failed += row("T47", "e", "^*", "a", "refused")
+    failed += row("T48", "e", "a|b", "cb", "(1,2)")
+    failed += row("T49", "e", "(a)|b", "b", "(0,1)")
+    failed += row("T50", "e", "(|a)+", "aaa", "(0,3)")
+    failed += row("T51", "e", "(a|)+", "aaa", "(0,3)")
+    failed += row("T52", "e", "()", "a", "(0,0)")
+    failed += row("T53", "e", "a()b", "ab", "(0,2)")
+    failed += row("T54", "e", "[ab]+", "xabay", "(1,4)")
+    failed += row("T55", "e", "[^ab]+", "abxyb", "(2,4)")
+    failed += row("T56", "e", "[]a]+", "x]a]", "(1,4)")
+    failed += row("T57", "e", "[^]a]", "]ab", "(2,3)")
+    failed += row("T58", "e", "[a-]+", "x-a-", "(1,4)")
+    failed += row("T59", "e", "[a-c]+", "xabcd", "(1,4)")
+    failed += row("T60", "e", "[[:digit:]]+", "ab12c", "(2,4)")
+    failed += row("T61", "e", "[[:alpha:]_][[:alnum:]_]*", "1_a2-", "(1,4)")
+    failed += row("T62", "e", "[[.-.]]", "a-", "(1,2)")
+    failed += row("T63", "e", "[[=a=]b]+", "xab", "(1,3)")
+    failed += row("T64", "e", "[.]", "a.", "(1,2)")
+    failed += row("T65", "e", "[\\]+", "a\\b", "(1,2)")
+    failed += row("T66", "e", "\\.", "a.", "(1,2)")
+    failed += row("T67", "e", "\\(a\\)", "(a)", "(0,3)")
+    failed += row("T68", "e", "a\{", "a\{", "(0,2)")
+    failed += row("T69", "e", "a\{x", "a\{x", "(0,3)")
+    failed += row("T70", "e", "a\{1", "a\{1", "refused")
+    failed += row("T71", "e", "a\{2,1\}", "aa", "refused")
+    failed += row("T72", "e", "a\{,2\}", "aaa", "(0,2)")
+    failed += row("T73", "e", "a)", "a)", "(0,2)")
+    failed += row("T74", "e", "(a", "a", "refused")
+    failed += row("T75", "e", "[a", "a", "refused")
+    failed += row("T76", "e", "[b-a]", "a", "refused")
+    failed += row("T77", "e", "[[:foo:]]", "a", "refused")
+    failed += row("T78", "e", "a\\", "a", "refused")
+    failed += row("T79", "e", "*a", "a", "refused")
+    failed += row("T80", "e", "(*a)", "a", "refused")
+    failed += row("T81", "e", "a|*b", "b", "refused")
+    failed += row("T82", "e", "a**", "aa", "(0,2)")
+    failed += row("T83", "e", "a+?", "aa", "refused")
+    failed += row("T84", "e", "a\\q", "aq", "refused")
+    failed += row("T85", "e", "a^b", "a^b", "no")
+    failed += row("T86", "e", "a$b", "a$b", "no")
+    failed += row("T87", "b", "a\\\{2\\\}", "aaa", "(0,2)")
+    failed += row("T88", "b", "a\{2\}", "a\{2\}", "(0,4)")
+    failed += row("T89", "b", "a\\\{1,\\\}", "aaa", "(0,3)")
+    failed += row("T90", "b", "*a", "*a", "(0,2)")
+    failed += row("T91", "b", "\\(*a\\)", "*a", "(0,2)")
+    failed += row("T92", "b", "^*a", "*a", "(0,2)")
+    failed += row("T93", "b", "a*", "aa", "(0,2)")
+    failed += row("T94", "b", "a^b", "a^b", "(0,3)")
+    failed += row("T95", "b", "a$b", "a$b", "(0,3)")
+    failed += row("T96", "b", "^a", "ba", "no")
+    failed += row("T97", "b", "\\(^a\\)", "a", "(0,1)")
+    failed += row("T98", "b", "\\(a$\\)", "ba", "(1,2)")
+    failed += row("T99", "b", "a+", "aa+", "(1,3)")
+    failed += row("T100", "b", "a?", "a?", "(0,2)")
+    failed += row("T101", "b", "a|b", "a|b", "(0,3)")
+    failed += row("T102", "b", "a\\+", "aa", "(0,2)")
+    failed += row("T103", "b", "a\\?b", "ab", "(0,2)")
+    failed += row("T104", "b", "a\\|b", "b", "(0,1)")
+    failed += row("T105", "b", "(a)", "(a)", "(0,3)")
+    failed += row("T106", "b", "\\(a\\)\\(b\\)", "ab", "(0,2)")
+    failed += row("T107", "b", "\\(ab\\)\\1", "abab", "refused")
+    failed += row("T108", "b", "\\(ab\\)\\1", "abac", "refused")
+    failed += row("T109", "b", "\\(a*\\)\\1", "aaaa", "refused")
+    failed += row("T110", "b", "\\(a*\\)\\1", "aaaaa", "refused")
+    failed += row("T111", "b", "\\(a*\\)b\\1", "aabaaa", "refused")
+    failed += row("T112", "b", "\\(.\\)\\(.\\)\\2\\1", "xabbay", "refused")
+    failed += row("T113", "b", "\\(a\\)*\\1", "aaa", "refused")
+    failed += row("T114", "b", "\\(\\(a\\)\\2\\)*", "aaaa", "refused")
+    failed += row("T115", "b", "a\\(b\\)*c\\1", "acb", "refused")
+    failed += row("T116", "b", "\\(a\\(b\\)*\\)*\\1", "abaa", "refused")
+    failed += row("T117", "b", "\\(a\\(b\\)*\\)*c\\2", "abac", "refused")
+    failed += row("T118", "b", "\\(a*\\)*b\\1", "aab", "refused")
+    failed += row("T119", "b", "\\1a", "a", "refused")
+    failed += row("T120", "b", "\\(a\\1\\)", "aa", "refused")
+    failed += row("T121", "b", "\\(a\\)\\2", "aa", "refused")
+    failed += row("T122", "b", "\\([ab]\\)*\\1", "abb", "refused")
+    failed += row("T123", "b", "a\\\{1", "a", "refused")
+    failed += row("T124", "b", "\\(a", "a", "refused")
+    failed += row("T125", "b", "a\\)", "a", "refused")
+    failed += row("T126", "b", "[[:space:]]", "a b", "(1,2)")
+    failed += row("T127", "ei", "AbC", "xaBcX", "(1,4)")
+    failed += row("T128", "ei", "[a-c]+", "xABCd", "(1,4)")
+    failed += row("T129", "ei", "[^a]", "A", "no")
+    failed += row("T130", "en", "a.b", "a\nb", "no")
+    failed += row("T131", "en", "^b$", "a\nb\nc", "(2,3)")
+    failed += row("T132", "en", "[^x]+", "ab\ncd", "(0,2)")
+    failed += row("T133", "e", "^b", "a\nb", "no")
+    failed += row("T134", "e", "a.b", "a\nb", "(0,3)")
+    failed += row("T135", "e", "\\<b", "ab b", "(3,4)")
+    failed += row("T136", "e", "a\\>", "ab a", "(3,4)")
+    failed += row("T137", "e", "\\bab\\b", "cab ab", "(4,6)")
+    failed += row("T138", "e", "a\\Bb", "ab", "(0,2)")
+    failed += row("T139", "e", "\\w+", "-a_1-", "(1,4)")
+    failed += row("T140", "e", "\\W+", "a--b", "(1,3)")
+    failed += row("T141", "e", "\\s+", "a \tb", "(1,3)")
+    failed += row("T142", "e", "é+", "xéé", "(1,5)")
+    failed += row("T143", "e", "^.$", "é", "(0,2)")
+    failed += row("T144", "e", "^..$", "é", "no")
+    failed += row("T145", "ec", "^..$", "é", "(0,2)")
+    failed += row("T146", "e", "[à-ü]", "xé", "(1,3)")
+    failed += row("T147", "e", "[^a]", "é", "(0,2)")
+
+    finish("search_table", failed)
+}

@@ -1,0 +1,118 @@
+// How the bytes of a pattern become characters (UTF-8, a stray byte as itself, or with
+// `bytes` every byte), the literal notation, and several patterns read into one tree.
+import regex.{Regex, RegexErrorKind, Syntax}
+import std.data.{Data}
+import support.harness.*
+
+func main() {
+    var failed = 0
+
+    // Characters of one to four bytes are one character each, in text and in sets.
+    failed += both("K1a", "a.é日😀", "a.é日😀", "(seq 'a' . 'U+00E9' 'U+65E5' 'U+1F600')")
+    failed += both("K1b", "[à-ü]", "[à-ü]", "[U+00E0-U+00FC]")
+    failed += both("K1c", "[日😀]", "[日😀]", "[U+65E5U+1F600]")
+    failed += both("K1d", "[^é]", "[^é]", "[^U+00E9]")
+    failed += both("K1e", "é*", "é*", "(rep 0 inf 'U+00E9')")
+    failed += basic("K1f", "日\\\{2\\\}", "(rep 2 2 'U+65E5')")
+    failed += both("K1g", "\\é", "\\é", "'U+00E9'")
+    failed += both("K1h", "\u{10FFFF}", "\u{10FFFF}", "'U+10FFFF'")
+
+    // A byte that belongs to no character is a character of its own.
+    let stray = bytes_of(&[0xFF][..])
+    failed += accept_data("K2a", &stray, Syntax.Extended, false, "'\\xFF'")
+    failed += accept_data("K2b", &bytes_of(&[0x80, 0x61][..]), Syntax.Basic, false, "(seq '\\x80' 'a')")
+    failed += accept_data("K2c", &bytes_of(&[0xC3][..]), Syntax.Basic, false, "'\\xC3'")
+    failed += accept_data("K2d", &bytes_of(&[0xC3, 0x28][..]), Syntax.Basic, false, "(seq '\\xC3' '(')")
+    failed += accept_data("K2e", &bytes_of(&[0xC0, 0xAF][..]), Syntax.Basic, false, "(seq '\\xC0' '\\xAF')")
+    failed += accept_data("K2f", &bytes_of(&[0xED, 0xA0, 0x80][..]), Syntax.Basic, false, "(seq '\\xED' '\\xA0' '\\x80')")
+    failed += accept_data("K2g", &bytes_of(&[0xF4, 0x90, 0x80, 0x80][..]), Syntax.Basic, false, "(seq '\\xF4' '\\x90' '\\x80' '\\x80')")
+    failed += accept_data("K2h", &bytes_of(&[0xF4, 0x8F, 0xBF, 0xBF][..]), Syntax.Basic, false, "'U+10FFFF'")
+    failed += accept_data("K2i", &bytes_of(&[0xE6, 0x97][..]), Syntax.Basic, false, "(seq '\\xE6' '\\x97')")
+    failed += accept_data("K2j", &bytes_of(&[0x5B, 0x80, 0x2D, 0xFF, 0x5D][..]), Syntax.Basic, false, "[\\x80-\\xFF]")
+    failed += accept_data("K2k", &bytes_of(&[0x5B, 0x5E, 0xFE, 0x5D][..]), Syntax.Extended, false, "[^\\xFE]")
+    failed += accept_data("K2n", &bytes_of(&[0xE0, 0x80, 0x80][..]), Syntax.Basic, false, "(seq '\\xE0' '\\x80' '\\x80')")
+    failed += accept_data("K2o", &bytes_of(&[0xF0, 0x80, 0x80, 0x80][..]), Syntax.Basic, false, "(seq '\\xF0' '\\x80' '\\x80' '\\x80')")
+    failed += accept_data("K2p", &bytes_of(&[0xC2, 0x80][..]), Syntax.Basic, false, "'U+0080'")
+    failed += accept_data("K2q", &bytes_of(&[0xE0, 0xA0, 0x80][..]), Syntax.Basic, false, "'U+0800'")
+    failed += accept_data("K2r", &bytes_of(&[0xF0, 0x90, 0x80, 0x80][..]), Syntax.Basic, false, "'U+10000'")
+    // A stray byte before a character that would have joined it is still itself.
+    failed += accept_data("K2l", &bytes_of(&[0xE6, 0x97, 0xA5][..]), Syntax.Basic, false, "'U+65E5'")
+    failed += accept_data("K2m", &bytes_of(&[0xE6, 0x97, 0xE6, 0x97, 0xA5][..]), Syntax.Basic, false, "(seq '\\xE6' '\\x97' 'U+65E5')")
+
+    // With `bytes`, every byte is a character, so a character of several bytes is several.
+    failed += accept_data("K3a", &data_of("é"), Syntax.Extended, true, "(seq '\\xC3' '\\xA9')")
+    failed += accept_data("K3b", &data_of("a日"), Syntax.Basic, true, "(seq 'a' '\\xE6' '\\x97' '\\xA5')")
+    failed += accept_data("K3c", &data_of("[é-ü]"), Syntax.Extended, true, "[\\xA9-\\xC3]")
+    failed += accept_data("K3d", &data_of("é*"), Syntax.Extended, true, "(seq '\\xC3' (rep 0 inf '\\xA9'))")
+    failed += accept_data("K3e", &data_of("é"), Syntax.Literal, true, "(seq '\\xC3' '\\xA9')")
+    failed += accept_data("K3f", &data_of("a.b"), Syntax.Extended, true, "(seq 'a' . 'b')")
+    failed += accept_data("K3g", &stray, Syntax.Extended, true, "'\\xFF'")
+    failed += accept_data("K3h", &data_of("[^é]"), Syntax.Extended, true, "[^\\xA9\\xC3]")
+
+    // The literal notation: every character is itself, and nothing is special.
+    failed += accept("K4a", "a.b*c", Syntax.Literal, "(seq 'a' '.' 'b' '*' 'c')")
+    failed += accept("K4b", "\\(a\\)[b]^$|?+\{1\}", Syntax.Literal, "(seq '\\\\' '(' 'a' '\\\\' ')' '[' 'b' ']' '^' '$' '|' '?' '+' '\{' '1' '\}')")
+    failed += accept("K4c", "", Syntax.Literal, "()")
+    failed += accept("K4d", "a", Syntax.Literal, "'a'")
+    failed += accept("K4e", "é日", Syntax.Literal, "(seq 'U+00E9' 'U+65E5')")
+    failed += accept("K4f", "\\1\\q\\", Syntax.Literal, "(seq '\\\\' '1' '\\\\' 'q' '\\\\')")
+    failed += accept("K4g", "a\nb\tc", Syntax.Literal, "(seq 'a' '\\n' 'b' '\\t' 'c')")
+    failed += accept("K4h", "'", Syntax.Literal, "'\\''")
+
+    // A newline in a pattern is a newline, in every notation.
+    failed += both("K5a", "a\nb", "a\nb", "(seq 'a' '\\n' 'b')")
+    failed += both("K5b", "[\n]", "[\n]", "[\\n]")
+
+    // Several patterns are the alternatives of them, and their groups are numbered on.
+    let two: Vector<Data> = [data_of("(a)"), data_of("(b)(c)")]
+    match Regex.any_of(&two[..], Syntax.Extended) {
+        case Ok(regex) -> {
+            let want = "(alt (group 1 'a') (seq (group 2 'b') (group 3 'c')))"
+            if regex.describe() != want { print("FAIL K6a: {regex.describe()}"); failed += 1 }
+            if regex.group_count() != 3 { print("FAIL K6b: {regex.group_count()}"); failed += 1 }
+        },
+        case Err(e) -> { print("FAIL K6: {e}"); failed += 1 }
+    }
+    let one: Vector<Data> = [data_of("(a)")]
+    match Regex.any_of(&one[..], Syntax.Extended) {
+        case Ok(regex) -> { if regex.describe() != "(group 1 'a')" { print("FAIL K6c: {regex.describe()}"); failed += 1 } },
+        case Err(e) -> { print("FAIL K6d: {e}"); failed += 1 }
+    }
+    let none: Vector<Data> = []
+    match Regex.any_of(&none[..], Syntax.Basic) {
+        case Ok(regex) -> {
+            // No pattern is a set that holds no character: it matches nowhere.
+            if regex.describe() != "[]" { print("FAIL K6e: {regex.describe()}"); failed += 1 }
+            if regex.group_count() != 0 { print("FAIL K6f: {regex.group_count()}"); failed += 1 }
+        },
+        case Err(e) -> { print("FAIL K6g: {e}"); failed += 1 }
+    }
+    let words: Vector<Data> = [data_of("one"), data_of(""), data_of("two")]
+    match Regex.any_of(&words[..], Syntax.Literal) {
+        case Ok(regex) -> {
+            let want = "(alt (seq 'o' 'n' 'e') () (seq 't' 'w' 'o'))"
+            if regex.describe() != want { print("FAIL K6h: {regex.describe()}"); failed += 1 }
+        },
+        case Err(e) -> { print("FAIL K6i: {e}"); failed += 1 }
+    }
+    // A back-reference counts the groups of its own pattern, so `\\1` in the second is that pattern's own first
+    // group, which is not closed before it.
+    let own: Vector<Data> = [data_of("(a)"), data_of("\\1(b)")]
+    failed += refuse_in("K7a", &own, Syntax.Extended, false, RegexErrorKind.NoSuchGroup, 1, 0)
+
+    // The text of an error names the byte, and the pattern after the first, counting from 1
+    // as a person does.
+    match Regex("a(b|c", Syntax.Extended) {
+        case Ok(_) -> { print("FAIL K8a: read"); failed += 1 },
+        case Err(e) -> { if "{e}" != "a group is not closed at byte 1" { print("FAIL K8a: {e}"); failed += 1 } }
+    }
+    let late: Vector<Data> = [data_of("a"), data_of("é[")]
+    match Regex.any_of(&late[..], Syntax.Basic) {
+        case Ok(_) -> { print("FAIL K8b: read"); failed += 1 },
+        case Err(e) -> {
+            if "{e}" != "a bracket expression is not closed at byte 2 of pattern 2" { print("FAIL K8b: {e}"); failed += 1 }
+        }
+    }
+
+    finish("characters_and_literals", failed)
+}

@@ -1,0 +1,212 @@
+//! The tree a pattern is read into: one shape for every notation, and for the
+//! program and the searches that are built from it.
+//!
+//! The tree is a flat table of nodes, so that building, walking and dropping it
+//! take no stack of their own. A node names its parts by their numbers in the
+//! table: a sequence or alternatives in `children`, a set in `ranges`. The
+//! options of a search do not change it, and each is applied where a node is
+//! used. `ignore_case` folds a `Character` and the ranges of a `Set` when the
+//! program is built; `lines` decides whether `Any` and a negated `Set` match a
+//! newline and whether `Start` and `End` stand beside one; `whole` wraps the
+//! root in assertions; `bytes` is the one option read here, since it decides how
+//! the bytes of a pattern make characters.
+
+import regex.characters.{CodeRange, STRAY}
+
+/// A condition on the place between two characters.
+public(package) enum Assertion {
+    /// `^`: the start of the text, or of a line when lines are asked for.
+    case Start
+    /// `$`: the end of the text, or of a line when lines are asked for.
+    case End
+    /// `\<`: a word begins here.
+    case WordStart
+    /// `\>`: a word ends here.
+    case WordEnd
+    /// `\b`: a word begins or ends here.
+    case WordBoundary
+    /// `\B`: no word begins or ends here.
+    case NotWordBoundary
+}
+
+/// A part of the tree. Every `Int` that names another part is its number in `Tree.nodes`.
+public(package) enum Node {
+    /// Nothing: an empty pattern, an empty group, an empty alternative.
+    case Empty
+    /// One character, by its number.
+    case Character(code: Int)
+    /// Any one character: `.`.
+    case Any
+    /// One character of `Tree.sets[index]`.
+    case Set(index: Int)
+    /// A condition and no characters.
+    case Assertion(kind: Assertion)
+    /// Two parts or more, one after the other: `Tree.children[first..first + count]`.
+    case Sequence(first: Int, count: Int)
+    /// Two parts or more, of which one matches: `Tree.children[first..first + count]`.
+    case Alternatives(first: Int, count: Int)
+    /// `child` from `least` times to `most` times, with no end when `most` is `None`.
+    /// A `lazy` repeat takes the fewest it can.
+    case Repeat(child: Int, least: Int, most: Int?, lazy: Bool)
+    /// `child`, whose text is group `number`, counted from 1 by where it opens.
+    case Group(child: Int, number: Int)
+    /// The text that group `number` matched.
+    case BackReference(number: Int)
+}
+
+/// A set of characters: `Tree.ranges[first..first + count]`, sorted and apart, each
+/// from a low number to a high one. A `negated` set holds every character they leave out.
+public(package) struct CharacterSet {
+    first: Int
+    count: Int
+    negated: Bool
+}
+
+/// What a pattern, or several, were read into.
+///
+/// ENTRY POINTS to a node's parts: `nodes[i]` for the node, `children[first + k]`
+/// for the `k`th part of a sequence or alternatives, `ranges[set.first + k]` for
+/// the `k`th range of `sets[index]`.
+public(package) struct Tree: NoCopy {
+    nodes: Vector<Node>
+    children: Vector<Int>
+    sets: Vector<CharacterSet>
+    ranges: Vector<CodeRange>
+    /// The node that stands for the whole pattern; for several patterns, the
+    /// alternatives of them.
+    root: Int
+    /// How many groups there are. Those of a later pattern are numbered on from the last of the
+    /// one before.
+    groups: Int
+    /// How many patterns were read.
+    patterns: Int
+}
+
+extension Tree {
+    /// A tree with no nodes, to be filled by a reader.
+    public(package) static func empty() -> Tree {
+        Tree(nodes: Vector<Node>(), children: Vector<Int>(), sets: Vector<CharacterSet>(),
+             ranges: Vector<CodeRange>(), root: 0, groups: 0, patterns: 0)
+    }
+
+    /// Writes the tree as text, one form for every part:
+    /// `'a'` a character (`'\n'` for a newline, `'U+00E9'` by number, `'\xFF'` for a stray byte),
+    /// `.` any, `[a-c]` a set (`[^a-c]` negated),
+    /// `^` `$` `\<` `\>` `\b` `\B` the assertions, `()` nothing,
+    /// `(seq ...)`, `(alt ...)`, `(rep least most part)` with `inf` for no end and
+    /// `rep?` for a lazy one, `(group number part)` and `(ref number)`.
+    public(package) func write(&self, into: &var StringBuilder) {
+        write_node(&self, self.root, &var into)
+    }
+}
+
+func write_node(tree: &Tree, id: Int, into: &var StringBuilder) {
+    match tree.nodes[id] {
+        case Empty -> { try! into.append("()") },
+        case Character(code) -> {
+            try! into.append("'")
+            write_character(code, false, &var into)
+            try! into.append("'")
+        },
+        case Any -> { try! into.append(".") },
+        case Set(index) -> { write_set(&tree, index, &var into) },
+        case Assertion(kind) -> {
+            match kind {
+                case Start -> { try! into.append("^") },
+                case End -> { try! into.append("$") },
+                case WordStart -> { try! into.append("\\<") },
+                case WordEnd -> { try! into.append("\\>") },
+                case WordBoundary -> { try! into.append("\\b") },
+                case NotWordBoundary -> { try! into.append("\\B") }
+            }
+        },
+        case Sequence(first, count) -> { write_parts(&tree, "seq", first, count, &var into) },
+        case Alternatives(first, count) -> { write_parts(&tree, "alt", first, count, &var into) },
+        case Repeat(child, least, most, lazy) -> {
+            try! into.append(if lazy { "(rep? " } else { "(rep " })
+            try! into.append(least)
+            try! into.append(" ")
+            if let end = most { try! into.append(end) } else { try! into.append("inf") }
+            try! into.append(" ")
+            write_node(&tree, child, &var into)
+            try! into.append(")")
+        },
+        case Group(child, number) -> {
+            try! into.append("(group ")
+            try! into.append(number)
+            try! into.append(" ")
+            write_node(&tree, child, &var into)
+            try! into.append(")")
+        },
+        case BackReference(number) -> {
+            try! into.append("(ref ")
+            try! into.append(number)
+            try! into.append(")")
+        }
+    }
+}
+
+func write_parts(tree: &Tree, word: String, first: Int, count: Int, into: &var StringBuilder) {
+    try! into.append("(")
+    try! into.append(word)
+    for k in 0..count {
+        try! into.append(" ")
+        write_node(&tree, tree.children[first + k], &var into)
+    }
+    try! into.append(")")
+}
+
+func write_set(tree: &Tree, index: Int, into: &var StringBuilder) {
+    let set = tree.sets[index]
+    try! into.append(if set.negated { "[^" } else { "[" })
+    for k in 0..set.count {
+        let range = tree.ranges[set.first + k]
+        write_character(range.low, true, &var into)
+        if range.high != range.low {
+            try! into.append("-")
+            write_character(range.high, true, &var into)
+        }
+    }
+    try! into.append("]")
+}
+
+// A character as text: itself when it is ASCII and shows, else an escape. Inside a set
+// the characters that mean something there are escaped too.
+func write_character(code: Int, in_set: Bool, into: &var StringBuilder) {
+    // A backslash, the quote of a character, and in a set the three characters a set reads.
+    let special = code == 0x5C || (if in_set { code == 0x5D || code == 0x2D || code == 0x5E } else { code == 0x27 })
+    if code >= 0x20 && code <= 0x7E {
+        if special { try! into.append("\\") }
+        try! into.append(Byte(code as UInt8))
+    } else if code >= 0x09 && code <= 0x0D {
+        try! into.append(match code {
+            case 0x09 -> "\\t",
+            case 0x0A -> "\\n",
+            case 0x0B -> "\\v",
+            case 0x0C -> "\\f",
+            case _ -> "\\r"
+        })
+    } else if code >= STRAY {
+        try! into.append("\\x")
+        write_hex(code - STRAY, 2, &var into)
+    } else {
+        try! into.append("U+")
+        write_hex(code, 4, &var into)
+    }
+}
+
+// `value` in capital hexadecimal digits, at least `width` of them.
+func write_hex(value: Int, width: Int, into: &var StringBuilder) {
+    let digits = "0123456789ABCDEF"
+    var count = width
+    var rest = value >> (4 * width)
+    while rest > 0 {
+        count += 1
+        rest = rest >> 4
+    }
+    var shift = 4 * (count - 1)
+    while shift >= 0 {
+        try! into.append(Byte(digits.byte_at((value >> shift) & 0xF)))
+        shift -= 4
+    }
+}

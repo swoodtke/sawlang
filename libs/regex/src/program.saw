@@ -1,0 +1,609 @@
+//! The program a tree becomes: instructions that read a character, go two ways or test a
+//! place, and the classes the characters of the text fall into.
+//!
+//! A search runs the program, forwards, and a second one, built from the same tree, that
+//! reads a match backwards. Words that begin alike share their instructions, so a thousand
+//! of them have a few dozen in play at a time. The program is bounded: a repeat is a copy of
+//! its part for each turn, and a copy that would pass `MAX_INSTRUCTIONS` is refused before it is made.
+//!
+//! ENTRY POINTS: `compile`.
+
+import regex.characters.{LAST_CHARACTER, STRAY}
+import regex.condition.{Beside, Condition, is_word}
+import regex.error.{RegexError, RegexErrorKind}
+import regex.limits.{MAX_INSTRUCTIONS, MAX_SET_ENTRIES}
+import regex.options.{Options, Whole}
+import regex.tree.{Assertion, Tree}
+
+/// What an instruction does.
+public(package) enum Op: UInt8 {
+    /// Reads a character of class `x`, then goes to `y`.
+    case Read = 0
+    /// Reads a character of set `x`, then goes to `y`.
+    case ReadSet = 1
+    /// Goes to `x` and to `y`.
+    case Split = 2
+    /// Goes to `x`.
+    case Jump = 3
+    /// Goes to `y` where condition `x` holds.
+    case Test = 4
+    /// The match ends here.
+    case Accept = 5
+}
+
+/// One step of the program.
+public(package) struct Instruction {
+    op: Op
+    x: Int32
+    y: Int32
+}
+
+/// A tree made into instructions, with the classes of characters it tells apart.
+///
+/// A class is a run of character numbers that no character or set of the pattern separates.
+/// The text is read as classes, so a table of states has a column for each.
+public(package) struct Program: NoCopy {
+    code: Vector<Instruction>
+    /// The class of each byte that is a character by itself, and -1 for the others.
+    quick: Vector<Int32>
+    /// The first character number of each class.
+    class_starts: Vector<Int>
+    classes: Int
+    /// Whether class `c` is in set `s`: `members[s * classes + c]`. The set after the last of the
+    /// tree's is any character, but a newline when `lines` is asked for.
+    members: Vector<Bool>
+    /// What each class stands for beside a place, and the end of the text after the last.
+    beside: Vector<Beside>
+    /// Whether any instruction tests a place.
+    assertions: Bool
+    /// The byte that ends a line, or -1 when lines are not asked for.
+    line_end: Int
+}
+
+enum BuildError {
+    case TooLarge
+    case Alloc(e: AllocError)
+}
+
+// What the emitting of one program leans on, none of which changes while it runs.
+struct Plan {
+    fold: Bool
+    lines: Bool
+    reversed: Bool
+    any_set: Int
+}
+
+extension Program {
+    /// Returns the class of the character `code`.
+    public(package) func class_of(&self, code: Int) -> Int {
+        var low = 0
+        var high = self.classes
+        while high - low > 1 {
+            let middle = (low + high) / 2
+            if self.class_starts[middle] <= code { low = middle } else { high = middle }
+        }
+        low
+    }
+
+    /// Returns how many bytes the program holds, tables included.
+    public(package) func size(&self) -> Int {
+        self.code.len() * 12 + self.members.len() + self.quick.len() * 4 + self.class_starts.len() * 8 + self.beside.len()
+    }
+}
+
+/// Builds the program of `tree`: the one that reads forwards, or with `reversed` the one
+/// that reads a match from its end back to its start.
+///
+/// Returns `TooLarge` when the program has more than `MAX_INSTRUCTIONS` instructions or its sets
+/// have more than `MAX_SET_ENTRIES` entries, at byte 0 of pattern 0, since the program is of all
+/// the patterns together.
+public(package) func compile(tree: &Tree, options: &Options, reversed: Bool) -> Result<Program, RegexError> {
+    var program = Program(code: Vector<Instruction>(), quick: Vector<Int32>(), class_starts: Vector<Int>(), classes: 0,
+                          members: Vector<Bool>(), beside: Vector<Beside>(), assertions: false,
+                          line_end: if options.lines { options.line_ending as Int } else { -1 })
+    let plan = Plan(fold: options.ignore_case, lines: options.lines, reversed: reversed, any_set: tree.sets.len())
+    try make_classes(&tree, &options, &var program) catch { return refusal(error) }
+    try emit_all(&tree, &plan, &options, &var program) catch { return refusal(error) }
+    move program
+}
+
+func refusal(error: BuildError) -> RegexError {
+    match error {
+        case TooLarge -> RegexError(kind: RegexErrorKind.TooLarge, pattern: 0, offset: 0),
+        case Alloc(e) -> RegexError(kind: RegexErrorKind.Alloc(e: e), pattern: 0, offset: 0)
+    }
+}
+
+// Whether the program tests a place: an assertion in the tree, or a whole word or line.
+func has_assertions(tree: &Tree, options: &Options) -> Bool {
+    if options.whole != Whole.Anything { return true }
+    for k in 0..tree.nodes.len() {
+        match tree.nodes[k] {
+            case Assertion(_) -> { return true },
+            case _ -> {}
+        }
+    }
+    false
+}
+
+// The folded form of a character: a capital of ASCII is its small letter.
+func folded(code: Int, fold: Bool) -> Int {
+    if fold && code >= 0x41 && code <= 0x5A { code + 0x20 } else { code }
+}
+
+// The ASCII letter in the other case, or the character itself.
+func swapped(code: Int) -> Int {
+    if code >= 0x41 && code <= 0x5A { code + 0x20 } else if code >= 0x61 && code <= 0x7A { code - 0x20 } else { code }
+}
+
+// Adds to `points` the numbers at which a class may begin: each character of the pattern, each
+// end of a range, the newline when `lines` says what it matches, and the places where the word
+// characters of ASCII change when a place is tested.
+func collect_points(tree: &Tree, options: &Options, assertions: Bool, points: &var Vector<Int>) -> Result<Void, AllocError> {
+    try points.push(0)
+    for k in 0..tree.nodes.len() {
+        match tree.nodes[k] {
+            case Character(code) -> {
+                let code = folded(code, options.ignore_case)
+                try points.push(code)
+                try points.push(code + 1)
+            },
+            case _ -> {}
+        }
+    }
+    for k in 0..tree.ranges.len() {
+        let range = tree.ranges[k]
+        try points.push(range.low)
+        try points.push(range.high + 1)
+        if options.ignore_case {
+            // The letters in the other case are in the set too. Whether a class is in a set is asked
+            // of its first character alone, so a class may not begin in the one case and run on
+            // past what the set holds there: `[Bc]` would hold the `a` of a class from `C`.
+            let low = range.low.max(0x41)
+            let high = range.high.min(0x5A)
+            if low <= high {
+                try points.push(low + 0x20)
+                try points.push(high + 0x21)
+            }
+            let small_low = range.low.max(0x61)
+            let small_high = range.high.min(0x7A)
+            if small_low <= small_high {
+                try points.push(small_low - 0x20)
+                try points.push(small_high - 0x1F)
+            }
+        }
+    }
+    if options.lines {
+        try points.push(options.line_ending as Int)
+        try points.push(options.line_ending as Int + 1)
+    }
+    if assertions {
+        for code in 1..0x80 {
+            if is_word(code) != is_word(code - 1) { try points.push(code) }
+        }
+    }
+}
+
+// Whether `code` is in one of the `count` sorted ranges from `first`.
+func ranges_contain(tree: &Tree, first: Int, count: Int, code: Int) -> Bool {
+    var low = 0
+    var high = count
+    while low < high {
+        let middle = (low + high) / 2
+        let range = tree.ranges[first + middle]
+        if code < range.low { high = middle } else if code > range.high { low = middle + 1 } else { return true }
+    }
+    false
+}
+
+// Whether set `index` of the tree holds the character `code`.
+func set_holds(tree: &Tree, index: Int, code: Int, options: &Options) -> Bool {
+    let set = tree.sets[index]
+    var inside = ranges_contain(&tree, set.first, set.count, code)
+    if not inside && options.ignore_case { inside = ranges_contain(&tree, set.first, set.count, swapped(code)) }
+    if not set.negated { return inside }
+    // A set that leaves a character out never takes a newline when lines are asked for.
+    if options.lines && code == options.line_ending as Int { return false }
+    not inside
+}
+
+// Fills in the classes, the sets by class, the table of bytes and what each class stands for.
+func make_classes(tree: &Tree, options: &Options, program: &var Program) -> Result<Void, BuildError> {
+    let assertions = has_assertions(&tree, &options)
+    program.assertions = assertions
+    var points = Vector<Int>()
+    try collect_points(&tree, &options, assertions, &var points) catch { return BuildError.Alloc(e: error) }
+    points[..].sort()
+    for k in 0..points.len() {
+        if points[k] > LAST_CHARACTER || (k > 0 && points[k] == points[k - 1]) { continue }
+        try program.class_starts.push(points[k]) catch { return BuildError.Alloc(e: error) }
+    }
+    program.classes = program.class_starts.len()
+    let sets = tree.sets.len() + 1
+    if sets.saturating_multiply(program.classes) > MAX_SET_ENTRIES { return BuildError.TooLarge }
+    try program.members.reserve(sets * program.classes) catch { return BuildError.Alloc(e: error) }
+    for index in 0..tree.sets.len() {
+        for class in 0..program.classes {
+            let held = set_holds(&tree, index, program.class_starts[class], &options)
+            try program.members.push(held) catch { return BuildError.Alloc(e: error) }
+        }
+    }
+    for class in 0..program.classes {
+        let held = not (options.lines && program.class_starts[class] == options.line_ending as Int)
+        try program.members.push(held) catch { return BuildError.Alloc(e: error) }
+    }
+    for class in 0..program.classes {
+        let code = program.class_starts[class]
+        let kind = if not assertions { Beside.Other } else if code == program.line_end { Beside.Newline } else if is_word(code) { Beside.Word } else { Beside.Other }
+        try program.beside.push(kind) catch { return BuildError.Alloc(e: error) }
+    }
+    try program.beside.push(if assertions { Beside.Edge } else { Beside.Other }) catch { return BuildError.Alloc(e: error) }
+    for byte in 0..256 {
+        let class = if byte < 0x80 {
+            program.class_of(folded(byte, options.ignore_case)) as Int32
+        } else if options.bytes {
+            program.class_of(STRAY + byte) as Int32
+        } else {
+            -1
+        }
+        try program.quick.push(class) catch { return BuildError.Alloc(e: error) }
+    }
+}
+
+// Emits the whole pattern, with what `whole` asks for around it, and the end.
+func emit_all(tree: &Tree, plan: &Plan, options: &Options, program: &var Program) -> Result<Void, BuildError> {
+    var before: Condition? = None
+    var after: Condition? = None
+    match options.whole {
+        case Anything -> {},
+        case Word -> {
+            before = Condition.NoWordBefore
+            after = Condition.NoWordAfter
+        },
+        case Line -> {
+            before = if options.lines { Condition.LineStart } else { Condition.TextStart }
+            after = if options.lines { Condition.LineEnd } else { Condition.TextEnd }
+        }
+    }
+    // The program that reads backwards meets the end of the match first.
+    let first = if plan.reversed { after } else { before }
+    let last = if plan.reversed { before } else { after }
+    if let condition = first { try add_next(&var program, Op.Test, condition as UInt8 as Int) }
+    try emit(&tree, &plan, tree.root, &var program)
+    if let condition = last { try add_next(&var program, Op.Test, condition as UInt8 as Int) }
+    try add(&var program, Op.Accept, 0, 0)
+}
+
+// Adds one instruction, unless the program is at its limit.
+func add(program: &var Program, op: Op, x: Int, y: Int) -> Result<Void, BuildError> {
+    if program.code.len() >= MAX_INSTRUCTIONS { return BuildError.TooLarge }
+    try program.code.push(Instruction(op: op, x: x as Int32, y: y as Int32)) catch { return BuildError.Alloc(e: error) }
+}
+
+// Adds an instruction that goes on to the one after it.
+func add_next(program: &var Program, op: Op, x: Int) -> Result<Void, BuildError> {
+    let next = program.code.len() + 1
+    try add(&var program, op, x, next)
+}
+
+// Adds the split of a word that may end here, whose first way, to the end, is set later.
+func add_split_next(program: &var Program) -> Result<Void, BuildError> {
+    let next = program.code.len() + 1
+    try add(&var program, Op.Split, 0, next)
+}
+
+// The condition an assertion of the tree is, as a number.
+func condition_of(kind: Assertion, plan: &Plan) -> Int {
+    let condition = match kind {
+        case Start -> if plan.lines { Condition.LineStart } else { Condition.TextStart },
+        case End -> if plan.lines { Condition.LineEnd } else { Condition.TextEnd },
+        case WordStart -> Condition.WordStart,
+        case WordEnd -> Condition.WordEnd,
+        case WordBoundary -> Condition.WordBoundary,
+        case NotWordBoundary -> Condition.NotWordBoundary
+    }
+    condition as UInt8 as Int
+}
+
+// What the emitting of the tree has left to do. The tree may be 1,000 parts deep, so the walk
+// keeps its own stack and never recurses.
+enum Step {
+    /// Emit part `a` of the tree.
+    case Part
+    /// Begin a branch of alternatives that is not the last: its split.
+    case BranchBegin
+    /// End such a branch: a jump to the end of the alternatives, and the split's other way to here.
+    case BranchEnd
+    /// End alternatives that began with `a` jumps waiting for their end.
+    case AlternativesEnd
+    /// Begin a repeat from 0: its split.
+    case RepeatBeginZero
+    /// Begin a repeat from 1 or more, which is its part, copied.
+    case RepeatBegin
+    /// End a repeat whose least is `a` and most `b`, -1 for no end.
+    case RepeatEnd
+}
+
+struct Work {
+    step: Step
+    a: Int
+    b: Int
+}
+
+// The state of the walk: the work to do, and the places that work remembers.
+struct Walk: NoCopy {
+    work: Vector<Work>
+    /// The places where a split or a repeat began, innermost last.
+    marks: Vector<Int>
+    /// The jumps of alternatives that wait for their end.
+    jumps: Vector<Int>
+}
+
+func push_work(walk: &var Walk, step: Step, a: Int, b: Int) -> Result<Void, BuildError> {
+    try walk.work.push(Work(step: step, a: a, b: b)) catch { return BuildError.Alloc(e: error) }
+}
+
+func push_mark(walk: &var Walk, mark: Int) -> Result<Void, BuildError> {
+    try walk.marks.push(mark) catch { return BuildError.Alloc(e: error) }
+}
+
+// Emits the part `root` of the tree. Every part reads on from the instruction that follows it.
+func emit(tree: &Tree, plan: &Plan, root: Int, program: &var Program) -> Result<Void, BuildError> {
+    var walk = Walk(work: Vector<Work>(), marks: Vector<Int>(), jumps: Vector<Int>())
+    try push_work(&var walk, Step.Part, root, 0)
+    while let item = walk.work.pop() {
+        match item.step {
+            case Part -> { try emit_part(&tree, &plan, item.a, &var program, &var walk) },
+            case BranchBegin -> {
+                let split = program.code.len()
+                try push_mark(&var walk, split)
+                try add(&var program, Op.Split, split + 1, 0)
+            },
+            case BranchEnd -> {
+                let split = walk.marks.pop()!
+                try walk.jumps.push(program.code.len()) catch { return BuildError.Alloc(e: error) }
+                try add(&var program, Op.Jump, 0, 0)
+                program.code[split].y = program.code.len() as Int32
+            },
+            case AlternativesEnd -> {
+                let end = program.code.len() as Int32
+                while walk.jumps.len() > item.a {
+                    let jump = walk.jumps.pop()!
+                    program.code[jump].x = end
+                }
+            },
+            case RepeatBeginZero -> {
+                // Each turn is entered by a split that can also go to the end.
+                let begin = program.code.len()
+                try push_mark(&var walk, begin)
+                try add(&var program, Op.Split, begin + 1, 0)
+            },
+            case RepeatBegin -> { try push_mark(&var walk, program.code.len()) },
+            case RepeatEnd -> {
+                let begin = walk.marks.pop()!
+                try end_repeat(&var program, begin, item.a, item.b)
+            }
+        }
+    }
+    return
+}
+
+// Emits the part `id`, or puts on the walk what it is made of.
+func emit_part(tree: &Tree, plan: &Plan, id: Int, program: &var Program, walk: &var Walk) -> Result<Void, BuildError> {
+    match tree.nodes[id] {
+        case Empty -> {},
+        case Character(code) -> {
+            let class = program.class_of(folded(code, plan.fold))
+            try add_next(&var program, Op.Read, class)
+        },
+        case Any -> { try add_next(&var program, Op.ReadSet, plan.any_set) },
+        case Set(index) -> { try add_next(&var program, Op.ReadSet, index) },
+        case Assertion(kind) -> { try add_next(&var program, Op.Test, condition_of(kind, &plan)) },
+        case Group(child, _) -> { try push_work(&var walk, Step.Part, child, 0) },
+        case Sequence(first, count) -> {
+            // The work is a stack, so the part to emit first goes on last.
+            for k in 0..count {
+                let part = if plan.reversed { k } else { count - 1 - k }
+                try push_work(&var walk, Step.Part, tree.children[first + part], 0)
+            }
+        },
+        case Alternatives(first, count) -> {
+            if all_words(&tree, first, count) {
+                try emit_words(&tree, &plan, first, count, &var program)
+            } else {
+                // Each branch but the last is entered by a split and left by a jump to the end.
+                let waiting = walk.jumps.len()
+                try push_work(&var walk, Step.AlternativesEnd, waiting, 0)
+                for k in 0..count {
+                    let branch = count - 1 - k
+                    if branch + 1 < count { try push_work(&var walk, Step.BranchEnd, 0, 0) }
+                    try push_work(&var walk, Step.Part, tree.children[first + branch], 0)
+                    if branch + 1 < count { try push_work(&var walk, Step.BranchBegin, 0, 0) }
+                }
+            }
+        },
+        case Repeat(child, least, most, _) -> {
+            if let last = most && last == 0 { return }
+            try push_work(&var walk, Step.RepeatEnd, least, most ?? -1)
+            try push_work(&var walk, Step.Part, child, 0)
+            try push_work(&var walk, if least == 0 { Step.RepeatBeginZero } else { Step.RepeatBegin }, 0, 0)
+        },
+        case BackReference(_) -> { panic("regex: a back-reference reached the program") }
+    }
+    return
+}
+
+// Finishes a repeat whose part was emitted once, from `begin` (the split of its first turn when
+// `least` is 0): the other turns are copies of it, with every place they go to moved along.
+func end_repeat(program: &var Program, begin: Int, least: Int, most: Int) -> Result<Void, BuildError> {
+    if least == 0 {
+        let size = program.code.len() - begin - 1
+        if most >= 0 {
+            try copy_turns(&var program, begin + 1, size, most - 1)
+            try end_turns(&var program, begin, size, most)
+        } else {
+            try add(&var program, Op.Jump, begin, 0)
+            program.code[begin].y = program.code.len() as Int32
+        }
+        return
+    }
+    let size = program.code.len() - begin
+    try copy_bodies(&var program, begin, size, least - 1)
+    if most >= 0 {
+        let turns = most - least
+        let from = program.code.len()
+        for _ in 0..turns {
+            let split = program.code.len()
+            try add(&var program, Op.Split, split + 1, 0)
+            try copy_bodies(&var program, begin, size, 1)
+        }
+        try end_turns(&var program, from, size, turns)
+    } else {
+        // The last of the copies goes round again.
+        let split = program.code.len()
+        try add(&var program, Op.Split, begin + (least - 1) * size, split + 1)
+    }
+}
+
+// Copies the `size` instructions at `from` `times` times after the end, each turn a split
+// first (`turns`) or the body alone.
+func copy_turns(program: &var Program, from: Int, size: Int, times: Int) -> Result<Void, BuildError> {
+    for _ in 0..times {
+        let split = program.code.len()
+        try add(&var program, Op.Split, split + 1, 0)
+        try copy_bodies(&var program, from, size, 1)
+    }
+}
+
+// Sends the split in front of each of `turns` turns, `size` instructions long, from `from`, to the end.
+func end_turns(program: &var Program, from: Int, size: Int, turns: Int) -> Result<Void, BuildError> {
+    let end = program.code.len() as Int32
+    for turn in 0..turns { program.code[from + turn * (size + 1)].y = end }
+}
+
+// Copies the `size` instructions at `from` `times` times after the end of the program. A copy
+// goes where the part itself goes, moved by how far it lies from it.
+func copy_bodies(program: &var Program, from: Int, size: Int, times: Int) -> Result<Void, BuildError> {
+    if times <= 0 || size == 0 { return }
+    if size.saturating_multiply(times).saturating_add(program.code.len()) > MAX_INSTRUCTIONS { return BuildError.TooLarge }
+    try program.code.reserve(size * times) catch { return BuildError.Alloc(e: error) }
+    for _ in 0..times {
+        let delta = program.code.len() - from
+        for k in 0..size {
+            var instruction = program.code[from + k]
+            match instruction.op {
+                case Split -> {
+                    instruction.x = (instruction.x as Int + delta) as Int32
+                    instruction.y = (instruction.y as Int + delta) as Int32
+                },
+                case Jump -> { instruction.x = (instruction.x as Int + delta) as Int32 },
+                case Accept -> {},
+                case _ -> { instruction.y = (instruction.y as Int + delta) as Int32 }
+            }
+            try program.code.push(instruction) catch { return BuildError.Alloc(e: error) }
+        }
+    }
+}
+
+// Whether the part `id` is a run of plain characters, groups and nothing else.
+func is_spelled(tree: &Tree, id: Int) -> Bool {
+    match tree.nodes[id] {
+        case Empty -> true,
+        case Character(_) -> true,
+        case Group(child, _) -> is_spelled(&tree, child),
+        case Sequence(first, count) -> {
+            for k in 0..count { if not is_spelled(&tree, tree.children[first + k]) { return false } }
+            true
+        },
+        case _ -> false
+    }
+}
+
+// Whether each of the alternatives is a word.
+func all_words(tree: &Tree, first: Int, count: Int) -> Bool {
+    for k in 0..count { if not is_spelled(&tree, tree.children[first + k]) { return false } }
+    true
+}
+
+// Adds the characters of the word `id`, in order, to `word`.
+func spell(tree: &Tree, id: Int, fold: Bool, word: &var Vector<Int>) -> Result<Void, AllocError> {
+    match tree.nodes[id] {
+        case Character(code) -> { try word.push(folded(code, fold)) },
+        case Group(child, _) -> { try spell(&tree, child, fold, &var word) },
+        case Sequence(first, count) -> {
+            for k in 0..count { try spell(&tree, tree.children[first + k], fold, &var word) }
+        },
+        case _ -> {}
+    }
+    return
+}
+
+// A letter of a word, and what leads to the next and the other letters at its place.
+struct Branch {
+    class: Int
+    child: Int
+    sibling: Int
+    terminal: Bool
+}
+
+// Alternatives that are all words, as a tree of their letters: words that begin alike share
+// their instructions, so a thousand of them have a few dozen in play at a time.
+func emit_words(tree: &Tree, plan: &Plan, first: Int, count: Int, program: &var Program) -> Result<Void, BuildError> {
+    var trie = Vector<Branch>()
+    try trie.push(Branch(class: -1, child: -1, sibling: -1, terminal: false)) catch { return BuildError.Alloc(e: error) }
+    var word = Vector<Int>()
+    for k in 0..count {
+        word.clear()
+        try spell(&tree, tree.children[first + k], plan.fold, &var word) catch { return BuildError.Alloc(e: error) }
+        if plan.reversed { word.reverse() }
+        var at = 0
+        for j in 0..word.len() {
+            let class = program.class_of(word[j])
+            var child = trie[at].child
+            while child >= 0 && trie[child].class != class { child = trie[child].sibling }
+            if child < 0 {
+                child = trie.len()
+                try trie.push(Branch(class: class, child: -1, sibling: trie[at].child, terminal: false)) catch {
+                    return BuildError.Alloc(e: error)
+                }
+                trie[at].child = child
+            }
+            at = child
+        }
+        trie[at].terminal = true
+    }
+    // Each block is a word's place in the tree: where it may end, then a chain that picks the
+    // letter that comes next. A letter that ends its word and begins no other goes straight on.
+    var waiting = Vector<(Int, Int)>()
+    var ends_x = Vector<Int>()
+    var ends_y = Vector<Int>()
+    try waiting.push((0, -1)) catch { return BuildError.Alloc(e: error) }
+    while let (at, from) = waiting.pop() {
+        if from >= 0 { program.code[from].y = program.code.len() as Int32 }
+        if trie[at].terminal {
+            try ends_x.push(program.code.len()) catch { return BuildError.Alloc(e: error) }
+            if trie[at].child >= 0 {
+                try add_split_next(&var program)
+            } else {
+                try add(&var program, Op.Jump, 0, 0)
+            }
+        }
+        var child = trie[at].child
+        while child >= 0 {
+            let sibling = trie[child].sibling
+            let here = program.code.len()
+            if sibling >= 0 { try add(&var program, Op.Split, here + 1, here + 2) }
+            let letter = program.code.len()
+            try add(&var program, Op.Read, trie[child].class, 0)
+            if trie[child].child < 0 {
+                try ends_y.push(letter) catch { return BuildError.Alloc(e: error) }
+            } else {
+                try waiting.push((child, letter)) catch { return BuildError.Alloc(e: error) }
+            }
+            child = sibling
+        }
+    }
+    let end = program.code.len() as Int32
+    for place in ends_x { program.code[place].x = end }
+    for place in ends_y { program.code[place].y = end }
+}

@@ -1,0 +1,166 @@
+// Where a search begins and ends: `find` from a place inside the text, where `^` and `\<` see what
+// stands before it, the empty match, the end of the text, a match between characters, the lines of
+// a NUL, patterns from bytes, and no pattern at all.
+import regex.{Match, Regex, SearchError, Syntax, Whole}
+import std.data.{Data}
+import support.harness.*
+
+// `pattern` in `syntax` finds `want` in `text` from byte `from`, `None` for no match.
+func finds(id: String, regex: &Regex, text: &Data, from: Int, want: Match?) -> Int {
+    let got = try! regex.find(&text[..], from: from)
+    if got == want { return 0 }
+    let shown = if let m = got { "({m.start},{m.end})" } else { "no" }
+    print("FAIL {id}: from {from}, got {shown}")
+    1
+}
+
+func ere(pattern: String) -> Regex {
+    try! Regex(pattern, Syntax.Extended)
+}
+
+func span(start: Int, end: Int) -> Match? {
+    Match(start: start, end: end)
+}
+
+func main() {
+    var failed = 0
+
+    // From a place: the match begins there or later.
+    let a_run = data_of("baaab")
+    failed += finds("P1a", &ere("a+"), &a_run, 0, span(1, 4))
+    failed += finds("P1b", &ere("a+"), &a_run, 1, span(1, 4))
+    failed += finds("P1c", &ere("a+"), &a_run, 2, span(2, 4))
+    failed += finds("P1d", &ere("a+"), &a_run, 4, None)
+    failed += finds("P1e", &ere("b"), &a_run, 1, span(4, 5))
+
+    // `^` and `\<` see what stands before the place, not the place as the start of a text.
+    let ba = data_of("ba")
+    failed += finds("P2a", &ere("^a"), &ba, 1, None)
+    failed += finds("P2b", &ere("\\<a"), &ba, 1, None)
+    failed += finds("P2c", &ere("\\Ba"), &ba, 1, span(1, 2))
+    failed += finds("P2d", &ere("\\ba"), &ba, 1, None)
+    let spaced = data_of("b a")
+    failed += finds("P2e", &ere("\\<a"), &spaced, 2, span(2, 3))
+    failed += finds("P2f", &ere("\\<a"), &spaced, 1, span(2, 3))
+    let two_lines = data_of("b\na")
+    let by_line = try! Regex("^a", Syntax.Extended, lines: true)
+    failed += finds("P2g", &by_line, &two_lines, 2, span(2, 3))
+    failed += finds("P2h", &by_line, &two_lines, 1, span(2, 3))
+    failed += finds("P2i", &by_line, &data_of("ba"), 1, None)
+    failed += finds("P2j", &ere("^a"), &two_lines, 2, None)
+    // `$` and `\>` see what stands after the match, past the end of a search that is not shortened.
+    failed += finds("P2k", &ere("b$"), &data_of("bb"), 0, span(1, 2))
+    failed += finds("P2l", &ere("a\\>"), &data_of("ab a"), 0, span(3, 4))
+
+    // With `ignore_case` a range holds its letters in the other case, up to both of its ends and
+    // no further, whether it is written in capitals or in small letters.
+    let capitals = try! Regex("[B-C]", Syntax.Extended, ignore_case: true)
+    let small = try! Regex("[b-c]", Syntax.Extended, ignore_case: true)
+    let letters = data_of("abcdABCD")
+    let ends = [(0, 1), (2, 2), (3, 5), (6, 6)]
+    for k in 0..ends.len() {
+        let (from, at) = ends[k]
+        failed += finds("P8a{k}", &capitals, &letters, from, span(at, at + 1))
+        failed += finds("P8b{k}", &small, &letters, from, span(at, at + 1))
+    }
+    failed += finds("P8c", &capitals, &letters, 7, None)
+    failed += finds("P8d", &small, &letters, 7, None)
+    // One letter of each case: what lies between them is not in the set.
+    let mixed = try! Regex("[Bc]", Syntax.Extended, ignore_case: true)
+    failed += finds("P8e", &mixed, &data_of("aAdD"), 0, None)
+    failed += finds("P8f", &mixed, &data_of("aAdDbB"), 0, span(4, 5))
+
+    // An empty match is a match, at the place asked from.
+    let abc = data_of("abc")
+    failed += finds("P3a", &ere("x*"), &abc, 0, span(0, 0))
+    failed += finds("P3b", &ere("x*"), &abc, 1, span(1, 1))
+    failed += finds("P3c", &ere("x*"), &abc, 3, span(3, 3))
+    failed += finds("P3d", &ere("x*"), &data_of(""), 0, span(0, 0))
+    failed += finds("P3e", &ere(""), &abc, 2, span(2, 2))
+    failed += finds("P3f", &ere("c|"), &abc, 0, span(0, 0))
+    failed += finds("P3g", &ere("c*"), &abc, 2, span(2, 3))
+    failed += finds("P3h", &ere("^"), &abc, 0, span(0, 0))
+    failed += finds("P3i", &ere("^"), &abc, 1, None)
+
+    // The end of the text.
+    failed += finds("P4a", &ere("$"), &abc, 0, span(3, 3))
+    failed += finds("P4b", &ere("$"), &abc, 3, span(3, 3))
+    failed += finds("P4c", &ere("c"), &abc, 3, None)
+    failed += finds("P4d", &ere("c$"), &abc, 0, span(2, 3))
+    failed += finds("P4e", &ere("."), &abc, 3, None)
+
+    // A match lies between characters: an empty one at each, and `.` takes a whole character.
+    let accent = data_of("éa")
+    failed += finds("P5a", &ere("x*"), &accent, 0, span(0, 0))
+    failed += finds("P5b", &ere("x*"), &accent, 2, span(2, 2))
+    failed += finds("P5c", &ere("."), &accent, 0, span(0, 2))
+    failed += finds("P5d", &ere("."), &accent, 2, span(2, 3))
+    failed += finds("P5e", &ere("é"), &accent, 0, span(0, 2))
+    failed += finds("P5f", &ere("[^a]"), &accent, 0, span(0, 2))
+    failed += finds("P5g", &ere("^.$"), &data_of("😀"), 0, span(0, 4))
+    failed += finds("P5h", &ere("^.$"), &data_of("€"), 0, span(0, 3))
+    // A stray byte is a character of its own.
+    let stray = bytes_of(&[0x61, 0xFF, 0x62])
+    failed += finds("P5i", &ere("a.b"), &stray, 0, span(0, 3))
+    failed += finds("P5j", &ere("^.\{3\}$"), &stray, 0, span(0, 3))
+    let cut = bytes_of(&[0xC3])
+    failed += finds("P5k", &ere("^.$"), &cut, 0, span(0, 1))
+    failed += finds("P5l", &try! Regex("^..$", Syntax.Extended, bytes: true), &data_of("é"), 0, span(0, 2))
+    // A place inside a character reads the rest of its bytes as strays, as the front of a text does.
+    failed += finds("P5m", &ere("."), &data_of("é"), 1, span(1, 2))
+    failed += finds("P5n", &ere("^."), &data_of("é"), 1, None)
+
+    // The longest of the matches that begin first.
+    failed += finds("P6a", &ere("a|ab|abc"), &data_of("xabcd"), 0, span(1, 4))
+    failed += finds("P6b", &ere("b*|abc"), &data_of("abc"), 0, span(0, 3))
+    failed += finds("P6c", &ere("(a|ab)(c|bcd)"), &data_of("abcd"), 0, span(0, 4))
+
+    // `lines` with a NUL for the end of a line, as `grep -z` has it.
+    let nul_lines = bytes_of(&[0x62, 0x00, 0x61, 0x0A, 0x61, 0x00])
+    let by_nul = try! Regex("^a$", Syntax.Extended, lines: true, line_ending: 0x00)
+    failed += finds("P7a", &by_nul, &nul_lines, 0, None)
+    let nul_exact = bytes_of(&[0x62, 0x00, 0x61, 0x00, 0x63])
+    failed += finds("P7b", &by_nul, &nul_exact, 0, span(2, 3))
+    failed += finds("P7c", &try! Regex("b.a", Syntax.Extended, lines: true, line_ending: 0x00), &nul_exact, 0, None)
+    failed += finds("P7d", &try! Regex("b.a", Syntax.Extended, lines: true), &nul_exact, 0, span(0, 3))
+    failed += finds("P7e", &try! Regex("b[^x]a", Syntax.Extended, lines: true, line_ending: 0x00), &nul_exact, 0, None)
+    failed += finds("P7f", &try! Regex("a", Syntax.Extended, lines: true, whole: Whole.Line, line_ending: 0x00), &nul_exact, 0, span(2, 3))
+    // A newline is a character like another where the line ends at a NUL, and the NUL one where it does not.
+    failed += finds("P7g", &try! Regex("a.a", Syntax.Extended, lines: true, line_ending: 0x00), &nul_lines, 0, span(2, 5))
+    // Without `lines` the byte means nothing.
+    failed += finds("P7h", &try! Regex("b.a", Syntax.Extended, line_ending: 0x00), &nul_exact, 0, span(0, 3))
+
+    // A pattern of bytes that are not text.
+    let raw = bytes_of(&[0x61, 0x2E, 0xFF])
+    let from_bytes = try! Regex(&raw[..], Syntax.Extended, bytes: true)
+    failed += finds("P8a", &from_bytes, &bytes_of(&[0x78, 0x61, 0x62, 0xFF, 0x79]), 0, span(1, 4))
+    let text_bytes = data_of("a.c")
+    let plain = try! Regex(&text_bytes[..], Syntax.Literal)
+    failed += finds("P8b", &plain, &data_of("xa.cx"), 0, span(1, 4))
+    failed += finds("P8c", &plain, &data_of("xabcx"), 0, None)
+
+    // No pattern at all matches nowhere, whatever the text.
+    let none: Vector<Data> = []
+    let nothing = try! Regex.any_of(&none[..], Syntax.Extended)
+    let texts: Vector<String> = ["", "a", "abc\ndef\n", "é"]
+    for text in texts {
+        let data = data_of(text)
+        failed += finds("P9-{text.len()}", &nothing, &data, 0, None)
+        if try! nothing.matches(&data[..]) { print("FAIL P9: matches {text}"); failed += 1 }
+    }
+    let none_lines = try! Regex.any_of(&none[..], Syntax.Basic, ignore_case: true, lines: true, whole: Whole.Line)
+    failed += finds("P9x", &none_lines, &data_of("a\n\nb"), 0, None)
+
+    // `any_of` of an empty pattern matches the empty text at the place.
+    let blank: Vector<Data> = [data_of("")]
+    let empty_one = try! Regex.any_of(&blank[..], Syntax.Extended)
+    failed += finds("P10a", &empty_one, &abc, 1, span(1, 1))
+
+    // What a search says when it fails: the text of an error that carries a place.
+    let steps = SearchError.TooManySteps(at: 7)
+    let memory = SearchError.TooMuchMemory(at: 3)
+    if "{steps}" != "the search took too many steps at byte 7" { print("FAIL P11a: {steps}"); failed += 1 }
+    if "{memory}" != "the search needed too much memory at byte 3" { print("FAIL P11b: {memory}"); failed += 1 }
+
+    finish("positions", failed)
+}

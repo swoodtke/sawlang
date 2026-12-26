@@ -1,0 +1,422 @@
+//! Runs a program over a text. The ways the program may be in at a place are a *state*; the
+//! states are made as the text meets them and kept in a table, so most bytes cost one look into it.
+//!
+//! A table holds at most as many bytes as its limit says, except for the one state a run is in.
+//! When the next state would pass the limit the table is emptied and begun again: the work stays
+//! linear in the text, and a table too small for the pattern makes a state for every byte.
+//!
+//! ENTRY POINTS: `Automaton.run`, `Automaton.run_back`.
+
+import regex.characters.{STRAY, decode}
+import regex.condition.{Beside, Condition, left_of, right_of}
+import regex.program.{Program}
+
+/// What a run looks for.
+public(package) enum Mode {
+    /// Whether any match ends: the run stops at the end of the first one.
+    case Any
+    /// The end of the leftmost match, the longest of those that begin there.
+    case Leftmost
+    /// The end of the longest match that begins where the run does.
+    case Anchored
+}
+
+// A transition is a row of the table, times four, and two flags: a match ended before the
+// character, and nothing goes on after it.
+static ENDED: Int32 = 1
+static DEAD: Int32 = 2
+static FLAGS: Int32 = 3
+// A transition nobody has worked out. It has both flags, so the fast loop stops at it.
+static UNKNOWN: Int32 = -1
+// Separates the ways that began at one place from those that began later.
+static MARK: Int32 = -1
+// A header bit: a match ended in the state's past, so no way begins any more.
+static MATCHED: Int32 = 4
+// The most entries of the table of transitions: a transition holds its row in 30 bits.
+static MAX_ROWS: Int = 1 << 29
+// How many places the hash table of states begins with and, when emptied, goes back to.
+static FIRST_SLOTS: Int = 16
+
+/// The states of one run over one program, and the memory it works in.
+///
+/// State `i` is `pool[starts[i]..starts[i + 1]]`: a header with what stood before the place
+/// (and `MATCHED`), then the instructions in play, those of earlier starts first and each
+/// start's apart from the next by a `MARK`.
+public(package) struct Automaton: NoCopy {
+    mode: Mode
+    reversed: Bool
+    stride: Int
+    rows: Vector<Int32>
+    pool: Vector<Int32>
+    starts: Vector<Int32>
+    slots: Vector<Int32>
+    first: [Int32; 4]
+    limit: Int
+    /// How many transitions were worked out.
+    steps: Int
+    /// How many times the table was emptied.
+    flushes: Int
+    /// The most bytes the table held at once.
+    peak: Int
+    here: Vector<Int32>
+    there: Vector<Int32>
+    round: Int32
+    stack: Vector<Int32>
+    walk: Vector<Int32>
+    key: Vector<Int32>
+}
+
+extension Automaton {
+    /// Makes an automaton of `program` whose table holds `limit` bytes at most.
+    public(package) init(program: &Program, mode: Mode, reversed: Bool, limit: Int) -> Result<Automaton, AllocError> {
+        var made = Automaton(mode: mode, reversed: reversed, stride: program.classes + 1, rows: Vector<Int32>(),
+                             pool: Vector<Int32>(), starts: Vector<Int32>(), slots: Vector<Int32>(),
+                             first: [-1; 4], limit: limit, steps: 0, flushes: 0, peak: 0, here: Vector<Int32>(),
+                             there: Vector<Int32>(), round: 0, stack: Vector<Int32>(), walk: Vector<Int32>(),
+                             key: Vector<Int32>())
+        try made.here.reserve(program.code.len())
+        try made.there.reserve(program.code.len())
+        for _ in 0..program.code.len() {
+            try made.here.push(0)
+            try made.there.push(0)
+        }
+        try made.starts.push(0)
+        try made.begin_slots()
+        move made
+    }
+
+    // A hash table of FIRST_SLOTS places with none taken.
+    func begin_slots(&var self) -> Result<Void, AllocError> {
+        var fresh = Vector<Int32>()
+        try fresh.reserve(FIRST_SLOTS)
+        for _ in 0..FIRST_SLOTS { try fresh.push(-1) }
+        self.slots = move fresh
+    }
+
+    /// Returns how many bytes the table holds: its transitions, the content of its states and
+    /// its hash table.
+    public(package) func held(&self) -> Int {
+        (self.rows.len() + self.pool.len() + self.starts.len() + self.slots.len()) * 4
+    }
+
+    /// Returns how many states the table holds.
+    public(package) func states(&self) -> Int {
+        self.starts.len() - 1
+    }
+
+    // Empties the table.
+    func flush(&var self) -> Result<Void, AllocError> {
+        self.flushes += 1
+        self.rows.clear()
+        self.pool.clear()
+        self.starts.clear()
+        try self.starts.push(0)
+        self.first = [-1; 4]
+        try self.begin_slots()
+    }
+
+    // A round number that no instruction of `here` or `there` has.
+    func next_round(&var self) {
+        if self.round == Int32.max - 1 {
+            for k in 0..self.here.len() {
+                self.here[k] = 0
+                self.there[k] = 0
+            }
+            self.round = 0
+        }
+        self.round += 1
+    }
+
+    func hash(&self) -> Int {
+        var hash: UInt32 = 2_166_136_261
+        for k in 0..self.key.len() { hash = (hash ^ UInt32.from(truncating: self.key[k])) &* 16_777_619 }
+        (hash ^ (hash >> 15)) as Int
+    }
+
+    // The row of the state whose content is `key`, made when it is new. A table that the new
+    // state would take past its limit is emptied first, and `flushes` says so.
+    func intern(&var self) -> Result<Int, AllocError> {
+        let mask = self.slots.len() - 1
+        var slot = self.hash() & mask
+        while self.slots[slot] >= 0 {
+            let state = self.slots[slot] as Int
+            let from = self.starts[state] as Int
+            let length = self.starts[state + 1] as Int - from
+            if length == self.key.len() {
+                var same = true
+                for k in 0..length { if self.pool[from + k] != self.key[k] { same = false; break } }
+                if same { return state * self.stride }
+            }
+            slot = (slot + 1) & mask
+        }
+        let state = self.starts.len() - 1
+        let slots_then = if (state + 1) * 2 > self.slots.len() { self.slots.len() * 2 } else { self.slots.len() }
+        let after = (self.rows.len() + self.stride + self.pool.len() + self.key.len() + self.starts.len() + 1 + slots_then) * 4
+        if state > 0 && (after > self.limit || self.rows.len() + self.stride > MAX_ROWS) {
+            try self.flush()
+            return try self.intern()
+        }
+        try self.rows.reserve(self.stride)
+        try self.pool.reserve(self.key.len())
+        try self.starts.reserve(1)
+        for k in 0..self.key.len() { try self.pool.push(self.key[k]) }
+        try self.starts.push(self.pool.len() as Int32)
+        for _ in 0..self.stride { try self.rows.push(UNKNOWN) }
+        self.slots[slot] = state as Int32
+        if (state + 1) * 2 > self.slots.len() { try self.rehash() }
+        self.peak = self.peak.max(self.held())
+        state * self.stride
+    }
+
+    // Doubles the hash table.
+    func rehash(&var self) -> Result<Void, AllocError> {
+        let size = self.slots.len() * 2
+        var fresh = Vector<Int32>()
+        try fresh.reserve(size)
+        for _ in 0..size { try fresh.push(-1) }
+        for state in 0..self.starts.len() - 1 {
+            var hash: UInt32 = 2_166_136_261
+            for k in self.starts[state] as Int..self.starts[state + 1] as Int {
+                hash = (hash ^ UInt32.from(truncating: self.pool[k])) &* 16_777_619
+            }
+            var slot = ((hash ^ (hash >> 15)) as Int) & (size - 1)
+            while fresh[slot] >= 0 { slot = (slot + 1) & (size - 1) }
+            fresh[slot] = state as Int32
+        }
+        self.slots = move fresh
+    }
+
+    // Adds to `key` the instructions that stand at `at` and are not a way to go on: those that read, test or accept.
+    func follow(&var self, program: &Program, at: Int32) -> Result<Void, AllocError> {
+        try self.walk.push(at)
+        while let pc = self.walk.pop() {
+            if self.there[pc as Int] == self.round { continue }
+            self.there[pc as Int] = self.round
+            let instruction = program.code[pc as Int]
+            match instruction.op {
+                case Jump -> { try self.walk.push(instruction.x) },
+                case Split -> {
+                    try self.walk.push(instruction.y)
+                    try self.walk.push(instruction.x)
+                },
+                case _ -> { try self.key.push(pc) }
+            }
+        }
+    }
+
+    // Puts what was added to `key` from `from` on in order, so that one set of instructions has one state.
+    func order(&var self, from: Int) {
+        let count = self.key.len() - from
+        if count > 16 {
+            self.key[from..].sort()
+            return
+        }
+        for k in from + 1..self.key.len() {
+            let value = self.key[k]
+            var j = k
+            while j > from && self.key[j - 1] > value {
+                self.key[j] = self.key[j - 1]
+                j -= 1
+            }
+            self.key[j] = value
+        }
+    }
+
+    // The row of the state a run begins in, with `before` at the left of its first place.
+    func start(&var self, program: &Program, before: Beside) -> Result<Int, AllocError> {
+        let index = if program.assertions { before as UInt8 as Int } else { 0 }
+        if self.first[index] < 0 {
+            self.next_round()
+            self.key.clear()
+            try self.key.push(index as Int32)
+            try self.follow(&program, 0)
+            self.order(1)
+            let row = try self.intern()
+            self.first[index] = row as Int32
+        }
+        self.first[index] as Int
+    }
+
+    // Works out where the state at `row` goes over a character of `class` (the one after the last
+    // is the end of the text), and keeps it unless the table was emptied on the way.
+    func step(&var self, program: &Program, row: Int, class: Int) -> Result<Int32, AllocError> {
+        self.steps += 1
+        let state = row / self.stride
+        var at = self.starts[state] as Int
+        let end = self.starts[state + 1] as Int
+        let header = self.pool[at]
+        at += 1
+        let before = Beside.from(raw: (header & 3) as UInt8)!
+        let after = program.beside[class]
+        var matched = (header & MATCHED) != 0
+        var ended = false
+        self.next_round()
+        self.key.clear()
+        try self.key.push(0)
+        // The starts one after another, earliest first: a way that an earlier start has already
+        // met is not met again, and once a match ends the later starts are dropped.
+        while at < end && not ended {
+            let group = self.key.len()
+            while at < end && self.pool[at] != MARK {
+                try self.stack.push(self.pool[at])
+                at += 1
+            }
+            at += 1
+            while let pc = self.stack.pop() {
+                if self.here[pc as Int] == self.round { continue }
+                self.here[pc as Int] = self.round
+                let instruction = program.code[pc as Int]
+                match instruction.op {
+                    case Read -> { if instruction.x as Int == class { try self.follow(&program, instruction.y) } },
+                    case ReadSet -> {
+                        if class < program.classes && program.members[instruction.x as Int * program.classes + class] {
+                            try self.follow(&program, instruction.y)
+                        }
+                    },
+                    case Split -> {
+                        try self.stack.push(instruction.y)
+                        try self.stack.push(instruction.x)
+                    },
+                    case Jump -> { try self.stack.push(instruction.x) },
+                    case Test -> {
+                        let condition = Condition.from(raw: instruction.x as UInt8)!
+                        let holds = if self.reversed { condition.holds(after, before) } else { condition.holds(before, after) }
+                        if holds { try self.stack.push(instruction.y) }
+                    },
+                    case Accept -> { ended = true }
+                }
+            }
+            if ended { matched = true }
+            if self.key.len() > group && self.mode != Mode.Any {
+                self.order(group)
+                try self.key.push(MARK)
+            }
+        }
+        let flag = if ended { ENDED } else { 0 }
+        // Nothing goes on after the end of the text.
+        if class >= program.classes { return self.keep(row, class, flag | DEAD) }
+        if self.mode == Mode.Any {
+            if ended { return self.keep(row, class, flag | DEAD) }
+            try self.follow(&program, 0)
+            self.order(1)
+        } else {
+            // A new start, after the others, while nothing has matched.
+            if self.mode == Mode.Leftmost && not matched {
+                let group = self.key.len()
+                try self.follow(&program, 0)
+                self.order(group)
+            }
+            if self.key.len() > 1 && self.key[self.key.len() - 1] == MARK { let _ = self.key.pop() }
+        }
+        if self.key.len() == 1 { return self.keep(row, class, flag | DEAD) }
+        let seen = if program.assertions { program.beside[class] as UInt8 as Int32 } else { 0 }
+        self.key[0] = seen | (if matched && self.mode == Mode.Leftmost { MATCHED } else { 0 })
+        let flushes = self.flushes
+        let next = try self.intern() as Int32
+        if flushes != self.flushes { return flag | next << 2 }
+        self.keep(row, class, flag | next << 2)
+    }
+
+    func keep(&var self, row: Int, class: Int, value: Int32) -> Int32 {
+        self.rows[row + class] = value
+        value
+    }
+}
+
+/// The character that ends at `at`, read back no further than `lower`, and how many bytes it has.
+/// A character that begins at only one place, so this agrees with `decode` read from the front.
+public(package) func decode_back(text: &[UInt8], lower: Int, at: Int) -> (Int, Int) {
+    let last = text[at - 1] as Int
+    if last < 0x80 { return (last, 1) }
+    var length = 2
+    while length <= 4 && at - length >= lower {
+        if (text[at - length] & 0xC0) != 0x80 {
+            let (code, width) = decode(&text, at - length)
+            return if width == length { (code, width) } else { (STRAY + last, 1) }
+        }
+        length += 1
+    }
+    (STRAY + last, 1)
+}
+
+extension Automaton {
+    /// Runs forwards from `from` to the end of `text`, which must lie between characters. Returns
+    /// where the match this run looks for ends, or -1.
+    public(package) func run(&var self, program: &Program, text: &[UInt8], from: Int) unsafe -> Result<Int, AllocError> {
+        let end = text.len()
+        var row = try self.start(&program, left_of(&text, from, program.line_end))
+        var last = -1
+        var at = from
+        let stop = self.mode == Mode.Any
+        let quick = (&program.quick[0]) as UnsafeConstPointer<Int32>
+        if at < end {
+            let bytes = (&text[0]) as UnsafeConstPointer<UInt8>
+            while at < end {
+                // The table moves when it grows, which only the slow part does.
+                let rows = (&self.rows[0]) as UnsafeConstPointer<Int32>
+                var class: Int32 = 0
+                var move_to: Int32 = 0
+                while at < end {
+                    class = quick[bytes[at] as Int]
+                    if class < 0 { break }
+                    // A row is under MAX_ROWS and a class is under the columns, so the sum cannot wrap.
+                    move_to = rows[row &+ (class as Int)]
+                    if (move_to & FLAGS) != 0 { break }
+                    row = (move_to >> 2) as Int
+                    at += 1
+                }
+                if at >= end { break }
+                var width = 1
+                if class < 0 {
+                    let (code, size) = decode(&text, at)
+                    class = program.class_of(code) as Int32
+                    width = size
+                    move_to = self.rows[row + class as Int]
+                }
+                if move_to == UNKNOWN { move_to = try self.step(&program, row, class as Int) }
+                if (move_to & ENDED) != 0 {
+                    last = at
+                    if stop { return last }
+                }
+                if (move_to & DEAD) != 0 { return last }
+                row = (move_to >> 2) as Int
+                at += width
+            }
+        }
+        // What stands at the right of the end.
+        var move_to = self.rows[row + program.classes]
+        if move_to == UNKNOWN { move_to = try self.step(&program, row, program.classes) }
+        if (move_to & ENDED) != 0 { last = end }
+        last
+    }
+
+    /// Runs backwards from `end` to `from`, with the program that reads backwards. Returns where
+    /// the longest match that ends at `end` and begins at `from` or later begins, or -1.
+    public(package) func run_back(&var self, program: &Program, text: &[UInt8], from: Int, end: Int) -> Result<Int, AllocError> {
+        var row = try self.start(&program, right_of(&text, end, program.line_end))
+        var last = -1
+        var at = end
+        while {
+            var class = program.classes
+            var width = 0
+            // What stands before `from` is not read by a match, but a test of a place sees it.
+            if at > 0 {
+                let quick = program.quick[text[at - 1] as Int]
+                width = 1
+                if quick >= 0 {
+                    class = quick as Int
+                } else {
+                    let (code, size) = decode_back(&text, if at > from { from } else { 0 }, at)
+                    class = program.class_of(code)
+                    width = size
+                }
+            }
+            var move_to = self.rows[row + class]
+            if move_to == UNKNOWN { move_to = try self.step(&program, row, class) }
+            if (move_to & ENDED) != 0 { last = at }
+            if (move_to & DEAD) != 0 || at <= from || width == 0 { return last }
+            row = (move_to >> 2) as Int
+            at -= width
+        }
+    }
+}

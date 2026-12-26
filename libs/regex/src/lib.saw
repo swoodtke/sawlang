@@ -1,0 +1,332 @@
+//! Regular expressions in POSIX's basic and extended notations.
+//!
+//! A search finds the leftmost match, and of the matches that begin there the longest, as
+//! POSIX asks, in time that grows with the text and never with how the pattern is written.
+//! This release searches (`matches`, `find`) and does not yet report groups, replace text or
+//! match a back-reference.
+//!
+//! ```saw-fragment
+//! import regex.{Regex, Syntax}
+//! import std.data.{Data}
+//!
+//! let regex = try Regex("[0-9]+ passed", Syntax.Extended)
+//! let text = try! "run: 41 passed, 2 failed".to_data()
+//! if let found = try regex.find(&text[..]) {
+//!     print("{found.start} to {found.end}")
+//! }
+//! // prints: 5 to 14
+//! ```
+//!
+//! A pattern that is wrong is refused with a `RegexError` that names the place:
+//! `a(b|c` in the extended notation gives `a group is not closed at byte 1`.
+//! Which constructs are read, and how the ones POSIX leaves undefined are
+//! read, is in the README.
+
+public import regex.engine.{Match}
+public import regex.error.{Feature, RegexError, RegexErrorKind, SearchError}
+public import regex.limits.{DEFAULT_MEMORY}
+public import regex.options.{Whole}
+public import regex.syntax.{Syntax}
+import regex.engine.{Engine}
+import regex.options.{Options}
+import regex.program.{Program, compile}
+import regex.reader.{read_patterns}
+import regex.tree.{Tree}
+import std.data.{Data}
+import std.mutex.{Mutex}
+
+/// What the searches of a `Regex` did, for tests and for a person tuning a pattern.
+///
+/// The counts are of every search so far on every copy of the `Regex`, and a search that is still
+/// running is not in them.
+public struct Statistics {
+    /// How many instructions the program that reads forwards has.
+    instructions: Int
+    /// How many classes of characters the program tells apart. A table of states has a column
+    /// for each, and one for the end of the text.
+    classes: Int
+    /// How many working memories were made: the most searches that ran at once.
+    memories: Int
+    /// How many transitions were worked out: what one state does over one class of character.
+    steps: Int
+    /// How many times a table of states was full and emptied.
+    flushes: Int
+    /// The most bytes one table of states held at once.
+    peak_table_bytes: Int
+}
+
+// The working memories not in use, and what the ones that were used did.
+struct Pool: NoCopy {
+    idle: Vector<Engine>
+    memories: Int
+    steps: Int
+    flushes: Int
+    peak: Int
+}
+
+struct Inside: NoCopy {
+    tree: Tree
+    forward: Program
+    backward: Program
+    memory_limit: Int
+    pool: Mutex<Pool>
+}
+
+/// A pattern that has been read and found well formed, ready to search.
+///
+/// A copy is cheap: copies share what was read. Threads and tasks may search with one `Regex`
+/// at the same time; each search takes working memory of its own from a pool.
+@synthesize
+public struct Regex: Copy {
+    private inside: Arc<Inside>
+}
+
+extension Regex {
+    /// Reads `pattern` in `syntax`.
+    ///
+    /// `ignore_case` makes the letters of ASCII match in either case, in the text and in sets.
+    /// `lines` makes `line_ending`, a newline unless told otherwise (a NUL for `grep -z`), end a
+    /// line: `.` and a negated set do not match it, and `^` and `$` stand beside it. Without
+    /// `lines` that byte means nothing, and a pattern may match it in either case.
+    /// `whole` asks that no word character (`Whole.Word`), or no character of the line
+    /// (`Whole.Line`), stands on either side of a match.
+    ///
+    /// `bytes` makes every byte of the pattern and of the text a character; otherwise both are
+    /// UTF-8, and a byte that belongs to no character stands for itself. `memory_limit` is how
+    /// many bytes a table of states may hold, for each run a search makes. A full table is
+    /// emptied and begun again, which costs time and never an answer. A table keeps the one
+    /// state a run is in, so a limit below the size of one state is passed by that one.
+    ///
+    /// Returns a `RegexError` naming the byte at fault when the pattern is wrong, `TooLarge` when
+    /// the program would be too large, or the allocator's refusal. Panics when `line_ending` is
+    /// not a byte of ASCII.
+    ///
+    /// ```saw-fragment
+    /// import regex.{Regex, RegexErrorKind, Syntax}
+    ///
+    /// match Regex("a(b|c", Syntax.Extended) {
+    ///     case Ok(_) -> print("read"),
+    ///     case Err(e) -> print("{e}")
+    /// }
+    /// // prints: a group is not closed at byte 1
+    /// ```
+    public init(pattern: String, syntax: Syntax, ignore_case: Bool = false, lines: Bool = false,
+                line_ending: UInt8 = 0x0A, whole: Whole = Whole.Anything, bytes: Bool = false,
+                memory_limit: Int = DEFAULT_MEMORY) -> Result<Regex, RegexError> {
+        let data = try pattern.to_data() catch {
+            return RegexError(kind: RegexErrorKind.Alloc(e: error), pattern: 0, offset: 0)
+        }
+        try Regex.any_of(&[data][..], syntax, ignore_case: ignore_case, lines: lines,
+                         line_ending: line_ending, whole: whole, bytes: bytes, memory_limit: memory_limit)
+    }
+
+    /// Reads `pattern`, bytes that need not be text, in `syntax`; the options are those of the
+    /// `init` from a `String`.
+    ///
+    /// ```saw-fragment
+    /// import regex.{Regex, Syntax}
+    /// import std.data.{Data}
+    ///
+    /// let bytes = try! "a.c".to_data()
+    /// let regex = try Regex(&bytes[..], Syntax.Basic)
+    /// print(try regex.matches(&(try! "xabcx".to_data())[..]))
+    /// // prints: true
+    /// ```
+    public init(pattern: &[UInt8], syntax: Syntax, ignore_case: Bool = false, lines: Bool = false,
+                line_ending: UInt8 = 0x0A, whole: Whole = Whole.Anything, bytes: Bool = false,
+                memory_limit: Int = DEFAULT_MEMORY) -> Result<Regex, RegexError> {
+        var data = Data()
+        for k in 0..pattern.len() {
+            try data.push(pattern[k]) catch {
+                return RegexError(kind: RegexErrorKind.Alloc(e: error), pattern: 0, offset: 0)
+            }
+        }
+        try Regex.any_of(&[data][..], syntax, ignore_case: ignore_case, lines: lines,
+                         line_ending: line_ending, whole: whole, bytes: bytes, memory_limit: memory_limit)
+    }
+
+    /// Reads every one of `patterns` in `syntax` into one that matches where any of them does.
+    ///
+    /// The groups of the patterns are numbered on, one pattern after another, and a
+    /// `RegexError` says which pattern is wrong, counting from 0. No pattern at all is one that
+    /// matches nowhere. Each pattern has up to 65,536 bytes; together they are bounded by the size
+    /// of the program, which patterns that share their beginnings keep small. Panics when
+    /// `line_ending` is not a byte of ASCII.
+    ///
+    /// ```saw-fragment
+    /// import regex.{Regex, Syntax, Whole}
+    /// import std.data.{Data}
+    ///
+    /// let patterns: Vector<Data> = [try! "two".to_data(), try! "fishing|fo+".to_data()]
+    /// let regex = try Regex.any_of(&patterns[..], Syntax.Extended, lines: true, whole: Whole.Word)
+    /// print(try regex.matches(&(try! "blue fish fishing".to_data())[..]))
+    /// // prints: true
+    /// ```
+    public static func any_of(patterns: &[Data], syntax: Syntax, ignore_case: Bool = false,
+                              lines: Bool = false, line_ending: UInt8 = 0x0A, whole: Whole = Whole.Anything,
+                              bytes: Bool = false, memory_limit: Int = DEFAULT_MEMORY) -> Result<Regex, RegexError> {
+        if line_ending >= 0x80 { panic("Regex: line_ending is not a byte of ASCII: {}", line_ending) }
+        let tree = try read_patterns(&patterns, syntax, bytes)
+        let options = Options(ignore_case: ignore_case, lines: lines, line_ending: line_ending, whole: whole,
+                              bytes: bytes)
+        let forward = try compile(&tree, &options, false)
+        let backward = try compile(&tree, &options, true)
+        let pool = Pool(idle: Vector<Engine>(), memories: 0, steps: 0, flushes: 0, peak: 0)
+        let inside = Inside(tree: move tree, forward: move forward, backward: move backward,
+                            memory_limit: memory_limit.max(0), pool: Mutex(value: move pool))
+        let shared = try Arc(value: move inside) catch {
+            return RegexError(kind: RegexErrorKind.Alloc(e: error), pattern: 0, offset: 0)
+        }
+        Regex(inside: shared)
+    }
+
+    /// Returns how many groups the pattern has, counting from the first `(` to the last.
+    public func group_count(&self) -> Int {
+        self.inside.value().tree.groups
+    }
+
+    /// Returns whether the pattern matches anywhere in `text`.
+    ///
+    /// Reads the text once, and stops where the first match ends. Never suspends.
+    ///
+    /// ```saw-fragment
+    /// import regex.{Regex, Syntax}
+    /// import std.data.{Data}
+    ///
+    /// let regex = try Regex("fo+", Syntax.Extended)
+    /// print(try regex.matches(&(try! "red fox".to_data())[..]))
+    /// // prints: true
+    /// ```
+    public func matches(&self, text: &[UInt8]) sync -> Result<Bool, SearchError> {
+        let found = try self.search(&text, 0, false)
+        found.is_some()
+    }
+
+    /// Returns the leftmost match that begins at `from` or later, and of the matches that begin
+    /// there the longest.
+    ///
+    /// `from` is a byte between two characters, no more than the length of `text`; `^` and `\<`
+    /// see what stands before it, as they would in a match from the start. A `from` inside a
+    /// character reads the rest of its bytes as stray bytes. An empty match is a match: step
+    /// over it, as `grep -o` does, before asking again. Never suspends.
+    ///
+    /// Returns a `SearchError` when the allocator refuses memory; the `Regex` is as it was.
+    /// Panics when `from` is not within the text.
+    ///
+    /// ```saw-fragment
+    /// import regex.{Regex, Syntax}
+    /// import std.data.{Data}
+    ///
+    /// let regex = try Regex("a+", Syntax.Extended)
+    /// let text = try! "baaab".to_data()
+    /// if let found = try regex.find(&text[..], from: 0) {
+    ///     print("{found.start} {found.end}")
+    /// }
+    /// // prints: 1 4
+    /// ```
+    public func find(&self, text: &[UInt8], from: Int = 0) sync -> Result<Match?, SearchError> {
+        if from < 0 || from > text.len() {
+            panic("Regex.find: from out of range: {} (len {})", from, text.len())
+        }
+        try self.search(&text, from, true)
+    }
+
+    /// Returns how the pattern was read, as text for tests and for a person debugging a pattern.
+    ///
+    /// Each part has one form: `'a'` is a character (`'U+00E9'` by number, `'\xFF'` for a stray
+    /// byte), `.` is any character, `[a-c]` is a set (`[^a-c]` negated), `^` `$` `\<` `\>` `\b`
+    /// `\B` are the assertions, `()` is nothing, `(seq ...)` is parts one after another,
+    /// `(alt ...)` is alternatives, `(rep 0 inf part)` is a repeat from a least to a most,
+    /// `(group 1 part)` is a numbered group. The form may change when searches are built on it.
+    ///
+    /// ```saw-fragment
+    /// import regex.{Regex, Syntax}
+    ///
+    /// let regex = try! Regex("a(b|c)*", Syntax.Extended)
+    /// print(regex.describe())
+    /// // prints: (seq 'a' (rep 0 inf (group 1 (alt 'b' 'c'))))
+    /// ```
+    ///
+    /// Panics when the allocator refuses memory for the text.
+    public func describe(&self) -> String {
+        var text = StringBuilder()
+        self.inside.value().tree.write(&var text)
+        text.build()
+    }
+
+    /// Returns what the searches so far did, and how large the program is.
+    public func statistics(&self) -> Statistics {
+        var counts = Statistics(instructions: self.inside.value().forward.code.len(),
+                                classes: self.inside.value().forward.classes, memories: 0, steps: 0, flushes: 0,
+                                peak_table_bytes: 0)
+        borrow var pool = self.inside.value().pool.lock() {
+            counts.memories = pool.memories
+            counts.steps = pool.steps
+            counts.flushes = pool.flushes
+            counts.peak_table_bytes = pool.peak
+        }
+        counts
+    }
+
+    // One search: `find` when `leftmost`, else whether there is a match at all, as a match at
+    // `from` that has no end to ask for.
+    func search(&self, text: &[UInt8], from: Int, leftmost: Bool) sync -> Result<Match?, SearchError> {
+        var engine = self.take()
+        var failure: AllocError? = None
+        var result: Match? = None
+        if leftmost {
+            match engine.find(&self.inside.value().forward, &self.inside.value().backward, &text, from) {
+                case Ok(found) -> { result = found },
+                case Err(e) -> { failure = e }
+            }
+        } else {
+            match engine.matches(&self.inside.value().forward, &text, from) {
+                case Ok(true) -> { result = Match(start: from, end: from) },
+                case Ok(false) -> {},
+                case Err(e) -> { failure = e }
+            }
+        }
+        if let e = failure {
+            // The tables may be half made: the memory is dropped, and the next search makes its own.
+            self.give_up(move engine)
+            return SearchError.Alloc(e: e)
+        }
+        self.give_back(move engine)
+        result
+    }
+
+    // A working memory from the pool, or a new one.
+    func take(&self) -> Engine {
+        var taken: Engine? = None
+        borrow var pool = self.inside.value().pool.lock() {
+            taken = pool.idle.pop()
+            if taken.is_none() { pool.memories += 1 }
+        }
+        guard let engine = taken.take() else { return Engine.empty(self.inside.value().memory_limit) }
+        move engine
+    }
+
+    // Returns the memory to the pool, with what its runs did added to the pool's counts. A pool
+    // that cannot grow drops it.
+    func give_back(&self, engine: Engine) {
+        var memory = move engine
+        let counts = memory.take_counts()
+        borrow var pool = self.inside.value().pool.lock() {
+            pool.steps += counts.steps
+            pool.flushes += counts.flushes
+            pool.peak = pool.peak.max(counts.peak)
+            let _ = pool.idle.push(move memory)
+        }
+    }
+
+    // Drops a memory that a refused allocation may have left half made.
+    func give_up(&self, engine: Engine) {
+        var memory = move engine
+        let counts = memory.take_counts()
+        borrow var pool = self.inside.value().pool.lock() {
+            pool.steps += counts.steps
+            pool.flushes += counts.flushes
+            pool.peak = pool.peak.max(counts.peak)
+        }
+    }
+}

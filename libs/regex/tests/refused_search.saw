@@ -1,0 +1,141 @@
+// An allocator that refuses at each step in turn, in a compile and in a search: the compile gives
+// the allocator's error and never a panic, a search gives `SearchError.Alloc` and the `Regex`
+// works afterwards, and the step at which neither is refused any more gives the answer that an
+// allocator that never refuses gives.
+import regex.{Match, Regex, SearchError, Syntax, Whole}
+import std.data.{Data}
+import support.harness.*
+
+extern "C" {
+    func __saw_rt_alloc_deny_after(allow: Int)
+}
+
+// The most steps tried for one case.
+static MOST_STEPS: Int = 100_000
+
+// What a case asks for.
+struct Ask: NoCopy {
+    patterns: Vector<Data>
+    syntax: Syntax
+    ignore_case: Bool
+    lines: Bool
+    whole: Whole
+    limit: Int
+}
+
+func ask(pattern: String, syntax: Syntax, ignore_case: Bool, lines: Bool, whole: Whole, limit: Int) -> Ask {
+    Ask(patterns: [data_of(pattern)], syntax: syntax, ignore_case: ignore_case, lines: lines, whole: whole, limit: limit)
+}
+
+enum Made { case Read, case Allocation, case Other }
+
+func make(asked: &Ask, allow: Int) unsafe -> Made {
+    __saw_rt_alloc_deny_after(allow)
+    let result = Regex.any_of(&asked.patterns[..], asked.syntax, ignore_case: asked.ignore_case, lines: asked.lines,
+                              whole: asked.whole, memory_limit: asked.limit)
+    __saw_rt_alloc_deny_after(-1)
+    match result {
+        case Ok(_) -> Made.Read,
+        case Err(e) -> {
+            match e.kind {
+                case Alloc(_) -> Made.Allocation,
+                case _ -> Made.Other
+            }
+        }
+    }
+}
+
+// Reading the case is refused at each step, until a step that is not.
+func refuse_compile(id: String, asked: &Ask) -> Int {
+    var steps = 0
+    while steps < MOST_STEPS {
+        match make(&asked, steps) {
+            case Read -> {
+                if steps == 0 { print("FAIL {id}: never refused"); return 1 }
+                return 0
+            },
+            case Allocation -> {},
+            case Other -> { print("FAIL {id}: at step {steps} refused for another reason"); return 1 }
+        }
+        steps += 1
+    }
+    print("FAIL {id}: still refused after {MOST_STEPS} steps")
+    1
+}
+
+func show(found: Match?) -> String {
+    if let m = found { "({m.start},{m.end})" } else { "no" }
+}
+
+// One search of a fresh `Regex` is refused at each step, `find` or `matches` as `by_find` says.
+func refuse_search(id: String, asked: &Ask, text: &Data, by_find: Bool) unsafe -> Int {
+    let reference = try! Regex.any_of(&asked.patterns[..], asked.syntax, ignore_case: asked.ignore_case, lines: asked.lines,
+                                      whole: asked.whole, memory_limit: asked.limit)
+    let want = try! reference.find(&text[..])
+    let want_matches = try! reference.matches(&text[..])
+    var steps = 0
+    var refused = 0
+    while steps < MOST_STEPS {
+        let regex = try! Regex.any_of(&asked.patterns[..], asked.syntax, ignore_case: asked.ignore_case, lines: asked.lines,
+                                      whole: asked.whole, memory_limit: asked.limit)
+        __saw_rt_alloc_deny_after(steps)
+        let found: Result<Match?, SearchError> = if by_find { regex.find(&text[..]) } else {
+            match regex.matches(&text[..]) {
+                case Ok(yes) -> if yes { Match(start: 0, end: 0) } else { None },
+                case Err(e) -> e
+            }
+        }
+        __saw_rt_alloc_deny_after(-1)
+        match found {
+            case Ok(got) -> {
+                if by_find && got != want { print("FAIL {id}: at step {steps}: {show(got)}, want {show(want)}"); return 1 }
+                if not by_find && got.is_some() != want_matches { print("FAIL {id}: at step {steps}: matches {got.is_some()}"); return 1 }
+                if refused == 0 { print("FAIL {id}: never refused"); return 1 }
+                return 0
+            },
+            case Err(_) -> {
+                refused += 1
+                // The `Regex` is as it was: the same search with memory gives the answer.
+                let again = try! regex.find(&text[..])
+                if again != want { print("FAIL {id}: after a refusal at step {steps}: {show(again)}, want {show(want)}"); return 1 }
+                let again_matches = try! regex.matches(&text[..])
+                if again_matches != want_matches { print("FAIL {id}: after a refusal at step {steps}: matches {again_matches}"); return 1 }
+            }
+        }
+        steps += 1
+    }
+    print("FAIL {id}: still refused after {MOST_STEPS} steps")
+    1
+}
+
+func main() {
+    var failed = 0
+    let cases: Vector<Ask> = [
+        ask("a", Syntax.Extended, false, false, Whole.Anything, 8 << 20),
+        ask("(a|b)*abb[ab]+", Syntax.Extended, false, false, Whole.Anything, 8 << 20),
+        ask("^x.*y$", Syntax.Basic, true, true, Whole.Line, 8 << 20),
+        ask("fo+|bar|baz|foo", Syntax.Extended, false, true, Whole.Word, 8 << 20),
+        ask("a\{1,20\}b", Syntax.Extended, false, false, Whole.Anything, 8 << 20),
+        ask("é[[:alpha:]]*\\<x", Syntax.Extended, true, false, Whole.Anything, 8 << 20),
+        ask("(a|b)*abb(a|b)\{5\}", Syntax.Extended, false, false, Whole.Anything, 600),
+        ask("one|two|three|four|five|six|seven", Syntax.Literal, false, false, Whole.Anything, 600)
+    ]
+    let words = ["x", "ab", "xaby", "foo bar", "abababbaabbbab", "fooo baz\nxy", "é xplus", "zzzabbabab"]
+    var number = 0
+    for k in 0..cases.len() {
+        failed += refuse_compile("C{k}", &cases[k])
+        for t in 0..words.len() {
+            let text = data_of(words[t])
+            failed += refuse_search("S{k}.{t}f", &cases[k], &text, true)
+            failed += refuse_search("S{k}.{t}m", &cases[k], &text, false)
+            number += 1
+        }
+    }
+    // A longer text with a table that is full all the time reaches the refusals of emptying it.
+    var long = Data()
+    for k in 0..300 { try! long.push((if k % 3 == 0 { 0x61 } else if k % 7 == 0 { 0x0A } else { 0x62 }) as UInt8) }
+    failed += refuse_search("L1", &cases[6], &long, true)
+    failed += refuse_search("L2", &cases[7], &long, false)
+    print("refused_search: {cases.len()} patterns, {number} texts")
+    finish("refused_search", failed)
+}

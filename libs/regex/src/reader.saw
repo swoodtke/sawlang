@@ -1,0 +1,580 @@
+//! Reads patterns, in the basic, extended or literal notation, into one `Tree`.
+//!
+//! What POSIX leaves undefined is decided here, and a pattern is read the same
+//! way whatever options a search will have. Where a rule of the basic notation
+//! depends on the place (`*`, `^`, `$`), it is the place in the pattern or in
+//! its group, never in the text.
+//!
+//! ENTRY POINTS: `read_patterns`.
+
+import regex.characters.{Class, CodeRange, STRAY, decode}
+import regex.error.{Feature, RegexError, RegexErrorKind}
+import regex.limits.{MAX_GROUP_DEPTH, MAX_PATTERN_BYTES, MAX_REPEAT, MAX_TREE_DEPTH}
+import regex.syntax.{Syntax}
+import regex.tree.{Assertion, CharacterSet, Node, Tree}
+import std.data.{Data}
+
+/// Reads each of `patterns` in `syntax` into one tree whose root is the alternatives of
+/// them, a single pattern's own root when there is one, and a set with no character
+/// when there is none. Groups are numbered on from one pattern to the next, and a
+/// back-reference counts the groups of its own pattern alone.
+///
+/// With `bytes`, every byte of a pattern is a character; without, the bytes are
+/// UTF-8, and a byte that belongs to no character stands for itself.
+public(package) func read_patterns(patterns: &[Data], syntax: Syntax, bytes: Bool) -> Result<Tree, RegexError> {
+    var reader = Reader(tree: Tree.empty(), heights: Vector<Int>(), syntax: syntax, bytes: bytes,
+                        characters: Vector<Int>(), offsets: Vector<Int>(), at: 0, pattern: 0,
+                        first_group: 0, closed: Vector<Bool>())
+    try reader.closed.push(true) catch { return reader.refused(error) }
+    var roots = Vector<Int>()
+    for p in 0..patterns.len() {
+        reader.pattern = p
+        let root = try reader.read_one(&patterns[p][..])
+        try roots.push(root) catch { return reader.refused(error) }
+    }
+    reader.pattern = 0
+    reader.at = 0
+    if patterns.len() == 0 {
+        let nothing = try reader.add_set(Vector<CodeRange>(), false)
+        reader.tree.root = nothing
+    } else {
+        let root = try reader.join(&roots, true)
+        reader.tree.root = root
+    }
+    reader.tree.patterns = patterns.len()
+    (move reader).finish()
+}
+
+// The features that a later unit reads into the tree. A unit that reads one answers `true`.
+func is_read(feature: Feature) -> Bool {
+    match feature {
+        case BackReference -> false,
+        case LazyRepeat -> false
+    }
+}
+
+// What stands at a place of a pattern, apart from a plain character.
+enum Mark {
+    case Plain
+    case Open
+    case Close
+    case Alternate
+    case Star
+    case Plus
+    case Question
+    case Interval
+}
+
+extension Mark {
+    func repeats(&self) -> Bool {
+        match self {
+            case Star -> true,
+            case Plus -> true,
+            case Question -> true,
+            case Interval -> true,
+            case _ -> false
+        }
+    }
+}
+
+// A part read, and whether a repeat may follow it.
+struct Atom {
+    node: Int
+    repeatable: Bool
+}
+
+struct Reader: NoCopy {
+    tree: Tree
+    // How deep the tree is at each node: a leaf is 1.
+    heights: Vector<Int>
+    syntax: Syntax
+    bytes: Bool
+    // The pattern being read, as characters, and the byte where each begins; the last
+    // offset is the pattern's length.
+    characters: Vector<Int>
+    offsets: Vector<Int>
+    at: Int
+    pattern: Int
+    // How many groups the patterns before this one have.
+    first_group: Int
+    // Whether each group, by number, is closed. Group 0 is the whole match.
+    closed: Vector<Bool>
+}
+
+extension Reader {
+    func finish(&var self) consumes -> Tree { move self.tree }
+
+    // The character at `at`, or -1 past the end.
+    func code(&self, at: Int) -> Int {
+        if at < self.characters.len() { self.characters[at] } else { -1 }
+    }
+
+    // A refusal at the character `at`. Before the offsets are all made, a refusal of memory
+    // is at the byte where the offsets stop.
+    func failure(&self, kind: RegexErrorKind, at: Int) -> RegexError {
+        let known = self.offsets.len()
+        let offset = if known == 0 { 0 } else { self.offsets[at.min(known - 1)] }
+        RegexError(kind: kind, pattern: self.pattern, offset: offset)
+    }
+
+    // The allocator's refusal, at the character being read.
+    func refused(&self, e: AllocError) -> RegexError {
+        self.failure(RegexErrorKind.Alloc(e: e), self.at)
+    }
+
+    func read_one(&var self, pattern: &[UInt8]) -> Result<Int, RegexError> {
+        if pattern.len() > MAX_PATTERN_BYTES {
+            return RegexError(kind: RegexErrorKind.TooLarge, pattern: self.pattern, offset: MAX_PATTERN_BYTES)
+        }
+        self.characters.clear()
+        self.offsets.clear()
+        var place = 0
+        while place < pattern.len() {
+            let (code, width) = if self.bytes && pattern[place] >= 0x80 {
+                (STRAY + pattern[place] as Int, 1)
+            } else {
+                decode(&pattern, place)
+            }
+            try self.characters.push(code) catch { return self.refused(error) }
+            try self.offsets.push(place) catch { return self.refused(error) }
+            place += width
+        }
+        try self.offsets.push(place) catch { return self.refused(error) }
+        self.at = 0
+        self.first_group = self.tree.groups
+        if self.syntax == Syntax.Literal {
+            var parts = Vector<Int>()
+            for k in 0..self.characters.len() {
+                let part = try self.leaf(Node.Character(code: self.characters[k]))
+                try parts.push(part) catch { return self.refused(error) }
+            }
+            return try self.join(&parts, false)
+        }
+        try self.alternatives(0)
+    }
+
+    // The place of the next mark, or a plain character, at the current character.
+    func mark(&self, depth: Int) -> (Mark, Int) {
+        let c = self.code(self.at)
+        if self.syntax == Syntax.Basic {
+            if c == 0x2A { return (Mark.Star, 1) }       // *
+            if c != 0x5C { return (Mark.Plain, 0) }      // a backslash
+            return match self.code(self.at + 1) {
+                case 0x28 -> (Mark.Open, 2),              // \(
+                case 0x29 -> (Mark.Close, 2),             // \)
+                case 0x7C -> (Mark.Alternate, 2),         // \|
+                case 0x2B -> (Mark.Plus, 2),              // \+
+                case 0x3F -> (Mark.Question, 2),          // \?
+                case 0x7B -> (Mark.Interval, 2),          // \{
+                case _ -> (Mark.Plain, 0)
+            }
+        }
+        let next = self.code(self.at + 1)
+        match c {
+            case 0x28 -> (Mark.Open, 1),                  // (
+            case 0x29 -> if depth > 0 { (Mark.Close, 1) } else { (Mark.Plain, 0) },
+            case 0x7C -> (Mark.Alternate, 1),             // |
+            case 0x2A -> (Mark.Star, 1),                  // *
+            case 0x2B -> (Mark.Plus, 1),                  // +
+            case 0x3F -> (Mark.Question, 1),              // ?
+            case 0x7B -> {                                    // { begins a count only before a digit or a comma
+                if (next >= 0x30 && next <= 0x39) || next == 0x2C { (Mark.Interval, 1) } else { (Mark.Plain, 0) }
+            },
+            case _ -> (Mark.Plain, 0)
+        }
+    }
+
+    // One or more branches, divided by `|`, up to the end of the pattern or the group's close.
+    func alternatives(&var self, depth: Int) -> Result<Int, RegexError> {
+        var branches = Vector<Int>()
+        while {
+            let branch = try self.sequence(depth)
+            try branches.push(branch) catch { return self.refused(error) }
+            let (mark, width) = self.mark(depth)
+            if mark != Mark.Alternate { break }
+            self.at += width
+        }
+        try self.join(&branches, true)
+    }
+
+    // The parts up to a `|`, a group's close or the end. Reading a group comes back here, so
+    // what this function holds while it does is kept to what the loop needs.
+    func sequence(&var self, depth: Int) -> Result<Int, RegexError> {
+        var parts = Vector<Int>()
+        // In the basic notation a `^` that begins the sequence is an anchor, and a `*` that
+        // begins it, or follows that anchor, is a plain character.
+        var anchored = false
+        while self.at < self.characters.len() {
+            let here = self.at
+            if try self.ends_before(depth, parts.len(), anchored) { break }
+            let atom = if self.opens_group(depth) { try self.group(depth, here) } else { try self.single(parts.is_empty()) }
+            let node = try self.repeated(atom, parts.len(), &var anchored, depth, here)
+            try parts.push(node) catch { return self.refused(error) }
+        }
+        try self.join(&parts, false)
+    }
+
+    // Whether the sequence, which has `count` parts, ends at the current character: at a `|`
+    // or a group's close. A close with no group open is an error, and so is a repeat mark with
+    // nothing before it to repeat.
+    func ends_before(&self, depth: Int, count: Int, anchored: Bool) -> Result<Bool, RegexError> {
+        let here = self.at
+        let (mark, _) = self.mark(depth)
+        if mark == Mark.Alternate { return true }
+        if mark == Mark.Close {
+            if depth > 0 { return true }
+            return self.failure(RegexErrorKind.UnopenedGroup, here)
+        }
+        let star_is_plain = self.syntax == Syntax.Basic && mark == Mark.Star && (count == 0 || (anchored && count == 1))
+        if mark.repeats() && not star_is_plain { return self.failure(RegexErrorKind.NothingToRepeat, here) }
+        false
+    }
+
+    func opens_group(&self, depth: Int) -> Bool {
+        let (mark, _) = self.mark(depth)
+        mark == Mark.Open
+    }
+
+    // The part `atom`, which began at `here` and has `count` parts before it, with the repeat
+    // marks after it. A leading `^` of the basic notation sets `anchored`.
+    func repeated(&var self, atom: Atom, count: Int, anchored: &var Bool, depth: Int, here: Int) -> Result<Int, RegexError> {
+        if self.syntax == Syntax.Basic && count == 0 && not atom.repeatable && self.code(here) == 0x5E { anchored = true }
+        if atom.repeatable { return try self.repeats(atom.node, depth, here) }
+        // Nothing is repeated that takes no characters, but a `*` after the anchor is plain.
+        let (after, _) = self.mark(depth)
+        if after.repeats() && not (anchored && after == Mark.Star) {
+            return self.failure(RegexErrorKind.NothingToRepeat, self.at)
+        }
+        atom.node
+    }
+
+    // A group, whose opening is at `here`: its number is taken at once, so that groups are
+    // numbered as they open.
+    func group(&var self, depth: Int, here: Int) -> Result<Atom, RegexError> {
+        if depth >= MAX_GROUP_DEPTH { return self.failure(RegexErrorKind.TooDeep, here) }
+        let (_, width) = self.mark(depth)
+        self.at += width
+        let number = self.tree.groups + 1
+        self.tree.groups = number
+        try self.closed.push(false) catch { return self.refused(error) }
+        let inner = try self.alternatives(depth + 1)
+        let (mark, close_width) = self.mark(depth + 1)
+        if mark != Mark.Close { return self.failure(RegexErrorKind.UnclosedGroup, here) }
+        self.at += close_width
+        self.closed[number] = true
+        let node = try self.wrap(Node.Group(child: inner, number: number), inner, here)
+        Atom(node: node, repeatable: true)
+    }
+
+    // One part that is not a group: a character, `.`, a bracket expression, an escape, or
+    // an anchor. `first` says whether nothing comes before it in its sequence.
+    func single(&var self, first: Bool) -> Result<Atom, RegexError> {
+        let here = self.at
+        let c = self.code(here)
+        match c {
+            case 0x5C -> { return try self.escape(here) },                           // a backslash
+            case 0x2E -> {                                                           // .
+                self.at += 1
+                return Atom(node: try self.leaf(Node.Any), repeatable: true)
+            },
+            case 0x5B -> { return try self.bracket(here) },                          // [
+            case 0x5E -> {                                                           // ^
+                if self.syntax == Syntax.Extended || first {
+                    self.at += 1
+                    return Atom(node: try self.leaf(Node.Assertion(kind: Assertion.Start)), repeatable: false)
+                }
+            },
+            case 0x24 -> {                                                           // $
+                let after = self.code(here + 1)
+                let ends = after < 0 || (after == 0x5C && (self.code(here + 2) == 0x29 || self.code(here + 2) == 0x7C))
+                if self.syntax == Syntax.Extended || ends {
+                    self.at += 1
+                    return Atom(node: try self.leaf(Node.Assertion(kind: Assertion.End)), repeatable: false)
+                }
+            },
+            case _ -> {}
+        }
+        self.at += 1
+        Atom(node: try self.leaf(Node.Character(code: c)), repeatable: true)
+    }
+
+    // A backslash at `here` and what follows it, when it is not an mark.
+    func escape(&var self, here: Int) -> Result<Atom, RegexError> {
+        let e = self.code(here + 1)
+        if e < 0 { return self.failure(RegexErrorKind.TrailingBackslash, here) }
+        self.at = here + 2
+        match e {
+            case 0x3C -> { return try self.assertion(Assertion.WordStart) },          // \<
+            case 0x3E -> { return try self.assertion(Assertion.WordEnd) },            // \>
+            case 0x62 -> { return try self.assertion(Assertion.WordBoundary) },       // \b
+            case 0x42 -> { return try self.assertion(Assertion.NotWordBoundary) },    // \B
+            case 0x77 -> { return try self.word_class(false) },                 // \w
+            case 0x57 -> { return try self.word_class(true) },                  // \W
+            case 0x73 -> { return try self.space_class(false) },                // \s
+            case 0x53 -> { return try self.space_class(true) },                 // \S
+            case 0x6E -> { return try self.character(0x0A) },                         // \n is a newline
+            case 0x74 -> { return try self.character(0x09) },                         // \t is a tab
+            case _ -> {}
+        }
+        if e >= 0x31 && e <= 0x39 {
+            let group = self.first_group + (e - 0x30)
+            if group >= self.closed.len() || not self.closed[group] {
+                return self.failure(RegexErrorKind.NoSuchGroup, here)
+            }
+            if not is_read(Feature.BackReference) {
+                return self.failure(RegexErrorKind.Unsupported(feature: Feature.BackReference), here)
+            }
+            return Atom(node: try self.leaf(Node.BackReference(number: group)), repeatable: true)
+        }
+        // Any other letter or digit is no escape, and nor are `\'` and a backtick, which GNU reads as
+        // anchors; `_` and every other character is itself.
+        let letter = (e >= 0x41 && e <= 0x5A) || (e >= 0x61 && e <= 0x7A) || (e >= 0x30 && e <= 0x39)
+        if letter || e == 0x27 || e == 0x60 { return self.failure(RegexErrorKind.UnknownEscape, here) }
+        try self.character(e)
+    }
+
+    func character(&var self, code: Int) -> Result<Atom, RegexError> {
+        Atom(node: try self.leaf(Node.Character(code: code)), repeatable: true)
+    }
+
+    func assertion(&var self, kind: Assertion) -> Result<Atom, RegexError> {
+        Atom(node: try self.leaf(Node.Assertion(kind: kind)), repeatable: false)
+    }
+
+    // `\w`, and `\W` when `negated`: the letters, digits and `_`.
+    func word_class(&var self, negated: Bool) -> Result<Atom, RegexError> {
+        var ranges = Vector<CodeRange>()
+        try Class.Alnum.add_to(&var ranges) catch { return self.refused(error) }
+        try ranges.push(CodeRange(low: 0x5F, high: 0x5F)) catch { return self.refused(error) }
+        Atom(node: try self.add_set(move ranges, negated), repeatable: true)
+    }
+
+    // `\s`, and `\S` when `negated`.
+    func space_class(&var self, negated: Bool) -> Result<Atom, RegexError> {
+        var ranges = Vector<CodeRange>()
+        try Class.Space.add_to(&var ranges) catch { return self.refused(error) }
+        Atom(node: try self.add_set(move ranges, negated), repeatable: true)
+    }
+
+    // Repeat marks after a part, each of which repeats what is before it, the last of them
+    // outermost.
+    func repeats(&var self, part: Int, depth: Int, began: Int) -> Result<Int, RegexError> {
+        var node = part
+        while {
+            let here = self.at
+            let (mark, width) = self.mark(depth)
+            if not mark.repeats() { break }
+            self.at += width
+            var least = 0
+            var most: Int? = None
+            match mark {
+                case Plus -> { least = 1 },
+                case Question -> { most = 1 },
+                case Interval -> {
+                    let bounds = try self.interval(here)
+                    least = bounds.0
+                    most = bounds.1
+                },
+                case _ -> {}
+            }
+            // A `?` after a repeat mark in the extended notation asks for the fewest.
+            var lazy = false
+            if self.syntax == Syntax.Extended && self.code(self.at) == 0x3F {
+                if not is_read(Feature.LazyRepeat) {
+                    return self.failure(RegexErrorKind.Unsupported(feature: Feature.LazyRepeat), self.at)
+                }
+                lazy = true
+                self.at += 1
+            }
+            node = try self.wrap(Node.Repeat(child: node, least: least, most: most, lazy: lazy), node, began)
+        }
+        node
+    }
+
+    // A decimal number at the current character, or `None` where there is none. One over the
+    // limit on repeats is as large as it gets.
+    func number(&var self) -> Int? {
+        var value: Int? = None
+        while {
+            let c = self.code(self.at)
+            if c < 0x30 || c > 0x39 { break }
+            value = ((value ?? 0) * 10 + (c - 0x30)).min(MAX_REPEAT + 1)
+            self.at += 1
+        }
+        value
+    }
+
+    // The rest of a repeat count after its opening brace, which is at `opened`: its least
+    // and its most, with no most when the count has no end.
+    func interval(&var self, opened: Int) -> Result<(Int, Int?), RegexError> {
+        let least = self.number()
+        var most = least
+        var comma = false
+        if self.code(self.at) == 0x2C {
+            comma = true
+            self.at += 1
+            most = self.number()
+        }
+        if least == None && not comma { return self.failure(RegexErrorKind.BadInterval, opened) }
+        // The count ends in `\}` in the basic notation and in `}` in the extended.
+        let close = if self.syntax == Syntax.Basic { 2 } else { 1 }
+        let closed = self.code(self.at + close - 1) == 0x7D && (close == 1 || self.code(self.at) == 0x5C)
+        if not closed { return self.failure(RegexErrorKind.BadInterval, opened) }
+        self.at += close
+        let low = least ?? 0
+        if low > MAX_REPEAT || (most ?? 0) > MAX_REPEAT { return self.failure(RegexErrorKind.RepeatTooLarge, opened) }
+        if let high = most && high < low { return self.failure(RegexErrorKind.BadInterval, opened) }
+        (low, most)
+    }
+
+    // A bracket expression, whose `[` is at `opened`.
+    func bracket(&var self, opened: Int) -> Result<Atom, RegexError> {
+        self.at = opened + 1
+        var ranges = Vector<CodeRange>()
+        var negated = false
+        if self.code(self.at) == 0x5E {                                                // ^
+            negated = true
+            self.at += 1
+        }
+        let begin = self.at
+        while {
+            let c = self.code(self.at)
+            if c < 0 { return self.failure(RegexErrorKind.UnclosedBracket, opened) }
+            // A `]` that is not first closes the expression.
+            if c == 0x5D && self.at > begin {
+                self.at += 1
+                break
+            }
+            let start = self.at
+            if c == 0x5B && self.code(self.at + 1) == 0x3A {                           // [:
+                let class = try self.class_name(opened)
+                try class.add_to(&var ranges) catch { return self.refused(error) }
+                continue
+            }
+            let low = try self.element(opened)
+            var high = low
+            // A `-` makes a range unless it is the last character of the expression.
+            if self.code(self.at) == 0x2D && self.code(self.at + 1) >= 0 && self.code(self.at + 1) != 0x5D {
+                self.at += 1
+                high = try self.element(opened)
+                if high < low { return self.failure(RegexErrorKind.BadRange, start) }
+            }
+            try ranges.push(CodeRange(low: low, high: high)) catch { return self.refused(error) }
+        }
+        Atom(node: try self.add_set(move ranges, negated), repeatable: true)
+    }
+
+    // The class that `[:name:]` names, read from its `[:` at the current character.
+    func class_name(&var self, opened: Int) -> Result<Class, RegexError> {
+        let start = self.at
+        var at = start + 2
+        while self.code(at) >= 0x61 && self.code(at) <= 0x7A { at += 1 }
+        if self.code(at) < 0 { return self.failure(RegexErrorKind.UnclosedBracket, opened) }
+        let named = at - (start + 2)
+        if self.code(at) == 0x3A && self.code(at + 1) == 0x5D {
+            for raw in 0..Class.count() {
+                let class = Class.from(raw: raw as UInt8)!
+                if self.names(class, start + 2, named) {
+                    self.at = at + 2
+                    return class
+                }
+            }
+        }
+        self.failure(RegexErrorKind.UnknownClass, start)
+    }
+
+    // Whether the `count` characters from `from` spell the name of `class`.
+    func names(&self, class: Class, from: Int, count: Int) -> Bool {
+        let name = class.name()
+        if name.len() != count { return false }
+        for k in 0..count {
+            if self.characters[from + k] != name.byte_at(k) as Int { return false }
+        }
+        true
+    }
+
+    // One end of a range, or one member: a character, `[.x.]` or `[=x=]`, the last two of
+    // a single character.
+    func element(&var self, opened: Int) -> Result<Int, RegexError> {
+        let c = self.code(self.at)
+        let mark = self.code(self.at + 1)
+        if c == 0x5B && (mark == 0x2E || mark == 0x3D) {                              // [. and [=
+            let value = self.code(self.at + 2)
+            if value >= 0 && self.code(self.at + 3) == mark && self.code(self.at + 4) == 0x5D {
+                self.at += 5
+                return value
+            }
+            // The element is cut short, or holds more than one character: which it is
+            // depends on whether its closing `.]` or `=]` comes at all.
+            var close = self.at + 2
+            while close < self.characters.len() && not (self.characters[close] == mark && self.code(close + 1) == 0x5D) {
+                close += 1
+            }
+            let kind = if close >= self.characters.len() { RegexErrorKind.UnclosedBracket } else { RegexErrorKind.BadCollating }
+            return self.failure(kind, if close >= self.characters.len() { opened } else { self.at })
+        }
+        if c < 0 { return self.failure(RegexErrorKind.UnclosedBracket, opened) }
+        self.at += 1
+        c
+    }
+
+    // Adds a leaf.
+    func leaf(&var self, node: Node) -> Result<Int, RegexError> {
+        try self.add(node, 1)
+    }
+
+    // Adds a node with the one part `child`.
+    func wrap(&var self, node: Node, child: Int, began: Int) -> Result<Int, RegexError> {
+        let height = self.heights[child] + 1
+        if height > MAX_TREE_DEPTH { return self.failure(RegexErrorKind.TooDeep, began) }
+        try self.add(node, height)
+    }
+
+    func add(&var self, node: Node, height: Int) -> Result<Int, RegexError> {
+        try self.tree.nodes.push(node) catch { return self.refused(error) }
+        try self.heights.push(height) catch { return self.refused(error) }
+        self.tree.nodes.len() - 1
+    }
+
+    // One node for `parts`: the node itself when there is one, nothing when there are none,
+    // else a sequence or, when `alternatives`, alternatives.
+    func join(&var self, parts: &Vector<Int>, alternatives: Bool) -> Result<Int, RegexError> {
+        if parts.is_empty() { return try self.leaf(Node.Empty) }
+        if parts.len() == 1 { return parts[0] }
+        let first = self.tree.children.len()
+        var height = 0
+        for part in parts {
+            try self.tree.children.push(part) catch { return self.refused(error) }
+            height = height.max(self.heights[part])
+        }
+        if height + 1 > MAX_TREE_DEPTH { return self.failure(RegexErrorKind.TooDeep, self.at) }
+        let node = if alternatives {
+            Node.Alternatives(first: first, count: parts.len())
+        } else {
+            Node.Sequence(first: first, count: parts.len())
+        }
+        try self.add(node, height + 1)
+    }
+
+    // A set of `ranges`, in any order and overlapping, kept sorted and apart.
+    func add_set(&var self, ranges: Vector<CodeRange>, negated: Bool) -> Result<Int, RegexError> {
+        var sorted = move ranges
+        sorted[..].sort()
+        let first = self.tree.ranges.len()
+        var count = 0
+        for k in 0..sorted.len() {
+            let range = sorted[k]
+            if count > 0 && range.low <= self.tree.ranges[first + count - 1].high + 1 {
+                let last = first + count - 1
+                self.tree.ranges[last].high = self.tree.ranges[last].high.max(range.high)
+            } else {
+                try self.tree.ranges.push(range) catch { return self.refused(error) }
+                count += 1
+            }
+        }
+        try self.tree.sets.push(CharacterSet(first: first, count: count, negated: negated)) catch {
+            return self.refused(error)
+        }
+        try self.leaf(Node.Set(index: self.tree.sets.len() - 1))
+    }
+}

@@ -1,0 +1,113 @@
+// Random byte strings as patterns, in each notation and with `bytes` on and off: every one is
+// read or refused, never a panic, and what comes back is consistent: a refusal names a byte
+// inside the pattern, and a read has as many `(group ` in its text as the pattern has groups.
+//
+// `random_patterns` takes the number of patterns per notation and the seed, both optional:
+// `random_patterns 100000 7`.
+import regex.{Syntax}
+import std.data.{Data}
+import std.env.{Env}
+import support.harness.*
+
+struct Random {
+    state: UInt64
+}
+
+extension Random {
+    func next(&var self) -> Int {
+        var x = self.state
+        x = x ^ (x << 13)
+        x = x ^ (x >> 7)
+        x = x ^ (x << 17)
+        self.state = x
+        ((x >> 11) % 1_000_000_007) as Int
+    }
+
+    func below(&var self, n: Int) -> Int {
+        self.next() % n
+    }
+}
+
+// The bytes that give a pattern its shape, and a few that do not, some of them twice to make them likelier.
+func special() -> String {
+    "\\\\(((()))[[[]]]\{\{\}\}**++??||..^^$$,,--::==0123456789abcxyzABC \n\t"
+}
+
+func random_pattern(random: &var Random) -> Data {
+    var data = Data()
+    let length = random.below(24)
+    for _ in 0..length {
+        let kind = random.below(10)
+        if kind < 7 {
+            try! data.push(special().byte_at(random.below(special().len())) as UInt8)
+        } else if kind < 8 {
+            try! data.push((0x80 + random.below(128)) as UInt8)
+        } else if kind < 9 {
+            // A whole character of two to four bytes, or the start of one.
+            let lead = [0xC3, 0xE6, 0xF0][random.below(3)]
+            try! data.push(lead as UInt8)
+            try! data.push(0x97)
+            if random.below(2) == 0 { try! data.push(0xA5) }
+        } else {
+            try! data.push(random.below(256) as UInt8)
+        }
+    }
+    data
+}
+
+// How many times `needle` is in `text`.
+func occurrences(text: &String, needle: String) -> Int {
+    var count = 0
+    var at = 0
+    while at + needle.len() <= text.len() {
+        if text.substring(at, at + needle.len()) == needle { count += 1 }
+        at += 1
+    }
+    count
+}
+
+func hex(data: &Data) -> String {
+    var out = StringBuilder()
+    for i in 0..data.len() {
+        try! out.append(data[i].to_string(radix: 16))
+        try! out.append(" ")
+    }
+    out.build()
+}
+
+func main() {
+    let args = try! Env.args()
+    let count = if args.len() > 1 { args[1].to_int() ?? 2000 } else { 2000 }
+    let seed = if args.len() > 2 { args[2].to_int() ?? 1 } else { 1 }
+    let base: UInt64 = 0x9E37_79B9_7F4A_7C15
+    var random = Random(state: base &+ (seed.abs() as UInt64) &* 7919)
+    let syntaxes: Vector<Syntax> = [Syntax.Basic, Syntax.Extended, Syntax.Literal]
+    var failed = 0
+    var accepted = 0
+    var refused = 0
+    for syntax in syntaxes {
+        for round in 0..count {
+            let pattern = random_pattern(&var random)
+            let bytes = round % 4 == 3
+            match read(&pattern, syntax, bytes) {
+                case Ok(regex) -> {
+                    accepted += 1
+                    let text = regex.describe()
+                    if occurrences(&text, "(group ") != regex.group_count() {
+                        print("FAIL: {regex.group_count()} groups, text {text}, pattern {hex(&pattern)}")
+                        failed += 1
+                    }
+                },
+                case Err(e) -> {
+                    refused += 1
+                    if e.offset < 0 || e.offset > pattern.len() || e.pattern != 0 {
+                        print("FAIL: refusal {e} outside the pattern {hex(&pattern)}")
+                        failed += 1
+                    }
+                }
+            }
+        }
+    }
+    print("random_patterns: {3 * count} patterns, {accepted} read, {refused} refused")
+    finish("random_patterns", failed)
+}

@@ -1,0 +1,86 @@
+// The table of states: what it holds never passes its limit (counted by the engine), a full one is
+// emptied and begun again and the answers stay the same, and a thousand words fit the default.
+import regex.{DEFAULT_MEMORY, Regex, Syntax}
+import std.data.{Data}
+import support.cases.{Random}
+import support.harness.*
+
+// The matches of `regex` in `text`, one after another: how many, and the sum of where they lie.
+func scan(regex: &Regex, text: &Data) -> (Int, Int) {
+    var count = 0
+    var sum = 0
+    var at = 0
+    while at <= text.len() {
+        guard let found = try! regex.find(&text[..], from: at) else { break }
+        count += 1
+        sum += found.start * 31 + found.end
+        at = found.end.max(found.start + 1)
+    }
+    (count, sum)
+}
+
+func random_text(random: &var Random, length: Int, letters: Int) -> Data {
+    var text = Data()
+    for _ in 0..length { try! text.push((0x61 + random.below(letters)) as UInt8) }
+    text
+}
+
+func main() {
+    var failed = 0
+    var random = Random.seeded(77)
+
+    // A thousand words, made of seven letters so that the text holds many of them.
+    var words = Vector<Data>()
+    for _ in 0..1000 {
+        var word = Data()
+        for _ in 0..4 + random.below(5) { try! word.push((0x61 + random.below(7)) as UInt8) }
+        try! words.push(word)
+    }
+    let text = random_text(&var random, 200_000, 8)
+    let roomy = try! Regex.any_of(&words[..], Syntax.Literal)
+    let (want_count, want_sum) = scan(&roomy, &text)
+    let roomy_stats = roomy.statistics()
+    if want_count < 100 { print("FAIL M1a: only {want_count} matches"); failed += 1 }
+    if roomy_stats.flushes != 0 { print("FAIL M1b: the default table was emptied {roomy_stats.flushes} times"); failed += 1 }
+    if roomy_stats.peak_table_bytes > DEFAULT_MEMORY { print("FAIL M1c: {roomy_stats.peak_table_bytes} bytes held"); failed += 1 }
+    if roomy_stats.peak_table_bytes < 1000 { print("FAIL M1d: no states were made"); failed += 1 }
+
+    // A table of a fifth of what they made is emptied, held to its limit, and gives the same answers.
+    let small_limit = roomy_stats.peak_table_bytes / 5
+    let small = try! Regex.any_of(&words[..], Syntax.Literal, memory_limit: small_limit)
+    let (small_count, small_sum) = scan(&small, &text)
+    let small_stats = small.statistics()
+    if small_count != want_count || small_sum != want_sum { print("FAIL M2a: {small_count} and {small_sum}, want {want_count} and {want_sum}"); failed += 1 }
+    if small_stats.flushes == 0 { print("FAIL M2b: never emptied"); failed += 1 }
+    if small_stats.peak_table_bytes > small_limit { print("FAIL M2c: {small_stats.peak_table_bytes} bytes held, limit {small_limit}"); failed += 1 }
+    // The work stays linear: a state for a byte at the worst, and no more.
+    if small_stats.steps > 2 * text.len() { print("FAIL M2d: {small_stats.steps} steps for {text.len()} bytes"); failed += 1 }
+
+    // Limits of a pattern whose states are many: every limit is held, and the answers do not change.
+    let hard = "(a|b)*abb(a|b)\{7\}"
+    let hard_text = random_text(&var random, 60_000, 2)
+    let reference = try! Regex(hard, Syntax.Extended)
+    let (hard_count, hard_sum) = scan(&reference, &hard_text)
+    let limits: Vector<Int> = [600, 1000, 3000, 20_000, 100_000, 1 << 20]
+    for limit in limits {
+        let regex = try! Regex(hard, Syntax.Extended, memory_limit: limit)
+        let (count, sum) = scan(&regex, &hard_text)
+        let stats = regex.statistics()
+        if count != hard_count || sum != hard_sum { print("FAIL M3a: limit {limit}: {count} and {sum}"); failed += 1 }
+        if stats.peak_table_bytes > limit { print("FAIL M3b: limit {limit}: {stats.peak_table_bytes} bytes held"); failed += 1 }
+    }
+    let tight = try! Regex(hard, Syntax.Extended, memory_limit: 600)
+    let _ = scan(&tight, &hard_text)
+    if tight.statistics().flushes < 10 { print("FAIL M3c: emptied {tight.statistics().flushes} times"); failed += 1 }
+
+    // A table that cannot hold even one state holds that one, and never fails.
+    let none = try! Regex(hard, Syntax.Extended, memory_limit: 0)
+    let (none_count, none_sum) = scan(&none, &hard_text)
+    if none_count != hard_count || none_sum != hard_sum { print("FAIL M4a: {none_count} and {none_sum}"); failed += 1 }
+    let below = try! Regex(hard, Syntax.Extended, memory_limit: -5)
+    let (below_count, _) = scan(&below, &hard_text)
+    if below_count != hard_count { print("FAIL M4b: {below_count}"); failed += 1 }
+
+    print("memory: 1000 words, {want_count} matches, {roomy_stats.instructions} instructions, {roomy_stats.peak_table_bytes} bytes held, limit {small_limit} emptied {small_stats.flushes} times, 600 emptied {tight.statistics().flushes} times")
+    finish("memory", failed)
+}

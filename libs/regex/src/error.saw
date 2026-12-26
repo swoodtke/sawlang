@@ -1,0 +1,146 @@
+//! Why a pattern is refused, and where.
+
+import regex.limits.{MAX_GROUP_DEPTH, MAX_INSTRUCTIONS, MAX_PATTERN_BYTES, MAX_REPEAT}
+
+/// What a pattern asks for that this release does not read yet.
+public enum Feature {
+    /// A back-reference: `\1` to `\9`.
+    case BackReference
+    /// A repeat that takes the fewest characters: `a*?`, in the extended notation.
+    case LazyRepeat
+}
+
+/// Why a pattern is refused.
+@synthesize
+public enum RegexErrorKind: Equatable {
+    /// A group is opened and not closed: `a(b`, `a\(b`.
+    case UnclosedGroup
+    /// A group is closed and was not opened: `a\)` in the basic notation.
+    case UnopenedGroup
+    /// A bracket expression is opened and not closed: `[ab`.
+    case UnclosedBracket
+    /// A `{` or `\{` that does not begin a repeat count of the form `{m}`, `{m,}` or `{m,n}`,
+    /// or one whose `n` is below its `m`.
+    case BadInterval
+    /// A repeat count over the limit of 1000.
+    case RepeatTooLarge
+    /// A repeat with nothing before it to repeat: `*a`, `a|*b`, `^*` in the extended
+    /// notation, `\{1\}` at the start in the basic one.
+    case NothingToRepeat
+    /// A range that runs backwards: `[b-a]`.
+    case BadRange
+    /// A class name that is not one of the twelve of POSIX: `[[:word:]]`.
+    case UnknownClass
+    /// A collating symbol or an equivalence class that is not one character: `[[.ab.]]`.
+    case BadCollating
+    /// A backslash before a letter or a digit that means nothing, or before `'` or a backtick,
+    /// which GNU reads as anchors: `\q`, `\d`, `\0`, `\'`.
+    case UnknownEscape
+    /// A backslash that ends the pattern.
+    case TrailingBackslash
+    /// A back-reference to a group that is not closed before it: `\(a\)\2`.
+    case NoSuchGroup
+    /// More than 200 groups inside one another, or a tree nested more deeply than a walk over it may go.
+    case TooDeep
+    /// A pattern of more than 65,536 bytes, at that byte; or patterns whose program, with every
+    /// repeat count copied out, would have more than 1,048,576 instructions, at byte 0 of
+    /// pattern 0 since the program is of all of them: `((a{1,100}){1,100}){1,100}`.
+    case TooLarge
+    /// A feature that a later release reads.
+    case Unsupported(feature: Feature)
+    /// The allocator refused memory.
+    case Alloc(e: AllocError)
+}
+
+/// Why a pattern is refused, and where: the number of the pattern, counting
+/// from 0 as `Regex.any_of` takes them, and the byte at which its fault lies.
+///
+/// The text names both: `a group is not closed at byte 1`. The pattern is named in it
+/// for any pattern after the first, counting from 1 as a person does: `of pattern 2`.
+public struct RegexError {
+    /// Why the pattern is refused.
+    kind: RegexErrorKind
+    /// Which pattern, counting from 0 as an index does.
+    pattern: Int
+    /// The byte of the pattern where the fault lies: the first byte of the group,
+    /// bracket, repeat count or escape at fault, as `RegexErrorKind` says for each kind.
+    offset: Int
+}
+
+extension RegexError: Error {
+    /// Writes what is wrong and where.
+    public func format(&self, into: &var StringBuilder) {
+        match self.kind {
+            case UnclosedGroup -> { try! into.append("a group is not closed") },
+            case UnopenedGroup -> { try! into.append("a group is closed that was not opened") },
+            case UnclosedBracket -> { try! into.append("a bracket expression is not closed") },
+            case BadInterval -> { try! into.append("not a valid repeat count") },
+            case RepeatTooLarge -> {
+                try! into.append("a repeat count is over ")
+                try! into.append(MAX_REPEAT)
+            },
+            case NothingToRepeat -> { try! into.append("there is nothing to repeat") },
+            case BadRange -> { try! into.append("a range runs backwards") },
+            case UnknownClass -> { try! into.append("no such character class") },
+            case BadCollating -> { try! into.append("a collating symbol is not one character") },
+            case UnknownEscape -> { try! into.append("a backslash has no meaning before this character") },
+            case TrailingBackslash -> { try! into.append("the pattern ends in a backslash") },
+            case NoSuchGroup -> { try! into.append("no group is closed before this back-reference") },
+            case TooDeep -> {
+                try! into.append("groups are nested more than ")
+                try! into.append(MAX_GROUP_DEPTH)
+                try! into.append(" deep, or the pattern is nested too deeply")
+            },
+            case TooLarge -> {
+                try! into.append("the pattern is too large: over ")
+                try! into.append(MAX_PATTERN_BYTES)
+                try! into.append(" bytes, or a program of more than ")
+                try! into.append(MAX_INSTRUCTIONS)
+                try! into.append(" instructions")
+            },
+            case Unsupported(feature) -> {
+                match feature {
+                    case BackReference -> { try! into.append("a back-reference is not supported yet") },
+                    case LazyRepeat -> { try! into.append("a lazy repeat is not supported yet") }
+                }
+            },
+            case Alloc(e) -> { e.format(&var into) }
+        }
+        try! into.append(" at byte ")
+        try! into.append(self.offset)
+        if self.pattern > 0 {
+            try! into.append(" of pattern ")
+            try! into.append(self.pattern + 1)
+        }
+    }
+}
+
+/// Why a search gave no answer.
+public enum SearchError {
+    /// A search of a pattern with a back-reference needed more steps than it may take. `at` is
+    /// the byte of the text where the line that was given up begins, or where the search began
+    /// without `lines`.
+    case TooManySteps(at: Int)
+    /// The groups of a match needed more memory than they may take; `at` is as in `TooManySteps`.
+    case TooMuchMemory(at: Int)
+    /// The allocator refused memory for the search's working memory. The `Regex` is as it was,
+    /// and the search may be asked again.
+    case Alloc(e: AllocError)
+}
+
+extension SearchError: Error {
+    /// Writes why the search gave no answer.
+    public func format(&self, into: &var StringBuilder) {
+        match self {
+            case TooManySteps(at) -> {
+                try! into.append("the search took too many steps at byte ")
+                try! into.append(at)
+            },
+            case TooMuchMemory(at) -> {
+                try! into.append("the search needed too much memory at byte ")
+                try! into.append(at)
+            },
+            case Alloc(e) -> { e.format(&var into) }
+        }
+    }
+}

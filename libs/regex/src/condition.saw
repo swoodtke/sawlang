@@ -1,0 +1,71 @@
+//! What a place between two characters is, for the assertions of a pattern.
+
+/// What stands on one side of a place in the text.
+public(package) enum Beside: UInt8 {
+    /// The text begins or ends there.
+    case Edge = 0
+    /// The byte that ends a line, when lines are asked for.
+    case Newline = 1
+    /// A letter, a digit or `_`, of ASCII.
+    case Word = 2
+    /// Any other character.
+    case Other = 3
+}
+
+/// A condition on the place between two characters, written for the text read left to right.
+public(package) enum Condition: UInt8 {
+    case TextStart = 0
+    case TextEnd = 1
+    case LineStart = 2
+    case LineEnd = 3
+    case WordStart = 4
+    case WordEnd = 5
+    case WordBoundary = 6
+    case NotWordBoundary = 7
+    /// No word character stands before: what a whole word asks for.
+    case NoWordBefore = 8
+    /// No word character stands after.
+    case NoWordAfter = 9
+}
+
+/// Whether `code` is a letter, a digit or `_` of ASCII.
+public(package) func is_word(code: Int) -> Bool {
+    (code >= 0x61 && code <= 0x7A) || (code >= 0x41 && code <= 0x5A) || (code >= 0x30 && code <= 0x39) || code == 0x5F
+}
+
+/// What the byte `byte` stands for beside a place, where `line_end` is the byte that ends a
+/// line, or -1 when lines are not asked for.
+public(package) func beside_byte(byte: UInt8, line_end: Int) -> Beside {
+    if byte as Int == line_end { Beside.Newline } else if is_word(byte as Int) { Beside.Word } else { Beside.Other }
+}
+
+/// What stands before the place `at` of `text`.
+public(package) func left_of(text: &[UInt8], at: Int, line_end: Int) -> Beside {
+    if at == 0 { Beside.Edge } else { beside_byte(text[at - 1], line_end) }
+}
+
+/// What stands after the place `at` of `text`.
+public(package) func right_of(text: &[UInt8], at: Int, line_end: Int) -> Beside {
+    if at == text.len() { Beside.Edge } else { beside_byte(text[at], line_end) }
+}
+
+extension Condition {
+    /// Returns whether the condition holds at a place with `before` at its left and `after` at
+    /// its right.
+    public(package) func holds(&self, before: Beside, after: Beside) -> Bool {
+        let word_before = before == Beside.Word
+        let word_after = after == Beside.Word
+        match self {
+            case TextStart -> before == Beside.Edge,
+            case TextEnd -> after == Beside.Edge,
+            case LineStart -> before == Beside.Edge || before == Beside.Newline,
+            case LineEnd -> after == Beside.Edge || after == Beside.Newline,
+            case WordStart -> not word_before && word_after,
+            case WordEnd -> word_before && not word_after,
+            case WordBoundary -> word_before != word_after,
+            case NotWordBoundary -> word_before == word_after,
+            case NoWordBefore -> not word_before,
+            case NoWordAfter -> not word_after
+        }
+    }
+}

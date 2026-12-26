@@ -1,6 +1,6 @@
 # Library packages
 
-`semver`, `sha256`, `toml`, `imgformat` and `lz4` are Saw packages built by `sawc`.
+`semver`, `sha256`, `toml`, `imgformat`, `lz4` and `regex` are Saw packages built by `sawc`.
 
 Blade depends on `semver`, `sha256`, `toml` and `imgformat` (`make blade`), and the
 sawos kernel compiles `imgformat` through `--module-path`. `sha256` holds the
@@ -13,4 +13,5 @@ make blade
 cd libs/toml && ../../bin/blade test
 ```
 
-`tools/blade_lane.py` runs the tests of all five.
+`tools/blade_lane.py` runs the tests of all six. `regex` finds text by
+POSIX patterns, basic and extended; groups, replacement and back-references are to come (its README).

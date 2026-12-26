@@ -1,0 +1,130 @@
+// Each error names the byte at which its fault begins, counting bytes: characters of
+// two, three and four bytes and stray bytes before it move it by their length. Every
+// fault is tried behind each kind of prefix, in the notation that spells it, with the
+// pattern read as UTF-8 and read as bytes.
+import regex.{Feature, RegexErrorKind, Syntax}
+import std.data.{Data}
+import support.harness.*
+
+struct Fault {
+    pattern: String
+    kind: RegexErrorKind
+    // Where the fault is in `pattern`.
+    offset: Int
+}
+
+@synthesize
+struct Prefix: Copy {
+    name: String
+    bytes: Data
+}
+
+func prefixes() -> Vector<Prefix> {
+    [
+        Prefix(name: "one", bytes: data_of("a")),
+        Prefix(name: "two", bytes: data_of("é")),
+        Prefix(name: "three", bytes: data_of("日")),
+        Prefix(name: "four", bytes: data_of("😀")),
+        Prefix(name: "mixed", bytes: data_of("a日é😀")),
+        Prefix(name: "stray", bytes: bytes_of(&[0xFF][..])),
+        Prefix(name: "continuation", bytes: bytes_of(&[0x80, 0xBF][..])),
+        Prefix(name: "cut", bytes: bytes_of(&[0xE6, 0x97][..])),
+        Prefix(name: "overlong", bytes: bytes_of(&[0xC0, 0xAF][..])),
+        Prefix(name: "surrogate", bytes: bytes_of(&[0xED, 0xA0, 0x80][..])),
+        Prefix(name: "toolarge", bytes: bytes_of(&[0xF4, 0x90, 0x80, 0x80][..])),
+        Prefix(name: "ends", bytes: bytes_of(&[0x61, 0xC3][..]))
+    ]
+}
+
+func basic_faults() -> Vector<Fault> {
+    [
+        Fault(pattern: "\\(b", kind: RegexErrorKind.UnclosedGroup, offset: 0),
+        Fault(pattern: "x\\(y\\(z\\)", kind: RegexErrorKind.UnclosedGroup, offset: 1),
+        Fault(pattern: "\\)", kind: RegexErrorKind.UnopenedGroup, offset: 0),
+        Fault(pattern: "a\\(b\\)\\)", kind: RegexErrorKind.UnopenedGroup, offset: 6),
+        Fault(pattern: "[ab", kind: RegexErrorKind.UnclosedBracket, offset: 0),
+        Fault(pattern: "a\\\{1", kind: RegexErrorKind.BadInterval, offset: 1),
+        Fault(pattern: "a\\\{2,1\\\}", kind: RegexErrorKind.BadInterval, offset: 1),
+        Fault(pattern: "a\\\{1001\\\}", kind: RegexErrorKind.RepeatTooLarge, offset: 1),
+        Fault(pattern: "\\\{1\\\}", kind: RegexErrorKind.NothingToRepeat, offset: 0),
+        Fault(pattern: "a\\|\\+", kind: RegexErrorKind.NothingToRepeat, offset: 3),
+        Fault(pattern: "[b-a]", kind: RegexErrorKind.BadRange, offset: 1),
+        Fault(pattern: "[xb-a]", kind: RegexErrorKind.BadRange, offset: 2),
+        Fault(pattern: "[[:x:]]", kind: RegexErrorKind.UnknownClass, offset: 1),
+        Fault(pattern: "[[.ab.]]", kind: RegexErrorKind.BadCollating, offset: 1),
+        Fault(pattern: "[[=ab=]]", kind: RegexErrorKind.BadCollating, offset: 1),
+        Fault(pattern: "\\q", kind: RegexErrorKind.UnknownEscape, offset: 0),
+        Fault(pattern: "ab\\d", kind: RegexErrorKind.UnknownEscape, offset: 2),
+        Fault(pattern: "\\", kind: RegexErrorKind.TrailingBackslash, offset: 0),
+        Fault(pattern: "ab\\", kind: RegexErrorKind.TrailingBackslash, offset: 2),
+        Fault(pattern: "\\(a\\)\\2", kind: RegexErrorKind.NoSuchGroup, offset: 5),
+        Fault(pattern: "\\(a\\)\\1", kind: RegexErrorKind.Unsupported(feature: Feature.BackReference), offset: 5)
+    ]
+}
+
+func extended_faults() -> Vector<Fault> {
+    [
+        Fault(pattern: "(b|c", kind: RegexErrorKind.UnclosedGroup, offset: 0),
+        Fault(pattern: "x(y(z)", kind: RegexErrorKind.UnclosedGroup, offset: 1),
+        Fault(pattern: "[ab", kind: RegexErrorKind.UnclosedBracket, offset: 0),
+        Fault(pattern: "a\{1", kind: RegexErrorKind.BadInterval, offset: 1),
+        Fault(pattern: "a\{2,1\}", kind: RegexErrorKind.BadInterval, offset: 1),
+        Fault(pattern: "a\{1001\}", kind: RegexErrorKind.RepeatTooLarge, offset: 1),
+        Fault(pattern: "*", kind: RegexErrorKind.NothingToRepeat, offset: 0),
+        Fault(pattern: "a|*", kind: RegexErrorKind.NothingToRepeat, offset: 2),
+        Fault(pattern: "(^*)", kind: RegexErrorKind.NothingToRepeat, offset: 2),
+        Fault(pattern: "[b-a]", kind: RegexErrorKind.BadRange, offset: 1),
+        Fault(pattern: "[[:x:]]", kind: RegexErrorKind.UnknownClass, offset: 1),
+        Fault(pattern: "[[.ab.]]", kind: RegexErrorKind.BadCollating, offset: 1),
+        Fault(pattern: "\\q", kind: RegexErrorKind.UnknownEscape, offset: 0),
+        Fault(pattern: "\\", kind: RegexErrorKind.TrailingBackslash, offset: 0),
+        Fault(pattern: "(a)\\2", kind: RegexErrorKind.NoSuchGroup, offset: 3),
+        Fault(pattern: "(a)\\1", kind: RegexErrorKind.Unsupported(feature: Feature.BackReference), offset: 3),
+        Fault(pattern: "a*?", kind: RegexErrorKind.Unsupported(feature: Feature.LazyRepeat), offset: 2),
+        Fault(pattern: "a\{2\}?", kind: RegexErrorKind.Unsupported(feature: Feature.LazyRepeat), offset: 4)
+    ]
+}
+
+// Every fault behind every prefix, and behind two of them. An alternation divides the
+// prefix from the fault, so that the fault is read as it would be at the start.
+func behind(id: String, faults: &Vector<Fault>, syntax: Syntax) -> Int {
+    var failed = 0
+    let all = prefixes()
+    let divider = data_of(if syntax == Syntax.Basic { "\\|" } else { "|" })
+    for pass in 0..2 {
+        let bytes = pass == 1
+        for p in 0..all.len() {
+            for f in 0..faults.len() {
+                let fault = faults[f]
+                let name = "{id} {all[p].name} {f} bytes={bytes}"
+                let head = joined(&all[p].bytes, &divider)
+                let pattern = joined(&head, &data_of(fault.pattern))
+                let at = head.len() + fault.offset
+                failed += refuse_data(name, &pattern, syntax, bytes, fault.kind, at)
+                // Behind two prefixes, with plain text between.
+                let twice = joined(&joined(&all[p].bytes, &data_of("xy")), &divider)
+                let again = joined(&twice, &pattern)
+                failed += refuse_data("{name} twice", &again, syntax, bytes, fault.kind, twice.len() + at)
+            }
+        }
+    }
+    failed
+}
+
+func main() {
+    var failed = 0
+    let basic = basic_faults()
+    let extended = extended_faults()
+    failed += behind("basic", &basic, Syntax.Basic)
+    failed += behind("extended", &extended, Syntax.Extended)
+
+    // The second pattern of several is named by its number, and its bytes count from its own start.
+    let three: Vector<Data> = [data_of("é"), data_of("日(a"), data_of("x")]
+    failed += refuse_in("multi1", &three, Syntax.Extended, false, RegexErrorKind.UnclosedGroup, 1, 3)
+    let four: Vector<Data> = [data_of("a"), data_of("b"), data_of("c"), data_of("😀|*")]
+    failed += refuse_in("multi2", &four, Syntax.Extended, false, RegexErrorKind.NothingToRepeat, 3, 5)
+    let groups: Vector<Data> = [data_of("(a)"), data_of("(b)\\2")]
+    failed += refuse_in("multi3", &groups, Syntax.Extended, false, RegexErrorKind.NoSuchGroup, 1, 3)
+
+    finish("error_places", failed)
+}

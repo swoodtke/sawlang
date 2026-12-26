@@ -1,0 +1,135 @@
+// Patterns that make a backtracking matcher take forever, and the time counted in steps. A
+// step is one transition worked out; the rest of the text costs one look into the table a byte.
+// So the steps of a search do not grow with the text: they are a constant of the pattern, and
+// the tests say what the constant is for these.
+import regex.{Regex, RegexErrorKind, Statistics, Syntax}
+import std.data.{Data}
+import support.cases.{Random}
+import support.harness.*
+
+// `count` lines of `width` letters `letter`, each ended by a newline.
+func lines_of(letter: UInt8, width: Int, count: Int) -> Data {
+    var data = Data()
+    for _ in 0..count {
+        for _ in 0..width { try! data.push(letter) }
+        try! data.push(0x0A)
+    }
+    data
+}
+
+// How many matches `find` gives, one after another, and what the searches did.
+func scan(regex: &Regex, text: &Data) -> (Int, Statistics) {
+    var count = 0
+    var at = 0
+    while at < text.len() {
+        guard let found = try! regex.find(&text[..], from: at) else { break }
+        count += 1
+        at = found.end.max(found.start + 1)
+    }
+    (count, regex.statistics())
+}
+
+func ere_lines(pattern: String) -> Regex {
+    try! Regex(pattern, Syntax.Extended, lines: true)
+}
+
+// The pattern finds `matches` in text of `lines` lines, and the same number of steps in twice as many.
+func constant_steps(id: String, pattern: String, letter: UInt8, width: Int, lines: Int, matches: Int, most: Int) -> Int {
+    let short = lines_of(letter, width, lines)
+    let long = lines_of(letter, width, lines * 4)
+    let first = ere_lines(pattern)
+    let second = ere_lines(pattern)
+    let (found_short, stats_short) = scan(&first, &short)
+    let (found_long, stats_long) = scan(&second, &long)
+    var failed = 0
+    if found_short != matches * lines || found_long != matches * lines * 4 {
+        print("FAIL {id}: {found_short} and {found_long} matches")
+        failed += 1
+    }
+    if stats_short.steps != stats_long.steps || stats_short.steps > most {
+        print("FAIL {id}: {stats_short.steps} steps for {lines} lines, {stats_long.steps} for {lines * 4}, at most {most}")
+        failed += 1
+    }
+    failed
+}
+
+func main() {
+    var failed = 0
+
+    // Exponential for a backtracker: a few steps for every text, however long.
+    failed += constant_steps("H1", "(a*)*b", 0x61, 79, 500, 0, 12)
+    failed += constant_steps("H2", "(a|aa)*c$", 0x61, 79, 500, 0, 12)
+    failed += constant_steps("H3", "(a*)*a*(a|aa)*$b", 0x61, 79, 500, 0, 12)
+    failed += constant_steps("H4", "(a?)\{30\}a\{30\}", 0x61, 79, 200, 1, 400)
+
+    // A repeat of 1,000 is 1,000 instructions, and a table of at most as many states.
+    failed += constant_steps("H5", "a\{1,1000\}", 0x61, 2000, 5, 2, 6000)
+
+    // A match in a text that is all the letters of the pattern: each line has its match, linear.
+    var text = Data()
+    for _ in 0..2000 { try! text.push(0x61) }
+    try! text.push(0x62)
+    let nested = ere_lines("(a*)*b")
+    let (found, stats) = scan(&nested, &text)
+    if found != 1 || stats.steps > 12 { print("FAIL H6: {found} matches, {stats.steps} steps"); failed += 1 }
+
+    // 1,000 alternatives, as words: a few dozen instructions are in play, and the answer is the longest.
+    var random = Random.seeded(1371)
+    var words = Vector<String>()
+    for _ in 0..1000 {
+        var word = StringBuilder()
+        for _ in 0..3 + random.below(6) { try! word.append(Byte((0x61 + random.below(6)) as UInt8)) }
+        try! words.push(word.build())
+    }
+    let pattern = words.join("|")
+    let many = try! Regex(pattern, Syntax.Extended)
+    var haystack = Data()
+    for _ in 0..4000 { try! haystack.push((0x61 + random.below(7)) as UInt8) }
+    let (hits, big) = scan(&many, &haystack)
+    // The words are the letters a to f, so that many of them are in the text; none may be missed.
+    var naive = 0
+    var at = 0
+    while at < haystack.len() {
+        var best = -1
+        for word in words {
+            if at + word.len() <= haystack.len() && word.len() > best {
+                var same = true
+                for k in 0..word.len() { if haystack[at + k] != word.byte_at(k) as UInt8 { same = false; break } }
+                if same { best = word.len() }
+            }
+        }
+        if best >= 0 { naive += 1; at += best } else { at += 1 }
+    }
+    if hits != naive || hits == 0 { print("FAIL H7: {hits} matches of 1,000 words, naive {naive}"); failed += 1 }
+    // The words share their beginnings: far fewer instructions than letters.
+    var letters = 0
+    for word in words { letters += word.len() }
+    if big.instructions >= letters { print("FAIL H7: {big.instructions} instructions for {letters} letters"); failed += 1 }
+    if big.steps > big.instructions * big.classes { print("FAIL H7: {big.steps} steps"); failed += 1 }
+
+    // The program is bounded: nested counts that would be millions of instructions are refused
+    // before they are made.
+    let nested_counts = data_of("((a\{1,100\})\{1,100\})\{1,100\}")
+    failed += refuse_data("H8a", &nested_counts, Syntax.Extended, false, RegexErrorKind.TooLarge, 0)
+    let squares = data_of("a\{1000\}\{1000\}\{2\}")
+    failed += refuse_data("H8b", &squares, Syntax.Extended, false, RegexErrorKind.TooLarge, 0)
+    let basic_counts = data_of("\\(\\(a\\\{1,100\\\}\\)\\\{1,100\\\}\\)\\\{1,100\\\}")
+    failed += refuse_data("H8c", &basic_counts, Syntax.Basic, false, RegexErrorKind.TooLarge, 0)
+    // One that fits is read, and searched.
+    let fits = try! Regex("(a\{1,100\})\{1,100\}", Syntax.Extended)
+    let a_text = data_of("aaaaaaaaaa")
+    if not (try! fits.matches(&a_text[..])) { print("FAIL H8d: no match"); failed += 1 }
+    if fits.statistics().instructions < 10_000 { print("FAIL H8d: {fits.statistics().instructions} instructions"); failed += 1 }
+    let full = try! Regex("a\{1000\}\{1000\}", Syntax.Extended)
+    if full.statistics().instructions < 1_000_000 { print("FAIL H8e: {full.statistics().instructions} instructions"); failed += 1 }
+
+    // Even with `whole` and several patterns, the program is bounded as one.
+    var many_big = Vector<Data>()
+    for _ in 0..3 { try! many_big.push(data_of("a\{1000\}\{400\}")) }
+    match Regex.any_of(&many_big[..], Syntax.Extended) {
+        case Ok(_) -> { print("FAIL H8f: accepted"); failed += 1 },
+        case Err(e) -> { if e.kind != RegexErrorKind.TooLarge { print("FAIL H8f: {e}"); failed += 1 } }
+    }
+
+    finish("hostile", failed)
+}

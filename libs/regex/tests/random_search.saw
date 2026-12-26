@@ -1,0 +1,95 @@
+// Random patterns and texts against the slow matcher of `support/slow.saw`: basic, extended, plain
+// and several patterns, each option and pairs of them, texts of several lines with stray bytes and
+// characters of two to four bytes, and `find` from places inside the text. What `find` and `matches`
+// answer must be the slow matcher's answer.
+//
+// `random_search COUNT SEED LIMIT MODE`, each optional: the number of cases (default 3000), the
+// seed (1), the memory limit of a table of states in bytes (the default of the library) and `emit`
+// to print each case that the prototype's checker can read, one a line, with this library's answer.
+import regex.{DEFAULT_MEMORY, Match, Regex}
+import std.data.{Data}
+import std.env.{Env}
+import support.cases.*
+import support.harness.*
+import support.slow.*
+
+func hex(data: &Data) -> String {
+    var out = StringBuilder()
+    for i in 0..data.len() {
+        let byte = data[i]
+        if byte < 16 { try! out.append("0") }
+        try! out.append(byte.to_string(radix: 16))
+    }
+    out.build()
+}
+
+func hex_all(patterns: &Vector<Data>) -> String {
+    var out = StringBuilder()
+    for i in 0..patterns.len() {
+        if i > 0 { try! out.append(",") }
+        try! out.append(hex(&patterns[i]))
+    }
+    out.build()
+}
+
+func show(found: Match?) -> String {
+    if let m = found { "({m.start},{m.end})" } else { "no" }
+}
+
+// The slow matcher's answer from byte `from`.
+func wanted(trial: &Case, from: Int) -> Match? {
+    let subject = subject_of(&trial.text[..], trial.bytes)
+    var index = 0
+    while subject.offsets[index] < from { index += 1 }
+    if let (start, end) = trial.slow.find(&trial.rules(), &subject, index) {
+        Match(start: subject.offsets[start], end: subject.offsets[end])
+    } else {
+        None
+    }
+}
+
+func main() {
+    let args = try! Env.args()
+    let count = if args.len() > 1 { args[1].to_int() ?? 3000 } else { 3000 }
+    let seed = if args.len() > 2 { args[2].to_int() ?? 1 } else { 1 }
+    let limit = if args.len() > 3 { args[3].to_int() ?? DEFAULT_MEMORY } else { DEFAULT_MEMORY }
+    let emit = args.len() > 4 && args[4] == "emit"
+    var random = Random.seeded(seed)
+    var failed = 0
+    var matched = 0
+    var shown = 0
+    for number in 0..count {
+        let trial = make_case(&var random)
+        match Regex.any_of(&trial.patterns[..], trial.syntax, ignore_case: trial.ignore_case, lines: trial.lines,
+                           line_ending: trial.line_ending, whole: trial.whole, bytes: trial.bytes, memory_limit: limit) {
+            case Err(e) -> {
+                failed += 1
+                if shown < 10 {
+                    shown += 1
+                    print("FAIL {number}: {trial.flags()} {hex_all(&trial.patterns)} refused: {e}")
+                }
+            },
+            case Ok(regex) -> {
+                let want = wanted(&trial, trial.from)
+                let got = try! regex.find(&trial.text[..], from: trial.from)
+                let any = wanted(&trial, 0)
+                let has = try! regex.matches(&trial.text[..])
+                if want != None { matched += 1 }
+                if got != want || has != (any != None) {
+                    failed += 1
+                    if shown < 10 {
+                        shown += 1
+                        print("FAIL {number}: {trial.flags()} le={trial.line_ending} {hex_all(&trial.patterns)} text {hex(&trial.text)} from {trial.from}")
+                        print("    {regex.describe()}: want {show(want)}, got {show(got)}; matches want {any != None}, got {has}")
+                    }
+                }
+                if emit && trial.line_ending == 0x0A {
+                    let first = try! regex.find(&trial.text[..])
+                    print("{trial.flags()}\t{hex_all(&trial.patterns)}\t{hex(&trial.text)}\t{show(first)}")
+                }
+            }
+        }
+    }
+    if not emit { print("random_search: {count} cases, seed {seed}, {matched} found, {failed} wrong") }
+    finish("random_search", failed)
+}

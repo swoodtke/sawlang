@@ -107,7 +107,7 @@ import pseudo_terminal  # noqa: E402
 
 BLADE_DIR = os.path.join(REPO, "blade")
 LIBS_DIR = os.path.join(REPO, "libs")
-LIBRARIES = ("semver", "sha256", "toml", "imgformat", "lz4")
+LIBRARIES = ("semver", "sha256", "toml", "imgformat", "lz4", "regex")
 WORK_DIR = os.path.join(build.BUILD_DIR, "blade_lane")
 BLADE_BINARY = os.path.join(WORK_DIR, "blade")
 SMOKE_DIR = os.path.join(WORK_DIR, "smoke")

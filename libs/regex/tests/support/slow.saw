@@ -1,0 +1,291 @@
+//! A slow and obvious matcher, the evidence for the engine: it tries every way a pattern may match
+//! and picks by POSIX's rule, the leftmost start and of those the longest end. It shares no code
+//! with the library: its patterns are trees built by the tests, not read, and its text is split into
+//! characters by a decoder of its own.
+//!
+//! A pattern is a `Slow`, a table of parts, and a text is a `Subject`, its characters and the byte at
+//! which each begins. `find` answers in characters and `Subject.offsets` turns them into bytes.
+
+/// What a part of a pattern is.
+public enum Kind {
+    case Character
+    case Any
+    case Set
+    /// A condition on a place: `a` says which, from the numbers of `Slow.add`.
+    case Assertion
+    case Sequence
+    case Alternatives
+    case Repeat
+    case Empty
+}
+
+/// The assertions, as `Slow.add` takes them.
+public static TEXT_START: Int = 0
+public static TEXT_END: Int = 1
+public static WORD_START: Int = 2
+public static WORD_END: Int = 3
+public static BOUNDARY: Int = 4
+public static NOT_BOUNDARY: Int = 5
+
+/// The first number a character that is a stray byte has.
+public static STRAY_BASE: Int = 0x11_0000
+
+/// A pattern as a table of parts: part `i` has `kinds[i]` and numbers `a[i]`, `b[i]` and `c[i]`.
+///
+/// A character has its number in `a`. A set has in `a` where its ranges begin in `ranges` (pairs of
+/// the lowest and highest number), in `b` how many, and in `c` 1 when it is negated. A sequence or
+/// alternatives has in `a` where its parts begin in `kids` and in `b` how many. A repeat has its part
+/// in `a`, its least in `b` and its most in `c`, -1 for no end.
+public struct Slow: NoCopy {
+    kinds: Vector<Kind>
+    a: Vector<Int>
+    b: Vector<Int>
+    c: Vector<Int>
+    kids: Vector<Int>
+    ranges: Vector<Int>
+    root: Int
+}
+
+extension Slow {
+    public static func empty() -> Slow {
+        Slow(kinds: Vector<Kind>(), a: Vector<Int>(), b: Vector<Int>(), c: Vector<Int>(), kids: Vector<Int>(),
+             ranges: Vector<Int>(), root: 0)
+    }
+
+    /// Adds a part and returns its number.
+    public func add(&var self, kind: Kind, a: Int = 0, b: Int = 0, c: Int = 0) -> Int {
+        try! self.kinds.push(kind)
+        try! self.a.push(a)
+        try! self.b.push(b)
+        try! self.c.push(c)
+        self.kinds.len() - 1
+    }
+
+    /// Adds a sequence or alternatives of `parts`.
+    public func add_parts(&var self, kind: Kind, parts: &Vector<Int>) -> Int {
+        let first = self.kids.len()
+        for part in parts { try! self.kids.push(part) }
+        self.add(kind, a: first, b: parts.len())
+    }
+
+    /// Adds a set of the `pairs` of numbers, the lowest and the highest of each range.
+    public func add_set(&var self, pairs: &Vector<Int>, negated: Bool) -> Int {
+        let first = self.ranges.len()
+        for number in pairs { try! self.ranges.push(number) }
+        self.add(Kind.Set, a: first / 2, b: pairs.len() / 2, c: if negated { 1 } else { 0 })
+    }
+}
+
+/// What a search is asked: the options, as the engine takes them.
+public struct Rules {
+    ignore_case: Bool
+    lines: Bool
+    line_ending: Int
+    /// 0 for anything, 1 for a whole word, 2 for a whole line.
+    whole: Int
+}
+
+/// A text as characters.
+public struct Subject: NoCopy {
+    codes: Vector<Int>
+    /// The byte where character `i` begins, and the length of the text after the last.
+    offsets: Vector<Int>
+}
+
+/// Splits `text` into characters: UTF-8, in which a byte that belongs to none is a character of
+/// its own, `STRAY_BASE` and the byte. With `bytes` every byte is a character.
+public func subject_of(text: &[UInt8], bytes: Bool) -> Subject {
+    var subject = Subject(codes: Vector<Int>(), offsets: Vector<Int>())
+    var at = 0
+    while at < text.len() {
+        let lead = text[at] as Int
+        var width = 1
+        var code = lead
+        if lead >= 0x80 {
+            code = STRAY_BASE + lead
+            if not bytes {
+                // The width a lead byte asks for, and the range its first continuation may have.
+                var need = 0
+                var low = 0x80
+                var high = 0xBF
+                if lead >= 0xC2 && lead <= 0xDF { need = 1 }
+                if lead >= 0xE0 && lead <= 0xEF { need = 2 }
+                if lead >= 0xF0 && lead <= 0xF4 { need = 3 }
+                if lead == 0xE0 { low = 0xA0 }
+                if lead == 0xED { high = 0x9F }
+                if lead == 0xF0 { low = 0x90 }
+                if lead == 0xF4 { high = 0x8F }
+                if need > 0 && at + need < text.len() {
+                    var good = true
+                    var value = if need == 1 { lead - 0xC0 } else if need == 2 { lead - 0xE0 } else { lead - 0xF0 }
+                    for k in 1..need + 1 {
+                        let next = text[at + k] as Int
+                        let lowest = if k == 1 { low } else { 0x80 }
+                        let highest = if k == 1 { high } else { 0xBF }
+                        if next < lowest || next > highest { good = false; break }
+                        value = value * 64 + (next - 0x80)
+                    }
+                    if good {
+                        width = need + 1
+                        code = value
+                    }
+                }
+            }
+        }
+        try! subject.codes.push(code)
+        try! subject.offsets.push(at)
+        at += width
+    }
+    try! subject.offsets.push(text.len())
+    move subject
+}
+
+func is_word(code: Int) -> Bool {
+    (code >= 0x30 && code <= 0x39) || (code >= 0x41 && code <= 0x5A) || (code >= 0x61 && code <= 0x7A) || code == 0x5F
+}
+
+func lowered(code: Int) -> Int {
+    if code >= 0x41 && code <= 0x5A { code + 0x20 } else { code }
+}
+
+func swapped(code: Int) -> Int {
+    if code >= 0x41 && code <= 0x5A { code + 0x20 } else if code >= 0x61 && code <= 0x7A { code - 0x20 } else { code }
+}
+
+func nothing(n: Int) -> Vector<Bool> {
+    var out = Vector<Bool>()
+    for _ in 0..n + 1 { try! out.push(false) }
+    move out
+}
+
+extension Slow {
+    func in_set(&self, rules: &Rules, node: Int, code: Int) -> Bool {
+        var inside = false
+        for k in 0..self.b[node] {
+            let low = self.ranges[(self.a[node] + k) * 2]
+            let high = self.ranges[(self.a[node] + k) * 2 + 1]
+            if code >= low && code <= high { inside = true }
+            if rules.ignore_case && swapped(code) >= low && swapped(code) <= high { inside = true }
+        }
+        if self.c[node] == 0 { return inside }
+        if rules.lines && code == rules.line_ending { return false }
+        not inside
+    }
+
+    func holds(&self, rules: &Rules, text: &Subject, kind: Int, at: Int) -> Bool {
+        let n = text.codes.len()
+        let before = if at > 0 { text.codes[at - 1] } else { -1 }
+        let after = if at < n { text.codes[at] } else { -1 }
+        match kind {
+            case 0 -> if rules.lines { at == 0 || before == rules.line_ending } else { at == 0 },
+            case 1 -> if rules.lines { at == n || after == rules.line_ending } else { at == n },
+            case 2 -> not is_word(before) && is_word(after),
+            case 3 -> is_word(before) && not is_word(after),
+            case 4 -> is_word(before) != is_word(after),
+            case _ -> is_word(before) == is_word(after)
+        }
+    }
+
+    /// Returns every place where a match of part `node` that begins at `at` may end.
+    public func ends(&self, rules: &Rules, text: &Subject, node: Int, at: Int) -> Vector<Bool> {
+        let n = text.codes.len()
+        var out = nothing(n)
+        match self.kinds[node] {
+            case Empty -> { out[at] = true },
+            case Character -> {
+                if at < n {
+                    let code = text.codes[at]
+                    let want = self.a[node]
+                    if code == want || (rules.ignore_case && lowered(code) == lowered(want)) { out[at + 1] = true }
+                }
+            },
+            case Any -> {
+                if at < n && not (rules.lines && text.codes[at] == rules.line_ending) { out[at + 1] = true }
+            },
+            case Set -> {
+                if at < n && self.in_set(&rules, node, text.codes[at]) { out[at + 1] = true }
+            },
+            case Assertion -> {
+                if self.holds(&rules, &text, self.a[node], at) { out[at] = true }
+            },
+            case Sequence -> {
+                var current = nothing(n)
+                current[at] = true
+                for k in 0..self.b[node] {
+                    var next = nothing(n)
+                    for place in 0..n + 1 {
+                        if current[place] {
+                            let more = self.ends(&rules, &text, self.kids[self.a[node] + k], place)
+                            for end in 0..n + 1 { if more[end] { next[end] = true } }
+                        }
+                    }
+                    current = move next
+                }
+                out = move current
+            },
+            case Alternatives -> {
+                for k in 0..self.b[node] {
+                    let more = self.ends(&rules, &text, self.kids[self.a[node] + k], at)
+                    for end in 0..n + 1 { if more[end] { out[end] = true } }
+                }
+            },
+            case Repeat -> {
+                let child = self.a[node]
+                let least = self.b[node]
+                let most = self.c[node]
+                var current = nothing(n)
+                current[at] = true
+                var turn = 0
+                while {
+                    if turn >= least { for place in 0..n + 1 { if current[place] { out[place] = true } } }
+                    if most >= 0 && turn >= most { break }
+                    var next = nothing(n)
+                    for place in 0..n + 1 {
+                        if current[place] {
+                            let more = self.ends(&rules, &text, child, place)
+                            for end in 0..n + 1 { if more[end] { next[end] = true } }
+                        }
+                    }
+                    // Past the least, a turn that reaches nothing new reaches nothing new later either.
+                    if turn >= least {
+                        var fresh = false
+                        for place in 0..n + 1 { if next[place] && not out[place] { fresh = true } }
+                        if not fresh { break }
+                    }
+                    current = move next
+                    turn += 1
+                }
+            }
+        }
+        move out
+    }
+
+    func surrounded(&self, rules: &Rules, text: &Subject, start: Int, end: Int) -> Bool {
+        let n = text.codes.len()
+        let before = if start > 0 { text.codes[start - 1] } else { -1 }
+        let after = if end < n { text.codes[end] } else { -1 }
+        if rules.whole == 1 { return not is_word(before) && not is_word(after) }
+        if rules.whole == 2 {
+            if rules.lines {
+                return (start == 0 || before == rules.line_ending) && (end == n || after == rules.line_ending)
+            }
+            return start == 0 && end == n
+        }
+        true
+    }
+
+    /// Returns the leftmost match that begins at character `from` or later, and the longest of
+    /// those, as characters: the start and the end.
+    public func find(&self, rules: &Rules, text: &Subject, from: Int) -> (Int, Int)? {
+        let n = text.codes.len()
+        for start in from..n + 1 {
+            let reach = self.ends(&rules, &text, self.root, start)
+            var best = -1
+            for end in start..n + 1 {
+                if reach[end] && self.surrounded(&rules, &text, start, end) { best = end }
+            }
+            if best >= 0 { return (start, best) }
+        }
+        None
+    }
+}

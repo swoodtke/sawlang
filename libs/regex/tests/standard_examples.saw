@@ -1,0 +1,106 @@
+// The examples of POSIX.1-2024 chapter 9 (XBD, Regular Expressions), each with its section.
+// A pattern the standard writes as a BRE is read in the basic notation, an ERE in the
+// extended; back-references and `*?` are read and refused as not supported yet.
+import regex.{Feature, RegexErrorKind}
+import support.harness.*
+
+func main() {
+    var failed = 0
+    let back_reference = RegexErrorKind.Unsupported(feature: Feature.BackReference)
+    let lazy = RegexErrorKind.Unsupported(feature: Feature.LazyRepeat)
+
+    // 9.1, leftmost and longest.
+    failed += basic("9.1a", "bb*", "(seq 'b' (rep 0 inf 'b'))")
+    failed += extended("9.1b", "(wee|week)(knights|night)",
+        "(seq (group 1 (alt (seq 'w' 'e' 'e') (seq 'w' 'e' 'e' 'k'))) (group 2 (alt (seq 'k' 'n' 'i' 'g' 'h' 't' 's') (seq 'n' 'i' 'g' 'h' 't'))))")
+    failed += basic("9.1c", "\\(.*\\).*", "(seq (group 1 (rep 0 inf .)) (rep 0 inf .))")
+    failed += basic("9.1d", "\\(a*\\)*", "(rep 0 inf (group 1 (rep 0 inf 'a')))")
+    failed += refuse_extended("9.1e", "(.*?).*", lazy, 3)
+
+    // 9.1, invalid: the BRE `\{1,2,3\}` does not comply with the grammar.
+    failed += refuse_basic("9.1f", "a\\\{1,2,3\\\}", RegexErrorKind.BadInterval, 1)
+
+    // 9.3.5, bracket expressions.
+    failed += basic("9.3.5a", "[abc]", "[a-c]")
+    failed += basic("9.3.5b", "[^abc]", "[^a-c]")
+    failed += basic("9.3.5c", "[-ac]", "[\\-ac]")
+    failed += basic("9.3.5d", "[ac-]", "[\\-ac]")
+    failed += basic("9.3.5e", "[^-ac]", "[^\\-ac]")
+    failed += basic("9.3.5f", "[^ac-]", "[^\\-ac]")
+    failed += basic("9.3.5g", "[%--]", "[%-\\-]")
+    failed += basic("9.3.5h", "[--@]", "[\\--@]")
+    failed += refuse_basic("9.3.5i", "[a--@]", RegexErrorKind.BadRange, 1)
+    failed += basic("9.3.5j", "[][.-.]-0]", "[\\--0\\]]")
+    failed += refuse_basic("9.3.5k", "[[.ch.]]", RegexErrorKind.BadCollating, 1)
+    failed += basic("9.3.5l", "[ch]", "[ch]")
+    failed += basic("9.3.5m", "[[=a=]b]", "[a-b]")
+    failed += extended("9.3.5n", "[[=a=]b]", "[a-b]")
+    failed += basic("9.3.5o", "[]a]", "[\\]a]")
+    failed += basic("9.3.5p", "[^]a]", "[^\\]a]")
+    failed += extended("9.3.5q", "[.(*+?\{|$\\]", "[$(*-+.?\\\\\{-|]")
+
+    // 9.3.6, subexpressions and repeats.
+    failed += basic("9.3.6a", "[ab]*", "(rep 0 inf [a-b])")
+    failed += basic("9.3.6b", "c\\\{3\\\}", "(rep 3 3 'c')")
+    failed += basic("9.3.6c", "\\(ab\\)\\\{4,\\\}", "(rep 4 inf (group 1 (seq 'a' 'b')))")
+    failed += basic("9.3.6d", "c\\\{1,3\\\}d", "(seq (rep 1 3 'c') 'd')")
+    failed += refuse_basic("9.3.6e", "^\\(.*\\)\\1$", back_reference, 7)
+    failed += refuse_basic("9.3.6f", "\\(a\\)*\\1", back_reference, 6)
+    failed += refuse_basic("9.3.6g", "\\(a\\(b\\)*\\)*\\2", back_reference, 12)
+    failed += refuse_basic("9.3.6h", "^\\(ab*\\)*\\1$", back_reference, 9)
+    failed += refuse_basic("9.3.6i", "\\(a\\)\\2", RegexErrorKind.NoSuchGroup, 5)
+
+    // 9.3.8, anchoring.
+    failed += basic("9.3.8a", "^ab", "(seq ^ 'a' 'b')")
+    failed += basic("9.3.8b", "\\(^ab\\)", "(group 1 (seq ^ 'a' 'b'))")
+    failed += basic("9.3.8c", "^abcdef$", "(seq ^ 'a' 'b' 'c' 'd' 'e' 'f' $)")
+
+    // 9.4.6, EREs matching multiple characters.
+    failed += extended("9.4.6a", "cd", "(seq 'c' 'd')")
+    failed += extended("9.4.6b", "(cd)", "(group 1 (seq 'c' 'd'))")
+    failed += extended("9.4.6c", "b+(bc)", "(seq (rep 1 inf 'b') (group 1 (seq 'b' 'c')))")
+    failed += extended("9.4.6d", "[ab]+", "(rep 1 inf [a-b])")
+    failed += extended("9.4.6e", "[ab][ab]*", "(seq [a-b] (rep 0 inf [a-b]))")
+    failed += extended("9.4.6f", "b*c", "(seq (rep 0 inf 'b') 'c')")
+    failed += extended("9.4.6g", "b*cd", "(seq (rep 0 inf 'b') 'c' 'd')")
+    failed += extended("9.4.6h", "[ab]*", "(rep 0 inf [a-b])")
+    failed += extended("9.4.6i", "b?c", "(seq (rep 0 1 'b') 'c')")
+    failed += extended("9.4.6j", "c\{3\}", "(rep 3 3 'c')")
+    failed += extended("9.4.6k", "(ab)\{2,\}", "(rep 2 inf (group 1 (seq 'a' 'b')))")
+    failed += extended("9.4.6l", ".*c", "(seq (rep 0 inf .) 'c')")
+    failed += refuse_extended("9.4.6m", ".*?c", lazy, 2)
+    failed += refuse_extended("9.4.6n", "a+?", lazy, 2)
+    failed += refuse_extended("9.4.6o", "a??", lazy, 2)
+    failed += refuse_extended("9.4.6p", "a\{2,3\}?", lazy, 6)
+
+    // 9.4.7, alternation.
+    failed += extended("9.4.7a", "a((bc)|d)", "(seq 'a' (group 1 (alt (group 2 (seq 'b' 'c')) 'd')))")
+
+    // 9.4.8, precedence.
+    failed += extended("9.4.8a", "abba|cde", "(alt (seq 'a' 'b' 'b' 'a') (seq 'c' 'd' 'e'))")
+
+    // 9.4.9, anchoring in the extended notation.
+    failed += extended("9.4.9a", "^ab", "(seq ^ 'a' 'b')")
+    failed += extended("9.4.9b", "(^ab)", "(group 1 (seq ^ 'a' 'b'))")
+    failed += extended("9.4.9c", "a^b", "(seq 'a' ^ 'b')")
+    failed += extended("9.4.9d", "ef$", "(seq 'e' 'f' $)")
+    failed += extended("9.4.9e", "(ef$)", "(group 1 (seq 'e' 'f' $))")
+    failed += extended("9.4.9f", "e$f", "(seq 'e' $ 'f')")
+
+    // 9.5.1, the quoted characters of each notation.
+    failed += basic("9.5.1a", "\\^\\.\\*\\[\\]\\$\\\\", "(seq '^' '.' '*' '[' ']' '$' '\\\\')")
+    failed += extended("9.5.1b", "\\^\\.\\[\\]\\$\\(\\)\\|\\*\\+\\?\\\{\\\}\\\\",
+        "(seq '^' '.' '[' ']' '$' '(' ')' '|' '*' '+' '?' '\{' '\}' '\\\\')")
+
+    // 9.3.2, the escaped characters whose meaning the basic notation defines.
+    failed += basic("9.3.2a", "\\(a\\)", "(group 1 'a')")
+    failed += basic("9.3.2b", "a\\\{2\\\}", "(rep 2 2 'a')")
+    failed += basic("9.3.2c", "\\]", "']'")
+
+    // 9.2, an implementation supports an RE of 256 bytes.
+    let pairs = repeated(" 'a' 'b'", 128)
+    failed += basic("9.2a", repeated("ab", 128), "(seq{pairs})")
+    failed += extended("9.2b", repeated("ab", 128), "(seq{pairs})")
+
+    finish("standard_examples", failed)
+}

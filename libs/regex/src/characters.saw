@@ -1,0 +1,101 @@
+//! Characters of a pattern: UTF-8 read into numbers, and the classes of ASCII.
+
+/// The characters from `low` to `high`, both included, by their numbers.
+@synthesize
+public(package) struct CodeRange: Comparable {
+    low: Int
+    high: Int
+}
+
+/// What a byte that belongs to no character counts as: this added to the byte.
+/// Such a byte is a character of its own, and no number of a character is as large.
+public(package) static STRAY: Int = 0x11_0000
+
+/// The last number a character has, the stray byte 0xFF.
+public(package) static LAST_CHARACTER: Int = STRAY + 0xFF
+
+/// The character at `at` and how many bytes it has. A byte that begins none, or
+/// one whose others are not all there, is `STRAY` and itself, one long.
+public(package) func decode(bytes: &[UInt8], at: Int) -> (Int, Int) {
+    let first = bytes[at] as Int
+    if first < 0x80 { return (first, 1) }
+    let length = if first >= 0xF0 { 4 } else if first >= 0xE0 { 3 } else { 2 }
+    if first < 0xC2 || first > 0xF4 || at + length > bytes.len() { return (STRAY + first, 1) }
+    var value = first & (0x7F >> length)
+    for i in 1..length {
+        let byte = bytes[at + i]
+        if (byte & 0xC0) != 0x80 { return (STRAY + first, 1) }
+        value = value << 6 | (byte & 0x3F) as Int
+    }
+    // Longer than it has to be, a surrogate, or past the last character.
+    let least = if length == 4 { 0x1_0000 } else if length == 3 { 0x800 } else { 0x80 }
+    if value < least || value > 0x10_FFFF || (value >= 0xD800 && value <= 0xDFFF) { return (STRAY + first, 1) }
+    (value, length)
+}
+
+/// The classes of characters a bracket expression names between `[:` and `:]`,
+/// each the ASCII characters of its name alone.
+public(package) enum Class: UInt8 {
+    case Alnum = 0
+    case Alpha = 1
+    case Blank = 2
+    case Cntrl = 3
+    case Digit = 4
+    case Graph = 5
+    case Lower = 6
+    case Print = 7
+    case Punct = 8
+    case Space = 9
+    case Upper = 10
+    case Xdigit = 11
+}
+
+extension Class {
+    /// How many classes there are: the raw numbers 0 up to this one name them.
+    public(package) static func count() -> Int { 12 }
+
+    /// The name a bracket expression gives the class.
+    public(package) func name(&self) -> String {
+        match self {
+            case Alnum -> "alnum",
+            case Alpha -> "alpha",
+            case Blank -> "blank",
+            case Cntrl -> "cntrl",
+            case Digit -> "digit",
+            case Graph -> "graph",
+            case Lower -> "lower",
+            case Print -> "print",
+            case Punct -> "punct",
+            case Space -> "space",
+            case Upper -> "upper",
+            case Xdigit -> "xdigit"
+        }
+    }
+
+    /// Adds the ranges of the class to `ranges`.
+    public(package) func add_to(&self, ranges: &var Vector<CodeRange>) -> Result<Void, AllocError> {
+        match self {
+            case Alnum -> { try add_pairs(&var ranges, &[0x30, 0x39, 0x41, 0x5A, 0x61, 0x7A][..]) },
+            case Alpha -> { try add_pairs(&var ranges, &[0x41, 0x5A, 0x61, 0x7A][..]) },
+            case Blank -> { try add_pairs(&var ranges, &[0x09, 0x09, 0x20, 0x20][..]) },
+            case Cntrl -> { try add_pairs(&var ranges, &[0x00, 0x1F, 0x7F, 0x7F][..]) },
+            case Digit -> { try add_pairs(&var ranges, &[0x30, 0x39][..]) },
+            case Graph -> { try add_pairs(&var ranges, &[0x21, 0x7E][..]) },
+            case Lower -> { try add_pairs(&var ranges, &[0x61, 0x7A][..]) },
+            case Print -> { try add_pairs(&var ranges, &[0x20, 0x7E][..]) },
+            case Punct -> { try add_pairs(&var ranges, &[0x21, 0x2F, 0x3A, 0x40, 0x5B, 0x60, 0x7B, 0x7E][..]) },
+            case Space -> { try add_pairs(&var ranges, &[0x09, 0x0D, 0x20, 0x20][..]) },
+            case Upper -> { try add_pairs(&var ranges, &[0x41, 0x5A][..]) },
+            case Xdigit -> { try add_pairs(&var ranges, &[0x30, 0x39, 0x41, 0x46, 0x61, 0x66][..]) }
+        }
+    }
+}
+
+// Adds the ranges `pairs` holds as low, high, low, high.
+func add_pairs(ranges: &var Vector<CodeRange>, pairs: &[Int]) -> Result<Void, AllocError> {
+    var at = 0
+    while at < pairs.len() {
+        try ranges.push(CodeRange(low: pairs[at], high: pairs[at + 1]))
+        at += 2
+    }
+}

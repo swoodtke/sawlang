@@ -1,0 +1,163 @@
+// What POSIX leaves undefined, and the choice, row by row of the design's table (SL:regex
+// section 2). Each row is read in both notations, for the constructs that the notations
+// spell differently.
+import regex.{Feature, RegexErrorKind}
+import support.harness.*
+
+func main() {
+    var failed = 0
+
+    // R1: `\+`, `\?` and `\|` are operators in the basic notation, and plain in the extended.
+    failed += basic("R1a", "a\\+", "(rep 1 inf 'a')")
+    failed += basic("R1b", "a\\?", "(rep 0 1 'a')")
+    failed += basic("R1c", "a\\|b", "(alt 'a' 'b')")
+    failed += extended("R1d", "a\\+", "(seq 'a' '+')")
+    failed += extended("R1e", "a\\?", "(seq 'a' '?')")
+    failed += extended("R1f", "a\\|b", "(seq 'a' '|' 'b')")
+    failed += basic("R1g", "a+b?c|d", "(seq 'a' '+' 'b' '?' 'c' '|' 'd')")
+
+    // R2: `\<` `\>` `\b` `\B` `\w` `\W` `\s` `\S`, in both.
+    failed += both("R2a", "\\<a\\>", "\\<a\\>", "(seq \\< 'a' \\>)")
+    failed += both("R2b", "\\ba\\B", "\\ba\\B", "(seq \\b 'a' \\B)")
+    failed += both("R2c", "\\w", "\\w", "[0-9A-Z_a-z]")
+    failed += both("R2d", "\\W", "\\W", "[^0-9A-Z_a-z]")
+    failed += both("R2e", "\\s", "\\s", "[\\t-\\r ]")
+    failed += both("R2f", "\\S", "\\S", "[^\\t-\\r ]")
+
+    // R3: `\n` is a newline and `\t` a tab.
+    failed += both("R3a", "\\n", "\\n", "'\\n'")
+    failed += both("R3b", "\\t", "\\t", "'\\t'")
+
+    // R4: another letter or digit after a backslash is an error, `\d` as well, and so are `\'` and
+    // a backtick; `_` is itself.
+    failed += refuse_basic("R4i", "\\'", RegexErrorKind.UnknownEscape, 0)
+    failed += refuse_extended("R4j", "a\\'", RegexErrorKind.UnknownEscape, 1)
+    failed += refuse_basic("R4k", "a\\`", RegexErrorKind.UnknownEscape, 1)
+    failed += refuse_extended("R4l", "\\`", RegexErrorKind.UnknownEscape, 0)
+    failed += refuse_basic("R4a", "\\q", RegexErrorKind.UnknownEscape, 0)
+    failed += refuse_extended("R4b", "\\q", RegexErrorKind.UnknownEscape, 0)
+    failed += refuse_basic("R4c", "a\\d", RegexErrorKind.UnknownEscape, 1)
+    failed += refuse_extended("R4d", "ab\\d", RegexErrorKind.UnknownEscape, 2)
+    failed += refuse_basic("R4e", "\\0", RegexErrorKind.UnknownEscape, 0)
+    failed += refuse_extended("R4f", "\\Q", RegexErrorKind.UnknownEscape, 0)
+    failed += both("R4g", "\\_", "\\_", "'_'")
+    failed += both("R4h", "\\-\\/\\é", "\\-\\/\\é", "(seq '-' '/' 'U+00E9')")
+
+    // R5: `a{` with no number after it is plain.
+    failed += extended("R5a", "a\{", "(seq 'a' '\{')")
+    failed += extended("R5b", "a\{b", "(seq 'a' '\{' 'b')")
+    failed += extended("R5c", "a\{}", "(seq 'a' '\{' '}')")
+    failed += basic("R5d", "a\{1,2}", "(seq 'a' '\{' '1' ',' '2' '}')")
+    failed += extended("R5e", "\{b", "(seq '\{' 'b')")
+
+    // R6: `a{1` is an error, and so is any count that does not close.
+    failed += refuse_extended("R6a", "a\{1", RegexErrorKind.BadInterval, 1)
+    failed += refuse_extended("R6b", "a\{1,", RegexErrorKind.BadInterval, 1)
+    failed += refuse_extended("R6c", "a\{1,2", RegexErrorKind.BadInterval, 1)
+    failed += refuse_extended("R6d", "a\{1x\}", RegexErrorKind.BadInterval, 1)
+    failed += refuse_basic("R6e", "a\\\{1", RegexErrorKind.BadInterval, 1)
+    failed += refuse_basic("R6f", "a\\\{1\}", RegexErrorKind.BadInterval, 1)
+    failed += refuse_basic("R6g", "a\\\{\\\}", RegexErrorKind.BadInterval, 1)
+    failed += refuse_basic("R6i", "a\\\{1x\}", RegexErrorKind.BadInterval, 1)
+    failed += refuse_basic("R6j", "a\\\{1,2\}", RegexErrorKind.BadInterval, 1)
+    failed += extended("R6k", "a\\\{1\\\}", "(seq 'a' '\{' '1' '\}')")
+    failed += refuse_extended("R6h", "a\{2,1\}", RegexErrorKind.BadInterval, 1)
+
+    // R7: `a{,2}` is 0 to 2.
+    failed += extended("R7a", "a\{,2\}", "(rep 0 2 'a')")
+    failed += basic("R7b", "a\\\{,2\\\}", "(rep 0 2 'a')")
+    failed += extended("R7c", "a\{,\}", "(rep 0 inf 'a')")
+    failed += extended("R7d", "a\{3\}", "(rep 3 3 'a')")
+    failed += extended("R7e", "a\{3,\}", "(rep 3 inf 'a')")
+    failed += basic("R7f", "a\\\{3,5\\\}", "(rep 3 5 'a')")
+
+    // R8: `a)` is plain in the extended notation; a `\)` in the basic one is refused.
+    failed += extended("R8a", "a)", "(seq 'a' ')')")
+    failed += basic("R8b", "a)", "(seq 'a' ')')")
+    failed += extended("R8c", "(a))", "(seq (group 1 'a') ')')")
+    failed += refuse_basic("R8d", "a\\)", RegexErrorKind.UnopenedGroup, 1)
+    failed += extended("R8e", "a\\)", "(seq 'a' ')')")
+
+    // R9: a repeat with nothing before it is an error in the extended notation.
+    failed += refuse_extended("R9a", "*a", RegexErrorKind.NothingToRepeat, 0)
+    failed += refuse_extended("R9b", "a|*b", RegexErrorKind.NothingToRepeat, 2)
+    failed += refuse_extended("R9c", "(*a)", RegexErrorKind.NothingToRepeat, 1)
+    failed += refuse_extended("R9d", "+a", RegexErrorKind.NothingToRepeat, 0)
+    failed += refuse_extended("R9e", "a|?", RegexErrorKind.NothingToRepeat, 2)
+    failed += refuse_extended("R9f", "\{1\}", RegexErrorKind.NothingToRepeat, 0)
+    failed += refuse_extended("R9g", "^*", RegexErrorKind.NothingToRepeat, 1)
+    failed += refuse_extended("R9h", "a$*", RegexErrorKind.NothingToRepeat, 2)
+    failed += refuse_extended("R9i", "\\<*", RegexErrorKind.NothingToRepeat, 2)
+    failed += refuse_basic("R9j", "\\\{1\\\}", RegexErrorKind.NothingToRepeat, 0)
+    failed += refuse_basic("R9k", "\\+a", RegexErrorKind.NothingToRepeat, 0)
+    failed += refuse_basic("R9l", "a\\|\\?", RegexErrorKind.NothingToRepeat, 3)
+
+    // R10: `*` is plain at the start of a basic pattern, of a group, of an alternative,
+    // and after the anchor that starts one.
+    failed += basic("R10a", "*a", "(seq '*' 'a')")
+    failed += basic("R10b", "\\(*a\\)", "(group 1 (seq '*' 'a'))")
+    failed += basic("R10c", "a\\|*b", "(alt 'a' (seq '*' 'b'))")
+    failed += basic("R10d", "^*a", "(seq ^ '*' 'a')")
+    failed += basic("R10e", "**", "(rep 0 inf '*')")
+    failed += basic("R10f", "\\(^*a\\)", "(group 1 (seq ^ '*' 'a'))")
+    failed += basic("R10g", "a*", "(rep 0 inf 'a')")
+
+    // R11: `a**` is a repeat of a repeat, which is `a*`.
+    failed += both("R11a", "a**", "a**", "(rep 0 inf (rep 0 inf 'a'))")
+    failed += extended("R11b", "a+*", "(rep 0 inf (rep 1 inf 'a'))")
+    failed += basic("R11c", "a*\\+", "(rep 1 inf (rep 0 inf 'a'))")
+
+    // R12: an empty alternative and an empty group are empty.
+    failed += extended("R12a", "a|", "(alt 'a' ())")
+    failed += extended("R12b", "|a", "(alt () 'a')")
+    failed += extended("R12c", "()", "(group 1 ())")
+    failed += extended("R12d", "a||b", "(alt 'a' () 'b')")
+    failed += extended("R12e", "(|a)", "(group 1 (alt () 'a'))")
+    failed += basic("R12f", "a\\|", "(alt 'a' ())")
+    failed += basic("R12g", "\\(\\)", "(group 1 ())")
+    failed += both("R12h", "", "", "()")
+
+    // R13: in the basic notation `^` after `\(` or `\|` is an anchor.
+    failed += basic("R13a", "\\(^a\\)", "(group 1 (seq ^ 'a'))")
+    failed += basic("R13b", "a\\|^b", "(alt 'a' (seq ^ 'b'))")
+    failed += basic("R13c", "^a", "(seq ^ 'a')")
+    failed += basic("R13d", "\\(a\\|^b\\)", "(group 1 (alt 'a' (seq ^ 'b')))")
+    failed += basic("R13e", "\\(a$\\)", "(group 1 (seq 'a' $))")
+    failed += basic("R13f", "a$\\|b", "(alt (seq 'a' $) 'b')")
+
+    // R14: elsewhere in the basic notation `^` and `$` are plain; in the extended they are anchors.
+    failed += basic("R14a", "a^b", "(seq 'a' '^' 'b')")
+    failed += basic("R14b", "a$b", "(seq 'a' '$' 'b')")
+    failed += extended("R14c", "a^b", "(seq 'a' ^ 'b')")
+    failed += extended("R14d", "a$b", "(seq 'a' $ 'b')")
+    failed += basic("R14e", "^^", "(seq ^ '^')")
+    failed += basic("R14f", "$$", "(seq '$' $)")
+    failed += basic("R14g", "$", "$")
+    failed += basic("R14h", "^", "^")
+    failed += basic("R14i", "^$", "(seq ^ $)")
+    failed += basic("R14j", "a$*", "(seq 'a' (rep 0 inf '$'))")
+
+    // R15: `\1` in the extended notation is a back-reference as in the basic one. This release
+    // reads it and refuses it as not supported yet; a group that is not closed before it
+    // is refused first.
+    failed += refuse_extended("R15a", "(a)\\1", RegexErrorKind.Unsupported(feature: Feature.BackReference), 3)
+    failed += refuse_basic("R15b", "\\(a\\)\\1", RegexErrorKind.Unsupported(feature: Feature.BackReference), 5)
+    failed += refuse_extended("R15c", "\\1", RegexErrorKind.NoSuchGroup, 0)
+    failed += refuse_extended("R15d", "(a\\1)", RegexErrorKind.NoSuchGroup, 2)
+    failed += refuse_basic("R15e", "\\(a\\)\\2", RegexErrorKind.NoSuchGroup, 5)
+    failed += refuse_extended("R15f", "(a)(b)\\2", RegexErrorKind.Unsupported(feature: Feature.BackReference), 6)
+
+    // R16: `[[:word:]]` is not offered.
+    failed += refuse_basic("R16a", "[[:word:]]", RegexErrorKind.UnknownClass, 1)
+    failed += refuse_extended("R16b", "a[[:word:]]", RegexErrorKind.UnknownClass, 2)
+    failed += refuse_extended("R16c", "[[:Alpha:]]", RegexErrorKind.UnknownClass, 1)
+    failed += refuse_extended("R16d", "[[:alpha]]", RegexErrorKind.UnknownClass, 1)
+
+    // R17: `[b-a]` is a range that runs backwards.
+    failed += refuse_basic("R17a", "[b-a]", RegexErrorKind.BadRange, 1)
+    failed += refuse_extended("R17b", "x[0-9b-a]", RegexErrorKind.BadRange, 5)
+    failed += extended("R17c", "[a-a]", "[a]")
+    failed += extended("R17d", "[a-b]", "[a-b]")
+
+    finish("design_table", failed)
+}

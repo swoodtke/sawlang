@@ -1,0 +1,61 @@
+// Every class POSIX names in a bracket expression, alone and in company, and the
+// classes of `\w` and `\s`. A class is the ASCII characters of its name; no other
+// character is in any class.
+import regex.{RegexErrorKind}
+import support.harness.*
+
+// `[[:name:]]` reads as `want`, in both notations.
+func class_row(name: String, want: String) -> Int {
+    both("C-{name}", "[[:{name}:]]", "[[:{name}:]]", want)
+}
+
+func main() {
+    var failed = 0
+
+    failed += class_row("alnum", "[0-9A-Za-z]")
+    failed += class_row("alpha", "[A-Za-z]")
+    failed += class_row("blank", "[\\t ]")
+    failed += class_row("cntrl", "[U+0000-U+001FU+007F]")
+    failed += class_row("digit", "[0-9]")
+    failed += class_row("graph", "[!-~]")
+    failed += class_row("lower", "[a-z]")
+    failed += class_row("print", "[ -~]")
+    failed += class_row("punct", "[!-/:-@[-`\{-~]")
+    failed += class_row("space", "[\\t-\\r ]")
+    failed += class_row("upper", "[A-Z]")
+    failed += class_row("xdigit", "[0-9A-Fa-f]")
+
+    // A set of every class is the whole of ASCII.
+    let classes = "[:alnum:][:alpha:][:blank:][:cntrl:][:digit:][:graph:][:lower:][:print:][:punct:][:space:][:upper:][:xdigit:]"
+    failed += both("C-all", "[{classes}]", "[{classes}]", "[U+0000-U+007F]")
+    failed += both("C-none", "[^{classes}]", "[^{classes}]", "[^U+0000-U+007F]")
+
+    // A class beside characters and ranges, in any order, comes out sorted and joined.
+    failed += both("C-mix1", "[_[:digit:]a-c]", "[_[:digit:]a-c]", "[0-9_a-c]")
+    failed += both("C-mix2", "[[:upper:]x[:lower:]]", "[[:upper:]x[:lower:]]", "[A-Za-z]")
+    failed += both("C-mix3", "[^[:space:]]", "[^[:space:]]", "[^\\t-\\r ]")
+    failed += both("C-mix4", "[[:digit:]-]", "[[:digit:]-]", "[\\-0-9]")
+    failed += both("C-mix5", "[]x[:digit:]]", "[]x[:digit:]]", "[0-9\\]x]")
+    failed += both("C-mix6", "[[:digit:][:digit:]]", "[[:digit:][:digit:]]", "[0-9]")
+    failed += both("C-mix7", "[é[:alpha:]]", "[é[:alpha:]]", "[A-Za-zU+00E9]")
+    failed += both("C-mix8", "[[:xdigit:]g-z]", "[[:xdigit:]g-z]", "[0-9A-Fa-z]")
+
+    // `\w` is the letters, digits and `_`, `\s` the white space, and a capital is the rest.
+    failed += both("C-w", "[\\w]", "[\\w]", "[\\\\w]")
+    failed += both("C-word", "\\w", "\\w", "[0-9A-Z_a-z]")
+    failed += both("C-notword", "\\W", "\\W", "[^0-9A-Z_a-z]")
+    failed += both("C-space", "\\s", "\\s", "[\\t-\\r ]")
+    failed += both("C-notspace", "\\S", "\\S", "[^\\t-\\r ]")
+
+    // A name that is not a class, or is cut short, or is in a bracket that is not closed.
+    failed += refuse_basic("C-bad1", "[[:alpha:]", RegexErrorKind.UnclosedBracket, 0)
+    failed += refuse_basic("C-bad2", "[[:alpha", RegexErrorKind.UnclosedBracket, 0)
+    failed += refuse_basic("C-bad3", "[[:", RegexErrorKind.UnclosedBracket, 0)
+    failed += refuse_basic("C-bad4", "[[:alp:]]", RegexErrorKind.UnknownClass, 1)
+    failed += refuse_basic("C-bad5", "[[::]]", RegexErrorKind.UnknownClass, 1)
+    failed += refuse_basic("C-bad6", "[a[:foo:]]", RegexErrorKind.UnknownClass, 2)
+    // The `-` after a class is no range: it is a character of the set, as it is last.
+    failed += both("C-bad7", "[[:alpha:]-z]", "[[:alpha:]-z]", "[\\-A-Za-z]")
+
+    finish("character_classes", failed)
+}

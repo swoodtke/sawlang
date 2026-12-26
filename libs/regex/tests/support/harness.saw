@@ -1,0 +1,117 @@
+// What the tests share: a row says how a pattern reads, or why it is refused and where.
+//
+// Each check returns 0 when the row holds and 1 after printing `FAIL id: ...`, so a test
+// adds them up and ends with `finish`.
+import regex.{Regex, RegexError, RegexErrorKind, Syntax}
+import std.data.{Data}
+
+/// The bytes of `text`.
+public func data_of(text: String) -> Data {
+    try! text.to_data()
+}
+
+/// The bytes `bytes` names, each as a number.
+public func bytes_of(bytes: &[Int]) -> Data {
+    var data = Data()
+    for i in 0..bytes.len() { try! data.push(bytes[i] as UInt8) }
+    data
+}
+
+/// `data` followed by `more`.
+public func joined(data: &Data, more: &Data) -> Data {
+    var out = Data()
+    for i in 0..data.len() { try! out.push(data[i]) }
+    for i in 0..more.len() { try! out.push(more[i]) }
+    out
+}
+
+/// The text `n` of `unit` make.
+public func repeated(unit: String, n: Int) -> String {
+    var out = StringBuilder()
+    for _ in 0..n { try! out.append(unit) }
+    out.build()
+}
+
+/// Reads one pattern of bytes.
+public func read(pattern: &Data, syntax: Syntax, bytes: Bool) -> Result<Regex, RegexError> {
+    Regex.any_of(&[pattern][..], syntax, bytes: bytes)
+}
+
+/// The row holds when the pattern is read as `want` says.
+public func accept_data(id: String, pattern: &Data, syntax: Syntax, bytes: Bool, want: String) -> Int {
+    match read(&pattern, syntax, bytes) {
+        case Ok(regex) -> {
+            let got = regex.describe()
+            if got == want { return 0 }
+            print("FAIL {id}: read {got}, want {want}")
+            1
+        },
+        case Err(e) -> {
+            print("FAIL {id}: refused: {e}, want {want}")
+            1
+        }
+    }
+}
+
+/// The row holds when the pattern is refused for `kind` at byte `offset` of pattern `number`.
+public func refuse_in(id: String, patterns: &Vector<Data>, syntax: Syntax, bytes: Bool,
+                      kind: RegexErrorKind, number: Int, offset: Int) -> Int {
+    match Regex.any_of(&patterns[..], syntax, bytes: bytes) {
+        case Ok(regex) -> {
+            print("FAIL {id}: accepted as {regex.describe()}, want a refusal at byte {offset}")
+            1
+        },
+        case Err(e) -> {
+            if e.kind == kind && e.pattern == number && e.offset == offset { return 0 }
+            print("FAIL {id}: refused as {e} (kind {e.kind == kind}, pattern {e.pattern}, offset {e.offset}), want pattern {number} offset {offset}")
+            1
+        }
+    }
+}
+
+/// The row holds when the one pattern is refused for `kind` at byte `offset`.
+public func refuse_data(id: String, pattern: &Data, syntax: Syntax, bytes: Bool, kind: RegexErrorKind, offset: Int) -> Int {
+    let one: Vector<Data> = [pattern]
+    refuse_in(id, &one, syntax, bytes, kind, 0, offset)
+}
+
+/// `pattern` in `syntax` reads as `want`.
+public func accept(id: String, pattern: String, syntax: Syntax, want: String) -> Int {
+    accept_data(id, &data_of(pattern), syntax, false, want)
+}
+
+/// `pattern` in `syntax` is refused for `kind` at byte `offset`.
+public func refuse(id: String, pattern: String, syntax: Syntax, kind: RegexErrorKind, offset: Int) -> Int {
+    refuse_data(id, &data_of(pattern), syntax, false, kind, offset)
+}
+
+/// `pattern` in the basic notation reads as `want`.
+public func basic(id: String, pattern: String, want: String) -> Int {
+    accept("{id}b", pattern, Syntax.Basic, want)
+}
+
+/// `pattern` in the extended notation reads as `want`.
+public func extended(id: String, pattern: String, want: String) -> Int {
+    accept("{id}e", pattern, Syntax.Extended, want)
+}
+
+/// `pattern` in the basic notation is refused for `kind` at byte `offset`.
+public func refuse_basic(id: String, pattern: String, kind: RegexErrorKind, offset: Int) -> Int {
+    refuse("{id}b", pattern, Syntax.Basic, kind, offset)
+}
+
+/// `pattern` in the extended notation is refused for `kind` at byte `offset`.
+public func refuse_extended(id: String, pattern: String, kind: RegexErrorKind, offset: Int) -> Int {
+    refuse("{id}e", pattern, Syntax.Extended, kind, offset)
+}
+
+/// `pattern` reads as the same tree in both notations, which differ only in how it is spelled.
+public func both(id: String, basic_pattern: String, extended_pattern: String, want: String) -> Int {
+    basic(id, basic_pattern, want) + extended(id, extended_pattern, want)
+}
+
+/// Ends the test: it passes when no row failed.
+public func finish(name: String, failed: Int) {
+    assert(failed == 0, "{name}: {failed} rows failed")
+    print("{name}: ok")
+}

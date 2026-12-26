@@ -1,0 +1,52 @@
+// Many patterns at once, as `grep -f` gives them: toybox's speed test has 10,332 patterns of 76
+// characters, which must be read, searched and found with the default memory. Each pattern is
+// within the limit of one, and together they are bounded by the program, not by 64 KiB.
+import regex.{DEFAULT_MEMORY, Regex, Syntax}
+import std.data.{Data}
+import support.cases.{Random}
+import support.harness.*
+
+static COUNT: Int = 10_332
+static WIDTH: Int = 76
+
+func main() {
+    var failed = 0
+    var random = Random.seeded(10_332)
+    var patterns = Vector<Data>()
+    for _ in 0..COUNT {
+        var word = Data()
+        for _ in 0..WIDTH { try! word.push((0x61 + random.below(26)) as UInt8) }
+        try! patterns.push(word)
+    }
+    // A text of a line for every hundredth pattern, with the pattern in the middle of it, and
+    // a line that holds only the first 75 letters of one.
+    var text = Data()
+    var planted = 0
+    for k in 0..COUNT {
+        if k % 100 != 0 { continue }
+        for _ in 0..5 { try! text.push(0x2D) }
+        try! text.append(patterns[k])
+        for _ in 0..5 { try! text.push(0x2E) }
+        try! text.push(0x0A)
+        planted += 1
+        for j in 0..WIDTH - 1 { try! text.push(patterns[k][j]) }
+        try! text.push(0x0A)
+    }
+    let regex = match Regex.any_of(&patterns[..], Syntax.Literal, lines: true) {
+        case Ok(regex) -> regex,
+        case Err(e) -> { print("FAIL N1: refused: {e}"); finish("many_patterns", 1); return }
+    }
+    var found = 0
+    var at = 0
+    while at < text.len() {
+        guard let hit = try! regex.find(&text[..], from: at) else { break }
+        if hit.end - hit.start != WIDTH { print("FAIL N2: a match of {hit.end - hit.start} bytes"); failed += 1 }
+        found += 1
+        at = hit.end
+    }
+    if found != planted { print("FAIL N3: found {found}, planted {planted}"); failed += 1 }
+    let stats = regex.statistics()
+    if stats.peak_table_bytes > DEFAULT_MEMORY { print("FAIL N4: {stats.peak_table_bytes} bytes held"); failed += 1 }
+    print("many_patterns: {COUNT} patterns of {WIDTH}, {stats.instructions} instructions, {stats.classes} classes, {found} found, {stats.peak_table_bytes} bytes held, emptied {stats.flushes} times")
+    finish("many_patterns", failed)
+}

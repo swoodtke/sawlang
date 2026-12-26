@@ -1,0 +1,188 @@
+// The limits: a repeat over 1,000, a pattern over 64 KiB, groups more than 200 deep and a
+// tree nested more than 1,000 deep. The rows that read deep patterns run in a
+// copy of the program with a stack of 1 MiB, as sawos's is.
+import regex.{Regex, RegexErrorKind, Syntax}
+import std.data.{Data}
+import std.env.{Env}
+import std.process.{Command, Process}
+import support.harness.*
+
+// `open` written `n` times, `body`, then `close` written `n` times.
+func nested(open: String, body: String, close: String, n: Int) -> String {
+    "{repeated(open, n)}{body}{repeated(close, n)}"
+}
+
+// The rows about repeats, whose counts are read and checked, never expanded.
+func repeat_rows() -> Int {
+    var failed = 0
+    failed += extended("L1a", "a\{1000\}", "(rep 1000 1000 'a')")
+    failed += extended("L1b", "a\{0,1000\}", "(rep 0 1000 'a')")
+    failed += extended("L1c", "a\{1000,\}", "(rep 1000 inf 'a')")
+    failed += basic("L1d", "a\\\{1000\\\}", "(rep 1000 1000 'a')")
+    failed += basic("L1e", "a\\\{1000,\\\}", "(rep 1000 inf 'a')")
+    failed += refuse_extended("L1f", "a\{1001\}", RegexErrorKind.RepeatTooLarge, 1)
+    failed += refuse_extended("L1g", "a\{0,1001\}", RegexErrorKind.RepeatTooLarge, 1)
+    failed += refuse_extended("L1h", "a\{1001,\}", RegexErrorKind.RepeatTooLarge, 1)
+    failed += refuse_extended("L1i", "a\{1000,1001\}", RegexErrorKind.RepeatTooLarge, 1)
+    failed += refuse_extended("L1j", "a\{,1001\}", RegexErrorKind.RepeatTooLarge, 1)
+    failed += refuse_basic("L1k", "a\\\{1001\\\}", RegexErrorKind.RepeatTooLarge, 1)
+    failed += refuse_basic("L1l", "a\\\{0,2000\\\}", RegexErrorKind.RepeatTooLarge, 1)
+    // A number that does not fit an integer is over the limit, not an overflow.
+    failed += refuse_extended("L1m", "a\{99999999999999999999999999\}", RegexErrorKind.RepeatTooLarge, 1)
+    failed += refuse_extended("L1n", "xx(a\{1,99999999999999999999999999\})", RegexErrorKind.RepeatTooLarge, 4)
+    // A count that runs backwards is a bad count; one over the limit is too large, whichever fault comes first.
+    failed += refuse_extended("L1o", "a\{1000,999\}", RegexErrorKind.BadInterval, 1)
+    failed += refuse_extended("L1p", "a\{2000,1\}", RegexErrorKind.RepeatTooLarge, 1)
+    // A repeat of a repeat reads each count by itself.
+    failed += extended("L1q", "a\{1000\}\{1000\}", "(rep 1000 1000 (rep 1000 1000 'a'))")
+    return failed
+}
+
+// The rows about the size of a pattern.
+func size_rows() -> Int {
+    var failed = 0
+    let largest = 1 << 16
+    let full = data_of(repeated("a", largest))
+    let over = data_of(repeated("a", largest + 1))
+    let all: Vector<Syntax> = [Syntax.Basic, Syntax.Extended, Syntax.Literal]
+    for syntax in all {
+        let id = "L2-{syntax_word(syntax)}"
+        match read(&full, syntax, false) {
+            case Ok(regex) -> { if regex.group_count() != 0 { print("FAIL {id}: groups"); failed += 1 } },
+            case Err(e) -> { print("FAIL {id}: the largest pattern is refused: {e}"); failed += 1 }
+        }
+        failed += refuse_data("{id}-over", &over, syntax, false, RegexErrorKind.TooLarge, largest)
+        failed += refuse_data("{id}-bytes", &over, syntax, true, RegexErrorKind.TooLarge, largest)
+    }
+    // Of several patterns, the one that is too large is named, and each has the limit to itself.
+    let several: Vector<Data> = [full, over, full]
+    failed += refuse_in("L2-several", &several, Syntax.Extended, false, RegexErrorKind.TooLarge, 1, largest)
+    let fine: Vector<Data> = [full, full, full]
+    match Regex.any_of(&fine[..], Syntax.Literal) {
+        case Ok(_) -> {},
+        case Err(e) -> { print("FAIL L2-fine: {e}"); failed += 1 }
+    }
+    return failed
+}
+
+func syntax_word(syntax: Syntax) -> String {
+    match syntax {
+        case Basic -> "basic",
+        case Extended -> "extended",
+        case Literal -> "literal"
+    }
+}
+
+// The rows that read deep patterns.
+func depth_rows() -> Int {
+    var failed = 0
+    let limit = 200
+    // 200 groups inside one another are read, and 201 are refused at the 201st opening.
+    let both_forms: Vector<Syntax> = [Syntax.Basic, Syntax.Extended]
+    for syntax in both_forms {
+        let basic_form = syntax == Syntax.Basic
+        let open = if basic_form { "\\(" } else { "(" }
+        let close = if basic_form { "\\)" } else { ")" }
+        let id = "L3-{syntax_word(syntax)}"
+        let ok = data_of(nested(open, "a", close, limit))
+        match read(&ok, syntax, false) {
+            case Ok(regex) -> {
+                if regex.group_count() != limit { print("FAIL {id}: {regex.group_count()} groups"); failed += 1 }
+                let text = regex.describe()
+                if text.len() < limit { print("FAIL {id}: text"); failed += 1 }
+            },
+            case Err(e) -> { print("FAIL {id}: 200 deep is refused: {e}"); failed += 1 }
+        }
+        let over = data_of(nested(open, "a", close, limit + 1))
+        failed += refuse_data("{id}-201", &over, syntax, false, RegexErrorKind.TooDeep, limit * open.len())
+        // Unclosed, the 201st opening is still the fault that is named.
+        let unclosed = data_of(repeated(open, limit + 1))
+        failed += refuse_data("{id}-201-open", &unclosed, syntax, false, RegexErrorKind.TooDeep, limit * open.len())
+        // Groups beside each other are not nested: 1,000 of them are read.
+        let beside = data_of(repeated("{open}a{close}", 1000))
+        match read(&beside, syntax, false) {
+            case Ok(regex) -> { if regex.group_count() != 1000 { print("FAIL {id}: beside {regex.group_count()}"); failed += 1 } },
+            case Err(e) -> { print("FAIL {id}: groups beside each other: {e}"); failed += 1 }
+        }
+    }
+    // The deepest tree that 200 groups make: at each, an alternative, a sequence and a repeat.
+    for syntax in both_forms {
+        let basic_form = syntax == Syntax.Basic
+        let open = if basic_form { "\\(a\\|b\\(" } else { "(a|b(" }
+        let close = if basic_form { "\\)*\\)*" } else { ")*)*" }
+        let id = "L4-{syntax_word(syntax)}"
+        let heavy = data_of(nested(open, "c", close, limit / 2))
+        match read(&heavy, syntax, false) {
+            case Ok(regex) -> {
+                if regex.group_count() != limit { print("FAIL {id}: {regex.group_count()} groups"); failed += 1 }
+                let text = regex.describe()
+                if text.len() < limit { print("FAIL {id}: text"); failed += 1 }
+            },
+            case Err(e) -> { print("FAIL {id}: heavy 200 deep is refused: {e}"); failed += 1 }
+        }
+        let heavy_over = data_of(nested(open, "c", close, limit / 2 + 1))
+        failed += refuse_data("{id}-over", &heavy_over, syntax, false, RegexErrorKind.TooDeep, (limit / 2) * open.len())
+    }
+    // A tree is at most 1,000 deep: a character and 999 repeats, and then one more.
+    let marks = data_of("a{repeated("*", 999)}")
+    failed += extended_deep("L5a", &marks, 999)
+    let more = data_of("a{repeated("*", 1000)}")
+    failed += refuse_data("L5b", &more, Syntax.Extended, false, RegexErrorKind.TooDeep, 0)
+    let plus = data_of("xy{repeated("+", 1000)}")
+    failed += refuse_data("L5c", &plus, Syntax.Extended, false, RegexErrorKind.TooDeep, 1)
+    return failed
+}
+
+// The pattern `marks` is read and described.
+func extended_deep(id: String, marks: &Data, depth: Int) -> Int {
+    match read(&marks, Syntax.Extended, false) {
+        case Ok(regex) -> {
+            let text = regex.describe()
+            // "(rep 0 inf " is 11 characters, the closing parenthesis 1, and "'a'" 3.
+            if text.len() != depth * 12 + 3 {
+                print("FAIL {id}: text of {text.len()} characters")
+                return 1
+            }
+            return 0
+        },
+        case Err(e) -> {
+            print("FAIL {id}: {e}")
+            return 1
+        }
+    }
+}
+
+// The deep rows run in a copy of this program whose main thread has a stack of 1 MiB, as
+// sawos gives a task: the shell lowers the limit and starts the program again.
+func deep_rows_on_one_mebibyte() -> Int {
+    let program = try! Env.executable_path()
+    var command = Command(program: "/bin/sh")
+    try! command.arg("-c")
+    try! command.arg("ulimit -s 1024 && exec \"$0\" deep")
+    try! command.arg(program)
+    command.merge_stderr()
+    match command.output() {
+        case Ok(output) -> {
+            if output.status.success() { return 0 }
+            print("FAIL L6: the deep rows ended with {output.status}:\n{output.stdout}")
+            1
+        },
+        case Err(e) -> {
+            print("FAIL L6: {e}")
+            1
+        }
+    }
+}
+
+func main() {
+    let args = try! Env.args()
+    if args.len() > 1 && args[1] == "deep" {
+        let failed = depth_rows()
+        if failed != 0 { Process.exit(1) }
+        return
+    }
+    var failed = repeat_rows()
+    failed += size_rows()
+    failed += deep_rows_on_one_mebibyte()
+    finish("limits", failed)
+}

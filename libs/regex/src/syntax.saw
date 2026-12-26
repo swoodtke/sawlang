@@ -1,0 +1,23 @@
+//! The notations a pattern may be written in.
+
+/// The notation a pattern is written in.
+///
+/// ```saw-fragment
+/// import regex.{Regex, Syntax}
+///
+/// let basic = try Regex("a\\(b\\|c\\)", Syntax.Basic)
+/// let extended = try Regex("a(b|c)", Syntax.Extended)
+/// print(basic.group_count() == extended.group_count())
+/// // prints: true
+/// ```
+public enum Syntax {
+    /// POSIX's basic form, as `grep` and `sed` read it: `\(` `\)` `\{` `\}` `\|`
+    /// `\+` and `\?` are the operators, and `*` is plain where nothing comes
+    /// before it to repeat.
+    case Basic
+    /// POSIX's extended form, as `grep -E`, `sed -E` and `awk` read it: `(` `)`
+    /// `{` `}` `|` `+` and `?` are the operators.
+    case Extended
+    /// The pattern is the text itself, every character plain.
+    case Literal
+}

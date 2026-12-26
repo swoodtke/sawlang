@@ -1,0 +1,80 @@
+//! The working memory of one search: the tables of states of the runs a search makes.
+//!
+//! A `Regex` shares its programs, which never change, and gives each search an `Engine` of its
+//! own from a pool. An engine makes the table of a run when the first search needs it, so a
+//! program that is only asked whether it matches never has the others.
+//!
+//! ENTRY POINTS: `Engine.find`, `Engine.matches`.
+
+import regex.automaton.{Automaton, Mode}
+import regex.program.{Program}
+
+/// Where a match lies in its text: the bytes from `start` up to `end`.
+public struct Match {
+    /// The byte where the match begins.
+    start: Int
+    /// The byte after the match.
+    end: Int
+}
+
+/// What the runs of an engine did since its counts were last taken.
+public(package) struct Counts {
+    steps: Int
+    flushes: Int
+    peak: Int
+}
+
+/// The tables of states a search works in, each in a box so that moving an engine moves three words.
+public(package) struct Engine: NoCopy {
+    limit: Int
+    /// Whether any match ends: for `matches`.
+    any: Box<Automaton>?
+    /// The end of the leftmost match.
+    leftmost: Box<Automaton>?
+    /// The start of a match whose end is known, with the program that reads backwards.
+    back: Box<Automaton>?
+}
+
+extension Engine {
+    /// An engine whose tables hold `limit` bytes each at most, and which has made none yet.
+    public(package) static func empty(limit: Int) -> Engine {
+        Engine(limit: limit, any: None, leftmost: None, back: None)
+    }
+
+    /// Returns whether a match ends anywhere from `from` on.
+    public(package) func matches(&var self, forward: &Program, text: &[UInt8], from: Int) -> Result<Bool, AllocError> {
+        if self.any.is_none() { self.any = try Box.make(try Automaton(&forward, Mode.Any, false, self.limit)) }
+        let stop = try self.any!.value().run(&forward, &text, from)
+        stop >= 0
+    }
+
+    /// Returns the leftmost match that begins at `from` or later, the longest of those that begin
+    /// there.
+    public(package) func find(&var self, forward: &Program, backward: &Program, text: &[UInt8], from: Int) -> Result<Match?, AllocError> {
+        if self.leftmost.is_none() { self.leftmost = try Box.make(try Automaton(&forward, Mode.Leftmost, false, self.limit)) }
+        let stop = try self.leftmost!.value().run(&forward, &text, from)
+        if stop < 0 { return None }
+        if self.back.is_none() { self.back = try Box.make(try Automaton(&backward, Mode.Anchored, true, self.limit)) }
+        let start = try self.back!.value().run_back(&backward, &text, from, stop)
+        if start < 0 { panic("Regex.find: a match ends at {} and begins nowhere", stop) }
+        Match(start: start, end: stop)
+    }
+
+    /// Returns what the runs did since the last call, and starts the counts again.
+    public(package) func take_counts(&var self) -> Counts {
+        var counts = Counts(steps: 0, flushes: 0, peak: 0)
+        if &var run = self.any { collect(&var counts, &var run.value()) }
+        if &var run = self.leftmost { collect(&var counts, &var run.value()) }
+        if &var run = self.back { collect(&var counts, &var run.value()) }
+        counts
+    }
+}
+
+// Adds what `run` did to `counts` and starts its counts again; its peak is a high-water mark.
+func collect(counts: &var Counts, run: &var Automaton) {
+    counts.steps += run.steps
+    counts.flushes += run.flushes
+    counts.peak = counts.peak.max(run.peak)
+    run.steps = 0
+    run.flushes = 0
+}

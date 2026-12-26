@@ -1,0 +1,32 @@
+//! The limits a pattern is read within.
+
+/// The largest repeat count: `a{1000}` is read, `a{1001}` is refused. A repeat
+/// count is a copy of its operand in the program a search runs.
+public(package) static MAX_REPEAT: Int = 1000
+
+/// How many groups may stand inside one another: 200 are read, a 201st is refused.
+/// Reading a group recurses, and sawos gives a task a stack of 1 MiB.
+public(package) static MAX_GROUP_DEPTH: Int = 200
+
+/// How many bytes one pattern may have.
+public(package) static MAX_PATTERN_BYTES: Int = 1 << 16
+
+/// How many nodes may stand inside one another on a path of the tree, groups,
+/// alternatives, sequences and repeat marks together. Every walk over the tree
+/// recurses at most this deep, and 200 groups with a repeat, a sequence and
+/// alternatives at each fit well within it.
+public(package) static MAX_TREE_DEPTH: Int = 1000
+
+/// How many instructions the program of one `Regex` may have, counting what a repeat
+/// copies. A program takes 12 bytes an instruction, and the search makes a second one that
+/// reads backwards. `a{1,1000}` is a thousand; `((a{1,100}){1,100}){1,100}` is far more
+/// and is refused before the first copy that would pass the limit.
+public(package) static MAX_INSTRUCTIONS: Int = 1 << 20
+
+/// How many entries the sets of a program may have together: one for each set and class
+/// of characters that the program tells apart.
+public(package) static MAX_SET_ENTRIES: Int = 1 << 24
+
+/// The bytes a table of states may hold, for each run of a search that is on, when a pattern
+/// asks for no other limit.
+public static DEFAULT_MEMORY: Int = 8 << 20
