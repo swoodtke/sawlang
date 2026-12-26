@@ -1,0 +1,268 @@
+// probe: stated
+// about: `Command.redirect_stdin`, `redirect_stdout` and `redirect_stderr` of a `File`: the child gets a duplicate, so the file stays this process's, open and usable, and may be closed before the spawn; everyone who writes through one open file shares its position, two streams, a second child and this process among them, and nothing is written over; an append appends; a read of the child's moves this process's position; a wait ends with the child while a process it left behind still holds the file; a command can be started again; a file opened for the other direction or closed is refused with the stream left as it was; and no duplicate outlives its command, conformance row K341 (SL-1093)
+// speeds: -O0 -O2
+// leaks: none
+// prints: in a task
+// prints: two streams, this process, a second child: "out err mine out err "
+// prints: merged: "out err "
+// prints: an append: "kept out out "
+// prints: opened twice, one position each: "err "
+// prints: closed before the spawn: "out "
+// prints: what each read of eight bytes: "ab", "cd", "ef", "gh"
+// prints: the child waits for its input: "late", exited with code 0
+// prints: a wait ends with the child: exited with code 0, while the one it left behind writes on: "left behind"
+// prints: a lock lives as long as a child has the file: false, true
+// prints: not captured: "", ""
+// prints: opened to read: redirect "/bin/sh" failed (invalid argument), redirect "/bin/sh" failed (invalid argument)
+// prints: opened to write: redirect "/bin/sh" failed (invalid argument)
+// prints: closed: redirect "/bin/sh" failed (invalid argument)
+// prints: the stream stays what it was: "out"
+// prints: the last call wins: "out", "", "kept"
+// prints: a FIFO's reader sees the end once the command is gone: "out ", or sends its output elsewhere: "out "
+// prints: a program that is not there, twice: launch "saw_probe_no_such_program" failed (not found), launch "saw_probe_no_such_program" failed (not found), then this process writes: "mine "
+// prints: in a thread: the same
+// prints: descriptors left open: 0
+import std.data
+import std.directory.{Directory}
+import std.env.{Env}
+import std.file.{File}
+import std.path.{Path}
+import std.process.{Command}
+import std.systemerror.{SystemError}
+
+extern "C" {
+    func getpid() safe -> Int32
+}
+
+func sh(script: String) -> Command {
+    var c = Command(program: "/bin/sh")
+    try! c.args(["-c", script])
+    move c
+}
+
+func contents(path: Path) -> String {
+    var file = try! File.open(path)
+    (try! (try! file.read()).to_string()).replace("\n", " ")
+}
+
+func put(path: Path, text: String) {
+    let file = try! File.create(path)
+    let _ = try! file.write(try! text.to_data())
+}
+
+func refusal(answer: Result<Void, SystemError>) -> String {
+    match answer { case Ok(_) -> "taken", case Err(e) -> "{e}" }
+}
+
+func ran(command: &Command) -> String {
+    match command.wait() { case Ok(status) -> "{status}", case Err(e) -> "{e}" }
+}
+
+func eight(command: &Command) -> String {
+    (try! command.output()).stdout
+}
+
+func all(place: String) -> String {
+    var said = StringBuilder()
+    let path = Path("{place}.log")
+    let other = Path("{place}.other")
+    let both = "echo out; echo err >&2"
+
+    let shared = try! File.create(path)
+    var twice = sh(both)
+    try! twice.redirect_stdout(to: &shared)
+    try! twice.redirect_stderr(to: &shared)
+    let _ = try! twice.wait()
+    let _ = try! shared.write(try! "mine\n".to_data())
+    let _ = try! twice.wait()
+    try! said.append("two streams, this process, a second child: \"{contents(path)}\"\n")
+
+    let merges = try! File.create(path)
+    var merged = sh(both)
+    try! merged.redirect_stdout(to: &merges)
+    merged.merge_stderr()
+    let _ = try! merged.wait()
+    try! said.append("merged: \"{contents(path)}\"\n")
+
+    put(path, "kept\n")
+    let appends = try! File.open_append(path)
+    var adds = sh("echo out")
+    try! adds.redirect_stdout(to: &appends)
+    let _ = try! adds.wait()
+    let _ = try! adds.wait()
+    try! said.append("an append: \"{contents(path)}\"\n")
+
+    // As in every program: the second position is the start of the file still.
+    let first = try! File.create(path)
+    let second = try! File.create(path)
+    var over = sh(both)
+    try! over.redirect_stdout(to: &first)
+    try! over.redirect_stderr(to: &second)
+    let _ = try! over.wait()
+    try! said.append("opened twice, one position each: \"{contents(path)}\"\n")
+
+    var gone = sh("echo out")
+    var file = try! File.create(path)
+    try! gone.redirect_stdout(to: &file)
+    try! file.close()
+    let _ = try! gone.wait()
+    try! said.append("closed before the spawn: \"{contents(path)}\"\n")
+
+    put(path, "abcdefgh")
+    var source = try! File.open(path)
+    let start = try! (try! source.read(size: 2)).to_string()
+    var takes = Command(program: "dd")
+    try! takes.args(["bs=2", "count=1"])
+    takes.discard_stderr()
+    try! takes.redirect_stdin(from: &source)
+    let next = eight(&takes)
+    let middle = try! (try! source.read(size: 2)).to_string()
+    try! said.append("what each read of eight bytes: \"{start}\", \"{next}\", \"{middle}\", \"{eight(&takes)}\"\n")
+
+    try! said.append(from_a_fifo(place))
+    try! said.append(behind(place))
+
+    try! said.append(locked(path))
+    let nowhere = try! File.create(path)
+    var silent = sh(both)
+    try! silent.redirect_stdout(to: &nowhere)
+    try! silent.redirect_stderr(to: &nowhere)
+    let captured = try! silent.output()
+    try! said.append("not captured: \"{captured.stdout}\", \"{captured.stderr}\"\n")
+
+    let reads = try! File.open(path)
+    var refuses = sh("read line; echo out$line")
+    refuses.discard_stdin()
+    try! said.append("opened to read: {refusal(refuses.redirect_stdout(to: &reads))}, {refusal(refuses.redirect_stderr(to: &reads))}\n")
+    try! said.append("opened to write: {refusal(refuses.redirect_stdin(from: &nowhere))}\n")
+    var shut = try! File.create(other)
+    try! shut.close()
+    try! said.append("closed: {refusal(refuses.redirect_stdout(to: &shut))}\n")
+    try! said.append("the stream stays what it was: \"{(try! refuses.output()).stdout.trim()}\"\n")
+
+    put(path, "kept")
+    let last = try! File.open_append(path)
+    var changes = sh("cat; echo out; echo err >&2")
+    try! changes.redirect_stdin(from: &reads)
+    changes.discard_stdin()
+    try! changes.redirect_stdout(to: &last)
+    changes.pipe_stdout()
+    try! changes.redirect_stderr(to: &last)
+    changes.discard_stderr()
+    let piped = try! changes.output()
+    try! said.append("the last call wins: \"{piped.stdout.trim()}\", \"{piped.stderr}\", \"{contents(path)}\"\n")
+
+    try! said.append("a FIFO's reader sees the end once the command is gone: \"{to_a_fifo(place, false)}\", or sends its output elsewhere: \"{to_a_fifo(place, true)}\"\n")
+
+    let kept = try! File.create(path)
+    var missing = Command(program: "saw_probe_no_such_program")
+    try! missing.redirect_stdout(to: &kept)
+    let once = ran(&missing)
+    let again = ran(&missing)
+    let _ = try! kept.write(try! "mine\n".to_data())
+    try! said.append("a program that is not there, twice: {once}, {again}, then this process writes: \"{contents(path)}\"\n")
+    try! File.remove(path)
+    try! File.remove(other)
+    said.build()
+}
+
+// A FIFO's reader `cat` waits for bytes no writer has written yet, so an end that
+// did not block would have it fail.
+func from_a_fifo(place: String) -> String {
+    let fifo = "{place}.fifo"
+    let _ = try! sh("mkfifo '{fifo}'").wait()
+    var writer = sh("exec >'{fifo}'; read x; printf late")
+    writer.pipe_stdin()
+    var writing = try! writer.spawn()
+    let from = try! File.open(Path(fifo))
+    var reads = Command(program: "cat")
+    try! reads.redirect_stdin(from: &from)
+    reads.pipe_stdout()
+    var reading = try! reads.spawn()
+    try! writing.stdin!.write("\n")
+    let got = try! reading.output()
+    let _ = try! writing.wait()
+    try! File.remove(Path(fifo))
+    "the child waits for its input: \"{got.stdout}\", {got.status}\n"
+}
+
+// What a FIFO's reader got, up to the end of it. The command lives past that when it
+// is `kept`, with its output sent elsewhere.
+func to_a_fifo(place: String, kept: Bool) -> String {
+    let fifo = "{place}.fifo"
+    let _ = try! sh("mkfifo '{fifo}'").wait()
+    var reader = sh("exec cat '{fifo}'")
+    reader.pipe_stdout()
+    var reading = try! reader.spawn()
+    var to = try! File.create(Path(fifo))
+    var writes = sh("echo out")
+    try! writes.redirect_stdout(to: &to)
+    let _ = try! writes.wait()
+    try! to.close()
+    var held: Command? = None
+    if kept {
+        writes.discard_stdout()
+        held = move writes
+    } else {
+        let _ = move writes
+    }
+    let got = try! reading.output()
+    if let command = held { let _ = try! command.wait() }
+    try! File.remove(Path(fifo))
+    got.stdout.replace("\n", " ")
+}
+
+// The child ends at once, and leaves behind a process that has the file and writes
+// to it only when it is told to.
+func behind(place: String) -> String {
+    let go = "{place}.go"
+    let done = "{place}.done"
+    let path = Path("{place}.behind")
+    let _ = try! sh("mkfifo '{go}' '{done}'").wait()
+    let log = try! File.create(path)
+    var leaves = sh("(read x <'{go}'; echo left behind; echo >'{done}') & exit 0")
+    leaves.discard_stdin()
+    try! leaves.redirect_stdout(to: &log)
+    leaves.merge_stderr()
+    let status = try! leaves.wait()
+    let _ = try! sh("echo >'{go}'; read x <'{done}'").wait()
+    let wrote = contents(path)
+    let _ = try! sh("rm '{go}' '{done}' '{path.as_string()}'").wait()
+    "a wait ends with the child: {status}, while the one it left behind writes on: \"{wrote.trim()}\"\n"
+}
+
+func locked(path: Path) -> String {
+    var log = try! File.create(path)
+    try! log.lock()
+    var holds = sh("read x")
+    holds.pipe_stdin()
+    try! holds.redirect_stdout(to: &log)
+    var child = try! holds.spawn()
+    try! log.close()
+    let _ = move holds
+    let other = try! File.open(path)
+    let meanwhile = try! other.try_lock()
+    child.stdin!.close()
+    let _ = try! child.wait()
+    "a lock lives as long as a child has the file: {meanwhile}, {try! other.try_lock()}\n"
+}
+
+func open_descriptors() -> Int {
+    (try! Directory.list(Path("/dev/fd"))).len()
+}
+
+func main() {
+    let root = match Env.get("TMPDIR") { case Ok(set) -> set, case Err(_) -> "/tmp" }
+    let place = Path(root).join("saw_probe_redirect_{getpid()}").as_string()
+    // The reactor, and whatever else a first use opens, is open before the count.
+    let _ = all(place)
+    let before = open_descriptors()
+    let group = TaskGroup()
+    let expected = group.spawn(all(place)).join()
+    print("in a task")
+    print(expected, terminator: "")
+    var thread = try! Thread.spawn { [place] in all(place) }
+    let in_a_thread = thread.join()
+    print("in a thread: {if in_a_thread == expected { "the same" } else { in_a_thread }}")
+    print("descriptors left open: {}", open_descriptors() - before)
+}

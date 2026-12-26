@@ -1,0 +1,164 @@
+// probe: stated
+// about: `Command.working_directory` starts the child in that directory and leaves this process in its own; a relative directory is taken from this process's at the spawn, and a relative program and a relative entry of PATH from the child's; one that cannot be entered is a `chdir` failure naming the directory, apart from the `launch` failure of a program that cannot be run there, and the program is never started; the command keeps its pipe and what it passes, and can be tried again, conformance row K343 (SL-1093)
+// speeds: -O0 -O2
+// leaks: none
+// prints: in a task
+// prints: the child is in "inner", this process is where it was: true
+// prints: a relative program: from the child's directory "inner tool", from this process's "outer tool"
+// prints: a relative PATH entry: "inner tool"
+// prints: a relative directory moves with this process: "inner", "deeper"
+// prints: the last call wins: "outer"
+// prints: a file it redirects to is this process's: "inner"
+// prints: not there: chdir "nowhere" failed (not found), about "nowhere"
+// prints: a file: chdir "tool" failed (other error, errno 20), Unknown true
+// prints: not to be entered: chdir "locked" failed (permission denied)
+// prints: a NUL byte: chdir "a\0b" failed (invalid argument)
+// prints: no path at all: chdir "" failed (not found)
+// prints: no program there: launch "./missing" failed (not found)
+// prints: nothing ran: true
+// prints: tried again, with its pipe and its passed file: "piped", "given"
+// prints: in a thread: the same
+// prints: descriptors left open: 0
+import std.data
+import std.directory.{Directory}
+import std.env.{Env}
+import std.file.{File}
+import std.path.{Path}
+import std.process.{Command, CommandOutput}
+import std.systemerror.{SystemError, SystemErrorKind}
+
+extern "C" {
+    func getpid() safe -> Int32
+}
+
+func sh(script: String) -> Command {
+    var c = Command(program: "/bin/sh")
+    try! c.args(["-c", script])
+    move c
+}
+
+func made(script: String) {
+    if not (try! sh(script).wait()).success() { panic("the shell failed: {}", script) }
+}
+
+func told(answer: Result<CommandOutput, SystemError>) -> String {
+    match answer { case Ok(all) -> "\"{all.stdout.trim()}\"", case Err(e) -> "{e}" }
+}
+
+func placed(program: String, directory: String) -> Command {
+    var c = Command(program: program)
+    c.working_directory(Path(directory))
+    move c
+}
+
+// Where the child is: its directory's own name.
+func whereabouts(command: Command) -> String {
+    let all = try! command.output()
+    let path = Path(all.stdout.trim())
+    "\"{path.file_name() ?? ""}\""
+}
+
+func all(outer: Path) -> String {
+    var said = StringBuilder()
+    let before = try! Directory.current()
+    var asks = placed("pwd", "inner")
+    try! asks.arg("-P")
+    let there = whereabouts(move asks)
+    try! said.append("the child is in {there}, this process is where it was: {(try! Directory.current()).as_string() == before.as_string()}\n")
+
+    let relative = told(placed("./tool", "inner").output())
+    try! said.append("a relative program: from the child's directory {relative}, from this process's {told(Command(program: "./tool").output())}\n")
+    var searched = placed("tool", "inner")
+    try! searched.env("PATH", ".:/usr/bin:/bin")
+    try! said.append("a relative PATH entry: {told(searched.output())}\n")
+
+    var moves = placed("pwd", "inner")
+    try! moves.arg("-P")
+    let first = Path((try! moves.output()).stdout.trim()).file_name() ?? ""
+    try! Directory.set_current(outer.join("inner"))
+    let second = Path((try! moves.output()).stdout.trim())
+    try! Directory.set_current(outer)
+    try! said.append("a relative directory moves with this process: \"{first}\", \"{if (second.parent()!.file_name() ?? "") == "inner" { "deeper" } else { second.as_string() }}\"\n")
+
+    var last = placed("pwd", "nowhere")
+    try! last.arg("-P")
+    last.working_directory(Path("inner"))
+    last.working_directory(outer)
+    let now = whereabouts(move last)
+    try! said.append("the last call wins: {if now == "\"{outer.file_name()!}\"" { "\"outer\"" } else { now }}\n")
+
+    let log = try! File.create(Path("log"))
+    var logs = sh("basename \"$(pwd -P)\"")
+    logs.working_directory(Path("inner"))
+    try! logs.redirect_stdout(to: &log)
+    let _ = try! logs.wait()
+    var wrote = try! File.open(Path("log"))
+    try! said.append("a file it redirects to is this process's: \"{(try! (try! wrote.read()).to_string()).trim()}\"\n")
+
+    // Each of these would make `ran` if its program were started.
+    let mark = outer.join("ran").as_string()
+    try! said.append("not there: {refused(mark, "nowhere")}, about \"{subject_of("nowhere")}\"\n")
+    let is_unknown = match kind_of("tool") { case Unknown -> true, case _ -> false }
+    try! said.append("a file: {refused(mark, "tool")}, Unknown {is_unknown}\n")
+    try! said.append("not to be entered: {refused(mark, "locked")}\n")
+    try! said.append("a NUL byte: {refused(mark, "a\0b")}\n")
+    try! said.append("no path at all: {refused(mark, "")}\n")
+    try! said.append("no program there: {told(placed("./missing", "inner").output())}\n")
+    try! said.append("nothing ran: {not File.exists(Path(mark))}\n")
+
+    var gives = Command(program: "printf")
+    try! gives.arg("piped")
+    gives.pipe_stdout()
+    var giving = try! gives.spawn()
+    let _ = try! sh("printf given > given").wait()
+    var retried = sh("cat; cat <&7 >&2")
+    try! retried.redirect_stdin(from: giving.stdout.take()!)
+    try! retried.pass(try! File.open(Path("given")), number: 7)
+    retried.pipe_stderr()
+    retried.working_directory(Path("nowhere"))
+    if retried.output().is_ok() { panic("nowhere is somewhere") }
+    if retried.spawn().is_ok() { panic("nowhere is somewhere") }
+    retried.working_directory(Path("inner"))
+    let answer = try! retried.output()
+    let _ = try! giving.wait()
+    try! said.append("tried again, with its pipe and its passed file: \"{answer.stdout}\", \"{answer.stderr}\"\n")
+    said.build()
+}
+
+func refusal(mark: String, directory: String) -> SystemError {
+    var c = sh("echo > '{mark}'")
+    c.working_directory(Path(directory))
+    match c.wait() { case Ok(status) -> panic("a program ran in {}: {}", directory, status), case Err(e) -> e }
+}
+
+func refused(mark: String, directory: String) -> String { "{refusal(mark, directory)}" }
+
+func subject_of(directory: String) -> String { refusal("ran", directory).subject() ?? "none" }
+
+func kind_of(directory: String) -> SystemErrorKind { refusal("ran", directory).kind() }
+
+func open_descriptors() -> Int {
+    (try! Directory.list(Path("/dev/fd"))).len()
+}
+
+func main() {
+    let root = match Env.get("TMPDIR") { case Ok(set) -> set, case Err(_) -> "/tmp" }
+    let made_at = Path(root).join("saw_probe_directory_{getpid()}")
+    try! Directory.create(made_at)
+    let outer = try! made_at.canonical()
+    try! Directory.set_current(outer)
+    made("mkdir -p inner/inner locked; chmod 000 locked; printf '#!/bin/sh\necho outer tool\n' > tool; printf '#!/bin/sh\necho inner tool\n' > inner/tool; chmod +x tool inner/tool")
+    // The reactor, and whatever else a first use opens, is open before the count.
+    let _ = all(outer)
+    let before = open_descriptors()
+    let group = TaskGroup()
+    let expected = group.spawn(all(outer)).join()
+    print("in a task")
+    print(expected, terminator: "")
+    var thread = try! Thread.spawn { [outer] in all(outer) }
+    let in_a_thread = thread.join()
+    print("in a thread: {if in_a_thread == expected { "the same" } else { in_a_thread }}")
+    print("descriptors left open: {}", open_descriptors() - before)
+    try! Directory.set_current(Path(root))
+    made("chmod 700 '{outer.as_string()}/locked'; rm -rf '{outer.as_string()}'")
+}

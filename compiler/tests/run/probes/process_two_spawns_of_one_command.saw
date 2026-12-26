@@ -1,0 +1,45 @@
+// probe: stated
+// about: two threads that spawn one `Command` at the same moment start one child, which has all the command passes, and the other spawn is `InvalidArgument`: none of it goes to neither, or is lost, conformance row K339 (SL-1093)
+// speeds: -O0 -O2
+// leaks: none
+// prints: 40 commands, two spawns at once: one child each time: true
+import std.net.{TcpStream}
+import std.process.{Command}
+
+static RACES: Int = 40
+
+// Spawns `command` and answers 1 when that started a child, 0 when it was told that
+// what it passes has gone.
+func started(command: Arc<Command>) -> Int {
+    match command.value().spawn() {
+        case Ok(child) -> {
+            let _ = try! child.wait()
+            1
+        },
+        case Err(e) -> match e.kind() { case InvalidArgument -> 0, case _ -> panic("{}", e) }
+    }
+}
+
+// Whether `stream` gave one line and then its end: the one child had it, and nobody
+// has it still.
+func one_line(stream: &TcpStream) -> Bool {
+    (try! stream.read()).len() == 1 && (try! stream.read()).is_empty()
+}
+
+func main() {
+    var one_each = true
+    for _ in 0..RACES {
+        let (first, theirs) = try! TcpStream.pair()
+        let (second, too) = try! TcpStream.pair()
+        var both = Command(program: "/bin/sh")
+        try! both.args(["-c", "echo >&3; echo >&4"])
+        try! both.pass(move theirs, number: 3)
+        try! both.pass(move too, number: 4)
+        let command = try! Arc(value: move both)
+        var a = try! Thread.spawn { [command] in started(command) }
+        var b = try! Thread.spawn { [command] in started(command) }
+        one_each = a.join() + b.join() == 1 && one_each
+        one_each = one_line(&first) && one_line(&second) && one_each
+    }
+    print("{RACES} commands, two spawns at once: one child each time: {one_each}")
+}

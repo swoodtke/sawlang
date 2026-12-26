@@ -22,6 +22,9 @@
 // prints: a flag nobody defines: -14
 // prints: a number passed twice: -14
 // prints: a standard number passed: -14
+// prints: a number above the limit on descriptors: -22
+// prints: a duplicate is at the number asked or above, closes on an exec and shares the position: true true true
+// prints: a duplicate of a closed one, of none, below zero: -22 -14 -14
 // prints: while it runs: status -1, reap -1
 // prints: while it is stopped: status -1
 // prints: at its end, asked twice: 7 7
@@ -39,6 +42,7 @@
 // `holds`, since a shell reads only single-digit descriptors.
 import std.directory.{Directory}
 import std.env.{Env}
+import std.file.{File}
 import std.path.{Path}
 import std.systemerror.{SystemErrorKind}
 
@@ -62,7 +66,9 @@ extern "C" {
     func __saw_rt_proc_signal(pid: Int, group: Int, signal: Int) -> Int
     func __saw_rt_pipe_open(ends_out: UnsafePointer<Int>, ours: Int) -> Int
     func __saw_rt_sleep_ns(ns: UInt64) safe
+    func __saw_rt_descriptor_duplicate(fd: Int, lowest: Int) safe -> Int
     func close(fd: Int32) -> Int32
+    func lseek(fd: Int32, offset: Int64, whence: Int32) -> Int64
     func dup(from: Int32) -> Int32
     func dup2(from: Int32, to: Int32) -> Int32
     func read(fd: Int32, bytes: UnsafePointer<UInt8>, count: Int) -> Int
@@ -89,6 +95,8 @@ static USER1_TAG: Int = 5
 static KILL_TAG: Int = 8
 static TICK_NANOS: UInt64 = 1_000_000
 static F_GETFD: Int32 = 1
+static SEEK_CURRENT: Int32 = 1
+static ABOVE_ANY_LIMIT: Int = 2_000_000_000
 static LETTER_A: UInt8 = 97
 static LETTER_B: UInt8 = 98
 // Above what an emulated program starts with: Rosetta opens a few of its own.
@@ -301,6 +309,29 @@ func refusals() unsafe {
     var standard = Setup()
     standard.passed = [0, 2]
     print("a standard number passed: {}", refusal("/bin/sh", move standard))
+    var above = Setup()
+    above.passed = [0, ABOVE_ANY_LIMIT]
+    print("a number above the limit on descriptors: {}", refusal("/bin/sh", move above))
+}
+
+func duplicates(program: String) unsafe {
+    var file = try! File.open(Path(program))
+    let _ = try! file.seek_start(5)
+    let open = file_descriptor(&file)
+    let copy = __saw_rt_descriptor_duplicate(open, 40)
+    print("a duplicate is at the number asked or above, closes on an exec and shares the position: {} {} {}", copy >= 40,
+          fcntl(copy as Int32, F_GETFD, 0) == 1, lseek(copy as Int32, 0, SEEK_CURRENT) == 5)
+    let _ = close(copy as Int32)
+    print("a duplicate of a closed one, of none, below zero: {} {} {}", __saw_rt_descriptor_duplicate(copy, 3),
+          __saw_rt_descriptor_duplicate(-1, 3), __saw_rt_descriptor_duplicate(0, -1))
+}
+
+// Which descriptor is `file`'s: a `File` does not say, and nothing else here stands
+// at its position.
+func file_descriptor(file: &File) unsafe -> Int {
+    var fd: Int32 = 3
+    while lseek(fd, 0, SEEK_CURRENT) != 5 { fd += 1 }
+    fd as Int
 }
 
 func unreaped(pid: Int) unsafe -> Int {
@@ -405,6 +436,7 @@ func main() unsafe {
     print("a session of its own: {}", lead_said(program, LEADS_SESSION).equals("true true"))
     print("neither: {}", lead_said(program, 0).starts_with("true"))
     refusals()
+    duplicates(program)
     ends()
     signals()
     let _ = close(0)

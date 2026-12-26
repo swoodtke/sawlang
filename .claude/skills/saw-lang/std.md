@@ -203,17 +203,53 @@ func main() -> Result<Void, SystemError> {
 - After a timeout or a limit, read on or `kill()`. A child nobody reads from stops
   once its pipe is full, and `wait()` then never returns.
 - A write to a child that has gone is an `Err` of kind `BrokenPipe`, never a signal.
-  `stdin!.close()` ends its input, and a child that reads to the end waits for that.
+  `stdin!.close()` ends its input. A child that reads to the end waits for that, and
+  `wait()` does not do it for you.
   A child that prints more than a pipe holds waits for a reader, so read before you
   `wait()`, or move `child.stdout.take()!` to a task.
-- `next.redirect_stdin(from: child.stdout.take()!)` is `|`. `discard_stdin()`,
+- `next.redirect_stdin(from: child.stdout.take()!)` is `|`, for a pipe you have not
+  read from: one that holds bytes is an error, and only sometimes. `discard_stdin()`,
   `discard_stdout()` and `discard_stderr()` are `/dev/null`.
-- `env(name, value)` sets a variable for the child only. `merge_stderr()` sends
-  its errors where its output goes. A program that can't start is an `Err`, not
-  code 127.
+- A log, a directory, an environment and a socket of the child's own:
+
+```saw
+import std.file.{File}
+import std.net.{TcpStream}
+import std.path.{Path}
+import std.process.{Command}
+
+func main() {
+    let path = Path("child.log")
+    let log = try! File.open_append(path)
+    let (ours, theirs) = try! TcpStream.pair()
+    var command = Command(program: "sh")
+    try! command.args(["-c", "pwd; echo \"$MODE\" >&2; echo ready >&3"])
+    command.working_directory(Path("/usr"))
+    try! command.env("MODE", "quiet")
+    try! command.remove_env("HOME")                     // `clear_env()` drops them all
+    try! command.redirect_stdout(to: &log)              // lent: `log` stays yours
+    command.merge_stderr()                              // errors go to the log too
+    try! command.pass(move theirs, number: 3)           // given: so it starts once
+    let child = try! command.spawn()
+    print((try! (try! ours.read()).to_string()).trim()) // prints: ready
+    print(try! child.wait())                            // prints: exited with code 0
+    print(try! (try! (try! File.open(path)).read()).to_string(), terminator: "")
+    // prints: /usr
+    // prints: quiet
+    try! File.remove(path)
+}
+```
+
+- Prefer a file to `output()` for a program that leaves something running: `wait()`
+  ends with the child, and `output()` with the last one that holds the pipe. Streams
+  redirected to one open `File` share its position; the same path opened twice
+  overwrites itself, unless `open_append` opened both.
+- A program found on `PATH` uses the child's `PATH`, so after `clear_env()` it is
+  `/usr/bin:/bin`. A directory that can't be entered is a `chdir` error naming the
+  directory. A program that can't start is a `launch` error, not code 127.
 - A child starts with every signal at its default and none blocked, whatever this
   program ignores, blocks or watches, so under `nohup` a hang-up still ends it. It
-  gets the three standard descriptors and no other one of yours.
+  gets the three standard descriptors, what you `pass`, and no other one of yours.
 
 ## Sockets
 

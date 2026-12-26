@@ -1,0 +1,195 @@
+// probe: module
+// about: twelve children started at the same moment, one of them given a socket at 50 and a file for its output, which the probes `process_given_to_one_child` and `process_given_to_one_child_by_threads` start each in its own way (SL-1093)
+// The child is the probe again. It says what it holds, on its passed socket too when
+// it has one, and then reads its input to the end. The eleven have theirs open until
+// the socket has ended, so one that held the socket would keep the program waiting
+// for ever.
+import std.channel.{Channel}
+import std.console
+import std.data
+import std.env.{Env}
+import std.file.{File}
+import std.net.{TcpStream}
+import std.path.{Path}
+import std.process.{Command}
+import std.signal.{Signal, SignalWatch}
+import std.systemerror.{SystemErrorKind}
+import std.thread.{Thread}
+
+extern "C" {
+    func probe_signals_disturb() safe
+    func probe_signals_disturbed() safe -> Int
+    func dup2(from: Int32, to: Int32) safe -> Int32
+    func fcntl(fd: Int32, command: Int32, value: Int32) safe -> Int32
+    func write(fd: Int32, bytes: UnsafePointer<Int8>, count: Int) -> Int
+    func getpid() safe -> Int32
+}
+
+static CHILDREN: Int = 12
+static ROUNDS: Int = 10
+static WORKERS: Int = 4
+static MINUTE_S: UInt64 = 60
+static PASSED_AT: Int32 = 50
+static F_GETFD: Int32 = 1
+// Above what an emulated program starts with: Rosetta opens a few of its own.
+static LOWEST_LOOKED_AT: Int32 = 20
+static HIGHEST_LOOKED_AT: Int32 = 200
+
+// The argument at `index`, or `fallback` when there is none; any other
+// failure panics.
+func argument_or(index: Int, fallback: String) -> String {
+    match Env.argument(index) {
+        case Ok(value) -> value,
+        case Err(e) if e.kind() == SystemErrorKind.NotFound -> fallback,
+        case Err(e) -> panic("{}", e)
+    }
+}
+
+func look() unsafe {
+    var found = StringBuilder()
+    try! found.append("holds")
+    var fd = LOWEST_LOOKED_AT
+    while fd < HIGHEST_LOOKED_AT {
+        if fcntl(fd, F_GETFD, 0) >= 0 { try! found.append(" {fd}") }
+        fd += 1
+    }
+    print("{found.build()}, signals disturbed {probe_signals_disturbed()}")
+    let word = "mine\n"
+    let _ = write(PASSED_AT, word.c_string()!, word.len())
+    let _ = try! console.read_all()
+}
+
+// Starts `command` once told to, and answers its first line when that comes
+// through a pipe. It ends the child once told again.
+func one(command: Command, ready: Channel<Int>, go: Channel<Int>, finish: Channel<Int>) -> String {
+    try! ready.send(1)
+    let _ = try! go.receive()
+    var child = try! command.spawn()
+    var said = ""
+    if child.stdout.is_some() {
+        match try! child.stdout!.read_until("\n", timeout: Duration.secs(MINUTE_S)) {
+            case Value(line) -> { said = (try! line.to_string()).trim() },
+            case TimedOut -> { said = "nothing" }
+        }
+        let _ = try! finish.receive()
+        child.stdin!.close()
+    }
+    let status = try! child.wait()
+    if status.success() { said } else { "{status}" }
+}
+
+// Who starts the twelve.
+public enum Hands { case Threads, case Pool, case OneThread }
+
+// How many of the eleven hold nothing, and whether the one holds what it was given.
+func round(program: String, log: Path, hands: Hands) -> (Int, Bool) {
+    let ready = try! Channel<Int>()
+    let go = try! Channel<Int>()
+    let finish = try! Channel<Int>()
+    let (ours, theirs) = try! TcpStream.pair()
+    let output = try! File.create(log)
+    var commands = Vector<Command>()
+    for _ in 1..CHILDREN {
+        var other = Command(program: program)
+        try! other.arg("look")
+        other.pipe_stdin()
+        other.pipe_stdout()
+        try! commands.push(move other)
+    }
+    var given = Command(program: program)
+    try! given.arg("look")
+    given.discard_stdin()
+    try! given.redirect_stdout(to: &output)
+    try! given.pass(move theirs, number: PASSED_AT as Int)
+    try! commands.insert(at: CHILDREN / 2, value: move given)
+
+    var answers = Vector<String>()
+    match hands {
+        case Threads -> {
+            var threads = Vector<Thread<String>>()
+            while let command = commands.pop() {
+                try! threads.push(try! Thread.spawn { [move command, ready, go, finish] in one(move command, ready, go, finish) })
+            }
+            let held = the_one_ends(ready, go, finish, &ours)
+            while var thread = threads.pop() { try! answers.push(thread.join()) }
+            return judged(&answers, held, log)
+        },
+        case _ -> {
+            let group = if hands == Hands.Pool { try! TaskGroup(threads: WORKERS) } else { TaskGroup() }
+            var tasks = Vector<Task<String>>()
+            while let command = commands.pop() { try! tasks.push(group.spawn(one(move command, ready, go, finish))) }
+            let held = the_one_ends(ready, go, finish, &ours)
+            while let task = tasks.pop() { try! answers.push(task.join()) }
+            return judged(&answers, held, log)
+        }
+    }
+}
+
+// Lets the twelve start at once, reads the socket to its end while eleven of them
+// run, and then lets those end: what the socket said.
+func the_one_ends(ready: Channel<Int>, go: Channel<Int>, finish: Channel<Int>, ours: &TcpStream) -> String {
+    for _ in 0..CHILDREN { let _ = try! ready.receive() }
+    for _ in 0..CHILDREN { try! go.send(1) }
+    var said = StringBuilder()
+    while {
+        let bytes = try! ours.read()
+        if bytes.is_empty() { break }
+        try! said.append(try! bytes.to_string())
+    }
+    for _ in 1..CHILDREN { try! finish.send(1) }
+    said.build()
+}
+
+func judged(answers: &Vector<String>, held: String, log: Path) -> (Int, Bool) {
+    var clean = 0
+    for answer in answers {
+        if answer == "holds, signals disturbed 0" {
+            clean += 1
+        } else if not answer.is_empty() {
+            print("another child: {answer}")
+        }
+    }
+    var file = try! File.open(log)
+    let own = (try! (try! file.read()).to_string()).trim()
+    let right = held == "mine\n" && own == "holds {PASSED_AT}, signals disturbed 0"
+    if not right { print("the one child: {own}, and on its socket {held}") }
+    (clean, right)
+}
+
+// Runs this program's part of a probe: a child of it when it is told to be one, and
+// else `rounds` for each of `hands`, with strays open and signals ignored, blocked
+// and watched here.
+public func give(hands: Vector<Hands>) {
+    if argument_or(1, "") == "look" {
+        look()
+        return
+    }
+    let watch = try! SignalWatch.watch(Signal.Interrupt)
+    probe_signals_disturb()
+    let strays: Vector<Int32> = [25, 49, 51, 90]
+    for stray in strays { let _ = dup2(2, stray) }
+    let root = match Env.get("TMPDIR") { case Ok(set) -> set, case Err(_) -> "/tmp" }
+    let log = Path(root).join("saw_probe_given_{getpid()}")
+    let program = try! Env.executable_path()
+    for who in hands {
+        rounds(match who {
+            case Threads -> "threads",
+            case Pool -> "tasks on four threads",
+            case OneThread -> "tasks on one thread"
+        }, program, log, who)
+    }
+    try! File.remove(log)
+    try! Signal.Interrupt.send_to_self()
+    print("the watch hears this program's own signal: {}", watch.next().is_ok())
+}
+
+func rounds(who: String, program: String, log: Path, hands: Hands) {
+    var clean = 0
+    var right = 0
+    for _ in 0..ROUNDS {
+        let (others, one) = round(program, log, hands)
+        clean += others
+        if one { right += 1 }
+    }
+    print("{who}: {clean} hold nothing, {right} hold what they were given")
+}

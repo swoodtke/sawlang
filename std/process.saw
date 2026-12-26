@@ -4,10 +4,11 @@
 //! The child is spawned with a real argument vector, never a shell command
 //! line, so each argument reaches it as one element, whatever bytes it holds.
 //! It inherits this process's standard input, output and error, unless the
-//! command says otherwise, and no other descriptor, and it starts with every
-//! signal at its default and none blocked, whatever this process ignores, blocks
-//! or watches. Every failure names the program, and a program that cannot be
-//! executed is a failure of its own, so an exit status is always the child's.
+//! command says otherwise, and no other descriptor but those `pass` gives it. It
+//! starts with every signal at its default and none blocked, whatever this process
+//! ignores, blocks or watches. Every failure names the program, or the directory
+//! that cannot be entered, and a program that cannot be executed is a failure of
+//! its own, so an exit status is always the child's.
 //!
 //! `Command.wait` runs the program to its end and returns an `ExitStatus`, which
 //! tells an exit code from a signal. `spawn` starts the child and returns at
@@ -81,13 +82,18 @@
 //! }
 //! ```
 //!
-//! `redirect_stdin` joins two children as `|` does in a shell, `discard_stdout` and
-//! its like throw a stream away, and `merge_stderr` puts errors where the output
-//! goes. A read or write parks its task, and in thread context blocks the thread,
-//! as a wait does.
+//! `redirect_stdin` joins two children as `|` does in a shell, and it and
+//! `redirect_stdout` and `redirect_stderr` take an open `File` too, which the
+//! child then reads or writes itself. `discard_stdout` and its like throw a stream
+//! away, and `merge_stderr` puts errors where the output goes. A read or write
+//! parks its task, and in thread context blocks the thread, as a wait does.
 //!
-//! `env` sets a variable in the child's environment only. A `Command` holds no
-//! process, so its deinit has nothing to wait for (SL:hazards S28).
+//! `working_directory` says where the child starts. `env` sets a variable in the
+//! child's environment only, `remove_env` takes one out and `clear_env` all of
+//! them. `pass` gives the child an open file or socket beside its standard
+//! streams, at a number it is told. None of these changes anything in this process
+//! or in another child. A `Command` holds no process, so its deinit has nothing to
+//! wait for (SL:hazards S28).
 //!
 //! A child is reaped when its `Child` is dropped and at no other time, so its
 //! process id is its own until then, and a signal sent through the `Child`
@@ -103,6 +109,9 @@
 
 import std.data.{Data}
 import std.duration.{Timed}
+import std.file.{File}
+import std.net.{TcpStream}
+import std.path.{Path}
 import std.signal.{Signal, platform_signal_name, signal_tag}
 import std.spinlock.{SpinLock}
 import std.systemerror.{SystemError, SystemErrorKind, system_error_kind}
@@ -111,7 +120,8 @@ import std.task.{io_wait, sleep, yield_now}
 extern "C" {
     // Starts the program a request describes (runtime/ABI.md, "Process
     // spawn"): its process id, a negated portable tag, or one biased by
-    // `EXEC_FAILED_BIAS` for a program that could not be executed.
+    // `EXEC_FAILED_BIAS` for a program that could not be executed, or by
+    // `DIRECTORY_FAILED_BIAS` for a directory that could not be entered.
     func __saw_rt_proc_start(request: UnsafePointer<ProcessRequest>) -> Int
     // How a child ended, without reaping it: an exit code, `SIGNAL_BIAS` plus
     // a signal's number, `-WouldBlock` while it runs, or another negated tag.
@@ -130,9 +140,11 @@ extern "C" {
     // One write to a pipe's end this process kept, which never raises SIGPIPE:
     // the count or a negated tag.
     func __saw_rt_pipe_write(fd: Int, bytes: UnsafePointer<Int8>, count: Int) -> Int
-    // Makes such an end blocking, as the program it is handed to expects: 0 or a
-    // negated tag.
+    // Makes a pipe's end or a socket this process kept what the program it is
+    // handed to expects, blocking first of all: 0 or a negated tag.
     func __saw_rt_set_blocking(fd: Int) safe -> Int
+    // A close-on-exec duplicate numbered `lowest` or above, or a negated tag.
+    func __saw_rt_descriptor_duplicate(fd: Int, lowest: Int) safe -> Int
     // A descriptor readable once any of `count` (descriptor, interest) pairs is
     // ready, for one wait and the caller's to close, or a negated tag.
     func __saw_rt_descriptors_ready_fd(pairs: UnsafePointer<Int>, count: Int) -> Int
@@ -178,9 +190,17 @@ struct ProcessRequest {
     flags: Int
 }
 
-// What the start seam adds to the tag of a program it could not execute,
-// before negating it, against a launch that could not make a child.
+// The bits of a request's `flags`.
+enum ProcessFlag: Int {
+    // The child inherits no variable, only those `environment` sets.
+    case ClearEnvironment = 1 << 0
+}
+
+// What the start seam adds to the tag of a program it could not execute, and to
+// that of a directory it could not enter, before negating it, against a launch
+// that could not make a child.
 static EXEC_FAILED_BIAS: Int = 256
+static DIRECTORY_FAILED_BIAS: Int = 512
 // What the exit status seam adds to the number of the signal that ended a
 // child, and what a shell adds to that number for the exit code it reports.
 static SIGNAL_BIAS: Int = 256
@@ -215,6 +235,9 @@ static READ_INTEREST: Int = 0
 static WRITE_INTEREST: Int = 1
 // A descriptor a `ProcessDescriptor` does not have.
 static NO_DESCRIPTOR: Int = -1
+// The words of one passed descriptor in a request: its number here, and the
+// child's.
+static PAIR_WORDS: Int = 2
 // The deadline of a wait that has none, as `io_wait` takes it, and the latest
 // one a wait can have, which a longer timeout is cut to.
 static NO_DEADLINE: UInt64 = 0
@@ -344,7 +367,9 @@ enum CommandStream {
     // Standard error alone: wherever standard output goes.
     case Merged,
     // Standard input alone: the pipe `redirect_stdin` was given.
-    case Handed
+    case Handed,
+    // An open file, of which the command holds a duplicate.
+    case Redirected
 }
 
 /// A program to run as a child process, with its arguments.
@@ -359,11 +384,23 @@ public struct Command {
     private stdout: CommandStream
     private stderr: CommandStream
     // The pipe a `Handed` standard input is, until a spawn gives it to the child.
-    private handed: HandedPipe
-    // The child's environment overrides, one `NAME=VALUE` entry per name.
+    private handed: HandedDescriptor
+    // The duplicate each `Redirected` stream stands for, which every spawn's child
+    // gets one more of.
+    private stdin_file: ProcessDescriptor
+    private stdout_file: ProcessDescriptor
+    private stderr_file: ProcessDescriptor
+    // What `pass` gives the child beside its standard streams.
+    private passed: Vector<PassedDescriptor>
+    // The directory the child starts in, when that is not this process's.
+    private directory: String?
+    // The child's environment changes, one entry per name: `NAME=VALUE` sets it,
+    // and a bare `NAME` removes it.
     private environment: Vector<String>
-    // Whether `env` was given a name or value no environment entry can
-    // carry, which the spawn reports.
+    // Whether the child inherits no variable.
+    private clears_environment: Bool
+    // Whether `env` or `remove_env` was given a name or value no environment
+    // entry can carry, which the spawn reports.
     private bad_environment: Bool
     // What the drop of a `Child` calls with the child's process id, once
     // `kill_on_drop` plants it. It is a pointer so that a program which never asks
@@ -420,10 +457,16 @@ extension CommandByteOutput {
 extension Command {
     /// Creates a command that runs `program`, found on `PATH` when it names no
     /// directory, with no arguments.
+    ///
+    /// The `PATH` is the one the child gets, `env`, `remove_env` and `clear_env`
+    /// included. When that sets none, the system's default is searched,
+    /// `/usr/bin:/bin`.
     public init(program: String) -> Command {
         Command(program: program, arguments: Vector<String>(), stdin: CommandStream.Inherited,
                 stdout: CommandStream.Inherited, stderr: CommandStream.Inherited,
-                handed: HandedPipe(fd: Atomic(NO_DESCRIPTOR)), environment: Vector<String>(),
+                handed: HandedDescriptor(fd: Atomic(NO_DESCRIPTOR)), stdin_file: no_descriptor(),
+                stdout_file: no_descriptor(), stderr_file: no_descriptor(), passed: Vector<PassedDescriptor>(),
+                directory: None, environment: Vector<String>(), clears_environment: false,
                 bad_environment: false, killer: None)
     }
 
@@ -446,18 +489,18 @@ extension Command {
     /// Sets the environment variable `name` to `value` for the child only;
     /// this process's own environment is unchanged.
     ///
-    /// The child inherits this process's environment, with each variable set
-    /// here added or replacing the inherited value. Setting one name twice
-    /// keeps the later value, so the child sees each name once. Like an
-    /// argument, the name and value reach the child as given, with nothing
-    /// expanded.
+    /// The child inherits this process's environment as it is at the spawn, with
+    /// each variable set here added or replacing the inherited value. Of several
+    /// calls for one name, `remove_env` among them, the last one counts, so the
+    /// child sees each name once. Like an argument, the name and value reach the
+    /// child as given, with nothing expanded.
     ///
     /// Returns `Err(AllocError)` when the entry cannot be stored. A name that
     /// is empty or holds `=`, or a name or value holding a NUL byte, is no
-    /// environment entry, and `wait()` and `output()` then report
-    /// `InvalidArgument` without launching anything.
+    /// environment entry, and the spawn then reports `InvalidArgument` without
+    /// launching anything.
     public func env(&var self, name: String, value: String) -> Result<Void, AllocError> {
-        if name.is_empty() || name.contains("=") || process_holds_nul(name) || process_holds_nul(value) {
+        if process_holds_nul(value) {
             self.bad_environment = true
             return
         }
@@ -465,17 +508,72 @@ extension Command {
         try entry.append(name)
         try entry.append("=")
         try entry.append(value)
-        let text = entry.build()
+        self.changes(name, entry.build())
+    }
+
+    /// Removes the environment variable `name` from what the child gets; this
+    /// process's own environment is unchanged.
+    ///
+    /// It removes an inherited variable and one an earlier `env` set, and a later
+    /// `env` sets it again. Removing one that is not there does nothing. `env`'s
+    /// failures are its failures too.
+    public func remove_env(&var self, name: String) -> Result<Void, AllocError> {
+        self.changes(name, name)
+    }
+
+    /// Gives the child none of this process's environment variables, only those
+    /// that a later `env` sets.
+    ///
+    /// What earlier calls of `env` and `remove_env` said is dropped.
+    ///
+    /// ```saw
+    /// import std.process.{Command}
+    ///
+    /// func main() {
+    ///     var command = Command(program: "env")
+    ///     command.clear_env()
+    ///     try! command.env("LANG", "C")
+    ///     print((try! command.output()).stdout, terminator: "")     // prints: LANG=C
+    /// }
+    /// ```
+    public func clear_env(&var self) {
+        self.environment.clear()
+        self.clears_environment = true
+    }
+
+    // Makes `entry` the one change of the variable `name`.
+    func changes(&var self, name: String, entry: String) -> Result<Void, AllocError> {
+        if name.is_empty() || name.contains("=") || process_holds_nul(name) {
+            self.bad_environment = true
+            return
+        }
         var i = 0
         while i < self.environment.len() {
             let existing = self.environment.get(i) ?? ""
             if process_names(existing, name) {
-                self.environment.set(i, text)
+                self.environment.set(i, entry)
                 return
             }
             i = i + 1
         }
-        self.environment.push(text)
+        self.environment.push(entry)
+    }
+
+    /// Starts the child in the directory `path`.
+    ///
+    /// A relative `path` is taken from this process's working directory as it is
+    /// at the spawn. A program named by a relative path, and a relative entry of
+    /// `PATH`, are looked up from `path`, as after `cd`. Files the command
+    /// redirects to are open already, so theirs are not. The variable `PWD`, which
+    /// a shell sets as it enters a directory, reaches the child unchanged.
+    ///
+    /// A directory that cannot be entered is an error of its own, which names the
+    /// directory and not the program, and nothing is started: `chdir "/nowhere"
+    /// failed (not found)`. Its kind is `NotFound`, `PermissionDenied`, `Unknown`
+    /// for a file that is no directory, or `InvalidArgument` for a path holding a
+    /// NUL byte.
+    public func working_directory(&var self, path: Path) {
+        self.directory = path.as_string()
     }
 
     /// Makes a pipe to the child's standard input, whose writing end is
@@ -521,10 +619,13 @@ extension Command {
     /// this child ends early, the other gets `SIGPIPE` at its next write, as in a
     /// shell.
     ///
-    /// Bytes `from` has read and not handed out cannot go back into the pipe.
-    /// While there are some, as after a `read_until`, this is
-    /// `Err(SystemError)` of kind `InvalidArgument`, and they are lost with
-    /// `from`: take them with `read()` first.
+    /// Give it a reader that nobody has read from. Bytes `from` has read and not
+    /// handed out cannot go back into the pipe, so while it holds some this is
+    /// `Err(SystemError)` of kind `InvalidArgument`, and they are lost with `from`.
+    /// Whether it holds any is a matter of timing: a program that reads a header
+    /// with `read_until` and hands on the rest works when the header comes alone and
+    /// fails when more came with it, so this is no way to do that. Read it all here
+    /// instead, and give the rest to `output(input:)` or a `PipeWriter`.
     public func redirect_stdin(&var self, from: PipeReader) -> Result<Void, SystemError> {
         if not from.held.is_empty() {
             return SystemError.raised("redirect", SystemErrorKind.InvalidArgument, self.program)
@@ -539,11 +640,43 @@ extension Command {
         return
     }
 
-    // Sets what the child's standard input is, closing a pipe an earlier
+    /// Makes the open file `from` the child's standard input.
+    ///
+    /// The command takes a duplicate, so `from` stays open and yours, and it may be
+    /// closed before the spawn. The child reads from the position the file has when
+    /// it starts, and the two share that position: what one reads, the other does
+    /// not see. The command can be started more than once, and a later child goes
+    /// on where the last one stopped.
+    ///
+    /// Returns `Err(SystemError)` naming the program, with the stream left as it
+    /// was: `InvalidArgument` when `from` is closed or was opened for writing, and
+    /// `ResourcesExhausted` when this process has no descriptor left for the
+    /// duplicate.
+    public func redirect_stdin(&var self, from: &File) -> Result<Void, SystemError> {
+        let copy = try self.duplicate(from.lent(writing: false))
+        self.reads(CommandStream.Redirected, NO_DESCRIPTOR)
+        self.stdin_file = move copy
+        return
+    }
+
+    // Sets what the child's standard input is, closing what an earlier
     // `redirect_stdin` left here.
     func reads(&var self, from: CommandStream, pipe: Int) {
         self.stdin = from
-        self.handed = HandedPipe(fd: Atomic(pipe))
+        self.handed = HandedDescriptor(fd: Atomic(pipe))
+        self.stdin_file = no_descriptor()
+    }
+
+    // The command's own duplicate of a file's descriptor, or why there is none.
+    func duplicate(&self, fd: Int?) -> Result<ProcessDescriptor, SystemError> {
+        guard let open = fd else {
+            return SystemError.raised("redirect", SystemErrorKind.InvalidArgument, self.program)
+        }
+        let copy = __saw_rt_descriptor_duplicate(open, STANDARD_STREAMS)
+        if copy < 0 {
+            return SystemError.of("redirect", 0 - copy, self.program)
+        }
+        ProcessDescriptor(fd: copy)
     }
 
     /// Makes a pipe from the child's standard output, whose reading end is
@@ -553,12 +686,70 @@ extension Command {
     /// somebody reads, so read the output, or move the `PipeReader` to a task
     /// that does, before you wait for the child.
     public func pipe_stdout(&var self) {
-        self.stdout = CommandStream.Piped
+        self.prints(CommandStream.Piped)
     }
 
     /// Throws the child's standard output away.
     public func discard_stdout(&var self) {
-        self.stdout = CommandStream.Discarded
+        self.prints(CommandStream.Discarded)
+    }
+
+    /// Sends the child's standard output straight to the open file `to`, with no
+    /// pipe between.
+    ///
+    /// A `wait` then ends with the child, however long a process that it left
+    /// behind keeps the file open, where `output()` would go on waiting for the
+    /// pipe. `merge_stderr` sends the errors to the same file:
+    ///
+    /// ```saw
+    /// import std.file.{File}
+    /// import std.path.{Path}
+    /// import std.process.{Command}
+    ///
+    /// func main() {
+    ///     let path = Path("checks.log")
+    ///     let log = try! File.open_append(path)
+    ///     var checks = Command(program: "sh")
+    ///     try! checks.args(["-c", "echo passed; echo slow >&2"])
+    ///     try! checks.redirect_stdout(to: &log)
+    ///     checks.merge_stderr()
+    ///     print(try! checks.wait())                       // prints: exited with code 0
+    ///     var written = try! File.open(path)
+    ///     print(try! (try! written.read()).to_string(), terminator: "")
+    ///     // prints: passed
+    ///     // prints: slow
+    ///     try! File.remove(path)
+    /// }
+    /// ```
+    ///
+    /// The command takes a duplicate, so `to` stays open and yours, and it may be
+    /// closed before the spawn. The child writes at the position the file has when
+    /// it starts, and everyone who writes through `to` or a duplicate of it, this
+    /// process, a second stream or another child, shares that position: each write
+    /// goes after the last, and none over another. The same path opened twice has
+    /// two positions, so two writers would overwrite each other unless
+    /// `File.open_append` opened both. A `File.lock` is shared in the same way, so
+    /// closing `to` does not end one while a child has the file.
+    ///
+    /// The duplicate is closed when the command is dropped or this stream is set
+    /// again, so the reader of a FIFO sees no end before that.
+    ///
+    /// Returns `Err(SystemError)` naming the program, with the stream left as it
+    /// was: `InvalidArgument` when `to` is closed or was opened for reading, and
+    /// `ResourcesExhausted` when this process has no descriptor left for the
+    /// duplicate.
+    public func redirect_stdout(&var self, to: &File) -> Result<Void, SystemError> {
+        let copy = try self.duplicate(to.lent(writing: true))
+        self.prints(CommandStream.Redirected)
+        self.stdout_file = move copy
+        return
+    }
+
+    // Sets where the child's standard output goes, closing the file an earlier
+    // `redirect_stdout` left here.
+    func prints(&var self, to: CommandStream) {
+        self.stdout = to
+        self.stdout_file = no_descriptor()
     }
 
     /// Makes a pipe from the child's standard error, whose reading end is
@@ -567,23 +758,102 @@ extension Command {
     /// `output()` then reads it too, beside standard output, and returns it in
     /// `CommandOutput.stderr`.
     public func pipe_stderr(&var self) {
-        self.stderr = CommandStream.Piped
+        self.complains(CommandStream.Piped)
     }
 
     /// Throws the child's standard error away.
     public func discard_stderr(&var self) {
-        self.stderr = CommandStream.Discarded
+        self.complains(CommandStream.Discarded)
+    }
+
+    /// Sends the child's standard error straight to the open file `to`, as
+    /// `redirect_stdout` does its standard output, with the same failures.
+    ///
+    /// For one file with both streams in it, `redirect_stdout` and `merge_stderr`
+    /// are enough, and the same `to` given to both does the same.
+    public func redirect_stderr(&var self, to: &File) -> Result<Void, SystemError> {
+        let copy = try self.duplicate(to.lent(writing: true))
+        self.complains(CommandStream.Redirected)
+        self.stderr_file = move copy
+        return
+    }
+
+    // Sets where the child's standard error goes, closing the file an earlier
+    // `redirect_stderr` left here.
+    func complains(&var self, to: CommandStream) {
+        self.stderr = to
+        self.stderr_file = no_descriptor()
     }
 
     /// Sends the child's standard error wherever its standard output goes: into
-    /// the captured text under `output()`, and to this process's own standard
-    /// output under `wait()`, as `2>&1` does in a shell.
+    /// the captured text under `output()`, into the file `redirect_stdout` named,
+    /// and else to this process's own standard output, as `2>&1` does in a shell.
     ///
     /// Without it, `output()` captures standard output while standard error
     /// still reaches the terminal. The capture holds both streams in the order
     /// the child wrote them. `pipe_stderr` keeps the two apart instead.
     public func merge_stderr(&var self) {
-        self.stderr = CommandStream.Merged
+        self.complains(CommandStream.Merged)
+    }
+
+    /// Gives `stream` to the child as its descriptor `number`, beside its standard
+    /// three.
+    ///
+    /// `number` is 3 or above, and the child must be told it, on its command line
+    /// or in a variable. One end of a `TcpStream.pair()` makes a private
+    /// connection, with no port:
+    ///
+    /// ```saw
+    /// import std.net.{TcpStream}
+    /// import std.process.{Command}
+    ///
+    /// func main() {
+    ///     let (ours, theirs) = try! TcpStream.pair()
+    ///     var command = Command(program: "sh")
+    ///     try! command.args(["-c", "read request <&3; echo \"got $request\" >&3"])
+    ///     try! command.pass(move theirs, number: 3)
+    ///     let child = try! command.spawn()
+    ///     try! ours.write("status\n")
+    ///     print((try! (try! ours.read()).to_string()).trim())     // prints: got status
+    ///     let _ = try! child.wait()
+    /// }
+    /// ```
+    ///
+    /// The child gets it blocking, as a program expects. The command holds it until
+    /// it starts a child, and the child holds it alone from then on, so a read of
+    /// the other end sees its end once the child is done with it. So a command that
+    /// passes something can be started once, and a second spawn is
+    /// `InvalidArgument`; one that failed to start a child can be tried again. No
+    /// other child this process starts gets it, whichever thread starts one
+    /// meanwhile.
+    ///
+    /// Returns `Err(AllocError)` when it cannot be stored, and `stream` is closed
+    /// then. The spawn reports, and starts nothing for, a `number` below 3 or one
+    /// used twice, `InvalidArgument`, and one at or above the system's limit on
+    /// descriptors, `InvalidDescriptor`.
+    public func pass(&var self, stream: TcpStream, number: Int) -> Result<Void, AllocError> {
+        var given = move stream
+        var theirs = ProcessDescriptor(fd: given.released())
+        if __saw_rt_set_blocking(theirs.fd) < 0 {
+            // Without one the spawn is `InvalidArgument`, as for a closed file.
+            theirs = no_descriptor()
+        }
+        self.gives(theirs.released(), number)
+    }
+
+    /// Gives the open file `file` to the child as its descriptor `number`, as
+    /// `pass(stream:number:)` gives a stream.
+    ///
+    /// The child reads or writes it from its position, whichever it was opened for.
+    /// A closed `file` is `InvalidArgument` at the spawn.
+    public func pass(&var self, file: File, number: Int) -> Result<Void, AllocError> {
+        var given = move file
+        self.gives(given.released(), number)
+    }
+
+    // Holds `fd`, which is the command's from now on, for the child's `number`.
+    func gives(&var self, fd: Int, number: Int) -> Result<Void, AllocError> {
+        self.passed.push(PassedDescriptor(handed: HandedDescriptor(fd: Atomic(fd)), number: number))
     }
 
     /// Kills the child when its `Child` is dropped, however the program leaves
@@ -627,10 +897,12 @@ extension Command {
     /// found)` when no file of that name is on `PATH` (or at the path given),
     /// `PermissionDenied` for a file that is not executable or a directory,
     /// and `NotExecutable` for a file the system does not run, which no shell
-    /// is asked to try. A spawn that never started a child is a `spawn`
-    /// failure, as when the process limit is reached, and so is a program or
-    /// argument holding a NUL byte, which no argument vector can carry, or a
-    /// variable `env` could not set (see `env`): `InvalidArgument`.
+    /// is asked to try. A directory `working_directory` named that cannot be
+    /// entered is a `chdir` failure, which names the directory. A spawn that never
+    /// started a child is a `spawn` failure, as when the process limit is reached,
+    /// and so is a program or argument holding a NUL byte, which no argument vector
+    /// can carry, a variable `env` could not set (see `env`), or a descriptor
+    /// `pass` could not give: `InvalidArgument`.
     public func wait(&self) unsafe -> Result<ExitStatus, SystemError> {
         try self.unpiped()
         let child = try self.spawn()
@@ -665,14 +937,14 @@ extension Command {
     /// **It waits for whoever holds the pipes**, not only for the child. A process
     /// the child started and left behind, a daemon say, has them too, and as long
     /// as one keeps its output open the output has not ended. For such a program,
-    /// `spawn` it and ask its `Child` for `output(timeout:)`, or throw the output
-    /// away with `discard_stdout` and `wait()`.
+    /// send the output to a file with `redirect_stdout` and `wait()`, which ends
+    /// with the child, or `spawn` it and ask its `Child` for `output(timeout:)`.
     ///
     /// Standard input is this process's own unless the command says otherwise, and
     /// piped it is `InvalidArgument`, as nobody could write to it: use
     /// `output(input:)`. Standard error is inherited unless the command says
-    /// otherwise. A stream the command discards is not captured, and its text is
-    /// empty.
+    /// otherwise. A stream the command discards or redirects to a file is not
+    /// captured, and its text is empty.
     ///
     /// Returns the captured text and how the child ended (see
     /// `CommandOutput`), or `Err(SystemError)` naming the program when no
@@ -793,9 +1065,18 @@ extension Command {
                 return SystemError.raised("spawn", SystemErrorKind.ResourcesExhausted, self.program)
             }
         }
-        var input = try stream_ends(stdin, KEEP_WRITE_END, self.program)
-        var output = try stream_ends(stdout, KEEP_READ_END, self.program)
-        var error = try stream_ends(self.stderr, KEEP_READ_END, self.program)
+        if process_holds_nul(self.directory ?? "") {
+            return SystemError.raised("chdir", SystemErrorKind.InvalidArgument, self.directory ?? "")
+        }
+        // Whole before anything is taken out of the command, so a refusal here
+        // leaves it as it was.
+        var pairs = Vector<Int>()
+        if pairs.reserve(PAIR_WORDS * self.passed.len()).is_err() {
+            return SystemError.raised("spawn", SystemErrorKind.ResourcesExhausted, self.program)
+        }
+        var input = try stream_ends(stdin, KEEP_WRITE_END, self.stdin_file.fd, self.program)
+        var output = try stream_ends(stdout, KEEP_READ_END, self.stdout_file.fd, self.program)
+        var error = try stream_ends(self.stderr, KEEP_READ_END, self.stderr_file.fd, self.program)
         if stdin == CommandStream.Handed {
             input.theirs = ProcessDescriptor(fd: self.handed.take())
             input.stands = input.theirs.fd
@@ -804,23 +1085,63 @@ extension Command {
                 return SystemError.raised("spawn", SystemErrorKind.InvalidArgument, self.program)
             }
         }
-        var request = ProcessRequest(
-            program: self.program.c_bytes(), arguments: argv.first(),
-            environment: if let changes = envp { changes.first() as Int } else { 0 }, directory: 0,
-            standard_input: input.stands, standard_output: output.stands, standard_error: error.stands,
-            passed: 0, passed_count: 0, flags: 0)
-        let pid = __saw_rt_proc_start((&var request) as UnsafePointer<ProcessRequest>)
-        if pid < 0 {
-            let failure = process_spawn_failure(0 - pid, self.program)
+        var pid = 0
+        let all_there = self.take_passed(&var pairs)
+        if all_there {
+            var request = ProcessRequest(
+                program: self.program.c_bytes(), arguments: argv.first(),
+                environment: if let changes = envp { changes.first() as Int } else { 0 },
+                directory: if let path = self.directory { path.c_bytes() as Int } else { 0 },
+                standard_input: input.stands, standard_output: output.stands, standard_error: error.stands,
+                passed: if pairs.is_empty() { 0 } else { ((&var pairs[0]) as UnsafePointer<Int>) as Int },
+                passed_count: self.passed.len(),
+                flags: if self.clears_environment { ProcessFlag.ClearEnvironment as Int } else { 0 })
+            pid = __saw_rt_proc_start((&var request) as UnsafePointer<ProcessRequest>)
+        }
+        if pid <= 0 {
+            // Built first, since what follows may replace the failure's code.
+            let failure = if all_there {
+                process_spawn_failure(0 - pid, self.program, self.directory ?? "")
+            } else {
+                // An earlier spawn gave one to its child, or a file was closed.
+                SystemError.raised("spawn", SystemErrorKind.InvalidArgument, self.program)
+            }
             if stdin == CommandStream.Handed {
                 self.handed.put(input.theirs.released())
             }
+            self.put_passed(&pairs)
             return failure
+        }
+        // The child has its own, so this process's go, as a pipe's end does.
+        for at in 0..self.passed.len() {
+            let _ = ProcessDescriptor(fd: pairs[PAIR_WORDS * at])
         }
         Child(stdin: process_writer(input.ours.released(), self.program),
               stdout: process_reader(output.ours.released(), self.program),
               stderr: process_reader(error.ours.released(), self.program),
               pid: pid, program: self.program, settled: Atomic(0), killer: self.killer)
+    }
+
+    // Takes what `pass` was given out of the command, as the start seam's
+    // (descriptor, number) pairs, for which `pairs` has room. False once one is not
+    // there. Always in one order, so of two spawns at once one gets them all.
+    func take_passed(&self, pairs: &var Vector<Int>) -> Bool {
+        for i in 0..self.passed.len() {
+            let fd = self.passed[i].handed.take()
+            if fd < 0 {
+                return false
+            }
+            try! pairs.push(fd)
+            try! pairs.push(self.passed[i].number)
+        }
+        true
+    }
+
+    // Gives back what `take_passed` took, for a child that never started.
+    func put_passed(&self, pairs: &Vector<Int>) {
+        for i in 0..(pairs.len() / PAIR_WORDS) {
+            self.passed[i].handed.put(pairs[PAIR_WORDS * i])
+        }
     }
 }
 
@@ -834,15 +1155,16 @@ struct StreamEnds: NoCopy {
 }
 
 // The ends of `stream`, a new pipe of which this process keeps the end `keep`, or
-// neither end for a stream that has none. A `Handed` one is its caller's to fill
-// in.
-func stream_ends(stream: CommandStream, keep: Int, program: String) unsafe -> Result<StreamEnds, SystemError> {
+// neither end for a stream that has none. `file` is the command's own duplicate
+// for a `Redirected` one, and a `Handed` one is its caller's to fill in.
+func stream_ends(stream: CommandStream, keep: Int, file: Int, program: String) unsafe -> Result<StreamEnds, SystemError> {
     var ends: [Int; 2] = [NO_DESCRIPTOR; 2]
     let stands = match stream {
         case Inherited -> ProcessStream.Inherited as Int,
         case Discarded -> ProcessStream.NullDevice as Int,
         case Merged -> ProcessStream.StandardOutput as Int,
         case Handed -> NO_DESCRIPTOR,
+        case Redirected -> file,
         case Piped -> {
             let opened = __saw_rt_pipe_open((&var ends) as UnsafePointer<Int>, keep)
             if opened < 0 {
@@ -854,14 +1176,19 @@ func stream_ends(stream: CommandStream, keep: Int, program: String) unsafe -> Re
     StreamEnds(ours: ProcessDescriptor(fd: ends[keep]), theirs: ProcessDescriptor(fd: ends[1 - keep]), stands: stands)
 }
 
-// The pipe a command holds for its child's standard input, or none. A spawn
-// takes it through a shared reference, so the word is atomic and one of two
-// spawns at once gets it.
-struct HandedPipe {
+// A descriptor a command holds for its child, or none. A spawn takes it through a
+// shared reference, so the word is atomic and one of two spawns at once gets it.
+struct HandedDescriptor {
     fd: Atomic<Int>
 }
 
-extension HandedPipe {
+// One that `pass` was given, and the child's number for it.
+struct PassedDescriptor: NoCopy {
+    handed: HandedDescriptor
+    number: Int
+}
+
+extension HandedDescriptor {
     // The descriptor, the caller's from now on, or `NO_DESCRIPTOR`.
     func take(&self) -> Int {
         let fd = self.fd.load()
@@ -877,7 +1204,7 @@ extension HandedPipe {
     }
 }
 
-extension HandedPipe: NoCopy {
+extension HandedDescriptor: NoCopy {
     func deinit(&var self) {
         let _ = ProcessDescriptor(fd: self.take())
     }
@@ -885,6 +1212,10 @@ extension HandedPipe: NoCopy {
 
 // A descriptor this module opened, closed when it is dropped; below zero, none.
 struct ProcessDescriptor { fd: Int }
+
+func no_descriptor() -> ProcessDescriptor {
+    ProcessDescriptor(fd: NO_DESCRIPTOR)
+}
 
 extension ProcessDescriptor {
     // The descriptor, which is the caller's to close from now on.
@@ -1131,10 +1462,14 @@ func process_send_kill(pid: Int) unsafe sync -> Int {
     __saw_rt_proc_signal(pid, 0, KILL_SIGNAL)
 }
 
-// The error a negated `answer` of the start seam stands for: `launch` for a
-// program that could not be executed, `spawn` for a launch that never made a
-// child. Built at once, as the code funnel requires.
-func process_spawn_failure(answer: Int, program: String) -> SystemError {
+// The error a negated `answer` of the start seam stands for: `chdir` for a
+// directory that could not be entered, `launch` for a program that could not be
+// executed, `spawn` for a launch that never made a child. Built at once, as the
+// code funnel requires.
+func process_spawn_failure(answer: Int, program: String, directory: String) -> SystemError {
+    if answer > DIRECTORY_FAILED_BIAS {
+        return SystemError.of("chdir", answer - DIRECTORY_FAILED_BIAS, directory)
+    }
     if answer > EXEC_FAILED_BIAS {
         return SystemError.of("launch", answer - EXEC_FAILED_BIAS, program)
     }
@@ -1280,11 +1615,11 @@ func process_running(answer: Int) -> Bool {
     }
 }
 
-// Whether the `NAME=VALUE` entry is the one for `name`: `PATH=/bin` names
-// `PATH` and not `PAT`.
+// Whether `entry`, `NAME=VALUE` or a bare `NAME`, is the one for `name`:
+// `PATH=/bin` names `PATH` and not `PAT`.
 func process_names(entry: String, name: String) -> Bool {
     let n = name.len()
-    entry.len() > n && entry.byte_at(n) == NAME_END && entry.starts_with(name)
+    entry.starts_with(name) && (entry.len() == n || entry.byte_at(n) == NAME_END)
 }
 
 // Whether `text` holds a NUL byte, which would end its C string early.
@@ -1565,7 +1900,7 @@ extension PipeWriter {
     /// Closes the pipe, so the child reads the end of its input once it has read
     /// what was written. Closing it again does nothing.
     public func close(&var self) {
-        self.pipe = ProcessDescriptor(fd: NO_DESCRIPTOR)
+        self.pipe = no_descriptor()
     }
 
     // THE WRITE: how many of `bytes` went out, fewer than all only at `deadline`.
@@ -1671,6 +2006,10 @@ extension Child {
     /// none of that thread's tasks meanwhile. A `main` that calls it suspends,
     /// and so runs the executor; `func main() blocking` waits in thread context
     /// instead.
+    ///
+    /// It leaves the pipes as they are. A child that reads to the end of its input
+    /// never ends while `stdin` is open, so close that first, with
+    /// `child.stdin!.close()`, and one that fills its output waits for a reader.
     ///
     /// Returns `Err(SystemError)` naming the program when the wait fails, and
     /// when the waiting task is cancelled, of kind `Interrupted`. A cancel ends

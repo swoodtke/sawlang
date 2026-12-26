@@ -1,0 +1,167 @@
+// probe: stated
+// about: `Command.remove_env` and `clear_env` beside `env`: of the calls for one name the last one counts, a cleared environment holds only what a later `env` sets and drops what an earlier one did, this process's own environment is unchanged, a name no entry can carry is `InvalidArgument` at the spawn, and the program is looked for on the PATH the child gets, or on the system's default, /usr/bin:/bin, when it gets none, conformance row K342 (SL-1093)
+// speeds: -O0 -O2
+// leaks: none
+// prints: in a task
+// prints: as it is: PROBED_A=parent PROBED_AB=longer PROBED_B=other
+// prints: one removed: PROBED_AB=longer PROBED_B=other
+// prints: removed and set: PROBED_A=child PROBED_AB=longer PROBED_B=other
+// prints: set and removed: PROBED_AB=longer PROBED_B=other
+// prints: one that is not there, one twice: PROBED_AB=longer PROBED_B=other
+// prints: cleared: nothing at all
+// prints: cleared, one set, one set and removed: PROBED_B=mine
+// prints: set before and after a clear: PROBED_B=after
+// prints: a longer name and then its beginning: PROBED_A=short PROBED_AB=long PROBED_B=other
+// prints: a value that is empty: PROBED_A= PROBED_AB=longer PROBED_B=other
+// prints: this process still has its own: parent, longer, other
+// prints: what is set after the spawn's command is built counts: PROBED_A=parent PROBED_AB=longer PROBED_B=other PROBED_LATE=late
+// prints: bad names: true true true true
+// prints: a tool on this process's PATH alone: found
+// prints: with PATH removed: launch "saw_probe_tool" failed (not found)
+// prints: with everything cleared: launch "saw_probe_tool" failed (not found)
+// prints: with a PATH of its own: found
+// prints: with a PATH of its own after a clear: found
+// prints: the default finds /bin and /usr/bin alone: exited with code 0, exited with code 0, launch "saw_probe_tool" failed (not found)
+// prints: in a thread: the same
+import std.directory.{Directory}
+import std.env.{Env}
+import std.path.{Path}
+import std.process.{Command}
+import std.systemerror.{SystemErrorKind}
+
+extern "C" {
+    func getpid() safe -> Int32
+}
+
+// The child's variables whose names begin with `PROBED_`, which nobody else's do,
+// sorted.
+func seen(command: &Command) -> String {
+    var names = Vector<String>()
+    for line in (try! command.output()).stdout.lines() {
+        if line.starts_with("PROBED_") { try! names.push(line) }
+    }
+    names.sort()
+    names.join(" ")
+}
+
+func env() -> Command { Command(program: "/usr/bin/env") }
+
+func ran(command: Command) -> String {
+    match command.wait() {
+        case Ok(status) -> if status.success() { "found" } else { "{status}" },
+        case Err(e) -> "{e}"
+    }
+}
+
+// Whether the spawn refuses `command` before anything runs.
+func refused(command: Command) -> Bool {
+    match command.wait() {
+        case Ok(_) -> false,
+        case Err(e) -> match e.kind() { case InvalidArgument -> "{e}" == "spawn \"/usr/bin/env\" failed (invalid argument)", case _ -> false }
+    }
+}
+
+func removes(name: String) -> Command {
+    var c = env()
+    try! c.remove_env(name)
+    move c
+}
+
+func all(place: String) -> String {
+    var said = StringBuilder()
+    try! said.append("as it is: {seen(&env())}\n")
+    var c = removes("PROBED_A")
+    try! said.append("one removed: {seen(&c)}\n")
+    try! c.env("PROBED_A", "child")
+    try! said.append("removed and set: {seen(&c)}\n")
+    try! c.remove_env("PROBED_A")
+    try! said.append("set and removed: {seen(&c)}\n")
+    try! c.remove_env("PROBED_A")
+    try! c.remove_env("PROBED_NOBODY_SET_THIS")
+    try! said.append("one that is not there, one twice: {seen(&c)}\n")
+
+    var clear = env()
+    clear.clear_env()
+    // Its length alone, since what is there would be this process's whole environment.
+    let left = (try! clear.output()).stdout.len()
+    try! said.append("cleared: {if left == 0 { "nothing at all" } else { "{left} bytes" }}\n")
+    try! clear.env("PROBED_A", "mine")
+    try! clear.env("PROBED_B", "mine")
+    try! clear.remove_env("PROBED_A")
+    try! clear.remove_env("PROBED_AB")
+    try! said.append("cleared, one set, one set and removed: {seen(&clear)}\n")
+    try! clear.env("PROBED_A", "before")
+    clear.clear_env()
+    try! clear.env("PROBED_B", "after")
+    try! said.append("set before and after a clear: {seen(&clear)}\n")
+    var alike = env()
+    try! alike.env("PROBED_AB", "long")
+    try! alike.env("PROBED_A", "short")
+    try! said.append("a longer name and then its beginning: {seen(&alike)}\n")
+    var empty = env()
+    try! empty.env("PROBED_A", "")
+    try! said.append("a value that is empty: {seen(&empty)}\n")
+    try! said.append("this process still has its own: {try! Env.get("PROBED_A")}, {try! Env.get("PROBED_AB")}, {try! Env.get("PROBED_B")}\n")
+    let early = env()
+    try! Env.set("PROBED_LATE", "late")
+    let late = seen(&early)
+    try! Env.unset("PROBED_LATE")
+    try! said.append("what is set after the spawn's command is built counts: {late}\n")
+
+    var after_all = removes("A=B")
+    after_all.clear_env()
+    try! said.append("bad names: {refused(removes(""))} {refused(removes("A=B"))} {refused(removes("A\0B"))} {refused(move after_all)}\n")
+
+    let tool = "saw_probe_tool"
+    try! said.append("a tool on this process's PATH alone: {ran(Command(program: tool))}\n")
+    var no_path = Command(program: tool)
+    try! no_path.remove_env("PATH")
+    try! said.append("with PATH removed: {ran(move no_path)}\n")
+    var none = Command(program: tool)
+    none.clear_env()
+    try! said.append("with everything cleared: {ran(move none)}\n")
+    var own = Command(program: tool)
+    try! own.env("PATH", place)
+    try! said.append("with a PATH of its own: {ran(move own)}\n")
+    var own_after = Command(program: tool)
+    own_after.clear_env()
+    try! own_after.env("PATH", place)
+    try! said.append("with a PATH of its own after a clear: {ran(move own_after)}\n")
+
+    // `sh` is in /bin and `env` in /usr/bin on both systems.
+    var sh = Command(program: "sh")
+    try! sh.args(["-c", "exit 0"])
+    sh.clear_env()
+    var env_itself = Command(program: "env")
+    env_itself.discard_stdout()
+    env_itself.clear_env()
+    var third = Command(program: tool)
+    third.clear_env()
+    try! said.append("the default finds /bin and /usr/bin alone: {try! sh.wait()}, {try! env_itself.wait()}, {ran(move third)}\n")
+    said.build()
+}
+
+func main() {
+    let root = match Env.get("TMPDIR") { case Ok(set) -> set, case Err(_) -> "/tmp" }
+    let dir = Path(root).join("saw_probe_environment_{getpid()}")
+    let place = dir.as_string()
+    try! Directory.create(dir)
+    var makes = Command(program: "/bin/sh")
+    try! makes.args(["-c", "printf '#!/bin/sh\nexit 0\n' > '{place}/saw_probe_tool'; chmod +x '{place}/saw_probe_tool'"])
+    let _ = try! makes.wait()
+    try! Env.set("PROBED_A", "parent")
+    try! Env.set("PROBED_AB", "longer")
+    try! Env.set("PROBED_B", "other")
+    try! Env.set("PATH", "{place}:{try! Env.get("PATH")}")
+
+    let group = TaskGroup()
+    let expected = group.spawn(all(place)).join()
+    print("in a task")
+    print(expected, terminator: "")
+    var thread = try! Thread.spawn { [place] in all(place) }
+    let in_a_thread = thread.join()
+    print("in a thread: {if in_a_thread == expected { "the same" } else { in_a_thread }}")
+    var cleans = Command(program: "rm")
+    try! cleans.args(["-rf", place])
+    let _ = try! cleans.wait()
+}

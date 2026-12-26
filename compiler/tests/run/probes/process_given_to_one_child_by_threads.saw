@@ -1,0 +1,12 @@
+// probe: stated
+// about: the same as `process_given_to_one_child` when twelve threads, or a pool's tasks on four, start the twelve side by side, conformance row K339 (SL-1093)
+// speeds: -O0 -O2
+// c helper: process_child_signals.c
+// prints: threads: 110 hold nothing, 10 hold what they were given
+// prints: tasks on four threads: 110 hold nothing, 10 hold what they were given
+// prints: the watch hears this program's own signal: true
+import given_children.{Hands, give}
+
+func main() {
+    give([Hands.Threads, Hands.Pool])
+}

@@ -14,6 +14,7 @@
 // prints: a cancelled write: write "/bin/sh" failed (interrupted), and what went out is whole: true
 // prints: a cancelled output: output "/bin/sh" failed (interrupted), then "half later", exited with code 0
 // prints: cancelled before each began: interrupted interrupted interrupted, then "here"
+// prints: and with bytes held already: interrupted interrupted interrupted, then "ere"
 // prints: killed under a read: "", the end
 // prints: killed under a read_until: read "/bin/sh" failed (unexpected end of data), then "half "
 // prints: killed under a full write: write "/bin/sh" failed (broken pipe)
@@ -242,6 +243,15 @@ func cancelled_first() {
     var (answer, child) = task.join()
     child.stdin!.close()
     print("cancelled before each began: {answer}, then \"{(try! child.output()).stdout}\"")
+
+    // The four letters come as one write, so three are held once the first is taken.
+    var holds = talking("printf here; read x")
+    let _ = try! holds.stdout!.read_until("h", timeout: Duration.secs(MINUTE_S))
+    let second = group.spawn(refuses(move holds))
+    second.cancel()
+    var (told, held) = second.join()
+    held.stdin!.close()
+    print("and with bytes held already: {told}, then \"{(try! held.output()).stdout}\"")
 }
 
 func end(reader: &var PipeReader) -> String {

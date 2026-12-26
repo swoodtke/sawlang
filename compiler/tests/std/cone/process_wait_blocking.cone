@@ -1,6 +1,6 @@
 # The cone of compiler/tests/std/cone/process_wait_blocking.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 167 declarations in 16 modules
+# 175 declarations in 16 modules
 
 std.alloc: 8
   extern __saw_rt_alloc
@@ -54,7 +54,7 @@ std.panic: 2
   extern __saw_rt_panic
   func panic_sink
 
-std.prelude: 17
+std.prelude: 18
   enum Optional
   enum Result
   func atomic_compare_exchange
@@ -65,6 +65,7 @@ std.prelude: 17
   method Atomic.store
   method Optional.is_none
   method Optional.is_some
+  method Range.next
   method Result.is_err
   method Result.is_ok
   method UnsafeMutableInterior.ptr
@@ -73,9 +74,10 @@ std.prelude: 17
   struct Range
   struct UnsafeMutableInterior
 
-std.process: 47
+std.process: 52
   enum CommandStream
   enum ExitStatus
+  enum ProcessFlag
   enum ProcessStream
   extern __saw_rt_pipe_open
   extern __saw_rt_proc_exit_status
@@ -83,6 +85,7 @@ std.process: 47
   extern __saw_rt_proc_start
   extern __saw_rt_sleep_ns
   extern close
+  func no_descriptor
   func orphans_push
   func orphans_sweep
   func process_awaited
@@ -99,21 +102,24 @@ std.process: 47
   method Child.deinit
   method Child.settled_by
   method Child.wait
+  method Command.put_passed
   method Command.spawn
   method Command.started
+  method Command.take_passed
   method Command.unpiped
   method Command.wait
   method ExitStatus.shell_code
-  method HandedPipe.deinit
-  method HandedPipe.put
-  method HandedPipe.take
+  method HandedDescriptor.deinit
+  method HandedDescriptor.put
+  method HandedDescriptor.take
   method ProcessDescriptor.deinit
   method ProcessDescriptor.released
   method ProcessStrings.deinit
   method ProcessStrings.first
   struct Child
   struct Command
-  struct HandedPipe
+  struct HandedDescriptor
+  struct PassedDescriptor
   struct PipeReader
   struct PipeWriter
   struct ProcessDescriptor
@@ -184,9 +190,10 @@ std.utf8: 4
   func utf8_cut_before_last
   func utf8_sequence_width
 
-std.vector: 15
+std.vector: 17
   func most_elements
   func vector_append_buffer_empty
+  func vector_push_buffer_empty
   init Vector.init
   method Vector.append
   method Vector.append_copies
@@ -197,6 +204,7 @@ std.vector: 15
   method Vector.grow_target
   method Vector.is_empty
   method Vector.len
+  method Vector.push
   method Vector.reserve
   method Vector.reserve_slots
   struct Vector

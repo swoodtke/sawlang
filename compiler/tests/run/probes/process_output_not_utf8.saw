@@ -1,5 +1,5 @@
 // probe: stated
-// about: a child's standard output that is not UTF-8 is output()'s Err of kind InvalidUtf8, never a panic, while output_bytes() hands back the bytes and the exit code undecoded; a UTF-8 capture is output()'s Ok (SL-895)
+// about: a child's standard output that is not UTF-8 is output()'s Err of kind InvalidUtf8, never a panic, while output_bytes() hands back the bytes and the exit code undecoded, those of both streams when only standard error is no text; a UTF-8 capture is output()'s Ok (SL-895)
 // speeds: -O0 -O2
 // leaks: none
 // prints: output InvalidUtf8 true
@@ -8,6 +8,7 @@
 // prints: binary 255 254 success true
 // prints: random 16
 // prints: text [ab] success true
+// prints: standard error alone is not text: output "/bin/sh" failed (not valid UTF-8), then [fine], bytes 97 255, exited with code 4
 import std.process.{Command}
 import std.systemerror.{SystemErrorKind}
 
@@ -43,4 +44,12 @@ func main() {
         case Ok(r) -> print("text [{}] success {}", r.stdout, r.success()),
         case Err(e) -> print("text UNEXPECTED {}", e)
     }
+    // The refusal takes neither stream, the one that is text included.
+    var mixed = shell("printf fine; printf 'a\\377' >&2; exit 4")
+    mixed.pipe_stdout()
+    mixed.pipe_stderr()
+    var child = try! mixed.spawn()
+    let refused = match child.output() { case Ok(_) -> "UNEXPECTED ok", case Err(e) -> "{e}" }
+    let both = try! child.output_bytes()
+    print("standard error alone is not text: {refused}, then [{try! both.stdout.to_string()}], bytes {both.stderr[0]} {both.stderr[1]}, {both.status}")
 }

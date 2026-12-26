@@ -1,0 +1,11 @@
+// probe: stated
+// about: what one child is given, a socket passed at 50 and a file for its output, no other child gets: of twelve started at the same moment by one thread's tasks, the eleven others hold none of it nor any stray descriptor of this program, and the socket ends with the one child while they still run; each starts with its signals at their defaults, whatever this program ignores, blocks and watches, conformance row K339 (SL-1093)
+// speeds: -O0 -O2
+// c helper: process_child_signals.c
+// prints: tasks on one thread: 110 hold nothing, 10 hold what they were given
+// prints: the watch hears this program's own signal: true
+import given_children.{Hands, give}
+
+func main() {
+    give([Hands.OneThread])
+}

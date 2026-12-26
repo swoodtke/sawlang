@@ -1,0 +1,71 @@
+// probe: stated
+// about: a `Command` holds one duplicate of a file for each stream it is redirected to, and closes it as soon as that stream is set again, by whichever call, so nobody who waits for the last holder of the file waits for a command that no longer uses it (SL-1093)
+// speeds: -O0 -O2
+// leaks: none
+// prints: standard input: held 1, then 0 discarded, 0 piped, 1 a file again
+// prints: standard output: held 1, then 0 discarded, 0 piped, 1 a file again
+// prints: standard error: held 1, then 0 discarded, 0 piped, 0 merged, 1 a file again
+// prints: all three held 3, and 0 once the command is gone
+import std.directory.{Directory}
+import std.file.{File}
+import std.path.{Path}
+import std.process.{Command}
+
+// How many descriptors this process has open.
+func open_now() -> Int {
+    var n = 0
+    for _entry in try! Directory.list(Path("/dev/fd")) { n = n + 1 }
+    n
+}
+
+func main() {
+    let path = Path("/dev/null")
+    let reads = try! File.open(path)
+    let writes = try! File.open_append(path)
+    let base = open_now()
+
+    var command = Command(program: "true")
+    try! command.redirect_stdin(from: &reads)
+    var said = "standard input: held {open_now() - base}"
+    command.discard_stdin()
+    said = "{said}, then {open_now() - base} discarded"
+    try! command.redirect_stdin(from: &reads)
+    command.pipe_stdin()
+    said = "{said}, {open_now() - base} piped"
+    try! command.redirect_stdin(from: &reads)
+    try! command.redirect_stdin(from: &reads)
+    print("{said}, {open_now() - base} a file again")
+    command.discard_stdin()
+
+    try! command.redirect_stdout(to: &writes)
+    said = "standard output: held {open_now() - base}"
+    command.discard_stdout()
+    said = "{said}, then {open_now() - base} discarded"
+    try! command.redirect_stdout(to: &writes)
+    command.pipe_stdout()
+    said = "{said}, {open_now() - base} piped"
+    try! command.redirect_stdout(to: &writes)
+    try! command.redirect_stdout(to: &writes)
+    print("{said}, {open_now() - base} a file again")
+    command.discard_stdout()
+
+    try! command.redirect_stderr(to: &writes)
+    said = "standard error: held {open_now() - base}"
+    command.discard_stderr()
+    said = "{said}, then {open_now() - base} discarded"
+    try! command.redirect_stderr(to: &writes)
+    command.pipe_stderr()
+    said = "{said}, {open_now() - base} piped"
+    try! command.redirect_stderr(to: &writes)
+    command.merge_stderr()
+    said = "{said}, {open_now() - base} merged"
+    try! command.redirect_stderr(to: &writes)
+    try! command.redirect_stderr(to: &writes)
+    print("{said}, {open_now() - base} a file again")
+
+    try! command.redirect_stdin(from: &reads)
+    try! command.redirect_stdout(to: &writes)
+    let held = open_now() - base
+    command = Command(program: "true")
+    print("all three held {held}, and {open_now() - base} once the command is gone")
+}

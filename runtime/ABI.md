@@ -990,7 +990,7 @@ the call returns.
 | 5 | standard output | the same |
 | 6 | standard error | the same, or `-3`: wherever standard output goes |
 | 7 | passed | `word*`: (descriptor here, number in the child) pairs, or NULL |
-| 8 | passed count | how many pairs. A number is 3 or more and appears once |
+| 8 | passed count | how many pairs. A number is 3 or more and appears once; one at or above this process's limit on descriptors is `-InvalidDescriptor` |
 | 9 | flags | `1` the child inherits no variable, only those `environment` sets; `2` it leads a new process group; `4` it leads a new session, and so a new group |
 
 A request outside this table, a flag it does not name included, is `-Invalid`,
@@ -1058,8 +1058,16 @@ taken and lost.
 ### `__saw_rt_set_blocking(fd: word) -> word  (0/-tag)`
 Clear `O_NONBLOCK` on `fd`, as `__saw_rt_set_nonblocking` sets it. The flag
 belongs to the open file and not to the descriptor, so a child given a pipe's end
-this process kept would have it too, and a program expects its standard input to
-block. std calls it before it hands such an end on.
+or a socket this process kept would have it too, and a program expects its
+descriptors to block. std calls it before it hands such an end on. On macOS it
+clears a socket's `SO_NOSIGPIPE` too, which the runtime sets on each it makes and
+which would keep the child's writes from raising `SIGPIPE`.
+
+### `__saw_rt_descriptor_duplicate(fd: word, lowest: word) -> word`
+A close-on-exec duplicate of `fd` numbered `lowest` or above, the caller's to
+close, or `-tag`: `-InvalidDescriptor` when `fd` is not open, `-Exhausted` when no
+number is left. The two are one open file, so they share its position and its
+flags. std takes one of a `File` a child is to have as a standard stream.
 
 ### `__saw_rt_descriptors_ready_fd(pairs: word*, count: word) -> word`
 **OS-divergent** (`rt/host_*/descriptors_ready.saw`). A descriptor readable
@@ -2004,6 +2012,7 @@ a flag bit.
 | SL-1422 | `__saw_rt_reactor_register` **widened** its guarantee: a nonzero token names a word that is never freed, so a runtime may latch it at any time, after an unregister too. It was the task's park word, which lived as long as the task, and a poll that had taken an event could latch it after it was freed. A runtime that satisfied the old contract satisfies this one; no signature moved |
 | SL-1093 (pipes) | `__saw_rt_pipe_write`, `__saw_rt_set_blocking`, `__saw_rt_descriptors_ready_fd` and `__saw_rt_descriptor_wait`: four new symbols, behind `PipeWriter`, `Command.redirect_stdin`, `Child.output` and the pipes in thread context. A hosted runtime owes all four. `__saw_rt_pipe_open` gains a promise: a write end this process keeps is ready for `__saw_rt_pipe_write`. No signature moved |
 | SL-1428 | the guard below each stack is written down: a range no load or store may touch, 4 KiB or, on RISC-V, 8, which a hosted runtime puts below every stack. A hosted object for a bare-metal triple now probes its stack against it, and defines the memory, integer and soft-float routines a freestanding one does. No symbol, no signature |
+| SL-1093 (surroundings) | `__saw_rt_descriptor_duplicate`: one new symbol, behind `Command.redirect_stdin`, `redirect_stdout` and `redirect_stderr` of a `File`. A hosted runtime owes it. `__saw_rt_set_blocking` **changed** behaviour with the same signature: on macOS a socket's writes raise `SIGPIPE` again. No signature moved |
 
 ## The compiler → executor boundary (design 118)
 

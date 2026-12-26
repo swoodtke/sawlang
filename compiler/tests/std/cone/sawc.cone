@@ -1,6 +1,6 @@
 # The cone of compiler/driver/src/main.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 601 declarations in 29 modules
+# 606 declarations in 29 modules
 
 std.alloc: 9
   extern __saw_rt_alloc
@@ -367,9 +367,10 @@ std.prelude: 28
   struct RangeFull
   struct UnsafeMutableInterior
 
-std.process: 50
+std.process: 55
   enum CommandStream
   enum ExitStatus
+  enum ProcessFlag
   enum ProcessStream
   extern __saw_rt_pipe_open
   extern __saw_rt_proc_exit_status
@@ -377,6 +378,7 @@ std.process: 50
   extern __saw_rt_proc_start
   extern __saw_rt_sleep_ns
   extern close
+  func no_descriptor
   func orphans_push
   func orphans_sweep
   func process_awaited
@@ -394,23 +396,26 @@ std.process: 50
   method Child.settled_by
   method Child.wait
   method Command.arg
+  method Command.put_passed
   method Command.spawn
   method Command.started
+  method Command.take_passed
   method Command.unpiped
   method Command.wait
   method ExitStatus.format
   method ExitStatus.shell_code
   method ExitStatus.success
-  method HandedPipe.deinit
-  method HandedPipe.put
-  method HandedPipe.take
+  method HandedDescriptor.deinit
+  method HandedDescriptor.put
+  method HandedDescriptor.take
   method ProcessDescriptor.deinit
   method ProcessDescriptor.released
   method ProcessStrings.deinit
   method ProcessStrings.first
   struct Child
   struct Command
-  struct HandedPipe
+  struct HandedDescriptor
+  struct PassedDescriptor
   struct PipeReader
   struct PipeWriter
   struct ProcessDescriptor

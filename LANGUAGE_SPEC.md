@@ -18833,7 +18833,8 @@ run `/bin/sh -c` explicitly if a shell is what you want, design 122. `env(name:
 value:)` sets one environment variable in the child's environment only, under
 the same rule, on top of the environment it inherits; a name that is empty or
 holds `=`, or a NUL byte in a name, value, program or argument, is
-`InvalidArgument` when the command runs. `merge_stderr()` sends the child's
+`InvalidArgument` when the command runs. `remove_env(name:)` and `clear_env()`
+take one variable or all of them out (see *A child's surroundings* below). `merge_stderr()` sends the child's
 standard error wherever its standard output goes. `wait() -> Result<ExitStatus,
 SystemError>` runs the program to its end and is a pair (see
 [Pairs](#pairs)): a task parks on the child's end through the reactor, so its
@@ -18879,7 +18880,8 @@ that cannot be executed is a `launch` failure carrying exec's own cause
 execute permission or a directory), so every exit code `wait()` returns,
 127 included, is the program's own; a spawn that never started a child is a
 `spawn` failure, and every error names the program. The child inherits
-standard input, output and error and no other descriptor the program holds,
+standard input, output and error and no other descriptor the program holds but
+those `pass` gives it,
 and it starts with every signal at its default and none blocked, whatever the
 program ignores, blocks or watches: a child of a program run under `nohup` is
 ended by `SIGHUP`. A program started with `SIGCHLD` ignored has the default
@@ -18907,6 +18909,7 @@ its `Command` says otherwise, and the last call for a stream wins:
 | `pipe_stdin()`, `pipe_stdout()`, `pipe_stderr()` | a pipe, whose other end is `Child.stdin`, a `PipeWriter?`, or `Child.stdout` or `Child.stderr`, a `PipeReader?` |
 | `discard_stdin()`, `discard_stdout()`, `discard_stderr()` | at its end for a read, and gone for a write |
 | `redirect_stdin(from: PipeReader)` | another child's output, which never passes through this process |
+| `redirect_stdin(from: &File)`, `redirect_stdout(to: &File)`, `redirect_stderr(to: &File)` | an open file, which the child reads or writes itself |
 | `merge_stderr()` | standard error goes wherever standard output goes |
 
 A `PipeReader`'s `read()` returns the next bytes, and empty bytes at the end.
@@ -18929,7 +18932,9 @@ left of the pipes that are still in the `Child` and waits for its end, and its
 `timeout:` and `limit:` (in bytes, both outputs together) stop it early with the
 child running and the bytes kept. Nobody reads the pipe then, so a child that
 prints on stops in its write once the pipe is full, and a `wait()` for it never
-returns: read on, or `kill()` it. A `Command` has neither, since the bytes would go
+returns: read on, or `kill()` it. Nor does a `wait()` close `stdin`, so one for a child
+that reads to the end of its input returns only once the program has closed it. A
+`Command` has neither, since the bytes would go
 with its child. `Command.wait()` of a command with a piped stream, and its
 `output()` when standard input is piped, are `InvalidArgument`: nobody could serve
 the pipe.
@@ -18937,6 +18942,35 @@ the pipe.
 Each of these calls parks a task and blocks a thread, by the selection
 [Pairs](#pairs) describes, and a `sync` function may not make one. A cancel ends
 the wait with `Interrupted` and loses nothing that was read.
+
+**A child's surroundings.** A `File` given to a `redirect_` method stays the
+program's: the command takes a duplicate, and everyone who writes through one open
+file shares its position, so a child's two streams, a second child and the program
+itself never overwrite each other. A file opened for the other direction, or closed,
+is `InvalidArgument` from the method, and the stream stays what it was. A `wait()`
+ends with the child, whoever else still holds the file, where an `output()` waits for
+everyone who holds the pipe.
+
+`working_directory(path:)` starts the child in `path`. A relative program, and a
+relative entry of `PATH`, are looked up from there, and a relative `path` from the
+program's own directory at the spawn. One that cannot be entered is a `chdir` failure
+that names the directory, `chdir "/nowhere" failed (not found)`, and nothing is
+started.
+
+`env(name:value:)` sets a variable, `remove_env(name:)` removes an inherited one or one
+set before, and of several calls for one name the last counts. `clear_env()` drops
+everything inherited and everything said so far, so the child gets only what later
+`env` calls set. A program named without a `/` is looked for on the `PATH` the child
+gets, and on the system's default, `/usr/bin:/bin`, when it gets none.
+
+`pass(stream, number:)` and `pass(file, number:)` give the child an open `TcpStream`
+or `File` as its descriptor `number`, 3 or above, in blocking mode. Each is
+consumed: the command holds it until a child starts, and the child alone from then
+on. So such a command starts one child, and a second spawn is `InvalidArgument`,
+while one that started none keeps what it holds. A number below 3 or used twice and a
+closed file are `InvalidArgument` at the spawn, and a number above the system's limit
+on descriptors is `InvalidDescriptor`. No other child started meanwhile, on any
+thread, gets what one was given.
 
 **`Env` across threads.** `Env.get`, `Env.contains`, `Env.set` and
 `Env.unset`, and a spawn's read of the environment it hands a child, all take
@@ -19081,7 +19115,8 @@ usable when the allocator refuses everything.
 
 **Descriptors stay with the program.** Every descriptor the hosted runtime
 opens (a file, a socket, an accepted connection, a pipe) is close-on-exec, and
-a child that `Command` launches starts with its standard three and no other.
+a child that `Command` launches starts with its standard three, those its command
+passes it, and no other.
 A child cannot hold a file, a listener's port
 or another launch's pipe open, so an `output()` reads end of file when its own
 child exits and not when some other child does.

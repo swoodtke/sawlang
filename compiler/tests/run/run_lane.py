@@ -4285,12 +4285,20 @@ def held_probe(src, header):
     return failures + ll_failures + leak_failures, counts
 
 
-# The probes whose threads start many children side by side. A target that
-# is not the host's runs under Rosetta, where a program that does so is
-# sometimes left with every thread blocked inside Rosetta for ever, as a C
-# program over `posix_spawn` or `fork` shows too, so they are left out there
-# (SL-1093).
-CONCURRENT_LAUNCHES = ("process_thousand_children.saw", "late_events_stress.saw")
+# The probes whose threads start children side by side, many of them or again and
+# again at the same moment. A target that is not the host's runs under Rosetta,
+# where a program that does so is sometimes left with every thread blocked inside
+# Rosetta for ever, as a C program over `posix_spawn` or `fork` shows too, so they
+# are left out there. So is the matrix of tasks, whose hundreds of programs one after
+# another take Rosetta longer than a probe has (SL-1093).
+CONCURRENT_LAUNCHES = (
+    "process_thousand_children.saw",
+    "late_events_stress.saw",
+    "process_two_spawns_of_one_command.saw",
+    "process_given_to_one_child_by_threads.saw",
+    "process_stream_matrix_by_threads.saw",
+    "process_stream_matrix.saw",
+)
 
 
 def check_probe(src):
@@ -4300,7 +4308,7 @@ def check_probe(src):
     if problems:
         return problems, {}
     if os.path.basename(src) in CONCURRENT_LAUNCHES and TARGET is not None and TARGET != build.host_triple():
-        return [], {"run launches from many threads left out under Rosetta": 1}
+        return [], {"run launches of many children left out under Rosetta": 1}
     if header["probe"][0] == "module":
         problems = module_problems(src)
         return problems, {} if problems else {PROBE_COUNTS["module"]: 1}

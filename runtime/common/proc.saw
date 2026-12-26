@@ -783,6 +783,16 @@ func rt_pipe_open(ends_out: UnsafePointer<Int>, ours: Int) unsafe -> Int {
     0
 }
 
+// A close-on-exec duplicate of `fd` numbered `lowest` or above, the caller's to
+// close, or -tag. The two share one open file, its position and its flags.
+@export("__saw_rt_descriptor_duplicate")
+func rt_descriptor_duplicate(fd: Int, lowest: Int) -> Int {
+    if fd < 0 || fd > MAX_INT32 || lowest < 0 || lowest > MAX_INT32 {
+        return failed(SysError.Invalid)
+    }
+    __saw_descriptor_above(fd, lowest)
+}
+
 // =============================================================================
 // Environment seams. Each takes the environment lock around its libc call.
 // =============================================================================

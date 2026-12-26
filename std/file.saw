@@ -159,6 +159,8 @@ public struct File {
     // writes may wait without end. Settled at the open, so a file with one
     // pays nothing for the question later.
     private stream: Bool
+    // Whether it was opened to write, and so not to read.
+    private writes: Bool
     // Whether the last read of a stream found its end. macOS reports a FIFO's
     // end until it has been read once and never again.
     private at_end: Bool
@@ -254,7 +256,7 @@ extension File {
             }
             // lseek(2) refuses exactly the streams.
             let position = __saw_rt_fs_lseek(fd, 0, (SeekOrigin.Current as UInt8) as Int)
-            return File(descriptor: fd, stream: position < 0, at_end: false, turns: SpinLock(value: WriteTurns(task: 0, threads: 0, first: 0, last: 0)))
+            return File(descriptor: fd, stream: position < 0, writes: mode != OpenMode.Read, at_end: false, turns: SpinLock(value: WriteTurns(task: 0, threads: 0, first: 0, last: 0)))
         } else {
             return SystemError.raised("open", SystemErrorKind.InvalidArgument, text)
         }
@@ -863,6 +865,25 @@ extension File {
             return SystemError.raised("close", SystemErrorKind.Unknown)
         }
         return
+    }
+
+    // The descriptor, for a child process to have a duplicate of as a stream it
+    // reads, or writes when `writing`. None when the file is closed or was opened
+    // for the other direction, where every read or write of the child's would fail.
+    public(package) func lent(&self, writing: Bool) -> Int? {
+        if self.descriptor < 0 || self.writes != writing {
+            return None
+        }
+        self.descriptor
+    }
+
+    // The descriptor, which is the caller's to close from now on, or below zero
+    // for a closed file. The file is closed after it.
+    public(package) func released(&var self) -> Int {
+        let fd = self.descriptor
+        self.descriptor = CLOSED
+        self.stream = false
+        fd
     }
 }
 

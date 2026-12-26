@@ -1,0 +1,186 @@
+// probe: stated
+// about: `Command.pass` gives a `TcpStream` or a `File` to the child at the number named: the two talk both ways, and a read of this end parks its task meanwhile; the child holds its end alone, so its end is the end of the stream, and a write after this end has gone ends it with SIGPIPE as in a shell; a file goes on from its position; a second spawn, a number below 3, one used twice, one above the system's limit and a closed file are told and start nothing; a command that started no child keeps what it holds, and one that is dropped lets it go, conformance row K339 (SL-1093)
+// speeds: -O0 -O2
+// leaks: none
+// prints: a conversation: "got one", "got two", then the end: 0, exited with code 0
+// prints: a sibling runs while this end is read: "after go"
+// prints: a write to nobody: ended by signal 13 (SIGPIPE)
+// prints: a file from its position: "cdef"
+// prints: two at once: "third fifth"
+// prints: a second spawn: spawn "/bin/sh" failed (invalid argument), and a third: spawn "/bin/sh" failed (invalid argument)
+// prints: at 2: spawn "/bin/sh" failed (invalid argument)
+// prints: at -1: spawn "/bin/sh" failed (invalid argument)
+// prints: at 7 twice: spawn "/bin/sh" failed (invalid argument)
+// prints: at a million million: spawn "/bin/sh" failed (invalid argument)
+// prints: above the limit: spawn "/bin/sh" failed (invalid descriptor)
+// prints: a closed file: spawn "/bin/sh" failed (invalid argument)
+// prints: a program that is not there, twice: launch "/no/such/program" failed (not found), launch "/no/such/program" failed (not found)
+// prints: its stream is there still: TimedOut, and gone with the command: the end
+// prints: refused the memory: told true, and the stream has ended: true
+// prints: in a thread, a file: "cdef", at 7 twice: spawn "/bin/sh" failed (invalid argument)
+// prints: descriptors left open: 0
+import std.data
+import std.directory.{Directory}
+import std.env.{Env}
+import std.file.{File}
+import std.net.{TcpStream}
+import std.path.{Path}
+import std.process.{Command, CommandOutput}
+import std.systemerror.{SystemError}
+
+extern "C" {
+    func getpid() safe -> Int32
+    func __saw_rt_alloc_deny_after(count: Int) safe
+}
+
+static ALLOW_ALL: Int = -1
+static ABOVE_ANY_LIMIT: Int = 2_000_000_000
+static MILLION_MILLION: Int = 1_000_000_000_000
+
+func sh(script: String) -> Command {
+    var c = Command(program: "/bin/sh")
+    try! c.args(["-c", script])
+    move c
+}
+
+func text_of(stream: &TcpStream) -> String {
+    (try! (try! stream.read()).to_string()).trim()
+}
+
+func told(answer: Result<CommandOutput, SystemError>) -> String {
+    match answer { case Ok(all) -> "\"{all.stdout.trim()}\"", case Err(e) -> "{e}" }
+}
+
+func conversation() {
+    let (ours, theirs) = try! TcpStream.pair()
+    var talks = sh("while read word <&7; do echo \"got $word\" >&7; done")
+    try! talks.pass(move theirs, number: 7)
+    let child = try! talks.spawn()
+    try! ours.write("one\n")
+    let first = text_of(&ours)
+    try! ours.write("two\n")
+    let second = text_of(&ours)
+    var ends = sh("exit 0")
+    let (left, right) = try! TcpStream.pair()
+    try! ends.pass(move right, number: 7)
+    let ended = try! ends.spawn()
+    let last = (try! left.read()).len()
+    let _ = try! ended.wait()
+    // The child's own end comes when this one goes.
+    let _ = move ours
+    print("a conversation: \"{first}\", \"{second}\", then the end: {last}, {try! child.wait()}")
+}
+
+func let_go(gate: TcpStream) {
+    try! gate.write("go\n")
+}
+
+// The child answers only once a sibling has written, so a read that held the thread
+// would never end.
+func parked() -> String {
+    let (ours, theirs) = try! TcpStream.pair()
+    let (gate, waits) = try! TcpStream.pair()
+    var answers = sh("read word <&8; echo \"after $word\" >&7")
+    try! answers.pass(move theirs, number: 7)
+    try! answers.pass(move waits, number: 8)
+    let child = try! answers.spawn()
+    let group = TaskGroup()
+    group.spawn(let_go(move gate))
+    let answer = text_of(&ours)
+    let _ = try! child.wait()
+    answer
+}
+
+// Nothing is unread as this end goes: Linux would answer the write with a reset
+// connection then, which raises no signal.
+func nobody_reads() {
+    let (ours, theirs) = try! TcpStream.pair()
+    var writes = sh("read go; echo word >&7; exit 0")
+    try! writes.pass(move theirs, number: 7)
+    writes.pipe_stdin()
+    var child = try! writes.spawn()
+    let _ = move ours
+    child.stdin!.close()
+    print("a write to nobody: {try! child.wait()}")
+}
+
+func from_its_position(path: Path) -> String {
+    var file = try! File.open(path)
+    let _ = try! file.read(size: 2)
+    var reads = sh("cat <&3")
+    try! reads.pass(move file, number: 3)
+    told(reads.output())
+}
+
+func twice(path: Path) -> String {
+    var c = sh("exit 0")
+    try! c.pass(try! File.open(path), number: 7)
+    try! c.pass(try! File.open(path), number: 7)
+    told(c.output())
+}
+
+func at(path: Path, number: Int) -> String {
+    var c = sh("exit 0")
+    try! c.pass(try! File.open(path), number: number)
+    told(c.output())
+}
+
+func refusals(path: Path) {
+    var both = sh("read a <&3; read b <&5; echo $a $b")
+    let (a, there) = try! TcpStream.pair()
+    let (b, too) = try! TcpStream.pair()
+    try! both.pass(move too, number: 5)
+    try! both.pass(move there, number: 3)
+    try! a.write("third\n")
+    try! b.write("fifth\n")
+    print("two at once: {told(both.output())}")
+    print("a second spawn: {told(both.output())}, and a third: {told(both.output())}")
+    print("at 2: {at(path, 2)}")
+    print("at -1: {at(path, -1)}")
+    print("at 7 twice: {twice(path)}")
+    print("at a million million: {at(path, MILLION_MILLION)}")
+    print("above the limit: {at(path, ABOVE_ANY_LIMIT)}")
+    var shut = try! File.open(path)
+    try! shut.close()
+    var closed = sh("exit 0")
+    try! closed.pass(move shut, number: 3)
+    print("a closed file: {told(closed.output())}")
+
+    let (ours, theirs) = try! TcpStream.pair()
+    var missing = Command(program: "/no/such/program")
+    try! missing.pass(move theirs, number: 3)
+    print("a program that is not there, twice: {told(missing.output())}, {told(missing.output())}")
+    let still = match try! ours.read(timeout: Duration.ms(0)) { case Value(_) -> "an end", case TimedOut -> "TimedOut" }
+    let _ = move missing
+    print("its stream is there still: {still}, and gone with the command: {if (try! ours.read()).is_empty() { "the end" } else { "bytes" }}")
+
+    let (kept, lost) = try! TcpStream.pair()
+    var small = sh("exit 0")
+    __saw_rt_alloc_deny_after(0)
+    let answer = small.pass(move lost, number: 3)
+    __saw_rt_alloc_deny_after(ALLOW_ALL)
+    print("refused the memory: told {answer.is_err()}, and the stream has ended: {(try! kept.read()).is_empty()}")
+}
+
+func open_descriptors() -> Int {
+    (try! Directory.list(Path("/dev/fd"))).len()
+}
+
+func main() {
+    let root = match Env.get("TMPDIR") { case Ok(set) -> set, case Err(_) -> "/tmp" }
+    let path = Path(root).join("saw_probe_passed_{getpid()}")
+    let _ = try! (try! File.create(path)).write(try! "abcdef".to_data())
+    // The reactor, and whatever else a first use opens, is open before the count: a
+    // read that waits for a sibling always parks.
+    let _ = parked()
+    let before = open_descriptors()
+    conversation()
+    print("a sibling runs while this end is read: \"{parked()}\"")
+    nobody_reads()
+    print("a file from its position: {from_its_position(path)}")
+    refusals(path)
+    var thread = try! Thread.spawn { [path] in "a file: {from_its_position(path)}, at 7 twice: {twice(path)}" }
+    print("in a thread, {thread.join()}")
+    print("descriptors left open: {}", open_descriptors() - before)
+    try! File.remove(path)
+}

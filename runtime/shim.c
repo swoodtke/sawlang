@@ -454,8 +454,12 @@ static int saw_launch_actions(const saw_launch *l, posix_spawn_file_actions_t *a
         }
     }
     long highest = 2;
+    long limit = l->passed_count > 0 ? sysconf(_SC_OPEN_MAX) : -1;
     for (long i = 0; i < l->passed_count && rc == 0; i++) {
         long number = l->passed[2 * i + 1];
+        /* What the child's `dup2` would answer, before Linux's loop below makes
+         * an action for each number under this one. */
+        if (limit >= 0 && number >= limit) return EBADF;
         rc = posix_spawn_file_actions_adddup2(actions, (int)l->passed[2 * i], (int)number);
         if (number > highest) highest = number;
     }
@@ -1097,11 +1101,17 @@ long __saw_rt_set_nonblocking(long fd) {
     return 0;
 }
 
-/* The way back, for a descriptor another program is to have. */
+/* The way back, for a descriptor another program is to have. Both flags are the
+ * open file's, so that program would have them. */
 long __saw_rt_set_blocking(long fd) {
     int flags = fcntl((int)fd, F_GETFL, 0);
     if (flags < 0) return -__saw_rt_last_syserror();
     if (fcntl((int)fd, F_SETFL, flags & ~O_NONBLOCK) < 0) return -__saw_rt_last_syserror();
+#ifdef SO_NOSIGPIPE
+    /* What `__saw_socket_suppress_sigpipe` set; a pipe's end refuses it. */
+    int zero = 0;
+    (void)setsockopt((int)fd, SOL_SOCKET, SO_NOSIGPIPE, &zero, sizeof(zero));
+#endif
     return 0;
 }
 

@@ -682,6 +682,14 @@ public struct TcpStream {
 }
 
 extension TcpStream {
+    // The descriptor, non-blocking still, which is the caller's to close from now
+    // on.
+    public(package) func released(&var self) -> Int {
+        let fd = self.fd
+        self.fd = INVALID_FD
+        fd
+    }
+
     /// Returns a connected pair of local stream sockets, for tests and for
     /// talking between tasks, with no port bound.
     ///

@@ -1,0 +1,13 @@
+// probe: stated
+// about: what a child finds at its three standard streams and at a passed descriptor, for every way to set them: standard input inherited, null, a pipe, a file and another child's pipe, by standard output inherited, null, a pipe and a file, by standard error the same four and merged, by nothing passed, a file and a socket passed at 50; in a task, with strays open here, each child has just what its command named, blocking, and its bytes arrive where they were sent, conformance rows K339 and K341 (SL-1093)
+// speeds: -O0 -O2
+// c helper: process_surroundings.c
+// prints: a task: 100 cells as asked, 0 not
+// prints: a task, a socket passed: 100 cells as asked, 0 not
+// prints: a task, the file in the others: 100 cells as asked, 0 not
+// prints: this program's own streams were written: ""
+import stream_matrix_cells.{measure}
+
+func main() {
+    measure(by_threads: false)
+}

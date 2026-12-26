@@ -1,0 +1,336 @@
+// probe: module
+// about: the cells of the probes `process_stream_matrix` and `process_stream_matrix_by_threads`: every way to set a child's three streams, by nothing, a file and a socket passed to it (SL-1093)
+// The probe runs itself once with its three streams on files, whose numbers tell
+// an inherited stream from any other, and that one runs itself for each cell. A
+// child leaves what it found in a file, so it writes only to a stream under test.
+import std.data
+import std.env.{Env}
+import std.file.{File}
+import std.net.{TcpStream}
+import std.path.{Path}
+import std.process.{Child, Command}
+import std.systemerror.{SystemErrorKind}
+
+extern "C" {
+    func probe_stands(fd: Int) safe -> Int
+    func probe_inode(fd: Int) safe -> Int
+    func probe_file(path: UnsafePointer<Int8>) -> Int
+    func probe_blocks(fd: Int) safe -> Int
+    func probe_strays(given: Int) safe -> Int
+    func probe_stray_open(at: Int) safe
+    func probe_write(fd: Int, text: UnsafePointer<Int8>, count: Int) -> Int
+    func getpid() safe -> Int32
+}
+
+enum Input: Int { case Inherited = 0, case Null = 1, case Pipe = 2, case File = 3, case Child = 4 }
+enum Output: Int { case Inherited = 0, case Null = 1, case Pipe = 2, case File = 3, case Merged = 4 }
+// `probe_stands`'s answers.
+enum Stands: Int { case Closed = 0, case Null = 1, case File = 2, case Pipe = 3, case Socket = 4 }
+
+static INPUTS: Int = 5
+static OUTPUTS: Int = 4
+static ERRORS: Int = 5
+static CELLS: Int = INPUTS * OUTPUTS * ERRORS
+static THREADS: Int = 4
+static PASSED_AT: Int = 50
+
+// The argument at `index`, or `fallback` when there is none; any other
+// failure panics.
+func argument_or(index: Int, fallback: String) -> String {
+    match Env.argument(index) {
+        case Ok(value) -> value,
+        case Err(e) if e.kind() == SystemErrorKind.NotFound -> fallback,
+        case Err(e) -> panic("{}", e)
+    }
+}
+
+func contents(path: Path) -> String {
+    var file = try! File.open(path)
+    try! (try! file.read()).to_string()
+}
+
+func put(path: Path, text: String) {
+    let file = try! File.create(path)
+    let _ = try! file.write(try! text.to_data())
+}
+
+func say(fd: Int, text: String) unsafe {
+    if probe_write(fd, text.c_string()!, text.len()) != text.len() { panic("descriptor {} takes no text", fd) }
+}
+
+// The child: `argument 2` is where its report goes, and `argument 3` names what it
+// is to use, a letter for each.
+func child() {
+    let uses = argument_or(3, "")
+    var found = StringBuilder()
+    let looked_at: Vector<Int> = [0, 1, 2, PASSED_AT]
+    for fd in looked_at {
+        let inode = if probe_stands(fd) == (Stands.File as Int) { probe_inode(fd) } else { 0 }
+        try! found.append("{probe_stands(fd)}/{inode}/{probe_blocks(fd)} ")
+    }
+    try! found.append("strays {probe_strays(PASSED_AT)}")
+    if uses.contains("i") {
+        var input = try! File.open(Path("/dev/fd/0"))
+        var all = StringBuilder()
+        while {
+            let bytes = try! input.read(size: 64)
+            if bytes.is_empty() { break }
+            try! all.append(try! bytes.to_string())
+        }
+        try! found.append(" read {all.build()}")
+    }
+    if uses.contains("o") { say(1, "out;") }
+    if uses.contains("e") { say(2, "err;") }
+    if uses.contains("p") { say(PASSED_AT, "given;") }
+    put(Path(argument_or(2, "")), found.build())
+}
+
+// `passed` is what stands at `PASSED_AT`, `Closed` for nothing.
+struct Cell { input: Input, output: Output, error: Output, passed: Stands }
+
+func stands(what: Stands, inode: Int) -> String {
+    "{what as Int}/{inode}/1 "
+}
+
+// Runs one cell, whose descriptor `given` holds already, in the files whose names
+// begin with `place`, and says what is wrong with it, or nothing.
+func run(given: Command, place: String, cell: Cell) -> String {
+    let report = Path("{place}.report")
+    let from = Path("{place}.in")
+    let to = Path("{place}.out")
+    let errors = Path("{place}.err")
+    var command = move given
+    var uses = StringBuilder()
+    var expected = StringBuilder()
+    var read = ""
+    var writer: Child? = None
+    match cell.input {
+        case Inherited -> { try! expected.append(stands(Stands.File, probe_inode(0))) },
+        case Null -> {
+            command.discard_stdin()
+            try! expected.append(stands(Stands.Null, 0))
+        },
+        case Pipe -> {
+            command.pipe_stdin()
+            read = "pipe;"
+            try! expected.append(stands(Stands.Pipe, 0))
+        },
+        case File -> {
+            put(from, "file;")
+            let file = try! File.open(from)
+            try! command.redirect_stdin(from: &file)
+            read = "file;"
+            try! expected.append(stands(Stands.File, file_number(from)))
+        },
+        case Child -> {
+            var other = Command(program: "printf")
+            try! other.args(["child;"])
+            other.pipe_stdout()
+            var started = try! other.spawn()
+            try! command.redirect_stdin(from: started.stdout.take()!)
+            writer = move started
+            read = "child;"
+            try! expected.append(stands(Stands.Pipe, 0))
+        }
+    }
+    if cell.input != Input.Inherited { try! uses.append("i") }
+
+    // What each stream's child writes, and where that arrives.
+    var in_pipe = ""
+    var in_error_pipe = ""
+    var in_file = ""
+    var in_error_file = ""
+    match cell.output {
+        case Inherited -> {},
+        case Null -> command.discard_stdout(),
+        case Pipe -> {
+            command.pipe_stdout()
+            in_pipe = "out;"
+        },
+        case File -> {
+            let file = try! File.create(to)
+            try! command.redirect_stdout(to: &file)
+            in_file = "out;"
+        },
+        case Merged -> panic("standard output merges with nothing")
+    }
+    if cell.output != Output.Inherited { try! uses.append("o") }
+    let merged = cell.error == Output.Merged
+    match cell.error {
+        case Inherited -> {},
+        case Null -> command.discard_stderr(),
+        case Pipe -> {
+            command.pipe_stderr()
+            in_error_pipe = "err;"
+        },
+        case File -> {
+            let file = try! File.create(errors)
+            try! command.redirect_stderr(to: &file)
+            in_error_file = "err;"
+        },
+        case Merged -> {
+            command.merge_stderr()
+            if cell.output == Output.Pipe { in_pipe = "out;err;" }
+            if cell.output == Output.File { in_file = "out;err;" }
+        }
+    }
+    let error_as = if merged { cell.output } else { cell.error }
+    if error_as != Output.Inherited { try! uses.append("e") }
+
+    if cell.passed != Stands.Closed { try! uses.append("p") }
+    try! command.args(["child", report.as_string(), uses.build()])
+    var running = try! command.spawn()
+    if cell.input == Input.Pipe {
+        try! running.stdin!.write("pipe;")
+        running.stdin!.close()
+    }
+    let all = try! running.output()
+    if let started = writer { let _ = try! started.wait() }
+
+    try! expected.append(output_stands(cell.output, 1, to))
+    try! expected.append(output_stands(error_as, if merged { 1 } else { 2 }, if merged { to } else { errors }))
+    try! expected.append(match cell.passed {
+        case Socket -> stands(Stands.Socket, 0),
+        case File -> stands(Stands.File, file_number(Path("{place}.given"))),
+        case _ -> "0/0/0 "
+    })
+    try! expected.append("strays 0")
+    if cell.input != Input.Inherited { try! expected.append(" read {read}") }
+
+    let wanted = "{expected.build()}, pipes [{in_pipe}] [{in_error_pipe}], files [{in_file}] [{in_error_file}], exited with code 0"
+    let to_file = if cell.output == Output.File { contents(to) } else { "" }
+    let to_error_file = if cell.error == Output.File { contents(errors) } else { "" }
+    let got = "{contents(report)}, pipes [{all.stdout}] [{all.stderr}], files [{to_file}] [{to_error_file}], {all.status}"
+    if got == wanted { return "" }
+    "input {cell.input as Int}, output {cell.output as Int}, error {cell.error as Int}, passed {cell.passed as Int}:\n  {got}\n  {wanted}"
+}
+
+func file_number(path: Path) unsafe -> Int {
+    probe_file(path.as_string().c_string()!)
+}
+
+func output_stands(what: Output, inherited: Int, path: Path) -> String {
+    match what {
+        case Inherited -> stands(Stands.File, probe_inode(inherited)),
+        case Null -> stands(Stands.Null, 0),
+        case Pipe -> stands(Stands.Pipe, 0),
+        case File -> stands(Stands.File, file_number(path)),
+        case Merged -> panic("a merged stream stands where the other does")
+    }
+}
+
+func cell_at(index: Int, passed: Stands) -> Cell {
+    Cell(input: Input.from(raw: index / (OUTPUTS * ERRORS))!, output: Output.from(raw: index / ERRORS % OUTPUTS)!,
+         error: Output.from(raw: index % ERRORS)!, passed: passed)
+}
+
+// Counts a cell that went wrong, and says how.
+func judge(wrong: &var Int, what: String) {
+    if not what.is_empty() {
+        print(what)
+        wrong += 1
+    }
+}
+
+// Runs every cell, a file passed in every other one and nothing in the rest, and
+// answers how many went wrong. An odd and an even `turn` between them pass a file
+// and nothing in each.
+func all_cells(program: String, place: String, turn: Int) -> Int {
+    var wrong = 0
+    let given = Path("{place}.given")
+    for index in 0..CELLS {
+        var command = Command(program: program)
+        let passes = (index / (OUTPUTS * ERRORS) + index / ERRORS + index + turn) % 2 == 0
+        if passes { try! command.pass(try! File.create(given), number: PASSED_AT) }
+        judge(&var wrong, run(move command, place, cell_at(index, if passes { Stands.File } else { Stands.Closed })))
+        if passes && contents(given) != "given;" { judge(&var wrong, "cell {index}: the file passed holds {contents(given)}") }
+    }
+    wrong
+}
+
+// The same with a socket, whose other end is read up to its end: that comes only
+// once nobody else holds the one passed.
+func socket_cells(program: String, place: String) -> Int {
+    var wrong = 0
+    for index in 0..CELLS {
+        let (ours, theirs) = try! TcpStream.pair()
+        var command = Command(program: program)
+        try! command.pass(move theirs, number: PASSED_AT)
+        judge(&var wrong, run(move command, place, cell_at(index, Stands.Socket)))
+        var all = StringBuilder()
+        while {
+            let bytes = try! ours.read()
+            if bytes.is_empty() { break }
+            try! all.append(try! bytes.to_string())
+        }
+        let text = all.build()
+        if text != "given;" { judge(&var wrong, "cell {index}: the socket passed gave {text}") }
+    }
+    wrong
+}
+
+func tell(who: String, count: Int, wrong: Int) {
+    print("{who}: {count - wrong} cells as asked, {wrong} not")
+}
+
+func cells(program: String, dir: String, by_threads: Bool) {
+    let strays: Vector<Int> = [25, 49, 51, 90]
+    for at in strays { probe_stray_open(at) }
+    if by_threads {
+        var one = try! Thread.spawn { [program, dir] in all_cells(program, "{dir}/one", 1) }
+        tell("a thread", CELLS, one.join())
+        tell("four threads", CELLS * THREADS, four_threads(program, dir))
+        return
+    }
+    let group = TaskGroup()
+    tell("a task", CELLS, group.spawn(all_cells(program, "{dir}/t", 0)).join())
+    tell("a task, a socket passed", CELLS, group.spawn(socket_cells(program, "{dir}/s")).join())
+    tell("a task, the file in the others", CELLS, group.spawn(all_cells(program, "{dir}/o", 1)).join())
+}
+
+func four_threads(program: String, dir: String) -> Int {
+    var a = try! Thread.spawn { [program, dir] in all_cells(program, "{dir}/a", 0) }
+    var b = try! Thread.spawn { [program, dir] in all_cells(program, "{dir}/b", 1) }
+    var c = try! Thread.spawn { [program, dir] in all_cells(program, "{dir}/c", 0) }
+    var d = try! Thread.spawn { [program, dir] in all_cells(program, "{dir}/d", 1) }
+    a.join() + b.join() + c.join() + d.join()
+}
+
+// Runs a probe's cells: in a thread and then in four at once, or in tasks.
+public func measure(by_threads: Bool) {
+    let mode = argument_or(1, "")
+    if mode == "child" {
+        child()
+        return
+    }
+    let program = try! Env.executable_path()
+    if mode == "cells" {
+        cells(program, argument_or(2, ""), by_threads)
+        return
+    }
+    let root = match Env.get("TMPDIR") { case Ok(set) -> set, case Err(_) -> "/tmp" }
+    let dir = Path(root).join("saw_probe_matrix_{getpid()}").as_string()
+    try! shell("mkdir '{dir}'")
+    put(Path("{dir}/inherited.in"), "")
+    put(Path("{dir}/inherited.err"), "")
+    var again = Command(program: program)
+    try! again.args(["cells", dir])
+    let input = try! File.open(Path("{dir}/inherited.in"))
+    let output = try! File.create(Path("{dir}/inherited.out"))
+    let error = try! File.create(Path("{dir}/inherited.err"))
+    try! again.redirect_stdin(from: &input)
+    try! again.redirect_stdout(to: &output)
+    try! again.redirect_stderr(to: &error)
+    let status = try! again.wait()
+    print(contents(Path("{dir}/inherited.out")), terminator: "")
+    print("this program's own streams were written: \"{contents(Path("{dir}/inherited.err"))}\"")
+    if not status.success() { print(status) }
+    try! shell("rm -rf '{dir}'")
+}
+
+func shell(script: String) -> Result<Void, String> {
+    var c = Command(program: "/bin/sh")
+    try! c.args(["-c", script])
+    if (try! c.wait()).success() { return }
+    "the shell failed: {script}"
+}

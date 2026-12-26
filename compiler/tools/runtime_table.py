@@ -108,6 +108,7 @@ RUNTIME_SEAMS = frozenset({
     "__saw_rt_pipe_open",
     "__saw_rt_pipe_write",
     "__saw_rt_set_blocking",
+    "__saw_rt_descriptor_duplicate",
     # What a child wait parks on, so that no thread sits in it.
     "__saw_rt_proc_exit_fd",
     # What serving several pipes at once parks on, and a thread's wait for one

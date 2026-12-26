@@ -1,0 +1,12 @@
+// probe: stated
+// about: the cells of `process_stream_matrix` run by a thread, and by four at once: none has a stream or a file of another's, conformance rows K339 and K341 (SL-1093)
+// speeds: -O0 -O2
+// c helper: process_surroundings.c
+// prints: a thread: 100 cells as asked, 0 not
+// prints: four threads: 400 cells as asked, 0 not
+// prints: this program's own streams were written: ""
+import stream_matrix_cells.{measure}
+
+func main() {
+    measure(by_threads: true)
+}
