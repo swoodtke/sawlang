@@ -417,10 +417,6 @@ public struct TcCall {
     // The exclusive twin of a shared accessor the call chose, which a use
     // that writes switches to (design 141); -1 for none.
     twin: Int
-    // The member of the call's name and parameters on the other side of a
-    // plain/`borrows` pair, which the call's position picks between
-    // (SL:borrowing §12.4, SL-684); -1 for none.
-    pair: Int
     // How the written arguments bind the target's parameters (design 66): a
     // run of `binds`, one entry per parameter in order, the index of the
     // written argument that binds it or TC_BIND_DEFAULT when its default

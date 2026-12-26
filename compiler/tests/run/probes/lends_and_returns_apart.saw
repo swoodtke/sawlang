@@ -1,0 +1,48 @@
+// probe: stated
+// about: members of one type that lend and members that return a copy are told apart by their parameters, by the type they are declared for, or by their receivers when both lend; a `[]` that lends sits beside a `[]=` and a `[]` of other keys (SL-1438)
+// speeds: -O0 -O2
+// leaks: none
+// prints: 7 3 3 5
+// prints: 6
+
+struct Wrap<T> { v: T }
+
+extension Wrap<Int> {
+    func at(&self, i: Int) borrows -> &Int { lend self.v }
+}
+
+extension Wrap<String> {
+    func at(&self, i: Int) -> Int { i }
+}
+
+struct Grid { cells: [Int; 4] }
+
+extension Grid {
+    func at(&self, i: Int) borrows -> &Int { lend self.cells[i] }
+    func at(&var self, i: Int) borrows -> &var Int { lend self.cells[i] }
+    func [](&self, i: Int) borrows -> &Int { lend self.cells[i] }
+    func [](&var self, i: Int) borrows -> &var Int { lend self.cells[i] }
+    func []=(&var self, i: Int, value: Int) { self.cells[i] = value }
+    func [](&self, a: Int, b: Int) -> Int { a + b }
+    func [](&self, range: Range) -> Int { 5 }
+}
+
+struct Other { n: Int }
+
+extension Other {
+    func at(&self, i: Int) -> Int { i }
+}
+
+func main() {
+    var g = Grid(cells: [1, 2, 3, 4])
+    g[1] = 7
+    let e = g[1]
+    let f = g.at(2)
+    let h = g[1, 2]
+    let r = g[0..2]
+    print("{e} {f} {h} {r}")
+    let w = Wrap(v: 4)
+    let s = Wrap(v: "x")
+    let o = Other(n: 0)
+    print(w.at(0) + s.at(1) + o.at(1))
+}

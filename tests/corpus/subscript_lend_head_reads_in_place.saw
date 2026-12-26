@@ -1,7 +1,6 @@
-// A subscript declared both ways, a getitem and a `borrows` place, under a
-// binding head: the head takes the place, so a payload that does not copy
-// silently is read where it sits, never through a getitem derived from the
-// lend. A `match` calls the declared getitem (SL-1392).
+// A `borrows` subscript under a binding head: the head takes the place, so a
+// payload that does not copy silently is read where it sits, never through a
+// getitem derived from the lend (SL-1392).
 //
 // EXPECT: success
 // EXPECT-OUTPUT:
@@ -10,8 +9,8 @@
 // lend 7 close
 // lend 9 close
 // lend 5 close
-// read 1
-// end 1
+// lend 7
+// close
 // end 9
 // end 7
 
@@ -26,10 +25,6 @@ struct Shelf<T> { items: Vector<T>, spare: () -> T }
 extension Shelf<T>: NoCopy {}
 
 extension Shelf<T> {
-    func [](&self, index: Int) -> T {
-        print("read ", terminator: "")
-        return (self.spare)()
-    }
     func [](&self, index: Int) borrows -> &T {
         print("lend ", terminator: "")
         lend self.items[index]

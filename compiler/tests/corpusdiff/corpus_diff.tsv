@@ -2617,7 +2617,7 @@ struct_optional_cascade_error.saw	pass	judged by its own directives	copy.undecla
 struct_string_field_release.saw	pass	judged by its own directives	-
 structs.saw	pass	judged by its own directives	-
 structs_advanced.saw	pass	judged by its own directives	-
-subscript_pair_head_takes_the_lend.saw	pass	judged by its own directives	-
+subscript_lend_head_reads_in_place.saw	pass	judged by its own directives	-
 suspend_intrinsic.saw	pass	judged by its own directives	-
 suspending_binding_scrutinee_propagates_a_try.saw	pass	judged by its own directives	-
 suspending_return_propagates_a_try.saw	pass	judged by its own directives	-

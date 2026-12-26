@@ -175,6 +175,18 @@ extension TcProgram {
         if self.sigs[a.decl].param_count != self.sigs[b.decl].param_count || not self.same_first_keys(a.decl, b.decl, own) {
             return
         }
+        if self.lends_result(a.decl) != self.lends_result(b.decl) {
+            // One module's pair is the redeclaration check's, which sees the
+            // set of that module alone.
+            // A returning member is refused once however many lending ones it
+            // meets, beside the first of them.
+            let returning = if self.lends_result(a.decl) { b.decl } else { a.decl }
+            if self.res.decls[a.decl].module != self.res.decls[b.decl].module && (self.sigs[returning].flags & TC_FLAG_FAMILY_REFUSED) == 0 {
+                self.mark_refused(returning, TC_FLAG_FAMILY_REFUSED)
+                self.refuse_lends_and_returns(b.decl, a.decl)
+            }
+            return
+        }
         self.check_getter_pair(a.decl, b.decl, own)
     }
 
@@ -281,10 +293,11 @@ extension TcProgram {
         value < 0 || given < 0 || self.has_error(value) || self.has_error(given) || self.same_family_type(given, value, getter, setter)
     }
 
-    // Two `[]` members of the same keys, which give one type: a getitem and a
-    // place accessor, or two accessors. Two views of a run differ by what they
-    // let the caller write and not by what they show. A pair that does not is
-    // refused at declaration `site`.
+    // Two `[]` members of the same keys that both lend or both return a value,
+    // which give one type: two views of a run differ by what they let the
+    // caller write and not by what they show. A pair that does not is refused
+    // at declaration `site`; one that lends and one that does not is
+    // `check_getters`'s (`overload.indistinguishable`).
     func check_getter_pair(&var self, other: Int, site: Int, own: Int) {
         let a = self.given_type(other, own)
         let b = self.given_type(site, own)
@@ -304,7 +317,7 @@ extension TcProgram {
         self.append_member_at(&var msg, other, site)
         try! msg.append(" gives `")
         try! msg.append(self.type_text(a))
-        try! msg.append("`: within one family of subscripts the getitem and the place accessor give one type, since a use reads and writes the same element")
+        try! msg.append("`: within one family of subscripts every `[]` gives one type, since a use reads and writes the same element")
         self.refuse_family(site, msg.build())
     }
 

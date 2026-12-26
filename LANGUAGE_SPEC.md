@@ -6963,9 +6963,7 @@ the unprefixed spelling lacks:
   where the unprefixed binding would take or copy the value rather than bind its
   place. An `if borrow let` or `while borrow let` over a place whose payload does
   not copy is not one, since the unprefixed head binds the same place, and an
-  `if borrow var` over a place never is one;
-- a prefix over a member that stands beside a plain one of the same name and
-  parameters, which an unprefixed read would take.
+  `if borrow var` over a place never is one.
 
 Those sites keep the prefix in v0.19.0, and the lint never names them. The
 standard library keeps the old spelling in v0.19.0 too, and no command
@@ -7086,12 +7084,24 @@ match v[0] {
     case A -> { }
 }
 ```
-- A plain member and a `borrows` member of one name and parameters are
-  separated the same way: a value read takes the plain one, and a write
-  position or a binding head takes the `borrows` one. Where neither decides (a
-  shared read with both declared), the plain one wins, since a copy is what a
-  value read means (`sawc` does not separate them yet when their receivers
-  differ, SL-1023).
+- A type has one of a `borrows` member and a member that returns a value
+  under a name and its parameters, `[]` and every named member alike, so a
+  getitem and a place accessor of the same keys are not declared together. The
+  later of the two is refused (`overload.indistinguishable`). Keep the one that
+  lends: a use that wants a copy takes one (`let e = c[k]`). A `&self` and a
+  `&var self` accessor are both `borrows`, and stay a pair.
+
+```saw-error
+// error-rule: overload.indistinguishable
+// error-contains: lends its result
+struct Grid { cells: [Int; 4] }
+
+extension Grid {
+    func [](&self, i: Int) borrows -> &Int { lend self.cells[i] }
+    func [](&self, i: Int) -> Int { self.cells[i] }
+}
+```
+
 - `counts[k] += 1` is a getitem and then a setitem, and panics if `k` is
   absent. The receiver and every key expression are evaluated exactly once,
   even though getitem and setitem are two calls, so `counts[next_key()] += 1`
@@ -7163,8 +7173,10 @@ extension Shelf {
   getitem's return type, or the type of the place the accessor lends. A type with
   overloads has a family for each set of keys. A setitem beside a `[]` whose keys
   it does not take, or whose value is of another type, is refused where it is
-  declared (`subscript.family`), and so are a getitem and a place accessor of the
-  same keys that give two types. Extensions of one type share its families, a
+  declared (`subscript.family`), and so are two place accessors of the same keys
+  that give two types. A getitem beside a place accessor of the same keys is
+  refused as any member that lends beside one that returns a value is
+  (`overload.indistinguishable`). Extensions of one type share its families, a
   generic one's and a specialized one's included.
 - A setitem with no `[]` in sight is accepted, since the `[]` may come from
   another module. Until one is in sight, a store through it is refused

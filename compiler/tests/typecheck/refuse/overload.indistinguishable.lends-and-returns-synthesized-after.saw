@@ -1,0 +1,14 @@
+// refuses: overload.indistinguishable at 11:10
+// errors: 1
+// a plain member, then a `@synthesize(shared)` accessor of its name: one error, the lending rule's (SL-1438)
+// message: lends its result, and `P.at(i: Int)` at 9:10 returns a copy
+
+struct P { a: Int }
+
+extension P {
+    func at(&self, i: Int) -> Int { self.a }
+    @synthesize(shared)
+    func at(&var self, i: Int) borrows -> &var Int { lend self.a }
+}
+
+func main() {}

@@ -1,0 +1,5 @@
+public struct Tally { public n: Int }
+
+extension Tally {
+    public func at(&self, i: Int) -> Int { self.n }
+}

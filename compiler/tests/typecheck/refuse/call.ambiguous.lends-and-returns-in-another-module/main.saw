@@ -1,0 +1,14 @@
+// refuses: call.ambiguous at 13:11
+// errors: 1
+// two modules' members of one name and parameters, one lending and one returning a copy, meet at a call that sees both, as two plain ones do (SL-1438)
+// message: ambiguous call
+import tallies.{Tally}
+
+extension Tally {
+    func at(&self, i: Int) borrows -> &Int { lend self.n }
+}
+
+func main() {
+    let tally = Tally(n: 0)
+    print(tally.at(1))
+}

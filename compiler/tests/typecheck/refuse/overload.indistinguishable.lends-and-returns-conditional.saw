@@ -1,0 +1,15 @@
+// refuses: overload.indistinguishable at 10:10
+// errors: 1
+// a conditional lend, `borrows -> &Int?`, and a member that returns `Int?` (SL-1438)
+// message: returns a copy, and `Grid.at(i: Int)` at 9:10 lends its result
+
+struct Grid { cells: [Int; 4] }
+
+extension Grid {
+    func at(&self, i: Int) borrows -> &Int? { return None }
+    func at(&self, i: Int) -> Int? { None }
+}
+
+func main() {
+    print("ok")
+}

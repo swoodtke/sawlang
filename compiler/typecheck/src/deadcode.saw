@@ -217,9 +217,6 @@ extension TcProgram {
             if c.twin >= first {
                 named[c.twin] = true
             }
-            if c.pair >= first {
-                named[c.pair] = true
-            }
         }
     }
 

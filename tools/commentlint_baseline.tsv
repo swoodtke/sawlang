@@ -225,11 +225,9 @@ compiler/typecheck/src/api.saw	refs.position	1	Copy tiers, and runs the checks t
 compiler/typecheck/src/api.saw	refs.position	1	SL:architecture §3.4's order, each over the layer's part of its table.
 compiler/typecheck/src/arith.saw	refs.position	1	The float literal's exact decimal path (design 253), in `Int` arithmetic
 compiler/typecheck/src/bodies.saw	refs.count	1	SL:open-questions D38). The cell is layout-transparent, so each is a
-compiler/typecheck/src/bodies.saw	refs.count	1	`borrow` form takes the `borrows` one (SL:borrowing §12.4, SL-684).
 compiler/typecheck/src/bodies.saw	refs.count	1	arguments fill, each borrowed (design 137); `sizeof` and `alignof`;
 compiler/typecheck/src/bodies.saw	refs.count	1	design 219's requirement (`implied_copies`).
 compiler/typecheck/src/bodies.saw	refs.count	1	the place it lends (design 141). Each is read off the use the place's
-compiler/typecheck/src/bodies.saw	refs.count	1	write switches to (SL:borrowing §12.4, SL-684). -1 for any other tie.
 compiler/typecheck/src/bodies.saw	refs.position	1	(SL-472), and a shared one never either.
 compiler/typecheck/src/bodies.saw	refs.position	1	(SL-474). A bare `&x` is no place, and keeps its reference type.
 compiler/typecheck/src/bodies.saw	refs.position	1	(SL-660). A type `walked` holds was found valid or is being walked.
@@ -284,7 +282,6 @@ compiler/typecheck/src/bodies.saw	refs.position	1	the place it lends (design 141
 compiler/typecheck/src/bodies.saw	refs.position	1	the tail are checked against (design 213). A reference binding returned
 compiler/typecheck/src/bodies.saw	refs.position	1	use that writes (design 141); -1 for any other tie.
 compiler/typecheck/src/bodies.saw	refs.position	1	used whole, a lend call's or a `borrow` binding's (SL:borrowing §2.2,
-compiler/typecheck/src/bodies.saw	refs.position	2	write switches to (SL:borrowing §12.4, SL-684). -1 for any other tie.
 compiler/typecheck/src/bodies.saw	refs.position	1	write the place and shared otherwise (SL:borrowing §3). It is the one
 compiler/typecheck/src/bodychecks.saw	refs.position	1	holds a borrow no suspension may span (SL:borrowing §2.5): no call in
 compiler/typecheck/src/bodychecks.saw	refs.position	1	typed it (SL:architecture §3.4, "Other checks that need only types", and
@@ -313,8 +310,6 @@ compiler/typecheck/src/fold.saw	refs.count	1	(`arith.saw`, SL:architecture §3.1
 compiler/typecheck/src/fold.saw	refs.position	1	(`arith.saw`, SL:architecture §3.10): every value is its type's, every
 compiler/typecheck/src/fold.saw	refs.position	1	(design 87). It follows the MIR evaluator's rule, typed arithmetic
 compiler/typecheck/src/lang.saw	refs.position	1	The lang items' shapes (SL-456): each declaration the lang-item table binds
-compiler/typecheck/src/model.saw	refs.count	1	(SL:borrowing §12.4, SL-684); -1 for none.
-compiler/typecheck/src/model.saw	refs.position	2	(SL:borrowing §12.4, SL-684); -1 for none.
 compiler/typecheck/src/model.saw	refs.position	1	(design 145), an integer's `from` and `from(truncating:)` (design
 compiler/typecheck/src/model.saw	refs.position	1	How a body's expression is read where it stands (SL:architecture §3.4,
 compiler/typecheck/src/model.saw	refs.position	1	How the written arguments bind the target's parameters (design 66): a
@@ -324,9 +319,7 @@ compiler/typecheck/src/model.saw	refs.position	1	The three subscript roles (SL:b
 compiler/typecheck/src/model.saw	refs.position	1	that writes switches to (design 141); -1 for none.
 compiler/typecheck/src/mutability.saw	refs.count	1	(SL-472), and a shared one, `self`'s included, never either (SL-483).
 compiler/typecheck/src/mutability.saw	refs.position	1	(SL-472), and a shared one, `self`'s included, never either (SL-483).
-compiler/typecheck/src/overloads.saw	refs.position	1	and `borrow var` choose between (SL:borrowing §3, §4). Two members of
 compiler/typecheck/src/paths.saw	refs.position	1	The per-path use count of a generic body's locals (design 219): whether a
-compiler/typecheck/src/program.saw	refs.position	1	`borrows` member (SL:borrowing §12.4); -1 outside them.
 compiler/typecheck/src/program.saw	refs.position	1	a test-only one of that name is passed over as if absent (SL:testing,
 compiler/typecheck/src/program.saw	refs.position	1	literal is one literal, so its range is its negation's (SL:open-questions
 compiler/typecheck/src/program.saw	refs.position	1	module's refusal left unformed (SL:architecture §3.0): their error

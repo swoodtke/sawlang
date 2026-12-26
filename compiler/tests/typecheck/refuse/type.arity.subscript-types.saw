@@ -23,8 +23,6 @@ struct Given { n: Int }
 
 extension Given {
     func [](&self, i: Int) -> Map<Int> { panic("{i}") }
-
-    func [](&var self, i: Int) borrows -> &var Int { lend self.n }
 }
 
 struct Returned { n: Int }

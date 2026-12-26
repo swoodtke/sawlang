@@ -1,0 +1,17 @@
+// refuses: overload.indistinguishable at 12:10
+// errors: 1
+// a named member that lends and one that returns a copy, of one name and parameters (SL-1438)
+// message: `Grid.at(i: Int)` returns a copy, and `Grid.at(i: Int)` at 11:10 lends its result
+// message: one type has one of the two under a name and its parameters
+// message: `let e = c.at(…)`
+
+struct Grid { cells: [Int; 4] }
+
+extension Grid {
+    func at(&self, i: Int) borrows -> &Int { lend self.cells[i] }
+    func at(&self, i: Int) -> Int { self.cells[i] }
+}
+
+func main() {
+    print("ok")
+}

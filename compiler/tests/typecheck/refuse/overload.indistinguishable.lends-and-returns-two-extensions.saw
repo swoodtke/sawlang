@@ -1,0 +1,19 @@
+// refuses: overload.indistinguishable at 13:10
+// errors: 1
+// the two in two extensions of one module (SL-1438)
+// message: returns a copy, and `Grid.at(i: Int)` at 9:10 lends its result
+
+struct Grid { cells: [Int; 4] }
+
+extension Grid {
+    func at(&self, i: Int) borrows -> &Int { lend self.cells[i] }
+}
+
+extension Grid {
+    func at(&self, i: Int) -> Int { self.cells[i] }
+}
+
+
+func main() {
+    print("ok")
+}

@@ -1,0 +1,15 @@
+// refuses: overload.indistinguishable at 10:10
+// errors: 1
+// the getitem declared first (SL-1438)
+// message: `Grid.[](i: Int)` lends its result, and `Grid.[](i: Int)` at 9:10 returns a copy
+
+struct Grid { cells: [Int; 4] }
+
+extension Grid {
+    func [](&self, i: Int) -> Int { self.cells[i] }
+    func [](&self, i: Int) borrows -> &Int { lend self.cells[i] }
+}
+
+func main() {
+    print("ok")
+}

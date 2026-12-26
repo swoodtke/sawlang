@@ -1,5 +1,5 @@
 public struct Tally { public n: Int, public name: String }
 
 extension Tally {
-    public func [](&self, i: Int) -> Int { self.n }
+    public func [](&self, i: Int) borrows -> &Int { lend self.n }
 }

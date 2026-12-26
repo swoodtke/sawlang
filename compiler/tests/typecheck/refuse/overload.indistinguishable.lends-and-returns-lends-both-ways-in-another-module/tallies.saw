@@ -1,0 +1,6 @@
+public struct Tally { public n: Int }
+
+extension Tally {
+    public func [](&self, i: Int) borrows -> &Int { lend self.n }
+    public func [](&var self, i: Int) borrows -> &var Int { lend self.n }
+}

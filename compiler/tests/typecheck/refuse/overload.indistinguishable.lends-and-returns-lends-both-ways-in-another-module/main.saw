@@ -1,0 +1,14 @@
+// refuses: overload.indistinguishable at 8:10
+// errors: 1
+// a returning `[]` beside a `&self` and a `&var self` accessor of a module it imports is one mistake, refused once (SL-1438)
+// message: returns a copy, and `Tally.[](i: Int)` at 4:17 of module `tallies` lends its result
+import tallies.{Tally}
+
+extension Tally {
+    func [](&self, i: Int) -> Int { self.n }
+}
+
+func main() {
+    let tally = Tally(n: 0)
+    print(tally.n)
+}

@@ -415,17 +415,44 @@ extension TcProgram {
                 let earlier = set[i]
                 i = i + 1
                 if not self.placed_elsewhere(earlier) && self.indistinguishable(earlier, later) {
-                    if self.pairs_with(earlier, later) {
+                    if self.lends_result(earlier) != self.lends_result(later) {
+                        // A member that lends is no twin of one that returns,
+                        // whatever effects either declares (SL-1438).
+                        if not self.are_two_iterators(earlier, later) {
+                            self.refuse_redeclaration(later, earlier)
+                        }
+                    } else if self.pairs_with(earlier, later) {
                         self.match_pair_twin(earlier, later)
                     } else if self.res.twin_accessor(later) >= 0 || self.res.twin_accessor(earlier) >= 0 {
                         self.refuse_twin_exists(earlier, later)
-                    } else {
+                    } else if not self.are_two_iterators(earlier, later) {
                         self.refuse_redeclaration(later, earlier)
                     }
                     break
                 }
             }
         }
+    }
+
+    // Whether members `a` and `b` are the `next` of a type's conformances to
+    // `Iterator` and to `LendingIterator`, which `check_one_iterator` refuses: a
+    // trait names both, so neither can have a name of its own.
+    func are_two_iterators(&self, a: Int, b: Int) -> Bool {
+        let owned = self.known.iterator
+        let lending = self.known.lending_iterator
+        (self.conforms_in(a, owned) && self.conforms_in(b, lending)) || (self.conforms_in(a, lending) && self.conforms_in(b, owned))
+    }
+
+    // Whether the extension that holds member `d` declares a conformance to
+    // `trait_decl`.
+    func conforms_in(&self, d: Int, trait_decl: Int) -> Bool {
+        let ext = self.res.decls[d].parent
+        for k in 0..self.conformances.len() {
+            if self.conformances[k].ext == ext && self.conformances[k].trait_decl == trait_decl {
+                return trait_decl >= 0
+            }
+        }
+        false
     }
 
     // Whether indistinguishable declarations `a` and `b` are a pair's default
@@ -748,13 +775,14 @@ extension TcProgram {
     // labels bind in order and an `init`'s by name in any order (spec,
     // Labeled arguments), so an `init`'s shapes compare as sets. A
     // signature's aliases are read at their representation (`same_shape_type`
-    // compares structure, never an alias's own id). A `borrows` member is
-    // called only as a `borrow` head, so it never meets a plain one, and two
-    // whose receivers differ are the shared and exclusive twins `borrow let`
-    // and `borrow var` choose between (SL:borrowing §3, §4). Two members of
+    // compares structure, never an alias's own id). Two `borrows` members
+    // whose receivers differ are the shared and exclusive accessors `borrow
+    // let` and `borrow var` choose between, so they stay a legal pair; a
+    // `borrows` member and a plain one of one shape are not, since a type has
+    // one of the two under a name and its parameters. Two members of
     // extensions no type shares, specializations at different arguments,
     // never meet at a call (`extensions_disjoint`). Otherwise the result, the
-    // effects, the receiver and staticness never tell two apart.
+    // effects, the receiver and staticness never tell two apart. (SL-1438)
     func indistinguishable(&var self, a: Int, b: Int) -> Bool {
         let parent_a = self.res.decls[a].parent
         let parent_b = self.res.decls[b].parent
@@ -768,7 +796,7 @@ extension TcProgram {
         let lending = TC_EFFECT_BORROWS | TC_EFFECT_BORROWS_SYNC
         let lends_a = (sa.effects & lending) != 0
         let lends_b = (sb.effects & lending) != 0
-        if lends_a != lends_b || (lends_a && sa.receiver != sb.receiver) {
+        if lends_a && lends_b && sa.receiver != sb.receiver {
             return false
         }
         let kind_a = self.res.decls[a].kind
@@ -882,6 +910,10 @@ extension TcProgram {
         let site = self.decl_site(earlier)
         let node = self.res.nodes[site]
         let position = self.res.position_text(first.module, node.start)
+        if self.lends_result(later) != self.lends_result(earlier) {
+            self.refuse_lends_and_returns(later, earlier)
+            return
+        }
         var msg = StringBuilder()
         try! msg.append("`")
         try! msg.append(self.overload_text(later))
@@ -892,6 +924,45 @@ extension TcProgram {
         try! msg.append("`, and no call could tell the two apart: overloads must differ in a parameter's label or type, or in how many arguments they take, reading aliases as their targets and every type parameter as one, with a defaulted parameter's shorter calls counted; the result, effects, receiver and staticness never tell two apart")
         let leaf = self.decl_site(later)
         self.refuse_in(info.module, leaf, "overload.indistinguishable", msg.build())
+    }
+
+    // Whether member `d` lends its result (`borrows`).
+    public func lends_result(&self, d: Int) -> Bool {
+        (self.sigs[d].effects & (TC_EFFECT_BORROWS | TC_EFFECT_BORROWS_SYNC)) != 0
+    }
+
+    // `later`, refused beside `earlier` because one of the two lends its
+    // result and the other returns a copy of the same shape. The refusal of
+    // `[]` members of two modules is `check_getters`'s, which sees both.
+    public func refuse_lends_and_returns(&var self, later: Int, earlier: Int) {
+        let info = self.res.decls[later]
+        let first = self.res.decls[earlier]
+        var position = StringBuilder()
+        try! position.append(self.res.position_text(first.module, self.res.nodes[self.decl_site(earlier)].start))
+        if first.module != info.module {
+            try! position.append(" of module `")
+            try! position.append(self.res.module_name(first.module))
+            try! position.append("`")
+        }
+        let lends_later = self.lends_result(later)
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(self.overload_text(later))
+        try! msg.append(if lends_later { "` lends its result, and `" } else { "` returns a copy, and `" })
+        try! msg.append(self.overload_text(earlier))
+        try! msg.append("` at ")
+        try! msg.append(position.build())
+        try! msg.append(if lends_later { " returns a copy" } else { " lends its result" })
+        try! msg.append(": one type has one of the two under a name and its parameters. Keep the one that lends, since a use that wants a copy takes one (`let e = ")
+        if info.name == self.res.intern("[]") {
+            try! msg.append("c[k]")
+        } else {
+            try! msg.append("c.")
+            try! msg.append(self.name_text(info.name))
+            try! msg.append("(…)")
+        }
+        try! msg.append("`), or give the other a name of its own")
+        self.refuse_in(info.module, self.decl_site(later), "overload.indistinguishable", msg.build())
     }
 
     // A `@synthesize(shared)` accessor beside a hand-written `&self` twin of

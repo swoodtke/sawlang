@@ -699,7 +699,7 @@ extension TcProgram {
         let at = self.calls.len()
         let in_test = self.current_test
         try! self.calls.push(TcCall(node: e, target: target, role: role, derived: false, owner: owner,
-                                    inst_first: first, inst_count: inst.len(), spelling: -1, twin: -1, pair: -1,
+                                    inst_first: first, inst_count: inst.len(), spelling: -1, twin: -1,
                                     bind_first: -1, bind_count: 0, variadic_from: -1,
                                     test: in_test, optional_operand: -1))
         at
@@ -1465,7 +1465,7 @@ extension TcProgram {
             return
         }
         // The place accessor wins where one is declared.
-        if self.borrows_effect(c.target) || self.borrows_effect(c.twin) || self.borrows_effect(c.pair) {
+        if self.borrows_effect(c.target) || self.borrows_effect(c.twin) {
             return
         }
         let setter = self.setitem_of(c.owner, c.target)
@@ -1641,10 +1641,7 @@ extension TcProgram {
     // the type a value assigned to it must have, a reference's referent
     // when the target is a reference binding (design 110).
     func check_target(&var self, target: Int, u: TcUse) -> Int {
-        let outer = self.place_wanted
-        self.place_wanted = target
         let t = self.expr(target, TC_WANT_NONE)
-        self.place_wanted = outer
         if self.has_error(t) {
             self.set_use(target, u)
             return self.error_type
@@ -9488,10 +9485,7 @@ extension TcProgram {
             self.bind_target(target, written, TcOrigin.Temporary)
             return
         }
-        let outer = self.lend_head
-        self.lend_head = subject
         let _ = self.expr(subject, TC_WANT_NONE)
-        self.lend_head = outer
         let guarded = kind == PatternHead.GuardLet
         let word = if kind == PatternHead.WhileLet { "while" } else { "if" }
         let writable = self.head_binds_var(head)
@@ -10347,10 +10341,7 @@ extension TcProgram {
         let subject = self.res.last_node_child(head)
         let reference = self.has_alt(head, Alt.Expr_ReferenceBinding_Name)
         let exclusive = reference || self.has_alt(head, Alt.Borrow_Unwrap_Var)
-        let outer = self.lend_head
-        self.lend_head = subject
         let _ = self.expr(subject, TC_WANT_NONE)
-        self.lend_head = outer
         self.lend_mode(subject, exclusive)
         let t = self.through_refs(subject)
         var payload = self.error_type
@@ -11646,7 +11637,7 @@ extension TcProgram {
         }
         let record = TcCall(node: e, target: target, role: TcRole.Builtin, derived: false, owner: owner,
                             inst_first: first, inst_count: 0, spelling: self.res.intern("init"), twin: -1,
-                            pair: -1, bind_first: bind_first, bind_count: bind_count, variadic_from: -1, test: in_test,
+                            bind_first: bind_first, bind_count: bind_count, variadic_from: -1, test: in_test,
                             optional_operand: -1)
         if at >= 0 {
             self.calls[at] = record
@@ -15571,13 +15562,11 @@ extension TcProgram {
     func resolve_call(&var self, e: Int, cands: &Vector<TcCand>, args: &TcArgs,
                       explicit: &Vector<Int>, receiver: Int, want: Int) -> Int {
         self.chosen_twin = -1
-        self.chosen_pair = -1
         self.unfit_handed = false
         let chosen = self.filter_candidates(e, &cands, &args)
         let handed = self.unfit_handed
         self.unfit_handed = false
         let twin = self.chosen_twin
-        let pair = self.chosen_pair
         if chosen < 0 {
             if receiver >= 0 {
                 self.set_use(receiver, TcUse.Borrow)
@@ -15612,11 +15601,6 @@ extension TcProgram {
         if twin >= 0 && at >= 0 {
             var record = self.calls[at]
             record.twin = twin
-            self.calls[at] = record
-        }
-        if pair >= 0 && at >= 0 {
-            var record = self.calls[at]
-            record.pair = pair
             self.calls[at] = record
         }
         t
@@ -15861,10 +15845,6 @@ extension TcProgram {
         if shared >= 0 {
             return shared
         }
-        let paired = self.lend_pair(e, &cands, &best)
-        if paired >= 0 {
-            return paired
-        }
         // An argument refused already fits every candidate, so a tie over one
         // says nothing the first refusal did not.
         if not self.holds_poisoned(&args) {
@@ -15883,62 +15863,6 @@ extension TcProgram {
                 return true
             }
             k = k + 1
-        }
-        false
-    }
-
-    // Of two tied candidates of one name and parameters, one plain and one
-    // `borrows`, the one call `e`'s position takes: the `borrows` one at a
-    // binding head or an assignment target, the plain one elsewhere, since a
-    // value read means a copy; the other is kept in `chosen_pair`, which a
-    // write switches to (SL:borrowing §12.4, SL-684). -1 for any other tie.
-    func lend_pair(&var self, e: Int, cands: &Vector<TcCand>, best: &Vector<Int>) -> Int {
-        if best.len() != 2 {
-            return -1
-        }
-        let a = cands[best[0]]
-        let b = cands[best[1]]
-        if a.kind != TcCandKind.Function || b.kind != TcCandKind.Function {
-            return -1
-        }
-        let sa = self.sigs[a.decl]
-        let sb = self.sigs[b.decl]
-        let lends_a = (sa.effects & TC_EFFECT_BORROWS) != 0
-        let lends_b = (sb.effects & TC_EFFECT_BORROWS) != 0
-        if lends_a == lends_b || sa.param_count != sb.param_count {
-            return -1
-        }
-        var k = 0
-        while k < sa.param_count {
-            let pa = self.params[sa.param_first + k]
-            let pb = self.params[sb.param_first + k]
-            if pa.ty != pb.ty || pa.name != pb.name {
-                return -1
-            }
-            k = k + 1
-        }
-        let place = self.on_spine(self.borrow_head, e) || self.on_spine(self.lend_head, e) || self.on_spine(self.place_wanted, e)
-        let lender = if lends_a { 0 } else { 1 }
-        let pick = if place { lender } else { 1 - lender }
-        self.chosen_pair = cands[best[1 - pick]].decl
-        best[pick]
-    }
-
-    // Whether node `e` is `top` or a node its projections and calls read
-    // through, along their first operands.
-    func on_spine(&self, top: Int, e: Int) -> Bool {
-        var node = top
-        var steps = 0
-        while node >= 0 && steps < 10_000 {
-            steps = steps + 1
-            if node == e {
-                return true
-            }
-            let along = self.has_alt(node, Alt.Expr_Member) || self.is_call_alt(node) || self.has_alt(node, Alt.Expr_Subscript_Single) || self.has_alt(node, Alt.Expr_Subscript_Multi) || self.has_alt(node, Alt.Expr_TupleIndex) || self.payload_step(node) || self.has_alt(node, Alt.Expr_Paren)
-            if not along {
-                return false
-            }
-            node = self.res.first_node_child(node)
         }
         false
     }
@@ -18545,7 +18469,6 @@ extension TcProgram {
     // ENTRY POINTS (payload_step):
     //     lend_in_chain
     //     rooted_in_self
-    //     on_spine
     //     chain_step
     //     projection_top
     //     hint_root
@@ -18643,9 +18566,6 @@ extension TcProgram {
         if (self.sigs[c.target].effects & TC_EFFECT_BORROWS) == 0 {
             return true
         }
-        if c.pair >= 0 && (self.sigs[c.pair].effects & TC_EFFECT_BORROWS) == 0 {
-            return true
-        }
         if c.twin >= 0 && (self.sigs[c.twin].effects & TC_EFFECT_BORROWS) == 0 {
             return true
         }
@@ -18735,10 +18655,6 @@ extension TcProgram {
             if c >= 0 && self.calls[c].target >= 0 {
                 let call = self.calls[c]
                 let s = self.sigs[call.target]
-                if call.pair >= 0 && call.role == TcRole.Call {
-                    self.keep_prefix(m, b, form, "a plain member of this name and parameters stands beside the `borrows` one, and an unprefixed read takes the plain one")
-                    return
-                }
                 let subscript = self.has_alt(node, Alt.Expr_Subscript_Single) || self.has_alt(node, Alt.Expr_Subscript_Multi)
                 let lends = (s.effects & TC_EFFECT_BORROWS) != 0
                 if lends && not self.accessor_exclusive_only(call.target) {
@@ -18788,7 +18704,7 @@ extension TcProgram {
     // `copy()`. "" when the two read the same.
     func plain_role_differs(&var self, at: Int) -> String {
         let c = self.calls[at]
-        let declared = (self.sigs[c.target].effects & TC_EFFECT_BORROWS) == 0 || (c.pair >= 0 && (self.sigs[c.pair].effects & TC_EFFECT_BORROWS) == 0) || (c.twin >= 0 && (self.sigs[c.twin].effects & TC_EFFECT_BORROWS) == 0)
+        let declared = (self.sigs[c.target].effects & TC_EFFECT_BORROWS) == 0 || (c.twin >= 0 && (self.sigs[c.twin].effects & TC_EFFECT_BORROWS) == 0)
         if declared {
             return "the subscript declares a getitem, which an unprefixed read calls instead of the place accessor"
         }
@@ -19136,9 +19052,8 @@ extension TcProgram {
             return
         }
         let subscript = self.has_alt(e, Alt.Expr_Subscript_Single) || self.has_alt(e, Alt.Expr_Subscript_Multi)
-        let pair_lends = c.pair >= 0 && (self.sigs[c.pair].effects & TC_EFFECT_BORROWS) != 0
         let first_lends = (self.sigs[c.target].effects & TC_EFFECT_BORROWS) != 0
-        if not subscript && not first_lends && not pair_lends {
+        if not subscript && not first_lends {
             return
         }
         let receiver = self.call_receiver(e)
@@ -19146,22 +19061,13 @@ extension TcProgram {
         let plain = self.plain_role_exists(at)
         // A subscript a `borrow` form or a binding head lends takes the place
         // accessor beside a declared getitem, as a write does.
-        let lent_now = self.lent_in_place(e, &parents) || (subscript && self.lent_to_try(e, &parents) && (c.twin >= 0 || first_lends || pair_lends))
+        let lent_now = self.lent_in_place(e, &parents) || (subscript && self.lent_to_try(e, &parents) && (c.twin >= 0 || first_lends))
         let lent_here = subscript && not first_lends && lent_now
         if (writes || lent_here) && c.twin >= 0 {
             var switched = self.calls[at]
             switched.target = c.twin
             switched.twin = c.target
             self.calls[at] = switched
-        }
-        // A plain member beside a `borrows` one of its name: a write or a
-        // `borrow` form takes the `borrows` one (SL:borrowing §12.4, SL-684).
-        if pair_lends && (writes || lent_now) {
-            var switched = self.calls[at]
-            switched.target = c.pair
-            switched.pair = c.target
-            self.calls[at] = switched
-            self.expr_place[e] = true
         }
         var exclusive = writes
         let settled_target = self.calls[at].target
@@ -19189,9 +19095,8 @@ extension TcProgram {
             } else if direct == TcUse.Copy || direct == TcUse.Temp || direct == TcUse.Move {
                 role = TcRole.Getitem
             } else if (direct == TcUse.Project || direct == TcUse.Test) && not writes && not lent_now && plain && not (lending && self.only_tested(e, &parents)) {
-                // A binding head takes the `borrows` member of a pair, and a
-                // getitem derived from it copies: only an element that copies
-                // silently has one, whatever the plain member of the pair is.
+                // A getitem derived from a place accessor copies: only an
+                // element that copies silently has one.
                 let element = self.expr_types[e]
                 if not lending || element < 0 || self.has_error(element) || self.copies_silently(element) {
                     role = TcRole.Getitem
@@ -21843,9 +21748,9 @@ extension TcProgram {
         self.refuse(e, rule, msg.build())
     }
 
-    // The funnel for a call no candidate takes. A shared/exclusive twin or a
-    // plain/`borrows` pair of one signature is one candidate here. With
-    // `may_hand` and one candidate left, it is returned unrefused and the
+    // The funnel for a call no candidate takes. A shared/exclusive twin of one
+    // signature is one candidate here. With `may_hand` and one candidate
+    // left, it is returned unrefused and the
     // ordinary argument check words the `type.mismatch`; otherwise the call
     // is refused with each candidate listed at its receiver's instance beside
     // its own reason, and -1 comes back (SL-1240).
@@ -21892,10 +21797,6 @@ extension TcProgram {
                 let shared = self.shared_twin(e, &cands, &pool)
                 if shared >= 0 {
                     return shared
-                }
-                let paired = self.lend_pair(e, &cands, &pool)
-                if paired >= 0 {
-                    return paired
                 }
             }
             return pool[0]

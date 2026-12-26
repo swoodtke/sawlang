@@ -13,7 +13,7 @@ extension Tally {
 struct Board { n: Int }
 
 extension Board {
-    func [](&self, i: Int, j: Int) -> Int { self.n + i + j }
+    func [](&self, i: Int, j: Int) borrows -> &Int { lend self.n }
     func [](&var self, i: Int, j: Int = 1) borrows -> &var Int { lend self.n }
 }
 

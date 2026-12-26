@@ -1511,7 +1511,7 @@ abbreviating `refuse/transfer.implicit-copy.getitem-`:
 | a `match` whose arm binds a payload | refused | g.scrutinee |
 | an element of a type parameter's type, hopped off in a generic body | design 219's inferred requirement, refused at a NoCopy call | copy.requirement.getitem-hop |
 | an element of an open type, or one holding it, under a head that binds a name: `if let x`, one arm of a `match` | the same requirement | copy.requirement.subscript-if-let, copy.requirement.subscript-match |
-| an `if let`, `else if let` or `while let` head over a subscript declared both ways, whose element does not copy silently: the head takes the `borrows` member, and no getitem is derived from it (SL-1392) | the place | tests/corpus/subscript_pair_head_takes_the_lend.saw |
+| an `if let`, `else if let` or `while let` head over a `borrows` subscript, whose element does not copy silently: the head reads the place, and no getitem is derived from it (SL-1392) | the place | tests/corpus/subscript_lend_head_reads_in_place.saw |
 | each position spelled `borrow`; `.copy()` on an ExplicitCopy element; Copy-tier elements plain; a `match` binding nothing; a generic at a Copy type | allowed | plain_subscript_reads |
 
 **Sigils on an accessor's place** (SL:borrowing §2.2, §9: `bump(&var g[4])`

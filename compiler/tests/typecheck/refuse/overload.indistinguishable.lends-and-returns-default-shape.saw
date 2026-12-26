@@ -1,0 +1,16 @@
+// refuses: overload.indistinguishable at 10:10
+// errors: 1
+// the shorter call of a defaulted parameter is the other member's shape (SL-1438)
+// message: lends its result, and `Grid.at(i: Int, j: Int)` at 9:10 returns a copy
+
+struct Grid { cells: [Int; 4] }
+
+extension Grid {
+    func at(&self, i: Int, j: Int = 0) -> Int { self.cells[i] }
+    func at(&self, i: Int) borrows -> &Int { lend self.cells[i] }
+}
+
+
+func main() {
+    print("ok")
+}

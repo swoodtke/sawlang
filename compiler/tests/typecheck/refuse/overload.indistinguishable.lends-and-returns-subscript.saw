@@ -1,0 +1,16 @@
+// refuses: overload.indistinguishable at 11:10
+// errors: 1
+// a place accessor and a getitem of the same keys (SL-1438)
+// message: `Grid.[](i: Int)` returns a copy, and `Grid.[](i: Int)` at 10:10 lends its result
+// message: `let e = c[k]`
+
+struct Grid { cells: [Int; 4] }
+
+extension Grid {
+    func [](&self, i: Int) borrows -> &Int { lend self.cells[i] }
+    func [](&self, i: Int) -> Int { self.cells[i] }
+}
+
+func main() {
+    print("ok")
+}

@@ -1,0 +1,17 @@
+// refuses: overload.indistinguishable at 11:10
+// errors: 1
+// in a generic type, whatever the result types are (SL-1438)
+// message: returns a copy, and `Shelf.at(i: Int)` at 10:10 lends its result
+
+struct Shelf<T> { items: Vector<T> }
+extension Shelf<T>: NoCopy {}
+
+extension Shelf<T> {
+    func at(&self, i: Int) borrows -> &T { lend self.items[i] }
+    func at(&self, i: Int) -> Int { i }
+}
+
+
+func main() {
+    print("ok")
+}

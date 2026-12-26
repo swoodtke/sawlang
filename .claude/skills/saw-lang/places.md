@@ -112,9 +112,11 @@ func main() {
   of a `[]` beside it, names included, and `value` has the type that `[]` gives
   (`subscript.family`). No key has a default value, and a `[]=` returns nothing
   (`subscript.signature`), so write a use that leaves a key out, or a store that
-  can fail, as a method with a name. Don't give a method
-  that returns a plain value and a `borrows` one the same name: a write through it
-  is `type.not-a-place`. Make both `borrows`, or name them apart.
+  can fail, as a method with a name. A type has one of a `borrows` member and
+  one that returns a value under a name and its parameters, `[]` included
+  (`overload.indistinguishable`): keep the one that lends, since a use that
+  wants a copy takes one (`let e = c[k]`), or name them apart. A `&self` and a
+  `&var self` accessor are both `borrows`, and stay a pair.
 - A lend may span a suspension. Declare `borrows(sync)` when the place must not
   be held across one, as locks do. An accessor that lends while it holds a
   `borrows(sync)` place must say `borrows(sync)` too.

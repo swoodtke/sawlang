@@ -1,4 +1,5 @@
-// refuses: conformance.two-iterators at 14:19
+// refuses: conformance.two-iterators at 15:19
+// errors: 1
 // a type conforms to `Iterator` or `LendingIterator`, never both (conformance row K246)
 
 struct Cursor { index: Int }

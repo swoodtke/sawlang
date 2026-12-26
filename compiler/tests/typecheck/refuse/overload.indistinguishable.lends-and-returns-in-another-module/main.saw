@@ -1,0 +1,15 @@
+// refuses: overload.indistinguishable at 9:10
+// errors: 1
+// a place accessor in a module beside the getitem of a module it imports: refused once, where the later of the two is written (SL-1438)
+// message: lends its result, and
+// message: at 4:17 of module `tallies` returns a copy
+import tallies.{Tally}
+
+extension Tally {
+    func [](&self, i: Int) borrows -> &Int { lend self.n }
+}
+
+func main() {
+    let tally = Tally(n: 0)
+    print(tally.n)
+}

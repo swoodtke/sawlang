@@ -123,8 +123,6 @@ extension Slot<V: Copy> {
 struct Placed { n: Int }
 
 extension Placed {
-    func [](&self, i: Int) -> Int { self.n }
-
     func []=(&var self, i: Int, value: Int) { print("set") }
 
     func [](&var self, i: Int) borrows -> &var Int {

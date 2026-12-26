@@ -1,0 +1,13 @@
+// refuses: overload.indistinguishable at 10:10
+// errors: 1
+// the `sync` returning member declared first (SL-1438)
+// message: lends its result, and `P.at(i: Int)` at 9:10 returns a copy
+
+struct P { a: Int }
+
+extension P {
+    func at(&self, i: Int) sync -> Int { self.a }
+    func at(&self, i: Int) borrows -> &Int { lend self.a }
+}
+
+func main() {}

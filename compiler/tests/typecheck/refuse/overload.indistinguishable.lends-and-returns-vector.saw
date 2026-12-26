@@ -1,0 +1,11 @@
+// refuses: overload.indistinguishable at 8:10
+// errors: 1
+// a returning `[]` on std's `Vector<Int>`, whose accessors lend, is refused once (SL-1438)
+// message: returns a copy, and `Vector.[](index: Int)` at
+// message: of module `std.vector` lends its result
+
+extension Vector<Int> {
+    func [](&self, index: Int) -> Int { 5 }
+}
+
+func main() {}

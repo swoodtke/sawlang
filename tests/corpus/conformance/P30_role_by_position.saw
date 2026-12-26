@@ -1,16 +1,16 @@
 // Conformance row P30 — the position picks the role and the member
-// (SL:borrowing §12.4; SL-684): a value read takes a declared getitem, a
-// store the setitem, and a compound write, a `&var` argument or a binding
-// head the place accessor; beside a plain member of one name and
-// parameters, a value read takes the plain one and a binding head the
-// `borrows` one.
+// (SL:borrowing §12.4): a value read takes the copy a place accessor
+// derives, a store the setitem, and a compound write, a `&var` argument or a
+// binding head the place accessor. A type declares one of a getitem and a
+// `borrows` accessor under a name and its parameters, so a read of a lent
+// member takes its copy where it wants one (`let r = p.at(0)`).
 // EXPECT: success
 // EXPECT-OUTPUT:
-// get
+// shared
 // set
-// place
-// place
-// place
+// exclusive
+// exclusive
+// exclusive
 // 1 8
 // 1
 // 10
@@ -19,15 +19,14 @@
 struct Grid { cells: [Int; 2] }
 
 extension Grid {
-    public func [](&self, i: Int) -> Int { print("get"); self.cells[0] }
+    public func [](&self, i: Int) borrows -> &Int { print("shared"); lend self.cells[0] }
+    public func [](&var self, i: Int) borrows -> &var Int { print("exclusive"); lend self.cells[0] }
     public func []=(&var self, i: Int, value: Int) { print("set"); self.cells[0] = value }
-    public func [](&var self, i: Int) borrows -> &var Int { print("place"); lend self.cells[0] }
 }
 
 struct Pair { a: Int, b: Int }
 
 extension Pair {
-    public func at(&self, i: Int) -> Int { if i == 0 { self.a * 10 } else { self.b * 10 } }
     public func at(&self, i: Int) borrows -> &Int { if i == 0 { lend self.a } else { lend self.b } }
 }
 
@@ -43,6 +42,6 @@ func main() {
     print("{r} {g.cells[0]}")
     let p = Pair(a: 1, b: 2)
     borrow let y = p.at(0) { print(y) }
-    print(p.at(0))
-    print(p.at(1))
+    print(p.at(0) * 10)
+    print(p.at(1) * 10)
 }

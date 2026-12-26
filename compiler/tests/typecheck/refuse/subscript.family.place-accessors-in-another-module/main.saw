@@ -1,6 +1,6 @@
 // refuses: subscript.family at 9:10
 // errors: 1
-// an accessor of the entry module beside the getitem of a module it imports, which is declared after it (SL-1418)
+// an accessor of the entry module beside the accessor of a module it imports, which is declared after it (SL-1418)
 // message: gives `String`, and
 // message: at 4:17 of module `tallies` gives `Int`
 import tallies.{Tally}
