@@ -15,7 +15,10 @@
   first that compiles, else a named one as it is, and says `probes no` when
   its clang emits none (`pick_clang`, `configure_target`);
 - a record is judged again when a clang or tool at the same path is replaced
-  (`file_identity`).
+  (`file_identity`), the clang `SAWC_CLANG` names included;
+- a runtime manifest names real paths, and one that names an object that is
+  gone, as a link's spelling is once the link is removed, is built again
+  (`build_runtime`, `stage2_key`).
 """
 import contextlib
 import io
@@ -52,6 +55,111 @@ def executable(path, text="#!/bin/sh\nexit 0\n"):
     with open(path, "w") as fh:
         fh.write(text)
     os.chmod(path, 0o755)
+
+
+# Stage 1 as `build_runtime` runs it: `runtime --rt-root R --target T --clang C
+# --out DIR` writes two objects into DIR, names them on standard output as the
+# manifest's lines, and logs the run.
+FAKE_STAGE1 = """#!/bin/sh
+while [ $# -gt 0 ]; do
+  case "$1" in --out) out="$2" ;; --clang) clang="$2" ;; --target) target="$2" ;; esac
+  shift
+done
+echo run >> "$FAKE_RUNS"
+echo one > "$out/a.o"
+echo two > "$out/b.o"
+printf 'target %s\\nclang %s\\nobject %s/a.o\\nobject %s/b.o\\n' "$target" "$clang" "$out" "$out"
+"""
+LINK_GLOBALS = ("REPO", "BUILD_DIR", "RUNTIME_CACHE", "STAGE1", "RUNTIME_MANIFEST", "RT_ROOT", "STD_ROOT",
+                "runtime_seam_problems")
+
+
+def link_cases(check, clang):
+    """A checkout built through a link and used by its real path once the link
+    is gone: the runtime manifest names real paths, and a manifest or a cached
+    build that names an object that is not there is built again, so the cache
+    key is never a traceback (`build_runtime`, `stage2_key`)."""
+    root = os.path.join(os.path.realpath(WORK), "linked")
+    real = os.path.join(root, "checkout")
+    link = os.path.join(root, "link")
+    for name in ("runtime", "std", ".build"):
+        os.makedirs(os.path.join(real, name))
+    with open(os.path.join(real, "std", "a.saw"), "w") as fh:
+        fh.write("one\n")
+    stage1 = os.path.join(real, ".build", "sawc-stage1")
+    executable(stage1, FAKE_STAGE1)
+    runs = os.path.join(root, "runs")
+    os.environ["FAKE_RUNS"] = runs
+    os.symlink(real, link)
+
+    def count():
+        if not os.path.exists(runs):
+            return 0
+        with open(runs) as fh:
+            return len(fh.read().splitlines())
+
+    def spell(base):
+        build.REPO = base
+        build.BUILD_DIR = os.path.join(base, ".build")
+        build.RUNTIME_CACHE = os.path.join(build.BUILD_DIR, "rt2")
+        build.STAGE1 = os.path.join(build.BUILD_DIR, "sawc-stage1")
+        build.RUNTIME_MANIFEST = os.path.join(build.BUILD_DIR, "sawc-runtime.txt")
+        build.RT_ROOT = os.path.join(base, "runtime")
+        build.STD_ROOT = os.path.join(base, "std")
+        build._CHOSEN_CLANGS.clear()
+
+    def key():
+        try:
+            return build.stage2_key(), ""
+        except OSError as e:
+            return None, "%s: %s" % (type(e).__name__, e)
+
+    def manifest():
+        with open(build.RUNTIME_MANIFEST) as fh:
+            return fh.read()
+
+    def objects():
+        return [line[len("object "):] for line in manifest().splitlines() if line.startswith("object ")]
+
+    saved = {name: getattr(build, name) for name in LINK_GLOBALS}
+    try:
+        build.runtime_seam_problems = lambda objects, triple: []
+        os.environ["SAWC_CLANG"] = clang
+        spell(link)
+        why = build.build_runtime()
+        text = manifest()
+        check("a runtime built through a link builds", not why and count() == 1, "%r after %d runs" % (why, count()))
+        check("the manifest names the objects by their real path",
+              objects() and all(o.startswith(real + os.sep) for o in objects()), text)
+        os.remove(link)
+        spell(real)
+        got, error = key()
+        check("the cache key of a checkout whose link is gone is not a traceback", got is not None, error)
+
+        # A manifest and a cached build that name the link's spelling, as an
+        # older build.py wrote them, are built again rather than trusted.
+        cached = [os.path.join(build.RUNTIME_CACHE, name, "manifest.txt") for name in os.listdir(build.RUNTIME_CACHE)
+                  if os.path.isdir(os.path.join(build.RUNTIME_CACHE, name))]
+        for path in cached + [build.RUNTIME_MANIFEST]:
+            with open(path) as fh:
+                old = fh.read()
+            with open(path, "w") as fh:
+                fh.write(old.replace(real, link))
+        got, error = key()
+        check("a manifest naming an object that is not there has no key, and no traceback", got is None and not error,
+              "%r %s" % (got, error))
+        before = count()
+        why = build.build_runtime()
+        got, error = key()
+        check("a cached build whose objects are gone is built again, and the manifest is written anew",
+              not why and count() == before + 1 and got is not None and all(os.path.exists(o) for o in objects()),
+              "%r, %d runs after %d, key %r %s" % (why, count(), before, got, error))
+        why = build.build_runtime()
+        check("a cached build whose objects are there is not built again", not why and count() == before + 1,
+              "%r, %d runs" % (why, count()))
+    finally:
+        for name, value in saved.items():
+            setattr(build, name, value)
 
 
 def cases(failures, counts):
@@ -213,10 +321,30 @@ def cases(failures, counts):
         before = runs()
         settled()
         check("a second build with nothing changed starts no clang", runs() == before, "%d runs" % (runs() - before))
+
+        # The same exchange at the path `SAWC_CLANG` names, which no candidate
+        # list holds: its identity is part of the key as well.
+        named_path = os.path.join(WORK, "named", "clang")
+        build.clang_candidates = lambda _triple: []
+        os.environ["SAWC_CLANG"] = named_path
+        executable(named_path, logging(FAKE_CLANG))
+        check("a named clang with probes is recorded with no `probes no`", "probes no" not in settled())
+        executable(named_path, logging(UNPROBED_FAKE_CLANG) + "# a named clang, with no probes\n")
+        check("the named clang replaced by one that does not probe gets the line", "probes no" in settled())
+        executable(named_path, logging(FAKE_CLANG) + "# a different named clang\n")
+        check("the named clang replaced by one that probes loses the line", "probes no" not in settled())
+        executable(named_path, logging(UNPROBED_FAKE_CLANG) + "# another named clang, with no probes\n")
+        check("the named clang replaced again by one that does not probe gets the line", "probes no" in settled())
+        before = runs()
+        settled()
+        check("a second build with the clang named starts no clang", runs() == before,
+              "%d runs" % (runs() - before))
+        os.environ.pop("SAWC_CLANG", None)
         build._CHOSEN_CLANGS.clear()
         chosen, why = build.pick_clang(build.host_triple(), unprobed)
         check("a hosted target still refuses a named clang with no probes",
               chosen is None and "emits no stack probes" in why, "%s %s" % (chosen, why))
+        link_cases(check, fake)
     finally:
         for name, value in saved.items():
             setattr(build, name, value)

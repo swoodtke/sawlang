@@ -9,6 +9,7 @@ import std.path.{Path}
 
 extern "C" {
     func mkfifo(path: UnsafePointer<Int8>, mode: Int32) -> Int32
+    func getpid() safe -> Int32
 }
 
 static OWNER_ONLY: Int32 = 0x180
@@ -97,6 +98,12 @@ func piece_noted(f: &var File, done: &Atomic<Bool>) -> String {
     got
 }
 
+// The FIFO's name holds the process id: runs of the probe at once share a
+// working directory.
+func fifo_path() -> String {
+    "file_stream_reads.{getpid()}.fifo"
+}
+
 func make_fifo(path: String) unsafe {
     let _ = File.remove(Path(s: path))
     assert(mkfifo(path.c_string()!, OWNER_ONLY) == 0, "mkfifo failed")
@@ -178,9 +185,11 @@ func main() {
     } else if mode == "file" {
         cancelled_file(path)
     } else if mode == "two-files" {
-        two_files("file_stream_reads.fifo")
+        two_files(fifo_path())
+        let _ = File.remove(Path(s: fifo_path()))
     } else if mode == "new-writer" {
-        new_writer("file_stream_reads.fifo")
+        new_writer(fifo_path())
+        let _ = File.remove(Path(s: fifo_path()))
     } else if mode == "devices" {
         print("null: {}", (try! opened("/dev/null").read(size: 16)).len())
         print("urandom: {}", (try! opened("/dev/urandom").read(size: 16)).len())

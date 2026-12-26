@@ -567,6 +567,31 @@ def missing_recorded_tool(text):
     return None
 
 
+def recorded_objects(text):
+    """The paths of the `object PATH` lines of the runtime manifest `text`."""
+    return [line[len("object "):] for line in text.splitlines() if line.startswith("object ")]
+
+
+def first_missing_object(text):
+    """The first object the manifest `text` names that is not there, or None.
+    A manifest written through another spelling of the checkout's path, such
+    as a link since removed, names objects that are gone, and what names them
+    is built again (`build_runtime`, `build_seed`)."""
+    for path in recorded_objects(text):
+        if not os.path.exists(path):
+            return path
+    return None
+
+
+def finished_build(manifest):
+    """Whether the build that wrote the manifest file `manifest` is finished
+    and every object it names is still there."""
+    if not os.path.exists(manifest):
+        return False
+    with open(manifest) as fh:
+        return first_missing_object(fh.read()) is None
+
+
 def note_missing_tool(text, written):
     """Says on stderr, in one line, that the record or manifest `text` at
     `written` names a tool that is gone and is about to be recorded again.
@@ -762,15 +787,17 @@ def build_runtime(triple=None):
     key = runtime_key(triple, clang)
     if key is None:
         return "the runtime's key needs %s" % os.path.relpath(STAGE1, REPO)
-    directory = os.path.join(RUNTIME_CACHE, key)
-    done = os.path.join(directory, "manifest.txt")
     os.makedirs(RUNTIME_CACHE, exist_ok=True)
+    # The objects are named by their real path, which no other spelling of the
+    # checkout's path, a link that goes away, can make stale.
+    directory = os.path.join(os.path.realpath(RUNTIME_CACHE), key)
+    done = os.path.join(directory, "manifest.txt")
     # Two builds of one key in one checkout would remove each other's
     # half-built directory, so the build of a key holds its lock, and the
     # check for a finished one is repeated under it.
     with open(os.path.join(RUNTIME_CACHE, key + ".lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if not os.path.exists(done):
+        if not finished_build(done):
             announce()
             shutil.rmtree(directory, ignore_errors=True)
             os.makedirs(directory)
@@ -1001,16 +1028,18 @@ def build_seed(triple=None):
     if clang is None:
         return None, why
     key = seed_key(triple, clang)
-    directory = os.path.join(SEED_CACHE, key)
+    os.makedirs(SEED_CACHE, exist_ok=True)
+    # Real paths, as in `build_runtime`: the manifest beside the seed names them.
+    directory = os.path.join(os.path.realpath(SEED_CACHE), key)
     binary = os.path.join(directory, "sawc")
     done = os.path.join(directory, "done")
+    seed_manifest_file = os.path.join(directory, SEED_RUNTIME_MANIFEST)
     target = clang_triple(triple)
-    os.makedirs(SEED_CACHE, exist_ok=True)
     # As in `build_runtime`: the build of a key holds its lock, and the check
     # for a finished one is repeated under it.
     with open(os.path.join(SEED_CACHE, key + ".lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if not os.path.exists(done):
+        if not os.path.exists(done) or not finished_build(seed_manifest_file):
             announce()
             try:
                 blobs = [seed_blob(entry) for entry in entries]
@@ -1121,7 +1150,8 @@ def stage2_key():
     """What Stage 2 is a function of: Stage 1's binary, the trees it
     compiles, this file (which holds the link's arguments), the runtime
     manifest and the objects it names, and the clang that links them. None
-    when Stage 1 or the manifest is missing."""
+    when Stage 1, the manifest or an object it names is missing: the runtime
+    is built again (`build_runtime`) and the key asked for again."""
     if not os.path.exists(STAGE1):
         return None
     digest = hashlib.sha256()
@@ -1136,11 +1166,13 @@ def stage2_key():
     clang = None
     for line in manifest.decode("utf-8").split("\n"):
         if line.startswith("object "):
+            if not os.path.exists(line[len("object "):]):
+                return None
             with open(line[len("object "):], "rb") as fh:
                 digest.update(hashlib.sha256(fh.read()).digest())
         elif line.startswith("clang "):
             clang = line[len("clang "):]
-    if clang is None:
+    if clang is None or (os.path.isabs(clang) and not os.path.exists(clang)):
         return None
     digest.update(clang_version(clang).encode("utf-8"))
     return digest.hexdigest()
@@ -1151,7 +1183,7 @@ def build_stage2():
     link has the same key. Returns (ok, output)."""
     key = stage2_key()
     if key is None:
-        return False, ("build: Stage 2's cache key needs %s and %s, and one is missing"
+        return False, ("build: Stage 2's cache key needs %s, %s and the objects it names, and one is missing"
                        % (os.path.relpath(STAGE1, REPO), os.path.relpath(RUNTIME_MANIFEST, REPO)))
     if os.path.exists(STAGE2) and os.path.exists(STAGE2_KEY):
         with open(STAGE2_KEY) as fh:

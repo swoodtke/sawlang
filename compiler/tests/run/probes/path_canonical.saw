@@ -9,7 +9,8 @@
 // prints: realpath "path_canonical\0.txt" failed (invalid argument)
 //
 // The probe makes its own files in the directory it runs in, so the paths it
-// compares are relative and the lines it prints hold on every host.
+// compares are relative and the lines it prints hold on every host. Their names
+// hold the process id, since runs of the probe at once share the directory.
 
 import std.directory.{Directory}
 import std.file.{File}
@@ -23,33 +24,40 @@ func canonical_text(p: String) -> String {
     }
 }
 
-func clear() {
-    let _ = File.remove(Path(s: "path_canonical_link.txt"))
-    let _ = File.remove(Path(s: "path_canonical_target.txt"))
-    let _ = Directory.remove(Path(s: "path_canonical_dir"))
+extern "C" {
+    func getpid() safe -> Int32
+}
+
+func clear(target: String, link: String, dir: String) {
+    let _ = File.remove(Path(s: link))
+    let _ = File.remove(Path(s: target))
+    let _ = Directory.remove(Path(s: dir))
 }
 
 func main() {
-    clear()
-    var made = try! File.create(Path(s: "path_canonical_target.txt"))
+    let target_name = "path_canonical_target_{getpid()}.txt"
+    let link_name = "path_canonical_link_{getpid()}.txt"
+    let dir_name = "path_canonical_dir_{getpid()}"
+    clear(target: target_name, link: link_name, dir: dir_name)
+    var made = try! File.create(Path(s: target_name))
     try! made.close()
-    try! Directory.create(Path(s: "path_canonical_dir"))
+    try! Directory.create(Path(s: dir_name))
     var link = Command(program: "/bin/ln")
     try! link.arg("-s")
-    try! link.arg("path_canonical_target.txt")
-    try! link.arg("path_canonical_link.txt")
+    try! link.arg(target_name)
+    try! link.arg(link_name)
     let _ = try! link.wait()
 
-    let target = canonical_text("path_canonical_target.txt")
+    let target = canonical_text(target_name)
     print("absolute: {Path(s: target).is_absolute()}")
-    print("ends with the file's name: {target.ends_with("/path_canonical_target.txt")}")
-    print("link resolves to its target: {canonical_text("path_canonical_link.txt") == target}")
-    print("`..` collapses: {canonical_text("path_canonical_dir/../path_canonical_target.txt") == target}")
+    print("ends with the file's name: {target.ends_with("/{target_name}")}")
+    print("link resolves to its target: {canonical_text(link_name) == target}")
+    print("`..` collapses: {canonical_text("{dir_name}/../{target_name}") == target}")
     print(canonical_text("path_canonical_missing.txt"))
     var with_nul = StringBuilder()
     try! with_nul.append("path_canonical")
     try! with_nul.append(Byte(0))
     try! with_nul.append(".txt")
     print(canonical_text(with_nul.build()))
-    clear()
+    clear(target: target_name, link: link_name, dir: dir_name)
 }

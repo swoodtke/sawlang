@@ -4,6 +4,13 @@
 // Over a spin the two deltas must stand in the ratio the claimed rate implies.
 // A divider the stub got wrong shows as a ratio off by a power of two, which no
 // case that sleeps and measures on the same clock can see.
+//
+// The two clocks are read one after another, and the host may stop the emulator
+// between any two reads: the timer then runs on while CCOUNT is not read. So
+// the timer is read on both sides of each CCOUNT read, and the cycles are
+// judged against the span the timer is certain to have covered (its inner
+// reads) and the span it may have covered (its outer reads): a stop widens only
+// the outer one, or narrows only the inner one.
 
 import fscore.*
 
@@ -19,21 +26,27 @@ static CPU_HZ: UInt64 = 40000000
 @export("fs_main")
 func fs_main() unsafe {
     let claimed = fs_clock_frequency()
-    let ticks_before = fs_clock_ticks()
+    let ticks_outer_start = fs_clock_ticks()
     let cycles_before = fs_cpu_cycles()
-    while fs_clock_ticks() - ticks_before < 200000 {
+    let ticks_inner_start = fs_clock_ticks()
+    var ticks_inner_end = ticks_inner_start
+    while ticks_inner_end - ticks_inner_start < 200000 {
+        ticks_inner_end = fs_clock_ticks()
     }
     let cycles_after = fs_cpu_cycles()
-    let ticks = fs_clock_ticks() - ticks_before
+    let ticks_outer_end = fs_clock_ticks()
     let cycles = (cycles_after &- cycles_before) as UInt64
-    report_unsigned_wide("spin_ticks", ticks)
+    let certain = ticks_inner_end - ticks_inner_start
+    let possible = ticks_outer_end - ticks_outer_start
+    report_unsigned_wide("spin_ticks", certain)
+    report_unsigned_wide("spin_ticks_outer", possible)
     report_unsigned_wide("spin_cycles", cycles)
     report_unsigned_wide("claimed_hz", claimed)
 
     // cycles / ticks should be CPU_HZ / claimed, within 5% (the spin's own
-    // granularity and the read order).
-    let want = ticks * CPU_HZ
+    // granularity and the read order), for some span between the two.
     let got = cycles * claimed
-    check("rate_matches_cpu_clock", got * 100 > want * 95 && got * 100 < want * 105)
+    check("rate_matches_cpu_clock",
+          got * 100 > certain * CPU_HZ * 95 && got * 100 < possible * CPU_HZ * 105)
     finish("clock_rate")
 }

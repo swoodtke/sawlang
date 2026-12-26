@@ -10,6 +10,7 @@ import std.path.{Path}
 extern "C" {
     func mkfifo(path: UnsafePointer<Int8>, mode: Int32) -> Int32
     func signal(number: Int32, handler: Int) -> Int
+    func getpid() safe -> Int32
 }
 
 static OWNER_ONLY: Int32 = 0x180
@@ -24,12 +25,16 @@ func writer_of(path: String) -> File {
 
 // Both ends of a new FIFO, each opened while the other waits for it.
 func both_ends() unsafe -> (File, File) {
-    let path = "file_stream_writes.fifo"
+    // The name holds the process id, since runs of the probe at once share a
+    // working directory, and goes once both ends are open.
+    let path = "file_stream_writes.{getpid()}.fifo"
     let _ = File.remove(Path(s: path))
     assert(mkfifo(path.c_string()!, OWNER_ONLY) == 0, "mkfifo failed")
     var writing = try! Thread.spawn { [path] in writer_of(path) }
     let reader = try! File.open(Path(s: path))
-    (move reader, writing.join())
+    let writer = writing.join()
+    let _ = File.remove(Path(s: path))
+    (move reader, move writer)
 }
 
 func repeated(letter: UInt8, count: Int) -> Data {
@@ -236,7 +241,7 @@ func empty_writes() {
 
 // A file with a position is written whole by a cancelled task.
 func cancelled_file() {
-    let path = "file_stream_writes.txt"
+    let path = "file_stream_writes.{getpid()}.txt"
     let file = writer_of(path)
     let nowhere = writer_of("/dev/null")
     var group = TaskGroup()
@@ -247,6 +252,7 @@ func cancelled_file() {
     print("{} {}", writing.join(), nulled.join())
     var back = try! File.open(Path(s: path))
     print("{}", (try! back.read()).len())
+    let _ = File.remove(Path(s: path))
 }
 
 // Lines of 60 bytes, more of them than a stream the lane made holds, which it

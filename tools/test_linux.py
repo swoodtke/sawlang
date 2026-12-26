@@ -347,6 +347,13 @@ def check_uncovered(failures):
               "the lane with a clone there exits %d" % code, said)
         check("probes/old.saw" not in open(one.record).read(),
               "the lane records an earlier run's failures", open(one.record).read())
+        check(said.count("outputs there: []") == 2,
+              "the second arch of a lane in a clone that stays finds the first's output", said)
+        # A named run reuses what a run left; the whole lane starts clean.
+        code, said, _ = one.linux("run-lane", "--arch", "x86_64", "some_case")
+        check("outputs there: ['run-lane" in said, "a named run removes the output that is there", said)
+        code, said, _ = one.linux("run-lane", "--arch", "x86_64")
+        check("outputs there: []" in said, "the whole lane keeps the output of an earlier run", said)
         shutil.rmtree(one.clone)
         code, said, _ = one.linux("lane")
         recorded = open(one.record).read()

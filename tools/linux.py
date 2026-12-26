@@ -398,6 +398,10 @@ def command_run_lane(record, args):
         return 2
     target = ARCHES[arch]
     dest = sync(record)
+    if not names:
+        # The whole lane's programs of the other arch, or of an earlier run, would
+        # lie on top of this one's in the VM's disk; a named run reuses them.
+        run_in_vm(["bash", "-c", "rm -rf .build/run-lane*"], workdir=dest)
     stages = [".venv/bin/python", "compiler/tools/build.py"] + (["--runtime", target] if target else [])
     build = run_in_vm(stages, workdir=dest, capture=True)
     print(build.stdout + build.stderr, end="")
