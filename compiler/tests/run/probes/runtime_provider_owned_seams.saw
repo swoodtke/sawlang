@@ -1,0 +1,45 @@
+// probe: custom
+// about: a hosted runtime provider outside the tree defines the signal, descriptor, directory and text seams, and a program that declares them itself runs over its bodies (SL-1429)
+// Built with `--runtime` against `owned_seams_provider` and
+// `cooperative_executor_seams`: sawc accepts every `@export` of the nine seams
+// (they were refused as `export.unknown-seam` before they were in the table), the
+// binary defines each, and the program watches a signal, raises it, takes the
+// delivery, is refused a second watch, closes a descriptor and walks the
+// provider's own listing through the seams, as std will.
+import cooperative_executor_seams
+import owned_seams_provider
+
+extern "C" {
+    func __saw_rt_signal_number(tag: Int) -> Int
+    func __saw_rt_signal_watch(signo: Int) -> Int
+    func __saw_rt_signal_unwatch(signo: Int)
+    func __saw_rt_signal_raise(signo: Int) -> Int
+    func __saw_rt_signal_drain(signo: Int) -> Int
+    func __saw_rt_descriptor_close(fd: Int) -> Int
+    func __saw_rt_fs_readdir(dir: UnsafePointer<Int8>, status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>?
+    func __saw_rt_fs_dirent_name(entry: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    func __saw_rt_fs_closedir(dir: UnsafePointer<Int8>) -> Int
+    func __saw_rt_release_text(text: UnsafePointer<Int8>)
+}
+
+func main() unsafe {
+    let user1 = __saw_rt_signal_number(5)
+    let fd = __saw_rt_signal_watch(user1)
+    let second = __saw_rt_signal_watch(user1)
+    let quiet = __saw_rt_signal_drain(user1)
+    let raised = __saw_rt_signal_raise(user1)
+    let taken = __saw_rt_signal_drain(user1)
+    __saw_rt_signal_unwatch(user1)
+    let again = __saw_rt_signal_watch(user1)
+    let closed = __saw_rt_descriptor_close(fd)
+    var status = 0
+    var count = 0
+    let listing = 0 as UnsafePointer<Int8>
+    while let entry = __saw_rt_fs_readdir(listing, (&var status) as UnsafePointer<Int>) {
+        let name = __saw_rt_fs_dirent_name(entry)
+        if name[0] != 0 { count = count + 1 }
+    }
+    let ended = __saw_rt_fs_closedir(listing)
+    __saw_rt_release_text(0 as UnsafePointer<Int8>)
+    print("signals: {fd >= 0} {second} {quiet} {raised} {taken} {again >= 0}; close {closed}; entries {count} {status} {ended}")
+}

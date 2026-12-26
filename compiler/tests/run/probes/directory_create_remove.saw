@@ -7,7 +7,7 @@
 // prints: create again: already exists
 // prints: create under a missing parent: not found
 // prints: create inner: ok
-// prints: remove non-empty: other error
+// prints: remove non-empty: directory not empty
 // prints: still there: true
 // prints: file created
 // prints: exists on a file: false

@@ -6370,6 +6370,49 @@ def check_provider_missing_seam(failures, counts):
     counts["run runtime provider refusals"] = counts.get("run runtime provider refusals", 0) + 1
 
 
+# The provider of the signal, descriptor, directory and text seams: nine seams
+# a program over a runtime outside the tree defines, which sawc refused as
+# unknown seams before they were in the table.
+OWNED_SEAMS_PROBE = "runtime_provider_owned_seams.saw"
+OWNED_SEAMS = ("__saw_rt_signal_number", "__saw_rt_signal_watch", "__saw_rt_signal_unwatch",
+               "__saw_rt_signal_raise", "__saw_rt_signal_drain", "__saw_rt_descriptor_close",
+               "__saw_rt_fs_readdir", "__saw_rt_fs_closedir", "__saw_rt_release_text")
+OWNED_SEAMS_LINE = b"signals: true -12 -1 0 1 true; close 0; entries 2 0 0\n"
+
+
+def check_owned_seams_provider(failures, counts):
+    """`probes/runtime_provider_owned_seams.saw` built with `--runtime` at -O0
+    and -O2: sawc prints nothing, the binary defines each of `OWNED_SEAMS`
+    itself, and the program that declares them runs over those bodies and
+    prints its line."""
+    probe = os.path.join(PROBES, OWNED_SEAMS_PROBE)
+    mach_o = "-apple-" in build.clang_triple(TARGET or build.host_triple())
+    for speed in ("-O0", "-O2"):
+        where = "run %s --runtime %s" % (rel(probe), speed)
+        binary = os.path.join(OUT, "owned_seams_provider" + speed[1:])
+        r = subprocess.run([build.SAWC, "build", "--runtime", speed, "--std-root", "std"] + target_flags()
+                           + [rel(probe), "-o", binary], cwd=REPO, capture_output=True, text=True,
+                           timeout=BUILD_TIMEOUT)
+        said = (r.stdout + r.stderr).strip()
+        if r.returncode != 0 or said:
+            failures.append("%s: sawc exits %d: %s" % (where, r.returncode, said[:300]))
+            continue
+        symbols, why = object_symbols(binary, mach_o)
+        if symbols is None:
+            failures.append("%s: nm cannot read the binary: %s" % (where, why))
+            continue
+        missing = [seam for seam in OWNED_SEAMS if symbols.get(seam) != "T"]
+        if missing:
+            failures.append("%s: the binary does not define %s itself" % (where, ", ".join(missing)))
+            continue
+        code, out, err = execute(binary)
+        if code != 0 or out != OWNED_SEAMS_LINE:
+            failures.append("%s: the binary exits %s, not 0: %s%s"
+                            % (where, code, output_difference(out, OWNED_SEAMS_LINE), stderr_tail(code, err)))
+            continue
+        counts["run runtime providers linked"] = counts.get("run runtime providers linked", 0) + 1
+
+
 # The cooperative-executor provider probes: a cooperative group built against
 # `cooperative_executor_seams`, which defines no thread, pthread or offload
 # seam, and its pool twin, refused naming the thread seam.
@@ -8608,6 +8651,7 @@ CUSTOM_PROBES = {
     PROVIDER_PROBE: check_runtime_provider,
     PROVIDER_MISSING_PROBE: check_provider_missing_seam,
     COOPERATIVE_PROBE: check_cooperative_provider,
+    OWNED_SEAMS_PROBE: check_owned_seams_provider,
     POOL_REFUSED_PROBE: check_pool_provider_refused,
     **{name: check_background_provider(name) for name in BACKGROUND_PROVIDERS},
     "executable_path.saw": check_executable_path,

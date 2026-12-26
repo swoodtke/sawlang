@@ -1,0 +1,86 @@
+// probe: stated
+// about: the five `__saw_rt_signal_*` seams of the hosted runtime map every portable tag to the host's number, refuse what they should with a tag, keep one owner per signal, report the cause when a watch has no descriptor for its pipe, and leave the `__saw_signal_*` helpers answering as they did (SL-1429)
+// speeds: -O0 -O2
+// c helper: runtime_seams_signals.c
+// prints: numbers match the host's: true
+// prints: a tag no signal has: -1 -1
+// prints: watch of a number no signal has: -14 -14
+// prints: first watch: a descriptor
+// prints: second watch: -12
+// prints: nothing pending: -1
+// prints: raise then drain: 0 true
+// prints: drained, nothing pending: -1
+// prints: raise of a number no signal has: -14
+// prints: drain of a number no signal has: -14
+// prints: unwatch, then watch again: the same descriptor true
+// prints: no descriptor left: -15
+// prints: and nothing is claimed by it: a descriptor
+// prints: the old helpers: -1 -2 true -1 0 true -1
+// The seams are declared by the program and run over the hosted bodies. SIGUSR2
+// is the signal watched; SIGHUP is watched only with no descriptor left, so its
+// pipe, which a first watch makes, cannot be made.
+extern "C" {
+    func __saw_rt_signal_number(tag: Int) -> Int
+    func __saw_rt_signal_watch(signo: Int) -> Int
+    func __saw_rt_signal_unwatch(signo: Int)
+    func __saw_rt_signal_raise(signo: Int) -> Int
+    func __saw_rt_signal_drain(signo: Int) -> Int
+    func __saw_signal_watch(signo: Int) -> Int
+    func __saw_signal_drain(signo: Int) -> Int
+    func __saw_signal_raise(signo: Int) -> Int
+    func probe_signal(tag: Int) safe -> Int
+    func probe_exhaust() -> Int
+    func probe_release()
+}
+
+static SECOND_USER_TAG: Int = 6
+static HANGUP_TAG: Int = 3
+static TAGS: Int = 9
+
+func main() unsafe {
+    var same = true
+    for tag in 1..(TAGS + 1) {
+        if __saw_rt_signal_number(tag) != probe_signal(tag) { same = false }
+    }
+    print("numbers match the host's: {same}")
+    print("a tag no signal has: {__saw_rt_signal_number(0)} {__saw_rt_signal_number(TAGS + 1)}")
+
+    let user = __saw_rt_signal_number(SECOND_USER_TAG)
+    print("watch of a number no signal has: {__saw_rt_signal_watch(0)} {__saw_rt_signal_watch(9999)}")
+    let fd = __saw_rt_signal_watch(user)
+    print("first watch: {if fd >= 0 { "a descriptor" } else { "{fd}" }}")
+    print("second watch: {__saw_rt_signal_watch(user)}")
+    print("nothing pending: {__saw_rt_signal_drain(user)}")
+    let raised = __saw_rt_signal_raise(user)
+    // The handler runs before raise returns, on this thread.
+    print("raise then drain: {raised} {__saw_rt_signal_drain(user) > 0}")
+    print("drained, nothing pending: {__saw_rt_signal_drain(user)}")
+    print("raise of a number no signal has: {__saw_rt_signal_raise(9999)}")
+    print("drain of a number no signal has: {__saw_rt_signal_drain(0)}")
+    __saw_rt_signal_unwatch(user)
+    let again = __saw_rt_signal_watch(user)
+    print("unwatch, then watch again: the same descriptor {again == fd}")
+
+    let hangup = __saw_rt_signal_number(HANGUP_TAG)
+    if probe_exhaust() == 0 { panic("the descriptors did not run out") }
+    let starved = __saw_rt_signal_watch(hangup)
+    probe_release()
+    print("no descriptor left: {starved}")
+    let later = __saw_rt_signal_watch(hangup)
+    print("and nothing is claimed by it: {if later >= 0 { "a descriptor" } else { "{later}" }}")
+    __saw_rt_signal_unwatch(hangup)
+
+    __saw_rt_signal_unwatch(user)
+
+    // The old helpers over the seams: -1 bad signal, -2 already watched,
+    // -1 for nothing pending and for a refused raise.
+    let bad = __saw_signal_watch(0)
+    let owned = __saw_signal_watch(user)
+    let twice = __saw_signal_watch(user)
+    let quiet = __saw_signal_drain(user)
+    let sent = __saw_signal_raise(user)
+    let heard = __saw_signal_drain(user) > 0
+    let refused = __saw_signal_raise(9999)
+    print("the old helpers: {bad} {twice} {owned >= 0} {quiet} {sent} {heard} {refused}")
+    __saw_rt_signal_unwatch(user)
+}

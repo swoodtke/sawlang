@@ -75,6 +75,15 @@ RUNTIME_SEAMS = frozenset({
     "__saw_rt_tcp_socketpair",
     # Hostname resolution, the one seam whose contract is blocking.
     "__saw_rt_resolve_ipv4",
+    # The signals a program watches, one descriptor's close and the text a
+    # seam hands out.
+    "__saw_rt_signal_number",
+    "__saw_rt_signal_watch",
+    "__saw_rt_signal_unwatch",
+    "__saw_rt_signal_raise",
+    "__saw_rt_signal_drain",
+    "__saw_rt_descriptor_close",
+    "__saw_rt_release_text",
     # The status-carrying filesystem and environment operations.
     "__saw_rt_fs_unlink",
     "__saw_rt_fs_rename",
@@ -86,6 +95,8 @@ RUNTIME_SEAMS = frozenset({
     "__saw_rt_fs_write",
     "__saw_rt_fs_lseek",
     "__saw_rt_fs_opendir",
+    "__saw_rt_fs_readdir",
+    "__saw_rt_fs_closedir",
     "__saw_rt_fs_getcwd",
     "__saw_rt_fs_realpath",
     "__saw_rt_fs_dirent_name",

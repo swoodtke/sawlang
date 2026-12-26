@@ -9,7 +9,7 @@
 // prints: .: 0
 // prints: ..: 0
 // prints: list missing: not found
-// prints: list a file: other error
+// prints: list a file: not a directory
 // prints: cleaned up
 // Directory.list on a scratch directory of the program's own, named by its
 // pid under the temporary root: an empty directory, then three entries each

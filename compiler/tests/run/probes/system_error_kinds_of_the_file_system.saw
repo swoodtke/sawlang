@@ -1,0 +1,103 @@
+// probe: stated
+// about: the eight kinds of SystemErrorKind that name a system that does not do something and the file-system refusals each reach a program by a real call or by the host's own error number, and `IoError` keeps them `Unknown` (SL-1429)
+// speeds: -O0 -O2
+// c helper: system_error_kinds_of_the_file_system.c
+// prints: remove a directory with an entry: directory not empty
+// prints: create a file where a directory is: is a directory
+// prints: open a name below a file: not a directory
+// prints: rename to another file system: different file system
+// prints: write past the size a file may reach: file too large
+// prints: the host's numbers, as tags: 25 25 25 26 27 28 29 30 31 31 32 11 10
+// prints: the eight kinds, in words: not supported, is a directory, not a directory, directory not empty, different file system, read-only file system, no space left, file too large
+// prints: an IoError keeps them as they were: other error other error other error other error other error other error resources exhausted other error
+// prints: tag 33 is Unknown: other error
+// Each of the first four is a real call on a scratch directory of the program's
+// own, named by its pid under the temporary root. The rename goes from there to
+// /dev, which is another file system on both hosts, and the write is past a
+// limit of 4096 bytes on a file's size. The others have no call that answers
+// them on every host (a read-only system volume, a system with no such
+// operation, a full device), so the host's own error number goes through the
+// runtime's classifier, `__saw_classify_code`, which every runtime call classifies with.
+import std.data.{Data}
+import std.directory.{Directory}
+import std.env.{Env}
+import std.file.{File}
+import std.net.{IoErrorKind}
+import std.path.{Path}
+import std.systemerror.{SystemError, SystemErrorKind}
+
+extern "C" {
+    func getpid() safe -> Int32
+    func probe_errno(index: Int) safe -> Int
+    func probe_limit_file_size(bytes: Int)
+    func __saw_classify_code(code: Int) safe -> Int
+}
+
+static NUMBERS: Int = 13
+static KINDS: Int = 8
+static LIMIT: Int = 4096
+static FIRST_NEW_TAG: Int = 25
+
+func env_or(name: String, fallback: String) -> String {
+    match Env.get(name) {
+        case Ok(value) -> value,
+        case Err(e) if e.kind() == SystemErrorKind.NotFound -> fallback,
+        case Err(e) -> panic("{}", e)
+    }
+}
+
+// The kind `result` failed with, in words.
+func refusal<T>(result: &Result<T, SystemError>) -> String {
+    match result {
+        case Ok(_) -> "UNEXPECTED ok",
+        case Err(e) -> e.kind().describe()
+    }
+}
+
+func main() unsafe {
+    let pid = getpid()
+    let dir = Path(s: env_or("TMPDIR", "/tmp")).join("saw_system_error_kinds_{pid}")
+    try! Directory.create(dir)
+    let inner = dir.join("inner")
+    try! Directory.create(inner)
+    print("remove a directory with an entry: {refusal(&Directory.remove(dir))}")
+    print("create a file where a directory is: {refusal(&File.create(inner))}")
+
+    let plain = dir.join("plain_file")
+    var made = try! File.create(plain)
+    try! made.close()
+    print("open a name below a file: {refusal(&File.open(plain.join("below")))}")
+    print("rename to another file system: {refusal(&File.rename(plain, Path(s: "/dev/saw_system_error_kinds_{pid}")))}")
+    probe_limit_file_size(LIMIT)
+    var big = try! File.create(dir.join("big"))
+    print("write past the size a file may reach: {refusal(&big.write(try! (try! "x".repeat(count: 3 * LIMIT)).to_data()))}")
+    try! big.close()
+    let _ = File.remove(dir.join("big"))
+    let _ = File.remove(plain)
+    let _ = Directory.remove(inner)
+    let _ = Directory.remove(dir)
+
+    var tags = StringBuilder()
+    for i in 0..NUMBERS {
+        if i > 0 { try! tags.append(" ") }
+        try! tags.append(__saw_classify_code(probe_errno(i)))
+    }
+    print("the host's numbers, as tags: {tags.build()}")
+
+    let kinds: [SystemErrorKind; 8] = [SystemErrorKind.Unsupported, SystemErrorKind.IsDirectory,
+        SystemErrorKind.NotDirectory, SystemErrorKind.DirectoryNotEmpty, SystemErrorKind.DifferentFileSystem,
+        SystemErrorKind.ReadOnlyFileSystem, SystemErrorKind.StorageFull, SystemErrorKind.FileTooLarge]
+    var words = StringBuilder()
+    var io = StringBuilder()
+    for i in 0..KINDS {
+        if i > 0 {
+            try! words.append(", ")
+            try! io.append(" ")
+        }
+        try! words.append(kinds[i].describe())
+        try! io.append(IoErrorKind.of(tag: FIRST_NEW_TAG + i).describe())
+    }
+    print("the eight kinds, in words: {words.build()}")
+    print("an IoError keeps them as they were: {io.build()}")
+    print("tag 33 is Unknown: {IoErrorKind.of(tag: 33).describe()}")
+}

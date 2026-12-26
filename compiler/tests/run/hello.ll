@@ -51,6 +51,14 @@ target triple = "arm64-apple-macosx11.0.0"
 @"static std.systemerror.TAG_INVALID_DESCRIPTOR" = internal global i64 22
 @"static std.systemerror.TAG_INPUT_OUTPUT_FAILED" = internal global i64 23
 @"static std.systemerror.TAG_NOT_EXECUTABLE" = internal global i64 24
+@"static std.systemerror.TAG_UNSUPPORTED" = internal global i64 25
+@"static std.systemerror.TAG_IS_DIRECTORY" = internal global i64 26
+@"static std.systemerror.TAG_NOT_DIRECTORY" = internal global i64 27
+@"static std.systemerror.TAG_DIRECTORY_NOT_EMPTY" = internal global i64 28
+@"static std.systemerror.TAG_DIFFERENT_FILE_SYSTEM" = internal global i64 29
+@"static std.systemerror.TAG_READ_ONLY_FILE_SYSTEM" = internal global i64 30
+@"static std.systemerror.TAG_STORAGE_FULL" = internal global i64 31
+@"static std.systemerror.TAG_FILE_TOO_LARGE" = internal global i64 32
 @.bytes.17 = private unnamed_addr constant { i64, i64, [3 x i8] } { i64 -1, i64 2, [3 x i8] c"\5C0\00" }, align 16
 @.bytes.18 = private unnamed_addr constant { i64, i64, [12 x i8] } { i64 -1, i64 11, [12 x i8] c"would block\00" }, align 16
 @.bytes.19 = private unnamed_addr constant { i64, i64, [12 x i8] } { i64 -1, i64 11, [12 x i8] c"in progress\00" }, align 16
@@ -79,26 +87,34 @@ target triple = "arm64-apple-macosx11.0.0"
 @.bytes.42 = private unnamed_addr constant { i64, i64, [18 x i8] } { i64 -1, i64 17, [18 x i8] c"not an executable\00" }, align 16
 @.bytes.43 = private unnamed_addr constant { i64, i64, [16 x i8] } { i64 -1, i64 15, [16 x i8] c"not valid UTF-8\00" }, align 16
 @.bytes.44 = private unnamed_addr constant { i64, i64, [14 x i8] } { i64 -1, i64 13, [14 x i8] c"limit reached\00" }, align 16
+@.bytes.45 = private unnamed_addr constant { i64, i64, [14 x i8] } { i64 -1, i64 13, [14 x i8] c"not supported\00" }, align 16
+@.bytes.46 = private unnamed_addr constant { i64, i64, [15 x i8] } { i64 -1, i64 14, [15 x i8] c"is a directory\00" }, align 16
+@.bytes.47 = private unnamed_addr constant { i64, i64, [16 x i8] } { i64 -1, i64 15, [16 x i8] c"not a directory\00" }, align 16
+@.bytes.48 = private unnamed_addr constant { i64, i64, [20 x i8] } { i64 -1, i64 19, [20 x i8] c"directory not empty\00" }, align 16
+@.bytes.49 = private unnamed_addr constant { i64, i64, [22 x i8] } { i64 -1, i64 21, [22 x i8] c"different file system\00" }, align 16
+@.bytes.50 = private unnamed_addr constant { i64, i64, [22 x i8] } { i64 -1, i64 21, [22 x i8] c"read-only file system\00" }, align 16
+@.bytes.51 = private unnamed_addr constant { i64, i64, [14 x i8] } { i64 -1, i64 13, [14 x i8] c"no space left\00" }, align 16
+@.bytes.52 = private unnamed_addr constant { i64, i64, [15 x i8] } { i64 -1, i64 14, [15 x i8] c"file too large\00" }, align 16
 @"static std.stringbuilder.MINUS_SIGN" = internal global i64 45
 @"static std.stringbuilder.ASCII_ZERO" = internal global i64 48
-@.bytes.45 = private unnamed_addr constant [10 x i8] c"string.saw"
-@.bytes.46 = private unnamed_addr constant [63 x i8] c"String: over-release of a String reference (refcount underflow)"
+@.bytes.53 = private unnamed_addr constant [10 x i8] c"string.saw"
+@.bytes.54 = private unnamed_addr constant [63 x i8] c"String: over-release of a String reference (refcount underflow)"
 @"static std.string.HEADER_WORDS" = internal global i64 2
 @"static std.string.BLOCK_ALIGN" = internal global i64 16
 @"static std.stringbuilder.MARKER_LEN" = internal global i64 3
 @"static std.stringbuilder.FIRST_CAPACITY" = internal global i64 16
-@.bytes.47 = private unnamed_addr constant [7 x i8] c"mem.saw"
+@.bytes.55 = private unnamed_addr constant [7 x i8] c"mem.saw"
 @"static std.stringbuilder.MARKER_BYTE_0" = internal global i64 226
 @"static std.stringbuilder.MARKER_BYTE_1" = internal global i64 128
 @"static std.stringbuilder.MARKER_BYTE_2" = internal global i64 166
 @"static std.stringbuilder.CONTINUATION_FIRST" = internal global i64 128
 @"static std.stringbuilder.CONTINUATION_END" = internal global i64 192
-@.bytes.48 = private unnamed_addr constant [36 x i8] c"String.byte_at: index out of range: "
-@.bytes.49 = private unnamed_addr constant [6 x i8] c" (len "
-@.bytes.50 = private unnamed_addr constant [1 x i8] c")"
-@.bytes.51 = private unnamed_addr constant [0 x i8] c""
+@.bytes.56 = private unnamed_addr constant [36 x i8] c"String.byte_at: index out of range: "
+@.bytes.57 = private unnamed_addr constant [6 x i8] c" (len "
+@.bytes.58 = private unnamed_addr constant [1 x i8] c")"
+@.bytes.59 = private unnamed_addr constant [0 x i8] c""
 @"static std.stringbuilder.ONE_BYTE_END" = internal global i64 128
-@.bytes.52 = private unnamed_addr constant [8 x i8] c"utf8.saw"
+@.bytes.60 = private unnamed_addr constant [8 x i8] c"utf8.saw"
 @"static std.utf8.LONGEST_SEQUENCE" = internal global i64 4
 @"static std.utf8.CONTINUATION_LOW" = internal global i64 128
 @"static std.utf8.CONTINUATION_HIGH" = internal global i64 191
@@ -117,7 +133,7 @@ target triple = "arm64-apple-macosx11.0.0"
 @"static std.utf8.MAX_SCALAR_HIGH" = internal global i64 143
 @__saw_bt_table = constant [33 x i8] c"SAWB\01\00@\00\00\00\00\00 \00\00\00 \00\00\00 \00\00\00\01\00\00\00\00\00\00\00\00", section "__TEXT,__sawbt", align 8
 @llvm.used = appending global [1 x ptr] [ptr @__saw_bt_table], section "llvm.metadata"
-@.bytes.53 = private unnamed_addr constant [13 x i8] c"try! failed: "
+@.bytes.61 = private unnamed_addr constant [13 x i8] c"try! failed: "
 
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
 declare void @llvm.lifetime.start.p0(i64 immarg, ptr nocapture)
@@ -1233,7 +1249,7 @@ bb2:
   br i1 %t6, label %forced.0, label %unforced.1
 unforced.1:
   %t7 = getelementptr i8, ptr %l6, i64 8
-  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 311, ptr %t7)
+  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 362, ptr %t7)
   unreachable
 forced.0:
   %t8 = getelementptr i8, ptr %l6, i64 8
@@ -1279,7 +1295,7 @@ bb7:
   br i1 %t27, label %forced.3, label %unforced.4
 unforced.4:
   %t28 = getelementptr i8, ptr %l12, i64 8
-  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 313, ptr %t28)
+  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 364, ptr %t28)
   unreachable
 forced.3:
   %t29 = getelementptr i8, ptr %l12, i64 8
@@ -1309,7 +1325,7 @@ bb10:
   br i1 %t39, label %forced.5, label %unforced.6
 unforced.6:
   %t40 = getelementptr i8, ptr %l18, i64 8
-  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 315, ptr %t40)
+  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 366, ptr %t40)
   unreachable
 forced.5:
   %t41 = getelementptr i8, ptr %l18, i64 8
@@ -1323,7 +1339,7 @@ bb11:
   br i1 %t44, label %forced.7, label %unforced.8
 unforced.8:
   %t45 = getelementptr i8, ptr %l21, i64 8
-  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 317, ptr %t45)
+  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 368, ptr %t45)
   unreachable
 forced.7:
   %t46 = getelementptr i8, ptr %l21, i64 8
@@ -1347,7 +1363,7 @@ bb13:
   br i1 %t54, label %forced.9, label %unforced.10
 unforced.10:
   %t55 = getelementptr i8, ptr %l26, i64 8
-  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 318, ptr %t55)
+  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 369, ptr %t55)
   unreachable
 forced.9:
   %t56 = getelementptr i8, ptr %l26, i64 8
@@ -1413,7 +1429,7 @@ bb25:
   br i1 %t81, label %forced.11, label %unforced.12
 unforced.12:
   %t82 = getelementptr i8, ptr %l32, i64 8
-  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 324, ptr %t82)
+  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 375, ptr %t82)
   unreachable
 forced.11:
   %t83 = getelementptr i8, ptr %l32, i64 8
@@ -1435,7 +1451,7 @@ bb26:
   br i1 %t92, label %forced.13, label %unforced.14
 unforced.14:
   %t93 = getelementptr i8, ptr %l36, i64 8
-  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 325, ptr %t93)
+  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 376, ptr %t93)
   unreachable
 forced.13:
   %t94 = getelementptr i8, ptr %l36, i64 8
@@ -1448,7 +1464,7 @@ bb27:
   br i1 %t97, label %forced.15, label %unforced.16
 unforced.16:
   %t98 = getelementptr i8, ptr %l39, i64 8
-  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 327, ptr %t98)
+  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 378, ptr %t98)
   unreachable
 forced.15:
   %t99 = getelementptr i8, ptr %l39, i64 8
@@ -1664,7 +1680,23 @@ entry:
   %l45 = alloca [4 x i8], align 4
   %l46 = alloca i8, align 1
   %l47 = alloca [4 x i8], align 4
-  %l48 = alloca [4 x i8], align 4
+  %l48 = alloca i8, align 1
+  %l49 = alloca [4 x i8], align 4
+  %l50 = alloca i8, align 1
+  %l51 = alloca [4 x i8], align 4
+  %l52 = alloca i8, align 1
+  %l53 = alloca [4 x i8], align 4
+  %l54 = alloca i8, align 1
+  %l55 = alloca [4 x i8], align 4
+  %l56 = alloca i8, align 1
+  %l57 = alloca [4 x i8], align 4
+  %l58 = alloca i8, align 1
+  %l59 = alloca [4 x i8], align 4
+  %l60 = alloca i8, align 1
+  %l61 = alloca [4 x i8], align 4
+  %l62 = alloca i8, align 1
+  %l63 = alloca [4 x i8], align 4
+  %l64 = alloca [4 x i8], align 4
   store i64 %p1, ptr %l1
   br label %bb0
 bb0:
@@ -1970,8 +2002,112 @@ bb46:
   call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l47, i64 4, i1 false)
   br label %bb1
 bb47:
-  store i32 15, ptr %l48
-  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l48, i64 4, i1 false)
+  %t138 = load i64, ptr %l1
+  %t139 = load i64, ptr @"static std.systemerror.TAG_UNSUPPORTED"
+  %t140 = icmp eq i64 %t138, %t139
+  %t141 = zext i1 %t140 to i8
+  store i8 %t141, ptr %l48
+  %t142 = load i8, ptr %l48
+  %t143 = icmp ne i8 %t142, 0
+  br i1 %t143, label %bb48, label %bb49
+bb48:
+  store i32 27, ptr %l49
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l49, i64 4, i1 false)
+  br label %bb1
+bb49:
+  %t144 = load i64, ptr %l1
+  %t145 = load i64, ptr @"static std.systemerror.TAG_IS_DIRECTORY"
+  %t146 = icmp eq i64 %t144, %t145
+  %t147 = zext i1 %t146 to i8
+  store i8 %t147, ptr %l50
+  %t148 = load i8, ptr %l50
+  %t149 = icmp ne i8 %t148, 0
+  br i1 %t149, label %bb50, label %bb51
+bb50:
+  store i32 28, ptr %l51
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l51, i64 4, i1 false)
+  br label %bb1
+bb51:
+  %t150 = load i64, ptr %l1
+  %t151 = load i64, ptr @"static std.systemerror.TAG_NOT_DIRECTORY"
+  %t152 = icmp eq i64 %t150, %t151
+  %t153 = zext i1 %t152 to i8
+  store i8 %t153, ptr %l52
+  %t154 = load i8, ptr %l52
+  %t155 = icmp ne i8 %t154, 0
+  br i1 %t155, label %bb52, label %bb53
+bb52:
+  store i32 29, ptr %l53
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l53, i64 4, i1 false)
+  br label %bb1
+bb53:
+  %t156 = load i64, ptr %l1
+  %t157 = load i64, ptr @"static std.systemerror.TAG_DIRECTORY_NOT_EMPTY"
+  %t158 = icmp eq i64 %t156, %t157
+  %t159 = zext i1 %t158 to i8
+  store i8 %t159, ptr %l54
+  %t160 = load i8, ptr %l54
+  %t161 = icmp ne i8 %t160, 0
+  br i1 %t161, label %bb54, label %bb55
+bb54:
+  store i32 30, ptr %l55
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l55, i64 4, i1 false)
+  br label %bb1
+bb55:
+  %t162 = load i64, ptr %l1
+  %t163 = load i64, ptr @"static std.systemerror.TAG_DIFFERENT_FILE_SYSTEM"
+  %t164 = icmp eq i64 %t162, %t163
+  %t165 = zext i1 %t164 to i8
+  store i8 %t165, ptr %l56
+  %t166 = load i8, ptr %l56
+  %t167 = icmp ne i8 %t166, 0
+  br i1 %t167, label %bb56, label %bb57
+bb56:
+  store i32 31, ptr %l57
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l57, i64 4, i1 false)
+  br label %bb1
+bb57:
+  %t168 = load i64, ptr %l1
+  %t169 = load i64, ptr @"static std.systemerror.TAG_READ_ONLY_FILE_SYSTEM"
+  %t170 = icmp eq i64 %t168, %t169
+  %t171 = zext i1 %t170 to i8
+  store i8 %t171, ptr %l58
+  %t172 = load i8, ptr %l58
+  %t173 = icmp ne i8 %t172, 0
+  br i1 %t173, label %bb58, label %bb59
+bb58:
+  store i32 32, ptr %l59
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l59, i64 4, i1 false)
+  br label %bb1
+bb59:
+  %t174 = load i64, ptr %l1
+  %t175 = load i64, ptr @"static std.systemerror.TAG_STORAGE_FULL"
+  %t176 = icmp eq i64 %t174, %t175
+  %t177 = zext i1 %t176 to i8
+  store i8 %t177, ptr %l60
+  %t178 = load i8, ptr %l60
+  %t179 = icmp ne i8 %t178, 0
+  br i1 %t179, label %bb60, label %bb61
+bb60:
+  store i32 33, ptr %l61
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l61, i64 4, i1 false)
+  br label %bb1
+bb61:
+  %t180 = load i64, ptr %l1
+  %t181 = load i64, ptr @"static std.systemerror.TAG_FILE_TOO_LARGE"
+  %t182 = icmp eq i64 %t180, %t181
+  %t183 = zext i1 %t182 to i8
+  store i8 %t183, ptr %l62
+  %t184 = load i8, ptr %l62
+  %t185 = icmp ne i8 %t184, 0
+  br i1 %t185, label %bb62, label %bb63
+bb62:
+  store i32 34, ptr %l63
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l63, i64 4, i1 false)
+  br label %bb1
+bb63:
+  store i32 15, ptr %l64
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l64, i64 4, i1 false)
   br label %bb1
 }
 
@@ -2301,7 +2437,7 @@ bb6:
   %t18 = extractvalue { i64, i1 } %t16, 1
   br i1 %t18, label %check.0, label %checked.1
 check.0:
-  call void @__saw_fail_overflow(ptr @.bytes.11, i64 15, i64 342)
+  call void @__saw_fail_overflow(ptr @.bytes.11, i64 15, i64 393)
   unreachable
 checked.1:
   store i64 %t17, ptr %l14
@@ -2346,7 +2482,7 @@ bb14:
   br i1 %t31, label %forced.2, label %unforced.3
 unforced.3:
   %t32 = getelementptr i8, ptr %l18, i64 8
-  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 345, ptr %t32)
+  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 396, ptr %t32)
   unreachable
 forced.2:
   %t33 = getelementptr i8, ptr %l18, i64 8
@@ -2403,7 +2539,7 @@ bb21:
   %t57 = extractvalue { i64, i1 } %t55, 1
   br i1 %t57, label %check.4, label %checked.5
 check.4:
-  call void @__saw_fail_overflow(ptr @.bytes.11, i64 15, i64 356)
+  call void @__saw_fail_overflow(ptr @.bytes.11, i64 15, i64 407)
   unreachable
 checked.5:
   store i64 %t56, ptr %l38
@@ -2434,7 +2570,7 @@ bb24:
   br i1 %t69, label %forced.6, label %unforced.7
 unforced.7:
   %t70 = getelementptr i8, ptr %l32, i64 8
-  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 352, ptr %t70)
+  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 403, ptr %t70)
   unreachable
 forced.6:
   %t71 = getelementptr i8, ptr %l32, i64 8
@@ -2447,7 +2583,7 @@ bb25:
   br i1 %t74, label %forced.8, label %unforced.9
 unforced.9:
   %t75 = getelementptr i8, ptr %l36, i64 8
-  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 354, ptr %t75)
+  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 405, ptr %t75)
   unreachable
 forced.8:
   %t76 = getelementptr i8, ptr %l36, i64 8
@@ -2465,173 +2601,221 @@ bb0:
   %t0 = load ptr, ptr %l1
   %t1 = load i32, ptr %t0
   %t2 = zext i32 %t1 to i64
-  switch i64 %t2, label %nocase.0 [ i64 0, label %bb2 i64 1, label %bb3 i64 2, label %bb4 i64 3, label %bb5 i64 4, label %bb6 i64 5, label %bb7 i64 6, label %bb8 i64 7, label %bb9 i64 8, label %bb10 i64 9, label %bb11 i64 10, label %bb12 i64 11, label %bb13 i64 12, label %bb14 i64 13, label %bb15 i64 14, label %bb16 i64 15, label %bb17 i64 16, label %bb18 i64 17, label %bb19 i64 18, label %bb20 i64 19, label %bb21 i64 20, label %bb22 i64 21, label %bb23 i64 22, label %bb24 i64 23, label %bb25 i64 24, label %bb26 i64 25, label %bb27 i64 26, label %bb28 ]
+  switch i64 %t2, label %nocase.0 [ i64 0, label %bb2 i64 1, label %bb3 i64 2, label %bb4 i64 3, label %bb5 i64 4, label %bb6 i64 5, label %bb7 i64 6, label %bb8 i64 7, label %bb9 i64 8, label %bb10 i64 9, label %bb11 i64 10, label %bb12 i64 11, label %bb13 i64 12, label %bb14 i64 13, label %bb15 i64 14, label %bb16 i64 15, label %bb17 i64 16, label %bb18 i64 17, label %bb19 i64 18, label %bb20 i64 19, label %bb21 i64 20, label %bb22 i64 21, label %bb23 i64 22, label %bb24 i64 23, label %bb25 i64 24, label %bb26 i64 25, label %bb27 i64 26, label %bb28 i64 27, label %bb29 i64 28, label %bb30 i64 29, label %bb31 i64 30, label %bb32 i64 31, label %bb33 i64 32, label %bb34 i64 33, label %bb35 i64 34, label %bb36 ]
 nocase.0:
   unreachable
 bb1:
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 8, i1 false)
   ret void
 bb2:
-  br label %bb29
-bb3:
-  br label %bb30
-bb4:
-  br label %bb31
-bb5:
-  br label %bb32
-bb6:
-  br label %bb33
-bb7:
-  br label %bb34
-bb8:
-  br label %bb35
-bb9:
-  br label %bb36
-bb10:
   br label %bb37
-bb11:
+bb3:
   br label %bb38
-bb12:
+bb4:
   br label %bb39
-bb13:
+bb5:
   br label %bb40
-bb14:
+bb6:
   br label %bb41
-bb15:
+bb7:
   br label %bb42
-bb16:
+bb8:
   br label %bb43
-bb17:
+bb9:
   br label %bb44
-bb18:
+bb10:
   br label %bb45
-bb19:
+bb11:
   br label %bb46
-bb20:
+bb12:
   br label %bb47
-bb21:
+bb13:
   br label %bb48
-bb22:
+bb14:
   br label %bb49
-bb23:
+bb15:
   br label %bb50
-bb24:
+bb16:
   br label %bb51
-bb25:
+bb17:
   br label %bb52
-bb26:
+bb18:
   br label %bb53
-bb27:
+bb19:
   br label %bb54
-bb28:
+bb20:
   br label %bb55
+bb21:
+  br label %bb56
+bb22:
+  br label %bb57
+bb23:
+  br label %bb58
+bb24:
+  br label %bb59
+bb25:
+  br label %bb60
+bb26:
+  br label %bb61
+bb27:
+  br label %bb62
+bb28:
+  br label %bb63
 bb29:
+  br label %bb64
+bb30:
+  br label %bb65
+bb31:
+  br label %bb66
+bb32:
+  br label %bb67
+bb33:
+  br label %bb68
+bb34:
+  br label %bb69
+bb35:
+  br label %bb70
+bb36:
+  br label %bb71
+bb37:
   %t3 = getelementptr i8, ptr @.bytes.18, i64 16
   call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t3)
   br label %bb1
-bb30:
+bb38:
   %t4 = getelementptr i8, ptr @.bytes.19, i64 16
   call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t4)
   br label %bb1
-bb31:
+bb39:
   %t5 = getelementptr i8, ptr @.bytes.20, i64 16
   call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t5)
   br label %bb1
-bb32:
+bb40:
   %t6 = getelementptr i8, ptr @.bytes.21, i64 16
   call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t6)
   br label %bb1
-bb33:
+bb41:
   %t7 = getelementptr i8, ptr @.bytes.22, i64 16
   call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t7)
   br label %bb1
-bb34:
+bb42:
   %t8 = getelementptr i8, ptr @.bytes.23, i64 16
   call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t8)
   br label %bb1
-bb35:
+bb43:
   %t9 = getelementptr i8, ptr @.bytes.24, i64 16
   call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t9)
   br label %bb1
-bb36:
+bb44:
   %t10 = getelementptr i8, ptr @.bytes.25, i64 16
   call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t10)
   br label %bb1
-bb37:
+bb45:
   %t11 = getelementptr i8, ptr @.bytes.26, i64 16
   call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t11)
   br label %bb1
-bb38:
+bb46:
   %t12 = getelementptr i8, ptr @.bytes.27, i64 16
   call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t12)
   br label %bb1
-bb39:
+bb47:
   %t13 = getelementptr i8, ptr @.bytes.28, i64 16
   call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t13)
   br label %bb1
-bb40:
+bb48:
   %t14 = getelementptr i8, ptr @.bytes.29, i64 16
   call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t14)
   br label %bb1
-bb41:
+bb49:
   %t15 = getelementptr i8, ptr @.bytes.30, i64 16
   call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t15)
   br label %bb1
-bb42:
+bb50:
   %t16 = getelementptr i8, ptr @.bytes.31, i64 16
   call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t16)
   br label %bb1
-bb43:
+bb51:
   %t17 = getelementptr i8, ptr @.bytes.32, i64 16
   call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t17)
   br label %bb1
-bb44:
+bb52:
   %t18 = getelementptr i8, ptr @.bytes.33, i64 16
   call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t18)
   br label %bb1
-bb45:
+bb53:
   %t19 = getelementptr i8, ptr @.bytes.34, i64 16
   call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t19)
   br label %bb1
-bb46:
+bb54:
   %t20 = getelementptr i8, ptr @.bytes.35, i64 16
   call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t20)
   br label %bb1
-bb47:
+bb55:
   %t21 = getelementptr i8, ptr @.bytes.36, i64 16
   call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t21)
   br label %bb1
-bb48:
+bb56:
   %t22 = getelementptr i8, ptr @.bytes.37, i64 16
   call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t22)
   br label %bb1
-bb49:
+bb57:
   %t23 = getelementptr i8, ptr @.bytes.38, i64 16
   call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t23)
   br label %bb1
-bb50:
+bb58:
   %t24 = getelementptr i8, ptr @.bytes.39, i64 16
   call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t24)
   br label %bb1
-bb51:
+bb59:
   %t25 = getelementptr i8, ptr @.bytes.40, i64 16
   call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t25)
   br label %bb1
-bb52:
+bb60:
   %t26 = getelementptr i8, ptr @.bytes.41, i64 16
   call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t26)
   br label %bb1
-bb53:
+bb61:
   %t27 = getelementptr i8, ptr @.bytes.42, i64 16
   call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t27)
   br label %bb1
-bb54:
+bb62:
   %t28 = getelementptr i8, ptr @.bytes.43, i64 16
   call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t28)
   br label %bb1
-bb55:
+bb63:
   %t29 = getelementptr i8, ptr @.bytes.44, i64 16
   call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t29)
+  br label %bb1
+bb64:
+  %t30 = getelementptr i8, ptr @.bytes.45, i64 16
+  call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t30)
+  br label %bb1
+bb65:
+  %t31 = getelementptr i8, ptr @.bytes.46, i64 16
+  call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t31)
+  br label %bb1
+bb66:
+  %t32 = getelementptr i8, ptr @.bytes.47, i64 16
+  call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t32)
+  br label %bb1
+bb67:
+  %t33 = getelementptr i8, ptr @.bytes.48, i64 16
+  call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t33)
+  br label %bb1
+bb68:
+  %t34 = getelementptr i8, ptr @.bytes.49, i64 16
+  call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t34)
+  br label %bb1
+bb69:
+  %t35 = getelementptr i8, ptr @.bytes.50, i64 16
+  call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t35)
+  br label %bb1
+bb70:
+  %t36 = getelementptr i8, ptr @.bytes.51, i64 16
+  call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t36)
+  br label %bb1
+bb71:
+  %t37 = getelementptr i8, ptr @.bytes.52, i64 16
+  call void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %l0, ptr %t37)
   br label %bb1
 }
 
@@ -3136,7 +3320,7 @@ bb6:
   %t30 = icmp ne i8 %t29, 0
   br i1 %t30, label %bb10, label %bb11
 bb7:
-  call void @__saw_fail(ptr @.bytes.45, i64 10, i64 1204, ptr @.bytes.46, i64 63)
+  call void @__saw_fail(ptr @.bytes.53, i64 10, i64 1204, ptr @.bytes.54, i64 63)
   unreachable
   unreachable
 bb8:
@@ -3161,7 +3345,7 @@ bb13:
   %t36 = extractvalue { i64, i1 } %t34, 1
   br i1 %t36, label %check.0, label %checked.1
 check.0:
-  call void @__saw_fail_overflow(ptr @.bytes.45, i64 10, i64 1208)
+  call void @__saw_fail_overflow(ptr @.bytes.53, i64 10, i64 1208)
   unreachable
 checked.1:
   store i64 %t35, ptr %l17
@@ -3188,7 +3372,7 @@ checked.1:
   %t51 = extractvalue { i64, i1 } %t49, 1
   br i1 %t51, label %check.2, label %checked.3
 check.2:
-  call void @__saw_fail_overflow(ptr @.bytes.45, i64 10, i64 1210)
+  call void @__saw_fail_overflow(ptr @.bytes.53, i64 10, i64 1210)
   unreachable
 checked.3:
   store i64 %t50, ptr %l23
@@ -3198,7 +3382,7 @@ checked.3:
   %t55 = extractvalue { i64, i1 } %t53, 1
   br i1 %t55, label %check.4, label %checked.5
 check.4:
-  call void @__saw_fail_overflow(ptr @.bytes.45, i64 10, i64 1210)
+  call void @__saw_fail_overflow(ptr @.bytes.53, i64 10, i64 1210)
   unreachable
 checked.5:
   store i64 %t54, ptr %l24
@@ -3779,7 +3963,7 @@ bb4:
   %t20 = extractvalue { i64, i1 } %t18, 1
   br i1 %t20, label %check.0, label %checked.1
 check.0:
-  call void @__saw_fail_overflow(ptr @.bytes.47, i64 7, i64 17)
+  call void @__saw_fail_overflow(ptr @.bytes.55, i64 7, i64 17)
   unreachable
 checked.1:
   store i64 %t19, ptr %l8
@@ -4283,7 +4467,7 @@ entry:
 bb0:
   %t0 = load i64, ptr %l1
   %t1 = load i64, ptr %l2
-  notail call void @"saw fail site 0,1,0,1,0,"(ptr @.bytes.45, i64 10, i64 44, ptr @.bytes.51, i64 0, ptr @.bytes.48, i64 36, i64 %t0, ptr @.bytes.49, i64 6, i64 %t1, ptr @.bytes.50, i64 1)
+  notail call void @"saw fail site 0,1,0,1,0,"(ptr @.bytes.53, i64 10, i64 44, ptr @.bytes.59, i64 0, ptr @.bytes.56, i64 36, i64 %t0, ptr @.bytes.57, i64 6, i64 %t1, ptr @.bytes.58, i64 1)
   unreachable
   unreachable
 }
@@ -4666,7 +4850,7 @@ bb0:
   %t3 = extractvalue { i64, i1 } %t1, 1
   br i1 %t3, label %check.0, label %checked.1
 check.0:
-  call void @__saw_fail_overflow(ptr @.bytes.52, i64 8, i64 102)
+  call void @__saw_fail_overflow(ptr @.bytes.60, i64 8, i64 102)
   unreachable
 checked.1:
   store i64 %t2, ptr %l4
@@ -4702,7 +4886,7 @@ bb4:
   %t21 = extractvalue { i64, i1 } %t19, 1
   br i1 %t21, label %check.2, label %checked.3
 check.2:
-  call void @__saw_fail_overflow(ptr @.bytes.52, i64 8, i64 104)
+  call void @__saw_fail_overflow(ptr @.bytes.60, i64 8, i64 104)
   unreachable
 checked.3:
   store i64 %t20, ptr %l8
@@ -4712,7 +4896,7 @@ checked.3:
   %t25 = extractvalue { i64, i1 } %t23, 1
   br i1 %t25, label %check.4, label %checked.5
 check.4:
-  call void @__saw_fail_overflow(ptr @.bytes.52, i64 8, i64 104)
+  call void @__saw_fail_overflow(ptr @.bytes.60, i64 8, i64 104)
   unreachable
 checked.5:
   store i64 %t24, ptr %l9
@@ -4751,7 +4935,7 @@ bb10:
   %t41 = extractvalue { i64, i1 } %t39, 1
   br i1 %t41, label %check.6, label %checked.7
 check.6:
-  call void @__saw_fail_overflow(ptr @.bytes.52, i64 8, i64 105)
+  call void @__saw_fail_overflow(ptr @.bytes.60, i64 8, i64 105)
   unreachable
 checked.7:
   store i64 %t40, ptr %l12
@@ -4778,7 +4962,7 @@ bb12:
   %t54 = extractvalue { i64, i1 } %t52, 1
   br i1 %t54, label %check.8, label %checked.9
 check.8:
-  call void @__saw_fail_overflow(ptr @.bytes.52, i64 8, i64 108)
+  call void @__saw_fail_overflow(ptr @.bytes.60, i64 8, i64 108)
   unreachable
 checked.9:
   store i64 %t53, ptr %l20
@@ -4799,7 +4983,7 @@ bb13:
   %t65 = extractvalue { i64, i1 } %t63, 1
   br i1 %t65, label %check.10, label %checked.11
 check.10:
-  call void @__saw_fail_overflow(ptr @.bytes.52, i64 8, i64 108)
+  call void @__saw_fail_overflow(ptr @.bytes.60, i64 8, i64 108)
   unreachable
 checked.11:
   store i64 %t64, ptr %l19
@@ -5028,7 +5212,7 @@ bb28:
   %t80 = extractvalue { i64, i1 } %t78, 1
   br i1 %t80, label %check.0, label %checked.1
 check.0:
-  call void @__saw_fail_overflow(ptr @.bytes.52, i64 8, i64 88)
+  call void @__saw_fail_overflow(ptr @.bytes.60, i64 8, i64 88)
   unreachable
 checked.1:
   store i64 %t79, ptr %l23
@@ -5051,7 +5235,7 @@ bb29:
   %t92 = extractvalue { i64, i1 } %t90, 1
   br i1 %t92, label %check.2, label %checked.3
 check.2:
-  call void @__saw_fail_overflow(ptr @.bytes.52, i64 8, i64 93)
+  call void @__saw_fail_overflow(ptr @.bytes.60, i64 8, i64 93)
   unreachable
 checked.3:
   store i64 %t91, ptr %l30
@@ -5072,7 +5256,7 @@ bb31:
   %t101 = extractvalue { i64, i1 } %t99, 1
   br i1 %t101, label %check.4, label %checked.5
 check.4:
-  call void @__saw_fail_overflow(ptr @.bytes.52, i64 8, i64 88)
+  call void @__saw_fail_overflow(ptr @.bytes.60, i64 8, i64 88)
   unreachable
 checked.5:
   store i64 %t100, ptr %l26
@@ -5100,7 +5284,7 @@ bb34:
   %t113 = extractvalue { i64, i1 } %t111, 1
   br i1 %t113, label %check.6, label %checked.7
 check.6:
-  call void @__saw_fail_overflow(ptr @.bytes.52, i64 8, i64 89)
+  call void @__saw_fail_overflow(ptr @.bytes.60, i64 8, i64 89)
   unreachable
 checked.7:
   store i64 %t112, ptr %l29
@@ -5217,7 +5401,7 @@ entry:
   store ptr %t7, ptr %t9
   %t10 = getelementptr i8, ptr %t8, i64 16
   store i64 %t2, ptr %t10
-  call void @__saw_fail_parts(ptr %file, i64 %file_len, i64 %line, ptr @.bytes.53, i64 13, ptr %t8, i64 1)
+  call void @__saw_fail_parts(ptr %file, i64 %file_len, i64 %line, ptr @.bytes.61, i64 13, ptr %t8, i64 1)
   unreachable
 }
 

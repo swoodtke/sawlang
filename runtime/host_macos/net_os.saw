@@ -54,7 +54,17 @@ enum SysError: UInt8 {
     case InvalidDescriptor = 22,
     case InputOutputFailed = 23,
     // A file that is not a program the system can execute (SL-898).
-    case NotExecutable = 24
+    case NotExecutable = 24,
+    // What the system does not do, and the file-system refusals (SL-1429).
+    case Unsupported = 25,
+    case IsDirectory = 26,
+    case NotDirectory = 27,
+    case DirectoryNotEmpty = 28,
+    case DifferentFileSystem = 29,
+    case ReadOnlyFileSystem = 30,
+    // The device has no room left, and a file past the size a write may reach.
+    case StorageFull = 31,
+    case FileTooLarge = 32
 }
 
 // macOS errno numbers.
@@ -86,6 +96,16 @@ static ETIMEDOUT: Int = 60
 static ECONNREFUSED: Int = 61
 static EHOSTDOWN: Int = 64
 static EHOSTUNREACH: Int = 65
+static EXDEV: Int = 18
+static EFBIG: Int = 27
+static EDQUOT: Int = 69
+static ENOTDIR: Int = 20
+static EISDIR: Int = 21
+static EROFS: Int = 30
+static ENOTSUP: Int = 45       // EOPNOTSUPP is 102 here
+static ENOSYS: Int = 78
+static ENOTEMPTY: Int = 66
+static EOPNOTSUPP: Int = 102
 
 // sockaddr_in prefix (macOS): { u8 sin_len = 16; u8 sin_family = AF_INET }.
 static SIN_LEN: Int8 = 16
@@ -185,7 +205,7 @@ func rt_last_syserror() -> Int {
         SysError.AddrInUse
     } else if e == EINVAL {
         SysError.Invalid
-    } else if e == EMFILE || e == ENFILE || e == ENOMEM || e == ENOSPC {
+    } else if e == EMFILE || e == ENFILE || e == ENOMEM {
         SysError.Exhausted
     } else if e == EHOSTUNREACH {
         SysError.HostUnreachable
@@ -203,6 +223,22 @@ func rt_last_syserror() -> Int {
         SysError.InputOutputFailed
     } else if e == ENOEXEC {
         SysError.NotExecutable
+    } else if e == ENOTSUP || e == EOPNOTSUPP || e == ENOSYS {
+        SysError.Unsupported
+    } else if e == EISDIR {
+        SysError.IsDirectory
+    } else if e == ENOTDIR {
+        SysError.NotDirectory
+    } else if e == ENOTEMPTY {
+        SysError.DirectoryNotEmpty
+    } else if e == EXDEV {
+        SysError.DifferentFileSystem
+    } else if e == EROFS {
+        SysError.ReadOnlyFileSystem
+    } else if e == ENOSPC || e == EDQUOT {
+        SysError.StorageFull
+    } else if e == EFBIG {
+        SysError.FileTooLarge
     } else {
         SysError.Other
     }

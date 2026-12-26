@@ -17,9 +17,10 @@ extern "C" {
 /// What kind of failure an operating-system operation reported.
 ///
 /// The kinds are the runtime's portable tags, plus `UnexpectedEnd`,
-/// `InvalidUtf8` and `LimitReached`, which the standard library raises itself. Several platform codes share one kind (`EACCES` and `EPERM` are
-/// both `PermissionDenied`), and `Unknown` is a failure the portable set has
-/// no word for.
+/// `InvalidUtf8` and `LimitReached`, which the standard library raises itself.
+/// Several platform codes share one kind (`EACCES` and `EPERM` are both
+/// `PermissionDenied`), and `Unknown` is a failure the portable set has no word
+/// for.
 public enum SystemErrorKind {
     /// The operation would have blocked, and the descriptor is non-blocking.
     case WouldBlock,
@@ -49,7 +50,7 @@ public enum SystemErrorKind {
     case AddressInUse,
     /// The system rejected an argument.
     case InvalidArgument,
-    /// A system resource ran out: descriptors, memory or disk space.
+    /// A system resource ran out: descriptors or memory.
     case ResourcesExhausted,
     /// A failure the portable set has no word for.
     case Unknown,
@@ -78,7 +79,25 @@ public enum SystemErrorKind {
     /// hold.
     case InvalidUtf8,
     /// The data went on past the limit the caller set for it.
-    case LimitReached
+    case LimitReached,
+    /// The system does not do this: it has no such operation, as against one it
+    /// refuses to do for this caller or this argument.
+    case Unsupported,
+    /// The name is a directory, and the operation takes none.
+    case IsDirectory,
+    /// A part of the path that must be a directory is not one.
+    case NotDirectory,
+    /// The directory still has entries.
+    case DirectoryNotEmpty,
+    /// The two names are on different file systems, as a rename cannot cross:
+    /// copy the file, then remove it.
+    case DifferentFileSystem,
+    /// The file system takes no writes.
+    case ReadOnlyFileSystem,
+    /// The device has no room left, or the caller's quota on it is used up.
+    case StorageFull,
+    /// The file would pass the largest size a write may give it.
+    case FileTooLarge
 }
 
 // The runtime's portable tags (runtime/ABI.md, "Errors"). Tag 0 is success
@@ -106,6 +125,14 @@ static TAG_NETWORK_DOWN: Int = 21
 static TAG_INVALID_DESCRIPTOR: Int = 22
 static TAG_INPUT_OUTPUT_FAILED: Int = 23
 static TAG_NOT_EXECUTABLE: Int = 24
+static TAG_UNSUPPORTED: Int = 25
+static TAG_IS_DIRECTORY: Int = 26
+static TAG_NOT_DIRECTORY: Int = 27
+static TAG_DIRECTORY_NOT_EMPTY: Int = 28
+static TAG_DIFFERENT_FILE_SYSTEM: Int = 29
+static TAG_READ_ONLY_FILE_SYSTEM: Int = 30
+static TAG_STORAGE_FULL: Int = 31
+static TAG_FILE_TOO_LARGE: Int = 32
 
 /// Returns the kind a portable tag names: `Unknown` for the catch-all tag,
 /// and for a tag a newer runtime reports that this table does not know.
@@ -156,6 +183,22 @@ public(package) func system_error_kind(tag: Int) -> SystemErrorKind {
         SystemErrorKind.InputOutputFailed
     } else if tag == TAG_NOT_EXECUTABLE {
         SystemErrorKind.NotExecutable
+    } else if tag == TAG_UNSUPPORTED {
+        SystemErrorKind.Unsupported
+    } else if tag == TAG_IS_DIRECTORY {
+        SystemErrorKind.IsDirectory
+    } else if tag == TAG_NOT_DIRECTORY {
+        SystemErrorKind.NotDirectory
+    } else if tag == TAG_DIRECTORY_NOT_EMPTY {
+        SystemErrorKind.DirectoryNotEmpty
+    } else if tag == TAG_DIFFERENT_FILE_SYSTEM {
+        SystemErrorKind.DifferentFileSystem
+    } else if tag == TAG_READ_ONLY_FILE_SYSTEM {
+        SystemErrorKind.ReadOnlyFileSystem
+    } else if tag == TAG_STORAGE_FULL {
+        SystemErrorKind.StorageFull
+    } else if tag == TAG_FILE_TOO_LARGE {
+        SystemErrorKind.FileTooLarge
     } else {
         SystemErrorKind.Unknown
     }
@@ -191,7 +234,15 @@ extension SystemErrorKind {
             case UnexpectedEnd -> "unexpected end of data",
             case NotExecutable -> "not an executable",
             case InvalidUtf8 -> "not valid UTF-8",
-            case LimitReached -> "limit reached"
+            case LimitReached -> "limit reached",
+            case Unsupported -> "not supported",
+            case IsDirectory -> "is a directory",
+            case NotDirectory -> "not a directory",
+            case DirectoryNotEmpty -> "directory not empty",
+            case DifferentFileSystem -> "different file system",
+            case ReadOnlyFileSystem -> "read-only file system",
+            case StorageFull -> "no space left",
+            case FileTooLarge -> "file too large"
         }
     }
 }

@@ -1580,7 +1580,7 @@ fn -> String {
     let _1: &std.systemerror.SystemErrorKind;  // self
 
     bb0: {
-        switch discriminant((*_1)) -> [WouldBlock: bb2, InProgress: bb3, AlreadyConnected: bb4, Interrupted: bb5, ConnectionReset: bb6, ConnectionRefused: bb7, ConnectionAborted: bb8, BrokenPipe: bb9, NotConnected: bb10, NotFound: bb11, PermissionDenied: bb12, AlreadyExists: bb13, AddressInUse: bb14, InvalidArgument: bb15, ResourcesExhausted: bb16, Unknown: bb17, HostUnreachable: bb18, NetworkUnreachable: bb19, TimedOut: bb20, HostDown: bb21, NetworkDown: bb22, InvalidDescriptor: bb23, InputOutputFailed: bb24, UnexpectedEnd: bb25, NotExecutable: bb26, InvalidUtf8: bb27, LimitReached: bb28];
+        switch discriminant((*_1)) -> [WouldBlock: bb2, InProgress: bb3, AlreadyConnected: bb4, Interrupted: bb5, ConnectionReset: bb6, ConnectionRefused: bb7, ConnectionAborted: bb8, BrokenPipe: bb9, NotConnected: bb10, NotFound: bb11, PermissionDenied: bb12, AlreadyExists: bb13, AddressInUse: bb14, InvalidArgument: bb15, ResourcesExhausted: bb16, Unknown: bb17, HostUnreachable: bb18, NetworkUnreachable: bb19, TimedOut: bb20, HostDown: bb21, NetworkDown: bb22, InvalidDescriptor: bb23, InputOutputFailed: bb24, UnexpectedEnd: bb25, NotExecutable: bb26, InvalidUtf8: bb27, LimitReached: bb28, Unsupported: bb29, IsDirectory: bb30, NotDirectory: bb31, DirectoryNotEmpty: bb32, DifferentFileSystem: bb33, ReadOnlyFileSystem: bb34, StorageFull: bb35, FileTooLarge: bb36];
     }
 
     bb1: {
@@ -1588,245 +1588,317 @@ fn -> String {
     }
 
     bb2: {
-        goto -> bb29;
-    }
-
-    bb3: {
-        goto -> bb30;
-    }
-
-    bb4: {
-        goto -> bb31;
-    }
-
-    bb5: {
-        goto -> bb32;
-    }
-
-    bb6: {
-        goto -> bb33;
-    }
-
-    bb7: {
-        goto -> bb34;
-    }
-
-    bb8: {
-        goto -> bb35;
-    }
-
-    bb9: {
-        goto -> bb36;
-    }
-
-    bb10: {
         goto -> bb37;
     }
 
-    bb11: {
+    bb3: {
         goto -> bb38;
     }
 
-    bb12: {
+    bb4: {
         goto -> bb39;
     }
 
-    bb13: {
+    bb5: {
         goto -> bb40;
     }
 
-    bb14: {
+    bb6: {
         goto -> bb41;
     }
 
-    bb15: {
+    bb7: {
         goto -> bb42;
     }
 
-    bb16: {
+    bb8: {
         goto -> bb43;
     }
 
-    bb17: {
+    bb9: {
         goto -> bb44;
     }
 
-    bb18: {
+    bb10: {
         goto -> bb45;
     }
 
-    bb19: {
+    bb11: {
         goto -> bb46;
     }
 
-    bb20: {
+    bb12: {
         goto -> bb47;
     }
 
-    bb21: {
+    bb13: {
         goto -> bb48;
     }
 
-    bb22: {
+    bb14: {
         goto -> bb49;
     }
 
-    bb23: {
+    bb15: {
         goto -> bb50;
     }
 
-    bb24: {
+    bb16: {
         goto -> bb51;
     }
 
-    bb25: {
+    bb17: {
         goto -> bb52;
     }
 
-    bb26: {
+    bb18: {
         goto -> bb53;
     }
 
-    bb27: {
+    bb19: {
         goto -> bb54;
     }
 
-    bb28: {
+    bb20: {
         goto -> bb55;
     }
 
+    bb21: {
+        goto -> bb56;
+    }
+
+    bb22: {
+        goto -> bb57;
+    }
+
+    bb23: {
+        goto -> bb58;
+    }
+
+    bb24: {
+        goto -> bb59;
+    }
+
+    bb25: {
+        goto -> bb60;
+    }
+
+    bb26: {
+        goto -> bb61;
+    }
+
+    bb27: {
+        goto -> bb62;
+    }
+
+    bb28: {
+        goto -> bb63;
+    }
+
     bb29: {
+        goto -> bb64;
+    }
+
+    bb30: {
+        goto -> bb65;
+    }
+
+    bb31: {
+        goto -> bb66;
+    }
+
+    bb32: {
+        goto -> bb67;
+    }
+
+    bb33: {
+        goto -> bb68;
+    }
+
+    bb34: {
+        goto -> bb69;
+    }
+
+    bb35: {
+        goto -> bb70;
+    }
+
+    bb36: {
+        goto -> bb71;
+    }
+
+    bb37: {
         _0 = const "would block": String;
         goto -> bb1;
     }
 
-    bb30: {
+    bb38: {
         _0 = const "in progress": String;
         goto -> bb1;
     }
 
-    bb31: {
+    bb39: {
         _0 = const "already connected": String;
         goto -> bb1;
     }
 
-    bb32: {
+    bb40: {
         _0 = const "interrupted": String;
         goto -> bb1;
     }
 
-    bb33: {
+    bb41: {
         _0 = const "connection reset": String;
         goto -> bb1;
     }
 
-    bb34: {
+    bb42: {
         _0 = const "connection refused": String;
         goto -> bb1;
     }
 
-    bb35: {
+    bb43: {
         _0 = const "connection aborted": String;
         goto -> bb1;
     }
 
-    bb36: {
+    bb44: {
         _0 = const "broken pipe": String;
         goto -> bb1;
     }
 
-    bb37: {
+    bb45: {
         _0 = const "not connected": String;
         goto -> bb1;
     }
 
-    bb38: {
+    bb46: {
         _0 = const "not found": String;
         goto -> bb1;
     }
 
-    bb39: {
+    bb47: {
         _0 = const "permission denied": String;
         goto -> bb1;
     }
 
-    bb40: {
+    bb48: {
         _0 = const "already exists": String;
         goto -> bb1;
     }
 
-    bb41: {
+    bb49: {
         _0 = const "address in use": String;
         goto -> bb1;
     }
 
-    bb42: {
+    bb50: {
         _0 = const "invalid argument": String;
         goto -> bb1;
     }
 
-    bb43: {
+    bb51: {
         _0 = const "resources exhausted": String;
         goto -> bb1;
     }
 
-    bb44: {
+    bb52: {
         _0 = const "other error": String;
         goto -> bb1;
     }
 
-    bb45: {
+    bb53: {
         _0 = const "host unreachable": String;
         goto -> bb1;
     }
 
-    bb46: {
+    bb54: {
         _0 = const "network unreachable": String;
         goto -> bb1;
     }
 
-    bb47: {
+    bb55: {
         _0 = const "timed out": String;
         goto -> bb1;
     }
 
-    bb48: {
+    bb56: {
         _0 = const "host is down": String;
         goto -> bb1;
     }
 
-    bb49: {
+    bb57: {
         _0 = const "network is down": String;
         goto -> bb1;
     }
 
-    bb50: {
+    bb58: {
         _0 = const "invalid descriptor": String;
         goto -> bb1;
     }
 
-    bb51: {
+    bb59: {
         _0 = const "input/output failed": String;
         goto -> bb1;
     }
 
-    bb52: {
+    bb60: {
         _0 = const "unexpected end of data": String;
         goto -> bb1;
     }
 
-    bb53: {
+    bb61: {
         _0 = const "not an executable": String;
         goto -> bb1;
     }
 
-    bb54: {
+    bb62: {
         _0 = const "not valid UTF-8": String;
         goto -> bb1;
     }
 
-    bb55: {
+    bb63: {
         _0 = const "limit reached": String;
+        goto -> bb1;
+    }
+
+    bb64: {
+        _0 = const "not supported": String;
+        goto -> bb1;
+    }
+
+    bb65: {
+        _0 = const "is a directory": String;
+        goto -> bb1;
+    }
+
+    bb66: {
+        _0 = const "not a directory": String;
+        goto -> bb1;
+    }
+
+    bb67: {
+        _0 = const "directory not empty": String;
+        goto -> bb1;
+    }
+
+    bb68: {
+        _0 = const "different file system": String;
+        goto -> bb1;
+    }
+
+    bb69: {
+        _0 = const "read-only file system": String;
+        goto -> bb1;
+    }
+
+    bb70: {
+        _0 = const "no space left": String;
+        goto -> bb1;
+    }
+
+    bb71: {
+        _0 = const "file too large": String;
         goto -> bb1;
     }
 }
@@ -3255,7 +3327,23 @@ fn -> std.systemerror.SystemErrorKind {
     let _45: std.systemerror.SystemErrorKind;
     let _46: Bool;
     let _47: std.systemerror.SystemErrorKind;
-    let _48: std.systemerror.SystemErrorKind;
+    let _48: Bool;
+    let _49: std.systemerror.SystemErrorKind;
+    let _50: Bool;
+    let _51: std.systemerror.SystemErrorKind;
+    let _52: Bool;
+    let _53: std.systemerror.SystemErrorKind;
+    let _54: Bool;
+    let _55: std.systemerror.SystemErrorKind;
+    let _56: Bool;
+    let _57: std.systemerror.SystemErrorKind;
+    let _58: Bool;
+    let _59: std.systemerror.SystemErrorKind;
+    let _60: Bool;
+    let _61: std.systemerror.SystemErrorKind;
+    let _62: Bool;
+    let _63: std.systemerror.SystemErrorKind;
+    let _64: std.systemerror.SystemErrorKind;
 
     bb0: {
         _2 = Eq(copy _1, copy static std.systemerror.TAG_WOULD_BLOCK);
@@ -3515,8 +3603,96 @@ fn -> std.systemerror.SystemErrorKind {
     }
 
     bb47: {
-        _48 = std.systemerror.SystemErrorKind::Unknown;
-        _0 = move _48;
+        _48 = Eq(copy _1, copy static std.systemerror.TAG_UNSUPPORTED);
+        switch move _48 -> [true: bb48, false: bb49];
+    }
+
+    bb48: {
+        _49 = std.systemerror.SystemErrorKind::Unsupported;
+        _0 = move _49;
+        goto -> bb1;
+    }
+
+    bb49: {
+        _50 = Eq(copy _1, copy static std.systemerror.TAG_IS_DIRECTORY);
+        switch move _50 -> [true: bb50, false: bb51];
+    }
+
+    bb50: {
+        _51 = std.systemerror.SystemErrorKind::IsDirectory;
+        _0 = move _51;
+        goto -> bb1;
+    }
+
+    bb51: {
+        _52 = Eq(copy _1, copy static std.systemerror.TAG_NOT_DIRECTORY);
+        switch move _52 -> [true: bb52, false: bb53];
+    }
+
+    bb52: {
+        _53 = std.systemerror.SystemErrorKind::NotDirectory;
+        _0 = move _53;
+        goto -> bb1;
+    }
+
+    bb53: {
+        _54 = Eq(copy _1, copy static std.systemerror.TAG_DIRECTORY_NOT_EMPTY);
+        switch move _54 -> [true: bb54, false: bb55];
+    }
+
+    bb54: {
+        _55 = std.systemerror.SystemErrorKind::DirectoryNotEmpty;
+        _0 = move _55;
+        goto -> bb1;
+    }
+
+    bb55: {
+        _56 = Eq(copy _1, copy static std.systemerror.TAG_DIFFERENT_FILE_SYSTEM);
+        switch move _56 -> [true: bb56, false: bb57];
+    }
+
+    bb56: {
+        _57 = std.systemerror.SystemErrorKind::DifferentFileSystem;
+        _0 = move _57;
+        goto -> bb1;
+    }
+
+    bb57: {
+        _58 = Eq(copy _1, copy static std.systemerror.TAG_READ_ONLY_FILE_SYSTEM);
+        switch move _58 -> [true: bb58, false: bb59];
+    }
+
+    bb58: {
+        _59 = std.systemerror.SystemErrorKind::ReadOnlyFileSystem;
+        _0 = move _59;
+        goto -> bb1;
+    }
+
+    bb59: {
+        _60 = Eq(copy _1, copy static std.systemerror.TAG_STORAGE_FULL);
+        switch move _60 -> [true: bb60, false: bb61];
+    }
+
+    bb60: {
+        _61 = std.systemerror.SystemErrorKind::StorageFull;
+        _0 = move _61;
+        goto -> bb1;
+    }
+
+    bb61: {
+        _62 = Eq(copy _1, copy static std.systemerror.TAG_FILE_TOO_LARGE);
+        switch move _62 -> [true: bb62, false: bb63];
+    }
+
+    bb62: {
+        _63 = std.systemerror.SystemErrorKind::FileTooLarge;
+        _0 = move _63;
+        goto -> bb1;
+    }
+
+    bb63: {
+        _64 = std.systemerror.SystemErrorKind::Unknown;
+        _0 = move _64;
         goto -> bb1;
     }
 }

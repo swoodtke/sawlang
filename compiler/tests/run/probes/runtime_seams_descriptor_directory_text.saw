@@ -1,0 +1,141 @@
+// probe: stated
+// about: `__saw_rt_descriptor_close` reports a descriptor that is not open and a second close, `__saw_rt_fs_readdir` tells the end of a directory from a failure, `__saw_rt_fs_closedir` reports a refusal, and `__saw_rt_release_text` takes a seam's text back and accepts NULL (SL-1429)
+// speeds: -O0 -O2
+// c helper: runtime_seams_descriptor_directory_text.c
+// leaks: none
+// prints: closing a number that is not open: -22
+// prints: closing a number no descriptor has: -14
+// prints: closing an open one, then again: 0 -22
+// prints: the walk: a true, b true, dots 2
+// prints: the end: status 0
+// prints: a failing read: status 23
+// prints: closing the stream: 0
+// prints: closing a stream whose descriptor is gone: -22
+// prints: the text of getcwd is given back: true
+// prints: NULL is nothing: true
+// The seams are declared by the program as the runtime's own tests declare
+// them, and run over the hosted bodies. The directory is the program's own,
+// named by its pid under /tmp. The C helper defines `readdir` for the
+// program's link, which the runtime's `__saw_rt_fs_readdir` calls, so a read
+// can fail with `EIO` on demand.
+extern "C" {
+    func __saw_rt_descriptor_close(fd: Int) -> Int
+    func __saw_rt_fs_open(path: UnsafePointer<Int8>, mode: Int, perm: Int) -> Int
+    func __saw_rt_fs_mkdir(path: UnsafePointer<Int8>, mode: Int) -> Int
+    func __saw_rt_fs_rmdir(path: UnsafePointer<Int8>) -> Int
+    func __saw_rt_fs_unlink(path: UnsafePointer<Int8>) -> Int
+    func __saw_rt_fs_opendir(path: UnsafePointer<Int8>, status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>?
+    func __saw_rt_fs_readdir(dir: UnsafePointer<Int8>, status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>?
+    func __saw_rt_fs_closedir(dir: UnsafePointer<Int8>) -> Int
+    func __saw_rt_fs_dirent_name(entry: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    func __saw_rt_fs_getcwd(status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>?
+    func __saw_rt_release_text(text: UnsafePointer<Int8>)
+    func close(fd: Int32) -> Int32
+    func strdup(text: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    func free(block: UnsafePointer<Int8>)
+    func getpid() safe -> Int32
+    func probe_fail_readdir(on: Int)
+    func probe_directory_descriptor(stream: UnsafePointer<Int8>) -> Int
+}
+
+static NOT_OPEN: Int = 9999
+static WRITE_CREATING: Int = 1
+static FILE_MODE: Int = 420
+static DIRECTORY_MODE: Int = 493
+static DOT: Int8 = 46
+static LETTER_A: Int8 = 97
+static LETTER_B: Int8 = 98
+
+// `text` as a C string the caller frees.
+func c_text(text: String) unsafe -> UnsafePointer<Int8> {
+    strdup(text.c_string()!)
+}
+
+// A file named `name` in `dir`, made and closed.
+func make_file(dir: String, name: String) unsafe {
+    let path = c_text("{dir}/{name}")
+    let fd = __saw_rt_fs_open(path, WRITE_CREATING, FILE_MODE)
+    if fd < 0 {
+        panic("the file was not made: {}", fd)
+    }
+    let _ = __saw_rt_descriptor_close(fd)
+    free(path)
+}
+
+func remove_file(dir: String, name: String) unsafe {
+    let path = c_text("{dir}/{name}")
+    let _ = __saw_rt_fs_unlink(path)
+    free(path)
+}
+
+func main() unsafe {
+    print("closing a number that is not open: {__saw_rt_descriptor_close(NOT_OPEN)}")
+    print("closing a number no descriptor has: {__saw_rt_descriptor_close(-1)}")
+
+    let pid = getpid()
+    let dir = "/tmp/saw_runtime_seams_{pid}"
+    let dir_path = c_text(dir)
+    let made = __saw_rt_fs_mkdir(dir_path, DIRECTORY_MODE)
+    if made != 0 {
+        panic("the directory was not made: {}", made)
+    }
+    let file_path = c_text("{dir}/a")
+    let fd = __saw_rt_fs_open(file_path, WRITE_CREATING, FILE_MODE)
+    free(file_path)
+    let first = __saw_rt_descriptor_close(fd)
+    let second = __saw_rt_descriptor_close(fd)
+    print("closing an open one, then again: {first} {second}")
+
+    make_file(dir, "b")
+    var status = 0
+    guard let stream = __saw_rt_fs_opendir(dir_path, (&var status) as UnsafePointer<Int>) else {
+        panic("opendir answered {}", status)
+    }
+    var saw_a = false
+    var saw_b = false
+    var dots = 0
+    var more = true
+    while more {
+        if let entry = __saw_rt_fs_readdir(stream, (&var status) as UnsafePointer<Int>) {
+            let name = __saw_rt_fs_dirent_name(entry)
+            if name[0] == DOT {
+                dots = dots + 1
+            } else if name[0] == LETTER_A && name[1] == 0 {
+                saw_a = true
+            } else if name[0] == LETTER_B && name[1] == 0 {
+                saw_b = true
+            }
+        } else {
+            more = false
+        }
+    }
+    print("the walk: a {saw_a}, b {saw_b}, dots {dots}")
+    print("the end: status {status}")
+
+    probe_fail_readdir(1)
+    status = 0
+    let refused = __saw_rt_fs_readdir(stream, (&var status) as UnsafePointer<Int>)
+    probe_fail_readdir(0)
+    if let _ = refused {
+        panic("a failing read answered an entry")
+    }
+    print("a failing read: status {status}")
+    print("closing the stream: {__saw_rt_fs_closedir(stream)}")
+
+    guard let orphan = __saw_rt_fs_opendir(dir_path, (&var status) as UnsafePointer<Int>) else {
+        panic("opendir answered {}", status)
+    }
+    let _ = close(probe_directory_descriptor(orphan) as Int32)
+    print("closing a stream whose descriptor is gone: {__saw_rt_fs_closedir(orphan)}")
+
+    remove_file(dir, "a")
+    remove_file(dir, "b")
+    let _ = __saw_rt_fs_rmdir(dir_path)
+    free(dir_path)
+
+    let cwd = __saw_rt_fs_getcwd((&var status) as UnsafePointer<Int>)
+    print("the text of getcwd is given back: {cwd != None}")
+    __saw_rt_release_text(cwd!)
+    __saw_rt_release_text(0 as UnsafePointer<Int8>)
+    print("NULL is nothing: true")
+}

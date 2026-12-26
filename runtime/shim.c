@@ -1182,6 +1182,26 @@ long __saw_rt_fs_metadata(const char *path, long follow, int64_t *out) {
     return 0;
 }
 
+/* ---- The next entry of a directory --------------------------------------
+ * `readdir` answers NULL for the end and for a failure alike and tells them
+ * apart only by an errno it leaves alone at the end, so errno is cleared
+ * first, and errno's spelling differs by host. `status_out` gets `0` for an
+ * entry or the end and the positive tag for a failure. The entry is the
+ * libc's own and belongs to the stream: valid until the next call on it or
+ * its `closedir`, read only by `__saw_rt_fs_dirent_name` (DF-113a). */
+#include <dirent.h>
+
+void *__saw_rt_fs_readdir(void *dir, long *status_out) {
+    errno = 0;
+    struct dirent *entry = readdir((DIR *)dir);
+    if (entry == NULL && errno != 0) {
+        status_out[0] = __saw_rt_last_syserror();
+        return NULL;
+    }
+    status_out[0] = 0;
+    return entry;
+}
+
 /* ---- Named FIFOs -------------------------------------------------------
  * Whether `fd` is a FIFO that has a name in a file system, as against a pipe,
  * where the host's poll and kqueue report its bytes and its room but not that
@@ -1494,11 +1514,16 @@ static void __saw_sig_discard(int s) {
     }
 }
 
+/* The portable tags the signal seams answer (rt/ABI.md, "Errors"). */
+#define SAW_TAG_WOULD_BLOCK 1L
+#define SAW_TAG_EXISTS 12L
+#define SAW_TAG_INVALID 14L
+
 /* A portable signal tag to this host's number (SIGUSR1 is 30 on macOS, 10 on
  * Linux). Tags match rt/ABI.md and the `Signal` enum in std/signal.saw,
  * which leaves out the last two: no process can watch SIGKILL, and SIGBUS is
  * asked about only to name it. */
-long __saw_signal_number(long tag) {
+long __saw_rt_signal_number(long tag) {
     switch (tag) {
         case 1: return SIGTERM;
         case 2: return SIGINT;
@@ -1515,12 +1540,13 @@ long __saw_signal_number(long tag) {
     }
 }
 
-/* Begin watching `signo` and return the pipe's read end for the reactor.
- * Errors: -1 signal out of range, -2 already watched (one owner per
- * process-global disposition), -3 pipe or handler setup failed. */
-long __saw_signal_watch(long signo) {
+/* Begin watching `signo` and return the pipe's read end for the reactor, or
+ * the negated tag: Invalid for a number out of range, Exists for a signal
+ * already watched (one owner per process-global disposition), and the
+ * classified cause when the pipe or the handler could not be made. */
+long __saw_rt_signal_watch(long signo) {
     int s = (int)signo;
-    if (s <= 0 || s >= NSIG) return -1;
+    if (s <= 0 || s >= NSIG) return -SAW_TAG_INVALID;
 
     pthread_mutex_lock(&__saw_sig_m);       /* RULE 1 */
 
@@ -1536,7 +1562,7 @@ long __saw_signal_watch(long signo) {
     saw_sig_word cur = __saw_sig_state[s];
     if (cur & SAW_SIG_WATCHED) {
         pthread_mutex_unlock(&__saw_sig_m);
-        return -2;
+        return -SAW_TAG_EXISTS;
     }
 
     if (__saw_sig_wr[s] < 0) {
@@ -1544,15 +1570,18 @@ long __saw_signal_watch(long signo) {
          * non-blocking, so the handler never blocks a signalled thread and a
          * drain that loses a race gets EAGAIN instead of hanging. */
         int fds[2];
-        if (__saw_pipe_cloexec(fds) != 0) {
+        long made = __saw_pipe_cloexec(fds);
+        if (made != 0) {
             pthread_mutex_unlock(&__saw_sig_m);
-            return -3;
+            return made;
         }
         if (fcntl(fds[0], F_SETFL, fcntl(fds[0], F_GETFL, 0) | O_NONBLOCK) < 0 ||
             fcntl(fds[1], F_SETFL, fcntl(fds[1], F_GETFL, 0) | O_NONBLOCK) < 0) {
+            /* Classified before the closes, which may replace errno. */
+            long refused = -__saw_rt_last_syserror();
             close(fds[0]); close(fds[1]);
             pthread_mutex_unlock(&__saw_sig_m);
-            return -3;
+            return refused;
         }
         __saw_sig_rd[s] = fds[0];
         __saw_sig_wr[s] = fds[1];       /* published once, valid forever */
@@ -1577,12 +1606,13 @@ long __saw_signal_watch(long signo) {
      * start returning EINTR. */
     sa.sa_flags = SA_RESTART;
     if (sigaction(s, &sa, &__saw_sig_old[s]) != 0) {
+        long refused = -__saw_rt_last_syserror();
         /* Clear the flag but keep the generation: once published it is spent.
          * The pipe stays for a later watch. */
         __atomic_store_n(&__saw_sig_state[s], SAW_SIG_WORD(gen, 0),
                          __ATOMIC_RELEASE);
         pthread_mutex_unlock(&__saw_sig_m);
-        return -3;
+        return refused;
     }
 
     int rd = __saw_sig_rd[s];
@@ -1592,7 +1622,7 @@ long __saw_signal_watch(long signo) {
 
 /* Stop watching `signo`: restore the previous disposition and empty the pipe.
  * Idempotent. Closes nothing (RULE 2). */
-void __saw_signal_unwatch(long signo) {
+void __saw_rt_signal_unwatch(long signo) {
     int s = (int)signo;
     if (s <= 0 || s >= NSIG) return;
 
@@ -1611,23 +1641,24 @@ void __saw_signal_unwatch(long signo) {
     pthread_mutex_unlock(&__saw_sig_m);
 }
 
-/* Send `signo` to this process. Returns 0 or -1. */
-long __saw_signal_raise(long signo) {
-    return raise((int)signo) == 0 ? 0 : -1;
+/* Send `signo` to this process: 0, or the negated tag of the refusal. */
+long __saw_rt_signal_raise(long signo) {
+    return raise((int)signo) == 0 ? 0 : -__saw_rt_last_syserror();
 }
 
 /* Drain signal `signo`'s pipe, counting only records tagged with the current
- * generation (RULE 3). Returns that count (> 0 means a delivery), or -1 if
- * nothing current was pending, so the caller re-parks. The count is not a
- * delivery count; callers use only "> 0".
+ * generation (RULE 3). Returns that count (> 0 means a delivery), or
+ * -WouldBlock if nothing current was pending, so the caller re-parks, or
+ * -Invalid for a number out of range. The count is not a delivery count;
+ * callers use only "> 0".
  *
  * In C rather than Saw because a Saw `extern "C" func read` is program-global
  * and would collide with programs that declare `read` themselves. */
-long __saw_signal_drain(long signo) {
+long __saw_rt_signal_drain(long signo) {
     int s = (int)signo;
-    if (s <= 0 || s >= NSIG) return -1;
+    if (s <= 0 || s >= NSIG) return -SAW_TAG_INVALID;
     int fd = __saw_sig_rd[s];
-    if (fd < 0) return -1;
+    if (fd < 0) return -SAW_TAG_WOULD_BLOCK;
     saw_sig_word want = SAW_SIG_GEN(
         __atomic_load_n(&__saw_sig_state[s], __ATOMIC_ACQUIRE));
     long matched = 0;
@@ -1642,7 +1673,36 @@ long __saw_signal_drain(long signo) {
         }
         if ((size_t)n < sizeof(buf)) break;   /* drained what was there */
     }
-    return matched > 0 ? matched : -1;
+    return matched > 0 ? matched : -SAW_TAG_WOULD_BLOCK;
+}
+
+/* The helpers std.signal and runtime/common/proc.saw call by their old names,
+ * over the seams, with the old answers: a watch's refusals are -1 (bad
+ * signal), -2 (already watched) and -3 (anything else), and a raise's and a
+ * drain's are -1. The next change moves their callers to the seams. */
+long __saw_signal_number(long tag) {
+    return __saw_rt_signal_number(tag);
+}
+
+long __saw_signal_watch(long signo) {
+    long answer = __saw_rt_signal_watch(signo);
+    if (answer >= 0) return answer;
+    if (answer == -SAW_TAG_INVALID) return -1;
+    if (answer == -SAW_TAG_EXISTS) return -2;
+    return -3;
+}
+
+void __saw_signal_unwatch(long signo) {
+    __saw_rt_signal_unwatch(signo);
+}
+
+long __saw_signal_raise(long signo) {
+    return __saw_rt_signal_raise(signo) == 0 ? 0 : -1;
+}
+
+long __saw_signal_drain(long signo) {
+    long answer = __saw_rt_signal_drain(signo);
+    return answer > 0 ? answer : -1;
 }
 
 /* ---- DF-113b: the blocking-extern offload thread ------------------------

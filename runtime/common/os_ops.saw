@@ -25,6 +25,8 @@ extern "C" {
     func open(path: UnsafePointer<Int8>, flags: Int32, ...) -> Int32
     func lseek(fd: Int32, offset: Int64, whence: Int32) -> Int64
     func opendir(name: UnsafePointer<Int8>) -> UnsafePointer<Int8>?
+    func closedir(dirp: UnsafePointer<Int8>) -> Int32
+    func free(ptr: UnsafePointer<Int8>)
     func unlink(path: UnsafePointer<Int8>) -> Int32
     func rename(oldpath: UnsafePointer<Int8>, newpath: UnsafePointer<Int8>) -> Int32
     func mkdir(path: UnsafePointer<Int8>, mode: Int) -> Int32
@@ -112,7 +114,17 @@ enum SysError: UInt8 {
     case InvalidDescriptor = 22,
     case InputOutputFailed = 23,
     // A file that is not a program the system can execute (SL-898).
-    case NotExecutable = 24
+    case NotExecutable = 24,
+    // What the system does not do, and the file-system refusals (SL-1429).
+    case Unsupported = 25,
+    case IsDirectory = 26,
+    case NotDirectory = 27,
+    case DirectoryNotEmpty = 28,
+    case DifferentFileSystem = 29,
+    case ReadOnlyFileSystem = 30,
+    // The device has no room left, and a file past the size a write may reach.
+    case StorageFull = 31,
+    case FileTooLarge = 32
 }
 
 static AF_INET: Int32 = 2
@@ -590,6 +602,39 @@ func rt_fs_opendir(path: UnsafePointer<Int8>, status_out: UnsafePointer<Int>) un
     }
     status_out[0] = __saw_rt_last_syserror()
     return 0 as UnsafePointer<Int8>
+}
+
+// The stream is gone whatever closedir answers, so a failure is reported and
+// never retried. The entries `__saw_rt_fs_readdir` handed out go with it.
+@export("__saw_rt_fs_closedir")
+func rt_fs_closedir(dir: UnsafePointer<Int8>) unsafe -> Int {
+    if closedir(dir) == (0 as Int32) {
+        0
+    } else {
+        0 - __saw_rt_last_syserror()
+    }
+}
+
+// The descriptor is released even when close(2) answers an error, `EINTR`
+// included, so the caller never closes a number twice: a second close could
+// take another thread's descriptor. A number no descriptor can have is
+// refused as `Invalid` without reaching close(2), which would narrow it.
+@export("__saw_rt_descriptor_close")
+func rt_descriptor_close(fd: Int) unsafe -> Int {
+    if not descriptor_in_range(fd) {
+        return invalid_argument()
+    }
+    if close(fd as Int32) == (0 as Int32) {
+        0
+    } else {
+        0 - __saw_rt_last_syserror()
+    }
+}
+
+// Frees text a seam handed out as the caller's to free; NULL is nothing.
+@export("__saw_rt_release_text")
+func rt_release_text(text: UnsafePointer<Int8>) unsafe {
+    free(text)
 }
 
 @export("__saw_rt_fs_unlink")

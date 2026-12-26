@@ -14,7 +14,7 @@
 // prints: neither: false
 // prints: no such program: -266
 // prints: a directory that is not there: -522
-// prints: a file as the directory: -528
+// prints: a file as the directory: -539
 // prints: a directory as the program: -267
 // prints: a descriptor that is not open: -22
 // prints: a closed one whose number the directory would take: -22

@@ -10,7 +10,7 @@
 // prints: the last call wins: "outer"
 // prints: a file it redirects to is this process's: "inner"
 // prints: not there: chdir "nowhere" failed (not found), about "nowhere"
-// prints: a file: chdir "tool" failed (other error, errno 20), Unknown true
+// prints: a file: chdir "tool" failed (not a directory), NotDirectory true
 // prints: not to be entered: chdir "locked" failed (permission denied)
 // prints: a NUL byte: chdir "a\0b" failed (invalid argument)
 // prints: no path at all: chdir "" failed (not found)
@@ -98,8 +98,8 @@ func all(outer: Path) -> String {
     // Each of these would make `ran` if its program were started.
     let mark = outer.join("ran").as_string()
     try! said.append("not there: {refused(mark, "nowhere")}, about \"{subject_of("nowhere")}\"\n")
-    let is_unknown = match kind_of("tool") { case Unknown -> true, case _ -> false }
-    try! said.append("a file: {refused(mark, "tool")}, Unknown {is_unknown}\n")
+    let is_not_directory = match kind_of("tool") { case NotDirectory -> true, case _ -> false }
+    try! said.append("a file: {refused(mark, "tool")}, NotDirectory {is_not_directory}\n")
     try! said.append("not to be entered: {refused(mark, "locked")}\n")
     try! said.append("a NUL byte: {refused(mark, "a\0b")}\n")
     try! said.append("no path at all: {refused(mark, "")}\n")

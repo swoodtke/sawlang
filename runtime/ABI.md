@@ -48,6 +48,11 @@ provider must follow it):
 - SL-313: `__saw_rt_main_start` is new, and the hosted C entry of every program
   calls it, so every hosted runtime provider with a `main` defines it. A
   freestanding object never calls it.
+- SL-1429: nine seams are new, the five signal helpers as
+  `__saw_rt_signal_*`, `__saw_rt_descriptor_close`, `__saw_rt_fs_readdir`,
+  `__saw_rt_fs_closedir` and `__saw_rt_release_text`, and the tag table gains
+  tags 25 to 32. `ENOSPC` is tag 31 and no longer `Exhausted`. std calls the seams from the next change on, so a runtime that
+  lacks them still links until then.
 
 Two symbol tiers exist (design 113); only the first is this ABI:
 
@@ -331,7 +336,7 @@ error vocabulary.
 | 12  | Exists              | EEXIST                                     |
 | 13  | AddrInUse           | EADDRINUSE                                 |
 | 14  | Invalid             | EINVAL                                     |
-| 15  | Exhausted           | EMFILE / ENFILE / ENOMEM / ENOSPC          |
+| 15  | Exhausted           | EMFILE / ENFILE / ENOMEM                   |
 | 16  | Other               | any other errno                            |
 | 17  | HostUnreachable     | EHOSTUNREACH                               |
 | 18  | NetUnreachable      | ENETUNREACH                                |
@@ -341,6 +346,26 @@ error vocabulary.
 | 22  | InvalidDescriptor   | EBADF                                      |
 | 23  | InputOutputFailed   | EIO                                        |
 | 24  | NotExecutable       | ENOEXEC                                    |
+| 25  | Unsupported         | ENOTSUP / EOPNOTSUPP / ENOSYS              |
+| 26  | IsDirectory         | EISDIR                                     |
+| 27  | NotDirectory        | ENOTDIR                                    |
+| 28  | DirectoryNotEmpty   | ENOTEMPTY                                  |
+| 29  | DifferentFileSystem | EXDEV                                      |
+| 30  | ReadOnlyFileSystem  | EROFS                                      |
+| 31  | StorageFull         | ENOSPC / EDQUOT                            |
+| 32  | FileTooLarge        | EFBIG                                      |
+
+`Unsupported` (25) is the answer of a system that does not do what was asked:
+a lock, a session or a socket pair it has no notion of, as against one it
+refuses to do for this caller (`PermissionDenied`) or for this argument
+(`Invalid`). 26-30 are the file-system refusals a caller acts on: the name is
+a directory, a path component is not one, a directory has entries left, a
+rename crosses file systems and a copy is owed, and the file system takes no
+writes. `StorageFull` (31) is a device with no room left or a quota used up,
+which `Exhausted` named, with `ENOSPC`, before; `FileTooLarge` (32) is a write
+past the size a file may reach. A seam that meets one of these errnos on its own call reports the tag
+where it reported `Other`; `EPERM`, which macOS answers for `unlink` of a
+directory, stays `PermissionDenied`.
 
 `InProgress` (2) exists so a nonblocking connect can be reported as still
 connecting (`__saw_rt_tcp_connect_start`'s `EINPROGRESS`, and
@@ -381,7 +406,8 @@ into `IoError` (`IoError.of(syscall:tag:)`), whose text names the kind
 
 **Adding tags.** Tags 17-21 are the failures that can only happen off loopback
 (DF-215a); 22-23 name a bad descriptor and a failed device (SL-785); 24 names a
-file that is not a program the system can execute (SL-898). Widening this table is additive, not an ABI change: no existing tag
+file that is not a program the system can execute (SL-898); 25-32 name what
+the system does not do and the file-system refusals above (SL-1429). Widening this table is additive, not an ABI change: no existing tag
 is renumbered (`Other` keeps 16, which is why 17-21 sit after it rather than
 beside their neighbours), and no seam signature moves, so the arity/width
 check and `make abidoc`'s symbol-set check are unaffected. A
@@ -459,11 +485,11 @@ Set `O_NONBLOCK` on `fd`. **OS-divergent** flag value; C shim (DF-113c: variadic
 `F_GETFL` read and the `F_SETFL` write failed.
 
 What the flag reaches is the system's to say. On macOS and Linux it belongs to
-the open file, so every process that has the file sees it. A runtime may keep it
-to this process's own reads and writes, and std relies on neither.
+the open file, so every process that has the file sees it. A runtime may change
+only this process's view of the descriptor's reads, and std relies on neither.
 
-A read or a write on a stream may answer `-WouldBlock` though its descriptor was
-ready, as when another process took the bytes first. The task parks again, so a
+A stream's read may answer `-WouldBlock` though the stream was reported ready,
+as when another process took the bytes first. The task parks again, so a
 runtime need not promise that readiness holds until the call.
 
 > **Amended in sawc 0.15.0 (SL-765 T3a, SL-768):** it returned `-1` with no
@@ -515,12 +541,15 @@ number is classified through `__saw_classify_code`. It sits outside the option
 tag table above, which holds options `__saw_rt_socket_set_option` can set, so
 that seam's contract is unchanged. `__saw_rt_tcp_connect_check` is its caller.
 
-### Runtime-internal signal helpers (design 272)
-Also `shim.c`, also outside the frozen set, for the same reason: signal numbers
-are per-host macros (`SIGUSR1` is 30 on macOS and 10 on Linux).
+### The signal seams (design 272, SL-1429)
+A signal's number is a per-host macro (`SIGUSR1` is 30 on macOS and 10 on
+Linux), and a watch is a handler, a pipe and a generation word, so the five
+operations are seams a runtime defines. A hosted runtime's bodies are in
+`shim.c`.
 
-`__saw_signal_number(tag) -> word` maps a portable tag to this host's number,
-`-1` for a signal this host lacks. The tag space:
+### `__saw_rt_signal_number(tag: word) -> word`
+Maps a portable tag to this host's number, `-1` for a signal this host lacks
+(not a tag: a number is never negative). The tag space:
 
 | Tag | Signal          | C name     |
 |-----|-----------------|------------|
@@ -534,13 +563,34 @@ are per-host macros (`SIGUSR1` is 30 on macOS and 10 on Linux).
 | 8   | (none)          | `SIGKILL`, for `__saw_rt_proc_signal`: no process can watch it |
 | 9   | (none)          | `SIGBUS`, for the name of the signal that ended a child |
 
-`__saw_signal_watch(signo) -> word` installs a handler and returns the watch
-pipe's read end, or `-1` (bad signal) / `-2` (already watched) / `-3` (the pipe
-or the handler could not be installed). `__saw_signal_unwatch(signo)` restores
-the disposition and drains. `__saw_signal_raise(signo) -> word` sends the signal
-to this process. `__saw_signal_drain(signo) -> word` takes the deliveries
-belonging to the current watch off that signal's pipe: a positive count, or
-`-1` for nothing pending.
+### `__saw_rt_signal_watch(signo: word) -> word  (fd/-tag)`
+Installs a handler for `signo` and returns the read end of the watch's pipe, a
+descriptor the reactor takes like any other, or `-tag`: `-Invalid` for a number
+that is no signal, `-Exists` for one already watched (one owner per
+process-global disposition), and the cause the system gave when the pipe or the
+handler could not be made (`-Exhausted` with no descriptor left, for one).
+
+### `__saw_rt_signal_unwatch(signo: word) -> void`
+Restores the disposition the watch replaced and empties the pipe. It does
+nothing for a signal that is not watched, and closes nothing.
+
+### `__saw_rt_signal_raise(signo: word) -> word  (0/-tag)`
+Sends the signal to this process.
+
+### `__saw_rt_signal_drain(signo: word) -> word`
+Takes the deliveries that belong to the current watch off the signal's pipe: a
+positive count, or `-WouldBlock` when nothing is pending, which is the answer
+and not a failure, or `-Invalid` for a number that is no signal. It takes the
+signal rather than the descriptor because it also checks the generation, and
+discards a record a handler in flight wrote under an earlier watch. The count
+is not a delivery count: a caller reads only "more than zero".
+
+`std.signal` and `runtime/common/proc.saw` still call `__saw_signal_number`,
+`_watch`, `_unwatch`, `_raise` and `_drain`: functions of `shim.c` over these
+seams that answer as they did (`-1` bad signal, `-2` already watched, `-3`
+anything else; `-1` for nothing pending), and they go when those callers move to
+the seams. A runtime provider outside this tree defines the seams and nothing
+of those.
 
 **Three invariants this family rests on** (design 272 records the race each one
 closes):
@@ -577,8 +627,10 @@ closes):
    Records are eight bytes, far under `PIPE_BUF`, so a pipe write is atomic and
    records never interleave or split.
 
-A runtime provider replacing these must keep all three invariants; they are
-contract, not implementation detail.
+A runtime provider defining these seams must keep all three invariants; they
+are the seams' contract, not implementation detail. (A provider with no
+signals answers `-1` to every `__saw_rt_signal_number`, so std never asks it to
+watch.)
 
 **No reactor seam.** The handler writes an 8-byte record to a pipe, and a pipe
 read end is an ordinary readable descriptor that
@@ -740,7 +792,8 @@ captured right after). C-string args.
 - `__saw_rt_fs_rmdir(path: i8*) -> word`
 - `__saw_rt_fs_chdir(path: i8*) -> word`
 - `__saw_rt_fs_getcwd(status_out: word*) -> i8*` — the current working
-  directory as a NUL-terminated string the caller frees, or NULL. A pointer
+  directory as a NUL-terminated string the caller releases with
+  `__saw_rt_release_text`, or NULL. A pointer
   cannot fold a tag into its return, so the status goes to the out-parameter as
   `__saw_rt_fs_opendir`'s does: `0` on success, the POSITIVE tag on failure (a
   removed working directory is `NotFound`). The hosted body calls
@@ -749,28 +802,35 @@ captured right after). C-string args.
   and no buffer size is guessed. The pointer comes back raw, as opendir's does.
 - `__saw_rt_fs_realpath(path: i8*, status_out: word*) -> i8*` — `path` with
   every symbolic link, `.` and `..` resolved, as an absolute NUL-terminated
-  string the caller frees, or NULL. The status goes to the out-parameter as
-  `__saw_rt_fs_getcwd`'s does: `0` on success, the POSITIVE tag on failure (a
+  string the caller releases with `__saw_rt_release_text`, or NULL. The status
+  goes to the out-parameter as `__saw_rt_fs_getcwd`'s does: `0` on success, the POSITIVE tag on failure (a
   missing component is `NotFound`). The hosted body calls `realpath(path,
   NULL)`, which allocates the result (POSIX.1-2008), so no `PATH_MAX` buffer
   is guessed. macOS's result spells each component as the directory stores
   it, which on a case-insensitive volume may differ from `path`'s spelling;
   glibc's keeps the spelling it was given.
 - `__saw_rt_fs_dirent_name(entry: i8*) -> i8*` — **OS-divergent** (design 122).
-  The NUL-terminated name inside a `struct dirent` returned by `readdir`: the
-  `d_name` offset is 21 on macOS and 19 on Linux, and it is the only divergent
-  part of a readdir walk, so std keeps `opendir`/`readdir`/`closedir` and only
-  the projection is a seam. `entry` is non-NULL (std checks readdir's result).
+  The NUL-terminated name of an entry `__saw_rt_fs_readdir` returned, valid as
+  long as that entry is. The hosted bodies read `d_name` of a `struct dirent`,
+  whose offset is 21 on macOS and 19 on Linux; another runtime's entry is
+  whatever it hands out, and only this seam reads it. `entry` is non-NULL.
 - `__saw_rt_env_set(name: i8*, value: i8*, overwrite: word) -> word`
 - `__saw_rt_env_unset(name: i8*) -> word`
 - `__saw_rt_env_get(name: i8*, status_out: word*) -> i8*` — the value of
-  `name` copied into a NUL-terminated string the caller frees, or NULL. On
+  `name` copied into a NUL-terminated string the caller releases with
+  `__saw_rt_release_text`, or NULL. On
   NULL the out-parameter says why, as `__saw_rt_fs_getcwd`'s does: `0` when
   `name` is not set, the POSITIVE tag on failure (`Exhausted` when the copy
   cannot be allocated). getenv's own pointer is never handed out, because a
   later setenv on another thread may free it.
 - `__saw_rt_env_contains(name: i8*) -> word` — `1` when `name` is set, even to
   an empty value, else `0`. It cannot fail.
+- `__saw_rt_release_text(text: i8*) -> void` — gives back a string a seam handed
+  out as the caller's to release: the results of `__saw_rt_fs_getcwd`,
+  `__saw_rt_fs_realpath`, `__saw_rt_env_get` and `__saw_rt_executable_path`, and
+  of no other seam. NULL is nothing and is accepted. The hosted body is `free`,
+  so a runtime allocates such a string however it likes, as long as this seam
+  takes it back.
 
 **The environment lock (SL-737).** libc's `setenv`/`unsetenv`/`getenv` are
 not thread-safe against each other: a set may reallocate `environ`, or free a
@@ -812,9 +872,19 @@ or `-tag`.
   NULL. A `DIR*` cannot fold a tag into its return, so the status goes to the
   out-parameter: `0` on success, the POSITIVE tag on failure. The pointer comes
   back raw because an exported return may not be optional (design 113b); std's
-  `extern` declaration does the `?`-wrapping. `readdir`/`closedir` stay bare —
-  readdir's end-of-stream is not an error, and closedir's status is not
-  actionable.
+  `extern` declaration does the `?`-wrapping.
+- `__saw_rt_fs_readdir(dir: i8*, status_out: word*) -> i8*` — the next entry of
+  the stream `__saw_rt_fs_opendir` returned, or NULL. On NULL the out-parameter
+  tells the end from a failure: `0` is the end of the directory, a POSITIVE tag
+  a failure (`InputOutputFailed` for a read the device refused). On an entry
+  it holds `0`. **The entry is the provider's own and opaque.** Nothing reads
+  it but `__saw_rt_fs_dirent_name` of the same runtime, std keeps neither it nor
+  the name past the next `readdir` of that stream, and it is valid until that
+  call or the stream's `__saw_rt_fs_closedir`. A provider with no `struct
+  dirent` hands out a pointer into its own listing.
+- `__saw_rt_fs_closedir(dir: i8*) -> word` — ends the stream, `0` or `-tag`.
+  The stream is gone whatever the answer, so the caller never closes it twice,
+  and every entry `__saw_rt_fs_readdir` gave for it is gone too.
 - `__saw_rt_fs_lock(fd: word) -> word` — **Blocking.** Takes an exclusive,
   advisory, whole-file lock on the open file `fd` names (`flock(2)` with
   `LOCK_EX`), waiting until no other open file holds one: `0`, or `-tag`. The
@@ -1129,6 +1199,14 @@ A close-on-exec duplicate of `fd` numbered `lowest` or above, the caller's to
 close, or `-tag`: `-InvalidDescriptor` when `fd` is not open, `-Exhausted` when no
 number is left. The two are one open file, so they share its position and its
 flags. std takes one of a `File` a child is to have as a standard stream.
+
+### `__saw_rt_descriptor_close(fd: word) -> word  (0/-tag)`
+Closes a descriptor this runtime made, `0` or `-tag`: `-InvalidDescriptor` for a
+number that is not open and `-InputOutputFailed` for a close the device refused.
+**The descriptor is gone whatever the answer**, `-Interrupted` included, so the
+caller reports a failure and never closes the number again or retries: a second
+close could take a descriptor another thread has opened since. A number outside
+0..`Int32.max` is `-Invalid` and closes nothing.
 
 ### `__saw_rt_descriptors_ready_fd(pairs: word*, count: word) -> word`
 **OS-divergent** (`rt/host_*/descriptors_ready.saw`). A descriptor readable
@@ -1986,8 +2064,8 @@ The `argv` main received.
 **OS-divergent**, and required of every runtime: std's `Env.executable_path`
 calls it, so a runtime without it fails to link any program that reaches
 `Env`. It returns the running executable's absolute path with every symbolic
-link resolved, as a NUL-terminated string in a `malloc`ed buffer the caller
-`free`s, or NULL. On NULL the out-parameter holds the POSITIVE tag of the
+link resolved, as a NUL-terminated string in a buffer the caller releases
+with `__saw_rt_release_text`, or NULL. On NULL the out-parameter holds the POSITIVE tag of the
 step that failed, as `__saw_rt_fs_getcwd`'s does (`0` on success): a binary
 removed while it runs is `NotFound`, and a refused buffer `Exhausted`. std
 turns NULL into `Err(SystemError)` of that kind.
@@ -2096,6 +2174,7 @@ a flag bit.
 | SL-900 | `__saw_rt_fs_write_now`: one new symbol, a write that does not wait, behind `File.write` in a task. A hosted runtime owes it; no signature moved |
 | SL-1093 (signal) | `__saw_rt_proc_signal`: one new symbol, a signal to a child that is not reaped yet, behind `Child.signal`, `Child.kill` and `Command.kill_on_drop`. The signal table gains tags `8`, `SIGKILL`, and `9`, `SIGBUS`, which no watch takes. A hosted runtime owes it; no signature moved |
 | SL-1422 | `__saw_rt_reactor_register` **widened** its guarantee: a nonzero token names a word that is never freed, so a runtime may latch it at any time, after an unregister too. It was the task's park word, which lived as long as the task, and a poll that had taken an event could latch it after it was freed. A runtime that satisfied the old contract satisfies this one; no signature moved |
+| SL-1429 | `__saw_rt_signal_{number,watch,unwatch,raise,drain}`, `__saw_rt_descriptor_close`, `__saw_rt_fs_readdir`, `__saw_rt_fs_closedir` and `__saw_rt_release_text`: nine new symbols, which std calls from the next change on, in place of `__saw_signal_*` and the C names `close`, `readdir`, `closedir` and `free`. SysError tags 25-32 (`Unsupported`, `IsDirectory`, `NotDirectory`, `DirectoryNotEmpty`, `DifferentFileSystem`, `ReadOnlyFileSystem`, `StorageFull`, `FileTooLarge`); `ENOSPC` moves from tag 15 to 31. `__saw_rt_fs_dirent_name` **changed** contract: its entry is the provider's own and opaque. No existing signature moved |
 | SL-1093 (pipes) | `__saw_rt_pipe_write`, `__saw_rt_set_blocking`, `__saw_rt_descriptors_ready_fd` and `__saw_rt_descriptor_wait`: four new symbols, behind `PipeWriter`, `Command.redirect_stdin`, `Child.output` and the pipes in thread context. A hosted runtime owes all four. `__saw_rt_pipe_open` gains a promise: a write end this process keeps is ready for `__saw_rt_pipe_write`. No signature moved |
 | SL-1428 | the guard below each stack is written down: a range no load or store may touch, 4 KiB or, on RISC-V, 8, which a hosted runtime puts below every stack. A hosted object for a bare-metal triple now probes its stack against it, and defines the memory, integer and soft-float routines a freestanding one does. No symbol, no signature |
 | SL-1428 (background) | `__saw_background_drive` and `__saw_background_close` may be declared by a hosted runtime provider, which no hosted program could before: the object defines both, the drive answers `-1` and runs no task, and the close is std's own end of a thread, closing the group and giving the executor record back, with a close after std has ended the thread doing nothing. `extern "C"` `main` is refused in a hosted program (`extern.entry-hosted`). No seam signature moved |

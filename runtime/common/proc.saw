@@ -103,7 +103,17 @@ enum SysError: UInt8 {
     case InvalidDescriptor = 22,
     case InputOutputFailed = 23,
     // A file that is not a program the system can execute (SL-898).
-    case NotExecutable = 24
+    case NotExecutable = 24,
+    // What the system does not do, and the file-system refusals (SL-1429).
+    case Unsupported = 25,
+    case IsDirectory = 26,
+    case NotDirectory = 27,
+    case DirectoryNotEmpty = 28,
+    case DifferentFileSystem = 29,
+    case ReadOnlyFileSystem = 30,
+    // The device has no room left, and a file past the size a write may reach.
+    case StorageFull = 31,
+    case FileTooLarge = 32
 }
 
 // waitpid(2)'s "do not block" option — 1 on both hosts.

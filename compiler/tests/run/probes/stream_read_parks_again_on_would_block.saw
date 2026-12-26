@@ -1,0 +1,45 @@
+// probe: stated
+// about: a stream's read that answers `WouldBlock` though the stream was reported ready parks its task again and reads once the reactor says so, for the plain, the timed and the appending read (SL-1429)
+// speeds: -O0 -O2
+// c helper: stream_read_parks_again_on_would_block.c
+// prints: plain read after three refusals: x, refused 3
+// prints: timed read after two refusals: y, refused 2
+// prints: read_into after one refusal: 1 bytes, refused 1
+// A stream with a byte already in it is ready, and the C helper makes the next
+// reads of it answer `EAGAIN` as a runtime may (runtime/ABI.md, `set_nonblocking`):
+// each refusal is a park, which the ready descriptor ends at once, and the byte
+// is read after them. The timed read gives up after a second, so a read that
+// did not park again would print `timed out` and not hang the lane.
+import std.data.{Data}
+import std.net.{TcpStream}
+
+extern "C" {
+    func probe_would_block_next(count: Int)
+    func probe_would_blocks_answered() -> Int
+}
+
+func text_of(bytes: Data) -> String {
+    (try! bytes.to_string())
+}
+
+func main() unsafe {
+    let (reader, writer) = try! TcpStream.pair()
+
+    try! writer.write("x")
+    probe_would_block_next(3)
+    let first = try! reader.read()
+    print("plain read after three refusals: {text_of(first)}, refused {probe_would_blocks_answered()}")
+
+    try! writer.write("y")
+    probe_would_block_next(2)
+    match try! reader.read(timeout: Duration.ms(1000)) {
+        case Value(bytes) -> print("timed read after two refusals: {text_of(bytes)}, refused {probe_would_blocks_answered()}"),
+        case TimedOut -> print("timed read after two refusals: timed out")
+    }
+
+    try! writer.write("z")
+    probe_would_block_next(1)
+    var into = Data()
+    let count = try! reader.read_into(&var into)
+    print("read_into after one refusal: {count} bytes, refused {probe_would_blocks_answered()}")
+}

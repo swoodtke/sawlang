@@ -1,0 +1,102 @@
+// probe: module
+// about: a hosted provider's bodies of the signal, descriptor, directory and text seams a runtime outside the tree defines (SL-1429)
+// What runtime/ABI.md asks of each, over memory alone: signal numbers and a
+// watch table, a descriptor table, a directory listing whose entries are the
+// provider's own, and text it takes back. `runtime_provider_owned_seams.saw`
+// builds against it and `cooperative_executor_seams`.
+
+// The listing's two entries, the provider's own: each entry is the address of
+// its name, which `__saw_rt_fs_dirent_name` returns as it is.
+unsafe static var FIRST_ENTRY: [Int8; 6] = [97, 108, 112, 104, 97, 0]
+unsafe static var SECOND_ENTRY: [Int8; 5] = [98, 101, 116, 97, 0]
+
+// The signal a watch holds, by number, and a delivery waiting for it.
+unsafe static var WATCHED: [Int; 8] = [0; 8]
+unsafe static var PENDING: [Int; 8] = [0; 8]
+unsafe static var OPEN_DESCRIPTORS: Int = 0
+unsafe static var NEXT_ENTRY: Int = 0
+
+static HIGHEST_NUMBER: Int = 7
+static NUMBER_OFFSET: Int = 40
+static FIRST_DESCRIPTOR: Int = 100
+static EXISTS: Int = 12
+static WOULD_BLOCK: Int = 1
+static INVALID: Int = 14
+static INVALID_DESCRIPTOR: Int = 22
+
+func slot(signo: Int) -> Int? {
+    let index = signo - NUMBER_OFFSET
+    if index < 1 || index > HIGHEST_NUMBER { return None }
+    index
+}
+
+@export("__saw_rt_signal_number")
+func provided_signal_number(tag: Int) -> Int {
+    if tag < 1 || tag > HIGHEST_NUMBER { return -1 }
+    NUMBER_OFFSET + tag
+}
+
+@export("__saw_rt_signal_watch")
+func provided_signal_watch(signo: Int) unsafe -> Int {
+    guard let index = slot(signo) else { return 0 - INVALID }
+    if WATCHED[index] != 0 { return 0 - EXISTS }
+    WATCHED[index] = 1
+    OPEN_DESCRIPTORS = OPEN_DESCRIPTORS + 1
+    FIRST_DESCRIPTOR + index
+}
+
+@export("__saw_rt_signal_unwatch")
+func provided_signal_unwatch(signo: Int) unsafe {
+    if let index = slot(signo) {
+        WATCHED[index] = 0
+        PENDING[index] = 0
+    }
+}
+
+@export("__saw_rt_signal_raise")
+func provided_signal_raise(signo: Int) unsafe -> Int {
+    guard let index = slot(signo) else { return 0 - INVALID }
+    if WATCHED[index] != 0 { PENDING[index] = PENDING[index] + 1 }
+    0
+}
+
+@export("__saw_rt_signal_drain")
+func provided_signal_drain(signo: Int) unsafe -> Int {
+    guard let index = slot(signo) else { return 0 - INVALID }
+    let count = PENDING[index]
+    PENDING[index] = 0
+    if count == 0 { return 0 - WOULD_BLOCK }
+    count
+}
+
+@export("__saw_rt_descriptor_close")
+func provided_descriptor_close(fd: Int) unsafe -> Int {
+    if fd < FIRST_DESCRIPTOR { return 0 - INVALID_DESCRIPTOR }
+    OPEN_DESCRIPTORS = OPEN_DESCRIPTORS - 1
+    0
+}
+
+@export("__saw_rt_fs_readdir")
+func provided_readdir(dir: UnsafePointer<Int8>, status_out: UnsafePointer<Int>) unsafe -> UnsafePointer<Int8> {
+    status_out[0] = 0
+    let at = NEXT_ENTRY
+    NEXT_ENTRY = NEXT_ENTRY + 1
+    if at == 0 { return (&var FIRST_ENTRY) as UnsafePointer<Int8> }
+    if at == 1 { return (&var SECOND_ENTRY) as UnsafePointer<Int8> }
+    0 as UnsafePointer<Int8>
+}
+
+@export("__saw_rt_fs_closedir")
+func provided_closedir(dir: UnsafePointer<Int8>) unsafe -> Int {
+    NEXT_ENTRY = 0
+    0
+}
+
+@export("__saw_rt_release_text")
+func provided_release_text(text: UnsafePointer<Int8>) unsafe {
+}
+
+@export("__saw_rt_fs_dirent_name")
+func provided_dirent_name(entry: UnsafePointer<Int8>) unsafe -> UnsafePointer<Int8> {
+    entry
+}
