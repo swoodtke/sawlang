@@ -55,7 +55,7 @@ sketch and has not been compiled:
 
 ```saw
 let from = try File.metadata(source, follow_links: true)
-if from.is_same_file(as: &(try output.metadata())) { return complain("they are one file") }
+if from.is_same_file(other: &(try output.metadata())) { return complain("they are one file") }
 try File.set_mode(target, mode: from.mode)
 try File.set_times(target, modified: TimeChange.To(time: from.modified))
 
@@ -75,6 +75,7 @@ try Process.signal(1234, SystemSignal.named("TERM")!)
 | 6 | **Which permission does a new file get?** `File.create` asks for 0644 today and a directory for 0755. | **0666 and 0777, less the umask**, as C does and POSIX asks of `>` and `tee`. Nothing changes under the usual umask of 022. | Cheap in code, but a user sees it |
 | 7 | **In raw mode, does Ctrl-C still end the program?** | **No, it arrives as a byte**; `raw(signals: true)` keeps Ctrl-C and Ctrl-Z working, for a shell's line editor. | Dear: it changes what a key does |
 | 8 | **How does a program signal a stranger?** `Child.signal` can reach only its child, by design. | **`Process.signal(pid, which)`, with a second type, `SystemSignal`,** for every signal by name or number. `Signal` keeps its seven watchable cases, so `watch(SIGKILL)` still cannot be written. | Dear: the type is in every caller |
+| 9 | **May std remove a whole tree, `Directory.remove_all(path)`, and does a directory held open refuse links?** | **Yes to both.** `remove_all` follows no link, stops at another file system, and stops at the first failure. A name in a held directory is not followed through a link unless the call says so, where `File.open(path)` does follow. By paths alone, a tree emptied beside a program that swaps a directory for a link lost files outside it in 844 of 3,000 tries (section 3). | Dear: turning a refusal into following would open the hole without a word |
 
 Question 4 adds to your ruling of Oct 25 and changes nothing in it. `Env.args()` stays an error for
 an argument that is not text; a second function beside it never fails that way.
@@ -271,7 +272,7 @@ public struct FileMetadata {
 }
 extension FileMetadata {
     /// Returns whether both describe one file, under whatever names.
-    public func is_same_file(&self, as: &FileMetadata) -> Bool
+    public func is_same_file(&self, other: &FileMetadata) -> Bool
 }
 
 extension File {
@@ -327,6 +328,43 @@ small type with a private field (`.build/scratch/sl1430/run/grow_probe.saw`): `s
 **Weighed:** an `OpenOptions` value as in Rust. Five named openings read better at the call, and
 sawbox needs no sixth. A set of flags as an enum: a mode is the integer, by the style rule, and
 Saw has `0o644`.
+
+**A directory held open.** `Directory` becomes a value too. Nobody can build one today, so nothing breaks,
+and its static functions and `list` stay as they are.
+
+```saw
+extension Directory {                                     // NoCopy; dropping it closes it
+    public static func open(path: Path, follow_links: Bool = true) -> Result<Directory, SystemError>
+    public static func remove_all(path: Path) -> Result<Void, SystemError>     // the directory and all in it
+    public func entries(&self) -> Result<DirectoryEntries, SystemError>        // a listing from the beginning
+    public func metadata(&self) -> Result<FileMetadata, SystemError>
+    public func open_file(&self, name: SystemText, follow_links: Bool = false) -> Result<File, SystemError>
+    public func open_directory(&self, name: SystemText, follow_links: Bool = false) -> Result<Directory, SystemError>
+    public func open_parent(&self) -> Result<Directory, SystemError>
+    public func rename(&self, name: SystemText, to: &Directory, new_name: SystemText) -> Result<Void, SystemError>
+}
+// Also create_file, create_new_file, remove_file, create_directory and remove_directory; and metadata, permits,
+// the links and the `set_` functions as `File` names them, with a name for the path and following none.
+public struct DirectoryEntry { name: SystemText, kind: FileKind? }        // and a private field
+extension DirectoryEntries { public func next(&var self) -> Result<DirectoryEntry?, SystemError> }
+```
+
+- **A name is one component.** An empty one, `.`, `..` or one with a `/` is `InvalidArgument`, checked in the
+  runtime: `openat` follows a link inside `link/f0` even when told to follow none (ran).
+- **`next` reads a part at a time.** `kind` is `None` where the file system does not say. A `read(limit:)` would
+  be a loop over it, and a `for` has no place for an error.
+- **A walk holds one level.** It notes each directory's metadata, opens the child and lets the parent go.
+  `open_parent` finds it again, and `is_same_file` with the note says whether it is that one: a directory moved
+  meanwhile has another parent, and the walk stops.
+- **`remove_all` is that walk,** with at most three descriptors at any depth. It opens before it believes a kind,
+  and lists anew after coming up. A link at `path` is `NotDirectory`. What went before a failure stays gone.
+- **At a mount point a host crosses.** `remove_all` compares devices and stops with `DifferentFileSystem` before it
+  empties anything there. A system that cannot see the mount from the directory says the same of each such name, and
+  a command then goes on by the path.
+- **std never falls back to paths.** A host's file system may answer `Unsupported` too, and the hole would be back. A
+  system without links may go by the path inside its own seam.
+- **Ran** (`.build/scratch/sl1430/run/swap_attack.c`, C, macOS): by paths 844 of 3,000 rounds lost files outside the
+  tree, by descriptors none. A tree 3,000 deep had a path too long to ask about, and went with 8 descriptors allowed.
 
 ## 4. The environment and the system
 
@@ -502,11 +540,14 @@ SL-521's ruled `Env.args(invalid:)` is untouched.
 
 # The seams
 
-26 new names, for someone who has only `runtime/ABI.md`. Each is `__saw_rt_` and the name. A `word`
+33 new names, for someone who has only `runtime/ABI.md`. Each is `__saw_rt_` and the name. A `word`
 is an `Int`. **"0/-tag"** is ABI.md's convention: 0, or the negated tag with the raw code stamped.
 A text result is NUL-terminated, the caller's to give back through `__saw_rt_release_text`
 (SL-1429), or NULL with the positive tag in `status_out`. `follow` is nonzero to follow a symbolic
-link in the last place of a path. **A system that has no such thing answers `-Unsupported`** (tag 25)
+link in the last place of a path. **`directory`** is -1 for a path as any program gives it, or the descriptor of an open
+directory. The path is then one component, looked up there: an empty one, `.`, `..` or one with a `/` is `-Invalid`,
+checked by the runtime before it asks its host. **A name there that is another file system's** is crossed into on a
+host, and is `-DifferentFileSystem` on a system that cannot see the mount from the directory. **A system that has no such thing answers `-Unsupported`** (tag 25)
 unless the row says otherwise. "Cone" says whether `sawc` itself reaches the seam. "sawos" is what
 its lead has said (chat m4029).
 
@@ -514,15 +555,15 @@ its lead has said (chat m4029).
 |---|---|---|---|---|---|---|
 | 1 | `output_try_lock() -> word` | Take the output lock if that needs no wait: 1 taken, given back by `output_unlock`; 0 another thread has it or claims it. One thread: always 1 | `ftrylockfile` | its own output lock | `std.file` | no |
 | 2 | `descriptor_is_terminal(fd) -> word` | 1 a terminal; 0 not, or not open. Never fails | `isatty` | yes | `std.file` | no |
-| 3 | `fs_status(path, follow, out: Int64*, count) -> word` | Fill up to `count` words of the record below: how many were filled, or -tag with `out` untouched. A later word is added at the end, so an older runtime fills fewer | `lstat`, `stat`; `statx` on Linux for `created` | yes; owner and group 0; device and a device's numbers once SO-437 is done; never `created` | `std.file`, `std.directory` | yes, once `File.exists` asks it |
+| 3 | `fs_status(directory, path, follow, out: Int64*, count) -> word` | Fill up to `count` words of the record below: how many were filled, or -tag with `out` untouched. A later word is added at the end, so an older runtime fills fewer | `fstatat`; `statx` on Linux for `created` | yes; owner and group 0; device and a device's numbers once SO-437 is done; never `created` | `std.file`, `std.directory` | yes, once `File.exists` asks it |
 | 4 | `descriptor_status(fd, out, count) -> word` | The same for an open file | `fstat` | yes | `std.file` | no |
-| 5 | `fs_access(path, wanted) -> word` | May this process, by its effective user: `wanted` 1 execute, 2 write, 4 read, added up. 0 yes; `-PermissionDenied` or `-ReadOnlyFileSystem` no; another -tag for a path that cannot be asked | `faccessat`, `AT_EACCESS` | its server decides: one user, who may read and write all; a read-only file system refuses a write | `std.file` | no |
-| 6 | `fs_set_mode(path, mode, follow) -> word` | Set the low twelve bits. 0/-tag | `fchmodat` | yes | `std.file` | no |
-| 7 | `fs_set_times(path, follow, times: Int64*) -> word` | Six words: what to do, seconds, nanoseconds, for the access time and then the modification time. To do: 0 keep, 1 now, 2 as given. 0/-tag. A system that keeps no time before 1970 may answer one with `-Invalid` | `utimensat` | yes | `std.file` | no |
-| 8 | `fs_set_owner(path, owner, group, follow) -> word` | -1 keeps one. 0/-tag | `fchownat` | 0 for 0 or -1, else `-Unsupported` | `std.file` | no |
-| 9 | `fs_link(existing, new, follow) -> word` | A second name for a file. 0/-tag; `-DifferentFileSystem` across two | `linkat` | yes | `std.file` | no |
-| 10 | `fs_symlink(text, path) -> word` | A symbolic link at `path` that holds `text`. 0/-tag | `symlink` | `-Unsupported` | `std.file` | no |
-| 11 | `fs_readlink(path, status_out) -> i8*` | What the link holds. `Invalid` when it is no link | `readlink` | `Invalid` for what is there, else `NotFound` | `std.file` | no |
+| 5 | `fs_access(directory, path, wanted, follow) -> word` | May this process, by its effective user: `wanted` 1 execute, 2 write, 4 read, added up. 0 yes; `-PermissionDenied` or `-ReadOnlyFileSystem` no; another -tag for a path that cannot be asked | `faccessat`, `AT_EACCESS` | its server decides: one user, who may read and write all; a read-only file system refuses a write | `std.file` | no |
+| 6 | `fs_set_mode(directory, path, mode, follow) -> word` | Set the low twelve bits. 0/-tag | `fchmodat` | yes | `std.file` | no |
+| 7 | `fs_set_times(directory, path, follow, times: Int64*) -> word` | Six words: what to do, seconds, nanoseconds, for the access time and then the modification time. To do: 0 keep, 1 now, 2 as given. 0/-tag. A system that keeps no time before 1970 may answer one with `-Invalid` | `utimensat` | yes | `std.file` | no |
+| 8 | `fs_set_owner(directory, path, owner, group, follow) -> word` | -1 keeps one. 0/-tag | `fchownat` | 0 for 0 or -1, else `-Unsupported` | `std.file` | no |
+| 9 | `fs_link(existing_directory, existing, new_directory, new, follow) -> word` | A second name for a file. 0/-tag; `-DifferentFileSystem` across two | `linkat` | yes | `std.file` | no |
+| 10 | `fs_symlink(text, directory, path) -> word` | A symbolic link at `path` that holds `text`. 0/-tag | `symlinkat` | `-Unsupported` | `std.file` | no |
+| 11 | `fs_readlink(directory, path, status_out) -> i8*` | What the link holds. `Invalid` when it is no link | `readlinkat` | `Invalid` for what is there, else `NotFound` | `std.file` | no |
 | 12 | `fs_creation_mask(mask) -> word` | The mask before; -1 asks and changes nothing. Under one lock with the runtime's own asking, which has to set the mask to read it, and sets 0777 meanwhile, so that a file another thread makes has too few permissions and never too many | `umask` | its own word | `std.process` | no |
 | 13 | `clock_realtime_nanos() -> Int64` | Nanoseconds since the epoch, below zero before it. Never fails | `clock_gettime` | yes | `std.time` | no |
 | 14 | `env_all(status_out) -> i8*` | Every `NAME=VALUE`, each ended by a NUL and the last by two, copied under the environment lock. An empty environment is two NULs | `environ` | its own list | `std.env` | no |
@@ -538,6 +579,13 @@ its lead has said (chat m4029).
 | 24 | `account_name(kind, id, status_out) -> i8*` | The name of user (`kind` 0) or group (1) `id`; `NotFound` when it has none | `getpwuid_r`, `getgrgid_r` | `NotFound` | `std.account` | no |
 | 25 | `account_id(kind, name) -> word` | The way back: 0 or more, or -tag | `getpwnam_r`, `getgrnam_r` | `-NotFound` | `std.account` | no |
 | 26 | `fs_change_fd(fd) -> word` | A descriptor, the caller's to close, readable once the open file `fd` is written, cut, renamed or removed. For one wait, as `proc_exit_fd`. After `-Unsupported` the caller asks on a timer | `kqueue` with `EVFILT_VNODE`; `inotify` | `-Unsupported` until its servers can say | `std.file` | no |
+| 27 | `fs_directory_open(directory, path, follow) -> word` | The descriptor of a directory, the caller's to close with `descriptor_close`, or -tag. `-NotDirectory` for a file, and for a link when following none. This one also takes `..`, alone, for the directory that holds `directory` now; the caller compares what it got | `openat`, `O_DIRECTORY`, `O_NOFOLLOW` | a connection to the file server; `..` UNVERIFIED | `std.directory` | no |
+| 28 | `fs_directory_entries(fd, status_out) -> i8*` | A stream over the open directory `fd` from its beginning, for `fs_readdir` and `fs_closedir`, or NULL. Two streams have two positions, and `fd` stays the caller's. A directory that may be read and not searched may answer `PermissionDenied` | `openat` of `.`, `fdopendir` | yes, a part at a time | `std.directory` | no |
+| 29 | `fs_dirent_kind(entry) -> word` | The kind of an entry `fs_readdir` gave, as word 0 of the record has it and a link as a link, or -1 when the system does not say. Never asks the disk | `d_type` | yes | `std.directory` | no |
+| 30 | `fs_open_at(directory, path, mode, permission, follow) -> word` | `fs_open` with its modes. When following none, a link in the last place is `-Invalid`, and nothing is made or emptied | `openat`, `O_NOFOLLOW` | yes | `std.directory` | no |
+| 31 | `fs_remove_at(directory, path, what) -> word` | `what` 0 removes a name that is no directory, a link itself included, and 1 an empty directory. 0/-tag | `unlinkat` | with SO-442 | `std.directory` | no |
+| 32 | `fs_mkdir_at(directory, path, mode) -> word` | An empty directory, `mode` less the creation mask. 0/-tag | `mkdirat` | with SO-442 | `std.directory` | no |
+| 33 | `fs_rename_at(from_directory, from, to_directory, to) -> word` | As `fs_rename`. A link is renamed itself. 0/-tag | `renameat` | with SO-442 | `std.directory` | no |
 
 **The record of 3 and 4**, one `Int64` a word: 0 kind (0 file, 1 directory, 2 symbolic link, 3 other,
 4 pipe, 5 socket, 6 character device, 7 block device; the first four as `fs_metadata` has them),
@@ -555,6 +603,9 @@ once more for itself, the raw mode lives as long as that descriptor, and the ser
 holder's end however it came. That covers `SIGKILL` as well, which no host can. The mode is the runtime's and
 not the descriptor's: a program that takes a process over does not inherit it, and a second program that asks
 while one holds it is answered `-Exists`.
+
+**Why 27 to 33 stand beside the seams on main.** `sawc` reaches those, and the pinned runtime has them with a path alone: a
+word put in front would be read as the path, and nothing would say so. The new ones take -1 too, and can replace them later.
 
 **Three that widen without a new name**
 
@@ -581,10 +632,12 @@ at the same time. The seams come first in their units' files, so that later unit
 |---|---|---|---|---|
 | **1. Standard streams** | section 1; seams 1, 2 | `std/file.saw`, `std/console.saw`, `shim.c`, `ABI.md` | SL-1429's bump | bytes for `cat head tail tee wc cmp od`, on Linux and sawos too |
 | **2. `std.buffered`** | section 2 | a new file, `loader.saw` | 1 | `cut tr sort uniq printf`, errors as a status; `sed`, `grep` later |
-| **3. The file seams** | 3 to 13 and 26, `fs_open`'s modes, with their probes and no std caller | `shim.c`, `runtime/`, `ABI.md`, the seam table | none; beside 1 | sawos can start |
+| **3. The file seams** | 3 to 13 and 26, `fs_open`'s modes, with their probes and no std caller. Built, and changes before it lands: `directory` in 3 and 5 to 11, the check of a name, `follow` in 5 | `shim.c`, `runtime/`, `ABI.md`, the seam table | none; beside 1 | sawos can start |
+| **3b. The directory seams** | 27 to 33 | as 3 | 3; beside 1, 4 | sawos |
 | **4. `SystemText`** | the type, `Env.system_args` | `std/path.saw`, `std/env.saw` | none; beside 1 and 3 | the shape of every later command |
 | **5. Reading metadata** | `FileMetadata`, `Timestamp`, `permits`, `read_symbolic_link`, `is_same_file` | `std/file.saw`, `std/time.saw`, `std/directory.saw` | 3, and 1 for the shared file; beside 2 and 4 | `ls stat find which cp`, the rest of `test`, `date`, `cat f >>f` |
 | **6. Making and setting** | modes, `create_new`, `open_update`, times, links, owner, the creation mask | `std/file.saw`, `std/directory.saw`, `std/process.saw` | 3, 5 | `chmod touch ln readlink cp mv`, `mkdir -m`, the shell's `>` and `umask` |
+| **6b. A directory held open** | the value, `entries`, `remove_all` | `std/directory.saw`, `std/file.saw` | 3b, 4, 5, 6 | `rm -r`, `cp -r`, `chmod -R`, `find -exec` that no link leads away; kinds for `ls` and `find` |
 | **7. The other seams** | 14 to 25, the signal tags | as 3 | 3 | sawos |
 | **8. `Path` holds bytes** (SL-902) | `Path`, `Directory.list`, `Command.arg` of a `SystemText` | `std/path.saw` and its callers in the compiler and Blade | 4 | `ls`, `rm -r`, `xargs` on sawos and Linux |
 | **9. Environment, system, accounts** | section 4, `Account` | `std/env.saw`, a new file, `loader.saw` | 4, 7; beside 5, 6 | `env printenv uname`, names in `ls -l`, `stat`, `find -user` |
@@ -605,13 +658,14 @@ goes the other way, units 4 and 8 change and no other does, but for the types in
 | 3, 7 | Each seam against a C twin that asks the system itself, as `process_groups.c` does for groups; each refusal's tag; `count` smaller and larger than the record |
 | 4, 8 | An argument, a variable and a file's name with a byte that is not UTF-8, made by a launcher. File names need Linux: APFS makes none |
 | 5, 6 | One file by two names, and by a name and an open `File`; times before 1970 and with nanoseconds; a mode under two umasks; `create_new` in a race of two |
+| 3b, 6b | The swap attack of `.build/scratch/sl1430/run/swap_attack.c`, by `remove_all`: no round loses a file outside; its twin by paths must lose some, or the test proves nothing. 3,000 levels with 8 descriptors. A directory moved while it is held ends the walk. Each refused name, in every seam that takes `directory` |
 | 9 | A bad value beside good ones |
 | 10 | A signal to a process and a group the test made; ids 0, -1 and one nobody has |
 | 11 | `.build/scratch/sl1430/run/terminal_probe.c`'s six ends, by Saw programs on a pseudo-terminal |
 | 12 | Children that end in another order than they started, one before the wait, one by a signal; no test asserts a time |
 
-Safety-guarantee rows are written first in unit 1 (no output lost or split) and unit 2 (a drop hides
-no failure). Units 1, 3, 5, 6, 7, 10, 11 and 12 owe a Linux run.
+Safety-guarantee rows are written first in unit 1 (no output lost or split), unit 2 (a drop hides
+no failure) and unit 6b (`remove_all` removes nothing outside its tree). Units 1, 3, 3b, 5, 6, 6b, 7, 10, 11 and 12 owe a Linux run.
 
 # What was run, read and supposed
 
@@ -627,6 +681,7 @@ builds a program of `.build/scratch/sl1430/run/` against it. I removed both the 
 | `.build/scratch/sl1430/run/args.saw`, `.build/scratch/sl1430/run/first.saw`, `.out` | `SystemText`, `wait_first` |
 | `.build/scratch/sl1430/run/trait_blocking.saw`, `.build/scratch/sl1430/run/seam_probe.saw`, `.build/scratch/sl1430/run/grow_probe.saw` | what `sawc` refuses. Their output was not kept |
 | `.build/scratch/sl1430/run/files_probe.c`, `.build/scratch/sl1430/run/terminal_probe.c`, `.out` | what macOS answers |
+| `.build/scratch/sl1430/run/swap_attack.c`, `.build/scratch/sl1430/run/directory_shape.saw`, `.out` | the attack and the deep tree; that `Directory` can be a value beside its static functions |
 
 My first measurement was wrong: the programs could not open `/dev/stdout` in this session's sandbox, and
 the script hid it. No number here is from it.
@@ -640,6 +695,9 @@ sawbox lead's observation, not mine.
 
 - Everything on Linux, above all `statx` for a file's creation, `inotify` as a readable descriptor
   through `/proc/self/fd`, and a link's own mode, which Linux may refuse.
+- The directory held open: no Saw prototype beyond its declarations, and nothing about a mount point was run, that one cannot
+  be removed included. On sawos, whether a handle answers `..`; if not, its runtime has to find the parent. On Linux,
+  that a mode is set, and `faccessat` asked, following none, for a file that is no link.
 - That closing a duplicate reports what a network disk could not write.
 - The output try-lock, a cancelled flush that loses nothing, and `flushing:`: designed, not prototyped.
 - `SystemText` beyond what `.build/scratch/sl1430/proto/systemtext.saw` has: that it compares, hashes and sorts, and its
