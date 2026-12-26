@@ -1011,6 +1011,7 @@ make blade                     # builds with bin/sawc -> .build/blade
                                # build into out/ and pass a module root to sawc
 ./.build/blade build --target riscv32-unknown-none-elf --linker-script app.ld
                                # an [sos] image, linked with app.ld
+./.build/blade build --image box.image.toml   # an image of an ordinary package over a runtime
 ./.build/blade update          # re-resolve dependencies and rewrite Saw.lock
 ./.build/blade run             # build and run
 ./.build/blade test            # compile and run the project's tests/

@@ -1,0 +1,8 @@
+[lock]
+manifest_hash = "-8634157209851545140"
+
+[pkg.fsimagedep]
+version = "0.1.0"
+source = "path"
+loc = "../imagedep"
+rev = ""

@@ -1,0 +1,4 @@
+//! The runtime of the image cases: `fshost`'s seams and `fsrt`'s beneath them.
+//! `blade build --image` includes this package in the program's object.
+
+import fshost

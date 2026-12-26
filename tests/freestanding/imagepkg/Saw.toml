@@ -1,0 +1,10 @@
+[package]
+name = "fsimage"
+version = "0.1.0"
+
+# AN ORDINARY PACKAGE, AND THE IMAGE OF IT (SL-1428). Nothing here names a
+# machine or a runtime: `blade build --image images/<arch>.toml` supplies both
+# (the runtime in `hostrt`, the machine in the file), and a plain `blade build`
+# would build the same program for the host.
+[dependencies]
+fsimagedep = { path = "../imagedep" }

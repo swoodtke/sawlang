@@ -10,7 +10,7 @@ import std.path.{Path}
 func rt_map_of(dir: String) -> UInt {
     match load_sos_config(Path(s: dir)) {
         case Ok(found) -> {
-            guard let cfg = found else {
+            guard let cfg = move found else {
                 panic("{dir} declares [sos]")
             }
             cfg.rt_map
@@ -43,12 +43,12 @@ func check_realtime_levels() {
 func main() {
     match load_sos_config(Path(s: "tests/fixtures/sosapp")) {
         case Ok(found) -> {
-            guard let cfg = found else {
+            guard let cfg = move found else {
                 panic("sosapp declares [sos] emit = \"sosimg\"")
             }
             assert(cfg.target.equals("riscv32-unknown-none-elf"), "target")
             assert(cfg.linker_script.equals("app.ld"), "linker-script")
-            assert(cfg.native.equals("src/rt.c"), "native")
+            assert(cfg.native.len() == 1 && cfg.native[0].equals("src/rt.c"), "native")
             // Unspecified: the riscv32 Profile A baseline.
             assert(cfg.march.equals("rv32imac_zicsr"), "march default")
             assert(cfg.mabi.equals("ilp32"), "mabi default")
@@ -66,12 +66,12 @@ func main() {
 
     match load_sos_config(Path(s: "tests/fixtures/sosdefaults")) {
         case Ok(found) -> {
-            guard let cfg = found else {
+            guard let cfg = move found else {
                 panic("sosdefaults declares [sos]")
             }
             // spec §7's initial map: apps cluster at levels 0-1.
             assert(cfg.prio_map == pack_priorities(0, 1, 1, 1), "default band map")
-            assert(cfg.native.is_empty(), "no native translation unit")
+            assert(cfg.native.len() == 0, "no native translation unit")
             // NO device window, which is the answer for every program that is
             // not a driver — and the direction that matters, since a spurious
             // grant is the bug a default could introduce.
@@ -84,7 +84,7 @@ func main() {
     // machine: the one `[sos.<triple>]` section is the package's only target.
     match load_sos_config(Path(s: "tests/fixtures/sosdotted_priorities")) {
         case Ok(found) -> {
-            guard let cfg = found else {
+            guard let cfg = move found else {
                 panic("sosdotted_priorities declares [sos]")
             }
             assert(cfg.target.equals("xtensa-esp-unknown-elf"), "the dotted table is no machine")
@@ -117,7 +117,7 @@ func main() {
     // An ordinary package: absent, not an error.
     match load_sos_config(Path(s: "tests/fixtures/deps_ok")) {
         case Ok(found) -> {
-            guard let _ = found else {
+            guard let _ = move found else {
                 print("sosimg_config: ok")
                 return
             }

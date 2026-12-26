@@ -37,7 +37,7 @@ func main() {
     // The window keys read as integers, hexadecimal with `_` included.
     match load_sos_config(Path(s: "tests/fixtures/typed_window_integer")) {
         case Ok(found) -> {
-            guard let cfg = found else {
+            guard let cfg = move found else {
                 panic("the [sos] section should be found")
             }
             assert(cfg.device_base == 268_435_456, "device-window = 0x1000_0000 reads as 268435456")

@@ -1,0 +1,93 @@
+// `blade build --image FILE`: the command line (SL-1428). `--image` belongs to
+// `build`; `test`, `lint`, `fix` and `run` refuse it, and the directory an
+// image builds in is named by its file.
+import blade.cli.{Cli, BladeCommand}
+import blade.layout.*
+
+func words(line: String) -> Vector<String> {
+    var args = Vector<String>()
+    try! args.push("blade")
+    for part in (try! line.split(" ")).iter() {
+        if not part.is_empty() {
+            try! args.push(part)
+        }
+    }
+    move args
+}
+
+func refusal(line: String) -> String {
+    let args = words(line)
+    match Cli.parse_words(&args) {
+        case Ok(_) -> "",
+        case Err(e) -> e.message
+    }
+}
+
+func expect_refused(line: String, command: String) {
+    let got = refusal(line)
+    let want = "blade {command}: `--image` applies to `blade build`; `blade {command}` works on the package as it is built for this machine"
+    assert(got.equals(want), "`blade {line}`: expected `{want}`, got `{got}`")
+}
+
+func main() {
+    let args = words("build --image ../images/box.image.toml --out-dir out")
+    match Cli.parse_words(&args) {
+        case Ok(cli) -> match cli.get_command() {
+            case Build(options) -> {
+                assert(options.image.equals("../images/box.image.toml"), "the file: {options.image}")
+                assert(options.out_dir.equals("out"), "--out-dir beside it")
+            },
+            case _ -> panic("not a build")
+        },
+        case Err(e) -> panic("refused: {e.message}")
+    }
+    let attached = words("build --image=box.toml")
+    match Cli.parse_words(&attached) {
+        case Ok(cli) -> match cli.get_command() {
+            case Build(options) -> assert(options.image.equals("box.toml"), "attached: {options.image}"),
+            case _ -> panic("not a build")
+        },
+        case Err(e) -> panic("refused: {e.message}")
+    }
+    assert(refusal("build --image").equals("blade build: `--image` requires a value"), "no value: {refusal("build --image")}")
+    assert(refusal("build --image a --image b").equals("blade build: `--image` was given twice"), "twice")
+
+    expect_refused("test --image box.toml", "test")
+    expect_refused("test --image=box.toml", "test")
+    expect_refused("lint --image box.toml", "lint")
+    expect_refused("fix --image box.toml", "fix")
+    expect_refused("run --image box.toml", "run")
+    // Past `--`, and past the program's first argument, the word is the program's.
+    assert(refusal("run -- --image box.toml").is_empty(), "a program's own --image after --")
+    assert(refusal("run prog --image").is_empty(), "a program's own --image after its first word")
+
+    // The directory of an image: the file's name without `.toml` and `.image`,
+    // under `.build/image/`, or the `--out-dir` that was asked for.
+    let given = BuildLayout(triple: "", out_dir: "out/a")
+    assert(given.for_image("riscv32-unknown-none-elf", "box").dir().equals("out/a"), "--out-dir stands")
+    assert(given.is_out_dir(), "an out-dir was given")
+    let none = BuildLayout()
+    assert(not none.is_out_dir(), "none was given")
+    let made = none.for_image("riscv32-unknown-none-elf", "box")
+    assert(made.dir().equals(".build/image/box"), "the default: {made.dir()}")
+    assert(made.artifact("p.sosimg").equals(".build/image/box/p.sosimg"), "the image beside it")
+    // The name of an image: nothing to name is refused, as is a name above.
+    assert(image_name_of("box.image.toml") == "box", "box.image.toml")
+    assert(image_name_of("line.toml") == "line", "line.toml")
+    assert(image_name_of("a b.toml") == "a b", "a b.toml")
+    assert(image_name_of("box") == "box", "box")
+    assert(image_name_of("box.image") == "box", "box.image")
+    assert(image_name_of("x.image.image.toml") == "x.image", "one .image only")
+    assert(image_name_of(".toml") == None, ".toml")
+    assert(image_name_of(".image.toml") == None, ".image.toml")
+    assert(image_name_of("..toml") == None, "..toml is `.`")
+    assert(image_name_of("...toml") == None, "...toml is `..`")
+
+    // A recorded file is a path from the package's directory.
+    assert(relative_path("/a/b/pkg", "/a/b/images/f.toml").equals("../images/f.toml"), "a sibling directory")
+    assert(relative_path("/a/b/pkg", "/a/b/pkg/f.toml").equals("f.toml"), "below")
+    assert(relative_path("/a/b/pkg", "/a/b/pkg").equals("."), "the same place")
+    assert(relative_path("/a b/p", "/a b/q/f.toml").equals("../q/f.toml"), "a space")
+    assert(relative_path("/x/pkg", "/y/f.toml").equals("../../y/f.toml"), "nothing shared")
+    print("image_cli: ok")
+}

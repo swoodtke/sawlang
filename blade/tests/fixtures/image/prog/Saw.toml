@@ -1,0 +1,7 @@
+[package]
+name = "prog"
+version = "0.1.0"
+
+[dependencies]
+shared = { path = "../shared" }
+lone = { path = "../lone" }

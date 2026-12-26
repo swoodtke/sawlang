@@ -405,6 +405,9 @@ public struct Builder: ExplicitCopy {
     // layout's directory name: an SOS package may carry a `[sos.<triple>]`
     // section per machine, and selecting one needs the request itself.
     private requested_target: String
+    // `--image`, or empty: the file that describes an image of this package
+    // over a runtime, whose own manifest names neither.
+    private image: String
     // `--linker-script`, or empty: replaces the selected `[sos.<triple>]`
     // section's `linker-script` for an image build.
     private linker_script: String
@@ -424,7 +427,7 @@ public struct Builder: ExplicitCopy {
 extension Builder {
     // A builder for the default hosted build.
     public init(m: Manifest) -> Builder {
-        Builder(manifest: m, layout: BuildLayout(), requested_target: "",
+        Builder(manifest: m, layout: BuildLayout(), requested_target: "", image: "",
                 linker_script: "", target_cpu: "", target_features: "", optimize: "",
                 module_paths: Vector<ModulePath>())
     }
@@ -432,7 +435,7 @@ extension Builder {
     // A builder for the default hosted build at `--optimize`'s word, or "" for
     // the manifest's.
     public init(m: Manifest, optimize: String) -> Builder {
-        Builder(manifest: m, layout: BuildLayout(), requested_target: "",
+        Builder(manifest: m, layout: BuildLayout(), requested_target: "", image: "",
                 linker_script: "", target_cpu: "", target_features: "", optimize: optimize,
                 module_paths: Vector<ModulePath>())
     }
@@ -441,7 +444,7 @@ extension Builder {
     // hosted default, which is how a command with no `--target` spells itself.
     public init(m: Manifest, target: String) -> Builder {
         Builder(manifest: m, layout: BuildLayout(triple: target),
-                requested_target: target, linker_script: "", target_cpu: "",
+                requested_target: target, image: "", linker_script: "", target_cpu: "",
                 target_features: "", optimize: "", module_paths: Vector<ModulePath>())
     }
 
@@ -451,6 +454,7 @@ extension Builder {
         Builder(manifest: m,
                 layout: BuildLayout(triple: options.target, out_dir: options.out_dir),
                 requested_target: options.target,
+                image: options.image,
                 linker_script: options.linker_script,
                 target_cpu: options.target_cpu,
                 target_features: options.target_features,
@@ -879,7 +883,9 @@ extension Builder {
     // from `saw_clang_identity`) and the name of the object's file, which the
     // object holds. A sanitized object holds its whole path, so when `SAWC`
     // asks for a sanitizer the path is named.
-    func object_tools(&self, cfg: &SosConfig, saw_clang: String, obj: String) -> String {
+    // An image over a runtime also names it, since the same program over
+    // another runtime is another object.
+    func object_tools(&self, cfg: &SosConfig, saw_clang: String, obj: String, runtime: String) -> String {
         let words = compiler_words(self.compiler())
         var held = Path(s: obj).file_name() ?? obj
         var i = 0
@@ -889,7 +895,11 @@ extension Builder {
             }
             i = i + 1
         }
-        "cpu={cfg.mcpu}\nfeatures={cfg.target_features}\nsaw-clang={saw_clang}\nobject={held}"
+        let own = "cpu={cfg.mcpu}\nfeatures={cfg.target_features}\nsaw-clang={saw_clang}\nobject={held}"
+        if runtime.is_empty() {
+            return own
+        }
+        "{own}\nruntime={runtime}"
     }
 
     // The clang sawc compiles an image's object with, by path and by
@@ -1340,8 +1350,8 @@ extension Builder {
     // ENTRY POINTS:
     //   add_image_arguments
     //   add_hosted_arguments
-    func add_mode_arguments(&self, cmd: &var Command) {
-        if self.manifest.is_runtime() {
+    func add_mode_arguments(&self, cmd: &var Command, provided: Bool = false) {
+        if provided || self.manifest.is_runtime() {
             try! cmd.arg("--runtime")
         }
         if self.manifest.is_no_hidden_alloc() {
@@ -1355,12 +1365,16 @@ extension Builder {
     // The flags of a `[sos]` image's compile (`build_sos_image`, `lint`):
     // freestanding, the image's triple, the mode flags and the machine's CPU
     // and features. The `--runtime` flag describes the whole module graph, so
-    // an image whose seams come from a dependency still passes it.
+    // an image whose seams come from a dependency still passes it. An image of
+    // an ordinary package over a runtime (`--image`) is a hosted program for a
+    // bare triple, an object with the runtime's module in it: `-c`, and the
+    // runtime's seams are the program's own.
     func add_image_arguments(&self, cmd: &var Command, cfg: &SosConfig) {
-        try! cmd.arg("--freestanding")
+        let over_runtime = not cfg.runtime.is_empty()
+        try! cmd.arg(if over_runtime { "-c" } else { "--freestanding" })
         try! cmd.arg("--target")
         try! cmd.arg(cfg.target)
-        self.add_mode_arguments(&var cmd)
+        self.add_mode_arguments(&var cmd, provided: over_runtime)
         let machine = saw_machine_arguments(&cfg)
         var m = 0
         while m < machine.len() {
@@ -1495,7 +1509,7 @@ extension Builder {
         try self.check_module_paths(&res, word)
         var sos_cfg: SosConfig? = None
         match load_sos_config(self.manifest.root_dir, self.requested_target) {
-            case Ok(found) -> { sos_cfg = found },
+            case Ok(found) -> { sos_cfg = move found },
             case Err(e) -> {
                 let named = self.manifest.root_dir.join("Saw.toml").as_string()
                 return BuildError(msg: sos_failure_text(named, "{e}"))
@@ -1562,29 +1576,128 @@ extension Builder {
     // lock. Pinning a git dep to its locked rev without re-resolution is future
     // work: build-from-lock needs the resolver's path reconstruction.)
     public func resolve_deps(&self) -> Result<Resolution, BuildError> {
-        let lock_content = read_file("Saw.lock")
-        var honor = false
-        if not lock_content.is_empty() {
-            guard let lock = parse_lock(lock_content) else {
-                return BuildError(msg: "Saw.lock is malformed; run `blade update` to regenerate it")
-            }
-            if not lock_is_current(&lock, self.manifest) {
-                return BuildError(msg: "Saw.lock is out of date (Saw.toml dependencies changed); run `blade update` to re-resolve")
-            }
-            honor = true
-        }
+        let honor = try self.lock_honored()
         match resolve(self.manifest) {
             case Ok(res) -> {
-                if not honor {
-                    if self.is_application() {
-                        let mhash = manifest_deps_hash(self.manifest)
-                        let _ = write_lock(&res, mhash, Path(s: "Saw.lock"))
-                    }
-                }
+                self.keep_lock(&res, honor)
                 move res
             },
             case Err(e) -> BuildError(msg: "dependency resolution failed: {e.text()}")
         }
+    }
+
+    // Whether an existing Saw.lock is to be honored: true for a current one, an
+    // error for one that is malformed or drifted, false for none.
+    func lock_honored(&self) -> Result<Bool, BuildError> {
+        let lock_content = read_file("Saw.lock")
+        if lock_content.is_empty() {
+            return false
+        }
+        guard let lock = parse_lock(lock_content) else {
+            return BuildError(msg: "Saw.lock is malformed; run `blade update` to regenerate it")
+        }
+        if not lock_is_current(&lock, self.manifest) {
+            return BuildError(msg: "Saw.lock is out of date (Saw.toml dependencies changed); run `blade update` to re-resolve")
+        }
+        return true
+    }
+
+    // Write Saw.lock for `res` when no honored one exists and this is an
+    // application.
+    func keep_lock(&self, res: &Resolution, honor: Bool) {
+        if not honor {
+            if self.is_application() {
+                let mhash = manifest_deps_hash(self.manifest)
+                let _ = write_lock(&res, mhash, Path(s: "Saw.lock"))
+            }
+        }
+    }
+
+    // The graph of an image of this package over the runtime package `runtime`
+    // in the directory `dir`: the program's packages and the runtime's,
+    // resolved together once. Saw.lock is kept as `resolve_deps` keeps it, from
+    // the program's packages alone, so it never holds the runtime or what only
+    // it needs.
+    func image_graph(&self, runtime: String, dir: String) -> Result<Resolution, BuildError> {
+        let honor = try self.lock_honored()
+        match resolve_with_runtime(self.manifest, runtime, dir) {
+            case Ok(res) -> {
+                let own = program_packages(&res, self.manifest.name())
+                self.keep_lock(&own, honor)
+                move res
+            },
+            case Err(e) -> BuildError(msg: "dependency resolution failed for `{self.manifest.name()}` over the runtime `{runtime}`: {e.text()}")
+        }
+    }
+
+    // The name of the package an image file's `runtime` names, which must be a
+    // runtime: the directory holds a package and its Saw.toml says `runtime =
+    // true`.
+    func runtime_name(&self, cfg: &SosConfig) -> Result<String, BuildError> {
+        let found = match Manifest.load_from(Path(s: cfg.runtime)) {
+            case Ok(loaded) -> move loaded,
+            case Err(e) -> { return BuildError(msg: "{self.image}: [sos] runtime: {e}") }
+        }
+        if not found.is_runtime() {
+            return BuildError(msg: "{self.image}: [sos] runtime: the package `{found.name()}` in {cfg.runtime} is no runtime: its Saw.toml lacks `runtime = true`")
+        }
+        found.name()
+    }
+
+    // The name an image file gives its images: its own, without `.toml` and
+    // without a trailing `.image`. It names the directory they are built in.
+    func image_file_name(&self) -> Result<String, BuildError> {
+        guard let name = image_name_of(Path(s: self.image).file_name() ?? self.image) else {
+            return BuildError(msg: "blade build: `--image {self.image}` has no name to build in: its file name is nothing without `.toml` and `.image`")
+        }
+        name
+    }
+
+    // An image directory serves one image file. The file that built in `layout`
+    // is recorded beside its output as a path from the package's directory,
+    // both as they are on disk, so a project moved or copied with its `.build`
+    // still finds its file. A recorded file that is no longer there is
+    // taken over; a different one that is, is refused, naming both, so two
+    // images never take turns in one directory. `--out-dir` is the user's own
+    // choice and is not checked.
+    func claim_image_directory(&self, layout: &BuildLayout) -> Result<Void, BuildError> {
+        let package = match Path(s: ".").canonical() {
+            case Ok(real) -> real,
+            case Err(e) -> { return BuildError(msg: "could not resolve the package's directory: {e}") }
+        }
+        let file = match Path(s: self.image).canonical() {
+            case Ok(real) -> real,
+            case Err(e) -> { return BuildError(msg: "{self.image}: {e}") }
+        }
+        let mine = relative_path(package.as_string(), file.as_string())
+        let record = layout.artifact("image-file")
+        let held = read_file(record).trim()
+        if held.equals(mine) {
+            return
+        }
+        if not held.is_empty() {
+            if let other = try? package.join(held).canonical() {
+                if not other.as_string().equals(file.as_string()) {
+                    return BuildError(msg: "blade build: `--image {self.image}` would build in {layout.dir()}, which holds the image of {other.as_string()}: two image files of one name cannot take turns in a directory; rename one, or give each its own --out-dir")
+                }
+            }
+        }
+        match File.create(Path(s: record)) {
+            case Ok(created) -> {
+                var out = move created
+                match "{mine}\n".to_data() {
+                    case Ok(data) -> {
+                        match out.write(data) {
+                            case Ok(_) -> {},
+                            case Err(e) -> { return BuildError(msg: "could not write {record}: {e}") }
+                        }
+                    },
+                    case Err(e) -> { return BuildError(msg: "could not write {record}: {e}") }
+                }
+            },
+            case Err(e) -> { return BuildError(msg: "could not create {record}: {e}") }
+        }
+        return
     }
 
     // `blade update`: re-resolve fresh and rewrite Saw.lock, whatever its current
@@ -1690,8 +1803,10 @@ extension Builder {
     }
 
     // Run sawc over the image's Saw half, writing `obj`.
+    // `runtime` is the name of the package an image over a runtime includes, or
+    // "".
     func compile_image_object(&self, cfg: &SosConfig, res: &Resolution, plan: &NativePlan,
-                              source_file: String, obj: String) -> Result<Int, BuildError> {
+                              source_file: String, obj: String, runtime: String) -> Result<Int, BuildError> {
         var saw = self.compiler_command()
         try! saw.arg(source_file)
         try! saw.arg("-o")
@@ -1717,6 +1832,10 @@ extension Builder {
             i = i + 1
         }
         self.add_module_paths(&var saw)
+        if not runtime.is_empty() {
+            try! saw.arg("--include-module")
+            try! saw.arg(runtime)
+        }
         let lint_words = try self.lint_arguments(true)
         var lw = 0
         while lw < lint_words.len() {
@@ -1788,7 +1907,13 @@ extension Builder {
     //
     // The Saw object comes from the output directory when its key is unchanged,
     // else from the object store (store.saw), else from sawc.
-    func build_sos_image(&self, cfg: &SosConfig, force: Bool) -> Result<Int, BuildError> {
+    //
+    // An image of an ordinary package (`--image`, `cfg.runtime` set) goes the
+    // same way over a graph that holds the runtime's package, with the Saw half
+    // compiled hosted and the runtime's module in it. `image_text` is the
+    // image file's bytes, read once: they decide the link, and the directory is
+    // named by the file.
+    func build_sos_image(&self, cfg: &SosConfig, force: Bool, image_text: String) -> Result<Int, BuildError> {
         guard let source_file = self.find_source_file() else {
             return BuildError(msg: "No main.saw or lib.saw found")
         }
@@ -1803,7 +1928,13 @@ extension Builder {
         // accommodates this target by construction — a package cross-built for
         // two architectures gets two directories instead of two `.sosimg`
         // files fighting over one name.
-        let layout = self.layout.retargeted(cfg.target)
+        let over_runtime = not cfg.runtime.is_empty()
+        let image_name = if over_runtime { try self.image_file_name() } else { "" }
+        let layout = if over_runtime {
+            self.layout.for_image(cfg.target, image_name)
+        } else {
+            self.layout.retargeted(cfg.target)
+        }
         let image = layout.artifact("{name}.sosimg")
 
         // `--linker-script` replaces the manifest's; either way it must exist
@@ -1824,7 +1955,8 @@ extension Builder {
             case Err(_) -> {}
         }
 
-        let res = try self.resolve_deps()
+        let runtime = if over_runtime { try self.runtime_name(&cfg) } else { "" }
+        let res = if over_runtime { try self.image_graph(runtime, cfg.runtime) } else { try self.resolve_deps() }
         try self.check_module_paths(&res, "build")
 
         // One build per out-dir, as in `build`. The directory is the
@@ -1832,6 +1964,9 @@ extension Builder {
         let held = match OutDirLock.take(layout.dir()) {
             case Ok(taken) -> move taken,
             case Err(said) -> { return BuildError(msg: said) }
+        }
+        if over_runtime && not self.layout.is_out_dir() {
+            try self.claim_image_directory(&layout)
         }
 
         // The tools the build will run, resolved once: the hash names them and
@@ -1886,9 +2021,14 @@ extension Builder {
         // compiled separately so a HAL file and a shared runtime file can be
         // named without either knowing about the other. Each compiles as a
         // `[native]` C source does, so the headers it includes are tracked. The
-        // units are the package's own C, so they follow its level and flags.
+        // units are the package's own C, so they follow its level and flags. An
+        // image file's units (`--image`) are the image builder's: they compile
+        // at the level that governs the image and take none of the program's
+        // `c-flags`, whose own C keeps them.
+        let unit_level = if over_runtime { self.effective_optimize() } else { plan.root_optimize }
+        let unit_flags = if over_runtime { Vector<String>() } else { plan.root_flags.copy() }
         var unit_objects = Vector<String>()
-        let units = try! cfg.native.split(" ")
+        let units = cfg.native.copy()
         var u = 0
         while u < units.len() {
             let unit = units.get(u) ?? ""
@@ -1900,7 +2040,7 @@ extension Builder {
             let unit_object = layout.artifact("{name}.native{at}.o")
             let unit_depfile = "{unit_object}.d"
             let none = Vector<String>()
-            var args = native_compile_arguments(&cfg, unit, unit_object, plan.root_optimize, &none)
+            var args = native_compile_arguments(&cfg, unit, unit_object, unit_level, &none)
             let extra = c_extra_arguments(unit_depfile, &none, &none)
             var x = 0
             while x < extra.len() {
@@ -1908,10 +2048,10 @@ extension Builder {
                 x = x + 1
             }
             append_flags(&var args, &map_flags)
-            append_flags(&var args, &plan.root_flags)
+            append_flags(&var args, &unit_flags)
             try! image_jobs.push(CJob(package: name, archive: "", source: unit, object: unit_object, depfile: unit_depfile,
                                       keyfile: "{unit_object}.key", arguments: move args,
-                                      flags: plan.root_flags.copy()))
+                                      flags: unit_flags.copy()))
             try! unit_objects.push(unit_object)
         }
         // The build's one note about the object store, printed or not.
@@ -1919,9 +2059,15 @@ extension Builder {
         let obj = layout.artifact("{name}.o")
         let elf = layout.artifact("{name}.elf")
         let link_depfile = layout.artifact("{name}.link.d")
-        let link_tools = "clang={clang_id}\nld={linker_id}\ncpu={cfg.mcpu}\nfeatures={cfg.target_features}"
+        var link_tools = "clang={clang_id}\nld={linker_id}\ncpu={cfg.mcpu}\nfeatures={cfg.target_features}"
+        if over_runtime {
+            // The file decides the link (its script, its units, the image's
+            // priorities and window) and not the object, so two images that
+            // differ in it alone share one object.
+            link_tools = "{link_tools}\nimage-file={self.image}\nimage-text={image_text}"
+        }
         let saw_clang = self.saw_clang_identity(recorded, cfg.target)
-        let object_tools = self.object_tools(&cfg, saw_clang, obj)
+        let object_tools = self.object_tools(&cfg, saw_clang, obj, runtime)
         let object_stamp = layout.artifact("{name}.o.key")
         let link_stamp = layout.artifact("{name}.link.key")
         let okey = self.object_key(&res, &layout, &unit_objects, &plan, object_tools)
@@ -1976,7 +2122,7 @@ extension Builder {
                 record_build_stamp(object_stamp, &okey)
             } else {
                 print("   Compiling {name} v{self.manifest.version()} (sosimg, {cfg.target})")
-                try self.compile_image_object(&cfg, &res, &plan, source_file, obj)
+                try self.compile_image_object(&cfg, &res, &plan, source_file, obj, runtime)
                 // The key was taken before sawc read the inputs. One that is
                 // still the same vouches for the object; after an edit during
                 // the compile nothing does, and the next build compiles. An
@@ -2041,6 +2187,31 @@ extension Builder {
         }
     }
 
+    // `blade build --image FILE`: an image of this ordinary package over the
+    // runtime the file names. A program that is for sawos alone (`own_sos`, an
+    // `[sos]` table of its own) or is a runtime itself is refused, and the file
+    // is read once, here.
+    func build_over_runtime(&self, own_sos: Bool, force: Bool) -> Result<Int, BuildError> {
+        if own_sos {
+            return BuildError(msg: "blade build: `--image {self.image}` describes an image of a package that runs on any system, and `{self.manifest.name()}` has an [sos] table, so it is a program for sawos alone: build it without --image, or take the table out")
+        }
+        if self.manifest.is_runtime() {
+            return BuildError(msg: "blade build: `--image {self.image}` gives the program its runtime, and `{self.manifest.name()}` says it is one itself (`runtime = true`)")
+        }
+        let text = try read_image_file(self.image)
+        let loaded = match load_image_config(Path(s: self.image), text, self.requested_target) {
+            case Ok(found) -> move found,
+            case Err(e) -> { return BuildError(msg: "{e}") }
+        }
+        if let refusal = target_features_flag_refusal(self.target_features) {
+            return BuildError(msg: refusal)
+        }
+        let cpu_set = with_target_cpu(&loaded, self.target_cpu)
+        let features_set = with_target_features(&cpu_set, self.target_features)
+        let cfg = with_image_features(&features_set)
+        return self.build_sos_image(&cfg, force, text)
+    }
+
     // Compile the project. `force` bypasses build avoidance.
     //
     // A package whose manifest carries `[sos]` builds to an SOS process image
@@ -2050,9 +2221,20 @@ extension Builder {
         if let said = self.compiler_flag_refusal() {
             return BuildError(msg: said)
         }
+        if not self.image.is_empty() {
+            // A program with an [sos] table is told so first, whatever else
+            // its table lacks for this machine.
+            match has_sos_table(self.manifest.root_dir) {
+                case Ok(stated) -> { return self.build_over_runtime(stated, force) },
+                case Err(e) -> {
+                    let named = self.manifest.root_dir.join("Saw.toml").as_string()
+                    return BuildError(msg: sos_failure_text(named, "{e}"))
+                }
+            }
+        }
         var sos_cfg: SosConfig? = None
         match load_sos_config(self.manifest.root_dir, self.requested_target) {
-            case Ok(found) -> { sos_cfg = found },
+            case Ok(found) -> { sos_cfg = move found },
             case Err(e) -> {
                 let named = self.manifest.root_dir.join("Saw.toml").as_string()
                 return BuildError(msg: sos_failure_text(named, "{e}"))
@@ -2064,7 +2246,7 @@ extension Builder {
             }
             let cpu_set = with_target_cpu(&loaded, self.target_cpu)
             let cfg = with_target_features(&cpu_set, self.target_features)
-            return self.build_sos_image(&cfg, force)
+            return self.build_sos_image(&cfg, force, "")
         }
         if not self.linker_script.is_empty() {
             return BuildError(msg: "blade build: `--linker-script` applies to an image build ([sos] in Saw.toml), and this package builds no image for {self.layout.target_name()}")
@@ -2284,6 +2466,23 @@ extension Builder {
             case Ok(status) -> status.shell_code() as Int,
             case Err(e) -> BuildError(msg: "could not launch `{binary_name}`: {e}")
         }
+    }
+}
+
+// The bytes of an image file as text, which `blade build --image` reads once:
+// a refusal names the file and why it could not be read.
+func read_image_file(path: String) -> Result<String, BuildError> {
+    var file = match File.open(Path(s: path)) {
+        case Ok(handle) -> move handle,
+        case Err(e) -> { return BuildError(msg: "{path}: {e}") }
+    }
+    let data = match file.read() {
+        case Ok(bytes) -> move bytes,
+        case Err(e) -> { return BuildError(msg: "{path}: {e}") }
+    }
+    match data.to_string() {
+        case Ok(text) -> text,
+        case Err(_) -> BuildError(msg: "{path}: not UTF-8 text")
     }
 }
 

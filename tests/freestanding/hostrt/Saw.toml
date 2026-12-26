@@ -1,0 +1,11 @@
+[package]
+name = "fshostrt"
+version = "0.1.0"
+
+# The runtime an image case's program runs over: the suite's hosted runtime
+# (`fshost`, on `fsrt`) named as a package, so an image file can say
+# `runtime = "../hostrt"` and the program says nothing about it.
+runtime = true
+
+[dependencies]
+fshost = { path = "../host" }

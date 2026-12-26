@@ -1,0 +1,9 @@
+[package]
+name = "fshost"
+version = "0.1.0"
+
+# What a hosted program needs of its runtime beside `fsrt`, as a package, so
+# that `hostrt` (the runtime of the image cases) can depend on it. The other
+# hosted cases reach it through `--module-path`.
+[dependencies]
+fsrt = { path = "../rt" }

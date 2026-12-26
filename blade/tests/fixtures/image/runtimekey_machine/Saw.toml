@@ -1,0 +1,10 @@
+[package]
+name = "runtimekeymachine"
+version = "0.1.0"
+
+[sos]
+emit = "sosimg"
+
+[sos.riscv32-unknown-none-elf]
+linker-script = "x.ld"
+runtime = "../rt"

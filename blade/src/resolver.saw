@@ -634,6 +634,76 @@ public func resolve(root: Manifest) -> Result<Resolution, ResolveError> {
     resolve_into(root, Resolution())
 }
 
+// The requirer an image's runtime edge carries. It is no package's name, so no
+// walk from the root reaches the edge (`program_packages`).
+func runtime_requirer() -> String {
+    "(image runtime)"
+}
+
+/// `root`'s graph with the runtime package in `runtime_dir`, a directory (from
+/// where Blade runs), beside its own dependencies: what an image of the program is
+/// built from. The runtime is one more edge of the walk, the last, so every
+/// package the program needs is visited first and in the order `resolve` visits
+/// it. A package both need is one row when both name one directory and refused
+/// when they name two; the program may not share a name with a package of the
+/// runtime. Git runs once, whatever the answer is used for.
+public func resolve_with_runtime(root: Manifest, runtime_name: String, runtime_dir: String) -> Result<Resolution, ResolveError> {
+    var work = Vector<WorkItem>()
+    try! work.push(WorkItem.Edge(dep_name: runtime_name, source: DepSource.PathDep(dir: runtime_dir), constraint: "",
+                                 requirer: runtime_requirer(), base_dir: root.root_dir))
+    let found = try resolve_onto(root, Resolution(), move work)
+    if found.index_of(root.name()) >= 0 {
+        let at = found.loc(found.index_of(root.name()))
+        return ResolveError(msg: "`{root.name()}` is this package's name and a package's of its runtime ({at}): a program can hold one package of a name, so rename this one")
+    }
+    move found
+}
+
+/// The rows of `res` the program itself needs, in `res`'s order: those a walk
+/// from `root_name` over the dependency edges reaches. What the runtime alone
+/// needs is left out, so the lock of an image's build is the lock of the host's.
+public func program_packages(res: &Resolution, root_name: String) -> Resolution {
+    var reached = Vector<Bool>()
+    var i = 0
+    while i < res.len() {
+        try! reached.push(false)
+        i = i + 1
+    }
+    var frontier = Vector<String>()
+    try! frontier.push(root_name)
+    while frontier.len() > 0 {
+        let from = frontier.pop() ?? ""
+        var k = 0
+        while k < res.edge_count() {
+            if res.edge_from(k).equals(from) {
+                let at = res.index_of(res.edge_to(k))
+                if at >= 0 && not (reached.get(at) ?? true) {
+                    reached[at] = true
+                    try! frontier.push(res.name(at))
+                }
+            }
+            k = k + 1
+        }
+    }
+    var own = Resolution()
+    var r = 0
+    while r < res.len() {
+        if reached.get(r) ?? false {
+            own.add(res.name(r), res.version(r), res.kind(r), res.loc(r), res.declared(r), res.rev(r))
+        }
+        r = r + 1
+    }
+    var e = 0
+    while e < res.edge_count() {
+        let from = res.edge_from(e)
+        if from.equals(root_name) || own.index_of(from) >= 0 {
+            own.add_edge(from, res.edge_to(e))
+        }
+        e = e + 1
+    }
+    move own
+}
+
 // The same graph from what is on disk, for a command that only describes the
 // package: no git runs and nothing is written, a git dependency is the
 // checkout under `.blade/deps/`, and one that is not there is recorded
@@ -644,10 +714,16 @@ public func resolve_on_disk(root: Manifest) -> Result<Resolution, ResolveError> 
 }
 
 func resolve_into(root: Manifest, start: Resolution) -> Result<Resolution, ResolveError> {
+    resolve_onto(root, move start, Vector<WorkItem>())
+}
+
+// `resolve_into` with `first` at the bottom of the worklist, so visited after
+// every edge of the root's.
+func resolve_onto(root: Manifest, start: Resolution, first: Vector<WorkItem>) -> Result<Resolution, ResolveError> {
     var resolution = move start
     var reqs = ReqList()
     var stack = Vector<String>()
-    var work = Vector<WorkItem>()
+    var work = move first
 
     let deps = match root.dependencies() {
         case Ok(x) -> move x,

@@ -67,6 +67,12 @@ Steps, each printed, the first failure ending the run:
      there is a warning, `[lint]` applies, and a manifest Blade refuses is refused, naming it.
   5k. `blade build` of a program that is refused shows sawc's diagnostics as text with the source
      line on a pseudo-terminal, and as records through a pipe.
+  5l. An ordinary package built as an image over a runtime its file names (`blade build --image`):
+     each refusal, the lock the host's byte for byte (a git dependency asked once), two images and
+     a host build side by side, a changed runtime file or image file, a touched one, a file changed
+     during the build, one object for two images, the same name from two directories, `--out-dir`.
+  5m. The places and the program's keys of an image: spaces, a moved or copied project, a moved file, a
+     file through a link, the program's `Saw.toml` row by row, the flags beside `--image`.
   6. `blade new` and `blade run` make and run a package in a directory under
      `.build/`.
 
@@ -3858,6 +3864,633 @@ def check_blade_test_debug_map(binary=None):
         raise Failure("blade test's link named an object that is not there\n%s" % out)
 
 
+IMAGE_TRIPLE = "riscv32-unknown-none-elf"
+
+
+def image_case(root, name="imagepkg"):
+    """(package directory, its image file) of the image case copied into `root`,
+    the package under another name when `name` says so."""
+    return os.path.join(root, name), os.path.join(root, "images", "riscv32.toml")
+
+
+def copy_package(root, source, name, edit=None):
+    """A copy of the package `source` under `root/name`, its manifest edited by `edit`."""
+    target = os.path.join(root, name)
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(os.path.join(root, source), target, ignore=shutil.ignore_patterns(".build", "Saw.lock", ".blade"))
+    if edit:
+        manifest = os.path.join(target, "Saw.toml")
+        with open(manifest, encoding="utf-8") as f:
+            text = f.read()
+        write_text(manifest, edit(text))
+    return target
+
+
+def image_file_text(extra="", runtime="../hostrt", script="../hal/riscv32/link.ld", keys=True):
+    """An image file for the riscv32 image case; `extra` follows its keys."""
+    lines = ['[sos]', 'emit = "sosimg"', 'target = "%s"' % IMAGE_TRIPLE, 'linker-script = "%s"' % script,
+             'native = "../hal/riscv32/boot.S ../hal/support.c ../hal/hosted.c"']
+    if keys:
+        lines.append('runtime = "%s"' % runtime)
+    return "\n".join(lines) + "\n" + extra
+
+
+def git_wrapper(directory, log):
+    """A `git` in `directory` that logs its arguments to `log` and runs the real one."""
+    real = shutil.which("git")
+    os.makedirs(directory, exist_ok=True)
+    write_script(os.path.join(directory, "git"), '#!/bin/bash\necho "$@" >> "%s"\nexec "%s" "$@"\n' % (log, real))
+    return directory
+
+
+def check_blade_image_of_package(binary=None):
+    """`blade build --image FILE`: an ordinary package built as an image over a
+    runtime its file names. Each refusal says why and names the file or key; the
+    lock after an image build is the host build's, byte for byte, with and without
+    a git dependency, and git is asked once; two images and a host build of one
+    package stand side by side; a changed runtime file rebuilds the image and
+    leaves the host build up to date; a changed file relinks, a touched one with
+    the same bytes does not, and one object serves two images that differ in the
+    link script; a file changed while the build runs is not the one it recorded;
+    a second file of one name from another directory is refused; `--out-dir`
+    puts the image where it is asked."""
+    binary = binary or SELF_BUILT
+    if not has_sawc_record(IMAGE_TRIPLE):
+        print("blade: no sawc record for %s: an image of an ordinary package is not checked" % IMAGE_TRIPLE, flush=True)
+        return
+    package, root = image_package()
+    package, image = image_case(root)
+    flags = ["build", "--image", "../images/riscv32.toml"]
+    built = os.path.join(package, ".build", "image", "riscv32")
+    store = os.path.join(root, "store")
+
+    print("blade: blade build --image refuses what it cannot build", flush=True)
+    refusals = [
+        ("an absent file", "../images/absent.toml", None, "../images/absent.toml: "),
+        ("an unknown key", "../images/k.toml", image_file_text('toolchain = "x"\n'), "../images/k.toml:"),
+        ("a second table", "../images/t.toml", image_file_text("\n[other]\nx = 1\n"), "`other` is a second table"),
+        ("no runtime", "../images/n.toml", image_file_text(keys=False), "../images/n.toml: [sos] runtime is required"),
+        ("a runtime that is no runtime", "../images/r.toml", image_file_text(runtime="../imagedep"),
+         "the package `fsimagedep` in"),
+        ("a runtime that is not there", "../images/w.toml", image_file_text(runtime="../nowhere"), "../images/w.toml: [sos] runtime: "),
+    ]
+    for what, path, text, wanted in refusals:
+        if text is not None:
+            write_text(os.path.join(package, path), text)
+        print("blade:   %s" % what, flush=True)
+        blade_refused(binary, ["build", "--image", path], package, wanted)
+    blade_refused(binary, ["build", "--image", "../images/r.toml"], package, "its Saw.toml lacks `runtime = true`")
+    for command in ("run", "test", "lint"):
+        print("blade:   blade %s --image" % command, flush=True)
+        blade_refused(binary, [command, "--image", "../images/riscv32.toml"], package, "`--image` applies to `blade build`")
+    own = copy_package(root, "imagepkg", "ownsos", lambda t: t.replace('name = "fsimage"', 'name = "ownsos"') + '\n[sos]\nemit = "sosimg"\n'
+                       'target = "%s"\nlinker-script = "x.ld"\n' % IMAGE_TRIPLE)
+    print("blade:   a program with an [sos] table", flush=True)
+    blade_refused(binary, flags, own, "has an [sos] table, so it is a program for sawos alone")
+    keyed = copy_package(root, "imagepkg", "keyed", lambda t: t.replace('name = "fsimage"', 'name = "keyed"') + '\n[sos]\nemit = "sosimg"\n'
+                         'target = "%s"\nlinker-script = "x.ld"\nruntime = "../hostrt"\n' % IMAGE_TRIPLE)
+    print("blade:   `runtime` in a package's own [sos]", flush=True)
+    blade_refused(binary, ["build"], keyed, "`blade build --image FILE`")
+    asruntime = copy_package(root, "imagepkg", "asruntime", lambda t: t.replace('name = "fsimage"\nversion = "0.1.0"\n',
+                                                                                'name = "asruntime"\nversion = "0.1.0"\nruntime = true\n'))
+    print("blade:   a program that is a runtime itself", flush=True)
+    blade_refused(binary, flags, asruntime, "says it is one itself")
+    shutil.copytree(os.path.join(root, "rt"), os.path.join(root, "rt_copy"))
+    clash = copy_package(root, "imagepkg", "clash", lambda t: t.replace('name = "fsimage"', 'name = "clash"') +
+                         'fsrt = { path = "../rt_copy" }\n')
+    print("blade:   one name from two directories", flush=True)
+    blade_refused(binary, flags, clash, "dependency resolution failed for `clash` over the runtime `fshostrt`: package `fsrt` is required from two different sources")
+    named = copy_package(root, "imagepkg", "fshost", lambda t: t.replace('name = "fsimage"', 'name = "fshost"'))
+    print("blade:   a program named like a package of its runtime", flush=True)
+    blade_refused(binary, flags, named, "`fshost` is this package's name and a package's of its runtime")
+    for leftover in ("ownsos", "keyed", "asruntime", "clash", "fshost"):
+        if os.path.exists(os.path.join(root, leftover, "Saw.lock")):
+            raise Failure("a refused image build of %s wrote a Saw.lock" % leftover)
+
+    print("blade: the lock of an image is the host's", flush=True)
+    lock = os.path.join(package, "Saw.lock")
+    blade_ok(binary, ["build"], package, "Finished")
+    host_lock = read_bytes(lock)
+    os.remove(lock)
+    out = blade_ok(binary, flags, package, "Compiling fsimage v0.1.0 (sosimg, %s)" % IMAGE_TRIPLE)
+    if "Finished .build/image/riscv32/fsimage.sosimg (" not in out:
+        raise Failure("an image build did not finish in .build/image/riscv32\n%s" % out)
+    if read_bytes(lock) != host_lock:
+        raise Failure("the image build wrote another Saw.lock than the host build")
+    for word in (b"fshost", b"fsrt", b"fshostrt"):
+        if word in read_bytes(lock):
+            raise Failure("Saw.lock names %s" % word.decode())
+    before = read_bytes(lock)
+    blade_ok(binary, flags + ["--force"], package, "Finished")
+    if read_bytes(lock) != before:
+        raise Failure("an image build changed an existing Saw.lock")
+    blade_ok(binary, flags, package, "(up to date)")
+
+    print("blade: the lock with a git dependency, and git asked once", flush=True)
+    repo = os.path.join(root, "gitdep")
+    write_text(os.path.join(repo, "Saw.toml"), '[package]\nname = "gitdep"\nversion = "1.0.0"\n')
+    write_text(os.path.join(repo, "src", "lib.saw"), "public func one() -> Int {\n    1\n}\n")
+    for cmd in (["init", "-q"], ["config", "user.email", "t@example.com"], ["config", "user.name", "Tester"],
+                ["config", "commit.gpgsign", "false"], ["add", "-A"], ["commit", "-q", "-m", "one"], ["tag", "v1.0.0"]):
+        code, out = run(["git"] + cmd, 60, cwd=repo)
+        if code != 0:
+            raise Failure("git %s failed\n%s" % (" ".join(cmd), out))
+    url = "file://" + repo
+    gitted = copy_package(root, "imagepkg", "gitted", lambda t: t.replace('name = "fsimage"', 'name = "gitted"') +
+                          'gitdep = { git = "%s", version = "1.0.0" }\n' % url)
+    log = os.path.join(root, "git.log")
+    env = blade_environment({"PATH": git_wrapper(os.path.join(root, "gitbin"), log) + os.pathsep + os.environ.get("PATH", "")})
+
+    def asked():
+        lines = [line for line in log_lines(log) if "ls-remote" in line]
+        if os.path.exists(log):
+            os.remove(log)
+        return len(lines)
+
+    blade_ok(binary, ["build"], gitted, "Finished", env)
+    host_asked = asked()
+    git_lock = read_bytes(os.path.join(gitted, "Saw.lock"))
+    os.remove(os.path.join(gitted, "Saw.lock"))
+    blade_ok(binary, flags, gitted, "Finished", env)
+    if read_bytes(os.path.join(gitted, "Saw.lock")) != git_lock:
+        raise Failure("the image build with a git dependency wrote another Saw.lock than the host build")
+    if asked() != host_asked or host_asked != 1:
+        raise Failure("the image build asked git %d time(s), the host build %d, and each should ask once" % (asked(), host_asked))
+    blade_ok(binary, flags, gitted, "(up to date)", env)
+
+    print("blade: two images and a host build side by side", flush=True)
+    shutil.rmtree(os.path.join(package, ".build"), ignore_errors=True)
+    hal = os.path.join(root, "hal", "riscv32")
+    other_script = os.path.join(hal, "other.ld")
+    shutil.copy(os.path.join(hal, "link.ld"), other_script)
+    rewrite_text_address(other_script, "0x80010000")
+    write_text(os.path.join(root, "images", "other.toml"), image_file_text(script="../hal/riscv32/other.ld"))
+    env = store_environment(store)
+    results = concurrent_blades(binary, [(flags, package), (["build", "--image", "../images/other.toml"], package),
+                                         (["build"], package)], env)
+    for (code, out, _), what in zip(results, ("the first image", "the second image", "the host build")):
+        if code != 0 or "Finished" not in out:
+            raise Failure("%s, built beside the others, exited %s\n%s" % (what, code, out))
+    other = os.path.join(package, ".build", "image", "other")
+    for directory, entry in ((built, 0x80000000), (other, 0x80010000)):
+        if elf_entry(os.path.join(directory, "fsimage.elf")) != entry:
+            raise Failure("the image in %s is not linked where its script says" % directory)
+    if not os.path.exists(os.path.join(package, ".build", "host", "fsimage")):
+        raise Failure("the host build left no program")
+    blade_ok(binary, flags, package, "(up to date)", env)
+    blade_ok(binary, ["build", "--image", "../images/other.toml"], package, "(up to date)", env)
+    blade_ok(binary, ["build"], package, "(up to date)", env)
+    if read_bytes(os.path.join(built, "fsimage.o")) != read_bytes(os.path.join(other, "fsimage.o")):
+        raise Failure("two images that differ in the link script alone have two objects")
+    if len(saw_entries(store)) != 1:
+        raise Failure("two images that differ in the link script alone stored %s" % saw_entries(store))
+    shutil.rmtree(other)
+    out = blade_ok(binary, ["build", "--image", "../images/other.toml"], package, "Linking fsimage (object from the store)", env)
+
+    print("blade: a changed runtime file rebuilds the image and not the host build", flush=True)
+    append_text(os.path.join(root, "host", "src", "lib.saw"), "\n// edited\n")
+    blade_ok(binary, flags, package, "Compiling fsimage", env)
+    blade_ok(binary, ["build"], package, "(up to date)", env)
+    blade_ok(binary, flags, package, "(up to date)", env)
+
+    print("blade: a changed file relinks, a touched one does not", flush=True)
+    append_text(image, "# a comment\n")
+    blade_ok(binary, flags, package, "Linking fsimage (objects up to date)", env)
+    blade_ok(binary, flags, package, "(up to date)", env)
+    stat = os.stat(image)
+    os.utime(image, (stat.st_atime + 100, stat.st_mtime + 100))
+    blade_ok(binary, flags, package, "(up to date)", env)
+
+    print("blade: a file changed while the build runs is not the one it recorded", flush=True)
+    racing = os.path.join(root, "images", "racing.toml")
+    write_text(racing, image_file_text())
+    hook, compiler = os.path.join(root, "edit-file.sh"), os.path.join(root, "editingsawc.sh")
+    write_text(hook, 'echo "# edited during the compile" >> "%s"\n' % racing)
+    logging_tool(compiler, os.path.join(root, "editing.log"), build.SAWC, hook)
+    race = ["build", "--image", "../images/racing.toml"]
+    blade_ok(binary, race, package, "Finished", blade_environment({"SAWC": compiler}))
+    out = blade_ok(binary, race, package, "Linking", blade_environment({"SAWC": compiler}))
+    if "(up to date)" in out:
+        raise Failure("a build said it was up to date for a file that changed during the one before\n%s" % out)
+
+    print("blade: a second file of one name from another directory is refused", flush=True)
+    write_text(os.path.join(root, "other", "riscv32.toml"), image_file_text())
+    blade_refused(binary, ["build", "--image", "../other/riscv32.toml"], package, "two image files of one name")
+    code, out = run_blade(binary, ["build", "--image", "../other/riscv32.toml"], package, env)
+    if "../other/riscv32.toml" not in out or os.path.join(root, "images", "riscv32.toml") not in out:
+        raise Failure("the refusal does not name both files\n%s" % out)
+    blade_ok(binary, ["build", "--image", "../other/riscv32.toml", "--out-dir", os.path.join(root, "out-other")],
+             package, "Finished", env)
+    blade_ok(binary, flags, package, "(up to date)", env)
+
+    print("blade: the directory is the file's name without .toml and .image", flush=True)
+    write_text(os.path.join(root, "images", "box.image.toml"), image_file_text())
+    blade_ok(binary, ["build", "--image", "../images/box.image.toml"], package, "Finished .build/image/box/fsimage.sosimg", env)
+
+    print("blade: --out-dir, and the flags that work beside a manifest", flush=True)
+    out_dir = os.path.join(root, "out-image")
+    blade_ok(binary, flags + ["--out-dir", out_dir], package, "Finished %s" % os.path.join(out_dir, "fsimage.sosimg"), env)
+    blade_ok(binary, flags + ["--out-dir", out_dir], package, "(up to date)", env)
+    blade_ok(binary, flags + ["--out-dir", out_dir, "--optimize", "size"], package, "Compiling fsimage", env)
+    blade_ok(binary, flags + ["--out-dir", out_dir, "--optimize", "size", "--linker-script", other_script], package, "Linking", env)
+    if elf_entry(os.path.join(out_dir, "fsimage.elf")) != 0x80010000:
+        raise Failure("--linker-script did not replace the file's")
+    if os.path.exists(os.path.join(out_dir, "image-file")):
+        raise Failure("--out-dir was claimed by a file")
+
+
+def edit_file(path, change):
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    write_text(path, change(text))
+
+
+LAST_IMAGE_OUTPUT = [""]
+
+
+def image_ok(binary, args, cwd, what, env=None, expect="Finished"):
+    """Run `blade args` expecting success; `what` names the row in a failure."""
+    code, out = run_blade(binary, args, cwd, env)
+    LAST_IMAGE_OUTPUT[0] = "blade %s said:\n%s" % (" ".join(args), out)
+    if code != 0 or expect not in out:
+        raise Failure("%s: blade %s exited %s and did not print %r\n%s" % (what, " ".join(args), code, expect, out))
+    return out
+
+
+def image_fails(binary, args, cwd, what, text, env=None):
+    """Run `blade args` expecting a refusal that holds `text`."""
+    code, out = run_blade(binary, args, cwd, env)
+    if code == 0 or text not in out:
+        raise Failure("%s: blade %s exited %s and did not refuse with %r\n%s" % (what, " ".join(args), code, text, out))
+    return out
+
+
+def recorded_tool_path(triple, name):
+    """The path `sawc tools --target TRIPLE` names for `name`, or None."""
+    code, out = run([build.SAWC, "tools", "--target", triple], SMOKE_TIMEOUT_S)
+    for line in out.splitlines():
+        if line.startswith(name + " "):
+            return line.split(" ", 1)[1].strip()
+    return None
+
+
+def clang_log(root, triple):
+    """(environment, log directory) of a Blade whose C compiler records each of its compiles in a
+    file of its own in the directory: the compiles run at once, and lines appended to one file by
+    that many processes are torn once they are long."""
+    real = recorded_tool_path(triple, "clang")
+    if not real:
+        raise Failure("sawc records no clang for %s" % triple)
+    log = os.path.join(root, "clang-%s.log" % triple)
+    wrapper = os.path.join(root, "loggingclang-%s.sh" % triple)
+    write_script(wrapper, '#!/bin/bash\nif [ "$1" = --version ] || [ "$1" = "-###" ]; then exec "%s" "$@"; fi\n'
+                 'echo "$@" > "%s/$$.$RANDOM"\nexec "%s" "$@"\n' % (real, log, real))
+    clear_log(log)
+    return blade_environment({"SOS_CLANG": wrapper}), log
+
+
+def clear_log(log):
+    shutil.rmtree(log, ignore_errors=True)
+    os.makedirs(log)
+
+
+def log_entries(log):
+    """The lines the compiles recorded in the log directory."""
+    found = []
+    for name in sorted(os.listdir(log)) if os.path.isdir(log) else []:
+        found += log_lines(os.path.join(log, name))
+    return found
+
+
+def compile_line(log, unit):
+    """The recorded arguments of the compile of the file whose name ends in `unit`."""
+    found = []
+    for line in log_entries(log):
+        words = line.split(" ")
+        if "-c" in words and words.index("-c") + 1 < len(words) and words[words.index("-c") + 1].endswith(unit):
+            found.append(line)
+    if not found:
+        raise Failure("no logged compile of %s in %s (exists: %s): %s\n%s" % (unit, log, os.path.exists(log), log_entries(log),
+                                                                          LAST_IMAGE_OUTPUT[0]))
+    return found[-1]
+
+
+def manifest_extra(package, extra="", header=""):
+    """Add `extra` at the end of the program's Saw.toml and `header` after its version line."""
+    edit_file(os.path.join(package, "Saw.toml"), lambda t: t.replace('version = "0.1.0"\n', 'version = "0.1.0"\n' + header, 1) + extra)
+
+
+def image_objects(package, unit):
+    at = os.path.join(package, ".build", "image", unit)
+    found = {}
+    for where, _, names in os.walk(at):
+        for name in names:
+            if name.endswith(".o"):
+                found[os.path.relpath(os.path.join(where, name), at)] = read_bytes(os.path.join(where, name))
+    return found
+
+
+def check_blade_image_program_keys(binary=None):
+    """The program's own `Saw.toml` in `blade build --image`, one row of the README's table at a
+    time: `[native]` C and its two triples, no C library, `libraries`, the runtime's own C and
+    `[sos]`, `[lint]` on both sides, `no-hidden-alloc` on both, `max-task-frame`, `optimize`, and
+    the image file's C, which takes none of the program's `c-flags`, `defines` and level."""
+    binary = binary or SELF_BUILT
+    if not has_sawc_record(IMAGE_TRIPLE):
+        print("blade: no sawc record for %s: the program's keys in an image are not checked" % IMAGE_TRIPLE, flush=True)
+        return
+    flags = ["build", "--image", "../images/riscv32.toml"]
+    unit = os.path.join(".build", "image", "riscv32")
+
+    def fresh():
+        root = image_package()[1]
+        return root, os.path.join(root, "imagepkg")
+
+    print("blade: image: [native] C of three tables, no C library, libraries", flush=True)
+    root, package = fresh()
+    write_text(os.path.join(package, "c", "both.c"), "int mine_both(void) { return 1; }\n")
+    write_text(os.path.join(package, "c", "here.c"), "#ifndef __riscv\n#error not riscv\n#endif\nint mine_here(void) { return 2; }\n")
+    write_text(os.path.join(package, "c", "host.c"), "#ifdef __riscv\n#error riscv\n#endif\n#include <stdio.h>\nint mine_host(void) { return 3; }\n")
+    host = sawc_host_target()
+    first = read_bytes(os.path.join(package, "Saw.toml")).decode()
+    write_text(os.path.join(package, "Saw.toml"), first + '\n[native]\nc-sources = ["c/both.c"]\n\n[native.%s]\nc-sources = ["c/here.c"]\n\n'
+               '[native.%s]\nc-sources = ["c/host.c"]\n' % (IMAGE_TRIPLE, host))
+    image_ok(binary, flags, package, "C of three tables, the image")
+    image_ok(binary, ["build"], package, "C of three tables, the host")
+    write_text(os.path.join(package, "c", "both.c"), "#include <stdio.h>\nint mine_both(void) { return 1; }\n")
+    image_fails(binary, flags, package, "<stdio.h> in the image", "stdio.h")
+    image_ok(binary, ["build"], package, "<stdio.h> on the host")
+    write_text(os.path.join(package, "Saw.toml"), first + '\n[native]\nlibraries = ["z"]\n')
+    image_fails(binary, flags, package, "libraries in the image", "-lz")
+    image_ok(binary, ["build"], package, "libraries on the host")
+
+    print("blade: image: the runtime's own C and [sos] table", flush=True)
+    root, package = fresh()
+    write_text(os.path.join(root, "hostrt", "c", "leaf.c"), "int runtime_leaf(void) { return 1; }\n")
+    edit_file(os.path.join(root, "hostrt", "Saw.toml"), lambda t: t + '\n[native]\nc-sources = ["c/leaf.c"]\n\n[sos]\nemit = "sosimg"\n'
+              'target = "x"\nlinker-script = "none.ld"\n')
+    image_ok(binary, flags, package, "the runtime's C and [sos]")
+    write_text(os.path.join(root, "hostrt", "c", "leaf.c"), "int runtime_leaf(void) { return 2 }\n")
+    image_fails(binary, flags, package, "a mistake in the runtime's C", "C source(s) failed to compile")
+
+    print("blade: image: [lint] on both sides", flush=True)
+    root, package = fresh()
+    manifest_extra(package, "\n[lint]\ndeny = [\"while-true\"]\n")
+    spin = "\nfunc spin() {\n    while true {\n        break\n    }\n}\n"
+    image_ok(binary, flags, package, "denied, no finding")
+    edit_file(os.path.join(root, "hostrt", "src", "lib.saw"), lambda t: t + spin.replace("func", "public func"))
+    image_ok(binary, flags, package, "a finding in the runtime is not reported")
+    edit_file(os.path.join(package, "src", "main.saw"), lambda t: t + spin)
+    image_fails(binary, flags, package, "a finding in the program, image", "while-true")
+    image_fails(binary, ["build"], package, "a finding in the program, host", "while-true")
+
+    print("blade: image: no-hidden-alloc on both sides, max-task-frame", flush=True)
+    root, package = fresh()
+    manifest_extra(package, header="no-hidden-alloc = true\n")
+    image_ok(binary, flags, package, "no-hidden-alloc, nothing hidden")
+    said = '\nfunc said(n: Int) -> String {\n    "n is {n}"\n}\n'
+    edit_file(os.path.join(root, "hostrt", "src", "lib.saw"), lambda t: t + said.replace("func", "public func"))
+    image_fails(binary, flags, package, "no-hidden-alloc, one in the runtime", HIDDEN_ALLOC_DIAGNOSTIC)
+    root, package = fresh()
+    manifest_extra(package, header="no-hidden-alloc = true\n")
+    edit_file(os.path.join(package, "src", "main.saw"), lambda t: t + said)
+    image_fails(binary, flags, package, "no-hidden-alloc, one in the program", HIDDEN_ALLOC_DIAGNOSTIC)
+    root, package = fresh()
+    write_text(os.path.join(package, "src", "main.saw"), BIG_TASK_SOURCE % "main()")
+    manifest_extra(package, header='max-task-frame = "128KiB"\n')
+    image_ok(binary, flags, package, "128 KiB, a 70 KB frame")
+    edit_file(os.path.join(package, "Saw.toml"), lambda t: t.replace("128KiB", "64KiB"))
+    image_fails(binary, flags, package, "64 KiB, a 70 KB frame", TASK_FRAME_DIAGNOSTIC)
+
+    print("blade: image: optimize", flush=True)
+    root, package = fresh()
+    image_ok(binary, flags, package, "the default level")
+    plain = image_objects(package, "riscv32")["fsimage.o"]
+    manifest_extra(package, header='optimize = "none"\n')
+    image_ok(binary, flags, package, "optimize = none", expect="Compiling fsimage")
+    none = image_objects(package, "riscv32")["fsimage.o"]
+    image_ok(binary, flags + ["--optimize", "speed"], package, "--optimize over it", expect="Compiling fsimage")
+    speed = image_objects(package, "riscv32")["fsimage.o"]
+    if none == plain or speed != plain:
+        raise Failure("[package] optimize = none is the default level, or --optimize does not stand over it")
+
+    print("blade: image: the image file's C takes none of the program's flags, defines or level", flush=True)
+    root, package = fresh()
+    env, log = clang_log(root, IMAGE_TRIPLE)
+    write_text(os.path.join(package, "c", "own.c"), "int own(void) { return 1; }\n")
+    manifest_extra(package, '\n[native]\nc-sources = ["c/own.c"]\noptimize = "none"\ndefines = ["MINE=1"]\n'
+                   'c-flags = ["-Werror", "-Wmissing-prototypes"]\n')
+    edit_file(os.path.join(root, "hal", "support.c"), lambda t: "#ifdef MINE\n#error a define of the program reaches the image file's C\n#endif\n" + t)
+    image_fails(binary, flags, package, "the program's own C keeps its flags", "C source(s) failed to compile", env)
+    write_text(os.path.join(package, "c", "own.c"), "int own(void);\nint own(void) { return 1; }\n")
+    image_ok(binary, flags, package, "the program's flags, defines and level", env)
+    unit_line = compile_line(log, "hosted.c")
+    own_line = compile_line(log, "own.c")
+    if "-Wmissing-prototypes" in unit_line or "-Werror" in unit_line or "-O0" in unit_line or "-O2" not in unit_line:
+        raise Failure("the image file's unit took the program's flags or level:\n%s" % unit_line)
+    if "-Wmissing-prototypes" not in own_line or "-O0" not in own_line:
+        raise Failure("the program's own C lost its flags or level:\n%s" % own_line)
+    image_ok(binary, flags + ["--optimize", "size"], package, "--optimize size", env, expect="Compiling")
+    if "-Oz" not in compile_line(log, "hosted.c"):
+        raise Failure("--optimize size did not reach the image file's C:\n%s" % compile_line(log, "hosted.c"))
+
+
+def check_blade_image_options(binary=None):
+    """The flags and graphs beside `--image`: `--target-cpu` and `--target-features` change the
+    object and are checked, `--force` compiles, the file's feature list reaches the image's C, a
+    dependency's dependencies are in the lock whatever the runtime needs, one program over each of
+    two runtimes it depends on has two objects, and the refusals of a file that is not text or has
+    no name."""
+    binary = binary or SELF_BUILT
+    arm = "aarch64-unknown-none-elf"
+    if not (has_sawc_record(IMAGE_TRIPLE) and has_sawc_record(arm)):
+        print("blade: no sawc record for both triples: the flags beside --image are not checked", flush=True)
+        return
+    root, package = image_package()[1], None
+    package = os.path.join(root, "imagepkg")
+    flags = ["build", "--image", "../images/riscv32.toml"]
+    armed = ["build", "--image", "../images/arm64.toml"]
+
+    print("blade: image: --target-cpu, --target-features", flush=True)
+    image_ok(binary, armed, package, "arm64")
+    first = image_objects(package, "arm64")["fsimage.o"]
+    image_fails(binary, armed + ["--target-cpu", "cortex-a72"], package, "--target-cpu reaches sawc's table", "`--target-cpu cortex-a72`")
+    xtensa = "xtensa-esp-unknown-elf"
+    espressif = recorded_tool_path(xtensa, "clang")
+    if has_sawc_record(xtensa) and espressif and os.path.exists(espressif):
+        write_text(os.path.join(root, "images", "xtensa.toml"), image_file_text(runtime="../hostrt").replace(IMAGE_TRIPLE, xtensa)
+                   .replace("riscv32/link.ld", "xtensa/link.ld").replace("riscv32/boot.S", "xtensa/boot.S"))
+        xt = ["build", "--image", "../images/xtensa.toml"]
+        xenv, xlog = clang_log(root, xtensa)
+        image_ok(binary, xt, package, "xtensa", xenv)
+        if "-mcpu=esp32s3" not in compile_line(xlog, "hosted.c"):
+            raise Failure("the default CPU of xtensa is not esp32s3:\n%s" % compile_line(xlog, "hosted.c"))
+        clear_log(xlog)
+        image_ok(binary, xt + ["--target-cpu", "esp32"], package, "--target-cpu esp32", xenv, expect="Compiling fsimage")
+        if "-mcpu=esp32 " not in compile_line(xlog, "hosted.c") + " ":
+            raise Failure("--target-cpu esp32 did not reach the image's C:\n%s" % compile_line(xlog, "hosted.c"))
+        image_fails(binary, xt + ["--target-cpu", "nonsense"], package, "--target-cpu nonsense", "`--target-cpu nonsense`")
+    else:
+        print("blade: no Espressif clang: --target-cpu is checked by its refusal alone", flush=True)
+    image_ok(binary, armed + ["--target-features", "-neon,-fp-armv8,+crc"], package, "--target-features", expect="Compiling fsimage")
+    image_fails(binary, armed + ["--target-features", "neon"], package, "--target-features spelling", "which is not a feature list")
+
+    print("blade: image: --force compiles", flush=True)
+    image_ok(binary, flags, package, "first")
+    image_ok(binary, flags, package, "again", expect="(up to date)")
+    out = image_ok(binary, flags + ["--force"], package, "--force", expect="Compiling fsimage")
+    if "(up to date)" in out:
+        raise Failure("--force said up to date\n%s" % out)
+
+    print("blade: image: the file's feature list reaches the image's C", flush=True)
+    env, log = clang_log(root, arm)
+    shutil.rmtree(os.path.join(package, ".build"), ignore_errors=True)
+    image_ok(binary, armed, package, "with the list", env)
+    if "-fp-armv8" not in compile_line(log, "hosted.c"):
+        raise Failure("the file's feature list did not reach the image's C:\n%s" % compile_line(log, "hosted.c"))
+    before = image_objects(package, "arm64")
+    edit_file(os.path.join(root, "images", "arm64.toml"), lambda t: t.replace('target-features = "-neon,-fp-armv8"\n', ""))
+    clear_log(log)
+    image_ok(binary, armed, package, "without the list", env, expect="Compiling")
+    if "-fp-armv8" in compile_line(log, "hosted.c"):
+        raise Failure("a file with no list still gave the image's C one:\n%s" % compile_line(log, "hosted.c"))
+    after = image_objects(package, "arm64")
+    if before["fsimage.native2.o"] == after["fsimage.native2.o"] and before["fsimage.o"] == after["fsimage.o"]:
+        raise Failure("removing the file's feature list changed neither half")
+
+    print("blade: image: a dependency's dependencies are in the lock", flush=True)
+    root, package = image_package()[1], None
+    package = os.path.join(root, "imagepkg")
+    for name, wants in (("deepest", ""), ("deep", 'deepest = { path = "../deepest" }\nfsrt = { path = "../rt" }\n'),
+                        ("rtdeep", 'deepest = { path = "../deepest" }\n')):
+        write_text(os.path.join(root, name, "Saw.toml"), '[package]\nname = "%s"\nversion = "0.1.0"\n%s' % (name, "\n[dependencies]\n" + wants if wants else ""))
+        write_text(os.path.join(root, name, "src", "lib.saw"), "public func of_%s() -> Int {\n    1\n}\n" % name)
+    edit_file(os.path.join(root, "imagedep", "Saw.toml"), lambda t: t + '\n[dependencies]\ndeep = { path = "../deep" }\n')
+    edit_file(os.path.join(root, "hostrt", "Saw.toml"), lambda t: t + 'rtdeep = { path = "../rtdeep" }\n')
+    lock = os.path.join(package, "Saw.lock")
+    os.remove(lock)
+    image_ok(binary, ["build"], package, "the host")
+    host = read_bytes(lock)
+    os.remove(lock)
+    image_ok(binary, flags, package, "the image")
+    if read_bytes(lock) != host:
+        raise Failure("the lock of the image is not the host's with a dependency of a dependency")
+    for word in (b"deep", b"deepest", b"fsrt"):
+        if b"[pkg.%s]" % word not in host:
+            raise Failure("the lock lacks %s" % word.decode())
+    for word in (b"rtdeep", b"fshost", b"fshostrt"):
+        if b"[pkg.%s]" % word in host:
+            raise Failure("the lock holds %s" % word.decode())
+
+    print("blade: image: a program over each of two runtimes it depends on", flush=True)
+    root, package = image_package()[1], None
+    package = os.path.join(root, "imagepkg")
+    write_text(os.path.join(root, "otherrt", "Saw.toml"), read_bytes(os.path.join(root, "hostrt", "Saw.toml")).decode().replace("fshostrt", "fsotherrt"))
+    write_text(os.path.join(root, "otherrt", "src", "lib.saw"), read_bytes(os.path.join(root, "hostrt", "src", "lib.saw")).decode())
+    write_text(os.path.join(root, "images", "second.toml"), image_file_text(runtime="../otherrt"))
+    manifest_extra(package, 'fshostrt = { path = "../hostrt" }\nfsotherrt = { path = "../otherrt" }\n')
+    os.remove(os.path.join(package, "Saw.lock"))
+    env = store_environment(os.path.join(root, "store"))
+    image_ok(binary, flags, package, "the first runtime", env)
+    out = image_ok(binary, ["build", "--image", "../images/second.toml"], package, "the second runtime", env, expect="Compiling fsimage")
+    if "(object from the store)" in out:
+        raise Failure("the image over the second runtime took the first's object\n%s" % out)
+    image_ok(binary, flags, package, "the first, up to date", env, expect="(up to date)")
+
+    print("blade: image: a file that is not text, and names of nothing", flush=True)
+    root, package = image_package()[1], None
+    package = os.path.join(root, "imagepkg")
+    with open(os.path.join(root, "images", "bin.toml"), "wb") as f:
+        f.write(b"[sos]\xff\xfe")
+    image_fails(binary, ["build", "--image", "../images/bin.toml"], package, "not UTF-8", "not UTF-8")
+    for name in (".toml", "..toml", "...toml"):
+        write_text(os.path.join(root, "images", name), image_file_text())
+        image_fails(binary, ["build", "--image", "../images/" + name], package, "named `%s`" % name, "has no name to build in")
+    write_text(os.path.join(root, "images", "a b.toml"), image_file_text())
+    image_ok(binary, ["build", "--image", "../images/a b.toml"], package, "named `a b.toml`", expect=".build/image/a b/fsimage.sosimg")
+
+    print("blade: image: the messages of a wrong path and of an [sos] table", flush=True)
+    root, package = image_package()[1], None
+    package = os.path.join(root, "imagepkg")
+    edit_file(os.path.join(package, "Saw.toml"), lambda t: t.replace("../imagedep", "../imagedeb"))
+    os.remove(os.path.join(package, "Saw.lock"))
+    image_fails(binary, flags, package, "a wrong path of its own", "dependency resolution failed for `fsimage` over the runtime `fshostrt`:")
+    root, package = image_package()[1], None
+    package = os.path.join(root, "imagepkg")
+    manifest_extra(package, '\n[sos]\nemit = "sosimg"\n\n[sos.riscv32-unknown-none-elf]\nlinker-script = "a.ld"\n'
+                   '\n[sos.aarch64-unknown-none-elf]\nlinker-script = "b.ld"\n')
+    for extra in ([], ["--target", IMAGE_TRIPLE]):
+        out = image_fails(binary, flags + extra, package, "two machines in its own [sos]", "has an [sos] table")
+        if "--target" in out.split("has an [sos] table")[0]:
+            raise Failure("a program with an [sos] table was told about --target first\n%s" % out)
+
+
+def check_blade_image_places(binary=None):
+    """Where an image's files are: a space in the directory of the file and in the package's own,
+    a project moved or copied with its `.build`, a file that was moved, two files of one name, and
+    a file reached through a link when a package both need is one directory."""
+    binary = binary or SELF_BUILT
+    if not has_sawc_record(IMAGE_TRIPLE):
+        print("blade: no sawc record for %s: the places of an image are not checked" % IMAGE_TRIPLE, flush=True)
+        return
+    flags = ["build", "--image", "../images/riscv32.toml"]
+    package, root = image_package()
+    package = os.path.join(root, "imagepkg")
+
+    print("blade: image: a space in the file's directory and in the package's own", flush=True)
+    spaced = os.path.join(WORK_DIR, "a b", "project")
+    shutil.rmtree(os.path.dirname(spaced), ignore_errors=True)
+    os.makedirs(os.path.dirname(spaced))
+    shutil.move(root, spaced)
+    shutil.move(os.path.join(spaced, "images"), os.path.join(spaced, "my images"))
+    inner = os.path.join(spaced, "imagepkg")
+    spaced_flags = ["build", "--image", "../my images/riscv32.toml"]
+    image_ok(binary, spaced_flags, inner, "relative, spaces")
+    image_ok(binary, spaced_flags, inner, "again", expect="(up to date)")
+    image_ok(binary, ["build", "--image", os.path.join(spaced, "my images", "riscv32.toml"), "--out-dir", "o"], inner, "absolute, spaces")
+
+    print("blade: image: a project moved or copied with its .build, and a file that was moved", flush=True)
+    package, root = image_package()
+    package = os.path.join(root, "imagepkg")
+    image_ok(binary, flags, package, "first")
+    os.makedirs(os.path.join(root, "boards"))
+    shutil.move(os.path.join(root, "images", "riscv32.toml"), os.path.join(root, "boards", "riscv32.toml"))
+    image_ok(binary, ["build", "--image", "../boards/riscv32.toml"], package, "the file moved, its old place gone")
+    shutil.move(os.path.join(root, "boards", "riscv32.toml"), os.path.join(root, "images", "riscv32.toml"))
+    image_ok(binary, flags, package, "moved back")
+    moved = os.path.join(WORK_DIR, "moved-away")
+    shutil.rmtree(moved, ignore_errors=True)
+    shutil.move(root, moved)
+    image_ok(binary, flags, os.path.join(moved, "imagepkg"), "the project moved", expect="(up to date)")
+    copied = os.path.join(WORK_DIR, "copied")
+    shutil.rmtree(copied, ignore_errors=True)
+    shutil.copytree(moved, copied, symlinks=True)
+    image_ok(binary, flags, os.path.join(copied, "imagepkg"), "a copy beside the first", expect="(up to date)")
+    write_text(os.path.join(moved, "other", "riscv32.toml"), image_file_text())
+    out = image_fails(binary, ["build", "--image", "../other/riscv32.toml"], os.path.join(moved, "imagepkg"), "two files of one name",
+                      "two image files of one name")
+    if os.path.join(os.path.realpath(moved), "images", "riscv32.toml") not in out or "../other/riscv32.toml" not in out:
+        raise Failure("the refusal does not name both files\n%s" % out)
+
+    print("blade: image: a file reached through a link, a package both need", flush=True)
+    package, root = image_package()
+    package = os.path.join(root, "imagepkg")
+    edit_file(os.path.join(package, "Saw.toml"), lambda t: t + 'fsrt = { path = "../rt" }\n')
+    os.remove(os.path.join(package, "Saw.lock"))
+    image_ok(binary, flags, package, "relative")
+    lock = read_bytes(os.path.join(package, "Saw.lock"))
+    os.remove(os.path.join(package, "Saw.lock"))
+    link = os.path.join(WORK_DIR, "link-to-root")
+    if os.path.lexists(link):
+        os.remove(link)
+    os.symlink(root, link)
+    image_ok(binary, ["build", "--image", os.path.join(link, "images", "riscv32.toml"), "--out-dir", os.path.join(root, "o")], package,
+             "through a link")
+    if read_bytes(os.path.join(package, "Saw.lock")) != lock:
+        raise Failure("a file reached through a link wrote another Saw.lock")
+    os.remove(link)
+
+
 def lane():
     ok, out = (True, "") if build.handed_down() else build.build_sawc()
     if not ok:
@@ -3891,6 +4524,10 @@ def lane():
         check_blade_target_features_flag()
         check_blade_out_dir_names_target()
         check_blade_image_module_path()
+        check_blade_image_of_package()
+        check_blade_image_places()
+        check_blade_image_options()
+        check_blade_image_program_keys()
         check_blade_freshness_hosted()
         check_blade_freshness_images()
         check_sha256_copies()

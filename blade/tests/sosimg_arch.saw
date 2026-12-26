@@ -48,7 +48,7 @@ func joined(args: &Vector<String>) -> String {
 func load(dir: String, requested: String) -> SosConfig {
     match load_sos_config(Path(s: dir), requested) {
         case Ok(found) -> {
-            guard let cfg = found else {
+            guard let cfg = move found else {
                 panic("{dir} declares [sos]")
             }
             move cfg

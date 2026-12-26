@@ -448,6 +448,12 @@ def arch_free_problems():
 # `tests/freestanding/bladepkg`: Blade, built by sawc, resolves the package,
 # drives sawc, the cross clang and ld.lld, and the runner boots the ELF it
 # leaves under the package's `.build/T/`. Its `expect_out` is the program's.
+#
+# The Blade image case (`"blade_image": True`) is `blade build --image FILE`
+# over `tests/freestanding/imagepkg`, an ordinary package that names no machine
+# and no runtime: the row's file in `tests/freestanding/images/` names both (the
+# runtime is `hostrt`, `fshost` over `fsrt`), and the ELF is the one left under
+# `.build/image/<file's name>/`.
 
 # The checks `float_methods` and its -O0 twin print, in order.
 FLOAT_METHOD_CHECKS = ["fs check %s=1" % claim for claim in (
@@ -1966,6 +1972,20 @@ TEST_CASES = [
                        "fs done blade_target ok"],
         "expect_clean_exit": True,
     },
+    {
+        # An ordinary package, built as an image over a runtime the row's file
+        # names: it has a dependency, a task and an exit code, and its program
+        # says nothing of the system it runs on. (SL-1428)
+        "name": "bladeimage",
+        "blade_image": True,
+        "package": "imagepkg",
+        "image": "fsimage",
+        "image_files": {"riscv32": "riscv32", "arm64": "arm64"},
+        "arches": ["riscv32", "arm64"],
+        "expect_out": ["fs value image_task=42", "fs hosted status=3"],
+        "expect_clean_exit": False,
+        "expect_status": 3,
+    },
 ]
 
 ESPRESSIF_HINT = "install Espressif's tools: idf_tools.py install esp-clang qemu-xtensa"
@@ -2422,6 +2442,30 @@ def build_with_blade(case, arch, lld, clang):
     return elf
 
 
+def build_image_with_blade(case, arch, lld, clang):
+    """Build the case's ordinary package as an image through `blade build
+    --image`, over the runtime the row's file names. Returns the ELF's path;
+    raises ToolError."""
+    package = os.path.join(FS_DIR, case["package"])
+    name = case["image_files"][arch["name"]]
+    target_dir = os.path.join(package, ".build", "image", name)
+    elf = os.path.join(target_dir, case["image"] + ".elf")
+    shutil.rmtree(target_dir, ignore_errors=True)
+    try:
+        blade = blade_lane.ensure_blade()
+    except RuntimeError as e:
+        raise ToolError(str(e))
+    env = blade_lane.blade_environment({"SOS_CLANG": clang, "SOS_LD": lld})
+    argv = [blade, "build", "--image", "../images/%s.toml" % name]
+    code, out = blade_lane.run(argv, BUILD_TIMEOUT_S, cwd=package, env=env)
+    if code != 0:
+        why = "timed out after %ds" % BUILD_TIMEOUT_S if code is None else "exit %d" % code
+        raise ToolError("command failed (%s): blade %s\n%s" % (why, " ".join(argv[1:]), out))
+    if not os.path.exists(elf):
+        raise ToolError("blade %s left no %s\n%s" % (" ".join(argv[1:]), elf, out))
+    return elf
+
+
 def build_c_program(case, arch, clang, obj):
     """The object of a case whose program is C, `hal/` + its `c_program`, each
     function asking for stack probes as sawc's do, which only the IR can say:
@@ -2630,7 +2674,9 @@ def check_run(case, arch, shared, tools):
     if case.get("hosted"):
         objects += shared["hosted"]
     try:
-        if case.get("blade"):
+        if case.get("blade_image"):
+            elf = build_image_with_blade(case, arch, lld, clang)
+        elif case.get("blade"):
             elf = build_with_blade(case, arch, lld, clang)
         else:
             if case.get("c_program"):

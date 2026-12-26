@@ -1,0 +1,8 @@
+# The image of `imagepkg` for the riscv32 row of the suite: the machine, and the
+# runtime the program runs over. Every path is relative to this file.
+[sos]
+emit = "sosimg"
+target = "riscv32-unknown-none-elf"
+linker-script = "../hal/riscv32/link.ld"
+native = "../hal/riscv32/boot.S ../hal/support.c ../hal/hosted.c"
+runtime = "../hostrt"

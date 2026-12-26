@@ -18705,6 +18705,57 @@ follows the heading, here for each case:
 | `low = 9` in `priorities` | `[sos] priorities.low: level 9 is outside 0..7` |
 | `device-window = "zz"` in `[sos.xtensa-esp-unknown-elf]` | `` [sos] sos.xtensa-esp-unknown-elf.device-window: `zz` is not a number `` |
 
+#### An image of an ordinary package (`--image`)
+
+`blade build --image FILE`, run in the program's directory, builds an image of
+a package whose `Saw.toml` names no machine and no runtime. `FILE` is TOML with
+one `[sos]` table, read by the code that reads a manifest's, with the keys
+`emit`, `target`, `linker-script`, `native`, `priorities`, `device-window`,
+`device-window-size`, `target-cpu` and `target-features`, and one more:
+`runtime`, the directory of a package whose `Saw.toml` says `runtime = true`.
+`target`, `runtime` and `linker-script` are required. Every path is relative to
+`FILE`. A key outside this list, a second table, a `[sos.<triple>]` table and a
+`--target` other than the file's are errors that name `FILE`; so is a `runtime`
+that is no runtime. `runtime` in a package's own `[sos]` table is an error too.
+
+Blade runs `sawc -c --runtime --target <triple> --include-module <runtime>` on
+the package (the hosted profile for a bare triple) and links as it does an
+`[sos]` image. The package and the runtime are resolved together, once, as one
+graph: a package both name is one when both name one directory, two directories
+of one name are an error naming both, and so is a program with the name of a
+package of its runtime. `Saw.lock` is the one a host build writes: it never
+holds the runtime or what only it needs, and an existing one is read and kept as
+for any build. The program's own `Saw.toml` acts as for the host, except that
+`[native]` C is compiled for the image's triple with no C library (the file's
+`native` units are the image builder's: they compile at the level that governs
+the image, and take none of the program's `c-flags`, `defines`, include
+directories or `[native] optimize`),
+`[native.<triple>]` applies for that triple, and an `[sos]` table or `[package]
+runtime = true` is an error beside `--image`. `blade run`, `blade test` and
+`blade lint` refuse the flag.
+
+The image is built in `--out-dir`, else `.build/image/NAME/`, `NAME` being the
+file's name without `.toml` and without a trailing `.image`. A second file of the
+same name from another directory is an error there, naming both; the directory
+records its file as a path from the package, so a moved or copied project goes
+on, and a recorded file that is gone gives the directory to the new one. The
+file's directory is resolved once. The image is up
+to date when the Saw object's key (the program's and the runtime's packages by
+name and content, the compiler, the triple, the CPU and features, the runtime's
+name) and the link's key (the object, the linker script, the native units and
+the bytes of `FILE`) are as before. A change to the runtime rebuilds the image
+and leaves the host build up to date; a change to `FILE` alone relinks, and two
+files that differ only in the link script share one object in the store.
+`--optimize`, `--linker-script`, `--target-cpu` and `--target-features` work as
+beside a manifest.
+
+Two lines say what happened:
+
+```text
+   Compiling greet v0.1.0 (sosimg, aarch64-unknown-none-elf)
+    Finished .build/image/greet/greet.sosimg (65664 bytes)
+```
+
 Two environment variables override the tools: `SOS_CLANG`, the C compiler, and
 `SOS_LD`, the linker. For one that is unset, Blade runs the compiler it drives
 (`SAWC`, else `sawc`) as `sawc tools --target <triple>`, once per build, and

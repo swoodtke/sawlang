@@ -35,7 +35,7 @@ func key(modules: &Vector<String>) -> String {
         let parts = try! one.split("=")
         try! paths.push(ModulePath(name: parts[0], dir: "{scratch()}/{parts[1]}"))
     }
-    let options = BuildOptions(force: false, target: "riscv32-unknown-none-elf", out_dir: "", linker_script: "",
+    let options = BuildOptions(force: false, target: "riscv32-unknown-none-elf", out_dir: "", image: "", linker_script: "",
                                target_cpu: "", target_features: "", optimize: "", module_paths: move paths)
     let m = match Manifest.load() {
         case Ok(found) -> found,

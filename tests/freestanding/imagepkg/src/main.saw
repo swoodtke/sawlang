@@ -1,0 +1,13 @@
+// The image case's program: ordinary code with a dependency, a task and an
+// exit code, and no word about the system it runs on. What reaching its
+// transcript proves is that `blade build --image` compiled it, with the
+// runtime the image's file names, into an image the runner then boots.
+
+import fsimagedep.{tripled}
+
+func main() -> Int {
+    let task = Task.spawn(tripled(14))
+    let answer = task.join()
+    print("fs value image_task={}", answer)
+    answer - 39
+}

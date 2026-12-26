@@ -162,6 +162,21 @@ extension BuildLayout {
         BuildLayout(target: triple, out_dir: self.out_dir)
     }
 
+    // The layout of the image `name` (the image file's name) for `triple`: the
+    // `--out-dir` directory when one was given, else `.build/image/<name>`, so
+    // two image files never share a directory by their triple alone.
+    public func for_image(&self, triple: String, name: String) -> BuildLayout {
+        if self.out_dir.is_empty() {
+            return BuildLayout(target: triple, out_dir: "{build_root()}/image/{name}")
+        }
+        BuildLayout(target: triple, out_dir: self.out_dir)
+    }
+
+    // Whether this layout's directory is the one `--out-dir` named.
+    public func is_out_dir(&self) -> Bool {
+        not self.out_dir.is_empty()
+    }
+
     // The directory segment naming this target: the triple, or `host`.
     public func target_name(&self) -> String {
         if self.target.is_empty() {
@@ -239,4 +254,68 @@ extension BuildLayout {
             }
         }
     }
+}
+
+// `target` as a path from the directory `base`, both absolute: the components
+// they share are dropped, a `..` stands for each of `base`'s that are left, and
+// the rest of `target` follows. The same place is `.`. A record kept this way
+// still names the place after the directory that holds it is moved.
+public func relative_path(base: String, target: String) -> String {
+    var left = Vector<String>()
+    for part in (try! base.split("/")).iter() {
+        if not part.is_empty() {
+            try! left.push(part)
+        }
+    }
+    var right = Vector<String>()
+    for part in (try! target.split("/")).iter() {
+        if not part.is_empty() {
+            try! right.push(part)
+        }
+    }
+    var shared = 0
+    while shared < left.len() && shared < right.len() && (left.get(shared) ?? "").equals(right.get(shared) ?? "") {
+        shared = shared + 1
+    }
+    var out = Vector<String>()
+    var up = shared
+    while up < left.len() {
+        try! out.push("..")
+        up = up + 1
+    }
+    var down = shared
+    while down < right.len() {
+        try! out.push(right.get(down) ?? "")
+        down = down + 1
+    }
+    if out.len() == 0 {
+        return "."
+    }
+    var text = StringBuilder()
+    var i = 0
+    while i < out.len() {
+        if i > 0 {
+            try! text.append("/")
+        }
+        try! text.append(out.get(i) ?? "")
+        i = i + 1
+    }
+    text.build()
+}
+
+// The name an image file gives the directory its images are built in: the file's
+// own name without `.toml` and then without a trailing `.image`. None for a
+// file that is nothing without them, or that would name a directory above.
+public func image_name_of(file_name: String) -> String? {
+    var name = file_name
+    if name.ends_with(".toml") {
+        name = name.substring(0, name.len() - ".toml".len())
+    }
+    if name.ends_with(".image") {
+        name = name.substring(0, name.len() - ".image".len())
+    }
+    if name.is_empty() || name.equals(".") || name.equals("..") {
+        return None
+    }
+    name
 }

@@ -161,6 +161,78 @@ For an `[sos]` package with several machines, `sawc lint FILE` checks for the
 first one in the manifest unless `--target` picks another, where `blade lint`
 requires `--target`.
 
+## An image of an ordinary package
+
+A package that names no machine and no runtime can be built as a sawos image:
+the builder of the image writes a file and runs Blade in the program's directory.
+
+```toml
+# box.image.toml
+[sos]
+emit = "sosimg"
+target = "aarch64-unknown-none-elf"
+linker-script = "box.ld"
+native = "start.c"
+runtime = "../rt/stdport"
+```
+
+```bash
+blade build --image box.image.toml --out-dir out/box
+```
+
+`runtime` is the directory of a package whose `Saw.toml` says `runtime = true`.
+Every path in the file is relative to the file. The keys are `emit`, `target`,
+`linker-script`, `native`, `priorities`, `device-window`, `device-window-size`,
+`target-cpu`, `target-features` and `runtime`, read as a manifest's `[sos]` is;
+`target`, `runtime` and `linker-script` are required, and nothing else may be in
+the file. `runtime` in a package's own `[sos]` is refused.
+
+Blade compiles the program hosted (`sawc -c --runtime --include-module NAME`,
+`NAME` the runtime's package) for the file's triple, so the program names no
+runtime, and links as it does an `[sos]` image. The program's packages and the
+runtime's are one graph for this build, resolved once. `Saw.lock` stays the host
+build's: it never holds the runtime or what only it needs. Without `--out-dir` the
+image is built in `.build/image/NAME/`, `NAME` being the file's name without
+`.toml` and a trailing `.image`; a second file of the same name from another
+directory is refused there. The directory records the file that built in it, as a
+path from the package; a project moved or copied with its `.build`, or a file
+that was moved, goes on, and a recorded file that is gone gives the directory
+to the new one. The file's directory is resolved once, so a path through a
+symbolic link names the same packages as the one without it.
+
+How the program's own `Saw.toml` acts:
+
+| Key | In the image |
+|---|---|
+| `[dependencies]` | The same packages and the same `Saw.lock`, beside the runtime's |
+| `[lint]` | The same findings refuse both builds. The runtime is not reported |
+| `no-hidden-alloc`, `max-task-frame` | Apply, to the runtime's code too |
+| `[package] optimize` | Applies; `--optimize` stands over it |
+| `[native]` C | The program's own C: compiled for the image's triple, freestanding, with no C library, at its own `[native] optimize`, with its `c-flags`, `defines` and include directories |
+| the file's `native` units | The image builder's: compiled at the level that governs the image (`--optimize`, else `[package] optimize`, else the default), and take none of the program's `c-flags`, `defines`, include directories or `[native] optimize` |
+| `[native.<triple>]` | The image's triple in the image, the host's on the host |
+| `[native] libraries` | The link fails: the image has no library to find |
+| `[sos]` | Refused beside `--image` |
+| `[package] runtime = true` | Refused beside `--image` |
+| a dependency's `[sos]` | Not read |
+
+An image is up to date when its object key and its link key are as before. The
+runtime's name and the files of its packages are in the first, and the bytes of
+the file, as Blade read them once, in the second: a changed runtime rebuilds the
+image and leaves the host build up to date, a changed file relinks, a touched one
+with the same bytes does nothing, and two files that differ in the link script
+alone share one object from the store. `--optimize`, `--linker-script`,
+`--target-cpu`, `--target-features` and `--out-dir` work as beside a manifest.
+`blade run`, `blade test` and `blade lint` refuse `--image`: the program is
+hosted there.
+
+A build prints two lines:
+
+```text
+   Compiling greet v0.1.0 (sosimg, aarch64-unknown-none-elf)
+    Finished out/box/greet.sosimg (65664 bytes)
+```
+
 ## Object store
 
 A build of an `[sos]` image keeps the objects it compiled in a store that every

@@ -1,0 +1,7 @@
+[package]
+name = "rtother"
+version = "0.1.0"
+runtime = true
+
+[dependencies]
+shared = { path = "../shared_other" }

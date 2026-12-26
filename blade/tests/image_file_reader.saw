@@ -1,0 +1,113 @@
+// `blade build --image FILE`: the reader of the file (SL-1428). An image file is
+// one `[sos]` table read as a manifest's is, with `runtime` as one key more.
+// This pins what it returns for a good file, each refusal with its text, and the
+// refusal of `runtime` in a package's own `[sos]`.
+import blade.sosimg.{load_image_config, load_sos_config, pack_priorities, with_image_features}
+import std.path.{Path}
+
+func good() -> String {
+    "[sos]\nemit = \"sosimg\"\ntarget = \"aarch64-unknown-none-elf\"\nlinker-script = \"box.ld\"\nnative = \"a.c  b.c\"\npriorities = \{ background = 0, low = 1, normal = 2, high = 3 \}\ndevice-window = \"0x1000\"\ndevice-window-size = 8192\ntarget-cpu = \"cortex-a53\"\ntarget-features = \"-neon,-fp-armv8\"\nruntime = \"../rt\"\n"
+}
+
+func head() -> String {
+    "[sos]\nemit = \"sosimg\"\ntarget = \"riscv32-unknown-none-elf\"\nlinker-script = \"box.ld\"\n"
+}
+
+// The refusal of `text` read as the file `file`, or "" when it was accepted.
+func refusal(file: String, text: String, requested: String) -> String {
+    match load_image_config(Path(s: file), text, requested) {
+        case Ok(_) -> "",
+        case Err(e) -> "{e}"
+    }
+}
+
+func expect(file: String, text: String, wanted: String) {
+    let got = refusal(file, text, "")
+    assert(got.starts_with("{file}: "), "`{wanted}`: the refusal names the file first: {got}")
+    assert(got.contains(wanted), "expected `{wanted}` in: {got}")
+}
+
+func main() {
+    // A good file: every path is relative to the file's directory.
+    match load_image_config(Path(s: "dir/box.image.toml"), good(), "") {
+        case Ok(cfg) -> {
+            assert(cfg.target.equals("aarch64-unknown-none-elf"), "target")
+            assert(cfg.runtime.equals("dir/../rt"), "runtime beside the file: {cfg.runtime}")
+            assert(cfg.linker_script.equals("dir/box.ld"), "script beside the file: {cfg.linker_script}")
+            assert(cfg.native.len() == 2 && cfg.native[0].equals("dir/a.c") && cfg.native[1].equals("dir/b.c"), "units beside the file, as a list: {cfg.native.len()}")
+            assert(cfg.prio_map == pack_priorities(0, 1, 2, 3), "priorities")
+            assert(cfg.device_base == (4096 as UInt) && cfg.device_len == (8192 as UInt), "device window")
+            assert(cfg.target_cpu.equals("cortex-a53") && cfg.target_cpu_stated, "target-cpu")
+            assert(cfg.target_features.equals("-neon,-fp-armv8"), "target-features")
+            // The image's C half has the list the file states, as its Saw half.
+            let image = with_image_features(&cfg)
+            assert(image.native_features.equals("-neon,-fp-armv8"), "C half follows the file: {image.native_features}")
+        },
+        case Err(e) -> panic("a good file was refused: {e}")
+    }
+    // A space in the directory stays in each item; nothing splits it again.
+    match load_image_config(Path(s: "my dir/box.toml"), good(), "") {
+        case Ok(cfg) -> {
+            assert(cfg.native.len() == 2 && cfg.native[0].equals("my dir/a.c") && cfg.native[1].equals("my dir/b.c"), "units under a spaced directory")
+            assert(cfg.linker_script.equals("my dir/box.ld"), "script: {cfg.linker_script}")
+        },
+        case Err(e) -> panic("a good file was refused: {e}")
+    }
+    // A file with no directory part.
+    match load_image_config(Path(s: "box.toml"), good(), "") {
+        case Ok(cfg) -> {
+            assert(cfg.runtime.starts_with("/") && cfg.runtime.ends_with("/../rt"), "runtime, resolved once: {cfg.runtime}")
+            assert(cfg.linker_script.equals("box.ld"), "script: {cfg.linker_script}")
+        },
+        case Err(e) -> panic("a good file was refused: {e}")
+    }
+    // A triple whose list is its calling convention keeps it.
+    match load_image_config(Path(s: "box.toml"), "{head()}runtime = \"rt\"\n", "") {
+        case Ok(cfg) -> {
+            let image = with_image_features(&cfg)
+            assert(image.target_features.equals("+m,+a,+c"), "riscv32 list: {image.target_features}")
+            assert(image.native_features.equals(cfg.native_features), "riscv32 C half is the triple's")
+        },
+        case Err(e) -> panic("a good file was refused: {e}")
+    }
+    assert(refusal("box.toml", "{head()}runtime = \"rt\"\n", "riscv32-unknown-none-elf").is_empty(), "--target of the file's own")
+
+    // Each refusal names the file and the key.
+    expect("box.toml", "{head()}runtime = \"rt\"\nbogus = 1\n", "[sos] `bogus` is not a key of an image file")
+    expect("box.toml", "{head()}runtime = \"rt\"\nmcpu = \"x\"\n", "`mcpu` is not a key")
+    expect("box.toml", "{head()}runtime = \"rt\"\nmarch = \"x\"\n", "`march` is not a key")
+    expect("box.toml", "{head()}runtime = \"rt\"\n\n[sos.riscv32-unknown-none-elf]\nnative = \"a.c\"\n",
+           "`riscv32-unknown-none-elf` is not a key")
+    expect("box.toml", "{head()}runtime = \"rt\"\n\n[other]\nx = 1\n", "`other` is a second table")
+    expect("box.toml", "extra = 1\n{head()}runtime = \"rt\"\n", "`extra` is a second table")
+    expect("box.toml", "# nothing\n", "an image file describes the image in an `[sos]` table")
+    expect("box.toml", "[sos]\nemit = \"sosimg\"\nlinker-script = \"box.ld\"\nruntime = \"rt\"\n", "[sos] target is required")
+    expect("box.toml", head(), "[sos] runtime is required")
+    expect("box.toml", "{head()}runtime = \"\"\n", "[sos] runtime is required")
+    expect("box.toml", "[sos]\nemit = \"sosimg\"\ntarget = \"riscv32-unknown-none-elf\"\nruntime = \"rt\"\n",
+           "[sos] linker-script is required")
+    expect("box.toml", "[sos]\nemit = \"elf\"\ntarget = \"riscv32-unknown-none-elf\"\nlinker-script = \"a\"\nruntime = \"rt\"\n",
+           "[sos] emit: expected \"sosimg\"")
+    expect("box.toml", "{head()}runtime = 5\n", "runtime")
+    expect("box.toml", "[sos\n", "box.toml")
+    let other = refusal("box.toml", "{head()}runtime = \"rt\"\n", "aarch64-unknown-none-elf")
+    assert(other.starts_with("box.toml: ") && other.contains("`--target aarch64-unknown-none-elf`"), "--target of another machine: {other}")
+    // The position of an unknown key is in the refusal.
+    let at = refusal("box.toml", "{head()}runtime = \"rt\"\nbogus = 1\n", "")
+    assert(at.contains("line 6"), "the key's position: {at}")
+
+    // A package's own `[sos]` names no runtime: flat or per machine.
+    var dirs = Vector<String>()
+    try! dirs.push("runtimekey")
+    try! dirs.push("runtimekey_machine")
+    for dir in dirs.iter() {
+        match load_sos_config(Path(s: "tests/fixtures/image/{dir}"), "") {
+            case Ok(_) -> panic("{dir}: a runtime key in a package's own [sos] was accepted"),
+            case Err(e) -> {
+                let said = "{e}"
+                assert(said.contains("runtime") && said.contains("--image"), "{dir}: names the key and the flag: {said}")
+            }
+        }
+    }
+    print("image_file_reader: ok")
+}

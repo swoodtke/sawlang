@@ -1,0 +1,113 @@
+// `blade build --image FILE`: the graph of an image (SL-1428). The program's
+// packages and its runtime's are resolved together, once: the runtime is the
+// last edge of the walk, a package both name at one directory is one row, two
+// directories of one name are refused naming both, and the program may not
+// share a name with a package of its runtime. The lock is the program's own:
+// `program_packages` leaves the runtime and what only it needs out, and what is
+// left serializes as the host build's resolution does.
+import blade.lock.*
+import blade.manifest.*
+import blade.resolver.*
+import std.path.{Path}
+
+func load(dir: String) -> Manifest {
+    match Manifest.load_from(Path(s: "tests/fixtures/image/{dir}")) {
+        case Ok(m) -> m,
+        case Err(e) -> panic("{dir}: {e}")
+    }
+}
+
+func names(res: &Resolution) -> String {
+    var out = ""
+    var i = 0
+    while i < res.len() {
+        out = "{out}{res.name(i)} "
+        i = i + 1
+    }
+    out
+}
+
+func count_of(res: &Resolution, name: String) -> Int {
+    var found = 0
+    var i = 0
+    while i < res.len() {
+        if res.name(i).equals(name) {
+            found = found + 1
+        }
+        i = i + 1
+    }
+    found
+}
+
+func main() {
+    let prog = load("prog")
+
+    // The runtime's directory is relative to the program's, as a root's is to
+    // the directory Blade runs in.
+    let whole = match resolve_with_runtime(prog, "rt", "../rt") {
+        case Ok(found) -> move found,
+        case Err(e) -> panic("the image's graph was refused: {e.text()}")
+    }
+    assert(names(&whole).equals("shared lone rt rtonly "), "the runtime is visited last: {names(&whole)}")
+    assert(count_of(&whole, "shared") == 1, "one row of shared")
+    assert(whole.loc(whole.index_of("shared")).ends_with("/fixtures/image/shared"), "shared at its directory: {whole.loc(whole.index_of("shared"))}")
+
+    // The program's packages alone, in the order the host's walk gives them.
+    let own = program_packages(&whole, prog.name())
+    assert(names(&own).equals("shared lone "), "the program's packages: {names(&own)}")
+    let host = match resolve(prog) {
+        case Ok(found) -> move found,
+        case Err(e) -> panic("the host's graph was refused: {e.text()}")
+    }
+    let hash = manifest_deps_hash(prog)
+    assert(serialize(&own, hash).equals(serialize(&host, hash)), "the lock of an image is the host's, byte for byte")
+    assert(not serialize(&own, hash).contains("rt"), "the lock names no runtime")
+    assert(own.edge_count() == host.edge_count(), "the same edges: {own.edge_count()} and {host.edge_count()}")
+
+    // A dependency of a dependency, and one the runtime's own package needs too:
+    // the lock holds what the program needs at any depth and nothing of the
+    // runtime's.
+    let deep = load("prog_deep")
+    let deep_whole = match resolve_with_runtime(deep, "rtdeepest", "../rt_deep") {
+        case Ok(found) -> move found,
+        case Err(e) -> panic("the deep image's graph was refused: {e.text()}")
+    }
+    assert(names(&deep_whole).equals("mid deepest shared rtdeepest rtdeep "), "deep graph: {names(&deep_whole)}")
+    let deep_own = program_packages(&deep_whole, deep.name())
+    assert(names(&deep_own).equals("mid deepest shared "), "the program's packages at any depth: {names(&deep_own)}")
+    let deep_host = match resolve(deep) {
+        case Ok(found) -> move found,
+        case Err(e) -> panic("the deep host graph was refused: {e.text()}")
+    }
+    let deep_hash = manifest_deps_hash(deep)
+    assert(serialize(&deep_own, deep_hash).equals(serialize(&deep_host, deep_hash)), "the deep lock is the host's")
+    assert(serialize(&deep_own, deep_hash).contains("[pkg.deepest]"), "the lock holds the deepest package")
+    assert(not serialize(&deep_own, deep_hash).contains("rtdeep"), "and nothing of the runtime's")
+
+    // Two directories of one name.
+    match resolve_with_runtime(prog, "rtother", "../rt_other_shared") {
+        case Ok(_) -> panic("two packages named shared were accepted"),
+        case Err(e) -> {
+            let said = e.text()
+            assert(said.contains("`shared` is required from two different sources"), "names the package: {said}")
+            assert(said.contains("shared_other") && said.contains("/shared`"), "names both directories: {said}")
+        }
+    }
+
+    // The program's name is a package of the runtime's.
+    match resolve_with_runtime(prog, "rtnamed", "../rt_names_prog") {
+        case Ok(_) -> panic("a program named like a package of its runtime was accepted"),
+        case Err(e) -> {
+            let said = e.text()
+            assert(said.contains("`prog` is this package's name and a package's of its runtime"), "names the program: {said}")
+            assert(said.contains("progclone"), "names the other package's place: {said}")
+        }
+    }
+
+    // A directory that is no package.
+    match resolve_with_runtime(prog, "nowhere", "../nowhere") {
+        case Ok(_) -> panic("a runtime that is not there was accepted"),
+        case Err(e) -> assert(e.text().contains("nowhere"), "names the directory: {e.text()}")
+    }
+    print("image_graph: ok")
+}

@@ -1,0 +1,11 @@
+# The image of `imagepkg` for the arm64 row of the suite: the machine, and the
+# runtime the program runs over. Every path is relative to this file. The
+# feature list keeps the floating-point registers from both halves of the
+# image, as the row's other cases are built.
+[sos]
+emit = "sosimg"
+target = "aarch64-unknown-none-elf"
+linker-script = "../hal/arm64/link.ld"
+native = "../hal/arm64/boot.S ../hal/support.c ../hal/hosted.c"
+target-features = "-neon,-fp-armv8"
+runtime = "../hostrt"

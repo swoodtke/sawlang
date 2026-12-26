@@ -20,7 +20,7 @@
 // survives a rename upstream. (A `toml.` qualifier would work in every position
 // too, type annotations included, since design 150 — the DF-140c limit this
 // import used to work around is gone.)
-import toml.{TomlKind, TomlTable}
+import toml.{TomlDoc, TomlKind, TomlTable}
 import blade.manifest.{c_optimize_flag, in_manifest, read_manifest}
 import imgformat.{
     SosimgHeader, SosimgSeg, SegFlag, SosimgArch, SOSIMG_MAGIC, SOSIMG_VERSION,
@@ -144,8 +144,21 @@ static RT_UNNAMED: Int = -1
 // `[sos]` manifest section
 // =============================================================================
 
+/// The translation units of a manifest's `native` string: its words, split at
+/// spaces, none empty.
+func native_units(text: String) -> Vector<String> {
+    var units = Vector<String>()
+    for word in (try! text.split(" ")).iter() {
+        if not word.is_empty() {
+            try! units.push(word)
+        }
+    }
+    move units
+}
+
 /// What `[sos]` says about how to build this package's image.
-public struct SosConfig {
+@synthesize
+public struct SosConfig: ExplicitCopy {
     target: String
     march: String
     mabi: String
@@ -183,11 +196,13 @@ public struct SosConfig {
     /// it is the calling convention.
     native_features: String
     linker_script: String
-    /// C/assembly translation units linked alongside the Saw object, as a
-    /// SPACE-SEPARATED list, or "" for none. A freestanding SOS process needs
+    /// C/assembly translation units linked alongside the Saw object, one path
+    /// each, or none. A manifest's string is split where it is read; an image
+    /// file's units are its directory joined to each and never pass through a
+    /// string again. A freestanding SOS process needs
     /// at least a syscall stub, which no amount of Saw can express; in practice
     /// it names its architecture's HAL plus the shared runtime support.
-    native: String
+    native: Vector<String>
     /// The spec §7 band -> level map, packed one byte per band, low byte first:
     /// background, low, normal, high.
     prio_map: UInt
@@ -203,6 +218,10 @@ public struct SosConfig {
     /// in `[sos.<triple>]` beside the linker script rather than in `[sos]`.
     device_base: UInt
     device_len: UInt
+    /// The directory of the runtime package an image file names (`blade build
+    /// --image`), as the file's own directory and the file's word make it, or ""
+    /// for a manifest's `[sos]`, which never names one.
+    runtime: String
 }
 
 /// What a `device-window` gets when the manifest does not say how big: one page
@@ -500,12 +519,154 @@ public func load_sos_config(dir: Path, requested: String = "") -> Result<SosConf
         // `return None` from a `Result<T?, E>` is an internal compiler error
         // (DF-140d).
         let absent: SosConfig? = None
-        return absent
+        return move absent
     }
     if let sos = doc.root().table("sos") {
+        try refuse_runtime_key(&sos)
         return sos_config_from(&sos, named, requested)
     }
     return SosError(msg: "internal: [sos] vanished")
+}
+
+/// Whether the manifest in `dir` has an `[sos]` table at all, its keys unread.
+public func has_sos_table(dir: Path) -> Result<Bool, Box<any Error>> {
+    let manifest = dir.join("Saw.toml")
+    let doc = try read_manifest(manifest)
+    return try in_manifest(manifest.as_string(), doc.root().expect("sos", TomlKind.Table))
+}
+
+// A package's own `[sos]` names no runtime: that key is the image file's, so a
+// program's manifest never says what it runs over. Both spellings of the
+// per-machine keys are looked at.
+func refuse_runtime_key(sos: &TomlTable) -> Result<Void, SosError> {
+    if sos.kind("runtime") != None {
+        return SosError(msg: "[sos] runtime: `runtime` is a key of the file `blade build --image FILE` reads, and a package's own [sos] table does not name one")
+    }
+    for section in sos_target_sections(&sos).iter() {
+        if let machine = sos.table(section) {
+            if machine.kind("runtime") != None {
+                return SosError(msg: "[sos.{section}] runtime: `runtime` is a key of the file `blade build --image FILE` reads, and a package's own [sos] table does not name one")
+            }
+        }
+    }
+}
+
+// Whether `name` is a key of an image file's `[sos]`: a manifest's, but for the
+// ones that name a toolchain by hand (`march`, `mabi`, `mcpu`), and `runtime`.
+// `image_key_names` is THE LIST of them, in the words a refusal uses.
+func image_key_known(name: String) -> Bool {
+    let keys = try! image_key_names().split(", ")
+    for key in keys.iter() {
+        if key.equals(name) {
+            return true
+        }
+    }
+    false
+}
+
+func image_key_names() -> String {
+    "emit, target, linker-script, native, priorities, device-window, device-window-size, target-cpu, target-features, runtime"
+}
+
+// `named` and, when the table knows it, where `key` is written, then a colon.
+func image_at(t: &TomlTable, named: String, key: String) -> String {
+    if let at = t.position(key) {
+        return "{named}: {at}: "
+    }
+    "{named}: "
+}
+
+// The words of a failure that start with the image file's name, as a TOML
+// error does.
+func image_failure_text(named: String, error: String) -> String {
+    if error.starts_with(named) {
+        error
+    } else {
+        "{named}: {error}"
+    }
+}
+
+/// The image `text` describes, the bytes of the file `file` (`blade build
+/// --image FILE`): an `[sos]` table as a manifest holds it, read by the code
+/// that reads one, and in it `runtime`, the directory of the package the program
+/// runs over. Nothing else may be in the file: a second table, a key outside
+/// `image_key_known`, a missing `target` or `runtime` is refused, the file
+/// named. Every path is made relative to `file`'s directory. `requested` is
+/// `--target`'s triple, or "".
+///
+/// The caller reads the file once and hands the bytes in, so what it keys the
+/// build by is what this read.
+public func load_image_config(file: Path, text: String, requested: String) -> Result<SosConfig, Box<any Error>> {
+    let named = file.as_string()
+    let doc = try in_manifest(named, TomlDoc.parse(text))
+    let roots = try! doc.root().keys()
+    for key in roots.iter() {
+        if not key.equals("sos") {
+            return SosError(msg: "{image_at(&doc.root(), named, key)}`{key}` is a second table in an image file, which holds one `[sos]` table and nothing else")
+        }
+    }
+    let stated = try in_manifest(named, doc.root().expect("sos", TomlKind.Table))
+    if not stated {
+        return SosError(msg: "{named}: an image file describes the image in an `[sos]` table, and this has none")
+    }
+    if let sos = doc.root().table("sos") {
+        let keys = try! sos.keys()
+        for key in keys.iter() {
+            if not image_key_known(key) {
+                return SosError(msg: "{image_at(&sos, named, key)}[sos] `{key}` is not a key of an image file: they are {image_key_names()}")
+            }
+        }
+        let target = try in_manifest(named, sos.optional_string("target")) ?? ""
+        if target.is_empty() {
+            return SosError(msg: "{named}: [sos] target is required: the triple the image is built for")
+        }
+        if not requested.is_empty() && not requested.equals(target) {
+            return SosError(msg: "{named}: [sos] target is `{target}`, and `--target {requested}` asks for another machine: an image file describes one")
+        }
+        let runtime = try in_manifest(named, sos.optional_string("runtime")) ?? ""
+        if runtime.is_empty() {
+            return SosError(msg: "{named}: [sos] runtime is required: the directory of the package the program runs over")
+        }
+        let read = match sos_config_from(&sos, named, requested) {
+            case Ok(found) -> move found,
+            case Err(e) -> { return SosError(msg: image_failure_text(named, "{e}")) }
+        }
+        guard let config = move read else {
+            return SosError(msg: "{named}: [sos] is missing")
+        }
+        var found = config.copy()
+        let dir = file.parent() ?? Path(s: "")
+        // The runtime's directory is resolved once, here, so that a package it
+        // and the program both need is one directory whatever links lie on the
+        // way to the file. A directory that cannot be resolved stands as written.
+        let real = match (if dir.is_empty() { Path(s: ".") } else { dir.copy() }).canonical() {
+            case Ok(resolved) -> resolved,
+            case Err(_) -> dir
+        }
+        found.runtime = real.join(runtime).as_string()
+        found.linker_script = dir.join(config.linker_script).as_string()
+        var units = Vector<String>()
+        for unit in config.native.iter() {
+            try! units.push(dir.join(unit).as_string())
+        }
+        found.native = move units
+        return move found
+    }
+    return SosError(msg: "{named}: an image file describes the image in an `[sos]` table, and this has none")
+}
+
+/// `cfg` of an image file, with the C half's features as its Saw half has
+/// them. A program of a system may use the floating-point registers, which the
+/// freestanding default of an aarch64 target turns off in the C half, so the
+/// list the image states, `--target-features` included, is the C half's whole
+/// list. A triple whose list is its calling convention (Xtensa) keeps it.
+public func with_image_features(cfg: &SosConfig) -> SosConfig {
+    if not cfg.target.starts_with("aarch64") {
+        return cfg.copy()
+    }
+    var found = cfg.copy()
+    found.native_features = cfg.target_features
+    return move found
 }
 
 // The message of a `[sos]` failure: Blade's own wording gets the `Saw.toml
@@ -638,13 +799,14 @@ func sos_config_from(sos: &TomlTable, manifest: String, requested: String) -> Re
         section: section_name,
         native_features: defaults.native_features,
         linker_script: linker_script,
-        native: toolchain.native ?? "",
+        native: native_units(toolchain.native ?? ""),
         prio_map: prio_map,
         rt_map: rt_map,
         device_base: device_base,
         device_len: device_len,
+        runtime: "",
     )
-    return found
+    return move found
 }
 
 /// `cfg` with `cpu` as the CPU of both halves, for `blade build --target-cpu`:
@@ -652,7 +814,7 @@ func sos_config_from(sos: &TomlTable, manifest: String, requested: String) -> Re
 /// `cfg` as loaded. The value is checked with the key's checks, at the build.
 public func with_target_cpu(cfg: &SosConfig, cpu: String) -> SosConfig {
     if cpu.is_empty() {
-        return cfg
+        return cfg.copy()
     }
     SosConfig(
         target: cfg.target,
@@ -666,11 +828,12 @@ public func with_target_cpu(cfg: &SosConfig, cpu: String) -> SosConfig {
         section: cfg.section,
         native_features: cfg.native_features,
         linker_script: cfg.linker_script,
-        native: cfg.native,
+        native: cfg.native.copy(),
         prio_map: cfg.prio_map,
         rt_map: cfg.rt_map,
         device_base: cfg.device_base,
         device_len: cfg.device_len,
+        runtime: cfg.runtime,
     )
 }
 
@@ -681,7 +844,7 @@ public func with_target_cpu(cfg: &SosConfig, cpu: String) -> SosConfig {
 /// the manifest's part and stay first in both halves.
 public func with_target_features(cfg: &SosConfig, features: String) -> SosConfig {
     if features.is_empty() {
-        return cfg
+        return cfg.copy()
     }
     SosConfig(
         target: cfg.target,
@@ -695,11 +858,12 @@ public func with_target_features(cfg: &SosConfig, features: String) -> SosConfig
         section: cfg.section,
         native_features: cfg.native_features,
         linker_script: cfg.linker_script,
-        native: cfg.native,
+        native: cfg.native.copy(),
         prio_map: cfg.prio_map,
         rt_map: cfg.rt_map,
         device_base: cfg.device_base,
         device_len: cfg.device_len,
+        runtime: cfg.runtime,
     )
 }
 

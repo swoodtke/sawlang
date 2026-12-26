@@ -25,6 +25,9 @@ public struct BuildOptions: ExplicitCopy {
     force: Bool
     target: String
     out_dir: String
+    /// `--image`'s file, which describes an image of this package over a
+    /// runtime, or "".
+    image: String
     linker_script: String
     target_cpu: String
     target_features: String
@@ -137,6 +140,7 @@ public func command_spec(command: String) -> CommandSpec? {
         spec.flag("--target", true, false)
         spec.flag("--force", false, false)
         spec.flag("--out-dir", true, false)
+        spec.flag("--image", true, false)
         spec.flag("--linker-script", true, false)
         spec.flag("--target-cpu", true, false)
         spec.dash_flag("--target-features")
@@ -388,11 +392,22 @@ func module_paths_of(command: String, scanned: &ScanResult) -> Result<Vector<Mod
     return move module_paths
 }
 
+// Whether `word` is `--image`, alone or with its value attached.
+func image_word(word: String) -> Bool {
+    word.equals("--image") || word.starts_with("--image=")
+}
+
+// The refusal of `--image` on a command that is not `build`: the tests, the
+// lint and the run of a package are hosted, and an image is built and not run.
+func image_refusal(command: String) -> String {
+    "blade {command}: `--image` applies to `blade build`; `blade {command}` works on the package as it is built for this machine"
+}
+
 // The compile inputs `lint` and `fix` share with `build`: the target and the
 // `--module-path` entries, which name a module the build supplies.
 func lint_options(command: String, scanned: &ScanResult) -> Result<BuildOptions, ParseError> {
     let module_paths = try module_paths_of(command, &scanned)
-    return BuildOptions(force: false, target: scanned.value("--target") ?? "", out_dir: "",
+    return BuildOptions(force: false, target: scanned.value("--target") ?? "", out_dir: "", image: "",
                         linker_script: "", target_cpu: "", target_features: "", optimize: "",
                         module_paths: move module_paths)
 }
@@ -405,6 +420,7 @@ func build_command(scanned: &ScanResult) -> Result<Cli, ParseError> {
     let options = BuildOptions(force: scanned.has("--force"),
                                target: scanned.value("--target") ?? "",
                                out_dir: scanned.value("--out-dir") ?? "",
+                               image: scanned.value("--image") ?? "",
                                linker_script: scanned.value("--linker-script") ?? "",
                                target_cpu: scanned.value("--target-cpu") ?? "",
                                target_features: scanned.value("--target-features") ?? "",
@@ -480,6 +496,9 @@ extension Cli {
             return Cli(command: BladeCommand.Version)
         }
         if cmd.equals("run") {
+            if image_word(args.get(2) ?? "") {
+                return ParseError(msg: image_refusal("run"))
+            }
             // Everything after "run" is the program's own arguments, except a
             // leading `--optimize WORD` (or `--optimize=WORD`), which is Blade's;
             // a leading `--` ends Blade's words, so a program whose first
@@ -519,6 +538,15 @@ extension Cli {
         }
         guard let spec = command_spec(cmd) else {
             return Cli(command: BladeCommand.Unknown(cmd: cmd))
+        }
+        if cmd.equals("test") || cmd.equals("lint") || cmd.equals("fix") {
+            var at = 2
+            while at < args.len() {
+                if image_word(args.get(at) ?? "") {
+                    return ParseError(msg: image_refusal(cmd))
+                }
+                at = at + 1
+            }
         }
         let scanned = try scan_args(&spec, &args, 2)
         if scanned.help {

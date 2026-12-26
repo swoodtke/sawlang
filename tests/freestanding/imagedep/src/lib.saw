@@ -1,0 +1,6 @@
+//! The dependency of the image case's program: an ordinary library.
+
+/// `n` taken three times, which the task of the program computes.
+public func tripled(n: Int) -> Int {
+    n * 3
+}
