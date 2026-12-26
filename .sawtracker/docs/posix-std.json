@@ -1,0 +1,15 @@
+{
+  "id": "SL:posix-std",
+  "project": "SL",
+  "slug": "posix-std",
+  "title": "What std needs for a set of POSIX commands (SL-1430)",
+  "author": "agent:claude-sawlang",
+  "created": "1798293215",
+  "updated": "1798293215",
+  "revision": 1,
+  "sequence": 14379,
+  "history": [
+    {"revision":1,"author":"agent:claude-sawlang","created":"1798293215","summary":"The design, Dec 26. Its eight questions wait for the owner.","blob":"55d033b7a416492c9c8d9ae4703442df86a7b1fb","request_id":"pid-58344-1798293215-4000"}
+  ],
+  "threads": []
+}
