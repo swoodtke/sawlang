@@ -1,0 +1,78 @@
+// probe: custom
+// about: a hosted object that uses files, directories, sockets, processes, signals, the environment and tasks asks for no C name of its own, only the seams and the compiler's own routines (SL-1429)
+// Built `-c --runtime` for each bare-metal triple, as a program over a system's
+// own runtime is, which defines every seam the object leaves undefined. The lane
+// lists the object's undefined symbols.
+
+import std.directory.{Directory}
+import std.env.{Env}
+import std.file.{File}
+import std.net.{IoError, TcpListener, TcpStream}
+import std.path.{Path}
+import std.process.{Command}
+import std.signal.{Signal, SignalWatch}
+
+func use_the_system(name: String) unsafe -> Int {
+    var found = 0
+    let path = Path(s: name)
+    if File.exists(path) { found = found + 1 }
+    match File.open(path) {
+        case Ok(var file) -> {
+            let _ = file.close()
+        },
+        case Err(_) -> {}
+    }
+    match Directory.list(path) {
+        case Ok(listed) -> { found = found + listed.len() },
+        case Err(_) -> {}
+    }
+    match Directory.current() {
+        case Ok(current) -> { found = found + current.as_string().len() },
+        case Err(_) -> {}
+    }
+    match Env.get(name) {
+        case Ok(value) -> { found = found + value.len() },
+        case Err(_) -> {}
+    }
+    match Env.executable_path() {
+        case Ok(executable) -> { found = found + executable.len() },
+        case Err(_) -> {}
+    }
+    match path.canonical() {
+        case Ok(canonical) -> { found = found + canonical.as_string().len() },
+        case Err(_) -> {}
+    }
+    let command = Command(program: name)
+    match command.output() {
+        case Ok(_) -> { found = found + 1 },
+        case Err(_) -> {}
+    }
+    match SignalWatch.watch(Signal.User1) {
+        case Ok(watch) -> {
+            let _ = Signal.User1.send_to_self()
+            let _ = watch.next()
+        },
+        case Err(_) -> {}
+    }
+    found
+}
+
+// `connect` is left out: it looks a name up on a thread of its own, which is not built for a 32-bit
+// target.
+func use_the_network() -> Result<Int, IoError> {
+    let listener = try TcpListener.listen(port: 0)
+    let port = try listener.local_port()
+    let _ = try listener.accept(timeout: Duration.ms(1))
+    let (near, far) = try TcpStream.pair()
+    try near.set_no_delay(true)
+    try near.write("probe")
+    let _ = try far.read()
+    port
+}
+
+func main() unsafe {
+    let group = TaskGroup()
+    let h = group.spawn(use_the_system("probe"))
+    print(h.join())
+    print(try! use_the_network())
+}

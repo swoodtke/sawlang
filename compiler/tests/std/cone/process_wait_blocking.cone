@@ -80,12 +80,12 @@ std.process: 55
   enum ExitStatus
   enum ProcessFlag
   enum ProcessStream
+  extern __saw_rt_descriptor_close
   extern __saw_rt_pipe_open
   extern __saw_rt_proc_exit_status
   extern __saw_rt_proc_reap
   extern __saw_rt_proc_start
   extern __saw_rt_sleep_ns
-  extern close
   func no_descriptor
   func orphans_push
   func orphans_sweep

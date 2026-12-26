@@ -7,6 +7,7 @@
 // prints: closing a number no descriptor has: -14
 // prints: closing an open one, then again: 0 -22
 // prints: the walk: a true, b true, dots 2
+// prints: an entry's status is 0 every time: true
 // prints: the end: status 0
 // prints: a failing read: status 23
 // prints: closing the stream: 0
@@ -45,6 +46,7 @@ static DIRECTORY_MODE: Int = 493
 static DOT: Int8 = 46
 static LETTER_A: Int8 = 97
 static LETTER_B: Int8 = 98
+static STALE_STATUS: Int = 7
 
 // `text` as a C string the caller frees.
 func c_text(text: String) unsafe -> UnsafePointer<Int8> {
@@ -95,8 +97,15 @@ func main() unsafe {
     var saw_b = false
     var dots = 0
     var more = true
+    var entries_with_status = 0
     while more {
+        // Another number than 0, so that a body that leaves the status alone
+        // on an entry does not pass.
+        status = STALE_STATUS
         if let entry = __saw_rt_fs_readdir(stream, (&var status) as UnsafePointer<Int>) {
+            if status == 0 {
+                entries_with_status = entries_with_status + 1
+            }
             let name = __saw_rt_fs_dirent_name(entry)
             if name[0] == DOT {
                 dots = dots + 1
@@ -110,6 +119,7 @@ func main() unsafe {
         }
     }
     print("the walk: a {saw_a}, b {saw_b}, dots {dots}")
+    print("an entry's status is 0 every time: {entries_with_status == dots + 2}")
     print("the end: status {status}")
 
     probe_fail_readdir(1)

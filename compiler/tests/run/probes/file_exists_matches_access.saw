@@ -1,0 +1,71 @@
+// probe: stated
+// about: `File.exists` answers as access(2) with F_OK does for each of twelve cases: a file, a directory, a missing name, a dangling link, a link to a file, a link to a directory, a loop of links, a path through a file, a directory with no search permission, an empty path, a name too long, and one holding a NUL byte (SL-1429)
+// speeds: -O0 -O2
+// c helper: file_exists_matches_access.c
+// prints: file: true true
+// prints: directory: true true
+// prints: missing: false false
+// prints: dangling link: false false
+// prints: link to a file: true true
+// prints: link to a directory: true true
+// prints: loop of links: false false
+// prints: through a file: false false
+// prints: no search permission: false false
+// prints: empty path: false false
+// prints: name too long: false false
+// prints: NUL byte: false
+// Each line is File.exists, then access(2) for the same text. The directory is
+// the program's own, named by its pid under /tmp. A NUL byte ends a C string,
+// so access(2) has no answer for it: File.exists says false, as its doc says.
+import std.file.{File}
+import std.path.{Path}
+
+extern "C" {
+    func probe_make(root: UnsafePointer<Int8>) -> Int
+    func probe_remove(root: UnsafePointer<Int8>)
+    func probe_access(path: UnsafePointer<Int8>) -> Int
+    func probe_is_superuser() -> Int
+    func getpid() safe -> Int32
+}
+
+func both(name: String, path: String) unsafe {
+    let found = File.exists(Path(s: path))
+    var asked = false
+    if borrow let text = path.c_string() {
+        asked = probe_access(text) != 0
+    }
+    print("{name}: {found} {asked}")
+}
+
+func main() unsafe {
+    let root = "/tmp/saw_exists_{getpid()}"
+    if borrow let text = root.c_string() {
+        if probe_make(text) != 0 {
+            panic("the cases were not made")
+        }
+    }
+    both("file", "{root}/file")
+    both("directory", "{root}/dir")
+    both("missing", "{root}/nothing")
+    both("dangling link", "{root}/dangling")
+    both("link to a file", "{root}/link_to_file")
+    both("link to a directory", "{root}/link_to_dir")
+    both("loop of links", "{root}/loop_a")
+    both("through a file", "{root}/file/inside")
+    if probe_is_superuser() != 0 {
+        // A superuser searches any directory, so the case cannot be had.
+        print("no search permission: false false")
+    } else {
+        both("no search permission", "{root}/closed/inside")
+    }
+    both("empty path", "")
+    var long = "{root}/"
+    for _ in 0..300 {
+        long = "{long}a"
+    }
+    both("name too long", long)
+    print("NUL byte: {File.exists(Path(s: "{root}/fi\u{0}le"))}")
+    if borrow let text = root.c_string() {
+        probe_remove(text)
+    }
+}

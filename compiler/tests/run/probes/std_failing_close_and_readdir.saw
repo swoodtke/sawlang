@@ -1,0 +1,81 @@
+// probe: stated
+// about: `Directory.list` over a read that fails is an `Err` with its cause and never a shorter list, and `File.close` reports a close the system refused, once, the drop of the closed file closing nothing more (SL-1429)
+// speeds: -O0 -O2
+// c helper: std_failing_close_and_readdir.c
+// prints: listing: 2 entries
+// prints: a read that fails: input/output failed
+// prints: listing again: 2 entries
+// prints: a close that fails: input/output failed, 1 close
+// prints: closing again: invalid argument, 1 close
+// prints: after the drop: 1 close
+// prints: a drop alone closes once: 1
+// The C helper defines `readdir` and `close` for this program's link, which the
+// runtime's seams call, so a read and a close can fail with EIO on demand.
+import std.directory.{Directory}
+import std.file.{File}
+import std.path.{Path}
+import std.systemerror.{SystemError, SystemErrorKind}
+
+extern "C" {
+    func probe_fail_readdir(on: Int)
+    func probe_fail_close(on: Int)
+    func probe_reset_closes()
+    func probe_closes() -> Int
+    func getpid() safe -> Int32
+}
+
+func entries(path: Path) unsafe -> String {
+    match Directory.list(path) {
+        case Ok(found) -> "{found.len()} entries",
+        case Err(failure) -> "{failure.kind().describe()}"
+    }
+}
+
+func main() unsafe {
+    let root = Path(s: "/tmp/saw_std_failing_{getpid()}")
+    try! Directory.create(root)
+    make_empty(root.join("a"))
+    make_empty(root.join("b"))
+
+    print("listing: {entries(root)}")
+    probe_fail_readdir(1)
+    print("a read that fails: {entries(root)}")
+    probe_fail_readdir(0)
+    print("listing again: {entries(root)}")
+
+    var file = try! File.create(root.join("c"))
+    probe_reset_closes()
+    probe_fail_close(1)
+    let first = file.close()
+    probe_fail_close(0)
+    print("a close that fails: {describe(first)}, {probe_closes()} close")
+    let second = file.close()
+    print("closing again: {describe(second)}, {probe_closes()} close")
+    drop_file(move file)
+    print("after the drop: {probe_closes()} close")
+
+    let alone = try! File.open(root.join("a"))
+    probe_reset_closes()
+    drop_file(move alone)
+    print("a drop alone closes once: {probe_closes()}")
+
+    try! File.remove(root.join("a"))
+    try! File.remove(root.join("b"))
+    try! File.remove(root.join("c"))
+    try! Directory.remove(root)
+}
+
+func make_empty(path: Path) unsafe {
+    var file = try! File.create(path)
+    try! file.close()
+}
+
+func describe(answer: Result<Void, SystemError>) -> String {
+    match answer {
+        case Ok(_) -> "closed",
+        case Err(failure) -> failure.kind().describe()
+    }
+}
+
+func drop_file(file: File) {
+}

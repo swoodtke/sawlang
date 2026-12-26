@@ -27,7 +27,8 @@ import std.systemerror.{append_subject, system_error_kind}
 import std.task.{IoWaitOutcome, io_wait, yield_now}
 
 extern "C" {
-    func close(fd: Int32) -> Int32
+    // 0, or a negated tag; the descriptor is released whatever it answers.
+    func __saw_rt_descriptor_close(fd: Int) -> Int
 
     // The status-carrying socket seams: each returns a count or a descriptor,
     // `>= 0`, or the negated portable tag of the failure (runtime/ABI.md).
@@ -464,8 +465,10 @@ func write_once(fd: Int, bytes: &Data, offset: Int) unsafe -> Int {
     __saw_rt_tcp_write(fd, bytes.byte_ptr() + offset, bytes.len() - offset)
 }
 
+// The answer is ignored: the descriptor is gone whatever it is, and the callers
+// are already reporting a failure of their own or have nowhere to report one.
 func close_fd(fd: Int) unsafe {
-    let _ = close(fd as Int32)
+    let _ = __saw_rt_descriptor_close(fd)
 }
 
 // The address word of a dotted-quad IPv4 literal, or `None` when `host` is not

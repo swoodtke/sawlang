@@ -74,9 +74,8 @@ extern "C" {
     func __saw_rt_pthread_cond_wait(c: UnsafePointer<UInt8>, m: UnsafePointer<UInt8>)
     func __saw_rt_pthread_cond_broadcast(c: UnsafePointer<UInt8>)
     func __saw_rt_pthread_cond_destroy(c: UnsafePointer<UInt8>)
-    func access(path: UnsafePointer<Int8>, mode: Int32) -> Int32
-    // No runtime seam closes a descriptor, so the C library's close(2) does.
-    func close(fd: Int32) -> Int32
+    // 0, or a negated tag; the descriptor is released whatever it answers.
+    func __saw_rt_descriptor_close(fd: Int) -> Int
 }
 
 // The runtime's portable open modes; the runtime translates each into its
@@ -732,11 +731,9 @@ extension File {
     /// Returns whether a file or directory exists at `path` and the process
     /// may reach it; a path holding a NUL byte names nothing.
     public static func exists(path: Path) unsafe -> Bool {
-        let text = path.as_string()
-        if borrow let name = text.c_string() {
-            access(name, 0 as Int32) == (0 as Int32)
-        } else {
-            false
+        match read_metadata("stat", path, follow: true) {
+            case Ok(_) -> true,
+            case Err(_) -> false
         }
     }
 
@@ -850,8 +847,8 @@ extension File {
     /// Closes the file now, and reports what close(2) found.
     ///
     /// The descriptor is released either way, and the deinit then closes
-    /// nothing. Returns `Err(SystemError)` when close(2) fails, its kind
-    /// `Unknown` since no runtime seam reports a close's cause, and
+    /// nothing. Returns `Err(SystemError)` with the cause when close(2) fails,
+    /// such as `InputOutputFailed` for a write the device refused, and
     /// `InvalidArgument` for a file already closed.
     public func close(&var self) unsafe -> Result<Void, SystemError> {
         if self.descriptor < 0 {
@@ -861,8 +858,9 @@ extension File {
         self.descriptor = CLOSED
         // What is asked of a closed file now fails in its own call at once.
         self.stream = false
-        if close(fd as Int32) != 0 {
-            return SystemError.raised("close", SystemErrorKind.Unknown)
+        let status = __saw_rt_descriptor_close(fd)
+        if status != 0 {
+            return SystemError.of("close", 0 - status)
         }
         return
     }
@@ -1110,10 +1108,11 @@ func file_interrupted(tag: Int) -> Bool {
 extension File: NoCopy {
     // Releases the descriptor `close` has not. Every write has already reached
     // the file, so a skipped or failed close here loses no data; a caller that
-    // needs the status calls `close` (SL:hazards S28).
+    // needs the status calls `close`. The descriptor is gone whatever the seam
+    // answers, so a failed close is never retried (SL:hazards S28).
     public func deinit(&var self) unsafe {
         if self.descriptor >= 0 {
-            let _ = close(self.descriptor as Int32)
+            let _ = __saw_rt_descriptor_close(self.descriptor)
         }
     }
 }

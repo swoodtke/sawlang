@@ -10,14 +10,17 @@ import std.path.{Path, system_text}
 import std.systemerror.{SystemError, SystemErrorKind}
 
 extern "C" {
-    // The `DIR*`, or NULL with the positive tag stored through `status_out`
-    // (runtime/ABI.md). readdir(3) and closedir(3) stay bare: readdir's end
-    // of stream is not an error, and closedir's status is not actionable.
+    // The stream, or NULL with the positive tag stored through `status_out`
+    // (runtime/ABI.md).
     func __saw_rt_fs_opendir(name: UnsafePointer<Int8>, status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>?
-    func readdir(dirp: UnsafePointer<Int8>) -> UnsafePointer<Int8>?
-    func closedir(dirp: UnsafePointer<Int8>) -> Int32
-    // The NUL-terminated name inside a `struct dirent`, whose offset differs
-    // between hosts.
+    // The next entry, or NULL with `status_out` holding 0 at the end of the
+    // stream and the positive tag of a failure otherwise. The entry is the
+    // provider's own: only `__saw_rt_fs_dirent_name` reads it, and it is valid
+    // until the next call on the stream.
+    func __saw_rt_fs_readdir(dirp: UnsafePointer<Int8>, status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>?
+    // 0, or a negated tag; the stream is gone whatever it answers.
+    func __saw_rt_fs_closedir(dirp: UnsafePointer<Int8>) -> Int
+    // The NUL-terminated name of an entry.
     func __saw_rt_fs_dirent_name(entry: UnsafePointer<Int8>) -> UnsafePointer<Int8>
     // Each returns 0, or a negated portable tag.
     func __saw_rt_fs_mkdir(path: UnsafePointer<Int8>, mode: Int) -> Int
@@ -27,7 +30,8 @@ extern "C" {
     // The working directory in a buffer the caller frees, or NULL with the
     // positive tag stored through `status_out` (runtime/ABI.md).
     func __saw_rt_fs_getcwd(status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>?
-    func free(ptr: UnsafePointer<Int8>)
+    // Gives back text a seam handed out as the caller's to free (runtime/ABI.md).
+    func __saw_rt_release_text(text: UnsafePointer<Int8>)
 }
 
 // mkdir(2)'s mode, 0755: a directory needs its search bit to be entered,
@@ -67,19 +71,26 @@ extension Directory {
         }
         var result = Vector<Path>()
         while true {
-            guard let entry = readdir(stream) else {
+            // A failure is told from the end by the status, which every call
+            // writes, so a stale one cannot pass for either.
+            var read_status = 0
+            guard let entry = __saw_rt_fs_readdir(stream, (&var read_status) as UnsafePointer<Int>) else {
+                if read_status != 0 {
+                    let failure = SystemError.of("readdir", read_status, text)
+                    let _ = __saw_rt_fs_closedir(stream)
+                    return failure
+                }
                 break
             }
+            // The entry is read before the next call, which may reuse it.
             let name = __saw_rt_fs_dirent_name(entry)
             if is_dot_entry(name) {
                 continue
             }
-            // readdir reuses the entry's buffer, so the name is copied out
-            // before the next call.
             let entry_name = match system_text("readdir", text, name, c_string_length(name)) {
                 case Ok(decoded) -> decoded,
                 case Err(failure) -> {
-                    closedir(stream)
+                    let _ = __saw_rt_fs_closedir(stream)
                     return failure
                 }
             }
@@ -87,12 +98,14 @@ extension Directory {
             match result.push(full) {
                 case Ok(_) -> {},
                 case Err(_) -> {
-                    closedir(stream)
+                    let _ = __saw_rt_fs_closedir(stream)
                     return SystemError.raised("readdir", SystemErrorKind.ResourcesExhausted, text)
                 }
             }
         }
-        closedir(stream)
+        // The listing is complete, and a stream that fails to close has lost
+        // nothing of it (a directory has no buffered writes).
+        let _ = __saw_rt_fs_closedir(stream)
         return move result
     }
 
@@ -186,7 +199,7 @@ extension Directory {
             return SystemError.of("getcwd", status)
         }
         let decoded = system_text("getcwd", found, c_string_length(found))
-        free(found)
+        __saw_rt_release_text(found)
         return Path(s: try decoded)
     }
 

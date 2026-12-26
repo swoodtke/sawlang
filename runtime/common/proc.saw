@@ -44,7 +44,7 @@ extern "C" {
     func __saw_rt_last_syserror() safe -> Int
     func __saw_rt_last_raw_code() safe -> Int
     // A portable signal tag's number on this host, -1 for none (shim.c).
-    func __saw_signal_number(tag: Int) safe -> Int
+    func __saw_rt_signal_number(tag: Int) safe -> Int
     // An error number classified as `__saw_rt_last_syserror` classifies errno,
     // its raw code stamped (shim.c).
     func __saw_classify_code(code: Int) safe -> Int
@@ -782,7 +782,7 @@ func signal_group(group: Int, number: Int) unsafe -> Int {
 // its way out. So is a group (`signal_group`).
 @export("__saw_rt_proc_signal")
 func rt_proc_signal(pid: Int, group: Int, signal: Int) unsafe -> Int {
-    let number = __saw_signal_number(signal)
+    let number = __saw_rt_signal_number(signal)
     // `kill` reads an id of zero or less as a group or as every process.
     if pid < 1 || pid > MAX_INT32 || (group != 0 && group != 1) || number < 0 {
         return failed(SysError.Invalid)

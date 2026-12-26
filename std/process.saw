@@ -164,7 +164,8 @@ extern "C" {
     // Blocks the calling thread until `fd` is ready: 1, 0 when it is not yet, or a
     // negated tag. Below zero, `nanoseconds` is no limit.
     func __saw_rt_descriptor_wait(fd: Int, write: Int, nanoseconds: Int) safe -> Int
-    func close(fd: Int32) -> Int32
+    // 0, or a negated tag; the descriptor is released whatever it answers.
+    func __saw_rt_descriptor_close(fd: Int) -> Int
     // A descriptor readable once the child has exited, the caller's to close,
     // or a negated tag when this child cannot be waited for by descriptor.
     func __saw_rt_proc_exit_fd(pid: Int) safe -> Int
@@ -1408,8 +1409,10 @@ extension ProcessDescriptor {
 
 extension ProcessDescriptor: NoCopy {
     func deinit(&var self) unsafe {
+        // A drop has nowhere to report a failed close, and the descriptor is gone
+        // whatever the seam answers.
         if self.fd >= 0 {
-            let _ = close(self.fd as Int32)
+            let _ = __saw_rt_descriptor_close(self.fd)
         }
     }
 }

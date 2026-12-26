@@ -5884,6 +5884,64 @@ def check_bare_metal_object(failures, counts):
         counts["run bare-metal links refused"] = 1
 
 
+# A hosted object that uses files, directories, sockets, processes, signals,
+# the environment and tasks, which a system with no C library links with its
+# own runtime: the undefined symbols it may have are the runtime's seams, the
+# compiler's own `memcpy`, `memmove` and `memset`, and the math functions
+# (SL-1429).
+C_NAMES_PROBE = "hosted_object_c_names.saw"
+C_NAMES_ALLOWED = frozenset(("memcpy", "memmove", "memset", "fmod", "pow", "sqrt", "floor", "ceil", "trunc",
+                             "round", "exp", "log", "sin", "cos", "tan", "fabs"))
+# The compiler's own atomic routines, which clang calls instead of inlining
+# when it targets AArch64 Linux, and which the compiler's runtime library (not
+# the C library) defines. An object for bare metal may ask for none of them.
+C_NAMES_COMPILER_PREFIXES = ("__aarch64_",)
+
+
+def check_hosted_object_c_names(failures, counts):
+    """`probes/hosted_object_c_names.saw` built `-c --runtime` at -O0 and -O2
+    for the host and for each bare-metal triple whose clang is recorded: its
+    undefined symbols are each a `__saw_rt_` seam or one of `C_NAMES_ALLOWED`,
+    or, for the host alone, one of the compiler's atomic routines.
+    The list of what else it asks for is in the failure."""
+    probe = os.path.join(PROBES, C_NAMES_PROBE)
+    rows = [(TARGET, "-apple-" in build.clang_triple(TARGET or build.host_triple()))]
+    for triple in build.BARE_METAL_TARGETS:
+        if os.path.exists(build.runtime_manifest(triple)):
+            rows.append((triple, False))
+        else:
+            counts["run hosted c-name objects skipped: no clang for %s" % triple] = 1
+    for triple, mach_o in rows:
+        prefixes = ("__saw_rt_",) + (C_NAMES_COMPILER_PREFIXES if triple not in build.BARE_METAL_TARGETS else ())
+        for speed in ("-O0", "-O2"):
+            where = "run %s --target %s %s" % (rel(probe), triple or "the host", speed)
+            obj = os.path.join(OUT, "hosted_c_names.o")
+            if os.path.exists(obj):
+                os.remove(obj)
+            r = subprocess.run([build.SAWC, "build", "-c", "--runtime", speed, "--std-root", "std"]
+                               + (["--target", triple] if triple else []) + [rel(probe), "-o", obj], cwd=REPO,
+                               capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+            said = (r.stdout + r.stderr).strip()
+            unprobed = record_unprobed(triple) if triple else None
+            if unprobed:
+                counts["run hosted c-name objects skipped: %s emits no stack probes" % triple] = 1
+                continue
+            if r.returncode != 0 or said or not os.path.exists(obj):
+                failures.append("%s: sawc build -c exits %d: %s" % (where, r.returncode, said[:300]))
+                continue
+            symbols, why = object_symbols(obj, mach_o)
+            if symbols is None:
+                failures.append("%s: nm cannot read the object: %s" % (where, why))
+                continue
+            asked = sorted(name for name, kind in symbols.items()
+                           if kind == "U" and not name.startswith(prefixes) and name not in C_NAMES_ALLOWED)
+            if asked:
+                failures.append("%s: the object leaves %s undefined, C names a system with no C library does not "
+                                "define" % (where, ", ".join(asked)))
+                continue
+            counts["run hosted c-name objects"] = counts.get("run hosted c-name objects", 0) + 1
+
+
 # What `sawc build --freestanding` writes for `probes/freestanding_object.saw`
 # on the bare-metal target: the export defined in a section of its own, the
 # panic seam undefined, no C `main` or argument accessors, the program entry
@@ -6370,21 +6428,24 @@ def check_provider_missing_seam(failures, counts):
     counts["run runtime provider refusals"] = counts.get("run runtime provider refusals", 0) + 1
 
 
-# The provider of the signal, descriptor, directory and text seams: nine seams
-# a program over a runtime outside the tree defines, which sawc refused as
-# unknown seams before they were in the table.
+# The provider of the signal, descriptor, directory and text seams, and of the
+# open and opendir beside them: a program over a runtime outside the tree runs
+# std's signal, directory and file code over its bodies alone (SL-1429).
 OWNED_SEAMS_PROBE = "runtime_provider_owned_seams.saw"
 OWNED_SEAMS = ("__saw_rt_signal_number", "__saw_rt_signal_watch", "__saw_rt_signal_unwatch",
                "__saw_rt_signal_raise", "__saw_rt_signal_drain", "__saw_rt_descriptor_close",
-               "__saw_rt_fs_readdir", "__saw_rt_fs_closedir", "__saw_rt_release_text")
-OWNED_SEAMS_LINE = b"signals: true -12 -1 0 1 true; close 0; entries 2 0 0\n"
+               "__saw_rt_fs_open", "__saw_rt_fs_opendir", "__saw_rt_fs_readdir", "__saw_rt_fs_dirent_name",
+               "__saw_rt_fs_closedir", "__saw_rt_release_text")
+OWNED_SEAMS_LINE = (b'signal: true, then io error: watch "SIGUSR1" failed (already exists)\n'
+                    b"listing: listing/alpha listing/beta\n"
+                    b"file: true, then close failed (invalid argument), refused by the provider 0\n")
 
 
 def check_owned_seams_provider(failures, counts):
     """`probes/runtime_provider_owned_seams.saw` built with `--runtime` at -O0
     and -O2: sawc prints nothing, the binary defines each of `OWNED_SEAMS`
-    itself, and the program that declares them runs over those bodies and
-    prints its line."""
+    itself, and the program, which watches, lists and closes through std, runs
+    over those bodies and prints its lines."""
     probe = os.path.join(PROBES, OWNED_SEAMS_PROBE)
     mach_o = "-apple-" in build.clang_triple(TARGET or build.host_triple())
     for speed in ("-O0", "-O2"):
@@ -8636,6 +8697,7 @@ CUSTOM_PROBES = {
     LEVELS_PROBE: check_function_levels,
     BARE_METAL_PROBE: check_bare_metal_object,
     HOSTED_OBJECT_PROBE: check_bare_metal_hosted_object,
+    C_NAMES_PROBE: check_hosted_object_c_names,
     XTENSA_PROBE: check_xtensa_object,
     XTENSA_WINDOWED_PROBE: check_xtensa_windowed,
     FRAME_SIZE_PROBE: check_format_site_frames,

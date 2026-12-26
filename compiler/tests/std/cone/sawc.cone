@@ -1,6 +1,6 @@
 # The cone of compiler/driver/src/main.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 613 declarations in 29 modules
+# 618 declarations in 29 modules
 
 std.alloc: 9
   extern __saw_rt_alloc
@@ -98,14 +98,14 @@ std.data: 34
 
 std.directory: 16
   extern __saw_rt_fs_chdir
+  extern __saw_rt_fs_closedir
   extern __saw_rt_fs_dirent_name
   extern __saw_rt_fs_getcwd
   extern __saw_rt_fs_mkdir
   extern __saw_rt_fs_opendir
+  extern __saw_rt_fs_readdir
   extern __saw_rt_fs_rmdir
-  extern closedir
-  extern free
-  extern readdir
+  extern __saw_rt_release_text
   func is_dot_entry
   method Directory.create
   method Directory.current
@@ -125,7 +125,7 @@ std.env: 12
   extern __saw_rt_executable_path
   extern __saw_rt_get_argc
   extern __saw_rt_get_argv
-  extern free
+  extern __saw_rt_release_text
   func c_string_length
   method Env.args
   method Env.argument
@@ -134,11 +134,14 @@ std.env: 12
   method Env.get
   struct Env
 
-std.file: 56
+std.file: 61
   enum Asked
+  enum FileKind
   enum OpenMode
   enum SeekOrigin
+  extern __saw_rt_descriptor_close
   extern __saw_rt_fs_lseek
+  extern __saw_rt_fs_metadata
   extern __saw_rt_fs_open
   extern __saw_rt_fs_read
   extern __saw_rt_fs_rename
@@ -154,16 +157,16 @@ std.file: 56
   extern __saw_rt_pthread_mutex_lock
   extern __saw_rt_pthread_mutex_unlock
   extern __saw_rt_sleep_ns
-  extern access
-  extern close
   func close_gate
   func file_check_size
   func file_interrupted
+  func file_kind
   func file_longer
   func gate_condition
   func grant
   func open_gate
   func own_task_ahead
+  func read_metadata
   func sleep_on_gate
   func unlink_writer
   func waiting_writer
@@ -187,7 +190,9 @@ std.file: 56
   method File.write
   method File.write_blocking
   struct File
+  struct FileMetadata
   struct NextWriters
+  struct RawMetadata
   struct WaitingWriter
   struct WriteTurns
   struct WriterGate
@@ -325,7 +330,7 @@ std.panic: 2
 std.path: 13
   extern __saw_rt_fs_getcwd
   extern __saw_rt_fs_realpath
-  extern free
+  extern __saw_rt_release_text
   func system_text
   init Path.init
   method Path.as_string
@@ -373,12 +378,12 @@ std.process: 58
   enum ExitStatus
   enum ProcessFlag
   enum ProcessStream
+  extern __saw_rt_descriptor_close
   extern __saw_rt_pipe_open
   extern __saw_rt_proc_exit_status
   extern __saw_rt_proc_reap
   extern __saw_rt_proc_start
   extern __saw_rt_sleep_ns
-  extern close
   func no_descriptor
   func orphans_push
   func orphans_sweep
@@ -475,7 +480,7 @@ std.set: 6
 std.signal: 6
   enum CommonSignal
   enum Signal
-  extern __saw_signal_number
+  extern __saw_rt_signal_number
   func platform_signal_name
   func signal_name
   func signal_tag

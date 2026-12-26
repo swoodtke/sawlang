@@ -1545,8 +1545,8 @@ long __saw_rt_signal_number(long tag) {
  * already watched (one owner per process-global disposition), and the
  * classified cause when the pipe or the handler could not be made. */
 long __saw_rt_signal_watch(long signo) {
+    if (signo <= 0 || signo >= NSIG) return -SAW_TAG_INVALID;
     int s = (int)signo;
-    if (s <= 0 || s >= NSIG) return -SAW_TAG_INVALID;
 
     pthread_mutex_lock(&__saw_sig_m);       /* RULE 1 */
 
@@ -1623,8 +1623,8 @@ long __saw_rt_signal_watch(long signo) {
 /* Stop watching `signo`: restore the previous disposition and empty the pipe.
  * Idempotent. Closes nothing (RULE 2). */
 void __saw_rt_signal_unwatch(long signo) {
+    if (signo <= 0 || signo >= NSIG) return;
     int s = (int)signo;
-    if (s <= 0 || s >= NSIG) return;
 
     pthread_mutex_lock(&__saw_sig_m);
     saw_sig_word cur = __saw_sig_state[s];
@@ -1643,6 +1643,7 @@ void __saw_rt_signal_unwatch(long signo) {
 
 /* Send `signo` to this process: 0, or the negated tag of the refusal. */
 long __saw_rt_signal_raise(long signo) {
+    if ((long)(int)signo != signo) return -SAW_TAG_INVALID;
     return raise((int)signo) == 0 ? 0 : -__saw_rt_last_syserror();
 }
 
@@ -1655,8 +1656,8 @@ long __saw_rt_signal_raise(long signo) {
  * In C rather than Saw because a Saw `extern "C" func read` is program-global
  * and would collide with programs that declare `read` themselves. */
 long __saw_rt_signal_drain(long signo) {
+    if (signo <= 0 || signo >= NSIG) return -SAW_TAG_INVALID;
     int s = (int)signo;
-    if (s <= 0 || s >= NSIG) return -SAW_TAG_INVALID;
     int fd = __saw_sig_rd[s];
     if (fd < 0) return -SAW_TAG_WOULD_BLOCK;
     saw_sig_word want = SAW_SIG_GEN(
@@ -1676,33 +1677,10 @@ long __saw_rt_signal_drain(long signo) {
     return matched > 0 ? matched : -SAW_TAG_WOULD_BLOCK;
 }
 
-/* The helpers std.signal and runtime/common/proc.saw call by their old names,
- * over the seams, with the old answers: a watch's refusals are -1 (bad
- * signal), -2 (already watched) and -3 (anything else), and a raise's and a
- * drain's are -1. The next change moves their callers to the seams. */
+/* The pinned seed's runtime calls the number seam by this old name. It goes
+ * with the next seed bump (SL-1429). */
 long __saw_signal_number(long tag) {
     return __saw_rt_signal_number(tag);
-}
-
-long __saw_signal_watch(long signo) {
-    long answer = __saw_rt_signal_watch(signo);
-    if (answer >= 0) return answer;
-    if (answer == -SAW_TAG_INVALID) return -1;
-    if (answer == -SAW_TAG_EXISTS) return -2;
-    return -3;
-}
-
-void __saw_signal_unwatch(long signo) {
-    __saw_rt_signal_unwatch(signo);
-}
-
-long __saw_signal_raise(long signo) {
-    return __saw_rt_signal_raise(signo) == 0 ? 0 : -1;
-}
-
-long __saw_signal_drain(long signo) {
-    long answer = __saw_rt_signal_drain(signo);
-    return answer > 0 ? answer : -1;
 }
 
 /* ---- DF-113b: the blocking-extern offload thread ------------------------

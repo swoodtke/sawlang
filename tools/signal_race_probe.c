@@ -46,11 +46,11 @@ long __saw_rt_last_syserror(void) {
 }
 
 /* The shim's signal surface. */
-long __saw_signal_number(long tag);
-long __saw_signal_watch(long signo);
-void __saw_signal_unwatch(long signo);
-long __saw_signal_raise(long signo);
-long __saw_signal_drain(long signo);
+long __saw_rt_signal_number(long tag);
+long __saw_rt_signal_watch(long signo);
+void __saw_rt_signal_unwatch(long signo);
+long __saw_rt_signal_raise(long signo);
+long __saw_rt_signal_drain(long signo);
 
 static int failures = 0;
 
@@ -96,12 +96,12 @@ static void bar_wait(int parties) {
 static void *race_watcher(void *arg) {
     long i = (long)arg;
     bar_wait(2);
-    race_result[i] = __saw_signal_watch(race_signo);
+    race_result[i] = __saw_rt_signal_watch(race_signo);
     return NULL;
 }
 
 static void cell_concurrent_acquisition(void) {
-    race_signo = __saw_signal_number(5);   /* User1 */
+    race_signo = __saw_rt_signal_number(5);   /* User1 */
     int all_good = 1;
     for (int round = 0; round < 200; round++) {
         race_result[0] = race_result[1] = -99;
@@ -112,14 +112,14 @@ static void cell_concurrent_acquisition(void) {
         pthread_join(b, NULL);
 
         int winners = (race_result[0] >= 0) + (race_result[1] >= 0);
-        int refusals = (race_result[0] == -2) + (race_result[1] == -2);
+        int refusals = (race_result[0] == -12) + (race_result[1] == -12);
         if (winners != 1 || refusals != 1) {
-            printf("     round %d: results %ld %ld (want exactly one >=0 and one -2)\n",
+            printf("     round %d: results %ld %ld (want exactly one >=0 and one -12)\n",
                    round, race_result[0], race_result[1]);
             all_good = 0;
             break;
         }
-        __saw_signal_unwatch(race_signo);
+        __saw_rt_signal_unwatch(race_signo);
     }
     check(all_good, "concurrent acquisition: exactly one watcher wins, the other gets AlreadyExists");
 }
@@ -145,8 +145,8 @@ static void cell_concurrent_acquisition(void) {
  * cell cannot.
  */
 static void cell_descriptor_is_never_reclaimed(void) {
-    long signo = __saw_signal_number(6);   /* User2 */
-    long rd = __saw_signal_watch(signo);
+    long signo = __saw_rt_signal_number(6);   /* User2 */
+    long rd = __saw_rt_signal_watch(signo);
     check(rd >= 0, "teardown pin: watch acquired");
     if (rd < 0) return;
 
@@ -154,7 +154,7 @@ static void cell_descriptor_is_never_reclaimed(void) {
      * number: anything the process opens next must avoid them. */
     int watch_rd = (int)rd;
 
-    __saw_signal_unwatch(signo);
+    __saw_rt_signal_unwatch(signo);
 
     /* Open several unrelated pipes. If unwatch had closed the watch pipe, the
      * first of these would be handed its descriptor numbers back. */
@@ -173,10 +173,10 @@ static void cell_descriptor_is_never_reclaimed(void) {
 
     /* And the watch is re-acquirable, which is what says teardown released the
      * CLAIM without releasing the descriptor. */
-    long again = __saw_signal_watch(signo);
+    long again = __saw_rt_signal_watch(signo);
     check(again >= 0, "teardown pin: the signal can be watched again after teardown");
     check(again == rd, "teardown pin: the re-watch reuses the SAME process-lifetime pipe");
-    if (again >= 0) __saw_signal_unwatch(signo);
+    if (again >= 0) __saw_rt_signal_unwatch(signo);
 }
 
 /* ---------------------------------------------------------------- cell 3 ---
@@ -193,30 +193,30 @@ static void cell_descriptor_is_never_reclaimed(void) {
  * because it covers the settled case with no generated source at all.
  */
 static void cell_stale_delivery_is_discarded(void) {
-    long signo = __saw_signal_number(6);   /* User2 */
-    long rd = __saw_signal_watch(signo);
+    long signo = __saw_rt_signal_number(6);   /* User2 */
+    long rd = __saw_rt_signal_watch(signo);
     if (rd < 0) { check(0, "stale pin: watch acquired"); return; }
 
-    __saw_signal_raise(signo);
+    __saw_rt_signal_raise(signo);
     /* Let the handler run. */
     struct timespec ts = {0, 20 * 1000 * 1000};
     nanosleep(&ts, NULL);
 
-    long pending = __saw_signal_drain(signo);
+    long pending = __saw_rt_signal_drain(signo);
     check(pending > 0, "stale pin: a delivery under the CURRENT watch is reported");
 
     /* Now leave a byte in the pipe and tear down under it. */
-    __saw_signal_raise(signo);
+    __saw_rt_signal_raise(signo);
     nanosleep(&ts, NULL);
-    __saw_signal_unwatch(signo);
+    __saw_rt_signal_unwatch(signo);
 
-    long again = __saw_signal_watch(signo);
+    long again = __saw_rt_signal_watch(signo);
     if (again < 0) { check(0, "stale pin: re-watch acquired"); return; }
-    long stale = __saw_signal_drain(signo);
+    long stale = __saw_rt_signal_drain(signo);
     check(stale < 0,
           "stale pin: a byte from a PREVIOUS watch is discarded, not reported "
           "as a delivery");
-    __saw_signal_unwatch(signo);
+    __saw_rt_signal_unwatch(signo);
 }
 
 int main(void) {

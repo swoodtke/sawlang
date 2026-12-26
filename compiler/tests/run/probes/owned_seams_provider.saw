@@ -1,5 +1,5 @@
 // probe: module
-// about: a hosted provider's bodies of the signal, descriptor, directory and text seams a runtime outside the tree defines (SL-1429)
+// about: a hosted provider's bodies of the signal, descriptor, directory and text seams, and of the open and opendir that give them something to act on, as a runtime outside the tree defines them (SL-1429)
 // What runtime/ABI.md asks of each, over memory alone: signal numbers and a
 // watch table, a descriptor table, a directory listing whose entries are the
 // provider's own, and text it takes back. `runtime_provider_owned_seams.saw`
@@ -15,10 +15,16 @@ unsafe static var WATCHED: [Int; 8] = [0; 8]
 unsafe static var PENDING: [Int; 8] = [0; 8]
 unsafe static var OPEN_DESCRIPTORS: Int = 0
 unsafe static var NEXT_ENTRY: Int = 0
+// The files open, by their number past `FILE_DESCRIPTOR`, and the closes that
+// named a file that was not open.
+unsafe static var OPEN_FILES: [Int; 8] = [0; 8]
+unsafe static var NEXT_FILE: Int = 0
+unsafe static var REFUSED_CLOSES: Int = 0
 
 static HIGHEST_NUMBER: Int = 7
 static NUMBER_OFFSET: Int = 40
 static FIRST_DESCRIPTOR: Int = 100
+static FILE_DESCRIPTOR: Int = 200
 static EXISTS: Int = 12
 static WOULD_BLOCK: Int = 1
 static INVALID: Int = 14
@@ -71,9 +77,43 @@ func provided_signal_drain(signo: Int) unsafe -> Int {
 
 @export("__saw_rt_descriptor_close")
 func provided_descriptor_close(fd: Int) unsafe -> Int {
-    if fd < FIRST_DESCRIPTOR { return 0 - INVALID_DESCRIPTOR }
+    let file = fd - FILE_DESCRIPTOR
+    if file >= 0 && file < HIGHEST_NUMBER {
+        if OPEN_FILES[file] == 0 {
+            REFUSED_CLOSES = REFUSED_CLOSES + 1
+            return 0 - INVALID_DESCRIPTOR
+        }
+        OPEN_FILES[file] = 0
+    } else if fd < FIRST_DESCRIPTOR {
+        return 0 - INVALID_DESCRIPTOR
+    }
     OPEN_DESCRIPTORS = OPEN_DESCRIPTORS - 1
     0
+}
+
+// A file of the table: the next descriptor at `FILE_DESCRIPTOR`.
+@export("__saw_rt_fs_open")
+func provided_open(path: UnsafePointer<Int8>, mode: Int, perm: Int) unsafe -> Int {
+    if NEXT_FILE >= HIGHEST_NUMBER { return 0 - INVALID }
+    let index = NEXT_FILE
+    NEXT_FILE = NEXT_FILE + 1
+    OPEN_FILES[index] = 1
+    OPEN_DESCRIPTORS = OPEN_DESCRIPTORS + 1
+    FILE_DESCRIPTOR + index
+}
+
+// The stream of the listing, whatever the path.
+@export("__saw_rt_fs_opendir")
+func provided_opendir(path: UnsafePointer<Int8>, status_out: UnsafePointer<Int>) unsafe -> UnsafePointer<Int8> {
+    status_out[0] = 0
+    NEXT_ENTRY = 0
+    (&var FIRST_ENTRY) as UnsafePointer<Int8>
+}
+
+// How many closes named a file that was not open: a drop that closes a closed
+// file, or a number closed twice, counts here.
+public func refused_closes() unsafe -> Int {
+    REFUSED_CLOSES
 }
 
 @export("__saw_rt_fs_readdir")
@@ -99,4 +139,30 @@ func provided_release_text(text: UnsafePointer<Int8>) unsafe {
 @export("__saw_rt_fs_dirent_name")
 func provided_dirent_name(entry: UnsafePointer<Int8>) unsafe -> UnsafePointer<Int8> {
     entry
+}
+
+// What std's streams and signal watch reach beyond the seams above, none of
+// which this program runs: a file's position, the io budget and a park on a
+// descriptor.
+@export("__saw_rt_fs_lseek")
+func provided_lseek(fd: Int, offset: Int, whence: Int) -> Int {
+    0 - INVALID
+}
+
+@export("__saw_rt_op_budget_tick")
+func provided_op_budget_tick() -> Int {
+    0
+}
+
+@export("__saw_rt_op_budget_reset")
+func provided_op_budget_reset() {
+}
+
+@export("__saw_rt_reactor_register")
+func provided_reactor_register(r: Int, fd: Int, write: Int, token: Int) -> Int {
+    0
+}
+
+@export("__saw_rt_reactor_unregister")
+func provided_reactor_unregister(r: Int, fd: Int, write: Int) {
 }

@@ -11,7 +11,8 @@ extern "C" {
     func __saw_rt_fs_realpath(path: UnsafePointer<Int8>, status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>?
     // `Directory.current`'s seam, declared here because std.directory imports this module.
     func __saw_rt_fs_getcwd(status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>?
-    func free(ptr: UnsafePointer<Int8>)
+    // Gives back text a seam handed out as the caller's to free (runtime/ABI.md).
+    func __saw_rt_release_text(text: UnsafePointer<Int8>)
 }
 
 /// A filesystem path, held as the text it was built from.
@@ -175,7 +176,7 @@ extension Path {
             length = length + 1
         }
         let decoded = system_text("realpath", self.text, resolved, length)
-        free(resolved)
+        __saw_rt_release_text(resolved)
         return Path(text: try decoded)
     }
 
@@ -197,7 +198,7 @@ extension Path {
             length = length + 1
         }
         let decoded = system_text("getcwd", cwd, length)
-        free(cwd)
+        __saw_rt_release_text(cwd)
         // Joined because macOS's realpath(3) resolves a relative path by walking up from `.`.
         match decoded {
             case Ok(directory) -> Path(text: directory).join(self.text).text,

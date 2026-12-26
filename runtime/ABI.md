@@ -51,8 +51,10 @@ provider must follow it):
 - SL-1429: nine seams are new, the five signal helpers as
   `__saw_rt_signal_*`, `__saw_rt_descriptor_close`, `__saw_rt_fs_readdir`,
   `__saw_rt_fs_closedir` and `__saw_rt_release_text`, and the tag table gains
-  tags 25 to 32. `ENOSPC` is tag 31 and no longer `Exhausted`. std calls the seams from the next change on, so a runtime that
-  lacks them still links until then.
+  tags 25 to 32. `ENOSPC` is tag 31 and no longer `Exhausted`. std calls the
+  seams and no C function by its own name, so a runtime that lacks one fails
+  the link of a program that reaches it, and a runtime owes the five
+  `__saw_signal_*` helpers no longer.
 
 Two symbol tiers exist (design 113); only the first is this ABI:
 
@@ -585,12 +587,10 @@ signal rather than the descriptor because it also checks the generation, and
 discards a record a handler in flight wrote under an earlier watch. The count
 is not a delivery count: a caller reads only "more than zero".
 
-`std.signal` and `runtime/common/proc.saw` still call `__saw_signal_number`,
-`_watch`, `_unwatch`, `_raise` and `_drain`: functions of `shim.c` over these
-seams that answer as they did (`-1` bad signal, `-2` already watched, `-3`
-anything else; `-1` for nothing pending), and they go when those callers move to
-the seams. A runtime provider outside this tree defines the seams and nothing
-of those.
+A number that does not fit 32 bits is no signal: each of the four seams that
+take one answers it as `-Invalid` (the unwatch changes nothing) and never reads
+it cut short. `std.signal` and `runtime/common/proc.saw` call these seams alone.
+A runtime provider outside this tree defines them and nothing else of signals.
 
 **Three invariants this family rests on** (design 272 records the race each one
 closes):
@@ -1137,7 +1137,7 @@ Reap the child `pid` if it has ended: `0`, which frees its process id,
 
 ### `__saw_rt_proc_signal(pid: word, group: word, signal: word) -> word`
 Send a signal to the child `pid`: `0`, or `-tag`. `signal` is a tag of the table
-under "Runtime-internal signal helpers", `8` for `SIGKILL`; one this host lacks
+under "The signal seams", `8` for `SIGKILL`; one this host lacks
 is `-Invalid`, and so is a `pid` below 1, which `kill(2)` would read as a group
 or as every process.
 **Called only before `__saw_rt_proc_reap`**, while the id is still the child's,
@@ -2175,6 +2175,7 @@ a flag bit.
 | SL-1093 (signal) | `__saw_rt_proc_signal`: one new symbol, a signal to a child that is not reaped yet, behind `Child.signal`, `Child.kill` and `Command.kill_on_drop`. The signal table gains tags `8`, `SIGKILL`, and `9`, `SIGBUS`, which no watch takes. A hosted runtime owes it; no signature moved |
 | SL-1422 | `__saw_rt_reactor_register` **widened** its guarantee: a nonzero token names a word that is never freed, so a runtime may latch it at any time, after an unregister too. It was the task's park word, which lived as long as the task, and a poll that had taken an event could latch it after it was freed. A runtime that satisfied the old contract satisfies this one; no signature moved |
 | SL-1429 | `__saw_rt_signal_{number,watch,unwatch,raise,drain}`, `__saw_rt_descriptor_close`, `__saw_rt_fs_readdir`, `__saw_rt_fs_closedir` and `__saw_rt_release_text`: nine new symbols, which std calls from the next change on, in place of `__saw_signal_*` and the C names `close`, `readdir`, `closedir` and `free`. SysError tags 25-32 (`Unsupported`, `IsDirectory`, `NotDirectory`, `DirectoryNotEmpty`, `DifferentFileSystem`, `ReadOnlyFileSystem`, `StorageFull`, `FileTooLarge`); `ENOSPC` moves from tag 15 to 31. `__saw_rt_fs_dirent_name` **changed** contract: its entry is the provider's own and opaque. No existing signature moved |
+| SL-1429 (std) | std calls the nine seams above and the C names `close`, `access`, `readdir`, `closedir` and `free` no longer: a hosted object that uses files, directories, processes, signals, the environment and tasks asks for no C function but `memcpy`, `memmove`, `memset` and the math functions, and its other undefined symbols are seams (sockets are asked for apart). The five `__saw_signal_*` helpers are **removed**: a runtime defines the signal seams alone. A watch whose pipe cannot be made reports its cause (`-Exhausted` and the like). No signature moved |
 | SL-1093 (pipes) | `__saw_rt_pipe_write`, `__saw_rt_set_blocking`, `__saw_rt_descriptors_ready_fd` and `__saw_rt_descriptor_wait`: four new symbols, behind `PipeWriter`, `Command.redirect_stdin`, `Child.output` and the pipes in thread context. A hosted runtime owes all four. `__saw_rt_pipe_open` gains a promise: a write end this process keeps is ready for `__saw_rt_pipe_write`. No signature moved |
 | SL-1428 | the guard below each stack is written down: a range no load or store may touch, 4 KiB or, on RISC-V, 8, which a hosted runtime puts below every stack. A hosted object for a bare-metal triple now probes its stack against it, and defines the memory, integer and soft-float routines a freestanding one does. No symbol, no signature |
 | SL-1428 (background) | `__saw_background_drive` and `__saw_background_close` may be declared by a hosted runtime provider, which no hosted program could before: the object defines both, the drive answers `-1` and runs no task, and the close is std's own end of a thread, closing the group and giving the executor record back, with a close after std has ended the thread doing nothing. `extern "C"` `main` is refused in a hosted program (`extern.entry-hosted`). No seam signature moved |
@@ -2402,8 +2403,7 @@ and moves to Saw when its gap closes:
   `__saw_socket_pending_error` (a socket's `SO_ERROR`),
   `__saw_fifo_end_unseen` (whether the host hides a FIFO's end), on Linux
   `__saw_open_terminal_again` (a terminal's second open file, none for the
-  master side of a pseudo-terminal), the
-  signal family, `__saw_classify_code` (an error number a call returned,
+  master side of a pseudo-terminal), `__saw_classify_code` (an error number a call returned,
   stored into the per-host errno macro and classified by
   `__saw_rt_last_syserror`), the launch's C half (`__saw_launch`, over
   `posix_spawn`'s opaque types; `__saw_launch_next`, the PATH search's

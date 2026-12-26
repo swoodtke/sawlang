@@ -19733,13 +19733,13 @@ optionals is refused at the `extern` declaration (`extern.c-abi`); pass an
 
 A C symbol another module of the program also declares, a std module's
 included, may be declared here too, and the declarations share one symbol when
-they agree. `std.net` and `std.file` declare `close`:
+they agree. `std.net` and `std.file` declare the runtime's `__saw_rt_descriptor_close`:
 
 ```saw
 import std.net.{TcpStream}
 
 extern "C" {
-    func close(fd: Int32) -> Int32
+    func __saw_rt_descriptor_close(fd: Int) -> Int
 }
 ```
 
@@ -19752,12 +19752,13 @@ declaration's module and signature:
 import std.net.{TcpStream}
 
 extern "C" {
-    func close(fd: Int) -> Int
+    func __saw_rt_descriptor_close(fd: Int32) -> Int
 }
-// error: `close` is declared here as `(Int) -> Int`, but another declaration
-//        of the same symbol, in `std.file`, declares it `(Int32) -> Int32`:
-//        the program calls one C function by that name, so every declaration
-//        of one symbol must agree on its parameters and its result
+// error: `__saw_rt_descriptor_close` is declared here as `(Int32) -> Int`, but
+//        another declaration of the same symbol, in `std.file`, declares it
+//        `(Int) -> Int`: the program calls one C function by that name, so
+//        every declaration of one symbol must agree on its parameters and its
+//        result
 ```
 
 #### Safe externs
@@ -19868,11 +19869,11 @@ A `safe` declaration beside an unmarked one is the same refusal:
 import std.net.{TcpStream}
 
 extern "C" {
-    func close(fd: Int32) safe -> Int32
+    func __saw_rt_descriptor_close(fd: Int) safe -> Int
 }
-// error: `close` is declared here `safe`, but another declaration of the same
-//        symbol, in `std.file`, declares it `unsafe`: every declaration of one
-//        symbol must agree on `safe`
+// error: `__saw_rt_descriptor_close` is declared here `safe`, but another
+//        declaration of the same symbol, in `std.file`, declares it `unsafe`:
+//        every declaration of one symbol must agree on `safe`
 ```
 
 The `@export` of a symbol is not compared with an

@@ -56,11 +56,11 @@ long __saw_rt_last_syserror(void) {
     return 0;
 }
 
-long __saw_signal_number(long tag);
-long __saw_signal_watch(long signo);
-void __saw_signal_unwatch(long signo);
-long __saw_signal_raise(long signo);
-long __saw_signal_drain(long signo);
+long __saw_rt_signal_number(long tag);
+long __saw_rt_signal_watch(long signo);
+void __saw_rt_signal_unwatch(long signo);
+long __saw_rt_signal_raise(long signo);
+long __saw_rt_signal_drain(long signo);
 
 static int failures = 0;
 static void check(int ok, const char *what) {
@@ -142,8 +142,8 @@ static void release_handler(void) {
 /* Run `cycles` complete unwatch/rewatch rounds while a handler is poised. */
 static void cycle_watch(long signo, int cycles) {
     for (int i = 0; i < cycles; i++) {
-        __saw_signal_unwatch(signo);
-        long r = __saw_signal_watch(signo);
+        __saw_rt_signal_unwatch(signo);
+        long r = __saw_rt_signal_watch(signo);
         if (r < 0) {
             printf("     rewatch %d failed: %ld\n", i, r);
             return;
@@ -152,8 +152,8 @@ static void cycle_watch(long signo, int cycles) {
 }
 
 static void cell_in_flight_rewatch(int cycles, const char *what) {
-    long signo = __saw_signal_number(cycles == 1 ? 5 : 6);   /* User1 / User2 */
-    long rd = __saw_signal_watch(signo);
+    long signo = __saw_rt_signal_number(cycles == 1 ? 5 : 6);   /* User1 / User2 */
+    long rd = __saw_rt_signal_watch(signo);
     if (rd < 0) { check(0, what); return; }
 
     /* A handler for THIS watch is now poised between snapshot and write. */
@@ -164,29 +164,29 @@ static void cell_in_flight_rewatch(int cycles, const char *what) {
 
     /* Let the old handler write, then ask the CURRENT watch what it has. */
     release_handler();
-    long pending = __saw_signal_drain(signo);
+    long pending = __saw_rt_signal_drain(signo);
 
     check(pending < 0, what);
     if (pending >= 0) {
         printf("     stale deliveries accepted=%ld after %d rewatch(es)\n",
                pending, cycles);
     }
-    __saw_signal_unwatch(signo);
+    __saw_rt_signal_unwatch(signo);
 }
 
 /* A control: the same machinery must still report a delivery that really does
  * belong to the current watch, or the cells above would pass by rejecting
  * everything. */
 static void cell_current_delivery_is_reported(void) {
-    long signo = __saw_signal_number(3);   /* Hangup */
-    long rd = __saw_signal_watch(signo);
+    long signo = __saw_rt_signal_number(3);   /* Hangup */
+    long rd = __saw_rt_signal_watch(signo);
     if (rd < 0) { check(0, "control: watch acquired"); return; }
-    __saw_signal_raise(signo);
+    __saw_rt_signal_raise(signo);
     struct timespec ts = {0, 30 * 1000 * 1000};
     nanosleep(&ts, NULL);
-    long pending = __saw_signal_drain(signo);
+    long pending = __saw_rt_signal_drain(signo);
     check(pending > 0, "control: a delivery under the CURRENT watch is reported");
-    __saw_signal_unwatch(signo);
+    __saw_rt_signal_unwatch(signo);
 }
 
 int main(void) {
