@@ -497,17 +497,17 @@ A text result is NUL-terminated, the caller's to give back through `__saw_rt_rel
 (SL-1429), or NULL with the positive tag in `status_out`. `follow` is nonzero to follow a symbolic
 link in the last place of a path. **A system that has no such thing answers `-Unsupported`** (tag 25)
 unless the row says otherwise. "Cone" says whether `sawc` itself reaches the seam. "sawos" is what
-its lead has said, or UNVERIFIED.
+its lead has said (chat m4029).
 
 | # | Seam | Asked, and what each answer means | Hosts' calls | sawos | Called by | Cone |
 |---|---|---|---|---|---|---|
 | 1 | `output_try_lock() -> word` | Take the output lock if that needs no wait: 1 taken, given back by `output_unlock`; 0 another thread has it or claims it. One thread: always 1 | `ftrylockfile` | its own output lock | `std.file` | no |
 | 2 | `descriptor_is_terminal(fd) -> word` | 1 a terminal; 0 not, or not open. Never fails | `isatty` | yes | `std.file` | no |
-| 3 | `fs_status(path, follow, out: Int64*, count) -> word` | Fill up to `count` words of the record below: how many were filled, or -tag with `out` untouched. A later word is added at the end, so an older runtime fills fewer | `lstat`, `stat`; `statx` on Linux for `created` | yes; owner and group 0 | `std.file`, `std.directory` | yes, once `File.exists` asks it |
+| 3 | `fs_status(path, follow, out: Int64*, count) -> word` | Fill up to `count` words of the record below: how many were filled, or -tag with `out` untouched. A later word is added at the end, so an older runtime fills fewer | `lstat`, `stat`; `statx` on Linux for `created` | yes; owner and group 0; device and a device's numbers once SO-437 is done; never `created` | `std.file`, `std.directory` | yes, once `File.exists` asks it |
 | 4 | `descriptor_status(fd, out, count) -> word` | The same for an open file | `fstat` | yes | `std.file` | no |
-| 5 | `fs_access(path, wanted) -> word` | May this process, by its effective user: `wanted` 1 execute, 2 write, 4 read, added up. 0 yes; `-PermissionDenied` or `-ReadOnlyFileSystem` no; another -tag for a path that cannot be asked | `faccessat`, `AT_EACCESS` | by the mode; UNVERIFIED | `std.file` | no |
+| 5 | `fs_access(path, wanted) -> word` | May this process, by its effective user: `wanted` 1 execute, 2 write, 4 read, added up. 0 yes; `-PermissionDenied` or `-ReadOnlyFileSystem` no; another -tag for a path that cannot be asked | `faccessat`, `AT_EACCESS` | its server decides: one user, who may read and write all; a read-only file system refuses a write | `std.file` | no |
 | 6 | `fs_set_mode(path, mode, follow) -> word` | Set the low twelve bits. 0/-tag | `fchmodat` | yes | `std.file` | no |
-| 7 | `fs_set_times(path, follow, times: Int64*) -> word` | Six words: what to do, seconds, nanoseconds, for the access time and then the modification time. To do: 0 keep, 1 now, 2 as given. 0/-tag | `utimensat` | yes | `std.file` | no |
+| 7 | `fs_set_times(path, follow, times: Int64*) -> word` | Six words: what to do, seconds, nanoseconds, for the access time and then the modification time. To do: 0 keep, 1 now, 2 as given. 0/-tag. A system that keeps no time before 1970 may answer one with `-Invalid` | `utimensat` | yes | `std.file` | no |
 | 8 | `fs_set_owner(path, owner, group, follow) -> word` | -1 keeps one. 0/-tag | `fchownat` | 0 for 0 or -1, else `-Unsupported` | `std.file` | no |
 | 9 | `fs_link(existing, new, follow) -> word` | A second name for a file. 0/-tag; `-DifferentFileSystem` across two | `linkat` | yes | `std.file` | no |
 | 10 | `fs_symlink(text, path) -> word` | A symbolic link at `path` that holds `text`. 0/-tag | `symlink` | `-Unsupported` | `std.file` | no |
@@ -515,15 +515,15 @@ its lead has said, or UNVERIFIED.
 | 12 | `fs_creation_mask(mask) -> word` | The mask before; -1 asks and changes nothing. Under one lock with the runtime's own asking, which has to set the mask to read it, and sets 0777 meanwhile, so that a file another thread makes has too few permissions and never too many | `umask` | its own word | `std.process` | no |
 | 13 | `clock_realtime_nanos() -> Int64` | Nanoseconds since the epoch, below zero before it. Never fails | `clock_gettime` | yes | `std.time` | no |
 | 14 | `env_all(status_out) -> i8*` | Every `NAME=VALUE`, each ended by a NUL and the last by two, copied under the environment lock. An empty environment is two NULs | `environ` | its own list | `std.env` | no |
-| 15 | `system_name(which, status_out) -> i8*` | 0 the system, 1 its release, 2 its version, 3 the machine, 4 the host. An unknown `which` is `Invalid` | `uname` | its own; UNVERIFIED | `std.env` | no |
+| 15 | `system_name(which, status_out) -> i8*` | 0 the system, 1 its release, 2 its version, 3 the machine, 4 the host. An unknown `which` is `Invalid` | `uname` | its own: `SOS`, `0.1.0`, `0.1.0`, `aarch64`, `sos` | `std.env` | no |
 | 16 | `terminal_size(fd, out: word*) -> word` | Rows, then columns; 0 and 0 when the terminal does not know. 0/-tag | `TIOCGWINSZ` | yes | `std.terminal` | no |
-| 17 | `terminal_name(fd, status_out) -> i8*` | Its path | `ttyname_r` | UNVERIFIED | `std.terminal` | no |
+| 17 | `terminal_name(fd, status_out) -> i8*` | Its path | `ttyname_r` | `/dev/term/0`, with SO-438 | `std.terminal` | no |
 | 18 | `terminal_set_raw(fd, mode) -> word` | 1 raw, 2 raw with the keys that send signals, 0 back as it was. `-Exists` when one is raw already. The promise is below | `tcsetattr`, `sigaction` | see below | `std.terminal` | no |
 | 19 | `terminal_group(fd) -> word` | The foreground group, or -tag | `tcgetpgrp` | yes | `std.terminal` | no |
 | 20 | `terminal_set_group(fd, group) -> word` | Make it `group`, and never stop this process for asking from the background. 0/-tag | `tcsetpgrp`, `SIGTTOU` blocked | yes | `std.terminal` | no |
 | 21 | `proc_identity(out: word*, count) -> word` | Fill up to `count` of: process, parent, group, session, user, effective user, user's group, effective group. How many were filled | `getpid` and its like | users and their groups 0 | `std.process` | no |
 | 22 | `proc_send(target, group, number) -> word` | Send the host's signal `number` to a process, or with `group` 1 to a group; 0 asks only whether it is there. 0/-tag; `-NotFound` nobody has it, `-PermissionDenied` somebody has and refuses. `target` below 1 is `-Invalid` | `kill`, `killpg` | yes | `std.process` | no |
-| 23 | `proc_lead_group() -> word` | This process leads a group of its own; 0 when it did already | `setpgid(0, 0)` | yes; UNVERIFIED for itself | `std.process` | no |
+| 23 | `proc_lead_group() -> word` | This process leads a group of its own; 0 when it did already, a session's leader included | `getpgrp` first, since `setpgid(0, 0)` is `EPERM` in a session's leader; then `setpgid(0, 0)` | yes | `std.process` | no |
 | 24 | `account_name(kind, id, status_out) -> i8*` | The name of user (`kind` 0) or group (1) `id`; `NotFound` when it has none | `getpwuid_r`, `getgrgid_r` | `NotFound` | `std.account` | no |
 | 25 | `account_id(kind, name) -> word` | The way back: 0 or more, or -tag | `getpwnam_r`, `getgrnam_r` | `-NotFound` | `std.account` | no |
 | 26 | `fs_change_fd(fd) -> word` | A descriptor, the caller's to close, readable once the open file `fd` is written, cut, renamed or removed. For one wait, as `proc_exit_fd`. After `-Unsupported` the caller asks on a timer | `kqueue` with `EVFILT_VNODE`; `inotify` | `-Unsupported` until its servers can say | `std.file` | no |
@@ -539,8 +539,11 @@ time**, which only `created` may.
 process ends by `__saw_rt_exit`, `__saw_rt_panic`, a return from `main`, or a signal whose action would
 end it and that can be caught; the process still ends by that signal. A signal somebody watches is
 theirs meanwhile. On sawos `procd` ends such a process without running any of its code (SO:std-on-sawos,
-"Signals"), so there **the terminal's server has to put it back when the process goes**. That server
-then covers `SIGKILL` as well, which no host can.
+"Signals"), so there **the terminal's server puts it back when the process goes** (SO-438): the runtime opens the terminal
+once more for itself, the raw mode lives as long as that descriptor, and the server hears of its last
+holder's end however it came. That covers `SIGKILL` as well, which no host can. The mode is the runtime's and
+not the descriptor's: a program that takes a process over does not inherit it, and a second program that asks
+while one holds it is answered `-Exists`.
 
 **Three that widen without a new name**
 
@@ -625,7 +628,6 @@ sawbox lead's observation, not mine.
 
 - Everything on Linux, above all `statx` for a file's creation, `inotify` as a readable descriptor
   through `/proc/self/fd`, and a link's own mode, which Linux may refuse.
-- Every sawos cell so marked, and that its terminal server learns of a process's end.
 - That closing a duplicate reports what a network disk could not write.
 - The output try-lock, a cancelled flush that loses nothing, and `flushing:`: designed, not prototyped.
 - `SystemText` beyond what `.build/scratch/sl1430/proto/systemtext.saw` has: that it compares, hashes and sorts, and its

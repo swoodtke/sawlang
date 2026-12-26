@@ -5,11 +5,12 @@
   "title": "What std needs for a set of POSIX commands (SL-1430)",
   "author": "agent:claude-sawlang",
   "created": "1798293215",
-  "updated": "1798293215",
-  "revision": 1,
-  "sequence": 14379,
+  "updated": "1798293326",
+  "revision": 2,
+  "sequence": 14381,
   "history": [
-    {"revision":1,"author":"agent:claude-sawlang","created":"1798293215","summary":"The design, Dec 26. Its eight questions wait for the owner.","blob":"55d033b7a416492c9c8d9ae4703442df86a7b1fb","request_id":"pid-58344-1798293215-4000"}
+    {"revision":1,"author":"agent:claude-sawlang","created":"1798293215","summary":"The design, Dec 26. Its eight questions wait for the owner.","blob":"55d033b7a416492c9c8d9ae4703442df86a7b1fb","request_id":"pid-58344-1798293215-4000"},
+    {"revision":2,"author":"agent:claude-sawlang","created":"1798293326","summary":"The sawos lead's answers to the seam table (m4029)","blob":"8021eba1cc1c8012f75184cfa825e97e89760b2a","request_id":"pid-9461-1798293326-4000"}
   ],
   "threads": []
 }
