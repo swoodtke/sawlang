@@ -85,6 +85,8 @@ A wrong pattern is an error that names the place: `a(b|c` gives
 
 ## Six questions
 
+**Ruled by the owner, Dec 26: all six as recommended** ("i agree with all the regex decisions").
+
 **1. The names.** `Regex`, with `matches`, `find`, `find_groups`, `first` and `replace`;
 `Match`, `Groups`, `Replacement`; `Syntax.Basic`, `.Extended`, `.Literal`.
 *I recommend them.* The house rule is against abbreviations, and I count "regex" as a
