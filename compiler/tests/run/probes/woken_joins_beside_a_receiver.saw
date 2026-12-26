@@ -1,0 +1,30 @@
+// probe: stated
+// about: a thread that sends between the joins of a pool's tasks, one join after another, is never reported while a receiver of the same pool waits for the next, conformance row K364 (SL-1423)
+// speeds: -O0 -O2
+// prints: sum 20000
+// Nothing holds a thread here: every join is another chance for a look to meet
+// the thread between its wake and its next send.
+import std.channel.{Channel}
+
+static ROUNDS: Int = 20_000
+static POOL_THREADS: Int = 4
+
+func receives(from: Channel<Int>) {
+    while let _ = try? from.receive() { }
+}
+
+func one() -> Int { 1 }
+
+func main() blocking {
+    let queue = try! Channel<Int>()
+    let pool = try! TaskGroup(threads: POOL_THREADS)
+    pool.spawn(receives(queue))
+    var sum = 0
+    for i in 0..ROUNDS {
+        try! queue.send(i)
+        sum += pool.spawn(one()).join()
+    }
+    try! queue.close()
+    pool.join()
+    print("sum {sum}")
+}

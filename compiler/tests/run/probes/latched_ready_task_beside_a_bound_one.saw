@@ -1,0 +1,101 @@
+// probe: stated
+// about: a worker waits in place for what a ready task of its pool sends, and has a task of its own, bound to it and always ready, to resume meanwhile: the pool's other worker, asleep with no limit on its poll, is roused and runs the first, conformance row K366 (SL-1436)
+// speeds: -O0 -O2
+// c helper: event_taken_elsewhere.c
+// prints: 100 of 100
+// leaks: none
+import std.channel.{Channel}
+import std.task.{yield_now}
+
+extern "C" {
+    func usleep(microseconds: UInt32) safe -> Int32
+    func __saw_rt_lock_owner() safe -> Int
+    func probe_shut_the_door() safe
+    func probe_open_the_door() safe
+}
+
+static HOME: Atomic<Int> = Atomic(0)
+static DONE: Atomic<Int> = Atomic(0)
+static ROUNDS: Int = 100
+static LOOKS_MICROS: UInt32 = 500
+
+func holds_out(until: Channel<Int>) {
+    while let _ = try? until.receive() { }
+}
+
+func passes_on(from: Channel<Int>) -> Int { try! from.receive() }
+
+// Once it is told to on HOME, sends `go` there, and gives way once.
+func gives_way(start: Channel<Int>, home: Channel<Bool>, go: Channel<Int>, answer: Channel<Int>) {
+    while {
+        let _ = try! start.receive()
+        if __saw_rt_lock_owner() == HOME.load() { break }
+        try! home.send(false)
+    }
+    try! home.send(true)
+    try! go.send(1)
+    // The other worker looks, and sleeps, meanwhile.
+    let _ = usleep(LOOKS_MICROS)
+    yield_now()
+    try! answer.send(1)
+}
+
+func waits_in_place(up: Channel<Int>, go: Channel<Int>, answer: Channel<Int>) -> Int {
+    let group = TaskGroup()
+    HOME.store(__saw_rt_lock_owner())
+    try! up.send(1)
+    let _ = try! go.receive()
+    let n = group.spawn(passes_on(answer)).join()
+    DONE.store(1)
+    n
+}
+
+// Bound to HOME as well; elsewhere it says so and ends.
+func yields_until_done(home: Channel<Bool>) {
+    if __saw_rt_lock_owner() != HOME.load() {
+        try! home.send(false)
+        return
+    }
+    let group = TaskGroup()
+    try! home.send(true)
+    while DONE.load() == 0 { yield_now() }
+    group.join()
+}
+
+func round() -> Int {
+    DONE.store(0)
+    let pool = try! TaskGroup(threads: 2)
+    let hold = try! Channel<Int>()
+    let up = try! Channel<Int>()
+    let start = try! Channel<Int>()
+    let home = try! Channel<Bool>()
+    let go = try! Channel<Int>()
+    let answer = try! Channel<Int>()
+    pool.spawn(holds_out(hold))
+    pool.spawn(gives_way(start, home, go, answer))
+    let waits = pool.spawn(waits_in_place(up, go, answer))
+    let _ = try! up.receive()
+    while {
+        sleep(Duration.ms(1))
+        pool.spawn(yields_until_done(home))
+        if try! home.receive() { break }
+    }
+    while {
+        sleep(Duration.ms(1))
+        try! start.send(1)
+        if try! home.receive() { break }
+    }
+    let heard = waits.join()
+    try! hold.close()
+    pool.join()
+    heard
+}
+
+func main() {
+    // Nothing here waits for the door: it arms the helper's alarm, for a hang.
+    probe_shut_the_door()
+    probe_open_the_door()
+    var heard = 0
+    for _ in 0..ROUNDS { heard += round() }
+    print("{heard} of {ROUNDS}")
+}

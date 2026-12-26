@@ -234,7 +234,11 @@ static PARK_TAG_BITS: Int = 3
 //
 // ENTRY POINTS:
 //   Thread.join
+//   Task.join
+//   quiet_park
 //   drive_on_exit
+//   join_crew
+//   block_on_queue
 public(package) func thread_join_park(word: UnsafePointer<Int>) unsafe -> Int {
     let address = word as Int
     if address == 0 {
@@ -254,8 +258,8 @@ public(package) func thread_join_park(word: UnsafePointer<Int>) unsafe -> Int {
 // one may appear while a thread runs. The executor reads it: no run queue
 // knows about a thread, and one may send to a channel a task waits on, so the
 // deadlock walk reports nothing and `idle` waits while it is nonzero (design
-// 230). A pool's workers are taken out of it while they serve the pool
-// (`start_crew`).
+// 230). A pool's worker takes itself out of it while it serves the pool
+// (`exec_worker`).
 //
 // The lowering needs only a release and the walk's read only an acquire. Both
 // are sequentially consistent instead, as `Atomic` is: stronger, and the
@@ -367,11 +371,11 @@ public(package) struct ThreadControlBlock<T> {
 // chosen at build time, so an `any NativeThread` would cost an allocation for
 // nothing. The member is not named `join`, so it is never mistaken for
 // `Thread.join` itself.
-trait NativeThread {
+public(package) trait NativeThread {
     func wait_for_exit(&self)
 }
 
-struct PosixThread {
+public(package) struct PosixThread {
     handle: Int
 }
 
@@ -414,8 +418,7 @@ public(package) func thread_exit_word<T>(block: UnsafePointer<ThreadControlBlock
 //
 // ENTRY POINTS:
 //   Thread.__saw_reap
-//   PoolThread.reap
-public(package) func reap_thread_block<T>(block: UnsafePointer<ThreadControlBlock<T>>) unsafe -> T {
+func reap_thread_block<T>(block: UnsafePointer<ThreadControlBlock<T>>) unsafe -> T {
     PosixThread(handle: block[0].tid).wait_for_exit()
     let at = (&var block[0].result) as UnsafePointer<T>
     // The block is freed next, so the result is moved out of it first.
@@ -441,10 +444,11 @@ func exchange_state<T>(block: UnsafePointer<ThreadControlBlock<T>>, value: Int) 
 //
 // ENTRY POINTS:
 //   reap_thread_block
+//   PoolThread.reap
 //   Thread.detach
 //   Thread.__saw_started
 //   Thread.__saw_exit
-func free_thread_block<T>(block: UnsafePointer<ThreadControlBlock<T>>) unsafe {
+public(package) func free_thread_block<T>(block: UnsafePointer<ThreadControlBlock<T>>) unsafe {
     GlobalAllocator().dealloc(block as UnsafePointer<Int8>, sizeof<ThreadControlBlock<T>>(),
                               THREAD_BLOCK_ALIGN)
 }

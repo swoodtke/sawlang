@@ -1,0 +1,9 @@
+// probe: stated
+// about: a pool's worker that was woken, left and ended between two reads of one look for a deadlock ends the look, conformance row K364 (SL-1423)
+// speeds: -O0 -O2
+// c helper: woken_thread_held.c
+// prints: heard 1
+// leaks: none
+import woken_rows.*
+
+func main() blocking { ended_between_two_reads() }

@@ -59,7 +59,8 @@ PROBE_KINDS = ("stated", "panics")
 # a derived body's fields dropped when a later one fails, an alias place a
 # comparison reads where it is, a slot a collection edit vacates, an element
 # a pattern that binds nothing looks at and may not free, a word a poll writes
-# for an event it took before the task the event was for ended).
+# for an event it took before the task the event was for ended, a wait of a
+# thread's that another reads as it looks for a deadlock).
 PROBE_PATTERNS = (
     "thread_*.saw",
     "coro_*.saw",
@@ -98,6 +99,8 @@ PROBE_PATTERNS = (
     "format_site_*.saw",
     "presence_test_*.saw",
     "late_*.saw",
+    "woken_*.saw",
+    "latched_*.saw",
 )
 INJECTOR = os.path.join(TESTS, "coro", "inject", "asan_inject.saw")
 BUILD_TIMEOUT = 600

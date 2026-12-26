@@ -12770,10 +12770,19 @@ anti-suspension boundary, so it is `sync`) plus `wake_reason(&self) sync -> Int`
   presents, so a "resumed N times with no progress" heuristic would abort correct
   programs. The walk reads every thread's groups, each one under its own lock,
   so a task it sees parked stays parked while it looks. It reads them one after
-  another, though, and a task could run between two of them; every thread counts
-  the resumes it makes, and a walk across which any count moved, or one that met
-  a lock it could not take, finds code that can run and reports nothing. The
-  state is read twice with a nap between, because an abort is not a diagnostic.
+  another, though, and a task or a thread could run between two of them. Each is
+  counted as it stops running, and a walk across which any count moved, or one
+  that met a lock it could not take, finds code that can run and reports nothing.
+  A thread that waits in a join, a receive or a pool's teardown says what it
+  waits for, and the walk reads that as it reads a parked task's wait: once it has
+  come, the thread can run, however long the operating system takes to run it. So
+  a program that can go on is never reported, and one that cannot is reported as
+  soon as its last task or thread has come to wait. One shape is never reported: a
+  task that holds up its pool worker by a join or a teardown inside its turn is on
+  that worker's stack, and only that worker can tell that it cannot run. So two such
+  tasks on two workers, of one pool or of two, that wait for each other hang, as
+  does a pool whose every worker is held up so while the task they wait for is
+  still in its queue.
   `close()` is the cooperative path and this is the backstop; a program that
   closes its channels never reaches it.
   **The report's condition is that no task anywhere can run.** A task parked in

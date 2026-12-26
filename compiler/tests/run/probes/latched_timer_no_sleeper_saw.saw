@@ -1,0 +1,65 @@
+// probe: stated
+// about: a pool's task parks on a timer on a worker that next waits in place for it, while the pool's other worker sleeps, having looked before the park, with no limit on its poll: that worker is roused, and ends the wait in time, conformance row K366 (SL-1436)
+// speeds: -O0 -O2
+// c helper: event_taken_elsewhere.c
+// prints: 100 of 100
+// leaks: none
+import std.channel.{Channel}
+
+extern "C" {
+    func usleep(microseconds: UInt32) safe -> Int32
+    func probe_shut_the_door() safe
+    func probe_open_the_door() safe
+}
+
+static ROUNDS: Int = 100
+static LOOKS_MICROS: UInt32 = 300
+
+// Keeps a worker with nothing to run in the poll.
+func holds_out(until: Channel<Int>) {
+    while let _ = try? until.receive() { }
+}
+
+func passes_on(from: Channel<Int>) -> Int { try! from.receive() }
+
+// Bound to the worker it first runs on, since it holds a group.
+func waits_in_place(up: Channel<Int>, go: Channel<Int>, answer: Channel<Int>) -> Int {
+    let group = TaskGroup()
+    try! up.send(1)
+    let _ = try! go.receive()
+    group.spawn(passes_on(answer)).join()
+}
+
+func naps_and_answers(go: Channel<Int>, answer: Channel<Int>) {
+    try! go.send(1)
+    // The other worker looks, and sleeps, meanwhile.
+    let _ = usleep(LOOKS_MICROS)
+    sleep(Duration.ms(1))
+    try! answer.send(1)
+}
+
+func round() -> Int {
+    let pool = try! TaskGroup(threads: 2)
+    let hold = try! Channel<Int>()
+    let up = try! Channel<Int>()
+    let go = try! Channel<Int>()
+    let answer = try! Channel<Int>()
+    pool.spawn(holds_out(hold))
+    let waits = pool.spawn(waits_in_place(up, go, answer))
+    let _ = try! up.receive()
+    sleep(Duration.ms(1))
+    pool.spawn(naps_and_answers(go, answer))
+    let n = waits.join()
+    try! hold.close()
+    pool.join()
+    n
+}
+
+func main() {
+    // Nothing here waits for the door: it arms the helper's alarm, for a hang.
+    probe_shut_the_door()
+    probe_open_the_door()
+    var heard = 0
+    for _ in 0..ROUNDS { heard += round() }
+    print("{heard} of {ROUNDS}")
+}

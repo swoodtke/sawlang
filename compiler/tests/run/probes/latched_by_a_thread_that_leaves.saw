@@ -1,0 +1,52 @@
+// probe: stated
+// about: `main` waits for a socket alone, and later another thread runs a short group of its own whose poll takes the event, and goes on without tasks: `main` hears every byte, conformance row K366 (SL-1436)
+// speeds: -O0 -O2
+// c helper: event_taken_elsewhere.c
+// prints: heard 200 of 200
+// leaks: none
+// Nothing is held here. `main` sleeps in a poll it entered alone, which no other
+// thread's coming limits.
+import std.net.{TcpStream}
+
+extern "C" {
+    func probe_plain_work() safe
+}
+
+static ROUNDS: Int = 200
+static NAP_US: UInt64 = 300
+static HEARD: Atomic<Int> = Atomic(0)
+
+func hears(stream: TcpStream) {
+    for _ in 0..ROUNDS {
+        let _ = try! stream.read()
+        let _ = HEARD.fetch_add(1)
+    }
+}
+
+func writes(stream: Arc<TcpStream>) {
+    try! stream.value().write("x")
+    sleep(Duration.us(NAP_US))
+}
+
+func writes_in_a_group(stream: Arc<TcpStream>) {
+    let group = TaskGroup()
+    group.spawn(writes(stream))
+}
+
+// A new group for each byte, and plain work until it is heard.
+func writes_all(stream: Arc<TcpStream>) {
+    for i in 1..=ROUNDS {
+        writes_in_a_group(stream)
+        while HEARD.load() < i { probe_plain_work() }
+    }
+}
+
+func main() {
+    let (here, there) = try! TcpStream.pair()
+    let shared = try! Arc(value: move here)
+    var writer = try! Thread.spawn { [shared] in writes_all(shared) }
+    let group = TaskGroup()
+    group.spawn(hears(move there)).join()
+    writer.join()
+    print("heard {HEARD.load()} of {ROUNDS}")
+}

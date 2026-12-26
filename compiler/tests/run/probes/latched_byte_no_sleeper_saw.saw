@@ -1,0 +1,101 @@
+// probe: stated
+// about: a pool's task parks on a socket on a worker that next waits in place for it, while the pool's other worker sleeps, having looked before the park, and a third thread's poll takes the byte's event: the sleeper is roused and runs the task, conformance row K366 (SL-1436)
+// speeds: -O0 -O2
+// c helper: event_taken_elsewhere.c
+// prints: 20 of 20
+// leaks: none
+// Both workers are held as they enter their polls, so `main`'s poll takes the event.
+import std.channel.{Channel}
+import std.net.{TcpStream}
+
+extern "C" {
+    func usleep(microseconds: UInt32) safe -> Int32
+    func __saw_rt_lock_owner() safe -> Int
+    func probe_shut_the_door() safe
+    func probe_await_the_held(count: Int32) safe
+    func probe_open_the_door() safe
+    func probe_take_for_them(taker: Int32) safe
+}
+
+static HOME: Atomic<Int> = Atomic(0)
+static SHUT: Atomic<Int> = Atomic(0)
+static HEARD: Atomic<Int> = Atomic(0)
+static ROUNDS: Int = 20
+static LOOKS_MICROS: UInt32 = 2000
+
+// Keeps a worker with nothing to run in the poll.
+func holds_out(until: Channel<Int>) {
+    while let _ = try? until.receive() { }
+}
+
+func passes_on(from: Channel<Int>) -> Int { try! from.receive() }
+
+// Bound to the worker it first runs on, since it holds a group.
+func waits_in_place(up: Channel<Int>, go: Channel<Int>, answer: Channel<Int>) -> Int {
+    let group = TaskGroup()
+    HOME.store(__saw_rt_lock_owner())
+    try! up.send(1)
+    let _ = try! go.receive()
+    group.spawn(passes_on(answer)).join()
+}
+
+// Answers false on the other worker, where it does nothing.
+func hears_and_answers(go: Channel<Int>, streams: Channel<TcpStream>, answer: Channel<Int>) -> Bool {
+    if __saw_rt_lock_owner() != HOME.load() { return false }
+    // The other worker has gone back to sleep.
+    let _ = usleep(LOOKS_MICROS)
+    probe_shut_the_door()
+    SHUT.store(1)
+    try! go.send(1)
+    // It looks once more, and is held at its poll, meanwhile.
+    let _ = usleep(LOOKS_MICROS)
+    let stream = try! streams.receive()
+    let _ = try! stream.read()
+    try! answer.send(1)
+    true
+}
+
+func writes(stream: TcpStream) -> TcpStream {
+    while SHUT.load() == 0 { sleep(Duration.ms(1)) }
+    probe_await_the_held(2)
+    try! stream.write("x")
+    // Its thread polls, and takes the event.
+    sleep(Duration.ms(2))
+    probe_open_the_door()
+    move stream
+}
+
+func sleeps_far() { sleep(Duration.secs(600)) }
+
+func round() {
+    let pool = try! TaskGroup(threads: 2)
+    let hold = try! Channel<Int>()
+    let up = try! Channel<Int>()
+    let go = try! Channel<Int>()
+    let answer = try! Channel<Int>()
+    let streams = try! Channel<TcpStream>()
+    let (here, there) = try! TcpStream.pair()
+    try! streams.send(move there)
+    let own = TaskGroup()
+    SHUT.store(0)
+    pool.spawn(holds_out(hold))
+    let waits = pool.spawn(waits_in_place(up, go, answer))
+    let _ = try! up.receive()
+    // `main` alone polls once the door is shut.
+    probe_take_for_them(1)
+    // With a clock of its own to wait for, `main` makes no look for a deadlock.
+    let far = own.spawn(sleeps_far())
+    let writer = own.spawn(writes(move here))
+    while not pool.spawn(hears_and_answers(go, streams, answer)).join() { sleep(Duration.ms(1)) }
+    let _ = HEARD.fetch_add(waits.join())
+    let _still_open = writer.join()
+    far.cancel()
+    probe_take_for_them(0)
+    try! hold.close()
+    pool.join()
+}
+
+func main() {
+    for _ in 0..ROUNDS { round() }
+    print("{HEARD.load()} of {ROUNDS}")
+}

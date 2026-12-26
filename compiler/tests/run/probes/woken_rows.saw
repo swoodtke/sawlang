@@ -1,0 +1,325 @@
+// probe: module
+// about: the waits whose wake the `woken_*` probes give while the waiting thread is held, each going on to send what another pool's task waits for (SL-1423)
+// In each row a pool's task waits for a channel, so its workers look for a
+// deadlock whenever they are idle, and the thread that will send has been given
+// its wake and is held before it runs. `woken_thread_held.c` holds it until the
+// workers have looked several times.
+import std.channel.{Channel}
+
+extern "C" {
+    func probe_hold_me(at: Int32) safe
+    func probe_await_held() safe
+    func probe_await_looks() safe
+    func probe_pause() safe
+    func probe_look_for_me() safe
+    func probe_hold_for_the_looker(with: Int32) safe
+    func probe_hold_a_start(count: Int32) safe
+    func probe_let_the_looker_go() safe
+}
+
+// The helper's names for the places a thread is held at.
+enum Hold: Int32 { case Wake = 1, case Join = 2, case Poll = 3 }
+
+static POOL_THREADS: Int = 2
+static NAP_MS: UInt64 = 200
+static BRIEF_MS: UInt64 = 20
+
+func holds_me(at: Hold) { probe_hold_me(at as Int32) }
+
+func hears(from: Channel<Int>) {
+    while let n = try? from.receive() { print("heard {n}") }
+}
+
+func one() -> Int { 1 }
+
+func one_after_a_nap() -> Int {
+    sleep(Duration.ms(BRIEF_MS))
+    1
+}
+
+// Ends once the thread that waits for it is held.
+func one_once_held() -> Int {
+    probe_await_held()
+    1
+}
+
+func sends_once_held(to: Channel<Int>) {
+    probe_await_held()
+    try! to.send(1)
+}
+
+// The send every other task of the program waits for.
+func sends_last(to: Channel<Int>, n: Int) {
+    try! to.send(n)
+    try! to.close()
+}
+
+public func woken_from_a_join() blocking {
+    let queue = try! Channel<Int>()
+    let pool = try! TaskGroup(threads: POOL_THREADS)
+    pool.spawn(hears(queue))
+    let short = pool.spawn(one_after_a_nap())
+    holds_me(Hold.Wake)
+    sends_last(queue, short.join())
+    pool.join()
+}
+
+public func woken_from_a_group_join() blocking {
+    let queue = try! Channel<Int>()
+    let pool = try! TaskGroup(threads: POOL_THREADS)
+    pool.spawn(hears(queue))
+    let other = try! TaskGroup(threads: POOL_THREADS)
+    other.spawn(one_after_a_nap())
+    holds_me(Hold.Wake)
+    other.join()
+    sends_last(queue, 1)
+    pool.join()
+}
+
+func runs_a_pool() blocking {
+    let other = try! TaskGroup(threads: POOL_THREADS)
+    other.spawn(one())
+    holds_me(Hold.Join)
+}
+
+public func woken_from_a_teardown() blocking {
+    let queue = try! Channel<Int>()
+    let pool = try! TaskGroup(threads: POOL_THREADS)
+    pool.spawn(hears(queue))
+    runs_a_pool()
+    sends_last(queue, 1)
+    pool.join()
+}
+
+// The rows below have a task of the thread's own, so its waits drive.
+
+public func woken_from_a_driven_join() blocking {
+    let queue = try! Channel<Int>()
+    let quiet = try! Channel<Int>()
+    let own = TaskGroup()
+    own.spawn(hears(quiet))
+    let pool = try! TaskGroup(threads: POOL_THREADS)
+    pool.spawn(hears(queue))
+    let short = pool.spawn(one_once_held())
+    holds_me(Hold.Poll)
+    sends_last(queue, short.join())
+    try! quiet.close()
+    pool.join()
+}
+
+func runs_a_pool_once_held() blocking {
+    let other = try! TaskGroup(threads: POOL_THREADS)
+    other.spawn(one_once_held())
+    holds_me(Hold.Poll)
+}
+
+public func woken_from_a_driven_teardown() blocking {
+    let queue = try! Channel<Int>()
+    let quiet = try! Channel<Int>()
+    let own = TaskGroup()
+    own.spawn(hears(quiet))
+    let pool = try! TaskGroup(threads: POOL_THREADS)
+    pool.spawn(hears(queue))
+    runs_a_pool_once_held()
+    sends_last(queue, 1)
+    try! quiet.close()
+    pool.join()
+}
+
+public func woken_from_a_thread_join() blocking {
+    let queue = try! Channel<Int>()
+    let quiet = try! Channel<Int>()
+    let own = TaskGroup()
+    own.spawn(hears(quiet))
+    let pool = try! TaskGroup(threads: POOL_THREADS)
+    pool.spawn(hears(queue))
+    var short = try! Thread.spawn { probe_await_held() }
+    holds_me(Hold.Poll)
+    short.join()
+    sends_last(queue, 1)
+    try! quiet.close()
+    pool.join()
+}
+
+public func woken_from_a_receive() blocking {
+    let queue = try! Channel<Int>()
+    let quiet = try! Channel<Int>()
+    let answer = try! Channel<Int>()
+    let own = TaskGroup()
+    own.spawn(hears(quiet))
+    let pool = try! TaskGroup(threads: POOL_THREADS)
+    pool.spawn(hears(queue))
+    pool.spawn(sends_once_held(answer))
+    holds_me(Hold.Poll)
+    sends_last(queue, try! answer.receive())
+    try! quiet.close()
+    pool.join()
+}
+
+// A background task of the worker that runs `leaves_a_task`, which the worker
+// cancels as it leaves.
+func sends_when_cancelled(quiet: Channel<Int>, queue: Channel<Int>) {
+    let _ = quiet.receive()
+    sends_last(queue, 1)
+}
+
+func leaves_a_task(quiet: Channel<Int>, queue: Channel<Int>) {
+    Task.spawn(sends_when_cancelled(quiet, queue)).detach()
+    holds_me(Hold.Poll)
+}
+
+func ends_a_pool_once_held(quiet: Channel<Int>, queue: Channel<Int>) blocking {
+    let other = try! TaskGroup(threads: POOL_THREADS)
+    other.spawn(leaves_a_task(quiet, queue))
+    probe_await_held()
+}
+
+public func worker_woken_to_leave() blocking {
+    let queue = try! Channel<Int>()
+    let quiet = try! Channel<Int>()
+    let pool = try! TaskGroup(threads: POOL_THREADS)
+    pool.spawn(hears(queue))
+    ends_a_pool_once_held(quiet, queue)
+    pool.join()
+}
+
+struct SendsLate: NoCopy { to: Channel<Int> }
+
+extension SendsLate {
+    func deinit(&var self) {
+        probe_await_looks()
+        sends_last(self.to, 1)
+    }
+}
+
+// The nap has its thread wait for it, so the thread has rested before.
+func makes_one(to: Channel<Int>) -> SendsLate {
+    sleep(Duration.ms(BRIEF_MS))
+    SendsLate(to: to)
+}
+
+// Nobody takes the task's result, so the executor destroys it once the task has
+// ended.
+public func result_destroyed_by_the_executor() blocking {
+    let queue = try! Channel<Int>()
+    let pool = try! TaskGroup(threads: POOL_THREADS)
+    pool.spawn(hears(queue))
+    let own = TaskGroup()
+    own.spawn(makes_one(queue))
+    own.join()
+    pool.join()
+}
+
+func naps_then_sends(to: Channel<Int>) {
+    sleep(Duration.ms(NAP_MS))
+    sends_last(to, 1)
+}
+
+// The frame `main` drives is on no run queue.
+public func driven_frame_asleep() {
+    let queue = try! Channel<Int>()
+    let pool = try! TaskGroup(threads: POOL_THREADS)
+    pool.spawn(hears(queue))
+    __saw_drive(naps_then_sends(queue))
+}
+
+func passes_on(from: Channel<Int>, to: Channel<Int>) {
+    try! to.send(try! from.receive())
+}
+
+// The worker that runs this looks for a deadlock in its join, and reads its own
+// tasks and `inner` ahead of the older threads.
+func looks(from: Channel<Int>, to: Channel<Int>) {
+    let inner = try! TaskGroup(threads: POOL_THREADS)
+    let _ = inner.spawn(one()).join()
+    let own = TaskGroup()
+    let last = own.spawn(passes_on(from, to))
+    probe_look_for_me()
+    last.join()
+}
+
+// The thread runs, sends and waits again while the looker is between the task
+// the send is for, which it has read, and this thread, which it has not.
+public func ran_between_two_reads() blocking {
+    let queue = try! Channel<Int>()
+    let answers = try! Channel<Int>()
+    let pool = try! TaskGroup(threads: POOL_THREADS)
+    pool.spawn(looks(queue, answers))
+    let other = try! TaskGroup(threads: POOL_THREADS)
+    let last = other.spawn(hears(answers))
+    let short = other.spawn(one_after_a_nap())
+    probe_hold_for_the_looker(0)
+    holds_me(Hold.Wake)
+    try! queue.send(short.join())
+    probe_let_the_looker_go()
+    pool.join()
+    try! answers.close()
+    last.join()
+}
+
+// Ends once `count` tasks have come here, so as many workers have begun.
+func meets(count: Int, here: Arc<Atomic<Int>>) -> Int {
+    let _ = here.value().fetch_add(1)
+    while here.value().load() < count { probe_pause() }
+    1
+}
+
+func both_begun(pool: &TaskGroup) blocking {
+    let here = try! Arc(value: Atomic(0))
+    for _ in 0..POOL_THREADS { pool.spawn(meets(POOL_THREADS, here)) }
+    pool.join()
+}
+
+func runs_a_pool_held_as_it_starts() blocking {
+    let other = try! TaskGroup(threads: POOL_THREADS)
+    // The first worker runs the task, and the second has not begun when the pool
+    // ends.
+    probe_hold_a_start(2)
+    other.spawn(one())
+}
+
+public func worker_not_yet_begun() blocking {
+    let queue = try! Channel<Int>()
+    let pool = try! TaskGroup(threads: POOL_THREADS)
+    both_begun(&pool)
+    pool.spawn(hears(queue))
+    runs_a_pool_held_as_it_starts()
+    sends_last(queue, 1)
+    pool.join()
+}
+
+func holds_the_worker() {
+    probe_hold_for_the_looker(1)
+    holds_me(Hold.Wake)
+}
+
+func runs_a_pool_whose_worker_is_held() {
+    let other = try! TaskGroup(threads: POOL_THREADS)
+    other.spawn(holds_the_worker()).join()
+}
+
+// The worker that runs this waits for the exits of `other`'s workers, and reads
+// its own wait and `other` before it reads those workers' records.
+func ends_a_pool(queue: Channel<Int>) {
+    probe_look_for_me()
+    runs_a_pool_whose_worker_is_held()
+    sends_last(queue, 1)
+}
+
+// A record is used again once its thread has ended, so `other`'s workers have
+// older records than the worker that waits for them.
+func begun_beside_older_records() blocking -> TaskGroup {
+    let before = try! TaskGroup(threads: POOL_THREADS)
+    both_begun(&before)
+    let pool = try! TaskGroup(threads: POOL_THREADS)
+    both_begun(&pool)
+    move pool
+}
+
+public func ended_between_two_reads() blocking {
+    let queue = try! Channel<Int>()
+    let pool = begun_beside_older_records()
+    pool.spawn(ends_a_pool(queue))
+    pool.join()
+    print("heard {try! queue.receive()}")
+}

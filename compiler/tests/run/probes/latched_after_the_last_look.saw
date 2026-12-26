@@ -1,0 +1,16 @@
+// probe: stated
+// about: the event a task waits for is latched by another thread at any moment between its own thread's look at it and the poll that follows: the task runs, with no limit on any poll, conformance row K366 (SL-1436)
+// speeds: -O0 -O2
+// c helper: event_taken_elsewhere.c
+// prints: heard at 12 of 12 moments
+// leaks: none
+// The sleeper is held at its first look at the clock, then in a new round at its
+// second, and so on past the last one it makes ahead of its poll.
+import latched_rows.*
+
+static MOMENTS: Int = 12
+
+func main() blocking {
+    for clock in 1..=MOMENTS { taken(Runs.Group, Runs.Group, clock) }
+    print("heard at {MOMENTS} of {MOMENTS} moments")
+}

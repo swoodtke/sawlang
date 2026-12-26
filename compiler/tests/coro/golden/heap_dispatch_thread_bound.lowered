@@ -433,7 +433,7 @@ fn heap_dispatch_thread_bound.through_free(g: &any heap_dispatch_thread_bound.Fr
 }
 resume #62: heap_dispatch_thread_bound.Holder.run()  (frame size 40 align 8, pointer _7, context _8)
     state 0: bb0
-    state 1: bb1 drive #114 std.task.yield_now() at (*frame).[24]
+    state 1: bb1 drive #115 std.task.yield_now() at (*frame).[24]
     state 2: bb6 park thread
 fn heap_dispatch_thread_bound.Holder.run() -> Int {
     let _0: Int;  // return
@@ -488,7 +488,7 @@ fn heap_dispatch_thread_bound.Holder.run() -> Int {
 }
 resume #99: heap_dispatch_thread_bound.Plain.run()  (frame size 24 align 8, pointer _2)
     state 0: bb0
-    state 1: bb0 drive #114 std.task.yield_now() at (*frame).[8]
+    state 1: bb0 drive #115 std.task.yield_now() at (*frame).[8]
 fn heap_dispatch_thread_bound.Plain.run() -> Int {
     let _0: Int;  // return
     let _1: &heap_dispatch_thread_bound.Plain;  // self
@@ -509,7 +509,7 @@ fn heap_dispatch_thread_bound.Plain.run() -> Int {
         goto -> bb1;
     }
 }
-resume #114: std.task.yield_now()  (frame size 8 align 8, pointer _1, context _2)
+resume #115: std.task.yield_now()  (frame size 8 align 8, pointer _1, context _2)
     state 0: bb0
     state 1: bb0 park ready
 fn std.task.yield_now() -> Void {

@@ -1,0 +1,248 @@
+// probe: stated
+// about: joins, teardowns, receives, sockets, locks, timers, cancels and offloaded calls on pools of one to four threads, in programs that always have a send to come, with threads stopped at random between a wake and what they do with it and no limit on any poll: no deadlock is reported and every send arrives, conformance rows K364 and K366 (SL-1423)
+// speeds: -O0 -O2
+// c helper: woken_thread_held.c
+// prints: 1 thread: every send arrived
+// prints: 2 threads: every send arrived
+// prints: 3 threads: every send arrived
+// prints: 4 threads: every send arrived
+// leaks: none
+// `main` alone sends to the listeners, once after each wait it makes, and each
+// wait ends by what another thread or task does. The choices follow a fixed
+// seed; the stops and the order across threads do not.
+import std.channel.{Channel}
+import std.mutex.{Mutex}
+import std.net.{TcpStream}
+
+extern "C" {
+    func probe_delay_all(seed: Int32) safe
+    func probe_limit_no_poll() safe
+    blocking func usleep(microseconds: UInt32) safe -> Int32
+}
+
+static MOST_THREADS: Int = 4
+static ROUNDS: Int = 12
+static STEPS: Int = 8
+static KINDS: UInt64 = 14
+static EXCHANGES: Int = 4
+static LONGEST_NAP_US: UInt64 = 400
+// A linear congruential generator over 64 bits, read from its top bits.
+static MULTIPLIER: UInt64 = 6_364_136_223_846_793_005
+static INCREMENT: UInt64 = 1_442_695_040_888_963_407
+static TOP_SHIFT: UInt64 = 33
+
+static HEARD: Atomic<Int> = Atomic(0)
+
+struct Dice { state: UInt64 }
+
+extension Dice {
+    func roll(&var self, below: UInt64) -> Int {
+        self.state = self.state &* MULTIPLIER &+ INCREMENT
+        Int.from(truncating: (self.state >> TOP_SHIFT) % below)
+    }
+
+    // A pool's size, one thread among them.
+    func threads(&var self) -> Int { 1 + self.roll(MOST_THREADS as UInt64) }
+}
+
+func hears(from: Channel<Int>) {
+    while let n = try? from.receive() { let _ = HEARD.fetch_add(n) }
+}
+
+func naps(us: Int) -> Int {
+    sleep(Duration.us(UInt64.from(truncating: us)))
+    1
+}
+
+func calls_out(us: Int) -> Int {
+    usleep(UInt32.from(truncating: us))
+    1
+}
+
+func locks(lock: Arc<Mutex<Int>>, rounds: Int) -> Int {
+    for _ in 0..rounds {
+        borrow var held = lock.value().lock() { held += 1 }
+    }
+    1
+}
+
+func passes_on(from: Channel<Int>, to: Channel<Int>) {
+    while let n = try? from.receive() { try! to.send(n) }
+}
+
+func waits_to_be_cancelled(quiet: Channel<Int>) -> Int {
+    match quiet.receive() {
+        case Ok(_) -> 0,
+        case Err(_) -> 1
+    }
+}
+
+func sends_when_cancelled(quiet: Channel<Int>, to: Channel<Int>) {
+    let _ = quiet.receive()
+    try! to.send(1)
+}
+
+func leaves_a_task(quiet: Channel<Int>, to: Channel<Int>) {
+    Task.spawn(sends_when_cancelled(quiet, to)).detach()
+}
+
+func ends_a_pool(threads: Int, us: Int) blocking {
+    let pool = try! TaskGroup(threads: threads)
+    pool.spawn(naps(us))
+}
+
+// The background task's send is waited for once the pool has ended, so the
+// worker that ran `leaves_a_task` has cancelled it.
+func ends_a_pool_with_a_task_left(threads: Int, quiet: Channel<Int>, to: Channel<Int>) blocking {
+    let pool = try! TaskGroup(threads: threads)
+    pool.spawn(leaves_a_task(quiet, to))
+}
+
+func asks(stream: TcpStream) -> Int {
+    for _ in 0..EXCHANGES {
+        try! stream.write("x")
+        let _ = try! stream.read()
+    }
+    1
+}
+
+func echoes(stream: TcpStream) {
+    while {
+        let bytes = try! stream.read()
+        if bytes.is_empty() { return }
+        try! stream.write("y")
+    }
+}
+
+func hears_a_byte(stream: TcpStream) -> Int {
+    let _ = try! stream.read()
+    1
+}
+
+// Stays on the worker that first runs it.
+func hears_holding_a_group(stream: TcpStream) -> Int {
+    let group = TaskGroup()
+    group.spawn(naps(1))
+    let n = hears_a_byte(move stream)
+    group.join()
+    n
+}
+
+func writes(stream: TcpStream, us: Int) -> TcpStream {
+    try! stream.write("x")
+    let _ = naps(us)
+    move stream
+}
+
+// Runs a group whose polls may take the event of the byte it writes, and works on
+// without one.
+func writes_and_leaves(stream: TcpStream, us: Int) blocking {
+    let group = TaskGroup()
+    let _still_open = group.spawn(writes(move stream, us)).join()
+    usleep(UInt32.from(truncating: us))
+}
+
+// Waits once, for what another thread or task does, and answers 1.
+func waits(kind: Int, dice: &var Dice, own: &TaskGroup) blocking -> Int {
+    let pool = try! TaskGroup(threads: dice.threads())
+    let us = dice.roll(LONGEST_NAP_US)
+    match kind {
+        case 0 -> pool.spawn(naps(us)).join(),
+        case 1 -> {
+            for _ in 0..3 { pool.spawn(naps(us)) }
+            pool.join()
+            1
+        },
+        case 2 -> {
+            ends_a_pool(1 + dice.threads(), us)
+            1
+        },
+        case 3 -> (try! Thread.spawn { [us] in calls_out(us) }).join(),
+        case 4 -> {
+            let answer = try! Channel<Int>()
+            (try! Thread.spawn { [us, answer] in
+                let n = calls_out(us)
+                try! answer.send(n)
+            }).detach()
+            try! answer.receive()
+        },
+        case 5 -> own.spawn(naps(us)).join(),
+        case 6 -> {
+            let quiet = try! Channel<Int>()
+            let waiter = pool.spawn(waits_to_be_cancelled(quiet))
+            let _ = pool.spawn(naps(us)).join()
+            waiter.cancel()
+            waiter.join()
+        },
+        case 7 -> {
+            let lock = try! Arc(value: Mutex(value: 0))
+            var other = try! Thread.spawn { [lock] in locks(lock, 40) }
+            let first = pool.spawn(locks(lock, 40))
+            let second = pool.spawn(locks(lock, 40))
+            first.join() * second.join() * other.join()
+        },
+        case 8 -> pool.spawn(calls_out(us)).join(),
+        case 9 -> {
+            // A task of this thread's own is what the pool's task waits for.
+            let there = try! Channel<Int>()
+            let back = try! Channel<Int>()
+            let relay = own.spawn(passes_on(there, back))
+            let _ = try! there.send(1)
+            let last = pool.spawn(waits_to_be_cancelled(back))
+            let n = 1 - last.join()
+            try! there.close()
+            relay.join()
+            n
+        },
+        case 10 -> {
+            let (here, there) = try! TcpStream.pair()
+            let answers = own.spawn(echoes(move there))
+            let n = pool.spawn(asks(move here)).join()
+            answers.join()
+            n
+        },
+        case 11 -> {
+            let (here, there) = try! TcpStream.pair()
+            var writer = try! Thread.spawn { [move here, us] in writes_and_leaves(move here, us) }
+            let n = own.spawn(hears_a_byte(move there)).join()
+            writer.join()
+            n
+        },
+        case 12 -> {
+            let (here, there) = try! TcpStream.pair()
+            let hearer = pool.spawn(hears_holding_a_group(move there))
+            let _ = own.spawn(writes(move here, us)).join()
+            hearer.join()
+        },
+        case _ -> {
+            let quiet = try! Channel<Int>()
+            let answer = try! Channel<Int>()
+            ends_a_pool_with_a_task_left(1 + dice.threads(), quiet, answer)
+            try! answer.receive()
+        }
+    }
+}
+
+func round(threads: Int, seed: Int) blocking {
+    var dice = Dice(state: UInt64.from(truncating: seed * MOST_THREADS + threads))
+    let queue = try! Channel<Int>()
+    let listeners = try! TaskGroup(threads: threads)
+    for _ in 0..threads { listeners.spawn(hears(queue)) }
+    let own = TaskGroup()
+    for _ in 0..STEPS {
+        try! queue.send(waits(dice.roll(KINDS), &var dice, &own))
+    }
+    try! queue.close()
+    listeners.join()
+}
+
+func main() blocking {
+    probe_limit_no_poll()
+    for threads in 1..=MOST_THREADS {
+        HEARD.store(0)
+        probe_delay_all(threads as Int32)
+        for seed in 0..ROUNDS { round(threads, seed) }
+        let all = if HEARD.load() == ROUNDS * STEPS { "every send arrived" } else { "sends were lost" }
+        print("{threads} {if threads == 1 { "thread" } else { "threads" }}: {all}")
+    }
+}

@@ -1,0 +1,59 @@
+// probe: stated
+// about: one worker's poll takes the events of two of its pool's tasks, and the first it runs waits in place for what the other does: another worker, asleep with no limit on its poll, is roused and runs that one, conformance row K366 (SL-1436)
+// speeds: -O0 -O2
+// c helper: event_taken_elsewhere.c
+// prints: 100 of 100
+// leaks: none
+// Both workers are held ahead of their polls until both bytes are written, so the
+// first one in takes both events. The task that waits in place resumes no other
+// task of the pool's.
+import std.channel.{Channel}
+import std.net.{TcpStream}
+
+extern "C" {
+    func probe_shut_the_door() safe
+    func probe_await_the_held(count: Int32) safe
+    func probe_open_the_door() safe
+    func probe_take_for_them(taker: Int32) safe
+}
+
+static ROUNDS: Int = 100
+static POOL_THREADS: Int = 2
+
+func passes_on(from: Channel<Int>) -> Int { try! from.receive() }
+
+func waits_in_place(stream: TcpStream, from: Channel<Int>) -> Int {
+    let _ = try! stream.read()
+    let group = TaskGroup()
+    group.spawn(passes_on(from)).join()
+}
+
+func sends(stream: TcpStream, to: Channel<Int>) {
+    let _ = try! stream.read()
+    try! to.send(1)
+}
+
+func round() -> Int {
+    let (first, first_far) = try! TcpStream.pair()
+    let (second, second_far) = try! TcpStream.pair()
+    let between = try! Channel<Int>()
+    let pool = try! TaskGroup(threads: POOL_THREADS)
+    probe_shut_the_door()
+    let waits = pool.spawn(waits_in_place(move first_far, between))
+    pool.spawn(sends(move second_far, between))
+    // Not before the pool has its threads, which a taker's own are.
+    probe_take_for_them(1)
+    probe_await_the_held(1)
+    try! first.write("x")
+    try! second.write("x")
+    probe_open_the_door()
+    let heard = waits.join()
+    probe_take_for_them(0)
+    heard
+}
+
+func main() {
+    var heard = 0
+    for _ in 0..ROUNDS { heard += round() }
+    print("{heard} of {ROUNDS}")
+}

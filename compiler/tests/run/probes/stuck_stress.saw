@@ -1,0 +1,185 @@
+// probe: stated
+// about: programs that are deadlocked by construction, in random shapes on pools of one to four threads, with threads stopped at random: each is reported, within a few looks of the last thread or task that could run, conformance row K365 (SL-1423)
+// speeds: -O0 -O2
+// c helper: woken_thread_held.c
+// prints: 60 of 60 deadlocks reported in time
+// The program runs itself once for each seed. In a run every task and `main`
+// comes to a wait nothing ends, each noting it as the last thing it does.
+// `woken_thread_held.c` counts the polls begun since the last note, one ahead of
+// each look, and the time, since on a busy machine the polls of a moment are many.
+// It kills a run that is never reported.
+import std.channel.{Channel}
+import std.env.{Env}
+import std.mutex.{Mutex}
+import std.process.{Command}
+
+extern "C" {
+    func probe_delay_all(seed: Int32) safe
+    func probe_waits_now(most: Int32) safe
+    blocking func usleep(microseconds: UInt32) safe -> Int32
+}
+
+static MOST_THREADS: Int = 4
+static SEEDS: Int = 60
+static KINDS: Int = 9
+static FIRST_WITH_A_TASK: Int = 4
+static STUCK_KINDS: UInt64 = 5
+static MOST_TASKS: UInt64 = 4
+static LONGEST_NAP_US: UInt64 = 3000
+// Every thread there can be looks this often at most before the report, unless the
+// report comes within the helper's `LATE_MS`.
+static MOST_LOOKS: Int32 = 60
+// A linear congruential generator over 64 bits, read from its top bits.
+static MULTIPLIER: UInt64 = 6_364_136_223_846_793_005
+static INCREMENT: UInt64 = 1_442_695_040_888_963_407
+static TOP_SHIFT: UInt64 = 33
+
+static WINDOW: Mutex<Int>
+
+struct Dice { state: UInt64 }
+
+extension Dice {
+    func roll(&var self, below: UInt64) -> Int {
+        self.state = self.state &* MULTIPLIER &+ INCREMENT
+        Int.from(truncating: (self.state >> TOP_SHIFT) % below)
+    }
+
+    func threads(&var self) -> Int { 1 + self.roll(MOST_THREADS as UInt64) }
+
+    func nap(&var self) -> UInt64 { UInt64.from(truncating: self.roll(LONGEST_NAP_US)) }
+}
+
+func receives(never: Channel<Int>, nap: UInt64) -> Int {
+    sleep(Duration.us(nap))
+    probe_waits_now(MOST_LOOKS)
+    try! never.receive()
+}
+
+// Only the worker that first runs it resumes it.
+func receives_holding_a_group(never: Channel<Int>, nap: UInt64) -> Int {
+    let group = TaskGroup()
+    group.spawn(receives(never, nap))
+    probe_waits_now(MOST_LOOKS)
+    try! never.receive() + group.count()
+}
+
+func passes_on(from: Channel<Int>, to: Channel<Int>) {
+    probe_waits_now(MOST_LOOKS)
+    try! to.send(try! from.receive())
+}
+
+// Two tasks and this one, each waiting for the next.
+func waits_in_a_ring(nap: UInt64) -> Int {
+    let first = try! Channel<Int>()
+    let second = try! Channel<Int>()
+    Task.spawn(passes_on(first, second)).detach()
+    receives(second, nap)
+}
+
+func calls_then_receives(never: Channel<Int>, nap: UInt64) -> Int {
+    usleep(UInt32.from(truncating: nap))
+    receives(never, 0)
+}
+
+// Fills `pool` with `count` tasks that wait for good.
+func fill(pool: &TaskGroup, count: Int, dice: &var Dice, never: Channel<Int>) {
+    for _ in 0..count {
+        let nap = dice.nap()
+        match dice.roll(STUCK_KINDS) {
+            case 0 -> { pool.spawn(receives_holding_a_group(never, nap)) },
+            case 1 -> { pool.spawn(waits_in_a_ring(nap)) },
+            case 2 -> { pool.spawn(calls_then_receives(never, nap)) },
+            case _ -> { pool.spawn(receives(never, nap)) }
+        }
+    }
+}
+
+func ends_a_stuck_pool(dice: &var Dice, never: Channel<Int>) blocking {
+    let pool = try! TaskGroup(threads: 1 + dice.threads())
+    fill(&pool, 1 + dice.roll(MOST_TASKS), &var dice, never)
+    probe_waits_now(MOST_LOOKS)
+}
+
+func locks_the_window() {
+    probe_waits_now(MOST_LOOKS)
+    borrow var held = WINDOW.lock() { held += 1 }
+}
+
+func ends_a_group_that_locks() sync {
+    let group = TaskGroup()
+    group.spawn(locks_the_window())
+}
+
+func joins_a_thread(nap: UInt64) blocking {
+    (try! Thread.spawn { [nap] in usleep(UInt32.from(truncating: nap)) }).join()
+}
+
+// The way `main` waits for good. With a task of its own it runs that one while
+// it waits, and with none it blocks.
+func stuck(seed: Int) blocking {
+    probe_delay_all(Int32.from(truncating: seed) + 1)
+    var dice = Dice(state: UInt64.from(truncating: seed))
+    let kind = seed % KINDS
+    let never = try! Channel<Int>()
+    let own = TaskGroup()
+    if kind >= FIRST_WITH_A_TASK { own.spawn(receives(never, dice.nap())) }
+    let others = try! TaskGroup(threads: 1 + dice.threads())
+    fill(&others, dice.roll(MOST_TASKS), &var dice, never)
+    let pool = try! TaskGroup(threads: 1 + dice.threads())
+    fill(&pool, 1 + dice.roll(MOST_TASKS), &var dice, never)
+    joins_a_thread(dice.nap())
+    match kind {
+        case n if n == 0 || n == 4 -> {
+            let last = pool.spawn(receives(never, dice.nap()))
+            probe_waits_now(MOST_LOOKS)
+            let _ = last.join()
+        },
+        case n if n == 1 || n == 5 -> {
+            probe_waits_now(MOST_LOOKS)
+            pool.join()
+        },
+        case n if n == 2 || n == 6 -> ends_a_stuck_pool(&var dice, never),
+        case 3 -> {
+            probe_waits_now(MOST_LOOKS)
+            borrow var held = WINDOW.lock() {
+                ends_a_group_that_locks()
+                held += 1
+            }
+        },
+        case 7 -> {
+            probe_waits_now(MOST_LOOKS)
+            let _ = never.receive()
+        },
+        case _ -> {
+            probe_waits_now(MOST_LOOKS)
+            own.join()
+        }
+    }
+}
+
+func reported(seed: Int) -> Bool {
+    var again = Command(program: try! Env.executable_path())
+    try! again.arg("{seed}")
+    again.merge_stderr()
+    let said = (try! again.output()).stdout
+    let good = said.contains("deadlock: ") && said.contains("reported in time")
+    if not good {
+        // The lane shows a failure's first line.
+        let words = said.index_of("reported late") ?? said.len()
+        print("seed {seed}: {said.substring(words, said.len()).trim()}; {said}")
+    }
+    good
+}
+
+func main() blocking {
+    if let seed = (try? Env.argument(1)) {
+        stuck(seed.to_int()!)
+        return
+    }
+    let group = TaskGroup()
+    var in_time = 0
+    for seed in 0..SEEDS {
+        if group.spawn(reported(seed)).join() { in_time += 1 }
+    }
+    print("{in_time} of {SEEDS} deadlocks reported in time")
+}

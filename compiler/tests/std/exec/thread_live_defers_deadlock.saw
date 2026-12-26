@@ -13,8 +13,8 @@ extern "C" {
     func __saw_rt_sleep_ns(ns: UInt64) safe
 }
 
-// How long the thread runs before it ends: well past the deadlock walk's
-// confirmation nap, so a walk that ignored the count would report first.
+// How long the thread runs before it ends: far longer than the task takes to
+// park, so a walk that ignored the count would report first.
 static THREAD_RUN_NANOS: UInt64 = 200_000_000
 
 func consume(orders: Channel<Int>) -> Int {

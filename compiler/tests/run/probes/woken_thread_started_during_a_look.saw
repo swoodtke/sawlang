@@ -1,0 +1,57 @@
+// probe: stated
+// about: a thread with no executor record starts, and will send, while a pool's worker looks for a deadlock among the records of many threads: the look is not taken for proof and every send arrives, conformance row K364 (SL-1423)
+// speeds: -O0 -O2
+// prints: sum 6000
+// leaks: none
+// The look reads the count of running threads and each record's turns one after
+// another, and only a start between those two can fool it. Nothing outside can hold
+// a thread there, so the records make the look long and the rounds are many.
+import std.channel.{Channel}
+import std.thread.{Thread}
+
+extern "C" {
+    func usleep(microseconds: UInt32) safe -> Int32
+}
+
+static RECORDS: Int = 500
+static ROUNDS: Int = 6000
+static NAP_MICROS: UInt32 = 1000
+// Long enough for the worker and `main` to come to rest.
+static SEND_AFTER_MICROS: UInt32 = 100
+static UP: Atomic<Int> = Atomic(0)
+
+func nothing() {}
+
+// Each lives until all have a record, since one that ends leaves its record to the next.
+func has_a_record() blocking {
+    let group = TaskGroup()
+    group.spawn(nothing())
+    group.join()
+    let _ = UP.fetch_add(1)
+    while UP.load() < RECORDS { let _ = usleep(NAP_MICROS) }
+}
+
+func make_records() blocking {
+    var threads: Vector<Thread<Void>> = []
+    for _ in 0..RECORDS { try! threads.push(try! Thread.spawn { has_a_record() }) }
+    while var thread = threads.pop() { thread.join() }
+}
+
+func sends_later(to: Channel<Int>) blocking {
+    let _ = usleep(SEND_AFTER_MICROS)
+    try! to.send(1)
+}
+
+func main() {
+    (try! Thread.spawn { make_records() }).join()
+    let pool = try! TaskGroup(threads: 2)
+    let answers = try! Channel<Int>()
+    var sum = 0
+    for _ in 0..ROUNDS {
+        pool.spawn(nothing())
+        var sender = try! Thread.spawn { [answers] in sends_later(answers) }
+        sum += try! answers.receive()
+        sender.join()
+    }
+    print("sum {sum}")
+}

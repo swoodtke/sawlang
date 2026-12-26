@@ -1,0 +1,9 @@
+// probe: stated
+// about: a thread that destroys the result of a task that has ended is not read as waiting: the result's `deinit` sends what every other task waits for, conformance row K364 (SL-1423)
+// speeds: -O0 -O2
+// c helper: woken_thread_held.c
+// prints: heard 1
+// leaks: none
+import woken_rows.*
+
+func main() blocking { result_destroyed_by_the_executor() }

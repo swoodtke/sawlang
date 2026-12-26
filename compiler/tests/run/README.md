@@ -850,15 +850,17 @@ the flag the `.ll` is byte for byte what it was.
 (`offload_cancel_waits_for_the_call`, `offload_start_refused`,
 `suspend_blocking_main`) and each `thread_*`, `coro_*`, `generic_default_*`,
 `conditional_lend_*`, `borrow_value_read_*`, `temporary_part_*`,
-`match_whole_binding_*` or `late_*` probe that states its output, a C helper
-linked in as the run lane does (the generic defaults because a default computed
+`match_whole_binding_*`, `late_*`, `woken_*` or `latched_*` probe that states its output, a
+C helper linked in as the run lane does (the generic defaults because a default computed
 at another width than its slot's overwrites the stack, SL-830; the conditional lends because the lent reference is read out of
 an Optional on the present path alone, SL-686; the borrow value reads because
 their windows close before the value they read is used or dropped, SL-838; the
 temporary parts because the rest of the temporary drops apart from the part
 read out of it, SL-844; the whole bindings because a `match` arm's binding
 alone releases the temporary it takes, SL-852; the late latches because the
-word a poll writes may outlive its task's cell, SL-1422), at
+word a poll writes may outlive its task's cell, SL-1422; the woken threads because
+what a thread waits for is read by another and then freed, SL-1423, and so is what
+a latched event ends, SL-1436), at
 -O0 plainly and under `--sanitize address`, into `.build/sanitize-lane/`. A
 case passes when the sanitized binary prints the same bytes and exits with the
 same status as the plain one, and AddressSanitizer reports nothing; leak

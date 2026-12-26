@@ -1,0 +1,246 @@
+// probe: module
+// about: a task that waits for a socket on each kind of executor, while another thread's poll takes the event and that thread then leaves its tasks: what the `latched_*` probes run (SL-1436)
+// Every row is the same. The sleeper's only task waits for a byte, and its thread
+// is held as it is about to sleep. The taker writes the byte, takes the event in a
+// poll of its own, polls on for a while, and goes on to plain work without tasks.
+// Only then is the sleeper let into its poll, which nothing limits.
+// `event_taken_elsewhere.c` holds the sleeper.
+import std.channel.{Channel}
+import std.net.{TcpStream}
+import std.task.{yield_now}
+
+extern "C" {
+    func probe_shut_the_door() safe
+    func probe_await_the_held(count: Int32) safe
+    func probe_open_the_door() safe
+    func probe_take_for_them(taker: Int32) safe
+    func probe_hold_at_the_clock(count: Int32) safe
+    func probe_plain_work() safe
+}
+
+public enum Runs {
+    // A thread's group, its teardown running the tasks.
+    case Group,
+    // A pool's worker with nothing else to do.
+    case Pool,
+    // A pool's worker, for a task that only it may resume.
+    case PinnedTask,
+    // A pool's worker, for a task of a group that one of its own tasks made.
+    case WorkersGroup,
+    // A thread's own tasks, run while it receives in thread context.
+    case Receive,
+    // The same while it joins a pool's task.
+    case Join,
+    // A pool whose other workers sleep, each in a wait nested in a task's turn,
+    // which only this task ends.
+    case BesideWaitsInPlace,
+    // A thread with a task that is always ready.
+    case Busy
+}
+
+extension Runs {
+    public func name(&self) -> String {
+        match self {
+            case Group -> "a thread's group",
+            case Pool -> "a pool",
+            case PinnedTask -> "a pinned task",
+            case WorkersGroup -> "a worker's group",
+            case Receive -> "a receive in thread context",
+            case Join -> "a join in thread context",
+            case BesideWaitsInPlace -> "a pool beside waits in place",
+            case Busy -> "a busy thread"
+        }
+    }
+}
+
+static POOL_THREADS: Int = 2
+static WAITS_IN_PLACE: Int = 2
+// Past the resumes a busy thread makes between two looks at the reactor.
+static YIELDS: Int = 500
+static POLLS_ON_MS: UInt64 = 3
+static FAR_SECONDS: UInt64 = 600
+static HEARD: Atomic<Int> = Atomic(0)
+// How many of the sleeper's threads are to be held before the byte is written.
+static HOLDS: Atomic<Int> = Atomic(1)
+// What `HEARD` was as the row began.
+static HEARD_BEFORE: Atomic<Int> = Atomic(0)
+
+// The sleeper's task. A sleeper that is to be held at the clock has a second task,
+// whose far deadline its thread looks at the clock for.
+func hears(stream: TcpStream) {
+    let _ = try! stream.read()
+    let _ = HEARD.fetch_add(1)
+}
+
+func hears_holding_a_group(stream: TcpStream) {
+    let group = TaskGroup()
+    group.spawn(nothing())
+    hears(move stream)
+}
+
+func nothing() {}
+
+func hears_in_a_group(stream: TcpStream) {
+    let group = TaskGroup()
+    group.spawn(hears(move stream))
+}
+
+func hears_beside_a_far_sleeper(stream: TcpStream, clock: Int32) {
+    let group = TaskGroup()
+    let reader = group.spawn(hears(move stream))
+    let far = group.spawn(sleeps_far())
+    if clock > 0 { probe_hold_at_the_clock(clock) }
+    reader.join()
+    far.cancel()
+}
+
+func sleeps_far() { sleep(Duration.secs(FAR_SECONDS)) }
+
+func hears_and_tells(stream: TcpStream, done: Channel<Int>) {
+    hears(move stream)
+    try! done.send(1)
+}
+
+func hears_and_closes(stream: TcpStream, done: Channel<Int>) {
+    hears(move stream)
+    try! done.close()
+}
+
+func waits_until_closed(done: Channel<Int>) {
+    while let _ = try? done.receive() { }
+}
+
+func waits_for(done: Channel<Int>) -> Int { try! done.receive() }
+
+// Holds its worker, asleep, until `done` is closed.
+func waits_in_place(done: Channel<Int>) {
+    let group = TaskGroup()
+    let far = group.spawn(sleeps_far())
+    group.spawn(waits_until_closed(done)).join()
+    far.cancel()
+}
+
+func sleeps_on(kind: Runs, stream: TcpStream, clock: Int32) blocking {
+    let done = try! Channel<Int>()
+    match kind {
+        case Pool -> {
+            let pool = try! TaskGroup(threads: POOL_THREADS)
+            pool.spawn(hears(move stream))
+        },
+        case PinnedTask -> {
+            let pool = try! TaskGroup(threads: POOL_THREADS)
+            pool.spawn(hears_holding_a_group(move stream))
+        },
+        case WorkersGroup -> {
+            let pool = try! TaskGroup(threads: POOL_THREADS)
+            pool.spawn(hears_in_a_group(move stream))
+        },
+        case BesideWaitsInPlace -> {
+            let pool = try! TaskGroup(threads: WAITS_IN_PLACE + 1)
+            for _ in 0..WAITS_IN_PLACE { pool.spawn(waits_in_place(done)) }
+            pool.spawn(hears_and_closes(move stream, done))
+        },
+        case Receive -> {
+            let own = TaskGroup()
+            own.spawn(hears_and_tells(move stream, done))
+            let _ = try! done.receive()
+        },
+        case Join -> {
+            let own = TaskGroup()
+            own.spawn(hears_and_tells(move stream, done))
+            let pool = try! TaskGroup(threads: POOL_THREADS)
+            let _ = pool.spawn(waits_for(done)).join()
+        },
+        case _ -> {
+            let own = TaskGroup()
+            own.spawn(hears_beside_a_far_sleeper(move stream, clock))
+        }
+    }
+}
+
+// The taker's task: the byte's event comes in its thread's next poll, and it polls
+// on, so it also takes the wake it leaves for the sleeper.
+func writes_and_polls(stream: TcpStream) {
+    try! stream.write("x")
+    sleep(Duration.ms(POLLS_ON_MS))
+}
+
+func writes_and_yields(stream: TcpStream) {
+    try! stream.write("x")
+    for _ in 0..YIELDS { yield_now() }
+}
+
+func writes_and_tells(stream: TcpStream, done: Channel<Int>) {
+    writes_and_polls(move stream)
+    try! done.send(1)
+}
+
+func takes_on(kind: Runs, stream: TcpStream) blocking {
+    let done = try! Channel<Int>()
+    match kind {
+        case Group -> {
+            let own = TaskGroup()
+            own.spawn(writes_and_polls(move stream))
+        },
+        case Busy -> {
+            let own = TaskGroup()
+            own.spawn(writes_and_yields(move stream))
+        },
+        case Receive -> {
+            let own = TaskGroup()
+            own.spawn(writes_and_tells(move stream, done))
+            let _ = try! done.receive()
+        },
+        case Join -> {
+            let own = TaskGroup()
+            own.spawn(writes_and_tells(move stream, done))
+            let pool = try! TaskGroup(threads: POOL_THREADS)
+            let _ = pool.spawn(waits_for(done)).join()
+        },
+        case _ -> {
+            // The pool lives on: a worker that ends rouses every thread.
+            let pool = try! TaskGroup(threads: POOL_THREADS)
+            pool.spawn(writes_and_polls(move stream)).join()
+            works_until_it_is_heard()
+        }
+    }
+}
+
+// The taker has left its tasks. It opens the door, and works on without one until
+// the byte is heard: a thread that ends rouses every other.
+func works_until_it_is_heard() blocking {
+    let before = HEARD_BEFORE.load()
+    probe_open_the_door()
+    while HEARD.load() == before { probe_plain_work() }
+}
+
+func takes(kind: Runs, stream: TcpStream) blocking {
+    probe_take_for_them(1)
+    probe_await_the_held(HOLDS.load() as Int32)
+    takes_on(kind, move stream)
+    works_until_it_is_heard()
+    probe_take_for_them(0)
+}
+
+// The event for `sleeper`'s task taken by a thread that runs its own on `taker`.
+// With `clock` above 0 the sleeper is held at that look at the clock.
+public func taken(sleeper: Runs, taker: Runs, clock: Int) blocking {
+    let (here, there) = try! TcpStream.pair()
+    HEARD_BEFORE.store(HEARD.load())
+    HOLDS.store(if sleeper.name() == Runs.BesideWaitsInPlace.name() { WAITS_IN_PLACE + 1 } else { 1 })
+    probe_shut_the_door()
+    var other = try! Thread.spawn { [taker, move here] in takes(taker, move here) }
+    sleeps_on(sleeper, move there, clock as Int32)
+    other.join()
+}
+
+// The same with `main`'s thread as the taker and the other as the sleeper.
+public func taken_by_main(sleeper: Runs, taker: Runs) blocking {
+    let (here, there) = try! TcpStream.pair()
+    HEARD_BEFORE.store(HEARD.load())
+    HOLDS.store(if sleeper.name() == Runs.BesideWaitsInPlace.name() { WAITS_IN_PLACE + 1 } else { 1 })
+    probe_shut_the_door()
+    var other = try! Thread.spawn { [sleeper, move there] in sleeps_on(sleeper, move there, 0) }
+    takes(taker, move here)
+    other.join()
+}

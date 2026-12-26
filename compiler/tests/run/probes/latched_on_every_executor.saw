@@ -1,0 +1,30 @@
+// probe: stated
+// about: the event a task waits for is taken by another thread's poll, and that thread then leaves its tasks: the task runs, whichever executor it sleeps on and whichever took the event, with no limit on any poll, conformance row K366 (SL-1436)
+// speeds: -O0 -O2
+// c helper: event_taken_elsewhere.c
+// prints: a thread's group: heard from 5 of 5 takers
+// prints: a pool: heard from 5 of 5 takers
+// prints: a pinned task: heard from 5 of 5 takers
+// prints: a worker's group: heard from 5 of 5 takers
+// prints: a receive in thread context: heard from 5 of 5 takers
+// prints: a join in thread context: heard from 5 of 5 takers
+// prints: 6 of 6 heard from `main`
+// prints: 20 of 20 heard beside waits in place
+// leaks: none
+import latched_rows.*
+
+static BESIDES: Int = 20
+
+func main() blocking {
+    let sleepers: Vector<Runs> = [Runs.Group, Runs.Pool, Runs.PinnedTask, Runs.WorkersGroup, Runs.Receive, Runs.Join]
+    let takers: Vector<Runs> = [Runs.Group, Runs.Pool, Runs.Receive, Runs.Join, Runs.Busy]
+    for sleeper in sleepers {
+        for taker in takers { taken(sleeper, taker, 0) }
+        print("{sleeper.name()}: heard from {takers.len()} of {takers.len()} takers")
+    }
+    for sleeper in sleepers { taken_by_main(sleeper, Runs.Group) }
+    print("{sleepers.len()} of {sleepers.len()} heard from `main`")
+    // Any of the workers may be the one at the queue, so more than once.
+    for _ in 0..BESIDES { taken(Runs.BesideWaitsInPlace, Runs.Group, 0) }
+    print("{BESIDES} of {BESIDES} heard beside waits in place")
+}

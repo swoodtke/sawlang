@@ -395,7 +395,7 @@ fn park_twin_helper.Holder.total() -> Int {
 }
 resume #62: std.task.park_probe(n: Int) park  (frame size 24 align 8, pointer _3)
     state 0: bb0
-    state 1: bb0 drive #114 std.task.yield_now() at (*frame).[8]
+    state 1: bb0 drive #115 std.task.yield_now() at (*frame).[8]
 fn std.task.park_probe(n: Int) -> Int {
     let _0: Int;  // return
     let _1: Int;  // param n
@@ -418,7 +418,7 @@ fn std.task.park_probe(n: Int) -> Int {
         goto -> bb1;
     }
 }
-resume #114: std.task.yield_now()  (frame size 8 align 8, pointer _1, context _2)
+resume #115: std.task.yield_now()  (frame size 8 align 8, pointer _1, context _2)
     state 0: bb0
     state 1: bb0 park ready
 fn std.task.yield_now() -> Void {
