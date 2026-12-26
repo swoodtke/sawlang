@@ -1,0 +1,11 @@
+// refuses: extern.entry-hosted at 7:10
+// flags: --std-root std --runtime
+// message: `main` is the C entry the compiler defines for a hosted program
+// a hosted runtime provider declaring `main` in an extern block, which it owes as its own entry
+
+extern "C" {
+    func main(argc: Int32, argv: UnsafePointer<Int8>) -> Int32
+}
+
+func entry() {
+}

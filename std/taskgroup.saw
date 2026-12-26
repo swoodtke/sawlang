@@ -1722,6 +1722,10 @@ func __saw_exec_thread_exiting() unsafe {
     // Ahead of `live`: the thread has stopped running, for good.
     count_turn(r)
     store_word((&var r[0].worker) as UnsafePointer<Int>, 0)
+    // The thread's word goes ahead of `live`: once the record is claimable,
+    // a close the thread's runtime makes later finds none, and cancels
+    // nobody else's tasks (`__saw_exec_provider_close_background`).
+    let _ = __saw_rt_set_thread_executor(0)
     store_word((&var r[0].live) as UnsafePointer<Int>, 0)
 }
 
@@ -5182,11 +5186,42 @@ public(package) func __saw_exec_runtime_close_background() unsafe {
     if current == 0 {
         return
     }
-    let record = current as UnsafePointer<ExecutorRecord>
+    refuse_close_in_turn(current as UnsafePointer<ExecutorRecord>)
+    __saw_exec_close_background()
+}
+
+// The panic of a close made where the group's own tasks are on the thread's
+// stack: inside a task's turn or a drive.
+//
+// ENTRY POINTS:
+//   __saw_exec_runtime_close_background
+//   __saw_exec_provider_close_background
+func refuse_close_in_turn(record: UnsafePointer<ExecutorRecord>) unsafe {
     if record[0].sweeps > 0 || record[0].current != 0 {
         panic("executor: `__saw_background_close` was called inside a task or a drive; a runtime closes the background group on the thread's way out, outside every drive")
     }
+}
+
+/// Ends the calling thread for std when a hosted runtime provider made the
+/// thread without it: the body of the entry `__saw_background_close` under
+/// that profile. It closes the thread's background group as a thread's end
+/// does (`__saw_exec_close_background`), then gives the thread's executor
+/// record back (`__saw_exec_thread_exiting`), so a thread that keeps its
+/// record and ends is not counted as running for good.
+///
+/// Does nothing when the thread has no record: one that never made a group,
+/// or one std has ended already, whose word `__saw_exec_thread_exiting` cleared
+/// before the record could be claimed. Panics inside a task's turn or a drive.
+/// It does not make the runtime the group's owner
+/// (`__saw_exec_runtime_owns_background`), so the deadlock report stays on.
+public(package) func __saw_exec_provider_close_background() unsafe {
+    let current = __saw_rt_thread_executor()
+    if current == 0 {
+        return
+    }
+    refuse_close_in_turn(current as UnsafePointer<ExecutorRecord>)
     __saw_exec_close_background()
+    __saw_exec_thread_exiting()
 }
 
 /// Records that the program runs under a freestanding runtime that owns the

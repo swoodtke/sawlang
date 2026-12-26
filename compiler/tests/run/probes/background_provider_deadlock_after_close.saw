@@ -1,0 +1,39 @@
+// probe: custom
+// about: a deadlock is still reported at once after a thread std did not make has closed its tasks and ended, with the waiting task's line, because the close gives the thread's executor record back (SL-1428)
+// c helper: background_provider_helper.c
+// The thread's record would otherwise count as running for good, and the
+// report the program's last wait owes would never come.
+import background_provider_seams
+import std.channel.{Channel}
+
+extern "C" {
+    func __saw_background_close() safe
+    func probe_run_c_thread() safe
+}
+
+func waits(up: Channel<Int>, never: Channel<Int>) {
+    try! up.send(1)
+    let _ = try? never.receive()
+}
+
+@export("probe_c_thread_body")
+func c_thread() blocking {
+    let up = try! Channel<Int>()
+    let never = try! Channel<Int>()
+    Task.spawn(waits(up.copy(), never.copy())).detach()
+    let _ = try! up.receive()
+    __saw_background_close()
+}
+
+// The task whose line the report names.
+func stuck(nothing: Channel<Int>) {
+    let _ = try? nothing.receive()
+}
+
+func main() {
+    probe_run_c_thread()
+    print("the thread has ended")
+    let nothing = try! Channel<Int>()
+    Task.spawn(stuck(nothing.copy())).join()
+    print("not reached")
+}

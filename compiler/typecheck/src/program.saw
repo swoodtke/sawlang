@@ -1375,6 +1375,22 @@ extension TcProgram {
         self.declares_extern(tc_background_drive_symbol()) && self.declares_extern(tc_background_close_symbol())
     }
 
+    // Whether a hosted runtime provider names either background entry, which
+    // the compiler then defines both of. The provider's group is no one's to
+    // own: std closes it for the threads it makes, so the drive answers that
+    // no task is live (no seam runs a task on its caller's thread), and the
+    // close is the end of a thread std did not make, which leaves the
+    // deadlock report on (runtime/ABI.md, "The background group").
+    // ENTRY POINTS:
+    //     resolve_spawn
+    //     llvm_emit_program
+    public func declares_background_hosted(&self) -> Bool {
+        if self.profile.kind != TcProfileKind.HostedProvider {
+            return false
+        }
+        self.declares_extern(tc_background_drive_symbol()) || self.declares_extern(tc_background_close_symbol())
+    }
+
     // The owner and index of the generic parameter declared at `leaf`.
     public func param_owner(&self, leaf: Int) -> Int {
         let at = self.param_owners.first(leaf, 0)

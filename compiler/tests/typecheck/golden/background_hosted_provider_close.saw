@@ -1,0 +1,11 @@
+// flags: --runtime
+// a hosted runtime provider declares the close alone, which the other entry's
+// absence does not refuse, unlike a freestanding runtime's
+
+extern "C" {
+    func __saw_background_close() safe
+}
+
+func main() {
+    __saw_background_close()
+}

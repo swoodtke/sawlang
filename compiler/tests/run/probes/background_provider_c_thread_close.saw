@@ -1,0 +1,43 @@
+// probe: custom
+// about: a thread that std did not make ends its tasks by the close a hosted runtime provider declares, which cancels and joins them (SL-1428)
+// c helper: background_provider_helper.c
+import background_provider_seams
+import std.channel.{Channel}
+
+extern "C" {
+    func __saw_background_close() safe
+    func probe_run_c_thread() safe
+}
+
+// What the task holds, and says so when it is dropped.
+struct Held {
+    name: Int
+}
+
+extension Held: NoCopy {
+    public func deinit(&var self) {
+        print("task dropped {}", self.name)
+    }
+}
+
+func waits(held: Held, up: Channel<Int>, never: Channel<Int>) {
+    try! up.send(held.name)
+    let _ = try? never.receive()
+}
+
+// The thread's body, as the C helper calls it: a task that parks on a channel
+// nobody sends to, the thread's own line, then the close and the thread's end.
+@export("probe_c_thread_body")
+func c_thread() blocking {
+    let up = try! Channel<Int>()
+    let never = try! Channel<Int>()
+    Task.spawn(waits(Held(name: 1), up.copy(), never.copy())).detach()
+    let _ = try! up.receive()
+    print("thread ends")
+    __saw_background_close()
+}
+
+func main() blocking {
+    probe_run_c_thread()
+    print("main ends")
+}

@@ -1,0 +1,15 @@
+// The package of `probes/background_provider_entries_in_a_package.saw`: it
+// declares both background entries, so a hosted provider that imports it has
+// them defined although its own modules declare neither.
+extern "C" {
+    func __saw_background_drive() safe -> Int64
+    func __saw_background_close() safe
+}
+
+public func drive_answers() -> Int64 {
+    __saw_background_drive()
+}
+
+public func close_here() {
+    __saw_background_close()
+}

@@ -6440,6 +6440,87 @@ def check_pool_provider_refused(failures, counts):
     counts["run runtime provider refusals"] = counts.get("run runtime provider refusals", 0) + 1
 
 
+# The hosted runtime provider of `probes/background_provider_seams.saw`, which
+# the `background_provider_*` probes run over: the plain-Saw pieces of sawc's
+# own runtime map as `rt`, and the C helper has what Saw cannot write. Each
+# probe names its stdout, and for a refusal's panic the words its standard
+# error holds; every build of one defines both background entries whichever of
+# them its modules declare (SL-1428).
+BACKGROUND_PROVIDER_FLAGS = ["--runtime", "--module-path", "rt=runtime/common"]
+BACKGROUND_PROVIDER_HELPER = "background_provider_helper.c"
+BACKGROUND_PROVIDER_PACKAGE = ["--module-path", "entries=compiler/tests/run/modules/background_entries"]
+BACKGROUND_PROVIDERS = {
+    "background_provider_c_thread_close.saw": dict(
+        out=b"thread ends\ntask dropped 1\nmain ends\n", sanitize=True),
+    "background_provider_close_forms.saw": dict(
+        out=b"a close with no record did nothing\ntask dropped 1\nclosed\na second close did nothing\nmain ends\n",
+        sanitize=True),
+    "background_provider_late_close.saw": dict(
+        out=b"the second thread's task was left alone\nall joined\n", sanitize=True),
+    "background_provider_deadlock_after_close.saw": dict(
+        out=b"the thread has ended\n", panics=("deadlock: every task is waiting to receive from a channel",
+                                              "in stuck")),
+    "background_provider_drive.saw": dict(
+        out=(b"resumes before the drive: 1\nthe drive answers -1\nresumes after the drive: 1\n"
+             b"resumes after the join: 2\na seam called the drive: true\ndrives from a seam that ran a task: 0\n")),
+    "background_provider_close_in_a_task.saw": dict(
+        out=b"", panics=("`__saw_background_close` was called inside a task or a drive", "in closes")),
+    "background_provider_close_in_a_drive.saw": dict(
+        out=b"", panics=("`__saw_background_close` was called inside a task or a drive", "in sends_late")),
+    "background_provider_entries_in_a_package.saw": dict(
+        out=b"the drive answers -1\na close on a thread with no tasks did nothing\n",
+        flags=BACKGROUND_PROVIDER_PACKAGE),
+}
+
+
+def check_background_provider(probe_name):
+    """The check of a `background_provider_*` probe, built `--runtime` over the
+    provider with the C helper at -O0 and -O2: the module defines both
+    background entries, the drive answering -1 at once, and the binary prints `out`, and exits 0, or is ended by an abort
+    with the words of `panics` on its standard error. A probe with `sanitize`
+    is built a third time, at -O0 under AddressSanitizer, and must print the
+    same with nothing reported."""
+    spec = BACKGROUND_PROVIDERS[probe_name]
+
+    def check(failures, counts):
+        probe = os.path.join(PROBES, probe_name)
+        builds = [("-O0", []), ("-O2", [])] + ([("-O0", ["--sanitize", "address"])] if spec.get("sanitize") else [])
+        for speed, extra in builds:
+            where = "run %s --runtime %s%s" % (rel(probe), speed, " --sanitize address" if extra else "")
+            out = os.path.join(OUT, probe_name[:-4] + speed[1:] + ("_asan" if extra else ""))
+            ok, binary, log = build_with_helper(probe, speed, os.path.join(PROBES, BACKGROUND_PROVIDER_HELPER), out,
+                                                BACKGROUND_PROVIDER_FLAGS + spec.get("flags", []) + extra)
+            if not ok or log:
+                failures.append("%s: build failed: %s" % (where, log[:300]))
+                continue
+            with open(binary + ".ll") as fh:
+                module = fh.read()
+            missing = [entry for entry in BACKGROUND_ENTRIES if ("@%s()" % entry) not in module
+                       or not re.search(r"^define [^\n]*@%s\(\)" % entry, module, re.M)]
+            if missing:
+                failures.append("%s: the module does not define %s" % (where, ", ".join(missing)))
+                continue
+            if "define i64 @__saw_background_drive()" in module and "ret i64 -1" not in module.split(
+                    "define i64 @__saw_background_drive()")[1].split("}")[0]:
+                failures.append("%s: the drive does not answer -1 at once" % where)
+                continue
+            code, printed, err = execute(binary)
+            text = err.decode("utf-8", "replace")
+            wanted = spec.get("panics")
+            if extra and "AddressSanitizer" in text:
+                failures.append("%s: AddressSanitizer reports: %s" % (where, text[:400]))
+            elif printed != spec["out"]:
+                failures.append("%s: %s%s" % (where, output_difference(printed, spec["out"]), stderr_tail(code, err)))
+            elif wanted is None and code != 0:
+                failures.append("%s: the binary exits %s, not 0%s" % (where, code, stderr_tail(code, err)))
+            elif wanted is not None and (code is None or code == 0 or any(word not in text for word in wanted)):
+                failures.append("%s: the binary exits %s, and its standard error does not hold %s: %s"
+                                % (where, code, " and ".join("`%s`" % word for word in wanted), text[:400]))
+            else:
+                counts["run background providers"] = counts.get("run background providers", 0) + 1
+    return check
+
+
 # A clang path `SAWC_CLANG` can name that no file is at.
 MISSING_CLANG = "/nonexistent/saw-lane/clang"
 
@@ -8528,6 +8609,7 @@ CUSTOM_PROBES = {
     PROVIDER_MISSING_PROBE: check_provider_missing_seam,
     COOPERATIVE_PROBE: check_cooperative_provider,
     POOL_REFUSED_PROBE: check_pool_provider_refused,
+    **{name: check_background_provider(name) for name in BACKGROUND_PROVIDERS},
     "executable_path.saw": check_executable_path,
     LINK_INPUTS_PROBE: check_link_inputs,
     LINK_FRAMEWORK_PROBE: check_link_framework,

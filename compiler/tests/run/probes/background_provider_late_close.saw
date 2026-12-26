@@ -1,0 +1,66 @@
+// probe: custom
+// about: a close made after std has ended the thread, by a hook that runs once the thread's body has returned, finds no executor record and cancels no task of the thread that took the record over (SL-1428)
+// c helper: background_provider_helper.c
+// A `Thread.spawn` body uses the executor and ends; the thread whose record it
+// was is claimed by a second thread, which parks a task; then the first
+// thread's end hook runs `__saw_background_close`. The hook runs after std has
+// ended the thread, so the close must find nothing, and the second thread's
+// task is still there when it is let go.
+import background_provider_seams
+import std.channel.{Channel}
+
+extern "C" {
+    func __saw_background_close() safe
+    func probe_arm_hook() safe
+    func probe_event_set(n: Int) safe
+    func probe_event_wait(n: Int) safe
+}
+
+// The events of the helper that the threads pass between them.
+static FIRST_ENDED: Int = 0
+static SECOND_PARKED: Int = 1
+static HOOK_CLOSED: Int = 2
+
+func quick() -> Int { 1 }
+
+func first_body() -> Int {
+    probe_arm_hook()
+    Task.spawn(quick()).join()
+}
+
+// Runs on the first thread as it ends, after std's own end of it.
+@export("probe_thread_end_hook")
+func first_thread_ends() {
+    probe_event_set(FIRST_ENDED)
+    probe_event_wait(SECOND_PARKED)
+    __saw_background_close()
+    probe_event_set(HOOK_CLOSED)
+}
+
+func waits(up: Channel<Int>, release: Channel<Int>) {
+    try! up.send(1)
+    match release.receive() {
+        case Ok(_) -> { print("the second thread's task was left alone") },
+        case Err(_) -> { print("the second thread's task was cancelled") }
+    }
+}
+
+func second_body() {
+    let up = try! Channel<Int>()
+    let release = try! Channel<Int>()
+    let task = Task.spawn(waits(up.copy(), release.copy()))
+    let _ = try! up.receive()
+    probe_event_set(SECOND_PARKED)
+    probe_event_wait(HOOK_CLOSED)
+    let _ = try? release.send(1)
+    task.join()
+}
+
+func main() blocking {
+    var first = try! Thread.spawn { first_body() }
+    probe_event_wait(FIRST_ENDED)
+    var second = try! Thread.spawn { second_body() }
+    let _ = second.join()
+    let _ = first.join()
+    print("all joined")
+}

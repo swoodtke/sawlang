@@ -104,8 +104,9 @@ public func llvm_emit_leveled(mono: &var MonoProgram, target: &var Target, lower
         }
     }
     // A freestanding runtime that owns the background group declares its two
-    // entries, and this object defines them (`background_entries`).
-    let background = mono.dp.bc.mir.tc.owns_background()
+    // entries, and so may a hosted provider, either of them; this object
+    // defines both (`background_entries`).
+    let background = mono.dp.bc.mir.tc.owns_background() || mono.dp.bc.mir.tc.declares_background_hosted()
     if background {
         e.defines(tc_background_drive_symbol())
         e.defines(tc_background_close_symbol())
@@ -362,10 +363,12 @@ public func ll_saw_entry() -> String {
 extension LlEmitter {
     // THE BACKGROUND ENTRIES: `__saw_background_drive() -> i64` and
     // `__saw_background_close()`, which a freestanding runtime that owns the
-    // background group calls (runtime/ABI.md, "The background group"). Each
-    // calls std's body when the program has a spawn site, and otherwise has
-    // nothing to drive or close: the drive answers that no task is live, so a
-    // runtime's declaration reaches no executor seam of its own.
+    // background group calls, and a hosted provider for a thread std did not
+    // make (runtime/ABI.md, "The background group"). Each calls std's body
+    // when the program has a spawn site (a hosted provider's drive has none:
+    // it answers that no task is live, as no seam runs a task), and otherwise
+    // has nothing to drive or close: the drive answers that no task is live,
+    // so a runtime's declaration reaches no executor seam of its own.
     func background_entries(&var self, mono: &var MonoProgram) -> String {
         let attributes = ll_function_attributes("")
         var out = StringBuilder()

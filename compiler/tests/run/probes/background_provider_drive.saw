@@ -1,0 +1,48 @@
+// probe: custom
+// about: the background drive a hosted runtime provider declares answers -1 and runs no task, called from the program and from inside a seam while a task has been woken and waits to run (SL-1428)
+// c helper: background_provider_helper.c
+// No seam runs a task on its caller's thread, so the drive does not: the task
+// the channel woke resumes only when `main` joins it.
+import background_provider_seams
+import std.channel.{Channel}
+
+extern "C" {
+    func __saw_background_drive() safe -> Int64
+}
+
+static RESUMES: Atomic<Int> = Atomic(0)
+static SEAM_DRIVES: Atomic<Int> = Atomic(0)
+static SEAM_DRIVES_THAT_RAN: Atomic<Int> = Atomic(0)
+
+func waits(up: Channel<Int>, go: Channel<Int>) {
+    let _ = RESUMES.fetch_add(1)
+    try! up.send(1)
+    let _ = try! go.receive()
+    let _ = RESUMES.fetch_add(1)
+}
+
+// Called by the provider's clock seam, whenever std reads the clock.
+@export("probe_seam_hook")
+func seam_hook() {
+    let before = RESUMES.load()
+    let answer = __saw_background_drive()
+    let _ = SEAM_DRIVES.fetch_add(1)
+    if answer != -1 || RESUMES.load() != before {
+        let _ = SEAM_DRIVES_THAT_RAN.fetch_add(1)
+    }
+}
+
+func main() blocking {
+    let up = try! Channel<Int>()
+    let go = try! Channel<Int>()
+    let task = Task.spawn(waits(up.copy(), go.copy()))
+    let _ = try! up.receive()
+    try! go.send(1)
+    print("resumes before the drive: {}", RESUMES.load())
+    print("the drive answers {}", __saw_background_drive())
+    print("resumes after the drive: {}", RESUMES.load())
+    task.join()
+    print("resumes after the join: {}", RESUMES.load())
+    print("a seam called the drive: {}", SEAM_DRIVES.load() > 0)
+    print("drives from a seam that ran a task: {}", SEAM_DRIVES_THAT_RAN.load())
+}

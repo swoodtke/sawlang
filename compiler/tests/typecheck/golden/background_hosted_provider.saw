@@ -1,0 +1,13 @@
+// flags: --runtime
+// a hosted runtime provider declares the background entries, either or both: the
+// compiler defines each for it, and the drive answers that no task is live
+
+extern "C" {
+    func __saw_background_drive() safe -> Int64
+    func __saw_background_close() safe
+}
+
+func main() {
+    print("{}", __saw_background_drive())
+    __saw_background_close()
+}

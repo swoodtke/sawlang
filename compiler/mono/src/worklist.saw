@@ -2446,6 +2446,11 @@ extension MonoProgram {
             self.spawn_drive_item = self.spawn_entry(k, m, "__saw_exec_runtime_drive_background", info.node)
             self.spawn_runtime_close_item = self.spawn_entry(k, m, "__saw_exec_runtime_close_background", info.node)
         }
+        // A hosted provider's close is the end of a thread std did not make,
+        // and the drive stays at its answer of none (`background_entries`).
+        if self.spawn_runtime_close_item < 0 && self.dp.bc.mir.tc.declares_background_hosted() {
+            self.spawn_runtime_close_item = self.spawn_entry(k, m, "__saw_exec_provider_close_background", info.node)
+        }
         if self.spawn_singleton < 0 {
             let provenance = self.dp.bc.mir.tc.top_decl(m, "TaskProvenance")
             let name = self.dp.bc.mir.tc.res.intern("Singleton")

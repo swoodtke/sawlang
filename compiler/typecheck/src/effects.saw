@@ -1503,6 +1503,12 @@ extension TcProgram {
         if background && not self.is_std_decl(d) && not self.profile.runtime_source() {
             return self.check_background_symbol(d, symbol, drive)
         }
+        if symbol.equals("main") && not self.is_std_decl(d) && self.profile.c_entry() {
+            var msg = StringBuilder()
+            try! msg.append("`main` is the C entry the compiler defines for a hosted program (`main(argc, argv)`, runtime/ABI.md, \"The program entry\"), and an `extern` declaration of that symbol would name a second one: the linker then finds two definitions; the program's entry is its own `func main()`")
+            self.refuse_blocking_decl(d, "extern.entry-hosted", msg.build())
+            return false
+        }
         if not symbol.equals("__saw_main") || self.is_std_decl(d) || not self.profile.main_entry() {
             return true
         }
@@ -1529,11 +1535,13 @@ extension TcProgram {
     // owns the background group (runtime/ABI.md, "The background group"):
     // `func __saw_background_drive() -> Int64` with `drive`, otherwise `func
     // __saw_background_close()`. A hosted program's group is closed by its C
-    // entry and by each thread's end, so it declares neither. Whether a
+    // entry and by each thread's end, so it declares neither; a hosted runtime
+    // provider may declare either or both, for the threads it makes without
+    // std, and the compiler defines each whichever it declares. Whether a
     // freestanding one declares the other entry too is the whole program's
     // question (`check_background_owner`).
     func check_background_symbol(&var self, d: Int, symbol: String, drive: Bool) -> Bool {
-        if self.profile.hosted() {
+        if self.profile.hosted() && not self.profile.defines_every_seam() {
             var msg = StringBuilder()
             try! msg.append("`")
             try! msg.append(symbol)

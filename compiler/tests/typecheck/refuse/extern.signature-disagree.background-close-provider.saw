@@ -1,0 +1,12 @@
+// refuses: extern.signature-disagree at 7:10
+// flags: --std-root std --runtime
+// message: `__saw_background_close` is declared here as `() -> Int`, but the entry the compiler defines is `()`
+// a hosted runtime provider declaring the background close with a result it does not return
+
+extern "C" {
+    func __saw_background_close() -> Int
+}
+
+func main() {
+    let _ = __saw_background_close()
+}

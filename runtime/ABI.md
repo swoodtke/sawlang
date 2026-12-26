@@ -1844,11 +1844,24 @@ Unless some module declares both, each `Task.spawn` is refused at compile time
 where it is written (`spawn.freestanding`), and a declaration of the one entry
 declared is refused (`extern.background-incomplete`); a declaration with
 another signature is refused (`extern.signature-disagree`); a hosted program
-declares neither (`extern.entry-hosted`). A program with no spawn site
+declares neither (`extern.entry-hosted`), unless it is a runtime provider
+(next paragraph). A program with no spawn site
 (`Task.spawn` or `group.spawn`) gets entries with nothing to do, which reach
 no executor seam: the drive answers `-1` and the close returns. A program with
 one reaches the freestanding executor set (above) through them, and a runtime
 missing a seam of that set fails at link, naming it.
+
+**A hosted runtime provider** (`--runtime`, no `--freestanding`) may declare
+either entry or both, for the threads it makes without std: a thread std did
+not make never reaches std's own end of a thread, and its background tasks
+would end by nothing. The object then defines both entries whichever it
+declares, and the group is still std's, so neither marks the runtime as its
+owner and the deadlock report stays on. The entries are not the freestanding
+ones: the drive answers `-1` and runs nothing, since no seam runs a task on its
+caller's thread and std's own sweep runs the thread's tasks; the close is std's
+end of the thread (`__saw_background_close`, below). A hosted program that is no
+provider still declares neither, and an `extern` named `main` is refused in a
+hosted program (`extern.entry-hosted`): the C entry is the compiler's.
 
 `__saw_main` keeps its own close: a task `main` spawned is cancelled and joined
 before `__saw_main` returns, as under the hosted profile. The runtime's drive
@@ -1940,6 +1953,18 @@ Called once per thread, at that thread's end: for the thread that ran
 thread, after the last Saw code it runs. Called inside a task's turn or a drive,
 it panics, since the group's tasks are then on the thread's stack and the close
 would wait for them. Does nothing on a thread that never spawned.
+
+**A hosted runtime provider's close** is std's own end of a thread: it closes
+the group as above and then gives the thread's executor record back, as a
+`Thread.spawn` body's end does, so a thread that ends is not counted as running
+for good and the deadlock report still comes. It then does nothing more: the
+thread's executor word is cleared as the record is given back, so a second
+close finds no record, and so does a close made after std has ended the thread
+(a `Thread.spawn` body's, whose record another thread may have taken since),
+which touches nobody else's tasks. A thread that never made a record, and a
+second close, do nothing; a thread that ends without the close keeps its tasks
+for good, since nothing else ends them. Called inside a task's turn or a drive,
+it panics, as above.
 
 ## Program arguments (design 81)
 
@@ -2073,6 +2098,7 @@ a flag bit.
 | SL-1422 | `__saw_rt_reactor_register` **widened** its guarantee: a nonzero token names a word that is never freed, so a runtime may latch it at any time, after an unregister too. It was the task's park word, which lived as long as the task, and a poll that had taken an event could latch it after it was freed. A runtime that satisfied the old contract satisfies this one; no signature moved |
 | SL-1093 (pipes) | `__saw_rt_pipe_write`, `__saw_rt_set_blocking`, `__saw_rt_descriptors_ready_fd` and `__saw_rt_descriptor_wait`: four new symbols, behind `PipeWriter`, `Command.redirect_stdin`, `Child.output` and the pipes in thread context. A hosted runtime owes all four. `__saw_rt_pipe_open` gains a promise: a write end this process keeps is ready for `__saw_rt_pipe_write`. No signature moved |
 | SL-1428 | the guard below each stack is written down: a range no load or store may touch, 4 KiB or, on RISC-V, 8, which a hosted runtime puts below every stack. A hosted object for a bare-metal triple now probes its stack against it, and defines the memory, integer and soft-float routines a freestanding one does. No symbol, no signature |
+| SL-1428 (background) | `__saw_background_drive` and `__saw_background_close` may be declared by a hosted runtime provider, which no hosted program could before: the object defines both, the drive answers `-1` and runs no task, and the close is std's own end of a thread, closing the group and giving the executor record back, with a close after std has ended the thread doing nothing. `extern "C"` `main` is refused in a hosted program (`extern.entry-hosted`). No seam signature moved |
 | SL-1093 (surroundings) | `__saw_rt_descriptor_duplicate`: one new symbol, behind `Command.redirect_stdin`, `redirect_stdout` and `redirect_stderr` of a `File`. A hosted runtime owes it. `__saw_rt_set_blocking` **changed** behaviour with the same signature: on macOS a socket's writes raise `SIGPIPE` again. No signature moved |
 | SL-1093 (groups) | `__saw_rt_proc_group_running`: one new symbol, behind `Child.terminate`, `kill` and the drop of a `kill_on_drop` child that leads a group, answering `0`, `1`, `2` or `-tag`. A hosted runtime owes it. `__saw_rt_proc_signal`'s `group` takes `1`, the group `pid` leads, where it was reserved. `__saw_rt_proc_start`'s record is eleven words, the last read only with the new flag `8`, which starts the child in a group a caller names, so a caller of ten words and a runtime that predates the flag, which refuses it, stay correct. No signature moved |
 
@@ -2092,6 +2118,7 @@ machine-checked.
 | handle identity | `TaskGroup.__gen_at(slot: Int) -> Int` | the spawn helper, after `__enqueue` |
 | background group | `__saw_exec_background() -> UnsafePointer<TaskGroup>`, `__saw_exec_close_background()` | the `Task.spawn` helper; the synthesized `main` of a program with a background spawn; each thread's end |
 | background group, runtime's | `__saw_exec_runtime_drive_background() -> Int64`, `__saw_exec_runtime_close_background()` | the bodies of `__saw_background_drive` and `__saw_background_close`, which the compiler defines when a freestanding runtime declares both (above, "The background group") |
+| background group, hosted provider's | `__saw_exec_provider_close_background()` | the body of `__saw_background_close` for a hosted runtime provider that declares either entry, whose drive is `-1` (above, "The background group") |
 | runtime's ownership | `__saw_exec_runtime_owns_background()` | `__saw_main`'s first call when a freestanding runtime declares both background entries, which stands the deadlock report down |
 | drive with spawns | `__saw_exec_run_root(rootbox)`, `__saw_exec_run_root_status(rootbox, cellbox, cellp) -> Int` | the entry executor of a suspending `main` in a program that spawns |
 | single-frame park | `__saw_exec_park(wake: Int, deadline: Int)` | the entry executor of a suspending `main` with no spawns; an `io_wait` or channel park outside any frame |

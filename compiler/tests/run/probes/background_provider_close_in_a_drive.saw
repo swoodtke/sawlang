@@ -1,0 +1,34 @@
+// probe: custom
+// about: a close made by a seam while the thread's executor sweeps its tasks is refused with a panic that names the entry, as one inside a task is (SL-1428)
+// c helper: background_provider_helper.c
+// The clock seam is read inside the sweep that a thread-context wait runs, and
+// its hook closes.
+import background_provider_seams
+import std.channel.{Channel}
+
+extern "C" {
+    func __saw_background_close() safe
+}
+
+static CLOSING: Atomic<Int> = Atomic(0)
+
+@export("probe_seam_hook")
+func seam_hook() {
+    if CLOSING.load() != 0 {
+        __saw_background_close()
+    }
+}
+
+func sends_late(to: Channel<Int>) {
+    sleep(Duration.ms(1))
+    try! to.send(1)
+}
+
+func main() blocking {
+    let ch = try! Channel<Int>()
+    let task = Task.spawn(sends_late(ch.copy()))
+    CLOSING.store(1)
+    let _ = try! ch.receive()
+    task.join()
+    print("not reached")
+}

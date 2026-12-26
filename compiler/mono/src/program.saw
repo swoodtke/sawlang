@@ -142,10 +142,11 @@ public struct MonoProgram {
     spawn_box_item: Int
     spawn_background_item: Int
     spawn_close_item: Int
-    // The two bodies below are rooted at a spawn site only under a freestanding
-    // runtime that owns the background group: the bodies of the entries the
-    // compiler defines for it, its drive and its close (runtime/ABI.md, "The
-    // background group"); -1 otherwise.
+    // The two bodies below are rooted at a spawn site only under a runtime
+    // that declares the background entries the compiler then defines: a
+    // freestanding one that owns the group has both, a hosted provider the
+    // close alone, whose drive answers none (runtime/ABI.md, "The background
+    // group"); -1 otherwise.
     spawn_drive_item: Int
     spawn_runtime_close_item: Int
     // Under such a runtime, the std function `__saw_main` calls first, which

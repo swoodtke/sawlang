@@ -1,0 +1,11 @@
+// refuses: extern.entry-hosted at 7:10
+// flags: --std-root std
+// message: `main` is the C entry the compiler defines for a hosted program
+// a hosted program declaring `main` in an extern block: the C entry is its own, and the linker would find two definitions
+
+extern "C" {
+    func main() -> Int32
+}
+
+func entry() {
+}

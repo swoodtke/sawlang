@@ -1,0 +1,46 @@
+// probe: custom
+// about: a close with no executor record does nothing, and so does a second close after the first, on a thread std did not make (SL-1428)
+// c helper: background_provider_helper.c
+// A close ahead of any task of the thread's own finds no record; one after a
+// task's cancel finds the group empty, and the record already given back.
+import background_provider_seams
+import std.channel.{Channel}
+
+extern "C" {
+    func __saw_background_close() safe
+    func probe_run_c_thread() safe
+}
+
+struct Held {
+    name: Int
+}
+
+extension Held: NoCopy {
+    public func deinit(&var self) {
+        print("task dropped {}", self.name)
+    }
+}
+
+func waits(held: Held, up: Channel<Int>, never: Channel<Int>) {
+    try! up.send(held.name)
+    let _ = try? never.receive()
+}
+
+@export("probe_c_thread_body")
+func c_thread() blocking {
+    __saw_background_close()
+    print("a close with no record did nothing")
+    let up = try! Channel<Int>()
+    let never = try! Channel<Int>()
+    Task.spawn(waits(Held(name: 1), up.copy(), never.copy())).detach()
+    let _ = try! up.receive()
+    __saw_background_close()
+    print("closed")
+    __saw_background_close()
+    print("a second close did nothing")
+}
+
+func main() blocking {
+    probe_run_c_thread()
+    print("main ends")
+}

@@ -1,0 +1,12 @@
+// refuses: extern.entry-hosted at 7:10
+// flags: --std-root std
+// message: `__saw_background_close` is an entry the compiler defines for a freestanding runtime that owns the background task group
+// a hosted program that is no provider declaring the background close, which only a runtime provider may
+
+extern "C" {
+    func __saw_background_close()
+}
+
+func main() {
+    __saw_background_close()
+}

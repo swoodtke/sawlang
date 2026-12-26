@@ -1,0 +1,12 @@
+// probe: custom
+// about: both background entries declared by a package of a hosted runtime provider are defined, and its close and drive run (SL-1428)
+// c helper: background_provider_helper.c
+// The program's own modules declare neither entry.
+import background_provider_seams
+import entries
+
+func main() blocking {
+    print("the drive answers {}", entries.drive_answers())
+    entries.close_here()
+    print("a close on a thread with no tasks did nothing")
+}

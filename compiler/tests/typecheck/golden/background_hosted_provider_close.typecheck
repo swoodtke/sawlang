@@ -1,0 +1,11 @@
+(Module background_hosted_provider_close
+  (declarations
+    (extern __saw_background_close 6:10 private (signature (params) -> Void safe) (summary declared (suspends no) (sync-callable yes)))
+    (func main 9:6 private (signature (params) -> Void) (summary body (suspends no) (sync-callable yes))))
+  (members)
+  (views)
+  (conformances)
+  (copy-tier)
+  (bodies
+    (main 9:6
+      (10:5-10:29 Call.paren Void value temp (call background_hosted_provider_close.__saw_background_close())))))

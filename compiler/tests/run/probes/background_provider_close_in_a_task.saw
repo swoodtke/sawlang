@@ -1,0 +1,18 @@
+// probe: custom
+// about: a close made inside a task's turn is refused with a panic that names the entry, since the group's own tasks are then on the thread's stack (SL-1428)
+// c helper: background_provider_helper.c
+import background_provider_seams
+
+extern "C" {
+    func __saw_background_close() safe
+}
+
+func closes() {
+    __saw_background_close()
+    print("not reached")
+}
+
+func main() blocking {
+    Task.spawn(closes()).join()
+    print("not reached")
+}

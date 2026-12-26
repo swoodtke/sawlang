@@ -19480,6 +19480,17 @@ the seams it defines and leaves the rest undefined in its object, for its
 link to supply. `sawc build --runtime-build`, v0.18.0's build of its own
 runtime, is refused, naming `sawc runtime`.
 
+A hosted provider may declare either background entry or both in an
+`extern "C"` block (runtime/ABI.md, "The background group"), for the threads
+it makes without std. The object defines both: the drive answers `-1` and runs
+no task, and the close ends the calling thread for std, closing its background
+group and giving its executor record back, so a thread that ends after it is
+not counted as running and the deadlock report stays on. A close made after
+std has already ended the thread does nothing. A hosted program that is no
+provider declares neither (`extern.entry-hosted`), and none declares an
+`extern` named `main`, which the C entry the compiler defines already is
+(`extern.entry-hosted`).
+
 **A hosted program may target a bare-metal triple.** `sawc build -c --runtime
 --target aarch64-unknown-none-elf`, or either of the other two, compiles an
 ordinary program over a runtime of its own, for a system `sawc` does not know.
