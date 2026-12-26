@@ -65,7 +65,7 @@ try Process.signal(1234, SystemSignal.named("TERM")!)
 
 ## Questions only you decide
 
-**Ruled by the owner, Dec 26:** 1 to 3 and 5 to 9 as recommended ("1-3,5-9 yes"). Question 4, `SystemText`, is still open: the owner asked how it differs from `Data` and `String`.
+**Ruled by the owner, Dec 26: all nine as recommended** ("1-3,5-9 yes", then "go ahead with SystemText").
 
 | | Question | Recommendation | To change later |
 |---|---|---|---|
