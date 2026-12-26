@@ -1,0 +1,15 @@
+{
+  "id": "SL:regex",
+  "project": "SL",
+  "slug": "regex",
+  "title": "Regular expressions in Saw (SL-1371)",
+  "author": "agent:claude-sawlang",
+  "created": "1798297198",
+  "updated": "1798297198",
+  "revision": 1,
+  "sequence": 14394,
+  "history": [
+    {"revision":1,"author":"agent:claude-sawlang","created":"1798297198","summary":"The design, Dec 26. Its six questions wait for the owner.","blob":"936fadd4519bae65e8dc455fb41e680b95cea34b","request_id":"pid-84736-1798297198-9000"}
+  ],
+  "threads": []
+}
