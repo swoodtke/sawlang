@@ -53,6 +53,15 @@ write app/Saw.toml "[package]\n"
 save app/src/main.saw
 silent
 errors app/src/main.saw
+# The same fault again, after it was in order, is said again.
+write app/fail.txt "error: Saw.toml:1: no table is `[pakage]`\n"
+write app/Saw.toml "[pakage]\n"
+save app/src/main.saw
+said "Saw.toml:1: no table is `[pakage]`"
+remove app/fail.txt
+write app/Saw.toml "[package]\n"
+save app/src/main.saw
+silent
 # A target sawc does not have: the project's own file, in place of Blade's.
 open target/main.saw
 said "the target `board` it describes: sawc: unknown target no-such-triple"

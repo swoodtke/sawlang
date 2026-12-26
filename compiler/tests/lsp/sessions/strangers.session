@@ -1,0 +1,34 @@
+# A half-written file takes no answer from an open file whose program does not hold
+# it: not while it is broken, not once it is whole again, and not once it is closed.
+=== whole.saw
+struct /*point*/Point { /*x*/x: Int, y: Int }
+
+func /*area*/area(p: &/*u_point*/Point) -> Int { p./*u_x*/x * p.y }
+
+func main() {
+    let half = Point(x: 1, y: 2)
+    print(/*u_area*/area(&half))/*end*/
+}
+=== other.saw
+func /*first*/first() { print(1) }
+/*typed*/
+func main() { /*u_first*/first() }
+=== steps
+open whole.saw
+definition whole.saw:u_point -> whole.saw:point
+open other.saw
+edit other.saw:typed "" "struct Point { x: \n\nfunc area(p: "
+edit whole.saw:end "" "\n    print(2)"
+definition whole.saw:u_point -> whole.saw:point
+definition whole.saw:u_x -> whole.saw:x
+definition whole.saw:u_area -> whole.saw:area
+hover whole.saw:u_point
+  | ```saw
+  | struct Point
+  | ```
+edit other.saw:typed "struct Point { x: \n\nfunc area(p: " ""
+definition other.saw:u_first -> other.saw:first
+definition whole.saw:u_point -> whole.saw:point
+definition whole.saw:u_x -> whole.saw:x
+close other.saw
+definition whole.saw:u_area -> whole.saw:area

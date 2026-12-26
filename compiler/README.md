@@ -83,6 +83,7 @@ compiler/
     src/lsp.saw       `sawc lsp`, the server ("The language server");
                       src/lspview.saw, a checked package; src/lsptarget.saw, what
                       a name means; src/lspanswer.saw, hover text and outlines;
+                      src/lspmend.saw, a half-written file made to parse;
                       src/lsptext.saw, a file as shown against as checked;
                       src/lspwire.saw, the protocol's framing and JSON
   seed/               the bootstrap seed's manifest (sawc's own IR per host target,
@@ -524,34 +525,92 @@ package holds, a program under `tests/` among them, is a view of its own.
 `driver_session_borrows` runs the rest of the layer, through drops, once the
 errors typecheck found have been sent.
 
-There is no watcher. Before each answer the view's files are read and compared
-with the text it was checked with, and it is checked again when one differs or the
-package has another. The plan then finds which layers stand. When std's key is
-another, std is loaded again in a new session. Every key covers the digest of the
+What is checked is what the editor shows. The text of an open file that is not
+saved goes to the plan, the loader and std's layer in place of the file's
+(`resolve/src/given.saw`), and so does the text made of one that does not parse.
+A layer that holds such a text, or stands on one that does, is never stored in the
+front cache. An open file that is not saved is answered by its own package's view,
+whose last layer an edit costs, rather than by a view that holds it lower down.
+
+There is no watcher. An edit is only noted. Before each answer the view's files are
+compared with the text it was checked with, and it is checked again when one
+differs or the package has another file, unless the texts to check come out the
+same, as they do while one statement is being written. The plan then finds which
+layers stand; an import of the last layer that leads nowhere, as one half typed
+does, is passed over, where a command's plan falls back to one layer for
+everything. When std's key is another, std is loaded again in a new session. Every key covers the digest of the
 running binary read at the start, since a rebuild replaces the file under a
 server that goes on running.
 
-A file that does not parse is read as it was when it last did
-(`resolve/src/given.saw`): the plan and the loader take the texts a layer is given
-in place of the files', so the rest of the program is checked and the file still
-answers, and only its own parse errors are shown for it. A broken file of std
-leaves the std that is loaded in place. A file that never parsed is left out, as a
-build leaves it out.
+A file that does not parse is made to (`driver/src/lspmend.saw`), so no stage after
+the parser is given a broken tree, and the borrow check runs on such a view as on
+any other. The parser is the one every command uses, unchanged, and what it refuses
+is taken out of the text rather than out of the tree:
+
+- The file is cut into declarations by its indentation, and an extension into its
+  members. One that parses is kept. That cut does not depend on the braces or the
+  quotes, so an open string or a missing `}` stays inside its declaration.
+- In a function whose head parses, brackets are balanced by the indentation: a
+  block that is not closed is closed behind its last line, and a head or a closer
+  that stands alone is left out. A line that is left out goes through one funnel
+  (`MendBody.drop`): what stands in its place closes as many blocks as the line
+  closed and opens as many as it opened, counted on its tokens, the blocks it opens
+  being `if true {`, which binds nothing; only a closer that closes nothing is
+  left out as it is. A body that is not indented yet stays inside a block made so,
+  and where the walls cannot be told by the indentation, what the lines bind is lost.
+  A string over lines is no code: a quote is looked for on lines that do not lex only,
+  in the declaration it is in, which ends at its closer at its column. Then each
+  statement the parser refuses is left out, of its lines the ones changed since the
+  function last parsed.
+- Any other declaration stands as it was when it last parsed, an extension or a
+  trait only when its head says the same, and one that never did is left out,
+  with the names of its members, its cases and an `init`'s type. A word before what
+  a line declares (`pub`), or a keyword half typed, is no break of the declaration:
+  the line declares what it would.
+- A file that is broken on disk when it is opened counts the disk's text as the
+  file as it last parsed only when that parses.
+
+The text that comes of it is parsed once more before it is used; if it did not
+parse, the file would stand whole as it last did. Each of its lines is a line of the
+file, unchanged, or one that nothing is answered about. A name bound by a statement
+that is left out, or by one that uses such a name, has no answer (`mute`), nor has
+a declaration being written anew, nor has a statement a line of which is left out,
+or one that takes the value of a block that holds one. The errors of the check are shown but for those
+in a declaration that was mended and those that name what a mending touched.
+
+A file of std is mended as any other, by the text std was loaded from. When a view
+is made while one does not parse, another view's std has that text; without one, a
+file that lacks a declaration is said in the editor and nothing is checked, since
+the checker cannot do without what std declares.
+
+Errors are sent when a file is opened and saved. A question checks unsaved text and
+sends nothing of what it finds; it does send what changed on disk alone. A file
+that is removed while it is open is no program's until it is back.
 
 Answers come through one funnel, `lsp_target`, whose comment has the matrix of
-what a name can be. Positions are the checked text's, and `LspScreen` keeps, for
-each line shown, which line of that text it is: an edit moves lines and unmoors
-the ones it touches, and a line with none has no answer.
+what a name can be. An overload called with an argument that an error leaves
+without a type has no answer: that argument fits them all, and where the record of
+such a call names one, it is the one the checker prefers. Positions are the checked text's. A question checks first, so
+that text is the one on the screen but in a file that was mended, where `LspScreen`
+says which line shown is which line checked, and a line that is none has no answer.
 
 Standard output belongs to the protocol. The server moves it to a descriptor of
 its own before anything else and joins the first one to standard error, so a stray
-`print` cannot reach the client. A panic or a broken invariant ends the process
-with the request it was answering on standard error (`driver_note_abort`), and the
-editor starts another.
+`print` cannot reach the client. A panic ends the process with the request it was
+answering on standard error (`driver_note_abort`), and the editor starts another.
+So does an invariant broken in a program without an error. In a program that has
+one, shown or not, the server writes the `INVARIANT` line to standard error, once,
+and goes on: the errors are sent as ever, and the next check starts from the state
+before the layer (`finish`).
 
 `sawc lsp --coverage FILE...` prints how many of a file's names have a target and
-lists the others. `tests/lsp/soak.py` drives a server at random against a fresh
-`sawc`.
+lists the others. `sawc lsp --answers FILE TEXT...` prints the answers for every
+name of a file, then with each TEXT shown in its place, which `tests/lsp/broken.py`
+holds a broken file's answers to the whole file's by. `tests/lsp/soak.py` drives a
+server at random against a fresh `sawc`, and with `--typing` a character at a time. `tests/lsp/half_written.txt` holds
+programs a half-written line was found to give another answer in, each with the text
+the server saw before and the broken texts; `broken.py --cases` runs them, and
+`--show` says where answers were lost.
 
 Every step of `build.py` is cached by key, so an unchanged tree compiles and
 links nothing. The seed's files are cached under `.build/blobs/` by SHA-256,
@@ -754,7 +813,10 @@ below that runs sawc runs Stage 2. It checks these things.
   does in an editor, a step a line, over files whose places have names, and each
   runs with columns in bytes and in UTF-16 units. The matrix of what a name can
   mean has a fixture a row. `edges.py` holds the bytes on the wire, the server's
-  end, std changing under it, and that nothing it runs prints. The names of Blade's
+  end, std changing under it, a compiler rebuilt under it, that nothing unsaved
+  reaches the front cache, and that nothing it runs prints. `broken.py` breaks two files of Blade each way typing
+  breaks one, with a floor for how many names keep their answers, and none may get
+  another; `half_written.txt` holds the half-written programs it was found to, by case. The names of Blade's
   `builder.saw` and of `bodies.saw` with a definition may not fall below their
   floors. `tests/lsp/nvim_lane.py`, the battery's `nvim` stage, does the same in a
   headless Neovim with `editor/nvim` and nothing of the user's.

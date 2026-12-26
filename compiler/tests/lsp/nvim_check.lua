@@ -92,6 +92,27 @@ keys("<C-]>")
 check("a jump follows lines not saved yet", here() == "main.saw: let n = shapes.area(of: 2)", here())
 vim.cmd("silent undo")
 
+-- A line typed and not saved answers, and one half written costs only itself.
+vim.fn.cursor(vim.fn.search("print(n)"), 1)
+vim.cmd("normal! olet half = shapes.area(of: n)")
+vim.fn.search("area", "bc")
+keys("<C-]>")
+check("a line not saved answers", here() == "shapes.saw: public func area(of: Int) -> Int {", here())
+keys("<C-t>")
+vim.cmd("normal! olet begun = shapes.area(of:")
+put("print(n)")
+vim.fn.search("n)")
+keys("<C-]>")
+check("a file half written answers", here() == "main.saw: let n = shapes.area(of: 2)", here())
+vim.wait(500)
+check("no error is shown while a line is being written", #vim.diagnostic.get() == 0, vim.diagnostic.get())
+vim.cmd("silent write")
+check("a save shows the parser's error alone", wait(function() return #vim.diagnostic.get(0) == 1 end)
+  and vim.diagnostic.get(0)[1].lnum == vim.fn.search("begun", "nw") - 1, vim.diagnostic.get(0))
+vim.cmd("global/half =\\|begun =/delete")
+vim.cmd("silent write")
+check("and a save without it takes that back", wait(function() return #vim.diagnostic.get(0) == 0 end), vim.diagnostic.get(0))
+
 -- A server that dies is started again, three times, and then left alone. The
 -- process is gone with no word to the client, as a crash ends it.
 local function kill()

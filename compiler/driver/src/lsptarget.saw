@@ -84,12 +84,14 @@ public func lsp_leaf(p: &TcProgram, m: Int, at: Int) -> Int {
 //   the name a declaration declares, a      itself
 //   type parameter's included
 //   a type a specialized extension names    its declaration
+//   an overload, called with an argument    none: which one it is depends on a
+//   an error leaves without a type          type that is not known
 //   a slice's method                        the function of std it calls; one
 //                                           no declaration writes, as `len` or
 //                                           an integer's `max`, has no answer
 //
 // ENTRY POINTS:
-//     question
+//     target_at
 //     lsp_coverage
 public func lsp_target(p: &TcProgram, m: Int, leaf: Int) -> LspTarget {
     let around = p.res.node_around(leaf)
@@ -126,7 +128,7 @@ public func lsp_target(p: &TcProgram, m: Int, leaf: Int) -> LspTarget {
         return LspTarget.of_decl(field)
     }
     let candidate = target_candidate(&p, m, &b)
-    if candidate >= 0 {
+    if candidate >= 0 && not (target_is_callee(&p, leaf, around) && target_has_twin(&p, candidate)) {
         return LspTarget.of_decl(candidate)
     }
     target_own(&p, m, leaf, around)
@@ -182,6 +184,9 @@ func target_call(p: &TcProgram, m: Int, leaf: Int, from: Int) -> Int {
             let names = (p.res.nodes[callee].end == end || p.res.first_leaf(at) == leaf
                          || p.res.last_leaf_of(callee) == leaf)
             if names && call.target >= 0 && target_named(&p, &call, &p.text(m, leaf)) {
+                if target_unsure(&p, at, callee, call.target) {
+                    return -1
+                }
                 return call.target
             }
             return -1
@@ -189,6 +194,52 @@ func target_call(p: &TcProgram, m: Int, leaf: Int, from: Int) -> Int {
         at = p.res.node_around(at)
     }
     -1
+}
+
+// Whether the call at node `at`, of `callee`, has an argument of no known type,
+// and its target `d` is one of several of its name: such an argument fits any of
+// them, and the record holds the one the checker prefers, a concrete one before a
+// generic one.
+func target_unsure(p: &TcProgram, at: Int, callee: Int, d: Int) -> Bool {
+    var unknown = false
+    for k in 0..p.res.child_count(at) {
+        let child = p.res.child(at, k)
+        if child == callee || p.res.is_leaf(child) {
+            continue
+        }
+        let value = p.res.last_node_child(child)
+        let argument = p.has_alt(child, Alt.Expr_Argument_Positional) || p.has_alt(child, Alt.Expr_Argument_Labelled)
+        if argument && value >= 0 && p.expr_types[value] >= 0 && p.has_error(p.expr_types[value]) {
+            unknown = true
+        }
+    }
+    unknown && target_has_twin(&p, d)
+}
+
+// Whether another function has the name of `d` in the same place: at the top of
+// its module, or among the members of its type.
+func target_has_twin(p: &TcProgram, d: Int) -> Bool {
+    let mine = p.res.decls[d]
+    let owner = target_owner(&p, d)
+    for k in 0..p.res.decls.len() {
+        let other = p.res.decls[k]
+        if k == d || other.name != mine.name || other.kind != mine.kind || p.is_pair_twin(k) {
+            continue
+        }
+        if target_owner(&p, k) == owner && (owner >= 0 || other.module == mine.module) {
+            return true
+        }
+    }
+    false
+}
+
+// The type, or the trait, that declaration `d` is a member of, or -1.
+func target_owner(p: &TcProgram, d: Int) -> Int {
+    let parent = p.res.decls[d].parent
+    if parent < 0 || p.res.decls[parent].kind != ResDeclKind.Extension {
+        return parent
+    }
+    target_nominal(&p, p.sigs[parent].result, false)
 }
 
 // The nominal declaration of type `t`, past references and, with `chained`, one
@@ -229,19 +280,57 @@ func target_field(p: &TcProgram, m: Int, leaf: Int, from: Int) -> Int {
     -1
 }
 
-// The first member of nominal `owner` named `name`, or -1.
+// The first member of nominal `owner` named `name`, or -1 for none, and for two
+// of a kind, since nothing says which.
 func target_member(p: &TcProgram, owner: Int, name: &String) -> Int {
     if owner < 0 || p.member_first[owner] < 0 {
         return -1
     }
     let first = p.member_first[owner]
+    var found = -1
     for k in first..first + p.member_count[owner] {
         let member = p.members[k]
-        if member.name >= 0 && p.name_text(member.name).equals(name) {
-            return member.decl
+        if member.name < 0 || not p.name_text(member.name).equals(name) || p.is_pair_twin(member.decl) {
+            continue
+        }
+        if found < 0 {
+            found = member.decl
+        } else if p.res.decls[member.decl].kind == p.res.decls[found].kind {
+            return -1
         }
     }
-    -1
+    found
+}
+
+// The name of what the call is whose argument has the label `leaf`, and of its
+// type when that is an `init`; none when `leaf` is no label or the call names no
+// declaration.
+public func lsp_label_of(p: &TcProgram, leaf: Int) -> Vector<String> {
+    var out = Vector<String>()
+    let around = p.res.node_around(leaf)
+    if around < 0 || not p.has_alt(around, Alt.Expr_Argument_Labelled) || p.res.first_leaf(around) != leaf {
+        return move out
+    }
+    var at = p.res.node_around(around)
+    for _ in 0..TARGET_HOPS {
+        if at < 0 || p.call_at[at] >= 0 {
+            break
+        }
+        at = p.res.node_around(at)
+    }
+    if at < 0 || p.call_at[at] < 0 {
+        return move out
+    }
+    let called = p.calls[p.call_at[at]].target
+    if called < 0 {
+        return move out
+    }
+    try! out.push(p.name_text(p.res.decls[called].name))
+    let owner = target_owner(&p, called)
+    if owner >= 0 {
+        try! out.push(p.name_text(p.res.decls[owner].name))
+    }
+    move out
 }
 
 // What the label `leaf` of an argument names: a parameter of what is called, a
@@ -277,6 +366,23 @@ func target_label(p: &TcProgram, m: Int, leaf: Int, around: Int) -> LspTarget? {
         }
     }
     LspTarget.none()
+}
+
+// Whether leaf `leaf`, in node `around`, is what a call calls.
+func target_is_callee(p: &TcProgram, leaf: Int, around: Int) -> Bool {
+    var at = around
+    for _ in 0..TARGET_HOPS {
+        if at < 0 {
+            return false
+        }
+        if p.has_alt(at, Alt.Expr_Call_Paren) || p.has_alt(at, Alt.Expr_Call_ParenTrailing) ||
+           p.has_alt(at, Alt.Expr_TrailingCall) {
+            let callee = p.res.child(at, 0)
+            return callee == leaf || p.res.last_leaf_of(callee) == leaf
+        }
+        at = p.res.node_around(at)
+    }
+    false
 }
 
 // What a word of an import path names before its last, which resolve binds: the

@@ -24,7 +24,7 @@ import build  # noqa: E402
 WORK = os.path.join(REPO, ".build", "nvim-lane")
 OLDEST = (0, 11)
 # How many things nvim_check.lua checks: a script that stops early says nothing.
-CHECKS = 20
+CHECKS = 25
 
 FILES = {
     "src/main.saw": """import shapes

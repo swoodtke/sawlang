@@ -1,0 +1,2087 @@
+// A half-written file made whole: the text the language server checks in place of
+// one that does not parse. It parses, so no stage after the parser ever sees a
+// broken tree, and each of its lines is a line of the file as it stands, or one
+// put in that nothing is said about.
+//
+// A declaration that parses is kept as it is. In a function whose head parses,
+// the statements that do not are left out and the braces its indentation asks
+// for are put in. Any other declaration stands as it was when it last parsed,
+// and one that never did is left out.
+
+import lsptext.{lsp_line_of, lsp_line_starts}
+import sawlex.{TokenKind, lex}
+import sawparse.api.{parse_source}
+import sawparse.diag.{independent_diagnostics}
+
+static MEND_NEWLINE: Int = 10
+static MEND_SPACE: Int = 32
+static MEND_TAB: Int = 9
+static MEND_RETURN: Int = 13
+static MEND_CLOSE_PAREN: Int = 41
+static MEND_DOT: Int = 46
+static MEND_MINUS: Int = 45
+static MEND_SLASH: Int = 47
+static MEND_COLON: Int = 58
+static MEND_EQUALS: Int = 61
+static MEND_GREATER: Int = 62
+static MEND_OPEN_PAREN: Int = 40
+static MEND_OPEN_BRACKET: Int = 91
+static MEND_AT: Int = 64
+static MEND_CLOSE_BRACKET: Int = 93
+static MEND_OPEN_BRACE: Int = 123
+static MEND_CLOSE_BRACE: Int = 125
+
+// How many statements are left out of one function, one after another, before the
+// function is taken as it last parsed.
+static MEND_TRIES: Int = 12
+
+static MEND_QUOTE: Int = 34
+static MEND_BACKSLASH: Int = 92
+
+// How many words may stand before the one that says what a declaration is.
+static MEND_MODIFIERS: Int = 3
+
+// Lines `first ..< last` of a text.
+public struct LspStretch {
+    first: Int
+    last: Int
+}
+
+// THE MENDED FILE: `text` parses. `lines` gives, for each of its lines, the line
+// of the broken file it is, still as it is there, or -1 for one put in or taken
+// from an earlier version, and `starts` where it starts. `good` is the file with each declaration as it last
+// parsed, which the next mending of it takes its stand-ins from. `hurt` are the
+// declarations something was left out of or put into, where an error may be the
+// mending's own; `mute` the lines where a name may mean something else than it
+// will, so none has an answer. `gone` are the names of the declarations left out,
+// and `touched` every name an error anywhere may be about because of what was
+// left out or put in.
+public struct LspMended: NoCopy {
+    text: String
+    starts: Vector<Int>
+    lines: Vector<Int>
+    good: String
+    hurt: Vector<LspStretch>
+    mute: Vector<LspStretch>
+    gone: Vector<String>
+    touched: Vector<String>
+}
+
+extension LspMended {
+    // Whether byte `at` of the text is on a line that holds no answer.
+    public func is_mute(&self, at: Int) -> Bool { mend_lies_in(&self.mute, lsp_line_of(&self.starts, at)) }
+
+    // Whether byte `at` of the text is in a declaration that was mended.
+    public func is_hurt(&self, at: Int) -> Bool { mend_lies_in(&self.hurt, lsp_line_of(&self.starts, at)) }
+}
+
+extension LspMended {
+    // Adds the names of the declarations `old` has and the text no longer does to
+    // `gone` and `touched`: the user took them out, or a break took them in.
+    func lose(&var self, old: &MendLines) {
+        let now = mend_lines(self.text)
+        let kept = mend_names(&now)
+        let had = mend_names(&old)
+        for k in 0..had.len() {
+            if not kept.contains(&had[k]) {
+                mend_add(&var self.gone, had[k])
+                mend_add(&var self.touched, had[k])
+            }
+        }
+    }
+}
+
+// The names `t`'s declarations have, those of an extension's or a trait's members
+// among them.
+func mend_names(t: &MendLines) -> Vector<String> {
+    var out = Vector<String>()
+    let parts = mend_split(&t, 0, t.count, 0)
+    for k in 0..parts.len() {
+        let info = mend_head_of(&t, parts[k])
+        if not info.name.is_empty() {
+            mend_add(&var out, info.name)
+        }
+        let open = if info.kind.equals("extension") || info.kind.equals("trait") { mend_opener(&t, parts[k]) } else { -1 }
+        if open < 0 {
+            continue
+        }
+        let close = mend_closing(&t, open + 1, parts[k].last, 0)
+        let members = mend_split(&t, open + 1, close, mend_member_column(&t, open + 1, close, 0))
+        for j in 0..members.len() {
+            let member = mend_head_of(&t, members[j])
+            if not member.name.is_empty() {
+                mend_add(&var out, member.name)
+            }
+        }
+    }
+    move out
+}
+
+func mend_lies_in(stretches: &Vector<LspStretch>, line: Int) -> Bool {
+    for k in 0..stretches.len() {
+        if stretches[k].first <= line && line < stretches[k].last {
+            return true
+        }
+    }
+    false
+}
+
+// THE MENDING of `raw`, a file that does not parse, by `good`, the file with each
+// declaration as it last parsed, "" when it never has. None when nothing of it
+// can be made to parse.
+// ENTRY POINTS:
+//     view_source
+public func lsp_mend(raw: String, good: String) -> LspMended? {
+    let now = mend_lines(raw)
+    let old = mend_lines(good)
+    var out = MendOut(text: StringBuilder(), lines: Vector<Int>(), good: StringBuilder(), hurt: Vector<LspStretch>(),
+                      mute: Vector<LspStretch>(), gone: Vector<String>(), touched: Vector<String>())
+    mend_list(&var out, &now, mend_split(&now, 0, now.count, 0), &old, mend_split(&old, 0, old.count, 0), "", "")
+    var mended = (move out).finished()
+    if mend_parses(mended.text) {
+        mended.lose(&old)
+        return move mended
+    }
+    if good.is_empty() {
+        return None
+    }
+    // The parts do not make a file together: the file as it last parsed, whole.
+    var whole = MendOut(text: StringBuilder(), lines: Vector<Int>(), good: StringBuilder(), hurt: Vector<LspStretch>(),
+                        mute: Vector<LspStretch>(), gone: Vector<String>(), touched: Vector<String>())
+    whole.stand(&now, LspStretch(first: 0, last: now.count), &old, LspStretch(first: 0, last: old.count))
+    let stood = (move whole).finished()
+    if mend_parses(stood.text) { move stood } else { None }
+}
+
+func mend_parses(text: String) -> Bool { parse_source("", text, false).diagnostics.len() == 0 }
+
+// ------------------------------------------------------------------- the lines
+
+// A text by its lines; a last line without a character is none.
+struct MendLines: NoCopy {
+    text: String
+    starts: Vector<Int>
+    count: Int
+}
+
+func mend_lines(text: String) -> MendLines {
+    let starts = lsp_line_starts(&text)
+    let last = starts[starts.len() - 1]
+    let count = if last == text.len() { starts.len() - 1 } else { starts.len() }
+    MendLines(text: text, starts: move starts, count: count)
+}
+
+extension MendLines {
+    // Where line `i` ends, its line break left out.
+    func end(&self, i: Int) -> Int {
+        var end = if i + 1 < self.starts.len() { self.starts[i + 1] - 1 } else { self.text.len() }
+        if end > self.starts[i] && (self.text.byte_at(end - 1) as Int) == MEND_RETURN {
+            end = end - 1
+        }
+        end
+    }
+
+    func line(&self, i: Int) -> String { self.text.substring(self.starts[i], self.end(i)) }
+
+    // Lines `part`, each with a line break.
+    func slice(&self, part: LspStretch) -> String {
+        if part.last <= part.first {
+            return ""
+        }
+        if part.last < self.starts.len() {
+            return self.text.substring(self.starts[part.first], self.starts[part.last])
+        }
+        "{self.text.substring(self.starts[part.first], self.text.len())}\n"
+    }
+
+    // How far line `i` is indented, or -1 for a blank one.
+    func indent(&self, i: Int) -> Int {
+        let end = self.end(i)
+        for k in self.starts[i]..end {
+            let b = self.text.byte_at(k) as Int
+            if b != MEND_SPACE && b != MEND_TAB {
+                return k - self.starts[i]
+            }
+        }
+        -1
+    }
+
+    // The first byte of line `i` that is no blank, and the one `ahead` behind it,
+    // or 0.
+    func byte(&self, i: Int, ahead: Int = 0) -> Int {
+        let at = self.starts[i] + self.indent(i) + ahead
+        if self.indent(i) < 0 || at >= self.end(i) { 0 } else { self.text.byte_at(at) as Int }
+    }
+
+    func is_comment(&self, i: Int) -> Bool { self.byte(i) == MEND_SLASH && self.byte(i, ahead: 1) == MEND_SLASH }
+
+    func is_closer(&self, i: Int) -> Bool {
+        let b = self.byte(i)
+        b == MEND_CLOSE_BRACE || b == MEND_CLOSE_PAREN || b == MEND_CLOSE_BRACKET
+    }
+
+    // Whether line `i` ends with a bracket it opens.
+    func ends_open(&self, i: Int) -> Bool {
+        let text = self.line(i).trim()
+        text.ends_with("\{") || text.ends_with("(") || text.ends_with("[")
+    }
+
+    func same_line(&self, i: Int, other: &MendLines, j: Int) -> Bool {
+        let count = self.end(i) - self.starts[i]
+        if other.end(j) - other.starts[j] != count {
+            return false
+        }
+        for k in 0..count {
+            if self.text.byte_at(self.starts[i] + k) != other.text.byte_at(other.starts[j] + k) {
+                return false
+            }
+        }
+        true
+    }
+
+    // Whether `part` of this text and `theirs` of `other` are the same lines, the
+    // blank ones that end them left out.
+    func same(&self, part: LspStretch, other: &MendLines, theirs: LspStretch) -> Bool {
+        let last = self.trimmed(part).last
+        if last - part.first != other.trimmed(theirs).last - theirs.first {
+            return false
+        }
+        for k in 0..last - part.first {
+            if not self.same_line(part.first + k, &other, theirs.first + k) {
+                return false
+            }
+        }
+        true
+    }
+
+    // `part` without the blank lines that end it.
+    func trimmed(&self, part: LspStretch) -> LspStretch {
+        var last = part.last
+        while last > part.first && self.indent(last - 1) < 0 {
+            last = last - 1
+        }
+        LspStretch(first: part.first, last: last)
+    }
+}
+
+// The lines of `now` and of `old` that differ: what is left of each when the
+// lines that agree at the top and at the bottom are taken away.
+struct MendChange {
+    now: LspStretch
+    old: LspStretch
+}
+
+func mend_change(now: &MendLines, part: LspStretch, old: &MendLines, theirs: LspStretch) -> MendChange {
+    var top = 0
+    while part.first + top < part.last && theirs.first + top < theirs.last &&
+          now.same_line(part.first + top, &old, theirs.first + top) {
+        top = top + 1
+    }
+    var a = part.last
+    var b = theirs.last
+    while a > part.first + top && b > theirs.first + top && now.same_line(a - 1, &old, b - 1) {
+        a = a - 1
+        b = b - 1
+    }
+    MendChange(now: LspStretch(first: part.first + top, last: a), old: LspStretch(first: theirs.first + top, last: b))
+}
+
+// What reading one line by hand finds, for a line that does not lex: whether a string
+// is still open at its end, whether the string it began inside closes on it, and the
+// braces outside strings and comments, `closes` those that close what an earlier line
+// opened and `opens` those it leaves open. A quote that a backslash holds is none, in
+// a string and out of it, and what an interpolation holds is code with strings of its
+// own.
+struct MendScan {
+    ends_inside: Bool
+    closed: Bool
+    closes: Int
+    opens: Int
+}
+
+func mend_scan(line: &String, inside: Bool) -> MendScan {
+    // The open frames, the innermost last: -1 a string, else how many braces deep an
+    // interpolation of it is.
+    var frames = Vector<Int>()
+    if inside {
+        try! frames.push(-1)
+    }
+    var closed = false
+    var finished = false
+    var depth = 0
+    var closes = 0
+    var at = 0
+    while at < line.len() {
+        let b = line.byte_at(at) as Int
+        let n = frames.len()
+        let top = if n > 0 { frames[n - 1] } else { -2 }
+        if top == -1 {
+            if b == MEND_BACKSLASH {
+                at = at + 2
+                continue
+            }
+            if b == MEND_QUOTE {
+                let _ = frames.pop()
+                if frames.len() == 0 && inside && not finished {
+                    closed = true
+                    finished = true
+                }
+            } else if b == MEND_OPEN_BRACE {
+                try! frames.push(0)
+            }
+        } else if top >= 0 {
+            if b == MEND_QUOTE {
+                try! frames.push(-1)
+            } else if b == MEND_OPEN_BRACE {
+                frames[n - 1] = top + 1
+            } else if b == MEND_CLOSE_BRACE {
+                if top == 0 {
+                    let _ = frames.pop()
+                } else {
+                    frames[n - 1] = top - 1
+                }
+            }
+        } else {
+            if b == MEND_QUOTE {
+                try! frames.push(-1)
+            } else if b == MEND_SLASH && at + 1 < line.len() && (line.byte_at(at + 1) as Int) == MEND_SLASH {
+                break
+            } else if b == MEND_OPEN_BRACE {
+                depth = depth + 1
+            } else if b == MEND_CLOSE_BRACE {
+                if depth > 0 {
+                    depth = depth - 1
+                } else {
+                    closes = closes + 1
+                }
+            }
+        }
+        at = at + 1
+    }
+    MendScan(ends_inside: frames.len() > 0, closed: closed, closes: closes, opens: depth)
+}
+
+// Whether `line` lexes: a quote left open does not.
+func mend_lexes(line: &String) -> Bool {
+    match lex(line.substring(0, line.len())) {
+        case Ok(_) -> true,
+        case Err(_) -> false
+    }
+}
+
+// The braces of `line` that close what earlier lines opened (`closes`) and that
+// it leaves open (`opens`), by its tokens where it lexes and by reading it where
+// it does not.
+func mend_walls(line: &String) -> MendScan {
+    match lex(line.substring(0, line.len())) {
+        case Ok(found) -> {
+            var depth = 0
+            var closes = 0
+            for k in 0..found.tokens.len() {
+                let kind = found.tokens[k].kind
+                if kind == TokenKind.LBrace {
+                    depth = depth + 1
+                } else if kind == TokenKind.RBrace {
+                    if depth > 0 {
+                        depth = depth - 1
+                    } else {
+                        closes = closes + 1
+                    }
+                }
+            }
+            MendScan(ends_inside: false, closed: false, closes: closes, opens: depth)
+        },
+        case Err(_) -> mend_scan(&line, false)
+    }
+}
+
+// THE STRINGS THAT GO OVER LINES among lines `first ..< last`, whose declarations
+// stand at `column`: for each line, 1 when it is inside one and is no code, 2 when
+// the quotes of its declaration cannot be told, 0 for any other. A quote is looked
+// for only on a line that does not lex. A declaration is the lines up to the one that
+// closes it at `column`, or the end. Its odd lines pair, the first with the second
+// and so on; a pair that has a declaration's head between its lines must leave the
+// declaration whole, parsing, when the lines of the pair are taken out of it. With
+// an odd number of odd lines, those from the first to the last cannot be told, and
+// a pair that does not close is told no better: a quote left open costs its own line.
+// ENTRY POINTS:
+//     mend_split
+//     mend_body
+func mend_strings(t: &MendLines, first: Int, last: Int, column: Int) -> Vector<Int> {
+    var out = Vector<Int>()
+    var odd = Vector<Bool>()
+    var shut = Vector<Bool>()
+    for i in first..last {
+        try! out.push(0)
+        let line = t.line(i)
+        let plain = mend_lexes(&line)
+        try! odd.push(not plain && mend_scan(&line, false).ends_inside)
+        try! shut.push(not plain && mend_scan(&line, true).closed)
+    }
+    var i = first
+    while i < last {
+        if not odd[i - first] {
+            i = i + 1
+            continue
+        }
+        var end = i
+        while end + 1 < last && not (t.indent(end + 1) == column && t.byte(end + 1) == MEND_CLOSE_BRACE) {
+            end = end + 1
+        }
+        if end + 1 < last {
+            end = end + 1
+        }
+        var found = Vector<Int>()
+        for j in i..end + 1 {
+            if odd[j - first] {
+                try! found.push(j)
+            }
+        }
+        if found.len() % 2 == 1 {
+            for j in found[0]..found[found.len() - 1] + 1 {
+                out[j - first] = 2
+            }
+            i = end + 1
+            continue
+        }
+        var k = 0
+        while k + 1 < found.len() {
+            let a = found[k]
+            let b = found[k + 1]
+            if shut[b - first] && mend_pair_stands(&t, first, a, b, end, column) {
+                for j in a + 1..b + 1 {
+                    out[j - first] = 1
+                }
+            } else {
+                out[a - first] = 2
+                out[b - first] = 2
+            }
+            k = k + 2
+        }
+        i = end + 1
+    }
+    move out
+}
+
+// Whether lines `a` and `b`, which hold a string between them, may be one: when a
+// declaration's head stands between them, the lines `first ..< end + 1` without
+// them must parse.
+func mend_pair_stands(t: &MendLines, first: Int, a: Int, b: Int, end: Int, column: Int) -> Bool {
+    var crossed = false
+    for j in a + 1..b {
+        if t.indent(j) >= 0 && t.indent(j) <= column && not mend_head(&t.line(j)).kind.is_empty() {
+            crossed = true
+        }
+    }
+    if not crossed {
+        return true
+    }
+    var head = a
+    while head > first && not (t.indent(head) >= 0 && t.indent(head) <= column && not mend_head(&t.line(head)).kind.is_empty()) {
+        head = head - 1
+    }
+    var text = StringBuilder()
+    for j in head..end + 1 {
+        if j < a || j > b {
+            try! text.append(t.line(j))
+            try! text.append("\n")
+        }
+    }
+    mend_parses(text.build())
+}
+
+// ------------------------------------------------------------------- the words
+
+func mend_word_byte(b: Int) -> Bool {
+    (b >= 97 && b <= 122) || (b >= 65 && b <= 90) || b == 95 || (b >= 48 && b <= 57)
+}
+
+// The end of the word that starts at byte `at` of `text`, or `at` when none does.
+func mend_word_end(text: &String, at: Int) -> Int {
+    var end = at
+    while end < text.len() && mend_word_byte(text.byte_at(end) as Int) {
+        end = end + 1
+    }
+    end
+}
+
+// The words of `text`, those of its strings and comments among them. A member,
+// behind a `.`, and a label, before a `:` in parentheses, are none, unless
+// `every`: a `:` in braces is a map's, whose key is a use.
+func mend_words(text: &String, every: Bool) -> Vector<String> {
+    var out = Vector<String>()
+    var brackets = Vector<Int>()
+    // The strings and interpolations the text is in, as `mend_scan` has them: no
+    // bracket in the letters of a string is one.
+    var frames = Vector<Int>()
+    var at = 0
+    while at < text.len() {
+        let end = mend_word_end(&text, at)
+        if end == at {
+            let b = text.byte_at(at) as Int
+            let n = frames.len()
+            let top = if n > 0 { frames[n - 1] } else { -2 }
+            if top == -1 {
+                if b == MEND_BACKSLASH {
+                    at = at + 2
+                    continue
+                }
+                if b == MEND_QUOTE {
+                    let _ = frames.pop()
+                } else if b == MEND_OPEN_BRACE {
+                    try! frames.push(0)
+                }
+            } else if b == MEND_QUOTE {
+                try! frames.push(-1)
+            } else if top >= 0 && b == MEND_OPEN_BRACE {
+                frames[n - 1] = top + 1
+            } else if top >= 0 && b == MEND_CLOSE_BRACE {
+                if top == 0 {
+                    let _ = frames.pop()
+                } else {
+                    frames[n - 1] = top - 1
+                }
+            } else if b == MEND_OPEN_PAREN || b == MEND_OPEN_BRACKET || b == MEND_OPEN_BRACE {
+                try! brackets.push(b)
+            } else if (b == MEND_CLOSE_PAREN || b == MEND_CLOSE_BRACKET || b == MEND_CLOSE_BRACE) && brackets.len() > 0 {
+                let _ = brackets.pop()
+            }
+            at = at + 1
+            continue
+        }
+        // `0..count` has a word behind its dots.
+        let ranged = at > 1 && (text.byte_at(at - 2) as Int) == MEND_DOT
+        let member = at > 0 && not ranged && (text.byte_at(at - 1) as Int) == MEND_DOT
+        let label = (end < text.len() && (text.byte_at(end) as Int) == MEND_COLON && brackets.len() > 0 &&
+                     brackets[brackets.len() - 1] == MEND_OPEN_PAREN)
+        if every || not (member || label) {
+            try! out.push(text.substring(at, end))
+        }
+        at = end
+    }
+    move out
+}
+
+func mend_add(names: &var Vector<String>, name: String) {
+    if not names.contains(&name) {
+        try! names.push(name)
+    }
+}
+
+func mend_add_all(names: &var Vector<String>, more: &Vector<String>) {
+    for k in 0..more.len() {
+        mend_add(&var names, more[k])
+    }
+}
+
+// The names the statement `text` binds: the words between `let`, `var`, `for`,
+// `case` or `borrow` and the `=`, the `in`, the `if` or the `->` after it, and a closure's
+// parameters, between its `{` and its `in`.
+func mend_binders(text: &String) -> Vector<String> {
+    var out = Vector<String>()
+    var binding = false
+    // The words since the last `{`, a closure's parameters if an `in` follows.
+    var braced = Vector<String>()
+    var open = false
+    var at = 0
+    while at < text.len() {
+        let b = text.byte_at(at) as Int
+        let end = mend_word_end(&text, at)
+        if end == at {
+            if b == MEND_EQUALS {
+                binding = false
+            } else if b == MEND_MINUS && at + 1 < text.len() && (text.byte_at(at + 1) as Int) == MEND_GREATER {
+                binding = false
+            } else if b == MEND_SLASH && at + 1 < text.len() && (text.byte_at(at + 1) as Int) == MEND_SLASH {
+                break
+            } else if b == MEND_OPEN_BRACE {
+                binding = false
+                open = true
+                braced.clear()
+            }
+            if b == MEND_CLOSE_PAREN || b == MEND_EQUALS || b == MEND_DOT || b == MEND_CLOSE_BRACE {
+                open = false
+            }
+            at = at + 1
+            continue
+        }
+        let word = text.substring(at, end)
+        at = end
+        match word {
+            case "let" -> { binding = true },
+            case "var" -> { binding = true },
+            case "for" -> { binding = true },
+            case "case" -> { binding = true },
+            case "borrow" -> { binding = true },
+            case "in" -> {
+                if open {
+                    mend_add_all(&var out, &braced)
+                }
+                binding = false
+                open = false
+            },
+            case "if" -> { binding = false },
+            case _ -> {
+                if binding {
+                    mend_add(&var out, word)
+                }
+                if open {
+                    mend_add(&var braced, word)
+                }
+            }
+        }
+    }
+    move out
+}
+
+// --------------------------------------------------------------- the declarations
+
+// What a line that starts a declaration says: `kind` the word that says what it
+// is, `func` or `extension` or another, "" for a line that starts none; `name`
+// what it names; `key` the two and, for an extension, its whole head, by which
+// one version of a declaration is known from another.
+struct MendHead {
+    kind: String
+    name: String
+    key: String
+}
+
+func mend_head(text: &String) -> MendHead {
+    var at = 0
+    var kind = ""
+    // Anything may stand in an attribute's brackets.
+    let attribute = text.trim().starts_with("@")
+    // Whether only blanks and words are before `at`.
+    var plain = true
+    while at < text.len() {
+        let end = mend_word_end(&text, at)
+        if end == at {
+            let b = text.byte_at(at) as Int
+            plain = plain && (b == MEND_SPACE || b == MEND_TAB)
+            at = at + 1
+            continue
+        }
+        let word = text.substring(at, end)
+        match word {
+            case "func" -> { kind = word },
+            case "struct" -> { kind = word },
+            case "enum" -> { kind = word },
+            case "trait" -> { kind = word },
+            case "extension" -> { kind = word },
+            case "import" -> { kind = word },
+            case "type" -> { kind = word },
+            case "module" -> { kind = word },
+            case "extern" -> { kind = word },
+            case "init" -> { kind = word },
+            case "case" -> { kind = word },
+            case "test" -> { kind = word },
+            case "static" -> {
+                // `static func` is a function.
+                var next = end
+                while next < text.len() && (text.byte_at(next) as Int) == MEND_SPACE {
+                    next = next + 1
+                }
+                if not text.substring(next, mend_word_end(&text, next)).equals("func") {
+                    kind = word
+                }
+            },
+            case _ -> {}
+        }
+        if kind.is_empty() && plain && not attribute && mend_names_ahead(&text, end) {
+            // A keyword half typed.
+            kind = mend_keyword_of(&word)
+        }
+        if kind.is_empty() {
+            if not attribute && not mend_widens(&word) && not (plain && mend_declares_ahead(&text, end)) {
+                break
+            }
+            at = end
+            continue
+        }
+        var stop = end
+        let whole = kind.equals("extension") || kind.equals("test") || kind.equals("import")
+        while stop < text.len() {
+            let b = text.byte_at(stop) as Int
+            if b == MEND_OPEN_BRACE || (not whole && not mend_word_byte(b) && b != MEND_SPACE) {
+                break
+            }
+            stop = stop + 1
+        }
+        let rest = text.substring(end, stop).trim()
+        let name = if whole || kind.equals("init") { "" } else { rest.substring(0, mend_word_end(&rest, 0)) }
+        return MendHead(kind: kind, name: name, key: "{kind} {rest}")
+    }
+    MendHead(kind: "", name: "", key: "")
+}
+
+// Whether the words behind `from`, blanks between them, come to a word that
+// says a declaration is one: what stands before it is a modifier not typed yet
+// (`pub`), and the line declares what it would.
+func mend_declares_ahead(text: &String, from: Int) -> Bool {
+    var at = from
+    for _ in 0..MEND_MODIFIERS {
+        while at < text.len() && ((text.byte_at(at) as Int) == MEND_SPACE || (text.byte_at(at) as Int) == MEND_TAB) {
+            at = at + 1
+        }
+        let end = mend_word_end(&text, at)
+        if end == at {
+            return false
+        }
+        match text.substring(at, end) {
+            case "func" -> { return true },
+            case "struct" -> { return true },
+            case "enum" -> { return true },
+            case "trait" -> { return true },
+            case "extension" -> { return true },
+            case "init" -> { return true },
+            case _ -> {}
+        }
+        at = end
+    }
+    false
+}
+
+// The keyword of a declaration that `word` is the beginning of, or "".
+func mend_keyword_of(word: &String) -> String {
+    if word.len() < 2 {
+        return ""
+    }
+    let keywords: Vector<String> = ["func", "struct", "enum", "trait", "extension", "init"]
+    for k in 0..keywords.len() {
+        if keywords[k].len() > word.len() && keywords[k].starts_with(word.substring(0, word.len())) &&
+           (word.len() > 2 || not keywords[k].equals("init")) {
+            return keywords[k]
+        }
+    }
+    ""
+}
+
+// Whether a name or a parameter list follows, behind blanks, from byte `from`.
+func mend_names_ahead(text: &String, from: Int) -> Bool {
+    var at = from
+    while at < text.len() && (text.byte_at(at) as Int) == MEND_SPACE {
+        at = at + 1
+    }
+    at < text.len() && ((text.byte_at(at) as Int) == MEND_OPEN_PAREN || mend_word_byte(text.byte_at(at) as Int))
+}
+
+// Whether `word` may stand before the word that says what a declaration is.
+func mend_widens(word: &String) -> Bool {
+    match word.substring(0, word.len()) {
+        case "public" -> true,
+        case "package" -> true,
+        case "parent" -> true,
+        case "private" -> true,
+        case "unsafe" -> true,
+        case "safe" -> true,
+        case "static" -> true,
+        case _ -> false
+    }
+}
+
+// Lines `first ..< last` cut into declarations, each with the comments and the
+// attributes above it: one starts at every line indented by `column` or less that
+// closes no bracket and says it is a declaration, or stands behind one that has
+// ended. Any other line there, a statement at the left edge or a comment with a
+// deeper line below it, is inside one. A deeper line in a function that declares
+// what no statement can is one that something typed before it pushed along.
+func mend_split(t: &MendLines, first: Int, last: Int, column: Int) -> Vector<LspStretch> {
+    var out = Vector<LspStretch>()
+    var start = first
+    // The first of the comments and attributes above the next declaration.
+    var lead = -1
+    // Whether the declaration above has ended, and whether it is a function.
+    var ended = true
+    var inside = false
+    let strings = mend_strings(&t, first, last, column)
+    for i in first..last {
+        let indent = t.indent(i)
+        if indent < 0 || strings[i - first] == 1 {
+            continue
+        }
+        if indent > column && inside && mend_never_stated(&mend_head(&t.line(i)).kind) {
+            try! out.push(LspStretch(first: start, last: i))
+            start = i
+            lead = -1
+            ended = false
+            continue
+        }
+        if indent > column || t.is_closer(i) {
+            lead = -1
+            ended = indent <= column && not t.ends_open(i)
+            continue
+        }
+        if t.is_comment(i) {
+            lead = if lead < 0 { i } else { lead }
+            continue
+        }
+        let kind = mend_head(&t.line(i)).kind
+        if not ended && kind.is_empty() && t.byte(i) != MEND_AT {
+            lead = -1
+            continue
+        }
+        ended = not t.ends_open(i)
+        inside = kind.equals("func") || kind.equals("init")
+        let from = if lead >= 0 { lead } else { i }
+        if from > start {
+            try! out.push(LspStretch(first: start, last: from))
+            start = from
+        }
+        let alone = t.byte(i) == MEND_AT && kind.is_empty()
+        lead = if alone { from } else { -1 }
+    }
+    if last > start {
+        try! out.push(LspStretch(first: start, last: last))
+    }
+    move out
+}
+
+// Whether a line that declares a `kind` can be no statement.
+func mend_never_stated(kind: &String) -> Bool {
+    kind.equals("func") || kind.equals("struct") || kind.equals("enum") || kind.equals("extension") || kind.equals("trait")
+}
+
+// The first line of declaration `part` that is no comment and no attribute alone.
+func mend_first(t: &MendLines, part: LspStretch) -> Int {
+    for i in part.first..part.last {
+        if t.indent(i) < 0 || t.is_comment(i) || (t.byte(i) == MEND_AT && mend_head(&t.line(i)).kind.is_empty()) {
+            continue
+        }
+        return i
+    }
+    part.first
+}
+
+func mend_head_of(t: &MendLines, part: LspStretch) -> MendHead { mend_head(&t.line(mend_first(&t, part))) }
+
+// For each of the declarations `parts`, the one of `olds` it is a version of, or
+// -1: the same text, else the same key, else the one that stood where a broken
+// one now does and is nowhere else.
+func mend_match(now: &MendLines, parts: &Vector<LspStretch>, old: &MendLines,
+                olds: &Vector<LspStretch>) -> Vector<Int> {
+    var out = Vector<Int>()
+    var top = 0
+    while top < parts.len() && top < olds.len() && now.same(parts[top], &old, olds[top]) {
+        top = top + 1
+    }
+    var a = parts.len()
+    var b = olds.len()
+    while a > top && b > top && now.same(parts[a - 1], &old, olds[b - 1]) {
+        a = a - 1
+        b = b - 1
+    }
+    for k in 0..parts.len() {
+        try! out.push(if k < top { k } else if k >= a { b + (k - a) } else { -1 })
+    }
+    if a == top || b == top {
+        return move out
+    }
+    var keys = Vector<String>()
+    for k in top..a {
+        try! keys.push(mend_head_of(&now, parts[k]).key)
+    }
+    var old_keys = Vector<String>()
+    for j in top..b {
+        try! old_keys.push(mend_head_of(&old, olds[j]).key)
+    }
+    var next = 0
+    for k in 0..keys.len() {
+        for j in next..old_keys.len() {
+            if not keys[k].is_empty() && keys[k].equals(old_keys[j]) {
+                out[top + k] = top + j
+                next = j + 1
+                break
+            }
+        }
+    }
+    next = 0
+    for k in 0..keys.len() {
+        if out[top + k] >= 0 {
+            next = out[top + k] - top + 1
+            continue
+        }
+        var limit = old_keys.len()
+        for later in k + 1..keys.len() {
+            if out[top + later] >= 0 {
+                limit = out[top + later] - top
+                break
+            }
+        }
+        for j in next..limit {
+            let kind = mend_head_of(&old, olds[top + j]).kind
+            if not kind.is_empty() && not keys.contains(&old_keys[j]) && keys[k].starts_with(kind) {
+                out[top + k] = top + j
+                next = j + 1
+                break
+            }
+        }
+    }
+    move out
+}
+
+// ------------------------------------------------------------------ what is made
+
+struct MendOut: NoCopy {
+    text: StringBuilder
+    lines: Vector<Int>
+    good: StringBuilder
+    hurt: Vector<LspStretch>
+    mute: Vector<LspStretch>
+    gone: Vector<String>
+    touched: Vector<String>
+}
+
+extension MendOut {
+    func finished(&var self) consumes -> LspMended {
+        try! self.lines.push(-1)
+        let text = self.text.build()
+        LspMended(text: text, starts: lsp_line_starts(&text), lines: move self.lines, good: self.good.build(),
+                  hurt: move self.hurt, mute: move self.mute, gone: move self.gone, touched: move self.touched)
+    }
+
+    // One line, which is line `from` of the file or, when that is -1, none.
+    func add(&var self, line: String, from: Int) {
+        try! self.text.append(line)
+        try! self.text.append("\n")
+        try! self.lines.push(from)
+    }
+
+    // The lines `part` as they are.
+    func keep(&var self, t: &MendLines, part: LspStretch) {
+        for i in part.first..part.last {
+            self.add(t.line(i), i)
+        }
+    }
+
+    // The lines `theirs` of the earlier version `old` in the place of `part`:
+    // where the two agree from the top or from the bottom they are the file's.
+    func stand(&var self, now: &MendLines, part: LspStretch, old: &MendLines, theirs: LspStretch) {
+        let change = mend_change(&now, part, &old, theirs)
+        let from = self.lines.len()
+        for j in theirs.first..theirs.last {
+            let i = (if j < change.old.first {
+                part.first + (j - theirs.first)
+            } else if j >= change.old.last {
+                change.now.last + (j - change.old.last)
+            } else {
+                -1
+            })
+            self.add(old.line(j), i)
+        }
+        try! self.good.append(old.slice(theirs))
+        try! self.hurt.push(LspStretch(first: from, last: self.lines.len()))
+        let imports = mend_head_of(&old, theirs).kind.equals("import")
+        var had = Vector<String>()
+        for j in change.old.first..change.old.last {
+            mend_add_all(&var self.touched, &mend_declared(&old.line(j), imports))
+            mend_add_all(&var had, &mend_declared(&old.line(j), imports))
+            mend_add_all(&var had, &mend_cases(&old.line(j)))
+        }
+        for i in change.now.first..change.now.last {
+            let declared = mend_declared(&now.line(i), imports)
+            mend_add_all(&var self.touched, &declared)
+            // What the file now declares and the earlier version did not is found
+            // under another name.
+            var fresh = declared.copy()
+            mend_add_all(&var fresh, &mend_cases(&now.line(i)))
+            for name in fresh {
+                if not had.contains(&name) {
+                    mend_add(&var self.gone, name)
+                }
+            }
+        }
+    }
+}
+
+// The names that line `line` declares: a declaration's, a field's or a case's,
+// or, of `imports`, every word of it.
+func mend_declared(line: &String, imports: Bool) -> Vector<String> {
+    var out = Vector<String>()
+    if imports {
+        for word in mend_words(&line, true) {
+            if not word.equals("import") && not word.equals("public") && not word.equals("std") {
+                mend_add(&var out, word)
+            }
+        }
+        return move out
+    }
+    let head = mend_head(&line)
+    if not head.name.is_empty() {
+        mend_add(&var out, head.name)
+    } else if head.kind.is_empty() {
+        let text = line.trim()
+        let end = mend_word_end(&text, 0)
+        if end > 0 && end < text.len() && (text.byte_at(end) as Int) == MEND_COLON {
+            mend_add(&var out, text.substring(0, end))
+        }
+    }
+    move out
+}
+
+// The declarations `parts` of `now` added to `out`, each as the earlier version
+// `olds` of `old` helps to mend it; `head` and `tail` are what a member stands
+// between when it is parsed by itself.
+func mend_list(out: &var MendOut, now: &MendLines, parts: Vector<LspStretch>, old: &MendLines, olds: Vector<LspStretch>,
+               head: String, tail: String) {
+    let matched = mend_match(&now, &parts, &old, &olds)
+    for k in 0..parts.len() {
+        let part = parts[k]
+        let theirs = if matched[k] >= 0 { olds[matched[k]] } else { LspStretch(first: 0, last: 0) }
+        if (matched[k] >= 0 && now.same(part, &old, theirs)) || mend_parses("{head}{now.slice(part)}{tail}") {
+            out.keep(&now, part)
+            try! out.good.append(now.slice(part))
+            continue
+        }
+        mend_one(&var out, &now, part, &old, theirs, head, tail)
+    }
+}
+
+// One declaration that does not parse. `theirs` is empty when no version of it
+// is known that does.
+func mend_one(out: &var MendOut, now: &MendLines, part: LspStretch, old: &MendLines, theirs: LspStretch, head: String,
+              tail: String) {
+    let info = mend_head_of(&now, part)
+    match info.kind {
+        case "extension" -> { if mend_members(&var out, &now, part, &old, theirs) { return } },
+        case "trait" -> { if mend_members(&var out, &now, part, &old, theirs) { return } },
+        case "func" -> { if mend_function(&var out, &now, part, &old, theirs, head, tail) { return } },
+        case "init" -> { if mend_function(&var out, &now, part, &old, theirs, head, tail) { return } },
+        case _ -> {}
+    }
+    if theirs.last > theirs.first && mend_alike(&info, &mend_head_of(&old, theirs)) {
+        let from = out.lines.len()
+        out.stand(&now, part, &old, theirs)
+        mend_add_all(&var out.touched, &mend_named(&info, head))
+        mend_add_all(&var out.touched, &mend_named(&mend_head_of(&old, theirs), head))
+        mend_stand_mute(&var out, &now, part, &old, theirs, from)
+        return
+    }
+    if info.kind.equals("struct") || info.kind.equals("enum") {
+        if mend_fields(&var out, &now, part, head, tail) {
+            return
+        }
+    }
+    let imports = info.kind.equals("import")
+    for i in part.first..part.last {
+        mend_add_all(&var out.touched, &mend_declared(&now.line(i), imports))
+    }
+    mend_add_all(&var out.touched, &mend_named(&info, head))
+    if not info.name.is_empty() {
+        mend_add(&var out.gone, info.name)
+    }
+    // What the declaration held is no longer found under its names, and what the
+    // lines around it say of them may no longer be so.
+    if info.kind.equals("extension") || info.kind.equals("trait") || info.kind.equals("enum") {
+        for i in part.first..part.last {
+            mend_add_all(&var out.gone, &mend_declared(&now.line(i), false))
+            mend_add_all(&var out.gone, &mend_cases(&now.line(i)))
+        }
+        if not info.kind.equals("enum") {
+            mend_add_all(&var out.touched, &mend_words(&info.key, true))
+        }
+    }
+    if info.kind.equals("init") {
+        mend_add(&var out.gone, mend_subject(&mend_head(&head)))
+    }
+    if not (info.kind.equals("extension") || info.kind.equals("trait") || info.kind.equals("enum") ||
+            info.kind.equals("import")) {
+        // What a part that is left out declares, an `init` of an extension whose head is
+        // another part among it, is found under another name.
+        var inits = false
+        for i in part.first..part.last {
+            mend_add_all(&var out.gone, &mend_declared(&now.line(i), false))
+            inits = inits || mend_head(&now.line(i)).kind.equals("init")
+        }
+        if inits {
+            for name in mend_extended(&now, part) {
+                mend_add(&var out.gone, name)
+                mend_add(&var out.touched, name)
+            }
+        }
+    }
+}
+
+// The types the extensions are about whose heads are in lines `part`, which may be one
+// typed into another's line, or whose is the last above it.
+func mend_extended(t: &MendLines, part: LspStretch) -> Vector<String> {
+    var out = Vector<String>()
+    for i in part.first..part.last {
+        // The keyword may be typed into the end of another word.
+        let line = t.line(i)
+        if let found = line.index_of("extension ") {
+            let rest = line.substring(found + 10, line.len()).trim()
+            mend_add(&var out, rest.substring(0, mend_word_end(&rest, 0)))
+        }
+    }
+    var i = part.first - 1
+    while i >= 0 && out.len() == 0 {
+        let info = mend_head(&t.line(i))
+        if info.kind.equals("extension") {
+            mend_add(&var out, mend_subject(&info))
+        }
+        i = i - 1
+    }
+    move out
+}
+
+// The type an extension or a trait is about: the word behind its keyword.
+func mend_subject(info: &MendHead) -> String {
+    if info.kind.is_empty() {
+        return ""
+    }
+    let rest = info.key.substring(info.kind.len(), info.key.len()).trim()
+    rest.substring(0, mend_word_end(&rest, 0))
+}
+
+// What the head of an extension or a trait says of its type, its conformances and its
+// bounds as it is written, without what is left hanging at its end.
+func mend_written(info: &MendHead) -> String {
+    var rest = info.key.substring(info.kind.len(), info.key.len()).trim()
+    while rest.ends_with(",") || rest.ends_with(":") {
+        rest = rest.substring(0, rest.len() - 1).trim()
+    }
+    rest
+}
+
+// Whether the earlier version `old` of declaration `info` can stand where it is: an
+// extension or a trait only when its head says the same, whose members mean what the
+// head says.
+func mend_alike(info: &MendHead, old: &MendHead) -> Bool {
+    if not (info.kind.equals("extension") || info.kind.equals("trait")) {
+        return true
+    }
+    let written = mend_written(&info)
+    not written.is_empty() && written.equals(mend_written(&old))
+}
+
+// The names of the cases a line declares, as many as it holds.
+func mend_cases(line: &String) -> Vector<String> {
+    var out = Vector<String>()
+    let words = mend_words(&line, true)
+    for k in 0..words.len() {
+        if words[k].equals("case") && k + 1 < words.len() {
+            mend_add(&var out, words[k + 1])
+        }
+    }
+    move out
+}
+
+// The names an error may give the declaration `info` by: its own, or, for an
+// `init` of the extension that opens with `head`, its type's.
+func mend_named(info: &MendHead, head: String) -> Vector<String> {
+    if info.kind.equals("init") {
+        return mend_words(&mend_head(&head).key, true)
+    }
+    var out = Vector<String>()
+    if not info.name.is_empty() {
+        try! out.push(info.name)
+    }
+    move out
+}
+
+// In a function that stands as it last parsed, from line `from` of `out`, a name
+// bound on a line that has changed is not what it was, nor is any that comes of
+// it.
+func mend_stand_mute(out: &var MendOut, now: &MendLines, part: LspStretch, old: &MendLines, theirs: LspStretch,
+                     from: Int) {
+    let kind = mend_head_of(&old, theirs).kind
+    if not kind.equals("func") && not kind.equals("init") {
+        return
+    }
+    let open = mend_opener(&old, theirs)
+    if open < 0 {
+        return
+    }
+    let change = mend_change(&now, part, &old, theirs)
+    var body = mend_body(&old, theirs, open)
+    let _ = body.balance()
+    var lost = Vector<String>()
+    for j in change.old.first..change.old.last {
+        if j <= open {
+            mend_add_all(&var lost, &mend_words(&old.line(j), true))
+        }
+    }
+    for i in change.now.first..change.now.last {
+        mend_add_all(&var lost, &mend_binders(&now.line(i)))
+    }
+    var injured = Vector<Bool>()
+    for k in 0..body.lines.len() {
+        try! injured.push(theirs.first + k >= change.old.first && theirs.first + k < change.old.last)
+    }
+    let muted = body.muted(&injured, move lost)
+    for k in 0..muted.len() {
+        if muted[k] {
+            try! out.mute.push(LspStretch(first: from + k, last: from + k + 1))
+        }
+    }
+}
+
+// The column declaration `part` is written at.
+func mend_column(t: &MendLines, part: LspStretch) -> Int {
+    let indent = t.indent(mend_first(&t, part))
+    if indent < 0 { 0 } else { indent }
+}
+
+// The line of `part` whose `{` opens its body, the first that ends with one
+// outside every other bracket, or -1.
+func mend_opener(t: &MendLines, part: LspStretch) -> Int {
+    var depth = 0
+    for i in mend_first(&t, part)..part.last {
+        let kinds = mend_kinds(&t.line(i))
+        for k in 0..kinds.len() {
+            if k == kinds.len() - 1 && kinds[k] == TokenKind.LBrace && depth == 0 {
+                return i
+            }
+            depth = depth + mend_depth_change(kinds[k])
+        }
+    }
+    -1
+}
+
+func mend_depth_change(kind: TokenKind) -> Int {
+    match kind {
+        case LParen -> 1,
+        case LBracket -> 1,
+        case LBrace -> 1,
+        case RParen -> -1,
+        case RBracket -> -1,
+        case RBrace -> -1,
+        case _ -> 0
+    }
+}
+
+// The kinds of the tokens of one line; none for a line that does not lex.
+func mend_kinds(line: &String) -> Vector<TokenKind> {
+    var out = Vector<TokenKind>()
+    match lex(line.substring(0, line.len())) {
+        case Ok(found) -> {
+            for k in 0..found.tokens.len() {
+                let kind = found.tokens[k].kind
+                if kind != TokenKind.Newline && kind != TokenKind.Eof {
+                    try! out.push(kind)
+                }
+            }
+        },
+        case Err(_) -> {}
+    }
+    move out
+}
+
+// An extension or a trait mended member by member; false when it has no head to
+// put them behind.
+func mend_members(out: &var MendOut, now: &MendLines, part: LspStretch, old: &MendLines, theirs: LspStretch) -> Bool {
+    let known = theirs.last > theirs.first
+    let old_open = if known { mend_opener(&old, theirs) } else { -1 }
+    let open = mend_opener(&now, part)
+    // The first line of the members.
+    var inside = open + 1
+    var head = if open >= 0 { now.slice(LspStretch(first: part.first, last: open + 1)) } else { "" }
+    let sound = open >= 0 && mend_parses("{head}\}\n")
+    if not sound {
+        if old_open < 0 || not mend_alike(&mend_head_of(&now, part), &mend_head_of(&old, theirs)) {
+            return false
+        }
+        head = old.slice(LspStretch(first: theirs.first, last: old_open + 1))
+        inside = mend_first(&now, part) + 1
+    }
+    let from = out.lines.len()
+    if sound {
+        out.keep(&now, LspStretch(first: part.first, last: inside))
+        try! out.good.append(head)
+    } else {
+        out.stand(&now, LspStretch(first: part.first, last: inside), &old,
+                  LspStretch(first: theirs.first, last: old_open + 1))
+    }
+    let column = mend_column(&now, part)
+    let close = mend_closing(&now, inside, part.last, column)
+    let members = mend_split(&now, inside, close, mend_member_column(&now, inside, close, column))
+    let old_members = (if old_open >= 0 {
+        let old_column = mend_column(&old, theirs)
+        let old_close = mend_closing(&old, old_open + 1, theirs.last, old_column)
+        mend_split(&old, old_open + 1, old_close, mend_member_column(&old, old_open + 1, old_close, old_column))
+    } else {
+        Vector<LspStretch>()
+    })
+    mend_list(&var out, &now, move members, &old, move old_members, head, "\}\n")
+    if close < part.last {
+        out.keep(&now, LspStretch(first: close, last: part.last))
+        try! out.good.append(now.slice(LspStretch(first: close, last: part.last)))
+    } else {
+        let closer = mend_closer(column)
+        out.add(closer, -1)
+        try! out.good.append("{closer}\n")
+    }
+    if not sound {
+        try! out.hurt.push(LspStretch(first: from, last: out.lines.len()))
+    }
+    true
+}
+
+// The line of `first ..< last` that closes what was opened at `column`, or
+// `last`.
+func mend_closing(t: &MendLines, first: Int, last: Int, column: Int) -> Int {
+    for i in first..last {
+        if t.indent(i) == column && t.byte(i) == MEND_CLOSE_BRACE {
+            return i
+        }
+    }
+    last
+}
+
+// How far the members among lines `first ..< last` are indented: as the first of
+// them is.
+func mend_member_column(t: &MendLines, first: Int, last: Int, column: Int) -> Int {
+    for i in first..last {
+        if t.indent(i) > column {
+            return t.indent(i)
+        }
+    }
+    column + 1
+}
+
+// A struct or an enum that never parsed, each line that keeps it from it left
+// out.
+func mend_fields(out: &var MendOut, now: &MendLines, part: LspStretch, head: String, tail: String) -> Bool {
+    var kept = Vector<Bool>()
+    for _ in part.first..part.last {
+        try! kept.push(true)
+    }
+    var names = Vector<String>()
+    for _ in 0..MEND_TRIES {
+        var text = StringBuilder()
+        for i in part.first..part.last {
+            try! text.append(if kept[i - part.first] { now.line(i) } else { "" })
+            try! text.append("\n")
+        }
+        let source = "{head}{text.build()}{tail}"
+        let at = mend_first_error(source)
+        if at < 0 {
+            let from = out.lines.len()
+            for i in part.first..part.last {
+                let is_kept = kept[i - part.first]
+                out.add(if is_kept { now.line(i) } else { "" }, if is_kept { i } else { -1 })
+            }
+            try! out.good.append(text.build())
+            try! out.hurt.push(LspStretch(first: from, last: out.lines.len()))
+            mend_add(&var out.touched, mend_head_of(&now, part).name)
+            mend_add_all(&var out.touched, &names)
+            // A case or a field that is left out is found under another name.
+            mend_add_all(&var out.gone, &names)
+            return true
+        }
+        let line = at - (lsp_line_starts(&head).len() - 1)
+        if line <= 0 || line >= kept.len() || not kept[line] || now.is_closer(part.first + line) {
+            return false
+        }
+        kept[line] = false
+        mend_add_all(&var names, &mend_declared(&now.line(part.first + line), false))
+    }
+    false
+}
+
+// The line of `source` its first error is on, or -1 when it has none.
+func mend_first_error(source: String) -> Int {
+    let parser = parse_source("", source, false)
+    if parser.diagnostics.len() == 0 {
+        return -1
+    }
+    let first = parser.diagnostics[independent_diagnostics(&parser.diagnostics, &parser.obscured)[0]].start
+    var line = 0
+    for k in 0..first {
+        if k < source.len() && (source.byte_at(k) as Int) == MEND_NEWLINE {
+            line = line + 1
+        }
+    }
+    line
+}
+
+// ------------------------------------------------------------------ the functions
+
+// A function whose head parses, its body mended; false for one whose head does
+// not.
+func mend_function(out: &var MendOut, now: &MendLines, part: LspStretch, old: &MendLines, theirs: LspStretch,
+                   head: String, tail: String) -> Bool {
+    let known = theirs.last > theirs.first
+    let open = mend_opener(&now, part)
+    if open < 0 {
+        return mend_one_line(&var out, &now, part, &old, theirs, head, tail)
+    }
+    let signature = now.slice(LspStretch(first: part.first, last: open + 1))
+    let closer = mend_closer(mend_column(&now, part))
+    if not mend_parses("{head}{signature}{closer}\n{tail}") {
+        return false
+    }
+    let from = out.lines.len()
+    var body = mend_body(&now, part, open)
+    let change = mend_change(&now, part, &old, theirs)
+    if known {
+        body.changed = LspStretch(first: change.now.first - part.first, last: change.now.last - part.first)
+    }
+    let made = body.mend(head, tail)
+    // The version that parsed is the better one when more of its lines still
+    // stand than of the mended one, under a head that is the same.
+    let agree = (theirs.last - theirs.first) - (change.old.last - change.old.first)
+    if known && change.now.first > open && (not made || body.count_kept() < agree) {
+        out.stand(&now, part, &old, theirs)
+        mend_stand_mute(&var out, &now, part, &old, theirs, from)
+        return true
+    }
+    if not made {
+        // Nothing of the body, whose lines then have no answers.
+        out.keep(&now, LspStretch(first: part.first, last: open + 1))
+        out.add(closer, -1)
+        try! out.good.append(if known { old.slice(theirs) } else { "{signature}{closer}\n" })
+        try! out.hurt.push(LspStretch(first: from, last: out.lines.len()))
+        return true
+    }
+    let muted = body.muted(&body.left_out(), Vector<String>())
+    for k in 0..body.lines.len() {
+        for put in body.puts[k] {
+            out.add(put, -1)
+        }
+        if muted[k] {
+            try! out.mute.push(LspStretch(first: out.lines.len(), last: out.lines.len() + 1))
+        }
+        let stands = body.kept[k] && body.forged[k].is_empty() && part.first + k < part.last
+        out.add(body.shown(k), if stands { part.first + k } else { -1 })
+    }
+    try! out.good.append(if known { old.slice(theirs) } else { body.built() })
+    try! out.hurt.push(LspStretch(first: from, last: out.lines.len()))
+    true
+}
+
+// A function that opens no body at a line's end: its head up to the brace, when
+// that parses, with nothing in the body.
+func mend_one_line(out: &var MendOut, now: &MendLines, part: LspStretch, old: &MendLines, theirs: LspStretch,
+                   head: String, tail: String) -> Bool {
+    let first = mend_first(&now, part)
+    let text = now.line(first)
+    guard let brace = text.index_of("\{") else {
+        return false
+    }
+    let above = now.slice(LspStretch(first: part.first, last: first))
+    let begun = text.substring(0, brace)
+    if not mend_parses("{head}{above}{begun}\{\}\n{tail}") {
+        return false
+    }
+    let from = out.lines.len()
+    out.keep(&now, LspStretch(first: part.first, last: first))
+    // As long as the line it stands for, so that every byte of that has a place.
+    var line = StringBuilder()
+    try! line.append(begun)
+    try! line.append("\{\}")
+    for _ in begun.len() + 2..text.len() {
+        try! line.append(" ")
+    }
+    let made = line.build()
+    out.add(made, first)
+    try! out.good.append(if theirs.last > theirs.first { old.slice(theirs) } else { "{above}{made}\n" })
+    try! out.hurt.push(LspStretch(first: from, last: out.lines.len()))
+    true
+}
+
+// A line that closes what a line indented by `column` opened.
+func mend_closer(column: Int) -> String { "{(try! " ".repeat(count: column))}\}" }
+
+// A bracket that is open: the statement it is in starts at line `start`, which is
+// indented by `column`, and the bracket stands on line `line`.
+// `loose` says the line was made up, so that the block's lines may stand at the
+// column of its head, the way lines wrapped in a block and not indented yet do.
+struct MendOpen {
+    kind: TokenKind
+    start: Int
+    column: Int
+    line: Int
+    loose: Bool
+}
+
+// A FUNCTION BEING MENDED, by its lines. `kept` are the ones that stay, and
+// `puts` the lines put in before each; `forged` is the line that stands in the
+// place of one whose block goes on without its head, or "". The body is between lines `open` and
+// `close`. For each of its lines, as the last `walk` left them, `start` is the
+// line its statement starts at, with the lines that go on with it and the ones
+// that close its blocks, and `within` where the statement starts whose block it
+// is in, or -1. `cut` is, of a line that does not stay, where the statement starts
+// whose bracket it stands in, or -1. `changed` are the lines that differ from the version that parsed.
+struct MendBody: NoCopy {
+    lines: Vector<String>
+    indents: Vector<Int>
+    kinds: Vector<Vector<TokenKind>>
+    kept: Vector<Bool>
+    forged: Vector<String>
+    closes: Vector<Int>
+    opens: Vector<Int>
+    puts: Vector<Vector<String>>
+    owners: Vector<Vector<Int>>
+    dedent: Vector<Int>
+    doubt: Vector<Bool>
+    closer_of: Vector<Int>
+    start: Vector<Int>
+    within: Vector<Int>
+    cut: Vector<Int>
+    changed: LspStretch
+    column: Int
+    open: Int
+    close: Int
+}
+
+// The function `part` of `t`, whose body line `open` opens. A line that does not
+// lex is left out from the start, and a closing line that is missing is put in.
+func mend_body(t: &MendLines, part: LspStretch, open: Int) -> MendBody {
+    let column = mend_column(&t, part)
+    var body = MendBody(lines: Vector<String>(), indents: Vector<Int>(), kinds: Vector<Vector<TokenKind>>(),
+                        kept: Vector<Bool>(), forged: Vector<String>(), closes: Vector<Int>(), opens: Vector<Int>(),
+                        puts: Vector<Vector<String>>(), owners: Vector<Vector<Int>>(), dedent: Vector<Int>(),
+                        doubt: Vector<Bool>(), closer_of: Vector<Int>(), start: Vector<Int>(),
+                        within: Vector<Int>(), cut: Vector<Int>(), changed: LspStretch(first: 0, last: 0), column: column,
+                        open: open - part.first, close: mend_closing(&t, open + 1, part.last, column) - part.first)
+    let strings = mend_strings(&t, part.first, part.last, column)
+    for i in part.first..part.last {
+        body.add(t.line(i), t.indent(i))
+        if strings[i - part.first] > 0 {
+            // What a string holds is no code, and no wall; a line whose quotes cannot
+            // be told is left out with its walls.
+            body.kept[i - part.first] = false
+            if strings[i - part.first] == 1 {
+                body.closes[i - part.first] = 0
+                body.opens[i - part.first] = 0
+            }
+        }
+    }
+    if part.first + body.close == part.last {
+        body.add(mend_closer(column), column)
+    }
+    // A line that does not lex is left out, with its walls.
+    for k in 0..body.lines.len() {
+        if not body.kept[k] {
+            body.kept[k] = true
+            body.drop(k)
+        }
+    }
+    move body
+}
+
+func mend_is_opener(kind: TokenKind) -> Bool { mend_depth_change(kind) > 0 }
+
+func mend_closes(closer: TokenKind, opener: TokenKind) -> Bool {
+    match closer {
+        case RParen -> opener == TokenKind.LParen,
+        case RBracket -> opener == TokenKind.LBracket,
+        case _ -> opener == TokenKind.LBrace
+    }
+}
+
+// Whether a line that ends with `kind` goes on in the next.
+func mend_goes_on(kind: TokenKind) -> Bool {
+    match kind {
+        case Plus -> true,
+        case Minus -> true,
+        case Star -> true,
+        case Slash -> true,
+        case Percent -> true,
+        case Eq -> true,
+        case Neq -> true,
+        case Lte -> true,
+        case Gte -> true,
+        case And -> true,
+        case Or -> true,
+        case Ampersand -> true,
+        case Pipe -> true,
+        case Caret -> true,
+        case WrapAdd -> true,
+        case WrapSub -> true,
+        case WrapMul -> true,
+        case DoubleQuestion -> true,
+        case _ -> false
+    }
+}
+
+// Whether a statement that starts with `kind` runs its blocks and has no value
+// of its own.
+func mend_controls(kind: TokenKind) -> Bool {
+    match kind {
+        case If -> true,
+        case While -> true,
+        case For -> true,
+        case Guard -> true,
+        case Match -> true,
+        case Case -> true,
+        case Borrow -> true,
+        case Else -> true,
+        case RBrace -> true,
+        case _ -> false
+    }
+}
+
+extension MendBody {
+    func add(&var self, line: String, indent: Int) {
+        let kinds = mend_kinds(&line)
+        let comment = line.trim().starts_with("//")
+        let walls = mend_walls(&line)
+        try! self.kept.push(indent < 0 || kinds.len() > 0 || comment)
+        try! self.kinds.push(move kinds)
+        try! self.forged.push("")
+        try! self.closes.push(walls.closes)
+        try! self.opens.push(walls.opens)
+        try! self.owners.push(Vector<Int>())
+        try! self.dedent.push(-1)
+        try! self.doubt.push(false)
+        try! self.closer_of.push(-1)
+        try! self.lines.push(line)
+        try! self.indents.push(indent)
+        try! self.puts.push(Vector<String>())
+        try! self.start.push(self.start.len())
+        try! self.within.push(-1)
+        try! self.cut.push(-1)
+    }
+
+    // Whether line `i` holds code that stays.
+    func stands(&self, i: Int) -> Bool { self.kept[i] && self.kinds[i].len() > 0 }
+
+    func count_kept(&self) -> Int {
+        var count = 0
+        for i in 0..self.lines.len() {
+            count = count + (if self.kept[i] { 1 } else { 0 })
+        }
+        count
+    }
+
+    // The lines that hold something and do not stay as they are: the ones left
+    // out and the ones another stands in for.
+    func left_out(&self) -> Vector<Bool> {
+        var out = Vector<Bool>()
+        for i in 0..self.lines.len() {
+            try! out.push(not self.kept[i] || not self.forged[i].is_empty())
+        }
+        move out
+    }
+
+    // What line `i` is in the text that is made.
+    func shown(&self, i: Int) -> String {
+        if self.kept[i] && not self.forged[i].is_empty() {
+            return self.forged[i]
+        }
+        if self.kept[i] { self.lines[i] } else { "" }
+    }
+
+    // THE LINE LEFT OUT: line `i` does not stay as it is. What stands in its place
+    // closes as many blocks as the line closed and opens as many as it opened, so that
+    // the walls of the lines around it stay where they were: the blocks it opens are
+    // `if true {`, which binds nothing. A line with no brace outside strings and
+    // comments is a blank one. A stand-in the parser refuses is left out as well.
+    // ENTRY POINTS:
+    //     leave_out
+    //     leave_statement
+    //     close_block
+    //     mend_body
+    func drop(&var self, i: Int) {
+        if not self.kept[i] {
+            return
+        }
+        if not self.forged[i].is_empty() || self.indents[i] < 0 || (self.closes[i] == 0 && self.opens[i] == 0) {
+            self.kept[i] = false
+            return
+        }
+        var text = StringBuilder()
+        let pad = try! " ".repeat(count: self.indents[i])
+        try! text.append(pad)
+        var k = 0
+        while k < self.closes[i] {
+            try! text.append(if k == 0 { "\}" } else { " \}" })
+            k = k + 1
+        }
+        k = 0
+        while k < self.opens[i] {
+            try! text.append(if k == 0 && self.closes[i] > 0 { "; if true \{" } else if k == 0 { "if true \{" } else { " if true \{" })
+            k = k + 1
+        }
+        let line = text.build()
+        self.kinds[i] = mend_kinds(&line)
+        self.forged[i] = line
+    }
+
+    func built(&self) -> String {
+        var out = StringBuilder()
+        for i in 0..self.lines.len() {
+            for put in self.puts[i] {
+                try! out.append(put)
+                try! out.append("\n")
+            }
+            try! out.append(self.shown(i))
+            try! out.append("\n")
+        }
+        out.build()
+    }
+
+    // THE BODY MADE TO PARSE: its brackets balanced, then each statement the
+    // parser refuses left out, one at a time. False when that comes to no end.
+    // ENTRY POINTS:
+    //     mend_function
+    func mend(&var self, head: String, tail: String) -> Bool {
+        let above = lsp_line_starts(&head).len() - 1
+        for _ in 0..MEND_TRIES {
+            if not self.balance() {
+                return false
+            }
+            let at = mend_first_error("{head}{self.built()}{tail}")
+            if at < 0 {
+                return true
+            }
+            if not self.leave_statement(self.line_built(at - above)) {
+                return false
+            }
+        }
+        false
+    }
+
+    // The line that is line `at` of `built`.
+    func line_built(&self, at: Int) -> Int {
+        var count = 0
+        for i in 0..self.lines.len() {
+            count = count + self.puts[i].len()
+            if count >= at {
+                return i
+            }
+            count = count + 1
+        }
+        self.lines.len()
+    }
+
+    // Leaves out the statement that has an error on line `i`, or, when nothing is
+    // there, the one before it; of a statement with lines changed since it parsed,
+    // those alone. False when there is none to leave out.
+    func leave_statement(&var self, i: Int) -> Bool {
+        if i > self.close && i < self.lines.len() && self.stands(i) {
+            self.drop(i)
+            return true
+        }
+        var at = if i < self.close { i } else { self.close - 1 }
+        while at > self.open && not self.stands(at) {
+            at = at - 1
+        }
+        if at <= self.open {
+            return false
+        }
+        let start = self.start[at]
+        var last = start
+        var changed = false
+        var matches = self.kinds[start][0] == TokenKind.Case
+        for j in start..self.close {
+            if self.stands(j) && self.start[j] == start {
+                last = j
+                changed = changed || self.is_changed(j)
+                matches = matches || self.kinds[j].contains(&TokenKind.Match)
+            }
+        }
+        for j in start..last + 1 {
+            // What a `match` holds is nothing without it.
+            if self.kept[j] && (matches || (self.start[j] == start && (not changed || self.is_changed(j)))) {
+                self.drop(j)
+            }
+        }
+        true
+    }
+
+    func is_changed(&self, i: Int) -> Bool { self.changed.first <= i && i < self.changed.last }
+
+    // Balances the body's brackets by how its lines are indented. False when that
+    // comes to no end.
+    func balance(&var self) -> Bool {
+        for _ in 0..2 * self.lines.len() + MEND_TRIES {
+            if self.walk() {
+                return true
+            }
+        }
+        false
+    }
+
+    // One walk over the body, up to the first bracket that is not where the
+    // indentation says, which is mended; true when there is none.
+    func walk(&var self) -> Bool {
+        var open = Vector<MendOpen>()
+        // Where the statement starts that the line before goes on with, or -1.
+        var going = -1
+        for i in self.open + 1..self.close {
+            for _ in 0..self.puts[i].len() {
+                let _ = open.pop()
+            }
+            self.start[i] = i
+            self.within[i] = mend_within(&open)
+            self.cut[i] = -1
+            self.closer_of[i] = -1
+            if not self.stands(i) {
+                if open.len() > 0 && open[open.len() - 1].kind != TokenKind.LBrace {
+                    self.cut[i] = open[open.len() - 1].start
+                }
+                continue
+            }
+            let first = self.kinds[i][0]
+            let closes = mend_depth_change(first) < 0
+            var start = if going >= 0 { going } else { i }
+            if open.len() > 0 && open[open.len() - 1].kind != TokenKind.LBrace {
+                let inner = open[open.len() - 1]
+                if first == TokenKind.RBrace || (not closes && self.indents[i] <= inner.column) {
+                    // A `(` or a `[` that nothing closes.
+                    self.leave_out(inner.start, i)
+                    return false
+                }
+                start = inner.start
+            } else {
+                let base = if open.len() > 0 { open[open.len() - 1].column } else { self.column }
+                if first == TokenKind.RBrace && open.len() > 0 && self.indents[i] == base {
+                    start = open[open.len() - 1].start
+                    self.closer_of[i] = start
+                } else if closes && (open.len() == 0 || first != TokenKind.RBrace || self.indents[i] > base) {
+                    // It closes nothing: the only line that holds a brace and is left out
+                    // as it is. Where a block was closed by the indentation above it, the
+                    // lines between that and this one may be inside it.
+                    self.doubted(i)
+                    self.kept[i] = false
+                    return false
+                } else if open.len() > 0 && self.indents[i] <= base &&
+                          not (open[open.len() - 1].loose && self.indents[i] == base) {
+                    self.close_block(&open, i)
+                    return false
+                }
+            }
+            self.start[i] = start
+            let kinds = self.kinds[i].copy()
+            for k in 0..kinds.len() {
+                if mend_is_opener(kinds[k]) {
+                    try! open.push(MendOpen(kind: kinds[k], start: start, column: self.indents[start], line: i,
+                                            loose: not self.forged[i].is_empty() && kinds[k] == TokenKind.LBrace))
+                    continue
+                }
+                if mend_depth_change(kinds[k]) == 0 {
+                    continue
+                }
+                if open.len() == 0 || not mend_closes(kinds[k], open[open.len() - 1].kind) {
+                    self.leave_out(start, i + 1)
+                    return false
+                }
+                let _ = open.pop()
+                if k == 0 {
+                    self.within[i] = mend_within(&open)
+                }
+            }
+            if mend_controls(self.kinds[start][0]) && kinds[kinds.len() - 1] == TokenKind.LBrace && open.len() > 1 &&
+               open[open.len() - 2].kind != TokenKind.LBrace && open[open.len() - 2].line == i {
+                // `if call(a \{`: the block goes on without its head.
+                self.leave_out(start, i + 1)
+                return false
+            }
+            going = if mend_goes_on(kinds[kinds.len() - 1]) { start } else { -1 }
+        }
+        if open.len() == 0 {
+            return true
+        }
+        let inner = open[open.len() - 1]
+        if inner.kind == TokenKind.LBrace {
+            self.close_block(&open, self.close)
+        } else {
+            self.leave_out(inner.start, self.close)
+        }
+        false
+    }
+
+    // Leaves out lines `first ..< last`.
+    func leave_out(&var self, first: Int, last: Int) {
+        for i in first..last {
+            self.drop(i)
+        }
+    }
+
+    // The closer on line `i` closes nothing. When a block was closed above it at its
+    // column, by the indentation or by a closer of its own, the lines from there to it
+    // are those the block may have held, and what they bind is lost, and the statement
+    // the block is in has no answer.
+    func doubted(&var self, i: Int) {
+        var k = i - 1
+        while k > self.open {
+            let put = self.dedent[k] >= 0 && self.dedent[k] == self.indents[i]
+            let typed = self.closer_of[k] >= 0 && self.indents[k] == self.indents[i]
+            if put || typed {
+                if typed {
+                    try! self.owners[k].push(self.closer_of[k])
+                }
+                for j in k..i {
+                    self.doubt[j] = true
+                }
+                return
+            }
+            k = k - 1
+        }
+    }
+
+    // The innermost of `open` is a block that line `i` stands outside of: it is
+    // closed behind its last line, or left without its head when it has none, or
+    // when the head has another bracket open.
+    func close_block(&var self, open: &Vector<MendOpen>, i: Int) {
+        let inner = open[open.len() - 1]
+        var last = -1
+        for j in inner.line + 1..i {
+            if self.stands(j) {
+                last = j
+            }
+        }
+        let alone = open.len() == 1 || open[open.len() - 2].kind == TokenKind.LBrace
+        if last >= 0 && alone {
+            try! self.puts[last + 1].push(mend_closer(inner.column))
+            // What the statement that holds the block takes from it is not what the
+            // text says.
+            try! self.owners[last + 1].push(inner.start)
+            self.dedent[last + 1] = inner.column
+            return
+        }
+        // The block goes on without its head, a body that is not indented yet among
+        // it. Its head is the line of its brace and the lines of its statement that
+        // go on to it, none of the blocks before it.
+        var head = inner.line
+        while head > 0 && self.start[head - 1] == inner.start && self.closes[head - 1] == 0 && self.opens[head - 1] == 0 &&
+              self.stands(head - 1) {
+            head = head - 1
+        }
+        for j in head..inner.line + 1 {
+            self.drop(j)
+        }
+    }
+
+    // THE LINES A NAME CANNOT BE ANSWERED ON, when the lines `injured` are left
+    // out or have changed: those of a statement that uses a name one of them
+    // bound, or, where one is inside a statement that has a value, one that takes
+    // that value, and so on from there. `lost` are the names that are lost from
+    // the start.
+    // ENTRY POINTS:
+    //     mend_function
+    //     mend_stand_mute
+    func muted(&self, injured: &Vector<Bool>, lost: Vector<String>) -> Vector<Bool> {
+        var gone = move lost
+        var out = Vector<Bool>()
+        // Each statement's text, at the line it starts at.
+        var texts = Vector<String>()
+        for _ in 0..self.lines.len() {
+            try! out.push(false)
+            try! texts.push("")
+        }
+        for i in 0..self.lines.len() {
+            for owner in self.owners[i] {
+                if self.kinds[owner].len() > 0 && not mend_controls(self.kinds[owner][0]) {
+                    out[owner] = true
+                    var around = self.within[owner]
+                    while around >= 0 {
+                        if self.kinds[around].len() > 0 && not mend_controls(self.kinds[around][0]) {
+                            out[around] = true
+                        }
+                        around = self.within[around]
+                    }
+                }
+            }
+        }
+        for i in self.open + 1..self.close {
+            if self.stands(i) && not injured[i] {
+                let start = self.start[i]
+                texts[start] = "{texts[start]}{self.lines[i]}\n"
+            }
+            if injured[i] && self.indents[i] >= 0 {
+                // A line of a statement that is not what it was changes what the
+                // statement means.
+                let owner = if self.start[i] != i { self.start[i] } else { self.cut[i] }
+                if owner >= 0 && not self.lines[i].trim().starts_with("//") {
+                    out[owner] = true
+                }
+                var around = self.within[i]
+                while around >= 0 {
+                    if self.kinds[around].len() > 0 && not mend_controls(self.kinds[around][0]) {
+                        out[around] = true
+                    }
+                    around = self.within[around]
+                }
+            }
+        }
+        for i in self.open + 1..self.close {
+            if injured[i] {
+                mend_add_all(&var gone, &mend_binders(&self.lines[i]))
+                continue
+            }
+            if not self.stands(i) {
+                continue
+            }
+            if self.start[i] != i {
+                out[i] = out[self.start[i]]
+                continue
+            }
+            let text = texts[i]
+            let bound = mend_binders(&text)
+            let within = self.within[i]
+            let arm = self.kinds[i][0] == TokenKind.Case && within >= 0 && out[within]
+            if out[i] || arm || mend_mentions(&text, &gone, &bound) {
+                out[i] = true
+                mend_add_all(&var gone, &bound)
+                // What the blocks of a statement with a value say is part of it.
+                var around = within
+                while around >= 0 {
+                    if self.kinds[around].len() > 0 && not mend_controls(self.kinds[around][0]) && not out[around] {
+                        out[around] = true
+                        mend_add_all(&var gone, &mend_binders(&texts[around]))
+                    }
+                    around = self.within[around]
+                }
+            } else {
+                gone.retain { [&bound] name in not bound.contains(&name) }
+                if self.doubt[i] {
+                    // What a block may or may not have held is not known by what it binds.
+                    mend_add_all(&var gone, &bound)
+                }
+            }
+        }
+        move out
+    }
+}
+
+// Where the statement starts whose block is the innermost of `open`, or -1.
+func mend_within(open: &Vector<MendOpen>) -> Int {
+    var k = open.len() - 1
+    while k >= 0 {
+        if open[k].kind == TokenKind.LBrace {
+            return open[k].start
+        }
+        k = k - 1
+    }
+    -1
+}
+
+// Whether the statement `text`, which binds `bound`, uses a name of `gone`: one it
+// binds itself is used when it stands there twice.
+func mend_mentions(text: &String, gone: &Vector<String>, bound: &Vector<String>) -> Bool {
+    if gone.len() == 0 {
+        return false
+    }
+    let words = mend_words(&text, false)
+    for k in 0..words.len() {
+        if not gone.contains(&words[k]) {
+            continue
+        }
+        if not bound.contains(&words[k]) {
+            return true
+        }
+        for j in k + 1..words.len() {
+            if words[j].equals(words[k]) {
+                return true
+            }
+        }
+    }
+    false
+}
+
+// Whether bytes `start ..< end` of `text` hold `word` as a word of its own.
+public func lsp_word_in(text: &String, word: &String, start: Int, end: Int) -> Bool {
+    var at = start
+    while at < end {
+        let stop = mend_word_end(&text, at)
+        if stop - at == word.len() && text.substring(at, stop).equals(word) {
+            return true
+        }
+        at = if stop > at { stop } else { at + 1 }
+    }
+    false
+}

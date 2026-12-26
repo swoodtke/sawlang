@@ -6,7 +6,8 @@ import helpers
 func main() {
 	let /*tab*/text = "é日😀"; print(/*u_text*/text)
 	print("é日😀 {} {}", /*u_text2*/text, helpers./*u_help*/help()) // é日😀
-    print("😀😀 {}", /*wrong*/missing)
+    print("😀😀 {}", /*wrong*/missing/*wrong_end*/)
+    let /*n*/n = 1; print("😀😀😀😀 {}", /*u_n*/n); print(/*u_text3*/text)
 }
 === a b/é/helpers.saw
 public func /*help*/help() -> Int { 1 }
@@ -16,11 +17,17 @@ definition a b/é/main.saw:u_text -> "a b/é/main.saw:tab"
 definition a b/é/main.saw:u_text2 -> "a b/é/main.saw:tab"
 definition a b/é/main.saw:u_help -> "a b/é/helpers.saw" "public func help()"
 errors a b/é/main.saw
-  | wrong name.undefined missing
+  | wrong-wrong_end name.undefined missing
 hover a b/é/main.saw:u_text2
   | ```saw
   | text: String
   | ```
+# A name of one letter behind four characters of two units each, and an edit there.
+definition a b/é/main.saw:u_n -> "a b/é/main.saw:n"
+definition a b/é/main.saw:u_text3 -> "a b/é/main.saw:tab"
+edit "a b/é/main.saw:u_n" "n" "/*u_n2*/n + 1"
+definition a b/é/main.saw:u_text3 -> "a b/é/main.saw:tab"
+definition a b/é/main.saw:u_n2 -> "a b/é/main.saw:n"
 edit "a b/é/main.saw:wrong" "missing" "text"
 save a b/é/main.saw
 errors a b/é/main.saw

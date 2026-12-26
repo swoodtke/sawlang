@@ -1,0 +1,33 @@
+# A string over several lines, one of them at the left edge as a declaration is,
+# in a file that is broken elsewhere and then in the function that holds it.
+=== main.saw
+func /*usage*/usage() -> String {
+    let /*text*/text = "usage: saw
+func is a word here
+    and here \{"
+    /*u_text*/text
+}
+
+func /*size*/size() -> Int {
+/*gap*/    /*u_usage*/usage().len()
+}
+
+func main() { print(/*u_size*/size()) }
+=== steps
+open main.saw
+errors main.saw
+edit main.saw:gap "" "    let n = (\n"
+definition main.saw:u_text -> main.saw:text
+definition main.saw:u_usage -> main.saw:usage
+definition main.saw:u_size -> main.saw:size
+edit main.saw:gap "    let n = (\n" ""
+definition main.saw:u_text -> main.saw:text
+# The function itself: it stands as it last parsed.
+edit main.saw:u_text "text" "let k = \"\n    /*u_text2*/text"
+definition main.saw:u_usage -> main.saw:usage
+definition main.saw:u_size -> main.saw:size
+# Broken from the start, with nothing to stand in for it.
+close main.saw
+write main.saw "func text() -> String {\n    \"one\ntwo\"\n}\n\nfunc /*size3*/size() -> Int { 1 }\n\nfunc main() { print(/*u_size3*/size(), }\n\nfunc last() -> Int { /*u_size4*/size() }\n"
+open main.saw
+definition main.saw:u_size4 -> main.saw:size3

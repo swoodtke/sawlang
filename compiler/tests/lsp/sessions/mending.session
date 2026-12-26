@@ -1,0 +1,71 @@
+# What a half-written line leaves uncertain has no answer and no error: a name it was
+# to bind, whatever comes of that name, a declaration being renamed. The parse error
+# is said on a save, and so are the errors that are none of its doing.
+=== main.saw
+func /*size*/size(of: String) -> Int { of.len() }
+
+func /*count*/count() -> Int {
+    let /*text*/text = "one"
+    let /*n*/n = size(/*u_text*/text)
+    let /*both*/both = /*u_n*/n + 1
+    if /*u_both*/both > 2 {
+        let /*text2*/other = /*wrong*/missing(1)
+        return 0
+    }
+    /*u_both2*/both
+}
+
+func /*apart*/apart() -> Int {
+    /*wrong2*/missing(2)
+    /*u_count*/count() + /*u_size*/size("a")
+}
+=== steps
+open main.saw
+errors main.saw
+  | wrong name.undefined missing
+  | wrong2 name.undefined missing
+hover main.saw:u_both
+  | ```saw
+  | both: Int
+  | ```
+# The line that binds `n` is cut short: `n` is not known, nor what is made of it.
+edit main.saw:n "n = size(text)" "/*cut*/n = size/*stop*/("
+definition main.saw:u_n -> nothing
+hover main.saw:u_n -> nothing
+hover main.saw:u_both -> nothing
+hover main.saw:u_both2 -> nothing
+definition main.saw:u_count -> main.saw:count
+definition main.saw:u_size -> main.saw:size
+# On a save the function that is broken has the parser's error alone.
+save main.saw
+errors main.saw
+  | stop syntax.lex.unclosed-bracket never closed
+  | wrong2 name.undefined missing
+edit main.saw:cut "n = size(" "/*n_again*/n = size(text)"
+hover main.saw:u_both
+  | ```saw
+  | both: Int
+  | ```
+save main.saw
+errors main.saw
+  | wrong name.undefined missing
+  | wrong2 name.undefined missing
+# A head being written anew: what calls it has no answer that is no longer true, and
+# the body's own names are still known.
+edit main.saw:size "size(of: String)" "/*size2*/size/*open*/(of: String, more:"
+definition main.saw:u_size -> nothing
+hover main.saw:u_size -> nothing
+hover main.saw:u_both
+  | ```saw
+  | both: Int
+  | ```
+save main.saw
+errors main.saw
+  | open syntax.lex.unclosed-bracket never closed
+  | wrong name.undefined missing
+  | wrong2 name.undefined missing
+edit main.saw:size2 "size(of: String, more:" "size(of: String)"
+save main.saw
+errors main.saw
+  | wrong name.undefined missing
+  | wrong2 name.undefined missing

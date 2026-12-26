@@ -949,7 +949,9 @@ description. A description that does not read is an error, and no file is checke
 Server Protocol with it over standard input and output. It goes to definitions
 (in std too), shows a name's signature or type with its doc comment, lists a
 file's declarations, and reports a package's errors when one of its files is
-opened or saved, the borrow check's included.
+opened or saved, the borrow check's included. The answers are about the text in the
+editor, saved or not, and a file with a statement half written still answers in the
+rest of it.
 
 Neovim 0.11 and later have the client built in. Put `editor/nvim` of this
 checkout on the runtime path and enable the server in your `init.lua`:

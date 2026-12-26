@@ -1,0 +1,137 @@
+# A file while it is being typed into, never saved: each line half written costs its
+# own answers and no others, and nothing is said of errors until a save.
+=== main.saw
+import shapes
+import std.path.{/*import*/Path}
+
+struct /*Reading*/Reading { /*value*/value: Int, count: Int }
+
+extension Reading {
+    /// The first of two members.
+    func /*sum*/sum(&self) -> Int {
+        let /*total*/total = self./*u_value*/value + self.count
+/*in_sum*/        /*u_total*/total
+    }
+
+    func /*twice*/twice(&self) -> Int { self./*u_sum*/sum() * 2 }
+}
+
+func /*first*/first(/*r*/r: &Reading) -> Int {
+    let /*n*/n = /*u_r*/r./*u_twice*/twice()
+/*in_first*/    if /*u_n*/n > 2 {
+        return /*u_n2*/n
+/*closer*/    }
+    shapes./*u_area*/area() + n
+}
+
+/*between*/func last(path: /*u_Path*/Path) -> Int {
+    /*u_first*/first(&Reading(value: 1, count: path.as_string().len()))
+}
+=== shapes.saw
+public func /*area*/area() -> Int { 1 }
+=== steps
+open main.saw
+errors main.saw
+# A name and a dot.
+edit main.saw:in_first "" "    n./*dot*/\n"
+definition main.saw:u_n -> main.saw:n
+definition main.saw:u_twice -> main.saw:twice
+definition main.saw:u_first -> main.saw:first
+definition main.saw:u_total -> main.saw:total
+definition main.saw:u_area -> shapes.saw:area
+hover main.saw:u_n2
+  | ```saw
+  | n: Int
+  | ```
+quiet
+errors main.saw
+# A binding without its value.
+edit main.saw:in_first "    n." "    let /*x*/x ="
+definition main.saw:u_n -> main.saw:n
+definition main.saw:x -> nothing
+# A call not closed, over a line that is.
+edit main.saw:in_first "    let x =" "    first(/*open*/"
+definition main.saw:u_n -> main.saw:n
+definition main.saw:u_area -> shapes.saw:area
+# A string not closed, after which the file has no tokens.
+edit main.saw:in_first "    first(" "    print(\"text"
+definition main.saw:u_n -> main.saw:n
+definition main.saw:u_Path -> "std/path.saw" "public struct Path"
+hover main.saw:u_twice
+  | ```saw
+  | func twice(&self) -> Int
+  | ```
+# A block opened and not closed.
+edit main.saw:in_first "    print(\"text" "    if n > 3 {"
+definition main.saw:u_n -> main.saw:n
+definition main.saw:u_n2 -> main.saw:n
+definition main.saw:u_first -> main.saw:first
+edit main.saw:in_first "    if n > 3 {\n" ""
+# A `}` taken away.
+edit main.saw:closer "    }\n" ""
+definition main.saw:u_n2 -> main.saw:n
+definition main.saw:u_area -> shapes.saw:area
+definition main.saw:u_first -> main.saw:first
+outline main.saw
+  | Struct Reading
+  |   Field value
+  |   Field count
+  | Module extension Reading
+  |   Method sum
+  |   Method twice
+  | Function first
+  | Function last
+edit main.saw:closer "" "    }\n"
+# A function begun above another.
+edit main.saw:between "" "func helper(name: \n\n"
+definition main.saw:u_first -> main.saw:first
+definition main.saw:u_n -> main.saw:n
+edit main.saw:between "func helper(name: \n\n" ""
+# One begun on the line of the next, which it pushes along: that one is still there.
+edit main.saw:between "" "func helper(n: Int) -> Int {\n    let x = n\n    "
+definition main.saw:u_first -> main.saw:first
+definition main.saw:u_Path -> "std/path.saw" "public struct Path"
+outline main.saw
+  | Struct Reading
+  |   Field value
+  |   Field count
+  | Module extension Reading
+  |   Method sum
+  |   Method twice
+  | Function first
+  | Function helper
+  | Function last
+edit main.saw:between "func helper(n: Int) -> Int {\n    let x = n\n    " ""
+# In a member: the others are what they were, and so is its own head.
+edit main.saw:in_sum "" "        let y = self.\n"
+definition main.saw:u_sum -> main.saw:sum
+definition main.saw:u_total -> main.saw:total
+definition main.saw:u_twice -> main.saw:twice
+hover main.saw:u_sum
+  | ```saw
+  | func sum(&self) -> Int
+  | ```
+  | 
+  | The first of two members.
+edit main.saw:in_sum "        let y = self.\n" ""
+outline main.saw
+  | Struct Reading
+  |   Field value
+  |   Field count
+  | Module extension Reading
+  |   Method sum
+  |   Method twice
+  | Function first
+  | Function last
+# An import on the way to a module's name.
+edit main.saw:import "Path}" "Path}\nimport std.fi"
+definition main.saw:u_Path -> "std/path.saw" "public struct Path"
+definition main.saw:u_area -> shapes.saw:area
+edit main.saw:import "Path}\nimport std.fi" "Path}\nimport std.file.{Fi"
+definition main.saw:u_Path -> "std/path.saw" "public struct Path"
+edit main.saw:import "Path}\nimport std.file.{Fi" "Path}"
+errors main.saw
+silent
+# Undone to the saved text, there is nothing to say.
+save main.saw
+errors main.saw

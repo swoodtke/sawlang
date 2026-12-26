@@ -1,0 +1,50 @@
+# Files that go away: one that is open, one that is not, each with an error, and a
+# directory a package does not hold.
+=== app/src/main.saw
+func main() { print(1) }
+=== app/src/shapes.saw
+func /*side*/side() -> Int { /*wrong*/missing }
+func area() -> Int { /*u_side*/side() }
+=== app/src/later.saw
+func later() -> Int { /*wrong*/absent }
+=== app/src/.kept/old.saw
+func old() -> Int { gone }
+=== app/Saw.toml
+=== app/describe.json
+{"version": 1, "packages": [{"name": "app", "root": "src"}]}
+=== alone/main.saw
+func main() { print(/*wrong*/nowhere) }
+=== steps
+open app/src/main.saw
+errors app/src/main.saw
+errors app/src/later.saw
+  | wrong name.undefined absent
+errors app/src/shapes.saw
+  | wrong name.undefined missing
+errors app/src/.kept/old.saw
+open app/src/shapes.saw
+# The one that is not open.
+remove app/src/later.saw
+save app/src/main.saw
+errors app/src/later.saw
+# The one that is: it has no errors and no answers until it is there again.
+remove app/src/shapes.saw
+save app/src/main.saw
+errors app/src/shapes.saw
+definition app/src/shapes.saw:u_side -> nothing
+errors app/src/main.saw
+write app/src/shapes.saw "func /*side*/side() -> Int { /*wrong*/missing }\nfunc area() -> Int { /*u_side*/side() }\n"
+definition app/src/shapes.saw:u_side -> app/src/shapes.saw:side
+save app/src/shapes.saw
+errors app/src/shapes.saw
+  | wrong name.undefined missing
+# A file of no package, whose view goes with it.
+open alone/main.saw
+errors alone/main.saw
+  | wrong name.undefined nowhere
+remove alone/main.saw
+definition app/src/shapes.saw:u_side -> app/src/shapes.saw:side
+errors alone/main.saw
+save app/src/main.saw
+errors alone/main.saw
+silent

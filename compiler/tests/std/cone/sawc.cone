@@ -1,6 +1,6 @@
 # The cone of compiler/driver/src/main.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 606 declarations in 29 modules
+# 610 declarations in 29 modules
 
 std.alloc: 9
   extern __saw_rt_alloc
@@ -487,7 +487,7 @@ std.spinlock: 8
   method SpinLock.release
   struct SpinLock
 
-std.string: 62
+std.string: 66
   extern __saw_rt_alloc
   extern __saw_rt_dealloc
   func bytes_copied
@@ -531,9 +531,11 @@ std.string: 62
   method String.is_empty
   method String.last_index_of
   method String.len
+  method String.lines
   method String.map_ascii_case
   method String.parse_signed
   method String.parse_unsigned
+  method String.repeat
   method String.replace
   method String.split
   method String.starts_with
@@ -546,9 +548,11 @@ std.string: 62
   method String.trim_end
   method String.trim_start
   method String.validate_utf8
+  method StringLines.next
   struct ByteRun
   struct OwnedScalars
   struct String
+  struct StringLines
   struct Utf8Error
 
 std.stringbuilder: 24

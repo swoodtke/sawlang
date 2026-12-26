@@ -1,6 +1,6 @@
-// A file as the editor shows it, against the text it was last checked with: the
-// language server answers from the checked program, whose positions are the
-// screen's only where the two agree.
+// A file as the editor shows it, against the text it was checked with: the language
+// server answers from the checked program, whose positions are the screen's only
+// where the two agree, which a half-written file's do in the lines that were kept.
 
 import lspwire.{lsp_byte, lsp_column}
 import std.json.{JsonValue}
@@ -35,7 +35,7 @@ func lsp_line_end(text: &String, starts: &Vector<Int>, line: Int) -> Int {
 }
 
 // The line of `starts` that holds byte `at`.
-func lsp_line_of(starts: &Vector<Int>, at: Int) -> Int {
+public func lsp_line_of(starts: &Vector<Int>, at: Int) -> Int {
     var low = 0
     var high = starts.len() - 1
     while low < high {
@@ -49,30 +49,22 @@ func lsp_line_of(starts: &Vector<Int>, at: Int) -> Int {
     low
 }
 
-// Whether line `i` of `a` and line `j` of `b` hold the same text.
-func lsp_same_line(a: &String, a_starts: &Vector<Int>, i: Int, b: &String, b_starts: &Vector<Int>, j: Int) -> Bool {
-    let from = a_starts[i]
-    let other = b_starts[j]
-    let count = lsp_line_end(&a, &a_starts, i) - from
-    if lsp_line_end(&b, &b_starts, j) - other != count {
-        return false
+// The byte of `text`, whose lines start at `starts`, at `line` and `character`, a
+// position of the client's, or the nearest one there is.
+public func lsp_offset(text: &String, starts: &Vector<Int>, line: Int, character: Int, utf8: Bool) -> Int {
+    if line < 0 {
+        return 0
     }
-    var k = 0
-    while k < count {
-        if a.byte_at(from + k) != b.byte_at(other + k) {
-            return false
-        }
-        k = k + 1
+    if line >= starts.len() {
+        return text.len()
     }
-    true
+    lsp_byte(&text, starts[line], lsp_line_end(&text, &starts, line), character, utf8)
 }
 
 // THE SCREEN: the text `shown` in the editor, or on disk for a file it does not
 // show, against `checked`, the text the program holds. `origin` gives, by line
-// shown, the line checked it is, still as it was then, or -1 for a line that was
-// edited or added since. A line keeps its origin while the edits around it move
-// it, so an answer lands on the line it is about, and a line without one has no
-// answer rather than a wrong one. Origins only grow from line to line.
+// shown, the line checked it is, or -1 for one that is not checked as it stands: no
+// answer comes from it or leads to it. Origins only grow from line to line.
 public struct LspScreen: NoCopy {
     shown: String
     starts: Vector<Int>
@@ -81,127 +73,44 @@ public struct LspScreen: NoCopy {
     origin: Vector<Int>
 }
 
-public func lsp_screen(shown: String) -> LspScreen {
-    var screen = LspScreen(shown: shown, starts: lsp_line_starts(&shown), checked: "", checked_starts: Vector<Int>(),
-                           origin: Vector<Int>())
-    screen.forget()
-    move screen
+// The screen of `shown` when `checked` is the same text, and of nothing that is
+// checked when it is another: an answer is not guessed at.
+public func lsp_screen(shown: String, checked: String) -> LspScreen {
+    let starts = lsp_line_starts(&shown)
+    let same = shown.equals(checked)
+    var origin = Vector<Int>()
+    for i in 0..starts.len() {
+        try! origin.push(if same { i } else { -1 })
+    }
+    let checked_starts = if same { starts.copy() } else { lsp_line_starts(&checked) }
+    LspScreen(shown: shown, starts: move starts, checked: checked, checked_starts: move checked_starts,
+              origin: move origin)
 }
 
 extension LspScreen {
-    func forget(&var self) {
-        self.origin = Vector<Int>()
-        for _ in 0..self.starts.len() {
-            try! self.origin.push(-1)
+    // This screen against `text`, which was made of the text it stands against:
+    // `lines` gives, for each line of `text`, the line of that one it is, or -1.
+    public func over(&self, text: String, lines: &Vector<Int>) -> LspScreen {
+        var made = Vector<Int>()
+        for _ in 0..self.checked_starts.len() {
+            try! made.push(-1)
         }
-    }
-
-    // Stands the screen against `text`, the one the program about to answer
-    // holds. Lines keep the origins the edits left them; where there are none,
-    // because the text is another or a line was edited back to what it was, the
-    // lines that agree next to a line that has one are the same lines.
-    // ENTRY POINTS:
-    //     change
-    //     question
-    //     location
-    //     symbols
-    //     publish_file
-    public func stand(&var self, text: String) {
-        if not self.checked.equals(text) || self.checked_starts.len() == 0 {
-            self.checked = text
-            self.checked_starts = lsp_line_starts(&text)
-            self.forget()
+        for k in 0..lines.len() {
+            if lines[k] >= 0 && lines[k] < made.len() {
+                made[lines[k]] = k
+            }
         }
-        let count = self.starts.len()
-        var at = 0
-        // The line checked that the next one without an origin may be.
-        var next = 0
-        while at < count {
-            if self.origin[at] >= 0 {
-                next = self.origin[at] + 1
-                at = at + 1
-                continue
-            }
-            var end = at
-            while end < count && self.origin[end] < 0 {
-                end = end + 1
-            }
-            let limit = if end < count { self.origin[end] } else { self.checked_starts.len() }
-            var top = at
-            while top < end && next < limit && self.agrees(top, next) {
-                self.origin[top] = next
-                top = top + 1
-                next = next + 1
-            }
-            var bottom = end
-            var last = limit
-            while bottom > top && last > next && self.agrees(bottom - 1, last - 1) {
-                bottom = bottom - 1
-                last = last - 1
-                self.origin[bottom] = last
-            }
-            at = end
-        }
-    }
-
-    func agrees(&self, line: Int, checked: Int) -> Bool {
-        lsp_same_line(&self.shown, &self.starts, line, &self.checked, &self.checked_starts, checked)
-    }
-
-    // THE EDIT: the bytes `start ..< end` shown become `text`. The lines before
-    // and after stay the lines they were; the first and the last one the edit
-    // touches do when their text comes out the same.
-    // ENTRY POINTS:
-    //     change
-    public func edit(&var self, start: Int, end: Int, text: String) {
-        let first = lsp_line_of(&self.starts, start)
-        let last = lsp_line_of(&self.starts, end)
-        var out = StringBuilder()
-        try! out.append(self.shown.substring(0, start))
-        try! out.append(text)
-        try! out.append(self.shown.substring(end, self.shown.len()))
-        let before = self.shown
-        let before_starts = self.starts.copy()
-        let after = out.build()
-        self.shown = after
-        self.starts = lsp_line_starts(&after)
-        let old = self.origin.copy()
-        let moved = self.starts.len() - before_starts.len()
         var origin = Vector<Int>()
-        // The origin given last, of the lines that have one.
-        var newest = -1
-        for i in 0..self.starts.len() {
-            var from = -1
-            if i < first {
-                from = old[i]
-            } else if i > last + moved {
-                from = old[i - moved]
-            } else if i == first && lsp_same_line(&after, &self.starts, i, &before, &before_starts, first) {
-                from = old[first]
-            } else if i == last + moved && lsp_same_line(&after, &self.starts, i, &before, &before_starts, last) {
-                from = old[last]
-            }
-            // One line shown is one line checked: when the edit joins two that
-            // both look like it, the first has it.
-            if from <= newest {
-                from = -1
-            }
-            newest = if from >= 0 { from } else { newest }
-            try! origin.push(from)
+        for i in 0..self.origin.len() {
+            try! origin.push(if self.origin[i] >= 0 { made[self.origin[i]] } else { -1 })
         }
-        self.origin = move origin
+        LspScreen(shown: self.shown, starts: self.starts.copy(), checked: text, checked_starts: lsp_line_starts(&text),
+                  origin: move origin)
     }
 
-    // The byte shown at `line` and `character`, a position of the client's, or
-    // the nearest one there is.
+    // The byte shown at `line` and `character` (`lsp_offset`).
     public func offset(&self, line: Int, character: Int, utf8: Bool) -> Int {
-        if line < 0 {
-            return 0
-        }
-        if line >= self.starts.len() {
-            return self.shown.len()
-        }
-        lsp_byte(&self.shown, self.starts[line], lsp_line_end(&self.shown, &self.starts, line), character, utf8)
+        lsp_offset(&self.shown, &self.starts, line, character, utf8)
     }
 
     // The byte of the text checked that the byte `at` shown is, or -1 on a line

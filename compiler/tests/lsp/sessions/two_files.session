@@ -1,0 +1,71 @@
+# Two files of one package, both edited and neither saved; edits undone to the saved
+# text; a file removed and one renamed while it is open; and a save that another
+# program's save beat.
+=== app/src/main.saw
+import /*import*/shapes
+
+func main() {
+/*gap*/    print(/*u_area_word*/shapes./*u_area*/area())
+}
+=== app/src/shapes.saw
+/*top*/public func /*area*/area() -> Int { /*one*/1 }
+=== app/Saw.toml
+=== app/describe.json
+{"version": 1, "packages": [{"name": "app", "root": "src"}]}
+=== steps
+open app/src/main.saw
+open app/src/shapes.saw
+# A function that only the editor has, used by a line that only the editor has.
+edit app/src/shapes.saw:top "" "public func /*side*/side() -> String { \"s\" }\n"
+edit app/src/main.saw:gap "" "    let /*s*/s = /*u_side_word*/shapes./*u_side*/side()\n    print(/*u_s*/s)\n"
+definition app/src/main.saw:u_side -> app/src/shapes.saw:side
+hover app/src/main.saw:u_s
+  | ```saw
+  | s: String
+  | ```
+errors app/src/main.saw
+# The other half written: this one still has its answers, and no error of the
+# other's comes up here.
+edit app/src/shapes.saw:one "1" "1 +/*plus*/"
+definition app/src/main.saw:u_area -> app/src/shapes.saw:area
+definition app/src/main.saw:u_side -> app/src/shapes.saw:side
+save app/src/main.saw
+errors app/src/main.saw
+edit app/src/shapes.saw:one "1 +" "1"
+save app/src/shapes.saw
+errors app/src/shapes.saw
+errors app/src/main.saw
+# Both undone by hand to what is saved, after an edit that was asked about.
+edit app/src/shapes.saw:area "area" "/*space*/space"
+definition app/src/main.saw:u_area -> nothing
+edit app/src/shapes.saw:space "space" "/*back*/area"
+definition app/src/main.saw:u_area -> app/src/shapes.saw:back
+errors app/src/main.saw
+# Another program saves over a save: the editor still shows its own text, and that
+# is what counts until it is closed.
+edit app/src/shapes.saw:back "area" "/*mine*/area"
+beaten app/src/shapes.saw:mine "area" "space"
+errors app/src/main.saw
+definition app/src/main.saw:u_area -> app/src/shapes.saw:mine
+close app/src/shapes.saw
+errors app/src/main.saw
+  | u_area import.unknown-symbol area
+definition app/src/main.saw:u_area -> nothing
+disk app/src/shapes.saw:top "" "public func /*new*/area() -> Int { 3 }\n"
+definition app/src/main.saw:u_area -> app/src/shapes.saw:new
+errors app/src/main.saw
+# Removed while it is open: the file is gone for the program that imports it.
+open app/src/shapes.saw
+remove app/src/shapes.saw
+definition app/src/main.saw:u_area -> nothing
+definition app/src/shapes.saw:new -> nothing
+save app/src/main.saw
+errors app/src/main.saw
+  | import import.unknown-module shapes
+  | u_side_word name.undefined shapes
+  | u_area_word name.undefined shapes
+# Renamed: written again under another name, which main.saw imports before a save.
+write app/src/forms.saw "public func /*formed*/area() -> Int { 4 }\n"
+edit app/src/main.saw:import "shapes" "/*import2*/forms"
+edit app/src/main.saw:u_area "area" "/*u_area2*/area"
+definition app/src/main.saw:import2 -> app/src/forms.saw start

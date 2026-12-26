@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A long random session with the language server, held to a fresh compiler.
 
-    python compiler/tests/lsp/soak.py [--steps N] [--seed S] [--files blade|compiler|all]
+    python compiler/tests/lsp/soak.py [--steps N] [--seed S] [--files blade|compiler|all] [--typing]
 
 Run by hand after a change to the server or to what a check keeps; no gate runs
 it. It copies Blade, its libraries, some of the compiler's packages and std under
@@ -9,11 +9,18 @@ it. It copies Blade, its libraries, some of the compiler's packages and std unde
 and mends them, their project's description and std at random, for N steps.
 
 After each save the errors the server gives of the file are those that `sawc
-drops --check` finds in it in a process of its own, and each jump lands on the
-name that was asked about as the client shows it. While another file does not
-parse, the server checks with that file's last text that did, which a fresh
-compiler does not know, so those saves are not compared. The summary has the
-server's peak memory.
+drops --check` finds in it in a process of its own, the parser's alone for a file
+that does not parse, and each jump lands on the name that was asked about as the
+client shows it. The fresh `sawc` reads a mirror, whose files hold what the
+editor shows of the open ones, saved or not. While another file does not parse,
+the server checks with what it made of that one, which a fresh compiler does not
+know, so those saves are not compared. The summary has the server's peak memory.
+
+With `--typing` a step is one character typed or taken back, in one of the files
+and saved now and then, with questions in between. Where the text on the screen
+parses, each answer is the one a fresh server gives whose files hold that text;
+where it does not, a name on a line that was there before the typing began has the
+answer it had then, on the line that is now, or none.
 """
 import argparse
 import collections
@@ -43,6 +50,7 @@ FILES = {"blade": ("blade/src/builder.saw", "blade/src/manifest.saw", "blade/src
                    "libs/toml/src/lib.saw", "libs/semver/src/lib.saw"),
          "compiler": ("compiler/parse/src/parser.saw", "compiler/parse/src/tree.saw", "compiler/resolve/src/loader.saw",
                       "compiler/resolve/src/scan.saw", "compiler/lex/src/lib.saw")}
+MIRROR = WORK + "-mirror"
 WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 RECORD = re.compile(r"^ERROR\t(\S+)\t(.*):(\d+):(\d+)\t(.*)$")
 KEYWORDS = set("func let var if else while for in return match case struct enum extension import public static move "
@@ -86,6 +94,28 @@ class Soak:
         self.client = Client(wrapper, WORK)
         self.shown, self.disk, self.version = {}, dict(self.whole), collections.Counter()
         self.broken = set()
+        shutil.rmtree(MIRROR, ignore_errors=True)
+        shutil.copytree(WORK, MIRROR, ignore=shutil.ignore_patterns("time.txt", "sawc"))
+        self.mirrored, self.parses = dict(self.whole), {}
+
+    def mirror(self):
+        """Has the mirror hold what the editor shows; whether every file of it
+        parses."""
+        for one in self.whole:
+            now = self.shown.get(one, self.disk[one])
+            if self.mirrored[one] != now:
+                with open(os.path.join(MIRROR, one), "w", encoding="utf-8") as fh:
+                    fh.write(now)
+                self.mirrored[one] = now
+        return all([self.parsed(one) for one in self.whole])
+
+    def parsed(self, rel):
+        """Whether the mirror's `rel` parses."""
+        text = self.mirrored[rel]
+        if self.parses.get(rel, (None, False))[0] != text:
+            r = subprocess.run([build.SAWC, "parse", "--check", os.path.join(MIRROR, rel)], capture_output=True)
+            self.parses[rel] = (text, r.returncode == 0)
+        return self.parses[rel][1]
 
     def path(self, rel):
         return os.path.join(WORK, rel)
@@ -199,20 +229,22 @@ class Soak:
     def fresh(self, rel, packages):
         args = [build.SAWC, "drops", "--check"]
         for name, root in packages.items():
-            args += ["--module-path", "%s=%s" % (name, self.path(root))]
-        r = subprocess.run(args + ["--std-root", self.path("std"), self.path(rel)], capture_output=True, text=True)
+            args += ["--module-path", "%s=%s" % (name, os.path.join(MIRROR, root))]
+        r = subprocess.run(args + ["--std-root", os.path.join(MIRROR, "std"), os.path.join(MIRROR, rel)],
+                           capture_output=True, text=True)
         if r.returncode not in (0, 1):
             raise Wrong("sawc drops exits %d: %s" % (r.returncode, (r.stdout + r.stderr)[-1000:]))
         out = []
         for line in r.stdout.splitlines():
             m = RECORD.match(line)
-            if m and m.group(2) == self.path(rel):
+            if m and m.group(2) == os.path.join(MIRROR, rel):
                 out.append((int(m.group(3)), int(m.group(4)), m.group(1), m.group(5)))
         return out
 
     def compare(self, rel):
+        whole = self.mirror()
         want = self.fresh(rel, PACKAGES)
-        broken = any(rule == "resolve.parse-refused" for _, _, rule, _ in want)
+        broken = not self.parsed(rel)
         (self.broken.add if broken else self.broken.discard)(rel)
         text = Text("")
         text.text = self.shown[rel]
@@ -221,16 +253,18 @@ class Soak:
             before = text.text[:text.offset(e["range"]["start"], "utf-8")]
             have.append((before.count("\n") + 1, len(before) - before.rfind("\n"), e["code"], e["message"]))
         if broken:
-            # A build words a parse refusal its own way, and lists at most 20.
-            want, have = [w[:2] for w in want], [h[:2] for h in have][:20]
-        elif self.broken:
+            # A build words a parse refusal its own way, lists at most 20, and has
+            # no word of the rest of the file, whose errors the server puts behind.
+            want, have = [w[:2] for w in want], [h[:2] for h in have][:len(want)]
+        elif not whole:
             self.counts["not compared"] += 1
             return
         else:
             # A module has its package's name in the server and none as an entry.
             plain = re.compile(r"\b(?:[a-z]\w*\.)+(?=[A-Za-z_])")
-            want = [(a, b, c, plain.sub("", d.replace(WORK + "/", ""))) for a, b, c, d in want]
-            have = [(a, b, c, plain.sub("", d.replace("\n", " "))) for a, b, c, d in have]
+            want = [(a, b, c, plain.sub("", d.replace(MIRROR + "/", ""))) for a, b, c, d in want]
+            have = [(a, b, c, plain.sub("", d.replace("\n", " ").replace(WORK + "/", "")))
+                    for a, b, c, d in have]
         if sorted(want) != sorted(have):
             raise Wrong("%s: a fresh sawc finds\n  %s\nand the server\n  %s" % (
                 rel, "\n  ".join(map(str, want)), "\n  ".join(map(str, have))))
@@ -320,15 +354,191 @@ class Soak:
             return -1
 
 
+# What is typed: statements into a body, and declarations between two.
+STATEMENTS = ("let {n} = {word}", "let {n} = {word}.len()", "print(\"{{{word}}}\")", "if {word} == None {{\n    return\n}}",
+              "for k in 0..3 {{\n    print(k)\n}}", "var {n} = [1, 2, 3]\n{n}[0] = {n}[1] + 2", "let {n} = \"a (string\"",
+              "let {n} = {{ x: Int in x + 1 }}\nprint({n}(2))", "match {word} {{\n    case _ -> {{}}\n}}")
+DECLARATIONS = ("func {n}(a: Int, b: String) -> Int {{\n    let c = a + 1\n    if c > b.len() {{\n        return c\n    }}\n    a\n}}\n",
+                "struct {n} {{\n    one: Int,\n    two: String\n}}\n", "import std.file.{{File as {n}}}\n",
+                "enum {n} {{ case One, case Two(n: Int) }}\n", "extension String {{\n    func {n}(&self) -> Int {{ self.len() }}\n}}\n",
+                "static {n}: Int = 1 << 4\n", "/// Said of it.\nfunc {n}() {{}}\n")
+
+
+class Typing(Soak):
+    """`text` is what is being typed at `at` in `rel`, `typed` of it already."""
+
+    def __init__(self, seed, files):
+        Soak.__init__(self, seed, files)
+        # What a fresh server said of each file before the typing began.
+        self.before = {}
+        self.rel, self.text, self.at, self.typed = None, "", 0, 0
+        # Each change made, and how many there were where each text began.
+        self.undo, self.marks, self.made = [], [], 0
+        for rel in files[:3]:
+            self.open(rel)
+
+    def begin(self):
+        """A new thing to type: a statement, a declaration, or a line of the file
+        again."""
+        self.rel = self.random.choice(sorted(self.shown))
+        self.before = {}
+        text = self.shown[self.rel]
+        lines = text.split("\n")
+        starts = [0]
+        for line in lines:
+            starts.append(starts[-1] + len(line) + 1)
+        kind = self.random.choice(("statement", "statement", "declaration", "again"))
+        if kind != "again" and self.mirror():
+            self.before = {self.rel: self.answers(self.rel)}
+        body = [i for i, l in enumerate(lines) if re.match(r"^ {4,12}(let|var|return|try!|if|for|while) .*[^,(\[]$", l)
+                and re.search(r"([;{})\w\"]|^)$", lines[i - 1])]
+        self.made += 1
+        self.marks.append(len(self.undo))
+        words = [name for _, name in names_of("\n".join(lines[max(0, len(lines) // 3):][:200]))] or ["x"]
+        fill = {"n": "typed%d" % self.made, "word": self.random.choice(words)}
+        if kind == "declaration":
+            tops = [i for i, l in enumerate(lines) if re.match(r"^(public )?(func|struct|extension) ", l)
+                    and not lines[i - 1].strip()]
+            self.at = starts[self.random.choice(tops)]
+            self.text = self.random.choice(DECLARATIONS).format(**fill) + "\n"
+        else:
+            i = self.random.choice(body)
+            margin = lines[i][:len(lines[i]) - len(lines[i].lstrip())]
+            self.at = starts[i]
+            if kind == "again":
+                self.text = lines[i] + "\n"
+                self.replace(self.rel, starts[i], starts[i + 1], "")
+                self.undo.append((self.rel, starts[i], "", self.text))
+            else:
+                said = self.random.choice(STATEMENTS).format(**fill)
+                self.text = "".join(margin + one + "\n" for one in said.split("\n"))
+        self.typed = 0
+        self.counts["typed: " + kind] += 1
+
+    def step(self):
+        dice = self.random.random()
+        if self.rel is None or self.typed == len(self.text):
+            if self.rel is not None:
+                self.question(self.rel)
+            if self.rel is not None and dice < 0.4:
+                for one in sorted(self.shown):
+                    if self.shown[one] != self.disk[one]:
+                        self.save(one)
+            if self.marks and dice < 0.6:
+                self.take_back(len(self.undo) - self.random.choice(self.marks))
+            self.begin()
+            return
+        if self.typed > 0 and dice < 0.08:
+            # A slip of the hand, taken back.
+            self.take_back(self.random.randrange(1, min(self.typed, 6) + 1))
+            return
+        self.type(self.text[self.typed])
+        if dice > 0.88:
+            self.question(self.random.choice(sorted(self.shown)) if dice > 0.97 else self.rel)
+
+    def type(self, new):
+        at = self.at + self.typed
+        self.replace(self.rel, at, at, new)
+        self.undo.append((self.rel, at, new, ""))
+        self.typed += 1
+        self.counts["characters typed"] += 1
+
+    def take_back(self, count):
+        """The last `count` changes undone, one after another, as `u` does."""
+        for _ in range(min(count, len(self.undo))):
+            rel, at, new, old = self.undo.pop()
+            self.replace(rel, at, at + len(new), old)
+            self.counts["characters undone"] += 1
+            if rel == self.rel and new:
+                self.typed = max(0, self.typed - 1)
+        self.marks = [mark for mark in self.marks if mark < len(self.undo) or mark == 0]
+
+    def question(self, rel):
+        """Three names of `rel` asked about, some near what is being typed."""
+        text = self.shown[rel]
+        names = names_of(text)
+        near = [one for one in names if rel == self.rel and abs(one[0] - self.at) < 400] or names
+        asked = [self.random.choice(near), self.random.choice(near), self.random.choice(names)]
+        side = Text("")
+        side.text = text
+        given = []
+        for start, name in asked:
+            place = {"textDocument": {"uri": uri_of(self.path(rel))}, "position": side.position(start, "utf-8")}
+            found = self.client.request("textDocument/definition", place)["result"]
+            hover = self.client.request("textDocument/hover", place)["result"]
+            given.append((found and (path_of(found["uri"]).replace(WORK + "/", ""), found["range"]["start"]["line"],
+                                     found["range"]["start"]["character"]),
+                          hover["contents"]["value"].replace("\n", " ") if hover else ""))
+        whole = self.mirror()
+        wanted = self.answers(rel)
+        for (start, name), (found, hover) in zip(asked, given):
+            want = wanted.get(len(text[:start].encode("utf-8")), (None, ""))
+            what = "whole" if whole else "half written"
+            self.counts["asked, %s: %s" % (what, "an answer" if found else "none")] += 1
+            if not whole:
+                # A fresh server has no earlier version of what is broken, so only
+                # where both answer do they have to agree.
+                want = (want[0] if found and want[0] else found, want[1] if hover and want[1] else hover)
+                self.account(rel, start, name, found, hover)
+            if (found, hover) != want:
+                raise Wrong("`%s` at byte %d of %s, %s: the server says %s, %r and a fresh one %s, %r"
+                            % (name, start, rel, what, found, hover, want[0], want[1]))
+
+    def account(self, rel, start, name, found, hover):
+        """An answer while `text` is half typed, against the one before."""
+        if rel not in self.before or self.at <= start < self.at + self.typed:
+            return
+        bytes_in = len(self.text[:self.typed].encode("utf-8"))
+        lines_in = self.text[:self.typed].count("\n")
+        shown = self.shown[rel]
+        at, here = len(shown[:start].encode("utf-8")), len(shown[:self.at].encode("utf-8"))
+        line = shown[:self.at].count("\n")
+        # What is typed starts a line and is pushed along by the rest of the one it is on.
+        if shown[:start].count("\n") == line + lines_in and start >= self.at:
+            return
+        was = self.before[rel].get(at - bytes_in if at >= here else at, (None, ""))
+        place = was[0]
+        if place and place[0] == rel and place[1] >= line:
+            tail = self.text[:self.typed].split("\n")[-1]
+            pushed = len(tail.encode("utf-8")) if place[1] == line else 0
+            place = (place[0], place[1] + lines_in, place[2] + pushed)
+        self.counts["held to the answer before"] += 1
+        if (found and found != place) or (hover and hover != was[1]):
+            raise Wrong("`%s` at byte %d of %s, while %r is typed at line %d: the server says %s, %r and said %s, %r before"
+                        % (name, start, rel, self.text[:self.typed], line + 1, found, hover, place, was[1]))
+
+    def answers(self, rel):
+        """What a fresh server says of every name of the mirror's `rel`."""
+        r = subprocess.run([build.SAWC, "lsp", "--answers", os.path.join(MIRROR, rel)], capture_output=True, text=True,
+                           cwd=MIRROR)
+        if r.returncode != 0:
+            raise Wrong("a fresh server exits %d: %s" % (r.returncode, r.stderr[-1000:]))
+        out = {}
+        for line in r.stdout.splitlines():
+            row = line.split("\t")
+            if row[0] == "ANSWER":
+                place = (path_of(row[2]).replace(MIRROR + "/", ""), int(row[3]), int(row[4])) if row[2] else None
+                out[int(row[1])] = (place, row[5])
+        return out
+
+    def finish(self):
+        while self.undo:
+            self.take_back(len(self.undo))
+        return Soak.finish(self)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--steps", type=int, default=1000)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--trace", action="store_true", help="print each message sent")
+    ap.add_argument("--typing", action="store_true", help="type into the files, a character a step")
     ap.add_argument("--files", choices=("blade", "compiler", "all"), default="all")
     args = ap.parse_args()
     files = [f for group, names in FILES.items() if args.files in (group, "all") for f in names]
-    soak = Soak(args.seed, files)
+    if args.typing:
+        files = [f for f in files if f.startswith("blade/src/b")] + [f for f in files if "/tree" in f or "/scan" in f]
+    soak = (Typing if args.typing else Soak)(args.seed, files)
     if args.trace:
         send = soak.client.send
         soak.client.send = lambda message: (print(json.dumps(message)[:300]), send(message))

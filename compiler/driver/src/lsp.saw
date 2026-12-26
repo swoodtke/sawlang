@@ -1,19 +1,20 @@
 // `sawc lsp`: the language server. It speaks the Language Server Protocol over
 // standard input and output, one message at a time on one thread, and answers
 // from programs it keeps checked: where a name is defined, what it is, a file's
-// outline, and its errors when it is opened and saved (README.md, "The language
-// server").
+// outline, and its errors when it is opened and saved. What the editor shows is
+// what is checked, saved or not (README.md, "The language server").
 
 import front.{driver_binary_digest}
 import host.{driver_note_abort, driver_note_work, driver_take_output, driver_write_error}
 import lspanswer.{lsp_hover, lsp_outline}
-import lsptarget.{LspTarget, lsp_coverage, lsp_leaf, lsp_target}
-import lsptext.{LspScreen, lsp_screen}
-import lspview.{LspError, LspSetup, LspView, lsp_expected_size, lsp_setup, lsp_view}
+import lsptarget.{LspTarget, lsp_coverage, lsp_label_of, lsp_leaf, lsp_target}
+import lsptext.{LspScreen, lsp_line_starts, lsp_offset, lsp_screen}
+import lspview.{LspError, LspSetup, LspShown, LspView, lsp_expected_size, lsp_setup, lsp_std_given,
+               lsp_view}
 import lspwire.{LspOutput, lsp_input, lsp_int, lsp_json, lsp_lists, lsp_member, lsp_path, lsp_text, lsp_uri}
 import project.{DriverChecking, DriverProjects, driver_checking_alone, driver_project_checking, driver_projects,
                 driver_projects_refresh}
-import sawresolve.loader.{res_dir_of}
+import sawresolve.loader.{res_dir_of, res_read_file}
 // For the extension writing `node_module`.
 import sawtypecheck.checks.{tc_check_inits}
 import std.file.{File}
@@ -42,7 +43,8 @@ static LSP_VIEWS: Int = 2
 static LSP_NODES: Int = 1_000_000
 
 // A file open in the editor: the name the client gives it, its path as that
-// spells it, its real path, "" while it is not on disk, and what it shows.
+// spells it, its real path, "" while it is not on disk (`look_at_disk`), and what
+// it shows.
 // `checking` is what its project said when it was last asked, which is at the
 // first question after any file is opened or saved.
 struct LspBuffer: NoCopy {
@@ -50,7 +52,7 @@ struct LspBuffer: NoCopy {
     path: String
     real: String
     version: Int
-    screen: LspScreen
+    shown: String
     checking: DriverChecking?
 }
 
@@ -77,6 +79,8 @@ struct LspServer: NoCopy {
     views: Vector<LspView>
     buffers: Vector<LspBuffer>
     told: Vector<LspTold>
+    // The faults of the compiler's own that were written to standard error.
+    faults: Vector<String>
     // The files the editor has been given errors of and not taken back.
     shown: Vector<String>
     clock: Int
@@ -87,12 +91,12 @@ struct LspServer: NoCopy {
 // checks a file it is asked about (`lsp_coverage`). Returns the exit status, 1
 // when a file has no view.
 public(package) func driver_lsp_coverage(files: &Vector<String>, cached: Bool) -> Int {
-    var server = lsp_server(LspOutput(to: 1, gone: false), "", "", cached)
+    var server = lsp_server(LspOutput(to: 1, gone: true), "", "", cached)
     for k in 0..files.len() {
         let path = files[k]
         let real = lsp_real(path)
-        try! server.buffers.push(LspBuffer(uri: path, path: path, real: real, version: 0, screen: lsp_screen(""),
-                                           checking: None))
+        try! server.buffers.push(LspBuffer(uri: path, path: path, real: real, version: 0,
+                                           shown: res_read_file(path) ?? "", checking: None))
         let v = server.view_answering(k)
         let m = if v >= 0 { server.views[v].module(real) } else { -1 }
         if m < 0 {
@@ -106,10 +110,111 @@ public(package) func driver_lsp_coverage(files: &Vector<String>, cached: Bool) -
     0
 }
 
+// `sawc lsp --answers FILE TEXT...`, for the language server's lane: what the
+// server answers of each name of the open file FILE, first as it is on disk and
+// then while it shows each TEXT, a file's, in its place, unsaved. A `SHOWN` line
+// names the text and says whether it parses, `whole` or `mended`. An `ANSWER` line
+// gives the byte a name starts at in it, its definition, a file and the line and
+// column there, "" for what no file declares, and its hover on one line; a name
+// without an answer has none. An `ERROR` line of a text that does not parse is an
+// error the whole check shows beside the parser's. Returns the exit status.
+public(package) func driver_lsp_answers(files: &Vector<String>, cached: Bool) -> Int {
+    if files.len() == 0 {
+        driver_write_error("sawc lsp: --answers needs a file")
+        return 1
+    }
+    var server = lsp_server(LspOutput(to: 1, gone: true), "", "", cached)
+    server.utf8 = true
+    let path = files[0]
+    let real = lsp_real(path)
+    try! server.buffers.push(LspBuffer(uri: lsp_uri(real), path: path, real: real, version: 0, shown: "",
+                                       checking: None))
+    for k in 0..files.len() {
+        guard let text = res_read_file(files[k]) else {
+            driver_write_error("sawc lsp: cannot read {files[k]}")
+            return 1
+        }
+        server.buffers[0].shown = text
+        let v = server.view_answering(0)
+        let m = if v >= 0 { server.views[v].module(real) } else { -1 }
+        let source = if v >= 0 { server.views[v].source(real) } else { -1 }
+        let whole = source < 0 || server.views[v].sources[source].errors.len() == 0
+        print("SHOWN\t{files[k]}\t{if whole { "whole" } else { "mended" }}")
+        if m < 0 {
+            continue
+        }
+        let screen = server.screen_on(v, m, real)
+        var out = StringBuilder()
+        // Where each target is, which many names share.
+        var places: Map<String, String> = {:}
+        var at = 0
+        while at < text.len() {
+            let end = lsp_name_end(&text, at)
+            if end == at {
+                at = at + 1
+                continue
+            }
+            let checked = screen.checked_at(at)
+            let leaf = (if checked >= 0 {
+                lsp_leaf(&server.views[v].session.cut.drops.bc.mir.tc, m, checked)
+            } else {
+                -1
+            })
+            let target = server.target_at(v, m, leaf, checked)
+            if target.found() {
+                let key = "{target.decl} {target.node} {target.module} {target.file}"
+                if places.get(key) == None {
+                    let place = server.location(v, &target)
+                    places[key] = (if place.is_null() {
+                        if server.is_mended(v, &target) { "" } else { "\t-1\t-1" }
+                    } else {
+                        let line = lsp_int(&place, "range.start.line") ?? -1
+                        let character = lsp_int(&place, "range.start.character") ?? -1
+                        "{lsp_text(&place, "uri")}\t{line}\t{character}"
+                    })
+                }
+                let place = places.get(key) ?? ""
+                if not place.is_empty() {
+                    let hover = lsp_hover(&server.views[v].session.cut.drops.bc.mir.tc, &target, m, leaf)
+                    try! out.append("ANSWER\t{at}\t{place}\t{hover.replace("\n", " ")}\n")
+                }
+            }
+            at = end
+        }
+        if source >= 0 && not whole {
+            if let status = server.finish(v) {
+                return status
+            }
+            // A broken file's own errors are first.
+            let own = server.views[v].sources[source].errors.len()
+            for e in own..server.views[v].errors.len() {
+                let error = server.views[v].errors[e]
+                try! out.append("ERROR\t{error.real}\t{error.id}\t{error.message.replace("\n", " ")}\n")
+            }
+        }
+        print(out.build(), terminator: "")
+    }
+    0
+}
+
+// The end of the name that starts at byte `at` of `text`, or `at` when none does.
+func lsp_name_end(text: &String, at: Int) -> Int {
+    var end = at
+    while end < text.len() {
+        let b = text.byte_at(end) as Int
+        let letter = (b >= 97 && b <= 122) || (b >= 65 && b <= 90) || b == 95
+        if not letter && not (end > at && b >= 48 && b <= 57) {
+            break
+        }
+        end = end + 1
+    }
+    end
+}
+
 func lsp_server(output: LspOutput, release: String, compiler: String, cached: Bool) -> LspServer {
     LspServer(output: output, release: release, compiler: compiler, cached: cached, started: false, stopping: false,
               utf8: false, nested: false, projects: driver_projects(refreshed: true), views: Vector<LspView>(),
-              buffers: Vector<LspBuffer>(), told: Vector<LspTold>(), shown: Vector<String>(),
+              buffers: Vector<LspBuffer>(), told: Vector<LspTold>(), faults: Vector<String>(), shown: Vector<String>(),
               clock: 0)
 }
 
@@ -227,6 +332,7 @@ extension LspServer {
             self.output.refuse(id, LSP_INVALID_PARAMS, "`{uri}` is not open")
             return None
         }
+        self.look_at_disk()
         let v = self.view_answering(b)
         var answer = JsonValue.Null
         if v >= 0 {
@@ -262,7 +368,7 @@ extension LspServer {
         } else if method.equals("textDocument/didSave") {
             return self.saved(b)
         } else if method.equals("textDocument/didClose") {
-            self.buffers.remove(at: b)
+            return self.closed(b)
         }
         None
     }
@@ -314,16 +420,23 @@ extension LspServer {
         let path = lsp_path(uri) ?? ""
         try! self.buffers.push(LspBuffer(uri: uri, path: path, real: lsp_real(path),
                                          version: lsp_int(&params, "textDocument.version") ?? 0,
-                                         screen: lsp_screen(lsp_text(&params, "textDocument.text")), checking: None))
+                                         shown: lsp_text(&params, "textDocument.text"), checking: None))
         let b = self.buffers.len() - 1
         self.look_again()
         let v = self.view_answering(b, anew: true)
-        if v >= 0 && self.views[v].layer == None {
-            // The errors were sent when the view was checked, under the name this
-            // file had while it was not open.
+        var status: Int? = None
+        if v >= 0 && not self.views[v].sent {
+            // Something in it is not saved, and only the opened file is news.
+            status = self.finish(v)
             self.publish_file(v, self.buffers[b].real)
+        } else if v >= 0 {
+            if self.views[v].layer == None {
+                // The errors were sent when the view was checked, under the name
+                // this file had while it was not open.
+                self.publish_file(v, self.buffers[b].real)
+            }
+            status = self.settle(v)
         }
-        let status = self.settle(v)
         self.make_room()
         status
     }
@@ -339,33 +452,74 @@ extension LspServer {
                 for k in 0..items.len() {
                     let text = lsp_text(&items[k], "text")
                     if lsp_member(&items[k], "range").is_null() {
-                        let checked = buffer.screen.checked
-                        buffer.screen = lsp_screen(text)
-                        buffer.screen.stand(checked)
+                        buffer.shown = text
                         continue
                     }
-                    let start = buffer.screen.offset(lsp_int(&items[k], "range.start.line") ?? 0,
-                                                     lsp_int(&items[k], "range.start.character") ?? 0, utf8)
-                    let end = buffer.screen.offset(lsp_int(&items[k], "range.end.line") ?? 0,
-                                                   lsp_int(&items[k], "range.end.character") ?? 0, utf8)
-                    buffer.screen.edit(start, if end < start { start } else { end }, text)
+                    let was = buffer.shown
+                    let starts = lsp_line_starts(&was)
+                    let start = lsp_offset(&was, &starts, lsp_int(&items[k], "range.start.line") ?? 0,
+                                           lsp_int(&items[k], "range.start.character") ?? 0, utf8)
+                    let end = lsp_offset(&was, &starts, lsp_int(&items[k], "range.end.line") ?? 0,
+                                         lsp_int(&items[k], "range.end.character") ?? 0, utf8)
+                    let after = was.substring(if end < start { start } else { end }, was.len())
+                    buffer.shown = "{was.substring(0, start)}{text}{after}"
                 }
             }
         }
     }
 
+    // A file closed. One closed with an edit thrown away is the disk's again, and
+    // so are its errors.
+    func closed(&var self, b: Int) -> Int? {
+        let real = self.buffers[b].real
+        let unsaved = self.is_unsaved(b)
+        self.buffers.remove(at: b)
+        if not unsaved {
+            return None
+        }
+        for v in 0..self.views.len() {
+            if not self.views[v].holds(real) {
+                continue
+            }
+            let _ = self.refresh(v, false, false)
+            if self.views[v].sent {
+                if let status = self.settle(v) {
+                    return status
+                }
+            } else {
+                self.publish_file(v, real)
+            }
+        }
+        None
+    }
+
+    // Whether open file `b` is not on disk as the editor shows it.
+    func is_unsaved(&self, b: Int) -> Bool {
+        res_read_file(self.buffers[b].path) != self.buffers[b].shown
+    }
+
+    // The open files that are on disk, as the editor shows them.
+    func shown_now(&self) -> Vector<LspShown> {
+        var out = Vector<LspShown>()
+        for b in 0..self.buffers.len() {
+            if not self.buffers[b].real.is_empty() {
+                try! out.push(LspShown(real: self.buffers[b].real, text: self.buffers[b].shown))
+            }
+        }
+        move out
+    }
+
     // A save: the file's own package is checked as its files now are, whatever
-    // view answers questions about it. A save that changed nothing finds the
-    // errors it had.
+    // view answers questions about it, and all its errors are sent. A save that
+    // changed nothing finds the errors it had.
     func saved(&var self, b: Int) -> Int? {
-        let path = self.buffers[b].path
-        self.buffers[b].real = lsp_real(path)
+        self.look_at_disk()
         self.look_again()
         let v = self.view_own(b)
         if v < 0 {
             return None
         }
-        if not self.refresh(v, true) {
+        if not self.refresh(v, true, true) {
             self.publish(v)
         }
         if let status = self.settle(v) {
@@ -375,7 +529,7 @@ extension LspServer {
         // would check it again before it is asked about.
         for k in 0..self.views.len() {
             if k != v && self.views[k].setup.package < 0 {
-                let _ = self.refresh(k, true)
+                let _ = self.refresh(k, true, true)
                 if let status = self.settle(k) {
                     return status
                 }
@@ -386,6 +540,42 @@ extension LspServer {
     }
 
     // ---------------------------------------------------------------- the views
+
+    // Finds each open file on disk again: one that has been removed is no program's
+    // until it is back, and has no errors, and one saved for the first time is. A
+    // view of one file alone goes with that file.
+    // ENTRY POINTS:
+    //     asked
+    //     saved
+    func look_at_disk(&var self) {
+        for b in 0..self.buffers.len() {
+            let path = self.buffers[b].path
+            let was = self.buffers[b].real
+            let real = lsp_real(path)
+            if real.equals(was) {
+                continue
+            }
+            if self.shown.contains(&was) {
+                self.send_errors(self.buffers[b].uri, b, Vector<JsonValue>())
+                self.shown.retain { [&was] one in not one.equals(was) }
+            }
+            self.buffers[b].real = real
+            self.buffers[b].checking = None
+        }
+        var k = 0
+        while k < self.views.len() {
+            let entry = self.views[k].setup.entry
+            if self.views[k].setup.package >= 0 || File.exists(Path(s: entry)) {
+                k = k + 1
+                continue
+            }
+            let _ = self.views.remove(at: k)
+            if self.shown.contains(&entry) {
+                self.send_errors(self.name_of(entry), -1, Vector<JsonValue>())
+                self.shown.retain { [&entry] one in not one.equals(entry) }
+            }
+        }
+    }
 
     // Has every project asked again what may have changed since.
     func look_again(&var self) {
@@ -471,17 +661,19 @@ extension LspServer {
     }
 
     // The view that answers a question about open file `b`: its own when it is
-    // kept, else a kept one that holds the file on the same ground, since a file
-    // means the same in either, else its own, made. Up to date with the disk; -1
-    // when there is none. `anew` is an opened file's, for which everything that
-    // may have changed is looked at again.
+    // kept, else, unless the file is not saved, a kept one that holds the file on
+    // the same ground, since a file means the same in either, else its own, made.
+    // An edit costs its own view one check of the last layer, and another one all
+    // the layers above the file. Up to date with the disk and with what the editor
+    // shows; -1 when there is none. `anew` is an opened file's, for which
+    // everything that may have changed is looked at again.
     func view_answering(&var self, b: Int, anew: Bool = false) -> Int {
         guard let setup = self.setup_of(b, anew) else {
             return -1
         }
         let dropped = self.drop_former(&setup)
         var v = self.view_kept(&setup)
-        if v < 0 {
+        if v < 0 && not self.is_unsaved(b) {
             for k in 0..self.views.len() {
                 if self.views[k].setup.same_ground(&setup) && self.views[k].module(self.buffers[b].real) >= 0 {
                     v = k
@@ -491,8 +683,11 @@ extension LspServer {
         if v < 0 {
             v = self.view_made(move setup)
         }
+        if v < 0 {
+            return -1
+        }
         self.use_view(v)
-        if not self.refresh(v, anew) && dropped {
+        if not self.refresh(v, anew, false) && dropped {
             self.publish(v)
         }
         v
@@ -534,7 +729,9 @@ extension LspServer {
         if v < 0 {
             v = self.view_made(move setup)
         }
-        self.use_view(v)
+        if v >= 0 {
+            self.use_view(v)
+        }
         v
     }
 
@@ -567,13 +764,22 @@ extension LspServer {
     }
 
     // A view of `setup`, in place of the ones used longest ago when there are as
-    // many as are kept or they leave no room.
+    // many as are kept or they leave no room; -1 once the user is told that std
+    // does not parse.
     func view_made(&var self, setup: LspSetup) -> Int {
+        let std = match lsp_std_given(&setup, &self.views) {
+            case Ok(given) -> move given,
+            case Err(why) -> {
+                self.tell(LSP_MESSAGE_ERROR, setup.std_root, "{why}. Nothing is checked until it does")
+                return -1
+            }
+        }
+        self.settled(setup.std_root)
         let more = lsp_expected_size(&setup)
         while self.views.len() >= LSP_VIEWS || (self.views.len() > 0 && self.nodes() + more > LSP_NODES) {
             self.drop_oldest()
         }
-        try! self.views.push(lsp_view(move setup, self.compiler, self.cached))
+        try! self.views.push(lsp_view(move setup, self.compiler, self.cached, move std))
         self.views.len() - 1
     }
 
@@ -584,32 +790,60 @@ extension LspServer {
     }
 
     // Checks view `v` again when it has never been checked or a file it was read
-    // from has changed, and sends the errors typecheck finds; whether it did.
-    // `settle` sends the rest, after the answer that is waited for. `missing` is
-    // `LspView.stale`'s.
-    func refresh(&var self, v: Int, missing: Bool) -> Bool {
+    // from has changed; whether it did. The errors typecheck finds are sent when
+    // the user asked for them (`asked`), as a save does, or when everything it
+    // was checked from is saved: what a question finds in a line that is being
+    // written is not said. `settle` sends the rest, after the answer that is
+    // waited for. `missing` is `LspView.stale`'s.
+    func refresh(&var self, v: Int, missing: Bool, asked: Bool) -> Bool {
+        let shown = self.shown_now()
         let checked = self.views[v].files.len() > 0 || self.views[v].session.ran
-        if checked && not self.views[v].stale(missing) {
+        if checked && not self.views[v].stale(&shown, missing) {
             return false
         }
-        self.views[v].check(self.compiler, self.cached)
-        self.publish(v)
+        self.views[v].check(&shown, missing, self.compiler, self.cached)
+        if asked || not self.views[v].is_unsaved() {
+            self.publish(v)
+        }
         true
     }
 
-    // Runs the rest of view `v`'s check when only its first half has run, and
-    // sends the errors again with what that adds. A broken invariant is a fault
-    // of the compiler's own that no later answer can be trusted after, so it
-    // ends the server, whose exit status this is.
+    // Runs the rest of view `v`'s check when only its first half has run and its
+    // errors have been sent, and sends them again with what that adds.
     func settle(&var self, v: Int) -> Int? {
-        if v < 0 || self.views[v].layer == None {
+        if v < 0 || self.views[v].layer == None || not self.views[v].sent {
             return None
         }
-        let fault = self.views[v].check_borrows()
+        let status = self.finish(v)
         self.publish(v)
-        if fault.is_empty() {
+        status
+    }
+
+    // THE FAULT RULE. Runs the rest of view `v`'s check. An invariant broken in a
+    // program without an error is a fault of the compiler's own that no later
+    // answer can be trusted after, so it ends the server, whose exit status this
+    // is. In a program with an error it is most often a stage that met what the
+    // error left, and the server goes on: it is said on standard error, once, and
+    // the next check puts the state back to what it was before the layer.
+    // ENTRY POINTS:
+    //     settle
+    //     open
+    //     driver_lsp_answers
+    func finish(&var self, v: Int) -> Int? {
+        let faults = self.views[v].check_borrows()
+        if faults.len() == 0 {
             return None
         }
+        if self.views[v].has_errors() {
+            for k in 0..faults.len() {
+                if not self.faults.contains(&faults[k]) {
+                    driver_write_error(faults[k])
+                    try! self.faults.push(faults[k])
+                }
+            }
+            return None
+        }
+        let fault = faults[0]
         self.tell(LSP_MESSAGE_ERROR, "", "the compiler broke a rule of its own, and the language server ends: {fault}")
         driver_write_error(fault)
         // The abort writes what was being answered.
@@ -629,6 +863,7 @@ extension LspServer {
                 try! files.push(real)
             }
         }
+        self.views[v].sent = true
         for k in 0..files.len() {
             self.publish_file(v, files[k])
         }
@@ -649,29 +884,39 @@ extension LspServer {
     }
 
     // THE PUBLISHED LIST: the errors view `v` has of the file whose real path is
-    // `real`, where the editor shows them. An error on a line edited since is
-    // left out until the next save finds where it is.
+    // `real`, where the editor shows them.
+    // ENTRY POINTS:
+    //     open
+    //     closed
+    //     publish
     func publish_file(&var self, v: Int, real: String) {
+        if not self.shown.contains(&real) {
+            try! self.shown.push(real)
+        }
         var list = Vector<JsonValue>()
         let b = self.buffer_of(real)
         let utf8 = self.utf8
+        var screen = lsp_screen("", "")
         for k in 0..self.views[v].errors.len() {
             let e = self.views[v].errors[k]
             if not e.real.equals(real) {
                 continue
             }
-            if b >= 0 {
-                borrow var screen = self.buffers[b].screen {
-                    screen.stand(e.text)
-                    lsp_add_error(&var list, &e, screen.range(e.start, e.end, utf8))
-                }
-                continue
+            if not screen.checked.equals(e.text) {
+                screen = lsp_screen(if b >= 0 { self.buffers[b].shown } else { e.text }, e.text)
             }
-            var screen = lsp_screen(e.text)
-            screen.stand(e.text)
             lsp_add_error(&var list, &e, screen.range(e.start, e.end, utf8))
         }
-        var fields: Map<String, JsonValue> = {"uri": JsonValue.Text(value: self.name_of(real)),
+        self.send_errors(self.name_of(real), b, move list)
+    }
+
+    // Sends `list` as the errors of the file the client calls `uri`, open file `b`
+    // or, when that is -1, none.
+    // ENTRY POINTS:
+    //     look_at_disk
+    //     publish_file
+    func send_errors(&var self, uri: String, b: Int, list: Vector<JsonValue>) {
+        var fields: Map<String, JsonValue> = {"uri": JsonValue.Text(value: uri),
                                               "diagnostics": JsonValue.Array(items: move list)}
         if b >= 0 {
             fields["version"] = JsonValue.Number(value: self.buffers[b].version)
@@ -714,39 +959,94 @@ extension LspServer {
 
     // -------------------------------------------------------------- the answers
 
+    // What the name at leaf `leaf` of module `m`, which byte `at` is in, means, as
+    // far as a broken file leaves that sure.
+    // ENTRY POINTS:
+    //     question
+    //     driver_lsp_answers
+    func target_at(&self, v: Int, m: Int, leaf: Int, at: Int) -> LspTarget {
+        let base = self.views[v].session.cut.drops.bc.mir.tc.res.module(m)
+        if leaf < base.node_base || self.is_mute(v, m, at) {
+            return LspTarget(decl: -1, node: -1, module: -1, file: "")
+        }
+        if self.views[v].is_gone(self.views[v].session.cut.drops.bc.mir.tc.text(m, leaf)) {
+            return LspTarget(decl: -1, node: -1, module: -1, file: "")
+        }
+        // A label of a call that a broken file lost an overload of: it might be
+        // another one's.
+        let called = lsp_label_of(&self.views[v].session.cut.drops.bc.mir.tc, leaf)
+        for k in 0..called.len() {
+            if self.views[v].is_gone(called[k]) {
+                return LspTarget(decl: -1, node: -1, module: -1, file: "")
+            }
+        }
+        lsp_target(&self.views[v].session.cut.drops.bc.mir.tc, m, leaf)
+    }
+
+    // The screen of the file whose real path is `real`, module `m` of view `v`,
+    // open or not, against the text the program holds of it: an open file's as the
+    // editor shows it, else the text it was checked from, as the disk has it.
+    func screen_on(&self, v: Int, m: Int, real: String) -> LspScreen {
+        let raw = self.views[v].raw_text(m, real)
+        let text = self.views[v].session.cut.drops.bc.mir.tc.res.module_text(m)
+        let b = self.buffer_of(real)
+        let k = self.views[v].source(real)
+        let shown = if b >= 0 { self.buffers[b].shown } else { raw }
+        if k >= 0 {
+            if let made = self.views[v].sources[k].mended {
+                return lsp_screen(shown, raw).over(text, &made.lines)
+            }
+        }
+        lsp_screen(shown, text)
+    }
+
+    // Whether the byte `at` of module `m`'s text stands where a name may mean
+    // something else once the file it is in parses.
+    func is_mute(&self, v: Int, m: Int, at: Int) -> Bool {
+        borrow let p = self.views[v].session.cut.drops.bc.mir.tc {
+            let k = self.views[v].source(p.res.name_text(p.res.module(m).real))
+            if k < 0 {
+                return false
+            }
+            if let made = self.views[v].sources[k].mended {
+                return made.is_mute(at)
+            }
+        }
+        false
+    }
+
     // Where the name at a position of open file `b` is defined, or, for a
-    // `hover`, what it is: null when the line has changed since the file was
-    // checked, or nothing there has an answer.
+    // `hover`, what it is: null when the line does not parse or has changed since
+    // the file was checked, or nothing there has an answer.
     func question(&var self, v: Int, b: Int, line: Int, character: Int, hover: Bool) -> JsonValue {
         let m = self.views[v].module(self.buffers[b].real)
         if m < 0 {
             return JsonValue.Null
         }
-        let text = self.views[v].session.cut.drops.bc.mir.tc.res.module_text(m)
-        let shown = self.buffers[b].screen.offset(line, character, self.utf8)
-        self.buffers[b].screen.stand(text)
-        let at = self.buffers[b].screen.checked_at(shown)
+        let screen = self.screen_on(v, m, self.buffers[b].real)
+        let at = screen.checked_at(screen.offset(line, character, self.utf8))
         if at < 0 {
             return JsonValue.Null
         }
-        let base = self.views[v].session.cut.drops.bc.mir.tc.res.module(m)
         let leaf = lsp_leaf(&self.views[v].session.cut.drops.bc.mir.tc, m, at)
-        if leaf < base.node_base {
-            return JsonValue.Null
-        }
-        let target = lsp_target(&self.views[v].session.cut.drops.bc.mir.tc, m, leaf)
+        let target = self.target_at(v, m, leaf, at)
         if not target.found() {
             return JsonValue.Null
         }
-        if not hover {
-            return self.location(v, &target)
+        let place = self.location(v, &target)
+        if not hover || (place.is_null() && self.is_mended(v, &target)) {
+            // What is being written anew is not what it was.
+            return move place
         }
         let word = self.views[v].session.cut.drops.bc.mir.tc.res.node(leaf)
         let value = lsp_hover(&self.views[v].session.cut.drops.bc.mir.tc, &target, m, leaf)
+        if value.is_empty() {
+            return JsonValue.Null
+        }
         let contents = JsonValue.Object(fields: {"kind": JsonValue.Text(value: "markdown"),
                                                  "value": JsonValue.Text(value: value)})
         var fields: Map<String, JsonValue> = {"contents": move contents}
-        if let range = self.buffers[b].screen.range(word.start, word.end, self.utf8) {
+        if let range = screen.range(word.start, word.end, self.utf8) {
             fields["range"] = move range
         }
         JsonValue.Object(fields: move fields)
@@ -779,7 +1079,6 @@ extension LspServer {
             return JsonValue.Null
         }
         let info = self.views[v].session.cut.drops.bc.mir.tc.res.module(m)
-        let text = self.views[v].session.cut.drops.bc.mir.tc.res.module_text(m)
         let real = self.views[v].session.cut.drops.bc.mir.tc.res.name_text(info.real)
         if info.line_count == 0 || not real.starts_with("/") {
             return JsonValue.Null
@@ -788,18 +1087,7 @@ extension LspServer {
         if target.module >= 0 {
             return lsp_location(name, lsp_start())
         }
-        let b = self.buffer_of(real)
-        if b >= 0 {
-            self.buffers[b].screen.stand(text)
-            if let range = self.buffers[b].screen.range(start, end, self.utf8) {
-                return lsp_location(name, move range)
-            }
-            return JsonValue.Null
-        }
-        // The file as it is on disk, which for a broken one is not the text its
-        // answers come from.
-        var screen = lsp_screen(self.views[v].broken_text(real) ?? text)
-        screen.stand(text)
+        let screen = self.screen_on(v, m, real)
         if let range = screen.range(start, end, self.utf8) {
             return lsp_location(name, move range)
         }
@@ -811,9 +1099,28 @@ extension LspServer {
         if m < 0 {
             return JsonValue.Array(items: Vector<JsonValue>())
         }
-        self.buffers[b].screen.stand(self.views[v].session.cut.drops.bc.mir.tc.res.module_text(m))
-        lsp_outline(&self.views[v].session.cut.drops.bc.mir.tc, m, &self.buffers[b].screen, self.buffers[b].uri,
-                    self.nested, self.utf8)
+        let screen = self.screen_on(v, m, self.buffers[b].real)
+        lsp_outline(&self.views[v].session.cut.drops.bc.mir.tc, m, &screen, self.buffers[b].uri, self.nested, self.utf8)
+    }
+
+    // Whether what `target` names is in a declaration that a broken file's mending
+    // touched.
+    func is_mended(&self, v: Int, target: &LspTarget) -> Bool {
+        borrow let p = self.views[v].session.cut.drops.bc.mir.tc {
+            let site = if target.decl >= 0 { p.decl_site(target.decl) } else { target.node }
+            if site < 0 {
+                return false
+            }
+            let m = p.node_module(site)
+            let k = self.views[v].source(p.res.name_text(p.res.module(m).real))
+            if k < 0 {
+                return false
+            }
+            if let made = self.views[v].sources[k].mended {
+                return made.is_hurt(p.res.node(site).start)
+            }
+        }
+        false
     }
 }
 

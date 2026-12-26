@@ -1,6 +1,8 @@
-# A file that never parsed has no answers until it does; the others have theirs.
+# A file broken from the start answers with what does parse of it. What the broken
+# declaration would have named has no answer, and no error either: the one error is
+# the file's own.
 === main.saw
-import /*import*/shapes
+import shapes
 import sizes
 
 func main() {
@@ -8,20 +10,23 @@ func main() {
 }
 === shapes.saw
 public func /*area*/area/*open*/( -> Int { 1 }
+func /*other*/other() -> Int { 2 }
+func third() -> Int { /*u_other*/other() }
 === sizes.saw
 public func /*size*/size() -> Int { 1 }
 === steps
 open main.saw
 errors main.saw
-  | import import.unavailable `shapes` could not be read or parsed
-  | u_area import.unknown-symbol area
 errors shapes.saw
   | open syntax.lex.unclosed-bracket never closed
 definition main.saw:u_size -> sizes.saw:size
 definition main.saw:u_area -> nothing
 open shapes.saw
 definition shapes.saw:area -> nothing
+definition shapes.saw:u_other -> shapes.saw:other
 outline shapes.saw
+  | Function other
+  | Function third
 edit shapes.saw:area "area( ->" "/*mended*/area() ->"
 save shapes.saw
 errors shapes.saw

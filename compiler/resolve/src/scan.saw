@@ -4,7 +4,7 @@
 import sawlex.{Token, TokenKind, lex}
 import sawresolve.given.{ResGiven, res_given}
 import sawresolve.layer.{FrontLayerKind, FrontStep, front_package_inputs, front_view_step}
-import sawresolve.loader.{ResMapping, res_base_name, res_dir_of, res_import_place,
+import sawresolve.loader.{ResMapping, ResPlace, res_base_name, res_dir_of, res_import_place,
                               res_is_within, res_join, res_loose_module_name, res_mapped_module_name, res_mapping,
                               res_mapping_holding, res_package_of, res_read_file, res_std_modules,
                               res_stored_case}
@@ -23,6 +23,8 @@ public struct ResScanned {
     // The package the file belongs to (`res_package_of`).
     package: String
     text: String
+    // Whether `text` was given in place of the file's (`ResGiven`).
+    given: Bool
 }
 
 // One layer after std's: its step, and the modules it is expected to load,
@@ -33,6 +35,19 @@ public struct ResPlannedLayer {
 }
 
 extension ResPlannedLayer: NoCopy {}
+
+extension ResPlannedLayer {
+    // Whether a module of it is read from a text given in place of its file's,
+    // so the layer is no program's on disk and is never stored.
+    public func is_given(&self) -> Bool {
+        for k in 0..self.modules.len() {
+            if self.modules[k].given {
+                return true
+            }
+        }
+        false
+    }
+}
 
 // The layers a program's front end runs after std's. `fallback` says the
 // scan found something only the loader reports on (`why`), so the plan is
@@ -68,7 +83,8 @@ public func res_layer_plan(std_root: String, entry: String, names: &Vector<Strin
 // The plan of `res_layer_plan` for a view: the entry's layer also loads
 // `files`, which the entry's mapping holds, and whatever they reach, and each
 // text in `given` is read in place of its file. With no file and no text the
-// two are one plan.
+// two are one plan. While `given` is `unfinished`, an import in the entry's layer
+// that leads to no file is passed over: nothing below that layer depends on it.
 // ENTRY POINTS:
 //     res_layer_plan
 //     driver_view_plan
@@ -155,12 +171,14 @@ func scan_view(std_root: String, entry: String, names: &Vector<String>, dirs: &V
     // entry's layer.
     var from = Vector<Int>()
     var to = Vector<Int>()
+    // The mappings whose names head an import that leads nowhere.
+    var nowhere = Vector<Int>()
     let view_modules = scan_view_modules(&maps, entry_holder, &view, &var memo)
     guard let entry_text = scan_text(entry, &entry_real, &given) else {
         return scan_fallback(entry, &names, &dirs, "the entry cannot be read")
     }
     try! found.push(ResScanned(name: res_base_name(&entry), file: entry, real: entry_real, package: entry_package,
-                               text: entry_text))
+                               text: entry_text, given: given.text(&entry_real) != None))
     try! seen.push(entry_real)
     try! owner.push(-1)
     try! spelled_seen.push(memo.absolute(&entry))
@@ -175,7 +193,8 @@ func scan_view(std_root: String, entry: String, names: &Vector<String>, dirs: &V
             }
             try! spelled_seen.push(memo.absolute(&file))
             try! spelled_at.push(found.len())
-            try! found.push(ResScanned(name: view_modules[k], file: file, real: real, package: entry_package, text: text))
+            try! found.push(ResScanned(name: view_modules[k], file: file, real: real, package: entry_package,
+                                       text: text, given: given.text(&real) != None))
             try! seen.push(real)
             try! owner.push(-1)
         }
@@ -199,16 +218,27 @@ func scan_view(std_root: String, entry: String, names: &Vector<String>, dirs: &V
             let text = paths[p]
             p = p + 1
             let place = res_import_place(&text, &here.name, res_dir_of(&here.file), &here.real, here.package, &maps)
+            let passes = given.unfinished && here_owner < 0
             match place.kind {
                 case SelfModule -> { continue },
                 case Std -> {
-                    if not scan_std_listed(&text, &std_names) {
+                    if not passes && not scan_std_listed(&text, &std_names) {
                         return scan_fallback(entry, &names, &dirs, "an import of std names no std module")
                     }
                     continue
                 },
-                case NotYet -> { return scan_fallback(entry, &names, &dirs, "a `package` or `parent` import") },
-                case SrcPath -> { return scan_fallback(entry, &names, &dirs, "a `src` import path") },
+                case NotYet -> {
+                    if passes {
+                        continue
+                    }
+                    return scan_fallback(entry, &names, &dirs, "a `package` or `parent` import")
+                },
+                case SrcPath -> {
+                    if passes {
+                        continue
+                    }
+                    return scan_fallback(entry, &names, &dirs, "a `src` import path")
+                },
                 case File -> {}
             }
             // A spelling met before reaches the module it reached then, with
@@ -228,12 +258,22 @@ func scan_view(std_root: String, entry: String, names: &Vector<String>, dirs: &V
             }
             let real = memo.real(&spelled)
             guard let text_found = scan_text(spelled, &real, &given) else {
+                if passes {
+                    let headed = scan_mapping_named(&maps, &place)
+                    if headed >= 0 && not nowhere.contains(&headed) {
+                        try! nowhere.push(headed)
+                    }
+                    continue
+                }
                 return scan_fallback(entry, &names, &dirs, "an import reaches no readable file")
             }
             if res_is_within(&real, &std_real) {
                 return scan_fallback(entry, &names, &dirs, "an import reaches a std file")
             }
             if let _ = res_stored_case(&var memo, place.base, place.rel, &real) {
+                if passes {
+                    continue
+                }
                 return scan_fallback(entry, &names, &dirs, "an import's case differs from its file's")
             }
             let holder = res_mapping_holding(&maps, &real)
@@ -263,7 +303,8 @@ func scan_view(std_root: String, entry: String, names: &Vector<String>, dirs: &V
             if name.len() == 0 {
                 name = text
             }
-            try! found.push(ResScanned(name: name, file: place.file, real: real, package: package, text: text_found))
+            try! found.push(ResScanned(name: name, file: place.file, real: real, package: package, text: text_found,
+                                       given: given.text(&real) != None))
             try! seen.push(real)
             try! owner.push(target_owner)
         }
@@ -333,6 +374,13 @@ func scan_view(std_root: String, entry: String, names: &Vector<String>, dirs: &V
         try! entry_names.push(names[entry_holder])
         try! entry_dirs.push(dirs[entry_holder])
     }
+    // The loader says where it looked, which the mapping decides.
+    for m in nowhere {
+        if m != entry_holder && not scan_owns_any(&owner, m) {
+            try! entry_names.push(names[m])
+            try! entry_dirs.push(dirs[m])
+        }
+    }
     var rest = Vector<ResScanned>()
     var f = 0
     while f < found.len() {
@@ -344,6 +392,16 @@ func scan_view(std_root: String, entry: String, names: &Vector<String>, dirs: &V
     let step = front_view_step(entry, &entry_names, &entry_dirs, &view, &view_modules, entry_package, &included, &given)
     try! layers.push(ResPlannedLayer(step: move step, modules: move rest))
     ResLayerPlan(fallback: false, why: "", layers: move layers)
+}
+
+// The mapping whose name heads the import that leads to `place`, or -1.
+func scan_mapping_named(maps: &Vector<ResMapping>, place: &ResPlace) -> Int {
+    for k in 0..maps.len() {
+        if place.mapped && maps[k].name.equals(place.package) {
+            return k
+        }
+    }
+    -1
 }
 
 // 4a3's plan: one program layer after std's, every mapping added there.

@@ -145,10 +145,15 @@ func answer_type_here(p: &TcProgram, t: &LspTarget, leaf: Int) -> String {
     ""
 }
 
+// How `docs_type` spells the type of what an error left without one.
+func answer_no_type() -> String { "(error)" }
+
 // THE HOVER: Markdown for the target `t` of the name at `leaf` of module `m`: its
-// declaration's head, a local's type, a module's name, and the doc comment.
+// declaration's head, a local's type, a module's name, and the doc comment. "" for
+// one whose type an error leaves unknown.
 // ENTRY POINTS:
 //     question
+//     driver_lsp_answers
 public func lsp_hover(p: &TcProgram, t: &LspTarget, m: Int, leaf: Int) -> String {
     var shown = ""
     var doc: String? = None
@@ -169,11 +174,14 @@ public func lsp_hover(p: &TcProgram, t: &LspTarget, m: Int, leaf: Int) -> String
     } else {
         shown = t.file
     }
+    if shown.contains(answer_no_type()) {
+        return ""
+    }
     var out = StringBuilder()
     try! out.append("```saw\n")
     try! out.append(shown)
     let here = answer_type_here(&p, &t, leaf)
-    if not here.is_empty() {
+    if not here.is_empty() && not here.contains(answer_no_type()) {
         try! out.append("\n// here: ")
         try! out.append(here)
     }

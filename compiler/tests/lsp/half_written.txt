@@ -1,0 +1,5685 @@
+##### block_an_if_s_head_left_open
+=== whole
+func call(a: Int) -> Bool { a > 0 }
+
+func main() {
+    let x = "outer"
+    if call(1) {
+        let x = x.len()
+        print(x)
+    }
+    print(x)
+}
+=== broken
+func call(a: Int) -> Bool { a > 0 }
+
+func main() {
+    let x = "outer"
+    if call(a {
+        let x = x.len()
+        print(x)
+    }
+    print(x)
+}
+
+##### block_an_if_s_head_left_open_new
+=== old
+func call(a: Int) -> Bool { a > 0 }
+=== whole
+func call(a: Int) -> Bool { a > 0 }
+
+func main() {
+    let x = "outer"
+    if call(1) {
+        let x = x.len()
+        print(x)
+    }
+    print(x)
+}
+=== broken
+func call(a: Int) -> Bool { a > 0 }
+
+func main() {
+    let x = "outer"
+    if call(a {
+        let x = x.len()
+        print(x)
+    }
+    print(x)
+}
+
+##### block_an_if_s_head_left_open_no_bracket
+=== whole
+func main() {
+    let x = "outer"
+    if x.len() > 1 {
+        let x = x.len()
+        print(x)
+    }
+    print(x)
+}
+=== broken
+func main() {
+    let x = "outer"
+    if x.len() > {
+        let x = x.len()
+        print(x)
+    }
+    print(x)
+}
+
+##### block_an_if_s_head_left_open_no_bracket_new
+=== old
+
+=== whole
+func main() {
+    let x = "outer"
+    if x.len() > 1 {
+        let x = x.len()
+        print(x)
+    }
+    print(x)
+}
+=== broken
+func main() {
+    let x = "outer"
+    if x.len() > {
+        let x = x.len()
+        print(x)
+    }
+    print(x)
+}
+
+##### block_a_while_s_head
+=== whole
+func call(a: Int) -> Bool { a > 0 }
+
+func main() {
+    let total = "outer"
+    while call(1) {
+        let total = total.len()
+        print(total)
+        break
+    }
+    print(total)
+}
+=== broken
+func call(a: Int) -> Bool { a > 0 }
+
+func main() {
+    let total = "outer"
+    while call(1 {
+        let total = total.len()
+        print(total)
+        break
+    }
+    print(total)
+}
+
+##### block_a_while_s_head_new
+=== old
+func call(a: Int) -> Bool { a > 0 }
+=== whole
+func call(a: Int) -> Bool { a > 0 }
+
+func main() {
+    let total = "outer"
+    while call(1) {
+        let total = total.len()
+        print(total)
+        break
+    }
+    print(total)
+}
+=== broken
+func call(a: Int) -> Bool { a > 0 }
+
+func main() {
+    let total = "outer"
+    while call(1 {
+        let total = total.len()
+        print(total)
+        break
+    }
+    print(total)
+}
+
+##### block_a_for_s_head
+=== whole
+func main() {
+    let item = "outer"
+    for i in 0..3 {
+        let item = item.len() + i
+        print(item)
+    }
+    print(item)
+}
+=== broken
+func main() {
+    let item = "outer"
+    for i in 0.. {
+        let item = item.len() + i
+        print(item)
+    }
+    print(item)
+}
+
+##### block_a_for_s_head_new
+=== old
+
+=== whole
+func main() {
+    let item = "outer"
+    for i in 0..3 {
+        let item = item.len() + i
+        print(item)
+    }
+    print(item)
+}
+=== broken
+func main() {
+    let item = "outer"
+    for i in 0.. {
+        let item = item.len() + i
+        print(item)
+    }
+    print(item)
+}
+
+##### block_a_for_s_head_call_open
+=== whole
+func most(a: Int) -> Int { a }
+
+func main() {
+    let item = "outer"
+    for i in 0..most(3) {
+        let item = item.len()
+        print(item)
+    }
+    print(item)
+}
+=== broken
+func most(a: Int) -> Int { a }
+
+func main() {
+    let item = "outer"
+    for i in 0..most(3 {
+        let item = item.len()
+        print(item)
+    }
+    print(item)
+}
+
+##### block_a_for_s_head_call_open_new
+=== old
+func most(a: Int) -> Int { a }
+=== whole
+func most(a: Int) -> Int { a }
+
+func main() {
+    let item = "outer"
+    for i in 0..most(3) {
+        let item = item.len()
+        print(item)
+    }
+    print(item)
+}
+=== broken
+func most(a: Int) -> Int { a }
+
+func main() {
+    let item = "outer"
+    for i in 0..most(3 {
+        let item = item.len()
+        print(item)
+    }
+    print(item)
+}
+
+##### block_an_else_if_s_head
+=== whole
+func main() {
+    let x = "outer"
+    if x.len() > 2 {
+        print(x)
+    } else if x.len() > 1 {
+        let x = x.len()
+        print(x)
+    }
+    print(x)
+}
+=== broken
+func main() {
+    let x = "outer"
+    if x.len() > 2 {
+        print(x)
+    } else if x.len( > 1 {
+        let x = x.len()
+        print(x)
+    }
+    print(x)
+}
+
+##### block_an_else_if_s_head_new
+=== old
+
+=== whole
+func main() {
+    let x = "outer"
+    if x.len() > 2 {
+        print(x)
+    } else if x.len() > 1 {
+        let x = x.len()
+        print(x)
+    }
+    print(x)
+}
+=== broken
+func main() {
+    let x = "outer"
+    if x.len() > 2 {
+        print(x)
+    } else if x.len( > 1 {
+        let x = x.len()
+        print(x)
+    }
+    print(x)
+}
+
+##### block_a_closing_brace_taken
+=== whole
+func main() {
+    let x = "outer"
+    if x.len() > 2 {
+        let x = x.len()
+        print(x)
+    }
+    print(x)
+}
+=== broken
+func main() {
+    let x = "outer"
+    if x.len() > 2 {
+        let x = x.len()
+        print(x)
+    
+    print(x)
+}
+
+##### block_a_closing_brace_taken_new
+=== old
+
+=== whole
+func main() {
+    let x = "outer"
+    if x.len() > 2 {
+        let x = x.len()
+        print(x)
+    }
+    print(x)
+}
+=== broken
+func main() {
+    let x = "outer"
+    if x.len() > 2 {
+        let x = x.len()
+        print(x)
+    
+    print(x)
+}
+
+##### block_a_guard_s_head
+=== whole
+func find(a: String) -> String? { if a.len() > 0 { "x" } else { None } }
+
+func main() {
+    let v = "outer"
+    guard let w = find(v) else {
+        let v = v.len()
+        print(v)
+        return
+    }
+    print(v)
+    print(w)
+}
+=== broken
+func find(a: String) -> String? { if a.len() > 0 { "x" } else { None } }
+
+func main() {
+    let v = "outer"
+    guard let w = find(v else {
+        let v = v.len()
+        print(v)
+        return
+    }
+    print(v)
+    print(w)
+}
+
+##### block_a_guard_s_head_new
+=== old
+func find(a: String) -> String? { if a.len() > 0 { "x" } else { None } }
+=== whole
+func find(a: String) -> String? { if a.len() > 0 { "x" } else { None } }
+
+func main() {
+    let v = "outer"
+    guard let w = find(v) else {
+        let v = v.len()
+        print(v)
+        return
+    }
+    print(v)
+    print(w)
+}
+=== broken
+func find(a: String) -> String? { if a.len() > 0 { "x" } else { None } }
+
+func main() {
+    let v = "outer"
+    guard let w = find(v else {
+        let v = v.len()
+        print(v)
+        return
+    }
+    print(v)
+    print(w)
+}
+
+##### block_an_arm_s_head
+=== whole
+enum Kind { case One, case Two(n: Int) }
+
+func main() {
+    let s = "outer"
+    let k = Kind.Two(n: 3)
+    match k {
+        case One -> { print(s) },
+        case Two(n) -> {
+            let s = s.len() + n
+            print(s)
+        }
+    }
+    print(s)
+}
+=== broken
+enum Kind { case One, case Two(n: Int) }
+
+func main() {
+    let s = "outer"
+    let k = Kind.Two(n: 3)
+    match k {
+        case One -> { print(s) },
+        case Two(n) - {
+            let s = s.len() + n
+            print(s)
+        }
+    }
+    print(s)
+}
+
+##### block_an_arm_s_head_new
+=== old
+enum Kind { case One, case Two(n: Int) }
+=== whole
+enum Kind { case One, case Two(n: Int) }
+
+func main() {
+    let s = "outer"
+    let k = Kind.Two(n: 3)
+    match k {
+        case One -> { print(s) },
+        case Two(n) -> {
+            let s = s.len() + n
+            print(s)
+        }
+    }
+    print(s)
+}
+=== broken
+enum Kind { case One, case Two(n: Int) }
+
+func main() {
+    let s = "outer"
+    let k = Kind.Two(n: 3)
+    match k {
+        case One -> { print(s) },
+        case Two(n) - {
+            let s = s.len() + n
+            print(s)
+        }
+    }
+    print(s)
+}
+
+##### block_a_match_s_head
+=== whole
+enum Kind { case One, case Two(n: Int) }
+
+func pass(k: Kind) -> Kind { k }
+
+func main() {
+    let s = "outer"
+    let k = Kind.Two(n: 3)
+    match pass(k) {
+        case One -> { print(s) },
+        case Two(n) -> {
+            let s = s.len() + n
+            print(s)
+        }
+    }
+    print(s)
+}
+=== broken
+enum Kind { case One, case Two(n: Int) }
+
+func pass(k: Kind) -> Kind { k }
+
+func main() {
+    let s = "outer"
+    let k = Kind.Two(n: 3)
+    match pass(k {
+        case One -> { print(s) },
+        case Two(n) -> {
+            let s = s.len() + n
+            print(s)
+        }
+    }
+    print(s)
+}
+
+##### block_a_match_s_head_new
+=== old
+enum Kind { case One, case Two(n: Int) }
+
+func pass(k: Kind) -> Kind { k }
+=== whole
+enum Kind { case One, case Two(n: Int) }
+
+func pass(k: Kind) -> Kind { k }
+
+func main() {
+    let s = "outer"
+    let k = Kind.Two(n: 3)
+    match pass(k) {
+        case One -> { print(s) },
+        case Two(n) -> {
+            let s = s.len() + n
+            print(s)
+        }
+    }
+    print(s)
+}
+=== broken
+enum Kind { case One, case Two(n: Int) }
+
+func pass(k: Kind) -> Kind { k }
+
+func main() {
+    let s = "outer"
+    let k = Kind.Two(n: 3)
+    match pass(k {
+        case One -> { print(s) },
+        case Two(n) -> {
+            let s = s.len() + n
+            print(s)
+        }
+    }
+    print(s)
+}
+
+##### block_a_closure_s_head
+=== whole
+func run(body: () sync -> Int) -> Int { body() }
+
+func main() {
+    let v = "outer"
+    let r = run({
+        let v = v.len()
+        v
+    })
+    print(v)
+    print(r)
+}
+=== broken
+func run(body: () sync -> Int) -> Int { body() }
+
+func main() {
+    let v = "outer"
+    let r = run(({
+        let v = v.len()
+        v
+    })
+    print(v)
+    print(r)
+}
+
+##### block_a_closure_s_head_new
+=== old
+func run(body: () sync -> Int) -> Int { body() }
+=== whole
+func run(body: () sync -> Int) -> Int { body() }
+
+func main() {
+    let v = "outer"
+    let r = run({
+        let v = v.len()
+        v
+    })
+    print(v)
+    print(r)
+}
+=== broken
+func run(body: () sync -> Int) -> Int { body() }
+
+func main() {
+    let v = "outer"
+    let r = run(({
+        let v = v.len()
+        v
+    })
+    print(v)
+    print(r)
+}
+
+##### block_an_argument_s_line_of_an_overload_by_count
+=== whole
+func size(a: Int) -> Int { a }
+
+func size(a: Int, b: Int) -> String { "{a + b}" }
+
+func main() {
+    let t = size(
+        1,
+        2
+    )
+    print(t)
+}
+=== broken
+func size(a: Int) -> Int { a }
+
+func size(a: Int, b: Int) -> String { "{a + b}" }
+
+func main() {
+    let t = size(
+        1,
+        2 +
+    )
+    print(t)
+}
+
+##### block_an_argument_s_line_of_an_overload_by_count_new
+=== old
+func size(a: Int) -> Int { a }
+
+func size(a: Int, b: Int) -> String { "{a + b}" }
+=== whole
+func size(a: Int) -> Int { a }
+
+func size(a: Int, b: Int) -> String { "{a + b}" }
+
+func main() {
+    let t = size(
+        1,
+        2
+    )
+    print(t)
+}
+=== broken
+func size(a: Int) -> Int { a }
+
+func size(a: Int, b: Int) -> String { "{a + b}" }
+
+func main() {
+    let t = size(
+        1,
+        2 +
+    )
+    print(t)
+}
+
+##### block_an_argument_s_line_of_an_overload_by_label
+=== whole
+func size(a: Int, wide: Int = 0) -> Int { a + wide }
+
+func size(a: Int, high: Int) -> String { "{a + high}" }
+
+func main() {
+    let t = size(
+        1,
+        high: 2
+    )
+    print(t)
+}
+=== broken
+func size(a: Int, wide: Int = 0) -> Int { a + wide }
+
+func size(a: Int, high: Int) -> String { "{a + high}" }
+
+func main() {
+    let t = size(
+        1,
+        high: 
+    )
+    print(t)
+}
+
+##### block_an_argument_s_line_of_an_overload_by_label_new
+=== old
+func size(a: Int, wide: Int = 0) -> Int { a + wide }
+
+func size(a: Int, high: Int) -> String { "{a + high}" }
+=== whole
+func size(a: Int, wide: Int = 0) -> Int { a + wide }
+
+func size(a: Int, high: Int) -> String { "{a + high}" }
+
+func main() {
+    let t = size(
+        1,
+        high: 2
+    )
+    print(t)
+}
+=== broken
+func size(a: Int, wide: Int = 0) -> Int { a + wide }
+
+func size(a: Int, high: Int) -> String { "{a + high}" }
+
+func main() {
+    let t = size(
+        1,
+        high: 
+    )
+    print(t)
+}
+
+##### block_a_new_argument_begun_on_a_line_of_its_own
+=== whole
+func size(a: Int) -> Int { a }
+
+func size(a: Int, b: Int) -> String { "{a + b}" }
+
+func size(a: Int, b: Int, c: Int) -> Bool { a + b > c }
+
+func main() {
+    let t = size(
+        1,
+        2,
+        3
+    )
+    print(t)
+}
+=== broken
+func size(a: Int) -> Int { a }
+
+func size(a: Int, b: Int) -> String { "{a + b}" }
+
+func size(a: Int, b: Int, c: Int) -> Bool { a + b > c }
+
+func main() {
+    let t = size(
+        1,
+        2,
+        3 *
+    )
+    print(t)
+}
+
+##### block_a_new_argument_begun_on_a_line_of_its_own_new
+=== old
+func size(a: Int) -> Int { a }
+
+func size(a: Int, b: Int) -> String { "{a + b}" }
+
+func size(a: Int, b: Int, c: Int) -> Bool { a + b > c }
+=== whole
+func size(a: Int) -> Int { a }
+
+func size(a: Int, b: Int) -> String { "{a + b}" }
+
+func size(a: Int, b: Int, c: Int) -> Bool { a + b > c }
+
+func main() {
+    let t = size(
+        1,
+        2,
+        3
+    )
+    print(t)
+}
+=== broken
+func size(a: Int) -> Int { a }
+
+func size(a: Int, b: Int) -> String { "{a + b}" }
+
+func size(a: Int, b: Int, c: Int) -> Bool { a + b > c }
+
+func main() {
+    let t = size(
+        1,
+        2,
+        3 *
+    )
+    print(t)
+}
+
+##### block_a_method_s_argument_line
+=== whole
+struct Bag { n: Int }
+
+extension Bag {
+    func take(&self, a: Int) -> Int { self.n + a }
+    func take(&self, a: Int, b: Int) -> String { "{self.n + a + b}" }
+}
+
+func main() {
+    let b = Bag(n: 1)
+    let t = b.take(
+        1,
+        2
+    )
+    print(t)
+}
+=== broken
+struct Bag { n: Int }
+
+extension Bag {
+    func take(&self, a: Int) -> Int { self.n + a }
+    func take(&self, a: Int, b: Int) -> String { "{self.n + a + b}" }
+}
+
+func main() {
+    let b = Bag(n: 1)
+    let t = b.take(
+        1,
+        (2
+    )
+    print(t)
+}
+
+##### block_a_method_s_argument_line_new
+=== old
+struct Bag { n: Int }
+
+extension Bag {
+    func take(&self, a: Int) -> Int { self.n + a }
+    func take(&self, a: Int, b: Int) -> String { "{self.n + a + b}" }
+}
+=== whole
+struct Bag { n: Int }
+
+extension Bag {
+    func take(&self, a: Int) -> Int { self.n + a }
+    func take(&self, a: Int, b: Int) -> String { "{self.n + a + b}" }
+}
+
+func main() {
+    let b = Bag(n: 1)
+    let t = b.take(
+        1,
+        2
+    )
+    print(t)
+}
+=== broken
+struct Bag { n: Int }
+
+extension Bag {
+    func take(&self, a: Int) -> Int { self.n + a }
+    func take(&self, a: Int, b: Int) -> String { "{self.n + a + b}" }
+}
+
+func main() {
+    let b = Bag(n: 1)
+    let t = b.take(
+        1,
+        (2
+    )
+    print(t)
+}
+
+##### block_one_name_s_overloads_in_one_line
+=== whole
+func size(a: Int) -> Int { a }
+
+func size(a: Int, b: Int) -> String { "{a + b}" }
+
+func main() {
+    let t = size(1, 2)
+    print(t)
+    let u = size(1)
+    print(u)
+}
+=== broken
+func size(a: Int) -> Int { a }
+
+func size(a: Int, b: Int) -> String { "{a + b}" }
+
+func main() {
+    let t = size(1, 2
+    print(t)
+    let u = size(1)
+    print(u)
+}
+
+##### block_one_name_s_overloads_in_one_line_new
+=== old
+func size(a: Int) -> Int { a }
+
+func size(a: Int, b: Int) -> String { "{a + b}" }
+=== whole
+func size(a: Int) -> Int { a }
+
+func size(a: Int, b: Int) -> String { "{a + b}" }
+
+func main() {
+    let t = size(1, 2)
+    print(t)
+    let u = size(1)
+    print(u)
+}
+=== broken
+func size(a: Int) -> Int { a }
+
+func size(a: Int, b: Int) -> String { "{a + b}" }
+
+func main() {
+    let t = size(1, 2
+    print(t)
+    let u = size(1)
+    print(u)
+}
+
+##### block_a_value_s_second_line
+=== whole has errors
+func pick(a: Int) -> Int { a }
+
+func pick(a: String) -> String { a }
+
+func main() {
+    let s = "one"
+    let t = pick(s) +
+        "two"
+    print(t)
+}
+=== broken
+func pick(a: Int) -> Int { a }
+
+func pick(a: String) -> String { a }
+
+func main() {
+    let s = "one"
+    let t = pick(s) +
+        "two
+    print(t)
+}
+
+##### block_a_value_s_second_line_new
+=== old
+func pick(a: Int) -> Int { a }
+
+func pick(a: String) -> String { a }
+=== whole has errors
+func pick(a: Int) -> Int { a }
+
+func pick(a: String) -> String { a }
+
+func main() {
+    let s = "one"
+    let t = pick(s) +
+        "two"
+    print(t)
+}
+=== broken
+func pick(a: Int) -> Int { a }
+
+func pick(a: String) -> String { a }
+
+func main() {
+    let s = "one"
+    let t = pick(s) +
+        "two
+    print(t)
+}
+
+##### block_a_chain_s_tail_line
+=== whole
+struct Bag { n: Int }
+
+extension Bag {
+    func twice(&self) -> Int { self.n * 2 }
+}
+
+func show(a: Int) -> Int { a }
+
+func show(a: Bag) -> String { "{a.n}" }
+
+func main() {
+    let b = Bag(n: 1)
+    let t = show(
+        b
+            .twice()
+    )
+    print(t)
+}
+=== broken
+struct Bag { n: Int }
+
+extension Bag {
+    func twice(&self) -> Int { self.n * 2 }
+}
+
+func show(a: Int) -> Int { a }
+
+func show(a: Bag) -> String { "{a.n}" }
+
+func main() {
+    let b = Bag(n: 1)
+    let t = show(
+        b
+            .twice(
+    )
+    print(t)
+}
+
+##### block_a_chain_s_tail_line_new
+=== old
+struct Bag { n: Int }
+
+extension Bag {
+    func twice(&self) -> Int { self.n * 2 }
+}
+
+func show(a: Int) -> Int { a }
+
+func show(a: Bag) -> String { "{a.n}" }
+=== whole
+struct Bag { n: Int }
+
+extension Bag {
+    func twice(&self) -> Int { self.n * 2 }
+}
+
+func show(a: Int) -> Int { a }
+
+func show(a: Bag) -> String { "{a.n}" }
+
+func main() {
+    let b = Bag(n: 1)
+    let t = show(
+        b
+            .twice()
+    )
+    print(t)
+}
+=== broken
+struct Bag { n: Int }
+
+extension Bag {
+    func twice(&self) -> Int { self.n * 2 }
+}
+
+func show(a: Int) -> Int { a }
+
+func show(a: Bag) -> String { "{a.n}" }
+
+func main() {
+    let b = Bag(n: 1)
+    let t = show(
+        b
+            .twice(
+    )
+    print(t)
+}
+
+##### pub_overload
+=== old
+func size(n: Int) -> Int { n }
+
+func size(of: String) -> Int { of.len() }
+
+func main() { print(size(1) + size("a")) }
+=== whole
+func size(n: Int) -> Int { n }
+
+public func size(of: String) -> Int { of.len() }
+
+func main() { print(size(1) + size("a")) }
+=== pub
+func size(n: Int) -> Int { n }
+
+pub func size(of: String) -> Int { of.len() }
+
+func main() { print(size(1) + size("a")) }
+=== p
+func size(n: Int) -> Int { n }
+
+p func size(of: String) -> Int { of.len() }
+
+func main() { print(size(1) + size("a")) }
+
+##### pub_member_overload
+=== old
+struct Bag { n: Int }
+
+extension Bag {
+    func add(&self, n: Int) -> Int { n }
+    func add(&self, text: String) -> Int { text.len() }
+}
+
+func main() { print(Bag(n: 1).add("a") + Bag(n: 1).add(2)) }
+=== whole
+struct Bag { n: Int }
+
+extension Bag {
+    func add(&self, n: Int) -> Int { n }
+    public func add(&self, text: String) -> Int { text.len() }
+}
+
+func main() { print(Bag(n: 1).add("a") + Bag(n: 1).add(2)) }
+=== pub
+struct Bag { n: Int }
+
+extension Bag {
+    func add(&self, n: Int) -> Int { n }
+    pub func add(&self, text: String) -> Int { text.len() }
+}
+
+func main() { print(Bag(n: 1).add("a") + Bag(n: 1).add(2)) }
+
+##### pub_method
+=== old
+trait Shape {
+    func describe(&self) -> String { "shape" }
+}
+
+struct Square { side: Int }
+
+extension Square: Shape {
+    func describe(&self) -> String { "square" }
+}
+
+func main() { print(Square(side: 3).describe()) }
+=== whole
+trait Shape {
+    func describe(&self) -> String { "shape" }
+}
+
+struct Square { side: Int }
+
+extension Square: Shape {
+    public func describe(&self) -> String { "square" }
+}
+
+func main() { print(Square(side: 3).describe()) }
+=== pub
+trait Shape {
+    func describe(&self) -> String { "shape" }
+}
+
+struct Square { side: Int }
+
+extension Square: Shape {
+    pub func describe(&self) -> String { "square" }
+}
+
+func main() { print(Square(side: 3).describe()) }
+
+##### pub_init
+=== old
+struct Point { x: Int, y: Int }
+
+extension Point {
+    init(diagonal: Int) -> Point { Point(x: diagonal, y: diagonal) }
+}
+
+func main() { print(Point(diagonal: 2).x) }
+=== whole
+struct Point { x: Int, y: Int }
+
+extension Point {
+    public init(diagonal: Int) -> Point { Point(x: diagonal, y: diagonal) }
+}
+
+func main() { print(Point(diagonal: 2).x) }
+=== pub
+struct Point { x: Int, y: Int }
+
+extension Point {
+    pub init(diagonal: Int) -> Point { Point(x: diagonal, y: diagonal) }
+}
+
+func main() { print(Point(diagonal: 2).x) }
+
+##### pub_enum
+=== old
+enum Color { case Red, case Green }
+
+func name(c: &Color) -> Int {
+    match c {
+        case Red -> 1,
+        case Green -> 2
+    }
+}
+
+func main() { print(name(&Color.Red)) }
+=== whole
+public enum Color { case Red, case Green }
+
+func name(c: &Color) -> Int {
+    match c {
+        case Red -> 1,
+        case Green -> 2
+    }
+}
+
+func main() { print(name(&Color.Red)) }
+=== pub
+pub enum Color { case Red, case Green }
+
+func name(c: &Color) -> Int {
+    match c {
+        case Red -> 1,
+        case Green -> 2
+    }
+}
+
+func main() { print(name(&Color.Red)) }
+
+##### pub_enum_error
+=== old
+enum Outcome { case Done, case Error(code: Int) }
+
+func name(c: &Outcome) -> Int {
+    match c {
+        case Done -> 1,
+        case Error(code) -> code
+    }
+}
+
+func main() { print(name(&Outcome.Done)) }
+=== whole
+public enum Outcome { case Done, case Error(code: Int) }
+
+func name(c: &Outcome) -> Int {
+    match c {
+        case Done -> 1,
+        case Error(code) -> code
+    }
+}
+
+func main() { print(name(&Outcome.Done)) }
+=== pub
+pub enum Outcome { case Done, case Error(code: Int) }
+
+func name(c: &Outcome) -> Int {
+    match c {
+        case Done -> 1,
+        case Error(code) -> code
+    }
+}
+
+func main() { print(name(&Outcome.Done)) }
+
+##### a_pattern_arrow
+=== whole
+func show(n: Int) { print(n) }
+
+func parse(count: String, extra: Int?) -> Int {
+    let count = count.to_int() ?? 0
+    match extra {
+        case Some(more) -> show(count),
+        case None -> {}
+    }
+    print(count)
+    count
+}
+
+func main() { print(parse("12", 3)) }
+=== broken
+func show(n: Int) { print(n) }
+
+func parse(count: String, extra: Int?) -> Int {
+    let count = count.to_int(
+    match extra {
+        case Some(more) -> show(count),
+        case None -> {}
+    }
+    print(count)
+    count
+}
+
+func main() { print(parse("12", 3)) }
+
+##### arms
+=== whole
+func use(n: Int) -> Int { n }
+
+func pick(n: String, o: Int?) -> Int {
+    let n = n.len()
+    let r = match o {
+        case Some(v) -> use(v) + n,
+        case None -> n
+    }
+    if let v = o { print(v + n) }
+    r + n
+}
+
+func main() { print(pick("a", 1)) }
+=== letcut
+func use(n: Int) -> Int { n }
+
+func pick(n: String, o: Int?) -> Int {
+    let n = n.
+    let r = match o {
+        case Some(v) -> use(v) + n,
+        case None -> n
+    }
+    if let v = o { print(v + n) }
+    r + n
+}
+
+func main() { print(pick("a", 1)) }
+=== armcut
+func use(n: Int) -> Int { n }
+
+func pick(n: String, o: Int?) -> Int {
+    let n = n.len()
+    let r = match o {
+        case Some(v -> use(v) + n,
+        case None -> n
+    }
+    if let v = o { print(v + n) }
+    r + n
+}
+
+func main() { print(pick("a", 1)) }
+=== armcall
+func use(n: Int) -> Int { n }
+
+func pick(n: String, o: Int?) -> Int {
+    let n = n.len()
+    let r = match o {
+        case Some(v) -> use(v + n,
+        case None -> n
+    }
+    if let v = o { print(v + n) }
+    r + n
+}
+
+func main() { print(pick("a", 1)) }
+
+##### arm_guard
+=== whole
+func pick(n: String, o: Int?) -> Int {
+    let n = n.len()
+    match o {
+        case Some(v) if v > n -> { return 1 },
+        case _ -> {}
+    }
+    n
+}
+
+func main() { print(pick("a", 1)) }
+=== cut
+func pick(n: String, o: Int?) -> Int {
+    let n = n.len(
+    match o {
+        case Some(v) if v > n -> { return 1 },
+        case _ -> {}
+    }
+    n
+}
+
+func main() { print(pick("a", 1)) }
+
+##### arm_oneline
+=== whole
+func pick(n: String, o: Int?) -> Int {
+    let n = n.len()
+    let r = match o { case Some(v) -> n, case None -> 0 }
+    n + r
+}
+
+func main() { print(pick("a", 1)) }
+=== cut
+func pick(n: String, o: Int?) -> Int {
+    let n = n.len(
+    let r = match o { case Some(v) -> n, case None -> 0 }
+    n + r
+}
+
+func main() { print(pick("a", 1)) }
+
+##### map_key
+=== whole
+func keys(n: String) -> Int {
+    let n = n.len()
+    let m: Map<Int, Int> = {n: 1}
+    print(m.len())
+    n
+}
+
+func main() { print(keys("a")) }
+=== cut
+func keys(n: String) -> Int {
+    let n = n.len(
+    let m: Map<Int, Int> = {n: 1}
+    print(m.len())
+    n
+}
+
+func main() { print(keys("a")) }
+
+##### block_value
+=== whole
+func f(n: String, a: Bool, o: Int?) -> Int {
+    let n = n.len()
+    let r = if a {
+        n
+    } else {
+        n
+    }
+    let g = { x: Int in
+        print(x)
+        n
+    }
+    let q = match o {
+        case Some(_) -> {
+            n
+        },
+        case None -> {
+            n
+        }
+    }
+    let t = try! Vector<Int>().map { x in
+        print(x)
+        n
+    }
+    print(t.len())
+    r + g(1) + q
+}
+
+func main() { print(f("a", true, 1)) }
+=== cut
+func f(n: String, a: Bool, o: Int?) -> Int {
+    let n = n.len(
+    let r = if a {
+        n
+    } else {
+        n
+    }
+    let g = { x: Int in
+        print(x)
+        n
+    }
+    let q = match o {
+        case Some(_) -> {
+            n
+        },
+        case None -> {
+            n
+        }
+    }
+    let t = try! Vector<Int>().map { x in
+        print(x)
+        n
+    }
+    print(t.len())
+    r + g(1) + q
+}
+
+func main() { print(f("a", true, 1)) }
+
+##### iflet_head2
+=== old
+func scan(v: String, ready: Bool) -> Int {
+    var sum = 0
+    if ready {
+        print(v)
+        sum = sum + 1
+    }
+    print(v)
+    sum
+}
+
+func main() { print(scan("1", true)) }
+=== whole
+func scan(v: String, ready: Bool) -> Int {
+    var sum = 0
+    if let v = v.to_int() {
+        print(v)
+        sum = sum + 1
+    }
+    print(v)
+    sum
+}
+
+func main() { print(scan("1", true)) }
+=== call
+func scan(v: String, ready: Bool) -> Int {
+    var sum = 0
+    if let v = v.to_int( {
+        print(v)
+        sum = sum + 1
+    }
+    print(v)
+    sum
+}
+
+func main() { print(scan("1", true)) }
+=== eq
+func scan(v: String, ready: Bool) -> Int {
+    var sum = 0
+    if let v = {
+        print(v)
+        sum = sum + 1
+    }
+    print(v)
+    sum
+}
+
+func main() { print(scan("1", true)) }
+=== dot
+func scan(v: String, ready: Bool) -> Int {
+    var sum = 0
+    if let v = v. {
+        print(v)
+        sum = sum + 1
+    }
+    print(v)
+    sum
+}
+
+func main() { print(scan("1", true)) }
+
+##### whole_stand2
+=== old
+func check(source: String) -> Int { source.len() }
+
+func tested(size: String) -> Int {
+    let source = "
+        func inner(size: Int) -> Int \{
+            size + 1
+        \}
+    "
+    print(size)
+    check(source)
+}
+
+func main() { print(tested("a")) }
+=== whole
+func check(source: String) -> Int { source.len() }
+
+func tested(size: String) -> Int {
+    let source = "
+        func inner(size: Int) -> Int \{
+            size + 1
+        \}
+    "
+    let size = size.len()
+    print(size)
+    check(source)
+}
+
+func main() { print(tested("a")) }
+=== insert
+func check(source: String) -> Int { source.len() }
+
+func tested(size: String) -> Int {
+    let source = "
+        func inner(size: Int) -> Int \{
+            size + 1
+        \}
+    "
+    let size = size.len(
+    print(size)
+    check(source)
+}
+
+func main() { print(tested("a")) }
+
+##### ext_other
+=== old
+struct A { x: Int, y: Int }
+
+struct B { x: String, y: Int }
+
+extension A {
+    func first(&self) { print(self.x) }
+}
+
+func main() { print(A(1, 2).y) }
+=== whole
+struct A { x: Int, y: Int }
+
+struct B { x: String, y: Int }
+
+extension B: Printable {
+    func first(&self) { print(self.x) }
+}
+
+func main() { print(A(1, 2).y) }
+=== head
+struct A { x: Int, y: Int }
+
+struct B { x: String, y: Int }
+
+extension B: {
+    func first(&self) { print(self.x) }
+}
+
+func main() { print(A(1, 2).y) }
+
+##### wrap_known
+=== old
+func wrap(n: String, a: Bool) {
+    let n = n.len()
+    print(n)
+    print(n)
+    print(a)
+    print(1)
+}
+
+func main() { wrap("a", true) }
+=== whole
+func wrap(n: String, a: Bool) {
+    if a {
+    let n = n.len()
+    print(n)
+    }
+    print(n)
+    print(a)
+    print(1)
+}
+
+func main() { wrap("a", true) }
+=== after
+func wrap(n: String, a: Bool) {
+    if a {
+    let n = n.len()
+    print(n)
+    }
+    print(n)
+    print(a
+    print(1)
+}
+
+func main() { wrap("a", true) }
+
+##### string_import
+=== old
+func other(n: Int) -> Int { n }
+
+func main() { print(other(1)) }
+=== whole
+func help() -> String {
+    "usage: tool [WORDS]
+import nothing
+type Word = Missing
+static LIMIT: Nowhere = 3
+    "
+}
+
+func other(n: Int) -> Int { n }
+
+func main() { print(help()); print(other(1)) }
+=== cut
+func help() -> String {
+    "usage: tool [WORDS]
+import nothing
+type Word = Missing
+static LIMIT: Nowhere = 3
+    "
+}
+
+func other(n: Int) -> Int { n. }
+
+func main() { print(help()); print(other(1)) }
+
+##### init_lost
+=== old
+struct Point { x: Int, y: Int }
+
+extension Point {
+    func sum(&self) -> Int { self.x + self.y }
+}
+
+func main() { print(Point(diagonal: 2).sum()) }
+=== whole
+struct Point { x: Int, y: Int }
+
+extension Point {
+    init(diagonal: Int) -> Point { Point(x: diagonal, y: diagonal) }
+    func sum(&self) -> Int { self.x + self.y }
+}
+
+func main() { print(Point(diagonal: 2).sum()) }
+=== head
+struct Point { x: Int, y: Int }
+
+extension Point {
+    init(diagonal: Int -> Point { Point(x: diagonal, y: diagonal) }
+    func sum(&self) -> Int { self.x + self.y }
+}
+
+func main() { print(Point(diagonal: 2).sum()) }
+=== ret
+struct Point { x: Int, y: Int }
+
+extension Point {
+    init(diagonal: Int) -> { Point(x: diagonal, y: diagonal) }
+    func sum(&self) -> Int { self.x + self.y }
+}
+
+func main() { print(Point(diagonal: 2).sum()) }
+
+##### ext_lost
+=== old
+struct Bag { n: Int }
+
+extension Bag {
+    func add(&self, text: String) -> Int { text.len() }
+}
+
+func main() {
+    let b = Bag(n: 1)
+    print(b.add(1) + b.add("a"))
+    print(b)
+}
+=== whole
+struct Bag { n: Int }
+
+extension Bag {
+    func add(&self, text: String) -> Int { text.len() }
+}
+
+extension Bag: Printable {
+    func add(&self, n: Int) -> Int { n }
+    func format(&self, into: &var StringBuilder) { try! into.append(self.n) }
+}
+
+func main() {
+    let b = Bag(n: 1)
+    print(b.add(1) + b.add("a"))
+    print(b)
+}
+=== head
+struct Bag { n: Int }
+
+extension Bag {
+    func add(&self, text: String) -> Int { text.len() }
+}
+
+extension Bag: Printable< {
+    func add(&self, n: Int) -> Int { n }
+    func format(&self, into: &var StringBuilder) { try! into.append(self.n) }
+}
+
+func main() {
+    let b = Bag(n: 1)
+    print(b.add(1) + b.add("a"))
+    print(b)
+}
+=== paren
+struct Bag { n: Int }
+
+extension Bag {
+    func add(&self, text: String) -> Int { text.len() }
+}
+
+extension Bag: (Printable {
+    func add(&self, n: Int) -> Int { n }
+    func format(&self, into: &var StringBuilder) { try! into.append(self.n) }
+}
+
+func main() {
+    let b = Bag(n: 1)
+    print(b.add(1) + b.add("a"))
+    print(b)
+}
+
+##### label_of_outer_call2
+=== old
+struct Item { at: Int }
+
+func keep(item: Item, at: String) -> Int { item.at + at.len() }
+
+func main() { print(keep(Item(at: 1), at: "x")) }
+=== whole
+public struct Item { at: Int }
+
+func keep(item: Item, at: String) -> Int { item.at + at.len() }
+
+func main() { print(keep(Item(at: 1), at: "x")) }
+=== pub
+pub struct Item { at: Int }
+
+func keep(item: Item, at: String) -> Int { item.at + at.len() }
+
+func main() { print(keep(Item(at: 1), at: "x")) }
+
+##### deinit_lost
+=== old
+func main() {  }
+=== whole
+struct Res: NoCopy { id: Int }
+
+extension Res {
+    func deinit(&var self) { print("gone") }
+}
+
+func main() { let _r = Res(id: 1) }
+=== field
+struct Res: NoCopy { id: Int, name: }
+
+extension Res {
+    func deinit(&var self) { print("gone") }
+}
+
+func main() { let _r = Res(id: 1) }
+
+##### m_arm_of_mute_match
+=== whole
+func f(n: String?) -> Int {
+    let n = n!.to_int()
+    match n {
+        case Some(v) -> print(v),
+        case None -> {}
+    }
+    0
+}
+
+func main() { print(f("1")) }
+=== cut
+func f(n: String?) -> Int {
+    let n = n!.to_int(
+    match n {
+        case Some(v) -> print(v),
+        case None -> {}
+    }
+    0
+}
+
+func main() { print(f("1")) }
+
+##### m_rebound
+=== whole
+func f(n: String) -> Int {
+    let n = n.len()
+    let n = [n]
+    n.len()
+}
+
+func main() { print(f("a")) }
+=== cut
+func f(n: String) -> Int {
+    let n = n.len(
+    let n = [n]
+    n.len()
+}
+
+func main() { print(f("a")) }
+
+##### m_range_end
+=== whole
+func f(n: String) -> Int {
+    let n = n.len()
+    var sum = 0
+    for i in 0..n { sum = sum + i }
+    sum
+}
+
+func main() { print(f("a")) }
+=== cut
+func f(n: String) -> Int {
+    let n = n.len(
+    var sum = 0
+    for i in 0..n { sum = sum + i }
+    sum
+}
+
+func main() { print(f("a")) }
+
+##### m_head_type
+=== old
+func f(n: Int) -> Int {
+    let m = [n]
+    print(k)
+    m.len()
+}
+
+func main() { print(f("a", 1)) }
+=== whole
+func f(n: String, k: Int) -> Int {
+    let m = [n]
+    print(k)
+    m.len()
+}
+
+func main() { print(f("a", 1)) }
+=== cut
+func f(n: String, k: ) -> Int {
+    let m = [n]
+    print(k)
+    m.len()
+}
+
+func main() { print(f("a", 1)) }
+=== open
+func f(n: String, k: Int -> Int {
+    let m = [n]
+    print(k)
+    m.len()
+}
+
+func main() { print(f("a", 1)) }
+
+##### m_stand_binder
+=== old
+func f(v: String) {
+    if let v = v.index_of(65) {
+        let w = [v]
+        print(w.len())
+    }
+    if let v = v.to_int() {
+        let w = [v]
+        print(w.len())
+    }
+    print(v)
+}
+
+func main() { f("a") }
+=== whole
+func f(v: String) {
+    if let v = v.index_of(65) {
+        let w = [v]
+        print(w.len())
+    }
+    if let v = v.to_float() {
+        let w = [v]
+        print(w.len())
+    }
+    print(v)
+}
+
+func main() { f("a") }
+=== cut
+func f(v: String) {
+    if let v = v.index_of(65) {
+        let w = [v]
+        print(w.len())
+    }
+    if let v = v.to_float( {
+        let w = [v]
+        print(w.len())
+    }
+    print(v)
+}
+
+func main() { f("a") }
+
+##### renamed_body keeps 4
+=== old
+func size(of: String) -> Bool {
+    let ok = Vector<Int>().is_empty()
+    ok
+}
+
+func main() { print(size("a")) }
+=== whole
+func length(of: String) -> Bool {
+    let ok = Vector<Int>().is_empty()
+    ok
+}
+
+func main() { print(length("a")) }
+=== head
+func length(of: String -> Bool {
+    let ok = Vector<Int>().is_empty()
+    ok
+}
+
+func main() { print(length("a")) }
+
+##### shadow keeps 2
+=== old
+struct Vector { n: Int }
+
+func main() { print(1) }
+=== whole
+func make() -> Int { Vector<Int>().len() }
+
+func main() { print(Vector<Int>().len() + make()) }
+=== head
+func make( -> Int { Vector<Int>().len() }
+
+func main() { print(Vector<Int>().len() + make()) }
+
+##### closure_shadow keeps 6
+=== whole
+func size(a: Int) -> Int { a }
+
+func f() -> Int {
+    let t = try! Vector<Int>().map({ size in
+        print(size)
+        size + 1
+    })
+    print(t.len())
+    size(2)
+}
+
+func main() { print(f()) }
+=== taken
+func size(a: Int) -> Int { a }
+
+func f() -> Int {
+    let t = try! Vector<Int>().map({ size in
+        print(size)
+        size + 1
+    print(t.len())
+    size(2)
+}
+
+func main() { print(f()) }
+=== cut
+func size(a: Int) -> Int { a }
+
+func f() -> Int {
+    let t = try! Vector<Int>().map({ size in (
+        print(size)
+        size + 1
+    })
+    print(t.len())
+    size(2)
+}
+
+func main() { print(f()) }
+
+##### crlf_body keeps 8 crlf
+=== old
+func total(a: Int, b: Int) -> Int {
+
+    let r = a + b
+
+    let s = r + 1
+
+    s
+}
+
+func main() { print(total(1, 2)) }
+=== whole
+func total(a: Int, b: Int) -> Int {
+
+    let r = a + b
+
+    let s = r + 2
+
+    s
+}
+
+func main() { print(total(1, 2)) }
+=== cut
+func total(a: Int, b: Int) -> Int {
+
+    let r = a + b
+
+    let s = r + (
+
+    s
+}
+
+func main() { print(total(1, 2)) }
+
+##### blank_crlf keeps 6 crlf
+=== old
+func size(n: Int) -> Int { n }
+
+func other(of: String) -> Int { of.len() }
+
+func main() { print(size(1) + other("a")) }
+=== whole
+func size(n: Int) -> Int { n }
+
+public func other(of: String) -> Int { of.len() }
+
+func main() { print(size(1) + other("a")) }
+=== pub
+func size(n: Int) -> Int { n }
+
+pub func other(of: String) -> Int { of.len() }
+
+func main() { print(size(1) + other("a")) }
+=== cut
+func size(n: Int) -> Int { n }
+
+func other(of: String -> Int { of.len() }
+
+func main() { print(size(1) + other("a")) }
+
+##### closure_dedent keeps 5
+=== whole
+func f(n: String) -> Int {
+    let t = try! Vector<Int>().map({ n in
+        print(n)
+        n + 1
+    })
+    print(t.len())
+    n.len()
+}
+
+func main() { print(f("a")) }
+=== taken
+func f(n: String) -> Int {
+    let t = try! Vector<Int>().map({ n in
+        print(n)
+        n + 1
+    print(t.len())
+    n.len()
+}
+
+func main() { print(f("a")) }
+
+##### match_no_brace keeps 24
+=== old
+enum Kind { case One, case Two(n: Int) }
+
+func main() {
+    let s = "outer"
+    let k = Kind.Two(n: 3)
+    print(s)
+    print(k)
+}
+=== whole
+enum Kind { case One, case Two(n: Int) }
+
+func main() {
+    let s = "outer"
+    let k = Kind.Two(n: 3)
+    match k {
+        case One -> { print(s) },
+        case Two(n) -> {
+            let s = s.len() + n
+            print(s)
+        }
+    }
+    print(s)
+}
+=== nobrace
+enum Kind { case One, case Two(n: Int) }
+
+func main() {
+    let s = "outer"
+    let k = Kind.Two(n: 3)
+    match k
+        case One -> { print(s) },
+        case Two(n) -> {
+            let s = s.len() + n
+            print(s)
+        }
+    }
+    print(s)
+}
+=== nohead
+enum Kind { case One, case Two(n: Int) }
+
+func main() {
+    let s = "outer"
+    let k = Kind.Two(n: 3)
+    match {
+        case One -> { print(s) },
+        case Two(n) -> {
+            let s = s.len() + n
+            print(s)
+        }
+    }
+    print(s)
+}
+=== paren
+enum Kind { case One, case Two(n: Int) }
+
+func main() {
+    let s = "outer"
+    let k = Kind.Two(n: 3)
+    match (k {
+        case One -> { print(s) },
+        case Two(n) -> {
+            let s = s.len() + n
+            print(s)
+        }
+    }
+    print(s)
+}
+
+##### string_body keeps 5
+=== old
+func main() { print(1) }
+=== whole
+func tested(size: String) -> Int {
+    let text = "
+        let size = 5
+    "
+    let k = size.len()
+    print(size)
+    k + text.len()
+}
+
+func main() { print(tested("a")) }
+=== cut
+func tested(size: String) -> Int {
+    let text = "
+        let size = 5
+    "
+    let k = size.len(
+    print(size)
+    k + text.len()
+}
+
+func main() { print(tested("a")) }
+
+##### r3_s1_two_open_strings
+=== whole
+func one(n: String) -> Int {
+    let n = n.len()
+    print("a")
+    n
+}
+
+func two(n: Bool) {
+    print("b")
+    print(n)
+}
+
+func main() {}
+=== cut
+func one(n: String) -> Int {
+    let n = n.len()
+    print("a
+    n
+}
+
+func two(n: Bool) {
+    print("b
+    print(n)
+}
+
+func main() {}
+
+##### r3_s1_two_open_strings_new
+=== old
+func two(n: Bool) {
+    print("b")
+    print(n)
+}
+
+func main() {}
+=== whole
+func one(n: String) -> Int {
+    let n = n.len()
+    print("a")
+    n
+}
+
+func two(n: Bool) {
+    print("b")
+    print(n)
+}
+
+func main() {}
+=== cut
+func one(n: String) -> Int {
+    let n = n.len()
+    print("a
+    n
+}
+
+func two(n: Bool) {
+    print("b
+    print(n)
+}
+
+func main() {}
+
+##### r3_s2_escape_in_interpolation
+=== whole
+func id(s: String) -> String { s }
+
+func one(n: String) {
+    print("{id("\"")}")
+    print(1)
+}
+
+func two(n: Int) {
+    print("{id("\"")}")
+    print(n)
+}
+
+func main() {}
+=== cut
+func id(s: String) -> String { s }
+
+func one(n: String) {
+    print("{id("\"")}")
+    print(1
+}
+
+func two(n: Int) {
+    print("{id("\"")}")
+    print(n)
+}
+
+func main() {}
+
+##### r3_s2_escape_in_interpolation_new
+=== old
+func id(s: String) -> String { s }
+
+func two(n: Int) {
+    print("{id("\"")}")
+    print(n)
+}
+
+func main() {}
+=== whole
+func id(s: String) -> String { s }
+
+func one(n: String) {
+    print("{id("\"")}")
+    print(1)
+}
+
+func two(n: Int) {
+    print("{id("\"")}")
+    print(n)
+}
+
+func main() {}
+=== cut
+func id(s: String) -> String { s }
+
+func one(n: String) {
+    print("{id("\"")}")
+    print(1
+}
+
+func two(n: Int) {
+    print("{id("\"")}")
+    print(n)
+}
+
+func main() {}
+
+##### r3_s3_open_above_a_real_one
+=== whole
+func note(n: String) {
+    print("go")
+    let text = "one
+    let n = 5
+    two"
+    print(n)
+    print(text)
+}
+
+func main() {}
+=== cut
+func note(n: String) {
+    print("go
+    let text = "one
+    let n = 5
+    two"
+    print(n)
+    print(text)
+}
+
+func main() {}
+
+##### r3_s3_open_above_a_real_one_new
+=== old
+func main() {}
+=== whole
+func note(n: String) {
+    print("go")
+    let text = "one
+    let n = 5
+    two"
+    print(n)
+    print(text)
+}
+
+func main() {}
+=== cut
+func note(n: String) {
+    print("go
+    let text = "one
+    let n = 5
+    two"
+    print(n)
+    print(text)
+}
+
+func main() {}
+
+##### r3_s4_url_on_last_line
+=== whole
+func help() -> String {
+    "usage
+import nothing
+type Word = Missing
+see http://saw.dev"
+}
+
+func other() -> Int { 1 }
+
+func main() {}
+=== cut
+func help() -> String {
+    "usage
+import nothing
+type Word = Missing
+see http://saw.dev"
+}
+
+func other() -> Int { 1 + }
+
+func main() {}
+
+##### r3_s4_url_on_last_line_new
+=== old
+func help() -> String {
+    "usage
+import nothing
+type Word = Missing
+see http://saw.dev"
+}
+
+func main() {}
+=== whole
+func help() -> String {
+    "usage
+import nothing
+type Word = Missing
+see http://saw.dev"
+}
+
+func other() -> Int { 1 }
+
+func main() {}
+=== cut
+func help() -> String {
+    "usage
+import nothing
+type Word = Missing
+see http://saw.dev"
+}
+
+func other() -> Int { 1 + }
+
+func main() {}
+
+##### r3_s5_own_quote_other_function
+=== whole
+func first() {
+    print("go")
+}
+
+func note(n: String) {
+    let text = "one
+    let n = 5
+    two"
+    print(n)
+    print(text)
+}
+
+func main() {}
+=== cut
+func first() {
+    print("go
+}
+
+func note(n: String) {
+    let text = "one
+    let n = 5
+    two"
+    print(n)
+    print(text)
+}
+
+func main() {}
+
+##### r3_s5_own_quote_other_function_new
+=== old
+func note(n: String) {
+    let text = "one
+    let n = 5
+    two"
+    print(n)
+    print(text)
+}
+
+func main() {}
+=== whole
+func first() {
+    print("go")
+}
+
+func note(n: String) {
+    let text = "one
+    let n = 5
+    two"
+    print(n)
+    print(text)
+}
+
+func main() {}
+=== cut
+func first() {
+    print("go
+}
+
+func note(n: String) {
+    let text = "one
+    let n = 5
+    two"
+    print(n)
+    print(text)
+}
+
+func main() {}
+
+##### r3_h1_condition_ends_in_a_dot
+=== whole
+func f(n: String, a: Bool) {
+    if a {
+        let n = n.len()
+        print(n)
+    }
+    print(n)
+}
+
+func main() {}
+=== dot
+func f(n: String, a: Bool) {
+    if a. {
+        let n = n.len()
+        print(n)
+    }
+    print(n)
+}
+
+func main() {}
+=== word
+func f(n: String, a: Bool) {
+    if a b {
+        let n = n.len()
+        print(n)
+    }
+    print(n)
+}
+
+func main() {}
+=== let
+func f(n: String, a: Bool) {
+    if let = {
+        let n = n.len()
+        print(n)
+    }
+    print(n)
+}
+
+func main() {}
+=== else
+func f(n: String, a: Bool) {
+    i a {
+        let n = n.len()
+        print(n)
+    }
+    print(n)
+}
+
+func main() {}
+
+##### r3_h1_condition_ends_in_a_dot_old_bare
+=== old
+func f(n: String, a: Bool) {
+    print(n)
+}
+
+func main() {}
+=== whole
+func f(n: String, a: Bool) {
+    if a {
+        let n = n.len()
+        print(n)
+    }
+    print(n)
+}
+
+func main() {}
+=== dot
+func f(n: String, a: Bool) {
+    if a. {
+        let n = n.len()
+        print(n)
+    }
+    print(n)
+}
+
+func main() {}
+=== word
+func f(n: String, a: Bool) {
+    if a b {
+        let n = n.len()
+        print(n)
+    }
+    print(n)
+}
+
+func main() {}
+=== let
+func f(n: String, a: Bool) {
+    if let = {
+        let n = n.len()
+        print(n)
+    }
+    print(n)
+}
+
+func main() {}
+=== else
+func f(n: String, a: Bool) {
+    i a {
+        let n = n.len()
+        print(n)
+    }
+    print(n)
+}
+
+func main() {}
+
+##### r3_h1_condition_ends_in_a_dot_new
+=== old
+func main() {}
+=== whole
+func f(n: String, a: Bool) {
+    if a {
+        let n = n.len()
+        print(n)
+    }
+    print(n)
+}
+
+func main() {}
+=== dot
+func f(n: String, a: Bool) {
+    if a. {
+        let n = n.len()
+        print(n)
+    }
+    print(n)
+}
+
+func main() {}
+=== word
+func f(n: String, a: Bool) {
+    if a b {
+        let n = n.len()
+        print(n)
+    }
+    print(n)
+}
+
+func main() {}
+=== let
+func f(n: String, a: Bool) {
+    if let = {
+        let n = n.len()
+        print(n)
+    }
+    print(n)
+}
+
+func main() {}
+=== else
+func f(n: String, a: Bool) {
+    i a {
+        let n = n.len()
+        print(n)
+    }
+    print(n)
+}
+
+func main() {}
+
+##### r3_h2_value_block
+=== whole
+func f(n: String, a: Bool) {
+    let r = if a {
+        let n = n.len()
+        n
+    } else { 3 }
+    print(n)
+    print(r)
+}
+
+func main() {}
+=== bare
+func f(n: String, a: Bool) {
+    let r = if {
+        let n = n.len()
+        n
+    } else { 3 }
+    print(n)
+    print(r)
+}
+
+func main() {}
+
+##### r3_h2_value_block_new
+=== old
+func main() {}
+=== whole
+func f(n: String, a: Bool) {
+    let r = if a {
+        let n = n.len()
+        n
+    } else { 3 }
+    print(n)
+    print(r)
+}
+
+func main() {}
+=== bare
+func f(n: String, a: Bool) {
+    let r = if {
+        let n = n.len()
+        n
+    } else { 3 }
+    print(n)
+    print(r)
+}
+
+func main() {}
+
+##### r3_h3_range_half
+=== whole
+func f(n: String) {
+    for i in 0..3 {
+        let n = n.len()
+        print(n + i)
+    }
+    print(n)
+}
+
+func main() {}
+=== in
+func f(n: String) {
+    for i 0..3 {
+        let n = n.len()
+        print(n + i)
+    }
+    print(n)
+}
+
+func main() {}
+
+##### r3_h3_range_half_old_bare
+=== old
+func f(n: String) {
+    print(n)
+}
+
+func main() {}
+=== whole
+func f(n: String) {
+    for i in 0..3 {
+        let n = n.len()
+        print(n + i)
+    }
+    print(n)
+}
+
+func main() {}
+=== in
+func f(n: String) {
+    for i 0..3 {
+        let n = n.len()
+        print(n + i)
+    }
+    print(n)
+}
+
+func main() {}
+
+##### r3_h3_range_half_new
+=== old
+func main() {}
+=== whole
+func f(n: String) {
+    for i in 0..3 {
+        let n = n.len()
+        print(n + i)
+    }
+    print(n)
+}
+
+func main() {}
+=== in
+func f(n: String) {
+    for i 0..3 {
+        let n = n.len()
+        print(n + i)
+    }
+    print(n)
+}
+
+func main() {}
+
+##### r3_h4_else_half
+=== whole
+func f(n: String, a: Bool) {
+    if a {
+        let n = n.len()
+        print(n)
+    } else {
+        print(n)
+    }
+    print(n)
+}
+
+func main() {}
+=== els
+func f(n: String, a: Bool) {
+    if a {
+        let n = n.len()
+        print(n)
+    } els {
+        print(n)
+    }
+    print(n)
+}
+
+func main() {}
+=== e
+func f(n: String, a: Bool) {
+    if a {
+        let n = n.len()
+        print(n)
+    } e {
+        print(n)
+    }
+    print(n)
+}
+
+func main() {}
+=== none
+func f(n: String, a: Bool) {
+    if a {
+        let n = n.len()
+        print(n)
+    } {
+        print(n)
+    }
+    print(n)
+}
+
+func main() {}
+
+##### r3_h4_else_half_old_bare
+=== old
+func f(n: String, a: Bool) {
+    if a {
+        let n = n.len()
+        print(n)
+    }
+    print(n)
+}
+
+func main() {}
+=== whole
+func f(n: String, a: Bool) {
+    if a {
+        let n = n.len()
+        print(n)
+    } else {
+        print(n)
+    }
+    print(n)
+}
+
+func main() {}
+=== els
+func f(n: String, a: Bool) {
+    if a {
+        let n = n.len()
+        print(n)
+    } els {
+        print(n)
+    }
+    print(n)
+}
+
+func main() {}
+=== e
+func f(n: String, a: Bool) {
+    if a {
+        let n = n.len()
+        print(n)
+    } e {
+        print(n)
+    }
+    print(n)
+}
+
+func main() {}
+=== none
+func f(n: String, a: Bool) {
+    if a {
+        let n = n.len()
+        print(n)
+    } {
+        print(n)
+    }
+    print(n)
+}
+
+func main() {}
+
+##### r3_h4_else_half_new
+=== old
+func main() {}
+=== whole
+func f(n: String, a: Bool) {
+    if a {
+        let n = n.len()
+        print(n)
+    } else {
+        print(n)
+    }
+    print(n)
+}
+
+func main() {}
+=== els
+func f(n: String, a: Bool) {
+    if a {
+        let n = n.len()
+        print(n)
+    } els {
+        print(n)
+    }
+    print(n)
+}
+
+func main() {}
+=== e
+func f(n: String, a: Bool) {
+    if a {
+        let n = n.len()
+        print(n)
+    } e {
+        print(n)
+    }
+    print(n)
+}
+
+func main() {}
+=== none
+func f(n: String, a: Bool) {
+    if a {
+        let n = n.len()
+        print(n)
+    } {
+        print(n)
+    }
+    print(n)
+}
+
+func main() {}
+
+##### r3_h5_else_not_indented
+=== whole
+func f(n: String, a: Bool) {
+    if a {
+    let n = n.len()
+    print(n)
+    } else {
+    print(n)
+    }
+    print(n)
+    print(1)
+}
+
+func main() {}
+=== below
+func f(n: String, a: Bool) {
+    if a {
+    let n = n.len()
+    print(n)
+    } else {
+    print(n)
+    }
+    print(n)
+    print(1
+}
+
+func main() {}
+
+##### r3_h5_else_not_indented_old_bare keeps 11
+=== old
+func f(n: String, a: Bool) {
+    let n = n.len()
+    print(n)
+    print(n)
+    print(1)
+}
+
+func main() {}
+=== whole
+func f(n: String, a: Bool) {
+    if a {
+    let n = n.len()
+    print(n)
+    } else {
+    print(n)
+    }
+    print(n)
+    print(1)
+}
+
+func main() {}
+=== below
+func f(n: String, a: Bool) {
+    if a {
+    let n = n.len()
+    print(n)
+    } else {
+    print(n)
+    }
+    print(n)
+    print(1
+}
+
+func main() {}
+
+##### r3_h5_else_not_indented_new keeps 11
+=== old
+func main() {}
+=== whole
+func f(n: String, a: Bool) {
+    if a {
+    let n = n.len()
+    print(n)
+    } else {
+    print(n)
+    }
+    print(n)
+    print(1)
+}
+
+func main() {}
+=== below
+func f(n: String, a: Bool) {
+    if a {
+    let n = n.len()
+    print(n)
+    } else {
+    print(n)
+    }
+    print(n)
+    print(1
+}
+
+func main() {}
+
+##### r3_h6_partly_indented
+=== whole
+func f(n: String, a: Bool) {
+    if a {
+        print(a)
+    let n = n.len()
+    print(n)
+    }
+    print(n)
+    print(1)
+}
+
+func main() {}
+=== below
+func f(n: String, a: Bool) {
+    if a {
+        print(a)
+    let n = n.len()
+    print(n)
+    }
+    print(n)
+    print(1
+}
+
+func main() {}
+
+##### r3_h6_partly_indented_old_bare
+=== old
+func f(n: String, a: Bool) {
+    let n = n.len()
+    print(n)
+    print(n)
+    print(1)
+}
+
+func main() {}
+=== whole
+func f(n: String, a: Bool) {
+    if a {
+        print(a)
+    let n = n.len()
+    print(n)
+    }
+    print(n)
+    print(1)
+}
+
+func main() {}
+=== below
+func f(n: String, a: Bool) {
+    if a {
+        print(a)
+    let n = n.len()
+    print(n)
+    }
+    print(n)
+    print(1
+}
+
+func main() {}
+
+##### r3_h6_partly_indented_new
+=== old
+func main() {}
+=== whole
+func f(n: String, a: Bool) {
+    if a {
+        print(a)
+    let n = n.len()
+    print(n)
+    }
+    print(n)
+    print(1)
+}
+
+func main() {}
+=== below
+func f(n: String, a: Bool) {
+    if a {
+        print(a)
+    let n = n.len()
+    print(n)
+    }
+    print(n)
+    print(1
+}
+
+func main() {}
+
+##### r3_h7_closure_head
+=== whole
+func f(n: String, xs: Vector<Int>) {
+    xs.each { x in
+        let n = n.len()
+        print(n + x)
+    }
+    print(n)
+}
+
+func main() {}
+=== dot
+func f(n: String, xs: Vector<Int>) {
+    xs. { x in
+        let n = n.len()
+        print(n + x)
+    }
+    print(n)
+}
+
+func main() {}
+
+##### r3_h7_closure_head_old_bare
+=== old
+func f(n: String, xs: Vector<Int>) {
+    print(n)
+}
+
+func main() {}
+=== whole
+func f(n: String, xs: Vector<Int>) {
+    xs.each { x in
+        let n = n.len()
+        print(n + x)
+    }
+    print(n)
+}
+
+func main() {}
+=== dot
+func f(n: String, xs: Vector<Int>) {
+    xs. { x in
+        let n = n.len()
+        print(n + x)
+    }
+    print(n)
+}
+
+func main() {}
+
+##### r3_h7_closure_head_new
+=== old
+func main() {}
+=== whole
+func f(n: String, xs: Vector<Int>) {
+    xs.each { x in
+        let n = n.len()
+        print(n + x)
+    }
+    print(n)
+}
+
+func main() {}
+=== dot
+func f(n: String, xs: Vector<Int>) {
+    xs. { x in
+        let n = n.len()
+        print(n + x)
+    }
+    print(n)
+}
+
+func main() {}
+
+##### r3_d1_specialized_extension
+=== whole
+struct Box2<T> { value: T }
+
+extension Box2<String> {
+    func text(&self) {
+        let v = self.value
+        print(v)
+    }
+}
+
+func main() {}
+=== colon
+struct Box2<T> { value: T }
+
+extension Box2<String>: {
+    func text(&self) {
+        let v = self.value
+        print(v)
+    }
+}
+
+func main() {}
+
+##### r3_d1_specialized_extension_old_int
+=== old
+struct Box2<T> { value: T }
+
+extension Box2<Int> {
+    func text(&self) {
+        let v = self.value
+        print(v)
+    }
+}
+
+func main() {}
+=== whole
+struct Box2<T> { value: T }
+
+extension Box2<String> {
+    func text(&self) {
+        let v = self.value
+        print(v)
+    }
+}
+
+func main() {}
+=== colon
+struct Box2<T> { value: T }
+
+extension Box2<String>: {
+    func text(&self) {
+        let v = self.value
+        print(v)
+    }
+}
+
+func main() {}
+
+##### r3_d1_specialized_extension_new
+=== old
+struct Box2<T> { value: T }
+
+func main() {}
+=== whole
+struct Box2<T> { value: T }
+
+extension Box2<String> {
+    func text(&self) {
+        let v = self.value
+        print(v)
+    }
+}
+
+func main() {}
+=== colon
+struct Box2<T> { value: T }
+
+extension Box2<String>: {
+    func text(&self) {
+        let v = self.value
+        print(v)
+    }
+}
+
+func main() {}
+
+##### r3_d2_other_conformance
+=== whole
+trait Named { func name(&self) -> String { "n" } }
+
+trait Sized { func name(&self) -> String { "s" } }
+
+struct Dog { size: Int }
+
+extension Dog: Sized {
+    func size(&self) -> Int { self.size }
+}
+
+func show(d: &Dog) { print(d.name()) }
+
+func main() {}
+=== comma
+trait Named { func name(&self) -> String { "n" } }
+
+trait Sized { func name(&self) -> String { "s" } }
+
+struct Dog { size: Int }
+
+extension Dog: Sized, {
+    func size(&self) -> Int { self.size }
+}
+
+func show(d: &Dog) { print(d.name()) }
+
+func main() {}
+
+##### r3_d2_other_conformance_old_named
+=== old
+trait Named { func name(&self) -> String { "n" } }
+
+trait Sized { func name(&self) -> String { "s" } }
+
+struct Dog { size: Int }
+
+extension Dog: Named {
+    func size(&self) -> Int { self.size }
+}
+
+func show(d: &Dog) { print(d.name()) }
+
+func main() {}
+=== whole
+trait Named { func name(&self) -> String { "n" } }
+
+trait Sized { func name(&self) -> String { "s" } }
+
+struct Dog { size: Int }
+
+extension Dog: Sized {
+    func size(&self) -> Int { self.size }
+}
+
+func show(d: &Dog) { print(d.name()) }
+
+func main() {}
+=== comma
+trait Named { func name(&self) -> String { "n" } }
+
+trait Sized { func name(&self) -> String { "s" } }
+
+struct Dog { size: Int }
+
+extension Dog: Sized, {
+    func size(&self) -> Int { self.size }
+}
+
+func show(d: &Dog) { print(d.name()) }
+
+func main() {}
+
+##### r3_d2_other_conformance_new
+=== old
+trait Named { func name(&self) -> String { "n" } }
+
+trait Sized { func name(&self) -> String { "s" } }
+
+struct Dog { size: Int }
+
+func show(d: &Dog) { print(d.name()) }
+
+func main() {}
+=== whole
+trait Named { func name(&self) -> String { "n" } }
+
+trait Sized { func name(&self) -> String { "s" } }
+
+struct Dog { size: Int }
+
+extension Dog: Sized {
+    func size(&self) -> Int { self.size }
+}
+
+func show(d: &Dog) { print(d.name()) }
+
+func main() {}
+=== comma
+trait Named { func name(&self) -> String { "n" } }
+
+trait Sized { func name(&self) -> String { "s" } }
+
+struct Dog { size: Int }
+
+extension Dog: Sized, {
+    func size(&self) -> Int { self.size }
+}
+
+func show(d: &Dog) { print(d.name()) }
+
+func main() {}
+
+##### r3_d3_case_half
+=== whole
+enum Tone {
+    case Loud
+    case Calm
+}
+
+func pick(t: Tone) -> Int {
+    match t {
+        case Loud -> 1,
+        case Calm -> 2
+    }
+}
+
+func main() {}
+=== open
+enum Tone {
+    case Loud
+    case Calm(
+}
+
+func pick(t: Tone) -> Int {
+    match t {
+        case Loud -> 1,
+        case Calm -> 2
+    }
+}
+
+func main() {}
+
+##### r3_d3_case_half_old_without
+=== old
+enum Tone {
+    case Loud
+}
+
+func pick(t: Tone) -> Int {
+    match t {
+        case Loud -> 1,
+    }
+}
+
+func main() {}
+=== whole
+enum Tone {
+    case Loud
+    case Calm
+}
+
+func pick(t: Tone) -> Int {
+    match t {
+        case Loud -> 1,
+        case Calm -> 2
+    }
+}
+
+func main() {}
+=== open
+enum Tone {
+    case Loud
+    case Calm(
+}
+
+func pick(t: Tone) -> Int {
+    match t {
+        case Loud -> 1,
+        case Calm -> 2
+    }
+}
+
+func main() {}
+
+##### r3_d3_case_half_new
+=== old
+func pick(t: Tone) -> Int {
+    match t {
+        case Loud -> 1,
+        case Calm -> 2
+    }
+}
+
+func main() {}
+=== whole
+enum Tone {
+    case Loud
+    case Calm
+}
+
+func pick(t: Tone) -> Int {
+    match t {
+        case Loud -> 1,
+        case Calm -> 2
+    }
+}
+
+func main() {}
+=== open
+enum Tone {
+    case Loud
+    case Calm(
+}
+
+func pick(t: Tone) -> Int {
+    match t {
+        case Loud -> 1,
+        case Calm -> 2
+    }
+}
+
+func main() {}
+
+##### r3_d4_field_half
+=== whole
+struct Item {
+    at: Int
+    wide: Int
+}
+
+func keep(item: Item, at: String) {}
+
+func run() { keep(Item(at: 1, wide: 2), at: "x") }
+
+func main() {}
+=== colon
+struct Item {
+    at: 
+    wide: Int
+}
+
+func keep(item: Item, at: String) {}
+
+func run() { keep(Item(at: 1, wide: 2), at: "x") }
+
+func main() {}
+
+##### r3_d4_field_half_new
+=== old
+func keep(item: Item, at: String) {}
+
+func run() { keep(Item(at: 1, wide: 2), at: "x") }
+
+func main() {}
+=== whole
+struct Item {
+    at: Int
+    wide: Int
+}
+
+func keep(item: Item, at: String) {}
+
+func run() { keep(Item(at: 1, wide: 2), at: "x") }
+
+func main() {}
+=== colon
+struct Item {
+    at: 
+    wide: Int
+}
+
+func keep(item: Item, at: String) {}
+
+func run() { keep(Item(at: 1, wide: 2), at: "x") }
+
+func main() {}
+
+##### r3_d5_overload_fun
+=== whole
+func size(n: Int) -> Int { n }
+
+func size(s: String) -> Int { s.len() }
+
+func run() { print(size("a")) }
+
+func main() {}
+=== fun
+func size(n: Int) -> Int { n }
+
+fun size(s: String) -> Int { s.len() }
+
+func run() { print(size("a")) }
+
+func main() {}
+=== fu
+func size(n: Int) -> Int { n }
+
+fu size(s: String) -> Int { s.len() }
+
+func run() { print(size("a")) }
+
+func main() {}
+
+##### r3_d5_overload_fun_new
+=== old
+func size(n: Int) -> Int { n }
+
+func run() { print(size("a")) }
+
+func main() {}
+=== whole
+func size(n: Int) -> Int { n }
+
+func size(s: String) -> Int { s.len() }
+
+func run() { print(size("a")) }
+
+func main() {}
+=== fun
+func size(n: Int) -> Int { n }
+
+fun size(s: String) -> Int { s.len() }
+
+func run() { print(size("a")) }
+
+func main() {}
+=== fu
+func size(n: Int) -> Int { n }
+
+fu size(s: String) -> Int { s.len() }
+
+func run() { print(size("a")) }
+
+func main() {}
+
+##### r3_d6_enum_enu
+=== whole
+public enum Tone { case Loud, case Calm }
+
+func pick(t: Tone) -> Int {
+    match t {
+        case Loud -> 1,
+        case Calm -> 2
+    }
+}
+
+func main() {}
+=== enu
+public enu Tone { case Loud, case Calm }
+
+func pick(t: Tone) -> Int {
+    match t {
+        case Loud -> 1,
+        case Calm -> 2
+    }
+}
+
+func main() {}
+
+##### r3_d6_enum_enu_new
+=== old
+func pick(t: Tone) -> Int {
+    match t {
+        case Loud -> 1,
+        case Calm -> 2
+    }
+}
+
+func main() {}
+=== whole
+public enum Tone { case Loud, case Calm }
+
+func pick(t: Tone) -> Int {
+    match t {
+        case Loud -> 1,
+        case Calm -> 2
+    }
+}
+
+func main() {}
+=== enu
+public enu Tone { case Loud, case Calm }
+
+func pick(t: Tone) -> Int {
+    match t {
+        case Loud -> 1,
+        case Calm -> 2
+    }
+}
+
+func main() {}
+
+##### r3_d7_key_beside_a_bracket
+=== whole
+func f(n: String) {
+    let n = n.trim()
+    let m: Map<String, Int> = {"(": 1, n: 2}
+    print(m.len())
+}
+
+func main() {}
+=== cut
+func f(n: String) {
+    let n = n.trim(
+    let m: Map<String, Int> = {"(": 1, n: 2}
+    print(m.len())
+}
+
+func main() {}
+
+##### r3_d7_key_beside_a_bracket_new
+=== old
+func main() {}
+=== whole
+func f(n: String) {
+    let n = n.trim()
+    let m: Map<String, Int> = {"(": 1, n: 2}
+    print(m.len())
+}
+
+func main() {}
+=== cut
+func f(n: String) {
+    let n = n.trim(
+    let m: Map<String, Int> = {"(": 1, n: 2}
+    print(m.len())
+}
+
+func main() {}
+
+##### r3_l1_function
+=== whole
+func size(n: Int) -> Int { n }
+
+func size(n: String) -> Int { n.len() }
+
+func run() { print(size(n: "a")) }
+
+func main() {}
+=== pub
+func size(n: Int) -> Int { n }
+
+pu func size(n: String) -> Int { n.len() }
+
+func run() { print(size(n: "a")) }
+
+func main() {}
+=== head
+func size(n: Int) -> Int { n }
+
+func size(n: String -> Int { n.len() }
+
+func run() { print(size(n: "a")) }
+
+func main() {}
+
+##### r3_l1_function_new
+=== old
+func size(n: Int) -> Int { n }
+
+func run() { print(size(n: "a")) }
+
+func main() {}
+=== whole
+func size(n: Int) -> Int { n }
+
+func size(n: String) -> Int { n.len() }
+
+func run() { print(size(n: "a")) }
+
+func main() {}
+=== pub
+func size(n: Int) -> Int { n }
+
+pu func size(n: String) -> Int { n.len() }
+
+func run() { print(size(n: "a")) }
+
+func main() {}
+=== head
+func size(n: Int) -> Int { n }
+
+func size(n: String -> Int { n.len() }
+
+func run() { print(size(n: "a")) }
+
+func main() {}
+
+##### r3_l2_method
+=== whole
+struct Bag { n: Int }
+
+extension Bag {
+    func add(&self, by: Int) -> Int { self.n + by }
+    func add(&self, by: String) -> Int { by.len() }
+}
+
+func run() { print(Bag(n: 1).add(by: "a")) }
+
+func main() {}
+=== pub
+struct Bag { n: Int }
+
+extension Bag {
+    func add(&self, by: Int) -> Int { self.n + by }
+    pu func add(&self, by: String) -> Int { by.len() }
+}
+
+func run() { print(Bag(n: 1).add(by: "a")) }
+
+func main() {}
+=== head
+struct Bag { n: Int }
+
+extension Bag {
+    func add(&self, by: Int) -> Int { self.n + by }
+    func add(&self, by: String -> Int { by.len() }
+}
+
+func run() { print(Bag(n: 1).add(by: "a")) }
+
+func main() {}
+
+##### r3_l2_method_new
+=== old
+struct Bag { n: Int }
+
+func run() { print(Bag(n: 1).add(by: "a")) }
+
+func main() {}
+=== whole
+struct Bag { n: Int }
+
+extension Bag {
+    func add(&self, by: Int) -> Int { self.n + by }
+    func add(&self, by: String) -> Int { by.len() }
+}
+
+func run() { print(Bag(n: 1).add(by: "a")) }
+
+func main() {}
+=== pub
+struct Bag { n: Int }
+
+extension Bag {
+    func add(&self, by: Int) -> Int { self.n + by }
+    pu func add(&self, by: String) -> Int { by.len() }
+}
+
+func run() { print(Bag(n: 1).add(by: "a")) }
+
+func main() {}
+=== head
+struct Bag { n: Int }
+
+extension Bag {
+    func add(&self, by: Int) -> Int { self.n + by }
+    func add(&self, by: String -> Int { by.len() }
+}
+
+func run() { print(Bag(n: 1).add(by: "a")) }
+
+func main() {}
+
+##### r3_l3_init
+=== whole
+struct P { x: Int }
+
+extension P {
+    init(d: String) -> P { P(x: d.len()) }
+    init(d: Bool) -> P { P(x: 1) }
+}
+
+func run() { print(P(d: true).x) }
+
+func main() {}
+=== pub
+struct P { x: Int }
+
+extension P {
+    init(d: String) -> P { P(x: d.len()) }
+    pub init(d: Bool) -> P { P(x: 1) }
+}
+
+func run() { print(P(d: true).x) }
+
+func main() {}
+=== head
+struct P { x: Int }
+
+extension P {
+    init(d: String) -> P { P(x: d.len()) }
+    init(d: Bool -> P { P(x: 1) }
+}
+
+func run() { print(P(d: true).x) }
+
+func main() {}
+
+##### r3_l3_init_new
+=== old
+struct P { x: Int }
+
+func run() { print(P(d: true).x) }
+
+func main() {}
+=== whole
+struct P { x: Int }
+
+extension P {
+    init(d: String) -> P { P(x: d.len()) }
+    init(d: Bool) -> P { P(x: 1) }
+}
+
+func run() { print(P(d: true).x) }
+
+func main() {}
+=== pub
+struct P { x: Int }
+
+extension P {
+    init(d: String) -> P { P(x: d.len()) }
+    pub init(d: Bool) -> P { P(x: 1) }
+}
+
+func run() { print(P(d: true).x) }
+
+func main() {}
+=== head
+struct P { x: Int }
+
+extension P {
+    init(d: String) -> P { P(x: d.len()) }
+    init(d: Bool -> P { P(x: 1) }
+}
+
+func run() { print(P(d: true).x) }
+
+func main() {}
+
+##### r3_v1_value_block_closed_for_it
+=== whole
+func f(a: Bool) {
+    let q = if a {
+        1
+    } else {
+        2
+    }
+    print(q)
+}
+
+func main() {}
+=== brace
+func f(a: Bool) {
+    let q = if a {
+        1
+    {
+        2
+    }
+    print(q)
+}
+
+func main() {}
+=== above
+func f(a: Bool) {
+    let q = if a {
+        1
+    if a {
+    } else {
+        2
+    }
+    print(q)
+}
+
+func main() {}
+=== typed
+func f(a: Bool) {
+    let q = if a {
+        1
+    }
+    print(
+    else {
+        2
+    }
+    print(q)
+}
+
+func main() {}
+
+##### r3_v1_value_block_closed_for_it_new
+=== old
+func main() {}
+=== whole
+func f(a: Bool) {
+    let q = if a {
+        1
+    } else {
+        2
+    }
+    print(q)
+}
+
+func main() {}
+=== brace
+func f(a: Bool) {
+    let q = if a {
+        1
+    {
+        2
+    }
+    print(q)
+}
+
+func main() {}
+=== above
+func f(a: Bool) {
+    let q = if a {
+        1
+    if a {
+    } else {
+        2
+    }
+    print(q)
+}
+
+func main() {}
+=== typed
+func f(a: Bool) {
+    let q = if a {
+        1
+    }
+    print(
+    else {
+        2
+    }
+    print(q)
+}
+
+func main() {}
+
+##### r3_v2_closure_value
+=== whole
+func f(a: Bool) {
+    let g = { x: Int in
+        print(x)
+        x + 1
+    }
+    print(g(1))
+    print(a)
+}
+
+func main() {}
+=== left
+func f(a: Bool) {
+    let g = { x: Int in
+        print(x)
+    x.
+        x + 1
+    }
+    print(g(1))
+    print(a)
+}
+
+func main() {}
+=== quote
+func f(a: Bool) {
+    let g = { x: Int in
+        print(x)
+        "
+        x + 1
+    }
+    print(g(1))
+    print(a)
+}
+
+func main() {}
+=== closer
+func f(a: Bool) {
+    let g = { x: Int in
+        print(x)
+    }
+        x + 1
+    }
+    print(g(1))
+    print(a)
+}
+
+func main() {}
+
+##### r3_v2_closure_value_new
+=== old
+func main() {}
+=== whole
+func f(a: Bool) {
+    let g = { x: Int in
+        print(x)
+        x + 1
+    }
+    print(g(1))
+    print(a)
+}
+
+func main() {}
+=== left
+func f(a: Bool) {
+    let g = { x: Int in
+        print(x)
+    x.
+        x + 1
+    }
+    print(g(1))
+    print(a)
+}
+
+func main() {}
+=== quote
+func f(a: Bool) {
+    let g = { x: Int in
+        print(x)
+        "
+        x + 1
+    }
+    print(g(1))
+    print(a)
+}
+
+func main() {}
+=== closer
+func f(a: Bool) {
+    let g = { x: Int in
+        print(x)
+    }
+        x + 1
+    }
+    print(g(1))
+    print(a)
+}
+
+func main() {}
+
+##### r3_b1_binders
+=== whole
+func f(n: String, o: Int?, a: Bool) {
+    let n = n.len()
+    match o {
+        case Some(v) if v > n && n > 1 -> {
+            print(n)
+        },
+        case Some(1..=9) -> print(n),
+        case _ -> { print(n) }
+    }
+    let h: () -> Int = { n + 1 }
+    print(h())
+    let r = if a { n } else { 0 }
+    for i in 0..3 { if i > n { print(n) } }
+    if let v = o && v > n { print(n + v) }
+    while a { print(n) }
+    print(r)
+    print(n)
+}
+
+func main() {}
+=== cut
+func f(n: String, o: Int?, a: Bool) {
+    let n = n.len(
+    match o {
+        case Some(v) if v > n && n > 1 -> {
+            print(n)
+        },
+        case Some(1..=9) -> print(n),
+        case _ -> { print(n) }
+    }
+    let h: () -> Int = { n + 1 }
+    print(h())
+    let r = if a { n } else { 0 }
+    for i in 0..3 { if i > n { print(n) } }
+    if let v = o && v > n { print(n + v) }
+    while a { print(n) }
+    print(r)
+    print(n)
+}
+
+func main() {}
+
+##### r3_b1_binders_new
+=== old
+func main() {}
+=== whole
+func f(n: String, o: Int?, a: Bool) {
+    let n = n.len()
+    match o {
+        case Some(v) if v > n && n > 1 -> {
+            print(n)
+        },
+        case Some(1..=9) -> print(n),
+        case _ -> { print(n) }
+    }
+    let h: () -> Int = { n + 1 }
+    print(h())
+    let r = if a { n } else { 0 }
+    for i in 0..3 { if i > n { print(n) } }
+    if let v = o && v > n { print(n + v) }
+    while a { print(n) }
+    print(r)
+    print(n)
+}
+
+func main() {}
+=== cut
+func f(n: String, o: Int?, a: Bool) {
+    let n = n.len(
+    match o {
+        case Some(v) if v > n && n > 1 -> {
+            print(n)
+        },
+        case Some(1..=9) -> print(n),
+        case _ -> { print(n) }
+    }
+    let h: () -> Int = { n + 1 }
+    print(h())
+    let r = if a { n } else { 0 }
+    for i in 0..3 { if i > n { print(n) } }
+    if let v = o && v > n { print(n + v) }
+    while a { print(n) }
+    print(r)
+    print(n)
+}
+
+func main() {}
+
+##### r3_k1_keys
+=== whole
+func g(n: Int, m: Int) -> Int { n + m }
+
+func f(n: String) {
+    let n = n.trim()
+    let m: Map<String, Int> = {n: 1}
+    let k: Map<String, Int> = {
+        // a ( here
+        n: 2
+    }
+    let p: Map<String, Int> = {"{g(n: 1, m: 2)}": 1, n: 2}
+    print("("); let q: Map<String, Int> = {n: 3}
+    let s: Map<String, Int> = {":(": 1,
+        n: 2}
+    print(m.len() + k.len() + p.len() + q.len() + s.len())
+}
+
+func main() {}
+=== cut
+func g(n: Int, m: Int) -> Int { n + m }
+
+func f(n: String) {
+    let n = n.trim(
+    let m: Map<String, Int> = {n: 1}
+    let k: Map<String, Int> = {
+        // a ( here
+        n: 2
+    }
+    let p: Map<String, Int> = {"{g(n: 1, m: 2)}": 1, n: 2}
+    print("("); let q: Map<String, Int> = {n: 3}
+    let s: Map<String, Int> = {":(": 1,
+        n: 2}
+    print(m.len() + k.len() + p.len() + q.len() + s.len())
+}
+
+func main() {}
+
+##### r3_k1_keys_new
+=== old
+func g(n: Int, m: Int) -> Int { n + m }
+
+func main() {}
+=== whole
+func g(n: Int, m: Int) -> Int { n + m }
+
+func f(n: String) {
+    let n = n.trim()
+    let m: Map<String, Int> = {n: 1}
+    let k: Map<String, Int> = {
+        // a ( here
+        n: 2
+    }
+    let p: Map<String, Int> = {"{g(n: 1, m: 2)}": 1, n: 2}
+    print("("); let q: Map<String, Int> = {n: 3}
+    let s: Map<String, Int> = {":(": 1,
+        n: 2}
+    print(m.len() + k.len() + p.len() + q.len() + s.len())
+}
+
+func main() {}
+=== cut
+func g(n: Int, m: Int) -> Int { n + m }
+
+func f(n: String) {
+    let n = n.trim(
+    let m: Map<String, Int> = {n: 1}
+    let k: Map<String, Int> = {
+        // a ( here
+        n: 2
+    }
+    let p: Map<String, Int> = {"{g(n: 1, m: 2)}": 1, n: 2}
+    print("("); let q: Map<String, Int> = {n: 3}
+    let s: Map<String, Int> = {":(": 1,
+        n: 2}
+    print(m.len() + k.len() + p.len() + q.len() + s.len())
+}
+
+func main() {}
+
+##### r3_e1_renamed_onto_another
+=== whole
+struct A { x: Int }
+
+struct B { x: String }
+
+extension B {
+    func one(&self) -> String { self.x }
+}
+
+extension B {
+    func two(&self) -> Int {
+        let k = self.x
+        k.len()
+    }
+}
+
+func run() { print(B(x: "a").one()); print(B(x: "a").two()) }
+
+func main() {}
+=== first
+struct A { x: Int }
+
+struct B { x: String }
+
+extension B, {
+    func one(&self) -> String { self.x }
+}
+
+extension B {
+    func two(&self) -> Int {
+        let k = self.x
+        k.len()
+    }
+}
+
+func run() { print(B(x: "a").one()); print(B(x: "a").two()) }
+
+func main() {}
+=== second
+struct A { x: Int }
+
+struct B { x: String }
+
+extension B {
+    func one(&self) -> String { self.x }
+}
+
+extension B, {
+    func two(&self) -> Int {
+        let k = self.x
+        k.len()
+    }
+}
+
+func run() { print(B(x: "a").one()); print(B(x: "a").two()) }
+
+func main() {}
+=== inner
+struct A { x: Int }
+
+struct B { x: String }
+
+extension B {
+    func one(&self) -> String { self.x }
+}
+
+extension B {
+    func two(&self) -> Int {
+        let k = self.x
+        k.
+    }
+}
+
+func run() { print(B(x: "a").one()); print(B(x: "a").two()) }
+
+func main() {}
+
+##### r3_e1_renamed_onto_another_old_was_a
+=== old
+struct A { x: Int }
+
+struct B { x: String }
+
+extension B {
+    func one(&self) -> String { self.x }
+}
+
+extension A {
+    func two(&self) -> Int {
+        let k = self.x
+        k
+    }
+}
+
+func run() { print(B(x: "a").one()); print(B(x: "a").two()) }
+
+func main() {}
+=== whole
+struct A { x: Int }
+
+struct B { x: String }
+
+extension B {
+    func one(&self) -> String { self.x }
+}
+
+extension B {
+    func two(&self) -> Int {
+        let k = self.x
+        k.len()
+    }
+}
+
+func run() { print(B(x: "a").one()); print(B(x: "a").two()) }
+
+func main() {}
+=== first
+struct A { x: Int }
+
+struct B { x: String }
+
+extension B, {
+    func one(&self) -> String { self.x }
+}
+
+extension B {
+    func two(&self) -> Int {
+        let k = self.x
+        k.len()
+    }
+}
+
+func run() { print(B(x: "a").one()); print(B(x: "a").two()) }
+
+func main() {}
+=== second
+struct A { x: Int }
+
+struct B { x: String }
+
+extension B {
+    func one(&self) -> String { self.x }
+}
+
+extension B, {
+    func two(&self) -> Int {
+        let k = self.x
+        k.len()
+    }
+}
+
+func run() { print(B(x: "a").one()); print(B(x: "a").two()) }
+
+func main() {}
+=== inner
+struct A { x: Int }
+
+struct B { x: String }
+
+extension B {
+    func one(&self) -> String { self.x }
+}
+
+extension B {
+    func two(&self) -> Int {
+        let k = self.x
+        k.
+    }
+}
+
+func run() { print(B(x: "a").one()); print(B(x: "a").two()) }
+
+func main() {}
+
+##### r3_e1_renamed_onto_another_old_first_a
+=== old
+struct A { x: Int }
+
+struct B { x: String }
+
+extension A {
+    func one(&self) -> Int { self.x }
+}
+
+extension B {
+    func two(&self) -> Int {
+        let k = self.x
+        k.len()
+    }
+}
+
+func run() { print(B(x: "a").one()); print(B(x: "a").two()) }
+
+func main() {}
+=== whole
+struct A { x: Int }
+
+struct B { x: String }
+
+extension B {
+    func one(&self) -> String { self.x }
+}
+
+extension B {
+    func two(&self) -> Int {
+        let k = self.x
+        k.len()
+    }
+}
+
+func run() { print(B(x: "a").one()); print(B(x: "a").two()) }
+
+func main() {}
+=== first
+struct A { x: Int }
+
+struct B { x: String }
+
+extension B, {
+    func one(&self) -> String { self.x }
+}
+
+extension B {
+    func two(&self) -> Int {
+        let k = self.x
+        k.len()
+    }
+}
+
+func run() { print(B(x: "a").one()); print(B(x: "a").two()) }
+
+func main() {}
+=== second
+struct A { x: Int }
+
+struct B { x: String }
+
+extension B {
+    func one(&self) -> String { self.x }
+}
+
+extension B, {
+    func two(&self) -> Int {
+        let k = self.x
+        k.len()
+    }
+}
+
+func run() { print(B(x: "a").one()); print(B(x: "a").two()) }
+
+func main() {}
+=== inner
+struct A { x: Int }
+
+struct B { x: String }
+
+extension B {
+    func one(&self) -> String { self.x }
+}
+
+extension B {
+    func two(&self) -> Int {
+        let k = self.x
+        k.
+    }
+}
+
+func run() { print(B(x: "a").one()); print(B(x: "a").two()) }
+
+func main() {}
+
+##### r3_e1_renamed_onto_another_new
+=== old
+struct A { x: Int }
+
+struct B { x: String }
+
+extension B {
+    func two(&self) -> Int {
+        let k = self.x
+        k.len()
+    }
+}
+
+func run() { print(B(x: "a").one()); print(B(x: "a").two()) }
+
+func main() {}
+=== whole
+struct A { x: Int }
+
+struct B { x: String }
+
+extension B {
+    func one(&self) -> String { self.x }
+}
+
+extension B {
+    func two(&self) -> Int {
+        let k = self.x
+        k.len()
+    }
+}
+
+func run() { print(B(x: "a").one()); print(B(x: "a").two()) }
+
+func main() {}
+=== first
+struct A { x: Int }
+
+struct B { x: String }
+
+extension B, {
+    func one(&self) -> String { self.x }
+}
+
+extension B {
+    func two(&self) -> Int {
+        let k = self.x
+        k.len()
+    }
+}
+
+func run() { print(B(x: "a").one()); print(B(x: "a").two()) }
+
+func main() {}
+=== second
+struct A { x: Int }
+
+struct B { x: String }
+
+extension B {
+    func one(&self) -> String { self.x }
+}
+
+extension B, {
+    func two(&self) -> Int {
+        let k = self.x
+        k.len()
+    }
+}
+
+func run() { print(B(x: "a").one()); print(B(x: "a").two()) }
+
+func main() {}
+=== inner
+struct A { x: Int }
+
+struct B { x: String }
+
+extension B {
+    func one(&self) -> String { self.x }
+}
+
+extension B {
+    func two(&self) -> Int {
+        let k = self.x
+        k.
+    }
+}
+
+func run() { print(B(x: "a").one()); print(B(x: "a").two()) }
+
+func main() {}
+
+##### r3_e2_generic_bound
+=== whole
+trait Named { func name(&self) -> String }
+
+trait Sized { func name(&self) -> Int { 1 } }
+
+struct Box2<T> { value: T }
+
+extension Box2<T: Sized> {
+    func show(&self) {
+        let k = self.value.name()
+        print(k)
+    }
+}
+
+func main() {}
+=== open
+trait Named { func name(&self) -> String }
+
+trait Sized { func name(&self) -> Int { 1 } }
+
+struct Box2<T> { value: T }
+
+extension Box2<T: Sized {
+    func show(&self) {
+        let k = self.value.name()
+        print(k)
+    }
+}
+
+func main() {}
+
+##### r3_e2_generic_bound_old_named
+=== old
+trait Named { func name(&self) -> String }
+
+trait Sized { func name(&self) -> Int { 1 } }
+
+struct Box2<T> { value: T }
+
+extension Box2<T: Named> {
+    func show(&self) {
+        let k = self.value.name()
+        print(k)
+    }
+}
+
+func main() {}
+=== whole
+trait Named { func name(&self) -> String }
+
+trait Sized { func name(&self) -> Int { 1 } }
+
+struct Box2<T> { value: T }
+
+extension Box2<T: Sized> {
+    func show(&self) {
+        let k = self.value.name()
+        print(k)
+    }
+}
+
+func main() {}
+=== open
+trait Named { func name(&self) -> String }
+
+trait Sized { func name(&self) -> Int { 1 } }
+
+struct Box2<T> { value: T }
+
+extension Box2<T: Sized {
+    func show(&self) {
+        let k = self.value.name()
+        print(k)
+    }
+}
+
+func main() {}
+
+##### r3_e2_generic_bound_new
+=== old
+trait Named { func name(&self) -> String }
+
+trait Sized { func name(&self) -> Int { 1 } }
+
+struct Box2<T> { value: T }
+
+func main() {}
+=== whole
+trait Named { func name(&self) -> String }
+
+trait Sized { func name(&self) -> Int { 1 } }
+
+struct Box2<T> { value: T }
+
+extension Box2<T: Sized> {
+    func show(&self) {
+        let k = self.value.name()
+        print(k)
+    }
+}
+
+func main() {}
+=== open
+trait Named { func name(&self) -> String }
+
+trait Sized { func name(&self) -> Int { 1 } }
+
+struct Box2<T> { value: T }
+
+extension Box2<T: Sized {
+    func show(&self) {
+        let k = self.value.name()
+        print(k)
+    }
+}
+
+func main() {}
+
+##### r3_t1_trait_half
+=== whole
+trait Shape {
+    func area(&self) -> Int
+    func name(&self) -> String { "shape" }
+}
+
+struct Sq { n: Int }
+
+extension Sq: Shape {
+    func area(&self) -> Int { self.n }
+    func name(&self) -> String {
+        let n = "sq"
+        n
+    }
+}
+
+func run(s: &Sq) { print(s.name()); print(s.area()) }
+
+func main() {}
+=== override
+trait Shape {
+    func area(&self) -> Int
+    func name(&self) -> String { "shape" }
+}
+
+struct Sq { n: Int }
+
+extension Sq: Shape {
+    func area(&self) -> Int { self.n }
+    func name(&self -> String {
+        let n = "sq"
+        n
+    }
+}
+
+func run(s: &Sq) { print(s.name()); print(s.area()) }
+
+func main() {}
+=== pub
+trait Shape {
+    func area(&self) -> Int
+    func name(&self) -> String { "shape" }
+}
+
+struct Sq { n: Int }
+
+extension Sq: Shape {
+    func area(&self) -> Int { self.n }
+    pu func name(&self) -> String {
+        let n = "sq"
+        n
+    }
+}
+
+func run(s: &Sq) { print(s.name()); print(s.area()) }
+
+func main() {}
+=== member
+trait Shape {
+    func area(&self) ->
+    func name(&self) -> String { "shape" }
+}
+
+struct Sq { n: Int }
+
+extension Sq: Shape {
+    func area(&self) -> Int { self.n }
+    func name(&self) -> String {
+        let n = "sq"
+        n
+    }
+}
+
+func run(s: &Sq) { print(s.name()); print(s.area()) }
+
+func main() {}
+
+##### r3_t1_trait_half_old_without
+=== old
+trait Shape {
+    func area(&self) -> Int
+    func name(&self) -> String { "shape" }
+}
+
+struct Sq { n: Int }
+
+extension Sq: Shape {
+    func area(&self) -> Int { self.n }
+}
+
+func run(s: &Sq) { print(s.name()); print(s.area()) }
+
+func main() {}
+=== whole
+trait Shape {
+    func area(&self) -> Int
+    func name(&self) -> String { "shape" }
+}
+
+struct Sq { n: Int }
+
+extension Sq: Shape {
+    func area(&self) -> Int { self.n }
+    func name(&self) -> String {
+        let n = "sq"
+        n
+    }
+}
+
+func run(s: &Sq) { print(s.name()); print(s.area()) }
+
+func main() {}
+=== override
+trait Shape {
+    func area(&self) -> Int
+    func name(&self) -> String { "shape" }
+}
+
+struct Sq { n: Int }
+
+extension Sq: Shape {
+    func area(&self) -> Int { self.n }
+    func name(&self -> String {
+        let n = "sq"
+        n
+    }
+}
+
+func run(s: &Sq) { print(s.name()); print(s.area()) }
+
+func main() {}
+=== pub
+trait Shape {
+    func area(&self) -> Int
+    func name(&self) -> String { "shape" }
+}
+
+struct Sq { n: Int }
+
+extension Sq: Shape {
+    func area(&self) -> Int { self.n }
+    pu func name(&self) -> String {
+        let n = "sq"
+        n
+    }
+}
+
+func run(s: &Sq) { print(s.name()); print(s.area()) }
+
+func main() {}
+=== member
+trait Shape {
+    func area(&self) ->
+    func name(&self) -> String { "shape" }
+}
+
+struct Sq { n: Int }
+
+extension Sq: Shape {
+    func area(&self) -> Int { self.n }
+    func name(&self) -> String {
+        let n = "sq"
+        n
+    }
+}
+
+func run(s: &Sq) { print(s.name()); print(s.area()) }
+
+func main() {}
+
+##### r3_t1_trait_half_new
+=== old
+trait Shape {
+    func area(&self) -> Int
+    func name(&self) -> String { "shape" }
+}
+
+struct Sq { n: Int }
+
+func run(s: &Sq) { print(s.name()); print(s.area()) }
+
+func main() {}
+=== whole
+trait Shape {
+    func area(&self) -> Int
+    func name(&self) -> String { "shape" }
+}
+
+struct Sq { n: Int }
+
+extension Sq: Shape {
+    func area(&self) -> Int { self.n }
+    func name(&self) -> String {
+        let n = "sq"
+        n
+    }
+}
+
+func run(s: &Sq) { print(s.name()); print(s.area()) }
+
+func main() {}
+=== override
+trait Shape {
+    func area(&self) -> Int
+    func name(&self) -> String { "shape" }
+}
+
+struct Sq { n: Int }
+
+extension Sq: Shape {
+    func area(&self) -> Int { self.n }
+    func name(&self -> String {
+        let n = "sq"
+        n
+    }
+}
+
+func run(s: &Sq) { print(s.name()); print(s.area()) }
+
+func main() {}
+=== pub
+trait Shape {
+    func area(&self) -> Int
+    func name(&self) -> String { "shape" }
+}
+
+struct Sq { n: Int }
+
+extension Sq: Shape {
+    func area(&self) -> Int { self.n }
+    pu func name(&self) -> String {
+        let n = "sq"
+        n
+    }
+}
+
+func run(s: &Sq) { print(s.name()); print(s.area()) }
+
+func main() {}
+=== member
+trait Shape {
+    func area(&self) ->
+    func name(&self) -> String { "shape" }
+}
+
+struct Sq { n: Int }
+
+extension Sq: Shape {
+    func area(&self) -> Int { self.n }
+    func name(&self) -> String {
+        let n = "sq"
+        n
+    }
+}
+
+func run(s: &Sq) { print(s.name()); print(s.area()) }
+
+func main() {}
+
+##### r3_i1_init_pub
+=== whole
+struct P { x: Int }
+
+extension P {
+    init(d: String) -> P { P(x: d.len()) }
+    init(d: Bool) -> P {
+        let d = if d { 1 } else { 0 }
+        P(x: d)
+    }
+}
+
+func run() { print(P(d: "a").x + P(d: true).x) }
+
+func main() {}
+=== pub
+struct P { x: Int }
+
+extension P {
+    init(d: String) -> P { P(x: d.len()) }
+    pub init(d: Bool) -> P {
+        let d = if d { 1 } else { 0 }
+        P(x: d)
+    }
+}
+
+func run() { print(P(d: "a").x + P(d: true).x) }
+
+func main() {}
+=== in
+struct P { x: Int }
+
+extension P {
+    init(d: String) -> P { P(x: d.len()) }
+    ini(d: Bool) -> P {
+        let d = if d { 1 } else { 0 }
+        P(x: d)
+    }
+}
+
+func run() { print(P(d: "a").x + P(d: true).x) }
+
+func main() {}
+=== head
+struct P { x: Int }
+
+extension P {
+    init(d: String) -> P { P(x: d.len()) }
+    init(d: Bool -> P {
+        let d = if d { 1 } else { 0 }
+        P(x: d)
+    }
+}
+
+func run() { print(P(d: "a").x + P(d: true).x) }
+
+func main() {}
+=== one
+struct P { x: Int }
+
+extension P {
+    init(d: String) -> P { P(x: d.) }
+    init(d: Bool) -> P {
+        let d = if d { 1 } else { 0 }
+        P(x: d)
+    }
+}
+
+func run() { print(P(d: "a").x + P(d: true).x) }
+
+func main() {}
+
+##### r3_i1_init_pub_old_one
+=== old
+struct P { x: Int }
+
+extension P {
+    init(d: String) -> P { P(x: d.len()) }
+}
+
+func run() { print(P(d: "a").x + P(d: true).x) }
+
+func main() {}
+=== whole
+struct P { x: Int }
+
+extension P {
+    init(d: String) -> P { P(x: d.len()) }
+    init(d: Bool) -> P {
+        let d = if d { 1 } else { 0 }
+        P(x: d)
+    }
+}
+
+func run() { print(P(d: "a").x + P(d: true).x) }
+
+func main() {}
+=== pub
+struct P { x: Int }
+
+extension P {
+    init(d: String) -> P { P(x: d.len()) }
+    pub init(d: Bool) -> P {
+        let d = if d { 1 } else { 0 }
+        P(x: d)
+    }
+}
+
+func run() { print(P(d: "a").x + P(d: true).x) }
+
+func main() {}
+=== in
+struct P { x: Int }
+
+extension P {
+    init(d: String) -> P { P(x: d.len()) }
+    ini(d: Bool) -> P {
+        let d = if d { 1 } else { 0 }
+        P(x: d)
+    }
+}
+
+func run() { print(P(d: "a").x + P(d: true).x) }
+
+func main() {}
+=== head
+struct P { x: Int }
+
+extension P {
+    init(d: String) -> P { P(x: d.len()) }
+    init(d: Bool -> P {
+        let d = if d { 1 } else { 0 }
+        P(x: d)
+    }
+}
+
+func run() { print(P(d: "a").x + P(d: true).x) }
+
+func main() {}
+=== one
+struct P { x: Int }
+
+extension P {
+    init(d: String) -> P { P(x: d.) }
+    init(d: Bool) -> P {
+        let d = if d { 1 } else { 0 }
+        P(x: d)
+    }
+}
+
+func run() { print(P(d: "a").x + P(d: true).x) }
+
+func main() {}
+
+##### r3_i1_init_pub_new
+=== old
+struct P { x: Int }
+
+func run() { print(P(d: "a").x + P(d: true).x) }
+
+func main() {}
+=== whole
+struct P { x: Int }
+
+extension P {
+    init(d: String) -> P { P(x: d.len()) }
+    init(d: Bool) -> P {
+        let d = if d { 1 } else { 0 }
+        P(x: d)
+    }
+}
+
+func run() { print(P(d: "a").x + P(d: true).x) }
+
+func main() {}
+=== pub
+struct P { x: Int }
+
+extension P {
+    init(d: String) -> P { P(x: d.len()) }
+    pub init(d: Bool) -> P {
+        let d = if d { 1 } else { 0 }
+        P(x: d)
+    }
+}
+
+func run() { print(P(d: "a").x + P(d: true).x) }
+
+func main() {}
+=== in
+struct P { x: Int }
+
+extension P {
+    init(d: String) -> P { P(x: d.len()) }
+    ini(d: Bool) -> P {
+        let d = if d { 1 } else { 0 }
+        P(x: d)
+    }
+}
+
+func run() { print(P(d: "a").x + P(d: true).x) }
+
+func main() {}
+=== head
+struct P { x: Int }
+
+extension P {
+    init(d: String) -> P { P(x: d.len()) }
+    init(d: Bool -> P {
+        let d = if d { 1 } else { 0 }
+        P(x: d)
+    }
+}
+
+func run() { print(P(d: "a").x + P(d: true).x) }
+
+func main() {}
+=== one
+struct P { x: Int }
+
+extension P {
+    init(d: String) -> P { P(x: d.) }
+    init(d: Bool) -> P {
+        let d = if d { 1 } else { 0 }
+        P(x: d)
+    }
+}
+
+func run() { print(P(d: "a").x + P(d: true).x) }
+
+func main() {}
+
+##### r3_c3_a_quote_open_above_a_function_with_a_string_over_lines
+=== whole
+func first() {
+    print("go")
+}
+
+func main() {
+    let n = "outer"
+    let text = "one
+    let n = 5
+two"
+    print(n)
+    print(text)
+}
+=== broken
+func first() {
+    print("go
+}
+
+func main() {
+    let n = "outer"
+    let text = "one
+    let n = 5
+two"
+    print(n)
+    print(text)
+}
+
+##### r3_c3_a_quote_open_above_a_function_with_a_string_over_lines_new
+=== old
+func main() {
+    let n = "outer"
+    let text = "one
+    let n = 5
+two"
+    print(n)
+    print(text)
+}
+=== whole
+func first() {
+    print("go")
+}
+
+func main() {
+    let n = "outer"
+    let text = "one
+    let n = 5
+two"
+    print(n)
+    print(text)
+}
+=== broken
+func first() {
+    print("go
+}
+
+func main() {
+    let n = "outer"
+    let text = "one
+    let n = 5
+two"
+    print(n)
+    print(text)
+}
+
+##### r3_c3_the_same_the_string_far_below
+=== whole
+func first() {
+    print("go")
+}
+
+func later(n: String) {
+    print(n)
+}
+
+func main() {
+    let n = 7
+    print(n)
+    let text = "one
+two"
+    print(text)
+}
+=== broken
+func first() {
+    print("go
+}
+
+func later(n: String) {
+    print(n)
+}
+
+func main() {
+    let n = 7
+    print(n)
+    let text = "one
+two"
+    print(text)
+}
+
+##### r3_c3_the_same_the_string_far_below_new
+=== old
+func later(n: String) {
+    print(n)
+}
+
+func main() {
+    let n = 7
+    print(n)
+    let text = "one
+two"
+    print(text)
+}
+=== whole
+func first() {
+    print("go")
+}
+
+func later(n: String) {
+    print(n)
+}
+
+func main() {
+    let n = 7
+    print(n)
+    let text = "one
+two"
+    print(text)
+}
+=== broken
+func first() {
+    print("go
+}
+
+func later(n: String) {
+    print(n)
+}
+
+func main() {
+    let n = 7
+    print(n)
+    let text = "one
+two"
+    print(text)
+}
+
+##### r3_c3_two_quotes_open_a_function_each
+=== whole
+func one(n: String) -> Int {
+    let n = n.len()
+    print("a", n)
+    n
+}
+
+func two(n: Bool) {
+    print("b")
+    print(n)
+}
+
+func main() {
+    let k = one("x")
+    two(k > 1)
+}
+=== broken
+func one(n: String) -> Int {
+    let n = n.len()
+    print("a
+    n
+}
+
+func two(n: Bool) {
+    print("b
+    print(n)
+}
+
+func main() {
+    let k = one("x")
+    two(k > 1)
+}
+
+##### r3_c3_a_condition_that_ends_in_a_dot
+=== whole
+func main() {
+    let n = "outer"
+    if n.is_empty() {
+        let n = n.len()
+        print(n)
+    }
+    print(n)
+}
+=== broken
+func main() {
+    let n = "outer"
+    if n. {
+        let n = n.len()
+        print(n)
+    }
+    print(n)
+}
+
+##### r3_c3_a_for_s_range_with_one_dot
+=== whole
+func main() {
+    let n = "outer"
+    for i in 0..3 {
+        let n = n.len() + i
+        print(n)
+    }
+    print(n)
+}
+=== broken
+func main() {
+    let n = "outer"
+    for i in 0. {
+        let n = n.len() + i
+        print(n)
+    }
+    print(n)
+}
+
+##### r3_c3_else_half_typed
+=== whole
+func main() {
+    let n = "outer"
+    if n.is_empty() {
+        let n = n.len()
+        print(n)
+    } else {
+        print(n)
+    }
+    print(n)
+}
+=== broken
+func main() {
+    let n = "outer"
+    if n.is_empty() {
+        let n = n.len()
+        print(n)
+    } els {
+        print(n)
+    }
+    print(n)
+}
+
+##### r3_c3_else_not_typed_yet
+=== whole
+func main() {
+    let n = "outer"
+    if n.is_empty() {
+        let n = n.len()
+        print(n)
+    } else {
+        print(n)
+    }
+    print(n)
+}
+=== broken
+func main() {
+    let n = "outer"
+    if n.is_empty() {
+        let n = n.len()
+        print(n)
+    } {
+        print(n)
+    }
+    print(n)
+}
+
+##### r3_c3_a_block_of_a_value_closed_by_the_mending
+=== whole
+func main() {
+    let a = true
+    let q = if a {
+        1
+    } else {
+        2
+    }
+    print(q)
+}
+=== broken
+func main() {
+    let a = true
+    let q = if a {
+        1
+    else {
+        2
+    }
+    print(q)
+}
+
+##### init_in_a_function_part keeps 3
+=== whole
+struct Err { message: String }
+
+extension Err {
+    public init(msg: String) -> Err {
+        Err(message: msg)
+    }
+
+    public init(msg: String, code: Int) -> Err {
+        Err(message: msg)
+    }
+}
+
+func run() { print(Err(msg: "a").message) }
+=== typed
+struct Err { message: String }
+
+extension Err {
+func typed(a: Int, b: Strin
+    public init(msg: String) -> Err {
+        Err(message: msg)
+    }
+
+    public init(msg: String, code: Int) -> Err {
+        Err(message: msg)
+    }
+}
+
+func run() { print(Err(msg: "a").message) }
+
+##### init_head_joined keeps 3
+=== whole
+struct Err { message: String }
+
+extension Err {
+    public init(msg: String) -> Err {
+        Err(message: msg)
+    }
+
+    public init(msg: String, code: Int) -> Err {
+        Err(message: msg)
+    }
+}
+
+func run() { print(Err(msg: "a").message) }
+=== joined
+struct Err { message: String }
+
+func typed(a: Int, b: Strinextension Err {
+    public init(msg: String) -> Err {
+        Err(message: msg)
+    }
+
+    public init(msg: String, code: Int) -> Err {
+        Err(message: msg)
+    }
+}
+
+func run() { print(Err(msg: "a").message) }
+
+##### string_escapes keeps 30
+=== old
+func main() { print(1) }
+=== whole
+func id(s: String) -> String { s }
+
+func note(n: String) {
+    let text = "say \"hi\" and
+    let n = 5
+    done"
+    print(n)
+    print(text.len())
+}
+
+func other(n: String) {
+    let text = "{id("\"")} one
+    let n = 5
+    two"
+    print(n)
+    print(text.len())
+}
+
+func main() { print(1) }
+=== escaped
+func id(s: String) -> String { s }
+
+func note(n: String) {
+    let text = "say \"hi\" and
+    let n = 5
+    done"
+    print(n)
+    print(text.len(
+}
+
+func other(n: String) {
+    let text = "{id("\"")} one
+    let n = 5
+    two"
+    print(n)
+    print(text.len())
+}
+
+func main() { print(1) }
+=== interpolated
+func id(s: String) -> String { s }
+
+func note(n: String) {
+    let text = "say \"hi\" and
+    let n = 5
+    done"
+    print(n)
+    print(text.len())
+}
+
+func other(n: String) {
+    let text = "{id("\"")} one
+    let n = 5
+    two"
+    print(n)
+    print(text.len(
+}
+
+func main() { print(1) }

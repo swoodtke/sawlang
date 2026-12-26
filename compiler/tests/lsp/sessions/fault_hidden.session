@@ -1,0 +1,26 @@
+# The same typo in a function that is half written: its errors are not shown, since the
+# break may have caused them, and are what the fault comes of all the same.
+=== main.saw
+func a() {
+/*typo*/    print(1)
+/*half*/}
+
+func /*size*/size(n: Int) -> Int { n }
+
+func main() { print(/*u_size*/size(2)) }
+=== steps
+faults "2:15 a type written in a body has no type"
+open main.saw
+errors main.saw
+edit main.saw:typo "    print(1)" "    let k = b<c>.d"
+edit main.saw:half "" "    let x = /*open*/(\n"
+save main.saw
+errors main.saw
+  | open syntax.lex.unclosed-bracket never closed
+silent
+definition main.saw:u_size -> main.saw:size
+edit main.saw:half "    let x = (\n" ""
+edit main.saw:typo "    let k = b<c>.d" "    print(1)"
+save main.saw
+errors main.saw
+definition main.saw:u_size -> main.saw:size

@@ -1,0 +1,47 @@
+# A typo that a later stage of the compiler trips over, breaking a rule of its own:
+# the server says the errors, writes the fault to standard error once, and goes on.
+=== main.saw
+func a() { /*b*/b</*c*/c>.d }
+
+func /*size*/size(n: Int) -> Int { n }
+
+func main() {
+    let /*n*/n = /*u_size*/size(2)
+/*gap*/    print(/*u_n*/n)
+}
+=== steps
+faults "1:14 a type written in a body has no type"
+open main.saw
+silent
+errors main.saw
+  | b name.undefined b
+  | c name.undefined c
+definition main.saw:u_size -> main.saw:size
+hover main.saw:u_n
+  | ```saw
+  | n: Int
+  | ```
+save main.saw
+errors main.saw
+  | b name.undefined b
+  | c name.undefined c
+silent
+definition main.saw:u_n -> main.saw:n
+# Written anew somewhere else, and saved again.
+edit main.saw:gap "" "    let m = n\n    print(/*u_m*/m)\n"
+hover main.saw:u_m
+  | ```saw
+  | m: Int
+  | ```
+save main.saw
+definition main.saw:u_size -> main.saw:size
+# Mended.
+edit main.saw:b "b<c>.d" ""
+save main.saw
+errors main.saw
+definition main.saw:u_size -> main.saw:size
+hover main.saw:u_m
+  | ```saw
+  | m: Int
+  | ```
+silent

@@ -136,7 +136,7 @@ func lsp_content_length(line: String) -> Int? {
 }
 
 // The messages going out, on the descriptor `to`, which only this writes.
-// `gone` says the client no longer reads.
+// `gone` says the client no longer reads, and nothing more is written.
 public struct LspOutput {
     to: Int
     gone: Bool
@@ -144,6 +144,9 @@ public struct LspOutput {
 
 extension LspOutput {
     func send(&var self, body: String) {
+        if self.gone {
+            return
+        }
         let head = "Content-Length: {body.len()}\r\n\r\n"
         if not driver_write_output(self.to, head) || not driver_write_output(self.to, body) {
             self.gone = true

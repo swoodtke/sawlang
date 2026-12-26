@@ -79,6 +79,7 @@
 // unless `--no-front-cache` or `SAWC_FRONT_CACHE=off` says otherwise.
 
 import sawasserts.layout.{asserts_program_layer}
+import sawresolve.given.{res_given}
 import sawresolve.scan.{ResLayerPlan}
 import sawborrowck.api.{BorrowckOptions, BorrowckStart, borrowck_record_from}
 import sawcoro.api.{CoroOptions, coro_record}
@@ -122,7 +123,7 @@ import checkroot.{driver_check_triple, driver_features_problem, driver_file_exis
 import docs.{docs_json}
 import front.{DriverFront, driver_binary_digest, driver_entry_dirs, driver_entry_names, driver_front,
               driver_front_chain, driver_front_std_files, driver_hash_std_files, driver_key_text, driver_plan}
-import lsp.{driver_lsp, driver_lsp_coverage}
+import lsp.{driver_lsp, driver_lsp_answers, driver_lsp_coverage}
 import host.{DRIVER_NEWLINE, DRIVER_SLASH, driver_directory_exists, driver_environment, driver_make_directories,
              driver_path, driver_read_bytes, driver_time_line, driver_write_bytes, driver_write_error}
 import project.{driver_project_checking, driver_projects}
@@ -165,6 +166,8 @@ func driver_usage() -> Int {
     print("       sawc lsp [--no-front-cache]   the language server: an editor starts it and speaks the Language Server")
     print("                                     Protocol with it over standard input and output")
     print("       sawc lsp --coverage FILE...   how many of each FILE's names the server can say the meaning of")
+    print("       sawc lsp --answers FILE TEXT...   what it says of each name of FILE, then with each file TEXT's text")
+    print("                                     shown in its place and not saved")
     print("       sawc mir (--dump | --check) [--notes] [--spans] [--lowerings] [--std-root DIR] [--target TRIPLE]")
     print("                [--target-features FEATURES] [--target-cpu NAME] [--module-path NAME=DIR]... [FILE | @LIST]...")
     print("       sawc eval (--dump | --check) [--notes] [--lowerings] [--std-root DIR] [--target TRIPLE]")
@@ -2332,7 +2335,7 @@ func driver_build_id(given: String) unsafe -> String {
     try! head.append("\nstd\n")
     let text = head.build()
     hash.update(&text)
-    problem = driver_hash_std_files(&var hash, root, &files)
+    problem = driver_hash_std_files(&var hash, root, &files, &res_given())
     if problem.len() > 0 {
         driver_write_error("sawc --build-id: {problem}")
         return ""
@@ -5054,13 +5057,16 @@ func driver_lint_file(run: &DriverLintRun, session: &var DriverSession, shown: &
 func driver_lsp_command(args: &Vector<String>) -> Int {
     var no_front = false
     var counting = false
+    var answering = false
     var files = Vector<String>()
     for i in 2..args.len() {
         if args[i].equals("--no-front-cache") {
             no_front = true
-        } else if args[i].equals("--coverage") {
+        } else if args[i].equals("--coverage") && not answering {
             counting = true
-        } else if counting && not args[i].starts_with("-") {
+        } else if args[i].equals("--answers") && not counting {
+            answering = true
+        } else if (counting || answering) && not args[i].starts_with("-") {
             try! files.push(args[i])
         } else {
             return driver_usage()
@@ -5072,6 +5078,9 @@ func driver_lsp_command(args: &Vector<String>) -> Int {
     }
     if counting {
         return driver_lsp_coverage(&files, front_on == 1)
+    }
+    if answering {
+        return driver_lsp_answers(&files, front_on == 1)
     }
     driver_lsp(driver_version(), front_on == 1)
 }

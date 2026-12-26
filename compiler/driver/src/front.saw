@@ -12,7 +12,7 @@ import sawmono.frontimage.{FRONT_IMAGE_FORMAT, FrontCut, front_image_decode, fro
 import sawmono.frontparts.{FrontPart, FrontSnap, front_part_apply, front_part_lengths, front_part_local_left,
                            front_part_make, front_part_rewind, front_part_shrunk, front_part_snapshot}
 import sawresolve.layer.{FrontLayerKind}
-import sawresolve.loader.{res_mapping}
+import sawresolve.loader.{res_mapping, res_real_path}
 import sawresolve.given.{ResGiven, res_given}
 import sawresolve.scan.{ResLayerPlan, ResPlannedLayer, res_view_plan}
 import sawtypecheck.program.{TcTarget}
@@ -65,6 +65,9 @@ public struct DriverFront {
     cache: DriverCache
     key: String
     image: Data
+    // The texts std is read from in place of its files' (`sawc lsp`); with one,
+    // the cache is off.
+    given: ResGiven
     verify: Bool
     stores: Vector<Thread<Int>>
     // The running binary's digest, which every key covers, or "" to read the
@@ -104,7 +107,7 @@ public func driver_front(std_root: String, target: TcTarget, runtime: Bool, free
     let none = DriverCache(kind: driver_front_kind(), dir: "", thinlto: "", clang: "", fingerprint: "",
                            entries: DRIVER_FRONT_ENTRIES, token: "")
     DriverFront(std_root: std_root, target: target, runtime: runtime, freestanding: freestanding, provider: provider,
-                on: on, timed: timed, opened: false, cache: none, key: "", image: Data(),
+                on: on, timed: timed, opened: false, cache: none, key: "", image: Data(), given: res_given(),
                 verify: driver_environment("SAWC_FRONT_VERIFY").equals("1"), stores: Vector<Thread<Int>>(),
                 compiler: "", writers: 0)
 }
@@ -153,7 +156,8 @@ public(package) func driver_front_cut(front: &var DriverFront) unsafe -> FrontCu
         }
     }
     let none = Vector<String>()
-    let inputs = asserts_inputs("", &none, &none, front.target, front.freestanding)
+    var inputs = asserts_inputs("", &none, &none, front.target, front.freestanding)
+    inputs.given = front.given.copy()
     let computing = time.Instant.now()
     let cut = mono_front_std(front.std_root, front.target, &inputs, runtime: front.runtime,
                              freestanding: front.freestanding, provider: front.provider)
@@ -315,7 +319,8 @@ public(package) func driver_front_chain(front: &var DriverFront, plan: &ResLayer
 // from the front cache under its chain key (`driver_layer_key`) and applied,
 // as long as the cache holds it, and the layers after that are computed. Each
 // computed layer is stored when its state is the plan's: none left the program blocked, it
-// loaded the modules the scan expected, and no appending table was cut back.
+// loaded the modules the scan expected, no text was given in place of a file of
+// it or of a layer below it, and no appending table was cut back.
 // At the end of drops each part is copied (`front_part_make`), and threads
 // encode and write them while the rest of the command runs (`stores`, joined
 // when `front` drops). A fallback plan computes its one program layer and
@@ -398,11 +403,24 @@ public(package) func driver_front_extend(front: &var DriverFront, cut: &var Fron
     if not caching || not known {
         return
     }
+    // What stands on a given text is no program's on disk.
+    var stored = loaded
+    while stored < count && not plan.layers[stored].is_given() {
+        stored = stored + 1
+    }
+    for k in 0..loaded {
+        if plan.layers[k].is_given() {
+            return
+        }
+    }
+    if stored == loaded {
+        return
+    }
     // A part cuts an appending table's run out of the state at the end, so
     // a table cut back after any layer's end stores nothing; under the
     // verify switch it is the missing marker it is.
     var w = base
-    while w < marks.len() {
+    while w <= base + stored - loaded {
         let shrunk = front_part_shrunk(&cut, &marks[w].lengths)
         if shrunk.len() > 0 {
             if front.verify {
@@ -417,7 +435,7 @@ public(package) func driver_front_extend(front: &var DriverFront, cut: &var Fron
     var parts = Vector<FrontPart>()
     var named = Vector<String>()
     j = loaded
-    while j < count {
+    while j < stored {
         key = driver_layer_key(key, &plan.layers[j], no_hidden_alloc)
         let at = base + j - loaded
         try! keys.push(key)
@@ -428,7 +446,7 @@ public(package) func driver_front_extend(front: &var DriverFront, cut: &var Fron
     }
     if front.verify {
         let _ = driver_store_parts(front.cache, move keys, move parts, move named)
-        driver_verify_chain(&var front, &plan, loaded, count, &marks, base, no_hidden_alloc)
+        driver_verify_chain(&var front, &plan, loaded, stored, &marks, base, no_hidden_alloc)
         return
     }
     driver_spawn_stores(&var front, move keys, move parts, move named)
@@ -808,7 +826,7 @@ public func driver_front_key(front: &DriverFront) unsafe -> String? {
     try! head.append("\n")
     let text = head.build()
     hash.update(&text)
-    let unread = driver_hash_std_files(&var hash, front.std_root, &files)
+    let unread = driver_hash_std_files(&var hash, front.std_root, &files, &front.given)
     if unread.len() > 0 {
         driver_cache_warning("no front cache: {unread}, so std's front end is computed")
         return None
@@ -838,31 +856,45 @@ public func driver_binary_digest(problem: &var String) unsafe -> String {
 // Feeds `hash`, for each of `files` (`driver_front_std_files`' list) under the
 // std root `root`, a line naming its path and length, then its bytes, which
 // is the part of the front cache's key and of `sawc --build-id` that reads
-// std; "" once it is done, else why a file could not be read.
-public func driver_hash_std_files(hash: &var Sha256, root: String, files: &Vector<String>) unsafe -> String {
+// std; "" once it is done, else why a file could not be read. A text of `given`
+// counts in place of its file's.
+public func driver_hash_std_files(hash: &var Sha256, root: String, files: &Vector<String>,
+                                  given: &ResGiven) unsafe -> String {
     var k = 0
     while k < files.len() {
         let rel = files[k]
         k = k + 1
-        let bytes = match driver_read_bytes(driver_path(root, rel, "")) {
+        let path = driver_path(root, rel, "")
+        if not given.is_empty() {
+            if let text = given.text(&res_real_path(&path)) {
+                driver_hash_std_line(&var hash, rel, text.len())
+                hash.update(&text)
+                continue
+            }
+        }
+        let bytes = match driver_read_bytes(path) {
             case Ok(b) -> b,
             case Err(e) -> {
                 return "cannot read {rel} in the std root: {e}"
             }
         }
-        var line = StringBuilder()
-        try! line.append("file ")
-        try! line.append(rel.len())
-        try! line.append(" ")
-        try! line.append(rel)
-        try! line.append(" ")
-        try! line.append(bytes.len())
-        try! line.append("\n")
-        let named = line.build()
-        hash.update(&named)
+        driver_hash_std_line(&var hash, rel, bytes.len())
         hash.update(&bytes)
     }
     ""
+}
+
+func driver_hash_std_line(hash: &var Sha256, rel: String, count: Int) {
+    var line = StringBuilder()
+    try! line.append("file ")
+    try! line.append(rel.len())
+    try! line.append(" ")
+    try! line.append(rel)
+    try! line.append(" ")
+    try! line.append(count)
+    try! line.append("\n")
+    let named = line.build()
+    hash.update(&named)
 }
 
 // Every `.saw` file std's layer can read under the std root `root`, as paths

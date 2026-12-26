@@ -1,0 +1,32 @@
+# A file that is broken on disk when it is opened answers with what does parse of
+# it, though no check has ever seen it whole: the text on disk is what the file last
+# parsed as only when it parses.
+=== part.saw
+func /*size*/size(of: String) -> Int { of.len() }
+
+func broken/*open*/( -> Int { 1 }
+
+public func /*count*/count() -> Int {
+    let /*text*/text = "one"
+    /*u_size*/size(/*u_text*/text)
+}
+=== main.saw
+import part
+
+func main() { print(part./*u_count*/count()) }
+=== steps
+open part.saw
+definition part.saw:u_size -> part.saw:size
+definition part.saw:u_text -> part.saw:text
+hover part.saw:u_text
+  | ```saw
+  | text: String
+  | ```
+outline part.saw
+  | Function size
+  | Function count
+errors part.saw
+  | open syntax.lex.unclosed-bracket never closed
+open main.saw
+definition main.saw:u_count -> part.saw:count
+errors main.saw

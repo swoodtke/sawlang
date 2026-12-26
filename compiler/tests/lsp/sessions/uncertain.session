@@ -1,0 +1,73 @@
+# What a break makes look like something it is not: a closure whose last line is half
+# written has another result, and so has what is made of it; and a call of a
+# function one of whose versions does not parse is not a call of the other.
+=== main.saw
+func /*text*/size(of: String) -> Int { of.len() }
+
+func /*number*/size(n: Int) -> Int { n }
+
+func main() {
+    let /*f*/f = { x: Int in
+        print(x)
+/*last*/        x + 1
+    }
+    let /*y*/y = /*u_f*/f(1)
+    print(/*u_y*/y)
+    print(/*u_text*/size("a") + /*u_number*/size(2))
+}
+=== steps
+open main.saw
+errors main.saw
+hover main.saw:u_y
+  | ```saw
+  | y: Int
+  | ```
+edit main.saw:last "        x + 1" "        x."
+hover main.saw:u_f -> nothing
+hover main.saw:u_y -> nothing
+hover main.saw:f -> nothing
+definition main.saw:u_number -> main.saw:number
+edit main.saw:last "        x." "        x + 1"
+hover main.saw:u_y
+  | ```saw
+  | y: Int
+  | ```
+# Broken from the start, so nothing stands in for it.
+close main.saw
+write main.saw "func size(of: String -> Int { of.len() }\n\nfunc /*number2*/size(n: Int) -> Int { n }\n\nfunc main() { print(/*u_text2*/size(\"a\") + 1) }\n\nfunc other() -> Int { /*u_other*/number() }\n\nfunc /*num*/number() -> Int { 1 }\n"
+open main.saw
+definition main.saw:u_text2 -> nothing
+hover main.saw:u_text2 -> nothing
+definition main.saw:u_other -> main.saw:num
+# A method, which is looked up by its name on the value's type.
+close main.saw
+write main.saw "struct Bag { n: Int }\n\nextension Bag {\n    func add(&self, text: String -> Int { 1 }\n    func /*add*/add(&self, n: Int) -> Int { n }\n    func /*sum*/sum(&self) -> Int { self.n }\n}\n\nfunc main() {\n    let b = Bag(n: 1)\n    print(b./*u_add*/add(\"a\") + b./*u_sum*/sum())\n}\n"
+open main.saw
+definition main.saw:u_add -> nothing
+definition main.saw:u_sum -> main.saw:sum
+# An argument that an error leaves without a type: which version is called is not
+# known, where there are two, and is where there is one.
+close main.saw
+write main.saw "func size(of: String) -> Int { of.len() }\n\nfunc size(n: Int) -> Int { n }\n\nfunc /*only*/only(n: Int) -> Int { n }\n\nstruct Bag { n: Int }\n\nextension Bag {\n    func add(&self, text: String) -> Int { 1 }\n    func add(&self, n: Int) -> Int { n }\n    func /*sum*/sum(&self, n: Int) -> Int { n }\n}\n\nfunc main() {\n    let b = Bag(n: 1)\n    var out = StringBuilder()\n    try! out./*u_append*/append(nowhere)\n    print(/*u_size*/size(nowhere) + /*u_only*/only(nowhere) + b./*u_add*/add(nowhere) + b./*u_sum*/sum(nowhere))\n}\n"
+open main.saw
+definition main.saw:u_append -> nothing
+definition main.saw:u_size -> nothing
+definition main.saw:u_add -> nothing
+definition main.saw:u_only -> main.saw:only
+definition main.saw:u_sum -> main.saw:sum
+# A version for one type beside one for any: the checker takes the first of them for
+# an argument it knows nothing of.
+close main.saw
+write main.saw "func show(n: Int) -> Int { n }\n\nfunc /*any*/show<T: Printable>(value: T) -> Int { 1 }\n\nfunc main() { print(/*u_show*/show(nowhere) + /*u_any*/show(\"a\")) }\n"
+open main.saw
+definition main.saw:u_show -> nothing
+definition main.saw:u_any -> main.saw:any
+# A declaration taken in by one half typed on its line: what calls it has no error.
+close main.saw
+write main.saw "/*typed*/func size(n: Int) -> Int { n }\n\nfunc main() { print(size(2)) }\n"
+open main.saw
+errors main.saw
+edit main.saw:typed "" "func half(a: Int) -> Int /*open*/{ "
+save main.saw
+errors main.saw
+  | open syntax.lex.unclosed-bracket never closed

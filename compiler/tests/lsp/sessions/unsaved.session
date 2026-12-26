@@ -1,5 +1,5 @@
-# Answers while the text on the screen is not the text that was checked: a line
-# that has only moved answers where it now is, and a line edited since has none.
+# Answers from the text on the screen, which is not saved: a line that has moved
+# answers where it now is, and one written or edited since as what it now says.
 === main.saw
 import shapes
 
@@ -20,11 +20,11 @@ edit main.saw:gap "" "    let c = 5\n    let d = /*u_new*/twice(c)\n"
 definition main.saw:u_area -> shapes.saw:area
 definition main.saw:u_a2 -> main.saw:a
 definition main.saw:u_twice -> main.saw:twice
-definition main.saw:u_new -> nothing
+definition main.saw:u_new -> main.saw:twice
 outline main.saw
   | Function twice
   | Function main
-# The line that declares it is edited: a jump there would land on another text.
+# The declaration has another name: there is nothing to jump to.
 edit main.saw:a "a" "/*a_new*/first"
 definition main.saw:u_a -> nothing
 definition main.saw:u_twice -> main.saw:twice
@@ -35,10 +35,10 @@ definition main.saw:u_a -> main.saw:a_again
 edit main.saw:gap "    let c = 5\n    " "    let c = 5; "
 definition main.saw:u_area -> shapes.saw:area
 definition main.saw:u_a -> main.saw:a_again
-# A line said twice: the new one is not the old one.
+# A line said twice.
 edit main.saw:u_a2 "a)\n" "a)\n    print(/*u_copy*/a)\n"
 definition main.saw:u_a2 -> main.saw:a_again
-definition main.saw:u_copy -> nothing
+definition main.saw:u_copy -> main.saw:a_again
 # The target's file is open and edited too.
 open shapes.saw
 edit shapes.saw:top "" "// one\n// two\n"
@@ -48,12 +48,17 @@ definition main.saw:u_area -> nothing
 # A whole new text instead of a range.
 retype main.saw:u_copy "a" "a + 1"
 definition main.saw:u_twice -> main.saw:twice
-definition main.saw:u_copy -> nothing
-# Saved, the new lines answer.
+definition main.saw:u_copy -> main.saw:a_again
+# Nothing was said of errors meanwhile. The save says what there is, by the text on
+# the screen: the name in the other file is not the one this file asks for.
+errors main.saw
 save main.saw
 errors main.saw
+  | u_area import.unknown-symbol area
 definition main.saw:u_new -> main.saw:twice
 definition main.saw:u_copy -> main.saw:a_again
-# Closed with its edit thrown away, the disk's text is the one that counts.
+# Closed with its edit thrown away, the disk's text is the one that counts, for the
+# errors too.
 close shapes.saw
+errors main.saw
 definition main.saw:u_area -> shapes.saw:area

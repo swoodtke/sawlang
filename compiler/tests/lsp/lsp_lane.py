@@ -13,6 +13,8 @@
   away, and nothing but the protocol on standard output;
 - the projects as an editor meets them, over a stub of Blade;
 - std changed under a running server, and a broken file of it;
+- half-written files (broken.py): each way typing breaks a file, how many of its
+  names keep their answers, and that none gets another;
 - coverage: the share of the names of `blade/src/builder.saw` and
   `compiler/typecheck/src/bodies.saw` with a definition, which may only rise
   (`FLOORS`), and a jump from the driver to the module it imports by a bare name.
@@ -24,13 +26,20 @@ file, whose text may name places, `/*place*/`; `=== steps` starts the steps:
     edit FILE:PLACE "OLD" "NEW"       OLD, at PLACE, becomes NEW in the editor alone
     retype FILE:PLACE "OLD" "NEW"     the same, sent as the file's whole new text
     disk FILE:PLACE "OLD" "NEW"       the same on disk, behind the editor's back
+    beaten FILE:PLACE "OLD" "NEW"     a save, over which another program saves the
+                                      same text with OLD become NEW at once
     write FILE "TEXT" | remove FILE   a file made or removed on disk
     definition FILE:PLACE -> TARGET   TARGET is FILE:PLACE, `FILE start`, `nothing`,
                                       or a path's end and a text its line holds
     hover FILE:PLACE -> nothing       or the hover's Markdown, a `  | ` line each
     outline FILE                      then `  | KIND NAME`, two more spaces a level
     errors FILE                       then `  | PLACE ID TEXT` for each error, TEXT a
-                                      part of its message; none for no line
+                                      part of its message; none for no line. A
+                                      PLACE of `a-b` says where the error ends too
+    quiet                             the last question sent no list of errors
+    faults "TEXT"...                  what the server has on standard error as it ends:
+                                      an INVARIANT line that holds each TEXT, and
+                                      nothing else; without this step, nothing
     said "TEXT" | silent              a message shown since the last such step, or none
 
 A quoted text is JSON's, and may name places. A target or an error in an open file
@@ -99,6 +108,7 @@ class Session:
         self.root = os.path.join(WORK, "sessions", name + "-" + encoding)
         shutil.rmtree(self.root, ignore_errors=True)
         self.disk, self.shown, self.versions = {}, {}, {}
+        self.faults = []
         self.steps = []
         section, body = None, []
         for n, line in enumerate(text.split("\n") + ["=== end"], 1):
@@ -151,7 +161,9 @@ class Session:
                     note("%s: %s" % (line, e))
             at = "the end"
             status, err = self.client.stop()
-            if status != 0 or err:
+            lines = err.splitlines()
+            if status != 0 or len(lines) != len(self.faults) or not all(
+                    line.startswith("INVARIANT\t") and part in line for line, part in zip(lines, self.faults)):
                 note("the server exits %d, saying %r" % (status, err))
         except (AssertionError, Ended, BrokenPipeError) as e:
             self.client.process.kill()
@@ -193,9 +205,19 @@ class Session:
     def step_close(self, name, _):
         del self.shown[name]
         self.client.notify("textDocument/didClose", {"textDocument": {"uri": uri_of(self.path(name))}})
+        self.client.settle()
 
     def step_save(self, name, _):
         self.disk[name] = self.shown[name].copy()
+        self.store(name)
+        self.client.notify("textDocument/didSave", {"textDocument": {"uri": uri_of(self.path(name))}})
+        self.client.settle()
+
+    def step_beaten(self, rest, _):
+        place, old, new = self.quoted(rest)
+        name, text, offset = self.place(place)
+        self.disk[name] = text.copy()
+        self.replace(self.disk[name], offset, old, new)
         self.store(name)
         self.client.notify("textDocument/didSave", {"textDocument": {"uri": uri_of(self.path(name))}})
         self.client.settle()
@@ -244,8 +266,11 @@ class Session:
 
     def ask(self, method, place):
         name, text, offset = self.place(place)
+        before = len(self.client.log)
         found = self.client.request("textDocument/" + method, {
             "textDocument": {"uri": uri_of(self.path(name))}, "position": text.position(offset, self.encoding)})
+        self.client.settle()
+        self.sent = self.client.log[before:]
         if "result" not in found:
             raise Failed("%s" % found["error"])
         return found["result"]
@@ -321,7 +346,7 @@ class Session:
             raise Failed("it is:\n" + "\n".join("  | " + one for one in out))
 
     def step_errors(self, name, lines):
-        text = self.shown.get(name) or self.disk[name]
+        text = self.shown.get(name) or self.disk.get(name) or Text("")
         found = self.client.errors.get(self.path(name), [])
         out = ["%s %s" % (e["code"], e["message"]) for e in found]
         if len(found) != len(lines):
@@ -330,10 +355,20 @@ class Session:
             mark, rule, part = line.split(" ", 2)
             if (e["code"], e["severity"], e["source"]) != (rule, 1, "sawc") or part not in e["message"]:
                 raise Failed("they are:\n" + "\n".join("  | %s" % one for one in out))
-            if mark not in text.marks:
-                raise Failed("%s has no place `%s`" % (name, mark))
+            mark, _, last = mark.partition("-")
+            if mark not in text.marks or (last and last not in text.marks):
+                raise Failed("%s has no place `%s`" % (name, line))
+            if last and e["range"]["end"] != text.position(text.marks[last], self.encoding):
+                raise Failed("%s ends at %s" % (rule, e["range"]))
             if e["range"]["start"] != text.position(text.marks[mark], self.encoding):
                 raise Failed("%s is at %s" % (rule, e["range"]))
+
+    def step_quiet(self, _, __):
+        if self.sent:
+            raise Failed("lists of errors were sent: %s" % self.sent)
+
+    def step_faults(self, rest, _):
+        self.faults = self.quoted(rest)
 
     def step_said(self, rest, _):
         said, self.client.said = self.client.said, []
@@ -377,10 +412,8 @@ def check_sessions(lane, sawc, names):
     return count
 
 
-def check_coverage(lane, sawc):
-    """`FLOORS`, over the repository's bodies.saw and a copy of Blade, which the
-    stub describes."""
-    copy = os.path.join(WORK, "blade")
+def blade_copy(copy):
+    """A copy of Blade in `copy`, which the stub describes: its source."""
     shutil.copytree(os.path.join(REPO, "blade", "src"), os.path.join(copy, "blade", "src"))
     shutil.copy2(os.path.join(REPO, "blade", "Saw.toml"), os.path.join(copy, "blade"))
     packages = [{"name": "blade", "root": "src"}]
@@ -388,6 +421,13 @@ def check_coverage(lane, sawc):
         packages.append({"name": name, "root": os.path.join(REPO, "libs", name, "src")})
     with open(os.path.join(copy, "blade", "describe.json"), "w") as fh:
         json.dump({"version": 1, "packages": packages}, fh)
+    return os.path.join(copy, "blade", "src")
+
+
+def check_coverage(lane, sawc):
+    """`FLOORS`, over the repository's bodies.saw and a copy of Blade."""
+    copy = os.path.join(WORK, "blade")
+    blade_copy(copy)
     floors = {os.path.join(copy if name.startswith("blade/") else REPO, name): share for name, share in FLOORS.items()}
     r = subprocess.run([sawc, "lsp", "--coverage"] + list(floors), cwd=REPO, capture_output=True, text=True)
     if not lane.check(r.returncode == 0, "coverage: exit %d: %s" % (r.returncode, (r.stdout + r.stderr)[-800:])):
@@ -410,6 +450,7 @@ def check_coverage(lane, sawc):
 
 def run(names=()):
     """(the failures, {what was counted: how many})."""
+    import broken
     import edges
     lane = Lane()
     shutil.rmtree(WORK, ignore_errors=True)
@@ -419,6 +460,8 @@ def run(names=()):
     if not names:
         edges.check(lane, copy, WORK, REPO)
         counts["lsp names with a definition"] = check_coverage(lane, copy)
+        counts["lsp names in broken files"] = broken.check(lane, copy, os.path.join(WORK, "blade", "blade", "src"), 1)[0]
+        counts["lsp names in half-written programs"] = broken.check_cases(lane, copy, os.path.join(WORK, "cases"))[0]
         counts["lsp checks"] = lane.checks
     return lane.failures, counts
 

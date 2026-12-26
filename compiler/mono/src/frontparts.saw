@@ -4442,6 +4442,9 @@ public func front_part_local_left(c: &FrontCut) -> String {
     if c.drops.bc.mir.tc.res.given.texts.len() != f11.texts.len() {
         return "drops.bc.mir.tc.res.given.texts"
     }
+    if c.drops.bc.mir.tc.res.given.unfinished != f11.unfinished {
+        return "drops.bc.mir.tc.res.given.unfinished"
+    }
     ""
 }
 

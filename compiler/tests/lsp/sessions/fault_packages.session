@@ -1,0 +1,34 @@
+# A field's type misspelt in one package, which the package above builds: the fault is
+# in the one and the error in the other.
+=== app/main.saw
+import low
+
+func /*make*/make(a: low.Alt) -> low.Node { low.Node(alt: a, n: 1) }
+
+func main() { print(/*u_make*/make(low.Alt./*u_A*/A).n) }
+=== low/lib.saw
+public enum Alt { case /*A*/A, case B }
+
+public struct Node { alt: /*type*/Altx, n: Int }
+=== saw-project.json
+{"version": 1, "packages": [{"name": "app", "root": "app"}, {"name": "low", "root": "low"}]}
+=== steps
+faults "builds a `low.Node` from a `low.Alt` where its part 0 is a `(error)`"
+open app/main.saw
+errors low/lib.saw
+  | type name.undefined Altx
+errors app/main.saw
+save app/main.saw
+save app/main.saw
+errors low/lib.saw
+  | type name.undefined Altx
+silent
+definition app/main.saw:u_make -> app/main.saw:make
+definition app/main.saw:u_A -> low/lib.saw:A
+disk low/lib.saw:type "Altx" "Alt"
+save app/main.saw
+errors low/lib.saw
+errors app/main.saw
+definition app/main.saw:u_make -> app/main.saw:make
+definition app/main.saw:u_A -> low/lib.saw:A
+silent

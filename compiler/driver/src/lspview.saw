@@ -3,14 +3,16 @@
 // ready to be checked again.
 
 import checkroot.{driver_check_triple, driver_locate_std_root, driver_target_record}
-import front.{driver_front, driver_front_key, driver_view_plan}
+import front.{driver_front, driver_front_key, driver_front_std_files, driver_view_plan}
 import host.{driver_path}
+import lspmend.{LspMended, lsp_mend, lsp_word_in}
 import lsptarget.{lsp_module}
+import lsptext.{lsp_line_of, lsp_line_starts}
 import project.{DriverChecking}
 import sawmir.model.{MirDiag}
 import sawparse.api.{parse_source}
 import sawparse.diag.{diagnostic_id, independent_diagnostics}
-import sawresolve.given.{res_given}
+import sawresolve.given.{ResGiven, res_given}
 import sawresolve.layer.{FrontLayer}
 import sawresolve.loader.{res_mapping, res_read_file, res_real_path}
 import sawresolve.model.{ResModuleKind}
@@ -127,27 +129,43 @@ public struct LspError {
     message: String
 }
 
-// A file that does not parse as it is on disk, `text`, and why.
-public struct LspBroken: NoCopy {
+// An open file as the editor shows it, by its real path.
+public struct LspShown {
     real: String
     text: String
+}
+
+// THE SOURCE of one of a view's files whose text on disk is not what is checked.
+// `raw` is what the file holds: what the editor shows of it, else the disk's.
+// `text` is what is checked in its place: `raw` when that parses; when it does
+// not, `mended`'s, or without one, for a file of std, what it held before, and for
+// any other `raw`, which the loader leaves out as a build does. `errors` are why it
+// does not parse. `unsaved` says that `raw` is not what is on disk.
+public struct LspSource: NoCopy {
+    real: String
+    raw: String
+    text: String
     errors: Vector<LspError>
+    mended: LspMended?
+    std: Bool
+    unsaved: Bool
 }
 
 // A checked program and what it was checked with. `files` are the package's, by
-// path; `broken` the files read as the last text that parsed, or left out for
-// want of one; `std_key` the std the session holds. `layer` is the entry's
-// layer while only typecheck has run on it. `errors` is what the last check
-// found. `used` is
-// when a question last came to it.
+// path; `sources` the files that are not checked as they are on disk; `std_key`
+// the std the session holds. `layer` is the entry's layer while only typecheck
+// has run on it. `errors` is what the last check found, each in its file's own
+// text, and `sent` whether the editor has been given them. `used` is when a
+// question last came to it.
 public struct LspView {
     setup: LspSetup
     session: DriverSession
     std_key: String
     files: Vector<String>
-    broken: Vector<LspBroken>
+    sources: Vector<LspSource>
     layer: FrontLayer?
     errors: Vector<LspError>
+    sent: Bool
     used: Int
 }
 
@@ -156,20 +174,61 @@ extension LspView: NoCopy {
     func deinit(&var self) blocking {}
 }
 
-func view_session(setup: &LspSetup, compiler: String, cached: Bool, key: &var String) -> DriverSession {
-    var front = driver_front(setup.std_root, setup.target, false, setup.freestanding, setup.provider, cached, false)
+// A session over std, read with the texts `given` in place of its files', which
+// keeps the front cache out of it.
+func view_session(setup: &LspSetup, compiler: String, cached: Bool, given: ResGiven,
+                  key: &var String) -> DriverSession {
+    var front = driver_front(setup.std_root, setup.target, false, setup.freestanding, setup.provider,
+                             cached && given.is_empty(), false)
     front.compiler = compiler
+    front.given = move given
     key = driver_front_key(&front) ?? ""
     driver_session(move front, setup.hidden)
 }
 
-// The view of `setup`, std loaded and nothing checked yet: its first `check`
-// loads the rest. `compiler` is the digest of the compiler that is running.
-public(package) func lsp_view(setup: LspSetup, compiler: String, cached: Bool) -> LspView {
+// The view of `setup`, std loaded, with the texts `std` in place of its files',
+// and nothing checked yet: its first `check` loads the rest. `compiler` is the
+// digest of the compiler that is running.
+public(package) func lsp_view(setup: LspSetup, compiler: String, cached: Bool, std: ResGiven) -> LspView {
     var key = ""
-    let session = view_session(&setup, compiler, cached, &var key)
+    let session = view_session(&setup, compiler, cached, move std, &var key)
     LspView(setup: move setup, session: move session, std_key: key, files: Vector<String>(),
-            broken: Vector<LspBroken>(), layer: None, errors: Vector<LspError>(), used: 0)
+            sources: Vector<LspSource>(), layer: None, errors: Vector<LspError>(), sent: false, used: 0)
+}
+
+// The texts a new view of `setup` reads std's files from that do not parse on
+// disk: each mended by the text that `known`, a view over the same std, was
+// checked with. The checker cannot do without what std declares, so a file that
+// lacks a declaration and has no such text is an error naming it.
+public func lsp_std_given(setup: &LspSetup, known: &Vector<LspView>) -> Result<ResGiven, String> {
+    var given = res_given()
+    let files = driver_front_std_files(setup.std_root) ?? Vector<String>()
+    for k in 0..files.len() {
+        let path = driver_path(setup.std_root, files[k], "")
+        let real = res_real_path(&path)
+        let raw = res_read_file(path) ?? ""
+        if view_parse(real, raw).len() == 0 {
+            continue
+        }
+        var good = ""
+        for j in 0..known.len() {
+            let m = known[j].module(real)
+            if m >= 0 {
+                good = known[j].session.cut.drops.bc.mir.tc.res.module_text(m)
+            }
+        }
+        if let made = lsp_mend(raw, good) {
+            if made.gone.len() == 0 {
+                given.add(real, made.text)
+                continue
+            }
+        }
+        if good.is_empty() {
+            return Result<ResGiven, String>.Err(error: "{path} does not parse")
+        }
+        given.add(real, good)
+    }
+    return move given
 }
 
 // About how many syntax nodes a view of `setup` will hold (`LspView.size`), from
@@ -235,6 +294,62 @@ func view_parse(real: String, text: String) -> Vector<LspError> {
     move out
 }
 
+// The source of the file whose real path is `real`, which holds `raw`: what is
+// checked in its place when `raw` does not parse is mended by `good`, the file as
+// it last parsed.
+// ENTRY POINTS:
+//     source_now
+//     mend_unread
+func view_source(real: String, raw: String, good: String, unsaved: Bool) -> LspSource {
+    let errors = view_parse(real, raw)
+    let mended = if errors.len() > 0 { lsp_mend(raw, good) } else { None }
+    let text = if let made = mended { made.text } else { raw }
+    LspSource(real: real, raw: raw, text: text, errors: move errors, mended: move mended, std: false, unsaved: unsaved)
+}
+
+// How far the line `begin ..< end` of `text` is indented, or -1 for a blank one.
+func view_indent(text: &String, begin: Int, end: Int) -> Int {
+    for k in begin..end {
+        let b = text.byte_at(k) as Int
+        if b != 32 && b != 9 {
+            return k - begin
+        }
+    }
+    -1
+}
+
+// Whether a line that heads the one `first ..< last` is in, a less indented one
+// above it and the one above that, holds `word`: an error in what an extension
+// holds is about the extension too.
+func view_heads_hold(text: &String, word: &String, first: Int, last: Int) -> Bool {
+    var depth = view_indent(&text, first, last)
+    var at = first
+    while depth > 0 && at > 0 {
+        var begin = at - 1
+        while begin > 0 && (text.byte_at(begin - 1) as Int) != VIEW_NEWLINE {
+            begin = begin - 1
+        }
+        let indent = view_indent(&text, begin, at - 1)
+        if indent >= 0 && indent < depth {
+            if lsp_word_in(&text, &word, begin, at - 1) {
+                return true
+            }
+            depth = indent
+        }
+        at = begin
+    }
+    false
+}
+
+func view_shown(shown: &Vector<LspShown>, real: String) -> String? {
+    for k in 0..shown.len() {
+        if shown[k].real.equals(real) {
+            return shown[k].text
+        }
+    }
+    None
+}
+
 extension LspView {
     // The module of the program read from the file whose real path is `real`,
     // or -1 when there is none that holds declarations.
@@ -250,14 +365,50 @@ extension LspView {
     // How many syntax nodes its program holds, which its memory grows with.
     public func size(&self) -> Int { self.session.cut.drops.bc.mir.tc.res.nodes.len() }
 
-    // The text a broken file has on disk, or None for one that parses.
-    public func broken_text(&self, real: String) -> String? {
-        for k in 0..self.broken.len() {
-            if self.broken[k].real.equals(real) {
-                return self.broken[k].text
+    // The index in `sources` of the file whose real path is `real`, or -1 for one
+    // that is checked as it is on disk.
+    public func source(&self, real: String) -> Int {
+        for k in 0..self.sources.len() {
+            if self.sources[k].real.equals(real) {
+                return k
             }
         }
-        None
+        -1
+    }
+
+    // The text of the file whose real path is `real`, module `m`, that it was
+    // checked from: the editor's or the disk's, before any mending.
+    public func raw_text(&self, m: Int, real: String) -> String {
+        let k = self.source(real)
+        if k >= 0 { self.sources[k].raw } else { self.session.cut.drops.bc.mir.tc.res.module_text(m) }
+    }
+
+    // Whether a file of the program was checked from a text that is not saved.
+    public func is_unsaved(&self) -> Bool {
+        for k in 0..self.sources.len() {
+            if self.sources[k].unsaved && self.holds(self.sources[k].real) {
+                return true
+            }
+        }
+        false
+    }
+
+    // Whether the name `word` is one a declaration left out of a broken file of
+    // the program bears, so that what the program finds under it may be another.
+    // `sources` has every file open in the editor, and one the program does not
+    // hold says nothing about its names: `stale` never looks at it again either.
+    public func is_gone(&self, word: String) -> Bool {
+        for k in 0..self.sources.len() {
+            if not self.holds(self.sources[k].real) {
+                continue
+            }
+            if let made = self.sources[k].mended {
+                if made.gone.contains(&word) {
+                    return true
+                }
+            }
+        }
+        false
     }
 
     func listed(&self) -> Vector<String> {
@@ -267,11 +418,12 @@ extension LspView {
         view_files(self.setup.dirs[self.setup.package])
     }
 
-    // Whether a file the program was read from no longer holds what it did, or
-    // the package has other files. An import that found no module is looked for
-    // again only when `missing`: nothing says that its file has come but a
-    // whole check, which is too much for each question.
-    public func stale(&self, missing: Bool) -> Bool {
+    // Whether a file the program was read from no longer holds what it did, on
+    // disk or, of `shown`, in the editor, or the package has other files. An
+    // import that found no module is looked for again only when `missing`:
+    // nothing says that its file has come but a whole check, which is too much
+    // for each question.
+    public func stale(&self, shown: &Vector<LspShown>, missing: Bool) -> Bool {
         let files = self.listed()
         if files.len() != self.files.len() {
             return true
@@ -292,10 +444,9 @@ extension LspView {
                 if info.kind == ResModuleKind.Builtin {
                     continue
                 }
-                // A broken file's module holds the last text that parsed, and
-                // that one back on disk is a change too.
-                let then = self.broken_text(res.name_text(info.real)) ?? res.module_text(m)
-                if not then.equals(res_read_file(res.module_file(m)) ?? "") {
+                let real = res.name_text(info.real)
+                let now = view_shown(&shown, real) ?? res_read_file(res.module_file(m)) ?? ""
+                if not now.equals(self.raw_text(m, real)) {
                     return true
                 }
             }
@@ -303,63 +454,182 @@ extension LspView {
         false
     }
 
-    // The files of the program that parsed when it was checked and do not now,
-    // std's alone when `std`, else the others.
-    func newly_broken(&self, std: Bool) -> Vector<LspBroken> {
-        var out = Vector<LspBroken>()
+    // THE SOURCES of the program's files as they now are, and of the open ones it
+    // does not hold yet: each that is not saved, or does not parse. One that has
+    // not changed since the last check keeps what was made of it then.
+    // ENTRY POINTS:
+    //     check
+    func sources_now(&var self, shown: &Vector<LspShown>) -> Vector<LspSource> {
+        var paths = Vector<String>()
+        var reals = Vector<String>()
         borrow let res = self.session.cut.drops.bc.mir.tc.res {
             for m in 0..res.module_count() {
                 let info = res.module(m)
-                if not info.available || info.kind == ResModuleKind.Builtin || (info.kind == ResModuleKind.Std) != std {
-                    continue
+                if info.kind != ResModuleKind.Builtin {
+                    try! paths.push(res.module_file(m))
+                    try! reals.push(res.name_text(info.real))
                 }
-                let path = res.module_file(m)
-                let real = res.name_text(info.real)
-                guard let now = res_read_file(path) else {
-                    if File.exists(Path(s: path)) {
-                        let error = LspError(real: real, text: "", start: 0, end: 0, id: "import.unreadable",
-                                             message: "this file cannot be read, or is not UTF-8")
-                        try! out.push(LspBroken(real: real, text: "", errors: [error]))
-                    }
-                    continue
-                }
-                if now.equals(res.module_text(m)) {
-                    continue
-                }
-                let errors = view_parse(real, now)
-                if errors.len() > 0 {
-                    try! out.push(LspBroken(real: real, text: now, errors: move errors))
-                }
+            }
+        }
+        for k in 0..shown.len() {
+            if not reals.contains(&shown[k].real) {
+                try! paths.push(shown[k].real)
+                try! reals.push(shown[k].real)
+            }
+        }
+        var out = Vector<LspSource>()
+        for k in 0..reals.len() {
+            if let found = self.source_now(paths[k], reals[k], view_shown(&shown, reals[k])) {
+                try! out.push(move found)
             }
         }
         move out
     }
 
-    // THE CHECK of the view as its files are on disk, through typecheck, whose
-    // errors are then in `errors`; `check_borrows` does the rest. A file that
-    // no longer parses is read as it was when it last did, so the rest of the
-    // program is still checked and the file still answers; one that never did
-    // is left out, as a build leaves it. Std is read again when it has changed,
-    // unless one of its files is broken: std then stays as it was.
-    // ENTRY POINTS:
-    //     refresh
-    public(package) func check(&var self, compiler: String, cached: Bool) {
-        self.layer = None
-        var broken = self.newly_broken(false)
-        var given = res_given()
-        borrow let p = self.session.cut.drops.bc.mir.tc {
-            for k in 0..broken.len() {
-                given.add(broken[k].real, p.res.module_text(lsp_module(&p, &broken[k].real)))
+    // The source of the file at `path`, whose real path is `real` and which the
+    // editor shows as `shown` if it is open; None for one that is checked as it is
+    // on disk.
+    func source_now(&var self, path: String, real: String, shown: String?) -> LspSource? {
+        let disk = res_read_file(path)
+        let m = lsp_module(&self.session.cut.drops.bc.mir.tc, &real)
+        let k = self.source(real)
+        guard let raw = shown ?? disk else {
+            if m < 0 || not File.exists(Path(s: path)) {
+                return None
+            }
+            // It cannot be read: the program goes on with what it was.
+            let error = LspError(real: real, text: "", start: 0, end: 0, id: "import.unreadable",
+                                 message: "this file cannot be read, or is not UTF-8")
+            let text = self.session.cut.drops.bc.mir.tc.res.module_text(m)
+            return LspSource(real: real, raw: "", text: text, errors: [error], mended: None, std: self.is_std(m),
+                             unsaved: false)
+        }
+        let unsaved = shown != None && disk != raw
+        if k >= 0 && self.sources[k].raw.equals(raw) {
+            if not unsaved && self.sources[k].errors.len() == 0 {
+                return None
+            }
+            var same = self.sources.remove(at: k)
+            same.unsaved = unsaved
+            return move same
+        }
+        let known = m >= 0 && self.session.cut.drops.bc.mir.tc.res.module(m).available
+        let before = if known { self.session.cut.drops.bc.mir.tc.res.module_text(m) } else { "" }
+        if k < 0 && known && before.equals(raw) {
+            if not unsaved {
+                return None
+            }
+            return LspSource(real: real, raw: raw, text: raw, errors: Vector<LspError>(), mended: None,
+                             std: self.is_std(m), unsaved: true)
+        }
+        var good = before
+        if k >= 0 {
+            if let made = self.sources[k].mended {
+                good = made.good
             }
         }
-        self.stand_std(&var broken, compiler, cached)
-        self.files = self.listed()
+        if good.is_empty() {
+            // Never checked: the saved text may parse where the one shown does not,
+            // and is the file as it last parsed only when it does.
+            if let saved = disk {
+                if view_parse(real, saved).len() == 0 {
+                    good = saved
+                }
+            }
+        }
+        var found = view_source(real, raw, good, unsaved)
+        if m >= 0 && self.is_std(m) {
+            found.std = true
+            if found.errors.len() > 0 && found.mended.is_none() && known {
+                // No program can do without a file of std, so it stays as it was.
+                found.text = before
+            }
+        }
+        if found.errors.len() == 0 && not unsaved { None } else { move found }
+    }
+
+    func is_std(&self, m: Int) -> Bool {
+        self.session.cut.drops.bc.mir.tc.res.module(m).kind == ResModuleKind.Std
+    }
+
+    // THE CHECK of the view as its files now are, those of `shown` as the editor
+    // shows them and the others as on disk, through typecheck, whose errors are
+    // then in `errors`; `check_borrows` does the rest. A file that does not parse
+    // is checked as `lsp_mend` makes it whole, so the rest of it and of the
+    // program is checked and answers; one of which nothing can be made is left out,
+    // as a build leaves it. Std is read again when what its files hold has changed.
+    // While a statement is half written, one key after another leaves the same text
+    // to check: what was found of it stands then, and only where it is shown is
+    // worked out again. `missing` is `stale`'s.
+    // ENTRY POINTS:
+    //     refresh
+    public(package) func check(&var self, shown: &Vector<LspShown>, missing: Bool, compiler: String, cached: Bool) {
+        self.sent = false
+        var sources = self.sources_now(&shown)
+        let files = self.listed()
+        if not missing && self.session.ran && self.stands(&sources, &files) {
+            self.sources = move sources
+            self.errors = self.found()
+            return
+        }
+        self.layer = None
+        self.stand_std(&sources, compiler, cached)
+        self.files = move files
         let entry = self.entry_file()
-        let layer = driver_session_view(&var self.session, entry, &self.setup.names, &self.setup.dirs, &self.files, &given)
-        self.add_unread(&var broken)
-        self.broken = move broken
-        self.layer = layer
+        while {
+            var given = res_given()
+            given.unfinished = true
+            for k in 0..sources.len() {
+                if not sources[k].std {
+                    given.add(sources[k].real, sources[k].text)
+                }
+            }
+            self.layer = driver_session_view(&var self.session, entry, &self.setup.names, &self.setup.dirs, &self.files,
+                                             &given)
+            // A broken file the last program did not hold is met only now.
+            if not self.mend_unread(&var sources) {
+                break
+            }
+        }
+        self.sources = move sources
         self.errors = self.found()
+    }
+
+    // Whether the texts to check, `sources`' and the disk's, are all the ones the
+    // program was read from, and the package's files are `files` still.
+    func stands(&self, sources: &Vector<LspSource>, files: &Vector<String>) -> Bool {
+        if files.len() != self.files.len() {
+            return false
+        }
+        for k in 0..files.len() {
+            if not files[k].equals(self.files[k]) {
+                return false
+            }
+        }
+        // An edit is mostly in one of these, which takes no reading of the others.
+        for k in 0..sources.len() {
+            let m = lsp_module(&self.session.cut.drops.bc.mir.tc, &sources[k].real)
+            if m >= 0 && not sources[k].text.equals(self.session.cut.drops.bc.mir.tc.res.module_text(m)) {
+                return false
+            }
+        }
+        borrow let res = self.session.cut.drops.bc.mir.tc.res {
+            for m in 0..res.module_count() {
+                let info = res.module(m)
+                if info.kind == ResModuleKind.Builtin {
+                    continue
+                }
+                let real = res.name_text(info.real)
+                var given = false
+                for k in 0..sources.len() {
+                    given = given || sources[k].real.equals(real)
+                }
+                if not given && not (res_read_file(res.module_file(m)) ?? "").equals(res.module_text(m)) {
+                    return false
+                }
+            }
+        }
+        true
     }
 
     // The file whose module the layer starts from: for a package, its program's
@@ -378,28 +648,29 @@ extension LspView {
         self.files[0]
     }
 
-    // Loads std again when it is another than the session's, and adds its broken
-    // files to `broken` when that is why it cannot.
-    func stand_std(&var self, broken: &var Vector<LspBroken>, compiler: String, cached: Bool) {
+    // Loads std again when the texts it is to be read from, `sources`' among them,
+    // are others than the session's.
+    func stand_std(&var self, sources: &Vector<LspSource>, compiler: String, cached: Bool) {
+        var given = res_given()
+        for k in 0..sources.len() {
+            if sources[k].std {
+                given.add(sources[k].real, sources[k].text)
+            }
+        }
+        self.session.front.given = given.copy()
         let key = driver_front_key(&self.session.front) ?? self.std_key
         if key.equals(self.std_key) {
             return
         }
-        var std_broken = self.newly_broken(true)
-        if std_broken.len() > 0 {
-            while let one = std_broken.pop() {
-                try! broken.push(move one)
-            }
-            return
-        }
         var fresh = ""
-        self.session = view_session(&self.setup, compiler, cached, &var fresh)
+        self.session = view_session(&self.setup, compiler, cached, move given, &var fresh)
         self.std_key = fresh
     }
 
-    // Adds each file the program left out because it does not parse, and never
-    // did in this view, to `broken`.
-    func add_unread(&self, broken: &var Vector<LspBroken>) {
+    // Adds to `sources` each file the program left out because it does not parse.
+    // Whether one of them can be read now.
+    func mend_unread(&self, sources: &var Vector<LspSource>) -> Bool {
+        var mended = false
         borrow let res = self.session.cut.drops.bc.mir.tc.res {
             for m in 0..res.module_count() {
                 let info = res.module(m)
@@ -408,46 +679,84 @@ extension LspView {
                     continue
                 }
                 let real = res.name_text(info.real)
-                let errors = view_parse(real, text)
-                if errors.len() > 0 {
-                    try! broken.push(LspBroken(real: real, text: text, errors: move errors))
+                var known = false
+                for k in 0..sources.len() {
+                    known = known || sources[k].real.equals(real)
                 }
+                if known {
+                    continue
+                }
+                let found = view_source(real, text, "", false)
+                if found.errors.len() == 0 {
+                    continue
+                }
+                mended = mended || found.mended.is_some()
+                try! sources.push(move found)
             }
         }
+        mended
     }
 
     // THE REST OF THE CHECK: the borrow check and what follows it, their errors
-    // joining `errors`. Returns a broken invariant's line, which is a fault of
-    // the compiler's own, or "".
+    // joining `errors`. Returns the line of each invariant the compiler broke, a
+    // fault of its own, in std, in a package below or in the last layer: the
+    // verifiers' lines of every layer are in these three texts and nowhere else.
     // ENTRY POINTS:
-    //     settle
-    public func check_borrows(&var self) -> String {
+    //     finish
+    public func check_borrows(&var self) -> Vector<String> {
+        var out = Vector<String>()
         guard let layer = self.layer.take() else {
-            return ""
+            return move out
         }
         driver_session_borrows(&var self.session, layer)
         self.errors = self.found()
-        let lines: Vector<String> = [self.session.cut.checked, self.session.cut.verified, self.session.cut.elaborated]
-        for text in lines {
-            if let at = text.index_of("INVARIANT\t") {
-                let line = text.substring(at, text.len())
-                return line.substring(0, line.index_of(VIEW_NEWLINE as UInt8) ?? line.len())
+        let texts: Vector<String> = [self.session.cut.checked, self.session.cut.verified, self.session.cut.elaborated]
+        for text in texts {
+            for line in text.lines() {
+                if line.starts_with("INVARIANT\t") && not out.contains(&line) {
+                    try! out.push(line)
+                }
             }
         }
-        ""
+        move out
+    }
+
+    // Whether the program has an error, as the stages recorded them: one that is
+    // not shown because a broken file's mending may have caused it counts too.
+    public func has_errors(&self) -> Bool {
+        for k in 0..self.sources.len() {
+            if self.sources[k].errors.len() > 0 {
+                return true
+            }
+        }
+        borrow let p = self.session.cut.drops.bc.mir.tc {
+            for k in 0..p.res.diags.len() {
+                if not p.res.diags[k].note {
+                    return true
+                }
+            }
+            for k in 0..p.diags.len() {
+                if not p.diags[k].note {
+                    return true
+                }
+            }
+        }
+        (self.session.cut.drops.bc.mir.diags.len() > 0 || self.session.cut.drops.bc.diags.len() > 0
+         || self.session.cut.eval.diags.len() > 0 || self.session.cut.drops.diags.len() > 0)
     }
 
     // THE ERRORS the program holds, every stage's that has run, in the order a
-    // build prints them, a broken file's own in place of what its last good text
-    // gives.
+    // build prints them, behind each broken file's own. What the mending of a
+    // broken file may have caused is left out: an error in a declaration that was
+    // mended, and one that names what was left out or stands as it was.
     // ENTRY POINTS:
     //     check
     //     check_borrows
     func found(&self) -> Vector<LspError> {
         var out = Vector<LspError>()
-        for k in 0..self.broken.len() {
-            for j in 0..self.broken[k].errors.len() {
-                try! out.push(self.broken[k].errors[j])
+        for k in 0..self.sources.len() {
+            for j in 0..self.sources[k].errors.len() {
+                try! out.push(self.sources[k].errors[j])
             }
         }
         borrow let p = self.session.cut.drops.bc.mir.tc {
@@ -480,9 +789,57 @@ extension LspView {
     func add_error(&self, out: &var Vector<LspError>, m: Int, start: Int, end: Int, id: String, message: String) {
         borrow let res = self.session.cut.drops.bc.mir.tc.res {
             let real = res.name_text(res.module(m).real)
-            if self.broken_text(real) == None {
-                try! out.push(LspError(real: real, text: res.module_text(m), start: start, end: end, id: id, message: message))
+            let text = res.module_text(m)
+            if self.is_mending(&text, start, end, &message) {
+                return
+            }
+            let k = self.source(real)
+            if k < 0 || (self.sources[k].errors.len() == 0) {
+                try! out.push(LspError(real: real, text: text, start: start, end: end, id: id, message: message))
+                return
+            }
+            if let made = self.sources[k].mended {
+                let raw = self.sources[k].raw
+                let raw_starts = lsp_line_starts(&raw)
+                let line = lsp_line_of(&made.starts, start)
+                if made.is_hurt(start) || made.lines[line] < 0 {
+                    return
+                }
+                let from = raw_starts[made.lines[line]] + (start - made.starts[line])
+                let until = lsp_line_of(&made.starts, end)
+                // One that ends on a line of the mending's own ends where it starts.
+                let to = if made.lines[until] >= 0 { raw_starts[made.lines[until]] + (end - made.starts[until]) } else { from }
+                try! out.push(LspError(real: real, text: raw, start: from, end: to, id: id, message: message))
             }
         }
+    }
+
+    // Whether an error over the bytes `start ..< end` of `text` names,
+    // in its message or on its lines, something a broken file's mending touched.
+    func is_mending(&self, text: &String, start: Int, end: Int, message: &String) -> Bool {
+        for k in 0..self.sources.len() {
+            if let made = self.sources[k].mended {
+                for word in made.touched {
+                    if lsp_word_in(&message, &word, 0, message.len()) {
+                        return true
+                    }
+                    var first = start
+                    while first > 0 && (text.byte_at(first - 1) as Int) != VIEW_NEWLINE {
+                        first = first - 1
+                    }
+                    var last = end
+                    while last < text.len() && (text.byte_at(last) as Int) != VIEW_NEWLINE {
+                        last = last + 1
+                    }
+                    if lsp_word_in(&text, &word, first, last) {
+                        return true
+                    }
+                    if view_heads_hold(&text, &word, first, last) {
+                        return true
+                    }
+                }
+            }
+        }
+        false
     }
 }

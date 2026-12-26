@@ -73,22 +73,50 @@ vim.keymap.set("n", "gd", vim.lsp.buf.definition)
 Finding a name's uses (`grr`), renaming, completion and quick fixes are not
 there yet, and Neovim says so when asked.
 
-**Errors** appear when a file is opened and saved, never while you type. The whole
-package is checked, so a save shows the errors it causes in other files; `:lua
-vim.diagnostic.setqflist()` lists them all. Lint findings are `sawc lint`'s alone.
+**Errors** appear when a file is opened and saved, never while you type or when you
+jump. The whole package is checked, so a save shows the errors it causes in other
+files; `:lua vim.diagnostic.setqflist()` lists them all. Lint findings are `sawc
+lint`'s alone.
 
-**Text not saved yet** has no answers of its own. The lines you have not touched
-answer as they were at the last save, wherever they have moved to, and a line you
-have edited answers nothing until you save.
+**Text not saved yet** is what the answers are about, in every open file. The first
+question after an edit checks the package again, so it takes a moment longer than
+the next one: about a tenth of a second in a package the size of Blade, and half a
+second or a little more in the compiler's largest. A new file has no answers until it is saved once.
 
-**A file with a syntax error** answers from its last text without one, and the
-rest of its package is checked with that text.
+**A half-written file** answers everywhere but where it is broken, and does so when it
+was broken as it was opened. In a function, the statement that does not parse is left
+out, and the names that depend on it have no answer until it does: what it binds, what
+takes the value of a block it is in or one the mending closed, and a call one of whose
+lines is left out. A line that is left out keeps its walls: it closes as many blocks
+and opens as many as it did, so a block whose head is half typed (`if n. {`, `} els {`)
+keeps its names to itself. Where lines are not indented yet and the blocks cannot be
+told, the names they bind have no answer after them. A declaration whose first line
+does not parse stands as it was before, for an extension or a trait only when its head
+says the same, or, when it is new, is left out; its name, an enum's cases, a type's
+fields, an extension's members, an `init`'s type and the labels of a call to it have no
+answer anywhere. A modifier or a keyword not typed yet (`pub`, `fu`, `enu`) is not a
+break of the declaration. On a save the list has the syntax errors, and the other
+errors that are not a result of them.
+
+Not held:
+- A string over lines whose closing quote is not typed: its lines are taken for code.
+- A quote is looked for on the lines that do not lex only: a string that closes on a line
+  of its own declaration, or leaves that declaration whole when its lines are taken out.
+- The `error` of a `try` block whose function is lost shows as `Never`.
+- A body less indented than its head, and the arms of a `match` whose bodies are not
+  indented yet, may bind names in the wrong block.
+- A `}` typed too early is told from one that closes nothing by the nearest closer at its
+  column.
 
 **Packages** are found as `sawc lint` finds them (LANGUAGE_SPEC.md, "Project
 descriptions"): a `saw-project.json` above the file that names its package, else
 the `Saw.toml` above it. When one does not read, Neovim shows why, once, and its
 files are checked alone until it does. A file that belongs to no project is
 checked with the files beside it.
+
+**When you edit one package and ask in another** that uses it, the answer waits for
+every package between the two to be checked: up to a few seconds from the
+compiler's driver.
 
 **The compiler** is the one that is built: after a `git pull` or an edit to it,
 run `sawc --version`, which builds it, and then `:lsp restart saw`. When none is

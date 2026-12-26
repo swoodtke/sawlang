@@ -1,0 +1,61 @@
+# A project's packages while the server runs: Blade is asked again when the lock or a
+# dependency's manifest changes, or while a dependency was missing. Two projects
+# whose packages have the same names are two.
+=== one/src/main.saw
+import low.things
+
+func main() { print(things./*u_thing*/thing()) }
+=== one/Saw.toml
+=== one/describe.json
+{"version": 1, "packages": [{"name": "app", "root": "src"}, {"name": "low", "root": "/*low*/../first/src"}]}
+=== first/src/things.saw
+public func /*thing*/thing() -> Int { 1 }
+=== first/Saw.toml
+=== second/src/things.saw
+public func /*thing*/thing() -> Int { 2 }
+=== second/Saw.toml
+=== third/src/things.saw
+public func /*thing*/thing() -> Int { 3 }
+=== late/src/main.saw
+import low.things
+
+func main() { print(things./*u_thing*/thing()) }
+=== late/Saw.toml
+=== late/describe.json
+{"version": 1, "packages": [{"name": "app", "root": "src"}, {"name": "low", "root": "../third/src"}]}
+=== part/src/main.saw
+import low.things
+
+func main() { print(things./*u_thing*/thing()) }
+=== part/Saw.toml
+=== part/describe.json
+{"version": 1, "packages": [{"name": "app", "root": "src"}]/*missing*/,
+ "missing": [{"name": "low", "why": "it is not fetched"}]}
+=== steps
+open one/src/main.saw
+definition one/src/main.saw:u_thing -> first/src/things.saw:thing
+# The other project first, while this one's view is kept.
+open late/src/main.saw
+definition late/src/main.saw:u_thing -> third/src/things.saw:thing
+definition one/src/main.saw:u_thing -> first/src/things.saw:thing
+# The lock changes, and Blade now says another directory.
+disk one/describe.json:low "../first/src" "/*low2*/../second/src"
+save one/src/main.saw
+definition one/src/main.saw:u_thing -> first/src/things.saw:thing
+write one/Saw.lock "# 2\n"
+save one/src/main.saw
+definition one/src/main.saw:u_thing -> second/src/things.saw:thing
+# A dependency's own manifest does.
+disk one/describe.json:low2 "../second/src" "../first/src"
+write second/Saw.toml "[package]\n"
+save one/src/main.saw
+definition one/src/main.saw:u_thing -> first/src/things.saw:thing
+silent
+# One that is missing is looked for at each save.
+open part/src/main.saw
+said "the dependency `low` is left out: it is not fetched"
+definition part/src/main.saw:u_thing -> nothing
+disk part/describe.json:missing ",\n \"missing\": [{\"name\": \"low\", \"why\": \"it is not fetched\"}]" ""
+write part/describe.json "{\"version\": 1, \"packages\": [{\"name\": \"app\", \"root\": \"src\"}, {\"name\": \"low\", \"root\": \"../third/src\"}]}\n"
+save part/src/main.saw
+definition part/src/main.saw:u_thing -> third/src/things.saw:thing

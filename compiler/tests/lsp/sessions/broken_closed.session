@@ -1,0 +1,22 @@
+# A jump into a file that is broken on disk and not open lands on the line as the
+# disk has it, and a question about a program with such a file checks nothing again.
+=== main.saw
+import shapes
+
+func main() { print(shapes./*u_area*/area()) }
+=== shapes.saw
+/*top*/func other() -> Int { 1 }
+
+/*between*/public func /*area*/area() -> Int { other() }
+=== steps
+open main.saw
+definition main.saw:u_area -> shapes.saw:area
+disk shapes.saw:top "" "func half(\n\n// One line more.\n"
+definition main.saw:u_area -> shapes.saw:area
+definition main.saw:u_area -> shapes.saw:area
+quiet
+hover main.saw:u_area
+  | ```saw
+  | public func area() -> Int
+  | ```
+quiet

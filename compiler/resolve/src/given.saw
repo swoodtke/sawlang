@@ -1,25 +1,32 @@
-// Texts that stand in for files: `sawc lsp` checks a program with a file's last
-// text that parsed while the one on disk does not (SL-1379).
+// Texts that stand in for files: `sawc lsp` checks a program with what the editor
+// shows of a file that is not saved, and with a text that parses in place of one
+// that does not (SL-1379).
 
 import std.serialize.{DecodeError, Decoder, EncodeError, Encoder}
 
 // THE GIVEN TEXTS: by a file's real path, the text to read in its place. Only
 // the text of a file a program loads is replaced; whether a file is there is
 // always asked of the disk. A program holds them while a layer loads and no
-// longer (`res_run_layer`), so they serialize as nothing.
+// longer (`res_run_layer`), so they serialize as nothing. `unfinished` says that
+// an import of the entry's own layer may lead nowhere, as one half typed does:
+// the plan then passes over it, where it falls back otherwise, and the loader
+// says what is wrong with it either way.
 // ENTRY POINTS:
 //     read_module
 //     res_view_plan
+//     driver_front_cut
+//     driver_hash_std_files
 public struct ResGiven {
     reals: Vector<String>
     texts: Vector<String>
+    unfinished: Bool
 }
 
 @synthesize
 extension ResGiven: ExplicitCopy {}
 
 public func res_given() -> ResGiven {
-    ResGiven(reals: Vector<String>(), texts: Vector<String>())
+    ResGiven(reals: Vector<String>(), texts: Vector<String>(), unfinished: false)
 }
 
 extension ResGiven {
@@ -28,6 +35,8 @@ extension ResGiven {
         try! self.reals.push(real)
         try! self.texts.push(text)
     }
+
+    public func is_empty(&self) -> Bool { self.reals.len() == 0 }
 
     // The text given for the file whose real path is `real`, or None.
     public func text(&self, real: &String) -> String? {
