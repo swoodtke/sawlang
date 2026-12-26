@@ -193,6 +193,8 @@ extension BufferedReader {
     public func read_through(&var self, ending: UInt8 = 0x0A, flushing: &var BufferedWriter) -> Result<Data?, SystemError>
     /// Returns at most `size` bytes, those already held first.
     public func read(&var self, size: Int) -> Result<Data, SystemError>
+    /// The same, writing out what `flushing` holds before a read that may wait.
+    public func read(&var self, size: Int, flushing: &var BufferedWriter) -> Result<Data, SystemError>
     /// Moves the file back to just past what was handed out.
     public func give_back(&var self) -> Result<Void, SystemError>
 }
@@ -207,7 +209,8 @@ extension BufferedReader {
    `flush` goes on from there. The prototype does not do this yet.
 3. **The drop** writes what is left and panics if it cannot. It makes no call when nothing is held
    or a failure was already answered. It cannot suspend, so like `print` it may hold the thread
-   while a pipe is full, in a cancelled task too.
+   while a pipe is full, in a cancelled task too. The docs say it in a command's words: a program that
+   returns early with bytes still held panics on a full disk, so it flushes in one place before it ends.
 4. **With `print` to the same stream,** flush first: `print` goes straight out and overtakes what
    is held. The same holds for `print_error`, and for a child that writes to the same place.
 5. **A panic and `Process.exit` lose what is held.** `Process.exit`'s text, "output already
@@ -220,6 +223,11 @@ of all streams. Here the writer is a value that moves, and another task may be u
 would need a global list of addresses and a lock. `flushing:` says it at the call instead. It is
 the shape sawbox already wrote: `lines.next(&var streams.out)`. That gives `tail -f log | cut` its
 lines at once.
+
+**Whose failure it is when that flush fails: the writer's.** The read then answers as at the end, `None` or
+no bytes, and never an error of its own, or `cut` would say that `notes.txt` has no space left. The writer
+keeps the failure (rule 1) and answers it at the next `write`, `flush` or `close`. A program that asks
+nobody panics at the drop (rule 3), so it is never lost.
 
 **Why the reader keeps the line's ending.** sawbox's `Lines` strips it, and so cannot tell a last
 line without one, which `sed` and `sort` must. `Child`'s `read_until` includes the text it looked
@@ -301,9 +309,8 @@ public enum TimeChange { case Keep, case Now, case To(time: Timestamp) }
 - **`Now` is a case,** not `Timestamp.now()`: the system lets whoever may write a file set its
   times to now, and only its owner set another time.
 - **`metadata` keeps not following links,** so no caller changes meaning.
-- **`owner` and `group` are numbers.** `ls -l` shows names, which nobody has asked for yet:
-  `Account.user_name(id)`, `group_name`, and the way back for `find -user`. They are in the seam
-  table so that they need no second round.
+- **`owner` and `group` are numbers.** `ls -l`, `stat` and `find -user` want names:
+  `Account.user_name(id)`, `group_name`, and the way back (unit 9).
 - **A system without a thing says `Unsupported`,** as sawos does for symbolic links. Its owners are
   0, which is an answer and no error.
 - **Ran** (`.build/scratch/sl1430/run/files_probe.c`): a path and an open file agree on device and inode; a hard link to a
@@ -425,9 +432,13 @@ extension Child {
   `__saw_rt_descriptors_ready_fd`, never `waitpid(-1)`, so other waits on the same children go on.
   Ran (`.build/scratch/sl1430/run/first.saw`): three children were reported in the order they ended, one by SIGKILL,
   while a sibling task kept running.
-- **Left out:** `exec` in place (a shell can run its last command as a child), `kill -1`, and
-  children that stop. Job control's `Ctrl-Z` needs the last. It can be added as a call of its own,
-  `wait_change`, which leaves `ExitStatus` as it is.
+- **What a child ignores:** `Command.ignore_signal(which: SystemSignal)`, for `nohup` and a shell's
+  `trap '' INT`. A child begins with every signal at its default, but for those named here. It is one more
+  word of the launch record, with a flag of its own, as the joined group is.
+- **Left out:** `exec` in place (a shell can run its last command as a child) and `kill -1`.
+- **Later, and wanted: children that stop.** `Ctrl-Z`, `fg` and `bg` need a call of its own, `wait_change`, which
+  leaves `ExitStatus` as it is, and one seam beside `proc_exit_status`. It costs no seed bump whenever it comes
+  ("The seams", at the end).
 
 **A file that grows** (`tail -f`): `File.wait_for_change(timeout:) -> Result<Timed<Void>, SystemError>`,
 on a descriptor that becomes readable, as a child's end does.
@@ -576,10 +587,11 @@ at the same time. The seams come first in their units' files, so that later unit
 | **6. Making and setting** | modes, `create_new`, `open_update`, times, links, owner, the creation mask | `std/file.saw`, `std/directory.saw`, `std/process.saw` | 3, 5 | `chmod touch ln readlink cp mv`, `mkdir -m`, the shell's `>` and `umask` |
 | **7. The other seams** | 14 to 25, the signal tags | as 3 | 3 | sawos |
 | **8. `Path` holds bytes** (SL-902) | `Path`, `Directory.list`, `Command.arg` of a `SystemText` | `std/path.saw` and its callers in the compiler and Blade | 4 | `ls`, `rm -r`, `xargs` on sawos and Linux |
-| **9. Environment, system, accounts** | section 4, `Account` | `std/env.saw`, a new file, `loader.saw` | 4, 7; beside 5, 6 | `env printenv uname`, names in `ls -l` |
-| **10. Signals and identity** | section 6 but `wait_first` | `std/signal.saw`, `std/process.saw` | 7, SL-1093's U5 | `kill`, part of `sh` |
+| **9. Environment, system, accounts** | section 4, `Account` | `std/env.saw`, a new file, `loader.saw` | 4, 7; beside 5, 6 | `env printenv uname`, names in `ls -l`, `stat`, `find -user` |
+| **10. Signals and identity** | section 6 but `wait_first`, `ignore_signal` included | `std/signal.saw`, `std/process.saw` | 7, SL-1093's U5 | `kill`, `nohup`, part of `sh` |
 | **11. The terminal** | section 5 | a new file, `loader.saw` | 7; beside 9, 10 | `tty`, `test -t`, the shell's editor |
 | **12. Waits** | `wait_first`, `wait_for_change` | `std/process.saw`, `std/file.saw` | 3, 10 | `sh`, `tail -f` |
+| **13. Children that stop** | `wait_change`, its seam | `std/process.saw`, `shim.c`, `ABI.md` | 10, 11, 12 | job control in `sh` |
 
 Unit 8 is the likeliest to be too large for one agent; split it into std and its callers. If question 4
 goes the other way, units 4 and 8 change and no other does, but for the types in unit 9.
