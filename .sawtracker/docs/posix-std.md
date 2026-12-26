@@ -65,6 +65,8 @@ try Process.signal(1234, SystemSignal.named("TERM")!)
 
 ## Questions only you decide
 
+**Ruled by the owner, Dec 26:** 1 to 3 and 5 to 9 as recommended ("1-3,5-9 yes"). Question 4, `SystemText`, is still open: the owner asked how it differs from `Data` and `String`.
+
 | | Question | Recommendation | To change later |
 |---|---|---|---|
 | 1 | **Is a standard stream a `File`?** Named `File.stdin()`, `File.stdout()`, `File.stderr()`? | **Yes**, with the short names you chose for `Child` on Dec 22. A type of its own would need every filter written twice, or a trait, and a trait's method cannot serve threads (section 1). | Dear: every filter's signature names the type |
