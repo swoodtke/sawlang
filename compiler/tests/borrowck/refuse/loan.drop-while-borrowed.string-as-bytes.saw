@@ -1,0 +1,10 @@
+// refuses: loan.drop-while-borrowed at 7:9
+// replacing a String while the lend of its bytes is open
+
+func main() {
+    var text = "abc"
+    borrow let b = text.as_bytes() {
+        text = "xyz"
+        print(b.len())
+    }
+}

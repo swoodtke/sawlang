@@ -17825,7 +17825,9 @@ extension TcProgram {
         try! msg.append(self.text(m, e))
         try! msg.append("` is a range of a `String`, which is not built yet; copy the bytes out with `")
         try! msg.append(self.text(m, base))
-        try! msg.append(".substring(start, end)`, which panics on a range outside `0...len()` or reversed")
+        try! msg.append(".substring(start, end)`, which panics on a range outside `0...len()` or reversed; for bytes without a copy, lend them with `")
+        try! msg.append(self.text(m, base))
+        try! msg.append(".as_bytes()[a..b]`")
         self.refuse(e, "subscript.string-range", msg.build())
     }
 

@@ -1,0 +1,8 @@
+// refuses: borrows.let-lend at 6:13
+// a `let` cannot keep the lend of a String's bytes past its statement
+
+func main() {
+    let text = "abc"
+    let b = text.as_bytes()
+    print(b.len())
+}

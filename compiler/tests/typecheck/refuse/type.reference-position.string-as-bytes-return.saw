@@ -1,0 +1,8 @@
+// refuses: type.reference-position at 4:29
+// the lend of a String's bytes is a reference, so a function cannot return it
+
+func give(text: &String) -> &[UInt8] {
+    text.as_bytes()
+}
+
+func main() {}

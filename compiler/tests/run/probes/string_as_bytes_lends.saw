@@ -1,0 +1,54 @@
+// probe: stated
+// about: `String.as_bytes` lends the string's bytes as a `&[UInt8]`, with no copy: an interior NUL kept, the closing NUL left out, forwarded with `&`, cut by a range, over a temporary, an empty string, a multi-byte character, a `sync` function, and a task that suspends while it holds the lend (SL-1462)
+// speeds: -O0 -O2
+// leaks: none
+// prints: 5
+// prints: 3
+// prints: 2
+// prints: 3
+// prints: 0
+// prints: 3 98
+// prints: 195 169 2
+// prints: 12
+// prints: ok
+// prints: bad
+// prints: 3
+
+func count(bytes: &[UInt8]) -> Int { bytes.len() }
+
+func total(text: &String) sync -> Int {
+    var n = 0
+    borrow let b = text.as_bytes() {
+        var i = 0
+        while i < b.len() { n += b[i] as Int; i += 1 }
+    }
+    n
+}
+
+func pause(text: &String) -> Int {
+    borrow let b = text.as_bytes() {
+        sleep(Duration.ms(1))
+        return b.len()
+    }
+    0
+}
+
+func main() {
+    let text = "abcde"
+    print(count(&text.as_bytes()))
+    print(count(&"a\0b".as_bytes()))
+    print(count(&text.as_bytes()[1..3]))
+    let x = 7
+    print(count(&"a{x}b".as_bytes()))
+    print(count(&"".as_bytes()))
+    borrow let nul = "a\0b".as_bytes() { print("{} {}", nul.len(), nul[2]) }
+    let e = "é"
+    print("{} {} {}", e.as_bytes()[0], e.as_bytes()[1], e.as_bytes().len())
+    print(total(&"\u{1}\u{2}\u{3}\u{6}"))
+    match String.validate_utf8(&text.as_bytes()) { case Ok(_) -> print("ok"), case Err(_) -> print("bad") }
+    match String.validate_utf8(&"é".as_bytes()[..1]) { case Ok(_) -> print("ok"), case Err(_) -> print("bad") }
+    let group = TaskGroup()
+    let held = "xyz"
+    let h = group.spawn(pause(&held))
+    print(h.join())
+}

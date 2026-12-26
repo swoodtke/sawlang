@@ -681,7 +681,8 @@ modules do.
   `checked_add` and its siblings (`None` on overflow), `saturating_add` and its
   siblings, and `n.to_string(radix: 16)`.
 - **String**: substring search in linear time (`index_of`, `last_index_of`,
-  `contains`), `lines()`, `split`, `replace` and `repeat`.
+  `contains`), `lines()`, `split`, `replace` and `repeat`, and `as_bytes()`,
+  which lends the UTF-8 bytes as a `&[UInt8]` without a copy.
 - **Vector / Map / Set**, **Arc / Box**: the collections, with `[...]`,
   `{k: v}` and `{a, b}` literals, and atomic reference counting. A `Vector`
   inserts, removes, filters, searches and sorts stably without copying an

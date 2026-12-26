@@ -146,7 +146,8 @@ are `UInt8`).
 - An accessor may lend one: `(&var self, r: Range) borrows -> &var [T]` with
   `lend self.store[r.current..r.end]`.
 - A `String` has no range view. `substring(start, end)` copies, and panics on a
-  bound inside a character.
+  bound inside a character. `&text.as_bytes()` lends the bytes as a
+  `&[UInt8]` with no copy, and `&text.as_bytes()[a..b]` cuts them anywhere.
 - To an `extern`, pass `(&s[0]) as UnsafeConstPointer<T>` and `s.len()`.
 
 ## Iterators

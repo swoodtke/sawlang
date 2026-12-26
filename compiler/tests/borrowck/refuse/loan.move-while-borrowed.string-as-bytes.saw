@@ -1,0 +1,12 @@
+// refuses: loan.move-while-borrowed at 9:9
+// moving a String while the lend of its bytes is open
+
+func eat(s: String) {}
+
+func main() {
+    var text = "abc"
+    borrow let b = text.as_bytes() {
+        eat(move text)
+        print(b.len())
+    }
+}

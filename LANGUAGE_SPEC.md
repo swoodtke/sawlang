@@ -1853,6 +1853,14 @@ language with no `move` discipline — `greet(s)` does not consume `s`.
   panics on an interior NUL; `if let p = s.c_string() { … } else { … }`
   takes the absent path instead. The function is `unsafe`, since its lent type
   names a pointer, and so is any function that binds the place.
+- **Bytes: `as_bytes`.** `as_bytes(&self) borrows -> &[UInt8]` lends the
+  string's UTF-8 bytes read-only, with no copy and no allocation. The slice
+  holds the bytes as they stand: an interior NUL is kept and the NUL after the
+  last byte is not. It is a lend like any `borrows` accessor, so the string
+  can be neither moved nor replaced while the slice is in use, and a caller
+  passes it with its sigil, `count(&text.as_bytes())`, cuts it with
+  `text.as_bytes()[a..b]` and names it for a block with `borrow let`. A range
+  of the bytes may split a character, which `substring` refuses.
 - **Splitting**: `split(separator: String) -> Result<Vector<String>, AllocError>`
   divides on every occurrence of `separator` (content comparison, same as literal
   patterns); adjacent separators yield empty pieces, and a string with no
@@ -6035,8 +6043,9 @@ func main() {
 ```
 
 A range of a `String` is refused (`subscript.string-range`), naming `substring`,
-which copies the bytes out: a `String` is one pointer to text that ends in a
-NUL, which a window could not keep.
+which copies the bytes out, and `as_bytes()[a..b]`, which lends them: a
+`String` is one pointer to text that ends in a NUL, which a window of the
+string itself could not keep.
 
 #### Capturing `self` and reference parameters
 
