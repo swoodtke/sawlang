@@ -234,6 +234,8 @@ its tests and from memory, so it has no choice of its own.
 | `\<` `\>` `\b` `\B` `\w` `\W` `\s` `\S` | yes | yes | yes |
 | `\n`, `\t` | not a newline or a tab | a plain letter | newline and tab, which `sed` needs |
 | another letter after a backslash, `\q` | the letter | the letter, with a warning | error `UnknownEscape`; `\d` too, so it is not a silent `d` |
+| `\'`, `` \` `` | not asked | anchors | error `UnknownEscape`: a plain quote without a word would be worse |
+| another character after a backslash, `\/`, `\-` | itself | itself | itself |
 | `a{` with no number after it | plain | plain | plain |
 | `a{1` | error | plain | error |
 | `a{,2}` | `a{,2}b` finds nothing in `aab` | 0 to 2 | 0 to 2 |
@@ -274,9 +276,10 @@ public struct Regex: Copy
 
 /// Compiles `pattern`, written in `syntax`.
 public init(pattern: String, syntax: Syntax, ignore_case: Bool = false, lines: Bool = false,
-            whole: Whole = Whole.Anything, bytes: Bool = false,
+            line_ending: UInt8 = 0x0A, whole: Whole = Whole.Anything, bytes: Bool = false,
             memory_limit: Int = DEFAULT_MEMORY) -> Result<Regex, RegexError>
-/// Compiles `patterns` into one that matches where any of them does.
+// and the same from bytes: a pattern on a command line need not be text
+/// Compiles `patterns` into one that matches where any of them does; of none, nowhere.
 public static func any_of(patterns: &[Data], …the same…) -> Result<Regex, RegexError>
 
 /// Returns whether the pattern matches anywhere in `text`.
@@ -299,12 +302,14 @@ public struct Match { start: Int, end: Int }
 /// Where a match and its groups lie. Group 0 is the match.
 public struct Groups: ExplicitCopy          // find(number) -> Match?, find(named:) -> Match?
 /// What `sed` puts in the place of a match: text, `&` and `\1` to `\9`.
-public struct Replacement                   // Replacement(text) -> Result<…, RegexError>
+public struct Replacement                   // from a String or bytes -> Result<…, RegexError>;
+                                            // `\U`, `\L`, `\u`, `\l` and `\E` are errors until they are built
 
 /// Why a pattern is refused, and where: which pattern, and at which byte.
 public struct RegexError { kind: RegexErrorKind, pattern: Int, offset: Int }
 /// Why a search gave no answer.
-public enum SearchError { case TooManySteps, case TooMuchMemory, case Alloc(e: AllocError) }
+public enum SearchError { case TooManySteps(at: Int), case TooMuchMemory(at: Int), case Alloc(e: AllocError) }
+// `at`: where the line that was given up begins, so that `grep` goes on behind it
 /// What must surround a match.
 public enum Whole { case Anything, case Word, case Line }
 ```
@@ -328,6 +333,7 @@ public func split(&self, text: String) sync -> Result<Vector<String>, SearchErro
   match, as `replace` does for itself. An empty match right behind another is skipped, so
   `s/a*/c/g` on `baaang` gives `cbcncgc`, as toybox's test asks.
 - **`from` and not a shorter slice,** so that `^` and `\<` still see what stands before.
+- **`line_ending`** is the byte that ends a line with `lines`, NUL for `grep -z` and `sed -z`.
 - **`lines: true`** makes a newline end a line: `.` and `[^a]` don't match it, and `^` and
   `$` stand beside it. `grep` can then search a whole buffer and cut out the line it finds.
   Asked line by line instead, the prototype took 92 ms for 1.2 million lines, against 88 ms.
