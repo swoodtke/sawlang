@@ -19111,6 +19111,31 @@ working directory is `NotFound`. A file's contents stay bytes:
 `File.read` returns `Data`, and `Data.to_string()` reports its own
 `Utf8Error`.
 
+**`SystemText`** (`std.path`) holds what the system gives and takes back
+without a promise of UTF-8: any bytes but NUL. `Env.system_args() ->
+Result<Vector<SystemText>, SystemError>` returns every argument as it came, the
+program's own name first, and an argument that is not UTF-8 fails nothing
+there; `Env.args()` stays as ruled and still fails for it. A `SystemText` is
+`Copy` (a reference count, no allocation), `Equatable`, `Comparable` and
+`Hashable` by its bytes, and has no `Printable`: `"{name}"`, `print(name)` and
+`StringBuilder.append(name)` are refused, so a program chooses `shown()` (for a
+person: a byte that is not UTF-8 is `\xE9`, a backslash in the text stays as it
+is, and the result cannot be read back) or `bytes()` (for another program).
+`SystemText(text:)` and `SystemText(bytes:)` return `Err` of kind
+`InvalidArgument` for a NUL; `text()` returns `Err` of kind `InvalidUtf8`.
+`len`, `is_empty`, `byte_at`, `substring`, `starts_with`, `ends_with`,
+`index_of` and `last_index_of` read as `String`'s do, by bytes, and
+`is(text:)` asks whether it is a `String`'s bytes. `substring` takes any
+offset, since a cut through a character leaves system text all the same.
+
+| Holds | Use |
+|---|---|
+| text the program makes or parses, always UTF-8 | `String` |
+| bytes of a file, a socket or a codec | `Data` |
+| an argument, a file name or a variable's value | `SystemText` |
+
+`Path` still holds a `String` (SL-902).
+
 **`File` reads.** `read()` reads the rest of a regular file, sized by the length
 lseek(2) reports, so a pipe or FIFO, which has no length, is its `Err`.
 `read(size:)` makes one read(2) of at most `size` bytes, of a regular file, a

@@ -1,0 +1,12 @@
+// refuses: call.no-match at 11:10
+// errors: 1
+// a `StringBuilder` appends no system text: `shown()` is a `String`, `bytes()` is for another program (SL-1430)
+// message: `std.stringbuilder.StringBuilder.append(s: String)` expects `String` for `s` and was given `std.path.SystemText`
+
+import std.path.{SystemText}
+
+func main() {
+    let name = try! SystemText(text: "x")
+    var out = StringBuilder()
+    try! out.append(name)
+}

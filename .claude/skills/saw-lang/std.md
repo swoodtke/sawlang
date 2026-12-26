@@ -110,6 +110,29 @@ func main() -> Result<Void, SystemError> {
   there is none, so a default is a `match` on the kind. `try?` would also hide a
   bad value. `Env.args()` is the whole vector. `Env.core_count()` is the
   machine's cores.
+- A command takes `Env.system_args()`, not `Env.args()`: an argument that is
+  not UTF-8 reaches it whole instead of failing the lot. `SystemText` has no
+  `Printable`, so `print(name)` and `"{name}"` are refused; `shown()` is for a
+  person, `bytes()` for another program. Read an option by its bytes, and turn
+  a name into a `Path` by `text()` until `Path` takes one (SL-902):
+
+```saw
+import std.env.{Env}
+import std.path.{Path}
+import std.systemerror.{SystemError}
+
+func main() -> Result<Void, SystemError> {
+    let arguments = try Env.system_args()
+    for i in 1..arguments.len() {
+        if arguments[i].starts_with("--") {
+            print("option {arguments[i].shown()}")
+        } else {
+            let path = Path(s: try arguments[i].text())    // InvalidUtf8 when it is not text
+            print("file {path.as_string()}")
+        }
+    }
+}
+```
 - `Process.exit(code)` ends the program at once, with no `deinit` run and no task
   joined. Otherwise return the status from `main`.
 - `Command` runs a program with exact arguments and never a shell:

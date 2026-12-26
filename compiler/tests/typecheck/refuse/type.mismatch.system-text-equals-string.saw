@@ -1,0 +1,11 @@
+// refuses: type.mismatch at 10:19
+// errors: 1
+// system text is compared with a `String` by `is(text:)`, never by `==` (SL-1430)
+// message: expected `std.path.SystemText`, the type of the other operand, and found `String`
+
+import std.path.{SystemText}
+
+func main() {
+    let name = try! SystemText(text: "x")
+    print(name == "x")
+}

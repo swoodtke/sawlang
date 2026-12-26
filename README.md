@@ -699,7 +699,10 @@ modules do.
   exclusive advisory lock (`lock`, `try_lock`, `unlock`) that the system
   releases when the process dies. A task that waits to read or write a pipe or a
   terminal parks. `File.metadata(path:)` gives a size, a modification time and a
-  kind, and `Env.core_count()` the machine's cores.
+  kind, and `Env.core_count()` the machine's cores. `SystemText` holds an
+  argument or a file name that may not be UTF-8: `Env.system_args()` returns
+  every argument as the system gave it, where `Env.args()` fails for one that
+  is not UTF-8.
 - **std.console**: standard input. `read_line()` returns `None` at the end of
   input, and `read_all()` the bytes that are left. A task waiting for a pipe or
   a terminal parks. `print_error`, in the prelude, is `print` to standard error.

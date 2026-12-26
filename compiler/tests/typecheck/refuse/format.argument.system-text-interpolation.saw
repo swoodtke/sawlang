@@ -1,0 +1,11 @@
+// refuses: format.argument at 10:13
+// errors: 1
+// system text has no `Printable`, so a program chooses `shown()` or `bytes()` (SL-1430)
+// message: `std.path.SystemText` is formatted here, and it is neither `Printable` nor a primitive
+
+import std.path.{SystemText}
+
+func main() {
+    let name = try! SystemText(text: "x")
+    print("{name}")
+}

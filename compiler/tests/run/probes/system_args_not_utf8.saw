@@ -1,0 +1,31 @@
+// probe: custom
+// about: an argument that is not UTF-8 arrives whole through `Env.system_args()`, where `Env.args()` fails for it, and an echo of it writes the byte as it came (SL-1430)
+// The run lane starts it with the arguments `caf` + 0xE9, a plain one and an
+// empty one, which a shell cannot spell and `execve` takes as they are. It
+// writes, to `system_args_echo.out` in its working directory, a line naming what `Env.args`
+// said, then each argument after its own name as its bytes and a space, so
+// the lane compares raw bytes.
+import std.data.{Data}
+import std.env.{Env}
+import std.file.{File}
+import std.path.{Path}
+
+func main() -> Int {
+    var out = try! File.create(Path(s: "system_args_echo.out"))
+    match Env.args() {
+        case Ok(found) -> try! out.write(try! "args: ok {found.len()}\n".to_data()),
+        case Err(e) -> try! out.write(try! "args: {e.kind().describe()}\n".to_data())
+    }
+    let given = try! Env.system_args()
+    for i in 1..given.len() {
+        try! out.write(given[i].bytes())
+        try! out.write(try! " ".to_data())
+    }
+    try! out.write(try! "\n".to_data())
+    try! out.write(try! "{given.len()} arguments\n".to_data())
+    for i in 1..given.len() {
+        try! out.write(try! "{given[i].shown()}|".to_data())
+    }
+    try! out.write(try! "\n".to_data())
+    0
+}

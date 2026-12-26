@@ -1,0 +1,353 @@
+// probe: stated
+// about: `SystemText` answers as the same bytes do in a `Data`, a `String` or a plain loop, for text of every shape, and compares, orders, hashes and copies by its bytes (SL-1430)
+// speeds: -O0 -O2
+// leaks: none
+// prints: length and bytes: 0 mismatches
+// prints: text: 0 mismatches
+// prints: shown: 0 mismatches
+// prints: search: 0 mismatches
+// prints: against String: 0 mismatches
+// prints: substring: 0 mismatches
+// prints: order and equality: 0 mismatches
+// prints: hash: 0 mismatches
+// prints: a set keeps one of equal values: 1
+// prints: a copy shares its bytes: true
+// prints: a NUL in text: invalid argument
+// prints: a NUL in bytes: invalid argument
+// prints: not UTF-8: text() fails, naming caf\xE9/x
+// Every row is a byte sequence of one shape the system can hand over: empty,
+// ASCII, two- to four-byte characters, a character cut short at the end, one
+// stray byte, a surrogate's bytes, an overlong form, and text that itself
+// holds a backslash. Each answer is held to a loop over the row's own bytes
+// that shares no code with `SystemText`, and, for a row that is UTF-8, to
+// `String`'s answer.
+import std.data.{Data}
+import std.path.{SystemText}
+import std.set.{Set}
+
+static ROWS: Int = 14
+
+func row(n: Int) -> Vector<Int> {
+    match n {
+        case 0 -> [],
+        case 1 -> [0x68, 0x65, 0x6C, 0x6C, 0x6F],
+        case 2 -> [0x63, 0x61, 0x66, 0xC3, 0xA9],
+        case 3 -> [0x61, 0xE2, 0x82, 0xAC, 0x62],
+        case 4 -> [0xF0, 0x9F, 0x98, 0x80],
+        case 5 -> [0x61, 0x62, 0xE2, 0x82],
+        case 6 -> [0xE9],
+        case 7 -> [0xFF],
+        case 8 -> [0xED, 0xA0, 0x80],
+        case 9 -> [0xC0, 0xAF],
+        case 10 -> [0x61, 0x5C, 0x78, 0x45, 0x39],
+        case 11 -> [0x63, 0x61, 0x66, 0xE9, 0x2F, 0x78],
+        case 12 -> [0x2F, 0x61, 0x2F, 0x62, 0x2E, 0x74, 0x78, 0x74],
+        case _ -> [0x61, 0x62, 0x61, 0x62]
+    }
+}
+
+func shown_want(n: Int) -> String {
+    match n {
+        case 0 -> "",
+        case 1 -> "hello",
+        case 2 -> "caf\u{e9}",
+        case 3 -> "a\u{20AC}b",
+        case 4 -> "\u{1F600}",
+        case 5 -> "ab\\xE2\\x82",
+        case 6 -> "\\xE9",
+        case 7 -> "\\xFF",
+        case 8 -> "\\xED\\xA0\\x80",
+        case 9 -> "\\xC0\\xAF",
+        case 10 -> "a\\xE9",
+        case 11 -> "caf\\xE9/x",
+        case 12 -> "/a/b.txt",
+        case _ -> "abab"
+    }
+}
+
+// The text of row `n`, when it is UTF-8, as the table says it is.
+func is_utf8(n: Int) -> Bool {
+    n != 5 && n != 6 && n != 7 && n != 8 && n != 9 && n != 11
+}
+
+func data_of(bytes: &Vector<Int>) -> Data {
+    var data = Data()
+    for i in 0..bytes.len() {
+        try! data.push(UInt8.from(truncating: bytes[i]))
+    }
+    data
+}
+
+func made(n: Int) -> SystemText {
+    let bytes = row(n)
+    try! SystemText(bytes: data_of(&bytes))
+}
+
+func needle(k: Int) -> String {
+    match k {
+        case 0 -> "",
+        case 1 -> "a",
+        case 2 -> "/",
+        case 3 -> ".txt",
+        case 4 -> "\u{20AC}",
+        case 5 -> "\u{e9}",
+        case 6 -> "caf",
+        case 7 -> "hello",
+        case 8 -> "lo",
+        case 9 -> "b.txt",
+        case 10 -> "ab",
+        case _ -> "abab!"
+    }
+}
+
+static NEEDLES: Int = 12
+
+// Whether the bytes of `n` stand in `bytes` at `at`.
+func stands(bytes: &Vector<Int>, n: String, at: Int) -> Bool {
+    if at < 0 || at + n.len() > bytes.len() {
+        return false
+    }
+    for i in 0..n.len() {
+        if bytes[at + i] != (n.byte_at(i) as Int) {
+            return false
+        }
+    }
+    true
+}
+
+func first_at(bytes: &Vector<Int>, n: String) -> Int? {
+    var at = 0
+    while at + n.len() <= bytes.len() {
+        if stands(&bytes, n, at) { return at }
+        at = at + 1
+    }
+    None
+}
+
+func last_at(bytes: &Vector<Int>, n: String) -> Int? {
+    var at = bytes.len() - n.len()
+    while at >= 0 {
+        if stands(&bytes, n, at) { return at }
+        at = at - 1
+    }
+    None
+}
+
+func same(a: Int?, b: Int?) -> Bool {
+    a == b
+}
+
+func report(name: String, wrong: Int) {
+    print("{name}: {wrong} mismatches")
+}
+
+func lengths() -> Int {
+    var wrong = 0
+    for n in 0..ROWS {
+        let bytes = row(n)
+        let s = made(n)
+        let data = s.bytes()
+        if s.len() != bytes.len() || s.is_empty() != (bytes.len() == 0) || data.len() != bytes.len() { wrong += 1 }
+        for i in 0..bytes.len() {
+            if (s.byte_at(i) as Int) != bytes[i] || (data[i] as Int) != bytes[i] { wrong += 1 }
+        }
+    }
+    wrong
+}
+
+func texts() -> Int {
+    var wrong = 0
+    for n in 0..ROWS {
+        let s = made(n)
+        match s.text() {
+            case Ok(text) -> {
+                if not is_utf8(n) || text != shown_want(n) { wrong += 1 }
+                if not s.is(text) || not s.is(shown_want(n)) { wrong += 1 }
+                match s.bytes().to_string() { case Ok(again) -> { if again != text { wrong += 1 } }, case Err(_) -> { wrong += 1 } }
+            },
+            case Err(_) -> { if is_utf8(n) { wrong += 1 } }
+        }
+        if s.is("x") { wrong += 1 }
+    }
+    wrong
+}
+
+func shows() -> Int {
+    var wrong = 0
+    for n in 0..ROWS {
+        if made(n).shown() != shown_want(n) { wrong += 1 }
+    }
+    wrong
+}
+
+func searches() -> Int {
+    var wrong = 0
+    for n in 0..ROWS {
+        let bytes = row(n)
+        let s = made(n)
+        for k in 0..NEEDLES {
+            let want = needle(k)
+            if s.starts_with(want) != stands(&bytes, want, 0) { wrong += 1 }
+            if s.ends_with(want) != stands(&bytes, want, bytes.len() - want.len()) { wrong += 1 }
+            if not same(s.index_of(want), first_at(&bytes, want)) { wrong += 1 }
+            if not same(s.last_index_of(want), last_at(&bytes, want)) { wrong += 1 }
+        }
+        for b in 0..256 {
+            var first: Int? = None
+            var last: Int? = None
+            for i in 0..bytes.len() {
+                if bytes[i] == b {
+                    if first == None { first = i }
+                    last = i
+                }
+            }
+            if not same(s.index_of(UInt8.from(truncating: b)), first) { wrong += 1 }
+            if not same(s.last_index_of(UInt8.from(truncating: b)), last) { wrong += 1 }
+        }
+    }
+    wrong
+}
+
+func against_string() -> Int {
+    var wrong = 0
+    for n in 0..ROWS {
+        if not is_utf8(n) { continue }
+        let s = made(n)
+        let text = shown_want(n)
+        for k in 0..NEEDLES {
+            let want = needle(k)
+            if s.starts_with(want) != text.starts_with(want) { wrong += 1 }
+            if s.ends_with(want) != text.ends_with(want) { wrong += 1 }
+            if not same(s.index_of(want), text.index_of(want)) { wrong += 1 }
+            if not same(s.last_index_of(want), text.last_index_of(want)) { wrong += 1 }
+        }
+        if s.len() != text.len() || s.is_empty() != text.is_empty() { wrong += 1 }
+    }
+    wrong
+}
+
+func substrings() -> Int {
+    var wrong = 0
+    for n in 0..ROWS {
+        let bytes = row(n)
+        let s = made(n)
+        for a in 0..=bytes.len() {
+            for b in a..=bytes.len() {
+                let cut = s.substring(a, b)
+                if cut.len() != b - a { wrong += 1 }
+                for i in 0..(b - a) {
+                    if (cut.byte_at(i) as Int) != bytes[a + i] { wrong += 1 }
+                }
+                if is_utf8(n) && a == 0 && b == bytes.len() {
+                    if not cut.is(shown_want(n)) { wrong += 1 }
+                }
+            }
+        }
+        if is_utf8(n) {
+            let text = shown_want(n)
+            // Cuts at the offsets `String` accepts agree with it.
+            var at = 0
+            while at <= text.len() {
+                if at == text.len() || ((text.byte_at(at) as Int) & 0xC0) != 0x80 {
+                    if not s.substring(0, at).is(text.substring(0, at)) { wrong += 1 }
+                    if not s.substring(at, text.len()).is(text.substring(at, text.len())) { wrong += 1 }
+                }
+                at = at + 1
+            }
+        }
+    }
+    wrong
+}
+
+func bytes_compare(a: &Vector<Int>, b: &Vector<Int>) -> Int {
+    let shorter = if a.len() < b.len() { a.len() } else { b.len() }
+    for i in 0..shorter {
+        if a[i] < b[i] { return -1 }
+        if a[i] > b[i] { return 1 }
+    }
+    if a.len() < b.len() { return -1 }
+    if a.len() > b.len() { return 1 }
+    0
+}
+
+func orders() -> Int {
+    var wrong = 0
+    for i in 0..ROWS {
+        for j in 0..ROWS {
+            let a = row(i)
+            let b = row(j)
+            let want = bytes_compare(&a, &b)
+            let x = made(i)
+            let y = made(j)
+            if (x == y) != (want == 0) || (x != y) != (want != 0) { wrong += 1 }
+            if (x < y) != (want < 0) || (x > y) != (want > 0) || (x <= y) != (want <= 0) || (x >= y) != (want >= 0) {
+                wrong += 1
+            }
+        }
+    }
+    wrong
+}
+
+func digest(s: &SystemText) -> Int {
+    var h = Hasher()
+    s.hash(&var h)
+    h.finish()
+}
+
+func hashes() -> Int {
+    var wrong = 0
+    for n in 0..ROWS {
+        let s = made(n)
+        let again = made(n)
+        if digest(&s) != digest(&again) { wrong += 1 }
+        if is_utf8(n) {
+            let text = shown_want(n)
+            var h = Hasher()
+            text.hash(&var h)
+            if digest(&s) != h.finish() { wrong += 1 }
+            let from_text = try! SystemText(text: text)
+            if digest(&from_text) != digest(&s) || from_text != s { wrong += 1 }
+        }
+    }
+    wrong
+}
+
+func main() unsafe {
+    report("length and bytes", lengths())
+    report("text", texts())
+    report("shown", shows())
+    report("search", searches())
+    report("against String", against_string())
+    report("substring", substrings())
+    report("order and equality", orders())
+    report("hash", hashes())
+
+    var set = Set<SystemText>()
+    try! set.insert(made(11))
+    try! set.insert(made(11))
+    try! set.insert(made(6))
+    try! set.insert(made(6))
+    try! set.insert(made(0))
+    print("a set keeps one of equal values: {set.len() - 2}")
+
+    let original = made(2)
+    let copy = original
+    let first = original.bytes().byte_ptr() as Int
+    let second = copy.bytes().byte_ptr() as Int
+    print("a copy shares its bytes: {first == second}")
+
+    match SystemText(text: "a\0b") {
+        case Ok(_) -> print("a NUL in text: accepted"),
+        case Err(e) -> print("a NUL in text: {e.kind().describe()}")
+    }
+    var with_nul = try! "ab".to_data()
+    try! with_nul.push(0)
+    match SystemText(bytes: with_nul) {
+        case Ok(_) -> print("a NUL in bytes: accepted"),
+        case Err(e) -> print("a NUL in bytes: {e.kind().describe()}")
+    }
+    match made(11).text() {
+        case Ok(_) -> print("not UTF-8: text() accepted it"),
+        case Err(e) -> print("not UTF-8: text() fails, naming {e.subject() ?? "nothing"}")
+    }
+}

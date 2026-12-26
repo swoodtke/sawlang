@@ -1,5 +1,6 @@
 //! `Path`: a filesystem path, held as its text.
 
+import std.data.{Data}
 import std.string.{string_from_bytes}
 import std.systemerror.{SystemError, SystemErrorKind}
 import std.utf8.{utf8_error_offset}
@@ -236,4 +237,314 @@ public(package) func system_text(operation: String, subject: String, bytes: Unsa
         return SystemError.raised(operation, SystemErrorKind.InvalidUtf8, subject)
     }
     string_from_bytes(source, count)
+}
+
+/// Text as the system holds it: nearly always UTF-8, and any bytes but NUL when
+/// it is not. It is what an argument, a file's name or a variable's value is
+/// when no program may assume it is valid UTF-8.
+///
+/// `String` is for text a program makes or parses, `Data` for bytes with no
+/// promise, and `SystemText` for what the system gave and will be given back:
+///
+/// | Holds | Use |
+/// |---|---|
+/// | text of the program's own, always UTF-8 | `String` |
+/// | bytes of a file, a socket or a codec | `Data` |
+/// | an argument, a file name or a variable's value | `SystemText` |
+///
+/// A `SystemText` copies by reference count and allocates nothing. It compares
+/// and orders by its bytes, and equal values hash alike. It has no `Printable`
+/// on purpose: `"{name}"` and `print(name)` do not compile, so a program chooses
+/// `shown()` for a person or `bytes()` for another program.
+///
+/// ```saw
+/// import std.data.{Data}
+/// import std.path.{SystemText}
+///
+/// func main() {
+///     let name = try! SystemText(text: "report.txt")
+///     print(name.ends_with(".txt"))          // prints: true
+///     var raw = try! "caf".to_data()
+///     try! raw.push(0xE9)                    // a byte that is not UTF-8
+///     let odd = try! SystemText(bytes: raw)
+///     print(odd.shown())                     // prints: caf\xE9
+///     match odd.text() {
+///         case Ok(text) -> print(text),
+///         case Err(e) -> print(e.kind().describe())  // prints: not valid UTF-8
+///     }
+/// }
+/// ```
+@synthesize
+public struct SystemText: Copy {
+    private held: Data
+}
+
+extension SystemText {
+    /// Creates the system text whose bytes are those of `text`.
+    ///
+    /// Returns `Err(SystemError)` of kind `InvalidArgument` when `text` holds a
+    /// NUL byte, which no system text may. Panics if the allocator refuses the
+    /// bytes, as every `String` producer does.
+    public init(text: String) -> Result<SystemText, SystemError> {
+        if text.index_of(0).is_some() {
+            return SystemError.raised("SystemText", SystemErrorKind.InvalidArgument)
+        }
+        SystemText(held: try! text.to_data())
+    }
+
+    /// Creates the system text that is `bytes`, whatever they are but a NUL.
+    ///
+    /// Returns `Err(SystemError)` of kind `InvalidArgument` when `bytes` holds
+    /// a NUL byte. The new value shares `bytes`, which copies on its first write.
+    public init(bytes: Data) -> Result<SystemText, SystemError> {
+        var i = 0
+        let count = bytes.len()
+        while i < count {
+            if bytes[i] == 0 {
+                return SystemError.raised("SystemText", SystemErrorKind.InvalidArgument)
+            }
+            i = i + 1
+        }
+        SystemText(held: bytes)
+    }
+
+    // The `count` bytes at `bytes`, which a system supplied as a C string's, so
+    // none is NUL. The caller still owns them.
+    public(package) static func of(bytes: UnsafePointer<Int8>, count: Int) unsafe -> Result<SystemText, AllocError> {
+        var held = Data()
+        try held.append_bytes(bytes, count)
+        SystemText(held: held)
+    }
+
+    /// Returns the text, or `Err(SystemError)` of kind `InvalidUtf8`, naming
+    /// `shown()`, when the bytes are not UTF-8.
+    public func text(&self) -> Result<String, SystemError> {
+        match self.held.to_string() {
+            case Ok(text) -> text,
+            case Err(_) -> SystemError.raised("text", SystemErrorKind.InvalidUtf8, self.shown())
+        }
+    }
+
+    /// Returns the bytes as they are. The result shares them, and copies on its
+    /// first write.
+    public func bytes(&self) -> Data {
+        self.held
+    }
+
+    /// Returns the text for a person to read, each byte that is not UTF-8 as
+    /// `\xE9`: a backslash, `x` and two capital hexadecimal digits.
+    ///
+    /// A backslash in the text itself stays as it is, so the result cannot be
+    /// read back into the same bytes. Use `bytes()` for another program. Panics
+    /// if the allocator refuses the result.
+    public func shown(&self) unsafe -> String {
+        let total = self.held.len()
+        if total == 0 {
+            return ""
+        }
+        var out = StringBuilder()
+        let base = self.held.byte_ptr() as UnsafeConstPointer<Int8>
+        var at = 0
+        while at < total {
+            let bad = utf8_error_offset((&base[at]) as UnsafeConstPointer<Int8>, total - at)
+            let run = if let offset = bad { offset } else { total - at }
+            if run > 0 {
+                try! out.append(string_from_bytes((&base[at]) as UnsafeConstPointer<Int8>, run))
+            }
+            at = at + run
+            if bad.is_some() {
+                let value = self.held[at]
+                try! out.append("\\x")
+                try! out.append(hex_digit(value >> 4))
+                try! out.append(hex_digit(value & 15))
+                at = at + 1
+            }
+        }
+        out.build()
+    }
+
+    /// Returns how many bytes it holds.
+    public func len(&self) -> Int {
+        self.held.len()
+    }
+
+    /// Returns whether it holds no bytes.
+    public func is_empty(&self) -> Bool {
+        self.held.len() == 0
+    }
+
+    /// Returns the byte at `index`. Panics if `index` is outside `0..<len()`.
+    public func byte_at(&self, index: Int) -> Byte {
+        if index < 0 || index >= self.held.len() {
+            panic("SystemText.byte_at: index out of range: {} (len {})", index, self.held.len())
+        }
+        Byte(self.held[index])
+    }
+
+    /// Returns the bytes from `start` up to `end`. Panics if the range is
+    /// outside `0...len()` or `start` is past `end`.
+    ///
+    /// Unlike `String.substring`, any offset is a bound: a cut through the
+    /// bytes of a character leaves text that holds the rest of it, which is
+    /// system text all the same. The result shares the bytes and allocates
+    /// nothing.
+    public func substring(&self, start: Int, end: Int) -> SystemText {
+        let n = self.held.len()
+        if start < 0 || end > n || start > end {
+            panic("SystemText.substring: range out of range: {}..{} (len {})", start, end, n)
+        }
+        SystemText(held: self.held.slice(start, end)!)
+    }
+
+    /// Returns whether it is `text`, byte for byte.
+    public func is(&self, text: String) -> Bool {
+        self.matches(&text, 0)
+    }
+
+    /// Returns whether it begins with the bytes of `prefix`.
+    public func starts_with(&self, prefix: String) -> Bool {
+        self.matches(&prefix, 0, false)
+    }
+
+    /// Returns whether it ends with the bytes of `suffix`.
+    public func ends_with(&self, suffix: String) -> Bool {
+        let offset = self.held.len() - suffix.len()
+        offset >= 0 && self.matches(&suffix, offset, false)
+    }
+
+    /// Returns the offset of the first byte equal to `b`, or `None`.
+    public func index_of(&self, b: UInt8) -> Int? {
+        var i = 0
+        let n = self.held.len()
+        while i < n {
+            if self.held[i] == b {
+                return i
+            }
+            i = i + 1
+        }
+        None
+    }
+
+    /// Returns the offset of the last byte equal to `b`, or `None`.
+    public func last_index_of(&self, b: UInt8) -> Int? {
+        var i = self.held.len() - 1
+        while i >= 0 {
+            if self.held[i] == b {
+                return i
+            }
+            i = i - 1
+        }
+        None
+    }
+
+    /// Returns the offset of the first occurrence of the bytes of `needle`, or
+    /// `None`. The empty string occurs at 0.
+    public func index_of(&self, needle: String) -> Int? {
+        let last = self.held.len() - needle.len()
+        var at = 0
+        while at <= last {
+            if self.matches(&needle, at, false) {
+                return at
+            }
+            at = at + 1
+        }
+        None
+    }
+
+    /// Returns the offset of the last occurrence of the bytes of `needle`, or
+    /// `None`. The empty string occurs at `len()`.
+    public func last_index_of(&self, needle: String) -> Int? {
+        var at = self.held.len() - needle.len()
+        while at >= 0 {
+            if self.matches(&needle, at, false) {
+                return at
+            }
+            at = at - 1
+        }
+        None
+    }
+
+    // Whether the bytes of `other` stand at `offset`; `whole` also asks that
+    // nothing follows them.
+    func matches(&self, other: &String, offset: Int, whole: Bool = true) -> Bool {
+        let n = other.len()
+        let end = offset + n
+        if end > self.held.len() || (whole && end != self.held.len()) {
+            return false
+        }
+        var i = 0
+        while i < n {
+            if self.held[offset + i] != other.byte_at(i) {
+                return false
+            }
+            i = i + 1
+        }
+        true
+    }
+}
+
+// An uppercase hexadecimal digit of `nibble`, in `0...15`.
+func hex_digit(nibble: UInt8) -> Byte {
+    Byte(if nibble < 10 { 48 + nibble } else { 55 + nibble })
+}
+
+/// System text equals when its bytes do.
+extension SystemText: Equatable {
+    /// Returns whether the two hold the same bytes.
+    public func equals(&self, other: &SystemText) -> Bool {
+        let n = self.held.len()
+        if n != other.held.len() {
+            return false
+        }
+        var i = 0
+        while i < n {
+            if self.held[i] != other.held[i] {
+                return false
+            }
+            i = i + 1
+        }
+        true
+    }
+}
+
+/// System text orders byte by byte, as `String` does.
+extension SystemText: Comparable {
+    /// Compares the bytes; a proper prefix is `Less`.
+    public func compare(&self, other: &SystemText) -> Ordering {
+        let left = self.held.len()
+        let right = other.held.len()
+        let shorter = if left < right { left } else { right }
+        var i = 0
+        while i < shorter {
+            let a = self.held[i]
+            let b = other.held[i]
+            if a < b {
+                return Ordering.Less
+            }
+            if a > b {
+                return Ordering.Greater
+            }
+            i = i + 1
+        }
+        if left < right {
+            return Ordering.Less
+        }
+        if left > right {
+            return Ordering.Greater
+        }
+        Ordering.Equal
+    }
+}
+
+/// System text hashes its bytes, as the `String` of the same bytes does.
+extension SystemText: Hashable {
+    /// Feeds each byte into `h`, in order, with no length prefix.
+    public func hash(&self, h: &var Hasher) {
+        let n = self.held.len()
+        var i = 0
+        while i < n {
+            h.write_int(self.held[i] as Int)
+            i = i + 1
+        }
+    }
 }

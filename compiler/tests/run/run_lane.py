@@ -87,6 +87,9 @@ what its own header lines state.
 - `probes/executable_path.saw`, the custom probe, built by sawc and run
   through a renamed symbolic link on `PATH` from another directory, prints its
   binary's real path;
+- `probes/system_args_not_utf8.saw`, the custom probe, built by sawc and started
+  with arguments that are not UTF-8, receives each whole through
+  `Env.system_args()` while `Env.args()` fails for it;
 - with no `--std-root`, `sawc build` and `sawc runtime`, run from another
   directory, compile against the new std of the tree sawc was built in; a
   copy of sawc in a tree with no `std/`, and an explicit root holding no
@@ -1013,6 +1016,46 @@ def check_executable_path(failures, counts):
             failures.append("run executable path: %s's probe, run as `%s` through PATH, exits %s and prints a "
                             "different output: %s" % (who, name, r.returncode, output_difference(r.stdout, want)))
         counts["run executable paths resolved"] = counts.get("run executable paths resolved", 0) + 1
+
+
+def check_system_args_not_utf8(failures, counts):
+    """An argument that is not UTF-8 reaches `Env.system_args()` whole while
+    `Env.args()` fails for it: `probes/system_args_not_utf8.saw`, built by sawc,
+    is started with `execve`'s own bytes, which no source file can spell, and
+    writes `args:` and what `Env.args` said, then each argument's bytes and its
+    `shown()` form, to a file in its working directory (SL-1430)."""
+    probe = os.path.join(HERE, "probes", "system_args_not_utf8.saw")
+    work = os.path.join(OUT, "system-args")
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work)
+    exe = os.path.join(work, "echo")
+    r = subprocess.run([build.SAWC, "build", "--std-root", "std"] + target_flags() + [rel(probe), "-o", exe],
+                       cwd=REPO, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+    if r.returncode != 0:
+        failures.append("run system args: sawc does not build the probe: %s" % (r.stdout + r.stderr).strip()[:300])
+        return
+    written = os.path.join(work, "system_args_echo.out")
+    cases = [
+        ([b"caf\xe9", b"", b"b"],
+         b"args: not valid UTF-8\ncaf\xe9  b \n4 arguments\ncaf\\xE9||b|\n"),
+        ([b"a", b"\xff\xfe"],
+         b"args: not valid UTF-8\na \xff\xfe \n3 arguments\na|\\xFF\\xFE|\n"),
+        ([b"caf\xc3\xa9"], b"args: ok 2\ncaf\xc3\xa9 \n2 arguments\ncaf\xc3\xa9|\n"),
+    ]
+    for arguments, want in cases:
+        if os.path.exists(written):
+            os.remove(written)
+        try:
+            r = subprocess.run([exe] + arguments, cwd=work, capture_output=True, timeout=RUN_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            failures.append("run system args: the probe timed out for %r" % (arguments,))
+            continue
+        got = open(written, "rb").read() if os.path.exists(written) else b""
+        if r.returncode != 0 or got != want:
+            failures.append("run system args: %r exits %s and writes %r, not %r%s"
+                            % (arguments, r.returncode, got, want, stderr_tail(r.returncode, r.stderr)))
+            continue
+        counts["run system arguments received whole"] = counts.get("run system arguments received whole", 0) + 1
 
 
 # A program that builds against the new std alone: it calls `Path.canonical`.
@@ -8841,6 +8884,7 @@ CUSTOM_PROBES = {
     POOL_REFUSED_PROBE: check_pool_provider_refused,
     **{name: check_background_provider(name) for name in BACKGROUND_PROVIDERS},
     "executable_path.saw": check_executable_path,
+    "system_args_not_utf8.saw": check_system_args_not_utf8,
     LINK_INPUTS_PROBE: check_link_inputs,
     LINK_FRAMEWORK_PROBE: check_link_framework,
     "export_link_collection.saw": check_export_link_collection,
