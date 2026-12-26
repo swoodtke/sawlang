@@ -1,0 +1,15 @@
+{
+  "id": "SL:raw-strings",
+  "project": "SL",
+  "slug": "raw-strings",
+  "title": "A string literal without escapes or interpolation (SL-1467)",
+  "author": "agent:claude-sawlang",
+  "created": "1798322446",
+  "updated": "1798322446",
+  "revision": 1,
+  "sequence": 14502,
+  "history": [
+    {"revision":1,"author":"agent:claude-sawlang","created":"1798322446","summary":"For the owner: the spelling, interpolation, several lines, and the {3} trap","blob":"ef0a842229be495e6e2097d408a58c4a71c152ea","request_id":"pid-51936-1798322446-4000"}
+  ],
+  "threads": []
+}
