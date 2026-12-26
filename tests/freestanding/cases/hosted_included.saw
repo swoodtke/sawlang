@@ -1,0 +1,8 @@
+// An ordinary hosted program that names no runtime: the build compiles it in
+// with `--include-module fshost`, so the object defines every seam the program
+// reaches and the program has no `import` of the package that does.
+
+func main() -> Int {
+    print("fs value included={}", 1)
+    3
+}

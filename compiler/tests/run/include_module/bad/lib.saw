@@ -1,0 +1,3 @@
+// An included module with an error of its own: it names its own file and line.
+
+public func wrong() -> Int { "text" }

@@ -1,0 +1,4 @@
+public func shared_value() -> Int { 9 }
+
+@export("__saw_rt_sleep_ns")
+func shared_sleep(ns: UInt64) {}

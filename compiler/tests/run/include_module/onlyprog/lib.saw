@@ -1,0 +1,4 @@
+public func only_value() -> Int { 3 }
+
+@export("__saw_rt_sleep_ns")
+func only_sleep(ns: UInt64) {}

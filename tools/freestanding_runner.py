@@ -1662,6 +1662,17 @@ TEST_CASES = [
         "expect_status": 3,
     },
     {
+        # A hosted program with no `import` of its runtime: `--include-module`
+        # compiles `fshost`, and `fsrt` below it, into the object.
+        "name": "hosted_included",
+        "hosted": True,
+        "include_modules": ["fshost"],
+        "no_hidden_alloc": False,
+        "expect_out": ["fs value included=1", "fs hosted status=3"],
+        "expect_clean_exit": False,
+        "expect_status": 3,
+    },
+    {
         # The deadlock report and dump of a hosted program, read from a table
         # in read-only data.
         "name": "hosted_task_dump",
@@ -2297,6 +2308,8 @@ def sawc_command(case, arch, obj):
     if case.get("modules", True):
         for name in sorted(MODULES):
             cmd += ["--module-path", "%s=%s" % (name, MODULES[name])]
+    for name in case.get("include_modules", []):
+        cmd += ["--include-module", name]
     extra = case.get("extra_flags", [])
     if not any(flag.startswith("-O") for flag in extra):
         cmd.append(SUITE_LEVEL)

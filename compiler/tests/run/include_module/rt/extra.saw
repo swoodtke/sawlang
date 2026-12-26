@@ -1,0 +1,5 @@
+@export("rt_exported_extra")
+public func rt_extra() -> Int { 41 }
+
+@export("__saw_rt_sleep_ns")
+func k_sleep(ns: UInt64) {}

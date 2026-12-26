@@ -48,6 +48,9 @@ public struct BuildOptions {
     cpu: String
     // `-c`: the module is an object's, which owes no `main`.
     object: Bool
+    // `--include-module`: the provider is in the program, so a seam it lacks is the
+    // included runtime's to define (`ll_check_provider_seams`).
+    included: Bool
     // `--max-task-frame`: the most bytes a task's frame may take, or 0 for the
     // profile's default (`coro_task_frame_limit`).
     max_task_frame: Int
@@ -112,7 +115,7 @@ func llvm_build_planned(out: &var Report, ir: &var StringBuilder, exports: &var 
     let lines = options.debug_info && not coro.mono.dp.bc.mir.tc.profile.runtime_source()
     let base = if options.base.len() > 0 { options.base } else { options.speed }
     let text = llvm_emit_leveled(&var coro.mono, &var target, move lowering, options.speed, base, move levels,
-                                 options.module_triple, lines, options.cpu, options.features, options.object)
+                                 options.module_triple, lines, options.cpu, options.features, options.object, options.included)
     stagetime_end(StageTime.Llvm)
     if text.len() == 0 {
         out.join(&head)

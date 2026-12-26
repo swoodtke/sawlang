@@ -62,7 +62,7 @@ extension ResLayerPlan: NoCopy {}
 // reaching a module no mapping holds.
 public func res_layer_plan(std_root: String, entry: String, names: &Vector<String>,
                            dirs: &Vector<String>) -> ResLayerPlan {
-    res_view_plan(std_root, entry, &names, &dirs, &Vector<String>(), &res_given())
+    res_view_plan(std_root, entry, &names, &dirs, &Vector<String>(), &Vector<String>(), &res_given())
 }
 
 // The plan of `res_layer_plan` for a view: the entry's layer also loads
@@ -72,9 +72,10 @@ public func res_layer_plan(std_root: String, entry: String, names: &Vector<Strin
 // ENTRY POINTS:
 //     res_layer_plan
 //     driver_view_plan
+//     driver_plan
 public func res_view_plan(std_root: String, entry: String, names: &Vector<String>, dirs: &Vector<String>,
-                          view: &Vector<String>, given: &ResGiven) -> ResLayerPlan {
-    let plan = scan_view(std_root, entry, &names, &dirs, &view, &given)
+                          view: &Vector<String>, included: &Vector<String>, given: &ResGiven) -> ResLayerPlan {
+    let plan = scan_view(std_root, entry, &names, &dirs, &view, &included, &given)
     if not plan.fallback {
         return move plan
     }
@@ -88,7 +89,8 @@ public func res_view_plan(std_root: String, entry: String, names: &Vector<String
     let entry_real = memo.real(&entry)
     let holder = res_mapping_holding(&maps, &entry_real)
     let modules = scan_view_modules(&maps, holder, &view, &var memo)
-    let step = front_view_step(entry, &names, &dirs, &view, &modules, res_package_of(&maps, &entry_real, ""), &given)
+    let step = front_view_step(entry, &names, &dirs, &view, &modules, res_package_of(&maps, &entry_real, ""),
+                               &included, &given)
     var layers = Vector<ResPlannedLayer>()
     try! layers.push(ResPlannedLayer(step: move step, modules: Vector<ResScanned>()))
     ResLayerPlan(fallback: true, why: plan.why, layers: move layers)
@@ -115,7 +117,7 @@ func scan_text(path: String, real: &String, given: &ResGiven) -> String? {
 }
 
 func scan_view(std_root: String, entry: String, names: &Vector<String>, dirs: &Vector<String>, view: &Vector<String>,
-               given: &ResGiven) -> ResLayerPlan {
+               included: &Vector<String>, given: &ResGiven) -> ResLayerPlan {
     var maps = Vector<ResMapping>()
     var k = 0
     while k < names.len() {
@@ -184,8 +186,13 @@ func scan_view(std_root: String, entry: String, names: &Vector<String>, dirs: &V
         let here = found[at]
         let here_owner = owner[at]
         at = at + 1
-        guard let paths = scan_import_paths(&here.text) else {
+        guard let written = scan_import_paths(&here.text) else {
             return scan_fallback(entry, &names, &dirs, "a file does not lex")
+        }
+        var paths = move written
+        // An included module is reached from the entry, as an import of it would be.
+        if at == 1 {
+            try! paths.append(&included)
         }
         var p = 0
         while p < paths.len() {
@@ -334,7 +341,7 @@ func scan_view(std_root: String, entry: String, names: &Vector<String>, dirs: &V
         }
         f = f + 1
     }
-    let step = front_view_step(entry, &entry_names, &entry_dirs, &view, &view_modules, entry_package, &given)
+    let step = front_view_step(entry, &entry_names, &entry_dirs, &view, &view_modules, entry_package, &included, &given)
     try! layers.push(ResPlannedLayer(step: move step, modules: move rest))
     ResLayerPlan(fallback: false, why: "", layers: move layers)
 }
@@ -343,7 +350,7 @@ func scan_view(std_root: String, entry: String, names: &Vector<String>, dirs: &V
 func scan_fallback(entry: String, names: &Vector<String>, dirs: &Vector<String>, why: String) -> ResLayerPlan {
     var layers = Vector<ResPlannedLayer>()
     let none = Vector<String>()
-    let step = front_view_step(entry, &names, &dirs, &none, &none, "", &res_given())
+    let step = front_view_step(entry, &names, &dirs, &none, &none, "", &none, &res_given())
     try! layers.push(ResPlannedLayer(step: move step, modules: Vector<ResScanned>()))
     ResLayerPlan(fallback: true, why: why, layers: move layers)
 }

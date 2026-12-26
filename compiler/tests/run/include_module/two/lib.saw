@@ -1,0 +1,3 @@
+import three
+
+public func t() -> Int { three.u() }

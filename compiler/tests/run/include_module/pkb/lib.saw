@@ -1,0 +1,3 @@
+import pka.two
+
+public func b_value() -> Int { two.two_value() + 4 }

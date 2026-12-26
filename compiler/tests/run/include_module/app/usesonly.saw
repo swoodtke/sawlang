@@ -1,0 +1,3 @@
+import onlyprog
+
+func main() -> Int { onlyprog.only_value() }

@@ -13,8 +13,8 @@ import sawmono.frontparts.{FrontPart, FrontSnap, front_part_apply, front_part_le
                            front_part_make, front_part_rewind, front_part_shrunk, front_part_snapshot}
 import sawresolve.layer.{FrontLayerKind}
 import sawresolve.loader.{res_mapping}
-import sawresolve.given.{ResGiven}
-import sawresolve.scan.{ResLayerPlan, ResPlannedLayer, res_layer_plan, res_view_plan}
+import sawresolve.given.{ResGiven, res_given}
+import sawresolve.scan.{ResLayerPlan, ResPlannedLayer, res_view_plan}
 import sawtypecheck.program.{TcTarget}
 import sha256.{Sha256}
 import std.data.{Data}
@@ -205,10 +205,11 @@ func driver_front_open(front: &var DriverFront) unsafe {
 }
 
 // The layers the front end of entry file `path` runs after std's, under the
-// mappings `names` to `dirs` (`res_layer_plan`).
+// mappings `names` to `dirs` (`res_layer_plan`), with the modules `included`
+// loaded beside the entry's own imports.
 public func driver_plan(front: &DriverFront, path: String, names: &Vector<String>,
-                        dirs: &Vector<String>) -> ResLayerPlan {
-    res_layer_plan(front.std_root, path, &names, &dirs)
+                        dirs: &Vector<String>, included: Vector<String> = Vector<String>()) -> ResLayerPlan {
+    res_view_plan(front.std_root, path, &names, &dirs, &Vector<String>(), &included, &res_given())
 }
 
 // `driver_plan` for a view: `files` of the entry's package are loaded with the
@@ -216,7 +217,7 @@ public func driver_plan(front: &DriverFront, path: String, names: &Vector<String
 // (`res_view_plan`).
 public func driver_view_plan(front: &DriverFront, path: String, names: &Vector<String>, dirs: &Vector<String>,
                              files: &Vector<String>, given: &ResGiven) -> ResLayerPlan {
-    res_view_plan(front.std_root, path, &names, &dirs, &files, &given)
+    res_view_plan(front.std_root, path, &names, &dirs, &files, &Vector<String>(), &given)
 }
 
 // The mappings the entry's layer of `plan` adds, as `--module-path` names
@@ -640,6 +641,8 @@ func driver_verify_shrunk(table: String) {
 //   each mapping the layer adds: its name,  `add_package` interns them; the
 //   its directory as spelled, its real      spelling reaches diagnostics and
 //   path                                    `#file`, the real path identity
+//   each module `--include-module` adds     the program's layer loads it beside
+//   to the entry's layer                    the entry, though no import says so
 //   each module, in the scan's order: its   identity, diagnostics and `#file`,
 //   name, its file as spelled, its real     positions; the order fixes arena
 //   path, its package, its length and bytes positions in a package layer
@@ -686,6 +689,13 @@ public func driver_layer_key(parent: String, layer: &ResPlannedLayer, no_hidden_
     try! head.append("\nentry ")
     driver_key_text(&var head, layer.step.inputs.path)
     try! head.append("\n")
+    k = 0
+    while k < layer.step.inputs.included.len() {
+        try! head.append("include ")
+        driver_key_text(&var head, layer.step.inputs.included[k])
+        try! head.append("\n")
+        k = k + 1
+    }
     let text = head.build()
     hash.update(&text)
     k = 0

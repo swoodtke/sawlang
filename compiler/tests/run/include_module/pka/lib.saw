@@ -1,0 +1,6 @@
+import pkb
+
+public func a_value() -> Int { pkb.b_value() }
+
+@export("pka_exported")
+func pka_one() -> Int { a_value() }

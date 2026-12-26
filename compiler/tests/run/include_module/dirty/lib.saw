@@ -1,0 +1,6 @@
+// An included module with lint findings nobody asked about.
+
+func unused_helper() -> Int { 1 }
+
+@export("dirty_exported")
+func dirty_one() -> Int { 2 }

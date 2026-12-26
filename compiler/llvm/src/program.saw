@@ -57,7 +57,7 @@ public func llvm_emit_program(mono: &var MonoProgram, target: &var Target, lower
 // empty when no list names a function.
 public func llvm_emit_leveled(mono: &var MonoProgram, target: &var Target, lowering: LlLowering, speed: String,
                               base: String, levels: Vector<LlLevel>, module_triple: String, debug: Bool,
-                              cpu: String, features: String, object: Bool) -> String {
+                              cpu: String, features: String, object: Bool, included: Bool = false) -> String {
     var e = LlEmitter(lowering: move lowering)
     e.builtins = ll_builtin_items(&mono)
     e.levels = move levels
@@ -297,7 +297,7 @@ public func llvm_emit_leveled(mono: &var MonoProgram, target: &var Target, lower
     e.emit_code_thunks(&var mono, &var target)
     e.emit_value_thunks(&var mono, &var target)
     if profile.defines_every_seam() && not object {
-        ll_check_provider_seams(&var mono, &e)
+        ll_check_provider_seams(&var mono, &e, included)
     }
     if mono.diags.len() > 0 || mono.problems.len() > 0 {
         return ""
@@ -847,7 +847,7 @@ extension LlEmitter {
 // (`TcProfile.defines_every_seam`): the module's declarations are the one
 // complete list of what the link must supply, the backend's own lowerings
 // included, so a missing seam is named here rather than by the linker.
-func ll_check_provider_seams(mono: &var MonoProgram, e: &LlEmitter) {
+func ll_check_provider_seams(mono: &var MonoProgram, e: &LlEmitter, included: Bool) {
     let entry = mono.dp.bc.mir.tc.entry_module_index()
     let root = mono.dp.bc.mir.tc.res.module(entry).root
     var k = 0
@@ -860,7 +860,11 @@ func ll_check_provider_seams(mono: &var MonoProgram, e: &LlEmitter) {
         var msg = StringBuilder()
         try! msg.append("the program reaches the runtime seam `")
         try! msg.append(symbol)
-        try! msg.append("` and no `@export` defines it: a runtime provider (`--runtime`) is linked with none of sawc's runtime objects, so it defines every seam it reaches; export it with the signature runtime/ABI.md gives, or build with `-c` or `--freestanding` to leave it to what the object is linked with")
+        if included {
+            try! msg.append("` and no `@export` defines it: the runtime included with `--include-module` lacks it, and owes every seam the program reaches; export it there with the signature runtime/ABI.md gives")
+        } else {
+            try! msg.append("` and no `@export` defines it: a runtime provider (`--runtime`) is linked with none of sawc's runtime objects, so it defines every seam it reaches; export it with the signature runtime/ABI.md gives, or build with `-c` or `--freestanding` to leave it to what the object is linked with")
+        }
         mono.refuse(root, "provider.undefined-seam", msg.build())
     }
 }

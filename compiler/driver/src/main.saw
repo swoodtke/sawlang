@@ -187,7 +187,7 @@ func driver_usage() -> Int {
     print("                  [-W NAME | -Wno-NAME]... [--lint-module NAME]... [--time-stages] [--codegen-units=1|module]")
     print("                  [--lto=thin|full|none]")
     print("                  [--no-object-cache] [--no-front-cache] [--max-task-frame=SIZE] [--module-path NAME=DIR]...")
-    print("                  [--diagnostics=records|text|auto]")
+    print("                  [--diagnostics=records|text|auto] [--include-module NAME]...")
     print("                  [--optimize-functions LEVEL=FILE]...")
     print("                  [--link-object FILE]... [--link-archive FILE]... [--link-library NAME]...")
     print("                  [--link-library-path DIR]... [--link-framework NAME]... [--link-flag FLAG]...")
@@ -200,6 +200,13 @@ func driver_usage() -> Int {
     print("                               function's callers too. A closure or an instance takes its function's level.")
     print("                               The pipeline runs at -O2 when the -O level or any list is")
     print("                               `size` or `speed`")
+    print("       --include-module NAME   compile the module NAME into the program without an import of it: a `--module-path`")
+    print("                               package (its lib.saw) or `package.module`. The module and what it imports are")
+    print("                               loaded and checked as if the entry imported them, and the program sees none of its")
+    print("                               names. Its `@export`s are kept; with `--runtime` only it and the packages it imports")
+    print("                               define runtime seams. With it, a hosted `-c` object is a whole program: it owes a")
+    print("                               `main` and every seam it reaches; a `--freestanding` object owes neither. It")
+    print("                               repeats, names a module once, and only `build` takes it")
     print("       --emit-docs             type-check FILE and write its API JSON (schema_version 5), for it and every module it")
     print("                               imports, to OUT or standard output instead of compiling; --emit-docs-all keeps the")
     print("                               private members; it takes none of -c, --emit-ll and --runtime")
@@ -324,7 +331,9 @@ func driver_add_function_list(spec: String, lists: &var Vector<LlLevelEntry>, ra
 // `--link-library`, `--link-library-path` and `--link-framework` add C objects,
 // static archives and libraries to the executable's link, in `driver_link_tail`'s
 // order; each takes the next word, repeats, and is checked before anything
-// compiles (`driver_check_link_inputs`). `-W` and `--lint-module` name the lint
+// compiles (`driver_check_link_inputs`). `--include-module NAME` compiles a
+// `--module-path` module into the program without an import of it, and makes
+// a `-c` object a whole program (`driver_included_problem`). `-W` and `--lint-module` name the lint
 // categories the build refuses a program for (`driver_build_lint_gate`); with
 // none, findings are not looked at. Its
 // arguments start at `args[first]`: 2 after `build`, and 1 for the implicit
@@ -336,6 +345,7 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
     var speed = "-O0"
     var names = Vector<String>()
     var dirs = Vector<String>()
+    var included = Vector<String>()
     var path = ""
     var out = ""
     var emit = false
@@ -368,7 +378,7 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
         let level = driver_speed_level(arg)
         let valued = (arg.equals("--std-root") || arg.equals("--module-path") || arg.equals("--target")
                       || arg.equals("--sanitize") || arg.equals("--target-features") || arg.equals("--target-cpu")
-                      || arg.equals("--optimize-functions"))
+                      || arg.equals("--optimize-functions") || arg.equals("--include-module"))
         if level.len() > 0 {
             speed = level
         } else if arg.starts_with("--codegen-units=") {
@@ -459,6 +469,8 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
                 cpu = value
             } else if arg.equals("-o") {
                 out = value
+            } else if arg.equals("--include-module") {
+                try! included.push(value)
             } else if arg.equals("--optimize-functions") {
                 lists_given = true
                 if not driver_add_function_list(value, &var lists, &var lists_raise) {
@@ -481,7 +493,8 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
     speed = driver_pipeline_level(base, lists_given, lists_raise)
     var shown = driver_shown(form)
     if docs {
-        let conflict = if object { "-c" } else if emit { "--emit-ll" } else if provider { "--runtime" } else { "" }
+        let conflict = (if object { "-c" } else if emit { "--emit-ll" } else if provider { "--runtime" }
+                        else if not included.is_empty() { "--include-module" } else { "" })
         if conflict.len() > 0 {
             print("sawc build: --emit-docs writes the API JSON in place of code, so it cannot be combined with {conflict}")
             return DRIVER_EXIT_USAGE
@@ -497,6 +510,11 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
         return driver_usage()
     }
     driver_lint_scope(&var lint, path, &names)
+    let absent = driver_included_problem(&included, &names, &dirs)
+    if absent.len() > 0 {
+        print("sawc build: {absent}")
+        return DRIVER_EXIT_USAGE
+    }
     let codegen =driver_codegen_choice(units, lto, speed, object || freestanding)
     if codegen.0.len() == 0 {
         return DRIVER_EXIT_USAGE
@@ -570,13 +588,17 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
     features = target_effective_features(triple, cpu, features, freestanding)
     var front = driver_front(std_root, target_front_end(triple, features), false, freestanding, provider,
                              front_on == 1, timed)
-    let plan = driver_plan(&front, path, &names, &dirs)
+    let plan = driver_plan(&front, path, &names, &dirs, included.copy())
+    // A program compiled with its provider in it (`--include-module`) is a whole
+    // one, whoever links it: it owes a `main` and every seam it reaches.
+    let partial = object && included.is_empty()
     if emit {
         let emitting = BuildOptions(std_root: std_root, target: triple, speed: speed,
                                     module_triple: target_clang_triple(triple), runtime: false,
                                     freestanding: freestanding, provider: provider, no_hidden_alloc: hidden,
                                     sanitize_address: sanitize, debug_info: debug, features: features, cpu: cpu,
-                                    object: object, max_task_frame: task_frame, base: base, listed: move lists)
+                                    object: partial, included: not included.is_empty(), max_task_frame: task_frame,
+                                    base: base, listed: move lists)
         return driver_emit(path, &var front, &plan, &emitting, &lint, &var shown)
     }
     // Another target links against its own runtime, which a manifest of its
@@ -623,7 +645,8 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
     let options = BuildOptions(std_root: std_root, target: triple, speed: speed, module_triple: clang_triple,
                                runtime: false, freestanding: freestanding, provider: provider,
                                no_hidden_alloc: hidden, sanitize_address: sanitize, debug_info: debug,
-                               features: features, cpu: cpu, object: object, max_task_frame: task_frame,
+                               features: features, cpu: cpu, object: partial, included: not included.is_empty(),
+                               max_task_frame: task_frame,
                                base: base, listed: move lists)
     var refused = Report()
     var ir = StringBuilder()
@@ -722,6 +745,35 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
         return driver_link(&link, &foreign, &inputs)
     }
     driver_link(&link, &objects, &inputs)
+}
+
+// Why a module `--include-module` names cannot be added to the program, or "":
+// each is a `--module-path` package's, named once, by the word an import of it
+// would hold, and its file is there.
+func driver_included_problem(included: &Vector<String>, names: &Vector<String>, dirs: &Vector<String>) -> String {
+    var k = 0
+    while k < included.len() {
+        let name = included[k]
+        var j = 0
+        while j < k {
+            if included[j].equals(name) {
+                return "--include-module names `{name}` twice"
+            }
+            j = j + 1
+        }
+        k = k + 1
+        let dot = name.index_of(46) ?? name.len()
+        let package = name.substring(0, dot)
+        guard let at = names.index_of(&package) else {
+            return "--include-module {name}: no --module-path maps `{package}`"
+        }
+        let rest = if dot == name.len() { "lib" } else { name.substring(dot + 1, name.len()).replace(".", "/") }
+        let file = driver_path(dirs[at], rest, ".saw")
+        if not driver_file_exists(file) {
+            return "--include-module {name}: there is no {file}"
+        }
+    }
+    ""
 }
 
 // `sawc build --emit-ll FILE`: the program's `.ll` on standard output, or
@@ -3587,7 +3639,7 @@ func driver_runtime(args: &Vector<String>) -> Int {
                                module_triple: target_clang_triple(host), runtime: true, freestanding: false,
                                provider: false, no_hidden_alloc: false,
                                sanitize_address: false, debug_info: false, features: "", cpu: "", object: false,
-                               max_task_frame: 0, base: "", listed: Vector<LlLevelEntry>())
+                               included: false, max_task_frame: 0, base: "", listed: Vector<LlLevelEntry>())
     let names = Vector<String>()
     let dirs = Vector<String>()
     let front_on = driver_front_choice("sawc runtime", false)
@@ -4071,6 +4123,14 @@ func driver_coro(args: &Vector<String>) -> Int {
 func main() -> Int {
     let args = try! Env.args()
     let command = args.get(1) ?? ""
+    if not command.equals("build") && not command.starts_with("-") && not command.ends_with(".saw") {
+        for k in 2..args.len() {
+            if args[k].equals("--include-module") {
+                print("sawc {command}: --include-module is a `sawc build` flag: it compiles a module into the program it builds")
+                return DRIVER_EXIT_USAGE
+            }
+        }
+    }
     if command.equals("lex") {
         return driver_lex(&args)
     }

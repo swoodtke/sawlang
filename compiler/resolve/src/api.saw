@@ -7,7 +7,7 @@ import sawresolve.given.{res_given}
 import sawresolve.imports.{res_same_binding}
 import sawresolve.lang.{ResLang}
 import sawresolve.layer.{FrontInputs, FrontLayer, FrontLayerKind, front_inputs, front_layer, front_layers}
-import sawresolve.loader.{res_read_file}
+import sawresolve.loader.{res_import_place, res_read_file}
 import sawresolve.model.{ResDiag, ResModuleKind}
 import sawresolve.prelude.{res_declare_prelude}
 import sawresolve.program.{ResProgram, res_program}
@@ -71,6 +71,7 @@ public func res_run_layer(p: &var ResProgram, layer: &var FrontLayer, inputs: &F
             }
             let _ = p.load_entry(inputs.path)
             p.load_files(&inputs)
+            p.load_included(&inputs)
         },
         case Package -> {
             var k = 0
@@ -99,6 +100,42 @@ extension ResProgram {
             let _ = self.module_for_file(file, real, inputs.modules[k], ResModuleKind.Package, inputs.package)
             k = k + 1
         }
+    }
+
+    // Each module `inputs` includes, found under its mapping as an import of it
+    // is; one an earlier layer loaded is that module.
+    func load_included(&var self, inputs: &FrontInputs) {
+        let maps = self.mappings()
+        var k = 0
+        while k < inputs.included.len() {
+            let name = inputs.included[k]
+            let place = res_import_place(&name, &inputs.path, "", &"", "", &maps)
+            if place.mapped {
+                let real = self.real_path(&place.file)
+                let _ = self.module_for_file(place.file, real, name, ResModuleKind.Package, place.package)
+            }
+            k = k + 1
+        }
+    }
+
+    // The modules `inputs` includes, once loaded.
+    public func included_modules(&var self, inputs: &FrontInputs) -> Vector<Int> {
+        let maps = self.mappings()
+        var out = Vector<Int>()
+        var k = 0
+        while k < inputs.included.len() {
+            let name = inputs.included[k]
+            let place = res_import_place(&name, &inputs.path, "", &"", "", &maps)
+            if place.mapped {
+                let real = self.real_path(&place.file)
+                let m = self.module_of_file(&real)
+                if m >= 0 {
+                    try! out.push(m)
+                }
+            }
+            k = k + 1
+        }
+        move out
     }
 
     // Stamps resolve's watermarks on `layer`, whose step begins.

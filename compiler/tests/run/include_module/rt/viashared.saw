@@ -1,0 +1,4 @@
+import shared
+
+@export("rt_exported_shared")
+public func rt_shared() -> Int { shared.shared_value() }

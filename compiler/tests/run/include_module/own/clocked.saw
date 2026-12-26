@@ -1,0 +1,4 @@
+@export("__saw_rt_thread_yield")
+func own_yield() {}
+
+public func k() -> Int { 1 }

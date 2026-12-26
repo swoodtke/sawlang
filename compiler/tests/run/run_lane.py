@@ -3305,6 +3305,10 @@ def front_cache_commands():
         commands.append(["build", "--emit-ll", "--freestanding", "--target", "riscv32-unknown-none-elf",
                          "--std-root", "std", program])
     commands.append(["build", "--emit-ll", "--runtime", "--std-root", "std", free])
+    # Each set of modules the entry names no import of, in each order.
+    differential = os.path.join(OUT, "front-differential")
+    for included in INCLUDED_ORDERS:
+        commands.append(["build", "--emit-ll", "--std-root", "std"] + included_arguments(differential, included))
     commands.append(["runtime", "--target", PINNED_TARGET, "--std-root", "std", "--emit-ll",
                      rel(os.path.join(build.RT_ROOT, "host_macos", "dirent.saw"))])
     return commands
@@ -3357,6 +3361,7 @@ def check_front_cache_differential(failures, counts):
     for name, text in (("refused.saw", FRONT_CACHE_REFUSED), ("free.saw", FRONT_CACHE_FREESTANDING)):
         with open(os.path.join(work, name), "w") as fh:
             fh.write(text)
+    write_included_fixture(work)
     filled = os.path.join(work, "std-cuts")
     commands = front_cache_commands()
 
@@ -3400,6 +3405,242 @@ def check_front_cache_differential(failures, counts):
         failures.append("run front cache differential: no command stores a layer")
     counts["run front cache differential commands"] = len(commands)
     counts["run front cache differential parts stored"] = stored
+
+
+INCLUDE_DIR = os.path.join(HERE, "include_module")
+INCLUDE_PACKAGES = ("rt", "rt2", "dep", "dep2", "shared", "onlyprog", "plain", "pka", "pkb", "bad", "dirty", "own", "two",
+                    "three")
+
+
+def check_include_module(failures, counts):
+    """`sawc build --include-module NAME` (LANGUAGE_SPEC.md, Profiles) over
+    `include_module/`: each row is a command line, its exit status, the
+    substrings its output holds and those it lacks. A row that exports a symbol
+    names it in `defines`, held to the `.ll` as `define ... @"SYMBOL"`, once."""
+    maps = []
+    for name in INCLUDE_PACKAGES:
+        maps += ["--module-path", "%s=%s" % (name, os.path.join(INCLUDE_DIR, name))]
+
+    def app(name):
+        # A name with a slash is a file of a package's own directory.
+        return os.path.join(INCLUDE_DIR, *(name.split("/") if "/" in name else ["app", name])) + ".saw"
+
+    written = os.path.join(OUT, "include-module-written")
+
+    runtime = ["--emit-ll", "-c", "--runtime"]
+    rows = [
+        # (name, flags, the entry, exit, holds, lacks, defines)
+        ("a package", runtime + ["--include-module", "rt"], "main", 0, [], [],
+         ["rt_exported_one", "__saw_rt_clock_monotonic_nanos"]),
+        ("a package.module and a package", runtime + ["--include-module", "rt", "--include-module", "rt.extra"],
+         "main", 0, [], [], ["rt_exported_extra", "rt_exported_one", "__saw_rt_sleep_ns"]),
+        ("two modules, the other order", runtime + ["--include-module", "rt.extra", "--include-module", "rt"],
+         "main", 0, [], [], ["rt_exported_extra", "rt_exported_one"]),
+        ("no package maps the name", runtime + ["--include-module", "nope"], "main", 2,
+         ["no --module-path maps `nope`"], [], []),
+        ("no file", runtime + ["--include-module", "rt.nofile"], "main", 2,
+         ["there is no", "nofile.saw"], [], []),
+        ("a name twice", runtime + ["--include-module", "rt", "--include-module", "rt"], "main", 2,
+         ["names `rt` twice"], [], []),
+        ("the program names it with no import", runtime + ["--include-module", "rt"], "names", 1,
+         ["cannot find `rt`"], [], []),
+        ("a seam in the program", runtime + ["--include-module", "rt"], "prog_seam", 1,
+         ["export.seam-outside-provider", "prog_seam.saw:1:"], [], []),
+        ("a seam in a package only the program imports", runtime + ["--include-module", "rt"], "usesonly", 1,
+         ["export.seam-outside-provider", "onlyprog", "lib.saw:3:"], [], []),
+        ("a seam in a package both bring in", runtime + ["--include-module", "rt.viashared", "--include-module", "rt"],
+         "useshared", 0, [], [], ["__saw_rt_sleep_ns", "rt_exported_shared"]),
+        ("a seam with no --runtime", ["--emit-ll", "-c", "--include-module", "rt"], "main", 1,
+         ["export.reserved"], [], []),
+        ("the same seam in the program, no flag", runtime, "prog_seam", 0, [], ["export.seam-outside-provider"], []),
+        ("no main", runtime + ["--include-module", "rt"], "nomain", 1, ["entry.missing"], [], []),
+        ("no main, no flag", runtime, "nomain", 0, [], [], []),
+        ("a seam the program reaches is undefined", runtime + ["--include-module", "rt2"], "main", 1,
+         ["provider.undefined-seam", "__saw_rt_main_start"], [], []),
+        ("the same without the flag", runtime, "main", 0, [], ["provider.undefined-seam"], []),
+        ("a main in the included module", runtime + ["--include-module", "rt", "--include-module", "rt.withmain"],
+         "main", 0, [], [], ["rt_exported_dup"]),
+        ("two modules export one symbol", runtime + ["--include-module", "rt", "--include-module", "rt.withmain",
+                                                      "--include-module", "rt.dup2"], "main", 1,
+         ["export.duplicate", "rt_exported_dup"], [], []),
+        ("included and imported", runtime + ["--include-module", "rt.extra", "--include-module", "rt"], "importsrt",
+         0, [], [], ["rt_exported_extra"]),
+        ("an error inside the module", ["--emit-ll", "-c", "--include-module", "bad"], "main", 1,
+         [os.path.join("bad", "lib.saw") + ":3:"], [], []),
+        ("packages in a cycle through the module", ["--emit-ll", "-c", "--include-module", "pka"], "main", 0, [], [],
+         ["pka_exported"]),
+        ("no --runtime", ["--emit-ll", "-c", "--include-module", "plain"], "main", 0, [], [], ["plain_exported"]),
+        ("another target", ["--emit-ll", "--target", "x86_64-unknown-linux-gnu", "--include-module", "plain"], "main",
+         0, [], [], ["plain_exported"]),
+        # The path that writes an object, where a refusal leaves nothing.
+        ("no main, with -c and -o", ["-c", "--runtime", "--include-module", "rt", "-o", written], "nomain", 1,
+         ["entry.missing"], [], []),
+        ("a reached seam missing, with -c and -o", ["-c", "--runtime", "--include-module", "rt2", "-o", written],
+         "main", 1, ["provider.undefined-seam", "lacks it"], ["build with `-c`"], []),
+        ("a reached seam missing, no flag, the text as it was", ["--emit-ll", "--runtime"], "main", 1,
+         ["provider.undefined-seam", "or build with `-c` or `--freestanding`"], [], []),
+        # The program's own package, the provider's other packages, and what lies below them.
+        ("a module of the program's package beside one the provider imports",
+         runtime + ["--include-module", "rt", "--include-module", "rt.viaown"], "own/useclocked", 1,
+         ["export.seam-outside-provider", "clocked.saw:1:"], [], []),
+        ("another module of a package the provider imports",
+         runtime + ["--include-module", "rt", "--include-module", "rt.viadep2"], "depother", 0, [], [],
+         ["__saw_rt_thread_yield"]),
+        ("a seam two packages below the provider",
+         runtime + ["--include-module", "rt", "--include-module", "rt.far"], "main", 0, [], [],
+         ["__saw_rt_thread_yield"]),
+        # A freestanding object is rooted at its exports.
+        ("a freestanding object owes no main", ["--emit-ll", "--freestanding", "--runtime", "--target",
+                                                "riscv32-unknown-none-elf", "--include-module", "rt"], "nomain", 0,
+         [], ["entry.missing"], []),
+        ("an included module nobody asked a lint of", ["--emit-ll", "-W", "all", "--include-module", "dirty"], "main",
+         0, [], ["unused-private"], ["dirty_exported"]),
+        ("and one that was asked", ["--emit-ll", "-W", "all", "--lint-module", "dirty", "--include-module", "dirty"],
+         "main", 1, ["unused-private"], [], []),
+        ("emit-docs", ["--emit-docs", "--include-module", "plain"], "main", 2, ["--include-module"], [], []),
+    ]
+    checked = 0
+    for stale in glob.glob(written + "*"):
+        os.remove(stale)
+    for name, flags, entry, status, holds, lacks, defines in rows:
+        r = subprocess.run([build.SAWC, "build", "--std-root", "std", "--no-front-cache"] + maps + flags + [app(entry)],
+                           cwd=REPO, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+        checked += 1
+        text = r.stdout + r.stderr
+        if r.returncode != status:
+            failures.append("run include-module: %s exits %d, not %d: %s" % (name, r.returncode, status, text[:300]))
+            continue
+        if "-o" in flags and status != 0 and glob.glob(written + "*"):
+            failures.append("run include-module: %s leaves %s" % (name, glob.glob(written + "*")))
+        for want in holds:
+            if want not in text:
+                failures.append("run include-module: %s prints no %r: %s" % (name, want, text[:300]))
+        for unwanted in lacks:
+            if unwanted in text:
+                failures.append("run include-module: %s prints %r" % (name, unwanted))
+        for symbol in defines:
+            seen = len(re.findall(r'^define [^\n]*@"%s"' % re.escape(symbol), r.stdout, re.M))
+            if seen != 1:
+                failures.append("run include-module: %s defines %s %d times, not once" % (name, symbol, seen))
+    # The flag beside another command.
+    for command in ("lint", "typecheck", "mir", "fix"):
+        r = subprocess.run([build.SAWC, command, "--include-module", "rt", app("main")], cwd=REPO, capture_output=True,
+                           text=True, timeout=BUILD_TIMEOUT)
+        checked += 1
+        if r.returncode != 2 or "is a `sawc build` flag" not in r.stdout:
+            failures.append("run include-module: `sawc %s --include-module` exits %d with %r"
+                            % (command, r.returncode, r.stdout[:200]))
+    # A refusal writes nothing.
+    gone = os.path.join(OUT, "include-module-refused")
+    shutil.rmtree(gone, ignore_errors=True)
+    r = subprocess.run([build.SAWC, "build", "-c", "--runtime", "--std-root", "std"] + maps
+                       + ["--include-module", "nope", app("main"), "-o", gone], cwd=REPO, capture_output=True,
+                       text=True, timeout=BUILD_TIMEOUT)
+    checked += 1
+    if r.returncode != 2 or glob.glob(gone + "*"):
+        failures.append("run include-module: a refused name exits %d and leaves %s" % (r.returncode, glob.glob(gone + "*")))
+    # A built program, run: the module's export is in the executable and the program runs.
+    exe = os.path.join(OUT, "include-module-exe")
+    r = subprocess.run([build.SAWC, "build", "-g0", "--std-root", "std", "--module-path",
+                        "plain=" + os.path.join(INCLUDE_DIR, "plain"), "--include-module", "plain", app("main"),
+                        "-o", exe], cwd=REPO, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+    checked += 1
+    if r.returncode != 0:
+        failures.append("run include-module: a hosted build exits %d: %s" % (r.returncode, (r.stdout + r.stderr)[:300]))
+    else:
+        code, _, _ = execute(exe)
+        if code != 7:
+            failures.append("run include-module: the hosted program exits %s, not 7" % code)
+    counts["run include-module cases checked"] = checked
+
+
+# The fixture of `--include-module`: `shapes` imports `geometry`, each exports
+# a symbol, and the entry imports neither.
+INCLUDED_FILES = {
+    "geometry/lib.saw": '@export("included_geometry")\nfunc included_geometry() -> Int { 1 }\n',
+    "shapes/lib.saw": 'import geometry\n\n@export("included_shapes")\nfunc included_shapes() -> Int { 2 }\n',
+    "bare.saw": "func main() {}\n",
+}
+INCLUDED_SYMBOLS = {"geometry": {"included_geometry"}, "shapes": {"included_geometry", "included_shapes"}}
+# The sets of included packages one cache sees one after another.
+INCLUDED_ORDERS = ([], ["geometry"], ["shapes"], ["shapes", "geometry"], ["geometry", "shapes"], ["shapes"], [],
+                   ["geometry"])
+
+
+def write_included_fixture(directory):
+    for name, text in INCLUDED_FILES.items():
+        path = os.path.join(directory, "included", name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as fh:
+            fh.write(text)
+
+
+def included_arguments(directory, included):
+    """The mappings of the fixture under `directory`, `--include-module` for
+    each of `included`, and the entry."""
+    root = os.path.join(directory, "included")
+    out = []
+    for name in ("geometry", "shapes"):
+        out += ["--module-path", "%s=%s" % (name, os.path.join(root, name))]
+    for name in included:
+        out += ["--include-module", name]
+    return out + [os.path.join(root, "bare.saw")]
+
+
+def check_front_included(failures, counts):
+    """An included package is a layer like another, and its cache key covers
+    the flag: one cache sees the same program built with no module, with one,
+    with another, and with both in either order, twice over, and each build is
+    the bytes of the same build with no front cache, holds exactly the exports
+    of the modules it includes and the packages they import, and links the
+    same object under several codegen units."""
+    work = os.path.join(OUT, "front-included")
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work)
+    write_included_fixture(work)
+    cache = os.path.join(work, "cache")
+    plain = os.path.join(work, "plain")
+    checked = 0
+
+    def sawc(args, directory, extra=None):
+        return subprocess.run([build.SAWC] + args, cwd=REPO, capture_output=True, timeout=BUILD_TIMEOUT,
+                              env=front_cache_environment(directory, extra))
+
+    for units in ("1", "module"):
+        for pass_name in ("cold", "warm"):
+            for included in INCLUDED_ORDERS:
+                arguments = included_arguments(work, included)
+                shown = "%s, %s, --codegen-units=%s" % (" ".join(included) or "none", pass_name, units)
+                ll = sawc(["build", "--emit-ll", "--std-root", "std"] + arguments, cache)
+                ref = sawc(["build", "--emit-ll", "--std-root", "std"] + arguments, plain, {"SAWC_FRONT_CACHE": "off"})
+                checked += 1
+                if (ll.returncode, ll.stdout) != (ref.returncode, ref.stdout) or ll.returncode != 0:
+                    failures.append("run front included: --include-module %s prints otherwise with the front cache "
+                                    "than without it (exit %d)" % (shown, ll.returncode))
+                    continue
+                want = set()
+                for name in included:
+                    want |= INCLUDED_SYMBOLS[name]
+                got = {s for s in INCLUDED_SYMBOLS["shapes"] if ('@"%s"' % s).encode() in ll.stdout}
+                if got != want:
+                    failures.append("run front included: --include-module %s defines %s, not %s"
+                                    % (shown, sorted(got), sorted(want)))
+                objects = []
+                for directory, extra, name in ((cache, None, "cached"), (plain, {"SAWC_FRONT_CACHE": "off"}, "plain")):
+                    out = os.path.join(work, "o-" + name)
+                    r = sawc(["build", "-c", "-g0", "--std-root", "std", "--codegen-units=" + units, "--no-object-cache"]
+                             + arguments + ["-o", out], directory, extra)
+                    checked += 1
+                    if r.returncode != 0:
+                        failures.append("run front included: --include-module %s, -c, %s exits %d: %s"
+                                        % (shown, name, r.returncode, (r.stdout + r.stderr)[:300]))
+                        break
+                    with open(out + ".o", "rb") as fh:
+                        objects.append(fh.read())
+                if len(objects) == 2 and objects[0] != objects[1]:
+                    failures.append("run front included: --include-module %s makes another object with the front "
+                                    "cache than without it" % shown)
+    counts["run front included builds checked"] = checked
 
 
 # The layered front-end fixture: two packages, `shapes` importing `geometry`,
@@ -8372,6 +8613,8 @@ def run(names=None, write=False):
         run_check(check_front_cache, failures, counts)
         check_front_cache_manifest(failures, counts)
         check_front_cache_differential(failures, counts)
+        check_front_included(failures, counts)
+        check_include_module(failures, counts)
         run_check(check_front_layers, failures, counts)
         check_front_layer_edits(failures, counts)
         check_front_scan_text(failures, counts)

@@ -1,0 +1,1 @@
+func main() -> Int { rt.rt_extra() }

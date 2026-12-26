@@ -1,0 +1,3 @@
+import shared
+
+func main() -> Int { shared.shared_value() }

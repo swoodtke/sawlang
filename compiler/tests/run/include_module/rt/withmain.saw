@@ -1,0 +1,4 @@
+public func main() -> Int { 99 }
+
+@export("rt_exported_dup")
+public func dup_one() -> Int { 1 }

@@ -1,0 +1,4 @@
+@export("__saw_rt_thread_yield")
+func dep2_yield() {}
+
+public func o() -> Int { 1 }

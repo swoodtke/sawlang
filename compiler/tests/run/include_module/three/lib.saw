@@ -1,0 +1,4 @@
+@export("__saw_rt_thread_yield")
+func three_yield() {}
+
+public func u() -> Int { 1 }

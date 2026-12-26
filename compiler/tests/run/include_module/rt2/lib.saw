@@ -1,0 +1,7 @@
+// A runtime that leaves seams the program reaches undefined.
+
+@export("__saw_rt_write_line")
+func k_write_line(parts: UnsafePointer<Int8>, count: Int) unsafe -> Int { 0 }
+
+@export("__saw_rt_write")
+func k_write(ptr: UnsafePointer<Int8>, len: Int) unsafe -> Int { 0 }

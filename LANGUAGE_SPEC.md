@@ -19428,6 +19428,39 @@ std's file, directory, environment and socket types call `access`, `close`,
 reaches. A `blocking` extern and `std.net` do not compile for a 32-bit word today
 (`backend.not-yet`).
 
+**A module may be compiled in without an `import`.** `sawc build --include-module
+NAME` loads and checks the module NAME names, and everything it imports, as if the
+entry imported it, and the program sees none of its names. NAME is what an
+`import` would say: a `--module-path` package (its `lib.saw`) or
+`package.module`. The flag repeats, and `build` alone takes it. A runtime that is
+a package of its own reaches a hosted program this way, with no `import` of it in
+the program:
+
+```bash
+sawc build -c --runtime --target aarch64-unknown-none-elf \
+    --module-path stdport=rt/stdport --include-module stdport app/main.saw
+```
+
+- The driver refuses, with exit status 2 and before anything is compiled, a name
+  whose package no `--module-path` maps, a name whose file is not there, a name
+  given twice, and the flag beside any command but `build`.
+- With `--runtime`, only the included modules and the packages they import may
+  define runtime seams (`@export("__saw_rt_...")`). A seam in the program's own
+  code, or in a package only the program imports, is `export.seam-outside-provider`
+  at its line. A package both bring in is the provider's. Without `--runtime` an
+  included module may define no seam.
+- A hosted object is a whole program, whoever links it: even with `-c` it owes a
+  `main` (`entry.missing`) and every seam it reaches (`provider.undefined-seam`),
+  where a `-c` object without the flag leaves both to its link. A freestanding
+  object (`--freestanding`) is rooted at its exports and owes neither, with the
+  flag as without.
+- The module's other `@export`s are kept, a `main` in it is an ordinary function,
+  and two modules exporting one symbol are `export.duplicate`. A package that is
+  included and imported is in the object once, and its names are visible through
+  the import alone.
+- `sawc lint` and `sawc build -W` report nothing of an included package that
+  nobody else named, and an error inside it names its own file and line.
+
 **Tasks run freestanding on the cooperative engine.** A cooperative
 `TaskGroup` is available under the profile: `group.spawn`, `join`,
 `yield_now` and `sleep` inside a task, channels, and `dump_tasks`, with the
@@ -21705,6 +21738,9 @@ sawc --build-id [--std-root DIR]
   (`import NAME` -> `DIR/lib.saw`, `import NAME.sub` -> `DIR/sub.saw`).
   Repeatable; this is how the package manager wires dependencies, and how a
   package names itself (DIR is the package's `src/`; see Package Structure).
+- `--include-module NAME` compiles a `--module-path` module into the program
+  without an `import` of it, and makes a `-c` object a whole program
+  (see Profiles). Repeatable, once for each name; `build` only.
 - `--sanitize address` builds under AddressSanitizer.
 - `--link-object FILE`, `--link-archive FILE`, `--link-library NAME`,
   `--link-library-path DIR` and `--link-framework NAME` add native inputs to the

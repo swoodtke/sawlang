@@ -1,0 +1,2 @@
+@export("rt_exported_dup")
+public func dup_two() -> Int { 2 }

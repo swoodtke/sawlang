@@ -424,12 +424,18 @@ so that a string's or a refusal case's text is never one, through the import
 place funnel the resolver itself uses (`res_import_place`), and orders a package's
 modules by name; a plan it cannot make (mappings that overlap, a package
 reaching the entry's layer, a package cycle, an import it cannot place) falls
-back to std and one program layer. `driver_front_chain` brings each layer
+back to std and one program layer. `sawc build --include-module NAME` adds the
+module to the scan as an import of the entry's, so its package is a layer like
+another (`res_view_plan`'s `included`), and the program layer loads it beside the
+entry (`load_included`); the entry's layer key covers the flag, and
+`tc_check_seam_providers` judges, in that layer, which modules may define seams.
+`driver_front_chain` brings each layer
 through drops: it loads the longest prefix the cache holds, layer by layer, and
 computes the rest. Each layer's entry is its part, under a chain key
 (`driver_layer_key`, whose comment holds its table): the key of the state before
 it, the part and image formats, the layer's name and kind,
-`--no-hidden-alloc`, each mapping it adds and each of its modules' name, file
+`--no-hidden-alloc`, each mapping it adds, each `--include-module` of the entry's
+layer, and each of its modules' name, file
 as spelled, real path, package and bytes. So an edit recomputes its own layer
 and every later one, and a build of another program that shares a prefix of
 packages loads it. A part is a `sawc-front-part 2 LENGTH DIGEST` line and the

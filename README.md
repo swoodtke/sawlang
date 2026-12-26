@@ -863,8 +863,8 @@ and flag, including one subcommand per compiler stage (`lex`, `parse`,
 ```bash
 sawc build [-O0 | -O1 | -O2 | -Os | -Oz] [-g | -g0] [-c] [--target TRIPLE]
            [--target-features FEATURES] [--target-cpu NAME] [--freestanding] [--runtime]
-           [--max-task-frame=SIZE] [--module-path NAME=DIR]... [-W NAME | -Wno-NAME]...
-           [--diagnostics=records|text|auto]
+           [--max-task-frame=SIZE] [--module-path NAME=DIR]... [--include-module NAME]...
+           [-W NAME | -Wno-NAME]... [--diagnostics=records|text|auto]
            [--link-object FILE]... [--link-archive FILE]... [--link-library NAME]...
            [--link-library-path DIR]... [--link-framework NAME]... [--link-flag FLAG]... (FILE [-o OUT] | --emit-ll FILE)
 sawc lint [-W NAME | -Wno-NAME]... [--lint-module NAME]... [BUILD-FLAG]... FILE...
@@ -880,7 +880,9 @@ The `-O` level goes to clang and is `-O0` when none is given. `-c` writes an
 object and links nothing. `--freestanding` writes an ELF object under the
 freestanding profile, rooted at its `@export`s. `--runtime` builds a program
 that is its own runtime, defining every `__saw_rt_*` seam it reaches (checked
-against `runtime/ABI.md`). `--max-task-frame=SIZE` sets the most bytes a spawned task's frame may take, in
+against `runtime/ABI.md`). `--include-module NAME` compiles a `--module-path`
+module into the program without an `import` of it, so a runtime package can be
+part of an object whose program never names it. `--max-task-frame=SIZE` sets the most bytes a spawned task's frame may take, in
 bytes or with a `KiB`, `MiB` or `GiB` suffix; a task over it is a compile error
 naming its largest slots. The default is 1MiB hosted and 4KiB freestanding.
 The five `--link-*` flags add C objects, static archives, named libraries,

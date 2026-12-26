@@ -1,0 +1,3 @@
+import own.clocked
+
+func main() -> Int { clocked.k() }

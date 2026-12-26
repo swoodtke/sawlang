@@ -1,0 +1,4 @@
+public func dep_value() -> Int { 5 }
+
+@export("__saw_rt_clock_monotonic_nanos")
+func k_clock() -> Int64 { 0i64 }

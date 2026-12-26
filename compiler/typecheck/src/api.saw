@@ -28,7 +28,7 @@ import sawtypecheck.dump.{tc_dump_module}
 import sawtypecheck.effects.{tc_check_background_owner, tc_check_effects, tc_check_hosted_imports}
 import sawtypecheck.erasure.{tc_check_object_safety}
 import sawtypecheck.exhaust.{tc_check_exhaustive}
-import sawtypecheck.exports.{tc_check_exports, tc_check_inline}
+import sawtypecheck.exports.{tc_check_exports, tc_check_inline, tc_check_seam_providers}
 import sawtypecheck.families.{tc_check_subscript_families}
 import sawtypecheck.lang.{tc_check_lang_shapes}
 import sawtypecheck.lint.{LintConfig}
@@ -181,6 +181,7 @@ public func tc_run_layer(p: &var TcProgram, layer: &var FrontLayer, inputs: &Fro
     tc_check_func_pointer_types(&var p, &layer)
     tc_check_target_atomics(&var p, &layer)
     tc_check_exports(&var p, &layer)
+    tc_check_seam_providers(&var p, &layer, &inputs)
     tc_check_inline(&var p, &layer)
     tc_lint_attributes(&var p, &layer)
     tc_check_background_owner(&var p, &layer)

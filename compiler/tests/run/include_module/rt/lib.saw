@@ -1,0 +1,18 @@
+import dep
+
+@export("rt_exported_one")
+func rt_one() -> Int { dep.dep_value() }
+
+@export("__saw_rt_write_line")
+func k_write_line(parts: UnsafePointer<Int8>, count: Int) unsafe -> Int { 0 }
+
+@export("__saw_rt_write")
+func k_write(ptr: UnsafePointer<Int8>, len: Int) unsafe -> Int { 0 }
+
+@export("__saw_rt_panic")
+func k_panic(ptr: UnsafePointer<Int8>, len: Int) unsafe -> Never {
+    k_panic(ptr, len)
+}
+
+@export("__saw_rt_main_start")
+func k_main_start() {}

@@ -1,0 +1,4 @@
+public func plain_value() -> Int { 11 }
+
+@export("plain_exported")
+func plain_one() -> Int { plain_value() }

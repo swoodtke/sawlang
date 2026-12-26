@@ -1,0 +1,3 @@
+import dep2
+
+public func v() -> Int { dep2.d() }

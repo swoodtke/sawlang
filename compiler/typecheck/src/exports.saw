@@ -4,7 +4,10 @@
 // runtime/ABI.md, `runtimeabi.saw` (design 149).
 
 import sawparse.grammar.{Alt}
-import sawresolve.layer.{FrontLayer}
+// For the extensions giving `included_modules` and `module_of_file`.
+import sawresolve.api.{res_run_layer}
+import sawresolve.layer.{FrontInputs, FrontLayer, FrontLayerKind}
+import sawresolve.loader.{res_read_file}
 import sawresolve.model.{ResDeclKind, ResModuleKind}
 import sawtypecheck.conform.{TcSubst}
 import sawtypecheck.program.{TcProgram, TcSeams}
@@ -21,6 +24,7 @@ public func tc_export_rules() -> Vector<String> {
     try! out.push("export.duplicate")
     try! out.push("export.generic")
     try! out.push("export.reserved")
+    try! out.push("export.seam-outside-provider")
     try! out.push("export.seam-signature")
     try! out.push("export.std-seam")
     try! out.push("export.signature-disagree")
@@ -112,6 +116,86 @@ public func tc_check_exports(p: &var TcProgram, layer: &FrontLayer) {
         if p.res.decls[d].test_only {
             p.export_symbols[d] = ""
             p.export_nodes[d] = -1
+        }
+        d = d + 1
+    }
+}
+
+// THE SEAM PROVIDERS' RULE: with `--runtime` and modules `--include-module`
+// adds, only those modules and the packages they bring in define runtime
+// seams, so a program's own code cannot swap a seam of the runtime it is built
+// with. A module counts when an included module reaches it through imports; a
+// package other than the entry's counts whole once any of its modules does,
+// and the entry's package counts by module, since it is the program's. It runs
+// in the program's layer, after every layer's exports are recorded, and judges
+// each seam export that passed `tc_check_exports`.
+// ENTRY POINTS:
+//     tc_run_layer
+public func tc_check_seam_providers(p: &var TcProgram, layer: &FrontLayer, inputs: &FrontInputs) {
+    if layer.kind != FrontLayerKind.Program || inputs.included.is_empty() || p.profile.seams() != TcSeams.Exported {
+        return
+    }
+    let count = p.res.module_count()
+    var reached = Vector<Bool>()
+    var k = 0
+    while k < count {
+        try! reached.push(false)
+        k = k + 1
+    }
+    let included = p.res.included_modules(&inputs)
+    k = 0
+    while k < included.len() {
+        reached[included[k]] = true
+        k = k + 1
+    }
+    var grew = true
+    while grew {
+        grew = false
+        var i = 0
+        while i < p.res.imports.len() {
+            let imp = p.res.imports[i]
+            i = i + 1
+            if imp.target >= 0 && reached[imp.module] && not reached[imp.target] {
+                reached[imp.target] = true
+                grew = true
+            }
+        }
+    }
+    let entry_real = p.res.real_path(&inputs.path)
+    let entry = p.res.module_of_file(&entry_real)
+    let entry_package = if entry >= 0 { p.res.module(entry).package } else { -1 }
+    var whole = Vector<Bool>()
+    k = 0
+    while k < count {
+        try! whole.push(false)
+        k = k + 1
+    }
+    var m = 0
+    while m < count {
+        let package = p.res.module(m).package
+        if reached[m] && package != entry_package {
+            var j = 0
+            while j < count {
+                if p.res.module(j).package == package {
+                    whole[j] = true
+                }
+                j = j + 1
+            }
+        }
+        m = m + 1
+    }
+    var d = 0
+    while d < p.res.decls.len() {
+        let symbol = p.export_symbols.get(d) ?? ""
+        if symbol.starts_with("__saw_rt_") && p.program_declaration(d) {
+            let at = p.res.decls[d].module
+            if not reached[at] && not whole[at] && p.seam_export_conforms(d, symbol) {
+                var msg = StringBuilder()
+                try! msg.append("`@export` seam `")
+                try! msg.append(symbol)
+                try! msg.append("` is defined outside the runtime: with `--include-module`, only the included modules and the packages they import define seams, and the program's own code and the packages only it imports do not")
+                p.refuse_in(at, p.export_nodes[d], "export.seam-outside-provider", msg.build())
+            }
         }
         d = d + 1
     }

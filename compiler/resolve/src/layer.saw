@@ -140,7 +140,8 @@ public func front_layers() -> Vector<FrontLayer> {
 // `files`, each the module named alike in `modules`, of package `package`;
 // the program's adds its mappings and loads the entry, then `files`, modules of
 // the entry's own package that nothing the entry reaches need import, which only
-// a view of a whole package lists (`res_view_plan`). `given` is any layer's.
+// a view of a whole package lists (`res_view_plan`), and `included`, the mapped
+// modules the command line adds to the program. `given` is any layer's.
 public struct FrontInputs {
     path: String
     names: Vector<String>
@@ -149,6 +150,7 @@ public struct FrontInputs {
     package: String
     files: Vector<String>
     modules: Vector<String>
+    included: Vector<String>
     given: ResGiven
 }
 
@@ -157,7 +159,7 @@ extension FrontInputs: NoCopy {}
 public func front_inputs(path: String, names: &Vector<String>, dirs: &Vector<String>,
                          builtins: Vector<String>) -> FrontInputs {
     FrontInputs(path: path, names: names.copy(), dirs: dirs.copy(), builtins: move builtins, package: "",
-                files: Vector<String>(), modules: Vector<String>(), given: res_given())
+                files: Vector<String>(), modules: Vector<String>(), included: Vector<String>(), given: res_given())
 }
 
 // A package layer's inputs: mapping `name` to `dir`, then its modules.
@@ -168,7 +170,7 @@ public func front_package_inputs(name: String, dir: String, files: &Vector<Strin
     var dirs = Vector<String>()
     try! dirs.push(dir)
     FrontInputs(path: "", names: move names, dirs: move dirs, builtins: Vector<String>(), package: name,
-                files: files.copy(), modules: modules.copy(), given: given.copy())
+                files: files.copy(), modules: modules.copy(), included: Vector<String>(), given: given.copy())
 }
 
 // One layer after std's to run: its kind, its name for `--time-stages` and
@@ -185,15 +187,17 @@ extension FrontStep: NoCopy {}
 // the last step of every plan, and the only one after std's when the import
 // scan falls back.
 public func front_program_step(path: String, names: &Vector<String>, dirs: &Vector<String>) -> FrontStep {
-    front_view_step(path, &names, &dirs, &Vector<String>(), &Vector<String>(), "", &res_given())
+    front_view_step(path, &names, &dirs, &Vector<String>(), &Vector<String>(), "", &Vector<String>(), &res_given())
 }
 
 // `front_program_step` with `files`, each the module named alike in `modules`,
 // of the entry's package `package`, and the texts `given` in place of files.
 public func front_view_step(path: String, names: &Vector<String>, dirs: &Vector<String>, files: &Vector<String>,
-                            modules: &Vector<String>, package: String, given: &ResGiven) -> FrontStep {
+                            modules: &Vector<String>, package: String, included: &Vector<String>,
+                            given: &ResGiven) -> FrontStep {
     let inputs = FrontInputs(path: path, names: names.copy(), dirs: dirs.copy(), builtins: Vector<String>(),
-                             package: package, files: files.copy(), modules: modules.copy(), given: given.copy())
+                             package: package, files: files.copy(), modules: modules.copy(),
+                             included: included.copy(), given: given.copy())
     FrontStep(kind: FrontLayerKind.Program, name: "program", inputs: move inputs)
 }
 

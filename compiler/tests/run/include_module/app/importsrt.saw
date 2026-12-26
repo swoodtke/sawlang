@@ -1,0 +1,3 @@
+import rt.extra
+
+func main() -> Int { extra.rt_extra() }
