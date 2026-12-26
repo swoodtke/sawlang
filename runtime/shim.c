@@ -481,8 +481,12 @@ static int saw_launch_actions(const saw_launch *l, posix_spawn_file_actions_t *a
  * child for each entry it passes by, and so that these are reported where the
  * C library cannot report a failed exec: an x86_64 Linux program under
  * Rosetta, whose `vfork` shares no memory. Any other refusal of the check is
- * left to the exec. */
-long __saw_launch(const saw_launch *l, const char *path) {
+ * left to the exec.
+ *
+ * `join` is 0, or the id of a group the child starts in, which is no part of
+ * `saw_launch`: the seed's runtime (compiler/seed) lays that struct out and calls
+ * `__saw_launch`, and both are compiled with this file. */
+static long saw_launch_in(const saw_launch *l, const char *path, long join) {
     int from = l->directory >= 0 ? (int)l->directory : AT_FDCWD;
     struct stat st;
     int refused = 0;
@@ -509,18 +513,33 @@ long __saw_launch(const saw_launch *l, const char *path) {
 #ifdef __APPLE__
     flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
 #endif
+    /* A group of 0 is a new one led by the child. */
+    pid_t group = 0;
     if (l->leads_session) flags |= POSIX_SPAWN_SETSID;
     else if (l->leads_group) flags |= POSIX_SPAWN_SETPGROUP;
+    else if (join > 0) {
+        flags |= POSIX_SPAWN_SETPGROUP;
+        group = (pid_t)join;
+    }
     pid_t pid = -1;
     rc = saw_launch_actions(l, &actions);
     if (rc == 0) rc = posix_spawnattr_setsigdefault(&attributes, &all);
     if (rc == 0) rc = posix_spawnattr_setsigmask(&attributes, &none);
-    if (rc == 0) rc = posix_spawnattr_setpgroup(&attributes, 0);
+    if (rc == 0) rc = posix_spawnattr_setpgroup(&attributes, group);
     if (rc == 0) rc = posix_spawnattr_setflags(&attributes, flags);
     if (rc == 0) rc = posix_spawn(&pid, path, &actions, &attributes, l->argv, l->env);
     posix_spawnattr_destroy(&attributes);
     posix_spawn_file_actions_destroy(&actions);
     return rc == 0 ? (long)pid : -(long)rc;
+}
+
+long __saw_launch(const saw_launch *l, const char *path) {
+    return saw_launch_in(l, path, 0);
+}
+
+/* The same, starting the child in the process group `group`. */
+long __saw_launch_joining(const saw_launch *l, const char *path, long group) {
+    return saw_launch_in(l, path, group);
 }
 
 /* What a failed launch of `path` with error `code` says to the PATH search, by
@@ -612,6 +631,143 @@ long __saw_rt_proc_exit_status(long pid) {
         if (info.si_code == CLD_KILLED || info.si_code == CLD_DUMPED) return 256 + info.si_status;
     }
     return -__saw_classify_code(EAGAIN);
+}
+
+/* What a look at the group `group`, and the child that has its id, finds
+ * (rt/ABI.md): 0 when nobody runs, 1 when somebody runs whom a signal of this
+ * process reaches or who is on its way out, 2 when all who run are another
+ * user's, or the negated tag of a look that could not be made. A member that has
+ * ended and is not reaped yet is listed as a zombie and does not run.
+ *
+ * Each running member is asked with `kill(member, 0)`: 0 reaches it, ESRCH says it
+ * is on its way out (as does 0, for a process whose exit is slow, which both hosts
+ * still reach), and EPERM that it is another user's. `killpg` cannot tell, since
+ * macOS answers it EPERM for a group of nothing but ended members, for one that
+ * is exiting and for another user's alike. The child itself is asked by `waitid`,
+ * as its end is, since it runs wherever it has moved to. */
+#ifdef __APPLE__
+#include <sys/proc.h>
+#include <sys/sysctl.h>
+#else
+#include <dirent.h>
+#endif
+
+/* Notes one running process in a look: whether this process may signal it. */
+static void saw_look_at(pid_t pid, int *reachable, int *others) {
+    errno = 0;
+    if (kill(pid, 0) != 0 && errno == EPERM) {
+        *others = 1;
+    } else {
+        *reachable = 1;
+    }
+}
+
+long __saw_rt_proc_group_running(long group) {
+    if (group < 1 || group > INT_MAX) return -__saw_classify_code(EINVAL);
+    int reachable = 0, others = 0, leader_runs = 0;
+#ifdef __APPLE__
+    int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PGRP, (int)group};
+    struct kinfo_proc *members = NULL;
+    size_t size = 0;
+    for (;;) {
+        size = 0;
+        if (sysctl(mib, 4, NULL, &size, NULL, 0) != 0) {
+            int saved = errno;
+            free(members);
+            return -__saw_classify_code(saved);
+        }
+        /* Room for the members that join before the second call. */
+        size += 8 * sizeof(struct kinfo_proc);
+        free(members);
+        members = malloc(size);
+        if (members == NULL) return -__saw_classify_code(ENOMEM);
+        if (sysctl(mib, 4, members, &size, NULL, 0) == 0) break;
+        if (errno != ENOMEM) {
+            int saved = errno;
+            free(members);
+            return -__saw_classify_code(saved);
+        }
+    }
+    for (size_t i = 0; i < size / sizeof(struct kinfo_proc); i++) {
+        if (members[i].kp_proc.p_stat == SZOMB) continue;
+        pid_t pid = members[i].kp_proc.p_pid;
+        if (pid == (pid_t)group) leader_runs = 1;
+        saw_look_at(pid, &reachable, &others);
+    }
+    free(members);
+#else
+    DIR *proc = opendir("/proc");
+    if (proc == NULL) return -__saw_rt_last_syserror();
+    struct dirent *entry;
+    for (;;) {
+        errno = 0;
+        entry = readdir(proc);
+        if (entry == NULL) {
+            int saved = errno;
+            if (saved != 0) {
+                closedir(proc);
+                return -__saw_classify_code(saved);
+            }
+            break;
+        }
+        if (entry->d_name[0] < '1' || entry->d_name[0] > '9') continue;
+        pid_t pid = (pid_t)strtol(entry->d_name, NULL, 10);
+        /* Only a member's `stat` is opened: with no descriptor to spare, a look
+         * at every process would find nobody. */
+        if (getpgid(pid) != (pid_t)group) continue;
+        char path[64];
+        snprintf(path, sizeof path, "/proc/%.20s/stat", entry->d_name);
+        int fd = open(path, O_RDONLY | O_CLOEXEC);
+        if (fd < 0) {
+            int saved = errno;
+            /* A process that ended since the listing is no member; no other
+             * failure says so. */
+            if (saved == ENOENT || saved == ESRCH) continue;
+            closedir(proc);
+            return -__saw_classify_code(saved);
+        }
+        char text[512];
+        ssize_t n = read(fd, text, sizeof text - 1);
+        int saved = errno;
+        close(fd);
+        if (n < 0) {
+            if (saved == ENOENT || saved == ESRCH) continue;
+            closedir(proc);
+            return -__saw_classify_code(saved);
+        }
+        text[n] = 0;
+        /* `pid (name) state parent group ...`: the name may hold spaces and
+         * parentheses, and only numbers follow the state after its last one. The
+         * 17th of them is `num_threads`. */
+        char *name_end = strrchr(text, ')');
+        if (name_end == NULL || name_end[1] != ' ' || name_end[2] == 0) continue;
+        char state = name_end[2];
+        long fields[17] = {0};
+        char *at = name_end + 3;
+        for (int i = 0; i < 17; i++) {
+            char *after;
+            fields[i] = strtol(at, &after, 10);
+            if (after == at) break;
+            at = after;
+        }
+        /* A zombie whose other threads run is a process that runs: its main thread
+         * has ended by `pthread_exit` and /proc says Z for all. */
+        int ended = state == 'X' || state == 'x' || (state == 'Z' && fields[16] <= 1);
+        if (ended) continue;
+        if (pid == (pid_t)group) leader_runs = 1;
+        saw_look_at(pid, &reachable, &others);
+    }
+    closedir(proc);
+#endif
+    if (!leader_runs) {
+        long end = __saw_rt_proc_exit_status(group);
+        if (end == -__saw_classify_code(EAGAIN)) {
+            saw_look_at((pid_t)group, &reachable, &others);
+        } else if (end < 0) {
+            return end;
+        }
+    }
+    return reachable ? 1 : others ? 2 : 0;
 }
 
 /* ---- The message of a stack overflow -----------------------------------

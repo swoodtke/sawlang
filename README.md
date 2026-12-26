@@ -708,8 +708,10 @@ modules do.
 - **std.process**: child processes. `Command` runs a program to its end and
   returns an `ExitStatus`, which tells an exit code from a signal. `spawn()`
   returns a `Child`, which tasks and threads can share: wait for it, with a
-  timeout or without, `signal` it, `kill` it or `detach` it. A signal reaches
-  that child or nobody. `output(input:)` feeds a child and reads what it prints
+  timeout or without, `signal` it, `kill` it, `terminate` it or `detach` it. A signal
+  reaches that child or nobody, or everything in its process group when the
+  command says `new_process_group()`: `terminate(grace:)` sends `SIGTERM`, waits
+  for everyone to go and sends `SIGKILL` to what is left. `output(input:)` feeds a child and reads what it prints
   at the same time, and `pipe_stdin()` and `pipe_stdout()` give you the pipes, to
   talk to one that runs: each read takes a timeout, which loses no byte.
   `redirect_stdin` gives one child's output to the next, as `|` does, and

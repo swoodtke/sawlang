@@ -1,0 +1,291 @@
+// probe: stated
+// about: `terminate`, `kill` and `signal` over a group whose look is blind, fails for a while or for good, or finds a member another user's, with the looks and the SIGKILLs counted: a SIGKILL goes out whatever an empty look saw, a look that fails leaves the grace whole and is reported only if it was the last, a member nobody here may signal is a refusal that ends the call at once and never spins, `signal` is Ok where it reached somebody and `kill` reports the rest, a wait that says the pid is no child ends the call before any signal, conformance rows K344 and K345 (SL-1093)
+// speeds: -O0 -O2
+// c helper: process_looks.c
+// prints: a look that finds nobody: Ok exited with code 0, killed false, SIGKILLs 1, looks at most 4: true, everybody ended: true
+// prints: a look that fails for good: Err (resources exhausted), the grace was waited out: true, the script said [cleaned], looks at most 200: true, SIGKILLs at most 2: true
+// prints: a look that fails for a while: Ok exited with code 0, killed false, the script said [cleaned], waited under the grace: true
+// prints: a look that fails once the SIGKILL has gone: Err (resources exhausted)
+// prints: a look that fails at the one look before the SIGKILL: Err (resources exhausted)
+// prints: the look at members that are ours and another user's: 1, and when only the other user's runs: 2
+// prints: a member that is another user's, among others: signal Ok true, kill Err (permission denied), then wait gives exited with code 0
+// prints: a member that is another user's, among others: terminate Err (permission denied) in under 1500 ms: true, SIGKILLs at most 3: true, looks from 8 to 40: true
+// prints: a kill that a member refuses settles the child: Err (permission denied), and its drop is quiet
+// prints: a member that is another user's, alone: signal as the host answers true, terminate Err (permission denied) in under 1500 ms: true
+// prints: a member that is another user's, a terminate cancelled: ended in under 1500 ms: true, a sibling task stood still 10 ms at most 100 ms: true
+// prints: a child that C code reaped before terminate: Err in a group, Err in none, signals sent after the wait said so: group 0, none 0
+// The probe's own C helper (process_looks.c) answers the runtime's look at a group
+// from here: with an empty list, with a failure, or with the truth, and a spared
+// member answers kill(member, 0) with EPERM and is passed over by killpg, which
+// follows the host's rule for a group one of whose members it cannot signal. It
+// counts the looks and the SIGKILLs sent to a group. A script that leaves for good
+// says so on its standard output, which this program reads after the call.
+import std.process.{Child, Command, Termination}
+import std.signal.{Signal}
+import std.systemerror.{SystemError, SystemErrorKind}
+import std.time.{Instant}
+
+extern "C" {
+    func looks_mode(to: Int, count: Int) safe
+    func looks_made() safe -> Int
+    func kills_sent() safe -> Int
+    func strays_sent() safe -> Int
+    func looks_reset() safe
+    func spare_member(group: Int) safe -> Int
+    func zombies_take_signals() safe -> Int
+    func __saw_rt_proc_group_running(group: Int) -> Int
+    func spare_none() safe
+    func true_members(group: Int) safe -> Int
+    blocking func reaps(pid: Int) safe -> Int
+}
+
+static TRUTH: Int = 0
+static BLIND: Int = 1
+static FAILS_FOR_GOOD: Int = 2
+static FAILS_FOR_A_WHILE: Int = 3
+static FAILS_AFTER: Int = 4
+
+func shell(script: String, group: Bool) -> Child {
+    var command = Command(program: "/bin/sh")
+    try! command.args(["-c", script])
+    command.pipe_stdout()
+    command.discard_stdin()
+    command.kill_on_drop()
+    if group { command.new_process_group() }
+    var child = try! command.spawn()
+    let _ = try! child.stdout!.read_until("ready\n", timeout: Duration.secs(30))
+    move child
+}
+
+// What the script printed after `ready`, up to what comes in 5 s.
+func said(child: &var Child) -> String {
+    match child.stdout!.read(timeout: Duration.secs(5)) {
+        case Ok(Value(bytes)) -> (try! bytes.to_string()).trim(),
+        case Ok(TimedOut) -> "nothing in 5 s",
+        case Err(e) -> "{e}"
+    }
+}
+
+func named(e: SystemError) -> String {
+    if e.kind() == SystemErrorKind.PermissionDenied { return "permission denied" }
+    if e.kind() == SystemErrorKind.ResourcesExhausted { return "resources exhausted" }
+    "{e}"
+}
+
+// Whether every process that holds the child's standard output has ended, within 5 s.
+func ends(child: &var Child) -> Bool {
+    while {
+        match child.stdout!.read(timeout: Duration.secs(5)) {
+            case Ok(Value(bytes)) -> { if bytes.is_empty() { return true } },
+            case Ok(TimedOut) -> { return false },
+            case Err(_) -> { return false }
+        }
+    }
+}
+
+func verdict(result: Result<Termination, SystemError>) -> String {
+    match result {
+        case Ok(ended) -> "Ok {ended.status}, killed {ended.killed}",
+        case Err(e) -> "Err ({named(e)})"
+    }
+}
+
+func blind() {
+    // The leader has ended; a member that ignores SIGTERM stays, and no look sees it.
+    var child = shell("(trap '' TERM; i=0; while [ $i -lt 20 ]; do sleep 1; i=$((i+1)); done) & echo ready; exit 0", true)
+    let _ = try! child.wait()
+    looks_reset()
+    looks_mode(BLIND, 0)
+    let said = verdict(child.terminate(Duration.ms(50)))
+    looks_mode(TRUTH, 0)
+    let few = looks_made() <= 4
+    // Every process of the group holds the standard output: its end comes when the last has gone.
+    let gone = ends(&var child)
+    print("a look that finds nobody: {said}, SIGKILLs {kills_sent()}, looks at most 4: {few}, everybody ended: {gone}")
+}
+
+func cleaning() -> String {
+    "trap 'sleep 0.3; echo cleaned; exit 0' TERM; echo ready; i=0; while [ $i -lt 20 ]; do sleep 1 & wait; i=$((i+1)); done"
+}
+
+func fails_for_good() {
+    var child = shell(cleaning(), true)
+    looks_reset()
+    looks_mode(FAILS_FOR_GOOD, 0)
+    let from = Instant.now()
+    let result = verdict(child.terminate(Duration.secs(3)))
+    let waited = from.elapsed().as_millis() >= 2900
+    looks_mode(TRUTH, 0)
+    print("a look that fails for good: {result}, the grace was waited out: {waited}, the script said [{said(&var child)}], looks at most 200: {looks_made() <= 200}, SIGKILLs at most 2: {kills_sent() <= 2}")
+}
+
+func fails_after_the_grace() {
+    let child = shell(cleaning(), true)
+    looks_reset()
+    looks_mode(FAILS_AFTER, 1)
+    let result = verdict(child.terminate(Duration.ms(0)))
+    looks_mode(TRUTH, 0)
+    print("a look that fails once the SIGKILL has gone: {result}")
+}
+
+func fails_at_the_only_look() {
+    let child = shell(cleaning(), true)
+    looks_reset()
+    looks_mode(FAILS_FOR_A_WHILE, 1)
+    let result = verdict(child.terminate(Duration.ms(0)))
+    looks_mode(TRUTH, 0)
+    print("a look that fails at the one look before the SIGKILL: {result}")
+}
+
+func fails_for_a_while() {
+    var child = shell(cleaning(), true)
+    looks_reset()
+    looks_mode(FAILS_FOR_A_WHILE, 5)
+    let from = Instant.now()
+    let result = verdict(child.terminate(Duration.secs(10)))
+    let quick = from.elapsed().as_millis() < 5000
+    looks_mode(TRUTH, 0)
+    print("a look that fails for a while: {result}, the script said [{said(&var child)}], waited under the grace: {quick}")
+}
+
+// A group, its leader ended, of members this program may signal and one that is
+// another user's, the newest, which the SIGTERM does not reach and which leaves by
+// itself after 4 s.
+func among_others() -> Child {
+    let child = shell("sleep 4 & sleep 4 & echo ready; exit 0", true)
+    let _ = try! child.wait()
+    let spared = spare_member(child.pid())
+    if spared == 0 { panic("no member to spare") }
+    move child
+}
+
+func among() unsafe {
+    let child = among_others()
+    // The look at a group of members this program may signal and one it may not: somebody it reaches runs.
+    let both = __saw_rt_proc_group_running(child.pid())
+    let reached = child.signal(Signal.Terminate).is_ok()
+    // Once they have gone, only the one it may not signal runs: 2, until it leaves by itself.
+    var only = __saw_rt_proc_group_running(child.pid())
+    while only == 1 {
+        sleep(Duration.ms(1))
+        only = __saw_rt_proc_group_running(child.pid())
+    }
+    print("the look at members that are ours and another user's: {both}, and when only the other user's runs: {only}")
+    let killed = match child.kill() {
+        case Ok(_) -> "Ok",
+        case Err(e) -> "Err ({named(e)})"
+    }
+    print("a member that is another user's, among others: signal Ok {reached}, kill {killed}, then wait gives {try! child.wait()}")
+    spare_none()
+    let _ = child.kill()
+}
+
+func terminates_among() {
+    let child = among_others()
+    looks_reset()
+    let from = Instant.now()
+    let result = verdict(child.terminate(Duration.ms(300)))
+    let quick = from.elapsed().as_millis() < 1500
+    print("a member that is another user's, among others: terminate {result} in under 1500 ms: {quick}, SIGKILLs at most 3: {kills_sent() <= 3}, looks from 8 to 40: {looks_made() >= 8 && looks_made() <= 40}")
+    spare_none()
+}
+
+// A child started without `kill_on_drop`, whose drop panics unless it was settled: a
+// `kill` that ends in a refusal has settled it, with no wait of its own.
+func dropped_after_a_refusal() {
+    var command = Command(program: "/bin/sh")
+    try! command.args(["-c", "sleep 4 & sleep 4 & echo ready; exit 0"])
+    command.pipe_stdout()
+    command.discard_stdin()
+    command.new_process_group()
+    var child = try! command.spawn()
+    let _ = try! child.stdout!.read_until("ready\n", timeout: Duration.secs(30))
+    if spare_member(child.pid()) == 0 { panic("no member to spare") }
+    let killed = match child.kill() {
+        case Ok(_) -> "Ok",
+        case Err(e) -> "Err ({named(e)})"
+    }
+    let _ = move child
+    print("a kill that a member refuses settles the child: {killed}, and its drop is quiet")
+    spare_none()
+}
+
+// The leader has ended, and the member nobody here may signal is all that runs.
+func alone() -> Child {
+    let child = shell("sleep 4 & echo ready; exit 0", true)
+    let _ = try! child.wait()
+    let spared = spare_member(child.pid())
+    if spared == 0 { panic("no member to spare") }
+    move child
+}
+
+func terminates_alone() {
+    let child = alone()
+    // Linux reaches the ended leader that is not reaped yet, which counts as somebody; macOS refuses.
+    let signal = match child.signal(Signal.Terminate) {
+        case Ok(_) -> zombies_take_signals() != 0,
+        case Err(e) -> e.kind() == SystemErrorKind.PermissionDenied
+    }
+    let from = Instant.now()
+    let result = verdict(child.terminate(Duration.ms(50)))
+    let quick = from.elapsed().as_millis() < 1500
+    print("a member that is another user's, alone: signal as the host answers {signal}, terminate {result} in under 1500 ms: {quick}")
+    spare_none()
+}
+
+func terminates(child: Arc<Child>) -> Bool {
+    match child.value().terminate(Duration.secs(60)) {
+        case Ok(_) -> true,
+        case Err(_) -> false
+    }
+}
+
+func cancelled_terminate() {
+    let child = try! Arc(value: alone())
+    let tasks = TaskGroup()
+    let from = Instant.now()
+    let task = tasks.spawn(terminates(child))
+    sleep(Duration.ms(300))
+    let before = Instant.now()
+    task.cancel()
+    sleep(Duration.ms(10))
+    let stood = before.elapsed().as_millis() <= 100
+    let _ = task.join()
+    let quick = from.elapsed().as_millis() < 1500
+    print("a member that is another user's, a terminate cancelled: ended in under 1500 ms: {quick}, a sibling task stood still 10 ms at most 100 ms: {stood}")
+    spare_none()
+}
+
+// What terminate answers over a child that C code reaped before it began, and how many signals had gone to
+// a pid or group that was no child when it returned. Its SIGTERM goes out unknowing; once the wait says that
+// the pid is no child, nothing follows.
+func reaped(group: Bool) -> (String, Int) {
+    let child = shell("echo ready; exit 0", group)
+    let pid = child.pid()
+    var thread = try! Thread.spawn { [pid] in reaps(pid) }
+    let _ = thread.join()
+    let before = strays_sent()
+    let result = match child.terminate(Duration.secs(5)) {
+        case Ok(_) -> "Ok",
+        case Err(_) -> "Err"
+    }
+    let strays = strays_sent() - before
+    spare_none()
+    return (result, strays)
+}
+
+func main() unsafe {
+    blind()
+    fails_for_good()
+    fails_for_a_while()
+    fails_after_the_grace()
+    fails_at_the_only_look()
+    among()
+    terminates_among()
+    dropped_after_a_refusal()
+    terminates_alone()
+    cancelled_terminate()
+    let (first, first_strays) = reaped(true)
+    let (second, second_strays) = reaped(false)
+    print("a child that C code reaped before terminate: {first} in a group, {second} in none, signals sent after the wait said so: group {first_strays - 2}, none {second_strays - 1}")
+}

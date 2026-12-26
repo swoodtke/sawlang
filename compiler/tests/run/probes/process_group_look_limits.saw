@@ -1,0 +1,60 @@
+// probe: stated
+// about: the look at a group (`__saw_rt_proc_group_running`) says that somebody runs where it cannot see who: a member asleep when no descriptor is left to read its state with, and a member whose main thread has gone by `pthread_exit` while others run, which Linux lists as a zombie, are never "nobody"; and a group of nothing but ended members and a child gone from the table are told from a group that runs, conformance row K345 (SL-1093)
+// speeds: -O0 -O2
+// c helper: process_groups.c
+// prints: a member asleep, no descriptor left, one left: never nobody: true true
+// prints: a member asleep, two descriptors left: 1
+// prints: a member whose main thread has gone by pthread_exit, the leader ended: 1
+// prints: the group when everybody has ended, the leader not reaped: 0
+// prints: a group id below 1: -14 -14
+// The look is the runtime's seam, asked directly. The descriptors this program has
+// are all taken but a number, so a look that needs one it has not fails, and must
+// say so: on Linux it opens `/proc` and then the state of each member of the group
+// and no other process.
+extern "C" {
+    func __saw_rt_proc_group_running(group: Int) -> Int
+    func probe_take_descriptors(spare: Int) safe -> Int
+    func probe_give_back_descriptors() safe
+    func probe_start_member(group: Int) safe -> Int
+    func probe_start_headless(group: Int) safe -> Int
+    func probe_kill(pid: Int) safe -> Int
+    func probe_await_end(pid: Int) safe -> Int
+    func probe_end(pid: Int) safe -> Int
+}
+
+// A group whose leader has ended and is not reaped, and `member`, a process of it asleep: the look
+// at it can only be made by reading the member's state.
+func main() unsafe {
+    let leader = probe_start_member(0)
+    let member = probe_start_member(leader)
+    let _ = probe_kill(leader)
+    let _ = probe_await_end(leader)
+    let none_left = probe_take_descriptors(0) > 0
+    let with_none = __saw_rt_proc_group_running(leader)
+    probe_give_back_descriptors()
+    let one_left = probe_take_descriptors(1) > 0
+    let with_one = __saw_rt_proc_group_running(leader)
+    probe_give_back_descriptors()
+    let two_left = probe_take_descriptors(2) > 0
+    let with_two = __saw_rt_proc_group_running(leader)
+    probe_give_back_descriptors()
+    // A look that needs a descriptor it has not must fail, and one that needs none (macOS) must say so rightly.
+    print("a member asleep, no descriptor left, one left: never nobody: {with_none != 0 && none_left} {with_one != 0 && one_left}")
+    print("a member asleep, two descriptors left: {if two_left { with_two } else { -1 }}")
+    let _ = probe_end(member)
+    let _ = probe_end(leader)
+
+    let second = probe_start_member(0)
+    let headless = probe_start_headless(second)
+    let _ = probe_kill(second)
+    let _ = probe_await_end(second)
+    print("a member whose main thread has gone by pthread_exit, the leader ended: {__saw_rt_proc_group_running(second)}")
+    let _ = probe_end(headless)
+    let _ = probe_end(second)
+    let third = probe_start_member(0)
+    let _ = probe_kill(third)
+    let _ = probe_await_end(third)
+    print("the group when everybody has ended, the leader not reaped: {__saw_rt_proc_group_running(third)}")
+    let _ = probe_end(third)
+    print("a group id below 1: {} {}", __saw_rt_proc_group_running(0), __saw_rt_proc_group_running(-4))
+}

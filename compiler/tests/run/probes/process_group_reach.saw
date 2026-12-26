@@ -1,0 +1,175 @@
+// probe: stated
+// about: `Child.signal`, `Child.kill` and the drop of a `kill_on_drop` child reach the whole process group of a child that leads one, whether it leads a group or a session and whether the child itself is running or ended, and nobody outside it, a second child of this program or this program itself; a child that leads none is signalled alone, conformance row K344 (SL-1093)
+// speeds: -O0 -O2
+// c helper: process_groups.c
+// prints: no group, leader running, signal: the leader reached, its child untouched, the outsider untouched
+// prints: no group, leader running, kill: the leader reached, its child untouched, the outsider untouched
+// prints: no group, leader running, drop: the leader reached, its child untouched, the outsider untouched
+// prints: no group, leader ended, signal: its child untouched, the outsider untouched
+// prints: no group, leader ended, kill: its child untouched, the outsider untouched
+// prints: no group, leader ended, drop: its child untouched, the outsider untouched
+// prints: a group, leader running, signal: the leader reached, its child reached, the outsider untouched
+// prints: a group, leader running, kill: the leader reached, its child reached, the outsider untouched
+// prints: a group, leader running, drop: the leader reached, its child reached, the outsider untouched
+// prints: a group, leader ended, signal: its child reached, the outsider untouched
+// prints: a group, leader ended, kill: its child reached, the outsider untouched
+// prints: a group, leader ended, drop: its child reached, the outsider untouched
+// prints: a session, leader running, signal: the leader reached, its child reached, the outsider untouched
+// prints: a session, leader running, kill: the leader reached, its child reached, the outsider untouched
+// prints: a session, leader running, drop: the leader reached, its child reached, the outsider untouched
+// prints: a session, leader ended, signal: its child reached, the outsider untouched
+// prints: a session, leader ended, kill: its child reached, the outsider untouched
+// prints: a session, leader ended, drop: its child reached, the outsider untouched
+// prints: signals sent to a process or group that was no child: 0
+// Each member waits at a gate, a descriptor this program writes to once the signal
+// has gone, and says `alive` when it is let through, so one that was reached has
+// said nothing: the end of the leader's standard output, which every member holds,
+// comes only when every member is gone. A member that was not reached is shown to
+// be there by the line it says, and a member that was reached is shown to be gone
+// by the lack of one, with no sleep between.
+import std.net.{TcpStream}
+import std.process.{Child, Command, PipeReader}
+import std.signal.{Signal}
+
+extern "C" {
+    func probe_stray_signals() safe -> Int
+}
+
+enum Shape { case Plain, case Group, case Session }
+enum Leader { case Running, case Ended }
+enum Action { case Signals, case Kills, case Drops }
+
+// The leader starts a child of its own in the background, which is in its group
+// when it has one, and each says `ready` once it is there. A leader that is to
+// have ended says nothing and leaves at once; its child reads its gate.
+func member() -> String {
+    "echo G-ready; read go <&3; echo G-alive"
+}
+
+func running_leader() -> String {
+    "echo L-ready; sh -c '{member()}' & read go <&3; echo L-alive; wait"
+}
+
+func ended_leader() -> String {
+    "sh -c '{member()}' & exit 0"
+}
+
+func action_name(action: Action) -> String {
+    match action {
+        case Signals -> "signal",
+        case Kills -> "kill",
+        case Drops -> "drop"
+    }
+}
+
+func names(shape: Shape) -> String {
+    match shape {
+        case Plain -> "no group",
+        case Group -> "a group",
+        case Session -> "a session"
+    }
+}
+
+func collect(reader: &var PipeReader, until: Vector<String>) -> String {
+    var text = ""
+    while {
+        var all = true
+        for word in until {
+            if not text.contains(word) { all = false }
+        }
+        if all { return text }
+        let more = try! reader.read()
+        if more.is_empty() { return text }
+        text = "{text}{try! more.to_string()}"
+    }
+}
+
+func drain(reader: &var PipeReader, text: String) -> String {
+    var all = text
+    while {
+        let more = try! reader.read()
+        if more.is_empty() { return all }
+        all = "{all}{try! more.to_string()}"
+    }
+}
+
+func start(script: String, shape: Shape, gate: TcpStream) -> Command {
+    var command = Command(program: "/bin/sh")
+    try! command.args(["-c", script])
+    command.pipe_stdout()
+    command.discard_stdin()
+    command.kill_on_drop()
+    match shape {
+        case Plain -> {},
+        case Group -> command.new_process_group(),
+        case Session -> command.new_session()
+    }
+    try! command.pass(move gate, number: 3)
+    move command
+}
+
+func verdict(text: String, member: String, reached: String) -> String {
+    if text.contains("{member}-alive") { "untouched" } else { reached }
+}
+
+func cell(shape: Shape, leader: Leader, action: Action) {
+    let (leader_gate, leader_theirs) = try! TcpStream.pair()
+    let (outsider_gate, outsider_theirs) = try! TcpStream.pair()
+    let running = leader == Leader.Running
+    var started = try! start(if running { running_leader() } else { ended_leader() }, shape, move leader_theirs).spawn()
+    var other = Command(program: "/bin/sh")
+    try! other.args(["-c", "echo O-ready; read go <&3; echo O-alive"])
+    other.pipe_stdout()
+    other.discard_stdin()
+    other.kill_on_drop()
+    try! other.pass(move outsider_theirs, number: 3)
+    var outsider = try! other.spawn()
+
+    var leader_out = started.stdout.take()!
+    var outsider_out = outsider.stdout.take()!
+    var text = collect(&var leader_out, if running { ["L-ready", "G-ready"] } else { ["G-ready"] })
+    let heard = collect(&var outsider_out, ["O-ready"])
+    if not running {
+        let _ = try! started.wait()
+    }
+    match action {
+        case Signals -> {
+            try! started.signal(Signal.Terminate)
+            let _ = try! started.wait()
+        },
+        case Kills -> {
+            let _ = try! started.kill()
+        },
+        case Drops -> {
+            let _ = move started
+        }
+    }
+    // Whoever is left reads its gate and speaks.
+    let _ = leader_gate.write("go\ngo\n")
+    let _ = outsider_gate.write("go\n")
+    text = drain(&var leader_out, text)
+    let outside = drain(&var outsider_out, heard)
+    let _ = try! outsider.wait()
+    let leads = if running { "running" } else { "ended" }
+    var line = "{names(shape)}, leader {leads}, {action_name(action)}: "
+    if running {
+        line = "{line}the leader {verdict(text, "L", "reached")}, "
+    }
+    let child = verdict(text, "G", "reached")
+    let stranger = verdict(outside, "O", "reached")
+    print("{line}its child {child}, the outsider {stranger}")
+}
+
+func main() {
+    let shapes: Vector<Shape> = [Shape.Plain, Shape.Group, Shape.Session]
+    let leaders: Vector<Leader> = [Leader.Running, Leader.Ended]
+    let actions: Vector<Action> = [Action.Signals, Action.Kills, Action.Drops]
+    for shape in shapes {
+        for leader in leaders {
+            for action in actions {
+                cell(shape, leader, action)
+            }
+        }
+    }
+    print("signals sent to a process or group that was no child: {}", probe_stray_signals())
+}

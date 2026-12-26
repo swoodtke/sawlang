@@ -1,0 +1,107 @@
+// probe: stated
+// about: `terminate` in a task and in a thread, `kill` and the drop of a `kill_on_drop` child leave nobody of the group running when members start others as the signal goes out, a chain whose every member forks the next and leaves, and a leader that forks a hundred members one after the other, conformance rows K344 and K345 (SL-1093)
+// speeds: -O0 -O2
+// c helper: process_groups.c
+// prints: a chain, terminate in a task: somebody ran afterwards in 0 of 30 trials
+// prints: a chain, terminate in a thread: somebody ran afterwards in 0 of 30 trials
+// prints: a chain, kill: somebody ran afterwards in 0 of 200 trials
+// prints: a chain, drop: somebody ran afterwards in 0 of 200 trials
+// prints: a leader that forks, terminate in a task: somebody ran afterwards in 0 of 30 trials
+// prints: a leader that forks, terminate in a thread: somebody ran afterwards in 0 of 30 trials
+// prints: a leader that forks, kill: somebody ran afterwards in 0 of 200 trials
+// prints: a leader that forks, drop: somebody ran afterwards in 0 of 200 trials
+// prints: signals sent to a process or group that was no child: 0
+// A trial starts the group, waits for `ready`, ends it at once, and asks whether
+// any process still holds the group's standard output, which every member has. A
+// killed one lets go within milliseconds, and one that was missed, started by a
+// member as the signals went out, holds it for seconds: the end of the output is
+// the evidence, which the runtime's look does not give.
+import std.env.{Env}
+import std.process.{Child, Command, PipeReader}
+
+extern "C" {
+    func probe_role(role: Int, n: Int, extra: Int) safe -> Int
+    func probe_stray_signals() safe -> Int
+}
+
+static CHAIN: Int = 4
+static FORKER: Int = 5
+// How many trials a way gets: a kill and a drop leave somebody rarely, and are given more.
+static TERMINATE_TRIALS: Int = 30
+static KILL_TRIALS: Int = 200
+
+enum Way { case Task, case Thread, case Kills, case Drops }
+
+func terminates(child: Arc<Child>) -> Bool {
+    match child.value().terminate(grace: Duration.ms(0)) {
+        case Ok(_) -> true,
+        case Err(e) -> panic("terminate: {}", e)
+    }
+}
+
+// A trial: whether anybody of the group runs after it was ended.
+func trial(role: Int, way: Way) -> Bool {
+    var command = Command(program: try! Env.executable_path())
+    try! command.args(["role", "{role}", if role == CHAIN { "60" } else { "100" }, "1"])
+    command.pipe_stdout()
+    command.discard_stdin()
+    command.kill_on_drop()
+    command.new_process_group()
+    var child = try! command.spawn()
+    let _ = try! child.stdout!.read_until("ready\n", timeout: Duration.secs(30))
+    var out = child.stdout.take()!
+    let shared = try! Arc(value: move child)
+    match way {
+        case Task -> {
+            let _ = terminates(shared)
+        },
+        case Thread -> {
+            var thread = try! Thread.spawn { [shared] in terminates(shared) }
+            let _ = thread.join()
+        },
+        case Kills -> {
+            let _ = try! shared.value().kill()
+        },
+        case Drops -> {
+            let _ = move shared
+        }
+    }
+    return somebody_holds(&var out)
+}
+
+// Whether any process still holds the group's standard output, which every member does: its end comes within a
+// few milliseconds of the last of them ending, 2 s allows a host that is slow, and a member that was missed lives
+// longer (a chain's last stays for 3 s, one of the leader that forks for 10).
+func somebody_holds(out: &var PipeReader) -> Bool {
+    while {
+        match try! out.read(timeout: Duration.secs(2)) {
+            case Value(bytes) -> { if bytes.is_empty() { return false } },
+            case TimedOut -> { return true }
+        }
+    }
+}
+
+func line(role: Int, label: String, way: Way, what: String, trials: Int) {
+    var survived = 0
+    for _ in 0..trials {
+        if trial(role, way) { survived += 1 }
+    }
+    print("{label}, {what}: somebody ran afterwards in {survived} of {trials} trials")
+}
+
+func main() -> Int {
+    let words = try! Env.args()
+    if words.len() > 4 && words[1] == "role" {
+        return probe_role(words[2].to_int() ?? 0, words[3].to_int() ?? 0, words[4].to_int() ?? 0)
+    }
+    let roles: Vector<Int> = [CHAIN, FORKER]
+    for role in roles {
+        let label = if role == CHAIN { "a chain" } else { "a leader that forks" }
+        line(role, label, Way.Task, "terminate in a task", TERMINATE_TRIALS)
+        line(role, label, Way.Thread, "terminate in a thread", TERMINATE_TRIALS)
+        line(role, label, Way.Kills, "kill", KILL_TRIALS)
+        line(role, label, Way.Drops, "drop", KILL_TRIALS)
+    }
+    print("signals sent to a process or group that was no child: {}", probe_stray_signals())
+    0
+}

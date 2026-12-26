@@ -1,0 +1,159 @@
+// probe: stated
+// about: `Command.spawn(in_group_of:)` starts a child in the group another leads: the leader's signals reach it and its own reach it alone, it leads no group itself, it starts in the group of a leader that has ended and is not dropped, and each refusal is InvalidArgument with nothing started: a leader that leads no group or a session, and a command that says `new_process_group` or `new_session`, conformance rows K344 and K346 (SL-1093)
+// speeds: -O0 -O2
+// c helper: process_groups.c
+// prints: the joiner is in the leader's group and this program's session: true
+// prints: process_group of the joiner is none, of the leader its pid: true
+// prints: the leader's signal reaches the joiner: ended by signal 15 (SIGTERM) and ended by signal 15 (SIGTERM)
+// prints: the joiner's own signal reaches the joiner alone: ended by signal 15 (SIGTERM), the leader then says: alive
+// prints: the leader's kill reaches the joiner: ended by signal 9 (SIGKILL) and ended by signal 9 (SIGKILL)
+// prints: a leader that has ended: the joiner starts in its group: true, and the leader's signal ends it: ended by signal 15 (SIGTERM)
+// prints: a child that leads no group: InvalidArgument, nothing started: true
+// prints: a command with new_process_group: InvalidArgument, nothing started: true
+// prints: a command with new_session: InvalidArgument, nothing started: true
+// prints: a leader of a session: InvalidArgument, nothing started: true
+// prints: signals sent to a process or group that was no child: 0
+// A member waits at its gate, a descriptor this program writes to, and says
+// `alive` once it is let through. `ready` says its gate is the next thing it reads.
+import std.net.{TcpStream}
+import std.process.{Child, Command, PipeReader}
+import std.signal.{Signal}
+import std.systemerror.{SystemError, SystemErrorKind}
+
+extern "C" {
+    func probe_stray_signals() safe -> Int
+    func probe_spawns() safe -> Int
+    func probe_group_of(pid: Int) safe -> Int
+    func probe_session_of(pid: Int) safe -> Int
+    func probe_own_session() safe -> Int
+}
+
+// A member of the group: it says `ready`, reads its gate and says `alive`.
+func member(gate: TcpStream) -> Command {
+    var command = Command(program: "/bin/sh")
+    try! command.args(["-c", "echo ready; read go <&3; echo alive"])
+    command.pipe_stdout()
+    command.discard_stdin()
+    command.kill_on_drop()
+    try! command.pass(move gate, number: 3)
+    move command
+}
+
+func leader_of(shape: Int, gate: TcpStream) -> Command {
+    var command = member(move gate)
+    if shape == 1 { command.new_process_group() }
+    if shape == 2 { command.new_session() }
+    move command
+}
+
+func ready(child: &var Child) {
+    let _ = try! child.stdout!.read_until("ready\n", timeout: Duration.secs(60))
+}
+
+func says(reader: &var PipeReader) -> String {
+    let rest = try! reader.read_until("alive\n", timeout: Duration.secs(60))
+    match rest {
+        case Value(_) -> "alive",
+        case TimedOut -> "no word"
+    }
+}
+
+// Whether `started` is InvalidArgument and the runtime was asked to start no program since `before`: a child
+// that started and was then refused would be one.
+func refused(started: Result<Child, SystemError>, before: Int) -> Bool {
+    let none = probe_spawns() == before
+    match started {
+        case Ok(_) -> false,
+        case Err(e) -> e.kind() == SystemErrorKind.InvalidArgument && none
+    }
+}
+
+func main() {
+    // A leader in a group of its own, and a second program in it.
+    let (leader_gate, leader_theirs) = try! TcpStream.pair()
+    let (joiner_gate, joiner_theirs) = try! TcpStream.pair()
+    var leader = try! leader_of(1, move leader_theirs).spawn()
+    ready(&var leader)
+    var joining = member(move joiner_theirs)
+    var joiner = try! joining.spawn(in_group_of: &leader)
+    ready(&var joiner)
+    let group = leader.pid()
+    let there = probe_group_of(joiner.pid()) == group && probe_session_of(joiner.pid()) == probe_own_session()
+    print("the joiner is in the leader's group and this program's session: {there}")
+    let none = joiner.process_group().is_none() && leader.process_group()! == group
+    print("process_group of the joiner is none, of the leader its pid: {none}")
+    try! leader.signal(Signal.Terminate)
+    print("the leader's signal reaches the joiner: {try! leader.wait()} and {try! joiner.wait()}")
+
+    // The joiner's own signal reaches the joiner alone.
+    let (second_gate, second_theirs) = try! TcpStream.pair()
+    let (third_gate, third_theirs) = try! TcpStream.pair()
+    var other = try! leader_of(1, move second_theirs).spawn()
+    ready(&var other)
+    var again = member(move third_theirs)
+    var apart = try! again.spawn(in_group_of: &other)
+    ready(&var apart)
+    try! apart.signal(Signal.Terminate)
+    let ended = try! apart.wait()
+    var other_out = other.stdout.take()!
+    let _ = second_gate.write("go\n")
+    print("the joiner's own signal reaches the joiner alone: {ended}, the leader then says: {says(&var other_out)}")
+    let _ = try! other.wait()
+
+    // The leader's kill reaches it too.
+    let (fourth_gate, fourth_theirs) = try! TcpStream.pair()
+    let (fifth_gate, fifth_theirs) = try! TcpStream.pair()
+    var chief = try! leader_of(1, move fourth_theirs).spawn()
+    ready(&var chief)
+    var follower_command = member(move fifth_theirs)
+    var follower = try! follower_command.spawn(in_group_of: &chief)
+    ready(&var follower)
+    let killed = try! chief.kill()
+    print("the leader's kill reaches the joiner: {killed} and {try! follower.wait()}")
+
+    // A leader that has ended and is not dropped still has its group.
+    var short = Command(program: "/bin/sh")
+    try! short.args(["-c", "exit 0"])
+    short.new_process_group()
+    short.kill_on_drop()
+    var gone = try! short.spawn()
+    let _ = try! gone.wait()
+    let (sixth_gate, sixth_theirs) = try! TcpStream.pair()
+    var late_command = member(move sixth_theirs)
+    var late = try! late_command.spawn(in_group_of: &gone)
+    ready(&var late)
+    let in_it = probe_group_of(late.pid()) == gone.pid()
+    try! gone.signal(Signal.Terminate)
+    print("a leader that has ended: the joiner starts in its group: {in_it}, and the leader's signal ends it: {try! late.wait()}")
+
+    // The refusals, each with no program started: the runtime counts its starts.
+    let (plain_gate, plain_theirs) = try! TcpStream.pair()
+    var plain = try! member(move plain_theirs).spawn()
+    ready(&var plain)
+    var asks = Command(program: "/bin/sh")
+    try! asks.args(["-c", "exit 0"])
+    let before_asks = probe_spawns()
+    let result_asks = asks.spawn(in_group_of: &plain)
+    print("a child that leads no group: InvalidArgument, nothing started: {refused(move result_asks, before_asks)}")
+    var groups = Command(program: "/bin/sh")
+    try! groups.args(["-c", "exit 0"])
+    groups.new_process_group()
+    let before_groups = probe_spawns()
+    let result_groups = groups.spawn(in_group_of: &chief)
+    print("a command with new_process_group: InvalidArgument, nothing started: {refused(move result_groups, before_groups)}")
+    var sessions = Command(program: "/bin/sh")
+    try! sessions.args(["-c", "exit 0"])
+    sessions.new_session()
+    let before_sessions = probe_spawns()
+    let result_sessions = sessions.spawn(in_group_of: &chief)
+    print("a command with new_session: InvalidArgument, nothing started: {refused(move result_sessions, before_sessions)}")
+    let (session_gate, session_theirs) = try! TcpStream.pair()
+    var session_leader = try! leader_of(2, move session_theirs).spawn()
+    ready(&var session_leader)
+    var wants = Command(program: "/bin/sh")
+    try! wants.args(["-c", "exit 0"])
+    let before_wants = probe_spawns()
+    let result_wants = wants.spawn(in_group_of: &session_leader)
+    print("a leader of a session: InvalidArgument, nothing started: {refused(move result_wants, before_wants)}")
+    print("signals sent to a process or group that was no child: {}", probe_stray_signals())
+}

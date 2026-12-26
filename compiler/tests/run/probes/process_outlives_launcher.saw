@@ -1,0 +1,87 @@
+// probe: stated
+// about: a child can outlive its launcher: a program that starts it with `discard_stdin`, `redirect_stdout(to:)`, `merge_stderr`, `new_session`, `spawn` and `detach` and then exits leaves it running, and it finishes with the whole of its log written, conformance row K347 (SL-1093)
+// speeds: -O0 -O2
+// prints: the launcher: exited with code 0
+// prints: the service waits for its gate after the launcher has gone, and then finishes
+// prints: its log is whole: started, finished, and its error output: true
+// The launcher is this program again, run with `launches`. The service waits at a
+// FIFO that this program opens only once the launcher has exited, so it is the
+// launcher that has ended and the service that has not, and it ends by itself at
+// a second FIFO this program reads from, whose end says the log is written.
+import std.data.{Data}
+import std.env.{Env}
+import std.file.{File}
+import std.path.{Path}
+import std.process.{Command}
+
+extern "C" {
+    func getpid() safe -> Int32
+}
+
+func script() -> String {
+    "echo started; read go < \"$1\"; echo finished; echo oops >&2; echo end > \"$2\""
+}
+
+// The launcher's part: start the service and leave.
+func launches(log: String, gate: String, done: String) -> Int {
+    let output = try! File.open_append(Path(log))
+    var service = Command(program: "/bin/sh")
+    try! service.args(["-c", script(), "service", gate, done])
+    service.discard_stdin()
+    try! service.redirect_stdout(to: &output)
+    service.merge_stderr()
+    service.new_session()
+    var child = try! service.spawn()
+    (move child).detach()
+    0
+}
+
+func is_the_launcher() -> Bool {
+    let words = try! Env.args()
+    words.len() > 4 && words[1] == "launches"
+}
+
+func fifo(path: String) {
+    var make = Command(program: "mkfifo")
+    try! make.arg(path)
+    if not (try! make.wait()).success() { panic("no fifo at {path}") }
+}
+
+func text_of(path: String) -> String {
+    var file = try! File.open(Path(path))
+    try! (try! file.read()).to_string()
+}
+
+func main() -> Int {
+    if is_the_launcher() {
+        let words = try! Env.args()
+        return launches(words[2], words[3], words[4])
+    }
+    let root = match Env.get("TMPDIR") { case Ok(set) -> set, case Err(_) -> "/tmp" }
+    let place = Path(root).join("saw_probe_launcher_{getpid()}").as_string()
+    let log = "{place}.log"
+    let gate = "{place}.gate"
+    let done = "{place}.done"
+    let _ = File.remove(Path(log))
+    fifo(gate)
+    fifo(done)
+
+    var again = Command(program: try! Env.executable_path())
+    try! again.args(["launches", log, gate, done])
+    let launcher = try! again.spawn()
+    print("the launcher: {try! launcher.wait()}")
+
+    // The launcher has ended and the service waits at the gate.
+    var opens = try! File.create(Path(gate))
+    try! opens.write(try! "go\n".to_data())
+    var closes = try! File.open(Path(done))
+    let _ = try! closes.read(size: 16)
+    print("the service waits for its gate after the launcher has gone, and then finishes")
+    let written = text_of(log)
+    let whole = written.contains("started\n") && written.contains("finished\n") && written.contains("oops\n")
+    print("its log is whole: started, finished, and its error output: {whole}")
+    let _ = File.remove(Path(log))
+    let _ = File.remove(Path(gate))
+    let _ = File.remove(Path(done))
+    0
+}

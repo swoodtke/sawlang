@@ -13,7 +13,7 @@
 //! `Command.wait` runs the program to its end and returns an `ExitStatus`, which
 //! tells an exit code from a signal. `spawn` starts the child and returns at
 //! once, and its `Child` is what controls it: `wait`, with a timeout or without,
-//! `signal` and `kill`. Each wait parks a task on the child's end, so siblings
+//! `signal`, `kill` and `terminate`. Each wait parks a task on the child's end, so siblings
 //! run for the child's whole life, and blocks the thread in a `Thread.spawn`
 //! body or a `blocking` function. Several tasks and threads share one child
 //! through an `Arc<Child>`:
@@ -95,9 +95,18 @@
 //! or in another child. A `Command` holds no process, so its deinit has nothing to
 //! wait for (SL:hazards S28).
 //!
+//! A program that starts others, a build or a test run, is stopped whole by
+//! starting it with `new_process_group` or `new_session`: the child then leads a
+//! process group, and `signal`, `kill` and `terminate` reach everyone in it, with
+//! `terminate` sending `SIGTERM`, waiting out a grace, and sending `SIGKILL` to
+//! what is left. `spawn(in_group_of:)` starts a second program in a running
+//! one's group. A process that starts a group or session of its own leaves the
+//! group, and no signal sent here reaches it.
+//!
 //! A child is reaped when its `Child` is dropped and at no other time, so its
-//! process id is its own until then, and a signal sent through the `Child`
-//! reaches that child or nobody. One still running at the drop, after a
+//! process id, and the id of the group it leads, is its own until then, and a
+//! signal sent through the `Child` reaches that child, its group or nobody. One
+//! still running at the drop, after a
 //! cancelled wait or a `detach`, is put on a process-wide list, and each later
 //! spawn reaps the children on it that have ended, so none stays a zombie for
 //! longer than that. A process started with `SIGCHLD` ignored has its children
@@ -129,9 +138,13 @@ extern "C" {
     // Reaps an ended child, which frees its id: 0, `-WouldBlock` while it
     // runs, or another negated tag.
     func __saw_rt_proc_reap(pid: Int) -> Int
-    // Sends the signal of a portable tag to a child not reaped yet: 0, also for
-    // one that has ended, or a negated tag. `group` is 0 (runtime/ABI.md).
+    // Sends the signal of a portable tag to a child not reaped yet, or with
+    // `group` `REACH_GROUP` to the group it leads: 0, also for one that has
+    // ended, or a negated tag (runtime/ABI.md).
     func __saw_rt_proc_signal(pid: Int, group: Int, signal: Int) -> Int
+    // 1 while the group a child leads has a member that has not ended, 0 when
+    // it has none, or a negated tag.
+    func __saw_rt_proc_group_running(group: Int) -> Int
     // A pipe, its read end then its write end, whose end `ours` (0 or 1) is
     // non-blocking and this process's: 0 or a negated tag.
     func __saw_rt_pipe_open(ends_out: UnsafePointer<Int>, ours: Int) -> Int
@@ -188,12 +201,20 @@ struct ProcessRequest {
     passed: Int
     passed_count: Int
     flags: Int
+    // The group `JoinsGroup` starts the child in, and 0 otherwise.
+    group: Int
 }
 
 // The bits of a request's `flags`.
 enum ProcessFlag: Int {
     // The child inherits no variable, only those `environment` sets.
-    case ClearEnvironment = 1 << 0
+    case ClearEnvironment = 1 << 0,
+    // The child leads a new process group.
+    case LeadsGroup = 1 << 1,
+    // The child leads a new session, and a group in it.
+    case LeadsSession = 1 << 2,
+    // The child starts in the group `group` names, which it does not lead.
+    case JoinsGroup = 1 << 3
 }
 
 // What the start seam adds to the tag of a program it could not execute, and to
@@ -210,6 +231,24 @@ static KEEP_READ_END: Int = 0
 static KEEP_WRITE_END: Int = 1
 // The runtime's tag of SIGKILL, which is no case of `Signal` (runtime/ABI.md).
 static KILL_SIGNAL: Int = 8
+// What `__saw_rt_proc_signal` takes as `group` to reach the group a child leads,
+// and to reach the child alone.
+static REACH_GROUP: Int = 1
+static REACH_CHILD: Int = 0
+// The group a request joins when it joins none.
+static NO_GROUP: Int = 0
+// How often `Child.terminate` looks at a group that has no event for its end, in
+// nanoseconds.
+static GROUP_LOOK_NS: UInt64 = 20_000_000
+// How long the settling of a group rests after its first SIGKILL, and the longest
+// it rests, doubling: a member that takes long to exit is sent the signal once
+// for each rest, and nobody is kept waiting for one more than this.
+static SETTLE_FIRST_NS: UInt64 = 1_000_000
+static SETTLE_LONGEST_NS: UInt64 = 20_000_000
+// How long the drop of a `kill_on_drop` child settles its group, in nanoseconds.
+static DROP_SETTLE_NS: UInt64 = 100_000_000
+// The tag the runtime answers a refusal with, `PermissionDenied` (runtime/ABI.md).
+static PERMISSION_DENIED_TAG: Int = 11
 // The poll interval of a wait that blocks its thread, in nanoseconds: short at
 // first, since most children are quick, doubling to a ceiling that bounds how
 // late an end is noticed. A parked wait polls the same way, but only when the
@@ -372,6 +411,16 @@ enum CommandStream {
     case Redirected
 }
 
+// Where a command starts its child.
+enum CommandGroup {
+    // In this process's own process group.
+    case Shared,
+    // As the leader of a new one.
+    case Leads,
+    // As the leader of a new session, and of a group in it.
+    case LeadsSession
+}
+
 /// A program to run as a child process, with its arguments.
 ///
 /// Each of the child's standard streams is this process's own unless a `pipe_`,
@@ -402,11 +451,14 @@ public struct Command {
     // Whether `env` or `remove_env` was given a name or value no environment
     // entry can carry, which the spawn reports.
     private bad_environment: Bool
-    // What the drop of a `Child` calls with the child's process id, once
-    // `kill_on_drop` plants it. It is a pointer so that a program which never asks
-    // for that links no signal seam: Stage 1 of sawc drops children and is linked
-    // with the seed's runtime, which may be older than the seam.
-    private killer: FuncPointer<(Int) unsafe sync -> Int>?
+    // The group the child leads, if any.
+    private group: CommandGroup
+    // What the drop of a `Child` calls with the child's process id and the
+    // `__saw_rt_proc_signal` group it reaches, once `kill_on_drop` plants it. It
+    // is a pointer so that a program which never asks for that links no signal
+    // seam: Stage 1 of sawc drops children and is linked with the seed's runtime,
+    // which may be older than the seam.
+    private killer: FuncPointer<(Int, Int) unsafe sync -> Int>?
 }
 
 /// What a command that ran to completion printed, and how it ended.
@@ -467,7 +519,7 @@ extension Command {
                 handed: HandedDescriptor(fd: Atomic(NO_DESCRIPTOR)), stdin_file: no_descriptor(),
                 stdout_file: no_descriptor(), stderr_file: no_descriptor(), passed: Vector<PassedDescriptor>(),
                 directory: None, environment: Vector<String>(), clears_environment: false,
-                bad_environment: false, killer: None)
+                bad_environment: false, group: CommandGroup.Shared, killer: None)
     }
 
     /// Adds one argument, which the child receives as exactly one element of
@@ -856,14 +908,115 @@ extension Command {
         self.passed.push(PassedDescriptor(handed: HandedDescriptor(fd: Atomic(fd)), number: number))
     }
 
-    /// Kills the child when its `Child` is dropped, however the program leaves
-    /// the scope that holds it.
+    /// Starts the child as the leader of a process group of its own, which
+    /// `Child.signal`, `kill` and `terminate` then reach whole.
     ///
-    /// The drop needs no `wait` before it. It sends `SIGKILL` and returns without
-    /// waiting for the end; a later spawn reaps the child. A `Child` consumed by
-    /// `detach` is not dropped, so its child runs on. A cancelled `wait()` or
-    /// `output()` of this command drops its `Child` too, so it kills one that
-    /// would otherwise run on.
+    /// A group is the unit a shell signals: a compiler, the programs it started
+    /// and theirs are one group, so none is left running by a stop that reached
+    /// only the first. The group has the child's process id, `Child.process_group`.
+    /// Nobody outside it is signalled, this process included.
+    ///
+    /// **A Ctrl-C at the terminal no longer reaches the child**, which is not in
+    /// the terminal's foreground group any more, so a program that wants it to
+    /// stop passes the signal on. A `SignalWatch` in a task does it, and
+    /// `terminate` ends the child and everything it started:
+    ///
+    /// ```saw
+    /// import std.process.{Child, Command}
+    /// import std.signal.{Signal, SignalWatch}
+    ///
+    /// // Waits for a Ctrl-C and stops the child, and its group, when it comes. A
+    /// // cancel ends the wait with an error, and then there is nothing to pass on.
+    /// func pass_on(watch: SignalWatch, child: Arc<Child>) {
+    ///     if watch.next().is_ok() {
+    ///         let _ = try! child.value().terminate(grace: Duration.secs(10))
+    ///     }
+    /// }
+    ///
+    /// func main() {
+    ///     var command = Command(program: "sleep")
+    ///     try! command.arg("0")
+    ///     command.new_process_group()
+    ///     let child = try! Arc(value: try! command.spawn())
+    ///     let tasks = TaskGroup()
+    ///     let passing = tasks.spawn(pass_on(try! SignalWatch.watch(Signal.Interrupt), child))
+    ///     print(try! child.value().wait())             // prints: exited with code 0
+    ///     passing.cancel()
+    ///     tasks.join()
+    /// }
+    /// ```
+    ///
+    /// The drop of a `kill_on_drop` child sends `SIGKILL` to the group and looks at
+    /// it again for at most a tenth of a second, resting with its thread, and tells
+    /// nobody: a member still on its way out then goes on dying by itself, and one
+    /// that starts others for longer than that may survive, where `kill` and
+    /// `terminate` see the group out.
+    ///
+    /// A child in a group of its own that reads from the terminal is stopped by
+    /// the system, with a `SIGTTIN` that nobody answers: give it `discard_stdin` or
+    /// a pipe. A process the child starts that starts a session or a group of its
+    /// own leaves this one, and no signal sent here reaches it.
+    ///
+    /// With `new_session` too, the session is what the child gets.
+    public func new_process_group(&var self) {
+        if self.group != CommandGroup.LeadsSession {
+            self.group = CommandGroup.Leads
+        }
+    }
+
+    /// Starts the child in a session of its own, with no controlling terminal,
+    /// and as the leader of a process group in it, which `Child.signal`, `kill`
+    /// and `terminate` reach whole as `new_process_group` has them.
+    ///
+    /// Of `new_process_group` and `new_session`, whichever is called, the child
+    /// gets the session. It reads nothing from the terminal and a Ctrl-C does not
+    /// reach it. Another child cannot start in its group, `spawn(in_group_of:)`
+    /// being refused for one, since a group lies in one session and this
+    /// process's is another.
+    ///
+    /// A child that outlives the program that started it is tied to nothing of
+    /// this process's: no pipe of its own and no terminal. The standard streams
+    /// go to the null device and a log file, and the session keeps the terminal's
+    /// signals from it:
+    ///
+    /// ```saw
+    /// import std.file.{File}
+    /// import std.path.{Path}
+    /// import std.process.{Command}
+    ///
+    /// func main() {
+    ///     let log = try! File.open_append(Path("service.log"))
+    ///     var service = Command(program: "sh")
+    ///     try! service.args(["-c", "sleep 1; echo done"])
+    ///     service.discard_stdin()
+    ///     try! service.redirect_stdout(to: &log)
+    ///     service.merge_stderr()
+    ///     service.new_session()
+    ///     var child = try! service.spawn()
+    ///     (move child).detach()
+    ///     print("started; this program ends and the service goes on")
+    ///     // prints: started; this program ends and the service goes on
+    /// }
+    /// ```
+    ///
+    /// `discard_stdin`, `redirect_stdout`, `merge_stderr`, `new_session`, `spawn`
+    /// and `detach` are what a program does that must go on after it ends. It
+    /// does not turn itself into one: it starts itself again this way, by the
+    /// path `Env.executable_path()` gives.
+    public func new_session(&var self) {
+        self.group = CommandGroup.LeadsSession
+    }
+
+    /// Kills the child when its `Child` is dropped, however the program leaves
+    /// the scope that holds it, and everything in its group when it leads one.
+    ///
+    /// The drop needs no `wait` before it. It sends `SIGKILL`, to the whole group
+    /// of a child that leads one (`new_process_group`) even if the child itself has
+    /// ended, and sends it again to members that are still there for at most a tenth
+    /// of a second; it returns without waiting for the end of the child, and a later
+    /// spawn reaps it. A `Child` consumed by `detach` is not dropped, so its child runs on.
+    /// A cancelled `wait()` or `output()` of this command drops its `Child` too, so
+    /// it kills one that would otherwise run on.
     ///
     /// Nothing is dropped when this process panics, calls `Process.exit` or is
     /// killed, so its children run on then. The drop has nobody to tell when the
@@ -922,7 +1075,29 @@ extension Command {
     /// Returns the `Err(SystemError)` `wait()` returns for a program that cannot
     /// be run.
     public func spawn(&self) unsafe -> Result<Child, SystemError> {
-        self.started(self.stdin, self.stdout)
+        self.started(self.stdin, self.stdout, NO_GROUP)
+    }
+
+    /// Starts the child in the process group that `in_group_of` leads, so that
+    /// `in_group_of`'s `signal`, `kill` and `terminate` reach it too.
+    ///
+    /// For a program that starts a second process beside a running one and stops
+    /// both together. The new child leads no group: its own `signal` reaches it
+    /// alone, and `process_group` is `None`. It takes the leader by reference, so
+    /// the id of the group is the leader's own, held until the leader's `Child` is
+    /// dropped, and cannot have become another's.
+    ///
+    /// Returns `Err(SystemError)` of kind `InvalidArgument`, and starts nothing,
+    /// when `in_group_of` leads no group, or leads a session's (a group lies in one
+    /// session, and this process's is another), or when this command says
+    /// `new_process_group` or `new_session`. A leader that has ended and is not
+    /// dropped still has its group, so the child starts in it. The other failures
+    /// are those of `spawn()`.
+    public func spawn(&self, in_group_of: &Child) unsafe -> Result<Child, SystemError> {
+        if not in_group_of.leads_group || in_group_of.leads_session || self.group != CommandGroup.Shared {
+            return SystemError.raised("spawn", SystemErrorKind.InvalidArgument, self.program)
+        }
+        self.started(self.stdin, self.stdout, in_group_of.pid)
     }
 
     /// Runs the program and captures what it prints: its standard output, and its
@@ -938,7 +1113,9 @@ extension Command {
     /// the child started and left behind, a daemon say, has them too, and as long
     /// as one keeps its output open the output has not ended. For such a program,
     /// send the output to a file with `redirect_stdout` and `wait()`, which ends
-    /// with the child, or `spawn` it and ask its `Child` for `output(timeout:)`.
+    /// with the child, or `spawn` it and ask its `Child` for `output(timeout:)`,
+    /// and `terminate` it when the time is up: a command that says
+    /// `new_process_group()` ends what the child left behind with it.
     ///
     /// Standard input is this process's own unless the command says otherwise, and
     /// piped it is `InvalidArgument`, as nobody could write to it: use
@@ -1022,7 +1199,7 @@ extension Command {
 
     func captured_from(&self, stdin: CommandStream) unsafe -> Result<Child, SystemError> {
         let stdout = if self.stdout == CommandStream.Inherited { CommandStream.Piped } else { self.stdout }
-        let child = try self.started(stdin, stdout)
+        let child = try self.started(stdin, stdout, NO_GROUP)
         child.settled.store(SETTLED)
         move child
     }
@@ -1037,13 +1214,14 @@ extension Command {
     }
 
     // THE LAUNCH: starts the child with `stdin` and `stdout` at its first two
-    // standard streams, or answers the cause it could not. This process's ends of
-    // the pipes go to the `Child`, and the child's are closed here on every way
-    // out, since a pipe ends only once nobody else holds its other end.
+    // standard streams, in the group `joins` leads when that is not `NO_GROUP`, or
+    // answers the cause it could not. This process's ends of the pipes go to the
+    // `Child`, and the child's are closed here on every way out, since a pipe ends
+    // only once nobody else holds its other end.
     // ENTRY POINTS:
     //     Command.spawn
     //     Command.captured_from
-    func started(&self, stdin: CommandStream, stdout: CommandStream) unsafe -> Result<Child, SystemError> {
+    func started(&self, stdin: CommandStream, stdout: CommandStream, joins: Int) unsafe -> Result<Child, SystemError> {
         process_sweep()
         if process_holds_nul(self.program) || self.bad_environment {
             return SystemError.raised("spawn", SystemErrorKind.InvalidArgument, self.program)
@@ -1095,7 +1273,7 @@ extension Command {
                 standard_input: input.stands, standard_output: output.stands, standard_error: error.stands,
                 passed: if pairs.is_empty() { 0 } else { ((&var pairs[0]) as UnsafePointer<Int>) as Int },
                 passed_count: self.passed.len(),
-                flags: if self.clears_environment { ProcessFlag.ClearEnvironment as Int } else { 0 })
+                flags: process_flags(self.clears_environment, self.group, joins), group: joins)
             pid = __saw_rt_proc_start((&var request) as UnsafePointer<ProcessRequest>)
         }
         if pid <= 0 {
@@ -1119,7 +1297,9 @@ extension Command {
         Child(stdin: process_writer(input.ours.released(), self.program),
               stdout: process_reader(output.ours.released(), self.program),
               stderr: process_reader(error.ours.released(), self.program),
-              pid: pid, program: self.program, settled: Atomic(0), killer: self.killer)
+              pid: pid, program: self.program, settled: Atomic(0),
+              leads_group: self.group != CommandGroup.Shared, leads_session: self.group == CommandGroup.LeadsSession,
+              killer: self.killer)
     }
 
     // Takes what `pass` was given out of the command, as the start seam's
@@ -1434,6 +1614,107 @@ func process_awaited_until(pid: Int, deadline: UInt64) unsafe blocking -> Int {
     answer
 }
 
+// THE GRACE: waits until the child `pid`, and the group it leads when `leads`, have
+// gone or `deadline` passed, and answers what the last look saw: 0 when nobody was
+// running, 1 or 2 when somebody was (2: only another user's, whom no signal of this
+// process reaches), or a negated tag. A look that fails is made again, so the grace
+// is always the caller's, unless the pid is no child of this process, which ends
+// it. A child that leads no group is waited for on its end, with no look; a group
+// has no event for its end, so it is looked at every `GROUP_LOOK_NS`. A deadline
+// already passed, or a task already cancelled, makes it one look, which is made
+// after the last rest.
+// ENTRY POINTS:
+//     Child.terminate
+func process_awaited_gone(pid: Int, leads: Bool, deadline: UInt64) unsafe -> Int {
+    if not leads {
+        let answer = process_awaited_until(pid, deadline)
+        if process_running(answer) {
+            return 1
+        }
+        return if answer < 0 { answer } else { 0 }
+    }
+    var seen = __saw_rt_proc_group_running(pid)
+    while seen != 0 && not process_lost(seen, pid) && not process_stopped() && not process_passed(deadline) {
+        process_pause(process_nap(GROUP_LOOK_NS, deadline))
+        seen = __saw_rt_proc_group_running(pid)
+    }
+    seen
+}
+
+// Whether a look that answered `seen` failed because `pid` is no child of this
+// process: nothing is signalled then, since a stranger may have the id.
+func process_lost(seen: Int, pid: Int) unsafe -> Bool {
+    if seen >= 0 {
+        return false
+    }
+    let answer = __saw_rt_proc_exit_status(pid)
+    answer < 0 && not process_running(answer)
+}
+
+// THE SETTLE'S STEP: one look at the group `pid` leads, and a SIGKILL to it when
+// somebody runs whom a signal reaches: 0 when nobody runs, 1 when a signal went and
+// the caller looks again after a rest, or a negated tag. 2, only another user's
+// running, is `PermissionDenied` at once: everyone who can be ended has been, and
+// no call spins on those who cannot. A signal that goes out is no proof that
+// anybody was reached, so a member that starts another as it does is in the group
+// at the next look.
+// ENTRY POINTS:
+//     process_group_settled
+//     process_send_kill
+func process_group_step(pid: Int) unsafe sync -> Int {
+    let running = __saw_rt_proc_group_running(pid)
+    if running == 0 {
+        return 0
+    }
+    if running == 2 {
+        return 0 - PERMISSION_DENIED_TAG
+    }
+    if running < 0 {
+        return running
+    }
+    let sent = __saw_rt_proc_signal(pid, REACH_GROUP, KILL_SIGNAL)
+    if sent < 0 {
+        return sent
+    }
+    1
+}
+
+// Sends SIGKILL to the group `pid` leads until nobody in it runs, with no limit:
+// 0, or a negated tag. It rests with the thread where the task is cancelled, since
+// the group must be gone whatever the task does next. Used by `Child.kill` and
+// `Child.terminate`; the drop of a child has its own bound (`process_send_kill`).
+func process_group_settled(pid: Int) unsafe -> Int {
+    var rest = SETTLE_FIRST_NS
+    while {
+        let step = process_group_step(pid)
+        if step != 1 {
+            return step
+        }
+        process_settle_pause(rest)
+        rest = process_longer_rest(rest)
+    }
+}
+
+// The rest after one that was `rest`: twice as long, up to `SETTLE_LONGEST_NS`.
+func process_longer_rest(rest: UInt64) -> UInt64 {
+    (rest * 2).min(SETTLE_LONGEST_NS)
+}
+
+// A cancelled task cannot park, so it rests with its thread, and gives way after
+// each rest: a member may take seconds to exit, and the other tasks go on meanwhile.
+func process_settle_pause(rest: UInt64) {
+    if cancelled() {
+        __saw_rt_sleep_ns(rest)
+        yield_now()
+    } else {
+        sleep(Duration.ns(rest))
+    }
+}
+
+func process_settle_pause(rest: UInt64) blocking {
+    __saw_rt_sleep_ns(rest)
+}
+
 // The monotonic instant `timeout` from now, in nanoseconds, never `NO_DEADLINE`.
 func process_deadline(timeout: Duration) -> UInt64 {
     let now = __saw_rt_clock_monotonic_nanos() as UInt64
@@ -1457,9 +1738,45 @@ func process_nap(nap: UInt64, deadline: UInt64) -> UInt64 {
     if now >= deadline { 0 } else { nap.min(deadline - now) }
 }
 
-// Sends SIGKILL to the child `pid`, which has not been reaped.
-func process_send_kill(pid: Int) unsafe sync -> Int {
-    __saw_rt_proc_signal(pid, 0, KILL_SIGNAL)
+// The drop of a `kill_on_drop` child: sends SIGKILL to the child `pid`, which has
+// not been reaped, and to the group it leads when `group` is `REACH_GROUP`, then
+// looks at that group and sends again for at most `DROP_SETTLE_NS`, resting with its
+// thread, since nothing in a drop suspends. The rests stay short, since each look is
+// one more chance in a bounded time to find a member that others keep replacing. The drop tells nobody: what it cannot
+// reach, a member that goes on dying or one that starts others for longer than the
+// bound, is left. The answer is the first signal's.
+func process_send_kill(pid: Int, group: Int) unsafe sync -> Int {
+    let sent = __saw_rt_proc_signal(pid, group, KILL_SIGNAL)
+    if group != REACH_GROUP || sent < 0 {
+        return sent
+    }
+    let deadline = (__saw_rt_clock_monotonic_nanos() as UInt64) + DROP_SETTLE_NS
+    while {
+        let step = process_group_step(pid)
+        let now = __saw_rt_clock_monotonic_nanos() as UInt64
+        if step != 1 || now >= deadline {
+            return sent
+        }
+        __saw_rt_sleep_ns(SETTLE_FIRST_NS.min(deadline - now))
+    }
+}
+
+// The `flags` of a request: the environment, and where the child starts.
+func process_flags(clears: Bool, group: CommandGroup, joins: Int) -> Int {
+    var flags = if clears { ProcessFlag.ClearEnvironment as Int } else { 0 }
+    match group {
+        case Shared -> {},
+        case Leads -> {
+            flags = flags | (ProcessFlag.LeadsGroup as Int)
+        },
+        case LeadsSession -> {
+            flags = flags | (ProcessFlag.LeadsSession as Int)
+        }
+    }
+    if joins != NO_GROUP {
+        flags = flags | (ProcessFlag.JoinsGroup as Int)
+    }
+    flags
 }
 
 // The error a negated `answer` of the start seam stands for: `chdir` for a
@@ -1962,10 +2279,13 @@ extension PipeWriter {
 /// before you share it.
 ///
 /// The child's process id is its own until the `Child` is dropped, which is what
-/// reaps the child. So a signal reaches this child or nobody, whatever other
-/// tasks and threads do with it, and one that has ended still counts against the
-/// system's limit on processes until the drop: a program that runs many drops
-/// each once it has waited for it.
+/// reaps the child. So a signal reaches this child, or the group it leads, or
+/// nobody, whatever other tasks and threads do with it, and one that has ended
+/// still counts against the system's limit on processes until the drop: a program
+/// that runs many drops each once it has waited for it. A command that says
+/// `new_process_group` or `new_session` has a child that leads a group, which
+/// `signal`, `kill` and `terminate` reach whole, and `terminate` is the way to
+/// stop it in good order.
 ///
 /// Every child's end is asked for. Dropping one panics, naming the program,
 /// unless a `wait`, a `kill` or an `output` has finished, failed or been
@@ -1986,8 +2306,24 @@ public struct Child {
     // none, and zero before. A word, since a target without atomic instructions
     // has no narrower one, and std is checked whole for each.
     private settled: Atomic<Int>
+    // Whether the child leads a group, which has its process id, and whether that
+    // group is a session's.
+    private leads_group: Bool
+    private leads_session: Bool
     // `Command.killer`.
-    private killer: FuncPointer<(Int) unsafe sync -> Int>?
+    private killer: FuncPointer<(Int, Int) unsafe sync -> Int>?
+}
+
+/// How `Child.terminate` ended a child.
+public struct Termination {
+    /// How the child ended.
+    status: ExitStatus
+    /// Whether somebody was still running, in the child's group or the child
+    /// itself, at the last look before the `SIGKILL`: the grace did not suffice.
+    /// `false` says that nobody was seen, not that nobody was there: a process
+    /// that started in the instant between the look and the signal, or one the
+    /// look could not see, is ended too.
+    killed: Bool
 }
 
 extension Child {
@@ -1995,6 +2331,19 @@ extension Child {
     /// `Child` is dropped.
     public func pid(&self) -> Int {
         self.pid
+    }
+
+    /// Returns the process group the child leads, which has its process id, or
+    /// `None` for a child that runs in this process's own group.
+    ///
+    /// Only a `Command` that says `new_process_group` or `new_session` has a child
+    /// that leads one. A child `spawn(in_group_of:)` started is in another's group
+    /// and leads none.
+    public func process_group(&self) -> Int? {
+        if self.leads_group {
+            return self.pid
+        }
+        None
     }
 
     /// Waits until the child ends, and returns how it ended.
@@ -2049,13 +2398,20 @@ extension Child {
     /// Sends the child the signal `which`, and returns without waiting for what
     /// the child does about it.
     ///
-    /// The signal reaches this child or nobody. For a child that has ended it has
-    /// no effect and is no failure: a wait says how the child ended. Processes
-    /// the child started get nothing.
+    /// The signal reaches this child or nobody, and everyone in its process group
+    /// when it leads one (`new_process_group`, `new_session`), the child itself
+    /// ended or not. For a child that has ended, and a group with nobody left in
+    /// it, it has no effect and is no failure: a wait says how the child ended.
+    /// Processes the child started get nothing, unless they are in its group; one
+    /// of them that started a group or a session of its own is out of it.
     ///
-    /// Returns `Err(SystemError)` naming the program when the system refuses, as
-    /// it does with `PermissionDenied` for a child that changed its user, and
-    /// `InvalidArgument` if this host has no such signal.
+    /// Returns `Ok` when the signal reached somebody. Members of the group that
+    /// belong to another user, whom no signal of this process reaches, are not
+    /// reported while others were reached: `terminate` and `kill`, which look at the
+    /// group, report them. Returns `Err(SystemError)` naming the program when the
+    /// system refuses everybody, with `PermissionDenied` for a child that changed its
+    /// user, or a group of whom all who run have, and `InvalidArgument` if this host
+    /// has no such signal.
     public func signal(&self, which: Signal) unsafe -> Result<Void, SystemError> {
         self.send("signal", signal_tag(which))
     }
@@ -2063,23 +2419,142 @@ extension Child {
     /// Sends the child `SIGKILL`, which it cannot catch or ignore, waits until
     /// it ends, and returns how it ended.
     ///
-    /// A child that had already ended gives the status it ended with. The wait
-    /// parks a task and blocks a thread as `wait()` does. A task cancelled while
-    /// it waits gets `Interrupted`, with the signal sent. Returns the failure
-    /// `signal` returns when the system refuses, and then nothing is waited for.
-    /// Processes the child started are not killed.
+    /// A child that leads a group sends it to everyone in the group, and to the child
+    /// itself wherever it has moved to, and waits until nobody in the group runs: a
+    /// member whose exit is slow holds the call, and a member that starts another as
+    /// the signal goes out is sent it again. A child that had already ended gives
+    /// the status it ended with, and the group, when it has one, is killed all the
+    /// same. The wait parks a task and blocks a thread as `wait()` does, and a task
+    /// cancelled while it waits still sees the group out. Returns the failure
+    /// `signal` returns when the system refuses everybody, and then nothing is
+    /// waited for. Members of another user that no signal of this process reaches
+    /// are a refusal too, `PermissionDenied`, once everyone else has ended: the
+    /// child is settled then, and its status is for `wait`. Processes the child
+    /// started that are not in its group are not killed.
     ///
     /// What the child printed before it ended is still in its pipes, and a read
     /// that waits for one gets that and then the end. Should a process the child
     /// started hold the pipe, the end does not come until that one closes it.
     public func kill(&self) unsafe -> Result<ExitStatus, SystemError> {
         try self.send("kill", KILL_SIGNAL)
+        let left = if self.leads_group { process_group_settled(self.pid) } else { 0 }
+        if left < 0 {
+            return self.refused(left, "kill")
+        }
         self.settled_by(process_awaited(self.pid), "kill")
     }
 
     public func kill(&self) unsafe blocking -> Result<ExitStatus, SystemError> {
         try self.send("kill", KILL_SIGNAL)
+        let left = if self.leads_group { process_group_settled(self.pid) } else { 0 }
+        if left < 0 {
+            return self.refused(left, "kill")
+        }
         self.settled_by(process_awaited(self.pid), "kill")
+    }
+
+    // What a call that has sent its SIGKILL answers when its group could not be
+    // settled: `left` is the negated tag. The child is settled all the same, so
+    // its drop is quiet. After a failed look, or a failed signal, the child itself
+    // can be reached, and is waited for first; after the refusal of everybody who
+    // still runs, it either has ended or cannot be reached, and nothing is waited
+    // for.
+    func refused(&self, left: Int, operation: String) unsafe -> SystemError {
+        self.settled.store(SETTLED)
+        if left != 0 - PERMISSION_DENIED_TAG {
+            let _ = process_awaited(self.pid)
+        }
+        SystemError.of(operation, 0 - left, self.program)
+    }
+
+    /// Asks the child, and its group when it leads one, to end with `SIGTERM`,
+    /// waits at most `grace` for everyone to have gone, sends `SIGKILL` to whatever
+    /// is left, and waits for the child.
+    ///
+    /// ```saw
+    /// import std.process.{Command}
+    ///
+    /// func main() {
+    ///     var command = Command(program: "sh")
+    ///     try! command.args(["-c", "trap 'echo cleaning up; exit 0' TERM; sleep 2 & echo ready; wait"])
+    ///     command.pipe_stdout()
+    ///     command.new_process_group()
+    ///     var child = try! command.spawn()
+    ///     let _ = try! child.stdout!.read_until("ready\n", timeout: Duration.secs(60))
+    ///     let ended = try! child.terminate(grace: Duration.secs(10))
+    ///     print("{ended.status}, killed: {ended.killed}")  // prints: exited with code 0, killed: false
+    ///     print(try! (try! child.stdout!.read()).to_string(), terminator: "")  // prints: cleaning up
+    /// }
+    /// ```
+    ///
+    /// For a child in a group of its own (`new_process_group`, `new_session`) the
+    /// signals reach the whole group, as `signal` and `kill` do, and the grace
+    /// lasts until nobody in it runs, which is looked at every 20 milliseconds: a
+    /// shell that ends at `SIGTERM` while a program it started goes on cleaning up
+    /// is waited for until that one ends too. A child in no group of its own is
+    /// waited for alone, without looking: a task parks on its end. A `grace` of zero
+    /// is one look and then the `SIGKILL`. A look that fails does not shorten the
+    /// grace: it is made again, and the call reports the failure only when the last
+    /// look before the `SIGKILL` was one. On Linux the look reads `/proc`, so a
+    /// `/proc` mounted with `hidepid` shows no process of another user: a member that
+    /// is one is not seen, and `killed` does not say that it was there.
+    ///
+    /// The `SIGKILL` goes whatever the last look saw, to the child or the group, so
+    /// a process that started or that the look could not see does not outlive the
+    /// call. For a group, it is sent again until nobody in it runs, since a member
+    /// may have started another as the signal went out; a member that takes long to
+    /// exit is sent it a few times, less often as it goes on. `Termination.killed`
+    /// says whether somebody was seen before the first one; `false` does not say that
+    /// nobody was there.
+    ///
+    /// It may run while another task or thread waits for the child, and that wait
+    /// gets the status. Any number may run at once. A child that has ended but
+    /// leads a group that has members left is not done with: they are ended. The
+    /// child is settled as `kill` settles it once the `SIGKILL` has gone, whatever
+    /// the call then returns, so its `Child` may be dropped with no other wait. A
+    /// pipe the child had stays as it was.
+    ///
+    /// A task cancelled during the grace sends the `SIGKILL` at once, and nobody in
+    /// its group survives; the answer is then `kill`'s, the `Termination` when the
+    /// child has ended by then and `Interrupted` when it has not. In thread
+    /// context the wait blocks the thread.
+    ///
+    /// Returns `Err(SystemError)` naming the program when the system refuses.
+    /// A `SIGTERM` that is refused is the refusal of everybody, and the call
+    /// returns at once, with nothing waited for and the child unsettled: the caller
+    /// holds a `Child` that is neither waited for nor killed, and ends it with
+    /// `kill` or `wait`. A `SIGKILL` that is refused likewise. When members of
+    /// another user remain after everyone else has ended, that is `PermissionDenied`
+    /// once the child itself is settled. A pid that is no child of this process,
+    /// because C code in it reaped the child, ends the call at once with an error and
+    /// no signal after it.
+    public func terminate(&self, grace: Duration) unsafe -> Result<Termination, SystemError> {
+        self.terminated_within(grace)
+    }
+
+    public func terminate(&self, grace: Duration) unsafe blocking -> Result<Termination, SystemError> {
+        self.terminated_within(grace)
+    }
+
+    // THE TERMINATION: both contexts of `terminate`, which pick the waits.
+    func terminated_within(&self, grace: Duration) unsafe -> Result<Termination, SystemError> {
+        let deadline = process_deadline(grace)
+        try self.send("terminate", signal_tag(Signal.Terminate))
+        let seen = process_awaited_gone(self.pid, self.leads_group, deadline)
+        if process_lost(seen, self.pid) {
+            return SystemError.of("terminate", 0 - seen, self.program)
+        }
+        try self.send("terminate", KILL_SIGNAL)
+        let left = if self.leads_group { process_group_settled(self.pid) } else { 0 }
+        if left < 0 {
+            return self.refused(left, "terminate")
+        }
+        let status = try self.settled_by(process_awaited(self.pid), "terminate")
+        // The last look before the SIGKILL, when it failed, is what is reported.
+        if seen < 0 {
+            return SystemError.of("terminate", 0 - seen, self.program)
+        }
+        Termination(status: status, killed: seen > 0)
     }
 
     /// Reads the rest of the child's piped output, waits until the child ends, and
@@ -2324,19 +2799,31 @@ extension Child {
     /// The child is still reaped, by a later spawn once it has ended, or by the
     /// system when this process ends first. Its process id may be another
     /// process's from then on, so one read with `pid` earlier is no longer safe
-    /// to signal.
+    /// to signal, and neither is the group it led, which has the same id.
+    ///
+    /// A child that is to outlive the program that started it needs more than
+    /// this: its own session, and no pipe of this program's. `Command.new_session`
+    /// shows the whole of it.
     public func detach(&var self) consumes unsafe {
         process_let_go(self.pid)
     }
 
-    // THE SIGNAL: the only path but a `kill_on_drop` drop. `&self` keeps the
-    // `Child` alive over the call, and nothing but its drop reaps the child, so
-    // the id is the child's own here with no lock (SL-1093).
+    // What `__saw_rt_proc_signal` reaches for this child: the group it leads, or it
+    // alone.
+    func reach(&self) -> Int {
+        if self.leads_group { REACH_GROUP } else { REACH_CHILD }
+    }
+
+    // THE SIGNAL: the only path but a `kill_on_drop` drop and the SIGKILLs that
+    // settle a group. `&self` keeps the `Child` alive over the call, and nothing
+    // but its drop reaps the child, so the id, and the group's, is the child's own
+    // here with no lock (SL-1093).
     // ENTRY POINTS:
     //     Child.signal
     //     Child.kill
+    //     Child.terminate
     func send(&self, operation: String, signal: Int) unsafe -> Result<Void, SystemError> {
-        let answer = __saw_rt_proc_signal(self.pid, 0, signal)
+        let answer = __saw_rt_proc_signal(self.pid, self.reach(), signal)
         if answer < 0 {
             return SystemError.of(operation, 0 - answer, self.program)
         }
@@ -2369,7 +2856,7 @@ extension Child: NoCopy {
         if let kill = self.killer {
             // Refused only for a child that changed its user, and a drop has
             // nobody to tell (`Command.kill_on_drop`).
-            let _ = kill(self.pid)
+            let _ = kill(self.pid, self.reach())
         } else if self.settled.load() != SETTLED {
             panic("Child: the child `{}` was dropped without being waited for", self.program)
         }

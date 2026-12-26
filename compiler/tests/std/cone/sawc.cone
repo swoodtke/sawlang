@@ -1,6 +1,6 @@
 # The cone of compiler/driver/src/main.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 610 declarations in 29 modules
+# 613 declarations in 29 modules
 
 std.alloc: 9
   extern __saw_rt_alloc
@@ -367,7 +367,8 @@ std.prelude: 28
   struct RangeFull
   struct UnsafeMutableInterior
 
-std.process: 55
+std.process: 58
+  enum CommandGroup
   enum CommandStream
   enum ExitStatus
   enum ProcessFlag
@@ -382,6 +383,7 @@ std.process: 55
   func orphans_push
   func orphans_sweep
   func process_awaited
+  func process_flags
   func process_holds_nul
   func process_let_go
   func process_reader
@@ -393,6 +395,7 @@ std.process: 55
   func stream_ends
   init Command.init
   method Child.deinit
+  method Child.reach
   method Child.settled_by
   method Child.wait
   method Command.arg

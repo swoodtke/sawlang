@@ -37,6 +37,10 @@ extern "C" {
     func close(fd: Int32) -> Int32
     func waitpid(pid: Int32, status: UnsafePointer<Int32>, options: Int32) -> Int32
     func kill(pid: Int32, signal: Int32) -> Int32
+    func killpg(group: Int32, signal: Int32) -> Int32
+    func getpgid(pid: Int32) safe -> Int32
+    // What a look at a group and the child that has its id finds: 0, 1, 2 or a negated tag (shim.c).
+    func __saw_rt_proc_group_running(group: Int) -> Int
     func __saw_rt_last_syserror() safe -> Int
     func __saw_rt_last_raw_code() safe -> Int
     // A portable signal tag's number on this host, -1 for none (shim.c).
@@ -48,11 +52,12 @@ extern "C" {
     // Keeps a pipe's write end from raising SIGPIPE, on a host that can say so
     // for one descriptor (shim.c): 0 or a negated tag.
     func __saw_pipe_raises_no_signal(fd: Int) safe -> Int
-    // The launch's C half (shim.c). `__saw_launch` starts one candidate, its
-    // pid or a negated error number, and `__saw_launch_next` says what that
+    // The launch's C half (shim.c). `__saw_launch_joining` starts one candidate,
+    // in the group `group` when that is 1 or more, its pid or a negated error
+    // number, and `__saw_launch_next` says what that
     // number means to the PATH search. `__saw_directory_open` answers a
     // negated error number too; the two descriptor helpers a negated tag.
-    func __saw_launch(launch: UnsafePointer<Launch>, path: UnsafePointer<Int8>) -> Int
+    func __saw_launch_joining(launch: UnsafePointer<Launch>, path: UnsafePointer<Int8>, group: Int) -> Int
     func __saw_launch_next(launch: UnsafePointer<Launch>, path: UnsafePointer<Int8>, code: Int) -> Int
     func __saw_directory_open(path: UnsafePointer<Int8>) -> Int
     func __saw_descriptor_above(fd: Int, lowest: Int) safe -> Int
@@ -155,12 +160,14 @@ enum Stream: Int {
 enum RequestFlag: UInt8 {
     case ClearEnvironment = 1 << 0,
     case LeadsGroup = 1 << 1,
-    case LeadsSession = 1 << 2
+    case LeadsSession = 1 << 2,
+    case JoinsGroup = 1 << 3
 }
-static REQUEST_FLAGS: Int = 7
+static REQUEST_FLAGS: Int = 15
 
 // What `__saw_rt_proc_start` is given (ABI.md, which fixes this layout). A
-// pointer it leaves out is NULL_ADDRESS.
+// pointer it leaves out is NULL_ADDRESS. `group` is read only when `flags` has
+// `JoinsGroup`, so a caller that never joins one may end its record at `flags`.
 struct ProcRequest {
     program: UnsafePointer<Int8>
     arguments: UnsafePointer<Int8>
@@ -172,8 +179,9 @@ struct ProcRequest {
     passed: Int
     passed_count: Int
     flags: Int
+    group: Int
 }
-static_assert(sizeof<ProcRequest>() == 10 * sizeof<Int>(), "a request is ten words")
+static_assert(sizeof<ProcRequest>() == 11 * sizeof<Int>(), "a request is eleven words")
 
 // One launch as shim.c's `saw_launch` lays it out, every descriptor in it
 // clear of the numbers the child is given (`clear_of_given`).
@@ -437,6 +445,14 @@ func is_valid(request: UnsafePointer<ProcRequest>) unsafe sync -> Bool {
     if (r[0].flags & ~REQUEST_FLAGS) != 0 || r[0].passed_count < 0 {
         return false
     }
+    // A group to join is one id a caller names, never together with a group or
+    // session of the child's own; the word is read only here.
+    if (r[0].flags & ((RequestFlag.JoinsGroup as UInt8) as Int)) != 0 {
+        let own = ((RequestFlag.LeadsGroup as UInt8) as Int) | ((RequestFlag.LeadsSession as UInt8) as Int)
+        if (r[0].flags & own) != 0 || r[0].group < 1 || r[0].group > MAX_INT32 {
+            return false
+        }
+    }
     let null = Stream.NullDevice as Int
     if r[0].standard_input < null || r[0].standard_output < null || r[0].standard_error < (Stream.StandardOutput as Int) {
         return false
@@ -522,16 +538,16 @@ func stream_source(request: UnsafePointer<ProcRequest>, number: Int, asked: Int,
     clear
 }
 
-// Tries each of `candidates` in order: the child's pid, or a biased or plain
-// negated tag. A permission refusal is reported only once the rest of PATH has
-// been tried.
-func launch_search(launch: UnsafePointer<Launch>, candidates: UnsafePointer<UnsafePointer<Int8>>) unsafe -> Int {
+// Tries each of `candidates` in order, in the group `joins` when that is 1 or
+// more: the child's pid, or a biased or plain negated tag. A permission refusal
+// is reported only once the rest of PATH has been tried.
+func launch_search(launch: UnsafePointer<Launch>, candidates: UnsafePointer<UnsafePointer<Int8>>, joins: Int) unsafe -> Int {
     var refused = 0
     var last = 0
     var i = 0
     var going = true
     while going && (candidates[i] as Int) != 0 {
-        let answer = __saw_launch(launch, candidates[i])
+        let answer = __saw_launch_joining(launch, candidates[i], joins)
         if answer > 0 {
             return answer
         }
@@ -658,13 +674,17 @@ func rt_proc_start(request: UnsafePointer<ProcRequest>) unsafe -> Int {
                         passed: words as Int, passed_count: count,
                         leads_group: flags & ((RequestFlag.LeadsGroup as UInt8) as Int),
                         leads_session: flags & ((RequestFlag.LeadsSession as UInt8) as Int))
+    var joins = 0
+    if (flags & ((RequestFlag.JoinsGroup as UInt8) as Int)) != 0 {
+        joins = request[0].group
+    }
     var answer = launch_plan(request, &var launch, pairs, &var opened)
     if answer == 0 {
         let candidates = exec_candidates(request[0].program, env as UnsafePointer<UnsafePointer<Int8>>)
         if candidates == NULL_ADDRESS {
             answer = failed(SysError.Exhausted)
         } else {
-            answer = launch_search((&var launch) as UnsafePointer<Launch>, candidates as UnsafePointer<UnsafePointer<Int8>>)
+            answer = launch_search((&var launch) as UnsafePointer<Launch>, candidates as UnsafePointer<UnsafePointer<Int8>>, joins)
             free(candidates as UnsafePointer<Int8>)
         }
     }
@@ -697,17 +717,9 @@ func rt_proc_reap(pid: Int) unsafe -> Int {
     }
 }
 
-// Sends the signal of portable tag `signal` to the child `pid`, which this
-// process has not reaped: 0, or -tag. A child that has ended is 0 too: its id
-// is still its own, so nobody else is reached, and macOS answers ESRCH while it
-// is on its way out. `group` is reserved, and only 0 is taken (ABI.md).
-@export("__saw_rt_proc_signal")
-func rt_proc_signal(pid: Int, group: Int, signal: Int) unsafe -> Int {
-    let number = __saw_signal_number(signal)
-    // `kill` reads an id of zero or less as a group or as every process.
-    if pid < 1 || pid > MAX_INT32 || group != 0 || number < 0 {
-        return failed(SysError.Invalid)
-    }
+// Sends the signal number `number` to the child `pid` alone: 0, also for one that
+// has ended, or -tag.
+func signal_child(pid: Int, number: Int) unsafe -> Int {
     if kill(pid as Int32, number as Int32) == (0 as Int32) {
         return 0
     }
@@ -716,6 +728,59 @@ func rt_proc_signal(pid: Int, group: Int, signal: Int) unsafe -> Int {
         return 0
     }
     0 - tag
+}
+
+// Sends the signal number `number` to the group `group`, which the child `group`
+// leads, and to the child itself when it has moved out of it: 0, or -tag. The
+// group it has moved to is another's, and is never signalled. 0 is for a group
+// with nobody left to reach too, and for one whose members all ended without being
+// reaped, which macOS answers EPERM, as it does for one of another user and for a
+// member on its way out. So on EPERM one look says which: 2, all who run are
+// another user's, is the refusal; 0 and 1 are 0, since whoever is on the way out
+// needs no signal, whoever must be gone is looked at again by the caller, and a
+// 1 that is a member reachable after all, one that joined between the two calls,
+// is for the caller's next look too.
+func signal_group(group: Int, number: Int) unsafe -> Int {
+    var own = 0
+    if getpgid(group as Int32) != (group as Int32) {
+        own = signal_child(group, number)
+    }
+    if killpg(group as Int32, number as Int32) == (0 as Int32) {
+        return 0
+    }
+    let tag = __saw_rt_last_syserror()
+    if __saw_rt_last_raw_code() == NO_SUCH_PROCESS {
+        return own
+    }
+    if tag != ((SysError.PermissionDenied as UInt8) as Int) {
+        return 0 - tag
+    }
+    let running = __saw_rt_proc_group_running(group)
+    if running == 2 {
+        return failed(SysError.PermissionDenied)
+    }
+    if running < 0 {
+        return running
+    }
+    0
+}
+
+// Sends the signal of portable tag `signal` to the child `pid`, which this
+// process has not reaped, or with `group` 1 to the group it leads and to the child
+// itself wherever it is: 0, or -tag. A child that has ended is 0 too: its id is
+// still its own, so nobody else is reached, and macOS answers ESRCH while it is on
+// its way out. So is a group (`signal_group`).
+@export("__saw_rt_proc_signal")
+func rt_proc_signal(pid: Int, group: Int, signal: Int) unsafe -> Int {
+    let number = __saw_signal_number(signal)
+    // `kill` reads an id of zero or less as a group or as every process.
+    if pid < 1 || pid > MAX_INT32 || (group != 0 && group != 1) || number < 0 {
+        return failed(SysError.Invalid)
+    }
+    if group == 1 {
+        return signal_group(pid, number)
+    }
+    signal_child(pid, number)
 }
 
 // A close-on-exec pipe, both ends clear of the standard streams: in a program

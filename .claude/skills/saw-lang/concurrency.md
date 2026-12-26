@@ -43,7 +43,7 @@ scheduler runs there, so a call either blocks the thread or is refused.
 
 | Call | In a task | In thread context |
 |---|---|---|
-| `Channel.receive`, `join`, `Mutex.lock`, `File.lock`, `Command.wait`, `Command.output`, `Child.wait`, `Child.kill`, `Child.output`, a child's `PipeReader` and `PipeWriter`, `File.read(size:)` and `File.write` of a pipe or terminal, `console.read_line`, `console.read_all`, a `blocking` C function | parks (but see pools, above) | blocks the thread |
+| `Channel.receive`, `join`, `Mutex.lock`, `File.lock`, `Command.wait`, `Command.output`, `Child.wait`, `Child.kill`, `Child.terminate`, `Child.output`, a child's `PipeReader` and `PipeWriter`, `File.read(size:)` and `File.write` of a pipe or terminal, `console.read_line`, `console.read_all`, a `blocking` C function | parks (but see pools, above) | blocks the thread |
 | `sleep`, `yield_now`, socket calls, `SignalWatch.next` | parks | refused (`effect.thread-body`, `effect.blocking-body`) |
 
 - **Only some loops give way.** A loop yields by itself every so often in a

@@ -1,0 +1,87 @@
+// probe: stated
+// about: a group whose leader is slow to exit, held by unsent bytes and a linger on its socket, is stopped by two `terminate`s 20 ms apart with a grace to spare, both Ok, and by one with no grace, which waits for the exit without holding the thread of any task beside it for more than a look, one that is cancelled meanwhile included, conformance rows K344 and K345 (SL-1093)
+// speeds: -O0 -O2
+// c helper: process_groups.c
+// prints: two terminates 20 ms apart: Ok ended by signal 15 (SIGTERM) and Ok ended by signal 15 (SIGTERM)
+// prints: one with no grace: Ok ended by signal 15 (SIGTERM), a sibling task stood still at most 100 ms: true
+// prints: one cancelled in its grace: Ok ended by signal 15 (SIGTERM), SIGKILLs to the group at most 100: true, a sibling task stood still at most 500 ms: true
+// The leader holds a loopback connection with bytes nobody reads and a linger of a
+// second (process_groups.c), so after SIGTERM it takes that long to exit, and a
+// look at the group finds it running, on its way out, all the while.
+import std.env.{Env}
+import std.process.{Child, Command}
+import std.time.{Instant}
+
+extern "C" {
+    func probe_role(role: Int, n: Int, extra: Int) safe -> Int
+    func probe_kills() safe -> Int
+}
+
+static LINGERS: Int = 6
+
+func lingering() -> Arc<Child> {
+    var command = Command(program: try! Env.executable_path())
+    try! command.args(["role", "{LINGERS}", "100", "0"])
+    command.pipe_stdout()
+    command.discard_stdin()
+    command.kill_on_drop()
+    command.new_process_group()
+    var child = try! command.spawn()
+    let _ = try! child.stdout!.read_until("ready\n", timeout: Duration.secs(30))
+    return try! Arc(value: move child)
+}
+
+func ends(child: Arc<Child>, after: Duration, grace: Duration) -> String {
+    sleep(after)
+    match child.value().terminate(grace) {
+        case Ok(ended) -> "Ok {ended.status}",
+        case Err(e) -> "Err {e}"
+    }
+}
+
+// Ticks every 5 ms until cancelled and answers the longest it stood still, in milliseconds.
+func ticks() -> Int {
+    var longest = 0
+    var last = Instant.now()
+    while not cancelled() {
+        sleep(Duration.ms(5))
+        let gap = last.elapsed().as_millis() as Int
+        if gap > longest { longest = gap }
+        last = Instant.now()
+    }
+    return longest
+}
+
+func main() -> Int {
+    let words = try! Env.args()
+    if words.len() > 4 && words[1] == "role" {
+        return probe_role(words[2].to_int() ?? 0, words[3].to_int() ?? 0, words[4].to_int() ?? 0)
+    }
+    let first_child = lingering()
+    let tasks = try! TaskGroup(threads: 2)
+    let first = tasks.spawn(ends(first_child, Duration.ms(0), Duration.secs(10)))
+    let second = tasks.spawn(ends(first_child, Duration.ms(20), Duration.secs(10)))
+    print("two terminates 20 ms apart: {first.join()} and {second.join()}")
+
+    let other = lingering()
+    let group = TaskGroup()
+    let ticker = group.spawn(ticks())
+    let ended = ends(other, Duration.ms(0), Duration.ms(0))
+    ticker.cancel()
+    let longest = ticker.join()
+    print("one with no grace: {ended}, a sibling task stood still at most 100 ms: {longest <= 100}")
+
+    // A cancel in the grace sends the SIGKILL at once, and the group is seen out with rests, never a spin.
+    let third = lingering()
+    let before = probe_kills()
+    let cancels = TaskGroup()
+    let waiting = cancels.spawn(ends(third, Duration.ms(0), Duration.secs(60)))
+    let beside = cancels.spawn(ticks())
+    sleep(Duration.ms(200))
+    waiting.cancel()
+    let said = waiting.join()
+    beside.cancel()
+    let stood = beside.join()
+    print("one cancelled in its grace: {said}, SIGKILLs to the group at most 100: {probe_kills() - before <= 100}, a sibling task stood still at most 500 ms: {stood <= 500}")
+    0
+}

@@ -158,9 +158,25 @@ func main() {
 }
 ```
 
-- A `Child`'s waits, `signal(Signal.Terminate)`, `kill()` and `pid()` take
-  `&self`, so share one as an `Arc<Child>`: every wait gets the same status, and a
-  signal reaches that child or nobody, ended or not.
+- A `Child`'s waits, `signal(Signal.Terminate)`, `kill()`, `terminate(grace:)` and
+  `pid()` take `&self`, so share one as an `Arc<Child>`: every wait gets the same
+  status, and a signal reaches that child or nobody, ended or not.
+- A program that starts others (a build, a test run) is stopped whole by
+  `command.new_process_group()`: `signal`, `kill`, `terminate` and the drop of a
+  `kill_on_drop` child then reach everyone in the group, and nobody outside it.
+  A Ctrl-C at the terminal no longer reaches that child, so pass it on with a
+  `SignalWatch`; and a child in a group of its own that reads the terminal is
+  stopped by the system, so `discard_stdin()` or pipe it. `new_session()` leads a
+  group too and cuts the child off from the terminal, for one that is to outlive
+  this program: `discard_stdin`, `redirect_stdout(to: &log)`, `merge_stderr`,
+  `new_session`, `spawn`, `(move child).detach()`. `spawn(in_group_of: &leader)`
+  starts a second program in a running leader's group (not a session's).
+- `child.terminate(grace: Duration.secs(10))` sends `SIGTERM`, waits for everyone
+  in the group to go, sends `SIGKILL` to what is left and returns a `Termination`:
+  `status`, and `killed`, which is false when nobody was seen at the last look,
+  not when nobody was there. It parks a task and blocks a thread, and a
+  failed look or a member of another user is a refusal it reports, with the child
+  settled.
 - A dropped `Child` panics unless a wait or a kill finished or was cancelled; one
   that timed out does not count. `kill_on_drop()` on the command kills it instead,
   and `(move child).detach()` lets it run on. The drop is what reaps the child, so

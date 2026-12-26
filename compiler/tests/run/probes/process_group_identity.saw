@@ -1,0 +1,83 @@
+// probe: stated
+// about: a child started with `new_process_group` leads a group that has its process id and is in this process's session, one started with `new_session` leads a session and a group that both have its process id, calling both gives the session in either order, and `process_group` says which, conformance row K344 (SL-1093)
+// speeds: -O0 -O2
+// c helper: process_groups.c
+// prints: no group: process_group is none, its group is this program's, its session is this program's
+// prints: new_process_group: process_group is its pid, its group is its pid, its session is this program's
+// prints: new_session: process_group is its pid, its group is its pid, its session is its pid
+// prints: both, group first: process_group is its pid, its group is its pid, its session is its pid
+// prints: both, session first: process_group is its pid, its group is its pid, its session is its pid
+// prints: a command that is spawned twice: two groups of their own, none this program's: true
+// prints: output() of a command with a group of its own: hello
+// The child waits at its standard input, so its ids are read while it runs.
+import std.process.{Child, Command}
+
+extern "C" {
+    func probe_group_of(pid: Int) safe -> Int
+    func probe_session_of(pid: Int) safe -> Int
+    func probe_own_group() safe -> Int
+    func probe_own_session() safe -> Int
+}
+
+func waiting() -> Command {
+    var command = Command(program: "/bin/sh")
+    try! command.args(["-c", "read go"])
+    command.pipe_stdin()
+    command.kill_on_drop()
+    move command
+}
+
+func word(same: Bool, own: String, other: String) -> String {
+    if same { own } else { other }
+}
+
+func ids(label: String, child: &Child) {
+    let pid = child.pid()
+    let group = child.process_group()
+    let leads = if group.is_none() { "none" } else { word(group! == pid, "its pid", "another id") }
+    let its_group = word(probe_group_of(pid) == pid, "its pid", word(probe_group_of(pid) == probe_own_group(), "this program's", "another"))
+    let its_session = word(probe_session_of(pid) == pid, "its pid", word(probe_session_of(pid) == probe_own_session(), "this program's", "another"))
+    print("{label}: process_group is {leads}, its group is {its_group}, its session is {its_session}")
+}
+
+func main() {
+    var plain = waiting()
+    let first = try! plain.spawn()
+    ids("no group", &first)
+
+    var leads = waiting()
+    leads.new_process_group()
+    let second = try! leads.spawn()
+    ids("new_process_group", &second)
+
+    var session = waiting()
+    session.new_session()
+    let third = try! session.spawn()
+    ids("new_session", &third)
+
+    var both = waiting()
+    both.new_process_group()
+    both.new_session()
+    let fourth = try! both.spawn()
+    ids("both, group first", &fourth)
+
+    var other_way = waiting()
+    other_way.new_session()
+    other_way.new_process_group()
+    let fifth = try! other_way.spawn()
+    ids("both, session first", &fifth)
+
+    // One command makes a group of its own for each child it starts.
+    let again = try! leads.spawn()
+    let apart = again.pid() != second.pid() && probe_group_of(again.pid()) == again.pid() &&
+        probe_group_of(second.pid()) == second.pid() && probe_group_of(again.pid()) != probe_own_group()
+    print("a command that is spawned twice: two groups of their own, none this program's: {apart}")
+
+    // `output` runs a child that leads a group as it runs any other.
+    var prints = Command(program: "/bin/sh")
+    try! prints.args(["-c", "echo hello"])
+    prints.new_process_group()
+    prints.kill_on_drop()
+    let result = try! prints.output()
+    print("output() of a command with a group of its own: {result.stdout.trim()}")
+}

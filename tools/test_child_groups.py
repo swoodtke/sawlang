@@ -303,8 +303,10 @@ NEW_GROUP = re.compile(r"start_new_session|setsid|preexec_fn|setpgid|setpgrp|set
                        r"|\bset -[a-zA-Z]*m|\bset -o monitor|\bsetopt monitor|(?i:leads_?(group|session))")
 # Prose describes these mechanisms without using them.
 PROSE = (".md", ".txt", ".tsv", ".json")
-# The runtime makes a group only for a program whose launch asks for one.
-EXEMPT = {"tools/child_groups.py", "tools/test_child_groups.py", "runtime/shim.c", "runtime/common/proc.saw"}
+# The runtime makes a group only for a program whose launch asks for one, and
+# `std.process` is where a launch asks, for a program that says so.
+EXEMPT = {"tools/child_groups.py", "tools/test_child_groups.py", "runtime/shim.c", "runtime/common/proc.saw",
+          "std/process.saw"}
 # A test program whose subject needs a group says at the place what ends that
 # group when its runner is stopped: `// own group: WHY`. A runner has no such
 # way out, since `child_groups.start` serves it.

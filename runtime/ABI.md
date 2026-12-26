@@ -978,7 +978,9 @@ Start the program `request` describes: its process id once it is running,
 reaps it (`__saw_rt_proc_reap`). Everything `request` points at is read before
 the call returns.
 
-`request` is a record of ten `word`s:
+`request` is a record of eleven `word`s, of which a runtime reads the last only
+when `flags` says so (flag `8`), so a caller that never joins a group may end its
+record at `flags`:
 
 | word | field | meaning |
 |------|-------|---------|
@@ -991,7 +993,13 @@ the call returns.
 | 6 | standard error | the same, or `-3`: wherever standard output goes |
 | 7 | passed | `word*`: (descriptor here, number in the child) pairs, or NULL |
 | 8 | passed count | how many pairs. A number is 3 or more and appears once; one at or above this process's limit on descriptors is `-InvalidDescriptor` |
-| 9 | flags | `1` the child inherits no variable, only those `environment` sets; `2` it leads a new process group; `4` it leads a new session, and so a new group |
+| 9 | flags | `1` the child inherits no variable, only those `environment` sets; `2` it leads a new process group; `4` it leads a new session, and so a new group; `8` it starts in the group `group` names, which it does not lead |
+| 10 | group | read only with flag `8`: the id of the group to start in, `1` or more. With flag `2` or `4` too, or below `1`, the request is `-Invalid` |
+
+A group is joined by the id of its leader, which the caller holds unreaped, so
+the group exists. `setpgid` refuses (`EPERM`, POSIX) a group that has nobody
+left and one of another session, and a session leader's group is always
+another's; the launch then fails as a failed exec does, `-(256 + PermissionDenied)`.
 
 A request outside this table, a flag it does not name included, is `-Invalid`,
 so a newer std never has a field ignored by an older runtime. A field added to
@@ -1014,6 +1022,45 @@ included), or `-tag`. Any number of callers may ask, at once or later, and get
 the same answer until the reap. The hosted body is `waitid` with `WNOWAIT`, in
 `shim.c`.
 
+### `__saw_rt_proc_group_running(group: word) -> word`
+A look at the process group `group` and at the child that has that id, which the
+caller holds unreaped. It answers:
+
+- `0`: nobody runs;
+- `1`: somebody runs whom a signal of this process can reach, or who is on the way
+  out;
+- `2`: somebody runs, and all who do are another user's, whom no signal of this
+  process reaches;
+- `-tag`: it could not look; a `group` below 1 is `-Invalid`.
+
+A member that has ended and is not reaped yet does not run, so a caller that holds
+the leader's id sees a group empty as soon as everyone has stopped. The child
+itself is asked by `waitid`, as `__saw_rt_proc_exit_status` asks, wherever it has
+moved to: a child that has left its group still runs, and a `pid` that is no
+child of this process is `-tag`, which a caller reads as: nothing may be signalled.
+Each running member is asked with `kill(member, 0)`: `0` reaches it, `ESRCH` says
+it is on its way out, and `EPERM` that it is another user's. `killpg` cannot say,
+since macOS answers it `EPERM` for a group of nothing but ended members, for one
+that is exiting and for another user's alike. A member whose exit is slow, held by
+a socket that lingers, is still reached by `kill(member, 0)` on both hosts, and
+counts as `1`.
+
+The hosted body lists the members: `sysctl` `KERN_PROC_PGRP` on macOS, and on
+Linux `getpgid(pid) == group` picks them from `/proc` and only a member's `stat` is
+opened. `ENOENT` and `ESRCH` there mean that a process has ended; any other failure
+to open or read a member's `stat`, and an error of `readdir`, are `-tag`, never
+`0`. A state `Z` with a `num_threads` above 1 is a process whose main thread has
+gone by `pthread_exit` while the others run, and runs. With `/proc` mounted with
+`hidepid`, another user's processes are not listed: a group with such a member
+looks empty of it.
+
+A look is one moment. A member that is created after the look, or one that has been
+made and is not yet listed, is not in it, so `0` says that nobody was seen and not
+that nobody was there. A caller that must leave none sends its `SIGKILL` and looks
+again, until `0`: every member a look listed has been sent the signal then, and a
+member that was made later was made by one a signal had not reached yet, which is
+what the repeated look is for. No host this has run on has shown otherwise.
+
 ### `__saw_rt_proc_reap(pid: word) -> word`
 Reap the child `pid` if it has ended: `0`, which frees its process id,
 `-WouldBlock` while it runs, or `-tag`. Never waits.
@@ -1026,9 +1073,23 @@ or as every process.
 **Called only before `__saw_rt_proc_reap`**, while the id is still the child's,
 which is what keeps the signal from reaching any other process. A child that has
 ended answers `0`: the signal has no effect, and
-`__saw_rt_proc_exit_status` says how it ended. `group` is reserved for
-signalling the group a child leads. Every value but `0` is `-Invalid`, so a std
-that asks for a group never has the child alone signalled instead.
+`__saw_rt_proc_exit_status` says how it ended. `group` is `0` for the child
+alone and `1` for the group `pid` leads, `killpg`: **the caller holds the id
+unreaped, and the child leads that group**, which is what keeps the signal from
+reaching another. Every other value is `-Invalid`, so a std that asks for what a
+runtime lacks never has the child alone signalled instead. A group that has
+nobody left to reach answers `0`, as an ended child does, and a member of another
+user that cannot be signalled is `-PermissionDenied`. With `group` `1` it is
+`killpg`, and, where `getpgid(pid)` is not `pid`, the child itself by `kill`
+too, since it has moved out and `killpg` does not reach it; never the group it has
+moved to. macOS answers `killpg` `EPERM` for a group of nothing but ended members,
+for one of another user, and for a member that is exiting, and Linux answers `0`
+when it reached anybody, an ended member that is not reaped included. On `EPERM`
+the hosted body takes one look (`__saw_rt_proc_group_running`), with no retry and no
+rest: `2` is `-PermissionDenied`; `0` and `1` are `0`, since whoever is on the way
+out needs no signal, whoever must be gone is looked at again by the caller, and a
+`1` that is a member reachable after all, one that joined between the two calls,
+is for that caller's next look. A look that failed is its own `-tag`.
 
 ### `__saw_rt_pipe_open(ends_out: word*, ours: word) -> word`
 A pipe between this process and a child it is about to start: `0` with the read
@@ -2013,6 +2074,7 @@ a flag bit.
 | SL-1093 (pipes) | `__saw_rt_pipe_write`, `__saw_rt_set_blocking`, `__saw_rt_descriptors_ready_fd` and `__saw_rt_descriptor_wait`: four new symbols, behind `PipeWriter`, `Command.redirect_stdin`, `Child.output` and the pipes in thread context. A hosted runtime owes all four. `__saw_rt_pipe_open` gains a promise: a write end this process keeps is ready for `__saw_rt_pipe_write`. No signature moved |
 | SL-1428 | the guard below each stack is written down: a range no load or store may touch, 4 KiB or, on RISC-V, 8, which a hosted runtime puts below every stack. A hosted object for a bare-metal triple now probes its stack against it, and defines the memory, integer and soft-float routines a freestanding one does. No symbol, no signature |
 | SL-1093 (surroundings) | `__saw_rt_descriptor_duplicate`: one new symbol, behind `Command.redirect_stdin`, `redirect_stdout` and `redirect_stderr` of a `File`. A hosted runtime owes it. `__saw_rt_set_blocking` **changed** behaviour with the same signature: on macOS a socket's writes raise `SIGPIPE` again. No signature moved |
+| SL-1093 (groups) | `__saw_rt_proc_group_running`: one new symbol, behind `Child.terminate`, `kill` and the drop of a `kill_on_drop` child that leads a group, answering `0`, `1`, `2` or `-tag`. A hosted runtime owes it. `__saw_rt_proc_signal`'s `group` takes `1`, the group `pid` leads, where it was reserved. `__saw_rt_proc_start`'s record is eleven words, the last read only with the new flag `8`, which starts the child in a group a caller names, so a caller of ten words and a runtime that predates the flag, which refuses it, stay correct. No signature moved |
 
 ## The compiler → executor boundary (design 118)
 

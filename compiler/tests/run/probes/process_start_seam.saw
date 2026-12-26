@@ -1,5 +1,5 @@
 // probe: stated
-// about: `__saw_rt_proc_start` puts each part of its record in place, the directory, the environment's changes, the standard streams, passed descriptors at their numbers and nothing else, a group or a session, and names what it could not do, conformance row K330; a child's end is read any number of times before the reap that frees its pid; and `__saw_rt_proc_signal` signals a child by a portable tag, answers 0 for one that has ended, and refuses a tag or a group it does not know (SL-1093)
+// about: `__saw_rt_proc_start` puts each part of its record in place, the directory, the environment's changes, the standard streams, passed descriptors at their numbers and nothing else, a group or a session, and names what it could not do, conformance rows K330 and K346; a child's end is read any number of times before the reap that frees its pid; `__saw_rt_proc_signal` signals a child by a portable tag, or the group it leads, answers 0 for one that has ended and for a group of ended members, and refuses a tag or a group it does not know; `__saw_rt_proc_group_running` says whether a group has a member that has not ended; and a record's eleventh word starts a child in a group another leads, only with its flag (SL-1093)
 // speeds: -O0 -O2
 // c helper: process_start_seam.c
 // prints: environment: added, removed, kept
@@ -35,7 +35,14 @@
 // prints: no process: -14 -14
 // prints: signalled with SIGUSR1's tag, then SIGKILL's: 0 0, ended by SIGKILL: 265
 // prints: signalled after its end: 0, its status as before: 265
-// prints: a tag nobody defines, a group: -14 -14
+// prints: a tag nobody defines, a group nobody defines: -14 -14
+// prints: a group with a member running: 1
+// prints: a child started in the group of another: true
+// prints: a signal to the group ends its leader: 265
+// prints: a group of members that ended and are not reaped: running 0, a signal is 0
+// prints: a look after the leader is reaped, which is no child any more, fails: true
+// prints: no group below 1: -14 -14, no signal to one: -14 -14
+// prints: a group to join with a group or a session of its own, with none, and one that is not there: -14 -14 -14 -267
 // prints: with standard input closed, a pipe's ends are above the streams: true
 // The seams are called as std calls them (runtime/ABI.md, "Process spawn").
 // The child that lists its descriptors is this program again, run with
@@ -59,11 +66,27 @@ struct Request {
     flags: Int
 }
 
+// The same with the eleventh word, which the runtime reads only with `JOINS_GROUP`.
+struct JoiningRequest {
+    program: UnsafePointer<Int8>
+    arguments: UnsafePointer<UnsafePointer<Int8>>
+    environment: Int
+    directory: Int
+    standard_input: Int
+    standard_output: Int
+    standard_error: Int
+    passed: Int
+    passed_count: Int
+    flags: Int
+    group: Int
+}
+
 extern "C" {
     func __saw_rt_proc_start(request: UnsafePointer<Request>) -> Int
     func __saw_rt_proc_exit_status(pid: Int) -> Int
     func __saw_rt_proc_reap(pid: Int) -> Int
     func __saw_rt_proc_signal(pid: Int, group: Int, signal: Int) -> Int
+    func __saw_rt_proc_group_running(group: Int) -> Int
     func __saw_rt_pipe_open(ends_out: UnsafePointer<Int>, ours: Int) -> Int
     func __saw_rt_sleep_ns(ns: UInt64) safe
     func __saw_rt_descriptor_duplicate(fd: Int, lowest: Int) safe -> Int
@@ -89,9 +112,11 @@ static FOLLOWS_OUTPUT: Int = -3
 static CLEAR_ENVIRONMENT: Int = 1
 static LEADS_GROUP: Int = 2
 static LEADS_SESSION: Int = 4
+static JOINS_GROUP: Int = 8
 static WOULD_BLOCK: Int = -1
 // Portable signal tags (runtime/ABI.md).
 static USER1_TAG: Int = 5
+static TERMINATE_TAG: Int = 1
 static KILL_TAG: Int = 8
 static TICK_NANOS: UInt64 = 1_000_000
 static F_GETFD: Int32 = 1
@@ -242,6 +267,8 @@ func child_mode(program: String) unsafe -> Bool {
     let mode = argument_or(1, "")
     if mode.equals("holds") {
         print(holds())
+    } else if mode.equals("group") {
+        print("{}", getpgrp())
     } else if mode.equals("leads") {
         print("{} {}", getpgrp() == getpid(), getsid(0) == getpid())
     } else {
@@ -385,11 +412,86 @@ func signals() unsafe {
     print("signalled with SIGUSR1's tag, then SIGKILL's: {} {}, ended by SIGKILL: {}", first, second, unreaped(pid))
     print("signalled after its end: {}, its status as before: {}", __saw_rt_proc_signal(pid, 0, KILL_TAG),
           __saw_rt_proc_exit_status(pid))
-    print("a tag nobody defines, a group: {} {}", __saw_rt_proc_signal(pid, 0, 99),
-          __saw_rt_proc_signal(pid, 1, KILL_TAG))
+    print("a tag nobody defines, a group nobody defines: {} {}", __saw_rt_proc_signal(pid, 0, 99),
+          __saw_rt_proc_signal(pid, 2, KILL_TAG))
     let _ = ended(pid)
     let _ = close(said as Int32)
     let _ = close(ours as Int32)
+}
+
+// The record of a start that joins `group` (or asks to with another word), and what it
+// answers; a child that started is reaped.
+func joining(program: String, flags: Int, group: Int, output: Int) unsafe -> Int {
+    var argv = Vector<UnsafePointer<Int8>>()
+    try! argv.push(c_text(program))
+    try! argv.push(c_text("group"))
+    try! argv.push(0 as UnsafePointer<Int8>)
+    var request = JoiningRequest(program: c_text(program), arguments: (&var argv[0]) as UnsafePointer<UnsafePointer<Int8>>,
+                                 environment: 0, directory: 0, standard_input: INHERITED, standard_output: output,
+                                 standard_error: INHERITED, passed: 0, passed_count: 0, flags: flags, group: group)
+    __saw_rt_proc_start(((&var request) as UnsafePointer<Int8>) as UnsafePointer<Request>)
+}
+
+// A leader of a group that starts a member of it and waits at its input, which a
+// pipe of this program's holds; its group is signalled and asked after.
+func groups(program: String) unsafe {
+    let (theirs, ours) = pipe_ends(1)
+    let (said, says) = pipe_ends(0)
+    var setup = Setup()
+    // own group: the leader ends when the pipe it reads closes with this program, and its member's sleep ends by itself.
+    setup.flags = LEADS_GROUP
+    setup.input = theirs
+    setup.output = says
+    let leader = start("/bin/sh", ["-c", "sleep 30 >&- & echo ready; exec >&-; read gate; exit 4"], &setup)
+    let _ = close(theirs as Int32)
+    let _ = close(says as Int32)
+    if leader < 0 {
+        panic("the leader did not start: {}", leader)
+    }
+    let _ = collected(said)
+    print("a group with a member running: {}", __saw_rt_proc_group_running(leader))
+
+    // A child of another group's, started in the leader's, is found there.
+    let (joined_said, joined_says) = pipe_ends(0)
+    let member = joining(program, JOINS_GROUP, leader, joined_says)
+    let _ = close(joined_says as Int32)
+    print("a child started in the group of another: {}", collected(joined_said).equals("{leader}"))
+    let _ = ended(member)
+    let _ = close(joined_said as Int32)
+
+    let sent = __saw_rt_proc_signal(leader, 1, KILL_TAG)
+    print("a signal to the group ends its leader: {}", unreaped(leader))
+    while __saw_rt_proc_group_running(leader) == 1 {
+        __saw_rt_sleep_ns(TICK_NANOS)
+    }
+    print("a group of members that ended and are not reaped: running {}, a signal is {}",
+          __saw_rt_proc_group_running(leader), __saw_rt_proc_signal(leader, 1, TERMINATE_TAG) + sent)
+    let _ = __saw_rt_proc_reap(leader)
+    print("a look after the leader is reaped, which is no child any more, fails: {}", __saw_rt_proc_group_running(leader) < 0)
+    print("no group below 1: {} {}, no signal to one: {} {}", __saw_rt_proc_group_running(0),
+          __saw_rt_proc_group_running(-3), __saw_rt_proc_signal(0, 1, TERMINATE_TAG),
+          __saw_rt_proc_signal(-3, 1, TERMINATE_TAG))
+    let _ = close(ours as Int32)
+    let _ = close(said as Int32)
+
+    // A group to join is one the request names, and one that is there.
+    let (stays, holds) = pipe_ends(1)
+    var gated = Setup()
+    // own group: the leader ends when the pipe it reads closes with this program.
+    gated.flags = LEADS_GROUP
+    gated.input = stays
+    let chief = start("/bin/sh", ["-c", "read gate"], &gated)
+    let _ = close(stays as Int32)
+    // own group: the request is refused, so no child starts.
+    let both = joining(program, JOINS_GROUP | LEADS_GROUP, chief, INHERITED)
+    // own group: the request is refused, so no child starts.
+    let session = joining(program, JOINS_GROUP | LEADS_SESSION, chief, INHERITED)
+    let none = joining(program, JOINS_GROUP, 0, INHERITED)
+    let gone = joining(program, JOINS_GROUP, ABOVE_ANY_LIMIT, INHERITED)
+    print("a group to join with a group or a session of its own, with none, and one that is not there: {} {} {} {}",
+          both, session, none, gone)
+    let _ = close(holds as Int32)
+    let _ = ended(chief)
 }
 
 func main() unsafe {
@@ -439,6 +541,7 @@ func main() unsafe {
     duplicates(program)
     ends()
     signals()
+    groups(program)
     let _ = close(0)
     let (low, high) = pipe_ends(0)
     print("with standard input closed, a pipe's ends are above the streams: {}", low > 2 && high > 2)

@@ -18926,8 +18926,34 @@ Result<Timed<ExitStatus>, SystemError>` gives up after its timeout and leaves
 the child as it was. `signal(which:)` sends one of `std.signal`'s signals, and
 `kill()` sends `SIGKILL` and waits. The drop is what reaps the child, and
 nothing else does, so its process id names no other process while the `Child`
-lives, and a signal sent through it reaches that child or nobody: one that has
-ended is no failure, and its status stays what it was. A `Child`'s fate is
+lives, and a signal sent through it reaches that child, or its whole process
+group when it leads one, or nobody: one that has ended is no failure, and its
+status stays what it was. A command that says `new_process_group()` or
+`new_session()` starts its child as the leader of a group whose id is the
+child's pid, held until the drop as the pid is: `signal`, `kill` and the drop of
+a `kill_on_drop` child then reach every process in the group, the child itself
+ended or not, wherever the child itself has moved to and never the group it
+moved to, and nobody outside it, this process included; `signal` is `Ok` when it
+reached somebody, and members of another user, whom no signal of this process
+reaches, are reported by `kill` and `terminate`, which look at the group, as
+`PermissionDenied` once everyone else has ended; `kill` waits until nobody in the
+group runs, and the drop of a `kill_on_drop` child looks again for a tenth of a
+second at most; `wait` and `output` wait for the child alone, and
+`process_group() -> Int?` is the id or `None`. A
+process the child starts that starts a group or session of its own is out of it.
+`terminate(grace:) -> Result<Termination, SystemError>`, a pair, sends `SIGTERM`
+to the child or its group, waits at most `grace` for everyone to have gone (a
+task parks on a lone child's end, and a group, which has no event for its end, is
+looked at every 20 ms), sends `SIGKILL` to whatever is left, waits for the
+child, and answers `Termination { status, killed }`, `killed` saying whether
+somebody was seen at the last look before the `SIGKILL`, which is sent whatever
+the look saw and, for a group, until nobody in it runs; a cancel in the grace
+cuts it short, and `false` says that nobody was seen and not that nobody was
+there. `spawn(in_group_of: &Child)` starts a child in a group a leader holds,
+so the leader's signals reach it and its own reach it alone; it is
+`InvalidArgument` for a leader that leads no group or a session (a group lies
+in one session, and this process's is another) and for a command that leads a
+group or session itself. A `Child`'s fate is
 written: one dropped with no finished or cancelled `wait`, `kill` or `output` panics
 naming the program, one that timed out or reached its limit not counting; `kill_on_drop()` on the
 `Command` makes the drop kill the child instead, and `detach()` consumes the

@@ -1,6 +1,6 @@
 # The cone of compiler/tests/std/cone/process_wait_blocking.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 175 declarations in 16 modules
+# 178 declarations in 16 modules
 
 std.alloc: 8
   extern __saw_rt_alloc
@@ -74,7 +74,8 @@ std.prelude: 18
   struct Range
   struct UnsafeMutableInterior
 
-std.process: 52
+std.process: 55
+  enum CommandGroup
   enum CommandStream
   enum ExitStatus
   enum ProcessFlag
@@ -89,6 +90,7 @@ std.process: 52
   func orphans_push
   func orphans_sweep
   func process_awaited
+  func process_flags
   func process_holds_nul
   func process_let_go
   func process_reader
@@ -100,6 +102,7 @@ std.process: 52
   func stream_ends
   init Command.init
   method Child.deinit
+  method Child.reach
   method Child.settled_by
   method Child.wait
   method Command.put_passed

@@ -1,0 +1,310 @@
+// probe: stated
+// about: `Child.terminate` sends SIGTERM, waits out its grace, and sends SIGKILL to what is left, for a child alone and for the whole group of one that leads it: the four gate cases (a script that ends by itself, one that cleans up at TERM, one that ignores it and is killed, and one whose shell dies at TERM while a child of it takes 0.3 s to clean up, which `killed: false` says nobody was seen of), a grace of zero, a cancel during the grace, two terminates at once, one beside a wait, the last handle dropped elsewhere during one, one from a thread, and a member that starts others as the group is killed, conformance row K345 (SL-1093)
+// speeds: -O0 -O2
+// c helper: process_groups.c
+// prints: no group, ends by itself: exited with code 0, killed: false, log: [done]
+// prints: no group, cleans up at TERM: exited with code 0, killed: false, log: [cleaned]
+// prints: no group, ignores TERM: ended by signal 9 (SIGKILL), killed: true, log: []
+// prints: a group, ends by itself: exited with code 0, killed: false, log: [done]
+// prints: a group, cleans up at TERM: exited with code 0, killed: false, log: [cleaned]
+// prints: a group, ignores TERM: ended by signal 9 (SIGKILL), killed: true, log: []
+// prints: a group, its shell dies at TERM and a child of it cleans up late: ended by signal 15 (SIGTERM), killed: false, log: [cleaned]
+// prints: a grace of zero, no group: ended by signal 9 (SIGKILL), killed: true
+// prints: a grace of zero, a group: ended by signal 9 (SIGKILL), killed: true
+// prints: a cancel during the grace, no group: the answer is a termination or Interrupted: true, the child ended by signal 9 (SIGKILL)
+// prints: a cancel during the grace, a group: ended by signal 9 (SIGKILL), killed: true, members left: 0
+// prints: two at once, no group: ended by signal 9 (SIGKILL) and ended by signal 9 (SIGKILL)
+// prints: two at once, a group: ended by signal 9 (SIGKILL) and ended by signal 9 (SIGKILL)
+// prints: two at once, a group that cleans up: exited with code 0 and exited with code 0
+// prints: beside a wait, no group: the wait was told ended by signal 9 (SIGKILL), terminate ended by signal 9 (SIGKILL)
+// prints: beside a wait, a group that cleans up: the wait was told exited with code 0, terminate exited with code 0
+// prints: the last handle dropped elsewhere during it: exited with code 0, killed: false, members left: 0
+// prints: from a thread, no group: ended by signal 9 (SIGKILL), killed: true
+// prints: from a thread, a group that cleans up: exited with code 0, killed: false
+// prints: a child that has ended with its group alive: its group is ended: exited with code 3, killed: true, members left: 0
+// prints: a member that starts others during the kill: 10 of 10 left nobody
+// prints: signals sent to a process or group that was no child: 0
+// A gate script says `ready` once its traps are set. The log is a file the script
+// appends to, so a line in it by the time `terminate` returns was written before
+// it did. The script of the last gate case has its own child ignore nothing: its
+// shell has no trap, so SIGTERM ends it, and the child that traps it sleeps 0.3 s
+// before it writes, as a program with something to put away does. A child that
+// leads no group is told of its own TERM alone, so that gate case has no such
+// child.
+import std.env.{Env}
+import std.file.{File}
+import std.path.{Path}
+import std.process.{Child, Command, Termination}
+import std.signal.{Signal}
+import std.systemerror.{SystemErrorKind}
+
+extern "C" {
+    func getpid() safe -> Int32
+    func probe_stray_signals() safe -> Int
+    func probe_group_members(group: Int) safe -> Int
+}
+
+enum Shape { case Plain, case Group }
+
+// Longer than any of these takes, so that a grace that runs out is a failure.
+func long_grace() -> Duration {
+    Duration.secs(60)
+}
+
+func names(shape: Shape) -> String {
+    match shape {
+        case Plain -> "no group",
+        case Group -> "a group"
+    }
+}
+
+func ends_by_itself() -> String {
+    "echo done >> \"$1\""
+}
+
+func cleans_up() -> String {
+    "trap 'echo cleaned >> \"$1\"; exit 0' TERM; echo ready; while :; do sleep 1 & wait; done"
+}
+
+func ignores() -> String {
+    "trap '' TERM; echo ready; while :; do sleep 1; done"
+}
+
+// The shell has no trap; its child cleans up late.
+func dies_early() -> String {
+    "sh -c 'trap \"sleep 0.3; echo cleaned >> \\\"\\$1\\\"; exit 0\" TERM; echo ready; while :; do sleep 1 & wait; done' inner \"$1\" & wait"
+}
+
+// A script that answers SIGTERM with a line and goes on, so the grace is spent.
+func stubborn() -> String {
+    "trap 'echo got-term' TERM; echo ready; while :; do sleep 1; done"
+}
+
+// A member that is starting four hundred others as the group is killed.
+func spawner() -> String {
+    "echo ready; i=0; while [ $i -lt 400 ]; do sleep 30 & i=$((i+1)); done; wait"
+}
+
+func gate(script: String, log: String, shape: Shape) -> Command {
+    var command = Command(program: "/bin/sh")
+    try! command.args(["-c", script, "gate", log])
+    command.discard_stdin()
+    command.pipe_stdout()
+    command.kill_on_drop()
+    if shape == Shape.Group { command.new_process_group() }
+    move command
+}
+
+func log_of(path: String) -> String {
+    match File.open(Path(path)) {
+        case Ok(file) -> {
+            var reader = move file
+            match reader.read() {
+                case Ok(bytes) -> {
+                    match bytes.to_string() {
+                        case Ok(text) -> text.trim(),
+                        case Err(_) -> "not text"
+                    }
+                },
+                case Err(_) -> ""
+            }
+        },
+        case Err(_) -> ""
+    }
+}
+
+func forget(path: String) {
+    let _ = File.remove(Path(path))
+}
+
+func ready(child: &var Child) {
+    let _ = try! child.stdout!.read_until("ready\n", timeout: long_grace())
+}
+
+func says(ended: Termination) -> String {
+    "{ended.status}, killed: {ended.killed}"
+}
+
+func one_gate(place: String, label: String, script: String, shape: Shape, waits: Bool, grace: Duration) {
+    let log = "{place}.log"
+    forget(log)
+    var child = try! gate(script, log, shape).spawn()
+    if not waits { ready(&var child) } else { let _ = try! child.wait() }
+    let ended = try! child.terminate(grace)
+    print("{names(shape)}, {label}: {says(ended)}, log: [{log_of(log)}]")
+    forget(log)
+}
+
+func gate_cases(place: String, shape: Shape) {
+    one_gate(place, "ends by itself", ends_by_itself(), shape, true, long_grace())
+    one_gate(place, "cleans up at TERM", cleans_up(), shape, false, long_grace())
+    one_gate(place, "ignores TERM", ignores(), shape, false, Duration.ms(50))
+}
+
+func dies_at_term(place: String) {
+    let log = "{place}.log"
+    forget(log)
+    var child = try! gate(dies_early(), log, Shape.Group).spawn()
+    ready(&var child)
+    let ended = try! child.terminate(long_grace())
+    print("a group, its shell dies at TERM and a child of it cleans up late: {says(ended)}, log: [{log_of(log)}]")
+    forget(log)
+}
+
+func grace_of_zero(place: String) {
+    let shapes: Vector<Shape> = [Shape.Plain, Shape.Group]
+    for shape in shapes {
+        var child = try! gate(ignores(), "{place}.log", shape).spawn()
+        ready(&var child)
+        let ended = try! child.terminate(Duration.ms(0))
+        print("a grace of zero, {names(shape)}: {says(ended)}")
+    }
+}
+
+// The task's part: a terminate with a long grace, which a cancel ends.
+func terminates(child: Arc<Child>) -> String {
+    match child.value().terminate(long_grace()) {
+        case Ok(ended) -> says(ended),
+        case Err(e) -> if e.kind() == SystemErrorKind.Interrupted { "interrupted" } else { "{e}" }
+    }
+}
+
+func cancelled_in_the_grace(place: String, shape: Shape) {
+    var child = try! gate(stubborn(), "{place}.log", shape).spawn()
+    var out = child.stdout.take()!
+    let _ = try! out.read_until("ready\n", timeout: long_grace())
+    let group = child.process_group() ?? 0
+    let shared = try! Arc(value: move child)
+    let tasks = TaskGroup()
+    let task = tasks.spawn(terminates(shared))
+    // Its SIGTERM has gone once the script says so, and then the grace is running.
+    let _ = try! out.read_until("got-term\n", timeout: long_grace())
+    task.cancel()
+    let answer = task.join()
+    let status = try! shared.value().wait()
+    if shape == Shape.Group {
+        print("a cancel during the grace, a group: {answer}, members left: {probe_group_members(group)}")
+    } else {
+        let fine = answer == "interrupted" || answer == "ended by signal 9 (SIGKILL), killed: true"
+        print("a cancel during the grace, no group: the answer is a termination or Interrupted: {fine}, the child {status}")
+    }
+}
+
+func two_at_once(place: String, script: String, shape: Shape, grace: Duration, label: String) {
+    var child = try! gate(script, "{place}.log", shape).spawn()
+    var out = child.stdout.take()!
+    let _ = try! out.read_until("ready\n", timeout: long_grace())
+    let shared = try! Arc(value: move child)
+    let tasks = try! TaskGroup(threads: 2)
+    let first = tasks.spawn(ends(shared, grace))
+    let second = tasks.spawn(ends(shared, grace))
+    print("two at once, {label}: {first.join()} and {second.join()}")
+    forget("{place}.log")
+}
+
+func ends(child: Arc<Child>, grace: Duration) -> String {
+    match child.value().terminate(grace) {
+        case Ok(ended) -> "{ended.status}",
+        case Err(e) -> "{e}"
+    }
+}
+
+func waits(child: Arc<Child>) -> String {
+    match child.value().wait() {
+        case Ok(status) -> "{status}",
+        case Err(e) -> "{e}"
+    }
+}
+
+func beside_a_wait(place: String, script: String, shape: Shape, grace: Duration, label: String) {
+    var child = try! gate(script, "{place}.log", shape).spawn()
+    ready(&var child)
+    let shared = try! Arc(value: move child)
+    let tasks = try! TaskGroup(threads: 2)
+    let waiter = tasks.spawn(waits(shared))
+    let ended = try! shared.value().terminate(grace)
+    print("beside a wait, {label}: the wait was told {waiter.join()}, terminate {ended.status}")
+    forget("{place}.log")
+}
+
+func last_handle_elsewhere(place: String) {
+    // The script tells that its SIGTERM came, and takes its time over it.
+    let script = "trap 'echo got-term; sleep 0.3; exit 0' TERM; echo ready; while :; do sleep 1 & wait; done"
+    var child = try! gate(script, "{place}.log", Shape.Group).spawn()
+    var out = child.stdout.take()!
+    let _ = try! out.read_until("ready\n", timeout: long_grace())
+    let group = child.process_group() ?? 0
+    var shared = try! Arc(value: move child)
+    let tasks = try! TaskGroup(threads: 2)
+    let task = tasks.spawn(finishes(shared))
+    let _ = try! out.read_until("got-term\n", timeout: long_grace())
+    // The task holds the one handle that is left while it is still in `terminate`.
+    let _ = move shared
+    print("the last handle dropped elsewhere during it: {task.join()}, members left: {probe_group_members(group)}")
+}
+
+func finishes(child: Arc<Child>) -> String {
+    let ended = try! child.value().terminate(long_grace())
+    says(ended)
+}
+
+func from_a_thread(place: String, script: String, shape: Shape, grace: Duration, label: String) {
+    var child = try! gate(script, "{place}.log", shape).spawn()
+    ready(&var child)
+    let shared = try! Arc(value: move child)
+    var thread = try! Thread.spawn { [shared, grace] in finishes_in(shared, grace) }
+    print("from a thread, {label}: {thread.join()}")
+    forget("{place}.log")
+}
+
+func finishes_in(child: Arc<Child>, grace: Duration) -> String {
+    says(try! child.value().terminate(grace))
+}
+
+func ended_with_its_group(place: String) {
+    // The leader waits for its member to be ready and ends, and the member
+    // ignores SIGTERM and runs on.
+    var command = gate("sh -c 'trap \"\" TERM; echo ready; while :; do sleep 1; done' & read go; exit 3", "{place}.log", Shape.Group)
+    command.pipe_stdin()
+    var child = try! command.spawn()
+    ready(&var child)
+    let group = child.pid()
+    try! child.stdin!.write("go\n")
+    let _ = try! child.wait()
+    let ended = try! child.terminate(Duration.ms(20))
+    print("a child that has ended with its group alive: its group is ended: {says(ended)}, members left: {probe_group_members(group)}")
+}
+
+func starts_during_the_kill(place: String) {
+    var clean = 0
+    for _ in 0..10 {
+        var child = try! gate(spawner(), "{place}.log", Shape.Group).spawn()
+        ready(&var child)
+        let group = child.pid()
+        let _ = try! child.terminate(Duration.ms(0))
+        if probe_group_members(group) == 0 { clean += 1 }
+    }
+    print("a member that starts others during the kill: {clean} of 10 left nobody")
+}
+
+func main() {
+    let root = match Env.get("TMPDIR") { case Ok(set) -> set, case Err(_) -> "/tmp" }
+    let place = Path(root).join("saw_probe_terminate_{getpid()}").as_string()
+    gate_cases(place, Shape.Plain)
+    gate_cases(place, Shape.Group)
+    dies_at_term(place)
+    grace_of_zero(place)
+    cancelled_in_the_grace(place, Shape.Plain)
+    cancelled_in_the_grace(place, Shape.Group)
+    two_at_once(place, stubborn(), Shape.Plain, Duration.ms(50), "no group")
+    two_at_once(place, stubborn(), Shape.Group, Duration.ms(50), "a group")
+    two_at_once(place, cleans_up(), Shape.Group, long_grace(), "a group that cleans up")
+    beside_a_wait(place, stubborn(), Shape.Plain, Duration.ms(50), "no group")
+    beside_a_wait(place, cleans_up(), Shape.Group, long_grace(), "a group that cleans up")
+    last_handle_elsewhere(place)
+    from_a_thread(place, stubborn(), Shape.Plain, Duration.ms(50), "no group")
+    from_a_thread(place, cleans_up(), Shape.Group, long_grace(), "a group that cleans up")
+    ended_with_its_group(place)
+    starts_during_the_kill(place)
+    print("signals sent to a process or group that was no child: {}", probe_stray_signals())
+}

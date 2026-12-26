@@ -1,0 +1,123 @@
+// probe: stated
+// about: a child that led a group and has moved into another, its parent's or one a process of its own leads, is still signalled, killed, terminated and dropped, by a signal to the child itself, and the group it moved to is never signalled: its other member answers alive, and nothing was sent to this program's own group; the child in no group is the control (placed: where it is expected, its parent's group or the other's), conformance row K344 (SL-1093)
+// speeds: -O0 -O2
+// c helper: process_groups.c
+// prints: its parent's group, signal: placed true, ended by signal 15 (SIGTERM)
+// prints: its parent's group, kill: placed true, ended by signal 9 (SIGKILL)
+// prints: its parent's group, terminate: placed true, ended by signal 15 (SIGTERM), killed false
+// prints: its parent's group, drop: placed true, gone
+// prints: its parent's group, a child that ignores SIGTERM, terminate: placed true, ended by signal 9 (SIGKILL), killed true
+// prints: a group a process of its own leads, signal: placed true, ended by signal 15 (SIGTERM), the other member says alive
+// prints: a group a process of its own leads, kill: placed true, ended by signal 9 (SIGKILL), the other member says alive
+// prints: a group a process of its own leads, terminate: placed true, ended by signal 15 (SIGTERM), killed false, the other member says alive
+// prints: a group a process of its own leads, drop: placed true, gone, the other member says alive
+// prints: no group, signal: placed true, ended by signal 15 (SIGTERM)
+// prints: no group, kill: placed true, ended by signal 9 (SIGKILL)
+// prints: no group, terminate: placed true, ended by signal 15 (SIGTERM), killed false
+// prints: no group, drop: placed true, gone
+// prints: signals sent to a process or group that was no child, this program's own group included: 0
+// The child is this program again, in a role (process_groups.c). It says `ready`
+// once it has moved, and `ready PID` when the group it moved to has a member of its
+// own, which holds descriptor 3, answers on it once it is told to, and has no other
+// descriptor but that, so the end of the child's standard output is the child's
+// alone. A child that no signal reaches ends by its own alarm in forty seconds.
+import std.env.{Env}
+import std.net.{TcpStream}
+import std.process.{Child, Command, PipeReader}
+import std.signal.{Signal}
+
+extern "C" {
+    func probe_role(role: Int, n: Int, extra: Int) safe -> Int
+    func probe_stray_signals() safe -> Int
+    func probe_group_of(pid: Int) safe -> Int
+    func probe_own_group() safe -> Int
+}
+
+static STAYS: Int = 1
+static LEAVES_FOR_PARENT: Int = 2
+static LEAVES_FOR_SIBLING: Int = 3
+
+enum Way { case Signals, case Kills, case Terminates, case Drops }
+
+func way_name(way: Way) -> String {
+    match way {
+        case Signals -> "signal",
+        case Kills -> "kill",
+        case Terminates -> "terminate",
+        case Drops -> "drop"
+    }
+}
+
+func collect(reader: &var PipeReader) -> String {
+    var text = ""
+    while {
+        let more = try! reader.read()
+        if more.is_empty() { return text }
+        text = "{text}{try! more.to_string()}"
+    }
+}
+
+func cell(role: Int, label: String, way: Way, deaf: Int) {
+    let (ours, theirs) = try! TcpStream.pair()
+    var command = Command(program: try! Env.executable_path())
+    try! command.args(["role", "{role}", "0", "{deaf}"])
+    command.pipe_stdout()
+    command.discard_stdin()
+    command.kill_on_drop()
+    if role != STAYS { command.new_process_group() }
+    try! command.pass(move theirs, number: 3)
+    var child = try! command.spawn()
+    var out = child.stdout.take()!
+    let said = try! out.read_until("\n", timeout: Duration.secs(30))
+    let words = match said {
+        case Value(bytes) -> (try! bytes.to_string()).trim(),
+        case TimedOut -> "no word"
+    }
+    let pid = child.pid()
+    var sibling = 0
+    if role == LEAVES_FOR_SIBLING { sibling = words.substring(6, words.len()).to_int() ?? 0 }
+    // Where it is now: its parent's group is this program's, and the other has the id of its leader.
+    let expected = if role == LEAVES_FOR_SIBLING { sibling } else { probe_own_group() }
+    let placed = probe_group_of(pid) == expected
+    var ended = ""
+    match way {
+        case Signals -> {
+            try! child.signal(Signal.Terminate)
+            ended = "{try! child.wait()}"
+        },
+        case Kills -> {
+            ended = "{try! child.kill()}"
+        },
+        case Terminates -> {
+            let termination = try! child.terminate(grace: Duration.ms(500))
+            ended = "{termination.status}, killed {termination.killed}"
+        },
+        case Drops -> {
+            let _ = move child
+            let rest = collect(&var out)
+            ended = if rest.is_empty() { "gone" } else { "still writing" }
+        }
+    }
+    var line = "{label}, {way_name(way)}: placed {placed}, {ended}"
+    if role == LEAVES_FOR_SIBLING {
+        let _ = ours.write("g")
+        let answer = try! ours.read()
+        let heard = if answer.is_empty() { "nobody" } else { "the other member says alive" }
+        line = "{line}, {heard}"
+    }
+    print(line)
+}
+
+func main() -> Int {
+    let words = try! Env.args()
+    if words.len() > 4 && words[1] == "role" {
+        return probe_role(words[2].to_int() ?? 0, words[3].to_int() ?? 0, words[4].to_int() ?? 0)
+    }
+    let ways: Vector<Way> = [Way.Signals, Way.Kills, Way.Terminates, Way.Drops]
+    for way in ways { cell(LEAVES_FOR_PARENT, "its parent's group", way, 0) }
+    cell(LEAVES_FOR_PARENT, "its parent's group, a child that ignores SIGTERM", Way.Terminates, 1)
+    for way in ways { cell(LEAVES_FOR_SIBLING, "a group a process of its own leads", way, 0) }
+    for way in ways { cell(STAYS, "no group", way, 0) }
+    print("signals sent to a process or group that was no child, this program's own group included: {}", probe_stray_signals())
+    0
+}
