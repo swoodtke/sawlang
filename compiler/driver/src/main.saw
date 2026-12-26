@@ -615,12 +615,17 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
     var foreign_clang = StringBuilder()
     var foreign_objcopy = StringBuilder()
     var foreign_archiver = StringBuilder()
+    var foreign_unprobed = false
     if cross {
         let configured = driver_read_target_runtime(triple, &var foreign, &var foreign_clang, &var foreign_objcopy,
-                                                     &var foreign_archiver)
+                                                     &var foreign_archiver, &var foreign_unprobed)
         if not configured.equals(triple) && target_bare_metal(triple) {
             print("{}", driver_no_clang_refusal("sawc build", triple))
             return 1
+        }
+        if foreign_unprobed && not freestanding {
+            print("{}", driver_unprobed_refusal("sawc build", foreign_clang.build(), triple))
+            return DRIVER_EXIT_USAGE
         }
         if not configured.equals(triple) && (freestanding || provider) {
             try! foreign_clang.append(clang.build())
@@ -1044,7 +1049,8 @@ func driver_read_runtime(command: String, objects: &var Vector<String>, clang: &
         print("{}: no runtime manifest beside the binary; compiler/tools/build.py writes it", command)
         return ""
     }
-    driver_parse_manifest(command, at, text, &var objects, &var clang, &var objcopy, &var archiver)
+    var unprobed = false
+    driver_parse_manifest(command, at, text, &var objects, &var clang, &var objcopy, &var archiver, &var unprobed)
 }
 
 // The target the runtime manifest of another target `triple` names, read as
@@ -1053,9 +1059,11 @@ func driver_read_runtime(command: String, objects: &var Vector<String>, clang: &
 // once its clang passes build.py's checks for that target, and every
 // stage build writes for a bare-metal target, naming no object, since it has
 // no runtime. "" when there is none, which is no error: that target is
-// simply not configured.
+// simply not configured. `unprobed` is set when the record says its clang
+// emits no stack probes, which a hosted program for the target needs.
 func driver_read_target_runtime(triple: String, objects: &var Vector<String>, clang: &var StringBuilder,
-                                objcopy: &var StringBuilder, archiver: &var StringBuilder) -> String {
+                                objcopy: &var StringBuilder, archiver: &var StringBuilder,
+                                unprobed: &var Bool) -> String {
     var name = StringBuilder()
     try! name.append("sawc-runtime-")
     try! name.append(triple)
@@ -1074,14 +1082,20 @@ func driver_read_target_runtime(triple: String, objects: &var Vector<String>, cl
     guard let text = driver_read_source(at) else {
         return ""
     }
-    driver_parse_manifest("sawc build", at, text, &var objects, &var clang, &var objcopy, &var archiver)
+    driver_parse_manifest("sawc build", at, text, &var objects, &var clang, &var objcopy, &var archiver, &var unprobed)
 }
 
 // The refusal for a bare-metal `triple` whose record beside this binary names
 // no clang, headed by `command`: the one text `sawc build` and `sawc tools`
 // share.
 func driver_no_clang_refusal(command: String, triple: String) -> String {
-    "{command}: --target {triple} has no clang configured to compile for it: compiler/tools/build.py records one on every build, the one SAWC_CLANG names or else the first that compiles IR for that target, with the stack probes a hosted program asks for, of each clang-NN on PATH (the newest first), clang, and Homebrew's LLVM clang ($HOMEBREW_PREFIX/opt/llvm/bin/clang, /opt/homebrew when unset), and found none (`compiler/tools/build.py --runtime {triple}` says why)"
+    "{command}: --target {triple} has no clang configured to compile for it: compiler/tools/build.py records one on every build, the one SAWC_CLANG names or else the first of each clang-NN on PATH (the newest first), clang, and Homebrew's LLVM clang ($HOMEBREW_PREFIX/opt/llvm/bin/clang, /opt/homebrew when unset) that compiles IR for that target and emits the stack probes a hosted program for it asks for, else the first that compiles IR for it, which builds only with --freestanding, and found none (`compiler/tools/build.py --runtime {triple}` says why)"
+}
+
+// The refusal for a hosted build for a bare-metal `triple` whose record says
+// its `clang` emits no stack probes, headed by `command`.
+func driver_unprobed_refusal(command: String, clang: String, triple: String) -> String {
+    "{command}: --target {triple} is recorded with {clang}, which emits no stack probes for it, and a hosted program for {triple} needs them, so a thread that overflows its stack could overwrite another thread's; build it with `--freestanding`, or install a clang that emits them for the target, which `compiler/tools/build.py` then records"
 }
 
 // The refusal for a hosted `triple` other than `host` that has no runtime record
@@ -1161,11 +1175,12 @@ func driver_sawlang_root(command: String) -> String {
 // The target a runtime manifest's `text`, read from `at`, names, its clang
 // appended to `clang`, its llvm-objcopy, which a record names when build.py
 // found one, appended to `objcopy`, its llvm-ar, likewise appended to
-// `archiver`, and its objects added to `objects`; "" once what is wrong with
-// it is printed.
+// `archiver`, and its objects added to `objects`; `unprobed` set when a
+// `probes no` line says its clang emits no stack probes; "" once what is wrong
+// with it is printed.
 func driver_parse_manifest(command: String, at: String, text: String, objects: &var Vector<String>,
                            clang: &var StringBuilder, objcopy: &var StringBuilder,
-                           archiver: &var StringBuilder) -> String {
+                           archiver: &var StringBuilder, unprobed: &var Bool) -> String {
     var host = ""
     var named = false
     var start = 0
@@ -1185,6 +1200,8 @@ func driver_parse_manifest(command: String, at: String, text: String, objects: &
                     try! objcopy.append(text.substring(start + 8, k))
                 } else if line.starts_with("ar ") {
                     try! archiver.append(text.substring(start + 3, k))
+                } else if line.equals("probes no") {
+                    unprobed = true
                 } else {
                     print("{}: {}: unknown line `{}`", command, at, line)
                     return ""
@@ -3482,7 +3499,8 @@ func driver_tool(command: String, tool: String, program: String, arguments: &Vec
 // `sawc tools [--target TRIPLE]`: the tools the records beside this binary name
 // for the target (the host without `--target`), one `NAME PATH` line each:
 // `clang`, always; `ld.lld`, when one sits in that clang's directory; and
-// `objcopy` and `ar` (llvm-ar), each when the record names one; then `triple CLANG_TRIPLE`, the triple sawc
+// `objcopy` and `ar` (llvm-ar), each when the record names one; `probes no`
+// when the record says its clang emits no stack probes; then `triple CLANG_TRIPLE`, the triple sawc
 // compiles the target's module for, which a build tool compiles C for; then
 // `cpu NAME`, the CPU `--target-cpu` names (the triple's default without it),
 // for a triple that takes one. A target
@@ -3522,13 +3540,15 @@ func driver_tools(args: &Vector<String>) -> Int {
     var clang_path = clang.build()
     var copier = objcopy.build()
     var archive_tool = archiver.build()
+    var unprobed = false
     if triple.len() > 0 && not triple.equals(host) {
         var foreign = Vector<String>()
         var foreign_clang = StringBuilder()
         var foreign_objcopy = StringBuilder()
         var foreign_archiver = StringBuilder()
+        var foreign_unprobed = false
         let configured = driver_read_target_runtime(triple, &var foreign, &var foreign_clang, &var foreign_objcopy,
-                                                     &var foreign_archiver)
+                                                     &var foreign_archiver, &var foreign_unprobed)
         if not configured.equals(triple) {
             if target_bare_metal(triple) {
                 print("{}", driver_no_clang_refusal("sawc tools", triple))
@@ -3540,6 +3560,7 @@ func driver_tools(args: &Vector<String>) -> Int {
         clang_path = foreign_clang.build()
         copier = foreign_objcopy.build()
         archive_tool = foreign_archiver.build()
+        unprobed = foreign_unprobed
     }
     print("clang {}", clang_path)
     let linker = driver_path(driver_parent(clang_path), "ld.lld", "")
@@ -3551,6 +3572,9 @@ func driver_tools(args: &Vector<String>) -> Int {
     }
     if archive_tool.len() > 0 {
         print("ar {}", archive_tool)
+    }
+    if unprobed {
+        print("probes no")
     }
     print("triple {}", target_clang_triple(if triple.len() > 0 { triple } else { host }))
     if cpu.len() > 0 {

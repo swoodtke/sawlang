@@ -801,8 +801,9 @@ See [Interoperability](LANGUAGE_SPEC.md#10-interoperability),
 
 - Python 3.14, standard library only (the build and test tools are Python)
 - Clang, which compiles and links `sawc`'s output: LLVM 15 or later (opaque
-  pointers), and for arm64, bare metal included, LLVM 18 or later (stack
-  probes). The build tests the
+  pointers), and for a hosted program a clang that emits stack probes for its
+  target (arm64 has them from LLVM 18). A bare-metal target's freestanding
+  program needs no probes. The build tests the
   clang it finds and does not read its version, since Apple's clang has its own
   version numbers
 - HTTPS to `blobs.sawlang.com` on the first build, which fetches the bootstrap

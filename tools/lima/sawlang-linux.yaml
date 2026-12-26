@@ -67,8 +67,8 @@ provision:
       # zlib's headers and link libraries serve the run lane's `--link-library z`
       # probe on each architecture (compiler/tests/run/probes/link_inputs.saw).
       # sawc emits opaque-pointer IR (`ptr`), which needs LLVM 15 or later, and
-      # stack probes, which arm64 has from LLVM 18; bookworm's default clang 14
-      # refuses the first. Bookworm's own archive carries
+      # a hosted program's stack probes, which arm64 has from LLVM 18; bookworm's
+      # default clang 14 refuses the first. Bookworm's own archive carries
       # clang 19, which a pin can name for as long as Debian keeps it, unlike
       # apt.llvm.org's rolling snapshots. The default clang stays for Stage 0,
       # which only links and compiles shim.c.

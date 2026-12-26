@@ -178,7 +178,8 @@ refused with exit status 2 before anything is written, naming `-c`. With
 `-c` the object is compiled by the clang its record names:
 `sawc-runtime-TRIPLE.txt` beside the binary, a `target` and a `clang` line,
 an `objcopy PATH` line naming the llvm-objcopy a split `-c` object needs
-(`choose_objcopy`; absent when none is found), and no object, which every
+(`choose_objcopy`; absent when none is found), a `probes no` line when its
+clang emits no stack probes, and no object, which every
 stage build writes for each of build.py's
 `BARE_METAL_TARGETS` (`configure_bare_metal_targets`, which probes clang
 again only when the record or what `pick_clang` looks at changes) and
@@ -268,9 +269,15 @@ target it must also emit the stack probes sawc's functions ask for
 (`asks_stack_probes`, `Target.stack_probe`'s answer): LLVM reads the attribute
 on arm64 only from 18, and an older one drops it without a word, so one large
 frame is compiled with the attribute and without it, and a clang whose two
-outputs are equal is refused (`clang_probes`). A bare-metal target is held to
-the same, since its record names one clang for its hosted and its freestanding
-builds. Xtensa alone asks for none, so Espressif's clang, which drops the
+outputs are equal is refused (`clang_probes`). A bare-metal target's record
+names one clang for its hosted and its freestanding builds, and only the hosted
+one carries probes: the record takes the first clang that emits them, else the
+first that compiles for the target, and a `SAWC_CLANG` that compiles as it is.
+When that clang emits none the record says `probes no`, and the driver refuses
+a build for the target that is not `--freestanding` (exit 2, naming the clang),
+builds a freestanding one as if the line were not there, and `sawc tools`
+prints the line. `RECORD_FORMAT` names the lines, so an older record is
+written again. Xtensa alone asks for none, so Espressif's clang, which drops the
 attribute, stays its clang. sawc makes the
 same check itself where `build.py` judged no clang for the target
 (`driver_check_stack_probes`): `sawc runtime`'s clang, and the host's clang

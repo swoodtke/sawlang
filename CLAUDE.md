@@ -80,7 +80,9 @@ cannot report Lima's state (exit 4) FAILS it (`tools/test_linux.py`). sawc learn
 newest first, clang, Homebrew's LLVM clang, and for an `xtensa` triple Espressif's
 clang under `~/.espressif` or `$IDF_TOOLS_PATH`) picks the clang per target, which
 must compile opaque-pointer IR for it and, for a hosted target, emit stack
-probes (LLVM 18 or later on arm64); Debian's default clang 14 cannot, and
+probes (a bare-metal record takes the first that does both, else the first that
+compiles, and says `probes no` of one that emits none, which builds only
+`--freestanding`); Debian's default clang 14 cannot compile it, and
 Apple's has no RISC-V. `build.py --runtime TRIPLE` configures another target's runtime.
 
 ## Compiler usage (dev)

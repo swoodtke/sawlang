@@ -19422,7 +19422,9 @@ places, as a freestanding one is:
 Unlike a freestanding object it carries stack probes, on every target but Xtensa,
 whose clang has none: a function touches each page of the stack it takes, so an
 overflow faults in the guard the runtime owes each stack (`runtime/ABI.md`, "The
-guard below each stack"). It gets no weak default of a seam. Beside the seams,
+guard below each stack"). A hosted build needs a clang that emits them for the
+target; where the target's recorded clang emits none, `sawc` refuses the build and
+says so, and a freestanding one builds. It gets no weak default of a seam. Beside the seams,
 std's file, directory, environment and socket types call `access`, `close`,
 `closedir`, `free` and `readdir` by name, and the image supplies the ones a program
 reaches. A `blocking` extern and `std.net` do not compile for a 32-bit word today
@@ -21795,7 +21797,8 @@ sawc --build-id [--std-root DIR]
 - `sawc tools` prints the tools recorded for a target (the host without
   `--target`), one `NAME PATH` line each: `clang`, always; `ld.lld`, when a file
   of that name sits in the clang's directory; `objcopy`, when the record
-  names one; and `triple`, whose operand is the clang triple `sawc` compiles
+  names one; `ar`, likewise; `probes no`, when the record says its clang emits no
+  stack probes, which a hosted program for the target needs; and `triple`, whose operand is the clang triple `sawc` compiles
   that target's module for (a Darwin target's carries a deployment version, so
   C compiled for any other spelling links with a warning); then `cpu`, whose
   operand is the CPU `--target-cpu` names (the default without it), for a

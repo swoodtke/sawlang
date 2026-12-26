@@ -699,6 +699,25 @@ def manifest_clang(triple):
     return None
 
 
+def record_unprobed(triple, record=None):
+    """The clang a bare-metal `triple`'s record (the one beside the stages, or
+    `record`) names when it says that clang emits no stack probes
+    (`probes no`), else None: how every check that needs probes learns what the
+    clang can do, without probing it again."""
+    with open(record or build.runtime_manifest(triple)) as fh:
+        lines = fh.read().splitlines()
+    named = [line[len("clang "):] for line in lines if line.startswith("clang ")]
+    return named[0] if "probes no" in lines and named else None
+
+
+# The driver's refusal of a hosted build beside such a record
+# (`driver_unprobed_refusal`).
+UNPROBED_RECORD_TEXT = ("sawc build: --target %s is recorded with %s, which emits no stack probes for it, and a hosted "
+                        "program for %s needs them, so a thread that overflows its stack could overwrite another "
+                        "thread's; build it with `--freestanding`, or install a clang that emits them for the target, "
+                        "which `compiler/tools/build.py` then records")
+
+
 def clang_tool(clang, name):
     """The program `clang` runs for the tool `name` (`-print-prog-name`)."""
     r = subprocess.run([clang, "-print-prog-name=" + name], capture_output=True, text=True)
@@ -5484,7 +5503,9 @@ def check_stack_probe_frames(failures, counts):
     attribute group for each hosted target, a bare-metal triple's hosted build
     included, and the host's clang, or the one that triple's record names, makes
     of it, at -O0 and -O2, a frame of ten thousand words that touches its pages
-    and one of ten that does not. Built `--freestanding`, for a bare-metal triple
+    and one of ten that does not; where a bare-metal record says its clang emits
+    no probes (`record_unprobed`) the assembly is left out, counted and printed,
+    and a hosted target's clang is never excused. Built `--freestanding`, for a bare-metal triple
     or a Linux one, no group carries it, nor for Xtensa, whose clang ignores
     it."""
     probe = os.path.join(PROBES, STACK_FRAMES_PROBE)
@@ -5506,6 +5527,11 @@ def check_stack_probe_frames(failures, counts):
                     counts["run stack probe frames skipped: no clang for %s" % triple] = 1
                     continue
                 clang = manifest_clang(triple if bare else build.host_triple())
+                if bare and record_unprobed(triple):
+                    key = "run stack probe frames skipped: %s emits no probes for %s" % (clang, triple)
+                    counts[key] = counts.get(key, 0) + 1
+                    print("stack probe frames: %s not compiled: %s emits no stack probes for it" % (triple, clang))
+                    continue
                 ll = os.path.join(OUT, "stack_probe_frames.ll")
                 with open(ll, "w") as fh:
                     fh.write(r.stdout)
@@ -5932,7 +5958,8 @@ def check_bare_metal_hosted_object(failures, counts):
     and with none: no symbol is undefined but a
     runtime seam, each function sits in a section of its own, no `.saw_bt`
     holds the dump table, and on arm64 the table is not reached through a global
-    offset table."""
+    offset table. A triple whose record says its clang emits no stack probes
+    (`record_unprobed`) is held to the driver's refusal of that build instead."""
     probe = os.path.join(PROBES, HOSTED_OBJECT_PROBE)
     for triple in build.BARE_METAL_TARGETS:
         if not os.path.exists(build.runtime_manifest(triple)):
@@ -5949,6 +5976,18 @@ def check_bare_metal_hosted_object(failures, counts):
                                + ["--std-root", "std", "--target", triple, rel(probe), "-o", obj], cwd=REPO,
                                capture_output=True, text=True, timeout=BUILD_TIMEOUT)
             said = (r.stdout + r.stderr).strip()
+            unprobed = record_unprobed(triple)
+            if unprobed:
+                text = UNPROBED_RECORD_TEXT % (triple, unprobed, triple)
+                if r.returncode != 2 or said != text or os.path.exists(obj):
+                    failures.append("%s: with %s, which emits no stack probes, sawc build -c exits %d and %s, not 2 "
+                                    "and %r, writing nothing: %s"
+                                    % (where, unprobed, r.returncode, "writes an object" if os.path.exists(obj)
+                                       else "writes none", text, said[:300]))
+                else:
+                    key = "run bare-metal hosted objects refused with an unprobed clang"
+                    counts[key] = counts.get(key, 0) + 1
+                continue
             if r.returncode != 0 or said or not os.path.exists(obj):
                 failures.append("%s: sawc build -c exits %d: %s" % (where, r.returncode, said[:300]))
                 continue
@@ -6483,8 +6522,10 @@ def check_clang_probes(failures, counts):
     answers as `Target.stack_probe` does in the `.ll` of a build that is not
     `--freestanding`, for every target. The host's clang probes on each hosted
     target; one that drops the attribute (`UNPROBED_CLANG`) compiles sawc's IR
-    and is refused by name for the host and for a bare-metal target, whose
-    record names one clang for its hosted and its freestanding builds.
+    and is refused by name for the host. A bare-metal target's record names
+    one clang for its hosted and its freestanding builds: it takes the first
+    that probes, else the first that compiles, and a named one as it is
+    (`check_unprobed_record` holds what the driver does with the record).
     Espressif's, which drops it for Xtensa, stays that target's clang, since
     nothing asks for it there. sawc refuses such a clang itself where
     `build.py` did not judge it: named to `sawc runtime`, and the host's own
@@ -6520,10 +6561,23 @@ def check_clang_probes(failures, counts):
         failures.append("%s: a clang that drops the attribute is answered %s, not a refusal naming it: %s"
                         % (where, chosen, why))
     chosen, why = build.pick_clang(BARE_METAL_TARGET, stub)
-    if build.clang_capable(clang, BARE_METAL_TARGET) and (chosen is not None or (
-            "%s emits no stack probes for %s" % (stub, BARE_METAL_TARGET)) not in why):
-        failures.append("%s: for %s a clang that drops the attribute is answered %s, not a refusal naming it: %s"
+    if build.clang_capable(clang, BARE_METAL_TARGET) and chosen != stub:
+        failures.append("%s: for %s a named clang that drops the attribute is answered %s, not taken: %s"
                         % (where, BARE_METAL_TARGET, chosen, why))
+    saved_candidates = build.clang_candidates
+    try:
+        build.clang_candidates = lambda triple: [stub, clang]
+        chosen, why = build.pick_clang(BARE_METAL_TARGET, None)
+        if build.clang_capable(clang, BARE_METAL_TARGET) and chosen != build.recorded_tool_path(clang):
+            failures.append("%s: with a clang that drops the attribute before one that keeps it, %s is answered %s"
+                            % (where, BARE_METAL_TARGET, chosen))
+        build.clang_candidates = lambda triple: [stub]
+        chosen, why = build.pick_clang(BARE_METAL_TARGET, None)
+        if build.clang_capable(clang, BARE_METAL_TARGET) and chosen != stub:
+            failures.append("%s: with only a clang that drops the attribute, %s is answered %s: %s"
+                            % (where, BARE_METAL_TARGET, chosen, why))
+    finally:
+        build.clang_candidates = saved_candidates
     espressif = [c for c in build.espressif_clangs() if build.clang_capable(c, XTENSA_TARGET)]
     if espressif and (build.clang_probes(espressif[0], XTENSA_TARGET)
                       or build.pick_clang(XTENSA_TARGET, None)[0] != build.recorded_tool_path(espressif[0])):
@@ -6561,6 +6615,50 @@ def check_clang_probes(failures, counts):
         if not held or os.path.exists(obj) != builds:
             failures.append("%s: with the host's clang %s, `sawc build -c %s --target %s` exits %d: %s"
                             % (where, named, " ".join(flags), foreign, r.returncode, said[:300]))
+    counts["run clang stack probe checks"] += 3
+    check_unprobed_record(failures, counts, work, copied, manifest)
+
+
+def check_unprobed_record(failures, counts, work, copied, host_manifest):
+    """A bare-metal record whose clang emits no stack probes says so (`probes
+    no`), and the driver then refuses a hosted build for the target, naming
+    that clang, exits 2 and writes nothing, builds `--freestanding` as if the
+    line were not there, and `sawc tools` prints the line. `copied` is a copy
+    of sawc, and the records beside it are written here."""
+    where = "run unprobed record"
+    triple = "riscv32-unknown-none-elf"
+    if not os.path.exists(build.runtime_manifest(triple)):
+        counts["run unprobed record skipped: no record for %s" % triple] = 1
+        return
+    stub = os.path.join(work, "unprobed-record-clang")
+    with open(stub, "w") as fh:
+        fh.write("#!/bin/sh\nexec \"%s\" \"$@\"\n" % manifest_clang(triple))
+    os.chmod(stub, 0o755)
+    with open(os.path.join(work, "sawc-runtime.txt"), "w") as fh:
+        fh.write("\n".join(host_manifest) + "\n")
+    record = os.path.join(work, "sawc-runtime-%s.txt" % triple)
+    with open(record, "w") as fh:
+        fh.write("target %s\nclang %s\nprobes no\n" % (triple, stub))
+    if record_unprobed(triple, record) != stub:
+        failures.append("%s: `record_unprobed` does not read `probes no` from the record naming %s" % (where, stub))
+    probe = rel(os.path.join(PROBES, BARE_METAL_PROBE))
+    obj = os.path.join(work, "unprobed.o")
+    refused = UNPROBED_RECORD_TEXT % (triple, stub, triple)
+    for flags, builds in (([], False), (["--freestanding"], True)):
+        if os.path.exists(obj):
+            os.remove(obj)
+        r = subprocess.run([copied, "build", "-c", "--std-root", "std", "--target", triple] + flags
+                           + [probe, "-o", obj], cwd=REPO, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+        said = r.stdout + r.stderr
+        held = (r.returncode == 0 and not said) if builds else (r.returncode == 2 and said.strip() == refused
+                                                               and "--freestanding" in said)
+        if not held or os.path.exists(obj) != builds:
+            failures.append("%s: `sawc build -c %s --target %s` beside a record saying `probes no` exits %d: %s"
+                            % (where, " ".join(flags), triple, r.returncode, said[:300]))
+    r = subprocess.run([copied, "tools", "--target", triple], capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+    if r.returncode != 0 or "probes no" not in r.stdout.splitlines() or ("clang " + stub) not in r.stdout.splitlines():
+        failures.append("%s: sawc tools --target %s exits %d with %r, not a `probes no` line beside the clang"
+                        % (where, triple, r.returncode, (r.stdout + r.stderr)[:300]))
     counts["run clang stack probe checks"] += 3
 
 

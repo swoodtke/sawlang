@@ -10,7 +10,12 @@
   llvm-objcopy and llvm-ar a clang names (`choose_objcopy`, `choose_archiver`);
 - a path outside a keg, or in a keg with no `opt` link, is kept;
 - a record naming a tool that has since gone is written again, with a line on
-  standard error (`configure_bare_metal_targets`).
+  standard error (`configure_bare_metal_targets`);
+- a bare-metal record takes the first clang that emits stack probes, else the
+  first that compiles, else a named one as it is, and says `probes no` when
+  its clang emits none (`pick_clang`, `configure_target`);
+- a record is judged again when a clang or tool at the same path is replaced
+  (`file_identity`).
 """
 import contextlib
 import io
@@ -37,6 +42,9 @@ esac
 case " $* " in *" -x ir - "*) cat ;; esac
 exit 0
 """
+# The same, dropping the probe attribute as LLVM does where a target has none.
+UNPROBED_FAKE_CLANG = FAKE_CLANG.replace(
+    "-x ir - \"*) cat ;;", "-x ir - \"*) sed 's/\"probe-stack\"=\"inline-asm\" //' ;;")
 
 
 def executable(path, text="#!/bin/sh\nexit 0\n"):
@@ -93,7 +101,7 @@ def cases(failures, counts):
           == ["objcopy " + os.path.join(prefix, "opt", "llvm", "bin", "llvm-objcopy"),
               "ar " + os.path.join(prefix, "opt", "llvm", "bin", "llvm-ar")])
 
-    saved = {name: getattr(build, name) for name in ("BUILD_DIR", "RUNTIME_MANIFEST")}
+    saved = {name: getattr(build, name) for name in ("BUILD_DIR", "RUNTIME_MANIFEST", "clang_candidates")}
     saved_chosen = dict(build._CHOSEN_CLANGS)
     try:
         build.BUILD_DIR = os.path.join(WORK, "build")
@@ -132,6 +140,83 @@ def cases(failures, counts):
         check("a record naming a missing tool is written again", gone not in second, second)
         check("it says so on standard error", "no longer exists" in err.getvalue() and gone in err.getvalue(),
               err.getvalue())
+
+        # A clang that emits no stack probes: a bare-metal record takes it
+        # when nothing better is there, and says so.
+        unprobed = os.path.join(WORK, "unprobed", "clang")
+        executable(unprobed, UNPROBED_FAKE_CLANG)
+        riscv = "riscv32-unknown-none-elf"
+
+        def record_for(candidates, named, triple=riscv):
+            build._CHOSEN_CLANGS.clear()
+            build.clang_candidates = lambda _triple: candidates
+            if named:
+                os.environ["SAWC_CLANG"] = named
+            else:
+                os.environ.pop("SAWC_CLANG", None)
+            why = build.configure_target(triple)
+            with open(build.runtime_manifest(triple)) as fh:
+                return why, fh.read().splitlines()
+
+        why, lines = record_for([unprobed], None)
+        check("a clang with no probes, alone, is the bare-metal clang and the record says so",
+              not why and "clang " + unprobed in lines and lines[-1] == "probes no", "%s %s" % (why, lines))
+        why, lines = record_for([unprobed, fake], None)
+        check("a clang with probes after one without is taken, with no `probes no`",
+              not why and "clang " + fake in lines and "probes no" not in lines, "%s %s" % (why, lines))
+        why, lines = record_for([fake, unprobed], None)
+        check("a clang with probes before one without stays the clang",
+              "clang " + fake in lines and "probes no" not in lines, "%s %s" % (why, lines))
+        why, lines = record_for([fake], unprobed)
+        check("a named clang with no probes is taken, and the record says so",
+              not why and "clang " + unprobed in lines and lines[-1] == "probes no", "%s %s" % (why, lines))
+        why, lines = record_for([unprobed], None, "xtensa-esp-unknown-elf")
+        check("a target that asks for no probes records no `probes no`",
+              not why and "probes no" not in lines, "%s %s" % (why, lines))
+        second = os.path.join(WORK, "unprobed-two", "clang")
+        executable(second, UNPROBED_FAKE_CLANG + "# the second\n")
+        why, lines = record_for([unprobed, second], None)
+        check("of two clangs with no probes the first is recorded",
+              not why and "clang " + unprobed in lines and "probes no" in lines, "%s %s" % (why, lines))
+
+        # A clang replaced at the same path is judged again, and one that is
+        # not replaced starts nothing.
+        os.environ["FAKE_OBJCOPY"] = os.path.join(keg, "bin", "llvm-objcopy")
+        os.environ["FAKE_AR"] = os.path.join(keg, "bin", "llvm-ar")
+        os.environ.pop("SAWC_CLANG", None)
+        log = os.path.join(WORK, "clang-runs")
+        os.environ["FAKE_LOG"] = log
+        swapped = os.path.join(WORK, "swapped", "clang")
+        build.clang_candidates = lambda _triple: [swapped]
+
+        def logging(text):
+            return text.replace("\n", "\necho run >> \"$FAKE_LOG\"\n", 1)
+
+        def runs():
+            if not os.path.exists(log):
+                return 0
+            with open(log) as fh:
+                return len(fh.read().splitlines())
+
+        def settled():
+            build._CHOSEN_CLANGS.clear()
+            build.configure_bare_metal_targets()
+            with open(build.runtime_manifest(riscv)) as fh:
+                return fh.read().splitlines()
+
+        executable(swapped, logging(UNPROBED_FAKE_CLANG))
+        check("a clang with no probes at a path is recorded with `probes no`", "probes no" in settled())
+        executable(swapped, logging(FAKE_CLANG) + "# a different clang\n")
+        check("the clang replaced at that path by one that probes loses the line", "probes no" not in settled())
+        executable(swapped, logging(UNPROBED_FAKE_CLANG) + "# another clang, with no probes\n")
+        check("the clang replaced again by one that does not probe gets the line", "probes no" in settled())
+        before = runs()
+        settled()
+        check("a second build with nothing changed starts no clang", runs() == before, "%d runs" % (runs() - before))
+        build._CHOSEN_CLANGS.clear()
+        chosen, why = build.pick_clang(build.host_triple(), unprobed)
+        check("a hosted target still refuses a named clang with no probes",
+              chosen is None and "emits no stack probes" in why, "%s %s" % (chosen, why))
     finally:
         for name, value in saved.items():
             setattr(build, name, value)

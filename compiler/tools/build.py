@@ -396,8 +396,9 @@ OPAQUE_POINTER_MODULE = "define ptr @f(ptr %p) {\n  ret ptr %p\n}\n"
 STACK_PROBE_ATTRIBUTE = '"probe-stack"="inline-asm" '
 STACK_PROBE_MODULE = ("declare void @use(ptr)\n\ndefine void @f() %s{\n  %%a = alloca [80000 x i8]\n"
                       "  call void @use(ptr %%a)\n  ret void\n}\n")
-CLANG_REQUIREMENT = ("sawc's .ll needs a clang that compiles opaque-pointer IR (`ptr`), LLVM 15 or later, and that "
-                     "emits stack probes for every target but Xtensa, LLVM 18 or later on arm64")
+CLANG_REQUIREMENT = ("sawc's .ll needs a clang that compiles opaque-pointer IR (`ptr`), LLVM 15 or later; a hosted "
+                     "program also needs a clang that emits stack probes for its target, Xtensa excepted, which "
+                     "a bare-metal target's freestanding build does not")
 _CHOSEN_CLANGS = {}
 
 
@@ -424,11 +425,17 @@ def pick_clang(triple, named):
     `OPAQUE_POINTER_MODULE` for the target and, where the target asks for
     them, emits stack probes (`clang_probes`), since whether a clang can do
     either is a fact about the target: Apple's clang has no RISC-V backend,
-    and LLVM probed on x86_64 before arm64. A `SAWC_CLANG` with no Xtensa backend leaves the Xtensa target
-    with no record. Returns (absolute path, "") or (None, why none qualifies)."""
+    and LLVM probed on x86_64 before arm64. A bare-metal target's freestanding
+    build carries no probes, so only its hosted build needs them: where no
+    candidate emits them the first that compiles is the answer, and a named
+    clang that compiles is taken as it is (`configure_target` records which).
+    A hosted target refuses a clang without them. A `SAWC_CLANG` with no Xtensa
+    backend leaves the Xtensa target with no record. Returns (absolute path,
+    "") or (None, why none qualifies)."""
     candidates = [named] if named else clang_candidates(triple)
     refused = []
     answer = None
+    unprobed = None
     for candidate in candidates:
         path = shutil.which(candidate)
         if path is None:
@@ -440,11 +447,16 @@ def pick_clang(triple, named):
             refused.append("%s does not compile opaque-pointer IR (`ptr`) for %s" % (path, triple))
             continue
         if asks_stack_probes(triple) and not clang_probes(path, triple):
+            if triple in BARE_METAL_TARGETS:
+                unprobed = unprobed or path
+                continue
             refused.append("%s emits no stack probes for %s, so a thread that overflows its stack could overwrite "
                            "another thread's" % (path, triple))
             continue
         answer = (recorded_tool_path(path), "")
         break
+    if answer is None and unprobed:
+        answer = (recorded_tool_path(unprobed), "")
     if answer is None:
         tried = "SAWC_CLANG" if named else "any of %s" % ", ".join(candidates)
         answer = (None, "no clang qualifies (tried %s): %s. %s" % (tried, "; ".join(refused) or "none is installed",
@@ -473,8 +485,8 @@ def asks_stack_probes(triple):
     """Whether a hosted build for `triple` carries stack probes:
     `Target.stack_probe` in compiler/target/src/layout.saw, which the two
     must agree with; the run lane compares them. A bare-metal target's record
-    names one clang for its hosted and its freestanding builds, so it is held
-    to the hosted answer."""
+    names one clang for its hosted and its freestanding builds, and says when
+    that clang emits none (`PROBES_NO_LINE`)."""
     return not triple.startswith("xtensa")
 
 
@@ -646,7 +658,11 @@ def runtime_manifest(triple):
 BARE_METAL_TARGETS = ("aarch64-unknown-none-elf", "riscv32-unknown-none-elf", "xtensa-esp-unknown-elf")
 # The lines a record holds, part of its probe's key, so a record written
 # before a line existed is written again.
-RECORD_FORMAT = "target clang objcopy ar"
+RECORD_FORMAT = "target clang objcopy ar probes"
+# The line of a bare-metal record whose clang emits no stack probes where they
+# are asked, which only a hosted program for the target carries; the driver
+# refuses that build beside it and builds a freestanding one.
+PROBES_NO_LINE = "probes no\n"
 
 
 def configure_target(triple):
@@ -661,6 +677,8 @@ def configure_target(triple):
     if clang is None:
         return why
     record = "target %s\nclang %s\n" % (triple, clang) + target_record_lines(clang)
+    if asks_stack_probes(triple) and not clang_probes(clang, triple):
+        record += PROBES_NO_LINE
     written = runtime_manifest(triple)
     old = None
     if os.path.exists(written):
@@ -672,6 +690,21 @@ def configure_target(triple):
             fh.write(record)
         os.replace(written + ".tmp", written)
     return ""
+
+
+def file_identity(name):
+    """What tells the file `name` (a path or a name on `PATH`) at its real path
+    from another there: the path, its size and its modification time; "" when
+    there is no such file."""
+    found = shutil.which(name)
+    if not found:
+        return ""
+    real = os.path.realpath(found)
+    try:
+        info = os.stat(real)
+    except OSError:
+        return ""
+    return "%s %d %d" % (real, info.st_size, info.st_mtime_ns)
 
 
 def configure_bare_metal_targets():
@@ -686,9 +719,14 @@ def configure_bare_metal_targets():
     for triple in BARE_METAL_TARGETS:
         record = runtime_manifest(triple)
         key_path = record + ".key"
+        tools = ([os.environ.get("SAWC_CLANG") or ""] + list(clang_candidates(triple))
+                 + ["llvm-objcopy", "llvm-ar"])
         looked_at = ([os.environ.get("SAWC_CLANG") or ""] + [shutil.which(c) or "" for c in clang_candidates(triple)]
                      + [RECORD_FORMAT, shutil.which("llvm-objcopy") or "", shutil.which("llvm-ar") or ""]
                      + (["probes"] if asks_stack_probes(triple) else []))
+        # A tool replaced at the same path can answer the probes otherwise, so
+        # each file's identity, which starts no clang, is part of the key.
+        looked_at += [file_identity(name) for name in tools if name]
         current = None
         if os.path.exists(record):
             with open(record) as fh:
