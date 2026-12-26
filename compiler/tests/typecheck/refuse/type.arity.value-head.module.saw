@@ -1,0 +1,8 @@
+// refuses: type.arity at 8:27
+// errors: 1
+// A module takes no type arguments, called through or read through
+// (SL-1440).
+// message: `vector` is a module, which takes no type arguments
+import std.vector
+
+func main() { print(vector<Int>.Vector<Int>().len()) }

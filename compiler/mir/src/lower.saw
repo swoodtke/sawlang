@@ -102,7 +102,7 @@ extension MirProgram {
         var refused = Vector<Bool>()
         var m = 0
         while m < self.tc.res.modules.len() {
-            try! refused.push(m >= layer.module_first && self.tc.module_refused(m))
+            try! refused.push(m >= layer.module_first && self.tc.module_blocked(m))
             m = m + 1
         }
         // Accessors first, each split around its `lend`: a window's caller

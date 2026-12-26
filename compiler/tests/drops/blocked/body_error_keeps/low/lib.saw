@@ -1,0 +1,5 @@
+// The refusal is inside a body, which nobody outside it can see.
+public func f() -> Int {
+    let y: Zz = 1
+    1
+}

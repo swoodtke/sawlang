@@ -1,0 +1,10 @@
+// rules: name.undefined loan.exclusive-twice
+// A refused declaration in `low` blocks what imports `low`, and no other
+// module: `app` imports nothing refused and keeps its borrow error.
+import low
+import app
+
+func main() {
+    app.run()
+    print(low.Node(alt: 1, n: 2).n)
+}

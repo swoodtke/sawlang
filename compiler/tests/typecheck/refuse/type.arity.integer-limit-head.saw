@@ -1,0 +1,9 @@
+// refuses: type.arity at 7:20
+// errors: 1
+// An integer type takes no type arguments before its `max` or `min` either,
+// and what is written is typed (SL-1440).
+// message: `UInt8` takes no type arguments
+func main() {
+    let c: UInt8 = UInt8<Int>.max
+    print(c)
+}

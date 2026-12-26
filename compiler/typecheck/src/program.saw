@@ -368,6 +368,12 @@ public struct TcProgram {
     // `borrows` accessor or a subscript refused where it is declared, so no
     // later stage lowers a call typecheck left unsettled (SL-916).
     quiet_refused: Vector<Int>
+    // Per module, whether it is or imports, directly or through others, a
+    // module with a refusal outside every function body (`settle_blocked`); a
+    // stage that would build on its declarations looks at `module_blocked`
+    // and not at `module_refused`. Grown and set for a layer's modules only
+    // (SL-1440).
+    blocked_flags: Vector<Bool>
     // The warnings and the kept old `borrow` prefixes, in the order made;
     // the driver prints the warnings a `-W` category asks for.
     warnings: Vector<TcWarning>
@@ -891,7 +897,7 @@ public func tc_program(res: ResProgram, target: TcTarget) -> TcProgram {
                       instance_types: Vector<Int>(),
                       pending_constants: Vector<TcPendingConstant>(), constants_final: false, constants_running: false, evaluate_hook: tc_idle_hook(),
                       mapped_calls: 0, members_built: false, tiers_ready: false, phase_problems: Vector<String>(),
-                      phase_problem_modules: Vector<Int>(), quiet_refused: Vector<Int>(), static_typing: Vector<TcStaticTyping>(),
+                      phase_problem_modules: Vector<Int>(), quiet_refused: Vector<Int>(), blocked_flags: Vector<Bool>(), static_typing: Vector<TcStaticTyping>(),
                       static_verdicts: Vector<TcStaticVerdict>(),
                       static_values: Vector<Int>(), static_reasons: Vector<String>(),
                       length_param_owners: Vector<Int>(), length_param_indexes: Vector<Int>(),
@@ -1162,7 +1168,7 @@ extension TcProgram {
     }
 
     // `refuse_in`'s record, for the bytes `start..<end` at node `id`.
-    func refuse_span(&var self, m: Int, id: Int, start: Int, end: Int, rule: String, message: String) {
+    public func refuse_span(&var self, m: Int, id: Int, start: Int, end: Int, rule: String, message: String) {
         let note = self.is_interface(m)
         var text = message
         if self.res.twin_at(id) >= 0 {
@@ -1214,6 +1220,239 @@ extension TcProgram {
         try! self.warnings.push(TcWarning(module: m, start: n.start, end: n.end, lint: lint, message: message,
                                           form: form, fix_start: fix_start, fix_end: fix_end, fix_text: fix_text,
                                           kept: kept))
+    }
+
+    // Whether module `m` can build on what it imports: no refusal of its own,
+    // and none outside a function body in a module it imports, however far
+    // (`settle_blocked`). A refusal inside a body is nothing an importer sees.
+    // ENTRY POINTS:
+    //     verify_module
+    //     verify_bodies
+    //     verify_summaries
+    //     lower_program
+    //     lower_derived_bodies
+    public func module_blocked(&self, m: Int) -> Bool {
+        self.module_refused(m) || self.listed_blocked(m)
+    }
+
+    func listed_blocked(&self, m: Int) -> Bool {
+        m >= 0 && m < self.blocked_flags.len() && self.blocked_flags[m]
+    }
+
+    // For each module, whether it is among those of `first` and after and has
+    // a refusal outside every function body: a signature, a field, a payload,
+    // an alias, a bound, a static's type or value, a conformance or an
+    // extension's head. A module that did not parse has no body to hold one.
+    // One pass over the refusals and one over the body roots from `first_root`
+    // mark the bytes bodies cover, so each refusal is asked once.
+    func declaration_refusals(&self, first: Int, first_root: Int) -> Vector<Bool> {
+        let count = self.res.modules.len()
+        var out = Vector<Bool>()
+        var marked = Vector<Bool>()
+        var m = 0
+        while m < count {
+            try! out.push(false)
+            try! marked.push(false)
+            m = m + 1
+        }
+        var any = false
+        var k = 0
+        while k < self.diags.len() {
+            let d = self.diags[k]
+            k = k + 1
+            if d.module >= first && d.module < count && not d.note {
+                marked[d.module] = true
+                any = true
+            }
+        }
+        k = 0
+        while k < self.res.diags.len() {
+            let d = self.res.diags[k]
+            k = k + 1
+            if d.module >= first && d.module < count && not d.note {
+                marked[d.module] = true
+                any = true
+            }
+        }
+        if not any {
+            return move out
+        }
+        // Each marked module's bytes, from `base[m]`, as a difference array of
+        // the bodies' spans.
+        var base = Vector<Int>()
+        var length = Vector<Int>()
+        var total = 0
+        m = 0
+        while m < count {
+            try! base.push(total)
+            var n = 0
+            if marked[m] && self.res.modules[m].available {
+                n = self.res.module_text(m).len()
+                total = total + n + 2
+            }
+            try! length.push(n)
+            m = m + 1
+        }
+        var cover = Vector<Int>()
+        k = 0
+        while k < total {
+            try! cover.push(0)
+            k = k + 1
+        }
+        var owner = -1
+        var r = first_root
+        while r < self.body_roots.len() {
+            let root = self.body_roots[r]
+            let d = self.body_decls[r]
+            r = r + 1
+            if owner < 0 || not self.in_module(owner, root) {
+                owner = self.owning_module(root)
+            }
+            if owner < 0 || not marked[owner] {
+                continue
+            }
+            if d >= 0 && (self.res.decls[d].kind == ResDeclKind.Static || self.res.decls[d].kind == ResDeclKind.Case) {
+                continue
+            }
+            let n = self.res.nodes[root]
+            let from = if n.start < 0 { 0 } else if n.start > length[owner] { length[owner] } else { n.start }
+            let to = if n.end < from { from } else if n.end > length[owner] { length[owner] } else { n.end }
+            cover[base[owner] + from] += 1
+            cover[base[owner] + to] -= 1
+        }
+        m = 0
+        while m < count {
+            if marked[m] && self.res.modules[m].available {
+                var i = 1
+                while i < length[m] + 2 {
+                    cover[base[m] + i] = cover[base[m] + i] + cover[base[m] + i - 1]
+                    i = i + 1
+                }
+            }
+            m = m + 1
+        }
+        k = 0
+        while k < self.diags.len() {
+            let d = self.diags[k]
+            k = k + 1
+            if d.module >= first && d.module < count && not d.note {
+                let open = self.res.modules[d.module].available
+                if not self.span_covered(&cover, base[d.module], length[d.module], d.start, d.end, open) {
+                    out[d.module] = true
+                }
+            }
+        }
+        k = 0
+        while k < self.res.diags.len() {
+            let d = self.res.diags[k]
+            k = k + 1
+            if d.module >= first && d.module < count && not d.note {
+                let open = self.res.modules[d.module].available
+                if not self.span_covered(&cover, base[d.module], length[d.module], d.start, d.end, open) {
+                    out[d.module] = true
+                }
+            }
+        }
+        move out
+    }
+
+    // The module whose nodes hold `id`, or -1.
+    func owning_module(&self, id: Int) -> Int {
+        var m = 0
+        while m < self.res.modules.len() {
+            if self.res.modules[m].available && self.in_module(m, id) {
+                return m
+            }
+            m = m + 1
+        }
+        -1
+    }
+
+    // Whether node `id` is one of module `m`'s.
+    func in_module(&self, m: Int, id: Int) -> Bool {
+        let info = self.res.modules[m]
+        id >= info.node_base && id < info.node_base + info.node_count
+    }
+
+    // Whether bytes `start ..< end` lie in a body, by the difference array
+    // `cover` from `base`, whose module is `length` bytes long.
+    func span_covered(&self, cover: &Vector<Int>, base: Int, length: Int, start: Int, end: Int,
+                      available: Bool) -> Bool {
+        if not available {
+            return false
+        }
+        let at = if start < 0 { 0 } else if start > length { length } else { start }
+        let last = if end - 1 < at { at } else if end - 1 > length { length } else { end - 1 }
+        cover[base + at] > 0 && cover[base + last] > 0
+    }
+
+    // THE BLOCKED-MODULES FUNNEL: sets `blocked_flags` for each module of
+    // `first` and after that imports, directly or through others (a cycle is
+    // one set), a module with a refusal outside every function body. Run after
+    // the checks that can refuse a declaration, and again at the layer's end;
+    // it only adds. Linear in the refusals, the body roots and the imports.
+    // ENTRY POINTS:
+    //     tc_run_layer
+    public func settle_blocked(&var self, first: Int, first_root: Int) {
+        if self.diags.len() == 0 && self.res.diags.len() == 0 {
+            return
+        }
+        let count = self.res.modules.len()
+        while self.blocked_flags.len() < count {
+            try! self.blocked_flags.push(false)
+        }
+        var bad = self.declaration_refusals(first, first_root)
+        var queue = Vector<Int>()
+        var m = 0
+        while m < count {
+            if self.blocked_flags[m] {
+                bad[m] = true
+            }
+            if bad[m] {
+                try! queue.push(m)
+            }
+            m = m + 1
+        }
+        // The imports of the layer's modules, by what they import.
+        var head = Vector<Int>()
+        m = 0
+        while m < count {
+            try! head.push(-1)
+            m = m + 1
+        }
+        var next = Vector<Int>()
+        var k = 0
+        while k < self.res.imports.len() {
+            let imp = self.res.imports[k]
+            var link = -1
+            if imp.target >= 0 && imp.target < count && imp.module >= first && imp.module < count {
+                link = head[imp.target]
+                head[imp.target] = k
+            }
+            try! next.push(link)
+            k = k + 1
+        }
+        var at = 0
+        while at < queue.len() {
+            let target = queue[at]
+            at = at + 1
+            var j = head[target]
+            while j >= 0 {
+                let importer = self.res.imports[j].module
+                if not bad[importer] {
+                    bad[importer] = true
+                    try! queue.push(importer)
+                }
+                j = next[j]
+            }
+        }
+        m = first
+        while m < count {
+            if bad[m] {
+                self.blocked_flags[m] = true
+            }
+            m = m + 1
+        }
     }
 
     // Whether module `m` has a refusal of its own, from resolve or from here.

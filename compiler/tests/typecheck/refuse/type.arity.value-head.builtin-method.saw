@@ -1,0 +1,9 @@
+// refuses: type.arity at 8:17
+// errors: 1
+// The builtin `copy` takes no type arguments
+// (SL-1440).
+// message: `copy` is a builtin method, which takes no type arguments
+func main() {
+    let n = 1
+    print(n.copy<String>())
+}

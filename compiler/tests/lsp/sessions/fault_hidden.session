@@ -9,10 +9,10 @@ func /*size*/size(n: Int) -> Int { n }
 
 func main() { print(/*u_size*/size(2)) }
 === steps
-faults "2:15 a type written in a body has no type"
+faults "2:30 a type written in a body has no type"
 open main.saw
 errors main.saw
-edit main.saw:typo "    print(1)" "    let k = b<c>.d"
+edit main.saw:typo "    print(1)" "    let k = sizeof<[UInt8; b<c>()]>()"
 edit main.saw:half "" "    let x = /*open*/(\n"
 save main.saw
 errors main.saw
@@ -20,7 +20,7 @@ errors main.saw
 silent
 definition main.saw:u_size -> main.saw:size
 edit main.saw:half "    let x = (\n" ""
-edit main.saw:typo "    let k = b<c>.d" "    print(1)"
+edit main.saw:typo "    let k = sizeof<[UInt8; b<c>()]>()" "    print(1)"
 save main.saw
 errors main.saw
 definition main.saw:u_size -> main.saw:size

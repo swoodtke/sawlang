@@ -1,0 +1,7 @@
+// Imports nothing refused, so its own borrow error is still reported.
+public func two(a: &var Int, b: &var Int) { a = b }
+
+public func run() {
+    var x = 1
+    two(&var x, &var x)
+}

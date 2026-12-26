@@ -1,0 +1,12 @@
+// refuses: type.arity at 11:17
+// errors: 1
+// An element and an optional chain take no type arguments on a field either,
+// and one error stands for the chain (SL-1440).
+// message: `n` is a member read as a value, which takes no type arguments
+struct Cell { n: Int }
+
+func main() {
+    var v = Vector<Cell>()
+    try! v.push(Cell(n: 1))
+    print(v[0].n<Int>.max(2))
+}

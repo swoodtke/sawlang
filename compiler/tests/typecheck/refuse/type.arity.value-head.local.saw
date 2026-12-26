@@ -1,0 +1,9 @@
+// refuses: type.arity at 7:31
+// errors: 1
+// A local or a parameter takes no type arguments, and refusing them types
+// what they write (SL-1440).
+// message: `row` is a value, which takes no type arguments
+struct Row { n: Int }
+func f(row: &Row) -> Int { row<Int>.n }
+
+func main() { print(f(&Row(n: 1))) }

@@ -1,0 +1,12 @@
+// rules: name.undefined
+// A program that imports a package with a refused declaration prints that
+// refusal alone: the borrow error below is not reached until it is mended.
+import low
+
+func two(a: &var Int, b: &var Int) { a = b }
+
+func main() {
+    var x = 1
+    two(&var x, &var x)
+    print(low.Node(alt: 1, n: 2).n)
+}

@@ -15,11 +15,14 @@ shape, each beside the same small `main` so that only the construct grows.
     refused  one function of N type errors, each beside a store and a read
              through a subscript: what one mistake asks must not search the
              others
+    blocked  a module of N functions, each with a type error in its body,
+             imported by the program: what one module's refusals ask must not
+             search the others (SL-1440)
 """
 
-SHAPES = ("ctor", "lets", "calls", "match", "params", "yields", "match_mixed", "match_tuple_guarded", "refused")
+SHAPES = ("ctor", "lets", "calls", "match", "params", "yields", "match_mixed", "match_tuple_guarded", "refused", "blocked")
 # The exit status of a shape's build, 0 where it is not named.
-STATUS = {"refused": 1}
+STATUS = {"refused": 1, "blocked": 1}
 
 # Arm k of `match_mixed`, by k % 6. A guarded range sends every later row down
 # both edges of its test, and its guard's false edge compiles them again: the
@@ -39,8 +42,21 @@ _HEAD = ["struct S {", "    v: Vector<Int>", "    w: Vector<String>", "}", "", "
 _MAIN = ["", "func main() {", "    let s = S(v: Vector<Int>(), w: Vector<String>())", "    let _ = f(&s)", "}", ""]
 
 
+def modules(shape, n):
+    """{file name: source} of the modules `shape` at size `n` imports, written
+    beside its program."""
+    if shape == "blocked":
+        lines = []
+        for k in range(n):
+            lines += ["public func f%d() -> Int {" % k, "    let x: String = %d" % k, "    1", "}", ""]
+        return {"low.saw": "\n".join(lines)}
+    return {}
+
+
 def program(shape, n):
     """The source of `shape` at size `n`."""
+    if shape == "blocked":
+        return "\n".join(["import low", "", "func main() {", "    print(low.f0())", "}", ""])
     if shape == "yields":
         lines = ["import std.task", "", "func f(n: Int) -> Int {", "    var total = n"]
         for k in range(n):

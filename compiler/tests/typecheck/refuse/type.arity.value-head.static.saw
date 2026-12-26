@@ -1,0 +1,7 @@
+// refuses: type.arity at 7:22
+// errors: 1
+// A static takes no type arguments (SL-1440).
+// message: `S` is a static, which takes no type arguments
+static S: Int = 1
+
+func main() { print(S<Int>.max(2)) }

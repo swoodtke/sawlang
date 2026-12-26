@@ -1,0 +1,9 @@
+// refuses: type.arity at 8:12
+// errors: 1
+// A method called through a value that writes type arguments is refused
+// where the value is written (SL-1440).
+// message: `v` is a value, which takes no type arguments
+func main() {
+    var v = Vector<Int>()
+    print(v<Int>.len())
+}

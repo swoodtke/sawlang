@@ -1,0 +1,8 @@
+// refuses: type.arity at 6:33
+// errors: 1
+// A field read through a value takes no type arguments (SL-1440).
+// message: `n` is a member read as a value, which takes no type arguments
+struct Row { n: Int }
+func f(row: &Row) -> Int { row.n<Int>.max(2) }
+
+func main() { print(f(&Row(n: 1))) }

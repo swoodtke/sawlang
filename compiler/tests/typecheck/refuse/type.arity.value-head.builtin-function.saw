@@ -1,0 +1,6 @@
+// refuses: type.arity at 6:20
+// errors: 1
+// A builtin function takes no type arguments, but for `sizeof` and `alignof`
+// (SL-1440).
+// message: `print` is a builtin function, which takes no type arguments
+func main() { print<String>(1) }

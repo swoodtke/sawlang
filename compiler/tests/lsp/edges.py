@@ -501,7 +501,7 @@ def check_broken_std(lane, sawc, work, repo):
 
 TYPO = """import other
 
-func typo() { b<c>.d }
+func typo() { let _ = sizeof<[UInt8; b<c>()]>() }
 
 func twice(n: Int) -> Int { n * 2 }
 
@@ -551,7 +551,7 @@ def check_fault_answers(lane, sawc, work, _):
     write(TYPO)
     client.notify("textDocument/didOpen", place.opened())
     client.settle()
-    whole = TYPO.replace("b<c>.d", "print(twice(1))")
+    whole = TYPO.replace("let _ = sizeof<[UInt8; b<c>()]>()", "print(twice(1))")
     for what, text, codes in (("with the typo", TYPO, ["name.undefined"] * 2), ("mended", whole, []),
                               ("with the typo again", TYPO, ["name.undefined"] * 2), ("mended again", whole, [])):
         write(text)

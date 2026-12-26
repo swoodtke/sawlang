@@ -1,0 +1,12 @@
+// refuses: type.arity at 9:44
+// errors: 1
+// A field of `self` read through takes no type arguments, whatever it is
+// read through (SL-1440).
+// message: `version` is a member read as a value, which takes no type arguments
+struct Version { major: Int }
+struct Release { version: Version }
+extension Release {
+    func major(&self) -> Int { self.version<Int>.major }
+}
+
+func main() { print(Release(version: Version(major: 1)).major()) }

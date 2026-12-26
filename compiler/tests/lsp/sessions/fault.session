@@ -1,7 +1,7 @@
 # A typo that a later stage of the compiler trips over, breaking a rule of its own:
 # the server says the errors, writes the fault to standard error once, and goes on.
 === main.saw
-func a() { /*b*/b</*c*/c>.d }
+func a() { let z: [Int; /*b*/b</*c*/c>()] = [1] }
 
 func /*size*/size(n: Int) -> Int { n }
 
@@ -10,7 +10,7 @@ func main() {
 /*gap*/    print(/*u_n*/n)
 }
 === steps
-faults "1:14 a type written in a body has no type"
+faults "1:27 a type written in a body has no type"
 open main.saw
 silent
 errors main.saw
@@ -36,7 +36,7 @@ hover main.saw:u_m
 save main.saw
 definition main.saw:u_size -> main.saw:size
 # Mended.
-edit main.saw:b "b<c>.d" ""
+edit main.saw:b "b<c>()" "1"
 save main.saw
 errors main.saw
 definition main.saw:u_size -> main.saw:size

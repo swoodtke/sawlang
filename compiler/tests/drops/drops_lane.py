@@ -43,7 +43,10 @@ sys.path.insert(0, os.path.join(TESTS, "borrowck"))
 import build  # noqa: E402
 import borrowck_lane  # noqa: E402
 import fixture_headers  # noqa: E402
+import blocked_cells  # noqa: E402
 
+BLOCKED = os.path.join(HERE, "blocked")
+BLOCKED_CELLS = os.path.join(REPO, ".build", "drops_blocked")
 GOLDEN = os.path.join(HERE, "golden")
 REFUSE = os.path.join(HERE, "refuse")
 CONFORMANCE_TSV = os.path.join(HERE, "conformance.tsv")
@@ -59,6 +62,7 @@ _RULE = re.compile(r'try! out\.push\("([^"]+)"\)')
 _FLAG_LOCAL = re.compile(r"^    let _\d+: Bool;  // flag ")
 _DROP = re.compile(r"^        drop\(")
 _ROW = re.compile(r"^\| ([A-Z]\d+) \| ([^|]+) \|(.*)\|$")
+_RULES = re.compile(r"^// rules: (.*)$")
 
 
 def rel(path):
@@ -327,6 +331,77 @@ def check_conformance(failures, counts, got):
         counts["drops conformance rows"] = counts.get("drops conformance rows", 0) + 1
 
 
+def package_flags(directory):
+    """`--module-path NAME=DIR` for each directory of a program's directory."""
+    flags = []
+    for name in sorted(os.listdir(directory)):
+        if os.path.isdir(os.path.join(directory, name)):
+            flags += ["--module-path", "%s=%s" % (name, rel(os.path.join(directory, name)))]
+    return flags
+
+
+def check_blocked(failures, counts):
+    """Each `blocked/NAME/main.saw`, whose `// rules: A B` line lists the
+    rules its `ERROR` lines carry in order, and which prints no `INVARIANT`:
+    a declaration refused below blocks what imports it, and a refusal inside
+    a body, or in a module that imports nothing refused, blocks nothing."""
+    for name in sorted(os.listdir(BLOCKED)):
+        directory = os.path.join(BLOCKED, name)
+        main = os.path.join(directory, "main.saw")
+        with open(main) as fh:
+            wanted = [m.group(1).split() for m in (_RULES.match(l) for l in fh.read().split("\n")) if m]
+        if len(wanted) != 1:
+            failures.append("drops blocked %s: no single `// rules: ...` line" % rel(main))
+            continue
+        code, out = sawc(["--check"] + package_flags(directory) + [rel(main)])
+        rules = [l.split("\t")[1] for l in out.split("\n") if l.startswith("ERROR\t")]
+        if rules != wanted[0]:
+            failures.append("drops blocked %s: expected the rules %s, got %s" % (rel(main), wanted[0], rules))
+        for line in out.split("\n"):
+            if line.startswith("INVARIANT\t"):
+                failures.append("drops blocked %s: %s" % (rel(main), line))
+        counts["drops blocked programs"] = counts.get("drops blocked programs", 0) + 1
+
+
+def write_cell(cid, files):
+    root = os.path.join(BLOCKED_CELLS, cid)
+    for path, text in files.items():
+        target = os.path.join(root, path)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "w") as fh:
+            fh.write(text)
+    return root
+
+
+def check_blocked_cells(failures, counts):
+    """Each cell of `blocked_cells` is refused by at least one ordinary
+    `ERROR` and no `INVARIANT`, under `typecheck` (whose verifiers run in its
+    record) and under `drops`."""
+    for cid, files in sorted(blocked_cells.cells().items()):
+        root = write_cell(cid, files)
+        entry = rel(os.path.join(root, "main.saw"))
+        for stage in ("typecheck", "drops"):
+            r = build.run_sawc([build.SAWC, stage] + borrowck_lane.with_std_root(["--check"] + package_flags(root) + [entry]),
+                               cwd=REPO, timeout=TIMEOUT)
+            lines = r.stdout.split("\n")
+            if not any(l.startswith("ERROR\t") for l in lines):
+                failures.append("%s blocked cell %s: no ERROR line" % (stage, cid))
+            for line in lines:
+                if line.startswith("INVARIANT\t"):
+                    failures.append("%s blocked cell %s: %s" % (stage, cid, line))
+        counts["drops blocked cells"] = counts.get("drops blocked cells", 0) + 1
+    for cid, files in sorted(blocked_cells.ACCEPTED.items()):
+        root = write_cell(cid, files)
+        entry = rel(os.path.join(root, "main.saw"))
+        for stage in ("typecheck", "drops"):
+            r = build.run_sawc([build.SAWC, stage] + borrowck_lane.with_std_root(["--check"] + package_flags(root) + [entry]),
+                               cwd=REPO, timeout=TIMEOUT)
+            for line in r.stdout.split("\n"):
+                if line.startswith(("ERROR\t", "INVARIANT\t")):
+                    failures.append("%s accepted program %s: %s" % (stage, cid, line))
+        counts["drops accepted heads"] = counts.get("drops accepted heads", 0) + 1
+
+
 def run(write=False):
     failures = []
     counts = {}
@@ -334,6 +409,8 @@ def run(write=False):
     build.guarded(failures, "drops golden", check_golden, failures, counts, write)
     build.guarded(failures, "drops refusal", check_refusals, failures, counts)
     build.guarded(failures, "drops acceptance", check_acceptance, failures, counts)
+    build.guarded(failures, "drops blocked", check_blocked, failures, counts)
+    build.guarded(failures, "drops blocked cells", check_blocked_cells, failures, counts)
     corpus = build.guarded(failures, "drops corpus", corpus_records)
     if corpus is not None:
         code, rels, got = corpus

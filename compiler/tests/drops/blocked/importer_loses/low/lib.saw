@@ -1,0 +1,2 @@
+// A field's type is misspelt: a declaration of this package is refused.
+public struct Node { alt: Altx, n: Int }

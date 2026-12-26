@@ -1,0 +1,11 @@
+// refuses: type.arity at 9:23
+// errors: 1
+// A case takes no type arguments: they are written on its enum, before the case
+// (SL-1440).
+// message: `Just` is an enum's case, which takes no type arguments
+enum Maybe<T> { case Nothing, case Just(v: T) }
+
+func main() {
+    let m = Maybe.Just<String>(v: 1)
+    match m { case Nothing -> print(0), case Just(v) -> print(v) }
+}

@@ -46,7 +46,7 @@ extension TcProgram {
         if not info.available || info.interface_only {
             return move problems
         }
-        let refused = self.module_refused(m)
+        let refused = self.module_blocked(m)
         let skipped = self.skipped_marks(m)
         var k = 0
         while k < self.body_roots.len() {

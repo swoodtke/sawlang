@@ -1,0 +1,12 @@
+// refuses: type.arity at 11:25
+// errors: 1
+// A hop of an optional assignment's target is judged like any chain
+// (SL-1440).
+// message: `money` is a member read as a value, which takes no type arguments
+struct Money { cents: Int }
+struct Wallet { money: Money }
+
+func main() {
+    var ow: Wallet? = Wallet(money: Money(cents: 1))
+    if let _ = ow?.money<Int>.cents = 7 { print("wrote") }
+}

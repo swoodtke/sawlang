@@ -12,6 +12,9 @@ drops/
   golden/            NAME.saw, a program, and NAME.drops, its expected record
   refuse/            RULE.saw or RULE.VARIANT.saw, a program refused, or a due row
   inject/            NAME.saw, a program a unit program elaborates, then edits
+  blocked/           NAME/main.saw and its packages, a program of several packages whose
+                     `// rules:` line lists the rules its ERROR lines carry, in order
+  blocked_cells.py   the misspelt-type cells the lane holds to ordinary errors alone
   conformance.tsv    the conformance rows drop elaboration owns, and their summaries
 ```
 
@@ -287,6 +290,23 @@ invariant; that every tests/corpus program that elaborates does so with no
 invariant; and that every conformance row CONFORMANCE.md gives `§3.7` names a
 fixture here and its program in `conformance.tsv` gives the summary recorded
 there, counted over the program's own module. It counts the drop flags over the sawc build and over tests/corpus.
+
+A module is blocked when it imports, however far, a module with a refusal
+outside every function body (`module_blocked`): nothing past typecheck is
+built on its declarations, so a refusal such as a borrow error in it is not
+printed until the declaration is mended. A refusal inside a body blocks no
+importer, and a module that imports nothing refused keeps its own. Each
+program of `blocked/` pins one of the three (`importer_loses`,
+`body_error_keeps`, `unrelated_keeps`), and no program prints an `INVARIANT`.
+Each cell of `blocked_cells.py`, a chosen part of the sweep that found the
+faults (the declaration and body positions that were red, each with a name
+that does not exist and a type given the wrong number of arguments), is
+refused with an ordinary `ERROR` and no `INVARIANT`.
+Type arguments written on a value, a static, a module or a field, and a
+variant pattern whose head is a function, a module, a type parameter or a
+declaration, are cells of it too. The program of `ACCEPTED`, which writes type
+arguments on a generic function, a type, an enum before its case, a method and
+a qualified type, is accepted by both stages: it is what may stand before `<...>`.
 
 | aspect | golden |
 |---|---|

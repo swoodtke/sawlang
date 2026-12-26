@@ -31,7 +31,7 @@ extension TcProgram {
         if not info.available {
             return move problems
         }
-        let refused = self.module_refused(m)
+        let refused = self.module_blocked(m)
         let outside = self.unsigned_nodes(m)
         var k = 0
         while k < info.node_count {

@@ -179,7 +179,18 @@ def _perf_value(stderr):
 
 
 def _program(shape, n):
-    path = os.path.join(WORK, "%s_%d.saw" % (shape, n))
+    """The path of `shape` at size `n`; a shape with modules gets a directory
+    of its own, holding them beside its `main.saw`."""
+    extra = shapes.modules(shape, n)
+    if extra:
+        folder = os.path.join(WORK, "%s_%d" % (shape, n))
+        os.makedirs(folder, exist_ok=True)
+        for name, text in extra.items():
+            with open(os.path.join(folder, name), "w", encoding="utf-8") as fh:
+                fh.write(text)
+        path = os.path.join(folder, "main.saw")
+    else:
+        path = os.path.join(WORK, "%s_%d.saw" % (shape, n))
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(shapes.program(shape, n))
     return path

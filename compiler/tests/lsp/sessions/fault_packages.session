@@ -1,31 +1,32 @@
-# A field's type misspelt in one package, which the package above builds: the fault is
-# in the one and the error in the other.
+# A name misspelt in a field's type in one package, which the package above builds: the
+# fault and the error are both in the package below, and the program of the one above
+# says them.
 === app/main.saw
 import low
 
-func /*make*/make(a: low.Alt) -> low.Node { low.Node(alt: a, n: 1) }
+func /*make*/make(a: low.Alt) -> low.Node { low.Node(alt: a, room: [0], n: 1) }
 
 func main() { print(/*u_make*/make(low.Alt./*u_A*/A).n) }
 === low/lib.saw
 public enum Alt { case /*A*/A, case B }
 
-public struct Node { alt: /*type*/Altx, n: Int }
+public struct Node { alt: Alt, room: [Int; /*type*/sizex<Int>()], n: Int }
 === saw-project.json
 {"version": 1, "packages": [{"name": "app", "root": "app"}, {"name": "low", "root": "low"}]}
 === steps
-faults "builds a `low.Node` from a `low.Alt` where its part 0 is a `(error)`"
+faults "a type position has no type"
 open app/main.saw
 errors low/lib.saw
-  | type name.undefined Altx
+  | type name.undefined sizex
 errors app/main.saw
 save app/main.saw
 save app/main.saw
 errors low/lib.saw
-  | type name.undefined Altx
+  | type name.undefined sizex
 silent
 definition app/main.saw:u_make -> app/main.saw:make
 definition app/main.saw:u_A -> low/lib.saw:A
-disk low/lib.saw:type "Altx" "Alt"
+disk low/lib.saw:type "sizex<Int>()" "1"
 save app/main.saw
 errors low/lib.saw
 errors app/main.saw

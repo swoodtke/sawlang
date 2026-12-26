@@ -1723,11 +1723,13 @@ extension TcProgram {
         let optional = self.has_alt(e, Alt.Expr_OptionalMember)
         let base = self.res.first_node_child(e)
         let leaf = self.res.first_leaf(e)
+        self.refuse_chain_arguments(base, false)
         let bt = self.chain_hop(base)
         self.set_use(base, TcUse.Project)
         let place = self.expr_place[base] || self.referent(bt) >= 0
         let t = if optional { self.optional_hop(e, base) } else { self.through_refs(base) }
         if self.has_error(t) {
+            self.abandon_types(e)
             let poisoned = self.error_type
             return self.set_type(e, poisoned, place)
         }
@@ -4554,6 +4556,7 @@ extension TcProgram {
                     return self.set_type(e, t, true)
                 }
                 self.refuse_not_a_value(e, leaf)
+                self.abandon_types(e)
                 let poisoned = self.error_type
                 self.set_type(e, poisoned, false)
             },
@@ -4561,15 +4564,18 @@ extension TcProgram {
             case Overloads -> self.function_value(e, leaf, b, want),
             case TypeParam -> self.const_parameter_expr(e, leaf, b),
             case Error -> {
+                self.abandon_types(e)
                 let poisoned = self.error_type
                 self.set_type(e, poisoned, false)
             },
             case Unbound -> {
+                self.abandon_types(e)
                 let poisoned = self.error_type
                 self.set_type(e, poisoned, false)
             },
             case _ -> {
                 self.refuse_not_a_value(e, leaf)
+                self.abandon_types(e)
                 let poisoned = self.error_type
                 self.set_type(e, poisoned, false)
             }
@@ -4588,6 +4594,7 @@ extension TcProgram {
             }
         }
         self.refuse_not_a_value(e, leaf)
+        self.abandon_types(e)
         let poisoned = self.error_type
         self.set_type(e, poisoned, false)
     }
@@ -5155,6 +5162,206 @@ extension TcProgram {
         info.flag
     }
 
+    // THE ABANDONED-TYPES FUNNEL: gives the error type to each type position at
+    // or under `node` that no path has built, so a path that gives up on a
+    // member's head (`T<A>.name`) leaves no type written in the body without
+    // one. Positions already built keep theirs.
+    // ENTRY POINTS:
+    //     member_expr
+    //     static_member
+    //     name_expr
+    //     const_parameter_expr
+    //     chain_hop
+    func abandon_types(&var self, node: Int) {
+        if node < 0 {
+            return
+        }
+        var stack = Vector<Int>()
+        try! stack.push(node)
+        while stack.len() > 0 {
+            let id = stack[stack.len() - 1]
+            stack.truncate(stack.len() - 1)
+            if res_is_type_alt(self.node_alt(id)) && self.type_builds[id] == 0 {
+                self.node_types[id] = self.error_type
+                self.type_builds[id] += 1
+            }
+            let n = self.child_count(id)
+            var k = 0
+            while k < n {
+                let c = self.child(id, k)
+                k = k + 1
+                if not self.is_leaf(c) {
+                    try! stack.push(c)
+                }
+            }
+        }
+    }
+
+    // THE CHAIN-ARGUMENTS FUNNEL: each name of the chain `a.b.c` that writes
+    // type arguments is judged by what it denotes. A module, a value, a static,
+    // a const parameter, a field or an enum's case takes none; a generic function,
+    // a type, an enum before its case and a method that is called take theirs. The
+    // leftmost name that takes none has its first `<` refused, once for the
+    // chain, and every name of the chain gives what it writes the error type.
+    // `top` is the outermost name or member written, `called` whether a call
+    // stands on it. The names below are never called: a call is a chain's top.
+    // ENTRY POINTS:
+    //     member_expr
+    //     call_expr
+    //     chain_hop
+    func refuse_chain_arguments(&var self, top: Int, called: Bool) {
+        var node = top
+        var is_called = called
+        var bad = -1
+        var what = ""
+        while node >= 0 {
+            let name = self.has_alt(node, Alt.Expr_Name)
+            if not name && not self.has_alt(node, Alt.Expr_Member) && not self.has_alt(node, Alt.Expr_OptionalMember) {
+                break
+            }
+            let args = self.written_argument_nodes(node)
+            if args.len() > 0 && self.type_builds[args[0]] == 0 {
+                let w = self.link_denotation(node, is_called)
+                if w.len() > 0 {
+                    bad = node
+                    what = w
+                }
+            }
+            if name {
+                break
+            }
+            is_called = false
+            node = self.res.first_node_child(node)
+        }
+        if bad >= 0 {
+            self.refuse_link_arguments(top, bad, what)
+        }
+    }
+
+    // Refuses the first type argument of the link `bad` of the chain under
+    // `top`, which denotes `what`, and gives what every link writes the error
+    // type.
+    // ENTRY POINTS:
+    //     refuse_chain_arguments
+    //     refuse_head_arguments
+    func refuse_link_arguments(&var self, top: Int, bad: Int, what: String) {
+        let first = self.written_argument_nodes(bad)[0]
+        let m = self.current
+        var at = self.res.nodes[first].start - 1
+        let source = self.res.module_text(m)
+        while at > 0 && (source.byte_at(at) as Int) != 60 {
+            at = at - 1
+        }
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(self.text(m, self.res.last_leaf_of(bad)))
+        try! msg.append("` is ")
+        try! msg.append(what)
+        try! msg.append(", which takes no type arguments")
+        self.refuse_span(m, first, at, at + 1, "type.arity", msg.build())
+        var node = top
+        while node >= 0 {
+            let name = self.has_alt(node, Alt.Expr_Name)
+            if not name && not self.has_alt(node, Alt.Expr_Member) && not self.has_alt(node, Alt.Expr_OptionalMember) {
+                break
+            }
+            let args = self.written_argument_nodes(node)
+            var k = 0
+            while k < args.len() {
+                self.abandon_types(args[k])
+                k = k + 1
+            }
+            if name {
+                break
+            }
+            node = self.res.first_node_child(node)
+        }
+    }
+
+    // Refuses type arguments on the head `callee` of a call whose own rule
+    // says that it takes none.
+    // ENTRY POINTS:
+    //     field_call
+    //     builtin_method
+    //     builtin_call
+    //     thread_spawn
+    func refuse_head_arguments(&var self, callee: Int, what: String) {
+        if self.written_argument_nodes(callee).len() > 0 {
+            self.refuse_link_arguments(callee, callee, what)
+        }
+    }
+
+    // The type arguments written on name or member `node`, apart from the
+    // base a member stands on.
+    func written_argument_nodes(&self, node: Int) -> Vector<Int> {
+        var out = Vector<Int>()
+        let base = if self.has_alt(node, Alt.Expr_Name) { -1 } else { self.res.first_node_child(node) }
+        let n = self.child_count(node)
+        var k = 0
+        while k < n {
+            let c = self.child(node, k)
+            k = k + 1
+            if c != base && not self.is_leaf(c) {
+                try! out.push(c)
+            }
+        }
+        move out
+    }
+
+    // What name or member `node` denotes when it takes no type arguments, as
+    // text, and "" when it takes them. A member typecheck finds in its base's
+    // type is a field unless a call stands on it; resolve refused the name of
+    // a module or a type that has no such member.
+    func link_denotation(&var self, node: Int, called: Bool) -> String {
+        let b = self.binding_at(self.res.last_leaf_of(node))
+        if b.kind == ResBindKind.Module {
+            return "a module"
+        }
+        if b.kind == ResBindKind.Decl && self.res.decls[b.decl].kind == ResDeclKind.Static {
+            return "a static"
+        }
+        if b.kind == ResBindKind.Case || b.kind == ResBindKind.Cases {
+            return "an enum's case"
+        }
+        if self.has_alt(node, Alt.Expr_Name) {
+            if b.kind == ResBindKind.Local {
+                return "a value"
+            }
+            if b.kind == ResBindKind.TypeParam {
+                let owner = self.param_owner(b.node)
+                let index = self.param_index(b.node)
+                if owner >= 0 && index >= 0 && self.const_parameter_declared_type(owner, index) >= 0 {
+                    return "a const parameter"
+                }
+            }
+            return ""
+        }
+        let unknown = b.kind == ResBindKind.Unbound || b.kind == ResBindKind.Member
+        if unknown && not called && self.denotes_value(self.res.first_node_child(node)) {
+            return "a member read as a value"
+        }
+        ""
+    }
+
+    // Whether the base of a member is a value: a local, a static, a const
+    // parameter, a field of a value or any expression that is no name.
+    func denotes_value(&var self, node: Int) -> Bool {
+        if self.has_alt(node, Alt.Expr_Name) {
+            return self.link_denotation(node, false).len() > 0 && self.binding_at(self.res.first_leaf(node)).kind != ResBindKind.Module
+        }
+        if self.has_alt(node, Alt.Expr_Member) {
+            let b = self.binding_at(self.res.last_leaf_of(node))
+            if b.kind == ResBindKind.Decl {
+                return self.res.decls[b.decl].kind == ResDeclKind.Static
+            }
+            if b.kind == ResBindKind.Unbound || b.kind == ResBindKind.Member {
+                return self.denotes_value(self.res.first_node_child(node))
+            }
+            return false
+        }
+        true
+    }
+
     // `base.name`: a field of a value, a tuple's labeled element, an enum's
     // case through its type, a module's member, or a builtin integer's
     // `max` and `min`.
@@ -5162,6 +5369,7 @@ extension TcProgram {
         let base = self.res.first_node_child(e)
         let leaf = self.res.first_leaf(e)
         let lb = self.binding_at(leaf)
+        self.refuse_chain_arguments(base, false)
         if lb.kind == ResBindKind.Case {
             return self.case_value(e, lb.decl, want)
         }
@@ -5174,6 +5382,7 @@ extension TcProgram {
                 return self.set_type(e, t, true)
             }
             self.refuse_not_a_value(e, leaf)
+            self.abandon_types(e)
             let poisoned = self.error_type
             return self.set_type(e, poisoned, false)
         }
@@ -5181,6 +5390,7 @@ extension TcProgram {
             return self.function_value(e, leaf, lb, want)
         }
         if lb.kind == ResBindKind.Error {
+            self.abandon_types(e)
             let poisoned = self.error_type
             return self.set_type(e, poisoned, false)
         }
@@ -5193,11 +5403,13 @@ extension TcProgram {
         self.set_use(base, TcUse.Project)
         let t = self.through_refs(base)
         if self.has_error(t) {
+            self.abandon_types(e)
             let poisoned = self.error_type
             return self.set_type(e, poisoned, true)
         }
         let place = self.expr_place[base] || self.referent(bt) >= 0
         if self.refuse_after_chain(leaf, base, t, "member.unknown", "member") {
+            self.abandon_types(e)
             let poisoned = self.error_type
             return self.set_type(e, poisoned, place)
         }
@@ -5441,6 +5653,17 @@ extension TcProgram {
         return -1
     }
 
+    // The type arguments written on the non-generic type head of member `e`
+    // (`Int<Int>.max`), refused as a type refuses them and typed.
+    func refuse_type_head_arguments(&var self, e: Int) {
+        let head = self.res.first_node_child(e)
+        let written = self.written_argument_nodes(head)
+        if written.len() > 0 && self.type_builds[written[0]] == 0 {
+            self.refuse_arguments_on(self.res.last_leaf_of(head))
+            self.abandon_types(head)
+        }
+    }
+
     // `Type.name` that is no case, where the position expects `want`: a
     // builtin integer's `max` or `min`, or a non-generic type's `static`
     // method named as a value (`function_value_among`); a method with a
@@ -5452,6 +5675,7 @@ extension TcProgram {
         if self.is_integer(t) && (text.equals("max") || text.equals("min")) {
             // An integer alias's limit is a value of the alias (SL-1012 Q5).
             let limit = if alias >= 0 { self.alias_twin(alias, -1) } else { t }
+            self.refuse_type_head_arguments(e)
             return self.set_type(e, limit, false)
         }
         let name = self.res.intern(text)
@@ -5479,9 +5703,11 @@ extension TcProgram {
                 try! msg.append(self.text(m, e))
                 try! msg.append("` is a `static` method of a generic type, and it is no single value: a function value calls one compiled body, and nothing here writes the type arguments that would pick one. Call it inside a closure, where its arguments pick them")
                 self.refuse(e, "call.generic-value", msg.build())
+                self.abandon_types(e)
                 let poisoned = self.error_type
                 return self.set_type(e, poisoned, false)
             }
+            self.refuse_type_head_arguments(e)
             return self.function_value_among(e, leaf, &statics, want)
         }
         if found.len() > 0 {
@@ -5489,6 +5715,7 @@ extension TcProgram {
         } else {
             self.refuse_unknown_member(leaf, t, on_type: true)
         }
+        self.abandon_types(e)
         let poisoned = self.error_type
         self.set_type(e, poisoned, false)
     }
@@ -11488,6 +11715,7 @@ extension TcProgram {
     // instantiates it.
     func call_expr(&var self, e: Int, want: Int) -> Int {
         let callee = self.res.first_node_child(e)
+        self.refuse_chain_arguments(callee, true)
         // The types its head writes are the body's whichever way the call is
         // resolved or refused, so every one is built here, once.
         let _ = self.explicit_type_args(callee)
@@ -12239,6 +12467,7 @@ extension TcProgram {
         if inner >= 0 {
             self.add_adjust(base, TcAdjustKind.Deref, inner)
         }
+        self.refuse_head_arguments(callee, "a field that holds a function")
         self.set_use(base, TcUse.Project)
         let place = self.expr_place[base] || self.referent(bt) >= 0
         let ft = self.field_type(t, field)
@@ -12292,6 +12521,8 @@ extension TcProgram {
     // refused for a NoCopy one.
     func builtin_method(&var self, e: Int, base: Int, inner: Int, t: Int, text: &String,
                         args: &TcArgs) -> Int {
+        let callee = self.res.first_node_child(e)
+        self.refuse_head_arguments(callee, "a builtin method")
         if args.values.len() > 0 {
             self.refuse(e, "call.arity", "this builtin method takes no arguments")
             self.type_args_alone(&args)
@@ -13009,6 +13240,8 @@ extension TcProgram {
     // spawner, so it must be `Send`.
     func thread_spawn(&var self, e: Int, args: &TcArgs) -> Int {
         let form = "Thread.spawn"
+        let callee = self.res.first_node_child(e)
+        self.refuse_head_arguments(callee, "a builtin form")
         let brace = if args.values.len() == 1 && args.labels[0] < 0 { args.values[0] } else { -1 }
         if brace < 0 || not self.has_alt(brace, Alt.Expr_Closure) {
             self.refuse(e, "spawn.argument", "`Thread.spawn` takes exactly one closure argument: `Thread.spawn \{ ... \}`")
@@ -17134,6 +17367,7 @@ extension TcProgram {
             let poisoned = self.error_type
             return self.set_type(e, poisoned, false)
         }
+        self.refuse_head_arguments(callee, "a builtin function")
         var start = 0
         if name.equals("assert") {
             if count == 0 {
@@ -17856,6 +18090,16 @@ extension TcProgram {
         }
     }
 
+    // Whether the head of a variant pattern is bound to something that is no
+    // case: a declaration, a function, a module or a type parameter. A name
+    // that is nowhere, or a local, is refused by resolve.
+    func names_no_case(&self, b: ResBinding) -> Bool {
+        let callable = b.kind == ResBindKind.Overload || b.kind == ResBindKind.Overloads
+        let kinds = b.kind == ResBindKind.Decl || b.kind == ResBindKind.Module
+        let params = b.kind == ResBindKind.TypeParam || b.kind == ResBindKind.SelfType
+        callable || kinds || params
+    }
+
     // `Case(p, ...)`: a case of the value's enum, chosen among the
     // candidates of its name, and a pattern per payload field.
     func variant_pattern(&var self, p: Int, t: Int, from: TcOrigin) {
@@ -17885,9 +18129,11 @@ extension TcProgram {
                 try! msg.append("`")
                 self.refuse(p, "type.mismatch", msg.build())
             }
-        } else if b.kind == ResBindKind.Decl && not self.has_error(t) {
+        } else if self.names_no_case(b) && not self.has_error(t) {
             // An error union's arm names an error type; the union itself is
-            // outside the slice, and refused where its `try` block stands.
+            // outside the slice, and refused where its `try` block stands. A
+            // function, a module or a type parameter is no case either, and
+            // is refused the same way.
             self.not_in_slice(p, Alt.Pat_Variant)
             return
         }

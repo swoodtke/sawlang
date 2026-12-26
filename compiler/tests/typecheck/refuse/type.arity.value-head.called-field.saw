@@ -1,0 +1,11 @@
+// refuses: type.arity at 10:14
+// errors: 1
+// A field that holds a function is a value, called or read, and takes no type arguments
+// (SL-1440).
+// message: `f` is a field that holds a function, which takes no type arguments
+struct Holder { f: (Int) -> Int }
+
+func main() {
+    let h = Holder(f: { n in n + 1 })
+    print(h.f<String>(3))
+}

@@ -72,7 +72,7 @@ extension MirProgram {
                 continue
             }
             let m = c.module
-            if m < 0 || self.tc.module_refused(m) || self.tc.res.modules[m].interface_only {
+            if m < 0 || self.tc.module_blocked(m) || self.tc.res.modules[m].interface_only {
                 continue
             }
             self.order_now = self.tc.body_roots.len()

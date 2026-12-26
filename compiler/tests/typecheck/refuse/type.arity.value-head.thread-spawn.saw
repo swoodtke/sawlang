@@ -1,0 +1,8 @@
+// refuses: type.arity at 8:35
+// errors: 1
+// `Thread.spawn` takes its result's type from its brace, and no type arguments
+// (SL-1440).
+// message: `spawn` is a builtin form, which takes no type arguments
+import std.thread.{Thread}
+
+func main() { let _ = Thread.spawn<Int> { 3 } }

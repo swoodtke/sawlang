@@ -3355,7 +3355,7 @@ extension TcProgram {
             }
             d = d + 1
         }
-        let refused = self.module_refused(m)
+        let refused = self.module_blocked(m)
         var u = 0
         while u < self.units.len() {
             let unit = self.units[u]

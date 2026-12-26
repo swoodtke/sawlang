@@ -1222,6 +1222,12 @@ extension ResProgram {
             return self.walk_thread_spawn(e, base, leaf)
         }
         let b = self.walk_expr(base)
+        self.walk_member_arguments(e, base)
+        self.member_of(b, leaf)
+    }
+
+    // The type arguments written on member `e`, whose base is `base`.
+    func walk_member_arguments(&var self, e: Int, base: Int) {
         let n = self.child_count(e)
         var k = 0
         while k < n {
@@ -1231,7 +1237,6 @@ extension ResProgram {
             }
             k = k + 1
         }
-        self.member_of(b, leaf)
     }
 
     // Whether `base.leaf` is `Thread.spawn`, the OS-thread engine's form,
@@ -1265,6 +1270,8 @@ extension ResProgram {
         let m = self.decls[d].module
         let head = self.first_leaf(base)
         self.record(head, ResBinding(kind: ResBindKind.Decl, module: m, decl: d, name: -1, node: -1))
+        // The form takes none, which typecheck says: a name in them is still one.
+        self.walk_member_arguments(e, base)
         let name = self.leaf_name(leaf)
         ResBinding(kind: ResBindKind.Member, module: -1, decl: d, name: name, node: -1)
     }
@@ -1308,15 +1315,7 @@ extension ResProgram {
     func walk_selector(&var self, e: Int) -> ResBinding {
         let base = self.first_node_child(e)
         let _ = self.walk_expr(base)
-        let n = self.child_count(e)
-        var k = 0
-        while k < n {
-            let c = self.child(e, k)
-            if c != base && not self.is_leaf(c) {
-                self.walk_type_or_const(c)
-            }
-            k = k + 1
-        }
+        self.walk_member_arguments(e, base)
         ResBinding(kind: ResBindKind.Member, module: -1, decl: -1, name: -1, node: -1)
     }
 
