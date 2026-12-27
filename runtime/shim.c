@@ -222,6 +222,11 @@ long __saw_rt_descriptor_is_terminal(long fd) {
     return answer;
 }
 
+/* Whether the calling thread has begun a panic, through `__saw_rt_panic_begins`
+ * or the sink. The mark is the thread's: another thread's panic claims the lock
+ * for itself. */
+static _Thread_local int saw_panicking;
+
 /* Standard error, unbuffered: `write(2)` on fd 2, so nothing a panic says
  * waits in a stdio buffer that `abort` discards. Best-effort and void: a
  * write that fails on the way to an abort has no one left to report to. It
@@ -246,15 +251,34 @@ void __saw_rt_write_error(const char *ptr, size_t len) {
     }
 }
 
-/* The panic sink: claim the output lock, write the message to standard
- * error, then abort, never giving the claim back, so the message does not
- * land inside another thread's line when a runner merges the two streams.
- * The claim's wait is bounded (`saw_output_claim`). A raw terminal is put back
- * first, so a wait for the claim or a blocked write cannot keep it raw. */
+/* Marks the calling thread as one that panics and claims the output lock,
+ * never to give it back, so the report does not land inside another thread's
+ * line when a runner merges the two streams. The claim's wait is bounded
+ * (`saw_output_claim`). A thread that has begun claims nothing a second time. */
+static void saw_panic_begin(void) {
+    if (saw_panicking)
+        return;
+    saw_panicking = 1;
+    saw_output_claim();
+}
+
+/* The report of a program that runs tasks is about to be written (rt/ABI.md,
+ * "__saw_rt_panic_begins"). A raw terminal is put back first, so a wait for the
+ * claim or a write that blocks cannot keep it raw. The text is kept by nobody
+ * here. */
+void __saw_rt_panic_begins(const char *msg, size_t len) {
+    (void)msg;
+    (void)len;
+    saw_terminal_restore();
+    saw_panic_begin();
+}
+
+/* The panic sink: begin the panic unless the report did, write the message to
+ * standard error, then abort. */
 __attribute__((noreturn))
 void __saw_rt_panic(const char *msg, size_t len) {
     saw_terminal_restore();
-    saw_output_claim();
+    saw_panic_begin();
     __saw_rt_write_error(msg, len);
     abort();
 }

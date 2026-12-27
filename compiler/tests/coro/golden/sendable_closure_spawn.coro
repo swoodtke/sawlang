@@ -217,7 +217,7 @@ item #215: std.taskgroup.pool_turn(at: UnsafePointer<std.taskgroup.GroupCore>, s
 item #216: std.taskgroup.rouse_worker(pool: Int, record: UnsafePointer<std.taskgroup.ExecutorRecord>)  (frame no)
 item #217: std.taskgroup.worker_resume(at: UnsafePointer<std.taskgroup.GroupCore>, slot: Int, record: UnsafePointer<std.taskgroup.ExecutorRecord>)  (frame no)
 item #218: std.taskgroup.note_park(look: &var std.taskgroup.IdleLook, cx: UnsafePointer<std.taskgroup.TaskContext>, lead: &String)  (frame no)
-item #219: extern __saw_rt_output_lock  (frame no)
+item #219: extern __saw_rt_panic_begins  (frame no)
 item #220: extern __saw_rt_write_error  (frame no)
 item #221: std.taskgroup.write_task_dump(to_error: Bool)  (frame no)
 item #222: std.taskgroup.thread_event(event: std.thread.ThreadEvent, word: Int)  (frame no)

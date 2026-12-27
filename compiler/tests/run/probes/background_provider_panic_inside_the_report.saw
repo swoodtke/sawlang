@@ -1,0 +1,17 @@
+// probe: custom
+// about: a panic raised inside the report goes to `__saw_rt_panic` with its own text, with no second `__saw_rt_panic_begins` and no wait (SL-1479)
+// c helper: background_provider_helper.c
+// The provider's begin panics, as a report whose walk fails would.
+import background_provider_seams.{record_panic_events, fail_in_panic_begin}
+
+func explode() -> Int {
+    panic("the first panic")
+}
+
+func main() {
+    record_panic_events()
+    fail_in_panic_begin()
+    let group = TaskGroup()
+    let task = group.spawn(explode())
+    print("not reached {}", task.join())
+}

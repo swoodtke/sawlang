@@ -48,6 +48,9 @@ provider must follow it):
 - SL-313: `__saw_rt_main_start` is new, and the hosted C entry of every program
   calls it, so every hosted runtime provider with a `main` defines it. A
   freestanding object never calls it.
+- SL-1479: `__saw_rt_panic_begins` is new, called by the report a program that
+  runs tasks writes, ahead of its first write; a runtime a program that links
+  the executor runs on owes it.
 - SL-1429: nine seams are new, the five signal helpers as
   `__saw_rt_signal_*`, `__saw_rt_descriptor_close`, `__saw_rt_fs_readdir`,
   `__saw_rt_fs_closedir` and `__saw_rt_release_text`, and the tag table gains
@@ -273,6 +276,58 @@ returns a `Result`, whose `Err` line the program entry writes through it (see
 "The program entry"), and when it calls `print_error`, which writes its line one
 part per call between `__saw_rt_output_lock` and `__saw_rt_output_unlock`.
 
+### `__saw_rt_panic_begins(ptr: i8*, len: word) -> void`
+Tells the runtime that a panic's report is about to be written, ahead of its
+first write. std calls it once, from the report a program that runs tasks
+installs (`report_on_panic` in `std.taskgroup`), as the report's first act: the
+panic's message is at `ptr` for `len` bytes, and the report that follows writes
+that message and the task dump through `__saw_rt_write_error`, and ends by
+`__saw_rt_panic` with a `len` of 0. No allocation, no suspension and no panic
+come between the panic and this call, and the report takes no output lock of
+its own. A program that links no executor installs no report and never calls
+it: its panic goes to `__saw_rt_panic` with the text. It returns.
+
+The hosted body does three things, in this order:
+1. **Puts a raw terminal back**, as the sink does (`__saw_rt_terminal_set_raw`,
+   "Exits"), so a report whose write waits cannot keep the terminal raw.
+2. **Marks the calling thread as one that panics.** The mark is the thread's,
+   not the process's: from then on the sink on that thread claims nothing a
+   second time, and a panic on another thread claims the lock for itself.
+3. **Claims the output lock**, as the sink does: the bounded claim of "A claim
+   is served before plain writes", never given back, so the report lands whole
+   against other threads' `print` lines and a runner merging the streams reads
+   it in one piece.
+
+A runtime that keeps the message for a line of its own (a kernel's report of
+how a process died) keeps it from this call: `ptr` stays valid until
+`__saw_rt_panic` is called or the process ends, since a panic does not return
+and its frame is never reused, but a runtime that wants the text past a
+`__saw_rt_panic` of its own copies it here. A runtime with nothing to do
+writes an empty body.
+
+**Which calls come, in which order.**
+- One panic, with a report: `__saw_rt_panic_begins`, then
+  `__saw_rt_write_error` calls, then `__saw_rt_panic` with a `len` of 0. The
+  sink on a thread that has begun does not claim the lock again and writes
+  nothing of its own.
+- One panic, without a report: `__saw_rt_panic` with the text, which marks the
+  thread itself and claims the lock.
+- A panic raised inside the report, on the thread that has begun: std's guard
+  sends it to `__saw_rt_panic` with its own text, with no second begin. The
+  thread is marked, so the sink claims nothing again, writes its text and
+  aborts.
+- A panic on another thread while a report is being written: that thread's
+  `__saw_rt_panic` with its text. It claims the lock for at most the bound
+  below, writes, and aborts, taking the process with it. Whichever thread
+  aborts first ends the process.
+- A stack overflow's handler in the middle of either puts a raw terminal back,
+  writes its one line, and ends the process by its signal (see "A stack
+  overflow").
+- A `fork` child that is still the program (C code that forks and calls Saw
+  without `exec`) is a process of its own with the calling thread's state as it
+  was, and panics as above; a child the runtime starts (`__saw_rt_proc_start`)
+  runs no Saw code before `exec`.
+
 ### `__saw_rt_panic(ptr: i8*, len: word) -> ! (noreturn)`
 The panic sink. Takes the output lock, writes the message at `ptr` to standard
 error through `__saw_rt_write_error`, and does not return; the lock is never
@@ -280,10 +335,9 @@ given back. Holding it keeps a panic's text out of the middle of another
 thread's line when a runner merges the two streams (`2>&1`). Hosted default
 aborts; a kernel decides policy. Marked `noreturn`. A hosted sink puts a raw
 terminal back before it does anything else
-(`__saw_rt_terminal_set_raw`). A program's own report may be written before the
-sink is called: std's task group writes its dump first, and a write that blocks
-there keeps the terminal raw. That is for std's raw mode to answer, since the
-runtime sees no call before the sink.
+(`__saw_rt_terminal_set_raw`). A `len` of 0 on a thread that has called
+`__saw_rt_panic_begins` writes nothing and claims nothing: the report has
+written the text.
 
 **The wait is bounded.** The sink's take is a claim (above). A holder blocked
 in a write to a standard output nobody drains (a full pipe) would otherwise
@@ -291,6 +345,16 @@ hold the panic back with it, and its message would never appear. The hosted
 sink polls `ftrylockfile` for at most one second (`flockfile` has no timed
 form), then writes without the lock. A thread that already holds the lock
 takes it again at the first try.
+
+**Only the claim of the lock is bounded.** The writes of a panic are not: the
+hosted runtime writes the report and the sink's text as it writes any text to
+standard error, and waits for a reader when the descriptor is full, as a C
+program that calls `fprintf(stderr, ...)` and then `abort` does. A standard
+error that nobody reads holds a panic, as it holds a `print_error`; a
+`prog 2>&1 | less` left on a page is such a reader, and the message is there
+when the reader comes back. A runtime of its own MAY bound the report's
+writes, and says in its own words what it does when they are not taken (a
+kernel's does).
 
 > **Amended in sawc 0.16.0 (SL-768):** it took no lock.
 
@@ -1331,8 +1395,8 @@ end has begun is `-Other`.
 
 **The promise.** From a `1` or `2` until the `0`, the runtime itself puts the
 terminal back before the process ends by `__saw_rt_exit`, a return from `main`,
-`__saw_rt_panic`, a stack overflow, or a signal whose default action would end it and
-that can be caught, and the process still ends by that signal. It cannot be held
+`__saw_rt_panic_begins`, `__saw_rt_panic`, a stack overflow, or a signal whose default
+action would end it and that can be caught, and the process still ends by that signal. It cannot be held
 for `SIGKILL`, for `_exit` and for a process that C code makes with `fork` and
 ends without `exec` (which puts nothing back, since it is not the process that made
 the terminal raw). A stop leaves it raw: see "A stop while raw" below.
@@ -1374,7 +1438,8 @@ closes its descriptor or opens another file under the same number changes nothin
 `tcsetpgrp`, since a process in the background group would be stopped by it.
 
 **Exits.** The first raw terminal registers one `atexit` handler, and the handlers
-of the signals, the panic sink and the stack overflow's handler do the same work: set
+of the signals, `__saw_rt_panic_begins`, the panic sink and the stack overflow's handler
+do the same work: set
 `closing`, put the terminal back with no lock, and wait for a thread that is in the
 middle of making it raw, a millisecond at a time up to a limit, then put it back
 again, whether or not it saw one. A thread turning raw mode on can finish between the
@@ -1937,7 +2002,8 @@ itself is never destroyed, so no poll meets a destroyed one.)
 A freestanding program may run tasks on the cooperative engine
 (LANGUAGE_SPEC, "Profiles"), and its environment then supplies the seams the
 executor reaches, beside the allocation, output and panic seams every program
-reaches: `__saw_rt_thread_executor` and `__saw_rt_set_thread_executor`,
+reaches: `__saw_rt_panic_begins` (the report's first call; an empty body does),
+`__saw_rt_thread_executor` and `__saw_rt_set_thread_executor`,
 `__saw_rt_clock_monotonic_nanos`, `__saw_rt_sleep_ns`, and
 `__saw_rt_reactor_create`, `_poll`, `_wake` and `_destroy`. A program that
 uses channels needs `__saw_rt_lock_acquire` and `_release` as well, and
@@ -2693,6 +2759,7 @@ a flag bit.
 | SL-1428 | the guard below each stack is written down: a range no load or store may touch, 4 KiB or, on RISC-V, 8, which a hosted runtime puts below every stack. A hosted object for a bare-metal triple now probes its stack against it, and defines the memory, integer and soft-float routines a freestanding one does. No symbol, no signature |
 | SL-1428 (background) | `__saw_background_drive` and `__saw_background_close` may be declared by a hosted runtime provider, which no hosted program could before: the object defines both, the drive answers `-1` and runs no task, and the close is std's own end of a thread, closing the group and giving the executor record back, with a close after std has ended the thread doing nothing. `extern "C"` `main` is refused in a hosted program (`extern.entry-hosted`). No seam signature moved |
 | SL-1093 (surroundings) | `__saw_rt_descriptor_duplicate`: one new symbol, behind `Command.redirect_stdin`, `redirect_stdout` and `redirect_stderr` of a `File`. A hosted runtime owes it. `__saw_rt_set_blocking` **changed** behaviour with the same signature: on macOS a socket's writes raise `SIGPIPE` again. No signature moved |
+| SL-1479 | `__saw_rt_panic_begins`: one new symbol, called once by the report of a program that runs tasks, as its first act and ahead of the output lock and its first write, with the panic's message. A runtime a program that links the executor runs on owes it (an empty body does); no existing signature moved. `__saw_rt_panic` **changed** behaviour with the same signature: on a thread that has begun a panic, the sink does not claim the lock a second time |
 | SL-1093 (groups) | `__saw_rt_proc_group_running`: one new symbol, behind `Child.terminate`, `kill` and the drop of a `kill_on_drop` child that leads a group, answering `0`, `1`, `2` or `-tag`. A hosted runtime owes it. `__saw_rt_proc_signal`'s `group` takes `1`, the group `pid` leads, where it was reserved. `__saw_rt_proc_start`'s record is eleven words, the last read only with the new flag `8`, which starts the child in a group a caller names, so a caller of ten words and a runtime that predates the flag, which refuses it, stay correct. No signature moved |
 
 ## The compiler → executor boundary (design 118)
@@ -2891,9 +2958,11 @@ and moves to Saw when its gap closes:
   `_unlock`: no extern C global (DF-113a). The output lock is libc's lock on
   the `stdout` `FILE*` (`flockfile`), and each write first flushes that
   stream; Saw cannot name it.
-- `__saw_rt_write_error` / `__saw_rt_panic`: `__saw_rt_write_error` has no gap
-  of its own: it calls only `write`, which Saw can declare, and is C beside
-  the sink. The sink takes the output lock, so it is C for DF-113a's reason.
+- `__saw_rt_write_error` / `__saw_rt_panic_begins` / `__saw_rt_panic`:
+  `__saw_rt_write_error` has no gap of its own: it calls only `write`, which
+  Saw can declare, and is C beside the sink, whose bounded wait it shares.
+  The sink and `__saw_rt_panic_begins` take the output lock, so they are C for
+  DF-113a's reason.
 - `__saw_rt_main_start` and the overflow handler it installs: the handler
   reads a `ucontext_t`, whose layout is per host (DF-113a).
 - `__saw_rt_thread_spawn` with its trampoline, and the offload thread body: no

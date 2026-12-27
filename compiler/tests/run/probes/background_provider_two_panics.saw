@@ -1,0 +1,28 @@
+// probe: custom
+// about: a panic on a second thread while the first thread's report has begun reaches `__saw_rt_panic` with its own text and ends the process, though the first begin waits for it (SL-1479)
+// c helper: background_provider_helper.c
+// The provider holds the first begin until the second panic has arrived, so
+// the order is made rather than waited for.
+import background_provider_seams.{record_panic_events, hold_panic_begin, panic_begin_calls}
+import std.thread.{Thread}
+
+func explode() -> Int {
+    panic("the first panic")
+}
+
+func main() blocking {
+    record_panic_events()
+    hold_panic_begin()
+    // The group exists, so the report is installed for both panics.
+    let group = TaskGroup()
+    var second = try! Thread.spawn {
+        while panic_begin_calls() == 0 {
+        }
+        if panic_begin_calls() > 0 {
+            panic("the second panic")
+        }
+    }
+    let task = group.spawn(explode())
+    print("not reached {}", task.join())
+    second.join()
+}

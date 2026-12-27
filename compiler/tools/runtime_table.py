@@ -52,6 +52,7 @@ RUNTIME_SEAMS = frozenset({
     "__saw_rt_output_unlock",
     "__saw_rt_write_error",
     "__saw_rt_panic",
+    "__saw_rt_panic_begins",
     # Time.
     "__saw_rt_sleep_ns",
     "__saw_rt_clock_monotonic_nanos",

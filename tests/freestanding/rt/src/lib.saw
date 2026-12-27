@@ -125,6 +125,12 @@ func rt_write_error(ptr: UnsafePointer<Int8>, len: UInt) unsafe {
     fs_console_write(ptr, len)
 }
 
+/// The report's first call. The console takes writes in order and at once, so
+/// there is nothing to claim and no wait to bound.
+@export("__saw_rt_panic_begins")
+func rt_panic_begins(ptr: UnsafePointer<Int8>, len: UInt) unsafe {
+}
+
 /// The panic sink: report, then stop.
 ///
 /// Check-free by construction, like the writer under it: it does no arithmetic

@@ -58,6 +58,7 @@ func provided_write(bytes: UnsafePointer<Int8>, length: UInt) unsafe -> Int {
 
 @export("__saw_rt_write_error")
 func provided_write_error(bytes: UnsafePointer<Int8>, length: UInt) unsafe {
+    record_panic_event(WROTE)
     let _ = write(STANDARD_ERROR, bytes, length)
 }
 
@@ -65,15 +66,133 @@ func provided_write_error(bytes: UnsafePointer<Int8>, length: UInt) unsafe {
 // their parts; the probes print from one thread at a time.
 @export("__saw_rt_output_lock")
 func provided_output_lock() {
+    record_panic_event(LOCKED)
 }
 
 @export("__saw_rt_output_unlock")
 func provided_output_unlock() {
 }
 
+// What the panic seams see, in order, once a probe asks for the record: the
+// letters of the calls, the first message `__saw_rt_panic_begins` is handed,
+// and how many times it is called. `__saw_rt_panic` writes them ahead of its
+// own message, since nothing else survives the abort (SL-1479).
+static BEGAN: Int8 = 98
+static LOCKED: Int8 = 108
+static WROTE: Int8 = 119
+static ENDED: Int8 = 112
+static EVENT_CAPACITY: Int = 64
+static TEXT_CAPACITY: Int = 128
+// How long a begin that is held waits for another thread's panic, in nanoseconds.
+static HOLD_NANOS: Int64 = 5_000_000_000
+static RECORDING: Atomic<Int> = Atomic(0)
+static EVENT_COUNT: Atomic<Int> = Atomic(0)
+static BEGIN_CALLS: Atomic<Int> = Atomic(0)
+static BEGIN_TEXT_LENGTH: Atomic<Int> = Atomic(0)
+static HOLD_BEGIN: Atomic<Int> = Atomic(0)
+static FAIL_IN_BEGIN: Atomic<Int> = Atomic(0)
+static OTHER_PANICKED: Atomic<Int> = Atomic(0)
+unsafe static var EVENTS: [Int8; EVENT_CAPACITY] = [0; EVENT_CAPACITY]
+unsafe static var BEGIN_TEXT: [Int8; TEXT_CAPACITY] = [0; TEXT_CAPACITY]
+
+/// Starts the record the panic seams keep.
+public func record_panic_events() {
+    RECORDING.store(1)
+}
+
+/// Makes the next begin of a panic wait until another thread's panic has
+/// reached `__saw_rt_panic`, which is how a probe has two panics at once.
+public func hold_panic_begin() {
+    HOLD_BEGIN.store(1)
+}
+
+/// Makes the next begin of a panic panic itself, as a report that fails does.
+public func fail_in_panic_begin() {
+    FAIL_IN_BEGIN.store(1)
+}
+
+/// How many times `__saw_rt_panic_begins` has been called.
+public func panic_begin_calls() -> Int {
+    BEGIN_CALLS.load()
+}
+
+func record_panic_event(letter: Int8) unsafe {
+    if RECORDING.load() == 0 {
+        return
+    }
+    let at = EVENT_COUNT.fetch_add(1)
+    if at < EVENT_CAPACITY {
+        EVENTS[at] = letter
+    }
+}
+
+// The report's first call: the record's `b`, the text it was handed, and the
+// probe's own wish for what happens inside it.
+@export("__saw_rt_panic_begins")
+func provided_panic_begins(message: UnsafePointer<Int8>, length: UInt) unsafe {
+    if RECORDING.load() == 0 {
+        return
+    }
+    let first = BEGIN_CALLS.fetch_add(1) == 0
+    record_panic_event(BEGAN)
+    if first {
+        var at = 0
+        while at < length as Int && at < TEXT_CAPACITY - 1 {
+            BEGIN_TEXT[at] = message[at]
+            at += 1
+        }
+        BEGIN_TEXT_LENGTH.store(at)
+    }
+    if FAIL_IN_BEGIN.load() == 1 {
+        FAIL_IN_BEGIN.store(0)
+        panic("the report fails")
+    }
+    if HOLD_BEGIN.load() == 1 {
+        let until = probe_clock_ns() + HOLD_NANOS
+        while OTHER_PANICKED.load() == 0 && probe_clock_ns() < until {
+        }
+    }
+}
+
+func write_words(text: String) unsafe {
+    let _ = write(STANDARD_ERROR, text.c_string()!, text.len() as UInt)
+}
+
+// One line for the record: each call's word, a run of writes as one.
+func write_panic_record() unsafe {
+    write_words("events:")
+    var last: Int8 = 0
+    var at = 0
+    let count = if EVENT_COUNT.load() < EVENT_CAPACITY { EVENT_COUNT.load() } else { EVENT_CAPACITY }
+    while at < count {
+        let letter = EVENTS[at]
+        if letter != last {
+            if letter == BEGAN { write_words(" begins") }
+            if letter == LOCKED { write_words(" lock") }
+            if letter == WROTE { write_words(" write") }
+            if letter == ENDED { write_words(" panic") }
+        }
+        last = letter
+        at += 1
+    }
+    write_words("\nbegin calls: ")
+    let calls = BEGIN_CALLS.load()
+    var digit: Int8 = 48 + calls as Int8
+    let _ = write(STANDARD_ERROR, (&var digit) as UnsafePointer<Int8>, 1)
+    write_words("\nbegin text: ")
+    let _ = write(STANDARD_ERROR, (&var BEGIN_TEXT[0]) as UnsafePointer<Int8>, BEGIN_TEXT_LENGTH.load() as UInt)
+    write_words("\n")
+}
+
 @export("__saw_rt_panic")
 func provided_panic(message: UnsafePointer<Int8>, length: UInt) unsafe -> Never {
+    if RECORDING.load() == 1 {
+        record_panic_event(ENDED)
+        write_panic_record()
+    }
     let _ = write(STANDARD_ERROR, message, length)
+    // Last, so a held begin goes on only once nothing more is written.
+    OTHER_PANICKED.store(1)
     abort()
 }
 

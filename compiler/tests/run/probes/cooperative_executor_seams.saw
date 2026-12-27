@@ -86,6 +86,11 @@ func provided_output_lock() {
 func provided_output_unlock() {
 }
 
+// The report's first call; this provider keeps no text.
+@export("__saw_rt_panic_begins")
+func provided_panic_begins(message: UnsafePointer<Int8>, length: UInt) unsafe {
+}
+
 @export("__saw_rt_panic")
 func provided_panic(message: UnsafePointer<Int8>, length: UInt) unsafe -> Never {
     let _ = write(STANDARD_ERROR, message, length)

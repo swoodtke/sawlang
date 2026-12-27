@@ -1,0 +1,11 @@
+// probe: custom
+// about: a panic of a program that runs no task goes to `__saw_rt_panic` with its text and never calls `__saw_rt_panic_begins` (SL-1479)
+// c helper: background_provider_helper.c
+// No executor record is made, so no report is installed and the record holds
+// the panic alone.
+import background_provider_seams.{record_panic_events}
+
+func main() {
+    record_panic_events()
+    panic("no task here")
+}

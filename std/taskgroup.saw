@@ -5665,6 +5665,7 @@ extern "C" {
     func __saw_rt_write_error(ptr: UnsafePointer<Int8>, len: Int)
     func __saw_rt_output_lock()
     func __saw_rt_output_unlock()
+    func __saw_rt_panic_begins(ptr: UnsafePointer<Int8>, len: Int)
     // The backend defines it beside the table it returns.
     func __saw_bt_table_address() -> UnsafePointer<UInt8>
 }
@@ -5720,12 +5721,14 @@ func install_panic_report() unsafe {
 }
 
 // The panic path's report: the message, then the dump, on standard error.
-// The output lock is taken first and never given back, so neither lands
-// inside another thread's `print` line; the panic seam that ends the process
-// takes it again on this thread. A panic the walk raises takes the plain seam
-// (std.panic), so nothing raises here while the lock is held.
+// The runtime hears of the panic first, and not through a write, since its
+// answer puts a raw terminal back and takes the output lock, so neither write
+// lands inside another thread's `print` line and a write that waits for a
+// reader does not keep the terminal raw. Nothing allocates, suspends or panics
+// before that call. A panic the walk raises takes the plain seam (std.panic), so nothing
+// raises here while the lock is held.
 func report_on_panic(message: UnsafePointer<Int8>, length: Int) unsafe sync {
-    __saw_rt_output_lock()
+    __saw_rt_panic_begins(message, length)
     __saw_rt_write_error(message, length)
     let _ = write_task_dump(true)
 }

@@ -1,0 +1,216 @@
+// probe: stated
+// about: a panic waits for a reader as every write to standard error does, and the message is there when the reader comes back: after a raw terminal is put back at the begin, before a write that blocks; at the edges of a pipe's growth, with the reader away; a thread that has begun claims the output lock no second time, and the mark is the thread's, so another thread's panic claims it for itself; a panic in the report, two panics at once and a stack overflow alone end the process (SL-1479)
+// speeds: -O0 -O2
+// c helper: runtime_seams_panic_begins.c
+// prints: raw terminal, begin before a blocked write: cooked at once, the whole text after, ended by abort true
+// prints: raw terminal, report of a task, standard error unread: cooked, the message there after, ended by abort true
+// prints: report, slow reader: whole text and ended by abort true
+// prints: sink alone, slow reader: whole text and ended by abort true
+// prints: report, standard error a file: whole text and ended by abort true
+// prints: report, the reader away at the pipe's edges: whole text each time true
+// prints: sink alone, the reader away at the pipe's edges: whole text each time true
+// prints: the sink after a begin claims the output lock no second time true
+// prints: the mark is the thread's: a second thread's panic claims the lock for itself true
+// prints: panic in the report: its own text alone and ended by abort true
+// prints: two panics at once: ended by abort true
+// prints: stack overflow alone: ended by its fault and the line there true
+// Each scenario runs this program again as a child, with the standard error and terminal the scenario
+// gives it, and judges how the child ends and what was written, from here. A child that does not
+// end within the limit is killed and fails the scenario. The scenarios' steps are in the C half; the
+// child's own behavior is `child` below.
+import std.env.{Env}
+import std.thread.{Thread}
+
+extern "C" {
+    func __saw_rt_panic_begins(ptr: UnsafePointer<Int8>, len: Int)
+    func __saw_rt_write_error(ptr: UnsafePointer<Int8>, len: Int)
+    func __saw_rt_panic(ptr: UnsafePointer<Int8>, len: Int) -> Never
+    func __saw_rt_terminal_set_raw(fd: Int, mode: Int) -> Int
+    func probe_scenario(name: UnsafePointer<Int8>) -> Int
+    func probe_big(length: Int) -> UnsafePointer<Int8>
+    func probe_note(byte: Int)
+    func probe_nap(ms: Int)
+    func probe_label(which: Int)
+    func strdup(text: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    func free(block: UnsafePointer<Int8>)
+}
+
+static TERMINAL: Int = 0
+static READY: Int = 114
+static FILL_LINES: Int = 100_000_000
+// How long a filled pipe is looked at before the writer counts as blocked.
+static TASK_STALL_MS: UInt64 = 150
+static OVERFLOW_DELAY_MS: Int = 300
+// How long a thread that has begun holds, in milliseconds: the other thread's abort ends the process first.
+static HOLD_MS: Int = 20000
+
+// Set by the thread that has begun, once its begin has returned.
+static BEGUN: Atomic<Int> = Atomic(0)
+
+// The lines the filler has written: it stops counting once its write blocks.
+static LINES_WRITTEN: Atomic<Int> = Atomic(0)
+
+@inline(never)
+func touch(a: &var [Int], n: Int) {
+    a[n % 4] = n
+}
+
+// The recursion keeps an array across the call, so no optimization turns it into a loop.
+@inline(never)
+func descend(n: Int) -> Int {
+    var kept: [Int; 4] = [n; 4]
+    touch(&var kept, n)
+    let below = descend(n + 1)
+    kept[n % 4] + below % 7
+}
+
+func fill_error() {
+    for _ in 0..FILL_LINES {
+        print_error("a line of text that fills a pipe, about one hundred bytes long, padding padding padding padding")
+        let _ = LINES_WRITTEN.fetch_add(1)
+    }
+}
+
+// Starts the thread that writes standard error until the pipe is full, and its write blocks.
+func start_filler() unsafe {
+    var filler = try! Thread.spawn { fill_error() }
+    filler.detach()
+}
+
+func raw(mode: Int) unsafe {
+    let answer = __saw_rt_terminal_set_raw(TERMINAL, mode)
+    if answer != 0 { panic("raw mode refused: {answer}") }
+}
+
+// A task: waits, parked, until the filler has stopped counting, then panics.
+func explode_when_blocked() -> Int {
+    var last = -1
+    while {
+        let now = LINES_WRITTEN.load()
+        if now == last && now > 0 { break }
+        last = now
+        sleep(Duration.ms(TASK_STALL_MS))
+    }
+    panic("the report of a task")
+}
+
+// What the panic's text is, for the scenarios that call the seams themselves.
+func text_of(text: String) unsafe -> UnsafePointer<Int8> {
+    text.c_string()!
+}
+
+// A report as std writes it, in a thread of its own. It ends the process, and a closure that never
+// returns is not a thread's body, so the sink's call is the branch a length of 0 does not take.
+func report_in_thread(length: Int) unsafe -> Int {
+    let first = "the first panic\n"
+    __saw_rt_panic_begins(text_of(first), first.len())
+    __saw_rt_write_error(probe_big(length), length)
+    if length > 0 {
+        __saw_rt_panic(text_of(first), 0)
+    }
+    0
+}
+
+// A thread that has begun a panic, says so, and holds there: the process ends by another thread's abort.
+func begin_and_hold() unsafe -> Int {
+    let first = "the first panic\n"
+    probe_label(1)
+    __saw_rt_panic_begins(text_of(first), first.len())
+    BEGUN.store(1)
+    probe_nap(HOLD_MS)
+    0
+}
+
+func overflow_in_thread() -> Int {
+    descend(1)
+}
+
+func child(mode: String, length: Int) unsafe blocking {
+    let first = "the first panic\n"
+    let second = "the second panic\n"
+    let message = "the panic's message, one line of about ninety bytes, written to standard error as std does\n"
+    if mode.equals("raw_report_blocked") {
+        raw(1)
+        probe_note(READY)
+        start_filler()
+        var group = TaskGroup()
+        let task = group.spawn(explode_when_blocked())
+        print(task.join())
+    } else if mode.equals("raw_begins") {
+        raw(1)
+        __saw_rt_panic_begins(text_of(first), first.len())
+        probe_note(READY)
+        __saw_rt_write_error(probe_big(length), length)
+        __saw_rt_panic(text_of(first), 0)
+    } else if mode.equals("direct_report") {
+        __saw_rt_panic_begins(text_of(first), first.len())
+        __saw_rt_write_error(probe_big(length), length)
+        __saw_rt_panic(text_of(first), 0)
+    } else if mode.equals("after_output_report") {
+        __saw_rt_write_error(probe_big(length), length)
+        __saw_rt_panic_begins(text_of(message), message.len())
+        __saw_rt_write_error(text_of(message), message.len())
+        __saw_rt_panic(text_of(message), 0)
+    } else if mode.equals("after_output_sink") {
+        __saw_rt_write_error(probe_big(length), length)
+        __saw_rt_panic(text_of(message), message.len())
+    } else if mode.equals("direct_sink") {
+        __saw_rt_panic(probe_big(length), length)
+    } else if mode.equals("begin_then_sink") {
+        probe_label(1)
+        __saw_rt_panic_begins(text_of(first), first.len())
+        __saw_rt_write_error(text_of(first), first.len())
+        __saw_rt_panic(text_of(first), 0)
+    } else if mode.equals("second_thread") {
+        var holder = try! Thread.spawn { begin_and_hold() }
+        holder.detach()
+        while BEGUN.load() == 0 {
+            probe_nap(1)
+        }
+        probe_label(2)
+        __saw_rt_panic(text_of(second), second.len())
+    } else if mode.equals("inside_report") {
+        __saw_rt_panic_begins(text_of(first), first.len())
+        __saw_rt_panic(text_of(second), second.len())
+    } else if mode.equals("two_panics") {
+        var reporter = try! Thread.spawn { [length] in report_in_thread(length) }
+        reporter.detach()
+        probe_nap(OVERFLOW_DELAY_MS)
+        __saw_rt_panic(text_of(second), second.len())
+    } else {
+        var overflower = try! Thread.spawn { overflow_in_thread() }
+        print(overflower.join())
+    }
+}
+
+func scenario(name: String) unsafe -> Bool {
+    let text = strdup(name.c_string()!)
+    let held = probe_scenario(text) != 0
+    free(text)
+    held
+}
+
+func main() unsafe blocking {
+    let arguments = try! Env.args()
+    if arguments.len() > 3 && arguments[1].equals("child") {
+        child(arguments[2], arguments[3].to_int() ?? 0)
+        return
+    }
+    let names = [
+        "raw terminal, begin before a blocked write: cooked at once, the whole text after, ended by abort",
+        "raw terminal, report of a task, standard error unread: cooked, the message there after, ended by abort",
+        "report, slow reader: whole text and ended by abort",
+        "sink alone, slow reader: whole text and ended by abort",
+        "report, standard error a file: whole text and ended by abort",
+        "report, the reader away at the pipe's edges: whole text each time",
+        "sink alone, the reader away at the pipe's edges: whole text each time",
+        "the sink after a begin claims the output lock no second time",
+        "the mark is the thread's: a second thread's panic claims the lock for itself",
+        "panic in the report: its own text alone and ended by abort",
+        "two panics at once: ended by abort",
+        "stack overflow alone: ended by its fault and the line there"
+    ]
+    for i in 0..names.len() {
+        print("{names[i]} {scenario(names[i])}")
+    }
+}

@@ -1,0 +1,18 @@
+// probe: custom
+// about: a task's panic calls `__saw_rt_panic_begins` once, with the message, ahead of the output lock and the report's first write, and the report that follows takes no lock of its own (SL-1479)
+// c helper: background_provider_helper.c
+// The provider's record, written ahead of the panic's own message: the calls
+// in order, each run of writes as one word, so a `lock` before `begins`, or
+// between it and the writes, would show.
+import background_provider_seams.{record_panic_events}
+
+func explode() -> Int {
+    panic("a task fails")
+}
+
+func main() {
+    record_panic_events()
+    let group = TaskGroup()
+    let task = group.spawn(explode())
+    print("not reached {}", task.join())
+}

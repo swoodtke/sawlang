@@ -7249,6 +7249,19 @@ BACKGROUND_PROVIDERS = {
         out=b"", panics=("`__saw_background_close` was called inside a task or a drive", "in closes")),
     "background_provider_close_in_a_drive.saw": dict(
         out=b"", panics=("`__saw_background_close` was called inside a task or a drive", "in sends_late")),
+    # The provider's record of the panic seams: the calls in order, the begin's count and its text. A probe with
+    # `entries=False` declares neither background entry, so the module need not define them. (SL-1479)
+    "background_provider_panic_begins.saw": dict(
+        out=b"", entries=False,
+        panics=("events: begins write panic\nbegin calls: 1\nbegin text: panic at ", "a task fails")),
+    "background_provider_panic_without_executor.saw": dict(
+        out=b"", entries=False, panics=("events: panic\nbegin calls: 0\nbegin text: \n", "no task here")),
+    "background_provider_panic_inside_the_report.saw": dict(
+        out=b"", entries=False,
+        panics=("events: begins panic\nbegin calls: 1\nbegin text: panic at ", "the report fails")),
+    "background_provider_two_panics.saw": dict(
+        out=b"", entries=False,
+        panics=("events: begins panic\nbegin calls: 1\nbegin text: panic at ", "the second panic")),
     "background_provider_entries_in_a_package.saw": dict(
         out=b"the drive answers -1\na close on a thread with no tasks did nothing\n",
         flags=BACKGROUND_PROVIDER_PACKAGE),
@@ -7288,6 +7301,8 @@ def check_background_provider(probe_name):
                 module = fh.read()
             missing = [entry for entry in BACKGROUND_ENTRIES if ("@%s()" % entry) not in module
                        or not re.search(r"^define [^\n]*@%s\(\)" % entry, module, re.M)]
+            if not spec.get("entries", True):
+                missing = []
             if missing:
                 failures.append("%s: the module does not define %s" % (where, ", ".join(missing)))
                 continue
