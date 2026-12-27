@@ -2592,6 +2592,10 @@ on one side alone.
    (LANGUAGE_SPEC.md, Profiles). A hosted object for a bare-metal triple, a
    program over a runtime such as sos-hosted, defines the same routines but the
    defaulted seams, which its runtime owes.
+   Such an object, like a freestanding one, reaches every seam and every name
+   it exports directly, never through a global offset table, so the image
+   defines each seam in the one image the object is linked into, and its link
+   script need place no `.got`.
 
 ## Authoring a runtime in Saw (design 113b)
 

@@ -134,6 +134,10 @@ public struct LlEmitter {
     // (`ll_inline_attribute`).
     levels: Vector<LlLevel>
     base_optnone: Bool
+    // Whether the object is one an image's link script places, so that its
+    // external names are direct (`preemption`): set once per program
+    // (`llvm_emit_program`).
+    image: Bool
 }
 
 extension LlEmitter: NoCopy {}
@@ -242,7 +246,30 @@ extension LlEmitter {
                   placed_defines: Vector<String>(), field_owners: Map<Int, Int>(), field_slots: Map<Int, Int>(),
                   features: "", code_thunks: Vector<Int>(), code_externs: Vector<Int>(),
                   value_thunks: Vector<Int>(), builtins: Vector<Bool>(), levels: Vector<LlLevel>(),
-                  base_optnone: false)
+                  base_optnone: false, image: false)
+    }
+
+    // THE PREEMPTION FUNNEL: the `dso_local ` an external definition or a
+    // declaration carries in an object an image's link script places (a
+    // freestanding one, or any for a bare-metal triple), "" in every other.
+    // The image defines each name it reaches and its code is not
+    // position-independent, so every reference is direct: arm64 otherwise reads
+    // an external name's address through a global offset table, a section no
+    // such script names, which the link puts after the zeroed memory and so
+    // stores that memory in the image. A `weak` definition keeps `weak`, so an
+    // image's own definition of its name still wins at the link. (SL-1442)
+    // ENTRY POINTS:
+    //     declare
+    //     emit_function
+    //     static_global
+    //     bt_table_global
+    //     background_entries
+    //     entry_point
+    public func preemption(&self) -> String {
+        if self.image {
+            return "dso_local "
+        }
+        ""
     }
 
     // The level item `k`'s function compiles at: the base level for an item
@@ -457,10 +484,8 @@ extension LlEmitter {
     // object (`TcProfile.backtrace_section`) and any for a bare-metal triple
     // leave it to the read-only data an image's linker script places. With
     // `accessor`, the function std declares to read the table is defined beside
-    // it. A table with no section of its own is `dso_local`: the image that
-    // links it defines it, and arm64 would otherwise read it through a global
-    // offset table, a section no such script names, which the link then puts
-    // after the zeroed memory and so stores that memory in the image.
+    // it. In an image's object the table and the accessor are direct
+    // (`preemption`).
     public func bt_table_global(&self, triple: String, accessor: Bool, section: Bool, placed: &Vector<String>) -> String {
         if self.lowering.bt_table.len() == 0 {
             return ""
@@ -468,7 +493,9 @@ extension LlEmitter {
         let bits = self.word_bits
         let bytes = coro_bt_with_word_bits(&self.lowering.bt_table, bits)
         var out = StringBuilder()
-        try! out.append(if section { "@__saw_bt_table = constant [" } else { "@__saw_bt_table = dso_local constant [" })
+        try! out.append("@__saw_bt_table = ")
+        try! out.append(self.preemption())
+        try! out.append("constant [")
         try! out.append(bytes.len())
         try! out.append(" x i8] ")
         try! out.append(ll_c_string(&bytes))
@@ -482,7 +509,9 @@ extension LlEmitter {
         if accessor {
             // A Saw `extern` names a function, never data, so std's task
             // dump reaches the table through this accessor (SL-577).
-            try! out.append("define ptr @")
+            try! out.append("define ")
+            try! out.append(self.preemption())
+            try! out.append("ptr @")
             try! out.append(ll_bt_table_address())
             try! out.append("()")
             try! out.append(ll_function_attributes(""))
@@ -768,7 +797,14 @@ extension LlEmitter {
         }
         try! self.declared.push(name)
         try! self.externs.push(name)
-        try! self.decls.append(line)
+        // An intrinsic names no symbol, so it takes no preemption specifier.
+        if self.image && line.starts_with("declare ") && not name.starts_with("llvm.") {
+            try! self.decls.append("declare ")
+            try! self.decls.append(self.preemption())
+            try! self.decls.append(line.substring(8, line.len()))
+        } else {
+            try! self.decls.append(line)
+        }
         try! self.decls.append("\n")
     }
 

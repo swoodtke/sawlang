@@ -1,0 +1,128 @@
+// probe: custom
+// about: an object an image's script places reads its own exported names and its externs through no global offset table (SL-1442)
+// Built for each bare-metal triple, freestanding and `-c --runtime`, whole and
+// split. It takes every address the sweep found arm64 reading through the
+// table: an exported static, zeroed or not, an exported static variable, a
+// pointer to an exported, a weak and an extern function, and, beside them,
+// the names that were always direct (an internal static, a placed static, a
+// trait table, a closure's target, a task). The lane reads the relocations,
+// which no header can state.
+import bare_metal_exported_names_module
+
+extern "C" {
+    func outside_function(n: Int32) safe -> Int32
+}
+
+trait Shape { func area(&self) -> Int }
+struct Square { s: Int }
+extension Square: Shape {
+    func area(&self) -> Int { self.s * self.s }
+}
+
+@export("sweep_exported_static")
+static EXPORTED_STATIC: Int = 41
+
+@export("sweep_exported_zero_static")
+static EXPORTED_ZERO: Int
+
+@export("sweep_exported_variable")
+unsafe static var EXPORTED_VARIABLE: Int = 7
+
+unsafe static var PLAIN_VARIABLE: Int = 9
+
+static INTERNAL_STATIC: [Int; 4] = [1, 2, 3, 4]
+
+@section(".sweep_placed")
+static PLACED_STATIC: Int = 5
+
+@export("sweep_exported_function")
+func exported_function(n: Int32) sync -> Int32 { n + 1 }
+
+@weak
+@export("sweep_weak_function")
+func weak_function(n: Int32) sync -> Int32 { n + 2 }
+
+func plain_function(n: Int32) sync -> Int32 { n + 3 }
+
+@export("sweep_call")
+func call(which: Int, n: Int32) -> Int32 {
+    if which == 0 { return exported_function(n) }
+    if which == 1 { return weak_function(n) }
+    if which == 2 { return plain_function(n) }
+    outside_function(n)
+}
+
+@export("sweep_pointer_exported")
+func pointer_exported() unsafe -> UInt {
+    let f: FuncPointer<(Int32) sync -> Int32> = exported_function
+    f.address() as UInt
+}
+
+@export("sweep_pointer_weak")
+func pointer_weak() unsafe -> UInt {
+    let f: FuncPointer<(Int32) sync -> Int32> = weak_function
+    f.address() as UInt
+}
+
+@export("sweep_pointer_plain")
+func pointer_plain() unsafe -> UInt {
+    let f: FuncPointer<(Int32) sync -> Int32> = plain_function
+    f.address() as UInt
+}
+
+@export("sweep_pointer_extern")
+func pointer_extern() unsafe -> UInt {
+    let f: FuncPointer<(Int32) sync -> Int32> = outside_function
+    f.address() as UInt
+}
+
+@export("sweep_pointer_module")
+func pointer_module() unsafe -> UInt {
+    let f: FuncPointer<(Int32) sync -> Int32> = bare_metal_exported_names_module.module_function
+    let g: FuncPointer<(Int32) sync -> Int32> = bare_metal_exported_names_module.module_weak
+    let at = ((&bare_metal_exported_names_module.MODULE_STATIC) as UnsafeConstPointer<Int>) as UInt
+    let zero = ((&bare_metal_exported_names_module.MODULE_ZERO) as UnsafeConstPointer<Int>) as UInt
+    let variable = ((&var bare_metal_exported_names_module.MODULE_VARIABLE) as UnsafePointer<Int>) as UInt
+    f.address() as UInt + g.address() as UInt + at + zero + variable
+}
+
+@export("sweep_closure")
+func closure_value(k: Int) -> Int {
+    let f: FuncPointer<(Int) sync -> Int> = { n: Int in n * 2 }
+    f(k)
+}
+
+func describe(shape: &any Shape) -> Int {
+    shape.area()
+}
+
+func trait_value(k: Int) -> Int {
+    let s = Square(s: k)
+    describe(&s)
+}
+
+@export("sweep_static")
+func read_static(k: Int) -> Int { EXPORTED_STATIC + EXPORTED_ZERO + INTERNAL_STATIC[k] + PLACED_STATIC }
+
+@export("sweep_static_address")
+func static_address() unsafe -> UInt {
+    (((&EXPORTED_STATIC) as UnsafeConstPointer<Int>) as UInt)
+}
+
+@export("sweep_variable")
+func read_variable() unsafe -> Int {
+    EXPORTED_VARIABLE += 1
+    PLAIN_VARIABLE += 1
+    EXPORTED_VARIABLE + PLAIN_VARIABLE
+}
+
+@export("sweep_variable_address")
+func variable_address() unsafe -> UInt {
+    (((&var EXPORTED_VARIABLE) as UnsafePointer<Int>) as UInt)
+}
+
+func main() {
+    let group = TaskGroup()
+    let h = group.spawn(trait_value(3))
+    print(h.join())
+}

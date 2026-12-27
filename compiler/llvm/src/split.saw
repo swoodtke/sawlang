@@ -1069,12 +1069,15 @@ func ll_split_declaration(s: &LlSplit, text: &String, e: Int) -> String {
     ll_split_global_declaration(&text, entity.start, ll_split_line_end(&text, entity.start), entity.symbol)
 }
 
-// The offset past the linkage and visibility words at `at`, and whether one
-// of them makes the symbol hidden once it is exported.
-func ll_split_skip_linkage(text: &String, at: Int) -> (Int, Bool) {
-    let words = ["internal ", "private ", "hidden ", "weak ", "linkonce_odr ", "unnamed_addr ", "local_unnamed_addr "]
+// The offset past the linkage and visibility words at `at`, whether one of
+// them makes the symbol hidden once it is exported, and whether `dso_local`
+// is among them, which a declaration of the symbol keeps.
+func ll_split_skip_linkage(text: &String, at: Int) -> (Int, Bool, Bool) {
+    let words = ["internal ", "private ", "hidden ", "weak ", "linkonce_odr ", "unnamed_addr ", "local_unnamed_addr ",
+                 "dso_local "]
     var k = at
     var hidden = false
+    var direct = false
     var moved = true
     while moved {
         moved = false
@@ -1082,13 +1085,14 @@ func ll_split_skip_linkage(text: &String, at: Int) -> (Int, Bool) {
         while w < words.len() {
             if ll_split_at(&text, k, words[w]) {
                 hidden = hidden || w <= 2
+                direct = direct || w == 7
                 k = k + words[w].len()
                 moved = true
             }
             w = w + 1
         }
     }
-    (k, hidden)
+    (k, hidden, direct)
 }
 
 // `declare [hidden] RESULT @NAME(TYPES) ATTRIBUTES` for the definition whose
@@ -1101,6 +1105,9 @@ func ll_split_function_declaration(text: &String, start: Int, stop: Int) -> Stri
     try! out.append("declare ")
     if skipped.1 {
         try! out.append("hidden ")
+    }
+    if skipped.2 {
+        try! out.append("dso_local ")
     }
     var at = k
     while at < stop && (text.byte_at(at) as Int) != LL_AT {
@@ -1175,6 +1182,9 @@ func ll_split_global_declaration(text: &String, start: Int, stop: Int, symbol: S
     try! out.append(" = external ")
     if skipped.1 {
         try! out.append("hidden ")
+    }
+    if skipped.2 {
+        try! out.append("dso_local ")
     }
     var kind_end = k
     if ll_split_at(&text, k, "constant ") {

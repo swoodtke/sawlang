@@ -6029,28 +6029,85 @@ def elf_sections(path):
 
 
 ELF_SHT_RELA = 4
-# R_AARCH64_ADR_GOT_PAGE and R_AARCH64_LD64_GOT_LO12_NC: an address read out of
-# the global offset table.
-ELF_AARCH64_GOT = (311, 312)
+ELF_EM_AARCH64 = 183
+ELF_EM_RISCV = 243
+# The relocations that read an address out of the global offset table, by
+# `e_machine`: R_AARCH64_ADR_GOT_PAGE and R_AARCH64_LD64_GOT_LO12_NC, and
+# R_RISCV_GOT_HI20. Xtensa has none.
+ELF_GOT_RELOCATIONS = {ELF_EM_AARCH64: (311, 312), ELF_EM_RISCV: (20,)}
 
 
 def elf_offset_table_symbols(path):
-    """The symbols the ELF64 AArch64 object at `path` reaches through a global
-    offset table."""
+    """The symbols the AArch64 or RISC-V ELF object at `path` reaches through
+    a global offset table."""
     with open(path, "rb") as fh:
         data = fh.read()
+    wide = data[4] == 2
+    machine = int.from_bytes(data[18:20], "little")
     headers = elf_headers(data)
     found = set()
     for _, kind, offset, size, link in headers:
         if kind != ELF_SHT_RELA:
             continue
         _, _, symbols_at, _, strings = headers[link]
-        for at in range(offset, offset + size, 24):
-            _, info, _ = struct.unpack_from("<QQq", data, at)
-            if info & 0xFFFFFFFF in ELF_AARCH64_GOT:
-                name, = struct.unpack_from("<I", data, symbols_at + (info >> 32) * 24)
+        for at in range(offset, offset + size, 24 if wide else 12):
+            if wide:
+                _, info, _ = struct.unpack_from("<QQq", data, at)
+                number, relocation = info >> 32, info & 0xFFFFFFFF
+            else:
+                _, info, _ = struct.unpack_from("<IIi", data, at)
+                number, relocation = info >> 8, info & 0xFF
+            if relocation in ELF_GOT_RELOCATIONS.get(machine, ()):
+                name, = struct.unpack_from("<I", data, symbols_at + number * (24 if wide else 16))
                 found.add(elf_text(data, headers[strings][2] + name))
     return found
+
+
+# What `probes/bare_metal_exported_names.saw` is built with, for each bare-metal
+# triple whose clang is recorded: freestanding and `-c --runtime`, whole and
+# split.
+EXPORTED_NAMES_PROBE = "bare_metal_exported_names.saw"
+EXPORTED_NAMES_FLAGS = (["-Oz"], ["-O0"], ["-Oz", "--codegen-units=module", "--lto=none"],
+                        ["-O0", "--codegen-units=module"])
+
+
+def check_bare_metal_offset_table(failures, counts):
+    """`bare_metal_exported_names.saw` for each bare-metal triple, built
+    freestanding and `-c --runtime` at -Oz and -O0, split and whole: no
+    relocation reads a symbol through a global offset table, and no `.got`
+    section is written, since an image's link script places none and the link
+    then stores the zeroed memory it puts the table after (SL-1442)."""
+    probe = os.path.join(PROBES, EXPORTED_NAMES_PROBE)
+    for triple in build.BARE_METAL_TARGETS:
+        if not os.path.exists(build.runtime_manifest(triple)):
+            counts["run offset-table objects skipped: no clang for %s" % triple] = 1
+            continue
+        unprobed = record_unprobed(triple)
+        for mode in ("--freestanding", "-c"):
+            for flags in EXPORTED_NAMES_FLAGS:
+                where = "run %s --target %s %s %s" % (rel(probe), triple, mode, " ".join(flags))
+                if unprobed and mode == "-c":
+                    # A hosted build over this clang is refused (`check_bare_metal_hosted_object`).
+                    continue
+                obj = os.path.join(OUT, "bare_metal_exported_names.o")
+                if os.path.exists(obj):
+                    os.remove(obj)
+                r = subprocess.run([build.SAWC, "build", mode, "--runtime"] + flags
+                                   + ["--std-root", "std", "--target", triple, rel(probe), "-o", obj], cwd=REPO,
+                                   capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+                said = (r.stdout + r.stderr).strip()
+                if r.returncode != 0 or said or not os.path.exists(obj):
+                    failures.append("%s: sawc build exits %d: %s" % (where, r.returncode, said[:300]))
+                    continue
+                reached = sorted(elf_offset_table_symbols(obj))
+                tables = sorted(name for name in elf_sections(obj) if name.startswith(".got"))
+                if reached:
+                    failures.append("%s: %s reached through a global offset table"
+                                    % (where, ", ".join("`%s`" % name for name in reached)))
+                elif tables:
+                    failures.append("%s: the object holds %s" % (where, ", ".join("`%s`" % name for name in tables)))
+                else:
+                    counts["run offset-table objects"] = counts.get("run offset-table objects", 0) + 1
 
 
 # A hosted object for each bare-metal triple, its runtime the program's own:
@@ -8757,6 +8814,7 @@ CUSTOM_PROBES = {
     BARE_METAL_PROBE: check_bare_metal_object,
     HOSTED_OBJECT_PROBE: check_bare_metal_hosted_object,
     C_NAMES_PROBE: check_hosted_object_c_names,
+    EXPORTED_NAMES_PROBE: check_bare_metal_offset_table,
     XTENSA_PROBE: check_xtensa_object,
     XTENSA_WINDOWED_PROBE: check_xtensa_windowed,
     FRAME_SIZE_PROBE: check_format_site_frames,

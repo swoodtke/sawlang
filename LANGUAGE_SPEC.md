@@ -19456,7 +19456,9 @@ takes no parameters; the environment hands it what it needs through state of
 its own that `main` reads. A freestanding object with no `main` has no entry,
 and its roots are its `@export`ed functions. Each function and global sits
 in a section of its own, so a kernel's `--gc-sections` link drops what nothing
-reaches, and the code is not position-independent. The object is ELF, since
+reaches, and the code is not position-independent: every name the object
+defines or declares is reached directly, through no global offset table, which
+a kernel's link script places no section for. The object is ELF, since
 Mach-O cannot spell those section names, so a Mach-O triple is refused.
 
 An image, hosted or freestanding, holds at most one program object, the one
@@ -19510,7 +19512,8 @@ places, as a freestanding one is:
 
 - each function, and each global clang does not merge with others, sits in a
   section of its own, for a `--gc-sections` link, and the code is not
-  position-independent;
+  position-independent, so each name it defines or declares is reached
+  directly, through no global offset table;
 - it defines the memory routines, the 64-bit integer helpers and the soft-float
   routines above, weakly, since no C library is linked;
 - the table a task dump reads (`__saw_bt_table`) lies in read-only data, where a

@@ -495,7 +495,9 @@ extension LlEmitter {
         var line = StringBuilder()
         try! line.append(symbol)
         if exported.len() > 0 {
-            try! line.append(" = global ")
+            try! line.append(" = ")
+            try! line.append(self.preemption())
+            try! line.append("global ")
         } else {
             try! line.append(" = internal global ")
         }

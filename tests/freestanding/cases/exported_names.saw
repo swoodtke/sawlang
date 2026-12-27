@@ -1,0 +1,49 @@
+// EXPORTED NAMES READ DIRECTLY. An object an image's link script places reads
+// each of its own exported names with no global offset table: an `@export`
+// static, zeroed or not, a static variable written and read back, a pointer
+// to an exported function, and a weak default. arm64 otherwise reads them
+// through a table whose section `hal/process.ld` does not name, which the link
+// puts past the zeroed memory and so stores that memory in the image; the
+// runner fails an image that stores any, and links this case's object a second
+// time with that script (`process_image`).
+//
+// The weak default `fs_weak_probe` has a strong definition in `hal/support.c`,
+// which the link keeps: a call and a pointer both reach that one.
+
+import fscore.*
+
+@export("fs_exported_static")
+static EXPORTED_STATIC: Int = 41
+
+@export("fs_exported_zero")
+static EXPORTED_ZERO: Int
+
+@export("fs_exported_variable")
+unsafe static var EXPORTED_VARIABLE: Int = 7
+
+@export("fs_exported_function")
+func exported_function(n: Int) sync -> Int { n + 1 }
+
+@weak
+@export("fs_weak_probe")
+func weak_probe(n: Int) sync -> Int { n + 2 }
+
+@export("fs_main")
+func fs_main() unsafe {
+    check_value("exported_static", EXPORTED_STATIC, 41)
+    check_value("exported_zero", EXPORTED_ZERO, 0)
+    EXPORTED_VARIABLE += 5
+    check_value("exported_variable", EXPORTED_VARIABLE, 12)
+
+    let address = ((&EXPORTED_STATIC) as UnsafeConstPointer<Int>) as UInt
+    check("exported_static_address", address != 0)
+
+    let function: FuncPointer<(Int) sync -> Int> = exported_function
+    check_value("exported_function_pointer", function(1), 2)
+
+    let weak: FuncPointer<(Int) sync -> Int> = weak_probe
+    check_value("weak_default_call", weak_probe(1), 101)
+    check_value("weak_default_pointer", weak(1), 101)
+
+    finish("exported_names")
+}

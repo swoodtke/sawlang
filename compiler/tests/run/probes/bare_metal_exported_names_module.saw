@@ -1,0 +1,17 @@
+// probe: module
+// about: the exported names `bare_metal_exported_names` reads from another module, so a split build's units name them across units (SL-1442)
+@export("sweep_module_static")
+public static MODULE_STATIC: Int = 43
+
+@export("sweep_module_zero")
+public static MODULE_ZERO: Int
+
+@export("sweep_module_variable")
+public unsafe static var MODULE_VARIABLE: Int = 8
+
+@export("sweep_module_function")
+public func module_function(n: Int32) sync -> Int32 { n + 4 }
+
+@weak
+@export("sweep_module_weak")
+public func module_weak(n: Int32) sync -> Int32 { n + 5 }

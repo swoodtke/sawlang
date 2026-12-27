@@ -95,6 +95,12 @@ u64 __udivdi3(u64 n, u64 d) { return udivmod64(n, d, 0); }
 u64 __umoddi3(u64 n, u64 d) { u64 r; udivmod64(n, d, &r); return r; }
 #endif
 
+// ---- a strong definition of a weak default -----------------------------------
+//
+// `cases/exported_names.saw` defines `fs_weak_probe` weakly and reads it by
+// call and by address; the link keeps this one, which answers 100 more.
+long fs_weak_probe(long n) { return n + 100; }
+
 // ---- the `saw_table` section's bounds ---------------------------------------
 //
 // Saw cannot name a linker-defined data symbol, so the two addresses

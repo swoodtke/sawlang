@@ -72,6 +72,8 @@ public func llvm_emit_leveled(mono: &var MonoProgram, target: &var Target, lower
     try! word.append(target.word * 8)
     e.word = word.build()
     e.word_bits = target.word * 8
+    // The condition `driver_image_arguments` compiles the object under.
+    e.image = not mono.dp.bc.mir.tc.profile.hosted() || target_bare_metal(target.triple)
     // The helpers copy with it whether or not any function does.
     e.declare_memcpy()
     // A hosted program's C entry point defines the argument accessors
@@ -372,7 +374,9 @@ extension LlEmitter {
     func background_entries(&var self, mono: &var MonoProgram) -> String {
         let attributes = ll_function_attributes("")
         var out = StringBuilder()
-        try! out.append("define i64 @")
+        try! out.append("define ")
+        try! out.append(self.preemption())
+        try! out.append("i64 @")
         try! out.append(tc_background_drive_symbol())
         try! out.append("()")
         try! out.append(attributes)
@@ -385,7 +389,9 @@ extension LlEmitter {
         } else {
             try! out.append("  ret i64 -1\n")
         }
-        try! out.append("\}\n\ndefine void @")
+        try! out.append("\}\n\ndefine ")
+        try! out.append(self.preemption())
+        try! out.append("void @")
         try! out.append(tc_background_close_symbol())
         try! out.append("()")
         try! out.append(attributes)
@@ -425,10 +431,14 @@ extension LlEmitter {
         if c_entry {
             try! out.append("@__saw_argc = internal global i32 0\n")
             try! out.append("@__saw_argv = internal global ptr null\n\n")
-            try! out.append("define i32 @__saw_rt_get_argc()")
+            try! out.append("define ")
+            try! out.append(self.preemption())
+            try! out.append("i32 @__saw_rt_get_argc()")
             try! out.append(attributes)
             try! out.append(" \{\n  %v = load i32, ptr @__saw_argc\n  ret i32 %v\n\}\n\n")
-            try! out.append("define ptr @__saw_rt_get_argv()")
+            try! out.append("define ")
+            try! out.append(self.preemption())
+            try! out.append("ptr @__saw_rt_get_argv()")
             try! out.append(attributes)
             try! out.append(" \{\n  %v = load ptr, ptr @__saw_argv\n  ret ptr %v\n\}\n\n")
         }
@@ -439,7 +449,13 @@ extension LlEmitter {
             let plain = if self.descriptor_field_record(&var mono, "resume") { LL_DFR_PLAIN * target.word } else { -1 }
             try! out.append(ll_frame_resume_helper(target.closure_env_offset(), self.word, plain))
         }
-        try! out.append(if c_entry { "define internal i32 @" } else { "define i32 @" })
+        if c_entry {
+            try! out.append("define internal i32 @")
+        } else {
+            try! out.append("define ")
+            try! out.append(self.preemption())
+            try! out.append("i32 @")
+        }
         try! out.append(ll_saw_entry())
         try! out.append("()")
         try! out.append(attributes)
@@ -454,7 +470,9 @@ extension LlEmitter {
         try! out.append(body)
         try! out.append("\}\n\n")
         if c_entry {
-            try! out.append("define i32 @main(i32 %argc, ptr %argv)")
+            try! out.append("define ")
+            try! out.append(self.preemption())
+            try! out.append("i32 @main(i32 %argc, ptr %argv)")
             try! out.append(attributes)
             try! out.append(" \{\nentry:\n  store i32 %argc, ptr @__saw_argc\n  store ptr %argv, ptr @__saw_argv\n")
             self.declare("__saw_rt_main_start", "declare void @__saw_rt_main_start()")

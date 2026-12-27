@@ -1053,6 +1053,13 @@ without: its object must leave nothing undefined but runtime seams, hold each
 function in a section of its own and no `.saw_bt`, and on arm64 reach the dump
 table through no global offset table, whose section an image's script does not
 name (SL-1428).
+`bare_metal_exported_names.saw` (with `bare_metal_exported_names_module.saw`) is
+built for each bare-metal triple with a recorded clang, freestanding and `-c
+--runtime`, at -Oz and -O0, whole and split: its object must read each exported
+static, exported function, weak default and extern it names, in its own module
+and in another, through no global offset table and hold no `.got` section, since
+an image's link script places none and the link then stores the zeroed memory it
+puts the table after (SL-1442).
 `object_output_linkage.saw` is built with `-c` at -O0 and -O2 under an `-o`
 naming no `.o`, and `nm` must read its export defined and external, `helper`
 internal (or inlined away at -O2), the panic seam undefined, and no `main` or

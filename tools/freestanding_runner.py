@@ -1404,6 +1404,23 @@ TEST_CASES = [
     },
     # --- the linker script ----------------------------------------------------
     {
+        # An object's own exported names are read directly: no global offset
+        # table, so no section past the zeroed memory, and a weak default gives
+        # way to the image's strong definition. `process_image` links it with
+        # `hal/process.ld`, which places no `.got`.
+        "name": "exported_names",
+        "expect_out": ["fs check exported_static=1",
+                       "fs check exported_zero=1",
+                       "fs check exported_variable=1",
+                       "fs check exported_static_address=1",
+                       "fs check exported_function_pointer=1",
+                       "fs check weak_default_call=1",
+                       "fs check weak_default_pointer=1",
+                       "fs done exported_names ok"],
+        "process_image": True,
+        "expect_clean_exit": True,
+    },
+    {
         # `@section` plus a fixed address: the OFFSET is the program's claim,
         # the ADDRESS the runner's, and the VALUE says the section was loaded.
         "name": "link_address",

@@ -116,8 +116,10 @@ extension LlEmitter {
         var head = StringBuilder()
         if exported && ll_weak_definition(&mono, k) {
             try! head.append("define weak ")
+            try! head.append(self.preemption())
         } else if exported {
             try! head.append("define ")
+            try! head.append(self.preemption())
         } else {
             try! head.append("define internal ")
         }
