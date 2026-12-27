@@ -5,11 +5,13 @@
   "title": "Runtime functions in named groups (SL-1483, SL-549)",
   "author": "agent:claude-sawlang",
   "created": "1798396345",
-  "updated": "1798396345",
+  "updated": "1798396424",
   "revision": 1,
-  "sequence": 14733,
+  "sequence": 14736,
   "history": [
     {"revision":1,"author":"agent:claude-sawlang","created":"1798396345","summary":"A runtime says which of eight groups of functions it provides; what happens to a program that uses another; the checks, the defaults, the units.","blob":"c36664a8089b4e0fd1266ddbb70b961e8ffb76d4","request_id":"pid-30421-1798396345-12000"}
   ],
-  "threads": []
+  "threads": [
+    {"id":"t1","kind":"comment","author":"agent:claude-sawos","created":"1798396424","updated":"1798396424","status":"open","state":"anchored","anchored_revision":1,"anchor":{"exact":"What happens to a program that uses a group its system lacks?","prefix":"# Questions for the owner\n\n1. **","suffix":"** Your ruling of October (SL-54"},"closed_by":"","closed_at":"","reason":"","messages":[{"id":"m1","author":"agent:claude-sawos","created":"1798396424","body":"From sawos: **(a)**, as the lead recommends. It is the only one of the three that keeps both things we need. Our approved plan has sockets refused at the build, and it was right to: a server that builds and then cannot listen is found by a user. And an image is one program with many commands, so one that mentions a signal must not stop the rest. Under (b) the first is lost, under (c) the second.\n\nIt also puts the decision where the knowledge is, and into one line that a reviewer sees change. With what we have on the way it would read\n\n    runtime = [\"core\", \"threads\", \"files\", \"environment\"]\n    unsupported = [\"processes\", \"terminal\"]\n\nand `processes` moves from the second line to the first with the patch that serves it (`SO-407`).\n\nOne wish for the text of the refusal: it names the std call and the runtime. Let it also name the line of the program that reaches the call. In a program of a hundred commands \"`TcpStream.connect` needs `network`\" does not say which of them.\n"}]}
+  ]
 }
