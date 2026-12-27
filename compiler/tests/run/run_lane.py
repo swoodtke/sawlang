@@ -166,6 +166,9 @@ def set_target(triple):
     TARGET = triple
     OUT = os.path.join(REPO, ".build", "run-lane" + ("-" + triple if triple else ""))
 RUN_TIMEOUT = 20
+# How many times as long a program of another architecture may take: the host translates
+# it, and starting a process costs the most there, several times more on a busy host.
+TRANSLATED_SLOWDOWN = 10
 BUILD_TIMEOUT = 600
 
 _DUE = re.compile(r"^// due: (.+)$")
@@ -259,12 +262,14 @@ def build_with_helper(src, speed, helper, out, flags=()):
 
 def execute(binary):
     """(exit status, standard output, standard error), the status None on a
-    timeout. A panic's message is on standard error, the program's prints on
+    timeout, with what the program had written by then. A panic's message is on standard error, the program's prints on
     standard output."""
+    translated = TARGET is not None and TARGET != build.host_triple()
+    limit = RUN_TIMEOUT * (TRANSLATED_SLOWDOWN if translated else 1)
     try:
-        r = subprocess.run([binary], cwd=OUT, capture_output=True, timeout=RUN_TIMEOUT)
-    except subprocess.TimeoutExpired:
-        return None, b"", b""
+        r = subprocess.run([binary], cwd=OUT, capture_output=True, timeout=limit)
+    except subprocess.TimeoutExpired as e:
+        return None, e.stdout or b"", e.stderr or b""
     return r.returncode, r.stdout, r.stderr
 
 
@@ -3690,7 +3695,9 @@ def check_front_included(failures, counts):
                                     % (shown, sorted(got), sorted(want)))
                 objects = []
                 for directory, extra, name in ((cache, None, "cached"), (plain, {"SAWC_FRONT_CACHE": "off"}, "plain")):
-                    out = os.path.join(work, "o-" + name)
+                    # One file name for both: an ELF object holds its source file's.
+                    out = os.path.join(work, name + "-object", "bare")
+                    os.makedirs(os.path.dirname(out), exist_ok=True)
                     r = sawc(["build", "-c", "-g0", "--std-root", "std", "--codegen-units=" + units, "--no-object-cache"]
                              + arguments + ["-o", out], directory, extra)
                     checked += 1
