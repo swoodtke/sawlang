@@ -17,15 +17,37 @@ static atomic_long waits;
 
 /* A held poll: asked for, at the door, and what it found once let in. */
 enum { NOT_ASKED, ASKED, AT_THE_DOOR };
-enum { NOT_YET, ROUSED, RAN_OUT };
+enum { NOT_YET, ROUSED, RAN_OUT, SENT_LATE };
 static atomic_int hold;
 static atomic_int taken;
 static atomic_int found;
+/* When the busy thread last acted, by its looks, and when it last came back from standing
+   still, in microseconds. Until the held poll is in, the thread takes its own wake at each
+   look and sends it on again, and one that loses its core between the two keeps the wake
+   for as long. So a wait that ran out is a loss only when the thread was at work through
+   the last AT_WORK_US of it, with no pause of PAUSE_US. */
+#define PAUSE_US 5000
+#define AT_WORK_US 30000
+static atomic_long acted;
+static atomic_long came_back;
 
-static long now_ms(void) {
+static long now_us(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
-    return t.tv_sec * 1000 + t.tv_nsec / 1000000;
+    return t.tv_sec * 1000000 + t.tv_nsec / 1000;
+}
+
+static long now_ms(void) { return now_us() / 1000; }
+
+/* The busy thread acts: at the start of a look and at its end. */
+static void act(void) {
+    long now = now_us();
+    if (now - atomic_exchange(&acted, now) > PAUSE_US) atomic_store(&came_back, now);
+}
+
+static int at_work(void) {
+    long now = now_us();
+    return now - atomic_load(&acted) <= PAUSE_US && now - atomic_load(&came_back) > AT_WORK_US;
 }
 
 /* Before a poll: whether it is the one to hold, which then waits here, for
@@ -33,6 +55,7 @@ static long now_ms(void) {
 static int before(int may_block) {
     int asked = ASKED;
     atomic_fetch_add(may_block ? &waits : &looks, 1);
+    if (!may_block) act();
     if (!may_block || !atomic_compare_exchange_strong(&hold, &asked, AT_THE_DOOR)) return 0;
     long until = now_ms() + PATIENCE_MS;
     while (atomic_load(&taken) == 0) {
@@ -46,7 +69,8 @@ static int before(int may_block) {
 }
 
 static void after(int may_block, int held, int events) {
-    if (held) atomic_store(&found, events > 0 ? ROUSED : RAN_OUT);
+    if (!may_block) act();
+    if (held) atomic_store(&found, events > 0 ? ROUSED : at_work() ? RAN_OUT : SENT_LATE);
     if (!may_block && events > 0 && atomic_load(&hold) == AT_THE_DOOR) atomic_store(&taken, 1);
 }
 
@@ -94,6 +118,7 @@ void probe_hold_a_wait(void) {
 /* Whether that poll is at its door. */
 long probe_wait_is_held(void) { return atomic_load(&hold) == AT_THE_DOOR; }
 
-/* 0 until the held poll has returned, then 1 when something roused it and 2 when
-   its time ran out. */
+/* 0 until the held poll has returned, then 1 when something roused it, 2 when its time
+   ran out though the busy thread was at work, and 3 when it ran out while that thread stood
+   still, without its core. */
 long probe_held_wait_found(void) { return atomic_load(&found); }

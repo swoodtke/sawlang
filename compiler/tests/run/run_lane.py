@@ -169,9 +169,12 @@ def set_target(triple):
     TARGET = triple
     OUT = os.path.join(REPO, ".build", "run-lane" + ("-" + triple if triple else ""))
 RUN_TIMEOUT = 20
+# How long a program may take that states what it prints. The limit is there for one that
+# hangs, and never for one that is slow because the host is busy.
+PROGRAM_TIMEOUT = 60
 # How many times as long a program of another architecture may take: the host translates
 # it, and starting a process costs the most there, several times more on a busy host.
-TRANSLATED_SLOWDOWN = 10
+TRANSLATED_SLOWDOWN = 4
 BUILD_TIMEOUT = 600
 
 _DUE = re.compile(r"^// due: (.+)$")
@@ -268,7 +271,7 @@ def execute(binary):
     timeout, with what the program had written by then. A panic's message is on standard error, the program's prints on
     standard output."""
     translated = TARGET is not None and TARGET != build.host_triple()
-    limit = RUN_TIMEOUT * (TRANSLATED_SLOWDOWN if translated else 1)
+    limit = PROGRAM_TIMEOUT * (TRANSLATED_SLOWDOWN if translated else 1)
     try:
         r = subprocess.run([binary], cwd=OUT, capture_output=True, timeout=limit)
     except subprocess.TimeoutExpired as e:

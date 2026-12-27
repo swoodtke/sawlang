@@ -7,7 +7,8 @@
 // One thread's only task waits for a socket and then for a channel. The helper
 // holds that thread at the door of its poll, past its last look at its tasks,
 // until a look of `main`'s busy thread has taken the event, then lets it in and
-// says whether something roused it or its time ran out.
+// says whether something roused it or its time ran out. A round in which the busy
+// thread stood still without its core, on a full machine, says neither and is made again.
 import std.channel.{Channel}
 import std.net.{TcpStream}
 import std.task.{yield_now}
@@ -20,17 +21,18 @@ extern "C" {
 }
 
 static ROUNDS: Int = 20
+static MOST_ROUNDS: Int = 200
 static ROUSED: Int = 1
+static RAN_OUT: Int = 2
 
 static ANSWERS: Atomic<Int> = Atomic(0)
 
 func answers(stream: TcpStream, asked: Channel<Int>) {
-    for i in 0..ROUNDS {
-        let _ = try! stream.read()
+    // A `.` is the end of the first part, and a 0 of the second.
+    while (try! (try! stream.read()).to_string()) == "x" {
         let _ = ANSWERS.fetch_add(1)
     }
-    for i in 0..ROUNDS {
-        let _ = try! asked.receive()
+    while (try! asked.receive()) != 0 {
         let _ = ANSWERS.fetch_add(1)
     }
 }
@@ -46,28 +48,50 @@ func holds() {
     while probe_wait_is_held() == 0 { yield_now() }
 }
 
-// 1 when something roused the held thread, 0 when its wait ran out, once its
-// task has given `answered` answers.
-func was_roused(answered: Int) -> Int {
-    while probe_held_wait_found() == 0 || ANSWERS.load() < answered { yield_now() }
-    if probe_held_wait_found() == ROUSED { 1 } else { 0 }
+// The rounds of one kind that gave a verdict, and in how many of them something roused
+// the held thread.
+struct Tally {
+    made: Int
+    judged: Int
+    roused: Int
+}
+
+extension Tally {
+    func goes_on(&self) -> Bool {
+        if self.made == MOST_ROUNDS {
+            panic("the busy thread keeps losing its core: {self.judged} verdicts in {self.made} rounds")
+        }
+        self.judged < ROUNDS
+    }
+
+    // Takes the verdict of the round just made, once its task has given `answered`
+    // answers in all.
+    func judge(&var self, answered: Int) {
+        while probe_held_wait_found() == 0 || ANSWERS.load() < answered { yield_now() }
+        self.made += 1
+        let found = probe_held_wait_found()
+        if found == ROUSED || found == RAN_OUT { self.judged += 1 }
+        if found == ROUSED { self.roused += 1 }
+    }
 }
 
 func asks(stream: TcpStream, asked: Channel<Int>) {
-    var roused = 0
-    for i in 1..=ROUNDS {
+    var latched = Tally(made: 0, judged: 0, roused: 0)
+    while latched.goes_on() {
         holds()
         try! stream.write("x")
-        roused += was_roused(i)
+        latched.judge(latched.made + 1)
     }
-    print("a descriptor the look latched: roused {roused} of {ROUNDS}")
-    roused = 0
-    for i in 1..=ROUNDS {
+    print("a descriptor the look latched: roused {latched.roused} of {ROUNDS}")
+    try! stream.write(".")
+    var poked = Tally(made: 0, judged: 0, roused: 0)
+    while poked.goes_on() {
         holds()
-        try! asked.send(i)
-        roused += was_roused(ROUNDS + i)
+        try! asked.send(1)
+        poked.judge(latched.made + poked.made + 1)
     }
-    print("a poke the look took: roused {roused} of {ROUNDS}")
+    print("a poke the look took: roused {poked.roused} of {ROUNDS}")
+    try! asked.send(0)
 }
 
 func main() {
