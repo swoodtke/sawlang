@@ -259,13 +259,19 @@ If unit 5 runs long, the bodies and the two refusals are the place to cut it. Th
 ## Questions for the owner
 
 1. **What happens to a program that uses a group its system lacks?** Your ruling of October (SL-549) refused it at the build; the issue now says it builds and gets an error. Three ways:
-   - **(a) The runtime decides, group by group.** *The lead's recommendation.* Beside the groups it provides, a runtime lists those it answers "not supported" for: `unsupported = ["processes", "terminal"]`. A group in neither list is refused at the build, naming the std call, the group and the runtime. So sawos can refuse sockets, as its approved plan says, and still build an image in which one command mentions a signal. The cost: one more key, and unit 5 also does the refusal, from the std call that reaches the function (SL-549, point 3). Nothing is answered "not supported" unless its author wrote that down.
+   - **(a) The runtime decides, group by group.** *The lead's recommendation.* Beside the groups it provides, a runtime lists those it answers "not supported" for: `unsupported = ["processes", "terminal"]`. A group in neither list is refused at the build, naming the std call, the group and the runtime. So sawos can refuse sockets, as its approved plan says, and still build an image in which one command mentions a signal. The cost: one more key, and unit 5 also does the refusal, from the std call that reaches the function (SL-549, point 3). Nothing is answered "not supported" unless its author wrote that down. *sawos agrees* (Dec 27), and asks that the refusal also name the line of the program that reaches the call; it will.
    - **(b) Always the error,** with `needs` (question 4) for a program that wants the refusal. *The designer's recommendation*, and what sections 4 to 10 describe. The cost: a program with a socket builds for sawos and fails only when run.
    - **(c) Always the refusal,** as in October. The cost: sawos puts many commands into one image, and one that mentions a signal stops them all, unless sawos goes on writing such bodies by hand.
-2. **Are these the eight groups?** *Yes.* The names are what is dear to change later, since each runtime writes them. The one I am least sure of is `file-extras`, which also holds account names and directories held open. The other way is two groups in its place.
+2. **Are these the groups?** *Yes, with one cut sawos asks for, which makes nine:* `fs_lock`, `fs_try_lock`, `fs_unlock` and `fs_change_fd` leave `file-extras` for a group of their own, `file-locks`. They alone make `file-extras` need `threads`, and they need more of a system than the rest: a lock that outlives a request, and word of another's change. The other 17 need `files` alone, and sawos will name them soon. The names are what is dear to change later, since each runtime writes them.
 3. **Does a missing function of a named group stop the build?** *Yes, always.* It costs sawos a few lines at some releases, all listed in its first build. A warning would cost nothing, and would let the system say "not supported" where its author believes otherwise.
 4. **`needs` for programs, now or when somebody asks?** With (a), *when somebody asks*: the runtime's lists already refuse what they should. With (b), *now*; it is the smallest unit and the answer to that choice's cost.
 5. **Three functions go and five stay as "owed by nobody"?** *Yes.* Taking the other five out of the table would mean a seed bump for two of them and changes to about 70 test files for the two test hooks, and no runtime would gain by it.
+
+## Agreed with sawos since (Dec 27)
+
+- **A sentence in ABI.md, in unit 2:** a function that answers `-tag` sets the raw code, to 0 when the system gave no number, so that no error shows the code of the one before it.
+- **Later, an issue of its own:** a runtime may define a release's new functions ahead of it, by a flag of one build that says each such name in a line of output. Today `export.unknown-seam` refuses them.
+- **sawos by `SO-450`:** `files` whole, `core` whole but for `panic_begins`, and five of `file-extras`.
 
 ## Appendix: every function
 
