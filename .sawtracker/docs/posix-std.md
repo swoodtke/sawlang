@@ -375,7 +375,7 @@ extension Env {
     /// Returns every variable of the environment, in no particular order.
     public static func variables() -> Result<Vector<EnvironmentVariable>, SystemError>
     /// Returns every argument as the system gave it, the program's own name first.
-    public static func system_args() -> Vector<SystemText>
+    public static func system_args() -> Result<Vector<SystemText>, SystemError>
     /// Returns the system's name, its release and version, the machine and the host's name.
     public static func system() -> Result<SystemDescription, SystemError>
 }
