@@ -1,0 +1,290 @@
+// probe: stated
+// about: `__saw_rt_fs_status` and `__saw_rt_descriptor_status` fill the whole record for each kind of file as the system itself reports it, honor `count` and `follow`, name each refusal by its tag and leave the buffer alone on an error, and `__saw_rt_fs_metadata` stays over them (SL-1430)
+// speeds: -O0 -O2
+// c helper: runtime_seams_file_status.c
+// leaks: none
+// prints: -- by path
+// prints: file: 19 words, 0 differ
+// prints: directory: 19 words, 0 differ
+// prints: a link, not followed: 19 words, 0 differ
+// prints: a link, followed: 19 words, 0 differ
+// prints: a link that leads nowhere, not followed: 19 words, 0 differ
+// prints: fifo: 19 words, 0 differ
+// prints: socket: 19 words, 0 differ
+// prints: character device: 19 words, 0 differ
+// prints: block device, where there is one: 0 differ
+// prints: kinds: 0 1 2 0 2 4 5 6
+// prints: the file: size 5, mode 420, links 2
+// prints: the link's size is its text: 7
+// prints: a count of 0, 5, 40 and -1: 0, 5, 19, -14
+// prints: words past the count untouched: true true true
+// prints: no such name, through a file, unreachable, 5000 bytes, empty: -10 -27 -11 -16 -10
+// prints: the buffer after each refusal untouched: true
+// prints: a link that leads nowhere, followed: -10
+// prints: two names of one file: same device and inode true
+// prints: an open file: 19 words, 0 differ, same device and inode as its name true
+// prints: not open, negative, beyond a descriptor: -22 -14 -14
+// prints: before 1970, with nanoseconds: -5 123456789 -5 123456789
+// prints: created is a time or absent: true
+// prints: fs_metadata over it: 0 5 true, 3
+// prints: -- by name in a held directory
+// prints: file: 19 words, 0 differ
+// prints: directory: 19 words, 0 differ
+// prints: a link, not followed: 19 words, 0 differ
+// prints: a link, followed: 19 words, 0 differ
+// prints: a link that leads nowhere, not followed: 19 words, 0 differ
+// prints: fifo: 19 words, 0 differ
+// prints: socket: 19 words, 0 differ
+// prints: block device, where there is one: 0 differ
+// prints: kinds: 0 1 2 0 2 4 5 6
+// prints: the file: size 5, mode 420, links 2
+// prints: the link's size is its text: 7
+// prints: a count of 0, 5, 40 and -1: 0, 5, 19, -14
+// prints: words past the count untouched: true true true
+// prints: no such name, through a file, unreachable, 5000 bytes, empty: -10 -14 -14 -16 -14
+// prints: the buffer after each refusal untouched: true
+// prints: a link that leads nowhere, followed: -10
+// prints: two names of one file: same device and inode true
+// prints: an open file: 19 words, 0 differ, same device and inode as its name true
+// prints: not open, negative, beyond a descriptor: -22 -14 -14
+// prints: before 1970, with nanoseconds: -5 123456789 -5 123456789
+// prints: created is a time or absent: true
+// prints: fs_metadata over it: 0 5 true, 3
+extern "C" {
+    func __saw_rt_fs_status(directory: Int, path: UnsafePointer<Int8>, follow: Int, out: UnsafePointer<Int>, count: Int) -> Int
+    func __saw_rt_descriptor_status(fd: Int, out: UnsafePointer<Int>, count: Int) -> Int
+    func __saw_rt_fs_metadata(path: UnsafePointer<Int8>, follow: Int, out: UnsafePointer<Int>) -> Int
+    func __saw_rt_fs_open(path: UnsafePointer<Int8>, mode: Int, perm: Int) -> Int
+    func __saw_rt_descriptor_close(fd: Int) -> Int
+    func __saw_rt_fs_directory_open(directory: Int, path: UnsafePointer<Int8>, follow: Int) -> Int
+    func strdup(text: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    func free(block: UnsafePointer<Int8>)
+    func getpid() safe -> Int32
+    func probe_status_mismatches(directory: Int, path: UnsafePointer<Int8>, fd: Int, follow: Int, got: UnsafePointer<Int>, count: Int) -> Int
+    func probe_buffer() -> UnsafePointer<Int>
+    func probe_long_name() -> UnsafePointer<Int8>
+    func probe_make_fixtures(dir: UnsafePointer<Int8>) -> Int
+    func probe_remove_fixtures(dir: UnsafePointer<Int8>) -> Int
+    func probe_block_device() -> UnsafePointer<Int8>?
+    func probe_is_superuser() -> Int
+    func probe_set_both_times(path: UnsafePointer<Int8>, seconds: Int, nanoseconds: Int) -> Int
+}
+
+static WORDS: Int = 19
+// The directory the seams are asked in: -1 for a path, else a held directory, and
+// then a name stands for the path.
+unsafe static var HELD: Int = 0 - 1
+static SENTINEL: Int = 0 - 77
+static NO_FOLLOW: Int = 0
+static FOLLOW: Int = 1
+static READ_ONLY: Int = 0
+static KIND: Int = 0
+static SIZE: Int = 1
+static MODE: Int = 2
+static LINKS: Int = 3
+static DEVICE: Int = 6
+static INODE: Int = 7
+static MODIFIED: Int = 13
+static CREATED_SECONDS: Int = 17
+static CREATED_NANOSECONDS: Int = 18
+
+// What a name is called to the seam: a path below `dir`, or the name alone in a
+// held directory.
+func at(dir: String, name: String) unsafe -> String {
+    if HELD < 0 { return "{dir}/{name}" }
+    name
+}
+
+func c_text(text: String) unsafe -> UnsafePointer<Int8> {
+    strdup(text.c_string()!)
+}
+
+// The seam's whole record of `path` in `buffer`, and how many words the twin
+// finds different.
+func differ(path: String, follow: Int, buffer: UnsafePointer<Int>) unsafe -> Int {
+    let text = c_text(path)
+    let answer = __saw_rt_fs_status(HELD, text, follow, buffer, WORDS)
+    if answer != WORDS {
+        panic("the seam answered {} for {}", answer, path)
+    }
+    let bad = probe_status_mismatches(HELD, text, 0 - 1, follow, buffer, WORDS)
+    free(text)
+    bad
+}
+
+func report(label: String, path: String, follow: Int) unsafe {
+    let buffer = probe_buffer()
+    print("{label}: {WORDS} words, {differ(path, follow, buffer)} differ")
+}
+
+// The kind of `path` by the seam.
+func kind_of(path: String, follow: Int) unsafe -> Int {
+    let buffer = probe_buffer()
+    let _ = differ(path, follow, buffer)
+    buffer[KIND]
+}
+
+// The seam's answer for `path` with `count` words asked.
+func asked(path: String, follow: Int, count: Int, buffer: UnsafePointer<Int>) unsafe -> Int {
+    let text = c_text(path)
+    let answer = __saw_rt_fs_status(HELD, text, follow, buffer, count)
+    free(text)
+    answer
+}
+
+func untouched(buffer: UnsafePointer<Int>, from: Int, to: Int) unsafe -> Bool {
+    var all = true
+    for i in from..to {
+        if buffer[i] != SENTINEL { all = false }
+    }
+    all
+}
+
+func run(dir: String) unsafe {
+    let dir_text = c_text(dir)
+    let file = at(dir, "file")
+    let alias = at(dir, "alias")
+    let dangling = at(dir, "dangling")
+
+    report("file", file, NO_FOLLOW)
+    report("directory", at(dir, "directory"), NO_FOLLOW)
+    report("a link, not followed", alias, NO_FOLLOW)
+    report("a link, followed", alias, FOLLOW)
+    report("a link that leads nowhere, not followed", dangling, NO_FOLLOW)
+    report("fifo", at(dir, "fifo"), NO_FOLLOW)
+    report("socket", at(dir, "sock"), NO_FOLLOW)
+    if HELD < 0 {
+        report("character device", "/dev/null", NO_FOLLOW)
+    }
+    if let device = probe_block_device() && HELD < 0 {
+        let buffer = probe_buffer()
+        let answer = __saw_rt_fs_status(HELD, device, NO_FOLLOW, buffer, WORDS)
+        print("block device, where there is one: {probe_status_mismatches(HELD, device, 0 - 1, NO_FOLLOW, buffer, answer)} differ")
+    } else {
+        print("block device, where there is one: 0 differ")
+    }
+
+    // a path to a device is more than a name, so a held directory has none
+    let device_kind = if HELD < 0 { kind_of("/dev/null", NO_FOLLOW) } else { 6 }
+    print("kinds: {kind_of(file, NO_FOLLOW)} {kind_of(at(dir, "directory"), NO_FOLLOW)} {kind_of(alias, NO_FOLLOW)} {kind_of(alias, FOLLOW)} {kind_of(dangling, NO_FOLLOW)} {kind_of(at(dir, "fifo"), NO_FOLLOW)} {kind_of(at(dir, "sock"), NO_FOLLOW)} {device_kind}")
+    var buffer = probe_buffer()
+    let _ = differ(file, NO_FOLLOW, buffer)
+    print("the file: size {buffer[SIZE]}, mode {buffer[MODE]}, links {buffer[LINKS]}")
+    buffer = probe_buffer()
+    let _ = differ(dangling, NO_FOLLOW, buffer)
+    print("the link's size is its text: {buffer[SIZE]}")
+
+    // count: smaller and larger than the record, and below zero
+    buffer = probe_buffer()
+    let none = asked(file, NO_FOLLOW, 0, buffer)
+    let none_untouched = untouched(buffer, 0, 1)
+    buffer = probe_buffer()
+    let five = asked(file, NO_FOLLOW, 5, buffer)
+    let five_untouched = untouched(buffer, 5, 6)
+    buffer = probe_buffer()
+    let forty = asked(file, NO_FOLLOW, 40, buffer)
+    let forty_untouched = untouched(buffer, WORDS, 40)
+    buffer = probe_buffer()
+    let below = asked(file, NO_FOLLOW, 0 - 1, buffer)
+    print("a count of 0, 5, 40 and -1: {none}, {five}, {forty}, {below}")
+    print("words past the count untouched: {none_untouched} {five_untouched} {forty_untouched}")
+
+    // each refusal by its tag, the buffer alone
+    buffer = probe_buffer()
+    let missing = asked(at(dir, "nothing"), NO_FOLLOW, WORDS, buffer)
+    let through = asked("{file}/x", NO_FOLLOW, WORDS, buffer)
+    var closed = asked(at(dir, "closed/inside"), NO_FOLLOW, WORDS, buffer)
+    if probe_is_superuser() != 0 {
+        closed = 0 - 11
+    }
+    let long = __saw_rt_fs_status(HELD, probe_long_name(), NO_FOLLOW, buffer, WORDS)
+    let empty = asked("", NO_FOLLOW, WORDS, buffer)
+    print("no such name, through a file, unreachable, 5000 bytes, empty: {missing} {through} {closed} {long} {empty}")
+    print("the buffer after each refusal untouched: {untouched(buffer, 0, 40)}")
+    buffer = probe_buffer()
+    print("a link that leads nowhere, followed: {asked(dangling, FOLLOW, WORDS, buffer)}")
+
+    // one file by two names, and by an open descriptor
+    buffer = probe_buffer()
+    let _ = differ(file, NO_FOLLOW, buffer)
+    let device = buffer[DEVICE]
+    let inode = buffer[INODE]
+    buffer = probe_buffer()
+    let _ = differ(at(dir, "second"), NO_FOLLOW, buffer)
+    print("two names of one file: same device and inode {buffer[DEVICE] == device && buffer[INODE] == inode}")
+    let file_text = c_text(file)
+    let full_text = c_text("{dir}/file")
+    let fd = __saw_rt_fs_open(full_text, READ_ONLY, 0)
+    buffer = probe_buffer()
+    let by_descriptor = __saw_rt_descriptor_status(fd, buffer, WORDS)
+    if by_descriptor != WORDS {
+        panic("descriptor_status answered {}", by_descriptor)
+    }
+    let differing = probe_status_mismatches(0 - 1, file_text, fd, NO_FOLLOW, buffer, WORDS)
+    print("an open file: {by_descriptor} words, {differing} differ, same device and inode as its name {buffer[DEVICE] == device && buffer[INODE] == inode}")
+    let _ = __saw_rt_descriptor_close(fd)
+    free(full_text)
+    buffer = probe_buffer()
+    let gone = __saw_rt_descriptor_status(fd, buffer, WORDS)
+    let negative = __saw_rt_descriptor_status(0 - 1, buffer, WORDS)
+    let beyond = __saw_rt_descriptor_status(1 << 40, buffer, WORDS)
+    print("not open, negative, beyond a descriptor: {gone} {negative} {beyond}")
+
+    // a time before 1970 with nanoseconds, and the creation time
+    let full_path_text = c_text("{dir}/file")
+    let set = probe_set_both_times(full_path_text, 0 - 5, 123456789)
+    if set != 0 {
+        panic("the times were not set")
+    }
+    buffer = probe_buffer()
+    let _ = differ(file, NO_FOLLOW, buffer)
+    print("before 1970, with nanoseconds: {buffer[MODIFIED - 2]} {buffer[MODIFIED - 1]} {buffer[MODIFIED]} {buffer[MODIFIED + 1]}")
+    let created = buffer[CREATED_NANOSECONDS]
+    let absent = created == 0 - 1 && buffer[CREATED_SECONDS] == 0
+    print("created is a time or absent: {absent || (created >= 0 && created <= 999999999)}")
+
+    // the older record, over the new one
+    var old = probe_buffer()
+    let _ = __saw_rt_fs_metadata(full_path_text, NO_FOLLOW, old)
+    let old_kind = old[0]
+    let old_size = old[1]
+    let old_time = old[2]
+    buffer = probe_buffer()
+    let _ = differ(file, NO_FOLLOW, buffer)
+    let modified = buffer[MODIFIED]
+    old = probe_buffer()
+    let null_text = c_text("/dev/null")
+    let _ = __saw_rt_fs_metadata(null_text, NO_FOLLOW, old)
+    print("fs_metadata over it: {old_kind} {old_size} {old_time == modified}, {old[0]}")
+
+    free(null_text)
+    free(file_text)
+    free(full_path_text)
+    free(dir_text)
+}
+
+func main() unsafe {
+    let dir = "/tmp/saw_file_status_{getpid()}"
+    let dir_text = c_text(dir)
+    var made = probe_make_fixtures(dir_text)
+    if made != 0 {
+        panic("the fixtures were not made: {}", made)
+    }
+    print("-- by path")
+    run(dir)
+    let _ = probe_remove_fixtures(dir_text)
+    made = probe_make_fixtures(dir_text)
+    let held = __saw_rt_fs_directory_open(0 - 1, dir_text, FOLLOW)
+    if made != 0 || held < 0 {
+        panic("no held directory: {} {}", made, held)
+    }
+    HELD = held
+    print("-- by name in a held directory")
+    run(dir)
+    HELD = 0 - 1
+    let _ = __saw_rt_descriptor_close(held)
+    if probe_remove_fixtures(dir_text) != 0 {
+        panic("the fixtures were not removed")
+    }
+    free(dir_text)
+}

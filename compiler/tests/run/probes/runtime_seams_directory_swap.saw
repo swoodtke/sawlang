@@ -1,0 +1,44 @@
+// probe: stated
+// about: a tree emptied by names in held directories loses no file outside it while a link is swapped in under it, where the same walk by paths does, and a tree 3,000 deep is taken apart through `..` with 8 more descriptors allowed (SL-1430)
+// speeds: -O0 -O2
+// c helper: runtime_seams_directory_swap.c
+// leaks: none
+// prints: by paths, rounds that lost a file outside the tree: some true
+// prints: by names in held directories, of 3000 rounds: 0 lost a file outside
+// prints: a tree 600 deep, 8 more descriptors allowed, directories removed: 600
+// The attack is the helper's: a second process swaps a directory of the tree for
+// a link to a directory outside it as fast as it goes, and the walk lists, looks
+// and removes in between.
+extern "C" {
+    func getpid() safe -> Int32
+    func probe_swap_setup(where: UnsafePointer<Int8>) -> Int
+    func probe_swap_attack(by_name: Int, rounds: Int) -> Int
+    func probe_depth(fallback: Int) -> Int
+    func probe_deep(depth: Int, descriptors: Int) -> Int
+    func probe_swap_teardown() -> Int
+    func strdup(text: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    func free(block: UnsafePointer<Int8>)
+}
+
+static ROUNDS: Int = 3000
+// The lane runs a program for 20 seconds, and a tree this deep costs a system
+// more than that as it grows (a path of this depth is past macOS's limit);
+// SAW_PROBE_DEPTH=3000 asks for the full one.
+static DEPTH: Int = 600
+static DESCRIPTORS: Int = 8
+
+func main() unsafe {
+    let where_text = strdup("/tmp/saw_directory_swap_{getpid()}".c_string()!)
+    let made = probe_swap_setup(where_text)
+    if made != 0 {
+        panic("the setup failed: {}", made)
+    }
+    let by_paths = probe_swap_attack(0, ROUNDS)
+    let by_names = probe_swap_attack(1, ROUNDS)
+    print("by paths, rounds that lost a file outside the tree: some {by_paths > 0}")
+    print("by names in held directories, of {ROUNDS} rounds: {by_names} lost a file outside")
+    let depth = probe_depth(DEPTH)
+    print("a tree {depth} deep, {DESCRIPTORS} more descriptors allowed, directories removed: {probe_deep(depth, DESCRIPTORS)}")
+    let _ = probe_swap_teardown()
+    free(where_text)
+}

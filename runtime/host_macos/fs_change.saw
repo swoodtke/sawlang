@@ -1,0 +1,83 @@
+// The changed-file descriptor — macOS, authored in Saw.
+//
+// A program that follows a file as it grows needs a descriptor to park on
+// until the file changes. A kqueue is one, and `EVFILT_VNODE` on the open
+// file reports a write, a cut, a rename and a removal, which another kqueue
+// (the reactor's) sees as readable once the event is pending. Nobody reads the
+// event, so the descriptor stays readable from the change onward, as the
+// child-exit descriptor of proc_wait.saw does.
+
+extern "C" {
+    func kqueue() safe -> Int32
+    func kevent(kq: Int32, changelist: UnsafePointer<Int8>, nchanges: Int32, eventlist: UnsafePointer<Int8>, nevents: Int32, timeout: UnsafePointer<Int8>) -> Int32
+    func close(fd: Int32) -> Int32
+    func fcntl(fd: Int32, command: Int32, ...) -> Int32
+    func __saw_rt_last_syserror() safe -> Int
+    func __saw_mark_cloexec(fd: Int) -> Int
+}
+
+// struct kevent { uintptr ident; i16 filter; u16 flags; u32 fflags; intptr data;
+//                 void* udata; } — 32 bytes, natural ABI.
+struct KEvent {
+    ident: Int
+    filter: Int16
+    flags: UInt16
+    fflags: UInt32
+    data: Int
+    udata: Int
+}
+
+static EVFILT_VNODE: Int16 = -4
+static EV_ADD: UInt16 = 0x0001
+static EV_CLEAR: UInt16 = 0x0020
+// A write or an extension, a cut (which is an attribute change), a rename, a
+// removal (which also drops a link), and a revoked descriptor.
+static NOTE_DELETE: UInt32 = 0x00000001
+static NOTE_WRITE: UInt32 = 0x00000002
+static NOTE_EXTEND: UInt32 = 0x00000004
+static NOTE_ATTRIB: UInt32 = 0x00000008
+static NOTE_LINK: UInt32 = 0x00000010
+static NOTE_RENAME: UInt32 = 0x00000020
+static NOTE_REVOKE: UInt32 = 0x00000040
+
+static F_GETFD: Int32 = 1
+static MAX_DESCRIPTOR: Int = 2147483647
+static INVALID_TAG: Int = 14
+static UNSUPPORTED_TAG: Int = 25
+
+// A descriptor readable once the open file `fd` changes, the caller's to
+// close, or -tag. A file kind a kqueue cannot watch (a pipe, a socket) is
+// `-Unsupported`, which tells the caller to ask on a timer instead.
+@export("__saw_rt_fs_change_fd")
+func rt_fs_change_fd(fd: Int) unsafe -> Int {
+    if fd < 0 || fd > MAX_DESCRIPTOR {
+        return 0 - INVALID_TAG
+    }
+    // kevent answers a descriptor that is not open as it does a file it cannot
+    // watch, so the two are told apart first.
+    if fcntl(fd as Int32, F_GETFD) < (0 as Int32) {
+        return 0 - __saw_rt_last_syserror()
+    }
+    let kq = kqueue()
+    if kq < (0 as Int32) {
+        return 0 - __saw_rt_last_syserror()
+    }
+    let marked = __saw_mark_cloexec(kq as Int)
+    if marked < 0 {
+        let _ = close(kq)
+        return marked
+    }
+    let nullp = 0 as UnsafePointer<Int8>
+    var kev = KEvent(ident: fd, filter: EVFILT_VNODE, flags: EV_ADD | EV_CLEAR,
+                     fflags: NOTE_DELETE | NOTE_WRITE | NOTE_EXTEND | NOTE_ATTRIB | NOTE_LINK | NOTE_RENAME | NOTE_REVOKE,
+                     data: 0, udata: 0)
+    if kevent(kq, (&var kev) as UnsafePointer<Int8>, 1, nullp, 0, nullp) < (0 as Int32) {
+        var tag = __saw_rt_last_syserror()
+        let _ = close(kq)
+        if tag == INVALID_TAG {
+            tag = UNSUPPORTED_TAG
+        }
+        return 0 - tag
+    }
+    kq as Int
+}

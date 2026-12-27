@@ -1,0 +1,136 @@
+// probe: stated
+// about: `__saw_rt_fs_open` modes 3 and 4 create exclusively and create without emptying, two threads asking for one name never both win, `__saw_rt_fs_creation_mask` asks without changing and never lets a file made beside it have a permission too many, and `__saw_rt_clock_realtime_nanos` tells the wall clock in nanoseconds (SL-1430)
+// speeds: -O0 -O2
+// c helper: runtime_seams_file_creation.c
+// leaks: none
+// prints: the mask set to 022, then asked: true 18, asked again: 18
+// prints: set 077 answers the one before: 18, asking says 63
+// prints: a file made with 0666 under it: 0, has 384
+// prints: not a mask: -14 -14 -14, still 63
+// prints: two threads asking for the mask at once, answers that were not 022: 0, the mask after: 18
+// prints: mode 3 on a name that is free: 0, the file has 420
+// prints: mode 3 on a name that is taken, and on a directory: -12 -12
+// prints: mode 3 opens to write and not to read: true 1
+// prints: mode 4 on a file of 5 bytes: 0, the file has 5 bytes
+// prints: mode 4 reads and writes: 1
+// prints: mode 4 on a name that is free: 0, the file has 0 bytes and mode 420
+// prints: mode 4 on a directory, and a mode nobody has: -26 -14
+// prints: 1000 rounds of two threads asking mode 3 for one name, rounds without exactly one winner: 0
+// prints: the mask asked beside a thread making 10000 files: every answer 022 true, files with a permission too many 0
+// prints: the clock within the system's own: true, with nanoseconds: true
+extern "C" {
+    func __saw_rt_fs_open(path: UnsafePointer<Int8>, mode: Int, perm: Int) -> Int
+    func __saw_rt_descriptor_close(fd: Int) -> Int
+    func __saw_rt_fs_creation_mask(mask: Int) -> Int
+    func __saw_rt_clock_realtime_nanos() safe -> Int64
+    func strdup(text: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    func free(block: UnsafePointer<Int8>)
+    func getpid() safe -> Int32
+    func probe_make_directory(dir: UnsafePointer<Int8>) -> Int
+    func probe_remove_directory(dir: UnsafePointer<Int8>) -> Int
+    func probe_race_for_a_name(path: UnsafePointer<Int8>, rounds: Int) -> Int
+    func probe_creator_start(dir: UnsafePointer<Int8>, count: Int)
+    func probe_creator_done() -> Int
+    func probe_creator_join() -> Int
+    func probe_creator_made() -> Int
+    func probe_ask_at_once() -> Int
+    func probe_mode_of(path: UnsafePointer<Int8>) -> Int
+    func probe_size_of(path: UnsafePointer<Int8>) -> Int
+    func probe_rewrite(fd: Int) -> Int
+    func probe_read_refused(fd: Int) -> Int
+    func probe_write_hello(path: UnsafePointer<Int8>) -> Int
+    func probe_realtime_nanos() -> Int
+}
+
+static READ_ONLY: Int = 0
+static WRITE_CREATING_NEW: Int = 3
+static READ_WRITE_CREATING: Int = 4
+static USUAL_MASK: Int = 18
+static ASK: Int = 0 - 1
+
+func c_text(text: String) unsafe -> UnsafePointer<Int8> {
+    strdup(text.c_string()!)
+}
+
+// Opens `path` in `mode` with permission 0666 and gives the descriptor back
+// with the answer: a descriptor is closed and reported as 0.
+func opened(path: UnsafePointer<Int8>, mode: Int) unsafe -> Int {
+    let fd = __saw_rt_fs_open(path, mode, 438)
+    if fd >= 0 {
+        let _ = __saw_rt_descriptor_close(fd)
+        return 0
+    }
+    fd
+}
+
+func main() unsafe {
+    let dir = "/tmp/saw_file_creation_{getpid()}"
+    let dir_text = c_text(dir)
+    if probe_make_directory(dir_text) != 0 {
+        panic("the directory was not made")
+    }
+    let fresh = c_text("{dir}/fresh")
+    let kept = c_text("{dir}/kept")
+    let masked = c_text("{dir}/masked")
+    let raced = c_text("{dir}/raced")
+
+    // the creation mask
+    print("the mask set to 022, then asked: {__saw_rt_fs_creation_mask(USUAL_MASK) >= 0} {__saw_rt_fs_creation_mask(ASK)}, asked again: {__saw_rt_fs_creation_mask(ASK)}")
+    print("set 077 answers the one before: {__saw_rt_fs_creation_mask(63)}, asking says {__saw_rt_fs_creation_mask(ASK)}")
+    print("a file made with 0666 under it: {opened(masked, WRITE_CREATING_NEW)}, has {probe_mode_of(masked)}")
+    print("not a mask: {__saw_rt_fs_creation_mask(512)} {__saw_rt_fs_creation_mask(0 - 2)} {__saw_rt_fs_creation_mask(1 << 40)}, still {__saw_rt_fs_creation_mask(ASK)}")
+    let _ = __saw_rt_fs_creation_mask(USUAL_MASK)
+    let wrong_answers = probe_ask_at_once()
+    print("two threads asking for the mask at once, answers that were not 022: {wrong_answers}, the mask after: {__saw_rt_fs_creation_mask(ASK)}")
+
+    // mode 3
+    print("mode 3 on a name that is free: {opened(fresh, WRITE_CREATING_NEW)}, the file has {probe_mode_of(fresh)}")
+    print("mode 3 on a name that is taken, and on a directory: {opened(fresh, WRITE_CREATING_NEW)} {opened(dir_text, WRITE_CREATING_NEW)}")
+    let fd3 = __saw_rt_fs_open(raced, WRITE_CREATING_NEW, 420)
+    print("mode 3 opens to write and not to read: {fd3 >= 0} {probe_read_refused(fd3)}")
+    let _ = __saw_rt_descriptor_close(fd3)
+
+    // mode 4
+    let _ = probe_write_hello(kept)
+    print("mode 4 on a file of 5 bytes: {opened(kept, READ_WRITE_CREATING)}, the file has {probe_size_of(kept)} bytes")
+    let fd4 = __saw_rt_fs_open(kept, READ_WRITE_CREATING, 438)
+    print("mode 4 reads and writes: {probe_rewrite(fd4)}")
+    let _ = __saw_rt_descriptor_close(fd4)
+    let again = c_text("{dir}/again")
+    print("mode 4 on a name that is free: {opened(again, READ_WRITE_CREATING)}, the file has {probe_size_of(again)} bytes and mode {probe_mode_of(again)}")
+    print("mode 4 on a directory, and a mode nobody has: {opened(dir_text, READ_WRITE_CREATING)} {opened(kept, 5)}")
+    free(again)
+
+    // two threads, one name
+    print("1000 rounds of two threads asking mode 3 for one name, rounds without exactly one winner: {probe_race_for_a_name(raced, 1000)}")
+
+    // the mask asked beside a thread that makes files
+    probe_creator_start(dir_text, 10000)
+    var asks = 0
+    var wrong = 0
+    while probe_creator_done() == 0 {
+        asks += 1
+        if __saw_rt_fs_creation_mask(ASK) != USUAL_MASK { wrong += 1 }
+    }
+    let too_many = probe_creator_join()
+    print("the mask asked beside a thread making {probe_creator_made()} files: every answer 022 {wrong == 0 && asks > 0}, files with a permission too many {too_many}")
+
+    // the wall clock
+    var inside = 0
+    var below_the_second = 0
+    for _ in 0..1000 {
+        let before = probe_realtime_nanos()
+        let seam = __saw_rt_clock_realtime_nanos() as Int
+        let after = probe_realtime_nanos()
+        if before <= seam && seam <= after + 1000000 { inside += 1 }
+        if seam % 1000000000 != 0 { below_the_second += 1 }
+    }
+    print("the clock within the system's own: {inside == 1000}, with nanoseconds: {below_the_second > 900}")
+
+    free(fresh)
+    free(kept)
+    free(masked)
+    free(raced)
+    let _ = probe_remove_directory(dir_text)
+    free(dir_text)
+}

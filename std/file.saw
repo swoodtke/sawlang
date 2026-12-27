@@ -731,9 +731,12 @@ extension File {
     /// Returns whether a file or directory exists at `path` and the process
     /// may reach it; a path holding a NUL byte names nothing.
     public static func exists(path: Path) unsafe -> Bool {
-        match read_metadata("stat", path, follow: true) {
-            case Ok(_) -> true,
-            case Err(_) -> false
+        let text = path.as_string()
+        var raw = RawMetadata(kind: 0, size: 0, modified: 0)
+        if borrow let name = text.c_string() {
+            __saw_rt_fs_metadata(name, 1, (&var raw) as UnsafePointer<Int64>) == 0
+        } else {
+            false
         }
     }
 
@@ -894,6 +897,10 @@ public(package) func read_metadata(operation: String, path: Path, follow: Bool) 
         let status = __saw_rt_fs_metadata(name, if follow { 1 } else { 0 }, (&var raw) as UnsafePointer<Int64>)
         if status != 0 {
             return SystemError.of(operation, 0 - status, text)
+        }
+        // An `Int` of 32 bits holds no size past 2 GiB.
+        if raw.size > Int.max as Int64 {
+            return SystemError.raised(operation, SystemErrorKind.FileTooLarge, text)
         }
         return FileMetadata(size: raw.size as Int, modified: raw.modified, kind: file_kind(raw.kind))
     } else {

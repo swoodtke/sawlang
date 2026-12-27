@@ -1,0 +1,271 @@
+// probe: stated
+// about: `__saw_rt_fs_access`, `__saw_rt_fs_set_mode`, `__saw_rt_fs_set_times` and `__saw_rt_fs_set_owner` answer as the system does, act on a link itself or on what it leads to by `follow`, take times before 1970 with nanoseconds, and refuse an argument they cannot hold by its tag (SL-1430)
+// speeds: -O0 -O2
+// c helper: runtime_seams_file_attributes.c
+// leaks: none
+// prints: -- by path
+// prints: access: 0 of 176 answers differ from the system's
+// prints: access of a file of mode 644, read write execute: 0 0 -11
+// prints: access to a link that leads nowhere, followed and not: -10 0
+// prints: access: nothing wanted, a missing name, through a file: 0 -10 -27
+// prints: access: a combination, and values that are no combination: 0 -14 -14
+// prints: set_mode 0600: 0, the file has 384
+// prints: set_mode 0640 on the link followed: 0, the file has 416
+// prints: a link's own mode answers as the system does: true, its own mode moved only when it can: true, the file keeps 416: true
+// prints: set_mode on a missing name, a dangling link followed, 0o10000, -1: -10 -10 -14 -14
+// prints: set_mode 07777 is held whole: 0 511
+// prints: set_times both given: 0, accessed 11 s 22 ns, modified 33 s 44 ns
+// prints: keep the access time, modification to now: 0, accessed 11 s, modified is now true
+// prints: access time to now, keep the modification: 0, modified 33 s 44 ns, accessed is now true
+// prints: before 1970: 0, accessed -5 s 123456789 ns, modified -3 s 987654321 ns
+// prints: a link's own times: 0, the link 88 s 6 ns, the file still 33 s
+// prints: the same followed: 0, the file 88 s 77 s
+// prints: refused: -14 -14 -14; a missing name -10; a dangling link followed, then itself -10 0
+// prints: a refusal changes nothing: 88 s 6 ns
+// prints: keep both: 0
+// prints: owner to itself, group kept: 0, then group to its own, owner kept: 0, then both: 0
+// prints: the file belongs to the same user and group: true
+// prints: a link itself, and a dangling link followed, then itself: 0 -10 0
+// prints: not an owner: -14 -14 -14 -14 -14
+// prints: a missing name: -10
+// prints: -- by name in a held directory
+// prints: access: 0 of 96 answers differ from the system's
+// prints: access of a file of mode 644, read write execute: 0 0 -11
+// prints: access to a link that leads nowhere, followed and not: -10 0
+// prints: access: nothing wanted, a missing name, through a file: 0 -10 -14
+// prints: access: a combination, and values that are no combination: 0 -14 -14
+// prints: set_mode 0600: 0, the file has 384
+// prints: set_mode 0640 on the link followed: 0, the file has 416
+// prints: a link's own mode answers as the system does: true, its own mode moved only when it can: true, the file keeps 416: true
+// prints: set_mode on a missing name, a dangling link followed, 0o10000, -1: -10 -10 -14 -14
+// prints: set_mode 07777 is held whole: 0 511
+// prints: set_times both given: 0, accessed 11 s 22 ns, modified 33 s 44 ns
+// prints: keep the access time, modification to now: 0, accessed 11 s, modified is now true
+// prints: access time to now, keep the modification: 0, modified 33 s 44 ns, accessed is now true
+// prints: before 1970: 0, accessed -5 s 123456789 ns, modified -3 s 987654321 ns
+// prints: a link's own times: 0, the link 88 s 6 ns, the file still 33 s
+// prints: the same followed: 0, the file 88 s 77 s
+// prints: refused: -14 -14 -14; a missing name -10; a dangling link followed, then itself -10 0
+// prints: a refusal changes nothing: 88 s 6 ns
+// prints: keep both: 0
+// prints: owner to itself, group kept: 0, then group to its own, owner kept: 0, then both: 0
+// prints: the file belongs to the same user and group: true
+// prints: a link itself, and a dangling link followed, then itself: 0 -10 0
+// prints: not an owner: -14 -14 -14 -14 -14
+// prints: a missing name: -10
+extern "C" {
+    func __saw_rt_fs_access(directory: Int, path: UnsafePointer<Int8>, wanted: Int, follow: Int) -> Int
+    func __saw_rt_fs_set_mode(directory: Int, path: UnsafePointer<Int8>, mode: Int, follow: Int) -> Int
+    func __saw_rt_fs_set_times(directory: Int, path: UnsafePointer<Int8>, follow: Int, times: UnsafePointer<Int>) -> Int
+    func __saw_rt_fs_set_owner(directory: Int, path: UnsafePointer<Int8>, owner: Int, group: Int, follow: Int) -> Int
+    func __saw_rt_fs_directory_open(directory: Int, path: UnsafePointer<Int8>, follow: Int) -> Int
+    func __saw_rt_descriptor_close(fd: Int) -> Int
+    func strdup(text: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    func free(block: UnsafePointer<Int8>)
+    func getpid() safe -> Int32
+    func probe_make_scratch(dir: UnsafePointer<Int8>) -> Int
+    func probe_remove_scratch(dir: UnsafePointer<Int8>) -> Int
+    func probe_access_tag(directory: Int, path: UnsafePointer<Int8>, wanted: Int, follow: Int) -> Int
+    func probe_mode_of(directory: Int, path: UnsafePointer<Int8>, follow: Int) -> Int
+    func probe_link_mode_supported(directory: Int, path: UnsafePointer<Int8>) -> Int
+    func probe_time_of(directory: Int, path: UnsafePointer<Int8>, follow: Int, which: Int, part: Int) -> Int
+    func probe_now_seconds() -> Int
+    func probe_owner_of(directory: Int, path: UnsafePointer<Int8>, follow: Int, group: Int) -> Int
+    func probe_my_user() -> Int
+    func probe_my_group() -> Int
+    func probe_buffer() -> UnsafePointer<Int>
+}
+
+// The directory the seams are asked in: -1 for a path, else a held directory.
+unsafe static var HELD: Int = 0 - 1
+static NO_FOLLOW: Int = 0
+static FOLLOW: Int = 1
+static KEEP: Int = 0
+static NOW: Int = 1
+static GIVEN: Int = 2
+static ACCESSED: Int = 0
+static MODIFIED: Int = 1
+static SECONDS: Int = 0
+static NANOSECONDS: Int = 1
+static KEEP_OWNER: Int = 0 - 1
+
+func at(dir: String, name: String) unsafe -> String {
+    if HELD < 0 { return "{dir}/{name}" }
+    name
+}
+
+func c_text(text: String) unsafe -> UnsafePointer<Int8> {
+    strdup(text.c_string()!)
+}
+
+func access_of(path: String, wanted: Int) unsafe -> Int {
+    let text = c_text(path)
+    let answer = __saw_rt_fs_access(HELD, text, wanted, FOLLOW)
+    free(text)
+    answer
+}
+
+func mode_set(path: String, mode: Int, follow: Int) unsafe -> Int {
+    let text = c_text(path)
+    let answer = __saw_rt_fs_set_mode(HELD, text, mode, follow)
+    free(text)
+    answer
+}
+
+func mode_of(path: String, follow: Int) unsafe -> Int {
+    let text = c_text(path)
+    let answer = probe_mode_of(HELD, text, follow)
+    free(text)
+    answer
+}
+
+// One call of the times seam: what to do, seconds and nanoseconds, for the
+// access time and then the modification time.
+func times_set(path: String, follow: Int, accessed: [Int; 3], modified: [Int; 3]) unsafe -> Int {
+    let words = probe_buffer()
+    for i in 0..3 {
+        words[i] = accessed[i]
+        words[3 + i] = modified[i]
+    }
+    let text = c_text(path)
+    let answer = __saw_rt_fs_set_times(HELD, text, follow, words)
+    free(text)
+    answer
+}
+
+func time_of(path: String, follow: Int, which: Int, part: Int) unsafe -> Int {
+    let text = c_text(path)
+    let answer = probe_time_of(HELD, text, follow, which, part)
+    free(text)
+    answer
+}
+
+func owner_set(path: String, owner: Int, group: Int, follow: Int) unsafe -> Int {
+    let text = c_text(path)
+    let answer = __saw_rt_fs_set_owner(HELD, text, owner, group, follow)
+    free(text)
+    answer
+}
+
+func owner_of(path: String, follow: Int, group: Int) unsafe -> Int {
+    let text = c_text(path)
+    let answer = probe_owner_of(HELD, text, follow, group)
+    free(text)
+    answer
+}
+
+func access_with(path: String, wanted: Int, follow: Int) unsafe -> Int {
+    let text = c_text(path)
+    let answer = __saw_rt_fs_access(HELD, text, wanted, follow)
+    free(text)
+    answer
+}
+
+func run(dir: String) unsafe {
+    let f = at(dir, "f")
+    let g = at(dir, "g")
+    let l = at(dir, "l")
+    let d = at(dir, "d")
+
+    // access, against the system's own answer for every combination
+    var checked = 0
+    var differing = 0
+    // a held directory takes one component, so the paths that are more are
+    // refused there and asked of the system only by a path
+    var paths: Vector<String> = [f, g, at(dir, "sub"), l, d, at(dir, "nothing")]
+    if HELD < 0 {
+        let more: Vector<String> = [f, g, at(dir, "sub"), l, d, at(dir, "nothing"), "{f}/x", "/", "/dev/null", "/System/Library", ""]
+        paths = more.copy()
+    }
+    for p in 0..paths.len() {
+        let text = c_text(paths[p])
+        for wanted in 0..8 {
+            for follow in 0..2 {
+                checked += 1
+                if __saw_rt_fs_access(HELD, text, wanted, follow) != probe_access_tag(HELD, text, wanted, follow) { differing += 1 }
+            }
+        }
+        free(text)
+    }
+    print("access: {differing} of {checked} answers differ from the system's")
+    print("access of a file of mode 644, read write execute: {access_of(f, 4)} {access_of(f, 2)} {access_of(f, 1)}")
+    print("access to a link that leads nowhere, followed and not: {access_with(d, 0, FOLLOW)} {access_with(d, 0, NO_FOLLOW)}")
+    print("access: nothing wanted, a missing name, through a file: {access_of(f, 0)} {access_of(at(dir, "nothing"), 4)} {access_of("{f}/x", 4)}")
+    print("access: a combination, and values that are no combination: {access_of(f, 6)} {access_of(f, 8)} {access_of(f, 0 - 1)}")
+
+    // modes
+    print("set_mode 0600: {mode_set(f, 384, FOLLOW)}, the file has {mode_of(f, FOLLOW)}")
+    print("set_mode 0640 on the link followed: {mode_set(l, 416, FOLLOW)}, the file has {mode_of(f, FOLLOW)}")
+    let link_text = c_text(l)
+    let supported = probe_link_mode_supported(HELD, link_text)
+    free(link_text)
+    let own = mode_set(l, 388, NO_FOLLOW)
+    let own_as_system = if supported != 0 { 0 } else { 0 - 25 }
+    print("a link's own mode answers as the system does: {own == own_as_system}, its own mode moved only when it can: {(mode_of(l, NO_FOLLOW) == 388) == (supported != 0)}, the file keeps 416: {mode_of(f, FOLLOW) == 416}")
+    print("set_mode on a missing name, a dangling link followed, 0o10000, -1: {mode_set(at(dir, "nothing"), 384, FOLLOW)} {mode_set(d, 384, FOLLOW)} {mode_set(f, 4096, FOLLOW)} {mode_set(f, 0 - 1, FOLLOW)}")
+    print("set_mode 07777 is held whole: {mode_set(f, 4095, FOLLOW)} {mode_of(f, FOLLOW) & 511}")
+    let _ = mode_set(f, 420, FOLLOW)
+
+    // times
+    let given_a = [GIVEN, 11, 22]
+    let given_m = [GIVEN, 33, 44]
+    let keep = [KEEP, 0, 0]
+    let now = [NOW, 0, 0]
+    print("set_times both given: {times_set(f, FOLLOW, given_a, given_m)}, accessed {time_of(f, FOLLOW, ACCESSED, SECONDS)} s {time_of(f, FOLLOW, ACCESSED, NANOSECONDS)} ns, modified {time_of(f, FOLLOW, MODIFIED, SECONDS)} s {time_of(f, FOLLOW, MODIFIED, NANOSECONDS)} ns")
+    let moment = probe_now_seconds()
+    let a_kept = times_set(f, FOLLOW, keep, now)
+    print("keep the access time, modification to now: {a_kept}, accessed {time_of(f, FOLLOW, ACCESSED, SECONDS)} s, modified is now {time_of(f, FOLLOW, MODIFIED, SECONDS) >= moment - 1 && time_of(f, FOLLOW, MODIFIED, SECONDS) <= moment + 60}")
+    let _ = times_set(f, FOLLOW, given_a, given_m)
+    let m_kept = times_set(f, FOLLOW, now, keep)
+    print("access time to now, keep the modification: {m_kept}, modified {time_of(f, FOLLOW, MODIFIED, SECONDS)} s {time_of(f, FOLLOW, MODIFIED, NANOSECONDS)} ns, accessed is now {time_of(f, FOLLOW, ACCESSED, SECONDS) >= moment - 1}")
+    let before_a = [GIVEN, 0 - 5, 123456789]
+    let before_m = [GIVEN, 0 - 3, 987654321]
+    print("before 1970: {times_set(f, FOLLOW, before_a, before_m)}, accessed {time_of(f, FOLLOW, ACCESSED, SECONDS)} s {time_of(f, FOLLOW, ACCESSED, NANOSECONDS)} ns, modified {time_of(f, FOLLOW, MODIFIED, SECONDS)} s {time_of(f, FOLLOW, MODIFIED, NANOSECONDS)} ns")
+    let _ = times_set(f, FOLLOW, given_a, given_m)
+    let link_a = [GIVEN, 77, 5]
+    let link_m = [GIVEN, 88, 6]
+    let own_times = times_set(l, NO_FOLLOW, link_a, link_m)
+    print("a link's own times: {own_times}, the link {time_of(l, NO_FOLLOW, MODIFIED, SECONDS)} s {time_of(l, NO_FOLLOW, MODIFIED, NANOSECONDS)} ns, the file still {time_of(f, FOLLOW, MODIFIED, SECONDS)} s")
+    let followed = times_set(l, FOLLOW, link_a, link_m)
+    print("the same followed: {followed}, the file {time_of(f, FOLLOW, MODIFIED, SECONDS)} s {time_of(f, FOLLOW, ACCESSED, SECONDS)} s")
+    let bad_action = [3, 0, 0]
+    let bad_nanos = [GIVEN, 1, 1000000000]
+    let negative_nanos = [GIVEN, 1, 0 - 1]
+    print("refused: {times_set(f, FOLLOW, bad_action, keep)} {times_set(f, FOLLOW, keep, bad_nanos)} {times_set(f, FOLLOW, negative_nanos, keep)}; a missing name {times_set(at(dir, "nothing"), FOLLOW, keep, now)}; a dangling link followed, then itself {times_set(d, FOLLOW, now, now)} {times_set(d, NO_FOLLOW, now, now)}")
+    print("a refusal changes nothing: {time_of(f, FOLLOW, MODIFIED, SECONDS)} s {time_of(f, FOLLOW, MODIFIED, NANOSECONDS)} ns")
+
+    // owners
+    let me = probe_my_user()
+    let mine = probe_my_group()
+    print("keep both: {owner_set(f, KEEP_OWNER, KEEP_OWNER, FOLLOW)}")
+    print("owner to itself, group kept: {owner_set(f, me, KEEP_OWNER, FOLLOW)}, then group to its own, owner kept: {owner_set(f, KEEP_OWNER, mine, FOLLOW)}, then both: {owner_set(f, me, mine, FOLLOW)}")
+    print("the file belongs to the same user and group: {owner_of(f, FOLLOW, 0) == me && owner_of(f, FOLLOW, 1) == mine}")
+    print("a link itself, and a dangling link followed, then itself: {owner_set(l, me, mine, NO_FOLLOW)} {owner_set(d, me, mine, FOLLOW)} {owner_set(d, me, mine, NO_FOLLOW)}")
+    print("not an owner: {owner_set(f, 0 - 2, KEEP_OWNER, FOLLOW)} {owner_set(f, KEEP_OWNER, 0 - 2, FOLLOW)} {owner_set(f, 4294967295, KEEP_OWNER, FOLLOW)} {owner_set(f, KEEP_OWNER, 1 << 40, FOLLOW)} {owner_set(f, KEEP_OWNER, 4294967295, FOLLOW)}")
+    print("a missing name: {owner_set(at(dir, "nothing"), me, mine, FOLLOW)}")
+}
+
+func main() unsafe {
+    let dir = "/tmp/saw_file_attributes_{getpid()}"
+    let dir_text = c_text(dir)
+    if probe_make_scratch(dir_text) != 0 {
+        panic("the scratch was not made")
+    }
+    print("-- by path")
+    run(dir)
+    let _ = probe_remove_scratch(dir_text)
+    if probe_make_scratch(dir_text) != 0 {
+        panic("the scratch was not made again")
+    }
+    let held = __saw_rt_fs_directory_open(0 - 1, dir_text, FOLLOW)
+    if held < 0 {
+        panic("no held directory: {}", held)
+    }
+    HELD = held
+    print("-- by name in a held directory")
+    run(dir)
+    HELD = 0 - 1
+    let _ = __saw_rt_descriptor_close(held)
+    let _ = probe_remove_scratch(dir_text)
+    free(dir_text)
+}

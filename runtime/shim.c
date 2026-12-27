@@ -231,7 +231,9 @@ void __saw_rt_panic(const char *msg, size_t len) {
 
 /* ---- DF-113a: no C macro -----------------------------------------------
  * `open(2)` flag bits differ per host, so `__saw_rt_fs_open` takes a portable
- * mode and this translates it. Keep the mode numbers in step with `OpenMode`
+ * mode and this translates it. Modes 3 (create, failing when the file exists)
+ * and 4 (read and write, creating, emptying nothing) have no std spelling yet;
+ * keep the others in step with `OpenMode`
  * in std/file.saw. Every mode is close-on-exec (SL-910). */
 #include <fcntl.h>
 
@@ -240,6 +242,8 @@ long __saw_open_flags(long mode) {
     case 0: return O_RDONLY | O_CLOEXEC;
     case 1: return O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC;
     case 2: return O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC;
+    case 3: return O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC;
+    case 4: return O_RDWR | O_CREAT | O_CLOEXEC;
     default: return -1;
     }
 }
@@ -1161,25 +1165,450 @@ long __saw_rt_thread_detach(void *ctrl) {
     return prev < 0 ? 1 : 0;
 }
 
-/* ---- File metadata ------------------------------------------------------
+/* ---- File status and the file seams -------------------------------------
  * `struct stat` differs between macOS and Linux and between Linux's
- * architectures, and the file-type bits are macros. What std reads of it goes
- * out in a layout of the ABI's own (rt/ABI.md): the kind (0 a file, 1 a
- * directory, 2 a symbolic link, 3 anything else), the size in bytes, and the
- * modification time in seconds since the Unix epoch. A nonzero `follow`
- * describes what a link leads to, stat(2), and zero the link itself, lstat(2).
- * Returns 0, or the negated tag, `out` then untouched.
- * In C because Saw sees neither the layout nor the macros (DF-113a). */
+ * architectures, the file-type bits and the `AT_*`, `UTIME_*` and `*_OK`
+ * values are macros, and `struct timespec` is passed by address. What std
+ * reads of a file goes out in a record of the ABI's own, one `Int64` a word
+ * (rt/ABI.md, "The file status record"). In C because Saw sees neither the
+ * layouts nor the macros (DF-113a).
+ *
+ * Every call that may answer EINTR is retried here, and none of these seams
+ * waits or keeps a lock across a call but `__saw_rt_fs_creation_mask`. */
 #include <stdint.h>
+#include <dirent.h>
 #include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/time.h>
+#ifdef __linux__
+#include <sys/sysmacros.h>
+#endif
 
-long __saw_rt_fs_metadata(const char *path, long follow, int64_t *out) {
-    struct stat st;
-    if ((follow ? stat(path, &st) : lstat(path, &st)) != 0) return -__saw_rt_last_syserror();
-    out[0] = S_ISREG(st.st_mode) ? 0 : S_ISDIR(st.st_mode) ? 1 : S_ISLNK(st.st_mode) ? 2 : 3;
-    out[1] = (int64_t)st.st_size;
-    out[2] = (int64_t)st.st_mtime;
+#define SAW_TAG_INVALID 14L
+
+#define SAW_STATUS_WORDS 19L
+
+/* Reads a seam's `directory` and the name it goes with, before the host is
+ * asked: -1 is a path as any program gives it, looked up from the working
+ * directory; any other number is the descriptor of an open directory, and the
+ * path is then one component of it. An empty name, `.`, `..` (which only
+ * `__saw_rt_fs_directory_open` takes, alone) or a name with a `/` is `-Invalid`,
+ * since a link inside a longer name leads out of the directory. Every seam that
+ * takes a `directory` asks this first. */
+static long saw_at(long directory, const char *path, int allow_parent, int *descriptor) {
+    if (directory == -1) {
+        *descriptor = AT_FDCWD;
+        return 0;
+    }
+    if (directory < 0 || directory > INT_MAX) return -SAW_TAG_INVALID;
+    if (path[0] == 0 || strchr(path, '/') != NULL || strcmp(path, ".") == 0
+        || (!allow_parent && strcmp(path, "..") == 0))
+        return -SAW_TAG_INVALID;
+    *descriptor = (int)directory;
     return 0;
+}
+
+#define SAW_RETRY(rc, call) do { (rc) = (call); } while ((rc) < 0 && errno == EINTR)
+
+typedef struct {
+    mode_t mode;                 /* with its type bits */
+    int64_t size, links, owner, group, allocated;
+    uint64_t device, inode;
+    int64_t major, minor;
+    int64_t seconds[4], nanoseconds[4];   /* accessed, modified, changed, created */
+    int has_created;
+} saw_plain;
+
+static int64_t saw_status_kind(mode_t mode) {
+    if (S_ISREG(mode)) return 0;
+    if (S_ISDIR(mode)) return 1;
+    if (S_ISLNK(mode)) return 2;
+    if (S_ISFIFO(mode)) return 4;
+    if (S_ISSOCK(mode)) return 5;
+    if (S_ISCHR(mode)) return 6;
+    if (S_ISBLK(mode)) return 7;
+    return 3;
+}
+
+static void saw_plain_from_stat(const struct stat *st, saw_plain *p) {
+    p->mode = st->st_mode;
+    p->size = (int64_t)st->st_size;
+    p->links = (int64_t)st->st_nlink;
+    p->owner = (int64_t)st->st_uid;
+    p->group = (int64_t)st->st_gid;
+    p->allocated = (int64_t)st->st_blocks * 512;
+#ifdef __APPLE__
+    p->device = (uint64_t)(uint32_t)st->st_dev;
+#else
+    p->device = (uint64_t)st->st_dev;
+#endif
+    p->inode = (uint64_t)st->st_ino;
+    int device_node = S_ISCHR(st->st_mode) || S_ISBLK(st->st_mode);
+    p->major = device_node ? (int64_t)major(st->st_rdev) : 0;
+    p->minor = device_node ? (int64_t)minor(st->st_rdev) : 0;
+#ifdef __APPLE__
+    const struct timespec *t[4] = { &st->st_atimespec, &st->st_mtimespec, &st->st_ctimespec,
+                                    &st->st_birthtimespec };
+    p->has_created = 1;
+#else
+    const struct timespec *t[4] = { &st->st_atim, &st->st_mtim, &st->st_ctim, NULL };
+    p->has_created = 0;
+#endif
+    for (int k = 0; k < 4; k++) {
+        p->seconds[k] = t[k] ? (int64_t)t[k]->tv_sec : 0;
+        p->nanoseconds[k] = t[k] ? (int64_t)t[k]->tv_nsec : -1;
+    }
+}
+
+#ifdef __linux__
+/* statx names a file's creation time where the kernel and the file system keep
+ * one; the answer's mask says whether it did. A kernel without the call (or a
+ * sandbox that filters it, which answers EPERM) leaves the caller to stat(2). */
+static int saw_plain_from_statx(int dirfd, const char *path, int flags, saw_plain *p) {
+    struct statx sx;
+    int rc;
+    SAW_RETRY(rc, (int)statx(dirfd, path, flags | AT_STATX_SYNC_AS_STAT,
+                             STATX_BASIC_STATS | STATX_BTIME, &sx));
+    if (rc != 0) return rc;
+    p->mode = (mode_t)sx.stx_mode;
+    p->size = (int64_t)sx.stx_size;
+    p->links = (int64_t)sx.stx_nlink;
+    p->owner = (int64_t)sx.stx_uid;
+    p->group = (int64_t)sx.stx_gid;
+    p->allocated = (int64_t)sx.stx_blocks * 512;
+    p->device = (uint64_t)makedev(sx.stx_dev_major, sx.stx_dev_minor);
+    p->inode = (uint64_t)sx.stx_ino;
+    int device_node = S_ISCHR(p->mode) || S_ISBLK(p->mode);
+    p->major = device_node ? (int64_t)sx.stx_rdev_major : 0;
+    p->minor = device_node ? (int64_t)sx.stx_rdev_minor : 0;
+    const struct statx_timestamp *t[4] = { &sx.stx_atime, &sx.stx_mtime, &sx.stx_ctime, &sx.stx_btime };
+    p->has_created = (sx.stx_mask & STATX_BTIME) != 0;
+    for (int k = 0; k < 4; k++) {
+        int kept = k < 3 || p->has_created;
+        p->seconds[k] = kept ? (int64_t)t[k]->tv_sec : 0;
+        p->nanoseconds[k] = kept ? (int64_t)t[k]->tv_nsec : -1;
+    }
+    return 0;
+}
+#endif
+
+/* Copies the first `count` words of `p`'s record to `out` and answers how many
+ * there are of them; `out` is written only here, so an error leaves it alone. */
+static long saw_status_deliver(const saw_plain *p, int64_t *out, long count) {
+    int64_t words[SAW_STATUS_WORDS] = {
+        saw_status_kind(p->mode), p->size, (int64_t)(p->mode & 07777), p->links, p->owner, p->group,
+        (int64_t)p->device, (int64_t)p->inode, p->allocated, p->major, p->minor,
+        p->seconds[0], p->nanoseconds[0], p->seconds[1], p->nanoseconds[1],
+        p->seconds[2], p->nanoseconds[2], p->seconds[3], p->nanoseconds[3],
+    };
+    long given = count < SAW_STATUS_WORDS ? count : SAW_STATUS_WORDS;
+    for (long k = 0; k < given; k++) out[k] = words[k];
+    return given;
+}
+
+long __saw_rt_fs_status(long directory, const char *path, long follow, int64_t *out, long count) {
+    int at;
+    long refused = saw_at(directory, path, 0, &at);
+    if (refused != 0 || count < 0) return refused != 0 ? refused : -SAW_TAG_INVALID;
+    saw_plain p;
+    int rc;
+#ifdef __linux__
+    errno = 0;
+    rc = saw_plain_from_statx(at, path, follow ? 0 : AT_SYMLINK_NOFOLLOW, &p);
+    if (rc != 0 && errno != ENOSYS && errno != EPERM) return -__saw_rt_last_syserror();
+    if (rc != 0) {
+#endif
+        struct stat st;
+        SAW_RETRY(rc, fstatat(at, path, &st, follow ? 0 : AT_SYMLINK_NOFOLLOW));
+        if (rc != 0) return -__saw_rt_last_syserror();
+        saw_plain_from_stat(&st, &p);
+#ifdef __linux__
+    }
+#endif
+    return saw_status_deliver(&p, out, count);
+}
+
+long __saw_rt_descriptor_status(long fd, int64_t *out, long count) {
+    if (count < 0 || fd < 0 || fd > INT_MAX) return -SAW_TAG_INVALID;
+    saw_plain p;
+    int rc;
+#ifdef __linux__
+    errno = 0;
+    rc = saw_plain_from_statx((int)fd, "", AT_EMPTY_PATH, &p);
+    if (rc != 0 && errno != ENOSYS && errno != EPERM) return -__saw_rt_last_syserror();
+    if (rc != 0) {
+#endif
+        struct stat st;
+        SAW_RETRY(rc, fstat((int)fd, &st));
+        if (rc != 0) return -__saw_rt_last_syserror();
+        saw_plain_from_stat(&st, &p);
+#ifdef __linux__
+    }
+#endif
+    return saw_status_deliver(&p, out, count);
+}
+
+/* The record std read before the full one, as three words: the kind with every
+ * special file as 3, the size and the modification time in seconds. */
+long __saw_rt_fs_metadata(const char *path, long follow, int64_t *out) {
+    int64_t record[SAW_STATUS_WORDS];
+    long given = __saw_rt_fs_status(-1, path, follow, record, SAW_STATUS_WORDS);
+    if (given < 0) return given;
+    out[0] = record[0] <= 2 ? record[0] : 3;
+    out[1] = record[1];
+    out[2] = record[13];
+    return 0;
+}
+
+/* May this process, by its effective user, use `path` as `wanted` says: the
+ * portable bits 1 execute, 2 write, 4 read, added up, and 0 for whether it is
+ * there. */
+long __saw_rt_fs_access(long directory, const char *path, long wanted, long follow) {
+    int at;
+    long refused = saw_at(directory, path, 0, &at);
+    if (refused != 0) return refused;
+    if (wanted < 0 || wanted > 7) return -SAW_TAG_INVALID;
+    int mode = wanted == 0 ? F_OK : ((wanted & 1) ? X_OK : 0) | ((wanted & 2) ? W_OK : 0) | ((wanted & 4) ? R_OK : 0);
+    int rc;
+    SAW_RETRY(rc, faccessat(at, path, mode, AT_EACCESS | (follow ? 0 : AT_SYMLINK_NOFOLLOW)));
+    return rc == 0 ? 0 : -__saw_rt_last_syserror();
+}
+
+long __saw_rt_fs_set_mode(long directory, const char *path, long mode, long follow) {
+    int at;
+    long refused = saw_at(directory, path, 0, &at);
+    if (refused != 0) return refused;
+    if (mode < 0 || mode > 07777) return -SAW_TAG_INVALID;
+    int rc;
+    SAW_RETRY(rc, fchmodat(at, path, (mode_t)mode, follow ? 0 : AT_SYMLINK_NOFOLLOW));
+    return rc == 0 ? 0 : -__saw_rt_last_syserror();
+}
+
+/* `times` holds, for the access time and then the modification time, what to
+ * do (0 keep, 1 now, 2 as given), seconds and nanoseconds. */
+long __saw_rt_fs_set_times(long directory, const char *path, long follow, const int64_t *times) {
+    int at;
+    long refused = saw_at(directory, path, 0, &at);
+    if (refused != 0) return refused;
+    struct timespec spec[2];
+    for (int k = 0; k < 2; k++) {
+        int64_t what = times[3 * k], seconds = times[3 * k + 1], nanoseconds = times[3 * k + 2];
+        if (what == 0) {
+            spec[k].tv_sec = 0;
+            spec[k].tv_nsec = UTIME_OMIT;
+        } else if (what == 1) {
+            spec[k].tv_sec = 0;
+            spec[k].tv_nsec = UTIME_NOW;
+        } else if (what == 2) {
+            if (nanoseconds < 0 || nanoseconds > 999999999) return -SAW_TAG_INVALID;
+            spec[k].tv_sec = (time_t)seconds;
+            if ((int64_t)spec[k].tv_sec != seconds) return -SAW_TAG_INVALID;
+            spec[k].tv_nsec = (long)nanoseconds;
+        } else {
+            return -SAW_TAG_INVALID;
+        }
+    }
+    int rc;
+    SAW_RETRY(rc, utimensat(at, path, spec, follow ? 0 : AT_SYMLINK_NOFOLLOW));
+    return rc == 0 ? 0 : -__saw_rt_last_syserror();
+}
+
+/* -1 keeps an owner or a group. The id with every bit set is the call's own
+ * "keep", so a number that narrows to it is refused, never passed on. */
+long __saw_rt_fs_set_owner(long directory, const char *path, long owner, long group, long follow) {
+    int at;
+    long refused = saw_at(directory, path, 0, &at);
+    if (refused != 0) return refused;
+    if (owner < -1 || owner > 4294967294L || group < -1 || group > 4294967294L)
+        return -SAW_TAG_INVALID;
+    int rc;
+    SAW_RETRY(rc, fchownat(at, path, (uid_t)owner, (gid_t)group, follow ? 0 : AT_SYMLINK_NOFOLLOW));
+    return rc == 0 ? 0 : -__saw_rt_last_syserror();
+}
+
+long __saw_rt_fs_link(long existing_directory, const char *existing, long new_directory, const char *name,
+                      long follow) {
+    int from, to;
+    long refused = saw_at(existing_directory, existing, 0, &from);
+    if (refused == 0) refused = saw_at(new_directory, name, 0, &to);
+    if (refused != 0) return refused;
+    int rc;
+    SAW_RETRY(rc, linkat(from, existing, to, name, follow ? AT_SYMLINK_FOLLOW : 0));
+    return rc == 0 ? 0 : -__saw_rt_last_syserror();
+}
+
+long __saw_rt_fs_symlink(const char *text, long directory, const char *path) {
+    int at;
+    long refused = saw_at(directory, path, 0, &at);
+    if (refused != 0) return refused;
+    int rc;
+    SAW_RETRY(rc, symlinkat(text, at, path));
+    return rc == 0 ? 0 : -__saw_rt_last_syserror();
+}
+
+/* The text of the link, however long: readlinkat cuts what does not fit and
+ * says nothing, so a result that fills the buffer is read again into one twice
+ * the size. The status is the positive tag, as `__saw_rt_fs_opendir`'s is. */
+char *__saw_rt_fs_readlink(long directory, const char *path, long *status_out) {
+    int at;
+    long refused = saw_at(directory, path, 0, &at);
+    if (refused != 0) {
+        status_out[0] = -refused;
+        return NULL;
+    }
+    size_t size = 256;
+    for (;;) {
+        char *buffer = malloc(size);
+        if (buffer == NULL) {
+            status_out[0] = SAW_TAG_EXHAUSTED;
+            return NULL;
+        }
+        ssize_t length = readlinkat(at, path, buffer, size - 1);
+        if (length < 0) {
+            int interrupted = errno == EINTR;
+            long tag = interrupted ? 0 : __saw_rt_last_syserror();
+            free(buffer);
+            if (interrupted) continue;
+            status_out[0] = tag;
+            return NULL;
+        }
+        if ((size_t)length < size - 1) {
+            buffer[length] = 0;
+            status_out[0] = 0;
+            return buffer;
+        }
+        free(buffer);
+        size *= 2;
+    }
+}
+
+/* umask(2) can only be read by setting it. The mask is 0777 while it is asked
+ * for, so a file another thread makes meanwhile gets too few permissions and
+ * never too many, and the lock keeps two askers (or an asker and a setter) from
+ * seeing each other's 0777. The one call that holds a lock across a system
+ * call. A child started while the mask is 0777 inherits it. */
+static pthread_mutex_t saw_creation_mask_lock = PTHREAD_MUTEX_INITIALIZER;
+
+long __saw_rt_fs_creation_mask(long mask) {
+    if (mask < -1 || mask > 0777) return -SAW_TAG_INVALID;
+    pthread_mutex_lock(&saw_creation_mask_lock);
+    mode_t before = umask(mask < 0 ? 0777 : (mode_t)mask);
+    if (mask < 0) umask(before);
+    pthread_mutex_unlock(&saw_creation_mask_lock);
+    return (long)before;
+}
+
+/* ---- The directory seams ------------------------------------------------
+ * A directory held open names what is inside it by one component, so a link
+ * somebody swaps in cannot lead a walk out of it. `-1` for a directory is a
+ * path as any program gives it. */
+
+/* The descriptor of the directory `path` names, `..` too (alone). A link in the
+ * last place is followed or, with `follow` 0, refused: `O_DIRECTORY` makes it
+ * `NotDirectory` on both hosts. */
+long __saw_rt_fs_directory_open(long directory, const char *path, long follow) {
+    int at;
+    long refused = saw_at(directory, path, 1, &at);
+    if (refused != 0) return refused;
+    int fd;
+    SAW_RETRY(fd, openat(at, path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | (follow ? 0 : O_NOFOLLOW)));
+    return fd >= 0 ? fd : -__saw_rt_last_syserror();
+}
+
+/* A stream over the directory `fd` holds, from its beginning. It reads through
+ * an open file of its own, so two streams keep two positions and `fd` stays
+ * the caller's. Opening "." needs the search permission a directory that may
+ * be read and not searched lacks, and that is `PermissionDenied`. */
+void *__saw_rt_fs_directory_entries(long fd, long *status_out) {
+    if (fd < 0 || fd > INT_MAX) {
+        status_out[0] = SAW_TAG_INVALID;
+        return NULL;
+    }
+    int own;
+    SAW_RETRY(own, openat((int)fd, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    if (own < 0) {
+        status_out[0] = __saw_rt_last_syserror();
+        return NULL;
+    }
+    DIR *stream = fdopendir(own);
+    if (stream == NULL) {
+        status_out[0] = __saw_rt_last_syserror();
+        close(own);
+        return NULL;
+    }
+    status_out[0] = 0;
+    return stream;
+}
+
+/* The kind of an entry `__saw_rt_fs_readdir` gave, as word 0 of the status
+ * record has it, or -1 where the file system does not say. Asks no disk. */
+long __saw_rt_fs_dirent_kind(const void *entry) {
+    switch (((const struct dirent *)entry)->d_type) {
+    case DT_REG: return 0;
+    case DT_DIR: return 1;
+    case DT_LNK: return 2;
+    case DT_FIFO: return 4;
+    case DT_SOCK: return 5;
+    case DT_CHR: return 6;
+    case DT_BLK: return 7;
+    case DT_UNKNOWN: return -1;
+    default: return 3;
+    }
+}
+
+/* `__saw_rt_fs_open` with its modes. With `follow` 0 a link in the last place
+ * is `-Invalid` (what O_NOFOLLOW calls ELOOP, and for an exclusive creation
+ * what EEXIST calls it), and nothing is made or emptied. */
+long __saw_rt_fs_open_at(long directory, const char *path, long mode, long permission, long follow) {
+    int at;
+    long refused = saw_at(directory, path, 0, &at);
+    if (refused != 0) return refused;
+    long flags = __saw_open_flags(mode);
+    if (flags < 0 || permission < 0 || permission > 0777) return -SAW_TAG_INVALID;
+    if (!follow) flags |= O_NOFOLLOW;
+    int fd;
+    SAW_RETRY(fd, openat(at, path, (int)flags, (mode_t)permission));
+    if (fd >= 0) return fd;
+    int code = errno;
+    long tag = __saw_rt_last_syserror();
+    if (!follow && (code == ELOOP || code == EEXIST)) {
+        struct stat st;
+        if (fstatat(at, path, &st, AT_SYMLINK_NOFOLLOW) == 0 && S_ISLNK(st.st_mode)) return -SAW_TAG_INVALID;
+    }
+    return -tag;
+}
+
+/* `what` 0 removes a name that is no directory, a link itself included, and 1
+ * an empty directory. */
+long __saw_rt_fs_remove_at(long directory, const char *path, long what) {
+    int at;
+    long refused = saw_at(directory, path, 0, &at);
+    if (refused != 0) return refused;
+    if (what != 0 && what != 1) return -SAW_TAG_INVALID;
+    int rc;
+    SAW_RETRY(rc, unlinkat(at, path, what ? AT_REMOVEDIR : 0));
+    return rc == 0 ? 0 : -__saw_rt_last_syserror();
+}
+
+long __saw_rt_fs_mkdir_at(long directory, const char *path, long mode) {
+    int at;
+    long refused = saw_at(directory, path, 0, &at);
+    if (refused != 0) return refused;
+    if (mode < 0 || mode > 0777) return -SAW_TAG_INVALID;
+    int rc;
+    SAW_RETRY(rc, mkdirat(at, path, (mode_t)mode));
+    return rc == 0 ? 0 : -__saw_rt_last_syserror();
+}
+
+/* A link is renamed itself. */
+long __saw_rt_fs_rename_at(long from_directory, const char *from, long to_directory, const char *to) {
+    int source, target;
+    long refused = saw_at(from_directory, from, 0, &source);
+    if (refused == 0) refused = saw_at(to_directory, to, 0, &target);
+    if (refused != 0) return refused;
+    int rc;
+    SAW_RETRY(rc, renameat(source, from, target, to));
+    return rc == 0 ? 0 : -__saw_rt_last_syserror();
 }
 
 /* ---- The next entry of a directory --------------------------------------
@@ -1517,7 +1946,6 @@ static void __saw_sig_discard(int s) {
 /* The portable tags the signal seams answer (rt/ABI.md, "Errors"). */
 #define SAW_TAG_WOULD_BLOCK 1L
 #define SAW_TAG_EXISTS 12L
-#define SAW_TAG_INVALID 14L
 
 /* A portable signal tag to this host's number (SIGUSR1 is 30 on macOS, 10 on
  * Linux). Tags match rt/ABI.md and the `Signal` enum in std/signal.saw,

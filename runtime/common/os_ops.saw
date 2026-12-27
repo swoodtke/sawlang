@@ -127,6 +127,10 @@ enum SysError: UInt8 {
     case FileTooLarge = 32
 }
 
+// A creation permission above rwxrwxrwx is refused, since a host may cut the
+// higher bits short without a word.
+static MAX_PERMISSION: Int = 511
+
 static AF_INET: Int32 = 2
 static AF_UNIX: Int32 = 1
 static SOCK_STREAM: Int32 = 1
@@ -551,14 +555,19 @@ func rt_resolve_ipv4(host: UnsafePointer<Int8>, out: UnsafePointer<UInt32>, max:
 @export("__saw_rt_fs_open")
 func rt_fs_open(path: UnsafePointer<Int8>, mode: Int, perm: Int) unsafe -> Int {
     let flags = __saw_open_flags(mode)
-    if flags < 0 {
+    if flags < 0 || perm < 0 || perm > MAX_PERMISSION {
         return 0 - ((SysError.Invalid as UInt8) as Int)
     }
-    let fd = open(path, flags as Int32, perm)
-    if fd >= (0 as Int32) {
-        return fd as Int
+    while {
+        let fd = open(path, flags as Int32, perm)
+        if fd >= (0 as Int32) {
+            return fd as Int
+        }
+        let tag = __saw_rt_last_syserror()
+        if tag != ((SysError.Interrupted as UInt8) as Int) {
+            return 0 - tag
+        }
     }
-    return 0 - __saw_rt_last_syserror()
 }
 
 @export("__saw_rt_fs_read")
@@ -657,6 +666,9 @@ func rt_fs_rename(oldpath: UnsafePointer<Int8>, newpath: UnsafePointer<Int8>) un
 
 @export("__saw_rt_fs_mkdir")
 func rt_fs_mkdir(path: UnsafePointer<Int8>, mode: Int) unsafe -> Int {
+    if mode < 0 || mode > MAX_PERMISSION {
+        return 0 - ((SysError.Invalid as UInt8) as Int)
+    }
     if mkdir(path, mode) == (0 as Int32) {
         0
     } else {

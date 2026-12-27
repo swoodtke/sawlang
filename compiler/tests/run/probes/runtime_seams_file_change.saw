@@ -1,0 +1,135 @@
+// probe: stated
+// about: `__saw_rt_fs_change_fd` hands out a descriptor that is not readable until the open file is written, cut, rewritten through another open file, renamed or removed, and then is, reports no change made before the call, and names a descriptor it cannot watch by its tag (SL-1430)
+// speeds: -O0 -O2
+// c helper: runtime_seams_file_change.c
+// leaks: none
+// prints: written: 0 then 1, and still 1
+// prints: cut: 0 then 1, and still 1
+// prints: written through another open file: 0 then 1, and still 1
+// prints: renamed: 0 then 1, and still 1
+// prints: removed: 0 then 1, and still 1
+// prints: a change made before the watch: 0, the descriptor closes on exec 1
+// prints: a pipe is watched or not supported: true
+// prints: 300 files that cannot be watched: refused true, the same each time true, no descriptor left true
+// prints: not open, negative, beyond a descriptor: -22 -14 -14
+extern "C" {
+    func __saw_rt_fs_change_fd(fd: Int) -> Int
+    func __saw_rt_fs_open(path: UnsafePointer<Int8>, mode: Int, perm: Int) -> Int
+    func __saw_rt_fs_write(fd: Int, buf: UnsafePointer<Int8>, count: Int) -> Int
+    func __saw_rt_fs_rename(old: UnsafePointer<Int8>, new: UnsafePointer<Int8>) -> Int
+    func __saw_rt_fs_unlink(path: UnsafePointer<Int8>) -> Int
+    func __saw_rt_descriptor_wait(fd: Int, write: Int, nanoseconds: Int) safe -> Int
+    func __saw_rt_descriptor_close(fd: Int) -> Int
+    func strdup(text: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    func free(block: UnsafePointer<Int8>)
+    func getpid() safe -> Int32
+    func probe_make_directory(dir: UnsafePointer<Int8>) -> Int
+    func probe_write_hello(path: UnsafePointer<Int8>) -> Int
+    func probe_truncate(fd: Int) -> Int
+    func probe_append_through_another(path: UnsafePointer<Int8>) -> Int
+    func probe_bytes() -> UnsafePointer<Int8>
+    func probe_pipe_read_end() -> Int
+    func probe_close(fd: Int) -> Int
+    func probe_unwatchable() -> Int
+    func probe_lowest_free() -> Int
+    func probe_limit_descriptors(allowed: Int) -> Int
+    func probe_closes_on_exec(fd: Int) -> Int
+    func probe_remove_files(dir: UnsafePointer<Int8>) -> Int
+}
+
+static READ_WRITE_CREATING: Int = 4
+static ONE_SECOND: Int = 1000000000
+static NOT_SUPPORTED: Int = 0 - 25
+
+func c_text(text: String) unsafe -> UnsafePointer<Int8> {
+    strdup(text.c_string()!)
+}
+
+// What is done to the file between the watch and the look.
+enum Change: UInt8 {
+    case Write = 0,
+    case Cut = 1,
+    case Another = 2,
+    case Rename = 3,
+    case Remove = 4
+}
+
+// A file of 5 bytes is opened and watched. Answers whether the descriptor was
+// quiet at once, whether it was quiet while only a look was made, and whether it
+// was readable after `change`.
+func watch(dir: String, name: String, change: Change) unsafe -> String {
+    let path = c_text("{dir}/{name}")
+    let moved = c_text("{dir}/{name}2")
+    let _ = probe_write_hello(path)
+    let fd = __saw_rt_fs_open(path, READ_WRITE_CREATING, 420)
+    let watcher = __saw_rt_fs_change_fd(fd)
+    if watcher < 0 {
+        panic("no watch: {}", watcher)
+    }
+    let quiet = __saw_rt_descriptor_wait(watcher, 0, 0)
+    match change {
+        case Write -> { let _ = __saw_rt_fs_write(fd, probe_bytes(), 1) },
+        case Cut -> { let _ = probe_truncate(fd) },
+        case Another -> { let _ = probe_append_through_another(path) },
+        case Rename -> { let _ = __saw_rt_fs_rename(path, moved) },
+        case Remove -> { let _ = __saw_rt_fs_unlink(path) }
+    }
+    let changed = __saw_rt_descriptor_wait(watcher, 0, ONE_SECOND)
+    let stays = __saw_rt_descriptor_wait(watcher, 0, 0)
+    let _ = __saw_rt_descriptor_close(watcher)
+    let _ = __saw_rt_descriptor_close(fd)
+    let _ = __saw_rt_fs_unlink(path)
+    let _ = __saw_rt_fs_unlink(moved)
+    free(path)
+    free(moved)
+    "{quiet} then {changed}, and still {stays}"
+}
+
+func main() unsafe {
+    let dir = "/tmp/saw_file_change_{getpid()}"
+    let dir_text = c_text(dir)
+    if probe_make_directory(dir_text) != 0 {
+        panic("the directory was not made")
+    }
+    print("written: {watch(dir, "a", Change.Write)}")
+    print("cut: {watch(dir, "b", Change.Cut)}")
+    print("written through another open file: {watch(dir, "c", Change.Another)}")
+    print("renamed: {watch(dir, "d", Change.Rename)}")
+    print("removed: {watch(dir, "e", Change.Remove)}")
+
+    // a change made before the call is not reported
+    let path = c_text("{dir}/f")
+    let _ = probe_write_hello(path)
+    let fd = __saw_rt_fs_open(path, READ_WRITE_CREATING, 420)
+    let _ = __saw_rt_fs_write(fd, probe_bytes(), 1)
+    let late = __saw_rt_fs_change_fd(fd)
+    print("a change made before the watch: {__saw_rt_descriptor_wait(late, 0, 0)}, the descriptor closes on exec {probe_closes_on_exec(late)}")
+    let _ = __saw_rt_descriptor_close(late)
+    let _ = __saw_rt_descriptor_close(fd)
+    free(path)
+
+    // what cannot be watched, and what is not a descriptor
+    let pipe = probe_pipe_read_end()
+    let of_pipe = __saw_rt_fs_change_fd(pipe)
+    print("a pipe is watched or not supported: {of_pipe >= 0 || of_pipe == NOT_SUPPORTED}")
+    if of_pipe >= 0 {
+        let _ = __saw_rt_descriptor_close(of_pipe)
+    }
+    let _ = probe_close(pipe)
+    // a file that cannot be watched leaves no descriptor of the runtime's behind
+    let unwatchable = probe_unwatchable()
+    let first_answer = __saw_rt_fs_change_fd(unwatchable)
+    let lowest = probe_lowest_free()
+    let limit = probe_limit_descriptors(64)
+    var different = 0
+    for _ in 0..300 {
+        if __saw_rt_fs_change_fd(unwatchable) != first_answer { different += 1 }
+    }
+    let _ = probe_limit_descriptors(limit)
+    print("300 files that cannot be watched: refused {first_answer < 0}, the same each time {different == 0}, no descriptor left {probe_lowest_free() == lowest}")
+    let _ = probe_close(unwatchable)
+    print("not open, negative, beyond a descriptor: {__saw_rt_fs_change_fd(pipe)} {__saw_rt_fs_change_fd(0 - 1)} {__saw_rt_fs_change_fd(1 << 40)}")
+
+    let _ = probe_remove_files(dir_text)
+    free(dir_text)
+}

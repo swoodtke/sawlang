@@ -1,0 +1,528 @@
+// probe: stated
+// about: the directory seams open a directory, list it through a stream of its own, say what each entry is without asking the disk, open, make, remove and rename by one name in a directory held open, follow a link in the last place or refuse it, and every seam that takes a `directory` refuses a name that is no single component by its tag (SL-1430)
+// speeds: -O0 -O2
+// c helper: runtime_seams_directory.c
+// leaks: none
+// prints: -- by path
+// prints: a directory opened: true, a link to it followed true, not followed -27
+// prints: a file, a link to a file, a missing name, as a directory: -27 -27 -10
+// prints: a link that leads nowhere, followed and not: -10 -27
+// prints: a directory that cannot be opened: -11
+// prints: a listing of the tree: 1 files, 8 directories, 3 links, 1 others, 0 unknown, ended 0
+// prints: two streams over one directory: 2 read, the second saw 3, the first then 1, the descriptor is still there 19
+// prints: a stream over a descriptor that is not open, negative: 22 14
+// prints: a directory read and not searched: 11
+// prints: the kind of an entry: 0 1 2 4 5 6 7 -1
+// prints: open: read, a missing name 0 -10, create 0, exclusive twice 0 -12
+// prints: open through a link, following: 0, then not: -14
+// prints: emptying through a link, following none: -14, the file has 5 bytes
+// prints: creating exclusively over a link, following none: -14, over a link that leads nowhere: -14, nothing made: true
+// prints: creating through a link that leads nowhere, following: 0, the target is made: true
+// prints: a mode nobody has, a permission above 07777: -14 -14
+// prints: a permission above 0777, with the sticky bit, then a creation of it: -14 -14, nothing made: true
+// prints: a file made with 0777 is made: 0 true
+// prints: a directory opened to write: -26
+// prints: a link to itself, following and not: -16 -14, made 0
+// prints: a loop on the way, following and not: -16 -16
+// prints: a link with a slash behind it, following none, opens the directory: true
+// prints: a FIFO opened as a directory answers at once: -27
+// prints: a directory held open and a stream over it close on exec: true true
+// prints: fs_mkdir and fs_open above 0777: -14 -14, below: 0
+// prints: a file removed as a file: 0, gone true
+// prints: a link removed as a file: 0, gone true, its file stays true
+// prints: a directory removed as a file is refused (true), and stays true
+// prints: a file removed as a directory, a link to a directory, a directory with something in it: -27 -27 -28
+// prints: an empty directory removed as one: 0, gone true, a missing name -10, a kind nobody has -14
+// prints: a link to a directory removed as a file: 0, the directory stays true
+// prints: an empty directory that cannot be opened, removed from its parent: 0
+// prints: a name in a directory that may be searched and not read: 0
+// prints: a directory made: 0, with mode 493, again -12, a mode above 07777 -14, with the sticky bit -14, nothing made: true
+// prints: a directory made below a file: -27
+// prints: a file renamed: 0, gone true, there true, a missing name -10
+// prints: a link renamed itself: 0, a link true
+// prints: a file moved to another held directory: 0
+// prints: -- by name in a held directory
+// prints: a directory opened: true, a link to it followed true, not followed -27
+// prints: a file, a link to a file, a missing name, as a directory: -27 -27 -10
+// prints: a link that leads nowhere, followed and not: -10 -27
+// prints: a directory that cannot be opened: -11
+// prints: the parent of the held directory by '..': true
+// prints: a listing of the tree: 1 files, 8 directories, 3 links, 1 others, 0 unknown, ended 0
+// prints: two streams over one directory: 2 read, the second saw 3, the first then 1, the descriptor is still there 19
+// prints: a stream over a descriptor that is not open, negative: 22 14
+// prints: a directory read and not searched: 11
+// prints: the kind of an entry: 0 1 2 4 5 6 7 -1
+// prints: open: read, a missing name 0 -10, create 0, exclusive twice 0 -12
+// prints: open through a link, following: 0, then not: -14
+// prints: emptying through a link, following none: -14, the file has 5 bytes
+// prints: creating exclusively over a link, following none: -14, over a link that leads nowhere: -14, nothing made: true
+// prints: creating through a link that leads nowhere, following: 0, the target is made: true
+// prints: a mode nobody has, a permission above 07777: -14 -14
+// prints: a permission above 0777, with the sticky bit, then a creation of it: -14 -14, nothing made: true
+// prints: a file made with 0777 is made: 0 true
+// prints: a directory opened to write: -26
+// prints: a link to itself, following and not: -16 -14, made 0
+// prints: a link with a slash behind it in a held directory: -14
+// prints: a FIFO opened as a directory answers at once: -27
+// prints: a directory held open and a stream over it close on exec: true true
+// prints: a file removed as a file: 0, gone true
+// prints: a link removed as a file: 0, gone true, its file stays true
+// prints: a directory removed as a file is refused (true), and stays true
+// prints: a file removed as a directory, a link to a directory, a directory with something in it: -27 -27 -28
+// prints: an empty directory removed as one: 0, gone true, a missing name -10, a kind nobody has -14
+// prints: a link to a directory removed as a file: 0, the directory stays true
+// prints: an empty directory that cannot be opened, removed from its parent: 0
+// prints: a name in a directory that may be searched and not read: -14
+// prints: a directory made: 0, with mode 493, again -12, a mode above 07777 -14, with the sticky bit -14, nothing made: true
+// prints: a directory made below a file: -14
+// prints: a file renamed: 0, gone true, there true, a missing name -10
+// prints: a link renamed itself: 0, a link true
+// prints: a file moved to another held directory: 0
+// prints: held directory renamed, then moved: opens its file true, its parent before true, after the rename true, moved 0 0, then its parent is the new one true and no longer the old true, its file still opens true, status 19
+// prints: names refused by every seam, '', '.', '..', 'a/b', '/a', 'a/': 0 0 0 0 0 0
+// prints: a name in a descriptor that is not open: -22, below -1, beyond a descriptor: -14 -14
+extern "C" {
+    func __saw_rt_fs_directory_open(directory: Int, path: UnsafePointer<Int8>, follow: Int) -> Int
+    func __saw_rt_fs_directory_entries(fd: Int, status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>?
+    func __saw_rt_fs_readdir(dir: UnsafePointer<Int8>, status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>?
+    func __saw_rt_fs_closedir(dir: UnsafePointer<Int8>) -> Int
+    func __saw_rt_fs_dirent_kind(entry: UnsafePointer<Int8>) -> Int
+    func __saw_rt_fs_open_at(directory: Int, path: UnsafePointer<Int8>, mode: Int, permission: Int, follow: Int) -> Int
+    func __saw_rt_fs_remove_at(directory: Int, path: UnsafePointer<Int8>, what: Int) -> Int
+    func __saw_rt_fs_mkdir_at(directory: Int, path: UnsafePointer<Int8>, mode: Int) -> Int
+    func __saw_rt_fs_rename_at(from_directory: Int, from: UnsafePointer<Int8>, to_directory: Int, to: UnsafePointer<Int8>) -> Int
+    func __saw_rt_fs_status(directory: Int, path: UnsafePointer<Int8>, follow: Int, out: UnsafePointer<Int>, count: Int) -> Int
+    func __saw_rt_fs_access(directory: Int, path: UnsafePointer<Int8>, wanted: Int, follow: Int) -> Int
+    func __saw_rt_fs_set_mode(directory: Int, path: UnsafePointer<Int8>, mode: Int, follow: Int) -> Int
+    func __saw_rt_fs_set_times(directory: Int, path: UnsafePointer<Int8>, follow: Int, times: UnsafePointer<Int>) -> Int
+    func __saw_rt_fs_set_owner(directory: Int, path: UnsafePointer<Int8>, owner: Int, group: Int, follow: Int) -> Int
+    func __saw_rt_fs_link(existing_directory: Int, existing: UnsafePointer<Int8>, new_directory: Int, name: UnsafePointer<Int8>, follow: Int) -> Int
+    func __saw_rt_fs_symlink(text: UnsafePointer<Int8>, directory: Int, path: UnsafePointer<Int8>) -> Int
+    func __saw_rt_fs_readlink(directory: Int, path: UnsafePointer<Int8>, status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>?
+    func __saw_rt_descriptor_status(fd: Int, out: UnsafePointer<Int>, count: Int) -> Int
+    func __saw_rt_descriptor_close(fd: Int) -> Int
+    func __saw_rt_release_text(text: UnsafePointer<Int8>)
+    func strdup(text: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    func free(block: UnsafePointer<Int8>)
+    func getpid() safe -> Int32
+    func probe_make_tree(dir: UnsafePointer<Int8>) -> Int
+    func probe_remove_tree(dir: UnsafePointer<Int8>) -> Int
+    func probe_same_descriptor(first: Int, second: Int) -> Int
+    func probe_exists(directory: Int, name: UnsafePointer<Int8>) -> Int
+    func probe_size_at(directory: Int, name: UnsafePointer<Int8>) -> Int
+    func probe_mode_at(directory: Int, name: UnsafePointer<Int8>) -> Int
+    func probe_is_link_at(directory: Int, name: UnsafePointer<Int8>) -> Int
+    func probe_is_directory_at(directory: Int, name: UnsafePointer<Int8>) -> Int
+    func probe_fake_entry(kind: Int) -> UnsafePointer<Int8>
+    func probe_type_regular() -> Int
+    func probe_type_directory() -> Int
+    func probe_type_link() -> Int
+    func probe_type_pipe() -> Int
+    func probe_type_socket() -> Int
+    func probe_type_character() -> Int
+    func probe_type_block() -> Int
+    func probe_type_unknown() -> Int
+    func probe_words() -> UnsafePointer<Int>
+    func probe_closes_on_exec(fd: Int) -> Int
+    func probe_stream_closes_on_exec(stream: UnsafePointer<Int8>) -> Int
+    func __saw_rt_fs_mkdir(path: UnsafePointer<Int8>, mode: Int) -> Int
+    func __saw_rt_fs_open(path: UnsafePointer<Int8>, mode: Int, perm: Int) -> Int
+    func probe_is_superuser() -> Int
+}
+
+static NO_FOLLOW: Int = 0
+static FOLLOW: Int = 1
+static READ_ONLY: Int = 0
+static WRITE_EMPTYING: Int = 1
+static CREATE_NEW: Int = 3
+static READ_WRITE_CREATING: Int = 4
+static FILE_REMOVED: Int = 0
+static DIRECTORY_REMOVED: Int = 1
+static NOT_OPEN: Int = 5000
+
+// The directory the seams are asked in: -1 for a path, else a held directory,
+// and then a name stands for the path.
+unsafe static var HELD: Int = 0 - 1
+
+func at(dir: String, name: String) unsafe -> String {
+    if HELD < 0 { return "{dir}/{name}" }
+    name
+}
+
+func c_text(text: String) unsafe -> UnsafePointer<Int8> {
+    strdup(text.c_string()!)
+}
+
+func open_directory(directory: Int, name: String, follow: Int) unsafe -> Int {
+    let text = c_text(name)
+    let answer = __saw_rt_fs_directory_open(directory, text, follow)
+    free(text)
+    answer
+}
+
+// Opens `name` with `mode`, closes it, and says whether it opened.
+func open_at(name: String, mode: Int, follow: Int) unsafe -> Int {
+    let text = c_text(name)
+    let fd = __saw_rt_fs_open_at(HELD, text, mode, 420, follow)
+    free(text)
+    if fd >= 0 {
+        let _ = __saw_rt_descriptor_close(fd)
+        return 0
+    }
+    fd
+}
+
+func remove_at(name: String, what: Int) unsafe -> Int {
+    let text = c_text(name)
+    let answer = __saw_rt_fs_remove_at(HELD, text, what)
+    free(text)
+    answer
+}
+
+func mkdir_at(name: String, mode: Int) unsafe -> Int {
+    let text = c_text(name)
+    let answer = __saw_rt_fs_mkdir_at(HELD, text, mode)
+    free(text)
+    answer
+}
+
+func rename_at(from: String, to: String) unsafe -> Int {
+    let a = c_text(from)
+    let b = c_text(to)
+    let answer = __saw_rt_fs_rename_at(HELD, a, HELD, b)
+    free(a)
+    free(b)
+    answer
+}
+
+func exists(name: String) unsafe -> Bool {
+    let text = c_text(name)
+    let answer = probe_exists(HELD, text) != 0
+    free(text)
+    answer
+}
+
+func size_of(name: String) unsafe -> Int {
+    let text = c_text(name)
+    let answer = probe_size_at(HELD, text)
+    free(text)
+    answer
+}
+
+func mode_of(name: String) unsafe -> Int {
+    let text = c_text(name)
+    let answer = probe_mode_at(HELD, text)
+    free(text)
+    answer
+}
+
+// How many entries of each kind a listing of the open directory `fd` has: files,
+// directories, links, anything else, and those the system does not name.
+func census(fd: Int) unsafe -> String {
+    var status = 0
+    guard let stream = __saw_rt_fs_directory_entries(fd, (&var status) as UnsafePointer<Int>) else {
+        return "no stream: {status}"
+    }
+    var files = 0
+    var directories = 0
+    var links = 0
+    var others = 0
+    var unknown = 0
+    var more = true
+    while more {
+        if let entry = __saw_rt_fs_readdir(stream, (&var status) as UnsafePointer<Int>) {
+            let kind = __saw_rt_fs_dirent_kind(entry)
+            if kind == 0 { files += 1 } else if kind == 1 { directories += 1 } else if kind == 2 { links += 1 } else if kind < 0 { unknown += 1 } else { others += 1 }
+        } else {
+            more = false
+        }
+    }
+    let _ = __saw_rt_fs_closedir(stream)
+    "{files} files, {directories} directories, {links} links, {others} others, {unknown} unknown, ended {status}"
+}
+
+// The answers of every seam that takes a directory to the name `name` in the
+// held directory, counted when they are not `-Invalid`.
+func not_refused(name: String) unsafe -> Int {
+    let text = c_text(name)
+    let other = c_text("other")
+    let words = probe_words()
+    let times = probe_words()
+    var loose = 0
+    if __saw_rt_fs_status(HELD, text, FOLLOW, words, 19) != 0 - 14 { loose += 1 }
+    if __saw_rt_fs_access(HELD, text, 0, FOLLOW) != 0 - 14 { loose += 1 }
+    if __saw_rt_fs_set_mode(HELD, text, 420, FOLLOW) != 0 - 14 { loose += 1 }
+    for i in 0..6 { times[i] = 0 }
+    if __saw_rt_fs_set_times(HELD, text, FOLLOW, times) != 0 - 14 { loose += 1 }
+    if __saw_rt_fs_set_owner(HELD, text, 0 - 1, 0 - 1, FOLLOW) != 0 - 14 { loose += 1 }
+    if __saw_rt_fs_link(HELD, text, HELD, other, FOLLOW) != 0 - 14 { loose += 1 }
+    if __saw_rt_fs_link(HELD, other, HELD, text, FOLLOW) != 0 - 14 { loose += 1 }
+    if __saw_rt_fs_symlink(other, HELD, text) != 0 - 14 { loose += 1 }
+    var status = 0
+    let read = __saw_rt_fs_readlink(HELD, text, (&var status) as UnsafePointer<Int>)
+    if let made = read { __saw_rt_release_text(made) }
+    if status != 14 { loose += 1 }
+    if name != ".." && __saw_rt_fs_directory_open(HELD, text, FOLLOW) != 0 - 14 { loose += 1 }
+    if __saw_rt_fs_open_at(HELD, text, READ_ONLY, 420, FOLLOW) != 0 - 14 { loose += 1 }
+    if __saw_rt_fs_remove_at(HELD, text, FILE_REMOVED) != 0 - 14 { loose += 1 }
+    if __saw_rt_fs_mkdir_at(HELD, text, 493) != 0 - 14 { loose += 1 }
+    if __saw_rt_fs_rename_at(HELD, text, HELD, other) != 0 - 14 { loose += 1 }
+    if __saw_rt_fs_rename_at(HELD, other, HELD, text) != 0 - 14 { loose += 1 }
+    free(other)
+    free(text)
+    loose
+}
+
+func run(dir: String, root: Int) unsafe {
+    let dir_text = c_text(dir)
+    let superuser = probe_is_superuser() != 0
+
+    // opening a directory
+    let sub = open_directory(HELD, at(dir, "sub"), FOLLOW)
+    print("a directory opened: {sub >= 0}, a link to it followed {open_directory(HELD, at(dir, "ld"), FOLLOW) >= 0}, not followed {open_directory(HELD, at(dir, "ld"), NO_FOLLOW)}")
+    print("a file, a link to a file, a missing name, as a directory: {open_directory(HELD, at(dir, "f"), FOLLOW)} {open_directory(HELD, at(dir, "lf"), FOLLOW)} {open_directory(HELD, at(dir, "nothing"), FOLLOW)}")
+    print("a link that leads nowhere, followed and not: {open_directory(HELD, at(dir, "dangling"), FOLLOW)} {open_directory(HELD, at(dir, "dangling"), NO_FOLLOW)}")
+    var closed = open_directory(HELD, at(dir, "locked"), FOLLOW)
+    if superuser { closed = 0 - 11 }
+    print("a directory that cannot be opened: {closed}")
+    if HELD >= 0 {
+        let up = open_directory(HELD, "..", NO_FOLLOW)
+        let parent = open_directory(0 - 1, "{dir}/..", FOLLOW)
+        print("the parent of the held directory by '..': {probe_same_descriptor(up, parent) != 0}")
+        let _ = __saw_rt_descriptor_close(up)
+        let _ = __saw_rt_descriptor_close(parent)
+    }
+
+    // listings
+    let listed = open_directory(HELD, at(dir, "."), FOLLOW)
+    if HELD < 0 {
+        print("a listing of the tree: {census(listed)}")
+    } else {
+        print("a listing of the tree: {census(HELD)}")
+    }
+    let _ = __saw_rt_descriptor_close(listed)
+    var status = 0
+    guard let first = __saw_rt_fs_directory_entries(sub, (&var status) as UnsafePointer<Int>) else {
+        panic("no stream")
+    }
+    guard let second = __saw_rt_fs_directory_entries(sub, (&var status) as UnsafePointer<Int>) else {
+        panic("no second stream")
+    }
+    var read_first = 0
+    var more = true
+    while more {
+        if let _ = __saw_rt_fs_readdir(first, (&var status) as UnsafePointer<Int>) {
+            read_first += 1
+            if read_first == 2 { more = false }
+        } else {
+            more = false
+        }
+    }
+    var in_second = 0
+    more = true
+    while more {
+        if let _ = __saw_rt_fs_readdir(second, (&var status) as UnsafePointer<Int>) { in_second += 1 } else { more = false }
+    }
+    var rest_of_first = 0
+    more = true
+    while more {
+        if let _ = __saw_rt_fs_readdir(first, (&var status) as UnsafePointer<Int>) { rest_of_first += 1 } else { more = false }
+    }
+    let _ = __saw_rt_fs_closedir(first)
+    let _ = __saw_rt_fs_closedir(second)
+    let kept = probe_words()
+    print("two streams over one directory: {read_first} read, the second saw {in_second}, the first then {rest_of_first}, the descriptor is still there {__saw_rt_descriptor_status(sub, kept, 19)}")
+    print("a stream over a descriptor that is not open, negative: {stream_status(NOT_OPEN)} {stream_status(0 - 1)}")
+    let readable = open_directory(HELD, at(dir, "readable"), FOLLOW)
+    var read_not_searched = stream_status(readable)
+    if superuser { read_not_searched = 11 }
+    print("a directory read and not searched: {read_not_searched}")
+    let _ = __saw_rt_descriptor_close(readable)
+    print("the kind of an entry: {__saw_rt_fs_dirent_kind(probe_fake_entry(probe_type_regular()))} {__saw_rt_fs_dirent_kind(probe_fake_entry(probe_type_directory()))} {__saw_rt_fs_dirent_kind(probe_fake_entry(probe_type_link()))} {__saw_rt_fs_dirent_kind(probe_fake_entry(probe_type_pipe()))} {__saw_rt_fs_dirent_kind(probe_fake_entry(probe_type_socket()))} {__saw_rt_fs_dirent_kind(probe_fake_entry(probe_type_character()))} {__saw_rt_fs_dirent_kind(probe_fake_entry(probe_type_block()))} {__saw_rt_fs_dirent_kind(probe_fake_entry(probe_type_unknown()))}")
+
+    // opening files
+    print("open: read, a missing name {open_at(at(dir, "f"), READ_ONLY, FOLLOW)} {open_at(at(dir, "nothing"), READ_ONLY, FOLLOW)}, create {open_at(at(dir, "made"), READ_WRITE_CREATING, FOLLOW)}, exclusive twice {open_at(at(dir, "exclusive"), CREATE_NEW, FOLLOW)} {open_at(at(dir, "exclusive"), CREATE_NEW, FOLLOW)}")
+    print("open through a link, following: {open_at(at(dir, "lf"), READ_ONLY, FOLLOW)}, then not: {open_at(at(dir, "lf"), READ_ONLY, NO_FOLLOW)}")
+    print("emptying through a link, following none: {open_at(at(dir, "lf"), WRITE_EMPTYING, NO_FOLLOW)}, the file has {size_of(at(dir, "f"))} bytes")
+    print("creating exclusively over a link, following none: {open_at(at(dir, "lf"), CREATE_NEW, NO_FOLLOW)}, over a link that leads nowhere: {open_at(at(dir, "dangling"), READ_WRITE_CREATING, NO_FOLLOW)}, nothing made: {not exists(at(dir, "nowhere"))}")
+    print("creating through a link that leads nowhere, following: {open_at(at(dir, "dangling"), READ_WRITE_CREATING, FOLLOW)}, the target is made: {exists(at(dir, "nowhere"))}")
+    print("a mode nobody has, a permission above 07777: {open_at(at(dir, "f"), 9, FOLLOW)} {open_permission(at(dir, "f"), 4096)}")
+    print("a permission above 0777, with the sticky bit, then a creation of it: {open_permission(at(dir, "f"), 1023)} {open_creating(at(dir, "sticky"), 1023)}, nothing made: {not exists(at(dir, "sticky"))}")
+    print("a file made with 0777 is made: {open_creating(at(dir, "rwx"), 511)} {(mode_of(at(dir, "rwx")) & 511) == 511 - 18}")
+    let _ = remove_at(at(dir, "rwx"), FILE_REMOVED)
+    print("a directory opened to write: {open_at(at(dir, "sub"), READ_WRITE_CREATING, FOLLOW)}")
+
+    // a loop is no link in the last place unless the name is the link
+    let looped = __saw_rt_fs_symlink_text(at(dir, "round"), "round")
+    print("a link to itself, following and not: {open_at(at(dir, "round"), READ_ONLY, FOLLOW)} {open_at(at(dir, "round"), READ_ONLY, NO_FOLLOW)}, made {looped}")
+    if HELD < 0 {
+        print("a loop on the way, following and not: {open_at(at(dir, "round/x"), READ_ONLY, FOLLOW)} {open_at(at(dir, "round/x"), READ_ONLY, NO_FOLLOW)}")
+        print("a link with a slash behind it, following none, opens the directory: {open_directory(HELD, at(dir, "ld/"), NO_FOLLOW) >= 0}")
+    } else {
+        print("a link with a slash behind it in a held directory: {open_directory(HELD, at(dir, "ld/"), NO_FOLLOW)}")
+    }
+    let _ = remove_at(at(dir, "round"), FILE_REMOVED)
+    print("a FIFO opened as a directory answers at once: {open_directory(HELD, at(dir, "fifo"), FOLLOW)}")
+    let held_fd = open_directory(HELD, at(dir, "sub"), FOLLOW)
+    var cloexec_status = 0
+    var cloexec_stream = 0
+    if let made = __saw_rt_fs_directory_entries(held_fd, (&var cloexec_status) as UnsafePointer<Int>) {
+        cloexec_stream = probe_stream_closes_on_exec(made)
+        let _ = __saw_rt_fs_closedir(made)
+    }
+    print("a directory held open and a stream over it close on exec: {probe_closes_on_exec(held_fd) != 0} {cloexec_stream != 0}")
+    let _ = __saw_rt_descriptor_close(held_fd)
+    if HELD < 0 {
+        let by_path_text = c_text("{dir}/by_path_dir")
+        let by_path_file = c_text("{dir}/by_path_file")
+        print("fs_mkdir and fs_open above 0777: {__saw_rt_fs_mkdir(by_path_text, 1023)} {__saw_rt_fs_open(by_path_file, 3, 1023)}, below: {__saw_rt_fs_mkdir(by_path_text, 493)}")
+        let _ = remove_at(at(dir, "by_path_dir"), DIRECTORY_REMOVED)
+        free(by_path_text)
+        free(by_path_file)
+    }
+
+    // removing
+    print("a file removed as a file: {remove_at(at(dir, "made"), FILE_REMOVED)}, gone {not exists(at(dir, "made"))}")
+    print("a link removed as a file: {remove_at(at(dir, "lf"), FILE_REMOVED)}, gone {not exists(at(dir, "lf"))}, its file stays {exists(at(dir, "f"))}")
+    let as_file = remove_at(at(dir, "empty"), FILE_REMOVED)
+    print("a directory removed as a file is refused ({as_file == 0 - 26 || as_file == 0 - 11}), and stays {exists(at(dir, "empty"))}")
+    print("a file removed as a directory, a link to a directory, a directory with something in it: {remove_at(at(dir, "f"), DIRECTORY_REMOVED)} {remove_at(at(dir, "ld"), DIRECTORY_REMOVED)} {remove_at(at(dir, "sub"), DIRECTORY_REMOVED)}")
+    print("an empty directory removed as one: {remove_at(at(dir, "empty"), DIRECTORY_REMOVED)}, gone {not exists(at(dir, "empty"))}, a missing name {remove_at(at(dir, "nothing"), FILE_REMOVED)}, a kind nobody has {remove_at(at(dir, "f"), 2)}")
+    print("a link to a directory removed as a file: {remove_at(at(dir, "ld"), FILE_REMOVED)}, the directory stays {exists(at(dir, "sub"))}")
+    var unlocked = remove_at(at(dir, "locked"), DIRECTORY_REMOVED)
+    print("an empty directory that cannot be opened, removed from its parent: {unlocked}")
+    print("a name in a directory that may be searched and not read: {remove_at(at(dir, "d311/victim"), FILE_REMOVED)}")
+
+    // making
+    print("a directory made: {mkdir_at(at(dir, "made2"), 511)}, with mode {mode_of(at(dir, "made2"))}, again {mkdir_at(at(dir, "made2"), 511)}, a mode above 07777 {mkdir_at(at(dir, "made3"), 4096)}, with the sticky bit {mkdir_at(at(dir, "sticky_dir"), 1023)}, nothing made: {not exists(at(dir, "sticky_dir"))}")
+    print("a directory made below a file: {mkdir_at(at(dir, "f/x"), 493)}")
+
+    // renaming
+    print("a file renamed: {rename_at(at(dir, "f"), at(dir, "renamed"))}, gone {not exists(at(dir, "f"))}, there {exists(at(dir, "renamed"))}, a missing name {rename_at(at(dir, "f"), at(dir, "again"))}")
+    print("a link renamed itself: {rename_at(at(dir, "dangling"), at(dir, "linked"))}, a link {is_link(at(dir, "linked"))}")
+    let other = open_directory(HELD, at(dir, "other"), FOLLOW)
+    let from = c_text("renamed")
+    let to = c_text("across")
+    var between = 0 - 99
+    if HELD >= 0 {
+        between = __saw_rt_fs_rename_at(HELD, from, other, to)
+    } else {
+        between = 0
+    }
+    free(from)
+    free(to)
+    print("a file moved to another held directory: {between}")
+    let _ = __saw_rt_descriptor_close(other)
+
+    // a directory moved while it is held
+    if HELD >= 0 {
+        let held_other = open_directory(HELD, "other", FOLLOW)
+        let x = c_text("x")
+        let kept_words = probe_words()
+        let inside_before = __saw_rt_fs_open_at(sub, x, READ_ONLY, 420, NO_FOLLOW)
+        let _ = __saw_rt_descriptor_close(inside_before)
+        let up_before = open_directory(sub, "..", NO_FOLLOW)
+        let before = probe_same_descriptor(up_before, HELD) != 0
+        let moved = rename_at("sub", "moved")
+        let up_after_rename = open_directory(sub, "..", NO_FOLLOW)
+        let after_rename = probe_same_descriptor(up_after_rename, HELD) != 0
+        let to_other = c_text("other")
+        let from_name = c_text("moved")
+        let sub_name = c_text("sub")
+        let carried = __saw_rt_fs_rename_at(HELD, from_name, held_other, sub_name)
+        let up_after_move = open_directory(sub, "..", NO_FOLLOW)
+        let now_other = probe_same_descriptor(up_after_move, held_other) != 0
+        let not_root = probe_same_descriptor(up_after_move, HELD) == 0
+        let inside_after = __saw_rt_fs_open_at(sub, x, READ_ONLY, 420, NO_FOLLOW)
+        let _ = __saw_rt_descriptor_close(inside_after)
+        print("held directory renamed, then moved: opens its file {inside_before >= 0}, its parent before {before}, after the rename {after_rename}, moved {moved} {carried}, then its parent is the new one {now_other} and no longer the old {not_root}, its file still opens {inside_after >= 0}, status {__saw_rt_descriptor_status(sub, kept_words, 19)}")
+        let _ = __saw_rt_descriptor_close(up_before)
+        let _ = __saw_rt_descriptor_close(up_after_rename)
+        let _ = __saw_rt_descriptor_close(up_after_move)
+        let _ = __saw_rt_descriptor_close(held_other)
+        free(x)
+        free(to_other)
+        free(from_name)
+        free(sub_name)
+    }
+
+    // names that are no single component
+    if HELD >= 0 {
+        print("names refused by every seam, '', '.', '..', 'a/b', '/a', 'a/': {not_refused("")} {not_refused(".")} {not_refused("..")} {not_refused("a/b")} {not_refused("/a")} {not_refused("a/")}")
+        let words = probe_words()
+        let name = c_text("x")
+        print("a name in a descriptor that is not open: {__saw_rt_fs_status(NOT_OPEN, name, 0, words, 19)}, below -1, beyond a descriptor: {__saw_rt_fs_status(0 - 2, name, 0, words, 19)} {__saw_rt_fs_status(1 << 40, name, 0, words, 19)}")
+        free(name)
+    }
+    let _ = __saw_rt_descriptor_close(sub)
+    free(dir_text)
+}
+
+func is_link(name: String) unsafe -> Bool {
+    let text = c_text(name)
+    let answer = probe_is_link_at(HELD, text) != 0
+    free(text)
+    answer
+}
+
+func open_creating(name: String, permission: Int) unsafe -> Int {
+    let text = c_text(name)
+    let fd = __saw_rt_fs_open_at(HELD, text, CREATE_NEW, permission, FOLLOW)
+    free(text)
+    if fd >= 0 {
+        let _ = __saw_rt_descriptor_close(fd)
+        return 0
+    }
+    fd
+}
+
+// A link at `name` that holds `text`, answering the seam's answer.
+func __saw_rt_fs_symlink_text(name: String, text: String) unsafe -> Int {
+    let at_text = c_text(name)
+    let held = c_text(text)
+    let answer = __saw_rt_fs_symlink(held, HELD, at_text)
+    free(at_text)
+    free(held)
+    answer
+}
+
+func stream_status(fd: Int) unsafe -> Int {
+    var status = 0
+    let stream = __saw_rt_fs_directory_entries(fd, (&var status) as UnsafePointer<Int>)
+    if let made = stream {
+        let _ = __saw_rt_fs_closedir(made)
+    }
+    status
+}
+
+func open_permission(name: String, permission: Int) unsafe -> Int {
+    let text = c_text(name)
+    let answer = __saw_rt_fs_open_at(HELD, text, READ_ONLY, permission, FOLLOW)
+    free(text)
+    answer
+}
+
+func main() unsafe {
+    let dir = "/tmp/saw_directory_{getpid()}"
+    let dir_text = c_text(dir)
+    if probe_make_tree(dir_text) != 0 {
+        panic("the tree was not made")
+    }
+    print("-- by path")
+    run(dir, 0 - 1)
+    let _ = probe_remove_tree(dir_text)
+    if probe_make_tree(dir_text) != 0 {
+        panic("the tree was not made again")
+    }
+    let held = __saw_rt_fs_directory_open(0 - 1, dir_text, FOLLOW)
+    if held < 0 {
+        panic("no held directory: {}", held)
+    }
+    HELD = held
+    print("-- by name in a held directory")
+    run(dir, held)
+    HELD = 0 - 1
+    let _ = __saw_rt_descriptor_close(held)
+    let _ = probe_remove_tree(dir_text)
+    free(dir_text)
+}

@@ -1,16 +1,19 @@
 // probe: stated
-// about: `Directory.list` over a read that fails is an `Err` with its cause and never a shorter list, and `File.close` reports a close the system refused, once, the drop of the closed file closing nothing more (SL-1429)
+// about: `Directory.list` over a read that fails is an `Err` with its cause and never a shorter list, each way out of it closes the stream once, and `File.close` reports a close the system refused, once, the drop of the closed file closing nothing more (SL-1429)
 // speeds: -O0 -O2
 // c helper: std_failing_close_and_readdir.c
 // prints: listing: 2 entries
 // prints: a read that fails: input/output failed
+// prints: a name that is not text: not valid UTF-8
 // prints: listing again: 2 entries
+// prints: streams closed, of 4 listings: 4
 // prints: a close that fails: input/output failed, 1 close
 // prints: closing again: invalid argument, 1 close
 // prints: after the drop: 1 close
 // prints: a drop alone closes once: 1
-// The C helper defines `readdir` and `close` for this program's link, which the
-// runtime's seams call, so a read and a close can fail with EIO on demand.
+// The C helper defines `readdir`, `closedir` and `close` for this program's link,
+// which the runtime's seams call, so a read and a close can fail on demand and a
+// stream's closes are counted.
 import std.directory.{Directory}
 import std.file.{File}
 import std.path.{Path}
@@ -21,6 +24,7 @@ extern "C" {
     func probe_fail_close(on: Int)
     func probe_reset_closes()
     func probe_closes() -> Int
+    func probe_stream_closes() -> Int
     func getpid() safe -> Int32
 }
 
@@ -40,8 +44,11 @@ func main() unsafe {
     print("listing: {entries(root)}")
     probe_fail_readdir(1)
     print("a read that fails: {entries(root)}")
+    probe_fail_readdir(2)
+    print("a name that is not text: {entries(root)}")
     probe_fail_readdir(0)
     print("listing again: {entries(root)}")
+    print("streams closed, of 4 listings: {probe_stream_closes()}")
 
     var file = try! File.create(root.join("c"))
     probe_reset_closes()

@@ -307,6 +307,12 @@ Hosted default: `clock_gettime(CLOCK_MONOTONIC, &ts)`. **OS-divergent:** the
 Wall clock as seconds since the Unix epoch. Hosted default:
 `clock_gettime(CLOCK_REALTIME=0, &ts)` returning `ts.tv_sec`.
 
+### `__saw_rt_clock_realtime_nanos() -> Int64`
+The wall clock as nanoseconds since the Unix epoch, negative before it. It never
+fails. Hosted default: `clock_gettime(CLOCK_REALTIME=0, &ts)` returning
+`ts.tv_sec * 1000000000 + ts.tv_nsec`, which wraps in the year 2262, as
+`Int64` does. `__saw_rt_unix_timestamp_secs` is the same clock in seconds.
+
 ## Errors — the portable `SysError` tag space (design 117)
 
 v2 has no errno accessors (v1's three are in the migration table). Reading a
@@ -788,7 +794,10 @@ captured right after). C-string args.
 
 - `__saw_rt_fs_unlink(path: i8*) -> word`
 - `__saw_rt_fs_rename(old: i8*, new: i8*) -> word`
-- `__saw_rt_fs_mkdir(path: i8*, mode: word) -> word`
+- `__saw_rt_fs_mkdir(path: i8*, mode: word) -> word` — `mode` is the permission
+  less the creation mask, 0..`0777`, and anything else is `-Invalid`: a host may
+  drop the set-id and sticky bits without a word (macOS drops all of them, Linux
+  some), so a caller that wants them sets them with `__saw_rt_fs_set_mode`.
 - `__saw_rt_fs_rmdir(path: i8*) -> word`
 - `__saw_rt_fs_chdir(path: i8*) -> word`
 - `__saw_rt_fs_getcwd(status_out: word*) -> i8*` — the current working
@@ -855,8 +864,18 @@ or `-tag`.
 - `__saw_rt_fs_open(path: i8*, mode: word, perm: word) -> word` — the fd, or
   `-tag`. `mode` is a **portable open mode**, not a POSIX flag word: `0` read an
   existing file, `1` write from the beginning creating-or-emptying, `2` append
-  creating-if-absent. An unrecognized mode is `-Invalid`. `perm` is the creation
-  permission (`0644` from std), read by the kernel only when the mode creates.
+  creating-if-absent, `3` write creating, and `-Exists` when the file is there
+  already (the check and the creation are one step, so of two callers one wins and
+  the other is told), `4` read and write creating-if-absent, emptying nothing. A
+  runtime older than modes 3 and 4 answers them `-Invalid`. An unrecognized mode is `-Invalid`. `perm` is the creation
+  permission (`0644` from std), read by the kernel only when the mode creates, and
+  0..`0777`: a `perm` above that is `-Invalid`, since a host may drop the higher
+  bits without a word (macOS drops all of them), and a caller that wants them
+  sets them with `__saw_rt_fs_set_mode`.
+  **A FIFO is opened when its other end is,** so this seam waits for it, as does
+  `__saw_rt_fs_open_at`: the one exception to "no seam sleeps" below. A program
+  that walks a tree looks at the kind first and opens no FIFO; `__saw_rt_fs_directory_open`
+  never waits, since a FIFO is no directory.
 
   The mode is portable because the `O_*` bits are per-host C macros. A runtime
   translates it into its own host's bits; the hosted runtime does so in
@@ -911,8 +930,9 @@ files and supplies none of them.
   `out` untouched. `out` addresses three `Int64`s: the kind
   (`0` a regular file, `1` a directory, `2` a symbolic link, `3` anything else),
   the size in bytes, and the modification time in seconds since the Unix epoch,
-  as `__saw_rt_unix_timestamp_secs` counts them. The hosted body is `lstat(2)`
-  or `stat(2)`, in `shim.c`, since `struct stat` is laid out per host and per architecture.
+  as `__saw_rt_unix_timestamp_secs` counts them. It is `__saw_rt_fs_status`'s
+  record cut down, and goes when std no longer calls it; the hosted body asks
+  `__saw_rt_fs_status`, in `shim.c`.
 - `__saw_rt_fs_readable(fd: word, wait: word) -> word` — whether a read of `fd`
   would return without waiting: `1`, `0` for one that would wait, `2` for one
   that would wait on a descriptor `__saw_rt_reactor_register` refuses, `3` for
@@ -971,6 +991,228 @@ files and supplies none of them.
   for `/dev/tty`, which a kqueue refuses, and for a FIFO without room, whose
   reader's going only it reports. A terminal takes at most `128` bytes at a time
   there, for which it has room even when each becomes two.
+
+## The file seams (SL-1430)
+
+What a file is, what may be done with it, and what changes it. A path is a
+NUL-terminated string. **`directory`** is `-1` for a path as any program gives it,
+looked up from the working directory, or the descriptor of an open directory. The
+path is then one component looked up there: an empty one, `.`, `..` or one with a
+`/` is `-Invalid`, checked by the runtime before it asks its host, since a link
+inside a longer name leads out of the directory whatever the call is told about
+links. (`__saw_rt_fs_directory_open` alone takes `..`.) A descriptor outside
+0..`Int32.max` that is not `-1` is `-Invalid`; one that is not open is
+`-InvalidDescriptor` from the host. A name that is another file system's mount is
+crossed into on a host, and is `-DifferentFileSystem` on a system that cannot see
+the mount from the directory. Each seam returns `0` or `-tag` unless its entry says what
+else. A call a signal interrupts is retried inside the seam, no seam sleeps but
+`__saw_rt_fs_open` and `__saw_rt_fs_open_at`, which open a FIFO when its other end
+is open too, and
+none keeps a lock while it calls the system but `__saw_rt_fs_creation_mask`.
+**`follow`** is nonzero to follow a symbolic link in the last place of a path and
+`0` to act on the link itself; a link anywhere else in a path is always followed,
+and so is a link behind which the name has a `/`: for a path (`-1`) `to/` leads
+where `to` leads whatever `follow` says, and inside a directory such a name is
+refused.
+A system that has no such thing as the seam asks for answers `-Unsupported`
+(25), unless the entry says otherwise. A failure that cannot be classified is
+`-Other` with the raw code stamped for `__saw_rt_last_raw_code`; a name longer
+than the system allows is such a failure on both hosted systems.
+
+### The file status record
+`__saw_rt_fs_status` and `__saw_rt_descriptor_status` fill the same record, one
+`Int64` a word, in this order:
+
+| word | holds |
+|---|---|
+| 0 | the kind: `0` a regular file, `1` a directory, `2` a symbolic link, `3` anything the system has no name for, `4` a pipe or FIFO, `5` a socket, `6` a character device, `7` a block device |
+| 1 | the size in bytes; of a symbolic link, the length of its text |
+| 2 | the mode: the low twelve bits, the permissions with the set-user-id, set-group-id and sticky bits |
+| 3 | the number of names (hard links) the file has |
+| 4, 5 | the owner and the group, as numbers; `0` where the system has no users |
+| 6, 7 | the device that holds the file and the file's number on it. Two names of one file, and an open file and a name of it, give the same pair. `0` where the system has none |
+| 8 | the bytes allocated on the disk |
+| 9, 10 | the major and minor numbers of a device's own number, for kinds `6` and `7`; `0` for any other file |
+| 11, 12 | the time of the last access, in seconds since the epoch and then in nanoseconds |
+| 13, 14 | the time of the last change of the contents, the same way |
+| 15, 16 | the time of the last change of the file or its status, the same way |
+| 17, 18 | the time the file was created, the same way |
+
+Seconds are negative before 1970. Nanoseconds are `0` to `999999999`; **`-1`
+there says the system keeps no such time**, which only the creation time may be
+(words 17 and 18 are then `0` and `-1`). A system that keeps a time at a coarser
+step gives its nanoseconds as a multiple of the step. A time the system records
+as zero is `0` and `0`, not an absence: macOS says so of a device node's creation.
+
+### `__saw_rt_fs_status(directory: word, path: i8*, follow: word, out: Int64*, count: word) -> word`
+Fills up to `count` words of the record for the file `path` names (in `directory`), and returns how
+many it filled, which is `count` or the record's length, whichever is smaller:
+`0` for a `count` of `0`, which still asks and so reports a refusal. Or `-tag`,
+with `out` untouched: **a buffer is written only by a call that answers a count**.
+A record may gain words at its end, so a caller reads the number returned and an
+older runtime fills fewer than a newer caller asked for, never more than `count`.
+A `count` below `0` is `-Invalid`. Failures: `-NotFound` for a name that is not
+there, `-NotDirectory` for a path through a file, `-PermissionDenied` for one the
+process may not reach, and `-Other` for a name the system calls too long.
+
+The hosted bodies are in `shim.c`, since `struct stat` is laid out per host and
+per architecture. On macOS they are `fstatat(2)`, whose
+`st_birthtimespec` is the creation time. On Linux they are `statx(2)` with the
+creation time asked for, which a kernel or a file system may not keep (`/proc`
+does not), and then the creation time is absent; where the kernel has no
+`statx`, or a sandbox filters it, they are `fstatat(2)` and the creation
+time is absent.
+
+### `__saw_rt_descriptor_status(fd: word, out: Int64*, count: word) -> word`
+The same for the open file `fd` names, which has no link to follow. `-InvalidDescriptor`
+for a descriptor that is not open; `-Invalid` for one outside 0..`Int32.max` or a
+negative `count`. A descriptor and a path to the same file answer the same record
+but for the times a read since has moved.
+
+### `__saw_rt_fs_access(directory: word, path: i8*, wanted: word, follow: word) -> word`
+Whether this process may use `path` so, by its effective user and group; with
+`follow` `0` a link in the last place is asked about itself. `wanted` is `1` to execute (to search, for a directory), `2` to write and
+`4` to read, added up, or `0` to ask only whether the path can be reached; a value
+outside 0..7 is `-Invalid`. `0` is yes. `-PermissionDenied` and
+`-ReadOnlyFileSystem` are no, the second for a write asked of a file system that
+takes none. Any other `-tag` says the path cannot be asked about (`-NotFound`,
+`-NotDirectory`), which is not the same as no. The hosted body is `faccessat(2)`
+with `AT_EACCESS`; asked of the superuser, execute is yes only where some
+execute bit is set.
+
+### `__saw_rt_fs_set_mode(directory: word, path: i8*, mode: word, follow: word) -> word  (0/-tag)`
+Sets the permission, set-user-id, set-group-id and sticky bits to `mode`. A `mode`
+outside 0..`07777` is `-Invalid`, and is never masked. With `follow` `0` it acts
+on a symbolic link itself, which Linux refuses (`-Unsupported`) and macOS does.
+The hosted body is `fchmodat(2)`.
+
+### `__saw_rt_fs_set_times(directory: word, path: i8*, follow: word, times: Int64*) -> word  (0/-tag)`
+`times` addresses six `Int64`s: for the access time and then for the modification
+time, what to do, a number of seconds and a number of nanoseconds. What to do is
+`0` keep the time, `1` set it to now, `2` set it to the seconds and nanoseconds
+given, which are read for `2` alone. Another action, nanoseconds outside
+`0` to `999999999`, or seconds the host cannot hold is `-Invalid`. A system that keeps
+no time before 1970 may answer one with `-Invalid`. Setting a time to now needs write
+permission to the file or its ownership, and any other time its ownership alone
+(`-PermissionDenied` otherwise). A file system may keep a time at a coarser or
+narrower range than it accepted: APFS takes the year 2603 without an error and
+stores 2262, so a caller that must be sure reads the time back. The change time
+moves to now whatever is set. The hosted body is `utimensat(2)`.
+
+### `__saw_rt_fs_set_owner(directory: word, path: i8*, owner: word, group: word, follow: word) -> word  (0/-tag)`
+Sets the owner and the group of the file. `-1` keeps one. Any other value outside
+0..4294967294 is `-Invalid`, since the system's own "keep" is 4294967295. A process
+that is not privileged may change only the group, to one it belongs to, and gets
+`-PermissionDenied` for the rest. A system with no users answers `0` for `0` and
+`-1`, and `-Unsupported` for another. The hosted body is `fchownat(2)`.
+
+### `__saw_rt_fs_link(existing_directory: word, existing: i8*, new_directory: word, new: i8*, follow: word) -> word  (0/-tag)`
+Makes `new` (in `new_directory`) a second name for the file `existing` (in
+`existing_directory`) names. With `follow` `0` and a
+link at `existing`, the new name is of the link itself, and with a nonzero one of
+what it leads to. `-Exists` when `new` is taken, `-DifferentFileSystem` across two
+file systems, `-PermissionDenied` for a directory. The hosted body is `linkat(2)`.
+
+### `__saw_rt_fs_symlink(text: i8*, directory: word, path: i8*) -> word  (0/-tag)`
+Makes a symbolic link at `path` (in `directory`) that holds `text`, which need not name anything.
+`-Exists` when `path` is taken. A `text` longer than the system holds is `-Other`
+(the limit is the host's own). An empty `text` is the system's
+own choice: macOS makes a link that holds nothing and Linux answers `-NotFound`.
+A system with no symbolic links answers `-Unsupported`.
+
+### `__saw_rt_fs_readlink(directory: word, path: i8*, status_out: word*) -> i8*`
+The text the link at `path` holds, as a NUL-terminated string the caller gives
+back through `__saw_rt_release_text`, or NULL. The status goes to the
+out-parameter as `__saw_rt_fs_getcwd`'s does: `0` on success, the POSITIVE tag on
+failure. The whole text comes back, however long: a result that fills a buffer is
+read again into a larger one. `Invalid` is what a file that is no link answers on
+both hosted systems; `NotFound` a name that is not there. The hosted body is
+`readlinkat(2)`.
+
+### `__saw_rt_fs_creation_mask(mask: word) -> word`
+The creation mask (`umask`) before the call: the permission bits a new file or
+directory is made without. A `mask` of `-1` asks and changes nothing; `0` to `0777`
+sets it; any other value is `-Invalid`. A system has no call that only reads the
+mask, so asking sets it to `0777` and puts it back. **The mask is `0777` while it
+is asked for**, so a file another thread creates in that moment has too few
+permissions and never too many, and the runtime's own lock keeps two askers, or an
+asker and a setter, from seeing one another's `0777`. A child started in that
+moment inherits it. This is the one seam that holds a lock across a system call.
+
+### The directory seams
+A directory held open names what is inside it by one component, so a link that
+somebody swaps in meanwhile cannot lead a walk out of it: a tree removed or
+changed by paths can be led outside itself, one done by names in held directories
+cannot. They stand beside `__saw_rt_fs_open`, `__saw_rt_fs_unlink`,
+`__saw_rt_fs_mkdir`, `__saw_rt_fs_rename` and `__saw_rt_fs_opendir`, which keep
+their signatures (a word put in front of a path would be read as the path by a
+runtime that has the old one) and take a path alone; these take `-1` as well.
+
+### `__saw_rt_fs_directory_open(directory: word, path: i8*, follow: word) -> word`
+The descriptor of the directory `path` names, the caller's to close with
+`__saw_rt_descriptor_close`, or `-tag`. `-NotDirectory` for a file, and for a link
+when following none (`O_DIRECTORY` with `O_NOFOLLOW` answers it on both hosted
+systems). **This seam alone also takes `..`**, as the whole name, for the directory
+that holds `directory` now: after the directory was moved that is its new parent,
+so a caller that walks up compares what it got with what it noted. The hosted body
+is `openat(2)` with `O_DIRECTORY` and `O_CLOEXEC`.
+
+### `__saw_rt_fs_directory_entries(fd: word, status_out: word*) -> i8*`
+A stream over the open directory `fd`, from its beginning, to be read by
+`__saw_rt_fs_readdir` and ended by `__saw_rt_fs_closedir`, or NULL with the
+POSITIVE tag in the out-parameter. The stream reads through an open file of its
+own, so two streams over one directory have two positions, and `fd` stays the
+caller's. A directory that may be read and not searched may answer
+`PermissionDenied`. The hosted body is `openat(fd, ".")` and `fdopendir(3)`.
+
+### `__saw_rt_fs_dirent_kind(entry: i8*) -> word`
+The kind of an entry `__saw_rt_fs_readdir` gave, as word 0 of the status record
+has it, a link as a link, or `-1` when the file system does not say. It asks no
+disk. The hosted body reads `d_type`.
+
+### `__saw_rt_fs_open_at(directory: word, path: i8*, mode: word, permission: word, follow: word) -> word`
+`__saw_rt_fs_open` with its modes, in `directory`. With `follow` `0` a link in
+the last place is `-Invalid`, and nothing is made, emptied or opened through it
+(`O_NOFOLLOW`; an exclusive creation of a name that is a link is `-Invalid` too,
+not `-Exists`). Only a name that is itself a link is that: a loop on the way, which
+`follow` 1 answers `-Other`, is what `follow` 0 answers. A `permission` outside
+0..`0777` is `-Invalid`, never cut short: a host may drop the higher bits without a
+word, and a caller that wants them sets them with `__saw_rt_fs_set_mode`. Opening a
+FIFO waits for its other end (see the top of this section). The hosted body is
+`openat(2)`.
+
+### `__saw_rt_fs_remove_at(directory: word, path: i8*, what: word) -> word  (0/-tag)`
+`what` `0` removes a name that is no directory, a link itself included, and `1` an
+empty directory; another value is `-Invalid`. `0` on a directory is `-IsDirectory`
+on Linux and `-PermissionDenied` on macOS, and `1` on anything else
+`-NotDirectory`. The hosted body is `unlinkat(2)`.
+
+### `__saw_rt_fs_mkdir_at(directory: word, path: i8*, mode: word) -> word  (0/-tag)`
+An empty directory, `mode` (0..`0777`, else `-Invalid`, as `permission` is) less the creation mask.
+The hosted body is `mkdirat(2)`.
+
+### `__saw_rt_fs_rename_at(from_directory: word, from: i8*, to_directory: word, to: i8*) -> word  (0/-tag)`
+As `__saw_rt_fs_rename`: a link is renamed itself. The hosted body is `renameat(2)`.
+
+### `__saw_rt_fs_change_fd(fd: word) -> word`
+**OS-divergent** (`rt/host_*/fs_change.saw`). A descriptor readable once the open file
+`fd` is written, cut, renamed or removed, the caller's to close, or `-tag`: for
+one wait, as `__saw_rt_proc_exit_fd`'s is. It reports a change made after the call;
+one made before is not reported, so a caller that follows a file asks for the
+descriptor first and reads second. Nobody reads its events, so it stays readable
+from the first change onward and a caller makes another for its next wait. It may
+also become readable for other changes of the file's status, a mode or a time
+among them, and the caller looks again. `-Unsupported` says the file cannot be
+watched, or the system cannot say: a pipe or socket on macOS, no `/proc` on Linux,
+and the caller asks on a timer instead. `-Exhausted` is a limit on watches or
+descriptors; `-InvalidDescriptor` a descriptor that is not open; `-Invalid` one
+outside 0..`Int32.max`.
+
+- **macOS** (`rt/host_macos/fs_change.saw`): a `kqueue` armed with `EVFILT_VNODE` on
+  `fd`, another kqueue's `EVFILT_READ` seeing it readable as it does a child's.
+- **Linux** (`rt/host_linux/fs_change.saw`): an `inotify` instance watching
+  `/proc/self/fd/<fd>`, which names the open file itself, so the watch follows it
+  through a rename and a removal.
 
 ## Process spawn (design 122)
 
@@ -2191,6 +2433,7 @@ a flag bit.
 | SL-1093 (jobs) | `__saw_rt_proc_{spawn,spawn_env,read_stdout,take_stdout,wait_fd,try_wait,release}` **removed**: std launches and waits through the four seams above and `__saw_rt_proc_exit_fd`, which stays, so a runtime need not provide any of the seven |
 | SL-900 | `__saw_rt_fs_write_now`: one new symbol, a write that does not wait, behind `File.write` in a task. A hosted runtime owes it; no signature moved |
 | SL-1093 (signal) | `__saw_rt_proc_signal`: one new symbol, a signal to a child that is not reaped yet, behind `Child.signal`, `Child.kill` and `Command.kill_on_drop`. The signal table gains tags `8`, `SIGKILL`, and `9`, `SIGBUS`, which no watch takes. A hosted runtime owes it; no signature moved |
+| SL-1430 | `__saw_rt_fs_status`, `__saw_rt_descriptor_status`, `__saw_rt_fs_access`, `__saw_rt_fs_set_mode`, `__saw_rt_fs_set_times`, `__saw_rt_fs_set_owner`, `__saw_rt_fs_link`, `__saw_rt_fs_symlink`, `__saw_rt_fs_readlink`, `__saw_rt_fs_creation_mask`, `__saw_rt_clock_realtime_nanos`, `__saw_rt_fs_change_fd` and the directory seams `__saw_rt_fs_directory_open`, `_directory_entries`, `_dirent_kind`, `_open_at`, `_remove_at`, `_mkdir_at` and `_rename_at`: nineteen new symbols, a file's whole status, what may be done with it and what is done inside a directory held open (see "The file seams"), which std calls from a later change on. The seams that name a file take a `directory`, `-1` or an open directory, and then one component. `__saw_rt_fs_open` gains modes `3` and `4`, which an older runtime answers `-Invalid`. `__saw_rt_fs_metadata` stays, over `__saw_rt_fs_status`, until std no longer calls it. No signature moved |
 | SL-1422 | `__saw_rt_reactor_register` **widened** its guarantee: a nonzero token names a word that is never freed, so a runtime may latch it at any time, after an unregister too. It was the task's park word, which lived as long as the task, and a poll that had taken an event could latch it after it was freed. A runtime that satisfied the old contract satisfies this one; no signature moved |
 | SL-1429 | `__saw_rt_signal_{number,watch,unwatch,raise,drain}`, `__saw_rt_descriptor_close`, `__saw_rt_fs_readdir`, `__saw_rt_fs_closedir` and `__saw_rt_release_text`: nine new symbols, which std calls from the next change on, in place of `__saw_signal_*` and the C names `close`, `readdir`, `closedir` and `free`. SysError tags 25-32 (`Unsupported`, `IsDirectory`, `NotDirectory`, `DirectoryNotEmpty`, `DifferentFileSystem`, `ReadOnlyFileSystem`, `StorageFull`, `FileTooLarge`); `ENOSPC` moves from tag 15 to 31. `__saw_rt_fs_dirent_name` **changed** contract: its entry is the provider's own and opaque. No existing signature moved |
 | SL-1429 (std) | std calls the nine seams above and the C names `close`, `access`, `readdir`, `closedir` and `free` no longer: a hosted object that uses files, directories, processes, signals, the environment and tasks asks for no C function but `memcpy`, `memmove`, `memset` and the math functions, and its other undefined symbols are seams (sockets are asked for apart). The five `__saw_signal_*` helpers are **removed**: a runtime defines the signal seams alone. A watch whose pipe cannot be made reports its cause (`-Exhausted` and the like). No signature moved |
@@ -2402,9 +2645,14 @@ and moves to Saw when its gap closes:
   pointer.
 - `__saw_rt_thread_detach`: DF-113b's reason plus an atomic exchange over raw
   memory (see its entry).
-- `__saw_rt_fs_metadata`, `__saw_rt_core_count` and
-  `__saw_rt_proc_exit_status`: a per-host struct layout (`stat`, `siginfo_t`)
-  or a per-host C macro (DF-113a).
+- `__saw_rt_fs_metadata`, `__saw_rt_fs_status`, `__saw_rt_descriptor_status`,
+  `__saw_rt_fs_access`, `__saw_rt_fs_set_mode`, `__saw_rt_fs_set_times`,
+  `__saw_rt_fs_set_owner`, `__saw_rt_fs_link`, `__saw_rt_fs_symlink`, `__saw_rt_fs_readlink`,
+  `__saw_rt_fs_creation_mask`, `__saw_rt_fs_directory_open`, `__saw_rt_fs_directory_entries`,
+  `__saw_rt_fs_dirent_kind`, `__saw_rt_fs_open_at`, `__saw_rt_fs_remove_at`,
+  `__saw_rt_fs_mkdir_at`, `__saw_rt_fs_rename_at`, `__saw_rt_core_count` and `__saw_rt_proc_exit_status`: a per-host struct
+  layout (`stat`, `statx`, `siginfo_t`, `timespec`) or a per-host C macro
+  (`AT_*`, `UTIME_*`, `*_OK`) (DF-113a).
 - `__saw_rt_set_nonblocking` and `__saw_rt_set_blocking`: each calls the variadic
   `fcntl(fd, F_SETFL, ...)`. They are in C for a reason that no longer holds
   (DF-113c): Saw does declare variadic externs now (`open` in

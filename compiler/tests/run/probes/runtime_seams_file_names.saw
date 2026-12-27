@@ -1,0 +1,206 @@
+// probe: stated
+// about: `__saw_rt_fs_link`, `__saw_rt_fs_symlink` and `__saw_rt_fs_readlink` make a second name for a file or for a link itself by `follow`, make links that lead nowhere, read back a link's whole text at any length, hand it out for `__saw_rt_release_text`, and name each refusal by its tag (SL-1430)
+// speeds: -O0 -O2
+// c helper: runtime_seams_file_names.c
+// leaks: none
+// prints: -- by path
+// prints: a second name: 0, one file true
+// prints: the file has 2 names
+// prints: a link, not followed: 0, the new name is a link true
+// prints: a link, followed: 0, the new name is a link false, one file with it true
+// prints: a link that leads nowhere, followed, then not: -10 0, a link true
+// prints: refused: a name that is taken -12, a directory -11, a missing file -10, a name in a missing directory -10, through a file -27
+// prints: across file systems, where there are two: -29
+// prints: a link made: 0, it holds its text true true 0
+// prints: it leads nowhere and is a link: true
+// prints: a name that is taken, in a missing directory, through a file: -12 -10 -27
+// prints: a text of 5000 bytes: -16
+// prints: lengths read back whole: 8 of 8
+// prints: readlink of a file, of a directory, of a missing name, through a file, of 5000 bytes: 14 14 10 27 16
+// prints: readlink of a link that leads nowhere: true true 0
+// prints: -- by name in a held directory
+// prints: a second name: 0, one file true
+// prints: the file has 2 names
+// prints: a link, not followed: 0, the new name is a link true
+// prints: a link, followed: 0, the new name is a link false, one file with it true
+// prints: a link that leads nowhere, followed, then not: -10 0, a link true
+// prints: refused: a name that is taken -12, a directory -11, a missing file -10, a name in a missing directory -14, through a file -14
+// prints: across file systems, where there are two: -29
+// prints: a link made: 0, it holds its text true true 0
+// prints: it leads nowhere and is a link: true
+// prints: a name that is taken, in a missing directory, through a file: -12 -14 -14
+// prints: a text of 5000 bytes: -16
+// prints: lengths read back whole: 8 of 8
+// prints: readlink of a file, of a directory, of a missing name, through a file, of 5000 bytes: 14 14 10 14 16
+// prints: readlink of a link that leads nowhere: true true 0
+extern "C" {
+    func __saw_rt_fs_link(existing_directory: Int, existing: UnsafePointer<Int8>, new_directory: Int, name: UnsafePointer<Int8>, follow: Int) -> Int
+    func __saw_rt_fs_symlink(text: UnsafePointer<Int8>, directory: Int, path: UnsafePointer<Int8>) -> Int
+    func __saw_rt_fs_readlink(directory: Int, path: UnsafePointer<Int8>, status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>?
+    func __saw_rt_release_text(text: UnsafePointer<Int8>)
+    func __saw_rt_fs_directory_open(directory: Int, path: UnsafePointer<Int8>, follow: Int) -> Int
+    func __saw_rt_descriptor_close(fd: Int) -> Int
+    func strdup(text: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    func free(block: UnsafePointer<Int8>)
+    func getpid() safe -> Int32
+    func probe_make_scratch(dir: UnsafePointer<Int8>) -> Int
+    func probe_remove_scratch(dir: UnsafePointer<Int8>) -> Int
+    func probe_is_link(directory: Int, path: UnsafePointer<Int8>) -> Int
+    func probe_same_file(directory: Int, first: UnsafePointer<Int8>, second: UnsafePointer<Int8>) -> Int
+    func probe_link_count(directory: Int, path: UnsafePointer<Int8>) -> Int
+    func probe_link_holds(directory: Int, path: UnsafePointer<Int8>, text: UnsafePointer<Int8>) -> Int
+    func probe_equal(first: UnsafePointer<Int8>, second: UnsafePointer<Int8>) -> Int
+    func probe_long_name() -> UnsafePointer<Int8>
+    func probe_text(length: Int) -> UnsafePointer<Int8>
+    func probe_other_file_system(dir: UnsafePointer<Int8>) -> UnsafePointer<Int8>?
+}
+
+// The directory the seams are asked in: -1 for a path, else a held directory.
+unsafe static var HELD: Int = 0 - 1
+static NO_FOLLOW: Int = 0
+static FOLLOW: Int = 1
+
+func at(dir: String, name: String) unsafe -> String {
+    if HELD < 0 { return "{dir}/{name}" }
+    name
+}
+
+func c_text(text: String) unsafe -> UnsafePointer<Int8> {
+    strdup(text.c_string()!)
+}
+
+func link(existing: String, name: String, follow: Int) unsafe -> Int {
+    let from = c_text(existing)
+    let to = c_text(name)
+    let answer = __saw_rt_fs_link(HELD, from, HELD, to, follow)
+    free(from)
+    free(to)
+    answer
+}
+
+func same(first: String, second: String) unsafe -> Bool {
+    let a = c_text(first)
+    let b = c_text(second)
+    let answer = probe_same_file(HELD, a, b) != 0
+    free(a)
+    free(b)
+    answer
+}
+
+func is_link(path: String) unsafe -> Bool {
+    let text = c_text(path)
+    let answer = probe_is_link(HELD, text) != 0
+    free(text)
+    answer
+}
+
+func symlink(text: UnsafePointer<Int8>, path: String) unsafe -> Int {
+    let place = c_text(path)
+    let answer = __saw_rt_fs_symlink(text, HELD, place)
+    free(place)
+    answer
+}
+
+// Whether the link at `path` holds `text` by the system's reading and by the
+// seam's, and the status the seam gave.
+func read_back(path: String, text: UnsafePointer<Int8>) unsafe -> String {
+    let at = c_text(path)
+    var status = 0 - 1
+    let held = probe_link_holds(HELD, at, text) != 0
+    let result = __saw_rt_fs_readlink(HELD, at, (&var status) as UnsafePointer<Int>)
+    free(at)
+    if let read = result {
+        let equal = probe_equal(read, text) != 0
+        __saw_rt_release_text(read)
+        return "{held} {equal} {status}"
+    }
+    "{held} NULL {status}"
+}
+
+func readlink_status(path: String) unsafe -> Int {
+    let at = c_text(path)
+    let status = readlink_status_of(at)
+    free(at)
+    status
+}
+
+
+func readlink_status_of(at: UnsafePointer<Int8>) unsafe -> Int {
+    var status = 0 - 1
+    let result = __saw_rt_fs_readlink(HELD, at, (&var status) as UnsafePointer<Int>)
+    if let read = result {
+        __saw_rt_release_text(read)
+        return 0 - 100
+    }
+    status
+}
+
+func run(dir: String, dir_text: UnsafePointer<Int8>) unsafe {
+    let f = at(dir, "f")
+    let l = at(dir, "l")
+    let d = at(dir, "d")
+
+    print("a second name: {link(f, at(dir, "h1"), NO_FOLLOW)}, one file {same(f, at(dir, "h1"))}")
+    let counted = c_text(f)
+    print("the file has {probe_link_count(HELD, counted)} names")
+    free(counted)
+    print("a link, not followed: {link(l, at(dir, "h2"), NO_FOLLOW)}, the new name is a link {is_link(at(dir, "h2"))}")
+    print("a link, followed: {link(l, at(dir, "h3"), FOLLOW)}, the new name is a link {is_link(at(dir, "h3"))}, one file with it {same(f, at(dir, "h3"))}")
+    print("a link that leads nowhere, followed, then not: {link(d, at(dir, "h4"), FOLLOW)} {link(d, at(dir, "h4"), NO_FOLLOW)}, a link {is_link(at(dir, "h4"))}")
+    print("refused: a name that is taken {link(f, at(dir, "h1"), NO_FOLLOW)}, a directory {link(at(dir, "sub"), at(dir, "h5"), NO_FOLLOW)}, a missing file {link(at(dir, "nothing"), at(dir, "h5"), NO_FOLLOW)}, a name in a missing directory {link(f, at(dir, "nothing/h5"), NO_FOLLOW)}, through a file {link(f, "{f}/h5", NO_FOLLOW)}")
+    var across = 0 - 29
+    if let other = probe_other_file_system(dir_text) && HELD < 0 {
+        let name = c_text(at(dir, "f"))
+        across = __saw_rt_fs_link(HELD, name, HELD, other, NO_FOLLOW)
+        free(name)
+    }
+    print("across file systems, where there are two: {across}")
+
+    // links
+    let made = symlink(probe_text(5), at(dir, "s1"))
+    print("a link made: {made}, it holds its text {read_back(at(dir, "s1"), probe_text(5))}")
+    print("it leads nowhere and is a link: {is_link(at(dir, "s1"))}")
+    print("a name that is taken, in a missing directory, through a file: {symlink(probe_text(5), f)} {symlink(probe_text(5), at(dir, "nothing/s"))} {symlink(probe_text(5), "{f}/s")}")
+    print("a text of 5000 bytes: {symlink(probe_text(5000), at(dir, "s2"))}")
+
+    // texts at and beside the first buffer's size, and beyond it
+    let lengths = [1, 254, 255, 256, 257, 511, 512, 700]
+    var kept = 0
+    for k in 0..lengths.len() {
+        let text = probe_text(lengths[k])
+        let name = at(dir, "t{k}")
+        let _ = symlink(text, name)
+        if read_back(name, text) == "true true 0" { kept += 1 }
+    }
+    print("lengths read back whole: {kept} of {lengths.len()}")
+
+    // read a link that is none, and one that is not there
+    print("readlink of a file, of a directory, of a missing name, through a file, of 5000 bytes: {readlink_status(f)} {readlink_status(at(dir, "sub"))} {readlink_status(at(dir, "nothing"))} {readlink_status("{f}/x")} {readlink_status_of(probe_long_name())}")
+    print("readlink of a link that leads nowhere: {read_back(d, "nowhere".c_string()!)}")
+
+}
+
+func main() unsafe {
+    let dir = "/tmp/saw_file_names_{getpid()}"
+    let dir_text = c_text(dir)
+    if probe_make_scratch(dir_text) != 0 {
+        panic("the scratch was not made")
+    }
+    print("-- by path")
+    run(dir, dir_text)
+    let _ = probe_remove_scratch(dir_text)
+    if probe_make_scratch(dir_text) != 0 {
+        panic("the scratch was not made again")
+    }
+    let held = __saw_rt_fs_directory_open(0 - 1, dir_text, FOLLOW)
+    if held < 0 {
+        panic("no held directory: {}", held)
+    }
+    HELD = held
+    print("-- by name in a held directory")
+    run(dir, dir_text)
+    HELD = 0 - 1
+    let _ = __saw_rt_descriptor_close(held)
+    let _ = probe_remove_scratch(dir_text)
+    free(dir_text)
+}
