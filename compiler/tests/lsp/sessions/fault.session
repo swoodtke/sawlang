@@ -1,7 +1,7 @@
 # A typo that a later stage of the compiler trips over, breaking a rule of its own:
 # the server says the errors, writes the fault to standard error once, and goes on.
 === main.saw
-func a() { let z: [Int; /*b*/b</*c*/c>()] = [1] }
+func /*a*/a() { let /*z*/z: [Int; /*b*/b</*c*/c>()] = [1] }
 
 func /*size*/size(n: Int) -> Int { n }
 
@@ -38,7 +38,9 @@ definition main.saw:u_size -> main.saw:size
 # Mended.
 edit main.saw:b "b<c>()" "1"
 save main.saw
-errors main.saw
+warnings main.saw
+  | a unused-private the function `a` is private
+  | z unused-binding the binding `z` is never read
 definition main.saw:u_size -> main.saw:size
 hover main.saw:u_m
   | ```saw

@@ -18573,7 +18573,9 @@ $ sawc lint src/main.saw
 sawc lint: /work/kernel/saw-project.json: the root of the package `hal`, hal/arm64, is no directory: there is none at /work/kernel/hal/arm64
 ```
 
-`sawc lsp` takes no flags of a check, so the description decides alone. It reads
+`sawc lsp` takes no flags of a check, so the description decides alone, the
+`lint` table too: the editor shows as warnings the findings `sawc lint` prints for
+each file of the package, and none while the program has an error. It reads
 one again when the file, the `Saw.lock` beside a `Saw.toml` or the manifest of a
 package it names has changed and an open file is saved. Where a command stops, it
 shows the error in the editor and checks the project's files alone until the

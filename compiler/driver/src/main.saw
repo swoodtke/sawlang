@@ -126,7 +126,7 @@ import front.{DriverFront, driver_binary_digest, driver_entry_dirs, driver_entry
 import lsp.{driver_lsp, driver_lsp_answers, driver_lsp_coverage}
 import host.{DRIVER_NEWLINE, DRIVER_SLASH, driver_directory_exists, driver_environment, driver_make_directories,
              driver_path, driver_read_bytes, driver_time_line, driver_write_bytes, driver_write_error}
-import project.{driver_project_checking, driver_projects}
+import project.{driver_lint_config, driver_lint_scope, driver_project_checking, driver_projects}
 import session.{DriverSession, driver_session, driver_session_check}
 import sha256.{Sha256}
 
@@ -879,13 +879,6 @@ func driver_lint_arg(args: &Vector<String>, i: Int, config: &var LintConfig, com
         }
     }
     taken
-}
-
-// Records the entry file and the `--module-path` names in `config`, which
-// decide whose findings are loud (`lint_select`).
-func driver_lint_scope(config: &var LintConfig, path: String, names: &Vector<String>) {
-    config.entry = path
-    config.mapped = names.copy()
 }
 
 // THE BUILD GATE: prints the findings `config` enables for the program `p`
@@ -4766,7 +4759,7 @@ func driver_lint_runs(flags: &DriverLintFlags, command: String, mode: LintMode) 
         if std_root.len() == 0 {
             return None
         }
-        var lint = driver_lint_config(&words, &flags, mode)
+        var lint = driver_lint_config(&words, &flags.words, &flags.lint.modules, mode)
         driver_lint_scope(&var lint, path, &names)
         try! runs.push(DriverLintRun(path: path, std_root: std_root, triple: triple, cpu: cpu, features: features,
                                      target: target, freestanding: freestanding, provider: provider, hidden: hidden,
@@ -4776,25 +4769,6 @@ func driver_lint_runs(flags: &DriverLintFlags, command: String, mode: LintMode) 
         return None
     }
     move runs
-}
-
-// The findings asked for by a project's `-W` operands `words` and then by the
-// command's own flags, which come last and so decide.
-func driver_lint_config(words: &Vector<String>, flags: &DriverLintFlags, mode: LintMode) -> LintConfig {
-    var config = lint_config_start(mode)
-    var k = 0
-    // Every operand has been applied once already, so none is refused here.
-    while k < words.len() {
-        try! lint_config_apply(&var config, words[k])
-        k = k + 1
-    }
-    k = 0
-    while k < flags.words.len() {
-        try! lint_config_apply(&var config, flags.words[k])
-        k = k + 1
-    }
-    config.modules = flags.lint.modules.copy()
-    move config
 }
 
 // `sawc fix`: the fix-its of the lint categories `sawc lint` would report,

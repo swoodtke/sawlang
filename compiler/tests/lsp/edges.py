@@ -284,7 +284,7 @@ def check_std(lane, sawc, work, repo):
     client.settle()
 
     def codes(path):
-        return [e["code"] for e in client.errors.get(path, [])]
+        return [e["code"] for e in client.errors.get(path, []) if e["severity"] == 1]
 
     def ask(mark):
         at = place.main.position(place.main.marks[mark], "utf-8")
@@ -560,7 +560,8 @@ def check_fault_answers(lane, sawc, work, _):
         client.notify("textDocument/didSave", {"textDocument": {"uri": uri_of(path)}})
         client.settle()
         have, want = answers(text), fresh()
-        lane.check([e["code"] for e in client.errors.get(path, [])] == codes, "%s: %s" % (what, client.errors))
+        lane.check([e["code"] for e in client.errors.get(path, []) if e["severity"] == 1] == codes,
+                   "%s: %s" % (what, client.errors))
         lane.check(have == want and len(want) > 12, "%s: the answers are\n%s\nand a fresh server's\n%s" % (what, have, want))
     lane.check(client.said == [], "a fault in a program with errors is shown: %s" % client.said)
     status, err = client.stop()
@@ -686,7 +687,8 @@ def check_driver(lane, sawc, _, repo):
         with open(os.path.join(root, "front.saw")) as fh:
             there = fh.read().split("\n")[found["range"]["start"]["line"]]
         lane.check(line in there, "a jump inside the driver lands on %r" % there)
-    lane.check(client.errors == {}, "the driver has errors: %s" % str(client.errors)[:400])
+    errors = {one: [e for e in found if e["severity"] == 1] for one, found in client.errors.items()}
+    lane.check(not any(errors.values()), "the driver has errors: %s" % str(errors)[:400])
     client.stop()
 
 

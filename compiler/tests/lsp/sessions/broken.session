@@ -40,7 +40,7 @@ errors shapes.saw
 edit main.saw:gap "    let m = \n" ""
 save main.saw
 errors main.saw
-edit main.saw:gap "" "    let m = /*stop*/\n"
+edit main.saw:gap "" "    let /*m*/m = /*stop*/\n"
 save main.saw
 errors main.saw
   | stop parse-error expected an expression
@@ -51,7 +51,8 @@ definition main.saw:u_n -> main.saw:n
 # Mended.
 edit main.saw:stop "\"open" "2"
 save main.saw
-errors main.saw
+warnings main.saw
+  | m unused-binding the binding `m` is never read
 definition main.saw:u_n -> main.saw:n
 # A file that is broken from the start has no answers, and its importer has the
 # errors a build gives it.

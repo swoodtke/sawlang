@@ -24,14 +24,15 @@ func /*first*/first(/*r*/r: &Reading) -> Int {
     shapes./*u_area*/area() + n
 }
 
-/*between*/func last(path: /*u_Path*/Path) -> Int {
+/*between*/func /*last*/last(path: /*u_Path*/Path) -> Int {
     /*u_first*/first(&Reading(value: 1, count: path.as_string().len()))
 }
 === shapes.saw
 public func /*area*/area() -> Int { 1 }
 === steps
 open main.saw
-errors main.saw
+warnings main.saw
+  | last unused-private the function `last` is private
 # A name and a dot.
 edit main.saw:in_first "" "    n./*dot*/\n"
 definition main.saw:u_n -> main.saw:n
@@ -44,7 +45,6 @@ hover main.saw:u_n2
   | n: Int
   | ```
 quiet
-errors main.saw
 # A binding without its value.
 edit main.saw:in_first "    n." "    let /*x*/x ="
 definition main.saw:u_n -> main.saw:n
@@ -130,8 +130,10 @@ definition main.saw:u_area -> shapes.saw:area
 edit main.saw:import "Path}\nimport std.fi" "Path}\nimport std.file.{Fi"
 definition main.saw:u_Path -> "std/path.saw" "public struct Path"
 edit main.saw:import "Path}\nimport std.file.{Fi" "Path}"
-errors main.saw
+warnings main.saw
+  | last unused-private the function `last` is private
 silent
 # Undone to the saved text, there is nothing to say.
 save main.saw
-errors main.saw
+warnings main.saw
+  | last unused-private the function `last` is private

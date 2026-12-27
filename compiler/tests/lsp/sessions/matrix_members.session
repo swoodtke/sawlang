@@ -3,7 +3,7 @@
 === app/main.saw
 import /*u_package*/geometry./*u_module*/lines
 import /*u_root*/geometry
-import /*u_std*/std./*u_std_module*/vector
+/*w_import*/import /*u_std*/std./*u_std_module*/vector
 import /*u_rootless*/parts.bolts
 import helpers
 
@@ -19,7 +19,7 @@ struct Holder: NoCopy { /*d_next*/next: Point?, points: Vector<Point> }
 enum Shape { case Circle(at: Int, /*d_radius*/radius: Int) }
 
 extension Vector</*u_specialized*/String> {
-    func joined(&self) -> Int { self.len() }
+    func /*w_joined*/joined(&self) -> Int { self.len() }
 }
 
 extern "C" {
@@ -29,7 +29,7 @@ extern "C" {
 func main() {
     let p = Point(/*l_init*/diagonal: 3)
     let shape = Shape.Circle(at: 1, /*l_payload*/radius: 2)
-    var holder = Holder(next: p, points: [p])
+    var /*w_holder*/holder = Holder(next: p, points: [p])
     print(p.add(&p, /*l_param*/scale: 2))
     print(holder./*u_next*/next?./*u_chained*/x ?? 0)
     print(holder.next!./*u_forced*/y)
@@ -61,7 +61,10 @@ public func count() -> Int { 1 }
                             {"name": "parts", "root": "packages/parts/src"}]}
 === steps
 open app/main.saw
-errors app/main.saw
+warnings app/main.saw
+  | w_import unused-import this import is unused
+  | w_joined unused-private the method `joined` is private
+  | w_holder unused-binding `holder.points[0].x = 4` is a lost write
 definition app/main.saw:u_self_x -> app/main.saw:d_x
 definition app/main.saw:u_ref_y -> app/main.saw:d_y
 definition app/main.saw:u_next -> app/main.saw:d_next

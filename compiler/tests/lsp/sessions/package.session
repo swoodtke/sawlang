@@ -14,7 +14,7 @@ public func /*size*/size() -> Int { 1 }
 === app/src/apart.saw
 import sizes
 
-func alone() -> Int { sizes./*u_size*/size() }
+func /*alone*/alone() -> Int { sizes./*u_size*/size() }
 === app/tests/first.saw
 import app.shapes
 
@@ -42,7 +42,8 @@ errors app/src/apart.saw
 edit app/src/sizes.saw:measure "measure" "size"
 save app/src/sizes.saw
 errors app/src/shapes.saw
-errors app/src/apart.saw
+warnings app/src/apart.saw
+  | alone unused-private the function `alone` is private
 write app/src/later.saw "func wrong() -> Int { /*wrong*/missing }\n"
 save app/src/main.saw
 errors app/src/later.saw

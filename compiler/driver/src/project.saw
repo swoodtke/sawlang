@@ -4,7 +4,7 @@
 
 import cache.{driver_cache_token}
 import host.{driver_directory_exists, driver_environment, driver_path, driver_read_bytes}
-import sawtypecheck.lint.{LintGroup, LintMode, lint_config_apply, lint_config_start}
+import sawtypecheck.lint.{LintConfig, LintGroup, LintMode, lint_config_apply, lint_config_start}
 import std.env.{Env}
 import std.file.{File}
 import std.json.{JsonValue}
@@ -770,6 +770,37 @@ extension DriverProjectReader {
         }
         return move found
     }
+}
+
+// THE LINT CONFIGURATION: the findings asked for by a project's `-W` operands
+// `words`, then by the command's own `flag_words`, which come last and so
+// decide, with the `--lint-module` names `modules`. `mode` is the command's.
+// ENTRY POINTS:
+//     driver_lint_runs
+//     lint_found
+public(package) func driver_lint_config(words: &Vector<String>, flag_words: &Vector<String>,
+                                        modules: &Vector<String>, mode: LintMode) -> LintConfig {
+    var config = lint_config_start(mode)
+    var k = 0
+    // Every operand has been applied once already, so none is refused here.
+    while k < words.len() {
+        try! lint_config_apply(&var config, words[k])
+        k = k + 1
+    }
+    k = 0
+    while k < flag_words.len() {
+        try! lint_config_apply(&var config, flag_words[k])
+        k = k + 1
+    }
+    config.modules = modules.copy()
+    move config
+}
+
+// Records the entry file and the `--module-path` names in `config`, which
+// decide whose findings are loud (`lint_select`).
+public(package) func driver_lint_scope(config: &var LintConfig, path: String, names: &Vector<String>) {
+    config.entry = path
+    config.mapped = names.copy()
 }
 
 // How specific the lint name `name` is: `all` is 0, a group 1, any other 2.

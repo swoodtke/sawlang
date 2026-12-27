@@ -1,6 +1,6 @@
 # The matrix's rows for locals, types, functions and calls.
 === main.saw
-import shapes
+/*w_import*/import shapes
 import shapes.{Point as Spot, area}
 import std.path.{Path}
 import std.time
@@ -36,7 +36,7 @@ func /*d_twice*/twice(/*d_n*/n: Int) -> Int { /*u_n*/n * 2 }
 func /*d_pick_int*/pick(a: Int) -> Int { a }
 func /*d_pick_text*/pick(a: String) -> Int { a.len() }
 
-func /*d_largest*/largest</*d_s*/S: /*u_bound*/Shape>(one: &S, unit: S./*u_item*/Unit) -> Int { one./*u_requirement*/size() }
+func /*d_largest*/largest</*d_s*/S: /*u_bound*/Shape>(one: &S, /*w_unit*/unit: S./*u_item*/Unit) -> Int { one./*u_requirement*/size() }
 
 func describe(event: &Event) -> Int {
     match event {
@@ -77,7 +77,9 @@ public struct /*d_point*/Point { /*d_x*/x: Int, y: Int }
 public func /*d_area*/area(of: &Point) -> Int { of.x * of.y }
 === steps
 open main.saw
-errors main.saw
+warnings main.saw
+  | w_import unused-import this import is unused
+  | w_unit unused-binding the parameter `unit` is never read
 silent
 definition main.saw:u_local -> main.saw:d_square
 definition main.saw:u_n -> main.saw:d_n

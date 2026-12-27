@@ -1,0 +1,22 @@
+# A change of the lint table is read at the next save: to a table with as many words,
+# and then to one with a word more at the end.
+=== app/main.saw
+func main() {
+    let /*unread*/unread = 1
+}
+
+func /*idle*/idle() -> Int { 1 }
+=== saw-project.json
+{"version": 1, "packages": [{"name": "app", "root": "app"}],
+ "lint": {"allow": ["unused-binding"]}}
+=== steps
+open app/main.saw
+warnings app/main.saw
+  | idle unused-private the function `idle`
+write saw-project.json "{\"version\": 1, \"packages\": [{\"name\": \"app\", \"root\": \"app\"}],\n \"lint\": {\"allow\": [\"unused-private\"]}}\n"
+save app/main.saw
+warnings app/main.saw
+  | unread unused-binding the binding `unread`
+write saw-project.json "{\"version\": 1, \"packages\": [{\"name\": \"app\", \"root\": \"app\"}],\n \"lint\": {\"allow\": [\"unused-private\", \"unused-binding\"]}}\n"
+save app/main.saw
+warnings app/main.saw

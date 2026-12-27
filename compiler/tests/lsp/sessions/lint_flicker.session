@@ -1,0 +1,28 @@
+# A finding does not go and come back at a save: each list sent for the file has it,
+# the one that comes before the borrow check too. A use after a move, which only the
+# borrow check finds, takes it back in the end.
+=== main.saw
+struct Bag: NoCopy { items: Vector<Int> }
+
+func main() {
+    let /*unread*/unread = 1
+    let bag = Bag(items: [1])
+    let kept = move bag
+/*late*/    print(kept.items.len())
+}
+=== steps
+open main.saw
+kept main.saw unused-binding
+save main.saw
+kept main.saw unused-binding
+warnings main.saw
+  | unread unused-binding the binding `unread`
+edit main.saw:late "" "    print(/*bad*/bag.items.len())\n"
+save main.saw
+errors main.saw
+  | bad move.use-after
+edit main.saw:late "    print(bag.items.len())\n" ""
+save main.saw
+kept main.saw unused-binding
+warnings main.saw
+  | unread unused-binding the binding `unread`

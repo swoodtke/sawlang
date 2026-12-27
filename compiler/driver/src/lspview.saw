@@ -8,7 +8,7 @@ import host.{driver_path}
 import lspmend.{LspMended, lsp_mend, lsp_word_in}
 import lsptarget.{lsp_module}
 import lsptext.{lsp_line_of, lsp_line_starts}
-import project.{DriverChecking}
+import project.{DriverChecking, driver_lint_config, driver_lint_scope}
 import sawmir.model.{MirDiag}
 import sawparse.api.{parse_source}
 import sawparse.diag.{diagnostic_id, independent_diagnostics}
@@ -16,6 +16,8 @@ import sawresolve.given.{ResGiven, res_given}
 import sawresolve.layer.{FrontLayer}
 import sawresolve.loader.{res_mapping, res_read_file, res_real_path}
 import sawresolve.model.{ResModuleKind}
+import sawtypecheck.lint.{LintMode}
+import sawtypecheck.lintselect.{lint_select}
 import sawtypecheck.program.{TcTarget}
 import session.{DriverSession, driver_session, driver_session_borrows, driver_session_view}
 import std.directory.{Directory}
@@ -31,7 +33,8 @@ static VIEW_NODE_BYTES: Int = 6
 
 // What a view is a view of: the std, the target and the profile it is checked
 // for, the packages it names, and, by `package`, the index among them of the
-// one it holds every file of; -1 for a view of the file `entry` alone.
+// one it holds every file of; -1 for a view of the file `entry` alone. `words`
+// are the `-W` operands of its project's lint table.
 public struct LspSetup: NoCopy {
     std_root: String
     triple: String
@@ -45,6 +48,7 @@ public struct LspSetup: NoCopy {
     dirs: Vector<String>
     package: Int
     entry: String
+    words: Vector<String>
 }
 
 // The setup of the file whose real path is `real`, checked as `found` says, or
@@ -71,7 +75,7 @@ public func lsp_setup(found: &DriverChecking, real: String) -> Result<LspSetup, 
     }
     return LspSetup(std_root: std_root, triple: triple, cpu: found.cpu, features: found.features,
                     freestanding: found.freestanding, provider: found.provider, hidden: found.hidden, target: target,
-                    names: found.names.copy(), dirs: found.dirs.copy(), package: package, entry: real)
+                    names: found.names.copy(), dirs: found.dirs.copy(), package: package, entry: real, words: found.words.copy())
 }
 
 extension LspSetup {
@@ -85,8 +89,14 @@ extension LspSetup {
 
     // Whether both are one view.
     public func same_view(&self, other: &LspSetup) -> Bool {
-        if not self.same_ground(&other) || self.names.len() != other.names.len() || self.package != other.package {
+        if (not self.same_ground(&other) || self.names.len() != other.names.len() || self.package != other.package
+            || self.words.len() != other.words.len()) {
             return false
+        }
+        for k in 0..self.words.len() {
+            if not self.words[k].equals(other.words[k]) {
+                return false
+            }
         }
         for k in 0..self.names.len() {
             if not self.names[k].equals(other.names[k]) || not self.dirs[k].equals(other.dirs[k]) {
@@ -155,7 +165,10 @@ public struct LspSource: NoCopy {
 // path; `sources` the files that are not checked as they are on disk; `std_key`
 // the std the session holds. `layer` is the entry's layer while only typecheck
 // has run on it. `errors` is what the last check found, each in its file's own
-// text, and `sent` whether the editor has been given them. `used` is when a
+// text, and `sent` whether the editor has been given them. `warnings` are the
+// lint findings of the package's files, each in its file's own text, which a
+// program without an error alone has: found with typecheck's, and taken back when
+// the borrow check finds an error. `used` is when a
 // question last came to it.
 public struct LspView {
     setup: LspSetup
@@ -165,6 +178,7 @@ public struct LspView {
     sources: Vector<LspSource>
     layer: FrontLayer?
     errors: Vector<LspError>
+    warnings: Vector<LspError>
     sent: Bool
     used: Int
 }
@@ -193,7 +207,7 @@ public(package) func lsp_view(setup: LspSetup, compiler: String, cached: Bool, s
     var key = ""
     let session = view_session(&setup, compiler, cached, move std, &var key)
     LspView(setup: move setup, session: move session, std_key: key, files: Vector<String>(),
-            sources: Vector<LspSource>(), layer: None, errors: Vector<LspError>(), sent: false, used: 0)
+            sources: Vector<LspSource>(), layer: None, errors: Vector<LspError>(), warnings: Vector<LspError>(), sent: false, used: 0)
 }
 
 // The texts a new view of `setup` reads std's files from that do not parse on
@@ -570,6 +584,12 @@ extension LspView {
         if not missing && self.session.ran && self.stands(&sources, &files) {
             self.sources = move sources
             self.errors = self.found()
+            // What withheld the warnings may be gone with no edit of this program's.
+            if self.has_errors() {
+                self.warnings.clear()
+            } else if self.warnings.len() == 0 {
+                self.warnings = self.lint_found()
+            }
             return
         }
         self.layer = None
@@ -593,6 +613,7 @@ extension LspView {
         }
         self.sources = move sources
         self.errors = self.found()
+        self.warnings = self.lint_found()
     }
 
     // Whether the texts to check, `sources`' and the disk's, are all the ones the
@@ -710,6 +731,9 @@ extension LspView {
         }
         driver_session_borrows(&var self.session, layer)
         self.errors = self.found()
+        if self.has_errors() {
+            self.warnings.clear()
+        }
         let texts: Vector<String> = [self.session.cut.checked, self.session.cut.verified, self.session.cut.elaborated]
         for text in texts {
             for line in text.lines() {
@@ -721,11 +745,31 @@ extension LspView {
         move out
     }
 
+    // Whether the file whose real path is `real` is of the program: one it holds,
+    // parsed or not, or a file of its package. An open file of another package, or
+    // of none, is not, and says nothing of the program.
+    func is_of(&self, real: String) -> Bool {
+        if self.holds(real) {
+            return true
+        }
+        for k in 0..self.files.len() {
+            if res_real_path(&self.files[k]).equals(real) {
+                return true
+            }
+        }
+        false
+    }
+
     // Whether the program has an error, as the stages recorded them: one that is
-    // not shown because a broken file's mending may have caused it counts too.
+    // not shown because a broken file's mending may have caused it counts too. A
+    // file that does not parse counts when it is of the program (`is_of`).
+    // ENTRY POINTS:
+    //     lint_found
+    //     check_borrows
+    //     finish
     public func has_errors(&self) -> Bool {
         for k in 0..self.sources.len() {
-            if self.sources[k].errors.len() > 0 {
+            if self.sources[k].errors.len() > 0 && self.is_of(self.sources[k].real) {
                 return true
             }
         }
@@ -779,6 +823,49 @@ extension LspView {
         move out
     }
 
+    // THE LINT FINDINGS the editor shows: for each file of the package (the entry
+    // alone for a view of one file), what `sawc lint` prints for that file as its
+    // entry under the project's lint table, and only of a program that has no
+    // error so far. Typecheck alone decides the findings, so they are found once
+    // per check, before the borrow check, which takes them back when it finds an
+    // error (`check_borrows`). Never std's, a dependency's or another project's
+    // file.
+    // ENTRY POINTS:
+    //     check
+    func lint_found(&self) -> Vector<LspError> {
+        var out = Vector<LspError>()
+        if self.has_errors() {
+            return move out
+        }
+        var reals = Vector<String>()
+        if self.setup.package < 0 {
+            try! reals.push(self.setup.entry)
+        } else {
+            for k in 0..self.files.len() {
+                try! reals.push(res_real_path(&self.files[k]))
+            }
+        }
+        var modules = Vector<Int>()
+        for k in 0..reals.len() {
+            try! modules.push(self.module(reals[k]))
+        }
+        // No module is mapped, so every one but std's is loud, and the package's are
+        // taken from them: for a file that is the entry, `sawc lint` selects the same.
+        var config = driver_lint_config(&self.setup.words, &Vector<String>(), &Vector<String>(), LintMode.Lint)
+        driver_lint_scope(&var config, "", &Vector<String>())
+        borrow let p = self.session.cut.drops.bc.mir.tc {
+            let selection = lint_select(&p, &config)
+            for j in 0..selection.found.len() {
+                let w = selection.found[j]
+                if let k = modules.index_of(&w.module) {
+                    try! out.push(LspError(real: reals[k], text: p.res.module_text(w.module), start: w.start, end: w.end,
+                                           id: w.lint.name(), message: w.message))
+                }
+            }
+        }
+        move out
+    }
+
     func add_errors(&self, out: &var Vector<LspError>, diags: &Vector<MirDiag>) {
         for k in 0..diags.len() {
             let d = diags[k]
@@ -818,6 +905,9 @@ extension LspView {
     // in its message or on its lines, something a broken file's mending touched.
     func is_mending(&self, text: &String, start: Int, end: Int, message: &String) -> Bool {
         for k in 0..self.sources.len() {
+            if not self.is_of(self.sources[k].real) {
+                continue
+            }
             if let made = self.sources[k].mended {
                 for word in made.touched {
                     if lsp_word_in(&message, &word, 0, message.len()) {

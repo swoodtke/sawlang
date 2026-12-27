@@ -1,0 +1,64 @@
+# The warnings of a package are withheld while its program has an error, and only
+# then: a file of another package that does not parse, open or not, mended, closed or
+# removed, does not take them, and they are back with no edit of the package's own
+# once what withheld them is gone.
+=== a/main.saw
+import helper
+
+func main() {
+    let /*unread*/unread = 1
+    print(helper.twice(2))
+}
+=== a/helper.saw
+public func twice(n: Int) -> Int { /*body*/n * 2 }
+=== b/main.saw
+func main() { print(/*p*/2) }
+=== saw-project.json
+{"version": 1, "packages": [{"name": "a", "root": "a"}, {"name": "b", "root": "b"}]}
+=== steps
+open b/main.saw
+edit b/main.saw:p "2)" "2"
+save b/main.saw
+# Another package's file does not parse, and is open when this one is.
+open a/main.saw
+warnings a/main.saw
+  | unread unused-binding the binding `unread`
+# Mended; the other package's save, and one of this with no edit, leave them.
+edit b/main.saw:p "2" "2)"
+save b/main.saw
+save a/main.saw
+warnings a/main.saw
+  | unread unused-binding the binding `unread`
+# Broken again and closed while it is.
+edit b/main.saw:p "2)" "2"
+save b/main.saw
+close b/main.saw
+save a/main.saw
+warnings a/main.saw
+  | unread unused-binding the binding `unread`
+# Removed on disk while it does not parse.
+open b/main.saw
+remove b/main.saw
+save a/main.saw
+warnings a/main.saw
+  | unread unused-binding the binding `unread`
+# An error of this program, mended in a file that is not the one looked at.
+open a/helper.saw
+edit a/helper.saw:body "n * 2" "n * /*bad*/\"s\""
+save a/helper.saw
+errors a/helper.saw
+  | bad type.mismatch
+warnings a/main.saw
+edit a/helper.saw:bad "\"s\"" "2"
+save a/helper.saw
+warnings a/main.saw
+  | unread unused-binding the binding `unread`
+# The same, mended on disk behind the editor's back and found at a save of the other file.
+edit a/helper.saw:bad "2" "/*bad2*/\"s\""
+save a/helper.saw
+warnings a/main.saw
+close a/helper.saw
+disk a/helper.saw:bad2 "\"s\"" "2"
+save a/main.saw
+warnings a/main.saw
+  | unread unused-binding the binding `unread`

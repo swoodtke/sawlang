@@ -15,6 +15,9 @@
 - std changed under a running server, and a broken file of it;
 - half-written files (broken.py): each way typing breaks a file, how many of its
   names keep their answers, and that none gets another;
+- the lint oracle (lint_oracle.py): the warnings the server publishes for each file of
+  Blade, of each package of `libs/` and of the compiler's `typecheck/`, with findings
+  put in, are what `sawc lint` prints for it;
 - coverage: the share of the names of `blade/src/builder.saw` and
   `compiler/typecheck/src/bodies.saw` with a definition, which may only rise
   (`FLOORS`), and a jump from the driver to the module it imports by a bare name.
@@ -36,6 +39,11 @@ file, whose text may name places, `/*place*/`; `=== steps` starts the steps:
     errors FILE                       then `  | PLACE ID TEXT` for each error, TEXT a
                                       part of its message; none for no line. A
                                       PLACE of `a-b` says where the error ends too
+    warnings FILE                     the same for the lint warnings, ID the category;
+                                      `errors` fails on a warning and this on an error
+    kept FILE CODE                    every list sent for FILE since the last open or save
+                                      has a diagnostic of CODE, and one was sent: a
+                                      finding does not go and come back
     quiet                             the last question sent no list of errors
     faults "TEXT"...                  what the server has on standard error as it ends:
                                       an INVARIANT line that holds each TEXT, and
@@ -160,6 +168,12 @@ class Session:
                 except Failed as e:
                     note("%s: %s" % (line, e))
             at = "the end"
+            # A program with an error has no warning, in any list that was sent.
+            for one in self.client.log:
+                kinds = {e["severity"] for e in one["params"].get("diagnostics", [])} \
+                    if one["method"] == "textDocument/publishDiagnostics" else set()
+                if kinds == {1, 2}:
+                    note("a list has errors and warnings: %s" % one["params"])
             status, err = self.client.stop()
             lines = err.splitlines()
             if status != 0 or len(lines) != len(self.faults) or not all(
@@ -196,6 +210,7 @@ class Session:
         return out
 
     def step_open(self, name, _):
+        self.sent_from = len(self.client.log) if hasattr(self, "client") else 0
         self.shown[name] = self.disk[name].copy() if name in self.disk else Text("")
         self.versions[name] = 1
         self.client.notify("textDocument/didOpen", {"textDocument": {
@@ -208,6 +223,7 @@ class Session:
         self.client.settle()
 
     def step_save(self, name, _):
+        self.sent_from = len(self.client.log)
         self.disk[name] = self.shown[name].copy()
         self.store(name)
         self.client.notify("textDocument/didSave", {"textDocument": {"uri": uri_of(self.path(name))}})
@@ -346,14 +362,22 @@ class Session:
             raise Failed("it is:\n" + "\n".join("  | " + one for one in out))
 
     def step_errors(self, name, lines):
+        self.listed(name, lines, 1)
+
+    def step_warnings(self, name, lines):
+        self.listed(name, lines, 2)
+
+    def listed(self, name, lines, severity):
+        """The diagnostics of `name` are all of `severity`, and are `lines`."""
         text = self.shown.get(name) or self.disk.get(name) or Text("")
         found = self.client.errors.get(self.path(name), [])
-        out = ["%s %s" % (e["code"], e["message"]) for e in found]
-        if len(found) != len(lines):
+        out = ["%s %s %s at %d:%d" % (e["severity"], e["code"], e["message"], e["range"]["start"]["line"] + 1,
+                                      e["range"]["start"]["character"]) for e in found]
+        if len(found) != len(lines) or any(e["severity"] != severity for e in found):
             raise Failed("they are:\n" + "\n".join("  | %s" % one for one in out))
         for e, line in zip(found, lines):
-            mark, rule, part = line.split(" ", 2)
-            if (e["code"], e["severity"], e["source"]) != (rule, 1, "sawc") or part not in e["message"]:
+            mark, rule, part = (line.split(" ", 2) + [""])[:3]
+            if (e["code"], e["source"]) != (rule, "sawc") or part not in e["message"]:
                 raise Failed("they are:\n" + "\n".join("  | %s" % one for one in out))
             mark, _, last = mark.partition("-")
             if mark not in text.marks or (last and last not in text.marks):
@@ -362,6 +386,15 @@ class Session:
                 raise Failed("%s ends at %s" % (rule, e["range"]))
             if e["range"]["start"] != text.position(text.marks[mark], self.encoding):
                 raise Failed("%s is at %s" % (rule, e["range"]))
+
+    def step_kept(self, rest, _):
+        name, code = rest.split(" ")
+        lists = [one["params"]["diagnostics"] for one in self.client.log[self.sent_from:]
+                 if one["method"] == "textDocument/publishDiagnostics"
+                 and path_of(one["params"]["uri"]) == self.path(name)]
+        lacking = [[e["code"] for e in one] for one in lists if not any(e["code"] == code for e in one)]
+        if not lists or lacking:
+            raise Failed("%d lists were sent, those without `%s`: %s" % (len(lists), code, lacking))
 
     def step_quiet(self, _, __):
         if self.sent:
@@ -452,6 +485,7 @@ def run(names=()):
     """(the failures, {what was counted: how many})."""
     import broken
     import edges
+    import lint_oracle
     lane = Lane()
     shutil.rmtree(WORK, ignore_errors=True)
     os.makedirs(WORK)
@@ -462,6 +496,7 @@ def run(names=()):
         counts["lsp names with a definition"] = check_coverage(lane, copy)
         counts["lsp names in broken files"] = broken.check(lane, copy, os.path.join(WORK, "blade", "blade", "src"), 1)[0]
         counts["lsp names in half-written programs"] = broken.check_cases(lane, copy, os.path.join(WORK, "cases"))[0]
+        counts["lsp lint files"], counts["lsp lint findings"] = lint_oracle.check(lane, copy, WORK, REPO)
         counts["lsp checks"] = lane.checks
     return lane.failures, counts
 

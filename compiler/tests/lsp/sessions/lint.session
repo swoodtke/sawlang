@@ -1,0 +1,102 @@
+# Lint findings are the warnings of a program that has no error: what `sawc lint` prints
+# for each file of the package under the project's lint table, shown wherever errors
+# are, each with its category as the code. A category that is on by default, one that
+# is off, one the table turns on, one it turns off, and a `deny`, which is a warning here.
+=== app/src/main.saw
+import shapes
+
+/*top*/func main() {
+    let /*unread*/unread = 1
+    print(shapes.area())
+}
+
+func /*idle*/idle() -> Int { 1 }
+
+@lint(allow=unused-binding)
+func /*quiet*/quiet() { let hidden = 1 }
+
+@lint(allow=/*stale*/unwritten-var)
+func /*calm*/calm() { let /*shown*/shown = 1 }
+=== app/src/shapes.saw
+public func /*area*/area() -> Int {
+    var /*once*/once = 2
+    /*end*/once
+}
+=== saw-project.json
+{"version": 1, "packages": [{"name": "app", "root": "app/src"}],
+ "lint": {"deny": ["unwritten-var"], "warn": ["missing-docs"], "allow": ["unused-private"]}}
+=== steps
+open app/src/main.saw
+silent
+# `idle` is unused and private, and the table allows it; `area` has no docs, which is
+# off unless the table says so; `once` is never written, which the table denies.
+# `quiet` holds a binding nothing reads, which its `@lint` allows; the one of `calm`
+# allows what is not found there, which is a finding.
+warnings app/src/main.saw
+  | unread unused-binding the binding `unread` is never read
+  | shown unused-binding the binding `shown` is never read
+  | stale unused-lint
+warnings app/src/shapes.saw
+  | once unwritten-var `once` is declared `var`
+  | area missing-docs `area`
+# An error put in: the warnings of both files go in the same message.
+edit app/src/main.saw:unread "unread = 1" "unread: Int = /*bad*/\"s\""
+save app/src/main.saw
+errors app/src/main.saw
+  | bad type.mismatch
+warnings app/src/shapes.saw
+# Taken out: they come back.
+edit app/src/main.saw:unread "unread: Int = \"s\"" "unread = 1"
+save app/src/main.saw
+warnings app/src/main.saw
+  | unread unused-binding the binding `unread` is never read
+  | shown unused-binding the binding `shown` is never read
+  | stale unused-lint
+warnings app/src/shapes.saw
+  | once unwritten-var `once` is declared `var`
+  | area missing-docs `area`
+# What is not saved is what the editor shows at another file's save.
+open app/src/shapes.saw
+edit app/src/shapes.saw:end "once" "once + 1"
+edit app/src/shapes.saw:once "once = 2" "once = 2\n    let /*twice*/twice = 2"
+save app/src/main.saw
+warnings app/src/shapes.saw
+  | once unwritten-var `once` is declared `var`
+  | area missing-docs `area`
+  | twice unused-binding the binding `twice` is never read
+save app/src/shapes.saw
+# A finding in a file that is new to the package comes at the next save.
+write app/src/more.saw "func /*alone*/alone() -> Int { 1 }\npublic func /*bare*/bare() -> Int { 2 }\n"
+save app/src/main.saw
+warnings app/src/more.saw
+  | bare missing-docs `bare`
+# The table is read again at a save: it now allows `unused-binding`, and nothing
+# turns `missing-docs` on or `unused-private` off.
+write saw-project.json "{\"version\": 1, \"packages\": [{\"name\": \"app\", \"root\": \"app/src\"}],\n \"lint\": {\"allow\": [\"unused-binding\"]}}\n"
+save app/src/main.saw
+warnings app/src/main.saw
+  | idle unused-private the function `idle`
+  | quiet unused-private the function `quiet`
+  | calm unused-private the function `calm`
+  | stale unused-lint
+warnings app/src/shapes.saw
+  | once unwritten-var `once` is declared `var`
+warnings app/src/more.saw
+  | alone unused-private
+# A file that does not parse is an error and no warning, in it or in the others, and
+# its mended text is not linted.
+edit app/src/main.saw:unread "unread = 1" "unread = /*stop*/"
+save app/src/main.saw
+errors app/src/main.saw
+  | stop parse-error
+warnings app/src/shapes.saw
+warnings app/src/more.saw
+edit app/src/main.saw:stop "" "1"
+save app/src/main.saw
+warnings app/src/main.saw
+  | idle unused-private the function `idle`
+  | quiet unused-private the function `quiet`
+  | calm unused-private the function `calm`
+  | stale unused-lint
+warnings app/src/shapes.saw
+  | once unwritten-var `once` is declared `var`

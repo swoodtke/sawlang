@@ -75,8 +75,17 @@ there yet, and Neovim says so when asked.
 
 **Errors** appear when a file is opened and saved, never while you type or when you
 jump. The whole package is checked, so a save shows the errors it causes in other
-files; `:lua vim.diagnostic.setqflist()` lists them all. Lint findings are `sawc
-lint`'s alone.
+files; `:lua vim.diagnostic.setqflist()` lists them all.
+
+**Lint findings** are warnings, sent beside the errors at the same times, each with
+its category as the code (`unused-import`). Every file of the package shows what
+`sawc lint` prints for it, under the project's lint table (the default categories
+where it has none), and `@lint(allow=...)` holds. A program with an error shows its
+errors and no warning, a file that does not parse included, and the warnings come
+back once it is mended. A `deny` in the table is a warning here too. Only the
+package's own files have them, never std's or a dependency's. A change to the lint
+table takes effect at the next save. A file that belongs to no package shows the
+findings of that file alone. The fix-its are not offered yet.
 
 **Text not saved yet** is what the answers are about, in every open file. The first
 question after an edit checks the package again, so it takes a moment longer than

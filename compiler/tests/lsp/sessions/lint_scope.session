@@ -1,0 +1,35 @@
+# A package's warnings are its own files': a dependency's file has none from the
+# package that imports it, open in the editor or not, and one program's findings do
+# not come to another's files.
+=== app/src/main.saw
+import low.things
+
+func main() { print(things.thing()) }
+=== low/src/things.saw
+public func thing() -> Int {
+    let /*loose*/loose = 1
+    return 1
+}
+=== other/main.saw
+func main() {
+    let /*extra*/extra = 2
+}
+=== app/describe.json
+{"version": 1, "packages": [{"name": "app", "root": "src"}, {"name": "low", "root": "../low/src"}]}
+=== app/Saw.toml
+=== steps
+open app/src/main.saw
+warnings low/src/things.saw
+open low/src/things.saw
+warnings low/src/things.saw
+save app/src/main.saw
+warnings low/src/things.saw
+warnings app/src/main.saw
+# The one program with a finding is another's, and it has that finding where it is open.
+open other/main.saw
+warnings other/main.saw
+  | extra unused-binding the binding `extra` is never read
+save app/src/main.saw
+warnings low/src/things.saw
+warnings other/main.saw
+  | extra unused-binding the binding `extra` is never read

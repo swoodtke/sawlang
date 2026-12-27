@@ -16,7 +16,7 @@ func main() {
 === steps
 open main.saw
 # Lines added above and between: everything below moves.
-edit main.saw:gap "" "    let c = 5\n    let d = /*u_new*/twice(c)\n"
+edit main.saw:gap "" "    let c = 5\n    let /*w_d*/d = /*u_new*/twice(c)\n"
 definition main.saw:u_area -> shapes.saw:area
 definition main.saw:u_a2 -> main.saw:a
 definition main.saw:u_twice -> main.saw:twice
@@ -60,5 +60,6 @@ definition main.saw:u_copy -> main.saw:a_again
 # Closed with its edit thrown away, the disk's text is the one that counts, for the
 # errors too.
 close shapes.saw
-errors main.saw
+warnings main.saw
+  | w_d unused-binding the binding `d` is never read
 definition main.saw:u_area -> shapes.saw:area

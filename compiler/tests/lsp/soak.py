@@ -10,8 +10,9 @@ and mends them, their project's description and std at random, for N steps.
 
 After each save the errors the server gives of the file are those that `sawc
 drops --check` finds in it in a process of its own, the parser's alone for a file
-that does not parse, and each jump lands on the name that was asked about as the
-client shows it. The fresh `sawc` reads a mirror, whose files hold what the
+that does not parse, its warnings are those `sawc lint` prints for it when no file
+of its package has an error and none otherwise, and each jump lands on the name
+that was asked about as the client shows it. The fresh `sawc` reads a mirror, whose files hold what the
 editor shows of the open ones, saved or not. While another file does not parse,
 the server checks with what it made of that one, which a fresh compiler does not
 know, so those saves are not compared. The summary has the server's peak memory.
@@ -20,7 +21,8 @@ With `--typing` a step is one character typed or taken back, in one of the files
 and saved now and then, with questions in between. Where the text on the screen
 parses, each answer is the one a fresh server gives whose files hold that text;
 where it does not, a name on a line that was there before the typing began has the
-answer it had then, on the line that is now, or none.
+answer it had then, on the line that is now, or none. No warning is sent for a file
+that is not saved.
 """
 import argparse
 import collections
@@ -53,6 +55,7 @@ FILES = {"blade": ("blade/src/builder.saw", "blade/src/manifest.saw", "blade/src
 MIRROR = WORK + "-mirror"
 WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 RECORD = re.compile(r"^ERROR\t(\S+)\t(.*):(\d+):(\d+)\t(.*)$")
+WARNING = re.compile(r"^WARNING\t(\S+)\t(.*):(\d+):(\d+)\t(.*)$")
 KEYWORDS = set("func let var if else while for in return match case struct enum extension import public static move "
                "try guard self Self true false not None break continue init trait type borrow lend and or as".split())
 
@@ -131,6 +134,7 @@ class Soak:
         self.version[rel] += 1
         self.client.notify("textDocument/didOpen", {"textDocument": {
             "uri": uri_of(self.path(rel)), "languageId": "saw", "version": self.version[rel], "text": self.shown[rel]}})
+        self.client.settle()
         self.counts["opened"] += 1
 
     def close(self, rel):
@@ -250,6 +254,8 @@ class Soak:
         text.text = self.shown[rel]
         have = []
         for e in self.client.errors.get(self.path(rel), []):
+            if e["severity"] != 1:
+                continue
             before = text.text[:text.offset(e["range"]["start"], "utf-8")]
             have.append((before.count("\n") + 1, len(before) - before.rfind("\n"), e["code"], e["message"]))
         if broken:
@@ -268,7 +274,48 @@ class Soak:
         if sorted(want) != sorted(have):
             raise Wrong("%s: a fresh sawc finds\n  %s\nand the server\n  %s" % (
                 rel, "\n  ".join(map(str, want)), "\n  ".join(map(str, have))))
+        self.compare_warnings(rel, text, want)
         self.counts["compared, with errors" if want else "compared, clean"] += 1
+
+    def lint(self, rel):
+        """What `sawc lint` prints of `rel` in the mirror, as (line, column, category,
+        message); None when it refuses the program."""
+        args = [build.SAWC, "lint", "--diagnostics=records"]
+        for name, root in PACKAGES.items():
+            args += ["--module-path", "%s=%s" % (name, os.path.join(MIRROR, root))]
+        r = subprocess.run(args + ["--std-root", os.path.join(MIRROR, "std"), os.path.join(MIRROR, rel)],
+                           capture_output=True, text=True)
+        if r.returncode not in (0, 1, 3):
+            raise Wrong("sawc lint exits %d: %s" % (r.returncode, (r.stdout + r.stderr)[-1000:]))
+        if r.returncode == 3:
+            return None
+        out = []
+        for line in r.stdout.splitlines():
+            m = WARNING.match(line)
+            if m and m.group(2) == os.path.join(MIRROR, rel):
+                out.append((int(m.group(3)), int(m.group(4)), m.group(1), m.group(5)))
+        return out
+
+    def compare_warnings(self, rel, text, errors):
+        """The warnings of `rel` are those of `sawc lint`, and none while a file of its
+        package has an error: `errors` are its own, which a fresh compiler found."""
+        package = next(root for root in PACKAGES.values() if rel.startswith(root + "/"))
+        broken = errors or any(
+            e["severity"] == 1 for path, found in self.client.errors.items()
+            if path.startswith(self.path(package) + "/") for e in found)
+        want = [] if broken else self.lint(rel)
+        have = []
+        for e in self.client.errors.get(self.path(rel), []):
+            if e["severity"] == 2:
+                before = text.text[:text.offset(e["range"]["start"], "utf-8")]
+                have.append((before.count("\n") + 1, len(before) - before.rfind("\n"), e["code"],
+                             e["message"].replace("\n", " ")))
+        if want is None:
+            want = []
+        if sorted(want) != sorted(have):
+            raise Wrong("%s: `sawc lint` prints\n  %s\nand the server shows\n  %s" % (
+                rel, "\n  ".join(map(str, want)), "\n  ".join(map(str, have))))
+        self.counts["compared, with warnings" if want else "compared, no warning"] += 1
 
     def project(self):
         """The description broken, or a package left out of it, a save under it,
@@ -462,6 +509,7 @@ class Typing(Soak):
         side = Text("")
         side.text = text
         given = []
+        sent = len(self.client.log)
         for start, name in asked:
             place = {"textDocument": {"uri": uri_of(self.path(rel))}, "position": side.position(start, "utf-8")}
             found = self.client.request("textDocument/definition", place)["result"]
@@ -469,6 +517,14 @@ class Typing(Soak):
             given.append((found and (path_of(found["uri"]).replace(WORK + "/", ""), found["range"]["start"]["line"],
                                      found["range"]["start"]["character"]),
                           hover["contents"]["value"].replace("\n", " ") if hover else ""))
+        # A warning is never sent for a file that is being typed into.
+        for one in self.client.log[sent:]:
+            if one["method"] != "textDocument/publishDiagnostics":
+                continue
+            there = os.path.relpath(path_of(one["params"]["uri"]), WORK)
+            if there in self.shown and self.shown[there] != self.disk[there] and any(
+                    e["severity"] == 2 for e in one["params"]["diagnostics"]):
+                raise Wrong("warnings for %s, which is not saved, while it is typed into" % there)
         whole = self.mirror()
         wanted = self.answers(rel)
         for (start, name), (found, hover) in zip(asked, given):

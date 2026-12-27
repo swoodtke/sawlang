@@ -32,6 +32,7 @@ static LSP_NOT_INITIALIZED: Int = -32_002
 static LSP_MESSAGE_ERROR: Int = 1
 static LSP_MESSAGE_WARNING: Int = 2
 static LSP_SEVERITY_ERROR: Int = 1
+static LSP_SEVERITY_WARNING: Int = 2
 
 // Each change is sent as the range it replaces.
 static LSP_SYNC_INCREMENTAL: Int = 2
@@ -852,13 +853,20 @@ extension LspServer {
 
     // --------------------------------------------------------------- the errors
 
-    // Sends the errors of view `v`: one list for each file that has some, and an
-    // empty one for each that had, whichever view found them, and that this one
-    // holds or that is gone. A file another view alone holds keeps its list.
+    // Sends the errors of view `v`, and its lint warnings beside them: one list
+    // for each file that has some, and an empty one for each that had, whichever
+    // view found them, and that this one holds or that is gone. A file another
+    // view alone holds keeps its list.
     func publish(&var self, v: Int) {
         var files = Vector<String>()
         for k in 0..self.views[v].errors.len() {
             let real = self.views[v].errors[k].real
+            if not files.contains(&real) {
+                try! files.push(real)
+            }
+        }
+        for k in 0..self.views[v].warnings.len() {
+            let real = self.views[v].warnings[k].real
             if not files.contains(&real) {
                 try! files.push(real)
             }
@@ -884,7 +892,7 @@ extension LspServer {
     }
 
     // THE PUBLISHED LIST: the errors view `v` has of the file whose real path is
-    // `real`, where the editor shows them.
+    // `real`, and its warnings after them, where the editor shows them.
     // ENTRY POINTS:
     //     open
     //     closed
@@ -896,16 +904,30 @@ extension LspServer {
         var list = Vector<JsonValue>()
         let b = self.buffer_of(real)
         let utf8 = self.utf8
+        // One text is checked for a file: the editor's screen is made once for it.
         var screen = lsp_screen("", "")
+        var made = false
         for k in 0..self.views[v].errors.len() {
             let e = self.views[v].errors[k]
             if not e.real.equals(real) {
                 continue
             }
-            if not screen.checked.equals(e.text) {
+            if not made {
                 screen = lsp_screen(if b >= 0 { self.buffers[b].shown } else { e.text }, e.text)
+                made = true
             }
-            lsp_add_error(&var list, &e, screen.range(e.start, e.end, utf8))
+            lsp_add_error(&var list, &e, LSP_SEVERITY_ERROR, screen.range(e.start, e.end, utf8))
+        }
+        for k in 0..self.views[v].warnings.len() {
+            let e = self.views[v].warnings[k]
+            if not e.real.equals(real) {
+                continue
+            }
+            if not made {
+                screen = lsp_screen(if b >= 0 { self.buffers[b].shown } else { e.text }, e.text)
+                made = true
+            }
+            lsp_add_error(&var list, &e, LSP_SEVERITY_WARNING, screen.range(e.start, e.end, utf8))
         }
         self.send_errors(self.name_of(real), b, move list)
     }
@@ -1155,13 +1177,14 @@ func lsp_start() -> JsonValue {
     JsonValue.Object(fields: {"start": at.copy(), "end": move at})
 }
 
-// Adds the error `e`, shown at `range`, to `list`; nothing when it is not shown.
-func lsp_add_error(list: &var Vector<JsonValue>, e: &LspError, range: JsonValue?) {
+// Adds the error or warning `e`, of `severity`, shown at `range`, to `list`;
+// nothing when it is not shown.
+func lsp_add_error(list: &var Vector<JsonValue>, e: &LspError, severity: Int, range: JsonValue?) {
     guard let shown = move range else {
         return
     }
     try! list.push(JsonValue.Object(fields: {"range": move shown,
-                                             "severity": JsonValue.Number(value: LSP_SEVERITY_ERROR),
+                                             "severity": JsonValue.Number(value: severity),
                                              "source": JsonValue.Text(value: "sawc"),
                                              "code": JsonValue.Text(value: e.id),
                                              "message": JsonValue.Text(value: e.message)}))

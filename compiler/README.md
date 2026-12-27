@@ -584,7 +584,21 @@ file that lacks a declaration is said in the editor and nothing is checked, sinc
 the checker cannot do without what std declares.
 
 Errors are sent when a file is opened and saved. A question checks unsaved text and
-sends nothing of what it finds; it does send what changed on disk alone. A file
+sends nothing of what it finds; it does send what changed on disk alone.
+
+The lint findings of `sawc lint` go out as warnings in the same lists, at the same
+times and never before (`LspView.lint_found`, run once by `check`: typecheck alone
+decides them). The lists sent before the borrow check carry them when the program
+has no error so far, so they do not flicker, and `check_borrows` takes them back
+when it or drops finds one. Each file of the view's package gets the
+findings `sawc lint` prints for it as its entry, selected by `lint_select` under
+`driver_lint_config` with the `-W` words of the project's lint table; std, a
+dependency and another project's files get none. A program with an error of any
+kind, a hidden one or a file that is mended included, has none (an open file of
+another package, or of none, that does not parse is not of the program and counts for
+nothing, `LspView.is_of`), and the lists that
+carry its errors take back the warnings it had. A file that belongs to no package
+shows the findings of that file alone. A file
 that is removed while it is open is no program's until it is back.
 
 Answers come through one funnel, `lsp_target`, whose comment has the matrix of
@@ -818,7 +832,10 @@ below that runs sawc runs Stage 2. It checks these things.
   breaks one, with a floor for how many names keep their answers, and none may get
   another; `half_written.txt` holds the half-written programs it was found to, by case. The names of Blade's
   `builder.saw` and of `bodies.saw` with a definition may not fall below their
-  floors. `tests/lsp/nvim_lane.py`, the battery's `nvim` stage, does the same in a
+  floors. `lint_oracle.py` holds the warnings the server publishes for each file of
+  Blade, of each package of `libs/` and of the compiler's `typecheck/`, with findings
+  put in, to what `sawc lint` prints for it. `soak.py` compares them too.
+  `tests/lsp/nvim_lane.py`, the battery's `nvim` stage, does the same in a
   headless Neovim with `editor/nvim` and nothing of the user's.
 - **The new std** (`tests/std/std_lane.py`): every module of `std/` resolves,
   typechecks, lowers and has its constants evaluated with no refusal and no
