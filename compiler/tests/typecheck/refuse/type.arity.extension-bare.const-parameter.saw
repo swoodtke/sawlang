@@ -1,0 +1,16 @@
+// refuses: type.arity at 10:11
+// errors: 1
+// a const parameter is written with its type
+// message: `Ring` takes the type parameters `T` and `N`: write `extension Ring<T, const N: Int>`
+
+struct Ring<T, const N: Int> {
+    slots: [T; N]
+}
+
+extension Ring {
+    func size(&self) -> Int {
+        1
+    }
+}
+
+func main() {}

@@ -1,0 +1,8 @@
+// A module whose one error lies at the bytes that the refused extension of `main` has in
+// its own file: a look that forgot which module it is in would drop this one with it.
+// It is long enough to reach there, and nothing in it is refused for what `main` holds;
+// the extension of `main` is refused once, at its head.
+
+public struct Shape { public n: Int }
+
+public func sides() -> Int { "sides" }

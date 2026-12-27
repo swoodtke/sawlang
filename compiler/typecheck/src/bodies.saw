@@ -11334,7 +11334,8 @@ extension TcProgram {
             try! msg.append(" conforms to one only in test code")
         } else if has_next {
             try! msg.append(" has a `next` but conforms to none of them; write `extension ")
-            try! msg.append(self.type_text(t))
+            let nominal = self.nominal_decl(t)
+            try! msg.append(if nominal >= 0 { self.advised_head(self.current, nominal) } else { self.type_text(t) })
             try! msg.append(": Iterator \{ type Item = ...; ... \}`")
         } else if self.is_string(t) {
             try! msg.append(" does not: walk `s.bytes()` or `s.scalars()`")
@@ -14647,7 +14648,7 @@ extension TcProgram {
                 try! out.append(": to make `")
                 try! out.append(self.name_text(self.res.decls[d].name))
                 try! out.append("` conform, write `extension ")
-                try! out.append(self.name_text(self.res.decls[d].name))
+                try! out.append(self.advised_head(viewer, d))
                 try! out.append(": ")
                 try! out.append(head)
                 if tr == known.no_copy || self.requires_nothing(tr) {
@@ -14707,11 +14708,11 @@ extension TcProgram {
         try! msg.append("` has no implicit `init`, and no extension `init` this module sees takes `")
         try! msg.append(self.call_shape_text(&args, false))
         try! msg.append("`: a primitive is constructed only by an `init` an extension declares, so write the value itself, or declare `extension ")
-        try! msg.append(name)
+        try! msg.append(self.advised_head_names(self.current, d))
         try! msg.append(" \{ init")
         try! msg.append(self.call_shape_text(&args, true))
         try! msg.append(" -> ")
-        try! msg.append(name)
+        try! msg.append(self.advised_type(self.current, d))
         try! msg.append(" \{ ... \} \}` and import its module where it is called")
         self.refuse(e, "init.no-implicit", msg.build())
     }

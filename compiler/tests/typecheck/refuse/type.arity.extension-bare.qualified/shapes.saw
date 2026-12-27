@@ -1,0 +1,3 @@
+public struct R<T> {
+    v: T
+}

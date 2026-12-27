@@ -466,6 +466,46 @@ extension ResProgram {
         self.pop_scope()
     }
 
+    // An extension head that writes no parameter over a generic type is
+    // refused by typecheck at the head, and its members are never checked: the
+    // type's own parameters stay in scope here, so a member that names one
+    // draws no second refusal. (SL-1453)
+    func bind_bare_head_parameters(&var self, x: Int, target: ResBinding) {
+        if target.kind != ResBindKind.Decl || target.decl < 0 {
+            return
+        }
+        let owner = self.decls[target.decl].node
+        if owner < 0 || self.has_generic_parameter(x) {
+            return
+        }
+        let n = self.child_count(owner)
+        var k = 0
+        while k < n {
+            let g = self.child(owner, k)
+            if self.is_alt(g, Alt.Generic_Param_Type) || self.is_alt(g, Alt.Generic_Param_Const) {
+                let leaf = self.first_leaf(g)
+                let m = self.decls[target.decl].module
+                let name = self.intern(self.text_of(m, leaf))
+                self.bind_type_level(name, ResBinding(kind: ResBindKind.TypeParam, module: m,
+                                                      decl: -1, name: name, node: leaf))
+            }
+            k = k + 1
+        }
+    }
+
+    func has_generic_parameter(&self, owner: Int) -> Bool {
+        let n = self.child_count(owner)
+        var k = 0
+        while k < n {
+            let g = self.child(owner, k)
+            if self.is_alt(g, Alt.Generic_Param_Type) || self.is_alt(g, Alt.Generic_Param_Const) {
+                return true
+            }
+            k = k + 1
+        }
+        false
+    }
+
     // An extension: its head names the type, its generics rename the type's
     // parameters, its conformances name traits; `Self` is the type. Its
     // members' signatures are walked, and their bodies outside an interface.
@@ -475,6 +515,7 @@ extension ResProgram {
         self.push_scope()
         self.bind_generics(x)
         let target = self.walk_path(head, ResSpace.Type)
+        self.bind_bare_head_parameters(x, target)
         self.self_type = ResBinding(kind: ResBindKind.SelfType, module: self.current,
                                     decl: target.decl, name: -1, node: -1)
         // An enum header's first entry, walked with the enum, stands for the

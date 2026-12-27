@@ -1,0 +1,13 @@
+// refuses: type.arity at 11:11
+// errors: 1
+// a derived conformance is a bare head too
+// message: `Wrap` takes the type parameter `T`: write `extension Wrap<T>`
+
+struct Wrap<T> {
+    v: T
+}
+
+@synthesize
+extension Wrap: Equatable {}
+
+func main() {}

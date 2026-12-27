@@ -16,6 +16,9 @@ typecheck/
   hints.txt          small wrong programs, and what their refusals and lint
                      findings say to write; hints_check.py writes it, and the
                      result builds
+  heads_check.py     six generic types meet each message that prints an extension
+                     head to write; the head is cut out of the message, written
+                     where the program wrote its own, and the result builds
   inject/            NAME.saw, a program a unit program checks, then edits, to
                      prove the body verifier reports a record no check makes,
                      or asks a predicate no refusal shows of each row
@@ -545,7 +548,7 @@ that covers it.
 | arithmetic over a const parameter | a symbolic constant, folded per instance (golden `constant_parameter_lengths`) |
 | a constant argument written with `/`, `%`, a shift, a bit operator, a call or a member | `slice.not-yet` (the alternative) |
 | a generic type alias | `slice.not-yet` (`syntax.decl.type-alias`) |
-| an extension of a declaration that is not a struct, an enum, a builtin type or a type alias | `slice.not-yet` (`syntax.decl.extension`); an alias is `extension.alias` |
+| an extension of a trait, or of another declaration that is not a type | `slice.not-yet` (`syntax.decl.extension`); an alias is `extension.alias`, a function, a static, a module or a case is `type.not-a-type` |
 | a member named through an associated type, `T.Item.Key` | resolve's `slice.not-yet` |
 
 The slice is what `compiler/` and the std cone use; a construct outside it is
@@ -936,7 +939,7 @@ Every body construct in the slice, and how it is typed:
 | a requirement called through a type parameter whose signature names an associated type, `s.take(v)` with `take(v: Self.Item)`; a call instantiating a signature that names `T.Item` | the receiver's projection, `S.Item`, which takes no concrete type and copies silently under no bound; at the call, the conformance's assignment | associated_types; type.mismatch.projection, type.mismatch.projection-concrete, transfer.implicit-copy.projection |
 | a call's arguments: positional, a label skipping a default, a default left out, a construction's or payload's labels out of order, a C variadic tail | the binding of each parameter to its argument or its default | arguments, lowlevel |
 | a construction whose head writes a prefix of its type's arguments, `Two<Int>(a: 1, b: true)` | the prefix pins the leading parameters, inference solves the rest (spec, Generics) | partial_arguments |
-| a static call on a generic type written without its type arguments, `Wrap.of(t: 5)`, `Set.of(7)`, `Tag.empty()` at a declared `Tag<Int>` or `Tag<String>?` | inference solves the type's parameters from the arguments and, through the result, from the expected type, peeled through the Optional or `Ok` it auto-wraps; nothing determining one is `infer.failed`, and a name the type has no static of is `member.unknown`; a written head, `Tag<Int>.count()`, is untouched (SL-657) | static_inference; infer.failed.static-bare-extension, infer.failed.static-generic-extension, member.unknown.static-bare-head, member.unknown.static-bare-std-head |
+| a static call on a generic type written without its type arguments, `Wrap.of(t: 5)`, `Set.of(7)`, `Tag.empty()` at a declared `Tag<Int>` or `Tag<String>?` | inference solves the type's parameters from the arguments and, through the result, from the expected type, peeled through the Optional or `Ok` it auto-wraps; nothing determining one is `infer.failed`, and a name the type has no static of is `member.unknown`; a written head, `Tag<Int>.count()`, is untouched (SL-657) | static_inference; infer.failed.static-generic-extension, member.unknown.static-bare-head, member.unknown.static-bare-std-head |
 | a function value's call | its function type | calls, control |
 | `h.f(x)` where `f` is a field holding a function and the type has no method `f` this module sees | the field's function value, called (`value`); with such a method seen too, refused as `call.field-method-ambiguous` (SL:open-questions D16) | field_calls, multi/field_views |
 | `o.take()`, `o.is_some()`, `o.is_none()`, `x.copy()`, an array's or slice's `len()` and `swap(i, j)` | the methods no declaration writes | places, conversions |
@@ -1738,9 +1741,9 @@ category `sawc lint --categories` lists needs a fixture.
 
 | rule | refuses |
 |---|---|
-| `type.not-a-type` | a type position that names something not a type: a case, a module, a function; a trait, with the hint `any Trait` |
+| `type.not-a-type` | a type position that names something not a type: a case, a module, a function; a trait, with the hint `any Trait`; an extension head that names a function, a static, a module or a case (`.extension-function`, `.extension-extern`, `.extension-static`, `.extension-case`, `.extension-module`; SL-1445) |
 | `type.not-a-trait` | a bound, a trait's parent or a conformance that names something not a trait |
-| `type.arity` | more type arguments than parameters, fewer than those with no default, arguments on a type parameter or `Self`, an extension renaming a different number of parameters than its type has; a `FuncPointer` takes exactly one, its function type (`.funcpointer`) |
+| `type.arity` | more type arguments than parameters, fewer than those with no default, arguments on a type parameter or `Self`, an extension renaming a different number of parameters than its type has, or writing none of a generic type's, whose message writes the head as the file reaches the type, bounds and defaults included, and none when a parameter is itself refused (`.extension-bare` and its variants, the qualifier's `.qualified`, `.qualified-bound` and `.selective-bound`, `.pointer` for a built-in type; SL-1453); the one refusal of a refused extension's head is the only one inside it, whatever check would make another, and only what lies inside it: an error before it, after it and in another module at the same bytes are each reported (`.member-body-error`, `.errors-around`); a `FuncPointer` takes exactly one, its function type (`.funcpointer`) |
 | `type.argument-kind` | a type for a const parameter, a value for a type parameter |
 | `type.const-parameter` | a const parameter declared with a type that is no primitive integer type, `Bool`, `String`, a struct, or a distinct alias even of an integer (`Byte`, a user `type Small = UInt16`), whose message names the type the alias stands for; refused at its declaration whether or not anything instantiates it (spec, Const generics; SL-548: bare, `.string`, `.alias`) |
 | `type.bound` | a type argument, or a default, that does not satisfy its parameter's bound, for every kind of type, primitives included (design 109); a member of a bounded extension or conformance on a receiver whose arguments do not meet its bounds, and the builtin `copy()` reaching a type parameter no bound makes `ExplicitCopy` (SL-463) |

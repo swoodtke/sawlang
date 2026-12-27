@@ -1,0 +1,16 @@
+// refuses: type.not-a-type at 10:11
+// errors: 1
+// a function named where a type is extended; its members are not lost in silence (SL-1445)
+// message: `helper` is a function, and only a type can be extended
+
+func helper() -> Int {
+    1
+}
+
+extension helper {
+    func twice(&self) -> Int {
+        2
+    }
+}
+
+func main() {}

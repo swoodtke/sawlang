@@ -1,0 +1,17 @@
+// refuses: type.arity at 11:11
+// errors: 1
+// an enum's bare head is refused as a struct's is
+// message: `Slot` takes the type parameter `T`: write `extension Slot<T>`
+
+enum Slot<T> {
+    case Full(value: T),
+    case Empty
+}
+
+extension Slot {
+    func is_full(&self) -> Bool {
+        true
+    }
+}
+
+func main() {}

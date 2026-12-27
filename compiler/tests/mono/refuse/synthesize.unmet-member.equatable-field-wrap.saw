@@ -12,7 +12,7 @@ struct Wrap<T> {
 }
 
 @synthesize
-extension Wrap: Equatable {}
+extension Wrap<T>: Equatable {}
 
 struct Holder {
     x: Wrap<Inner>

@@ -1,0 +1,12 @@
+// refuses: type.arity at 6:11
+// errors: 1
+// std's `Optional` is a generic type like a user's
+// message: `Optional` takes the type parameter `T`: write `extension Optional<T>`
+
+extension Optional {
+    func present(&self) -> Int {
+        1
+    }
+}
+
+func main() {}

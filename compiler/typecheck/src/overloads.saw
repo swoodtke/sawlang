@@ -259,7 +259,7 @@ extension TcProgram {
         let bound = self.traits[g.bound_first]
         try! msg.append(self.res.decl_path(bound))
         try! msg.append("`, which would give one generic construction two meanings, chosen per instantiation: write the override in an extension with no bounds, `extension ")
-        try! msg.append(self.unbounded_head(d, ext))
+        try! msg.append(self.advised_head_names(self.res.decls[d].module, d))
         try! msg.append("`, or give this `init` another label")
         let site = self.decl_site(m)
         self.refuse_in(info.module, site, "init.override-bounded", msg.build())
@@ -278,7 +278,7 @@ extension TcProgram {
         try! msg.append("`, but its specialized extension declares it for `")
         try! msg.append(self.type_text(own))
         try! msg.append("` alone, which would give one generic construction two meanings, chosen per instantiation: write the override in an extension for every instantiation, `extension ")
-        try! msg.append(self.unbounded_head(d, d))
+        try! msg.append(self.advised_head_names(self.res.decls[d].module, d))
         try! msg.append("`, or give this `init` another label")
         let site = self.decl_site(m)
         self.refuse_in(info.module, site, "init.override-specialized", msg.build())
@@ -312,27 +312,6 @@ extension TcProgram {
             k = k + 1
         }
         try! out.append(")")
-        out.build()
-    }
-
-    // Extension `ext`'s head on type `d` without its bounds: `Wrap<T>`.
-    func unbounded_head(&self, d: Int, ext: Int) -> String {
-        let s = self.sigs[ext]
-        var out = StringBuilder()
-        try! out.append(self.res.decl_path(d))
-        if s.generic_count > 0 {
-            try! out.append("<")
-            var k = 0
-            while k < s.generic_count {
-                if k > 0 {
-                    try! out.append(", ")
-                }
-                let name = self.generics[s.generic_first + k].name
-                try! out.append(self.name_text(name))
-                k = k + 1
-            }
-            try! out.append(">")
-        }
         out.build()
     }
 

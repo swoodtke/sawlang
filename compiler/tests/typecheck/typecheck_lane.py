@@ -38,7 +38,8 @@ directory specifies:
   the file as it is; a fixture's modules, when it imports any, are the files of
   `warn/NAME.modules/`, copied beside the entry in a scratch directory;
 - every spelling a case of `hints.txt` is told to write builds once it is
-  written (`hints_check.py`);
+  written (`hints_check.py`), and so is the extension head each message of
+  `heads_check.py` tells the reader to write, for a set of generic types;
 - every rule typecheck refuses has a fixture, and so has every lint
   category `sawc lint --categories` lists;
 - the compiler's own source, the sawc build and each unit program, checks
@@ -62,6 +63,7 @@ sys.path.insert(0, os.path.join(COMPILER, "tools"))
 
 import build  # noqa: E402
 import fixture_headers  # noqa: E402
+import heads_check  # noqa: E402
 import hints_check  # noqa: E402
 
 GOLDEN = os.path.join(HERE, "golden")
@@ -744,6 +746,7 @@ def run(write=False, fill=False, nonsync=None):
     drawn = check_warnings(failures, counts, write)
     try:
         hints_check.run(failures, counts)
+        heads_check.run(failures, counts)
         check_refused_exits(failures)
     except build.SawcDied as died:
         failures.append("typecheck hints: %s" % died)

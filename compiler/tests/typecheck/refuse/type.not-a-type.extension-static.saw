@@ -1,0 +1,14 @@
+// refuses: type.not-a-type at 8:11
+// errors: 1
+// a static named where a type is extended
+// message: `LIMIT` is a static, and only a type can be extended
+
+static LIMIT: Int = 4
+
+extension LIMIT {
+    func twice(&self) -> Int {
+        2
+    }
+}
+
+func main() {}

@@ -1,0 +1,14 @@
+// refuses: type.not-a-type at 8:11
+// errors: 1
+// a module named where a type is extended
+// message: `low` is a module, and only a type can be extended
+
+import low
+
+extension low {
+    func twice(&self) -> Int {
+        2
+    }
+}
+
+func main() {}

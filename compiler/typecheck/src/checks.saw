@@ -1665,7 +1665,7 @@ extension TcProgram {
                 try! msg.append("this `deinit` is written outside the file that defines `")
                 try! msg.append(self.res.decl_path(target))
                 try! msg.append("`, where no scope exit calls it: write it in an extension of `")
-                try! msg.append(self.res.decl_path(target))
+                try! msg.append(if self.sigs[target].generic_count > 0 { self.advised_type(self.res.decls[target].module, target) } else { self.res.decl_path(target) })
                 try! msg.append("` in that file")
             } else {
                 try! msg.append("this `deinit` is written for a type that declares no copy policy, where no scope exit calls it: declare ")

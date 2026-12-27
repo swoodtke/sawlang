@@ -4,7 +4,7 @@
 // `Optional` itself does not answer it, since that would wrap the borrowed
 // bare operand in a `Some` holding a reference (SL-1124).
 struct Name { text: String }
-extension Optional {
+extension Optional<T> {
     func equals(&self, other: &Self) -> Bool { true }
 }
 func main() {

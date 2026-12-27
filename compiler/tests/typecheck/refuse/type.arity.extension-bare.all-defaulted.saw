@@ -1,0 +1,17 @@
+// refuses: type.arity at 11:11
+// errors: 1
+// a type whose every parameter has a default still writes them: a head that leaves one out is `extension.default-omitted`'s, and one that leaves out all is this
+// message: `Cell` takes the type parameters `T` and `U`: write `extension Cell<T = Int, U = Int>`
+
+struct Cell<T = Int, U = Int> {
+    a: T
+    b: U
+}
+
+extension Cell {
+    func one(&self) -> Int {
+        1
+    }
+}
+
+func main() {}

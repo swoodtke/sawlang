@@ -4,7 +4,7 @@
 // compare an Optional with a bare value, as present and equal, and answering
 // it would wrap the borrowed bare operand in a `Some` holding a reference
 // (SL-1124).
-extension Optional {
+extension Optional<T> {
     func compare(&self, other: &Self) -> Ordering { Ordering.Less }
 }
 func main() {

@@ -159,13 +159,36 @@ extension TcProgram {
     }
 
     // The type an extension extends: the declaration its head's last segment
-    // is bound to, or -1 when that is not a nominal type.
+    // is bound to, or -1 when that is not a nominal type or the head writes no
+    // parameter of a type that has them: such an extension is refused at its
+    // head, and its members attach to nothing. (SL-1453)
     public func ext_target(&self, ext: Int) -> Int {
         let d = self.ext_head_decl(ext)
-        if self.is_nominal(d) {
+        if self.is_nominal(d) && not self.bare_generic_head(ext, d) {
             return d
         }
         return -1
+    }
+
+    // Whether extension `ext`, whose head names declaration `d`, writes no
+    // generic parameter though `d` declares some.
+    public func bare_generic_head(&self, ext: Int, d: Int) -> Bool {
+        let owner = self.res.decls[d].node
+        let generic = if owner < 0 { self.builtin_generic_names(d).len() > 0 } else { self.has_generic_param_child(owner) }
+        return generic && not self.has_generic_param_child(self.res.decls[ext].node)
+    }
+
+    func has_generic_param_child(&self, node: Int) -> Bool {
+        let n = self.child_count(node)
+        var k = 0
+        while k < n {
+            let g = self.child(node, k)
+            if self.has_alt(g, Alt.Generic_Param_Type) || self.has_alt(g, Alt.Generic_Param_Const) {
+                return true
+            }
+            k = k + 1
+        }
+        false
     }
 
     // The declaration an extension's head's last segment is bound to, of
@@ -309,6 +332,34 @@ extension TcProgram {
             return TcHeadKind.Specialized
         }
         TcHeadKind.Partial
+    }
+
+    // Whether `name` is, in module `m`, a bare name of declaration `d` of any
+    // kind: one `m` declares, a selective import binds or the prelude holds.
+    public func names_bare(&self, m: Int, name: Int, d: Int) -> Bool {
+        var at = self.res.top.first(m, name)
+        while at >= 0 {
+            if self.res.top.value(at) == d {
+                return true
+            }
+            at = self.res.top.following(at)
+        }
+        at = self.res.bare.first(m, name)
+        while at >= 0 {
+            let b = self.res.symbols[self.res.bare.value(at)].binding
+            if b.kind == ResBindKind.Decl && b.decl == d {
+                return true
+            }
+            at = self.res.bare.following(at)
+        }
+        at = self.res.prelude.first(0, name)
+        while at >= 0 {
+            if self.res.prelude.value(at) == d {
+                return true
+            }
+            at = self.res.prelude.following(at)
+        }
+        false
     }
 
     // The type declaration `name` names in module `m` where an extension head

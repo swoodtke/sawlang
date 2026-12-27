@@ -1,0 +1,92 @@
+// What an extension head may name: a type with the parameters it declares,
+// renamed or repeated, a specialized head, a const parameter, a default
+// written out, and a type that has none (SL-1453).
+
+struct Cell<T> {
+    v: T
+}
+
+extension Cell<T> {
+    func same(&self) -> Int {
+        let x = self.v
+        1
+    }
+
+    func rebuilt(&self) -> Cell<T> {
+        Cell(v: self.v)
+    }
+}
+
+extension Cell<U> {
+    func renamed(&self) -> Int {
+        2
+    }
+}
+
+extension Cell<Int> {
+    func total(&self) -> Int {
+        self.v
+    }
+}
+
+struct Pair<A, B> {
+    a: A
+    b: B
+}
+
+extension Pair<A, B> {
+    func both(&self) -> Int {
+        3
+    }
+}
+
+struct Ring<T, const N: Int> {
+    slots: [T; N]
+}
+
+extension Ring<T, const N: Int> {
+    func size(&self) -> Int {
+        N
+    }
+}
+
+struct Store<T, A: Allocator = GlobalAllocator> {
+    first: T
+}
+
+extension Store<T, A: Allocator = GlobalAllocator> {
+    func first_one(&self) -> Int {
+        4
+    }
+}
+
+struct Guarded<T>: NoCopy {
+    v: T
+}
+
+struct Plain {
+    n: Int
+}
+
+extension Plain {
+    func count(&self) -> Int {
+        self.n
+    }
+}
+
+extension Optional<T> {
+    func present(&self) -> Bool {
+        true
+    }
+}
+
+extension Int {
+    func doubled(&self) -> Int {
+        self * 2
+    }
+}
+
+func main() {
+    let c = Cell(v: 5)
+    print("{} {} {} {}", c.same(), c.renamed(), c.total(), Plain(n: 6).count())
+}

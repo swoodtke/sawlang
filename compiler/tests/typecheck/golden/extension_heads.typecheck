@@ -1,0 +1,126 @@
+(Module extension_heads
+  (declarations
+    (struct Cell 5:8 private (generics (T)))
+    (field Cell.v 6:5 private T)
+    (extension 9:1 (target extension_heads.Cell<T>))
+    (method Cell.same 10:10 private (signature (receiver shared) (params) -> Int) (summary body (suspends when T.Copy.copy) (sync-callable unless T.Copy.copy) (park-when T.Copy.copy) (copy T)))
+    (method Cell.rebuilt 15:10 private (signature (receiver shared) (params) -> extension_heads.Cell<T>) (summary body (suspends when T.Copy.copy) (sync-callable unless T.Copy.copy) (park-when T.Copy.copy) (copy T)))
+    (extension 20:1 (target extension_heads.Cell<T>))
+    (method Cell.renamed 21:10 private (signature (receiver shared) (params) -> Int) (summary body (suspends no) (sync-callable yes)))
+    (extension 26:1 (target extension_heads.Cell<Int>))
+    (method Cell.total 27:10 private (signature (receiver shared) (params) -> Int) (summary body (suspends no) (sync-callable yes)))
+    (struct Pair 32:8 private (generics (A) (B)))
+    (field Pair.a 33:5 private A)
+    (field Pair.b 34:5 private B)
+    (extension 37:1 (target extension_heads.Pair<A, B>))
+    (method Pair.both 38:10 private (signature (receiver shared) (params) -> Int) (summary body (suspends no) (sync-callable yes)))
+    (struct Ring 43:8 private (generics (T) (const N Int)))
+    (field Ring.slots 44:5 private [T; N])
+    (extension 47:1 (target extension_heads.Ring<T, N>))
+    (method Ring.size 48:10 private (signature (receiver shared) (params) -> Int) (summary body (suspends no) (sync-callable yes)))
+    (struct Store 53:8 private (generics (T) (A (bounds std.alloc.Allocator) (default std.alloc.GlobalAllocator))))
+    (field Store.first 54:5 private T)
+    (extension 57:1 (target extension_heads.Store<T, A>) (where (A std.alloc.Allocator)))
+    (method Store.first_one 58:10 private (signature (receiver shared) (params) -> Int) (summary body (suspends no) (sync-callable yes)))
+    (struct Guarded 63:8 private (generics (T)))
+    (field Guarded.v 64:5 private T)
+    (extension 63:1 (target extension_heads.Guarded<T>) (conforms NoCopy))
+    (struct Plain 67:8 private)
+    (field Plain.n 68:5 private Int)
+    (extension 71:1 (target extension_heads.Plain))
+    (method Plain.count 72:10 private (signature (receiver shared) (params) -> Int) (summary body (suspends no) (sync-callable yes)))
+    (extension 77:1 (target T?))
+    (method Optional.present 78:10 private (signature (receiver shared) (params) -> Bool) (summary body (suspends no) (sync-callable yes)))
+    (extension 83:1 (target Int))
+    (method Int.doubled 84:10 private (signature (receiver shared) (params) -> Int) (summary body (suspends no) (sync-callable yes)))
+    (func main 89:6 private (signature (params) -> Void) (summary body (suspends no) (sync-callable yes))))
+  (members
+    (extension_heads.Cell
+      (field v T private declared)
+      (method same private (extension extension_heads))
+      (method rebuilt private (extension extension_heads))
+      (method renamed private (extension extension_heads))
+      (method total private (extension extension_heads))
+      (method deinit public (synthesized Deinit)))
+    (extension_heads.Pair
+      (field a A private declared)
+      (field b B private declared)
+      (method both private (extension extension_heads))
+      (method deinit public (synthesized Deinit)))
+    (extension_heads.Ring
+      (field slots [T; N] private declared)
+      (method size private (extension extension_heads))
+      (method deinit public (synthesized Deinit)))
+    (extension_heads.Store
+      (field first T private declared)
+      (method first_one private (extension extension_heads))
+      (method deinit public (synthesized Deinit)))
+    (extension_heads.Guarded
+      (field v T private declared)
+      (method deinit public (synthesized Deinit)))
+    (extension_heads.Plain
+      (field n Int private declared)
+      (method count private (extension extension_heads))))
+  (views
+    (extension_heads.Cell v same rebuilt renamed total deinit)
+    (extension_heads.Pair a b both deinit)
+    (extension_heads.Ring slots size deinit)
+    (extension_heads.Store first first_one deinit)
+    (extension_heads.Guarded v deinit)
+    (extension_heads.Plain n count))
+  (conformances
+    (extension_heads.Guarded NoCopy 63:20 (deinit implicit)))
+  (copy-tier
+    (extension_heads.Cell (join Copy T))
+    (extension_heads.Pair (join Copy A B))
+    (extension_heads.Ring (join Copy T))
+    (extension_heads.Store (join Copy T))
+    (extension_heads.Guarded NoCopy declared)
+    (extension_heads.Plain Copy))
+  (bodies
+    (Cell.same 10:10
+      (11:13-11:14 BindingName T place temp)
+      (11:17-11:23 Member T place copy)
+      (11:17-11:21 SelfExpr extension_heads.Cell<T> place project)
+      (12:9-12:10 IntLit Int value temp))
+    (Cell.rebuilt 15:10
+      (16:9-16:24 Call.paren extension_heads.Cell<T> value temp (memberwise extension_heads.Cell (owner extension_heads.Cell<T>)))
+      (16:17-16:23 Member T place copy)
+      (16:17-16:21 SelfExpr extension_heads.Cell<T> place project))
+    (Cell.renamed 21:10
+      (22:9-22:10 IntLit Int value temp))
+    (Cell.total 27:10
+      (28:9-28:15 Member Int place copy)
+      (28:9-28:13 SelfExpr extension_heads.Cell<Int> place project))
+    (Pair.both 38:10
+      (39:9-39:10 IntLit Int value temp))
+    (Ring.size 48:10
+      (49:9-49:10 Name Int value temp))
+    (Store.first_one 58:10
+      (59:9-59:10 IntLit Int value temp))
+    (Plain.count 72:10
+      (73:9-73:15 Member Int place copy)
+      (73:9-73:13 SelfExpr extension_heads.Plain place project))
+    (Optional.present 78:10
+      (79:9-79:13 BoolLit.true Bool value temp))
+    (Int.doubled 84:10
+      (85:9-85:17 Binary Int value temp (op *))
+      (85:9-85:13 SelfExpr Int place copy)
+      (85:16-85:17 IntLit Int value temp))
+    (main 89:6
+      (90:9-90:10 BindingName extension_heads.Cell<Int> place temp)
+      (90:13-90:23 Call.paren extension_heads.Cell<Int> value temp (memberwise extension_heads.Cell (owner extension_heads.Cell<Int>)))
+      (90:21-90:22 IntLit Int value temp)
+      (91:5-91:80 Call.paren Void value temp (builtin print))
+      (91:11-91:24 Interp String value temp)
+      (91:26-91:34 Call.paren Int value borrow (call extension_heads.Cell.same() (owner extension_heads.Cell<Int>)))
+      (91:26-91:27 Name extension_heads.Cell<Int> (borrow &extension_heads.Cell<Int>) place borrow)
+      (91:36-91:47 Call.paren Int value borrow (call extension_heads.Cell.renamed() (owner extension_heads.Cell<Int>)))
+      (91:36-91:37 Name extension_heads.Cell<Int> (borrow &extension_heads.Cell<Int>) place borrow)
+      (91:49-91:58 Call.paren Int value borrow (call extension_heads.Cell.total() (owner extension_heads.Cell<Int>)))
+      (91:49-91:50 Name extension_heads.Cell<Int> (borrow &extension_heads.Cell<Int>) place borrow)
+      (91:60-91:79 Call.paren Int value borrow (call extension_heads.Plain.count() (owner extension_heads.Plain)))
+      (91:60-91:71 Call.paren extension_heads.Plain (borrow &extension_heads.Plain) value borrow (memberwise extension_heads.Plain (owner extension_heads.Plain)))
+      (91:69-91:70 IntLit Int value temp)))
+  (string-positions
+    (91:11 format std.stringbuilder.StringBuilder)))

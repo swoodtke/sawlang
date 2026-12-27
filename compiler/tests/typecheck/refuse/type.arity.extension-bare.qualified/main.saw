@@ -1,0 +1,15 @@
+// refuses: type.arity at 8:18
+// errors: 1
+// a generic type of another module, reached by its qualifier: the head is written with it
+// message: `R` takes the type parameter `T`: write `extension shapes.R<T>`
+
+import shapes
+
+extension shapes.R {
+    func get(&self) -> Int {
+        let x = self.v
+        1
+    }
+}
+
+func main() {}

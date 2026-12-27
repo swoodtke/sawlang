@@ -4524,6 +4524,21 @@ extension Pair<U> {                                  // U is Pair's A
 
 Repeating the type's own names is the clearer spelling and the usual one.
 
+An extension of a generic type writes its parameters. A head that names the
+type and no parameters is refused at the name, with the head to write:
+
+```saw-fragment
+struct R<T> { v: T }
+
+extension R { ... }   // error: `R` takes the type parameter `T`: write `extension R<T>`
+```
+
+This holds for a conformance with an empty body (`extension R: NoCopy {}`) as
+well; the header form `struct R<T>: NoCopy` states a policy without one. A
+head names a struct, an enum or a built-in type: a function, a static, a module
+or an enum's case is refused with "`helper` is a function, and only a type can
+be extended".
+
 #### What an `init` may return
 
 An `init` declares one of exactly two return types, and the compiler checks

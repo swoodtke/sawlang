@@ -1,0 +1,12 @@
+// refuses: type.not-a-type at 10:11
+// errors: 1
+// a generic function, and a conformance on it
+// message: `helper` is a function, and only a type can be extended
+
+func helper<T>(x: T) -> Int {
+    1
+}
+
+extension helper: Equatable {}
+
+func main() {}

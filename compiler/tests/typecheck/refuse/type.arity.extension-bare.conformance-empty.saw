@@ -1,0 +1,12 @@
+// refuses: type.arity at 10:11
+// errors: 1
+// a conformance with an empty body is a bare head too; the header form `struct R<T>: NoCopy` is the way to state a policy
+// message: `R` takes the type parameter `T`: write `extension R<T>`
+
+struct R<T> {
+    v: T
+}
+
+extension R: NoCopy {}
+
+func main() {}

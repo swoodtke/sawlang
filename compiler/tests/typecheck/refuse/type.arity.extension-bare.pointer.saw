@@ -1,0 +1,12 @@
+// refuses: type.arity at 6:11
+// errors: 1
+// a built-in generic type has no source to read its parameters from, and its members draw nothing beside the head
+// message: `UnsafePointer` takes the type parameter `T`: write `extension UnsafePointer<T>`
+
+extension UnsafePointer {
+    func twice(&self) -> Int {
+        2
+    }
+}
+
+func main() {}

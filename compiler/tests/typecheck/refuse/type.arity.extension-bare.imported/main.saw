@@ -1,0 +1,15 @@
+// refuses: type.arity at 8:11
+// errors: 1
+// a generic type of another module, reached by a selective import, is refused at the head as a local one is
+// message: `R` takes the type parameter `T`: write `extension R<T>`
+
+import shapes.{R}
+
+extension R {
+    func get(&self) -> Int {
+        let x = self.v
+        1
+    }
+}
+
+func main() {}

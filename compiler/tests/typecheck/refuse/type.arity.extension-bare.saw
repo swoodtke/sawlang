@@ -1,0 +1,17 @@
+// refuses: type.arity at 10:11
+// errors: 1
+// an extension of a generic type written without its parameters: the method reads the field of type `T`, which used to end sawc (SL-1453)
+// message: `R` takes the type parameter `T`: write `extension R<T>`
+
+struct R<T> {
+    v: T
+}
+
+extension R {
+    func get(&self) -> Int {
+        let x = self.v
+        1
+    }
+}
+
+func main() {}

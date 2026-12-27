@@ -1,0 +1,14 @@
+// refuses: type.arity at 8:11
+// errors: 1
+// names a selective import binds are written bare
+// message: `Thing` takes the type parameters `T` and `B`: write `extension Thing<T, B: Mark + Other = Good>`
+
+import shapes.{Thing, Mark, Other, Good}
+
+extension Thing {
+    func first(&self) -> Int {
+        1
+    }
+}
+
+func main() {}

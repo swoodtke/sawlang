@@ -1,0 +1,14 @@
+// refuses: type.not-a-type at 8:15
+// errors: 1
+// a function of another module, reached by its qualifier
+// message: `made` is a function, and only a type can be extended
+
+import low
+
+extension low.made {
+    func twice(&self) -> Int {
+        2
+    }
+}
+
+func main() {}

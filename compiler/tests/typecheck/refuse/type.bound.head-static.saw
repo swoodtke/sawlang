@@ -11,7 +11,7 @@ struct Keyed<T: Hashable> {
     item: T
 }
 
-extension Keyed {
+extension Keyed<T> {
     static func count() -> Int {
         9
     }

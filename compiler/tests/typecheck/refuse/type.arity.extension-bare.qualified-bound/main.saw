@@ -1,0 +1,14 @@
+// refuses: type.arity at 8:18
+// errors: 1
+// a bound and a default are spelled as this file reaches them, through its own qualifier
+// message: `Thing` takes the type parameters `T` and `B`: write `extension shapes.Thing<T, B: shapes.Mark + shapes.Other = shapes.Good>`
+
+import shapes
+
+extension shapes.Thing {
+    func first(&self) -> Int {
+        1
+    }
+}
+
+func main() {}

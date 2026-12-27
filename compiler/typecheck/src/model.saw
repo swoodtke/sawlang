@@ -682,6 +682,16 @@ public enum TcStaticVerdict: UInt8 {
 // cycle.
 public static TC_LENGTH_PENDING: Int = -2
 
+// The forms `written_head` spells a type in: an extension's head with each
+// parameter's bounds, const type and default; with the names alone; and the
+// type applied to its parameters, where a type is written; and an extension
+// whose leading parameters keep the names it wrote, the rest declared with
+// their bounds.
+public static TC_HEAD_DECLARED: Int = 0
+public static TC_HEAD_NAMED: Int = 1
+public static TC_HEAD_APPLIED: Int = 2
+public static TC_HEAD_OMITTED: Int = 3
+
 // A constant judgment held until every body is typed, by the nodes its check
 // reads: its operand may fold through a static or a raw-backed case declared
 // after it, whose value no body has typed yet where the check meets it.

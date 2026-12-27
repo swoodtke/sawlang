@@ -378,7 +378,7 @@ extension TcProgram {
             try! msg.append("`, which declares Copy")
         }
         try! msg.append(", so it declares its own policy: `extension ")
-        try! msg.append(self.name_text(info.name))
+        try! msg.append(self.advised_head(info.module, d))
         try! msg.append(": NoCopy \{\}`, or `@synthesize` an ExplicitCopy")
         let site = self.decl_site(d)
         self.refuse_in(info.module, site, "copy.undeclared-policy", msg.build())

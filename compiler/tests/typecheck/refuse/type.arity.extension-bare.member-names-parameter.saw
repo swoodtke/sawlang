@@ -1,0 +1,20 @@
+// refuses: type.arity at 10:11
+// errors: 1
+// the members of a refused head are not checked: an `init` and a signature that name `T` draw no second error
+// message: `R` takes the type parameter `T`: write `extension R<T>`
+
+struct R<T> {
+    v: T
+}
+
+extension R {
+    init(w: T) -> R<T> {
+        R(v: w)
+    }
+
+    func put(&var self, value: T) -> T {
+        self.v
+    }
+}
+
+func main() {}

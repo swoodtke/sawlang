@@ -1,0 +1,16 @@
+// refuses: type.not-a-type at 10:11
+// errors: 1
+// a member of the refused head holds a type error of its own, which stays unsaid beside the one at the head
+// message: `helper` is a function, and only a type can be extended
+
+func helper() -> Int {
+    1
+}
+
+extension helper {
+    func twice(&self) -> Int {
+        self.nowhere
+    }
+}
+
+func main() {}

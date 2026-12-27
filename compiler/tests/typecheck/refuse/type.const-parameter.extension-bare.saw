@@ -1,0 +1,16 @@
+// refuses: type.const-parameter at 12:23
+// errors: 2
+// a const parameter that is itself refused has no type to write: the head's own refusal says what the type takes and writes no head (heads_check.py)
+// message: `B` is declared `Bool`
+
+extension Thing {
+    func first(&self) -> Int {
+        1
+    }
+}
+
+struct Thing<const B: Bool> {
+    n: Int
+}
+
+func main() {}

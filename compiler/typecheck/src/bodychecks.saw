@@ -1128,7 +1128,7 @@ extension TcProgram {
                 try! out.append(" (`")
                 try! out.append(self.type_text(blocked))
                 try! out.append("`), so it derives no `Sync`; when its synchronization is real, declare `extension ")
-                try! out.append(owner)
+                try! out.append(self.advised_head(self.res.decls[d].module, d))
                 try! out.append(": UnsafeSync \{\}` beside the type")
                 return out.build()
             }

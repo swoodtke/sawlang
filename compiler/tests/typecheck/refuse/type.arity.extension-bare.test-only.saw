@@ -1,0 +1,17 @@
+// refuses: type.arity at 11:11
+// errors: 1
+// an `@test` extension is held to the same head
+// message: `R` takes the type parameter `T`: write `extension R<T>`
+
+struct R<T> {
+    v: T
+}
+
+@test
+extension R {
+    func get(&self) -> Int {
+        1
+    }
+}
+
+func main() {}

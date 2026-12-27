@@ -2,7 +2,7 @@
 // a row of `meets_trait` that std's own check left unknown.
 trait Measured { func len(&self) -> Int }
 extension String: Measured {}
-extension Vector: Measured {}
+extension Vector<T, A>: Measured {}
 
 func size<S: Measured>(s: &S) -> Int { s.len() }
 

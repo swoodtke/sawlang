@@ -167,14 +167,14 @@ struct S<T> {
     t: T
 }
 
-extension S: NoCopy {}
+extension S<T>: NoCopy {}
 
 struct SU<T> {
     f: U40
     t: T
 }
 
-extension SU: NoCopy {}
+extension SU<T>: NoCopy {}
 
 func need_eq<T: Equatable>(v: &T) {}
 

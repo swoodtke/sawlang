@@ -1,0 +1,17 @@
+// refuses: type.not-a-type at 11:17
+// errors: 1
+// an enum's case named where a type is extended
+// message: `Red` is an enum case, and only a type can be extended
+
+enum Color {
+    case Red,
+    case Blue
+}
+
+extension Color.Red {
+    func twice(&self) -> Int {
+        2
+    }
+}
+
+func main() {}

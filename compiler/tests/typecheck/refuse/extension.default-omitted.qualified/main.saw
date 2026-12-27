@@ -1,0 +1,15 @@
+// refuses: extension.default-omitted at 9:18
+// errors: 1
+// the head written out is spelled as this file reaches the type and its bounds
+// message: this extension head leaves out `B`, which has a default
+// message: write it out, as `extension shapes.Thing<T, B: shapes.Mark + shapes.Other>`
+
+import shapes
+
+extension shapes.Thing<T> {
+    func first(&self) -> Int {
+        1
+    }
+}
+
+func main() {}

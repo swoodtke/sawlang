@@ -1,0 +1,16 @@
+// refuses: type.arity at 10:11
+// errors: 1
+// the same head, with a method that builds the type from its own field (SL-1453)
+// message: `R` takes the type parameter `T`: write `extension R<T>`
+
+struct R<T> {
+    v: T
+}
+
+extension R {
+    func again(&self) -> Self {
+        R(v: self.v)
+    }
+}
+
+func main() {}

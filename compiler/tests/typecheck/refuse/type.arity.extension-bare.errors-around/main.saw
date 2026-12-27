@@ -1,0 +1,20 @@
+// refuses: type.arity at 13:11
+// errors: 4
+// only what lies in the refused extension goes unsaid: an error before it, one after
+// it and one in another module at the bytes it has here are each reported
+// message: `R` takes the type parameter `T`: write `extension R<T>`
+
+import shapes
+
+struct R<T> { v: T }
+
+func before() -> Int { "before" }
+
+extension R {
+    func count(&self) -> Int { "one" }
+    func again(&self) -> Int { "two" }
+}
+
+func after() -> Int { "after" }
+
+func main() {}

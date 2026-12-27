@@ -13,7 +13,7 @@ import sawresolve.model.{ResBindKind, ResDeclKind, ResImportForm}
 import sawtypecheck.model.{TC_EFFECT_BORROWS, TC_EFFECT_BORROWS_SYNC, TC_FLAG_BLOCKING, TC_FLAG_BORROWS_STRUCT,
                                TC_FLAG_BORROWS_TYPE, TC_FLAG_DEFAULT_BODY, TC_FLAG_DERIVED_TWIN, TC_FLAG_SAFE, TC_FLAG_STATIC, TC_FLAG_SYNTHESIZE,
                                TC_FLAG_SYNTHESIZE_SHARED, TC_FLAG_UNSAFE_STRUCT, TC_FLAG_UNSAFE_VAR, TC_FLAG_UNSAFE_WRITTEN,
-                               TC_FLAG_VARIADIC, TC_FLAG_WRITTEN_RETURN, TcHeadKind, TcLend,
+                               TC_FLAG_VARIADIC, TC_FLAG_WRITTEN_RETURN, TC_HEAD_APPLIED, TC_HEAD_DECLARED, TC_HEAD_NAMED, TC_HEAD_OMITTED, TcHeadKind, TcLend,
                                TcParam, TcReceiver}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.signatures.{tc_effect_bit}
@@ -687,21 +687,7 @@ extension TcProgram {
         let info = self.res.decls[d]
         let node = info.node
         let head = self.res.first_node_child(node)
-        let target = self.ext_target(d)
-        if target < 0 && head >= 0 {
-            let leaf = self.res.last_leaf_of(head)
-            let b = self.binding_at(leaf)
-            if b.kind == ResBindKind.Decl && b.decl >= 0 {
-                if self.res.decls[b.decl].kind == ResDeclKind.Alias {
-                    self.refuse_extension_alias(leaf, b.decl)
-                } else {
-                    self.not_in_slice(head, Alt.Decl_Extension)
-                }
-            }
-        }
-        if target >= 0 {
-            self.check_extension_head(d, head, target)
-        }
+        let target = self.check_extension_name(d, head)
         let first = self.traits.len()
         let entry = self.res.header_first_path(node)
         if entry >= 0 {
@@ -730,6 +716,214 @@ extension TcProgram {
             s.flags = s.flags | TC_FLAG_SYNTHESIZE
         }
         self.sigs[d] = s
+    }
+
+    // THE EXTENSION-HEAD FUNNEL: the type extension `d`'s head names, or -1
+    // after the one refusal the head earns. A head names a nominal type
+    // applied to a parameter for each of its own; a bare head over a generic
+    // type, an alias, a function, a static, a module or an enum's case is
+    // refused at the name, and a refused extension's members are never
+    // registered or checked. A trait is not in the slice yet. (SL-1453)
+    // ENTRY POINTS:
+    //     build_extension
+    func check_extension_name(&var self, d: Int, head: Int) -> Int {
+        let target = self.ext_target(d)
+        if target >= 0 {
+            self.check_extension_head(d, head, target)
+            return target
+        }
+        if head < 0 {
+            return -1
+        }
+        let leaf = self.res.last_leaf_of(head)
+        let b = self.binding_at(leaf)
+        if b.kind == ResBindKind.Decl && b.decl >= 0 {
+            let kind = self.res.decls[b.decl].kind
+            if self.is_nominal(b.decl) {
+                self.ensure_generics(b.decl)
+                self.refuse_extension_bare(head, b.decl)
+            } else if kind == ResDeclKind.Alias {
+                self.refuse_extension_alias(leaf, b.decl)
+            } else if kind == ResDeclKind.Static || kind == ResDeclKind.Extern || kind == ResDeclKind.Func || kind == ResDeclKind.BuiltinFunc {
+                self.refuse_extension_not_type(leaf, if kind == ResDeclKind.Static { "a static" } else { "a function" })
+            } else {
+                self.not_in_slice(head, Alt.Decl_Extension)
+            }
+        } else if b.kind == ResBindKind.Overload || b.kind == ResBindKind.Overloads {
+            self.refuse_extension_not_type(leaf, "a function")
+        } else if b.kind == ResBindKind.Case || b.kind == ResBindKind.Cases {
+            self.refuse_extension_not_type(leaf, "an enum case")
+        } else if b.kind == ResBindKind.Module {
+            self.refuse_extension_not_type(leaf, "a module")
+        } else {
+            return -1
+        }
+        try! self.skipped.push(self.res.decls[d].node)
+        -1
+    }
+
+    // A head that names something no extension attaches to, so none of its
+    // members is checked against a type it does not have.
+    func refuse_extension_not_type(&var self, leaf: Int, noun: String) {
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(self.text(self.current, leaf))
+        try! msg.append("` is ")
+        try! msg.append(noun)
+        try! msg.append(", and only a type can be extended")
+        self.refuse(leaf, "type.not-a-type", msg.build())
+    }
+
+    // An extension head over a generic type that writes none of its
+    // parameters: the head the extension needs, written out as the file
+    // reaches the type; none when a parameter cannot be written (an error type).
+    func refuse_extension_bare(&var self, head: Int, target: Int) {
+        let leaf = self.res.last_leaf_of(head)
+        let wanted = self.sigs[target]
+        let spelled = self.written_head(self.current, target, self.text(self.current, head), TC_HEAD_DECLARED)
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(self.text(self.current, leaf))
+        try! msg.append("` takes the type parameter")
+        if wanted.generic_count > 1 {
+            try! msg.append("s")
+        }
+        try! msg.append(" ")
+        var k = 0
+        while k < wanted.generic_count {
+            if k > 0 {
+                try! msg.append(if k + 1 == wanted.generic_count { " and " } else { ", " })
+            }
+            try! msg.append("`")
+            try! msg.append(self.name_text(self.generics[wanted.generic_first + k].name))
+            try! msg.append("`")
+            k = k + 1
+        }
+        if spelled.len() > 0 {
+            try! msg.append(": write `extension ")
+            try! msg.append(spelled)
+            try! msg.append("`")
+        }
+        self.refuse(leaf, "type.arity", msg.build())
+    }
+
+    // THE HEAD-SPELLING FUNNEL: type `d` as module `m`'s source must write it
+    // where an extension of it is advised. `named` is the name as written when
+    // the reader already wrote one, else the name `m` reaches `d` by. `form`
+    // is TC_HEAD_DECLARED (parameters with bounds, const types and defaults,
+    // an extension's head), TC_HEAD_NAMED (the parameters' names, const ones
+    // with their type) or TC_HEAD_APPLIED (the type applied to its parameters,
+    // a type position). "" when a parameter has an error type, so no head is
+    // advised that would not compile. Every message that prints a head to
+    // write comes here. (SL-1453)
+    // ENTRY POINTS:
+    //     refuse_extension_bare
+    //     refuse_default_omitted
+    //     refuse_undeclared_policy (tier)
+    //     refuse_stray_copy (conform)
+    //     refuse_specialized_conformance (conform)
+    //     refuse_override_bounded, refuse_override_specialized (overloads)
+    //     refuse_no_implicit_init, refuse_for_operand, conforming_text (bodies)
+    //     sync_blocker_in (bodychecks)
+    //     check_deinit_placement (checks)
+    public func written_head(&var self, m: Int, d: Int, named: String, form: Int) -> String {
+        self.written_head_over(m, d, named, form, -1)
+    }
+
+    // `written_head` for TC_HEAD_OMITTED, where `over` is the extension whose
+    // written parameters the head keeps.
+    public func written_head_over(&var self, m: Int, d: Int, named: String, form: Int, over: Int) -> String {
+        let saved = self.current
+        self.current = m
+        let out = self.spell_head(d, named, form, over)
+        self.current = saved
+        out
+    }
+
+    // The head of an extension of `d` that module `m` is advised to write:
+    // its declared parameters, or the type applied to them when one cannot be
+    // written. TcProgram's other messages use these three.
+    public func advised_head(&var self, m: Int, d: Int) -> String {
+        let out = self.written_head(m, d, "", TC_HEAD_DECLARED)
+        if out.len() > 0 { out } else { self.written_head(m, d, "", TC_HEAD_APPLIED) }
+    }
+
+    // The same head with the parameters' names alone, no bounds or defaults.
+    public func advised_head_names(&var self, m: Int, d: Int) -> String {
+        let out = self.written_head(m, d, "", TC_HEAD_NAMED)
+        if out.len() > 0 { out } else { self.written_head(m, d, "", TC_HEAD_APPLIED) }
+    }
+
+    // Declaration `d`, a trait or a type, as module `m` writes its name.
+    public func advised_name(&var self, m: Int, d: Int) -> String {
+        let saved = self.current
+        self.current = m
+        let out = self.written_decl_name(d)
+        self.current = saved
+        out
+    }
+
+    // `d` applied to its own parameters, as a type is written.
+    public func advised_type(&var self, m: Int, d: Int) -> String {
+        self.written_head(m, d, "", TC_HEAD_APPLIED)
+    }
+
+    // Whether type `t`, a parameter's const type or default, cannot be written
+    // because it is unbuilt or refused.
+    func head_type_unwritable(&self, t: Int) -> Bool {
+        t < 0 || self.types.ty(t).kind == TcKind.Error
+    }
+
+    func spell_head(&var self, d: Int, named: String, form: Int, over: Int) -> String {
+        self.ensure_generics(d)
+        let s = self.sigs[d]
+        var out = StringBuilder()
+        try! out.append(if named.len() > 0 { named } else { self.written_decl_name(d) })
+        if s.generic_count == 0 {
+            return out.build()
+        }
+        try! out.append("<")
+        var k = 0
+        while k < s.generic_count {
+            let g = self.generics[s.generic_first + k]
+            if k > 0 {
+                try! out.append(", ")
+            }
+            if form == TC_HEAD_OMITTED && k < self.sigs[over].generic_count {
+                try! out.append(self.name_text(self.generics[self.sigs[over].generic_first + k].name))
+                k = k + 1
+                continue
+            }
+            if g.is_const && form != TC_HEAD_APPLIED {
+                if self.head_type_unwritable(g.const_type) {
+                    return ""
+                }
+                try! out.append("const ")
+                try! out.append(self.name_text(g.name))
+                try! out.append(": ")
+                try! out.append(self.written_text(g.const_type))
+            } else {
+                try! out.append(self.name_text(g.name))
+            }
+            if (form == TC_HEAD_DECLARED || form == TC_HEAD_OMITTED) && not g.is_const {
+                var j = 0
+                while j < g.bound_count {
+                    try! out.append(if j == 0 { ": " } else { " + " })
+                    try! out.append(self.written_decl_name(self.traits[g.bound_first + j]))
+                    j = j + 1
+                }
+                if g.default_type >= 0 && form == TC_HEAD_DECLARED {
+                    if self.head_type_unwritable(g.default_type) {
+                        return ""
+                    }
+                    try! out.append(" = ")
+                    try! out.append(self.written_text(g.default_type))
+                }
+            }
+            k = k + 1
+        }
+        try! out.append(">")
+        out.build()
     }
 
     // An extension, or a conformance, written on alias `a`: an alias is a
@@ -836,7 +1030,7 @@ extension TcProgram {
         if self.res.prints_bare(d) || decl.module == self.current {
             return self.res.decl_path(d)
         }
-        if decl.parent < 0 && self.head_named_decl(self.current, decl.name) == d {
+        if decl.parent < 0 && (self.head_named_decl(self.current, decl.name) == d || self.names_bare(self.current, decl.name, d)) {
             return self.res.decl_path(d)
         }
         var k = 0
@@ -862,15 +1056,16 @@ extension TcProgram {
     // generic specialized extension planned. A pure rename that leaves out a
     // defaulted parameter is refused with the head written out, since filling
     // the default would specialize it instead (D14); any other count is an
-    // arity error.
+    // arity error. A head that writes none of the parameters of a type that has
+    // some is an arity error too, with the head written out.
     func check_extension_head(&var self, d: Int, head: Int, target: Int) {
         self.ensure_generics(target)
         let written = self.sigs[d]
         let wanted = self.sigs[target]
+        let leaf = self.res.last_leaf_of(head)
         if written.generic_count == 0 {
             return
         }
-        let leaf = self.res.last_leaf_of(head)
         let kind = self.head_kind(d)
         if kind == TcHeadKind.Partial {
             self.refuse_partial_specialization(d, leaf)
@@ -936,50 +1131,28 @@ extension TcProgram {
         let m = self.current
         let written = self.sigs[d]
         let wanted = self.sigs[target]
-        var head = StringBuilder()
-        try! head.append("extension ")
-        try! head.append(self.text(m, leaf))
-        try! head.append("<")
+        let head = self.res.first_node_child(self.res.decls[d].node)
+        let spelled = self.written_head_over(m, target, self.text(m, head), TC_HEAD_OMITTED, d)
         var omitted = StringBuilder()
-        var k = 0
+        var k = written.generic_count
         while k < wanted.generic_count {
-            if k > 0 {
-                try! head.append(", ")
+            if k > written.generic_count {
+                try! omitted.append(", ")
             }
-            if k < written.generic_count {
-                let g = self.generics[written.generic_first + k]
-                try! head.append(self.name_text(g.name))
-            } else {
-                let g = self.generics[wanted.generic_first + k]
-                if k > written.generic_count {
-                    try! omitted.append(", ")
-                }
-                try! omitted.append("`")
-                try! omitted.append(self.name_text(g.name))
-                try! omitted.append("`")
-                try! head.append(self.name_text(g.name))
-                var j = 0
-                while j < g.bound_count {
-                    if j == 0 {
-                        try! head.append(": ")
-                    } else {
-                        try! head.append(" + ")
-                    }
-                    let bound = self.traits[g.bound_first + j]
-                    let bound_name = self.res.decls[bound].name
-                    try! head.append(self.name_text(bound_name))
-                    j = j + 1
-                }
-            }
+            try! omitted.append("`")
+            try! omitted.append(self.name_text(self.generics[wanted.generic_first + k].name))
+            try! omitted.append("`")
             k = k + 1
         }
-        try! head.append(">")
         var msg = StringBuilder()
         try! msg.append("this extension head leaves out ")
         try! msg.append(omitted.build())
-        try! msg.append(", which has a default: filling it would specialize the extension, and leaving it would rename a parameter the head does not name; write it out, as `")
-        try! msg.append(head.build())
-        try! msg.append("`")
+        try! msg.append(", which has a default: filling it would specialize the extension, and leaving it would rename a parameter the head does not name; write it out")
+        if spelled.len() > 0 {
+            try! msg.append(", as `extension ")
+            try! msg.append(spelled)
+            try! msg.append("`")
+        }
         self.refuse(leaf, "extension.default-omitted", msg.build())
     }
 

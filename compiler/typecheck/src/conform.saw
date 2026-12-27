@@ -654,30 +654,16 @@ extension TcProgram {
     }
 
     func refuse_specialized_conformance(&var self, m: Int, path: Int, target: Int, tr: Int) {
-        self.ensure_generic_list(target)
-        let s = self.sigs[target]
-        var head = StringBuilder()
-        try! head.append(self.res.decl_path(target))
-        try! head.append("<")
-        var k = 0
-        while k < s.generic_count {
-            if k > 0 {
-                try! head.append(", ")
-            }
-            let g = self.generics[s.generic_first + k]
-            try! head.append(self.name_text(g.name))
-            k = k + 1
-        }
-        try! head.append(">")
+        let head = self.advised_head_names(m, target)
         var msg = StringBuilder()
         try! msg.append("`")
         try! msg.append(self.res.decl_path(tr))
         try! msg.append("` is declared in a specialized extension, for one instantiation of `")
         try! msg.append(self.res.decl_path(target))
         try! msg.append("`: a specialized extension's conformances are planned (spec, Type Extensions); declare it for every instantiation, `extension ")
-        try! msg.append(head.build())
+        try! msg.append(head)
         try! msg.append(": ")
-        try! msg.append(self.res.decl_path(tr))
+        try! msg.append(self.advised_name(m, tr))
         try! msg.append("`, with a bound on a parameter where it needs one")
         self.refuse_in(m, path, "extension.specialized-conformance", msg.build())
     }
@@ -1230,9 +1216,9 @@ extension TcProgram {
             try! msg.append("`")
             try! msg.append(type_name)
             try! msg.append("` declares no copy policy, so it copies by its members at every silent, spelled and generic copy, and this `copy()` would run only when spelled: write it as the hook, `extension ")
-            try! msg.append(type_name)
+            try! msg.append(self.advised_head(self.res.decls[target].module, target))
             try! msg.append(": Copy \{ func copy(&self) -> ")
-            try! msg.append(type_name)
+            try! msg.append(self.advised_type(self.res.decls[target].module, target))
             try! msg.append(" \{ ... \} \}`, or declare `")
             try! msg.append(type_name)
             try! msg.append("` `NoCopy`, where `copy()` is an ordinary method")

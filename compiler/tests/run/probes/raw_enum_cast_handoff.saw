@@ -61,7 +61,7 @@ enum Code<T>: UInt8 {
     case Warn = 4
 }
 
-extension Code: NoCopy {
+extension Code<T>: NoCopy {
     func deinit(&var self) {
         print("drop code")
     }

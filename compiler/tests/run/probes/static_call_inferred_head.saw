@@ -3,8 +3,7 @@
 // speeds: -O0 -O2
 // The arguments solve the type's parameters, `std`'s `Set.of` included; the
 // declared type at an initializer solves them through the result, peeling
-// the Optional it auto-wraps; a head that writes them is untouched under an
-// extension that names no parameter.
+// the Optional it auto-wraps; a head that writes them is untouched.
 // prints: 5
 // prints: 1
 // prints: 4
@@ -31,7 +30,7 @@ extension Tag<T> {
     }
 }
 
-extension Tag {
+extension Tag<T> {
     static func count() -> Int {
         3
     }

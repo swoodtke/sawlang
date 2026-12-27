@@ -1167,8 +1167,33 @@ extension TcProgram {
         self.refuse_span(m, id, end - 1, end, rule, message)
     }
 
+    // THE REFUSED-EXTENSION FUNNEL: whether bytes `start..<end` of module `m`
+    // lie inside an extension whose head was refused. Its members attach to
+    // nothing and no check looks into it, so no check's refusal there is
+    // recorded; every refusal passes `refuse_span`, whichever check makes it.
+    // The head's own refusal is made before the extension is listed in
+    // `skipped`. (SL-1453)
+    func inside_refused_extension(&self, m: Int, start: Int, end: Int) -> Bool {
+        let info = self.res.modules[m]
+        var k = 0
+        while k < self.skipped.len() {
+            let e = self.skipped[k]
+            k = k + 1
+            if e >= info.node_base && e < info.node_base + info.node_count && self.has_alt(e, Alt.Decl_Extension) {
+                let n = self.res.nodes[e]
+                if n.start <= start && end <= n.end {
+                    return true
+                }
+            }
+        }
+        false
+    }
+
     // `refuse_in`'s record, for the bytes `start..<end` at node `id`.
     public func refuse_span(&var self, m: Int, id: Int, start: Int, end: Int, rule: String, message: String) {
+        if self.inside_refused_extension(m, start, end) {
+            return
+        }
         let note = self.is_interface(m)
         var text = message
         if self.res.twin_at(id) >= 0 {

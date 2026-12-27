@@ -764,7 +764,8 @@ func main() {
 - A const parameter carries a value: `struct Ring<const N: Int> { slots: [Int; N] }`,
   used as `Ring<16>`. Write `const`; `<N: Int>` is a bad bound.
 - An extension of a generic type lists its parameters, those with defaults too:
-  `extension Vector<T, A: Allocator>`. Bounds there limit the members it adds.
+  `extension Vector<T, A: Allocator>`; a bare `extension Vector` is refused
+  (`type.arity`). Bounds there limit the members it adds.
 - Overloads are picked by exact types and labels, with no conversions.
 
 ## Modules

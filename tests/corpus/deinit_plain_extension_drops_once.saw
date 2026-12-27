@@ -22,7 +22,7 @@ struct Wrap<T>: NoCopy {
     value: T
 }
 
-extension Wrap {
+extension Wrap<T> {
     func deinit(&var self) {
     }
 }

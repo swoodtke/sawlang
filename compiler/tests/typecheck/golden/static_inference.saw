@@ -24,7 +24,7 @@ extension Tag<T> {
     }
 }
 
-extension Tag {
+extension Tag<T> {
     static func count() -> Int {
         3
     }

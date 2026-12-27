@@ -1,0 +1,17 @@
+// refuses: type.arity at 11:11
+// errors: 1
+// a type with two parameters: the message writes both
+// message: `Pair` takes the type parameters `A` and `B`: write `extension Pair<A, B>`
+
+struct Pair<A, B> {
+    a: A
+    b: B
+}
+
+extension Pair {
+    func first(&self) -> Int {
+        1
+    }
+}
+
+func main() {}

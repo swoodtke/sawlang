@@ -1,0 +1,16 @@
+// refuses: type.arity at 10:11
+// errors: 1
+// a member whose body is wrong draws no refusal beside the one at the head
+// message: `R` takes the type parameter `T`: write `extension R<T>`
+
+struct R<T> {
+    v: T
+}
+
+extension R {
+    func count(&self) -> Int {
+        "s"
+    }
+}
+
+func main() {}

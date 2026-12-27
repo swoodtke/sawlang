@@ -1,0 +1,16 @@
+// refuses: type.arity at 10:11
+// errors: 1
+// a parameter with a default is written with its bound and its default, as std's own extensions write it
+// message: `Store` takes the type parameters `T` and `A`: write `extension Store<T, A: Allocator = GlobalAllocator>`
+
+struct Store<T, A: Allocator = GlobalAllocator> {
+    first: T
+}
+
+extension Store {
+    func first_one(&self) -> Int {
+        1
+    }
+}
+
+func main() {}

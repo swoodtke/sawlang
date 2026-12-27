@@ -1,0 +1,16 @@
+// refuses: type.not-a-type at 10:11
+// errors: 1
+// an extern function is a function
+// message: `puts` is a function, and only a type can be extended
+
+extern "C" {
+    func puts(s: UnsafePointer<UInt8>) -> Int32
+}
+
+extension puts {
+    func twice(&self) -> Int {
+        2
+    }
+}
+
+func main() {}

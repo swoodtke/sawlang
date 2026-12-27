@@ -1,4 +1,4 @@
-// refuses: conformance.assertion-safe-member at 9:14
+// refuses: conformance.assertion-safe-member at 9:17
 // an unconditioned generic assertion past a field of the type parameter
 
 struct W<T> {
@@ -6,7 +6,7 @@ struct W<T> {
     raw: UnsafePointer<Int>
 }
 
-extension W: UnsafeSend {}
+extension W<T>: UnsafeSend {}
 
 func main() {
     print("ok")

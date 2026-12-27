@@ -1,0 +1,23 @@
+public trait Mark {
+    func mark(&self) -> Int
+}
+
+public trait Other {
+    func other(&self) -> Int
+}
+
+public struct Good {
+    n: Int
+}
+
+extension Good: Mark {
+    public func mark(&self) -> Int { 1 }
+}
+
+extension Good: Other {
+    public func other(&self) -> Int { 1 }
+}
+
+public struct Thing<T, B: Mark + Other = Good> {
+    v: T
+}
