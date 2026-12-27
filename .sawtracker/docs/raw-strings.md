@@ -22,7 +22,9 @@ The trap has already caught us twice, in tests. `libs/toml`'s test S18 copies TO
 it feeds the reader `\d2 apples` and expects that back, so it passes and doesn't test what it says.
 `compiler/lex/tests/doc_comments.saw:43` means `{ 42 }` as a function's body and lexes `42`.
 
-## The questions only you decide
+## The questions, ruled by the owner on Dec 27: yes to all four as recommended
+
+`#"…"#`, with more marks when the text needs them; no interpolation; it ends on its line; a lint, on by default, for a lone decimal number in braces.
 
 | # | question | I recommend | to change it later |
 |---|---|---|---|
