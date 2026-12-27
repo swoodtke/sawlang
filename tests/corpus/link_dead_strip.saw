@@ -1,25 +1,25 @@
-// design 168 unit 1 (DF-164b): the hosted link dead-strips.
+// The hosted link dead-strips, at -O0 too (SL-1470).
 //
-// Codegen emits every loaded std definition with external linkage, so -O1's
-// globaldce cannot reach any of it and the linker was keeping the lot: `hello`
-// linked at 218,216 bytes with roughly 155 KB unreachable, 534 external symbols
-// of which 84 were live. `-Wl,-dead_strip` (mach-O) / `-Wl,--gc-sections` (ELF)
-// takes hello to 62,712.
+// Codegen emits every loaded std definition with external linkage, and the
+// runtime's objects define external symbols, so a linker that is not asked to
+// collect keeps the lot: this program at -O0 links at about 159 KB with every
+// runtime seam in it. `-Wl,-dead_strip` (mach-O) / `-Wl,--gc-sections` (ELF)
+// leaves what the program reaches: about 109 KB on mach-O and 114 KB on Linux aarch64,
+// where the runtime's objects are built a section per function for it.
 //
 // This program measures ITSELF: argv[0] is the binary the runner just built, so
 // seeking to its end is the size assertion. It imports env + file + path, so it
-// carries more std than `hello` does and still has to come in far under the
-// unstripped floor — without the strip flag this same program links at ~250 KB.
+// carries more std than `hello` does and still has to come in under the limit,
+// which is the stripped size with some room: the unstripped link is over it.
 // EXPECT: success
 // EXPECT-OUTPUT: dead-strip: ok
 import std.env.*
 import std.file.*
 import std.path.*
 
-// Generous on purpose: the point is to catch the strip flag going missing, not
-// to police every kilobyte across two platforms and future std growth.
-// On macOS the whole runtime is in it today, since an -O0 link there strips nothing (SL-1470).
-static MAX_BYTES: Int = 200_000
+// The point is to catch the strip flag going missing, not to police every
+// kilobyte across two platforms and future std growth.
+static MAX_BYTES: Int = 125_000
 
 func main() {
     let exe = try! Env.argument(index: 0)

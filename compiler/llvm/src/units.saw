@@ -114,13 +114,31 @@ public func ll_unit_plan(mono: &MonoProgram, points: &Vector<CoroPoint>) -> LlUn
             let u = ll_module_unit(&var plan, &var by_module, &mono, decl.module)
             let _ = try! plan.owners.insert(ll_static_symbol(&mono, d), u)
         }
+        d = d + 1
+    }
+    plan.exports = ll_exported_symbols(&mono)
+    move plan
+}
+
+// THE EXPORT FUNNEL: the C symbol of each `@export` of the program, function
+// or static, in declaration order, whether or not the build is split. It is
+// the list a link names its roots from, where nothing else references an
+// export, and what an LTO link keeps global.
+// ENTRY POINTS:
+//     llvm_build_planned
+//     ll_unit_plan
+public func ll_exported_symbols(mono: &MonoProgram) -> Vector<String> {
+    var out = Vector<String>()
+    var d = 0
+    while d < mono.dp.bc.mir.tc.res.decls.len() {
+        let decl = mono.dp.bc.mir.tc.res.decls[d]
         let exported = mono.dp.bc.mir.tc.export_symbols.get(d) ?? ""
         if exported.len() > 0 && (decl.kind == ResDeclKind.Static || ll_exports_item(&mono, d)) {
-            try! plan.exports.push(exported)
+            try! out.push(exported)
         }
         d = d + 1
     }
-    move plan
+    move out
 }
 
 // Whether function declaration `d` is one of the program's exported items,

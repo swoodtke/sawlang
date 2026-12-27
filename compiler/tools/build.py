@@ -204,7 +204,8 @@ def link_module(ll, out, sanitize=False):
     hosted `sawc build` links it (`driver_link` in
     compiler/driver/src/main.saw, which the two must agree with): with the
     clang and the runtime objects the manifest beside `SAWC` names, and with
-    `-fsanitize=address` when `sanitize`. For a module no `sawc build` can
+    `-fsanitize=address` when `sanitize`; it drops nothing that nobody reaches,
+    where `sawc build`'s link does. For a module no `sawc build` can
     write, such as one a test hands the backend past a refusal. A module
     with line tables links on Mach-O as `driver_link_mach_o` does: compiled
     to `OUT.o`, linked reproducibly, then `dsymutil` writes `OUT.dSYM` and the

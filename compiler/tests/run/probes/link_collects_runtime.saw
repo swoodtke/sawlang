@@ -1,0 +1,23 @@
+// probe: custom
+// about: a hosted executable's link collects the runtime seams nothing reaches and keeps the export, the placed static and the backtrace table (SL-1470)
+// The run lane builds this at every speed and lists the executable's symbols.
+// The program reaches no socket, so `__saw_rt_tcp_connect_start` must be gone;
+// the exports nothing references (a function and a static), the `@section`
+// static and `__saw_bt_table` must be there. The section name is mach-O's form, which an ELF target takes
+// verbatim.
+
+@export("link_collects_unreferenced")
+func link_collects_unreferenced() -> Int {
+    1
+}
+
+@export("link_collects_placed")
+@section("__DATA,__sawtag")
+static LINK_COLLECTS_PLACED: Int = 2
+
+@export("link_collects_static")
+static LINK_COLLECTS_STATIC: Int = 3
+
+func main() {
+    print("collected")
+}

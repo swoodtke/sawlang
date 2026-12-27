@@ -1084,10 +1084,16 @@ counting the skip (SL-1243).
 `export_link_collection.saw` exports three functions and three statics (one
 nothing references, one the entry references, one `@section` places), built
 with `-c` at -O0 and -O1 on a mach-O host: `nm` reads all six in the object and
-in sawc's own link, which does not collect; in a link with `-Wl,-dead_strip`
-the unreferenced unplaced ones are gone, and so is the referenced function at
--O1, where the optimizer inlines its only call and no reference reaches the
-link (SL-1083). The ELF half is `check_exported_placed_link`.
+in sawc's own link, which collects but names each export a root; in a bare
+link with `-Wl,-dead_strip` the unreferenced unplaced ones are gone, and so is
+the referenced function at -O1, where the optimizer inlines its only call and
+no reference reaches the link (SL-1083). The ELF half is
+`check_exported_placed_link`.
+`link_collects_runtime.saw` is built at -O0, -O1, -O2 and -Oz, and whole-module at -O0 and -O2, and its
+executable's symbols listed: `__saw_rt_tcp_connect_start`, which a program
+with no socket cannot reach, is not there; an `@export` nothing references, an
+`@section` static, an unreferenced exported static and `__saw_bt_table` are, on both hosts;
+two `-g` builds (one whole-module) hold the link with line tables (SL-1470).
 `weak_export_call_survives_o2.saw` exports one `@weak` function that its
 `main` calls: the `.ll` sawc writes defines it `weak`, and run through the
 target clang's -O2 `main` still calls it; the same text with `weak_odr` is the

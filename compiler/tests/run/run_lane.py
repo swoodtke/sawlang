@@ -106,7 +106,10 @@ what its own header lines state.
   split (`check_placed_symbols`);
 - a plain `@export` is in the object and in sawc's own hosted link, and in a
   `-Wl,-dead_strip` link only when referenced there or placed
-  (`probes/export_link_collection.saw`, mach-O hosts).
+  (`probes/export_link_collection.saw`, mach-O hosts);
+- a hosted executable at -O0, -O1, -O2 and -Oz defines no seam its program
+  cannot reach, and defines an unreferenced `@export`, a placed static and
+  the backtrace table (`probes/link_collects_runtime.saw`).
 """
 import fcntl
 import glob
@@ -2620,6 +2623,47 @@ def check_export_link_collection(failures, counts):
                         "held" if row[index] else "absent"))
                 counts["run export link collection symbols checked"] = \
                     counts.get("run export link collection symbols checked", 0) + 1
+
+
+# What `probes/link_collects_runtime.saw`'s executable must define and must
+# not: the seams a program that opens no socket cannot reach, against the
+# export nothing references, the placed static and the backtrace table.
+LINK_COLLECTS_ABSENT = ("__saw_rt_tcp_connect_start",)
+LINK_COLLECTS_PRESENT = ("link_collects_unreferenced", "link_collects_static", "link_collects_placed", "__saw_bt_table")
+
+
+def check_link_collects_runtime(failures, counts):
+    """A hosted executable at every speed, split and whole-module, is linked
+    collecting: no seam its program cannot reach is in it, and what the link
+    must keep is (SL-1470)."""
+    # The `-g` builds hold the link with line tables (`driver_link_mach_o` on a
+    # mach-O host), which takes its own collecting arguments and roots.
+    for speed, units, debug in (("-O0", "module", "-g0"), ("-O1", "module", "-g0"), ("-O2", "module", "-g0"),
+                                ("-Oz", "module", "-g0"), ("-O0", "1", "-g0"), ("-O2", "1", "-g0"),
+                                ("-O0", "1", "-g"), ("-O0", "module", "-g")):
+        label = "run link collects runtime %s %s --codegen-units=%s" % (speed, debug, units)
+        binary = os.path.join(OUT, "link-collects-runtime%s%s-%s" % (speed, debug, units))
+        r = subprocess.run([build.SAWC, "build"] + target_flags() + [speed, debug, "--codegen-units=" + units,
+                            os.path.join(PROBES, "link_collects_runtime.saw"), "-o", binary], cwd=REPO, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+        if r.returncode != 0:
+            failures.append("%s: the build fails: %s" % (label, (r.stdout + r.stderr).strip()[:300]))
+            continue
+        # Every defined symbol, local ones too: an LTO link makes the table
+        # local. Mach-O's names carry one more leading underscore, cut here.
+        r = subprocess.run(["nm", binary], capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+        if r.returncode != 0:
+            failures.append("%s: nm cannot read the executable: %s" % (label, (r.stdout + r.stderr).strip()[:300]))
+            continue
+        names = {line.split()[-1].lstrip("_") for line in r.stdout.splitlines()
+                 if len(line.split()) >= 3 and line.split()[-2] != "U"}
+        for symbol in LINK_COLLECTS_ABSENT:
+            if symbol.lstrip("_") in names:
+                failures.append("%s: the executable holds `%s`, which nothing in the program reaches" % (label, symbol))
+        for symbol in LINK_COLLECTS_PRESENT:
+            if symbol.lstrip("_") not in names:
+                failures.append("%s: the executable does not hold `%s`" % (label, symbol))
+        counts["run link collects runtime symbols checked"] = \
+            counts.get("run link collects runtime symbols checked", 0) + len(LINK_COLLECTS_ABSENT) + len(LINK_COLLECTS_PRESENT)
 
 
 # The object cache's SHA-256 (compiler/driver/src/sha256.saw), driven through
@@ -8735,6 +8779,7 @@ CUSTOM_PROBES = {
     LINK_INPUTS_PROBE: check_link_inputs,
     LINK_FRAMEWORK_PROBE: check_link_framework,
     "export_link_collection.saw": check_export_link_collection,
+    "link_collects_runtime.saw": check_link_collects_runtime,
     FENCE_PROBE: check_fence_seq_cst,
     ORDER_IR_PROBE: check_atomic_order_ir,
     "lock_dump_names_a_thread_holder.saw": check_lock_dump_holder("lock_dump_names_a_thread_holder.saw", "a thread"),

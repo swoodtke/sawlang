@@ -20130,10 +20130,14 @@ the same way whether or not anything reaches it). So an exported function that
 nothing in the program calls is still in the object.
 
 At the link an export is an external symbol like a C one. The link `sawc` runs
-for a hosted program is not a collecting link, so every export is in the
-executable it writes. A collecting link (`-dead_strip` on mach-O,
-`--gc-sections` on ELF), such as a freestanding image's or a build tool's,
-keeps an export when something the link keeps references it (a call the
+for a hosted executable collects (`-dead_strip` on mach-O,
+`--gc-sections` on ELF) and names every export a root, so every export is in
+the executable it writes, a function or a static, split or whole-module. The
+collecting link drops what a `--link-object` defines when nothing references
+it, unless the C source marks it `__attribute__((used))`. `dlsym` is promised
+the exports alone: an optimized split build's link may hide every other name,
+one that is marked or called included. A collecting link that does not name the
+exports, such as a freestanding image's or a build tool's, keeps an export when something the link keeps references it (a call the
 optimizer inlined is not a reference, and neither is a call from code the link
 collects), when it is the entry, when it is also placed with
 `@section`, or when a linker script keeps it. An unreferenced, unplaced export

@@ -743,7 +743,7 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
         return compiled
     }
     let link = DriverLink(clang: compiler, ll: ll_path, out: out, speed: speed, sanitize: sanitize,
-                          triple: clang_triple, debug: debug, token: token)
+                          triple: clang_triple, debug: debug, token: token, exports: move exports)
     // A provider is its own runtime: none of sawc's objects join its link.
     if provider {
         let none = Vector<String>()
@@ -1274,7 +1274,8 @@ func driver_write_file(path: String, text: String) blocking -> Bool {
 // `sanitize` asks clang to instrument the module's `sanitize_address`
 // functions and link AddressSanitizer's runtime, and `debug` says the module
 // carries line tables; `token` names the build's scratch files
-// (`driver_scratch_path`).
+// (`driver_scratch_path`); `exports` are the module's C symbols, which the
+// collecting link of a whole-module build names roots.
 struct DriverLink {
     clang: String
     ll: String
@@ -1284,7 +1285,10 @@ struct DriverLink {
     triple: String
     debug: Bool
     token: String
+    exports: Vector<String>
 }
+
+extension DriverLink: NoCopy {}
 
 // Links `link`'s module with `objects` and the target's libraries, and
 // returns the build's exit status, or 1 once the reason it could not is
@@ -1293,12 +1297,13 @@ struct DriverLink {
 // an ELF executable keeps the module's DWARF itself. A Mach-O executable
 // keeps only a debug map naming the object its DWARF is in, so a module with
 // line tables links there through `driver_link_mach_o`. compiler/tools/
-// build.py's `link_module` links as this does, and must agree with it.
+// build.py's `link_module` links as this does, but for the collecting, and must agree with it.
 func driver_link(link: &DriverLink, objects: &Vector<String>, inputs: &DriverLinkInputs) -> Int {
     if link.debug && driver_mach_o(link.triple) {
         return driver_link_mach_o(&link, &objects, &inputs)
     }
     var arguments = driver_link_head(&link)
+    driver_collect_arguments(&var arguments, driver_mach_o(link.triple), true, true, &link.exports)
     driver_link_module(&var arguments, link.ll, &objects, &inputs)
     driver_link_tail(&var arguments, &link, &objects, &inputs)
     stagetime_begin(StageTime.ClangLink)
@@ -1353,6 +1358,7 @@ func driver_link_mach_o(link: &DriverLink, objects: &Vector<String>, inputs: &Dr
         return 1
     }
     var arguments = driver_link_head(&link)
+    driver_collect_arguments(&var arguments, true, false, true, &link.exports)
     try! arguments.push(object)
     try! arguments.push("-Wl,-reproducible")
     var prefix = StringBuilder()
@@ -1491,19 +1497,59 @@ func driver_image_arguments(arguments: &var Vector<String>, freestanding: Bool, 
     }
 }
 
-// Whether `split` links a hosted ELF executable, the one link that garbage
-// collects sections. A split unit's own definitions are hidden but external,
-// so an inlined function's definition stays in its unit's object, and only
-// a collecting link drops it; Mach-O's linker drops it unasked, and a
-// whole-module build makes every definition internal, so clang drops it. An
-// object build (`-r`) and a bare-metal link leave the choice to whoever links
-// (SL-1347).
+// Whether `split` links a hosted executable that collects what nothing
+// reaches: `--gc-sections` on ELF, `-dead_strip` on Mach-O. A split unit's own
+// definitions are hidden but external, and so are the runtime objects' (C's and
+// Saw's), so an inlined function's definition or a seam the program never
+// calls stays in its object, and only a collecting link drops it (a
+// whole-module link collects too, `driver_link`). An object build (`-r`) and
+// a bare-metal link leave the choice to whoever links (SL-1347).
 func driver_collects_sections(split: &DriverSplit) -> Bool {
-    not split.object && not split.bare_metal && not driver_mach_o(split.triple)
+    not split.object && not split.bare_metal
+}
+
+// THE COLLECTING LINK: the arguments that make a hosted executable's link drop
+// what nothing reaches, `-dead_strip` on Mach-O and `--gc-sections` on ELF.
+// `places` has the link's own clang compile put each function and global of
+// the code it writes in a section of its own, which ELF's collector needs of
+// any code clang writes there (LTO's or a whole-module IR's). `roots` names
+// each C symbol of `exports` a root with `-u`: an `@export` nothing
+// references would otherwise be dropped, and an ELF LTO link has named them
+// already for its own purposes. `@llvm.used` definitions (the backtrace table,
+// `@section` placements) and the entry are kept by the linker without it.
+// ENTRY POINTS:
+//     driver_link
+//     driver_link_mach_o
+//     driver_split_link
+func driver_collect_arguments(arguments: &var Vector<String>, mach_o: Bool, places: Bool, roots: Bool,
+                              exports: &Vector<String>) {
+    if mach_o {
+        try! arguments.push("-Wl,-dead_strip")
+    } else {
+        if places {
+            try! arguments.push("-ffunction-sections")
+            try! arguments.push("-fdata-sections")
+        }
+        try! arguments.push("-Wl,--gc-sections")
+    }
+    if roots {
+        var x = 0
+        while x < exports.len() {
+            try! arguments.push(driver_undefined_argument(exports.get(x) ?? "", mach_o))
+            x = x + 1
+        }
+    }
+}
+
+// Whether the units of `split` are compiled with a section of their own for
+// each function and global: ELF's collector works on sections, where Mach-O's
+// works on the atoms its object already has.
+func driver_places_sections(split: &DriverSplit) -> Bool {
+    driver_collects_sections(&split) && not driver_mach_o(split.triple)
 }
 
 // A split unit's compile arguments: `driver_object_arguments`, with a section
-// of its own for each function and global when the link collects sections.
+// of its own for each function and global when the link collects by section.
 // The unit's object key and its compile both come from here, so a cached
 // object is never one built without sections.
 // ENTRY POINTS:
@@ -1512,7 +1558,7 @@ func driver_collects_sections(split: &DriverSplit) -> Bool {
 func driver_unit_arguments(split: &DriverSplit, ll: String, out: String) -> Vector<String> {
     var arguments = driver_object_arguments(split.triple, split.speed, split.sanitize, split.freestanding, split.lto,
                                             ll, out)
-    if driver_collects_sections(&split) {
+    if driver_places_sections(&split) {
         try! arguments.push("-ffunction-sections")
         try! arguments.push("-fdata-sections")
     }
@@ -1922,7 +1968,7 @@ func driver_split_units(split: &DriverSplit, plan: &LlUnitPlan, text: &String, o
 func driver_split_link(split: &DriverSplit, dir: String, compiled: &Vector<String>, objects: &Vector<String>,
                        inputs: &DriverLinkInputs, exports: &Vector<String>, thinlto: String, workers: Int, made: &var Vector<String>) -> Int {
     let link = DriverLink(clang: split.clang, ll: "", out: split.out, speed: split.speed, sanitize: split.sanitize,
-                          triple: split.triple, debug: split.debug, token: split.token)
+                          triple: split.triple, debug: split.debug, token: split.token, exports: Vector<String>())
     let mach_o = driver_mach_o(split.triple)
     var arguments = driver_link_head(&link)
     if split.object {
@@ -1971,21 +2017,12 @@ func driver_split_link(split: &DriverSplit, dir: String, compiled: &Vector<Strin
     // What the link keeps: the entry point and what it reaches, the dynamic
     // exports, every `@llvm.used` definition (the backtrace table, the
     // `@section`-placed ones; clang marks each retained) and what the runtime
-    // objects reference. An `@export` that nothing references is kept by name,
-    // where an LTO link has already named it for its own purposes.
+    // objects reference. An `@export` that nothing references is kept by name
+    // (`-u`; Mach-O's spells the symbol with its underscore), where an ELF LTO
+    // link has already named it for its own purposes.
     if driver_collects_sections(&split) {
-        if not split.lto.equals("none") {
-            try! arguments.push("-ffunction-sections")
-            try! arguments.push("-fdata-sections")
-        }
-        try! arguments.push("-Wl,--gc-sections")
-        if split.lto.equals("none") {
-            var x = 0
-            while x < exports.len() {
-                try! arguments.push("-Wl,-u,{exports.get(x) ?? ""}")
-                x = x + 1
-            }
-        }
+        driver_collect_arguments(&var arguments, mach_o, not split.lto.equals("none"),
+                                 mach_o || split.lto.equals("none"), &exports)
     }
     var k = 0
     while k < compiled.len() {
@@ -2088,6 +2125,19 @@ func driver_export_argument(symbol: String, mach_o: Bool) -> String {
         try! flag.append("-Wl,-exported_symbol,_")
     } else {
         try! flag.append("-Wl,--export-dynamic-symbol=")
+    }
+    try! flag.append(symbol)
+    flag.build()
+}
+
+// The linker flag that makes C symbol `symbol` a root of a collecting link:
+// Mach-O names it with its leading underscore, ELF as written.
+func driver_undefined_argument(symbol: String, mach_o: Bool) -> String {
+    var flag = StringBuilder()
+    if mach_o {
+        try! flag.append("-Wl,-u,_")
+    } else {
+        try! flag.append("-Wl,-u,")
     }
     try! flag.append(symbol)
     flag.build()
@@ -3705,6 +3755,12 @@ func driver_runtime(args: &Vector<String>) -> Int {
     var seams = Vector<String>()
     var definers = Vector<String>()
     var status = 0
+    // A hosted ELF runtime's objects keep each function and global in a
+    // section of its own, so a program's `--gc-sections` link drops the seams
+    // it never reaches instead of keeping every object a used seam is in;
+    // Mach-O's linker works on the object's atoms, and a bare-metal runtime's
+    // objects are already built so (`driver_image_arguments`) (SL-1470).
+    let sectioned = not target_mach_o(host) && not target_bare_metal(host)
     var k = 0
     while k < sources.len() {
         let source = driver_path(rt_root, sources.get(k) ?? "", "")
@@ -3729,7 +3785,11 @@ func driver_runtime(args: &Vector<String>) -> Int {
             print("sawc runtime: --out {} must be a directory that exists; sawc creates none", out_dir)
             return 1
         }
-        let arguments = driver_object_arguments(options.module_triple, speed, false, false, "none", ll, object)
+        var arguments = driver_object_arguments(options.module_triple, speed, false, false, "none", ll, object)
+        if sectioned {
+            try! arguments.push("-ffunction-sections")
+            try! arguments.push("-fdata-sections")
+        }
         let compiled = driver_clang("sawc runtime", program, &arguments)
         if compiled != 0 {
             return compiled
@@ -3756,6 +3816,10 @@ func driver_runtime(args: &Vector<String>) -> Int {
     // warns about the flag.
     if not target_mach_o(host) {
         try! arguments.push("-fstack-clash-protection")
+    }
+    if sectioned {
+        try! arguments.push("-ffunction-sections")
+        try! arguments.push("-fdata-sections")
     }
     try! arguments.push("-target")
     try! arguments.push(options.module_triple)
