@@ -1,0 +1,96 @@
+// probe: stated
+// about: `__saw_rt_account_name` and `__saw_rt_account_id` answer the names and numbers of users and groups as the account database holds them, `NotFound` for an id or a name it has none of, an empty name and a very long one included, and `Invalid` for what a call cannot hold (SL-1430)
+// speeds: -O0 -O2
+// c helper: runtime_seams_accounts.c
+// leaks: none
+// prints: users 0 and this process's, groups 0 and this process's, by name as the system has them: true true true true
+// prints: the way back, for each of those names: true true true true
+// prints: an id no account has: user 10, group 10
+// prints: a name no account has: -10 -10, an empty one: -10 -10, a long one: -10 -10
+// prints: a kind that is neither: 14 14 -14 -14
+// prints: an id outside 0..4294967295: 14 14
+// prints: a null name: -14
+// prints: the largest id, as the system has it: true true
+extern "C" {
+    func __saw_rt_account_name(kind: Int, id: Int, status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>?
+    func __saw_rt_account_id(kind: Int, name: UnsafePointer<Int8>?) -> Int
+    func __saw_rt_release_text(text: UnsafePointer<Int8>)
+    func probe_user_name(id: Int) -> UnsafePointer<Int8>?
+    func probe_group_name(id: Int) -> UnsafePointer<Int8>?
+    func probe_user_id(name: UnsafePointer<Int8>) -> Int
+    func probe_group_id(name: UnsafePointer<Int8>) -> Int
+    func probe_equal(first: UnsafePointer<Int8>, second: UnsafePointer<Int8>) -> Int
+    func probe_my_user() -> Int
+    func probe_my_group() -> Int
+    func probe_unused_id(kind: Int) -> Int
+    func probe_long_name(length: Int) -> UnsafePointer<Int8>
+    func strdup(text: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    func free(block: UnsafePointer<Int8>)
+}
+
+static USER: Int = 0
+static GROUP: Int = 1
+static LARGEST_ID: Int = 4294967295
+
+func c_text(text: String) unsafe -> UnsafePointer<Int8> {
+    strdup(text.c_string()!)
+}
+
+// Whether the seam's name for `id` is the twin's, both having one or both none.
+func name_agrees(kind: Int, id: Int) unsafe -> Bool {
+    var status = 0 - 1
+    let seam = __saw_rt_account_name(kind, id, (&var status) as UnsafePointer<Int>)
+    let twin = if kind == USER { probe_user_name(id) } else { probe_group_name(id) }
+    if let name = seam {
+        var same = false
+        if let expected = twin { same = probe_equal(name, expected) != 0 && status == 0 }
+        __saw_rt_release_text(name)
+        return same
+    }
+    twin.is_none() && status == 10
+}
+
+func name_status(kind: Int, id: Int) unsafe -> Int {
+    var status = 0 - 1
+    let seam = __saw_rt_account_name(kind, id, (&var status) as UnsafePointer<Int>)
+    if let name = seam {
+        __saw_rt_release_text(name)
+        return 0 - 100
+    }
+    status
+}
+
+// Whether asking for the name the twin gives `id` leads back to `id`.
+func way_back(kind: Int, id: Int) unsafe -> Bool {
+    let twin = if kind == USER { probe_user_name(id) } else { probe_group_name(id) }
+    if let name = twin {
+        // The twin's name lives in the buffer its next question rewrites, so it is copied first.
+        let copy = strdup(name)
+        let answer = __saw_rt_account_id(kind, copy)
+        let expected = if kind == USER { probe_user_id(copy) } else { probe_group_id(copy) }
+        free(copy)
+        return answer == expected
+    }
+    false
+}
+
+func id_of(kind: Int, name: String) unsafe -> Int {
+    let text = c_text(name)
+    let answer = __saw_rt_account_id(kind, text)
+    free(text)
+    answer
+}
+
+func main() unsafe {
+    let me = probe_my_user()
+    let my_group = probe_my_group()
+    print("users 0 and this process's, groups 0 and this process's, by name as the system has them: {name_agrees(USER, 0)} {name_agrees(USER, me)} {name_agrees(GROUP, 0)} {name_agrees(GROUP, my_group)}")
+    print("the way back, for each of those names: {way_back(USER, 0)} {way_back(USER, me)} {way_back(GROUP, 0)} {way_back(GROUP, my_group)}")
+    print("an id no account has: user {name_status(USER, probe_unused_id(USER))}, group {name_status(GROUP, probe_unused_id(GROUP))}")
+    let long = probe_long_name(8000)
+    print("a name no account has: {id_of(USER, "no such account")} {id_of(GROUP, "no such account")}, an empty one: {id_of(USER, "")} {id_of(GROUP, "")}, a long one: {__saw_rt_account_id(USER, long)} {__saw_rt_account_id(GROUP, long)}")
+    print("a kind that is neither: {name_status(2, 0)} {name_status(0 - 1, 0)} {id_of(2, "root")} {id_of(0 - 1, "root")}")
+    print("an id outside 0..4294967295: {name_status(USER, LARGEST_ID + 1)} {name_status(GROUP, 0 - 1)}")
+    print("a null name: {__saw_rt_account_id(USER, None)}")
+    print("the largest id, as the system has it: {name_agrees(USER, LARGEST_ID)} {name_agrees(GROUP, LARGEST_ID)}")
+}

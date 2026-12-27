@@ -225,6 +225,7 @@ struct Opened {
 //   rt_env_set
 //   rt_env_unset
 //   rt_env_get
+//   rt_env_all
 //   rt_env_contains
 //   merge_environ
 unsafe static var ENV_LOCK_STATE: Int = 0
@@ -918,6 +919,53 @@ func rt_env_get(name: UnsafePointer<Int8>, status_out: UnsafePointer<Int>) unsaf
     env_lock_give()
     status_out[0] = status
     copy
+}
+
+// Every `NAME=VALUE` of the environment in one malloc'd block the caller frees:
+// each entry ended by a NUL and the last by two, and an empty environment two
+// NULs. An entry that holds nothing cannot be told from the end of the list,
+// so it is left out. NULL with the positive Exhausted tag in `status_out` when
+// the block cannot be allocated. The copy is made under the environment lock,
+// since another thread's setenv may reallocate `environ` or free an entry.
+@export("__saw_rt_env_all")
+func rt_env_all(status_out: UnsafePointer<Int>) unsafe -> UnsafePointer<Int8> {
+    env_lock_take()
+    let parent = __saw_environ_get()
+    var entries = 0
+    var size = 0
+    // `environ` itself is null in a process whose C code cleared it.
+    while (parent as Int) != 0 && (parent[entries] as Int) != 0 {
+        let length = strlen(parent[entries])
+        if length > 0 {
+            size = size + length + 1
+        }
+        entries = entries + 1
+    }
+    let total = if size == 0 { 2 } else { size + 1 }
+    let block = malloc(total)
+    if (block as Int) == NULL_ADDRESS {
+        env_lock_give()
+        status_out[0] = (SysError.Exhausted as UInt8) as Int
+        return 0 as UnsafePointer<Int8>
+    }
+    var used = 0
+    var k = 0
+    while k < entries {
+        let entry = parent[k]
+        let length = strlen(entry)
+        if length > 0 {
+            let _ = memcpy(block + used, entry, length + 1)
+            used = used + length + 1
+        }
+        k = k + 1
+    }
+    env_lock_give()
+    block[used] = 0
+    if size == 0 {
+        block[1] = 0
+    }
+    status_out[0] = 0
+    block
 }
 
 // 1 when `name` is set, even to an empty value, else 0.

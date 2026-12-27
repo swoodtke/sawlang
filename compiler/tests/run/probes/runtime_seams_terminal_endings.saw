@@ -1,0 +1,268 @@
+// probe: stated
+// about: a terminal made raw by `__saw_rt_terminal_set_raw` is put back, as the terminal reads from outside once the program is over, by a return from `main`, `Process.exit`, a panic, `abort`, SIGTERM, SIGHUP, SIGINT from mode 2's key, a fault and a stack overflow, each still ending as it would have; SIGKILL and a stop leave it raw; a signal somebody watches, handles or ignores is theirs, whichever of the watch and the raw terminal came first; and an exit while another thread turns raw mode on and off holds up nobody (SL-1430)
+// speeds: -O0 -O2
+// c helper: runtime_seams_terminal_endings.c
+// leaks: none
+// prints: return: ended as it should and the terminal as it should be true
+// prints: exit: ended as it should and the terminal as it should be true
+// prints: panic: ended as it should and the terminal as it should be true
+// prints: abort: ended as it should and the terminal as it should be true
+// prints: segv: ended as it should and the terminal as it should be true
+// prints: overflow: ended as it should and the terminal as it should be true
+// prints: term: ended as it should and the terminal as it should be true
+// prints: hup: ended as it should and the terminal as it should be true
+// prints: interrupt key: ended as it should and the terminal as it should be true
+// prints: interrupt key as a byte: ended as it should and the terminal as it should be true
+// prints: kill: ended as it should and the terminal as it should be true
+// prints: stop key: ended as it should and the terminal as it should be true
+// prints: watch before: ended as it should and the terminal as it should be true
+// prints: watch after: ended as it should and the terminal as it should be true
+// prints: watch outlives raw: ended as it should and the terminal as it should be true
+// prints: watch ends while raw: ended as it should and the terminal as it should be true
+// prints: watch ends and the signal comes at once: ended as it should and the terminal as it should be true
+// prints: exit beside a raw request that loses its core: ended as it should and the terminal as it should be true
+// prints: panic with abort watched: ended as it should and the terminal as it should be true
+// prints: own handler: ended as it should and the terminal as it should be true
+// prints: ignored signal: ended as it should and the terminal as it should be true
+// prints: exit while another thread turns raw mode on and off: 60 of 60 as they should be
+// Each scenario runs this program again as a child on a pseudo-terminal of the probe's own, with
+// the terminal's other end here, and reads the terminal's attributes from this side afterwards.
+// The scenarios' steps are in the C half; the child's own behavior is `child` below.
+import std.env.{Env}
+import std.process.{Process}
+
+extern "C" {
+    func __saw_rt_terminal_set_raw(fd: Int, mode: Int) -> Int
+    func __saw_rt_signal_number(tag: Int) safe -> Int
+    func __saw_rt_signal_watch(signo: Int) -> Int
+    func __saw_rt_signal_unwatch(signo: Int)
+    func __saw_rt_signal_drain(signo: Int) -> Int
+    func __saw_rt_signal_raise(signo: Int) -> Int
+    func probe_supervise(mode: UnsafePointer<Int8>, extra: UnsafePointer<Int8>)
+    func probe_scenario(name: UnsafePointer<Int8>, delay: Int, term: Int, hup: Int, intr: Int, tstp: Int, kil: Int, segv: Int, bus: Int, abrt: Int) -> Int
+    func probe_host_signal(tag: Int) -> Int
+    func probe_install_handler(signal_number: Int)
+    func probe_handler_ran() -> Int
+    func probe_ignore(signal_number: Int)
+    func probe_note(byte: Int)
+    func probe_nap(ms: Int)
+    func probe_wait_forever()
+    func probe_arm_between(number: Int)
+    func probe_start_paused_race()
+    func probe_wait_foreground()
+    func probe_read_key() -> Int
+    func probe_abort()
+    func strdup(text: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    func free(block: UnsafePointer<Int8>)
+}
+
+static TERMINAL: Int = 0
+static TERMINATE_TAG: Int = 1
+static ABORT_TAG: Int = 10
+static NEAR_NULL: Int = 8
+static READY: Int = 114
+static GOT: Int = 103
+static UNWATCHED: Int = 117
+static COOKED: Int = 99
+static INTERRUPT_KEY: Int = 3
+static RACES: Int = 60
+// The race's lifetimes, in milliseconds, repeat from 0 to this one.
+static LONGEST_RACE_MS: Int = 5
+static NAP_MS: Int = 1
+// More toggles than the program lives to make.
+static TOGGLES: Int = 10_000_000
+
+@inline(never)
+func touch(a: &var [Int], n: Int) {
+    a[n % 4] = n
+}
+
+// The recursion keeps an array across the call, so no optimization turns it into a loop.
+@inline(never)
+func descend(n: Int) -> Int {
+    var kept: [Int; 4] = [n; 4]
+    touch(&var kept, n)
+    let below = descend(n + 1)
+    kept[n % 4] + below % 7
+}
+
+@inline(never)
+func write_at(address: Int) unsafe {
+    let p = address as UnsafePointer<Int>
+    p[0] = 1
+}
+
+func c_text(text: String) unsafe -> UnsafePointer<Int8> {
+    strdup(text.c_string()!)
+}
+
+func raw(mode: Int) unsafe {
+    let answer = __saw_rt_terminal_set_raw(TERMINAL, mode)
+    if answer != 0 { panic("raw mode refused: {answer}") }
+}
+
+// Waits until the watch of `signal_number` has a delivery.
+func await_delivery(signal_number: Int) unsafe {
+    while { if __saw_rt_signal_drain(signal_number) > 0 { break }; probe_nap(NAP_MS) }
+}
+
+func watch(signal_number: Int) unsafe {
+    let descriptor = __saw_rt_signal_watch(signal_number)
+    if descriptor < 0 { panic("watch refused: {descriptor}") }
+}
+
+func child(mode: String, delay: Int) unsafe blocking {
+    probe_wait_foreground()
+    let term = __saw_rt_signal_number(TERMINATE_TAG)
+    if mode.equals("raw_then_return") {
+        raw(1)
+        probe_note(READY)
+    } else if mode.equals("raw_then_exit") {
+        raw(1)
+        probe_note(READY)
+        Process.exit(3)
+    } else if mode.equals("raw_then_panic") {
+        raw(1)
+        probe_note(READY)
+        panic("the terminal comes back")
+    } else if mode.equals("raw_then_abort") {
+        raw(1)
+        probe_note(READY)
+        probe_abort()
+    } else if mode.equals("raw_then_fault") {
+        raw(1)
+        probe_note(READY)
+        write_at(NEAR_NULL)
+    } else if mode.equals("raw_then_overflow") {
+        // In a thread of its own: Rosetta sometimes ends the main thread's overflow without calling
+        // any handler, which `check_stack_overflow_message` allows for.
+        raw(1)
+        probe_note(READY)
+        var thread = try! Thread.spawn { descend(1) }
+        print(thread.join())
+    } else if mode.equals("raw1_then_wait") {
+        raw(1)
+        probe_note(READY)
+        probe_wait_forever()
+    } else if mode.equals("raw2_then_wait") {
+        raw(2)
+        probe_note(READY)
+        probe_wait_forever()
+    } else if mode.equals("raw1_then_key") {
+        raw(1)
+        probe_note(READY)
+        // In mode 1 the interrupt key arrives as a byte, which ends the program with status 0.
+        Process.exit(if probe_read_key() == INTERRUPT_KEY { 0 } else { 9 })
+    } else if mode.equals("watch_then_raw") {
+        watch(term)
+        raw(1)
+        probe_note(READY)
+        await_delivery(term)
+        probe_note(GOT)
+        probe_wait_forever()
+    } else if mode.equals("raw_then_watch") {
+        raw(1)
+        watch(term)
+        probe_note(READY)
+        await_delivery(term)
+        probe_note(GOT)
+        __saw_rt_signal_unwatch(term)
+        probe_note(UNWATCHED)
+        probe_wait_forever()
+    } else if mode.equals("watch_raw_then_back") {
+        watch(term)
+        raw(1)
+        probe_note(READY)
+        await_delivery(term)
+        probe_note(GOT)
+        raw(0)
+        probe_note(COOKED)
+        await_delivery(term)
+        probe_note(GOT)
+        __saw_rt_signal_unwatch(term)
+        probe_note(UNWATCHED)
+        probe_wait_forever()
+    } else if mode.equals("watch_raw_then_unwatch") {
+        watch(term)
+        raw(1)
+        probe_note(READY)
+        await_delivery(term)
+        probe_note(GOT)
+        __saw_rt_signal_unwatch(term)
+        probe_note(UNWATCHED)
+        probe_wait_forever()
+    } else if mode.equals("watch_abort_then_panic") {
+        // A watched SIGABRT is the program's: only the panic itself can put the terminal back.
+        watch(__saw_rt_signal_number(ABORT_TAG))
+        raw(1)
+        probe_note(READY)
+        panic("the terminal comes back")
+    } else if mode.equals("watch_raw_unwatch_signal") {
+        // The signal arrives the instant the watch lets go of its disposition, before anything
+        // else is done: the stand-in raises it as soon as the default would stand.
+        watch(term)
+        raw(1)
+        probe_note(READY)
+        probe_arm_between(term)
+        __saw_rt_signal_unwatch(term)
+        let _ = __saw_rt_signal_raise(term)
+        probe_wait_forever()
+    } else if mode.equals("race_paused") {
+        probe_start_paused_race()
+        probe_note(READY)
+        Process.exit(0)
+    } else if mode.equals("handler_then_raw") {
+        probe_install_handler(term)
+        raw(1)
+        probe_note(READY)
+        while probe_handler_ran() == 0 { probe_nap(NAP_MS) }
+        probe_note(GOT)
+        probe_wait_forever()
+    } else if mode.equals("ignore_then_raw") {
+        probe_ignore(term)
+        raw(1)
+        probe_note(READY)
+        probe_wait_forever()
+    } else {
+        // Another thread turns raw mode on and off while this one ends the program.
+        var thread = try! Thread.spawn {
+            for _ in 0..TOGGLES {
+                let _ = __saw_rt_terminal_set_raw(TERMINAL, 1)
+                let _ = __saw_rt_terminal_set_raw(TERMINAL, 0)
+            }
+        }
+        probe_note(READY)
+        probe_nap(delay)
+        Process.exit(0)
+    }
+}
+
+func scenario(name: String, delay: Int) unsafe -> Bool {
+    let text = c_text(name)
+    let held = probe_scenario(text, delay, probe_host_signal(0), probe_host_signal(1), probe_host_signal(2), probe_host_signal(3), probe_host_signal(4), probe_host_signal(5), probe_host_signal(6), probe_host_signal(7)) != 0
+    free(text)
+    held
+}
+
+func main() unsafe blocking {
+    let arguments = try! Env.args()
+    if arguments.len() > 4 && arguments[2].equals("supervise") {
+        let mode = c_text(arguments[3])
+        let extra = c_text(arguments[4])
+        probe_supervise(mode, extra)
+        return
+    }
+    if arguments.len() > 2 {
+        let delay = if arguments.len() > 3 { arguments[3].to_int() ?? 0 } else { 0 }
+        child(arguments[2], delay)
+        return
+    }
+    let names = ["return", "exit", "panic", "abort", "segv", "overflow", "term", "hup", "interrupt key", "interrupt key as a byte", "kill", "stop key", "watch before", "watch after", "watch outlives raw", "watch ends while raw", "watch ends and the signal comes at once", "exit beside a raw request that loses its core", "panic with abort watched", "own handler", "ignored signal"]
+    for i in 0..names.len() {
+        print("{names[i]}: ended as it should and the terminal as it should be {scenario(names[i], 0)}")
+    }
+    let race = "exit while another thread turns raw mode on and off"
+    var held = 0
+    for delay in 0..RACES { if scenario(race, delay % (LONGEST_RACE_MS + 1)) { held += 1 } }
+    print("{race}: {held} of {RACES} as they should be")
+}

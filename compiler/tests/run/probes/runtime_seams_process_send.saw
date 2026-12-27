@@ -1,0 +1,103 @@
+// probe: stated
+// about: `__saw_rt_proc_send` signals a process or a group the test made and asks about one with a number of 0, answers a process nobody has `NotFound` and one that is a zombie as there, names each refusal the system gives, and refuses a target below 1 and the other arguments it cannot hold before any call is made, which an interposed `kill` and `killpg` count (SL-1430)
+// speeds: -O0 -O2
+// c helper: runtime_seams_process_send.c
+// leaks: none
+// prints: refused, targets 0 -1 -2 2147483648 and the largest: -14 -14 -14 -14 -14
+// prints: refused, a group flag of 2 and -1, a number of -1 and 2147483648: -14 -14 -14 -14
+// prints: calls made by all of those: 0
+// prints: ask a live child: 0, one call 1
+// prints: a number the host rejects: -14
+// prints: a signal to it: 0, it ended by that signal true
+// prints: ask again, a number nobody has now: -10
+// prints: a zombie: ask 0, signal 0, exit status 7
+// prints: a group: ask 0, ask its member 0, signal 0
+// prints: both ended by that signal true true
+// prints: ask the group, nobody's now: -10
+// prints: a group whose only member is a zombie, as the host says: true
+// prints: a process that leads no group, as a group: -10
+// prints: refusals the system gives, for a process: -11 -10 -14
+// prints: refusals the system gives, for a group: -11 -10 -14
+// prints: sent to a number this program did not make: 0
+// An interposed `kill` and `killpg` let a call through only for a process or a group this
+// program made, and answer a stray number a refusal, which `strays` counts.
+extern "C" {
+    func __saw_rt_proc_send(target: Int, group: Int, number: Int) -> Int
+    func __saw_rt_signal_number(tag: Int) safe -> Int
+    func probe_make_child(exits: Int) -> Int
+    func probe_make_group() -> Int
+    func probe_member() -> Int
+    func probe_make_zombie_group() -> Int
+    func probe_wait_zombie(pid: Int)
+    func probe_reap(pid: Int) -> Int
+    func probe_fail_next(code: Int)
+    func probe_calls() -> Int
+    func probe_strays() -> Int
+}
+
+static TERMINATE_TAG: Int = 1
+static ASK: Int = 0
+static PERMISSION: Int = 1
+static NO_PROCESS: Int = 3
+static INVALID: Int = 22
+static BIGGEST_INT32: Int = 2147483647
+static BEYOND_INT32: Int = 2147483648
+static HOST_REJECTS: Int = 1000
+
+func main() unsafe {
+    let terminate = __saw_rt_signal_number(TERMINATE_TAG)
+    // Every refusal here carries the number 0, which only asks, so a call let through by mistake
+    // would send nothing; the interposed calls would still count it.
+    print("refused, targets 0 -1 -2 2147483648 and the largest: {__saw_rt_proc_send(0, 0, ASK)} {__saw_rt_proc_send(0 - 1, 0, ASK)} {__saw_rt_proc_send(0 - 2, 0, ASK)} {__saw_rt_proc_send(BEYOND_INT32, 0, ASK)} {__saw_rt_proc_send(Int.max, 0, ASK)}")
+    let child = probe_make_child(0)
+    print("refused, a group flag of 2 and -1, a number of -1 and 2147483648: {__saw_rt_proc_send(child, 2, ASK)} {__saw_rt_proc_send(child, 0 - 1, ASK)} {__saw_rt_proc_send(child, 0, 0 - 1)} {__saw_rt_proc_send(child, 0, BEYOND_INT32)}")
+    let _ = __saw_rt_proc_send(0, 1, ASK)
+    let _ = __saw_rt_proc_send(0 - 1, 1, ASK)
+    print("calls made by all of those: {probe_calls()}")
+
+    print("ask a live child: {__saw_rt_proc_send(child, 0, ASK)}, one call {probe_calls()}")
+    print("a number the host rejects: {__saw_rt_proc_send(child, 0, HOST_REJECTS)}")
+    let sent = __saw_rt_proc_send(child, 0, terminate)
+    print("a signal to it: {sent}, it ended by that signal {probe_reap(child) == 256 + terminate}")
+    print("ask again, a number nobody has now: {__saw_rt_proc_send(child, 0, ASK)}")
+
+    let zombie = probe_make_child(1)
+    probe_wait_zombie(zombie)
+    print("a zombie: ask {__saw_rt_proc_send(zombie, 0, ASK)}, signal {__saw_rt_proc_send(zombie, 0, terminate)}, exit status {probe_reap(zombie)}")
+
+    let leader = probe_make_group()
+    let member = probe_member()
+    print("a group: ask {__saw_rt_proc_send(leader, 1, ASK)}, ask its member {__saw_rt_proc_send(member, 0, ASK)}, signal {__saw_rt_proc_send(leader, 1, terminate)}")
+    let leader_end = probe_reap(leader)
+    let member_end = probe_reap(member)
+    print("both ended by that signal {leader_end == 256 + terminate} {member_end == 256 + terminate}")
+    print("ask the group, nobody's now: {__saw_rt_proc_send(leader, 1, ASK)}")
+
+    // A group whose only member is a zombie is there for Linux and refused on macOS.
+    let dead = probe_make_zombie_group()
+    probe_wait_zombie(dead)
+    let ask_dead = __saw_rt_proc_send(dead, 1, ASK)
+    let signal_dead = __saw_rt_proc_send(dead, 1, terminate)
+    print("a group whose only member is a zombie, as the host says: {ask_dead == signal_dead && (ask_dead == 0 || ask_dead == 0 - 11)}")
+    let _ = probe_reap(dead)
+
+    let lone = probe_make_child(0)
+    print("a process that leads no group, as a group: {__saw_rt_proc_send(lone, 1, ASK)}")
+    probe_fail_next(PERMISSION)
+    let p1 = __saw_rt_proc_send(lone, 0, ASK)
+    probe_fail_next(NO_PROCESS)
+    let p2 = __saw_rt_proc_send(lone, 0, ASK)
+    probe_fail_next(INVALID)
+    let p3 = __saw_rt_proc_send(lone, 0, ASK)
+    print("refusals the system gives, for a process: {p1} {p2} {p3}")
+    probe_fail_next(PERMISSION)
+    let g1 = __saw_rt_proc_send(lone, 1, ASK)
+    probe_fail_next(NO_PROCESS)
+    let g2 = __saw_rt_proc_send(lone, 1, ASK)
+    probe_fail_next(INVALID)
+    let g3 = __saw_rt_proc_send(lone, 1, ASK)
+    print("refusals the system gives, for a group: {g1} {g2} {g3}")
+    let _ = __saw_rt_proc_send(lone, 0, terminate)
+    let _ = probe_reap(lone)
+    print("sent to a number this program did not make: {probe_strays()}")
+}

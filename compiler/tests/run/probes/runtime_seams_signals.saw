@@ -3,6 +3,7 @@
 // speeds: -O0 -O2
 // c helper: runtime_seams_signals.c
 // prints: numbers match the host's: true
+// prints: each present tag a number of its own: true, at most one absent: true
 // prints: a tag no signal has: -1 -1
 // prints: watch of a number no signal has: -14 -14
 // prints: first watch: a descriptor
@@ -32,7 +33,7 @@ extern "C" {
 
 static SECOND_USER_TAG: Int = 6
 static HANGUP_TAG: Int = 3
-static TAGS: Int = 9
+static TAGS: Int = 29
 static WIDE: Int = 4294967296
 
 func main() unsafe {
@@ -41,6 +42,17 @@ func main() unsafe {
         if __saw_rt_signal_number(tag) != probe_signal(tag) { same = false }
     }
     print("numbers match the host's: {same}")
+    // Every tag a host has is a number of its own; only SIGPOLL's may be missing (macOS).
+    var present = 0
+    var apart = true
+    for tag in 1..(TAGS + 1) {
+        let number = __saw_rt_signal_number(tag)
+        if number > 0 { present += 1 }
+        for other in 1..tag {
+            if number > 0 && number == __saw_rt_signal_number(other) { apart = false }
+        }
+    }
+    print("each present tag a number of its own: {apart}, at most one absent: {TAGS - present <= 1}")
     print("a tag no signal has: {__saw_rt_signal_number(0)} {__saw_rt_signal_number(TAGS + 1)}")
 
     let user = __saw_rt_signal_number(SECOND_USER_TAG)

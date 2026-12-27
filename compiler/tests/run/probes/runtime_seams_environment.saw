@@ -1,0 +1,157 @@
+// probe: stated
+// about: `__saw_rt_env_all` copies the whole environment under the environment lock as the process holds it, an entry with no `=`, an empty name, bytes that are not text and a duplicate included, leaves out an entry of no bytes, answers two NULs for none and for a NULL `environ`, and sees what `__saw_rt_env_set` and `_unset` do (SL-1430)
+// speeds: -O0 -O2
+// c helper: runtime_seams_environment.c
+// leaks: none
+// prints: this process: every entry true, in environ's order true
+// prints: after a set and an unset: true false
+// prints: child plain: every entry true, in environ's order true
+// prints: plain ended 0
+// prints: child empty: entries 0, two NULs true
+// prints: empty ended 0
+// prints: child odd: entries 6, no equals true, empty name true, bytes true, duplicates true
+// prints: odd ended 0
+// prints: child cleared: entries 0, two NULs true
+// prints: cleared ended 0
+// prints: child race: copies 3000, torn 0
+// prints: race ended 0
+// The parent starts this program again as a child whose environment it chose; the child's
+// lines come out in the parent's order. The race child runs with the allocator scribbling on
+// what it frees, so a copy made without the lock reads garbage.
+import std.env.{Env}
+
+extern "C" {
+    func __saw_rt_env_all(status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>?
+    func __saw_rt_env_set(name: UnsafePointer<Int8>, value: UnsafePointer<Int8>, overwrite: Int) -> Int
+    func __saw_rt_env_unset(name: UnsafePointer<Int8>) -> Int
+    func __saw_rt_release_text(text: UnsafePointer<Int8>)
+    func strdup(text: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    func free(block: UnsafePointer<Int8>)
+    func probe_run_child(mode: UnsafePointer<Int8>, kind: Int) -> Int
+    func probe_clear_environ()
+    func probe_block_entries(block: UnsafePointer<Int8>) -> Int
+    func probe_block_is_two_nuls(block: UnsafePointer<Int8>) -> Int
+    func probe_environ_entries() -> Int
+    func probe_block_matches_environ(block: UnsafePointer<Int8>) -> Int
+    func probe_block_has(block: UnsafePointer<Int8>, text: UnsafePointer<Int8>) -> Int
+    func probe_block_torn(block: UnsafePointer<Int8>) -> Int
+    func probe_block_has_odd_bytes(block: UnsafePointer<Int8>) -> Int
+    func probe_race_end()
+    func probe_race_is_over() -> Int
+}
+
+static COPIES: Int = 3000
+static RACE_NAMES: Int = 32
+// Variables that make a copy long enough for the writer to change the environment under it.
+static FILLER: Int = 3000
+
+func c_text(text: String) unsafe -> UnsafePointer<Int8> {
+    strdup(text.c_string()!)
+}
+
+func all() unsafe -> UnsafePointer<Int8> {
+    var status = 0 - 1
+    let block = __saw_rt_env_all((&var status) as UnsafePointer<Int>)
+    if status != 0 { panic("env_all answered {status}") }
+    block!
+}
+
+func has(block: UnsafePointer<Int8>, entry: String) unsafe -> Bool {
+    let text = c_text(entry)
+    let found = probe_block_has(block, text) != 0
+    free(text)
+    found
+}
+
+func set(name: String, value: String) unsafe -> Int {
+    let n = c_text(name)
+    let v = c_text(value)
+    let answer = __saw_rt_env_set(n, v, 1)
+    free(n)
+    free(v)
+    answer
+}
+
+func unset(name: String) unsafe -> Int {
+    let n = c_text(name)
+    let answer = __saw_rt_env_unset(n)
+    free(n)
+    answer
+}
+
+func plain() unsafe {
+    let block = all()
+    let same = probe_block_entries(block) == probe_environ_entries()
+    print("every entry {same}, in environ's order {probe_block_matches_environ(block) != 0}")
+    __saw_rt_release_text(block)
+}
+
+func race() unsafe {
+    for k in 0..FILLER { let _ = set("FILL_{k}", "x") }
+    var thread = try! Thread.spawn {
+        var round = 0
+        while probe_race_is_over() == 0 {
+            for k in 0..RACE_NAMES {
+                if (round + k) % 3 == 0 { let _ = unset("RACE_{k}") } else { let _ = set("RACE_{k}", "value_{k}") }
+            }
+            round += 1
+        }
+    }
+    var torn = 0
+    for _ in 0..COPIES {
+        let block = all()
+        torn += probe_block_torn(block)
+        __saw_rt_release_text(block)
+    }
+    probe_race_end()
+    thread.join()
+    print("copies {COPIES}, torn {torn}")
+}
+
+func child(mode: String) unsafe {
+    if mode.equals("plain") {
+        print("child plain: ", terminator: "")
+        plain()
+    } else if mode.equals("empty") || mode.equals("cleared") {
+        if mode.equals("cleared") { probe_clear_environ() }
+        let block = all()
+        print("child {mode}: entries {probe_block_entries(block)}, two NULs {probe_block_is_two_nuls(block) != 0}")
+        __saw_rt_release_text(block)
+    } else if mode.equals("odd") {
+        let block = all()
+        print("child odd: entries {probe_block_entries(block)}, no equals {has(block, "NOEQ")}, empty name {has(block, "=empty")}, bytes {probe_block_has_odd_bytes(block) != 0}, duplicates {has(block, "DUP=1") && has(block, "DUP=2")}")
+        __saw_rt_release_text(block)
+    } else {
+        print("child race: ", terminator: "")
+        race()
+    }
+}
+
+func run(mode: String, kind: Int) unsafe {
+    let name = c_text(mode)
+    print("{mode} ended {probe_run_child(name, kind)}")
+    free(name)
+}
+
+func main() unsafe blocking {
+    let arguments = try! Env.args()
+    if arguments.len() > 2 {
+        child(arguments[2])
+        return
+    }
+    print("this process: ", terminator: "")
+    plain()
+    let _ = set("PROBE_SET", "yes")
+    let with_set = all()
+    let seen = has(with_set, "PROBE_SET=yes")
+    __saw_rt_release_text(with_set)
+    let _ = unset("PROBE_SET")
+    let without = all()
+    print("after a set and an unset: {seen} {has(without, "PROBE_SET=yes")}")
+    __saw_rt_release_text(without)
+    run("plain", 0)
+    run("empty", 1)
+    run("odd", 2)
+    run("cleared", 1)
+    run("race", 3)
+}

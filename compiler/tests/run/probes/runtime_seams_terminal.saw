@@ -1,0 +1,203 @@
+// probe: stated
+// about: the terminal seams answer the size, the path and the foreground group of a pseudo-terminal the probe makes, name what a descriptor with no terminal behind it, a closed one and a gone one answer, set the foreground group from the background without stopping the caller, and `__saw_rt_terminal_set_raw` goes raw as each mode says, back as it was, once at a time, from the background too (SL-1430)
+// speeds: -O0 -O2
+// c helper: runtime_seams_terminal.c
+// leaks: none
+// prints: size 33 101 as the system has it: true true, name as ttyname has it: true
+// prints: a terminal of 0 by 0: 0 0 0
+// prints: no terminal, a pipe and /dev/null: size -16 -16, name 16 16
+// prints: a closed descriptor: size -22, name 22, group -22, set group -22, raw -22
+// prints: a descriptor outside range: size -14, name 14, group -14, set group -14, raw -14
+// prints: the other end gone: size ok true, name ok true
+// prints: size is untouched on a failure: true
+// prints: child foreground: group is its own true, set to its own 0, to 0 -14, to another session's -11, to a group nobody has true
+// prints: child foreground: size 33 101, name is the terminal's true
+// prints: foreground ended 0
+// prints: child background: the foreground group was handed to a job 0, it is another's true, size 33 101, name true
+// prints: child background: set raw 0, raw true, back 0, as it was true
+// prints: child background: set group to its own 0, it holds it true
+// prints: background ended 0
+// prints: child raw: mode 1 0, raw true; again -12; back 0, as it was true; back again 0
+// prints: child raw: mode 2 0, raw true; back 0, as it was true
+// prints: child raw: a mode of 3 -14 and of -1 -14, no terminal -16, nothing changed true
+// prints: child raw: the descriptor closed meanwhile, back 0, as it was true
+// prints: raw ended 0
+// The children are this program run again as the leader of a session on a new pseudo-terminal. The
+// background one hands the foreground to a job it makes, which leaves it a process in the background.
+import std.env.{Env}
+
+extern "C" {
+    func __saw_rt_terminal_size(fd: Int, out: UnsafePointer<Int>) -> Int
+    func __saw_rt_terminal_name(fd: Int, status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>?
+    func __saw_rt_terminal_group(fd: Int) -> Int
+    func __saw_rt_terminal_set_group(fd: Int, group: Int) -> Int
+    func __saw_rt_terminal_set_raw(fd: Int, mode: Int) -> Int
+    func __saw_rt_release_text(text: UnsafePointer<Int8>)
+    func probe_pty_open(rows: Int, columns: Int) -> Int
+    func probe_pty_hang_up()
+    func probe_pipe() -> Int
+    func probe_closed() -> Int
+    func probe_null() -> Int
+    func probe_name_is(fd: Int, name: UnsafePointer<Int8>) -> Int
+    func probe_size(fd: Int, which: Int) -> Int
+    func probe_term_snapshot(fd: Int)
+    func probe_term_same(fd: Int) -> Int
+    func probe_term_is_raw(fd: Int, mode: Int) -> Int
+    func probe_my_group() -> Int
+    func probe_close(fd: Int) -> Int
+    func probe_other_session_group() -> Int
+    func probe_other_session_end()
+    func probe_run_session(mode: UnsafePointer<Int8>) -> Int
+    func probe_job_start() -> Int
+    func probe_job_end()
+    func strdup(text: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    func free(block: UnsafePointer<Int8>)
+}
+
+static ROWS: Int = 33
+static COLUMNS: Int = 101
+static UNTOUCHED: Int = 0 - 77
+static TERMINAL: Int = 0
+static EXTRA_TERMINAL: Int = 3
+static NOT_A_FD: Int = 2147483648
+static INT32_MAX: Int = 2147483647
+
+func c_text(text: String) unsafe -> UnsafePointer<Int8> {
+    strdup(text.c_string()!)
+}
+
+func size_of(fd: Int) unsafe -> Int {
+    var out = [UNTOUCHED; 2]
+    return __saw_rt_terminal_size(fd, (&var out[0]) as UnsafePointer<Int>)
+}
+
+// The rows and columns the seam gives, as "R C", or its failure.
+func size_text(fd: Int) unsafe -> String {
+    var out = [UNTOUCHED; 2]
+    let answer = __saw_rt_terminal_size(fd, (&var out[0]) as UnsafePointer<Int>)
+    if answer != 0 { return "{answer}" }
+    "{out[0]} {out[1]}"
+}
+
+// The status the seam gives for a name, or 0 and a check against the system's own.
+func name_status(fd: Int) unsafe -> Int {
+    var status = 0 - 1
+    let text = __saw_rt_terminal_name(fd, (&var status) as UnsafePointer<Int>)
+    if let name = text {
+        let same = probe_name_is(fd, name) != 0
+        __saw_rt_release_text(name)
+        return if same { 0 } else { 0 - 100 }
+    }
+    status
+}
+
+func untouched_on_failure(fd: Int) unsafe -> Bool {
+    var out = [UNTOUCHED; 2]
+    let answer = __saw_rt_terminal_size(fd, (&var out[0]) as UnsafePointer<Int>)
+    answer < 0 && out[0] == UNTOUCHED && out[1] == UNTOUCHED
+}
+
+func child_foreground() unsafe {
+    let own = probe_my_group()
+    let is_own = __saw_rt_terminal_group(TERMINAL) == own
+    let set_own = __saw_rt_terminal_set_group(TERMINAL, own)
+    let zero = __saw_rt_terminal_set_group(TERMINAL, 0)
+    let other = probe_other_session_group()
+    let foreign = __saw_rt_terminal_set_group(TERMINAL, other)
+    probe_other_session_end()
+    // A group nobody has is `NotFound` on Linux and `Invalid` on macOS.
+    let nobody = __saw_rt_terminal_set_group(TERMINAL, INT32_MAX)
+    print("child foreground: group is its own {is_own}, set to its own {set_own}, to 0 {zero}, to another session's {foreign}, to a group nobody has {nobody == 0 - 10 || nobody == 0 - 14}")
+    print("child foreground: size {size_text(TERMINAL)}, name is the terminal's {name_status(TERMINAL) == 0}")
+}
+
+// The session's leader hands the foreground to a job of its own making, as a shell does, and is
+// then a process in the background.
+func child_background() unsafe {
+    let own = probe_my_group()
+    let job = probe_job_start()
+    let handed = __saw_rt_terminal_set_group(TERMINAL, job)
+    let foreign = __saw_rt_terminal_group(TERMINAL)
+    print("child background: the foreground group was handed to a job {handed}, it is another's {foreign == job && foreign != own}, size {size_text(TERMINAL)}, name {name_status(TERMINAL) == 0}")
+    // Asked from the background, each of these would stop the process by SIGTTOU unless the seam
+    // blocks it.
+    probe_term_snapshot(TERMINAL)
+    let raw = __saw_rt_terminal_set_raw(TERMINAL, 1)
+    let is_raw = probe_term_is_raw(TERMINAL, 1) != 0
+    let back = __saw_rt_terminal_set_raw(TERMINAL, 0)
+    let as_it_was = probe_term_same(TERMINAL) != 0
+    print("child background: set raw {raw}, raw {is_raw}, back {back}, as it was {as_it_was}")
+    let set = __saw_rt_terminal_set_group(TERMINAL, own)
+    print("child background: set group to its own {set}, it holds it {__saw_rt_terminal_group(TERMINAL) == own}")
+    probe_job_end()
+}
+
+func child_raw() unsafe {
+    probe_term_snapshot(TERMINAL)
+    let one = __saw_rt_terminal_set_raw(TERMINAL, 1)
+    let one_raw = probe_term_is_raw(TERMINAL, 1) != 0
+    let again = __saw_rt_terminal_set_raw(TERMINAL, 1)
+    let back = __saw_rt_terminal_set_raw(TERMINAL, 0)
+    let same = probe_term_same(TERMINAL) != 0
+    print("child raw: mode 1 {one}, raw {one_raw}; again {again}; back {back}, as it was {same}; back again {__saw_rt_terminal_set_raw(TERMINAL, 0)}")
+    let two = __saw_rt_terminal_set_raw(TERMINAL, 2)
+    let two_raw = probe_term_is_raw(TERMINAL, 2) != 0
+    let back_two = __saw_rt_terminal_set_raw(TERMINAL, 0)
+    print("child raw: mode 2 {two}, raw {two_raw}; back {back_two}, as it was {probe_term_same(TERMINAL) != 0}")
+    // Standard output is no terminal here.
+    let no_terminal = __saw_rt_terminal_set_raw(1, 1)
+    print("child raw: a mode of 3 {__saw_rt_terminal_set_raw(TERMINAL, 3)} and of -1 {__saw_rt_terminal_set_raw(TERMINAL, 0 - 1)}, no terminal {no_terminal}, nothing changed {probe_term_same(TERMINAL) != 0}")
+    // The runtime holds its own descriptor: closing the program's does not lose the way back.
+    let _ = __saw_rt_terminal_set_raw(TERMINAL, 1)
+    let _ = probe_close(TERMINAL)
+    let late = __saw_rt_terminal_set_raw(TERMINAL, 0)
+    print("child raw: the descriptor closed meanwhile, back {late}, as it was {probe_term_same(EXTRA_TERMINAL) != 0}")
+}
+
+func run(mode: String) unsafe {
+    let name = c_text(mode)
+    print("{mode} ended {probe_run_session(name)}")
+    free(name)
+}
+
+func main() unsafe {
+    let arguments = try! Env.args()
+    if arguments.len() > 2 {
+        let mode = arguments[2]
+        if mode.equals("foreground") { child_foreground() }
+        else if mode.equals("background") { child_background() }
+        else { child_raw() }
+        return
+    }
+    let terminal = probe_pty_open(ROWS, COLUMNS)
+    let rows = probe_size(terminal, 0)
+    let columns = probe_size(terminal, 1)
+    var out = [UNTOUCHED; 2]
+    let answered = __saw_rt_terminal_size(terminal, (&var out[0]) as UnsafePointer<Int>)
+    var name_status_text = 0 - 1
+    let name = __saw_rt_terminal_name(terminal, (&var name_status_text) as UnsafePointer<Int>)
+    var name_right = false
+    if let n = name {
+        name_right = probe_name_is(terminal, n) != 0
+        __saw_rt_release_text(n)
+    }
+    print("size {out[0]} {out[1]} as the system has it: {answered == 0 && out[0] == rows} {out[1] == columns}, name as ttyname has it: {name_right}")
+    let empty = probe_pty_open(0, 0)
+    print("a terminal of 0 by 0: {size_text(empty)} {__saw_rt_terminal_set_raw(empty, 0)}")
+    let pipe = probe_pipe()
+    let null = probe_null()
+    print("no terminal, a pipe and /dev/null: size {size_of(pipe)} {size_of(null)}, name {name_status(pipe)} {name_status(null)}")
+    let closed = probe_closed()
+    print("a closed descriptor: size {size_of(closed)}, name {name_status(closed)}, group {__saw_rt_terminal_group(closed)}, set group {__saw_rt_terminal_set_group(closed, 1)}, raw {__saw_rt_terminal_set_raw(closed, 1)}")
+    print("a descriptor outside range: size {size_of(NOT_A_FD)}, name {name_status(NOT_A_FD)}, group {__saw_rt_terminal_group(0 - 1)}, set group {__saw_rt_terminal_set_group(NOT_A_FD, 1)}, raw {__saw_rt_terminal_set_raw(0 - 1, 1)}")
+    let gone = probe_pty_open(ROWS, COLUMNS)
+    probe_pty_hang_up()
+    // macOS answers a terminal whose other end is gone as before, and Linux with an input/output error.
+    let gone_size = size_of(gone)
+    let gone_name = name_status(gone)
+    print("the other end gone: size ok {gone_size == 0 || gone_size == 0 - 23}, name ok {gone_name == 0 || gone_name == 23}")
+    print("size is untouched on a failure: {untouched_on_failure(pipe) && untouched_on_failure(closed)}")
+    run("foreground")
+    run("background")
+    run("raw")
+}

@@ -45,6 +45,9 @@
 
 long __saw_rt_last_syserror(void);
 
+/* Puts a raw terminal back; safe in a signal handler (the terminal's block). */
+static void saw_terminal_restore(void);
+
 /* How long a claim waits for the output lock, in milliseconds. */
 #define SAW_OUTPUT_CLAIM_WAIT_MS 1000
 
@@ -194,6 +197,31 @@ void __saw_rt_output_unlock(void) {
     saw_output_unclaim();
 }
 
+/* Takes the output lock if that needs no wait. It counts as a claim while it is
+ * held, so `saw_output_unclaim` balances it as it does `saw_output_claim`, but
+ * it never waits and never slips past another thread's claim. */
+long __saw_rt_output_try_lock(void) {
+    if (saw_output_depth == 0 && atomic_load(&saw_output_claims) > 0)
+        return 0;
+    if (ftrylockfile(stdout) != 0)
+        return 0;
+    if (saw_output_depth == 0)
+        atomic_fetch_add(&saw_output_claims, 1);
+    saw_output_depth++;
+    saw_output_got = (saw_output_got << 1) | 1;
+    return 1;
+}
+
+/* Whether a terminal is behind `fd`; a number no descriptor can have is not one. */
+long __saw_rt_descriptor_is_terminal(long fd) {
+    if (fd < 0 || fd > INT_MAX)
+        return 0;
+    int kept_errno = errno;
+    long answer = isatty((int)fd) == 1;
+    errno = kept_errno;
+    return answer;
+}
+
 /* Standard error, unbuffered: `write(2)` on fd 2, so nothing a panic says
  * waits in a stdio buffer that `abort` discards. Best-effort and void: a
  * write that fails on the way to an abort has no one left to report to. It
@@ -221,9 +249,11 @@ void __saw_rt_write_error(const char *ptr, size_t len) {
 /* The panic sink: claim the output lock, write the message to standard
  * error, then abort, never giving the claim back, so the message does not
  * land inside another thread's line when a runner merges the two streams.
- * The claim's wait is bounded (`saw_output_claim`). */
+ * The claim's wait is bounded (`saw_output_claim`). A raw terminal is put back
+ * first, so a wait for the claim or a blocked write cannot keep it raw. */
 __attribute__((noreturn))
 void __saw_rt_panic(const char *msg, size_t len) {
+    saw_terminal_restore();
     saw_output_claim();
     __saw_rt_write_error(msg, len);
     abort();
@@ -911,6 +941,9 @@ static void saw_fault_handler(int sig, siginfo_t *info, void *context) {
     int is_fault = info->si_code > 0;
     int raised_again = !is_fault;
 #endif
+    /* The process ends by this signal whatever comes next, so a raw terminal
+     * goes back now. */
+    saw_terminal_restore();
     const saw_stack *stack = pthread_getspecific(saw_stack_key);
     uintptr_t at = (uintptr_t)info->si_addr;
     if (is_fault && stack != NULL && at < stack->low && stack->low - at <= stack->guard)
@@ -1947,10 +1980,335 @@ static void __saw_sig_discard(int s) {
 #define SAW_TAG_WOULD_BLOCK 1L
 #define SAW_TAG_EXISTS 12L
 
+/* ---- A raw terminal and its certain return -------------------------------
+ *
+ * From a `__saw_rt_terminal_set_raw` of 1 or 2 until its 0, the runtime puts
+ * the terminal back before the process ends by `exit` (so `__saw_rt_exit` and
+ * a return from `main`), `__saw_rt_panic`, the stack-overflow handler, or a
+ * signal that would end it and that can be caught. Everything that may run in
+ * a signal handler is below, and a handler calls only `saw_terminal_restore`
+ * and the system calls `sigaction` and `raise`, plus `tcsetattr`,
+ * `pthread_sigmask`, `getpid` and `sigemptyset`/`sigaddset`, all of which
+ * POSIX lists as async-signal-safe.
+ *
+ * THE SIGNAL RULE, under `__saw_sig_m`, the mutex of the signal seams, so a
+ * raw terminal and a watch never change one signal's disposition at once:
+ *   1. A signal somebody watches is theirs: raw mode leaves it alone, and so
+ *      does any disposition that is not the default (a program's own handler
+ *      or `SIG_IGN`, a sanitizer's).
+ *   2. Every other signal whose default action ends the process and that can
+ *      be caught gets `saw_terminal_ended` while the terminal is raw. It puts
+ *      the terminal back, restores the default and raises the signal again,
+ *      so the process still ends by that signal.
+ *   3. A watch that begins while that handler is installed saves it as the
+ *      watch's "previous" disposition (state 2), and the watch's end installs
+ *      it again if the terminal is still raw. A watch that ends while the
+ *      terminal is raw, over a default disposition, installs the handler.
+ *   4. The terminal's 0 takes the handler out of each signal that still has
+ *      it, and out of each watch's saved disposition, and leaves any other
+ *      handler alone.
+ * The stack-overflow handler (`saw_fault_handler`) puts the terminal back
+ * itself, so SIGSEGV and SIGBUS are not touched where it stands.
+ *
+ * What the state is. One terminal is raw at a time. `saw_term_saved`,
+ * `saw_term_fd` and `saw_term_owner` are published under a sequence number
+ * that is odd while they are replaced, so a handler reads them without a lock
+ * and gives up on a copy a new raw mode tore. The descriptor is the runtime's
+ * own duplicate, so a program that closes its descriptor, or opens another
+ * file in its number, leaves the return as it was. A process that is not the
+ * one that made the terminal raw (a `fork` child that exits) puts nothing
+ * back. `SIGTTOU` is blocked on the calling thread around every `tcsetattr`
+ * and `tcsetpgrp`, since a process in the background would be stopped by it.
+ *
+ * What cannot be held: `SIGKILL`, `_exit`, and a stop (`SIGTSTP`, `SIGSTOP`,
+ * `SIGTTIN`, `SIGTTOU`) leave the terminal raw. */
+#include <grp.h>
+#include <pwd.h>
+#include <sys/ioctl.h>
+#include <sys/utsname.h>
+#include <termios.h>
+
+#define SAW_TAG_NOT_FOUND 10L
+#define SAW_TAG_EXHAUSTED 15L
+#define SAW_TAG_OTHER 16L
+
+static struct termios saw_term_saved;
+static volatile int saw_term_fd = -1;
+static volatile pid_t saw_term_owner;
+static unsigned saw_term_seq;
+static int saw_term_raw;
+static int saw_term_closing;
+/* Nonzero while a thread is about to change the terminal to raw or is doing it. */
+static int saw_term_in_flight;
+static int saw_term_exit_registered;
+/* Per signal, under `__saw_sig_m`: 0 not ours, 1 our handler is installed, 2 a
+ * watch holds it as the disposition to return to. */
+static unsigned char saw_term_state[NSIG];
+
+/* Whether a signal's default action ends the process and it can be caught. */
+static int saw_terminal_ends(int s) {
+    switch (s) {
+    case SIGHUP: case SIGINT: case SIGQUIT: case SIGILL: case SIGTRAP: case SIGABRT:
+    case SIGFPE: case SIGBUS: case SIGSEGV: case SIGSYS: case SIGPIPE: case SIGALRM:
+    case SIGTERM: case SIGUSR1: case SIGUSR2: case SIGPROF: case SIGVTALRM:
+    case SIGXCPU: case SIGXFSZ:
+#ifdef SIGEMT
+    case SIGEMT:
+#endif
+#ifdef SIGSTKFLT
+    case SIGSTKFLT:
+#endif
+#ifdef __linux__
+    case SIGIO: case SIGPWR:
+#endif
+        return 1;
+    default:
+        break;
+    }
+#ifdef __linux__
+    /* The first two real-time signals are the C library's own. */
+    if (s >= SIGRTMIN && s <= SIGRTMAX) return 1;
+#endif
+    return 0;
+}
+
+static void saw_ttou_block(sigset_t *before) {
+    sigset_t one;
+    sigemptyset(&one);
+    sigaddset(&one, SIGTTOU);
+    pthread_sigmask(SIG_BLOCK, &one, before);
+}
+
+/* Puts the saved attributes back if a terminal is raw. Lock-free and
+ * async-signal-safe: it keeps errno, takes no lock and calls `tcsetattr`. */
+static void saw_terminal_put_back(void) {
+    int kept_errno = errno;
+    if (__atomic_load_n(&saw_term_raw, __ATOMIC_SEQ_CST)) {
+        unsigned first = __atomic_load_n(&saw_term_seq, __ATOMIC_ACQUIRE);
+        if ((first & 1) == 0) {
+            struct termios copy;
+            const volatile unsigned char *from = (const volatile unsigned char *)&saw_term_saved;
+            unsigned char *to = (unsigned char *)&copy;
+            for (size_t k = 0; k < sizeof copy; k++) to[k] = from[k];
+            int fd = saw_term_fd;
+            pid_t owner = saw_term_owner;
+            __atomic_thread_fence(__ATOMIC_ACQUIRE);
+            if (__atomic_load_n(&saw_term_seq, __ATOMIC_RELAXED) == first && owner == getpid()) {
+                sigset_t before;
+                saw_ttou_block(&before);
+                while (tcsetattr(fd, TCSANOW, &copy) != 0 && errno == EINTR) {}
+                pthread_sigmask(SIG_SETMASK, &before, NULL);
+            }
+        }
+    }
+    errno = kept_errno;
+}
+
+/* How long a process that is ending waits for a thread that is changing the
+ * terminal to raw, in steps of a millisecond. The thread makes one system
+ * call, so the wait is short, unless the thread is this one, interrupted by the
+ * signal that began the end: that waits all its steps, and the signal then ends
+ * the process before the thread goes on to change anything. The wait is
+ * `poll`, which POSIX lists as async-signal-safe and `nanosleep` it does not. */
+#define SAW_TERMINAL_WAIT_STEPS 100
+
+/* The process is ending: puts a raw terminal back, and makes sure that no thread
+ * turns raw mode on after that. `closing` is set first, so a thread that has not
+ * yet changed the terminal does not, and a thread that is changing it is waited
+ * for and its change undone. */
+static void saw_terminal_restore(void) {
+    __atomic_store_n(&saw_term_closing, 1, __ATOMIC_SEQ_CST);
+    saw_terminal_put_back();
+    if (__atomic_load_n(&saw_term_in_flight, __ATOMIC_SEQ_CST)) {
+        int kept_errno = errno;
+        for (int k = 0; k < SAW_TERMINAL_WAIT_STEPS && __atomic_load_n(&saw_term_in_flight, __ATOMIC_SEQ_CST); k++)
+            poll(NULL, 0, 1);
+        errno = kept_errno;
+    }
+    /* Whether a thread was seen in flight or was done before the look, its change is undone. */
+    saw_terminal_put_back();
+}
+
+static void saw_terminal_ended(int sig) {
+    saw_terminal_restore();
+    /* Field by field: a compiler may turn an initializer into a call of `memset`. */
+    struct sigaction standard;
+    sigemptyset(&standard.sa_mask);
+    standard.sa_flags = 0;
+    standard.sa_handler = SIG_DFL;
+    sigaction(sig, &standard, NULL);
+    raise(sig);
+}
+
+/* The registered exit handler. */
+static void saw_terminal_at_exit(void) {
+    saw_terminal_restore();
+}
+
+static int saw_disposition_is_default(const struct sigaction *now) {
+    return now->sa_handler == SIG_DFL && (now->sa_flags & SA_SIGINFO) == 0;
+}
+
+static void saw_terminal_claim(int s) {
+    struct sigaction mine = {0};
+    mine.sa_handler = saw_terminal_ended;
+    sigfillset(&mine.sa_mask);
+    mine.sa_flags = SA_ONSTACK;
+    if (sigaction(s, &mine, NULL) == 0) saw_term_state[s] = 1;
+}
+
+/* Rule 2, at the start of a raw terminal. The caller holds `__saw_sig_m`. */
+static void saw_terminal_claim_all(void) {
+    for (int s = 1; s < NSIG; s++) {
+        struct sigaction now;
+        if (!saw_terminal_ends(s) || (__saw_sig_state[s] & SAW_SIG_WATCHED)) continue;
+        if (sigaction(s, NULL, &now) == 0 && saw_disposition_is_default(&now)) saw_terminal_claim(s);
+    }
+}
+
+/* Rule 4, at the end. The caller holds `__saw_sig_m`. */
+static void saw_terminal_release_all(void) {
+    for (int s = 1; s < NSIG; s++) {
+        if (saw_term_state[s] == 1) {
+            struct sigaction now, standard = {0};
+            standard.sa_handler = SIG_DFL;
+            if (sigaction(s, NULL, &now) == 0 && now.sa_handler == saw_terminal_ended) sigaction(s, &standard, NULL);
+        } else if (saw_term_state[s] == 2) {
+            memset(&__saw_sig_old[s], 0, sizeof __saw_sig_old[s]);
+            __saw_sig_old[s].sa_handler = SIG_DFL;
+        }
+        saw_term_state[s] = 0;
+    }
+}
+
+/* Rule 3, as a watch of `s` has taken its disposition. The caller holds
+ * `__saw_sig_m`. */
+static void saw_terminal_watch_began(int s) {
+    if (saw_term_state[s] == 1) saw_term_state[s] = 2;
+}
+
+/* Rule 3, as a watch of `s` ends: whether the raw terminal's handler takes the
+ * watch's place, in one step, where the disposition to return to is the default. */
+static int saw_terminal_takes_over(int s) {
+    if (saw_term_state[s] == 2) {
+        saw_term_state[s] = 1;
+        return 0;
+    }
+    if (!__atomic_load_n(&saw_term_raw, __ATOMIC_SEQ_CST) || !saw_terminal_ends(s) ||
+        !saw_disposition_is_default(&__saw_sig_old[s])) return 0;
+    saw_terminal_claim(s);
+    return saw_term_state[s] == 1;
+}
+
+/* Whether an error means the terminal is no longer there to be put back. */
+static int saw_terminal_gone(int code) {
+    return code == EIO || code == ENOTTY || code == EBADF || code == ENXIO || code == ENODEV;
+}
+
+/* A failed terminal call's tag; a process or group nobody has is `NotFound`. */
+static long saw_failure(void) {
+    int code = errno;
+    long tag = __saw_rt_last_syserror();
+    return -(code == ESRCH ? SAW_TAG_NOT_FOUND : tag);
+}
+
+/* 1 raw, 2 raw with the keys that send signals, 0 as it was. */
+long __saw_rt_terminal_set_raw(long fd, long mode) {
+    if (fd < 0 || fd > INT_MAX || mode < 0 || mode > 2) return -SAW_TAG_INVALID;
+    long answer = 0;
+    pthread_mutex_lock(&__saw_sig_m);
+    if (mode == 0) {
+        if (__atomic_load_n(&saw_term_raw, __ATOMIC_SEQ_CST)) {
+            sigset_t before;
+            int rc;
+            saw_ttou_block(&before);
+            do { rc = tcsetattr(saw_term_fd, TCSANOW, &saw_term_saved); } while (rc != 0 && errno == EINTR);
+            int code = errno;
+            pthread_sigmask(SIG_SETMASK, &before, NULL);
+            if (rc != 0 && !saw_terminal_gone(code)) {
+                errno = code;
+                answer = -__saw_rt_last_syserror();
+            } else {
+                __atomic_store_n(&saw_term_raw, 0, __ATOMIC_SEQ_CST);
+                saw_terminal_release_all();
+                close(saw_term_fd);
+                saw_term_fd = -1;
+            }
+        }
+        pthread_mutex_unlock(&__saw_sig_m);
+        return answer;
+    }
+    if (__atomic_load_n(&saw_term_raw, __ATOMIC_SEQ_CST)) {
+        pthread_mutex_unlock(&__saw_sig_m);
+        return -SAW_TAG_EXISTS;
+    }
+    if (__atomic_load_n(&saw_term_closing, __ATOMIC_SEQ_CST)) {
+        pthread_mutex_unlock(&__saw_sig_m);
+        return -SAW_TAG_OTHER;
+    }
+    if (!saw_term_exit_registered) {
+        if (atexit(saw_terminal_at_exit) != 0) {
+            pthread_mutex_unlock(&__saw_sig_m);
+            return -SAW_TAG_EXHAUSTED;
+        }
+        saw_term_exit_registered = 1;
+    }
+    int own = fcntl((int)fd, F_DUPFD_CLOEXEC, 3);
+    struct termios before, raw;
+    if (own < 0 || tcgetattr(own, &before) != 0) {
+        answer = -__saw_rt_last_syserror();
+        if (own >= 0) close(own);
+        pthread_mutex_unlock(&__saw_sig_m);
+        return answer;
+    }
+    raw = before;
+    raw.c_iflag &= ~(IGNBRK | BRKINT | PARMRK | ISTRIP | INLCR | IGNCR | ICRNL | IXON);
+    raw.c_lflag &= ~(ECHO | ECHONL | ICANON | IEXTEN);
+    if (mode == 1) raw.c_lflag &= ~ISIG;
+    raw.c_cc[VMIN] = 1;
+    raw.c_cc[VTIME] = 0;
+    unsigned seq = saw_term_seq;
+    __atomic_store_n(&saw_term_seq, seq + 1, __ATOMIC_RELEASE);
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    saw_term_saved = before;
+    saw_term_fd = own;
+    saw_term_owner = getpid();
+    __atomic_store_n(&saw_term_seq, seq + 2, __ATOMIC_RELEASE);
+    __atomic_store_n(&saw_term_raw, 1, __ATOMIC_SEQ_CST);
+    saw_terminal_claim_all();
+    sigset_t blocked;
+    int rc = -1;
+    /* `in_flight` before the check of `closing`: an ending process either sees it
+     * and waits, or has set `closing` first and this thread does not change anything. */
+    __atomic_store_n(&saw_term_in_flight, 1, __ATOMIC_SEQ_CST);
+    if (__atomic_load_n(&saw_term_closing, __ATOMIC_SEQ_CST)) {
+        answer = -SAW_TAG_OTHER;
+    } else {
+        saw_ttou_block(&blocked);
+        do { rc = tcsetattr(own, TCSANOW, &raw); } while (rc != 0 && errno == EINTR);
+        if (rc != 0) answer = -__saw_rt_last_syserror();
+        pthread_sigmask(SIG_SETMASK, &blocked, NULL);
+    }
+    __atomic_store_n(&saw_term_in_flight, 0, __ATOMIC_SEQ_CST);
+    if (rc == 0 && __atomic_load_n(&saw_term_closing, __ATOMIC_SEQ_CST)) {
+        answer = -SAW_TAG_OTHER;
+    }
+    if (answer != 0) {
+        saw_terminal_put_back();
+        __atomic_store_n(&saw_term_raw, 0, __ATOMIC_SEQ_CST);
+        saw_terminal_release_all();
+        close(own);
+        saw_term_fd = -1;
+    }
+    pthread_mutex_unlock(&__saw_sig_m);
+    return answer;
+}
+
 /* A portable signal tag to this host's number (SIGUSR1 is 30 on macOS, 10 on
  * Linux). Tags match rt/ABI.md and the `Signal` enum in std/signal.saw,
- * which leaves out the last two: no process can watch SIGKILL, and SIGBUS is
- * asked about only to name it. */
+ * which leaves out the tags from 8 on: no process can watch SIGKILL, SIGBUS
+ * is asked about only to name it, and the rest are the other signals POSIX
+ * names. A signal the host lacks is -1. */
 long __saw_rt_signal_number(long tag) {
     switch (tag) {
         case 1: return SIGTERM;
@@ -1964,6 +2322,28 @@ long __saw_rt_signal_number(long tag) {
 #endif
         case 8: return SIGKILL;
         case 9: return SIGBUS;
+        case 10: return SIGABRT;
+        case 11: return SIGALRM;
+        case 12: return SIGCHLD;
+        case 13: return SIGCONT;
+        case 14: return SIGFPE;
+        case 15: return SIGILL;
+        case 16: return SIGPIPE;
+#ifdef SIGPOLL
+        case 17: return SIGPOLL;
+#endif
+        case 18: return SIGPROF;
+        case 19: return SIGSEGV;
+        case 20: return SIGSTOP;
+        case 21: return SIGSYS;
+        case 22: return SIGTRAP;
+        case 23: return SIGTSTP;
+        case 24: return SIGTTIN;
+        case 25: return SIGTTOU;
+        case 26: return SIGURG;
+        case 27: return SIGVTALRM;
+        case 28: return SIGXCPU;
+        case 29: return SIGXFSZ;
         default: return -1;
     }
 }
@@ -2042,6 +2422,7 @@ long __saw_rt_signal_watch(long signo) {
         pthread_mutex_unlock(&__saw_sig_m);
         return refused;
     }
+    saw_terminal_watch_began(s);
 
     int rd = __saw_sig_rd[s];
     pthread_mutex_unlock(&__saw_sig_m);
@@ -2062,7 +2443,8 @@ void __saw_rt_signal_unwatch(long signo) {
     }
     /* Restore first, which stops new handler entries; then clear the flag and
      * keep the generation. */
-    (void)sigaction(s, &__saw_sig_old[s], NULL);
+    /* Over a raw terminal the default never stands, not even for a moment. */
+    if (!saw_terminal_takes_over(s)) (void)sigaction(s, &__saw_sig_old[s], NULL);
     __atomic_store_n(&__saw_sig_state[s], SAW_SIG_WORD(SAW_SIG_GEN(cur), 0),
                      __ATOMIC_RELEASE);
     __saw_sig_discard(s);
@@ -2109,6 +2491,227 @@ long __saw_rt_signal_drain(long signo) {
  * with the next seed bump (SL-1429). */
 long __saw_signal_number(long tag) {
     return __saw_rt_signal_number(tag);
+}
+
+/* ---- The system's name, the terminal, processes and accounts ------------
+ * A call a signal interrupts is retried, and an argument a call cannot hold
+ * is `-Invalid`, never cut short. In C for the layouts and macros of one host
+ * (`utsname`, `winsize`, the terminal calls, the account records) and the `-1`
+ * and `0` that `kill` reads as everybody and my group (DF-113a). */
+
+/* A malloc'd copy of at most `most` bytes of `text` for the caller to give
+ * back through `__saw_rt_release_text`, or NULL with the positive tag. */
+static char *saw_copy_text(const char *text, size_t most, long *status_out) {
+    size_t length = strnlen(text, most);
+    char *copy = malloc(length + 1);
+    if (copy == NULL) {
+        *status_out = SAW_TAG_EXHAUSTED;
+        return NULL;
+    }
+    memcpy(copy, text, length);
+    copy[length] = 0;
+    *status_out = 0;
+    return copy;
+}
+
+/* 0 the system, 1 its release, 2 its version, 3 the machine, 4 the host. */
+char *__saw_rt_system_name(long which, long *status_out) {
+    if (which < 0 || which > 4) {
+        *status_out = SAW_TAG_INVALID;
+        return NULL;
+    }
+    struct utsname names;
+    if (uname(&names) != 0) {
+        *status_out = -saw_failure();
+        return NULL;
+    }
+    const char *field = which == 0 ? names.sysname : which == 1 ? names.release : which == 2 ? names.version
+                      : which == 3 ? names.machine : names.nodename;
+    size_t most = which == 0 ? sizeof names.sysname : which == 1 ? sizeof names.release : which == 2 ? sizeof names.version
+                : which == 3 ? sizeof names.machine : sizeof names.nodename;
+    return saw_copy_text(field, most, status_out);
+}
+
+/* Rows, then columns, in `out`; 0 and 0 when the terminal does not know. */
+long __saw_rt_terminal_size(long fd, long *out) {
+    if (fd < 0 || fd > INT_MAX) return -SAW_TAG_INVALID;
+    struct winsize size;
+    int rc;
+    do { rc = ioctl((int)fd, TIOCGWINSZ, &size); } while (rc != 0 && errno == EINTR);
+    if (rc != 0) return saw_failure();
+    out[0] = size.ws_row;
+    out[1] = size.ws_col;
+    return 0;
+}
+
+/* The terminal's path as `ttyname_r` gives it, in a block the caller gives back. */
+char *__saw_rt_terminal_name(long fd, long *status_out) {
+    if (fd < 0 || fd > INT_MAX) {
+        *status_out = SAW_TAG_INVALID;
+        return NULL;
+    }
+    char path[4096];
+    int code;
+    do { code = ttyname_r((int)fd, path, sizeof path); } while (code == EINTR);
+    if (code != 0) {
+        *status_out = __saw_classify_code(code);
+        return NULL;
+    }
+    return saw_copy_text(path, sizeof path, status_out);
+}
+
+/* The foreground group of the terminal, or the negated tag. */
+long __saw_rt_terminal_group(long fd) {
+    if (fd < 0 || fd > INT_MAX) return -SAW_TAG_INVALID;
+    pid_t group;
+    do { group = tcgetpgrp((int)fd); } while (group < 0 && errno == EINTR);
+    return group < 0 ? saw_failure() : (long)group;
+}
+
+/* Makes `group` the foreground group. `SIGTTOU` is blocked meanwhile, so a
+ * caller in the background is not stopped for asking. */
+long __saw_rt_terminal_set_group(long fd, long group) {
+    if (fd < 0 || fd > INT_MAX || group < 1 || group > INT_MAX) return -SAW_TAG_INVALID;
+    sigset_t before;
+    int rc;
+    saw_ttou_block(&before);
+    do { rc = tcsetpgrp((int)fd, (pid_t)group); } while (rc != 0 && errno == EINTR);
+    long answer = rc == 0 ? 0 : saw_failure();
+    pthread_sigmask(SIG_SETMASK, &before, NULL);
+    return answer;
+}
+
+/* The words of `out`: process, parent, group, session, user, effective user,
+ * user's group, effective group; how many were filled. */
+long __saw_rt_proc_identity(long *out, long count) {
+    if (count < 0) return -SAW_TAG_INVALID;
+    long words[8] = { (long)getpid(), (long)getppid(), (long)getpgrp(), (long)getsid(0), (long)getuid(),
+                      (long)geteuid(), (long)getgid(), (long)getegid() };
+    long given = count < 8 ? count : 8;
+    for (long k = 0; k < given; k++) out[k] = words[k];
+    return given;
+}
+
+/* A signal to a process, or to a group when `group` is 1; `number` 0 asks
+ * whether it is there. `kill` reads 0 and -1 as my group and everybody, so a
+ * target below 1 is refused before any call. */
+long __saw_rt_proc_send(long target, long group, long number) {
+    if (target < 1 || target > INT_MAX || (group != 0 && group != 1) || number < 0 || number > INT_MAX)
+        return -SAW_TAG_INVALID;
+    int rc;
+    do { rc = group ? killpg((pid_t)target, (int)number) : kill((pid_t)target, (int)number); }
+    while (rc != 0 && errno == EINTR);
+    return rc == 0 ? 0 : saw_failure();
+}
+
+/* This process leads a group of its own. A session's leader leads one already,
+ * and `setpgid(0, 0)` refuses it. */
+long __saw_rt_proc_lead_group(void) {
+    if (getpgrp() == getpid()) return 0;
+    return setpgid(0, 0) == 0 ? 0 : saw_failure();
+}
+
+#define SAW_ACCOUNT_BUFFER_LEAST 1024L
+#define SAW_ACCOUNT_BUFFER_MOST (1L << 20)
+
+/* The record call's answer as a status: 0 found, NotFound for a name or id
+ * the system has none of, else the error's tag. */
+static long saw_account_status(int code, int found) {
+    if (code == 0) return found ? 0 : SAW_TAG_NOT_FOUND;
+    if (code == ENOENT || code == ESRCH) return SAW_TAG_NOT_FOUND;
+    return __saw_classify_code(code);
+}
+
+/* Runs `ask` with a buffer that doubles until the record fits. */
+typedef int (*saw_account_ask)(const void *key, char *buffer, size_t size, void *record, int *found);
+
+static long saw_account_run(saw_account_ask ask, const void *key, void *record, char **buffer_out) {
+    long size = sysconf(_SC_GETPW_R_SIZE_MAX);
+    long gsize = sysconf(_SC_GETGR_R_SIZE_MAX);
+    if (gsize > size) size = gsize;
+    if (size < SAW_ACCOUNT_BUFFER_LEAST) size = SAW_ACCOUNT_BUFFER_LEAST;
+    for (;;) {
+        char *buffer = malloc((size_t)size);
+        int found = 0;
+        if (buffer == NULL) return SAW_TAG_EXHAUSTED;
+        int code = ask(key, buffer, (size_t)size, record, &found);
+        if (code == EINTR) {
+            free(buffer);
+            continue;
+        }
+        if (code == ERANGE) {
+            free(buffer);
+            if (size >= SAW_ACCOUNT_BUFFER_MOST) return SAW_TAG_EXHAUSTED;
+            size *= 2;
+            continue;
+        }
+        long status = saw_account_status(code, found);
+        if (status == 0) *buffer_out = buffer; else free(buffer);
+        return status;
+    }
+}
+
+struct saw_account_key { long kind; unsigned long id; const char *name; };
+
+static int saw_ask_name(const void *key, char *buffer, size_t size, void *record, int *found) {
+    const struct saw_account_key *k = key;
+    if (k->kind == 0) {
+        struct passwd *result = NULL;
+        int code = getpwuid_r((uid_t)k->id, record, buffer, size, &result);
+        *found = result != NULL;
+        return code;
+    }
+    struct group *result = NULL;
+    int code = getgrgid_r((gid_t)k->id, record, buffer, size, &result);
+    *found = result != NULL;
+    return code;
+}
+
+static int saw_ask_id(const void *key, char *buffer, size_t size, void *record, int *found) {
+    const struct saw_account_key *k = key;
+    if (k->kind == 0) {
+        struct passwd *result = NULL;
+        int code = getpwnam_r(k->name, record, buffer, size, &result);
+        *found = result != NULL;
+        return code;
+    }
+    struct group *result = NULL;
+    int code = getgrnam_r(k->name, record, buffer, size, &result);
+    *found = result != NULL;
+    return code;
+}
+
+/* The name of user (`kind` 0) or group (1) `id`, in a block the caller gives
+ * back, or NULL with the positive tag: `NotFound` when it has none. */
+char *__saw_rt_account_name(long kind, long id, long *status_out) {
+    if ((kind != 0 && kind != 1) || id < 0 || id > 4294967295L) {
+        *status_out = SAW_TAG_INVALID;
+        return NULL;
+    }
+    struct saw_account_key key = { kind, (unsigned long)id, NULL };
+    union { struct passwd user; struct group group; } record;
+    char *buffer = NULL;
+    long status = saw_account_run(saw_ask_name, &key, &record, &buffer);
+    if (status != 0) {
+        *status_out = status;
+        return NULL;
+    }
+    char *copy = saw_copy_text(kind == 0 ? record.user.pw_name : record.group.gr_name, SIZE_MAX / 2, status_out);
+    free(buffer);
+    return copy;
+}
+
+/* The id of the user or group called `name`: 0 or more, or the negated tag. */
+long __saw_rt_account_id(long kind, const char *name) {
+    if ((kind != 0 && kind != 1) || name == NULL) return -SAW_TAG_INVALID;
+    struct saw_account_key key = { kind, 0, name };
+    union { struct passwd user; struct group group; } record;
+    char *buffer = NULL;
+    long status = saw_account_run(saw_ask_id, &key, &record, &buffer);
+    if (status != 0) return -status;
+    long id = kind == 0 ? (long)record.user.pw_uid : (long)record.group.gr_gid;
+    free(buffer);
+    return id;
 }
 
 /* ---- DF-113b: the blocking-extern offload thread ------------------------

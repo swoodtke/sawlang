@@ -209,7 +209,7 @@ writes the parts and the line break to fd 1 with `writev(2)`, resuming a
 partial write and retrying `EINTR`. A descriptor in non-blocking mode (one a
 parent handed over with `O_NONBLOCK` set) answers `EAGAIN`, and the body waits
 for it to accept bytes rather than fail: a `print` blocks until its line is
-out. Every other failure is reported: a full disk (`Exhausted`), and a closed
+out. Every other failure is reported: a full disk (`StorageFull`), and a closed
 descriptor (`EBADF`) or a hung-up terminal (`EIO`) as `Other`, whose raw code
 std's text then names. A write to a pipe whose reader has gone raises
 `SIGPIPE` before it can answer `EPIPE`, and the default disposition ends the
@@ -246,6 +246,17 @@ behind it indefinitely. A claim waits for the lock at most one second (a
 holder blocked writing to a standard output nobody drains never releases
 it); past that the claimer proceeds without the lock.
 
+### `__saw_rt_output_try_lock() -> word`
+Takes the output lock if that needs no wait: `1` taken, to be given back by one
+`__saw_rt_output_unlock` on the same thread; `0` another thread holds it or has
+claimed it, and nothing is taken and nothing is given back. A thread that holds
+the lock takes it again, so a `1` nests as `__saw_rt_output_lock` does. It never
+waits, and it does not slip past a claim: while another thread's `lock` or panic
+is outstanding (see the paragraph above) it answers `0`, so the claimer's turn
+is not taken. std calls it from a task, which cannot hold the lock while it
+parks, and looks again shortly after a `0`. A runtime with one thread answers
+`1` every time.
+
 ### `__saw_rt_write_error(ptr: i8*, len: word) -> void`
 Writes `len` bytes from `ptr` to standard error, unbuffered: the hosted default
 calls `write(2)` on fd 2 until every byte is out, retrying an interrupted call
@@ -267,7 +278,12 @@ The panic sink. Takes the output lock, writes the message at `ptr` to standard
 error through `__saw_rt_write_error`, and does not return; the lock is never
 given back. Holding it keeps a panic's text out of the middle of another
 thread's line when a runner merges the two streams (`2>&1`). Hosted default
-aborts; a kernel decides policy. Marked `noreturn`.
+aborts; a kernel decides policy. Marked `noreturn`. A hosted sink puts a raw
+terminal back before it does anything else
+(`__saw_rt_terminal_set_raw`). A program's own report may be written before the
+sink is called: std's task group writes its dump first, and a write that blocks
+there keeps the terminal raw. That is for std's raw mode to answer, since the
+runtime sees no call before the sink.
 
 **The wait is bounded.** The sink's take is a claim (above). A holder blocked
 in a write to a standard output nobody drains (a full pipe) would otherwise
@@ -570,6 +586,33 @@ Maps a portable tag to this host's number, `-1` for a signal this host lacks
 | 7   | WindowChanged   | `SIGWINCH` |
 | 8   | (none)          | `SIGKILL`, for `__saw_rt_proc_signal`: no process can watch it |
 | 9   | (none)          | `SIGBUS`, for the name of the signal that ended a child |
+| 10  | (none)          | `SIGABRT`  |
+| 11  | (none)          | `SIGALRM`  |
+| 12  | (none)          | `SIGCHLD`  |
+| 13  | (none)          | `SIGCONT`  |
+| 14  | (none)          | `SIGFPE`   |
+| 15  | (none)          | `SIGILL`   |
+| 16  | (none)          | `SIGPIPE`  |
+| 17  | (none)          | `SIGPOLL`, which macOS lacks |
+| 18  | (none)          | `SIGPROF`  |
+| 19  | (none)          | `SIGSEGV`  |
+| 20  | (none)          | `SIGSTOP`  |
+| 21  | (none)          | `SIGSYS`   |
+| 22  | (none)          | `SIGTRAP`  |
+| 23  | (none)          | `SIGTSTP`  |
+| 24  | (none)          | `SIGTTIN`  |
+| 25  | (none)          | `SIGTTOU`  |
+| 26  | (none)          | `SIGURG`   |
+| 27  | (none)          | `SIGVTALRM` |
+| 28  | (none)          | `SIGXCPU`  |
+| 29  | (none)          | `SIGXFSZ`  |
+
+Tags 10 to 29 are the other signals POSIX names, in the order of their names,
+for `__saw_rt_proc_send` and the name of the signal a process ended by; no
+process can watch `SIGKILL` or `SIGSTOP`, and `std.signal` offers none of the
+tags from 8 on. A signal the host does not have is `-1`: macOS has no `SIGPOLL`.
+The raw terminal's handler may stand where a watch of one of these is asked
+for ("The environment, the system, the terminal, processes and accounts").
 
 ### `__saw_rt_signal_watch(signo: word) -> word  (fd/-tag)`
 Installs a handler for `signo` and returns the read end of the watch's pipe, a
@@ -832,19 +875,23 @@ captured right after). C-string args.
   `name` is not set, the POSITIVE tag on failure (`Exhausted` when the copy
   cannot be allocated). getenv's own pointer is never handed out, because a
   later setenv on another thread may free it.
+- `__saw_rt_env_all`, the whole environment in one block, is below, with the
+  system's name and the terminal ("The environment, the system, the terminal,
+  processes and accounts").
 - `__saw_rt_env_contains(name: i8*) -> word` — `1` when `name` is set, even to
   an empty value, else `0`. It cannot fail.
 - `__saw_rt_release_text(text: i8*) -> void` — gives back a string a seam handed
   out as the caller's to release: the results of `__saw_rt_fs_getcwd`,
-  `__saw_rt_fs_realpath`, `__saw_rt_env_get` and `__saw_rt_executable_path`, and
-  of no other seam. NULL is nothing and is accepted. The hosted body is `free`,
+  `__saw_rt_fs_realpath`, `__saw_rt_fs_readlink`, `__saw_rt_env_get`,
+  `__saw_rt_env_all`, `__saw_rt_executable_path`, `__saw_rt_system_name`,
+  `__saw_rt_terminal_name` and `__saw_rt_account_name`, and of no other seam. NULL is nothing and is accepted. The hosted body is `free`,
   so a runtime allocates such a string however it likes, as long as this seam
   takes it back.
 
 **The environment lock (SL-737).** libc's `setenv`/`unsetenv`/`getenv` are
 not thread-safe against each other: a set may reallocate `environ`, or free a
 value, while another thread's get walks it. A runtime therefore serializes
-these four seams and every launch of a child with one process-global lock, and
+these five seams and every launch of a child with one process-global lock, and
 a read copies what it needs before the lock is released. A launch copies the
 environment it hands its child in the same way, so the child never gets one
 caught half rewritten. std reaches the environment through these seams alone. The lock covers
@@ -1213,6 +1260,198 @@ outside 0..`Int32.max`.
 - **Linux** (`rt/host_linux/fs_change.saw`): an `inotify` instance watching
   `/proc/self/fd/<fd>`, which names the open file itself, so the watch follows it
   through a rename and a removal.
+
+## The environment, the system, the terminal, processes and accounts (SL-1430)
+
+A text result is NUL-terminated and is the caller's to give back through
+`__saw_rt_release_text`, or NULL with the positive tag in `status_out`. A call a
+signal interrupts is retried inside the seam, and an argument a call cannot hold is
+`-Invalid`, never cut short: a descriptor outside 0..`Int32.max`, a process or
+group number outside 1..`Int32.max`, a count below 0. A failure that cannot be
+classified is `-Other` with the raw code stamped for `__saw_rt_last_raw_code`,
+which is what `ENOTTY` and `ENODEV` are: no seam here has a tag of its own for "no
+terminal behind this descriptor". A system without the thing a seam asks for
+answers `-Unsupported`, unless the entry says otherwise.
+
+### `__saw_rt_env_all(status_out: word*) -> i8*`
+Every variable of the environment as one block: each `NAME=VALUE` entry ended by a
+NUL, the last by two, and an environment with none is two NULs. The entries are as
+the process holds them, in no order, with no splitting at the `=`: an entry with no
+`=`, one with an empty name and one whose bytes are not text arrive whole, and a
+duplicate arrives twice. **An entry of no bytes at all is left out**, since it
+cannot be told from the end of the list. The copy is made under the environment
+lock ("The environment lock", above), so another thread's `__saw_rt_env_set` never
+shows it a half-rewritten `environ`. `status_out` is `0`, or the positive
+`Exhausted` tag when the block cannot be made. The hosted body reads `environ`,
+which a process whose C code cleared it holds as NULL: that is an empty
+environment.
+
+### `__saw_rt_system_name(which: word, status_out: word*) -> i8*`
+One word of what the system calls itself: `0` the system, `1` its release, `2` its
+version, `3` the machine, `4` the host. Any other `which` is `Invalid` in
+`status_out`. The hosted body is `uname(2)`, whose fields are `Darwin`, `27.3.0`, a
+kernel's build text, `arm64` and the name the host answers to on macOS, and `Linux`,
+the release, `#1 SMP ...`, `aarch64` or `x86_64` and the host's name on Linux.
+
+### `__saw_rt_descriptor_is_terminal(fd: word) -> word`
+`1` when a terminal is behind `fd`, else `0`: a pipe, a file, a descriptor that
+is not open, and a number no descriptor can have (below 0 or above `Int32.max`)
+are `0`. It never fails. The hosted body is `isatty(3)`.
+
+### `__saw_rt_terminal_size(fd: word, out: word*) -> word`
+Stores the rows, then the columns, in `out[0]` and `out[1]`, and answers `0`; both
+are `0` when the terminal does not know its size. On a failure `out` is untouched.
+A descriptor with no terminal behind it is `-Other` (`ENOTTY`; macOS says `ENODEV`
+for `/dev/null`), a closed one `-InvalidDescriptor`. A terminal whose other end has
+gone answers on macOS as before and `-InputOutputFailed` on Linux. The hosted body
+is `TIOCGWINSZ`.
+
+### `__saw_rt_terminal_name(fd: word, status_out: word*) -> i8*`
+The terminal's path, as `tty` prints it. The status is `0`, or the positive tag:
+`Other` for no terminal, `InvalidDescriptor`, `InputOutputFailed` for a Linux
+terminal whose other end has gone. The hosted body is `ttyname_r(3)`.
+
+### `__saw_rt_terminal_set_raw(fd: word, mode: word) -> word`
+`mode` `1` makes the terminal behind `fd` raw: no echo, no line editing, input a
+key at a time (`VMIN` 1, `VTIME` 0), no translation of `CR`, no `XON`/`XOFF` and no
+`IEXTEN` keys; output processing is untouched, so `\n` still starts a new line.
+`2` is the same with the keys that send signals kept (`ISIG`: Ctrl-C, Ctrl-Z,
+Ctrl-\). `0` puts the terminal back as it was before the `1` or `2`. `-Invalid` for
+a `mode` outside 0..2. **One terminal is raw at a time:** a `1` or `2` while one is
+raw is `-Exists`, and a `0` while none is raw is `0`. A `0` puts back whichever
+terminal is raw and reads `fd` for its range alone, so the caller holds the
+terminal that is raw. A terminal that has gone (`EIO`, `ENOTTY`, `EBADF`,
+`ENXIO`) is put back as far as there is anything to put back, and the `0` answers
+`0`. Any other failure of the put-back is `-tag`, and the terminal stays raw, so a
+later `0` and the process's end try again. A raw request answers the cause when the
+terminal cannot be read or changed (`-Other` for no terminal), and leaves nothing
+raw and no signal's disposition changed. A request that arrives once the process's
+end has begun is `-Other`.
+
+**The promise.** From a `1` or `2` until the `0`, the runtime itself puts the
+terminal back before the process ends by `__saw_rt_exit`, a return from `main`,
+`__saw_rt_panic`, a stack overflow, or a signal whose default action would end it and
+that can be caught, and the process still ends by that signal. It cannot be held
+for `SIGKILL`, for `_exit` and for a process that C code makes with `fork` and
+ends without `exec` (which puts nothing back, since it is not the process that made
+the terminal raw). A stop leaves it raw: see "A stop while raw" below.
+
+**The signal rule.** It holds under the mutex of the signal seams, so a raw
+terminal and a watch never change one signal's disposition at the same time:
+
+1. **A signal somebody watches is theirs.** So is every disposition that is not
+   the default: the program's own C handler, `SIG_IGN`, a sanitizer's. The raw
+   terminal installs nothing over them.
+2. Every other signal whose default action ends the process and that can be caught
+   gets the runtime's handler while the terminal is raw: `SIGHUP`, `SIGINT`,
+   `SIGQUIT`, `SIGILL`, `SIGTRAP`, `SIGABRT`, `SIGFPE`, `SIGBUS`, `SIGSEGV`,
+   `SIGSYS`, `SIGPIPE`, `SIGALRM`, `SIGTERM`, `SIGUSR1`, `SIGUSR2`, `SIGPROF`,
+   `SIGVTALRM`, `SIGXCPU` and `SIGXFSZ`, with `SIGEMT` on macOS and `SIGIO`,
+   `SIGPWR`, `SIGSTKFLT` and the real-time signals above the C library's two on
+   Linux. The handler puts the terminal back, restores the signal's default and
+   raises it again, so the process ends by that signal and a parent reads the same
+   status.
+3. A watch of such a signal that begins while the handler stands saves it as the
+   disposition it returns to; its end puts the handler back if the terminal is
+   still raw. A watch that ends while the terminal is raw, over a default
+   disposition, installs the handler.
+4. The `0` takes the handler out of every signal that still has it and out of every
+   watch's saved disposition, and leaves any other handler alone.
+5. The stack overflow's handler (below) puts the terminal back before it reports,
+   so `SIGSEGV` and `SIGBUS` are not touched where it stands.
+
+**What runs in a handler** is `tcsetattr`, `sigaction`, `raise`, `pthread_sigmask`,
+`getpid`, `poll`, `sigemptyset`, `sigaddset` and atomic loads and stores, each of
+them on POSIX's list of async-signal-safe functions, and nothing else: no
+allocation and no lock. (The wait below is `poll`, not `nanosleep`, which the list
+does not have.) The terminal's saved attributes, its
+descriptor and its owner are published under a sequence number that is odd while
+they are replaced, so a handler reads them with no lock and gives up on a copy a
+new raw mode tore. The descriptor is the runtime's own duplicate, so a program that
+closes its descriptor or opens another file under the same number changes nothing.
+`SIGTTOU` is blocked on the calling thread around every `tcsetattr` and
+`tcsetpgrp`, since a process in the background group would be stopped by it.
+
+**Exits.** The first raw terminal registers one `atexit` handler, and the handlers
+of the signals, the panic sink and the stack overflow's handler do the same work: set
+`closing`, put the terminal back with no lock, and wait for a thread that is in the
+middle of making it raw, a millisecond at a time up to a limit, then put it back
+again, whether or not it saw one. A thread turning raw mode on can finish between the
+first put-back and the look, and the second put-back is what undoes its change. A thread turning raw mode on marks itself in flight, then looks at `closing`, and
+changes nothing if it is set; so whichever of the two comes second sees the other, and
+no ordering leaves the terminal raw. Neither waits for the other while holding
+something the other needs: the raw request holds the signal mutex for its few system
+calls, and the ending path never takes it. A request that arrives once the process's
+end has begun is `-Other`.
+
+**A stop while raw.** `SIGTSTP` (Ctrl-Z in mode 2, or `kill -TSTP`), `SIGTTIN` and
+`SIGTTOU` stop the process with the terminal still raw, and so does `SIGSTOP`: the
+shell takes the terminal back and finds it unechoed. A later runtime can hold the
+stop as full-screen programs do: a handler for the three that put the terminal
+back, stops the process by raising the signal with its default, and puts raw mode
+on again from a `SIGCONT` handler. It is not built, since it adds `SIGCONT`'s
+handler to the rule above and a watch of `SIGCONT` or `SIGTSTP` would have to
+decide between the two.
+
+**On sawos** the terminal's server puts the terminal back when the process goes
+(SO-438), so the promise holds for `SIGKILL` as well, and none of the rule above
+applies.
+
+### `__saw_rt_terminal_group(fd: word) -> word`
+The foreground group of the terminal behind `fd`, or `-tag`. A terminal that is not
+the caller's controlling terminal is `-Other` (`ENOTTY`), as is no terminal. A
+background process may ask.
+
+### `__saw_rt_terminal_set_group(fd: word, group: word) -> word  (0/-tag)`
+Makes `group` the foreground group. `SIGTTOU` is blocked on the calling thread
+meanwhile, so a process in the background group is not stopped for asking. A
+`group` below 1 is `-Invalid`. `-PermissionDenied` for a group of another session.
+A group nobody has is `-NotFound` on Linux, where `tcsetpgrp` answers `ESRCH`, and
+`-Invalid` on macOS, which answers `EINVAL`.
+
+### `__saw_rt_proc_identity(out: word*, count: word) -> word`
+Fills up to `count` of eight words: the process, its parent, its group, its
+session, its user, its effective user, its user's group and its effective group. It
+answers how many it filled, `count` or `8`, whichever is smaller; a `count` below
+`0` is `-Invalid` and `out` is written only by a call that answers a count. A runtime
+with no users answers `0` for each of the four. A word may gain a place at the end.
+
+### `__saw_rt_proc_send(target: word, group: word, number: word) -> word  (0/-tag)`
+Sends the host's signal `number` (a number from `__saw_rt_signal_number`, never a
+tag) to the process `target`, or to the group `target` when `group` is `1`. A
+`number` of `0` sends nothing and asks whether the process or group is there. `0`
+is sent or there. `-NotFound` nobody has the number, and `-PermissionDenied` somebody
+has it and refuses. A zombie is still somebody, so asking about a process that is
+one answers `0` on both hosts. For a group the answer is the system's own `killpg`,
+and a runtime does not smooth it: of a group whose only members are zombies, Linux
+says `0` and macOS `-PermissionDenied`, to `0` and to a signal alike. So a caller that
+asks about a group takes neither as proof that a member still runs.
+**A `target` below 1 is `-Invalid` and no call is made:** `kill` reads `0` as the
+caller's own group and `-1` as every process it may signal, which no caller of this
+seam asks for by writing a number. So is a `group` that is neither `0` nor `1`, and
+a `number` below `0`, above `Int32.max`, or one the host does not accept (`kill`'s
+`EINVAL`). A number is reused once its process has ended and been reaped, so a
+signal to a stranger's number can reach whoever holds it by now; for a child,
+`__saw_rt_proc_signal` cannot miss. The hosted body is `kill(2)` or `killpg(2)`.
+
+### `__saw_rt_proc_lead_group() -> word  (0/-tag)`
+Makes the caller the leader of a group of its own, and answers `0` when it was
+already, a session's leader included: `setpgid(0, 0)` is refused to a session's
+leader, so the hosted body asks `getpgrp()` first.
+
+### `__saw_rt_account_name(kind: word, id: word, status_out: word*) -> i8*`
+The name of user (`kind` `0`) or group (`kind` `1`) `id`, as the system's account
+database holds it, bytes and all. `NotFound` in `status_out` when it has none; a
+`kind` other than 0 and 1, or an `id` outside 0..4294967295, is `Invalid`. The
+bound is the largest group number macOS has an account for. A database that
+cannot be asked answers its cause. The call may wait for a directory service. The
+hosted body is `getpwuid_r(3)` or `getgrgid_r(3)` with a buffer that doubles until
+the record fits, to a limit past which the answer is `Exhausted`.
+
+### `__saw_rt_account_id(kind: word, name: i8*) -> word`
+The way back: the number of the user or group called `name`, `0` or more, or `-tag`:
+`-NotFound` for no such account, an empty name included, `-Invalid` for a `kind`
+other than 0 and 1 or a NULL name.
 
 ## Process spawn (design 122)
 
@@ -1785,7 +2024,8 @@ with the platform's defaults.
   does not tell the two apart, so there it always does.
 - **What the handler may do.** It allocates nothing, takes no lock, and makes
   one `write(2)`, with SIGPIPE ignored from then on: a standard error nobody
-  reads must not change the signal the process ends by.
+  reads must not change the signal the process ends by. Before the line it puts a
+  raw terminal back, which is one `tcsetattr` (`__saw_rt_terminal_set_raw`).
 - **Several at once.** Threads that overflow together each report or the first
   ends the process; the signal is the same either way.
 
@@ -2355,7 +2595,8 @@ affinity mask or a container's quota leaves this process.
 Ends the process with `status`, which std has checked is 0...255. No task is
 cancelled or joined, no other thread is waited for, and no Saw deinit runs. The
 hosted body is libc's `exit`, so C code's `atexit` handlers run and what it left
-in a stdio buffer is written; `print` leaves nothing there. A freestanding
+in a stdio buffer is written, and a raw terminal is put back
+(`__saw_rt_terminal_set_raw`); `print` leaves nothing there. A freestanding
 runtime supplies neither seam: `std.env` and `std.process`, which call them, are
 hosted-only.
 
@@ -2434,6 +2675,7 @@ a flag bit.
 | SL-900 | `__saw_rt_fs_write_now`: one new symbol, a write that does not wait, behind `File.write` in a task. A hosted runtime owes it; no signature moved |
 | SL-1093 (signal) | `__saw_rt_proc_signal`: one new symbol, a signal to a child that is not reaped yet, behind `Child.signal`, `Child.kill` and `Command.kill_on_drop`. The signal table gains tags `8`, `SIGKILL`, and `9`, `SIGBUS`, which no watch takes. A hosted runtime owes it; no signature moved |
 | SL-1430 | `__saw_rt_fs_status`, `__saw_rt_descriptor_status`, `__saw_rt_fs_access`, `__saw_rt_fs_set_mode`, `__saw_rt_fs_set_times`, `__saw_rt_fs_set_owner`, `__saw_rt_fs_link`, `__saw_rt_fs_symlink`, `__saw_rt_fs_readlink`, `__saw_rt_fs_creation_mask`, `__saw_rt_clock_realtime_nanos`, `__saw_rt_fs_change_fd` and the directory seams `__saw_rt_fs_directory_open`, `_directory_entries`, `_dirent_kind`, `_open_at`, `_remove_at`, `_mkdir_at` and `_rename_at`: nineteen new symbols, a file's whole status, what may be done with it and what is done inside a directory held open (see "The file seams"), which std calls from a later change on. The seams that name a file take a `directory`, `-1` or an open directory, and then one component. `__saw_rt_fs_open` gains modes `3` and `4`, which an older runtime answers `-Invalid`. `__saw_rt_fs_metadata` stays, over `__saw_rt_fs_status`, until std no longer calls it. No signature moved |
+| SL-1430 (system) | `__saw_rt_output_try_lock` and `__saw_rt_descriptor_is_terminal`, two more new symbols of the same change, behind the standard streams in a task and `File.is_terminal`; `__saw_rt_env_all`, `__saw_rt_system_name`, `__saw_rt_terminal_size`, `__saw_rt_terminal_name`, `__saw_rt_terminal_set_raw`, `__saw_rt_terminal_group`, `__saw_rt_terminal_set_group`, `__saw_rt_proc_identity`, `__saw_rt_proc_send`, `__saw_rt_proc_lead_group`, `__saw_rt_account_name` and `__saw_rt_account_id`: twelve further new symbols (see "The environment, the system, the terminal, processes and accounts"), which std calls from a later change on. `__saw_rt_signal_number` gains the tags `10` to `29`, the other signals POSIX names, which an older runtime answers `-1`. `__saw_rt_exit`, `__saw_rt_panic` and the stack overflow's handler **changed** behaviour with the same signatures: each puts a raw terminal back before the process ends. `__saw_rt_signal_watch` and `_unwatch` keep a raw terminal's handlers in step with a watch (the signal rule of `__saw_rt_terminal_set_raw`). No signature moved |
 | SL-1422 | `__saw_rt_reactor_register` **widened** its guarantee: a nonzero token names a word that is never freed, so a runtime may latch it at any time, after an unregister too. It was the task's park word, which lived as long as the task, and a poll that had taken an event could latch it after it was freed. A runtime that satisfied the old contract satisfies this one; no signature moved |
 | SL-1429 | `__saw_rt_signal_{number,watch,unwatch,raise,drain}`, `__saw_rt_descriptor_close`, `__saw_rt_fs_readdir`, `__saw_rt_fs_closedir` and `__saw_rt_release_text`: nine new symbols, which std calls from the next change on, in place of `__saw_signal_*` and the C names `close`, `readdir`, `closedir` and `free`. SysError tags 25-32 (`Unsupported`, `IsDirectory`, `NotDirectory`, `DirectoryNotEmpty`, `DifferentFileSystem`, `ReadOnlyFileSystem`, `StorageFull`, `FileTooLarge`); `ENOSPC` moves from tag 15 to 31. `__saw_rt_fs_dirent_name` **changed** contract: its entry is the provider's own and opaque. No existing signature moved |
 | SL-1429 (std) | std calls the nine seams above and the C names `close`, `access`, `readdir`, `closedir` and `free` no longer: a hosted object that uses files, directories, processes, signals, the environment and tasks asks for no C function but `memcpy`, `memmove`, `memset` and the math functions, and its other undefined symbols are seams (sockets are asked for apart). The five `__saw_signal_*` helpers are **removed**: a runtime defines the signal seams alone. A watch whose pipe cannot be made reports its cause (`-Exhausted` and the like). No signature moved |
@@ -2657,6 +2899,14 @@ and moves to Saw when its gap closes:
   `__saw_rt_fs_mkdir_at`, `__saw_rt_fs_rename_at`, `__saw_rt_core_count` and `__saw_rt_proc_exit_status`: a per-host struct
   layout (`stat`, `statx`, `siginfo_t`, `timespec`) or a per-host C macro
   (`AT_*`, `UTIME_*`, `*_OK`) (DF-113a).
+- `__saw_rt_system_name`, `__saw_rt_terminal_size`, `__saw_rt_terminal_name`,
+  `__saw_rt_terminal_set_raw`, `__saw_rt_terminal_group`,
+  `__saw_rt_terminal_set_group`, `__saw_rt_proc_identity`, `__saw_rt_proc_send`,
+  `__saw_rt_proc_lead_group`, `__saw_rt_account_name` and `__saw_rt_account_id`:
+  a per-host struct layout (`utsname`, `winsize`, `termios`, `passwd`, `group`),
+  and for the raw terminal a signal handler's function pointer and the signal
+  seams' mutex (DF-113a). `__saw_rt_env_all` is Saw, in `common/proc.saw`, since
+  the environment's lock is.
 - `__saw_rt_set_nonblocking` and `__saw_rt_set_blocking`: each calls the variadic
   `fcntl(fd, F_SETFL, ...)`. They are in C for a reason that no longer holds
   (DF-113c): Saw does declare variadic externs now (`open` in

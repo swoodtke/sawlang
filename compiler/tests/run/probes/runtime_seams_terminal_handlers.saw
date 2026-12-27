@@ -1,0 +1,116 @@
+// probe: stated
+// about: a raw terminal's handlers are the runtime's own to put and to take back: none is left after the 0 or after a request that failed, a handler the program installs while the terminal is raw and one it had before a watch stay its own, the runtime's duplicate of the descriptor is close-on-exec and closed by the 0, a `fork` child that exits puts nothing back, and the 0 for a terminal that has gone answers 0 (SL-1430)
+// speeds: -O0 -O2
+// c helper: runtime_seams_terminal_handlers.c
+// prints: handlers while raw: more than before true, after the 0 as before true, after a request that failed as before true, the next request 0, back 0
+// prints: the duplicate: one new descriptor true, close-on-exec true, closed by the 0 true
+// prints: a fork child that exits leaves the terminal raw: true
+// prints: a handler installed after the 1 survives the 0: true
+// prints: a watch that ends while raw leaves the program's own handler: true, and a SIG_IGN: true
+// prints: the 0 for a terminal that has gone: 0, then a new request 0, back 0
+// prints: the 0 that fails for another reason: -14, the terminal stays raw: -12, then 0
+// There is no leak check: a `fork` child that exits ends under `leaks --atExit`, which hangs it.
+// The terminal is a pseudo-terminal of the probe's own. A stand-in for `tcsetattr` answers one
+// failure when asked, since neither host lets a test make the real ones on demand.
+extern "C" {
+    func __saw_rt_terminal_set_raw(fd: Int, mode: Int) -> Int
+    func __saw_rt_signal_number(tag: Int) safe -> Int
+    func __saw_rt_signal_watch(signo: Int) -> Int
+    func __saw_rt_signal_unwatch(signo: Int)
+    func probe_tcsetattr_fail(code: Int)
+    func probe_pty_open() -> Int
+    func probe_pty_hang_up()
+    func probe_term_is_raw(fd: Int) -> Int
+    func probe_install_handler(number: Int)
+    func probe_ignore(number: Int)
+    func probe_default(number: Int)
+    func probe_is_theirs(number: Int) -> Int
+    func probe_is_ignored(number: Int) -> Int
+    func probe_non_default() -> Int
+    func probe_fds_keep()
+    func probe_fds_new() -> Int
+    func probe_fds_new_close_on_exec() -> Int
+    func probe_fork_child_exits()
+}
+
+static USER1_TAG: Int = 5
+static USER2_TAG: Int = 6
+static ALARM_TAG: Int = 11
+static INPUT_OUTPUT_ERROR: Int = 5
+static INVALID_ARGUMENT: Int = 22
+
+func main() unsafe {
+    let user1 = __saw_rt_signal_number(USER1_TAG)
+    let user2 = __saw_rt_signal_number(USER2_TAG)
+    let alarm = __saw_rt_signal_number(ALARM_TAG)
+    var terminal = probe_pty_open()
+
+    // Handlers: counted by the signals that are not at their default.
+    let before = probe_non_default()
+    let on = __saw_rt_terminal_set_raw(terminal, 1)
+    let during = probe_non_default()
+    let off = __saw_rt_terminal_set_raw(terminal, 0)
+    let after = probe_non_default()
+    probe_tcsetattr_fail(INPUT_OUTPUT_ERROR)
+    let refused = __saw_rt_terminal_set_raw(terminal, 1)
+    let after_refusal = probe_non_default()
+    let next = __saw_rt_terminal_set_raw(terminal, 1)
+    let back = __saw_rt_terminal_set_raw(terminal, 0)
+    print("handlers while raw: more than before {on == 0 && during > before}, after the 0 as before {off == 0 && after == before}, after a request that failed as before {refused < 0 && after_refusal == before}, the next request {next}, back {back}")
+
+    // The runtime's own duplicate of the descriptor.
+    probe_fds_keep()
+    let _ = __saw_rt_terminal_set_raw(terminal, 1)
+    let one_new = probe_fds_new() == 1
+    let cloexec = probe_fds_new_close_on_exec() != 0
+    let _ = __saw_rt_terminal_set_raw(terminal, 0)
+    print("the duplicate: one new descriptor {one_new}, close-on-exec {cloexec}, closed by the 0 {probe_fds_new() == 0}")
+
+    // A process made by `fork` is not the one that made the terminal raw.
+    let _ = __saw_rt_terminal_set_raw(terminal, 1)
+    probe_fork_child_exits()
+    let still_raw = probe_term_is_raw(terminal) != 0
+    let _ = __saw_rt_terminal_set_raw(terminal, 0)
+    print("a fork child that exits leaves the terminal raw: {still_raw}")
+
+    // A handler the program installs while the terminal is raw is its own at the 0.
+    let _ = __saw_rt_terminal_set_raw(terminal, 1)
+    probe_install_handler(user1)
+    let _ = __saw_rt_terminal_set_raw(terminal, 0)
+    let survived = probe_is_theirs(user1) != 0
+    probe_default(user1)
+    print("a handler installed after the 1 survives the 0: {survived}")
+
+    // A watch over the program's own handler, or over SIG_IGN, ends while the terminal is raw.
+    probe_install_handler(user2)
+    probe_ignore(alarm)
+    let _ = __saw_rt_signal_watch(user2)
+    let _ = __saw_rt_signal_watch(alarm)
+    let _ = __saw_rt_terminal_set_raw(terminal, 1)
+    __saw_rt_signal_unwatch(user2)
+    __saw_rt_signal_unwatch(alarm)
+    let own = probe_is_theirs(user2) != 0
+    let ignored = probe_is_ignored(alarm) != 0
+    let _ = __saw_rt_terminal_set_raw(terminal, 0)
+    probe_default(user2)
+    probe_default(alarm)
+    print("a watch that ends while raw leaves the program's own handler: {own}, and a SIG_IGN: {ignored}")
+
+    // The terminal has gone: nothing is left to put back, and the 0 says so.
+    terminal = probe_pty_open()
+    let _ = __saw_rt_terminal_set_raw(terminal, 1)
+    probe_tcsetattr_fail(INPUT_OUTPUT_ERROR)
+    let gone = __saw_rt_terminal_set_raw(terminal, 0)
+    let fresh = probe_pty_open()
+    let again = __saw_rt_terminal_set_raw(fresh, 1)
+    let again_back = __saw_rt_terminal_set_raw(fresh, 0)
+    print("the 0 for a terminal that has gone: {gone}, then a new request {again}, back {again_back}")
+
+    // Any other failure of the 0 is the caller's to see, and the terminal stays raw.
+    let _ = __saw_rt_terminal_set_raw(fresh, 1)
+    probe_tcsetattr_fail(INVALID_ARGUMENT)
+    let failed = __saw_rt_terminal_set_raw(fresh, 0)
+    let still = __saw_rt_terminal_set_raw(fresh, 1)
+    let finally = __saw_rt_terminal_set_raw(fresh, 0)
+    print("the 0 that fails for another reason: {failed}, the terminal stays raw: {still}, then {finally}")
+}

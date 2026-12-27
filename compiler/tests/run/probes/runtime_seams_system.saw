@@ -1,0 +1,97 @@
+// probe: stated
+// about: `__saw_rt_system_name` answers each field `uname` has and `Invalid` for another, `__saw_rt_proc_identity` fills the eight words the system gives and as many as the count allows, and `__saw_rt_proc_lead_group` makes a process its group's leader, again and as a session's leader, which `setpgid` refuses (SL-1430)
+// speeds: -O0 -O2
+// c helper: runtime_seams_system.c
+// leaks: none
+// prints: the system, release, version, machine and host as uname has them: true true true true true
+// prints: a field no system has: 14 14
+// prints: the identity as the system gives it: true
+// prints: counts 0, 3, 8, 9: 0 3 8 8
+// prints: a count below 0: -14, nothing written true
+// prints: child lead: 0, it leads a group of its own true, again 0
+// prints: lead ended 0
+// prints: child lead: 0, it leads a group of its own true, again 0
+// prints: lead as a session's leader ended 0
+// The children are this program run again: one in its parent's group, one a session's leader.
+import std.env.{Env}
+
+extern "C" {
+    func __saw_rt_system_name(which: Int, status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>?
+    func __saw_rt_release_text(text: UnsafePointer<Int8>)
+    func __saw_rt_proc_identity(out: UnsafePointer<Int>, count: Int) -> Int
+    func __saw_rt_proc_lead_group() -> Int
+    func probe_run_child(mode: UnsafePointer<Int8>, leader: Int) -> Int
+    func probe_uname(which: Int) -> UnsafePointer<Int8>
+    func probe_equal(first: UnsafePointer<Int8>, second: UnsafePointer<Int8>) -> Int
+    func probe_identity(k: Int) -> Int
+    func probe_leads_group() -> Int
+    func strdup(text: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    func free(block: UnsafePointer<Int8>)
+}
+
+static WORDS: Int = 8
+static UNTOUCHED: Int = 0 - 77
+
+func c_text(text: String) unsafe -> UnsafePointer<Int8> {
+    strdup(text.c_string()!)
+}
+
+// Whether the seam's field `which` equals uname's.
+func name_is_unames(which: Int) unsafe -> Bool {
+    var status = 0 - 1
+    let text = __saw_rt_system_name(which, (&var status) as UnsafePointer<Int>)
+    if let name = text {
+        let same = probe_equal(name, probe_uname(which)) != 0 && status == 0
+        __saw_rt_release_text(name)
+        return same
+    }
+    false
+}
+
+func refused_name(which: Int) unsafe -> Int {
+    var status = 0 - 1
+    let text = __saw_rt_system_name(which, (&var status) as UnsafePointer<Int>)
+    if let name = text {
+        __saw_rt_release_text(name)
+        return 0 - 100
+    }
+    status
+}
+
+func child() unsafe {
+    let first = __saw_rt_proc_lead_group()
+    let leads = probe_leads_group() != 0
+    print("child lead: {first}, it leads a group of its own {leads}, again {__saw_rt_proc_lead_group()}")
+}
+
+func main() unsafe {
+    let arguments = try! Env.args()
+    if arguments.len() > 2 {
+        child()
+        return
+    }
+    print("the system, release, version, machine and host as uname has them: {name_is_unames(0)} {name_is_unames(1)} {name_is_unames(2)} {name_is_unames(3)} {name_is_unames(4)}")
+    print("a field no system has: {refused_name(5)} {refused_name(0 - 1)}")
+
+    var words = [UNTOUCHED; 10]
+    let filled = __saw_rt_proc_identity((&var words[0]) as UnsafePointer<Int>, 10)
+    var same = filled == WORDS
+    for k in 0..WORDS { if words[k] != probe_identity(k) { same = false } }
+    print("the identity as the system gives it: {same}")
+    var few = [UNTOUCHED; 10]
+    let c0 = __saw_rt_proc_identity((&var few[0]) as UnsafePointer<Int>, 0)
+    let c3 = __saw_rt_proc_identity((&var few[0]) as UnsafePointer<Int>, 3)
+    var beyond = few[3] == UNTOUCHED && few[9] == UNTOUCHED
+    let c8 = __saw_rt_proc_identity((&var few[0]) as UnsafePointer<Int>, 8)
+    let c9 = __saw_rt_proc_identity((&var few[0]) as UnsafePointer<Int>, 9)
+    if few[8] != UNTOUCHED || few[9] != UNTOUCHED { beyond = false }
+    print("counts 0, 3, 8, 9: {c0} {c3} {c8} {c9}")
+    var none = [UNTOUCHED; 10]
+    let below = __saw_rt_proc_identity((&var none[0]) as UnsafePointer<Int>, 0 - 1)
+    print("a count below 0: {below}, nothing written {none[0] == UNTOUCHED && beyond}")
+
+    let lead = c_text("lead")
+    print("lead ended {probe_run_child(lead, 0)}")
+    print("lead as a session's leader ended {probe_run_child(lead, 1)}")
+    free(lead)
+}
