@@ -70,7 +70,7 @@ func main() {
     let root = Path(s: env_or("TMPDIR", "/tmp")).join("saw_directory_create_all_{getpid()}")
     try! Directory.create_all(path: root)
     try! Directory.set_current(root)
-    let absolute = root.join("p/q").as_string()
+    let absolute = root.join("p/q").shown()
 
     print("nested: {} {}", made("a/b/c").is_ok(), there("a/b/c"))
     print("again: {}", made("a/b/c").is_ok())
@@ -94,5 +94,5 @@ func main() {
     print("two threads: {} {} {}", first.join(), second.join(), there("race/49/x/y/z"))
 
     try! Directory.set_current(Path(s: "/"))
-    shell("rm -rf '{root.as_string()}'")
+    shell("rm -rf '{root.shown()}'")
 }

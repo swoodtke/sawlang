@@ -144,7 +144,7 @@ func all(place: String) -> String {
 func main() {
     let root = match Env.get("TMPDIR") { case Ok(set) -> set, case Err(_) -> "/tmp" }
     let dir = Path(root).join("saw_probe_environment_{getpid()}")
-    let place = dir.as_string()
+    let place = dir.shown()
     try! Directory.create(dir)
     var makes = Command(program: "/bin/sh")
     try! makes.args(["-c", "printf '#!/bin/sh\nexit 0\n' > '{place}/saw_probe_tool'; chmod +x '{place}/saw_probe_tool'"])

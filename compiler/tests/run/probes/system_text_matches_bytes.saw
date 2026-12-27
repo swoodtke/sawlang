@@ -14,7 +14,8 @@
 // prints: a copy shares its bytes: true
 // prints: a NUL in text: invalid argument
 // prints: a NUL in bytes: invalid argument
-// prints: not UTF-8: text() fails, naming caf\xE9/x
+// prints: not UTF-8: text() fails (not valid UTF-8), naming caf\xE9/x
+// prints: `is` holds for the whole alone: false true false
 // Every row is a byte sequence of one shape the system can hand over: empty,
 // ASCII, two- to four-byte characters, a character cut short at the end, one
 // stray byte, a surrogate's bytes, an overlong form, and text that itself
@@ -348,6 +349,8 @@ func main() unsafe {
     }
     match made(11).text() {
         case Ok(_) -> print("not UTF-8: text() accepted it"),
-        case Err(e) -> print("not UTF-8: text() fails, naming {e.subject() ?? "nothing"}")
+        case Err(e) -> print("not UTF-8: text() fails ({e.kind().describe()}), naming {e.subject() ?? "nothing"}")
     }
+    let caf = try! SystemText(text: "caf")
+    print("`is` holds for the whole alone: {caf.is("ca")} {caf.is("caf")} {caf.is("cafe")}")
 }

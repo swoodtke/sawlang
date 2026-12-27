@@ -178,7 +178,7 @@ func run(given: Command, place: String, cell: Cell) -> String {
     if error_as != Output.Inherited { try! uses.append("e") }
 
     if cell.passed != Stands.Closed { try! uses.append("p") }
-    try! command.args(["child", report.as_string(), uses.build()])
+    try! command.args(["child", report.shown(), uses.build()])
     var running = try! command.spawn()
     if cell.input == Input.Pipe {
         try! running.stdin!.write("pipe;")
@@ -206,7 +206,7 @@ func run(given: Command, place: String, cell: Cell) -> String {
 }
 
 func file_number(path: Path) unsafe -> Int {
-    probe_file(path.as_string().c_string()!)
+    probe_file(path.shown().c_string()!)
 }
 
 func output_stands(what: Output, inherited: Int, path: Path) -> String {
@@ -309,7 +309,7 @@ public func measure(by_threads: Bool) {
         return
     }
     let root = match Env.get("TMPDIR") { case Ok(set) -> set, case Err(_) -> "/tmp" }
-    let dir = Path(root).join("saw_probe_matrix_{getpid()}").as_string()
+    let dir = Path(root).join("saw_probe_matrix_{getpid()}").shown()
     try! shell("mkdir '{dir}'")
     put(Path("{dir}/inherited.in"), "")
     put(Path("{dir}/inherited.err"), "")

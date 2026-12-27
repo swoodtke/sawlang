@@ -33,7 +33,7 @@ func main() unsafe {
     match Directory.list(Path(s: "listing")) {
         case Ok(entries) -> {
             for entry in entries {
-                listed = "{listed} {entry.as_string()}"
+                listed = "{listed} {entry.shown()}"
             }
         },
         case Err(failure) -> { listed = "{failure}" }

@@ -1,6 +1,6 @@
 # The cone of compiler/tests/std/cone/process_wait_blocking.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 178 declarations in 16 modules
+# 207 declarations in 17 modules
 
 std.alloc: 8
   extern __saw_rt_alloc
@@ -17,13 +17,17 @@ std.atomic: 3
   enum MemoryOrder
   enum StoreOrder
 
-std.data: 8
+std.data: 12
+  func data_bytes
   func data_capacity
   func data_refcount
   func data_refused
   init Data.init
+  method Data.byte_ptr
   method Data.copy
   method Data.deinit
+  method Data.first_byte
+  method Data.len
   method Data.reserved
   struct Data
 
@@ -54,6 +58,20 @@ std.panic: 2
   extern __saw_rt_panic
   func panic_sink
 
+std.path: 12
+  func hex_digit
+  func path_storage
+  func shown_bytes
+  init Path.init
+  method Path.c_bytes
+  method Path.has_nul
+  method Path.shown
+  method SystemText.bytes
+  method SystemText.len
+  method SystemText.shown
+  struct Path
+  struct SystemText
+
 std.prelude: 18
   enum Optional
   enum Result
@@ -74,7 +92,7 @@ std.prelude: 18
   struct Range
   struct UnsafeMutableInterior
 
-std.process: 55
+std.process: 56
   enum CommandGroup
   enum CommandStream
   enum ExitStatus
@@ -91,8 +109,8 @@ std.process: 55
   func orphans_sweep
   func process_awaited
   func process_flags
-  func process_holds_nul
   func process_let_go
+  func process_path_strings
   func process_reader
   func process_running
   func process_spawn_failure
@@ -108,6 +126,7 @@ std.process: 55
   method Command.put_passed
   method Command.spawn
   method Command.started
+  method Command.starting
   method Command.take_passed
   method Command.unpiped
   method Command.wait
@@ -144,21 +163,31 @@ std.spinlock: 7
   method SpinLock.release
   struct SpinLock
 
-std.string: 11
+std.string: 20
+  extern __saw_rt_alloc
   extern __saw_rt_dealloc
+  func maximal_suffix
+  func search_run
   func string_byte_out_of_range
   func string_bytes
+  func string_from_bytes
   func string_length
   func string_literal
+  func two_way_search
+  method ByteRun.at
   method String.byte_at
   method String.c_bytes
   method String.copy
   method String.deinit
+  method String.find
+  method String.index_of
   method String.len
+  struct ByteRun
   struct String
 
-std.stringbuilder: 20
+std.stringbuilder: 22
   enum BuilderMark
+  func stringbuilder_checked_text
   init StringBuilder.init
   method StringBuilder.append
   method StringBuilder.append_byte
@@ -166,6 +195,7 @@ std.stringbuilder: 20
   method StringBuilder.append_decimal_wide
   method StringBuilder.append_scalar_bytes
   method StringBuilder.append_text
+  method StringBuilder.build
   method StringBuilder.cut_before
   method StringBuilder.deinit
   method StringBuilder.grow_target
@@ -187,10 +217,11 @@ std.systemerror: 6
   method SystemError.raised
   struct SystemError
 
-std.utf8: 4
+std.utf8: 5
   func utf8_byte
   func utf8_byte_in
   func utf8_cut_before_last
+  func utf8_error_offset
   func utf8_sequence_width
 
 std.vector: 17

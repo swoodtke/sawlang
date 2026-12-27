@@ -784,7 +784,7 @@ public func driver_front_key(front: &DriverFront) unsafe -> String? {
         return None
     }
     let real = match Path(s: front.std_root).canonical() {
-        case Ok(p) -> p.as_string(),
+        case Ok(p) -> p.shown(),
         case Err(e) -> {
             let root = front.std_root
             driver_cache_warning("no front cache: cannot find the real path of {root}: {e}, so std's front end is computed")
@@ -923,7 +923,7 @@ func driver_front_walk(root: String, rel: String, out: &var Vector<String>) unsa
     }
     var k = 0
     while k < entries.len() {
-        let name = entries[k].file_name() ?? ""
+        let name = entries[k].file_name()?.shown() ?? ""
         k = k + 1
         let child = if rel.len() == 0 { name } else { driver_path(rel, name, "") }
         if name.ends_with(".saw") {

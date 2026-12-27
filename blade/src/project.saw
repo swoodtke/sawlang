@@ -85,7 +85,7 @@ func target_row(m: &Manifest, name: String, cfg: &SosConfig?) -> String {
 // The row of each target the package is built for: the host, or, with an
 // `[sos]` table, each machine it names, in the manifest's order.
 func target_rows(m: &Manifest) -> Result<Vector<String>, String> {
-    let manifest = m.root_dir.join("Saw.toml").as_string()
+    let manifest = m.root_dir.join("Saw.toml").shown()
     var found = Vector<String>()
     let triples = match sos_target_triples(m.root_dir) {
         case Ok(listed) -> move listed,
@@ -126,7 +126,7 @@ public func describe(m: &Manifest) -> Result<String, String> {
     let own = m.root_dir.join("src")
     // A package whose one source is a root `main.saw` has no modules to name.
     if Directory.exists(own) {
-        try! packages.push(package_row(m.name(), own.as_string()))
+        try! packages.push(package_row(m.name(), own.shown()))
     }
     var i = 0
     while i < res.len() {
@@ -135,9 +135,9 @@ public func describe(m: &Manifest) -> Result<String, String> {
         let home = if res.kind(i).equals("git") { m.root_dir } else { Path(s: "") }
         let at = home.join(res.directory(i)).join("src")
         if Directory.exists(at) {
-            try! packages.push(package_row(res.name(i), at.as_string()))
+            try! packages.push(package_row(res.name(i), at.shown()))
         } else {
-            try! missing.push(missing_row(res.name(i), "there is no directory {at.as_string()}"))
+            try! missing.push(missing_row(res.name(i), "there is no directory {at.shown()}"))
         }
         i = i + 1
     }

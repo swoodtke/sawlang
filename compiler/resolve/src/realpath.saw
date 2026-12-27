@@ -54,7 +54,11 @@ extension ResRealMemo {
         if not self.asked {
             self.asked = true
             match Directory.current() {
-                case Ok(dir) -> { self.cwd = dir.as_string() },
+                case Ok(dir) -> {
+                    if let text = try? dir.to_string() {
+                        self.cwd = text
+                    }
+                },
                 case Err(_) -> {}
             }
         }
@@ -84,7 +88,7 @@ extension ResRealMemo {
         }
         let asked = if key.len() == 0 { "." } else { key.substring(0, key.len()) }
         let answer = match Path(s: asked).canonical() {
-            case Ok(real) -> real.as_string(),
+            case Ok(real) -> (try? real.to_string()) ?? path.substring(0, path.len()),
             case Err(_) -> path.substring(0, path.len())
         }
         try! self.keys.push(key)

@@ -40,14 +40,14 @@ func process_id() unsafe -> Int32 {
 
 func outcome(p: String) -> String {
     match Path(s: p).canonical() {
-        case Ok(found) -> "ok {found.as_string()}",
+        case Ok(found) -> "ok {found.shown()}",
         case Err(e) -> "err {e.kind().describe()}"
     }
 }
 
 func canonical_text(p: String) -> String {
     match Path(s: p).canonical() {
-        case Ok(found) -> found.as_string(),
+        case Ok(found) -> found.shown(),
         case Err(e) -> "{e}"
     }
 }
@@ -68,7 +68,7 @@ func main() {
     let name = "path_canonical_relative_{process_id()}"
     try! Directory.create(Path(s: name))
     try! Directory.set_current(Path(s: name))
-    let root = (try! Directory.current()).as_string()
+    let root = (try! Directory.current()).shown()
     try! Directory.create(Path(s: "sub"))
     try! Directory.create(Path(s: "gone"))
     var made = try! File.create(Path(s: "sub/file.txt"))

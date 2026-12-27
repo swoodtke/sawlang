@@ -32,7 +32,7 @@ func word(text: String?) -> String {
 
 func report(text: String) {
     let p = Path(s: text)
-    print("{} -> {} stem {}", text, word(p.file_extension()), word(p.stem()))
+    print("{} -> {} stem {}", text, word(p.file_extension()?.shown()), word(p.stem()?.shown()))
 }
 
 func main() {
@@ -50,5 +50,5 @@ func main() {
     print("cwd absolute {}", here.is_absolute())
     try! Directory.set_current(Path(s: "/"))
     let root = try! Directory.current()
-    print("cwd after set_cwd root is absolute {}, named {}", root.is_absolute(), word(root.file_name()))
+    print("cwd after set_cwd root is absolute {}, named {}", root.is_absolute(), word(root.file_name()?.shown()))
 }

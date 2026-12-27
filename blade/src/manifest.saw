@@ -153,7 +153,7 @@ public func read_manifest(path: Path) -> Result<TomlDoc, Box<any Error>> {
     var file = try File.open(path)
     let data = try file.read()
     let content = try data.to_string()
-    let doc = try in_manifest(path.as_string(), TomlDoc.parse(content))
+    let doc = try in_manifest(path.shown(), TomlDoc.parse(content))
     move doc
 }
 
@@ -660,7 +660,7 @@ extension Manifest {
         // An IoError, a Utf8Error and a parse error all box into the erased
         // Result at `try`, beside a ManifestError (design 132 unit G).
         let doc = try read_manifest(manifest_path)
-        let package = try read_package(&doc, manifest_path.as_string())
+        let package = try read_package(&doc, manifest_path.shown())
 
         // Get current directory as root
         let root = match Directory.current() {
@@ -676,11 +676,11 @@ extension Manifest {
         let manifest_path = dir.join("Saw.toml")
 
         if not File.exists(manifest_path) {
-            return ManifestError(msg: "Saw.toml not found in {dir.as_string()}")
+            return ManifestError(msg: "Saw.toml not found in {dir.shown()}")
         }
 
         let doc = try read_manifest(manifest_path)
-        let package = try read_package(&doc, manifest_path.as_string())
+        let package = try read_package(&doc, manifest_path.shown())
 
         return Manifest(package: package, root_dir: dir)
     }
@@ -695,7 +695,7 @@ extension Manifest {
 
         let doc = try read_manifest(manifest_path)
 
-        let named = manifest_path.as_string()
+        let named = manifest_path.shown()
         let has = try in_manifest(named, doc.root().expect("dependencies", TomlKind.Table))
         if has {
             if let deps = doc.root().table("dependencies") {
@@ -710,7 +710,7 @@ extension Manifest {
     public func native_entries(&self) -> Result<Vector<NativeEntry>, Box<any Error>> {
         let manifest_path = self.root_dir.join("Saw.toml")
         let doc = try read_manifest(manifest_path)
-        return read_native(&doc, manifest_path.as_string())
+        return read_native(&doc, manifest_path.shown())
     }
 
     // Get the package name
@@ -728,7 +728,7 @@ extension Manifest {
     // and its tests write `import <name>.layout`.
     public func own_module_path(&self) -> String {
         let root = self.root_dir.join("src")
-        "{self.package.name}={root.as_string()}"
+        "{self.package.name}={root.shown()}"
     }
 
     // Whether this package provides the `__saw_rt_*` runtime seams (design 149).

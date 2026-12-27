@@ -56,5 +56,5 @@ func main() {
     }
     print("no interpreter: {}", waited("./orphan"))
     try! Directory.set_current(root)
-    run_shell("rm -rf '{dir.as_string()}'")
+    run_shell("rm -rf '{dir.shown()}'")
 }

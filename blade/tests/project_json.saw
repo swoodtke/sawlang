@@ -86,7 +86,7 @@ func packages() unsafe {
     }
     let home = try! Directory.current()
     try! Directory.set_current(Path(s: "{root}/app"))
-    let here = (try! Directory.current()).as_string()
+    let here = (try! Directory.current()).shown()
     let text = described(here)
     says(text, "\{\"name\": \"app\", \"root\": \"{here}/src\"\}")
     says(text, "\"name\": \"near\", \"root\": \"/")

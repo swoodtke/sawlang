@@ -186,7 +186,7 @@ extension Facts {
             return known
         }
         let found = match Path(s: path).canonical() {
-            case Ok(real) -> real.as_string(),
+            case Ok(real) -> (try? real.to_string()) ?? path,
             case Err(_) -> path
         }
         self.reals[path] = found
@@ -838,7 +838,7 @@ public func make_image_c(jobs: &Vector<CJob>, tools: &CTools, places: &Places, m
                 var b = StringBuilder()
                 try! b.append("archiver {tools.archiver_identity}\n")
                 for m in unit.members.iter() {
-                    try! b.append("member {Path(s: jobs[m].object).file_name() ?? ""} {firsts[m]}\n")
+                    try! b.append("member {Path(s: jobs[m].object).file_name()?.shown() ?? ""} {firsts[m]}\n")
                 }
                 unit.first = "blade-c-archive-1 {text_digest(b.build())}"
             }

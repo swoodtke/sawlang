@@ -512,7 +512,7 @@ public func load_sos_config(dir: Path, requested: String = "") -> Result<SosConf
     // as a PLACE and handed to the helper by reference.
     let manifest = dir.join("Saw.toml")
     let doc = try read_manifest(manifest)
-    let named = manifest.as_string()
+    let named = manifest.shown()
     let stated = try in_manifest(named, doc.root().expect("sos", TomlKind.Table))
     if not stated {
         // The absent case is spelled through a typed local: a bare
@@ -532,7 +532,7 @@ public func load_sos_config(dir: Path, requested: String = "") -> Result<SosConf
 public func has_sos_table(dir: Path) -> Result<Bool, Box<any Error>> {
     let manifest = dir.join("Saw.toml")
     let doc = try read_manifest(manifest)
-    return try in_manifest(manifest.as_string(), doc.root().expect("sos", TomlKind.Table))
+    return try in_manifest(manifest.shown(), doc.root().expect("sos", TomlKind.Table))
 }
 
 // A package's own `[sos]` names no runtime: that key is the image file's, so a
@@ -597,7 +597,7 @@ func image_failure_text(named: String, error: String) -> String {
 /// The caller reads the file once and hands the bytes in, so what it keys the
 /// build by is what this read.
 public func load_image_config(file: Path, text: String, requested: String) -> Result<SosConfig, Box<any Error>> {
-    let named = file.as_string()
+    let named = file.shown()
     let doc = try in_manifest(named, TomlDoc.parse(text))
     let roots = try! doc.root().keys()
     for key in roots.iter() {
@@ -638,16 +638,17 @@ public func load_image_config(file: Path, text: String, requested: String) -> Re
         let dir = file.parent() ?? Path(s: "")
         // The runtime's directory is resolved once, here, so that a package it
         // and the program both need is one directory whatever links lie on the
-        // way to the file. A directory that cannot be resolved stands as written.
+        // way to the file. A directory that cannot be resolved stands as written,
+        // and so does one whose real path is not text, which no string can hold.
         let real = match (if dir.is_empty() { Path(s: ".") } else { dir.copy() }).canonical() {
-            case Ok(resolved) -> resolved,
+            case Ok(resolved) -> if resolved.to_string().is_ok() { resolved } else { dir },
             case Err(_) -> dir
         }
-        found.runtime = real.join(runtime).as_string()
-        found.linker_script = dir.join(config.linker_script).as_string()
+        found.runtime = real.join(runtime).shown()
+        found.linker_script = dir.join(config.linker_script).shown()
         var units = Vector<String>()
         for unit in config.native.iter() {
-            try! units.push(dir.join(unit).as_string())
+            try! units.push(dir.join(unit).shown())
         }
         found.native = move units
         return move found
@@ -687,7 +688,7 @@ public func sos_failure_text(manifest_path: String, error: String) -> String {
 public func sos_target_triples(dir: Path) -> Result<Vector<String>, Box<any Error>> {
     let manifest = dir.join("Saw.toml")
     let doc = try read_manifest(manifest)
-    let named = manifest.as_string()
+    let named = manifest.shown()
     var triples = Vector<String>()
     if not try in_manifest(named, doc.root().expect("sos", TomlKind.Table)) {
         return move triples
@@ -1710,24 +1711,24 @@ public func write_sosimg(elf_path: Path, img_path: Path, prio_map: UInt, rt_map:
                          device_len: UInt = 0) -> Result<Int, SosError> {
     var f = match File.open(elf_path) {
         case Ok(handle) -> move handle,
-        case Err(e) -> { return SosError(msg: "could not open {elf_path.as_string()}: {e}") }
+        case Err(e) -> { return SosError(msg: "could not open {elf_path.shown()}: {e}") }
     }
     let elf = match f.read() {
         case Ok(bytes) -> move bytes,
-        case Err(e) -> { return SosError(msg: "could not read {elf_path.as_string()}: {e}") }
+        case Err(e) -> { return SosError(msg: "could not read {elf_path.shown()}: {e}") }
     }
     let img = try elf_to_sosimg(&elf, prio_map, rt_map, arch, device_base, device_len)
     let size = img.len()
     let out = match File.create(img_path) {
         case Ok(handle) -> move handle,
-        case Err(e) -> { return SosError(msg: "could not create {img_path.as_string()}: {e}") }
+        case Err(e) -> { return SosError(msg: "could not create {img_path.shown()}: {e}") }
     }
     let written = match out.write(move img) {
         case Ok(n) -> n,
-        case Err(e) -> { return SosError(msg: "could not write {img_path.as_string()}: {e}") }
+        case Err(e) -> { return SosError(msg: "could not write {img_path.shown()}: {e}") }
     }
     if written != size {
-        return SosError(msg: "short write to {img_path.as_string()} ({written} of {size} bytes)")
+        return SosError(msg: "short write to {img_path.shown()} ({written} of {size} bytes)")
     }
     size
 }

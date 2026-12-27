@@ -1,4 +1,4 @@
-//! `Path`: a filesystem path, held as its text.
+//! `Path`: a filesystem path, held as the bytes the system knows it by.
 
 import std.data.{Data}
 import std.string.{string_from_bytes}
@@ -16,67 +16,192 @@ extern "C" {
     func __saw_rt_release_text(text: UnsafePointer<Int8>)
 }
 
-/// A filesystem path, held as the text it was built from.
+/// A filesystem path: the bytes the system names a file by, which are UTF-8
+/// nearly always and any bytes but NUL when they are not.
+///
+/// A `Path` made from a `String` or a `SystemText` holds exactly those bytes, and
+/// `join`, `parent`, `file_name` and the rest work by bytes, so a file whose name
+/// is not UTF-8 is as much a path as any other. A name's parts are `SystemText`.
+/// `to_string()` gives the text or `InvalidUtf8`, and `shown()` gives text for a
+/// message. A path compares and orders by its bytes, and has no `Printable`, so
+/// `"{path}"` does not compile.
+///
+/// ```saw
+/// import std.path.{Path}
+///
+/// func main() {
+///     let path = Path(s: "/var/log/app.log")
+///     print(path.parent()!.shown())            // prints: /var/log
+///     print(path.file_name()!.shown())         // prints: app.log
+///     print(path.join("old").shown())          // prints: /var/log/app.log/old
+///     match path.to_string() {
+///         case Ok(text) -> print(text),        // prints: /var/log/app.log
+///         case Err(e) -> print(e.kind().describe())
+///     }
+/// }
+/// ```
 public struct Path {
-    private text: String
+    // The bytes in a `String`'s storage, which a system call takes as they stand
+    // because it ends in a NUL. It is not text: it holds whatever bytes the
+    // system gave, so it never leaves this file as a `String` unchecked.
+    private raw: String
+    // Whether `raw` holds a NUL, which only a `String` made into a path can
+    // bring in. The system calls refuse such a path with `InvalidArgument`.
+    private holds_nul: Bool
+}
+
+// The `String`-shaped storage of the `count` bytes at `bytes`, copied.
+func path_storage(bytes: UnsafePointer<Int8>, count: Int) unsafe -> String {
+    string_from_bytes(bytes as UnsafeConstPointer<Int8>, count)
 }
 
 extension Path {
-    /// Creates the path whose text is `s`, unchanged.
+    /// Creates the path whose bytes are those of `s`, unchanged.
+    ///
+    /// A `String` that holds a NUL byte makes a path every system call refuses
+    /// with `InvalidArgument`.
     public init(s: String) -> Path {
-        Path(text: s)
+        Path(raw: s, holds_nul: s.index_of(0).is_some())
     }
 
-    /// Returns the path's text, exactly as it was built.
+    /// Creates the path whose bytes are those of `s`, unchanged. Panics if the
+    /// allocator refuses the bytes.
+    public init(s: SystemText) unsafe -> Path {
+        Path(raw: path_storage(s.bytes().byte_ptr(), s.len()), holds_nul: false)
+    }
+
+    /// Returns the path's text, or `Err(SystemError)` of kind `InvalidUtf8`,
+    /// naming `shown()`, when the bytes are not UTF-8.
+    ///
+    /// ```saw
+    /// import std.path.{Path}
+    ///
+    /// func main() {
+    ///     let path = Path(s: "notes/today.txt")
+    ///     print(try! path.to_string())     // prints: notes/today.txt
+    /// }
+    /// ```
+    public func to_string(&self) unsafe -> Result<String, SystemError> {
+        if utf8_error_offset(self.raw.c_bytes() as UnsafeConstPointer<Int8>, self.raw.len()).is_some() {
+            return SystemError.raised("to_string", SystemErrorKind.InvalidUtf8, self.shown())
+        }
+        self.raw
+    }
+
+    /// Returns the path's text. Panics when the bytes are not UTF-8: use
+    /// `to_string()` for the error, or `shown()` for a message.
     public func as_string(&self) -> String {
-        self.text
+        match self.to_string() {
+            case Ok(text) -> text,
+            case Err(failure) -> panic("Path.as_string: {}", failure)
+        }
+    }
+
+    /// Returns the path for a person to read, each byte that is not UTF-8 as
+    /// `\xE9`; a path that is text shows as itself, allocating nothing.
+    /// It cannot be read back into the same bytes; use `to_system_text()` for
+    /// another program.
+    public func shown(&self) unsafe -> String {
+        // Text shows as itself, with no allocation: an error that names its
+        // path must not need memory to do it.
+        if utf8_error_offset(self.raw.c_bytes() as UnsafeConstPointer<Int8>, self.raw.len()).is_none() {
+            return self.raw
+        }
+        return shown_bytes(self.raw.c_bytes() as UnsafeConstPointer<Int8>, self.raw.len())
+    }
+
+    /// Returns the path's bytes as system text, a copy.
+    ///
+    /// Returns `Err(SystemError)` of kind `InvalidArgument` for a path made of a
+    /// `String` that holds a NUL byte, which no system text may.
+    public func to_system_text(&self) -> Result<SystemText, SystemError> {
+        if self.holds_nul {
+            return SystemError.raised("to_system_text", SystemErrorKind.InvalidArgument, self.shown())
+        }
+        self.text_of(0, self.raw.len())
+    }
+
+    // The bytes `start` up to `end`, as system text. A NUL in them is the
+    // caller's to have excluded.
+    func text_of(&self, start: Int, end: Int) unsafe -> SystemText {
+        var held = Data()
+        if end > start {
+            try! held.append_bytes((&var self.raw.c_bytes()[start]) as UnsafePointer<Int8>, end - start)
+        }
+        SystemText(held: held)
+    }
+
+    // The part of a name that goes out as system text: none when it holds a NUL.
+    func part(&self, start: Int, end: Int) unsafe -> SystemText? {
+        let text = self.text_of(start, end)
+        if self.holds_nul && text.index_of(0).is_some() {
+            return None
+        }
+        text
+    }
+
+    // The bytes with the NUL after them, valid while this path is. A NUL inside
+    // them ends the C string early, so a caller checks `has_nul` first.
+    public(package) func c_bytes(&self) unsafe -> UnsafePointer<Int8> {
+        self.raw.c_bytes()
+    }
+
+    // Whether a system call must refuse this path.
+    public(package) func has_nul(&self) -> Bool {
+        self.holds_nul
+    }
+
+    // The path of the first `count` bytes of this one.
+    func prefix(&self, count: Int) unsafe -> Path {
+        let kept = path_storage(self.raw.c_bytes(), count)
+        Path(raw: kept, holds_nul: self.holds_nul && kept.index_of(0).is_some())
     }
 
     /// Returns the path without its last component, or `None` when there is
-    /// nothing to remove: an empty path, `/`, or text with no `/` in it.
+    /// nothing to remove: an empty path, `/`, or a path with no `/` in it.
     /// The parent of `/a` is `/`; a trailing `/` is a component of its own,
     /// so the parent of `a/b/` is `a/b`.
-    public func parent(&self) -> Path? {
-        let len = self.text.len()
+    public func parent(&self) unsafe -> Path? {
+        let len = self.raw.len()
         if len == 0 {
             return None
         }
-        guard let last_separator = self.text.last_index_of(47) else {  // '/'
+        guard let last_separator = self.raw.last_index_of(47) else {
             return None
         }
         if last_separator == 0 {
             if len == 1 {
                 return None
             }
-            return Path(text: "/")
+            return self.prefix(1)
         }
-        Path(text: self.text.substring(0, last_separator))
+        self.prefix(last_separator)
     }
 
-    /// Returns the text after the last `/`, or `None` for an empty path or
+    /// Returns the bytes after the last `/`, or `None` for an empty path or
     /// one that ends in `/`. A path with no `/` is its own file name.
-    public func file_name(&self) -> String? {
-        let len = self.text.len()
+    public func file_name(&self) unsafe -> SystemText? {
+        let len = self.raw.len()
         if len == 0 {
             return None
         }
-        guard let last_separator = self.text.last_index_of(47) else {  // '/'
-            return self.text
+        guard let last_separator = self.raw.last_index_of(47) else {
+            return self.part(0, len)
         }
         if last_separator == len - 1 {
             return None
         }
-        self.text.substring(last_separator + 1, len)
+        self.part(last_separator + 1, len)
     }
 
     /// Returns the file name's extension, without the dot, or `None` when the
     /// name has no dot, starts with its only dot (`.gitignore`), or ends in
     /// one.
-    public func file_extension(&self) -> String? {
+    public func file_extension(&self) unsafe -> SystemText? {
         guard let name = self.file_name() else {
             return None
         }
-        guard let last_dot = name.last_index_of(46) else {  // '.'
+        guard let last_dot = name.last_index_of(46) else {
             return None
         }
         let len = name.len()
@@ -89,11 +214,11 @@ extension Path {
     /// Returns the file name without its extension, or `None` when the path
     /// has no file name. A name that starts with its only dot is returned
     /// whole.
-    public func stem(&self) -> String? {
+    public func stem(&self) unsafe -> SystemText? {
         guard let name = self.file_name() else {
             return None
         }
-        guard let last_dot = name.last_index_of(46) else {  // '.'
+        guard let last_dot = name.last_index_of(46) else {
             return name
         }
         if last_dot == 0 {
@@ -106,36 +231,53 @@ extension Path {
     ///
     /// An absolute `other` replaces this path entirely, an empty component on
     /// either side yields the other one, and no `/` is added after a trailing
-    /// one. Panics if the allocator refuses the new text, as every `String`
+    /// one. Panics if the allocator refuses the new bytes, as every `String`
     /// producer does.
-    public func join(&self, other: String) -> Path {
-        if self.text.len() == 0 {
-            return Path(text: other)
-        }
-        if other.len() == 0 {
-            return Path(text: self.text)
-        }
-        if other.byte_at(0) == 47 {  // '/'
-            return Path(text: other)
-        }
-        var joined = StringBuilder()
-        try! joined.append(self.text)
-        let last = self.text.len() - 1
-        if self.text.byte_at(last) != 47 {
-            try! joined.append(Byte(47))
-        }
-        try! joined.append(other)
-        Path(text: joined.build())
+    public func join(&self, other: String) unsafe -> Path {
+        self.joined(other.c_bytes(), other.len(), other.index_of(0).is_some())
+    }
+
+    /// Returns this path followed by `other`, joined as `join(String)` does.
+    public func join(&self, other: SystemText) unsafe -> Path {
+        self.joined(other.bytes().byte_ptr(), other.len(), false)
     }
 
     /// Returns this path followed by `other`, joined as `join` does.
-    public func join_path(&self, other: Path) -> Path {
-        self.join(other.text)
+    public func join_path(&self, other: Path) unsafe -> Path {
+        self.joined(other.c_bytes(), other.raw.len(), other.holds_nul)
+    }
+
+    // The path of the `count` bytes at `bytes`, which a system supplied as a C
+    // string's, so none is NUL. The caller still owns them.
+    public(package) static func from_system(bytes: UnsafePointer<Int8>, count: Int) unsafe -> Path {
+        Path(raw: path_storage(bytes, count), holds_nul: false)
+    }
+
+    // The one join: this path, then the `count` bytes at `bytes`.
+    public(package) func joined(&self, bytes: UnsafePointer<Int8>, count: Int, other_holds_nul: Bool) unsafe -> Path {
+        let mine = self.raw.len()
+        if mine == 0 {
+            return Path(raw: path_storage(bytes, count), holds_nul: other_holds_nul)
+        }
+        if count == 0 {
+            return Path(raw: self.raw, holds_nul: self.holds_nul)
+        }
+        if bytes[0] == 47 {
+            return Path(raw: path_storage(bytes, count), holds_nul: other_holds_nul)
+        }
+        let needs_separator = self.raw.byte_at(mine - 1) != 47
+        var data = try! Data(capacity: mine + (if needs_separator { 1 } else { 0 }) + count)
+        try! data.append_bytes(self.raw.c_bytes(), mine)
+        if needs_separator {
+            try! data.push(47)
+        }
+        try! data.append_bytes(bytes, count)
+        Path(raw: path_storage(data.byte_ptr(), data.len()), holds_nul: self.holds_nul || other_holds_nul)
     }
 
     /// Returns whether the path starts with `/`.
     public func is_absolute(&self) -> Bool {
-        self.text.len() > 0 && self.text.byte_at(0) == 47  // '/'
+        self.raw.len() > 0 && self.raw.byte_at(0) == 47
     }
 
     /// Returns whether the path is not absolute; the empty path is relative.
@@ -143,16 +285,16 @@ extension Path {
         not self.is_absolute()
     }
 
-    /// Returns whether the path's text is empty.
+    /// Returns whether the path holds no bytes.
     public func is_empty(&self) -> Bool {
-        self.text.len() == 0
+        self.raw.len() == 0
     }
 
     /// Returns the absolute path of the file this path names, with every
     /// symbolic link, `.` and `..` resolved, as realpath(3) does.
     ///
     /// Two paths that reach one file through links or relative spellings
-    /// return the same text. A hard link is a name of its own, so two hard
+    /// return the same bytes. A hard link is a name of its own, so two hard
     /// links to one file still return two paths. On macOS each component is
     /// spelled as the directory stores it, so on a case-insensitive volume
     /// the result's case may differ from this path's.
@@ -160,51 +302,71 @@ extension Path {
     /// Returns `Err(SystemError)` naming this path, with the reason
     /// realpath(3) failed, such as `NotFound` when a component does not
     /// exist or `PermissionDenied` when
-    /// a directory on the way cannot be searched; text holding a NUL byte is
-    /// `InvalidArgument`, and a resolved path that is not valid UTF-8, which
-    /// no `Path` can hold yet, is `InvalidUtf8` (SL-902).
+    /// a directory on the way cannot be searched; a path made of a `String`
+    /// that holds a NUL byte is `InvalidArgument`.
     public func canonical(&self) unsafe -> Result<Path, SystemError> {
-        if self.text.index_of(0).is_some() {
-            return SystemError.raised("realpath", SystemErrorKind.InvalidArgument, self.text)
+        if self.holds_nul {
+            return SystemError.raised("realpath", SystemErrorKind.InvalidArgument, self.shown())
         }
-        let spelled = self.realpath_text()
+        let spelled = self.realpath_path()
         var status = 0
         guard let resolved = __saw_rt_fs_realpath(spelled.c_bytes(), (&var status) as UnsafePointer<Int>) else {
-            return SystemError.of("realpath", status, self.text)
+            return SystemError.of("realpath", status, self.shown())
         }
         var length = 0
         while resolved[length] != 0 {
             length = length + 1
         }
-        let decoded = system_text("realpath", self.text, resolved, length)
+        let made = Path.from_system(resolved, length)
         __saw_rt_release_text(resolved)
-        return Path(text: try decoded)
+        return made
     }
 
-    // The text `canonical` hands realpath(3): a relative path joined onto the
+    // The path `canonical` hands realpath(3): a relative path joined onto the
     // working directory, read on every call because a `chdir` anywhere in the
     // process would make a kept copy wrong. When the working directory cannot
-    // be read, or is not UTF-8, it is this path's own text, so the result and
-    // the error stay realpath's for the relative spelling.
-    func realpath_text(&self) unsafe -> String {
-        if self.text.len() == 0 || self.is_absolute() {
-            return self.text
+    // be read, it is this path itself, so the result and the error stay
+    // realpath's for the relative spelling.
+    func realpath_path(&self) unsafe -> Path {
+        if self.raw.len() == 0 || self.is_absolute() {
+            return Path(raw: self.raw, holds_nul: self.holds_nul)
         }
         var status = 0
         guard let cwd = __saw_rt_fs_getcwd((&var status) as UnsafePointer<Int>) else {
-            return self.text
+            return Path(raw: self.raw, holds_nul: self.holds_nul)
         }
         var length = 0
         while cwd[length] != 0 {
             length = length + 1
         }
-        let decoded = system_text("getcwd", cwd, length)
+        let directory = Path.from_system(cwd, length)
         __saw_rt_release_text(cwd)
         // Joined because macOS's realpath(3) resolves a relative path by walking up from `.`.
-        match decoded {
-            case Ok(directory) -> Path(text: directory).join(self.text).text,
-            case Err(_) -> self.text
-        }
+        directory.join_path(self)
+    }
+}
+
+/// A path equals another when its bytes do.
+extension Path: Equatable {
+    /// Returns whether the two hold the same bytes.
+    public func equals(&self, other: &Path) -> Bool {
+        self.raw.equals(&other.raw)
+    }
+}
+
+/// A path orders by its bytes, as `SystemText` does.
+extension Path: Comparable {
+    /// Compares the bytes; a proper prefix is `Less`.
+    public func compare(&self, other: &Path) -> Ordering {
+        self.raw.compare(&other.raw)
+    }
+}
+
+/// A path hashes its bytes, as the `SystemText` of the same bytes does.
+extension Path: Hashable {
+    /// Feeds each byte into `h`, in order.
+    public func hash(&self, h: &var Hasher) {
+        self.raw.hash(&var h)
     }
 }
 
@@ -215,13 +377,9 @@ extension Path {
 // capture with `Data.to_string` and raises the same kind. The caller still
 // owns `bytes`.
 // ENTRY POINTS:
-//     Path.canonical
-//     Path.realpath_text
 //     Env.executable_path
 //     Env.argument
 //     Env.get
-//     Directory.current
-//     Directory.list
 public(package) func system_text(operation: String, bytes: UnsafePointer<Int8>, count: Int) unsafe -> Result<String, SystemError> {
     let source = bytes as UnsafeConstPointer<Int8>
     if utf8_error_offset(source, count).is_some() {
@@ -338,29 +496,10 @@ extension SystemText {
     /// read back into the same bytes. Use `bytes()` for another program. Panics
     /// if the allocator refuses the result.
     public func shown(&self) unsafe -> String {
-        let total = self.held.len()
-        if total == 0 {
+        if self.held.len() == 0 {
             return ""
         }
-        var out = StringBuilder()
-        let base = self.held.byte_ptr() as UnsafeConstPointer<Int8>
-        var at = 0
-        while at < total {
-            let bad = utf8_error_offset((&base[at]) as UnsafeConstPointer<Int8>, total - at)
-            let run = if let offset = bad { offset } else { total - at }
-            if run > 0 {
-                try! out.append(string_from_bytes((&base[at]) as UnsafeConstPointer<Int8>, run))
-            }
-            at = at + run
-            if bad.is_some() {
-                let value = self.held[at]
-                try! out.append("\\x")
-                try! out.append(hex_digit(value >> 4))
-                try! out.append(hex_digit(value & 15))
-                at = at + 1
-            }
-        }
-        out.build()
+        shown_bytes(self.held.byte_ptr() as UnsafeConstPointer<Int8>, self.held.len())
     }
 
     /// Returns how many bytes it holds.
@@ -481,6 +620,29 @@ extension SystemText {
         }
         true
     }
+}
+
+// The `total` bytes at `base` for a person to read: each byte that is not UTF-8
+// as `\xE9`, the rest as it stands. `SystemText` and `Path` show through it.
+func shown_bytes(base: UnsafeConstPointer<Int8>, total: Int) unsafe -> String {
+    var out = StringBuilder()
+    var at = 0
+    while at < total {
+        let bad = utf8_error_offset((&base[at]) as UnsafeConstPointer<Int8>, total - at)
+        let run = if let offset = bad { offset } else { total - at }
+        if run > 0 {
+            try! out.append(string_from_bytes((&base[at]) as UnsafeConstPointer<Int8>, run))
+        }
+        at = at + run
+        if bad.is_some() {
+            let value = UInt8.from(truncating: base[at])
+            try! out.append("\\x")
+            try! out.append(hex_digit(value >> 4))
+            try! out.append(hex_digit(value & 15))
+            at = at + 1
+        }
+    }
+    out.build()
 }
 
 // An uppercase hexadecimal digit of `nibble`, in `0...15`.

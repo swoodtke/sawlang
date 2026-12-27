@@ -112,5 +112,5 @@ func main() {
     }
 
     try! Directory.set_current(Path(s: "/"))
-    shell("rm -rf '{root.as_string()}'")
+    shell("rm -rf '{root.shown()}'")
 }

@@ -57,7 +57,7 @@ extension Path {
                 if Directory.exists(self) {
                     return true
                 }
-                print("error: could not create {self.as_string()}: {e}")
+                print("error: could not create {self.shown()}: {e}")
                 false
             }
         }
@@ -74,7 +74,8 @@ extension Path {
         guard let real = try? self.canonical() else {
             return true
         }
-        not real.as_string().equals(above.join(self.file_name() ?? "").as_string())
+        let expected = if let name = self.file_name() { above.join(name) } else { above }
+        return real != expected
     }
 
     // Remove this path and everything under it. A directory is emptied first

@@ -24,7 +24,7 @@ public func sorted_entries(dir: String) -> Vector<String> {
             var i = 0
             while i < entries.len() {
                 if let e = entries.get(i) {
-                    try! paths.push(e.as_string())
+                    try! paths.push(e.shown())
                 }
                 i = i + 1
             }
@@ -45,7 +45,7 @@ public func append_field(b: &var StringBuilder, what: String, text: String) {
 // The real path of `path`, "" when it has none: a dangling link, or nothing.
 func real_path(path: String) -> String {
     match Path(s: path).canonical() {
-        case Ok(found) -> found.as_string(),
+        case Ok(found) -> (try? found.to_string()) ?? "",
         case Err(_) -> ""
     }
 }
@@ -93,7 +93,7 @@ extension SourceWalk {
         var above = Path(s: real).parent()
         while let dir = above {
             if File.exists(dir.join("Saw.toml")) {
-                package = dir.as_string()
+                package = dir.shown()
                 break
             }
             above = dir.parent()
@@ -150,7 +150,7 @@ extension SourceWalk {
         let entries = sorted_entries(dir)
         for entry in entries.iter() {
             let e = Path(s: entry)
-            let name = e.file_name() ?? ""
+            let name = e.file_name()?.shown() ?? ""
             if name.starts_with(".") {
                 continue
             }

@@ -1,6 +1,7 @@
 &(): size 4 align 4 pointer
 &Atomic<Int>: size 4 align 4 pointer
 &Int: size 4 align 4 pointer
+&Int?: size 4 align 4 pointer
 &Result<Int, Int>: size 4 align 4 pointer
 &String: size 4 align 4 pointer
 &UnsafeMutableInterior<Int>: size 4 align 4 pointer
@@ -23,6 +24,7 @@ FuncPointer<(UnsafePointer<Int8>, Int) unsafe sync -> Void>: size 4 align 4 poin
 Int: size 4 align 4 int
 Int32: size 4 align 4 int
 Int64: size 8 align 8 int
+Int?: size 8 align 4 optional tag 1, Some=1 @4, None=0
 Never: size 0 align 1 zero
 Result<Int, Int>: size 8 align 4 enum tag 4, Ok=0 @4, Err=1 @4
 String: size 4 align 4 record offsets 0
@@ -38,4 +40,4 @@ names.Grid: size 8 align 4 record offsets 0 4
 names.Path: size 4 align 4 record offsets 0
 std.atomic.LoadOrder: size 1 align 1 int tag 1, Relaxed=0, Acquire=1, SequentiallyConsistent=4
 std.atomic.MemoryOrder: size 1 align 1 int tag 1, Relaxed=0, Acquire=1, Release=2, AcquireRelease=3, SequentiallyConsistent=4
-std.path.Path: size 4 align 4 record offsets 0
+std.path.Path: size 8 align 4 record offsets 0 4

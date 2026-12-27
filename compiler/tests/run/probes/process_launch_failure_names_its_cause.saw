@@ -114,5 +114,5 @@ func main() {
     print("an empty PATH entry is the working directory: {}", waited(move here))
 
     try! Directory.set_current(root)
-    run_shell("rm -rf '{dir.as_string()}'")
+    run_shell("rm -rf '{dir.shown()}'")
 }

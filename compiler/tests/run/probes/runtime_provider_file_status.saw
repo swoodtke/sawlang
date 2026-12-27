@@ -43,7 +43,7 @@ func asks() -> String {
         case Err(e) -> "{e.kind()}"
     }
     let link = match File.read_symbolic_link(Path(s: "anything")) {
-        case Ok(target) -> target.as_string(),
+        case Ok(target) -> target.shown(),
         case Err(e) -> "{e.kind()}"
     }
     "permits {permits}, link {link}, exists {File.exists(Path(s: "anything"))}, directory {Directory.exists(Path(s: "anything"))}"

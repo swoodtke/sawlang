@@ -1,0 +1,730 @@
+// probe: stated
+// about: a file or directory made by `File.create`, `create_new`, `open_update`, `open_append`, `Directory.create` and `create_all` has the permissions asked for less the umask, as the system makes it, and one asked above 0777 is refused; `create_new` is one step of the system's; `set_mode`, `set_times`, `set_owner`, `create_hard_link`, `create_symbolic_link` and the creation mask act as the system's own calls do and name what they refuse (SL-1430)
+// speeds: -O0 -O2
+// c helper: file_making_and_setting.c
+// leaks: none
+// prints: -- a mode, under each umask
+// prints: umask 18: create 420/420, create_new 420/420, open_update 420/420, open_append 420/420, directory 493/493
+// prints: umask 18, asked for less: 0600 384/384, 0664 420/420, directory 0750 488/488
+// prints: umask 18, create_all makes four levels: 493/493 493/493 493/493 493/493
+// prints: umask 18, create_all with 0750: 488/488 488/488 488/488
+// prints: umask 2: create 436/436, create_new 436/436, open_update 436/436, open_append 436/436, directory 509/509
+// prints: umask 2, asked for less: 0600 384/384, 0664 436/436, directory 0750 488/488
+// prints: umask 2, create_all makes four levels: 509/509 509/509 509/509 509/509
+// prints: umask 2, create_all with 0750: 488/488 488/488 488/488
+// prints: umask 63: create 384/384, create_new 384/384, open_update 384/384, open_append 384/384, directory 448/448
+// prints: umask 63, asked for less: 0600 384/384, 0664 384/384, directory 0750 448/448
+// prints: umask 63, create_all makes four levels: 448/448 448/448 448/448 448/448
+// prints: umask 63, create_all with 0750: 448/448 448/448 448/448
+// prints: -- a file that is there keeps its permissions
+// prints: after create, open_update and open_append: 384
+// prints: -- a mode above 0777, and one below 0
+// prints: 1777: invalid argument invalid argument invalid argument invalid argument invalid argument invalid argument, made nothing: true
+// prints: 4000: invalid argument invalid argument invalid argument invalid argument invalid argument invalid argument, made nothing: true
+// prints: 10000: invalid argument invalid argument invalid argument invalid argument invalid argument invalid argument, made nothing: true
+// prints: 1000: invalid argument invalid argument invalid argument invalid argument invalid argument invalid argument, made nothing: true
+// prints: -1: invalid argument invalid argument invalid argument invalid argument invalid argument invalid argument, made nothing: true
+// prints: create_all of a directory that is there, with 0o1777: invalid argument
+// prints: the top bits need set_mode: ok, now 1023, twin 1023
+// prints: not even set_mode takes more: invalid argument invalid argument
+// prints: -- create_new
+// prints: a free name: ok, mode 420
+// prints: the name taken by a file: already exists
+// prints: and the file untouched: kept
+// prints: over a link: already exists, over a link to nothing: already exists
+// prints: nothing was made at what the dangling link names: true
+// prints: over a directory: already exists
+// prints: in a directory that is not there: not found
+// prints: a NUL in the name: invalid argument
+// prints: the error names the path: true
+// prints: two threads, one name, 200 rounds, rounds without exactly one winner: std 0, twin 0
+// prints: -- open_update
+// prints: empties nothing: 5 bytes, reads 5 bytes
+// prints: writes over the start and reads it back after a seek: 5 bytes, the file says Jello
+// prints: past the end: Jello!
+// prints: creates a file that is not there: 0 bytes, mode 420
+// prints: and reads back what it wrote: 3
+// prints: a directory: is a directory, a NUL: invalid argument
+// prints: open_append still appends: Jello!?
+// prints: -- set_times
+// prints: start: 1000.111 2000.222
+// prints: both kept: 1000.111 2000.222
+// prints: only the modification time: 1000.111 3000.333
+// prints: only the access time: 4000.444 3000.333
+// prints: both: 5000.555 6000.666
+// prints: the access time to now, the other kept: true true, 2000.222
+// prints: the modification time to now, the other kept: true, 1000.111
+// prints: both to now: true true
+// prints: Keep spelled out: 1000.111 2000.222
+// prints: -- set_times, following a link and not
+// prints: by default the link is followed: the file 1000.111 9000.999, the link 8000.2
+// prints: not followed: the file 1000.111 9000.999, the link 9500.5
+// prints: followed by name, a link to nothing: not found
+// prints: -- set_times, before 1970 and with nanoseconds
+// prints: set: modified -5 123456789, accessed -1 999999999
+// prints: the system says: -1.999999999 -5.123456789
+// prints: one nanosecond after the epoch: 1, the system 1
+// prints: one second before it: -1
+// prints: copied from another file's metadata: true
+// prints: -- set_times, what is refused
+// prints: nanoseconds of 10^9: invalid argument, below 0: invalid argument, the largest of Int32: invalid argument
+// prints: and nothing changed: true
+// prints: a file that is not there: not found, through a file: not a directory
+// prints: a NUL: invalid argument
+// prints: the error names the path: true
+// prints: -- create_hard_link
+// prints: a second name: true, links 2, reads body
+// prints: to a link, not followed: the new name is a link 1, the link's own file true, not the target's true
+// prints: to a link, followed: the new name is a file 0, the target's true, links 3
+// prints: the name taken: already exists
+// prints: a target that is not there: not found
+// prints: to a link to nothing, not followed: ok, followed: not found
+// prints: a directory: permission denied
+// prints: in a directory that is not there: not found
+// prints: a NUL in either: invalid argument invalid argument
+// prints: the error names the new name: true
+// prints: -- create_symbolic_link
+// prints: to a relative name: 1, holds hard_file, leads to the file body
+// prints: to nothing: 1, holds nothing_here, followed: not found
+// prints: to an absolute path: true
+// prints: to another link: body
+// prints: to an empty text, as the system does: true, and a link was made only when it did: true
+// prints: the name taken: already exists, over a link to nothing: already exists
+// prints: in a directory that is not there: not found
+// prints: a NUL in either: invalid argument invalid argument
+// prints: the error names the link: true
+// prints: -- set_mode
+// prints: 0600: 384/384
+// prints: the set-user-id bit, as the system keeps it: true
+// prints: no permissions: 0/0
+// prints: the creation mask does not apply: 420/420
+// prints: a directory with the sticky bit: 1023/1023
+// prints: through a link, followed: the file 416, the link true
+// prints: the link's own mode, as the host does it: true
+// prints: missing: not found, through a file: not a directory
+// prints: above 0o7777 or below 0: invalid argument invalid argument, and the mode stayed 416
+// prints: a NUL: invalid argument
+// prints: the error names the path: true
+// prints: -- set_owner
+// prints: nothing asked, nothing changed: true
+// prints: this user's own: true, the group kept true
+// prints: its own group: true
+// prints: both, not followed: true
+// prints: a group this user is in: true
+// prints: through a link: true
+// prints: another user's: permission denied, still true
+// prints: below 0: invalid argument invalid argument invalid argument, nothing changed: true
+// prints: missing: not found, a NUL: invalid argument
+// prints: the error names the path: true
+// prints: -- the creation mask
+// prints: asked: 18
+// prints: asking changes nothing: 18 18
+// prints: set 027 answers the one before: 18, asking says 23, the system 23
+// prints: a child inherits it: 0027
+// prints: a file made under it: 416/416
+// prints: 0 is a mask: 23, then 0
+// prints: not a mask: invalid argument invalid argument invalid argument, still 0
+import std.data.{Data}
+import std.directory.{Directory}
+import std.file.{File, FileKind, TimeChange}
+import std.path.{Path}
+import std.process.{Command, Process}
+import std.systemerror.{SystemError, SystemErrorKind}
+import std.thread.{Thread}
+import std.time.{Timestamp}
+
+extern "C" {
+    func strdup(text: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    func free(block: UnsafePointer<Int8>)
+    func getpid() safe -> Int32
+    func probe_make_directory(dir: UnsafePointer<Int8>) -> Int
+    func probe_remove_tree(dir: UnsafePointer<Int8>) -> Int
+    func probe_umask(mask: Int) -> Int
+    func probe_mode_of(path: UnsafePointer<Int8>, follow: Int) -> Int
+    func probe_create(path: UnsafePointer<Int8>, mode: Int) -> Int
+    func probe_create_new(path: UnsafePointer<Int8>, mode: Int) -> Int
+    func probe_mkdir(path: UnsafePointer<Int8>, mode: Int) -> Int
+    func probe_write_text(path: UnsafePointer<Int8>, text: UnsafePointer<Int8>) -> Int
+    func probe_text_byte(path: UnsafePointer<Int8>, index: Int) -> Int
+    func probe_size_of(path: UnsafePointer<Int8>) -> Int
+    func probe_time(path: UnsafePointer<Int8>, follow: Int, which: Int) -> Int
+    func probe_set_times(path: UnsafePointer<Int8>, follow: Int, access_seconds: Int, access_nanoseconds: Int, modify_seconds: Int, modify_nanoseconds: Int) -> Int
+    func probe_inode(path: UnsafePointer<Int8>, follow: Int) -> Int
+    func probe_links(path: UnsafePointer<Int8>) -> Int
+    func probe_owner(path: UnsafePointer<Int8>, follow: Int) -> Int
+    func probe_group(path: UnsafePointer<Int8>, follow: Int) -> Int
+    func probe_euid() -> Int
+    func probe_egid() -> Int
+    func probe_other_group() -> Int
+    func probe_symlink(target: UnsafePointer<Int8>, path: UnsafePointer<Int8>) -> Int
+    func probe_link_kind(path: UnsafePointer<Int8>) -> Int
+    func probe_is_linux() -> Int
+    func probe_is_superuser() -> Int
+    func probe_remove(path: UnsafePointer<Int8>) -> Int
+    func probe_race_for_a_name(path: UnsafePointer<Int8>, rounds: Int) -> Int
+}
+
+static FILE_REQUEST: Int = 0o666
+static DIRECTORY_REQUEST: Int = 0o777
+static ROUNDS: Int = 200
+static NO_ANSWER: Int = 0 - 999_999
+static NANOS_PER_SECOND: Int64 = 1_000_000_000
+
+// What the contenders of a race share: the starting gun and a flag that says
+// both are at the line.
+static AT_THE_LINE: Atomic<Int>
+static FIRE: Atomic<Int>
+
+func c_text(text: String) unsafe -> UnsafePointer<Int8> {
+    strdup(text.c_string()!)
+}
+
+// Each of these asks the system itself, as the twin.
+func twin_mode(path: String, follow: Bool) unsafe -> Int {
+    let text = c_text(path)
+    let mode = probe_mode_of(text, if follow { 1 } else { 0 })
+    free(text)
+    mode
+}
+
+func twin_create(path: String, mode: Int) unsafe -> Int {
+    let text = c_text(path)
+    let status = probe_create(text, mode)
+    free(text)
+    status
+}
+
+func twin_mkdir(path: String, mode: Int) unsafe -> Int {
+    let text = c_text(path)
+    let status = probe_mkdir(text, mode)
+    free(text)
+    status
+}
+
+func twin_time(path: String, follow: Bool, which: Int) unsafe -> Int {
+    let text = c_text(path)
+    let value = probe_time(text, if follow { 1 } else { 0 }, which)
+    free(text)
+    value
+}
+
+func twin_set_times(path: String, follow: Bool, access_seconds: Int, access_nanoseconds: Int, modify_seconds: Int, modify_nanoseconds: Int) unsafe -> Int {
+    let text = c_text(path)
+    let status = probe_set_times(text, if follow { 1 } else { 0 }, access_seconds, access_nanoseconds, modify_seconds, modify_nanoseconds)
+    free(text)
+    status
+}
+
+func twin_inode(path: String, follow: Bool) unsafe -> Int {
+    let text = c_text(path)
+    let number = probe_inode(text, if follow { 1 } else { 0 })
+    free(text)
+    number
+}
+
+func twin_write(path: String, content: String) unsafe -> Int {
+    let text = c_text(path)
+    let body = c_text(content)
+    let written = probe_write_text(text, body)
+    free(body)
+    free(text)
+    written
+}
+
+// The file's bytes, which the probe keeps to ASCII, as the system reads them.
+func twin_read(path: String) unsafe -> String {
+    let text = c_text(path)
+    var found = StringBuilder()
+    var k = 0
+    while {
+        let byte = probe_text_byte(text, k)
+        if byte < 0 { break }
+        try! found.append(Byte(byte as UInt8))
+        k += 1
+    }
+    free(text)
+    found.build()
+}
+
+func twin_size(path: String) unsafe -> Int {
+    let text = c_text(path)
+    let size = probe_size_of(text)
+    free(text)
+    size
+}
+
+func twin_ids(path: String, follow: Bool) unsafe -> String {
+    let text = c_text(path)
+    let both = "{probe_owner(text, if follow { 1 } else { 0 })} {probe_group(text, if follow { 1 } else { 0 })}"
+    free(text)
+    both
+}
+
+func probe_owner_is(path: String, owner: Int) unsafe -> Bool {
+    let text = c_text(path)
+    let same = probe_owner(text, 1) == owner
+    free(text)
+    same
+}
+
+func twin_symlink(target: String, path: String) unsafe -> Int {
+    let from = c_text(target)
+    let at = c_text(path)
+    let status = probe_symlink(from, at)
+    free(at)
+    free(from)
+    status
+}
+
+func twin_kind(path: String) unsafe -> Int {
+    let text = c_text(path)
+    let kind = probe_link_kind(text)
+    free(text)
+    kind
+}
+
+func twin_links(path: String) unsafe -> Int {
+    let text = c_text(path)
+    let count = probe_links(text)
+    free(text)
+    count
+}
+
+func twin_remove(path: String) unsafe {
+    let text = c_text(path)
+    let _ = probe_remove(text)
+    free(text)
+}
+
+// What std says the file's low twelve bits are.
+func mode_of(path: String) -> Int {
+    match File.metadata(Path(s: path)) {
+        case Ok(found) -> found.mode,
+        case Err(_) -> 0 - 1
+    }
+}
+
+func failed<T>(result: Result<T, SystemError>) -> String {
+    match result {
+        case Ok(_) -> "ok",
+        case Err(e) -> "{e.kind()}"
+    }
+}
+
+func pair(std: Int, twin: Int) -> String {
+    "{std}/{twin}"
+}
+
+func exists(path: String) -> Bool {
+    (try? File.metadata(Path(s: path))) != None
+}
+
+// A file or a directory made as the system would make it under the same mask:
+// each pair is std's permissions and the twin's.
+func under_mask(dir: String, mask: Int) unsafe {
+    let _ = probe_umask(mask)
+    let at = "{dir}/mask{mask}"
+    let _ = try! File.create(Path(s: "{at}_create"))
+    let _ = twin_create("{at}_create_twin", FILE_REQUEST)
+    let _ = try! File.create_new(Path(s: "{at}_new"))
+    let _ = twin_create("{at}_new_twin", FILE_REQUEST)
+    let _ = try! File.open_update(Path(s: "{at}_update"))
+    let _ = try! File.open_append(Path(s: "{at}_append"))
+    let _ = try! Directory.create(Path(s: "{at}_directory"))
+    let _ = twin_mkdir("{at}_directory_twin", DIRECTORY_REQUEST)
+    print("umask {mask}: create {pair(mode_of("{at}_create"), twin_mode("{at}_create_twin", false))}, create_new {pair(mode_of("{at}_new"), twin_mode("{at}_new_twin", false))}, open_update {pair(mode_of("{at}_update"), twin_mode("{at}_create_twin", false))}, open_append {pair(mode_of("{at}_append"), twin_mode("{at}_create_twin", false))}, directory {pair(mode_of("{at}_directory"), twin_mode("{at}_directory_twin", false))}")
+
+    let _ = try! File.create(Path(s: "{at}_private"), mode: 0o600)
+    let _ = twin_create("{at}_private_twin", 0o600)
+    let _ = try! File.create_new(Path(s: "{at}_wide"), mode: 0o664)
+    let _ = twin_create("{at}_wide_twin", 0o664)
+    let _ = try! Directory.create(Path(s: "{at}_closed"), mode: 0o750)
+    let _ = twin_mkdir("{at}_closed_twin", 0o750)
+    print("umask {mask}, asked for less: 0600 {pair(mode_of("{at}_private"), twin_mode("{at}_private_twin", false))}, 0664 {pair(mode_of("{at}_wide"), twin_mode("{at}_wide_twin", false))}, directory 0750 {pair(mode_of("{at}_closed"), twin_mode("{at}_closed_twin", false))}")
+
+    // every level `create_all` makes
+    try! Directory.create_all(Path(s: "{at}_levels/a/b/c"))
+    let _ = twin_mkdir("{at}_levels_twin", DIRECTORY_REQUEST)
+    let _ = twin_mkdir("{at}_levels_twin/a", DIRECTORY_REQUEST)
+    let _ = twin_mkdir("{at}_levels_twin/a/b", DIRECTORY_REQUEST)
+    let _ = twin_mkdir("{at}_levels_twin/a/b/c", DIRECTORY_REQUEST)
+    let levels = ["", "/a", "/a/b", "/a/b/c"]
+    var seen = StringBuilder()
+    for k in 0..levels.len() {
+        try! seen.append(" ")
+        try! seen.append(pair(mode_of("{at}_levels{levels[k]}"), twin_mode("{at}_levels_twin{levels[k]}", false)))
+    }
+    print("umask {mask}, create_all makes four levels:{seen.build()}")
+    try! Directory.create_all(Path(s: "{at}_levels2/a/b"), mode: 0o750)
+    let _ = twin_mkdir("{at}_levels2_twin", 0o750)
+    let _ = twin_mkdir("{at}_levels2_twin/a", 0o750)
+    let _ = twin_mkdir("{at}_levels2_twin/a/b", 0o750)
+    let more = ["", "/a", "/a/b"]
+    var more_seen = StringBuilder()
+    for k in 0..more.len() {
+        try! more_seen.append(" ")
+        try! more_seen.append(pair(mode_of("{at}_levels2{more[k]}"), twin_mode("{at}_levels2_twin{more[k]}", false)))
+    }
+    print("umask {mask}, create_all with 0750:{more_seen.build()}")
+}
+
+func masks(dir: String) unsafe {
+    print("-- a mode, under each umask")
+    under_mask(dir, 0o022)
+    under_mask(dir, 0o002)
+    under_mask(dir, 0o077)
+    let _ = probe_umask(0o022)
+
+    print("-- a file that is there keeps its permissions")
+    let kept = "{dir}/kept"
+    let _ = twin_create(kept, 0o600)
+    let _ = try! File.create(Path(s: kept))
+    let _ = try! File.open_update(Path(s: kept))
+    let _ = try! File.open_append(Path(s: kept))
+    try! Directory.create_all(Path(s: dir))
+    print("after create, open_update and open_append: {mode_of(kept)}")
+
+    print("-- a mode above 0777, and one below 0")
+    let above = [0o1777, 0o4000, 0o10000, 0o1000, 0 - 1]
+    var refused = StringBuilder()
+    for k in 0..above.len() {
+        let name = "{dir}/above{k}"
+        let results = [failed(File.create(Path(s: name), mode: above[k])), failed(File.create_new(Path(s: name), mode: above[k])),
+                       failed(File.open_update(Path(s: name), mode: above[k])), failed(File.open_append(Path(s: name), mode: above[k])),
+                       failed(Directory.create(Path(s: name), mode: above[k])), failed(Directory.create_all(Path(s: "{name}/x/y"), mode: above[k]))]
+        var line = "{above[k].to_string(radix: 8)}:"
+        for j in 0..results.len() {
+            line = "{line} {results[j]}"
+        }
+        print("{line}, made nothing: {not exists(name)}")
+    }
+    try! Directory.create_all(Path(s: "{dir}/there"))
+    print("create_all of a directory that is there, with 0o1777: {failed(Directory.create_all(Path(s: "{dir}/there"), mode: 0o1777))}")
+    print("the top bits need set_mode: {failed(File.set_mode(Path(s: "{dir}/there"), mode: 0o1777))}, now {mode_of("{dir}/there")}, twin {twin_mode("{dir}/there", true)}")
+    print("not even set_mode takes more: {failed(File.set_mode(Path(s: "{dir}/there"), mode: 0o10000))} {failed(File.set_mode(Path(s: "{dir}/there"), mode: 0 - 1))}")
+}
+
+func contend(name: String) sync -> Int {
+    let _ = AT_THE_LINE.fetch_add(1)
+    while FIRE.load() == 0 { }
+    match File.create_new(Path(s: name)) {
+        case Ok(_) -> 1,
+        case Err(e) -> if e.kind() == SystemErrorKind.AlreadyExists { 0 } else { 100 }
+    }
+}
+
+// Rounds in which two threads asking for one name did not split one win and one
+// `AlreadyExists`.
+func race(name: String, rounds: Int) unsafe -> Int {
+    var bad = 0
+    for _ in 0..rounds {
+        let _ = File.remove(Path(s: name))
+        AT_THE_LINE.store(0)
+        FIRE.store(0)
+        var other = try! Thread.spawn { [name] in contend(name) }
+        while AT_THE_LINE.load() == 0 { }
+        FIRE.store(1)
+        let mine = contend(name)
+        let theirs = other.join()
+        if mine + theirs != 1 { bad += 1 }
+    }
+    let _ = File.remove(Path(s: name))
+    bad
+}
+
+func creating_new(dir: String) unsafe {
+    print("-- create_new")
+    let free_name = "{dir}/new_free"
+    let first = File.create_new(Path(s: free_name))
+    print("a free name: {failed(move first)}, mode {mode_of(free_name)}")
+    print("the name taken by a file: {failed(File.create_new(Path(s: free_name)))}")
+    let _ = twin_write(free_name, "kept")
+    let _ = File.create_new(Path(s: free_name))
+    print("and the file untouched: {twin_read(free_name)}")
+    let _ = twin_symlink("{dir}/new_nowhere", "{dir}/new_dangling")
+    let _ = twin_symlink(free_name, "{dir}/new_link")
+    print("over a link: {failed(File.create_new(Path(s: "{dir}/new_link")))}, over a link to nothing: {failed(File.create_new(Path(s: "{dir}/new_dangling")))}")
+    print("nothing was made at what the dangling link names: {not exists("{dir}/new_nowhere")}")
+    print("over a directory: {failed(File.create_new(Path(s: dir)))}")
+    print("in a directory that is not there: {failed(File.create_new(Path(s: "{dir}/absent/x")))}")
+    print("a NUL in the name: {failed(File.create_new(Path(s: "{dir}/ne\u{0}w")))}")
+    print("the error names the path: {match File.create_new(Path(s: free_name)) { case Err(e) -> e.subject() == free_name, case Ok(_) -> false }}")
+    let text = c_text("{dir}/race_twin")
+    print("two threads, one name, {ROUNDS} rounds, rounds without exactly one winner: std {race("{dir}/race", ROUNDS)}, twin {probe_race_for_a_name(text, ROUNDS)}")
+    free(text)
+}
+
+func updating(dir: String) unsafe {
+    print("-- open_update")
+    let name = "{dir}/update"
+    let _ = twin_write(name, "hello")
+    var file = try! File.open_update(Path(s: name))
+    print("empties nothing: {twin_size(name)} bytes, reads {(try! file.read()).len()} bytes")
+    let _ = try! file.seek_start(0)
+    let _ = try! file.write(try! "J".to_data())
+    let _ = try! file.seek_start(0)
+    let back = try! file.read()
+    print("writes over the start and reads it back after a seek: {back.len()} bytes, the file says {twin_read(name)}")
+    let _ = try! file.seek_end(0)
+    let _ = try! file.write(try! "!".to_data())
+    try! file.close()
+    print("past the end: {twin_read(name)}")
+    let fresh = "{dir}/update_fresh"
+    var made = try! File.open_update(Path(s: fresh))
+    print("creates a file that is not there: {twin_size(fresh)} bytes, mode {mode_of(fresh)}")
+    let _ = try! made.write(try! "abc".to_data())
+    let _ = try! made.seek_start(0)
+    print("and reads back what it wrote: {(try! made.read()).len()}")
+    print("a directory: {failed(File.open_update(Path(s: dir)))}, a NUL: {failed(File.open_update(Path(s: "{dir}/up\u{0}date")))}")
+    var append = try! File.open_append(Path(s: name))
+    let _ = try! append.write(try! "?".to_data())
+    try! append.close()
+    print("open_append still appends: {twin_read(name)}")
+}
+
+func changes(first: Int, second: Int) -> String {
+    "{first} {second}"
+}
+
+func times_of(path: String, follow: Bool) unsafe -> String {
+    "{twin_time(path, follow, 0)}.{twin_time(path, follow, 1)} {twin_time(path, follow, 2)}.{twin_time(path, follow, 3)}"
+}
+
+func stamped(seconds: Int64, nanoseconds: Int32) -> TimeChange {
+    TimeChange.To(time: Timestamp(seconds: seconds, nanoseconds: nanoseconds))
+}
+
+func setting_times(dir: String) unsafe {
+    print("-- set_times")
+    let name = "{dir}/times"
+    let alias = "{dir}/times_link"
+    let _ = twin_write(name, "t")
+    let _ = twin_symlink("times", alias)
+    let reset = { twin_set_times(name, true, 1000, 111, 2000, 222) }
+    let _ = reset()
+    print("start: {times_of(name, true)}")
+    try! File.set_times(Path(s: name))
+    print("both kept: {times_of(name, true)}")
+    try! File.set_times(Path(s: name), modified: stamped(3000, 333))
+    print("only the modification time: {times_of(name, true)}")
+    try! File.set_times(Path(s: name), accessed: stamped(4000, 444))
+    print("only the access time: {times_of(name, true)}")
+    try! File.set_times(Path(s: name), accessed: stamped(5000, 555), modified: stamped(6000, 666))
+    print("both: {times_of(name, true)}")
+    let now = Timestamp.now()
+    let _ = reset()
+    try! File.set_times(Path(s: name), accessed: TimeChange.Now)
+    let after_now = twin_time(name, true, 0)
+    print("the access time to now, the other kept: {after_now >= now.seconds as Int - 5 && after_now <= now.seconds as Int + 60} {twin_time(name, true, 1) != 111}, {twin_time(name, true, 2)}.{twin_time(name, true, 3)}")
+    let _ = reset()
+    try! File.set_times(Path(s: name), modified: TimeChange.Now)
+    let modified_now = twin_time(name, true, 2)
+    print("the modification time to now, the other kept: {modified_now >= now.seconds as Int - 5 && modified_now <= now.seconds as Int + 60}, {twin_time(name, true, 0)}.{twin_time(name, true, 1)}")
+    let _ = reset()
+    try! File.set_times(Path(s: name), accessed: TimeChange.Now, modified: TimeChange.Now)
+    print("both to now: {twin_time(name, true, 0) >= now.seconds as Int - 5} {twin_time(name, true, 2) >= now.seconds as Int - 5}")
+    let _ = reset()
+    try! File.set_times(Path(s: name), accessed: TimeChange.Keep, modified: TimeChange.Keep)
+    print("Keep spelled out: {times_of(name, true)}")
+
+    print("-- set_times, following a link and not")
+    let _ = reset()
+    let _ = twin_set_times(alias, false, 7000, 1, 8000, 2)
+    try! File.set_times(Path(s: alias), modified: stamped(9000, 999))
+    // Following a link reads it, which a system may count as an access of the link.
+    print("by default the link is followed: the file {times_of(name, true)}, the link {twin_time(alias, false, 2)}.{twin_time(alias, false, 3)}")
+    try! File.set_times(Path(s: alias), modified: stamped(9500, 5), follow_links: false)
+    print("not followed: the file {times_of(name, true)}, the link {twin_time(alias, false, 2)}.{twin_time(alias, false, 3)}")
+    print("followed by name, a link to nothing: {failed(File.set_times(Path(s: "{dir}/times_dangling"), modified: TimeChange.Now))}")
+
+    print("-- set_times, before 1970 and with nanoseconds")
+    try! File.set_times(Path(s: name), accessed: stamped(0 - 1, 999_999_999), modified: stamped(0 - 5, 123_456_789))
+    let read_back = try! File.metadata(Path(s: name))
+    print("set: modified {read_back.modified.seconds} {read_back.modified.nanoseconds}, accessed {read_back.accessed.seconds} {read_back.accessed.nanoseconds}")
+    print("the system says: {times_of(name, true)}")
+    try! File.set_times(Path(s: name), modified: stamped(0, 1))
+    print("one nanosecond after the epoch: {(try! File.metadata(Path(s: name))).modified.nanoseconds}, the system {twin_time(name, true, 3)}")
+    try! File.set_times(Path(s: name), modified: stamped(0 - 1, 0))
+    print("one second before it: {(try! File.metadata(Path(s: name))).modified.seconds}")
+    let source = try! File.metadata(Path(s: "{dir}/times_source"))
+    try! File.set_times(Path(s: name), accessed: TimeChange.To(time: source.accessed), modified: TimeChange.To(time: source.modified))
+    print("copied from another file's metadata: {times_of(name, true) == times_of("{dir}/times_source", true)}")
+
+    print("-- set_times, what is refused")
+    let _ = reset()
+    let before = times_of(name, true)
+    print("nanoseconds of 10^9: {failed(File.set_times(Path(s: name), modified: stamped(1, 1_000_000_000)))}, below 0: {failed(File.set_times(Path(s: name), accessed: stamped(1, 0 - 1)))}, the largest of Int32: {failed(File.set_times(Path(s: name), accessed: stamped(1, 2_147_483_647)))}")
+    print("and nothing changed: {times_of(name, true) == before}")
+    print("a file that is not there: {failed(File.set_times(Path(s: "{dir}/times_absent"), modified: TimeChange.Now))}, through a file: {failed(File.set_times(Path(s: "{name}/x"), modified: TimeChange.Now))}")
+    print("a NUL: {failed(File.set_times(Path(s: "{dir}/ti\u{0}mes"), modified: TimeChange.Now))}")
+    print("the error names the path: {match File.set_times(Path(s: "{dir}/times_absent"), modified: TimeChange.Now) { case Err(e) -> e.subject() == "{dir}/times_absent", case Ok(_) -> false }}")
+}
+
+func linking(dir: String) unsafe {
+    print("-- create_hard_link")
+    let file = "{dir}/hard_file"
+    let _ = twin_write(file, "body")
+    try! File.create_hard_link(Path(s: file), Path(s: "{dir}/hard_name"))
+    print("a second name: {twin_inode(file, true) == twin_inode("{dir}/hard_name", true)}, links {twin_links(file)}, reads {twin_read("{dir}/hard_name")}")
+    let _ = twin_symlink("hard_file", "{dir}/hard_alias")
+    try! File.create_hard_link(Path(s: "{dir}/hard_alias"), Path(s: "{dir}/hard_of_link"))
+    print("to a link, not followed: the new name is a link {twin_kind("{dir}/hard_of_link")}, the link's own file {twin_inode("{dir}/hard_of_link", false) == twin_inode("{dir}/hard_alias", false)}, not the target's {twin_inode("{dir}/hard_of_link", false) != twin_inode(file, true)}")
+    try! File.create_hard_link(Path(s: "{dir}/hard_alias"), Path(s: "{dir}/hard_of_target"), follow_links: true)
+    print("to a link, followed: the new name is a file {twin_kind("{dir}/hard_of_target")}, the target's {twin_inode("{dir}/hard_of_target", false) == twin_inode(file, true)}, links {twin_links(file)}")
+    print("the name taken: {failed(File.create_hard_link(Path(s: file), Path(s: "{dir}/hard_name")))}")
+    print("a target that is not there: {failed(File.create_hard_link(Path(s: "{dir}/hard_absent"), Path(s: "{dir}/hard_new")))}")
+    let _ = twin_symlink("nowhere", "{dir}/hard_dangling")
+    print("to a link to nothing, not followed: {failed(File.create_hard_link(Path(s: "{dir}/hard_dangling"), Path(s: "{dir}/hard_dangling_name")))}, followed: {failed(File.create_hard_link(Path(s: "{dir}/hard_dangling"), Path(s: "{dir}/hard_dangling_other"), follow_links: true))}")
+    print("a directory: {failed(File.create_hard_link(Path(s: dir), Path(s: "{dir}/hard_directory")))}")
+    print("in a directory that is not there: {failed(File.create_hard_link(Path(s: file), Path(s: "{dir}/hard_absent/x")))}")
+    print("a NUL in either: {failed(File.create_hard_link(Path(s: "{dir}/ha\u{0}rd"), Path(s: "{dir}/hard_x")))} {failed(File.create_hard_link(Path(s: file), Path(s: "{dir}/ha\u{0}rd_x")))}")
+    print("the error names the new name: {match File.create_hard_link(Path(s: file), Path(s: "{dir}/hard_name")) { case Err(e) -> e.subject() == "{dir}/hard_name", case Ok(_) -> false }}")
+
+    print("-- create_symbolic_link")
+    try! File.create_symbolic_link(Path(s: "hard_file"), Path(s: "{dir}/sym_relative"))
+    print("to a relative name: {twin_kind("{dir}/sym_relative")}, holds {(try! File.read_symbolic_link(Path(s: "{dir}/sym_relative"))).shown()}, leads to the file {twin_read("{dir}/sym_relative")}")
+    try! File.create_symbolic_link(Path(s: "nothing_here"), Path(s: "{dir}/sym_nothing"))
+    print("to nothing: {twin_kind("{dir}/sym_nothing")}, holds {(try! File.read_symbolic_link(Path(s: "{dir}/sym_nothing"))).shown()}, followed: {failed(File.metadata(Path(s: "{dir}/sym_nothing"), follow_links: true))}")
+    try! File.create_symbolic_link(Path(s: "{dir}/hard_file"), Path(s: "{dir}/sym_absolute"))
+    print("to an absolute path: {(try! File.read_symbolic_link(Path(s: "{dir}/sym_absolute"))).shown() == "{dir}/hard_file"}")
+    try! File.create_symbolic_link(Path(s: "sym_relative"), Path(s: "{dir}/sym_chain"))
+    print("to another link: {twin_read("{dir}/sym_chain")}")
+    let empty = failed(File.create_symbolic_link(Path(s: ""), Path(s: "{dir}/sym_empty")))
+    let twin_empty = twin_symlink("", "{dir}/sym_empty_twin")
+    let made_a_link = twin_kind("{dir}/sym_empty") == 1
+    print("to an empty text, as the system does: {(empty == "ok") == (twin_empty == 0)}, and a link was made only when it did: {made_a_link == (empty == "ok")}")
+    print("the name taken: {failed(File.create_symbolic_link(Path(s: "x"), Path(s: "{dir}/sym_relative")))}, over a link to nothing: {failed(File.create_symbolic_link(Path(s: "x"), Path(s: "{dir}/sym_nothing")))}")
+    print("in a directory that is not there: {failed(File.create_symbolic_link(Path(s: "x"), Path(s: "{dir}/sym_absent/x")))}")
+    print("a NUL in either: {failed(File.create_symbolic_link(Path(s: "a\u{0}b"), Path(s: "{dir}/sym_x")))} {failed(File.create_symbolic_link(Path(s: "x"), Path(s: "{dir}/sy\u{0}m")))}")
+    print("the error names the link: {match File.create_symbolic_link(Path(s: "x"), Path(s: "{dir}/sym_relative")) { case Err(e) -> e.subject() == "{dir}/sym_relative", case Ok(_) -> false }}")
+}
+
+func setting_modes(dir: String) unsafe {
+    print("-- set_mode")
+    let name = "{dir}/mode"
+    let _ = twin_write(name, "m")
+    let _ = twin_symlink("mode", "{dir}/mode_link")
+    try! File.set_mode(Path(s: name), mode: 0o600)
+    print("0600: {pair(mode_of(name), twin_mode(name, true))}")
+    try! File.set_mode(Path(s: name), mode: 0o4755)
+    print("the set-user-id bit, as the system keeps it: {mode_of(name) == twin_mode(name, true)}")
+    try! File.set_mode(Path(s: name), mode: 0o000)
+    print("no permissions: {pair(mode_of(name), twin_mode(name, true))}")
+    let _ = probe_umask(0o777)
+    try! File.set_mode(Path(s: name), mode: 0o644)
+    let _ = probe_umask(0o022)
+    print("the creation mask does not apply: {pair(mode_of(name), twin_mode(name, true))}")
+    let _ = twin_mkdir("{dir}/mode_directory", 0o755)
+    try! File.set_mode(Path(s: "{dir}/mode_directory"), mode: 0o1777)
+    print("a directory with the sticky bit: {pair(mode_of("{dir}/mode_directory"), twin_mode("{dir}/mode_directory", true))}")
+    try! File.set_mode(Path(s: "{dir}/mode_link"), mode: 0o640)
+    print("through a link, followed: the file {twin_mode(name, true)}, the link {twin_mode("{dir}/mode_link", false) == 0o755 || twin_mode("{dir}/mode_link", false) == 0o777}")
+    let own = File.set_mode(Path(s: "{dir}/mode_link"), mode: 0o600, follow_links: false)
+    // Linux has no mode of a link's own and says so; the others change it.
+    var as_the_host_does = false
+    if probe_is_linux() != 0 {
+        as_the_host_does = (match own { case Err(e) -> e.kind() == SystemErrorKind.Unsupported, case Ok(_) -> false }) && twin_mode(name, true) == 0o640
+    } else {
+        as_the_host_does = own.is_ok() && twin_mode("{dir}/mode_link", false) == 0o600 && twin_mode(name, true) == 0o640
+    }
+    print("the link's own mode, as the host does it: {as_the_host_does}")
+    print("missing: {failed(File.set_mode(Path(s: "{dir}/mode_absent"), mode: 0o644))}, through a file: {failed(File.set_mode(Path(s: "{name}/x"), mode: 0o644))}")
+    print("above 0o7777 or below 0: {failed(File.set_mode(Path(s: name), mode: 0o10000))} {failed(File.set_mode(Path(s: name), mode: 0 - 1))}, and the mode stayed {twin_mode(name, true)}")
+    print("a NUL: {failed(File.set_mode(Path(s: "{dir}/mo\u{0}de"), mode: 0o644))}")
+    print("the error names the path: {match File.set_mode(Path(s: "{dir}/mode_absent"), mode: 0o644) { case Err(e) -> e.subject() == "{dir}/mode_absent", case Ok(_) -> false }}")
+}
+
+func setting_owners(dir: String) unsafe {
+    print("-- set_owner")
+    let name = "{dir}/owner"
+    let _ = twin_write(name, "o")
+    let _ = twin_symlink("owner", "{dir}/owner_link")
+    let me = probe_euid()
+    let my_group = probe_egid()
+    let before = twin_ids(name, true)
+    try! File.set_owner(Path(s: name))
+    print("nothing asked, nothing changed: {twin_ids(name, true) == before}")
+    try! File.set_owner(Path(s: name), owner: me)
+    print("this user's own: {probe_owner_is(name, me)}, the group kept {twin_ids(name, true) == before}")
+    try! File.set_owner(Path(s: name), group: my_group)
+    let settled = "{me} {my_group}"
+    print("its own group: {twin_ids(name, true) == settled}")
+    try! File.set_owner(Path(s: name), owner: me, group: my_group, follow_links: false)
+    print("both, not followed: {twin_ids(name, true) == settled}")
+    let other = probe_other_group()
+    if other >= 0 {
+        try! File.set_owner(Path(s: name), group: other)
+        print("a group this user is in: {twin_ids(name, true) == "{me} {other}"}")
+        try! File.set_owner(Path(s: name), group: my_group)
+    } else {
+        print("a group this user is in: true")
+    }
+    try! File.set_owner(Path(s: "{dir}/owner_link"), owner: me)
+    print("through a link: {twin_ids(name, true) == settled}")
+    if probe_is_superuser() != 0 {
+        print("another user's: permission denied")
+    } else {
+        print("another user's: {failed(File.set_owner(Path(s: name), owner: me + 1))}, still {twin_ids(name, true) == settled}")
+    }
+    print("below 0: {failed(File.set_owner(Path(s: name), owner: 0 - 1))} {failed(File.set_owner(Path(s: name), group: 0 - 5))} {failed(File.set_owner(Path(s: name), group: 0 - 1))}, nothing changed: {twin_ids(name, true) == settled}")
+    print("missing: {failed(File.set_owner(Path(s: "{dir}/owner_absent"), owner: me))}, a NUL: {failed(File.set_owner(Path(s: "{dir}/ow\u{0}ner"), owner: me))}")
+    print("the error names the path: {match File.set_owner(Path(s: "{dir}/owner_absent"), owner: me) { case Err(e) -> e.subject() == "{dir}/owner_absent", case Ok(_) -> false }}")
+}
+
+func inherited() unsafe -> String {
+    var command = Command(program: "/bin/sh")
+    try! command.arg("-c")
+    try! command.arg("umask")
+    match command.output() {
+        case Ok(output) -> output.stdout,
+        case Err(e) -> "{e.kind()}"
+    }
+}
+
+func the_mask() unsafe {
+    print("-- the creation mask")
+    let _ = probe_umask(0o022)
+    print("asked: {try! Process.creation_mask()}")
+    print("asking changes nothing: {try! Process.creation_mask()} {probe_umask(0o022)}")
+    print("set 027 answers the one before: {try! Process.set_creation_mask(0o027)}, asking says {try! Process.creation_mask()}, the system {probe_umask(0o027)}")
+    print("a child inherits it: {inherited().trim()}")
+    let _ = try! File.create(Path(s: "{dir_of_masks()}/masked"))
+    let _ = twin_create("{dir_of_masks()}/masked_twin", FILE_REQUEST)
+    print("a file made under it: {pair(mode_of("{dir_of_masks()}/masked"), twin_mode("{dir_of_masks()}/masked_twin", false))}")
+    print("0 is a mask: {try! Process.set_creation_mask(0)}, then {try! Process.creation_mask()}")
+    print("not a mask: {failed(Process.set_creation_mask(0 - 1))} {failed(Process.set_creation_mask(0o1000))} {failed(Process.set_creation_mask(0 - 5))}, still {try! Process.creation_mask()}")
+    let _ = try! Process.set_creation_mask(0o022)
+}
+
+func dir_of_masks() -> String {
+    "/tmp/saw_file_making_{getpid()}"
+}
+
+func run(dir: String) unsafe {
+    let source = "{dir}/times_source"
+    let _ = twin_write(source, "s")
+    let _ = twin_set_times(source, true, 123_456_789, 987_654_321, 987_654_321, 123_456_789)
+    masks(dir)
+    creating_new(dir)
+    updating(dir)
+    setting_times(dir)
+    linking(dir)
+    setting_modes(dir)
+    setting_owners(dir)
+    the_mask()
+}
+
+func main() unsafe {
+    let dir = dir_of_masks()
+    let dir_text = c_text(dir)
+    if probe_make_directory(dir_text) != 0 {
+        panic("the directory was not made")
+    }
+    let original = probe_umask(0o022)
+    run(dir)
+    let _ = probe_umask(original)
+    if probe_remove_tree(dir_text) != 0 {
+        panic("the directory was not removed")
+    }
+    free(dir_text)
+}

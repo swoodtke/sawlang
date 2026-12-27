@@ -6968,6 +6968,54 @@ def check_file_status_provider(failures, counts):
         counts["run runtime providers linked"] = counts.get("run runtime providers linked", 0) + 1
 
 
+# The provider whose making and setting seams all answer `Unsupported`: a
+# program over a runtime outside the tree meets an `Err` from each call that
+# makes or sets a file, and never a success with nothing done (SL-1430).
+FILE_MAKING_PROBE = "runtime_provider_file_making.saw"
+FILE_MAKING_SEAMS = ("__saw_rt_fs_open", "__saw_rt_fs_mkdir", "__saw_rt_fs_set_mode", "__saw_rt_fs_set_times",
+                     "__saw_rt_fs_set_owner", "__saw_rt_fs_link", "__saw_rt_fs_symlink",
+                     "__saw_rt_fs_creation_mask")
+FILE_MAKING_LINES = b"".join(
+    (name + b": not supported\n") for name in (
+        b"create", b"create with a mode", b"create_new", b"open_update", b"open_append", b"Directory.create",
+        b"Directory.create_all", b"set_mode", b"set_times", b"set_times, nothing to do", b"set_owner",
+        b"set_owner, nothing to do", b"create_hard_link", b"create_symbolic_link", b"creation_mask",
+        b"set_creation_mask"))
+
+
+def check_file_making_provider(failures, counts):
+    """`probes/runtime_provider_file_making.saw` built with `--runtime` at -O0
+    and -O2: sawc prints nothing, the binary defines each of
+    `FILE_MAKING_SEAMS` itself, and every call that makes or sets a file
+    answers `Unsupported`."""
+    probe = os.path.join(PROBES, FILE_MAKING_PROBE)
+    mach_o = "-apple-" in build.clang_triple(TARGET or build.host_triple())
+    for speed in ("-O0", "-O2"):
+        where = "run %s --runtime %s" % (rel(probe), speed)
+        binary = os.path.join(OUT, "file_making_provider" + speed[1:])
+        r = subprocess.run([build.SAWC, "build", "--runtime", speed, "--std-root", "std"] + target_flags()
+                           + [rel(probe), "-o", binary], cwd=REPO, capture_output=True, text=True,
+                           timeout=BUILD_TIMEOUT)
+        said = (r.stdout + r.stderr).strip()
+        if r.returncode != 0 or said:
+            failures.append("%s: sawc exits %d: %s" % (where, r.returncode, said[:300]))
+            continue
+        symbols, why = object_symbols(binary, mach_o)
+        if symbols is None:
+            failures.append("%s: nm cannot read the binary: %s" % (where, why))
+            continue
+        missing = [seam for seam in FILE_MAKING_SEAMS if symbols.get(seam) != "T"]
+        if missing:
+            failures.append("%s: the binary does not define %s itself" % (where, ", ".join(missing)))
+            continue
+        code, out, err = execute(binary)
+        if code != 0 or out != FILE_MAKING_LINES:
+            failures.append("%s: the binary exits %s, not 0: %s%s"
+                            % (where, code, output_difference(out, FILE_MAKING_LINES), stderr_tail(code, err)))
+            continue
+        counts["run runtime providers linked"] = counts.get("run runtime providers linked", 0) + 1
+
+
 # The cooperative-executor provider probes: a cooperative group built against
 # `cooperative_executor_seams`, which defines no thread, pthread or offload
 # seam, and its pool twin, refused naming the thread seam.
@@ -9219,6 +9267,7 @@ CUSTOM_PROBES = {
     COOPERATIVE_PROBE: check_cooperative_provider,
     OWNED_SEAMS_PROBE: check_owned_seams_provider,
     FILE_STATUS_PROBE: check_file_status_provider,
+    FILE_MAKING_PROBE: check_file_making_provider,
     POOL_REFUSED_PROBE: check_pool_provider_refused,
     **{name: check_background_provider(name) for name in BACKGROUND_PROVIDERS},
     "executable_path.saw": check_executable_path,

@@ -21,6 +21,12 @@ extern "C" {
 public static DRIVER_NEWLINE: Int = 10
 public static DRIVER_SLASH: Int = 47
 
+// The permissions of what sawc keeps for later builds, the cache and its
+// directories: a creation mask that leaves the group's write bit would let
+// another user of the group plant an entry a later build trusts.
+public static DRIVER_KEPT_DIRECTORY_MODE: Int = 0o755
+public static DRIVER_KEPT_FILE_MODE: Int = 0o644
+
 // The runtime's tags for a wait and for a signal's interruption
 // (runtime/ABI.md, "Errors").
 static HOST_WOULD_BLOCK: Int = -1
@@ -70,7 +76,7 @@ public func driver_make_directories(path: String) unsafe -> String {
         if k == path.len() || (path.byte_at(k) as Int) == DRIVER_SLASH {
             let prefix = path.substring(0, k)
             if not driver_directory_exists(prefix) {
-                match Directory.create(Path(s: prefix)) {
+                match Directory.create(Path(s: prefix), mode: DRIVER_KEPT_DIRECTORY_MODE) {
                     case Ok(_) -> {},
                     case Err(e) -> {
                         if not driver_directory_exists(prefix) {
@@ -96,7 +102,7 @@ public func driver_read_bytes(path: String) unsafe -> Result<Data, SystemError> 
 // Writes `bytes` to the file at `path`, replacing what it holds.
 // The driver runs no executor, so the write blocks its thread.
 public func driver_write_bytes(path: String, bytes: Data) unsafe blocking -> Result<Void, SystemError> {
-    var file = try File.create(Path(s: path))
+    var file = try File.create(Path(s: path), mode: DRIVER_KEPT_FILE_MODE)
     let _ = try file.write(bytes)
     try file.close()
     return

@@ -1387,9 +1387,19 @@ def check_blade_object_store(binary=None):
         return [read_bytes(os.path.join(out, "fsblade." + kind)) for kind in ("o", "elf", "sosimg")]
 
     print("blade: a second out-dir takes the object the first compiled", flush=True)
-    first, _ = built("miss")
+    before = os.umask(0o002)
+    try:
+        first, _ = built("miss")
+    finally:
+        os.umask(before)
     if len(saw_entries(store)) != 1:
         raise Failure("one compile stored %s" % saw_entries(store))
+    shared = []
+    for where, directories, names in os.walk(store):
+        shared += [os.path.join(where, entry) for entry in directories + names
+                   if os.stat(os.path.join(where, entry)).st_mode & 0o020]
+    if shared:
+        raise Failure("a creation mask of 002 leaves the store writable by the group: %s" % shared)
     second, said = built("hit")
     if artifacts(second) != artifacts(first):
         raise Failure("the image of the stored object is not the image of the compiled one")
@@ -3546,6 +3556,56 @@ def lint_manifest(lines="", name="lp", extra=""):
     return '[package]\nname = "%s"\nversion = "0.1.0"\n%s%s' % (name, extra, table)
 
 
+def check_blade_kept_modes(binary=None):
+    """What sawc's cache, a build's lock file and a git dependency's directory keep for the owner
+    alone: a package with a path dependency and a git one, built twice under a creation mask of 002,
+    leaves nothing of them that the group may write (the store is held in `check_blade_object_store`).
+    The linker's own `thinlto/` entries of sawc's cache are 0664 whatever the mask is, and are not
+    checked."""
+    binary = binary or SELF_BUILT
+    print("blade: nothing a cache, the store or a lock keeps is writable by the group", flush=True)
+    root = os.path.join(WORK_DIR, "kept_modes")
+    shutil.rmtree(root, ignore_errors=True)
+    write_text(os.path.join(root, "lib", "Saw.toml"), '[package]\nname = "lib"\nversion = "0.1.0"\n')
+    write_text(os.path.join(root, "lib", "src", "lib.saw"), "public func two() -> Int {\n    2\n}\n")
+    repo = os.path.join(root, "gitdep")
+    write_text(os.path.join(repo, "Saw.toml"), '[package]\nname = "gitdep"\nversion = "1.0.0"\n')
+    write_text(os.path.join(repo, "src", "lib.saw"), "public func one() -> Int {\n    1\n}\n")
+    for cmd in (["init", "-q"], ["config", "user.email", "t@example.com"], ["config", "user.name", "Tester"],
+                ["config", "commit.gpgsign", "false"], ["add", "-A"], ["commit", "-q", "-m", "one"], ["tag", "v1.0.0"]):
+        code, out = run(["git"] + cmd, 60, cwd=repo)
+        if code != 0:
+            raise Failure("git %s failed\n%s" % (" ".join(cmd), out))
+    app = os.path.join(root, "app")
+    write_text(os.path.join(app, "Saw.toml"), '[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
+               'lib = { path = "../lib" }\ngitdep = { git = "file://%s", version = "1.0.0" }\n' % repo)
+    write_text(os.path.join(app, "src", "main.saw"), "import lib.{two}\n\nfunc main() {\n    print(\"{two()}\")\n}\n")
+    caches = {"sawc": os.path.join(root, "sawc-cache")}
+    env = store_environment(os.path.join(root, "blade-cache"), {"SAWC_CACHE_DIR": caches["sawc"], "GIT_ALLOW_PROTOCOL": "file"})
+    before = os.umask(0o002)
+    try:
+        blade_ok(binary, ["build"], app, "Finished", env)
+        blade_ok(binary, ["build"], app, "(up to date)", env)
+    finally:
+        os.umask(before)
+    kept = [os.path.join(app, ".blade"), os.path.join(app, ".blade", "deps"),
+            os.path.join(app, ".build", "host", ".blade-lock")]
+    for name, cache in caches.items():
+        for where, directories, names in os.walk(cache):
+            if os.path.basename(where) == "thinlto":
+                directories[:] = []
+                continue
+            kept += [where] + [os.path.join(where, entry) for entry in names]
+    kept = [path for path in kept if not os.path.islink(path)]
+    missing = [path for path in kept[:3] if not os.path.exists(path)]
+    if missing or not any(path.startswith(caches["sawc"]) for path in kept):
+        raise Failure("the mode check found nothing to check: %s, %d entries" % (missing, len(kept)))
+    writable = ["%04o %s" % (os.stat(path).st_mode & 0o7777, os.path.relpath(path, root)) for path in kept
+                if os.stat(path).st_mode & 0o020]
+    if writable:
+        raise Failure("a creation mask of 002 leaves these writable by the group:\n  " + "\n  ".join(writable))
+
+
 def check_blade_lint(binary=None):
     """A package's `[lint]` table reaches sawc: `blade lint` reports with `deny`, `warn` and `allow`
     applied (a category beats its group; `-W` and `-Wno-` after them win), exits 1 on a finding
@@ -4533,6 +4593,7 @@ def lane():
         check_sha256_copies()
         check_blade_source_walk()
         check_blade_object_paths()
+        check_blade_kept_modes()
         check_blade_object_store()
         check_blade_c_store()
         check_blade_c_places()

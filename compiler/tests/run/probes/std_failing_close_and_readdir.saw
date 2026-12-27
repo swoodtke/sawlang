@@ -1,10 +1,10 @@
 // probe: stated
-// about: `Directory.list` over a read that fails is an `Err` with its cause and never a shorter list, each way out of it closes the stream once, and `File.close` reports a close the system refused, once, the drop of the closed file closing nothing more (SL-1429)
+// about: `Directory.list` over a read that fails is an `Err` with its cause and never a shorter list, a name that is not text is listed, each way out of it closes the stream once, and `File.close` reports a close the system refused, once, the drop of the closed file closing nothing more (SL-1429)
 // speeds: -O0 -O2
 // c helper: std_failing_close_and_readdir.c
 // prints: listing: 2 entries
 // prints: a read that fails: input/output failed
-// prints: a name that is not text: not valid UTF-8
+// prints: a name that is not text: 3 entries
 // prints: listing again: 2 entries
 // prints: streams closed, of 4 listings: 4
 // prints: a close that fails: input/output failed, 1 close

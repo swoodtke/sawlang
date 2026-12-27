@@ -94,7 +94,7 @@ public func read_lint(doc: &TomlDoc, path: String) -> Result<LintConfig, Box<any
 public func load_lint(m: &Manifest) -> Result<LintConfig, Box<any Error>> {
     let manifest_path = m.root_dir.join("Saw.toml")
     let doc = try read_manifest(manifest_path)
-    return read_lint(&doc, manifest_path.as_string())
+    return read_lint(&doc, manifest_path.shown())
 }
 
 /// The names sawc's lint registry holds: every category, and every group its

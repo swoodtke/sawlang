@@ -124,9 +124,9 @@ extension Tester {
     // it. Passes iff both succeed.
     public func run_one(&self, source: Path, bin: Path, flags: &Vector<String>) -> Bool {
         var compile = self.builder().compiler_command()
-        try! compile.arg(source.as_string())
+        try! compile.arg(source)
         try! compile.arg("-o")
-        try! compile.arg(bin.as_string())
+        try! compile.arg(bin)
         var i = 0
         while i < flags.len() {
             try! compile.arg(flags.get(i) ?? "")
@@ -146,8 +146,8 @@ extension Tester {
                 return false
             }
         }
-        let run = Command(program: bin.as_string())
-        self.passes(&run, bin.as_string())
+        let run = Command(program: bin.shown())
+        self.passes(&run, bin.shown())
     }
 
     // Discover tests/*.saw, run each, report. Returns the process exit code:
@@ -225,10 +225,12 @@ extension Tester {
         while i < entries.len() {
             if let entry = entries.get(i) {
                 if let ext_str = entry.file_extension() {
-                    if ext_str.equals("saw") {
+                    if ext_str.is("saw") {
                         total = total + 1
-                        let name = entry.stem() ?? entry.as_string()
-                        let bin = out_dir.join(name)
+                        // A file with an extension has a stem.
+                        let stem = entry.stem()!
+                        let name = stem.shown()
+                        let bin = out_dir.join(stem)
 
                         // Per-test timing (design 64 B7, std.time Duration).
                         let t0 = Instant.now()

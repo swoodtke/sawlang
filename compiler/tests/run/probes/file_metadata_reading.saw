@@ -244,7 +244,7 @@ func agrees(path: String) unsafe -> Bool {
 
 func link_text(path: String) -> String {
     match File.read_symbolic_link(Path(s: path)) {
-        case Ok(target) -> target.as_string(),
+        case Ok(target) -> target.shown(),
         case Err(e) -> "failed {e.kind()}"
     }
 }

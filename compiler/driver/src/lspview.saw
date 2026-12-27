@@ -277,7 +277,7 @@ func view_walk(dir: String, real: String, out: &var Vector<String>) {
         case Err(_) -> { return }
     }
     for k in 0..entries.len() {
-        let name = entries[k].file_name() ?? ""
+        let name = entries[k].file_name()?.shown() ?? ""
         if name.is_empty() || name.starts_with(".") {
             continue
         }

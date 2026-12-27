@@ -116,14 +116,14 @@ func write_new_file(path: Path, content: String) -> Bool {
     let f = match File.create(path) {
         case Ok(handle) -> move handle,
         case Err(e) -> {
-            print("Error: Could not create {path.as_string()}: {e}")
+            print("Error: Could not create {path.shown()}: {e}")
             return false
         }
     }
     match f.write(try! content.to_data()) {
         case Ok(_) -> true,
         case Err(e) -> {
-            print("Error: Could not write {path.as_string()}: {e}")
+            print("Error: Could not write {path.shown()}: {e}")
             false
         }
     }

@@ -2,7 +2,7 @@
 // entries under a key, in generations, each written whole under its writer's
 // own name and renamed into place.
 
-import host.{DRIVER_NEWLINE, driver_directory_exists, driver_environment, driver_make_directories, driver_path,
+import host.{DRIVER_KEPT_DIRECTORY_MODE, DRIVER_NEWLINE, driver_directory_exists, driver_environment, driver_make_directories, driver_path,
              driver_read_bytes, driver_write_bytes, driver_write_error}
 import sha256.{Sha256}
 import std.data.{Data}
@@ -110,7 +110,7 @@ func driver_cache_generations(cache: &DriverCache) unsafe -> Vector<Int> {
         case Ok(entries) -> {
             var k = 0
             while k < entries.len() {
-                let name = entries[k].file_name() ?? ""
+                let name = entries[k].file_name()?.shown() ?? ""
                 if name.starts_with("g") {
                     let n = name.substring(1, name.len()).to_int() ?? 0
                     if n > 0 {
@@ -385,7 +385,7 @@ public func driver_cache_rotate(cache: &DriverCache) unsafe {
         return
     }
     let next = driver_cache_generation(cache.dir, newest + 1)
-    match Directory.create(Path(s: next)) {
+    match Directory.create(Path(s: next), mode: DRIVER_KEPT_DIRECTORY_MODE) {
         case Ok(_) -> {},
         case Err(e) -> {
             if not driver_directory_exists(next) {
@@ -426,7 +426,7 @@ func driver_cache_remove_generation(cache: &DriverCache, n: Int) unsafe {
                 match e.kind() {
                     case NotFound -> {},
                     case _ -> {
-                        driver_cache_warning("cannot remove the {what} entry {entries[k].as_string()}: {e}")
+                        driver_cache_warning("cannot remove the {what} entry {entries[k].shown()}: {e}")
                     }
                 }
             }

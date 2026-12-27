@@ -22,6 +22,10 @@ extern "C" {
 // How often a waiter retries, and how often it says it is still waiting.
 static POLL_MS: UInt64 = 100
 static HEARTBEAT_MS: UInt64 = 30000
+// The permissions of the lock file and of the file that names its holder: a
+// creation mask that leaves the group's write bit must not let another user
+// of the group hold or rewrite them.
+static LOCK_FILE_MODE: Int = 0o644
 
 func lock_file_path(dir: String) -> Path {
     Path(s: "{dir}/.blade-lock")
@@ -85,7 +89,7 @@ extension OutDirLock {
         if not Path(s: dir).ensure_dir() {
             return "could not create {dir}"
         }
-        var file = match File.open_append(lock_file_path(dir)) {
+        var file = match File.open_append(lock_file_path(dir), mode: LOCK_FILE_MODE) {
             case Ok(opened) -> move opened,
             case Err(e) -> { return "could not open the build lock in {dir}: {e}" }
         }
@@ -121,7 +125,7 @@ extension OutDirLock {
 }
 
 func write_holder(dir: String) {
-    var holder = match File.create(holder_file_path(dir)) {
+    var holder = match File.create(holder_file_path(dir), mode: LOCK_FILE_MODE) {
         case Ok(opened) -> move opened,
         case Err(_) -> { return }
     }

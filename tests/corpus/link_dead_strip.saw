@@ -4,8 +4,9 @@
 // runtime's objects define external symbols, so a linker that is not asked to
 // collect keeps the lot: this program at -O0 links at about 159 KB with every
 // runtime seam in it. `-Wl,-dead_strip` (mach-O) / `-Wl,--gc-sections` (ELF)
-// leaves what the program reaches: about 109 KB on mach-O and 114 KB on Linux aarch64,
-// where the runtime's objects are built a section per function for it.
+// leaves what the program reaches: about 131 KB on mach-O, whose segments grow by 16 KB
+// at a time, and less on Linux aarch64, where the runtime's objects are built a section
+// per function for it.
 //
 // This program measures ITSELF: argv[0] is the binary the runner just built, so
 // seeking to its end is the size assertion. It imports env + file + path, so it
@@ -19,7 +20,7 @@ import std.path.*
 
 // The point is to catch the strip flag going missing, not to police every
 // kilobyte across two platforms and future std growth.
-static MAX_BYTES: Int = 125_000
+static MAX_BYTES: Int = 140_000
 
 func main() {
     let exe = try! Env.argument(index: 0)

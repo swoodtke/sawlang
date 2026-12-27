@@ -1420,7 +1420,7 @@ func driver_dsymutil(clang: String, out: String, dir: String, token: String) blo
     match Directory.set_current(back.copy()) {
         case Ok(_) -> {},
         case Err(e) -> {
-            print("sawc build: cannot return to {} after writing the .dSYM: {}", back.as_string(), e)
+            print("sawc build: cannot return to {} after writing the .dSYM: {}", back.shown(), e)
             return 1
         }
     }
@@ -1721,7 +1721,7 @@ func driver_release_marked(dir: String) {
     var others = 0
     var k = 0
     while k < found.len() {
-        if not driver_base_name(found[k].as_string()).equals(".sawc-made") {
+        if not driver_base_name(found[k].shown()).equals(".sawc-made") {
             others = others + 1
         }
         k = k + 1
@@ -1752,7 +1752,7 @@ func driver_reclaim_leftovers(dir: String) {
         var foreign = ""
         var k = 0
         while k < found.len() {
-            let name = driver_base_name(found[k].as_string())
+            let name = driver_base_name(found[k].shown())
             if not (name.equals(".sawc-made") || name.ends_with(".o")) && foreign.len() == 0 {
                 foreign = name
             }
@@ -1777,7 +1777,7 @@ func driver_remove_flat(dir: String) -> Int {
     }
     var j = 0
     while j < found.len() {
-        match File.remove(Path(s: found[j].as_string())) {
+        match File.remove(found[j]) {
             case Ok(_) -> {},
             case Err(_) -> return 1
         }
@@ -2149,12 +2149,12 @@ func driver_remove_lto_objects(kept: String, lto: String) -> Int {
     }
     var k = 0
     while k < entries.len() {
-        let one = entries[k].as_string()
+        let one = entries[k]
         k = k + 1
-        match File.remove(Path(s: one)) {
+        match File.remove(one) {
             case Ok(_) -> {},
             case Err(e) -> {
-                print("sawc build: cannot remove {}, an LTO object the .dSYM was written from: {}", one, e)
+                print("sawc build: cannot remove {}, an LTO object the .dSYM was written from: {}", one.shown(), e)
                 return 1
             }
         }
@@ -2439,7 +2439,7 @@ func driver_hash_runtime_records(hash: &var Sha256) unsafe -> String {
     var names = Vector<String>()
     var k = 0
     while k < entries.len() {
-        let name = entries[k].file_name() ?? ""
+        let name = entries[k].file_name()?.shown() ?? ""
         k = k + 1
         let record = name.equals("sawc-runtime.txt") || (name.starts_with("sawc-runtime-") && name.ends_with(".txt"))
         if record {
@@ -3343,13 +3343,13 @@ func driver_mach_o(triple: String) -> Bool {
 func driver_output_directory(out: String) -> String {
     var dir = "."
     if let parent = Path(s: out).parent() {
-        let spelled = parent.as_string()
+        let spelled = parent.shown()
         if spelled.len() > 0 {
             dir = spelled
         }
     }
     match Path(s: dir).canonical() {
-        case Ok(real) -> real.as_string(),
+        case Ok(real) -> real.shown(),
         case Err(e) -> {
             print("sawc build: cannot find the directory {} is written into: {}", out, e)
             ""

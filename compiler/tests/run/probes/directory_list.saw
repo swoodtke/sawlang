@@ -43,13 +43,13 @@ func scratch_root() -> Path {
 
 // How many of `entries` are `dir` joined with `name`.
 func count_named(entries: &Vector<Path>, dir: Path, name: String) -> Int {
-    let dir_name = dir.file_name() ?? ""
+    let dir_name = dir.file_name()?.shown() ?? ""
     var found = 0
     var i = 0
     while i < entries.len() {
-        let own_name = entries[i].file_name() ?? ""
+        let own_name = entries[i].file_name()?.shown() ?? ""
         if let parent = entries[i].parent() {
-            let parent_name = parent.file_name() ?? ""
+            let parent_name = parent.file_name()?.shown() ?? ""
             if own_name == name && parent_name == dir_name {
                 found = found + 1
             }

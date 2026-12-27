@@ -80,7 +80,7 @@ func show(label: String, text: String?) {
 
 func parent_name(p: Path) -> String? {
     if let up = p.parent() {
-        return up.file_name()
+        return up.file_name()?.shown()
     }
     None
 }
@@ -88,8 +88,8 @@ func parent_name(p: Path) -> String? {
 func report(text: String) {
     let p = Path(s: text)
     print("path [{}]", text)
-    show("  name", p.file_name())
-    show("  stem", p.stem())
+    show("  name", p.file_name()?.shown())
+    show("  stem", p.stem()?.shown())
     show("  parent's name", parent_name(p))
     print("  has parent {}", p.parent().is_some())
     print("  absolute {} relative {} empty {}", p.is_absolute(), p.is_relative(), p.is_empty())

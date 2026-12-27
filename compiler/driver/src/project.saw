@@ -98,7 +98,7 @@ public struct DriverChecking: ExplicitCopy {
 
 public func driver_projects(refreshed: Bool = false) -> DriverProjects {
     let cwd = match Path(s: ".").canonical() {
-        case Ok(found) -> found.as_string(),
+        case Ok(found) -> (try? found.to_string()) ?? "",
         case Err(_) -> ""
     }
     DriverProjects(cwd: cwd, known: Vector<DriverProject>(), warnings: Vector<String>(), refreshed: refreshed)
@@ -148,7 +148,10 @@ public func driver_project_checking(projects: &var DriverProjects, path: String,
                                     cpu: String) blocking -> Result<DriverChecking, DriverProjectError> {
     let alone = driver_checking_alone(path, triple, cpu)
     let real = match Path(s: path).canonical() {
-        case Ok(found) -> found.as_string(),
+        case Ok(found) -> {
+            guard let text = try? found.to_string() else { return move alone }
+            text
+        },
         case Err(_) -> { return move alone }
     }
     let above = driver_directories_above(real)
@@ -187,7 +190,10 @@ public func driver_checking_alone(path: String, triple: String, cpu: String) -> 
                                freestanding: false, provider: false, hidden: false, names: Vector<String>(),
                                dirs: Vector<String>(), words: Vector<String>())
     let real = match Path(s: path).canonical() {
-        case Ok(found) -> found.as_string(),
+        case Ok(found) -> {
+            guard let text = try? found.to_string() else { return move alone }
+            text
+        },
         case Err(_) -> { return move alone }
     }
     let above = driver_directories_above(real)
@@ -208,7 +214,7 @@ func driver_directories_above(real: String) -> Vector<String> {
     var found = Vector<String>()
     var at = Path(s: real)
     while let dir = at.parent() {
-        let text = dir.as_string()
+        let text = dir.shown()
         try! found.push(text)
         if text.equals("/") || text.is_empty() || driver_checkout_top(text) {
             break
@@ -383,7 +389,7 @@ func driver_project_known(projects: &var DriverProjects, at: String, dir: String
     k = 0
     while projects.refreshed && by_blade && k < project.packages.len() {
         if let home = Path(s: project.packages[k].real).parent() {
-            let manifest = driver_path(home.as_string(), "Saw.toml", "")
+            let manifest = driver_path(home.shown(), "Saw.toml", "")
             if not manifest.equals(at) {
                 driver_add_input(&var inputs, manifest)
             }
@@ -423,7 +429,7 @@ func driver_blade_describes(at: String, dir: String) blocking -> Result<String, 
     var beside = ""
     if let binary = try? Env.executable_path() {
         if let home = Path(s: binary).parent() {
-            beside = driver_path(home.as_string(), "blade", "")
+            beside = driver_path(home.shown(), "blade", "")
         }
     }
     let blade = if not beside.is_empty() && File.exists(Path(s: beside)) { beside } else { "blade" }
@@ -584,12 +590,12 @@ extension DriverProjectReader {
             try self.known_fields(&listed[k], one, "name root")
             let root = try self.text(&listed[k], "root", one, true)
             k = k + 1
-            let at = Path(s: self.dir).join(root).as_string()
+            let at = Path(s: self.dir).join(root).shown()
             if not driver_directory_exists(at) {
                 return self.refusal("the root of {one}, {root}, is no directory: there is none at {at}")
             }
             let real = match Path(s: at).canonical() {
-                case Ok(path) -> path.as_string(),
+                case Ok(path) -> path.shown(),
                 case Err(e) -> { return self.refusal("the root of {one}, {root}, has no real path: {e}") }
             }
             try! found.push(DriverProjectPackage(name: name, dir: self.spelled(real), real: real))

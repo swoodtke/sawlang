@@ -60,7 +60,7 @@ public func res_read_file(path: String) -> String? {
 public func res_real_path(path: &String) -> String {
     let spelled = if path.len() == 0 { "." } else { path.substring(0, path.len()) }
     match Path(s: spelled).canonical() {
-        case Ok(real) -> real.as_string(),
+        case Ok(real) -> (try? real.to_string()) ?? path.substring(0, path.len()),
         case Err(e) -> path.substring(0, path.len())
     }
 }

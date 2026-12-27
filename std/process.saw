@@ -120,13 +120,16 @@ import std.data.{Data}
 import std.duration.{Timed}
 import std.file.{File}
 import std.net.{TcpStream}
-import std.path.{Path}
+import std.path.{Path, SystemText}
 import std.signal.{Signal, platform_signal_name, signal_tag}
 import std.spinlock.{SpinLock}
 import std.systemerror.{SystemError, SystemErrorKind, system_error_kind}
 import std.task.{io_wait, sleep, yield_now}
 
 extern "C" {
+    // The creation mask before the call; -1 asks and changes nothing, 0 to 0o777
+    // sets it, and a negated tag refuses.
+    func __saw_rt_fs_creation_mask(mask: Int) -> Int
     // Starts the program a request describes (runtime/ABI.md, "Process
     // spawn"): its process id, a negated portable tag, or one biased by
     // `EXEC_FAILED_BIAS` for a program that could not be executed, or by
@@ -261,6 +264,8 @@ static POLL_START_NS: UInt64 = 1_000_000
 static POLL_MAX_NS: UInt64 = 32_000_000
 // The largest status a parent can read back.
 static MAX_EXIT_CODE: Int = 255
+// What the creation-mask seam is given to answer the mask without changing it.
+static ASK_CREATION_MASK: Int = -1
 // `=`, which ends an environment entry's name, so a name may not hold one.
 static NAME_END: Byte = 61
 // The most one read of a child's output takes.
@@ -332,6 +337,70 @@ extension Process {
             panic("Process.exit: code {}, which is outside 0...255", code)
         }
         __saw_rt_exit(code)
+    }
+
+    /// Returns the creation mask of this process, `umask` in a shell: the
+    /// permission bits a new file or directory is made without.
+    ///
+    /// A file made with `mode` 0o666 under a mask of `0o022` has `0o644`. The
+    /// mask belongs to the whole process, not to a thread, and a system has no
+    /// call that only reads it, so asking sets it to `0o777` for a moment and
+    /// puts it back. A file or directory another thread makes meanwhile has too
+    /// few permissions and never too many, and a child started meanwhile
+    /// inherits the `0o777`. Two threads that ask, or one that asks and one that
+    /// sets, never see each other's `0o777`.
+    ///
+    /// Returns `Err(SystemError)` with the cause when the runtime has no creation
+    /// mask, `Unsupported`.
+    ///
+    /// ```saw
+    /// import std.process.{Process}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     let mask = try Process.creation_mask()
+    ///     print("{mask.to_string(radix: 8)}")      // prints: 22
+    /// }
+    /// ```
+    public static func creation_mask() unsafe -> Result<Int, SystemError> {
+        let before = __saw_rt_fs_creation_mask(ASK_CREATION_MASK)
+        if before < 0 {
+            return SystemError.of("umask", 0 - before)
+        }
+        before
+    }
+
+    /// Sets the creation mask of this process to `mask`, and returns the one it
+    /// had.
+    ///
+    /// The mask is the whole process's, so every thread makes files by it from
+    /// the call on, and a child started afterwards inherits it. A thread that
+    /// makes a file while another sets the mask gets the old mask or the new one,
+    /// never a mixture. A `mask` outside 0 to `0o777` is `InvalidArgument`, and
+    /// the mask is not changed.
+    ///
+    /// ```saw
+    /// import std.process.{Process}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// static PRIVATE: Int = 0o077
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     let before = try Process.set_creation_mask(PRIVATE)
+    ///     // files made now are for their owner alone
+    ///     let _ = try Process.set_creation_mask(before)
+    /// }
+    /// ```
+    public static func set_creation_mask(mask: Int) unsafe -> Result<Int, SystemError> {
+        // The seam reads -1 as a question, so a negative mask is refused here.
+        if mask < 0 {
+            return SystemError.raised("umask", SystemErrorKind.InvalidArgument)
+        }
+        let before = __saw_rt_fs_creation_mask(mask)
+        if before < 0 {
+            return SystemError.of("umask", 0 - before)
+        }
+        before
     }
 }
 
@@ -431,8 +500,11 @@ enum CommandGroup {
 /// `discard_`, `redirect_` or `merge_` method says otherwise, and the last call
 /// for a stream wins.
 public struct Command {
+    // The program's name as a message shows it, and its bytes: a `Path` is
+    // text with the NUL after it, which an argument vector needs.
     private program: String
-    private arguments: Vector<String>
+    private program_bytes: Path
+    private arguments: Vector<Path>
     private stdin: CommandStream
     private stdout: CommandStream
     private stderr: CommandStream
@@ -446,7 +518,7 @@ public struct Command {
     // What `pass` gives the child beside its standard streams.
     private passed: Vector<PassedDescriptor>
     // The directory the child starts in, when that is not this process's.
-    private directory: String?
+    private directory: Path?
     // The child's environment changes, one entry per name: `NAME=VALUE` sets it,
     // and a bare `NAME` removes it.
     private environment: Vector<String>
@@ -517,8 +589,19 @@ extension Command {
     /// The `PATH` is the one the child gets, `env`, `remove_env` and `clear_env`
     /// included. When that sets none, the system's default is searched,
     /// `/usr/bin:/bin`.
-    public init(program: String) -> Command {
-        Command(program: program, arguments: Vector<String>(), stdin: CommandStream.Inherited,
+    public init(program: String) unsafe -> Command {
+        Command.starting(program, Path(s: program))
+    }
+
+    /// Creates a command that runs `program`, as `Command(program: String)` does,
+    /// for a program whose name is not UTF-8. Its messages show `program.shown()`.
+    public init(program: SystemText) unsafe -> Command {
+        Command.starting(program.shown(), Path(s: program))
+    }
+
+    // The command that runs `bytes`, which a message calls `shown`.
+    static func starting(shown: String, bytes: Path) -> Command {
+        Command(program: shown, program_bytes: bytes, arguments: Vector<Path>(), stdin: CommandStream.Inherited,
                 stdout: CommandStream.Inherited, stderr: CommandStream.Inherited,
                 handed: HandedDescriptor(fd: Atomic(NO_DESCRIPTOR)), stdin_file: no_descriptor(),
                 stdout_file: no_descriptor(), stderr_file: no_descriptor(), passed: Vector<PassedDescriptor>(),
@@ -530,7 +613,22 @@ extension Command {
     /// its argument vector.
     ///
     /// Returns `Err(AllocError)` when the argument list cannot grow.
-    public func arg(&var self, argument: String) -> Result<Void, AllocError> {
+    public func arg(&var self, argument: String) unsafe -> Result<Void, AllocError> {
+        self.arguments.push(Path(s: argument))
+    }
+
+    /// Adds one argument that need not be UTF-8, which the child receives as
+    /// exactly one element of its argument vector.
+    ///
+    /// Returns `Err(AllocError)` when the argument list cannot grow.
+    public func arg(&var self, argument: SystemText) unsafe -> Result<Void, AllocError> {
+        self.arguments.push(Path(s: argument))
+    }
+
+    /// Adds a path as one argument, as the system gives it back.
+    ///
+    /// Returns `Err(AllocError)` when the argument list cannot grow.
+    public func arg(&var self, argument: Path) -> Result<Void, AllocError> {
         self.arguments.push(argument)
     }
 
@@ -538,8 +636,13 @@ extension Command {
     ///
     /// Returns `Err(AllocError)`, with none of them added, when the argument list
     /// cannot grow.
-    public func args(&var self, arguments: Vector<String>) -> Result<Void, AllocError> {
-        self.arguments.append(&arguments)
+    public func args(&var self, arguments: Vector<String>) unsafe -> Result<Void, AllocError> {
+        var added = Vector<Path>()
+        try added.reserve(arguments.len())
+        for i in 0..arguments.len() {
+            try added.push(Path(s: arguments[i]))
+        }
+        self.arguments.append(&added)
     }
 
     /// Sets the environment variable `name` to `value` for the child only;
@@ -629,7 +732,7 @@ extension Command {
     /// for a file that is no directory, or `InvalidArgument` for a path holding a
     /// NUL byte.
     public func working_directory(&var self, path: Path) {
-        self.directory = path.as_string()
+        self.directory = path
     }
 
     /// Makes a pipe to the child's standard input, whose writing end is
@@ -1228,17 +1331,17 @@ extension Command {
     //     Command.captured_from
     func started(&self, stdin: CommandStream, stdout: CommandStream, joins: Int) unsafe -> Result<Child, SystemError> {
         process_sweep()
-        if process_holds_nul(self.program) || self.bad_environment {
+        if self.program_bytes.has_nul() || self.bad_environment {
             return SystemError.raised("spawn", SystemErrorKind.InvalidArgument, self.program)
         }
         var i = 0
         while i < self.arguments.len() {
-            if process_holds_nul(self.arguments.get(i) ?? "") {
+            if self.arguments[i].has_nul() {
                 return SystemError.raised("spawn", SystemErrorKind.InvalidArgument, self.program)
             }
             i = i + 1
         }
-        guard let argv = process_strings(self.program, &self.arguments) else {
+        guard let argv = process_path_strings(self.program_bytes, &self.arguments) else {
             return SystemError.raised("spawn", SystemErrorKind.ResourcesExhausted, self.program)
         }
         var envp: ProcessStrings? = None
@@ -1248,8 +1351,10 @@ extension Command {
                 return SystemError.raised("spawn", SystemErrorKind.ResourcesExhausted, self.program)
             }
         }
-        if process_holds_nul(self.directory ?? "") {
-            return SystemError.raised("chdir", SystemErrorKind.InvalidArgument, self.directory ?? "")
+        if let path = self.directory {
+            if path.has_nul() {
+                return SystemError.raised("chdir", SystemErrorKind.InvalidArgument, path.shown())
+            }
         }
         // Whole before anything is taken out of the command, so a refusal here
         // leaves it as it was.
@@ -1272,7 +1377,7 @@ extension Command {
         let all_there = self.take_passed(&var pairs)
         if all_there {
             var request = ProcessRequest(
-                program: self.program.c_bytes(), arguments: argv.first(),
+                program: self.program_bytes.c_bytes(), arguments: argv.first(),
                 environment: if let changes = envp { changes.first() as Int } else { 0 },
                 directory: if let path = self.directory { path.c_bytes() as Int } else { 0 },
                 standard_input: input.stands, standard_output: output.stands, standard_error: error.stands,
@@ -1284,7 +1389,7 @@ extension Command {
         if pid <= 0 {
             // Built first, since what follows may replace the failure's code.
             let failure = if all_there {
-                process_spawn_failure(0 - pid, self.program, self.directory ?? "")
+                process_spawn_failure(0 - pid, self.program, if let path = self.directory { path.shown() } else { "" })
             } else {
                 // An earlier spawn gave one to its child, or a file was closed.
                 SystemError.raised("spawn", SystemErrorKind.InvalidArgument, self.program)
@@ -1465,6 +1570,24 @@ func process_strings(head: String?, rest: &Vector<String>) unsafe -> ProcessStri
         i = i + 1
     }
     out[w] = 0 as UnsafePointer<Int8>
+    move strings
+}
+
+// The same for the program and arguments, which are paths: text with its NUL.
+func process_path_strings(head: Path, rest: &Vector<Path>) unsafe -> ProcessStrings? {
+    let slots = rest.len() + 2
+    guard let block = GlobalAllocator().alloc(slots * sizeof<UnsafePointer<Int8>>(), alignof<UnsafePointer<Int8>>()) else {
+        return None
+    }
+    let strings = ProcessStrings(block: block, slots: slots)
+    let out = strings.first()
+    out[0] = head.c_bytes()
+    var i = 0
+    while i < rest.len() {
+        out[i + 1] = rest[i].c_bytes()
+        i = i + 1
+    }
+    out[rest.len() + 1] = 0 as UnsafePointer<Int8>
     move strings
 }
 

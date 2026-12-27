@@ -25,7 +25,7 @@ func file(path: String, text: String) {
     if let up = at.parent() {
         assert(up.ensure_dir(), "scratch directory available")
     }
-    try! write_bytes(at.as_string(), try! text.to_data())
+    try! write_bytes(at.shown(), try! text.to_data())
 }
 
 // The key of a build given `modules`, each `NAME=DIR` under `scratch()`.
@@ -57,7 +57,7 @@ func link(path: String, target: String) {
     var ln = Command(program: "ln")
     try! ln.arg("-s")
     try! ln.arg(target)
-    try! ln.arg(at.as_string())
+    try! ln.arg(at.shown())
     assert((try! ln.wait()).success(), "ln -s {target} {path}")
 }
 

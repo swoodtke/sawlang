@@ -3,7 +3,9 @@
 // This pins what it returns for a good file, each refusal with its text, and the
 // refusal of `runtime` in a package's own `[sos]`.
 import blade.sosimg.{load_image_config, load_sos_config, pack_priorities, with_image_features}
-import std.path.{Path}
+import std.data.{Data}
+import std.directory.{Directory}
+import std.path.{Path, SystemText}
 
 func good() -> String {
     "[sos]\nemit = \"sosimg\"\ntarget = \"aarch64-unknown-none-elf\"\nlinker-script = \"box.ld\"\nnative = \"a.c  b.c\"\npriorities = \{ background = 0, low = 1, normal = 2, high = 3 \}\ndevice-window = \"0x1000\"\ndevice-window-size = 8192\ntarget-cpu = \"cortex-a53\"\ntarget-features = \"-neon,-fp-armv8\"\nruntime = \"../rt\"\n"
@@ -27,7 +29,31 @@ func expect(file: String, text: String, wanted: String) {
     assert(got.contains(wanted), "expected `{wanted}` in: {got}")
 }
 
+// An image file in a directory whose name is not text, which a system that
+// refuses such a name (macOS) cannot make: the directory stands as written,
+// since no string holds its real path, so the runtime keeps the relative spelling.
+func under_a_name_that_is_not_text() {
+    let root = Path(s: ".build/scratch/image_file_reader_odd")
+    var bytes = try! "x".to_data()
+    try! bytes.push(0xFF)
+    let dir = root.join(try! SystemText(bytes: bytes))
+    match Directory.create_all(dir) {
+        case Ok(_) -> {},
+        case Err(_) -> { return }
+    }
+    match load_image_config(dir.join("box.toml"), good(), "") {
+        case Ok(cfg) -> {
+            let want = "{dir.shown()}/../rt"
+            assert(cfg.runtime.equals(want), "runtime beside a directory that is not text, as written: {cfg.runtime}, not {want}")
+        },
+        case Err(e) -> panic("a good file in a directory that is not text was refused: {e}")
+    }
+    let _ = Directory.remove(dir)
+    let _ = Directory.remove(root)
+}
+
 func main() {
+    under_a_name_that_is_not_text()
     // A good file: every path is relative to the file's directory.
     match load_image_config(Path(s: "dir/box.image.toml"), good(), "") {
         case Ok(cfg) -> {

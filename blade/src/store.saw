@@ -32,6 +32,12 @@ extern "C" {
     func getpid() safe -> Int32
 }
 
+// The permissions of a shared store's directories and objects. A creation mask
+// that leaves the group's write bit must not let another user of the group
+// plant an object a later build links in.
+static STORE_DIRECTORY_MODE: Int = 0o755
+static STORE_FILE_MODE: Int = 0o644
+
 // The default bound, in entries: a generation holds half of it, enough for the
 // distinct processes of one full test run of an operating system's images.
 static STORE_ENTRIES: Int = 8192
@@ -124,7 +130,7 @@ func make_directories(path: Path) -> String {
             return problem
         }
     }
-    match Directory.create(path) {
+    match Directory.create(path, mode: STORE_DIRECTORY_MODE) {
         case Ok(_) -> "",
         case Err(e) -> if Directory.exists(path) { "" } else { "{e}" }
     }
@@ -208,7 +214,7 @@ extension ObjectStore {
             case Ok(entries) -> {
                 var i = 0
                 while i < entries.len() {
-                    let name = entries[i].file_name() ?? ""
+                    let name = entries[i].file_name()?.shown() ?? ""
                     i = i + 1
                     if name.starts_with("g") {
                         let n = name.substring(1, name.len()).to_int() ?? 0
@@ -232,7 +238,7 @@ extension ObjectStore {
             return move out
         }
         for file in files.iter() {
-            let words = try! (file.file_name() ?? "").split("-")
+            let words = try! (file.file_name()?.shown() ?? "").split("-")
             if words.len() == 3 && words[0].equals("bound") && words[1].starts_with("g") {
                 let n = words[1].substring(1, words[1].len()).to_int() ?? 0
                 let entries = words[2].to_int() ?? 0
@@ -423,7 +429,7 @@ extension ObjectStore {
         match Directory.list(Path(s: dir)) {
             case Ok(entries) -> {
                 for entry in entries.iter() {
-                    if self.published.contains(entry.as_string()) {
+                    if self.published.contains(entry.shown()) {
                         self.note("this build made more objects than the store keeps, and dropped some of its own: raise BLADE_CACHE_ENTRIES (now {self.entries})")
                     }
                     let _ = File.remove(entry)
@@ -471,7 +477,7 @@ func write_entry(pending: String, final: String, entry: Data) -> Result<Void, Sy
 
 // Writes `bytes` to the file at `path`, replacing what it holds.
 public func write_bytes(path: String, bytes: Data) -> Result<Void, SystemError> {
-    var file = try File.create(Path(s: path))
+    var file = try File.create(Path(s: path), mode: STORE_FILE_MODE)
     let _ = try file.write(bytes)
     try file.close()
     return

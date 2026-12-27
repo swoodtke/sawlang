@@ -28,7 +28,7 @@ func main() {
     assert(sh("cd {repo} && git add -A && git commit -q -m init && git tag v1.0.0"), "commit + tag")
 
     let cwd = try! Directory.current()
-    let url = "file://{cwd.as_string()}/{repo}"
+    let url = "file://{cwd.shown()}/{repo}"
 
     // A root package that depends on it by git.
     assert(sh("mkdir -p {root}"), "mkdir root")

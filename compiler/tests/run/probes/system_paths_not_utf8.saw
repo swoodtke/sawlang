@@ -1,22 +1,22 @@
 // probe: stated
-// about: a path the system gives that is not UTF-8 is the Err of kind InvalidUtf8 of Directory.current, Path.canonical, Directory.list and Env.executable_path, never a panic, beside each one's Ok on UTF-8 paths (SL-895)
+// about: a path the system gives that is not UTF-8 is an Ok path from Directory.current, Path.canonical and Directory.list whose text is the Err of kind InvalidUtf8, and Env.executable_path says InvalidUtf8, never a panic, beside each one's Ok on UTF-8 paths (SL-902)
 // speeds: -O0 -O2
 // leaks: none
 // prints: cwd Ok true
 // prints: canonical Ok true
 // prints: list Ok 0
 // prints: executable_path Ok true
-// prints: list InvalidUtf8 true
-// prints: cwd InvalidUtf8 true
-// prints: canonical InvalidUtf8 true
+// prints: list keeps the name true
+// prints: cwd not text true
+// prints: canonical not text true
 // prints: executable_path InvalidUtf8 true
 // prints: cleaned up true
 // The program makes a directory whose name ends in the byte 0xFF beside its
 // own binary, enters it, and hard-links its binary into it, then runs the link
 // as a child that reports its own executable path. The sites are exercised on
-// Linux, which takes the name, so there each InvalidUtf8 line is the site's
-// own Err; `tools/linux.py run-lane` runs it. On macOS the lines hold because
-// APFS refuses the name, so no path that is not UTF-8 can exist there.
+// Linux, which takes the name, so there each line holds of the path the
+// system gave; `tools/linux.py run-lane` runs it. On macOS the lines hold
+// because APFS refuses the name, so no path that is not UTF-8 can exist there.
 import std.directory.{Directory}
 import std.env.{Env}
 import std.path.{Path}
@@ -67,6 +67,14 @@ func is_invalid_utf8(e: &SystemError) -> Bool {
     e.kind() == SystemErrorKind.InvalidUtf8
 }
 
+// Whether the path's text is the Err of kind InvalidUtf8.
+func is_not_text(path: &Path) -> Bool {
+    match path.to_string() {
+        case Ok(_) -> false,
+        case Err(e) -> is_invalid_utf8(&e)
+    }
+}
+
 func child() unsafe {
     match Env.executable_path() {
         case Ok(_) -> print("executable_path UNEXPECTED ok"),
@@ -104,8 +112,8 @@ func main() unsafe {
     let nameable = mkdir((&var name) as UnsafePointer<Int8>, DIRECTORY_MODE) == 0
 
     match Directory.list(Path(s: ".")) {
-        case Ok(v) -> print("list InvalidUtf8 {}", not nameable && v.len() == 0),
-        case Err(e) -> print("list InvalidUtf8 {}", nameable && is_invalid_utf8(&e))
+        case Ok(v) -> print("list keeps the name {}", if nameable { v.len() == 1 && is_not_text(&v[0]) } else { v.len() == 0 }),
+        case Err(e) -> print("list UNEXPECTED {}", e)
     }
     var linked = false
     if nameable {
@@ -118,12 +126,12 @@ func main() unsafe {
         assert(chdir((&var name) as UnsafePointer<Int8>) == 0, "chdir refused")
     }
     match Directory.current() {
-        case Ok(_) -> print("cwd InvalidUtf8 {}", not nameable),
-        case Err(e) -> print("cwd InvalidUtf8 {}", nameable && is_invalid_utf8(&e))
+        case Ok(p) -> print("cwd not text {}", if nameable { is_not_text(&p) } else { true }),
+        case Err(e) -> print("cwd UNEXPECTED {}", e)
     }
     match Path(s: ".").canonical() {
-        case Ok(_) -> print("canonical InvalidUtf8 {}", not nameable),
-        case Err(e) -> print("canonical InvalidUtf8 {}", nameable && is_invalid_utf8(&e))
+        case Ok(p) -> print("canonical not text {}", if nameable { is_not_text(&p) } else { true }),
+        case Err(e) -> print("canonical UNEXPECTED {}", e)
     }
     if linked {
         var c = Command(program: "./copy")

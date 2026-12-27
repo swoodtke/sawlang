@@ -203,11 +203,11 @@ extern "C" {
 // file, never a half-written one.
 public func write_lock(res: &Resolution, manifest_hash: String, path: Path) -> Bool {
     let text = serialize(&res, manifest_hash)
-    let written = Path(s: "{path.as_string()}.{getpid()}.tmp")
+    let written = Path(s: "{path.shown()}.{getpid()}.tmp")
     let f = match File.create(written) {
         case Ok(handle) -> move handle,
         case Err(e) -> {
-            print("warning: could not create {written.as_string()}: {e}")
+            print("warning: could not create {written.shown()}: {e}")
             return false
         }
     }
@@ -215,7 +215,7 @@ public func write_lock(res: &Resolution, manifest_hash: String, path: Path) -> B
     match f.write(try! text.to_data()) {
         case Ok(_) -> {},
         case Err(e) -> {
-            print("warning: could not write {written.as_string()}: {e}")
+            print("warning: could not write {written.shown()}: {e}")
             let _ = File.remove(written)
             return false
         }
@@ -223,7 +223,7 @@ public func write_lock(res: &Resolution, manifest_hash: String, path: Path) -> B
     match File.rename(written, path) {
         case Ok(_) -> true,
         case Err(e) -> {
-            print("warning: could not replace {path.as_string()}: {e}")
+            print("warning: could not replace {path.shown()}: {e}")
             let _ = File.remove(written)
             false
         }

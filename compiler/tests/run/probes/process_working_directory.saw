@@ -55,7 +55,7 @@ func placed(program: String, directory: String) -> Command {
 func whereabouts(command: Command) -> String {
     let all = try! command.output()
     let path = Path(all.stdout.trim())
-    "\"{path.file_name() ?? ""}\""
+    "\"{path.file_name()?.shown() ?? ""}\""
 }
 
 func all(outer: Path) -> String {
@@ -64,7 +64,7 @@ func all(outer: Path) -> String {
     var asks = placed("pwd", "inner")
     try! asks.arg("-P")
     let there = whereabouts(move asks)
-    try! said.append("the child is in {there}, this process is where it was: {(try! Directory.current()).as_string() == before.as_string()}\n")
+    try! said.append("the child is in {there}, this process is where it was: {(try! Directory.current()).shown() == before.shown()}\n")
 
     let relative = told(placed("./tool", "inner").output())
     try! said.append("a relative program: from the child's directory {relative}, from this process's {told(Command(program: "./tool").output())}\n")
@@ -74,18 +74,18 @@ func all(outer: Path) -> String {
 
     var moves = placed("pwd", "inner")
     try! moves.arg("-P")
-    let first = Path((try! moves.output()).stdout.trim()).file_name() ?? ""
+    let first = Path((try! moves.output()).stdout.trim()).file_name()?.shown() ?? ""
     try! Directory.set_current(outer.join("inner"))
     let second = Path((try! moves.output()).stdout.trim())
     try! Directory.set_current(outer)
-    try! said.append("a relative directory moves with this process: \"{first}\", \"{if (second.parent()!.file_name() ?? "") == "inner" { "deeper" } else { second.as_string() }}\"\n")
+    try! said.append("a relative directory moves with this process: \"{first}\", \"{if (second.parent()!.file_name()?.shown() ?? "") == "inner" { "deeper" } else { second.shown() }}\"\n")
 
     var last = placed("pwd", "nowhere")
     try! last.arg("-P")
     last.working_directory(Path("inner"))
     last.working_directory(outer)
     let now = whereabouts(move last)
-    try! said.append("the last call wins: {if now == "\"{outer.file_name()!}\"" { "\"outer\"" } else { now }}\n")
+    try! said.append("the last call wins: {if now == "\"{outer.file_name()!.shown()}\"" { "\"outer\"" } else { now }}\n")
 
     let log = try! File.create(Path("log"))
     var logs = sh("basename \"$(pwd -P)\"")
@@ -96,7 +96,7 @@ func all(outer: Path) -> String {
     try! said.append("a file it redirects to is this process's: \"{(try! (try! wrote.read()).to_string()).trim()}\"\n")
 
     // Each of these would make `ran` if its program were started.
-    let mark = outer.join("ran").as_string()
+    let mark = outer.join("ran").shown()
     try! said.append("not there: {refused(mark, "nowhere")}, about \"{subject_of("nowhere")}\"\n")
     let is_not_directory = match kind_of("tool") { case NotDirectory -> true, case _ -> false }
     try! said.append("a file: {refused(mark, "tool")}, NotDirectory {is_not_directory}\n")
@@ -160,5 +160,5 @@ func main() {
     print("in a thread: {if in_a_thread == expected { "the same" } else { in_a_thread }}")
     print("descriptors left open: {}", open_descriptors() - before)
     try! Directory.set_current(Path(root))
-    made("chmod 700 '{outer.as_string()}/locked'; rm -rf '{outer.as_string()}'")
+    made("chmod 700 '{outer.shown()}/locked'; rm -rf '{outer.shown()}'")
 }

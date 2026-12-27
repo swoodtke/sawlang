@@ -6,7 +6,7 @@
 
 import std.env.{c_string_length}
 import std.file.{FileKind, read_kind}
-import std.path.{Path, system_text}
+import std.path.{Path}
 import std.systemerror.{SystemError, SystemErrorKind}
 
 extern "C" {
@@ -34,9 +34,8 @@ extern "C" {
     func __saw_rt_release_text(text: UnsafePointer<Int8>)
 }
 
-// mkdir(2)'s mode, 0755: a directory needs its search bit to be entered,
-// which a file's creation permission leaves out.
-static DIRECTORY_MODE: Int = 493
+// The most a directory's creation permission may hold; the runtime refuses more.
+static MAX_DIRECTORY_MODE: Int = 0o777
 static DOT: Int8 = 46
 static SEPARATOR: Byte = 47
 
@@ -54,15 +53,14 @@ extension Directory {
     /// directory is empty. Returns `Err(SystemError)` with the reason
     /// opendir(3) refused, such as `NotFound` or `PermissionDenied`; a path
     /// holding a NUL byte is `InvalidArgument`, and a list that cannot grow
-    /// is `ResourcesExhausted`. An entry whose name is not valid UTF-8, which
-    /// no `Path` can hold yet, fails the whole listing with `InvalidUtf8`
-    /// (SL-902).
+    /// is `ResourcesExhausted`. An entry whose name is not UTF-8 is listed like
+    /// any other, and its path is as good as the rest.
     public static func list(path: Path) unsafe -> Result<Vector<Path>, SystemError> {
-        let text = path.as_string()
+        let text = path.shown()
         var status = 0
         var opened: UnsafePointer<Int8>? = None
-        if borrow let name = text.c_string() {
-            opened = __saw_rt_fs_opendir(name, (&var status) as UnsafePointer<Int>)
+        if not path.has_nul() {
+            opened = __saw_rt_fs_opendir(path.c_bytes(), (&var status) as UnsafePointer<Int>)
         } else {
             return SystemError.raised("opendir", SystemErrorKind.InvalidArgument, text)
         }
@@ -87,14 +85,7 @@ extension Directory {
             if is_dot_entry(name) {
                 continue
             }
-            let entry_name = match system_text("readdir", text, name, c_string_length(name)) {
-                case Ok(decoded) -> decoded,
-                case Err(failure) -> {
-                    let _ = __saw_rt_fs_closedir(stream)
-                    return failure
-                }
-            }
-            let full = path.join(entry_name)
+            let full = path.joined(name, c_string_length(name), false)
             match result.push(full) {
                 case Ok(_) -> {},
                 case Err(_) -> {
@@ -109,59 +100,93 @@ extension Directory {
         return move result
     }
 
-    /// Creates the directory at `path`, with permission 0755.
+    /// Creates the directory at `path`, with the permissions `mode` less the
+    /// process's creation mask (`Process.creation_mask`).
+    ///
+    /// The default `0o777` under the usual mask of `0o022` gives `0o755`.
+    /// `mode` is 0 to `0o777`; a bigger one, the set-group-id and sticky bits
+    /// among them, is `InvalidArgument`, since a system may drop those bits
+    /// without a word. `File.set_mode` sets them.
     ///
     /// Returns `Err(SystemError)` with the reason mkdir(2) refused, such as
     /// `AlreadyExists`, or `NotFound` when a parent is missing; a path
     /// holding a NUL byte is `InvalidArgument`.
-    public static func create(path: Path) unsafe -> Result<Void, SystemError> {
-        let text = path.as_string()
-        if borrow let name = text.c_string() {
-            let status = __saw_rt_fs_mkdir(name, DIRECTORY_MODE)
+    ///
+    /// ```saw
+    /// import std.directory.{Directory}
+    /// import std.path.{Path}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// static PRIVATE: Int = 0o700
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     try Directory.create(Path(s: "scratch"), mode: PRIVATE)
+    /// }
+    /// ```
+    public static func create(path: Path, mode: Int = 0o777) unsafe -> Result<Void, SystemError> {
+        if not path.has_nul() {
+            let status = __saw_rt_fs_mkdir(path.c_bytes(), mode)
             if status != 0 {
-                return SystemError.of("mkdir", 0 - status, text)
+                return SystemError.of("mkdir", 0 - status, path.shown())
             }
             return
         } else {
-            return SystemError.raised("mkdir", SystemErrorKind.InvalidArgument, text)
+            return SystemError.raised("mkdir", SystemErrorKind.InvalidArgument, path.shown())
         }
     }
 
     /// Creates the directory at `path` and every missing directory above it,
-    /// each with permission 0755.
+    /// each with the permissions `mode` less the creation mask, as `create` has
+    /// them.
     ///
     /// A directory already there is success, one another process makes
-    /// meanwhile included. Returns `Err(SystemError)` naming the directory that
+    /// meanwhile included, and keeps its permissions. A `mode` outside 0 to
+    /// `0o777` is `InvalidArgument` and makes nothing, even when every directory
+    /// is there. Returns `Err(SystemError)` naming the directory that
     /// could not be made, with the reason mkdir(2) refused: `AlreadyExists` when
     /// something that is not a directory has its name. The directories made
     /// before a failure stay. An empty path is `NotFound`, and a path holding a
     /// NUL byte is `InvalidArgument` and makes nothing.
-    public static func create_all(path: Path) unsafe -> Result<Void, SystemError> {
+    ///
+    /// ```saw
+    /// import std.directory.{Directory}
+    /// import std.path.{Path}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     try Directory.create_all(Path(s: "out/objects/release"))
+    /// }
+    /// ```
+    public static func create_all(path: Path, mode: Int = 0o777) unsafe -> Result<Void, SystemError> {
+        // Checked first, so that a refused mode is refused when everything is
+        // there too.
+        if mode < 0 || mode > MAX_DIRECTORY_MODE {
+            return SystemError.raised("mkdir", SystemErrorKind.InvalidArgument, path.shown())
+        }
         if Directory.exists(path) {
             return
         }
-        let text = path.as_string()
         // Checked whole, so that no directory above a refused name is made.
-        if text.index_of(0).is_some() {
-            return SystemError.raised("mkdir", SystemErrorKind.InvalidArgument, text)
+        let text = try path.to_system_text() catch {
+            return SystemError.raised("mkdir", SystemErrorKind.InvalidArgument, path.shown())
         }
         var k = 1
         while k < text.len() {
             if text.byte_at(k) == SEPARATOR && text.byte_at(k - 1) != SEPARATOR {
-                try Directory.create_missing(Path(s: text.substring(0, k)))
+                try Directory.create_missing(Path(s: text.substring(0, k)), mode)
             }
             k = k + 1
         }
-        Directory.create_missing(path)
+        Directory.create_missing(path, mode)
     }
 
     // Creates the directory at `path` unless one is there. The second question
     // settles a race: whoever else made it, it exists.
-    static func create_missing(path: Path) unsafe -> Result<Void, SystemError> {
+    static func create_missing(path: Path, mode: Int) unsafe -> Result<Void, SystemError> {
         if Directory.exists(path) {
             return
         }
-        let made = Directory.create(path)
+        let made = Directory.create(path, mode)
         if made.is_err() && Directory.exists(path) {
             return
         }
@@ -175,15 +200,14 @@ extension Directory {
     /// the portable kinds have no word for, and a path holding a NUL byte is
     /// `InvalidArgument`.
     public static func remove(path: Path) unsafe -> Result<Void, SystemError> {
-        let text = path.as_string()
-        if borrow let name = text.c_string() {
-            let status = __saw_rt_fs_rmdir(name)
+        if not path.has_nul() {
+            let status = __saw_rt_fs_rmdir(path.c_bytes())
             if status != 0 {
-                return SystemError.of("rmdir", 0 - status, text)
+                return SystemError.of("rmdir", 0 - status, path.shown())
             }
             return
         } else {
-            return SystemError.raised("rmdir", SystemErrorKind.InvalidArgument, text)
+            return SystemError.raised("rmdir", SystemErrorKind.InvalidArgument, path.shown())
         }
     }
 
@@ -191,16 +215,15 @@ extension Directory {
     ///
     /// Returns `Err(SystemError)` with the reason getcwd(3) failed, such as
     /// `NotFound` when the directory was removed or `PermissionDenied` when a
-    /// directory above it cannot be read, and `InvalidUtf8` when the path is
-    /// not valid UTF-8, which no `Path` can hold yet (SL-902).
+    /// directory above it cannot be read.
     public static func current() unsafe -> Result<Path, SystemError> {
         var status = 0
         guard let found = __saw_rt_fs_getcwd((&var status) as UnsafePointer<Int>) else {
             return SystemError.of("getcwd", status)
         }
-        let decoded = system_text("getcwd", found, c_string_length(found))
+        let here = Path.from_system(found, c_string_length(found))
         __saw_rt_release_text(found)
-        return Path(s: try decoded)
+        return here
     }
 
     /// Makes `path` the process's current working directory.
@@ -209,15 +232,14 @@ extension Directory {
     /// `NotFound` or `PermissionDenied`; text holding a NUL byte is
     /// `InvalidArgument`.
     public static func set_current(path: Path) unsafe -> Result<Void, SystemError> {
-        let text = path.as_string()
-        if borrow let name = text.c_string() {
-            let status = __saw_rt_fs_chdir(name)
+        if not path.has_nul() {
+            let status = __saw_rt_fs_chdir(path.c_bytes())
             if status != 0 {
-                return SystemError.of("chdir", 0 - status, text)
+                return SystemError.of("chdir", 0 - status, path.shown())
             }
             return
         } else {
-            return SystemError.raised("chdir", SystemErrorKind.InvalidArgument, text)
+            return SystemError.raised("chdir", SystemErrorKind.InvalidArgument, path.shown())
         }
     }
 

@@ -511,7 +511,7 @@ func main() unsafe {
     let root = Path(s: "/tmp")
     let place = root.join("saw_probe_start_{getpid()}")
     try! Directory.create(place)
-    let dir = place.as_string()
+    let dir = place.shown()
     let _ = shell_said("cd '{dir}' && printf '#!/bin/sh\\necho runs here, writes to the pipe\\n' > tool && chmod +x tool",
                        Setup())
     var placed = Setup()

@@ -9,6 +9,7 @@
 // prints: opened twice, one position each: "err "
 // prints: closed before the spawn: "out "
 // prints: what each read of eight bytes: "ab", "cd", "ef", "gh"
+// prints: a file opened to update is lent to read: "abcd"
 // prints: the child waits for its input: "late", exited with code 0
 // prints: a wait ends with the child: exited with code 0, while the one it left behind writes on: "left behind"
 // prints: a lock lives as long as a child has the file: false, true
@@ -119,6 +120,14 @@ func all(place: String) -> String {
     let middle = try! (try! source.read(size: 2)).to_string()
     try! said.append("what each read of eight bytes: \"{start}\", \"{next}\", \"{middle}\", \"{eight(&takes)}\"\n")
 
+    put(path, "abcdefgh")
+    var updated = try! File.open_update(path)
+    var reads_four = Command(program: "dd")
+    try! reads_four.args(["bs=4", "count=1"])
+    reads_four.discard_stderr()
+    try! reads_four.redirect_stdin(from: &updated)
+    try! said.append("a file opened to update is lent to read: \"{eight(&reads_four)}\"\n")
+
     try! said.append(from_a_fifo(place))
     try! said.append(behind(place))
 
@@ -227,7 +236,7 @@ func behind(place: String) -> String {
     let status = try! leaves.wait()
     let _ = try! sh("echo >'{go}'; read x <'{done}'").wait()
     let wrote = contents(path)
-    let _ = try! sh("rm '{go}' '{done}' '{path.as_string()}'").wait()
+    let _ = try! sh("rm '{go}' '{done}' '{path.shown()}'").wait()
     "a wait ends with the child: {status}, while the one it left behind writes on: \"{wrote.trim()}\"\n"
 }
 
@@ -253,7 +262,7 @@ func open_descriptors() -> Int {
 
 func main() {
     let root = match Env.get("TMPDIR") { case Ok(set) -> set, case Err(_) -> "/tmp" }
-    let place = Path(root).join("saw_probe_redirect_{getpid()}").as_string()
+    let place = Path(root).join("saw_probe_redirect_{getpid()}").shown()
     // The reactor, and whatever else a first use opens, is open before the count.
     let _ = all(place)
     let before = open_descriptors()

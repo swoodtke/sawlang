@@ -11,22 +11,22 @@ import std.path.{Path}
 func main() {
     let p = Path(s: "/home/user/docs/file.txt")
 
-    print("Path: {p.as_string()}")
+    print("Path: {p.shown()}")
 
     if let parent = p.parent() {
-        print("Parent: {parent.as_string()}")
+        print("Parent: {parent.shown()}")
     }
 
     if let name = p.file_name() {
-        print("File name: {name}")
+        print("File name: {name.shown()}")
     }
 
     if let stem = p.stem() {
-        print("Stem: {stem}")
+        print("Stem: {stem.shown()}")
     }
 
     if let ext = p.file_extension() {
-        print("Extension: {ext}")
+        print("Extension: {ext.shown()}")
     }
 
     if p.is_absolute() {
@@ -38,6 +38,6 @@ func main() {
     // Test join
     if let parent = p.parent() {
         let joined = parent.join("subdir")
-        print("Joined: {joined.as_string()}")
+        print("Joined: {joined.shown()}")
     }
 }

@@ -19,7 +19,7 @@ import std.process.{Command}
 
 func canonical_text(p: String) -> String {
     match Path(s: p).canonical() {
-        case Ok(found) -> found.as_string(),
+        case Ok(found) -> found.shown(),
         case Err(e) -> "{e}"
     }
 }

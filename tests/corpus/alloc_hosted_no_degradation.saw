@@ -36,5 +36,5 @@ func main() {
     // `Directory.current` still answers, and its `Err` carries only what getcwd(3)
     // reported.
     let cwd = try! Directory.current()
-    print(cwd.as_string().len() > 0)    // true
+    print(cwd.shown().len() > 0)    // true
 }

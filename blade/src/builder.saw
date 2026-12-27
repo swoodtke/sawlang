@@ -887,7 +887,7 @@ extension Builder {
     // another runtime is another object.
     func object_tools(&self, cfg: &SosConfig, saw_clang: String, obj: String, runtime: String) -> String {
         let words = compiler_words(self.compiler())
-        var held = Path(s: obj).file_name() ?? obj
+        var held = Path(s: obj).file_name()?.shown() ?? obj
         var i = 0
         while i < words.len() {
             if (words.get(i) ?? "").starts_with("--sanitize") {
@@ -991,7 +991,7 @@ extension Builder {
         var names = Vector<String>()
         var dirs = Vector<String>()
         try! names.push(self.manifest.name())
-        try! dirs.push(self.manifest.root_dir.as_string())
+        try! dirs.push(self.manifest.root_dir.shown())
         var i = 0
         while i < res.len() {
             try! names.push(res.name(i))
@@ -1423,7 +1423,7 @@ extension Builder {
     // The refusal of `unknown`, a `[lint]` name sawc does not hold: sawc's own
     // account of it (which names the nearest name), behind the manifest's path.
     func unknown_lint_message(&self, unknown: &UnknownLintName) -> String {
-        let named = self.manifest.root_dir.join("Saw.toml").as_string()
+        let named = self.manifest.root_dir.join("Saw.toml").shown()
         var ask = self.compiler_query()
         try! ask.arg("lint")
         try! ask.arg("-W")
@@ -1511,7 +1511,7 @@ extension Builder {
         match load_sos_config(self.manifest.root_dir, self.requested_target) {
             case Ok(found) -> { sos_cfg = move found },
             case Err(e) -> {
-                let named = self.manifest.root_dir.join("Saw.toml").as_string()
+                let named = self.manifest.root_dir.join("Saw.toml").shown()
                 return BuildError(msg: sos_failure_text(named, "{e}"))
             }
         }
@@ -1647,7 +1647,7 @@ extension Builder {
     // The name an image file gives its images: its own, without `.toml` and
     // without a trailing `.image`. It names the directory they are built in.
     func image_file_name(&self) -> Result<String, BuildError> {
-        guard let name = image_name_of(Path(s: self.image).file_name() ?? self.image) else {
+        guard let name = image_name_of(Path(s: self.image).file_name()?.shown() ?? self.image) else {
             return BuildError(msg: "blade build: `--image {self.image}` has no name to build in: its file name is nothing without `.toml` and `.image`")
         }
         name
@@ -1669,7 +1669,7 @@ extension Builder {
             case Ok(real) -> real,
             case Err(e) -> { return BuildError(msg: "{self.image}: {e}") }
         }
-        let mine = relative_path(package.as_string(), file.as_string())
+        let mine = relative_path(package.shown(), file.shown())
         let record = layout.artifact("image-file")
         let held = read_file(record).trim()
         if held.equals(mine) {
@@ -1677,8 +1677,8 @@ extension Builder {
         }
         if not held.is_empty() {
             if let other = try? package.join(held).canonical() {
-                if not other.as_string().equals(file.as_string()) {
-                    return BuildError(msg: "blade build: `--image {self.image}` would build in {layout.dir()}, which holds the image of {other.as_string()}: two image files of one name cannot take turns in a directory; rename one, or give each its own --out-dir")
+                if other != file {
+                    return BuildError(msg: "blade build: `--image {self.image}` would build in {layout.dir()}, which holds the image of {other.shown()}: two image files of one name cannot take turns in a directory; rename one, or give each its own --out-dir")
                 }
             }
         }
@@ -1851,7 +1851,7 @@ extension Builder {
         var names = Vector<String>()
         var dirs = Vector<String>()
         try! names.push(self.manifest.name())
-        try! dirs.push(self.manifest.root_dir.as_string())
+        try! dirs.push(self.manifest.root_dir.shown())
         var i = 0
         while i < res.len() {
             try! names.push(res.name(i))
@@ -2227,7 +2227,7 @@ extension Builder {
             match has_sos_table(self.manifest.root_dir) {
                 case Ok(stated) -> { return self.build_over_runtime(stated, force) },
                 case Err(e) -> {
-                    let named = self.manifest.root_dir.join("Saw.toml").as_string()
+                    let named = self.manifest.root_dir.join("Saw.toml").shown()
                     return BuildError(msg: sos_failure_text(named, "{e}"))
                 }
             }
@@ -2236,7 +2236,7 @@ extension Builder {
         match load_sos_config(self.manifest.root_dir, self.requested_target) {
             case Ok(found) -> { sos_cfg = move found },
             case Err(e) -> {
-                let named = self.manifest.root_dir.join("Saw.toml").as_string()
+                let named = self.manifest.root_dir.join("Saw.toml").shown()
                 return BuildError(msg: sos_failure_text(named, "{e}"))
             }
         }

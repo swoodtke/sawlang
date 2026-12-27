@@ -915,7 +915,7 @@ or `-tag`.
   already (the check and the creation are one step, so of two callers one wins and
   the other is told), `4` read and write creating-if-absent, emptying nothing. A
   runtime older than modes 3 and 4 answers them `-Invalid`. An unrecognized mode is `-Invalid`. `perm` is the creation
-  permission (`0644` from std), read by the kernel only when the mode creates, and
+  permission (`0666` from std unless the caller says), read by the kernel only when the mode creates, and
   0..`0777`: a `perm` above that is `-Invalid`, since a host may drop the higher
   bits without a word (macOS drops all of them), and a caller that wants them
   sets them with `__saw_rt_fs_set_mode`.

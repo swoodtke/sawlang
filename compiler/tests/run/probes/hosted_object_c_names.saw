@@ -27,7 +27,7 @@ func use_the_system(name: String) unsafe -> Int {
         case Err(_) -> {}
     }
     match Directory.current() {
-        case Ok(current) -> { found = found + current.as_string().len() },
+        case Ok(current) -> { found = found + current.shown().len() },
         case Err(_) -> {}
     }
     match Env.get(name) {
@@ -39,7 +39,7 @@ func use_the_system(name: String) unsafe -> Int {
         case Err(_) -> {}
     }
     match path.canonical() {
-        case Ok(canonical) -> { found = found + canonical.as_string().len() },
+        case Ok(canonical) -> { found = found + canonical.shown().len() },
         case Err(_) -> {}
     }
     let command = Command(program: name)

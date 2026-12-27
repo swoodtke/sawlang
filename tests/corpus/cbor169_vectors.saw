@@ -56,9 +56,9 @@ func vector_names(kind: String) -> Vector<String> {
     var i = 0
     while i < entries.len() {
         if let ext = borrow entries[i].file_extension() {
-            if ext.equals("cbor") {
+            if ext.is("cbor") {
                 if let stem = borrow entries[i].stem() {
-                    try! out.push(stem)
+                    try! out.push(stem.shown())
                 }
             }
         }

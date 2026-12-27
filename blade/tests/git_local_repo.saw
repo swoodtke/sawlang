@@ -26,7 +26,7 @@ func main() {
     assert(sh("cd {repo} && echo '# note' >> Saw.toml && git add -A && git commit -q -m more && git tag v1.2.0"), "commit + tag v1.2.0")
 
     let cwd = try! Directory.current()
-    let url = "file://{cwd.as_string()}/{repo}"
+    let url = "file://{cwd.shown()}/{repo}"
 
     guard let tags = ls_remote_tags(url) else {
         panic("git ls-remote failed for {url}")

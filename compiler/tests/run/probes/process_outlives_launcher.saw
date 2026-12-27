@@ -58,7 +58,7 @@ func main() -> Int {
         return launches(words[2], words[3], words[4])
     }
     let root = match Env.get("TMPDIR") { case Ok(set) -> set, case Err(_) -> "/tmp" }
-    let place = Path(root).join("saw_probe_launcher_{getpid()}").as_string()
+    let place = Path(root).join("saw_probe_launcher_{getpid()}").shown()
     let log = "{place}.log"
     let gate = "{place}.gate"
     let done = "{place}.done"

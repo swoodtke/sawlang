@@ -1152,7 +1152,7 @@ func lsp_real(path: String) -> String {
         return ""
     }
     match Path(s: path).canonical() {
-        case Ok(found) -> found.as_string(),
+        case Ok(found) -> (try? found.to_string()) ?? "",
         case Err(_) -> ""
     }
 }

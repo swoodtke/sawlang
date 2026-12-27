@@ -701,10 +701,16 @@ modules do.
   terminal parks. `File.metadata(path:)` gives a file's kind (pipes, sockets and devices
   included), size, mode, owner, links, identity and four times with
   nanoseconds, `File.permits` asks what this user may do with it, and
-  `Env.core_count()` gives the machine's cores. `SystemText` holds an
-  argument or a file name that may not be UTF-8: `Env.system_args()` returns
-  every argument as the system gave it, where `Env.args()` fails for one that
-  is not UTF-8.
+  `Env.core_count()` gives the machine's cores. `File.create` and
+  `Directory.create` take a `mode:` that the process's umask (`Process.creation_mask()`)
+  narrows, as C's do; `File.create_new`, `open_update`, hard and symbolic links,
+  `set_mode`, `set_times` and `set_owner` cover what `touch`, `chmod` and `ln` need.
+  `SystemText` holds an argument or a file name that may not be UTF-8:
+  `Env.system_args()` returns every argument as the system gave it, where
+  `Env.args()` fails for one that is not UTF-8.
+  A `Path` holds any file name the system can have, so a file whose
+  name is not UTF-8 is listed, opened and removed like the rest; `to_string()`
+  asks for its text, and `shown()` gives text for a message.
 - **std.console**: standard input. `read_line()` returns `None` at the end of
   input, and `read_all()` the bytes that are left. A task waiting for a pipe or
   a terminal parks. `print_error`, in the prelude, is `print` to standard error.

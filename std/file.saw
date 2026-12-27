@@ -21,7 +21,7 @@
 
 import std.console.{console_read_some, console_seek}
 import std.data.{Data}
-import std.path.{Path, system_text}
+import std.path.{Path}
 import std.spinlock.{SpinLock}
 import std.systemerror.{SystemError, SystemErrorKind, system_error_kind}
 import std.task.{__saw_park_channel, io_wait, yield_now}
@@ -56,6 +56,15 @@ extern "C" {
     // 0 when this process may use `path` as `wanted` says, a negated tag when
     // it may not or cannot be asked.
     func __saw_rt_fs_access(directory: Int, path: UnsafePointer<Int8>, wanted: Int, follow: Int) -> Int
+    // Each returns 0, or a negated portable tag. `times` holds six words: for
+    // the access time and then the modification time, what to do (0 keep, 1
+    // now, 2 as given), seconds and nanoseconds. `owner` and `group` are -1 to
+    // keep one.
+    func __saw_rt_fs_set_mode(directory: Int, path: UnsafePointer<Int8>, mode: Int, follow: Int) -> Int
+    func __saw_rt_fs_set_times(directory: Int, path: UnsafePointer<Int8>, follow: Int, times: UnsafePointer<Int64>) -> Int
+    func __saw_rt_fs_set_owner(directory: Int, path: UnsafePointer<Int8>, owner: Int, group: Int, follow: Int) -> Int
+    func __saw_rt_fs_link(existing_directory: Int, existing: UnsafePointer<Int8>, new_directory: Int, new: UnsafePointer<Int8>, follow: Int) -> Int
+    func __saw_rt_fs_symlink(text: UnsafePointer<Int8>, directory: Int, path: UnsafePointer<Int8>) -> Int
     // The text a symbolic link holds, the caller's to give back through
     // `__saw_rt_release_text`, or NULL with the positive tag in `status_out`.
     func __saw_rt_fs_readlink(directory: Int, path: UnsafePointer<Int8>, status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>?
@@ -112,7 +121,11 @@ extern "C" {
 enum OpenMode: UInt8 {
     case Read = 0,
     case WriteTruncate = 1,
-    case Append = 2
+    case Append = 2,
+    // Writes, creating the file, and fails with `AlreadyExists` when it is there.
+    case CreateNew = 3,
+    // Reads and writes, creating the file and emptying nothing.
+    case Update = 4
 }
 
 // Where an lseek(2) offset is measured from: POSIX's `SEEK_SET`, `SEEK_CUR`
@@ -123,10 +136,15 @@ enum SeekOrigin: UInt8 {
     case End = 2
 }
 
-// The creation permission, which an open that creates nothing ignores, and
-// the one a created file gets: 0644.
+// The creation permission an open that creates nothing ignores.
 static NO_PERMISSION: Int = 0
-static CREATED_PERMISSION: Int = 420
+// What `set_times` is told to do with one time, and the words it takes for each.
+static TIME_KEEP: Int64 = 0
+static TIME_NOW: Int64 = 1
+static TIME_GIVEN: Int64 = 2
+static TIME_WORDS: Int = 3
+// What `set_owner` is told to keep.
+static KEEP_ID: Int = -1
 // The descriptor of a closed file, which the deinit leaves alone.
 static CLOSED: Int = -1
 
@@ -190,6 +208,20 @@ public enum FileKind {
     case BlockDevice,
     /// What the system has no name for here.
     case Other
+}
+
+/// What `File.set_times` does with one of a file's times.
+///
+/// `Now` is a case of its own and not a `Timestamp.now()`: the system lets
+/// whoever may write a file set its times to now, and only its owner set
+/// another time.
+public enum TimeChange {
+    /// Leaves the time as it is.
+    case Keep,
+    /// Sets the time to the system's clock at the moment of the call.
+    case Now,
+    /// Sets the time to `time`.
+    case To(time: Timestamp)
 }
 
 /// What a program may ask of a file, for `File.permits`.
@@ -262,8 +294,10 @@ public struct File {
     // writes may wait without end. Settled at the open, so a file with one
     // pays nothing for the question later.
     private stream: Bool
-    // Whether it was opened to write, and so not to read.
+    // Whether it was opened to write, and whether to read. An update file does
+    // both, so a child can be given it as either of its streams.
     private writes: Bool
+    private reads: Bool
     // Whether the last read of a stream found its end. macOS reports a FIFO's
     // end until it has been read once and never again.
     private at_end: Bool
@@ -338,19 +372,97 @@ extension File {
 
     /// Creates the file at `path` for writing, emptying a file already there.
     ///
+    /// A file made here has the permissions `mode` less the process's creation
+    /// mask (`Process.creation_mask`): the default `0o666` under the usual mask
+    /// of `0o022` gives `0o644`. A file already there keeps the permissions it
+    /// has. `mode` is 0 to `0o777`; a bigger one, the set-user-id, set-group-id
+    /// and sticky bits among them, is `InvalidArgument`, since a system may drop
+    /// those bits without a word. `File.set_mode` sets them.
+    ///
     /// Returns `Err(SystemError)` with the reason open(2) refused, or
     /// `InvalidArgument` as `open` does.
-    public static func create(path: Path) unsafe -> Result<File, SystemError> {
-        File.opened(path, OpenMode.WriteTruncate, CREATED_PERMISSION)
+    ///
+    /// ```saw
+    /// import std.data.{Data}
+    /// import std.file.{File}
+    /// import std.path.{Path}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// static PRIVATE: Int = 0o600
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     let key = try File.create(Path(s: "session.key"), mode: PRIVATE)
+    ///     let _ = try key.write(try! "secret\n".to_data())
+    /// }
+    /// ```
+    public static func create(path: Path, mode: Int = 0o666) unsafe -> Result<File, SystemError> {
+        File.opened(path, OpenMode.WriteTruncate, mode)
+    }
+
+    /// Creates the file at `path` for writing, and fails with `AlreadyExists`
+    /// when something is there already, a symbolic link included, even one that
+    /// leads nowhere.
+    ///
+    /// The check and the creation are one step of the system's, so of two
+    /// callers that ask for one name at once, one wins and the other is told:
+    /// a lock file or a unique temporary name needs no `exists` first. `mode`
+    /// is as `create` has it.
+    ///
+    /// ```saw
+    /// import std.file.{File}
+    /// import std.path.{Path}
+    /// import std.systemerror.{SystemError, SystemErrorKind}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     match File.create_new(Path(s: "build.lock")) {
+    ///         case Ok(_) -> print("this process holds the lock"),
+    ///         case Err(e) -> {
+    ///             if e.kind() != SystemErrorKind.AlreadyExists {
+    ///                 return e
+    ///             }
+    ///             print("another process does")
+    ///         }
+    ///     }
+    /// }
+    /// ```
+    public static func create_new(path: Path, mode: Int = 0o666) unsafe -> Result<File, SystemError> {
+        File.opened(path, OpenMode.CreateNew, mode)
+    }
+
+    /// Opens the file at `path` to read and write, creating it when it is
+    /// absent and emptying nothing.
+    ///
+    /// The position starts at the beginning, so a write overwrites what is
+    /// there; `seek_end` goes past it. `mode` is as `create` has it.
+    ///
+    /// ```saw
+    /// import std.data.{Data}
+    /// import std.file.{File}
+    /// import std.path.{Path}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     var file = try File.open_update(Path(s: "counter.txt"))
+    ///     let _ = try file.write(try! "7".to_data())
+    ///     let _ = try file.seek_start(0)
+    ///     print((try file.read()).len())        // prints: 1
+    /// }
+    /// ```
+    public static func open_update(path: Path, mode: Int = 0o666) unsafe -> Result<File, SystemError> {
+        File.opened(path, OpenMode.Update, mode)
     }
 
     /// Opens the file at `path` for appending, creating it when it is absent;
     /// each write lands at the end of the file.
     ///
+    /// `mode` is as `create` has it: it sets the permissions of a file that is
+    /// made, and one outside its range is `InvalidArgument` over a file that is
+    /// there too, which is left as it is.
+    ///
     /// Returns `Err(SystemError)` with the reason open(2) refused, or
     /// `InvalidArgument` as `open` does.
-    public static func open_append(path: Path) unsafe -> Result<File, SystemError> {
-        File.opened(path, OpenMode.Append, CREATED_PERMISSION)
+    public static func open_append(path: Path, mode: Int = 0o666) unsafe -> Result<File, SystemError> {
+        File.opened(path, OpenMode.Append, mode)
     }
 
     /// Returns the program's standard input.
@@ -473,7 +585,7 @@ extension File {
     static func standard(number: Int) unsafe -> File {
         // lseek(2) refuses exactly the streams, and a closed descriptor.
         let position = __saw_rt_fs_lseek(number, 0, (SeekOrigin.Current as UInt8) as Int)
-        File(descriptor: number, borrowed: true, stream: position < 0, writes: number != STANDARD_INPUT, at_end: false,
+        File(descriptor: number, borrowed: true, stream: position < 0, writes: number != STANDARD_INPUT, reads: number == STANDARD_INPUT, at_end: false,
              turns: SpinLock(value: WriteTurns(task: 0, threads: 0, first: 0, last: 0)))
     }
 
@@ -501,19 +613,20 @@ extension File {
         ((&self.turns) as UnsafeConstPointer<SpinLock<WriteTurns>> as Int) as UnsafePointer<SpinLock<WriteTurns>>
     }
 
-    // The one open(2) call `open`, `create` and `open_append` share.
+    // The one open(2) call `open`, `create`, `open_append`, `create_new` and
+    // `open_update` share.
     static func opened(path: Path, mode: OpenMode, permission: Int) unsafe -> Result<File, SystemError> {
-        let text = path.as_string()
-        if borrow let name = text.c_string() {
-            let fd = __saw_rt_fs_open(name, (mode as UInt8) as Int, permission)
+        if not path.has_nul() {
+            let fd = __saw_rt_fs_open(path.c_bytes(), (mode as UInt8) as Int, permission)
             if fd < 0 {
-                return SystemError.of("open", 0 - fd, text)
+                return SystemError.of("open", 0 - fd, path.shown())
             }
             // lseek(2) refuses exactly the streams.
             let position = __saw_rt_fs_lseek(fd, 0, (SeekOrigin.Current as UInt8) as Int)
-            return File(descriptor: fd, borrowed: false, stream: position < 0, writes: mode != OpenMode.Read, at_end: false, turns: SpinLock(value: WriteTurns(task: 0, threads: 0, first: 0, last: 0)))
+            return File(descriptor: fd, borrowed: false, stream: position < 0, writes: mode != OpenMode.Read,
+                        reads: mode == OpenMode.Read || mode == OpenMode.Update, at_end: false, turns: SpinLock(value: WriteTurns(task: 0, threads: 0, first: 0, last: 0)))
         } else {
-            return SystemError.raised("open", SystemErrorKind.InvalidArgument, text)
+            return SystemError.raised("open", SystemErrorKind.InvalidArgument, path.shown())
         }
     }
 
@@ -1044,9 +1157,9 @@ extension File {
     /// Returns whether a file or directory exists at `path` and the process
     /// may reach it; a path holding a NUL byte names nothing.
     public static func exists(path: Path) unsafe -> Bool {
-        let text = path.as_string()
         var none = [0 as Int64; 1]
-        if borrow let name = text.c_string() {
+        if not path.has_nul() {
+            let name = path.c_bytes()
             __saw_rt_fs_status(NO_DIRECTORY, name, FOLLOW, (&var none) as UnsafePointer<Int64>, 0) >= 0
         } else {
             false
@@ -1084,17 +1197,17 @@ extension File {
     /// ```
     public static func metadata(path: Path, follow_links: Bool = false) unsafe -> Result<FileMetadata, SystemError> {
         let operation = if follow_links { "stat" } else { "lstat" }
-        let text = path.as_string()
         var words = [0 as Int64; STATUS_WORDS]
         let record = (&var words) as UnsafePointer<Int64>
-        if borrow let name = text.c_string() {
+        if not path.has_nul() {
+            let name = path.c_bytes()
             let given = __saw_rt_fs_status(NO_DIRECTORY, name, if follow_links { FOLLOW } else { NO_FOLLOW }, record, STATUS_WORDS)
             if given < 0 {
-                return SystemError.of(operation, 0 - given, text)
+                return SystemError.of(operation, 0 - given, path.shown())
             }
-            return metadata_of(operation, text, record, given)
+            return metadata_of(operation, path.shown(), record, given)
         } else {
-            return SystemError.raised(operation, SystemErrorKind.InvalidArgument, text)
+            return SystemError.raised(operation, SystemErrorKind.InvalidArgument, path.shown())
         }
     }
 
@@ -1152,8 +1265,8 @@ extension File {
     /// }
     /// ```
     public static func permits(path: Path, access: FileAccess) unsafe -> Result<Bool, SystemError> {
-        let text = path.as_string()
-        if borrow let name = text.c_string() {
+        if not path.has_nul() {
+            let name = path.c_bytes()
             let status = __saw_rt_fs_access(NO_DIRECTORY, name, access_bits(access), FOLLOW)
             if status == 0 {
                 return true
@@ -1162,9 +1275,9 @@ extension File {
             if kind == SystemErrorKind.PermissionDenied || kind == SystemErrorKind.ReadOnlyFileSystem {
                 return false
             }
-            return SystemError.of("access", 0 - status, text)
+            return SystemError.of("access", 0 - status, path.shown())
         } else {
-            return SystemError.raised("access", SystemErrorKind.InvalidArgument, text)
+            return SystemError.raised("access", SystemErrorKind.InvalidArgument, path.shown())
         }
     }
 
@@ -1172,9 +1285,8 @@ extension File {
     /// it may be relative, and need not name anything.
     ///
     /// Returns `Err(SystemError)` with the cause of a failing readlink(2):
-    /// `InvalidArgument` for a name that is no link, `NotFound` for none at all,
-    /// and `InvalidUtf8` for a target that is not text, which no `Path` holds
-    /// yet (SL-902).
+    /// `InvalidArgument` for a name that is no link, `NotFound` for none at all.
+    /// A target that is not text is a path like any other.
     ///
     /// ```saw
     /// import std.file.{File}
@@ -1183,25 +1295,225 @@ extension File {
     ///
     /// func main() -> Result<Void, SystemError> {
     ///     let target = try File.read_symbolic_link(Path(s: "/var"))
-    ///     print(target.as_string())            // prints: private/var (on macOS)
+    ///     print(target.shown())                // prints: private/var (on macOS)
     /// }
     /// ```
     public static func read_symbolic_link(path: Path) unsafe -> Result<Path, SystemError> {
-        let text = path.as_string()
-        if borrow let name = text.c_string() {
+        if not path.has_nul() {
+            let name = path.c_bytes()
             var status = 0
             guard let held = __saw_rt_fs_readlink(NO_DIRECTORY, name, (&var status) as UnsafePointer<Int>) else {
-                return SystemError.of("readlink", status, text)
+                return SystemError.of("readlink", status, path.shown())
             }
             var length = 0
             while held[length] != 0 {
                 length = length + 1
             }
-            let decoded = system_text("readlink", text, held, length)
+            let target = Path.from_system(held, length)
             __saw_rt_release_text(held)
-            return Path(s: try decoded)
+            return target
         } else {
-            return SystemError.raised("readlink", SystemErrorKind.InvalidArgument, text)
+            return SystemError.raised("readlink", SystemErrorKind.InvalidArgument, path.shown())
+        }
+    }
+
+    /// Makes `link` a second name of the file `target` names.
+    ///
+    /// Both names then lead to one file, and the file lasts until the last of
+    /// them is removed. A symbolic link in the last place of `target` is made a
+    /// name of itself, unless `follow_links` is `true`, which names what it
+    /// leads to.
+    ///
+    /// Returns `Err(SystemError)` naming `link`, with the cause of a failing
+    /// linkat(2): `AlreadyExists` when `link` is taken, `NotFound` when `target`
+    /// or a directory above `link` is not there, `DifferentFileSystem` across two
+    /// file systems, and `PermissionDenied` for a directory. A path holding a
+    /// NUL byte is `InvalidArgument`.
+    ///
+    /// ```saw
+    /// import std.file.{File}
+    /// import std.path.{Path}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     try File.create_hard_link(Path(s: "report.txt"), Path(s: "latest.txt"))
+    ///     let first = try File.metadata(Path(s: "report.txt"))
+    ///     let second = try File.metadata(Path(s: "latest.txt"))
+    ///     print(first.is_same_file(&second))   // prints: true
+    /// }
+    /// ```
+    public static func create_hard_link(target: Path, link: Path, follow_links: Bool = false) unsafe -> Result<Void, SystemError> {
+        if not target.has_nul() && not link.has_nul() {
+            let existing = target.c_bytes()
+            let name = link.c_bytes()
+            let status = __saw_rt_fs_link(NO_DIRECTORY, existing, NO_DIRECTORY, name, if follow_links { FOLLOW } else { NO_FOLLOW })
+            if status != 0 {
+                return SystemError.of("link", 0 - status, link.shown())
+            }
+            return
+        }
+        return SystemError.raised("link", SystemErrorKind.InvalidArgument, link.shown())
+    }
+
+    /// Makes `link` a symbolic link that holds the text of `target`.
+    ///
+    /// The text is kept as written and read when the link is followed, so it
+    /// may be relative, to the directory that holds `link`, and need not name
+    /// anything. An empty `target` is up to the system: macOS makes a link that
+    /// holds nothing, and Linux answers `NotFound`.
+    ///
+    /// Returns `Err(SystemError)` naming `link`, with the cause of a failing
+    /// symlinkat(2): `AlreadyExists` when `link` is taken, `NotFound` when a
+    /// directory above it is not, and `Unsupported` on a system that has no
+    /// symbolic links. A path holding a NUL byte is `InvalidArgument`.
+    ///
+    /// ```saw
+    /// import std.file.{File}
+    /// import std.path.{Path}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     try File.create_symbolic_link(Path(s: "releases/2.1"), Path(s: "current"))
+    ///     print((try File.read_symbolic_link(Path(s: "current"))).shown())   // prints: releases/2.1
+    /// }
+    /// ```
+    public static func create_symbolic_link(target: Path, link: Path) unsafe -> Result<Void, SystemError> {
+        if not target.has_nul() && not link.has_nul() {
+            let held = target.c_bytes()
+            let name = link.c_bytes()
+            let status = __saw_rt_fs_symlink(held, NO_DIRECTORY, name)
+            if status != 0 {
+                return SystemError.of("symlink", 0 - status, link.shown())
+            }
+            return
+        }
+        return SystemError.raised("symlink", SystemErrorKind.InvalidArgument, link.shown())
+    }
+
+    /// Sets the permissions of the file at `path` to `mode`, all twelve bits:
+    /// `0o644` is read and write for the owner and read for everyone else, and
+    /// `0o4000`, `0o2000` and `0o1000` are the set-user-id, set-group-id and
+    /// sticky bits.
+    ///
+    /// The creation mask does not apply. A link in the last place is followed,
+    /// and with `follow_links` `false` the link itself is changed, which Linux
+    /// does not do for a link and answers `Unsupported`; macOS does. A mode
+    /// outside 0 to `0o7777` is `InvalidArgument` and is never cut short.
+    ///
+    /// Returns `Err(SystemError)` naming `path`, with the cause of a failing
+    /// fchmodat(2), such as `NotFound` or `PermissionDenied` for a file this
+    /// user does not own. A path holding a NUL byte is `InvalidArgument`.
+    ///
+    /// ```saw
+    /// import std.file.{File}
+    /// import std.path.{Path}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// static EXECUTABLE: Int = 0o755
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     try File.set_mode(Path(s: "build.sh"), mode: EXECUTABLE)
+    /// }
+    /// ```
+    public static func set_mode(path: Path, mode: Int, follow_links: Bool = true) unsafe -> Result<Void, SystemError> {
+        if not path.has_nul() {
+            let name = path.c_bytes()
+            let status = __saw_rt_fs_set_mode(NO_DIRECTORY, name, mode, if follow_links { FOLLOW } else { NO_FOLLOW })
+            if status != 0 {
+                return SystemError.of("chmod", 0 - status, path.shown())
+            }
+            return
+        } else {
+            return SystemError.raised("chmod", SystemErrorKind.InvalidArgument, path.shown())
+        }
+    }
+
+    /// Sets the access and modification times of the file at `path`, each as
+    /// its `TimeChange` says; both are kept by default.
+    ///
+    /// The status change time moves to now whatever is set. Keeping both times asks
+    /// nothing of the file, and Linux then answers `Ok` for a path that is not
+    /// there, where macOS says `NotFound`. A link in the last
+    /// place is followed unless `follow_links` is `false`. `Now` needs write
+    /// permission to the file or its ownership, and `To` its ownership alone,
+    /// otherwise the call is `PermissionDenied`. A file system keeps a time at
+    /// its own step and range, so read it back with `File.metadata` when it must
+    /// be sure. A `Timestamp` built by hand whose `nanoseconds` is outside 0 to
+    /// 999_999_999 is `InvalidArgument`, never put in range for the caller, and
+    /// a system that keeps no time before 1970 may say so the same way.
+    ///
+    /// Returns `Err(SystemError)` naming `path`, with the cause of a failing
+    /// utimensat(2). A path holding a NUL byte is `InvalidArgument`.
+    ///
+    /// ```saw
+    /// import std.file.{File, TimeChange}
+    /// import std.path.{Path}
+    /// import std.systemerror.{SystemError}
+    /// import std.time.{Timestamp}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     let source = try File.metadata(Path(s: "a.txt"))
+    ///     try File.set_times(Path(s: "b.txt"), modified: TimeChange.To(time: source.modified))
+    ///     try File.set_times(Path(s: "c.txt"), accessed: TimeChange.Now, modified: TimeChange.Now)
+    /// }
+    /// ```
+    public static func set_times(path: Path, accessed: TimeChange = TimeChange.Keep, modified: TimeChange = TimeChange.Keep,
+                                 follow_links: Bool = true) unsafe -> Result<Void, SystemError> {
+        var words = [0 as Int64; 2 * TIME_WORDS]
+        let record = (&var words) as UnsafePointer<Int64>
+        if not time_change_words(accessed, record, 0) || not time_change_words(modified, record, TIME_WORDS) {
+            return SystemError.raised("utimensat", SystemErrorKind.InvalidArgument, path.shown())
+        }
+        if not path.has_nul() {
+            let name = path.c_bytes()
+            let status = __saw_rt_fs_set_times(NO_DIRECTORY, name, if follow_links { FOLLOW } else { NO_FOLLOW }, record)
+            if status != 0 {
+                return SystemError.of("utimensat", 0 - status, path.shown())
+            }
+            return
+        } else {
+            return SystemError.raised("utimensat", SystemErrorKind.InvalidArgument, path.shown())
+        }
+    }
+
+    /// Sets the owner and the group of the file at `path`, and keeps one that is
+    /// `None`.
+    ///
+    /// Both are numbers, as `FileMetadata` has them. A process that is not
+    /// privileged may set the owner to its own, which changes nothing, and the
+    /// group to one it belongs to; any other is `PermissionDenied`. A negative
+    /// number is `InvalidArgument`, and does not mean "keep". A system with no
+    /// users answers `Ok` for 0 and `Unsupported` for another number. A link in
+    /// the last place is followed unless `follow_links` is `false`.
+    ///
+    /// Returns `Err(SystemError)` naming `path`, with the cause of a failing
+    /// fchownat(2). A path holding a NUL byte is `InvalidArgument`.
+    ///
+    /// ```saw
+    /// import std.file.{File}
+    /// import std.path.{Path}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     let mine = try File.metadata(Path(s: "shared.txt"))
+    ///     try File.set_owner(Path(s: "copy.txt"), owner: mine.owner, group: mine.group)
+    /// }
+    /// ```
+    public static func set_owner(path: Path, owner: Int? = None, group: Int? = None, follow_links: Bool = true) unsafe -> Result<Void, SystemError> {
+        let new_owner = owner ?? KEEP_ID
+        let new_group = group ?? KEEP_ID
+        if (owner != None && new_owner < 0) || (group != None && new_group < 0) {
+            return SystemError.raised("chown", SystemErrorKind.InvalidArgument, path.shown())
+        }
+        if not path.has_nul() {
+            let name = path.c_bytes()
+            let status = __saw_rt_fs_set_owner(NO_DIRECTORY, name, new_owner, new_group, if follow_links { FOLLOW } else { NO_FOLLOW })
+            if status != 0 {
+                return SystemError.of("chown", 0 - status, path.shown())
+            }
+            return
+        } else {
+            return SystemError.raised("chown", SystemErrorKind.InvalidArgument, path.shown())
         }
     }
 
@@ -1210,15 +1522,14 @@ extension File {
     /// Returns `Err(SystemError)` with the cause of a failing unlink(2), or
     /// `InvalidArgument` for a path holding a NUL byte.
     public static func remove(path: Path) unsafe -> Result<Void, SystemError> {
-        let text = path.as_string()
-        if borrow let name = text.c_string() {
-            let status = __saw_rt_fs_unlink(name)
+        if not path.has_nul() {
+            let status = __saw_rt_fs_unlink(path.c_bytes())
             if status != 0 {
-                return SystemError.of("unlink", 0 - status, text)
+                return SystemError.of("unlink", 0 - status, path.shown())
             }
             return
         } else {
-            return SystemError.raised("unlink", SystemErrorKind.InvalidArgument, text)
+            return SystemError.raised("unlink", SystemErrorKind.InvalidArgument, path.shown())
         }
     }
 
@@ -1229,18 +1540,14 @@ extension File {
     /// `InvalidArgument` for a path holding a NUL byte. Either names
     /// `from_path`, the file the rename was asked to move.
     public static func rename(from_path: Path, to_path: Path) unsafe -> Result<Void, SystemError> {
-        let old = from_path.as_string()
-        let new = to_path.as_string()
-        if borrow let from = old.c_string() {
-            if borrow let to = new.c_string() {
-                let status = __saw_rt_fs_rename(from, to)
-                if status != 0 {
-                    return SystemError.of("rename", 0 - status, old)
-                }
-                return
+        if not from_path.has_nul() && not to_path.has_nul() {
+            let status = __saw_rt_fs_rename(from_path.c_bytes(), to_path.c_bytes())
+            if status != 0 {
+                return SystemError.of("rename", 0 - status, from_path.shown())
             }
+            return
         }
-        return SystemError.raised("rename", SystemErrorKind.InvalidArgument, old)
+        return SystemError.raised("rename", SystemErrorKind.InvalidArgument, from_path.shown())
     }
 
     /// Takes the exclusive lock on this file, waiting until no other holder
@@ -1334,7 +1641,7 @@ extension File {
     // reads, or writes when `writing`. None when the file is closed or was opened
     // for the other direction, where every read or write of the child's would fail.
     public(package) func lent(&self, writing: Bool) -> Int? {
-        if self.descriptor < 0 || self.writes != writing {
+        if self.descriptor < 0 || not (if writing { self.writes } else { self.reads }) {
             return None
         }
         self.descriptor
@@ -1358,19 +1665,18 @@ extension File {
 // to, from the first word of the status record alone: no size or number of it
 // can stop a 32-bit program.
 public(package) func read_kind(operation: String, path: Path, follow: Bool) unsafe -> Result<FileKind, SystemError> {
-    let text = path.as_string()
     var words = [0 as Int64; 1]
-    if borrow let name = text.c_string() {
-        let given = __saw_rt_fs_status(NO_DIRECTORY, name, if follow { FOLLOW } else { NO_FOLLOW }, (&var words) as UnsafePointer<Int64>, 1)
+    if not path.has_nul() {
+        let given = __saw_rt_fs_status(NO_DIRECTORY, path.c_bytes(), if follow { FOLLOW } else { NO_FOLLOW }, (&var words) as UnsafePointer<Int64>, 1)
         if given < 0 {
-            return SystemError.of(operation, 0 - given, text)
+            return SystemError.of(operation, 0 - given, path.shown())
         }
         if given < 1 {
-            return SystemError.raised(operation, SystemErrorKind.Unsupported, text)
+            return SystemError.raised(operation, SystemErrorKind.Unsupported, path.shown())
         }
         return file_kind(words[0])
     } else {
-        return SystemError.raised(operation, SystemErrorKind.InvalidArgument, text)
+        return SystemError.raised(operation, SystemErrorKind.InvalidArgument, path.shown())
     }
 }
 
@@ -1386,6 +1692,32 @@ func file_kind(number: Int64) -> FileKind {
         case 6 -> FileKind.CharacterDevice,
         case 7 -> FileKind.BlockDevice,
         case _ -> FileKind.Other
+    }
+}
+
+// Fills the three words at `at` of `record` for one time `change` asks for, and
+// answers false for a time the system could not hold: nanoseconds a hand-built
+// `Timestamp` has outside their range are never put right.
+func time_change_words(change: TimeChange, record: UnsafePointer<Int64>, at: Int) unsafe -> Bool {
+    match change {
+        case Keep -> {
+            record[at] = TIME_KEEP
+            return true
+        },
+        case Now -> {
+            record[at] = TIME_NOW
+            return true
+        },
+        case To(time) -> {
+            let nanoseconds = time.nanoseconds as Int64
+            if nanoseconds < 0 || nanoseconds > MAX_NANOSECONDS {
+                return false
+            }
+            record[at] = TIME_GIVEN
+            record[at + 1] = time.seconds
+            record[at + 2] = nanoseconds
+            return true
+        }
     }
 }
 

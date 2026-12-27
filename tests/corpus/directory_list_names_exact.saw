@@ -55,7 +55,7 @@ func main() {
     print("entries: {entries.len()}")
     if let first = entries.get(0) {
         // `list` joins onto the directory path, so compare the trailing name.
-        let full = first.as_string()
+        let full = first.shown()
         let cut = full.len() - "needle_file.txt".len()
         print("name: {full.substring(cut, full.len())}")
     }

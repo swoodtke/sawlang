@@ -235,7 +235,7 @@ func checked_out_version(dep_name: String, constraint: String) -> String? {
     var best: Version? = None
     var found: String? = None
     for entry in entries.iter() {
-        let name = entry.file_name() ?? ""
+        let name = entry.file_name()?.shown() ?? ""
         if not name.starts_with(prefix) {
             continue
         }
@@ -255,9 +255,14 @@ func checked_out_version(dep_name: String, constraint: String) -> String? {
     found
 }
 
+// The permissions of `.blade/` and `.blade/deps/`, which hold sources that a
+// build compiles: a creation mask that leaves the group's write bit must not let
+// another user of the group change them.
+static CHECKOUT_DIRECTORY_MODE: Int = 0o755
+
 // Create `.blade/` (self-gitignoring) and `.blade/deps/` for git checkouts.
 func ensure_deps_dir() {
-    let _ = Directory.create(Path(s: ".blade"))
+    let _ = Directory.create(Path(s: ".blade"), mode: CHECKOUT_DIRECTORY_MODE)
     let gi = Path(s: ".blade/.gitignore")
     if not File.exists(gi) {
         // Best-effort: without it the checkout dir shows up in `git status`,
@@ -269,7 +274,7 @@ func ensure_deps_dir() {
             case Err(e) -> print("warning: could not write .blade/.gitignore: {e}")
         }
     }
-    let _ = Directory.create(Path(s: ".blade/deps"))
+    let _ = Directory.create(Path(s: ".blade/deps"), mode: CHECKOUT_DIRECTORY_MODE)
 }
 
 func stack_contains(stack: &Vector<String>, name: String) -> Bool {
@@ -445,7 +450,7 @@ func visit(
         // Declared: the raw relative path from the manifest (portable, recorded
         // in the lock). Loc: the normalized directory (identity + module-path).
         declared = path_dir(source)
-        dep_loc = normalize_path(base_dir.join(declared).as_string())
+        dep_loc = normalize_path(base_dir.join(declared).shown())
     }
 
     // Cycle FIRST: if the name is on the active resolution stack it is an
@@ -523,7 +528,7 @@ func visit(
     }
 
     if resolution.is_on_disk() && not File.exists(dep_dir.join("Saw.toml")) {
-        resolution.add_missing(dep_name, "{dep_dir.as_string()} holds no Saw.toml")
+        resolution.add_missing(dep_name, "{dep_dir.shown()} holds no Saw.toml")
         return true
     }
 

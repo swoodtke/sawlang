@@ -106,7 +106,7 @@ func main() {
         print("COULD NOT LOCATE THE REPO ROOT from the working directory")
         return
     }
-    let root = root_path.as_string()
+    let root = root_path.shown()
     let shim = "{root}/runtime/shim.c"
     // A FRESH checkout (the server's per-patch worktree) has no `.build/` at
     // all, and the linker does not create parent directories — the r2 gate

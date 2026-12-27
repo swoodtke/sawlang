@@ -1,0 +1,426 @@
+// probe: stated
+// about: every method of Path answers as a loop over the same bytes does, for names that are not UTF-8 too, and as the String-based Path did for the rows that are UTF-8 (SL-902)
+// speeds: -O0 -O2
+// leaks: none
+// prints: parent: 0 mismatches
+// prints: file_name, stem, extension: 0 mismatches
+// prints: join and join_path: 0 mismatches
+// prints: absolute, relative, empty: 0 mismatches
+// prints: order, equality and hash: 0 mismatches
+// prints: to_string and shown: 0 mismatches
+// prints: against the String-based answers: 0 mismatches
+// prints: shown names each byte that is not text: 0 mismatches
+// prints: a NUL in a String: refused true
+// prints: a NUL kept through join: 0 mismatches
+// prints: a NUL kept through parent and file_name: 0 mismatches
+// Each row is a byte sequence a system can hand over: empty, the root, plain
+// and trailing separators, dots, a character in two bytes, and a byte or two
+// that no UTF-8 text holds. The reference is a loop over the row's bytes that
+// shares no code with Path, written from the documented rules. For a row
+// that is UTF-8, the answers of the String-based Path (its text sliced at
+// the last `/` and the last `.`) are held beside it.
+import std.data.{Data}
+import std.file.{File}
+import std.path.{Path, SystemText}
+import std.set.{Set}
+import std.systemerror.{SystemErrorKind}
+
+static ROWS: Int = 20
+
+func row(n: Int) -> Vector<Int> {
+    match n {
+        case 0 -> [],
+        case 1 -> [0x2F],
+        case 2 -> [0x61],
+        case 3 -> [0x61, 0x2F, 0x62],
+        case 4 -> [0x2F, 0x61],
+        case 5 -> [0x61, 0x2F, 0x62, 0x2F],
+        case 6 -> [0x2F, 0x2F],
+        case 7 -> [0x61, 0x2E, 0x62],
+        case 8 -> [0x2E, 0x67, 0x69, 0x74],
+        case 9 -> [0x61, 0x2E, 0x74, 0x61, 0x72, 0x2E, 0x67, 0x7A],
+        case 10 -> [0x61, 0x2F, 0x2E, 0x62, 0x2E, 0x63],
+        case 11 -> [0x63, 0x61, 0x66, 0xC3, 0xA9, 0x2F, 0x78],
+        case 12 -> [0x63, 0x61, 0x66, 0xE9, 0x2F, 0x78, 0x2E, 0xFF],
+        case 13 -> [0x78, 0xFF],
+        case 14 -> [0x2F, 0xFF],
+        case 15 -> [0xFF, 0x2F],
+        case 16 -> [0x2F, 0x75, 0x73, 0x72, 0x2F, 0xE9, 0x2E, 0x74, 0x78, 0x74],
+        case 17 -> [0x61, 0x2E],
+        case 18 -> [0xE2, 0x82, 0xAC, 0x2F, 0xE2, 0x82],
+        case _ -> [0x2E]
+    }
+}
+
+func data_of(bytes: &Vector<Int>) -> Data {
+    var data = Data()
+    for i in 0..bytes.len() {
+        try! data.push(UInt8.from(truncating: bytes[i]))
+    }
+    data
+}
+
+func path_of(bytes: &Vector<Int>) -> Path {
+    Path(s: try! SystemText(bytes: data_of(&bytes)))
+}
+
+func same(data: &Data, bytes: &Vector<Int>) -> Bool {
+    if data.len() != bytes.len() {
+        return false
+    }
+    for i in 0..bytes.len() {
+        if Int.from(data[i]) != bytes[i] {
+            return false
+        }
+    }
+    true
+}
+
+func slice(bytes: &Vector<Int>, start: Int, end: Int) -> Vector<Int> {
+    var out = Vector<Int>()
+    for i in start..end {
+        try! out.push(bytes[i])
+    }
+    move out
+}
+
+func last_of(bytes: &Vector<Int>, wanted: Int) -> Int? {
+    var i = bytes.len() - 1
+    while i >= 0 {
+        if bytes[i] == wanted {
+            return i
+        }
+        i = i - 1
+    }
+    None
+}
+
+// The reference answers: None where the documented rule says none.
+func ref_parent(bytes: &Vector<Int>) -> Vector<Int>? {
+    if bytes.is_empty() {
+        return None
+    }
+    guard let at = last_of(&bytes, 0x2F) else { return None }
+    if at == 0 {
+        if bytes.len() == 1 {
+            return None
+        }
+        return [0x2F]
+    }
+    slice(&bytes, 0, at)
+}
+
+func ref_name(bytes: &Vector<Int>) -> Vector<Int>? {
+    if bytes.is_empty() {
+        return None
+    }
+    guard let at = last_of(&bytes, 0x2F) else { return slice(&bytes, 0, bytes.len()) }
+    if at == bytes.len() - 1 {
+        return None
+    }
+    slice(&bytes, at + 1, bytes.len())
+}
+
+func ref_extension(bytes: &Vector<Int>) -> Vector<Int>? {
+    guard let name = ref_name(&bytes) else { return None }
+    guard let dot = last_of(&name, 0x2E) else { return None }
+    if dot == 0 || dot == name.len() - 1 {
+        return None
+    }
+    slice(&name, dot + 1, name.len())
+}
+
+func ref_stem(bytes: &Vector<Int>) -> Vector<Int>? {
+    guard let name = ref_name(&bytes) else { return None }
+    guard let dot = last_of(&name, 0x2E) else { return move name }
+    if dot == 0 {
+        return move name
+    }
+    slice(&name, 0, dot)
+}
+
+func ref_join(left: &Vector<Int>, right: &Vector<Int>) -> Vector<Int> {
+    if left.is_empty() {
+        return slice(&right, 0, right.len())
+    }
+    if right.is_empty() {
+        return slice(&left, 0, left.len())
+    }
+    if right[0] == 0x2F {
+        return slice(&right, 0, right.len())
+    }
+    var out = slice(&left, 0, left.len())
+    if left[left.len() - 1] != 0x2F {
+        try! out.push(0x2F)
+    }
+    for i in 0..right.len() {
+        try! out.push(right[i])
+    }
+    move out
+}
+
+// Whether an optional answer holds the reference's bytes, or both are None.
+func agrees(got: &SystemText?, want: &Vector<Int>?) -> Bool {
+    if let g = got {
+        if let w = want {
+            let data = g.bytes()
+            return same(&data, &w)
+        }
+        return false
+    }
+    want.is_none()
+}
+
+func agrees_path(got: &Path?, want: &Vector<Int>?) -> Bool {
+    if let g = got {
+        if let w = want {
+            let data = (try! g.to_system_text()).bytes()
+            return same(&data, &w)
+        }
+        return false
+    }
+    want.is_none()
+}
+
+// The String-based Path's answers, for a row that is UTF-8.
+func old_parent(text: &String) -> String? {
+    let len = text.len()
+    if len == 0 {
+        return None
+    }
+    guard let at = text.last_index_of(47) else { return None }
+    if at == 0 {
+        if len == 1 {
+            return None
+        }
+        return "/"
+    }
+    text.substring(0, at)
+}
+
+func old_name(text: &String) -> String? {
+    let len = text.len()
+    if len == 0 {
+        return None
+    }
+    guard let at = text.last_index_of(47) else { return text.substring(0, len) }
+    if at == len - 1 {
+        return None
+    }
+    text.substring(at + 1, len)
+}
+
+func old_extension(text: &String) -> String? {
+    guard let name = old_name(&text) else { return None }
+    guard let dot = name.last_index_of(46) else { return None }
+    if dot == 0 || dot == name.len() - 1 {
+        return None
+    }
+    name.substring(dot + 1, name.len())
+}
+
+func old_stem(text: &String) -> String? {
+    guard let name = old_name(&text) else { return None }
+    guard let dot = name.last_index_of(46) else { return name }
+    if dot == 0 {
+        return name
+    }
+    name.substring(0, dot)
+}
+
+// The reference order of two byte rows: by byte, a proper prefix first.
+func ref_order(left: &Vector<Int>, right: &Vector<Int>) -> Ordering {
+    let shorter = if left.len() < right.len() { left.len() } else { right.len() }
+    for i in 0..shorter {
+        if left[i] < right[i] {
+            return Ordering.Less
+        }
+        if left[i] > right[i] {
+            return Ordering.Greater
+        }
+    }
+    if left.len() < right.len() {
+        return Ordering.Less
+    }
+    if left.len() > right.len() {
+        return Ordering.Greater
+    }
+    Ordering.Equal
+}
+
+// Whether the system refuses `path` as `InvalidArgument`, as it must a path
+// that holds a NUL, which it would end early.
+func refused_for_nul(path: &Path) -> Bool {
+    let opened = match File.open(path) {
+        case Ok(_) -> false,
+        case Err(e) -> e.kind() == SystemErrorKind.InvalidArgument
+    }
+    opened && path.to_system_text().is_err()
+}
+
+// Whether `path` is usable: it holds no NUL, so the text is its own.
+func usable(path: &Path) -> Bool {
+    path.to_system_text().is_ok()
+}
+
+// What a NUL in a String does through `join`: each way the other side's NUL
+// reaches the result is a refused path, and a NUL in neither is not.
+func nul_through_join() -> Int {
+    var wrong = 0
+    if not refused_for_nul(&Path(s: "a").join("b\u{0}c")) {
+        wrong = wrong + 1
+    }
+    if not refused_for_nul(&Path(s: "a").join("/b\u{0}c")) {
+        wrong = wrong + 1
+    }
+    if not refused_for_nul(&Path(s: "").join("b\u{0}c")) {
+        wrong = wrong + 1
+    }
+    if not refused_for_nul(&Path(s: "a\u{0}b").join("c")) {
+        wrong = wrong + 1
+    }
+    if not usable(&Path(s: "a").join("b")) {
+        wrong = wrong + 1
+    }
+    wrong
+}
+
+// The parent keeps a NUL that is still in it and drops one it cut off, and a
+// name holding a NUL is none.
+func nul_through_parent() -> Int {
+    var wrong = 0
+    if let kept = Path(s: "a/b\u{0}c").parent() {
+        if not usable(&kept) {
+            wrong = wrong + 1
+        }
+    } else {
+        wrong = wrong + 1
+    }
+    if let cut = Path(s: "a\u{0}b/c").parent() {
+        if usable(&cut) {
+            wrong = wrong + 1
+        }
+    } else {
+        wrong = wrong + 1
+    }
+    if Path(s: "a/b\u{0}c").file_name().is_some() {
+        wrong = wrong + 1
+    }
+    if let name = Path(s: "a\u{0}b/c").file_name() {
+        if not name.is("c") {
+            wrong = wrong + 1
+        }
+    } else {
+        wrong = wrong + 1
+    }
+    wrong
+}
+
+func text_is(got: &SystemText?, want: &String?) -> Bool {
+    if let g = got {
+        if let w = want {
+            return g.is(w)
+        }
+        return false
+    }
+    want.is_none()
+}
+
+func main() {
+    var parents = 0
+    var names = 0
+    var joins = 0
+    var kinds = 0
+    var orders = 0
+    var texts = 0
+    var shows = 0
+    var olds = 0
+    for n in 0..ROWS {
+        let bytes = row(n)
+        let path = path_of(&bytes)
+        if not agrees_path(&path.parent(), &ref_parent(&bytes)) {
+            parents = parents + 1
+        }
+        if not agrees(&path.file_name(), &ref_name(&bytes)) || not agrees(&path.stem(), &ref_stem(&bytes)) ||
+            not agrees(&path.file_extension(), &ref_extension(&bytes)) {
+            names = names + 1
+        }
+        for m in 0..ROWS {
+            let other = row(m)
+            let want = ref_join(&bytes, &other)
+            let other_path = path_of(&other)
+            let by_path = (try! path.join_path(other_path).to_system_text()).bytes()
+            let by_text = (try! path.join(try! SystemText(bytes: data_of(&other))).to_system_text()).bytes()
+            if not same(&by_path, &want) || not same(&by_text, &want) {
+                joins = joins + 1
+            }
+            if path.equals(&other_path) != (bytes.len() == other.len() && same(&data_of(&bytes), &other)) {
+                orders = orders + 1
+            }
+            if path.compare(&other_path) != ref_order(&bytes, &other) {
+                orders = orders + 1
+            }
+        }
+        if path.is_absolute() != (bytes.len() > 0 && bytes[0] == 0x2F) || path.is_relative() == path.is_absolute() ||
+            path.is_empty() != bytes.is_empty() {
+            kinds = kinds + 1
+        }
+        let again = path_of(&bytes)
+        var first = Hasher()
+        path.hash(&var first)
+        var second = Hasher()
+        again.hash(&var second)
+        if path != again || path.compare(&again) != Ordering.Equal || first.finish() != second.finish() {
+            orders = orders + 1
+        }
+        if not path.shown().equals((try! path.to_system_text()).shown()) {
+            shows = shows + 1
+        }
+        let utf8 = data_of(&bytes).to_string()
+        match path.to_string() {
+            case Ok(text) -> {
+                if utf8.is_err() || not text.equals(try! utf8) || not path.shown().equals(text) {
+                    texts = texts + 1
+                }
+                // The rows that are text: the String-based answers hold too.
+                if not text_is(&path.file_name(), &old_name(&text)) || not text_is(&path.stem(), &old_stem(&text)) ||
+                    not text_is(&path.file_extension(), &old_extension(&text)) {
+                    olds = olds + 1
+                }
+                let up = path.parent()
+                let old_up = old_parent(&text)
+                if up.is_some() != old_up.is_some() {
+                    olds = olds + 1
+                } else if let u = up {
+                    if not (try! u.to_string()).equals(old_up!) {
+                        olds = olds + 1
+                    }
+                }
+            },
+            case Err(e) -> {
+                if utf8.is_ok() || e.kind() != SystemErrorKind.InvalidUtf8 {
+                    texts = texts + 1
+                }
+            }
+        }
+    }
+    print("parent: {} mismatches", parents)
+    print("file_name, stem, extension: {} mismatches", names)
+    print("join and join_path: {} mismatches", joins)
+    print("absolute, relative, empty: {} mismatches", kinds)
+    print("order, equality and hash: {} mismatches", orders)
+    print("to_string and shown: {} mismatches", texts)
+    print("against the String-based answers: {} mismatches", olds)
+    let odd = path_of(&row(12))
+    if not odd.shown().equals("caf\\xE9/x.\\xFF") || not path_of(&row(14)).shown().equals("/\\xFF") {
+        shows = shows + 1
+    }
+    print("shown names each byte that is not text: {} mismatches", shows)
+    let holding = Path(s: "a\u{0}b")
+    print("a NUL in a String: refused {}", match holding.to_system_text() {
+        case Ok(_) -> false,
+        case Err(e) -> e.kind() == SystemErrorKind.InvalidArgument
+    })
+    print("a NUL kept through join: {} mismatches", nul_through_join())
+    print("a NUL kept through parent and file_name: {} mismatches", nul_through_parent())
+}

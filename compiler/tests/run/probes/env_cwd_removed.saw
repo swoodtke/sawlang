@@ -24,7 +24,7 @@ static DIRECTORY_MODE: Int = 493
 // Copies `path`'s text into `buffer` as a C string. The buffer's 4096 bytes
 // are written out because sawc does not yet take a static as an array length.
 func fill(buffer: &var [Int8; 4096], path: Path) {
-    let text = path.as_string()
+    let text = path.shown()
     let length = text.len()
     assert(length < 4096, "path of {} bytes does not fit", length)
     for i in 0..length {
@@ -64,5 +64,5 @@ func main() {
     }
     try! Directory.set_current(home)
     let back = try! Directory.current()
-    print("back home {}", back.as_string() == home.as_string())
+    print("back home {}", back.shown() == home.shown())
 }

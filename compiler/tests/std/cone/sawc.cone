@@ -1,6 +1,6 @@
 # The cone of compiler/driver/src/main.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 640 declarations in 30 modules
+# 664 declarations in 30 modules
 
 std.alloc: 9
   extern __saw_rt_alloc
@@ -351,33 +351,55 @@ std.panic: 2
   extern __saw_rt_panic
   func panic_sink
 
-std.path: 13
+std.path: 33
   extern __saw_rt_fs_getcwd
   extern __saw_rt_fs_realpath
   extern __saw_rt_release_text
+  func hex_digit
+  func path_storage
+  func shown_bytes
   func system_text
   init Path.init
-  method Path.as_string
+  method Path.c_bytes
   method Path.canonical
   method Path.file_name
+  method Path.from_system
+  method Path.has_nul
+  method Path.hash
   method Path.is_absolute
   method Path.join
+  method Path.join_path
+  method Path.joined
   method Path.parent
-  method Path.realpath_text
+  method Path.part
+  method Path.prefix
+  method Path.realpath_path
+  method Path.shown
+  method Path.text_of
+  method Path.to_string
+  method SystemText.bytes
+  method SystemText.hash
+  method SystemText.index_of
+  method SystemText.len
+  method SystemText.matches
+  method SystemText.shown
   struct Path
+  struct SystemText
 
-std.prelude: 28
+std.prelude: 30
   enum Optional
   enum Ordering
   enum Result
   func atomic_compare_exchange
   func atomic_load
   func atomic_store
+  func hasher_write_wide
   init Hasher.init
   method Atomic.compare_exchange
   method Atomic.load
   method Atomic.store
   method Hasher.finish
+  method Hasher.write_int
   method Optional.is_none
   method Optional.is_some
   method Optional.take
@@ -396,7 +418,7 @@ std.prelude: 28
   struct RangeFull
   struct UnsafeMutableInterior
 
-std.process: 58
+std.process: 59
   enum CommandGroup
   enum CommandStream
   enum ExitStatus
@@ -413,8 +435,8 @@ std.process: 58
   func orphans_sweep
   func process_awaited
   func process_flags
-  func process_holds_nul
   func process_let_go
+  func process_path_strings
   func process_reader
   func process_running
   func process_spawn_failure
@@ -431,6 +453,7 @@ std.process: 58
   method Command.put_passed
   method Command.spawn
   method Command.started
+  method Command.starting
   method Command.take_passed
   method Command.unpiped
   method Command.wait
@@ -519,7 +542,7 @@ std.spinlock: 8
   method SpinLock.release
   struct SpinLock
 
-std.string: 66
+std.string: 67
   extern __saw_rt_alloc
   extern __saw_rt_dealloc
   func bytes_copied
@@ -558,6 +581,7 @@ std.string: 66
   method String.equals
   method String.find
   method String.from_utf8
+  method String.hash
   method String.index_of
   method String.inside_character
   method String.is_empty

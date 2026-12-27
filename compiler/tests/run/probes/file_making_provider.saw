@@ -1,0 +1,86 @@
+// probe: module
+// about: a hosted provider whose open, mkdir, mode, time, owner, link, symbolic link and creation-mask seams each answer `Unsupported`, as a runtime with no such thing does, over memory alone (SL-1430)
+// `runtime_provider_file_making.saw` builds against it and
+// `cooperative_executor_seams`. What std's files reach beyond the seams that
+// refuse is here too: a position, a close, the status of a path, the io
+// budget, a park on a descriptor and text it takes back.
+
+static UNSUPPORTED: Int = 25
+static INVALID: Int = 14
+
+@export("__saw_rt_fs_open")
+func provided_open(path: UnsafePointer<Int8>, mode: Int, perm: Int) unsafe -> Int {
+    0 - UNSUPPORTED
+}
+
+@export("__saw_rt_fs_mkdir")
+func provided_mkdir(path: UnsafePointer<Int8>, mode: Int) unsafe -> Int {
+    0 - UNSUPPORTED
+}
+
+@export("__saw_rt_fs_set_mode")
+func provided_set_mode(directory: Int, path: UnsafePointer<Int8>, mode: Int, follow: Int) unsafe -> Int {
+    0 - UNSUPPORTED
+}
+
+@export("__saw_rt_fs_set_times")
+func provided_set_times(directory: Int, path: UnsafePointer<Int8>, follow: Int, times: UnsafePointer<Int>) unsafe -> Int {
+    0 - UNSUPPORTED
+}
+
+@export("__saw_rt_fs_set_owner")
+func provided_set_owner(directory: Int, path: UnsafePointer<Int8>, owner: Int, group: Int, follow: Int) unsafe -> Int {
+    0 - UNSUPPORTED
+}
+
+@export("__saw_rt_fs_link")
+func provided_link(existing_directory: Int, existing: UnsafePointer<Int8>, new_directory: Int, new: UnsafePointer<Int8>, follow: Int) unsafe -> Int {
+    0 - UNSUPPORTED
+}
+
+@export("__saw_rt_fs_symlink")
+func provided_symlink(text: UnsafePointer<Int8>, directory: Int, path: UnsafePointer<Int8>) unsafe -> Int {
+    0 - UNSUPPORTED
+}
+
+@export("__saw_rt_fs_creation_mask")
+func provided_creation_mask(mask: Int) unsafe -> Int {
+    0 - UNSUPPORTED
+}
+
+@export("__saw_rt_fs_status")
+func provided_status(directory: Int, path: UnsafePointer<Int8>, follow: Int, out: UnsafePointer<Int>, count: Int) unsafe -> Int {
+    0 - UNSUPPORTED
+}
+
+@export("__saw_rt_descriptor_close")
+func provided_descriptor_close(fd: Int) unsafe -> Int {
+    0 - INVALID
+}
+
+@export("__saw_rt_release_text")
+func provided_release_text(text: UnsafePointer<Int8>) unsafe {
+}
+
+@export("__saw_rt_fs_lseek")
+func provided_lseek(fd: Int, offset: Int, whence: Int) -> Int {
+    0 - INVALID
+}
+
+@export("__saw_rt_op_budget_tick")
+func provided_op_budget_tick() -> Int {
+    0
+}
+
+@export("__saw_rt_op_budget_reset")
+func provided_op_budget_reset() {
+}
+
+@export("__saw_rt_reactor_register")
+func provided_reactor_register(r: Int, fd: Int, write: Int, token: Int) -> Int {
+    0
+}
+
+@export("__saw_rt_reactor_unregister")
+func provided_reactor_unregister(r: Int, fd: Int, write: Int) {
+}

@@ -1,0 +1,235 @@
+// probe: stated
+// about: a file whose name is not UTF-8 is made, listed, opened, renamed, given to a child as an argument and removed through a Path, and a path that is not text says so (SL-902)
+// speeds: -O0 -O2
+// leaks: none
+// prints: made true
+// prints: listed true
+// prints: opened true
+// prints: renamed true
+// prints: reading true
+// prints: making true
+// prints: setting true
+// prints: links true
+// prints: child argument true
+// prints: program launched true
+// prints: as_string panics true
+// prints: link text true
+// prints: text refused true
+// prints: removed true
+// The name is `x` and the byte 0xFF, then 0xE9 for the rename. Linux takes
+// both, so there each line is the real operation; `tools/linux.py run-lane`
+// runs it. macOS refuses the name, and each line holds through its refusal
+// branch: the program takes any refusal and makes nothing. APFS answers
+// `EILSEQ` to a creation under such a name, which std reports as an error of
+// kind `Unknown` carrying the number; a sandbox answers `EPERM`
+// (`PermissionDenied`) first. An argument and a link's text are not names
+// of files, so macOS holds them, and the lines of those two run there.
+import std.data.{Data}
+import std.directory.{Directory}
+import std.env.{Env}
+import std.file.{File, FileAccess, TimeChange}
+import std.path.{Path, SystemText}
+import std.process.{Command}
+import std.systemerror.{SystemError, SystemErrorKind}
+
+extern "C" {
+    func getpid() safe -> Int32
+}
+
+// The variable that tells the program it runs as the child.
+func child_flag() -> String {
+    "SAW_PROBE_NON_UTF8_CHILD"
+}
+
+// `x` and `last`, which is not UTF-8 by itself.
+func odd_name(last: UInt8) -> SystemText {
+    var bytes = try! "x".to_data()
+    try! bytes.push(last)
+    return try! SystemText(bytes: bytes)
+}
+
+func succeeded<T>(answer: Result<T, SystemError>) -> Bool {
+    match answer {
+        case Ok(_) -> true,
+        case Err(_) -> false
+    }
+}
+
+// The functions that read, make and set, over the file `first` that exists
+// and names that are not text. Each prints true where the system takes the
+// name, and where it refuses the name (macOS) there is no file to ask about.
+func more(work: Path, first: Path) unsafe {
+    let here = File.exists(first)
+    var reading = true
+    var making = true
+    var setting = true
+    var links = true
+    if here {
+        reading = succeeded(File.metadata(first)) && succeeded(File.permits(first, FileAccess.Read))
+        let third = work.join(odd_name(0xC0))
+        let fourth = work.join(odd_name(0xC1))
+        let fifth = work.join(odd_name(0xC2))
+        making = succeeded(File.create_new(third, mode: 0o600)) && File.exists(third) && not succeeded(File.create_new(third))
+        making = making && succeeded(File.open_update(third))
+        setting = succeeded(File.set_mode(first, 0o640)) && succeeded(File.set_times(first, modified: TimeChange.Now))
+        setting = setting && (try! File.metadata(first)).mode == 0o640
+        let owner = (try! File.metadata(first)).owner
+        setting = setting && succeeded(File.set_owner(first, owner: owner))
+        links = succeeded(File.create_hard_link(first, fourth)) && succeeded(File.create_symbolic_link(first, fifth))
+        links = links && (try! File.metadata(first)).links == 2
+        // A link whose target is a name that is not text, read back whole.
+        links = links && match File.read_symbolic_link(fifth) {
+            case Ok(target) -> target == first,
+            case Err(_) -> false
+        }
+        let _ = File.remove(third)
+        let _ = File.remove(fourth)
+        let _ = File.remove(fifth)
+    }
+    print("reading {}", reading)
+    print("making {}", making)
+    print("setting {}", setting)
+    print("links {}", links)
+}
+
+func child() {
+    if let how = try? Env.get(child_flag()) {
+        if how.equals("panic") {
+            // The text of a path that is not text, by the call that panics.
+            let _ = Path(s: odd_name(0xFF)).as_string()
+        }
+    }
+    let given = try! Env.system_args()
+    print("child argument {}", given.len() == 2 && given[1] == odd_name(0xFF))
+}
+
+// A link to this program under a name that is not text, launched by that name
+// as the system has it.
+func launched(work: Path, binary: String) unsafe -> Bool {
+    let link = work.join(odd_name(0xC3))
+    if not succeeded(File.create_symbolic_link(Path(s: binary), link)) {
+        return true
+    }
+    var command = Command(program: try! link.to_system_text())
+    try! command.env(child_flag(), "1")
+    try! command.arg(odd_name(0xFF))
+    let said = match command.output() {
+        case Ok(result) -> result.stdout.trim().equals("child argument true"),
+        case Err(_) -> false
+    }
+    let _ = File.remove(link)
+    return said
+}
+
+// A link whose text is a name that is not text, read back as it was made. The
+// link's own name is text, so macOS makes it too.
+func link_text(work: Path, target: Path) unsafe -> Bool {
+    let link = work.join("link_to_odd")
+    if not succeeded(File.create_symbolic_link(target, link)) {
+        return true
+    }
+    let held = match File.read_symbolic_link(link) {
+        case Ok(found) -> found == target,
+        case Err(_) -> false
+    }
+    let _ = File.remove(link)
+    return held
+}
+
+func main() unsafe {
+    if Env.contains(child_flag()) {
+        child()
+        return
+    }
+    let binary = try! Env.executable_path()
+    let base = Path(s: binary).parent() ?? Path(s: ".")
+    let work = base.join("path_non_utf8_{getpid()}")
+    try! Directory.create(work)
+    let first = work.join(odd_name(0xFF))
+    let second = work.join(odd_name(0xE9))
+
+    var nameable = false
+    match File.create(first) {
+        case Ok(file) -> {
+            nameable = true
+            var held = move file
+            try! held.write(try! "one".to_data())
+        },
+        case Err(_) -> nameable = true
+    }
+    print("made {}", nameable)
+
+    var listed = false
+    match Directory.list(work) {
+        case Ok(found) -> listed = if File.exists(first) { found.len() == 1 && found[0] == first } else { found.is_empty() },
+        case Err(_) -> {}
+    }
+    print("listed {}", listed)
+
+    var opened = true
+    if File.exists(first) {
+        match File.open(first) {
+            case Ok(file) -> {
+                var held = move file
+                opened = match held.read() {
+                    case Ok(bytes) -> bytes.len() == 3,
+                    case Err(_) -> false
+                }
+            },
+            case Err(_) -> opened = false
+        }
+    }
+    print("opened {}", opened)
+
+    var renamed = true
+    if File.exists(first) {
+        renamed = match File.rename(first, second) {
+            case Ok(_) -> File.exists(second) && not File.exists(first),
+            case Err(_) -> false
+        }
+        if renamed {
+            renamed = match File.rename(second, first) {
+                case Ok(_) -> File.exists(first),
+                case Err(_) -> false
+            }
+        }
+    }
+    print("renamed {}", renamed)
+    more(work, first)
+
+    var command = Command(program: binary)
+    try! command.env(child_flag(), "1")
+    try! command.arg(odd_name(0xFF))
+    match command.output() {
+        case Ok(result) -> print("{}", result.stdout.trim()),
+        case Err(e) -> print("child failed {}", e)
+    }
+
+    print("program launched {}", if File.exists(first) { launched(work, binary) } else { true })
+
+    var panicking = Command(program: binary)
+    try! panicking.env(child_flag(), "panic")
+    try! panicking.arg(odd_name(0xFF))
+    panicking.pipe_stderr()
+    print("as_string panics {}", match panicking.output() {
+        case Ok(result) -> not result.success() && result.stderr.contains("Path.as_string"),
+        case Err(_) -> false
+    })
+
+    print("link text {}", link_text(work, first))
+
+    print("text refused {}", match first.to_string() {
+        case Ok(_) -> false,
+        case Err(e) -> e.kind() == SystemErrorKind.InvalidUtf8
+    })
+
+    var removed = true
+    if File.exists(first) {
+        removed = match File.remove(first) {
+            case Ok(_) -> not File.exists(first),
+            case Err(_) -> false
+        }
+    }
+    let _ = Directory.remove(work)
+    print("removed {}", removed)
+}

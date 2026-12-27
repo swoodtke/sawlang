@@ -289,7 +289,7 @@ func starts_during_the_kill(place: String) {
 
 func main() {
     let root = match Env.get("TMPDIR") { case Ok(set) -> set, case Err(_) -> "/tmp" }
-    let place = Path(root).join("saw_probe_terminate_{getpid()}").as_string()
+    let place = Path(root).join("saw_probe_terminate_{getpid()}").shown()
     gate_cases(place, Shape.Plain)
     gate_cases(place, Shape.Group)
     dies_at_term(place)

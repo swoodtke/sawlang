@@ -19109,19 +19109,18 @@ guarantees.
 
 **Text from the operating system.** An environment value, a program argument,
 a file name or a path that the system hands back is bytes, and a `String`
-holds only UTF-8, so every std operation that makes one into a `String` or a
-`Path` checks it first. Bytes that are not UTF-8 are that operation's
+holds only UTF-8, so every std operation that makes one into a `String`
+checks it first. Bytes that are not UTF-8 are that operation's
 `Err(SystemError)` of kind `InvalidUtf8`, never a panic and never a silent
 replacement. The operations are `Env.get(name) -> Result<String,
 SystemError>` (`NotFound`: not set; `Env.contains(name)` is the plain existence
 check), `Env.argument(index) -> Result<String, SystemError>` (`NotFound`: out
 of range; an argument that is not UTF-8 names the operation `argument`), `Env.args() -> Result<Vector<String>,
 SystemError>` (a vector that cannot grow is `ResourcesExhausted`),
-`Directory.current()`, `Env.executable_path()`, `Path.canonical()`,
-`Directory.list` and `Command.output()`. A `Path` holds only UTF-8 for now
-(SL-902), so a directory holding one entry whose name is not UTF-8 fails
-`Directory.list` whole, and such a working directory fails
-`Directory.current()`. The working directory is `Directory.current() ->
+`Env.executable_path()`, `Path.to_string()` and `Command.output()`. A `Path`
+holds bytes (below), so `Directory.current()`, `Path.canonical()` and
+`Directory.list` give a path whatever its name is, and only a program that
+asks for its text meets `InvalidUtf8`. The working directory is `Directory.current() ->
 Result<Path, SystemError>` and `Directory.set_current(path) -> Result<Void,
 SystemError>`; the cause of a failure is getcwd(3)'s or chdir(2)'s, so a removed
 working directory is `NotFound`. A file's contents stay bytes:
@@ -19151,7 +19150,21 @@ offset, since a cut through a character leaves system text all the same.
 | bytes of a file, a socket or a codec | `Data` |
 | an argument, a file name or a variable's value | `SystemText` |
 
-`Path` still holds a `String` (SL-902).
+**`Path`** holds the bytes of a file's name, as a `SystemText` does, so a file
+whose name is not UTF-8 can be made, listed, opened, renamed, removed and given
+to a child like any other. `Path(s:)` takes a `String` or a `SystemText`; a
+`String` that holds a NUL byte makes a path every system call refuses with
+`InvalidArgument`. `join`, `join_path`, `parent`, `canonical` and the rest work
+by bytes. `file_name()`, `stem()` and `file_extension()` return `SystemText?`.
+`to_string() -> Result<String, SystemError>` returns the text, or `InvalidUtf8`;
+`shown()` returns text for a message, a byte that is not UTF-8 as `\xE9`;
+`to_system_text()` returns the bytes as `SystemText` (`InvalidArgument` for a NUL).
+A `Path` is `Equatable`, `Comparable` and `Hashable` by its bytes, and has no
+`Printable`: `"{path}"` is refused, as it was. `as_string()` stays for one
+release as `to_string()` that panics on a path that is not UTF-8. `Command`
+takes a `SystemText` or a `Path` as an argument, and a `SystemText` as its
+program, beside a `String`. A struct that holds a `Path` is `Copy` as before, with no policy to
+write.
 
 **`File` reads.** `read()` reads the rest of a regular file, sized by the length
 lseek(2) reports, so a pipe or FIFO, which has no length, is its `Err`.
@@ -19224,12 +19237,53 @@ contents are two. A system that numbers no files answers `false`.
 may use the file as `FileAccess.Read`, `.Write` or `.Execute` says:
 `Ok(false)` is a refusal, and a path that cannot be asked about (not there, or
 through a file) is `Err`. `File.read_symbolic_link(path)` gives the `Path` a link
-holds, as written; a name that is no link is `InvalidArgument`.
+holds, as written and whatever its bytes; a name that is no link is
+`InvalidArgument`.
 `Directory.exists(path)` is true for a directory and for a link to one, and
 false for a file; `File.exists(path)` is true for either.
 `Directory.create_all(path:) -> Result<Void, SystemError>` makes a directory and
 every missing one above it, and succeeds on one already there. Its error names
 the directory that could not be made.
+
+**Making files and setting what they hold.** `File.create`, `File.create_new`,
+`File.open_update`, `File.open_append`, `Directory.create` and
+`Directory.create_all` take a `mode:`, 0 to `0o777`, which is the permission of a
+file or directory they make, less the process's creation mask. The default is
+`0o666` for a file and `0o777` for a directory, so under the usual mask of
+`0o022` a file has `0o644` and a directory `0o755`; under a mask of `0o002` they
+have `0o664` and `0o775`. A file that is already there keeps its own
+permissions. A `mode` above `0o777` (the set-user-id, set-group-id and sticky
+bits) or below 0 is `InvalidArgument`, since a system may drop those bits
+without a word; `File.set_mode` sets them. `create_all` gives every directory it
+makes `mode` and refuses a bad one even when every directory is there.
+
+`File.create_new` fails with `AlreadyExists` for anything at the name, a link to
+nothing included, and the check and the creation are one step of the system's,
+so of two callers one wins. `File.open_update` opens to read and write, creates
+the file when it is absent and empties nothing, at position 0.
+
+`File.create_hard_link(target:, link:, follow_links:)` makes `link` a second name
+of the file `target` names, of a link itself unless `follow_links` is `true`;
+`File.create_symbolic_link(target:, link:)` makes a link that holds `target`'s
+text as written, relative or empty or leading nowhere. `File.set_mode(path:,
+mode:, follow_links:)` sets all twelve bits, `0` to `0o7777` and no other, and
+the creation mask does not apply. `File.set_times(path:, accessed:, modified:,
+follow_links:)` takes a `TimeChange` for each time: `Keep` (the default), `Now`
+or `To(time:)` with a `Timestamp`. `Now` is a case of its own because whoever may
+write a file may set it to now, and only its owner may set another time. A
+`Timestamp` built by hand whose `nanoseconds` is outside 0 to 999,999,999 is
+`InvalidArgument`, never put in range. `File.set_owner(path:, owner:, group:,
+follow_links:)` takes `Int?`s, `None` keeping that one. These four follow a link
+in the last place by default, and `follow_links: false` acts on the link, which
+Linux refuses for a link's own mode with `Unsupported`. Each error names the
+path, and for a link, the new name. A runtime that has no such thing answers
+`Unsupported`, never a success with nothing done.
+
+`Process.creation_mask()` returns the mask and `Process.set_creation_mask(mask:)`
+sets it and returns the one before. The mask belongs to the whole process: a file
+another thread makes while it is being asked for has too few permissions and
+never too many, and a child started in that moment inherits the asking mask of
+`0o777`.
 
 **Standard input (`std.console`).** `read_line() -> Result<String?,
 SystemError>` hands back one line without its `\n` or `\r\n`, and `None` at the

@@ -16,7 +16,7 @@ static long failing_close = 0;
 static long close_calls = 0;
 static long stream_closes = 0;
 
-/* 1 fails the next read, and 2 gives an entry named by one byte that is no text. */
+/* 1 fails the next read, and 2 gives, before the real entries, one named by a byte that is no text. */
 void probe_fail_readdir(long on) { failing_read = on; }
 long probe_stream_closes(void) { return stream_closes; }
 void probe_fail_close(long on) { failing_close = on; }
@@ -31,12 +31,14 @@ struct dirent *readdir(DIR *stream) {
         return NULL;
     }
     if (failing_read == 2) {
+        /* Once, and then the real entries: a listing keeps the name. */
         static struct dirent odd;
         memset(&odd, 0, sizeof odd);
         odd.d_name[0] = (char)0xFF;
 #ifdef __APPLE__
         odd.d_namlen = 1;
 #endif
+        failing_read = 0;
         return &odd;
     }
     static struct dirent *(*real)(DIR *);

@@ -1,0 +1,39 @@
+// probe: custom
+// about: std makes and sets files through a runtime of the program's own whose open, mkdir, mode, time, owner, link, symbolic link and creation-mask seams each answer `Unsupported`: every call is an `Err` of that kind, never a success with nothing done (SL-1430)
+// Built with `--runtime` against `file_making_provider` and
+// `cooperative_executor_seams`, so each answer is the provider's own.
+import cooperative_executor_seams
+import file_making_provider
+import std.directory.{Directory}
+import std.file.{File, TimeChange}
+import std.path.{Path}
+import std.process.{Process}
+import std.systemerror.{SystemError}
+
+func said<T>(label: String, result: Result<T, SystemError>) {
+    match result {
+        case Ok(_) -> print("{label}: ok"),
+        case Err(e) -> print("{label}: {e.kind()}")
+    }
+}
+
+func main() {
+    let path = Path(s: "anything")
+    let other = Path(s: "other")
+    said("create", File.create(path))
+    said("create with a mode", File.create(path, mode: 0o600))
+    said("create_new", File.create_new(path))
+    said("open_update", File.open_update(path))
+    said("open_append", File.open_append(path))
+    said("Directory.create", Directory.create(path))
+    said("Directory.create_all", Directory.create_all(path))
+    said("set_mode", File.set_mode(path, mode: 0o644))
+    said("set_times", File.set_times(path, modified: TimeChange.Now))
+    said("set_times, nothing to do", File.set_times(path))
+    said("set_owner", File.set_owner(path, owner: 0))
+    said("set_owner, nothing to do", File.set_owner(path))
+    said("create_hard_link", File.create_hard_link(path, other))
+    said("create_symbolic_link", File.create_symbolic_link(path, other))
+    said("creation_mask", Process.creation_mask())
+    said("set_creation_mask", Process.set_creation_mask(0o022))
+}

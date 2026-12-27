@@ -53,9 +53,9 @@ func main() {
     print("{}={}", pair.substring(0, at), pair.substring(at + 1, pair.len()))
 
     let path = Path(s: "/tmp/ünï/naïve façade 日.txt")
-    print(path.file_name() ?? "")
-    print(path.stem() ?? "")
-    print(path.file_extension() ?? "")
+    print(path.file_name()?.shown() ?? "")
+    print(path.stem()?.shown() ?? "")
+    print(path.file_extension()?.shown() ?? "")
     print("{} {}", "éTé".replace("é", "É").to_uppercase(), "été".to_lowercase())
     let three = try! "日,本,語".split(",")
     let one = try! "日本語".split("é")

@@ -77,10 +77,26 @@ func main() {
   tells two names of one file. A `match` over `FileKind` ends in `case _`.
   `File.permits(path, FileAccess.Read)` is `Ok(false)` for a refusal;
   `File.read_symbolic_link(path)` gives what a link holds.
+- Making a file or directory asks `mode:` (0 to `0o777`; default `0o666` for a
+  file, `0o777` for a directory) and the process's umask narrows it, as C does:
+  `0o644` and `0o755` under `0o022`. A bigger `mode` is `InvalidArgument`;
+  `File.set_mode` sets the set-id and sticky bits. Pass `mode: 0o600` for a secret
+  and `0o755` where a group-writable result would matter (a cache, a lock).
+  `File.create_new` fails with `AlreadyExists`, atomically; `open_update` reads and
+  writes, creating and emptying nothing. `create_hard_link`,
+  `create_symbolic_link`, `set_mode`, `set_times` (a `TimeChange` each: `Keep`,
+  `Now`, `To(time:)`), `set_owner` (`Int?`s) and `Process.creation_mask()` /
+  `set_creation_mask(mask)` are the other calls; `follow_links: false` acts on a
+  link, which Linux refuses for `set_mode` (`Unsupported`).
 - `Directory` has `list`, `create`, `create_all` (like `mkdir -p`), `remove`,
   `exists`, `current` and `set_current`. `Directory.exists` is false for a file,
-  `File.exists` true for either. `Path` has `join`, `parent`, `file_name`,
-  `stem`, `file_extension` and `as_string`.
+  `File.exists` true for either. A `Path` holds the bytes of a name,
+  UTF-8 or not, and has `join`, `parent`, `canonical`, `to_string()` (text or
+  `InvalidUtf8`) and `shown()` (for a message). `file_name`, `stem` and
+  `file_extension` are `SystemText?`: `is("x")`, `ends_with`, `shown()`.
+  `"{path}"` does not compile. `as_string()` panics on a name that is not text:
+  write `to_string()`. A `Command` takes a `String`, `SystemText` or `Path` as
+  an argument; its program is a `String` or a `SystemText`.
 - A `SystemError` names what the operation was given. Branch on `e.kind()`;
   `e.code()` is the platform's number, for a log.
 - Text from the system that is not UTF-8 is an error of kind `InvalidUtf8`.
@@ -175,7 +191,7 @@ func main() -> Result<Void, SystemError> {
   not UTF-8 reaches it whole instead of failing the lot. `SystemText` has no
   `Printable`, so `print(name)` and `"{name}"` are refused; `shown()` is for a
   person, `bytes()` for another program. Read an option by its bytes, and turn
-  a name into a `Path` by `text()` until `Path` takes one (SL-902):
+  a name into a `Path` with `Path(s: name)`, which keeps every byte:
 
 ```saw
 import std.env.{Env}
@@ -188,8 +204,8 @@ func main() -> Result<Void, SystemError> {
         if arguments[i].starts_with("--") {
             print("option {arguments[i].shown()}")
         } else {
-            let path = Path(s: try arguments[i].text())    // InvalidUtf8 when it is not text
-            print("file {path.as_string()}")
+            let path = Path(s: arguments[i])               // any bytes but NUL
+            print("file {path.shown()}")
         }
     }
 }

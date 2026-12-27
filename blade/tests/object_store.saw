@@ -46,7 +46,7 @@ func entries(root: String) -> Vector<String> {
         for generation in generations.iter() {
             if let files = try? Directory.list(generation) {
                 for file in files.iter() {
-                    try! out.push("{generation.file_name() ?? ""}/{file.file_name() ?? ""}")
+                    try! out.push("{generation.file_name()?.shown() ?? ""}/{file.file_name()?.shown() ?? ""}")
                 }
             }
         }
@@ -138,7 +138,7 @@ func check_bound() {
 func marks(root: String) -> Vector<String> {
     var out = Vector<String>()
     for entry in (try! Directory.list(Path(s: "{root}/objects"))).iter() {
-        let name = entry.file_name() ?? ""
+        let name = entry.file_name()?.shown() ?? ""
         if name.starts_with("bound-") {
             try! out.push(name)
         }

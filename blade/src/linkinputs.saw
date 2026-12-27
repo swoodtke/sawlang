@@ -594,8 +594,8 @@ func expand_native_paths(package: String, dir: String, kind: String, value: Stri
             var i = 0
             while i < entries.len() {
                 if let entry = entries.get(i) {
-                    let name = entry.file_name() ?? ""
-                    if glob_match(pattern, name) && not is_directory(entry.as_string()) {
+                    let name = entry.file_name()?.shown() ?? ""
+                    if glob_match(pattern, name) && not is_directory(entry.shown()) {
                         try! out.push("{directory}/{name}")
                     }
                 }

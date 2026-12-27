@@ -26,7 +26,7 @@ func spell(p: Path) -> String {
     var more = true
     while more {
         if let name = here.file_name() {
-            try! out.append(name)
+            try! out.append(name.shown())
         } else {
             try! out.append("-")
         }
