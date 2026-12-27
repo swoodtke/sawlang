@@ -1124,12 +1124,30 @@ gone by `pthread_exit` while the others run, and runs. With `/proc` mounted with
 `hidepid`, another user's processes are not listed: a group with such a member
 looks empty of it.
 
-A look is one moment. A member that is created after the look, or one that has been
-made and is not yet listed, is not in it, so `0` says that nobody was seen and not
-that nobody was there. A caller that must leave none sends its `SIGKILL` and looks
-again, until `0`: every member a look listed has been sent the signal then, and a
-member that was made later was made by one a signal had not reached yet, which is
-what the repeated look is for. No host this has run on has shown otherwise.
+A look is one moment, and its `0` says that nobody was seen, not that nobody was
+there. A member that is being made as the look is taken can be on no list although
+it runs, and a member that nobody has signalled and that goes on making others is
+a new race at every look. Seen, with a chain whose members each fork the next and
+leave, listed over and over with no pause and no signal:
+
+- macOS: about 2 looks in a million said nobody while a member ran, and never two
+  in a row. A chain that was being killed was missed once in 1,500 lists.
+- Linux (aarch64): 5 looks in 100 said nobody while a member ran when each member
+  forked at once, 4 in 1,000 when each lived 100 microseconds, 3 in 1,000 at 1
+  millisecond; two in a row 3 in 100, 3 in 10,000 and 1 in 10,000. A settle that
+  began at such a miss and looked twice with no signal between left a member in 14
+  of 100 chains of the first kind and 3 in 1,000 of the second; one signal between
+  the two looks left none in 1,000 of either, and neither did two.
+
+A runtime owes the look as it is, with no repeat, and a caller owes the rest:
+**it takes `0` for nobody only when two looks say so with a `SIGKILL` to the group
+between them**, so that a member made after the first look can only finish the
+fork it is in, and a `SIGKILL` goes out whenever a look finds somebody. A caller
+that has no signal to send, as `terminate`'s grace has none, repeats the look
+without one and treats its `0` as what it is: it may be wrong on Linux, and the
+settle that follows signals in any case. `std`'s `process_group_looked` is that
+rule, and every caller that ends on `0` goes through it. A runtime that repeats the
+look itself keeps the rule, and the caller's second look is one more of the same.
 
 ### `__saw_rt_proc_reap(pid: word) -> word`
 Reap the child `pid` if it has ended: `0`, which frees its process id,

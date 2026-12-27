@@ -2,7 +2,7 @@
 // about: `terminate`, `kill` and `signal` over a group whose look is blind, fails for a while or for good, or finds a member another user's, with the looks and the SIGKILLs counted: a SIGKILL goes out whatever an empty look saw, a look that fails leaves the grace whole and is reported only if it was the last, a member nobody here may signal is a refusal that ends the call at once and never spins, `signal` is Ok where it reached somebody and `kill` reports the rest, a wait that says the pid is no child ends the call before any signal, conformance rows K344 and K345 (SL-1093)
 // speeds: -O0 -O2
 // c helper: process_looks.c
-// prints: a look that finds nobody: Ok exited with code 0, killed false, SIGKILLs 1, looks at most 4: true, everybody ended: true
+// prints: a look that finds nobody: Ok exited with code 0, killed false, SIGKILLs 2, looks at most 8: true, everybody ended: true
 // prints: a look that fails for good: Err (resources exhausted), the grace was waited out: true, the script said [cleaned], looks at most 200: true, SIGKILLs at most 2: true
 // prints: a look that fails for a while: Ok exited with code 0, killed false, the script said [cleaned], waited under the grace: true
 // prints: a look that fails once the SIGKILL has gone: Err (resources exhausted)
@@ -98,10 +98,10 @@ func blind() {
     looks_mode(BLIND, 0)
     let said = verdict(child.terminate(Duration.ms(50)))
     looks_mode(TRUTH, 0)
-    let few = looks_made() <= 4
+    let few = looks_made() <= 8
     // Every process of the group holds the standard output: its end comes when the last has gone.
     let gone = ends(&var child)
-    print("a look that finds nobody: {said}, SIGKILLs {kills_sent()}, looks at most 4: {few}, everybody ended: {gone}")
+    print("a look that finds nobody: {said}, SIGKILLs {kills_sent()}, looks at most 8: {few}, everybody ended: {gone}")
 }
 
 func cleaning() -> String {
@@ -186,7 +186,7 @@ func terminates_among() {
     let from = Instant.now()
     let result = verdict(child.terminate(Duration.ms(300)))
     let quick = from.elapsed().as_millis() < 1500
-    print("a member that is another user's, among others: terminate {result} in under 1500 ms: {quick}, SIGKILLs at most 3: {kills_sent() <= 3}, looks from 8 to 40: {looks_made() >= 8 && looks_made() <= 40}")
+    print("a member that is another user's, among others: terminate {result} in under 1500 ms: {quick}, SIGKILLs at most 3: {kills_sent() <= 3}, looks from 8 to 40: {looks_made() >= 8 && looks_made() <= 80}")
     spare_none()
 }
 

@@ -1,0 +1,142 @@
+// probe: stated
+// about: a look at a group that finds nobody is no proof that nobody runs: a member made as the look is taken is on no list, and `kill`, `terminate` and the drop of a `kill_on_drop` child signal the group and look again before they say it is gone, so the member is signalled, though a grace that has no signal to send only looks twice, and `killed` says that somebody was killed, conformance rows K344 and K345 (SL-1466)
+// speeds: -O0 -O2
+// c helper: process_late_member.c
+// prints: a kill, a member made after the SIGKILL and missed by the next look: made true, running afterwards false
+// prints: a kill, unseen until signalled, a member made after the SIGKILL and missed by the next look: made true, running afterwards false
+// prints: a terminate, a member made after the SIGKILL and missed by the next look: made true, running afterwards false
+// prints: a drop, a member made after the SIGKILL and missed by the next look: made true, running afterwards false
+// prints: a drop, when its time is spent after the signal that made it, a member made after the SIGKILL and missed by the next look: made true, running afterwards false
+// prints: a drop of a group that no signal reaches: looks from 100 to 110: true
+// prints: a terminate whose first look in the grace finds nobody of a group that runs: killed true
+// prints: a group that has ended: looks at most 8 true, killed false
+// The probe's C helper (process_late_member.c) makes the miss happen at the one moment it can: right after the SIGKILL
+// that goes to the group it adds a member the signal never reached and has the next look find nobody. A caller that
+// takes that look for proof leaves the member running.
+import std.process.{Child, Command, Termination}
+import std.systemerror.{SystemError}
+
+extern "C" {
+    func late_hide_next() safe
+    func late_blind_until_signal() safe
+    func late_after_nth_kill(group: Int, n: Int) safe
+    func late_oversleep_once(us: Int) safe
+    func late_swallow_kills(n: Int) safe
+    func late_kill_for_real(group: Int) safe
+    func late_after_kill(group: Int) safe
+    func late_looks() safe -> Int
+    func late_reset_looks() safe
+    func late_member() safe -> Int
+    func late_runs() safe -> Int
+    func late_clean() safe
+}
+
+// A leader that runs and a member of its group that ignores SIGTERM, both holding the standard output.
+func shell(script: String) -> Child {
+    var command = Command(program: "/bin/sh")
+    try! command.args(["-c", script])
+    command.pipe_stdout()
+    command.discard_stdin()
+    command.kill_on_drop()
+    command.new_process_group()
+    var child = try! command.spawn()
+    let _ = try! child.stdout!.read_until("ready\n", timeout: Duration.secs(30))
+    move child
+}
+
+func stays() -> String {
+    "echo ready; i=0; while [ $i -lt 20 ]; do sleep 1; i=$((i+1)); done"
+}
+
+func report(way: String, made: Bool) {
+    // The late member is a child of this program and ends by the SIGKILL that the second look brings.
+    sleep(Duration.ms(50))
+    print("a {way} a member made after the SIGKILL and missed by the next look: made {made}, running afterwards {late_runs() != 0}")
+    late_clean()
+}
+
+func kills() {
+    let child = shell(stays())
+    late_after_kill(child.pid())
+    let _ = try! child.kill()
+    report("kill,", late_member() != 0)
+}
+
+// The member stays unseen until a signal has gone to the group after the first look: a second look with no signal between
+// finds nobody again, as it does over a member that goes on making others.
+func kills_unseen_until_signalled() {
+    let child = shell(stays())
+    late_blind_until_signal()
+    late_after_kill(child.pid())
+    let _ = try! child.kill()
+    report("kill, unseen until signalled,", late_member() != 0)
+}
+
+// The first SIGKILL goes nowhere, so the group runs at the first look, and the second makes a member that no signal has
+// reached and takes longer than the drop's time, as a signal does on a loaded host. The drop looks again, as its rounds
+// say, and finds the member.
+func drops_with_its_time_spent() {
+    let child = shell(stays())
+    late_swallow_kills(1)
+    late_after_nth_kill(child.pid(), 1)
+    late_oversleep_once(300_000)
+    let _ = move child
+    report("drop, when its time is spent after the signal that made it,", late_member() != 0)
+}
+
+// A group that no signal reaches: the drop gives up after as many rounds as its time holds on a quiet host, counted by
+// the looks, and a loaded host takes no rounds away.
+func drop_of_a_group_no_signal_reaches() {
+    let child = shell(stays())
+    let pid = child.pid()
+    late_swallow_kills(1_000_000)
+    late_reset_looks()
+    let _ = move child
+    let looks = late_looks()
+    late_kill_for_real(pid)
+    print("a drop of a group that no signal reaches: looks from 100 to 110: {looks >= 100 && looks <= 110}")
+}
+
+func terminates() {
+    // A leader that ignores SIGTERM runs when the SIGKILL goes out, so the host answers the signal with no refusal and no
+    // look of its own comes between it and the settle's.
+    let child = shell("trap '' TERM; {stays()}")
+    late_after_kill(child.pid())
+    let _ = try! child.terminate(Duration.ms(0))
+    report("terminate,", late_member() != 0)
+}
+
+func drops() {
+    let child = shell(stays())
+    late_after_kill(child.pid())
+    let _ = move child
+    report("drop,", late_member() != 0)
+}
+
+// The leader has ended and a member that ignores SIGTERM, from before it starts, stays: the one look of the grace is blind, and the group runs.
+func hidden_grace() {
+    var child = shell("trap '' TERM; (i=0; while [ $i -lt 20 ]; do sleep 1; i=$((i+1)); done) & echo ready; exit 0")
+    let _ = try! child.wait()
+    late_hide_next()
+    let ended = try! child.terminate(Duration.ms(100))
+    print("a terminate whose first look in the grace finds nobody of a group that runs: killed {ended.killed}")
+}
+
+func ended_group() {
+    var child = shell("echo ready; exit 0")
+    let _ = try! child.wait()
+    late_reset_looks()
+    let ended = try! child.terminate(Duration.ms(100))
+    print("a group that has ended: looks at most 8 {late_looks() <= 8}, killed {ended.killed}")
+}
+
+func main() {
+    kills()
+    kills_unseen_until_signalled()
+    terminates()
+    drops()
+    drops_with_its_time_spent()
+    drop_of_a_group_no_signal_reaches()
+    hidden_grace()
+    ended_group()
+}

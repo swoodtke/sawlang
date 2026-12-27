@@ -246,8 +246,11 @@ static GROUP_LOOK_NS: UInt64 = 20_000_000
 // for each rest, and nobody is kept waiting for one more than this.
 static SETTLE_FIRST_NS: UInt64 = 1_000_000
 static SETTLE_LONGEST_NS: UInt64 = 20_000_000
-// How long the drop of a `kill_on_drop` child settles its group, in nanoseconds.
+// How long the drop of a `kill_on_drop` child settles its group, in nanoseconds, and
+// how many rounds of look and signal that time holds on a quiet host at the rest the
+// drop takes (`SETTLE_FIRST_NS`). The drop gives up when both are spent.
 static DROP_SETTLE_NS: UInt64 = 100_000_000
+static DROP_SETTLE_ROUNDS: UInt64 = DROP_SETTLE_NS / SETTLE_FIRST_NS
 // The tag the runtime answers a refusal with, `PermissionDenied` (runtime/ABI.md).
 static PERMISSION_DENIED_TAG: Int = 11
 // The poll interval of a wait that blocks its thread, in nanoseconds: short at
@@ -948,10 +951,11 @@ extension Command {
     /// ```
     ///
     /// The drop of a `kill_on_drop` child sends `SIGKILL` to the group and looks at
-    /// it again for at most a tenth of a second, resting with its thread, and tells
-    /// nobody: a member still on its way out then goes on dying by itself, and one
-    /// that starts others for longer than that may survive, where `kill` and
-    /// `terminate` see the group out.
+    /// it again for a tenth of a second and as many rounds as that holds on a quiet
+    /// host, resting with its thread (on a loaded host the rests take longer, and so
+    /// does the drop), and tells nobody: a member still on its way out then goes on
+    /// dying by itself, and one that starts others for longer than that may survive,
+    /// where `kill` and `terminate` see the group out.
     ///
     /// A child in a group of its own that reads from the terminal is stopped by
     /// the system, with a `SIGTTIN` that nobody answers: give it `discard_stdin` or
@@ -1625,7 +1629,10 @@ func process_awaited_until(pid: Int, deadline: UInt64) unsafe blocking -> Int {
 // it. A child that leads no group is waited for on its end, with no look; a group
 // has no event for its end, so it is looked at every `GROUP_LOOK_NS`. A deadline
 // already passed, or a task already cancelled, makes it one look, which is made
-// after the last rest.
+// after the last rest. Its "nobody" is two looks with no signal between, which a
+// member made as the first was taken can still pass on Linux, since nothing here
+// has signalled it; only `killed` rides on that, because the settle after it
+// signals in any case.
 // ENTRY POINTS:
 //     Child.terminate
 func process_awaited_gone(pid: Int, leads: Bool, deadline: UInt64) unsafe -> Int {
@@ -1636,12 +1643,36 @@ func process_awaited_gone(pid: Int, leads: Bool, deadline: UInt64) unsafe -> Int
         }
         return if answer < 0 { answer } else { 0 }
     }
-    var seen = __saw_rt_proc_group_running(pid)
+    var seen = process_group_looked(pid, false)
     while seen != 0 && not process_lost(seen, pid) && not process_stopped() && not process_passed(deadline) {
         process_pause(process_nap(GROUP_LOOK_NS, deadline))
-        seen = __saw_rt_proc_group_running(pid)
+        seen = process_group_looked(pid, false)
     }
     seen
+}
+
+// THE LOOK: the answer of the seam, which says "nobody" only when two looks in a
+// row do, with a SIGKILL to the group between them when `signals`. A look is one
+// moment, and a member made as it is taken is on no list though it runs. One that
+// nobody has signalled goes on making others, and on Linux a look at such a chain
+// often misses it twice in a row; after a signal a member can only finish the fork
+// it is in, so the second look has it. An answer that says somebody runs, or
+// fails, is not repeated.
+// ENTRY POINTS:
+//     process_awaited_gone
+//     process_group_step
+func process_group_looked(pid: Int, signals: Bool) unsafe sync -> Int {
+    let first = __saw_rt_proc_group_running(pid)
+    if first != 0 {
+        return first
+    }
+    if signals {
+        let sent = __saw_rt_proc_signal(pid, REACH_GROUP, KILL_SIGNAL)
+        if sent < 0 {
+            return sent
+        }
+    }
+    __saw_rt_proc_group_running(pid)
 }
 
 // Whether a look that answered `seen` failed because `pid` is no child of this
@@ -1654,7 +1685,8 @@ func process_lost(seen: Int, pid: Int) unsafe -> Bool {
     answer < 0 && not process_running(answer)
 }
 
-// THE SETTLE'S STEP: one look at the group `pid` leads, and a SIGKILL to it when
+// THE SETTLE'S STEP: a look at the group `pid` leads (`process_group_looked`, which
+// signals between its two when the first finds nobody), and a SIGKILL to it when
 // somebody runs whom a signal reaches: 0 when nobody runs, 1 when a signal went and
 // the caller looks again after a rest, or a negated tag. 2, only another user's
 // running, is `PermissionDenied` at once: everyone who can be ended has been, and
@@ -1665,7 +1697,7 @@ func process_lost(seen: Int, pid: Int) unsafe -> Bool {
 //     process_group_settled
 //     process_send_kill
 func process_group_step(pid: Int) unsafe sync -> Int {
-    let running = __saw_rt_proc_group_running(pid)
+    let running = process_group_looked(pid, true)
     if running == 0 {
         return 0
     }
@@ -1743,24 +1775,33 @@ func process_nap(nap: UInt64, deadline: UInt64) -> UInt64 {
 
 // The drop of a `kill_on_drop` child: sends SIGKILL to the child `pid`, which has
 // not been reaped, and to the group it leads when `group` is `REACH_GROUP`, then
-// looks at that group and sends again for at most `DROP_SETTLE_NS`, resting with its
-// thread, since nothing in a drop suspends. The rests stay short, since each look is
-// one more chance in a bounded time to find a member that others keep replacing. The drop tells nobody: what it cannot
-// reach, a member that goes on dying or one that starts others for longer than the
-// bound, is left. The answer is the first signal's.
+// looks at that group and sends again until `DROP_SETTLE_NS` has passed and
+// `DROP_SETTLE_ROUNDS` rounds have been made, resting with its thread, since nothing
+// in a drop suspends. Both, since each alone fails: on a loaded host the rests
+// stretch, time runs out after a few rounds and takes away the rounds that a member
+// made by one the last signal missed needs; a count alone could be spent at once on
+// a member that is slow to exit. On a quiet host the two end together; on a loaded
+// one the drop takes as long as that many rests take there. The rests stay short,
+// since each look is one more chance in a bounded time to find a member that others
+// keep replacing. The drop tells nobody: what it cannot reach, a member that goes on
+// dying or one that starts others for longer than the bound, is left. The answer is
+// the first signal's.
 func process_send_kill(pid: Int, group: Int) unsafe sync -> Int {
     let sent = __saw_rt_proc_signal(pid, group, KILL_SIGNAL)
     if group != REACH_GROUP || sent < 0 {
         return sent
     }
     let deadline = (__saw_rt_clock_monotonic_nanos() as UInt64) + DROP_SETTLE_NS
+    var rounds: UInt64 = 0
     while {
         let step = process_group_step(pid)
+        rounds = rounds + 1
         let now = __saw_rt_clock_monotonic_nanos() as UInt64
-        if step != 1 || now >= deadline {
+        let timed_out = now >= deadline
+        if step != 1 || (timed_out && rounds >= DROP_SETTLE_ROUNDS) {
             return sent
         }
-        __saw_rt_sleep_ns(SETTLE_FIRST_NS.min(deadline - now))
+        __saw_rt_sleep_ns(if timed_out { SETTLE_FIRST_NS } else { SETTLE_FIRST_NS.min(deadline - now) })
     }
 }
 
