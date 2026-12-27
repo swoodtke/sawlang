@@ -38,7 +38,8 @@ public(package) static MAX_SET_ENTRIES: Int = 1 << 24
 public static DEFAULT_MEMORY: Int = 8 << 20
 
 /// The bytes of notes the groups of one match may take when a pattern asks for no other limit: a
-/// bit for each instruction of the program and byte of the match.
+/// bit for each instruction of the program and byte of the match. A search of a pattern with a
+/// back-reference holds at most this many bytes of the tables that grow with it.
 public static DEFAULT_NOTES: Int = 64 << 20
 
 /// The steps one search of a pattern with a back-reference may take when a pattern asks for no

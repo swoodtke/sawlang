@@ -89,6 +89,8 @@ struct Maker: NoCopy {
     references: Bool
     closed: Vector<Int>
     base: Int
+    // Whether a repeat may be repeated again, as in `(a*)*{2}`.
+    nested: Bool
 }
 
 // The characters a pattern and a text are made of. The strays are bytes that cannot begin a
@@ -206,10 +208,20 @@ extension Maker {
     func piece(&var self, depth: Int) -> Int {
         let atom = self.atom(depth)
         if not self.random.chance(35) { return atom }
+        let once = self.postfix(atom, false)
+        // A repeat of a repeat, which the cases that ask for it have.
+        if self.nested && self.random.chance(40) { return self.postfix(once, true) }
+        once
+    }
+
+    // A repeat mark after the part `atom`, and the repeat. A mark after a mark is not an `?`, which
+    // the extended notation reads as a lazy repeat.
+    func postfix(&var self, atom: Int, again: Bool) -> Int {
         let basic = self.syntax == Syntax.Basic
         var least = 0
         var most = -1
-        let roll = self.random.below(10)
+        var roll = self.random.below(10)
+        if again && not basic && roll >= 5 && roll < 7 { roll = 0 }
         if roll < 3 {
             self.put("*")
         } else if roll < 5 {
@@ -346,13 +358,15 @@ extension Maker {
 
 /// Makes the next case from `random`. With `references`, a pattern of the basic or extended notation may
 /// hold a back-reference to a group of it that is closed before the reference.
-public func make_case(random: &var Random, references: Bool = false) -> Case {
+///
+/// With `nested`, a repeat may be the part of another, which the cases made without it never have.
+public func make_case(random: &var Random, references: Bool = false, nested: Bool = false) -> Case {
     let pick = random.below(10)
     let syntax = if pick < 3 { Syntax.Basic } else if pick < 9 { Syntax.Extended } else { Syntax.Literal }
     let bytes = random.chance(20)
     var maker = Maker(random: random, syntax: syntax, bytes: bytes, out: Data(), slow: Slow.empty(),
                       chars: alphabet(bytes, false), set_chars: alphabet(bytes, true), groups: 0,
-                      references: references, closed: Vector<Int>(), base: 0)
+                      references: references, closed: Vector<Int>(), base: 0, nested: nested)
     var patterns = Vector<Data>()
     var roots = Vector<Int>()
     let count = if random.chance(25) { 2 + random.below(2) } else { 1 }

@@ -14,6 +14,20 @@ func finds(id: String, regex: &Regex, text: &Data, from: Int, want: Match?) -> I
     1
 }
 
+// What `find_groups` of `regex` from `from` gives, as the match and each group written `(start,end)`.
+func groups_from(regex: &Regex, text: &Data, from: Int) -> String {
+    guard let found = try! regex.find_groups(&text[..], from: from) else { return "no" }
+    var out = StringBuilder()
+    for number in 0..regex.group_count() + 1 {
+        if let place = found.find(number) {
+            try! out.append("({place.start},{place.end})")
+        } else {
+            try! out.append("(?,?)")
+        }
+    }
+    out.build()
+}
+
 func ere(pattern: String) -> Regex {
     try! Regex(pattern, Syntax.Extended)
 }
@@ -109,6 +123,16 @@ func main() {
     // A place inside a character reads the rest of its bytes as strays, as the front of a text does.
     failed += finds("P5m", &ere("."), &data_of("é"), 1, span(1, 2))
     failed += finds("P5n", &ere("^."), &data_of("é"), 1, None)
+    // The groups of a search that begins inside a character read the same way: the byte is a stray,
+    // and what is read backwards from the end of the match stops at it and not at the front of the text.
+    let twice = data_of("éé")
+    let pair = ere("(.)(.)")
+    let got = groups_from(&pair, &twice, 1)
+    if got != "(1,4)(1,2)(2,4)" { print("FAIL P5o: from 1 of \u{e9}\u{e9}: {got}"); failed += 1 }
+    let whole = groups_from(&pair, &twice, 0)
+    if whole != "(0,4)(0,2)(2,4)" { print("FAIL P5p: from 0 of \u{e9}\u{e9}: {whole}"); failed += 1 }
+    let tail = groups_from(&pair, &twice, 3)
+    if tail != "no" { print("FAIL P5q: from 3 of \u{e9}\u{e9}: {tail}"); failed += 1 }
 
     // The longest of the matches that begin first.
     failed += finds("P6a", &ere("a|ab|abc"), &data_of("xabcd"), 0, span(1, 4))

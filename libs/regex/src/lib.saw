@@ -68,6 +68,11 @@ public struct Statistics {
     notes_kept_bytes: Int
     /// How many steps the searches of a pattern with a back-reference took: what `step_limit` counts.
     reference_steps: Int
+    /// The most bytes one search of a pattern with a back-reference held within its limit, as `notes_limit`
+    /// counts them: the ways noted, the ways to follow, and the tasks and choices of the groups.
+    peak_search_bytes: Int
+    /// How many bytes the working memories that are not in use keep of those searches.
+    search_kept_bytes: Int
 }
 
 // The working memories not in use, and what the ones that were used did.
@@ -80,6 +85,7 @@ struct Pool: NoCopy {
     group_steps: Int
     peak_notes: Int
     reference_steps: Int
+    peak_search: Int
 }
 
 struct Inside: NoCopy {
@@ -126,7 +132,10 @@ extension Regex {
     /// emptied and begun again, which costs time and never an answer. A table keeps the one
     /// state a run is in, so a limit below the size of one state is passed by that one.
     /// `notes_limit` is how many bytes of notes finding the groups of one match may take, a bit for
-    /// each instruction and byte of the match; a match that needs more is refused by `find_groups`.
+    /// each instruction and byte of the match; a match that needs more is refused by `find_groups`. A
+    /// search of a pattern with a back-reference is charged to the same limit: the ways it notes, the ways
+    /// still to follow and, for the groups, the tasks and choices, and one that would hold more is refused
+    /// with `SearchError.TooMuchMemory`.
     /// `step_limit` is how many steps a search of a pattern with a back-reference may take, for each
     /// line with `lines` and else for the whole search, and again for finding the groups of the match: a
     /// step is an instruction of the matcher that remembers groups, and comparing eight bytes of a
@@ -215,7 +224,7 @@ extension Regex {
         var shape: Shape? = None
         if tree.groups > 0 && not has_references { shape = try build_shape(&tree, &options) }
         let pool = Pool(idle: Vector<Engine>(), memories: 0, steps: 0, flushes: 0, peak: 0, group_steps: 0, peak_notes: 0,
-                        reference_steps: 0)
+                        reference_steps: 0, peak_search: 0)
         let inside = Inside(tree: move tree, forward: move forward, backward: move backward,
                             shape: move shape, references: move references, memory_limit: memory_limit.max(0),
                             notes_limit: notes_limit.max(0), step_limit: step_limit.max(0), lines: lines,
@@ -271,8 +280,9 @@ extension Regex {
     /// character reads the rest of its bytes as stray bytes. An empty match is a match: step
     /// over it, as `grep -o` does, before asking again. Never suspends.
     ///
-    /// Returns a `SearchError` when the allocator refuses memory; the `Regex` is as it was.
-    /// Panics when `from` is not within the text.
+    /// Returns a `SearchError` when the allocator refuses memory, or, for a pattern with a back-reference,
+    /// when the search passes its `step_limit` or would hold more than its `notes_limit`; the `Regex` is as
+    /// it was. Panics when `from` is not within the text.
     ///
     /// ```saw-fragment
     /// import regex.{Regex, Syntax}
@@ -377,7 +387,7 @@ extension Regex {
         var counts = Statistics(instructions: self.inside.value().forward.code.len(),
                                 classes: self.inside.value().forward.classes, memories: 0, steps: 0, flushes: 0,
                                 peak_table_bytes: 0, group_steps: 0, peak_notes_bytes: 0, notes_kept_bytes: 0,
-                                reference_steps: 0)
+                                reference_steps: 0, peak_search_bytes: 0, search_kept_bytes: 0)
         borrow var pool = self.inside.value().pool.lock() {
             counts.memories = pool.memories
             counts.steps = pool.steps
@@ -386,7 +396,11 @@ extension Regex {
             counts.group_steps = pool.group_steps
             counts.peak_notes_bytes = pool.peak_notes
             counts.reference_steps = pool.reference_steps
-            for k in 0..pool.idle.len() { counts.notes_kept_bytes += pool.idle[k].notes_held() }
+            counts.peak_search_bytes = pool.peak_search
+            for k in 0..pool.idle.len() {
+                counts.notes_kept_bytes += pool.idle[k].notes_held()
+                counts.search_kept_bytes += pool.idle[k].search_held()
+            }
         }
         counts
     }
@@ -402,8 +416,8 @@ extension Regex {
     /// each instruction and byte of the match. A pattern without groups costs what `find` does.
     /// Never suspends.
     ///
-    /// Returns `SearchError.TooMuchMemory(at:)` when the notes of a match would pass the
-    /// `notes_limit` of the pattern. `at` is where the line of that match begins when `lines` is asked
+    /// Returns `SearchError.TooMuchMemory(at:)` when the notes of a match, or for a back-reference the
+    /// memory of the search, would pass the `notes_limit` of the pattern. `at` is where the line of that match begins when `lines` is asked
     /// for, else `from`. Returns `SearchError.Alloc` when the allocator refuses memory. The `Regex` is as it
     /// was after either. Panics when `from` is not within the text.
     ///
@@ -635,11 +649,13 @@ extension Regex {
         var failure: AllocError? = None
         var result: Match? = None
         var gave_up: Int? = None
+        var too_much: Int? = None
         if let refs = self.inside.value().references {
             match engine.find_references(&self.inside.value().forward, &self.inside.value().backward, &refs, &text, from,
-                                         self.inside.value().step_limit) {
+                                         self.inside.value().step_limit, self.inside.value().notes_limit) {
                 case Ok(Nothing) -> {},
                 case Ok(Limit(at)) -> { gave_up = at },
+                case Ok(TooMuch(at)) -> { too_much = at },
                 case Ok(Found(at)) -> { result = at },
                 case Err(e) -> { failure = e }
             }
@@ -650,6 +666,7 @@ extension Regex {
         }
         self.give_back(move engine)
         if let at = gave_up { return SearchError.TooManySteps(at: at) }
+        if let at = too_much { return SearchError.TooMuchMemory(at: at) }
         result
     }
 
@@ -661,11 +678,13 @@ extension Regex {
         var failure: AllocError? = None
         var result: Groups? = None
         var gave_up: Int? = None
+        var too_much: Int? = None
         if let refs = self.inside.value().references {
             match engine.group_references(&self.inside.value().forward, &refs, &self.inside.value().tree, &text, found, from,
-                                          self.inside.value().step_limit) {
+                                          self.inside.value().step_limit, self.inside.value().notes_limit) {
                 case Ok(Nothing) -> {},
                 case Ok(Limit(at)) -> { gave_up = at },
+                case Ok(TooMuch(at)) -> { too_much = at },
                 case Ok(Found(_)) -> {
                     match engine.reference_spans() {
                         case Ok(spans) -> { result = Groups.of(move spans) },
@@ -681,6 +700,7 @@ extension Regex {
         }
         self.give_back(move engine)
         if let at = gave_up { return SearchError.TooManySteps(at: at) }
+        if let at = too_much { return SearchError.TooMuchMemory(at: at) }
         move result
     }
 
@@ -707,6 +727,7 @@ extension Regex {
             pool.group_steps += counts.group_steps
             pool.peak_notes = pool.peak_notes.max(counts.peak_notes)
             pool.reference_steps += counts.reference_steps
+            pool.peak_search = pool.peak_search.max(counts.peak_search)
             let _ = pool.idle.push(move memory)
         }
     }
@@ -722,6 +743,7 @@ extension Regex {
             pool.group_steps += counts.group_steps
             pool.peak_notes = pool.peak_notes.max(counts.peak_notes)
             pool.reference_steps += counts.reference_steps
+            pool.peak_search = pool.peak_search.max(counts.peak_search)
         }
     }
 }

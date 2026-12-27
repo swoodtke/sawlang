@@ -6,12 +6,13 @@
 //! cannot hold a match and finds the first that may. The second is a search over the places of the
 //! pattern's own program, the text, and the texts the referenced groups hold, which notes each
 //! combination at most once, so that its steps grow with the line's length to a power that the
-//! pattern's references decide, never exponentially. It stops at a limit of steps and says so.
+//! pattern's references decide, never exponentially. It stops at a limit of steps and at a limit of
+//! memory, which every table that grows with the search is charged to, and says so.
 //! The groups of a match are found, when asked for, by a backtracker that tries the ways to match
 //! in the order POSIX prefers them. Neither part recurses on the text: each keeps its own stacks.
 //!
 //! A reference to a group that took no part in the match, or that a later turn of an enclosing group
-//! began again, matches nothing: the way that holds it fails. A turn of a repeat that takes no
+//! or repeat began again, matches nothing: the way that holds it fails. A turn of a repeat that takes no
 //! characters is a turn only before the least count or as the first of a repeat that may have none,
 //! which is how the groups are reported (`tests/support/slow.saw`).
 //!
@@ -28,6 +29,18 @@ import regex.tree.{CharacterSet, Node, Tree}
 /// What `Searcher.reach` and `Searcher.arrange` answer when the steps pass the limit.
 public(package) static OVER: Int = -2
 
+/// What they answer when the memory the search holds would pass its limit.
+public(package) static TOO_MUCH: Int = -3
+
+// The words a vector of the searcher may have held and be kept for the next search; past that it is given back.
+static KEPT_WORDS: Int = 1 << 16
+
+// The entries a table may have and be kept for the next search.
+static KEPT_ENTRIES: Int = 1 << 12
+
+// How many bytes a vector of words holds at most, per word it held: the room doubles as it grows.
+static WORD_BYTES: Int = 16
+
 // The most characters a part of a pattern may be counted to have: more is "no bound".
 static UNBOUNDED: Int = 1 << 28
 
@@ -43,8 +56,8 @@ public(package) enum Do {
     case Jump
     /// Goes on where condition `x` holds.
     case Test
-    /// Begins a group: its slot `x` takes the place, or none when `x` is -1, and the slots `y` up to
-    /// `z` of the groups inside it forget what they held.
+    /// Begins a group, or a turn of a repeat when `x` is -1: the slot `x` takes the place, and the slots `y` up
+    /// to `z` of the groups inside it forget what they held.
     case Open
     /// Ends the group of slot `x`.
     case Close
@@ -73,8 +86,9 @@ public(package) struct ReferenceProgram: NoCopy {
     /// How many registers a way holds: a start and an end for each group that a reference names,
     /// then a place for each repeat that checks its turns.
     words: Int
-    /// For each node of the tree, the last group number inside it, and how few and how many
-    /// characters it may take.
+    /// For each node of the tree, the first and the last group number inside it (`first` is past `last`
+    /// for a node with no group), and how few and how many characters it may take.
+    first: Vector<Int>
     last: Vector<Int>
     fewest: Vector<Int>
     most: Vector<Int>
@@ -199,6 +213,7 @@ struct Builder: NoCopy {
     /// For each node, the register of its repeat's mark, or -1 before it has one.
     marks: Vector<Int>
     registers: Int
+    first: Vector<Int>
     last: Vector<Int>
     fewest: Vector<Int>
     most: Vector<Int>
@@ -215,7 +230,7 @@ func save(sum: Int, more: Int) -> Int { sum.saturating_add(more).min(UNBOUNDED) 
 func build(tree: &Tree, options: &Options, classes: &Program) -> Result<ReferenceProgram, RegexError> {
     let count = tree.nodes.len()
     var builder = Builder(code: Vector<Step>(), slot: Vector<Int>(), named: Vector<Int>(), holds: Vector<Bool>(),
-                          marks: Vector<Int>(), registers: 0, last: Vector<Int>(), fewest: Vector<Int>(),
+                          marks: Vector<Int>(), registers: 0, first: Vector<Int>(), last: Vector<Int>(), fewest: Vector<Int>(),
                           most: Vector<Int>(), lines: options.lines, fold: options.ignore_case,
                           any_set: classes.members.len() / classes.classes - 1, room: MAX_COPIED * 4 + count * 8 + 16)
     try prepare(&tree, &var builder) catch { return RegexError(kind: RegexErrorKind.Alloc(e: error), pattern: 0, offset: 0) }
@@ -226,7 +241,7 @@ func build(tree: &Tree, options: &Options, classes: &Program) -> Result<Referenc
 
 extension Builder {
     func finish(&var self, bytes: Bool) consumes -> ReferenceProgram {
-        ReferenceProgram(code: move self.code, words: self.registers, last: move self.last, fewest: move self.fewest,
+        ReferenceProgram(code: move self.code, words: self.registers, first: move self.first, last: move self.last, fewest: move self.fewest,
                          most: move self.most, any_set: self.any_set, lines: self.lines, fold: self.fold, bytes: bytes)
     }
 }
@@ -252,6 +267,7 @@ func prepare(tree: &Tree, builder: &var Builder) -> Result<Void, AllocError> {
     }
     for k in 0..tree.nodes.len() {
         var holds = false
+        var lowest = UNBOUNDED
         var last = 0
         var fewest = 0
         var most = 0
@@ -273,6 +289,7 @@ func prepare(tree: &Tree, builder: &var Builder) -> Result<Void, AllocError> {
             case BackReference(_) -> { most = UNBOUNDED },
             case Group(child, number) -> {
                 holds = builder.holds[child] || builder.slot[number] >= 0
+                lowest = number
                 last = builder.last[child].max(number)
                 fewest = builder.fewest[child]
                 most = builder.most[child]
@@ -281,6 +298,7 @@ func prepare(tree: &Tree, builder: &var Builder) -> Result<Void, AllocError> {
                 for j in 0..count {
                     let child = tree.children[first + j]
                     holds = holds || builder.holds[child]
+                    lowest = lowest.min(builder.first[child])
                     last = last.max(builder.last[child])
                     fewest = save(fewest, builder.fewest[child])
                     most = save(most, builder.most[child])
@@ -291,6 +309,7 @@ func prepare(tree: &Tree, builder: &var Builder) -> Result<Void, AllocError> {
                 for j in 0..count {
                     let child = tree.children[first + j]
                     holds = holds || builder.holds[child]
+                    lowest = lowest.min(builder.first[child])
                     last = last.max(builder.last[child])
                     fewest = fewest.min(builder.fewest[child])
                     most = most.max(builder.most[child])
@@ -298,6 +317,7 @@ func prepare(tree: &Tree, builder: &var Builder) -> Result<Void, AllocError> {
             },
             case Repeat(child, least, upto, _) -> {
                 holds = builder.holds[child]
+                lowest = builder.first[child]
                 last = builder.last[child]
                 fewest = least.saturating_multiply(builder.fewest[child]).min(UNBOUNDED)
                 if builder.most[child] > 0 {
@@ -306,6 +326,7 @@ func prepare(tree: &Tree, builder: &var Builder) -> Result<Void, AllocError> {
             }
         }
         try builder.holds.push(holds)
+        try builder.first.push(lowest)
         try builder.last.push(last)
         try builder.fewest.push(fewest)
         try builder.most.push(most)
@@ -399,6 +420,23 @@ func emit(tree: &Tree, classes: &Program, id: Int, builder: &var Builder) -> Res
     return
 }
 
+// Begins a turn of a repeat: the groups inside the part forget what they held, as the groups of a
+// pattern without a reference report only the last turn. A part that is a group does it itself. Which
+// ways match does not depend on it while a repeat of a repeat is the only part that holds a group without
+// being one, and the groups of the match are found by `arrange`, which forgets as well.
+func begin_turn(tree: &Tree, child: Int, builder: &var Builder) -> Result<Void, BuildError> {
+    if not builder.holds[child] { return }
+    match tree.nodes[child] {
+        case Group(_, _) -> { return },
+        case _ -> {}
+    }
+    var low = 0
+    while low < builder.named.len() && builder.named[low] < builder.first[child] { low += 1 }
+    var high = low
+    while high < builder.named.len() && builder.named[high] <= builder.last[child] { high += 1 }
+    try add(&var builder, Do.Open, -1, low, high)
+}
+
 // Emits a repeat. A turn that takes no characters counts only when it is before the least count, or
 // is the first of a repeat that may take none, and then it is the last. That matters only where a
 // turn changes what a reference sees, so a repeat that holds no referenced group has no checks.
@@ -414,7 +452,10 @@ func emit_repeat(tree: &Tree, classes: &Program, id: Int, child: Int, least: Int
         }
         mark = builder.marks[id]
     }
-    for _ in 0..least { try emit(&tree, &classes, child, &var builder) }
+    for _ in 0..least {
+        try begin_turn(&tree, child, &var builder)
+        try emit(&tree, &classes, child, &var builder)
+    }
     var leaving = Vector<Int>()
     if let last = most {
         for turn in 0..last - least {
@@ -424,6 +465,7 @@ func emit_repeat(tree: &Tree, classes: &Program, id: Int, child: Int, least: Int
             // The first turn of a repeat that may take none may take none: it has no check.
             let checks = checked && not (least == 0 && turn == 0)
             if checks { try add(&var builder, Do.Mark, mark, 0, 0) }
+            try begin_turn(&tree, child, &var builder)
             try emit(&tree, &classes, child, &var builder)
             if checks { try add(&var builder, Do.Require, mark, 0, 0) }
         }
@@ -432,12 +474,14 @@ func emit_repeat(tree: &Tree, classes: &Program, id: Int, child: Int, least: Int
             let split = builder.code.len()
             try add(&var builder, Do.Split, split + 1, 0, 0)
             try leaving.push(split) catch { return BuildError.Alloc(e: error) }
+            try begin_turn(&tree, child, &var builder)
             try emit(&tree, &classes, child, &var builder)
         }
         let top = builder.code.len()
         try add(&var builder, Do.Split, top + 1, 0, 0)
         try leaving.push(top) catch { return BuildError.Alloc(e: error) }
         if checked { try add(&var builder, Do.Mark, mark, 0, 0) }
+        try begin_turn(&tree, child, &var builder)
         try emit(&tree, &classes, child, &var builder)
         if checked { try add(&var builder, Do.Require, mark, 0, 0) }
         try add(&var builder, Do.Jump, top, 0, 0)
@@ -478,6 +522,8 @@ enum Job: UInt8 {
     case Close = 2
     /// The repeat `a`, after `b` turns, up to `c`.
     case Turns = 3
+    /// Forget the groups numbered `a` to `b`: a turn of a repeat begins.
+    case Forget = 4
 }
 
 enum Choice: UInt8 {
@@ -494,6 +540,12 @@ static TASK_WORDS: Int = 5
 static CHOICE_HEAD: Int = 8
 
 /// The working memory of the searches that remember groups.
+///
+/// Every table that grows with a search is charged to one count: `held`. It is the table of the ways
+/// noted (each entry holds the registers, which are the places of the groups a reference names and of
+/// the repeats that check their turns), the ways still to follow, the places of the characters of a
+/// match, and the tasks and choices of the finding of groups, each choice holding the places of every
+/// group. A search whose count would pass its limit stops with `TOO_MUCH`.
 public(package) struct Searcher: NoCopy {
     // The ways noted so far: entries of `stride` words, a stamp, a place of the program, a place of the text and
     // the registers, in a table that is open addressed. An entry whose stamp is not the current one is free.
@@ -505,6 +557,17 @@ public(package) struct Searcher: NoCopy {
     // The ways still to follow, and the registers of the one that is.
     stack: Vector<Int>
     registers: Vector<Int>
+    // The most words each growing vector held since it was made, which bounds the room it has, the bytes
+    // of the table, the limit of bytes for the search in hand, and the most the count reached.
+    top_stack: Int
+    top_tasks: Int
+    top_choices: Int
+    top_places: Int
+    table_bytes: Int
+    memory: Int
+    peak_bytes: Int
+    /// Whether the count passed the limit.
+    too_much: Bool
     /// The steps of the search in hand.
     steps: Int
     /// The steps of the searches whose counts were not taken.
@@ -524,7 +587,8 @@ extension Searcher {
     /// A searcher that holds nothing yet.
     public(package) static func make() -> Searcher {
         Searcher(table: Vector<Int>(), stride: 0, capacity: 0, used: 0, stamp: 0, stack: Vector<Int>(),
-                 registers: Vector<Int>(), steps: 0, total: 0, places: Vector<Int>(), tasks: Vector<Int>(),
+                 registers: Vector<Int>(), top_stack: 0, top_tasks: 0, top_choices: 0, top_places: 0, table_bytes: 0,
+                 memory: 0, peak_bytes: 0, too_much: false, steps: 0, total: 0, places: Vector<Int>(), tasks: Vector<Int>(),
                  choices: Vector<Int>(), spans: Vector<Int>(), next_task: -1, at: 0, over: false)
     }
 
@@ -536,37 +600,87 @@ extension Searcher {
         steps
     }
 
-    /// Begins a search of lines or text whose ways are noted apart from those of the one before.
-    public(package) func begin(&var self, words: Int) -> Result<Void, AllocError> {
+    /// Returns the bytes the searcher holds: what its tables have and, of the vectors that grow, the room
+    /// they may have for the most words they held.
+    public(package) func held(&self) -> Int {
+        self.table_bytes + WORD_BYTES * (self.top_stack + self.top_tasks + self.top_choices + self.top_places)
+    }
+
+    /// Returns the most bytes `held` reached since the last call, and begins again.
+    public(package) func take_peak(&var self) -> Int {
+        let peak = self.peak_bytes.max(self.held())
+        self.peak_bytes = 0
+        peak
+    }
+
+    // Notes the count, and whether it passes the limit; `extra` is what a table that is being made has
+    // besides the one it replaces. The peak is the most that was held within the limit.
+    func charge(&var self, extra: Int) {
+        let now = self.held() + extra
+        if now > self.memory {
+            self.too_much = true
+        } else if now > self.peak_bytes {
+            self.peak_bytes = now
+        }
+    }
+
+    /// Begins a search of lines or text whose ways are noted apart from those of the one before, which
+    /// may hold `bytes` bytes at most.
+    public(package) func begin(&var self, words: Int, bytes: Int) -> Result<Void, AllocError> {
         self.total += self.steps
         self.steps = 0
+        self.memory = bytes
+        self.too_much = false
         if self.stride != words + 3 {
             self.stride = words + 3
             self.capacity = 0
+            self.table_bytes = 0
             self.table = Vector<Int>()
         }
         while self.registers.len() < words { try self.registers.push(-1) }
         if self.capacity == 0 {
-            self.capacity = 64
-            try self.table.reserve(self.capacity * self.stride)
-            for _ in 0..self.capacity * self.stride { try self.table.push(0) }
+            let first = 64
+            if first * self.stride * 8 > bytes {
+                // Not even the first table fits: the search is refused before any is made.
+                self.too_much = true
+                self.stride = 0
+                return
+            }
+            try self.table.reserve(first * self.stride)
+            for _ in 0..first * self.stride { try self.table.push(0) }
+            self.capacity = first
+            self.table_bytes = first * self.stride * 8
             self.used = 0
         }
         self.stamp += 1
         self.used = 0
+        self.charge(0)
     }
 
     /// Ends a search, and gives back the memory a large one made.
     public(package) func end(&var self) {
-        if self.capacity > 1 << 12 {
+        if self.capacity > KEPT_ENTRIES {
             self.table = Vector<Int>()
             self.capacity = 0
             self.stride = 0
+            self.table_bytes = 0
         }
-        if self.stack.len() > 1 << 16 { self.stack = Vector<Int>() }
-        if self.tasks.len() > 1 << 16 { self.tasks = Vector<Int>() }
-        if self.choices.len() > 1 << 16 { self.choices = Vector<Int>() }
-        if self.places.len() > 1 << 16 { self.places = Vector<Int>() }
+        if self.top_stack > KEPT_WORDS {
+            self.stack = Vector<Int>()
+            self.top_stack = 0
+        }
+        if self.top_tasks > KEPT_WORDS {
+            self.tasks = Vector<Int>()
+            self.top_tasks = 0
+        }
+        if self.top_choices > KEPT_WORDS {
+            self.choices = Vector<Int>()
+            self.top_choices = 0
+        }
+        if self.top_places > KEPT_WORDS {
+            self.places = Vector<Int>()
+            self.top_places = 0
+        }
     }
 
     /// Returns where each group of the last match lies, two numbers for each from group 0, -1 for a
@@ -582,7 +696,9 @@ extension Searcher {
     // Notes the way at place `pc` of the program and place `pos` of the text with the registers in hand.
     // Returns true when it was noted before.
     func visit(&var self, pc: Int, pos: Int, words: Int) -> Result<Bool, AllocError> {
-        if (self.used + 1) * 2 > self.capacity { try self.grow(words) }
+        if (self.used + 1) * 2 > self.capacity {
+            if not (try self.grow(words)) { return true }
+        }
         let mask = self.capacity - 1
         var h = self.mix(self.mix(5381, pc), pos)
         for k in 0..words { h = self.mix(h, self.registers[k]) }
@@ -606,9 +722,12 @@ extension Searcher {
         }
     }
 
-    // Doubles the table, keeping the entries of the current stamp.
-    func grow(&var self, words: Int) -> Result<Void, AllocError> {
+    // Doubles the table, keeping the entries of the current stamp. Returns false, changing nothing, when
+    // the two tables together, which exist while it is made, would pass the limit.
+    func grow(&var self, words: Int) -> Result<Bool, AllocError> {
         let size = self.capacity * 2
+        self.charge(size.saturating_multiply(self.stride).saturating_multiply(8))
+        if self.too_much { return false }
         var fresh = Vector<Int>()
         try fresh.reserve(size * self.stride)
         for _ in 0..size * self.stride { try fresh.push(0) }
@@ -623,6 +742,8 @@ extension Searcher {
         }
         self.table = move fresh
         self.capacity = size
+        self.table_bytes = size * self.stride * 8
+        true
     }
 
     // Pushes a way to follow: a place of the program, of the text, and the registers in hand.
@@ -630,12 +751,16 @@ extension Searcher {
         try self.stack.push(pc)
         try self.stack.push(pos)
         for k in 0..words { try self.stack.push(self.registers[k]) }
+        if self.stack.len() > self.top_stack {
+            self.top_stack = self.stack.len()
+            self.charge(0)
+        }
     }
 
     /// Follows every way that the pattern may match from the byte `start` of `text`, each of the
     /// ways noted by an earlier call since `begin` never again, and returns the longest end of a
-    /// match that begins at `start`, -1 when there is none, or `OVER` when the steps of the search
-    /// have passed `limit`.
+    /// match that begins at `start`, -1 when there is none, `OVER` when the steps of the search
+    /// have passed `limit`, or `TOO_MUCH` when the memory it holds passes the `bytes` of `begin`.
     public(package) func reach(&var self, refs: &ReferenceProgram, classes: &Program, text: &[UInt8], start: Int,
                                limit: Int) -> Result<Int, AllocError> {
         let words = refs.words
@@ -643,8 +768,10 @@ extension Searcher {
         self.stack.clear()
         for k in 0..words { self.registers[k] = -1 }
         try self.put(0, start, words)
+        if self.too_much { return TOO_MUCH }
         var best = -1
         while self.stack.len() > 0 {
+            if self.too_much { return TOO_MUCH }
             let base = self.stack.len() - width
             var pc = self.stack[base]
             var pos = self.stack[base + 1]
@@ -654,6 +781,7 @@ extension Searcher {
             while alive {
                 self.steps += 1
                 if self.steps > limit { return OVER }
+                if self.too_much { return TOO_MUCH }
                 let step = refs.code[pc]
                 match step.op {
                     case Read -> {
@@ -743,6 +871,7 @@ extension Searcher {
                 }
             }
         }
+        if self.too_much { return TOO_MUCH }
         best
     }
 }
@@ -761,6 +890,10 @@ extension Searcher {
         try self.tasks.push(b)
         try self.tasks.push(c)
         try self.tasks.push(next)
+        if self.tasks.len() > self.top_tasks {
+            self.top_tasks = self.tasks.len()
+            self.charge(0)
+        }
         number
     }
 
@@ -775,12 +908,21 @@ extension Searcher {
         try self.choices.push(self.at)
         try self.choices.push(self.tasks.len())
         for k in 0..self.spans.len() { try self.choices.push(self.spans[k]) }
+        if self.choices.len() > self.top_choices {
+            self.top_choices = self.choices.len()
+            self.charge(0)
+        }
     }
 
-    // Counts a step, and notes when the steps have passed the limit.
+    // Counts a step, and notes when the steps have passed the limit or the memory the limit of bytes.
     func count(&var self, limit: Int) {
         self.steps += 1
-        if self.steps > limit { self.over = true }
+        if self.steps > limit || self.too_much { self.over = true }
+    }
+
+    // What `arrange` answers when it stops: the memory or the steps.
+    func stopped(&self) -> Int {
+        if self.too_much { TOO_MUCH } else { OVER }
     }
 
     // The class of the character at place `at`.
@@ -800,19 +942,27 @@ extension Searcher {
     }
 
     /// Finds the groups of the match from byte `start` to byte `end` of `text` and leaves them in
-    /// `found`. Returns 1 when it did, 0 when no way matches, which a match found by `reach` has, or
-    /// `OVER` when the steps pass `limit`.
+    /// `found`. Returns 1 when it did, 0 when no way matches, which a match found by `reach` has,
+    /// `OVER` when the steps pass `limit`, or `TOO_MUCH` when the memory would pass `bytes`.
     public(package) func arrange(&var self, refs: &ReferenceProgram, tree: &Tree, classes: &Program, text: &[UInt8],
-                                 start: Int, end: Int, limit: Int) -> Result<Int, AllocError> {
+                                 start: Int, end: Int, limit: Int, bytes: Int) -> Result<Int, AllocError> {
         self.total += self.steps
         self.steps = 0
         self.over = false
+        self.memory = bytes
+        self.too_much = false
         self.places.clear()
+        self.charge(0)
         var place = start
         while place < end {
             self.steps += 1
             if self.steps > limit { return OVER }
+            if self.too_much { return TOO_MUCH }
             try self.places.push(place)
+            if self.places.len() > self.top_places {
+                self.top_places = self.places.len()
+                self.charge(0)
+            }
             place += if refs.bytes { 1 } else { decode(&text, place).1 }
         }
         try self.places.push(end)
@@ -831,9 +981,9 @@ extension Searcher {
             if not self.over {
                 failed = not (try self.advance(&refs, &tree, &classes, &text, limit))
             }
-            if self.over { return OVER }
+            if self.over { return self.stopped() }
             if failed && not (try self.back(&refs, &tree, limit)) {
-                if self.over { return OVER }
+                if self.over { return self.stopped() }
                 return 0
             }
         }
@@ -853,6 +1003,13 @@ extension Searcher {
             case Close -> {
                 self.spans[a * 2] = self.places[b]
                 self.spans[a * 2 + 1] = self.places[self.at]
+                return true
+            },
+            case Forget -> {
+                for group in a..b + 1 {
+                    self.spans[group * 2] = -1
+                    self.spans[group * 2 + 1] = -1
+                }
                 return true
             },
             case Turns -> {
@@ -963,6 +1120,18 @@ extension Searcher {
         true
     }
 
+    // The task that matches the part of a turn, `child` up to `end`, before the task `next`: the groups
+    // inside it forget what they held first, unless it is a group, which does it as it begins.
+    func begin_turn(&var self, refs: &ReferenceProgram, tree: &Tree, child: Int, end: Int, next: Int) -> Result<Int, AllocError> {
+        let part = try self.task(Job.Part, child, end, 0, next)
+        if refs.first[child] > refs.last[child] { return part }
+        match tree.nodes[child] {
+            case Group(_, _) -> { return part },
+            case _ -> {}
+        }
+        try self.task(Job.Forget, refs.first[child], refs.last[child], 0, part)
+    }
+
     // Tries a turn of the repeat `node`, `turns` turns done and the repeat to end at `end`, whose text
     // ends at `top` or at an earlier place, the longest first; and when none is left, no more turns.
     func turn(&var self, refs: &ReferenceProgram, tree: &Tree, node: Int, turns: Int, end: Int, top: Int,
@@ -983,12 +1152,12 @@ extension Searcher {
                             continue
                         }
                         try self.choose(Choice.Turn, node, turns, end, place - 1)
-                        self.next_task = try self.task(Job.Part, child, place, 0, self.next_task)
+                        self.next_task = try self.begin_turn(&refs, &tree, child, place, self.next_task)
                         return true
                     }
                     try self.choose(Choice.Turn, node, turns, end, place - 1)
                     let after = try self.task(Job.Turns, node, turns + 1, end, self.next_task)
-                    self.next_task = try self.task(Job.Part, child, place, 0, after)
+                    self.next_task = try self.begin_turn(&refs, &tree, child, place, after)
                     return true
                 }
                 return turns >= least && self.at == end

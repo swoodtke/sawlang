@@ -13,12 +13,14 @@ func copies(unit: String, count: Int) -> Data {
     data_of(repeated(unit, count))
 }
 
-// What a search gave: the match, `no`, or `steps at N` for the error of the limit.
+// What a search gave: the match, `no`, `steps at N` for the error of the limit, or `memory at N` for the
+// one of the memory a search holds (`reference_memory.saw` is about that).
 func seen(regex: &Regex, text: &Data, from: Int) -> String {
     match regex.find(&text[..], from: from) {
         case Ok(Some(m)) -> "({m.start},{m.end})",
         case Ok(None) -> "no",
         case Err(TooManySteps(at)) -> "steps at {at}",
+        case Err(TooMuchMemory(at)) -> "memory at {at}",
         case Err(e) -> "error {e}"
     }
 }
@@ -28,12 +30,16 @@ func steps_of(regex: &Regex) -> Int {
     regex.statistics().reference_steps
 }
 
-// A search that gives up is the error, never `no`, and it took no more steps than the limit and one.
+// A search that gives up is the error, never `no`, and it took no more steps than the limit and one. It is
+// the error of the steps, or of the memory when the steps would have held more than a search may.
 func hostile(id: String, pattern: String, syntax: Syntax, lines: Bool, text: &Data, limit: Int) -> Int {
     let regex = try! Regex(pattern, syntax, lines: lines, step_limit: limit)
     let got = seen(&regex, &text, 0)
     var failed = 0
-    if not got.starts_with("steps at") { print("FAIL {id}: {pattern} gave {got}, want the error of the limit"); failed += 1 }
+    if not got.starts_with("steps at") && not got.starts_with("memory at") {
+        print("FAIL {id}: {pattern} gave {got}, want the error of the limit")
+        failed += 1
+    }
     // A comparison of a long reference counts steps too, so the last step may pass the limit by that much.
     if steps_of(&regex) > limit + text.len() / 8 + 1 { print("FAIL {id}: {steps_of(&regex)} steps for a limit of {limit}"); failed += 1 }
     // The `Regex` works afterwards: a search of other text is answered as a new one answers it.
@@ -144,6 +150,28 @@ func named_line(id: String) -> Int {
     failed
 }
 
+// The limit met while the groups of a match are found names the line of that match, as the one met
+// while it is found does, and not the place the search began.
+func groups_named_line(id: String) -> Int {
+    let nested = "aaabaaabaaabaaabaaabaaabaaabaaabc"
+    let text = data_of("quiet line\n{nested}\nlast\n")
+    let regex = try! Regex("((a*)b?)*\\1c", Syntax.Extended, lines: true)
+    var failed = 0
+    let begins = "quiet line\n".len()
+    let found = seen(&regex, &text, 0)
+    if found != "({begins},{begins + nested.len()})" { print("FAIL {id}: find {found}"); failed += 1 }
+    match regex.find_groups(&text[..]) {
+        case Err(TooManySteps(at)) -> { if at != begins { print("FAIL {id}: the groups gave up at {at}, want {begins}"); failed += 1 } },
+        case _ -> { print("FAIL {id}: the groups are not the error"); failed += 1 }
+    }
+    // From the middle of the line before it, the line that is given up is still named by where it begins.
+    match regex.find_groups(&text[..], from: 3) {
+        case Err(TooManySteps(at)) -> { if at != begins { print("FAIL {id}: from 3 at {at}, want {begins}"); failed += 1 } },
+        case _ -> { print("FAIL {id}: from 3 is not the error"); failed += 1 }
+    }
+    failed
+}
+
 func hostile_rows() -> Int {
     var failed = 0
     failed += hostile("H1", "\\(a*\\)*\\1b", Syntax.Basic, false, &data_of("{repeated("a", 2000)}cb"), DEFAULT_STEPS)
@@ -151,6 +179,13 @@ func hostile_rows() -> Int {
     failed += hostile("H3", "\\(..*\\) \\1$", Syntax.Basic, false, &data_of(repeated("a ", 3000)), DEFAULT_STEPS)
     failed += hostile("H4", "(a*)*\\1b", Syntax.Extended, true, &data_of("{repeated("a", 2000)}cb"), DEFAULT_STEPS)
     failed += hostile("H5", "(.*)*(.*)*\\1\\2", Syntax.Extended, true, &copies("ab", 30), 100_000)
+    // The steps are the limit that ends these where the memory they hold is small.
+    for k in 0..3 {
+        let patterns = ["(a*)*\\1b", "(a*)*\\1b", "(a*)*(a*)*\\1\\2b"]
+        let regex = try! Regex(patterns[k], Syntax.Extended, step_limit: 50_000)
+        let got = seen(&regex, &data_of("{repeated("a", 2000)}cb"), 0)
+        if got != "steps at 0" { print("FAIL H9{k}: {patterns[k]} gave {got}"); failed += 1 }
+    }
     // Comparing a long reference costs steps too: the states are few, and each compares what the group
     // holds, so the steps of the comparisons are what passes the limit.
     failed += hostile("H8", "\\(a*\\)\\1", Syntax.Basic, false, &copies("a", 50_000), DEFAULT_STEPS)
@@ -176,6 +211,7 @@ func edge_rows() -> Int {
     failed += group_edge("G1", "(a|ab)*(c|bcd)*\\1", "ababababcbcdbcdababababab", "(0,17)")
     failed += per_line("P1")
     failed += named_line("N1")
+    failed += groups_named_line("N2")
     failed
 }
 

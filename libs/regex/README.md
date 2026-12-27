@@ -57,7 +57,7 @@ from 1 as a person does (`of pattern 2`; `RegexError.pattern` counts from 0, as 
 | `whole` | `Whole.Word`: no letter, digit or `_` of ASCII stands on either side of the match, which finds a shorter match that has it; `Whole.Line`: the match is a line, or the whole text without `lines` |
 | `bytes` | every byte of the pattern and the text is a character, as in the C locale |
 | `memory_limit` | the bytes a table of states may hold, for each run a search makes (8 MB) |
-| `notes_limit` | the bytes of notes that finding the groups of one match may take (64 MB) |
+| `notes_limit` | the bytes of notes that finding the groups of one match may take, and the bytes that a search of a pattern with a back-reference may hold (64 MB) |
 | `step_limit` | the steps a search of a pattern with a back-reference may take, for each line with `lines` and else for the whole search (4,000,000) |
 
 - `text` is a `String` or bytes, `&[UInt8]`, in `matches`, `find` and `find_groups`, with the same answers: a
@@ -79,8 +79,8 @@ from 1 as a person does (`of pattern 2`; `RegexError.pattern` counts from 0, as 
   held only to take it and give it back.
 - A search is refused by the allocator, `SearchError.Alloc`, or when the notes of the groups of a
   match would pass `notes_limit`, `SearchError.TooMuchMemory(at:)`; the `Regex` works afterwards and
-  keeps nothing of the search that was refused. `SearchError.TooManySteps(at:)` is the limit of a
-  search of a back-reference.
+  keeps nothing of the search that was refused. `SearchError.TooManySteps(at:)` is the limit of the
+  steps of a search of a back-reference, and `TooMuchMemory(at:)` the limit of the memory it holds.
 - `regex.statistics()` says how large the program is and what the searches did: transitions worked
   out, tables emptied, the most bytes a table held, the steps of the passes that find groups and the
   most bytes of notes they needed. It is for tests and for tuning.
@@ -128,8 +128,9 @@ POSIX, in the extended one. `regex.has_back_references()` says whether a pattern
 a group the pattern does not have, or that is not closed where the reference stands (`\(a\1\)`), is a
 `RegexError` that names the reference. A reference to a group that took no part in the match, in a
 repeat that did not run or an alternative that was not taken, matches nothing, as in macOS's `grep`;
-POSIX leaves it open. A group that a turn of an enclosing group began again has forgotten what it
-held. `lines`, `ignore_case` (the reference matches the text in either case), `whole`, `bytes`, several
+POSIX leaves it open. A group that a turn of an enclosing group or repeat began again has forgotten what it
+held: in `(a)*{2}(b)\2` the second turn of the repeat takes nothing, so group 1 took no part and `\2` is group 2, as the groups of
+`(a)*{2}(b)b` are reported. `lines`, `ignore_case` (the reference matches the text in either case), `whole`, `bytes`, several
 patterns (each pattern's `\1` is its own first group), `from` and `replace` work with a reference as
 without one.
 
@@ -160,9 +161,23 @@ own. A search that needs more is `SearchError.TooManySteps(at:)`, never "no matc
 `at` is where the line given up begins, so `grep` can say so and go on behind it. The default,
 4,000,000, comes from measurements on a 10 MB text of lines of words: `\([a-z][a-z]*\) \1` takes
 about 1,100 steps for a line of 75 bytes and `\(..*\) \1$` about 14,000, and a search that reaches the
-limit holds about 22 MB of notes and ends in tens of milliseconds. `regex.statistics().reference_steps`
-counts them. The cost of a loose pattern grows with the square of the line: `\(..*\) \1$` over 10 MB
+limit ends in tens of milliseconds. `regex.statistics().reference_steps` counts them. The cost of a loose pattern grows with the square of the line: `\(..*\) \1$` over 10 MB
 took 30 s where macOS's `grep` took 8, and a line of 6,000 bytes of it passes the default limit.
+
+A search holds memory too, and the limit that bounds it is `notes_limit`, 64 MiB by default. One count
+holds everything that grows with a search: the table of the ways noted, whose entries each carry the places of
+the groups a reference names and of the repeats that check their turns; the ways still to follow; and, for the
+groups of a match, the places of its characters, the tasks, and the choices, each of which carries the places of
+every group. The vectors count for the room they may have, twice the most they held, and a table that doubles
+counts together with the one it replaces. A search that would pass the limit ends with
+`SearchError.TooMuchMemory(at:)`, `at` being as for the steps. When a search ends, what it held past a small
+bound is given back, and `regex.statistics().search_kept_bytes` is what the working memories keep. The patterns
+of `sed` and `grep` hold little: eight of them, over 20,000 lines of words and over a text with no lines, held 0.7 MB
+at most. The three patterns `(a*)*\1b`, `(a*)*(a*)*(a*)*\1\2\3b` and
+`(a*)*(a*)*(a*)*(a*)*(a*)*\1\2\3\4\5b` over 2,000 `a` and `cb`, which the step limit let take 103, 405 and 606 MB,
+now end with the error at a peak of 52, 52 and 78 MB of the process (`/usr/bin/time -l`, `-O2`): the count is
+what the tables hold, and the process adds the copy a vector makes when it doubles. `peak_search_bytes` is the
+most the count reached.
 
 ## Replacing
 
@@ -252,7 +267,8 @@ each instruction and byte.
   together. `a{1,1000}` adds a thousand; `((a{1,100}){1,100}){1,100}` would add about two million and
   is refused as `TooLarge` before the first copy that passes the limit.
 - The notes of the groups of one match are at most `notes_limit` bytes (64 MB): the groups of a match
-  of 10 MB are refused.
+  of 10 MB are refused. So is a search of a back-reference that would hold more, and the groups of a match of
+  hundreds of thousands of characters that has one.
 - A refused allocation is an error (`RegexErrorKind.Alloc`, `SearchError.Alloc`), never a panic.
 
 ## Not there yet
@@ -275,4 +291,7 @@ back-references in the plainest way: a reference reads the text of the group as 
 far, and fails when the group took no part. `tests/random_references.saw COUNT SEED LIMIT STEPS` holds
 the library against it on random patterns with references; `tests/back_references.saw` is the table of
 rows and options, and `tests/back_reference_limits.saw` the patterns that must give the error, the
-limit to the step, the limit for each line, and a text of a million bytes on a stack of 1 MiB.
+limit to the step, the limit for each line, and a text of a million bytes on a stack of 1 MiB;
+`tests/reference_memory.saw` holds the memory of those searches to `notes_limit`, to the byte, and that a large
+one is given back; `tests/random_nested.saw COUNT SEED` is the random cases with repeats of repeats, half with
+references, whose groups the slow matcher gives by the rule that a turn of a repeat makes its groups forget.

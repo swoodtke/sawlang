@@ -13,7 +13,7 @@ import regex.automaton.{Automaton, Mode}
 import regex.finder.{Finder}
 import regex.characters.{decode}
 import regex.program.{Program}
-import regex.reference.{OVER, ReferenceProgram, Searcher}
+import regex.reference.{OVER, ReferenceProgram, Searcher, TOO_MUCH}
 import regex.shape.{Shape}
 import regex.tree.{Tree}
 
@@ -33,6 +33,7 @@ public(package) struct Counts {
     group_steps: Int
     peak_notes: Int
     reference_steps: Int
+    peak_search: Int
 }
 
 /// What a search of a pattern with a back-reference found.
@@ -41,6 +42,8 @@ public(package) enum Reached {
     case Nothing
     /// The search took more steps than it may; `at` is where the line given up begins.
     case Limit(at: Int)
+    /// The search held more bytes than it may; `at` is where the line given up begins.
+    case TooMuch(at: Int)
     /// A match.
     case Found(at: Match)
 }
@@ -79,9 +82,10 @@ extension Engine {
     /// Returns the leftmost match of a pattern with a back-reference that begins at `from` or later, and
     /// of those the longest. The tables search the pattern with anything in the place of each reference, which
     /// rules out the lines that hold no match and finds the first that may; then every way the pattern
-    /// may match in that line is followed once. With lines, `limit` steps are allowed for each line.
+    /// may match in that line is followed once. With lines, `limit` steps are allowed for each line, and
+    /// the search may hold `bytes` bytes.
     public(package) func find_references(&var self, forward: &Program, backward: &Program, refs: &ReferenceProgram,
-                                         text: &[UInt8], from: Int, limit: Int) -> Result<Reached, AllocError> {
+                                         text: &[UInt8], from: Int, limit: Int, bytes: Int) -> Result<Reached, AllocError> {
         if self.searcher.is_none() { self.searcher = try Box.make(Searcher.make()) }
         var cursor = from
         while cursor <= text.len() {
@@ -93,13 +97,13 @@ extension Engine {
                 window_end = candidate.start
                 while window_end < text.len() && text[window_end] as Int != forward.line_end { window_end += 1 }
             }
-            try self.searcher!.value().begin(refs.words)
+            try self.searcher!.value().begin(refs.words, bytes)
             var start = candidate.start
             while start <= window_end {
                 let end = try self.searcher!.value().reach(&refs, &forward, &text, start, limit)
-                if end == OVER {
+                if end == OVER || end == TOO_MUCH {
                     self.searcher!.value().end()
-                    return Reached.Limit(at: window)
+                    return if end == OVER { Reached.Limit(at: window) } else { Reached.TooMuch(at: window) }
                 }
                 if end >= 0 {
                     self.searcher!.value().end()
@@ -118,11 +122,15 @@ extension Engine {
     /// Finds the groups of `found`, a match that `find_references` gave, and returns it, or the
     /// limit; the groups are in `reference_spans`.
     public(package) func group_references(&var self, forward: &Program, refs: &ReferenceProgram, tree: &Tree,
-                                          text: &[UInt8], found: Match, from: Int, limit: Int) -> Result<Reached, AllocError> {
+                                          text: &[UInt8], found: Match, from: Int, limit: Int,
+                                          bytes: Int) -> Result<Reached, AllocError> {
         if self.searcher.is_none() { self.searcher = try Box.make(Searcher.make()) }
-        let outcome = try self.searcher!.value().arrange(&refs, &tree, &forward, &text, found.start, found.end, limit)
+        let outcome = try self.searcher!.value().arrange(&refs, &tree, &forward, &text, found.start, found.end, limit, bytes)
+        let place = if refs.lines { line_begin(&text, found.start, forward.line_end) } else { from }
         let result = if outcome == OVER {
-            Reached.Limit(at: if refs.lines { line_begin(&text, found.start, forward.line_end) } else { from })
+            Reached.Limit(at: place)
+        } else if outcome == TOO_MUCH {
+            Reached.TooMuch(at: place)
         } else if outcome == 0 {
             panic("Regex: the match from {} to {} has no way to match", found.start, found.end)
         } else {
@@ -177,10 +185,19 @@ extension Engine {
         if let finder = self.finder { finder.value().held } else { 0 }
     }
 
+    /// Returns how many bytes the memory of the searches of a back-reference pattern keeps for the next.
+    public(package) func search_held(&self) -> Int {
+        if let searcher = self.searcher { searcher.value().held() } else { 0 }
+    }
+
     /// Returns what the runs did since the last call, and starts the counts again.
     public(package) func take_counts(&var self) -> Counts {
-        var counts = Counts(steps: 0, flushes: 0, peak: 0, group_steps: 0, peak_notes: 0, reference_steps: 0)
-        if &var searcher = self.searcher { counts.reference_steps = searcher.value().take_steps() }
+        var counts = Counts(steps: 0, flushes: 0, peak: 0, group_steps: 0, peak_notes: 0, reference_steps: 0,
+                            peak_search: 0)
+        if &var searcher = self.searcher {
+            counts.reference_steps = searcher.value().take_steps()
+            counts.peak_search = searcher.value().take_peak()
+        }
         if &var run = self.any { collect(&var counts, &var run.value()) }
         if &var run = self.leftmost { collect(&var counts, &var run.value()) }
         if &var run = self.back { collect(&var counts, &var run.value()) }

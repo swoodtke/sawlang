@@ -1,0 +1,170 @@
+// The memory of a search of a pattern with a back-reference: every table that grows with the search is
+// charged to one count, which `notes_limit` bounds. A search that would pass it is `TooMuchMemory`, at the
+// line it was in, the limit moves by the byte, the usual patterns stay far below it, and what a large
+// search held is given back when it ends.
+import regex.{DEFAULT_NOTES, Regex, SearchError, Syntax}
+import std.data.{Data}
+import support.harness.*
+
+// What a search gave: the match, `no`, `steps at N`, or `memory at N`.
+func seen(regex: &Regex, text: &Data, from: Int) -> String {
+    match regex.find(&text[..], from: from) {
+        case Ok(Some(m)) -> "({m.start},{m.end})",
+        case Ok(None) -> "no",
+        case Err(TooManySteps(at)) -> "steps at {at}",
+        case Err(TooMuchMemory(at)) -> "memory at {at}",
+        case Err(e) -> "error {e}"
+    }
+}
+
+// The same for the groups: the match, `no`, `steps at N` or `memory at N`.
+func seen_groups(regex: &Regex, text: &Data, from: Int) -> String {
+    match regex.find_groups(&text[..], from: from) {
+        case Ok(Some(found)) -> {
+            let place = found.find(0)!
+            "({place.start},{place.end})"
+        },
+        case Ok(None) -> "no",
+        case Err(TooManySteps(at)) -> "steps at {at}",
+        case Err(TooMuchMemory(at)) -> "memory at {at}",
+        case Err(e) -> "error {e}"
+    }
+}
+
+// What a search holds is kept for the next only up to this many bytes: a small table and the vectors that
+// are not given back, whatever room they have.
+static KEPT: Int = 5 << 20
+
+// A pattern whose search holds far more than the limit lets it: the error, naming the place the search began,
+// within the limit, the memory given back, and the `Regex` as it was.
+func hostile(id: String, pattern: String, syntax: Syntax, lines: Bool, text: &Data, limit: Int, begins: Int) -> Int {
+    let regex = try! Regex(pattern, syntax, lines: lines, notes_limit: limit)
+    var failed = 0
+    let got = seen(&regex, &text, 0)
+    if got != "memory at {begins}" { print("FAIL {id}: {pattern} gave {got}, want memory at {begins}"); failed += 1 }
+    let stats = regex.statistics()
+    if stats.peak_search_bytes > limit { print("FAIL {id}: held {stats.peak_search_bytes} bytes of a limit of {limit}"); failed += 1 }
+    if stats.peak_search_bytes < limit / 4 { print("FAIL {id}: held only {stats.peak_search_bytes} bytes of a limit of {limit}"); failed += 1 }
+    if stats.search_kept_bytes > KEPT { print("FAIL {id}: {stats.search_kept_bytes} bytes kept"); failed += 1 }
+    let other = data_of("zab zz")
+    let fresh = try! Regex(pattern, syntax, lines: lines)
+    let again = seen(&regex, &other, 0)
+    if again != seen(&fresh, &other, 0) { print("FAIL {id}: afterwards {again}"); failed += 1 }
+    failed
+}
+
+// The limit is the bytes a search holds, to the byte: what it held is enough and one less is the error.
+func exact(id: String, pattern: String, syntax: Syntax, lines: Bool, text: &Data, groups: Bool, want: String) -> Int {
+    var failed = 0
+    let measure = try! Regex(pattern, syntax, lines: lines, notes_limit: 1 << 30, step_limit: 1 << 30)
+    let found = if groups { seen_groups(&measure, &text, 0) } else { seen(&measure, &text, 0) }
+    let needed = measure.statistics().peak_search_bytes
+    if found != want { print("FAIL {id}: {pattern}: {found}, want {want}"); failed += 1 }
+    if needed < 1 << 12 { print("FAIL {id}: only {needed} bytes held"); failed += 1 }
+    let enough = try! Regex(pattern, syntax, lines: lines, notes_limit: needed, step_limit: 1 << 30)
+    let at = if groups { seen_groups(&enough, &text, 0) } else { seen(&enough, &text, 0) }
+    if at != want { print("FAIL {id}: with {needed} bytes: {at}, want {want}"); failed += 1 }
+    if enough.statistics().peak_search_bytes != needed { print("FAIL {id}: {enough.statistics().peak_search_bytes} bytes held, again {needed}"); failed += 1 }
+    let short = try! Regex(pattern, syntax, lines: lines, notes_limit: needed - 1, step_limit: 1 << 30)
+    let less = if groups { seen_groups(&short, &text, 0) } else { seen(&short, &text, 0) }
+    if not less.starts_with("memory at") { print("FAIL {id}: with {needed - 1} bytes: {less}, want the error"); failed += 1 }
+    failed
+}
+
+// The patterns of `sed` and `grep` hold a small part of the limit, over a text of many lines and over a
+// text with no lines at all.
+func usual(id: String, pattern: String, syntax: Syntax, lines: Bool, text: &Data) -> Int {
+    let regex = try! Regex(pattern, syntax, lines: lines)
+    var at = 0
+    var matches = 0
+    while at <= text.len() {
+        match regex.find(&text[..], from: at) {
+            case Ok(Some(m)) -> {
+                matches += 1
+                at = if m.end > at { m.end } else { at + 1 }
+            },
+            case Ok(None) -> { break },
+            case Err(e) -> {
+                print("FAIL {id}: {pattern}: {e}")
+                return 1
+            }
+        }
+    }
+    let held = regex.statistics().peak_search_bytes
+    var failed = 0
+    if matches == 0 { print("FAIL {id}: {pattern} found nothing"); failed += 1 }
+    if held > DEFAULT_NOTES / 32 { print("FAIL {id}: {pattern} held {held} bytes"); failed += 1 }
+    failed
+}
+
+// A search that grew large leaves little behind: the capacity the searcher keeps is counted, and past a
+// bound it is dropped.
+func given_back(id: String) -> Int {
+    var failed = 0
+    let regex = try! Regex("x(a)*\\1", Syntax.Extended, step_limit: 1 << 30)
+    let text = data_of("x{repeated("a", 100_000)}")
+    let got = seen_groups(&regex, &text, 0)
+    if got != "(0,100001)" { print("FAIL {id}: {got}"); failed += 1 }
+    let stats = regex.statistics()
+    if stats.peak_search_bytes < 8 << 20 { print("FAIL {id}: held only {stats.peak_search_bytes} bytes"); failed += 1 }
+    if stats.search_kept_bytes > KEPT { print("FAIL {id}: {stats.search_kept_bytes} bytes kept"); failed += 1 }
+    // A small search that follows keeps what it needs and no more.
+    let small = data_of("xaa")
+    if seen_groups(&regex, &small, 0) != "(0,3)" { print("FAIL {id}: the small search"); failed += 1 }
+    if regex.statistics().search_kept_bytes > KEPT { print("FAIL {id}: {regex.statistics().search_kept_bytes} bytes kept after"); failed += 1 }
+    failed
+}
+
+func main() {
+    var failed = 0
+    let limit = 4 << 20
+    let hard = data_of("{repeated("a", 2000)}cb")
+    failed += hostile("M1", "(a*)*\\1b", Syntax.Extended, false, &hard, limit, 0)
+    failed += hostile("M2", "(a*)*(a*)*(a*)*\\1\\2\\3b", Syntax.Extended, false, &hard, limit, 0)
+    failed += hostile("M3", "(a*)*(a*)*(a*)*(a*)*(a*)*\\1\\2\\3\\4\\5b", Syntax.Extended, false, &hard, limit, 0)
+    // With the default limit the same searches end in the error, well before the steps run out.
+    for k in 0..3 {
+        let patterns = ["(a*)*\\1b", "(a*)*(a*)*(a*)*\\1\\2\\3b", "(a*)*(a*)*(a*)*(a*)*(a*)*\\1\\2\\3\\4\\5b"]
+        let regex = try! Regex(patterns[k], Syntax.Extended)
+        let got = seen(&regex, &hard, 0)
+        if got != "memory at 0" { print("FAIL M4{k}: {patterns[k]} gave {got}"); failed += 1 }
+        if regex.statistics().peak_search_bytes > DEFAULT_NOTES { print("FAIL M4{k}: held {regex.statistics().peak_search_bytes}"); failed += 1 }
+    }
+    // The line that is given up is named, as it is for the steps.
+    let lines = data_of("quiet line\n{repeated("a", 2000)}cb\nlast\n")
+    failed += hostile("M5", "(a*)*\\1b", Syntax.Extended, true, &lines, limit, "quiet line\n".len())
+
+    let aaa = data_of("{repeated("a", 300)}cb")
+    failed += exact("E1", "(a*)*\\1b", Syntax.Extended, false, &aaa, false, "(301,302)")
+    failed += exact("E2", "(a*)*(a*)*\\1\\2b", Syntax.Extended, false, &data_of("{repeated("a", 40)}b"), false, "(0,41)")
+    let long = data_of("x{repeated("a", 20_000)}")
+    failed += exact("E3", "x(a)*\\1", Syntax.Extended, false, &long, true, "(0,20001)")
+
+    // Every table that grows is in the count, not the table of ways alone: `x(a)*\\1` over a long run notes
+    // ways in a table, follows a way for each character, and its groups need a task, a choice and a place for
+    // each. A limit that holds the table but not the ways to follow refuses the search, and so does one that
+    // holds the search but not the tasks and choices of its groups.
+    let tail = data_of("x{repeated("a", 20_000)}")
+    let tight = try! Regex("x(a)*\\1", Syntax.Extended, notes_limit: 5 << 20, step_limit: 1 << 30)
+    if seen(&tight, &tail, 0) != "memory at 0" { print("FAIL S1: the ways to follow are not counted: {seen(&tight, &tail, 0)}"); failed += 1 }
+    let roomy = try! Regex("x(a)*\\1", Syntax.Extended, notes_limit: 9 << 20, step_limit: 1 << 30)
+    if seen(&roomy, &tail, 0) != "(0,20001)" { print("FAIL S2: {seen(&roomy, &tail, 0)}"); failed += 1 }
+    if seen_groups(&roomy, &tail, 0) != "memory at 0" { print("FAIL S3: the tasks and choices of the groups are not counted: {seen_groups(&roomy, &tail, 0)}"); failed += 1 }
+
+    let words = data_of(repeated("the bookkeeper quick brown fox fox jumps over the lazy dog dog and again again\n", 3000))
+    failed += usual("U1", "\\([a-z][a-z]*\\) \\1", Syntax.Basic, true, &words)
+    failed += usual("U2", "\\(..*\\) \\1$", Syntax.Basic, true, &words)
+    failed += usual("U3", "([a-z]+) \\1", Syntax.Extended, true, &words)
+    failed += usual("U4", "(.)\\1", Syntax.Extended, true, &words)
+    failed += usual("U5", "(.*)x\\1", Syntax.Extended, true, &words)
+    failed += usual("U6", "([a-z]+) \\1", Syntax.Extended, false, &data_of(repeated("abc abc ", 300)))
+    failed += given_back("K1")
+
+    // A limit of nothing refuses a search that remembers, and a pattern without a reference is as it was.
+    let none = try! Regex("(a)\\1", Syntax.Extended, notes_limit: 0)
+    let aa = data_of("aa")
+    if seen(&none, &aa, 0) != "memory at 0" { print("FAIL Z1: {seen(&none, &aa, 0)}"); failed += 1 }
+    let plain = try! Regex("(a)b", Syntax.Extended, notes_limit: 0)
+    if seen(&plain, &data_of("ab"), 0) != "(0,2)" { print("FAIL Z2"); failed += 1 }
+    finish("reference_memory", failed)
+}

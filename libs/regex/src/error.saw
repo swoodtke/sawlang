@@ -119,7 +119,8 @@ public enum SearchError {
     /// `at` is the byte of the text where the line that was given up begins, or where the search
     /// began without `lines`; a search from `at` of the text behind that line goes on.
     case TooManySteps(at: Int)
-    /// The groups of a match needed more memory than they may take; `at` is as in `TooManySteps`.
+    /// The groups of a match, or a search of a pattern with a back-reference, needed more memory than
+    /// `notes_limit` allows; `at` is as in `TooManySteps`.
     case TooMuchMemory(at: Int)
     /// The text that `replace` made from a `String` is not UTF-8, as the replacement was not or as
     /// a match under `bytes` cut a character; `at` is the byte of the new text where it stops

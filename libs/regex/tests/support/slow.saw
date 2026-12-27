@@ -369,8 +369,39 @@ func leaf_key() -> Vector<Int> {
 }
 
 extension Slow {
+    /// Returns the numbers of the first and the last group inside part `node`, the first past the last
+    /// when it holds none.
+    func group_range(&self, node: Int) -> (Int, Int) {
+        match self.kinds[node] {
+            case Group -> { return (self.b[node], self.c[node]) },
+            case Sequence -> {
+                var low = 1 << 30
+                var high = -1
+                for k in 0..self.b[node] {
+                    let (inner_low, inner_high) = self.group_range(self.kids[self.a[node] + k])
+                    low = low.min(inner_low)
+                    high = high.max(inner_high)
+                }
+                return (low, high)
+            },
+            case Alternatives -> {
+                var low = 1 << 30
+                var high = -1
+                for k in 0..self.b[node] {
+                    let (inner_low, inner_high) = self.group_range(self.kids[self.a[node] + k])
+                    low = low.min(inner_low)
+                    high = high.max(inner_high)
+                }
+                return (low, high)
+            },
+            case Repeat -> { return self.group_range(self.a[node]) },
+            case _ -> { return (1 << 30, -1) }
+        }
+    }
+
     /// Returns every way part `node` may match from character `at`, the groups as they stand
-    /// being `spans`. A group forgets the groups inside it each time it begins.
+    /// being `spans`. A group forgets the groups inside it each time it begins, and so does a turn of
+    /// a repeat the groups of its part.
     func ways(&self, rules: &Rules, text: &Subject, node: Int, at: Int, spans: &Vector<Int>, tries: &var Tries) -> Vector<Way> {
         let n = text.codes.len()
         if tries.overflow { return Vector<Way>() }
@@ -480,7 +511,9 @@ extension Slow {
             try! out.append(&made[..])
         }
         if most >= 0 && turn >= most { return }
-        for more in self.ways(&rules, &text, self.a[node], at, &spans, &var tries) {
+        let (low, high) = self.group_range(self.a[node])
+        let begun = forgotten(&spans, low, high)
+        for more in self.ways(&rules, &text, self.a[node], at, &begun, &var tries) {
             if more.end == at && turn >= least && turn > 0 { continue }
             var next = key.copy()
             if more.end == at && turn >= least {
