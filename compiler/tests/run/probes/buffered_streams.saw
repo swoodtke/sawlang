@@ -1,0 +1,219 @@
+// probe: custom
+// about: `BufferedWriter` and `BufferedReader` over the standard streams: a flush cancelled part of the way through goes on without a byte lost or sent twice, in tasks and on threads; a line reaches a terminal as it ends and a pipe not; a read of standard input flushes nothing by itself; a reader reads after `read_line` and gives back what it did not hand out, conformance rows K374 and K375 (SL-1430)
+// The first argument names what the program does; the lane makes each kind of
+// standard input and output and holds what it prints
+// (`check_buffered_streams`).
+import std.buffered.{BufferedReader, BufferedWriter}
+import std.console
+import std.data.{Data}
+import std.env.{Env}
+import std.file.{File}
+import std.process.{Command}
+import std.systemerror.{SystemError, SystemErrorKind}
+
+// Numbered lines, about 1.3 MB, which a pipe nobody reads yet holds a part of.
+static LINES: Int = 200_000
+// How long a flush waits for room before the program cancels it.
+static WAIT_MS: UInt64 = 200
+
+func line_text(n: Int) -> String {
+    "{n}\n"
+}
+
+// Writes the lines `from` up to `count`, a text at a time, and answers the
+// first line it did not write, or `count`. A cancel returns from a write that
+// has taken its text, so the line it stopped at is written.
+func produce(output: &var BufferedWriter, from: Int, count: Int) -> Int {
+    var n = from
+    while n < count {
+        match output.write(line_text(n)) {
+            case Ok(_) -> {},
+            case Err(e) -> {
+                if e.kind() == SystemErrorKind.Interrupted {
+                    // Said on standard error, which the lane counts, so that a run
+                    // whose cancel came too late to meet a flush fails.
+                    print_error("interrupted")
+                    return n + 1
+                }
+                panic("write: {}", e)
+            }
+        }
+        n += 1
+    }
+    count
+}
+
+// The first flush that is cancelled while the pipe is full, then what is left.
+func cancel_once() -> Result<Void, SystemError> {
+    var output = BufferedWriter(File.stdout())
+    let group = TaskGroup()
+    let task = group.spawn(produce(&var output, 0, LINES))
+    sleep(Duration.ms(WAIT_MS))
+    task.cancel()
+    let next = task.join()
+    group.join()
+    let _ = produce(&var output, next, LINES)
+    try output.close()
+    return
+}
+
+// Two cancels, one after the other, each part of the way through a flush.
+func cancel_twice() -> Result<Void, SystemError> {
+    var output = BufferedWriter(File.stdout())
+    let group = TaskGroup()
+    let first = group.spawn(produce(&var output, 0, LINES))
+    sleep(Duration.ms(WAIT_MS))
+    first.cancel()
+    let next = first.join()
+    group.join()
+    let second = group.spawn(produce(&var output, next, LINES))
+    sleep(Duration.ms(WAIT_MS))
+    second.cancel()
+    let last = second.join()
+    group.join()
+    let _ = produce(&var output, last, LINES)
+    try output.close()
+    return
+}
+
+// The cancelled flush finished by a thread, which blocks while the pipe is full.
+func cancel_then_thread() -> Result<Void, SystemError> {
+    var output = BufferedWriter(File.stdout())
+    let group = TaskGroup()
+    let task = group.spawn(produce(&var output, 0, LINES))
+    sleep(Duration.ms(WAIT_MS))
+    task.cancel()
+    let next = task.join()
+    group.join()
+    var finishing = try Thread.spawn { [&var output, next] in
+        let _ = produce(&var output, next, LINES)
+        output.close()
+    }
+    let outcome = finishing.join()
+    try outcome
+    return
+}
+
+// Everything written by a thread.
+func on_a_thread() -> Result<Void, SystemError> {
+    var output = BufferedWriter(File.stdout())
+    var writing = try Thread.spawn { [&var output] in
+        let _ = produce(&var output, 0, LINES)
+        output.close()
+    }
+    let outcome = writing.join()
+    try outcome
+    return
+}
+
+// A line goes out as it ends when a terminal is behind the file, and a pipe
+// holds it until the end.
+func lines() -> Result<Void, SystemError> {
+    var output = BufferedWriter(File.stdout())
+    try output.write("first\n")
+    sleep(Duration.ms(600))
+    try output.write("second\n")
+    try output.close()
+    return
+}
+
+// A read of standard input flushes nothing by itself.
+func prompt_no_flush() -> Result<Void, SystemError> {
+    var output = BufferedWriter(File.stdout())
+    var input = BufferedReader(File.stdin())
+    try output.write("name? ")
+    let answer = try input.read_through()
+    try output.write(answer ?? Data())
+    try output.close()
+    return
+}
+
+// The writer passed as `flushing:` is written out before the read waits.
+func prompt_flushing() -> Result<Void, SystemError> {
+    var output = BufferedWriter(File.stdout())
+    var input = BufferedReader(File.stdin())
+    try output.write("name? ")
+    let answer = try input.read_through(flushing: &var output)
+    try output.write(answer ?? Data())
+    try output.close()
+    return
+}
+
+func shown(part: Data) -> String {
+    var text = StringBuilder()
+    try! text.append("[")
+    for byte in part.iter() {
+        if byte == 10 {
+            try! text.append("\\n")
+        } else if byte == 13 {
+            try! text.append("\\r")
+        } else {
+            try! text.append(byte)
+        }
+    }
+    try! text.append("]")
+    text.build()
+}
+
+// What a reader of standard input gets after `console.read_line` has read
+// ahead: every line after the first, the last one with its ending or without.
+func after_a_line() -> Result<Void, SystemError> {
+    print("read_line: {(try console.read_line()) ?? "nothing"}")
+    var input = BufferedReader(File.stdin())
+    while let part = try input.read_through() {
+        print("line: {}", shown(part))
+    }
+    return
+}
+
+// A reader that gives back what it did not hand out leaves the next reader of
+// the same file its place.
+func give_back_to_a_reader() -> Result<Void, SystemError> {
+    var first = BufferedReader(File.stdin())
+    print("first: {}", shown((try first.read_through()) ?? Data()))
+    print("first: {}", shown((try first.read_through()) ?? Data()))
+    try first.give_back()
+    var second = BufferedReader(File.stdin())
+    print("second: {}", shown((try second.read_through()) ?? Data()))
+    return
+}
+
+// The same for a child that reads the same file.
+func give_back_to_a_child() -> Result<Void, SystemError> {
+    var input = BufferedReader(File.stdin())
+    print("line: {}", shown((try input.read_through()) ?? Data()))
+    try input.give_back()
+    let _ = try Command(program: "head").wait()
+    return
+}
+
+// A pipe takes nothing back: the reader says so, and keeps what it holds.
+func give_back_to_a_pipe() -> Result<Void, SystemError> {
+    var input = BufferedReader(File.stdin())
+    print("line: {}", shown((try input.read_through()) ?? Data()))
+    match input.give_back() {
+        case Ok(_) -> print("given back"),
+        case Err(e) -> print("{}", e)
+    }
+    print("line: {}", shown((try input.read_through()) ?? Data()))
+    return
+}
+
+func main() -> Int {
+    let mode = try! Env.argument(1)
+    match mode {
+        case "cancel" -> { try! cancel_once() },
+        case "cancel-twice" -> { try! cancel_twice() },
+        case "cancel-then-thread" -> { try! cancel_then_thread() },
+        case "thread" -> { try! on_a_thread() },
+        case "lines" -> { try! lines() },
+        case "prompt-no-flush" -> { try! prompt_no_flush() },
+        case "prompt-flushing" -> { try! prompt_flushing() },
+        case "after-a-line" -> { try! after_a_line() },
+        case "give-back-to-a-reader" -> { try! give_back_to_a_reader() },
+        case "give-back-to-a-child" -> { try! give_back_to_a_child() },
+        case "give-back-to-a-pipe" -> { try! give_back_to_a_pipe() },
+        case _ -> panic("no mode `{}`", mode)
+    }
+    0
+}

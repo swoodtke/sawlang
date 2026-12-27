@@ -19345,9 +19345,31 @@ is `Err(InvalidDescriptor)`, a full disk `Err(StorageFull)`, and a pipe whose
 reader has gone ends the program by `SIGPIPE` and is `Err(BrokenPipe)` where that
 signal is ignored. `is_terminal()` says whether a terminal is behind the file.
 
+**Buffered writing and reading.** `std.buffered` has `BufferedWriter`, which gathers
+what is written to a `File` and writes it in pieces of 64 KB, and `BufferedReader`,
+which reads a `File` in pieces of 64 KB and hands out parts of bytes. The bytes go
+out when 64 KB are held, at each line's end when a terminal is behind the file, and
+at `flush` and `close`; reading standard input flushes nothing by itself, and
+`read_through(flushing: &var writer)` and `read(size:, flushing:)` write out what
+`writer` holds before a read that may wait. The first failure of a writer stays: each
+later `write`, `flush` and `close` answers it and the bytes held are let go. A flush
+that a cancelled task interrupts is not a failure: `Err(Interrupted)` comes back, the
+writer has counted what went out, and the next `flush` sends the rest, every byte
+once, from a task or a thread. A writer that is dropped writes what it holds and
+panics if that fails, unless a call already returned the failure; one whose failure
+only a read's `flushing:` met panics there too, since nobody was told. The drop
+cannot suspend, so like `print` it holds the thread while a pipe is full. A panic
+and `Process.exit` lose what a writer holds, and `print` writes at once, so it
+overtakes held bytes of the same stream: a program flushes first. A reader's part
+keeps its ending, the last part of a file with no final ending has none, a part may be
+longer than a piece, and `give_back()` moves the file back to just past what was handed
+out, so a second reader or a child that reads the same file starts there; a pipe cannot
+seek, and its `give_back` is that error. A refused allocation is `ResourcesExhausted`.
+
 **Ending the process.** `Process.exit(code:) -> Never` ends the process at once.
 No deinit runs, no background task or group is cancelled or joined, and other
-threads stop where they are; output already printed is out, and the C
+threads stop where they are; output already printed is out, bytes a
+`BufferedWriter` still holds are lost, and the C
 library's own exit work, its stdio flush and `atexit` handlers, still runs. A
 code outside 0...255 panics, as a status `main` returns does
 ([The entry point](#the-entry-point)). A program that should unwind first
@@ -19547,7 +19569,7 @@ references no `__atomic_*` routine at any width it accepts. Freestanding
 programs may use `core` and the `alloc`-layer types (`String`, `Vector`, `Map`,
 `Data`, `StringBuilder`, `Path`), which allocate only through the seams; the
 hosted-only modules (`File`, `process` (`Command`), `Env`, `Directory`, `time`,
-`net`, `signal`, `console`) are unavailable: importing one is refused at the import
+`net`, `signal`, `console`, `buffered`) are unavailable: importing one is refused at the import
 (`import.hosted-only`). See `designs/19-freestanding-profile.md` for the full design.
 
 A freestanding object defines the C routines LLVM calls on its own, so the

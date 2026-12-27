@@ -11,6 +11,7 @@ Files, directories, environment, processes, sockets, signals, `std.console` and
 | `std.file`, `std.directory`, `std.path` | `File`, `FileMetadata`, `FileKind`, `Directory`, `Path` |
 | `std.env`, `std.process` | `Env`, `Command`, `Child`, `PipeReader`, `PipeWriter`, `ExitStatus`, `Process` |
 | `std.console` | `read_line`, `read_all` |
+| `std.buffered` | `BufferedWriter`, `BufferedReader`: a file written in 64 KB pieces and read by lines |
 | `std.systemerror` | `SystemError`, `SystemErrorKind`: what the modules above fail with |
 | `std.net` | `TcpListener`, `TcpStream`, `IoError`, `IoErrorKind` |
 | `std.duration` | `Timed`, what a call with a `timeout:` returns; `std.net` gives it too |
@@ -180,6 +181,47 @@ func main() -> Result<Void, SystemError> {
   next line; `position()` counts from what was handed out. A pipe cannot seek, and
   its seek is an error.
 - `is_terminal()` says whether a terminal is behind the file.
+
+## Buffered writing and reading
+
+`BufferedWriter` and `BufferedReader` wrap a `File`. A filter that keeps the lines
+with something in them, ending and all:
+
+```saw
+import std.buffered.{BufferedReader, BufferedWriter}
+import std.file.{File}
+import std.systemerror.{SystemError}
+
+func main() -> Result<Void, SystemError> {
+    var input = BufferedReader(File.stdin())
+    var output = BufferedWriter(File.stdout())
+    while let line = try input.read_through(flushing: &var output) {
+        if line.len() > 1 {
+            try output.write(line)           // the ending came with the line
+        }
+    }
+    try output.close()                       // writes the rest, and returns its failure
+    return
+}
+```
+
+- `read_through(ending: 0)` cuts at another byte. A part keeps its ending, so the
+  last line of a file with none is told from the rest, and `\r\n` arrives whole.
+  A part is `Data`: a NUL or a byte that is no text comes as it is.
+- The writer sends 64 KB at a time, and each line on a terminal. A read of standard
+  input flushes nothing by itself: pass `flushing: &var output` to the read, or call
+  `flush()` before it, for a prompt. `print` writes at once and overtakes held
+  bytes, so flush before it. A panic and `Process.exit` lose what is held.
+- The first failure stays: every later `write`, `flush` and `close` answers it.
+  A drop writes what is held and panics if that fails, but not for a failure a call
+  already returned; so end by `close()` or `flush()` and handle the `Err`, since an
+  early `return` with a full disk would panic.
+- A task cancelled in a flush gets `Interrupted` and loses nothing: the next
+  `flush`, by a task or a thread, sends the rest, every byte once. The `write` that
+  was cancelled has taken its text.
+- A line longer than a piece is read whole. `give_back()` moves the file back to just
+  past what was handed out, for a child or a second reader of the same file; a pipe
+  cannot, and that is its error. The `(size:)` reads return what is held first.
 
 ## Environment and processes
 

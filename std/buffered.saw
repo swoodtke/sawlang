@@ -1,0 +1,729 @@
+//! `BufferedWriter` and `BufferedReader`: a file written in large pieces and
+//! read by lines, for the programs that filter bytes.
+//!
+//! A writer gathers what it is given and writes 64 KB at a time, so a program
+//! that writes a million short lines makes a few hundred system calls and not
+//! a million. A reader asks the file for 64 KB at a time and hands out lines
+//! of bytes, ending and all, so a last line with no ending and a line that is
+//! no text are told from the rest.
+//!
+//! ```saw
+//! import std.buffered.{BufferedReader, BufferedWriter}
+//! import std.file.{File}
+//! import std.systemerror.{SystemError}
+//!
+//! func main() -> Result<Void, SystemError> {
+//!     var input = BufferedReader(File.stdin())
+//!     var output = BufferedWriter(File.stdout())
+//!     while let line = try input.read_through() {
+//!         try output.write(line)
+//!     }
+//!     try output.close()
+//!     return
+//! }
+//! ```
+
+import std.data.{Data}
+import std.file.{File}
+import std.systemerror.{SystemError, SystemErrorKind}
+
+// How many bytes a writer gathers before it writes them out, and how many a
+// reader asks for at a time.
+static WRITE_ROOM: Int = 1 << 16
+static READ_SIZE: Int = 1 << 16
+static LINE_FEED: UInt8 = 10
+
+/// Gathers what is written to a file, and writes it out in pieces of 64 KB.
+///
+/// The bytes go out when 64 KB are held, at each line's end when a terminal is
+/// behind the file, and at `flush` and `close`. Nothing else makes them go:
+/// reading standard input flushes nothing, so a program that prompts calls
+/// `flush` before it reads, or passes the writer to `read_through` as
+/// `flushing:`. A panic and `Process.exit` lose what is held, and `print`
+/// writes at once, so it overtakes what a writer holds for the same stream:
+/// flush first when the order matters.
+///
+/// The first failure stays. A failed write leaves it unknown which bytes
+/// arrived, so every later `write`, `flush` and `close` answers the same
+/// error, and the bytes held are let go.
+///
+/// A writer is used by one task at a time, since `write` takes `&var self`.
+/// Tasks that share a stream each write to their own `File.stdout()`.
+///
+/// Dropping a writer writes what it still holds, and panics if that fails: a
+/// write is never lost without a word. It makes no call when nothing is held,
+/// and is quiet about a failure that an earlier call already returned. The drop
+/// cannot suspend, so like `print` it holds the thread while a pipe is full,
+/// in a cancelled task too. A program that returns early with bytes held and
+/// the disk full therefore panics; flush in one place before the program ends
+/// and handle the `Err` there.
+///
+/// ```saw
+/// import std.buffered.{BufferedWriter}
+/// import std.file.{File}
+/// import std.systemerror.{SystemError}
+///
+/// static LINES: Int = 1000
+///
+/// func main() -> Result<Void, SystemError> {
+///     var output = BufferedWriter(File.stdout())
+///     for n in 0..LINES {
+///         try output.write("line {n}\n")
+///     }
+///     try output.flush()
+///     return
+/// }
+/// ```
+public struct BufferedWriter: NoCopy {
+    private file: File
+    // What was written to the writer, of which the first `sent` bytes are
+    // already out.
+    private held: Data
+    private sent: Int
+    // Whether each line goes out as it ends: a terminal is behind the file.
+    private by_line: Bool
+    // The first failure, which every later call answers.
+    private failure: SystemError?
+    // Whether a call returned `failure`; a drop that finds one nobody was told
+    // of panics.
+    private told: Bool
+    private closed: Bool
+}
+
+extension BufferedWriter {
+    /// Takes `file` and gathers up to 64 KB of what is written to it.
+    ///
+    /// When a terminal is behind `file`, each line goes out as it ends.
+    public init(file: File) -> BufferedWriter {
+        let by_line = file.is_terminal()
+        BufferedWriter(file: move file, held: Data(), sent: 0, by_line: by_line, failure: None, told: false,
+                       closed: false)
+    }
+
+    /// Adds `text`.
+    ///
+    /// Writes out what is held when that reaches 64 KB, or ends a line on a
+    /// terminal. A write that returns `Interrupted` because its task was
+    /// cancelled has still taken `text`: the next `flush` sends it, with the
+    /// rest, every byte once. Any other error is the writer's first failure,
+    /// and `ResourcesExhausted` says the bytes could not be held.
+    public func write(&var self, text: String) unsafe -> Result<Void, SystemError> {
+        let due = try self.keep(text)
+        if due {
+            return self.push_out(told: true)
+        }
+        return
+    }
+
+    public func write(&var self, text: String) unsafe blocking -> Result<Void, SystemError> {
+        let due = try self.keep(text)
+        if due {
+            return self.push_out(told: true)
+        }
+        return
+    }
+
+    /// Adds `bytes`, which need not be text, as `write(text:)` does.
+    ///
+    /// Bytes are taken as they are, so a NUL, a lone `0x80` and a stray `\r` go
+    /// out unchanged.
+    public func write(&var self, bytes: Data) unsafe -> Result<Void, SystemError> {
+        let due = try self.keep(bytes)
+        if due {
+            return self.push_out(told: true)
+        }
+        return
+    }
+
+    public func write(&var self, bytes: Data) unsafe blocking -> Result<Void, SystemError> {
+        let due = try self.keep(bytes)
+        if due {
+            return self.push_out(told: true)
+        }
+        return
+    }
+
+    /// Adds one byte.
+    public func write_byte(&var self, byte: UInt8) unsafe -> Result<Void, SystemError> {
+        let due = try self.keep_byte(byte)
+        if due {
+            return self.push_out(told: true)
+        }
+        return
+    }
+
+    public func write_byte(&var self, byte: UInt8) unsafe blocking -> Result<Void, SystemError> {
+        let due = try self.keep_byte(byte)
+        if due {
+            return self.push_out(told: true)
+        }
+        return
+    }
+
+    /// Writes out everything held.
+    ///
+    /// Parks the task while a pipe or terminal is full, and blocks the thread in
+    /// thread context. Cancelling the task ends the wait with `Interrupted`
+    /// and loses nothing: the writer counts what went out and keeps the rest,
+    /// so the next `flush` goes on from there. Any other error is kept, and
+    /// answered again by every later call.
+    ///
+    /// ```saw
+    /// import std.buffered.{BufferedWriter}
+    /// import std.file.{File}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     var output = BufferedWriter(File.stdout())
+    ///     try output.write("name? ")
+    ///     try output.flush()          // the prompt is out before the program waits
+    ///     return
+    /// }
+    /// // prints: name?
+    /// ```
+    public func flush(&var self) unsafe -> Result<Void, SystemError> {
+        try self.check()
+        return self.push_out(told: true)
+    }
+
+    public func flush(&var self) unsafe blocking -> Result<Void, SystemError> {
+        try self.check()
+        return self.push_out(told: true)
+    }
+
+    /// Writes everything out, closes the file, and returns the first failure of
+    /// either.
+    ///
+    /// The file is closed whether or not the writing failed. A cancelled task's
+    /// `Interrupted` is the exception: nothing is closed, and the next call goes
+    /// on. A second `close` is an `InvalidArgument` error, as for a `File`.
+    /// Closing a standard stream leaves the descriptor open, as `File.close`
+    /// does.
+    public func close(&var self) unsafe -> Result<Void, SystemError> {
+        if self.closed {
+            return SystemError.raised("close", SystemErrorKind.InvalidArgument)
+        }
+        var first: SystemError? = None
+        if let failure = self.failure {
+            self.told = true
+            first = failure
+        } else {
+            let outcome = self.push_out(told: true)
+            match outcome {
+                case Ok(_) -> {},
+                case Err(e) -> {
+                    if e.kind() == SystemErrorKind.Interrupted {
+                        return e
+                    }
+                    first = e
+                }
+            }
+        }
+        return self.finish(first)
+    }
+
+    public func close(&var self) unsafe blocking -> Result<Void, SystemError> {
+        if self.closed {
+            return SystemError.raised("close", SystemErrorKind.InvalidArgument)
+        }
+        var first: SystemError? = None
+        if let failure = self.failure {
+            self.told = true
+            first = failure
+        } else {
+            let outcome = self.push_out(told: true)
+            match outcome {
+                case Ok(_) -> {},
+                case Err(e) -> {
+                    if e.kind() == SystemErrorKind.Interrupted {
+                        return e
+                    }
+                    first = e
+                }
+            }
+        }
+        return self.finish(first)
+    }
+
+    // Closes the file after the writing, and answers `first`, or else what the
+    // closing found.
+    func finish(&var self, first: SystemError?) unsafe -> Result<Void, SystemError> {
+        self.closed = true
+        let closing = self.file.close()
+        if let error = first {
+            return error
+        }
+        return closing
+    }
+
+    // Answers the writer's failure, or that it is closed, and returns when
+    // neither stands in the way of a write.
+    func check(&var self) sync -> Result<Void, SystemError> {
+        if let failure = self.failure {
+            self.told = true
+            return failure
+        }
+        if self.closed {
+            return SystemError.raised("write", SystemErrorKind.InvalidDescriptor)
+        }
+        return
+    }
+
+    // Keeps `error` as the writer's failure and lets go of what it held, which
+    // may or may not have arrived. `told` says whether a call returns it.
+    func latch(&var self, error: SystemError, told: Bool) sync {
+        self.failure = error
+        self.told = told
+        self.held = Data()
+        self.sent = 0
+    }
+
+    // A refused allocation is the writer's failure too: going on would leave a
+    // hole in the output.
+    func refused(&var self) sync -> SystemError {
+        let error = SystemError.raised("write", SystemErrorKind.ResourcesExhausted)
+        self.latch(error, told: true)
+        error
+    }
+
+    // Adds `text`, and answers whether it is time to write.
+    func keep(&var self, text: String) unsafe sync -> Result<Bool, SystemError> {
+        try self.check()
+        try self.held.append_bytes(text.c_bytes(), text.len()) catch {
+            return self.refused()
+        }
+        return self.held.len() >= WRITE_ROOM || (self.by_line && text.contains("\n"))
+    }
+
+    func keep(&var self, bytes: Data) unsafe sync -> Result<Bool, SystemError> {
+        try self.check()
+        if self.held.is_empty() && bytes.len() >= WRITE_ROOM {
+            // A large piece goes out as it came, not copied first.
+            self.held = bytes
+            self.sent = 0
+        } else {
+            try self.held.append(bytes) catch {
+                return self.refused()
+            }
+        }
+        return self.held.len() >= WRITE_ROOM || (self.by_line && has_line_end(&bytes))
+    }
+
+    func keep_byte(&var self, byte: UInt8) unsafe sync -> Result<Bool, SystemError> {
+        try self.check()
+        try self.held.push(byte) catch {
+            return self.refused()
+        }
+        return self.held.len() >= WRITE_ROOM || (self.by_line && byte == LINE_FEED)
+    }
+
+    // Writes what is held, from where the last attempt stopped. A cancel
+    // keeps the rest; any other failure is latched, and `told` says whether the
+    // caller returns it.
+    func push_out(&var self, told: Bool) unsafe -> Result<Void, SystemError> {
+        if self.sent >= self.held.len() {
+            self.held.clear()
+            self.sent = 0
+            return
+        }
+        var done = self.sent
+        let outcome = self.file.write_counted(self.held, &var done)
+        self.sent = done
+        match outcome {
+            case Ok(_) -> {
+                self.held.clear()
+                self.sent = 0
+                return
+            },
+            case Err(e) -> {
+                if e.kind() != SystemErrorKind.Interrupted {
+                    self.latch(e, told: told)
+                }
+                return e
+            }
+        }
+    }
+
+    func push_out(&var self, told: Bool) unsafe blocking -> Result<Void, SystemError> {
+        if self.sent >= self.held.len() {
+            self.held.clear()
+            self.sent = 0
+            return
+        }
+        var done = self.sent
+        let outcome = self.file.write_counted(self.held, &var done)
+        self.sent = done
+        match outcome {
+            case Ok(_) -> {
+                self.held.clear()
+                self.sent = 0
+                return
+            },
+            case Err(e) -> {
+                if e.kind() != SystemErrorKind.Interrupted {
+                    self.latch(e, told: told)
+                }
+                return e
+            }
+        }
+    }
+
+    // Writes what is held before a read that may wait. False when the writer
+    // has failed, now or before: the read then answers as at the end, and the
+    // writer keeps the failure for its own next call. A cancel is the task's,
+    // and the read's error as well.
+    func settle(&var self) unsafe -> Result<Bool, SystemError> {
+        if self.closed {
+            return true
+        }
+        if self.failure.is_some() {
+            return false
+        }
+        let outcome = self.push_out(told: false)
+        match outcome {
+            case Ok(_) -> {
+                return true
+            },
+            case Err(e) -> {
+                if e.kind() == SystemErrorKind.Interrupted {
+                    return e
+                }
+                return false
+            }
+        }
+    }
+
+    func settle(&var self) unsafe blocking -> Result<Bool, SystemError> {
+        if self.closed {
+            return true
+        }
+        if self.failure.is_some() {
+            return false
+        }
+        let outcome = self.push_out(told: false)
+        match outcome {
+            case Ok(_) -> {
+                return true
+            },
+            case Err(e) -> {
+                if e.kind() == SystemErrorKind.Interrupted {
+                    return e
+                }
+                return false
+            }
+        }
+    }
+
+    // Writes what is held, or panics. It cannot suspend and takes no turn in a
+    // stream's queue, so it holds the thread while a pipe is full.
+    func deinit(&var self) unsafe {
+        if self.closed {
+            return
+        }
+        if let failure = self.failure {
+            if not self.told {
+                panic("BufferedWriter: a write failed and nothing asked after it: {}", failure)
+            }
+            return
+        }
+        if self.sent >= self.held.len() {
+            return
+        }
+        let pending = self.held.len() - self.sent
+        let rest = self.held.slice(self.sent, self.held.len())!
+        let _ = try self.file.write_unqueued(rest) catch {
+            panic("BufferedWriter: {} bytes held could not be written when it was dropped: {}", pending, error)
+        }
+    }
+}
+
+func has_line_end(bytes: &Data) unsafe -> Bool {
+    for byte in bytes.iter() {
+        if byte == LINE_FEED {
+            return true
+        }
+    }
+    false
+}
+
+/// Reads a file in pieces of 64 KB, and hands it out as parts of bytes.
+///
+/// A part keeps its ending, so the last line of a file with no final newline
+/// is told from the others, and `\r\n` arrives whole. A part is `Data`: a
+/// line that is not UTF-8, or holds a NUL, comes as it is. A line longer
+/// than a piece is read whole.
+///
+/// The reader takes more than it hands out. `give_back` moves the file back to
+/// just past the last part handed out, so a program that reads a few lines and
+/// then starts another that reads the same file leaves that one its place.
+///
+/// ```saw
+/// import std.buffered.{BufferedReader}
+/// import std.file.{File}
+/// import std.systemerror.{SystemError}
+///
+/// func main() -> Result<Void, SystemError> {
+///     var input = BufferedReader(File.stdin())
+///     var count = 0
+///     while let line = try input.read_through() {
+///         count += line.len()
+///     }
+///     print("{count} bytes")
+///     return
+/// }
+/// ```
+public struct BufferedReader: NoCopy {
+    private file: File
+    // The bytes read and not yet handed out start at `at`.
+    private held: Data
+    private at: Int
+}
+
+extension BufferedReader {
+    /// Takes `file`, which is read from where it stands.
+    public init(file: File) -> BufferedReader {
+        BufferedReader(file: move file, held: Data(), at: 0)
+    }
+
+    /// Returns everything up to and including the next `ending`, or the rest of
+    /// the file when it has none, or `None` at the end.
+    ///
+    /// Asking again at the end asks the file again, so a file that has grown
+    /// since gives its new bytes. A task parks while a pipe or terminal has
+    /// nothing, and a cancel ends the wait with `Interrupted`, taking nothing.
+    ///
+    /// ```saw
+    /// import std.buffered.{BufferedReader}
+    /// import std.file.{File}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     var input = BufferedReader(File.stdin())
+    ///     while let name = try input.read_through(ending: 0) {    // `find -print0`
+    ///         print("{name.len()}")
+    ///     }
+    ///     return
+    /// }
+    /// ```
+    public func read_through(&var self, ending: UInt8 = LINE_FEED) unsafe -> Result<Data?, SystemError> {
+        var searched = 0
+        while {
+            if let part = self.line(ending, &var searched) {
+                return part
+            }
+            try self.make_room()
+            let piece = try self.file.read(size: READ_SIZE)
+            if piece.is_empty() {
+                return self.rest()
+            }
+            self.absorb(piece)
+        }
+    }
+
+    public func read_through(&var self, ending: UInt8) unsafe blocking -> Result<Data?, SystemError> {
+        var searched = 0
+        while {
+            if let part = self.line(ending, &var searched) {
+                return part
+            }
+            try self.make_room()
+            let piece = try self.file.read(size: READ_SIZE)
+            if piece.is_empty() {
+                return self.rest()
+            }
+            self.absorb(piece)
+        }
+    }
+
+    /// The same, writing out what `flushing` holds before each read that may
+    /// wait.
+    ///
+    /// A filter that answers a person flushes before it waits for the next
+    /// line, so `tail -f log | cut` shows its lines as they come. When that
+    /// write fails, the read answers as at the end, `None` or the line it had,
+    /// and never with an error of its own: the writer keeps the failure and
+    /// answers it at its next `write`, `flush` or `close`, or by the panic of
+    /// its drop.
+    public func read_through(&var self, flushing: &var BufferedWriter, ending: UInt8 = LINE_FEED) unsafe -> Result<Data?, SystemError> {
+        var searched = 0
+        while {
+            if let part = self.line(ending, &var searched) {
+                return part
+            }
+            try self.make_room()
+            if not (try flushing.settle()) {
+                return self.rest()
+            }
+            let piece = try self.file.read(size: READ_SIZE)
+            if piece.is_empty() {
+                return self.rest()
+            }
+            self.absorb(piece)
+        }
+    }
+
+    public func read_through(&var self, flushing: &var BufferedWriter, ending: UInt8) unsafe blocking -> Result<Data?, SystemError> {
+        var searched = 0
+        while {
+            if let part = self.line(ending, &var searched) {
+                return part
+            }
+            try self.make_room()
+            if not (try flushing.settle()) {
+                return self.rest()
+            }
+            let piece = try self.file.read(size: READ_SIZE)
+            if piece.is_empty() {
+                return self.rest()
+            }
+            self.absorb(piece)
+        }
+    }
+
+    /// Returns at most `size` bytes, those already held first, and an empty
+    /// `Data` at the end.
+    ///
+    /// When nothing is held it asks the file for `size` bytes and no more, so
+    /// the reader holds nothing after it. Panics if `size` is not positive.
+    public func read(&var self, size: Int) unsafe -> Result<Data, SystemError> {
+        if let part = self.held_part(size) {
+            return part
+        }
+        let piece = try self.file.read(size: size)
+        return piece
+    }
+
+    public func read(&var self, size: Int) unsafe blocking -> Result<Data, SystemError> {
+        if let part = self.held_part(size) {
+            return part
+        }
+        let piece = try self.file.read(size: size)
+        return piece
+    }
+
+    /// The same, writing out what `flushing` holds before a read that may wait,
+    /// as `read_through` does.
+    public func read(&var self, size: Int, flushing: &var BufferedWriter) unsafe -> Result<Data, SystemError> {
+        if let part = self.held_part(size) {
+            return part
+        }
+        if not (try flushing.settle()) {
+            return Data()
+        }
+        let piece = try self.file.read(size: size)
+        return piece
+    }
+
+    public func read(&var self, size: Int, flushing: &var BufferedWriter) unsafe blocking -> Result<Data, SystemError> {
+        if let part = self.held_part(size) {
+            return part
+        }
+        if not (try flushing.settle()) {
+            return Data()
+        }
+        let piece = try self.file.read(size: size)
+        return piece
+    }
+
+    /// Moves the file back to just past what was handed out.
+    ///
+    /// The reader holds nothing afterwards. A file that cannot seek, such as a
+    /// pipe, answers the error of its seek when the reader holds bytes, and
+    /// keeps them.
+    public func give_back(&var self) unsafe -> Result<Void, SystemError> {
+        let ahead = self.held.len() - self.at
+        if ahead > 0 {
+            let _ = try self.file.seek_current(0 - ahead)
+        }
+        self.held = Data()
+        self.at = 0
+        return
+    }
+
+    // What is held, up to `size` bytes, or `None` when nothing is.
+    func held_part(&var self, size: Int) unsafe sync -> Data? {
+        if size <= 0 {
+            panic("BufferedReader.read: size {} is not positive", size)
+        }
+        let count = self.held.len()
+        if self.at >= count {
+            return None
+        }
+        var end = self.at + size
+        if end > count {
+            end = count
+        }
+        let part = self.held.slice(self.at, end)
+        self.at = end
+        if end == count {
+            self.held = Data()
+            self.at = 0
+        }
+        part
+    }
+
+    // The part of what is held that ends at the first `ending` from `searched`
+    // bytes past `at`, handed out; or `None`, with `searched` moved past what
+    // was looked at.
+    func line(&var self, ending: UInt8, searched: &var Int) unsafe sync -> Data? {
+        guard let bytes = self.held.first_byte() else {
+            return None
+        }
+        let count = self.held.len()
+        var i = self.at + searched
+        while i < count {
+            if UInt8.from(truncating: bytes[i]) == ending {
+                let part = self.held.slice(self.at, i + 1)
+                self.at = i + 1
+                if self.at == count {
+                    self.held = Data()
+                    self.at = 0
+                }
+                return part
+            }
+            i += 1
+        }
+        searched = count - self.at
+        None
+    }
+
+    // Makes room for the next piece before it is read, so that a refused
+    // allocation fails the call before the file gives a byte up.
+    func make_room(&var self) unsafe sync -> Result<Void, SystemError> {
+        if self.at >= self.held.len() {
+            return
+        }
+        if self.at > 0 {
+            let tail = self.held.slice(self.at, self.held.len())!
+            self.held = try tail.detached() catch {
+                return SystemError.raised("read", SystemErrorKind.ResourcesExhausted)
+            }
+            self.at = 0
+        }
+        try self.held.reserve(READ_SIZE) catch {
+            return SystemError.raised("read", SystemErrorKind.ResourcesExhausted)
+        }
+        return
+    }
+
+    // Holds `piece` after what is held, in the room `make_room` made.
+    func absorb(&var self, piece: Data) unsafe sync {
+        if self.at >= self.held.len() {
+            self.held = piece
+            self.at = 0
+            return
+        }
+        try! self.held.append(piece)
+    }
+
+    // What is held when the file has ended, as the last part, or `None`.
+    func rest(&var self) unsafe sync -> Data? {
+        if self.at >= self.held.len() {
+            return None
+        }
+        let part = self.held.slice(self.at, self.held.len())
+        self.held = Data()
+        self.at = 0
+        part
+    }
+}

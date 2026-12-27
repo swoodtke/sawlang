@@ -1,0 +1,23 @@
+// probe: panics
+// about: a `BufferedWriter` whose write failed in a read's `flushing:` and was never asked for it panics at its drop, so the failure is not lost (SL-1430)
+// speeds: -O0 -O2
+// prints: read ends: true
+// panics: BufferedWriter: a write failed and nothing asked after it: write failed (invalid descriptor)
+
+import std.buffered.{BufferedReader, BufferedWriter}
+import std.file.{File}
+import std.path.{Path}
+
+// The read answers as at the end, and the writer keeps the failure; the panic is
+// the drop of `output` at the end of `main`.
+func reads(output: &var BufferedWriter) {
+    var input = BufferedReader(try! File.open(Path(s: "/dev/null")))
+    let line = try! input.read_through(flushing: &var output)
+    print("read ends: {}", line == None)
+}
+
+func main() {
+    var output = BufferedWriter(try! File.open(Path(s: "/dev/null")))
+    try! output.write("held\n")
+    reads(&var output)
+}

@@ -1,0 +1,326 @@
+// probe: stated
+// about: `BufferedWriter` gathers 64 KB and writes it in one piece, takes bytes that are no text, and answers a failure once and for good; `BufferedReader` hands out lines of bytes with their endings, whatever their length, a NUL or a missing last ending (SL-1430)
+// speeds: -O0 -O2
+// leaks: none
+// prints: sizes
+// prints: 1 byte: 0
+// prints: 65535 bytes: 0
+// prints: 65536 bytes: 65536
+// prints: 65537 bytes: 65537
+// prints: 200000 bytes: 200000
+// prints: 40000 and 40000 bytes: 0 then 80000
+// prints: 65535 bytes and a byte: 0 then 65536
+// prints: a large piece of data: 100000
+// prints: a large piece after a small one: 70003
+// prints: binary
+// prints: bytes that are no text: ok
+// prints: written after close: invalid descriptor
+// prints: closed twice: invalid argument
+// prints: drops
+// prints: quiet when empty
+// prints: written when dropped: [dropped\n]
+// prints: flush answers: invalid descriptor
+// prints: write answers: invalid descriptor
+// prints: close answers: invalid descriptor
+// prints: quiet after an answered error
+// prints: asked after a read: invalid descriptor
+// prints: refused allocation
+// prints: held and refused: resources exhausted
+// prints: the next write answers it: resources exhausted
+// prints: reader refused after 1: resources exhausted
+// prints: reader after the refusal: 65546 bytes
+// prints: reader refused after 2: resources exhausted
+// prints: reader after the refusal: 65546 bytes
+// prints: reader
+// prints: [one\n] [two\r\n] [\n] [last] end end
+// prints: [a\0b\n] [c\0] end end
+// prints: with an ending of 0: [a\0] [bb\0] [c] end
+// prints: a long line: 200001 5 end
+// prints: lines across pieces: 40001 40001 40001 end
+// prints: a line that ends with a piece: 65536 5 end
+// prints: read by size: [hello\n] [worl] [d\n] [] [] end
+// prints: after the end the file grows: [more\n]
+// A refused allocation is the writer's failure and the reader's error, not a
+// panic; a drop that panics, and one that is told of a failure only by the
+// writer's own next call, are `buffered_drop_refused_write.saw` and
+// `buffered_drop_unasked_failure.saw`.
+
+import std.buffered.{BufferedReader, BufferedWriter}
+import std.data.{Data}
+import std.file.{File}
+import std.path.{Path}
+import std.systemerror.{SystemError}
+
+extern "C" {
+    func __saw_rt_alloc_deny_after(allow: Int)
+}
+
+static PIECE: Int = 65_536
+static LONG: Int = 200_000
+static ACROSS: Int = 40_000
+
+func scratch() -> Path {
+    Path(s: "buffered_files.tmp")
+}
+
+// A file that can be read and not written.
+func read_only() -> File {
+    try! File.open(Path(s: "/dev/null"))
+}
+
+func repeated(letter: String, count: Int) -> String {
+    try! letter.repeat(count)
+}
+
+func shown(part: Data) -> String {
+    var text = StringBuilder()
+    try! text.append("[")
+    for byte in part.iter() {
+        if byte == 10 {
+            try! text.append("\\n")
+        } else if byte == 13 {
+            try! text.append("\\r")
+        } else if byte == 0 {
+            try! text.append("\\0")
+        } else {
+            try! text.append(byte)
+        }
+    }
+    try! text.append("]")
+    text.build()
+}
+
+func what(result: Result<Void, SystemError>) -> String {
+    match result {
+        case Ok(_) -> "no error",
+        case Err(e) -> e.kind().describe()
+    }
+}
+
+// How many bytes are in the file while a writer that was given `count` bytes
+// holds them. The drop writes the rest after the answer is taken.
+func on_disk_after(count: Int) -> Int {
+    var output = BufferedWriter(try! File.create(scratch()))
+    try! output.write(repeated("x", count))
+    (try! File.metadata(scratch())).size
+}
+
+func sizes() {
+    print("sizes")
+    print("1 byte: {}", on_disk_after(1))
+    print("65535 bytes: {}", on_disk_after(PIECE - 1))
+    print("65536 bytes: {}", on_disk_after(PIECE))
+    print("65537 bytes: {}", on_disk_after(PIECE + 1))
+    print("200000 bytes: {}", on_disk_after(LONG))
+
+    var pieces = BufferedWriter(try! File.create(scratch()))
+    try! pieces.write(repeated("x", ACROSS))
+    let before = (try! File.metadata(scratch())).size
+    try! pieces.write(repeated("y", ACROSS))
+    print("40000 and 40000 bytes: {} then {}", before, (try! File.metadata(scratch())).size)
+
+    var bytes = BufferedWriter(try! File.create(scratch()))
+    try! bytes.write(repeated("x", PIECE - 1))
+    let held = (try! File.metadata(scratch())).size
+    try! bytes.write_byte(65)
+    print("65535 bytes and a byte: {} then {}", held, (try! File.metadata(scratch())).size)
+
+    var large = BufferedWriter(try! File.create(scratch()))
+    try! large.write(try! repeated("z", 100_000).to_data())
+    print("a large piece of data: {}", (try! File.metadata(scratch())).size)
+
+    var after_small = BufferedWriter(try! File.create(scratch()))
+    try! after_small.write("abc")
+    try! after_small.write(try! repeated("z", 70_000).to_data())
+    print("a large piece after a small one: {}", (try! File.metadata(scratch())).size)
+}
+
+func binary() {
+    print("binary")
+    var output = BufferedWriter(try! File.create(scratch()))
+    var raw = Data()
+    let values: Vector<Int> = [0, 128, 255, 13, 10, 0, 254]
+    for value in values {
+        try! raw.push(value as UInt8)
+    }
+    try! output.write(raw)
+    try! output.write_byte(0)
+    try! output.write_byte(255)
+    try! output.close()
+    var input = try! File.open(scratch())
+    let back = try! input.read()
+    var same = back.len() == raw.len() + 2
+    for i in 0..raw.len() {
+        if back[i] != raw[i] {
+            same = false
+        }
+    }
+    if back[raw.len()] != 0 || back[raw.len() + 1] != 255 {
+        same = false
+    }
+    print("bytes that are no text: {}", if same { "ok" } else { "different" })
+
+    var closed = BufferedWriter(try! File.create(scratch()))
+    try! closed.close()
+    print("written after close: {}", what(closed.write("late")))
+    print("closed twice: {}", what(closed.close()))
+}
+
+func drops() {
+    print("drops")
+    // Nothing held: the drop makes no write, which this file would refuse.
+    let quiet = BufferedWriter(read_only())
+    let _ = move quiet
+    print("quiet when empty")
+
+    // What is held is written when the writer is dropped.
+    var dropped = BufferedWriter(try! File.create(scratch()))
+    try! dropped.write("dropped\n")
+    let _ = move dropped
+    print("written when dropped: {}", shown(try! (try! File.open(scratch())).read()))
+
+    // A failure that a call returned is not reported again by the drop.
+    var refused = BufferedWriter(read_only())
+    try! refused.write("held\n")
+    print("flush answers: {}", what(refused.flush()))
+    print("write answers: {}", what(refused.write("more\n")))
+    print("close answers: {}", what(refused.close()))
+    let _ = move refused
+
+    var again = BufferedWriter(read_only())
+    try! again.write("held\n")
+    let _ = again.flush()
+    let _ = move again
+    print("quiet after an answered error")
+
+    // A failure found by a read is answered by the writer's next call.
+    var found = BufferedWriter(read_only())
+    var nothing = BufferedReader(read_only())
+    try! found.write("held\n")
+    let part = try! nothing.read_through(flushing: &var found)
+    if part == None {
+        print("asked after a read: {}", what(found.flush()))
+    }
+}
+
+func allocation() unsafe {
+    print("refused allocation")
+    var output = BufferedWriter(try! File.create(scratch()))
+    __saw_rt_alloc_deny_after(0)
+    let refused = output.write("held")
+    __saw_rt_alloc_deny_after(-1)
+    print("held and refused: {}", what(refused))
+    print("the next write answers it: {}", what(output.write("next")))
+
+    try! (try! File.create(scratch())).write(try! repeated("x", PIECE + 10).to_data())
+    // The second read's own block and the room for it are each refused in turn:
+    // the call fails and the reader keeps every byte the file gave.
+    let allowances: Vector<Int> = [1, 2]
+    for allowed in allowances {
+        var input = BufferedReader(try! File.open(scratch()))
+        __saw_rt_alloc_deny_after(allowed)
+        let outcome = input.read_through()
+        __saw_rt_alloc_deny_after(-1)
+        match outcome {
+            case Ok(_) -> print("reader refused after {}: no error", allowed),
+            case Err(e) -> print("reader refused after {}: {}", allowed, e.kind().describe())
+        }
+        print("reader after the refusal: {} bytes", ((try! input.read_through())!).len())
+    }
+}
+
+func fill(content: Data) {
+    let file = try! File.create(scratch())
+    let _ = try! file.write(content)
+}
+
+func parts_of(content: String) -> String {
+    fill(try! content.to_data())
+    return parts_after_fill()
+}
+
+func parts_after_fill() -> String {
+    var input = BufferedReader(try! File.open(scratch()))
+    var text = StringBuilder()
+    while let part = try! input.read_through() {
+        try! text.append(shown(part))
+        try! text.append(" ")
+    }
+    try! text.append("end ")
+    if (try! input.read_through()) == None {
+        try! text.append("end")
+    }
+    text.build()
+}
+
+func lengths() -> String {
+    var input = BufferedReader(try! File.open(scratch()))
+    var text = StringBuilder()
+    while let part = try! input.read_through() {
+        try! text.append(part.len())
+        try! text.append(" ")
+    }
+    try! text.append("end")
+    text.build()
+}
+
+func reader() {
+    print("reader")
+    print("{}", parts_of("one\ntwo\r\n\nlast"))
+    print("{}", parts_of("a\0b\nc\0"))
+
+    fill(try! "a\0bb\0c".to_data())
+    var zero = BufferedReader(try! File.open(scratch()))
+    var text = StringBuilder()
+    try! text.append("with an ending of 0: ")
+    while let part = try! zero.read_through(ending: 0) {
+        try! text.append(shown(part))
+        try! text.append(" ")
+    }
+    try! text.append("end")
+    print("{}", text.build())
+
+    fill(try! "{repeated("x", LONG)}\ntail\n".to_data())
+    print("a long line: {}", lengths())
+
+    let line = "{repeated("a", ACROSS)}\n"
+    fill(try! "{line}{line}{line}".to_data())
+    print("lines across pieces: {}", lengths())
+
+    fill(try! "{repeated("b", PIECE - 1)}\ntail\n".to_data())
+    print("a line that ends with a piece: {}", lengths())
+
+    fill(try! "hello\nworld\n".to_data())
+    var sized = BufferedReader(try! File.open(scratch()))
+    var by_size = StringBuilder()
+    try! by_size.append("read by size: ")
+    try! by_size.append(shown((try! sized.read_through())!))
+    let sizes: Vector<Int> = [4, 100, 10]
+    for size in sizes {
+        try! by_size.append(" ")
+        try! by_size.append(shown(try! sized.read(size)))
+    }
+    try! by_size.append(" ")
+    try! by_size.append(shown(try! sized.read(10)))
+    try! by_size.append(" end")
+    print("{}", by_size.build())
+
+    // The end is asked of the file again, so a file that grows gives its bytes.
+    fill(try! "start\n".to_data())
+    var growing = BufferedReader(try! File.open(scratch()))
+    let _ = try! growing.read_through()
+    if (try! growing.read_through()) == None {
+        let more = try! File.open_append(scratch())
+        let _ = try! more.write(try! "more\n".to_data())
+        print("after the end the file grows: {}", shown((try! growing.read_through())!))
+    }
+}
+
+func main() {
+    sizes()
+    binary()
+    drops()
+    allocation()
+    reader()
+    try! File.remove(scratch())
+}

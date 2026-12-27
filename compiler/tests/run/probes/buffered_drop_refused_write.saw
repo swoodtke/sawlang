@@ -1,0 +1,21 @@
+// probe: panics
+// about: a `BufferedWriter` dropped with bytes it cannot write panics, naming how many and why, so a drop hides no failure (SL-1430)
+// speeds: -O0 -O2
+// prints: held
+// panics: BufferedWriter: 8 bytes held could not be written when it was dropped: write failed (invalid descriptor)
+
+import std.buffered.{BufferedWriter}
+import std.file.{File}
+import std.path.{Path}
+
+// A file opened to read, so every write to it is refused.
+func refuses() {
+    var output = BufferedWriter(try! File.open(Path(s: "/dev/null")))
+    try! output.write("dropped\n")
+    print("held")
+}
+
+func main() {
+    refuses()
+    print("not reached")
+}

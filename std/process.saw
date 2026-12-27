@@ -326,9 +326,10 @@ extension Process {
     /// status from `main` instead when the program should unwind first.
     ///
     /// Output already printed is not lost: `print`, `print_error` and
-    /// `File.write` hand every byte to the system before they return. The C
-    /// library's own exit work still runs, so text C code left in a stdio buffer
-    /// is written and its `atexit` handlers are called.
+    /// `File.write` hand every byte to the system before they return. Bytes a
+    /// `BufferedWriter` still holds are lost, since its drop does not run: flush
+    /// first. The C library's own exit work still runs, so text C code left in a
+    /// stdio buffer is written and its `atexit` handlers are called.
     ///
     /// Panics if `code` is outside 0...255, as a status `main` returns does: the
     /// system keeps eight bits, so 256 would read as success.

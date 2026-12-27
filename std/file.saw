@@ -870,9 +870,11 @@ extension File {
             return SystemError.raised("write", SystemErrorKind.Interrupted)
         }
         // A task cancelled as its turn came writes nothing, and ends here too.
-        let written = self.write_stream(data)
+        var done = 0
+        let outcome = self.write_stream(data, &var done)
         self.end_turn(of_task: true)
-        written
+        try outcome
+        done
     }
 
     public func write(&self, data: Data) unsafe blocking -> Result<Int, SystemError> {
@@ -883,6 +885,48 @@ extension File {
         let written = self.write_blocking(data)
         self.end_turn(of_task: false)
         written
+    }
+
+    // Writes `data` from the byte `done` on, and leaves in `done` how many bytes
+    // of it have gone out, a cancel or a failure part of the way through
+    // included, so a caller that keeps the rest sends every byte once. The
+    // writer in `std.buffered` is the caller.
+    public(package) func write_counted(&self, data: Data, done: &var Int) unsafe -> Result<Void, SystemError> {
+        if done >= data.len() {
+            return
+        }
+        if not self.stream {
+            done = done + (try self.write_blocking(data.slice(done, data.len())!))
+            return
+        }
+        if not self.await_turn() {
+            return SystemError.raised("write", SystemErrorKind.Interrupted)
+        }
+        let outcome = self.write_stream(data, &var done)
+        self.end_turn(of_task: true)
+        outcome
+    }
+
+    public(package) func write_counted(&self, data: Data, done: &var Int) unsafe blocking -> Result<Void, SystemError> {
+        if done >= data.len() {
+            return
+        }
+        let rest = data.slice(done, data.len())!
+        if not self.stream {
+            done = done + (try self.write_blocking(rest))
+            return
+        }
+        self.await_turn_blocking()
+        let outcome = self.write_blocking(rest)
+        self.end_turn(of_task: false)
+        done = done + (try outcome)
+        return
+    }
+
+    // Writes all of `data` in calls that wait themselves and takes no turn, for
+    // a drop, which cannot wait for one.
+    public(package) func write_unqueued(&self, data: Data) unsafe sync -> Result<Int, SystemError> {
+        self.write_blocking(data)
     }
 
     // Writes all of `data` in calls that wait themselves, for a file that never
@@ -939,12 +983,11 @@ extension File {
         done
     }
 
-    // Writes all of `data` to a stream whose turn the task has, parking while
-    // it is full.
-    func write_stream(&self, data: Data) unsafe -> Result<Int, SystemError> {
+    // Writes `data` from the byte `done` on to a stream whose turn the task has,
+    // parking while it is full, and counts each piece in `done` as it goes out.
+    func write_stream(&self, data: Data, done: &var Int) unsafe -> Result<Void, SystemError> {
         let total = data.count()
         var nap = NAP_START_MS
-        var done = 0
         while done < total {
             if cancelled() {
                 return SystemError.raised("write", SystemErrorKind.Interrupted)
@@ -991,7 +1034,7 @@ extension File {
             }
             __saw_rt_op_budget_reset()
         }
-        done
+        return
     }
 
     // What a stream takes now, without waiting. To standard output or error a

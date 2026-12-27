@@ -5565,6 +5565,142 @@ def check_file_standard_streams(failures, counts):
             counts[STANDARD_STREAMS_COUNT] = counts.get(STANDARD_STREAMS_COUNT, 0) + 1
 
 
+BUFFERED_STREAMS_PROBE = "buffered_streams.saw"
+BUFFERED_STREAMS_COUNT = "run buffered streams as stated"
+_BUFFERED_NUMBERS = b"".join(b"%d\n" % n for n in range(200_000))
+_BUFFERED_LINES = b"read_line: one\nline: [two\\r\\n]\nline: [\\n]\nline: [last]\n"
+# Through `console_run`: the mode, the kind of standard input, what is fed and
+# what is printed. The reader after a `read_line`, and what `give_back` leaves.
+BUFFERED_INPUTS = (
+    ("a reader after read_line, from a pipe", "after-a-line", "pipe", [(b"", b"one\ntwo\r\n\nlast")], _BUFFERED_LINES),
+    ("a reader after read_line, from a file", "after-a-line", "file", b"one\ntwo\r\n\nlast", _BUFFERED_LINES),
+    ("a second reader after give_back", "give-back-to-a-reader", "file", _NUMBERS,
+     b"first: [1\\n]\nfirst: [2\\n]\nsecond: [3\\n]\n"),
+    ("a child after give_back", "give-back-to-a-child", "file", _NUMBERS,
+     b"line: [1\\n]\n" + b"".join(b"%d\n" % n for n in range(2, 12))),
+    ("give_back of a pipe", "give-back-to-a-pipe", "pipe", [(b"", b"one\ntwo\n")],
+     b"line: [one\\n]\n" + _SEEK_OF_A_PIPE + b"line: [two\\n]\n"),
+)
+
+
+def read_until(fd, wanted, seconds):
+    """What `fd` gives within `seconds`, or as soon as it holds `wanted` bytes."""
+    got = b""
+    deadline = time.monotonic() + seconds
+    while len(got) < wanted and time.monotonic() < deadline:
+        if select.select([fd], [], [], 0.05)[0]:
+            chunk = os.read(fd, 1 << 16)
+            if not chunk:
+                break
+            got += chunk
+    return got
+
+
+def buffered_lines_case(binary, terminal):
+    """(status, what was there before the program's pause is over, everything)
+    of the `lines` mode over a terminal or a pipe. A terminal turns each line
+    feed into a carriage return and a line feed."""
+    if terminal:
+        reader, writer = pty.openpty()
+    else:
+        reader, writer = os.pipe()
+    child = subprocess.Popen([binary, "lines"], cwd=OUT, stdin=subprocess.DEVNULL, stdout=writer,
+                             stderr=subprocess.PIPE)
+    if not terminal:
+        os.close(writer)
+    try:
+        early = read_until(reader, len(b"first\n"), 0.4)
+        err = child.communicate(timeout=RUN_TIMEOUT)[1]
+        rest = read_until(reader, len(b"second\n"), 1.0)
+        return child.returncode, early, early + rest, err
+    except subprocess.TimeoutExpired:
+        child.kill()
+        child.communicate()
+        return None, b"", b"", b""
+    finally:
+        os.close(reader)
+        if terminal:
+            os.close(writer)
+        child_groups.forget(child)
+
+
+def buffered_prompt_case(binary, mode):
+    """(status, what was written before the program had its input, all of it,
+    standard error) of a program that writes a prompt and reads a line."""
+    child = subprocess.Popen([binary, mode], cwd=OUT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE)
+    try:
+        early = read_until(child.stdout.fileno(), len(b"name? "), 0.5)
+        child.stdin.write(b"Ada\n")
+        child.stdin.close()
+        out, err = child.communicate(timeout=RUN_TIMEOUT)
+        return child.returncode, early, early + out, err
+    except subprocess.TimeoutExpired:
+        child.kill()
+        child.communicate()
+        return None, b"", b"", b""
+    finally:
+        child_groups.forget(child)
+
+
+def buffered_output_cases(binary):
+    """(label, found, wanted) for each `buffered_streams.saw` mode that writes
+    to an output of its own."""
+    cases = []
+    # Read a second late, so that a flush meets a full pipe and the program
+    # cancels it there: each cancel says so on standard error.
+    for label, mode, cancels in (("a flush cancelled once, then another", "cancel", 1),
+                                 ("a flush cancelled twice, then another", "cancel-twice", 2),
+                                 ("a cancelled flush finished by a thread", "cancel-then-thread", 1),
+                                 ("everything written by a thread", "thread", 0)):
+        code, out, err = standard_run(binary, [mode], delay=1)
+        cases.append(("%s: every byte once" % label, (code, out == _BUFFERED_NUMBERS, err),
+                      (0, True, b"interrupted\n" * cancels)))
+    for terminal in (True, False):
+        code, early, everything, err = buffered_lines_case(binary, terminal)
+        feed = b"\r\n" if terminal else b"\n"
+        first, both = b"first" + feed, b"first" + feed + b"second" + feed
+        cases.append(("a line to a %s before the flush" % ("terminal" if terminal else "pipe"),
+                      (code, (early, everything), err),
+                      (0, (first, both) if terminal else (b"", both), b"")))
+    for mode, early in (("prompt-no-flush", b""), ("prompt-flushing", b"name? ")):
+        code, found, everything, err = buffered_prompt_case(binary, mode)
+        cases.append(("%s: what is out before the input" % mode, (code, (found, everything), err),
+                      (0, (early, b"name? Ada\n"), b"")))
+    return cases
+
+
+def check_buffered_streams(failures, counts):
+    """`BufferedWriter` and `BufferedReader` over the standard streams: a flush
+    cancelled part of the way through sends every byte once when it goes on, in
+    tasks and on threads; a line reaches a terminal before the flush and a pipe
+    not; a read flushes nothing unless it is told to; a reader reads on after
+    `read_line`, and hands back what it did not give out. No header line can
+    state what a program's streams are (SL-1430)."""
+    probe = os.path.join(PROBES, BUFFERED_STREAMS_PROBE)
+    for speed in ("-O0", "-O2"):
+        where = "run %s %s" % (rel(probe), speed)
+        ok, binary, log = build_new(probe, speed)
+        if not ok or log:
+            failures.append("%s: sawc %s: %s" % (where, "builds it but prints" if ok else "does not build it",
+                                                  log[:300]))
+            continue
+        for label, mode, kind, feed, want in BUFFERED_INPUTS:
+            code, out, err = console_run(binary, mode, kind, feed)
+            if code != 0 or out != want or err:
+                failures.append("%s: %s: exit %s; output: %s; %r on standard error"
+                                % (where, label, code, output_difference(out, want), err[:200]))
+                continue
+            counts[BUFFERED_STREAMS_COUNT] = counts.get(BUFFERED_STREAMS_COUNT, 0) + 1
+        for label, found, want in buffered_output_cases(binary):
+            if found != want:
+                shown = lambda v: v if not isinstance(v, bytes) or len(v) < 120 else v[:60] + b"..." + v[-30:]
+                failures.append("%s: %s: found %r, wanted %r" % (where, label, tuple(map(shown, found)) if isinstance(
+                    found, tuple) else found, want if len(repr(want)) < 300 else "the numbers"))
+                continue
+            counts[BUFFERED_STREAMS_COUNT] = counts.get(BUFFERED_STREAMS_COUNT, 0) + 1
+
+
 def check_teardown_park_reported(failures, counts):
     """A task parked at a group's teardown counts as waiting in the deadlock
     walk: `probes/teardown_park_is_reported_when_nothing_can_run.saw` prints
@@ -9289,6 +9425,7 @@ CUSTOM_PROBES = {
     FILE_STREAMS_PROBE: check_file_streams,
     STREAM_WRITES_PROBE: check_file_stream_writes,
     STANDARD_STREAMS_PROBE: check_file_standard_streams,
+    BUFFERED_STREAMS_PROBE: check_buffered_streams,
     NO_PROGRAM_PROBE: check_launch_of_no_program,
     "print_beside_a_panic.saw": check_print_beside_a_panic,
     STACK_OVERFLOW_PROBE: check_stack_overflow,

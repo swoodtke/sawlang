@@ -66,6 +66,7 @@ func tc_hosted_modules() -> Vector<String> {
     try! out.push("std.net")
     try! out.push("std.signal")
     try! out.push("std.console")
+    try! out.push("std.buffered")
     move out
 }
 
