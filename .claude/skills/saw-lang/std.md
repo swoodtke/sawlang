@@ -108,7 +108,62 @@ func main() -> Result<Void, SystemError> {
 - A task parks while it waits, and a cancel loses no input. In thread context the
   call blocks, and panics if a task of the same thread is part way through a
   read. A `sync` function can't call either.
-- They read ahead, so don't also open standard input as a `File`.
+- `File.stdin()` reads through the same buffer, so mixing it with `read_line` loses
+  nothing. See "Standard streams as files" below.
+
+## Standard streams as files
+
+`File.stdin()`, `File.stdout()` and `File.stderr()` are ordinary `File`s over
+descriptors 0, 1 and 2, so one function serves a file, a pipe and a terminal. This
+`cat` takes standard input or the named files:
+
+```saw
+import std.env.{Env}
+import std.file.{File}
+import std.path.{Path}
+import std.systemerror.{SystemError}
+
+static PIECE: Int = 65_536
+
+func copy(from: &var File, to: &File) -> Result<Void, SystemError> {
+    while {
+        let piece = try from.read(size: PIECE)
+        if piece.is_empty() { return }
+        let _ = try to.write(piece)
+    }
+}
+
+func main() -> Result<Void, SystemError> {
+    let names = try Env.args()
+    if names.len() == 1 {
+        var input = File.stdin()
+        return copy(&var input, &File.stdout())
+    }
+    for i in 1..names.len() {
+        var input = if names[i] == "-" { File.stdin() } else { try File.open(Path(names[i])) }
+        try copy(&var input, &File.stdout())
+    }
+    return
+}
+```
+
+- Dropping or closing one of these closes nothing: the descriptor stays the
+  process's, and `close()` reports what closing a duplicate finds. Opening
+  standard input as `File.open("/dev/stdin")` is not the same: it is another open
+  file, which starts at the beginning on Linux.
+- Writes go straight out, as `print`'s do, so `print`, `print_error` and these come
+  out in the order written. Writers of one stream take turns, however many
+  `File.stdout()` values there are. A `print` waits for no task, so its line is
+  whole but may land between two pieces of a task's long write.
+- A write is an `Err`, never a panic: `InvalidDescriptor` for a closed output,
+  `StorageFull`, and `BrokenPipe` where `SIGPIPE` is ignored (otherwise the
+  signal ends the program, as it does for `print`).
+- `File.stdin().read(size:)` returns what `read_line` read ahead before it asks the
+  system, and asks for no more than `size`. `seek_current(0)` on it hands the
+  read-ahead back to the file, so a child that reads the same file starts at the
+  next line; `position()` counts from what was handed out. A pipe cannot seek, and
+  its seek is an error.
+- `is_terminal()` says whether a terminal is behind the file.
 
 ## Environment and processes
 

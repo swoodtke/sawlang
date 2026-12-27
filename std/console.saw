@@ -35,8 +35,10 @@
 //! had read stays for the next one. Readers take turns, each getting whole
 //! lines. A read in thread context panics when a task of the same thread is
 //! part way through one, since that task could not finish until the read
-//! returned. A `File` opened on the same descriptor sees only what this module
-//! has not read ahead.
+//! returned. `File.stdin()` reads through the same buffer, so mixing it with these
+//! loses nothing. A `File` opened on the same descriptor by a path, or a child
+//! that inherits it, sees only what this module has not read ahead, until
+//! `File.stdin().seek_current(0)` gives the read-ahead back.
 
 import std.data.{Data}
 import std.path.{system_text}
@@ -47,6 +49,8 @@ import std.task.{io_wait, yield_now}
 extern "C" {
     // One read(2): the count (0 at the end of input) or a negated tag.
     func __saw_rt_fs_read(fd: Int, buf: UnsafePointer<Int8>, count: Int) -> Int
+    // lseek(2): the new position, or a negated tag.
+    func __saw_rt_fs_lseek(fd: Int, offset: Int, whence: Int) -> Int
     // Whether a read would return without waiting: 1, 0, 2 when it would wait
     // where the reactor cannot say when, 3 when the reactor would report bytes
     // and not the end, or a negated tag. A nonzero `wait` blocks the thread
@@ -55,6 +59,8 @@ extern "C" {
     // The calling thread's identity: positive, and distinct between any two
     // threads alive at once.
     func __saw_rt_lock_owner() safe -> Int
+    // Offers the processor to another thread.
+    func __saw_rt_thread_yield() safe
     func __saw_rt_clock_monotonic_nanos() safe -> Int64
     // Parks the calling thread for the given nanoseconds.
     func __saw_rt_sleep_ns(ns: UInt64) safe
@@ -65,6 +71,8 @@ extern "C" {
 }
 
 static STANDARD_INPUT: Int = 0
+// `SeekOrigin.Current` of std.file, which passes lseek(2)'s `SEEK_CUR` on.
+static SEEK_CURRENT: Int = 1
 static ASK_ONLY: Int = 0
 static WAIT_FOR_BYTES: Int = 1
 static WOULD_WAIT: Int = 0
@@ -314,6 +322,177 @@ public func read_all() unsafe blocking -> Result<Data, SystemError> {
     }
 }
 
+// The next bytes of standard input, at most `size`, as soon as there are any,
+// and none at the end: what was read ahead first, else one read(2) of at most
+// `size`, so it never reads ahead itself. `File.stdin().read(size:)` is this.
+public(package) func console_read_some(size: Int) unsafe -> Result<Data, SystemError> {
+    var nap = NAP_START_MS
+    var turn = console_take_turn()
+    while turn.is_none() {
+        if cancelled() {
+            return SystemError.raised("read", SystemErrorKind.Interrupted)
+        }
+        sleep(Duration.ms(nap))
+        nap = console_longer(nap)
+        turn = console_take_turn()
+    }
+    nap = NAP_START_MS
+    var held = turn ?? Data()
+    while {
+        if held.len() > 0 {
+            return console_part(held, size)
+        }
+        if cancelled() {
+            console_end_turn(move held)
+            return SystemError.raised("read", SystemErrorKind.Interrupted)
+        }
+        match console_step(&var held, chunk: size) {
+            case Again -> {
+                nap = NAP_START_MS
+                if __saw_rt_op_budget_tick() != 0 {
+                    yield_now()
+                }
+            },
+            case Ended -> {
+                console_end_turn(Data())
+                return Data()
+            },
+            case Empty -> {
+                let _ = io_wait(STANDARD_INPUT, READ_INTEREST, PARK_NO_DEADLINE)
+                __saw_rt_op_budget_reset()
+            },
+            case Unwatched -> {
+                sleep(Duration.ms(nap))
+                nap = console_longer(nap)
+                __saw_rt_op_budget_reset()
+            },
+            case EndUnseen -> {
+                let _ = io_wait(STANDARD_INPUT, READ_INTEREST, console_instant(nap))
+                nap = console_longer(nap)
+                __saw_rt_op_budget_reset()
+            },
+            case Failed(error) -> {
+                console_end_turn(move held)
+                return error
+            }
+        }
+    }
+}
+
+public(package) func console_read_some(size: Int) unsafe blocking -> Result<Data, SystemError> {
+    var held = console_await_turn("read")
+    if held.len() > 0 {
+        return console_part(held, size)
+    }
+    // The read waits in the call, and asks nothing first, so a program that
+    // reads files only in thread context links none of the readiness question.
+    guard var data = Data.reserved(size) else {
+        console_end_turn(move held)
+        return SystemError.raised("read", SystemErrorKind.ResourcesExhausted)
+    }
+    var nap = NAP_START_MS
+    while {
+        if console_already_ended() {
+            console_end_turn(move held)
+            return Data()
+        }
+        let n = __saw_rt_fs_read(STANDARD_INPUT, data.spare(), size)
+        if n >= 0 {
+            data.grow(n)
+            console_note_end(n == 0)
+            console_end_turn(move held)
+            return data
+        }
+        match system_error_kind(0 - n) {
+            case Interrupted -> {},
+            case WouldBlock -> {
+                __saw_rt_sleep_ns(nap * NANOS_PER_MS)
+                nap = console_longer(nap)
+            },
+            case _ -> {
+                console_end_turn(move held)
+                return SystemError.of("read", 0 - n)
+            }
+        }
+    }
+}
+
+// Gives the turn back past the first `size` bytes of `held`, and returns those.
+func console_part(held: Data, size: Int) unsafe sync -> Data {
+    let count = held.len().min(size)
+    console_end_turn(held.slice(count, held.len()) ?? Data())
+    held.slice(0, count) ?? Data()
+}
+
+// Moves standard input's descriptor, or asks where it stands, as the bytes
+// handed out count and not the bytes read ahead: the one place the read-ahead is
+// looked at for a seek. The turn is held from the look to the end of lseek(2),
+// so no read of another thread or task comes between. A seek that fails, and a
+// position, give the bytes back; one that moves lets them go, and the end seen
+// behind them. `origin` is `SeekOrigin`'s number, and a standard input with no
+// position (a pipe, a terminal) never comes here: its seek is lseek(2)'s error at
+// once, since a reader of it may wait for ever and the bytes are the reader's.
+//
+// A seek waits for the turn on the thread by yielding it, since a timed sleep
+// would link the runtime's timer into every program that seeks a file. Like a
+// read in thread context it panics when a task of this thread has the turn,
+// since that task cannot finish while
+// the seek holds the thread. A cancel does not end the wait, which only a reader
+// of a file with a position can make long, and changes nothing: sawc's own cone
+// holds no task module, which `cancelled` would add.
+// An offset that cannot be measured from where the descriptor stands, once the
+// read-ahead is counted, is `InvalidArgument`, as for any other file.
+//
+// ENTRY POINTS:
+//   File.seek_start
+//   File.seek_current
+//   File.seek_end
+//   File.position
+//   File.read
+public(package) func console_seek(offset: Int, origin: Int, moves: Bool) unsafe -> Result<Int, SystemError> {
+    var turn = console_take_turn()
+    while turn.is_none() {
+        if console_reading_thread() == __saw_rt_lock_owner() {
+            panic("File: a task of this thread is part way through a read of standard input, and cannot finish while this seek holds the thread; join the task first")
+        }
+        __saw_rt_thread_yield()
+        turn = console_take_turn()
+    }
+    var held = turn ?? Data()
+    let ahead = held.len()
+    var relative = offset
+    if moves && origin == SEEK_CURRENT {
+        if offset < Int.min + ahead {
+            console_end_turn(move held)
+            return SystemError.raised("lseek", SystemErrorKind.InvalidArgument)
+        }
+        relative = offset - ahead
+    }
+    let result = __saw_rt_fs_lseek(STANDARD_INPUT, relative, origin)
+    if result < 0 {
+        console_end_turn(move held)
+        return SystemError.of("lseek", 0 - result)
+    }
+    if not moves {
+        console_end_turn(move held)
+        if result < ahead {
+            return SystemError.raised("lseek", SystemErrorKind.InvalidArgument)
+        }
+        return result - ahead
+    }
+    console_forget_end()
+    console_end_turn(Data())
+    return result
+}
+
+// Forgets the end the last read found, with the turn held.
+func console_forget_end() sync {
+    borrow var input = CONSOLE_INPUT.lock() {
+        input.ended = false
+        input.at_end = false
+    }
+}
+
 // Takes the turn and with it the bytes no call has taken, or `None` while
 // another reader has it.
 func console_take_turn() unsafe sync -> Data? {
@@ -387,7 +566,7 @@ func console_end_turn(left: Data, ended: Bool = false) unsafe sync {
 // the process and so is never made nonblocking. With `may_block`, which only a
 // wait in thread context passes, a FIFO whose end may go unreported is read at
 // once, since the read itself always finds the end.
-func console_step(held: &var Data, may_block: Bool = false) unsafe sync -> ConsoleStep {
+func console_step(held: &var Data, may_block: Bool = false, chunk: Int = READ_CHUNK) unsafe sync -> ConsoleStep {
     if console_already_ended() {
         return ConsoleStep.Ended
     }
@@ -404,13 +583,13 @@ func console_step(held: &var Data, may_block: Bool = false) unsafe sync -> Conso
     if ready == WOULD_WAIT_END_UNSEEN && not may_block {
         return if console_at_end() { ConsoleStep.Ended } else { ConsoleStep.EndUnseen }
     }
-    match held.reserve(READ_CHUNK) {
+    match held.reserve(chunk) {
         case Ok(_) -> {},
         case Err(_) -> {
             return ConsoleStep.Failed(error: SystemError.raised("read", SystemErrorKind.ResourcesExhausted))
         }
     }
-    let n = __saw_rt_fs_read(STANDARD_INPUT, held.spare(), READ_CHUNK)
+    let n = __saw_rt_fs_read(STANDARD_INPUT, held.spare(), chunk)
     if n > 0 {
         held.grow(n)
         console_note_end(false)

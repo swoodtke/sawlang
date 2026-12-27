@@ -708,6 +708,9 @@ modules do.
 - **std.console**: standard input. `read_line()` returns `None` at the end of
   input, and `read_all()` the bytes that are left. A task waiting for a pipe or
   a terminal parks. `print_error`, in the prelude, is `print` to standard error.
+  `File.stdin()`, `File.stdout()` and `File.stderr()` are the three streams as
+  `File`s, so one function copies a file, a pipe or a terminal, and a write
+  that fails is an `Err`; `is_terminal()` tells a terminal.
 - **std.signal**: OS signals as suspending events. `SignalWatch.watch(which:)`
   takes a `Signal` case such as `.Terminate` and returns a `Result` holding a
   watch whose `next()` suspends until the signal arrives.

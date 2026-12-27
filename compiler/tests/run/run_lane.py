@@ -118,6 +118,7 @@ import fcntl
 import glob
 import os
 import pty
+import random
 import re
 import select
 import shutil
@@ -5300,6 +5301,270 @@ def check_file_stream_writes(failures, counts):
             counts[key] = counts.get(key, 0) + 1
 
 
+STANDARD_STREAMS_PROBE = "file_standard_streams.saw"
+STANDARD_STREAMS_HELPER = "file_standard_streams.c"
+STANDARD_STREAMS_COUNT = "run file standard streams as stated"
+_LINE_LENGTH = 200_000
+_PRINT_LINE = b"p" * 150_000 + b"\n"
+_THREAD_BYTES = b"x" * 1_000_000 + b"\n"
+_NUMBERS = b"".join(b"%d\n" % n for n in range(1, 100_001))
+_BINARY = random.Random(1430).randbytes(1 << 20)
+_BROKEN_PIPE = b"Err: write failed (broken pipe)\n"
+_CLOSED_OUTPUT = b"Err: write failed (invalid descriptor)\n"
+_SEEK_OF_A_PIPE = b"lseek failed (other error, errno 29)\n"
+_NUMBERS_20K = b"".join(b"%d\n" % n for n in range(1, 20_001))
+_MANY = 20_000
+_MANY_LINES = b"".join(b"%d\n" % n for n in range(1, _MANY + 1))
+# What a helper's stand-in for read(2) or lseek(2) on standard input lasts.
+_SLOW_READ_MS, _SLOW_LSEEK_MS = 250, 300
+# A file the budget of operations yields in, so a task reading it holds the turn.
+_BIG = 64 << 20
+_SEEK_OVER_OWN_TASK = b"a task of this thread is part way through a read of standard input"
+# Through `console_run`: the mode, the kind of standard input, what is fed and
+# what is printed. Rules 2, 3 and 7 of the standard streams, and the cancel.
+STANDARD_STREAMS_INPUTS = (
+    ("a line, then a read of the rest", "mixed", "pipe", [(b"", b"one\ntwo\nthree\n")],
+     b"read_line: one\nread: two\n|\nread_line: three\n"),
+    ("a read that asks for no more than its size", "read-no-further", "file", b"0123456789\n",
+     b"read: 012|\n3456789\n"),
+    ("a position that counts what was handed out", "position", "file", _NUMBERS, b"line: 1\nposition: 2\nline: 2\n"),
+    ("a child after a line and a seek", "child-after-seek", "file", _NUMBERS,
+     b"read_line: 1\n" + b"".join(b"%d\n" % n for n in range(2, 12))),
+    ("a seek of a pipe", "pipe-seek", "pipe", [(b"", b"")], _SEEK_OF_A_PIPE),
+    ("a cancelled read, and the bytes after it", "cancelled", "pipe", [(_CANCELLED, b"late\n")],
+     _CANCELLED + b"[late|]\n"),
+    ("a terminal", "terminal", "terminal", [(b"", b"")], b"true false false\n"),
+    ("seeks that fail give the read-ahead back", "failed-seeks", "file", _NUMBERS_20K,
+     b"first: 1\nseek by the least: invalid argument\nseek to -1: invalid argument\n"
+     b"after seeks that failed: 2\nposition: 4\nseek by the most: failed\nand then: 3\n"),
+    ("a seek, a rest and a stream handed to a child", "seeks-and-rests", "file", _NUMBERS_20K,
+     b"first 1\nfrom the start again 1\nthe whole rest %d\nat the end (end)\n"
+     b"after the end, from the start 1\nand after read_all 1\nchild to 5\nthe output is still there\n"
+     % (len(_NUMBERS_20K) - 2)),
+    ("a seek forgets the end it saw", "seek-forgets-the-end", "file", b"one\ntwo", b"one\ntwo\nagain one\n"),
+    ("seeks, a fixed number, beside a thread that reads every line", "seeks-beside-a-reader", "file", _MANY_LINES,
+     b"%d lines, sum %d, failed 0\n" % (_MANY, _MANY * (_MANY + 1) // 2)),
+    ("a seek that waits for a reader on another thread", "seek-waits", "file", bytes(_BIG),
+     b"reader %d, seek to 0\n" % _BIG),
+    ("a thread's read of a FIFO's end, and a task's after it", "thread-notes-the-end", "fifo",
+     [(b"", _CLOSE), (b"task: end\n", _OPEN), (b"", b"more\n")], b"thread: 0\ntask: end\nthen: [more|]\n"),
+)
+
+
+def standard_run(binary, args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, shell="",
+                 ignore_sigpipe=False, delay=0, extra_env=None):
+    """The (exit status, output, error) of `binary args` over the given
+    standard streams, the shell's `shell` redirections first and SIGPIPE ignored
+    when asked, its output read only after `delay` seconds. The status is None
+    when the program outlives RUN_TIMEOUT, and is killed."""
+    command = [binary] + args
+    if shell:
+        command = ["/bin/sh", "-c", 'exec "$0" "$@" ' + shell] + command
+    pre = (lambda: signal.signal(signal.SIGPIPE, signal.SIG_IGN)) if ignore_sigpipe else None
+    env = dict(os.environ, **extra_env) if extra_env else None
+    child = subprocess.Popen(command, cwd=OUT, stdin=stdin, stdout=stdout, stderr=stderr, preexec_fn=pre, env=env)
+    try:
+        time.sleep(delay)
+        out, err = child.communicate(timeout=RUN_TIMEOUT)
+        return child.returncode, out, err
+    except subprocess.TimeoutExpired:
+        child.kill()
+        out, err = child.communicate()
+        return None, out, err
+    finally:
+        child_groups.forget(child)
+
+
+def standard_output_cases(binary, emulated):
+    """(label, (status, output, error), wanted) for each way of
+    `file_standard_streams.saw` that runs over an output of its own."""
+    cases = []
+    path = os.path.join(OUT, "standard_streams.%d.txt" % os.getpid())
+    with open(path, "wb") as fh:
+        fh.write(b"hello\n")
+    numbers = path + ".numbers"
+    with open(numbers, "wb") as fh:
+        fh.write(_NUMBERS)
+    many = path + ".many"
+    with open(many, "wb") as fh:
+        fh.write(_MANY_LINES)
+    try:
+        ordered = b"1 print\n2 File.stdout\n3 File.stderr\n4 print_error\n5 print\n"
+        cases.append(("print, File and print_error to one pipe",
+                      standard_run(binary, ["order"], stderr=subprocess.STDOUT), (0, ordered, None)))
+        with open(path + ".out", "wb") as sink:
+            standard_run(binary, ["order"], stdout=sink, stderr=sink)
+        with open(path + ".out", "rb") as fh:
+            cases.append(("print, File and print_error to one file", (0, fh.read(), None), (0, ordered, None)))
+        kept = (b"closing standard output: closed\nclosing standard input: closed\n"
+                b"the next file is not standard output\nhello\n\n")
+        cases.append(("a stream's file dropped and closed", standard_run(binary, ["keep-open", path]), (0, kept, b"")))
+        with open(numbers, "rb") as fh:
+            began = standard_run(binary, ["child"], stdin=fh)
+        # The first line a child reads is the end of one the read-ahead cut.
+        late = began[1].split(b"\n")[2:3]
+        cases.append(("a child after a line, with no seek (the control)",
+                      (began[0], b"late" if late and int(late[0]) > 12 else b"early", began[2]), (0, b"late", b"")))
+        if not emulated:
+            cases.append(("a write to a closed output",
+                          standard_run(binary, ["write"], shell=">&-"), (1, b"", _CLOSED_OUTPUT)))
+        if os.path.exists("/dev/full"):
+            with open("/dev/full", "wb") as full:
+                cases.append(("a write to a full disk", standard_run(binary, ["write"], stdout=full),
+                              (1, None, b"Err: write failed (no space left)\n")))
+        for ignored, want in ((False, (-signal.SIGPIPE, b"y\n", b"")), (True, (1, b"y\n", _BROKEN_PIPE))):
+            child = subprocess.Popen([binary, "endless"], cwd=OUT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                     stderr=subprocess.PIPE,
+                                     preexec_fn=(lambda: signal.signal(signal.SIGPIPE, signal.SIG_IGN))
+                                     if ignored else None)
+            first = os.read(child.stdout.fileno(), 2)
+            child.stdout.close()
+            try:
+                _, err = child.communicate(timeout=RUN_TIMEOUT)
+                found = (child.returncode, first, err)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                _, err = child.communicate()
+                found = (None, first, err)
+            cases.append(("a pipe whose reader has gone, SIGPIPE %s" % ("ignored" if ignored else "default"),
+                          found, want))
+            child_groups.forget(child)
+        # Output read a moment late, so a writer meets a full pipe.
+        code, out, err = standard_run(binary, ["two-tasks"], delay=1)
+        lines = out.split(b"\n")[:-1]
+        whole = (len(lines) == 2 * _STANDARD_LINES
+                 and all(len(line) == _LINE_LENGTH and len(set(line)) == 1 for line in lines)
+                 and out.count(b"a") == out.count(b"b") == _STANDARD_LINES * _LINE_LENGTH)
+        cases.append(("two tasks, two File.stdout, a slow pipe: whole lines",
+                      (code, whole, err), (0, True, b"")))
+        for mode in ("copy", "copy-thread"):
+            child = subprocess.Popen([binary, mode], cwd=OUT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=subprocess.PIPE)
+            try:
+                out, err = child.communicate(_BINARY, timeout=RUN_TIMEOUT)
+                found = (child.returncode, out == _BINARY, err)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                out, err = child.communicate()
+                found = (None, out == _BINARY, err)
+            child_groups.forget(child)
+            cases.append(("a megabyte that is no text, %s" % ("on a thread" if mode.endswith("thread") else "in a task"),
+                          found, (0, True, b"")))
+        # The stand-ins of the probe's C helper put a thread inside a call that
+        # lasts: no timing of the host decides who comes first.
+        with open(many, "rb") as fh:
+            turn = standard_run(binary, ["turn-held-during-lseek"], stdin=fh,
+                                extra_env={"SAW_PROBE_SLOW_LSEEK_MS": str(_SLOW_LSEEK_MS)})
+        cases.append(("a reader that comes into a seek during its lseek waits for the turn", turn,
+                      (0, b"lines %d, sum %d\n" % (_MANY, _MANY * (_MANY + 1) // 2), b"")))
+        with open(many, "rb") as fh:
+            busy = standard_run(binary, ["seek-waits-for-a-busy-reader"], stdin=fh,
+                                extra_env={"SAW_PROBE_SLOW_READ_MS": str(_SLOW_READ_MS)})
+        cases.append(("a seek that comes while a reader is inside a read waits for it", busy,
+                      (0, b"lines %d, sum %d\n" % (_MANY + 1, _MANY * (_MANY + 1) // 2 + 1), b"")))
+        code, out, err = standard_run(binary, ["error-beside-thread"], stderr=subprocess.STDOUT, delay=1)
+        errors = b"e" * 100_000 + b"\n"
+        cases.append(("a task's write to standard error beside a thread's to standard output: the thread's bytes whole",
+                      (code, _THREAD_BYTES in out and out.count(errors) == 1 and len(out) == len(_THREAD_BYTES + errors),
+                       err), (0, True, None)))
+        if not emulated:
+            cases.append(("a close of a standard output that is closed",
+                          standard_run(binary, ["close-of-closed"], shell=">&-"),
+                          (0, b"", b"close: close failed (invalid descriptor)\n")))
+        code, out, err = standard_run(binary, ["two-error-tasks"], delay=1)
+        lines = err.split(b"\n")[:-1]
+        whole = (len(lines) == 2 * _STANDARD_LINES
+                 and all(len(line) == _LINE_LENGTH and len(set(line)) == 1 for line in lines)
+                 and err.count(b"a") == err.count(b"b") == _STANDARD_LINES * _LINE_LENGTH)
+        cases.append(("two tasks, two File.stderr, a slow pipe: whole lines", (code, whole, out), (0, True, b"")))
+        # Standard error is written while standard output waits for a reader.
+        child = subprocess.Popen([binary, "apart"], cwd=OUT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE)
+        said = b""
+        deadline = time.monotonic() + RUN_TIMEOUT / 2
+        while b"apart\n" not in said and time.monotonic() < deadline:
+            if select.select([child.stderr], [], [], 0.1)[0]:
+                chunk = os.read(child.stderr.fileno(), 1 << 16)
+                if not chunk:
+                    break
+                said += chunk
+        try:
+            rest_out, rest_err = child.communicate(timeout=RUN_TIMEOUT)
+            # Only what arrived before the output was read counts.
+            found = (child.returncode, said, b"%d" % len(rest_out))
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.communicate()
+            found = (None, said, b"0")
+        child_groups.forget(child)
+        cases.append(("standard error written while standard output waits for its reader", found,
+                      (0, b"apart\n", b"%d" % len(_THREAD_BYTES))))
+        code, out, err = standard_run(binary, ["error-thread"], stderr=subprocess.STDOUT, delay=1)
+        cases.append(("a print beside a thread's write to standard error: the thread's bytes whole",
+                      (code, out.count(_PRINT_LINE) == _STANDARD_PRINTS and out.replace(_PRINT_LINE, b"") == _THREAD_BYTES
+                       and _THREAD_BYTES in out, err), (0, True, None)))
+        for mode in ("beside-thread", "beside-task"):
+            code, out, err = standard_run(binary, [mode], delay=1)
+            rest = out.replace(_PRINT_LINE, b"")
+            # A thread's write holds the output lock, so the prints wait for all of it.
+            found = (code, out.count(_PRINT_LINE) == _STANDARD_PRINTS and rest == _THREAD_BYTES
+                     and (mode == "beside-task" or _THREAD_BYTES in out), err)
+            cases.append(("a print beside a %s's write: its lines whole" % mode.split("-")[1], found, (0, True, b"")))
+    finally:
+        for name in (path, numbers, many, path + ".out"):
+            if os.path.exists(name):
+                os.unlink(name)
+    return cases
+
+
+_STANDARD_LINES = 5
+_STANDARD_PRINTS = 20
+
+
+def check_file_standard_streams(failures, counts):
+    """`File.stdin()`, `File.stdout()` and `File.stderr()` as the standard
+    streams are used: written in order beside `print` and `print_error`, left
+    open by a drop and a close, read through the console's one buffer, read and
+    seeked as what was handed out, `Err` and a status on a closed output, a full
+    disk, and a pipe whose reader has gone, whole lines from two tasks, a thread
+    and a `print`, bytes that are no text, and a cancelled read that loses
+    nothing. No header line can state what a program's streams are (SL-1430)."""
+    probe = os.path.join(PROBES, STANDARD_STREAMS_PROBE)
+    emulated = TARGET is not None and TARGET != build.host_triple()
+    for speed in ("-O0", "-O2"):
+        where = "run %s %s" % (rel(probe), speed)
+        ok, binary, log = build_new(probe, speed, helper=os.path.join(PROBES, STANDARD_STREAMS_HELPER))
+        if not ok or log:
+            failures.append("%s: sawc %s: %s" % (where, "builds it but prints" if ok else "does not build it",
+                                                  log[:300]))
+            continue
+        for label, mode, kind, feed, want in STANDARD_STREAMS_INPUTS:
+            code, out, err = console_run(binary, mode, kind, feed)
+            if code != 0 or out != want or err:
+                failures.append("%s: %s: exit %s; output: %s; %r on standard error"
+                                % (where, label, code, output_difference(out, want), err[:200]))
+                continue
+            counts[STANDARD_STREAMS_COUNT] = counts.get(STANDARD_STREAMS_COUNT, 0) + 1
+        code, out, err = console_run(binary, "seek-over-own-task", "file", bytes(_BIG))
+        if code != -signal.SIGABRT or _SEEK_OVER_OWN_TASK not in err:
+            failures.append("%s: a seek behind a task of its own thread that holds the turn: exit %s, output %r, "
+                            "standard error %r, not SIGABRT saying %r" % (where, code, out[:100], err[:300],
+                                                                          _SEEK_OVER_OWN_TASK))
+        else:
+            counts[STANDARD_STREAMS_COUNT] = counts.get(STANDARD_STREAMS_COUNT, 0) + 1
+        for label, found, want in standard_output_cases(binary, emulated):
+            code, out, err = found
+            wanted_code, wanted_out, wanted_err = want
+            if code != wanted_code or out != wanted_out or (wanted_err is not None and err != wanted_err):
+                shown = out if isinstance(out, bytes) else repr(out)
+                failures.append("%s: %s: exit %s; output: %s; %r on standard error"
+                                % (where, label, code,
+                                   output_difference(shown, wanted_out) if isinstance(out, bytes) else
+                                   "%r, not %r" % (out, wanted_out), (err or b"")[:200]))
+                continue
+            counts[STANDARD_STREAMS_COUNT] = counts.get(STANDARD_STREAMS_COUNT, 0) + 1
+
+
 def check_teardown_park_reported(failures, counts):
     """A task parked at a group's teardown counts as waiting in the deadlock
     walk: `probes/teardown_park_is_reported_when_nothing_can_run.saw` prints
@@ -8974,6 +9239,7 @@ CUSTOM_PROBES = {
     CONSOLE_PROBE: check_console_input,
     FILE_STREAMS_PROBE: check_file_streams,
     STREAM_WRITES_PROBE: check_file_stream_writes,
+    STANDARD_STREAMS_PROBE: check_file_standard_streams,
     NO_PROGRAM_PROBE: check_launch_of_no_program,
     "print_beside_a_panic.saw": check_print_beside_a_panic,
     STACK_OVERFLOW_PROBE: check_stack_overflow,

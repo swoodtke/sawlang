@@ -10,11 +10,16 @@
 //! thread. A `main` that calls one suspends, and so runs the executor, whatever
 //! the file is; `func main() blocking` reads and writes in thread context.
 //!
+//! `File.stdin()`, `File.stdout()` and `File.stderr()` are the process's three
+//! streams as files. Dropping or closing one leaves the descriptor open; writes
+//! take the output lock `print` takes, so lines stay whole.
+//!
 //! `lock` parks a calling task while a worker thread waits. Every other
 //! operation is synchronous. Opening a FIFO waits for its other end, and holds
 //! the thread meanwhile. A write is unbuffered, and `close` reports what closing
 //! the file found; the deinit only releases the descriptor (SL:hazards S28).
 
+import std.console.{console_read_some, console_seek}
 import std.data.{Data}
 import std.path.{Path, system_text}
 import std.spinlock.{SpinLock}
@@ -87,6 +92,19 @@ extern "C" {
     func __saw_rt_pthread_cond_destroy(c: UnsafePointer<UInt8>)
     // 0, or a negated tag; the descriptor is released whatever it answers.
     func __saw_rt_descriptor_close(fd: Int) -> Int
+    // A close-on-exec duplicate of `fd` numbered `lowest` or above, or a negated
+    // tag.
+    func __saw_rt_descriptor_duplicate(fd: Int, lowest: Int) safe -> Int
+    // 1 when a terminal is behind `fd`, else 0.
+    func __saw_rt_descriptor_is_terminal(fd: Int) safe -> Int
+    // Standard output's write under the output lock, which it holds for all
+    // of it: 0, or a negated tag.
+    func __saw_rt_write(bytes: UnsafePointer<Int8>, count: Int) -> Int
+    // The lock `print` writes under, shared by both standard streams. The try
+    // form answers 1 when it took the lock and 0 when it would have to wait.
+    func __saw_rt_output_lock()
+    func __saw_rt_output_try_lock() -> Int
+    func __saw_rt_output_unlock()
 }
 
 // The runtime's portable open modes; the runtime translates each into its
@@ -112,12 +130,22 @@ static CREATED_PERMISSION: Int = 420
 // The descriptor of a closed file, which the deinit leaves alone.
 static CLOSED: Int = -1
 
+// The three descriptors every process starts with, and the first number a
+// duplicate may take, which is past them.
+static STANDARD_INPUT: Int = 0
+static STANDARD_OUTPUT: Int = 1
+static STANDARD_ERROR: Int = 2
+static FIRST_FREE_DESCRIPTOR: Int = 3
+
 static ASK_ONLY: Int = 0
 static WOULD_WAIT: Int = 0
 static WOULD_WAIT_UNWATCHED: Int = 2
 static WOULD_WAIT_END_UNSEEN: Int = 3
 static WRITE_UNWATCHED: Int = -256
 static WRITE_END_UNSEEN: Int = -257
+// What a piece of a write to a standard stream answers when another thread has
+// the output lock.
+static WRITE_LOCK_BUSY: Int = -258
 // The readiness a park waits for, as `io_wait` numbers it, and its deadline
 // when it has none.
 static READ_INTEREST: Int = 0
@@ -227,6 +255,9 @@ public struct FileMetadata {
 /// released when it is destroyed.
 public struct File {
     private descriptor: Int
+    // Whether the descriptor is the process's own, one of the three standard
+    // streams, which this file never closes.
+    private borrowed: Bool
     // Whether this is a stream: a file with no position, whose reads and
     // writes may wait without end. Settled at the open, so a file with one
     // pays nothing for the question later.
@@ -242,6 +273,10 @@ public struct File {
     // neither, so threads write side by side.
     private turns: SpinLock<WriteTurns>
 }
+
+// The queues of standard output and standard error, whichever `File`s name them.
+static OUTPUT_WRITERS: SpinLock<WriteTurns>
+static ERROR_WRITERS: SpinLock<WriteTurns>
 
 // The writers of one stream, in the order they asked. A writer that would have
 // to wait, or that finds another waiting, queues behind it, and whoever ends a
@@ -318,6 +353,154 @@ extension File {
         File.opened(path, OpenMode.Append, CREATED_PERMISSION)
     }
 
+    /// Returns the program's standard input.
+    ///
+    /// The descriptor is the process's, not the file's: dropping the file or
+    /// calling `close` closes nothing, so the next file opened is never
+    /// standard input. `close` reports what closing a duplicate of the
+    /// descriptor finds, and leaves the descriptor in use.
+    ///
+    /// Reads share one buffer with `console.read_line` and `console.read_all`.
+    /// `read(size:)` returns what those read ahead first, and asks the system for
+    /// no more than `size` itself, so it never reads ahead. `read()` of a file
+    /// standard input hands the read-ahead back first; of a pipe it is the error
+    /// it is for any pipe, so read a pipe in pieces or with `console.read_all`.
+    ///
+    /// A seek or `position` counts from the bytes handed out and not from what
+    /// was read ahead, so `seek_current(0)` gives back what `read_line` took too
+    /// far to a child that reads the same file next. A seek that fails, and
+    /// `position`, leave the read-ahead for the next read; a seek that moves lets
+    /// it go. A seek waits for a reader on another thread, and panics behind a
+    /// task of its own thread that holds the input, as a read does; an offset that
+    /// the read-ahead makes unmeasurable is `InvalidArgument`. A pipe has no
+    /// position, and its seek is the error it is for any file, answered at once.
+    ///
+    /// ```saw
+    /// import std.file.{File}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// static PIECE: Int = 65_536
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     var input = File.stdin()
+    ///     let output = File.stdout()
+    ///     while {
+    ///         let piece = try input.read(size: PIECE)
+    ///         if piece.is_empty() { return }
+    ///         let _ = try output.write(piece)
+    ///     }
+    /// }
+    /// ```
+    public static func stdin() unsafe -> File {
+        File.standard(STANDARD_INPUT)
+    }
+
+    /// Returns the program's standard output.
+    ///
+    /// Dropping the file or calling `close` leaves the descriptor open, as
+    /// `stdin` describes. Nothing is buffered: `print`, this file and any other
+    /// `File.stdout()` write straight to the descriptor, so what is written first
+    /// comes out first.
+    ///
+    /// Every writer of the stream takes its turn, in one queue for the process,
+    /// and writes all of its `data` before the next begins; two tasks that each
+    /// write a line to their own `File.stdout()` never mix them. A thread's write
+    /// holds the output lock that `print` waits for, for all of the write. A task's
+    /// holds it one piece at a time, the pieces the stream takes without waiting,
+    /// and rests a moment when another thread has it. So a `print` waits for no
+    /// task: its line is never split, but it may land between two pieces of a
+    /// task's write that is waiting for room.
+    ///
+    /// A write is an `Err` and never a panic: `InvalidDescriptor` when the output
+    /// is closed, `StorageFull` on a full disk. A pipe whose reader has gone ends
+    /// the program with `SIGPIPE`, as for `print`, and is `BrokenPipe` in a
+    /// program that ignores it.
+    ///
+    /// ```saw
+    /// import std.file.{File}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     let bytes = try "caf\u{E9}\n".to_data()
+    ///     let written = try File.stdout().write(bytes)
+    ///     print("{written} bytes")
+    ///     return
+    /// }
+    /// // prints: café
+    /// // prints: 6 bytes
+    /// ```
+    public static func stdout() unsafe -> File {
+        File.standard(STANDARD_OUTPUT)
+    }
+
+    /// Returns the program's standard error.
+    ///
+    /// It behaves as `stdout` does, and takes the same output lock, so a line of
+    /// `print_error` and a write here never split each other or a line of
+    /// `print`. Its queue is its own.
+    ///
+    /// ```saw
+    /// import std.file.{File}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     let _ = try File.stderr().write(try "warning\n".to_data())
+    ///     return
+    /// }
+    /// ```
+    public static func stderr() unsafe -> File {
+        File.standard(STANDARD_ERROR)
+    }
+
+    /// Returns whether a terminal is behind the file.
+    ///
+    /// A file that is closed, or is a pipe or a regular file, answers `false`.
+    ///
+    /// ```saw
+    /// import std.file.{File}
+    ///
+    /// func main() {
+    ///     if File.stdout().is_terminal() {
+    ///         print("a person is reading")
+    ///     }
+    /// }
+    /// ```
+    public func is_terminal(&self) -> Bool {
+        __saw_rt_descriptor_is_terminal(self.descriptor) == 1
+    }
+
+    // One of the process's standard streams as a file that never closes it.
+    static func standard(number: Int) unsafe -> File {
+        // lseek(2) refuses exactly the streams, and a closed descriptor.
+        let position = __saw_rt_fs_lseek(number, 0, (SeekOrigin.Current as UInt8) as Int)
+        File(descriptor: number, borrowed: true, stream: position < 0, writes: number != STANDARD_INPUT, at_end: false,
+             turns: SpinLock(value: WriteTurns(task: 0, threads: 0, first: 0, last: 0)))
+    }
+
+    // Whether this is standard input, whose reads share the console's buffer.
+    func is_standard_input(&self) -> Bool {
+        self.borrowed && self.descriptor == STANDARD_INPUT
+    }
+
+    // Whether this is standard output or error, whose writes take the output
+    // lock that `print` writes under.
+    func is_standard_output(&self) -> Bool {
+        self.borrowed && self.descriptor != STANDARD_INPUT
+    }
+
+    // The queue of this file's writers. A standard stream has one for the
+    // process, however many `File`s name it, since the reactor keeps one waiter
+    // for a descriptor and each `File` queueing alone would hand it two.
+    func queue(&self) unsafe sync -> UnsafePointer<SpinLock<WriteTurns>> {
+        if self.borrowed && self.descriptor == STANDARD_OUTPUT {
+            return ((&OUTPUT_WRITERS) as UnsafeConstPointer<SpinLock<WriteTurns>> as Int) as UnsafePointer<SpinLock<WriteTurns>>
+        }
+        if self.borrowed && self.descriptor == STANDARD_ERROR {
+            return ((&ERROR_WRITERS) as UnsafeConstPointer<SpinLock<WriteTurns>> as Int) as UnsafePointer<SpinLock<WriteTurns>>
+        }
+        ((&self.turns) as UnsafeConstPointer<SpinLock<WriteTurns>> as Int) as UnsafePointer<SpinLock<WriteTurns>>
+    }
+
     // The one open(2) call `open`, `create` and `open_append` share.
     static func opened(path: Path, mode: OpenMode, permission: Int) unsafe -> Result<File, SystemError> {
         let text = path.as_string()
@@ -328,7 +511,7 @@ extension File {
             }
             // lseek(2) refuses exactly the streams.
             let position = __saw_rt_fs_lseek(fd, 0, (SeekOrigin.Current as UInt8) as Int)
-            return File(descriptor: fd, stream: position < 0, writes: mode != OpenMode.Read, at_end: false, turns: SpinLock(value: WriteTurns(task: 0, threads: 0, first: 0, last: 0)))
+            return File(descriptor: fd, borrowed: false, stream: position < 0, writes: mode != OpenMode.Read, at_end: false, turns: SpinLock(value: WriteTurns(task: 0, threads: 0, first: 0, last: 0)))
         } else {
             return SystemError.raised("open", SystemErrorKind.InvalidArgument, text)
         }
@@ -348,6 +531,11 @@ extension File {
     /// during the read; and `ResourcesExhausted` when the bytes cannot be
     /// allocated.
     public func read(&var self) unsafe -> Result<Data, SystemError> {
+        if self.is_standard_input() && not self.stream {
+            // What `console` read ahead goes back to the file first, so the rest
+            // starts where the last line ended. `read` never suspends.
+            let _ = try self.sought(0, SeekOrigin.Current, moves: true)
+        }
         let here = __saw_rt_fs_lseek(self.descriptor, 0, (SeekOrigin.Current as UInt8) as Int)
         if here < 0 {
             return SystemError.of("lseek", 0 - here)
@@ -411,6 +599,9 @@ extension File {
     /// Panics if `size` is not positive.
     public func read(&var self, size: Int) unsafe -> Result<Data, SystemError> {
         file_check_size(size)
+        if self.is_standard_input() {
+            return console_read_some(size)
+        }
         if not self.stream {
             return self.read_blocking(size)
         }
@@ -466,6 +657,9 @@ extension File {
 
     public func read(&var self, size: Int) unsafe blocking -> Result<Data, SystemError> {
         file_check_size(size)
+        if self.is_standard_input() {
+            return console_read_some(size)
+        }
         self.read_blocking(size)
     }
 
@@ -586,6 +780,25 @@ extension File {
         guard let bytes = data.first_byte() else {
             return 0
         }
+        if self.borrowed && self.descriptor == STANDARD_OUTPUT {
+            // `print`'s own seam, which holds the output lock for all of it.
+            let status = __saw_rt_write(bytes, total)
+            if status < 0 {
+                return SystemError.of("write", 0 - status)
+            }
+            return total
+        }
+        if self.is_standard_output() {
+            __saw_rt_output_lock()
+            let written = self.write_all(bytes, total)
+            __saw_rt_output_unlock()
+            return written
+        }
+        return self.write_all(bytes, total)
+    }
+
+    // Writes `total` bytes from `bytes` in calls that wait themselves.
+    func write_all(&self, bytes: UnsafePointer<Int8>, total: Int) unsafe sync -> Result<Int, SystemError> {
         var nap = NAP_START_MS
         var done = 0
         while done < total {
@@ -623,7 +836,7 @@ extension File {
             if cancelled() {
                 return SystemError.raised("write", SystemErrorKind.Interrupted)
             }
-            let n = __saw_rt_fs_write_now(self.descriptor, data.byte_ptr() + done, total - done)
+            let n = self.write_piece(data.byte_ptr() + done, total - done)
             if n > 0 {
                 done = done + n
                 nap = NAP_START_MS
@@ -638,6 +851,11 @@ extension File {
                 let _ = io_wait(self.descriptor, WRITE_INTEREST, PARK_NO_DEADLINE)
             } else if n == WRITE_END_UNSEEN {
                 let _ = io_wait(self.descriptor, WRITE_INTEREST, file_instant(nap))
+                nap = file_longer(nap)
+            } else if n == WRITE_LOCK_BUSY {
+                // A thread's write has the output lock. A rest, never a spin: a
+                // thread that waits for the lock is served ahead of a plain write.
+                sleep(Duration.ms(nap))
                 nap = file_longer(nap)
             } else if n == WRITE_UNWATCHED {
                 sleep(Duration.ms(nap))
@@ -661,6 +879,21 @@ extension File {
             __saw_rt_op_budget_reset()
         }
         done
+    }
+
+    // What a stream takes now, without waiting. To standard output or error a
+    // task holds the output lock for this one piece, since it cannot hold it
+    // while it parks, and answers `WRITE_LOCK_BUSY` when a thread has it.
+    func write_piece(&self, from: UnsafePointer<Int8>, count: Int) unsafe -> Int {
+        if not self.is_standard_output() {
+            return __saw_rt_fs_write_now(self.descriptor, from, count)
+        }
+        if __saw_rt_output_try_lock() == 0 {
+            return WRITE_LOCK_BUSY
+        }
+        let n = __saw_rt_fs_write_now(self.descriptor, from, count)
+        __saw_rt_output_unlock()
+        n
     }
 
     // Waits for the running task's turn to write, or answers false once it is
@@ -715,7 +948,8 @@ extension File {
     func ask_turn(&self, waiter: &var WaitingWriter, may_queue: Bool) unsafe sync -> Asked {
         let me = __saw_rt_lock_owner()
         waiter.thread = me
-        borrow var turns = self.turns.lock() {
+        let queue = self.queue()
+        borrow var turns = queue[0].lock() {
             if turns.first == 0 && turns.task == 0 && (turns.threads == 0 || not waiter.is_task) {
                 if waiter.is_task { turns.task = me } else { turns.threads += 1 }
                 return Asked.Granted
@@ -740,7 +974,8 @@ extension File {
 
     // Ends the caller's write, which starts the next writer's.
     func end_turn(&self, of_task: Bool) unsafe sync {
-        let next = borrow var turns = self.turns.lock() {
+        let queue = self.queue()
+        let next = borrow var turns = queue[0].lock() {
             if of_task { turns.task = 0 } else { turns.threads -= 1 }
             grant(&var turns)
         }
@@ -751,7 +986,8 @@ extension File {
     // answers false when its turn came first. What it held up may then start: a
     // thread behind it needs no wait for threads that write.
     func leave_queue(&self, waiter: &var WaitingWriter) unsafe sync -> Bool {
-        let next = borrow var turns = self.turns.lock() {
+        let queue = self.queue()
+        let next = borrow var turns = queue[0].lock() {
             if writer_is_ready(&waiter) {
                 return false
             }
@@ -768,20 +1004,20 @@ extension File {
     /// Returns `Err(SystemError)` with the cause of a failing lseek(2): a
     /// negative result position is `InvalidArgument`.
     public func seek_start(&self, offset: Int) unsafe -> Result<Int, SystemError> {
-        self.sought(offset, SeekOrigin.Start)
+        self.sought(offset, SeekOrigin.Start, moves: true)
     }
 
     /// Moves the position by `offset` bytes, forward when positive, and
     /// returns the new position from the start of the file. Errors as
     /// `seek_start` does.
     public func seek_current(&self, offset: Int) unsafe -> Result<Int, SystemError> {
-        self.sought(offset, SeekOrigin.Current)
+        self.sought(offset, SeekOrigin.Current, moves: true)
     }
 
     /// Moves the position to `offset` bytes from the end of the file, and
     /// returns the new position from the start. Errors as `seek_start` does.
     public func seek_end(&self, offset: Int) unsafe -> Result<Int, SystemError> {
-        self.sought(offset, SeekOrigin.End)
+        self.sought(offset, SeekOrigin.End, moves: true)
     }
 
     /// Returns the current position, in bytes from the start of the file.
@@ -789,11 +1025,15 @@ extension File {
     /// Returns `Err(SystemError)` with the cause of a failing lseek(2), as
     /// for a pipe.
     public func position(&self) unsafe -> Result<Int, SystemError> {
-        self.sought(0, SeekOrigin.Current)
+        self.sought(0, SeekOrigin.Current, moves: false)
     }
 
     // The one lseek(2) call the seeks and `position` share.
-    func sought(&self, offset: Int, origin: SeekOrigin) unsafe -> Result<Int, SystemError> {
+    func sought(&self, offset: Int, origin: SeekOrigin, moves: Bool) unsafe -> Result<Int, SystemError> {
+        // A standard input that has a position counts from the bytes handed out.
+        if self.is_standard_input() && not self.stream {
+            return console_seek(offset, (origin as UInt8) as Int, moves)
+        }
         let result = __saw_rt_fs_lseek(self.descriptor, offset, (origin as UInt8) as Int)
         if result < 0 {
             return SystemError.of("lseek", 0 - result)
@@ -1070,6 +1310,19 @@ extension File {
         self.descriptor = CLOSED
         // What is asked of a closed file now fails in its own call at once.
         self.stream = false
+        if self.borrowed {
+            // The process's own descriptor stays open. A duplicate of it is
+            // closed in its place, and tells what closing it finds.
+            let copy = __saw_rt_descriptor_duplicate(fd, FIRST_FREE_DESCRIPTOR)
+            if copy < 0 {
+                return SystemError.of("close", 0 - copy)
+            }
+            let status = __saw_rt_descriptor_close(copy)
+            if status != 0 {
+                return SystemError.of("close", 0 - status)
+            }
+            return
+        }
         let status = __saw_rt_descriptor_close(fd)
         if status != 0 {
             return SystemError.of("close", 0 - status)
@@ -1093,6 +1346,10 @@ extension File {
         let fd = self.descriptor
         self.descriptor = CLOSED
         self.stream = false
+        if self.borrowed && fd >= 0 {
+            // The caller closes what it is given, and the process keeps its own.
+            return __saw_rt_descriptor_duplicate(fd, FIRST_FREE_DESCRIPTOR)
+        }
         fd
     }
 }
@@ -1412,7 +1669,7 @@ extension File: NoCopy {
     // needs the status calls `close`. The descriptor is gone whatever the seam
     // answers, so a failed close is never retried (SL:hazards S28).
     public func deinit(&var self) unsafe {
-        if self.descriptor >= 0 {
+        if self.descriptor >= 0 && not self.borrowed {
             let _ = __saw_rt_descriptor_close(self.descriptor)
         }
     }

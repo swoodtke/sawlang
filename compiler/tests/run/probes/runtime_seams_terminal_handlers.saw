@@ -9,6 +9,8 @@
 // prints: a watch that ends while raw leaves the program's own handler: true, and a SIG_IGN: true
 // prints: the 0 for a terminal that has gone: 0, then a new request 0, back 0
 // prints: the 0 that fails for another reason: -14, the terminal stays raw: -12, then 0
+// prints: a watch that ends leaves no handler: with no raw terminal true, after the 0 true
+// prints: a signal that ends nothing, once its watch is over, leaves the terminal raw: true
 // There is no leak check: a `fork` child that exits ends under `leaks --atExit`, which hangs it.
 // The terminal is a pseudo-terminal of the probe's own. A stand-in for `tcsetattr` answers one
 // failure when asked, since neither host lets a test make the real ones on demand.
@@ -17,6 +19,7 @@ extern "C" {
     func __saw_rt_signal_number(tag: Int) safe -> Int
     func __saw_rt_signal_watch(signo: Int) -> Int
     func __saw_rt_signal_unwatch(signo: Int)
+    func __saw_rt_signal_raise(signo: Int) -> Int
     func probe_tcsetattr_fail(code: Int)
     func probe_pty_open() -> Int
     func probe_pty_hang_up()
@@ -36,6 +39,7 @@ extern "C" {
 static USER1_TAG: Int = 5
 static USER2_TAG: Int = 6
 static ALARM_TAG: Int = 11
+static WINDOW_TAG: Int = 7
 static INPUT_OUTPUT_ERROR: Int = 5
 static INVALID_ARGUMENT: Int = 22
 
@@ -113,4 +117,25 @@ func main() unsafe {
     let still = __saw_rt_terminal_set_raw(fresh, 1)
     let finally = __saw_rt_terminal_set_raw(fresh, 0)
     print("the 0 that fails for another reason: {failed}, the terminal stays raw: {still}, then {finally}")
+
+    // A watch leaves no handler behind it: over no raw terminal, and begun over one that has ended since.
+    let quiet = probe_non_default()
+    let _ = __saw_rt_signal_watch(user1)
+    __saw_rt_signal_unwatch(user1)
+    let without_raw = probe_non_default() == quiet
+    let _ = __saw_rt_terminal_set_raw(fresh, 1)
+    let _ = __saw_rt_signal_watch(user1)
+    let _ = __saw_rt_terminal_set_raw(fresh, 0)
+    __saw_rt_signal_unwatch(user1)
+    print("a watch that ends leaves no handler: with no raw terminal {without_raw}, after the 0 {probe_non_default() == quiet}")
+
+    // A window that changes its size ends nothing, so its handler is never the raw terminal's.
+    let window = __saw_rt_signal_number(WINDOW_TAG)
+    let _ = __saw_rt_terminal_set_raw(fresh, 1)
+    let _ = __saw_rt_signal_watch(window)
+    __saw_rt_signal_unwatch(window)
+    let _ = __saw_rt_signal_raise(window)
+    let raw_yet = probe_term_is_raw(fresh) != 0
+    let _ = __saw_rt_terminal_set_raw(fresh, 0)
+    print("a signal that ends nothing, once its watch is over, leaves the terminal raw: {raw_yet}")
 }

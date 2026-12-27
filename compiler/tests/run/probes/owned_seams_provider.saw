@@ -142,8 +142,13 @@ func provided_dirent_name(entry: UnsafePointer<Int8>) unsafe -> UnsafePointer<In
 }
 
 // What std's streams and signal watch reach beyond the seams above, none of
-// which this program runs: a file's position, the io budget and a park on a
-// descriptor.
+// which this program runs: a second descriptor for the close of a standard
+// stream, a file's position, the io budget and a park on a descriptor.
+@export("__saw_rt_descriptor_duplicate")
+func provided_descriptor_duplicate(fd: Int, lowest: Int) -> Int {
+    0 - 25
+}
+
 @export("__saw_rt_fs_lseek")
 func provided_lseek(fd: Int, offset: Int, whence: Int) -> Int {
     0 - INVALID

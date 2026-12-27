@@ -1,0 +1,544 @@
+// probe: custom
+// about: `File.stdin()`, `File.stdout()` and `File.stderr()` are files over the process's own descriptors: written in order beside `print`, never closed, read through the console's one buffer, and written whole by tasks and threads, conformance rows K370 to K373 (SL-1430)
+// c helper: file_standard_streams.c
+// The first argument names what the program does; the lane makes each kind of
+// standard input and output and holds what it prints
+// (`check_file_standard_streams`).
+import std.console
+import std.data.{Data}
+import std.env.{Env}
+import std.file.{File}
+import std.path.{Path}
+import std.process.{Command}
+import std.systemerror.{SystemError}
+import std.task.{yield_now}
+
+// One whole line, as long as a pipe's own writes may be cut inside.
+static LINE_LENGTH: Int = 200_000
+static LINES_PER_TASK: Int = 5
+static PRINT_LENGTH: Int = 150_000
+static PRINTS: Int = 20
+static THREAD_BYTES: Int = 1_000_000
+static ERROR_BYTES: Int = 100_000
+static PIECE: Int = 65_536
+
+func filled(letter: UInt8, count: Int) -> Data {
+    var all = Data()
+    for _ in 0..count {
+        try! all.push(letter)
+    }
+    try! all.push(10)
+    all
+}
+
+func send(letter: UInt8, lines: Int) -> Int {
+    var sent = 0
+    for _ in 0..lines {
+        sent += try! File.stdout().write(filled(letter, LINE_LENGTH))
+    }
+    sent
+}
+
+func send_error(letter: UInt8, lines: Int) -> Int {
+    var sent = 0
+    for _ in 0..lines {
+        sent += try! File.stderr().write(filled(letter, LINE_LENGTH))
+    }
+    sent
+}
+
+func order() {
+    print("1 print")
+    let _ = try! File.stdout().write(try! "2 File.stdout\n".to_data())
+    let _ = try! File.stderr().write(try! "3 File.stderr\n".to_data())
+    print_error("4 print_error")
+    print("5 print")
+}
+
+// What a close of a stream's file says, and that the descriptor stays: the file
+// opened next is not standard output, so a `print` after it still arrives.
+func drop_standard_output() {
+    let dropped = File.stdout()
+    let _ = dropped.is_terminal()
+}
+
+func keep_open(path: String) {
+    drop_standard_output()
+    var again = File.stdout()
+    print("closing standard output: {}", closed(again.close()))
+    var input = File.stdin()
+    print("closing standard input: {}", closed(input.close()))
+    var next = try! File.open(Path(s: path))
+    print("the next file is not standard output")
+    print("{}", try! (try! next.read()).to_string())
+}
+
+// What a close said.
+func closed(result: Result<Void, SystemError>) -> String {
+    match result {
+        case Ok(_) -> "closed",
+        case Err(e) -> "{e}"
+    }
+}
+
+func child_after_line(seek: Bool) -> Result<Void, SystemError> {
+    print("read_line: {(try console.read_line()) ?? "nothing"}")
+    if seek {
+        let _ = try File.stdin().seek_current(0)
+    }
+    let _ = try Command(program: "head").wait()
+    return
+}
+
+func seek_of_a_pipe() {
+    match File.stdin().seek_current(0) {
+        case Ok(n) -> print("position {}", n),
+        case Err(e) -> print("{}", e)
+    }
+}
+
+// read_line takes what a pipe had, and `read(size:)` gives the rest of it first.
+func mixed() -> Result<Void, SystemError> {
+    print("read_line: {(try console.read_line()) ?? "nothing"}")
+    var input = File.stdin()
+    print("read: {try! (try input.read(size: 4)).to_string()}|")
+    print("read_line: {(try console.read_line()) ?? "nothing"}")
+    return
+}
+
+// A read of a file asks the system for what it is given and no more, so the
+// child that reads on starts at the byte after.
+func read_no_further() -> Result<Void, SystemError> {
+    var input = File.stdin()
+    print("read: {try! (try input.read(size: 3)).to_string()}|")
+    let _ = try Command(program: "cat").wait()
+    return
+}
+
+func seek_kind(result: Result<Int, SystemError>, what: String) {
+    match result {
+        case Ok(at) -> print("{}: {}", what, at),
+        case Err(e) -> print("{}: {}", what, e.kind())
+    }
+}
+
+func a_line(what: String) -> Result<Void, SystemError> {
+    print("{}: {}", what, (try console.read_line()) ?? "(end)")
+    return
+}
+
+// A line, a seek that fails, and what is read then: no byte of the read-ahead is
+// lost to a seek that moved nothing.
+func failed_seeks() -> Result<Void, SystemError> {
+    try a_line("first")
+    seek_kind(File.stdin().seek_current(Int.min), "seek by the least")
+    seek_kind(File.stdin().seek_start(-1), "seek to -1")
+    try a_line("after seeks that failed")
+    seek_kind(File.stdin().position(), "position")
+    match File.stdin().seek_current(Int.max) {
+        case Ok(_) -> print("seek by the most: moved"),
+        case Err(_) -> print("seek by the most: failed")
+    }
+    try a_line("and then")
+    return
+}
+
+func line_text() -> Result<String, SystemError> {
+    return (try console.read_line()) ?? "(end)"
+}
+
+func seeks_and_rests() -> Result<Void, SystemError> {
+    var input = File.stdin()
+    print("first {try line_text()}")
+    let _ = try input.seek_start(0)
+    print("from the start again {try line_text()}")
+    let rest = try input.read()
+    print("the whole rest {rest.len()}")
+    print("at the end {try line_text()}")
+    let _ = try input.seek_start(0)
+    print("after the end, from the start {try line_text()}")
+    let _ = try console.read_all()
+    let _ = try input.seek_start(0)
+    print("and after read_all {try line_text()}")
+    var child = Command(program: "/bin/sh")
+    try! child.args(["-c", "echo child to 5 >&5"])
+    try! child.pass(file: File.stdout(), number: 5)
+    let _ = try child.wait()
+    print("the output is still there")
+    return
+}
+
+// A last line with no ending, then a seek: the end seen behind it is forgotten.
+func seek_forgets_the_end() -> Result<Void, SystemError> {
+    print("{try line_text()}")
+    print("{try line_text()}")
+    let _ = try File.stdin().seek_start(0)
+    print("again {try line_text()}")
+    return
+}
+
+extern "C" {
+    func usleep(microseconds: UInt32) safe -> Int32
+}
+
+static SEEKING_DONE: Atomic<Bool>
+
+// A seeker that never rests would keep a reader napping for the turn for as long
+// as it goes on, so a seeker here asks a fixed number of times, with a rest
+// between two.
+static SEEKS: Int = 200
+
+func every_line() blocking -> (Int, Int) {
+    var count = 0
+    var sum = 0
+    while let line = try! console.read_line() {
+        count += 1
+        sum += line.to_int() ?? 1_000_000_000
+    }
+    SEEKING_DONE.store(true)
+    (count, sum)
+}
+
+// One thread reads every line while this one asks for a seek by none, which
+// moves nothing a reader can see.
+func seeks_beside_a_reader() {
+    var thread = try! Thread.spawn { every_line() }
+    var failed = 0
+    for _ in 0..SEEKS {
+        match File.stdin().seek_current(0) {
+            case Ok(_) -> {},
+            case Err(_) -> { failed += 1 }
+        }
+        sleep(Duration.ms(1))
+    }
+    let (count, sum) = thread.join()
+    print("{} lines, sum {}, failed {}", count, sum, failed)
+}
+
+static READING: Atomic<Bool>
+static FIRST_LINE: Atomic<Bool>
+static SEEKING: Atomic<Bool>
+static SEEKED: Atomic<Bool>
+// Where a reader that waits for a seek looks again, and how long a thread that
+// must be inside a call waits before it moves.
+static LOOK_MS: UInt64 = 1
+static INSIDE_MS: UInt64 = 40
+
+// A thread's own wait: a `blocking` body parks no task.
+func rest(ms: UInt64) blocking {
+    let _ = usleep((ms * 1000) as UInt32)
+}
+
+func main_waits_for(flag: &Atomic<Bool>) {
+    while not flag.load() {
+        sleep(Duration.ms(LOOK_MS))
+    }
+}
+
+func wait_for(flag: &Atomic<Bool>) blocking {
+    while not flag.load() {
+        rest(LOOK_MS)
+    }
+}
+
+// Reads one line, and then the rest once `during` says where the seek is: while
+// it is inside lseek(2), or when it is over.
+func gated_reader(during: Bool) blocking -> (Int, Int) {
+    var count = 0
+    var sum = 0
+    READING.store(true)
+    while let line = try! console.read_line() {
+        count += 1
+        sum += line.to_int() ?? 1_000_000_000
+        if count == 1 {
+            FIRST_LINE.store(true)
+            if during {
+                wait_for(&SEEKING)
+                rest(INSIDE_MS)
+            } else {
+                wait_for(&SEEKED)
+            }
+        }
+    }
+    (count, sum)
+}
+
+// The turn is held to the end of lseek(2): the helper makes the call last, and a
+// reader that comes into it must wait, or it takes the next bytes under the seek.
+func turn_held_during_lseek() {
+    var input = File.stdin()
+    var thread = try! Thread.spawn { gated_reader(true) }
+    main_waits_for(&FIRST_LINE)
+    SEEKING.store(true)
+    let _ = try! input.seek_current(0)
+    let (count, sum) = thread.join()
+    print("lines {}, sum {}", count, sum)
+}
+
+// A seek waits for a reader that is inside a read: the helper makes the read
+// last, so the seek comes while it holds the turn, and moves the file after.
+func seek_waits_for_a_busy_reader() {
+    var input = File.stdin()
+    var thread = try! Thread.spawn { gated_reader(false) }
+    main_waits_for(&READING)
+    sleep(Duration.ms(INSIDE_MS))
+    let _ = try! input.seek_start(0)
+    SEEKED.store(true)
+    let (count, sum) = thread.join()
+    print("lines {}, sum {}", count, sum)
+}
+
+func whole_input() -> Int {
+    (try! console.read_all()).len()
+}
+
+func whole_input_on_a_thread() blocking -> Int {
+    (try! console.read_all()).len()
+}
+
+// A seek waits for the reader that has the turn, on another thread, and then
+// moves: the reader's bytes are all there were.
+func seek_waits_for_a_reader() {
+    var thread = try! Thread.spawn { whole_input_on_a_thread() }
+    sleep(Duration.ms(20))
+    let at = try! File.stdin().seek_start(0)
+    print("reader {}, seek to {}", thread.join(), at)
+}
+
+// A seek behind a task of its own thread that holds the turn panics, as a read
+// does: that task cannot finish while the seek holds the thread.
+func seek_over_own_task() {
+    let group = TaskGroup()
+    let reading = group.spawn(whole_input())
+    yield_now()
+    let _ = File.stdin().seek_current(0)
+    print("{}", reading.join())
+}
+
+func piece_noted(input: &var File, done: &Atomic<Bool>) -> String {
+    let got = match input.read(size: 100) {
+        case Ok(data) -> if data.is_empty() { "end" } else { "bytes" },
+        case Err(e) -> "{e}"
+    }
+    done.store(true)
+    got
+}
+
+// Reads until a new writer's bytes come: the end stays the end until they do.
+func after_a_new_writer() -> String {
+    var input = File.stdin()
+    for _ in 0..400 {
+        let data = try! input.read(size: 100)
+        if not data.is_empty() {
+            return "[{(try! data.to_string()).replace("\n", "|")}]"
+        }
+        sleep(Duration.ms(10))
+    }
+    "no new writer"
+}
+
+func thread_read_of_end() blocking -> Int {
+    (try! File.stdin().read(size: 100)).len()
+}
+
+// A FIFO's writer goes: a thread's read is told the end, and so is a task's
+// that follows it, which would otherwise wait for bytes. Then a new writer.
+func thread_notes_the_end() {
+    var thread = try! Thread.spawn { thread_read_of_end() }
+    print("thread: {}", thread.join())
+    var input = File.stdin()
+    let done = Atomic(false)
+    let group = TaskGroup()
+    let reading = group.spawn(piece_noted(&var input, &done))
+    var naps = 0
+    while not done.load() && naps < 100 {
+        sleep(Duration.ms(5))
+        naps += 1
+    }
+    reading.cancel()
+    print("task: {}", reading.join())
+    print("then: {}", after_a_new_writer())
+}
+
+func position_after_line() -> Result<Void, SystemError> {
+    print("line: {(try console.read_line()) ?? "nothing"}")
+    print("position: {try File.stdin().position()}")
+    print("line: {(try console.read_line()) ?? "nothing"}")
+    return
+}
+
+func closed_output() -> Int {
+    match File.stdout().write(try! "text\n".to_data()) {
+        case Ok(n) -> print_error("wrote {n}"),
+        case Err(e) -> {
+            print_error("Err: {e}")
+            return 1
+        }
+    }
+    0
+}
+
+func endless() -> Int {
+    while {
+        match File.stdout().write(try! "y\n".to_data()) {
+            case Ok(_) -> {},
+            case Err(e) -> {
+                print_error("Err: {e}")
+                return 1
+            }
+        }
+    }
+}
+
+func two_tasks() {
+    let group = TaskGroup()
+    group.spawn(send(97, LINES_PER_TASK))
+    group.spawn(send(98, LINES_PER_TASK))
+}
+
+// Long `print` lines beside a write that holds the pipe: each must arrive whole.
+func prints(count: Int) {
+    let line = try! "p".repeat(PRINT_LENGTH)
+    for _ in 0..count {
+        print("{}", line)
+    }
+}
+
+func beside_a_thread() {
+    var writer = try! Thread.spawn {
+        write_block()
+    }
+    prints(PRINTS)
+    let _ = writer.join()
+}
+
+func write_block() -> Int {
+    try! File.stdout().write(filled(120, THREAD_BYTES))
+}
+
+// A task's write to standard error, while a thread holds the output lock in a
+// write to standard output that waits for room: it waits for the lock, so the
+// thread's bytes stay whole.
+func error_beside_a_thread() {
+    var writer = try! Thread.spawn {
+        write_block()
+    }
+    sleep(Duration.ms(200))
+    let _ = try! File.stderr().write(filled(101, ERROR_BYTES))
+    let _ = writer.join()
+}
+
+// A thread's write to standard error holds the output lock too, so a long
+// `print` waits for all of it.
+func error_thread_beside_prints() {
+    var writer = try! Thread.spawn {
+        try! File.stderr().write(filled(120, THREAD_BYTES))
+    }
+    prints(PRINTS)
+    let _ = writer.join()
+}
+
+func two_error_tasks() {
+    let group = TaskGroup()
+    group.spawn(send_error(97, LINES_PER_TASK))
+    group.spawn(send_error(98, LINES_PER_TASK))
+}
+
+// A task that writes standard output into a pipe nobody reads yet does not hold
+// up a write to standard error, which has a queue of its own.
+func apart() {
+    let group = TaskGroup()
+    let output = group.spawn(write_block())
+    sleep(Duration.ms(100))
+    let _ = try! File.stderr().write(try! "apart\n".to_data())
+    let _ = output.join()
+}
+
+// What `close` says of a stream whose descriptor is not open: it asks the system.
+func close_of_closed_output() {
+    var out = File.stdout()
+    print_error("close: {}", closed(out.close()))
+}
+
+func beside_a_task() {
+    let group = TaskGroup()
+    let writing = group.spawn(write_block())
+    prints(PRINTS)
+    let _ = writing.join()
+}
+
+// Standard input to standard output through `File`s, in tasks and on a thread.
+func copy() -> Result<Void, SystemError> {
+    var input = File.stdin()
+    let output = File.stdout()
+    while {
+        let piece = try input.read(size: PIECE)
+        if piece.is_empty() {
+            return
+        }
+        let _ = try output.write(piece)
+    }
+}
+
+func copy_on_a_thread() -> Result<Void, SystemError> {
+    var copying = try Thread.spawn { copy() }
+    copying.join()
+}
+
+// A read nobody feeds is cancelled and ends; the bytes that come later are all
+// there for the next read.
+func piece_or_end() -> String {
+    var input = File.stdin()
+    match input.read(size: 100) {
+        case Ok(data) -> "[{(try! data.to_string()).replace("\n", "|")}]",
+        case Err(e) -> "{e}"
+    }
+}
+
+func cancelled_read() {
+    let group = TaskGroup()
+    let waiting = group.spawn(piece_or_end())
+    sleep(Duration.ms(50))
+    waiting.cancel()
+    print("{}", waiting.join())
+    print("{}", piece_or_end())
+}
+
+func main() -> Int {
+    let mode = try! Env.argument(1)
+    match mode {
+        case "order" -> order(),
+        case "keep-open" -> keep_open(try! Env.argument(2)),
+        case "child" -> { try! child_after_line(false) },
+        case "child-after-seek" -> { try! child_after_line(true) },
+        case "pipe-seek" -> seek_of_a_pipe(),
+        case "mixed" -> { try! mixed() },
+        case "read-no-further" -> { try! read_no_further() },
+        case "position" -> { try! position_after_line() },
+        case "write" -> { return closed_output() },
+        case "endless" -> { return endless() },
+        case "two-tasks" -> two_tasks(),
+        case "beside-thread" -> beside_a_thread(),
+        case "beside-task" -> beside_a_task(),
+        case "error-beside-thread" -> error_beside_a_thread(),
+        case "copy" -> { try! copy() },
+        case "copy-thread" -> { try! copy_on_a_thread() },
+        case "cancelled" -> cancelled_read(),
+        case "failed-seeks" -> { try! failed_seeks() },
+        case "seeks-and-rests" -> { try! seeks_and_rests() },
+        case "seek-forgets-the-end" -> { try! seek_forgets_the_end() },
+        case "seeks-beside-a-reader" -> seeks_beside_a_reader(),
+        case "turn-held-during-lseek" -> turn_held_during_lseek(),
+        case "seek-waits-for-a-busy-reader" -> seek_waits_for_a_busy_reader(),
+        case "seek-waits" -> seek_waits_for_a_reader(),
+        case "seek-over-own-task" -> seek_over_own_task(),
+        case "thread-notes-the-end" -> thread_notes_the_end(),
+        case "close-of-closed" -> close_of_closed_output(),
+        case "two-error-tasks" -> two_error_tasks(),
+        case "apart" -> apart(),
+        case "error-thread" -> error_thread_beside_prints(),
+        case "terminal" -> print("{} {} {}", File.stdin().is_terminal(), File.stdout().is_terminal(), File.stderr().is_terminal()),
+        case _ -> panic("no mode `{}`", mode)
+    }
+    0
+}

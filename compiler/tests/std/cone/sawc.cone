@@ -1,6 +1,6 @@
 # The cone of compiler/driver/src/main.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 613 declarations in 29 modules
+# 640 declarations in 30 modules
 
 std.alloc: 9
   extern __saw_rt_alloc
@@ -59,6 +59,25 @@ std.cbor: 40
   struct CborHead
   struct CborLevel
   struct CborScanFrame
+
+std.console: 17
+  extern __saw_rt_fs_lseek
+  extern __saw_rt_fs_read
+  extern __saw_rt_lock_owner
+  extern __saw_rt_sleep_ns
+  extern __saw_rt_thread_yield
+  func console_already_ended
+  func console_await_turn
+  func console_end_turn
+  func console_forget_end
+  func console_longer
+  func console_note_end
+  func console_part
+  func console_read_some
+  func console_reading_thread
+  func console_seek
+  func console_take_turn
+  struct ConsoleInput
 
 std.data: 34
   func data_bytes
@@ -134,11 +153,12 @@ std.env: 12
   method Env.get
   struct Env
 
-std.file: 56
+std.file: 65
   enum Asked
   enum OpenMode
   enum SeekOrigin
   extern __saw_rt_descriptor_close
+  extern __saw_rt_descriptor_duplicate
   extern __saw_rt_fs_lseek
   extern __saw_rt_fs_open
   extern __saw_rt_fs_read
@@ -147,6 +167,8 @@ std.file: 56
   extern __saw_rt_fs_unlink
   extern __saw_rt_fs_write
   extern __saw_rt_lock_owner
+  extern __saw_rt_output_lock
+  extern __saw_rt_output_unlock
   extern __saw_rt_pthread_cond_broadcast
   extern __saw_rt_pthread_cond_destroy
   extern __saw_rt_pthread_cond_init_default
@@ -156,6 +178,7 @@ std.file: 56
   extern __saw_rt_pthread_mutex_lock
   extern __saw_rt_pthread_mutex_unlock
   extern __saw_rt_sleep_ns
+  extern __saw_rt_write
   func close_gate
   func file_check_size
   func file_interrupted
@@ -178,13 +201,18 @@ std.file: 56
   method File.deinit
   method File.end_turn
   method File.exists
+  method File.is_standard_input
+  method File.is_standard_output
   method File.open
   method File.opened
+  method File.queue
   method File.read
   method File.read_blocking
   method File.remove
   method File.rename
+  method File.sought
   method File.write
+  method File.write_all
   method File.write_blocking
   struct File
   struct NextWriters
@@ -315,7 +343,8 @@ std.mem: 2
   func copy_bytes
   func drop_in_place
 
-std.numeric: 1
+std.numeric: 2
+  method Int.min
   method UInt64.min
 
 std.panic: 2

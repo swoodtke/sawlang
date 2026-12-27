@@ -19251,6 +19251,29 @@ tasks or threads take turns, each getting whole lines. A read in thread
 context panics when a task of the same thread is part way through one: that task
 could not finish until the read returned, and the read waits for its turn.
 
+**The standard streams as files.** `File.stdin()`, `File.stdout()` and
+`File.stderr()` return a `File` over descriptor 0, 1 or 2. The descriptor stays
+the process's: dropping the file closes nothing, and `close()` closes a duplicate
+and reports what that finds, so the next file opened is never standard output.
+Reads of `File.stdin()` share the one buffer of `read_line` and `read_all`;
+`read(size:)` returns what was read ahead first and asks the system for no more
+than `size`, and a seek or `position` counts from what was handed out, so
+`seek_current(0)` gives the read-ahead back to a file a child then reads. A seek
+that fails, and `position`, leave the read-ahead for the next read. A seek holds
+the input from the look at the read-ahead to the end of lseek(2), waits for a
+reader on another thread and panics behind a task of its own thread, as a read
+does. A pipe has no position, and its seek is the error any file gives, answered
+at once. Nothing is buffered:
+`print`, `print_error` and the files come out in the order written. The writers of
+one stream take turns in one queue for the process, however many files name it.
+A write in a thread holds the output lock `print` takes, for all of it; a write in
+a task holds it one piece at a time and looks again after a short rest when
+another thread has it. A `print` waits for no task, so its line is never split but
+may land between two pieces of a task's write that waits for room. A closed output
+is `Err(InvalidDescriptor)`, a full disk `Err(StorageFull)`, and a pipe whose
+reader has gone ends the program by `SIGPIPE` and is `Err(BrokenPipe)` where that
+signal is ignored. `is_terminal()` says whether a terminal is behind the file.
+
 **Ending the process.** `Process.exit(code:) -> Never` ends the process at once.
 No deinit runs, no background task or group is cancelled or joined, and other
 threads stop where they are; output already printed is out, and the C
