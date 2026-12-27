@@ -480,7 +480,7 @@ extension Child {
   leaves `ExitStatus` as it is, and one seam beside `proc_exit_status`. It costs no seed bump whenever it comes
   ("The seams", at the end).
 
-**A file that grows** (`tail -f`): `File.wait_for_change(timeout:) -> Result<Timed<Void>, SystemError>`,
+**A file that grows** (`tail -f`; ruled by the owner on Dec 27 in place of `File.wait_for_change`, which slept through a change made just before the call): `File.watch() -> Result<FileWatch, SystemError>`, and `FileWatch.wait()` and `wait(timeout:)`, which begin to watch for the next change before they report this one,
 on a descriptor that becomes readable, as a child's end does.
 
 ## 7. Text that is not UTF-8

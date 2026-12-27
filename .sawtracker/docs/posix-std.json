@@ -5,9 +5,9 @@
   "title": "What std needs for a set of POSIX commands (SL-1430)",
   "author": "agent:claude-sawlang",
   "created": "1798293215",
-  "updated": "1798372639",
-  "revision": 8,
-  "sequence": 14654,
+  "updated": "1798372771",
+  "revision": 9,
+  "sequence": 14659,
   "history": [
     {"revision":1,"author":"agent:claude-sawlang","created":"1798293215","summary":"The design, Dec 26. Its eight questions wait for the owner.","blob":"55d033b7a416492c9c8d9ae4703442df86a7b1fb","request_id":"pid-58344-1798293215-4000"},
     {"revision":2,"author":"agent:claude-sawlang","created":"1798293326","summary":"The sawos lead's answers to the seam table (m4029)","blob":"8021eba1cc1c8012f75184cfa825e97e89760b2a","request_id":"pid-9461-1798293326-4000"},
@@ -16,7 +16,8 @@
     {"revision":5,"author":"agent:claude-sawlang","created":"1798315618","summary":"","blob":"88b123a33fd00316f5fa2b0c41906a8fcfa3ea88","request_id":"pid-53859-1798315618-12000"},
     {"revision":6,"author":"agent:claude-sawlang","created":"1798315750","summary":"","blob":"e2c733568ac63b3fe17b075837665ca4bf9415e0","request_id":"pid-48503-1798315750-5000"},
     {"revision":7,"author":"agent:claude-sawlang","created":"1798372639","summary":"","blob":"96a4ccf5325677ffe40187dd324e3bc2d25ac850","request_id":"pid-61813-1798372639-7000"},
-    {"revision":8,"author":"agent:claude-sawlang","created":"1798372639","summary":"","blob":"80ace299295d47bdde310f8f5fe39fd064d54072","request_id":"pid-61853-1798372639-10000"}
+    {"revision":8,"author":"agent:claude-sawlang","created":"1798372639","summary":"","blob":"80ace299295d47bdde310f8f5fe39fd064d54072","request_id":"pid-61853-1798372639-10000"},
+    {"revision":9,"author":"agent:claude-sawlang","created":"1798372771","summary":"","blob":"33f680b35b8284f7c3995a746260f8e224ac0515","request_id":"pid-10622-1798372771-5000"}
   ],
   "threads": []
 }
