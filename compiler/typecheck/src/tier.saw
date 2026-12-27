@@ -12,6 +12,7 @@ import sawresolve.layer.{FrontLayer}
 import sawresolve.model.{ResDeclKind, ResModuleKind}
 import sawtypecheck.conform.{TcSubst}
 import sawtypecheck.declarations.{tc_build_signatures}
+import sawtypecheck.members.{tc_build_members}
 import sawtypecheck.model.{TC_EFFECT_SENDABLE, TC_TIER_COPY, TC_TIER_EXPLICIT, TC_TIER_NOCOPY, TcHeadKind, TcObligation, TcTier, TcUse}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.signatures.{TcContext}
@@ -1165,6 +1166,93 @@ extension TcProgram {
         }
         let s = self.inline_summary(t, TC_WALK_TRIVIAL)
         tc_summary_holds(s) && tc_summary_mask(s) == 0
+    }
+
+    // THE PLAIN-COPY FUNNEL: whether copying a value of type `t` runs no
+    // code, so the copy is a memory copy and reading a part of the original
+    // gives what reading a part of the copy gives. False for a declared
+    // `copy()`, a written `deinit` (a `String`'s and a container's among
+    // them), a closure, a reference, and a type parameter, whose
+    // instantiation may be any of those; true through arrays, tuples,
+    // Optionals, and the fields and payloads of the program's own types
+    // (SL-1438).
+    // ENTRY POINTS:
+    //     partial_getitem_of (MIR)
+    public func copy_is_plain_memory(&var self, t: Int) -> Bool {
+        var seen = Vector<Int>()
+        self.plain_copy_walk(t, &var seen)
+    }
+
+    func plain_copy_walk(&var self, t: Int, seen: &var Vector<Int>) -> Bool {
+        if t < 0 {
+            return false
+        }
+        let info = self.types.ty(t)
+        if info.kind == TcKind.Tuple {
+            var k = 0
+            while k < info.count {
+                if not self.plain_copy_walk(self.types.arg(t, k), &var seen) {
+                    return false
+                }
+                k = k + 1
+            }
+            return true
+        }
+        if info.kind == TcKind.Array {
+            return self.plain_copy_walk(info.b, &var seen)
+        }
+        if info.kind != TcKind.Nominal {
+            return false
+        }
+        let d = info.decl
+        if d == self.known.string {
+            return false
+        }
+        if d == self.known.optional {
+            return self.plain_copy_walk(self.types.arg(t, 0), &var seen)
+        }
+        if self.res.decls[d].kind == ResDeclKind.Primitive {
+            return true
+        }
+        if self.res.decls[d].node < 0 || self.policy_copy(d) >= 0 {
+            return false
+        }
+        let deinit_name = self.res.names.find("deinit")
+        if deinit_name >= 0 && self.has_written_deinit(d, deinit_name) {
+            return false
+        }
+        var k = 0
+        while k < seen.len() {
+            if seen[k] == t {
+                return true
+            }
+            k = k + 1
+        }
+        try! seen.push(t)
+        let sub = TcSubst(owner: d, args: self.nominal_args(t))
+        let members = self.members_of(d)
+        k = 0
+        while k < members.len() {
+            let m = members[k]
+            k = k + 1
+            let mi = self.res.decls[m]
+            let ms = self.sigs[m]
+            if mi.kind == ResDeclKind.Field && ms.result >= 0 {
+                if not self.plain_copy_walk(self.subst(ms.result, &sub), &var seen) {
+                    return false
+                }
+            } else if mi.kind == ResDeclKind.Case {
+                var j = 0
+                while j < ms.param_count {
+                    let p = self.params[ms.param_first + j]
+                    if not self.plain_copy_walk(self.subst(p.ty, &sub), &var seen) {
+                        return false
+                    }
+                    j = j + 1
+                }
+            }
+        }
+        true
     }
 
     // Whether a value of type `t` holds an enum in its own storage: `t`

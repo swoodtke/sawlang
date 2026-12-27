@@ -1,0 +1,467 @@
+module partial_read
+
+fn partial_read.Counted.copy() {
+    place _0: partial_read.Counted;  // _0
+    place _2: partial_read.Counted;  // _2
+
+    bb0: {
+        [U U] _2 = partial_read.Counted { n: copy (*_1).n };
+        [U W] _0 = move _2;
+        [W M] return;
+    }
+}
+
+fn prologue partial_read.Echo.[](i: Int) {
+    loan L0: shared (*_1).nodes[_3];  // ref at 19:9
+
+    bb0: {
+        [] {} call builtin print [const "open": String] -> [return: bb1];
+    }
+
+    bb1: {
+        [] {} _3 = copy _2;
+        [] {} _4 = ref(shared, (*_1).nodes[_3]);
+        [] {L0} _0 = move _4;
+        [] {L0} return;
+    }
+}
+
+fn epilogue partial_read.Echo.[](i: Int) {
+
+    bb0: {
+        [] goto -> bb1;
+    }
+
+    bb1: {
+        [] call builtin print [const "close": String] -> [return: bb2];
+    }
+
+    bb2: {
+        [] return;
+    }
+}
+
+fn partial_read.field(v: &std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>, i: Int) {
+    loan L0: shared (*_1);  // ref at 24:47
+    loan L1: shared (*_1);  // window w0 at 24:47
+
+    bb0: {
+        [] {} _3 = copy _2;
+        [] {} _5 = ref(shared, (*_1));
+        [] {L0} _4 = window_open w0 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>) [move _5, move _3] -> [present: bb1];
+    }
+
+    bb1: {
+        [] {L0 L1} _6 = copy (*_4).n;
+        [] {L0 L1} window_close w0 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>) -> [return: bb2];
+    }
+
+    bb2: {
+        [] {} _0 = move _6;
+        [] {} return;
+    }
+}
+
+fn partial_read.tuple(v: &std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>, i: Int) {
+    loan L0: shared (*_1);  // ref at 25:47
+    loan L1: shared (*_1);  // window w0 at 25:47
+
+    bb0: {
+        [] {} _3 = copy _2;
+        [] {} _5 = ref(shared, (*_1));
+        [] {L0} _4 = window_open w0 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>) [move _5, move _3] -> [present: bb1];
+    }
+
+    bb1: {
+        [] {L0 L1} _6 = copy (*_4).pair.1;
+        [] {L0 L1} window_close w0 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>) -> [return: bb2];
+    }
+
+    bb2: {
+        [] {} _0 = move _6;
+        [] {} return;
+    }
+}
+
+fn partial_read.literal(v: &std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>, i: Int) {
+    loan L0: shared (*_1);  // ref at 26:49
+    loan L1: shared (*_1);  // window w0 at 26:49
+
+    bb0: {
+        [] {} _3 = copy _2;
+        [] {} _4 = const 2: Int;
+        [] {} _6 = ref(shared, (*_1));
+        [] {L0} _5 = window_open w0 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>) [move _6, move _3] -> [present: bb1];
+    }
+
+    bb1: {
+        [] {L0 L1} _7 = copy (*_5).blocks[_4];
+        [] {L0 L1} window_close w0 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>) -> [return: bb2];
+    }
+
+    bb2: {
+        [] {} _0 = move _7;
+        [] {} return;
+    }
+}
+
+fn partial_read.local_key(v: &std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>, i: Int, k: Int) {
+    loan L0: shared (*_1);  // ref at 27:59
+    loan L1: shared (*_1);  // window w0 at 27:59
+
+    bb0: {
+        [] {} _4 = copy _2;
+        [] {} _5 = copy _3;
+        [] {} _7 = ref(shared, (*_1));
+        [] {L0} _6 = window_open w0 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>) [move _7, move _4] -> [present: bb1];
+    }
+
+    bb1: {
+        [] {L0 L1} _8 = copy (*_6).blocks[_5];
+        [] {L0 L1} window_close w0 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>) -> [return: bb2];
+    }
+
+    bb2: {
+        [] {} _0 = move _8;
+        [] {} return;
+    }
+}
+
+fn partial_read.after_lend(e: &partial_read.Echo, i: Int, k: Int) {
+    loan L0: shared (*_1);  // ref at 28:52
+    loan L1: shared (*_1);  // window w0 at 28:52
+
+    bb0: {
+        [] {} _4 = copy _2;
+        [] {} _7 = ref(shared, (*_1));
+        [] {L0} _6 = window_open w0 prologue partial_read.Echo.[](i: Int) (owner partial_read.Echo) [move _7, move _4] -> [present: bb1];
+    }
+
+    bb1: {
+        [] {L0 L1} _5 = copy (*_6);
+        [] {L0 L1} window_close w0 epilogue partial_read.Echo.[](i: Int) (owner partial_read.Echo) -> [return: bb2];
+    }
+
+    bb2: {
+        [] {} _8 = copy _3;
+        [] {} _0 = copy _5.blocks[_8];
+        [] {} return;
+    }
+}
+
+fn partial_read.literal_after_lend(e: &partial_read.Echo, i: Int) {
+    loan L0: shared (*_1);  // ref at 29:52
+    loan L1: shared (*_1);  // window w0 at 29:52
+
+    bb0: {
+        [] {} _3 = copy _2;
+        [] {} _4 = const 1: Int;
+        [] {} _6 = ref(shared, (*_1));
+        [] {L0} _5 = window_open w0 prologue partial_read.Echo.[](i: Int) (owner partial_read.Echo) [move _6, move _3] -> [present: bb1];
+    }
+
+    bb1: {
+        [] {L0 L1} _7 = copy (*_5).blocks[_4];
+        [] {L0 L1} window_close w0 epilogue partial_read.Echo.[](i: Int) (owner partial_read.Echo) -> [return: bb2];
+    }
+
+    bb2: {
+        [] {} _0 = move _7;
+        [] {} return;
+    }
+}
+
+fn partial_read.string_element(v: &std.vector.Vector<partial_read.Named, std.alloc.GlobalAllocator>, i: Int) {
+    place _4: partial_read.Named;  // _4
+    loan L0: shared (*_1);  // ref at 30:57
+    loan L1: shared (*_1);  // window w0 at 30:57
+
+    bb0: {
+        [U] {} _3 = copy _2;
+        [U] {} _6 = ref(shared, (*_1));
+        [U] {L0} _5 = window_open w0 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<partial_read.Named, std.alloc.GlobalAllocator>) [move _6, move _3] -> [present: bb1];
+    }
+
+    bb1: {
+        [U] {L0 L1} _4 = copy (*_5);
+        [W] {L0 L1} window_close w0 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<partial_read.Named, std.alloc.GlobalAllocator>) -> [return: bb2];
+    }
+
+    bb2: {
+        [W] {} _0 = copy _4.n;
+        [W] {} drop(_4);  // static
+        [D] {} return;
+    }
+}
+
+fn partial_read.hook_element(v: &std.vector.Vector<partial_read.Counted, std.alloc.GlobalAllocator>, i: Int) {
+    place _4: partial_read.Counted;  // _4
+    place _8: partial_read.Counted;  // _8
+    loan L0: shared (*_1);  // ref at 31:57
+    loan L1: shared (*_1);  // window w0 at 31:57
+    loan L2: shared (*_5);  // argument at 31:57
+
+    bb0: {
+        [U U] {} _3 = copy _2;
+        [U U] {} _6 = ref(shared, (*_1));
+        [U U] {L0} _5 = window_open w0 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<partial_read.Counted, std.alloc.GlobalAllocator>) [move _6, move _3] -> [present: bb1];
+    }
+
+    bb1: {
+        [U U] {L0 L1} _7 = ref(shared, (*_5));
+        [U U] {L0 L1 L2} _8 = call partial_read.Counted.copy() (owner partial_read.Counted) [move _7] -> [return: bb2];
+    }
+
+    bb2: {
+        [U W] {L0 L1} _4 = move _8;
+        [W M] {L0 L1} window_close w0 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<partial_read.Counted, std.alloc.GlobalAllocator>) -> [return: bb3];
+    }
+
+    bb3: {
+        [W M] {} _0 = copy _4.n;
+        [W M] {} drop(_4);  // static
+        [D M] {} return;
+    }
+}
+
+fn partial_read.whole(v: &std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>, i: Int) {
+    loan L0: shared (*_1);  // ref at 32:55
+    loan L1: shared (*_1);  // window w0 at 32:55
+
+    bb0: {
+        [] {} _4 = copy _2;
+        [] {} _7 = ref(shared, (*_1));
+        [] {L0} _6 = window_open w0 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>) [move _7, move _4] -> [present: bb1];
+    }
+
+    bb1: {
+        [] {L0 L1} _5 = copy (*_6);
+        [] {L0 L1} window_close w0 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>) -> [return: bb2];
+    }
+
+    bb2: {
+        [] {} _3 = move _5;
+        [] {} _0 = copy _3.n;
+        [] {} return;
+    }
+}
+
+fn partial_read.effect_key(v: &std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>, i: Int, c: &var Int) {
+    loan L0: shared (*_1);  // ref at 33:65
+    loan L1: shared (*_1);  // window w0 at 33:65
+    loan L2: exclusive (*_3);  // argument at 33:82
+
+    bb0: {
+        [] {} _4 = copy _2;
+        [] {} _7 = ref(shared, (*_1));
+        [] {L0} _6 = window_open w0 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>) [move _7, move _4] -> [present: bb1];
+    }
+
+    bb1: {
+        [] {L0 L1} _5 = copy (*_6);
+        [] {L0 L1} window_close w0 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>) -> [return: bb2];
+    }
+
+    bb2: {
+        [] {} _8 = ref(exclusive, (*_3));
+        [] {L2} _9 = call partial_read.next(c: &var Int) [move _8] -> [return: bb3];
+    }
+
+    bb3: {
+        [] {} _0 = copy _5.blocks[_9];
+        [] {} return;
+    }
+}
+
+fn partial_read.nested(v: &std.vector.Vector<std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>, i: Int, j: Int) {
+    loan L0: shared (*_1);  // ref at 34:64
+    loan L1: shared (*_1);  // window w0 at 34:64
+    loan L2: shared (*_6);  // ref at 34:64
+    loan L3: shared (*_6);  // window w1 at 34:64
+
+    bb0: {
+        [] {} _4 = copy _2;
+        [] {} _5 = copy _3;
+        [] {} _7 = ref(shared, (*_1));
+        [] {L0} _6 = window_open w0 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>) [move _7, move _4] -> [present: bb1];
+    }
+
+    bb1: {
+        [] {L0 L1} _9 = ref(shared, (*_6));
+        [] {L0 L1 L2} _8 = window_open w1 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>) [move _9, move _5] -> [present: bb2];
+    }
+
+    bb2: {
+        [] {L0 L1 L2 L3} _10 = copy (*_8).n;
+        [] {L0 L1 L2 L3} window_close w1 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>) -> [return: bb3];
+    }
+
+    bb3: {
+        [] {L0 L1} window_close w0 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>) -> [return: bb4];
+    }
+
+    bb4: {
+        [] {} _0 = move _10;
+        [] {} return;
+    }
+}
+
+fn partial_read.compare(v: &std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>, i: Int) {
+    loan L0: shared (*_1);  // ref at 35:50
+    loan L1: shared (*_1);  // window w0 at 35:50
+
+    bb0: {
+        [] {} _3 = copy _2;
+        [] {} _6 = ref(shared, (*_1));
+        [] {L0} _5 = window_open w0 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>) [move _6, move _3] -> [present: bb1];
+    }
+
+    bb1: {
+        [] {L0 L1} _4 = copy (*_5);
+        [] {L0 L1} window_close w0 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>) -> [return: bb2];
+    }
+
+    bb2: {
+        [] {} _7 = Eq(copy _4.n, const 3: Int);
+        [] {} _0 = move _7;
+        [] {} return;
+    }
+}
+
+fn partial_read.shown(v: &std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>, i: Int) {
+    place _7: String;  // _7
+    loan L0: shared (*_1);  // ref at 36:48
+    loan L1: shared (*_1);  // window w0 at 36:48
+
+    bb0: {
+        [U] {} _3 = copy _2;
+        [U] {} _6 = ref(shared, (*_1));
+        [U] {L0} _5 = window_open w0 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>) [move _6, move _3] -> [present: bb1];
+    }
+
+    bb1: {
+        [U] {L0 L1} _4 = copy (*_5);
+        [U] {L0 L1} window_close w0 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>) -> [return: bb2];
+    }
+
+    bb2: {
+        [U] {} _7 = interpolate [copy _4.n];
+        [W] {} call builtin print [move _7] -> [return: bb3];
+    }
+
+    bb3: {
+        [M] {} return;
+    }
+}
+
+fn partial_read.generic(v: &std.vector.Vector<(T, Int), std.alloc.GlobalAllocator>, i: Int) {
+    place _4: (T, Int);  // _4
+    place _8: (T, Int);  // _8
+    loan L0: shared (*_1);  // ref at 37:56
+    loan L1: shared (*_1);  // window w0 at 37:56
+    loan L2: shared (*_5);  // argument at 37:56
+
+    bb0: {
+        [U U] {} _3 = copy _2;
+        [U U] {} _6 = ref(shared, (*_1));
+        [U U] {L0} _5 = window_open w0 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<(T, Int), std.alloc.GlobalAllocator>) [move _6, move _3] -> [present: bb1];
+    }
+
+    bb1: {
+        [U U] {L0 L1} _7 = ref(shared, (*_5));
+        [U U] {L0 L1 L2} _8 = call Copy.copy() (owner (T, Int)) [move _7] -> [return: bb2] suspends when T.Copy.copy park? site;
+    }
+
+    bb2: {
+        [U W] {L0 L1} _4 = move _8;
+        [W M] {L0 L1} window_close w0 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<(T, Int), std.alloc.GlobalAllocator>) -> [return: bb3];
+    }
+
+    bb3: {
+        [W M] {} _0 = copy _4.1;
+        [W M] {} drop(_4);  // static
+        [D M] {} return;
+    }
+}
+
+fn partial_read.next(c: &var Int) {
+
+    bb0: {
+        [] (*_1) = Add(copy (*_1), const 1: Int);
+        [] _2 = Rem(copy (*_1), const 4: Int);
+        [] _0 = move _2;
+        [] return;
+    }
+}
+
+fn partial_read.take(n: Int, v: &var std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>) {
+    loan L0: exclusive (*_2);  // ref at 44:43
+    loan L1: exclusive (*_2);  // window w0 at 44:43
+
+    bb0: {
+        [] {} _4 = ref(exclusive, (*_2));
+        [] {L0} _3 = window_open w0 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>) [move _4, const 0: Int] -> [present: bb1];
+    }
+
+    bb1: {
+        [] {L0 L1} (*_3).n = copy _1;
+        [] {L0 L1} window_close w0 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>) -> [return: bb2];
+    }
+
+    bb2: {
+        [] {} return;
+    }
+}
+
+fn partial_read.write(v: &var std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>, i: Int, j: Int) {
+    loan L0: shared (*_1);  // ref at 47:14
+    loan L1: shared (*_1);  // window w0 at 47:14
+    loan L2: exclusive (*_1);  // ref at 47:5
+    loan L3: exclusive (*_1);  // window w1 at 47:5
+    loan L4: shared (*_1);  // ref at 48:10
+    loan L5: shared (*_1);  // window w2 at 48:10
+    loan L6: exclusive (*_1);  // argument at 48:18
+
+    bb0: {
+        [] {} _4 = copy _2;
+        [] {} _5 = copy _3;
+        [] {} _7 = ref(shared, (*_1));
+        [] {L0} _6 = window_open w0 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>) [move _7, move _5] -> [present: bb1];
+    }
+
+    bb1: {
+        [] {L0 L1} _8 = copy (*_6).n;
+        [] {L0 L1} window_close w0 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>) -> [return: bb2];
+    }
+
+    bb2: {
+        [] {} _9 = Add(move _8, const 1: Int);
+        [] {} _11 = ref(exclusive, (*_1));
+        [] {L2} _10 = window_open w1 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>) [move _11, move _4] -> [present: bb3];
+    }
+
+    bb3: {
+        [] {L2 L3} (*_10).n = move _9;
+        [] {L2 L3} window_close w1 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>) -> [return: bb4];
+    }
+
+    bb4: {
+        [] {} _12 = copy _2;
+        [] {} _14 = ref(shared, (*_1));
+        [] {L4} _13 = window_open w2 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>) [move _14, move _12] -> [present: bb5];
+    }
+
+    bb5: {
+        [] {L4 L5} _15 = copy (*_13).n;
+        [] {L4 L5} window_close w2 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>) -> [return: bb6];
+    }
+
+    bb6: {
+        [] {} _16 = ref(exclusive, (*_1));
+        [] {L6} call partial_read.take(n: Int, v: &var std.vector.Vector<partial_read.Node, std.alloc.GlobalAllocator>) [move _15, move _16] -> [return: bb7];
+    }
+
+    bb7: {
+        [] {} return;
+    }
+}

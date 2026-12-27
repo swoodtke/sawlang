@@ -495,6 +495,12 @@ conformance/P51_iterable_for_holds_the_iter_window.saw	pass	judged by its own di
 conformance/P52_iterable_for_composes.saw	pass	judged by its own directives	-
 conformance/P53_tuple_for_head_over_a_lent_item.saw	pass	judged by its own directives	-
 conformance/P54_tuple_for_head_over_an_owned_item.saw	pass	judged by its own directives	-
+conformance/P58_partial_read_of_a_derived_getitem.saw	pass	judged by its own directives	-
+conformance/P58b_partial_read_panic_runs_the_epilogue.saw	pass	judged by its own directives	-
+conformance/P58c_partial_read_force_runs_the_epilogue.saw	pass	judged by its own directives	-
+conformance/P58d_partial_read_accessor_local_with_deinit.saw	pass	judged by its own directives	-
+conformance/P58e_partial_read_accessor_with_two_lends.saw	pass	judged by its own directives	-
+conformance/P58f_partial_read_literal_index_past_the_end.saw	pass	judged by its own directives	-
 conformance/R07_return_optional_ref.saw	pass	judged by its own directives	type.mismatch: expected `&Int?`, the type of the function's result, which the body's last expression is, and found `&Int`
 conformance/R08_return_vector_of_ref.saw	pass	judged by its own directives	type.reference-position: a return type may not name a reference: `std.vector.Vector<&Int, std.alloc.GlobalAllocator>` holds `&Int` as a type argument, and references are parameters only: a reference b
 conformance/R16_array_literal_of_refs.saw	pass	judged by its own directives	type.reference-position: `&` here is not a call argument, and references are parameters only: a reference borrows storage for the duration of one call and may not be stored, returned or bound; pass it

@@ -1,0 +1,26 @@
+// Conformance row P58 - a later index that panics, after an accessor that prints once it ends
+//
+// The accessor runs code after its `lend`, and a panic ends the program before
+// a window would close, so the element is copied and `close 1` prints before
+// the index panics.
+// EXPECT: panic
+// EXPECT-OUTPUT:
+// open 1
+// close 1
+// EXPECT-PANIC-CONTAINS: close 1
+// EXPECT-PANIC-CONTAINS: index out of range
+
+struct Node { n: Int, blocks: [Int; 4], tag: Int? }
+struct Logged { nodes: [Node; 2] }
+extension Logged {
+    func [](&self, i: Int) borrows -> &Node {
+        print("open {i}")
+        lend self.nodes[i]
+        print("close {i}")
+    }
+}
+func read(l: &Logged, i: Int, bad: Int) -> Int { l[i].blocks[bad] }
+func main() {
+    let l = Logged(nodes: [Node(n: 1, blocks: [1, 2, 3, 4], tag: None), Node(n: 2, blocks: [5, 6, 7, 8], tag: 3)])
+    print(read(&l, 1, 9))
+}

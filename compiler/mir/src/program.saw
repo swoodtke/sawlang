@@ -165,6 +165,10 @@ public struct MirProgram {
     // (`prepare_borrow` in lower.saw).
     borrow_spine: Int
     borrow_mark: Int
+    // The derived getitem a value read of a part of its element reads in
+    // place, its window opened instead of the element copied; -1 outside
+    // one (`partial_getitem_of` in lower.saw).
+    partial_read: Int
 }
 
 extension MirProgram: NoCopy {}
@@ -283,7 +287,8 @@ func mir_empty_program(tc: TcProgram) -> MirProgram {
                copy_costs: Vector<Int>(), statement_windows: Vector<Int>(), refused: false, moved_parts: Vector<Int>(),
                leftover_parts: Vector<Int>(), release_fields: Vector<Int>(), release_types: Vector<Int>(),
                aux: Vector<Int>(), accessors: Vector<MirAccessor>(), accessor_of: Vector<Int>(),
-               order_now: 0, at: -1, at_closing: false, lend_top_open: -1, borrow_spine: -1, borrow_mark: 0)
+               order_now: 0, at: -1, at_closing: false, lend_top_open: -1, borrow_spine: -1, borrow_mark: 0,
+               partial_read: -1)
 }
 
 extension MirProgram {

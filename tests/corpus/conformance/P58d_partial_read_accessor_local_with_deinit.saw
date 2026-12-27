@@ -1,0 +1,28 @@
+// Conformance row P58 - an accessor local with a printing `deinit`, dropped once the accessor ends
+//
+// EXPECT: panic
+// EXPECT-OUTPUT:
+// open 1
+// guard 1 dropped
+// EXPECT-PANIC-CONTAINS: guard 1 dropped
+// EXPECT-PANIC-CONTAINS: index out of range
+
+struct Node { n: Int, blocks: [Int; 4] }
+struct Guard { tag: Int }
+extension Guard: Copy {
+    func copy(&self) -> Guard { Guard(tag: self.tag) }
+    func deinit(&var self) { print("guard {self.tag} dropped") }
+}
+struct Logged { nodes: [Node; 2] }
+extension Logged {
+    func [](&self, i: Int) borrows -> &Node {
+        let g = Guard(tag: i)
+        print("open {g.tag}")
+        lend self.nodes[i]
+    }
+}
+func read(l: &Logged, i: Int, bad: Int) -> Int { l[i].blocks[bad] }
+func main() {
+    let l = Logged(nodes: [Node(n: 1, blocks: [1, 2, 3, 4]), Node(n: 2, blocks: [5, 6, 7, 8])])
+    print(read(&l, 1, 9))
+}

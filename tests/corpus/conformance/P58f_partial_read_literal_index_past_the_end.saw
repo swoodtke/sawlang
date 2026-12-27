@@ -1,0 +1,27 @@
+// Conformance row P58 - a literal index past the end of a part, after an accessor that prints once it ends
+//
+// A literal inside a fixed array's length cannot panic, so its part may be read
+// in place; one past the end can, and the element is copied: `close 1` prints
+// before the index panics.
+// EXPECT: panic
+// EXPECT-OUTPUT:
+// open 1
+// close 1
+// EXPECT-PANIC-CONTAINS: close 1
+// EXPECT-PANIC-CONTAINS: index out of range
+
+struct Node { n: Int, blocks: [Int; 4] }
+struct Logged { nodes: [Node; 2] }
+extension Logged {
+    func [](&self, i: Int) borrows -> &Node {
+        print("open {i}")
+        lend self.nodes[i]
+        print("close {i}")
+    }
+}
+
+func main() {
+    let logged = Logged(nodes: [Node(n: 1, blocks: [1, 2, 3, 4]), Node(n: 2, blocks: [5, 6, 7, 8])])
+    let past = logged[1].blocks[4]
+    print(past)
+}

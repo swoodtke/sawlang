@@ -1,0 +1,204 @@
+// Conformance row P58 - a read of a part of an element, `v[i].field`, prints what the copy would
+//
+// The compiler may read the part in place where the getitem is derived, the
+// element copies silently and nothing later can have an effect or panic
+// (spec, Subscripts). Every row prints what the copy prints, and the element
+// with a `String`, a declared `copy()`, a `deinit` or a type parameter is still
+// copied. `compiler/tests/mir/golden/partial_read.saw` pins which are read in
+// place.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// 2 330 5 45 1
+// 12 9
+// 7
+// 23
+// 22
+// 2100
+// 6
+// copy CNode
+// 32
+// drop DNode
+// 42
+// 52 51
+// open 1
+// close 1
+// 2
+// open 2
+// close 2
+// 4
+// 3 21 5 5 3
+// open 1
+// close 1
+// 4
+// open 0
+// close 0
+// 100
+// next 1
+// 3
+// next 1
+// 2
+// touch
+// 2
+// 2
+// 4
+// 3
+// 3
+// 2
+// twenty
+// n is 2 and a 30
+// 2
+// 2
+// 2
+// 3
+// 28
+// 3
+// drop DNode
+// drop DNode
+
+struct Inner { a: Int, b: Int }
+struct Node { n: Int, inner: Inner, blocks: [Int; 4], pair: (Int, Int), tag: Int? }
+struct SNode { name: String, n: Int }
+struct CNode { n: Int }
+extension CNode: Copy {
+    func copy(&self) -> CNode {
+        print("copy CNode")
+        CNode(n: self.n)
+    }
+}
+struct DNode { n: Int }
+extension DNode: Copy {
+    func copy(&self) -> DNode { DNode(n: self.n) }
+    func deinit(&var self) { print("drop DNode") }
+}
+struct Gen<T> { x: T, n: Int }
+
+struct Table { nodes: [Node; 3] }
+extension Table {
+    @synthesize(shared)
+    func [](&var self, i: Int) borrows -> &var Node { lend self.nodes[i] }
+    func total(&self) -> Int { self.nodes[0].n + self.nodes[1].n }
+}
+
+struct Logged { nodes: [Node; 3], log: Int }
+extension Logged {
+    func [](&self, i: Int) borrows -> &Node {
+        print("open {i}")
+        lend self.nodes[i]
+        print("close {i}")
+    }
+}
+
+struct Holder: NoCopy { t: Table, v: Vector<Node> }
+extension Holder {
+    func field_read(&self, i: Int) -> Int { self.t[i].n + self.v[i].n }
+}
+
+struct Echo { nodes: [Node; 2] }
+extension Echo {
+    func [](&self, i: Int) borrows -> &Node {
+        print("open {i}")
+        lend self.nodes[i]
+        print("close {i}")
+    }
+}
+
+func node(k: Int) -> Node {
+    Node(n: k, inner: Inner(a: k * 10, b: k * 100), blocks: [k, k + 1, k + 2, k + 3], pair: (k * 7, k * 8), tag: k)
+}
+
+func read_n(v: &Vector<Node>, i: Int) -> Int { v[i].n }
+func read_ab(v: &Vector<Node>, i: Int) -> Int { v[i].inner.a + v[i].inner.b }
+func read_block(v: &Vector<Node>, i: Int, k: Int) -> Int { v[i].blocks[k] }
+func read_pair(v: &Vector<Node>, i: Int) -> Int { v[i].pair.0 + v[i].pair.1 }
+func read_tag(v: &Vector<Node>, i: Int) -> Int { v[i].tag! }
+func read_table(t: &Table, i: Int) -> Int { t[i].n + t[i].blocks[2] }
+func read_nested(v: &Vector<Vector<Node>>, i: Int, j: Int) -> Int { v[i][j].n }
+func read_gen<T>(v: &Vector<Gen<T>>, i: Int) -> Int { v[i].n }
+func read_gen_int(v: &Vector<Gen<Int>>, i: Int) -> Int { v[i].n }
+
+func bump(n: &var Int, by: Int) { n += by }
+func next(c: &var Int) -> Int {
+    c += 1
+    print("next {c}")
+    c % 4
+}
+func touch(v: &var Vector<Node>) -> Int {
+    v[0].n += 1
+    print("touch")
+    1
+}
+
+func main() {
+    var v: Vector<Node> = [node(1), node(2), node(3)]
+    print("{read_n(&v, 1)} {read_ab(&v, 2)} {read_block(&v, 1, 3)} {read_pair(&v, 2)} {read_tag(&v, 0)}")
+
+    var table = Table(nodes: [node(4), node(5), node(6)])
+    print("{read_table(&table, 1)} {table.total()}")
+
+    var m: Map<Int, Node> = {:}
+    m[7] = node(7)
+    print(m[7].n)
+
+    let h = Holder(t: Table(nodes: [node(8), node(9), node(10)]), v: [node(11), node(12), node(13)])
+    print(h.field_read(2))
+
+    var nested: Vector<Vector<Node>> = [[node(20), node(21)], [node(22), node(23)]]
+    print(read_nested(&nested, 1, 0))
+    print(nested[0][1].inner.b)
+
+    var sn: Vector<SNode> = [SNode(name: "a", n: 5), SNode(name: "b", n: 6)]
+    let sn_n = sn[1].n
+    print(sn_n)
+    var cn: Vector<CNode> = [CNode(n: 31), CNode(n: 32)]
+    let cn_n = cn[1].n
+    print(cn_n)
+    var dn: Vector<DNode> = [DNode(n: 41), DNode(n: 42)]
+    let dn_n = dn[1].n
+    print(dn_n)
+    let gi: Vector<Gen<Int>> = [Gen(x: 1, n: 51), Gen(x: 2, n: 52)]
+    print("{read_gen_int(&gi, 1)} {read_gen(&gi, 0)}")
+
+    let logged = Logged(nodes: [node(1), node(2), node(3)], log: 0)
+    print(logged[1].n)
+    print(logged[2].blocks[1])
+
+    var nm: Map<Int, Node> = {:}
+    nm[3] = node(3)
+    let at = 2
+    print("{nm[3].n} {nm[3].pair.0} {nm[3].blocks[2]} {nm[3].blocks[at]} {nm[3].tag!}")
+
+    let echo = Echo(nodes: [node(1), node(2)])
+    print(echo[1].blocks[2])
+    print(echo[0].inner.b)
+
+    var c = 0
+    print(v[1].blocks[next(&var c)])
+    var d = 0
+    print(v[next(&var d)].n)
+    print(v[0].blocks[touch(&var v)])
+    print(v[0].n)
+
+    // the borrow rows
+    var w = v[0].n
+    bump(&var w, v[1].n)
+    print(w)
+    v[2].n = v[1].n + 1
+    print(v[2].n)
+    print(v[v[0].n % 3].n)
+    var k = 0
+    while v[k].n < 3 { k += 1 }
+    print(k)
+    match v[1].inner.a {
+        case 20 -> print("twenty"),
+        case _ -> print("other")
+    }
+    print("n is {v[1].n} and a {v[2].inner.a}")
+    print(v[1].blocks[1..3].len())
+    print(table[0].blocks[0..2].len())
+    borrow let e = v[1] { print(e.n) }
+    let whole = v[2]
+    print(whole.n)
+    let tot = v[1].inner.a + v[1].blocks[0] + table[2].n
+    print(tot)
+    print(v.len())
+}

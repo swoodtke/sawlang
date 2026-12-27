@@ -109,12 +109,12 @@ fn windows.nested(b: &var std.vector.Vector<std.vector.Vector<windows.Cell, std.
     }
 
     bb5: {
-        [] {L4 L5} _10 = ref(shared, (*_6));
-        [] {L4 L5 L6} _9 = window_open w3 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<windows.Cell, std.alloc.GlobalAllocator>) [move _10, const 1: Int] -> [present: bb6];
+        [] {L4 L5} _9 = ref(shared, (*_6));
+        [] {L4 L5 L6} _8 = window_open w3 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<windows.Cell, std.alloc.GlobalAllocator>) [move _9, const 1: Int] -> [present: bb6];
     }
 
     bb6: {
-        [] {L4 L5 L6 L7} _8 = copy (*_9);
+        [] {L4 L5 L6 L7} _10 = copy (*_8).n;
         [] {L4 L5 L6 L7} window_close w3 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<windows.Cell, std.alloc.GlobalAllocator>) -> [return: bb7];
     }
 
@@ -123,8 +123,7 @@ fn windows.nested(b: &var std.vector.Vector<std.vector.Vector<windows.Cell, std.
     }
 
     bb8: {
-        [] {} _11 = copy _8.n;
-        [] {} _0 = move _11;
+        [] {} _0 = move _10;
         [] {} return;
     }
 }

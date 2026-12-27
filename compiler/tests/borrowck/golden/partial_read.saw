@@ -1,0 +1,49 @@
+// A read of a part of an element reads it in place through a shared window
+// that closes where the part is copied, where the getitem is derived, the
+// element copies silently and nothing later can have an effect or panic
+// (spec, Subscripts); any other read copies the element first (SL-1438).
+
+struct Node { n: Int, pair: (Int, Int), blocks: [Int; 4] }
+struct Named { name: String, n: Int }
+struct Counted { n: Int }
+
+extension Counted: Copy {
+    func copy(&self) -> Counted { Counted(n: self.n) }
+}
+
+struct Echo { nodes: [Node; 2] }
+
+extension Echo {
+    func [](&self, i: Int) borrows -> &Node {
+        print("open")
+        lend self.nodes[i]
+        print("close")
+    }
+}
+
+func field(v: &Vector<Node>, i: Int) -> Int { v[i].n }
+func tuple(v: &Vector<Node>, i: Int) -> Int { v[i].pair.1 }
+func literal(v: &Vector<Node>, i: Int) -> Int { v[i].blocks[2] }
+func local_key(v: &Vector<Node>, i: Int, k: Int) -> Int { v[i].blocks[k] }
+func after_lend(e: &Echo, i: Int, k: Int) -> Int { e[i].blocks[k] }
+func literal_after_lend(e: &Echo, i: Int) -> Int { e[i].blocks[1] }
+func string_element(v: &Vector<Named>, i: Int) -> Int { v[i].n }
+func hook_element(v: &Vector<Counted>, i: Int) -> Int { v[i].n }
+func whole(v: &Vector<Node>, i: Int) -> Int { let e = v[i]; e.n }
+func effect_key(v: &Vector<Node>, i: Int, c: &var Int) -> Int { v[i].blocks[next(&var c)] }
+func nested(v: &Vector<Vector<Node>>, i: Int, j: Int) -> Int { v[i][j].n }
+func compare(v: &Vector<Node>, i: Int) -> Bool { v[i].n == 3 }
+func shown(v: &Vector<Node>, i: Int) { print("{v[i].n}") }
+func generic<T>(v: &Vector<(T, Int)>, i: Int) -> Int { v[i].1 }
+
+func next(c: &var Int) -> Int {
+    c += 1
+    c % 4
+}
+
+func take(n: Int, v: &var Vector<Node>) { v[0].n = n }
+
+func write(v: &var Vector<Node>, i: Int, j: Int) {
+    v[i].n = v[j].n + 1
+    take(v[i].n, &var v)
+}

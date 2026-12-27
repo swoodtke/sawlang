@@ -1,0 +1,25 @@
+// Conformance row P58 - an accessor with a `lend` in an `if` and another in the `else`
+//
+// EXPECT: panic
+// EXPECT-OUTPUT:
+// close 1
+// EXPECT-PANIC-CONTAINS: close 1
+// EXPECT-PANIC-CONTAINS: index out of range
+
+struct Node { n: Int, blocks: [Int; 4] }
+struct Logged { nodes: [Node; 2] }
+extension Logged {
+    func [](&self, i: Int) borrows -> &Node {
+        if i == 0 {
+            lend self.nodes[0]
+        } else {
+            lend self.nodes[1]
+        }
+        print("close {i}")
+    }
+}
+func read(l: &Logged, i: Int, bad: Int) -> Int { l[i].blocks[bad] }
+func main() {
+    let l = Logged(nodes: [Node(n: 1, blocks: [1, 2, 3, 4]), Node(n: 2, blocks: [5, 6, 7, 8])])
+    print(read(&l, 1, 9))
+}
