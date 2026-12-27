@@ -292,8 +292,11 @@ extension SystemError {
     //     Directory.set_current
     //     Env.core_count
     //     Env.executable_path
-    //     std.file.read_metadata
+    //     std.file.read_kind
     //     File.opened
+    //     File.metadata
+    //     File.permits
+    //     File.read_symbolic_link
     //     File.read
     //     File.write
     //     File.sought

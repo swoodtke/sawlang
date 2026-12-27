@@ -6634,6 +6634,75 @@ def check_owned_seams_provider(failures, counts):
         counts["run runtime providers linked"] = counts.get("run runtime providers linked", 0) + 1
 
 
+# The provider of the status, access and link-reading seams: a program over a
+# runtime outside the tree reads a file's metadata through bodies that fill 19, 17
+# or 14 words of the record, or answer `Unsupported` (SL-1430).
+FILE_STATUS_PROBE = "runtime_provider_file_status.saw"
+FILE_STATUS_SEAMS = ("__saw_rt_fs_status", "__saw_rt_descriptor_status", "__saw_rt_fs_access",
+                     "__saw_rt_fs_readlink")
+FILE_STATUS_LINES = (
+    b"one number on two devices: false\n"
+    b"the same number and device: true\n"
+    b"a number with its top bit set: 3 9223372036854775809\n"
+    b"a device with its top bit set: 18446744073709551614 4\n"
+    b"a system that numbers no files: false\n"
+    b"a size of 2^64 - 1: file too large\n"
+    b"a read-only file system: true\n"
+    b"permission denied: true\n"
+    b"not found: permits not found, link target, exists true, directory false\n"
+    b"the clock at 3.25 s, at the epoch, 1.5 s before it, one nanosecond before it: 3 250000000, 0 0, -2 500000000, -1 999999999\n"
+    b"19 words: 7 420 1 1000 100 3 4 4096 100.5 200.6 300.7 created 400 8\n"
+    b"19 words, open: 7 420 1 1000 100 3 4 4096 100.5 200.6 300.7 created 400 8\n"
+    b"19 words: permits true, link target, exists true, directory false\n"
+    b"17 words: 7 420 1 1000 100 3 4 4096 100.5 200.6 300.7 no creation time\n"
+    b"17 words, open: 7 420 1 1000 100 3 4 4096 100.5 200.6 300.7 no creation time\n"
+    b"a creation time of -1 nanoseconds: 7 420 1 1000 100 3 4 4096 100.5 200.6 300.7 no creation time\n"
+    b"an access time of -1 nanoseconds: not supported\n"
+    b"a modification time of 10^9 nanoseconds: other error\n"
+    b"14 words: not supported\n"
+    b"14 words, open: not supported\n"
+    b"14 words: permits true, link target, exists true, directory false\n"
+    b"1 word: not supported\n"
+    b"1 word: permits true, link target, exists true, directory false\n"
+    b"unsupported: not supported\n"
+    b"unsupported, open: not supported\n"
+    b"unsupported: permits not supported, link not supported, exists false, directory false\n"
+)
+
+
+def check_file_status_provider(failures, counts):
+    """`probes/runtime_provider_file_status.saw` built with `--runtime` at -O0
+    and -O2: sawc prints nothing, the binary defines each of
+    `FILE_STATUS_SEAMS` itself, and the program prints what std makes of each
+    record the provider fills."""
+    probe = os.path.join(PROBES, FILE_STATUS_PROBE)
+    mach_o = "-apple-" in build.clang_triple(TARGET or build.host_triple())
+    for speed in ("-O0", "-O2"):
+        where = "run %s --runtime %s" % (rel(probe), speed)
+        binary = os.path.join(OUT, "file_status_provider" + speed[1:])
+        r = subprocess.run([build.SAWC, "build", "--runtime", speed, "--std-root", "std"] + target_flags()
+                           + [rel(probe), "-o", binary], cwd=REPO, capture_output=True, text=True,
+                           timeout=BUILD_TIMEOUT)
+        said = (r.stdout + r.stderr).strip()
+        if r.returncode != 0 or said:
+            failures.append("%s: sawc exits %d: %s" % (where, r.returncode, said[:300]))
+            continue
+        symbols, why = object_symbols(binary, mach_o)
+        if symbols is None:
+            failures.append("%s: nm cannot read the binary: %s" % (where, why))
+            continue
+        missing = [seam for seam in FILE_STATUS_SEAMS if symbols.get(seam) != "T"]
+        if missing:
+            failures.append("%s: the binary does not define %s itself" % (where, ", ".join(missing)))
+            continue
+        code, out, err = execute(binary)
+        if code != 0 or out != FILE_STATUS_LINES:
+            failures.append("%s: the binary exits %s, not 0: %s%s"
+                            % (where, code, output_difference(out, FILE_STATUS_LINES), stderr_tail(code, err)))
+            continue
+        counts["run runtime providers linked"] = counts.get("run runtime providers linked", 0) + 1
+
+
 # The cooperative-executor provider probes: a cooperative group built against
 # `cooperative_executor_seams`, which defines no thread, pthread or offload
 # seam, and its pool twin, refused naming the thread seam.
@@ -8884,6 +8953,7 @@ CUSTOM_PROBES = {
     PROVIDER_MISSING_PROBE: check_provider_missing_seam,
     COOPERATIVE_PROBE: check_cooperative_provider,
     OWNED_SEAMS_PROBE: check_owned_seams_provider,
+    FILE_STATUS_PROBE: check_file_status_provider,
     POOL_REFUSED_PROBE: check_pool_provider_refused,
     **{name: check_background_provider(name) for name in BACKGROUND_PROVIDERS},
     "executable_path.saw": check_executable_path,

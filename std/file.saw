@@ -16,12 +16,13 @@
 //! the file found; the deinit only releases the descriptor (SL:hazards S28).
 
 import std.data.{Data}
-import std.path.{Path}
+import std.path.{Path, system_text}
 import std.spinlock.{SpinLock}
 import std.systemerror.{SystemError, SystemErrorKind, system_error_kind}
 import std.task.{__saw_park_channel, io_wait, yield_now}
 import std.taskgroup.{__saw_exec_channel_park}
 import std.thread.{ThreadEvent, notify_observer}
+import std.time.{Timestamp}
 
 extern "C" {
     // Each returns its natural non-negative result (a descriptor, a byte
@@ -40,10 +41,20 @@ extern "C" {
     blocking func __saw_rt_fs_lock(fd: Int) safe -> Int
     func __saw_rt_fs_try_lock(fd: Int) safe -> Int
     func __saw_rt_fs_unlock(fd: Int) safe -> Int
-    // Three words through `out`: the kind, the size and the modification time
-    // of what `path` names, or, with a nonzero `follow`, of what a link there
-    // leads to. 0, or a negated portable tag.
-    func __saw_rt_fs_metadata(path: UnsafePointer<Int8>, follow: Int, out: UnsafePointer<Int64>) -> Int
+    // Fills up to `count` words of the status record (runtime/ABI.md) for what
+    // `path` names, or, with a nonzero `follow`, for what a link there leads to,
+    // and answers how many it filled, or a negated portable tag. `directory` is
+    // -1 for a path as a program gives it.
+    func __saw_rt_fs_status(directory: Int, path: UnsafePointer<Int8>, follow: Int, out: UnsafePointer<Int64>, count: Int) -> Int
+    // The same for the open file `fd`.
+    func __saw_rt_descriptor_status(fd: Int, out: UnsafePointer<Int64>, count: Int) -> Int
+    // 0 when this process may use `path` as `wanted` says, a negated tag when
+    // it may not or cannot be asked.
+    func __saw_rt_fs_access(directory: Int, path: UnsafePointer<Int8>, wanted: Int, follow: Int) -> Int
+    // The text a symbolic link holds, the caller's to give back through
+    // `__saw_rt_release_text`, or NULL with the positive tag in `status_out`.
+    func __saw_rt_fs_readlink(directory: Int, path: UnsafePointer<Int8>, status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>?
+    func __saw_rt_release_text(text: UnsafePointer<Int8>)
     // Whether a read would return without waiting: 1, 0, 2 when it would wait
     // where the reactor cannot say when, 3 when the reactor would report bytes
     // and not the end, or a negated tag. A nonzero `wait` blocks the thread
@@ -118,7 +129,21 @@ static NAP_START_MS: UInt64 = 1
 static NAP_MAX_MS: UInt64 = 32
 static NANOS_PER_MS: UInt64 = 1_000_000
 
+// The status record's length (runtime/ABI.md).
+static STATUS_WORDS: Int = 19
+// A path as a program gives it, and the two answers to a link in its last place.
+static NO_DIRECTORY: Int = -1
+static NO_FOLLOW: Int = 0
+static FOLLOW: Int = 1
+// What a time's nanoseconds say when the system keeps no such time, and the most
+// a real one holds.
+static NO_TIME: Int64 = -1
+static MAX_NANOSECONDS: Int64 = 999_999_999
+
 /// What a path names, as `File.metadata` reports it.
+///
+/// A `match` over a kind ends in `case _`: a system may have a kind this
+/// list does not, and it is `Other` until the list grows.
 public enum FileKind {
     /// A regular file.
     case File,
@@ -126,28 +151,76 @@ public enum FileKind {
     case Directory,
     /// A symbolic link, whatever it leads to.
     case SymbolicLink,
-    /// Anything else, such as a pipe, a socket or a device.
+    /// A pipe, which `mkfifo` makes and a shell's `|` joins.
+    case Pipe,
+    /// A socket that has a name in the file system.
+    case Socket,
+    /// A device that is read and written a byte at a time, such as a terminal
+    /// or `/dev/null`.
+    case CharacterDevice,
+    /// A device that is read and written in blocks, such as a disk.
+    case BlockDevice,
+    /// What the system has no name for here.
     case Other
 }
 
-/// What the system records about the file a path names.
+/// What a program may ask of a file, for `File.permits`.
+public enum FileAccess {
+    /// To read the file, or list the directory.
+    case Read,
+    /// To write the file, or add and remove names in the directory.
+    case Write,
+    /// To run the file, or search the directory.
+    case Execute
+}
+
+/// What the system records about a file.
+///
+/// A program cannot build one: it comes from `File.metadata`, which lets a
+/// later release add a field without breaking a program that reads it.
 public struct FileMetadata {
+    /// What the file is.
+    kind: FileKind
     /// The size in bytes. For a symbolic link it is the length of the path the
     /// link holds; for a directory or a device it is whatever the system
     /// reports, which says nothing portable.
     size: Int
-    /// When the contents last changed, in seconds since the Unix epoch, as
-    /// `std.time.unix_timestamp` counts them.
-    modified: Int64
-    /// What the path names.
-    kind: FileKind
-}
-
-// The kind and size the metadata seam writes, then the time, in its order.
-struct RawMetadata {
-    kind: Int64
-    size: Int64
-    modified: Int64
+    /// The permissions, the low twelve bits: `0o644` is read and write for the
+    /// owner and read for everyone else, and `0o4000`, `0o2000` and `0o1000`
+    /// are the set-user-id, set-group-id and sticky bits.
+    mode: Int
+    /// How many names the file has.
+    links: Int
+    /// The number of the user who owns the file, or 0 where the system has no
+    /// users.
+    owner: Int
+    /// The number of the file's group, or 0 where the system has no groups.
+    group: Int
+    /// The number of the device that holds the file. With `inode` it tells one
+    /// file from another (`is_same_file`). It is the system's bits, whatever
+    /// they are, and means nothing but equality.
+    device: UInt64
+    /// The file's number on its device, the system's bits as `device` is.
+    inode: UInt64
+    /// The bytes the file takes on the disk, which is more than `size` for a
+    /// file the system rounds up, and less for one with holes.
+    allocated: Int
+    /// For a device file, the major and the minor number of the device it
+    /// stands for, and 0 for any other file.
+    device_major: Int
+    device_minor: Int
+    /// When the file was last read.
+    accessed: Timestamp
+    /// When the contents last changed.
+    modified: Timestamp
+    /// When the file or its status (its mode, owner or links) last changed.
+    changed: Timestamp
+    /// When the file was made, or `None` on a system or a file system that
+    /// keeps no such time.
+    created: Timestamp?
+    // Keeps a program from building one, so that a field added later breaks
+    // no program that reads this.
+    private sealed: Bool
 }
 
 /// A file opened for reading or created for writing, its descriptor
@@ -732,28 +805,164 @@ extension File {
     /// may reach it; a path holding a NUL byte names nothing.
     public static func exists(path: Path) unsafe -> Bool {
         let text = path.as_string()
-        var raw = RawMetadata(kind: 0, size: 0, modified: 0)
+        var none = [0 as Int64; 1]
         if borrow let name = text.c_string() {
-            __saw_rt_fs_metadata(name, 1, (&var raw) as UnsafePointer<Int64>) == 0
+            __saw_rt_fs_status(NO_DIRECTORY, name, FOLLOW, (&var none) as UnsafePointer<Int64>, 0) >= 0
         } else {
             false
         }
     }
 
-    /// Returns the size, the modification time and the kind of what `path`
-    /// names, without opening it.
+    /// Returns what the system records about the file `path` names, without
+    /// opening it.
     ///
-    /// The last component is not followed: a symbolic link is reported as
-    /// `SymbolicLink`, with its own size and time, whether or not its target
-    /// exists. Resolve the path with `Path.canonical` first to ask about the
-    /// target. The search permission of each directory on the way is needed,
+    /// A symbolic link in the last place is reported as itself, with its own
+    /// size and times, whether or not its target exists, unless `follow_links`
+    /// is `true`, which reports what it leads to. A link on the way is always
+    /// followed. The search permission of each directory on the way is needed,
     /// and no permission on the file itself.
     ///
     /// Returns `Err(SystemError)` naming `path` with the cause of a failing
-    /// lstat(2), such as `NotFound`, or `InvalidArgument` for a path holding a
-    /// NUL byte.
-    public static func metadata(path: Path) -> Result<FileMetadata, SystemError> {
-        read_metadata("lstat", path, follow: false)
+    /// lstat(2) or stat(2), such as `NotFound`, `PermissionDenied`, or
+    /// `NotDirectory` for a path through a file; a path holding a NUL byte is
+    /// `InvalidArgument`. A runtime that keeps none of the record's later words,
+    /// or none of a time that every file has, answers `Unsupported`, and a
+    /// target whose size or number does not fit an `Int`, as on a 32-bit system,
+    /// `FileTooLarge`.
+    ///
+    /// ```saw
+    /// import std.file.{File, FileKind}
+    /// import std.path.{Path}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     let found = try File.metadata(Path(s: "Saw.toml"), follow_links: true)
+    ///     if found.kind == FileKind.File {
+    ///         print("{found.size} bytes, mode {found.mode}")
+    ///     }
+    /// }
+    /// ```
+    public static func metadata(path: Path, follow_links: Bool = false) unsafe -> Result<FileMetadata, SystemError> {
+        let operation = if follow_links { "stat" } else { "lstat" }
+        let text = path.as_string()
+        var words = [0 as Int64; STATUS_WORDS]
+        let record = (&var words) as UnsafePointer<Int64>
+        if borrow let name = text.c_string() {
+            let given = __saw_rt_fs_status(NO_DIRECTORY, name, if follow_links { FOLLOW } else { NO_FOLLOW }, record, STATUS_WORDS)
+            if given < 0 {
+                return SystemError.of(operation, 0 - given, text)
+            }
+            return metadata_of(operation, text, record, given)
+        } else {
+            return SystemError.raised(operation, SystemErrorKind.InvalidArgument, text)
+        }
+    }
+
+    /// Returns what the system records about this open file.
+    ///
+    /// The same record as `File.metadata`, of the file itself and not of a
+    /// name: it holds when the file has been renamed or its last name removed.
+    /// Returns `Err(SystemError)` with the cause of a failing fstat(2), and
+    /// `InvalidArgument` for a file already closed.
+    ///
+    /// ```saw
+    /// import std.file.{File}
+    /// import std.path.{Path}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     let path = Path(s: "Saw.toml")
+    ///     let file = try File.open(path)
+    ///     let named = try File.metadata(path)
+    ///     let open = try file.metadata()
+    ///     print(named.is_same_file(&open))     // prints: true
+    /// }
+    /// ```
+    public func metadata(&self) unsafe -> Result<FileMetadata, SystemError> {
+        if self.descriptor < 0 {
+            return SystemError.raised("fstat", SystemErrorKind.InvalidArgument)
+        }
+        var words = [0 as Int64; STATUS_WORDS]
+        let record = (&var words) as UnsafePointer<Int64>
+        let given = __saw_rt_descriptor_status(self.descriptor, record, STATUS_WORDS)
+        if given < 0 {
+            return SystemError.of("fstat", 0 - given)
+        }
+        return metadata_of("fstat", None, record, given)
+    }
+
+    /// Returns whether this process may use the file `path` names as `access`
+    /// says, by its effective user and group.
+    ///
+    /// `Ok(false)` is a refusal: `PermissionDenied`, or a write to a read-only
+    /// file system. A path that cannot be asked about, because it is not there
+    /// or runs through a file, is an `Err` and not a `false`. A link in the last
+    /// place is followed. Superusers may read and write any file, and run one
+    /// that has some execute bit. The answer is the system's at this moment;
+    /// opening the file is the only test that cannot be raced.
+    ///
+    /// ```saw
+    /// import std.file.{File, FileAccess}
+    /// import std.path.{Path}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     let runnable = try File.permits(Path(s: "/bin/sh"), FileAccess.Execute)
+    ///     print(runnable)                      // prints: true
+    /// }
+    /// ```
+    public static func permits(path: Path, access: FileAccess) unsafe -> Result<Bool, SystemError> {
+        let text = path.as_string()
+        if borrow let name = text.c_string() {
+            let status = __saw_rt_fs_access(NO_DIRECTORY, name, access_bits(access), FOLLOW)
+            if status == 0 {
+                return true
+            }
+            let kind = system_error_kind(0 - status)
+            if kind == SystemErrorKind.PermissionDenied || kind == SystemErrorKind.ReadOnlyFileSystem {
+                return false
+            }
+            return SystemError.of("access", 0 - status, text)
+        } else {
+            return SystemError.raised("access", SystemErrorKind.InvalidArgument, text)
+        }
+    }
+
+    /// Returns the path the symbolic link at `path` holds, as it was written:
+    /// it may be relative, and need not name anything.
+    ///
+    /// Returns `Err(SystemError)` with the cause of a failing readlink(2):
+    /// `InvalidArgument` for a name that is no link, `NotFound` for none at all,
+    /// and `InvalidUtf8` for a target that is not text, which no `Path` holds
+    /// yet (SL-902).
+    ///
+    /// ```saw
+    /// import std.file.{File}
+    /// import std.path.{Path}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     let target = try File.read_symbolic_link(Path(s: "/var"))
+    ///     print(target.as_string())            // prints: private/var (on macOS)
+    /// }
+    /// ```
+    public static func read_symbolic_link(path: Path) unsafe -> Result<Path, SystemError> {
+        let text = path.as_string()
+        if borrow let name = text.c_string() {
+            var status = 0
+            guard let held = __saw_rt_fs_readlink(NO_DIRECTORY, name, (&var status) as UnsafePointer<Int>) else {
+                return SystemError.of("readlink", status, text)
+            }
+            var length = 0
+            while held[length] != 0 {
+                length = length + 1
+            }
+            let decoded = system_text("readlink", text, held, length)
+            __saw_rt_release_text(held)
+            return Path(s: try decoded)
+        } else {
+            return SystemError.raised("readlink", SystemErrorKind.InvalidArgument, text)
+        }
     }
 
     /// Removes the file at `path`.
@@ -888,34 +1097,119 @@ extension File {
     }
 }
 
-// What the system records of what `path` names, or, with `follow`, of what a
-// symbolic link there leads to.
-public(package) func read_metadata(operation: String, path: Path, follow: Bool) unsafe -> Result<FileMetadata, SystemError> {
+// The kind of what `path` names, or with `follow`, of what a link there leads
+// to, from the first word of the status record alone: no size or number of it
+// can stop a 32-bit program.
+public(package) func read_kind(operation: String, path: Path, follow: Bool) unsafe -> Result<FileKind, SystemError> {
     let text = path.as_string()
-    var raw = RawMetadata(kind: 0, size: 0, modified: 0)
+    var words = [0 as Int64; 1]
     if borrow let name = text.c_string() {
-        let status = __saw_rt_fs_metadata(name, if follow { 1 } else { 0 }, (&var raw) as UnsafePointer<Int64>)
-        if status != 0 {
-            return SystemError.of(operation, 0 - status, text)
+        let given = __saw_rt_fs_status(NO_DIRECTORY, name, if follow { FOLLOW } else { NO_FOLLOW }, (&var words) as UnsafePointer<Int64>, 1)
+        if given < 0 {
+            return SystemError.of(operation, 0 - given, text)
         }
-        // An `Int` of 32 bits holds no size past 2 GiB.
-        if raw.size > Int.max as Int64 {
-            return SystemError.raised(operation, SystemErrorKind.FileTooLarge, text)
+        if given < 1 {
+            return SystemError.raised(operation, SystemErrorKind.Unsupported, text)
         }
-        return FileMetadata(size: raw.size as Int, modified: raw.modified, kind: file_kind(raw.kind))
+        return file_kind(words[0])
     } else {
         return SystemError.raised(operation, SystemErrorKind.InvalidArgument, text)
     }
 }
 
-// The kind the metadata seam's number stands for (runtime/ABI.md).
+// The kind the status record's word 0 stands for (runtime/ABI.md); a number
+// this list lacks is `Other`.
 func file_kind(number: Int64) -> FileKind {
     match number {
         case 0 -> FileKind.File,
         case 1 -> FileKind.Directory,
         case 2 -> FileKind.SymbolicLink,
+        case 4 -> FileKind.Pipe,
+        case 5 -> FileKind.Socket,
+        case 6 -> FileKind.CharacterDevice,
+        case 7 -> FileKind.BlockDevice,
         case _ -> FileKind.Other
     }
+}
+
+// The bits `__saw_rt_fs_access` asks for.
+func access_bits(access: FileAccess) -> Int {
+    match access {
+        case Read -> 4,
+        case Write -> 2,
+        case Execute -> 1
+    }
+}
+
+// An error of `operation`, naming `subject` when there is one.
+func status_error(operation: String, kind: SystemErrorKind, subject: String?) -> SystemError {
+    if let text = subject {
+        return SystemError.raised(operation, kind, text)
+    }
+    SystemError.raised(operation, kind)
+}
+
+// A word of the record that counts something (a size, a number of names, a user,
+// a device's number) as an `Int`, or `FileTooLarge` where the system's number does
+// not fit: a size past 2 GiB on a 32-bit target, and a word that is negative,
+// since a system's counts are unsigned and one with its top bit set is too large
+// for an `Int`. The device and the file number are bits and never come here.
+func status_int(operation: String, subject: String?, value: Int64) -> Result<Int, SystemError> {
+    if value < 0 || value > Int.max as Int64 {
+        return status_error(operation, SystemErrorKind.FileTooLarge, subject)
+    }
+    value as Int
+}
+
+// The time held in words `at` and `at + 1` of the record, or `None` where the
+// runtime gave fewer words or says the system keeps no such time (nanoseconds of
+// -1). A nanosecond count outside 0 to 999_999_999 otherwise is no time.
+func status_time(operation: String, subject: String?, words: UnsafePointer<Int64>, given: Int, at: Int) unsafe -> Result<Timestamp?, SystemError> {
+    if given < at + 2 {
+        return None
+    }
+    let nanoseconds = words[at + 1]
+    if nanoseconds == NO_TIME {
+        return None
+    }
+    if nanoseconds < 0 || nanoseconds > MAX_NANOSECONDS {
+        return status_error(operation, SystemErrorKind.Unknown, subject)
+    }
+    Timestamp(seconds: words[at], nanoseconds: nanoseconds as Int32)
+}
+
+// THE METADATA FUNNEL: a status record of `given` words at `words`, which a
+// runtime filled as far as it could, as the `FileMetadata` it describes. A word
+// the runtime left out of a field that every file has is `Unsupported`, never
+// a 0 in its place; the creation time alone may be absent.
+// ENTRY POINTS:
+//     File.metadata (a path)
+//     File.metadata (an open file)
+func metadata_of(operation: String, subject: String?, words: UnsafePointer<Int64>, given: Int) unsafe -> Result<FileMetadata, SystemError> {
+    // The times are the last words every file has, so a record that holds them
+    // holds each word before them, and the others are read only after.
+    guard let accessed = try status_time(operation, subject, words, given, 11) else {
+        return status_error(operation, SystemErrorKind.Unsupported, subject)
+    }
+    guard let modified = try status_time(operation, subject, words, given, 13) else {
+        return status_error(operation, SystemErrorKind.Unsupported, subject)
+    }
+    guard let changed = try status_time(operation, subject, words, given, 15) else {
+        return status_error(operation, SystemErrorKind.Unsupported, subject)
+    }
+    let created = try status_time(operation, subject, words, given, 17)
+    let size = try status_int(operation, subject, words[1])
+    let links = try status_int(operation, subject, words[3])
+    let owner = try status_int(operation, subject, words[4])
+    let group = try status_int(operation, subject, words[5])
+    let allocated = try status_int(operation, subject, words[8])
+    let device_major = try status_int(operation, subject, words[9])
+    let device_minor = try status_int(operation, subject, words[10])
+    return FileMetadata(kind: file_kind(words[0]), size: size, mode: try status_int(operation, subject, words[2]),
+                        links: links, owner: owner, group: group,
+                        device: UInt64.from(truncating: words[6]), inode: UInt64.from(truncating: words[7]), allocated: allocated,
+                        device_major: device_major, device_minor: device_minor,
+                        accessed: accessed, modified: modified, changed: changed, created: created, sealed: true)
 }
 
 // Refuses a read of no bytes: it answers an empty `Ok`, which would read as
@@ -1121,5 +1415,32 @@ extension File: NoCopy {
         if self.descriptor >= 0 {
             let _ = __saw_rt_descriptor_close(self.descriptor)
         }
+    }
+}
+
+extension FileMetadata {
+    /// Returns whether both describe one file, under whatever names.
+    ///
+    /// Two names of a file, a name and an open `File`, and a link followed to its
+    /// target describe one; two files with the same contents do not. A system
+    /// that numbers no files (`inode` 0 on `device` 0) cannot say, and answers
+    /// `false`.
+    ///
+    /// ```saw
+    /// import std.file.{File}
+    /// import std.path.{Path}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     let first = try File.metadata(Path(s: "Saw.toml"))
+    ///     let again = try File.metadata(Path(s: "./Saw.toml"))
+    ///     print(first.is_same_file(&again))    // prints: true
+    /// }
+    /// ```
+    public func is_same_file(&self, other: &FileMetadata) -> Bool {
+        if self.device == 0 && self.inode == 0 {
+            return false
+        }
+        self.device == other.device && self.inode == other.inode
     }
 }

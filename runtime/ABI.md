@@ -978,7 +978,8 @@ files and supplies none of them.
   (`0` a regular file, `1` a directory, `2` a symbolic link, `3` anything else),
   the size in bytes, and the modification time in seconds since the Unix epoch,
   as `__saw_rt_unix_timestamp_secs` counts them. It is `__saw_rt_fs_status`'s
-  record cut down, and goes when std no longer calls it; the hosted body asks
+  record cut down. std no longer calls it; it stays declared for one release,
+  since a pinned seed's own std may, and goes after. The hosted body asks
   `__saw_rt_fs_status`, in `shim.c`.
 - `__saw_rt_fs_readable(fd: word, wait: word) -> word` — whether a read of `fd`
   would return without waiting: `1`, `0` for one that would wait, `2` for one

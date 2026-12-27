@@ -1,5 +1,5 @@
 // probe: stated
-// about: `File.metadata` reports a file's size, whole-second modification time and kind, a link itself and never its target, and the cause when it cannot (SL-1365)
+// about: `File.metadata` reports a file's size, modification time and kind, a link itself and never its target, and the cause when it cannot (SL-1365)
 // speeds: -O0 -O2
 // prints: file: 5 file
 // prints: fresh: true
@@ -11,8 +11,8 @@
 // prints: link to the directory: link, 6 bytes
 // prints: link to nothing: link, 7 bytes
 // prints: through the link: file
-// prints: fifo: other
-// prints: device: other
+// prints: fifo: pipe
+// prints: device: character device
 // prints: empty: 0 file
 // prints: missing: lstat "missing" failed (not found)
 // prints: under a file: true
@@ -61,6 +61,10 @@ func kind_name(kind: FileKind) -> String {
         case File -> "file",
         case Directory -> "directory",
         case SymbolicLink -> "link",
+        case Pipe -> "pipe",
+        case Socket -> "socket",
+        case CharacterDevice -> "character device",
+        case BlockDevice -> "block device",
         case Other -> "other"
     }
 }
@@ -78,14 +82,14 @@ func main() {
     write("plain", "hello")
     let plain = about("plain")
     print("file: {} {}", plain.size, kind_name(plain.kind))
-    print("fresh: {}", plain.modified >= before - 2 && plain.modified <= unix_timestamp() + 2)
+    print("fresh: {}", plain.modified.seconds >= before - 2 && plain.modified.seconds <= unix_timestamp() + 2)
     write("plain", "nine byte")
     print("grown: {} {}", about("plain").size, kind_name(about("plain").kind))
 
     shell("touch -t 200001010000.00 plain && touch -t 196912310000.00 old && mkdir folder")
     shell("ln -s plain a && ln -s folder b && ln -s nowhere c && mkfifo pipe")
-    print("touched: {} {}", about("plain").modified, kind_name(about("plain").kind))
-    print("before the epoch: {}", about("old").modified)
+    print("touched: {} {}", about("plain").modified.seconds, kind_name(about("plain").kind))
+    print("before the epoch: {}", about("old").modified.seconds)
     print("directory: {}", kind_name(about("folder").kind))
     print("link to the file: {}, {} bytes", kind_name(about("a").kind), about("a").size)
     print("link to the directory: {}, {} bytes", kind_name(about("b").kind), about("b").size)

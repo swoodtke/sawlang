@@ -5,7 +5,7 @@
 //! disk, and unbounded on a network filesystem that has stopped answering.
 
 import std.env.{c_string_length}
-import std.file.{FileKind, read_metadata}
+import std.file.{FileKind, read_kind}
 import std.path.{Path, system_text}
 import std.systemerror.{SystemError, SystemErrorKind}
 
@@ -227,8 +227,8 @@ extension Directory {
     /// one: `File.exists` answers for either, and `File.metadata` says which a
     /// path names. A path holding a NUL byte names nothing.
     public static func exists(path: Path) -> Bool {
-        match read_metadata("stat", path, follow: true) {
-            case Ok(found) -> found.kind == FileKind.Directory,
+        match read_kind("stat", path, follow: true) {
+            case Ok(kind) -> kind == FileKind.Directory,
             case Err(_) -> false
         }
     }

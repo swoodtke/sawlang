@@ -69,8 +69,14 @@ func main() {
   when its value dies; `close()` reports the error.
 - `lock()` waits for a whole-file lock, and parks a task; `try_lock()` returns
   `Ok(false)` when another process has it.
-- `File.metadata(path)` gives `size`, `modified` (seconds, as
-  `unix_timestamp()`) and `kind`; a link is reported as itself.
+- `File.metadata(path)` gives `kind`, `size`, `mode`, `links`, `owner`,
+  `group`, `device`, `inode`, `allocated` and the times `accessed`, `modified`
+  and `changed`, each a `std.time.Timestamp` (`seconds`, `nanoseconds`; ordered,
+  hashable), and `created`, a `Timestamp?`. A link is reported as itself unless
+  `follow_links: true`; `file.metadata()` asks the open file. `a.is_same_file(&b)`
+  tells two names of one file. A `match` over `FileKind` ends in `case _`.
+  `File.permits(path, FileAccess.Read)` is `Ok(false)` for a refusal;
+  `File.read_symbolic_link(path)` gives what a link holds.
 - `Directory` has `list`, `create`, `create_all` (like `mkdir -p`), `remove`,
   `exists`, `current` and `set_current`. `Directory.exists` is false for a file,
   `File.exists` true for either. `Path` has `join`, `parent`, `file_name`,

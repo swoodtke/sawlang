@@ -16,6 +16,7 @@
 extern "C" {
     func __saw_rt_clock_monotonic_nanos() safe -> Int64
     func __saw_rt_unix_timestamp_secs() safe -> Int64
+    func __saw_rt_clock_realtime_nanos() safe -> Int64
 }
 
 /// A point on the monotonic clock.
@@ -65,4 +66,47 @@ extension Instant {
 /// Timing anything belongs to `Instant`.
 public func unix_timestamp() -> Int64 {
     __saw_rt_unix_timestamp_secs()
+}
+
+static NANOS_PER_SECOND: Int64 = 1_000_000_000
+
+/// A moment on the wall clock, as seconds and nanoseconds since the Unix
+/// epoch (1970-01-01T00:00:00Z).
+///
+/// `nanoseconds` counts forward from `seconds` and is 0 to 999_999_999, so a
+/// moment before 1970 has a negative `seconds`: one nanosecond before the epoch
+/// is -1 seconds and 999_999_999 nanoseconds. Every `Timestamp` the system
+/// gives is so, and they compare by that order. A file system keeps times at its
+/// own step and range, so a time set and read back may differ.
+///
+/// ```saw
+/// import std.time.{Timestamp}
+///
+/// func main() {
+///     let before = Timestamp(seconds: -5, nanoseconds: 123_456_789)
+///     let epoch = Timestamp(seconds: 0, nanoseconds: 0)
+///     print(before < epoch)      // prints: true
+/// }
+/// ```
+@synthesize
+public struct Timestamp: Equatable, Comparable, Hashable {
+    seconds: Int64
+    nanoseconds: Int32
+}
+
+extension Timestamp {
+    /// Returns the wall clock's moment now.
+    ///
+    /// The clock is settable and can step backward. Timing anything belongs to
+    /// `Instant`.
+    public static func now() -> Timestamp {
+        let total = __saw_rt_clock_realtime_nanos()
+        var seconds = total / NANOS_PER_SECOND
+        var nanoseconds = total % NANOS_PER_SECOND
+        if nanoseconds < (0 as Int64) {
+            seconds = seconds - (1 as Int64)
+            nanoseconds = nanoseconds + NANOS_PER_SECOND
+        }
+        Timestamp(seconds: seconds, nanoseconds: nanoseconds as Int32)
+    }
 }

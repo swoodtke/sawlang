@@ -1,0 +1,138 @@
+// probe: custom
+// about: std reads a file's metadata through a runtime of the program's own that fills all 19 words of the record, 17 or 14 of them, or answers `Unsupported`: a missing creation time is `None`, a missing word of any other field or a refused seam is `Unsupported`, and never a 0 in its place (SL-1430)
+// Built with `--runtime` against `file_status_provider`, `owned_seams_provider`
+// and `cooperative_executor_seams`, so each answer is the provider's own.
+import cooperative_executor_seams
+import file_status_provider.{answer_access, change, fill, refuse, set_clock}
+import owned_seams_provider
+import std.directory.{Directory}
+import std.file.{File, FileAccess, FileMetadata}
+import std.path.{Path}
+import std.time.{Timestamp}
+
+func describe(found: &FileMetadata) -> String {
+    var created = "no creation time"
+    if let made = found.created {
+        created = "created {made.seconds} {made.nanoseconds}"
+    }
+    "{found.size} {found.mode} {found.links} {found.owner} {found.group} {found.device} {found.inode} {found.allocated} {found.accessed.seconds}.{found.accessed.nanoseconds} {found.modified.seconds}.{found.modified.nanoseconds} {found.changed.seconds}.{found.changed.nanoseconds} {created}"
+}
+
+func by_path() -> String {
+    match File.metadata(Path(s: "anything")) {
+        case Ok(found) -> describe(&found),
+        case Err(e) -> "{e.kind()}"
+    }
+}
+
+func by_file() -> String {
+    match File.open(Path(s: "anything")) {
+        case Ok(file) -> {
+            match file.metadata() {
+                case Ok(found) -> describe(&found),
+                case Err(e) -> "{e.kind()}"
+            }
+        },
+        case Err(e) -> "open {e.kind()}"
+    }
+}
+
+func asks() -> String {
+    let permits = match File.permits(Path(s: "anything"), FileAccess.Read) {
+        case Ok(yes) -> "{yes}",
+        case Err(e) -> "{e.kind()}"
+    }
+    let link = match File.read_symbolic_link(Path(s: "anything")) {
+        case Ok(target) -> target.as_string(),
+        case Err(e) -> "{e.kind()}"
+    }
+    "permits {permits}, link {link}, exists {File.exists(Path(s: "anything"))}, directory {Directory.exists(Path(s: "anything"))}"
+}
+
+func clock_says(nanoseconds: Int64) unsafe -> String {
+    set_clock(nanoseconds)
+    let moment = Timestamp.now()
+    return "{moment.seconds} {moment.nanoseconds}"
+}
+
+// The device and file number the provider's file has from now on.
+func numbered(device: Int, inode: Int) unsafe {
+    change(6, device)
+    change(7, inode)
+}
+
+func identity() -> String {
+    match File.metadata(Path(s: "anything")) {
+        case Ok(found) -> "{found.device} {found.inode}",
+        case Err(e) -> "{e.kind()}"
+    }
+}
+
+// Whether the file as it is now and as it was on the last call describe one file.
+func same_as(before: &FileMetadata) -> String {
+    match File.metadata(Path(s: "anything")) {
+        case Ok(now) -> "{before.is_same_file(&now)}",
+        case Err(e) -> "{e.kind()}"
+    }
+}
+
+func numbers_and_permits() unsafe {
+    fill(19)
+    numbered(3, 4)
+    let first = try! File.metadata(Path(s: "anything"))
+    numbered(5, 4)
+    print("one number on two devices: {same_as(&first)}")
+    numbered(3, 4)
+    print("the same number and device: {same_as(&first)}")
+    numbered(3, 0 - 9_223_372_036_854_775_807)
+    print("a number with its top bit set: {identity()}")
+    numbered(0 - 2, 4)
+    print("a device with its top bit set: {identity()}")
+    numbered(0, 0)
+    let nothing = try! File.metadata(Path(s: "anything"))
+    print("a system that numbers no files: {same_as(&nothing)}")
+    numbered(3, 4)
+    change(1, 0 - 1)
+    print("a size of 2^64 - 1: {by_path()}")
+    change(1, 7)
+    answer_access(30)
+    print("a read-only file system: {(try? File.permits(Path(s: "anything"), FileAccess.Write)) == false}")
+    answer_access(11)
+    print("permission denied: {(try? File.permits(Path(s: "anything"), FileAccess.Read)) == false}")
+    answer_access(10)
+    print("not found: {asks()}")
+    answer_access(0)
+}
+
+func main() unsafe {
+    numbers_and_permits()
+    print("the clock at 3.25 s, at the epoch, 1.5 s before it, one nanosecond before it: {clock_says(3_250_000_000)}, {clock_says(0)}, {clock_says(0 - 1_500_000_000)}, {clock_says(0 - 1)}")
+    fill(19)
+    print("19 words: {by_path()}")
+    print("19 words, open: {by_file()}")
+    print("19 words: {asks()}")
+    fill(17)
+    print("17 words: {by_path()}")
+    print("17 words, open: {by_file()}")
+    fill(19)
+    change(18, 0 - 1)
+    print("a creation time of -1 nanoseconds: {by_path()}")
+    change(18, 8)
+    change(12, 0 - 1)
+    print("an access time of -1 nanoseconds: {by_path()}")
+    change(12, 5)
+    change(14, 1_000_000_000)
+    print("a modification time of 10^9 nanoseconds: {by_path()}")
+    change(14, 6)
+    fill(14)
+    print("14 words: {by_path()}")
+    print("14 words, open: {by_file()}")
+    print("14 words: {asks()}")
+    fill(1)
+    print("1 word: {by_path()}")
+    print("1 word: {asks()}")
+    refuse()
+    print("unsupported: {by_path()}")
+    print("unsupported, open: {by_file()}")
+    print("unsupported: {asks()}")
+}

@@ -1,0 +1,87 @@
+// probe: module
+// about: a hosted provider's bodies of the status, access and link-reading seams that fills as many words of the record as the test says, or answers `Unsupported`, as a runtime outside the tree may (SL-1430)
+// The file it describes is the provider's own: a regular file of 7 bytes with
+// every time set to a number that names its word. `runtime_provider_file_status.saw`
+// builds against it, `owned_seams_provider` and `cooperative_executor_seams`.
+
+unsafe static var RECORD: [Int; 19] = [
+    0, 7, 0o644, 1, 1000, 100, 3, 4, 4096, 0, 0,
+    100, 5, 200, 6, 300, 7, 400, 8
+]
+unsafe static var FILLED: Int = 19
+unsafe static var REFUSING: Bool = false
+unsafe static var CLOCK: Int64 = 0
+unsafe static var ACCESS_TAG: Int = 0
+unsafe static var LINK_TEXT: [Int8; 7] = [116, 97, 114, 103, 101, 116, 0]
+
+static UNSUPPORTED: Int = 25
+static INVALID: Int = 14
+
+// The next answers fill `words` of the record.
+public func fill(words: Int) unsafe {
+    FILLED = words
+    REFUSING = false
+}
+
+// The next `__saw_rt_fs_access` answers `-tag`, or 0 for yes.
+public func answer_access(tag: Int) unsafe {
+    ACCESS_TAG = tag
+}
+
+// Sets word `index` of the record, which `fill` leaves as it is.
+public func change(index: Int, value: Int) unsafe {
+    RECORD[index] = value
+}
+
+// The wall clock `Timestamp.now` reads, in nanoseconds since the epoch.
+public func set_clock(nanoseconds: Int64) unsafe {
+    CLOCK = nanoseconds
+}
+
+// The next answers are `-Unsupported`, as a system with no such thing gives.
+public func refuse() unsafe {
+    REFUSING = true
+}
+
+func copy_record(out: UnsafePointer<Int>, count: Int) unsafe -> Int {
+    if count < 0 { return 0 - INVALID }
+    var given = FILLED
+    if count < given { given = count }
+    for i in 0..given {
+        out[i] = RECORD[i]
+    }
+    given
+}
+
+@export("__saw_rt_fs_status")
+func provided_fs_status(directory: Int, path: UnsafePointer<Int8>, follow: Int, out: UnsafePointer<Int>, count: Int) unsafe -> Int {
+    if REFUSING { return 0 - UNSUPPORTED }
+    copy_record(out, count)
+}
+
+@export("__saw_rt_descriptor_status")
+func provided_descriptor_status(fd: Int, out: UnsafePointer<Int>, count: Int) unsafe -> Int {
+    if REFUSING { return 0 - UNSUPPORTED }
+    copy_record(out, count)
+}
+
+@export("__saw_rt_fs_access")
+func provided_fs_access(directory: Int, path: UnsafePointer<Int8>, wanted: Int, follow: Int) unsafe -> Int {
+    if REFUSING { return 0 - UNSUPPORTED }
+    0 - ACCESS_TAG
+}
+
+@export("__saw_rt_fs_readlink")
+func provided_fs_readlink(directory: Int, path: UnsafePointer<Int8>, status_out: UnsafePointer<Int>) unsafe -> UnsafePointer<Int8> {
+    if REFUSING {
+        status_out[0] = UNSUPPORTED
+        return 0 as UnsafePointer<Int8>
+    }
+    status_out[0] = 0
+    (&var LINK_TEXT) as UnsafePointer<Int8>
+}
+
+@export("__saw_rt_clock_realtime_nanos")
+func provided_clock_realtime_nanos() unsafe -> Int64 {
+    CLOCK
+}

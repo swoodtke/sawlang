@@ -19171,12 +19171,43 @@ another process fills the pipe just before a task writes, the write holds the
 task's thread until the reader makes room, and so does a full terminal that Linux
 does not let the process open again.
 
-**What a path names.** `File.metadata(path:) -> Result<FileMetadata,
-SystemError>` reports a `size` in bytes, `modified`, the time the contents last
-changed in seconds since the Unix epoch, as `unix_timestamp()` counts them, and
-a `kind`: `FileKind.File`, `.Directory`, `.SymbolicLink` or `.Other`. It does not
-follow a link in the last component, so a link is `SymbolicLink` whether or not
-its target exists; `Path.canonical()` first asks about the target.
+**What a file is.** `File.metadata(path:, follow_links:) ->
+Result<FileMetadata, SystemError>` reports what the system records about the
+file a path names, and `file.metadata()` the same for an open `File`, which holds
+when the name has since moved or gone. A `FileMetadata` has:
+
+| Field | Holds |
+|---|---|
+| `kind` | `FileKind.File`, `.Directory`, `.SymbolicLink`, `.Pipe`, `.Socket`, `.CharacterDevice`, `.BlockDevice` or `.Other` |
+| `size` | bytes; of a link, the length of the path it holds |
+| `mode` | the low twelve bits: the permissions with the set-user-id, set-group-id and sticky bits |
+| `links`, `owner`, `group` | the number of names, and the numbers of the user and the group; 0 where the system has none |
+| `device`, `inode` | which file system holds it and its number there, `UInt64` each: the system's bits, which may have the top bit set, and that mean nothing but equality |
+| `allocated` | bytes on the disk |
+| `device_major`, `device_minor` | a device file's own number, else 0 |
+| `accessed`, `modified`, `changed` | each a `Timestamp` of `std.time`: `seconds` since the Unix epoch, negative before 1970, and `nanoseconds` 0 to 999,999,999 counted forward from them. `modified` is when the contents changed and `changed` when the file or its status did |
+| `created` | a `Timestamp?`, `None` where the system or the file system keeps none |
+
+A `Timestamp` is `Equatable`, `Comparable` and `Hashable`, ordered by seconds and
+then nanoseconds; `Timestamp.now()` reads the wall clock. A program cannot build a
+`FileMetadata`, so a field added later breaks no program that reads one, and a
+`match` over `FileKind` ends in `case _` for the same reason. Where the system
+cannot hold a count in an `Int` (a size past 2 GiB on a 32-bit target, or a count with its top bit set) the call
+is `Err` of kind `FileTooLarge`, and never stops the program. A runtime that fills
+fewer words of the record than std asks for gives `None` for a missing creation
+time and `Unsupported` for a missing word of any other field, never a 0 in its
+place; one that answers `Unsupported` to the seam gives `Unsupported`.
+
+A link in the last component is reported as itself, whether or not its target
+exists, unless `follow_links` is `true`; a link anywhere else in the path is
+followed. `fm.is_same_file(&other)` is true when both describe one file, whatever
+its names, and for a name and an open `File` of it; two files with the same
+contents are two. A system that numbers no files answers `false`.
+`File.permits(path, access)` asks whether this process, by its effective user,
+may use the file as `FileAccess.Read`, `.Write` or `.Execute` says:
+`Ok(false)` is a refusal, and a path that cannot be asked about (not there, or
+through a file) is `Err`. `File.read_symbolic_link(path)` gives the `Path` a link
+holds, as written; a name that is no link is `InvalidArgument`.
 `Directory.exists(path)` is true for a directory and for a link to one, and
 false for a file; `File.exists(path)` is true for either.
 `Directory.create_all(path:) -> Result<Void, SystemError>` makes a directory and
@@ -19281,7 +19312,7 @@ need one of the three [import forms](#imports).
 | `std.mutex` / `std.spinlock` | `Mutex<T>`, `SpinLock<T>` | no |
 | `std.once` | `Once<T>` | no |
 | `std.data` | `Data` | no |
-| `std.file` / `std.directory` / `std.path` | `File`, `FileMetadata`, `FileKind`, `Directory`, `Path` | no |
+| `std.file` / `std.directory` / `std.path` | `File`, `FileMetadata`, `FileKind`, `FileAccess`, `Directory`, `Path` | no |
 | `std.console` | `read_line`, `read_all` | no |
 | `std.net` | `TcpListener`, `TcpStream`, `IoError`, `Timed<T>` | no |
 | `std.signal` | `Signal`, `SignalWatch` | no |

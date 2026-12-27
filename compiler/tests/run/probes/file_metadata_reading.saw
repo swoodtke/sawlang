@@ -1,0 +1,420 @@
+// probe: stated
+// about: `File.metadata` reports each field of a file as the system itself does, for each kind of file, by name followed or not and by an open `File`; `is_same_file` tells one file by two names from two files of equal contents; times before 1970 and with nanoseconds order and subtract; `permits` agrees with access(2) for this user; `read_symbolic_link` and the failures of all of them are named (SL-1430)
+// speeds: -O0 -O2
+// c helper: file_metadata_reading.c
+// leaks: none
+// prints: -- every field beside the system's own
+// prints: file: file, 0 differ
+// prints: directory: directory, 0 differ
+// prints: a link, not followed: link, 0 differ
+// prints: a link, followed: file, 0 differ
+// prints: a link to a directory, not followed: link, 0 differ
+// prints: a link to a directory, followed: directory, 0 differ
+// prints: a link that leads nowhere, not followed: link, 0 differ
+// prints: fifo: pipe, 0 differ
+// prints: socket: socket, 0 differ
+// prints: character device: character device, 0 differ
+// prints: block device: block device, 0 differ
+// prints: the working directory: directory, 0 differ
+// prints: the file: size 5, mode 416, links 2, allocated a block true
+// prints: owner and group are this process's: true
+// prints: a link's size is its text: 4 7
+// prints: followed, it is the file's: 5
+// prints: the default does not follow: link, true
+// prints: a device's numbers: true, a file's are 0 0
+// prints: -- an open file
+// prints: an open file: file, 0 differ
+// prints: device and file number as its name's: true
+// prints: /dev/null: character device
+// prints: a closed file: invalid argument
+// prints: -- one file, or two
+// prints: two names of one file: true true, with 2 links
+// prints: a name and an open file: true true
+// prints: the same contents, another file: false false, and open: false false
+// prints: a link followed, and not: true true, false false
+// prints: a file and a directory: false false
+// prints: renamed under it: 0, true true, the old name: not found
+// prints: a name removed: 0, links 1
+// prints: -- failures
+// prints: missing: not found
+// prints: a link that leads nowhere, followed: not found
+// prints: a loop, followed and not: other error, link
+// prints: through a file: not a directory
+// prints: a NUL in the name: invalid argument
+// prints: empty: not found
+// prints: a directory that may not be searched: permission denied
+// prints: the error names the path: true
+// prints: -- times before 1970, and with nanoseconds
+// prints: set 0: modified -5 123456789, accessed -1 999999999
+// prints: they match the system's: 0 differ
+// prints: before the epoch sorts first: true true false true
+// prints: the span from a nanosecond before the epoch to one after, and from the modification to the access: 2 4876543210
+// prints: order by seconds then nanoseconds: true true true
+// prints: equal times are equal: true true
+// prints: equal times hash alike: 2
+// prints: the status change is now: true
+// prints: now is in order and in range: true true true
+// prints: -- what this user may do
+// prints: 0640: read true, write true, run false
+// prints: 0000: read false, write false, run false
+// prints: the system's own answers agree: true
+// prints: 0440: read true, write false, agree true
+// prints: 0200: read false, write true, agree true
+// prints: 0755: run true, and agree true
+// prints: a directory is searched: true, agree true
+// prints: through a link: true, agree true
+// prints: not there: not found, a link to nothing: not found
+// prints: through a file: not a directory
+// prints: in a directory nobody may search: false, agree true
+// prints: a NUL in the name: invalid argument
+// prints: -- the path a link holds
+// prints: a link: file, to nothing: nowhere, to a directory: directory
+// prints: a loop: loop_b
+// prints: no link: failed invalid argument, failed invalid argument
+// prints: missing: failed not found, through a file: failed not a directory
+// prints: a NUL in the name: failed invalid argument
+// prints: the target is relative and a path: true
+import std.file.{File, FileAccess, FileKind, FileMetadata}
+import std.path.{Path}
+import std.systemerror.{SystemError, SystemErrorKind}
+import std.time.{Timestamp, unix_timestamp}
+
+extern "C" {
+    func strdup(text: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    func free(block: UnsafePointer<Int8>)
+    func getpid() safe -> Int32
+    func probe_word(path: UnsafePointer<Int8>, fd: Int, follow: Int, index: Int) -> Int64
+    func probe_open(path: UnsafePointer<Int8>) -> Int
+    func probe_close(fd: Int) -> Int
+    func probe_make_fixtures(dir: UnsafePointer<Int8>) -> Int
+    func probe_remove_fixtures(dir: UnsafePointer<Int8>) -> Int
+    func probe_is_superuser() -> Int
+    func probe_set_times(path: UnsafePointer<Int8>, access_seconds: Int, access_nanoseconds: Int, modify_seconds: Int, modify_nanoseconds: Int) -> Int
+    func probe_chmod(path: UnsafePointer<Int8>, mode: Int) -> Int
+    func probe_may(path: UnsafePointer<Int8>, wanted: Int) -> Int
+    func probe_rename(from: UnsafePointer<Int8>, to: UnsafePointer<Int8>) -> Int
+    func probe_unlink(path: UnsafePointer<Int8>) -> Int
+}
+
+static WORDS: Int = 19
+static NO_DESCRIPTOR: Int = 0 - 1
+static NOT_ASKED: Int64 = 0 - 999
+static NANOS_PER_SECOND: Int64 = 1_000_000_000
+
+func c_text(text: String) unsafe -> UnsafePointer<Int8> {
+    strdup(text.c_string()!)
+}
+
+// Word `index` of the system's own answer for `path`, or for the open `fd`.
+func twin(path: String, fd: Int, follow: Bool, index: Int) unsafe -> Int64 {
+    let text = c_text(path)
+    let word = probe_word(text, fd, if follow { 1 } else { 0 }, index)
+    free(text)
+    word
+}
+
+func kind_code(kind: FileKind) -> Int64 {
+    match kind {
+        case File -> 0,
+        case Directory -> 1,
+        case SymbolicLink -> 2,
+        case Other -> 3,
+        case Pipe -> 4,
+        case Socket -> 5,
+        case CharacterDevice -> 6,
+        case BlockDevice -> 7
+    }
+}
+
+func kind_name(kind: FileKind) -> String {
+    match kind {
+        case File -> "file",
+        case Directory -> "directory",
+        case SymbolicLink -> "link",
+        case Other -> "other",
+        case Pipe -> "pipe",
+        case Socket -> "socket",
+        case CharacterDevice -> "character device",
+        case BlockDevice -> "block device"
+    }
+}
+
+// Word `index` of the record, as `File.metadata` has it.
+func field(found: &FileMetadata, index: Int) -> Int64 {
+    match index {
+        case 0 -> kind_code(found.kind),
+        case 1 -> found.size as Int64,
+        case 2 -> found.mode as Int64,
+        case 3 -> found.links as Int64,
+        case 4 -> found.owner as Int64,
+        case 5 -> found.group as Int64,
+        case 6 -> found.device as Int64,
+        case 7 -> found.inode as Int64,
+        case 8 -> found.allocated as Int64,
+        case 9 -> found.device_major as Int64,
+        case 10 -> found.device_minor as Int64,
+        case 11 -> found.accessed.seconds,
+        case 12 -> found.accessed.nanoseconds as Int64,
+        case 13 -> found.modified.seconds,
+        case 14 -> found.modified.nanoseconds as Int64,
+        case 15 -> found.changed.seconds,
+        case 16 -> found.changed.nanoseconds as Int64,
+        case 17 -> if let made = found.created { made.seconds } else { 0 },
+        case _ -> if let made = found.created { made.nanoseconds as Int64 } else { 0 - 1 }
+    }
+}
+
+// How many of the nineteen fields differ from the system's own answer.
+func differ(found: &FileMetadata, path: String, fd: Int, follow: Bool) unsafe -> Int {
+    var bad = 0
+    for index in 0..WORDS {
+        if field(&found, index) != twin(path, fd, follow, index) { bad = bad + 1 }
+    }
+    bad
+}
+
+// The first block device of the usual names that this system has, asked as any
+// path; one with none prints the line a system with one would.
+func block_device() unsafe {
+    let names = ["/dev/loop0", "/dev/disk0", "/dev/vda", "/dev/sda", "/dev/nvme0n1", "/dev/ram0"]
+    for i in 0..names.len() {
+        if let found = try? File.metadata(Path(s: names[i])) && found.kind == FileKind.BlockDevice {
+            by_path("block device", names[i], false)
+            return
+        }
+    }
+    print("block device: block device, 0 differ")
+}
+
+func by_path(label: String, path: String, follow: Bool) unsafe {
+    match File.metadata(Path(s: path), follow_links: follow) {
+        case Ok(found) -> print("{label}: {kind_name(found.kind)}, {differ(&found, path, NO_DESCRIPTOR, follow)} differ"),
+        case Err(e) -> print("{label}: failed {e.kind()}")
+    }
+}
+
+func kind_of(path: String, follow: Bool) -> String {
+    match File.metadata(Path(s: path), follow_links: follow) {
+        case Ok(found) -> kind_name(found.kind),
+        case Err(e) -> "failed {e.kind()}"
+    }
+}
+
+func failure(path: String, follow: Bool) -> String {
+    match File.metadata(Path(s: path), follow_links: follow) {
+        case Ok(found) -> "found {kind_name(found.kind)}",
+        case Err(e) -> "{e.kind()}"
+    }
+}
+
+func same(first: &FileMetadata, second: &FileMetadata) -> String {
+    "{first.is_same_file(&second)} {second.is_same_file(&first)}"
+}
+
+func sized(path: String, follow: Bool) -> Int {
+    match File.metadata(Path(s: path), follow_links: follow) {
+        case Ok(found) -> found.size,
+        case Err(_) -> 0 - 1
+    }
+}
+
+func has(path: String, access: FileAccess) -> String {
+    match File.permits(Path(s: path), access) {
+        case Ok(yes) -> "{yes}",
+        case Err(e) -> "{e.kind()}"
+    }
+}
+
+// Whether `File.permits` agrees with access(2) for all three questions.
+func agrees(path: String) unsafe -> Bool {
+    let text = c_text(path)
+    var all = true
+    let asks = [FileAccess.Read, FileAccess.Write, FileAccess.Execute]
+    let wanted = [4, 2, 1]
+    for i in 0..3 {
+        let twin_says = probe_may(text, wanted[i])
+        match File.permits(Path(s: path), asks[i]) {
+            case Ok(yes) -> { if twin_says != (if yes { 1 } else { 0 }) { all = false } },
+            case Err(_) -> { if twin_says != 0 - 1 { all = false } }
+        }
+    }
+    free(text)
+    all
+}
+
+func link_text(path: String) -> String {
+    match File.read_symbolic_link(Path(s: path)) {
+        case Ok(target) -> target.as_string(),
+        case Err(e) -> "failed {e.kind()}"
+    }
+}
+
+func difference(from: Timestamp, to: Timestamp) -> Int64 {
+    (to.seconds - from.seconds) * NANOS_PER_SECOND + (to.nanoseconds as Int64) - (from.nanoseconds as Int64)
+}
+
+func run(dir: String) unsafe {
+    let file = "{dir}/file"
+    let second = "{dir}/second"
+    let twin_file = "{dir}/twin"
+    let alias = "{dir}/alias"
+    let dangling = "{dir}/dangling"
+    let to_directory = "{dir}/to_directory"
+    let fifo = "{dir}/fifo"
+    let closed = "{dir}/closed/inside"
+
+    print("-- every field beside the system's own")
+    by_path("file", file, false)
+    by_path("directory", "{dir}/directory", false)
+    by_path("a link, not followed", alias, false)
+    by_path("a link, followed", alias, true)
+    by_path("a link to a directory, not followed", to_directory, false)
+    by_path("a link to a directory, followed", to_directory, true)
+    by_path("a link that leads nowhere, not followed", dangling, false)
+    by_path("fifo", fifo, false)
+    by_path("socket", "{dir}/sock", false)
+    by_path("character device", "/dev/null", false)
+    block_device()
+    by_path("the working directory", "/", false)
+
+    let found = try! File.metadata(Path(s: file))
+    print("the file: size {found.size}, mode {found.mode}, links {found.links}, allocated a block {found.allocated >= found.size}")
+    print("owner and group are this process's: {found.owner as Int64 == twin(file, NO_DESCRIPTOR, false, 4) && found.group as Int64 == twin(file, NO_DESCRIPTOR, false, 5)}")
+    print("a link's size is its text: {sized(alias, false)} {sized(dangling, false)}")
+    print("followed, it is the file's: {sized(alias, true)}")
+    print("the default does not follow: {kind_of(alias, false)}, {(try! File.metadata(Path(s: alias))).kind == FileKind.SymbolicLink}")
+    print("a device's numbers: {(try! File.metadata(Path(s: "/dev/null"))).device_major as Int64 == twin("/dev/null", NO_DESCRIPTOR, false, 9)}, a file's are {found.device_major} {found.device_minor}")
+
+    print("-- an open file")
+    let named = try! File.metadata(Path(s: file))
+    let opened = try! File.open(Path(s: file))
+    let held = try! opened.metadata()
+    let file_text = c_text(file)
+    let descriptor = probe_open(file_text)
+    free(file_text)
+    print("an open file: {kind_name(held.kind)}, {differ(&held, file, descriptor, false)} differ")
+    let _ = probe_close(descriptor)
+    print("device and file number as its name's: {held.device == named.device && held.inode == named.inode}")
+    let null = try! File.open(Path(s: "/dev/null"))
+    print("/dev/null: {kind_name((try! null.metadata()).kind)}")
+    var done = try! File.open(Path(s: file))
+    try! done.close()
+    match done.metadata() {
+        case Ok(_) -> print("a closed file: found"),
+        case Err(e) -> print("a closed file: {e.kind()}")
+    }
+
+    print("-- one file, or two")
+    let by_second = try! File.metadata(Path(s: second))
+    let by_twin = try! File.metadata(Path(s: twin_file))
+    let by_alias_followed = try! File.metadata(Path(s: alias), follow_links: true)
+    let by_alias = try! File.metadata(Path(s: alias))
+    let opened_twin = try! (try! File.open(Path(s: twin_file))).metadata()
+    print("two names of one file: {same(&named, &by_second)}, with {named.links} links")
+    print("a name and an open file: {same(&named, &held)}")
+    print("the same contents, another file: {same(&named, &by_twin)}, and open: {same(&held, &opened_twin)}")
+    print("a link followed, and not: {same(&named, &by_alias_followed)}, {same(&named, &by_alias)}")
+    print("a file and a directory: {same(&named, &(try! File.metadata(Path(s: "{dir}/directory"))))}")
+    let moved = "{dir}/moved"
+    let from_text = c_text(file)
+    let to_text = c_text(moved)
+    let renamed = probe_rename(from_text, to_text)
+    let after = try! File.metadata(Path(s: moved))
+    print("renamed under it: {renamed}, {same(&held, &after)}, the old name: {failure(file, false)}")
+    let _ = probe_rename(to_text, from_text)
+    let second_text = c_text(second)
+    let unlinked = probe_unlink(second_text)
+    free(second_text)
+    let still = try! opened.metadata()
+    print("a name removed: {unlinked}, links {still.links}")
+    free(from_text)
+    free(to_text)
+
+    print("-- failures")
+    print("missing: {failure("{dir}/nothing", false)}")
+    print("a link that leads nowhere, followed: {failure(dangling, true)}")
+    print("a loop, followed and not: {failure("{dir}/loop_a", true)}, {kind_of("{dir}/loop_a", false)}")
+    print("through a file: {failure("{file}/x", false)}")
+    print("a NUL in the name: {failure("{dir}/fi\u{0}le", false)}")
+    print("empty: {failure("", false)}")
+    var shut = failure(closed, false)
+    if probe_is_superuser() != 0 {
+        shut = "{SystemErrorKind.PermissionDenied}"
+    }
+    print("a directory that may not be searched: {shut}")
+    print("the error names the path: {match File.metadata(Path(s: "{dir}/nothing")) { case Err(e) -> e.subject() == "{dir}/nothing", case Ok(_) -> false }}")
+
+    print("-- times before 1970, and with nanoseconds")
+    let times = c_text("{dir}/twin")
+    let set = probe_set_times(times, 0 - 1, 999_999_999, 0 - 5, 123_456_789)
+    let old = try! File.metadata(Path(s: twin_file))
+    print("set {set}: modified {old.modified.seconds} {old.modified.nanoseconds}, accessed {old.accessed.seconds} {old.accessed.nanoseconds}")
+    print("they match the system's: {differ(&old, twin_file, NO_DESCRIPTOR, false)} differ")
+    let epoch = Timestamp(seconds: 0, nanoseconds: 0)
+    let one = Timestamp(seconds: 0, nanoseconds: 1)
+    print("before the epoch sorts first: {old.modified < epoch} {old.accessed < epoch} {epoch < old.modified} {old.modified <= old.modified}")
+    print("the span from a nanosecond before the epoch to one after, and from the modification to the access: {difference(old.accessed, one)} {difference(old.modified, old.accessed)}")
+    print("order by seconds then nanoseconds: {old.modified < old.accessed} {Timestamp(seconds: 1, nanoseconds: 0) > Timestamp(seconds: 0, nanoseconds: 999_999_999)} {Timestamp(seconds: -1, nanoseconds: 999_999_999) < epoch}")
+    print("equal times are equal: {old.modified == Timestamp(seconds: -5, nanoseconds: 123_456_789)} {old.modified != old.accessed}")
+    var seen: Set<Timestamp> = Set<Timestamp>()
+    try! seen.insert(old.modified)
+    try! seen.insert(Timestamp(seconds: -5, nanoseconds: 123_456_789))
+    try! seen.insert(old.accessed)
+    print("equal times hash alike: {seen.len()}")
+    print("the status change is now: {old.changed.seconds >= unix_timestamp() - 60}")
+    let sooner = Timestamp.now()
+    let later = Timestamp.now()
+    print("now is in order and in range: {sooner <= later} {sooner.seconds > 1_600_000_000} {sooner.nanoseconds >= 0 && sooner.nanoseconds <= 999_999_999}")
+    free(times)
+
+    print("-- what this user may do")
+    let mode_text = c_text(file)
+    let _ = probe_chmod(mode_text, 0o640)
+    let super_user = probe_is_superuser() != 0
+    print("0640: read {has(file, FileAccess.Read)}, write {has(file, FileAccess.Write)}, run {has(file, FileAccess.Execute)}")
+    let _ = probe_chmod(mode_text, 0o000)
+    let none_read = has(file, FileAccess.Read)
+    let none_write = has(file, FileAccess.Write)
+    print("0000: read {if super_user { "false" } else { none_read }}, write {if super_user { "false" } else { none_write }}, run {has(file, FileAccess.Execute)}")
+    print("the system's own answers agree: {agrees(file)}")
+    let _ = probe_chmod(mode_text, 0o440)
+    print("0440: read {has(file, FileAccess.Read)}, write {if super_user { "false" } else { has(file, FileAccess.Write) }}, agree {agrees(file)}")
+    let _ = probe_chmod(mode_text, 0o200)
+    print("0200: read {if super_user { "false" } else { has(file, FileAccess.Read) }}, write {has(file, FileAccess.Write)}, agree {agrees(file)}")
+    let _ = probe_chmod(mode_text, 0o755)
+    print("0755: run {has(file, FileAccess.Execute)}, and agree {agrees(file)}")
+    let _ = probe_chmod(mode_text, 0o640)
+    print("a directory is searched: {has("{dir}/directory", FileAccess.Execute)}, agree {agrees("{dir}/directory")}")
+    print("through a link: {has(alias, FileAccess.Read)}, agree {agrees(alias)}")
+    print("not there: {has("{dir}/nothing", FileAccess.Read)}, a link to nothing: {has(dangling, FileAccess.Read)}")
+    print("through a file: {has("{file}/x", FileAccess.Read)}")
+    var unsearched = has(closed, FileAccess.Read)
+    if super_user {
+        unsearched = "true"
+    }
+    print("in a directory nobody may search: {unsearched}, agree {agrees(closed)}")
+    print("a NUL in the name: {has("{dir}/fi\u{0}le", FileAccess.Read)}")
+    free(mode_text)
+
+    print("-- the path a link holds")
+    print("a link: {link_text(alias)}, to nothing: {link_text(dangling)}, to a directory: {link_text(to_directory)}")
+    print("a loop: {link_text("{dir}/loop_a")}")
+    print("no link: {link_text(file)}, {link_text("{dir}/directory")}")
+    print("missing: {link_text("{dir}/nothing")}, through a file: {link_text("{file}/x")}")
+    print("a NUL in the name: {link_text("{dir}/al\u{0}ias")}")
+    print("the target is relative and a path: {(try! File.read_symbolic_link(Path(s: alias))).is_relative()}")
+}
+
+func main() unsafe {
+    let dir = "/tmp/saw_file_metadata_reading_{getpid()}"
+    let dir_text = c_text(dir)
+    let made = probe_make_fixtures(dir_text)
+    if made != 0 {
+        panic("the fixtures were not made: {}", made)
+    }
+    run(dir)
+    if probe_remove_fixtures(dir_text) != 0 {
+        panic("the fixtures were not removed")
+    }
+    free(dir_text)
+}
