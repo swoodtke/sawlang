@@ -121,7 +121,7 @@ import std.duration.{Timed}
 import std.file.{File}
 import std.net.{TcpStream}
 import std.path.{Path, SystemText}
-import std.signal.{Signal, platform_signal_name, signal_tag}
+import std.signal.{Signal, SystemSignal, platform_signal_name, signal_tag, system_signal_ignorable, system_signal_tag}
 import std.spinlock.{SpinLock}
 import std.systemerror.{SystemError, SystemErrorKind, system_error_kind}
 import std.task.{io_wait, sleep, yield_now}
@@ -148,6 +148,15 @@ extern "C" {
     // 1 while the group a child leads has a member that has not ended, 0 when
     // it has none, or a negated tag.
     func __saw_rt_proc_group_running(group: Int) -> Int
+    // Fills up to `count` of eight words (this process, its parent, group,
+    // session, user, effective user, the user's group, effective group): how
+    // many, or a negated tag.
+    func __saw_rt_proc_identity(out: UnsafePointer<Int>, count: Int) -> Int
+    // Sends the host's signal `number` to a process, or with `group` 1 to a group;
+    // a `number` of 0 only asks whether it is there: 0 or a negated tag.
+    func __saw_rt_proc_send(target: Int, group: Int, number: Int) -> Int
+    // Makes this process the leader of a group of its own: 0 or a negated tag.
+    func __saw_rt_proc_lead_group() -> Int
     // A pipe, its read end then its write end, whose end `ours` (0 or 1) is
     // non-blocking and this process's: 0 or a negated tag.
     func __saw_rt_pipe_open(ends_out: UnsafePointer<Int>, ours: Int) -> Int
@@ -207,6 +216,9 @@ struct ProcessRequest {
     flags: Int
     // The group `JoinsGroup` starts the child in, and 0 otherwise.
     group: Int
+    // The host's signals the child ignores, a bit for each number, read by a
+    // runtime only with `IgnoresSignals`: one that predates the flag refuses it.
+    ignored: Int
 }
 
 // The bits of a request's `flags`.
@@ -218,7 +230,9 @@ enum ProcessFlag: Int {
     // The child leads a new session, and a group in it.
     case LeadsSession = 1 << 2,
     // The child starts in the group `group` names, which it does not lead.
-    case JoinsGroup = 1 << 3
+    case JoinsGroup = 1 << 3,
+    // The child ignores the signals `ignored` names.
+    case IgnoresSignals = 1 << 4
 }
 
 // What the start seam adds to the tag of a program it could not execute, and to
@@ -241,6 +255,13 @@ static REACH_GROUP: Int = 1
 static REACH_CHILD: Int = 0
 // The group a request joins when it joins none.
 static NO_GROUP: Int = 0
+// The portable tag of nobody having the process (runtime/ABI.md).
+static NOT_FOUND_TAG: Int = 10
+// The words `__saw_rt_proc_identity` fills, and the greatest process id (a `pid_t`).
+static IDENTITY_WORDS: Int = 8
+static MOST_PROCESS_ID: Int = 2147483647
+// The greatest signal number a request's `ignored` word has a bit for.
+static MOST_IGNORED_NUMBER: Int = 62
 // How often `Child.terminate` looks at a group that has no event for its end, in
 // nanoseconds.
 static GROUP_LOOK_NS: UInt64 = 20_000_000
@@ -403,6 +424,159 @@ extension Process {
         }
         before
     }
+
+    /// Returns this process's id.
+    ///
+    /// ```saw-fragment
+    /// let id = Process.id()
+    /// ```
+    public static func id() unsafe -> Int {
+        var words: [Int; 1] = [0]
+        let filled = __saw_rt_proc_identity((&var words[0]) as UnsafePointer<Int>, 1)
+        if filled != 1 {
+            panic("Process.id: the runtime filled {} words of 1", filled)
+        }
+        words[0]
+    }
+
+    /// Returns this process's parent, group and session, and whose it is.
+    ///
+    /// The ids are the system's, as `getpid`, `getppid`, `getpgrp`, `getsid`,
+    /// `getuid`, `geteuid`, `getgid` and `getegid` give them. A system with no
+    /// users, sawos, says 0 for each of the four that name one.
+    ///
+    /// ```saw-fragment
+    /// let who = try! Process.identity()
+    /// print("{who.process == Process.id()}")     // prints: true
+    /// ```
+    public static func identity() unsafe -> Result<ProcessIdentity, SystemError> {
+        var words: [Int; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+        let filled = __saw_rt_proc_identity((&var words[0]) as UnsafePointer<Int>, IDENTITY_WORDS)
+        if filled < 0 {
+            return SystemError.of("identity", 0 - filled)
+        }
+        if filled != IDENTITY_WORDS {
+            return SystemError.raised("identity", SystemErrorKind.Unsupported)
+        }
+        ProcessIdentity(process: words[0], parent: words[1], group: words[2], session: words[3],
+                        user: words[4], effective_user: words[5], user_group: words[6], effective_group: words[7])
+    }
+
+    /// Sends the signal `which` to the process `id`, whoever has that number by now.
+    ///
+    /// A number is used again once its process has ended and been reaped, so a
+    /// signal to a process this one did not start can reach another that has the
+    /// number by the time it arrives. For a child, `Child.signal` cannot miss.
+    ///
+    /// An `id` below 1 or above 2147483647 is `InvalidArgument` and nothing is
+    /// sent: the system reads 0 as this process's group and -1 as everybody. A
+    /// process that ended and is not reaped yet is still there, and a signal to it
+    /// has no effect. Returns `NotFound` when nobody has the number,
+    /// `PermissionDenied` when somebody has it and is another user's, and
+    /// `InvalidArgument` for a signal this system does not have.
+    ///
+    /// ```saw-fragment
+    /// try Process.signal(1234, SystemSignal.named("TERM")!)       // kill -TERM 1234
+    /// ```
+    public static func signal(id: Int, which: SystemSignal) unsafe -> Result<Void, SystemError> {
+        try process_target("signal", "id", id)
+        let answer = __saw_rt_proc_send(id, 0, which.number())
+        if answer < 0 {
+            return SystemError.of("signal", 0 - answer, process_subject("id", id))
+        }
+        return
+    }
+
+    /// Sends the signal `which` to everyone in the process group `group`, as `kill`
+    /// does for a negative id.
+    ///
+    /// The group is the id of the process that leads it. A `group` below 1 is
+    /// `InvalidArgument`, and the answers are `signal`'s.
+    ///
+    /// ```saw-fragment
+    /// try Process.signal_group(1234, SystemSignal.named("HUP")!)  // kill -HUP -1234
+    /// ```
+    public static func signal_group(group: Int, which: SystemSignal) unsafe -> Result<Void, SystemError> {
+        try process_target("signal_group", "group", group)
+        let answer = __saw_rt_proc_send(group, 1, which.number())
+        if answer < 0 {
+            return SystemError.of("signal_group", 0 - answer, process_subject("group", group))
+        }
+        return
+    }
+
+    /// Returns whether some process has the number `id`, as `kill -0` asks, and
+    /// sends nothing.
+    ///
+    /// A process that ended and is not reaped is still there. A process of another
+    /// user is there too, and the answer is `true`, not `PermissionDenied`.
+    ///
+    /// ```saw-fragment
+    /// if try Process.exists(1234) {
+    ///     print("running")
+    /// }
+    /// ```
+    public static func exists(id: Int) unsafe -> Result<Bool, SystemError> {
+        try process_target("exists", "id", id)
+        let answer = __saw_rt_proc_send(id, 0, 0)
+        if answer == 0 || answer == 0 - PERMISSION_DENIED_TAG {
+            return true
+        }
+        if answer == 0 - NOT_FOUND_TAG {
+            return false
+        }
+        SystemError.of("exists", 0 - answer, process_subject("id", id))
+    }
+
+    /// Makes this process the leader of a process group of its own, as a shell
+    /// does for each job. Does nothing for a process that leads one already, a
+    /// session's leader included.
+    ///
+    /// ```saw-fragment
+    /// try Process.lead_group()
+    /// ```
+    public static func lead_group() unsafe -> Result<Void, SystemError> {
+        let answer = __saw_rt_proc_lead_group()
+        if answer < 0 {
+            return SystemError.of("lead_group", 0 - answer)
+        }
+        return
+    }
+}
+
+/// Whose process this is, and where: the ids `Process.identity` reads.
+@synthesize
+public struct ProcessIdentity: Equatable {
+    /// This process.
+    process: Int
+    /// The process that started this one, or the one that took it over when that ended.
+    parent: Int
+    /// The process group, which `kill` reaches with a negative number.
+    group: Int
+    /// The session.
+    session: Int
+    /// The user who started it, as the system numbers users.
+    user: Int
+    /// The user whose permissions it has.
+    effective_user: Int
+    /// The user's group.
+    user_group: Int
+    /// The group whose permissions it has.
+    effective_group: Int
+}
+
+// What `Process.signal` and its kind refuse before any call: an id the system
+// reads as this group (0) or as everybody (-1), or one a process id cannot be.
+func process_target(operation: String, argument: String, id: Int) -> Result<Void, SystemError> {
+    if id < 1 || id > MOST_PROCESS_ID {
+        return SystemError.raised(operation, SystemErrorKind.InvalidArgument, process_subject(argument, id))
+    }
+    return
+}
+
+// What an error names: the argument and what it was given.
+func process_subject(argument: String, id: Int) -> String {
+    "{argument} {id}"
 }
 
 /// How a child ended.
@@ -530,6 +704,8 @@ public struct Command {
     private bad_environment: Bool
     // The group the child leads, if any.
     private group: CommandGroup
+    // The signals the child ignores, as `ProcessRequest.ignored` has them.
+    private ignored: Int
     // What the drop of a `Child` calls with the child's process id and the
     // `__saw_rt_proc_signal` group it reaches, once `kill_on_drop` plants it. It
     // is a pointer so that a program which never asks for that links no signal
@@ -607,7 +783,7 @@ extension Command {
                 handed: HandedDescriptor(fd: Atomic(NO_DESCRIPTOR)), stdin_file: no_descriptor(),
                 stdout_file: no_descriptor(), stderr_file: no_descriptor(), passed: Vector<PassedDescriptor>(),
                 directory: None, environment: Vector<String>(), clears_environment: false,
-                bad_environment: false, group: CommandGroup.Shared, killer: None)
+                bad_environment: false, group: CommandGroup.Shared, ignored: 0, killer: None)
     }
 
     /// Adds one argument, which the child receives as exactly one element of
@@ -1135,6 +1311,37 @@ extension Command {
         self.killer = process_send_kill
     }
 
+    /// Starts the child with the signal `which` ignored, as `nohup` does for
+    /// `SIGHUP`, and as a shell's `trap '' INT` does for a command it runs.
+    ///
+    /// A child begins with every signal at its default, whatever this process
+    /// ignores, and ignores only those named here, any number of them. A program
+    /// the child starts inherits the ignoring, as an ignored signal is inherited
+    /// across `exec`, unless the child sets it back. Only the child changes: this
+    /// process's own dispositions, a `SignalWatch` of the same signal and the raw
+    /// terminal's handler stay as they are.
+    ///
+    /// `SIGKILL` and `SIGSTOP` cannot be ignored by any program, and are
+    /// `InvalidArgument` here. A signal this system has no number for is refused
+    /// by the spawn.
+    ///
+    /// ```saw-fragment
+    /// var command = Command(program: "sleep")
+    /// try! command.arg("30")
+    /// try! command.ignore_signal(SystemSignal.named("HUP")!)
+    /// let child = try! command.spawn()
+    /// try! child.signal(SystemSignal.named("HUP")!)    // the child goes on sleeping
+    /// try! child.kill()
+    /// ```
+    public func ignore_signal(&var self, which: SystemSignal) -> Result<Void, SystemError> {
+        let number = which.number()
+        if number > MOST_IGNORED_NUMBER || not system_signal_ignorable(number) {
+            return SystemError.raised("ignore_signal", SystemErrorKind.InvalidArgument, self.program)
+        }
+        self.ignored = self.ignored | (1 << number)
+        return
+    }
+
     /// Runs the program, waits until it ends, and returns how it ended.
     ///
     /// A task parks until the child ends, and its executor's thread runs the
@@ -1384,7 +1591,8 @@ extension Command {
                 standard_input: input.stands, standard_output: output.stands, standard_error: error.stands,
                 passed: if pairs.is_empty() { 0 } else { ((&var pairs[0]) as UnsafePointer<Int>) as Int },
                 passed_count: self.passed.len(),
-                flags: process_flags(self.clears_environment, self.group, joins), group: joins)
+                flags: process_flags(self.clears_environment, self.group, joins, self.ignored != 0),
+                group: joins, ignored: self.ignored)
             pid = __saw_rt_proc_start((&var request) as UnsafePointer<ProcessRequest>)
         }
         if pid <= 0 {
@@ -1930,8 +2138,11 @@ func process_send_kill(pid: Int, group: Int) unsafe sync -> Int {
 }
 
 // The `flags` of a request: the environment, and where the child starts.
-func process_flags(clears: Bool, group: CommandGroup, joins: Int) -> Int {
+func process_flags(clears: Bool, group: CommandGroup, joins: Int, ignores: Bool) -> Int {
     var flags = if clears { ProcessFlag.ClearEnvironment as Int } else { 0 }
+    if ignores {
+        flags = flags | (ProcessFlag.IgnoresSignals as Int)
+    }
     match group {
         case Shared -> {},
         case Leads -> {
@@ -2582,6 +2793,24 @@ extension Child {
     /// has no such signal.
     public func signal(&self, which: Signal) unsafe -> Result<Void, SystemError> {
         self.send("signal", signal_tag(which))
+    }
+
+    /// Sends the child any signal of this system, with `signal`'s reach and
+    /// answers: `SIGSTOP`, `SIGCONT`, `SIGHUP` and the rest as `kill -STOP` and
+    /// its like do.
+    ///
+    /// Returns `InvalidArgument` for a signal this system has no name for, which
+    /// only `Process.signal` sends.
+    ///
+    /// ```saw-fragment
+    /// try! child.signal(SystemSignal.named("TERM")!)
+    /// ```
+    public func signal(&self, which: SystemSignal) unsafe -> Result<Void, SystemError> {
+        let tag = system_signal_tag(which.number())
+        if tag == 0 {
+            return SystemError.raised("signal", SystemErrorKind.InvalidArgument, self.program)
+        }
+        self.send("signal", tag)
     }
 
     /// Sends the child `SIGKILL`, which it cannot catch or ignore, waits until

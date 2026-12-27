@@ -1,0 +1,208 @@
+// probe: stated
+// about: `Process.signal`, `signal_group` and `exists` send a signal of any name or number to a process or a group this program made, ask about one without sending, refuse an id of 0, below 0 or beyond a process id before any call and name the argument, answer a process nobody has `NotFound` and one that ended and is not reaped as there, and answer what the system refuses for another user's process, a stopped process and a continued one; `Child.signal` takes the same signals, with an interposed `kill` and `killpg` that let nothing else through, conformance row K376 (SL-1430)
+// speeds: -O0 -O2
+// c helper: process_signal_send.c
+// prints: refused before any call: 21 of 21, calls made 0
+// prints: the error names the argument: signal "id 0" failed (invalid argument)
+// prints: and the group: signal_group "group -1" failed (invalid argument)
+// prints: and the question: exists "id 2147483648" failed (invalid argument)
+// prints: ask a live child: true, one call
+// prints: a signal by its name reaches it: true
+// prints: ask after it was reaped: false
+// prints: signal it now: not found
+// prints: a zombie: there true, signal ok, exit status 7
+// prints: a group: ask true, ask its member true, signal ok
+// prints: both ended by that signal true true
+// prints: ask the group's number now: false
+// prints: refusals the system gives, to a signal: permission denied, not found, invalid argument
+// prints: refusals the system gives, to a group: permission denied, not found, invalid argument
+// prints: refusals the system gives, to a question: another user's is there true, nobody's false, other: invalid argument
+// prints: asking about a process sends it nothing: true true
+// prints: every signal by its name and by its number reaches the process: true true true
+// prints: a signal this system lacks has no name: true
+// prints: SIGSTOP stops it, SIGCONT continues it, SIGKILL ends it: true true true
+// prints: a child is signalled by a system signal: true, by one with no name: invalid argument
+// prints: sent to a number this program did not make: 0
+import std.process.{Command, Process}
+import std.signal.{SystemSignal}
+import std.systemerror.{SystemError, SystemErrorKind}
+
+extern "C" {
+    func probe_make_child(exits: Int) -> Int
+    func probe_make_group() -> Int
+    func probe_member() -> Int
+    func probe_wait_zombie(pid: Int)
+    func probe_reap(pid: Int) -> Int
+    func probe_fail_next(code: Int)
+    func probe_calls() -> Int
+    func probe_strays() -> Int
+    func probe_allow(pid: Int)
+    func probe_make_reporter() -> Int
+    func probe_reported() -> Int
+    func probe_wait_stopped(pid: Int) -> Int
+    func probe_wait_continued(pid: Int) -> Int
+}
+
+static PERMISSION: Int = 1
+static NO_PROCESS: Int = 3
+static INVALID: Int = 22
+static BEYOND_PROCESS_ID: Int = 2147483648
+
+// What an answer says: `ok`, or the kind of its error.
+func says(r: Result<Void, SystemError>) -> String {
+    match r {
+        case Ok(_) -> "ok",
+        case Err(e) -> "{e.kind().describe()}"
+    }
+}
+
+func asked(r: Result<Bool, SystemError>) -> String {
+    match r {
+        case Ok(there) -> "{there}",
+        case Err(e) -> "{e.kind().describe()}"
+    }
+}
+
+func terminate() -> SystemSignal {
+    SystemSignal.named("TERM")!
+}
+
+func refused(r: Result<Void, SystemError>) -> Bool {
+    match r {
+        case Ok(_) -> false,
+        case Err(e) -> e.kind() == SystemErrorKind.InvalidArgument
+    }
+}
+
+func refused_question(r: Result<Bool, SystemError>) -> Bool {
+    match r {
+        case Ok(_) -> false,
+        case Err(e) -> e.kind() == SystemErrorKind.InvalidArgument
+    }
+}
+
+func error_text(r: Result<Void, SystemError>) -> String {
+    match r {
+        case Ok(_) -> "ok",
+        case Err(e) -> "{e}"
+    }
+}
+
+func question_text(r: Result<Bool, SystemError>) -> String {
+    match r {
+        case Ok(_) -> "ok",
+        case Err(e) -> "{e}"
+    }
+}
+
+func main() unsafe -> Int {
+    let term = terminate()
+    // Each refusal carries a signal that would end a process, so a call let through by
+    // mistake would be seen twice: by the count, and by `strays`.
+    var refusals = 0
+    let ids: [Int; 7] = [0, 0 - 1, 0 - 2, 0 - 1000000, BEYOND_PROCESS_ID, Int.max, Int.min]
+    for at in 0..ids.len() {
+        let id = ids[at]
+        if refused(Process.signal(id, term)) { refusals = refusals + 1 }
+        if refused(Process.signal_group(id, term)) { refusals = refusals + 1 }
+        if refused_question(Process.exists(id)) { refusals = refusals + 1 }
+    }
+    print("refused before any call: {refusals} of 21, calls made {probe_calls()}")
+    print("the error names the argument: {error_text(Process.signal(0, term))}")
+    print("and the group: {error_text(Process.signal_group(0 - 1, term))}")
+    print("and the question: {question_text(Process.exists(BEYOND_PROCESS_ID))}")
+
+    let child = probe_make_child(0)
+    print("ask a live child: {asked(Process.exists(child))}, one call")
+    print("a signal by its name reaches it: {says(Process.signal(child, term)) == "ok" && probe_reap(child) == 256 + term.number()}")
+    print("ask after it was reaped: {asked(Process.exists(child))}")
+    print("signal it now: {says(Process.signal(child, term))}")
+
+    let zombie = probe_make_child(1)
+    probe_wait_zombie(zombie)
+    print("a zombie: there {asked(Process.exists(zombie))}, signal {says(Process.signal(zombie, term))}, exit status {probe_reap(zombie)}")
+
+    let leader = probe_make_group()
+    let member = probe_member()
+    print("a group: ask {asked(Process.exists(leader))}, ask its member {asked(Process.exists(member))}, signal {says(Process.signal_group(leader, term))}")
+    let leader_end = probe_reap(leader)
+    let member_end = probe_reap(member)
+    print("both ended by that signal {leader_end == 256 + term.number()} {member_end == 256 + term.number()}")
+    print("ask the group's number now: {asked(Process.exists(leader))}")
+
+    let lone = probe_make_child(0)
+    probe_fail_next(PERMISSION)
+    let p1 = says(Process.signal(lone, term))
+    probe_fail_next(NO_PROCESS)
+    let p2 = says(Process.signal(lone, term))
+    probe_fail_next(INVALID)
+    let p3 = says(Process.signal(lone, term))
+    print("refusals the system gives, to a signal: {p1}, {p2}, {p3}")
+    probe_fail_next(PERMISSION)
+    let g1 = says(Process.signal_group(lone, term))
+    probe_fail_next(NO_PROCESS)
+    let g2 = says(Process.signal_group(lone, term))
+    probe_fail_next(INVALID)
+    let g3 = says(Process.signal_group(lone, term))
+    print("refusals the system gives, to a group: {g1}, {g2}, {g3}")
+    probe_fail_next(PERMISSION)
+    let q1 = asked(Process.exists(lone))
+    probe_fail_next(NO_PROCESS)
+    let q2 = asked(Process.exists(lone))
+    probe_fail_next(INVALID)
+    let q3 = asked(Process.exists(lone))
+    print("refusals the system gives, to a question: another user's is there {q1}, nobody's {q2}, other: {q3}")
+    let _ = Process.signal(lone, SystemSignal.named("KILL")!)
+    let _ = probe_reap(lone)
+
+    // Every signal this system names, by the name it gives and by its number, to a process that
+    // reports what it was sent. SIGKILL and SIGSTOP cannot be caught, and are looked at below.
+    let reporter = probe_make_reporter()
+    // Asking sends nothing: the next signal it reports is the next one sent.
+    let user1 = SystemSignal.named("USR1")!
+    let asked_there = asked(Process.exists(reporter)) == "true"
+    let heard_only_that = says(Process.signal(reporter, user1)) == "ok" && probe_reported() == user1.number()
+    print("asking about a process sends it nothing: {asked_there} {heard_only_that}")
+    var by_name = 0
+    var by_number = 0
+    var caught = 0
+    for each in SystemSignal.all() {
+        if each == SystemSignal.named("KILL")! || each == SystemSignal.named("STOP")! { continue }
+        caught = caught + 1
+        let named = SystemSignal.named(each.name()!)!
+        if says(Process.signal(reporter, named)) == "ok" && probe_reported() == each.number() {
+            by_name = by_name + 1
+        }
+        let numbered = SystemSignal.numbered(each.number())!
+        if says(Process.signal(reporter, numbered)) == "ok" && probe_reported() == each.number() {
+            by_number = by_number + 1
+        }
+    }
+    print("every signal by its name and by its number reaches the process: {by_name == caught} {by_number == caught} {caught > 20}")
+    let _ = Process.signal(reporter, SystemSignal.named("KILL")!)
+    let _ = probe_reap(reporter)
+
+    // A name from the other host's table: the one macOS lacks, or the one every host but it has.
+    let poll_here = SystemSignal.named("POLL") != None
+    let named_here = SystemSignal.all().len()
+    print("a signal this system lacks has no name: {poll_here == (named_here == 29)}")
+
+    let stopped = probe_make_child(0)
+    let stop = SystemSignal.named("STOP")!
+    let resume = SystemSignal.named("CONT")!
+    let stopped_ok = says(Process.signal(stopped, stop)) == "ok" && probe_wait_stopped(stopped) == 1
+    let resumed_ok = says(Process.signal(stopped, resume)) == "ok" && probe_wait_continued(stopped) == 1
+    let ended_ok = says(Process.signal(stopped, SystemSignal.named("KILL")!)) == "ok" && probe_reap(stopped) == 256 + 9
+    print("SIGSTOP stops it, SIGCONT continues it, SIGKILL ends it: {stopped_ok} {resumed_ok} {ended_ok}")
+
+    var command = Command(program: "sleep")
+    try! command.arg("30")
+    let sleeper = try! command.spawn()
+    probe_allow(sleeper.pid())
+    let unnamed = SystemSignal.numbered(60)!
+    let by_child = says(sleeper.signal(SystemSignal.named("TERM")!)) == "ok"
+    print("a child is signalled by a system signal: {by_child}, by one with no name: {says(sleeper.signal(unnamed))}")
+    let _ = sleeper.wait()
+    print("sent to a number this program did not make: {probe_strays()}")
+    0
+}

@@ -530,6 +530,176 @@ static int saw_launch_actions(const saw_launch *l, posix_spawn_file_actions_t *a
     return rc;
 }
 
+/* Closes every descriptor from `low` to `high`; async-signal-safe, for the
+ * child between `fork` and `execve`. */
+static void saw_close_between(long low, long high, long table) {
+#ifdef __APPLE__
+    for (long fd = low; fd <= high && fd < table; fd++) close((int)fd);
+#else
+    (void)table;
+    if (close_range((unsigned)low, (unsigned)high, 0) != 0) {
+        for (long fd = low; fd <= high && fd < 1048576; fd++) close((int)fd);
+    }
+#endif
+}
+
+#ifdef __APPLE__
+#include <libproc.h>
+#include <sys/proc_info.h>
+#endif
+
+/* One more than the highest descriptor the child may have to close, which the
+ * child cannot look up (`proc_pidinfo` is not safe after a `fork`). macOS's
+ * table can hold some hundred thousand numbers under a raised limit, and
+ * closing each costs tens of milliseconds a launch, so the list of open
+ * descriptors is read here, before the `fork`, and the bound is the highest
+ * of them and a margin for those another thread opens meanwhile. Linux closes a
+ * whole range in one call. */
+static long saw_close_limit(void) {
+    long table = getdtablesize();
+#ifdef __APPLE__
+    enum { MARGIN = 1024 };
+    int size = proc_pidinfo(getpid(), PROC_PIDLISTFDS, 0, NULL, 0);
+    if (size <= 0) return table;
+    size += 16 * (int)sizeof(struct proc_fdinfo);
+    struct proc_fdinfo *open = malloc((size_t)size);
+    if (open == NULL) return table;
+    int got = proc_pidinfo(getpid(), PROC_PIDLISTFDS, 0, open, size);
+    if (got <= 0) {
+        free(open);
+        return table;
+    }
+    long highest = 2;
+    for (int i = 0; i < got / (int)sizeof(struct proc_fdinfo); i++) {
+        if (open[i].proc_fd > highest) highest = open[i].proc_fd;
+    }
+    free(open);
+    if (highest + 1 + MARGIN < table) table = highest + 1 + MARGIN;
+#endif
+    return table;
+}
+
+/* Closes everything above the standard three but the descriptors the child is
+ * given and `keep`. */
+static void saw_close_but(const saw_launch *l, long keep, long table) {
+    long low = 3;
+    for (;;) {
+        long next = -1;
+        for (long i = 0; i < l->passed_count; i++) {
+            long number = l->passed[2 * i + 1];
+            if (number >= low && (next < 0 || number < next)) next = number;
+        }
+        if (keep >= low && (next < 0 || keep < next)) next = keep;
+        saw_close_between(low, next < 0 ? INT_MAX : next - 1, table);
+        if (next < 0) return;
+        low = next + 1;
+    }
+}
+
+/* The child between `vfork` and `execve`: only async-signal-safe calls, since it shares this
+ * process's memory and the parent's thread waits for it. A failure goes to `report` as an
+ * error number. Never inlined and never returning, so that nothing of the caller's frame is
+ * the child's to change. */
+__attribute__((noinline, noreturn))
+static void saw_forked_child(const saw_launch *l, const char *path, long join, long ignored, int report, long table) {
+    struct sigaction disposition;
+    memset(&disposition, 0, sizeof disposition);
+    sigemptyset(&disposition.sa_mask);
+    for (int number = 1; number < NSIG; number++) {
+        if (number == SIGKILL || number == SIGSTOP) continue;
+        disposition.sa_handler = (number < 63 && ((ignored >> number) & 1) != 0) ? SIG_IGN : SIG_DFL;
+        sigaction(number, &disposition, NULL);
+    }
+    sigset_t none;
+    sigemptyset(&none);
+    sigprocmask(SIG_SETMASK, &none, NULL);
+    int failed = 0;
+    if (l->leads_session) {
+        if (setsid() < 0) failed = errno;
+    } else if (l->leads_group) {
+        if (setpgid(0, 0) != 0) failed = errno;
+    } else if (join > 0) {
+        if (setpgid(0, (pid_t)join) != 0) failed = errno;
+    }
+    if (failed == 0 && l->directory >= 0 && fchdir((int)l->directory) != 0) failed = errno;
+    for (int i = 0; i < 3 && failed == 0; i++) {
+        long from = l->stream[i];
+        if (from >= 0) {
+            if (dup2((int)from, i) < 0) failed = errno;
+        } else if (from == SAW_STREAM_FOLLOWS_STDOUT && (l->stream[1] >= 0 || saw_outlives_exec(1))) {
+            if (dup2(1, i) < 0) failed = errno;
+        }
+    }
+    for (long i = 0; i < l->passed_count && failed == 0; i++) {
+        if (dup2((int)l->passed[2 * i], (int)l->passed[2 * i + 1]) < 0) failed = errno;
+    }
+    if (failed == 0) {
+        saw_close_but(l, report, table);
+        execve(path, l->argv, l->env);
+        failed = errno;
+    }
+    int code = failed;
+    ssize_t written = write(report, &code, sizeof code);
+    (void)written;
+    _exit(127);
+}
+
+/* `saw_launch_in` for a child that ignores signals, which no `posix_spawn` can
+ * start: an ignored disposition is inherited and no attribute sets one, so the
+ * child sets its own between `vfork` and `execve`, and this process's
+ * dispositions, watches and mask stay as they are. `vfork`, as `posix_spawn`
+ * has it, copies neither the page tables nor, later, the pages another thread
+ * writes, which makes a `fork` of a process with many threads slow beside
+ * launches from other threads, and the calling thread waits until the child has
+ * its program. Every signal is blocked here from before the `vfork` until it
+ * returns, so that no handler of this process runs in the child. The child's
+ * failure comes back through a close-on-exec pipe, which also works where
+ * `vfork` shares no memory (Rosetta), as a failed spawn answers it. */
+static long saw_launch_forked(const saw_launch *l, const char *path, long join, long ignored) {
+    long highest = 2;
+    for (long i = 0; i < l->passed_count; i++) {
+        if (l->passed[2 * i + 1] > highest) highest = l->passed[2 * i + 1];
+    }
+    long table = saw_close_limit();
+    int ends[2];
+    if (pipe(ends) != 0) return -(long)errno;
+    fcntl(ends[0], F_SETFD, FD_CLOEXEC);
+    /* Above every number the child is given, so that no `dup2` there replaces it. */
+    int report = fcntl(ends[1], F_DUPFD_CLOEXEC, (int)highest + 1);
+    int saved = errno;
+    close(ends[1]);
+    if (report < 0) {
+        close(ends[0]);
+        return -(long)(saved == EINVAL ? EMFILE : saved);
+    }
+    sigset_t all, before;
+    sigfillset(&all);
+    pthread_sigmask(SIG_BLOCK, &all, &before);
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    pid_t pid = vfork();
+#pragma clang diagnostic pop
+    if (pid == 0) saw_forked_child(l, path, join, ignored, report, table);
+    saved = errno;
+    pthread_sigmask(SIG_SETMASK, &before, NULL);
+    close(report);
+    if (pid < 0) {
+        close(ends[0]);
+        return -(long)saved;
+    }
+    int code = 0;
+    ssize_t got;
+    do {
+        got = read(ends[0], &code, sizeof code);
+    } while (got < 0 && errno == EINTR);
+    close(ends[0]);
+    if (got == (ssize_t)sizeof code) {
+        while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {}
+        return -(long)code;
+    }
+    return (long)pid;
+}
+
 /* Starts the program at `path`, exactly that file and no shell: its pid, or
  * the negated error number. The child has every signal at its default and none
  * blocked, whatever this process ignores, blocks or watches.
@@ -541,10 +711,11 @@ static int saw_launch_actions(const saw_launch *l, posix_spawn_file_actions_t *a
  * Rosetta, whose `vfork` shares no memory. Any other refusal of the check is
  * left to the exec.
  *
- * `join` is 0, or the id of a group the child starts in, which is no part of
+ * `join` is 0, or the id of a group the child starts in, and `ignored` is 0, or
+ * the signals the child ignores (`saw_launch_forked`). Neither is part of
  * `saw_launch`: the seed's runtime (compiler/seed) lays that struct out and calls
  * `__saw_launch`, and both are compiled with this file. */
-static long saw_launch_in(const saw_launch *l, const char *path, long join) {
+static long saw_launch_in(const saw_launch *l, const char *path, long join, long ignored) {
     int from = l->directory >= 0 ? (int)l->directory : AT_FDCWD;
     struct stat st;
     int refused = 0;
@@ -554,6 +725,7 @@ static long saw_launch_in(const saw_launch *l, const char *path, long join) {
     if (refused == ENOENT || refused == ENOTDIR || refused == ELOOP || refused == ENAMETOOLONG || refused == EACCES) {
         return -refused;
     }
+    if (ignored != 0) return saw_launch_forked(l, path, join, ignored);
 
     posix_spawn_file_actions_t actions;
     posix_spawnattr_t attributes;
@@ -592,12 +764,28 @@ static long saw_launch_in(const saw_launch *l, const char *path, long join) {
 }
 
 long __saw_launch(const saw_launch *l, const char *path) {
-    return saw_launch_in(l, path, 0);
+    return saw_launch_in(l, path, 0, 0);
 }
 
 /* The same, starting the child in the process group `group`. */
 long __saw_launch_joining(const saw_launch *l, const char *path, long group) {
-    return saw_launch_in(l, path, group);
+    return saw_launch_in(l, path, group, 0);
+}
+
+/* The same, with the host's signals whose bits `ignored` sets ignored by the child. */
+long __saw_launch_ignoring(const saw_launch *l, const char *path, long group, long ignored) {
+    return saw_launch_in(l, path, group, ignored);
+}
+
+/* Whether `ignored` names only signals a child can ignore: bit n for the host's
+ * signal n, none for 0, a number the host lacks, `SIGKILL` or `SIGSTOP`. */
+long __saw_ignored_valid(long ignored) {
+    if (ignored < 0 || (ignored & 1) != 0) return 0;
+    for (int number = 1; number < 63; number++) {
+        if (((ignored >> number) & 1) == 0) continue;
+        if (number >= NSIG || number == SIGKILL || number == SIGSTOP) return 0;
+    }
+    return 1;
 }
 
 /* What a failed launch of `path` with error `code` says to the PATH search, by

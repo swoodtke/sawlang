@@ -408,6 +408,8 @@ func main() {
 - A child starts with every signal at its default and none blocked, whatever this
   program ignores, blocks or watches, so under `nohup` a hang-up still ends it. It
   gets the three standard descriptors, what you `pass`, and no other one of yours.
+  `command.ignore_signal(SystemSignal.named("HUP")!)` starts a child with one
+  ignored, as `nohup` does, and a program it starts through a shell inherits that.
 
 ## Sockets
 
@@ -455,6 +457,21 @@ func main() {
 - `SignalWatch.watch(Signal.Terminate)` returns a handle whose `next()` waits.
   While it lives, the signal's default action is off. One watch per signal;
   repeats may merge. [concurrency.md](concurrency.md) shows a graceful shutdown.
+- `SystemSignal` is any signal by name or number (`named("TERM")` with or without
+  `SIG`, `numbered(15)`, `all()`); `Signal` stays the seven a program can watch.
+  Another process, as `kill` does:
+
+  ```saw-fragment
+  let term = SystemSignal.named("TERM")!
+  try Process.signal(1234, term)                    // kill -TERM 1234
+  try Process.signal_group(1234, term)              // kill -TERM -1234
+  if try Process.exists(1234) { print("running") }  // kill -0 1234
+  ```
+
+  An id below 1 is `InvalidArgument` before any call (0 and -1 would reach a whole
+  group or everybody). A number can be reused after its process is reaped; a child's
+  `signal` cannot miss. `Process.id()`, `Process.identity()` and `Process.lead_group()`
+  say who this process is.
 - `Instant.now()` and `elapsed()` measure with a monotonic clock. `Duration`
   constructors take a `UInt64`: `Duration.ms(n as UInt64)`. Durations
   compare, add and subtract, and panic below zero or past the range.

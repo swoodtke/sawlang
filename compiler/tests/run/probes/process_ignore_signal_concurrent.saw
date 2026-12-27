@@ -1,0 +1,174 @@
+// probe: stated
+// about: launches that ignore a signal, 200 launches from 8 threads at once beside a thread that allocates and one that sets environment variables, all end, each child holds only the descriptors a lone one does and starts ignoring only what it was told, and this process holds the descriptors it held after the first wait that parked; the launch is a `fork`, so a lock a thread holds across it must never be needed by the child, conformance row K377 (SL-1430)
+// speeds: -O0 -O2
+// c helper: process_ignore_signal.c
+// prints: all 200 launches ended and their children held a lone launch's descriptors: true
+// prints: each child started ignoring SIGHUP and nothing else: true
+// prints: this process holds the descriptors it held after the first wait that parked: true
+// The child is this program again, run with `count`: it exits with the number of descriptors it
+// holds, or, run with `ignored`, with the number of signals it started ignoring (the constructor
+// of the C helper wrote them down) plus 100 when SIGHUP is among them. The counts are compared,
+// not stated, since what a process holds at start differs by host.
+import std.directory.{Directory}
+import std.env.{Env}
+import std.file.{File}
+import std.path.{Path}
+import std.process.{Command}
+import std.signal.{SystemSignal}
+import std.systemerror.{SystemErrorKind}
+import std.thread.{Thread}
+
+extern "C" {
+    func probe_started_ignored(number: Int) safe -> Int
+}
+
+static THREADS: Int = 8
+static LAUNCHES: Int = 25
+static ROUNDS_OF_NOISE: Int = 400
+static LAST_LOOKED_AT: Int = 64
+static HANGUP_PLUS: Int = 100
+
+func argument_or(index: Int, fallback: String) -> String {
+    match Env.argument(index) {
+        case Ok(value) -> value,
+        case Err(e) if e.kind() == SystemErrorKind.NotFound -> fallback,
+        case Err(e) -> panic("{}", e)
+    }
+}
+
+func own_count() -> Int {
+    (try! Directory.list(Path(s: "/dev/fd"))).len()
+}
+
+// What this process holds, one descriptor to an entry with what it leads to, for a failure to show.
+func holding() unsafe -> Vector<String> {
+    var found = Vector<String>()
+    let entries = try! Directory.list(Path(s: "/dev/fd"))
+    for at in 0..entries.len() {
+        let target = match File.read_symbolic_link(entries[at]) {
+            case Ok(path) -> path.as_string(),
+            case Err(e) -> "{e}"
+        }
+        try! found.push("{entries[at].as_string()} -> {target}")
+    }
+    move found
+}
+
+// The entries of `now` that `before` lacks, as a line.
+func gained(before: &Vector<String>, now: &Vector<String>) -> String {
+    var text = ""
+    for at in 0..now.len() {
+        var there = false
+        for k in 0..before.len() {
+            if before[k] == now[at] { there = true }
+        }
+        if not there { text = "{text} [{now[at]}]" }
+    }
+    text
+}
+
+// The number of signals this program started ignoring, and 100 more when SIGHUP is one.
+func ignored_word() -> Int {
+    var count = 0
+    var hangup = false
+    for number in 1..LAST_LOOKED_AT {
+        if probe_started_ignored(number) != 0 {
+            count = count + 1
+            if number == SystemSignal.named("HUP")!.number() { hangup = true }
+        }
+    }
+    count + (if hangup { HANGUP_PLUS } else { 0 })
+}
+
+// Starts a child that lives for a moment, and waits for it, which parks the wait.
+func sleeps(program: String) -> Int {
+    var c = Command(program: "/bin/sh")
+    try! c.arg("-c")
+    try! c.arg("sleep 0.3")
+    (try! c.wait()).shell_code() as Int
+}
+
+func child_says(program: String, mode: String, ignoring: Bool) -> Int {
+    var c = Command(program: program)
+    try! c.arg(mode)
+    if ignoring { try! c.ignore_signal(SystemSignal.named("HUP")!) }
+    (try! c.wait()).shell_code() as Int
+}
+
+// Launches a child `rounds` times, one that counts its descriptors and one that says what it
+// started ignoring in turn, and answers the most descriptors one held, or -1 once one did not
+// start ignoring exactly SIGHUP.
+func launch_many(program: String, rounds: Int) -> Int {
+    var most = 0
+    for round in 0..rounds {
+        if round % 2 == 0 {
+            let held = child_says(program, "count", true)
+            if held > most { most = held }
+        } else if child_says(program, "ignored", true) != 1 + HANGUP_PLUS {
+            return -1
+        }
+    }
+    most
+}
+
+// Allocates and frees in a loop beside the launches, so that a launch often finds the allocator's
+// lock held.
+func allocate_noise() -> Int {
+    var total = 0
+    for round in 0..ROUNDS_OF_NOISE {
+        var strings = Vector<String>()
+        for at in 0..200 {
+            try! strings.push("noise {round} {at}")
+        }
+        total = total + strings.len()
+    }
+    total
+}
+
+// Sets and removes environment variables in a loop beside the launches, which read the
+// environment under its lock.
+func environment_noise() -> Int {
+    for round in 0..ROUNDS_OF_NOISE {
+        try! Env.set("SAW_PROBE_NOISE_{round % 7}", "{round}")
+        if round % 3 == 0 { try! Env.unset("SAW_PROBE_NOISE_{round % 7}") }
+    }
+    ROUNDS_OF_NOISE
+}
+
+func main() -> Int {
+    let mode = argument_or(1, "")
+    if mode == "count" { return own_count() }
+    if mode == "ignored" { return ignored_word() }
+    let program = try! Env.executable_path()
+    let quiet = child_says(program, "count", true)
+    // The runtime makes the descriptors it waits with (a Linux epoll and its eventfd, a macOS
+    // kqueue) the first time a wait has to park, once for the process and never closed. A child
+    // that has ended by the time of its wait parks nothing, so one that sleeps comes first, and
+    // what is counted is what the launches leave beyond those.
+    let _ = sleeps(program)
+    let began = own_count()
+    let held_before = holding()
+    var threads = Vector<Thread<Int>>()
+    for _ in 0..THREADS {
+        try! threads.push(try! Thread.spawn { [program] in launch_many(program, LAUNCHES) })
+    }
+    let allocating = try! Thread.spawn { allocate_noise() }
+    let setting = try! Thread.spawn { environment_noise() }
+    var most = 0
+    var all_ignored = true
+    while threads.len() > 0 {
+        var th = threads.pop()!
+        let m = th.join()
+        if m < 0 { all_ignored = false } else if m > most { most = m }
+    }
+    var noise = move allocating
+    var sets = move setting
+    let _ = noise.join()
+    let _ = sets.join()
+    print("all {THREADS * LAUNCHES} launches ended and their children held a lone launch's descriptors: {quiet > 0 && most == quiet}")
+    print("each child started ignoring SIGHUP and nothing else: {all_ignored}")
+    let ended = own_count()
+    if ended != began { print_error("gained since the first wait that parked:{gained(&held_before, &holding())}; before {held_before.len()}") }
+    print("this process holds the descriptors it held after the first wait that parked: {ended == began}")
+    0
+}

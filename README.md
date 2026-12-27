@@ -723,7 +723,10 @@ modules do.
   panics if that fails, so no failure is lost without a word.
 - **std.signal**: OS signals as suspending events. `SignalWatch.watch(which:)`
   takes a `Signal` case such as `.Terminate` and returns a `Result` holding a
-  watch whose `next()` suspends until the signal arrives.
+  watch whose `next()` suspends until the signal arrives. `SystemSignal` names any
+  signal of the system, and `Process.signal(id, which)`, `Process.exists(id)` and
+  `Command.ignore_signal(which)` send one to any process, ask whether one is there
+  and start a child that ignores one, as `kill`, `kill -0` and `nohup` do.
 - **std.process**: child processes. `Command` runs a program to its end and
   returns an `ExitStatus`, which tells an exit code from a signal. `spawn()`
   returns a `Child`, which tasks and threads can share: wait for it, with a

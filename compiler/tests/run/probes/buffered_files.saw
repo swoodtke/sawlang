@@ -16,12 +16,14 @@
 // prints: bytes that are no text: ok
 // prints: written after close: invalid descriptor
 // prints: closed twice: invalid argument
+// prints: close of a closed file: invalid argument
 // prints: drops
 // prints: quiet when empty
 // prints: written when dropped: [dropped\n]
 // prints: flush answers: invalid descriptor
 // prints: write answers: invalid descriptor
 // prints: close answers: invalid descriptor
+// prints: a second close after the failure: invalid argument
 // prints: quiet after an answered error
 // prints: asked after a read: invalid descriptor
 // prints: refused allocation
@@ -164,6 +166,12 @@ func binary() {
     try! closed.close()
     print("written after close: {}", what(closed.write("late")))
     print("closed twice: {}", what(closed.close()))
+
+    // What closing the file finds is the answer, though nothing failed before.
+    var gone = try! File.create(scratch())
+    try! gone.close()
+    var over = BufferedWriter(move gone)
+    print("close of a closed file: {}", what(over.close()))
 }
 
 func drops() {
@@ -185,6 +193,7 @@ func drops() {
     print("flush answers: {}", what(refused.flush()))
     print("write answers: {}", what(refused.write("more\n")))
     print("close answers: {}", what(refused.close()))
+    print("a second close after the failure: {}", what(refused.close()))
     let _ = move refused
 
     var again = BufferedWriter(read_only())

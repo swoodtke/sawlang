@@ -1595,9 +1595,9 @@ Start the program `request` describes: its process id once it is running,
 reaps it (`__saw_rt_proc_reap`). Everything `request` points at is read before
 the call returns.
 
-`request` is a record of eleven `word`s, of which a runtime reads the last only
-when `flags` says so (flag `8`), so a caller that never joins a group may end its
-record at `flags`:
+`request` is a record of twelve `word`s, of which a runtime reads each of the last
+two only when `flags` says so (flag `8` for the eleventh, `16` for the twelfth), so
+a caller that uses neither may end its record at `flags`:
 
 | word | field | meaning |
 |------|-------|---------|
@@ -1610,8 +1610,31 @@ record at `flags`:
 | 6 | standard error | the same, or `-3`: wherever standard output goes |
 | 7 | passed | `word*`: (descriptor here, number in the child) pairs, or NULL |
 | 8 | passed count | how many pairs. A number is 3 or more and appears once; one at or above this process's limit on descriptors is `-InvalidDescriptor` |
-| 9 | flags | `1` the child inherits no variable, only those `environment` sets; `2` it leads a new process group; `4` it leads a new session, and so a new group; `8` it starts in the group `group` names, which it does not lead |
+| 9 | flags | `1` the child inherits no variable, only those `environment` sets; `2` it leads a new process group; `4` it leads a new session, and so a new group; `8` it starts in the group `group` names, which it does not lead; `16` it ignores the signals `ignored` names |
 | 10 | group | read only with flag `8`: the id of the group to start in, `1` or more. With flag `2` or `4` too, or below `1`, the request is `-Invalid` |
+| 11 | ignored | read only with flag `16`: the host's signals the child starts ignoring, bit *n* for the signal number *n* of this host (a number from `__saw_rt_signal_number`, never a tag). Bit 0, a bit above the host's last signal, `SIGKILL` and `SIGSTOP` make the request `-Invalid`, as does a word below 0. Every other signal starts at its default, in the child and in a program it starts |
+
+**What the flag costs a host.** No `posix_spawn` of either host starts a child with a
+signal ignored: an ignored disposition is inherited, and the attributes can only reset
+one to its default. A request with flag `16` is started by `vfork`, the child setting
+its dispositions, descriptors, group and directory itself with calls that are safe
+between `vfork` and `execve`, and every signal is blocked in the calling thread from
+before the `vfork` until it returns, so that no handler of this process runs in the
+child. It is `vfork` and not `fork` because a `fork` copies the page tables, and every
+page another thread writes faults again, once for each launch, so launches from many
+threads of a busy process took seconds each on Linux where `posix_spawn`'s took
+milliseconds; the calling thread waits until the child has its program, as it does for
+`posix_spawn`. Linux's `vfork` shares the pages and macOS's copies them as a `fork` does. The child has the same world a `posix_spawn` gives: the standard three and what
+the request passes, at their numbers, and nothing else of this process's, whether or not
+it is close-on-exec. Linux closes the rest by range in one call. macOS has no such call,
+and closing every number of a table that can hold some hundred thousand takes tens of
+milliseconds, so the list of open descriptors is read here before the `vfork` (the child
+cannot ask) and the child closes up to the highest of them and a margin; a descriptor
+another thread opens in that instant, without close-on-exec, and numbers it above the
+margin, would reach the child. Nothing here changes a disposition of this process: a watch, `SIGPIPE`'s
+ignoring and a raw terminal's handlers stay as they are. A failed `execve` comes back
+as the launch's failure, as it does for a spawn. A runtime without the flag
+refuses it (`-Invalid`) and never starts the child with the signal at its default.
 
 A group is joined by the id of its leader, which the caller holds unreaped, so
 the group exists. `setpgid` refuses (`EPERM`, POSIX) a group that has nobody
@@ -1971,6 +1994,14 @@ that cuts the wait short is `-Interrupted`, which a caller treats as an early
 return and polls again; any other tag is a broken instance or a refused event
 buffer. The event buffer is a per-call heap allocation (see Concurrency
 above).
+
+**A wake is counted where one poller takes it from the others.** std reads a
+count above 0 as "this thread may have taken what another was owed" and rouses
+every thread that could be meant. The hosted bodies keep one wake source for the
+whole instance, so they count it. A runtime whose wake reaches each thread by
+itself, those in the poll and any that enters it later without having seen that
+wake, takes nothing from anybody and stores `0` for a poll that only a wake or
+the deadline ended; counting it would have each such poll wake all the rest.
 
 **A `timeout_ms` of `0` returns at once.** Once a descriptor has been armed, a
 thread whose tasks never let it wait makes this call every 64 resumes, so the
@@ -2752,6 +2783,7 @@ a flag bit.
 | SL-1093 (signal) | `__saw_rt_proc_signal`: one new symbol, a signal to a child that is not reaped yet, behind `Child.signal`, `Child.kill` and `Command.kill_on_drop`. The signal table gains tags `8`, `SIGKILL`, and `9`, `SIGBUS`, which no watch takes. A hosted runtime owes it; no signature moved |
 | SL-1430 | `__saw_rt_fs_status`, `__saw_rt_descriptor_status`, `__saw_rt_fs_access`, `__saw_rt_fs_set_mode`, `__saw_rt_fs_set_times`, `__saw_rt_fs_set_owner`, `__saw_rt_fs_link`, `__saw_rt_fs_symlink`, `__saw_rt_fs_readlink`, `__saw_rt_fs_creation_mask`, `__saw_rt_clock_realtime_nanos`, `__saw_rt_fs_change_fd` and the directory seams `__saw_rt_fs_directory_open`, `_directory_entries`, `_dirent_kind`, `_open_at`, `_remove_at`, `_mkdir_at` and `_rename_at`: nineteen new symbols, a file's whole status, what may be done with it and what is done inside a directory held open (see "The file seams"), which std calls from a later change on. The seams that name a file take a `directory`, `-1` or an open directory, and then one component. `__saw_rt_fs_open` gains modes `3` and `4`, which an older runtime answers `-Invalid`. `__saw_rt_fs_metadata` stays, over `__saw_rt_fs_status`, until std no longer calls it. No signature moved |
 | SL-1430 (system) | `__saw_rt_output_try_lock` and `__saw_rt_descriptor_is_terminal`, two more new symbols of the same change, behind the standard streams in a task and `File.is_terminal`; `__saw_rt_env_all`, `__saw_rt_system_name`, `__saw_rt_terminal_size`, `__saw_rt_terminal_name`, `__saw_rt_terminal_set_raw`, `__saw_rt_terminal_group`, `__saw_rt_terminal_set_group`, `__saw_rt_proc_identity`, `__saw_rt_proc_send`, `__saw_rt_proc_lead_group`, `__saw_rt_account_name` and `__saw_rt_account_id`: twelve further new symbols (see "The environment, the system, the terminal, processes and accounts"), which std calls from a later change on. `__saw_rt_signal_number` gains the tags `10` to `29`, the other signals POSIX names, which an older runtime answers `-1`. `__saw_rt_exit`, `__saw_rt_panic` and the stack overflow's handler **changed** behaviour with the same signatures: each puts a raw terminal back before the process ends. `__saw_rt_signal_watch` and `_unwatch` keep a raw terminal's handlers in step with a watch (the signal rule of `__saw_rt_terminal_set_raw`). No signature moved |
+| SL-1430 (signals) | `__saw_rt_proc_start`'s record is twelve words, the last read only with the new flag `16`, which starts the child with the signals the word names ignored, so a caller of eleven words and a runtime that predates the flag, which refuses it, stay correct: std passes twelve to a runtime that reads eleven, and sets the flag only for `Command.ignore_signal`. `__saw_rt_proc_identity`, `__saw_rt_proc_send` and `__saw_rt_proc_lead_group` are called by std from this change on, behind `Process.identity`, `Process.signal`, `Process.signal_group`, `Process.exists` and `Process.lead_group`, and the tags `10` to `29` of `__saw_rt_signal_number` behind `SystemSignal`. No signature moved |
 | SL-1422 | `__saw_rt_reactor_register` **widened** its guarantee: a nonzero token names a word that is never freed, so a runtime may latch it at any time, after an unregister too. It was the task's park word, which lived as long as the task, and a poll that had taken an event could latch it after it was freed. A runtime that satisfied the old contract satisfies this one; no signature moved |
 | SL-1429 | `__saw_rt_signal_{number,watch,unwatch,raise,drain}`, `__saw_rt_descriptor_close`, `__saw_rt_fs_readdir`, `__saw_rt_fs_closedir` and `__saw_rt_release_text`: nine new symbols, which std calls from the next change on, in place of `__saw_signal_*` and the C names `close`, `readdir`, `closedir` and `free`. SysError tags 25-32 (`Unsupported`, `IsDirectory`, `NotDirectory`, `DirectoryNotEmpty`, `DifferentFileSystem`, `ReadOnlyFileSystem`, `StorageFull`, `FileTooLarge`); `ENOSPC` moves from tag 15 to 31. `__saw_rt_fs_dirent_name` **changed** contract: its entry is the provider's own and opaque. No existing signature moved |
 | SL-1429 (std) | std calls the nine seams above and the C names `close`, `access`, `readdir`, `closedir` and `free` no longer: a hosted object that uses files, directories, processes, signals, the environment and tasks asks for no C function but `memcpy`, `memmove`, `memset` and the math functions, and its other undefined symbols are seams (sockets are asked for apart). The five `__saw_signal_*` helpers are **removed**: a runtime defines the signal seams alone. A watch whose pipe cannot be made reports its cause (`-Exhausted` and the like). No signature moved |
@@ -3005,7 +3037,8 @@ and moves to Saw when its gap closes:
   master side of a pseudo-terminal), `__saw_classify_code` (an error number a call returned,
   stored into the per-host errno macro and classified by
   `__saw_rt_last_syserror`), the launch's C half (`__saw_launch`, over
-  `posix_spawn`'s opaque types; `__saw_launch_next`, the PATH search's
+  `posix_spawn`'s opaque types; `__saw_launch_ignoring`, over `vfork` and
+  `__saw_ignored_valid`, for a child that ignores signals; `__saw_launch_next`, the PATH search's
   per-errno rule; `__saw_default_path`; `__saw_directory_open`,
   `__saw_descriptor_above`, `__saw_null_device` and
   `__saw_keep_ended_children`), the

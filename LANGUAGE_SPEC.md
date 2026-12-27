@@ -16376,6 +16376,17 @@ the platform never had one to give.
 `Signal.Terminate.send_to_self()` sends a signal to the current process — how a
 program triggers its own shutdown path, and how a test exercises a watch.
 
+`SystemSignal` is any signal of the system, by its number, and nothing watches it.
+`SystemSignal.named("TERM")` (with the `SIG` or without it, upper case only)
+and `SystemSignal.numbered(15)` return `SystemSignal?`, `all()` lists every signal
+the system names by number (SIGPOLL is missing on macOS), `name()` returns
+`String?` (`SIGTERM`) and `number()` the system's number, which differs between
+systems: `SIGUSR1` is 30 on macOS and 10 on Linux. `numbered` takes 1 to 64, so a
+real-time signal of Linux has a number and no name, and sending one a host lacks is
+refused when it is sent. `Signal` keeps its seven cases, so `SIGKILL` and `SIGSTOP`
+cannot be watched and can be sent: `Process.signal`, `Child.signal` and
+`Command.ignore_signal` take a `SystemSignal`.
+
 There is no exit registry. Cleanup rides cancellation and deinits: a task
 watches the signal, cancels the rest of the work, values are destroyed
 deterministically as tasks unwind, and `main` returns normally.
@@ -19366,6 +19377,32 @@ longer than a piece, and `give_back()` moves the file back to just past what was
 out, so a second reader or a child that reads the same file starts there; a pipe cannot
 seek, and its `give_back` is that error. A refused allocation is `ResourcesExhausted`.
 
+**Other processes.** `Process.signal(id, which)` sends a `SystemSignal` to a
+process, `kill -TERM 1234`, and `Process.signal_group(group, which)` to every process
+of a group, `kill -TERM -1234`. `Process.exists(id) -> Result<Bool, SystemError>`
+sends nothing and says whether a process has the number, `kill -0`: a process that ended
+and is not reaped is there, and so is another user's, which is `true` and no
+`PermissionDenied`. An `id` or `group` below 1 or above 2147483647 is
+`InvalidArgument` and no call is made, since the system reads 0 as this process's own
+group and -1 as everybody; the error names the argument (`signal "id 0" failed
+(invalid argument)`). A number is used again once its process has ended and been
+reaped, so a signal to a process this one did not start can reach another that
+has the number by then; `Child.signal` cannot miss, and `Child.signal` also takes a
+`SystemSignal` (one with no name is `InvalidArgument`). `Process.id()` returns this
+process's id, `Process.identity() -> Result<ProcessIdentity, SystemError>` its
+process, parent, group, session, user, effective user, the user's group and
+the effective group, and `Process.lead_group()` makes it the leader of a group of its
+own, doing nothing when it leads one already.
+
+**A child that ignores a signal.** `Command.ignore_signal(which) -> Result<Void,
+SystemError>` starts the child with `which` ignored, as `nohup` does for `SIGHUP`
+and a shell's `trap '' INT` does for a command, any number of signals. Every other
+signal starts at its default and none is blocked, in the child and in a program
+it starts (an ignored signal is inherited across `exec`, and a program started
+through `Command` begins at the defaults again). Only the child changes: this
+process's dispositions, a `SignalWatch` of the same signal and a raw terminal's
+handlers stay as they are. `SIGKILL` and `SIGSTOP` are `InvalidArgument`.
+
 **Ending the process.** `Process.exit(code:) -> Never` ends the process at once.
 No deinit runs, no background task or group is cancelled or joined, and other
 threads stop where they are; output already printed is out, bytes a
@@ -19431,7 +19468,7 @@ need one of the three [import forms](#imports).
 | `std.file` / `std.directory` / `std.path` | `File`, `FileMetadata`, `FileKind`, `FileAccess`, `Directory`, `Path` | no |
 | `std.console` | `read_line`, `read_all` | no |
 | `std.net` | `TcpListener`, `TcpStream`, `IoError`, `Timed<T>` | no |
-| `std.signal` | `Signal`, `SignalWatch` | no |
+| `std.signal` | `Signal`, `SignalWatch`, `SystemSignal` | no |
 | `std.process` / `std.env` | `Process`, `Command`, `Child`, `PipeReader`, `PipeWriter`, `ExitStatus`, `CommandOutput`, `CommandByteOutput`, `Env` | no |
 | `std.duration` | `Duration`, `Timed<T>` | `Duration` |
 | `std.time` | `Instant`, `unix_timestamp` | no |

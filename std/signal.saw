@@ -183,6 +183,158 @@ public(package) func platform_signal_name(number: Int) -> String? {
     None
 }
 
+// The last tag of runtime/ABI.md's signal table, and the greatest number a host
+// gives a signal (Linux's real-time ones end at 64).
+static LAST_SIGNAL_TAG: Int = 29
+static KILL_TAG: Int = 8
+static STOP_TAG: Int = 20
+static GREATEST_SIGNAL_NUMBER: Int = 64
+
+/// Any signal of this system, by its number, to send with `Process.signal` or
+/// to have a child ignore.
+///
+/// `Signal` holds the seven a program can watch, and `SystemSignal` every signal
+/// there is, `SIGKILL` and `SIGSTOP` included, which no program can watch or
+/// ignore. A number is the system's own: `SIGUSR1` is 30 on macOS and 10 on
+/// Linux, so a program names a signal by `named` and keeps the number for the
+/// system it runs on.
+///
+/// ```saw-fragment
+/// let term = SystemSignal.named("TERM")!           // SIGTERM, with or without its SIG
+/// print("{term.name()!} is {term.number()}")       // prints: SIGTERM is 15
+/// ```
+@synthesize
+public struct SystemSignal: Copy, Equatable, Hashable {
+    private raw: Int
+}
+
+// The name of the signal that has portable `tag`, POSIX's.
+func system_signal_name(tag: Int) -> String? {
+    match tag {
+        case 1 -> "SIGTERM",
+        case 2 -> "SIGINT",
+        case 3 -> "SIGHUP",
+        case 4 -> "SIGQUIT",
+        case 5 -> "SIGUSR1",
+        case 6 -> "SIGUSR2",
+        case 7 -> "SIGWINCH",
+        case 8 -> "SIGKILL",
+        case 9 -> "SIGBUS",
+        case 10 -> "SIGABRT",
+        case 11 -> "SIGALRM",
+        case 12 -> "SIGCHLD",
+        case 13 -> "SIGCONT",
+        case 14 -> "SIGFPE",
+        case 15 -> "SIGILL",
+        case 16 -> "SIGPIPE",
+        case 17 -> "SIGPOLL",
+        case 18 -> "SIGPROF",
+        case 19 -> "SIGSEGV",
+        case 20 -> "SIGSTOP",
+        case 21 -> "SIGSYS",
+        case 22 -> "SIGTRAP",
+        case 23 -> "SIGTSTP",
+        case 24 -> "SIGTTIN",
+        case 25 -> "SIGTTOU",
+        case 26 -> "SIGURG",
+        case 27 -> "SIGVTALRM",
+        case 28 -> "SIGXCPU",
+        case 29 -> "SIGXFSZ",
+        case _ -> None
+    }
+}
+
+// The portable tag of the signal this host numbers `number`, or 0 for one with
+// no name here.
+public(package) func system_signal_tag(number: Int) -> Int {
+    var tag = 1
+    while tag <= LAST_SIGNAL_TAG {
+        if __saw_rt_signal_number(tag) == number {
+            return tag
+        }
+        tag = tag + 1
+    }
+    0
+}
+
+// Whether a program can ignore the signal this host numbers `number`: all but
+// `SIGKILL` and `SIGSTOP`.
+public(package) func system_signal_ignorable(number: Int) -> Bool {
+    number != __saw_rt_signal_number(KILL_TAG) && number != __saw_rt_signal_number(STOP_TAG)
+}
+
+extension SystemSignal {
+    /// Returns the signal called `name`, with its `SIG` or without it, or `None`
+    /// for a name this system has no signal of: macOS has no `POLL`.
+    ///
+    /// ```saw-fragment
+    /// print("{SystemSignal.named("SIGHUP")! == SystemSignal.named("HUP")!}")   // prints: true
+    /// print("{SystemSignal.named("hup").is_none()}")                         // prints: true
+    /// ```
+    public static func named(name: String) -> SystemSignal? {
+        var tag = 1
+        while tag <= LAST_SIGNAL_TAG {
+            let full = system_signal_name(tag)!
+            let number = __saw_rt_signal_number(tag)
+            if number >= 0 && (name.equals(full) || name.equals(full.substring(3, full.len()))) {
+                return SystemSignal(raw: number)
+            }
+            tag = tag + 1
+        }
+        None
+    }
+
+    /// Returns the signal this system gives `number`, or `None` for a number
+    /// that cannot be one: below 1 or above 64. A number in between that this
+    /// system has no signal of is a signal here with no name, and sending it is
+    /// refused when it is sent.
+    ///
+    /// ```saw-fragment
+    /// print("{SystemSignal.numbered(0).is_none()}")                     // prints: true
+    /// print("{SystemSignal.numbered(9)!.name()!}")                      // prints: SIGKILL
+    /// ```
+    public static func numbered(number: Int) -> SystemSignal? {
+        if number < 1 || number > GREATEST_SIGNAL_NUMBER {
+            return None
+        }
+        SystemSignal(raw: number)
+    }
+
+    /// Returns every signal this system names, by number.
+    ///
+    /// ```saw-fragment
+    /// for each in SystemSignal.all() {
+    ///     print("{each.number()} {each.name()!}")
+    /// }
+    /// ```
+    public static func all() -> Vector<SystemSignal> {
+        var found = Vector<SystemSignal>()
+        var number = 1
+        while number <= GREATEST_SIGNAL_NUMBER {
+            if system_signal_tag(number) != 0 {
+                try! found.push(SystemSignal(raw: number))
+            }
+            number = number + 1
+        }
+        move found
+    }
+
+    /// Returns this system's number for the signal.
+    public func number(&self) -> Int {
+        self.raw
+    }
+
+    /// Returns the POSIX name, `SIGTERM` for one, or `None` for a number this
+    /// system has no name for.
+    public func name(&self) -> String? {
+        let tag = system_signal_tag(self.raw)
+        if tag == 0 {
+            return None
+        }
+        system_signal_name(tag)
+    }
+}
+
 // The error for a refusal of `operation` on `which`: `tag` is the portable tag
 // of the refusal, a signal this host lacks or a number the runtime refuses
 // being `Invalid`. A watch's other causes, a handler or pipe that could not be

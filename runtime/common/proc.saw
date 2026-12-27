@@ -58,6 +58,10 @@ extern "C" {
     // number means to the PATH search. `__saw_directory_open` answers a
     // negated error number too; the two descriptor helpers a negated tag.
     func __saw_launch_joining(launch: UnsafePointer<Launch>, path: UnsafePointer<Int8>, group: Int) -> Int
+    // The same, ignoring the host's signals whose bits `ignored` sets; and whether
+    // `ignored` names only signals a child can ignore.
+    func __saw_launch_ignoring(launch: UnsafePointer<Launch>, path: UnsafePointer<Int8>, group: Int, ignored: Int) -> Int
+    func __saw_ignored_valid(ignored: Int) safe -> Int
     func __saw_launch_next(launch: UnsafePointer<Launch>, path: UnsafePointer<Int8>, code: Int) -> Int
     func __saw_directory_open(path: UnsafePointer<Int8>) -> Int
     func __saw_descriptor_above(fd: Int, lowest: Int) safe -> Int
@@ -171,13 +175,15 @@ enum RequestFlag: UInt8 {
     case ClearEnvironment = 1 << 0,
     case LeadsGroup = 1 << 1,
     case LeadsSession = 1 << 2,
-    case JoinsGroup = 1 << 3
+    case JoinsGroup = 1 << 3,
+    case IgnoresSignals = 1 << 4
 }
-static REQUEST_FLAGS: Int = 15
+static REQUEST_FLAGS: Int = 31
 
 // What `__saw_rt_proc_start` is given (ABI.md, which fixes this layout). A
 // pointer it leaves out is NULL_ADDRESS. `group` is read only when `flags` has
-// `JoinsGroup`, so a caller that never joins one may end its record at `flags`.
+// `JoinsGroup`, and `ignored` only with `IgnoresSignals`, so a caller that
+// uses neither may end its record at `flags`.
 struct ProcRequest {
     program: UnsafePointer<Int8>
     arguments: UnsafePointer<Int8>
@@ -190,8 +196,9 @@ struct ProcRequest {
     passed_count: Int
     flags: Int
     group: Int
+    ignored: Int
 }
-static_assert(sizeof<ProcRequest>() == 11 * sizeof<Int>(), "a request is eleven words")
+static_assert(sizeof<ProcRequest>() == 12 * sizeof<Int>(), "a request is twelve words")
 
 // One launch as shim.c's `saw_launch` lays it out, every descriptor in it
 // clear of the numbers the child is given (`clear_of_given`).
@@ -464,6 +471,10 @@ func is_valid(request: UnsafePointer<ProcRequest>) unsafe sync -> Bool {
             return false
         }
     }
+    // The signals to ignore are bits of the host's numbers, read only here.
+    if (r[0].flags & ((RequestFlag.IgnoresSignals as UInt8) as Int)) != 0 && __saw_ignored_valid(r[0].ignored) == 0 {
+        return false
+    }
     let null = Stream.NullDevice as Int
     if r[0].standard_input < null || r[0].standard_output < null || r[0].standard_error < (Stream.StandardOutput as Int) {
         return false
@@ -552,13 +563,17 @@ func stream_source(request: UnsafePointer<ProcRequest>, number: Int, asked: Int,
 // Tries each of `candidates` in order, in the group `joins` when that is 1 or
 // more: the child's pid, or a biased or plain negated tag. A permission refusal
 // is reported only once the rest of PATH has been tried.
-func launch_search(launch: UnsafePointer<Launch>, candidates: UnsafePointer<UnsafePointer<Int8>>, joins: Int) unsafe -> Int {
+func launch_search(launch: UnsafePointer<Launch>, candidates: UnsafePointer<UnsafePointer<Int8>>, joins: Int, ignored: Int) unsafe -> Int {
     var refused = 0
     var last = 0
     var i = 0
     var going = true
     while going && (candidates[i] as Int) != 0 {
-        let answer = __saw_launch_joining(launch, candidates[i], joins)
+        let answer = if ignored != 0 {
+            __saw_launch_ignoring(launch, candidates[i], joins, ignored)
+        } else {
+            __saw_launch_joining(launch, candidates[i], joins)
+        }
         if answer > 0 {
             return answer
         }
@@ -689,13 +704,17 @@ func rt_proc_start(request: UnsafePointer<ProcRequest>) unsafe -> Int {
     if (flags & ((RequestFlag.JoinsGroup as UInt8) as Int)) != 0 {
         joins = request[0].group
     }
+    var ignored = 0
+    if (flags & ((RequestFlag.IgnoresSignals as UInt8) as Int)) != 0 {
+        ignored = request[0].ignored
+    }
     var answer = launch_plan(request, &var launch, pairs, &var opened)
     if answer == 0 {
         let candidates = exec_candidates(request[0].program, env as UnsafePointer<UnsafePointer<Int8>>)
         if candidates == NULL_ADDRESS {
             answer = failed(SysError.Exhausted)
         } else {
-            answer = launch_search((&var launch) as UnsafePointer<Launch>, candidates as UnsafePointer<UnsafePointer<Int8>>, joins)
+            answer = launch_search((&var launch) as UnsafePointer<Launch>, candidates as UnsafePointer<UnsafePointer<Int8>>, joins, ignored)
             free(candidates as UnsafePointer<Int8>)
         }
     }

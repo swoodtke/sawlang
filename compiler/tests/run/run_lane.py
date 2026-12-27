@@ -4656,11 +4656,19 @@ CONCURRENT_LAUNCHES = (
     "process_given_to_one_child_by_threads.saw",
     "process_stream_matrix_by_threads.saw",
     "process_stream_matrix.saw",
+    "process_ignore_signal_concurrent.saw",
+    "process_ignore_signal_world.saw",
+    "process_ignore_signal_pages.saw",
 )
 
 # The launches that fail in the child, after its fork, which a program under Rosetta
 # is not told of: its `vfork` shares no memory, and the child exits 127 (SL-1093).
 UNTOLD_LAUNCHES = ("process_start_absent_group.saw",)
+
+# The probes that send a process every signal and wait for each to arrive. Rosetta drops
+# a SIGTRAP or a SIGSEGV that `kill` sends now and then, from a C program too, and the wait
+# never ends. No other host drops one.
+EVERY_SIGNAL = ("process_signal_send.saw",)
 
 
 def check_probe(src):
@@ -4673,6 +4681,8 @@ def check_probe(src):
         return [], {"run launches of many children left out under Rosetta": 1}
     if os.path.basename(src) in UNTOLD_LAUNCHES and TARGET is not None and TARGET != build.host_triple():
         return [], {"run launches that fail in the child left out under Rosetta": 1}
+    if os.path.basename(src) in EVERY_SIGNAL and TARGET is not None and TARGET != build.host_triple():
+        return [], {"run probes that send every signal left out under Rosetta": 1}
     if header["probe"][0] == "module":
         problems = module_problems(src)
         return problems, {} if problems else {PROBE_COUNTS["module"]: 1}
@@ -5580,6 +5590,8 @@ BUFFERED_INPUTS = (
      b"line: [1\\n]\n" + b"".join(b"%d\n" % n for n in range(2, 12))),
     ("give_back of a pipe", "give-back-to-a-pipe", "pipe", [(b"", b"one\ntwo\n")],
      b"line: [one\\n]\n" + _SEEK_OF_A_PIPE + b"line: [two\\n]\n"),
+    ("a child after a sized read", "read-size-to-a-child", "file", _NUMBERS,
+     b"read: [1\\n2\\n]\n" + b"".join(b"%d\n" % n for n in range(3, 13))),
 )
 
 
@@ -5596,15 +5608,16 @@ def read_until(fd, wanted, seconds):
     return got
 
 
-def buffered_lines_case(binary, terminal):
+def buffered_lines_case(binary, terminal, mode="lines"):
     """(status, what was there before the program's pause is over, everything)
-    of the `lines` mode over a terminal or a pipe. A terminal turns each line
-    feed into a carriage return and a line feed."""
+    of the `lines` mode, or another that writes the same, over a terminal or a
+    pipe. A terminal turns each line feed into a carriage return and a line
+    feed."""
     if terminal:
         reader, writer = pty.openpty()
     else:
         reader, writer = os.pipe()
-    child = subprocess.Popen([binary, "lines"], cwd=OUT, stdin=subprocess.DEVNULL, stdout=writer,
+    child = subprocess.Popen([binary, mode], cwd=OUT, stdin=subprocess.DEVNULL, stdout=writer,
                              stderr=subprocess.PIPE)
     if not terminal:
         os.close(writer)
@@ -5656,14 +5669,40 @@ def buffered_output_cases(binary):
         code, out, err = standard_run(binary, [mode], delay=1)
         cases.append(("%s: every byte once" % label, (code, out == _BUFFERED_NUMBERS, err),
                       (0, True, b"interrupted\n" * cancels)))
-    for terminal in (True, False):
-        code, early, everything, err = buffered_lines_case(binary, terminal)
-        feed = b"\r\n" if terminal else b"\n"
-        first, both = b"first" + feed, b"first" + feed + b"second" + feed
-        cases.append(("a line to a %s before the flush" % ("terminal" if terminal else "pipe"),
-                      (code, (early, everything), err),
-                      (0, (first, both) if terminal else (b"", both), b"")))
-    for mode, early in (("prompt-no-flush", b""), ("prompt-flushing", b"name? ")):
+    # A flush cancelled while the pipe is full, then the writer dropped, or
+    # closed after a cancelled close: the output is the lines up to the cancel,
+    # each once, and at least what a full pipe and a 64 KB piece hold.
+    for label, mode, cancels in (("a drop after a cancelled flush", "cancel-then-drop", 1),
+                                 ("a second close after a cancelled close", "close-cancelled", 2)):
+        code, out, err = standard_run(binary, [mode], delay=1)
+        cases.append(("%s: every byte once" % label,
+                      (code, len(out) >= 1 << 16 and out == _BUFFERED_NUMBERS[:len(out)] and out.endswith(b"\n"), err),
+                      (0, True, b"interrupted\n" * cancels)))
+    # A read that flushes and is cancelled there takes nothing, and the same
+    # call again gives the line.
+    path = os.path.join(OUT, "buffered_streams.%d.in" % os.getpid())
+    with open(path, "wb") as fh:
+        fh.write(b"Ada\n")
+    try:
+        with open(path, "rb") as fh:
+            code, out, err = standard_run(binary, ["cancel-in-read"], stdin=fh, delay=1)
+    finally:
+        os.unlink(path)
+    cases.append(("a read cancelled in its flush: the line next time", (code, out == _BUFFERED_NUMBERS + b"Ada\n", err),
+                  (0, True, b"interrupted\n" * 2)))
+    # A thread's flush waits for the task whose long write holds the stream.
+    code, out, err = standard_run(binary, ["thread-beside-task"], delay=1)
+    cases.append(("a thread's flush beside a task's long write", (code, out == b"x" * 1_000_000 + b"y" * 1000, err),
+                  (0, True, b"")))
+    for mode in ("lines", "lines-of-data", "lines-of-bytes"):
+        for terminal in (True, False):
+            code, early, everything, err = buffered_lines_case(binary, terminal, mode)
+            feed = b"\r\n" if terminal else b"\n"
+            first, both = b"first" + feed, b"first" + feed + b"second" + feed
+            cases.append(("%s: a line to a %s before the flush" % (mode, "terminal" if terminal else "pipe"),
+                          (code, (early, everything), err),
+                          (0, (first, both) if terminal else (b"", both), b"")))
+    for mode, early in (("prompt-no-flush", b""), ("prompt-flushing", b"name? "), ("prompt-read-flushing", b"name? ")):
         code, found, everything, err = buffered_prompt_case(binary, mode)
         cases.append(("%s: what is out before the input" % mode, (code, (found, everything), err),
                       (0, (early, b"name? Ada\n"), b"")))

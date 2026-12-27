@@ -1,0 +1,356 @@
+// probe: stated
+// about: `Command.ignore_signal` starts a child with the signals it names ignored and every other at its default and none blocked, as `nohup` does for SIGHUP: a child that is sent the signal goes on and one without it ends, a program the child starts inherits it, and this program's own dispositions, its watch of the same signal and its blocked signals stay as they were; SIGKILL and SIGSTOP are refused, and a request's word is read only with its flag and refused when it names bit 0, SIGKILL, SIGSTOP or a negative number, conformance row K377 (SL-1430)
+// speeds: -O0 -O2
+// c helper: process_ignore_signal.c
+// prints: without ignore_signal: ignored at start: none, blocked at start: 0
+// prints: ignoring HUP: ignored at start: SIGHUP, blocked at start: 0
+// prints: ignoring INT, TERM and QUIT in any order: ignored at start: SIGINT SIGQUIT SIGTERM, blocked at start: 0
+// prints: ignoring one signal twice is ignoring it: ignored at start: SIGHUP, blocked at start: 0
+// prints: through a program the child starts: ignored at start: SIGHUP, blocked at start: 0
+// prints: through a program the child starts, without it: ignored at start: none, blocked at start: 0
+// prints: a child that leads a group and ignores a signal: leads true, group is its own true
+// prints: with ignore_signal, SIGKILL and SIGSTOP are refused: invalid argument invalid argument
+// prints: ignoring HUP, the child goes on after it is sent HUP: got: b, then end
+// prints: without it, HUP ends the child: ended by signal 1 (SIGHUP)
+// prints: every other signal is at its default in both, TERM ends them: ended by signal 15 (SIGTERM) ended by signal 15 (SIGTERM)
+// prints: this program's dispositions are as they were: true
+// prints: its watch of HUP still hears: true
+// prints: a program that does not exist, a directory that is not there, as without ignore_signal: true true
+// prints: a raw request of twelve words, ignoring HUP, runs the child: 7
+// prints: the word is not read without its flag, so the shell is ended by SIGHUP: 257
+// prints: refused, bit 0, SIGKILL, SIGSTOP, a negative word: -14 -14 -14 -14
+// prints: with the flag, no such program, a directory that is not there: -266 -522
+// prints: sent to a process this program was not told of: 0
+import std.console
+import std.duration.{Duration}
+import std.env.{Env}
+import std.path.{Path}
+import std.process.{Child, Command, ExitStatus}
+import std.signal.{Signal, SignalWatch, SystemSignal}
+import std.systemerror.{SystemError, SystemErrorKind}
+
+extern "C" {
+    func probe_started_ignored(number: Int) safe -> Int
+    func probe_started_blocked(number: Int) safe -> Int
+    func probe_disposition(number: Int) safe -> Int
+    func probe_block(number: Int) safe
+    func probe_ignore_here(number: Int) safe
+    func probe_leads_group() safe -> Int
+    func probe_group() safe -> Int
+    func probe_allow(pid: Int) safe
+    func probe_strays() safe -> Int
+    func __saw_rt_proc_start(request: UnsafePointer<Request>) -> Int
+    func __saw_rt_proc_exit_status(pid: Int) -> Int
+    func __saw_rt_proc_reap(pid: Int) -> Int
+    func __saw_rt_sleep_ns(ns: UInt64) safe
+    func __saw_rt_signal_number(tag: Int) safe -> Int
+    func probe_shell_arguments() -> UnsafePointer<UnsafePointer<Int8>>
+    func probe_shell() -> UnsafePointer<Int8>
+    func probe_missing_program() -> UnsafePointer<Int8>
+    func probe_missing_directory() -> UnsafePointer<Int8>
+}
+
+// What `__saw_rt_proc_start` is given (runtime/ABI.md): the twelve words.
+struct Request {
+    program: UnsafePointer<Int8>
+    arguments: UnsafePointer<UnsafePointer<Int8>>
+    environment: Int
+    directory: Int
+    standard_input: Int
+    standard_output: Int
+    standard_error: Int
+    passed: Int
+    passed_count: Int
+    flags: Int
+    group: Int
+    ignored: Int
+}
+
+static INHERITED: Int = -1
+static IGNORES_SIGNALS: Int = 16
+static WOULD_BLOCK: Int = -1
+static TICK_NANOS: UInt64 = 1_000_000
+static KILL_TAG: Int = 8
+static STOP_TAG: Int = 20
+static HANGUP_TAG: Int = 3
+static LAST_LOOKED_AT: Int = 64
+
+func argument_or(index: Int, fallback: String) -> String {
+    match Env.argument(index) {
+        case Ok(value) -> value,
+        case Err(e) if e.kind() == SystemErrorKind.NotFound -> fallback,
+        case Err(e) -> panic("{}", e)
+    }
+}
+
+func signal_name(number: Int) -> String {
+    match SystemSignal.numbered(number) {
+        case Some(which) -> which.name() ?? "#{number}",
+        case None -> "#{number}"
+    }
+}
+
+// The child's part, run with `report`: the signals it started ignoring and how many it started
+// blocking, which are what its launch left it.
+func report() {
+    var names = ""
+    var blocked = 0
+    for number in 1..LAST_LOOKED_AT {
+        if probe_started_ignored(number) != 0 {
+            names = if names.len() == 0 { signal_name(number) } else { "{names} {signal_name(number)}" }
+        }
+        if probe_started_blocked(number) != 0 { blocked = blocked + 1 }
+    }
+    print("ignored at start: {if names.len() == 0 { "none" } else { names }}, blocked at start: {blocked}")
+    if argument_or(2, "") == "group" {
+        print("leads {probe_leads_group() != 0}, group is its own {probe_group() != 0}")
+    }
+}
+
+// The child's part, run with `lines`: it answers each line with `got: ` and the line, and the end
+// of its input with `end`.
+func lines() unsafe {
+    while let line = try! console.read_line() {
+        print("got: {line}")
+    }
+    print("end")
+}
+
+func running(executable: String, mode: String) -> Command {
+    var command = Command(program: executable)
+    try! command.arg(mode)
+    command.pipe_stdout()
+    move command
+}
+
+// What a child that is this program, run with `report`, printed.
+func reported(command: &Command) unsafe -> String {
+    var child = try! command.spawn()
+    var text = ""
+    while {
+        match try! child.stdout!.read(timeout: Duration.secs(30)) {
+            case Value(bytes) -> {
+                if bytes.len() == 0 { break }
+                text = "{text}{try! bytes.to_string()}"
+            },
+            case TimedOut -> panic("the child printed nothing in 30 s")
+        }
+    }
+    let _ = try! child.wait()
+    text.trim()
+}
+
+func ignoring(command: &var Command, names: [String; 3]) {
+    for at in 0..names.len() {
+        if names[at].len() > 0 {
+            try! command.ignore_signal(SystemSignal.named(names[at])!)
+        }
+    }
+}
+
+// Reads the child's output until it holds `text`.
+func awaited(child: &var Child, text: String) -> Bool {
+    match child.stdout!.read_until(text, timeout: Duration.secs(30)) {
+        case Ok(Value(_)) -> true,
+        case _ -> false
+    }
+}
+
+func status_of(child: &Child) unsafe -> String {
+    "{try! child.wait()}"
+}
+
+func dispositions() -> Vector<Int> {
+    var found = Vector<Int>()
+    for number in 1..LAST_LOOKED_AT {
+        try! found.push(probe_disposition(number))
+    }
+    move found
+}
+
+func same(first: &Vector<Int>, second: &Vector<Int>) -> Bool {
+    if first.len() != second.len() { return false }
+    for at in 0..first.len() {
+        if first[at] != second[at] { return false }
+    }
+    true
+}
+
+func refused_kind(r: Result<Void, SystemError>) -> String {
+    match r {
+        case Ok(_) -> "ok",
+        case Err(e) -> "{e.kind().describe()}"
+    }
+}
+
+// The failure a command's spawn gives, as text, or `started`.
+func spawn_failure(command: &Command) unsafe -> String {
+    match command.spawn() {
+        case Ok(child) -> {
+            let _ = child.kill()
+            "started"
+        },
+        case Err(e) -> "{e}"
+    }
+}
+
+func start(request: &var Request) unsafe -> Int {
+    __saw_rt_proc_start((&var request) as UnsafePointer<Request>)
+}
+
+// Waits for the child `pid` of a raw start to end, reaps it, and answers its exit code.
+func ended(pid: Int) unsafe -> Int {
+    var status = __saw_rt_proc_exit_status(pid)
+    while status == WOULD_BLOCK {
+        __saw_rt_sleep_ns(TICK_NANOS)
+        status = __saw_rt_proc_exit_status(pid)
+    }
+    let _ = __saw_rt_proc_reap(pid)
+    status
+}
+
+// A request for the shell `exit 7`, or for `program`, with these flags and signals.
+func raw_request(program: UnsafePointer<Int8>, flags: Int, ignored: Int) unsafe -> Request {
+    Request(program: program, arguments: probe_shell_arguments(), environment: 0, directory: 0,
+            standard_input: INHERITED, standard_output: INHERITED, standard_error: INHERITED,
+            passed: 0, passed_count: 0, flags: flags, group: 0, ignored: ignored)
+}
+
+func main() unsafe -> Int {
+    let mode = argument_or(1, "")
+    if mode == "report" {
+        report()
+        return 0
+    }
+    if mode == "lines" {
+        lines()
+        return 0
+    }
+    let executable = try! Env.executable_path()
+    let none: [String; 3] = ["", "", ""]
+
+    // This program's own state, which no launch may change.
+    let watch = try! SignalWatch.watch(Signal.Hangup)
+    probe_block(__saw_rt_signal_number(6))
+    probe_ignore_here(__saw_rt_signal_number(11))
+    let before = dispositions()
+
+    var plain = running(executable, "report")
+    print("without ignore_signal: {reported(&plain)}")
+    var hangup = running(executable, "report")
+    ignoring(&var hangup, ["HUP", "", ""])
+    print("ignoring HUP: {reported(&hangup)}")
+    var three = running(executable, "report")
+    ignoring(&var three, ["QUIT", "INT", "SIGTERM"])
+    print("ignoring INT, TERM and QUIT in any order: {reported(&three)}")
+    var twice = running(executable, "report")
+    ignoring(&var twice, ["HUP", "SIGHUP", ""])
+    print("ignoring one signal twice is ignoring it: {reported(&twice)}")
+
+    // A program the shell starts: the shell keeps what it was started ignoring, and passes it on.
+    var through = Command(program: "/bin/sh")
+    try! through.arg("-c")
+    try! through.arg("\"$0\" report")
+    try! through.arg(executable)
+    through.pipe_stdout()
+    try! through.ignore_signal(SystemSignal.named("HUP")!)
+    print("through a program the child starts: {reported(&through)}")
+    var through_plain = Command(program: "/bin/sh")
+    try! through_plain.arg("-c")
+    try! through_plain.arg("\"$0\" report")
+    try! through_plain.arg(executable)
+    through_plain.pipe_stdout()
+    print("through a program the child starts, without it: {reported(&through_plain)}")
+
+    var leader = running(executable, "report")
+    try! leader.arg("group")
+    leader.new_process_group()
+    try! leader.ignore_signal(SystemSignal.named("HUP")!)
+    let led = reported(&leader)
+    print("a child that leads a group and ignores a signal: {led.substring(led.index_of("leads")!, led.len())}")
+
+    let kill = SystemSignal.numbered(__saw_rt_signal_number(KILL_TAG))!
+    let stop = SystemSignal.numbered(__saw_rt_signal_number(STOP_TAG))!
+    var refusing = Command(program: executable)
+    print("with ignore_signal, SIGKILL and SIGSTOP are refused: {refused_kind(refusing.ignore_signal(kill))} {refused_kind(refusing.ignore_signal(stop))}")
+
+    // The nohup shape: a child that is sent HUP and goes on, one that is not told to ignore it.
+    for round in 0..2 {
+        var command = Command(program: executable)
+        try! command.arg("lines")
+        command.pipe_stdin()
+        command.pipe_stdout()
+        if round == 0 {
+            try! command.ignore_signal(SystemSignal.named("HUP")!)
+        }
+        var child = try! command.spawn()
+        probe_allow(child.pid())
+        try! child.stdin!.write("a\n")
+        if not awaited(&var child, "got: a\n") { panic("the child never answered") }
+        try! child.signal(SystemSignal.named("HUP")!)
+        if round == 0 {
+            try! child.stdin!.write("b\n")
+            let answered = awaited(&var child, "got: b\n")
+            child.stdin!.close()
+            let ended = awaited(&var child, "end\n")
+            print("ignoring HUP, the child goes on after it is sent HUP: {if answered { "got: b" } else { "nothing" }}, then {if ended { "end" } else { "nothing" }}")
+            let _ = try! child.wait()
+        } else {
+            print("without it, HUP ends the child: {status_of(&child)}")
+        }
+    }
+    // Every other signal is at its default in both: TERM ends each.
+    var told = Vector<String>()
+    for round in 0..2 {
+        var command = Command(program: executable)
+        try! command.arg("lines")
+        command.pipe_stdin()
+        command.pipe_stdout()
+        if round == 0 {
+            try! command.ignore_signal(SystemSignal.named("HUP")!)
+        }
+        var child = try! command.spawn()
+        probe_allow(child.pid())
+        try! child.stdin!.write("a\n")
+        if not awaited(&var child, "got: a\n") { panic("the child never answered") }
+        try! child.signal(SystemSignal.named("TERM")!)
+        try! told.push(status_of(&child))
+    }
+    print("every other signal is at its default in both, TERM ends them: {told[0]} {told[1]}")
+
+    // Nothing of this program's changed, and its watch of HUP still hears.
+    print("this program's dispositions are as they were: {same(&before, &dispositions())}")
+    try! Signal.Hangup.send_to_self()
+    print("its watch of HUP still hears: {watch.next().is_ok()}")
+
+    var missing = Command(program: "no-such-program-for-ignore-signal")
+    var missing_plain = Command(program: "no-such-program-for-ignore-signal")
+    try! missing.ignore_signal(SystemSignal.named("HUP")!)
+    var elsewhere = Command(program: "/bin/true")
+    var elsewhere_plain = Command(program: "/bin/true")
+    elsewhere.working_directory(Path("/no/such/directory/for/ignore/signal"))
+    elsewhere_plain.working_directory(Path("/no/such/directory/for/ignore/signal"))
+    try! elsewhere.ignore_signal(SystemSignal.named("HUP")!)
+    print("a program that does not exist, a directory that is not there, as without ignore_signal: {spawn_failure(&missing) == spawn_failure(&missing_plain)} {spawn_failure(&elsewhere) == spawn_failure(&elsewhere_plain)}")
+
+    // The record, as std fills it: the word is read only with its flag.
+    let hangup_bit = 1 << __saw_rt_signal_number(HANGUP_TAG)
+    let shell = probe_shell()
+    var one = raw_request(shell, IGNORES_SIGNALS, hangup_bit)
+    let first = start(&var one)
+    print("a raw request of twelve words, ignoring HUP, runs the child: {if first > 0 { ended(first) } else { first }}")
+    var unread = raw_request(shell, 0, hangup_bit)
+    let second = start(&var unread)
+    print("the word is not read without its flag, so the shell is ended by SIGHUP: {if second > 0 { ended(second) } else { second }}")
+    var bit_zero = raw_request(shell, IGNORES_SIGNALS, 1)
+    var with_kill = raw_request(shell, IGNORES_SIGNALS, 1 << __saw_rt_signal_number(KILL_TAG))
+    var with_stop = raw_request(shell, IGNORES_SIGNALS, 1 << __saw_rt_signal_number(STOP_TAG))
+    var negative = raw_request(shell, IGNORES_SIGNALS, 0 - hangup_bit)
+    print("refused, bit 0, SIGKILL, SIGSTOP, a negative word: {start(&var bit_zero)} {start(&var with_kill)} {start(&var with_stop)} {start(&var negative)}")
+    var absent = raw_request(probe_missing_program(), IGNORES_SIGNALS, hangup_bit)
+    var nowhere = raw_request(shell, IGNORES_SIGNALS, hangup_bit)
+    nowhere.directory = probe_missing_directory() as Int
+    print("with the flag, no such program, a directory that is not there: {start(&var absent)} {start(&var nowhere)}")
+    print("sent to a process this program was not told of: {probe_strays()}")
+    0
+}

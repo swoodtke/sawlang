@@ -1,0 +1,104 @@
+// probe: stated
+// about: `SystemSignal` names every signal POSIX names, each by its name with or without `SIG` and by the number this host gives it, both ways round, in the order of the numbers; a name that is not exactly a signal's, a number below 1 or above 64 and one with no name are refused or have no name, and a signal the host lacks, SIGPOLL on macOS, is not named, conformance row K376 (SL-1430)
+// speeds: -O0 -O2
+// prints: every signal the host has, by its name with and without SIG: 29 of 29
+// prints: by the number the host gives it, and the name back: 29 of 29
+// prints: by the number, the same signal as by the name: true
+// prints: all() lists them by number, each once: true
+// prints: the ones the host lacks have no name: true
+// prints: a name that is not exactly one: false false false false false false
+// prints: a number below 1 or above 64: false false false
+// prints: a number with no name still is a signal, and says no name: true true
+// prints: numbers: SIGHUP SIGINT SIGQUIT SIGKILL SIGTERM agree with the host: true
+// prints: the names are the POSIX ones: true
+import std.signal.{SystemSignal}
+
+extern "C" {
+    func __saw_rt_signal_number(tag: Int) safe -> Int
+}
+
+static TAGS: Int = 29
+
+// POSIX's name of each tag of runtime/ABI.md's signal table, in the order of its tags.
+func posix_names() -> Vector<String> {
+    var names = Vector<String>()
+    let list: [String; 29] = ["TERM", "INT", "HUP", "QUIT", "USR1", "USR2", "WINCH", "KILL", "BUS", "ABRT", "ALRM",
+                              "CHLD", "CONT", "FPE", "ILL", "PIPE", "POLL", "PROF", "SEGV", "STOP", "SYS", "TRAP",
+                              "TSTP", "TTIN", "TTOU", "URG", "VTALRM", "XCPU", "XFSZ"]
+    for at in 0..list.len() {
+        try! names.push(list[at])
+    }
+    move names
+}
+
+func main() -> Int {
+    let names = posix_names()
+    var by_name = 0
+    var by_number = 0
+    var same = 0
+    var lacking_are_unnamed = true
+    var correct = true
+    var numbers_seen = Vector<Int>()
+    for at in 0..TAGS {
+        let number = __saw_rt_signal_number(at + 1)
+        let bare = names[at]
+        let full = "SIG{bare}"
+        if number < 0 {
+            if SystemSignal.named(bare).is_some() || SystemSignal.named(full).is_some() { lacking_are_unnamed = false }
+            by_name = by_name + 1
+            by_number = by_number + 1
+            same = same + 1
+            continue
+        }
+        try! numbers_seen.push(number)
+        let one = SystemSignal.named(bare)
+        let two = SystemSignal.named(full)
+        if one.is_some() && two.is_some() && one! == two! && one!.number() == number { by_name = by_name + 1 }
+        if let found = SystemSignal.numbered(number) {
+            if (found.name() ?? "") == full { by_number = by_number + 1 }
+            if one.is_some() && found == one! { same = same + 1 }
+        }
+        if one.is_some() && (one!.name() ?? "") != full { correct = false }
+    }
+    print("every signal the host has, by its name with and without SIG: {by_name} of {TAGS}")
+    print("by the number the host gives it, and the name back: {by_number} of {TAGS}")
+    print("by the number, the same signal as by the name: {same == TAGS}")
+
+    // Ascending numbers, each once, and as many as the host has names for.
+    var listed = true
+    var last = 0
+    let all = SystemSignal.all()
+    for at in 0..all.len() {
+        if all[at].number() <= last { listed = false }
+        last = all[at].number()
+    }
+    print("all() lists them by number, each once: {listed && all.len() == numbers_seen.len()}")
+    print("the ones the host lacks have no name: {lacking_are_unnamed}")
+    print("a name that is not exactly one: {SystemSignal.named("").is_some()} {SystemSignal.named("SIG").is_some()} {SystemSignal.named("term").is_some()} {SystemSignal.named("SIGterm").is_some()} {SystemSignal.named("SIGSIGTERM").is_some()} {SystemSignal.named(" TERM").is_some()}")
+    print("a number below 1 or above 64: {SystemSignal.numbered(0).is_some()} {SystemSignal.numbered(0 - 1).is_some()} {SystemSignal.numbered(65).is_some()}")
+
+    // A number the host gives no name to, the first.
+    var unnamed = 0
+    var number = 1
+    while number <= 64 {
+        var named = false
+        for at in 0..numbers_seen.len() {
+            if numbers_seen[at] == number { named = true }
+        }
+        if not named {
+            unnamed = number
+            break
+        }
+        number = number + 1
+    }
+    let stranger = SystemSignal.numbered(unnamed)
+    print("a number with no name still is a signal, and says no name: {stranger.is_some()} {stranger!.name().is_none()}")
+    let hup = SystemSignal.named("HUP")!.number() == __saw_rt_signal_number(3)
+    let int = SystemSignal.named("INT")!.number() == __saw_rt_signal_number(2)
+    let quit = SystemSignal.named("QUIT")!.number() == __saw_rt_signal_number(4)
+    let kill = SystemSignal.named("KILL")!.number() == __saw_rt_signal_number(8)
+    let term = SystemSignal.named("TERM")!.number() == __saw_rt_signal_number(1)
+    print("numbers: SIGHUP SIGINT SIGQUIT SIGKILL SIGTERM agree with the host: {hup && int && quit && kill && term}")
+    print("the names are the POSIX ones: {correct}")
+    0
+}

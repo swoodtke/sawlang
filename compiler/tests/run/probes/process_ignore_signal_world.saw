@@ -1,0 +1,292 @@
+// probe: stated
+// about: a child started with `ignore_signal` (by `vfork`) has the same world as one started without it (by `posix_spawn`): the descriptors passed at their numbers whatever numbers their sources have, exactly the standard three and what it was given however many this process holds that are not close-on-exec, standard error following standard output (given, inherited, and with this process's standard output closed), a group joined, a working directory with a relative program name, and an environment replaced; each scenario is run both ways and the child's own account of its world must read the same, conformance row K377 (SL-1430)
+// speeds: -O0 -O2
+// c helper: process_ignore_signal_world.c
+// prints: nothing but the standard three, a descriptor of this process without close-on-exec left out: open 0 1 2
+// prints: ten files passed at 3 to 12: open 0 1 2 3 4 5 6 7 8 9 10 11 12, contents 3=a 4=b 5=c 6=d 7=e 8=f 9=g 10=h 11=i 12=j
+// prints: three passed far apart, at 100, 3 and 50: open 0 1 2 3 50 100, contents 3=b 50=c 100=a
+// prints: standard error follows a piped standard output: streams fd 1 is ours false, fd 2 is ours false, fd 2 is fd 1 true, fd 1 open
+// prints: standard output and standard error inherited: streams fd 1 is ours true, fd 2 is ours true
+// prints: started in a group another leads: group the one asked
+// prints: a working directory and a program named relative to it: the directory is the one asked, above this process's true
+// prints: an environment replaced: environment 1 A=1
+// prints: standard error follows this process's closed standard output: streams fd 1 is ours true, fd 2 is ours true, fd 2 is fd 1 false, fd 1 closed
+// prints: each of those, started by vfork, reads as it does by posix_spawn: 9 of 9
+import std.data.{Data}
+import std.directory.{Directory}
+import std.duration.{Duration}
+import std.env.{Env}
+import std.file.{File}
+import std.path.{Path}
+import std.process.{Child, Command}
+import std.signal.{SystemSignal}
+import std.systemerror.{SystemErrorKind}
+
+extern "C" {
+    func probe_is_open(fd: Int) safe -> Int
+    func probe_first_byte(fd: Int) safe -> Int
+    func probe_stream_id(fd: Int, which: Int) safe -> Int
+    func probe_leak_open() safe -> Int
+    func probe_pid() safe -> Int
+    func probe_group() safe -> Int
+    func probe_group_of_parent() safe -> Int
+    func probe_environ_count() safe -> Int
+}
+
+static HIGHEST_LOOKED_AT: Int = 300
+static FIRST_LETTER: Int = 97
+
+func argument_or(index: Int, fallback: String) -> String {
+    match Env.argument(index) {
+        case Ok(value) -> value,
+        case Err(e) if e.kind() == SystemErrorKind.NotFound -> fallback,
+        case Err(e) -> panic("{}", e)
+    }
+}
+
+// "device:inode" of what descriptor `fd` is, or `closed`.
+func stream_id(fd: Int) -> String {
+    if probe_is_open(fd) == 0 { return "closed" }
+    "{probe_stream_id(fd, 0)}:{probe_stream_id(fd, 1)}"
+}
+
+func letters() -> String {
+    "abcdefghijklmnopqrstuvwxyz"
+}
+
+func letter(byte: Int) -> String {
+    for at in 0..26 {
+        if FIRST_LETTER + at == byte { return letters().substring(at, at + 1) }
+    }
+    "?"
+}
+
+func group_word(asked: String) -> String {
+    if probe_group() == probe_pid() { return "own" }
+    if "{probe_group()}" == asked { return "the one asked" }
+    if probe_group() == probe_group_of_parent() { return "the parent's" }
+    "another"
+}
+
+// The child's part, run with `world REPORT OURS1 OURS2 GROUP`: it writes what it can see of its
+// world to the file REPORT, as lines, once it has looked.
+func world() unsafe -> Int {
+    var open = ""
+    var contents = ""
+    for fd in 0..HIGHEST_LOOKED_AT {
+        if probe_is_open(fd) != 0 {
+            open = "{open} {fd}"
+            if fd >= 3 { contents = "{contents} {fd}={letter(probe_first_byte(fd))}" }
+        }
+    }
+    let first = stream_id(1)
+    let second = stream_id(2)
+    var text = "open{open}\ncontents{contents}\n"
+    text = "{text}streams fd 1 is ours {first == argument_or(3, "")}, fd 2 is ours {second == argument_or(4, "")}, fd 2 is fd 1 {first == second && first != "closed"}, fd 1 {if first == "closed" { "closed" } else { "open" }}\n"
+    text = "{text}group {group_word(argument_or(5, "0"))}\n"
+    let here = try! Directory.current()
+    text = "{text}directory {here.as_string()}\n"
+    text = "{text}environment {probe_environ_count()} A={variable_a()}\n"
+    let file = try! File.create(Path(argument_or(2, "")))
+    let _ = try! file.write(try! text.to_data())
+    0
+}
+
+func variable_a() unsafe -> String {
+    match Env.get("A") {
+        case Ok(value) -> value,
+        case Err(_) -> "unset"
+    }
+}
+
+func read_report(path: String) unsafe -> String {
+    var file = try! File.open(Path(path))
+    let data = try! file.read()
+    try! data.to_string()
+}
+
+// The line of `text` that starts with `start`.
+func line_of(text: String, start: String) -> String {
+    for line in text.lines() {
+        if line.starts_with(start) { return line }
+    }
+    ""
+}
+
+func executable_directory() unsafe -> String {
+    let path = Path(try! Env.executable_path())
+    path.parent()!.as_string()
+}
+
+// The directory above the executable's, which is not where this process stands.
+func above_executable() unsafe -> String {
+    let path = Path(executable_directory())
+    path.parent()!.as_string()
+}
+
+func executable_directory_name() unsafe -> String {
+    let path = Path(executable_directory())
+    path.file_name()!.shown()
+}
+
+func executable_name() unsafe -> String {
+    let path = Path(try! Env.executable_path())
+    path.file_name()!.shown()
+}
+
+func report_path(which: Int, ignoring: Bool) unsafe -> String {
+    "{executable_directory()}/world.{probe_pid()}.{which}.{if ignoring { 1 } else { 0 }}.txt"
+}
+
+func file_path(which: Int, at: Int) unsafe -> String {
+    "{executable_directory()}/world.{probe_pid()}.{which}.file{at}.txt"
+}
+
+// Gives the world child its arguments, runs it, and answers what it wrote.
+func run_world(command: &var Command, which: Int, ignoring: Bool, group: Int) unsafe -> String {
+    let report = report_path(which, ignoring)
+    try! command.arg("world")
+    try! command.arg(report)
+    try! command.arg(stream_id(1))
+    try! command.arg(stream_id(2))
+    try! command.arg("{group}")
+    let child = try! command.spawn()
+    let status = try! child.wait()
+    if not status.success() { panic("the world child ended: {status}") }
+    let text = read_report(report)
+    let _ = File.remove(Path(report))
+    return text
+}
+
+// Passes `count` files to `command` at `numbers`, each holding a letter of its own.
+func with_files(command: &var Command, which: Int, numbers: &Vector<Int>) unsafe {
+    for at in 0..numbers.len() {
+        let path = file_path(which, at)
+        let made = try! File.create(Path(path))
+        let _ = try! made.write(try! letters().substring(at, at + 1).to_data())
+        let again = try! File.open(Path(path))
+        let _ = File.remove(Path(path))
+        try! command.pass(move again, numbers[at])
+    }
+}
+
+func command_for(ignoring: Bool) unsafe -> Command {
+    var command = Command(program: try! Env.executable_path())
+    if ignoring { try! command.ignore_signal(SystemSignal.named("HUP")!) }
+    move command
+}
+
+// Scenario `which`, started with or without `ignore_signal`: 0 nothing but a descriptor of this
+// process left open, 1 ten files at 3 to 12, 2 three far apart, 3 standard error merged into a
+// piped standard output, 4 both inherited, 5 a group another child leads, 6 a directory and a
+// program named relative to it, 7 an environment replaced.
+func scenario(which: Int, ignoring: Bool) unsafe -> String {
+    var command = command_for(ignoring)
+    if which == 0 {
+        let leaked = probe_leak_open()
+        let text = run_world(&var command, which, ignoring, 0)
+        let _ = leaked
+        return text
+    }
+    if which == 1 {
+        var numbers = Vector<Int>()
+        for number in 3..13 { try! numbers.push(number) }
+        with_files(&var command, which, &numbers)
+    }
+    if which == 2 {
+        var numbers = Vector<Int>()
+        try! numbers.push(100)
+        try! numbers.push(3)
+        try! numbers.push(50)
+        with_files(&var command, which, &numbers)
+    }
+    if which == 3 {
+        command.pipe_stdout()
+        command.merge_stderr()
+    }
+    if which == 5 {
+        var leader = Command(program: "sleep")
+        try! leader.arg("30")
+        leader.new_process_group()
+        let led = try! leader.spawn()
+        let text = run_in_group(&var command, &led, which, ignoring)
+        let _ = try! led.kill()
+        return text
+    }
+    if which == 6 {
+        command = Command(program: "./{executable_directory_name()}/{executable_name()}")
+        if ignoring { try! command.ignore_signal(SystemSignal.named("HUP")!) }
+        command.working_directory(Path(above_executable()))
+    }
+    if which == 7 {
+        command.clear_env()
+        try! command.env("A", "1")
+    }
+    return run_world(&var command, which, ignoring, 0)
+}
+
+func run_in_group(command: &var Command, leader: &Child, which: Int, ignoring: Bool) unsafe -> String {
+    let report = report_path(which, ignoring)
+    try! command.arg("world")
+    try! command.arg(report)
+    try! command.arg(stream_id(1))
+    try! command.arg(stream_id(2))
+    try! command.arg("{leader.pid()}")
+    let child = try! command.spawn(&leader)
+    let status = try! child.wait()
+    if not status.success() { panic("the world child ended: {status}") }
+    let text = read_report(report)
+    let _ = File.remove(Path(report))
+    return text
+}
+
+// The launcher's part, run with `launcher WHICH IGNORING` and standard output closed by the shell
+// that started it: it runs scenario 8, standard error merged into the closed standard output, and
+// says what the child saw on its standard error.
+func launcher() unsafe -> Int {
+    let ignoring = argument_or(2, "0") == "1"
+    var command = command_for(ignoring)
+    command.merge_stderr()
+    let text = run_world(&var command, 8, ignoring, 0)
+    print_error(line_of(text, "streams "))
+    0
+}
+
+// What the launcher, started by a shell with its standard output closed, says of its child's streams.
+func closed_output(ignoring: Bool) unsafe -> String {
+    var shell = Command(program: "/bin/sh")
+    try! shell.arg("-c")
+    try! shell.arg("exec \"$0\" launcher \"$1\" >&-")
+    try! shell.arg(try! Env.executable_path())
+    try! shell.arg(if ignoring { "1" } else { "0" })
+    shell.pipe_stderr()
+    let output = try! shell.output()
+    output.stderr.trim()
+}
+
+func main() unsafe -> Int {
+    let mode = argument_or(1, "")
+    if mode == "world" { return world() }
+    if mode == "launcher" { return launcher() }
+    var same = 0
+    for which in 0..8 {
+        let plain = scenario(which, false)
+        let forked = scenario(which, true)
+        if plain == forked { same = same + 1 } else { print_error("scenario {which} differs:\n{plain}\n---\n{forked}") }
+        let streams = line_of(plain, "streams ")
+        if which == 0 { print("nothing but the standard three, a descriptor of this process without close-on-exec left out: {line_of(plain, "open")}") }
+        if which == 1 { print("ten files passed at 3 to 12: {line_of(plain, "open")}, {line_of(plain, "contents")}") }
+        if which == 2 { print("three passed far apart, at 100, 3 and 50: {line_of(plain, "open")}, {line_of(plain, "contents")}") }
+        if which == 3 { print("standard error follows a piped standard output: {streams}") }
+        if which == 4 { print("standard output and standard error inherited: {streams.substring(0, streams.index_of(", fd 2 is fd 1")!)}") }
+        if which == 5 { print("started in a group another leads: {line_of(plain, "group")}") }
+        if which == 6 { print("a working directory and a program named relative to it: the directory is the one asked, above this process's {line_of(plain, "directory") == "directory {above_executable()}" && above_executable() != executable_directory()}") }
+        if which == 7 { print("an environment replaced: {line_of(plain, "environment")}") }
+    }
+    let plain_closed = closed_output(false)
+    let forked_closed = closed_output(true)
+    if plain_closed == forked_closed { same = same + 1 } else { print_error("the closed output differs:\n{plain_closed}\n---\n{forked_closed}") }
+    print("standard error follows this process's closed standard output: {plain_closed}")
+    print("each of those, started by vfork, reads as it does by posix_spawn: {same} of 9")
+    0
+}

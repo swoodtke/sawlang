@@ -1,5 +1,5 @@
 // probe: custom
-// about: `BufferedWriter` and `BufferedReader` over the standard streams: a flush cancelled part of the way through goes on without a byte lost or sent twice, in tasks and on threads; a line reaches a terminal as it ends and a pipe not; a read of standard input flushes nothing by itself; a reader reads after `read_line` and gives back what it did not hand out, conformance rows K374 and K375 (SL-1430)
+// about: `BufferedWriter` and `BufferedReader` over the standard streams: a flush cancelled part of the way through goes on without a byte lost or sent twice, in tasks and on threads; a line reaches a terminal as it ends and a pipe not; a read of standard input flushes nothing by itself, and a read told to flush does, before it waits and whatever its form; a cancel meets a drop, a close and a read that flushes, each losing and repeating nothing; a reader reads after `read_line` and gives back what it did not hand out, conformance rows K374 and K375 (SL-1430)
 // The first argument names what the program does; the lane makes each kind of
 // standard input and output and holds what it prints
 // (`check_buffered_streams`).
@@ -94,6 +94,116 @@ func cancel_then_thread() -> Result<Void, SystemError> {
     return
 }
 
+// Writes lines until a flush is cancelled while the pipe is full, and answers
+// the line to go on from. The writer holds the rest, of which part is out.
+func cancel_a_flush(output: &var BufferedWriter) -> Int {
+    let group = TaskGroup()
+    let task = group.spawn(produce(&var output, 0, LINES))
+    sleep(Duration.ms(WAIT_MS))
+    task.cancel()
+    let next = task.join()
+    group.join()
+    next
+}
+
+// The writer is dropped with part of what it holds already out: the drop
+// writes the rest and no more, so the output is the lines up to the cancel,
+// each once (K374, K375).
+func cancel_then_drop() {
+    var output = BufferedWriter(File.stdout())
+    let _ = cancel_a_flush(&var output)
+}
+
+func close_once(output: &var BufferedWriter) -> Int {
+    match output.close() {
+        case Ok(_) -> panic("close: nothing was cancelled"),
+        case Err(e) -> {
+            if e.kind() != SystemErrorKind.Interrupted {
+                panic("close: {}", e)
+            }
+            print_error("interrupted")
+            0
+        }
+    }
+}
+
+// A close that is cancelled while it writes closes nothing, so a second close
+// sends the rest.
+func close_cancelled() -> Result<Void, SystemError> {
+    var output = BufferedWriter(File.stdout())
+    let _ = cancel_a_flush(&var output)
+    let group = TaskGroup()
+    let closing = group.spawn(close_once(&var output))
+    sleep(Duration.ms(WAIT_MS))
+    closing.cancel()
+    let _ = closing.join()
+    group.join()
+    try output.close()
+    return
+}
+
+// 0 when the read was cancelled, which is what a cancel in its flush answers.
+func read_once(input: &var BufferedReader, output: &var BufferedWriter) -> Int {
+    match input.read_through(flushing: &var output) {
+        case Ok(_) -> {
+            print_error("answered as the end or a line")
+            1
+        },
+        case Err(e) -> {
+            if e.kind() != SystemErrorKind.Interrupted {
+                panic("read: {}", e)
+            }
+            print_error("interrupted")
+            0
+        }
+    }
+}
+
+// A read that is cancelled in the flush it makes first takes nothing, and the
+// same call again gives the line.
+func cancel_in_read() -> Result<Void, SystemError> {
+    var output = BufferedWriter(File.stdout())
+    var input = BufferedReader(File.stdin())
+    let next = cancel_a_flush(&var output)
+    let group = TaskGroup()
+    let reading = group.spawn(read_once(&var input, &var output))
+    sleep(Duration.ms(WAIT_MS))
+    reading.cancel()
+    let _ = reading.join()
+    group.join()
+    let line = try input.read_through(flushing: &var output)
+    let _ = produce(&var output, next, LINES)
+    try output.write(line ?? Data())
+    try output.close()
+    return
+}
+
+static LONG_WRITE: Int = 1_000_000
+static THREAD_TEXT: Int = 1000
+
+func write_long() -> Int {
+    let _ = File.stdout().write(try! (try! "x".repeat(LONG_WRITE)).to_data())
+    0
+}
+
+// A task's long write holds the stream's turn while the pipe is full, and a
+// thread's flush waits for it: the thread's bytes follow the task's, whole.
+func thread_beside_task() -> Result<Void, SystemError> {
+    var output = BufferedWriter(File.stdout())
+    try output.write(try! "y".repeat(THREAD_TEXT))
+    let group = TaskGroup()
+    let long = group.spawn(write_long())
+    sleep(Duration.ms(WAIT_MS))
+    var flushing = try Thread.spawn { [&var output] in
+        output.flush()
+    }
+    let outcome = flushing.join()
+    let _ = long.join()
+    group.join()
+    try outcome
+    return
+}
+
 // Everything written by a thread.
 func on_a_thread() -> Result<Void, SystemError> {
     var output = BufferedWriter(File.stdout())
@@ -117,6 +227,27 @@ func lines() -> Result<Void, SystemError> {
     return
 }
 
+// The same with the bytes of a `Data`, and with one byte at a time.
+func lines_of_data() -> Result<Void, SystemError> {
+    var output = BufferedWriter(File.stdout())
+    try output.write(bytes: try! "first\n".to_data())
+    sleep(Duration.ms(600))
+    try output.write(bytes: try! "second\n".to_data())
+    try output.close()
+    return
+}
+
+func lines_of_bytes() -> Result<Void, SystemError> {
+    var output = BufferedWriter(File.stdout())
+    try output.write("first")
+    try output.write_byte(10)
+    sleep(Duration.ms(600))
+    try output.write("second")
+    try output.write_byte(10)
+    try output.close()
+    return
+}
+
 // A read of standard input flushes nothing by itself.
 func prompt_no_flush() -> Result<Void, SystemError> {
     var output = BufferedWriter(File.stdout())
@@ -135,6 +266,17 @@ func prompt_flushing() -> Result<Void, SystemError> {
     try output.write("name? ")
     let answer = try input.read_through(flushing: &var output)
     try output.write(answer ?? Data())
+    try output.close()
+    return
+}
+
+// The sized read writes out what `flushing` holds before it waits.
+func prompt_read_flushing() -> Result<Void, SystemError> {
+    var output = BufferedWriter(File.stdout())
+    var input = BufferedReader(File.stdin())
+    try output.write("name? ")
+    let answer = try input.read(16, flushing: &var output)
+    try output.write(answer)
     try output.close()
     return
 }
@@ -187,6 +329,15 @@ func give_back_to_a_child() -> Result<Void, SystemError> {
     return
 }
 
+// A sized read takes no more than it hands out, so a child that reads the same
+// file goes on from there.
+func read_size_to_a_child() -> Result<Void, SystemError> {
+    var input = BufferedReader(File.stdin())
+    print("read: {}", shown(try input.read(4)))
+    let _ = try Command(program: "head").wait()
+    return
+}
+
 // A pipe takes nothing back: the reader says so, and keeps what it holds.
 func give_back_to_a_pipe() -> Result<Void, SystemError> {
     var input = BufferedReader(File.stdin())
@@ -206,7 +357,15 @@ func main() -> Int {
         case "cancel-twice" -> { try! cancel_twice() },
         case "cancel-then-thread" -> { try! cancel_then_thread() },
         case "thread" -> { try! on_a_thread() },
+        case "cancel-then-drop" -> { cancel_then_drop() },
+        case "close-cancelled" -> { try! close_cancelled() },
+        case "cancel-in-read" -> { try! cancel_in_read() },
+        case "thread-beside-task" -> { try! thread_beside_task() },
         case "lines" -> { try! lines() },
+        case "lines-of-data" -> { try! lines_of_data() },
+        case "lines-of-bytes" -> { try! lines_of_bytes() },
+        case "prompt-read-flushing" -> { try! prompt_read_flushing() },
+        case "read-size-to-a-child" -> { try! read_size_to_a_child() },
         case "prompt-no-flush" -> { try! prompt_no_flush() },
         case "prompt-flushing" -> { try! prompt_flushing() },
         case "after-a-line" -> { try! after_a_line() },

@@ -1,0 +1,37 @@
+// probe: stated
+// about: on Linux a launch with `ignore_signal` copies none of this process's pages: beside a thread that keeps writing 64 MB, 20 launches cost this process under a thousand minor page faults, where a launch by `fork` costs it thousands (every page the thread writes faults again, for each launch) and, from many threads of a busy process, seconds each; macOS's `vfork` copies as `fork` does, so the count is not held there, conformance row K377 (SL-1430)
+// speeds: -O0 -O2
+// c helper: process_ignore_signal.c
+// prints: 20 launches beside a thread writing 64 MB copied no pages, where the host's `vfork` shares them: true
+import std.process.{Command}
+import std.signal.{SystemSignal}
+
+extern "C" {
+    func probe_start_toucher() safe -> Int
+    func probe_stop_toucher() safe
+    func probe_minor_faults() safe -> Int
+    func probe_vfork_shares_memory() safe -> Int
+}
+
+static LAUNCHES: Int = 20
+// A launch that copies the pages of the 64 MB the thread writes costs thousands of faults, one for
+// each page it touches again; one that shares them costs none.
+static MOST_FAULTS: Int = 1000
+
+func launch() {
+    var command = Command(program: "/usr/bin/true")
+    try! command.ignore_signal(SystemSignal.named("HUP")!)
+    let _ = try! command.wait()
+}
+
+func main() -> Int {
+    if probe_start_toucher() != 0 { panic("the thread that writes memory did not start") }
+    // The first launch makes what the runtime makes once.
+    launch()
+    let before = probe_minor_faults()
+    for _ in 0..LAUNCHES { launch() }
+    let faults = probe_minor_faults() - before
+    probe_stop_toucher()
+    print("{LAUNCHES} launches beside a thread writing 64 MB copied no pages, where the host's `vfork` shares them: {faults < MOST_FAULTS || probe_vfork_shares_memory() == 0}")
+    0
+}
