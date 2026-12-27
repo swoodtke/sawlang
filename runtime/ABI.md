@@ -2304,13 +2304,22 @@ joins the call's thread, so it is reached only once the call has returned. A
 job is a heap record; single-owner discipline
 throughout. The offload thunk `fn` is a C-ABI `word(word)`.
 
-That one word is a pointer to the call's argument slots (one `word`-sized slot
-per parameter, in declaration order), and `fn` is a thunk the compiler
-synthesizes for each offloaded extern, which reads the slots back at their
-declared types and makes the real call. So the extern's own C ABI is the
-compiler's ordinary extern-call lowering, this seam family knows nothing about
-arity, and every signature the C-ABI whitelist admits (fixed-width integers,
-Int/UInt, Float, UnsafePointer, plus Void/Never returns) can be offloaded.
+That one word is a pointer to the call's argument slots (`word`-sized, one per
+parameter in declaration order, except that a parameter wider than a `word`,
+which is an `Int64`, a `UInt64` or a `Float` where the `word` is 32 bits, takes
+as many consecutive slots as hold it, the low half first), and `fn` is a thunk
+the compiler synthesizes for each offloaded extern, which reads the slots back
+at their declared types and makes the real call. So the extern's own C ABI is
+the compiler's ordinary extern-call lowering, this seam family knows nothing
+about arity, and every signature the C-ABI whitelist admits (fixed-width
+integers, Int/UInt, Float, UnsafePointer, plus Void/Never returns) can be
+offloaded. `argc` counts slots, not parameters.
+
+The job carries back one `word`. A result wider than that (the same three types
+where the `word` is 32 bits) travels through one more slot after the parameters,
+which holds the address of two words in the caller's own storage: the thunk
+stores the result there, and the caller reads it after `take`'s join, so no
+seam sees it.
 
 **Lifetime rule for the runtime**: the worker reads the slots at a time `start`
 cannot bound, so `start` copies them into storage the job owns and `take` frees

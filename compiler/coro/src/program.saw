@@ -168,8 +168,9 @@ public struct CoroBeforePoint {
 // after `Ready`, a parameter the caller writes before the first resume, a
 // local resident across a suspension, the embedded frame of a child the
 // item drives, an offloaded `blocking` extern call's storage: its job
-// word, then one word per argument, which the job's thread reads, or the
-// two-word slot of a child whose frame is a heap block, `{frame, descriptor}`.
+// word, then the words of its arguments (more than one for a value wider than
+// the word) and of a result wider than the word, which the job's thread reads
+// and fills, or the two-word slot of a child whose frame is a heap block, `{frame, descriptor}`.
 public enum CoroValueKind {
     case State,
     case Budget,
@@ -258,7 +259,7 @@ public enum CoroPointKind {
     // and the block it continues to moves the child's result out.
     case Drive,
     // An offloaded `blocking` extern's start: the extern's own call, its
-    // arguments kept, widens each into its argument word of the offload's
+    // arguments kept, widens each into its argument words of the offload's
     // storage, starts the job with the extern's thunk, and records the job
     // in the storage's job word. Nothing suspends here.
     case OffloadStart,

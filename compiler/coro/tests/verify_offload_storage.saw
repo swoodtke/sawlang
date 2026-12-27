@@ -1,0 +1,146 @@
+// The post-lowering verifier's rule 2 (compiler/tests/coro/README.md, "The
+// verifier"): nothing reaches into an offload's storage but the reads of its
+// own job word. The fixture `compiler/tests/coro/inject/offload_storage.saw`
+// makes two offloads whose storages share bytes, the second starting inside
+// the first, and is lowered and found clean. Then the read of the first
+// offload's job word is edited twice, each undone before the next: onto an
+// argument word of the same storage, and onto the offset where the second
+// storage starts, which a dead storage's start is; the verifier must report
+// each under rule 2, and report the restored body clean.
+// Paths are the repository root's, where the runner runs.
+import sawcoro.api.{coro_lower_file, coro_lower_for}
+import sawtarget.layout.{target_front_end}
+import sawcoro.program.{CoroProgram}
+import sawcoro.verify.{coro_verify_lowering}
+import sawmir.model.{MirProj, MirProjKind, MirRvalueKind, MirStmtKind}
+
+// Whether `text` holds `word` at some byte.
+func holds(text: &String, word: String) -> Bool {
+    let n = text.len()
+    let w = word.len()
+    var at = 0
+    while at + w <= n {
+        var k = 0
+        while k < w && text.byte_at(at + k) == word.byte_at(k) {
+            k = k + 1
+        }
+        if k == w {
+            return true
+        }
+        at = at + 1
+    }
+    false
+}
+
+// The MIR function of the verified body whose item's name holds `name`, or -1.
+func body_of(coro: &CoroProgram, name: String) -> Int {
+    var k = 0
+    while k < coro.before.bodies.len() {
+        let b = coro.before.bodies[k]
+        k = k + 1
+        let item = coro.mono.item_name(b.item)
+        if holds(&item, name) {
+            return b.body
+        }
+    }
+    return -1
+}
+
+// The places of function `f`'s casts that read a frame slot, in block order:
+// the job word of each offload's completion check, first offload first.
+func job_places(coro: &CoroProgram, f: Int) -> Vector<Int> {
+    var out = Vector<Int>()
+    let info = coro.mono.dp.bc.mir.funcs[f]
+    var b = 0
+    while b < info.block_count {
+        var s = coro.mono.dp.bc.mir.blocks[info.block_first + b].first
+        b = b + 1
+        while s >= 0 {
+            let stmt = coro.mono.dp.bc.mir.stmts[s]
+            s = stmt.next
+            if stmt.kind != MirStmtKind.Assign || stmt.rvalue < 0 {
+                continue
+            }
+            let rv = coro.mono.dp.bc.mir.rvalues[stmt.rvalue]
+            if rv.kind != MirRvalueKind.Cast || rv.count != 1 {
+                continue
+            }
+            let p = coro.mono.dp.bc.mir.operands[coro.mono.dp.bc.mir.lists[rv.first]].place
+            if p < 0 {
+                continue
+            }
+            let pl = coro.mono.dp.bc.mir.places[p]
+            if pl.count == 2 && coro.mono.dp.bc.mir.projs[pl.first + 1].kind == MirProjKind.FrameSlot {
+                try! out.push(p)
+            }
+        }
+    }
+    move out
+}
+
+// The frame offset place `p`, a slot of the frame, names.
+func offset_of(coro: &CoroProgram, p: Int) -> Int {
+    let pl = coro.mono.dp.bc.mir.places[p]
+    coro.mono.dp.bc.mir.projs[pl.first + 1].index
+}
+
+// Place `p` made to name frame offset `offset`.
+func move_to(coro: &var CoroProgram, p: Int, offset: Int) {
+    let pl = coro.mono.dp.bc.mir.places[p]
+    let slot = coro.mono.dp.bc.mir.projs[pl.first + 1]
+    coro.mono.dp.bc.mir.projs[pl.first + 1] = MirProj(kind: MirProjKind.FrameSlot, decl: slot.decl, index: offset,
+                                                       ty: slot.ty)
+}
+
+// How many of the verifier's reports name rule 2 and an offload's storage.
+func storage_reports(coro: &CoroProgram) -> Int {
+    var found = 0
+    var k = 0
+    while k < coro.problems.len() {
+        let text = coro.problems.get(k) ?? ""
+        k = k + 1
+        if holds(&text, "verify rule 2") && holds(&text, "reaches into an offload's storage") {
+            found = found + 1
+        }
+    }
+    found
+}
+
+func main() {
+    let names = Vector<String>()
+    let dirs = Vector<String>()
+    var front = StringBuilder()
+    var coro = coro_lower_file(out: &var front, path: "compiler/tests/coro/inject/offload_storage.saw",
+                               std_root: "std", notes: false, names: &names, dirs: &dirs,
+                               target: target_front_end("arm64-apple-darwin", ""))
+    assert(not coro.blocked && coro.diags.len() == 0, "the fixture is refused: run from the repository root")
+    var target = coro.mono.target_for()
+    coro_lower_for(&var coro, &var target)
+    assert(coro.problems.len() == 0, "the fixture's lowering is not clean: {}", coro.problems.get(0) ?? "")
+    let f = body_of(&coro, "work")
+    assert(f >= 0, "the verifier records no body for `work`")
+    let jobs = job_places(&coro, f)
+    assert(jobs.len() == 2, "`work` reads {} job words in casts, not two", jobs.len())
+    let first = offset_of(&coro, jobs[0])
+    let second = offset_of(&coro, jobs[1])
+    assert(second > first && second < first + 5 * 8 + 8, "the second storage at {} does not start inside the first at {}",
+           second, first)
+
+    coro_verify_lowering(&var coro, &var target)
+    assert(coro.problems.len() == 0, "the verifier refuses the two storages: {}", coro.problems.get(0) ?? "")
+
+    move_to(&var coro, jobs[0], first + 8)
+    coro_verify_lowering(&var coro, &var target)
+    assert(storage_reports(&coro) >= 1, "the verifier admits a read of an argument word of a live storage")
+    move_to(&var coro, jobs[0], first)
+    coro.problems = Vector<String>()
+
+    move_to(&var coro, jobs[0], second)
+    coro_verify_lowering(&var coro, &var target)
+    assert(storage_reports(&coro) >= 1, "the verifier admits a read at a dead storage's start inside a live one")
+    move_to(&var coro, jobs[0], first)
+    coro.problems = Vector<String>()
+
+    coro_verify_lowering(&var coro, &var target)
+    assert(coro.problems.len() == 0, "the verifier refuses the restored body: {}", coro.problems.get(0) ?? "")
+}

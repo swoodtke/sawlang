@@ -185,14 +185,28 @@ public func coro_offloaded_extern(coro: &CoroProgram, c: Int) -> Int {
     t
 }
 
-// The type of offloaded call `c`'s storage, `[Int; N + 1]` for an extern of
-// N parameters: the job word, then each argument widened to a word, which is
-// the slot array the runtime's offload seam copies (runtime/ABI.md).
+// The type of offloaded call `c`'s storage, an array of words: the job word,
+// then each argument widened to a word (as many words as `offload_words`
+// says), which is the slot array the runtime's offload seam copies
+// (runtime/ABI.md). A result wider than the word, which the job's one result
+// word cannot carry, adds a slot holding the address of the result's words
+// that follow, in this same storage. The layout is `offload_signature`'s in
+// the backend (`LlOffloadPlan`).
 func coro_offload_storage_type(coro: &var CoroProgram, c: Int) -> Int {
     let word = coro.mono.dp.bc.mir.tc.int_type()
     let t = coro.mono.call_item(c)
     let d = coro.mono.items[t].decl
-    let count = coro.mono.dp.bc.mir.tc.sigs[d].param_count + 1
+    let s = coro.mono.dp.bc.mir.tc.sigs[d]
+    var count = 1
+    var k = 0
+    while k < s.param_count {
+        count = count + coro.mono.dp.bc.mir.tc.offload_words(coro.mono.dp.bc.mir.tc.params[s.param_first + k].ty)
+        k = k + 1
+    }
+    let result_words = coro.mono.dp.bc.mir.tc.offload_words(s.result)
+    if result_words > 1 {
+        count = count + 1 + result_words
+    }
     let length = coro.mono.dp.bc.mir.tc.mk_const(count)
     coro.mono.dp.bc.mir.tc.mk_array(word, length)
 }

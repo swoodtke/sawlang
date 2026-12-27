@@ -318,6 +318,25 @@ extension TcProgram {
         self.is_nominal_of(t, d)
     }
 
+    // How many words of the target a blocking extern's value of C-ABI type
+    // `t` takes in an offload's slot array (runtime/ABI.md): one, except
+    // where a 64-bit integer or a `Float` is wider than the word, which takes
+    // as many as hold it. The one rule behind the frame's storage (coro) and
+    // the thunk's layout of it (llvm).
+    public func offload_words(&self, t: Int) -> Int {
+        let word = self.target.word_bits
+        var bits = 0
+        if self.is_float(t) {
+            bits = 64
+        } else if self.is_integer(t) {
+            bits = self.int_width(t)
+        }
+        if bits <= word {
+            return 1
+        }
+        (bits + word - 1) / word
+    }
+
     public func is_numeric(&self, t: Int) -> Bool {
         self.is_integer(t) || self.is_float(t)
     }

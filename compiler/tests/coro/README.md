@@ -833,7 +833,9 @@ task's context, last in a block going where the call returned.
    with no arguments, the destination's one write, going where the call
    returned. Nothing else reaches into a
    child's frame, nothing reaches into an offload's storage but a read of its
-   job word, and no place lowering adds reaches a frame value of the body
+   own job word, in the block of its completion check and the block its false
+   edge reaches (storages whose lifetimes never meet share bytes, so the
+   bytes alone do not say whose a place is), and no place lowering adds reaches a frame value of the body
    itself but an index's load into its stack local. So lowering adds no
    ownership operation, and teardown at each state
    is the body's own.
@@ -918,6 +920,7 @@ verifier's report naming the rule:
 | 2 | `compiler/coro/tests/verify_window_records` | `window_records` | a window record open across a suspension is put back on the stack |
 | 3 | `compiler/coro/tests/verify_windows` | `windows` | a window close returns to a second close of its window |
 | 4 | `parks/verify_records` | `records` | a descriptor park's record moves past its arm |
+| 2 | `compiler/coro/tests/verify_offload_storage` | `offload_storage` | two offloads whose storages share bytes, the second starting inside the first, are found clean; the read of the first's job word moves onto an argument word of its own storage, and onto the offset where the second storage starts, each refused |
 | 1, 2 | `compiler/coro/tests/verify_zero_size` | `zero_size` | a drop's slot starts inside the frame and runs past its end; a statement copies a child's zero-size result slot, at that child's end and the frame's |
 | 5 | `compiler/coro/tests/verify_lifetimes` | `lifetimes` | a value live across both suspensions moves onto another's offset, its layout and its places alike; a temporary's drop moves, inside its block, past the initialisation of the value that shares its bytes |
 | 6 | `compiler/coro/tests/verify_teardown_parks` | `teardown_park` | the park of one of two groups is edited eight ways, each undone before the next: the test inverted (`!=`), its constant 1, its switch on another `Bool`, its check another call, its check on the other group, its park on `_z`, its park returning to the test, and its `false` arm sent to the drop |

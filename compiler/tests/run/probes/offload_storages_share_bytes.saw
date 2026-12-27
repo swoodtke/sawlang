@@ -1,0 +1,124 @@
+// probe: stated
+// about: two or three offloaded calls in one task function, whose storages share bytes because their lifetimes never meet, build and run, whichever is larger, with a value live between them, in a loop, in the arms of a branch and across a cancel (SL-1474)
+// speeds: -O0 -O2
+// c helper: offload_storages_share_bytes.c
+// prints: first larger 29
+// prints: second larger 23
+// prints: equal 22
+// prints: three decreasing 153
+// prints: three increasing 147
+// prints: loop 87
+// prints: arm taken 152
+// prints: arm not taken 35
+// prints: cancelled true 29
+// A frame lays the storage of each offload where no other value of the same
+// time is, so a later storage can start inside an earlier, larger one: the
+// array `pair` is live across the second call and takes the first bytes the
+// first storage held, which pushes the second storage past them.
+// The verifier must find each storage by the offload whose point it is at, not
+// by the bytes alone.
+
+extern "C" {
+    blocking func ob_five(a: Int, b: Int, c: Int, d: Int, e: Int) safe -> Int
+    blocking func ob_three(a: Int, b: Int, c: Int) safe -> Int
+    blocking func ob_two(a: Int, b: Int) safe -> Int
+    blocking func ob_nap_five(a: Int, b: Int, c: Int, d: Int, e: Int) safe -> Int
+}
+
+func first_larger(a: Int) -> Int {
+    let c = ob_five(a, 1, 2, 3, 4)
+    let pair = [c, c + 1, c + 2]
+    let d = ob_two(a, 5)
+    pair[0] + pair[2] + d
+}
+
+func second_larger(a: Int) -> Int {
+    let c = ob_two(a, 5)
+    let pair = [c, c + 1, c + 2]
+    let d = ob_five(a, 1, 2, 3, 4)
+    pair[0] + pair[2] + d
+}
+
+func equal(a: Int) -> Int {
+    let c = ob_two(a, 5)
+    let pair = [c, c + 1, c + 2]
+    let d = ob_two(a + 1, 5)
+    pair[0] + pair[2] + d
+}
+
+func three_decreasing(a: Int) -> Int {
+    let c = ob_five(a, 1, 2, 3, 4)
+    let first = [c, c + 1, c + 2]
+    let d = ob_three(a, 2, 3)
+    let second = [d, d + 1]
+    let e = ob_two(a, 5)
+    first[0] + first[2] + second[1] + e
+}
+
+func three_increasing(a: Int) -> Int {
+    let c = ob_two(a, 5)
+    let first = [c, c + 1, c + 2]
+    let d = ob_three(a, 2, 3)
+    let second = [d, d + 1]
+    let e = ob_five(a, 1, 2, 3, 4)
+    first[0] + first[2] + second[1] + e
+}
+
+func looped(n: Int) -> Int {
+    var total = 0
+    var i = 0
+    while i < n {
+        let c = ob_five(i, 1, 2, 3, 4)
+        let pair = [c, c + 1, c + 2]
+        let d = ob_two(i, 5)
+        total = total + pair[0] + pair[2] + d
+        i = i + 1
+    }
+    total
+}
+
+func arms(a: Int) -> Int {
+    var total = 0
+    if a > 0 {
+        let c = ob_five(a, 1, 2, 3, 4)
+        let pair = [c, c + 1, c + 2]
+        let d = ob_two(a, 5)
+        total = pair[0] + pair[2] + d
+    } else {
+        let c = ob_two(a, 5)
+        let pair = [c, c + 1, c + 2]
+        let d = ob_five(a, 1, 2, 3, 4)
+        total = pair[0] + pair[2] + d
+    }
+    total + ob_three(a, 2, 3)
+}
+
+func napping(a: Int) -> Int {
+    let c = ob_nap_five(a, 1, 2, 3, 4)
+    let was_cancelled = cancelled()
+    let pair = [c, c + 1, c + 2]
+    let d = ob_two(a, 5)
+    print("cancelled {was_cancelled} {pair[0] + pair[2] + d}")
+    0
+}
+
+func canceller(address: Int) unsafe {
+    let word = address as UnsafePointer<Bool>
+    word[0] = true
+}
+
+func main() unsafe {
+    var group = TaskGroup()
+    print("first larger {group.spawn(first_larger(1)).join()}")
+    print("second larger {group.spawn(second_larger(1)).join()}")
+    print("equal {group.spawn(equal(1)).join()}")
+    print("three decreasing {group.spawn(three_decreasing(1)).join()}")
+    print("three increasing {group.spawn(three_increasing(1)).join()}")
+    print("loop {group.spawn(looped(3)).join()}")
+    print("arm taken {group.spawn(arms(1)).join()}")
+    print("arm not taken {group.spawn(arms(0)).join()}")
+    let napper = group.spawn(napping(1))
+    let address = napper.cancel_addr()
+    let _ = group.spawn(canceller(address))
+    let _ = napper.join()
+}

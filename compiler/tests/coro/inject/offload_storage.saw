@@ -1,0 +1,23 @@
+// The program compiler/coro/tests/verify_offload_storage.saw lowers, then
+// edits. `work` makes two offloaded calls whose storages share bytes: the
+// first, of five arguments, is the larger, and `pair`, live between the calls,
+// takes its first bytes, so the second storage starts inside the first's span.
+// The lowered body is clean; the unit program then moves the read of a job
+// word onto an argument word of its own storage, and onto the other
+// storage's start, and the verifier must refuse each.
+extern "C" {
+    blocking func five(a: Int, b: Int, c: Int, d: Int, e: Int) safe -> Int
+    blocking func two(a: Int, b: Int) safe -> Int
+}
+
+func work(a: Int) -> Int {
+    let c = five(a, 1, 2, 3, 4)
+    let pair = [c, c + 1, c + 2]
+    let d = two(a, 5)
+    pair[0] + pair[2] + d
+}
+
+func main() {
+    let group = TaskGroup()
+    print("{group.spawn(work(1)).join()}")
+}

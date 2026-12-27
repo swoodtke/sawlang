@@ -435,7 +435,9 @@ def arch_free_problems():
 # a stack with a guard below it where the row has one. Its object is held to the
 # same symbols: no routine of a C library.
 # `c_program` names a C file of `hal/` that stands in for the program of a hosted
-# case (`build_c_program`).
+# case (`build_c_program`). `c_objects` names C files of `hal/` that are linked
+# beside the case's object, built with the C floor's flags (`build_case_c`): a
+# C function a case's extern calls, or the provider of seams the case reaches.
 # `process_image` links the case's object a second time, with `hal/process.ld`,
 # and requires that the image stores none of its zeroed memory
 # (`process_image_problem`). Every booted image is held to the same.
@@ -454,6 +456,26 @@ def arch_free_problems():
 # and no runtime: the row's file in `tests/freestanding/images/` names both (the
 # runtime is `hostrt`, `fshost` over `fsrt`), and the ELF is the one left under
 # `.build/image/<file's name>/`.
+
+# The rows `hosted_offload` prints, in order: each is what `hal/offload_twin.c`
+# answers for the arguments the case passes, worked out in 64-bit integers
+# apart from both programs.
+OFFLOAD_ROWS = ["fs offload %s=%s" % row for row in (
+    ("i8", "-128"), ("u8", "0"), ("i16", "32765"), ("u16", "1"),
+    ("i32", "710257237"), ("u32", "1962415290"),
+    ("word", "2000000007"), ("unsigned_word", "4000000009"),
+    ("i64", "1307229476226891408"), ("u64", "17420932329048333679"),
+    ("float_bits", "4609434218613702657"), ("pointer_step", "8"),
+    ("mixed_i64", "5765432005554181879"), ("mixed_float_bits", "4680630830369927217"),
+    ("void_sum", "-5219217068"), ("many", "17"), ("many_wide", "30064771059"),
+    ("five_offloads", "145247721017992155"), ("wide_then_narrow", "72623859790382875"),
+    ("five_mixed", "101190169"), ("wide_then_void", "101190161"))]
+
+# The rows that run the offload cases: the 32-bit ones, where a word is narrower
+# than a 64-bit value. The arm64 row's C half is built `-mabi=aapcs-soft`, which
+# passes a `double` in integer registers where sawc's object uses the FP ones, so
+# no C function of a `Float` is called across it.
+OFFLOAD_ARCHES = ["riscv32", "xtensa", "xtensa-windowed", "esp32", "esp32-windowed"]
 
 # The checks `float_methods` and its -O0 twin print, in order.
 FLOAT_METHOD_CHECKS = ["fs check %s=1" % claim for claim in (
@@ -1696,6 +1718,31 @@ TEST_CASES = [
         "expect_status": 3,
     },
     {
+        # A `blocking` extern called in a task is offloaded, its arguments
+        # packed into word slots and its result carried back, which a 64-bit
+        # integer or a `Float` does in two words on a 32-bit target. The
+        # provider runs the call where `start` is, and each value is the
+        # answer of `hal/offload_twin.c`, built by the row's clang (SL-1464).
+        "name": "hosted_offload",
+        "hosted": True,
+        "arches": OFFLOAD_ARCHES,
+        "c_objects": ["offload_twin.c", "offload_now.c"],
+        "expect_out": OFFLOAD_ROWS + ["fs hosted status=0"],
+        "expect_clean_exit": True,
+    },
+    {
+        # The same over a provider that keeps the job: the caller's slots are
+        # overwritten once `start` returns, the task parks, and the call runs
+        # when the executor asks whether it is done.
+        "name": "hosted_offload_later",
+        "source": "hosted_offload",
+        "hosted": True,
+        "arches": OFFLOAD_ARCHES,
+        "c_objects": ["offload_twin.c", "offload_later.c"],
+        "expect_out": OFFLOAD_ROWS + ["fs hosted status=0"],
+        "expect_clean_exit": True,
+    },
+    {
         # The deadlock report and dump of a hosted program, read from a table
         # in read-only data.
         "name": "hosted_task_dump",
@@ -2192,6 +2239,23 @@ def record_clang(arch):
 # Building and running
 # =============================================================================
 
+C_FLOOR = ["-ffreestanding", "-fno-builtin", "-ffunction-sections", "-fdata-sections", "-nostdlib", "-O2", "-c"]
+
+
+def build_case_c(case, arch, clang):
+    """The objects of the case's `c_objects`, each a C file of `hal/` built as
+    the floor is, for the row's target; the paths."""
+    out = os.path.join(build_dir(arch), case["name"] + "_c")
+    os.makedirs(out, exist_ok=True)
+    target = "--target=%s" % arch["triple"]
+    objects = []
+    for name in case.get("c_objects", []):
+        obj = os.path.join(out, os.path.splitext(name)[0] + ".o")
+        checked([clang, target] + arch["cc_args"] + C_FLOOR + [os.path.join(HAL_DIR, name), "-o", obj])
+        objects.append(obj)
+    return objects
+
+
 def build_shared(arch, clang):
     """The boot stub and the C floor every image links, built once per arch."""
     out = build_dir(arch)
@@ -2202,7 +2266,7 @@ def build_shared(arch, clang):
     checked([clang, target] + arch["cc_args"] + ["-nostdlib", "-c", hal_file(arch, "boot.S"), "-o", boot_o])
     # -fno-builtin: support.c DEFINES memcpy, and without it LLVM may rewrite
     # its byte loop into a call to itself.
-    floor = ["-ffreestanding", "-fno-builtin", "-ffunction-sections", "-fdata-sections", "-nostdlib", "-O2", "-c"]
+    floor = C_FLOOR
     checked([clang, target] + arch["cc_args"] + floor + [SUPPORT_C, "-o", support_o])
     # The floor without its 64-bit division libcalls, for the cases that run
     # std's own (`std_division`).
@@ -2691,6 +2755,7 @@ def check_run(case, arch, shared, tools):
     if case.get("hosted"):
         objects += shared["hosted"]
     try:
+        objects += build_case_c(case, arch, clang)
         if case.get("blade_image"):
             elf = build_image_with_blade(case, arch, lld, clang)
         elif case.get("blade"):

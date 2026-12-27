@@ -1,0 +1,142 @@
+// A `blocking` extern called in a task, on a target whose word is 32 bits:
+// the call is offloaded, its arguments packed into the slots the runtime's
+// offload seam copies and its result carried back, and a 64-bit integer or a
+// `Float` is wider than a slot there. Each row is one extern of
+// `hal/offload_twin.c`, compiled by the row's clang, whose answer depends on
+// every argument; the rows cover each width of integer, a pointer, a `Float`,
+// a void result, and wide values mixed with narrow ones. One task makes one
+// call, and its handle's `join` takes the value (SL-1464).
+//
+// The provider of the offload seams is the other half of the case: the case
+// is run over `hal/offload_now.c`, which runs the call where it starts, and
+// `hal/offload_later.c`, which keeps the job until the executor asks if it is
+// done (runner: `hosted_offload` and `hosted_offload_later`).
+
+import fshost
+
+extern "C" {
+    blocking func fs_twin_i8(a: Int8) -> Int8
+    blocking func fs_twin_u8(a: UInt8) -> UInt8
+    blocking func fs_twin_i16(a: Int16) -> Int16
+    blocking func fs_twin_u16(a: UInt16) -> UInt16
+    blocking func fs_twin_i32(a: Int32) -> Int32
+    blocking func fs_twin_u32(a: UInt32) -> UInt32
+    blocking func fs_twin_word(a: Int) -> Int
+    blocking func fs_twin_unsigned_word(a: UInt) -> UInt
+    blocking func fs_twin_i64(a: Int64) -> Int64
+    blocking func fs_twin_u64(a: UInt64) -> UInt64
+    blocking func fs_twin_float(a: Float) -> Float
+    blocking func fs_twin_pointer(a: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    blocking func fs_twin_mixed_i64(a: Int8, b: Int64, c: Int16, d: Float, e: UInt64, f: Int32) -> Int64
+    blocking func fs_twin_mixed_float(a: UInt8, b: UInt64, c: Float, d: Int32, e: Int64, f: UnsafePointer<Int8>) -> Float
+    blocking func fs_twin_void(a: Int64, b: Float, out: UnsafePointer<Int32>)
+    blocking func fs_twin_many(a: Int64, b: Int64, c: Int64) -> Int64
+    blocking func fs_twin_note(a: Int)
+}
+
+func row_i8() unsafe -> Int8 { fs_twin_i8(127) }
+func row_u8() unsafe -> UInt8 { fs_twin_u8(255) }
+func row_i16() unsafe -> Int16 { fs_twin_i16(-32768) }
+func row_u16() unsafe -> UInt16 { fs_twin_u16(65534) }
+func row_i32() unsafe -> Int32 { fs_twin_i32(2147483647) }
+func row_u32() unsafe -> UInt32 { fs_twin_u32(3735928559) }
+func row_word() unsafe -> Int { fs_twin_word(2000000000) }
+func row_unsigned_word() unsafe -> UInt { fs_twin_unsigned_word(4000000000) }
+func row_i64() unsafe -> Int64 { fs_twin_i64(0x1122334455667788) }
+func row_u64() unsafe -> UInt64 { fs_twin_u64(0x0123456789ABCDEF) }
+func row_float() unsafe -> UInt64 { fs_twin_float(1.5).to_bits() }
+
+func row_pointer() unsafe -> Int {
+    var cell: Int64 = 0
+    let base = ((&var cell) as UnsafePointer<Int8>) as Int
+    (fs_twin_pointer(base as UnsafePointer<Int8>) as Int) - base
+}
+
+func row_mixed_i64() unsafe -> Int64 {
+    fs_twin_mixed_i64(-5, 0x1122334455667788, -300, 2.5, 0xFEDCBA9876543210, -70000)
+}
+
+func row_mixed_float() unsafe -> UInt64 {
+    fs_twin_mixed_float(200, 0x0F0F0F0F0F0F0F0F, -2.5, -9, 0x7000000000000001, 0 as UnsafePointer<Int8>).to_bits()
+}
+
+func row_void() unsafe -> Int64 {
+    var out: [Int32; 4] = [0; 4]
+    fs_twin_void(0x1122334455667788, -2.5, (&var out) as UnsafePointer<Int32>)
+    (out[0] as Int64) + (out[1] as Int64) * 3 + (out[2] as Int64) * 5 + (out[3] as Int64) * 7
+}
+
+func row_many() unsafe -> Int64 {
+    fs_twin_many(1, 2, 3)
+}
+
+func row_many_wide() unsafe -> Int64 {
+    fs_twin_many(0x0000000100000001, 0x00000002FFFFFFFF, -3)
+}
+
+// Five offloads in one function, with an array live between the first and the
+// rest: the storages of calls whose lifetimes never meet share bytes, and the
+// later ones start inside the earlier (SL-1474).
+func row_five_offloads() unsafe -> Int64 {
+    let a = fs_twin_i64(4)
+    let held = [a, a + 1, a + 2]
+    let b = fs_twin_i8(1)
+    let c = fs_twin_u16(2)
+    let d = fs_twin_i32(3)
+    let e = fs_twin_many(1, 2, 3)
+    held[0] + held[2] + (b as Int64) + (c as Int64) + (d as Int64) + e
+}
+
+// An `Int64` result, whose words follow the argument slots, before a second
+// offload that starts where the first's result words are.
+func row_wide_then_narrow() unsafe -> Int64 {
+    let c = fs_twin_i64(5)
+    let n = fs_twin_word(7)
+    c + (n as Int64)
+}
+
+// The shapes the 32-bit frame met first: five offloads of different widths
+// ending in a call with no result, and an `Int64` result before one.
+func halves(wide: Int64) -> Int {
+    ((wide >> 32) as Int) + ((wide & 0xFFFFFFFF) as Int)
+}
+
+func row_five_mixed() unsafe -> Int {
+    let a = fs_twin_i8(1)
+    let b = fs_twin_u16(2)
+    let c = fs_twin_i64(5)
+    let d = fs_twin_float(1.5)
+    fs_twin_note(7)
+    (a as Int) + (b as Int) + halves(c) + (d as Int)
+}
+
+func row_wide_then_void() unsafe -> Int {
+    let c = fs_twin_i64(5)
+    fs_twin_note(7)
+    halves(c)
+}
+
+func main() unsafe {
+    var group = TaskGroup()
+    print("fs offload i8={}", group.spawn(row_i8()).join())
+    print("fs offload u8={}", group.spawn(row_u8()).join())
+    print("fs offload i16={}", group.spawn(row_i16()).join())
+    print("fs offload u16={}", group.spawn(row_u16()).join())
+    print("fs offload i32={}", group.spawn(row_i32()).join())
+    print("fs offload u32={}", group.spawn(row_u32()).join())
+    print("fs offload word={}", group.spawn(row_word()).join())
+    print("fs offload unsigned_word={}", group.spawn(row_unsigned_word()).join())
+    print("fs offload i64={}", group.spawn(row_i64()).join())
+    print("fs offload u64={}", group.spawn(row_u64()).join())
+    print("fs offload float_bits={}", group.spawn(row_float()).join())
+    print("fs offload pointer_step={}", group.spawn(row_pointer()).join())
+    print("fs offload mixed_i64={}", group.spawn(row_mixed_i64()).join())
+    print("fs offload mixed_float_bits={}", group.spawn(row_mixed_float()).join())
+    print("fs offload void_sum={}", group.spawn(row_void()).join())
+    print("fs offload many={}", group.spawn(row_many()).join())
+    print("fs offload many_wide={}", group.spawn(row_many_wide()).join())
+    print("fs offload five_offloads={}", group.spawn(row_five_offloads()).join())
+    print("fs offload wide_then_narrow={}", group.spawn(row_wide_then_narrow()).join())
+    print("fs offload five_mixed={}", group.spawn(row_five_mixed()).join())
+    print("fs offload wide_then_void={}", group.spawn(row_wide_then_void()).join())
+}

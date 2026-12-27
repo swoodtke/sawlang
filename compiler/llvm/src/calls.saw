@@ -1070,10 +1070,15 @@ extension LlEmitter {
 // offload"). The runtime runs a C-ABI `word(word)` thunk on the job's thread
 // and hands it the address of the job's copy of the argument words, so each
 // offloaded extern gets a thunk that reads its arguments back at their
-// declared types and makes the ordinary extern call. A word is 64 bits, as
-// the runtime's copy of the slots reads them; widening a value into its word
-// and narrowing it back are exact inverses, so the extern receives the bits
-// the call computed.
+// declared types and makes the ordinary extern call. A word is the target's,
+// as the runtime's copy of the slots reads them; widening a value into its
+// word and narrowing it back are exact inverses, so the extern receives the
+// bits the call computed. Where the word is narrower than a 64-bit integer
+// or a `Float`, that value takes two slots, its low word first, so no slot
+// holds a value that needs more alignment than a word; and a result that
+// wide, which the job's one result word cannot carry, is stored by the thunk
+// through an address the slot array holds, into words of the call's storage
+// that the take reads (`LlOffloadPlan`).
 extension LlEmitter {
     // An offload's start, in a resume function: each argument of the
     // extern's call `info` widened into its word of the offload's storage at
@@ -1087,20 +1092,48 @@ extension LlEmitter {
         if not sig.ok {
             return
         }
-        let thunk = self.offload_thunk(&mono, point.child, &sig)
+        let plan = self.offload_plan(&var mono, point.child, &sig)
+        let thunk = self.offload_thunk(&mono, point.child, &sig, &plan)
         var k = 0
+        var slot = 1
         while k < sig.params.len() && k < info.arg_count {
             let pl = sig.params[k]
             let o = mono.dp.bc.mir.lists[info.arg_first + k]
+            let words = plan.words[k]
             k = k + 1
             let v = self.operand_value(&var mono, &var target, o, node)
-            let wide = self.offload_widen(v, &pl)
-            let at = self.offset_addr("%frame", point.slot + k * target.word)
             let slot_word = self.word
-            self.store(slot_word, wide, at)
+            if words == 1 {
+                let wide = self.offload_widen(v, &pl)
+                let at = self.offset_addr("%frame", point.slot + slot * target.word)
+                self.store(slot_word, wide, at)
+            } else {
+                let parts = self.offload_split(v, &pl, words)
+                var w = 0
+                while w < words {
+                    let at = self.offset_addr("%frame", point.slot + (slot + w) * target.word)
+                    self.store(slot_word, parts[w], at)
+                    w = w + 1
+                }
+            }
+            slot = slot + words
+        }
+        if plan.result_words > 1 {
+            // The thunk stores a wide result through the address of the words
+            // after the slot, which are the call's own storage.
+            let area = self.offset_addr("%frame", point.slot + (plan.slots + 2) * target.word)
+            var cast = StringBuilder()
+            try! cast.append("ptrtoint ptr ")
+            try! cast.append(area)
+            try! cast.append(" to ")
+            try! cast.append(self.word)
+            let address = self.assign(cast.build())
+            let at = self.offset_addr("%frame", point.slot + (plan.slots + 1) * target.word)
+            let slot_word = self.word
+            self.store(slot_word, address, at)
         }
         var argp = "0"
-        if sig.params.len() > 0 {
+        if plan.argc > 0 {
             let first = self.offset_addr("%frame", point.slot + target.word)
             var cast = StringBuilder()
             try! cast.append("ptrtoint ptr ")
@@ -1147,7 +1180,7 @@ extension LlEmitter {
         try! call.append(", ")
         try! call.append(word)
         try! call.append(" ")
-        try! call.append(sig.params.len())
+        try! call.append(plan.argc)
         try! call.append(", ptr ")
         try! call.append(job_at)
         try! call.append(")")
@@ -1214,16 +1247,22 @@ extension LlEmitter {
         if info.dest < 0 || sig.result_class != TargetCClass.Direct {
             return
         }
-        let v = self.offload_narrow(word, &sig.ret)
+        let plan = self.offload_plan(&var mono, point.child, &sig)
+        var v = ""
+        if plan.result_words > 1 {
+            let area = self.offset_addr("%frame", point.slot + (plan.slots + 2) * target.word)
+            v = self.offload_gather(area, &sig.ret)
+        } else {
+            v = self.offload_narrow(word, &sig.ret)
+        }
         let dest = self.place_addr(&var mono, &var target, info.dest, node)
         self.store(sig.ret_type, v, dest)
     }
 
     // Extern item `ext`'s signature as an offload carries it: its result
     // nothing or one value, its parameters fixed in number and each a
-    // scalar, on a target whose word is the runtime's 64-bit slot; refused
-    // at `node` otherwise. Typecheck already keeps an optional out of a
-    // `blocking` signature (`extern.offload-c-abi`).
+    // scalar; refused at `node` otherwise. Typecheck already keeps an
+    // optional out of a `blocking` signature (`extern.offload-c-abi`).
     func offload_signature(&var self, mono: &var MonoProgram, target: &var Target, ext: Int, node: Int) -> LlExternSig {
         let d = mono.items[ext].decl
         var sig = self.extern_signature(&var mono, &var target, d, node)
@@ -1238,11 +1277,40 @@ extension LlEmitter {
             }
             k = k + 1
         }
-        if sig.variadic || nullable || target.word != 8 {
-            self.refuse_here(&var mono, node, "an offload of a variadic extern, of one passing or returning an optional pointer, or on a target whose word is not 64 bits is not in the backend slice yet")
+        if sig.variadic {
+            self.refuse_here(&var mono, node, "an offload of a variadic extern is not in the backend slice yet")
+            sig.ok = false
+        } else if nullable {
+            // Typecheck refuses an optional pointer in a `blocking` signature
+            // first (`extern.offload-c-abi`), so no source program reaches
+            // this refusal; it stands for a signature that gets past it.
+            self.refuse_here(&var mono, node, "an offload of an extern that passes or returns an optional pointer is not in the backend slice yet")
             sig.ok = false
         }
         move sig
+    }
+
+    // Extern item `ext`'s slots as `sig` is offloaded: how many words each
+    // parameter takes (`offload_words`, the rule the frame's storage is
+    // sized by), the words of the arguments, and the words of a result wider
+    // than the word.
+    func offload_plan(&var self, mono: &var MonoProgram, ext: Int, sig: &LlExternSig) -> LlOffloadPlan {
+        let d = mono.items[ext].decl
+        let s = mono.dp.bc.mir.tc.sigs[d]
+        var plan = LlOffloadPlan(words: Vector<Int>(), slots: 0, result_words: mono.dp.bc.mir.tc.offload_words(s.result),
+                                 argc: 0)
+        var k = 0
+        while k < sig.params.len() {
+            let words = mono.dp.bc.mir.tc.offload_words(mono.dp.bc.mir.tc.params[s.param_first + k].ty)
+            try! plan.words.push(words)
+            plan.slots = plan.slots + words
+            k = k + 1
+        }
+        plan.argc = plan.slots
+        if plan.result_words > 1 {
+            plan.argc = plan.slots + 1
+        }
+        move plan
     }
 
     // THE OFFLOAD THUNK FUNNEL: the thunk of offloaded extern item `ext`,
@@ -1252,7 +1320,7 @@ extension LlEmitter {
     // 0 for an extern that returns nothing. Returns the thunk's symbol.
     // ENTRY POINTS:
     //     offload_start
-    func offload_thunk(&var self, mono: &MonoProgram, ext: Int, sig: &LlExternSig) -> String {
+    func offload_thunk(&var self, mono: &MonoProgram, ext: Int, sig: &LlExternSig, plan: &LlOffloadPlan) -> String {
         let name = ll_offload_thunk_symbol(sig.name)
         var k = 0
         while k < self.declared.len() {
@@ -1279,37 +1347,36 @@ extension LlEmitter {
         try! text.append(" %slots to ptr\n")
         var args = StringBuilder()
         k = 0
+        var slot = 0
         while k < sig.params.len() {
             let pl = sig.params[k]
-            try! text.append("  %at.")
-            try! text.append(k)
-            try! text.append(" = getelementptr ")
-            try! text.append(w)
-            try! text.append(", ptr %base, ")
-            try! text.append(w)
-            try! text.append(" ")
-            try! text.append(k)
-            try! text.append("\n  %word.")
-            try! text.append(k)
-            try! text.append(" = load ")
-            try! text.append(w)
-            try! text.append(", ptr %at.")
-            try! text.append(k)
-            try! text.append("\n")
-            var word = StringBuilder()
-            try! word.append("%word.")
-            try! word.append(k)
+            let words = plan.words[k]
+            var w_at = 0
+            while w_at < words {
+                ll_thunk_load_slot(&var text, w, slot + w_at)
+                w_at = w_at + 1
+            }
             var arg = StringBuilder()
             try! arg.append("%arg.")
             try! arg.append(k)
-            let narrowed = ll_offload_narrow_text(arg.build(), word.build(), &pl, w, self.word_bits)
-            ll_thunk_line(&var text, narrowed.text)
+            var value = ""
+            if words == 1 {
+                var word = StringBuilder()
+                try! word.append("%word.")
+                try! word.append(slot)
+                let narrowed = ll_offload_narrow_text(arg.build(), word.build(), &pl, w, self.word_bits)
+                ll_thunk_line(&var text, narrowed.text)
+                value = narrowed.value
+            } else {
+                value = ll_thunk_join_words(&var text, arg.build(), &pl, w, self.word_bits, slot, words)
+            }
+            slot = slot + words
             if k > 0 {
                 try! args.append(", ")
             }
             try! args.append(sig.spelled[k])
             try! args.append(" ")
-            try! args.append(narrowed.value)
+            try! args.append(value)
             k = k + 1
         }
         try! text.append("  ")
@@ -1328,6 +1395,11 @@ extension LlEmitter {
         try! text.append(args.build())
         try! text.append(")\n")
         if sig.ret_type.equals("void") {
+            try! text.append("  ret ")
+            try! text.append(w)
+            try! text.append(" 0\n")
+        } else if plan.result_words > 1 {
+            ll_thunk_store_wide(&var text, &sig.ret, w, self.word_bits, plan.slots)
             try! text.append("  ret ")
             try! text.append(w)
             try! text.append(" 0\n")
@@ -1365,6 +1437,184 @@ extension LlEmitter {
         }
         made.value
     }
+
+    // Value `v`, of layout `l` and 64 bits, wider than the word, split into
+    // `words` words, the low one first.
+    func offload_split(&var self, v: String, l: &TargetLayout, words: Int) -> Vector<String> {
+        var bits = v
+        if l.kind != TargetKind.Int {
+            var cast = StringBuilder()
+            try! cast.append("bitcast ")
+            try! cast.append(ll_value_type(&l))
+            try! cast.append(" ")
+            try! cast.append(v)
+            try! cast.append(" to i64")
+            bits = self.assign(cast.build())
+        }
+        var out = Vector<String>()
+        var w = 0
+        while w < words {
+            var from = bits
+            if w > 0 {
+                var shift = StringBuilder()
+                try! shift.append("lshr i64 ")
+                try! shift.append(bits)
+                try! shift.append(", ")
+                try! shift.append(w * self.word_bits)
+                from = self.assign(shift.build())
+            }
+            var cut = StringBuilder()
+            try! cut.append("trunc i64 ")
+            try! cut.append(from)
+            try! cut.append(" to ")
+            try! cut.append(self.word)
+            try! out.push(self.assign(cut.build()))
+            w = w + 1
+        }
+        move out
+    }
+
+    // The value of layout `l` that the thunk left in the words at `area`,
+    // read at the alignment the storage has (a word's, which a 64-bit load
+    // would not assume).
+    func offload_gather(&var self, area: String, l: &TargetLayout) -> String {
+        var load = StringBuilder()
+        try! load.append("load i64, ptr ")
+        try! load.append(area)
+        try! load.append(", align ")
+        try! load.append(self.word_bits / 8)
+        let bits = self.assign(load.build())
+        if l.kind == TargetKind.Int {
+            return bits
+        }
+        var cast = StringBuilder()
+        try! cast.append("bitcast i64 ")
+        try! cast.append(bits)
+        try! cast.append(" to ")
+        try! cast.append(ll_value_type(&l))
+        self.assign(cast.build())
+    }
+}
+
+// Where an offload's slots go: how many words each parameter takes, the
+// words of all the arguments, how many words a result takes (more than one
+// where it is wider than the word), and the slot count the seam copies. A
+// wide result's address is the slot after the arguments, and its words follow
+// that slot in the call's storage, which `coro_offload_storage_type` sizes.
+struct LlOffloadPlan {
+    words: Vector<Int>
+    slots: Int
+    result_words: Int
+    argc: Int
+}
+
+extension LlOffloadPlan: NoCopy {}
+
+// The thunk's lines that load slot `at`, of word type `w`, from `%base`.
+func ll_thunk_load_slot(text: &var StringBuilder, w: String, at: Int) {
+    try! text.append("  %at.")
+    try! text.append(at)
+    try! text.append(" = getelementptr ")
+    try! text.append(w)
+    try! text.append(", ptr %base, ")
+    try! text.append(w)
+    try! text.append(" ")
+    try! text.append(at)
+    try! text.append("\n  %word.")
+    try! text.append(at)
+    try! text.append(" = load ")
+    try! text.append(w)
+    try! text.append(", ptr %at.")
+    try! text.append(at)
+    try! text.append("\n")
+}
+
+// The thunk's lines that join `words` slots from `first`, loaded as
+// `%word.N`, into one 64-bit value of layout `l` named `name`, low word
+// first; the value's operand.
+func ll_thunk_join_words(text: &var StringBuilder, name: String, l: &TargetLayout, w: String, bits: Int, first: Int,
+                         words: Int) -> String {
+    var joined = ""
+    var i = 0
+    while i < words {
+        var piece = StringBuilder()
+        try! piece.append("%part.")
+        try! piece.append(first + i)
+        var line = StringBuilder()
+        try! line.append(piece.build())
+        try! line.append(" = zext ")
+        try! line.append(w)
+        try! line.append(" %word.")
+        try! line.append(first + i)
+        try! line.append(" to i64")
+        ll_thunk_line(&var text, line.build())
+        var placed = piece.build()
+        if i > 0 {
+            var shifted = StringBuilder()
+            try! shifted.append("%high.")
+            try! shifted.append(first + i)
+            var shift = StringBuilder()
+            try! shift.append(shifted.build())
+            try! shift.append(" = shl i64 ")
+            try! shift.append(placed)
+            try! shift.append(", ")
+            try! shift.append(i * bits)
+            ll_thunk_line(&var text, shift.build())
+            placed = shifted.build()
+            var merged = StringBuilder()
+            try! merged.append("%join.")
+            try! merged.append(first + i)
+            var merge = StringBuilder()
+            try! merge.append(merged.build())
+            try! merge.append(" = or i64 ")
+            try! merge.append(joined)
+            try! merge.append(", ")
+            try! merge.append(placed)
+            ll_thunk_line(&var text, merge.build())
+            joined = merged.build()
+        } else {
+            joined = placed
+        }
+        i = i + 1
+    }
+    if l.kind == TargetKind.Int {
+        return joined
+    }
+    var cast = StringBuilder()
+    try! cast.append(name)
+    try! cast.append(" = bitcast i64 ")
+    try! cast.append(joined)
+    try! cast.append(" to ")
+    try! cast.append(ll_value_type(&l))
+    ll_thunk_line(&var text, cast.build())
+    name
+}
+
+// The thunk's lines that store `%result`, of layout `l` and 64 bits, through
+// the address that slot `at` holds, at the alignment of a word of `bits`.
+func ll_thunk_store_wide(text: &var StringBuilder, l: &TargetLayout, w: String, bits: Int, at: Int) {
+    var value = "%result"
+    if l.kind != TargetKind.Int {
+        try! text.append("  %result.bits = bitcast ")
+        try! text.append(ll_value_type(&l))
+        try! text.append(" %result to i64\n")
+        value = "%result.bits"
+    }
+    try! text.append("  %result.at = getelementptr ")
+    try! text.append(w)
+    try! text.append(", ptr %base, ")
+    try! text.append(w)
+    try! text.append(" ")
+    try! text.append(at)
+    try! text.append("\n  %result.address = load ")
+    try! text.append(w)
+    try! text.append(", ptr %result.at\n  %result.ptr = inttoptr ")
+    try! text.append(w)
+    try! text.append(" %result.address to ptr\n  store i64 ")
+    try! text.append(value)
+    try! text.append(", ptr %result.ptr, align ")
+    try! text.append(bits / 8)
+    try! text.append("\n")
 }
 
 // Instruction `instruction` as a line of a thunk's text, or nothing when it

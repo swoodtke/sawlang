@@ -57,12 +57,12 @@ func use_the_system(name: String) unsafe -> Int {
     found
 }
 
-// `connect` is left out: it looks a name up on a thread of its own, which is not built for a 32-bit
-// target.
+// `connect` by name looks the host up on a thread of its own, through the offload seams (SL-1464).
 func use_the_network() -> Result<Int, IoError> {
     let listener = try TcpListener.listen(port: 0)
     let port = try listener.local_port()
     let _ = try listener.accept(timeout: Duration.ms(1))
+    let _ = try TcpStream.connect(host: "localhost", port: port)
     let (near, far) = try TcpStream.pair()
     try near.set_no_delay(true)
     try near.write("probe")

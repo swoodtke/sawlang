@@ -10,9 +10,9 @@
 // reads, closes and frees. The thread publishes `done` with release; the load
 // here is seq_cst, which is at least as strong as the acquire it needs.
 //
-// The word the thread passes to `fn` points at the call's argument slots, one
-// per parameter, and `fn` is a compiler-synthesized thunk that reads them back
-// at their declared types. The slots are copied into a block the job owns,
+// The word the thread passes to `fn` points at the call's argument slots, a
+// word each and `argc` of them, and `fn` is a compiler-synthesized thunk that
+// reads them back at their declared types. The slots are copied into a block the job owns,
 // because the worker reads them after `start` has returned and the caller's
 // copy may be a stack temporary.
 
