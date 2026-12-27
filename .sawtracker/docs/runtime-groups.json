@@ -1,0 +1,15 @@
+{
+  "id": "SL:runtime-groups",
+  "project": "SL",
+  "slug": "runtime-groups",
+  "title": "Runtime functions in named groups (SL-1483, SL-549)",
+  "author": "agent:claude-sawlang",
+  "created": "1798396345",
+  "updated": "1798396345",
+  "revision": 1,
+  "sequence": 14733,
+  "history": [
+    {"revision":1,"author":"agent:claude-sawlang","created":"1798396345","summary":"A runtime says which of eight groups of functions it provides; what happens to a program that uses another; the checks, the defaults, the units.","blob":"c36664a8089b4e0fd1266ddbb70b961e8ffb76d4","request_id":"pid-30421-1798396345-12000"}
+  ],
+  "threads": []
+}
