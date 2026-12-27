@@ -490,7 +490,7 @@ on a descriptor that becomes readable, as a child's end does.
 @synthesize
 public struct SystemText: Copy, Equatable, Comparable, Hashable            // std.path
 extension SystemText {
-    public init(text: String) -> SystemText
+    public init(text: String) -> Result<SystemText, SystemError>           // a NUL is InvalidArgument
     public init(bytes: Data) -> Result<SystemText, SystemError>            // a NUL is InvalidArgument
     /// Returns the text, or `InvalidUtf8`.
     public func text(&self) -> Result<String, SystemError>
