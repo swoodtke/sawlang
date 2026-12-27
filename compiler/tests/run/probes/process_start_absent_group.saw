@@ -1,0 +1,48 @@
+// probe: stated
+// about: a child asked to start in a process group that is not there is refused with the cause (SL-1093)
+// speeds: -O0 -O2
+// prints: a group that is not there: -267
+// The child itself finds the group missing, after the fork and before the exec,
+// and the C library tells the parent. `run_lane.py` leaves this program out
+// under Rosetta, whose `vfork` shares no memory, so that nothing is told there
+// and the child exits 127 (runtime/ABI.md, `__saw_rt_proc_start`).
+struct Request {
+    program: UnsafePointer<Int8>
+    arguments: UnsafePointer<UnsafePointer<Int8>>
+    environment: Int
+    directory: Int
+    standard_input: Int
+    standard_output: Int
+    standard_error: Int
+    passed: Int
+    passed_count: Int
+    flags: Int
+    group: Int
+}
+
+extern "C" {
+    func __saw_rt_proc_start(request: UnsafePointer<Request>) -> Int
+}
+
+static INHERITED: Int = -1
+static JOINS_GROUP: Int = 8
+// Past what any system numbers its processes with.
+static ABSENT_GROUP: Int = 2_000_000_000
+
+func main() unsafe blocking {
+    let program = "/bin/sh"
+    let command = "exit 0"
+    borrow let name = program.c_string()! {
+        borrow let words = command.c_string()! {
+            borrow let flag = "-c".c_string()! {
+                var argv: [UnsafePointer<Int8>; 4] = [name, flag, words, 0 as UnsafePointer<Int8>]
+                var request = Request(program: name, arguments: (&var argv) as UnsafePointer<UnsafePointer<Int8>>,
+                                      environment: 0, directory: 0, standard_input: INHERITED,
+                                      standard_output: INHERITED, standard_error: INHERITED, passed: 0,
+                                      passed_count: 0, flags: JOINS_GROUP, group: ABSENT_GROUP)
+                // own group: the request is refused, so no child starts.
+                print("a group that is not there: {__saw_rt_proc_start((&var request) as UnsafePointer<Request>)}")
+            }
+        }
+    }
+}

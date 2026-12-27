@@ -42,7 +42,7 @@
 // prints: a group of members that ended and are not reaped: running 0, a signal is 0
 // prints: a look after the leader is reaped, which is no child any more, fails: true
 // prints: no group below 1: -14 -14, no signal to one: -14 -14
-// prints: a group to join with a group or a session of its own, with none, and one that is not there: -14 -14 -14 -267
+// prints: a group to join with a group or a session of its own, and with none: -14 -14 -14
 // prints: with standard input closed, a pipe's ends are above the streams: true
 // The seams are called as std calls them (runtime/ABI.md, "Process spawn").
 // The child that lists its descriptors is this program again, run with
@@ -474,7 +474,7 @@ func groups(program: String) unsafe {
     let _ = close(ours as Int32)
     let _ = close(said as Int32)
 
-    // A group to join is one the request names, and one that is there.
+    // A group to join is one the request names, and one that is there: `process_start_absent_group` has the other.
     let (stays, holds) = pipe_ends(1)
     var gated = Setup()
     // own group: the leader ends when the pipe it reads closes with this program.
@@ -487,9 +487,7 @@ func groups(program: String) unsafe {
     // own group: the request is refused, so no child starts.
     let session = joining(program, JOINS_GROUP | LEADS_SESSION, chief, INHERITED)
     let none = joining(program, JOINS_GROUP, 0, INHERITED)
-    let gone = joining(program, JOINS_GROUP, ABOVE_ANY_LIMIT, INHERITED)
-    print("a group to join with a group or a session of its own, with none, and one that is not there: {} {} {} {}",
-          both, session, none, gone)
+    print("a group to join with a group or a session of its own, and with none: {} {} {}", both, session, none)
     let _ = close(holds as Int32)
     let _ = ended(chief)
 }

@@ -4560,6 +4560,10 @@ CONCURRENT_LAUNCHES = (
     "process_stream_matrix.saw",
 )
 
+# The launches that fail in the child, after its fork, which a program under Rosetta
+# is not told of: its `vfork` shares no memory, and the child exits 127 (SL-1093).
+UNTOLD_LAUNCHES = ("process_start_absent_group.saw",)
+
 
 def check_probe(src):
     """(failures, counts) for one probe whose kind is not `custom`."""
@@ -4569,6 +4573,8 @@ def check_probe(src):
         return problems, {}
     if os.path.basename(src) in CONCURRENT_LAUNCHES and TARGET is not None and TARGET != build.host_triple():
         return [], {"run launches of many children left out under Rosetta": 1}
+    if os.path.basename(src) in UNTOLD_LAUNCHES and TARGET is not None and TARGET != build.host_triple():
+        return [], {"run launches that fail in the child left out under Rosetta": 1}
     if header["probe"][0] == "module":
         problems = module_problems(src)
         return problems, {} if problems else {PROBE_COUNTS["module"]: 1}
@@ -6583,12 +6589,21 @@ def check_background_provider(probe_name):
     background entries, the drive answering -1 at once, and the binary prints `out`, and exits 0, or is ended by an abort
     with the words of `panics` on its standard error. A probe with `sanitize`
     is built a third time, at -O0 under AddressSanitizer, and must print the
-    same with nothing reported."""
+    same with nothing reported; that build is left out where the toolchain has
+    no sanitizer runtime."""
     spec = BACKGROUND_PROVIDERS[probe_name]
 
     def check(failures, counts):
         probe = os.path.join(PROBES, probe_name)
-        builds = [("-O0", []), ("-O2", [])] + ([("-O0", ["--sanitize", "address"])] if spec.get("sanitize") else [])
+        builds = [("-O0", []), ("-O2", [])]
+        if spec.get("sanitize"):
+            triple = TARGET or build.host_triple()
+            absent = sanitizer_runtime_missing(manifest_clang(triple), build.clang_triple(triple), OUT)
+            if absent:
+                counts["run background providers under a sanitizer skipped: no address sanitizer runtime for %s: %s"
+                       % (triple, absent)] = 1
+            else:
+                builds.append(("-O0", ["--sanitize", "address"]))
         for speed, extra in builds:
             where = "run %s --runtime %s%s" % (rel(probe), speed, " --sanitize address" if extra else "")
             out = os.path.join(OUT, probe_name[:-4] + speed[1:] + ("_asan" if extra else ""))
