@@ -62,7 +62,8 @@ public(package) struct CharacterSet {
     negated: Bool
 }
 
-/// What a pattern, or several, were read into.
+/// What a pattern, or several, were read into. The parts of a node are numbered before it, so one
+/// pass over `nodes` in order sees every part before the node that holds it.
 ///
 /// ENTRY POINTS to a node's parts: `nodes[i]` for the node, `children[first + k]`
 /// for the `k`th part of a sequence or alternatives, `ranges[set.first + k]` for

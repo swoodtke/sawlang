@@ -1,0 +1,126 @@
+// The notes that finding groups keeps are bounded: a match of 10 MB with groups is refused with
+// `TooMuchMemory`, naming where the line or the search began, and the `Regex` works afterwards and holds
+// nothing of the refused match; `notes_limit` moves the bound by the byte; and what a large match that
+// was answered keeps is small.
+import regex.{DEFAULT_NOTES, Regex, Replacement, Syntax}
+import std.data.{Data}
+import support.harness.*
+import support.rows.*
+
+func letters(byte: UInt8, count: Int) -> Data {
+    var data = Data()
+    try! data.reserve(count)
+    for _ in 0..count { try! data.push(byte) }
+    data
+}
+
+// The error a search of `text` gives, as the place it names, or -1 when the search gave an answer, -2 for another error.
+func refused_at(regex: &Regex, text: &Data, from: Int) -> Int {
+    match regex.find_groups(&text[..], from: from) {
+        case Ok(_) -> -1,
+        case Err(e) -> {
+            match e {
+                case TooMuchMemory(at) -> at,
+                case _ -> -2
+            }
+        }
+    }
+}
+
+func main() {
+    var failed = 0
+
+    // A match of 10 MB: the notes of `(a*)b?` are a bit for each of its instructions at each byte.
+    let ten = letters(0x61, 10 << 20)
+    let regex = try! Regex("(a*)b?", Syntax.Extended)
+    let at = refused_at(&regex, &ten, 0)
+    if at != 0 { print("FAIL G1a: {at}"); failed += 1 }
+    let later = refused_at(&regex, &ten, 5)
+    if later != 5 { print("FAIL G1b: {later}"); failed += 1 }
+    // `find` has no notes to run out of, and the `Regex` works after the refusal.
+    let plain = try! regex.find(&ten[..])
+    if let m = plain { if m.start != 0 || m.end != ten.len() { print("FAIL G1c: {m.start} {m.end}"); failed += 1 } } else { print("FAIL G1c: no match"); failed += 1 }
+    let after_refusals = regex.statistics()
+    if after_refusals.notes_kept_bytes != 0 { print("FAIL G1e: {after_refusals.notes_kept_bytes} bytes of notes left behind"); failed += 1 }
+    let small = data_of("aab")
+    let again = places(&regex, &small[..], 0)
+    if again != "(0,3)(0,2)" { print("FAIL G1d: {again}"); failed += 1 }
+    let stats = regex.statistics()
+    if stats.peak_notes_bytes > DEFAULT_NOTES { print("FAIL G1f: notes of {stats.peak_notes_bytes} bytes"); failed += 1 }
+    if stats.memories != 1 { print("FAIL G1g: {stats.memories} working memories"); failed += 1 }
+
+    // With `lines`, `at` is where the line of the match begins.
+    var lined = data_of("xx\nyy\n")
+    try! lined.append(letters(0x61, 10 << 20))
+    let by_line = try! Regex("(a+)b?", Syntax.Extended, lines: true)
+    let line_at = refused_at(&by_line, &lined, 0)
+    if line_at != 6 { print("FAIL G2a: {line_at}") ; failed += 1 }
+    let line_from = refused_at(&by_line, &lined, 8)
+    if line_from != 6 { print("FAIL G2b: {line_from}"); failed += 1 }
+    let other_end = try! Regex("(a+)b?", Syntax.Extended, lines: true, line_ending: 0)
+    var nul = data_of("x\0y\0")
+    try! nul.append(letters(0x61, 10 << 20))
+    let nul_at = refused_at(&other_end, &nul, 0)
+    if nul_at != 4 { print("FAIL G2c: {nul_at}"); failed += 1 }
+
+    // The bound is the byte: the notes that a match took are allowed, one byte less is not.
+    let pattern = "(a|b)(c*)(d?)"
+    let text = data_of("xxbccccdyy")
+    let probe = try! Regex(pattern, Syntax.Extended)
+    let first_places = places(&probe, &text[..], 0)
+    let needed = probe.statistics().peak_notes_bytes
+    if needed <= 0 { print("FAIL G3a: {needed}"); failed += 1 }
+    let exact = try! Regex(pattern, Syntax.Extended, notes_limit: needed)
+    let exact_places = places(&exact, &text[..], 0)
+    if exact_places != first_places || exact_places != "(2,8)(2,3)(3,7)(7,8)" { print("FAIL G3b: {exact_places}"); failed += 1 }
+    let short = try! Regex(pattern, Syntax.Extended, notes_limit: needed - 1)
+    let short_at = refused_at(&short, &text, 0)
+    if short_at != 0 { print("FAIL G3c: {short_at}"); failed += 1 }
+    let none = try! Regex(pattern, Syntax.Extended, notes_limit: 0)
+    if refused_at(&none, &text, 0) != 0 { print("FAIL G3d"); failed += 1 }
+    let below = try! Regex(pattern, Syntax.Extended, notes_limit: -7)
+    if refused_at(&below, &text, 0) != 0 { print("FAIL G3e"); failed += 1 }
+    // A text with no match is no refusal, and a pattern with no groups has no notes.
+    let nothing = data_of("zzz")
+    if places(&none, &nothing[..], 0) != "no" { print("FAIL G3f"); failed += 1 }
+    let plain_regex = try! Regex("a+", Syntax.Extended, notes_limit: 0)
+    if places(&plain_regex, &ten[..], 0) != "(0,{ten.len()})" { print("FAIL G3g"); failed += 1 }
+    // After a refusal the next search, with a match that fits, is answered.
+    let ok_again = places(&exact, &text[..], 0)
+    if ok_again != "(2,8)(2,3)(3,7)(7,8)" { print("FAIL G3h: {ok_again}"); failed += 1 }
+
+    // `replace` gives the refusal too, and leaves `into` as it was.
+    let with = try! Replacement("<\\1>")
+    var into = data_of("keep")
+    match regex.replace(&ten[..], &with, &var into) {
+        case Ok(_) -> { print("FAIL G4a: replaced"); failed += 1 },
+        case Err(e) -> {
+            match e {
+                case TooMuchMemory(_) -> {},
+                case _ -> { print("FAIL G4a: {e}"); failed += 1 }
+            }
+        }
+    }
+    if try! into.to_string() != "keep" { print("FAIL G4b: into holds {into.len()} bytes"); failed += 1 }
+    // A replacement that names no group does not need them: the same text is replaced.
+    let whole = try! Replacement("<&>")
+    var out = Data()
+    let count = try! regex.replace(&ten[..], &whole, &var out)
+    if count != 1 || out.len() != ten.len() + 2 { print("FAIL G4c: {count} {out.len()}"); failed += 1 }
+
+    // A large match that fits is answered, and does not keep its notes.
+    let megabyte = letters(0x61, 1 << 20)
+    let fits = try! Regex("(a*)(a)", Syntax.Extended)
+    let fit_places = places(&fits, &megabyte[..], 0)
+    if fit_places != "(0,{megabyte.len()})(0,{megabyte.len() - 1})({megabyte.len() - 1},{megabyte.len()})" { print("FAIL G5a: {fit_places}"); failed += 1 }
+    let fit_stats = fits.statistics()
+    if fit_stats.notes_kept_bytes != 0 { print("FAIL G5b: {fit_stats.notes_kept_bytes} bytes kept"); failed += 1 }
+    if fit_stats.peak_notes_bytes < megabyte.len() { print("FAIL G5c: {fit_stats.peak_notes_bytes} bytes of notes"); failed += 1 }
+    // A small match keeps its notes for the next one, within a megabyte.
+    let _ = places(&fits, &small[..], 0)
+    let kept = fits.statistics().notes_kept_bytes
+    if kept <= 0 || kept > 1 << 20 { print("FAIL G5d: {kept} bytes kept"); failed += 1 }
+
+    print("groups_memory: 10 MB refused, notes of {needed} bytes for the small case, {fit_stats.peak_notes_bytes} for a megabyte")
+    finish("groups_memory", failed)
+}

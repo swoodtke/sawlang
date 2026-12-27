@@ -1,0 +1,201 @@
+// Patterns with a back-reference: what they match by the rules of POSIX and of the design's table, each
+// option with a reference as without one, `from`, several patterns, `replace`, and that a pattern
+// without a reference is not one that the second matcher searches. A row says the places of the match
+// and of each group, `no`, or `steps` for a search that gave up.
+import regex.{Regex, Replacement, Syntax, Whole}
+import std.data.{Data}
+import support.harness.*
+
+// What `find_groups` of `regex` answers from `from`, as the tables write it.
+func answer(regex: &Regex, text: &Data, from: Int) -> String {
+    match regex.find_groups(&text[..], from: from) {
+        case Ok(Some(found)) -> {
+            var out = StringBuilder()
+            for number in 0..regex.group_count() + 1 {
+                if let place = found.find(number) {
+                    try! out.append("({place.start},{place.end})")
+                } else {
+                    try! out.append("(?,?)")
+                }
+            }
+            out.build()
+        },
+        case Ok(None) -> "no",
+        case Err(TooManySteps(_)) -> "steps",
+        case Err(e) -> "error {e}"
+    }
+}
+
+// The row holds when `find`, `find_groups` and `matches` of the pattern read in the notation `flags` says
+// (`b` or `e`, then `i` for either case, `n` for lines and `c` for bytes) agree with `want`, from `from`.
+func row_from(id: String, flags: String, pattern: String, text: String, from: Int, want: String) -> Int {
+    let syntax = if flags.starts_with("b") { Syntax.Basic } else { Syntax.Extended }
+    let whole = if flags.contains("w") { Whole.Word } else if flags.contains("x") { Whole.Line } else { Whole.Anything }
+    var failed = 0
+    let regex = match Regex(pattern, syntax, ignore_case: flags.contains("i"), lines: flags.contains("n"),
+                            whole: whole, bytes: flags.contains("c")) {
+        case Ok(regex) -> regex,
+        case Err(e) -> {
+            print("FAIL {id}: refused: {e}")
+            return 1
+        }
+    }
+    if not regex.has_back_references() { print("FAIL {id}: has_back_references says no"); failed += 1 }
+    let data = data_of(text)
+    let got = answer(&regex, &data, from)
+    if got != want { print("FAIL {id}: {flags} {pattern} on {text} from {from}: want {want}, got {got}"); failed += 1 }
+    let plain = match regex.find(&data[..], from: from) {
+        case Ok(Some(m)) -> "({m.start},{m.end})",
+        case Ok(None) -> "no",
+        case Err(_) -> "steps"
+    }
+    if not got.starts_with(plain) { print("FAIL {id}: find says {plain}"); failed += 1 }
+    if from == 0 {
+        let asks = match regex.matches(&data[..]) {
+            case Ok(yes) -> if yes { "yes" } else { "no" },
+            case Err(_) -> "steps"
+        }
+        let says = if got == "no" { "no" } else { "yes" }
+        if asks != says { print("FAIL {id}: matches says {asks}"); failed += 1 }
+    }
+    failed
+}
+
+func row(id: String, flags: String, pattern: String, text: String, want: String) -> Int {
+    row_from(id, flags, pattern, text, 0, want)
+}
+
+func main() {
+    var failed = 0
+
+    // The basic and the extended notation, as the design's table has them (R15).
+    failed += row("B1", "b", "\\(ab\\)\\1", "ababab", "(0,4)(0,2)")
+    failed += row("B2", "e", "(a)\\1", "a aa", "(2,4)(2,3)")
+    failed += row("B3", "e", "(a|b)\\1", "abba", "(1,3)(1,2)")
+    failed += row("B4", "e", "([a-z]+) \\1", "the the cat", "(0,7)(0,3)")
+    failed += row("B5", "b", "\\([a-z][a-z]*\\) \\1", "say it it again", "(4,9)(4,6)")
+    failed += row("B6", "b", "\\(..*\\) \\1$", "a b a b", "(0,7)(0,3)")
+    failed += row("B7", "e", "(.)(.)\\2\\1", "xabbay", "(1,5)(1,2)(2,3)")
+    failed += row("B8", "e", "((a)|b)*\\2", "ab", "no")
+    failed += row("B9", "e", "(a)|b\\1", "b", "no")
+    failed += row("B10", "e", "(a)|b\\1", "a", "(0,1)(0,1)")
+    failed += row("B11", "e", "(a*)\\1", "", "(0,0)(0,0)")
+    failed += row("B12", "e", "()\\1", "x", "(0,0)(0,0)")
+    failed += row("B13", "e", "(a)\\1\{3\}", "aaaaa", "(0,4)(0,1)")
+    failed += row("B14", "e", "(a|b)*\\1", "abab", "no")
+    failed += row("B15", "e", "(a|b)*c\\1", "abcb", "(0,4)(1,2)")
+    failed += row("B16", "e", "(ab)\\1|x", "abab x", "(0,4)(0,2)")
+    // A reference whose group took no part matches nothing, in a repeat or after an alternative.
+    failed += row("B17", "e", "(a)?b\\1", "b", "no")
+    failed += row("B18", "e", "(a)?b\\1", "aba", "(0,3)(0,1)")
+    // An empty group matches the empty text, and the leftmost-longest of the ways is the match.
+    failed += row("B19", "e", "(a*)b\\1", "aabaaa", "(0,5)(0,2)")
+    failed += row("B20", "e", "(a*)b\\1", "xb", "(1,2)(1,1)")
+    failed += row("B21", "e", "(a+)b\\1", "aabaaab", "(0,5)(0,2)")
+
+    // Options. Either case, in the text of the reference too.
+    failed += row("O1", "ei", "(a)\\1", "xaA", "(1,3)(1,2)")
+    failed += row("O2", "e", "(a)\\1", "xaA", "no")
+    failed += row("O3", "ei", "([a-c]+)-\\1", "ABC-abc", "(0,7)(0,3)")
+    // A whole word on either side, and a whole line.
+    failed += row("O4", "ew", "(ab)\\1", "xabab abab", "(6,10)(6,8)")
+    failed += row("O5", "ex", "(a)\\1", "aa", "(0,2)(0,1)")
+    failed += row("O6", "ex", "(a)\\1", "aaa", "no")
+    failed += row("O7", "enx", "(.)\\1", "aa\nab\naab\nbb", "(0,2)(0,1)")
+    failed += row_from("O8", "enx", "(.)\\1", "aa\nab\naab\nbb", 3, "(10,12)(10,11)")
+    // Lines: a group never holds a newline, and `^` and `$` stand beside one.
+    failed += row("O9", "en", "^(.*)\\1$", "abc\nabab\n", "(4,8)(4,6)")
+    failed += row("O10", "en", "(.)\\1", "a\na\nbb", "(4,6)(4,5)")
+    failed += row("O11", "e", "(.)\\1", "a\na\nbb", "(4,6)(4,5)")
+    failed += row("O12", "e", "(.)\n\\1", "a\na", "(0,3)(0,1)")
+    failed += row("O13", "en", "(.)\n\\1", "a\na", "(0,3)(0,1)")
+    failed += row("O14", "en", "(a\n)\\1", "a\na\n", "(0,4)(0,2)")
+    // The text a group holds is not asked of the line that rules lines out: this one needs a newline in it.
+    failed += row("O14b", "en", "(a\n)\\1b", "a\na\nb", "(0,5)(0,2)")
+    // Bytes: a character is a byte, and a group of one holds half of a letter.
+    failed += row("O15", "e", "(.)\\1", "\u{e9}\u{e9}", "(0,4)(0,2)")
+    failed += row("O16", "ec", "(.)\\1", "\u{e9}\u{e9}", "no")
+    failed += row("O17", "ec", "(..)\\1", "\u{e9}\u{e9}", "(0,4)(0,2)")
+    // `from`: what stands before it is seen by `^`, and a match begins at it or later.
+    failed += row_from("F1", "e", "(a)\\1", "aaaa", 1, "(1,3)(1,2)")
+    failed += row_from("F2", "e", "(a)\\1", "aaaa", 3, "no")
+    failed += row_from("F3", "e", "^(a)\\1", "aaaa", 1, "no")
+    failed += row_from("F4", "e", "\\b(a)\\1", "xaaa", 1, "no")
+
+    // Several patterns: each one's references are its own groups, and the groups are numbered on.
+    failed += several()
+
+    // A pattern that holds no reference is the one that it always was.
+    let plain = try! Regex("(a)b", Syntax.Extended)
+    if plain.has_back_references() { print("FAIL N1: a pattern without a reference says it has one"); failed += 1 }
+
+    failed += replacing()
+    failed += unusual()
+    finish("back_references", failed)
+}
+
+func several() -> Int {
+    var failed = 0
+    let patterns: Vector<Data> = [data_of("(a)\\1"), data_of("(b)\\1")]
+    let regex = try! Regex.any_of(&patterns[..], Syntax.Extended)
+    let text = data_of("abxbb")
+    let got = answer(&regex, &text, 0)
+    if got != "(3,5)(?,?)(3,4)" { print("FAIL M1: {got}"); failed += 1 }
+    let mixed: Vector<Data> = [data_of("(a)"), data_of("(b)\\1")]
+    let second = try! Regex.any_of(&mixed[..], Syntax.Extended)
+    let apart = data_of("ba")
+    // The second pattern's reference is to its own group, not to the first pattern's, and there is no bb.
+    let first = answer(&second, &apart, 0)
+    if first != "(1,2)(1,2)(?,?)" { print("FAIL M2: {first}"); failed += 1 }
+    let both = data_of("xbb")
+    let found = answer(&second, &both, 0)
+    if found != "(1,3)(?,?)(1,2)" { print("FAIL M3: {found}"); failed += 1 }
+    // A pattern before one with a reference does not stop it from having one.
+    if not second.has_back_references() { print("FAIL M4: no back-reference"); failed += 1 }
+    failed
+}
+
+// `replace` of a pattern with a reference: `sed`'s `s/\(a*\)b\1/<\1>/g`.
+func replacing() -> Int {
+    var failed = 0
+    let regex = try! Regex("\\(a*\\)b\\1", Syntax.Basic)
+    let with = try! Replacement("<\\1>")
+    let text = data_of("aabaa xbx")
+    var out = Data()
+    let count = try! regex.replace(&text[..], &with, &var out, all: true)
+    let got = try! out.to_string()
+    if got != "<aa> x<>x" || count != 2 { print("FAIL P1: {got} {count}"); failed += 1 }
+    var first = Data()
+    let one = try! regex.replace(&text[..], &with, &var first)
+    if (try! first.to_string()) != "<aa> xbx" || one != 1 { print("FAIL P2: {try! first.to_string()} {one}"); failed += 1 }
+    var second = Data()
+    let after = try! regex.replace(&text[..], &with, &var second, first: 2)
+    if (try! second.to_string()) != "aabaa x<>x" || after != 1 { print("FAIL P3: {try! second.to_string()} {after}"); failed += 1 }
+    // `s/\(.\)\1/[&]/g` with lines: each line alone.
+    let doubled = try! Regex("\\(.\\)\\1", Syntax.Basic, lines: true)
+    let marked = try! Replacement("[&]")
+    let lines = data_of("aab\nbcc\nabc\n")
+    var all = Data()
+    let n = try! doubled.replace(&lines[..], &marked, &var all, all: true)
+    if (try! all.to_string()) != "[aa]b\nb[cc]\nabc\n" || n != 2 { print("FAIL P4: {try! all.to_string()} {n}"); failed += 1 }
+    failed
+}
+
+// Things that read oddly: a reference to a group in a repeat that has not run, a reference to a group
+// whose repeat took an empty turn, and a reference in a group.
+func unusual() -> Int {
+    var failed = 0
+    // The one turn of nothing of a repeat that may take none sets its group to the empty text.
+    failed += row("U1", "e", "(a*)*\\1", "b", "(0,0)(0,0)")
+    failed += row("U2", "e", "(a*)+\\1", "aab", "(0,2)(0,1)")
+    // A turn that takes nothing after the first is no turn, so the group keeps the text of the one before.
+    failed += row("U3", "e", "(a|b*)*\\1", "aa", "(0,2)(0,1)")
+    // A group inside a group forgets what it held when the outer group begins again.
+    failed += row("U4", "e", "((a)|b)*c\\2", "abca", "no")
+    failed += row("U5", "e", "((a)|b)*c\\2", "aca", "(0,3)(0,1)(0,1)")
+    failed += row("U6", "e", "(a(b)?)+c\\2", "ababcb", "(0,6)(2,4)(3,4)")
+    // A reference in a repeat reads the group again every turn.
+    failed += row("U7", "e", "(a)(\\1)+", "aaaa", "(0,4)(0,1)(3,4)")
+    failed += row("U8", "e", "(a)(\\1)\{2\}", "aaaa", "(0,3)(0,1)(2,3)")
+    failed
+}

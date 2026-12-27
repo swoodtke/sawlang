@@ -1,0 +1,74 @@
+// What the standard says of groups, each row with the sentence it comes from: the examples of XBD 9.1
+// and 9.3.6, the rules of `regexec` for which substrings it reports, and the rows of the design's table
+// of where macOS's `regexec` differs from the rule: two need no back-reference and are held, the other two
+// have one and are searched by the matcher of back-references. `(?,?)` is a group that took no part.
+import support.harness.*
+import support.rows.*
+
+func main() {
+    var failed = 0
+
+    // 9.1: each subpattern, from left to right, matches the longest possible string, within the
+    // whole being the longest of the leftmost matches.
+    failed += row("S1", "b", "bb*", "abbbc", "(1,4)")
+    failed += row("S2", "b", "\\(.*\\).*", "abcdef", "(0,6)(0,6)")
+    failed += row("S3", "b", "\\(a*\\)*", "bc", "(0,0)(0,0)")
+    failed += row("S4", "e", "(wee|week)(knights|night)", "weeknights", "(0,10)(0,3)(3,10)")
+    failed += row("S5", "e", "(.*?).*", "abcdef", "refused")
+
+    // 9.3.6 and 9.4.6, 9.4.7: subexpressions and what a repeat of one reports.
+    failed += row("S6", "b", "\\(ab\\)\\\{4,\\\}", "abababab", "(0,8)(6,8)")
+    failed += row("S7", "e", "(ab)\{2,\}", "ababab", "(0,6)(4,6)")
+    failed += row("S8", "e", "b+(bc)", "bbbc", "(0,4)(2,4)")
+    failed += row("S9", "e", "a((bc)|d)", "abc", "(0,3)(1,3)(1,3)")
+    failed += row("S10", "e", "a((bc)|d)", "ad", "(0,2)(1,2)(?,?)")
+    failed += row("S11", "e", "(cd)", "xcdy", "(1,3)(1,3)")
+    failed += row("S12", "e", "(^ab)", "ab", "(0,2)(0,2)")
+    failed += row("S13", "e", "(ef$)", "xef", "(1,3)(1,3)")
+    failed += row("S14", "b", "\\(^ab\\)", "ab", "(0,2)(0,2)")
+
+    // `regexec`: a subexpression that took part several times is the last time.
+    failed += row("R1", "e", "(a)*", "aaa", "(0,3)(2,3)")
+    failed += row("R2", "e", "(a|b)*", "abba", "(0,4)(3,4)")
+    failed += row("R3", "b", "\\(ab*\\)*", "abbab", "(0,5)(3,5)")
+
+    // `regexec`: one that is not contained in another and took no part, because a repeat ended
+    // its turns at none, or `|` chose the other, reports -1.
+    failed += row("R4", "e", "(a)*b", "b", "(0,1)(?,?)")
+    failed += row("R5", "e", "(a)?b", "b", "(0,1)(?,?)")
+    failed += row("R6", "b", "\\(a\\)*b", "b", "(0,1)(?,?)")
+    failed += row("R7", "e", "(a)|b", "b", "(0,1)(?,?)")
+    failed += row("R8", "e", "a|(b)", "a", "(0,1)(?,?)")
+    failed += row("R9", "e", "(a)\{0\}b", "b", "(0,1)(?,?)")
+
+    // `regexec`: one contained in another is as above within what the other reports, and is -1
+    // when the other is.
+    failed += row("R10", "e", "((a)b)*", "abab", "(0,4)(2,4)(2,3)")
+    failed += row("R11", "e", "(x(a)?)y", "xy", "(0,2)(0,1)(?,?)")
+    failed += row("R12", "e", "((a)b)?c", "c", "(0,1)(?,?)(?,?)")
+    failed += row("R13", "e", "((a)|(b))*", "ab", "(0,2)(1,2)(?,?)(1,2)")
+    failed += row("R14", "e", "((a)|b)*", "ba", "(0,2)(1,2)(1,2)")
+
+    // `regexec`: one that matched a string of no characters is where that string is.
+    failed += row("R15", "e", "a(b*)c", "ac", "(0,2)(1,1)")
+    failed += row("R16", "e", "(a*)b", "b", "(0,1)(0,0)")
+    failed += row("R17", "e", "x(b*)", "xy", "(0,1)(1,1)")
+    failed += row("R18", "e", "(|a)b", "ab", "(0,2)(0,1)")
+
+    // Alternatives in a repeat: a way that is empty is not the one that takes the turn when the turn has
+    // text, and a part at its start sees the text before it.
+    failed += row("A1", "e", "(()|(^()).y+)*", "zyyy", "(0,4)(0,4)(?,?)(0,0)(0,0)")
+    failed += row("A2", "e", "((a*)|b)*c", "aabc", "(0,4)(2,3)(?,?)")
+    failed += row("A3", "e", "(a|(b))*", "ba", "(0,2)(1,2)(?,?)")
+
+    // The rows of the design's table of macOS's differences that need no back-reference: the rule
+    // matches where macOS finds nothing, and takes the group where macOS says that it took no part.
+    failed += row("M1", "e", "[ab]?(a|($))*a", "babb", "(0,2)(?,?)(?,?)")
+    failed += row("M2", "b", "a*.*\\(b*\\)\\\{0,2\\\}[ab]\\\{1,\\\}", "b", "(0,1)(0,0)")
+    // And the other two, which have a back-reference: the rule matches 0 to 4 of the first where macOS
+    // finds 0 to 3, and 0 to 3 of the second where macOS never ends.
+    failed += row("M3", "b", "\\(b*\\)bb\\(\\(\\1\\\{2,\\\}\\)[ab]\\3*\\)*", "bbab", "(0,4)(0,0)(3,4)(3,3)")
+    failed += row("M4", "b", "\\(\\(\\([ab]\\\{0,2\\\}\\)\\)\\(\\(\\2\\)\\)*\\)*\\4", "aaab", "(0,3)(0,2)(0,1)(0,1)(1,2)(1,2)")
+
+    finish("groups_standard", failed)
+}

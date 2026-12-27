@@ -82,6 +82,13 @@ struct Maker: NoCopy {
     slow: Slow
     chars: Vector<Int>
     set_chars: Vector<Int>
+    // How many groups have been opened, across all the patterns of the case.
+    groups: Int
+    // Whether a pattern may hold a back-reference; the groups of the pattern in hand that are closed, and
+    // how many groups the patterns before it have.
+    references: Bool
+    closed: Vector<Int>
+    base: Int
 }
 
 // The characters a pattern and a text are made of. The strays are bytes that cannot begin a
@@ -226,7 +233,19 @@ extension Maker {
     }
 
     func atom(&var self, depth: Int) -> Int {
-        let roll = self.random.below(100)
+        // A reference to a group that is closed, by its number in the pattern; the roll is only made when
+        // references are asked for, so that the other cases are the ones they have always been.
+        if self.references && not self.closed.is_empty() && self.random.chance(30) {
+            let number = self.closed[self.random.below(self.closed.len())]
+            if number - self.base <= 9 {
+                self.put("\\")
+                self.put("{number - self.base}")
+                return self.slow.add(Kind.BackReference, a: number)
+            }
+        }
+        var roll = self.random.below(100)
+        // With references asked for, groups to refer to are likelier.
+        if self.references && roll >= 52 && roll < 78 && self.random.chance(40) { roll = 80 }
         if roll < 52 {
             let code = self.pick_character(false)
             self.put_character(code, false)
@@ -239,9 +258,12 @@ extension Maker {
         if roll < 78 { return self.set() }
         if roll < 90 && depth < 3 {
             self.put(if self.syntax == Syntax.Basic { "\\(" } else { "(" })
+            self.groups += 1
+            let number = self.groups
             let inner = self.alternatives(depth + 1)
             self.put(if self.syntax == Syntax.Basic { "\\)" } else { ")" })
-            return inner
+            try! self.closed.push(number)
+            return self.slow.add_group(inner, number, self.groups)
         }
         // `\w`, `\W`, `\s` and `\S`.
         let which = self.random.below(4)
@@ -322,18 +344,22 @@ extension Maker {
     }
 }
 
-/// Makes the next case from `random`.
-public func make_case(random: &var Random) -> Case {
+/// Makes the next case from `random`. With `references`, a pattern of the basic or extended notation may
+/// hold a back-reference to a group of it that is closed before the reference.
+public func make_case(random: &var Random, references: Bool = false) -> Case {
     let pick = random.below(10)
     let syntax = if pick < 3 { Syntax.Basic } else if pick < 9 { Syntax.Extended } else { Syntax.Literal }
     let bytes = random.chance(20)
     var maker = Maker(random: random, syntax: syntax, bytes: bytes, out: Data(), slow: Slow.empty(),
-                      chars: alphabet(bytes, false), set_chars: alphabet(bytes, true))
+                      chars: alphabet(bytes, false), set_chars: alphabet(bytes, true), groups: 0,
+                      references: references, closed: Vector<Int>(), base: 0)
     var patterns = Vector<Data>()
     var roots = Vector<Int>()
     let count = if random.chance(25) { 2 + random.below(2) } else { 1 }
     for _ in 0..count {
         maker.out = Data()
+        maker.closed.clear()
+        maker.base = maker.groups
         let root = if syntax == Syntax.Literal { maker.literal() } else { maker.alternatives(0) }
         try! patterns.push(maker.out.copy())
         try! roots.push(root)

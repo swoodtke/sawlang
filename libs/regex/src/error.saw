@@ -1,11 +1,9 @@
 //! Why a pattern is refused, and where.
 
-import regex.limits.{MAX_GROUP_DEPTH, MAX_INSTRUCTIONS, MAX_PATTERN_BYTES, MAX_REPEAT}
+import regex.limits.{MAX_GROUP_DEPTH, MAX_COPIED, MAX_PATTERN_BYTES, MAX_REPEAT}
 
 /// What a pattern asks for that this release does not read yet.
 public enum Feature {
-    /// A back-reference: `\1` to `\9`.
-    case BackReference
     /// A repeat that takes the fewest characters: `a*?`, in the extended notation.
     case LazyRepeat
 }
@@ -38,12 +36,13 @@ public enum RegexErrorKind: Equatable {
     case UnknownEscape
     /// A backslash that ends the pattern.
     case TrailingBackslash
-    /// A back-reference to a group that is not closed before it: `\(a\)\2`.
+    /// A back-reference to a group that the pattern does not have, or that is not closed where the
+    /// reference stands: `\(a\)\2`, `\(a\1\)`.
     case NoSuchGroup
     /// More than 200 groups inside one another, or a tree nested more deeply than a walk over it may go.
     case TooDeep
-    /// A pattern of more than 65,536 bytes, at that byte; or patterns whose program, with every
-    /// repeat count copied out, would have more than 1,048,576 instructions, at byte 0 of
+    /// A pattern of more than 65,536 bytes, at that byte; or patterns whose repeats, with every
+    /// repeat count copied out, would add more than 1,048,576 instructions, at byte 0 of
     /// pattern 0 since the program is of all of them: `((a{1,100}){1,100}){1,100}`.
     case TooLarge
     /// A feature that a later release reads.
@@ -94,13 +93,12 @@ extension RegexError: Error {
             case TooLarge -> {
                 try! into.append("the pattern is too large: over ")
                 try! into.append(MAX_PATTERN_BYTES)
-                try! into.append(" bytes, or a program of more than ")
-                try! into.append(MAX_INSTRUCTIONS)
+                try! into.append(" bytes, or repeats that copy more than ")
+                try! into.append(MAX_COPIED)
                 try! into.append(" instructions")
             },
             case Unsupported(feature) -> {
                 match feature {
-                    case BackReference -> { try! into.append("a back-reference is not supported yet") },
                     case LazyRepeat -> { try! into.append("a lazy repeat is not supported yet") }
                 }
             },
@@ -117,12 +115,16 @@ extension RegexError: Error {
 
 /// Why a search gave no answer.
 public enum SearchError {
-    /// A search of a pattern with a back-reference needed more steps than it may take. `at` is
-    /// the byte of the text where the line that was given up begins, or where the search began
-    /// without `lines`.
+    /// A search of a pattern with a back-reference needed more steps than its `step_limit` allows.
+    /// `at` is the byte of the text where the line that was given up begins, or where the search
+    /// began without `lines`; a search from `at` of the text behind that line goes on.
     case TooManySteps(at: Int)
     /// The groups of a match needed more memory than they may take; `at` is as in `TooManySteps`.
     case TooMuchMemory(at: Int)
+    /// The text that `replace` made from a `String` is not UTF-8, as the replacement was not or as
+    /// a match under `bytes` cut a character; `at` is the byte of the new text where it stops
+    /// being UTF-8.
+    case InvalidUtf8(at: Int)
     /// The allocator refused memory for the search's working memory. The `Regex` is as it was,
     /// and the search may be asked again.
     case Alloc(e: AllocError)
@@ -138,6 +140,10 @@ extension SearchError: Error {
             },
             case TooMuchMemory(at) -> {
                 try! into.append("the search needed too much memory at byte ")
+                try! into.append(at)
+            },
+            case InvalidUtf8(at) -> {
+                try! into.append("the replaced text is not UTF-8 at byte ")
                 try! into.append(at)
             },
             case Alloc(e) -> { e.format(&var into) }

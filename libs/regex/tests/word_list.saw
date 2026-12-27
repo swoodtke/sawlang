@@ -1,0 +1,109 @@
+// The bound of the program counts what repeats multiply and not what the patterns spell: a list of
+// 235,000 words, the words of `/usr/share/dict/words` where that file is and, always, made-up ones, is
+// read as `Literal` and as `Extended`, one pattern for each word, and finds each word that is looked for;
+// `((a{1,100}){1,100}){1,100}` is `TooLarge` all the same.
+import regex.{Regex, RegexErrorKind, Syntax}
+import std.data.{Data}
+import std.file.{File}
+import std.path.{Path}
+import support.cases.{Random}
+import support.harness.*
+
+static MADE_UP: Int = 235_000
+
+// The words of the system's list, none when the file is not there. A word that an extended pattern
+// would read as more than its letters is left out.
+func system_words() -> Vector<Data> {
+    var words = Vector<Data>()
+    if let opened = try? File.open(Path("/usr/share/dict/words")) {
+        var file = move opened
+        if let content = try? file.read() {
+            var word = Data()
+            var plain = true
+            for k in 0..content.len() {
+                let byte = content[k]
+                if byte == 0x0A {
+                    if word.len() > 0 && plain { try! words.push(word.copy()) }
+                    word.clear()
+                    plain = true
+                } else {
+                    try! word.push(byte)
+                    // A mark of the extended notation: the word is not a pattern that spells itself.
+                    if byte == 0x5C || byte == 0x2E || byte == 0x5B || byte == 0x28 || byte == 0x29 || byte == 0x2A ||
+                       byte == 0x2B || byte == 0x3F || byte == 0x7B || byte == 0x7C || byte == 0x5E || byte == 0x24 {
+                        plain = false
+                    }
+                }
+            }
+        }
+    }
+    move words
+}
+
+// Words of 3 to 12 letters that share little but a few first letters.
+func made_up_words() -> Vector<Data> {
+    var random = Random.seeded(235)
+    var made = Vector<Data>()
+    for _ in 0..MADE_UP {
+        var word = Data()
+        for _ in 0..3 + random.below(10) { try! word.push((0x61 + random.below(26)) as UInt8) }
+        try! made.push(word)
+    }
+    move made
+}
+
+// The list is read in each notation, and a sample of its words are found, each between digits as the
+// longest word that begins there.
+func check(label: String, words: &Vector<Data>) -> Int {
+    var failed = 0
+    var letters = 0
+    for k in 0..words.len() { letters += words[k].len() }
+    let syntaxes: Vector<Syntax> = [Syntax.Literal, Syntax.Extended]
+    var report = StringBuilder()
+    for syntax in syntaxes {
+        let name = if syntax == Syntax.Literal { "literal" } else { "extended" }
+        match Regex.any_of(&words[..], syntax) {
+            case Err(e) -> {
+                print("FAIL W1-{label}-{name}: the list is refused: {e}")
+                failed += 1
+            },
+            case Ok(regex) -> {
+                try! report.append(" {name}: {regex.statistics().instructions} instructions;")
+                var step = 1
+                while step * 400 < words.len() { step += 1 }
+                var found = 0
+                var asked = 0
+                var k = 0
+                while k < words.len() {
+                    var text = data_of("123")
+                    try! text.append(words[k])
+                    try! text.append(data_of("456"))
+                    if let m = try! regex.find(&text[..]) {
+                        if m.start == 3 && m.end == 3 + words[k].len() { found += 1 }
+                    }
+                    asked += 1
+                    k += step
+                }
+                if found != asked { print("FAIL W2-{label}-{name}: {found} of {asked} words found"); failed += 1 }
+                let none = data_of("123 456 !!")
+                if try! regex.matches(&none[..]) { print("FAIL W3-{label}-{name}: a match in digits"); failed += 1 }
+                if regex.statistics().peak_table_bytes > 8 << 20 { print("FAIL W4-{label}-{name}: a table over its limit"); failed += 1 }
+            }
+        }
+    }
+    print("word_list: {words.len()} {label} words, {letters} letters,{report.build()}")
+    failed
+}
+
+func main() {
+    var failed = 0
+    let system = system_words()
+    if system.len() > 0 { failed += check("system", &system) }
+    let made = made_up_words()
+    failed += check("made-up", &made)
+
+    // What repeats multiply is bounded all the same.
+    let nested = data_of("((a\{1,100\})\{1,100\})\{1,100\}")
+    failed += refuse_data("W5", &nested, Syntax.Extended, false, RegexErrorKind.TooLarge, 0)
+    finish("word_list", failed)
+}

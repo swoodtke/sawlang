@@ -1,12 +1,23 @@
 // The examples of POSIX.1-2024 chapter 9 (XBD, Regular Expressions), each with its section.
 // A pattern the standard writes as a BRE is read in the basic notation, an ERE in the
-// extended; back-references and `*?` are read and refused as not supported yet.
-import regex.{Feature, RegexErrorKind}
+// extended; `*?` is read and refused as not supported yet. The examples of back-references are read
+// and then searched: a line of two equal halves, and the repeats whose group is the last turn's.
+import regex.{Feature, Regex, RegexErrorKind, Syntax}
 import support.harness.*
+
+// The row holds when the basic pattern's leftmost match in `text` is `want`, `no` for none.
+func match_basic(id: String, pattern: String, text: String, want: String) -> Int {
+    let regex = try! Regex(pattern, Syntax.Basic)
+    let data = data_of(text)
+    let found = try! regex.find(&data[..])
+    let got = if let m = found { "({m.start},{m.end})" } else { "no" }
+    if got == want { return 0 }
+    print("FAIL {id}: {pattern} on {text}: want {want}, got {got}")
+    1
+}
 
 func main() {
     var failed = 0
-    let back_reference = RegexErrorKind.Unsupported(feature: Feature.BackReference)
     let lazy = RegexErrorKind.Unsupported(feature: Feature.LazyRepeat)
 
     // 9.1, leftmost and longest.
@@ -44,10 +55,21 @@ func main() {
     failed += basic("9.3.6b", "c\\\{3\\\}", "(rep 3 3 'c')")
     failed += basic("9.3.6c", "\\(ab\\)\\\{4,\\\}", "(rep 4 inf (group 1 (seq 'a' 'b')))")
     failed += basic("9.3.6d", "c\\\{1,3\\\}d", "(seq (rep 1 3 'c') 'd')")
-    failed += refuse_basic("9.3.6e", "^\\(.*\\)\\1$", back_reference, 7)
-    failed += refuse_basic("9.3.6f", "\\(a\\)*\\1", back_reference, 6)
-    failed += refuse_basic("9.3.6g", "\\(a\\(b\\)*\\)*\\2", back_reference, 12)
-    failed += refuse_basic("9.3.6h", "^\\(ab*\\)*\\1$", back_reference, 9)
+    failed += basic("9.3.6e", "^\\(.*\\)\\1$", "(seq ^ (group 1 (rep 0 inf .)) (ref 1) $)")
+    failed += basic("9.3.6f", "\\(a\\)*\\1", "(seq (rep 0 inf (group 1 'a')) (ref 1))")
+    failed += basic("9.3.6g", "\\(a\\(b\\)*\\)*\\2", "(seq (rep 0 inf (group 1 (seq 'a' (rep 0 inf (group 2 'b'))))) (ref 2))")
+    failed += basic("9.3.6h", "^\\(ab*\\)*\\1$", "(seq ^ (rep 0 inf (group 1 (seq 'a' (rep 0 inf 'b')))) (ref 1) $)")
+    // What the standard says each matches.
+    failed += match_basic("9.3.6e1", "^\\(.*\\)\\1$", "abcabc", "(0,6)")
+    failed += match_basic("9.3.6e2", "^\\(.*\\)\\1$", "abcab", "no")
+    failed += match_basic("9.3.6e3", "^\\(.*\\)\\1$", "", "(0,0)")
+    failed += match_basic("9.3.6f1", "\\(a\\)*\\1", "a", "no")
+    failed += match_basic("9.3.6f2", "\\(a\\)*\\1", "aa", "(0,2)")
+    failed += match_basic("9.3.6f3", "\\(a\\)*\\1", "aaa", "(0,3)")
+    failed += match_basic("9.3.6g1", "\\(a\\(b\\)*\\)*\\2", "abab", "no")
+    failed += match_basic("9.3.6h1", "^\\(ab*\\)*\\1$", "abab", "(0,4)")
+    failed += match_basic("9.3.6h2", "^\\(ab*\\)*\\1$", "ababbabb", "(0,8)")
+    failed += match_basic("9.3.6h3", "^\\(ab*\\)*\\1$", "ababbab", "no")
     failed += refuse_basic("9.3.6i", "\\(a\\)\\2", RegexErrorKind.NoSuchGroup, 5)
 
     // 9.3.8, anchoring.

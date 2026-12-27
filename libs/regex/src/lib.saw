@@ -2,8 +2,10 @@
 //!
 //! A search finds the leftmost match, and of the matches that begin there the longest, as
 //! POSIX asks, in time that grows with the text and never with how the pattern is written.
-//! This release searches (`matches`, `find`) and does not yet report groups, replace text or
-//! match a back-reference.
+//! This release searches (`matches`, `find`), reports the groups of a match by POSIX's rule
+//! (`find_groups`) and replaces text as `sed`'s `s` does (`replace`). A pattern with a
+//! back-reference, `\(ab*\)\1`, is searched too, by a matcher that remembers what the groups held;
+//! its searches have a limit of steps, and past it they are a `SearchError`, never "no match".
 //!
 //! ```saw-fragment
 //! import regex.{Regex, Syntax}
@@ -24,13 +26,18 @@
 
 public import regex.engine.{Match}
 public import regex.error.{Feature, RegexError, RegexErrorKind, SearchError}
-public import regex.limits.{DEFAULT_MEMORY}
+public import regex.groups.{Groups}
+public import regex.limits.{DEFAULT_MEMORY, DEFAULT_NOTES, DEFAULT_STEPS}
 public import regex.options.{Whole}
+public import regex.replacement.{Replacement}
 public import regex.syntax.{Syntax}
+import regex.characters.{decode}
 import regex.engine.{Engine}
 import regex.options.{Options}
-import regex.program.{Program, compile}
+import regex.program.{Program}
 import regex.reader.{read_patterns}
+import regex.reference.{ReferenceProgram, compile_programs}
+import regex.shape.{Shape, build_shape}
 import regex.tree.{Tree}
 import std.data.{Data}
 import std.mutex.{Mutex}
@@ -53,6 +60,14 @@ public struct Statistics {
     flushes: Int
     /// The most bytes one table of states held at once.
     peak_table_bytes: Int
+    /// How many instructions the passes that find groups looked at.
+    group_steps: Int
+    /// The most bytes of notes the groups of one part of a match needed.
+    peak_notes_bytes: Int
+    /// How many bytes of notes the working memories that are not in use keep for the next search.
+    notes_kept_bytes: Int
+    /// How many steps the searches of a pattern with a back-reference took: what `step_limit` counts.
+    reference_steps: Int
 }
 
 // The working memories not in use, and what the ones that were used did.
@@ -62,13 +77,27 @@ struct Pool: NoCopy {
     steps: Int
     flushes: Int
     peak: Int
+    group_steps: Int
+    peak_notes: Int
+    reference_steps: Int
 }
 
 struct Inside: NoCopy {
     tree: Tree
+    /// The programs of the engine: for a pattern with a back-reference, of the pattern with anything
+    /// in the place of each reference.
     forward: Program
     backward: Program
+    /// The program that finds groups, when the pattern has any and no back-reference.
+    shape: Shape?
+    /// The matcher that remembers what groups held, when the pattern has a back-reference.
+    references: ReferenceProgram?
     memory_limit: Int
+    notes_limit: Int
+    step_limit: Int
+    lines: Bool
+    line_ending: UInt8
+    bytes: Bool
     pool: Mutex<Pool>
 }
 
@@ -96,6 +125,12 @@ extension Regex {
     /// many bytes a table of states may hold, for each run a search makes. A full table is
     /// emptied and begun again, which costs time and never an answer. A table keeps the one
     /// state a run is in, so a limit below the size of one state is passed by that one.
+    /// `notes_limit` is how many bytes of notes finding the groups of one match may take, a bit for
+    /// each instruction and byte of the match; a match that needs more is refused by `find_groups`.
+    /// `step_limit` is how many steps a search of a pattern with a back-reference may take, for each
+    /// line with `lines` and else for the whole search, and again for finding the groups of the match: a
+    /// step is an instruction of the matcher that remembers groups, and comparing eight bytes of a
+    /// reference is one more. A search that needs more is `SearchError.TooManySteps`.
     ///
     /// Returns a `RegexError` naming the byte at fault when the pattern is wrong, `TooLarge` when
     /// the program would be too large, or the allocator's refusal. Panics when `line_ending` is
@@ -112,12 +147,14 @@ extension Regex {
     /// ```
     public init(pattern: String, syntax: Syntax, ignore_case: Bool = false, lines: Bool = false,
                 line_ending: UInt8 = 0x0A, whole: Whole = Whole.Anything, bytes: Bool = false,
-                memory_limit: Int = DEFAULT_MEMORY) -> Result<Regex, RegexError> {
+                memory_limit: Int = DEFAULT_MEMORY, notes_limit: Int = DEFAULT_NOTES,
+                step_limit: Int = DEFAULT_STEPS) -> Result<Regex, RegexError> {
         let data = try pattern.to_data() catch {
             return RegexError(kind: RegexErrorKind.Alloc(e: error), pattern: 0, offset: 0)
         }
-        try Regex.any_of(&[data][..], syntax, ignore_case: ignore_case, lines: lines,
-                         line_ending: line_ending, whole: whole, bytes: bytes, memory_limit: memory_limit)
+        try Regex.any_of(&[data][..], syntax, ignore_case: ignore_case, lines: lines, line_ending: line_ending,
+                         whole: whole, bytes: bytes, memory_limit: memory_limit, notes_limit: notes_limit,
+                         step_limit: step_limit)
     }
 
     /// Reads `pattern`, bytes that need not be text, in `syntax`; the options are those of the
@@ -134,15 +171,17 @@ extension Regex {
     /// ```
     public init(pattern: &[UInt8], syntax: Syntax, ignore_case: Bool = false, lines: Bool = false,
                 line_ending: UInt8 = 0x0A, whole: Whole = Whole.Anything, bytes: Bool = false,
-                memory_limit: Int = DEFAULT_MEMORY) -> Result<Regex, RegexError> {
+                memory_limit: Int = DEFAULT_MEMORY, notes_limit: Int = DEFAULT_NOTES,
+                step_limit: Int = DEFAULT_STEPS) -> Result<Regex, RegexError> {
         var data = Data()
         for k in 0..pattern.len() {
             try data.push(pattern[k]) catch {
                 return RegexError(kind: RegexErrorKind.Alloc(e: error), pattern: 0, offset: 0)
             }
         }
-        try Regex.any_of(&[data][..], syntax, ignore_case: ignore_case, lines: lines,
-                         line_ending: line_ending, whole: whole, bytes: bytes, memory_limit: memory_limit)
+        try Regex.any_of(&[data][..], syntax, ignore_case: ignore_case, lines: lines, line_ending: line_ending,
+                         whole: whole, bytes: bytes, memory_limit: memory_limit, notes_limit: notes_limit,
+                         step_limit: step_limit)
     }
 
     /// Reads every one of `patterns` in `syntax` into one that matches where any of them does.
@@ -164,16 +203,23 @@ extension Regex {
     /// ```
     public static func any_of(patterns: &[Data], syntax: Syntax, ignore_case: Bool = false,
                               lines: Bool = false, line_ending: UInt8 = 0x0A, whole: Whole = Whole.Anything,
-                              bytes: Bool = false, memory_limit: Int = DEFAULT_MEMORY) -> Result<Regex, RegexError> {
+                              bytes: Bool = false, memory_limit: Int = DEFAULT_MEMORY,
+                              notes_limit: Int = DEFAULT_NOTES, step_limit: Int = DEFAULT_STEPS) -> Result<Regex, RegexError> {
         if line_ending >= 0x80 { panic("Regex: line_ending is not a byte of ASCII: {}", line_ending) }
         let tree = try read_patterns(&patterns, syntax, bytes)
         let options = Options(ignore_case: ignore_case, lines: lines, line_ending: line_ending, whole: whole,
                               bytes: bytes)
-        let forward = try compile(&tree, &options, false)
-        let backward = try compile(&tree, &options, true)
-        let pool = Pool(idle: Vector<Engine>(), memories: 0, steps: 0, flushes: 0, peak: 0)
+        let programs = try compile_programs(&tree, &options)
+        let has_references = programs.references.is_some()
+        let (forward, backward, references) = (move programs).split()
+        var shape: Shape? = None
+        if tree.groups > 0 && not has_references { shape = try build_shape(&tree, &options) }
+        let pool = Pool(idle: Vector<Engine>(), memories: 0, steps: 0, flushes: 0, peak: 0, group_steps: 0, peak_notes: 0,
+                        reference_steps: 0)
         let inside = Inside(tree: move tree, forward: move forward, backward: move backward,
-                            memory_limit: memory_limit.max(0), pool: Mutex(value: move pool))
+                            shape: move shape, references: move references, memory_limit: memory_limit.max(0),
+                            notes_limit: notes_limit.max(0), step_limit: step_limit.max(0), lines: lines,
+                            line_ending: line_ending, bytes: bytes, pool: Mutex(value: move pool))
         let shared = try Arc(value: move inside) catch {
             return RegexError(kind: RegexErrorKind.Alloc(e: error), pattern: 0, offset: 0)
         }
@@ -183,6 +229,21 @@ extension Regex {
     /// Returns how many groups the pattern has, counting from the first `(` to the last.
     public func group_count(&self) -> Int {
         self.inside.value().tree.groups
+    }
+
+    /// Returns whether the pattern has a back-reference, `\1` to `\9`. Its searches have a limit of
+    /// steps, `step_limit`, and give `SearchError.TooManySteps` past it.
+    ///
+    /// ```saw-fragment
+    /// import regex.{Regex, Syntax}
+    ///
+    /// print(try! Regex("\\(ab\\)\\1", Syntax.Basic).has_back_references())
+    /// print(try! Regex("(ab)c", Syntax.Extended).has_back_references())
+    /// // prints: true
+    /// // prints: false
+    /// ```
+    public func has_back_references(&self) -> Bool {
+        self.inside.value().references.is_some()
     }
 
     /// Returns whether the pattern matches anywhere in `text`.
@@ -231,6 +292,63 @@ extension Regex {
         try self.search(&text, from, true)
     }
 
+    /// Returns whether the pattern matches anywhere in `text`, as the one over bytes does.
+    ///
+    /// Use it for text in a `String`; use the bytes form for a file's contents that are not known
+    /// to be UTF-8. Nothing is copied: the search reads the string's own bytes.
+    ///
+    /// ```saw-fragment
+    /// import regex.{Regex, Syntax}
+    ///
+    /// let regex = try Regex("fo+", Syntax.Extended)
+    /// print(try regex.matches("red fox"))
+    /// // prints: true
+    /// ```
+    public func matches(&self, text: String) sync -> Result<Bool, SearchError> {
+        try self.matches(&text.as_bytes())
+    }
+
+    /// Returns the leftmost match that begins at `from` or later, as the one over bytes does.
+    ///
+    /// The places of the match are byte offsets into `text`, which `String.substring` takes. Nothing
+    /// is copied, so a loop that steps `from` past each match reads each byte once. Panics when `from`
+    /// is not within the text.
+    ///
+    /// ```saw-fragment
+    /// import regex.{Regex, Syntax}
+    ///
+    /// let regex = try Regex("a+", Syntax.Extended)
+    /// let text = "baaab"
+    /// if let found = try regex.find(text) {
+    ///     print(text.substring(found.start, found.end))
+    /// }
+    /// // prints: aaa
+    /// ```
+    public func find(&self, text: String, from: Int = 0) sync -> Result<Match?, SearchError> {
+        try self.find(&text.as_bytes(), from: from)
+    }
+
+    /// Returns the leftmost match that begins at `from` or later with where its groups lie, as the
+    /// one over bytes does.
+    ///
+    /// The places are byte offsets into `text`, which `String.substring` takes. Nothing is copied.
+    /// Panics when `from` is not within the text.
+    ///
+    /// ```saw-fragment
+    /// import regex.{Regex, Syntax}
+    ///
+    /// let regex = try Regex("(a+)(b)", Syntax.Extended)
+    /// let text = "caab"
+    /// if let found = try regex.find_groups(text) {
+    ///     let first = found.find(1)!
+    ///     print(text.substring(first.start, first.end))
+    /// }
+    /// // prints: aa
+    /// ```
+    public func find_groups(&self, text: String, from: Int = 0) sync -> Result<Groups?, SearchError> {
+        try self.find_groups(&text.as_bytes(), from: from)
+    }
+
     /// Returns how the pattern was read, as text for tests and for a person debugging a pattern.
     ///
     /// Each part has one form: `'a'` is a character (`'U+00E9'` by number, `'\xFF'` for a stray
@@ -258,19 +376,235 @@ extension Regex {
     public func statistics(&self) -> Statistics {
         var counts = Statistics(instructions: self.inside.value().forward.code.len(),
                                 classes: self.inside.value().forward.classes, memories: 0, steps: 0, flushes: 0,
-                                peak_table_bytes: 0)
+                                peak_table_bytes: 0, group_steps: 0, peak_notes_bytes: 0, notes_kept_bytes: 0,
+                                reference_steps: 0)
         borrow var pool = self.inside.value().pool.lock() {
             counts.memories = pool.memories
             counts.steps = pool.steps
             counts.flushes = pool.flushes
             counts.peak_table_bytes = pool.peak
+            counts.group_steps = pool.group_steps
+            counts.peak_notes_bytes = pool.peak_notes
+            counts.reference_steps = pool.reference_steps
+            for k in 0..pool.idle.len() { counts.notes_kept_bytes += pool.idle[k].notes_held() }
         }
         counts
+    }
+
+    /// Returns the leftmost match that begins at `from` or later, as `find` gives it, with where its
+    /// groups lie.
+    ///
+    /// The groups are POSIX's: each part of the pattern, from left to right, takes the longest text it
+    /// can while the whole is the match; an empty text is longer than none, and where the standard
+    /// says nothing the first alternative that can match wins. A group inside a repeat is the one
+    /// of the last turn, and a group inside it that took no part in that turn took none. The time is the
+    /// match times the program times how deeply groups lie in groups, and the notes take a bit for
+    /// each instruction and byte of the match. A pattern without groups costs what `find` does.
+    /// Never suspends.
+    ///
+    /// Returns `SearchError.TooMuchMemory(at:)` when the notes of a match would pass the
+    /// `notes_limit` of the pattern. `at` is where the line of that match begins when `lines` is asked
+    /// for, else `from`. Returns `SearchError.Alloc` when the allocator refuses memory. The `Regex` is as it
+    /// was after either. Panics when `from` is not within the text.
+    ///
+    /// ```saw-fragment
+    /// import regex.{Regex, Syntax}
+    /// import std.data.{Data}
+    ///
+    /// let regex = try Regex("(a|ab)(c|bcd)(d*)", Syntax.Extended)
+    /// let text = try! "abcd".to_data()
+    /// if let found = try regex.find_groups(&text[..]) {
+    ///     for n in 0..4 { print("{found.find(n)!.start} {found.find(n)!.end}") }
+    /// }
+    /// // prints: 0 4
+    /// // prints: 0 2
+    /// // prints: 2 3
+    /// // prints: 3 4
+    /// ```
+    public func find_groups(&self, text: &[UInt8], from: Int = 0) sync -> Result<Groups?, SearchError> {
+        if from < 0 || from > text.len() {
+            panic("Regex.find_groups: from out of range: {} (len {})", from, text.len())
+        }
+        try self.search_groups(&text, from)
+    }
+
+    /// Appends `text` to `into` with matches replaced by `with`, and returns how many it replaced.
+    ///
+    /// Matches are the ones `find` gives one after another, each searched from where the last ended, so
+    /// `^` stands only at the start of the text. A match with no characters right behind the
+    /// match before it is not a match, so `s/a*/c/g` of `sed`, on `baaang`, makes `cbcncgc`. The matches are counted from 1: the replacement is
+    /// made from the one numbered `first` on, and with `all` false for that one alone. The groups are found
+    /// only when `with` names one. Never suspends.
+    ///
+    /// On an error `into` is as it was: the one of `find_groups`, or `SearchError.Alloc` when the allocator
+    /// refuses room for the text. Panics when `first` is below 1.
+    ///
+    /// ```saw-fragment
+    /// import regex.{Regex, Replacement, Syntax}
+    /// import std.data.{Data}
+    ///
+    /// let swap = try! Regex("\\([a-z]*\\) \\([a-z]*\\)", Syntax.Basic)
+    /// let text = try! "red fox runs".to_data()
+    /// var out = Data()
+    /// let count = try swap.replace(&text[..], &(try! Replacement("\\2 \\1")), &var out)
+    /// print("{try! out.to_string()} {count}")
+    /// // prints: fox red runs 1
+    /// ```
+    public func replace(&self, text: &[UInt8], with: &Replacement, into: &var Data, first: Int = 1,
+                        all: Bool = false) sync -> Result<Int, SearchError> {
+        if first < 1 { panic("Regex.replace: first is below 1: {}", first) }
+        let length = into.len()
+        match self.replace_into(&text, &with, &var into, first, all) {
+            case Ok(count) -> { return count },
+            case Err(e) -> {
+                while into.len() > length { let _ = into.pop() }
+                return e
+            }
+        }
+    }
+
+    /// Returns `text` with matches replaced by `with`, as the one over bytes makes it.
+    ///
+    /// The matches, `first` and `all` are those of the bytes form, and the places that `find` gives are
+    /// byte offsets into `text`. The new text is made in bytes and then read as a `String`, which copies
+    /// it once. Never suspends.
+    ///
+    /// Returns `SearchError.InvalidUtf8(at:)` when the new text is not UTF-8, which a `Replacement` made
+    /// from bytes can cause, and so can a match under `bytes` that cuts a character; `at` is the byte of the
+    /// new text where it stops being UTF-8. Otherwise the errors are the bytes form's. Panics when `first`
+    /// is below 1.
+    ///
+    /// ```saw-fragment
+    /// import regex.{Regex, Replacement, Syntax}
+    ///
+    /// let swap = try! Regex("\\([a-z]*\\) \\([a-z]*\\)", Syntax.Basic)
+    /// print(try swap.replace("red fox runs", &(try! Replacement("\\2 \\1"))))
+    /// // prints: fox red runs
+    /// ```
+    public func replace(&self, text: String, with: &Replacement, first: Int = 1,
+                        all: Bool = false) sync -> Result<String, SearchError> {
+        var made = Data()
+        let _ = try self.replace(&text.as_bytes(), &with, &var made, first: first, all: all)
+        match made.to_string() {
+            case Ok(replaced) -> { return replaced },
+            case Err(e) -> { return SearchError.InvalidUtf8(at: e.offset) }
+        }
+    }
+
+    // `find_groups` after its range is checked.
+    func search_groups(&self, text: &[UInt8], from: Int) sync -> Result<Groups?, SearchError> {
+        if self.inside.value().references.is_some() { return try self.search_reference_groups(&text, from) }
+        if self.inside.value().shape == None {
+            // No groups: the match is group 0.
+            guard let found = try self.search(&text, from, true) else { return None }
+            var spans = Vector<Int>()
+            try spans.reserve(2) catch { return SearchError.Alloc(e: error) }
+            try spans.push(found.start) catch { return SearchError.Alloc(e: error) }
+            try spans.push(found.end) catch { return SearchError.Alloc(e: error) }
+            return Groups.of(move spans)
+        }
+        var engine = self.take()
+        var failure: AllocError? = None
+        var result: Groups? = None
+        var too_much: Int? = None
+        if let shape = self.inside.value().shape {
+            match engine.find_groups(&self.inside.value().forward, &self.inside.value().backward, &shape,
+                                     &self.inside.value().tree, &text, from, self.inside.value().notes_limit) {
+                case Ok(Nothing) -> {},
+                case Ok(TooMuch(found)) -> { too_much = self.line_start(&text, from, found.start) },
+                case Ok(Found(_)) -> {
+                    match engine.spans() {
+                        case Ok(spans) -> { result = Groups.of(move spans) },
+                        case Err(e) -> { failure = e }
+                    }
+                },
+                case Err(e) -> { failure = e }
+            }
+        }
+        if let e = failure {
+            self.give_up(move engine)
+            return SearchError.Alloc(e: e)
+        }
+        self.give_back(move engine)
+        if let at = too_much { return SearchError.TooMuchMemory(at: at) }
+        move result
+    }
+
+    // Where the line that holds the match beginning at `start` begins, or `from` without lines.
+    func line_start(&self, text: &[UInt8], from: Int, start: Int) -> Int {
+        if not self.inside.value().lines { return from }
+        var at = start
+        while at > 0 && text[at - 1] != self.inside.value().line_ending { at -= 1 }
+        at
+    }
+
+    // The width of the character at `at`, which is before the end of the text.
+    func width_at(&self, text: &[UInt8], at: Int) -> Int {
+        if self.inside.value().bytes { 1 } else { decode(&text, at).1 }
+    }
+
+    // `replace` without the undoing of its output on an error.
+    func replace_into(&self, text: &[UInt8], with: &Replacement, into: &var Data, first: Int,
+                      all: Bool) sync -> Result<Int, SearchError> {
+        let names_groups = with.highest_group() > 0
+        var at = 0
+        // The text before `copied` is in `into`.
+        var copied = 0
+        var previous = -1
+        var number = 0
+        var done = 0
+        while at <= text.len() {
+            var found: Match? = None
+            var groups: Groups? = None
+            if names_groups {
+                groups = try self.search_groups(&text, at)
+                if let held = groups { found = held.find(0) }
+            } else {
+                found = try self.search(&text, at, true)
+            }
+            guard let current = found else { break }
+            let empty = current.start == current.end
+            if empty && current.start == previous {
+                // An empty match behind the one before it is no match: step over a character.
+                if current.start >= text.len() { break }
+                at = current.start + self.width_at(&text, current.start)
+                continue
+            }
+            number += 1
+            if number >= first {
+                try self.put(&text, copied, current.start, &var into)
+                try self.put_replacement(&text, &with, current, &groups, &var into)
+                copied = current.end
+                done += 1
+                if not all { break }
+            }
+            previous = current.end
+            if not empty {
+                at = current.end
+            } else {
+                if current.end >= text.len() { break }
+                at = current.end + self.width_at(&text, current.end)
+            }
+        }
+        try self.put(&text, copied, text.len(), &var into)
+        done
+    }
+
+    // Appends `text[from..to]` to `into`.
+    func put(&self, text: &[UInt8], from: Int, to: Int, into: &var Data) -> Result<Void, SearchError> {
+        try into.reserve(to - from) catch { return SearchError.Alloc(e: error) }
+        for k in from..to { try into.push(text[k]) catch { return SearchError.Alloc(e: error) } }
+    }
+
+    // Appends what `with` makes of the match.
+    func put_replacement(&self, text: &[UInt8], with: &Replacement, found: Match, groups: &Groups?, into: &var Data) -> Result<Void, SearchError> {
+        try with.append_to(&text, found, &groups, &var into) catch { return SearchError.Alloc(e: error) }
     }
 
     // One search: `find` when `leftmost`, else whether there is a match at all, as a match at
     // `from` that has no end to ask for.
     func search(&self, text: &[UInt8], from: Int, leftmost: Bool) sync -> Result<Match?, SearchError> {
+        if self.inside.value().references.is_some() { return try self.search_references(&text, from) }
         var engine = self.take()
         var failure: AllocError? = None
         var result: Match? = None
@@ -295,6 +629,61 @@ extension Regex {
         result
     }
 
+    // `search` of a pattern with a back-reference.
+    func search_references(&self, text: &[UInt8], from: Int) sync -> Result<Match?, SearchError> {
+        var engine = self.take()
+        var failure: AllocError? = None
+        var result: Match? = None
+        var gave_up: Int? = None
+        if let refs = self.inside.value().references {
+            match engine.find_references(&self.inside.value().forward, &self.inside.value().backward, &refs, &text, from,
+                                         self.inside.value().step_limit) {
+                case Ok(Nothing) -> {},
+                case Ok(Limit(at)) -> { gave_up = at },
+                case Ok(Found(at)) -> { result = at },
+                case Err(e) -> { failure = e }
+            }
+        }
+        if let e = failure {
+            self.give_up(move engine)
+            return SearchError.Alloc(e: e)
+        }
+        self.give_back(move engine)
+        if let at = gave_up { return SearchError.TooManySteps(at: at) }
+        result
+    }
+
+    // `search_groups` of a pattern with a back-reference: the match, then its groups, each with the
+    // steps of the limit to itself.
+    func search_reference_groups(&self, text: &[UInt8], from: Int) sync -> Result<Groups?, SearchError> {
+        guard let found = try self.search_references(&text, from) else { return None }
+        var engine = self.take()
+        var failure: AllocError? = None
+        var result: Groups? = None
+        var gave_up: Int? = None
+        if let refs = self.inside.value().references {
+            match engine.group_references(&self.inside.value().forward, &refs, &self.inside.value().tree, &text, found, from,
+                                          self.inside.value().step_limit) {
+                case Ok(Nothing) -> {},
+                case Ok(Limit(at)) -> { gave_up = at },
+                case Ok(Found(_)) -> {
+                    match engine.reference_spans() {
+                        case Ok(spans) -> { result = Groups.of(move spans) },
+                        case Err(e) -> { failure = e }
+                    }
+                },
+                case Err(e) -> { failure = e }
+            }
+        }
+        if let e = failure {
+            self.give_up(move engine)
+            return SearchError.Alloc(e: e)
+        }
+        self.give_back(move engine)
+        if let at = gave_up { return SearchError.TooManySteps(at: at) }
+        move result
+    }
+
     // A working memory from the pool, or a new one.
     func take(&self) -> Engine {
         var taken: Engine? = None
@@ -315,6 +704,9 @@ extension Regex {
             pool.steps += counts.steps
             pool.flushes += counts.flushes
             pool.peak = pool.peak.max(counts.peak)
+            pool.group_steps += counts.group_steps
+            pool.peak_notes = pool.peak_notes.max(counts.peak_notes)
+            pool.reference_steps += counts.reference_steps
             let _ = pool.idle.push(move memory)
         }
     }
@@ -327,6 +719,9 @@ extension Regex {
             pool.steps += counts.steps
             pool.flushes += counts.flushes
             pool.peak = pool.peak.max(counts.peak)
+            pool.group_steps += counts.group_steps
+            pool.peak_notes = pool.peak_notes.max(counts.peak_notes)
+            pool.reference_steps += counts.reference_steps
         }
     }
 }

@@ -1,6 +1,7 @@
 // The limits: a repeat over 1,000, a pattern over 64 KiB, groups more than 200 deep and a
 // tree nested more than 1,000 deep. The rows that read deep patterns run in a
-// copy of the program with a stack of 1 MiB, as sawos's is.
+// copy of the program with a stack of 1 MiB, as sawos's is. The bound is for an optimized build, which
+// `blade test` makes: at `-O0` the deep rows overflow that stack.
 import regex.{Regex, RegexErrorKind, Syntax}
 import std.data.{Data}
 import std.env.{Env}

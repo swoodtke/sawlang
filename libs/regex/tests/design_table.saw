@@ -1,7 +1,7 @@
 // What POSIX leaves undefined, and the choice, row by row of the design's table (SL:regex
 // section 2). Each row is read in both notations, for the constructs that the notations
 // spell differently.
-import regex.{Feature, RegexErrorKind}
+import regex.{RegexErrorKind}
 import support.harness.*
 
 func main() {
@@ -137,15 +137,14 @@ func main() {
     failed += basic("R14i", "^$", "(seq ^ $)")
     failed += basic("R14j", "a$*", "(seq 'a' (rep 0 inf '$'))")
 
-    // R15: `\1` in the extended notation is a back-reference as in the basic one. This release
-    // reads it and refuses it as not supported yet; a group that is not closed before it
-    // is refused first.
-    failed += refuse_extended("R15a", "(a)\\1", RegexErrorKind.Unsupported(feature: Feature.BackReference), 3)
-    failed += refuse_basic("R15b", "\\(a\\)\\1", RegexErrorKind.Unsupported(feature: Feature.BackReference), 5)
+    // R15: `\1` in the extended notation is a back-reference as in the basic one. A reference to a
+    // group that is not closed before it is refused.
+    failed += extended("R15a", "(a)\\1", "(seq (group 1 'a') (ref 1))")
+    failed += basic("R15b", "\\(a\\)\\1", "(seq (group 1 'a') (ref 1))")
     failed += refuse_extended("R15c", "\\1", RegexErrorKind.NoSuchGroup, 0)
     failed += refuse_extended("R15d", "(a\\1)", RegexErrorKind.NoSuchGroup, 2)
     failed += refuse_basic("R15e", "\\(a\\)\\2", RegexErrorKind.NoSuchGroup, 5)
-    failed += refuse_extended("R15f", "(a)(b)\\2", RegexErrorKind.Unsupported(feature: Feature.BackReference), 6)
+    failed += extended("R15f", "(a)(b)\\2", "(seq (group 1 'a') (group 2 'b') (ref 2))")
 
     // R16: `[[:word:]]` is not offered.
     failed += refuse_basic("R16a", "[[:word:]]", RegexErrorKind.UnknownClass, 1)

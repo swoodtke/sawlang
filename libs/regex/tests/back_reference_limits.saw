@@ -1,0 +1,258 @@
+// The limit of steps of a search of a pattern with a back-reference: patterns that make a backtracker
+// take forever give the error and not a hang, the limit is judged in steps and not in time, it is exact
+// (one step fewer is the error and one more is the answer), it counts for each line with `lines`, and no
+// search recurses as deep as the text: a text of a million bytes is searched on a stack of 1 MiB.
+import regex.{DEFAULT_STEPS, Regex, Replacement, Syntax}
+import std.data.{Data}
+import std.env.{Env}
+import std.process.{Command, Process}
+import support.harness.*
+
+// A text of `count` copies of `unit`.
+func copies(unit: String, count: Int) -> Data {
+    data_of(repeated(unit, count))
+}
+
+// What a search gave: the match, `no`, or `steps at N` for the error of the limit.
+func seen(regex: &Regex, text: &Data, from: Int) -> String {
+    match regex.find(&text[..], from: from) {
+        case Ok(Some(m)) -> "({m.start},{m.end})",
+        case Ok(None) -> "no",
+        case Err(TooManySteps(at)) -> "steps at {at}",
+        case Err(e) -> "error {e}"
+    }
+}
+
+// How many steps the searches of `regex` took so far.
+func steps_of(regex: &Regex) -> Int {
+    regex.statistics().reference_steps
+}
+
+// A search that gives up is the error, never `no`, and it took no more steps than the limit and one.
+func hostile(id: String, pattern: String, syntax: Syntax, lines: Bool, text: &Data, limit: Int) -> Int {
+    let regex = try! Regex(pattern, syntax, lines: lines, step_limit: limit)
+    let got = seen(&regex, &text, 0)
+    var failed = 0
+    if not got.starts_with("steps at") { print("FAIL {id}: {pattern} gave {got}, want the error of the limit"); failed += 1 }
+    // A comparison of a long reference counts steps too, so the last step may pass the limit by that much.
+    if steps_of(&regex) > limit + text.len() / 8 + 1 { print("FAIL {id}: {steps_of(&regex)} steps for a limit of {limit}"); failed += 1 }
+    // The `Regex` works afterwards: a search of other text is answered as a new one answers it.
+    let other = data_of("zab zz")
+    let fresh = try! Regex(pattern, syntax, lines: lines)
+    let again = seen(&regex, &other, 0)
+    if again != seen(&fresh, &other, 0) { print("FAIL {id}: afterwards {again}"); failed += 1 }
+    failed
+}
+
+// The limit is the steps a search needs, to the step: `limit` is enough and one fewer is not.
+func edge(id: String, pattern: String, syntax: Syntax, lines: Bool, text: String, want: String) -> Int {
+    let data = data_of(text)
+    let measure = try! Regex(pattern, syntax, lines: lines, step_limit: 1 << 30)
+    let found = seen(&measure, &data, 0)
+    let needed = steps_of(&measure)
+    var failed = 0
+    if found != want { print("FAIL {id}: {pattern} on {text}: {found}, want {want}"); failed += 1 }
+    if needed < 2 { print("FAIL {id}: only {needed} steps"); failed += 1 }
+    let enough = try! Regex(pattern, syntax, lines: lines, step_limit: needed)
+    let at = seen(&enough, &data, 0)
+    if at != want { print("FAIL {id}: with {needed} steps: {at}, want {want}"); failed += 1 }
+    if steps_of(&enough) != needed { print("FAIL {id}: {steps_of(&enough)} steps, again {needed}"); failed += 1 }
+    let short = try! Regex(pattern, syntax, lines: lines, step_limit: needed - 1)
+    let less = seen(&short, &data, 0)
+    if not less.starts_with("steps at") { print("FAIL {id}: with {needed - 1} steps: {less}, want the error"); failed += 1 }
+    // `matches` has the same limit.
+    let yes = try! Regex(pattern, syntax, lines: lines, step_limit: needed)
+    if (try! yes.matches(&data[..])) != (want != "no") { print("FAIL {id}: matches with {needed} steps"); failed += 1 }
+    let no = try! Regex(pattern, syntax, lines: lines, step_limit: needed - 1)
+    match no.matches(&data[..]) {
+        case Err(TooManySteps(_)) -> {},
+        case _ -> { print("FAIL {id}: matches with {needed - 1} steps is not the error"); failed += 1 }
+    }
+    failed
+}
+
+// The groups have a limit of their own, of as many steps, which is the steps they take.
+func group_edge(id: String, pattern: String, text: String, want: String) -> Int {
+    let data = data_of(text)
+    let measure = try! Regex(pattern, Syntax.Extended, step_limit: 1 << 30)
+    let _ = seen(&measure, &data, 0)
+    let found = steps_of(&measure)
+    let both = try! Regex(pattern, Syntax.Extended, step_limit: 1 << 30)
+    let groups = try! both.find_groups(&data[..])
+    let total = steps_of(&both)
+    let arranging = total - found
+    var failed = 0
+    if groups == None || arranging <= found {
+        print("FAIL {id}: finding takes {found} steps, the groups {arranging}: the case does not show the limit of the groups")
+        return 1
+    }
+    let enough = try! Regex(pattern, Syntax.Extended, step_limit: arranging)
+    match enough.find_groups(&data[..]) {
+        case Ok(Some(held)) -> {
+            let place = held.find(0)!
+            if "({place.start},{place.end})" != want { print("FAIL {id}: {place.start},{place.end}"); failed += 1 }
+        },
+        case _ -> { print("FAIL {id}: with {arranging} steps no groups"); failed += 1 }
+    }
+    let short = try! Regex(pattern, Syntax.Extended, step_limit: arranging - 1)
+    match short.find_groups(&data[..]) {
+        case Err(TooManySteps(_)) -> {},
+        case _ -> { print("FAIL {id}: with {arranging - 1} steps the groups are not the error"); failed += 1 }
+    }
+    // The match alone is found with fewer steps than the groups need.
+    if seen(&short, &data, 0) != want { print("FAIL {id}: find with {arranging - 1} steps"); failed += 1 }
+    failed
+}
+
+// With `lines` the limit is for each line: a text of many lines that each take a part of it is searched
+// whole, and without `lines` the same text is the error.
+func per_line(id: String) -> Int {
+    let pattern = "\\(a*\\)b\\1x"
+    let line = "aaabaaaax\n"
+    let one = data_of(line)
+    let measure = try! Regex(pattern, Syntax.Basic, lines: true, step_limit: 1 << 30)
+    let _ = seen(&measure, &one, 0)
+    let needed = steps_of(&measure)
+    var failed = 0
+    if needed < 20 { print("FAIL {id}: a line takes {needed} steps"); failed += 1 }
+    let many = copies(line, 50)
+    let by_line = try! Regex(pattern, Syntax.Basic, lines: true, step_limit: needed)
+    let got = seen(&by_line, &many, 0)
+    if got != "no" { print("FAIL {id}: lines with {needed} steps: {got}"); failed += 1 }
+    if steps_of(&by_line) < needed * 50 { print("FAIL {id}: only {steps_of(&by_line)} steps for 50 lines of {needed}"); failed += 1 }
+    let whole = try! Regex(pattern, Syntax.Basic, lines: false, step_limit: needed)
+    let all = seen(&whole, &many, 0)
+    if not all.starts_with("steps at 0") { print("FAIL {id}: without lines: {all}"); failed += 1 }
+    failed
+}
+
+// The line that is given up is named, so that a search goes on behind it.
+func named_line(id: String) -> Int {
+    let hard = repeated("a ", 3000)
+    let text = data_of("quiet line\nsecond (a) line\n{hard}\nlast x x\n")
+    let regex = try! Regex("\\(..*\\) \\1$", Syntax.Basic, lines: true, step_limit: 200_000)
+    var failed = 0
+    let got = seen(&regex, &text, 0)
+    let begins = "quiet line\nsecond (a) line\n".len()
+    if got != "steps at {begins}" { print("FAIL {id}: {got}, want the line at {begins}"); failed += 1 }
+    // Behind the line that was given up, the search finds the next.
+    var behind = begins
+    while text[behind] != 0x0A { behind += 1 }
+    let next = seen(&regex, &text, behind + 1)
+    let ends = text.len() - 1
+    if next != "({ends - 3},{ends})" { print("FAIL {id}: behind it {next}"); failed += 1 }
+    failed
+}
+
+func hostile_rows() -> Int {
+    var failed = 0
+    failed += hostile("H1", "\\(a*\\)*\\1b", Syntax.Basic, false, &data_of("{repeated("a", 2000)}cb"), DEFAULT_STEPS)
+    failed += hostile("H2", "\\(.*\\)*\\(.*\\)*\\1\\2", Syntax.Basic, false, &copies("a", 100), DEFAULT_STEPS)
+    failed += hostile("H3", "\\(..*\\) \\1$", Syntax.Basic, false, &data_of(repeated("a ", 3000)), DEFAULT_STEPS)
+    failed += hostile("H4", "(a*)*\\1b", Syntax.Extended, true, &data_of("{repeated("a", 2000)}cb"), DEFAULT_STEPS)
+    failed += hostile("H5", "(.*)*(.*)*\\1\\2", Syntax.Extended, true, &copies("ab", 30), 100_000)
+    // Comparing a long reference costs steps too: the states are few, and each compares what the group
+    // holds, so the steps of the comparisons are what passes the limit.
+    failed += hostile("H8", "\\(a*\\)\\1", Syntax.Basic, false, &copies("a", 50_000), DEFAULT_STEPS)
+    // Where the pattern does match: the error and not the match, since the longest is looked for.
+    failed += hostile("H6", "(a*)*\\1b", Syntax.Extended, false, &data_of("{repeated("a", 3000)}b"), DEFAULT_STEPS)
+    // The matcher that finds the groups has its limit too, though the match alone is found.
+    let nested = data_of("aaabaaabaaabaaabaaabaaabaaabaaabc")
+    let ordinary = try! Regex("((a*)b?)*\\1c", Syntax.Extended)
+    if seen(&ordinary, &nested, 0) != "(0,33)" { print("FAIL H7: find {seen(&ordinary, &nested, 0)}"); failed += 1 }
+    match ordinary.find_groups(&nested[..]) {
+        case Err(TooManySteps(at)) -> { if at != 0 { print("FAIL H7: at {at}"); failed += 1 } },
+        case _ -> { print("FAIL H7: the groups are not the error"); failed += 1 }
+    }
+    failed
+}
+
+func edge_rows() -> Int {
+    var failed = 0
+    failed += edge("E1", "\\(ab\\)\\1", Syntax.Basic, false, "xxabab", "(2,6)")
+    failed += edge("E2", "(a|b)*\\1c", Syntax.Extended, false, "ababbbc", "(0,7)")
+    failed += edge("E3", "(.)\\1", Syntax.Extended, true, "qq\n", "(0,2)")
+    failed += edge("E4", "(a*)b\\1x", Syntax.Extended, false, "aaabaaaax", "no")
+    failed += group_edge("G1", "(a|ab)*(c|bcd)*\\1", "ababababcbcdbcdababababab", "(0,17)")
+    failed += per_line("P1")
+    failed += named_line("N1")
+    failed
+}
+
+// What runs on a stack of 1 MiB: texts of a million bytes, and a match of many thousands.
+func deep_rows() -> Int {
+    var failed = 0
+    let limit = 1_000_000_000
+    // A search over a text of a million bytes.
+    let million = data_of("{repeated("a", 1_000_000)}b")
+    let text = try! Regex("(a)\\1b", Syntax.Extended, step_limit: limit)
+    let got = seen(&text, &million, 0)
+    if got != "(999998,1000001)" { print("FAIL D1: {got}"); failed += 1 }
+    let groups = try! text.find_groups(&million[..])
+    if let held = groups {
+        let group = held.find(1)!
+        if group.start != 999_998 || group.end != 999_999 { print("FAIL D2: group {group.start},{group.end}"); failed += 1 }
+    } else {
+        print("FAIL D2: no groups")
+        failed += 1
+    }
+    // A text of a million lines, none of which holds a match.
+    let lines = try! Regex("(a)\\1b", Syntax.Extended, lines: true, step_limit: 1_000)
+    let many = data_of(repeated("ab\n", 333_333))
+    if seen(&lines, &many, 0) != "no" { print("FAIL D3: lines"); failed += 1 }
+    // A match of thousands of characters, whose groups are found by a backtracker with no stack of its own.
+    let long = data_of("x{repeated("a", 2000)}")
+    let wide = try! Regex("x(a)*\\1", Syntax.Extended, step_limit: limit)
+    let held = try! wide.find_groups(&long[..])
+    if let found = held {
+        let whole = found.find(0)!
+        let group = found.find(1)!
+        if whole.start != 0 || whole.end != 2001 || group.start != 1999 || group.end != 2000 {
+            print("FAIL D4: {whole.start},{whole.end} {group.start},{group.end}")
+            failed += 1
+        }
+    } else {
+        print("FAIL D4: no match")
+        failed += 1
+    }
+    // Replacing in a million bytes.
+    let with = try! Replacement("<\\1>")
+    var out = Data()
+    let count = try! text.replace(&million[..], &with, &var out)
+    if count != 1 || out.len() != 1_000_000 + 1 { print("FAIL D5: {count} replaced, {out.len()} bytes"); failed += 1 }
+    failed
+}
+
+// The deep rows run in a copy of this program whose main thread has a stack of 1 MiB, as sawos gives a task.
+func deep_rows_on_one_mebibyte() -> Int {
+    let program = try! Env.executable_path()
+    var command = Command(program: "/bin/sh")
+    try! command.arg("-c")
+    try! command.arg("ulimit -s 1024 && exec \"$0\" deep")
+    try! command.arg(program)
+    command.merge_stderr()
+    match command.output() {
+        case Ok(output) -> {
+            if output.status.success() { return 0 }
+            print("FAIL D0: the deep rows ended with {output.status}:\n{output.stdout}")
+            1
+        },
+        case Err(e) -> {
+            print("FAIL D0: {e}")
+            1
+        }
+    }
+}
+
+func main() {
+    let args = try! Env.args()
+    if args.len() > 1 && args[1] == "deep" {
+        let failed = deep_rows()
+        if failed != 0 { Process.exit(1) }
+        return
+    }
+    var failed = hostile_rows()
+    failed += edge_rows()
+    failed += deep_rows_on_one_mebibyte()
+    finish("back_reference_limits", failed)
+}

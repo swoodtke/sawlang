@@ -58,7 +58,7 @@ func basic_faults() -> Vector<Fault> {
         Fault(pattern: "\\", kind: RegexErrorKind.TrailingBackslash, offset: 0),
         Fault(pattern: "ab\\", kind: RegexErrorKind.TrailingBackslash, offset: 2),
         Fault(pattern: "\\(a\\)\\2", kind: RegexErrorKind.NoSuchGroup, offset: 5),
-        Fault(pattern: "\\(a\\)\\1", kind: RegexErrorKind.Unsupported(feature: Feature.BackReference), offset: 5)
+        Fault(pattern: "\\(a\\1\\)", kind: RegexErrorKind.NoSuchGroup, offset: 3)
     ]
 }
 
@@ -79,7 +79,7 @@ func extended_faults() -> Vector<Fault> {
         Fault(pattern: "\\q", kind: RegexErrorKind.UnknownEscape, offset: 0),
         Fault(pattern: "\\", kind: RegexErrorKind.TrailingBackslash, offset: 0),
         Fault(pattern: "(a)\\2", kind: RegexErrorKind.NoSuchGroup, offset: 3),
-        Fault(pattern: "(a)\\1", kind: RegexErrorKind.Unsupported(feature: Feature.BackReference), offset: 3),
+        Fault(pattern: "(a\\1)", kind: RegexErrorKind.NoSuchGroup, offset: 2),
         Fault(pattern: "a*?", kind: RegexErrorKind.Unsupported(feature: Feature.LazyRepeat), offset: 2),
         Fault(pattern: "a\{2\}?", kind: RegexErrorKind.Unsupported(feature: Feature.LazyRepeat), offset: 4)
     ]

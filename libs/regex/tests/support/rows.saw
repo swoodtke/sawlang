@@ -1,0 +1,54 @@
+// Rows of a table of matches with their groups, which several tests share.
+import regex.{Regex, Syntax}
+import harness.*
+
+/// The places of a match and its groups as the tables write them: `(start,end)` for the match and each
+/// group, `(?,?)` for a group that took no part, and `no` for no match.
+public func places(regex: &Regex, text: &[UInt8], from: Int) -> String {
+    match try! regex.find_groups(&text, from: from) {
+        case Some(found) -> {
+            var out = StringBuilder()
+            for number in 0..regex.group_count() + 1 {
+                if let place = found.find(number) {
+                    try! out.append("({place.start},{place.end})")
+                } else {
+                    try! out.append("(?,?)")
+                }
+            }
+            out.build()
+        },
+        case None -> "no"
+    }
+}
+
+/// One row of a table. `flags` is the notation, `b` or `e`, then `i` for either case, `n` for lines and
+/// `c` for bytes. The pattern is read and searched with a table of 8 MB and again with one of 600
+/// bytes, and `find` must agree with `find_groups` on the match. `want` is the places of the match
+/// and of each group, `no`, or `refused` for a pattern that is not read.
+public func row(id: String, flags: String, pattern: String, text: String, want: String) -> Int {
+    let syntax = if flags.starts_with("b") { Syntax.Basic } else { Syntax.Extended }
+    let fold = flags.contains("i")
+    let lines = flags.contains("n")
+    let bytes = flags.contains("c")
+    var failed = 0
+    let limits: Vector<Int> = [8 << 20, 600]
+    for limit in limits {
+        match Regex(pattern, syntax, ignore_case: fold, lines: lines, bytes: bytes, memory_limit: limit) {
+            case Err(e) -> {
+                if want != "refused" { print("FAIL {id}: refused: {e}"); failed += 1 }
+            },
+            case Ok(regex) -> {
+                let data = data_of(text)
+                let got = places(&regex, &data[..], 0)
+                if got != want {
+                    print("FAIL {id}: {flags} {pattern} on {text}: want {want}, got {got}")
+                    failed += 1
+                }
+                let found = try! regex.find(&data[..])
+                let span = if let m = found { "({m.start},{m.end})" } else { "no" }
+                if not got.starts_with(span) { print("FAIL {id}: find says {span}"); failed += 1 }
+            }
+        }
+    }
+    failed
+}

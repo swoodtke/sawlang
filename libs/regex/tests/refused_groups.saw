@@ -1,0 +1,162 @@
+// An allocator that refuses at each step in turn, in the searches that find groups: `find_groups`
+// gives `SearchError.Alloc` and never a panic, the `Regex` works afterwards and holds nothing of the
+// refused search, `replace` leaves `into` as it was, reading a `Replacement` gives the allocator's
+// error, and the step at which nothing is refused any more gives the answer that an allocator that
+// never refuses gives.
+import regex.{Regex, Replacement, Syntax}
+import std.data.{Data}
+import support.harness.*
+import support.rows.*
+
+extern "C" {
+    func __saw_rt_alloc_deny_after(allow: Int)
+}
+
+// The most steps tried for one case.
+static MOST_STEPS: Int = 100_000
+
+// One case: a pattern, a replacement and a text.
+struct Ask {
+    pattern: String
+    syntax: Syntax
+    lines: Bool
+    replacement: String
+    text: String
+}
+
+func ask(pattern: String, syntax: Syntax, lines: Bool, replacement: String, text: String) -> Ask {
+    Ask(pattern: pattern, syntax: syntax, lines: lines, replacement: replacement, text: text)
+}
+
+// `find_groups` of a fresh `Regex` is refused at each step.
+func refuse_groups(id: String, asked: &Ask) unsafe -> Int {
+    let reference = try! Regex(asked.pattern, asked.syntax, lines: asked.lines)
+    let data = data_of(asked.text)
+    let want = places(&reference, &data[..], 0)
+    var steps = 0
+    var refused = 0
+    while steps < MOST_STEPS {
+        let regex = try! Regex(asked.pattern, asked.syntax, lines: asked.lines)
+        __saw_rt_alloc_deny_after(steps)
+        let result = regex.find_groups(&data[..])
+        __saw_rt_alloc_deny_after(-1)
+        match result {
+            case Ok(found) -> {
+                var got = "no"
+                if let groups = found {
+                    var out = StringBuilder()
+                    for number in 0..regex.group_count() + 1 {
+                        if let place = groups.find(number) { try! out.append("({place.start},{place.end})") } else { try! out.append("(?,?)") }
+                    }
+                    got = out.build()
+                }
+                if got != want { print("FAIL {id}: at step {steps}: {got}, want {want}"); return 1 }
+                if refused == 0 { print("FAIL {id}: never refused"); return 1 }
+                return 0
+            },
+            case Err(e) -> {
+                match e {
+                    case Alloc(_) -> {},
+                    case _ -> { print("FAIL {id}: at step {steps}: {e}"); return 1 }
+                }
+                refused += 1
+                // The `Regex` is as it was: the same search with memory gives the answer, and it
+                // keeps nothing of the one refused.
+                let again = places(&regex, &data[..], 0)
+                if again != want { print("FAIL {id}: after a refusal at step {steps}: {again}, want {want}"); return 1 }
+            }
+        }
+        steps += 1
+    }
+    print("FAIL {id}: still refused after {MOST_STEPS} steps")
+    1
+}
+
+// `replace` of a fresh `Regex` is refused at each step, and leaves `into` as it was.
+func refuse_replace(id: String, asked: &Ask, all: Bool) unsafe -> Int {
+    let reference = try! Regex(asked.pattern, asked.syntax, lines: asked.lines)
+    let with = try! Replacement(asked.replacement)
+    let data = data_of(asked.text)
+    var wanted = try! "keep".to_data()
+    let want_count = try! reference.replace(&data[..], &with, &var wanted, all: all)
+    var steps = 0
+    var refused = 0
+    while steps < MOST_STEPS {
+        let regex = try! Regex(asked.pattern, asked.syntax, lines: asked.lines)
+        var into = try! "keep".to_data()
+        __saw_rt_alloc_deny_after(steps)
+        let result = regex.replace(&data[..], &with, &var into, all: all)
+        __saw_rt_alloc_deny_after(-1)
+        match result {
+            case Ok(count) -> {
+                if count != want_count || try! into.to_string() != (try! wanted.to_string()) {
+                    print("FAIL {id}: at step {steps}: {count}, {try! into.to_string()}")
+                    return 1
+                }
+                if refused == 0 { print("FAIL {id}: never refused"); return 1 }
+                return 0
+            },
+            case Err(_) -> {
+                refused += 1
+                if try! into.to_string() != "keep" { print("FAIL {id}: at step {steps}: into holds {try! into.to_string()}"); return 1 }
+            }
+        }
+        steps += 1
+    }
+    print("FAIL {id}: still refused after {MOST_STEPS} steps")
+    1
+}
+
+// Reading the replacement is refused at each step.
+func refuse_replacement(id: String, text: String) unsafe -> Int {
+    var steps = 0
+    var refused = 0
+    while steps < MOST_STEPS {
+        __saw_rt_alloc_deny_after(steps)
+        let result = Replacement(text)
+        __saw_rt_alloc_deny_after(-1)
+        match result {
+            case Ok(with) -> {
+                if refused == 0 { print("FAIL {id}: never refused"); return 1 }
+                if with.highest_group() < 0 { return 1 }
+                return 0
+            },
+            case Err(e) -> {
+                match e.kind {
+                    case Alloc(_) -> { refused += 1 },
+                    case _ -> { print("FAIL {id}: at step {steps}: {e}"); return 1 }
+                }
+            }
+        }
+        steps += 1
+    }
+    print("FAIL {id}: still refused after {MOST_STEPS} steps")
+    1
+}
+
+func main() {
+    var failed = 0
+    let cases: Vector<Ask> = [
+        ask("(a)", Syntax.Extended, false, "<\\1>", "xax"),
+        ask("(a|ab)(c|bcd)(d*)", Syntax.Extended, false, "\\3\\2\\1&", "xabcdx"),
+        ask("((a)|(b))*c", Syntax.Extended, false, "[\\2\\3]", "abac"),
+        ask("(a*)*b", Syntax.Extended, true, "\\1", "aab\naab"),
+        ask("\\([a-z]*\\) \\([a-z]*\\)", Syntax.Basic, false, "\\2 \\1", "red fox runs"),
+        ask("(é+)(x?)", Syntax.Extended, false, "\\2\\1", "éé€"),
+        ask("(a\{1,3\})\{2\}", Syntax.Extended, false, "&&", "aaaaa"),
+        ask("(^a)|(b$)", Syntax.Extended, true, "\\1\\2", "ab\nab"),
+        ask("a|b|c", Syntax.Extended, false, "&&", "abc"),
+        ask("(a|b)\\1", Syntax.Extended, false, "[\\1]", "xabbay"),
+        ask("\\([a-z]*\\) \\1", Syntax.Basic, false, "<\\1>", "the the cat sat sat"),
+        ask("^(.)(.*)\\1$", Syntax.Extended, true, "\\2", "abca\nxyz\nqq")
+    ]
+    for k in 0..cases.len() {
+        failed += refuse_groups("G{k}", &cases[k])
+        failed += refuse_replace("R{k}", &cases[k], true)
+        failed += refuse_replace("R{k}f", &cases[k], false)
+    }
+    failed += refuse_replacement("P1", "a\\1b&\\n\\&c")
+    failed += refuse_replacement("P2", "plain")
+    print("refused_groups: {cases.len()} cases")
+    finish("refused_groups", failed)
+}

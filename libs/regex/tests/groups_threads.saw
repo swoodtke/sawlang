@@ -1,0 +1,72 @@
+// One `Regex` shared by four threads and by forty tasks finds groups and replaces text as one search
+// alone does, and makes no more working memories than searches that ran at once.
+import regex.{Regex, Replacement, Syntax}
+import std.data.{Data}
+import support.cases.{Random}
+import support.harness.*
+
+// The sum of where the groups of the matches of `regex` lie in `text`, found `rounds` times over, and
+// the length of what `replace` makes of it.
+func checksum(regex: Regex, with: Replacement, text: Data, rounds: Int) -> Int {
+    var sum = 0
+    for _ in 0..rounds {
+        var at = 0
+        while at <= text.len() {
+            guard let found = try! regex.find_groups(&text[..], from: at) else { break }
+            let whole = found.find(0)!
+            for number in 0..found.count() + 1 {
+                if let place = found.find(number) { sum += (place.start * 7 + place.end) * (number + 1) }
+            }
+            at = whole.end.max(whole.start + 1)
+        }
+        var out = Data()
+        sum += try! regex.replace(&text[..], &with, &var out, all: true) * 1000 + out.len()
+    }
+    sum
+}
+
+func main() {
+    var failed = 0
+    var random = Random.seeded(505)
+    var text = Data()
+    for _ in 0..60_000 {
+        let roll = random.below(12)
+        try! text.push(if roll == 0 { 0x0A } else { (0x61 + roll % 5) as UInt8 })
+    }
+    let regex = try! Regex("(a|b)+(c)[de]?|(e\{2,\})", Syntax.Extended, lines: true)
+    let with = try! Replacement("<\\1\\2\\3&>")
+    let rounds = 3
+    let alone = checksum(regex, with.copy(), text, 1)
+
+    // Four threads.
+    let pool = try! TaskGroup(threads: 4)
+    var threads = Vector<Task<Int>>()
+    for _ in 0..4 { try! threads.push(pool.spawn(checksum(regex, with.copy(), text, rounds))) }
+    var total = 0
+    while var task = threads.pop() {
+        let sum = task.join()
+        if sum != alone * rounds { print("FAIL T1a: a thread got {sum}, one alone {alone * rounds}"); failed += 1 }
+        total += 1
+    }
+    if total != 4 { print("FAIL T1b: {total} threads"); failed += 1 }
+    let after_threads = regex.statistics().memories
+    if after_threads > 4 || after_threads < 1 { print("FAIL T1c: {after_threads} working memories for four threads"); failed += 1 }
+
+    // Forty tasks, on one thread and on four.
+    let group = TaskGroup()
+    var tasks = Vector<Task<Int>>()
+    for _ in 0..40 { try! tasks.push(group.spawn(checksum(regex, with.copy(), text, 1))) }
+    var wrong = 0
+    while var task = tasks.pop() { if task.join() != alone { wrong += 1 } }
+    if wrong != 0 { print("FAIL T2a: {wrong} of forty tasks answered differently"); failed += 1 }
+    let many = try! TaskGroup(threads: 4)
+    var more = Vector<Task<Int>>()
+    for _ in 0..40 { try! more.push(many.spawn(checksum(regex, with.copy(), text, 1))) }
+    var wrong_more = 0
+    while var task = more.pop() { if task.join() != alone { wrong_more += 1 } }
+    if wrong_more != 0 { print("FAIL T2b: {wrong_more} of forty tasks on four threads answered differently"); failed += 1 }
+    let made = regex.statistics().memories
+    if made > 4 { print("FAIL T2c: {made} working memories"); failed += 1 }
+    print("groups_threads: {made} working memories for 4 threads, 40 tasks and 40 tasks on 4 threads")
+    finish("groups_threads", failed)
+}

@@ -68,7 +68,11 @@ func main() unsafe {
     for i in 0..extended.len() {
         failed += refuse_each_step("E{i}", &one(extended[i]), Syntax.Extended)
     }
-    let basic = ["\\(a\\)\\|b", "a*\\+", "^*a$", "\\(^a\\)", "[^]a]", "a\\\{1,3\\\}"]
+    let references = ["(a)\\1", "(a|b)*c\\1", "((a)(b))\\2\\3\\1", "(a\{1,4\})\\1\{2\}"]
+    for i in 0..references.len() {
+        failed += refuse_each_step("F{i}", &one(references[i]), Syntax.Extended)
+    }
+    let basic = ["\\(a\\)\\|b", "a*\\+", "^*a$", "\\(^a\\)", "[^]a]", "a\\\{1,3\\\}", "\\(a*\\)b\\1"]
     for i in 0..basic.len() {
         failed += refuse_each_step("B{i}", &one(basic[i]), Syntax.Basic)
     }

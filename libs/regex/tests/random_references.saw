@@ -1,0 +1,159 @@
+// Random patterns with back-references and texts against the slow matcher of `support/slow.saw`, which
+// tries every way a pattern may match and picks by POSIX's rule: basic, extended and several patterns,
+// each option, texts of several lines, and `find`, `find_groups` and `matches` from places inside the
+// text. What `find_groups` answers must be the slow matcher's answer, and `find` and `matches` must
+// agree with it. A case the slow matcher gives up is not counted. Finding the groups may pass the limit
+// of steps where `find` does not, for a pattern of repeats within repeats that match nothing: that is
+// an answer too, and it must stay rare.
+//
+// `random_references COUNT SEED LIMIT STEPS`, each optional: the number of cases (default 20_000), the
+// seed (1), the memory limit of a table of states in bytes (the default of the library) and the step
+// limit of a search (the default of the library).
+import regex.{DEFAULT_MEMORY, DEFAULT_STEPS, Groups, Regex}
+import std.data.{Data}
+import std.env.{Env}
+import support.cases.*
+import support.harness.*
+import support.slow.*
+
+func hex(data: &Data) -> String {
+    var out = StringBuilder()
+    for i in 0..data.len() {
+        let byte = data[i]
+        if byte < 16 { try! out.append("0") }
+        try! out.append(byte.to_string(radix: 16))
+    }
+    out.build()
+}
+
+func hex_all(patterns: &Vector<Data>) -> String {
+    var out = StringBuilder()
+    for i in 0..patterns.len() {
+        if i > 0 { try! out.append(",") }
+        try! out.append(hex(&patterns[i]))
+    }
+    out.build()
+}
+
+// The places of a match and its groups, written as the tables write them.
+func show(found: &Groups?, count: Int) -> String {
+    guard let groups = found.copy() else { return "no" }
+    var out = StringBuilder()
+    for number in 0..count + 1 {
+        if let place = groups.find(number) {
+            try! out.append("({place.start},{place.end})")
+        } else {
+            try! out.append("(?,?)")
+        }
+    }
+    out.build()
+}
+
+// The slow matcher's answer from byte `from`, or `None` when it gave up.
+func wanted(trial: &Case, from: Int) -> String? {
+    let subject = subject_of(&trial.text[..], trial.bytes)
+    var index = 0
+    while subject.offsets[index] < from { index += 1 }
+    var gave_up = false
+    let found = trial.slow.find_groups(&trial.rules(), &subject, index, &var gave_up)
+    if gave_up { return None }
+    guard let held = move found else { return "no" }
+    var out = StringBuilder()
+    for number in 0..trial.slow.groups + 1 {
+        let start = held.spans[number * 2]
+        if start < 0 {
+            try! out.append("(?,?)")
+        } else {
+            try! out.append("({subject.offsets[start]},{subject.offsets[held.spans[number * 2 + 1]]})")
+        }
+    }
+    out.build()
+}
+
+func main() {
+    let args = try! Env.args()
+    let count = if args.len() > 1 { args[1].to_int() ?? 20_000 } else { 20_000 }
+    let seed = if args.len() > 2 { args[2].to_int() ?? 1 } else { 1 }
+    let limit = if args.len() > 3 { args[3].to_int() ?? DEFAULT_MEMORY } else { DEFAULT_MEMORY }
+    let steps = if args.len() > 4 { args[4].to_int() ?? DEFAULT_STEPS } else { DEFAULT_STEPS }
+    var random = Random.seeded(seed)
+    var failed = 0
+    var matched = 0
+    var referencing = 0
+    var gave_up = 0
+    var limited = 0
+    var shown = 0
+    for number in 0..count {
+        let trial = make_case(&var random, true)
+        match Regex.any_of(&trial.patterns[..], trial.syntax, ignore_case: trial.ignore_case, lines: trial.lines,
+                           line_ending: trial.line_ending, whole: trial.whole, bytes: trial.bytes, memory_limit: limit,
+                           step_limit: steps) {
+            case Err(e) -> {
+                failed += 1
+                if shown < 10 {
+                    shown += 1
+                    print("FAIL {number}: {trial.flags()} {hex_all(&trial.patterns)} refused: {e}")
+                }
+            },
+            case Ok(regex) -> {
+                let groups = regex.group_count()
+                var past_limit = false
+                let got = match regex.find_groups(&trial.text[..], from: trial.from) {
+                    case Ok(found) -> show(&found, groups),
+                    case Err(e) -> {
+                        past_limit = match e { case TooManySteps(_) -> true, case _ -> false }
+                        "error {e}"
+                    }
+                }
+                if past_limit { limited += 1 }
+                let plain = match regex.find(&trial.text[..], from: trial.from) {
+                    case Ok(Some(m)) -> "({m.start},{m.end})",
+                    case Ok(None) -> "no",
+                    case Err(e) -> "error {e}"
+                }
+                if not past_limit && not got.starts_with(plain) {
+                    failed += 1
+                    if shown < 10 {
+                        shown += 1
+                        print("FAIL {number}: find says {plain}, find_groups {got}")
+                    }
+                }
+                let from_start = match regex.find(&trial.text[..]) {
+                    case Ok(found) -> found.is_some(),
+                    case Err(_) -> false
+                }
+                let asks = match regex.matches(&trial.text[..]) {
+                    case Ok(yes) -> yes,
+                    case Err(_) -> false
+                }
+                if asks != from_start {
+                    failed += 1
+                    if shown < 10 {
+                        shown += 1
+                        print("FAIL {number}: matches says {asks}, find says {from_start}")
+                    }
+                }
+                if regex.has_back_references() { referencing += 1 }
+                if let want = wanted(&trial, trial.from) {
+                    if want != "no" && regex.has_back_references() { matched += 1 }
+                    if not past_limit && want != got {
+                        failed += 1
+                        if shown < 10 {
+                            shown += 1
+                            print("FAIL {number}: {trial.flags()} le={trial.line_ending} {hex_all(&trial.patterns)} text {hex(&trial.text)} from {trial.from}")
+                            print("    {regex.describe()}: want {want}, got {got}")
+                        }
+                    }
+                } else {
+                    gave_up += 1
+                }
+            }
+        }
+    }
+    print("random_references: {count} cases, seed {seed}, {referencing} with a reference, {matched} of them found, {gave_up} given up by the slow matcher, {limited} past the limit, {failed} wrong")
+    assert(referencing * 4 > count, "random_references: too few cases with a back-reference")
+    if steps == DEFAULT_STEPS {
+        assert(limited * 5_000 <= count, "random_references: too many cases past the limit of steps")
+    }
+    finish("random_references", failed)
+}

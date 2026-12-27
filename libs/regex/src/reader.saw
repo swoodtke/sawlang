@@ -48,7 +48,6 @@ public(package) func read_patterns(patterns: &[Data], syntax: Syntax, bytes: Boo
 // The features that a later unit reads into the tree. A unit that reads one answers `true`.
 func is_read(feature: Feature) -> Bool {
     match feature {
-        case BackReference -> false,
         case LazyRepeat -> false
     }
 }
@@ -320,9 +319,6 @@ extension Reader {
             let group = self.first_group + (e - 0x30)
             if group >= self.closed.len() || not self.closed[group] {
                 return self.failure(RegexErrorKind.NoSuchGroup, here)
-            }
-            if not is_read(Feature.BackReference) {
-                return self.failure(RegexErrorKind.Unsupported(feature: Feature.BackReference), here)
             }
             return Atom(node: try self.leaf(Node.BackReference(number: group)), repeatable: true)
         }

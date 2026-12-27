@@ -4,14 +4,15 @@
 //! A search runs the program, forwards, and a second one, built from the same tree, that
 //! reads a match backwards. Words that begin alike share their instructions, so a thousand
 //! of them have a few dozen in play at a time. The program is bounded: a repeat is a copy of
-//! its part for each turn, and a copy that would pass `MAX_INSTRUCTIONS` is refused before it is made.
+//! its part for each turn, and a copy that would take the instructions that repeats add past
+//! `MAX_COPIED` is refused before it is made. What a pattern spells is not counted.
 //!
-//! ENTRY POINTS: `compile`.
+//! ENTRY POINTS: `compile`, `make_classes`.
 
 import regex.characters.{LAST_CHARACTER, STRAY}
 import regex.condition.{Beside, Condition, is_word}
 import regex.error.{RegexError, RegexErrorKind}
-import regex.limits.{MAX_INSTRUCTIONS, MAX_SET_ENTRIES}
+import regex.limits.{MAX_COPIED, MAX_PROGRAM, MAX_SET_ENTRIES}
 import regex.options.{Options, Whole}
 import regex.tree.{Assertion, Tree}
 
@@ -58,9 +59,11 @@ public(package) struct Program: NoCopy {
     assertions: Bool
     /// The byte that ends a line, or -1 when lines are not asked for.
     line_end: Int
+    /// How many instructions repeats have added by copying, against `MAX_COPIED`.
+    copied: Int
 }
 
-enum BuildError {
+public(package) enum BuildError {
     case TooLarge
     case Alloc(e: AllocError)
 }
@@ -94,20 +97,26 @@ extension Program {
 /// Builds the program of `tree`: the one that reads forwards, or with `reversed` the one
 /// that reads a match from its end back to its start.
 ///
-/// Returns `TooLarge` when the program has more than `MAX_INSTRUCTIONS` instructions or its sets
+/// Returns `TooLarge` when the repeats would add more than `MAX_COPIED` instructions or the sets
 /// have more than `MAX_SET_ENTRIES` entries, at byte 0 of pattern 0, since the program is of all
 /// the patterns together.
 public(package) func compile(tree: &Tree, options: &Options, reversed: Bool) -> Result<Program, RegexError> {
-    var program = Program(code: Vector<Instruction>(), quick: Vector<Int32>(), class_starts: Vector<Int>(), classes: 0,
-                          members: Vector<Bool>(), beside: Vector<Beside>(), assertions: false,
-                          line_end: if options.lines { options.line_ending as Int } else { -1 })
+    var program = empty_program(&options)
     let plan = Plan(fold: options.ignore_case, lines: options.lines, reversed: reversed, any_set: tree.sets.len())
     try make_classes(&tree, &options, &var program) catch { return refusal(error) }
     try emit_all(&tree, &plan, &options, &var program) catch { return refusal(error) }
     move program
 }
 
-func refusal(error: BuildError) -> RegexError {
+/// A program with nothing in it, for the options.
+public(package) func empty_program(options: &Options) -> Program {
+    Program(code: Vector<Instruction>(), quick: Vector<Int32>(), class_starts: Vector<Int>(), classes: 0,
+            members: Vector<Bool>(), beside: Vector<Beside>(), assertions: false,
+            line_end: if options.lines { options.line_ending as Int } else { -1 }, copied: 0)
+}
+
+/// The error a failed build is, for the caller of `compile`.
+public(package) func refusal(error: BuildError) -> RegexError {
     match error {
         case TooLarge -> RegexError(kind: RegexErrorKind.TooLarge, pattern: 0, offset: 0),
         case Alloc(e) -> RegexError(kind: RegexErrorKind.Alloc(e: e), pattern: 0, offset: 0)
@@ -127,7 +136,7 @@ func has_assertions(tree: &Tree, options: &Options) -> Bool {
 }
 
 // The folded form of a character: a capital of ASCII is its small letter.
-func folded(code: Int, fold: Bool) -> Int {
+public(package) func folded(code: Int, fold: Bool) -> Int {
     if fold && code >= 0x41 && code <= 0x5A { code + 0x20 } else { code }
 }
 
@@ -208,7 +217,7 @@ func set_holds(tree: &Tree, index: Int, code: Int, options: &Options) -> Bool {
 }
 
 // Fills in the classes, the sets by class, the table of bytes and what each class stands for.
-func make_classes(tree: &Tree, options: &Options, program: &var Program) -> Result<Void, BuildError> {
+public(package) func make_classes(tree: &Tree, options: &Options, program: &var Program) -> Result<Void, BuildError> {
     let assertions = has_assertions(&tree, &options)
     program.assertions = assertions
     var points = Vector<Int>()
@@ -274,14 +283,26 @@ func emit_all(tree: &Tree, plan: &Plan, options: &Options, program: &var Program
     try add(&var program, Op.Accept, 0, 0)
 }
 
-// Adds one instruction, unless the program is at its limit.
-func add(program: &var Program, op: Op, x: Int, y: Int) -> Result<Void, BuildError> {
-    if program.code.len() >= MAX_INSTRUCTIONS { return BuildError.TooLarge }
+/// Adds one instruction, unless the program is as large as its places can name.
+public(package) func add(program: &var Program, op: Op, x: Int, y: Int) -> Result<Void, BuildError> {
+    if program.code.len() >= MAX_PROGRAM { return BuildError.TooLarge }
     try program.code.push(Instruction(op: op, x: x as Int32, y: y as Int32)) catch { return BuildError.Alloc(e: error) }
 }
 
-// Adds an instruction that goes on to the one after it.
-func add_next(program: &var Program, op: Op, x: Int) -> Result<Void, BuildError> {
+/// Adds an instruction that a repeat makes, which the limit on copies counts.
+public(package) func add_copied(program: &var Program, op: Op, x: Int, y: Int) -> Result<Void, BuildError> {
+    try count_copies(&var program, 1)
+    try add(&var program, op, x, y)
+}
+
+/// Counts `n` more instructions that repeats copy, refusing the ones past `MAX_COPIED`.
+public(package) func count_copies(program: &var Program, n: Int) -> Result<Void, BuildError> {
+    if program.copied.saturating_add(n) > MAX_COPIED { return BuildError.TooLarge }
+    program.copied += n
+}
+
+/// Adds an instruction that goes on to the one after it.
+public(package) func add_next(program: &var Program, op: Op, x: Int) -> Result<Void, BuildError> {
     let next = program.code.len() + 1
     try add(&var program, op, x, next)
 }
@@ -292,11 +313,12 @@ func add_split_next(program: &var Program) -> Result<Void, BuildError> {
     try add(&var program, Op.Split, 0, next)
 }
 
-// The condition an assertion of the tree is, as a number.
-func condition_of(kind: Assertion, plan: &Plan) -> Int {
+/// The condition an assertion of the tree is, as a number, where `lines` says whether `^` and
+/// `$` stand beside a line ending.
+public(package) func condition_of(kind: Assertion, lines: Bool) -> Int {
     let condition = match kind {
-        case Start -> if plan.lines { Condition.LineStart } else { Condition.TextStart },
-        case End -> if plan.lines { Condition.LineEnd } else { Condition.TextEnd },
+        case Start -> if lines { Condition.LineStart } else { Condition.TextStart },
+        case End -> if lines { Condition.LineEnd } else { Condition.TextEnd },
         case WordStart -> Condition.WordStart,
         case WordEnd -> Condition.WordEnd,
         case WordBoundary -> Condition.WordBoundary,
@@ -398,7 +420,7 @@ func emit_part(tree: &Tree, plan: &Plan, id: Int, program: &var Program, walk: &
         },
         case Any -> { try add_next(&var program, Op.ReadSet, plan.any_set) },
         case Set(index) -> { try add_next(&var program, Op.ReadSet, index) },
-        case Assertion(kind) -> { try add_next(&var program, Op.Test, condition_of(kind, &plan)) },
+        case Assertion(kind) -> { try add_next(&var program, Op.Test, condition_of(kind, plan.lines)) },
         case Group(child, _) -> { try push_work(&var walk, Step.Part, child, 0) },
         case Sequence(first, count) -> {
             // The work is a stack, so the part to emit first goes on last.
@@ -454,14 +476,14 @@ func end_repeat(program: &var Program, begin: Int, least: Int, most: Int) -> Res
         let from = program.code.len()
         for _ in 0..turns {
             let split = program.code.len()
-            try add(&var program, Op.Split, split + 1, 0)
+            try add_copied(&var program, Op.Split, split + 1, 0)
             try copy_bodies(&var program, begin, size, 1)
         }
         try end_turns(&var program, from, size, turns)
     } else {
         // The last of the copies goes round again.
         let split = program.code.len()
-        try add(&var program, Op.Split, begin + (least - 1) * size, split + 1)
+        try add_copied(&var program, Op.Split, begin + (least - 1) * size, split + 1)
     }
 }
 
@@ -470,7 +492,7 @@ func end_repeat(program: &var Program, begin: Int, least: Int, most: Int) -> Res
 func copy_turns(program: &var Program, from: Int, size: Int, times: Int) -> Result<Void, BuildError> {
     for _ in 0..times {
         let split = program.code.len()
-        try add(&var program, Op.Split, split + 1, 0)
+        try add_copied(&var program, Op.Split, split + 1, 0)
         try copy_bodies(&var program, from, size, 1)
     }
 }
@@ -485,7 +507,8 @@ func end_turns(program: &var Program, from: Int, size: Int, turns: Int) -> Resul
 // goes where the part itself goes, moved by how far it lies from it.
 func copy_bodies(program: &var Program, from: Int, size: Int, times: Int) -> Result<Void, BuildError> {
     if times <= 0 || size == 0 { return }
-    if size.saturating_multiply(times).saturating_add(program.code.len()) > MAX_INSTRUCTIONS { return BuildError.TooLarge }
+    try count_copies(&var program, size.saturating_multiply(times))
+    if size.saturating_multiply(times).saturating_add(program.code.len()) > MAX_PROGRAM { return BuildError.TooLarge }
     try program.code.reserve(size * times) catch { return BuildError.Alloc(e: error) }
     for _ in 0..times {
         let delta = program.code.len() - from

@@ -1,0 +1,170 @@
+// `replace` of random cases against a replacement written in the test with `find_groups`: the matches
+// are collected one after another, an empty one right behind the one before it left out, and the output
+// is made from them by the test's own reading of the replacement, which is made of parts the test
+// spells out, `&`, `\1` to `\9` and text. `first` and `all` are random too, and the count is held.
+//
+// `random_replace COUNT SEED`, each optional: the number of cases (default 3000) and the seed (1).
+import regex.{Groups, Regex, Replacement}
+import std.data.{Data}
+import std.env.{Env}
+import support.cases.*
+import support.harness.*
+import support.slow.*
+
+// A part of a replacement: group `group` (0 for `&`), or the byte `byte` when `group` is -1.
+struct Part {
+    group: Int
+    byte: UInt8
+}
+
+// The bytes a part of a replacement is written as.
+func spell(part: Part, out: &var Data) {
+    if part.group == 0 {
+        try! out.push(0x26)
+    } else if part.group > 0 {
+        try! out.push(0x5C)
+        try! out.push((0x30 + part.group) as UInt8)
+    } else if part.byte == 0x0A {
+        try! out.push(0x5C)
+        try! out.push(0x6E)
+    } else if part.byte == 0x5C || part.byte == 0x26 {
+        try! out.push(0x5C)
+        try! out.push(part.byte)
+    } else {
+        try! out.push(part.byte)
+    }
+}
+
+// Where the character after the one that begins at `at` begins.
+func after(subject: &Subject, at: Int) -> Int {
+    for k in 0..subject.offsets.len() { if subject.offsets[k] > at { return subject.offsets[k] } }
+    at + 1
+}
+
+// The matches of `regex` in `text` in the order `sed`'s `s///g` finds them: a start, an end, and the
+// groups of each as the pairs of `Groups.find`.
+func collect(regex: &Regex, text: &[UInt8], subject: &Subject, wanted: Int) -> Vector<Groups> {
+    var found = Vector<Groups>()
+    var at = 0
+    var previous = -1
+    while at <= text.len() {
+        guard let groups = try! regex.find_groups(&text, from: at) else { break }
+        let whole = groups.find(0)!
+        if whole.start == whole.end && whole.start == previous {
+            if whole.start >= text.len() { break }
+            at = after(&subject, whole.start)
+            continue
+        }
+        try! found.push(move groups)
+        if found.len() >= wanted { break }
+        previous = whole.end
+        if whole.start == whole.end {
+            if whole.end >= text.len() { break }
+            at = after(&subject, whole.end)
+        } else {
+            at = whole.end
+        }
+    }
+    move found
+}
+
+func main() {
+    let args = try! Env.args()
+    let count = if args.len() > 1 { args[1].to_int() ?? 3000 } else { 3000 }
+    let seed = if args.len() > 2 { args[2].to_int() ?? 1 } else { 1 }
+    var random = Random.seeded(seed)
+    var failed = 0
+    var replaced_total = 0
+    var shown = 0
+    for number in 0..count {
+        let trial = make_case(&var random)
+        let regex = try! Regex.any_of(&trial.patterns[..], trial.syntax, ignore_case: trial.ignore_case,
+                                      lines: trial.lines, line_ending: trial.line_ending, whole: trial.whole,
+                                      bytes: trial.bytes)
+        // The replacement.
+        var parts = Vector<Part>()
+        var written = Data()
+        var highest = 0
+        for _ in 0..random.below(7) {
+            let roll = random.below(10)
+            let part = if roll < 2 {
+                Part(group: 0, byte: 0)
+            } else if roll < 6 {
+                Part(group: 1 + random.below(regex.group_count().min(8) + 1), byte: 0)
+            } else {
+                let letters: Vector<UInt8> = [0x78, 0x79, 0x2D, 0x0A, 0x5C, 0x26, 0xC3, 0xA9, 0x20]
+                Part(group: -1, byte: letters[random.below(letters.len())])
+            }
+            highest = highest.max(part.group)
+            try! parts.push(part)
+            spell(part, &var written)
+        }
+        let with = match Replacement(&written[..]) {
+            case Ok(made) -> move made,
+            case Err(e) -> {
+                failed += 1
+                print("FAIL {number}: replacement {hex(&written)} refused: {e}")
+                continue
+            }
+        }
+        if with.highest_group() != highest { failed += 1; print("FAIL {number}: highest group {with.highest_group()}, want {highest}") }
+        let first = 1 + random.below(3)
+        let all = random.chance(60)
+        var out = Data()
+        let got_count = try! regex.replace(&trial.text[..], &with, &var out, first: first, all: all)
+        // The reference.
+        let subject = subject_of(&trial.text[..], trial.bytes)
+        let matches = collect(&regex, &trial.text[..], &subject, if all { trial.text.len() + 2 } else { first })
+        var want = Data()
+        var copied = 0
+        var made = 0
+        for k in 0..matches.len() {
+            if k + 1 < first { continue }
+            let whole = matches[k].find(0)!
+            for j in copied..whole.start { try! want.push(trial.text[j]) }
+            for part in parts {
+                if part.group < 0 {
+                    try! want.push(part.byte)
+                } else if let place = matches[k].find(part.group) {
+                    for j in place.start..place.end { try! want.push(trial.text[j]) }
+                }
+            }
+            copied = whole.end
+            made += 1
+            if not all { break }
+        }
+        for j in copied..trial.text.len() { try! want.push(trial.text[j]) }
+        replaced_total += made
+        var same = want.len() == out.len() && made == got_count
+        if same { for j in 0..want.len() { if want[j] != out[j] { same = false; break } } }
+        if not same {
+            failed += 1
+            if shown < 10 {
+                shown += 1
+                print("FAIL {number}: {trial.flags()} {hex_all(&trial.patterns)} text {hex(&trial.text)} with {hex(&written)} first {first} all {all}")
+                print("    want {hex(&want)} ({made}), got {hex(&out)} ({got_count})")
+            }
+        }
+    }
+    print("random_replace: {count} cases, seed {seed}, {replaced_total} replaced, {failed} wrong")
+    finish("random_replace", failed)
+}
+
+func hex(data: &Data) -> String {
+    var out = StringBuilder()
+    for i in 0..data.len() {
+        let byte = data[i]
+        if byte < 16 { try! out.append("0") }
+        try! out.append(byte.to_string(radix: 16))
+    }
+    out.build()
+}
+
+func hex_all(patterns: &Vector<Data>) -> String {
+    var out = StringBuilder()
+    for i in 0..patterns.len() {
+        if i > 0 { try! out.append(",") }
+        try! out.append(hex(&patterns[i]))
+    }
+    out.build()
+}

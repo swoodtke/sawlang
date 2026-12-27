@@ -17,6 +17,11 @@ public enum Kind {
     case Alternatives
     case Repeat
     case Empty
+    /// A group: its part in `a`, its number in `b` and the number of the last group inside it in `c`.
+    case Group
+    /// What group `a` matched, once more. A group that took no part matches nothing, so the way that holds
+    /// the reference is no way. `ends` knows no groups: a pattern with a reference is asked of `find_groups`.
+    case BackReference
 }
 
 /// The assertions, as `Slow.add` takes them.
@@ -44,12 +49,21 @@ public struct Slow: NoCopy {
     kids: Vector<Int>
     ranges: Vector<Int>
     root: Int
+    /// How many groups the pattern has.
+    groups: Int
 }
 
 extension Slow {
     public static func empty() -> Slow {
         Slow(kinds: Vector<Kind>(), a: Vector<Int>(), b: Vector<Int>(), c: Vector<Int>(), kids: Vector<Int>(),
-             ranges: Vector<Int>(), root: 0)
+             ranges: Vector<Int>(), root: 0, groups: 0)
+    }
+
+    /// Adds a group of `inner`, numbered `number`, with `last` the number of the last group inside it,
+    /// which is `number` when it has none.
+    public func add_group(&var self, inner: Int, number: Int, last: Int) -> Int {
+        self.groups = self.groups.max(last)
+        self.add(Kind.Group, a: inner, b: number, c: last)
     }
 
     /// Adds a part and returns its number.
@@ -192,6 +206,8 @@ extension Slow {
         var out = nothing(n)
         match self.kinds[node] {
             case Empty -> { out[at] = true },
+            case Group -> { out = self.ends(&rules, &text, self.a[node], at) },
+            case BackReference -> { panic("slow: ends of a back-reference: ask find_groups") },
             case Character -> {
                 if at < n {
                     let code = text.codes[at]
@@ -288,4 +304,237 @@ extension Slow {
         }
         None
     }
+}
+
+/// What ends a tuple in a key.
+static END: Int = -2
+
+/// One way a part may match: where it ends, where every group lies (two numbers for each from group 0,
+/// -1 for none) and the key that orders the ways by POSIX's rule. A key is a tuple, written flat: for
+/// each element its length and then its own tuple, and `END` after the last. Of two ways the one whose
+/// key is greater is better: the part of a sequence or a repeat that comes first is the longer, and
+/// of alternatives the earlier one is.
+@synthesize
+public struct Way: ExplicitCopy {
+    end: Int
+    spans: Vector<Int>
+    key: Vector<Int>
+}
+
+/// How many ways may be made for one search before it is given up.
+public static MOST_WAYS: Int = 4000
+
+/// The places that the slow matcher found: the match and then each group, as characters.
+public struct Found: NoCopy {
+    spans: Vector<Int>
+}
+
+/// The slow matcher's tries: the ways made so far, and whether the search was given up.
+struct Tries {
+    made: Int
+    overflow: Bool
+}
+
+func with_group(spans: &Vector<Int>, group: Int, start: Int, end: Int) -> Vector<Int> {
+    var out = spans.copy()
+    out[group * 2] = start
+    out[group * 2 + 1] = end
+    move out
+}
+
+func forgotten(spans: &Vector<Int>, first: Int, last: Int) -> Vector<Int> {
+    var out = spans.copy()
+    for group in first..last + 1 {
+        out[group * 2] = -1
+        out[group * 2 + 1] = -1
+    }
+    move out
+}
+
+func one_way(end: Int, spans: &Vector<Int>, key: Vector<Int>, tries: &var Tries) -> Vector<Way> {
+    var out = Vector<Way>()
+    tries.made += 1
+    if tries.made > MOST_WAYS {
+        tries.overflow = true
+        return move out
+    }
+    try! out.push(Way(end: end, spans: spans.copy(), key: move key))
+    move out
+}
+
+func leaf_key() -> Vector<Int> {
+    var key = Vector<Int>()
+    try! key.push(END)
+    move key
+}
+
+extension Slow {
+    /// Returns every way part `node` may match from character `at`, the groups as they stand
+    /// being `spans`. A group forgets the groups inside it each time it begins.
+    func ways(&self, rules: &Rules, text: &Subject, node: Int, at: Int, spans: &Vector<Int>, tries: &var Tries) -> Vector<Way> {
+        let n = text.codes.len()
+        if tries.overflow { return Vector<Way>() }
+        match self.kinds[node] {
+            case Empty -> { return one_way(at, &spans, leaf_key(), &var tries) },
+            case Character -> {
+                if at < n {
+                    let code = text.codes[at]
+                    let want = self.a[node]
+                    if code == want || (rules.ignore_case && lowered(code) == lowered(want)) {
+                        return one_way(at + 1, &spans, leaf_key(), &var tries)
+                    }
+                }
+            },
+            case Any -> {
+                if at < n && not (rules.lines && text.codes[at] == rules.line_ending) {
+                    return one_way(at + 1, &spans, leaf_key(), &var tries)
+                }
+            },
+            case Set -> {
+                if at < n && self.in_set(&rules, node, text.codes[at]) { return one_way(at + 1, &spans, leaf_key(), &var tries) }
+            },
+            case Assertion -> {
+                if self.holds(&rules, &text, self.a[node], at) { return one_way(at, &spans, leaf_key(), &var tries) }
+            },
+            case BackReference -> {
+                let first = spans[self.a[node] * 2]
+                let last = spans[self.a[node] * 2 + 1]
+                if first >= 0 && at + (last - first) <= n {
+                    var same = true
+                    for k in 0..last - first {
+                        let one = text.codes[first + k]
+                        let other = text.codes[at + k]
+                        if one != other && not (rules.ignore_case && lowered(one) == lowered(other)) { same = false }
+                    }
+                    if same { return one_way(at + (last - first), &spans, leaf_key(), &var tries) }
+                }
+            },
+            case Group -> {
+                let begun = forgotten(&spans, self.b[node] + 1, self.c[node])
+                var out = Vector<Way>()
+                for inner in self.ways(&rules, &text, self.a[node], at, &begun, &var tries) {
+                    try! out.push(Way(end: inner.end, spans: with_group(&inner.spans, self.b[node], at, inner.end), key: inner.key.copy()))
+                }
+                return move out
+            },
+            case Sequence -> {
+                var current = one_way(at, &spans, Vector<Int>(), &var tries)
+                for k in 0..self.b[node] {
+                    var next = Vector<Way>()
+                    for before in current {
+                        for more in self.ways(&rules, &text, self.kids[self.a[node] + k], before.end, &before.spans, &var tries) {
+                            var key = before.key.copy()
+                            try! key.push(more.end - before.end)
+                            try! key.append(&more.key[..])
+                            try! next.push(Way(end: more.end, spans: more.spans.copy(), key: move key))
+                        }
+                    }
+                    current = move next
+                }
+                var out = Vector<Way>()
+                for way in current {
+                    var key = way.key.copy()
+                    try! key.push(END)
+                    try! out.push(Way(end: way.end, spans: way.spans.copy(), key: move key))
+                }
+                return move out
+            },
+            case Alternatives -> {
+                var out = Vector<Way>()
+                for k in 0..self.b[node] {
+                    for more in self.ways(&rules, &text, self.kids[self.a[node] + k], at, &spans, &var tries) {
+                        var key = Vector<Int>()
+                        for _ in 0..k {
+                            try! key.push(-1)
+                            try! key.push(END)
+                        }
+                        try! key.push(more.end - at)
+                        try! key.append(&more.key[..])
+                        try! key.push(END)
+                        try! out.push(Way(end: more.end, spans: more.spans.copy(), key: move key))
+                    }
+                }
+                return move out
+            },
+            case Repeat -> {
+                var out = Vector<Way>()
+                let nothing_yet = Vector<Int>()
+                self.turns(&rules, &text, node, 0, at, &spans, &nothing_yet, &var out, &var tries)
+                return move out
+            }
+        }
+        Vector<Way>()
+    }
+
+    // The ways of the repeat `node` that have taken `turn` turns, the last ending at `at`, with the
+    // key of the turns so far. A turn that takes nothing past the least is not taken, except the
+    // first, which then is the one turn a repeat of nothing takes.
+    func turns(&self, rules: &Rules, text: &Subject, node: Int, turn: Int, at: Int, spans: &Vector<Int>,
+               key: &Vector<Int>, out: &var Vector<Way>, tries: &var Tries) {
+        let least = self.b[node]
+        let most = self.c[node]
+        if turn >= least {
+            var done = key.copy()
+            try! done.push(END)
+            let made = one_way(at, &spans, move done, &var tries)
+            try! out.append(&made[..])
+        }
+        if most >= 0 && turn >= most { return }
+        for more in self.ways(&rules, &text, self.a[node], at, &spans, &var tries) {
+            if more.end == at && turn >= least && turn > 0 { continue }
+            var next = key.copy()
+            if more.end == at && turn >= least {
+                try! next.push(0)
+                try! next.append(&more.key[..])
+                try! next.push(END)
+                let made = one_way(more.end, &more.spans, move next, &var tries)
+                try! out.append(&made[..])
+                continue
+            }
+            try! next.push(more.end - at)
+            try! next.append(&more.key[..])
+            self.turns(&rules, &text, node, turn + 1, more.end, &more.spans, &next, &var out, &var tries)
+        }
+    }
+
+    /// Returns the leftmost match from character `from` with the groups of it by POSIX's rule, as
+    /// characters, or `None` when there is none or the search was given up, which `gave_up` says.
+    public func find_groups(&self, rules: &Rules, text: &Subject, from: Int, gave_up: &var Bool) -> Found? {
+        let n = text.codes.len()
+        var blank = Vector<Int>()
+        for _ in 0..(self.groups + 1) * 2 { try! blank.push(-1) }
+        for start in from..n + 1 {
+            var tries = Tries(made: 0, overflow: false)
+            var best: Way? = None
+            for way in self.ways(&rules, &text, self.root, start, &blank, &var tries) {
+                if not self.surrounded(&rules, &text, start, way.end) { continue }
+                var better = best == None
+                if let held = best {
+                    better = way.end > held.end || (way.end == held.end && compare_keys(&way.key, &held.key) > 0)
+                }
+                if better { best = way.copy() }
+            }
+            if tries.overflow {
+                gave_up = true
+                return None
+            }
+            if let held = best {
+                var spans = held.spans.copy()
+                spans[0] = start
+                spans[1] = held.end
+                return Found(spans: move spans)
+            }
+        }
+        None
+    }
+}
+
+// Compares two keys: positive when `a` is greater, as words are in a dictionary.
+func compare_keys(a: &Vector<Int>, b: &Vector<Int>) -> Int {
+    var k = 0
+    while k < a.len() && k < b.len() {
+        if a[k] != b[k] { return if a[k] > b[k] { 1 } else { -1 } }
+        k += 1
+    }
+    a.len() - b.len()
 }

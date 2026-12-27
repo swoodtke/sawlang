@@ -1,8 +1,8 @@
 // The design's table of POSIX cases (SL:regex section 10), written from the rules of XBD chapter 9
 // by hand: a pattern, a text and the span of the match, or `no` for none and `refused` where the
 // pattern is not read. The table also gives the groups of each match, which come with the groups.
-// A back-reference (`\1`) and a lazy `+?` are read by later units, and `^*` is an error in the
-// extended notation (R9g of design_table), so their rows say `refused`. Every row is run with
+// A lazy `+?` is read by a later unit, and `^*` and a reference to a group that is not closed are
+// errors (R9g and R15 of design_table), so their rows say `refused`. Every row is run with
 // `find` and `matches`, then again with a table of 600 bytes.
 import regex.{Regex, Syntax}
 import support.harness.*
@@ -147,22 +147,22 @@ func main() {
     failed += row("T104", "b", "a\\|b", "b", "(0,1)")
     failed += row("T105", "b", "(a)", "(a)", "(0,3)")
     failed += row("T106", "b", "\\(a\\)\\(b\\)", "ab", "(0,2)")
-    failed += row("T107", "b", "\\(ab\\)\\1", "abab", "refused")
-    failed += row("T108", "b", "\\(ab\\)\\1", "abac", "refused")
-    failed += row("T109", "b", "\\(a*\\)\\1", "aaaa", "refused")
-    failed += row("T110", "b", "\\(a*\\)\\1", "aaaaa", "refused")
-    failed += row("T111", "b", "\\(a*\\)b\\1", "aabaaa", "refused")
-    failed += row("T112", "b", "\\(.\\)\\(.\\)\\2\\1", "xabbay", "refused")
-    failed += row("T113", "b", "\\(a\\)*\\1", "aaa", "refused")
-    failed += row("T114", "b", "\\(\\(a\\)\\2\\)*", "aaaa", "refused")
-    failed += row("T115", "b", "a\\(b\\)*c\\1", "acb", "refused")
-    failed += row("T116", "b", "\\(a\\(b\\)*\\)*\\1", "abaa", "refused")
-    failed += row("T117", "b", "\\(a\\(b\\)*\\)*c\\2", "abac", "refused")
-    failed += row("T118", "b", "\\(a*\\)*b\\1", "aab", "refused")
+    failed += row("T107", "b", "\\(ab\\)\\1", "abab", "(0,4)")
+    failed += row("T108", "b", "\\(ab\\)\\1", "abac", "no")
+    failed += row("T109", "b", "\\(a*\\)\\1", "aaaa", "(0,4)")
+    failed += row("T110", "b", "\\(a*\\)\\1", "aaaaa", "(0,4)")
+    failed += row("T111", "b", "\\(a*\\)b\\1", "aabaaa", "(0,5)")
+    failed += row("T112", "b", "\\(.\\)\\(.\\)\\2\\1", "xabbay", "(1,5)")
+    failed += row("T113", "b", "\\(a\\)*\\1", "aaa", "(0,3)")
+    failed += row("T114", "b", "\\(\\(a\\)\\2\\)*", "aaaa", "(0,4)")
+    failed += row("T115", "b", "a\\(b\\)*c\\1", "acb", "no")
+    failed += row("T116", "b", "\\(a\\(b\\)*\\)*\\1", "abaa", "(0,4)")
+    failed += row("T117", "b", "\\(a\\(b\\)*\\)*c\\2", "abac", "no")
+    failed += row("T118", "b", "\\(a*\\)*b\\1", "aab", "(2,3)")
     failed += row("T119", "b", "\\1a", "a", "refused")
     failed += row("T120", "b", "\\(a\\1\\)", "aa", "refused")
     failed += row("T121", "b", "\\(a\\)\\2", "aa", "refused")
-    failed += row("T122", "b", "\\([ab]\\)*\\1", "abb", "refused")
+    failed += row("T122", "b", "\\([ab]\\)*\\1", "abb", "(0,3)")
     failed += row("T123", "b", "a\\\{1", "a", "refused")
     failed += row("T124", "b", "\\(a", "a", "refused")
     failed += row("T125", "b", "a\\)", "a", "refused")

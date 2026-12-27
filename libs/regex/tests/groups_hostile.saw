@@ -1,0 +1,119 @@
+// Patterns that make a backtracker take exponential time, and groups 200 deep, asked for their groups.
+// The passes that find groups are counted, not timed: their steps grow with the match, and stay
+// within the match times the program times the depth of the groups. The deep rows run in a copy of this
+// program whose main thread has a stack of 1 MiB, as sawos gives a task.
+import regex.{Regex, Syntax}
+import std.env.{Env}
+import std.process.{Command, Process}
+import support.harness.*
+import support.rows.*
+
+// `open` written `n` times, `body`, then `close` written `n` times.
+func nested(open: String, body: String, close: String, n: Int) -> String {
+    "{repeated(open, n)}{body}{repeated(close, n)}"
+}
+
+// The pattern's groups on `a` written `n` times and then `tail`: how many steps the passes took, and
+// the places as the tables write them.
+func counted(pattern: String, n: Int, tail: String) -> (Int, String) {
+    let regex = try! Regex(pattern, Syntax.Extended)
+    let text = data_of("{repeated("a", n)}{tail}")
+    let got = places(&regex, &text[..], 0)
+    (regex.statistics().group_steps, got)
+}
+
+// The steps for the pattern at `n` and at eight times `n` stay linear and within the bound.
+func linear(id: String, pattern: String, n: Int, tail: String, depth: Int, want_small: String) -> Int {
+    let regex = try! Regex(pattern, Syntax.Extended)
+    let program = regex.statistics().instructions
+    let (small, small_places) = counted(pattern, n, tail)
+    let (large, _) = counted(pattern, n * 8, tail)
+    var failed = 0
+    if small_places != want_small { print("FAIL {id}a: {small_places}, want {want_small}"); failed += 1 }
+    if large > small * 9 { print("FAIL {id}b: {small} steps for {n} bytes, {large} for {n * 8}"); failed += 1 }
+    // Each byte costs at most the program, a few times, for each level of groups.
+    if small > 12 * (n + 1) * (program + 1) * depth { print("FAIL {id}c: {small} steps, program {program}, depth {depth}"); failed += 1 }
+    if small == 0 { print("FAIL {id}d: no steps counted"); failed += 1 }
+    return failed
+}
+
+// The rows that read and search deep patterns.
+func depth_rows() -> Int {
+    var failed = 0
+    let limit = 200
+    let both_forms: Vector<Syntax> = [Syntax.Basic, Syntax.Extended]
+    for syntax in both_forms {
+        let basic_form = syntax == Syntax.Basic
+        let open = if basic_form { "\\(" } else { "(" }
+        let close = if basic_form { "\\)" } else { ")" }
+        let id = if basic_form { "D1b" } else { "D1e" }
+        // 200 groups inside one another, all of the one character.
+        let regex = try! Regex(nested(open, "a", close, limit), syntax)
+        let text = data_of("xa")
+        let got = places(&regex, &text[..], 0)
+        var want = StringBuilder()
+        for _ in 0..limit + 1 { try! want.append("(1,2)") }
+        if got != want.build() { print("FAIL {id}: the 200 groups are {got}"); failed += 1 }
+        // 200 groups with an alternative, a sequence and a repeat at each.
+        let heavy_open = if basic_form { "\\(a\\|b\\(" } else { "(a|b(" }
+        let heavy_close = if basic_form { "\\)*\\)*" } else { ")*)*" }
+        let heavy = try! Regex(nested(heavy_open, "c", heavy_close, limit / 2), syntax)
+        let heavy_text = data_of("{repeated("b", limit / 2)}c")
+        let heavy_got = places(&heavy, &heavy_text[..], 0)
+        var heavy_want = StringBuilder()
+        try! heavy_want.append("(0,{limit / 2 + 1})")
+        for k in 0..limit {
+            // Level `k / 2` begins after that many b, and its two groups end with the text.
+            try! heavy_want.append("({(k + 1) / 2},{limit / 2 + 1})")
+        }
+        if heavy_got != heavy_want.build() { print("FAIL {id}h: {heavy_got}"); failed += 1 }
+        // The groups of 200 deep, beside each other in a repeat.
+        let ranged = try! Regex(nested(open, "a*", close, limit), syntax)
+        let a_text = data_of(repeated("a", 300))
+        let ranged_got = places(&ranged, &a_text[..], 0)
+        var ranged_want = StringBuilder()
+        for _ in 0..limit + 1 { try! ranged_want.append("(0,300)") }
+        if ranged_got != ranged_want.build() { print("FAIL {id}r: the groups of a* are wrong"); failed += 1 }
+    }
+    return failed
+}
+
+// The deep rows run in a copy of this program whose main thread has a stack of 1 MiB.
+func deep_rows_on_one_mebibyte() -> Int {
+    let program = try! Env.executable_path()
+    var command = Command(program: "/bin/sh")
+    try! command.arg("-c")
+    try! command.arg("ulimit -s 1024 && exec \"$0\" deep")
+    try! command.arg(program)
+    command.merge_stderr()
+    match command.output() {
+        case Ok(output) -> {
+            if output.status.success() { return 0 }
+            print("FAIL D2: the deep rows ended with {output.status}:\n{output.stdout}")
+            1
+        },
+        case Err(e) -> {
+            print("FAIL D2: {e}")
+            1
+        }
+    }
+}
+
+func main() {
+    let args = try! Env.args()
+    if args.len() > 1 && args[1] == "deep" {
+        let failed = depth_rows()
+        if failed != 0 { Process.exit(1) }
+        return
+    }
+    var failed = 0
+    // Groups in groups in a repeat, the exponential case of a backtracker.
+    failed += linear("H1", "((a*)*)*b", 100, "b", 3, "(0,101)(0,100)(0,100)")
+    failed += linear("H2", "(a|aa)*c$", 100, "c", 1, "(0,101)(98,100)")
+    failed += linear("H3", "((a?)\{20\})\{2\}a\{40\}", 100, "", 3, "(0,80)(20,40)(39,40)")
+    failed += linear("H4", "(a*)*(a*)*(a*)*b", 100, "b", 3, "(0,101)(0,100)(100,100)(100,100)")
+    failed += linear("H5", "(.*)(.*)(.*)(.*)x", 60, "x", 5, "(0,61)(0,60)(60,60)(60,60)(60,60)")
+    failed += deep_rows_on_one_mebibyte()
+    print("groups_hostile: the passes that find groups are linear in the match")
+    finish("groups_hostile", failed)
+}

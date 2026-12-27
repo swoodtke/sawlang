@@ -1,0 +1,108 @@
+// `replace` of a `String` makes what the bytes form makes, a `String`, with `first` and `all`; a
+// replacement of several bytes to a character, an empty text and a text with a NUL; and a text that is
+// not UTF-8 is `SearchError.InvalidUtf8(at:)` where it stops being UTF-8, never a panic and never a
+// `String` that is not text: from a `Replacement` of bytes, and from a match under `bytes` that cuts a character.
+import regex.{Regex, Replacement, Syntax}
+import std.data.{Data}
+import support.harness.*
+
+// `replace` of the `String` form and of the bytes form, on the same arguments, make the same text and
+// that is `want`.
+func replaced(id: String, regex: &Regex, with: &Replacement, text: String, first: Int, all: Bool, want: String) -> Int {
+    var failed = 0
+    let got = try! regex.replace(text, &with, first: first, all: all)
+    if got != want {
+        print("FAIL {id}: string form made {got}, want {want}")
+        failed += 1
+    }
+    let bytes = data_of(text)
+    var out = Data()
+    let count = try! regex.replace(&bytes[..], &with, &var out, first: first, all: all)
+    if try! out.to_string() != want {
+        print("FAIL {id}: bytes form made {try! out.to_string()}, want {want} ({count} replaced)")
+        failed += 1
+    }
+    failed
+}
+
+// `replace` is refused as not UTF-8 at byte `at` of the new text.
+func not_text(id: String, regex: &Regex, with: &Replacement, text: String, at: Int, first: Int = 1) -> Int {
+    match regex.replace(text, &with, first: first) {
+        case Ok(made) -> {
+            print("FAIL {id}: made {made.len()} bytes of text")
+            1
+        },
+        case Err(e) -> {
+            match e {
+                case InvalidUtf8(found) -> {
+                    if found == at { return 0 }
+                    print("FAIL {id}: stops at byte {found}, want {at}")
+                    1
+                },
+                case _ -> {
+                    print("FAIL {id}: {e}")
+                    1
+                }
+            }
+        }
+    }
+}
+
+func main() {
+    var failed = 0
+    let letters = try! Regex("[a-z]+", Syntax.Extended)
+    let dot = try! Regex(".", Syntax.Extended)
+    let none = try! Regex("x", Syntax.Extended)
+    let sparkle = try! Replacement("<&>")
+    let wide = try! Replacement("€é")
+
+    // `first` and `all`.
+    failed += replaced("R1a", &letters, &sparkle, "ab cd ef", 1, false, "<ab> cd ef")
+    failed += replaced("R1b", &letters, &sparkle, "ab cd ef", 2, false, "ab <cd> ef")
+    failed += replaced("R1c", &letters, &sparkle, "ab cd ef", 2, true, "ab <cd> <ef>")
+    failed += replaced("R1d", &letters, &sparkle, "ab cd ef", 1, true, "<ab> <cd> <ef>")
+    failed += replaced("R1e", &letters, &sparkle, "ab cd ef", 4, true, "ab cd ef")
+    failed += replaced("R1f", &none, &sparkle, "ab", 1, true, "ab")
+    // Groups, and the empty match right behind another.
+    let swap = try! Regex("\\([a-z]*\\) \\([a-z]*\\)", Syntax.Basic)
+    failed += replaced("R2a", &swap, &(try! Replacement("\\2 \\1")), "red fox runs", 1, false, "fox red runs")
+    let stars = try! Regex("a*", Syntax.Basic)
+    failed += replaced("R2b", &stars, &(try! Replacement("c")), "baaang", 1, true, "cbcncgc")
+    // Several bytes to a character, in the text and in the replacement.
+    failed += replaced("R3a", &dot, &wide, "ab", 1, true, "€é€é")
+    failed += replaced("R3b", &dot, &sparkle, "é€😀", 1, true, "<é><€><😀>")
+    failed += replaced("R3c", &dot, &wide, "é€", 2, false, "é€é")
+    // An empty text, a text with a NUL.
+    failed += replaced("R4a", &none, &sparkle, "", 1, true, "")
+    failed += replaced("R4b", &stars, &sparkle, "", 1, true, "<>")
+    failed += replaced("R4c", &dot, &sparkle, "a\0b", 1, true, "<a><\0><b>")
+    failed += replaced("R4d", &try! Regex("b", Syntax.Extended), &(try! Replacement("\0")), "abc", 1, false, "a\0c")
+
+    // A replacement of bytes that are not text, and one that is.
+    let stray = bytes_of(&[0xFF])
+    let bad = try! Replacement(&stray[..])
+    failed += not_text("R5a", &try! Regex("b", Syntax.Extended), &bad, "abc", 1)
+    failed += not_text("R5b", &try! Regex("a", Syntax.Extended), &bad, "abc", 0)
+    failed += not_text("R5c", &try! Regex("c", Syntax.Extended), &bad, "abc", 2)
+    let cut_short = bytes_of(&[0xC3])
+    failed += not_text("R5d", &try! Regex("c", Syntax.Extended), &(try! Replacement(&cut_short[..])), "abc", 2)
+    let good = bytes_of(&[0xC3, 0xA9])
+    failed += replaced("R5e", &try! Regex("b", Syntax.Extended), &(try! Replacement(&good[..])), "abc", 1, false, "aéc")
+
+    // A match under `bytes` that cuts a character leaves a stray byte of it in the new text.
+    let by_byte = try! Regex(".", Syntax.Extended, bytes: true)
+    failed += not_text("R6a", &by_byte, &(try! Replacement("x")), "é", 1)
+    failed += not_text("R6b", &by_byte, &(try! Replacement("x")), "aé", 2, first: 2)
+    // Every byte of a character replaced is text again, and so is a cut that falls between characters.
+    failed += replaced("R6c", &by_byte, &(try! Replacement("x")), "é", 1, true, "xx")
+    failed += replaced("R6d", &try! Regex("a", Syntax.Extended, bytes: true), &sparkle, "éa€", 1, true, "é<a>€")
+
+    // The same on the other side of the refusal: nothing is changed in `text`, and the next call is as the first.
+    let again = try! letters.replace("ab", &sparkle)
+    if again != "<ab>" {
+        print("FAIL R7a: {again}")
+        failed += 1
+    }
+
+    finish("replace_string", failed)
+}

@@ -1,0 +1,254 @@
+// The `String` forms of `matches`, `find` and `find_groups` give what the forms over bytes give, a
+// place being a byte offset that `substring` takes; they accept a literal and a named text with
+// nothing extra, beside the bytes form and `from:`; and a loop over every match of a large text
+// allocates nothing once the first search has made its working memory (`find_groups` gives each
+// result its own places, so it is held to the answers alone).
+import regex.{Match, Regex, Replacement, Syntax, Whole}
+import std.data.{Data}
+import support.harness.*
+
+extern "C" {
+    func __saw_rt_alloc_deny_after(allow: Int)
+}
+
+// The words of the large text, each a match.
+static LARGE_WORDS: Int = 20_000
+
+// The allocator permits `allow` more allocations, and any number when `allow` is negative.
+func limit_allocations(allow: Int) unsafe {
+    __saw_rt_alloc_deny_after(allow)
+}
+
+func span(start: Int, end: Int) -> Match? {
+    Match(start: start, end: end)
+}
+
+func shown(found: Match?) -> String {
+    if let m = found { "({m.start},{m.end})" } else { "none" }
+}
+
+// `regex` finds the same match in `text` as bytes and as a `String`, from every byte of the text.
+func agree(id: String, regex: &Regex, text: String) -> Int {
+    let bytes = data_of(text)
+    var failed = 0
+    for from in 0..text.len() + 1 {
+        let a = try! regex.find(&bytes[..], from: from)
+        let b = try! regex.find(text, from: from)
+        if a != b {
+            print("FAIL {id}: from {from}, bytes {shown(a)}, string {shown(b)}")
+            failed += 1
+        }
+        let ga = try! regex.find_groups(&bytes[..], from: from)
+        let gb = try! regex.find_groups(text, from: from)
+        if ga.is_some() != gb.is_some() {
+            print("FAIL {id}: from {from}, groups of bytes {ga.is_some()}, of string {gb.is_some()}")
+            failed += 1
+        } else if let first = ga {
+            if let second = gb {
+                for n in 0..regex.group_count() + 1 {
+                    if first.find(n) != second.find(n) {
+                        print("FAIL {id}: from {from}, group {n} differs")
+                        failed += 1
+                    }
+                }
+            }
+        }
+    }
+    let with = try! Replacement("<&>")
+    var out = Data()
+    let count = try! regex.replace(&bytes[..], &with, &var out, first: 1, all: true)
+    match (regex.replace(text, &with, first: 1, all: true), out.to_string()) {
+        case (Ok(made), Ok(want)) -> {
+            if made != want {
+                print("FAIL {id}: replace made {made}, want {want} ({count} replaced)")
+                failed += 1
+            }
+        },
+        case (Err(InvalidUtf8(at)), Err(cut)) -> {
+            if at != cut.offset {
+                print("FAIL {id}: replace stops at {at}, the bytes at {cut.offset}")
+                failed += 1
+            }
+        },
+        case _ -> {
+            print("FAIL {id}: replace and the bytes form differ in whether it is text")
+            failed += 1
+        }
+    }
+    let a = try! regex.matches(&bytes[..])
+    let b = try! regex.matches(text)
+    if a != b {
+        print("FAIL {id}: matches, bytes {a}, string {b}")
+        failed += 1
+    }
+    failed
+}
+
+// How many allocations one `find_groups` of `text` takes, as bytes or as a `String`: the least allowance
+// under which it is not refused, tried after a first search has made the working memory.
+func allocations_of(regex: &Regex, text: String, as_string: Bool) -> Int {
+    let bytes = data_of(text)
+    let _ = try! regex.find_groups(text)
+    for allow in 0..64 {
+        limit_allocations(allow)
+        let refused = if as_string {
+            match regex.find_groups(text) { case Ok(_) -> false, case Err(_) -> true }
+        } else {
+            match regex.find_groups(&bytes[..]) { case Ok(_) -> false, case Err(_) -> true }
+        }
+        limit_allocations(-1)
+        if not refused { return allow }
+    }
+    -1
+}
+
+func finds(id: String, regex: &Regex, text: String, from: Int, want: Match?) -> Int {
+    let got = try! regex.find(text, from: from)
+    if got == want { return 0 }
+    print("FAIL {id}: from {from}, got {shown(got)}, want {shown(want)}")
+    1
+}
+
+func ere(pattern: String) -> Regex {
+    try! Regex(pattern, Syntax.Extended)
+}
+
+// Every match of `regex` in `text`, one after another: how many, and the sum of where they lie.
+func scan(regex: &Regex, text: String) -> (Int, Int) {
+    var count = 0
+    var sum = 0
+    var at = 0
+    while at <= text.len() {
+        guard let found = try! regex.find(text, from: at) else { break }
+        count += 1
+        sum += found.start * 31 + found.end
+        at = found.end.max(found.start + 1)
+    }
+    (count, sum)
+}
+
+func main() {
+    var failed = 0
+
+    // The places, as the bytes form has them.
+    failed += finds("S1a", &ere("a+"), "baaab", 0, span(1, 4))
+    failed += finds("S1b", &ere("a+"), "baaab", 2, span(2, 4))
+    failed += finds("S1c", &ere("a+"), "baaab", 4, None)
+    failed += finds("S1d", &ere("\\<a"), "ba", 1, None)
+    failed += finds("S1e", &ere("b$"), "bb", 0, span(1, 2))
+    failed += finds("S1f", &ere("a|ab|abc"), "xabcd", 0, span(1, 4))
+    // A character of several bytes is one character, and the places are bytes.
+    failed += finds("S2a", &ere("."), "éa", 0, span(0, 2))
+    failed += finds("S2b", &ere("."), "éa", 2, span(2, 3))
+    failed += finds("S2c", &ere("é"), "aéa", 0, span(1, 3))
+    failed += finds("S2d", &ere("^.$"), "€", 0, span(0, 3))
+    failed += finds("S2e", &ere("^.$"), "😀", 0, span(0, 4))
+    failed += finds("S2f", &ere("x*"), "éa", 2, span(2, 2))
+    // An empty text, and a text with a NUL.
+    failed += finds("S3a", &ere("x*"), "", 0, span(0, 0))
+    failed += finds("S3b", &ere("x"), "", 0, None)
+    failed += finds("S3c", &ere("^$"), "", 0, span(0, 0))
+    failed += finds("S3d", &ere("a.b"), "a\0b", 0, span(0, 3))
+    failed += finds("S3e", &ere("b"), "a\0b", 0, span(2, 3))
+    failed += finds("S3f", &try! Regex("a.b", Syntax.Extended, lines: true, line_ending: 0x00), "a\0b", 0, None)
+    failed += finds("S3g", &try! Regex("^b", Syntax.Extended, lines: true, line_ending: 0x00), "a\0b", 0, span(2, 3))
+
+    // The places cut the text where `substring` does.
+    let text = "naïve café"
+    if let found = try! ere("caf.").find(text) {
+        if text.substring(found.start, found.end) != "café" {
+            print("FAIL S4a: cut {text.substring(found.start, found.end)}")
+            failed += 1
+        }
+    } else {
+        print("FAIL S4a: no match")
+        failed += 1
+    }
+
+    // A literal, a named text, and the same name used again, with the bytes form and `from:` beside.
+    let name = "two fish"
+    let fish = ere("fish")
+    failed += finds("S5a", &fish, "two fish", 0, span(4, 8))
+    failed += finds("S5b", &fish, name, 0, span(4, 8))
+    failed += finds("S5c", &fish, name, 4, span(4, 8))
+    if not (try! fish.matches(name)) || not (try! fish.matches("fish")) || (try! fish.matches("fis")) {
+        print("FAIL S5d: matches")
+        failed += 1
+    }
+    let bytes = data_of(name)
+    if (try! fish.find(&bytes[..])) != span(4, 8) || (try! fish.find(&bytes[..], from: 4)) != span(4, 8) {
+        print("FAIL S5e: the bytes form")
+        failed += 1
+    }
+
+    // Groups: the places of each, and the one that took no part.
+    let groups = try! ere("(a+)(x)?(b)").find_groups("caab")
+    if let found = groups {
+        let outer = found.find(0) == span(1, 4) && found.find(1) == span(1, 3)
+        if not (outer && found.find(2) == None && found.find(3) == span(3, 4)) {
+            print("FAIL S6a: groups")
+            failed += 1
+        }
+    } else {
+        print("FAIL S6a: no groups")
+        failed += 1
+    }
+
+    // The two forms agree over a table of patterns and texts, from every byte of each text.
+    let patterns = ["a+", "(a|ab)(c|bcd)(d*)", "x*", "^.", ".$", "\\<w", "é|a", "[^a]", "", "a.b", "(é)(.)"]
+    let texts = ["", "a", "baaab", "abcd", "éa", "naïve café", "a\0b", "w w", "😀a€é", "ab\nab"]
+    for p in 0..patterns.len() {
+        for flavour in 0..3 {
+            let built = if flavour == 0 {
+                Regex(patterns[p], Syntax.Extended)
+            } else if flavour == 1 {
+                Regex(patterns[p], Syntax.Extended, lines: true, whole: Whole.Word)
+            } else {
+                Regex(patterns[p], Syntax.Extended, bytes: true)
+            }
+            match built {
+                case Ok(regex) -> {
+                    for t in 0..texts.len() { failed += agree("S7-{p}-{flavour}-{t}", &regex, texts[t]) }
+                },
+                case Err(e) -> { print("FAIL S7-{p}: {e}"); failed += 1 }
+            }
+        }
+    }
+
+    // A loop over every match of a large text takes nothing from the allocator once the first search
+    // has made its working memory: a copy of the text, or of a match, would be refused.
+    var words = StringBuilder()
+    for k in 0..LARGE_WORDS { try! words.append("word{k} ") }
+    let large = words.build()
+    let word = ere("word[0-9]+")
+    let expected = scan(&word, large)
+    limit_allocations(0)
+    let denied = scan(&word, large)
+    limit_allocations(-1)
+    if denied != expected || expected.0 != LARGE_WORDS {
+        print("FAIL S8a: {denied.0} matches and sum {denied.1}, want {expected.0} and {expected.1}")
+        failed += 1
+    }
+    let all_groups = ere("(word)([0-9]+)")
+    let first = try! all_groups.find_groups(large)
+    // `find_groups` of a `String` takes as many allocations as of its bytes, so no copy of the text is
+    // among them, which a refusal that counts and does not measure can show.
+    let by_string = allocations_of(&all_groups, large, true)
+    let by_bytes = allocations_of(&all_groups, large, false)
+    if by_string < 0 || by_string != by_bytes {
+        print("FAIL S8c: {by_string} allocations from a String, {by_bytes} from bytes")
+        failed += 1
+    }
+    var counted = 0
+    var at = 0
+    while let found = try! all_groups.find_groups(large, from: at) {
+        counted += 1
+        at = found.find(0)!.end
+    }
+    if counted != LARGE_WORDS || first.is_none() {
+        print("FAIL S8b: {counted} matches with groups")
+        failed += 1
+    }
+
+    finish("string_search", failed)
+}

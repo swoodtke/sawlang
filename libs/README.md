@@ -13,5 +13,7 @@ make blade
 cd libs/toml && ../../bin/blade test
 ```
 
-`tools/blade_lane.py` runs the tests of all six. `regex` finds text by
-POSIX patterns, basic and extended; groups, replacement and back-references are to come (its README).
+`tools/blade_lane.py` runs the tests of all six. `regex` finds and
+replaces text by POSIX patterns, basic and extended, back-references included: a search of a
+pattern with one has a limit of steps (`step_limit`, 4,000,000 by default) and past it is an error,
+never "no match" (its README).

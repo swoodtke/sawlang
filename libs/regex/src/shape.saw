@@ -1,0 +1,295 @@
+//! The program that finds groups: the tree again as instructions, but with every part of it kept
+//! apart so that a group can be read off it.
+//!
+//! The program that searches shares the instructions of words that begin alike, and loses which
+//! part a character belonged to. This one spells every part out. It records where each part of the
+//! tree begins and ends, and a repeat is laid out as one copy of its part for each turn the pattern
+//! may take (as many as it counts, or its least, and at least one), each copy a head that
+//! enters the part followed by the part, so that the copies stand a fixed distance apart. Where
+//! each instruction can be come from is kept too, for the pass that reads the text backwards. The
+//! tree may be 1,000 parts deep, so the walk keeps its own stack and never recurses.
+//!
+//! ENTRY POINTS: `build_shape`, `Shape.reads`.
+
+import regex.error.{RegexError}
+import regex.options.{Options}
+import regex.program.{BuildError, Op, Program, add, add_next, condition_of, empty_program, folded, make_classes, refusal}
+import regex.tree.{Tree}
+
+/// A tree as the program that finds groups reads it.
+///
+/// `entries[node]` is the first instruction of the part `node` and `ends[node]` the one after
+/// its last, in the first copy of every repeat around it; the copies of the part lie a whole number
+/// of the repeats' `strides` further on. `below[node]` says that a group stands at or below it.
+public(package) struct Shape: NoCopy {
+    program: Program
+    entries: Vector<Int32>
+    ends: Vector<Int32>
+    /// For a repeat, how far apart its copies stand: the head and the part.
+    strides: Vector<Int32>
+    below: Vector<Bool>
+    /// The instructions that lead to instruction `i` are `sources[source_starts[i]..source_starts[i + 1]]`.
+    source_starts: Vector<Int32>
+    sources: Vector<Int32>
+}
+
+extension Shape {
+    /// Returns whether instruction `at` reads a character of class `class`.
+    public(package) func reads(&self, at: Int, class: Int) -> Bool {
+        let instruction = self.program.code[at]
+        match instruction.op {
+            case Read -> instruction.x as Int == class,
+            case ReadSet -> class < self.program.classes && self.program.members[instruction.x as Int * self.program.classes + class],
+            case _ -> false
+        }
+    }
+}
+
+/// Builds the program that finds groups of `tree`, read forwards.
+///
+/// The repeats have been counted by the programs of the search, which are built first and bound what
+/// this one copies, so it is bounded only by what a place can name. Returns the allocator's refusal
+/// as `RegexErrorKind.Alloc`, or `TooLarge` at byte 0 of pattern 0.
+public(package) func build_shape(tree: &Tree, options: &Options) -> Result<Shape, RegexError> {
+    var program = empty_program(&options)
+    try make_classes(&tree, &options, &var program) catch { return refusal(error) }
+    var shape = Shape(program: move program, entries: Vector<Int32>(), ends: Vector<Int32>(), strides: Vector<Int32>(),
+                      below: Vector<Bool>(), source_starts: Vector<Int32>(), sources: Vector<Int32>())
+    try size_tables(&tree, &var shape) catch { return refusal(BuildError.Alloc(e: error)) }
+    try emit_all(&tree, &options, &var shape) catch { return refusal(error) }
+    try add(&var shape.program, Op.Accept, 0, 0) catch { return refusal(error) }
+    try link(&var shape) catch { return refusal(BuildError.Alloc(e: error)) }
+    move shape
+}
+
+// One place in each table for each part of the tree, and which parts have a group at or below them.
+// A part's own parts are numbered before it, so one pass over the parts in order finds them.
+func size_tables(tree: &Tree, shape: &var Shape) -> Result<Void, AllocError> {
+    let count = tree.nodes.len()
+    try shape.entries.reserve(count)
+    try shape.ends.reserve(count)
+    try shape.strides.reserve(count)
+    try shape.below.reserve(count)
+    for node in 0..count {
+        try shape.entries.push(-1)
+        try shape.ends.push(-1)
+        try shape.strides.push(0)
+        let holds = match tree.nodes[node] {
+            case Group(_, _) -> true,
+            case Sequence(first, parts) -> any_below(&tree, &shape, first, parts),
+            case Alternatives(first, parts) -> any_below(&tree, &shape, first, parts),
+            case Repeat(child, least, most, _) -> shape.below[child] && repeat_turns(least, most) > 0,
+            case _ -> false
+        }
+        try shape.below.push(holds)
+    }
+}
+
+// Whether one of the `count` parts from `first` has a group at or below it.
+func any_below(tree: &Tree, shape: &Shape, first: Int, count: Int) -> Bool {
+    for k in 0..count { if shape.below[tree.children[first + k]] { return true } }
+    false
+}
+
+// How many turns a repeat is laid out for: its most, or with no most its least and at least one.
+func repeat_turns(least: Int, most: Int?) -> Int {
+    if let end = most { end } else { least.max(1) }
+}
+
+// What the emitting of the tree has left to do.
+enum Step {
+    /// Emit part `a`.
+    case Part
+    /// Note that part `a` began at instruction `b` and ends here, if no copy of it did before.
+    case Record
+    /// Begin a branch of alternatives that is not the last: its split.
+    case BranchBegin
+    /// End such a branch: a jump to the end of the alternatives, and the split's other way to here.
+    case BranchEnd
+    /// End alternatives that began with `a` jumps waiting for their end.
+    case AlternativesEnd
+    /// Begin turn `b` of repeat `a`.
+    case Head
+    /// End repeat `a`, which began at instruction `b` and has `c` turns.
+    case RepeatEnd
+}
+
+struct Work {
+    step: Step
+    a: Int
+    b: Int
+    c: Int
+}
+
+// The state of the walk: the work to do, and the places that work remembers.
+struct Walk: NoCopy {
+    work: Vector<Work>
+    /// The places where a split began, innermost last.
+    marks: Vector<Int>
+    /// The jumps of alternatives that wait for their end.
+    jumps: Vector<Int>
+}
+
+func push_work(walk: &var Walk, step: Step, a: Int, b: Int, c: Int) -> Result<Void, BuildError> {
+    try walk.work.push(Work(step: step, a: a, b: b, c: c)) catch { return BuildError.Alloc(e: error) }
+}
+
+// Emits the whole tree, and notes where each part lies.
+func emit_all(tree: &Tree, options: &Options, shape: &var Shape) -> Result<Void, BuildError> {
+    var walk = Walk(work: Vector<Work>(), marks: Vector<Int>(), jumps: Vector<Int>())
+    try push_work(&var walk, Step.Part, tree.root, 0, 0)
+    while let item = walk.work.pop() {
+        match item.step {
+            case Part -> { try emit_part(&tree, &options, item.a, &var shape, &var walk) },
+            case Record -> {
+                if shape.entries[item.a] < 0 {
+                    shape.entries[item.a] = item.b as Int32
+                    shape.ends[item.a] = shape.program.code.len() as Int32
+                }
+            },
+            case BranchBegin -> {
+                let split = shape.program.code.len()
+                try walk.marks.push(split) catch { return BuildError.Alloc(e: error) }
+                try add(&var shape.program, Op.Split, split + 1, 0)
+            },
+            case BranchEnd -> {
+                let split = walk.marks.pop()!
+                try walk.jumps.push(shape.program.code.len()) catch { return BuildError.Alloc(e: error) }
+                try add(&var shape.program, Op.Jump, 0, 0)
+                shape.program.code[split].y = shape.program.code.len() as Int32
+            },
+            case AlternativesEnd -> {
+                let end = shape.program.code.len() as Int32
+                while walk.jumps.len() > item.a {
+                    let jump = walk.jumps.pop()!
+                    shape.program.code[jump].x = end
+                }
+            },
+            case Head -> {
+                // A turn that is asked for is entered by a jump, one that is not by a split that may also go to the end.
+                let head = shape.program.code.len()
+                match tree.nodes[item.a] {
+                    case Repeat(_, least, _, _) -> {
+                        try add(&var shape.program, if item.b < least { Op.Jump } else { Op.Split }, head + 1, 0)
+                    },
+                    case _ -> { panic("regex: a repeat is not a repeat") }
+                }
+            },
+            case RepeatEnd -> { try end_repeat(&tree, &var shape, item.a, item.b, item.c) }
+        }
+    }
+    return
+}
+
+// Emits the part `id`, or puts on the walk what it is made of. What is put on last is done first.
+func emit_part(tree: &Tree, options: &Options, id: Int, shape: &var Shape, walk: &var Walk) -> Result<Void, BuildError> {
+    let entry = shape.program.code.len()
+    try push_work(&var walk, Step.Record, id, entry, 0)
+    match tree.nodes[id] {
+        case Empty -> {},
+        case Character(code) -> {
+            let class = shape.program.class_of(folded(code, options.ignore_case))
+            try add_next(&var shape.program, Op.Read, class)
+        },
+        case Any -> { try add_next(&var shape.program, Op.ReadSet, tree.sets.len()) },
+        case Set(index) -> { try add_next(&var shape.program, Op.ReadSet, index) },
+        case Assertion(kind) -> { try add_next(&var shape.program, Op.Test, condition_of(kind, options.lines)) },
+        case Group(child, _) -> { try push_work(&var walk, Step.Part, child, 0, 0) },
+        case Sequence(first, count) -> {
+            for k in 0..count {
+                try push_work(&var walk, Step.Part, tree.children[first + count - 1 - k], 0, 0)
+            }
+        },
+        case Alternatives(first, count) -> {
+            let waiting = walk.jumps.len()
+            try push_work(&var walk, Step.AlternativesEnd, waiting, 0, 0)
+            for k in 0..count {
+                let branch = count - 1 - k
+                if branch + 1 < count { try push_work(&var walk, Step.BranchEnd, 0, 0, 0) }
+                try push_work(&var walk, Step.Part, tree.children[first + branch], 0, 0)
+                if branch + 1 < count { try push_work(&var walk, Step.BranchBegin, 0, 0, 0) }
+            }
+        },
+        case Repeat(child, least, most, _) -> {
+            let turns = repeat_turns(least, most)
+            if turns > 0 {
+                try push_work(&var walk, Step.RepeatEnd, id, entry, turns)
+                for k in 0..turns {
+                    try push_work(&var walk, Step.Part, child, 0, 0)
+                    try push_work(&var walk, Step.Head, id, turns - 1 - k, 0)
+                }
+            }
+        },
+        case BackReference(_) -> { panic("regex: a back-reference reached the program that finds groups") }
+    }
+    return
+}
+
+// Finishes the repeat `id` whose `turns` copies, each a head and the part, were emitted from
+// `entry`: a repeat with no most goes round again from the last copy, and every head that is a split
+// may go to the end.
+func end_repeat(tree: &Tree, shape: &var Shape, id: Int, entry: Int, turns: Int) -> Result<Void, BuildError> {
+    let stride = (shape.program.code.len() - entry) / turns
+    shape.strides[id] = stride as Int32
+    var unbounded = false
+    match tree.nodes[id] {
+        case Repeat(_, _, most, _) -> { unbounded = most == None },
+        case _ -> {}
+    }
+    if unbounded {
+        let last = entry + (turns - 1) * stride
+        try add(&var shape.program, Op.Split, last + 1, 0)
+    }
+    let end = shape.program.code.len()
+    if unbounded { shape.program.code[end - 1].y = end as Int32 }
+    for k in 0..turns {
+        let head = entry + k * stride
+        if shape.program.code[head].op == Op.Split { shape.program.code[head].y = end as Int32 }
+    }
+}
+
+// Collects, for each instruction, the ones that lead to it.
+func link(shape: &var Shape) -> Result<Void, AllocError> {
+    let count = shape.program.code.len()
+    var counts = Vector<Int32>()
+    try counts.reserve(count + 1)
+    for _ in 0..count + 1 { try counts.push(0) }
+    for i in 0..count {
+        let instruction = shape.program.code[i]
+        match instruction.op {
+            case Accept -> {},
+            case Jump -> { counts[instruction.x as Int + 1] += 1 },
+            case Split -> {
+                counts[instruction.x as Int + 1] += 1
+                counts[instruction.y as Int + 1] += 1
+            },
+            case _ -> { counts[instruction.y as Int + 1] += 1 }
+        }
+    }
+    for i in 0..count { counts[i + 1] += counts[i] }
+    try shape.source_starts.reserve(count + 1)
+    for i in 0..count + 1 { try shape.source_starts.push(counts[i]) }
+    let edges = counts[count] as Int
+    try shape.sources.reserve(edges)
+    for _ in 0..edges { try shape.sources.push(0) }
+    for i in 0..count {
+        let instruction = shape.program.code[i]
+        match instruction.op {
+            case Accept -> {},
+            case Jump -> {
+                shape.sources[counts[instruction.x as Int] as Int] = i as Int32
+                counts[instruction.x as Int] += 1
+            },
+            case Split -> {
+                shape.sources[counts[instruction.x as Int] as Int] = i as Int32
+                counts[instruction.x as Int] += 1
+                shape.sources[counts[instruction.y as Int] as Int] = i as Int32
+                counts[instruction.y as Int] += 1
+            },
+            case _ -> {
+                shape.sources[counts[instruction.y as Int] as Int] = i as Int32
+                counts[instruction.y as Int] += 1
+            }
+        }
+    }
+}

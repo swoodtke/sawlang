@@ -1,13 +1,21 @@
-//! The working memory of one search: the tables of states of the runs a search makes.
+//! The working memory of one search: the tables of states of the runs a search makes, and what
+//! finds groups.
 //!
 //! A `Regex` shares its programs, which never change, and gives each search an `Engine` of its
 //! own from a pool. An engine makes the table of a run when the first search needs it, so a
-//! program that is only asked whether it matches never has the others.
+//! program that is only asked whether it matches never has the others, and never has the
+//! memory that finds groups.
 //!
-//! ENTRY POINTS: `Engine.find`, `Engine.matches`.
+//! ENTRY POINTS: `Engine.find`, `Engine.matches`, `Engine.find_groups`, `Engine.find_references`,
+//! `Engine.group_references`.
 
 import regex.automaton.{Automaton, Mode}
+import regex.finder.{Finder}
+import regex.characters.{decode}
 import regex.program.{Program}
+import regex.reference.{OVER, ReferenceProgram, Searcher}
+import regex.shape.{Shape}
+import regex.tree.{Tree}
 
 /// Where a match lies in its text: the bytes from `start` up to `end`.
 public struct Match {
@@ -22,9 +30,32 @@ public(package) struct Counts {
     steps: Int
     flushes: Int
     peak: Int
+    group_steps: Int
+    peak_notes: Int
+    reference_steps: Int
 }
 
-/// The tables of states a search works in, each in a box so that moving an engine moves three words.
+/// What a search of a pattern with a back-reference found.
+public(package) enum Reached {
+    /// No match.
+    case Nothing
+    /// The search took more steps than it may; `at` is where the line given up begins.
+    case Limit(at: Int)
+    /// A match.
+    case Found(at: Match)
+}
+
+/// What a search for groups found.
+public(package) enum Located {
+    /// No match.
+    case Nothing
+    /// A match whose groups would need more memory for their notes than the limit allows.
+    case TooMuch(at: Match)
+    /// A match, with its groups in `Engine.spans`.
+    case Found(at: Match)
+}
+
+/// The tables of states a search works in, each in a box so that moving an engine moves a few words.
 public(package) struct Engine: NoCopy {
     limit: Int
     /// Whether any match ends: for `matches`.
@@ -33,12 +64,77 @@ public(package) struct Engine: NoCopy {
     leftmost: Box<Automaton>?
     /// The start of a match whose end is known, with the program that reads backwards.
     back: Box<Automaton>?
+    /// What finds the groups of a match.
+    finder: Box<Finder>?
+    /// What searches a pattern with a back-reference, which the tables above search the relaxed pattern of.
+    searcher: Box<Searcher>?
 }
 
 extension Engine {
     /// An engine whose tables hold `limit` bytes each at most, and which has made none yet.
     public(package) static func empty(limit: Int) -> Engine {
-        Engine(limit: limit, any: None, leftmost: None, back: None)
+        Engine(limit: limit, any: None, leftmost: None, back: None, finder: None, searcher: None)
+    }
+
+    /// Returns the leftmost match of a pattern with a back-reference that begins at `from` or later, and
+    /// of those the longest. The tables search the pattern with anything in the place of each reference, which
+    /// rules out the lines that hold no match and finds the first that may; then every way the pattern
+    /// may match in that line is followed once. With lines, `limit` steps are allowed for each line.
+    public(package) func find_references(&var self, forward: &Program, backward: &Program, refs: &ReferenceProgram,
+                                         text: &[UInt8], from: Int, limit: Int) -> Result<Reached, AllocError> {
+        if self.searcher.is_none() { self.searcher = try Box.make(Searcher.make()) }
+        var cursor = from
+        while cursor <= text.len() {
+            guard let candidate = try self.find(&forward, &backward, &text, cursor) else { return Reached.Nothing }
+            var window = from
+            var window_end = text.len()
+            if refs.lines {
+                window = line_begin(&text, candidate.start, forward.line_end)
+                window_end = candidate.start
+                while window_end < text.len() && text[window_end] as Int != forward.line_end { window_end += 1 }
+            }
+            try self.searcher!.value().begin(refs.words)
+            var start = candidate.start
+            while start <= window_end {
+                let end = try self.searcher!.value().reach(&refs, &forward, &text, start, limit)
+                if end == OVER {
+                    self.searcher!.value().end()
+                    return Reached.Limit(at: window)
+                }
+                if end >= 0 {
+                    self.searcher!.value().end()
+                    return Reached.Found(at: Match(start: start, end: end))
+                }
+                if start >= text.len() { break }
+                start += if refs.bytes { 1 } else { decode(&text, start).1 }
+            }
+            self.searcher!.value().end()
+            if not refs.lines { return Reached.Nothing }
+            cursor = window_end + 1
+        }
+        Reached.Nothing
+    }
+
+    /// Finds the groups of `found`, a match that `find_references` gave, and returns it, or the
+    /// limit; the groups are in `reference_spans`.
+    public(package) func group_references(&var self, forward: &Program, refs: &ReferenceProgram, tree: &Tree,
+                                          text: &[UInt8], found: Match, from: Int, limit: Int) -> Result<Reached, AllocError> {
+        if self.searcher.is_none() { self.searcher = try Box.make(Searcher.make()) }
+        let outcome = try self.searcher!.value().arrange(&refs, &tree, &forward, &text, found.start, found.end, limit)
+        let result = if outcome == OVER {
+            Reached.Limit(at: if refs.lines { line_begin(&text, found.start, forward.line_end) } else { from })
+        } else if outcome == 0 {
+            panic("Regex: the match from {} to {} has no way to match", found.start, found.end)
+        } else {
+            Reached.Found(at: found)
+        }
+        self.searcher!.value().end()
+        result
+    }
+
+    /// Returns where each group of the last match of a back-reference pattern lies.
+    public(package) func reference_spans(&self) -> Result<Vector<Int>, AllocError> {
+        if let searcher = self.searcher { searcher.value().found() } else { Vector<Int>() }
     }
 
     /// Returns whether a match ends anywhere from `from` on.
@@ -60,14 +156,49 @@ extension Engine {
         Match(start: start, end: stop)
     }
 
+    /// Returns the leftmost match as `find` does, with the groups of it in `spans` when they are
+    /// found. `notes` is how many bytes of notes the groups may take.
+    public(package) func find_groups(&var self, forward: &Program, backward: &Program, shape: &Shape, tree: &Tree,
+                                     text: &[UInt8], from: Int, notes: Int) -> Result<Located, AllocError> {
+        guard let found = try self.find(&forward, &backward, &text, from) else { return Located.Nothing }
+        if self.finder.is_none() { self.finder = try Box.make(try Finder.make(shape.program.code.len(), tree.groups)) }
+        let fits = try self.finder!.value().find(&tree, &shape, &text, from, found.start, found.end, notes)
+        if fits { Located.Found(at: found) } else { Located.TooMuch(at: found) }
+    }
+
+    /// Returns where each group of the last match found lies, two numbers for each, -1 for a group
+    /// that took no part.
+    public(package) func spans(&self) -> Result<Vector<Int>, AllocError> {
+        if let finder = self.finder { finder.value().spans.try_copy() } else { Vector<Int>() }
+    }
+
+    /// Returns how many bytes of notes the engine keeps for the next search.
+    public(package) func notes_held(&self) -> Int {
+        if let finder = self.finder { finder.value().held } else { 0 }
+    }
+
     /// Returns what the runs did since the last call, and starts the counts again.
     public(package) func take_counts(&var self) -> Counts {
-        var counts = Counts(steps: 0, flushes: 0, peak: 0)
+        var counts = Counts(steps: 0, flushes: 0, peak: 0, group_steps: 0, peak_notes: 0, reference_steps: 0)
+        if &var searcher = self.searcher { counts.reference_steps = searcher.value().take_steps() }
         if &var run = self.any { collect(&var counts, &var run.value()) }
         if &var run = self.leftmost { collect(&var counts, &var run.value()) }
         if &var run = self.back { collect(&var counts, &var run.value()) }
+        if &var finder = self.finder {
+            counts.group_steps += finder.value().steps
+            counts.peak_notes = counts.peak_notes.max(finder.value().peak)
+            finder.value().steps = 0
+            finder.value().peak = 0
+        }
         counts
     }
+}
+
+// Where the line that holds the place `at` begins.
+func line_begin(text: &[UInt8], at: Int, line_end: Int) -> Int {
+    var begin = at
+    while begin > 0 && text[begin - 1] as Int != line_end { begin -= 1 }
+    begin
 }
 
 // Adds what `run` did to `counts` and starts its counts again; its peak is a high-water mark.

@@ -1,0 +1,147 @@
+//! What `sed`'s `s` puts in the place of a match: text, `&` for the match and `\1` to `\9` for groups.
+
+import regex.engine.{Match}
+import regex.error.{RegexError, RegexErrorKind}
+import regex.groups.{Groups}
+import std.data.{Data}
+
+// A run of the replacement: the bytes `text[from..to]` when `group` is -1, else the text of that group.
+struct Piece {
+    group: Int
+    from: Int
+    to: Int
+}
+
+/// What replaces a match: text, the match itself and the text of groups.
+///
+/// `&` is the match and `\1` to `\9` are the groups, as in `sed`'s `s`. `\&` is an `&`, `\n` a
+/// newline, `\t` a tab, as in a pattern, and a backslash before another character that is no
+/// letter or digit is that character; a newline written as it is stands for itself. A backslash before a letter or digit that means
+/// nothing here, which includes `\0` and `\U` of GNU, is an error, and so is a backslash
+/// that ends the text. A group that took no part in the match gives nothing.
+@synthesize
+public struct Replacement: ExplicitCopy {
+    private literal: Data
+    private pieces: Vector<Piece>
+    private highest: Int
+}
+
+extension Replacement {
+    /// Reads `text` as a replacement.
+    ///
+    /// Returns a `RegexError` whose offset is the byte of the backslash at fault, or the
+    /// allocator's refusal.
+    ///
+    /// ```saw-fragment
+    /// import regex.{Replacement}
+    ///
+    /// let swap = try Replacement("\\2 \\1")
+    /// print(swap.highest_group())
+    /// match Replacement("a\\q") {
+    ///     case Ok(_) -> print("read"),
+    ///     case Err(e) -> print("{e}")
+    /// }
+    /// // prints: 2
+    /// // prints: a backslash has no meaning before this character at byte 1
+    /// ```
+    public init(text: String) -> Result<Replacement, RegexError> {
+        let data = try text.to_data() catch {
+            return RegexError(kind: RegexErrorKind.Alloc(e: error), pattern: 0, offset: 0)
+        }
+        try Replacement(&data[..])
+    }
+
+    /// Reads `bytes`, which need not be text, as a replacement; it reads as the one from a `String` does.
+    public init(bytes: &[UInt8]) -> Result<Replacement, RegexError> {
+        var made = Replacement(literal: Data(), pieces: Vector<Piece>(), highest: 0)
+        var run = 0
+        var at = 0
+        while at < bytes.len() {
+            let byte = bytes[at]
+            if byte != 0x5C && byte != 0x26 {
+                try made.push_byte(byte, at)
+                at += 1
+                continue
+            }
+            if byte == 0x26 {
+                try made.push_group(0, &var run, at)
+                at += 1
+                continue
+            }
+            if at + 1 == bytes.len() { return RegexError(kind: RegexErrorKind.TrailingBackslash, pattern: 0, offset: at) }
+            let next = bytes[at + 1]
+            if next >= 0x31 && next <= 0x39 {
+                try made.push_group((next - 0x30) as Int, &var run, at)
+            } else if next == 0x6E {
+                try made.push_byte(0x0A, at)
+            } else if next == 0x74 {
+                try made.push_byte(0x09, at)
+            } else if is_letter_or_digit(next) {
+                return RegexError(kind: RegexErrorKind.UnknownEscape, pattern: 0, offset: at)
+            } else {
+                try made.push_byte(next, at)
+            }
+            at += 2
+        }
+        try made.finish_run(&var run, at)
+        move made
+    }
+
+    /// Returns the highest group the replacement names, or 0 when it names none: `\2` without a
+    /// second group in the pattern is an error that `sed` reports with this.
+    public func highest_group(&self) -> Int {
+        self.highest
+    }
+
+    // Adds a byte of text to the run in progress.
+    func push_byte(&var self, byte: UInt8, at: Int) -> Result<Void, RegexError> {
+        try self.literal.push(byte) catch {
+            return RegexError(kind: RegexErrorKind.Alloc(e: error), pattern: 0, offset: at)
+        }
+    }
+
+    // Ends the run of text that has stood since `run`, and adds a piece for it unless it is empty.
+    func finish_run(&var self, run: &var Int, at: Int) -> Result<Void, RegexError> {
+        if self.literal.len() > run {
+            try self.pieces.push(Piece(group: -1, from: run, to: self.literal.len())) catch {
+                return RegexError(kind: RegexErrorKind.Alloc(e: error), pattern: 0, offset: at)
+            }
+        }
+        run = self.literal.len()
+    }
+
+    // Adds the text of group `number`, after the run of text that stands before it.
+    func push_group(&var self, number: Int, run: &var Int, at: Int) -> Result<Void, RegexError> {
+        try self.finish_run(&var run, at)
+        try self.pieces.push(Piece(group: number, from: 0, to: 0)) catch {
+            return RegexError(kind: RegexErrorKind.Alloc(e: error), pattern: 0, offset: at)
+        }
+        self.highest = self.highest.max(number)
+    }
+
+    /// Appends to `into` the replacement for `found`, whose groups are `groups`, from `text`. A group the
+    /// pattern does not have, or that took no part, gives nothing.
+    public(package) func append_to(&self, text: &[UInt8], found: Match, groups: &Groups?, into: &var Data) -> Result<Void, AllocError> {
+        for k in 0..self.pieces.len() {
+            let piece = self.pieces[k]
+            if piece.group < 0 {
+                for at in piece.from..piece.to { try into.push(self.literal[at]) }
+                continue
+            }
+            var place: Match? = None
+            if piece.group == 0 {
+                place = found
+            } else if let held = groups {
+                place = held.find(piece.group)
+            }
+            if let taken = place {
+                for at in taken.start..taken.end { try into.push(text[at]) }
+            }
+        }
+    }
+}
+
+// Whether `byte` is a letter or a digit of ASCII.
+func is_letter_or_digit(byte: UInt8) -> Bool {
+    (byte >= 0x30 && byte <= 0x39) || (byte >= 0x41 && byte <= 0x5A) || (byte >= 0x61 && byte <= 0x7A)
+}

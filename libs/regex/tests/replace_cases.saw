@@ -1,0 +1,223 @@
+// `replace`, and `Replacement` that `sed`'s `s` is made of: the `s///` cases of toybox's tests of `sed`
+// (tests/sed.test of the sawos repository), each run on the lines of its input as `sed` would, the
+// rules of how a replacement reads, and what `replace` does with `first`, `all`, the output it is
+// given and an empty match right behind another.
+import regex.{Regex, RegexErrorKind, Replacement, Syntax}
+import std.data.{Data}
+import support.harness.*
+
+// What `s/pattern/replacement/` makes of `text` in the notation `syntax`, as `replace` gives it, and how many
+// times it replaced.
+func substitute(pattern: String, syntax: Syntax, replacement: String, text: String, first: Int, all: Bool,
+                ignore_case: Bool, lines: Bool, line_ending: UInt8) -> (String, Int) {
+    let regex = try! Regex(pattern, syntax, ignore_case: ignore_case, lines: lines, line_ending: line_ending)
+    let with = try! Replacement(replacement)
+    let data = data_of(text)
+    var out = Data()
+    let count = try! regex.replace(&data[..], &with, &var out, first: first, all: all)
+    (try! out.to_string(), count)
+}
+
+// One case of toybox's tests: each line of `input` goes through `s`, and the output is `want`.
+func toybox(id: String, pattern: String, syntax: Syntax, replacement: String, input: String, want: String, flags: String) -> Int {
+    let all = flags.contains("g")
+    let fold = flags.contains("i")
+    var first = 1
+    for digit in 1..10 { if flags.contains("{digit}") { first = digit } }
+    var out = StringBuilder()
+    let lines = try! input.split("\n")
+    for k in 0..lines.len() {
+        let (made, _) = substitute(pattern, syntax, replacement, lines[k], first, all, fold, false, 0x0A)
+        if k > 0 { try! out.append("\n") }
+        try! out.append(made)
+    }
+    let got = out.build()
+    if got != want {
+        print("FAIL {id}: s/{pattern}/{replacement}/{flags} of {input}: want {want}, got {got}")
+        return 1
+    }
+    return 0
+}
+
+// The replacement is refused for `kind` at `offset`.
+func refused(id: String, text: String, kind: RegexErrorKind, offset: Int) -> Int {
+    match Replacement(text) {
+        case Ok(_) -> {
+            print("FAIL {id}: {text} is read")
+            return 1
+        },
+        case Err(e) -> {
+            if e.kind == kind && e.offset == offset && e.pattern == 0 { return 0 }
+            print("FAIL {id}: {text} refused as {e}")
+            return 1
+        }
+    }
+}
+
+// The replacement reads, and with `groups` of text `a`, `b`, `c` as groups 1 to 3 and `m` as the
+// match makes `want`.
+func made(id: String, text: String, highest: Int, want: String) -> Int {
+    match Replacement(text) {
+        case Err(e) -> {
+            print("FAIL {id}: {text} refused: {e}")
+            return 1
+        },
+        case Ok(with) -> {
+            var failed = 0
+            if with.highest_group() != highest {
+                print("FAIL {id}: names group {with.highest_group()}, want {highest}")
+                failed += 1
+            }
+            let regex = try! Regex("(a)(b)(c)", Syntax.Extended)
+            let data = data_of("xabcy")
+            var out = Data()
+            let count = try! regex.replace(&data[..], &with, &var out)
+            let got = try! out.to_string()
+            if got != "x{want}y" || count != 1 { print("FAIL {id}: {text} makes {got}, want x{want}y"); failed += 1 }
+            return failed
+        }
+    }
+}
+
+func main() {
+    var failed = 0
+    let basic = Syntax.Basic
+    let extended = Syntax.Extended
+
+    // toybox's tests of `sed`, `s///`.
+    failed += toybox("B1", "^$", basic, "@", "\n", "@\n@", "")
+    failed += toybox("B2", "t\\(w\\)o", basic, "za\\1py", "one\ntwo\nthree", "one\nzawpy\nthree", "")
+    failed += toybox("B3", "a*", basic, "c", "baaang", "cbcncgc", "g")
+    failed += toybox("B4", "[^ac]*", basic, "A", "abcde", "AaAcA", "g")
+    failed += toybox("B5", "e", basic, "", "e", "e", "2")
+    failed += toybox("B6", "[/]", basic, "", "one/two", "onetwo", "")
+    failed += toybox("B7", "a[([]*b", basic, "X", "a[(b", "X", "")
+    failed += toybox("B8", "[[]", basic, "X", "[", "X", "g")
+    failed += toybox("B9", "^three", basic, "abc&def", "one two three\nthree four five\nfive six seven",
+                     "one two three\nabcthreedef four five\nfive six seven", "")
+    failed += toybox("B10", "\\([^a-zA-Z0-9.:_/-]\\)", basic, "\\\\\\1", "he llo", "he\\ llo", "g")
+    failed += toybox("B11", "(ARM_)?(NR_)([a-z]*) (.*)", extended, "\\1\\2\\3", "NR_read foo", "NR_read", "")
+    failed += toybox("B12", "(hello )?(world)", extended, "\\2", "hello world", "world", "")
+    failed += toybox("B13", "o", basic, "0", "fool FOOL", "f00l F00L", "gi")
+    failed += toybox("B14", ".", basic, "&X", "012345", "0123X45", "4")
+    failed += toybox("B15", "TWO", basic, "four", "one\ntwo\nthree", "one\nfour\nthree", "i")
+    failed += toybox("B16", "o", basic, "x", "one\ntwo", "xne\ntwx", "")
+
+    // `s/t/x/` after a NUL, and `^` that a NUL does not start a line for.
+    let (nul, _) = substitute("t", basic, "x", "one\0two", 1, false, false, false, 0x0A)
+    if nul != "one\0xwo" { print("FAIL N1: {nul}"); failed += 1 }
+    let (nul_start, nul_count) = substitute("^t", basic, "x", "one\0two", 1, false, false, false, 0x0A)
+    if nul_start != "one\0two" || nul_count != 0 { print("FAIL N2: {nul_start}"); failed += 1 }
+    // `-z`: NUL ends a line, and a newline is text.
+    let (z, z_count) = substitute("\\n", basic, "-", "a\nb\nc", 1, true, false, true, 0)
+    if z != "a-b-c" || z_count != 2 { print("FAIL N3: {z} {z_count}") ; failed += 1 }
+    let (z_lines, _) = substitute("^b", basic, "X", "a\0b", 1, true, false, true, 0)
+    if z_lines != "a\0X" { print("FAIL N4: {z_lines}"); failed += 1 }
+
+    // The error `sed` makes of a group that the pattern does not have: the highest group of the replacement
+    // is more than the pattern's.
+    let too_high = try! Replacement("ale \\2 ha")
+    let one_group = try! Regex("(.*)", Syntax.Extended)
+    let none = try! Regex("w", Syntax.Basic)
+    if too_high.highest_group() != 2 || none.group_count() >= 2 || one_group.group_count() >= 2 { print("FAIL E1"); failed += 1 }
+
+    // How a replacement reads.
+    failed += made("P1", "&", 0, "abc")
+    failed += made("P2", "<&>", 0, "<abc>")
+    failed += made("P3", "\\&", 0, "&")
+    failed += made("P4", "\\1\\2\\3", 3, "abc")
+    failed += made("P5", "\\3-\\1", 3, "c-a")
+    failed += made("P6", "[\\n]", 0, "[\n]")
+    failed += made("P7", "a\\\\b", 0, "a\\b")
+    failed += made("P8", "\\/\\.\\*\\-", 0, "/.*-")
+    failed += made("P9", "a\nb", 0, "a\nb")
+    failed += made("P10", "\\\nb", 0, "\nb")
+    failed += made("P11", "é\\é&", 0, "ééabc")
+    failed += made("P12", "&&", 0, "abcabc")
+    failed += made("P13", "\\9", 9, "")
+    failed += made("P14", "", 0, "")
+    failed += made("P15", "\\1&\\1", 1, "aabca")
+    failed += refused("P16", "\\", RegexErrorKind.TrailingBackslash, 0)
+    failed += refused("P17", "ab\\", RegexErrorKind.TrailingBackslash, 2)
+    failed += refused("P18", "x\\q", RegexErrorKind.UnknownEscape, 1)
+    failed += refused("P19", "\\U&", RegexErrorKind.UnknownEscape, 0)
+    failed += refused("P20", "a\\Lb", RegexErrorKind.UnknownEscape, 1)
+    failed += refused("P21", "\\u", RegexErrorKind.UnknownEscape, 0)
+    failed += refused("P22", "\\l", RegexErrorKind.UnknownEscape, 0)
+    failed += refused("P23", "&\\E", RegexErrorKind.UnknownEscape, 1)
+    failed += refused("P24", "\\0", RegexErrorKind.UnknownEscape, 0)
+    failed += made("P25", "a\\tb", 0, "a\tb")
+    failed += refused("P26", "\\\\\\", RegexErrorKind.TrailingBackslash, 2)
+
+    // From bytes that are not text.
+    let raw = bytes_of(&[0x61, 0x5C, 0x31, 0xFF, 0x26][..])
+    match Replacement(&raw[..]) {
+        case Ok(with) -> {
+            let regex = try! Regex("(x)", Syntax.Extended)
+            let data = data_of("x")
+            var out = Data()
+            let _ = try! regex.replace(&data[..], &with, &var out)
+            if out.len() != 4 || out[0] != 0x61 || out[1] != 0x78 || out[2] != 0xFF || out[3] != 0x78 {
+                print("FAIL P27: {out.len()} bytes")
+                failed += 1
+            }
+        },
+        case Err(e) -> { print("FAIL P27: {e}"); failed += 1 }
+    }
+
+    // `first` and `all`.
+    failed += toybox("F1", "a", basic, "X", "aaaa", "Xaaa", "")
+    failed += toybox("F2", "a", basic, "X", "aaaa", "aXaa", "2")
+    failed += toybox("F3", "a", basic, "X", "aaaa", "aXXX", "g2")
+    failed += toybox("F4", "a", basic, "X", "aaaa", "aaaa", "5")
+    failed += toybox("F5", "a", basic, "X", "aaaa", "XXXX", "g")
+    // An empty match right behind another is not one: of `a*` on `baaang` the matches are the empty one
+    // before the b, `aaa`, and the empty ones at the n and after the g, four in all.
+    let (counted, counted_count) = substitute("a*", basic, "c", "baaang", 1, true, false, false, 0x0A)
+    if counted != "cbcncgc" || counted_count != 4 { print("FAIL F7: {counted} {counted_count}"); failed += 1 }
+    let (third, third_count) = substitute("a*", basic, "c", "baaang", 3, false, false, false, 0x0A)
+    if third != "baaancg" || third_count != 1 { print("FAIL F8: {third} {third_count}"); failed += 1 }
+    // `^` stands at the start of the text alone, however many matches are replaced.
+    let (anchored, anchored_count) = substitute("^a", basic, "X", "aaa", 1, true, false, false, 0x0A)
+    if anchored != "Xaa" || anchored_count != 1 { print("FAIL F9: {anchored}"); failed += 1 }
+    // And at the start of each line with `lines`.
+    let (each, each_count) = substitute("^a", basic, "X", "aa\naa", 1, true, false, true, 0x0A)
+    if each != "Xa\nXa" || each_count != 2 { print("FAIL F10: {each}"); failed += 1 }
+    // An empty text and an empty pattern.
+    let (empty, empty_count) = substitute("", basic, "-", "ab", 1, true, false, false, 0x0A)
+    if empty != "-a-b-" || empty_count != 3 { print("FAIL F11: {empty}"); failed += 1 }
+    let (nothing, nothing_count) = substitute("x*", basic, "-", "", 1, true, false, false, 0x0A)
+    if nothing != "-" || nothing_count != 1 { print("FAIL F12: {nothing}"); failed += 1 }
+    // A match that is a character of more than a byte, and an empty match stepping over one.
+    let (wide, _) = substitute("x*", basic, "-", "é€x", 1, true, false, false, 0x0A)
+    if wide != "-é-€-" { print("FAIL F13: {wide}"); failed += 1 }
+    // Groups that took no part give nothing, groups beyond the pattern's too.
+    let (absent, _) = substitute("(a)|(b)", extended, "[\\1\\2\\3]", "ab", 1, true, false, false, 0x0A)
+    if absent != "[a][b]" { print("FAIL F14: {absent}"); failed += 1 }
+    // The output is appended to what `into` holds.
+    let regex = try! Regex("b", Syntax.Basic)
+    let with = try! Replacement("-")
+    var out = try! "<".to_data()
+    let abc = data_of("abc")
+    let count = try! regex.replace(&abc[..], &with, &var out)
+    let first_out = try! out.to_string()
+    if first_out != "<a-c" || count != 1 { print("FAIL F15: {first_out}"); failed += 1 }
+    // No match: the text is copied, and nothing was replaced.
+    let xyz = data_of("xyz")
+    let count_none = try! regex.replace(&xyz[..], &with, &var out)
+    let second_out = try! out.to_string()
+    if second_out != "<a-cxyz" || count_none != 0 { print("FAIL F16: {second_out}"); failed += 1 }
+
+    // A megabyte of `x` made `y`, every one replaced.
+    let big_regex = try! Regex("x", Syntax.Basic)
+    var big = Data()
+    for _ in 0..(1 << 20) { try! big.push(0x78) }
+    let big_with = try! Replacement("y")
+    var big_out = Data()
+    let big_count = try! big_regex.replace(&big[..], &big_with, &var big_out, all: true)
+    var all_y = big_out.len() == big.len()
+    for k in 0..big_out.len() { if big_out[k] != 0x79 { all_y = false; break } }
+    if big_count != big.len() || not all_y { print("FAIL F17: {big_count}"); failed += 1 }
+
+    finish("replace_cases", failed)
+}

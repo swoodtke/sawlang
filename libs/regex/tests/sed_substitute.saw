@@ -1,0 +1,24 @@
+// The core of `sed 's/\([a-z]*\) \([a-z]*\)/\2 \1/'`, which the README shows: the pattern and the
+// replacement are read, a group that the replacement names and the pattern does not have is refused as
+// `sed` refuses it, and each line goes through `replace`.
+import regex.{Regex, Replacement, Syntax}
+import std.data.{Data}
+
+func main() -> Result<Void, Box<any Error>> {
+    let regex = try Regex("\\([a-z]*\\) \\([a-z]*\\)", Syntax.Basic)
+    let swap = try Replacement("\\2 \\1")
+    if swap.highest_group() > regex.group_count() {
+        print("sed: invalid reference to a group the pattern does not have")
+        return
+    }
+    let lines: Vector<String> = ["red fox runs", "one two three four", "alone"]
+    for line in lines {
+        let text = try line.to_data()
+        var out = Data()
+        let count = try regex.replace(&text[..], &swap, &var out)
+        print("{try out.to_string()} ({count})")
+    }
+    // prints: fox red runs (1)
+    // prints: two one three four (1)
+    // prints: alone (0)
+}

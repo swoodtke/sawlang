@@ -1,0 +1,48 @@
+//! Where a match and its groups lie.
+
+import regex.engine.{Match}
+
+/// Where a match lies and where each group of its pattern lies in the same text.
+///
+/// Group 0 is the match. The numbers are bytes of the text, which the answer does not borrow, so it
+/// may be kept after the text is gone.
+@synthesize
+public struct Groups: ExplicitCopy {
+    private spans: Vector<Int>
+}
+
+extension Groups {
+    /// The groups from their places, two numbers for each from group 0, -1 for a group that took no part.
+    public(package) static func of(spans: Vector<Int>) -> Groups {
+        Groups(spans: move spans)
+    }
+
+    /// Returns where group `number` lies, or `None` when it took no part in the match or the pattern
+    /// has no such group. Group 0 is the match.
+    ///
+    /// A group that matched nothing lies at a place and has the same start and end.
+    ///
+    /// ```saw-fragment
+    /// import regex.{Regex, Syntax}
+    /// import std.data.{Data}
+    ///
+    /// let regex = try! Regex("(a)|(b)", Syntax.Extended)
+    /// let text = try! "b".to_data()
+    /// let found = (try! regex.find_groups(&text[..]))!
+    /// print(found.find(1) == None)
+    /// print(found.find(2)!.start)
+    /// // prints: true
+    /// // prints: 0
+    /// ```
+    public func find(&self, number: Int) -> Match? {
+        if number < 0 || number * 2 + 1 >= self.spans.len() { return None }
+        let start = self.spans[number * 2]
+        if start < 0 { return None }
+        Match(start: start, end: self.spans[number * 2 + 1])
+    }
+
+    /// Returns how many groups the pattern has, which is not counting the match as group 0.
+    public func count(&self) -> Int {
+        self.spans.len() / 2 - 1
+    }
+}

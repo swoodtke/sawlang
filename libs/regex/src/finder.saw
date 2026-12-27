@@ -1,0 +1,411 @@
+//! Finds what each group of a match took, by POSIX's rule read as it is written: every part of
+//! the pattern, from left to right, takes the longest text it can while the whole still takes the
+//! text the match was found to take, and an empty text is longer than none.
+//!
+//! A part that holds a group, once it has its text, is resolved in two passes over that text. One
+//! reads it backwards and notes, for each place and each instruction of the part, whether the end of
+//! the part can be reached from there. The other reads it forwards and, with those notes, gives
+//! each piece of the part the last place where it can stop and leave the rest a way on. Where the
+//! standard says nothing, the first alternative that can match wins. A group in a repeat reports
+//! the last turn only, and a group inside it that took no part in that turn reports none. Both
+//! passes cost the part's text times its instructions, and a part lies within the text of the part
+//! around it, so a match costs at most its length times the program times the depth of the groups.
+//! The notes are one bit for each instruction and byte, and a match whose notes would pass the limit
+//! it is given is refused. Resolving keeps its own list of the parts still to do, and never recurses.
+//! The lists of instructions in play have the room that one instruction each takes, since an
+//! instruction is in one at most once for each place, and are written by index.
+//!
+//! ENTRY POINTS: `Finder.make`, `Finder.find`.
+
+import regex.automaton.{decode_back}
+import regex.characters.{decode}
+import regex.condition.{Condition, left_of, right_of}
+import regex.shape.{Shape}
+import regex.tree.{Tree}
+
+// How many bytes of notes a finder keeps from one match to the next.
+static KEPT_NOTES: Int = 1 << 20
+
+// A part of the pattern that has its text, and whose groups are still to be read.
+public(package) struct Resolve {
+    node: Int
+    // How far the copy of the part in play lies behind its first.
+    shift: Int
+    start: Int
+    end: Int
+}
+
+/// The working memory of the passes, and the groups of the last match.
+public(package) struct Finder: NoCopy {
+    /// Where each group begins and ends, from group 0, -1 for a group that took no part.
+    spans: Vector<Int>
+    bits: Vector<UInt64>
+    seen: Vector<Int32>
+    round: Int32
+    // The instructions in play at two places, one list at each end of `lists`: the one being read, and the one
+    // being written, which become each other at the next place.
+    lists: Vector<Int32>
+    // The instructions yet to be followed, which an instruction may be on more than once.
+    walk: Vector<Int32>
+    work: Vector<Resolve>
+    // How many instructions the program has: the room of each list.
+    size: Int
+    old_base: Int
+    old_len: Int
+    new_base: Int
+    new_len: Int
+    // What `bits` notes: the first instruction, how many words a place takes, the first place.
+    low: Int
+    words: Int
+    base: Int
+    /// How many instructions the passes looked at since the counts were last taken.
+    steps: Int
+    /// The most bytes of notes one part needed since the counts were last taken.
+    peak: Int
+    /// How many bytes of notes the finder holds between matches.
+    held: Int
+    // The most bytes of notes of the match in hand.
+    noted: Int
+}
+
+extension Finder {
+    /// A finder for a program of `size` instructions and a pattern of `groups` groups.
+    public(package) static func make(size: Int, groups: Int) -> Result<Finder, AllocError> {
+        var made = Finder(spans: Vector<Int>(), bits: Vector<UInt64>(), seen: Vector<Int32>(), round: 0,
+                          lists: Vector<Int32>(), walk: Vector<Int32>(), work: Vector<Resolve>(), size: size,
+                          old_base: size, old_len: 0, new_base: 0, new_len: 0, low: 0, words: 0, base: 0, steps: 0,
+                          peak: 0, held: 0, noted: 0)
+        try made.spans.reserve((groups + 1) * 2)
+        for _ in 0..(groups + 1) * 2 { try made.spans.push(-1) }
+        try made.seen.reserve(size)
+        for _ in 0..size { try made.seen.push(0) }
+        try made.lists.reserve(size * 2)
+        for _ in 0..size * 2 { try made.lists.push(0) }
+        // A split pushes two ways, and each instruction is followed once.
+        try made.walk.reserve(size * 2 + 2)
+        for _ in 0..size * 2 + 2 { try made.walk.push(0) }
+        move made
+    }
+
+    /// Finds the groups of the match from `start` to `end` of `text` that a search from `from` found,
+    /// and leaves them in `spans`. Returns false when the notes would pass `limit` bytes.
+    public(package) func find(&var self, tree: &Tree, shape: &Shape, text: &[UInt8], from: Int, start: Int, end: Int,
+                             limit: Int) -> Result<Bool, AllocError> {
+        for k in 0..self.spans.len() { self.spans[k] = -1 }
+        self.spans[0] = start
+        self.spans[1] = end
+        if tree.groups == 0 { return true }
+        self.work.clear()
+        self.noted = 0
+        try self.work.push(Resolve(node: tree.root, shift: 0, start: start, end: end))
+        var fits = true
+        while let item = self.work.pop() {
+            if not (try self.resolve(&tree, &shape, &text, from, item, limit)) {
+                fits = false
+                break
+            }
+        }
+        // A large match does not leave its notes behind.
+        if not fits || self.noted > KEPT_NOTES {
+            self.bits = Vector<UInt64>()
+            self.held = 0
+        }
+        fits
+    }
+
+    // Whether the notes say that instruction `pc` leads to the end of the part from place `at`.
+    func has(&self, at: Int, pc: Int) -> Bool {
+        let i = pc - self.low
+        ((self.bits[(at - self.base) * self.words + (i >> 6)] >> (i & 63)) & 1) != 0
+    }
+
+    func note(&var self, at: Int, pc: Int) {
+        let i = pc - self.low
+        let word = (at - self.base) * self.words + (i >> 6)
+        self.bits[word] = self.bits[word] | (1u64 << (i & 63))
+    }
+
+    // A round number that no instruction has been seen in.
+    func next_round(&var self) {
+        if self.round == Int32.max - 1 {
+            for k in 0..self.seen.len() { self.seen[k] = 0 }
+            self.round = 0
+        }
+        self.round += 1
+    }
+
+    // Begins the lists again, both empty.
+    func empty_lists(&var self) {
+        self.new_base = 0
+        self.new_len = 0
+        self.old_base = self.size
+        self.old_len = 0
+    }
+
+    // The list written becomes the list read, and a list is begun for the next place.
+    func turn_lists(&var self) {
+        self.old_base = self.new_base
+        self.old_len = self.new_len
+        self.new_base = if self.old_base == 0 { self.size } else { 0 }
+        self.new_len = 0
+    }
+
+    // Adds an instruction to the list written.
+    func play(&var self, pc: Int32) {
+        self.lists[self.new_base + self.new_len] = pc
+        self.new_len += 1
+    }
+
+    // Whether condition `raw` holds at place `at`.
+    func holds(&self, shape: &Shape, text: &[UInt8], at: Int, raw: Int32) -> Bool {
+        let line_end = shape.program.line_end
+        Condition.from(raw: raw as UInt8)!.holds(left_of(&text, at, line_end), right_of(&text, at, line_end))
+    }
+
+    // The class of the character that begins at `at`, and its width.
+    func class_at(&self, shape: &Shape, text: &[UInt8], at: Int) -> (Int, Int) {
+        let quick = shape.program.quick[text[at] as Int]
+        if quick >= 0 { return (quick as Int, 1) }
+        let (code, width) = decode(&text, at)
+        (shape.program.class_of(code), width)
+    }
+
+    // Notes the instruction `pc` at place `at`, and every instruction that leads to it without
+    // reading.
+    func lead(&var self, shape: &Shape, text: &[UInt8], low: Int, high: Int, at: Int, pc: Int) {
+        if self.seen[pc] == self.round { return }
+        self.seen[pc] = self.round
+        self.walk[0] = pc as Int32
+        var top = 1
+        while top > 0 {
+            top -= 1
+            let item = self.walk[top]
+            let i = item as Int
+            self.note(at, i)
+            self.play(item)
+            let last = shape.source_starts[i + 1] as Int
+            var j = shape.source_starts[i] as Int
+            while j < last {
+                self.steps += 1
+                let source = shape.sources[j] as Int
+                j += 1
+                if source < low || source >= high || self.seen[source] == self.round { continue }
+                let instruction = shape.program.code[source]
+                let leads = match instruction.op {
+                    case Split -> true,
+                    case Jump -> true,
+                    case Test -> self.holds(&shape, &text, at, instruction.x),
+                    case _ -> false
+                }
+                if leads {
+                    self.seen[source] = self.round
+                    self.walk[top] = source as Int32
+                    top += 1
+                }
+            }
+        }
+    }
+
+    // Notes, for each place from `start` to `end` and each instruction from `low` to `high`, whether it
+    // leads to `high` at `end` exactly. Returns false, noting nothing, when that would pass `limit`
+    // bytes.
+    func reach(&var self, shape: &Shape, text: &[UInt8], from: Int, low: Int, high: Int, start: Int, end: Int,
+               limit: Int) -> Result<Bool, AllocError> {
+        let words = (high - low + 64) >> 6
+        let count = (end - start + 1).saturating_multiply(words)
+        let bytes = count.saturating_multiply(8)
+        if bytes > limit { return false }
+        self.noted = self.noted.max(bytes)
+        self.peak = self.peak.max(bytes)
+        self.low = low
+        self.words = words
+        self.base = start
+        // The notes of the places are the first `count` words, which are cleared and, where the vector is short, made.
+        let have = self.bits.len()
+        for k in 0..count.min(have) { self.bits[k] = 0 }
+        if count > have {
+            try self.bits.reserve(count - have)
+            self.held = self.held.max(bytes)
+            for _ in have..count { try self.bits.push(0) }
+        }
+        self.empty_lists()
+        self.next_round()
+        self.lead(&shape, &text, low, high, end, high)
+        var at = end
+        while at > start && self.new_len > 0 {
+            var width = 1
+            var class = shape.program.quick[text[at - 1] as Int] as Int
+            if class < 0 {
+                let (code, size) = decode_back(&text, from, at)
+                class = shape.program.class_of(code)
+                width = size
+            }
+            at -= width
+            if at < start { break }
+            self.next_round()
+            self.turn_lists()
+            for i in 0..self.old_len {
+                let pc = self.lists[self.old_base + i] as Int
+                let last = shape.source_starts[pc + 1] as Int
+                var j = shape.source_starts[pc] as Int
+                while j < last {
+                    self.steps += 1
+                    let source = shape.sources[j] as Int
+                    j += 1
+                    if source < low || source >= high || self.seen[source] == self.round { continue }
+                    if shape.reads(source, class) { self.lead(&shape, &text, low, high, at, source) }
+                }
+            }
+        }
+        true
+    }
+
+    // Adds what `pc` leads to at place `at` without reading, as far as the notes say that the end is
+    // reachable, to the list written. Returns whether that is `exit`.
+    func go(&var self, shape: &Shape, text: &[UInt8], exit: Int, at: Int, pc: Int) -> Bool {
+        var found = false
+        self.walk[0] = pc as Int32
+        var top = 1
+        while top > 0 {
+            top -= 1
+            let item = self.walk[top]
+            let i = item as Int
+            self.steps += 1
+            if self.seen[i] == self.round || not self.has(at, i) { continue }
+            self.seen[i] = self.round
+            if i == exit {
+                found = true
+                continue
+            }
+            let instruction = shape.program.code[i]
+            match instruction.op {
+                case Split -> {
+                    self.walk[top] = instruction.x
+                    self.walk[top + 1] = instruction.y
+                    top += 2
+                },
+                case Jump -> {
+                    self.walk[top] = instruction.x
+                    top += 1
+                },
+                case Test -> {
+                    if self.holds(&shape, &text, at, instruction.x) {
+                        self.walk[top] = instruction.y
+                        top += 1
+                    }
+                },
+                case _ -> { self.play(item) }
+            }
+        }
+        found
+    }
+
+    // The last place up to `end` where the part from instruction `entry` to `exit`, begun at `start`,
+    // can stop and leave a way to the end of the notes; -1 when there is none.
+    func longest(&var self, shape: &Shape, text: &[UInt8], entry: Int, exit: Int, start: Int, end: Int) -> Int {
+        var best = -1
+        var at = start
+        self.empty_lists()
+        self.next_round()
+        if self.go(&shape, &text, exit, at, entry) { best = at }
+        while at < end && self.new_len > 0 {
+            let (class, width) = self.class_at(&shape, &text, at)
+            at += width
+            if at > end { break }
+            self.next_round()
+            self.turn_lists()
+            for i in 0..self.old_len {
+                let pc = self.lists[self.old_base + i] as Int
+                if shape.reads(pc, class) {
+                    if self.go(&shape, &text, exit, at, shape.program.code[pc].y as Int) { best = at }
+                }
+            }
+        }
+        best
+    }
+
+    // Gives the part `node` its text, when a group stands at or below it: a group takes its place at
+    // once, and what it holds, or any other part, waits its turn when it has a group in it.
+    func give(&var self, tree: &Tree, shape: &Shape, node: Int, shift: Int, start: Int, end: Int) -> Result<Void, AllocError> {
+        if not shape.below[node] { return }
+        match tree.nodes[node] {
+            case Group(child, number) -> {
+                self.spans[number * 2] = start
+                self.spans[number * 2 + 1] = end
+                if shape.below[child] { try self.work.push(Resolve(node: child, shift: shift, start: start, end: end)) }
+            },
+            case _ -> { try self.work.push(Resolve(node: node, shift: shift, start: start, end: end)) }
+        }
+    }
+
+    // Gives the groups below the part their places, or the parts that hold them their text. Returns
+    // false when the notes would pass the limit.
+    func resolve(&var self, tree: &Tree, shape: &Shape, text: &[UInt8], from: Int, item: Resolve, limit: Int) -> Result<Bool, AllocError> {
+        if not shape.below[item.node] { return true }
+        let entry = shape.entries[item.node] as Int + item.shift
+        let exit = shape.ends[item.node] as Int + item.shift
+        match tree.nodes[item.node] {
+            case Group(child, number) -> {
+                self.spans[number * 2] = item.start
+                self.spans[number * 2 + 1] = item.end
+                try self.give(&tree, &shape, child, item.shift, item.start, item.end)
+            },
+            case Sequence(first, count) -> {
+                if not (try self.reach(&shape, &text, from, entry, exit, item.start, item.end, limit)) { return false }
+                var at = item.start
+                for k in 0..count {
+                    let part = tree.children[first + k]
+                    var stop = item.end
+                    if k + 1 < count {
+                        stop = self.longest(&shape, &text, shape.entries[part] as Int + item.shift,
+                                            shape.ends[part] as Int + item.shift, at, item.end)
+                        if stop < 0 { panic("regex: no way through a sequence at {}", at) }
+                    }
+                    try self.give(&tree, &shape, part, item.shift, at, stop)
+                    at = stop
+                }
+            },
+            case Alternatives(first, count) -> {
+                if not (try self.reach(&shape, &text, from, entry, exit, item.start, item.end, limit)) { return false }
+                var chosen = -1
+                for k in 0..count {
+                    let part = tree.children[first + k]
+                    if self.has(item.start, shape.entries[part] as Int + item.shift) {
+                        chosen = part
+                        break
+                    }
+                }
+                if chosen < 0 { panic("regex: no way through alternatives at {}", item.start) }
+                try self.give(&tree, &shape, chosen, item.shift, item.start, item.end)
+            },
+            case Repeat(child, least, most, _) -> {
+                let copies = if let end = most { end } else { least.max(1) }
+                if copies == 0 { return true }
+                if not (try self.reach(&shape, &text, from, entry, exit, item.start, item.end, limit)) { return false }
+                let stride = shape.strides[item.node] as Int
+                var copy = 0
+                var last = item.start
+                if item.start == item.end {
+                    // An empty text takes part once, in the last turn that is asked for, when the part can be empty.
+                    if not self.has(item.start, entry + 1) { return true }
+                    copy = (least - 1).max(0)
+                } else {
+                    var at = item.start
+                    var turn = 0
+                    while {
+                        copy = turn.min(copies - 1)
+                        last = at
+                        let body = entry + copy * stride
+                        at = self.longest(&shape, &text, body + 1, body + stride, at, item.end)
+                        if at < 0 { panic("regex: no way through a repeat at {}", last) }
+                        turn += 1
+                        if at == item.end && turn >= least { break }
+                    }
+                }
+                try self.give(&tree, &shape, child, item.shift + copy * stride, last, item.end)
+            },
+            case _ -> {}
+        }
+        true
+    }
+}

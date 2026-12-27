@@ -5,7 +5,8 @@
 public(package) static MAX_REPEAT: Int = 1000
 
 /// How many groups may stand inside one another: 200 are read, a 201st is refused.
-/// Reading a group recurses, and sawos gives a task a stack of 1 MiB.
+/// Reading a group recurses, and sawos gives a task a stack of 1 MiB: the bound holds for an
+/// optimized build, and an unoptimized one needs more stack per group.
 public(package) static MAX_GROUP_DEPTH: Int = 200
 
 /// How many bytes one pattern may have.
@@ -17,11 +18,16 @@ public(package) static MAX_PATTERN_BYTES: Int = 1 << 16
 /// alternatives at each fit well within it.
 public(package) static MAX_TREE_DEPTH: Int = 1000
 
-/// How many instructions the program of one `Regex` may have, counting what a repeat
-/// copies. A program takes 12 bytes an instruction, and the search makes a second one that
-/// reads backwards. `a{1,1000}` is a thousand; `((a{1,100}){1,100}){1,100}` is far more
-/// and is refused before the first copy that would pass the limit.
-public(package) static MAX_INSTRUCTIONS: Int = 1 << 20
+/// How many instructions the repeats of a `Regex` may add by copying their parts, all its
+/// patterns together. The text of the patterns is not counted: a list of words of any size that
+/// memory holds is taken, and each word is its own instructions. A repeat of `n` turns of a part
+/// of `k` instructions adds about `n * k`; `a{1,1000}` adds a thousand, and
+/// `((a{1,100}){1,100}){1,100}` far more and is refused before the first copy that would pass.
+public(package) static MAX_COPIED: Int = 1 << 20
+
+/// How many instructions a program may have at all, so that an instruction's place fits the 32
+/// bits that name it.
+public(package) static MAX_PROGRAM: Int = 1 << 30
 
 /// How many entries the sets of a program may have together: one for each set and class
 /// of characters that the program tells apart.
@@ -30,3 +36,13 @@ public(package) static MAX_SET_ENTRIES: Int = 1 << 24
 /// The bytes a table of states may hold, for each run of a search that is on, when a pattern
 /// asks for no other limit.
 public static DEFAULT_MEMORY: Int = 8 << 20
+
+/// The bytes of notes the groups of one match may take when a pattern asks for no other limit: a
+/// bit for each instruction of the program and byte of the match.
+public static DEFAULT_NOTES: Int = 64 << 20
+
+/// The steps one search of a pattern with a back-reference may take when a pattern asks for no
+/// other limit, counted for each line when `lines` is asked for and else for the whole search. A step
+/// is one instruction of the matcher that remembers groups, and a compared byte of a reference
+/// counts an eighth of one.
+public static DEFAULT_STEPS: Int = 4_000_000

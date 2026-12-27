@@ -118,7 +118,10 @@ func main() {
         ask("a\{1,20\}b", Syntax.Extended, false, false, Whole.Anything, 8 << 20),
         ask("é[[:alpha:]]*\\<x", Syntax.Extended, true, false, Whole.Anything, 8 << 20),
         ask("(a|b)*abb(a|b)\{5\}", Syntax.Extended, false, false, Whole.Anything, 600),
-        ask("one|two|three|four|five|six|seven", Syntax.Literal, false, false, Whole.Anything, 600)
+        ask("one|two|three|four|five|six|seven", Syntax.Literal, false, false, Whole.Anything, 600),
+        ask("(a|b)\\1c?", Syntax.Extended, false, false, Whole.Anything, 8 << 20),
+        ask("\\(x*\\)y\\1", Syntax.Basic, true, true, Whole.Word, 8 << 20),
+        ask("^(.)(.*)\\1$", Syntax.Extended, false, true, Whole.Anything, 600)
     ]
     let words = ["x", "ab", "xaby", "foo bar", "abababbaabbbab", "fooo baz\nxy", "é xplus", "zzzabbabab"]
     var number = 0
