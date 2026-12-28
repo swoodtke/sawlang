@@ -2992,7 +2992,8 @@ and moves to Saw when its gap closes:
   stream; Saw cannot name it.
 - `__saw_rt_write_error` / `__saw_rt_panic_begins` / `__saw_rt_panic`:
   `__saw_rt_write_error` has no gap of its own: it calls only `write`, which
-  Saw can declare, and is C beside the sink, whose bounded wait it shares.
+  Saw can declare, and is C beside `__saw_rt_write`, whose wait for room
+  (`poll` on a `struct pollfd`) it shares; it could be Saw once that wait is.
   The sink and `__saw_rt_panic_begins` take the output lock, so they are C for
   DF-113a's reason.
 - `__saw_rt_main_start` and the overflow handler it installs: the handler

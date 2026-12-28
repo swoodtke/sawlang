@@ -1,5 +1,5 @@
 // probe: stated
-// about: `Process.signal`, `signal_group` and `exists` send a signal of any name or number to a process or a group this program made, ask about one without sending, refuse an id of 0, below 0 or beyond a process id before any call and name the argument, answer a process nobody has `NotFound` and one that ended and is not reaped as there, and answer what the system refuses for another user's process, a stopped process and a continued one; `Child.signal` takes the same signals, with an interposed `kill` and `killpg` that let nothing else through, conformance row K376 (SL-1430)
+// about: `Process.signal`, `signal_group` and `exists` send a signal of any name or number to a process or a group this program made, ask about one without sending, refuse an id of 0, below 0 or beyond a process id before any call and name the argument, answer a process nobody has `NotFound` and one that ended and is not reaped as there, and answer what the system refuses for another user's process, as a stand-in gives it and as the system itself does for the first process of the machine, a stopped process and a continued one; `Child.signal` takes the same signals, with an interposed `kill` and `killpg` that let nothing else through, conformance row K376 (SL-1430)
 // speeds: -O0 -O2
 // c helper: process_signal_send.c
 // prints: refused before any call: 21 of 21, calls made 0
@@ -17,6 +17,7 @@
 // prints: refusals the system gives, to a signal: permission denied, not found, invalid argument
 // prints: refusals the system gives, to a group: permission denied, not found, invalid argument
 // prints: refusals the system gives, to a question: another user's is there true, nobody's false, other: invalid argument
+// prints: a process this program did not make, asked of the system: true
 // prints: asking about a process sends it nothing: true true
 // prints: every signal by its name and by its number reaches the process: true true true
 // prints: a signal this system lacks has no name: true
@@ -152,6 +153,9 @@ func main() unsafe -> Int {
     probe_fail_next(INVALID)
     let q3 = asked(Process.exists(lone))
     print("refusals the system gives, to a question: another user's is there {q1}, nobody's {q2}, other: {q3}")
+    // Signal 0 sends nothing, so the system itself answers for the first process of the machine,
+    // which another user, or a user with no right to signal it, does not own.
+    print("a process this program did not make, asked of the system: {asked(Process.exists(1))}")
     let _ = Process.signal(lone, SystemSignal.named("KILL")!)
     let _ = probe_reap(lone)
 

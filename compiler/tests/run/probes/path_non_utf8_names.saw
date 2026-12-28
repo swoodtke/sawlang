@@ -19,7 +19,8 @@
 // The name is `x` and the byte 0xFF, then 0xE9 for the rename. Linux takes
 // both, so there each line is the real operation; `tools/linux.py run-lane`
 // runs it. macOS refuses the name, and each line holds through its refusal
-// branch: the program takes any refusal and makes nothing. APFS answers
+// branch: the program takes the refusal when mkdir(2) of such a name is refused
+// too, and makes nothing. APFS answers
 // `EILSEQ` to a creation under such a name, which std reports as an error of
 // kind `Unknown` carrying the number; a sandbox answers `EPERM`
 // (`PermissionDenied`) first. An argument and a link's text are not names
@@ -34,6 +35,32 @@ import std.systemerror.{SystemError, SystemErrorKind}
 
 extern "C" {
     func getpid() safe -> Int32
+    func mkdir(path: UnsafePointer<Int8>, mode: Int) -> Int32
+    func rmdir(path: UnsafePointer<Int8>) -> Int32
+}
+
+// rwxr-xr-x
+static DIRECTORY_MODE: Int = 493
+
+// Whether the system itself takes a name that is not text in the directory
+// `work`: the answer of mkdir(2) to a directory named `x` and the byte 0xFD,
+// which is removed again. std is held to it, so a refusal that is std's own
+// cannot pass as the system's.
+func system_takes_the_name(work: String) unsafe -> Bool {
+    var name: [Int8; 4096] = [0; 4096]
+    var end = 0
+    for i in 0..work.len() {
+        name[end] = Int8.from(truncating: work.byte_at(i))
+        end = end + 1
+    }
+    name[end] = 47
+    name[end + 1] = 120
+    name[end + 2] = -3
+    let made = mkdir((&var name) as UnsafePointer<Int8>, DIRECTORY_MODE) == 0
+    if made {
+        let _ = rmdir((&var name) as UnsafePointer<Int8>)
+    }
+    return made
 }
 
 // The variable that tells the program it runs as the child.
@@ -155,7 +182,7 @@ func main() unsafe {
             var held = move file
             try! held.write(try! "one".to_data())
         },
-        case Err(_) -> nameable = true
+        case Err(_) -> nameable = not system_takes_the_name(try! work.to_string())
     }
     print("made {}", nameable)
 

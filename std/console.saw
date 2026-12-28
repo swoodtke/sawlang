@@ -33,12 +33,14 @@
 //! Every reader in the process shares one buffer, so mixing the two functions
 //! loses nothing, and neither does a read that fails or is cancelled: what it
 //! had read stays for the next one. Readers take turns, each getting whole
-//! lines. A read in thread context panics when a task of the same thread is
-//! part way through one, since that task could not finish until the read
-//! returned. `File.stdin()` reads through the same buffer, so mixing it with these
-//! loses nothing. A `File` opened on the same descriptor by a path, or a child
-//! that inherits it, sees only what this module has not read ahead, until
-//! `File.stdin().seek_current(0)` gives the read-ahead back.
+//! lines, in no promised order. A seek of `File.stdin()` lets waiting readers go
+//! first, so a loop of seeks keeps no reader out. A read in thread context
+//! panics when a task of the same thread is part way through one, since that
+//! task could not finish until the read returned. `File.stdin()` reads through
+//! the same buffer, so mixing it with these loses nothing. A `File` opened on
+//! the same descriptor by a path, or a child that inherits it, sees only what
+//! this module has not read ahead, until `File.stdin().seek_current(0)` gives
+//! the read-ahead back.
 
 import std.data.{Data}
 import std.path.{system_text}
@@ -90,6 +92,15 @@ static CARRIAGE_RETURN: Int8 = 13
 static NAP_START_MS: UInt64 = 1
 static NAP_MAX_MS: UInt64 = 32
 static NANOS_PER_MS: UInt64 = 1_000_000
+// How long a seek lets waiting readers go first while the turn is free: a waiting
+// reader looks again every `NAP_MAX_MS` at most, so it has had its look by then,
+// on a busy machine as well.
+// A seek beside a reader that cannot run, a task of its own thread, takes up to
+// this long.
+static SEEK_GRACE_NS: UInt64 = 4 * NAP_MAX_MS * NANOS_PER_MS
+// What a seek that holds back rests between two looks, so that it does not
+// contend for the lock with the readers it waits for.
+static SEEK_REST_NS: UInt64 = 100_000
 
 // The bytes read from standard input that no call has taken. The reader whose
 // turn it is holds them itself, outside the lock, since it may wait. Zero is a
@@ -109,6 +120,9 @@ struct ConsoleInput {
     // it has been read once and never again, so the next reader is told from
     // here.
     at_end: Bool
+    // How many readers have asked for the turn, found it taken, and have neither
+    // got it nor given up. A seek lets them go first.
+    waiting: Int
     slot: [Int; 4]
 }
 
@@ -149,20 +163,12 @@ enum ConsoleStep {
 /// be buffered; and `Interrupted` when the task is cancelled before a line is
 /// there.
 public func read_line() unsafe -> Result<String?, SystemError> {
-    // The park loop is this body's own, as `Command.output`'s is, so a refusal
-    // names `read_line` and the primitive it parks on.
-    var nap = NAP_START_MS
-    var turn = console_take_turn()
-    while turn.is_none() {
-        if cancelled() {
-            return SystemError.raised("read", SystemErrorKind.Interrupted)
-        }
-        sleep(Duration.ms(nap))
-        nap = console_longer(nap)
-        turn = console_take_turn()
+    // The park loop for bytes is this body's own, as `Command.output`'s is, so a
+    // refusal names `read_line` and the primitive it parks on.
+    guard var held = console_wait_for_turn() else {
+        return SystemError.raised("read", SystemErrorKind.Interrupted)
     }
-    nap = NAP_START_MS
-    var held = turn ?? Data()
+    var nap = NAP_START_MS
     var searched = 0
     while {
         if let end = console_line_end(&held, searched) {
@@ -248,19 +254,11 @@ public func read_line() unsafe blocking -> Result<String?, SystemError> {
 /// `ResourcesExhausted` when the bytes cannot be allocated, and `Interrupted`
 /// when the task is cancelled before the end.
 public func read_all() unsafe -> Result<Data, SystemError> {
-    // The park loop is this body's own, as `read_line`'s is.
-    var nap = NAP_START_MS
-    var turn = console_take_turn()
-    while turn.is_none() {
-        if cancelled() {
-            return SystemError.raised("read", SystemErrorKind.Interrupted)
-        }
-        sleep(Duration.ms(nap))
-        nap = console_longer(nap)
-        turn = console_take_turn()
+    // The park loop for bytes is this body's own, as `read_line`'s is.
+    guard var held = console_wait_for_turn() else {
+        return SystemError.raised("read", SystemErrorKind.Interrupted)
     }
-    nap = NAP_START_MS
-    var held = turn ?? Data()
+    var nap = NAP_START_MS
     while {
         if cancelled() {
             console_end_turn(move held)
@@ -326,18 +324,10 @@ public func read_all() unsafe blocking -> Result<Data, SystemError> {
 // and none at the end: what was read ahead first, else one read(2) of at most
 // `size`, so it never reads ahead itself. `File.stdin().read(size:)` is this.
 public(package) func console_read_some(size: Int) unsafe -> Result<Data, SystemError> {
-    var nap = NAP_START_MS
-    var turn = console_take_turn()
-    while turn.is_none() {
-        if cancelled() {
-            return SystemError.raised("read", SystemErrorKind.Interrupted)
-        }
-        sleep(Duration.ms(nap))
-        nap = console_longer(nap)
-        turn = console_take_turn()
+    guard var held = console_wait_for_turn() else {
+        return SystemError.raised("read", SystemErrorKind.Interrupted)
     }
-    nap = NAP_START_MS
-    var held = turn ?? Data()
+    var nap = NAP_START_MS
     while {
         if held.len() > 0 {
             return console_part(held, size)
@@ -434,12 +424,14 @@ func console_part(held: Data, size: Int) unsafe sync -> Data {
 // once, since a reader of it may wait for ever and the bytes are the reader's.
 //
 // A seek waits for the turn on the thread by yielding it, since a timed sleep
-// would link the runtime's timer into every program that seeks a file. Like a
-// read in thread context it panics when a task of this thread has the turn,
-// since that task cannot finish while
-// the seek holds the thread. A cancel does not end the wait, which only a reader
-// of a file with a position can make long, and changes nothing: sawc's own cone
-// holds no task module, which `cancelled` would add.
+// would link the runtime's timer into every program that seeks a file. It lets
+// waiting readers go first, for a grace of several of a reader's longest naps, and then takes the turn even if they have not, so a
+// reader that cannot run (a task of this thread) or another seek cannot hang it.
+// Like a read in thread context it panics when a task of this thread has the
+// turn, since that task cannot finish while the seek holds the thread. A cancel
+// does not end the wait, which only a reader of a file with a position can make
+// long, and changes nothing: sawc's own cone holds no task module, which
+// `cancelled` would add.
 // An offset that cannot be measured from where the descriptor stands, once the
 // read-ahead is counted, is `InvalidArgument`, as for any other file.
 //
@@ -450,13 +442,28 @@ func console_part(held: Data, size: Int) unsafe sync -> Data {
 //   File.position
 //   File.read
 public(package) func console_seek(offset: Int, origin: Int, moves: Bool) unsafe -> Result<Int, SystemError> {
-    var turn = console_take_turn()
+    var turn = console_take_turn(seeking: true)
+    var free_since: Int64 = 0
+    var overdue = false
     while turn.is_none() {
-        if console_reading_thread() == __saw_rt_lock_owner() {
+        let holder = console_reading_thread()
+        if holder == __saw_rt_lock_owner() {
             panic("File: a task of this thread is part way through a read of standard input, and cannot finish while this seek holds the thread; join the task first")
         }
+        if holder == 0 {
+            // Only waiting readers keep the turn from this seek.
+            let now = __saw_rt_clock_monotonic_nanos()
+            if free_since == 0 {
+                free_since = now
+            } else if (now - free_since) as UInt64 > SEEK_GRACE_NS {
+                overdue = true
+            }
+            __saw_rt_sleep_ns(SEEK_REST_NS)
+        } else {
+            free_since = 0
+        }
         __saw_rt_thread_yield()
-        turn = console_take_turn()
+        turn = console_take_turn(seeking: not overdue)
     }
     var held = turn ?? Data()
     let ahead = held.len()
@@ -494,11 +501,15 @@ func console_forget_end() sync {
 }
 
 // Takes the turn and with it the bytes no call has taken, or `None` while
-// another reader has it.
-func console_take_turn() unsafe sync -> Data? {
+// another reader has it. A reader that `joined` the waiting readers leaves them
+// as it takes it. A `seeking` call is also refused while any reader waits.
+func console_take_turn(joined: Bool = false, seeking: Bool = false) unsafe sync -> Data? {
     borrow var input = CONSOLE_INPUT.lock() {
-        if input.reader != 0 {
+        if input.reader != 0 || (seeking && input.waiting > 0) {
             return None
+        }
+        if joined {
+            input.waiting = input.waiting - 1
         }
         input.reader = __saw_rt_lock_owner()
         if not input.filled {
@@ -518,13 +529,62 @@ func console_await_turn(operation: String) unsafe sync -> Data {
     if console_reading_thread() == __saw_rt_lock_owner() {
         panic("console.{}: a task of this thread is part way through a read of standard input, and cannot finish while this read holds the thread; join the task first, or read from a task", operation)
     }
+    if let held = console_take_turn() {
+        return held
+    }
+    console_join_waiting()
+    // A turn that a seek has is given back in moments.
+    __saw_rt_thread_yield()
     var nap = NAP_START_MS
     while {
-        if let held = console_take_turn() {
+        if let held = console_take_turn(joined: true) {
             return held
         }
         __saw_rt_sleep_ns(nap * NANOS_PER_MS)
         nap = console_longer(nap)
+    }
+}
+
+// The turn for a task, waited for in the task: it parks, and a cancel ends the
+// wait with `None` and leaves the waiting readers as it found them. Every wait
+// ends in `console_take_turn(joined:)` or in `console_leave_waiting`, so the
+// count stays what it is.
+//
+// ENTRY POINTS:
+//   read_line
+//   read_all
+//   console_read_some
+func console_wait_for_turn() unsafe -> Data? {
+    if let held = console_take_turn() {
+        return held
+    }
+    console_join_waiting()
+    yield_now()
+    var nap = NAP_START_MS
+    while {
+        if let held = console_take_turn(joined: true) {
+            return held
+        }
+        if cancelled() {
+            console_leave_waiting()
+            return None
+        }
+        sleep(Duration.ms(nap))
+        nap = console_longer(nap)
+    }
+}
+
+// Counts the calling reader among those that wait for the turn.
+func console_join_waiting() sync {
+    borrow var input = CONSOLE_INPUT.lock() {
+        input.waiting = input.waiting + 1
+    }
+}
+
+// Takes the calling reader out of those that wait, for one that gives up.
+func console_leave_waiting() sync {
+    borrow var input = CONSOLE_INPUT.lock() {
+        input.waiting = input.waiting - 1
     }
 }
 

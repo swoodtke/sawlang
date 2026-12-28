@@ -41,3 +41,9 @@ off_t lseek(int fd, off_t offset, int whence) {
     }
     return system_lseek(fd, offset, whence);
 }
+
+// A process that shares standard input's file and rewinds it, as a child does
+// when it seeks: the probe's stand-in for one.
+void saw_probe_rewind_standard_input(void) {
+    lseek(0, 0, SEEK_SET);
+}

@@ -26,6 +26,15 @@ long probe_stream_id(long fd, long which) {
  * process might: a child must not get it. */
 long probe_leak_open(void) { return open("/dev/null", O_RDONLY); }
 
+/* The same at `number` or the first free one above it, far above the numbers a process holds at
+ * start, where a launch that closes only a few of them misses it. */
+long probe_leak_open_at(long number) {
+    int low = open("/dev/null", O_RDONLY);
+    int high = fcntl(low, F_DUPFD, (int)number);
+    close(low);
+    return high;
+}
+
 long probe_close(long fd) { return close((int)fd); }
 long probe_pid(void) { return getpid(); }
 long probe_group(void) { return getpgrp(); }

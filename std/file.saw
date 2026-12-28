@@ -482,8 +482,9 @@ extension File {
     /// was read ahead, so `seek_current(0)` gives back what `read_line` took too
     /// far to a child that reads the same file next. A seek that fails, and
     /// `position`, leave the read-ahead for the next read; a seek that moves lets
-    /// it go. A seek waits for a reader on another thread, and panics behind a
-    /// task of its own thread that holds the input, as a read does; an offset that
+    /// it go. A seek waits for a reader on another thread, lets a reader that waits
+    /// for the input go first, and panics behind a task of its own thread that
+    /// holds the input, as a read does; an offset that
     /// the read-ahead makes unmeasurable is `InvalidArgument`. A pipe has no
     /// position, and its seek is the error it is for any file, answered at once.
     ///

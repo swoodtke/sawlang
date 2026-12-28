@@ -9,7 +9,17 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
+
+/* A child that only waits to be signalled ends by itself after this long, so that a test that
+ * stops early, or whose runner is stopped, leaves none behind. A signal that ends it earlier
+ * does so as it would anywhere, and one it catches does not shorten the wait. */
+#define IDLE_SECONDS 120
+static void idle(void) {
+    for (time_t end = time(NULL) + IDLE_SECONDS; time(NULL) < end;) sleep(1);
+    _exit(0);
+}
 
 #define MADE_MAX 32
 static pid_t made[MADE_MAX];
@@ -51,7 +61,7 @@ long probe_make_child(long exits) {
     pid_t pid = fork();
     if (pid == 0) {
         if (exits) _exit(7);
-        for (;;) pause();
+        idle();
     }
     made[made_count++] = pid;
     return pid;
@@ -62,17 +72,17 @@ static pid_t member_pid;
 long probe_make_group(void) {
     pid_t leader = fork();
     if (leader == 0) {
-        setpgid(0, 0);
-        for (;;) pause();
+        setpgid(0, 0); // own group: the leader's wait is bounded by idle, and the test signals it
+        idle();
     }
-    setpgid(leader, leader);
+    setpgid(leader, leader); // own group: the same leader, set from the parent's side as well
     made[made_count++] = leader;
     pid_t member = fork();
     if (member == 0) {
-        setpgid(0, leader);
-        for (;;) pause();
+        setpgid(0, leader); // own group: it joins the leader's, whose idle ends it too
+        idle();
     }
-    setpgid(member, leader);
+    setpgid(member, leader); // own group: the same member, set from the parent's side as well
     made[made_count++] = member;
     member_pid = member;
     return leader;
@@ -82,10 +92,10 @@ long probe_make_group(void) {
 long probe_make_zombie_group(void) {
     pid_t leader = fork();
     if (leader == 0) {
-        setpgid(0, 0);
+        setpgid(0, 0); // own group: the leader ends at once, and the parent leaves it a zombie on purpose
         _exit(0);
     }
-    setpgid(leader, leader);
+    setpgid(leader, leader); // own group: the same leader, which has ended or ends at once
     made[made_count++] = leader;
     return leader;
 }

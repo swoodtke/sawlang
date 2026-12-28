@@ -1,5 +1,5 @@
 // probe: stated
-// about: launches that ignore a signal, 200 launches from 8 threads at once beside a thread that allocates and one that sets environment variables, all end, each child holds only the descriptors a lone one does and starts ignoring only what it was told, and this process holds the descriptors it held after the first wait that parked; the launch is a `fork`, so a lock a thread holds across it must never be needed by the child, conformance row K377 (SL-1430)
+// about: launches that ignore a signal, 200 launches from 8 threads at once beside a thread that allocates and one that sets environment variables, all end, each child holds only the descriptors a lone one does and starts ignoring only what it was told, and this process holds the descriptors it held after the first wait that parked; the launch is a `vfork` whose child makes only calls that are safe after it, until its `execve`, so a lock another thread holds across the launch is never needed by the child, conformance row K377 (SL-1430)
 // speeds: -O0 -O2
 // c helper: process_ignore_signal.c
 // prints: all 200 launches ended and their children held a lone launch's descriptors: true

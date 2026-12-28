@@ -24,6 +24,7 @@ extern "C" {
     func probe_uname(which: Int) -> UnsafePointer<Int8>
     func probe_equal(first: UnsafePointer<Int8>, second: UnsafePointer<Int8>) -> Int
     func probe_identity(k: Int) -> Int
+    // own group: it only asks whether this process leads one, and makes no group
     func probe_leads_group() -> Int
     func strdup(text: UnsafePointer<Int8>) -> UnsafePointer<Int8>
     func free(block: UnsafePointer<Int8>)
@@ -60,6 +61,7 @@ func refused_name(which: Int) unsafe -> Int {
 
 func child() unsafe {
     let first = __saw_rt_proc_lead_group()
+    // own group: the call only asks whether this process leads one, and makes no group
     let leads = probe_leads_group() != 0
     print("child lead: {first}, it leads a group of its own {leads}, again {__saw_rt_proc_lead_group()}")
 }

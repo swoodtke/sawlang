@@ -407,6 +407,15 @@ long probe_scenario(const char *name) {
         read_tries(&r, counts);
         if (!r.failed && counts[1] != 1) fail(&r, "the first thread's tries on the lock are not one", counts[1], 1);
         if (!r.failed && counts[2] < 1) fail(&r, "the second thread never tried the lock", counts[2], 1);
+    } else if (!strcmp(name, "raw terminal, begin while another thread holds the output: cooked at the first try on the lock") ||
+               !strcmp(name, "raw terminal, sink alone while another thread holds the output: cooked at the first try on the lock")) {
+        /* A holder never lets go, so the claim waits out its bound. The first try on the lock is the
+         * child's first note, and the terminal is cooked by then only if it was put back ahead of the
+         * claim: a terminal put back after the wait stays raw through it. */
+        BEGIN(name[14] == 'b' ? "raw_claim_waits_begin" : "raw_claim_waits_sink", 1, PROMPT);
+        wait_note(&r);
+        expect_cooked(&r);
+        wait_end(&r); read_rest(&r); expect_abort(&r);
     } else if (!strcmp(name, "panic in the report: its own text alone and ended by abort")) {
         BEGIN("inside_report", 0, PROMPT);
         wait_end(&r); read_rest(&r); expect_abort(&r);

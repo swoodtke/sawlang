@@ -12,6 +12,7 @@
 #include <sys/ioctl.h>
 #include <sys/wait.h>
 #include <termios.h>
+#include <time.h>
 #include <unistd.h>
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
@@ -123,9 +124,10 @@ long probe_other_session_group(void) {
     if (pipe(ready) != 0) return -1;
     other_session = fork();
     if (other_session == 0) {
-        setsid();
+        setsid(); // own group: the child waits at most two minutes, and the probe ends it sooner
         write(ready[1], "x", 1);
-        for (;;) pause();
+        for (time_t end = time(NULL) + 120; time(NULL) < end;) sleep(1);
+        _exit(0);
     }
     char c;
     read(ready[0], &c, 1);
@@ -145,10 +147,12 @@ long probe_job_start(void) {
     char *none[] = {NULL};
     posix_spawn_file_actions_init(&actions);
     posix_spawnattr_init(&attributes);
+    // own group: the job is one `sleep 100`, which ends by itself, and the probe ends it sooner
     posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP);
+    // own group: the same job
     posix_spawnattr_setpgroup(&attributes, 0);
     if (posix_spawnp(&job_pid, "sleep", &actions, &attributes, arguments, none) != 0) return -1;
-    setpgid(job_pid, job_pid);
+    setpgid(job_pid, job_pid); // own group: the same job, set from this side as well
     return job_pid;
 }
 void probe_job_end(void) {
@@ -171,6 +175,7 @@ long probe_run_session(const char *mode) {
     char *const arguments[] = {(char *)self, "child", (char *)mode, NULL};
     pid_t leader = fork();
     if (leader == 0) {
+        // own group: the child runs one fixed scenario and ends, and its terminal's master closes with this probe
         setsid();
         ioctl(slave, TIOCSCTTY, 0);
         dup2(slave, 3);

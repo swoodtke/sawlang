@@ -3560,8 +3560,8 @@ def check_blade_kept_modes(binary=None):
     """What sawc's cache, a build's lock file and a git dependency's directory keep for the owner
     alone: a package with a path dependency and a git one, built twice under a creation mask of 002,
     leaves nothing of them that the group may write (the store is held in `check_blade_object_store`).
-    The linker's own `thinlto/` entries of sawc's cache are 0664 whatever the mask is, and are not
-    checked."""
+    The linker's own `thinlto/` entries of sawc's cache follow the mask (0664 under 002, 0644 under
+    022), since the linker makes them and not sawc, and are not checked."""
     binary = binary or SELF_BUILT
     print("blade: nothing a cache, the store or a lock keeps is writable by the group", flush=True)
     root = os.path.join(WORK_DIR, "kept_modes")

@@ -57,7 +57,7 @@ const char *probe_shell(void) { return "/bin/sh"; }
 const char *probe_missing_program(void) { return "/no/such/program"; }
 const char *probe_missing_directory(void) { return "/no/such/directory/for/ignore/signal"; }
 
-long probe_leads_group(void) { return getpgrp() == getpid(); }
+long probe_leads_group(void) { return getpgrp() == getpid(); } // own group: it only asks, and makes no group
 long probe_group(void) { return getpgrp(); }
 
 #define ALLOWED_MAX 32

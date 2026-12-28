@@ -5325,6 +5325,10 @@ _SEEK_OF_A_PIPE = b"lseek failed (other error, errno 29)\n"
 _NUMBERS_20K = b"".join(b"%d\n" % n for n in range(1, 20_001))
 _MANY = 20_000
 _MANY_LINES = b"".join(b"%d\n" % n for n in range(1, _MANY + 1))
+# Lines enough that a reader kept out by seekers that never rest outlives
+# RUN_TIMEOUT.
+_STARVED = 100_000
+_STARVED_LINES = b"".join(b"%d\n" % n for n in range(1, _STARVED + 1))
 # What a helper's stand-in for read(2) or lseek(2) on standard input lasts.
 _SLOW_READ_MS, _SLOW_LSEEK_MS = 250, 300
 # A file the budget of operations yields in, so a task reading it holds the turn.
@@ -5370,9 +5374,10 @@ def standard_run(binary, args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
     command = [binary] + args
     if shell:
         command = ["/bin/sh", "-c", 'exec "$0" "$@" ' + shell] + command
-    pre = (lambda: signal.signal(signal.SIGPIPE, signal.SIG_IGN)) if ignore_sigpipe else None
     env = dict(os.environ, **extra_env) if extra_env else None
-    child = subprocess.Popen(command, cwd=OUT, stdin=stdin, stdout=stdout, stderr=stderr, preexec_fn=pre, env=env)
+    # Python ignores SIGPIPE itself and puts it back to the default in a child unless told not to.
+    child = subprocess.Popen(command, cwd=OUT, stdin=stdin, stdout=stdout, stderr=stderr,
+                             restore_signals=not ignore_sigpipe, env=env)
     try:
         time.sleep(delay)
         out, err = child.communicate(timeout=RUN_TIMEOUT)
@@ -5398,6 +5403,9 @@ def standard_output_cases(binary, emulated):
     many = path + ".many"
     with open(many, "wb") as fh:
         fh.write(_MANY_LINES)
+    starved = path + ".starved"
+    with open(starved, "wb") as fh:
+        fh.write(_STARVED_LINES)
     try:
         ordered = b"1 print\n2 File.stdout\n3 File.stderr\n4 print_error\n5 print\n"
         cases.append(("print, File and print_error to one pipe",
@@ -5425,8 +5433,7 @@ def standard_output_cases(binary, emulated):
         for ignored, want in ((False, (-signal.SIGPIPE, b"y\n", b"")), (True, (1, b"y\n", _BROKEN_PIPE))):
             child = subprocess.Popen([binary, "endless"], cwd=OUT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                      stderr=subprocess.PIPE,
-                                     preexec_fn=(lambda: signal.signal(signal.SIGPIPE, signal.SIG_IGN))
-                                     if ignored else None)
+                                     restore_signals=not ignored)
             first = os.read(child.stdout.fileno(), 2)
             child.stdout.close()
             try:
@@ -5472,6 +5479,36 @@ def standard_output_cases(binary, emulated):
                                 extra_env={"SAW_PROBE_SLOW_READ_MS": str(_SLOW_READ_MS)})
         cases.append(("a seek that comes while a reader is inside a read waits for it", busy,
                       (0, b"lines %d, sum %d\n" % (_MANY + 1, _MANY * (_MANY + 1) // 2 + 1), b"")))
+        # Seekers that never rest, beside a reader of every line: it ends, and
+        # reads each line once.
+        for seekers in (1, 3):
+            for context in ("thread", "task"):
+                with open(starved, "rb") as fh:
+                    relentless = standard_run(binary, ["seekers-%d-%s" % (seekers, context)], stdin=fh)
+                cases.append(("%d seeker%s that never rest%s, a reader in a %s" % (
+                              seekers, "" if seekers == 1 else "s", "s" if seekers == 1 else "", context), relentless,
+                              (0, b"%d lines, sum %d, failed 0\n" % (_STARVED, _STARVED * (_STARVED + 1) // 2), b"")))
+        # The stand-in lasts a seek long, so that each asks while another has the
+        # turn: who comes first, and what a wait leaves behind, hold on no timing
+        # of the host but the stand-in's.
+        for mode, source, wanted, label in (
+                ("first-asked-thread", many, b"reader first: true, line 1\n",
+                 "a reader on a thread that asks before a seek is read first"),
+                ("first-asked-task", many, b"reader first: true, line 1\n",
+                 "a reader in a task that asks before a seek is read first"),
+                ("cancelled-waiter", many, b"the waiter: interrupted\nseeks as quick as before: true\nline: 1\n",
+                 "a cancelled reader that waited leaves no wait behind"),
+                ("seek-beside-own-task", many, b"seek ends: true\nline: 1\n",
+                 "a seek ends beside a waiting task of its own thread"),
+                ("seek-past-stuck-reader", many, b"seek went first: true\nline: 1\n",
+                 "a seek ends beside a task that cannot run")):
+            with open(source, "rb") as fh:
+                ran = standard_run(binary, [mode], stdin=fh, extra_env={"SAW_PROBE_SLOW_LSEEK_MS": str(_SLOW_LSEEK_MS)})
+            cases.append((label, ran, (0, wanted, b"")))
+        with open(numbers, "rb") as fh:
+            rewound = standard_run(binary, ["rewound-behind"], stdin=fh)
+        cases.append(("a file rewound behind the read-ahead makes a position that is refused", rewound,
+                      (0, b"line: 1\nposition: invalid argument\nline: 2\n", b"")))
         code, out, err = standard_run(binary, ["error-beside-thread"], stderr=subprocess.STDOUT, delay=1)
         errors = b"e" * 100_000 + b"\n"
         cases.append(("a task's write to standard error beside a thread's to standard output: the thread's bytes whole",
@@ -5521,7 +5558,7 @@ def standard_output_cases(binary, emulated):
                      and (mode == "beside-task" or _THREAD_BYTES in out), err)
             cases.append(("a print beside a %s's write: its lines whole" % mode.split("-")[1], found, (0, True, b"")))
     finally:
-        for name in (path, numbers, many, path + ".out"):
+        for name in (path, numbers, many, starved, path + ".out"):
             if os.path.exists(name):
                 os.unlink(name)
     return cases

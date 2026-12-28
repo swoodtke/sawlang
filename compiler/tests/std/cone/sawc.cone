@@ -1,6 +1,6 @@
 # The cone of compiler/driver/src/main.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 664 declarations in 30 modules
+# 666 declarations in 30 modules
 
 std.alloc: 9
   extern __saw_rt_alloc
@@ -60,7 +60,8 @@ std.cbor: 40
   struct CborLevel
   struct CborScanFrame
 
-std.console: 17
+std.console: 19
+  extern __saw_rt_clock_monotonic_nanos
   extern __saw_rt_fs_lseek
   extern __saw_rt_fs_read
   extern __saw_rt_lock_owner
@@ -70,6 +71,7 @@ std.console: 17
   func console_await_turn
   func console_end_turn
   func console_forget_end
+  func console_join_waiting
   func console_longer
   func console_note_end
   func console_part

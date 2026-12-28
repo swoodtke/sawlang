@@ -35,6 +35,7 @@ extern "C" {
     func probe_disposition(number: Int) safe -> Int
     func probe_block(number: Int) safe
     func probe_ignore_here(number: Int) safe
+    // own group: it only asks whether this process leads one, and makes no group
     func probe_leads_group() safe -> Int
     func probe_group() safe -> Int
     func probe_allow(pid: Int) safe
@@ -103,6 +104,7 @@ func report() {
     }
     print("ignored at start: {if names.len() == 0 { "none" } else { names }}, blocked at start: {blocked}")
     if argument_or(2, "") == "group" {
+        // own group: the call only asks whether this process leads one, and makes no group
         print("leads {probe_leads_group() != 0}, group is its own {probe_group() != 0}")
     }
 }

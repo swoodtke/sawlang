@@ -1,0 +1,65 @@
+// probe: stated
+// about: a launch with `ignore_signal` of a program that passes the first look and fails in `execve` answers the failure whatever number a passed file has, so the pipe the child reports on is never one of the numbers it is given, and leaves no child of this process unreaped, conformance row K377 (SL-1430)
+// speeds: -O0 -O2
+// c helper: process_ignore_signal_failed_exec.c
+// prints: a file that is executable and no program, launched ignoring HUP, fails: true
+// prints: with a file passed at each number from 3 to 50 it fails the same way: 48 of 48
+// prints: no child is left unreaped after those launches: true
+import std.data.{Data}
+import std.env.{Env}
+import std.file.{File}
+import std.path.{Path}
+import std.process.{Command}
+import std.signal.{SystemSignal}
+
+extern "C" {
+    func probe_unreaped_child() safe -> Int
+}
+
+static FIRST_NUMBER: Int = 3
+static LAST_NUMBER: Int = 50
+static EXECUTABLE: Int = 0o755
+
+// A file the first look at a program accepts, which is there and may be executed, and which the
+// system does not take for a program: text with no interpreter named.
+func make_unexecutable() unsafe -> String {
+    let path = "{try! Env.executable_path()}.not_a_program"
+    let made = try! File.create(Path(path))
+    let _ = try! made.write(try! "not a program\n".to_data())
+    try! File.set_mode(Path(path), EXECUTABLE)
+    path
+}
+
+// How the launch of `program` ending in `execve` fails, as text, with a file of `/dev/null` passed
+// at `number` when it is not 0, or `started` when it did not fail.
+func failure(program: String, number: Int) unsafe -> String {
+    var command = Command(program: program)
+    try! command.ignore_signal(SystemSignal.named("HUP")!)
+    if number != 0 {
+        try! command.pass(try! File.open(Path("/dev/null")), number)
+    }
+    match command.spawn() {
+        case Ok(child) -> {
+            let _ = child.wait()
+            "started"
+        },
+        case Err(e) -> "{e}"
+    }
+}
+
+func main() unsafe -> Int {
+    let program = make_unexecutable()
+    let plain = failure(program, 0)
+    var same = 0
+    var every = 0
+    for number in FIRST_NUMBER..(LAST_NUMBER + 1) {
+        every = every + 1
+        if failure(program, number) == plain { same = same + 1 }
+    }
+    let nobody = probe_unreaped_child() == 0
+    let _ = File.remove(Path(program))
+    print("a file that is executable and no program, launched ignoring HUP, fails: {plain != "started"}")
+    print("with a file passed at each number from 3 to 50 it fails the same way: {same} of {every}")
+    print("no child is left unreaped after those launches: {nobody}")
+    0
+}

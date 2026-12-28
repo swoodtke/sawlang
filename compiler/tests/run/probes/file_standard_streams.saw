@@ -12,6 +12,8 @@ import std.path.{Path}
 import std.process.{Command}
 import std.systemerror.{SystemError}
 import std.task.{yield_now}
+import std.thread.{Thread}
+import std.time.{Instant}
 
 // One whole line, as long as a pipe's own writes may be cut inside.
 static LINE_LENGTH: Int = 200_000
@@ -179,6 +181,8 @@ func seek_forgets_the_end() -> Result<Void, SystemError> {
 
 extern "C" {
     func usleep(microseconds: UInt32) safe -> Int32
+    // The helper's stand-in for a child that rewinds standard input's file.
+    func saw_probe_rewind_standard_input() safe
 }
 
 static SEEKING_DONE: Atomic<Bool>
@@ -213,6 +217,238 @@ func seeks_beside_a_reader() {
     }
     let (count, sum) = thread.join()
     print("{} lines, sum {}, failed {}", count, sum, failed)
+}
+
+static FINISHED: Atomic<Bool>
+
+// A seeker that never rests: it asks for a position, or moves by none, until the
+// reader is done. The turn goes to the reader that asked first, so the reader
+// is let in however many of these ask.
+func relentless_seeker(moving: Bool) blocking -> Int {
+    var asked = 0
+    var failed = 0
+    while not FINISHED.load() {
+        let result = if moving { File.stdin().seek_current(0) } else { File.stdin().position() }
+        if result.is_err() {
+            failed += 1
+        }
+        asked += 1
+    }
+    failed
+}
+
+func every_line_on_a_thread() blocking -> (Int, Int) {
+    var count = 0
+    var sum = 0
+    while let line = try! console.read_line() {
+        count += 1
+        sum += line.to_int() ?? 1_000_000_000
+    }
+    FINISHED.store(true)
+    (count, sum)
+}
+
+func every_line_in_a_task() -> (Int, Int) {
+    var count = 0
+    var sum = 0
+    while let line = try! console.read_line() {
+        count += 1
+        sum += line.to_int() ?? 1_000_000_000
+    }
+    FINISHED.store(true)
+    (count, sum)
+}
+
+// The reader is a thread's or a task's, and `seekers` threads ask for a seek
+// without a rest all the while it reads every line.
+func reader_beside_seekers(seekers: Int, reader_is_task: Bool) {
+    var threads = Vector<Thread<Int>>()
+    for number in 0..seekers {
+        let moving = number % 2 == 1
+        try! threads.push(try! Thread.spawn { [moving] in relentless_seeker(moving) })
+    }
+    var failed = 0
+    var count = 0
+    var sum = 0
+    if reader_is_task {
+        let (c, s) = every_line_in_a_task()
+        count = c
+        sum = s
+    } else {
+        var reading = try! Thread.spawn { every_line_on_a_thread() }
+        let (c, s) = reading.join()
+        count = c
+        sum = s
+    }
+    while threads.len() > 0 {
+        var thread = threads.pop()!
+        failed += thread.join()
+    }
+    print("{} lines, sum {}, failed {}", count, sum, failed)
+}
+
+static READER_DONE: Atomic<Bool>
+// The helper's lseek(2) lasts this long, and `File.stdin()` makes one before the
+// seek's own, so a seek holds the turn for the second of them.
+static STAND_IN_MS: UInt64 = 300
+
+// Asks for a position once, and says whether the reader that came before it
+// had its line by the time this seek was over.
+func seek_noting_the_reader(input: &File) blocking -> Bool {
+    let _ = try! input.position()
+    READER_DONE.load()
+}
+
+func holder_of_the_turn() blocking {
+    let _ = try! File.stdin().position()
+}
+
+func one_line_in_a_task() -> String {
+    let line = (try! console.read_line()) ?? "(end)"
+    READER_DONE.store(true)
+    line
+}
+
+func one_line_on_a_thread() blocking -> String {
+    let line = (try! console.read_line()) ?? "(end)"
+    READER_DONE.store(true)
+    line
+}
+
+// Whoever asked first has the turn first. A first seek has the turn while the
+// helper's stand-in for lseek(2) lasts, a reader asks, a second seek asks
+// after the reader, and the reader's line is read before the second seek is
+// over.
+func first_asked_by_a_task() {
+    let input = File.stdin()
+    var holder = try! Thread.spawn { holder_of_the_turn() }
+    // The holder makes its own `File.stdin()`, and then holds the turn.
+    sleep(Duration.ms(STAND_IN_MS + STAND_IN_MS / 2 + INSIDE_MS))
+    let group = TaskGroup()
+    let reading = group.spawn(one_line_in_a_task())
+    sleep(Duration.ms(INSIDE_MS))
+    var late = try! Thread.spawn { [move input] in seek_noting_the_reader(&input) }
+    let line = reading.join()
+    holder.join()
+    print("reader first: {}, line {}", late.join(), line)
+}
+
+func first_asked_by_a_thread() {
+    let input = File.stdin()
+    var holder = try! Thread.spawn { holder_of_the_turn() }
+    sleep(Duration.ms(STAND_IN_MS + STAND_IN_MS / 2 + INSIDE_MS))
+    var reading = try! Thread.spawn { one_line_on_a_thread() }
+    sleep(Duration.ms(INSIDE_MS))
+    var late = try! Thread.spawn { [move input] in seek_noting_the_reader(&input) }
+    let line = reading.join()
+    holder.join()
+    print("reader first: {}, line {}", late.join(), line)
+}
+
+// The cases below make a seek hold the turn for as long as the stand-in lasts:
+// the holder makes its own `File.stdin()` first, which takes as long, and then
+// has the turn, so a caller that sleeps this long is inside the hold.
+static INSIDE_HOLD_MS: UInt64 = 490
+static PAST_READER: Atomic<Bool>
+// A seek that is left waiting for a reader that cannot run ends by itself, long
+// before this.
+static SEEK_ENDS_MS: Int64 = 3_000
+// Seeks timed one after another, and how much longer the same seeks may take
+// when a reader that was cancelled has left a wait behind: each would cost the
+// seek's grace, and no more than half of that is host noise.
+static TIMED_SEEKS: Int = 5
+static LEAK_LIMIT_MS: Int64 = 300
+
+// The time in milliseconds of a few seeks on a thread of their own, as the stand-in
+// makes them last. The file is made before the timing starts.
+func timed_seeks() blocking -> Int64 {
+    let input = File.stdin()
+    let started = Instant.now()
+    for _ in 0..TIMED_SEEKS {
+        let _ = try! input.position()
+    }
+    started.elapsed().as_millis() as Int64
+}
+
+func line_or_cancel() -> String {
+    match console.read_line() {
+        case Ok(line) -> line ?? "(end)",
+        case Err(e) -> "{e.kind()}"
+    }
+}
+
+// A reader that waits for the turn and is cancelled leaves nobody waiting: the
+// seeks after it take as long as before it, where a wait left behind would hold
+// each back for the seek's grace.
+func cancelled_waiter() {
+    var before = try! Thread.spawn { timed_seeks() }
+    let control = before.join()
+    var holder = try! Thread.spawn { holder_of_the_turn() }
+    sleep(Duration.ms(STAND_IN_MS + STAND_IN_MS / 2 + INSIDE_MS))
+    let group = TaskGroup()
+    let reading = group.spawn(line_or_cancel())
+    sleep(Duration.ms(INSIDE_MS))
+    reading.cancel()
+    print("the waiter: {}", reading.join())
+    holder.join()
+    var after = try! Thread.spawn { timed_seeks() }
+    let later = after.join()
+    print("seeks as quick as before: {}", later - control < LEAK_LIMIT_MS)
+    print("line: {}", (try! console.read_line()) ?? "(end)")
+}
+
+// A seek on the thread of a waiting task ends: the task cannot run until the seek
+// is over, so the seek takes the turn when its grace is.
+func seek_beside_own_task() {
+    let input = File.stdin()
+    var holder = try! Thread.spawn { holder_of_the_turn() }
+    sleep(Duration.ms(INSIDE_HOLD_MS))
+    let group = TaskGroup()
+    let reading = group.spawn(one_line_in_a_task())
+    sleep(Duration.ms(INSIDE_MS))
+    let started = Instant.now()
+    let _ = try! input.position()
+    print("seek ends: {}", started.elapsed().as_millis() as Int64 < SEEK_ENDS_MS)
+    holder.join()
+    print("line: {}", reading.join())
+}
+
+func seek_noting_the_past(input: &File) blocking {
+    let _ = try! input.position()
+    PAST_READER.store(true)
+}
+
+// A seek on another thread does not wait for ever for a task that cannot run
+// since its thread does not: the thread rests in a call of its own for longer
+// than the seek lets readers go first.
+func seek_past_a_stuck_reader() {
+    let input = File.stdin()
+    var holder = try! Thread.spawn { holder_of_the_turn() }
+    sleep(Duration.ms(INSIDE_HOLD_MS))
+    let group = TaskGroup()
+    let reading = group.spawn(one_line_in_a_task())
+    sleep(Duration.ms(INSIDE_MS))
+    var seeking = try! Thread.spawn { [move input] in seek_noting_the_past(&input) }
+    // Nothing in the call parks the task, which stays waiting for the turn.
+    let _ = usleep((PATIENCE_MS * 1000) as UInt32)
+    print("seek went first: {}", PAST_READER.load())
+    seeking.join()
+    holder.join()
+    print("line: {}", reading.join())
+}
+
+// How long the thread that cannot run its task is stuck: past the seek's
+// patience and the stand-in's lseek(2) that follows.
+static PATIENCE_MS: UInt64 = 1_800
+
+// A child that shares the file rewinds it behind the read-ahead: the position
+// is below what was handed out, and is refused.
+func rewound_behind_the_reader() -> Result<Void, SystemError> {
+    print("line: {(try console.read_line()) ?? "(end)"}")
+    saw_probe_rewind_standard_input()
+    seek_kind(File.stdin().position(), "position")
+    print("line: {(try console.read_line()) ?? "(end)"}")
+    return
 }
 
 static READING: Atomic<Bool>
@@ -528,6 +764,16 @@ func main() -> Int {
         case "seeks-and-rests" -> { try! seeks_and_rests() },
         case "seek-forgets-the-end" -> { try! seek_forgets_the_end() },
         case "seeks-beside-a-reader" -> seeks_beside_a_reader(),
+        case "seekers-1-thread" -> reader_beside_seekers(1, false),
+        case "seekers-3-thread" -> reader_beside_seekers(3, false),
+        case "seekers-1-task" -> reader_beside_seekers(1, true),
+        case "seekers-3-task" -> reader_beside_seekers(3, true),
+        case "cancelled-waiter" -> cancelled_waiter(),
+        case "seek-beside-own-task" -> seek_beside_own_task(),
+        case "seek-past-stuck-reader" -> seek_past_a_stuck_reader(),
+        case "rewound-behind" -> { try! rewound_behind_the_reader() },
+        case "first-asked-thread" -> first_asked_by_a_thread(),
+        case "first-asked-task" -> first_asked_by_a_task(),
         case "turn-held-during-lseek" -> turn_held_during_lseek(),
         case "seek-waits-for-a-busy-reader" -> seek_waits_for_a_busy_reader(),
         case "seek-waits" -> seek_waits_for_a_reader(),

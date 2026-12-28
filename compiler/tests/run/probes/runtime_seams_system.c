@@ -31,7 +31,7 @@ long probe_run_child(const char *mode, long leader) {
     const char *self = self_path();
     pid_t pid = fork();
     if (pid == 0) {
-        if (leader) setsid();
+        if (leader) setsid(); // own group: the child prints its lines and ends, and its parent waits for it
         execl(self, self, "child", mode, (char *)NULL);
         _exit(127);
     }
@@ -70,4 +70,4 @@ long probe_identity(long k) {
 }
 
 /* Whether this process leads a group of its own. */
-long probe_leads_group(void) { return getpgrp() == getpid(); }
+long probe_leads_group(void) { return getpgrp() == getpid(); } // own group: it only asks, and makes no group

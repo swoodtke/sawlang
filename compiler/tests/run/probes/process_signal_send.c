@@ -9,7 +9,17 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
+
+/* A child that only waits to be signalled ends by itself after this long, so that a test that
+ * stops early, or whose runner is stopped, leaves none behind. A signal that ends it earlier
+ * does so as it would anywhere, and one it catches does not shorten the wait. */
+#define IDLE_SECONDS 120
+static void idle(void) {
+    for (time_t end = time(NULL) + IDLE_SECONDS; time(NULL) < end;) sleep(1);
+    _exit(0);
+}
 
 #define MADE_MAX 128
 static pid_t made[MADE_MAX];
@@ -37,7 +47,10 @@ int kill(pid_t pid, int number) {
     if (!real_kill) real_kill = dlsym(RTLD_NEXT, "kill");
     calls++;
     if (pending_error) { errno = (int)pending_error; pending_error = 0; return -1; }
-    if (pid < 1 || !is_mine(pid)) { strays++; errno = EPERM; return -1; }
+    /* Signal 0 sends nothing, so it is the one call let through to a process nobody made here. */
+    if (number != 0 || pid < 1) {
+        if (pid < 1 || !is_mine(pid)) { strays++; errno = EPERM; return -1; }
+    }
     return real_kill(pid, number);
 }
 
@@ -54,7 +67,7 @@ long probe_make_child(long exits) {
     pid_t pid = fork();
     if (pid == 0) {
         if (exits) _exit(7);
-        for (;;) pause();
+        idle();
     }
     made[made_count++] = pid;
     return pid;
@@ -65,17 +78,17 @@ static pid_t member_pid;
 long probe_make_group(void) {
     pid_t leader = fork();
     if (leader == 0) {
-        setpgid(0, 0);
-        for (;;) pause();
+        setpgid(0, 0); // own group: the leader's wait is bounded by idle, and the test signals it
+        idle();
     }
-    setpgid(leader, leader);
+    setpgid(leader, leader); // own group: the same leader, set from the parent's side as well
     made[made_count++] = leader;
     pid_t member = fork();
     if (member == 0) {
-        setpgid(0, leader);
-        for (;;) pause();
+        setpgid(0, leader); // own group: it joins the leader's, whose idle ends it too
+        idle();
     }
-    setpgid(member, leader);
+    setpgid(member, leader); // own group: the same member, set from the parent's side as well
     made[made_count++] = member;
     member_pid = member;
     return leader;
@@ -117,7 +130,7 @@ long probe_make_reporter(void) {
             if (number != SIGKILL && number != SIGSTOP) sigaction(number, &action, NULL);
         }
         report(0);
-        for (;;) pause();
+        idle();
     }
     /* Not until the child has its handlers: a signal sent before would end it. */
     unsigned char ready;

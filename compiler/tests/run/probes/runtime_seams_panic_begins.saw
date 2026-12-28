@@ -11,6 +11,8 @@
 // prints: sink alone, the reader away at the pipe's edges: whole text each time true
 // prints: the sink after a begin claims the output lock no second time true
 // prints: the mark is the thread's: a second thread's panic claims the lock for itself true
+// prints: raw terminal, begin while another thread holds the output: cooked at the first try on the lock true
+// prints: raw terminal, sink alone while another thread holds the output: cooked at the first try on the lock true
 // prints: panic in the report: its own text alone and ended by abort true
 // prints: two panics at once: ended by abort true
 // prints: stack overflow alone: ended by its fault and the line there true
@@ -25,6 +27,7 @@ extern "C" {
     func __saw_rt_panic_begins(ptr: UnsafePointer<Int8>, len: Int)
     func __saw_rt_write_error(ptr: UnsafePointer<Int8>, len: Int)
     func __saw_rt_panic(ptr: UnsafePointer<Int8>, len: Int) -> Never
+    func __saw_rt_output_lock()
     func __saw_rt_terminal_set_raw(fd: Int, mode: Int) -> Int
     func probe_scenario(name: UnsafePointer<Int8>) -> Int
     func probe_big(length: Int) -> UnsafePointer<Int8>
@@ -46,6 +49,9 @@ static HOLD_MS: Int = 20000
 
 // Set by the thread that has begun, once its begin has returned.
 static BEGUN: Atomic<Int> = Atomic(0)
+
+// Set by the thread that holds the output lock, once it holds it.
+static HELD: Atomic<Int> = Atomic(0)
 
 // The lines the filler has written: it stops counting once its write blocks.
 static LINES_WRITTEN: Atomic<Int> = Atomic(0)
@@ -121,6 +127,24 @@ func begin_and_hold() unsafe -> Int {
     0
 }
 
+// A thread that holds the output lock for as long as the process lives, as a writer blocked in a write
+// does: the process ends by another thread's abort.
+func hold_output() unsafe -> Int {
+    __saw_rt_output_lock()
+    HELD.store(1)
+    probe_nap(HOLD_MS)
+    0
+}
+
+// Returns once another thread holds the output lock.
+func start_holder() unsafe {
+    var holder = try! Thread.spawn { hold_output() }
+    holder.detach()
+    while HELD.load() == 0 {
+        probe_nap(1)
+    }
+}
+
 func overflow_in_thread() -> Int {
     descend(1)
 }
@@ -169,6 +193,17 @@ func child(mode: String, length: Int) unsafe blocking {
         }
         probe_label(2)
         __saw_rt_panic(text_of(second), second.len())
+    } else if mode.equals("raw_claim_waits_begin") {
+        start_holder()
+        raw(1)
+        probe_label(1)
+        __saw_rt_panic_begins(text_of(first), first.len())
+        __saw_rt_panic(text_of(first), 0)
+    } else if mode.equals("raw_claim_waits_sink") {
+        start_holder()
+        raw(1)
+        probe_label(1)
+        __saw_rt_panic(text_of(second), second.len())
     } else if mode.equals("inside_report") {
         __saw_rt_panic_begins(text_of(first), first.len())
         __saw_rt_panic(text_of(second), second.len())
@@ -206,6 +241,8 @@ func main() unsafe blocking {
         "sink alone, the reader away at the pipe's edges: whole text each time",
         "the sink after a begin claims the output lock no second time",
         "the mark is the thread's: a second thread's panic claims the lock for itself",
+        "raw terminal, begin while another thread holds the output: cooked at the first try on the lock",
+        "raw terminal, sink alone while another thread holds the output: cooked at the first try on the lock",
         "panic in the report: its own text alone and ended by abort",
         "two panics at once: ended by abort",
         "stack overflow alone: ended by its fault and the line there"

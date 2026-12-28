@@ -2,7 +2,7 @@
 // about: a child started with `ignore_signal` (by `vfork`) has the same world as one started without it (by `posix_spawn`): the descriptors passed at their numbers whatever numbers their sources have, exactly the standard three and what it was given however many this process holds that are not close-on-exec, standard error following standard output (given, inherited, and with this process's standard output closed), a group joined, a working directory with a relative program name, and an environment replaced; each scenario is run both ways and the child's own account of its world must read the same, conformance row K377 (SL-1430)
 // speeds: -O0 -O2
 // c helper: process_ignore_signal_world.c
-// prints: nothing but the standard three, a descriptor of this process without close-on-exec left out: open 0 1 2
+// prints: nothing but the standard three, two descriptors of this process without close-on-exec, one at 200 or above, left out, by either launch: open 0 1 2 and open 0 1 2
 // prints: ten files passed at 3 to 12: open 0 1 2 3 4 5 6 7 8 9 10 11 12, contents 3=a 4=b 5=c 6=d 7=e 8=f 9=g 10=h 11=i 12=j
 // prints: three passed far apart, at 100, 3 and 50: open 0 1 2 3 50 100, contents 3=b 50=c 100=a
 // prints: standard error follows a piped standard output: streams fd 1 is ours false, fd 2 is ours false, fd 2 is fd 1 true, fd 1 open
@@ -27,6 +27,7 @@ extern "C" {
     func probe_first_byte(fd: Int) safe -> Int
     func probe_stream_id(fd: Int, which: Int) safe -> Int
     func probe_leak_open() safe -> Int
+    func probe_leak_open_at(number: Int) safe -> Int
     func probe_pid() safe -> Int
     func probe_group() safe -> Int
     func probe_group_of_parent() safe -> Int
@@ -34,6 +35,7 @@ extern "C" {
 }
 
 static HIGHEST_LOOKED_AT: Int = 300
+static LEAKED_HIGH: Int = 200
 static FIRST_LETTER: Int = 97
 
 func argument_or(index: Int, fallback: String) -> String {
@@ -184,8 +186,10 @@ func scenario(which: Int, ignoring: Bool) unsafe -> String {
     var command = command_for(ignoring)
     if which == 0 {
         let leaked = probe_leak_open()
+        let leaked_high = probe_leak_open_at(LEAKED_HIGH)
         let text = run_world(&var command, which, ignoring, 0)
         let _ = leaked
+        let _ = leaked_high
         return text
     }
     if which == 1 {
@@ -274,7 +278,7 @@ func main() unsafe -> Int {
         let forked = scenario(which, true)
         if plain == forked { same = same + 1 } else { print_error("scenario {which} differs:\n{plain}\n---\n{forked}") }
         let streams = line_of(plain, "streams ")
-        if which == 0 { print("nothing but the standard three, a descriptor of this process without close-on-exec left out: {line_of(plain, "open")}") }
+        if which == 0 { print("nothing but the standard three, two descriptors of this process without close-on-exec, one at 200 or above, left out, by either launch: {line_of(plain, "open")} and {line_of(forked, "open")}") }
         if which == 1 { print("ten files passed at 3 to 12: {line_of(plain, "open")}, {line_of(plain, "contents")}") }
         if which == 2 { print("three passed far apart, at 100, 3 and 50: {line_of(plain, "open")}, {line_of(plain, "contents")}") }
         if which == 3 { print("standard error follows a piped standard output: {streams}") }

@@ -99,6 +99,7 @@ static int start(struct run *r, const char *name, const char *mode, char *extra)
     char *const arguments[] = {(char *)self, "child", "supervise", (char *)mode, extra, NULL};
     r->leader = fork();
     if (r->leader == 0) {
+        // own group: the leader ends when its parent lets it go or ends, which closes the release pipe it reads
         setsid();
         ioctl(r->slave, TIOCSCTTY, 0);
         dup2(r->slave, 0);
@@ -297,7 +298,9 @@ void probe_supervise(const char *mode, const char *extra) {
     posix_spawnattr_t attributes;
     posix_spawn_file_actions_init(&actions);
     posix_spawnattr_init(&attributes);
+    // own group: the child's wait is bounded by probe_wait_forever, and the scenario ends it besides
     posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP);
+    // own group: the same child, whose group is its own
     posix_spawnattr_setpgroup(&attributes, 0);
     pid_t child;
     if (posix_spawn(&child, self, &actions, &attributes, arguments, none) != 0) _exit(127);
@@ -305,6 +308,7 @@ void probe_supervise(const char *mode, const char *extra) {
     sigemptyset(&one);
     sigaddset(&one, SIGTTOU);
     pthread_sigmask(SIG_BLOCK, &one, NULL);
+    // own group: it makes none, and hands the terminal to the child's group, which ends as above
     tcsetpgrp(0, child);
     long message[2] = {0, child};
     write(5, message, sizeof message);
@@ -425,7 +429,12 @@ void probe_wait_foreground(void) {
     for (int k = 0; k < 5000 && tcgetpgrp(0) != getpgrp(); k++) nanosleep(&tick, NULL);
 }
 
-void probe_wait_forever(void) { for (;;) pause(); }
+/* Waits to be signalled, and ends by itself after two minutes, so that a scenario that stops
+ * early, or whose runner is stopped, leaves no child in its group of its own. */
+void probe_wait_forever(void) {
+    for (time_t end = time(NULL) + 120; time(NULL) < end;) sleep(1);
+    _exit(0);
+}
 
 /* Reads one key from standard input; its value. */
 long probe_read_key(void) {

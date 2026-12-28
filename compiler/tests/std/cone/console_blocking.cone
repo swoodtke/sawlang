@@ -1,6 +1,6 @@
 # The cone of compiler/tests/std/cone/console_blocking.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 140 declarations in 15 modules
+# 142 declarations in 15 modules
 
 std.alloc: 6
   extern __saw_rt_alloc
@@ -15,12 +15,13 @@ std.atomic: 3
   enum MemoryOrder
   enum StoreOrder
 
-std.console: 22
+std.console: 24
   enum ConsoleStep
   extern __saw_rt_fs_read
   extern __saw_rt_fs_readable
   extern __saw_rt_lock_owner
   extern __saw_rt_sleep_ns
+  extern __saw_rt_thread_yield
   func console_already_ended
   func console_at_end
   func console_await_turn
@@ -28,6 +29,7 @@ std.console: 22
   func console_end_turn
   func console_finish_last_line
   func console_finish_line
+  func console_join_waiting
   func console_line_end
   func console_longer
   func console_note_end
