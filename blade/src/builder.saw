@@ -1573,33 +1573,44 @@ extension Builder {
     //
     // (Path deps have exactly one candidate — the depended-on package's own
     // manifest version — so an honored re-resolve is deterministic and equals the
-    // lock. Pinning a git dep to its locked rev without re-resolution is future
-    // work: build-from-lock needs the resolver's path reconstruction.)
+    // lock. A git dep is the commit the lock names: its tags are not asked, and its
+    // checkout under `.blade/deps/` is named by that commit.)
     public func resolve_deps(&self) -> Result<Resolution, BuildError> {
-        let honor = try self.lock_honored()
-        match resolve(self.manifest) {
+        let pins = try self.lock_pins()
+        match resolve_pinned(self.manifest, &pins) {
             case Ok(res) -> {
-                self.keep_lock(&res, honor)
+                self.keep_lock(&res, pins.honored)
                 move res
             },
             case Err(e) -> BuildError(msg: "dependency resolution failed: {e.text()}")
         }
     }
 
-    // Whether an existing Saw.lock is to be honored: true for a current one, an
-    // error for one that is malformed or drifted, false for none.
-    func lock_honored(&self) -> Result<Bool, BuildError> {
+    // What an existing Saw.lock pins, honored when it is current: its packages
+    // for a current one, an error for one that is malformed or drifted, and
+    // nothing, not honored, for none.
+    public func lock_pins(&self) -> Result<Pins, BuildError> {
         let lock_content = read_file("Saw.lock")
         if lock_content.is_empty() {
-            return false
+            return Pins()
         }
         guard let lock = parse_lock(lock_content) else {
             return BuildError(msg: "Saw.lock is malformed; run `blade update` to regenerate it")
         }
+        let fault = lock_problem(&lock)
+        if not fault.is_empty() {
+            return BuildError(msg: "{fault}; run `blade update` to regenerate it")
+        }
+        // A manifest whose dependencies do not read has no digest, which would
+        // read as drift and hide what is wrong with it.
+        match self.manifest.dependencies() {
+            case Ok(_) -> {},
+            case Err(e) -> { return BuildError(msg: "dependency resolution failed: cannot read root dependencies: {e}") }
+        }
         if not lock_is_current(&lock, self.manifest) {
             return BuildError(msg: "Saw.lock is out of date (Saw.toml dependencies changed); run `blade update` to re-resolve")
         }
-        return true
+        return pins_of(&lock)
     }
 
     // Write Saw.lock for `res` when no honored one exists and this is an
@@ -1619,11 +1630,11 @@ extension Builder {
     // the program's packages alone, so it never holds the runtime or what only
     // it needs.
     func image_graph(&self, runtime: String, dir: String) -> Result<Resolution, BuildError> {
-        let honor = try self.lock_honored()
-        match resolve_with_runtime(self.manifest, runtime, dir) {
+        let pins = try self.lock_pins()
+        match resolve_with_runtime_pinned(self.manifest, runtime, dir, &pins) {
             case Ok(res) -> {
                 let own = program_packages(&res, self.manifest.name())
-                self.keep_lock(&own, honor)
+                self.keep_lock(&own, pins.honored)
                 move res
             },
             case Err(e) -> BuildError(msg: "dependency resolution failed for `{self.manifest.name()}` over the runtime `{runtime}`: {e.text()}")
@@ -2364,7 +2375,9 @@ extension Builder {
     //
     // Only generated files live there, so this can never take a source file
     // with it. Dependency checkouts under `.blade/deps/` are SOURCE, not output,
-    // and survive — cleaning a build should not cost a re-clone.
+    // and survive: cleaning a build should not cost a re-clone, and Blade removes
+    // no checkout, whatever the command. `.blade/deps` may be deleted by hand at
+    // any time; the next build fetches what it needs.
     public func clean(&self) -> Result<Int, BuildError> {
         if let triple = self.layout.triple() {
             if not self.layout.clean() {
@@ -2375,7 +2388,7 @@ extension Builder {
             if not BuildLayout.clean_all() {
                 return BuildError(msg: "could not clean the build directory")
             }
-            print("     Removed the build directory")
+            print("     Removed the build directory (the checkouts under .blade/deps stay)")
         }
         0
     }

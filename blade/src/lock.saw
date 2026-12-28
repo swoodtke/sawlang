@@ -118,7 +118,8 @@ public func hash_string(s: String) -> String {
 }
 
 // A stable digest of the manifest's [dependencies] (sorted name|kind|loc|version
-// lines). Returns "0" if the deps cannot be read.
+// lines, with |subdir|rev added to a git dependency that has either). Returns "0"
+// if the deps cannot be read.
 public func manifest_deps_hash(m: Manifest) -> String {
     let deps = match m.dependencies() {
         case Ok(d) -> move d,
@@ -135,7 +136,7 @@ public func manifest_deps_hash(m: Manifest) -> String {
             case PathDep(dir) -> dir,
             case GitDep(url) -> url
         }
-        try! entries.push("{d.name}|{kind}|{loc}|{d.version}")
+        try! entries.push("{d.name}|{kind}|{loc}|{d.version}{d.pin_text()}")
         i = i + 1
     }
     entries.sort()
@@ -309,6 +310,38 @@ public func parse_lock(content: String) -> LockData? {
     }
 
     move data
+}
+
+/// What is wrong with what `lock` says, as a sentence naming the file and the
+/// package, or "": a lock comes with a repository somebody else wrote, and a
+/// package's name, version and commit become part of a directory's name and of a
+/// git command line (`pin_problem`).
+public func lock_problem(lock: &LockData) -> String {
+    var i = 0
+    while i < lock.len() {
+        let fault = pin_problem(lock.name(i), lock.version(i), lock.rev(i))
+        if not fault.is_empty() {
+            return fault
+        }
+        i = i + 1
+    }
+    ""
+}
+
+/// What a current lock pins: each locked package's version, source and commit,
+/// for the resolver to build from in place of the tags. A package without a
+/// commit is left out.
+public func pins_of(lock: &LockData) -> Pins {
+    var pins = Pins()
+    pins.honored = true
+    var i = 0
+    while i < lock.len() {
+        if not lock.rev(i).is_empty() {
+            pins.add(lock.name(i), lock.version(i), lock.source(i), lock.loc(i), lock.rev(i))
+        }
+        i = i + 1
+    }
+    move pins
 }
 
 // True if the lock's manifest_hash still matches the manifest (no drift).

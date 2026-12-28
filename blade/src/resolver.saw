@@ -5,7 +5,8 @@
 // Model (the design-64 ruling): max-satisfying, ONE version per package. A path
 // dependency has exactly one candidate — its own manifest's version. The
 // resolver reads the transitive graph in place, dedups by name, and rejects:
-//   - a name reached via two different sources (two paths) — no source
+//   - a name reached via two different sources (two directories, once links are
+//     resolved, or two repositories, subdirectories or commits) — no source
 //     unification;
 //   - a dependency cycle (names the cycle) and a self-dependency;
 //   - a resolved version that fails a requirer's version requirement (names
@@ -66,6 +67,14 @@ public struct Resolution: NoCopy {
     private declareds: Vector<String>   // source AS DECLARED (relative path / url) — the
                                 // portable value recorded in Saw.lock
     private revs: Vector<String>        // "" for path
+    // What a package's source IS, where two are compared: a path dependency's
+    // directory with its links resolved (the `declared` and `loc` columns keep
+    // the path as written), a git one's repository and subdirectory.
+    private reals: Vector<String>
+    // A git dependency's checkout directory (relative to the root package) and
+    // the subdirectory of it the package is in; "" for a path dependency.
+    private checkouts: Vector<String>
+    private subdirs: Vector<String>
     // Every dependency edge the walk met, as parallel columns: `edge_froms[k]`
     // requires `edge_tos[k]`. The root is a requirer by name though it has no
     // row. A diamond records the shared package's edge once per requirer.
@@ -90,6 +99,7 @@ extension Resolution {
         let g = Vector<String>()
         let h = Vector<String>()
         Resolution(names: move a, versions: move b, kinds: move c, locs: move d, declareds: move f, revs: move e,
+                   reals: Vector<String>(), checkouts: Vector<String>(), subdirs: Vector<String>(),
                    edge_froms: move g, edge_tos: move h, on_disk: on_disk,
                    missing_names: Vector<String>(), missing_whys: Vector<String>())
     }
@@ -116,15 +126,28 @@ extension Resolution {
     public func loc(&self, i: Int) -> String { self.locs.get(i) ?? "" }
     public func declared(&self, i: Int) -> String { self.declareds.get(i) ?? "" }
     public func rev(&self, i: Int) -> String { self.revs.get(i) ?? "" }
+    public func real(&self, i: Int) -> String { self.reals.get(i) ?? "" }
+    public func checkout(&self, i: Int) -> String { self.checkouts.get(i) ?? "" }
+    public func subdir(&self, i: Int) -> String { self.subdirs.get(i) ?? "" }
 
-    // The local directory package `i` lives in: a path dependency's own, or a
-    // git one's checkout under `.blade/deps/`, relative to the root package.
+    // The local directory package `i` lives in: a path dependency's own, or the
+    // package's directory in a git one's checkout under `.blade/deps/`, relative
+    // to the root package.
     public func directory(&self, i: Int) -> String {
         if self.kind(i).equals("git") {
-            ".blade/deps/{self.name(i)}-{self.version(i)}"
+            let held = self.checkout(i)
+            let root = if held.is_empty() { ".blade/deps/{self.name(i)}-{self.version(i)}" } else { held }
+            if self.subdir(i).is_empty() { root } else { "{root}/{self.subdir(i)}" }
         } else {
             self.loc(i)
         }
+    }
+
+    // Whether `directory(i)` is relative to the root package's directory rather
+    // than already starting from it: a git package, and a path dependency of
+    // one, are in a checkout under `.blade/`.
+    public func in_checkout(&self, i: Int) -> Bool {
+        self.kind(i).equals("git") || self.loc(i).starts_with(".blade/")
     }
 
     public func is_on_disk(&self) -> Bool { self.on_disk }
@@ -156,12 +179,79 @@ extension Resolution {
     }
 
     public func add(&var self, name: String, version: String, kind: String, loc: String, declared: String, rev: String) {
+        self.add_source(name, version, kind, loc, declared, rev, loc, "", "")
+    }
+
+    // `add` with what identifies the package's source (`real`), its checkout
+    // directory and its subdirectory of it.
+    public func add_source(&var self, name: String, version: String, kind: String, loc: String, declared: String, rev: String,
+                           real: String, checkout: String, subdir: String) {
         try! self.names.push(name)
         try! self.versions.push(version)
         try! self.kinds.push(kind)
         try! self.locs.push(loc)
         try! self.declareds.push(declared)
         try! self.revs.push(rev)
+        try! self.reals.push(real)
+        try! self.checkouts.push(checkout)
+        try! self.subdirs.push(subdir)
+    }
+}
+
+// =============================================================================
+// Pins: what a current Saw.lock fixes
+// =============================================================================
+
+/// The packages a current `Saw.lock` pins: for each, its version, source kind,
+/// location (a git one's URL) and the commit. A git dependency the lock names
+/// with the same URL is built from that commit, and its tags are not asked.
+/// `honored` is whether a lock is in force at all (an empty lock is).
+public struct Pins: NoCopy {
+    honored: Bool
+    private names: Vector<String>
+    private versions: Vector<String>
+    private kinds: Vector<String>
+    private locs: Vector<String>
+    private revs: Vector<String>
+}
+
+extension Pins {
+    public init() -> Pins {
+        Pins(honored: false, names: Vector<String>(), versions: Vector<String>(), kinds: Vector<String>(),
+             locs: Vector<String>(), revs: Vector<String>())
+    }
+
+    public func add(&var self, name: String, version: String, kind: String, loc: String, rev: String) {
+        try! self.names.push(name)
+        try! self.versions.push(version)
+        try! self.kinds.push(kind)
+        try! self.locs.push(loc)
+        try! self.revs.push(rev)
+    }
+
+    public func index_of(&self, name: String) -> Int {
+        var i = 0
+        while i < self.names.len() {
+            if (self.names.get(i) ?? "").equals(name) {
+                return i
+            }
+            i = i + 1
+        }
+        -1
+    }
+
+    public func version(&self, i: Int) -> String { self.versions.get(i) ?? "" }
+    public func kind(&self, i: Int) -> String { self.kinds.get(i) ?? "" }
+    public func loc(&self, i: Int) -> String { self.locs.get(i) ?? "" }
+    public func rev(&self, i: Int) -> String { self.revs.get(i) ?? "" }
+
+    // The index of the pin of git dependency `name` at `url`, or -1.
+    func git_pin(&self, name: String, url: String) -> Int {
+        let at = self.index_of(name)
+        if at >= 0 && self.kind(at).equals("git") && self.loc(at).equals(url) {
+            return at
+        }
+        -1
     }
 }
 
@@ -224,32 +314,71 @@ func git_url(source: DepSource) -> String {
     }
 }
 
-// The version of the checkout of `dep_name` under `.blade/deps/` that a fetch
-// for `constraint` would choose among those there, the highest that satisfies
-// it, or None when none does.
-func checked_out_version(dep_name: String, constraint: String) -> String? {
+// Whether `text` is 12 lowercase hexadecimal digits: the commit's part of a
+// checkout's name.
+func is_short_hash(text: String) -> Bool {
+    if text.len() != 12 {
+        return false
+    }
+    var i = 0
+    while i < text.len() {
+        let b = text.byte_at(i) as Int
+        if not ((b >= 48 && b <= 57) || (b >= 97 && b <= 102)) {
+            return false
+        }
+        i = i + 1
+    }
+    true
+}
+
+// The version a directory `entry` of `.blade/deps/` is a checkout of for
+// `dep_name`, or "" when it is none: `<name>-<version>-<12 hex digits of the
+// commit>`, or `<name>-<version>` as an earlier Blade named one.
+func checkout_version(dep_name: String, entry: String) -> String {
+    let prefix = "{dep_name}-"
+    if not entry.starts_with(prefix) {
+        return ""
+    }
+    var text = entry.substring(prefix.len(), entry.len())
+    if text.len() > 13 && (text.byte_at(text.len() - 13) as Int) == 45 && is_short_hash(text.substring(text.len() - 12, text.len())) {
+        text = text.substring(0, text.len() - 13)
+    }
+    if looks_like_version(text) {
+        return text
+    }
+    ""
+}
+
+// The name of the checkout of `dep_name` under `.blade/deps/` that a fetch for
+// `constraint` would choose among those there, the highest version that
+// satisfies it, or None when none does. Of two at one version the greater name
+// is taken, so the answer does not depend on the order the directory lists.
+func checked_out(dep_name: String, constraint: String) -> String? {
     guard let entries = try? Directory.list(Path(s: ".blade/deps")) else {
         return None
     }
-    let prefix = "{dep_name}-"
     var best: Version? = None
     var found: String? = None
     for entry in entries.iter() {
         let name = entry.file_name()?.shown() ?? ""
-        if not name.starts_with(prefix) {
+        let text = checkout_version(dep_name, name)
+        if text.is_empty() {
             continue
         }
-        let text = name.substring(prefix.len(), name.len())
         guard let version = try? parse_version(text) else {
             continue
         }
         if not (req_ok(constraint, version) ?? false) {
             continue
         }
-        let better = if let held = best { version > held } else { true }
+        let better = if let held = best {
+            version > held || (version == held && name > (found ?? ""))
+        } else {
+            true
+        }
         if better {
             best = version
-            found = text
+            found = name
         }
     }
     found
@@ -335,6 +464,164 @@ func normalize_path(s: String) -> String {
     b.build()
 }
 
+func two_sources(name: String, first: String, second: String) -> ResolveError {
+    ResolveError(msg: "package `{name}` is required from two different sources: `{first}` and `{second}`")
+}
+
+// The directory `dir` with its links resolved, or `dir` itself when it cannot be
+// (it is not there, or a link dangles): the package is then read from `dir`, and
+// the read says what is wrong. A real path that is no text stands as `dir` too,
+// since the graph compares these as strings.
+func real_directory(dir: String) -> String {
+    if let real = try? Path(s: dir).canonical() {
+        return (try? real.to_string()) ?? dir
+    }
+    dir
+}
+
+// What a git package's source is, where two are compared: the repository, and the
+// directory of it the package is in.
+func git_identity(url: String, subdir: String) -> String {
+    if subdir.is_empty() {
+        url
+    } else {
+        "{url} ({subdir})"
+    }
+}
+
+// Whether `path`, links resolved, is `root` or below it. A path that cannot be
+// resolved is not judged here: reading it fails with the reason.
+func is_inside(path: String, root: String) -> Bool {
+    guard let below = try? Path(s: path).canonical() else {
+        return true
+    }
+    guard let above = try? Path(s: root).canonical() else {
+        return true
+    }
+    var at: Path? = below
+    while let here = at {
+        if here == above {
+            return true
+        }
+        at = here.parent()
+    }
+    false
+}
+
+// What is wrong with what a lock says of package `name`, as a sentence that
+// begins with the file, or "": the name, the version and the commit become part
+// of a directory's name and of a git command line, so each is read as what it
+// claims to be before it is used. A path package has no commit, "".
+public func pin_problem(name: String, version: String, rev: String) -> String {
+    let fault = name_problem(name)
+    if not fault.is_empty() {
+        return "Saw.lock: package `{name}`: the name {fault}"
+    }
+    if not looks_like_version(version) {
+        return "Saw.lock: package `{name}`: `version` is `{version}`, which is not a MAJOR.MINOR.PATCH version"
+    }
+    if not rev.is_empty() && not is_commit_hash(rev) {
+        return "Saw.lock: package `{name}`: `rev` is `{rev}`, which is not a full commit hash (40 lowercase hexadecimal digits, 64 in a SHA-256 repository)"
+    }
+    ""
+}
+
+// The directory under `.blade/deps/` a git dependency is checked out in, named
+// by the commit it holds so that two commits never share one and no checkout is
+// ever at another commit than its name says. A dependency that names a package
+// of a repository (`subdir`) or a commit shares the checkout of every other
+// package of that repository at that commit, so the directory is the
+// repository's and the commit's. Any other is the package's, its version's and
+// the commit's. Every part is checked before it is passed: `name` (`name_problem`),
+// `version` (`looks_like_version`) and `rev` (`is_commit_hash`).
+func checkout_directory(name: String, url: String, version: String, rev: String, subdir: String, commit: String) -> String {
+    let short = if rev.len() > 12 { rev.substring(0, 12) } else { rev }
+    if subdir.is_empty() && commit.is_empty() {
+        return ".blade/deps/{name}-{version}-{short}"
+    }
+    ".blade/deps/{repo_slug(url)}-{short}"
+}
+
+// The checkout directory as an earlier Blade named a package's: with no commit.
+func legacy_directory(name: String, version: String) -> String {
+    ".blade/deps/{name}-{version}"
+}
+
+// The directory of the package a lock pins, or fetches: `checkout_directory`'s,
+// unless it is not there and a directory of the earlier name is, at the commit.
+// That one is used as it is, so a build with no network goes on working.
+// `on_disk` reads the commit from the files, where git may not run. The one
+// function both a build and `blade project` take the directory from.
+func pinned_directory(name: String, url: String, version: String, rev: String, subdir: String, commit: String, on_disk: Bool) -> String {
+    let named = checkout_directory(name, url, version, rev, subdir, commit)
+    if not subdir.is_empty() || not commit.is_empty() || Directory.exists(Path(s: named)) {
+        return named
+    }
+    let old = legacy_directory(name, version)
+    if Directory.exists(Path(s: old)) {
+        let at = if on_disk { recorded_head(old) } else { head_rev(old) ?? "" }
+        if at.equals(rev) {
+            return old
+        }
+    }
+    named
+}
+
+// Which checkouts were warned of, by a hash of the directory: a command that
+// resolves more than once (`blade test`) says it once.
+static WARNED_SLOTS: Int = 16
+unsafe static var WARNED: [Int; WARNED_SLOTS] = [0; WARNED_SLOTS]
+
+// Whether `dir` was warned of already; it is counted as warned from here on. A
+// directory past the table's room is warned of each time.
+func warned_before(dir: String) unsafe -> Bool {
+    var mark = 5381
+    for byte in dir.bytes() {
+        mark = (mark &* 33) &+ (byte as Int)
+    }
+    if mark == 0 {
+        mark = 1
+    }
+    var i = 0
+    while i < WARNED_SLOTS {
+        if WARNED[i] == mark {
+            return true
+        }
+        if WARNED[i] == 0 {
+            WARNED[i] = mark
+            return false
+        }
+        i = i + 1
+    }
+    false
+}
+
+// Makes `dir` a checkout of `url` at the commit `rev`, or says why it cannot be:
+// "" when it is. Blade removes and resets nothing: a directory there is used when
+// it is at `rev` and refused when it is not, since its name says its commit and
+// the only way it is at another is that somebody committed or checked out in it.
+// Local changes in one at `rev` are the user's to keep, and the build, which then
+// is not the lock's, says so once. A directory not there is fetched (`fetch_checkout`).
+func ensure_checkout(url: String, rev: String, tag: String, dir: String) -> String {
+    if Directory.exists(Path(s: dir)) {
+        guard let head = head_rev(dir) else {
+            return "{dir} is no git checkout, or git cannot read it: Blade does not remove it; move it away so that {url} at {rev} can be fetched"
+        }
+        if not head.equals(rev) {
+            return "the checkout {dir} of {url} is at {head}, and {rev} is wanted: Blade never removes or resets a checkout, so move {dir} away to have {rev} fetched"
+        }
+        guard let changed = has_local_changes(dir) else {
+            return "git cannot say whether the checkout {dir} of {url} has local changes; `git -C {dir} status` says why"
+        }
+        if changed && not warned_before(dir) {
+            print("warning: {dir} has local changes, so what is built from it is not what Saw.lock pins ({rev}); Blade leaves it as it is")
+        }
+        return ""
+    }
+    ensure_deps_dir()
+    fetch_checkout(url, rev, tag, dir)
+}
+
 // Does `v` satisfy `constraint`? None => the constraint string is malformed.
 // Empty constraint => no constraint (matches). Thin adapter over libs/semver.
 func req_ok(constraint: String, v: Version) -> Bool? {
@@ -351,6 +638,33 @@ func req_ok(constraint: String, v: Version) -> Bool? {
 // =============================================================================
 // Resolution
 // =============================================================================
+
+// What is wrong with the parts of git dependency `name` that become part of a
+// directory's name or of a git command line, or "": the name, `subdir`, `commit`
+// (`rev`) and what the lock pins at `pin`. Manifests and locks are read by their
+// own checks, which say the same; this one stands where the path is made.
+func git_source_problem(name: String, subdir: String, commit: String, pin: Int, pins: &Pins) -> String {
+    let fault = name_problem(name)
+    if not fault.is_empty() {
+        return "dependency `{name}`: the name {fault}"
+    }
+    if not subdir.is_empty() {
+        let bad = subdir_problem(subdir)
+        if not bad.is_empty() {
+            return "dependency `{name}`: `subdir` {bad}"
+        }
+    }
+    if not commit.is_empty() {
+        let bad = rev_problem(commit)
+        if not bad.is_empty() {
+            return "dependency `{name}`: `rev` {bad}"
+        }
+    }
+    if pin >= 0 {
+        return pin_problem(name, pins.version(pin), pins.rev(pin))
+    }
+    ""
+}
 
 // One pending unit of resolver work (SL-304).
 //
@@ -372,6 +686,13 @@ enum WorkItem {
         constraint: String,
         requirer: String,
         base_dir: Path,
+        // A git dependency's `subdir` and pinned `commit`, "" when it has none.
+        subdir: String,
+        commit: String,
+        // The checkout directory of the git package this edge is reached from,
+        // however many path dependencies down: a path dependency stays inside it.
+        // "" when no git package is above.
+        within: String,
     ),
     case Unwind
 }
@@ -394,6 +715,7 @@ func visit_all(
     resolution: &var Resolution,
     reqs: &var ReqList,
     stack: &var Vector<String>,
+    pins: &Pins,
 ) -> Result<Bool, ResolveError> {
     while work.len() > 0 {
         guard let item = work.pop() else {
@@ -403,10 +725,10 @@ func visit_all(
             case Unwind -> {
                 let _ = stack.pop()
             },
-            case Edge(dep_name, source, constraint, requirer, base_dir) -> {
+            case Edge(dep_name, source, constraint, requirer, base_dir, subdir, commit, within) -> {
                 let _ = try visit(
-                    dep_name, source, constraint, requirer, base_dir,
-                    &var resolution, &var reqs, &var stack, &var work,
+                    dep_name, source, constraint, requirer, base_dir, subdir, commit, within,
+                    &var resolution, &var reqs, &var stack, &var work, &pins,
                 )
             }
         }
@@ -422,10 +744,14 @@ func visit(
     constraint: String,
     requirer: String,
     base_dir: Path,
+    subdir: String,
+    commit: String,
+    within: String,
     resolution: &var Resolution,
     reqs: &var ReqList,
     stack: &var Vector<String>,
     work: &var Vector<WorkItem>,
+    pins: &Pins,
 ) -> Result<Bool, ResolveError> {
 
     // Every edge is a requirement to validate later (so conflicts name every
@@ -443,14 +769,18 @@ func visit(
     let is_git = is_git_source(source)
     var dep_loc = ""
     var declared = ""
+    var real = ""
     if is_git {
         dep_loc = git_url(source)
         declared = dep_loc
     } else {
         // Declared: the raw relative path from the manifest (portable, recorded
-        // in the lock). Loc: the normalized directory (identity + module-path).
+        // in the lock). Loc: the normalized directory (module-path). Real: the
+        // directory with its links resolved, which is what two paths are one
+        // package by.
         declared = path_dir(source)
         dep_loc = normalize_path(base_dir.join(declared).shown())
+        real = real_directory(dep_loc)
     }
 
     // Cycle FIRST: if the name is on the active resolution stack it is an
@@ -460,71 +790,148 @@ func visit(
         return ResolveError(msg: "dependency cycle: {stack_to_string(&stack)} -> {dep_name}")
     }
 
-    // Already resolved (and not an ancestor): enforce single source, then stop.
-    let existing = resolution.index_of(dep_name)
-    if existing >= 0 {
-        let prev = resolution.loc(existing)
-        if not prev.equals(dep_loc) {
-            return ResolveError(msg: "package `{dep_name}` is required from two different sources: `{prev}` and `{dep_loc}`")
-        }
-        return true
+    // A path dependency of a package in a git checkout stays in the checkout.
+    if not is_git && not within.is_empty() && not is_inside(dep_loc, within) {
+        return ResolveError(msg: "dependency `{dep_name}` of `{requirer}` is the path `{declared}`, which leaves the repository `{requirer}` is checked out from ({within}): a package of a repository takes path dependencies inside it")
     }
 
-    // Materialize the dependency's directory. A path dep is read in place; a git
-    // dep is resolved by tag (highest satisfying the requirement) and cloned
-    // into `.blade/deps/<name>-<version>/`.
+    // Already resolved (and not an ancestor): enforce single source, then stop.
+    // Two git sources are one by repository and subdirectory, two paths by the
+    // directory their links lead to. A git source and a path are compared once the
+    // checkout is there to compare (a package of a repository reached by its own
+    // path from another package of it).
+    let existing = resolution.index_of(dep_name)
+    if existing >= 0 {
+        let prev_git = resolution.kind(existing).equals("git")
+        if is_git && prev_git {
+            if not resolution.declared(existing).equals(declared) || not resolution.subdir(existing).equals(subdir) {
+                return two_sources(dep_name, git_identity(resolution.declared(existing), resolution.subdir(existing)), git_identity(declared, subdir))
+            }
+            if not commit.is_empty() && not resolution.rev(existing).equals(commit) {
+                return ResolveError(msg: "package `{dep_name}` is required at two different commits: `{resolution.rev(existing)}` and `{commit}` (git {dep_loc})")
+            }
+            return true
+        }
+        if not is_git {
+            if not resolution.real(existing).equals(real) {
+                let prev = if prev_git { git_identity(resolution.declared(existing), resolution.subdir(existing)) } else { resolution.loc(existing) }
+                return two_sources(dep_name, prev, dep_loc)
+            }
+            return true
+        }
+    }
+
+    // Materialize the dependency's directory. A path dep is read in place. A git
+    // dep is at the commit `rev` names, or the lock pins, or else the highest tag
+    // satisfying the requirement, in a checkout under `.blade/deps/`.
     var dep_dir = Path(s: dep_loc)
     var resolved_kind = "path"
     var resolved_version = ""
     var resolved_rev = ""
+    var checkout = ""
+
+    if is_git {
+        let fault = git_source_problem(dep_name, subdir, commit, pins.git_pin(dep_name, dep_loc), &pins)
+        if not fault.is_empty() {
+            return ResolveError(msg: fault)
+        }
+    }
 
     if is_git && resolution.is_on_disk() {
         resolved_kind = "git"
-        guard let version = checked_out_version(dep_name, constraint) else {
-            let wanted = if constraint.is_empty() { "" } else { " that satisfies `{constraint}`" }
-            resolution.add_missing(dep_name, "no checkout of {dep_loc}{wanted} is under .blade/deps; `blade build` fetches one")
+        let at = pins.git_pin(dep_name, dep_loc)
+        if not commit.is_empty() {
+            checkout = checkout_directory(dep_name, dep_loc, "", commit, subdir, commit)
+            resolved_rev = commit
+        } else if at >= 0 {
+            checkout = pinned_directory(dep_name, dep_loc, pins.version(at), pins.rev(at), subdir, "", true)
+            resolved_version = pins.version(at)
+            resolved_rev = pins.rev(at)
+        } else if not subdir.is_empty() {
+            resolution.add_missing(dep_name, "no commit of {dep_loc} is locked for it; `blade build` fetches one")
+            return true
+        } else {
+            guard let held = checked_out(dep_name, constraint) else {
+                let wanted = if constraint.is_empty() { "" } else { " that satisfies `{constraint}`" }
+                resolution.add_missing(dep_name, "no checkout of {dep_loc}{wanted} is under .blade/deps; `blade build` fetches one")
+                return true
+            }
+            resolved_version = checkout_version(dep_name, held)
+            checkout = ".blade/deps/{held}"
+        }
+        if not Directory.exists(Path(s: checkout)) {
+            resolution.add_missing(dep_name, "no checkout of {dep_loc} at {resolved_rev} is under .blade/deps; `blade build` fetches one")
             return true
         }
-        resolved_version = version
-        dep_dir = Path(s: ".blade/deps/{dep_name}-{version}")
+        dep_dir = if subdir.is_empty() { Path(s: checkout) } else { Path(s: checkout).join(subdir) }
     } else if is_git {
         resolved_kind = "git"
-        guard let cands = ls_remote_tags(dep_loc) else {
-            return ResolveError(msg: "git ls-remote failed for `{dep_loc}` (dependency `{dep_name}`)")
-        }
-        // Pick the highest tag version satisfying the requirement.
-        var best = -1
-        var best_ver: Version? = None
-        var k = 0
-        while k < cands.len() {
-            guard let cv = try? parse_version(cands.version(k)) else {
-                k = k + 1
-                continue
+        var tag = ""
+        let at = pins.git_pin(dep_name, dep_loc)
+        if not commit.is_empty() {
+            resolved_rev = commit
+        } else if at >= 0 {
+            resolved_version = pins.version(at)
+            resolved_rev = pins.rev(at)
+        } else {
+            guard let cands = ls_remote_tags(dep_loc) else {
+                return ResolveError(msg: "git ls-remote failed for `{dep_loc}` (dependency `{dep_name}`)")
             }
-            let matched = req_ok(constraint, cv) ?? false
-            if matched {
-                let is_better = if let bv = best_ver { cv > bv } else { true }
-                if is_better {
-                    best = k
-                    best_ver = cv
+            // Pick the highest tag version satisfying the requirement.
+            var best = -1
+            var best_ver: Version? = None
+            var k = 0
+            while k < cands.len() {
+                guard let cv = try? parse_version(cands.version(k)) else {
+                    k = k + 1
+                    continue
                 }
+                let matched = req_ok(constraint, cv) ?? false
+                if matched {
+                    let is_better = if let bv = best_ver { cv > bv } else { true }
+                    if is_better {
+                        best = k
+                        best_ver = cv
+                    }
+                }
+                k = k + 1
             }
-            k = k + 1
+            if best < 0 {
+                return ResolveError(msg: "no tagged version of `{dep_name}` satisfies `{constraint}` (git {dep_loc})")
+            }
+            resolved_version = cands.version(best)
+            resolved_rev = cands.rev(best)
+            tag = cands.tag(best)
         }
-        if best < 0 {
-            return ResolveError(msg: "no tagged version of `{dep_name}` satisfies `{constraint}` (git {dep_loc})")
+        checkout = pinned_directory(dep_name, dep_loc, resolved_version, resolved_rev, subdir, commit, false)
+        let problem = ensure_checkout(dep_loc, resolved_rev, tag, checkout)
+        if not problem.is_empty() {
+            return ResolveError(msg: "dependency `{dep_name}`: {problem}")
         }
-        resolved_version = cands.version(best)
-        resolved_rev = cands.rev(best)
-        let checkout = ".blade/deps/{dep_name}-{resolved_version}"
-        let checkout_path = Path(s: checkout)
-        if not Directory.exists(checkout_path) {
-            ensure_deps_dir()
-            if not clone_tag(dep_loc, cands.tag(best), checkout) {
-                return ResolveError(msg: "git clone of `{dep_name}` {cands.tag(best)} failed")
+        dep_dir = if subdir.is_empty() { Path(s: checkout) } else { Path(s: checkout).join(subdir) }
+        if not subdir.is_empty() {
+            let named = "dependency `{dep_name}`: the repository {dep_loc} at commit {resolved_rev}"
+            if not Directory.exists(dep_dir) {
+                return ResolveError(msg: "{named} has no directory `{subdir}`")
+            }
+            if not is_inside(dep_dir.shown(), checkout) {
+                return ResolveError(msg: "{named} has `{subdir}` outside the repository: a link in the path leads out of the checkout")
             }
         }
-        dep_dir = checkout_path
+        if not File.exists(dep_dir.join("Saw.toml")) {
+            let at_path = if subdir.is_empty() { "its root" } else { "`{subdir}`" }
+            return ResolveError(msg: "dependency `{dep_name}`: the repository {dep_loc} at commit {resolved_rev} has no Saw.toml in {at_path}")
+        }
+    }
+
+    if is_git {
+        real = real_directory(dep_dir.shown())
+        if existing >= 0 {
+            if resolution.real(existing).equals(real) {
+                return true
+            }
+            return two_sources(dep_name, resolution.loc(existing), git_identity(declared, subdir))
+        }
     }
 
     if resolution.is_on_disk() && not File.exists(dep_dir.join("Saw.toml")) {
@@ -540,10 +947,10 @@ func visit(
         case Ok(x) -> x,
         case Err(e) -> { return ResolveError(msg: "cannot read manifest for `{dep_name}`: {e}") }
     }
-    if not is_git {
+    if resolved_version.is_empty() {
         resolved_version = m.version()
     }
-    resolution.add(dep_name, resolved_version, resolved_kind, dep_loc, declared, resolved_rev)
+    resolution.add_source(dep_name, resolved_version, resolved_kind, dep_loc, declared, resolved_rev, real, checkout, subdir)
 
     // ENTER the package: its name joins the ancestor stack, and an `Unwind`
     // marker is queued beneath its edges to take the name back off once the
@@ -566,6 +973,9 @@ func visit(
             constraint: sd.version,
             requirer: dep_name,
             base_dir: dep_dir,
+            subdir: sd.subdir,
+            commit: sd.commit,
+            within: if is_git { checkout } else { within },
         ))
         j = j + 1
     }
@@ -577,7 +987,7 @@ func visit(
 
 // After the graph is built, check every resolved version against all the
 // requirements recorded for its name.
-func validate(resolution: &Resolution, reqs: &ReqList) -> Result<Bool, ResolveError> {
+func validate(resolution: &Resolution, reqs: &ReqList, pins: &Pins) -> Result<Bool, ResolveError> {
     var i = 0
     while i < resolution.len() {
         let name = resolution.name(i)
@@ -626,6 +1036,34 @@ func validate(resolution: &Resolution, reqs: &ReqList) -> Result<Bool, ResolveEr
                 }
                 r = r + 1
             }
+            // A package the lock fixed cannot move to meet a requirement that came
+            // later (a path dependency edited since); the way out is named.
+            let at = pins.git_pin(name, resolution.loc(i))
+            if at >= 0 && pins.version(at).equals(ver_str) {
+                var needs = Vector<String>()
+                var q = 0
+                while q < reqs.len() {
+                    let cons = reqs.constraint(q)
+                    if reqs.name(q).equals(name) && not cons.is_empty() && not (req_ok(cons, ver) ?? true) {
+                        try! needs.push("`{reqs.requirer(q)}` needs {cons}")
+                    }
+                    q = q + 1
+                }
+                try! b.append("\n`Saw.lock` pins `")
+                try! b.append(name)
+                try! b.append("` at ")
+                try! b.append(ver_str)
+                try! b.append(", and ")
+                var n = 0
+                while n < needs.len() {
+                    if n > 0 {
+                        try! b.append(", ")
+                    }
+                    try! b.append(needs.get(n) ?? "")
+                    n = n + 1
+                }
+                try! b.append("; `blade update` picks a version again")
+            }
             return ResolveError(msg: b.build())
         }
 
@@ -636,7 +1074,13 @@ func validate(resolution: &Resolution, reqs: &ReqList) -> Result<Bool, ResolveEr
 
 // Resolve the full transitive path-dependency graph of `root`.
 public func resolve(root: Manifest) -> Result<Resolution, ResolveError> {
-    resolve_into(root, Resolution())
+    resolve_into(root, Resolution(), &Pins())
+}
+
+/// `resolve`, with the packages a current `Saw.lock` pins taken from it: a git
+/// dependency is the locked commit, and its tags are not asked.
+public func resolve_pinned(root: Manifest, pins: &Pins) -> Result<Resolution, ResolveError> {
+    resolve_into(root, Resolution(), &pins)
 }
 
 // The requirer an image's runtime edge carries. It is no package's name, so no
@@ -653,10 +1097,16 @@ func runtime_requirer() -> String {
 /// when they name two; the program may not share a name with a package of the
 /// runtime. Git runs once, whatever the answer is used for.
 public func resolve_with_runtime(root: Manifest, runtime_name: String, runtime_dir: String) -> Result<Resolution, ResolveError> {
+    resolve_with_runtime_pinned(root, runtime_name, runtime_dir, &Pins())
+}
+
+/// `resolve_with_runtime`, with the packages a current `Saw.lock` pins
+/// (`resolve_pinned`).
+public func resolve_with_runtime_pinned(root: Manifest, runtime_name: String, runtime_dir: String, pins: &Pins) -> Result<Resolution, ResolveError> {
     var work = Vector<WorkItem>()
     try! work.push(WorkItem.Edge(dep_name: runtime_name, source: DepSource.PathDep(dir: runtime_dir), constraint: "",
-                                 requirer: runtime_requirer(), base_dir: root.root_dir))
-    let found = try resolve_onto(root, Resolution(), move work)
+                                 requirer: runtime_requirer(), base_dir: root.root_dir, subdir: "", commit: "", within: ""))
+    let found = try resolve_onto(root, Resolution(), move work, &pins)
     if found.index_of(root.name()) >= 0 {
         let at = found.loc(found.index_of(root.name()))
         return ResolveError(msg: "`{root.name()}` is this package's name and a package's of its runtime ({at}): a program can hold one package of a name, so rename this one")
@@ -694,7 +1144,8 @@ public func program_packages(res: &Resolution, root_name: String) -> Resolution 
     var r = 0
     while r < res.len() {
         if reached.get(r) ?? false {
-            own.add(res.name(r), res.version(r), res.kind(r), res.loc(r), res.declared(r), res.rev(r))
+            own.add_source(res.name(r), res.version(r), res.kind(r), res.loc(r), res.declared(r), res.rev(r),
+                           res.real(r), res.checkout(r), res.subdir(r))
         }
         r = r + 1
     }
@@ -715,16 +1166,22 @@ public func program_packages(res: &Resolution, root_name: String) -> Resolution 
 // (`missing_name`) with what only it requires left out. Every other error is
 // `resolve`'s.
 public func resolve_on_disk(root: Manifest) -> Result<Resolution, ResolveError> {
-    resolve_into(root, Resolution(on_disk: true))
+    resolve_into(root, Resolution(on_disk: true), &Pins())
 }
 
-func resolve_into(root: Manifest, start: Resolution) -> Result<Resolution, ResolveError> {
-    resolve_onto(root, move start, Vector<WorkItem>())
+// `resolve_on_disk`, finding a git dependency of a subdirectory at the commit
+// `pins` names.
+public func resolve_on_disk_pinned(root: Manifest, pins: &Pins) -> Result<Resolution, ResolveError> {
+    resolve_into(root, Resolution(on_disk: true), &pins)
+}
+
+func resolve_into(root: Manifest, start: Resolution, pins: &Pins) -> Result<Resolution, ResolveError> {
+    resolve_onto(root, move start, Vector<WorkItem>(), &pins)
 }
 
 // `resolve_into` with `first` at the bottom of the worklist, so visited after
 // every edge of the root's.
-func resolve_onto(root: Manifest, start: Resolution, first: Vector<WorkItem>) -> Result<Resolution, ResolveError> {
+func resolve_onto(root: Manifest, start: Resolution, first: Vector<WorkItem>, pins: &Pins) -> Result<Resolution, ResolveError> {
     var resolution = move start
     var reqs = ReqList()
     var stack = Vector<String>()
@@ -749,14 +1206,17 @@ func resolve_onto(root: Manifest, start: Resolution, first: Vector<WorkItem>) ->
             constraint: d.version,
             requirer: root.name(),
             base_dir: root.root_dir,
+            subdir: d.subdir,
+            commit: d.commit,
+            within: "",
         ))
         i = i + 1
     }
     push_reversed(&var work, &var seeds)
 
-    let _ = try visit_all(&var work, &var resolution, &var reqs, &var stack)
+    let _ = try visit_all(&var work, &var resolution, &var reqs, &var stack, &pins)
 
-    let _ = try validate(&resolution, &reqs)
+    let _ = try validate(&resolution, &reqs, &pins)
 
     move resolution
 }

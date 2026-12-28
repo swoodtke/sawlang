@@ -1,14 +1,20 @@
 // Git integration for Blade (design 64 B5) — shells out to the `git` CLI (no
 // bindings). Tags name versions: `git ls-remote --tags <url>` is parsed into
 // (version, commit-sha) candidates; a chosen tag is checked out into
-// `.blade/deps/<name>-<version>/`. Local `file://` repositories are used by the
-// tests, so no network is ever required.
+// `.blade/deps/<name>-<version>-<commit>/` (or, for a package of a repository or a
+// commit, `.blade/deps/<repository>-<commit>/`). Blade never removes or changes a
+// checkout: a directory is named for its commit, and only the clone a fetch makes
+// beside it (`*.part`) is Blade's to remove. Local `file://` repositories are used
+// by the tests, so no network is ever required.
 
 // =============================================================================
 // Tag candidates (columnar)
 // =============================================================================
 
 import std.process.{Command}
+import std.directory.{Directory}
+import std.file.{File}
+import std.path.{Path}
 public struct GitTags: NoCopy {
     private versions: Vector<String>   // "1.2.0"
     private tags: Vector<String>       // the git ref name, e.g. "v1.2.0" (for cloning)
@@ -57,8 +63,9 @@ extension GitTags {
 // Parsing
 // =============================================================================
 
-// True if `s` is a bare MAJOR.MINOR.PATCH of non-negative integers.
-func looks_like_version(s: String) -> Bool {
+/// True if `s` is a bare MAJOR.MINOR.PATCH, each a run of decimal digits. Nothing
+/// else is a version of a checkout: the text becomes part of a directory name.
+public func looks_like_version(s: String) -> Bool {
     let parts = try! s.split(".")
     if parts.len() != 3 {
         return false
@@ -69,10 +76,29 @@ func looks_like_version(s: String) -> Bool {
         if p.is_empty() {
             return false
         }
-        guard let n = p.to_int() else {
-            return false
+        var k = 0
+        while k < p.len() {
+            let b = p.byte_at(k) as Int
+            if b < 48 || b > 57 {
+                return false
+            }
+            k = k + 1
         }
-        if n < 0 {
+        i = i + 1
+    }
+    true
+}
+
+/// True if `s` is a full commit hash: 40 lowercase hexadecimal digits, 64 in a
+/// SHA-256 repository. A hash is part of a directory name and of a git command line.
+public func is_commit_hash(s: String) -> Bool {
+    if s.len() != 40 && s.len() != 64 {
+        return false
+    }
+    var i = 0
+    while i < s.len() {
+        let b = s.byte_at(i) as Int
+        if not ((b >= 48 && b <= 57) || (b >= 97 && b <= 102)) {
             return false
         }
         i = i + 1
@@ -123,6 +149,11 @@ public func parse_ls_remote(output: String) -> GitTags {
         if not ref.starts_with("refs/tags/") {
             continue
         }
+        // A repository answers for itself: what is not a commit hash never
+        // becomes a directory name.
+        if not is_commit_hash(sha) {
+            continue
+        }
         let tag_name = strip_peeled(ref.substring(10, ref.len()))  // after "refs/tags/"
         let version = tag_version(tag_name)
         if not version.is_empty() {
@@ -136,10 +167,49 @@ public func parse_ls_remote(output: String) -> GitTags {
 // Commands
 // =============================================================================
 
+// The variables `git rev-parse --local-env-vars` lists: the ones that name the
+// repository, the index or the objects git works on, which a process git started
+// (a hook) hands down and which then point git at that repository instead of the
+// one a call names. Two of that list are left alone, `GIT_CONFIG_PARAMETERS` and
+// `GIT_CONFIG_COUNT`: they name no repository but carry settings, by which a
+// build machine gives git its credentials or a mirror.
+func local_environment() -> Vector<String> {
+    var names = Vector<String>()
+    try! names.push("GIT_ALTERNATE_OBJECT_DIRECTORIES")
+    try! names.push("GIT_CONFIG")
+    try! names.push("GIT_OBJECT_DIRECTORY")
+    try! names.push("GIT_DIR")
+    try! names.push("GIT_WORK_TREE")
+    try! names.push("GIT_IMPLICIT_WORK_TREE")
+    try! names.push("GIT_GRAFT_FILE")
+    try! names.push("GIT_INDEX_FILE")
+    try! names.push("GIT_NO_REPLACE_OBJECTS")
+    try! names.push("GIT_REPLACE_REF_BASE")
+    try! names.push("GIT_PREFIX")
+    try! names.push("GIT_SHALLOW_FILE")
+    try! names.push("GIT_COMMON_DIR")
+    move names
+}
+
+// The one place a git process is made: `git ARGS...` without the variables of
+// `local_environment`, so that what it answers depends on the directory it is
+// told to work in and not on the process that started Blade (a pre-commit hook
+// has `GIT_INDEX_FILE` set to the index of the commit being made).
+//
+// ENTRY POINTS: ls_remote_tags, clone_tag, checkout_rev, git_output
+func git_command(args: Vector<String>) -> Command {
+    var cmd = Command(program: "git")
+    let names = local_environment()
+    for name in names.iter() {
+        try! cmd.remove_env(name)
+    }
+    try! cmd.args(move args)
+    move cmd
+}
+
 // `git ls-remote --tags <url>` -> parsed candidates, or None if git fails.
 public func ls_remote_tags(url: String) -> GitTags? {
-    var cmd = Command(program: "git")
-    try! cmd.args(["ls-remote", "--tags", url])
+    let cmd = git_command(["ls-remote", "--tags", "--", url])
     guard let out = try? cmd.output() else {
         return None
     }
@@ -151,8 +221,7 @@ public func ls_remote_tags(url: String) -> GitTags? {
 
 // Shallow-clone a specific tag into `dir`. True on success.
 public func clone_tag(url: String, tag: String, dir: String) -> Bool {
-    var cmd = Command(program: "git")
-    try! cmd.args(["clone", "--depth", "1", "--branch", tag, url, dir])
+    let cmd = git_command(["clone", "--depth", "1", "--branch", tag, "--", url, dir])
     match cmd.wait() {
         case Ok(status) -> status.success(),
         case Err(_) -> false
@@ -163,8 +232,7 @@ public func clone_tag(url: String, tag: String, dir: String) -> Bool {
 // success. A full clone is used because a depth-1 clone cannot always reach an
 // arbitrary rev; the checkout pins the exact commit the lock recorded.
 public func checkout_rev(url: String, rev: String, dir: String) -> Bool {
-    var clone = Command(program: "git")
-    try! clone.args(["clone", url, dir])
+    let clone = git_command(["clone", "--quiet", "--", url, dir])
     let clone_ok = match clone.wait() {
         case Ok(status) -> status.success(),
         case Err(_) -> false
@@ -172,10 +240,165 @@ public func checkout_rev(url: String, rev: String, dir: String) -> Bool {
     if not clone_ok {
         return false
     }
-    var co = Command(program: "git")
-    try! co.args(["-C", dir, "checkout", "--quiet", rev])
+    let co = git_command(["-C", dir, "checkout", "--quiet", rev])
     match co.wait() {
         case Ok(status) -> status.success(),
         case Err(_) -> false
     }
+}
+
+// =============================================================================
+// Checkouts
+// =============================================================================
+
+// The text `git ARGS...` prints on standard output, trimmed, or None when git
+// fails to run or exits non-zero.
+func git_output(args: Vector<String>) -> String? {
+    let cmd = git_command(move args)
+    guard let out = try? cmd.output() else {
+        return None
+    }
+    if not out.success() {
+        return None
+    }
+    out.stdout.trim()
+}
+
+/// The commit a checkout in `dir` is at, or None when `dir` is no checkout of
+/// its own: a directory with no `.git` would otherwise answer with the commit of
+/// whatever repository holds it.
+public func head_rev(dir: String) -> String? {
+    if not (Directory.exists(Path(s: "{dir}/.git")) || File.exists(Path(s: "{dir}/.git"))) {
+        return None
+    }
+    var args = Vector<String>()
+    try! args.push("-C")
+    try! args.push(dir)
+    try! args.push("rev-parse")
+    try! args.push("HEAD")
+    git_output(move args)
+}
+
+/// The commit `dir`'s `.git/HEAD` names, read as a file with no git run, or ""
+/// when it names a branch or is not there. A checkout Blade makes is at a
+/// detached commit, so this is its commit; `blade project` takes it where it may
+/// run no git.
+public func recorded_head(dir: String) -> String {
+    var file = match File.open(Path(s: "{dir}/.git/HEAD")) {
+        case Ok(handle) -> move handle,
+        case Err(_) -> { return "" }
+    }
+    let data = match file.read() {
+        case Ok(bytes) -> move bytes,
+        case Err(_) -> { return "" }
+    }
+    let text = (try? data.to_string()) ?? ""
+    let head = text.trim()
+    if is_commit_hash(head) {
+        return head
+    }
+    ""
+}
+
+/// Whether the checkout in `dir` differs from its commit in a file git tracks or
+/// holds a file it does not ignore; None when git cannot say. The call names
+/// what it counts (`--untracked-files=normal`) so a user's `status.showUntrackedFiles`
+/// does not change the answer, and takes no lock that rewrites the index.
+public func has_local_changes(dir: String) -> Bool? {
+    var args = Vector<String>()
+    try! args.push("--no-optional-locks")
+    try! args.push("-C")
+    try! args.push(dir)
+    try! args.push("status")
+    try! args.push("--porcelain")
+    try! args.push("--untracked-files=normal")
+    guard let text = git_output(move args) else {
+        return None
+    }
+    not text.is_empty()
+}
+
+extern "C" {
+    func getpid() safe -> Int32
+}
+
+/// Fetches `url` at the commit `rev` into a new directory `dir`, or says why it
+/// cannot: "" when it is there. A `tag` is cloned shallow, any other commit
+/// checked out of a full clone. The clone is made beside `dir`, under a name of
+/// this process, checked to be at `rev` and renamed into place, so a run cut off
+/// part way leaves nothing that is taken for a checkout. Of two runs that fetch
+/// at once, the one whose rename fails uses what the other put there.
+public func fetch_checkout(url: String, rev: String, tag: String, dir: String) -> String {
+    let part = "{dir}.{getpid()}.part"
+    let _ = remove_part(part)
+    let fetched = if tag.is_empty() { checkout_rev(url, rev, part) } else { clone_tag(url, tag, part) }
+    if not fetched {
+        let _ = remove_part(part)
+        return if tag.is_empty() { "git could not check out {rev} of {url}" } else { "git clone of {url} {tag} failed" }
+    }
+    let got = head_rev(part) ?? ""
+    if not got.equals(rev) {
+        let _ = remove_part(part)
+        return "{url} {tag} is at {got}, not {rev}, which it was a moment ago: resolve again"
+    }
+    match File.rename(Path(s: part), Path(s: dir)) {
+        case Ok(_) -> "",
+        case Err(e) -> {
+            let _ = remove_part(part)
+            if (head_rev(dir) ?? "").equals(rev) {
+                return ""
+            }
+            "could not move the clone of {url} into {dir}: {e}"
+        }
+    }
+}
+
+// Removes the directory of a fetch `part`, which only Blade makes: the one name
+// this takes is `.blade/deps/<name>.<process>.part`. Anything else is the user's,
+// and False. Nothing else of Blade removes a checkout.
+func remove_part(part: String) -> Bool {
+    if not part.starts_with(".blade/deps/") || not part.ends_with(".part") || part.contains("..") {
+        return false
+    }
+    var cmd = Command(program: "rm")
+    try! cmd.args(["-rf", "--", part])
+    match cmd.wait() {
+        case Ok(status) -> status.success(),
+        case Err(_) -> false
+    }
+}
+
+/// The name of the repository `url` names: its last segment without `.git`, in
+/// characters a directory name takes, "repo" when it has none.
+public func repo_slug(url: String) -> String {
+    var text = url
+    while text.ends_with("/") {
+        text = text.substring(0, text.len() - 1)
+    }
+    if text.ends_with(".git") {
+        text = text.substring(0, text.len() - 4)
+    }
+    var start = 0
+    var i = 0
+    while i < text.len() {
+        let b = text.byte_at(i) as Int
+        if b == 47 || b == 58 {
+            start = i + 1
+        }
+        i = i + 1
+    }
+    let last = text.substring(start, text.len())
+    var out = StringBuilder()
+    var k = 0
+    while k < last.len() {
+        let b = last.byte_at(k) as Int
+        let plain = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 45 || b == 46 || b == 95
+        try! out.append(if plain { last.substring(k, k + 1) } else { "_" })
+        k = k + 1
+    }
+    let name = out.build()
+    if name.is_empty() || name.equals(".") || name.equals("..") {
+        return "repo"
+    }
+    name
 }

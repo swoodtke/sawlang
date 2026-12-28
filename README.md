@@ -1100,9 +1100,14 @@ jsonx = { git = "https://github.com/u/jsonx", version = "^1.2.0" }
 Every dependency names a `path` or a `git` source; a bare version string such
 as `tiny = "0.3.1"` is refused, since there is no registry yet: Blade prints
 ``dependency `tiny`: no registry yet; specify path or git``. A bare `version`
-in a git dependency is an exact pin, and ranges need `^`, `~` or `>=`.
+in a git dependency is an exact pin, and ranges need `^`, `~` or `>=`. A git
+dependency may add `subdir = "libs/greet"`, the directory of the repository its
+package is in, and `rev = "<40 hex digits>"` in place of `version`, the commit
+it is pinned to. A key other than `path`, `git`, `version`, `subdir` and `rev`
+is an error.
 
-`Saw.lock` is deterministic and records version, source, and git rev. An
+`Saw.lock` is deterministic and records version, source, and git rev, and a
+build whose lock is current builds those commits. An
 application commits it; a library does not. `libs/semver`, `libs/sha256` and
 `libs/imgformat` are standalone library packages with their own `blade test` suites.
 

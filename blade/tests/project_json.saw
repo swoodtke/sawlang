@@ -75,8 +75,8 @@ func packages() unsafe {
     sh("mkdir -p {root}/app/src {root}/near/src {root}/hollow {root}/app/.blade/deps")
     let app = "[package]\\nname = \\\"app\\\"\\nversion = \\\"1.0.0\\\"\\n\\n[dependencies]\\n"
     let git = "git = \\\"file:///nowhere/at/all\\\""
-    sh("printf \"{app}near = \{ path = \\\"../near\\\" \}\\nhollow = \{ path = \\\"../hollow\\\" \}\\ngone = \{ path = \\\"../gone\\\" \}\\nkept = \{ {git}, version = \\\"^1.0.0\\\" \}\\nfar = \{ {git}, version = \\\"^2.0.0\\\" \}\\n\" > {root}/app/Saw.toml")
-    for name in (try! "near hollow kept-1.2.0 kept-1.10.0 kept-2.0.0 far-1.0.0".split(" ")).iter() {
+    sh("printf \"{app}near = \{ path = \\\"../near\\\" \}\\nhollow = \{ path = \\\"../hollow\\\" \}\\ngone = \{ path = \\\"../gone\\\" \}\\nkept = \{ {git}, version = \\\"^1.0.0\\\" \}\\nold = \{ {git}, version = \\\"^1.0.0\\\" \}\\nfar = \{ {git}, version = \\\"^2.0.0\\\" \}\\n\" > {root}/app/Saw.toml")
+    for name in (try! "near hollow kept-1.2.0 kept-1.10.0-0123456789ab kept-1.3.0-abcdef012345 kept-2.0.0 old-1.0.0 far-1.0.0".split(" ")).iter() {
         let at = if name.contains("-") { "{root}/app/.blade/deps/{name}" } else { "{root}/{name}" }
         let short = (try! name.split("-")).get(0) ?? ""
         sh("mkdir -p {at} && printf '[package]\\nname = \"{short}\"\\nversion = \"1.0.0\"\\n' > {at}/Saw.toml")
@@ -91,8 +91,10 @@ func packages() unsafe {
     says(text, "\{\"name\": \"app\", \"root\": \"{here}/src\"\}")
     says(text, "\"name\": \"near\", \"root\": \"/")
     says(text, "/project_json/near/src\"")
-    // The highest checkout that satisfies the requirement, as a fetch chooses.
-    says(text, "\{\"name\": \"kept\", \"root\": \"{here}/.blade/deps/kept-1.10.0/src\"\}")
+    // The highest checkout that satisfies the requirement, as a fetch chooses, named for its
+    // commit or, as an earlier Blade named one, without it.
+    says(text, "\{\"name\": \"kept\", \"root\": \"{here}/.blade/deps/kept-1.10.0-0123456789ab/src\"\}")
+    says(text, "\{\"name\": \"old\", \"root\": \"{here}/.blade/deps/old-1.0.0/src\"\}")
     says(text, "\{\"name\": \"gone\", \"why\": \"")
     says(text, "/project_json/gone holds no Saw.toml\"")
     says(text, "\{\"name\": \"hollow\", \"why\": \"there is no directory ")

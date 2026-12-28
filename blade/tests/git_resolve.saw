@@ -19,7 +19,7 @@ func sh(cmd: String) unsafe -> Bool {
 func main() {
     let repo = ".build/scratch/gitdep_repo"
     let root = ".build/scratch/gitdep_root"
-    let _ = sh("rm -rf {repo} {root} .blade/deps/libdep-1.0.0")
+    let _ = sh("rm -rf {repo} {root} .blade/deps/libdep-1.0.0 .blade/deps/libdep-1.0.0-*")
 
     // A dependency published as a git repo with tag v1.0.0.
     assert(sh("mkdir -p {repo}"), "mkdir repo")

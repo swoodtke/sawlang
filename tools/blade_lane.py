@@ -85,6 +85,7 @@ ENTRY POINTS:
   ensure_blade
   blade_environment
 """
+import hashlib
 import os
 import platform
 import re
@@ -1086,24 +1087,38 @@ def check_blade_freshness_images(binary=None):
     check_blade_image_relink(binary, triple, unset, clang.group(1), linker)
 
 
+def log_command(log):
+    """Shell text that records the script's arguments as one line in a file of its own in the
+    directory `log`, named by the order the runs claimed it. Runs that overlap never share a
+    file, so a long line is never torn by another's; the exclusive create (`set -C`) settles
+    which run has which number. ENTRY POINTS: logging_tool, recording_compiler, git_wrapper,
+    clang_log."""
+    return ('mkdir -p "%s"\nn=$(( $(ls "%s" | wc -l) ))\n'
+            'until ( set -C; printf \'%%s\\n\' "$*" > "%s/$(printf %%08d $n)" ) 2>/dev/null; do n=$((n+1)); done\n'
+            % (log, log, log))
+
+
 def logging_tool(path, log, real, hook=None):
-    """A script at `path` that appends its arguments to `log` and runs `real`;
-    `--version` and `-###` queries are answered without a log line. With `hook` (a script
-    path), a run whose arguments hold `-o` runs the hook after `real`, once it
-    exists, and removes it."""
+    """A script at `path` that records its arguments in the log directory `log` (`log_command`)
+    and runs `real`; `--version` and `-###` queries are answered without a log line. With
+    `hook` (a script path), a run whose arguments hold `-o` runs the hook after `real`, once
+    it exists, and removes it."""
     text = ('#!/bin/bash\nif [ "$1" = --version ]; then exec "%s" "$@"; fi\n'
             'if [ "$1" = "-###" ]; then exec "%s" "$@"; fi\n'
-            'echo "$@" >> "%s"\n"%s" "$@"\nrc=$?\n' % (real, real, log, real))
+            '%s"%s" "$@"\nrc=$?\n' % (real, real, log_command(log), real))
     if hook:
         text += 'case " $* " in *" -o "*) if [ -f "%s" ]; then bash "%s"; rm -f "%s"; fi;; esac\n' % (hook, hook, hook)
     write_script(path, text + "exit $rc\n")
 
 
-def log_lines(path):
-    if not os.path.exists(path):
-        return []
-    with open(path, encoding="utf-8") as f:
-        return [line for line in f.read().split("\n") if line]
+def log_lines(log):
+    """The lines recorded in the log directory `log`, in the order the runs made them; none when
+    it does not exist."""
+    found = []
+    for name in sorted(os.listdir(log)) if os.path.isdir(log) else []:
+        with open(os.path.join(log, name), encoding="utf-8") as f:
+            found += [line for line in f.read().split("\n") if line]
+    return found
 
 
 def check_blade_image_relink(binary, triple, unset, clang, linker):
@@ -1146,8 +1161,7 @@ def check_blade_image_relink(binary, triple, unset, clang, linker):
 
     def reset_logs():
         for path in (sawc_log, clang_log, ld_log):
-            if os.path.exists(path):
-                os.remove(path)
+            clear_log(path)
 
     def sawc_builds():
         return [line for line in log_lines(sawc_log) if " -o " in " %s " % line]
@@ -1372,8 +1386,7 @@ def check_blade_object_store(binary=None):
         shows). (output directory, output)."""
         outs.append(None)
         out = out or os.path.join(root, "outs", "o%d" % len(outs))
-        if os.path.exists(log):
-            os.remove(log)
+        clear_log(log)
         said = blade_ok(binary, ["build", "--target", triple, "--out-dir", out, "--module-path", "extra=" + given] + list(args),
                         where, "Finished", env or store_environment(store, {"SAWC": compiler}))
         ran = [line for line in log_lines(log) if " -o " in " %s " % line]
@@ -3001,24 +3014,14 @@ def check_blade_native_optimize(binary=None):
 
 def recording_compiler(directory):
     """A `SAWC` script in `directory` that compiles with `build.SAWC` and appends the arguments of each
-    BUILD it runs (not of a `tools`, `--version` or `--build-id` query) as one line of `log.txt` beside it.
-    Returns (script, log path)."""
+    BUILD it runs (not of a `tools`, `--version` or `--build-id` query) as one line in the log directory
+    `log` beside it (`log_command`). Returns (script, log directory)."""
     os.makedirs(directory, exist_ok=True)
     script = os.path.join(directory, "recordsawc.sh")
     write_script(script, (
-        '#!/bin/bash\nD=$(dirname "$0")\n'
-        'case "$1" in tools|--version|--build-id) ;; *) echo "$@" >> "$D/log.txt";; esac\n'
-        'exec "%s" "$@"\n' % build.SAWC))
-    return script, os.path.join(directory, "log.txt")
-
-
-def recorded_builds(log):
-    """The argument lines `recording_compiler`'s script logged, none when it has run no build."""
-    try:
-        with open(log, encoding="utf-8") as f:
-            return f.read().splitlines()
-    except OSError:
-        return []
+        '#!/bin/bash\ncase "$1" in tools|--version|--build-id) exec "%s" "$@";; esac\n'
+        '%sexec "%s" "$@"\n' % (build.SAWC, log_command(os.path.join(directory, "log")), build.SAWC)))
+    return script, os.path.join(directory, "log")
 
 
 def check_blade_package_optimize(binary=None):
@@ -3054,7 +3057,7 @@ def check_blade_package_optimize(binary=None):
 
     def levels_of(args, expected, what):
         """The one sawc build `args` ran: it holds the `-O` flag `expected` and no other."""
-        lines = recorded_builds(log)
+        lines = log_lines(log)
         if len(lines) != 1:
             raise Failure("%s ran %d sawc builds, not one: %s" % (what, len(lines), lines))
         flags = [word for word in lines[0].split() if word.startswith("-O")]
@@ -3067,8 +3070,7 @@ def check_blade_package_optimize(binary=None):
             return f.read()
 
     def build_with(args, expected, what):
-        if os.path.exists(log):
-            os.remove(log)
+        clear_log(log)
         blade_ok(binary, ["build"] + list(args), app, "Finished", env)
         levels_of(args, expected, what)
         return dep_key()
@@ -3109,34 +3111,33 @@ def check_blade_package_optimize(binary=None):
 
     print("blade: blade test and blade run take --optimize", flush=True)
     configure("none")
-    if os.path.exists(log):
-        os.remove(log)
+    clear_log(log)
     blade_ok(binary, ["test", "--optimize", "size"], app, "test result: ok", env)
     levels_of(None, "-Oz", "blade test --optimize size")
-    os.remove(log)
+    clear_log(log)
     blade_ok(binary, ["test"], app, "test result: ok", env)
     levels_of(None, "-O0", "blade test at the manifest's \"none\"")
-    os.remove(log)
+    clear_log(log)
     blade_ok(binary, ["run", "--optimize", "size"], app, "work 768096", env)
     levels_of(None, "-Oz", "blade run --optimize size")
-    os.remove(log)
+    clear_log(log)
     blade_ok(binary, ["run", "--optimize=none", "a"], app, "work 768096", env)
     levels_of(None, "-O0", "blade run --optimize=none")
 
     print("blade: an -O flag in SAWC is refused before anything builds", flush=True)
-    os.remove(log)
+    clear_log(log)
     flagged = blade_environment({"SAWC": script + " -Oz"})
     blade_refused(binary, ["build", "--force"], app, "SAWC holds `-Oz`", flagged)
     blade_refused(binary, ["build", "--force"], app, "`[package] optimize`", flagged)
     blade_refused(binary, ["build", "--force"], app, "`--optimize`", flagged)
     blade_refused(binary, ["test"], app, "SAWC holds `-Oz`", flagged)
     blade_refused(binary, ["run"], app, "SAWC holds `-Oz`", flagged)
-    if recorded_builds(log):
-        raise Failure("a refused SAWC still compiled: %s" % recorded_builds(log))
+    if log_lines(log):
+        raise Failure("a refused SAWC still compiled: %s" % log_lines(log))
     print("blade: SAWC's other flags still reach sawc", flush=True)
     blade_ok(binary, ["build", "--force"], app, "Finished", blade_environment({"SAWC": script + " -g"}))
-    if "-g" not in recorded_builds(log)[0].split():
-        raise Failure("SAWC's -g did not reach sawc: %s" % recorded_builds(log))
+    if "-g" not in log_lines(log)[0].split():
+        raise Failure("SAWC's -g did not reach sawc: %s" % log_lines(log))
 
     print("blade: an unknown level, in the manifest or after --optimize, is refused", flush=True)
     blade_refused(binary, ["build", "--optimize", "debug"], app,
@@ -3479,7 +3480,7 @@ def check_blade_image_optimize(binary=None):
     flagged = build_with("", ["--force", "--optimize", "size"], recorded)
     if flagged != size:
         raise Failure("--optimize size should give an image's C the objects of `[native] optimize = \"size\"`")
-    lines = recorded_builds(log)
+    lines = log_lines(log)
     if len(lines) != 1 or "--freestanding" not in lines[0].split() or [w for w in lines[0].split() if w.startswith("-O")] != ["-Oz"]:
         raise Failure("--optimize size should give the image's one sawc build -Oz: %s" % lines)
 
@@ -3956,10 +3957,10 @@ def image_file_text(extra="", runtime="../hostrt", script="../hal/riscv32/link.l
 
 
 def git_wrapper(directory, log):
-    """A `git` in `directory` that logs its arguments to `log` and runs the real one."""
+    """A `git` in `directory` that records its arguments in the log directory `log` and runs the real one."""
     real = shutil.which("git")
     os.makedirs(directory, exist_ok=True)
-    write_script(os.path.join(directory, "git"), '#!/bin/bash\necho "$@" >> "%s"\nexec "%s" "$@"\n' % (log, real))
+    write_script(os.path.join(directory, "git"), '#!/bin/bash\n%sexec "%s" "$@"\n' % (log_command(log), real))
     return directory
 
 
@@ -4063,8 +4064,7 @@ def check_blade_image_of_package(binary=None):
 
     def asked():
         lines = [line for line in log_lines(log) if "ls-remote" in line]
-        if os.path.exists(log):
-            os.remove(log)
+        clear_log(log)
         return len(lines)
 
     blade_ok(binary, ["build"], gitted, "Finished", env)
@@ -4195,42 +4195,35 @@ def recorded_tool_path(triple, name):
 
 
 def clang_log(root, triple):
-    """(environment, log directory) of a Blade whose C compiler records each of its compiles in a
-    file of its own in the directory: the compiles run at once, and lines appended to one file by
-    that many processes are torn once they are long."""
+    """(environment, log directory) of a Blade whose C compiler records each of its compiles in the
+    directory (`logging_tool`)."""
     real = recorded_tool_path(triple, "clang")
     if not real:
         raise Failure("sawc records no clang for %s" % triple)
     log = os.path.join(root, "clang-%s.log" % triple)
     wrapper = os.path.join(root, "loggingclang-%s.sh" % triple)
-    write_script(wrapper, '#!/bin/bash\nif [ "$1" = --version ] || [ "$1" = "-###" ]; then exec "%s" "$@"; fi\n'
-                 'echo "$@" > "%s/$$.$RANDOM"\nexec "%s" "$@"\n' % (real, log, real))
+    logging_tool(wrapper, log, real)
     clear_log(log)
     return blade_environment({"SOS_CLANG": wrapper}), log
 
 
 def clear_log(log):
+    """`log` as an empty log directory, whatever was there."""
+    if os.path.isfile(log):
+        os.remove(log)
     shutil.rmtree(log, ignore_errors=True)
     os.makedirs(log)
-
-
-def log_entries(log):
-    """The lines the compiles recorded in the log directory."""
-    found = []
-    for name in sorted(os.listdir(log)) if os.path.isdir(log) else []:
-        found += log_lines(os.path.join(log, name))
-    return found
 
 
 def compile_line(log, unit):
     """The recorded arguments of the compile of the file whose name ends in `unit`."""
     found = []
-    for line in log_entries(log):
+    for line in log_lines(log):
         words = line.split(" ")
         if "-c" in words and words.index("-c") + 1 < len(words) and words[words.index("-c") + 1].endswith(unit):
             found.append(line)
     if not found:
-        raise Failure("no logged compile of %s in %s (exists: %s): %s\n%s" % (unit, log, os.path.exists(log), log_entries(log),
+        raise Failure("no logged compile of %s in %s (exists: %s): %s\n%s" % (unit, log, os.path.exists(log), log_lines(log),
                                                                           LAST_IMAGE_OUTPUT[0]))
     return found[-1]
 
@@ -4551,12 +4544,656 @@ def check_blade_image_places(binary=None):
     os.remove(link)
 
 
+def check_logging_tool_overlap():
+    """Runs of one `logging_tool` script that overlap each keep their own line, whole and in the
+    order the runs claimed them: 40 runs at once with lines of 3 KB leave 40 lines of 3 KB."""
+    root = os.path.join(WORK_DIR, "logging_overlap")
+    shutil.rmtree(root, ignore_errors=True)
+    os.makedirs(root)
+    log, tool = os.path.join(root, "log"), os.path.join(root, "tool.sh")
+    logging_tool(tool, log, "/usr/bin/true")
+    width = 3000
+    procs = [subprocess.Popen([tool, "-c", ("%02d" % i) * (width // 2)]) for i in range(40)]
+    for proc in procs:
+        proc.wait()
+    lines = log_lines(log)
+    if sorted(line.split(" ")[1][:2] for line in lines) != ["%02d" % i for i in range(40)] or \
+            any(line[3:] != line[3:5] * (width // 2) for line in lines):
+        raise Failure("overlapping runs of a logging tool tore or lost lines: %d of 40 lines, lengths %s"
+                      % (len(lines), sorted(set(len(line) for line in lines))))
+    serial = os.path.join(root, "serial")
+    logging_tool(os.path.join(root, "serial.sh"), serial, "/usr/bin/true")
+    for i in range(12):
+        subprocess.run([os.path.join(root, "serial.sh"), "run", str(i)], check=True)
+    if log_lines(serial) != ["run %d" % i for i in range(12)]:
+        raise Failure("a logging tool's lines are not in the order of its runs: %s" % log_lines(serial))
+
+
+GIT_LANE_ENVIRONMENT = {
+    "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_AUTHOR_NAME": "Tester", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_AUTHOR_DATE": "2026-01-01T00:00:00Z",
+    "GIT_COMMITTER_NAME": "Tester", "GIT_COMMITTER_EMAIL": "t@example.com", "GIT_COMMITTER_DATE": "2026-01-01T00:00:00Z",
+}
+
+
+def git_in(repo, *words):
+    """The output of `git words` in `repo`, which never reads the user's git configuration and writes under
+    one fixed author; a failure is a Failure."""
+    code, out = run(["git"] + list(words), 60, cwd=repo, env=blade_environment(GIT_LANE_ENVIRONMENT))
+    if code != 0:
+        raise Failure("git %s failed in %s\n%s" % (" ".join(words), repo, out))
+    return out.strip()
+
+
+def git_commit(repo, message):
+    """Commits everything in `repo` (made on first use) and returns the commit."""
+    if not os.path.isdir(os.path.join(repo, ".git")):
+        git_in(repo, "init", "-q")
+    git_in(repo, "add", "-A")
+    git_in(repo, "commit", "-q", "-m", message)
+    return git_in(repo, "rev-parse", "HEAD")
+
+
+GIT_PACKAGE_LIB = 'public func value() -> Int {\n    %s\n}\n'
+
+
+def git_package(repo, directory, name, number, dependencies=""):
+    """A package `name` in `directory` of `repo` whose `value()` is `number`."""
+    base = os.path.join(repo, directory)
+    write_text(os.path.join(base, "Saw.toml"), '[package]\nname = "%s"\nversion = "0.1.0"\n%s' % (name, dependencies))
+    write_text(os.path.join(base, "src", "lib.saw"), GIT_PACKAGE_LIB % number)
+
+
+def git_app(app, dependencies):
+    """An application `app` over `dependencies` (the text of its `[dependencies]` table) that prints what they hold;
+    a lock from an earlier manifest of it is removed."""
+    if os.path.exists(os.path.join(app, "Saw.lock")):
+        os.remove(os.path.join(app, "Saw.lock"))
+    write_text(os.path.join(app, "Saw.toml"), '[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n%s' % dependencies)
+    names = [line.split("=")[0].strip() for line in dependencies.splitlines() if "=" in line]
+    write_text(os.path.join(app, "src", "main.saw"),
+               "".join("import %s\n" % n for n in names) + "\nfunc main() {\n" +
+               "".join('    print("%s {%s.value()}")\n' % (n, n) for n in names) + "}\n")
+
+
+def check_blade_git_dependencies(binary=None):
+    """A git dependency is at the commit `Saw.lock` names, and a package of a repository is one of its
+    directories. A moved tag leaves a locked build alone and `blade update` follows it; a checkout is named
+    for its commit (`check_blade_keeps_checkouts` holds what is never removed); two packages of one repository at one commit
+    share a checkout, and a package's own path dependencies stay inside it. `rev` pins a commit with no tag,
+    and a short hash, a branch's name, `rev` with `version`, a `subdir` that is empty, absolute, holds `..`,
+    is not there, has no manifest or leaves the repository by a link, and a key Blade does not know are
+    refused, each naming what is wrong. A lock with no new keys keeps its bytes."""
+    binary = binary or SELF_BUILT
+    work = os.path.join(WORK_DIR, "git_dependencies")
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work)
+    env = blade_environment(GIT_LANE_ENVIRONMENT)
+    mono = os.path.join(work, "mono")
+    url = "file://" + mono
+    git_package(mono, "libs/greet", "greet", 1)
+    git_package(mono, "libs/shout", "shout", "greet.value() + 1", '\n[dependencies]\ngreet = { path = "../greet" }\n')
+    write_text(os.path.join(mono, "libs", "shout", "src", "lib.saw"),
+               "import greet\n\npublic func value() -> Int {\n    greet.value() + 1\n}\n")
+    git_package(mono, "libs/escape", "escape", 3, '\n[dependencies]\nout = { path = "../../.." }\n')
+    os.symlink("../..", os.path.join(mono, "libs", "link"))
+    first = git_commit(mono, "one")
+    git_in(mono, "tag", "v0.1.0")
+    app = os.path.join(work, "app")
+    both = 'greet = { git = "%s", version = "0.1.0", subdir = "libs/greet" }\nshout = { git = "%s", version = "0.1.0", subdir = "libs/shout" }\n' % (url, url)
+    git_app(app, both)
+    write_text(os.path.join(app, "tests", "values.saw"),
+               'import greet\n\nfunc main() {\n    assert(greet.value() == 1, "the locked greet")\n}\n')
+
+    def checkouts():
+        found = os.listdir(os.path.join(app, ".blade", "deps")) if os.path.isdir(os.path.join(app, ".blade", "deps")) else []
+        return sorted(found)
+
+    print("blade: a git dependency names a package in a subdirectory, and the packages of one repository share a checkout", flush=True)
+    blade_ok(binary, ["run"], app, "greet 1", env)
+    blade_ok(binary, ["run"], app, "shout 2", env)
+    if len(checkouts()) != 1 or not checkouts()[0].startswith("mono-%s" % first[:12]):
+        raise Failure("two packages of one repository at one commit should share one checkout named for the commit: %s" % checkouts())
+    lock_path = os.path.join(app, "Saw.lock")
+    lock = read_bytes(lock_path)
+    expected = ('[lock]\nmanifest_hash = "%s"\n' % re.search(r'manifest_hash = "([^"]*)"', lock.decode()).group(1) +
+                '\n[pkg.greet]\nversion = "0.1.0"\nsource = "git"\nloc = "%s"\nrev = "%s"\n' % (url, first) +
+                '\n[pkg.shout]\nversion = "0.1.0"\nsource = "git"\nloc = "%s"\nrev = "%s"\n' % (url, first))
+    if lock.decode() != expected:
+        raise Failure("the lock of two packages of one repository is not the one the format gives\n%s" % lock.decode())
+
+    described = blade_ok(binary, ["project", "--json"], app, '"missing": []', env)
+    for word in ("libs/greet/src", "libs/shout/src"):
+        if "mono-%s" % first[:12] not in described or word not in described:
+            raise Failure("`blade project --json` should name the package directories in the checkout (%s)\n%s" % (word, described))
+
+    print("blade: a tag that moved does not change a locked build, and `blade update` follows it", flush=True)
+    write_text(os.path.join(mono, "libs", "greet", "src", "lib.saw"), GIT_PACKAGE_LIB % 10)
+    second = git_commit(mono, "two")
+    git_in(mono, "tag", "-f", "v0.1.0")
+    shutil.rmtree(os.path.join(app, ".blade"))
+    blade_ok(binary, ["run"], app, "greet 1", env)
+    if read_bytes(lock_path) != lock:
+        raise Failure("a build from the lock changed Saw.lock")
+    blade_ok(binary, ["run"], app, "greet 1", env)
+    shutil.rmtree(os.path.join(app, ".blade"))
+    blade_ok(binary, ["test"], app, "test result: ok", env)
+    blade_ok(binary, ["update"], app, "Updated Saw.lock", env)
+    if second not in read_bytes(lock_path).decode() or first in read_bytes(lock_path).decode():
+        raise Failure("`blade update` did not lock the commit the tag moved to\n%s" % read_bytes(lock_path).decode())
+    blade_ok(binary, ["run"], app, "greet 10", env)
+
+    print("blade: a package's path dependencies stay inside its repository", flush=True)
+    escaping = os.path.join(work, "escaping")
+    git_app(escaping, 'escape = { git = "%s", version = "0.1.0", subdir = "libs/escape" }\n' % url)
+    git_in(mono, "tag", "-f", "v0.1.0")
+    blade_refused(binary, ["build"], escaping, "leaves the repository", env)
+
+    print("blade: a subdirectory that is not there, has no manifest or leaves the repository by a link is refused", flush=True)
+    for subdir, text in (("libs/none", "has no directory `libs/none`"), ("libs", "has no Saw.toml in `libs`"),
+                         ("libs/link", "outside the repository")):
+        bad = os.path.join(work, "bad")
+        shutil.rmtree(bad, ignore_errors=True)
+        git_app(bad, 'greet = { git = "%s", version = "0.1.0", subdir = "%s" }\n' % (url, subdir))
+        code, out = run_blade(binary, ["build"], bad, env)
+        if code == 0 or text not in out or url not in out or second not in out:
+            raise Failure("subdir %r should be refused with %r, naming the repository and the commit\n%s" % (subdir, text, out))
+
+    print("blade: `rev` pins a commit that has no tag", flush=True)
+    bare = os.path.join(work, "bare")
+    git_package(bare, "pkg", "pinned", 7)
+    pinned = git_commit(bare, "pinned")
+    git_package(bare, "pkg", "pinned", 8)
+    git_commit(bare, "later")
+    app2 = os.path.join(work, "app2")
+    git_app(app2, 'pinned = { git = "file://%s", rev = "%s", subdir = "pkg" }\n' % (bare, pinned))
+    blade_ok(binary, ["run"], app2, "pinned 7", env)
+    if 'rev = "%s"' % pinned not in read_bytes(os.path.join(app2, "Saw.lock")).decode():
+        raise Failure("the lock of a dependency pinned by `rev` does not hold the commit")
+    blade_ok(binary, ["run"], app2, "pinned 7", env)
+
+    print("blade: what `rev`, `subdir` and the keys of a dependency refuse", flush=True)
+    for body, text in (
+            ('rev = "%s"' % pinned[:10], "is `%s`, not a full commit hash" % pinned[:10]),
+            ('rev = "master"', "is `master`, not a full commit hash"),
+            ('rev = "%s"' % pinned.upper(), "not a full commit hash"),
+            ('rev = "%s", version = "0.1.0"' % pinned, "both `version` and `rev`"),
+            ('rev = "%s", subdir = ""' % pinned, "`subdir` is empty"),
+            ('rev = "%s", subdir = "/pkg"' % pinned, "`subdir` is absolute"),
+            ('rev = "%s", subdir = "../pkg"' % pinned, "`subdir` holds `..`"),
+            ('rev = "%s", subdir = "pkg/../../x"' % pinned, "`subdir` holds `..`"),
+            ('rev = "%s", subdire = "pkg"' % pinned, "unknown key `subdire`: the keys are path, git, version, subdir and rev"),
+            ('rev = "%s", tag = "v1"' % pinned, "unknown key `tag`")):
+        git_app(app2, 'pinned = { git = "file://%s", %s }\n' % (bare, body))
+        blade_refused(binary, ["build"], app2, text, env)
+    git_app(app2, 'pinned = { path = "../bare/pkg", rev = "%s" }\n' % pinned)
+    blade_refused(binary, ["build"], app2, "`rev` belongs to a `git` dependency", env)
+    git_app(app2, 'pinned = { path = "../bare/pkg", subdir = "x" }\n')
+    blade_refused(binary, ["build"], app2, "`subdir` belongs to a `git` dependency", env)
+    git_app(app2, 'pinned = { path = "../bare/pkg", versoin = "1" }\n')
+    blade_refused(binary, ["build"], app2, "unknown key `versoin`", env)
+
+    print("blade: a checkout is named for its commit, so a moved tag leaves it alone", flush=True)
+    plain = os.path.join(work, "plain")
+    git_package(plain, ".", "plain", 5)
+    plain_first = git_commit(plain, "one")
+    git_in(plain, "tag", "1.0.0")
+    app3 = os.path.join(work, "app3")
+    git_app(app3, 'plain = { git = "file://%s", version = "1.0.0" }\n' % plain)
+    blade_ok(binary, ["run"], app3, "plain 5", env)
+    deps3 = os.path.join(app3, ".blade", "deps")
+    named = "plain-1.0.0-%s" % plain_first[:12]
+    if os.listdir(deps3) != [named]:
+        raise Failure("a tagged dependency's checkout should be named for its version and commit, `%s`: %s" % (named, os.listdir(deps3)))
+    plain_lock = read_bytes(os.path.join(app3, "Saw.lock"))
+    write_text(os.path.join(plain, "src", "lib.saw"), GIT_PACKAGE_LIB % 50)
+    plain_second = git_commit(plain, "two")
+    git_in(plain, "tag", "-f", "1.0.0")
+    blade_ok(binary, ["run"], app3, "plain 5", env)
+    shutil.rmtree(os.path.join(app3, ".blade"))
+    blade_ok(binary, ["run"], app3, "plain 5", env)
+    if read_bytes(os.path.join(app3, "Saw.lock")) != plain_lock:
+        raise Failure("a build from the lock after its tag moved changed Saw.lock")
+    if os.listdir(deps3) != [named]:
+        raise Failure("a moved tag changed the checkout that the lock names: %s" % os.listdir(deps3))
+    plain_url = "file://" + plain
+
+    print("blade: a fetch that is cut off leaves nothing that is taken for a checkout", flush=True)
+    app6 = os.path.join(work, "app6")
+    git_app(app6, 'pinned = { git = "file://%s", rev = "%s", subdir = "pkg" }\n' % (bare, pinned))
+    killer = os.path.join(work, "killer")
+    os.makedirs(killer)
+    write_script(os.path.join(killer, "git"), '#!/bin/bash\ncase " $* " in *" checkout "*) kill -9 $PPID; exit 1;; esac\nexec "%s" "$@"\n' % shutil.which("git"))
+    code, out = run_blade(binary, ["build"], app6, blade_environment(dict(GIT_LANE_ENVIRONMENT, PATH=killer + os.pathsep + os.environ.get("PATH", ""))))
+    left = sorted(os.listdir(os.path.join(app6, ".blade", "deps"))) if os.path.isdir(os.path.join(app6, ".blade", "deps")) else []
+    if code == 0 or not left or any(not name.endswith(".part") for name in left):
+        raise Failure("a fetch cut off between the clone and the checkout (exit %s) should leave only .part directories: %s\n%s" % (code, left, out))
+    blade_ok(binary, ["run"], app6, "pinned 7", env)
+
+    print("blade: a URL that looks like an option is a URL, after `--`", flush=True)
+    seen = os.path.join(work, "git-calls")
+    wrapped = blade_environment(dict(GIT_LANE_ENVIRONMENT, PATH=git_wrapper(os.path.join(work, "gitbin"), seen) + os.pathsep + os.environ.get("PATH", "")))
+    marker = os.path.join(work, "marker")
+    for body in ('version = "1.0.0"', 'rev = "%s"' % pinned):
+        git_app(app6, 'pinned = { git = "--upload-pack=touch %s", %s }\n' % (marker, body))
+        shutil.rmtree(os.path.join(app6, ".blade"), ignore_errors=True)
+        clear_log(seen)
+        code, out = run_blade(binary, ["build"], app6, wrapped)
+        calls = [line for line in log_lines(seen) if "--upload-pack" in line]
+        if code == 0 or os.path.exists(marker) or not calls or any(" -- --upload-pack" not in line for line in calls):
+            raise Failure("a git URL that starts with `--` was not passed after `--`: %s (exit %s)\n%s" % (calls, code, out))
+    git_app(app6, 'plain = { git = "file://%s", version = "1.0.0" }\n' % plain)
+    shutil.rmtree(os.path.join(app6, ".blade"), ignore_errors=True)
+    clear_log(seen)
+    blade_ok(binary, ["build"], app6, "Finished", wrapped)
+    if not any(line.startswith("ls-remote --tags -- file://") for line in log_lines(seen)) or \
+            not any(line.startswith("clone ") and " -- file://" in line for line in log_lines(seen)):
+        raise Failure("git was not given `--` before the repository: %s" % log_lines(seen))
+
+    print("blade: two packages of one name from two subdirectories, or two commits, are refused", flush=True)
+    clash = os.path.join(work, "clash")
+    git_app(clash, 'greet = { git = "%s", rev = "%s", subdir = "libs/greet" }\nshout = { git = "%s", rev = "%s", subdir = "libs/shout" }\n' %
+            (url, first, url, first))
+    blade_ok(binary, ["build"], clash, "Finished", env)
+    git_app(clash, 'greet = { git = "%s", rev = "%s", subdir = "libs/greet" }\nshout = { git = "%s", rev = "%s", subdir = "libs/shout" }\n' %
+            (url, first, url, second))
+    blade_refused(binary, ["build"], clash, "two different", env)
+
+    print("blade: a lock without the new keys keeps its bytes", flush=True)
+    old = os.path.join(work, "old")
+    git_app(old, 'plain = { git = "file://%s", version = "1.0.0" }\n' % plain)
+    blade_ok(binary, ["update"], old, "Updated Saw.lock", env)
+    written = read_bytes(os.path.join(old, "Saw.lock")).decode()
+    hashed = re.search(r'manifest_hash = "([^"]*)"', written).group(1)
+    line = "plain|git|file://%s|1.0.0\n" % plain
+    if hashed != lock_hash_of(line):
+        raise Failure("a dependency with no `subdir` and no `rev` digests differently from before: %s" % hashed)
+    if written != '[lock]\nmanifest_hash = "%s"\n\n[pkg.plain]\nversion = "1.0.0"\nsource = "git"\nloc = "file://%s"\nrev = "%s"\n' % (hashed, plain, plain_second):
+        raise Failure("the lock of a plain git dependency moved\n%s" % written)
+
+
+def tree_snapshot(directory):
+    """Every file and directory under `directory` by relative path, with a digest of its bytes (a link by its
+    target): equal before and after means nothing in it was written, removed or replaced."""
+    found = {}
+    for top, dirs, files in os.walk(directory):
+        for name in dirs + files:
+            path = os.path.join(top, name)
+            rel = os.path.relpath(path, directory)
+            if os.path.islink(path):
+                found[rel] = "link " + os.readlink(path)
+            elif os.path.isdir(path):
+                found[rel] = "directory"
+            else:
+                found[rel] = hashlib.sha256(read_bytes(path)).hexdigest()
+    return found
+
+
+class KeptCheckouts:
+    """The repositories and applications of `check_blade_keeps_checkouts`: each `locked_app` is a package `plain`
+    (1.0.0 tagged at its first commit, then a second commit) and an application locked at the first."""
+
+    def __init__(self, binary, work):
+        self.binary = binary
+        self.work = work
+        self.env = blade_environment(GIT_LANE_ENVIRONMENT)
+
+    def locked_app(self, name):
+        """(base, repository, application, first commit, second commit) of a new pair named `name`."""
+        base = os.path.join(self.work, name)
+        repo, app = os.path.join(base, "plain"), os.path.join(base, "app")
+        git_package(repo, ".", "plain", 5)
+        write_text(os.path.join(repo, ".gitignore"), "*.local\n")
+        write_text(os.path.join(repo, "NOTES.txt"), "notes\n")
+        first = git_commit(repo, "one")
+        git_in(repo, "tag", "1.0.0")
+        git_app(app, 'plain = { git = "file://%s", version = "1.0.0" }\n' % repo)
+        write_text(os.path.join(app, ".gitignore"), ".blade/\n.build/\n")
+        blade_ok(self.binary, ["run"], app, "plain 5", self.env)
+        write_text(os.path.join(repo, "src", "lib.saw"), GIT_PACKAGE_LIB % 50)
+        second = git_commit(repo, "two")
+        return base, repo, app, first, second
+
+    def deps(self, app):
+        return os.path.join(app, ".blade", "deps")
+
+    def named(self, app, first):
+        """The checkout Blade makes of the first commit."""
+        return os.path.join(self.deps(app), "plain-1.0.0-%s" % first[:12])
+
+    def at_another_commit(self, base, repo, directory, commit):
+        """`directory` as a clone of `repo` at `commit`, as Blade would have left a checkout of it."""
+        shutil.rmtree(directory, ignore_errors=True)
+        git_in(base, "clone", "-q", "--", "file://" + repo, directory)
+        git_in(directory, "checkout", "-q", "--detach", commit)
+
+
+def check_blade_keeps_checkouts(binary=None):
+    """Blade removes no git checkout, resets none and writes only below `.blade/deps`. A checkout is named for
+    its commit (`<name>-<version>-<12 digits>`), so none is ever "at another commit" but by a user's hand: that
+    one is refused, naming the directory, what it is at and what is wanted, and is left as it was, as are a
+    user's commit, tag, branch, stash, untracked, ignored and changed files in one at the right commit, which
+    builds with one warning. A checkout under the earlier name is used where it is at the locked commit, with
+    no network, and left alone where it is not. A lock or a manifest with `../` in a name, a version or a
+    commit is refused naming the file and the entry, and a directory beside the project stays whole. Git runs
+    without the variables a hook hands down, `blade project` and the build name one directory, and a
+    requirement the lock cannot meet says how to move it."""
+    binary = binary or SELF_BUILT
+    work = os.path.join(WORK_DIR, "keeps_checkouts")
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work)
+    kept = KeptCheckouts(binary, work)
+    env = kept.env
+
+    print("blade: a commit, a tag or a stash made in a checkout is not removed, and the build is refused", flush=True)
+    base, repo, app, first, second = kept.locked_app("own_commit")
+    held = kept.named(app, first)
+    git_in(held, "commit", "-q", "--allow-empty", "-m", "mine")
+    git_in(held, "tag", "my-work")
+    mine = git_in(held, "rev-parse", "HEAD")
+    before = tree_snapshot(held)
+    code, out = run_blade(binary, ["run"], app, env)
+    if code == 0 or ".blade/deps/plain-1.0.0-%s" % first[:12] not in out or "is at %s, and %s is wanted" % (mine, first) not in out:
+        raise Failure("a checkout with a commit of the user's should be refused, naming it, its commit and the wanted one (exit %s)\n%s" % (code, out))
+    if tree_snapshot(held) != before or git_in(held, "rev-parse", "my-work") != mine:
+        raise Failure("a checkout with a commit and a tag of the user's was changed")
+
+    print("blade: what the user keeps in a checkout at the right commit stays, and the build says so once", flush=True)
+    base, repo, app, first, second = kept.locked_app("own_files")
+    held = kept.named(app, first)
+    git_in(held, "checkout", "-q", "-b", "work")
+    git_in(held, "commit", "-q", "--allow-empty", "-m", "mine")
+    git_in(held, "tag", "my-work")
+    git_in(held, "checkout", "-q", "--detach", first)
+    write_text(os.path.join(held, "NOTES.txt"), "stashed\n")
+    git_in(held, "stash", "-q")
+    write_text(os.path.join(held, "NOTES.txt"), "changed\n")
+    write_text(os.path.join(held, "src", "mine.saw"), "// a day's work\n")
+    write_text(os.path.join(held, "notes.local"), "ignored\n")
+    hidden = os.path.join(base, "gitconfig")
+    write_text(hidden, "[status]\n\tshowUntrackedFiles = no\n")
+    quiet = blade_environment(dict(GIT_LANE_ENVIRONMENT, GIT_CONFIG_GLOBAL=hidden))
+    write_text(os.path.join(app, "tests", "values.saw"), 'import plain\n\nfunc main() {\n    assert(plain.value() == 5, "the locked plain")\n}\n')
+    before = tree_snapshot(held)
+    for words, expect in ((["run"], "plain 5"), (["test"], "test result: ok")):
+        out = blade_ok(binary, words, app, expect, quiet)
+        said = [line for line in out.splitlines() if line.startswith("warning:") and "local changes" in line]
+        if len(said) != 1 or ".blade/deps/plain-1.0.0-%s" % first[:12] not in said[0] or "Saw.lock" not in said[0]:
+            raise Failure("`blade %s` over a checkout with local changes should warn once, naming the directory and the lock: %s\n%s"
+                          % (words[0], said, out))
+    if tree_snapshot(held) != before or git_in(held, "rev-parse", "my-work") != git_in(held, "rev-parse", "work"):
+        raise Failure("a checkout with a branch, a tag, a stash and untracked, ignored and changed files was changed")
+    if not git_in(held, "stash", "list"):
+        raise Failure("the stash of a checkout was removed")
+
+    print("blade: a checkout under the earlier name is used at the locked commit, with no network, and left alone at another", flush=True)
+    base, repo, app, first, second = kept.locked_app("legacy")
+    legacy = os.path.join(kept.deps(app), "plain-1.0.0")
+    os.rename(kept.named(app, first), legacy)
+    os.rename(repo, repo + "-away")
+    blade_ok(binary, ["build", "--force"], app, "Finished", env)
+    if os.listdir(kept.deps(app)) != ["plain-1.0.0"]:
+        raise Failure("a checkout under the earlier name at the locked commit should be used as it is: %s" % os.listdir(kept.deps(app)))
+    described = blade_ok(binary, ["project", "--json"], app, '"missing": []', env)
+    if "plain-1.0.0/src" not in described:
+        raise Failure("`blade project --json` should name the checkout the build uses, plain-1.0.0\n%s" % described)
+    os.rename(repo + "-away", repo)
+    kept.at_another_commit(base, repo, legacy, second)
+    before = tree_snapshot(legacy)
+    blade_ok(binary, ["run"], app, "plain 5", env)
+    if tree_snapshot(legacy) != before or sorted(os.listdir(kept.deps(app))) != sorted(["plain-1.0.0", "plain-1.0.0-%s" % first[:12]]):
+        raise Failure("a checkout under the earlier name at another commit should be left alone and the commit fetched under its own name: %s"
+                      % os.listdir(kept.deps(app)))
+    described = blade_ok(binary, ["project", "--json"], app, '"missing": []', env)
+    if "plain-1.0.0-%s/src" % first[:12] not in described or "plain-1.0.0/src" in described:
+        raise Failure("`blade project --json` should name the checkout of the locked commit\n%s" % described)
+
+    print("blade: a locked 1.0.0 with a 1.2.0 beside it is 1.0.0 to the build and to `blade project`", flush=True)
+    base, repo, app, first, second = kept.locked_app("pinned_project")
+    git_app(app, 'plain = { git = "file://%s", version = "^1.0.0" }\n' % repo)
+    blade_ok(binary, ["build"], app, "Finished", env)
+    old_lock = read_bytes(os.path.join(app, "Saw.lock"))
+    git_in(repo, "tag", "1.2.0")
+    blade_ok(binary, ["update"], app, "Updated Saw.lock", env)
+    write_text(os.path.join(app, "Saw.lock"), old_lock.decode())
+    blade_ok(binary, ["run"], app, "plain 5", env)
+    described = blade_ok(binary, ["project", "--json"], app, '"missing": []', env)
+    if "plain-1.0.0-%s/src" % first[:12] not in described or "plain-1.2.0" in described:
+        raise Failure("`blade project --json` should name the locked checkout, plain-1.0.0, and not the 1.2.0 beside it\n%s" % described)
+
+    print("blade: `blade test` refuses the lock a build refuses, and a checkout git cannot judge is refused", flush=True)
+    base, repo, app, first, second = kept.locked_app("test_lock")
+    write_text(os.path.join(app, "tests", "values.saw"), 'import plain\n\nfunc main() {\n    assert(plain.value() == 5, "the locked plain")\n}\n')
+    lock = read_bytes(os.path.join(app, "Saw.lock")).decode()
+    write_text(os.path.join(app, "Saw.lock"), lock.replace('version = "1.0.0"', 'version = "one"'))
+    for words in (["build"], ["test"]):
+        blade_refused(binary, words, app, "Saw.lock: package `plain`: `version` is `one`", env)
+    write_text(os.path.join(app, "Saw.lock"), lock)
+    blade_ok(binary, ["test"], app, "test result: ok", env)
+    with open(os.path.join(kept.named(app, first), ".git", "index"), "wb") as f:
+        f.write(b"no index")
+    blade_refused(binary, ["run"], app, "git cannot say whether the checkout .blade/deps/plain-1.0.0-%s" % first[:12], env)
+
+    print("blade: a lock or a manifest that names a path out of the project removes and writes nothing there", flush=True)
+    base, repo, app, first, second = kept.locked_app("hostile")
+    victims = [os.path.join(base, "victim"), os.path.join(base, "victim-%s" % first[:12])]
+    for victim in victims:
+        kept.at_another_commit(base, repo, victim, second)
+        write_text(os.path.join(victim, "precious.txt"), "the user's\n")
+    os.makedirs(os.path.join(kept.deps(app), "plain-1"), exist_ok=True)
+    lock = read_bytes(os.path.join(app, "Saw.lock")).decode()
+    manifest = read_bytes(os.path.join(app, "Saw.toml")).decode()
+    if lock.count('version = "1.0.0"') != 1 or lock.count("[pkg.plain]") != 1 or lock.count('rev = "%s"' % first) != 1:
+        raise Failure("the lock to rewrite is not the one expected\n%s" % lock)
+    rows = (
+        ("a locked version", lock.replace('version = "1.0.0"', 'version = "1/../../../../victim"'), manifest,
+         "Saw.lock: package `plain`: `version` is `1/../../../../victim`, which is not a MAJOR.MINOR.PATCH version"),
+        ("a locked commit", lock.replace('rev = "%s"' % first, 'rev = "../../../../victim"'), manifest,
+         "Saw.lock: package `plain`: `rev` is `../../../../victim`, which is not a full commit hash"),
+        ("a locked commit that is short", lock.replace('rev = "%s"' % first, 'rev = "%s"' % first[:12]), manifest,
+         "Saw.lock: package `plain`: `rev` is `%s`" % first[:12]),
+        ("a locked name", lock.replace("[pkg.plain]", '[pkg."../victim"]'), manifest,
+         "Saw.lock: package `../victim`: the name holds `/`"),
+        ("a locked name that is `..`", lock.replace("[pkg.plain]", '[pkg.".."]'), manifest,
+         "Saw.lock: package `..`: the name is `..`"),
+        ("a locked name that starts with a dash", lock.replace("[pkg.plain]", '[pkg."-x"]'), manifest,
+         "Saw.lock: package `-x`: the name starts with `-`"),
+        ("a dependency's name", None, manifest.replace("plain = {", '"../../victim" = {'),
+         "Saw.toml: dependency `../../victim`: the name holds `/`"),
+        ("a dependency's name that is empty", None, manifest.replace("plain = {", '"" = {'),
+         "Saw.toml: dependency ``: the name is empty"),
+        ("the package's name", None, manifest.replace('name = "app"', 'name = "../../victim"'),
+         "Saw.toml: [package] name `../../victim` holds `/`"),
+        ("a dependency's `rev`", None, manifest.replace('version = "1.0.0"', 'rev = "../../../../victim"'),
+         "`rev` is `../../../../victim`, not a full commit hash"),
+        ("a dependency's `subdir`", None, manifest.replace('version = "1.0.0"', 'rev = "%s", subdir = "../../victim"' % first),
+         "`subdir` holds `..`"),
+        ("a dependency's `version`", None, manifest.replace('version = "1.0.0"', 'version = "../../../victim"'),
+         "dependency resolution failed"),
+    )
+    for what, lock_text, manifest_text, text in rows:
+        write_text(os.path.join(app, "Saw.toml"), manifest_text)
+        if lock_text is None:
+            if os.path.exists(os.path.join(app, "Saw.lock")):
+                os.remove(os.path.join(app, "Saw.lock"))
+        else:
+            write_text(os.path.join(app, "Saw.lock"), lock_text)
+        snapshots = [tree_snapshot(v) for v in victims]
+        code, out = run_blade(binary, ["build"], app, env)
+        if code == 0 or text not in out:
+            raise Failure("%s with `../` in it should be refused with %r (exit %s)\n%s" % (what, text, code, out))
+        if [tree_snapshot(v) for v in victims] != snapshots:
+            raise Failure("%s with `../` in it changed a directory beside the project" % what)
+        if not all(os.path.exists(os.path.join(v, "precious.txt")) for v in victims):
+            raise Failure("%s with `../` in it removed a directory beside the project" % what)
+    write_text(os.path.join(app, "Saw.toml"), manifest)
+    write_text(os.path.join(app, "Saw.lock"), lock)
+    blade_ok(binary, ["build", "--force"], app, "Finished", env)
+
+    print("blade: a dependency package whose own name leaves its directory is refused", flush=True)
+    odd = os.path.join(work, "odd_package")
+    manifest_app(odd, 'lib = { path = "../lib" }')
+    manifest_library(os.path.join(odd, "lib"), '[package]\nname = "lib/../x"\nversion = "0.1.0"\n')
+    blade_refused(binary, ["build"], os.path.join(odd, "app"), "[package] name `lib/../x` holds `/`", env)
+
+    print("blade: Blade as a pre-commit hook works for `git commit -a` and `git commit FILE`, in a repository and in a worktree", flush=True)
+    base, repo, app, first, second = kept.locked_app("hook")
+    git_in(app, "init", "-q")
+    git_in(app, "add", "-A")
+    git_in(app, "commit", "-q", "-m", "the app")
+    hook = os.path.join(app, ".git", "hooks", "pre-commit")
+    write_script(hook, '#!/bin/sh\nexec "%s" build --force\n' % binary)
+    tree = os.path.join(base, "tree")
+    git_in(app, "worktree", "add", "-q", "-b", "elsewhere", tree)
+    for where in (app, tree):
+        for words in (["commit", "-q", "-a", "-m", "x"], ["commit", "-q", "-m", "x", "src/main.saw"]):
+            with open(os.path.join(where, "src", "main.saw"), "a", encoding="utf-8") as f:
+                f.write("// more\n")
+            code, out = run(["git"] + words, 300, cwd=where, env=env)
+            if code != 0:
+                raise Failure("`git %s` in %s, with `blade build` as its pre-commit hook, exited %s\n%s" % (" ".join(words), where, code, out))
+
+    print("blade: six builds at once over no checkout, and over one under the earlier name at another commit", flush=True)
+    base, repo, app, first, second = kept.locked_app("six")
+    shutil.rmtree(os.path.join(app, ".blade"))
+    jobs = [(["build", "--out-dir", os.path.join(base, "out%d" % i)], app) for i in range(6)]
+    for code, out, _ in concurrent_blades(binary, jobs, env):
+        if code != 0:
+            raise Failure("one of six builds at once over no checkout exited %s\n%s" % (code, out))
+    if os.listdir(kept.deps(app)) != ["plain-1.0.0-%s" % first[:12]]:
+        raise Failure("six builds at once should leave one checkout and no clone: %s" % os.listdir(kept.deps(app)))
+    shutil.rmtree(os.path.join(app, ".blade"))
+    legacy = os.path.join(kept.deps(app), "plain-1.0.0")
+    kept.at_another_commit(base, repo, legacy, second)
+    before = tree_snapshot(legacy)
+    jobs = [(["build", "--force", "--out-dir", os.path.join(base, "again%d" % i)], app) for i in range(6)]
+    for code, out, _ in concurrent_blades(binary, jobs, env):
+        if code != 0:
+            raise Failure("one of six builds at once beside a checkout at another commit exited %s\n%s" % (code, out))
+    if tree_snapshot(legacy) != before or sorted(os.listdir(kept.deps(app))) != sorted(["plain-1.0.0", "plain-1.0.0-%s" % first[:12]]):
+        raise Failure("six builds at once changed what was there: %s" % os.listdir(kept.deps(app)))
+
+    print("blade: git runs without the variables a hook hands it and with the settings a build machine does, and a status call names what it counts", flush=True)
+    base, repo, app, first, second = kept.locked_app("environment")
+    log = os.path.join(base, "git-calls")
+    clear_log(log)
+    real = shutil.which("git")
+    bin_dir = os.path.join(base, "bin")
+    os.makedirs(bin_dir, exist_ok=True)
+    write_script(os.path.join(bin_dir, "git"),
+                 '#!/bin/bash\n%sseen=""\nfor v in $(env -i "%s" rev-parse --local-env-vars); do\n'
+                 '  if [ -n "${!v+x}" ]; then seen="$seen $v"; fi\ndone\nprintf \'%%s\\n\' "$seen" >> "%s.environment"\nexec "%s" "$@"\n'
+                 % (log_command(log), real, log, real))
+    settings = ("GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT")
+    names = [n for n in git_in(base, "rev-parse", "--local-env-vars").split() if n not in settings]
+    if len(names) < 10:
+        raise Failure("git lists too few local variables to trust the probe: %s" % names)
+    handed = dict(GIT_LANE_ENVIRONMENT, PATH=bin_dir + os.pathsep + os.environ.get("PATH", ""))
+    for name in names:
+        handed[name] = os.path.join(base, "nowhere", name)
+    for shape in ("a checkout there", "no checkout"):
+        if shape == "no checkout":
+            shutil.rmtree(os.path.join(app, ".blade"))
+        blade_ok(binary, ["build", "--force"], app, "Finished", blade_environment(handed))
+    with open(log + ".environment", encoding="utf-8") as f:
+        leaked = [line.strip() for line in f if line.strip()]
+    calls = log_lines(log)
+    if leaked or not calls:
+        raise Failure("git was run with a variable of `git rev-parse --local-env-vars` set: %s (calls: %d)" % (leaked, len(calls)))
+    if not any(line.endswith(" status --porcelain --untracked-files=normal") and line.startswith("--no-optional-locks -C ") for line in calls):
+        raise Failure("the status call should name `--untracked-files=normal` and take no optional lock: %s" % calls)
+    mirrored = os.path.join(base, "mirrored")
+    git_app(mirrored, 'plain = { git = "https://mirror.invalid/plain", version = "1.0.0" }\n')
+    blade_refused(binary, ["build"], mirrored, "mirror.invalid", env)
+    blade_ok(binary, ["run"], mirrored, "plain 5", blade_environment(dict(
+        GIT_LANE_ENVIRONMENT, GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="url.file://%s.insteadOf" % repo,
+        GIT_CONFIG_VALUE_0="https://mirror.invalid/plain")))
+
+    print("blade: a requirement the lock cannot meet says what the lock pins and how to move it", flush=True)
+    needs = os.path.join(work, "needs")
+    nrepo, napp, nmid = os.path.join(needs, "plain"), os.path.join(needs, "app"), os.path.join(needs, "mid")
+    git_package(nrepo, ".", "plain", 5)
+    git_commit(nrepo, "one")
+    git_in(nrepo, "tag", "1.0.0")
+    write_text(os.path.join(nrepo, "src", "lib.saw"), GIT_PACKAGE_LIB % 6)
+    git_commit(nrepo, "two")
+    git_in(nrepo, "tag", "2.0.0")
+    git_package(nmid, ".", "mid", 1, '\n[dependencies]\nplain = { git = "file://%s", version = "1.0.0" }\n' % nrepo)
+    git_app(napp, 'mid = { path = "../mid" }\n')
+    blade_ok(binary, ["run"], napp, "mid 1", env)
+    git_package(nmid, ".", "mid", 1, '\n[dependencies]\nplain = { git = "file://%s", version = "2.0.0" }\n' % nrepo)
+    blade_refused(binary, ["build"], napp,
+                  "`Saw.lock` pins `plain` at 1.0.0, and `mid` needs 2.0.0; `blade update` picks a version again", env)
+    blade_ok(binary, ["update"], napp, "Updated Saw.lock", env)
+    blade_ok(binary, ["run"], napp, "mid 1", env)
+
+
+def lock_hash_of(text):
+    """The digest `Saw.lock` records for the sorted dependency lines `text`: djb2 over its bytes, wrapped to 64 bits
+    and read as signed, as Blade writes it."""
+    h = 5381
+    for byte in text.encode():
+        h = (h * 33 + byte) & 0xFFFFFFFFFFFFFFFF
+    if h >= 1 << 63:
+        h -= 1 << 64
+    return str(h)
+
+
+def check_blade_linked_path_dependencies(binary=None):
+    """Two path dependencies whose directories are one once links are resolved are one package, and Saw.lock keeps
+    the path of the first as written. A cycle through links, a link that leads nowhere and two packages of
+    one name are still refused."""
+    binary = binary or SELF_BUILT
+    work = os.path.join(WORK_DIR, "linked_paths")
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work)
+    env = blade_environment()
+    git_package(work, "real/shared", "shared", 1)
+    write_text(os.path.join(work, "real", "mid", "Saw.toml"),
+               '[package]\nname = "mid"\nversion = "0.1.0"\n\n[dependencies]\nshared = { path = "../../link/shared" }\n')
+    write_text(os.path.join(work, "real", "mid", "src", "lib.saw"),
+               "import shared\n\npublic func value() -> Int {\n    shared.value() + 1\n}\n")
+    os.symlink("real", os.path.join(work, "link"))
+    app = os.path.join(work, "app")
+    git_app(app, 'shared = { path = "../real/shared" }\nmid = { path = "../real/mid" }\n')
+    print("blade: two paths to one directory, one through a link, are one package", flush=True)
+    blade_ok(binary, ["run"], app, "mid 2", env)
+    lock = read_bytes(os.path.join(app, "Saw.lock")).decode()
+    if 'loc = "../real/shared"' not in lock or "link" in lock:
+        raise Failure("Saw.lock should keep the path as the first dependency wrote it\n%s" % lock)
+    git_app(app, 'mid = { path = "../real/mid" }\nshared = { path = "../real/shared" }\n')
+    blade_ok(binary, ["run"], app, "mid 2", env)
+    lock = read_bytes(os.path.join(app, "Saw.lock")).decode()
+    if 'loc = "../../link/shared"' not in lock:
+        raise Failure("Saw.lock should keep the path of the first package to reach it\n%s" % lock)
+
+    print("blade: a dangling link, a cycle through links and two packages of one name are refused", flush=True)
+    os.symlink("nowhere", os.path.join(work, "dangling"))
+    git_app(app, 'shared = { path = "../dangling" }\n')
+    blade_refused(binary, ["build"], app, "cannot read manifest for `shared`", env)
+    git_package(work, "real/two", "shared", 2)
+    git_app(app, 'shared = { path = "../real/shared" }\nmid = { path = "../real/mid" }\n')
+    write_text(os.path.join(work, "real", "mid", "Saw.toml"),
+               '[package]\nname = "mid"\nversion = "0.1.0"\n\n[dependencies]\nshared = { path = "../../link/two" }\n')
+    blade_refused(binary, ["build"], app, "required from two different sources", env)
+    write_text(os.path.join(work, "real", "mid", "Saw.toml"),
+               '[package]\nname = "mid"\nversion = "0.1.0"\n\n[dependencies]\nmid = { path = "../../link/mid" }\n')
+    git_app(app, 'mid = { path = "../real/mid" }\n')
+    blade_refused(binary, ["build"], app, "depends on itself", env)
+    git_package(work, "real/ping", "ping", 1, '\n[dependencies]\npong = { path = "../../link/pong" }\n')
+    git_package(work, "real/pong", "pong", 1, '\n[dependencies]\nping = { path = "../../link/ping" }\n')
+    git_app(app, 'ping = { path = "../real/ping" }\n')
+    blade_refused(binary, ["build"], app, "dependency cycle", env)
+
+
 def lane():
     ok, out = (True, "") if build.handed_down() else build.build_sawc()
     if not ok:
         print("%s\nblade: FAIL: sawc does not build" % out)
         return 1
     try:
+        print("blade: a logging tool's overlapping runs keep their lines", flush=True)
+        check_logging_tool_overlap()
         print("blade: sawc builds Blade", flush=True)
         ok, out = build_blade()
         if not ok:
@@ -4606,6 +5243,9 @@ def lane():
         check_blade_native_optimize()
         check_blade_image_optimize()
         check_blade_package_optimize()
+        check_blade_git_dependencies()
+        check_blade_keeps_checkouts()
+        check_blade_linked_path_dependencies()
         check_blade_native_c_flags()
         check_blade_native_link_flags()
         check_blade_image_link_flags()

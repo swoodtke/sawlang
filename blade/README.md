@@ -331,6 +331,15 @@ so an edit saved while `sawc` runs is never stored under the old inputs; the
 next build then compiles again. An edit that is undone before `sawc` finishes is
 not noticed.
 
+## Path dependencies
+
+`{ path = "../mathx" }` names the package's directory, relative to the
+manifest it is written in. Two paths to one directory are one package, even when
+one of them goes through a symbolic link, and `Saw.lock` keeps the path of the
+one Blade met first, as it was written. Two different directories that hold
+packages of one name, a cycle (through links too), and a link that leads
+nowhere are errors.
+
 ## Git dependencies
 
 A dependency names a `git` URL where a path dependency names a `path`:
@@ -343,25 +352,77 @@ jsonx = { git = "https://github.com/u/jsonx", version = "^1.2.0" }
 Blade lists the repository's tags with `git ls-remote --tags`. Only a tag named
 `vX.Y.Z` or `X.Y.Z` is a version; any other tag is ignored. It picks the highest
 version that satisfies `version`, then clones that tag with `--depth 1` into
-`.blade/deps/<name>-<version>`, a directory it keeps ignored by git and reuses
-on later builds. A bare `version = "1.2.0"` is an exact pin; ranges are written
-with `^`, `~` or `>=`. Without `version`, any tag matches and the highest wins.
-`blade add NAME --git URL [--version REQ]` writes the entry.
+`.blade/deps/<name>-<version>-<12 digits of the commit>`, a directory it keeps ignored by git. A bare
+`version = "1.2.0"` is an exact pin; ranges are written with `^`, `~` or `>=`.
+Without `version`, any tag matches and the highest wins. `blade add NAME --git
+URL [--version REQ]` writes the entry.
 
 `Saw.lock` records each package's version, source, location and the commit the
 tag pointed at. An application commits it; a library does not. A lock that is
 out of date for `[dependencies]` fails the build with a pointer to
 `blade update`.
 
+A build whose lock is current builds the commit the lock names and does not
+list the repository's tags, so a tag moved upstream, or a newer one that still
+satisfies `version`, changes nothing until `blade update`. A fresh clone of a
+locked commit is a full clone checked out at it. A checkout is named for its
+commit, so a build never finds one at another commit, and Blade removes and
+resets no checkout and writes only below `.blade/deps`. A directory of the right
+name whose HEAD is not its commit (somebody committed or checked out in it) stops
+the build; the message names the directory, what it is at and what is wanted, and
+you move it away. One at the right commit with local changes (a changed file, one
+git does not ignore that is not in the repository) builds, with one warning that
+what is built is not what the lock pins; branches, tags, stashes and ignored
+files in it stay. A checkout under the earlier name `<name>-<version>` is used
+where it is at the locked commit, so a build with no network goes on working, and
+left alone where it is not; the right name is fetched. Old checkouts are not
+cleaned up, and `.blade/deps` may be deleted by hand at any time. A clone is made
+beside its directory and renamed into place, so a build cut off part way leaves a
+`*.part` directory and no checkout; two builds that fetch at once share the one
+that is renamed first.
+
+`Saw.lock` and `Saw.toml` come with a repository somebody else wrote, so what
+becomes part of a path is checked first: a dependency's or a package's name is
+one path component (not empty, `.` or `..`, with no `/` or NUL and no leading
+`-`), a locked version is `MAJOR.MINOR.PATCH`, a locked commit is a full hash,
+and `subdir` stays inside the repository. Each failure names the file and the
+entry. Blade runs git without the variables that point it at a repository
+(`git rev-parse --local-env-vars` lists them), so it works as a pre-commit hook,
+where git sets `GIT_INDEX_FILE`. Settings handed on by `GIT_CONFIG_COUNT` or
+`GIT_CONFIG_PARAMETERS`, such as a mirror or credentials, stay in force.
+
+### A package in a subdirectory, and a commit with no tag
+
+```toml
+[dependencies]
+greet = { git = "https://example.com/u/mono", version = "0.1.0", subdir = "libs/greet" }
+sos   = { git = "https://example.com/u/mono", rev = "0123456789abcdef0123456789abcdef01234567", subdir = "libs/sos" }
+```
+
+`subdir` is the directory of the repository the package is in: relative, below
+the root, without `..`. A directory that is not there, one with no `Saw.toml`,
+and one that leaves the checkout through a link are errors that name the
+repository, the commit and the path. `rev` is the commit, written in full (40
+lowercase hexadecimal digits, 64 in a SHA-256 repository), for a package with no
+tag; a short hash and a branch's name are refused, and `rev` with `version` is an
+error. The package's own version is the one in its `Saw.toml`.
+
+Packages of one repository at one commit share one checkout,
+`.blade/deps/<repository>-<first 12 digits of the commit>`, whatever their
+names. A package of a repository takes `path` dependencies that stay inside it
+(`{ path = "../sos" }`), and one that leaves the repository is an error. A
+package that a path dependency inside the checkout and a git dependency both
+name is one package. At two commits, the same name is an error, as it is for
+two repositories.
+
+An entry with a key other than `path`, `git`, `version`, `subdir` and `rev` is
+an error that names the key.
+
 What Blade does not do yet:
 
-- It does not check out the locked commit. A build re-resolves the tags, so a
-  tag moved upstream, or a newer one that still satisfies `version`, is what
-  the next fresh clone gets, and an existing `.blade/deps/<name>-<version>` is
-  reused without a check of its commit (SL-1099).
-- It does not take a package from a subdirectory of a repository (SL-1099).
 - It does not fetch submodules: the clone is `git clone --depth 1 --branch TAG`
-  and nothing more.
+  (or a full clone, for a locked commit or a `rev`) and nothing more.
+- `blade add` does not write `subdir` or `rev`.
 
 ## C sources and libraries
 

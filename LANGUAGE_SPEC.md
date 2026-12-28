@@ -18459,6 +18459,43 @@ members only, never a `public(package)` or private one. White-box tests use
 spelling the language gives meaning to, and it is refused with a hint naming
 the two spellings above.
 
+### Dependencies (`[dependencies]`)
+
+Each entry of `[dependencies]` is a table naming a package's source, `path` or
+`git`; there is no registry, so a bare version string is refused. The keys of
+an entry are these, and any other is an error that names it and lists them:
+
+| Key | Of | Meaning |
+|---|---|---|
+| `path` | a path dependency | The package's directory, relative to the manifest it is written in. |
+| `git` | a git dependency | The repository's URL. |
+| `version` | a git dependency | A requirement on the tag that chooses the commit: a bare `1.2.0` is exact, ranges use `^`, `~` or `>=`. |
+| `subdir` | a git dependency | The package is this directory of the repository: relative, below its root, with no `..`. The default is the root. |
+| `rev` | a git dependency | The commit the package is at, all 40 hexadecimal digits in lowercase (64 in a SHA-256 repository). It takes the place of `version`; a short hash, a branch's name and a tag's are refused, and `rev` with `version` is an error. |
+
+Two path dependencies whose directories are the same once links are resolved
+are one package, and `Saw.lock` keeps the path of the one Blade met first, as it
+was written. A package reached from two different directories, repositories,
+subdirectories or commits is an error that names both.
+
+A git dependency is at the commit its `rev` names. Without one, the highest tag
+satisfying `version` chooses it, and `Saw.lock` records the commit: a build
+whose lock is current uses that commit and does not ask the repository for its
+tags, so a tag that moved changes nothing until `blade update`. Each checkout
+under `.blade/deps` is named for its commit (`<name>-<version>-<12 digits>`, or
+`<repository>-<12 digits>` with `subdir` or `rev`), so a build never finds one at
+another commit. Blade removes and resets no checkout and writes only below
+`.blade/deps`: a checkout whose commit is not the one its name says is an error
+naming it, and one with local changes at the right commit builds with a warning
+that what is built is not what the lock pins. A checkout under the earlier name
+`<name>-<version>` is used where it is at the locked commit and left alone where
+it is not. `.blade/deps` may be deleted by hand at any time. A lock or a manifest
+is read before it makes a path: a name is one path component, a locked version
+is MAJOR.MINOR.PATCH and a locked commit is a full hash, or the file and the
+entry are named in an error. Packages of one repository at one commit
+share a checkout. A package of a repository takes path dependencies inside that
+repository only; a path that leaves it, by `..` or by a link, is an error.
+
 ### Optimization level (`[package] optimize`)
 
 `optimize = "size" | "speed" | "none"` in `[package]` is the level of a build
@@ -18626,8 +18663,10 @@ description reads.
 `blade project --json` fetches nothing and writes nothing. It names the package
 itself when it has a `src/`, each dependency on disk, one target per `[sos]`
 machine in the manifest's order (or one called `host`), and the `[lint]` table.
-A git dependency is the highest version under `.blade/deps/` that meets the
-requirement. A dependency that is not on disk is listed in `missing`, and `sawc`
+A git dependency is the checkout under `.blade/deps/` at its `rev`, at the commit
+`Saw.lock` names (the directory the build uses), or else the highest version there
+that meets the requirement.
+A dependency that is not on disk is listed in `missing`, and `sawc`
 warns on standard error that it is left out.
 
 ### Image manifests (`[sos]`)

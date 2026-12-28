@@ -5,7 +5,9 @@
 
 import blade.lint.{LintConfig, load_lint}
 import blade.manifest.{Manifest}
-import blade.resolver.{resolve_on_disk}
+import blade.linkinputs.{read_file}
+import blade.lock.{lock_problem, parse_lock, pins_of}
+import blade.resolver.{Pins, resolve_on_disk_pinned}
 import blade.sosimg.{SosConfig, load_sos_config, sos_failure_text, sos_target_triples}
 import std.directory.{Directory}
 import std.json.{JsonValue}
@@ -106,6 +108,21 @@ func target_rows(m: &Manifest) -> Result<Vector<String>, String> {
     return move found
 }
 
+// What the `Saw.lock` beside `m`'s manifest pins, whether or not it is current:
+// a command that only describes the package takes the commits it names for the
+// checkouts to look for. None when there is no lock or it does not read, and
+// the refusal a lock that says what is no name, version or commit.
+func locked_pins(m: &Manifest) -> Result<Pins, String> {
+    guard let lock = parse_lock(read_file(m.root_dir.join("Saw.lock").shown())) else {
+        return Pins()
+    }
+    let fault = lock_problem(&lock)
+    if not fault.is_empty() {
+        return Result<Pins, String>.Err(error: fault)
+    }
+    pins_of(&lock)
+}
+
 /// The description of the package in `m`'s directory, as JSON, or why it has
 /// none: a manifest that does not read, a graph `blade build` would refuse. It
 /// runs no program and writes no file. A dependency that is not on disk is a
@@ -117,7 +134,11 @@ public func describe(m: &Manifest) -> Result<String, String> {
         case Ok(found) -> move found,
         case Err(e) -> { return Result<String, String>.Err(error: "{e}") }
     }
-    let res = match resolve_on_disk(m) {
+    let pins = match locked_pins(&m) {
+        case Ok(found) -> move found,
+        case Err(why) -> { return Result<String, String>.Err(error: why) }
+    }
+    let res = match resolve_on_disk_pinned(m, &pins) {
         case Ok(found) -> move found,
         case Err(e) -> { return Result<String, String>.Err(error: "dependency resolution failed: {e.text()}") }
     }
@@ -132,7 +153,7 @@ public func describe(m: &Manifest) -> Result<String, String> {
     while i < res.len() {
         // A path dependency's directory already starts from the root's; a
         // checkout's is relative to it.
-        let home = if res.kind(i).equals("git") { m.root_dir } else { Path(s: "") }
+        let home = if res.in_checkout(i) { m.root_dir } else { Path(s: "") }
         let at = home.join(res.directory(i)).join("src")
         if Directory.exists(at) {
             try! packages.push(package_row(res.name(i), at.shown()))

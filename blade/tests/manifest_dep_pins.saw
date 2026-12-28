@@ -1,0 +1,52 @@
+// SL-1099: a git dependency's `subdir` and `rev` are read and told apart from a
+// plain one, `manifest_deps_hash` digests them only when a dependency has one (a
+// lock written before the keys keeps matching its manifest), and the two
+// spellings are judged as the manifest judges them.
+import blade.lock.*
+import blade.manifest.*
+import std.path.{Path}
+
+func main() {
+    match Manifest.load_from(Path(s: "tests/fixtures/dep_pins")) {
+        case Ok(m) -> {
+            match m.dependencies() {
+                case Ok(deps) -> {
+                    assert(deps.len() == 2, "two dependencies")
+                    guard let greet = deps.get(0) else { panic("no greet") }
+                    assert(greet.subdir.equals("libs/greet") && greet.commit.is_empty(), "greet has a subdir and no commit")
+                    assert(greet.version.equals("0.1.0"), "greet keeps its version")
+                    guard let sos = deps.get(1) else { panic("no sos") }
+                    assert(sos.subdir.equals("libs/sos"), "sos has a subdir")
+                    assert(sos.commit.equals("0123456789abcdef0123456789abcdef01234567"), "sos has its commit")
+                    assert(sos.version.is_empty(), "sos has no version")
+                    assert(sos.pin_text().equals("|libs/sos|0123456789abcdef0123456789abcdef01234567"), "a pinned dependency's digest text")
+                },
+                case Err(e) -> panic("dependencies() failed: {e}")
+            }
+        },
+        case Err(e) -> panic("load_from failed: {e}")
+    }
+
+    // A manifest with neither key digests as it always did.
+    match Manifest.load_from(Path(s: "tests/fixtures/deps_ok")) {
+        case Ok(m) -> assert(manifest_deps_hash(m).equals("-2500897037874670814"), "a manifest without the new keys keeps its digest"),
+        case Err(e) -> panic("load_from failed: {e}")
+    }
+
+    assert(subdir_problem("libs/greet").is_empty(), "a directory below the root")
+    assert(subdir_problem("a").is_empty(), "one segment")
+    assert(subdir_problem("").contains("empty"), "empty")
+    assert(subdir_problem("/a").contains("absolute"), "absolute")
+    assert(subdir_problem("a/../b").contains(".."), "a `..` in the middle")
+    assert(subdir_problem("..").contains(".."), "a bare `..`")
+    assert(subdir_problem("a..b").is_empty(), "`..` inside a name is a name")
+
+    let full = "0123456789abcdef0123456789abcdef01234567"
+    assert(rev_problem(full).is_empty(), "40 lowercase hex digits")
+    assert(rev_problem("{full}0123456789abcdef01234567").is_empty(), "64 hex digits")
+    assert(rev_problem("0123456").contains("full commit hash"), "a short hash")
+    assert(rev_problem("main").contains("full commit hash"), "a branch")
+    assert(rev_problem("0123456789ABCDEF0123456789ABCDEF01234567").contains("full commit hash"), "uppercase")
+    assert(rev_problem("0123456789abcdef0123456789abcdef0123456g").contains("full commit hash"), "a letter past f")
+    print("manifest_dep_pins: ok")
+}

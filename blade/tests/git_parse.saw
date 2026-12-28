@@ -5,20 +5,29 @@
 import blade.git.*
 
 func main() {
-    let out = "aaa111\trefs/tags/v1.0.0\nbbb222\trefs/tags/v1.0.0^\{\}\nccc333\trefs/tags/v2.1.3\nddd444\trefs/heads/main\neee555\trefs/tags/release-1\n"
+    let a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    let b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    let c = "cccccccccccccccccccccccccccccccccccccccc"
+    let d = "dddddddddddddddddddddddddddddddddddddddd"
+    let e = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    // A repository answers for itself: a line whose commit is no hash (here a path, and
+    // a tag whose version has a sign) is not a candidate.
+    let out = "{a}\trefs/tags/v1.0.0\n{b}\trefs/tags/v1.0.0^\{\}\n{c}\trefs/tags/v2.1.3\n{d}\trefs/heads/main\n{e}\trefs/tags/release-1\n../../../../victim\trefs/tags/v3.0.0\n{a}\trefs/tags/v+4.0.0\n"
     let tags = parse_ls_remote(out)
 
     assert(tags.len() == 2, "two semver tags recognized")
 
     let i1 = tags.index_of("1.0.0")
     assert(i1 >= 0, "1.0.0 present")
-    assert(tags.rev(i1).equals("bbb222"), "annotated tag uses the peeled commit sha")
+    assert(tags.rev(i1).equals(b), "annotated tag uses the peeled commit sha")
 
     let i2 = tags.index_of("2.1.3")
     assert(i2 >= 0, "2.1.3 present (lightweight tag)")
-    assert(tags.rev(i2).equals("ccc333"), "lightweight tag sha")
+    assert(tags.rev(i2).equals(c), "lightweight tag sha")
 
     assert(tags.index_of("release-1") < 0, "non-semver tag skipped")
+    assert(tags.index_of("3.0.0") < 0, "a tag whose commit is a path is skipped")
+    assert(tags.index_of("+4.0.0") < 0 && tags.index_of("4.0.0") < 0, "a tag with a sign is no version")
 
     print("git_parse: ok")
 }

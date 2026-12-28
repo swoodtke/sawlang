@@ -2,6 +2,7 @@
 // Part of the Blade package manager
 
 import toml.{TomlDoc, TomlError, TomlKind, TomlTable, string_literal}
+import blade.git.{is_commit_hash}
 import std.directory.{Directory}
 import std.file.{File}
 import std.path.{Path}
@@ -47,10 +48,16 @@ public enum DepSource {
 // A single [dependencies] entry: its name, its source, and its raw version
 // requirement string (e.g. "1.2.0", "^1.0.0", or "" when unspecified — a path
 // dep takes its version from the depended-on package's own manifest).
+//
+// A git dependency also carries the `subdir` of the repository its package is in
+// ("" for the repository's root) and the `commit` it is pinned to ("" when a tag
+// chooses). Neither is read from a path dependency.
 public struct Dependency {
     name: String
     source: DepSource
     version: String
+    subdir: String
+    commit: String
 }
 
 extension Dependency {
@@ -59,6 +66,16 @@ extension Dependency {
             case PathDep(_) -> true,
             case GitDep(_) -> false
         }
+    }
+
+    // The text `manifest_deps_hash` digests for this dependency beyond its name,
+    // kind, source and version: "" when it has neither a `subdir` nor a `commit`,
+    // so a lock written before the keys existed still matches its manifest.
+    public func pin_text(&self) -> String {
+        if self.subdir.is_empty() && self.commit.is_empty() {
+            return ""
+        }
+        "|{self.subdir}|{self.commit}"
     }
 }
 
@@ -88,7 +105,13 @@ extension DepList {
         } else {
             DepSource.PathDep(dir: loc)
         }
-        try! self.deps.push(Dependency(name: name, source: src, version: version))
+        try! self.deps.push(Dependency(name: name, source: src, version: version, subdir: "", commit: ""))
+    }
+
+    // A git dependency with the `subdir` of its package and the `commit` it is pinned to.
+    public func add_git(&var self, name: String, url: String, version: String, subdir: String, commit: String) {
+        try! self.deps.push(Dependency(name: name, source: DepSource.GitDep(url: url), version: version,
+                                       subdir: subdir, commit: commit))
     }
 
     public func len(&self) -> Int {
@@ -165,6 +188,10 @@ func read_package(doc: &TomlDoc, path: String) -> Result<Package, Box<any Error>
         return ManifestError(msg: "Missing [package] section in Saw.toml")
     }
     let name = try in_manifest(path, doc.root().table("package")!.string("name"))
+    let name_fault = name_problem(name)
+    if not name_fault.is_empty() {
+        return ManifestError(msg: "{path}: [package] name `{name}` {name_fault}")
+    }
     let version = try in_manifest(path, doc.root().table("package")!.string("version"))
     let runtime = try in_manifest(path, doc.root().table("package")!.optional_boolean("runtime")) ?? false
     let no_hidden_alloc = try in_manifest(path, doc.root().table("package")!.optional_boolean("no-hidden-alloc")) ?? false
@@ -203,13 +230,96 @@ func task_frame_spelling_ok(text: String) -> Bool {
     digits > 0 && (suffix.len() == 0 || suffix.equals("KiB") || suffix.equals("MiB") || suffix.equals("GiB"))
 }
 
+// The keys a `[dependencies]` entry has, in the order the unknown-key error lists them.
+func dependency_keys() -> Vector<String> {
+    var keys = Vector<String>()
+    try! keys.push("path")
+    try! keys.push("git")
+    try! keys.push("version")
+    try! keys.push("subdir")
+    try! keys.push("rev")
+    move keys
+}
+
+/// What is wrong with `name`, a package's name or a dependency's, as the
+/// predicate of a sentence about it, or "": it is one path component, since a
+/// dependency's name and a version make a directory's name and the name is
+/// handed to tools as an argument. It is not empty, is not `.` or `..`, holds
+/// no `/` and no NUL, and does not start with `-`, which git and the tools would
+/// read as an option.
+public func name_problem(name: String) -> String {
+    if name.is_empty() {
+        return "is empty"
+    }
+    if name.equals(".") || name.equals("..") {
+        return "is `{name}`, which names a directory and no package"
+    }
+    if name.contains("/") {
+        return "holds `/`: a name is one path component"
+    }
+    if name.contains("\0") {
+        return "holds a NUL character"
+    }
+    if name.starts_with("-") {
+        return "starts with `-`, which a tool would read as an option"
+    }
+    ""
+}
+
+/// What is wrong with `subdir`, the directory of a git dependency's repository its
+/// package is in, as the predicate of a sentence about it, or "": it is relative and names a directory below the
+/// repository's root, so it is not empty, not absolute and holds no `..`. Whether
+/// the directory is there, and stays inside the repository once links are
+/// resolved, is the resolver's to judge of the checkout.
+public func subdir_problem(subdir: String) -> String {
+    if subdir.is_empty() {
+        return "is empty: name a directory of the repository"
+    }
+    if subdir.starts_with("/") {
+        return "is absolute (`{subdir}`): write the directory relative to the repository's root"
+    }
+    if subdir.contains("\0") {
+        return "holds a NUL character"
+    }
+    let parts = try! subdir.split("/")
+    for part in parts.iter() {
+        if part.equals("..") {
+            return "holds `..` (`{subdir}`): the package is inside the repository, below its root"
+        }
+    }
+    ""
+}
+
+/// What is wrong with `rev`, the commit a git dependency is pinned to, or "":
+/// it is a full commit hash, 40 hexadecimal digits (64 in a SHA-256 repository)
+/// in lowercase. A short hash, a branch's name and a tag's are refused, since
+/// what they name moves or is ambiguous.
+public func rev_problem(rev: String) -> String {
+    if is_commit_hash(rev) {
+        return ""
+    }
+    "is `{rev}`, not a full commit hash: write all 40 lowercase hexadecimal digits (a short hash, a branch and a tag are refused; `version` names a tag)"
+}
+
 // The `[dependencies]` entries, each a table with a `path` or a `git` source.
-// `manifest` is the path of the manifest they are read from.
+// `manifest` is the path of the manifest they are read from. A key that is none
+// of `dependency_keys` is an error, so a misspelled one is never ignored.
 func read_dependencies(deps: &TomlTable, manifest: String) -> Result<DepList, Box<any Error>> {
     var list = DepList()
+    let known = dependency_keys()
     let names = try deps.keys()
     for name in names.iter() {
         if let dep = deps.table(name) {
+            let name_fault = name_problem(name)
+            if not name_fault.is_empty() {
+                return ManifestError(msg: "{manifest}: dependency `{name}`: the name {name_fault}")
+            }
+            let given = try dep.keys()
+            for key in given.iter() {
+                if not vector_has(&known, key) {
+                    return ManifestError(msg: "{manifest}: dependency `{name}` has an unknown key `{key}`: the keys are path, git, version, subdir and rev")
+                }
+            }
             // Empty-string sentinels: a present path/git is never empty, so
             // `is_empty()` cleanly distinguishes present vs absent without the
             // nested `if let ... { return }` shape that currently ICEs codegen.
@@ -218,13 +328,36 @@ func read_dependencies(deps: &TomlTable, manifest: String) -> Result<DepList, Bo
             let version = try in_manifest(manifest, dep.optional_string("version")) ?? ""
             let has_path = not path_s.is_empty()
             let has_git = not git_s.is_empty()
+            let has_subdir = dep.contains("subdir")
+            let has_rev = dep.contains("rev")
+            let subdir = try in_manifest(manifest, dep.optional_string("subdir")) ?? ""
+            let rev = try in_manifest(manifest, dep.optional_string("rev")) ?? ""
 
             if has_path && has_git {
                 return ManifestError(msg: "dependency `{name}` has both path and git sources; pick one")
             } else if has_path {
+                if has_subdir || has_rev {
+                    let key = if has_subdir { "subdir" } else { "rev" }
+                    return ManifestError(msg: "{manifest}: dependency `{name}`: `{key}` belongs to a `git` dependency; a `path` dependency is the directory itself")
+                }
                 list.add(name, "path", path_s, version)
             } else if has_git {
-                list.add(name, "git", git_s, version)
+                if has_subdir {
+                    let problem = subdir_problem(subdir)
+                    if not problem.is_empty() {
+                        return ManifestError(msg: "{manifest}: dependency `{name}`: `subdir` {problem}")
+                    }
+                }
+                if has_rev {
+                    let problem = rev_problem(rev)
+                    if not problem.is_empty() {
+                        return ManifestError(msg: "{manifest}: dependency `{name}`: `rev` {problem}")
+                    }
+                    if not version.is_empty() {
+                        return ManifestError(msg: "{manifest}: dependency `{name}` has both `version` and `rev`; pick one: a tag chooses the commit, or `rev` does")
+                    }
+                }
+                list.add_git(name, git_s, version, subdir, rev)
             } else {
                 return ManifestError(msg: "dependency `{name}` has no path or git source")
             }

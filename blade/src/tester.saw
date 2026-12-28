@@ -62,7 +62,7 @@ extension Tester {
     // dependency fails to compile and says so. Every package's `[native]`
     // inputs follow as sawc's `--link-*` flags, one argument each, so a path
     // with a space or a quote reaches sawc whole. The error is a `[native]`
-    // input that cannot be found.
+    // input that cannot be found, or a `Saw.lock` a build would refuse too.
     public func compile_arguments(&self) -> Result<Vector<String>, BuildError> {
         var args = Vector<String>()
         try! args.push(self.builder().optimize_flag())
@@ -74,16 +74,13 @@ extension Tester {
         }
         try! args.push("--module-path")
         try! args.push(self.manifest.own_module_path())
-        match resolve(self.manifest) {
+        let pins = try self.builder().lock_pins()
+        match resolve_pinned(self.manifest, &pins) {
             case Ok(res) -> {
                 var i = 0
                 while i < res.len() {
                     let name = res.name(i)
-                    let dir = if res.kind(i).equals("git") {
-                        ".blade/deps/{name}-{res.version(i)}"
-                    } else {
-                        res.loc(i)
-                    }
+                    let dir = res.directory(i)
                     try! args.push("--module-path")
                     try! args.push("{name}={dir}/src")
                     i = i + 1

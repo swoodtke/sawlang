@@ -82,7 +82,7 @@ func print_help() {
     print("  run         Build and run the project ([--optimize <level>] before the program's")
     print("              own arguments; a leading -- ends Blade's words)")
     print("  test        Compile and run the project's tests/ (--optimize <level>)")
-    print("  clean       Remove build output (--target <triple> for just one)")
+    print("  clean       Remove build output (--target <triple> for just one); .blade/deps stays")
     print("  lint        Report lint findings in the package's entry and test files")
     print("              ([lint] deny, warn and allow in Saw.toml set the categories; -W NAME and")
     print("              -Wno-NAME follow them; exits 1 when it reports a finding). Typechecks")

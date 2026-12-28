@@ -1,0 +1,73 @@
+// What a file somebody else wrote may say before it is part of a directory's name
+// or of a git command line: a version is MAJOR.MINOR.PATCH, a commit is a full
+// lowercase hash, a name is one path component, and a lock or a repository that
+// says otherwise is refused. Pure, no git runs.
+import blade.git.*
+import blade.lock.*
+import blade.manifest.*
+import blade.resolver.*
+
+func main() {
+    assert(looks_like_version("1.0.0"), "a version")
+    assert(looks_like_version("10.20.30"), "a version of two digits")
+    assert(not looks_like_version("1.0"), "two parts")
+    assert(not looks_like_version("1.0.0.0"), "four parts")
+    assert(not looks_like_version("1.0.0-beta"), "a pre-release is no tag version")
+    assert(not looks_like_version("1/../../x.0.0"), "a path")
+    assert(not looks_like_version("1.0.0/../../victim"), "a path after the patch")
+    assert(not looks_like_version("1/../../../../victim"), "the lock's hostile version")
+    assert(not looks_like_version("+1.0.0"), "a sign")
+    assert(not looks_like_version("1. 0.0"), "a space")
+    assert(not looks_like_version(""), "nothing")
+
+    let hash = "0123456789abcdef0123456789abcdef01234567"
+    assert(is_commit_hash(hash), "40 digits")
+    assert(is_commit_hash("{hash}0123456789abcdef01234567"), "64 digits")
+    assert(not is_commit_hash(hash.substring(0, 12)), "a short hash")
+    assert(not is_commit_hash(hash.to_uppercase()), "capitals")
+    assert(not is_commit_hash("../../../../victim"), "a path")
+    assert(not is_commit_hash("{hash.substring(0, 36)}/../"), "a path of the length")
+    assert(not is_commit_hash(""), "nothing")
+
+    assert(name_problem("plain").is_empty(), "a name")
+    assert(name_problem("my lib").is_empty(), "a name with a space")
+    assert(name_problem("a.b-c_d").is_empty(), "a name with dots and dashes")
+    assert(name_problem("").equals("is empty"), "empty")
+    assert(name_problem(".").contains("`.`"), "dot")
+    assert(name_problem("..").contains("`..`"), "dot dot")
+    assert(name_problem("../../victim").contains("holds `/`"), "a path")
+    assert(name_problem("a/b").contains("holds `/`"), "two components")
+    assert(name_problem("-rf").contains("starts with `-`"), "an option")
+    assert(name_problem("a\0b").contains("NUL"), "a NUL")
+
+    assert(subdir_problem("libs/greet").is_empty(), "a subdirectory")
+    assert(subdir_problem("libs\0/greet").contains("NUL"), "a subdirectory with a NUL")
+    assert(rev_problem(hash).is_empty(), "a full commit")
+    assert(not rev_problem("../../../../victim").is_empty(), "a path is no commit")
+
+    assert(pin_problem("plain", "1.0.0", hash).is_empty(), "a locked package")
+    assert(pin_problem("plain", "1.0.0", "").is_empty(), "a locked path package has no commit")
+    assert(pin_problem("../victim", "1.0.0", hash).equals("Saw.lock: package `../victim`: the name holds `/`: a name is one path component"),
+           "a locked name: {pin_problem("../victim", "1.0.0", hash)}")
+    assert(pin_problem("plain", "1/../../../../victim", hash).contains("`version` is `1/../../../../victim`"), "a locked version")
+    assert(pin_problem("plain", "", hash).contains("`version` is ``"), "no version")
+    assert(pin_problem("plain", "1.0.0", "../../../../victim").contains("`rev` is `../../../../victim`"), "a locked commit")
+
+    let good = "[lock]\nmanifest_hash = \"1\"\n\n[pkg.plain]\nversion = \"1.0.0\"\nsource = \"git\"\nloc = \"file:///x\"\nrev = \"{hash}\"\n"
+    guard let fine = parse_lock(good) else {
+        panic("the lock does not read")
+    }
+    assert(lock_problem(&fine).is_empty(), "a lock with nothing hostile")
+    let hostile = "[lock]\nmanifest_hash = \"1\"\n\n[pkg.plain]\nversion = \"1/../../../../victim\"\nsource = \"git\"\nloc = \"file:///x\"\nrev = \"{hash}\"\n"
+    guard let bad = parse_lock(hostile) else {
+        panic("the hostile lock does not read")
+    }
+    assert(lock_problem(&bad).contains("Saw.lock: package `plain`: `version` is"), "a lock that names a path out of the project")
+    let named = "[lock]\nmanifest_hash = \"1\"\n\n[pkg.\"../victim\"]\nversion = \"1.0.0\"\nsource = \"path\"\nloc = \"x\"\nrev = \"\"\n"
+    guard let odd = parse_lock(named) else {
+        panic("the lock with a path for a name does not read")
+    }
+    assert(lock_problem(&odd).contains("package `../victim`"), "a lock whose name is a path")
+
+    print("git_names: ok")
+}
