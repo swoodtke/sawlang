@@ -1,0 +1,3 @@
+// Fixture: raw string literals (syntax.lex.raw-string).
+#""# #"""# ##"a"#b"## #"a"# #file #"a\d{3}"# #"é\"# ###"#"##"###
+"x" #"y"#

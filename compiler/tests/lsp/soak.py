@@ -68,7 +68,7 @@ def names_of(text):
     """The names in `text`, as matches: no keyword, comment or string."""
     out, at = [], 0
     for line in text.split("\n"):
-        code = re.sub(r'"(?:[^"\\]|\\.)*"', lambda m: " " * len(m.group()), line)
+        code = re.sub(r'(#+)".*?"\1|"(?:[^"\\]|\\.)*"', lambda m: " " * len(m.group()), line)
         code = code[:code.find("//")] if "//" in code else code
         out += [(at + m.start(), m.group()) for m in WORD.finditer(code) if m.group() not in KEYWORDS]
         at += len(line) + 1
@@ -177,7 +177,8 @@ class Soak:
             self.replace(rel, len(text), len(text),
                          "\nfunc soak%d(n: Int) -> Int {\n    n + %d\n}\n" % (self.random.randrange(1 << 30), line))
         elif kind == "string":
-            self.replace(rel, start, start, '    let open = "text\n')
+            opener = self.random.choice(('"', '#"', '##"'))
+            self.replace(rel, start, start, '    let open = %stext\n' % opener)
         elif kind == "digit":
             one = self.random.choice(list(re.finditer(r"\b\d+\b", text)) or [re.search("", text)])
             self.replace(rel, one.start(), one.end(), '"text"')
@@ -404,6 +405,7 @@ class Soak:
 # What is typed: statements into a body, and declarations between two.
 STATEMENTS = ("let {n} = {word}", "let {n} = {word}.len()", "print(\"{{{word}}}\")", "if {word} == None {{\n    return\n}}",
               "for k in 0..3 {{\n    print(k)\n}}", "var {n} = [1, 2, 3]\n{n}[0] = {n}[1] + 2", "let {n} = \"a (string\"",
+              "let {n} = #\"{word}\\d{{2}} (\"#", "let {n} = ##\"a\"#b {{\"##", "print(#\"{{}} \\\"#)",
               "let {n} = {{ x: Int in x + 1 }}\nprint({n}(2))", "match {word} {{\n    case _ -> {{}}\n}}")
 DECLARATIONS = ("func {n}(a: Int, b: String) -> Int {{\n    let c = a + 1\n    if c > b.len() {{\n        return c\n    }}\n    a\n}}\n",
                 "struct {n} {{\n    one: Int,\n    two: String\n}}\n", "import std.file.{{File as {n}}}\n",

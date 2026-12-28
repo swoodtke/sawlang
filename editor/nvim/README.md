@@ -18,7 +18,8 @@ The highlighting follows the lexical layer in `GRAMMAR.md` (section 2):
   `2_u8`), floats, closure shorthand parameters (`$0`), and the `#file`,
   `#line` and `#function` directives;
 - strings with their escapes (`\{` and `\}` are literal braces) and
-  `{interpolation}`;
+  `{interpolation}`, and raw strings (`#"\d+"#`, `##"a"#b"##`), whose text is
+  highlighted as it is and which end at the end of their line;
 - `//` comments, with `///` and `//!` doc comments set apart;
 - attributes (`@synthesize`, `@export`, `@test(...)`).
 
@@ -109,6 +110,8 @@ errors that are not a result of them.
 
 Not held:
 - A string over lines whose closing quote is not typed: its lines are taken for code.
+- A raw string literal (`#"…"#`) ends on its line, so one not closed yet spoils that
+  line alone, and its quotes and backslashes never open a string over lines.
 - A quote is looked for on the lines that do not lex only: a string that closes on a line
   of its own declaration, or leaves that declaration whole when its lines are taken out.
 - The `error` of a `try` block whose function is lost shows as `Never`.

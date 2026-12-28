@@ -407,6 +407,7 @@ syntax.lex.escape	U4f
 syntax.lex.int-range	U4f
 syntax.lex.directive	U4f
 syntax.lex.unterminated-string	U4f
+syntax.lex.raw-string	SL-1467
 syntax.lex.float-point	U4f
 syntax.lex.unclosed-bracket	U4f
 syntax.expr.call.paren-trailing	U4f

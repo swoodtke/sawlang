@@ -36,6 +36,7 @@ static MEND_CLOSE_BRACE: Int = 125
 static MEND_TRIES: Int = 12
 
 static MEND_QUOTE: Int = 34
+static MEND_HASH: Int = 35
 static MEND_BACKSLASH: Int = 92
 
 // How many words may stand before the one that says what a declaration is.
@@ -299,6 +300,33 @@ struct MendScan {
     opens: Int
 }
 
+// Where the raw string literal (syntax.lex.raw-string) that opens at byte `at` of
+// `text` ends: after its close, or at its line's end when the close is not typed
+// yet, since a raw literal never goes over lines. -1 when `at` opens none.
+func mend_raw_end(text: &String, at: Int) -> Int {
+    var marks = 0
+    while at + marks < text.len() && (text.byte_at(at + marks) as Int) == MEND_HASH {
+        marks = marks + 1
+    }
+    if marks == 0 || at + marks >= text.len() || (text.byte_at(at + marks) as Int) != MEND_QUOTE {
+        return -1
+    }
+    var k = at + marks + 1
+    while k < text.len() && (text.byte_at(k) as Int) != MEND_NEWLINE {
+        if (text.byte_at(k) as Int) == MEND_QUOTE {
+            var run = 0
+            while run < marks && k + run + 1 < text.len() && (text.byte_at(k + run + 1) as Int) == MEND_HASH {
+                run = run + 1
+            }
+            if run == marks {
+                return k + marks + 1
+            }
+        }
+        k = k + 1
+    }
+    k
+}
+
 func mend_scan(line: &String, inside: Bool) -> MendScan {
     // The open frames, the innermost last: -1 a string, else how many braces deep an
     // interpolation of it is.
@@ -330,7 +358,10 @@ func mend_scan(line: &String, inside: Bool) -> MendScan {
                 try! frames.push(0)
             }
         } else if top >= 0 {
-            if b == MEND_QUOTE {
+            if b == MEND_HASH && mend_raw_end(&line, at) >= 0 {
+                at = mend_raw_end(&line, at)
+                continue
+            } else if b == MEND_QUOTE {
                 try! frames.push(-1)
             } else if b == MEND_OPEN_BRACE {
                 frames[n - 1] = top + 1
@@ -342,7 +373,10 @@ func mend_scan(line: &String, inside: Bool) -> MendScan {
                 }
             }
         } else {
-            if b == MEND_QUOTE {
+            if b == MEND_HASH && mend_raw_end(&line, at) >= 0 {
+                at = mend_raw_end(&line, at)
+                continue
+            } else if b == MEND_QUOTE {
                 try! frames.push(-1)
             } else if b == MEND_SLASH && at + 1 < line.len() && (line.byte_at(at + 1) as Int) == MEND_SLASH {
                 break
@@ -514,6 +548,9 @@ func mend_words(text: &String, every: Bool) -> Vector<String> {
     // The strings and interpolations the text is in, as `mend_scan` has them: no
     // bracket in the letters of a string is one.
     var frames = Vector<Int>()
+    // Where the raw string literal being passed ends: its letters are words, and
+    // nothing in it is a quote or a bracket.
+    var raw_until = -1
     var at = 0
     while at < text.len() {
         let end = mend_word_end(&text, at)
@@ -521,6 +558,15 @@ func mend_words(text: &String, every: Bool) -> Vector<String> {
             let b = text.byte_at(at) as Int
             let n = frames.len()
             let top = if n > 0 { frames[n - 1] } else { -2 }
+            if at < raw_until {
+                at = at + 1
+                continue
+            }
+            if top != -1 && b == MEND_HASH && mend_raw_end(&text, at) >= 0 {
+                raw_until = mend_raw_end(&text, at)
+                at = at + 1
+                continue
+            }
             if top == -1 {
                 if b == MEND_BACKSLASH {
                     at = at + 2

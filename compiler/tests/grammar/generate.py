@@ -26,6 +26,7 @@ import itertools
 import json
 import os
 import sys
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -81,9 +82,14 @@ NAME_HYPHEN = "\x00name-hyphen"
 # with it and writes REFUSAL_LINE as the body's one line (syntax.lex.refusal-text).
 REFUSAL_TEXT = "\x00refusal"
 REFUSAL_LINE = "x"
+# A STRING is written `"C"`, which every position that takes one accepts (an
+# `extern` ABI included); a program varies it among these spellings, one raw
+# literal with a single mark and one with two (syntax.lex.raw-string).
+STRING_SPELLING = '"C"'
+STRING_VARIANTS = ('"C"', '#"C"#', '##"C"##')
 # How a token-kind terminal is written in a case.
 SPELLINGS = {
-    "IDENT": IDENT, "INT": "1", "FLOAT": "1.5", "STRING": '"C"', "INTERP_STRING": '"{x}"',
+    "IDENT": IDENT, "INT": "1", "FLOAT": "1.5", "STRING": STRING_SPELLING, "INTERP_STRING": '"{x}"',
     "DOLLAR_PARAM": "$0", "REFUSAL_TEXT": REFUSAL_TEXT, "EOF": "", "NEWLINE": "\n",
 }
 # A token's cost when choosing the shortest expansion. An identifier is the
@@ -436,6 +442,7 @@ class Generator:
             inner = format_tokens(toks)[0].strip()
             toks = [t if t != '"{' + HOLE + '}"' else '"{' + inner + '}"'
                     for t in START_HOSTS[start]]
+        toks = vary_strings(toks)
         text, spelled = format_tokens(toks)
         self.intended.setdefault(text, spelled)
         return text
@@ -989,6 +996,20 @@ def names():
     for n in itertools.count():
         for c in "abcdefghijklmnopqrstuvwxyz":
             yield c if n == 0 else "%s%d" % (c, n)
+
+
+def vary_strings(tokens):
+    """`tokens` with each STRING spelling taken from STRING_VARIANTS, the first
+    by a hash of the program's own tokens and the rest in turn, so the choice is
+    the same at every run and about two programs in three hold a raw literal."""
+    start = zlib.crc32("\x00".join(tokens).encode("utf-8"))
+    out = []
+    for tok in tokens:
+        if tok == STRING_SPELLING:
+            tok = STRING_VARIANTS[start % len(STRING_VARIANTS)]
+            start += 1
+        out.append(tok)
+    return out
 
 
 def format_tokens(tokens):

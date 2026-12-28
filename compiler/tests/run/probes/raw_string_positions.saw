@@ -1,0 +1,44 @@
+// probe: stated
+// about: a raw string literal stands wherever an ordinary one does and means the text between its marks: a binding, an argument, a default, a map key, a method receiver, a pattern, an interpolation, a message and a terminator, an `extern` ABI (SL-1467)
+// speeds: -O0 -O2
+// prints: a\d
+// prints: d\f
+// prints: x\y
+// prints: 3
+// prints: 5
+// prints: 1
+// prints: 1
+// prints: a\d-b\c
+// prints: {}
+// prints: x\n\t!a"#b
+// prints: 3
+
+extern #"C"# {
+    func abs(x: Int32) -> Int32
+}
+
+func pick(text: String = #"d\f"#) -> String { text }
+
+func classify(s: String) -> Int {
+    match s {
+        case #"a\d"# -> 1,
+        case _ -> 0
+    }
+}
+
+func main() unsafe {
+    let one = #"a\d"#
+    print(one)
+    print(pick())
+    print(pick(#"x\y"#))
+    print(#"q\r"#.len())
+    let table: Map<String, Int> = {#"k\1"#: 5}
+    print(table[#"k\1"#])
+    print(classify(#"a\d"#))
+    print(classify("a\\d"))
+    print("{one}-{#"b\c"#}")
+    print(#"{}"#)
+    print(#"x\n"#, terminator: #"\t!"#)
+    print(##"a"#b"##)
+    print(abs(-3))
+}

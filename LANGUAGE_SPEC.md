@@ -1695,6 +1695,36 @@ language with no `move` discipline — `greet(s)` does not consume `s`.
   authoritative — the trailing NUL never defines the length). Any OTHER backslash sequence is a
   clean **lex error** (`syntax.lex.escape`) — the backslash is
   never silently dropped.
+- **Raw string literals** (`syntax.lex.raw-string`). One or more `#` right before
+  a `"` open a literal whose text begins after that quote and ends before the
+  first `"` that as many `#` follow. Between them every character is itself:
+  a backslash is no escape, a brace opens no interpolation and a quote is text.
+  A text that holds `"#` takes one more `#` on each side. The literal is an
+  ordinary `String` constant of that text, and stands wherever a string literal
+  does: a binding, an argument, a pattern, the message of `print`, `panic` and
+  `assert`, an `@export` or `@section` name, an `extern` ABI. It takes no
+  interpolation, so a format string written raw has no `{}` slots and a call
+  that passes values after one is refused (`format.slot-count`); to put a value
+  in a pattern, write an ordinary string around the raw text. A raw literal
+  ends on its line: a line break or the end of the file before its close is a
+  `syntax.lex.raw-string` error at the first `#`, whose hint names the close
+  the lexer looks for, and a quote followed by fewer `#` than opened it closes
+  nothing. An unknown escape in an ordinary literal, as in `"\d"`, offers
+  `\\d` and `#"\d"#`.
+
+  ```saw-body
+  let digits = #"\d+\.\d{3}"#
+  let version = #"^version = "([^"]+)"$"#
+  let hashed = ##"a "# inside"##
+  print(digits)                     // prints: \d+\.\d{3}
+  print(version)                    // prints: ^version = "([^"]+)"$
+  print(hashed)                     // prints: a "# inside
+  print("^{digits}$")               // prints: ^\d+\.\d{3}$
+  ```
+- **Lines.** An ordinary string literal may span lines: each line break, and all
+  the indentation of the line after it, is part of the text. A raw literal
+  cannot. The text of a literal with several lines is not trimmed or
+  dedented.
 - **`\u{...}` escapes** (design 53). A string literal may contain a Unicode
   scalar escape `\u{1F600}` — 1–6 hex digits — encoded to its UTF-8 bytes in the
   literal. Surrogates (`D800`–`DFFF`) and code points above `0x10FFFF` are
@@ -2010,7 +2040,7 @@ names the function that declares the parameter (there is no caller-site
 `#file`-as-default-argument capture — Swift's other mode — in v1).
 Inside a **suspending function** body `#line`/`#function` report the ORIGINAL
 source line and the user function's name, not the transformed coroutine frame's.
-`#` introduces these three and nothing else. `#lend_var` is refused with a hint
+`#` introduces these three and nothing else, but for a raw string literal, where `#` and a `"` follow (see [String](#string)). `#lend_var` is refused with a hint
 naming the two-accessor spelling (see
 [Shared and exclusive accessors](#shared-and-exclusive-accessors)); any other
 `#name` is a clean "unknown directive" lex error.
@@ -18165,6 +18195,7 @@ wherever a category's is.
 | `unused-import` | unused | an import, or a name a selective import takes, that nothing in the file uses, an `import m as _` that brings nothing into the build, or one that repeats another import of `m` in the file (see below) | yes | on |
 | `shadowed-qualifier` | suspicious | a local binding that takes the name of a module qualifier in scope (see [Qualifier bindings are weak](#qualifier-bindings-are-weak)) | no | on |
 | `unheld-lend` | suspicious | a pattern that binds nothing over a conditional lend whose close runs code, a lock's `try_lock()` or an accessor with a statement after its `lend`: an `if let _`, `else if let _` or `while let _` head, or a `match` arm that a lent place reaches (`case Some(_)`, `_`). The lend is closed before the block runs (see [Lends and their windows](#lends-and-their-windows)); a name that begins with `_` holds it | no | on |
+| `literal-interpolation` | suspicious | a string interpolation whose whole expression is a decimal integer with no `_` and no suffix, as in the `{3}` of the regex `"[0-9]{3}"`: the text holds `3` and no braces. A hexadecimal, binary or octal number, a number with a `_` or a suffix, and any other expression are not reported. The message names three ways out, `\{3\}` for the braces, `3` for the digit and a raw string literal `#"..."#` for the whole text, and there is no fix-it, since only the author knows which was meant | no | on |
 | `while-true` | style | a `while true` loop, which the conditionless `while` spells (see [Diverging loops](#diverging-loops)). The fix-it applies only where the loop's type does not change: its body holds a plain `break`, or holds none and the loop is not the last expression of a closure or spawn brace. A valued `break` reports with no fix-it. A statement after a loop with no `break` becomes unreachable only once the loop is rewritten, so `sawc fix` clears it, through `unreachable-code`'s fix-it, on a second run | yes | on |
 | `literal-grouping` | style | an integer literal of five or more digits whose `_` groups are not by thousands (decimal) or fours (hex), counted from the right; binary and octal literals and a type suffix are left alone | yes | on |
 | `naming-case` | style | a type, associated type or enum case that is not UpperCamelCase (one trailing `_` that escapes a keyword, as in `True_`, is ignored), a static that is not SCREAMING_SNAKE_CASE, or a function, method, requirement, field, parameter, `let`/`var` binding or generic parameter that is not snake_case (a const generic parameter is SCREAMING_SNAKE_CASE); leading `_` is ignored. Exempt: `@export` and `extern` declarations and members of a conformance extension, whose names something else fixes. Pattern bindings, `for` variables and closure parameters are not checked | no | on |
@@ -20335,6 +20366,10 @@ through the optimizer and code generation into the object**, whether or not
 anything in the program references it. There is deliberately no separate
 `no_mangle`/`c_abi` split.
 
+The `"sym"` is a string literal like any other, so its escapes are decoded:
+`@export("a\u{42}c")` exports `aBc`. The symbol holds no NUL and no line break,
+which `export.symbol` refuses; a quote reaches the object file as it is.
+
 An export is a keep-root at two points where unreached code is discarded: the
 optimizer's pipeline, and code generation (which emits only the functions
 reachable from `main`, the exports, and an `@section` placement, which is kept
@@ -20470,8 +20505,9 @@ included, so a marked callee is a call there, whoever calls it. A `none` list at
 
 **`@section("name")`** places a top-level function or static in the named
 object-file section (the LLVM section attribute). It composes with `@export` and
-does not require it; the name is passed through verbatim (the linker's problem)
-beyond a non-empty check. Placement is all it does to a symbol's visibility: a
+does not require it; the name is the string's decoded text, passed through
+verbatim (the linker's problem) beyond a check that it is not empty and holds no
+NUL and no line break (`section.invalid`). Placement is all it does to a symbol's visibility: a
 `@section` without an `@export` beside it still has internal linkage, in both
 profiles (see [Link symbols and linkage](#link-symbols-and-linkage)), so the
 section is a placement request and never a second way to publish a symbol. A

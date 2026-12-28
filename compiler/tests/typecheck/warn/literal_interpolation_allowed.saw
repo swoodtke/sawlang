@@ -1,0 +1,26 @@
+// warns: 1
+// lint: literal-interpolation
+// fix: none
+// `@lint(allow=literal-interpolation)` and its group suppress the finding on
+// their declarations; the function beside them is still reported (SL-1467)
+// message: write `\{3\}` for the braces, `3` for the digit, or `#"..."#` for the whole text
+
+@lint(allow=literal-interpolation)
+func kept() -> String {
+    "[0-9]{3}"
+}
+
+@lint(allow=suspicious)
+func kept_by_group() -> String {
+    "[0-9]{3}"
+}
+
+func reported() -> String {
+    "[0-9]{3}"
+}
+
+func main() {
+    print(kept())
+    print(kept_by_group())
+    print(reported())
+}

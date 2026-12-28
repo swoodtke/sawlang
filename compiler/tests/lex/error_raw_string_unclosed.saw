@@ -1,0 +1,3 @@
+// Fixture: a raw string literal never closed on its line.
+#"abc
+x

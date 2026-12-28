@@ -32,6 +32,7 @@ import sawtypecheck.conform.{TcSubst}
 import sawtypecheck.declarations.{tc_build_signatures}
 import sawtypecheck.fold.{TcPatternKind, TcPatternValue, TcSameTest}
 import sawtypecheck.signatures.{TcContext}
+import sawtypecheck.strings.{tc_string_positions}
 import sawtypecheck.tier.{tc_compute_tiers}
 import sawtypecheck.typeops.{TcClient}
 import sawtypecheck.model.{TC_BIND_DEFAULT, TC_CAUSE_BLOCKING, TC_CAUSE_PAIRED, TC_EFFECT_BORROWS, TC_EFFECT_BORROWS_SYNC,
@@ -2734,7 +2735,22 @@ extension MirProgram {
     func literal(&var self, e: Int, kind: MirConstKind, t: Int) -> Int {
         let m = self.tc.node_module(e)
         let text = self.tc.text(m, e)
+        if kind == MirConstKind.String {
+            return self.string_literal_constant(e, t)
+        }
         self.op_const(kind, text, t)
+    }
+
+    // The `String` constant of the literal at leaf `e`: an ordinary literal's
+    // own spelling, and a raw one (`#"…"#`) written in the escaped spelling a
+    // backend reads, as `string_constant` writes `#file`.
+    func string_literal_constant(&var self, e: Int, t: Int) -> Int {
+        let m = self.tc.node_module(e)
+        let text = self.tc.text(m, e)
+        if text.starts_with("#") {
+            return self.string_constant(self.tc.string_literal_text(m, e) ?? "", t)
+        }
+        self.op_const(MirConstKind.String, text, t)
     }
 
     // `#line`: the 1-based line of the token, an `Int` constant.
@@ -9618,7 +9634,7 @@ extension MirProgram {
             read = self.borrowed_value(p)
         }
         let lit_text = self.tc.text(m, pat)
-        let lit = self.op_const(kind, lit_text, t)
+        let lit = if kind == MirConstKind.String { self.string_literal_constant(pat, t) } else { self.op_const(kind, lit_text, t) }
         var pair = Vector<Int>()
         try! pair.push(read)
         try! pair.push(lit)

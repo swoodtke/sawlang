@@ -1,0 +1,14 @@
+// An `@section` string is decoded like any literal, so `\n` is a line break,
+// and no section name holds one: the object writer reads a name on one line,
+// and sawc refuses it with `section.invalid` (SL-1468).
+// EXPECT: error
+// EXPECT-ERROR-RULE: section.invalid
+// EXPECT-ERROR-CONTAINS: holds a NUL or a line break
+// EXPECT-ERROR-ABSENT: INVARIANT
+
+@section("__DATA,a\nb")
+static TAGGED: Int = 7
+
+func main() {
+    print("{}", TAGGED)
+}

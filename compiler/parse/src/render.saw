@@ -9,6 +9,10 @@ import sawparse.tree.{AstTree, AstNode, is_leaf_shape}
 
 static RENDER_BACKSLASH: Int = 92
 static RENDER_QUOTE: Int = 34
+static RENDER_HASH: Int = 35
+static RENDER_NO_QUOTES: Int = 0
+static RENDER_QUOTES: Int = 1
+static RENDER_BACKSLASHES: Int = 2
 static RENDER_LPAREN: Int = 40
 static RENDER_RPAREN: Int = 41
 static RENDER_SPACE: Int = 32
@@ -62,18 +66,20 @@ func append_line_break(out: &var StringBuilder, text: &String, i: Int, width: In
 
 // A leaf's text on one line: a line-breaking character escaped, with
 // `brackets` a parenthesis, which would read as the S-expression's own, as
-// `\(` or `\)`, and with `quotes` a backslash and a quote, as a quoted leaf
-// whose text is not source spelling prints: a doc comment line has `quotes`
-// alone, and a refusal case's body both.
+// `\(` or `\)`, and with `quotes` a backslash and a quote (`RENDER_QUOTES`),
+// or a backslash alone (`RENDER_BACKSLASHES`), as a leaf whose text is not
+// source spelling prints: a doc comment line has `quotes` alone, a refusal
+// case's body both, and a raw string literal (syntax.lex.raw-string) its
+// backslashes, since a literal's own `\(` would read as an escaped bracket.
 func append_escaped(out: &var StringBuilder, text: &String, start: Int, end: Int, brackets: Bool,
-                    quotes: Bool) {
+                    quotes: Int) {
     var run = start
     var i = start
     while i < end {
         let b = text.byte_at(i) as Int
         let width = line_break_width(&text, i, end)
         let bracket = brackets && (b == RENDER_LPAREN || b == RENDER_RPAREN)
-        let quoted = quotes && (b == RENDER_BACKSLASH || b == RENDER_QUOTE)
+        let quoted = (quotes == RENDER_QUOTES && (b == RENDER_BACKSLASH || b == RENDER_QUOTE)) || (quotes == RENDER_BACKSLASHES && b == RENDER_BACKSLASH)
         if width > 0 || bracket || quoted {
             if run < i {
                 try! out.append(text.substring(run, i))
@@ -96,29 +102,43 @@ func append_escaped(out: &var StringBuilder, text: &String, start: Int, end: Int
     }
 }
 
+// The number of `#` from byte `at` of `text` when a quote follows them: the
+// marks that open a raw string literal (syntax.lex.raw-string). Any other leaf,
+// `#file` included, has 0.
+public func raw_marks(text: &String, at: Int) -> Int {
+    var k = at
+    while k < text.len() && (text.byte_at(k) as Int) == RENDER_HASH {
+        k = k + 1
+    }
+    if k > at && k < text.len() && (text.byte_at(k) as Int) == RENDER_QUOTE { k - at } else { 0 }
+}
+
 func append_leaf(out: &var StringBuilder, tree: &AstTree, node: &AstNode) {
     match node.shape {
         case Segment -> {
             try! out.append("\"")
             append_escaped(out: &var out, text: &tree.source.text, start: node.start,
-                           end: node.end, brackets: true, quotes: false)
+                           end: node.end, brackets: true, quotes: RENDER_NO_QUOTES)
             try! out.append("\"")
         },
         case Placeholder -> try! out.append("\{\}"),
         case DocLine -> {
             try! out.append("\"")
             append_escaped(out: &var out, text: &tree.source.text, start: node.start,
-                           end: node.end, brackets: false, quotes: true)
+                           end: node.end, brackets: false, quotes: RENDER_QUOTES)
             try! out.append("\"")
         },
         case RefusalText -> {
             try! out.append("\"")
             append_escaped(out: &var out, text: &tree.source.text, start: node.start,
-                           end: node.end, brackets: true, quotes: true)
+                           end: node.end, brackets: true, quotes: RENDER_QUOTES)
             try! out.append("\"")
         },
-        case _ -> append_escaped(out: &var out, text: &tree.source.text, start: node.start,
-                                 end: node.end, brackets: true, quotes: false)
+        case _ -> {
+            let raw = node.end > node.start && raw_marks(&tree.source.text, node.start) > 0
+            append_escaped(out: &var out, text: &tree.source.text, start: node.start, end: node.end,
+                           brackets: true, quotes: if raw { RENDER_BACKSLASHES } else { RENDER_NO_QUOTES })
+        }
     }
 }
 

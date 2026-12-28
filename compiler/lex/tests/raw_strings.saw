@@ -1,0 +1,82 @@
+// Raw string literals (syntax.lex.raw-string): `#"…"#`, with as many marks as the
+// text needs. The sources are written in the ordinary spelling, since the
+// compiler's own sources do not use the new literal yet.
+import sawlex.{LexResult, LexError, format_token, lex}
+
+// The dump of every token of `s`, joined by `|`.
+func dumped(s: String) -> String {
+    match lex(s) {
+        case Ok(r) -> {
+            var out = StringBuilder()
+            for i in 0..r.tokens.len() {
+                if i > 0 { try! out.append("|") }
+                let t = r.tokens[i]
+                try! out.append(format_token(&t, &r.segments))
+            }
+            out.build()
+        },
+        case Err(e) -> "ERR {e.line}:{e.col} {e.rule} {e.hint}"
+    }
+}
+
+func expect(source: String, want: String, label: String) {
+    let got = dumped(source)
+    if not got.starts_with(want) {
+        panic("{label}: got `{got}`, want `{want}`")
+    }
+}
+
+// The value of the first token of `s`, or the error's rule and hint.
+func first_value(s: String) -> String {
+    match lex(s) {
+        case Ok(r) -> {
+            let t = r.tokens[0]
+            t.value
+        },
+        case Err(e) -> "ERR {e.rule} {e.hint}"
+    }
+}
+
+func same_text(raw: String, ordinary: String, label: String) {
+    let a = first_value(raw)
+    let b = first_value(ordinary)
+    if not a.equals(b) || a.is_empty() {
+        panic("{label}: raw `{a}`, ordinary `{b}`")
+    }
+}
+
+func main() {
+    // A carriage return, a NUL and U+2028 are text in a raw literal as in an ordinary
+    // one: only a line feed ends the line.
+    same_text("#\"a\rb\"#", "\"a\rb\"", "carriage return")
+    same_text("#\"a\0b\"#", "\"a\0b\"", "NUL")
+    same_text("#\"a\u{2028}b\"#", "\"a\u{2028}b\"", "U+2028")
+    // A CRLF line end puts no carriage return in a closed literal, nor in the error of one
+    // never closed.
+    expect("#\"ab\"#\r\nx", "STRING\t1:1\tab|NEWLINE", "closed before a CRLF")
+    let unclosed = first_value("#\"ab\r\nx")
+    if not unclosed.equals("ERR syntax.lex.raw-string it ends at `\"#`") {
+        panic("a CRLF after an unclosed literal: `{unclosed}`")
+    }
+    // The text is itself: a backslash, a quote and a brace are text.
+    expect("#\"a\\d\"#", "STRING\t1:1\ta\\\\d|EOF\t1:8", "backslash")
+    expect("#\"a\\\"#", "STRING\t1:1\ta\\\\|EOF\t1:7", "a backslash before the close")
+    expect("#\"[0-9]\{3\}\"#", "STRING\t1:1\t[0-9]\{3\}|EOF\t1:13", "brace")
+    expect("#\"\"#", "STRING\t1:1|EOF\t1:5", "empty")
+    expect("#\"\"\"#", "STRING\t1:1\t\"|EOF\t1:6", "a quote is text")
+    // A close needs as many marks as the opener, and the first one ends it.
+    expect("##\"a\"#b\"##", "STRING\t1:1\ta\"#b|EOF\t1:11", "two marks")
+    expect("#\"a\"##", "ERR 1:6 syntax.lex.directive", "too many closing marks")
+    // It stands beside the directives and other strings.
+    expect("#file #\"a\"#", "HASH_DIRECTIVE\t1:1\tfile|STRING\t1:7\ta|EOF\t1:12", "beside #file")
+    // A string with an interpolation holds it, raw literal and all.
+    expect("\"a\{f(#\"x\"#)\}b\"", "INTERP_STRING", "inside an interpolation")
+
+    // Refusals.
+    expect("#\"abc", "ERR 1:1 syntax.lex.raw-string it ends at `\"#`", "no close")
+    expect("#\"abc\nx\"#", "ERR 1:1 syntax.lex.raw-string it ends at `\"#`", "a line break")
+    expect("##\"abc\"#", "ERR 1:1 syntax.lex.raw-string it ends at `\"##`; a quote with 1 `#` after it is not enough",
+           "too few marks")
+    expect("\"a\{#\"q\}\"", "ERR 1:3 syntax.lex.unterminated-string write `\\\{` for a literal brace", "unclosed in an interpolation")
+    print("raw_strings: ok")
+}

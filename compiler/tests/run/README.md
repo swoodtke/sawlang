@@ -939,6 +939,8 @@ among its prose:
 - `// ll defines: SYMBOL`, a symbol the `.ll` of each build defines, a
   function or a global, under its plain or quoted name;
 - `// ll omits: SYMBOL`, a symbol the `.ll` of each build names nowhere;
+- `// ll holds: TEXT`, text the `.ll` of each build holds as written, such as
+  a global's `section "NAME"`;
 - `// c helper: NAME.c`, a C file in `probes/` linked into each build, for a
   probe that needs C on the other side of an `extern` or an `@export`. The
   clang the target's runtime manifest names compiles the helper at -O2, so the
@@ -960,7 +962,7 @@ among its prose:
 
 Every kind takes one `about` line, every kind but `module` at most one
 `c helper` line, and every kind but `custom` and `module` one `speeds` line and
-any `ll defines` and `ll omits` lines. A probe states one kind, and a line
+any `ll defines`, `ll omits` and `ll holds` lines. A probe states one kind, and a line
 its kind does not take fails it, as does a missing one, so no header claims
 what the lane does not check. A custom probe needs an entry in
 `CUSTOM_PROBES`, and every entry there needs its custom probe; the entry

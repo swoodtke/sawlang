@@ -1,0 +1,19 @@
+// probe: stated
+// about: an `@export` string is decoded like any literal: an escape is the character it names and a quote reaches the symbol, so neither keeps its source spelling (SL-1468)
+// speeds: -O0 -O2
+// prints: 1
+// prints: 2
+// ll defines: symbolB
+// ll defines: a\22b
+// ll omits: symbol\5Cu
+
+@export("symbol\u{42}")
+func decoded() -> Int { 1 }
+
+@export("a\"b")
+func quoted() -> Int { 2 }
+
+func main() {
+    print(decoded())
+    print(quoted())
+}

@@ -58,8 +58,8 @@ func main() {
                      "\{t = \{quoted = \"Tom \\\"Dubs\\\" Preston-Werner\"\}\}")
     failed += accept("S17", "[t]\nlines = '''\nThe first newline is\ntrimmed in raw strings.\n'''\n",
                      "\{t = \{lines = \"The first newline is\\ntrimmed in raw strings.\\n\"\}\}")
-    failed += accept("S18", "[t]\nregex2 = '''I [dw]on't need \\d{2} apples'''\n",
-                     "\{t = \{regex2 = \"I [dw]on't need \\\\d2 apples\"\}\}")
+    failed += accept("S18", "[t]\nregex2 = '''I [dw]on't need \\d\{2\} apples'''\n",
+                     "\{t = \{regex2 = \"I [dw]on't need \\\\d\{2\} apples\"\}\}")
     failed += accept("S19", "[t]\ns = \"caf\u{E9} \u{1F600}\"\n", "\{t = \{s = \"caf\u{E9} \u{1F600}\"\}\}")
     // The multi-line forms: content, quotes, escapes, line endings, the errors.
     failed += accept("M1", "[t]\ns = \"\"\"\"\"\"\n", "\{t = \{s = \"\"\}\}")

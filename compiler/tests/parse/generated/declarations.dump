@@ -2842,7 +2842,7 @@
 
 // case: syntax.decl.extern-block/rep:2:NEWLINE*=many
 (File
-  (Declaration.extern (ExternBlock "C")))
+  (Declaration.extern (ExternBlock #"C"#)))
 
 // case: syntax.decl.extern-block/rep:4:NEWLINE*=0
 (File
@@ -2850,11 +2850,11 @@
 
 // case: syntax.decl.extern-block/rep:4:NEWLINE*=1
 (File
-  (Declaration.extern (ExternBlock "C")))
+  (Declaration.extern (ExternBlock ##"C"##)))
 
 // case: syntax.decl.extern-block/rep:4:NEWLINE*=many
 (File
-  (Declaration.extern (ExternBlock "C")))
+  (Declaration.extern (ExternBlock ##"C"##)))
 
 // case: syntax.decl.extern-block/opt:5:extern-func-list?=absent
 (File
@@ -2877,7 +2877,7 @@
 // case: syntax.decl.extern-block/pair:4:NEWLINE*=many,5:extern-func-list?=present
 (File
   (Declaration.extern
-    (ExternBlock "C" (ExternFunc.prompt a))))
+    (ExternBlock #"C"# (ExternFunc.prompt a))))
 
 // case: syntax.decl.extern-funcs/alt
 (File
@@ -2892,12 +2892,12 @@
 // case: syntax.decl.extern-funcs/rep:1:(NEWLINE+ extern-func)*=1
 (File
   (Declaration.extern
-    (ExternBlock "C" (ExternFunc.prompt a) (ExternFunc.prompt b))))
+    (ExternBlock #"C"# (ExternFunc.prompt a) (ExternFunc.prompt b))))
 
 // case: syntax.decl.extern-funcs/rep:1:(NEWLINE+ extern-func)*=many
 (File
   (Declaration.extern
-    (ExternBlock "C" (ExternFunc.prompt a) (ExternFunc.prompt b) (ExternFunc.prompt c) (ExternFunc.prompt d))))
+    (ExternBlock ##"C"## (ExternFunc.prompt a) (ExternFunc.prompt b) (ExternFunc.prompt c) (ExternFunc.prompt d))))
 
 // case: syntax.decl.extern-funcs/rep:2:NEWLINE*=0
 (File
@@ -2907,17 +2907,17 @@
 // case: syntax.decl.extern-funcs/rep:2:NEWLINE*=1
 (File
   (Declaration.extern
-    (ExternBlock "C" (ExternFunc.prompt a))))
+    (ExternBlock #"C"# (ExternFunc.prompt a))))
 
 // case: syntax.decl.extern-funcs/rep:2:NEWLINE*=many
 (File
   (Declaration.extern
-    (ExternBlock "C" (ExternFunc.prompt a))))
+    (ExternBlock #"C"# (ExternFunc.prompt a))))
 
 // case: syntax.decl.extern-funcs/pair:1:(NEWLINE+ extern-func)*=many,2:NEWLINE*=many
 (File
   (Declaration.extern
-    (ExternBlock "C" (ExternFunc.prompt a) (ExternFunc.prompt b) (ExternFunc.prompt c) (ExternFunc.prompt d))))
+    (ExternBlock #"C"# (ExternFunc.prompt a) (ExternFunc.prompt b) (ExternFunc.prompt c) (ExternFunc.prompt d))))
 
 // case: syntax.decl.extern-func.prompt/alt
 (File
@@ -2945,7 +2945,7 @@
 // case: syntax.decl.extern-func.prompt/opt:5:extern-effect?=present
 (File
   (Declaration.extern
-    (ExternBlock "C" (ExternFunc.prompt a safe))))
+    (ExternBlock #"C"# (ExternFunc.prompt a safe))))
 
 // case: syntax.decl.extern-func.prompt/opt:6:return-clause?=absent
 (File
@@ -2955,7 +2955,7 @@
 // case: syntax.decl.extern-func.prompt/opt:6:return-clause?=present
 (File
   (Declaration.extern
-    (ExternBlock "C"
+    (ExternBlock #"C"#
       (ExternFunc.prompt a
         (NamedType (Path b))))))
 
@@ -3002,7 +3002,7 @@
 // case: syntax.decl.extern-func.prompt/pair:3:extern-param-list?=present,5:extern-effect?=present
 (File
   (Declaration.extern
-    (ExternBlock "C"
+    (ExternBlock ##"C"##
       (ExternFunc.prompt a
         (Param b
           (NamedType (Path c)))
@@ -3027,7 +3027,7 @@
 // case: syntax.decl.extern-func.blocking/pair:4:extern-param-list?=present,6:extern-effect?=present
 (File
   (Declaration.extern
-    (ExternBlock "C"
+    (ExternBlock ##"C"##
       (ExternFunc.blocking a
         (Param b
           (NamedType (Path c)))
@@ -3052,7 +3052,7 @@
 // case: syntax.decl.extern-effect.safe/alt
 (File
   (Declaration.extern
-    (ExternBlock "C" (ExternFunc.prompt a safe))))
+    (ExternBlock #"C"# (ExternFunc.prompt a safe))))
 
 // case: syntax.decl.extern-effect.unsafe/alt
 (File
@@ -3078,7 +3078,7 @@
 // case: syntax.decl.extern-params.fixed/rep:1:("," extern-param)*=1
 (File
   (Declaration.extern
-    (ExternBlock "C"
+    (ExternBlock #"C"#
       (ExternFunc.prompt a
         (Param b
           (NamedType (Path c)))
@@ -3088,7 +3088,7 @@
 // case: syntax.decl.extern-params.fixed/rep:1:("," extern-param)*=many
 (File
   (Declaration.extern
-    (ExternBlock "C"
+    (ExternBlock #"C"#
       (ExternFunc.prompt a
         (Param b
           (NamedType (Path c)))
@@ -3110,7 +3110,7 @@
 // case: syntax.decl.extern-params.fixed/opt:2:","?=present
 (File
   (Declaration.extern
-    (ExternBlock "C"
+    (ExternBlock #"C"#
       (ExternFunc.prompt a
         (Param b
           (NamedType (Path c)))))))
@@ -3118,7 +3118,7 @@
 // case: syntax.decl.extern-params.variadic/alt
 (File
   (Declaration.extern
-    (ExternBlock "C"
+    (ExternBlock ##"C"##
       (ExternFunc.prompt a
         (Param b
           (NamedType (Path c)))
@@ -3127,7 +3127,7 @@
 // case: syntax.decl.extern-params.variadic/rep:1:("," extern-param)*=0
 (File
   (Declaration.extern
-    (ExternBlock "C"
+    (ExternBlock ##"C"##
       (ExternFunc.prompt a
         (Param b
           (NamedType (Path c)))
@@ -3147,7 +3147,7 @@
 // case: syntax.decl.extern-params.variadic/rep:1:("," extern-param)*=many
 (File
   (Declaration.extern
-    (ExternBlock "C"
+    (ExternBlock ##"C"##
       (ExternFunc.prompt a
         (Param b
           (NamedType (Path c)))
@@ -3162,7 +3162,7 @@
 // case: syntax.decl.extern-params.fixed/pair:1:("," extern-param)*=many,2:","?=present
 (File
   (Declaration.extern
-    (ExternBlock "C"
+    (ExternBlock #"C"#
       (ExternFunc.prompt a
         (Param b
           (NamedType (Path c)))

@@ -1,0 +1,7 @@
+// refuses: static_assert.failed at 7:15
+// the failure quotes the message literal's text, decoded: `\\` is one backslash, `\"` a quote and `\u{42}` the letter, as `print` would write them (SL-1468)
+// message: static assertion failed: a\d "q" B
+
+static WIDTH: Int = 32
+
+static_assert(WIDTH == 64, "a\\d \"q\" \u{42}")

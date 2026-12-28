@@ -1,1 +1,1 @@
-ERROR	2:2	unknown escape in a string literal	syntax.lex.escape
+ERROR	2:2	unknown escape in a string literal	syntax.lex.escape	write `\\q` for the backslash, or `#"\q"#` for a text with no escapes

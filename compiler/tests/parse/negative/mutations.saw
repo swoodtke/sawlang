@@ -894,16 +894,16 @@ extern "C" {  func   blocking  a() }
 extern "C" { blocking func a()
 
 // case: syntax.decl.extern-effect.safe/alt/drop:6
-extern "C" { func a ) safe }
+extern #"C"# { func a ) safe }
 
 // case: syntax.decl.extern-effect.safe/alt/dup:3
-extern "C" { { func a() safe }
+extern #"C"# { { func a() safe }
 
 // case: syntax.decl.extern-effect.safe/alt/swap:6
-extern "C" { func a )  (  safe }
+extern #"C"# { func a )  (  safe }
 
 // case: syntax.decl.extern-effect.safe/alt/close:9
-extern "C" { func a() safe
+extern #"C"# { func a() safe
 
 // case: syntax.decl.extern-effect.unsafe/alt/drop:3
 extern "C"   func a() unsafe }
@@ -930,16 +930,16 @@ extern "C" { func a(b: c }   )
 extern "C" { func a(b: c  }
 
 // case: syntax.decl.extern-params.variadic/alt/drop:6
-extern "C" { func a b: c, ...) }
+extern ##"C"## { func a b: c, ...) }
 
 // case: syntax.decl.extern-params.variadic/alt/dup:10
-extern "C" { func a(b: c, , ...) }
+extern ##"C"## { func a(b: c, , ...) }
 
 // case: syntax.decl.extern-params.variadic/alt/swap:10
-extern "C" { func a(b: c ...   , ) }
+extern ##"C"## { func a(b: c ...   , ) }
 
 // case: syntax.decl.extern-params.variadic/alt/close:12
-extern "C" { func a(b: c, ...  }
+extern ##"C"## { func a(b: c, ...  }
 
 // case: syntax.decl.extern-param/alt/dup:4
 extern "C" { func func a(b: c) }
@@ -969,28 +969,28 @@ extern "C" {  a   func (b: c) }
 @export func a() {
 
 // case: syntax.attr.attribute.export-symbol/alt/drop:2
-@  ("C") func a() { }
+@  (##"C"##) func a() { }
 
 // case: syntax.attr.attribute.export-symbol/alt/dup:6
-@export ("C") func func a() { }
+@export (##"C"##) func func a() { }
 
 // case: syntax.attr.attribute.export-symbol/alt/swap:1
- export  @  ("C") func a() { }
+ export  @  (##"C"##) func a() { }
 
 // case: syntax.attr.attribute.export-symbol/alt/close:11
-@export ("C") func a() {
+@export (##"C"##) func a() {
 
 // case: syntax.attr.attribute.section/alt/drop:10
-@section ("C") func a()   }
+@section (#"C"#) func a()   }
 
 // case: syntax.attr.attribute.section/alt/dup:8
-@section ("C") func a( () { }
+@section (#"C"#) func a( () { }
 
 // case: syntax.attr.attribute.section/alt/swap:8
-@section ("C") func a )  (  { }
+@section (#"C"#) func a )  (  { }
 
 // case: syntax.attr.attribute.section/alt/close:9
-@section ("C") func a(  { }
+@section (#"C"#) func a(  { }
 
 // case: syntax.attr.attribute.synthesize/alt/drop:6
 @synthesize extension a {
@@ -1110,100 +1110,100 @@ extension a { @synthesize (shared) static func b() { }
 @ "C"   test  { }
 
 // case: syntax.test.case.panics/alt/drop:5
-@test (panics  a) "C" { }
+@test (panics  a) ##"C"## { }
 
 // case: syntax.test.case.panics/alt/dup:9
-@test (panics: a) "C" { { }
+@test (panics: a) ##"C"## { { }
 
 // case: syntax.test.case.panics/alt/swap:6
-@test (panics:  )  a  "C" { }
+@test (panics:  )  a  ##"C"## { }
 
 // case: syntax.test.case.panics/alt/close:10
-@test (panics: a) "C" {
+@test (panics: a) ##"C"## {
 
 // case: syntax.test.case.warns/alt/drop:3
-@test  warns: a) "C" { }
+@test  warns: a) ##"C"## { }
 
 // case: syntax.test.case.warns/alt/dup:4
-@test (warns warns: a) "C" { }
+@test (warns warns: a) ##"C"## { }
 
 // case: syntax.test.case.warns/alt/swap:6
-@test (warns:  )  a  "C" { }
+@test (warns:  )  a  ##"C"## { }
 
 // case: syntax.test.case.warns/alt/close:7
-@test (warns: a  "C" { }
+@test (warns: a  ##"C"## { }
 
 // case: syntax.test.panics.rule/alt/drop:6
-@test (panics:  ) "C" { }
+@test (panics:  ) ##"C"## { }
 
 // case: syntax.test.panics.rule/alt/dup:6
-@test (panics: a a) "C" { }
+@test (panics: a a) ##"C"## { }
 
 // case: syntax.test.panics.rule/alt/close:7
-@test (panics: a  "C" { }
+@test (panics: a  ##"C"## { }
 
 // case: syntax.test.panics.text/alt/drop:2
-@  (panics: a, text: "C") "C" { }
+@  (panics: a, text: "C") #"C"# { }
 
 // case: syntax.test.panics.text/alt/dup:11
-@test (panics: a, text: "C") ) "C" { }
+@test (panics: a, text: "C") ) #"C"# { }
 
 // case: syntax.test.panics.text/alt/swap:12
-@test (panics: a, text: "C")  {   "C"  }
+@test (panics: a, text: "C")  {   #"C"#  }
 
 // case: syntax.test.panics.text/alt/close:11
-@test (panics: a, text: "C"  "C" { }
+@test (panics: a, text: "C"  #"C"# { }
 
 // case: syntax.test.panics-text/alt/drop:13
-@test (panics: a, text: "C") "C"   }
+@test (panics: a, text: "C") #"C"#   }
 
 // case: syntax.test.panics-text/alt/swap:1
- test  @  (panics: a, text: "C") "C" { }
+ test  @  (panics: a, text: "C") #"C"# { }
 
 // case: syntax.test.panics-text/alt/close:14
-@test (panics: a, text: "C") "C" {
+@test (panics: a, text: "C") #"C"# {
 
 // case: syntax.test.warns.key/alt/drop:6
-@test (warns:  ) "C" { }
+@test (warns:  ) ##"C"## { }
 
 // case: syntax.test.warns.key/alt/swap:1
- test  @  (warns: a) "C" { }
+ test  @  (warns: a) ##"C"## { }
 
 // case: syntax.test.warns.key/alt/close:10
-@test (warns: a) "C" {
+@test (warns: a) ##"C"## {
 
 // case: syntax.test.warns.none/alt/drop:10
-@test (warns: none) "C" {
+@test (warns: none) ##"C"## {
 
 // case: syntax.test.warns.none/alt/dup:10
-@test (warns: none) "C" { } }
+@test (warns: none) ##"C"## { } }
 
 // case: syntax.test.warns.none/alt/swap:6
-@test (warns:  )  none  "C" { }
+@test (warns:  )  none  ##"C"## { }
 
 // case: syntax.test.rule-name/alt/dup:4
-@test (panics panics: a) "C" { }
+@test (panics panics: a) ##"C"## { }
 
 // case: syntax.test.rule-name/alt/swap:4
-@test ( :  panics  a) "C" { }
+@test ( :  panics  a) ##"C"## { }
 
 // case: syntax.test.text/alt/drop:1
- test (panics: a, text: "C") "C" { }
+ test (panics: a, text: "C") #"C"# { }
 
 // case: syntax.test.text/alt/swap:3
-@test  panics  ( : a, text: "C") "C" { }
+@test  panics  ( : a, text: "C") #"C"# { }
 
 // case: syntax.test.at/alt/drop:7
-@test (panics: a  at: 1) "C" { }
+@test (panics: a  at: 1) ##"C"## { }
 
 // case: syntax.test.at/alt/dup:9
-@test (panics: a, at: : 1) "C" { }
+@test (panics: a, at: : 1) ##"C"## { }
 
 // case: syntax.test.at/alt/swap:5
-@test (panics a   : , at: 1) "C" { }
+@test (panics a   : , at: 1) ##"C"## { }
 
 // case: syntax.test.at/alt/close:11
-@test (panics: a, at: 1  "C" { }
+@test (panics: a, at: 1  ##"C"## { }
 
 // case: syntax.test.group/alt/drop:3
 @test   }

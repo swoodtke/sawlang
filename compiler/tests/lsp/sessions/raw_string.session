@@ -1,0 +1,110 @@
+# A raw literal typed one character at a time on a line of its own: after each character the names above
+# and below the line keep their answers, and the line's own error, once saved, is one.
+=== main.saw
+func /*above*/above() -> Int { 1 }
+
+func /*run*/run() -> Int {
+/*in*/    let /*keep*/keep = /*u_above*/above()
+    /*u_keep*/keep
+}
+
+func /*below*/below() -> Int { /*u_run*/run() }
+
+func main() { print(/*u_below*/below()) }
+=== steps
+open main.saw
+errors main.saw
+edit main.saw:in "" "    \n"
+edit main.saw:in "    " "    l"
+definition main.saw:u_above -> main.saw:above
+definition main.saw:u_keep -> main.saw:keep
+definition main.saw:u_run -> main.saw:run
+definition main.saw:u_below -> main.saw:below
+edit main.saw:in "    l" "    le"
+definition main.saw:u_above -> main.saw:above
+definition main.saw:u_keep -> main.saw:keep
+definition main.saw:u_run -> main.saw:run
+definition main.saw:u_below -> main.saw:below
+edit main.saw:in "    le" "    let"
+definition main.saw:u_above -> main.saw:above
+definition main.saw:u_keep -> main.saw:keep
+definition main.saw:u_run -> main.saw:run
+definition main.saw:u_below -> main.saw:below
+edit main.saw:in "    let" "    let "
+definition main.saw:u_above -> main.saw:above
+definition main.saw:u_keep -> main.saw:keep
+definition main.saw:u_run -> main.saw:run
+definition main.saw:u_below -> main.saw:below
+edit main.saw:in "    let " "    let a"
+definition main.saw:u_above -> main.saw:above
+definition main.saw:u_keep -> main.saw:keep
+definition main.saw:u_run -> main.saw:run
+definition main.saw:u_below -> main.saw:below
+edit main.saw:in "    let a" "    let a "
+definition main.saw:u_above -> main.saw:above
+definition main.saw:u_keep -> main.saw:keep
+definition main.saw:u_run -> main.saw:run
+definition main.saw:u_below -> main.saw:below
+edit main.saw:in "    let a " "    let a ="
+definition main.saw:u_above -> main.saw:above
+definition main.saw:u_keep -> main.saw:keep
+definition main.saw:u_run -> main.saw:run
+definition main.saw:u_below -> main.saw:below
+edit main.saw:in "    let a =" "    let a = /*raw*/"
+definition main.saw:u_above -> main.saw:above
+definition main.saw:u_keep -> main.saw:keep
+definition main.saw:u_run -> main.saw:run
+definition main.saw:u_below -> main.saw:below
+edit main.saw:in "    let a = " "    let a = /*raw*/#"
+definition main.saw:u_above -> main.saw:above
+definition main.saw:u_keep -> main.saw:keep
+definition main.saw:u_run -> main.saw:run
+definition main.saw:u_below -> main.saw:below
+edit main.saw:in "    let a = #" "    let a = /*raw*/#\""
+definition main.saw:u_above -> main.saw:above
+definition main.saw:u_keep -> main.saw:keep
+definition main.saw:u_run -> main.saw:run
+definition main.saw:u_below -> main.saw:below
+edit main.saw:in "    let a = #\"" "    let a = /*raw*/#\"x"
+definition main.saw:u_above -> main.saw:above
+definition main.saw:u_keep -> main.saw:keep
+definition main.saw:u_run -> main.saw:run
+definition main.saw:u_below -> main.saw:below
+edit main.saw:in "    let a = #\"x" "    let a = /*raw*/#\"x\\"
+definition main.saw:u_above -> main.saw:above
+definition main.saw:u_keep -> main.saw:keep
+definition main.saw:u_run -> main.saw:run
+definition main.saw:u_below -> main.saw:below
+edit main.saw:in "    let a = #\"x\\" "    let a = /*raw*/#\"x\\d"
+definition main.saw:u_above -> main.saw:above
+definition main.saw:u_keep -> main.saw:keep
+definition main.saw:u_run -> main.saw:run
+definition main.saw:u_below -> main.saw:below
+save main.saw
+errors main.saw
+  | raw syntax.lex.raw-string never closed on its line
+edit main.saw:in "    let a = #\"x\\d" "    let a = /*raw*/#\"x\\d{"
+definition main.saw:u_above -> main.saw:above
+definition main.saw:u_keep -> main.saw:keep
+definition main.saw:u_run -> main.saw:run
+definition main.saw:u_below -> main.saw:below
+edit main.saw:in "    let a = #\"x\\d{" "    let a = /*raw*/#\"x\\d{2"
+definition main.saw:u_above -> main.saw:above
+definition main.saw:u_keep -> main.saw:keep
+definition main.saw:u_run -> main.saw:run
+definition main.saw:u_below -> main.saw:below
+edit main.saw:in "    let a = #\"x\\d{2" "    let a = /*raw*/#\"x\\d{2}"
+definition main.saw:u_above -> main.saw:above
+definition main.saw:u_keep -> main.saw:keep
+definition main.saw:u_run -> main.saw:run
+definition main.saw:u_below -> main.saw:below
+edit main.saw:in "    let a = #\"x\\d{2}" "    let a = /*raw*/#\"x\\d{2}\""
+definition main.saw:u_above -> main.saw:above
+definition main.saw:u_keep -> main.saw:keep
+definition main.saw:u_run -> main.saw:run
+definition main.saw:u_below -> main.saw:below
+edit main.saw:in "    let a = #\"x\\d{2}\"" "    let a = /*raw*/#\"x\\d{2}\"#"
+definition main.saw:u_above -> main.saw:above
+definition main.saw:u_keep -> main.saw:keep
+definition main.saw:u_run -> main.saw:run
+definition main.saw:u_below -> main.saw:below

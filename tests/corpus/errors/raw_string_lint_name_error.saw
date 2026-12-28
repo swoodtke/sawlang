@@ -1,0 +1,11 @@
+// A lint name is a name, and a raw literal is none (SL-1467).
+// EXPECT: error
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: expected a name
+
+@lint(allow=#"unused-private"#)
+func helper() {}
+
+func main() {
+    helper()
+}

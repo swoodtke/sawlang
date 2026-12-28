@@ -37,7 +37,8 @@ contribution workflows, see [TESTING.md](TESTING.md).
   module available to type-check against. Code generation emits only what
   `main` and the `@export`s reach, and the link strips the rest.
 - **Swift-style syntax, specialized generics.** `let`/`var`, `extension`
-  blocks, `T?` optionals, `guard let`, trailing closures and `{}` interpolation.
+  blocks, `T?` optionals, `guard let`, trailing closures, `{}` interpolation and
+  raw string literals (`#"\d+"#`) for text with no escapes.
   Generics and traits compile to specialized machine code.
 
 ## Quick example

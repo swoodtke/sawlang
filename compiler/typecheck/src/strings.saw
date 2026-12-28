@@ -5,6 +5,7 @@
 // for every such node, so a missed one is an invariant rather than a silent
 // fallback. compiler/typecheck/README.md holds the matrix.
 
+import sawlex.{TokenKind, lex}
 import sawparse.grammar.{Alt}
 import sawparse.tree.{NodeShape}
 import sawresolve.dump.{res_sort_strings}
@@ -148,6 +149,81 @@ extension TcProgram {
                 return
             }
         }
+    }
+
+    // THE LITERAL-TEXT FUNNEL: the text the plain string literal at leaf
+    // `leaf` of module `m` holds (a node whose text is the literal serves), escapes decoded by the lexer's own rule, or
+    // None for a leaf that is no plain literal. A raw literal (`#"…"#`) is
+    // plain, its text as written. An interpolated literal holds no one text,
+    // so it is None too. A reader that sliced the source between
+    // the quotes would keep every escape as written, and would miss each
+    // spelling the lexer learns later.
+    // ENTRY POINTS:
+    //     export_symbol_of
+    //     assert_message_text
+    //     ll_section_name
+    //     interpolation_hint
+    //     decode_string_pattern
+    //     string_literal_constant
+    public func string_literal_text(&self, m: Int, leaf: Int) -> String? {
+        let source = self.text(m, leaf)
+        if not source.starts_with("\"") && not source.starts_with("#") {
+            return None
+        }
+        match lex(source) {
+            case Ok(result) -> {
+                if result.tokens.len() > 0 && result.tokens[0].kind == TokenKind.StringLit {
+                    return result.tokens[0].value
+                }
+                None
+            },
+            case Err(_) -> None
+        }
+    }
+
+    // `text` spelled as a string literal's body, so a hint or a refusal that
+    // quotes it writes what builds: the inverse of `string_literal_text`.
+    public func string_literal_spelling(&self, text: String) -> String {
+        var out = StringBuilder()
+        var run = 0
+        var k = 0
+        while k < text.len() {
+            let b = text.byte_at(k) as Int
+            var escape = ""
+            if b == 34 {
+                escape = "\\\""
+            } else if b == 92 {
+                escape = "\\\\"
+            } else if b == 123 {
+                escape = "\\\{"
+            } else if b == 125 {
+                escape = "\\\}"
+            } else if b == 10 {
+                escape = "\\n"
+            } else if b == 9 {
+                escape = "\\t"
+            } else if b == 13 {
+                escape = "\\r"
+            } else if b == 0 {
+                escape = "\\0"
+            } else if b < 32 || b == 127 {
+                let digits = "0123456789abcdef"
+                var unit = StringBuilder()
+                try! unit.append("\\u\{")
+                try! unit.append(digits.substring(b / 16, b / 16 + 1))
+                try! unit.append(digits.substring(b % 16, b % 16 + 1))
+                try! unit.append("\}")
+                escape = unit.build()
+            }
+            if escape.len() > 0 {
+                try! out.append(text.substring(run, k))
+                try! out.append(escape)
+                run = k + 1
+            }
+            k = k + 1
+        }
+        try! out.append(text.substring(run, text.len()))
+        out.build()
     }
 
     // Whether node `e` is a construct the funnel must have recorded: a

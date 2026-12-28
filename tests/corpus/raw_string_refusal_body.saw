@@ -1,0 +1,14 @@
+// A refusal case's body is text a normal build never reads, so a raw string
+// literal that is never closed on its line stands there as any other lexical
+// error does (SL-1467).
+// EXPECT: success
+// EXPECT-OUTPUT:
+// built
+
+@test(refuses: syntax.lex.unterminated-string, text: "never closed", at: 1) "a raw body"
+    let text = ##"never closed
+@test(end: refuses)
+
+func main() {
+    print("built")
+}

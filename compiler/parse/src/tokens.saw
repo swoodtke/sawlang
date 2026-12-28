@@ -6,6 +6,7 @@ import sawparse.source.{SourceFile}
 
 static TOKEN_QUOTE: Int = 34
 static TOKEN_BACKSLASH: Int = 92
+static TOKEN_HASH: Int = 35
 static TOKEN_DOT: Int = 46
 static TOKEN_UNDERSCORE: Int = 95
 static TOKEN_DIGIT_0: Int = 48
@@ -51,6 +52,9 @@ func is_number_byte(b: Int) -> Bool {
 func token_end(source: &SourceFile, t: &Token, start: Int, bound: Int) -> Int {
     match t.kind {
         case StringLit -> {
+            if source.byte(start) == TOKEN_HASH {
+                return raw_string_end(&source, start)
+            }
             var k = start + 1
             while k < source.len() && source.byte(k) != TOKEN_QUOTE {
                 if source.byte(k) == TOKEN_BACKSLASH { k = k + 2 } else { k = k + 1 }
@@ -63,6 +67,30 @@ func token_end(source: &SourceFile, t: &Token, start: Int, bound: Int) -> Int {
         case HashDirective -> start + t.value.len() + 1,
         case _ -> start + t.value.len()
     }
+}
+
+// Where the raw string literal (`#"…"#`) that starts at `start` ends: after the
+// first quote that as many `#` follow as opened it (syntax.lex.raw-string). The
+// lexer has found that close already, so a missing one ends the text.
+func raw_string_end(source: &SourceFile, start: Int) -> Int {
+    var marks = 0
+    while source.byte(start + marks) == TOKEN_HASH {
+        marks = marks + 1
+    }
+    var k = start + marks + 1
+    while k < source.len() {
+        if source.byte(k) == TOKEN_QUOTE {
+            var run = 0
+            while run < marks && k + run + 1 < source.len() && source.byte(k + run + 1) == TOKEN_HASH {
+                run = run + 1
+            }
+            if run == marks {
+                return k + marks + 1
+            }
+        }
+        k = k + 1
+    }
+    source.len()
 }
 
 func number_end(source: &SourceFile, start: Int, bound: Int) -> Int {

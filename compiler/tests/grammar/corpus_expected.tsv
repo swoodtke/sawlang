@@ -67,6 +67,8 @@ compiler/tests/lex/error_non_ascii_character.saw	LEXERR	a-error: 2:15 refused by
 compiler/tests/lex/error_not_a_width_suffix.saw	LEXERR	a-error: Lexer error at 2:2: not a width suffix
 compiler/tests/lex/error_octal_digit.saw	LEXERR	a-error: Lexer error at 2:4: not an octal digit: an octal number's digits are `0` to `7`
 compiler/tests/lex/error_quote_in_interpolation_comment.saw	LEXERR	a-error: 2:23 refused by syntax.lex.unterminated-string: unterminated string: this quote opens a literal that is never closed
+compiler/tests/lex/error_raw_string_few_marks.saw	LEXERR	a-error: 2:1 refused by syntax.lex.raw-string: this literal is never closed on its line
+compiler/tests/lex/error_raw_string_unclosed.saw	LEXERR	a-error: 2:1 refused by syntax.lex.raw-string: this literal is never closed on its line
 compiler/tests/lex/error_separator_after_prefix.saw	LEXERR	a-error: Lexer error at 2:3: a `_` in a number separates two digits, so it cannot follow the base prefix
 compiler/tests/lex/error_separator_before_a_non_suffix.saw	LEXERR	a-error: Lexer error at 2:3: not a width suffix
 compiler/tests/lex/error_suffix_range.saw	LEXERR	a-error: 2:1 refused by syntax.lex.int-range: integer literal out of range for its suffix
@@ -86,6 +88,8 @@ compiler/tests/lex/lexer_unterminated_interpolation.saw	LEXERR	a-error: 11:22 re
 compiler/tests/lex/literals.saw	FAIL	a-error: 2:1 near INT '42'
 compiler/tests/lex/operators.saw	FAIL	a-error: 2:1 near PLUS_ASSIGN '+='
 compiler/tests/lex/ranges.saw	FAIL	a-error: 2:1 near INT '0'
+compiler/tests/lex/raw_string.saw	FAIL	a-error: 2:1 near STRING ''
+compiler/tests/lex/raw_string_refusal_body.saw	FAIL	a-error: 6:1 near LET 'let'
 compiler/tests/lex/refusal_text.saw	FAIL	a-error: 10:7 near IDENT 'end'
 compiler/tests/lex/unicode_escape_malformed_error.saw	LEXERR	a-error: 7:12 refused by syntax.lex.escape: Unicode escape must contain 1-6 hexadecimal digits
 compiler/tests/lex/unicode_escape_oversized_error.saw	LEXERR	a-error: 8:12 refused by syntax.lex.escape: Unicode escape is greater than the maximum scalar 0x10FFFF
@@ -133,6 +137,12 @@ tests/corpus/errors/diagnostics_parse_hints_near_misses.saw	FAIL	a-error: 19:17 
 tests/corpus/errors/diagnostics_quote_hints.saw	LEXERR	a-error: Lexer error at 11:18: Unexpected character
 tests/corpus/errors/diagnostics_quote_hints_near_misses.saw	LEXERR	a-error: Lexer error at 10:16: Unexpected character
 tests/corpus/errors/diagnostics_unclosed_brackets_apart.saw	FAIL	a-error: 19:32 near RBRACE '}'
+tests/corpus/errors/raw_string_const_generic_error.saw	FAIL	a-error: 9:20 near STRING '3'
+tests/corpus/errors/raw_string_few_marks_error.saw	LEXERR	a-error: 9:16 refused by syntax.lex.raw-string: this literal is never closed on its line
+tests/corpus/errors/raw_string_lint_name_error.saw	FAIL	a-error: 6:13 near STRING 'unused-private'
+tests/corpus/errors/raw_string_range_pattern_error.saw	FAIL	a-error: 8:19 near DOTDOT_EQ '..='
+tests/corpus/errors/raw_string_unclosed_error.saw	LEXERR	a-error: 9:16 refused by syntax.lex.raw-string: this literal is never closed on its line
+tests/corpus/errors/raw_string_unknown_escape_hint_error.saw	LEXERR	a-error: 8:12 refused by syntax.lex.escape: unknown escape in a string literal
 tests/corpus/errors/semicolon_at_end_of_file.saw	FAIL	a-error: 13:22 refused by syntax.rule.declaration-separator
 tests/corpus/errors/semicolon_at_line_start.saw	FAIL	a-error: 14:5 refused by syntax.rule.statement-separator
 tests/corpus/errors/semicolon_before_closing_brace.saw	FAIL	a-error: 13:21 refused by syntax.rule.statement-separator

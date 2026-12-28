@@ -1,0 +1,27 @@
+// warns: 6
+// lint: literal-interpolation
+// fix: none
+// an interpolation whose whole expression is a decimal integer holds the
+// number, not the braces of a regex count: `"[0-9]\{3\}"` is meant and
+// `"[0-9]{3}"` is written. The message names both ways out and `sawc fix`
+// chooses neither, blanks inside the braces change nothing, and an
+// interpolation inside another's expression is judged too (SL-1467)
+// message: this interpolation is the number `3`, so the text holds `3` and no braces
+// message: write `\{3\}` for the braces, `3` for the digit, or `#"..."#` for the whole text
+// message: write `\{0\}` for the braces, `0` for the digit, or `#"..."#` for the whole text
+// message: write `\{12\}` for the braces, `12` for the digit, or `#"..."#` for the whole text
+// message: write `\{7\}` for the braces, `7` for the digit, or `#"..."#` for the whole text
+// message: write `\{4\}` for the braces, `4` for the digit, or `#"..."#` for the whole text
+
+func main() {
+    let plain = "[0-9]{3}"
+    let spaced = "a{ 3 }b"
+    let zero = "{0}"
+    let nested = "n{"[a-z]{4}".len()}"
+    let twice = "{12}{7}"
+    print(plain)
+    print(spaced)
+    print(zero)
+    print(nested)
+    print(twice)
+}

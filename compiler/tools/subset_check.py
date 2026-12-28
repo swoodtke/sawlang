@@ -14,6 +14,7 @@ import.
 import dataclasses
 import glob
 import os
+import re
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -26,6 +27,7 @@ RULES = {
     "grammar": "GRAMMAR.md: sawc's parser must accept the source",
     "import-allowlist": "LANGUAGE_SPEC, Package Structure",
     "redundant-visibility": "LANGUAGE_SPEC: a field's tier is stated once, on the type",
+    "raw-string-seed": "SL:raw-strings: the pinned seed does not read `#\"...\"#` yet",
 }
 
 VISIBILITY_SPELLING = {
@@ -35,6 +37,10 @@ VISIBILITY_SPELLING = {
 }
 
 STD_ROOT = os.path.join(REPO, "std")
+
+# A raw string literal's opener inside the spelling of an interpolated string, where
+# only an expression segment can hold one.
+RAW_OPENER = re.compile(r'#+"')
 
 
 @dataclasses.dataclass(frozen=True, order=True)
@@ -122,12 +128,30 @@ class FileChecker:
         if self.src.grammar_error:
             self.report(self.src.grammar_error[0], "grammar", self.src.grammar_error[1])
             return self.diags
+        self.check_raw_strings()
         for prog in programs(self.src.program):
             for imp in prog.imports:
                 self.check_import(imp)
             for s in prog.structs:
                 self.check_field_visibility(s)
         return self.diags
+
+    def check_raw_strings(self):
+        """The seed that builds the compiler and std does not lex `#"..."#`, so
+        neither may use one until the seed is bumped past the release that does.
+        When it is, delete this rule: its `RULES` row, this method and its call,
+        and the fixture `compiler/tests/subset/raw-string-seed.saw`."""
+        lines = self.src.text.split("\n")
+        for t in self.src.tokens:
+            if t.kind == "STRING":
+                text = lines[t.line - 1] if t.line <= len(lines) else ""
+                raw = text[t.column - 1:t.column] == "#"
+            else:
+                raw = t.kind == "INTERP_STRING" and RAW_OPENER.search(t.value) is not None
+            if raw:
+                self.report(t.line, "raw-string-seed",
+                            "a raw string literal stands in source the pinned seed builds; write the "
+                            "ordinary spelling until the seed is bumped (compiler/seed/README.md)")
 
     def check_field_visibility(self, s):
         """A field inherits its struct's tier, so writing that same tier on it

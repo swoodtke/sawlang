@@ -48,13 +48,13 @@
 // case: syntax.attr.attribute.export-symbol/alt
 (File
   (Declaration.func
-    (Attribute.export-symbol "C")
+    (Attribute.export-symbol ##"C"##)
     (Func a (Block))))
 
 // case: syntax.attr.attribute.export-symbol/rep:5:NEWLINE*=0
 (File
   (Declaration.func
-    (Attribute.export-symbol "C")
+    (Attribute.export-symbol ##"C"##)
     (Func a (Block))))
 
 // case: syntax.attr.attribute.export-symbol/rep:5:NEWLINE*=1
@@ -72,13 +72,13 @@
 // case: syntax.attr.attribute.section/alt
 (File
   (Declaration.func
-    (Attribute.section "C")
+    (Attribute.section #"C"#)
     (Func a (Block))))
 
 // case: syntax.attr.attribute.section/rep:5:NEWLINE*=0
 (File
   (Declaration.func
-    (Attribute.section "C")
+    (Attribute.section #"C"#)
     (Func a (Block))))
 
 // case: syntax.attr.attribute.section/rep:5:NEWLINE*=1
@@ -90,7 +90,7 @@
 // case: syntax.attr.attribute.section/rep:5:NEWLINE*=many
 (File
   (Declaration.func
-    (Attribute.section "C")
+    (Attribute.section ##"C"##)
     (Func a (Block))))
 
 // case: syntax.attr.attribute.synthesize/alt
@@ -666,108 +666,108 @@
 
 // case: syntax.test.case.run/rep:3:NEWLINE*=1
 (File
-  (TestCase.run "C" (Block)))
+  (TestCase.run #"C"# (Block)))
 
 // case: syntax.test.case.run/rep:3:NEWLINE*=many
 (File
-  (TestCase.run "C" (Block)))
+  (TestCase.run #"C"# (Block)))
 
 // case: syntax.test.case.panics/alt
 (File
-  (TestCase.panics panics a "C" (Block)))
+  (TestCase.panics panics a ##"C"## (Block)))
 
 // case: syntax.test.case.panics/rep:6:NEWLINE*=0
 (File
-  (TestCase.panics panics a "C" (Block)))
+  (TestCase.panics panics a ##"C"## (Block)))
 
 // case: syntax.test.case.panics/rep:6:NEWLINE*=1
 (File
-  (TestCase.panics panics a "C" (Block)))
+  (TestCase.panics panics a ##"C"## (Block)))
 
 // case: syntax.test.case.panics/rep:6:NEWLINE*=many
 (File
-  (TestCase.panics panics a "C" (Block)))
+  (TestCase.panics panics a #"C"# (Block)))
 
 // case: syntax.test.case.warns/alt
 (File
-  (TestCase.warns warns a "C" (Block)))
+  (TestCase.warns warns a ##"C"## (Block)))
 
 // case: syntax.test.case.warns/rep:6:NEWLINE*=0
 (File
-  (TestCase.warns warns a "C" (Block)))
+  (TestCase.warns warns a ##"C"## (Block)))
 
 // case: syntax.test.case.warns/rep:6:NEWLINE*=1
 (File
-  (TestCase.warns warns a "C" (Block)))
+  (TestCase.warns warns a ##"C"## (Block)))
 
 // case: syntax.test.case.warns/rep:6:NEWLINE*=many
 (File
   (TestCase.warns warns a "C" (Block)))
 
 // case: syntax.test.case.refuses/alt
-(File (TestCase.refuses refuses a "C" "x\x0a"))
+(File (TestCase.refuses refuses a ##"C"## "x\x0a"))
 
 // case: syntax.test.panics.rule/alt
 (File
-  (TestCase.panics panics a "C" (Block)))
+  (TestCase.panics panics a ##"C"## (Block)))
 
 // case: syntax.test.panics.rule/opt:3:test-at?=absent
 (File
-  (TestCase.panics panics a "C" (Block)))
+  (TestCase.panics panics a ##"C"## (Block)))
 
 // case: syntax.test.panics.rule/opt:3:test-at?=present
 (File
-  (TestCase.panics panics a at 1 "C" (Block)))
+  (TestCase.panics panics a at 1 ##"C"## (Block)))
 
 // case: syntax.test.panics.text/alt
 (File
-  (TestCase.panics panics a text "C" "C" (Block)))
+  (TestCase.panics panics a text "C" #"C"# (Block)))
 
 // case: syntax.test.panics-text/alt
 (File
-  (TestCase.panics panics a text "C" "C" (Block)))
+  (TestCase.panics panics a text "C" #"C"# (Block)))
 
 // case: syntax.test.panics-text/opt:4:test-at?=absent
 (File
-  (TestCase.panics panics a text "C" "C" (Block)))
+  (TestCase.panics panics a text "C" #"C"# (Block)))
 
 // case: syntax.test.panics-text/opt:4:test-at?=present
 (File
-  (TestCase.panics panics a text "C" at 1 "C" (Block)))
+  (TestCase.panics panics a text #"C"# at 1 ##"C"## (Block)))
 
 // case: syntax.test.warns.key/alt
 (File
-  (TestCase.warns warns a "C" (Block)))
+  (TestCase.warns warns a ##"C"## (Block)))
 
 // case: syntax.test.warns.none/alt
 (File
-  (TestCase.warns warns none "C" (Block)))
+  (TestCase.warns warns none ##"C"## (Block)))
 
 // case: syntax.test.refuses/alt
-(File (TestCase.refuses refuses a "C" "x\x0a"))
+(File (TestCase.refuses refuses a ##"C"## "x\x0a"))
 
 // case: syntax.test.refuses/opt:3:test-text?=absent
-(File (TestCase.refuses refuses a "C" "x\x0a"))
+(File (TestCase.refuses refuses a ##"C"## "x\x0a"))
 
 // case: syntax.test.refuses/opt:3:test-text?=present
-(File (TestCase.refuses refuses a text "C" "C" "x\x0a"))
+(File (TestCase.refuses refuses a text "C" #"C"# "x\x0a"))
 
 // case: syntax.test.refuses/opt:4:test-at?=absent
-(File (TestCase.refuses refuses a "C" "x\x0a"))
+(File (TestCase.refuses refuses a ##"C"## "x\x0a"))
 
 // case: syntax.test.refuses/opt:4:test-at?=present
-(File (TestCase.refuses refuses a at 1 "C" "x\x0a"))
+(File (TestCase.refuses refuses a at 1 ##"C"## "x\x0a"))
 
 // case: syntax.test.refuses/pair:3:test-text?=present,4:test-at?=present
-(File (TestCase.refuses refuses a text "C" at 1 "C" "x\x0a"))
+(File (TestCase.refuses refuses a text "C" at 1 #"C"# "x\x0a"))
 
 // case: syntax.test.rule-name/alt
 (File
-  (TestCase.panics panics a "C" (Block)))
+  (TestCase.panics panics a ##"C"## (Block)))
 
 // case: syntax.test.rule-name/rep:1:(("." | "-") name-word)*=0
 (File
-  (TestCase.panics panics a "C" (Block)))
+  (TestCase.panics panics a ##"C"## (Block)))
 
 // case: syntax.test.rule-name/rep:1:(("." | "-") name-word)*=1
 (File
@@ -775,15 +775,15 @@
 
 // case: syntax.test.rule-name/rep:1:(("." | "-") name-word)*=many
 (File
-  (TestCase.panics panics a.b.c.d "C" (Block)))
+  (TestCase.panics panics a.b.c.d #"C"# (Block)))
 
 // case: syntax.test.text/alt
 (File
-  (TestCase.panics panics a text "C" "C" (Block)))
+  (TestCase.panics panics a text "C" #"C"# (Block)))
 
 // case: syntax.test.at/alt
 (File
-  (TestCase.panics panics a at 1 "C" (Block)))
+  (TestCase.panics panics a at 1 ##"C"## (Block)))
 
 // case: syntax.test.group/alt
 (File (TestGroup))

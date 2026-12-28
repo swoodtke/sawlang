@@ -1,0 +1,9 @@
+// The error for an unknown escape offers the raw literal beside the doubled backslash (SL-1467).
+// EXPECT: error
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: unknown escape in a string literal
+// EXPECT-ERROR-CONTAINS: write `\\d` for the backslash, or `#"\d"#` for a text with no escapes
+
+func main() {
+    print("\d+")
+}

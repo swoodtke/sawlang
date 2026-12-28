@@ -1,0 +1,23 @@
+// warns: 0
+// lint: literal-interpolation
+// fix: none
+// `literal-interpolation` stays quiet where the interpolation is no lone
+// decimal number: a hexadecimal, binary or octal one, a `_` in it, a suffix, a
+// name, a sum, a negative number, a number in parentheses, a float, a format
+// slot, and the braces written as text (SL-1467)
+
+func main() {
+    let n = 5
+    print("{0x1420}")
+    print("{0b101}")
+    print("{0o17}")
+    print("{1_000}")
+    print("{3u8}")
+    print("{n}")
+    print("{3 + 1}")
+    print("{-3}")
+    print("{(3)}")
+    print("{3.5}")
+    print("[0-9]\{3\}")
+    print("n={}", 3)
+}

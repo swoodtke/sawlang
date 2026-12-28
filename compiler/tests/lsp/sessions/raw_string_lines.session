@@ -1,0 +1,24 @@
+# A raw literal ending in a backslash, then an ordinary string over two lines, in a file that is
+# broken elsewhere: the raw literal's quotes are no quotes of the string, so the second line
+# closes the one the first opens.
+=== main.saw
+func /*usage*/usage() -> Int {
+    let /*text*/text = [#"a\"#, "usage: saw
+and here \{"]
+    /*u_text*/text.len()
+}
+
+func /*size*/size() -> Int {
+/*gap*/    /*u_usage*/usage()
+}
+
+func main() { print(/*u_size*/size()) }
+=== steps
+open main.saw
+errors main.saw
+edit main.saw:gap "" "    let n = (\n"
+definition main.saw:u_text -> main.saw:text
+definition main.saw:u_usage -> main.saw:usage
+definition main.saw:u_size -> main.saw:size
+edit main.saw:gap "    let n = (\n" ""
+definition main.saw:u_text -> main.saw:text

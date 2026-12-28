@@ -5683,3 +5683,61 @@ func other(n: String) {
 }
 
 func main() { print(1) }
+
+##### raw_string_before_a_string_over_lines keeps 5
+=== old
+func main() { print(1) }
+=== whole
+func note(n: String) {
+    let text = [#"say "hi" and \"#, "open
+    let n = 5
+    done"]
+    print(n)
+    print(text.len())
+}
+
+func other(n: String) {
+    let text = [##"a "# b"##, "open {
+    let n = 5
+    two}"]
+    print(n)
+    print(text.len())
+}
+
+func main() { print(1) }
+=== first
+func note(n: String) {
+    let text = [#"say "hi" and \"#, "open
+    let n = 5
+    done"]
+    print(n)
+    print(text.len(
+}
+
+func other(n: String) {
+    let text = [##"a "# b"##, "open {
+    let n = 5
+    two}"]
+    print(n)
+    print(text.len())
+}
+
+func main() { print(1) }
+=== second
+func note(n: String) {
+    let text = [#"say "hi" and \"#, "open
+    let n = 5
+    done"]
+    print(n)
+    print(text.len())
+}
+
+func other(n: String) {
+    let text = [##"a "# b"##, "open {
+    let n = 5
+    two}"]
+    print(n)
+    print(text.len(
+}
+
+func main() { print(1) }

@@ -13,6 +13,7 @@ import sawtypecheck.conform.{TcSubst}
 import sawtypecheck.program.{TcProgram, TcSeams}
 import sawtypecheck.runtimeabi.{tc_runtime_abi_rows}
 import sawtypecheck.spell.{tc_effects_text}
+import sawtypecheck.strings.{TcStringPosition}
 import sawtypecheck.typeops.{TcClient}
 import sawtypecheck.types.{TcKind}
 import sawtypecheck.walks.{tc_memo}
@@ -243,8 +244,8 @@ extension TcProgram {
         self.res.decl_attribute(d, Alt.Attr_Attribute_ExportSymbol)
     }
 
-    // The C symbol attribute `attr` names: its string, or the declaration's
-    // own name when it writes none.
+    // The C symbol attribute `attr` names: its string, decoded, or the
+    // declaration's own name when it writes none.
     func export_symbol_of(&self, d: Int, attr: Int) -> String {
         let info = self.res.decls[d]
         let n = self.child_count(attr)
@@ -252,10 +253,8 @@ extension TcProgram {
         while k < n {
             let c = self.child(attr, k)
             if self.is_leaf(c) {
-                let text = self.text(info.module, c)
-                let size = text.len()
-                if size >= 2 && text.starts_with("\"") {
-                    return text.substring(1, size - 1)
+                if let symbol = self.string_literal_text(info.module, c) {
+                    return symbol
                 }
             }
             k = k + 1
@@ -339,6 +338,9 @@ extension TcProgram {
             try! msg.append(self.type_text(s.result))
             try! msg.append("` is not a C-ABI-safe data layout: an exported static holds fixed-width integers, `Int`/`UInt`, `Float`, pointers, and arrays and structs of them")
             self.refuse_in(m, site, "export.c-abi", msg.build())
+            return
+        }
+        if not self.export_symbol_ok(d, attr, symbol) {
             return
         }
         if not self.export_name_ok(d, attr, symbol, &table) {
@@ -478,6 +480,26 @@ extension TcProgram {
                     try! pending.push(self.sigs[f].result)
                 }
                 k = k + 1
+            }
+        }
+        true
+    }
+
+    // A C symbol holds no NUL and no line break: LLVM refuses the one in a
+    // name, and the other ends the line the object writer reads. A quote, a
+    // backslash and any other byte reach the symbol as written.
+    func export_symbol_ok(&var self, d: Int, attr: Int, symbol: String) -> Bool {
+        var k = 0
+        while k < symbol.len() {
+            let b = symbol.byte_at(k) as Int
+            k = k + 1
+            if b == 0 || b == 10 || b == 13 {
+                var msg = StringBuilder()
+                try! msg.append("`@export` symbol \"")
+                try! msg.append(self.string_literal_spelling(symbol))
+                try! msg.append("\" holds a NUL or a line break, which a C symbol cannot: choose another with `@export(\"name\")`")
+                self.refuse_in(self.res.decls[d].module, attr, "export.symbol", msg.build())
+                return false
             }
         }
         true

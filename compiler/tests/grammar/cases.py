@@ -635,7 +635,7 @@ RULINGS = tuple("SL-400-c6-Q%d" % n for n in range(1, 24) if n not in (12, 15)) 
 # applies itself, and the ones the lexer names in its lex error.
 NAMED_LEXICAL = ("syntax.lex.ascii-identifier", "syntax.lex.doc-attach", "syntax.lex.module-doc",
                  "syntax.lex.directive", "syntax.lex.escape", "syntax.lex.float-point",
-                 "syntax.lex.int-range", "syntax.lex.unterminated-string")
+                 "syntax.lex.int-range", "syntax.lex.raw-string", "syntax.lex.unterminated-string")
 
 
 # The section-13 and lexical rules whose decisions refuse nothing: each chooses

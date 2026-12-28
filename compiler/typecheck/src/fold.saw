@@ -17,7 +17,6 @@
 // rule, so patterns are compared by the values they test and never by their
 // spelling: `0x10` and `16`, or `"a"` and `"\u{61}"`, are one test.
 
-import sawlex.{lex}
 import sawparse.grammar.{Alt}
 import sawresolve.collect.{res_is_top_level}
 import sawresolve.kinds.{res_is_type_alt}
@@ -28,6 +27,7 @@ import sawtypecheck.arith.{TcFault, TcValue, tc_arith_binary, tc_arith_compare, 
 import sawtypecheck.signatures.{TcContext}
 import sawtypecheck.model.{TC_FLAG_UNSAFE_VAR, TcAdjustKind, TcRole}
 import sawtypecheck.program.{TcProgram}
+import sawtypecheck.strings.{TcStringPosition}
 import sawtypecheck.typeops.{TcClient}
 
 // A folded value: an integer's bits at type `ty`, or a `Bool` as 1 or 0; or
@@ -809,17 +809,9 @@ extension TcProgram {
     func decode_string_pattern(&self, p: Int, v: &var TcPatternValue) {
         let m = self.node_module_of(p)
         let leaf = self.res.first_leaf(p)
-        let source = self.text(m, if leaf >= 0 { leaf } else { p })
-        let lexed = lex(source)
-        match lexed {
-            case Ok(result) -> {
-                if result.tokens.len() > 0 {
-                    let first = result.tokens[0]
-                    v.kind = TcPatternKind.Text
-                    v.text = first.value
-                }
-            },
-            case Err(_) -> {}
+        if let text = self.string_literal_text(m, if leaf >= 0 { leaf } else { p }) {
+            v.kind = TcPatternKind.Text
+            v.text = text
         }
     }
 

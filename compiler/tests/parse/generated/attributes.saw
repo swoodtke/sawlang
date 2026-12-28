@@ -24,10 +24,10 @@ func a() { }
 func a() { }
 
 // case: syntax.attr.attribute.export-symbol/alt
-@export ("C") func a() { }
+@export (##"C"##) func a() { }
 
 // case: syntax.attr.attribute.export-symbol/rep:5:NEWLINE*=0
-@export ("C") func a() { }
+@export (##"C"##) func a() { }
 
 // case: syntax.attr.attribute.export-symbol/rep:5:NEWLINE*=1
 @export ("C")
@@ -40,17 +40,17 @@ func a() { }
 func a() { }
 
 // case: syntax.attr.attribute.section/alt
-@section ("C") func a() { }
+@section (#"C"#) func a() { }
 
 // case: syntax.attr.attribute.section/rep:5:NEWLINE*=0
-@section ("C") func a() { }
+@section (#"C"#) func a() { }
 
 // case: syntax.attr.attribute.section/rep:5:NEWLINE*=1
 @section ("C")
 func a() { }
 
 // case: syntax.attr.attribute.section/rep:5:NEWLINE*=many
-@section ("C")
+@section (##"C"##)
 
 
 func a() { }
@@ -336,39 +336,39 @@ extension a { @synthesize (shared)
 @test "C" { }
 
 // case: syntax.test.case.run/rep:3:NEWLINE*=1
-@test "C"
+@test #"C"#
 { }
 
 // case: syntax.test.case.run/rep:3:NEWLINE*=many
-@test "C"
+@test #"C"#
 
 
 { }
 
 // case: syntax.test.case.panics/alt
-@test (panics: a) "C" { }
+@test (panics: a) ##"C"## { }
 
 // case: syntax.test.case.panics/rep:6:NEWLINE*=0
-@test (panics: a) "C" { }
+@test (panics: a) ##"C"## { }
 
 // case: syntax.test.case.panics/rep:6:NEWLINE*=1
-@test (panics: a) "C"
+@test (panics: a) ##"C"##
 { }
 
 // case: syntax.test.case.panics/rep:6:NEWLINE*=many
-@test (panics: a) "C"
+@test (panics: a) #"C"#
 
 
 { }
 
 // case: syntax.test.case.warns/alt
-@test (warns: a) "C" { }
+@test (warns: a) ##"C"## { }
 
 // case: syntax.test.case.warns/rep:6:NEWLINE*=0
-@test (warns: a) "C" { }
+@test (warns: a) ##"C"## { }
 
 // case: syntax.test.case.warns/rep:6:NEWLINE*=1
-@test (warns: a) "C"
+@test (warns: a) ##"C"##
 { }
 
 // case: syntax.test.case.warns/rep:6:NEWLINE*=many
@@ -378,84 +378,84 @@ extension a { @synthesize (shared)
 { }
 
 // case: syntax.test.case.refuses/alt
-@test (refuses: a) "C"
+@test (refuses: a) ##"C"##
 x
 @test (end: refuses)
 
 // case: syntax.test.panics.rule/alt
-@test (panics: a) "C" { }
+@test (panics: a) ##"C"## { }
 
 // case: syntax.test.panics.rule/opt:3:test-at?=absent
-@test (panics: a) "C" { }
+@test (panics: a) ##"C"## { }
 
 // case: syntax.test.panics.rule/opt:3:test-at?=present
-@test (panics: a, at: 1) "C" { }
+@test (panics: a, at: 1) ##"C"## { }
 
 // case: syntax.test.panics.text/alt
-@test (panics: a, text: "C") "C" { }
+@test (panics: a, text: "C") #"C"# { }
 
 // case: syntax.test.panics-text/alt
-@test (panics: a, text: "C") "C" { }
+@test (panics: a, text: "C") #"C"# { }
 
 // case: syntax.test.panics-text/opt:4:test-at?=absent
-@test (panics: a, text: "C") "C" { }
+@test (panics: a, text: "C") #"C"# { }
 
 // case: syntax.test.panics-text/opt:4:test-at?=present
-@test (panics: a, text: "C", at: 1) "C" { }
+@test (panics: a, text: #"C"#, at: 1) ##"C"## { }
 
 // case: syntax.test.warns.key/alt
-@test (warns: a) "C" { }
+@test (warns: a) ##"C"## { }
 
 // case: syntax.test.warns.none/alt
-@test (warns: none) "C" { }
+@test (warns: none) ##"C"## { }
 
 // case: syntax.test.refuses/alt
-@test (refuses: a) "C"
+@test (refuses: a) ##"C"##
 x
 @test (end: refuses)
 
 // case: syntax.test.refuses/opt:3:test-text?=absent
-@test (refuses: a) "C"
+@test (refuses: a) ##"C"##
 x
 @test (end: refuses)
 
 // case: syntax.test.refuses/opt:3:test-text?=present
-@test (refuses: a, text: "C") "C"
+@test (refuses: a, text: "C") #"C"#
 x
 @test (end: refuses)
 
 // case: syntax.test.refuses/opt:4:test-at?=absent
-@test (refuses: a) "C"
+@test (refuses: a) ##"C"##
 x
 @test (end: refuses)
 
 // case: syntax.test.refuses/opt:4:test-at?=present
-@test (refuses: a, at: 1) "C"
+@test (refuses: a, at: 1) ##"C"##
 x
 @test (end: refuses)
 
 // case: syntax.test.refuses/pair:3:test-text?=present,4:test-at?=present
-@test (refuses: a, text: "C", at: 1) "C"
+@test (refuses: a, text: "C", at: 1) #"C"#
 x
 @test (end: refuses)
 
 // case: syntax.test.rule-name/alt
-@test (panics: a) "C" { }
+@test (panics: a) ##"C"## { }
 
 // case: syntax.test.rule-name/rep:1:(("." | "-") name-word)*=0
-@test (panics: a) "C" { }
+@test (panics: a) ##"C"## { }
 
 // case: syntax.test.rule-name/rep:1:(("." | "-") name-word)*=1
 @test (panics: a.b) "C" { }
 
 // case: syntax.test.rule-name/rep:1:(("." | "-") name-word)*=many
-@test (panics: a.b.c.d) "C" { }
+@test (panics: a.b.c.d) #"C"# { }
 
 // case: syntax.test.text/alt
-@test (panics: a, text: "C") "C" { }
+@test (panics: a, text: "C") #"C"# { }
 
 // case: syntax.test.at/alt
-@test (panics: a, at: 1) "C" { }
+@test (panics: a, at: 1) ##"C"## { }
 
 // case: syntax.test.group/alt
 @test { }

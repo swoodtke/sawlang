@@ -1,0 +1,7 @@
+// refuses: format.slot-count at 6:11
+// a brace in a raw string literal is text, so a format string written raw has no slots (SL-1467)
+// message: a brace in a raw string literal is text, so it has no slots
+
+func main() {
+    print(#"a = {}"#, 1)
+}

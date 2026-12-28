@@ -31,6 +31,7 @@ import sawtarget.layout.{Target, TargetKind, TargetLayout, target_bare_metal, ta
 import sawtypecheck.bodies.{tc_check_bodies}
 import sawtypecheck.checks.{tc_check_unsafe}
 import sawtypecheck.fold.{TcFold}
+import sawtypecheck.strings.{TcStringPosition}
 import sawtypecheck.program.{TcSeams, tc_background_close_symbol, tc_background_drive_symbol}
 import sawtypecheck.typeops.{TcClient}
 
@@ -1024,20 +1025,28 @@ func ll_section_name(mono: &var MonoProgram, triple: String, s: Int) -> String {
     while k < n {
         let c = mono.dp.bc.mir.tc.child(s, k)
         k = k + 1
-        let text = mono.dp.bc.mir.tc.text(m, c)
-        if mono.dp.bc.mir.tc.is_leaf(c) && text.starts_with("\"") && text.len() >= 2 {
-            name = text.substring(1, text.len() - 1)
+        if mono.dp.bc.mir.tc.is_leaf(c) {
+            if let text = mono.dp.bc.mir.tc.string_literal_text(m, c) {
+                name = text
+            }
         }
     }
     var written = StringBuilder()
     try! written.append("`@section(\"")
-    try! written.append(name)
+    try! written.append(mono.dp.bc.mir.tc.string_literal_spelling(name))
     try! written.append("\")`")
     let spelled = written.build()
     if name.len() == 0 {
         var msg = StringBuilder()
         try! msg.append(spelled)
         try! msg.append(" names no section: a section name is not empty")
+        mono.refuse(s, "section.invalid", msg.build())
+        return ""
+    }
+    if name.index_of(0).is_some() || name.index_of(10).is_some() || name.index_of(13).is_some() {
+        var msg = StringBuilder()
+        try! msg.append(spelled)
+        try! msg.append(" holds a NUL or a line break, which a section name cannot")
         mono.refuse(s, "section.invalid", msg.build())
         return ""
     }

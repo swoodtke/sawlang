@@ -106,3 +106,17 @@ func f() {
     let a = b &+ c &- d &* e
     let f = p?.q ?? r
 }
+
+// case: syntax.lex.raw-string/raw-literals-where-a-string-stands
+// Every raw literal is a STRING: the dump shows its text as written, and a backslash
+// of it is doubled as in a doc line.
+func f(s: String = #"d\f"#) {
+    let a = #"a\d{3}"#
+    let b = ##"a"#b"##
+    let c = #"(x) \("#
+    print(#"{}"#, #"y"#)
+    match s {
+        case #"a\d"# -> {}
+        case _ -> {}
+    }
+}

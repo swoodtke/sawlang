@@ -1,0 +1,12 @@
+// refuses: export.symbol at 5:1
+// an `@export` string is decoded, so `\0` is a NUL, and no C symbol holds one (SL-1468)
+// message: holds a NUL or a line break
+
+@export("a\0b")
+func probe() -> Int {
+    1
+}
+
+func main() {
+    print(probe())
+}

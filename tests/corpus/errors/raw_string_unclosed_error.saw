@@ -1,0 +1,11 @@
+// A raw string literal ends on its line: one never closed is refused at its first `#`, and
+// the error names the close it looks for (SL-1467).
+// EXPECT: error
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: raw_string_unclosed_error.saw:9:16 this literal is never closed on its line
+// EXPECT-ERROR-CONTAINS: it ends at `"#`
+
+func main() {
+    let text = #"never closed
+    print(text)
+}

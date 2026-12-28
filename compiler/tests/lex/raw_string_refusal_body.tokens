@@ -1,0 +1,39 @@
+NEWLINE	1:79	\n
+NEWLINE	2:69	\n
+AT	3:1	@
+IDENT	3:2	test
+LPAREN	3:6	(
+IDENT	3:7	refuses
+COLON	3:14	:
+IDENT	3:16	syntax
+DOT	3:22	.
+IDENT	3:23	lex
+DOT	3:26	.
+IDENT	3:27	unterminated
+MINUS	3:39	-
+IDENT	3:40	string
+COMMA	3:46	,
+IDENT	3:48	text
+COLON	3:52	:
+STRING	3:54	never closed
+COMMA	3:68	,
+IDENT	3:70	at
+COLON	3:72	:
+INT	3:74	1
+RPAREN	3:75	)
+STRING	3:77	a raw body
+REFUSAL_TEXT	4:1	    let s = ##"open\n
+AT	5:1	@
+IDENT	5:2	test
+LPAREN	5:6	(
+IDENT	5:7	end
+COLON	5:10	:
+IDENT	5:12	refuses
+RPAREN	5:19	)
+NEWLINE	5:20	\n
+LET	6:1	let
+IDENT	6:5	t
+ASSIGN	6:7	=
+STRING	6:9	closed
+NEWLINE	6:19	\n
+EOF	7:1

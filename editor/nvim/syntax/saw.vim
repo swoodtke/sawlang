@@ -78,7 +78,7 @@ syn match sawTypeDef "\%(\<type\s\+\)\@<=\u\w*"
 
 " -------------------------------------------------------------- attributes
 syn match sawAttribute "@\h\w*" nextgroup=sawAttrArgs
-syn region sawAttrArgs matchgroup=sawAttribute start="(" end=")" contained contains=sawString,sawNumber
+syn region sawAttrArgs matchgroup=sawAttribute start="(" end=")" contained contains=sawString,sawRawString,sawNumber
 
 " -------------------------------------------------------------- directives
 syn match sawDirective "#\%(file\|line\|function\)\>"
@@ -102,6 +102,9 @@ syn match sawEscape contained "\\u{\x\{1,6}}"
 " An unescaped `{` opens an interpolation; `{}` is a format placeholder.
 syn region sawInterp matchgroup=sawInterpDelim start="{" end="}" contained contains=TOP oneline
 syn region sawString start=+"+ skip=+\\\\\|\\"+ end=+"+ contains=sawEscape,sawInterp
+" A raw string literal: its marks, a quote, the text as it is and a quote with as many
+" marks. It ends on its line, so one never closed stops at the line's end.
+syn region sawRawString start=+\z(#\+\)"+ end=+"\z1+ end=+$+ oneline
 
 " ---------------------------------------------------------------- comments
 " There are no block comments. A line that starts with `///` or `//!` is a
@@ -147,6 +150,7 @@ hi def link sawNumber       Number
 hi def link sawFloat        Float
 hi def link sawShorthand    Identifier
 hi def link sawString       String
+hi def link sawRawString    String
 hi def link sawEscape       SpecialChar
 hi def link sawInterpDelim  Special
 hi def link sawComment      Comment

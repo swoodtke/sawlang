@@ -1,0 +1,9 @@
+// A raw literal is a String, so an enum's raw value of type Int refuses it (SL-1467).
+// EXPECT: error
+// EXPECT-ERROR-RULE: type.mismatch
+
+enum Code: Int { case A = #"1"# }
+
+func main() {
+    print(Code.A as Int)
+}

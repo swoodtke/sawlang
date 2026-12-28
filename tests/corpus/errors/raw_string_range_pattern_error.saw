@@ -1,0 +1,15 @@
+// A range pattern takes numbers, and a raw literal is none (SL-1467).
+// EXPECT: error
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: expected `->`
+
+func grade(s: String) -> Int {
+    match s {
+        case #"a"#..=#"c"# -> 1,
+        case _ -> 0
+    }
+}
+
+func main() {
+    print(grade("b"))
+}

@@ -1,0 +1,10 @@
+// probe: panics
+// about: a raw string literal is a panic's message as written, with no escape read and its brace no slot (SL-1467)
+// speeds: -O0 -O2
+// prints: before
+// panics: bad\d{3}
+
+func main() {
+    print("before")
+    panic(#"bad\d{3}"#)
+}

@@ -1,0 +1,6 @@
+// Fixture: a raw string literal that is never closed in a refusal case's body
+// is text, as any lexical error there is (syntax.lex.refusal-text).
+@test(refuses: syntax.lex.unterminated-string, text: "never closed", at: 1) "a raw body"
+    let s = ##"open
+@test(end: refuses)
+let t = #"closed"#

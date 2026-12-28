@@ -150,3 +150,9 @@ refuses parse-error at 2:16
 
 // case: syntax.expr.shorthand-param/suffix-like-word-after-a-shorthand-parameter
 refuses syntax.rule.juxtaposition at 4:17
+
+// case: syntax.lex.raw-string/never-closed-on-its-line
+refuses syntax.lex.raw-string at 2:13
+
+// case: syntax.lex.raw-string/close-with-too-few-marks
+refuses syntax.lex.raw-string at 2:13

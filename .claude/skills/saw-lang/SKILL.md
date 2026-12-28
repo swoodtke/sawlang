@@ -879,7 +879,19 @@ func main() {
   `String.validate_utf8(&bytes)` only checks. `build()` panics if the bytes you
   appended aren't UTF-8, so validate a file's or a socket's first.
 - Interpolate with `"{x}"` and escape braces as `\{ \}`. Escapes are `\\ \" \n
-  \t \r \0 \u{…}`. There are no raw or multi-line strings.
+  \t \r \0 \u{…}`. A text with no escapes and no interpolation, such as a
+  pattern, is a raw literal: `#"\d+\.{3}"#`. Between `#"` and `"#` every
+  character is itself, and a text that holds `"#` takes one more `#` on each
+  side (`##"a"#b"##`). It ends on its line, takes no interpolation and so gives a
+  format string no `{}` slots, and stands wherever a string literal does. Put a
+  value in a pattern through an ordinary string around the raw text:
+  `"^{number}$"`.
+- An ordinary string may span lines, and its line break and the next line's
+  indentation are part of the text. There is no multi-line raw string.
+  A regex count is the trap: `"[0-9]{3}"` holds `[0-9]3`, since `{3}` interpolates the
+  number. Write `#"[0-9]{3}"#` or `\{3\}`; the `literal-interpolation` lint reports it.
+- `compiler/` and `std/` use no raw literal until the seed that builds them reads
+  one (`compiler/seed/README.md`).
 - `print(x)` takes numbers, `Bool`, `String` and `Printable` types. Optionals,
   collections and plain structs don't print; write the conformance or format the
   parts. Write `format` from `append` calls, not interpolation:

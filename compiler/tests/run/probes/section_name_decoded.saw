@@ -1,0 +1,13 @@
+// probe: stated
+// about: an `@section` string is decoded like any literal, so the section holds the character an escape names, not the escape's spelling (SL-1468)
+// speeds: -O0 -O2
+// prints: 7
+// ll holds: section "__DATA,aBc"
+// ll omits: a\5Cu{42}c
+
+@section("__DATA,a\u{42}c")
+static TAGGED: Int = 7
+
+func main() {
+    print("{}", TAGGED)
+}

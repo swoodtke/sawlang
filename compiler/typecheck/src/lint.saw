@@ -26,7 +26,8 @@ public enum Lint: UInt8 {
     case RedundantUnsafe = 16,
     case ExternInSafe = 17,
     case UnmarkedVar = 18,
-    case UnheldLend = 19
+    case UnheldLend = 19,
+    case LiteralInterpolation = 20
 }
 
 @synthesize
@@ -46,7 +47,7 @@ public enum LintGroup: UInt8 {
 }
 
 // How many categories and groups the registry holds.
-public static LINT_COUNT: Int = 20
+public static LINT_COUNT: Int = 21
 public static LINT_GROUP_COUNT: Int = 6
 
 extension Lint {
@@ -72,7 +73,8 @@ extension Lint {
             case RedundantUnsafe -> "redundant-unsafe",
             case ExternInSafe -> "extern-in-safe",
             case UnmarkedVar -> "unmarked-var",
-            case UnheldLend -> "unheld-lend"
+            case UnheldLend -> "unheld-lend",
+            case LiteralInterpolation -> "literal-interpolation"
         }
     }
 
@@ -97,7 +99,8 @@ extension Lint {
             case RedundantUnsafe -> LintGroup.Redundant,
             case ExternInSafe -> LintGroup.Migration,
             case UnmarkedVar -> LintGroup.Migration,
-            case UnheldLend -> LintGroup.Suspicious
+            case UnheldLend -> LintGroup.Suspicious,
+            case LiteralInterpolation -> LintGroup.Suspicious
         }
     }
 
@@ -123,7 +126,8 @@ extension Lint {
             case RedundantUnsafe -> true,
             case ExternInSafe -> true,
             case UnmarkedVar -> true,
-            case UnheldLend -> true
+            case UnheldLend -> true,
+            case LiteralInterpolation -> true
         }
     }
 
@@ -149,7 +153,8 @@ extension Lint {
             case RedundantUnsafe -> true,
             case ExternInSafe -> false,
             case UnmarkedVar -> true,
-            case UnheldLend -> false
+            case UnheldLend -> false,
+            case LiteralInterpolation -> false
         }
     }
 
@@ -175,7 +180,8 @@ extension Lint {
             case RedundantUnsafe -> "an `unsafe` function whose signature and body touch no unsafe type",
             case ExternInSafe -> "nothing: naming an extern not declared `safe` from a function not declared `unsafe` is a compile error, and the name stays registered so a stale allow is reported as unused",
             case UnmarkedVar -> "a `var` binding that writes the original in place, which `&var` marks",
-            case UnheldLend -> "a pattern that binds nothing over a lock or another lend whose close runs code, which closes before the block runs"
+            case UnheldLend -> "a pattern that binds nothing over a lock or another lend whose close runs code, which closes before the block runs",
+            case LiteralInterpolation -> "a string interpolation whose whole expression is a decimal integer, as in the pattern `\"[0-9]\{3\}\"`, which holds `3` and no braces"
         }
     }
 

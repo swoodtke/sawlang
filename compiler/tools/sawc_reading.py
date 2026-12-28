@@ -315,6 +315,9 @@ class Node:
         return [c for c in self.children if isinstance(c, str)]
 
 
+RAW_LEAF = re.compile(r'(#+)"')
+
+
 def read_dump(text):
     """The canonical dump's S-expression, as Nodes."""
     stack, root, i, n = [], None, 0, len(text)
@@ -338,11 +341,20 @@ def read_dump(text):
             i += 1
         else:
             j = i
+            raw = RAW_LEAF.match(text, i)
             if c == '"':
                 j += 1
                 while text[j] != '"':
                     j += 2 if text[j] == "\\" else 1
                 j += 1
+            elif raw:
+                # A raw string literal runs to its quote and as many `#`; the
+                # dump doubles each backslash of its text, so pairs stay whole.
+                close = '"' + "#" * len(raw.group(1))
+                j += len(raw.group(1)) + 1
+                while not text.startswith(close, j):
+                    j += 2 if text[j] == "\\" else 1
+                j += len(close)
             else:
                 while j < n and not text[j].isspace() and text[j] != ")":
                     j += 2 if text[j] == "\\" else 1
@@ -358,13 +370,14 @@ def read_dump(text):
 def unescape_leaf(text):
     """A dump leaf as written: the dump's own escapes (`\\xHH`, `\\uHHHH`, `\\(`,
     `\\)`) undone, the literal's escapes kept (compiler/tests/parse/README.md)."""
+    raw = re.match(r'#+"', text) is not None
     out = []
     i = 0
     while i < len(text):
         c = text[i]
         if c == "\\" and i + 1 < len(text):
             nxt = text[i + 1]
-            if nxt in "()":
+            if nxt in "()" or (raw and nxt == "\\"):
                 out.append(nxt)
                 i += 2
                 continue
@@ -389,7 +402,11 @@ _STRING_ESCAPES = {"\\": "\\", '"': '"', "n": "\n", "t": "\t", "r": "\r", "0": "
 
 
 def decode_string(spelling):
-    """A string literal's value from its source spelling, quotes included."""
+    """A string literal's value from its source spelling, quotes included. A raw
+    literal's text is its value, whatever it holds."""
+    if spelling.startswith("#"):
+        marks = len(spelling) - len(spelling.lstrip("#"))
+        return spelling[marks + 1:len(spelling) - marks - 1]
     body = spelling[1:-1]
     out = []
     i = 0
@@ -436,7 +453,7 @@ def decode_int(spelling):
 def _leaf_matches(leaf, tok):
     """Is `tok` the token the dump's `leaf` prints?"""
     if tok.kind == "STRING":
-        return leaf.startswith('"') and decode_string(leaf) == tok.value
+        return (leaf.startswith('"') or re.match(r'#+"', leaf) is not None) and decode_string(leaf) == tok.value
     if tok.kind == "INT":
         return leaf.replace("_", "") == tok.value + (tok.suffix or "")
     if tok.kind == "FLOAT":
@@ -740,7 +757,7 @@ class Reader:
                 name, arg = "synthesize", "shared"
             if name.startswith("inline-"):
                 name, arg = "inline", name[len("inline-"):]
-            strings = [unescape_leaf(x) for x in leaves(a) if unescape_leaf(x).startswith('"')]
+            strings = [unescape_leaf(x) for x in leaves(a) if unescape_leaf(x).startswith('"') or re.match(r'#+"', unescape_leaf(x))]
             if strings:
                 arg = decode_string(strings[0])
             if name == "align":

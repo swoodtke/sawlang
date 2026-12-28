@@ -1,0 +1,11 @@
+// A close needs as many `#` as the opener: `"#` does not end `##"`, and the error says so
+// (SL-1467).
+// EXPECT: error
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: raw_string_few_marks_error.saw:9:16 this literal is never closed on its line
+// EXPECT-ERROR-CONTAINS: it ends at `"##`; a quote with 1 `#` after it is not enough
+
+func main() {
+    let text = ##"a"# b
+    print(text)
+}

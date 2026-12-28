@@ -361,6 +361,10 @@ def raw_spelling(source, starts, tok, after=None):
     whatever underscores it took."""
     at = starts[tok.line - 1] + tok.column - 1
     if tok.kind == "STRING":
+        if source[at] == "#":
+            marks = len(source[at:]) - len(source[at:].lstrip("#"))
+            close = '"' + "#" * marks
+            return source[at:source.index(close, at + marks + 1) + len(close)]
         k = at + 1
         while source[k] != '"':
             k += 2 if source[k] == "\\" else 1

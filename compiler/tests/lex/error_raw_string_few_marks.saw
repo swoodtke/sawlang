@@ -1,0 +1,2 @@
+// Fixture: a raw string literal whose close has too few marks.
+##"a"#b

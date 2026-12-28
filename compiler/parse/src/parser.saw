@@ -31,6 +31,7 @@ static PARSE_DIGIT_0: Int = 48
 static PARSE_DIGIT_9: Int = 57
 
 static PARSE_LETTER_C: Int = 67
+static PARSE_HASH: Int = 35
 static PARSE_LETTER_E: Int = 69
 static PARSE_LETTER_LOWER_E: Int = 101
 static PARSE_PLUS: Int = 43
@@ -43,6 +44,19 @@ static PARSE_MAX_EXPONENT: Int = 18
 static END_MARKER_TOKENS: Int = 7
 
 func is_decimal_byte(b: Int) -> Bool { b >= PARSE_DIGIT_0 && b <= PARSE_DIGIT_9 }
+
+// Whether `text` is digits and commas alone, the inside of a regex count.
+func segment_is_count(text: String) -> Bool {
+    var k = 0
+    while k < text.len() {
+        let c = text.byte_at(k)
+        if c != 44 && (c < 48 || c > 57) {
+            return false
+        }
+        k = k + 1
+    }
+    text.len() > 0
+}
 
 // The value of a hexadecimal digit the lexer has already checked.
 func escape_digit_value(b: Int) -> Int {
@@ -4044,11 +4058,19 @@ extension Parser {
         true
     }
 
-    // Whether the string token `t` holds `C`, as the letter or as the one
-    // escape that decodes to it, `\u{43}` with any leading zeros.
+    // Whether the string token `t` holds `C`, as the letter, as a raw literal
+    // of it (`#"C"#`, with any number of marks) or as the one escape that
+    // decodes to it, `\u{43}` with any leading zeros.
     func abi_is_c(&self, t: &ParseToken) -> Bool {
         if self.builder.tree.source.span_is(t.start, t.end, "\"C\"") {
             return true
+        }
+        if self.builder.tree.source.byte(t.start) == PARSE_HASH {
+            var marks = 0
+            while self.builder.tree.source.byte(t.start + marks) == PARSE_HASH {
+                marks = marks + 1
+            }
+            return t.end - t.start == 2 * marks + 3 && self.builder.tree.source.byte(t.start + marks + 1) == PARSE_LETTER_C
         }
         let open = t.start + 4
         let close = t.end - 2
@@ -9716,7 +9738,19 @@ extension Parser {
             let _ = self.builder.leaf(NodeShape.Placeholder, piece.open, start + piece.len + 1)
         } else {
             self.see(Alt.Expr_InterpSegment_Expr)
-            ok = self.parse_expr()
+            if self.kind() == TokenKind.Comma {
+                // A regex count such as `{,2}`: no expression starts with `,`.
+                var hint = StringBuilder()
+                try! hint.append("a `,` begins no expression; to write the braces as text, escape them")
+                if segment_is_count(text) {
+                    try! hint.append(": write `\\\{")
+                    try! hint.append(text)
+                    try! hint.append("\\\}`")
+                }
+                ok = self.error_hinted("expected an expression", hint.build())
+            } else {
+                ok = self.parse_expr()
+            }
             if ok && self.kind() != TokenKind.Eof {
                 ok = self.error_by(Rule.Rule_InterpolationWhole,
                                    "an interpolation segment holds exactly one expression",

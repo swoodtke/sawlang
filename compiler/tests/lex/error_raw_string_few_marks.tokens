@@ -1,0 +1,1 @@
+ERROR	2:1	this literal is never closed on its line	syntax.lex.raw-string	it ends at `"##`; a quote with 1 `#` after it is not enough

@@ -1,0 +1,7 @@
+// refuses: static_assert.failed at 7:15
+// the failure quotes a raw message as its text, with no escape read (SL-1467)
+// message: static assertion failed: a\d{3} "q"
+
+static WIDTH: Int = 32
+
+static_assert(WIDTH == 64, #"a\d{3} "q""#)

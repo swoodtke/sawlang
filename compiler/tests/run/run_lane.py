@@ -66,7 +66,7 @@ what its own header lines state.
   its `// stderr:` lines on standard error when it states any,
   `// probe: panics` prints them and then panics with its `// panics:` text,
   `// probe: link-fails` fails to link with each `// undefined:` symbol
-  undefined, `// ll defines:` and `// ll omits:` hold each build's `.ll`, a
+  undefined, `// ll defines:`, `// ll omits:` and `// ll holds:` hold each build's `.ll`, a
   `// c helper: NAME.c` line links that C file of `probes/` into each build
   (and a `.c` file there no probe names fails the lane), and
   a stated probe's `// leaks: none` runs each build under `leaks --atExit`
@@ -4362,7 +4362,7 @@ def long_accessor_source(ifs):
 PROBES = os.path.join(HERE, "probes")
 # A probe's header lines, `// NAME: VALUE`, as README.md's "Probes" lists them.
 _DIRECTIVE = re.compile(
-    r"^// (probe|about|speeds|prints|exits|stderr|panics|undefined|ll defines|ll omits|leaks|c helper): ?(.*)$")
+    r"^// (probe|about|speeds|prints|exits|stderr|panics|undefined|ll defines|ll omits|ll holds|leaks|c helper): ?(.*)$")
 # A C helper's name: a `.c` file in `probes/` itself.
 _C_HELPER = re.compile(r"^[A-Za-z0-9_]+\.c$")
 _ISSUE = re.compile(r"\(SL-\d+\)$")
@@ -4371,7 +4371,7 @@ SPEEDS = ("-O0", "-O1", "-O2", "-Os", "-Oz")
 # any number. A line its kind does not list is refused, so no header states
 # what the lane does not check.
 _BUILT = {"probe": (1, 1), "about": (1, 1), "speeds": (1, 1),
-          "ll defines": (0, None), "ll omits": (0, None), "c helper": (0, 1)}
+          "ll defines": (0, None), "ll omits": (0, None), "ll holds": (0, None), "c helper": (0, 1)}
 PROBE_LINES = {
     "stated": dict(_BUILT, prints=(0, None), exits=(0, 1), stderr=(0, None), leaks=(0, 1)),
     "panics": dict(_BUILT, prints=(0, None), panics=(1, 1)),
@@ -4526,10 +4526,12 @@ def orphan_helpers():
 
 def ll_problems(where, ll, header):
     """Failures of the `.ll` at `ll` against the probe's `// ll defines:` and
-    `// ll omits:` lines: each symbol defined, and each named nowhere."""
+    `// ll omits:` lines: each symbol defined, each named nowhere, and each
+    `// ll holds:` text present as written."""
     defined = header.get("ll defines", [])
     omitted = header.get("ll omits", [])
-    if not defined and not omitted:
+    held = header.get("ll holds", [])
+    if not defined and not omitted and not held:
         return []
     try:
         with open(ll) as fh:
@@ -4546,6 +4548,7 @@ def ll_problems(where, ll, header):
                 and not any(line.startswith(spelled) for line in globals_
                             for spelled in ("@%s = " % symbol, '@"%s" = ' % symbol))]
     problems += ["%s: the `.ll` names `%s`" % (where, symbol) for symbol in omitted if symbol in text]
+    problems += ["%s: the `.ll` holds no `%s`" % (where, piece) for piece in held if piece not in text]
     return problems
 
 
@@ -4636,7 +4639,7 @@ def held_probe(src, header):
     counts = {}
     if not failures:
         counts[PROBE_COUNTS[kind]] = 1
-    if not ll_failures and (header.get("ll defines") or header.get("ll omits")):
+    if not ll_failures and (header.get("ll defines") or header.get("ll omits") or header.get("ll holds")):
         counts[LL_COUNT] = 1
     if "leaks" in header and not failures and not leak_failures:
         counts[LEAKS_SKIPPED if leaks_skipped else LEAKS_COUNT] = 1

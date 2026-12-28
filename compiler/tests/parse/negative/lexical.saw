@@ -274,3 +274,13 @@ func f() {
 func f() {
     let g = { $0u8 }
 }
+
+// case: syntax.lex.raw-string/never-closed-on-its-line
+func f() {
+    let a = #"abc
+}
+
+// case: syntax.lex.raw-string/close-with-too-few-marks
+func f() {
+    let a = ##"abc"# + 1
+}

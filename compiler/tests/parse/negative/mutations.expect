@@ -890,16 +890,16 @@ refuses parse-error at 1:32
 refuses syntax.lex.unclosed-bracket at 1:12
 
 // case: syntax.decl.extern-effect.safe/alt/drop:6
-refuses parse-error at 1:21
+refuses parse-error at 1:23
 
 // case: syntax.decl.extern-effect.safe/alt/dup:3
-refuses syntax.lex.unclosed-bracket at 1:12
+refuses syntax.lex.unclosed-bracket at 1:14
 
 // case: syntax.decl.extern-effect.safe/alt/swap:6
-refuses syntax.lex.unclosed-bracket at 1:24
+refuses syntax.lex.unclosed-bracket at 1:26
 
 // case: syntax.decl.extern-effect.safe/alt/close:9
-refuses syntax.lex.unclosed-bracket at 1:12
+refuses syntax.lex.unclosed-bracket at 1:14
 
 // case: syntax.decl.extern-effect.unsafe/alt/drop:3
 refuses parse-error at 1:14
@@ -926,16 +926,16 @@ refuses syntax.lex.unclosed-bracket at 1:20
 refuses syntax.lex.unclosed-bracket at 1:20
 
 // case: syntax.decl.extern-params.variadic/alt/drop:6
-refuses parse-error at 1:21
+refuses parse-error at 1:25
 
 // case: syntax.decl.extern-params.variadic/alt/dup:10
-refuses parse-error at 1:27
+refuses parse-error at 1:31
 
 // case: syntax.decl.extern-params.variadic/alt/swap:10
-refuses parse-error at 1:26
+refuses parse-error at 1:30
 
 // case: syntax.decl.extern-params.variadic/alt/close:12
-refuses syntax.lex.unclosed-bracket at 1:20
+refuses syntax.lex.unclosed-bracket at 1:24
 
 // case: syntax.decl.extern-param/alt/dup:4
 refuses parse-error at 1:19
@@ -968,25 +968,25 @@ refuses syntax.lex.unclosed-bracket at 1:18
 refuses parse-error at 1:4
 
 // case: syntax.attr.attribute.export-symbol/alt/dup:6
-refuses parse-error at 1:20
+refuses parse-error at 1:24
 
 // case: syntax.attr.attribute.export-symbol/alt/swap:1
 refuses parse-error at 1:2
 
 // case: syntax.attr.attribute.export-symbol/alt/close:11
-refuses syntax.lex.unclosed-bracket at 1:24
+refuses syntax.lex.unclosed-bracket at 1:28
 
 // case: syntax.attr.attribute.section/alt/drop:10
-refuses parse-error at 1:27
+refuses parse-error at 1:29
 
 // case: syntax.attr.attribute.section/alt/dup:8
-refuses syntax.lex.unclosed-bracket at 1:22
+refuses syntax.lex.unclosed-bracket at 1:24
 
 // case: syntax.attr.attribute.section/alt/swap:8
-refuses syntax.lex.unclosed-bracket at 1:26
+refuses syntax.lex.unclosed-bracket at 1:28
 
 // case: syntax.attr.attribute.section/alt/close:9
-refuses syntax.lex.unclosed-bracket at 1:22
+refuses syntax.lex.unclosed-bracket at 1:24
 
 // case: syntax.attr.attribute.synthesize/alt/drop:6
 refuses syntax.lex.unclosed-bracket at 1:25
@@ -1109,13 +1109,13 @@ refuses parse-error at 1:3
 refuses parse-error at 1:16
 
 // case: syntax.test.case.panics/alt/dup:9
-refuses syntax.lex.unclosed-bracket at 1:23
+refuses syntax.lex.unclosed-bracket at 1:27
 
 // case: syntax.test.case.panics/alt/swap:6
 refuses parse-error at 1:17
 
 // case: syntax.test.case.panics/alt/close:10
-refuses syntax.lex.unclosed-bracket at 1:23
+refuses syntax.lex.unclosed-bracket at 1:27
 
 // case: syntax.test.case.warns/alt/drop:3
 refuses parse-error at 1:8
@@ -1151,13 +1151,13 @@ refuses parse-error at 1:31
 refuses syntax.lex.unclosed-bracket at 1:7
 
 // case: syntax.test.panics-text/alt/drop:13
-refuses parse-error at 1:36
+refuses parse-error at 1:38
 
 // case: syntax.test.panics-text/alt/swap:1
 refuses parse-error at 1:2
 
 // case: syntax.test.panics-text/alt/close:14
-refuses syntax.lex.unclosed-bracket at 1:34
+refuses syntax.lex.unclosed-bracket at 1:36
 
 // case: syntax.test.warns.key/alt/drop:6
 refuses parse-error at 1:16
@@ -1166,13 +1166,13 @@ refuses parse-error at 1:16
 refuses parse-error at 1:2
 
 // case: syntax.test.warns.key/alt/close:10
-refuses syntax.lex.unclosed-bracket at 1:22
+refuses syntax.lex.unclosed-bracket at 1:26
 
 // case: syntax.test.warns.none/alt/drop:10
-refuses syntax.lex.unclosed-bracket at 1:25
+refuses syntax.lex.unclosed-bracket at 1:29
 
 // case: syntax.test.warns.none/alt/dup:10
-refuses parse-error at 1:29
+refuses parse-error at 1:33
 
 // case: syntax.test.warns.none/alt/swap:6
 refuses parse-error at 1:16

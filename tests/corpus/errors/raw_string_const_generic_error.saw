@@ -1,0 +1,11 @@
+// A const generic argument is an integer, and a raw literal is none (SL-1467).
+// EXPECT: error
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: expected a type
+
+struct Ring<const N: Int> { slots: [Int; N] }
+
+func main() {
+    let ring: Ring<#"3"#> = Ring(slots: [1, 2, 3])
+    print(ring.slots[0])
+}

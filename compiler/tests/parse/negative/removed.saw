@@ -41,10 +41,10 @@ extension a { static init () { } }
 extension a { private static func b() }
 
 // case: syntax.decl.extern-func.refused-prefix
-extern "C" { unsafe func a() }
+extern #"C"# { unsafe func a() }
 
 // case: syntax.test.item.refused-unterminated
-@test (refuses: a) "C"
+@test (refuses: a) #"C"#
 x
 
 // case: syntax.test.item.refused-stray-end
@@ -185,7 +185,7 @@ unsafe func a()
 unsafe init ()
 
 // case: syntax.decl.refused-extern-prefix
-extern "C" { unsafe func a() }
+extern #"C"# { unsafe func a() }
 
 // case: syntax.decl.refused-unsafe-prefix.enum
 unsafe enum a { }
@@ -382,7 +382,7 @@ func a() { match b { case c.d -> e } }
 func a() { match b { case.c -> d } }
 
 // case: syntax.test.refused-unterminated
-@test (refuses: a) "C"
+@test (refuses: a) #"C"#
 x
 
 // case: syntax.test.refused-stray-end

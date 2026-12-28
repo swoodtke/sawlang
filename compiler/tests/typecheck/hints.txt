@@ -1627,3 +1627,36 @@ func main() {
     var k = 0
     k += 1
 }
+
+=== text-joined-with-escapes
+// text: "a\u{42}\\" + name
+// says: write `"aB\\{name}"`
+// apply: "aB\\{name}"
+func greet(name: String) -> String { "a\u{42}\\" + name }
+func main() { print(greet("x")) }
+
+=== literal-interpolation-of-a-regex-count
+// lint: literal-interpolation
+// text: {3}
+// says: `3` for the digit, or `#"..."#` for the whole text
+// apply: \{3\}
+// apply: 3
+func main() {
+    print("[0-9]{3}")
+}
+
+=== interpolation-that-is-a-regex-count-from-nothing
+// text: {,2}
+// says: a `,` begins no expression
+// apply: \{,2\}
+func main() {
+    print("[0-9]{,2}")
+}
+
+=== unknown-escape-for-a-pattern
+// text: \d
+// says: #"\d"#
+// apply: \\d
+func main() {
+    print("a\d")
+}

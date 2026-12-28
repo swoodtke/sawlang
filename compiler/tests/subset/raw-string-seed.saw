@@ -1,0 +1,17 @@
+// A raw string literal in the compiler's or std's own source, which the seed that
+// builds them does not read yet; a segment of an interpolation counts too.
+func pattern() -> String {
+    #"\d+"# // refuses: raw-string-seed
+}
+
+func quoted() -> String {
+    ##"a"#b"## // refuses: raw-string-seed
+}
+
+func inside(n: Int) -> String {
+    "{n} {#"x"#}" // refuses: raw-string-seed
+}
+
+func ordinary() -> String {
+    "a\\d \"#\"" // a quote and a hash in an ordinary string are text
+}

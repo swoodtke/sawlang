@@ -125,7 +125,7 @@ whitespace, so CRLF files lex like LF files.
 | IDENT | an ASCII letter or `_`, then ASCII letters, digits and `_` | Keywords (§2.2) are not identifiers. Contextual words are. `_` alone is an identifier. Identifiers are ASCII only (syntax.lex.ascii-identifier). |
 | INT | decimal digits, or the lowercase prefix `0x`, `0b` or `0o` and digits of that base, with `_` separators, and an optional width suffix | A prefix is lowercase only, so `0XFF`, `0B1` and `0O7` are refused; the digits after it are either case, as in `0xff` and `0xFF`. Suffixes are `i8 i16 i32 i64 u8 u16 u32 u64`, optionally after one `_`. A `_` separates two digits (below). |
 | FLOAT | digits, `.`, digits, with `_` separators | A digit is required on both sides of the point. There is no exponent and no suffix. A `_` separates two digits (below). |
-| STRING | `"…"` with no interpolation | The token's value is the decoded content. |
+| STRING | `"…"` with no interpolation, or a raw literal, `#"…"#` (§2.3) | The token's value is the decoded content of the first, and the text of the second as written (syntax.lex.raw-string). |
 | INTERP_STRING | `"…{…}…"` | The token carries typed segments (§2.5). |
 | DOLLAR_PARAM | `$` then digits | A closure's shorthand parameter, `$0`. |
 | NEWLINE | a line break outside a string literal | Significant unless §2.4 removes it. |
@@ -229,6 +229,7 @@ identifiers. The planned reservations `and`, `defer`, `do`, `generic`, `macro`,
 - **Strings.** A string literal may span lines. Its escapes are `\\`, `\"`,
   `\n`, `\t`, `\r`, `\0`, `\u{…}` with one to six hex digits naming a Unicode
   scalar, and `\{` and `\}` for literal braces. Any other escape is an error.
+- **Raw strings.** One or more `#` right before a `"` open a raw string literal. Its text begins after that quote and ends before the first `"` that as many `#` follow. Nothing in the text is an escape or an interpolation, and it ends on its line (syntax.lex.raw-string). `#"\d{3}"#` is the text `\d{3}`, and `##"a"#b"##` is `a"#b`. A raw literal stands wherever a string literal does and takes no interpolation, so a format string written raw has no `{}` slots.
 - **Directives.** `#file`, `#line` and `#function` are literals. `#lend_var` is
   lexed so that the parser can refuse it (§11). Any other `#name` is an error.
 
@@ -305,7 +306,8 @@ the same line are ordinary comments.
 | syntax.lex.int-range | An integer literal must fit in 64 unsigned bits, or in the unsigned range of its suffix's width, so `256_u8` and `256_i8` are both errors. A later stage holds a literal with a signed suffix to its width's signed range, so `128_i8` is refused there. The one exception is the magnitude of the width's minimum, such as `128` for `i8`, as the direct operand of a unary minus: `-128_i8` is allowed, because a leading `-` is a separate token (§2.3) and the lexer cannot tell a negation from a subtraction. | Primitive Types; SL-435 |
 | syntax.lex.escape | An unknown escape, or a `\u{…}` that is a surrogate, exceeds 0x10FFFF or has no digits, is an error at the escape. | String |
 | syntax.lex.unterminated-string | An unterminated string is reported at its opening quote. When an interpolation inside it holds an odd number of unescaped quotes outside comments, so that the brace swallowed the literal's closing quote, the stray `{` is reported instead. | String |
-| syntax.lex.directive | `#` must be followed by `file`, `line`, `function` or `lend_var`. | Source-location literals |
+| syntax.lex.raw-string | A run of `#` followed by `"` opens a raw string literal, and the lexer takes the run as its marks. The text is every byte up to the first `"` that as many `#` follow, a backslash, a brace and a `"` included, and a text may hold `"#` when the marks are more than one. The token is STRING, with the text as its value. A line break or the end of the file before the close is an error at the first `#`, naming the close sought, and a quote with fewer marks after it closes nothing. A carriage return, a NUL and U+2028 are text, as in an ordinary string: only a line feed ends the line, so a CRLF file's literal never closed is refused at its first `#` and no carriage return reaches its message. | SL:raw-strings |
+| syntax.lex.directive | `#` must be followed by `file`, `line`, `function` or `lend_var`, except where marks and a quote follow it (syntax.lex.raw-string). | Source-location literals |
 | syntax.lex.unclosed-bracket | An unclosed `(`, `[` or `{` is reported at its opener. A refusal case's body is one token, so its brackets are not counted. | Layout |
 | syntax.lex.refusal-text | A line whose last tokens are a refusal case's header, `@test(refuses: …)` and the case's name, is a header line. Its line break belongs to no token, and the text after it, up to the first line whose first tokens are the end marker `@test(end: refuses)`, is one REFUSAL_TEXT token, so a body may hold unbalanced brackets, an unterminated string or any other lexical error. The marker's line is lexed as tokens again, so the marker may be indented. With no such line the token runs to the end of input, and the case is refused at its header (syntax.test.refused-unterminated). | Attributes (design 58); SL-614 |
 | syntax.lex.doc-attach | A doc comment attaches to the next documentable declaration, and one that documents nothing is an error (§2.6). | Doc comments |

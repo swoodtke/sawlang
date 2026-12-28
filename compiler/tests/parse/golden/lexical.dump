@@ -167,3 +167,25 @@
               (OptionalMember (Name p) q))
             ??
             (Name r)))))))
+
+// case: syntax.lex.raw-string/raw-literals-where-a-string-stands
+(File
+  (Declaration.func
+    (Func f
+      (Param.default s
+        (NamedType (Path String))
+        (StringLit #"d\\f"#))
+      (Block
+        (Let.immutable (BindingName a) (StringLit #"a\\d{3}"#))
+        (Let.immutable (BindingName b) (StringLit ##"a"#b"##))
+        (Let.immutable (BindingName c) (StringLit #"\(x\) \\\("#))
+        (ExprStmt
+          (Call.paren
+            (Name print)
+            (Arg.positional (StringLit #"{}"#))
+            (Arg.positional (StringLit #"y"#))))
+        (ExprStmt
+          (Match
+            (Name s)
+            (MatchArm (LiteralPat.string #"a\\d"#) (Block))
+            (MatchArm (WildcardPat) (Block))))))))

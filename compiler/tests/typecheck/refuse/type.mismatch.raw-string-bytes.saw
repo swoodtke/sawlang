@@ -1,0 +1,8 @@
+// refuses: type.mismatch at 4:28
+// a raw literal is a String, never the bytes of a [UInt8; 3] (SL-1467)
+
+static BYTES: [UInt8; 3] = #"abc"#
+
+func main() {
+    print(BYTES[0])
+}

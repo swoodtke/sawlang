@@ -1,6 +1,6 @@
-// The style lint categories: `while-true`, `literal-grouping` and
-// `naming-case`, each judged from the syntax tree of a layer's modules
-// (LANGUAGE_SPEC, Lint categories). (SL-1292)
+// The lint categories judged from the syntax tree alone: `while-true`,
+// `literal-grouping`, `naming-case` and `literal-interpolation`, each over the
+// nodes of a layer's modules (LANGUAGE_SPEC, Lint categories). (SL-1292)
 
 import sawparse.grammar.{Alt}
 import sawresolve.layer.{FrontLayer, FrontLayerKind}
@@ -23,8 +23,8 @@ struct Regroup {
     text: String
 }
 
-// Records the `while-true`, `literal-grouping` and `naming-case` findings of
-// `layer`'s modules.
+// Records the `while-true`, `literal-grouping`, `naming-case` and
+// `literal-interpolation` findings of `layer`'s modules.
 public func tc_check_style_lints(p: &var TcProgram, layer: &FrontLayer) {
     if layer.kind == FrontLayerKind.Std {
         return
@@ -94,6 +94,25 @@ func lint_regroup(text: String) -> Regroup? {
         return None
     }
     Regroup(start: begin, end: end, text: grouped)
+}
+
+func lint_is_blank(c: Int) -> Bool { c == 32 || c == 9 || c == 10 || c == 13 }
+
+// Whether `text` is one or more ASCII digits and nothing else: no `_`, no
+// suffix, no base prefix.
+func lint_all_digits(text: String) -> Bool {
+    if text.len() == 0 {
+        return false
+    }
+    var k = 0
+    while k < text.len() {
+        let c = text.byte_at(k) as Int
+        if c < 48 || c > 57 {
+            return false
+        }
+        k = k + 1
+    }
+    true
 }
 
 func lint_is_lower(c: Int) -> Bool { c >= 97 && c <= 122 }
@@ -178,6 +197,8 @@ extension TcProgram {
                 }
                 if alt == Alt.Expr_While_Conditional {
                     self.judge_while(at, &info, &parents, id)
+                } else if alt == Alt.Expr_Interpolation {
+                    self.judge_interpolation(at, id)
                 } else if alt == Alt.Expr_Int || alt == Alt.Pat_Literal_Int || alt == Alt.Pat_Literal_NegativeInt || alt == Alt.Const_Atom_Int {
                     self.judge_literal(at, id)
                 } else if alt == Alt.Decl_Param_Plain || alt == Alt.Decl_Param_Default {
@@ -363,6 +384,55 @@ extension TcProgram {
         try! msg.append("`")
         self.lint_record(m, id, Lint.LiteralGrouping, "literal", msg.build(), n.start + found.start, n.start + found.end,
                          found.text, false)
+    }
+
+    // THE `literal-interpolation` rule for the string at node `id`: an
+    // interpolation whose whole expression is a decimal integer written with
+    // no `_` and no suffix, which a regex count (`[0-9]{3}`) always is. The
+    // braces are the segment's own, so `{ 3 }` counts and `{(3)}` does not.
+    // A string nested in an interpolation is a node of its own, so it is
+    // judged by its own pass.
+    func judge_interpolation(&var self, m: Int, id: Int) {
+        let n = self.res.child_count(id)
+        var k = 0
+        while k < n {
+            let c = self.res.child(id, k)
+            k = k + 1
+            if self.res.is_leaf(c) || not self.res.is_alt(c, Alt.Expr_Int) {
+                continue
+            }
+            let digits = self.res.text_of(m, c)
+            if not lint_all_digits(digits) || not self.braces_enclose(m, c) {
+                continue
+            }
+            var msg = StringBuilder()
+            try! msg.append("this interpolation is the number `")
+            try! msg.append(digits)
+            try! msg.append("`, so the text holds `")
+            try! msg.append(digits)
+            try! msg.append("` and no braces, as in the regex `[0-9]\{3\}`: write `\\\{")
+            try! msg.append(digits)
+            try! msg.append("\\\}` for the braces, `")
+            try! msg.append(digits)
+            try! msg.append("` for the digit, or `#\"...\"#` for the whole text")
+            self.lint_record(m, c, Lint.LiteralInterpolation, "number", msg.build(), -1, -1, "", false)
+        }
+    }
+
+    // Whether the only text between an interpolation's braces, blanks aside,
+    // is node `c`.
+    func braces_enclose(&self, m: Int, c: Int) -> Bool {
+        let text = self.res.module_text(m)
+        let n = self.res.nodes[c]
+        var before = n.start - 1
+        while before >= 0 && lint_is_blank(text.byte_at(before) as Int) {
+            before = before - 1
+        }
+        var after = n.end
+        while after < text.len() && lint_is_blank(text.byte_at(after) as Int) {
+            after = after + 1
+        }
+        before >= 0 && after < text.len() && text.byte_at(before) == 123 && text.byte_at(after) == 125
     }
 
     // THE `while-true` rule for the loop at node `w`. A `while true { }`

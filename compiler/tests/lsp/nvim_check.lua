@@ -38,6 +38,37 @@ local function keys(typed)
   vim.cmd("normal! " .. vim.keycode(typed))
 end
 
+-- The highlighting of raw string literals, in a buffer of its own: the group of the
+-- character at a line and a column (1-based).
+vim.cmd("syntax on")
+vim.cmd("enew")
+vim.bo.filetype = "saw"
+vim.api.nvim_buf_set_lines(0, 0, -1, false, {
+  [[let a = #"\d{2}"# + 1]],
+  [[let b = ##"a"#b"## + 1]],
+  [[let c = "x {#"q"#} y" + 1]],
+  [[#file #"a"# + 1]],
+  [[let d = #"never]],
+  [[let e = 1]],
+  [[let f = "a\\d" + 1]],
+  [[@export(#"sym"#) func g() {}]],
+})
+vim.cmd("syntax sync fromstart")
+local function group(line, col)
+  return vim.fn.synIDattr(vim.fn.synID(line, col, 1), "name")
+end
+check("a raw literal's text is itself", group(1, 12) == "sawRawString" and group(1, 14) == "sawRawString", { group(1, 12), group(1, 14) })
+check("and its close ends it", group(1, 19) ~= "sawRawString", group(1, 19))
+check("two marks hold a quote and one mark", group(2, 12) == "sawRawString" and group(2, 20) ~= "sawRawString",
+  { group(2, 12), group(2, 20) })
+check("a raw literal inside an interpolation", group(3, 15) == "sawRawString", group(3, 15))
+check("beside a directive", group(4, 2) == "sawDirective" and group(4, 9) == "sawRawString", { group(4, 2), group(4, 9) })
+check("one never closed stops at its line", group(5, 14) == "sawRawString" and group(6, 1) == "sawKeyword",
+  { group(5, 14), group(6, 1) })
+check("an ordinary string keeps its escapes", group(7, 12) == "sawEscape", group(7, 12))
+check("a raw literal in an attribute", group(8, 12) == "sawRawString", group(8, 12))
+vim.cmd("bwipeout!")
+
 vim.cmd("edit " .. vim.fn.fnameescape(program .. "/src/main.saw"))
 check("a server attaches", wait(client), said)
 check("columns are bytes", client().offset_encoding == "utf-8", client().offset_encoding)

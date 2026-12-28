@@ -163,6 +163,10 @@ def slash_comment(rest):
     return "plain", rest
 
 
+# The opener of a Saw raw string literal: one or more `#` and a quote.
+RAW_OPEN = re.compile(r'(#+)"')
+
+
 def extract_slash(text, path, c_like):
     """Scans .saw/.c/.h source by character state: code, strings, comments."""
     out = []
@@ -189,6 +193,15 @@ def extract_slash(text, path, c_like):
                     i += 1
                     break
                 i += 1
+        elif not c_like and ch == "#" and RAW_OPEN.match(text, i):
+            line_has_code = True
+            marks = len(RAW_OPEN.match(text, i).group(1))
+            close = '"' + "#" * marks
+            end = text.find(close, i + marks + 1)
+            line_end = text.find("\n", i)
+            if end < 0 or (0 <= line_end < end):
+                raise ScanError(f"{path}:{lineno}: unterminated raw string")
+            i = end + len(close)
         elif c_like and ch == "'":
             line_has_code = True
             i += 1

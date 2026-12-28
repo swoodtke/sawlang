@@ -1410,6 +1410,13 @@ errors/primitive_box_erasure_refused.saw	pass	judged by its own directives	erasu
 errors/primitive_erasure_refused.saw	pass	judged by its own directives	erasure.primitive: `Int` is a primitive and cannot be erased to `any primitive_erasure_refused.Tagged`: an existential carries a vtable beside the value, and a primitive has no boxed form to carry one
 errors/primitive_type_called_as_a_function.saw	pass	judged by its own directives	init.no-implicit: `UInt8` has no implicit `init`, and no extension `init` this module sees takes `()`: a primitive is constructed only by an `init` an extension declares, so write the value itself, or
 errors/print_optional_not_printable.saw	pass	judged by its own directives	format.argument: `Int?` is formatted here, and it is neither `Printable` nor a primitive: unwrap it first, with `if let` or a default after `??`
+errors/raw_string_const_generic_error.saw	pass	judged by its own directives	resolve.parse-refused: expected a type (parse-error)
+errors/raw_string_enum_raw_value_error.saw	pass	judged by its own directives	type.mismatch: expected `Int`, the type of the static, and found `String`
+errors/raw_string_few_marks_error.saw	pass	judged by its own directives	resolve.parse-refused: this literal is never closed on its line (syntax.lex.raw-string): it ends at `"##`; a quote with 1 `#` after it is not enough
+errors/raw_string_lint_name_error.saw	pass	judged by its own directives	resolve.parse-refused: expected a name (parse-error)
+errors/raw_string_range_pattern_error.saw	pass	judged by its own directives	resolve.parse-refused: expected `->` and the arm's body (parse-error)
+errors/raw_string_unclosed_error.saw	pass	judged by its own directives	resolve.parse-refused: this literal is never closed on its line (syntax.lex.raw-string): it ends at `"#`
+errors/raw_string_unknown_escape_hint_error.saw	pass	judged by its own directives	resolve.parse-refused: unknown escape in a string literal (syntax.lex.escape): write `\\d` for the backslash, or `#"\d"#` for a text with no escapes
 errors/ref_associated_type_assignment.saw	pass	judged by its own directives	type.reference-position: an associated-type assignment may not name a reference: `&Int` is one, and references are parameters only: a reference borrows storage for the duration of one call and may not
 errors/ref_cast_to_int_not_blessed.saw	pass	judged by its own directives	type.reference-position: `&` here is not a call argument, and references are parameters only: a reference borrows storage for the duration of one call and may not be stored, returned or bound; pass it
 errors/ref_closure_return_inferred.saw	pass	judged by its own directives	type.reference-position: `&` here is not a call argument, and references are parameters only: a reference borrows storage for the duration of one call and may not be stored, returned or bound; pass it
@@ -1440,6 +1447,8 @@ errors/result_none_tail_needs_an_optional_ok.saw	pass	judged by its own directiv
 errors/retired_task_handle_names.saw	pass	judged by its own directives	name.retired: undefined type `TaskHandle`: `TaskHandle<T>` is `Task<T>` (design 242); the cooperative engine owns the `Task` vocabulary, and `Thread<T>` is what `Thread.spawn` hands back
 errors/runtime_provider_bad_signature.saw	pass	judged by its own directives	export.seam-signature: `@export` seam `__saw_rt_clock_monotonic_nanos` does not match the runtime ABI: it is `() -> word`, and runtime/ABI.md freezes it as `() -> i64`; a runtime is a link-time swap,
 errors/section_macho_specifier_error.saw	pass	judged by its own directives	section.invalid: `@section(".vector_table")` is not a valid section on this target: mach-O names a section by SEGMENT and section, separated by a comma; write the two-part form — `@section("__TEXT,vec
+errors/section_name_line_break_error.saw	pass	judged by its own directives	section.invalid: `@section("__DATA,a\nb")` holds a NUL or a line break, which a section name cannot
+errors/section_name_nul_error.saw	pass	judged by its own directives	section.invalid: `@section("__DATA,a\0b")` holds a NUL or a line break, which a section name cannot
 errors/semicolon_at_end_of_file.saw	pass	judged by its own directives	resolve.parse-refused: declarations are not joined by `;`; put each on its own line (syntax.rule.declaration-separator)
 errors/semicolon_at_line_start.saw	pass	judged by its own directives	resolve.parse-refused: a `;` joins two statements on one line; it does not end one (syntax.rule.statement-separator): put the next statement after the `;`, or drop the `;`
 errors/semicolon_before_closing_brace.saw	pass	judged by its own directives	resolve.parse-refused: a `;` joins two statements on one line; it does not end one (syntax.rule.statement-separator): put the next statement after the `;`, or drop the `;`
@@ -1503,7 +1512,7 @@ errors/static_user_init_not_const.saw	pass	judged by its own directives	static.n
 errors/static_var_without_unsafe.saw	pass	judged by its own directives	resolve.parse-refused: a mutable static is `unsafe static var`, and `unsafe` marks a mutable one (syntax.decl.refused-static): write `unsafe static var X: T = …`, or `static X: T = …`
 errors/std_iterator_body_mutates_source.saw	pass	judged by its own directives	loan.drop-while-borrowed: `text` is dropped here while the window of `bytes` opened at 14:14 holds `text` shared until the window closes; a borrowed value cannot be dropped, by its scope's end or by a
 errors/string_interpolation_unescaped_brace.saw	pass	judged by its own directives	resolve.parse-refused: Unexpected character (parse-error): an unescaped `{` in a string opens an interpolation. Use \{ and \} for literal braces
-errors/string_unknown_escape.saw	pass	judged by its own directives	resolve.parse-refused: unknown escape in a string literal (syntax.lex.escape)
+errors/string_unknown_escape.saw	pass	judged by its own directives	resolve.parse-refused: unknown escape in a string literal (syntax.lex.escape): write `\\d` for the backslash, or `#"\d"#` for a text with no escapes
 errors/subscript_mismatch_cross_module_use.saw	pass	judged by its own directives	subscript.family: `Tally.[]=(i: Int, value: String)` stores `String`, and `Tally.[](i: Int)` at 4:17 gives `Int`: within one family of subscripts the value's type is the one `[]` gives; write `value:
 errors/subscript_shape_cross_module_use.saw	pass	judged by its own directives	subscript.signature: `Shelf.[]=(i: Int, value: Int)` takes `&self`, and a store borrows what it writes exclusively: declare the receiver `&var self`
 errors/suspend_in_deinit.saw	pass	judged by its own directives	effect.sync: `Resource.deinit` is a `deinit`, which runs where nothing may suspend, and it calls `__saw_suspend`, which may suspend
@@ -2378,6 +2387,7 @@ qualified_type_declaration_slots.saw	pass	judged by its own directives	-
 qualified_type_in_declaration_slot.saw	pass	judged by its own directives	-
 range_inclusive_basics.saw	refused	typecheck slice.not-yet	`syntax.stmt.break` is not in the bootstrap slice yet
 range_inclusive_intmax.saw	pass	judged by its own directives	-
+raw_string_refusal_body.saw	pass	judged by its own directives	-
 reactor_cross_thread_wake.saw	refused	typecheck member.through-pointer	`lock` is a method of the payload, `std.mutex.Mutex<Int>`, not of the `Arc`; reach it with `entered.value().lock(…)`
 receiver_temporary_evaluated_once.saw	pass	judged by its own directives	-
 recursive_enum_built_in_a_task.saw	pass	judged by its own directives	-

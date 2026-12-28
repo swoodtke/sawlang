@@ -2850,7 +2850,7 @@ extension TcProgram {
         while k < n {
             let child = self.child(item, k)
             k = k + 1
-            if self.is_leaf(child) && self.text(m, child).starts_with("\"") {
+            if self.is_leaf(child) && (self.text(m, child).starts_with("\"") || self.text(m, child).starts_with("#")) {
                 message = child
             }
         }
@@ -2953,15 +2953,10 @@ extension TcProgram {
     }
 
     // A `static_assert` message leaf as the refusal quotes it: the string
-    // literal's contents.
+    // literal's text, decoded.
     public func assert_message_text(&self, e: Int) -> String {
         let m = self.node_module(e)
-        let text = self.text(m, e)
-        let n = text.len()
-        if n >= 2 {
-            return text.substring(1, n - 1)
-        }
-        text
+        self.string_literal_text(m, e) ?? self.text(m, e)
     }
 
     // Whether a refusal already stands inside expression `e`.
@@ -17429,6 +17424,9 @@ extension TcProgram {
                     try! msg.append(" `\{\}` slots, and ")
                     try! msg.append(rest)
                     try! msg.append(" arguments follow it; each slot takes one argument")
+                    if self.text(self.node_module(fmt), fmt).starts_with("#") {
+                        try! msg.append(" (a brace in a raw string literal is text, so it has no slots)")
+                    }
                     self.refuse(fmt, "format.slot-count", msg.build())
                 }
                 k = start + 1
@@ -21788,8 +21786,12 @@ extension TcProgram {
             if self.res.quoted_source(m, c).len() == 0 {
                 spelled = false
             }
-            if self.has_alt(c, Alt.Expr_String) || self.has_alt(c, Alt.Expr_Interpolation) {
-                embeds = embeds || self.has_alt(c, Alt.Expr_Interpolation)
+            if self.has_alt(c, Alt.Expr_String) {
+                try! out.append(self.string_literal_spelling(self.string_literal_text(m, c) ?? ""))
+            } else if self.has_alt(c, Alt.Expr_Interpolation) {
+                // Its segments are source, so it joins as written, escapes
+                // and braces alike.
+                embeds = true
                 try! out.append(written.substring(1, written.len() - 1))
             } else {
                 embeds = true

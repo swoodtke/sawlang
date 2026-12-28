@@ -1,0 +1,19 @@
+// probe: stated
+// about: a raw string literal names an `@export` symbol and an `@section` as written: a quote and a backslash are themselves (SL-1467)
+// speeds: -O0 -O2
+// prints: 1
+// prints: 7
+// ll defines: a\22b
+// ll holds: section "__DATA,a\5Cb"
+// ll omits: a\5C22b
+
+@export(#"a"b"#)
+func exported() -> Int { 1 }
+
+@section(#"__DATA,a\b"#)
+static TAGGED: Int = 7
+
+func main() {
+    print(exported())
+    print(TAGGED)
+}

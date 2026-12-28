@@ -1720,7 +1720,7 @@ extern "C"
 { }
 
 // case: syntax.decl.extern-block/rep:2:NEWLINE*=many
-extern "C"
+extern #"C"#
 
 
 { }
@@ -1729,11 +1729,11 @@ extern "C"
 extern "C" { }
 
 // case: syntax.decl.extern-block/rep:4:NEWLINE*=1
-extern "C" {
+extern ##"C"## {
 }
 
 // case: syntax.decl.extern-block/rep:4:NEWLINE*=many
-extern "C" {
+extern ##"C"## {
 
 
 }
@@ -1760,7 +1760,7 @@ extern "C"
 { func a() }
 
 // case: syntax.decl.extern-block/pair:4:NEWLINE*=many,5:extern-func-list?=present
-extern "C" {
+extern #"C"# {
 
 
     func a() }
@@ -1772,11 +1772,11 @@ extern "C" { func a() }
 extern "C" { func a() }
 
 // case: syntax.decl.extern-funcs/rep:1:(NEWLINE+ extern-func)*=1
-extern "C" { func a()
+extern #"C"# { func a()
     func b() }
 
 // case: syntax.decl.extern-funcs/rep:1:(NEWLINE+ extern-func)*=many
-extern "C" { func a()
+extern ##"C"## { func a()
     func b()
     func c()
     func d() }
@@ -1785,17 +1785,17 @@ extern "C" { func a()
 extern "C" { func a() }
 
 // case: syntax.decl.extern-funcs/rep:2:NEWLINE*=1
-extern "C" { func a()
+extern #"C"# { func a()
 }
 
 // case: syntax.decl.extern-funcs/rep:2:NEWLINE*=many
-extern "C" { func a()
+extern #"C"# { func a()
 
 
 }
 
 // case: syntax.decl.extern-funcs/pair:1:(NEWLINE+ extern-func)*=many,2:NEWLINE*=many
-extern "C" { func a()
+extern #"C"# { func a()
     func b()
     func c()
     func d()
@@ -1816,13 +1816,13 @@ extern "C" { func a(b: c) }
 extern "C" { func a() }
 
 // case: syntax.decl.extern-func.prompt/opt:5:extern-effect?=present
-extern "C" { func a() safe }
+extern #"C"# { func a() safe }
 
 // case: syntax.decl.extern-func.prompt/opt:6:return-clause?=absent
 extern "C" { func a() }
 
 // case: syntax.decl.extern-func.prompt/opt:6:return-clause?=present
-extern "C" { func a() -> b }
+extern #"C"# { func a() -> b }
 
 // case: syntax.decl.extern-func.blocking/alt
 extern "C" { blocking func a() }
@@ -1846,7 +1846,7 @@ extern "C" { blocking func a() }
 extern "C" { blocking func a() -> b }
 
 // case: syntax.decl.extern-func.prompt/pair:3:extern-param-list?=present,5:extern-effect?=present
-extern "C" { func a(b: c) safe }
+extern ##"C"## { func a(b: c) safe }
 
 // case: syntax.decl.extern-func.prompt/pair:3:extern-param-list?=present,6:return-clause?=present
 extern "C" { func a(b: c) -> d }
@@ -1855,7 +1855,7 @@ extern "C" { func a(b: c) -> d }
 extern "C" { func a() safe -> b }
 
 // case: syntax.decl.extern-func.blocking/pair:4:extern-param-list?=present,6:extern-effect?=present
-extern "C" { blocking func a(b: c) safe }
+extern ##"C"## { blocking func a(b: c) safe }
 
 // case: syntax.decl.extern-func.blocking/pair:4:extern-param-list?=present,7:return-clause?=present
 extern "C" { blocking func a(b: c) -> d }
@@ -1864,7 +1864,7 @@ extern "C" { blocking func a(b: c) -> d }
 extern "C" { blocking func a() safe -> b }
 
 // case: syntax.decl.extern-effect.safe/alt
-extern "C" { func a() safe }
+extern #"C"# { func a() safe }
 
 // case: syntax.decl.extern-effect.unsafe/alt
 extern "C" { func a() unsafe }
@@ -1876,31 +1876,31 @@ extern "C" { func a(b: c) }
 extern "C" { func a(b: c) }
 
 // case: syntax.decl.extern-params.fixed/rep:1:("," extern-param)*=1
-extern "C" { func a(b: c, d: e) }
+extern #"C"# { func a(b: c, d: e) }
 
 // case: syntax.decl.extern-params.fixed/rep:1:("," extern-param)*=many
-extern "C" { func a(b: c, d: e, f: g, h: i) }
+extern #"C"# { func a(b: c, d: e, f: g, h: i) }
 
 // case: syntax.decl.extern-params.fixed/opt:2:","?=absent
 extern "C" { func a(b: c) }
 
 // case: syntax.decl.extern-params.fixed/opt:2:","?=present
-extern "C" { func a(b: c,) }
+extern #"C"# { func a(b: c,) }
 
 // case: syntax.decl.extern-params.variadic/alt
-extern "C" { func a(b: c, ...) }
+extern ##"C"## { func a(b: c, ...) }
 
 // case: syntax.decl.extern-params.variadic/rep:1:("," extern-param)*=0
-extern "C" { func a(b: c, ...) }
+extern ##"C"## { func a(b: c, ...) }
 
 // case: syntax.decl.extern-params.variadic/rep:1:("," extern-param)*=1
 extern "C" { func a(b: c, d: e, ...) }
 
 // case: syntax.decl.extern-params.variadic/rep:1:("," extern-param)*=many
-extern "C" { func a(b: c, d: e, f: g, h: i, ...) }
+extern ##"C"## { func a(b: c, d: e, f: g, h: i, ...) }
 
 // case: syntax.decl.extern-params.fixed/pair:1:("," extern-param)*=many,2:","?=present
-extern "C" { func a(b: c, d: e, f: g, h: i,) }
+extern #"C"# { func a(b: c, d: e, f: g, h: i,) }
 
 // case: syntax.decl.extern-param/alt
 extern "C" { func a(b: c) }

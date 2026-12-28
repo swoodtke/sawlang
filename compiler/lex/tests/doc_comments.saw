@@ -40,7 +40,7 @@ func kinds(s: String) -> String {
 
 func main() {
     // `///` documents the following declaration; one leading space is stripped.
-    let a = recs("/// Returns the answer.\nfunc answer() -> Int { 42 }\n")
+    let a = recs("/// Returns the answer.\nfunc answer() -> Int \{ 42 \}\n")
     assert(a.len() == 1, "one doc record")
     assert(at(&a, 0).equals("DOC\t1:1\tdoc\tReturns the answer."), "doc record")
 

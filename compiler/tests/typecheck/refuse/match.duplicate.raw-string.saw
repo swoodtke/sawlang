@@ -1,0 +1,10 @@
+// refuses: match.duplicate at 7:9
+// a raw literal and an ordinary one of the same text are one pattern (SL-1467)
+
+func pick(s: String) -> Int {
+    match s {
+        case "a\\d" -> 1,
+        case #"a\d"# -> 2,
+        case _ -> 3
+    }
+}

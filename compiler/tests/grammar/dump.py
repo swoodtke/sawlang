@@ -56,15 +56,22 @@ def _escape_char(ch):
     return "\\x%02x" % ord(ch) if ord(ch) <= 0xFF else "\\u%04x" % ord(ch)
 
 
+def is_raw_spelling(text):
+    """Whether a literal's spelling is a raw string literal, `#"..."#`."""
+    return text.lstrip("#").startswith('"') and text.startswith("#")
+
+
 def escape_leaf(text):
     """A leaf's text on one line: a LINE_BREAKING character as `\\xHH` or
     `\\uHHHH`, and a parenthesis, which would read as the S-expression's own, as
-    `\\(` or `\\)`."""
+    `\\(` or `\\)`. A raw string literal's backslash is escaped the same way
+    (`\\\\`), since its text may hold `\\(`."""
+    raw = is_raw_spelling(text)
     out = []
     for ch in text:
         if ch in LINE_BREAKING:
             out.append(_escape_char(ch))
-        elif ch in "()":
+        elif ch in "()" or (raw and ch == "\\"):
             out.append("\\" + ch)
         else:
             out.append(ch)
