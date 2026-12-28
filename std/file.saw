@@ -20,6 +20,7 @@
 //! the file found; the deinit only releases the descriptor (SL:hazards S28).
 
 import std.console.{console_read_some, console_seek}
+import std.duration.{Timed}
 import std.data.{Data}
 import std.path.{Path}
 import std.spinlock.{SpinLock}
@@ -106,6 +107,13 @@ extern "C" {
     func __saw_rt_descriptor_duplicate(fd: Int, lowest: Int) safe -> Int
     // 1 when a terminal is behind `fd`, else 0.
     func __saw_rt_descriptor_is_terminal(fd: Int) safe -> Int
+    // A descriptor readable once the open file `fd` is written, cut, renamed or
+    // removed, the caller's to close, or a negated tag; `-Unsupported` for a file
+    // that cannot be watched.
+    func __saw_rt_fs_change_fd(fd: Int) -> Int
+    // 1 once `fd` is readable, 0 when `nanoseconds` have passed first (a zero asks
+    // without waiting), or a negated tag.
+    func __saw_rt_descriptor_wait(fd: Int, write: Int, nanoseconds: Int) safe -> Int
     // Standard output's write under the output lock, which it holds for all
     // of it: 0, or a negated tag.
     func __saw_rt_write(bytes: UnsafePointer<Int8>, count: Int) -> Int
@@ -174,6 +182,17 @@ static PARK_NO_DEADLINE: UInt64 = 0
 static NAP_START_MS: UInt64 = 1
 static NAP_MAX_MS: UInt64 = 32
 static NANOS_PER_MS: UInt64 = 1_000_000
+// What a `FileWatch` holds when it has no descriptor armed, the seam's tag for a
+// file that cannot be watched, and the latest deadline a wait can have.
+static NOT_ARMED: Int = -1
+static CHANGE_UNSUPPORTED_TAG: Int = 25
+static LATEST_INSTANT: UInt64 = 9_223_372_036_854_775_807
+// How often a watch of a file the system cannot watch reports "look again", in
+// nanoseconds.
+static WATCH_POLL_NS: UInt64 = 100_000_000
+// The length of the timeout that `wait()` asks again with, which only a file that
+// changes nothing for that long ever reaches.
+static WATCH_LONG_SECONDS: UInt64 = 3_600
 
 // The status record's length (runtime/ABI.md).
 static STATUS_WORDS: Int = 19
@@ -2037,6 +2056,318 @@ func file_interrupted(tag: Int) -> Bool {
         case Interrupted -> true,
         case _ -> false
     }
+}
+
+extension File {
+    /// Starts watching the open file for a change, and returns the watch.
+    ///
+    /// The watch is armed when this returns: a change made after it is never
+    /// missed, whatever the file does or is read between two waits (`FileWatch`).
+    /// It holds a duplicate of the descriptor, so dropping or closing this `File`
+    /// leaves the watch working on the same file. A file the system cannot watch
+    /// (a pipe on macOS, a system with no `/proc` on Linux) is watched on a timer
+    /// instead.
+    ///
+    /// Returns `Err(SystemError)` for a closed file, `ResourcesExhausted` when the
+    /// system has no descriptor or watch left, or the system's own cause.
+    public func watch(&self) unsafe -> Result<FileWatch, SystemError> {
+        if self.descriptor < 0 {
+            return SystemError.raised("watch", SystemErrorKind.InvalidArgument)
+        }
+        let copy = __saw_rt_descriptor_duplicate(self.descriptor, FIRST_FREE_DESCRIPTOR)
+        if copy < 0 {
+            return SystemError.of("watch", 0 - copy)
+        }
+        let armed = __saw_rt_fs_change_fd(copy)
+        if armed >= 0 {
+            return FileWatch(file: copy, armed: armed, polls: false, look: 0, failure: None)
+        }
+        if armed == 0 - CHANGE_UNSUPPORTED_TAG {
+            return FileWatch(file: copy, armed: NOT_ARMED, polls: true, look: 0, failure: None)
+        }
+        let _ = __saw_rt_descriptor_close(copy)
+        SystemError.of("watch", 0 - armed)
+    }
+}
+
+/// A watch on an open file, for a program that follows it as it grows.
+///
+/// `File.watch` arms it. `wait` then returns once the file has been written, cut,
+/// renamed or removed since the watch was armed or since the last `wait` that
+/// returned. A `wait` that returns says "look again", and no more: the change may
+/// be one the reader has already read, two writes may give one return, and a
+/// change of the file's mode or times may give one with nothing new in it.
+///
+/// **No change is lost between a read and the next `wait`.** Each `wait` arms the
+/// next descriptor before it returns, so a change falls either before the arming,
+/// and the read that follows the return sees it, or after, and the next `wait`
+/// returns at once. The loop of `tail -f` is therefore:
+///
+/// ```saw
+/// import std.data.{Data}
+/// import std.file.{File}
+/// import std.path.{Path}
+/// import std.systemerror.{SystemError}
+///
+/// // Copies what `input` holds from its position on to standard output, and what
+/// // is added to it, until nothing comes for `patience`. A `tail -f` has no
+/// // patience to run out: it calls `watch.wait()`, which waits for ever.
+/// func follow(input: &var File, patience: Duration) -> Result<Void, SystemError> {
+///     let output = File.stdout()
+///     var watch = try input.watch()
+///     while {
+///         // Read to the end before each wait: what was written before the watch
+///         // was armed is in what this reads.
+///         while {
+///             let piece = try input.read(4096)
+///             if piece.is_empty() {
+///                 break
+///             }
+///             let _ = try output.write(piece)
+///         }
+///         match try watch.wait(timeout: patience) {
+///             case Value(_) -> {},
+///             case TimedOut -> { return }
+///         }
+///     }
+/// }
+///
+/// func main() -> Result<Void, SystemError> {
+///     let path = Path("/tmp/saw_follow_example.txt")
+///     let writer = try File.create(path)
+///     let _ = try writer.write(try! "one two\n".to_data())
+///     var reader = try File.open(path)
+///     try follow(&var reader, Duration.ms(50))
+///     try File.remove(path)
+///     return
+/// }
+/// // prints: one two
+/// ```
+///
+/// After the file is renamed or removed, the watch goes on watching the file, not
+/// the name: whether to open the name again is the caller's. A file that was cut
+/// short reads from where it was, so a follower seeks to the new end as `tail -F`
+/// does.
+///
+/// A file the system cannot watch is waited for on a timer: `wait` returns `Value`
+/// at every look, which falls 100 milliseconds after the last one, whichever call it
+/// is in, and `TimedOut` before it. So the loop above works for it, a little late, with
+/// any patience. For such a file `TimedOut` says only that the time ran out, not that
+/// nothing changed. A regular file is watched by the system.
+/// On macOS a pipe and a character device such as `/dev/null` are on the timer, and
+/// a directory is watched for the names added to it and taken away. Whatever else the
+/// system answers `Unsupported` to is on the timer too, and one it accepts is watched,
+/// whether or not a change of that kind is ever reported.
+public struct FileWatch {
+    // A duplicate of the file's descriptor, so that closing the `File` ends nothing.
+    private file: Int
+    // A descriptor readable once the file changes after it was armed, or `NOT_ARMED`.
+    private armed: Int
+    // Whether the system cannot watch the file, so `wait` goes by a timer.
+    private polls: Bool
+    // For such a file, the monotonic instant of the next look, whichever call it
+    // falls into, or zero before the first wait.
+    private look: UInt64
+    // The failure of the arming that followed the last change, which that `wait` did
+    // not report, since the change was.
+    private failure: SystemError?
+}
+
+extension FileWatch {
+    /// Waits until the file changes, but at most `timeout`.
+    ///
+    /// Returns `Value` once the file has changed (look again), and `TimedOut` when
+    /// it has not by then. A timeout of zero asks without waiting.
+    ///
+    /// A task parks until the change, and its executor's thread runs the other tasks
+    /// meanwhile. In a `Thread.spawn` body or a `blocking` function the call blocks
+    /// the calling thread. The descriptor is armed again before a change is
+    /// reported, so one that arrives while the caller reads is never lost. When
+    /// that arming fails, for want of descriptors, the change is still reported, and
+    /// the failure is what the next `wait` returns; the `wait` after it arms again
+    /// and returns at once, since a change may have fallen between.
+    ///
+    /// Returns `Err(SystemError)` of kind `Interrupted` when the waiting task is
+    /// cancelled, which loses nothing: the watch is as it was.
+    public func wait(&var self, timeout: Duration) unsafe -> Result<Timed<Void>, SystemError> {
+        if try self.settled() {
+            return Timed<Void>.Value(value: watch_nothing())
+        }
+        let deadline = watch_deadline(timeout)
+        if self.polls {
+            let plan = self.planned(deadline)
+            sleep(Duration.ns(plan.span))
+            if cancelled() {
+                return SystemError.raised("wait", SystemErrorKind.Interrupted)
+            }
+            return if plan.reports { Timed<Void>.Value(value: watch_nothing()) } else { Timed<Void>.TimedOut }
+        }
+        let outcome = io_wait(self.armed, READ_INTEREST, deadline)
+        __saw_rt_op_budget_reset()
+        match outcome {
+            case Cancelled -> {
+                return SystemError.raised("wait", SystemErrorKind.Interrupted)
+            },
+            case TimedOut -> {
+                // A change that came as the time ran out is reported, as `Child.wait` does.
+                // The poll waits for nothing, so it holds no task.
+                if __saw_rt_descriptor_wait(self.armed, READ_INTEREST, 0) != 1 {
+                    return Timed<Void>.TimedOut
+                }
+            },
+            case Ready -> {}
+        }
+        self.changed()
+        Timed<Void>.Value(value: watch_nothing())
+    }
+
+    public func wait(&var self, timeout: Duration) unsafe blocking -> Result<Timed<Void>, SystemError> {
+        if try self.settled() {
+            return Timed<Void>.Value(value: watch_nothing())
+        }
+        let deadline = watch_deadline(timeout)
+        if self.polls {
+            let plan = self.planned(deadline)
+            __saw_rt_sleep_ns(plan.span)
+            return if plan.reports { Timed<Void>.Value(value: watch_nothing()) } else { Timed<Void>.TimedOut }
+        }
+        let ready = __saw_rt_descriptor_wait(self.armed, READ_INTEREST, watch_left(deadline))
+        if ready < 0 {
+            return SystemError.of("wait", 0 - ready)
+        }
+        if ready == 0 {
+            // `0` also says a signal came or the wait was too long for the host.
+            if watch_left(deadline) > 0 {
+                return self.wait_again(deadline)
+            }
+            return Timed<Void>.TimedOut
+        }
+        self.changed()
+        Timed<Void>.Value(value: watch_nothing())
+    }
+
+    /// Waits until the file changes, with no limit of time.
+    ///
+    /// It is `wait(timeout:)` in every other way, and the call a `tail -f` makes.
+    /// Returns `Err(SystemError)` of kind `Interrupted` when the waiting task is
+    /// cancelled.
+    public func wait(&var self) unsafe -> Result<Void, SystemError> {
+        while {
+            match try self.wait(timeout: Duration.secs(WATCH_LONG_SECONDS)) {
+                case Value(_) -> { return },
+                case TimedOut -> {}
+            }
+        }
+    }
+
+    public func wait(&var self) unsafe blocking -> Result<Void, SystemError> {
+        while {
+            match try self.wait(timeout: Duration.secs(WATCH_LONG_SECONDS)) {
+                case Value(_) -> { return },
+                case TimedOut -> {}
+            }
+        }
+    }
+
+    // What a wait on a timer does: sleep until the next look when the deadline
+    // reaches it, and then report; else sleep to the deadline and report nothing.
+    // The next look falls one interval after the one reported.
+    func planned(&var self, deadline: UInt64) unsafe -> WatchPlan {
+        let now = __saw_rt_clock_monotonic_nanos() as UInt64
+        if self.look == 0 {
+            self.look = now + WATCH_POLL_NS
+        }
+        if deadline < self.look {
+            return WatchPlan(span: watch_left(deadline) as UInt64, reports: false)
+        }
+        let span = if self.look > now { self.look - now } else { 0 }
+        self.look = now + span + WATCH_POLL_NS
+        WatchPlan(span: span, reports: true)
+    }
+
+    // The rest of a blocking wait that a signal or a long wait cut short.
+    func wait_again(&var self, deadline: UInt64) unsafe -> Result<Timed<Void>, SystemError> {
+        while {
+            let ready = __saw_rt_descriptor_wait(self.armed, READ_INTEREST, watch_left(deadline))
+            if ready < 0 {
+                return SystemError.of("wait", 0 - ready)
+            }
+            if ready == 1 {
+                self.changed()
+                return Timed<Void>.Value(value: watch_nothing())
+            }
+            if watch_left(deadline) <= 0 {
+                return Timed<Void>.TimedOut
+            }
+        }
+    }
+
+    // What a wait settles before it parks: the failure the last one kept, or a
+    // watch with no descriptor, which is armed again and reports a change at
+    // once, since one may have fallen while it had none. True when a change is
+    // to be reported.
+    func settled(&var self) unsafe -> Result<Bool, SystemError> {
+        if let failure = self.failure.take() {
+            return failure
+        }
+        if self.polls || self.armed >= 0 {
+            return false
+        }
+        let next = __saw_rt_fs_change_fd(self.file)
+        if next < 0 {
+            return SystemError.of("wait", 0 - next)
+        }
+        self.armed = next
+        true
+    }
+
+    // After the armed descriptor fired: the next is armed BEFORE the change is
+    // reported, then the fired one is let go. A failure to arm is kept for the next wait.
+    func changed(&var self) unsafe {
+        let fired = self.armed
+        let next = __saw_rt_fs_change_fd(self.file)
+        if next >= 0 {
+            self.armed = next
+        } else {
+            self.armed = NOT_ARMED
+            self.failure = SystemError.of("wait", 0 - next)
+        }
+        let _ = __saw_rt_descriptor_close(fired)
+    }
+}
+
+extension FileWatch: NoCopy {
+    func deinit(&var self) unsafe {
+        if self.armed >= 0 {
+            let _ = __saw_rt_descriptor_close(self.armed)
+        }
+        let _ = __saw_rt_descriptor_close(self.file)
+    }
+}
+
+// The Void a `Timed<Void>` holds.
+func watch_nothing() {}
+
+// The monotonic instant `timeout` from now, in nanoseconds, never zero.
+func watch_deadline(timeout: Duration) -> UInt64 {
+    let now = __saw_rt_clock_monotonic_nanos() as UInt64
+    let span = timeout.as_nanos()
+    if span >= LATEST_INSTANT || LATEST_INSTANT - span < now {
+        return LATEST_INSTANT
+    }
+    now + span + 1
+}
+
+// The nanoseconds left before `deadline`, or zero.
+func watch_left(deadline: UInt64) -> Int {
+    let now = __saw_rt_clock_monotonic_nanos() as UInt64
+    if now >= deadline { 0 } else { (deadline - now) as Int }
+}
+
+// How long a wait on a timer sleeps, and whether it then reports a look.
+struct WatchPlan {
+    span: UInt64
+    reports: Bool
 }
 
 extension File: NoCopy {

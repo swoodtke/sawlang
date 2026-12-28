@@ -699,7 +699,7 @@ modules do.
   and environment; every fallible operation returns a `Result`. `File` has an
   exclusive advisory lock (`lock`, `try_lock`, `unlock`) that the system
   releases when the process dies. A task that waits to read or write a pipe or a
-  terminal parks. `File.metadata(path:)` gives a file's kind (pipes, sockets and devices
+  terminal parks. `File.watch` and `FileWatch.wait` follow a file as it grows, as `tail -f` does, and lose no write between a read and the wait. `File.metadata(path:)` gives a file's kind (pipes, sockets and devices
   included), size, mode, owner, links, identity and four times with
   nanoseconds, `File.permits` asks what this user may do with it, and
   `Env.core_count()` gives the machine's cores. `File.create` and
@@ -731,7 +731,7 @@ modules do.
 - **std.process**: child processes. `Command` runs a program to its end and
   returns an `ExitStatus`, which tells an exit code from a signal. `spawn()`
   returns a `Child`, which tasks and threads can share: wait for it, with a
-  timeout or without, `signal` it, `kill` it, `terminate` it or `detach` it. A signal
+  timeout or without, wait for the first of several (`Child.wait_first`), `signal` it, `kill` it, `terminate` it or `detach` it. A signal
   reaches that child or nobody, or everything in its process group when the
   command says `new_process_group()`: `terminate(grace:)` sends `SIGTERM`, waits
   for everyone to go and sends `SIGKILL` to what is left. `output(input:)` feeds a child and reads what it prints

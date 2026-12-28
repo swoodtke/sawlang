@@ -1,0 +1,250 @@
+// probe: stated
+// about: `Child.wait_first` in a task: children that end in another order than they started, one before the wait and one by a signal, report in the order they end; a sibling task runs while it parks; two waits on overlapping children both get their answer, and the child's own `wait` too; a cancel is `Interrupted` and leaves every child running; a timeout that passes with the children still there is `TimedOut`; an empty slice is `InvalidArgument`; and each round gives back every descriptor it took, a cancelled and a timed out wait included (SL-1430)
+// speeds: -O0 -O2
+// prints: ended in the order opened: 2 exited with code 12; 0 exited with code 10; 1 exited with code 11
+// prints: ended before the wait: 0 exited with code 20, then 0 exited with code 21
+// prints: a wait already made is reported again: 0 exited with code 20
+// prints: by a signal: 1 ended by signal 9 (SIGKILL)
+// prints: a sibling ran while it parked: 1 exited with code 31
+// prints: overlapping: first 1 exited with code 41 second 0 exited with code 41
+// prints: and the child's own wait: exited with code 41
+// prints: shared through Arcs: 1 exited with code 51
+// prints: cancelled: wait_first failed (interrupted), the child ran on: exited with code 61
+// prints: timed out: true, then 0 exited with code 71
+// prints: empty: wait_first failed (invalid argument)
+// prints: descriptors kept: false
+// Each child reads its standard input, a gate this program closes in the order
+// it wants them to end. No clock decides a cell: a wait that did not park would
+// hold the thread from the sibling that opens the gate, and hang.
+import std.process.{Child, Command, EndedChild, PipeWriter}
+import std.systemerror.{SystemErrorKind}
+
+extern "C" {
+    func fcntl(fd: Int32, command: Int32, ...) -> Int32
+}
+
+static F_GETFD: Int32 = 1
+static MOST_DESCRIPTORS: Int32 = 256
+
+func gated(code: Int) -> Child {
+    var c = Command(program: "/bin/sh")
+    c.pipe_stdin()
+    try! c.arg("-c")
+    try! c.arg("read gate; exit {code}")
+    try! c.spawn()
+}
+
+func gate_of(child: &var Child) -> PipeWriter {
+    child.stdin.take()!
+}
+
+func told(ended: &EndedChild) -> String {
+    "{ended.index} {ended.status}"
+}
+
+// How many descriptors this process has open.
+func open_count() unsafe -> Int {
+    var count = 0
+    for fd in 0..(MOST_DESCRIPTORS as Int) {
+        if fcntl(fd as Int32, F_GETFD) >= (0 as Int32) {
+            count += 1
+        }
+    }
+    count
+}
+
+func in_the_order_opened() -> String {
+    var running: Vector<Child> = []
+    var ids: Vector<Int> = []
+    for i in 0..3 {
+        try! running.push(gated(10 + i))
+        try! ids.push(i)
+    }
+    var said = ""
+    let order: Vector<Int> = [2, 0, 1]
+    for k in 0..order.len() {
+        let opened = order[k]
+        for at in 0..ids.len() {
+            if ids[at] == opened {
+                running[at].stdin!.close()
+            }
+        }
+        let ended = try! Child.wait_first(&running[..])
+        let child = running.remove(at: ended.index)
+        let id = ids.remove(at: ended.index)
+        let separator = if said.is_empty() { "" } else { "; " }
+        said = "{said}{separator}{id} {ended.status}"
+        if id != opened {
+            said = "{said} (wrong child)"
+        }
+    }
+    said
+}
+
+func ended_before() -> (String, String) {
+    var running: Vector<Child> = []
+    for i in 0..2 {
+        var c = Command(program: "/bin/sh")
+        try! c.arg("-c")
+        try! c.arg("exit {20 + i}")
+        try! running.push(try! c.spawn())
+    }
+    // Both have ended by now: their own waits have said how.
+    let _ = try! running[1].wait()
+    let _ = try! running[0].wait()
+    let first = try! Child.wait_first(&running[..])
+    let again = try! Child.wait_first(&running[..])
+    let one = running.remove(at: first.index)
+    let rest = try! Child.wait_first(&running[..])
+    ("{told(&first)}, then {told(&rest)}", "{told(&again)}")
+}
+
+func by_a_signal() -> String {
+    var running: Vector<Child> = []
+    try! running.push(gated(1))
+    try! running.push(gated(2))
+    let _ = try! running[1].kill()
+    let ended = try! Child.wait_first(&running[..])
+    var gate = gate_of(&var running[0])
+    gate.close()
+    let _ = try! running[0].wait()
+    "{told(&ended)}"
+}
+
+func waiting(children: Vector<Child>) -> (Vector<Child>, String) {
+    let ended = try! Child.wait_first(&children[..])
+    (move children, told(&ended))
+}
+
+func opening(gate: PipeWriter) {
+    var mine = move gate
+    mine.close()
+}
+
+func sibling_runs() -> String {
+    var running: Vector<Child> = []
+    try! running.push(gated(30))
+    try! running.push(gated(31))
+    var gate = gate_of(&var running[1])
+    let group = TaskGroup()
+    let waiter = group.spawn(waiting(move running))
+    let opener = group.spawn(opening(move gate))
+    opener.join()
+    let (back, said) = waiter.join()
+    var children = move back
+    var g = gate_of(&var children[0])
+    g.close()
+    let _ = try! children[0].wait()
+    let _ = try! children[1].wait()
+    said
+}
+
+func first_of(children: Vector<Arc<Child>>) -> String {
+    let ended = try! Child.wait_first(&children[..])
+    told(&ended)
+}
+
+func overlapping() -> (String, String) {
+    var a = gated(40)
+    var b = gated(41)
+    var c = gated(42)
+    var gate = gate_of(&var b)
+    var ga = gate_of(&var a)
+    var gc = gate_of(&var c)
+    let shared_a = try! Arc(value: move a)
+    let shared_b = try! Arc(value: move b)
+    let shared_c = try! Arc(value: move c)
+    let left: Vector<Arc<Child>> = [shared_a, shared_b]
+    let right: Vector<Arc<Child>> = [shared_b, shared_c]
+    let group = TaskGroup()
+    let one = group.spawn(first_of(move left))
+    let two = group.spawn(first_of(move right))
+    let opener = group.spawn(opening(move gate))
+    opener.join()
+    let first = one.join()
+    let second = two.join()
+    let own = "{try! shared_b.value().wait()}"
+    ga.close()
+    gc.close()
+    let _ = try! shared_a.value().wait()
+    let _ = try! shared_c.value().wait()
+    ("first {first} second {second}", own)
+}
+
+func through_arcs() -> String {
+    var a = gated(50)
+    var b = gated(51)
+    var gate = gate_of(&var b)
+    var ga = gate_of(&var a)
+    let shared: Vector<Arc<Child>> = [try! Arc(value: move a), try! Arc(value: move b)]
+    let group = TaskGroup()
+    let opener = group.spawn(opening(move gate))
+    opener.join()
+    let ended = try! Child.wait_first(&shared[..])
+    ga.close()
+    let _ = try! shared[0].value().wait()
+    told(&ended)
+}
+
+func cancelled_waiter(children: Vector<Child>) -> (Vector<Child>, String) {
+    match Child.wait_first(&children[..]) {
+        case Ok(ended) -> (move children, "ended {told(&ended)}"),
+        case Err(e) -> (move children, "{e}")
+    }
+}
+
+func cancelled_wait() -> String {
+    var running: Vector<Child> = []
+    try! running.push(gated(61))
+    var gate = gate_of(&var running[0])
+    let group = TaskGroup()
+    let task = group.spawn(cancelled_waiter(move running))
+    task.cancel()
+    let (children, said) = task.join()
+    gate.close()
+    "{said}, the child ran on: {try! children[0].wait()}"
+}
+
+func timed_out() -> String {
+    var running: Vector<Child> = []
+    try! running.push(gated(71))
+    var gate = gate_of(&var running[0])
+    var passed = false
+    match try! Child.wait_first(&running[..], timeout: Duration.ms(20)) {
+        case Value(_) -> {},
+        case TimedOut -> { passed = true }
+    }
+    gate.close()
+    match try! Child.wait_first(&running[..], timeout: Duration.secs(60)) {
+        case Value(ended) -> "{passed}, then {told(&ended)}",
+        case TimedOut -> "{passed}, then timed out again"
+    }
+}
+
+func empty_slice() -> String {
+    let none: Vector<Child> = []
+    match Child.wait_first(&none[..]) {
+        case Ok(_) -> "ended",
+        case Err(e) -> "{e}"
+    }
+}
+
+func main() unsafe {
+    // One wait that parks makes the reactor's own descriptors.
+    let _ = timed_out()
+    let before = open_count()
+    print("ended in the order opened: {}", in_the_order_opened())
+    let (before_wait, again) = ended_before()
+    print("ended before the wait: {}", before_wait)
+    print("a wait already made is reported again: {}", again)
+    print("by a signal: {}", by_a_signal())
+    print("a sibling ran while it parked: {}", sibling_runs())
+    let (both, own) = overlapping()
+    print("overlapping: {}", both)
+    print("and the child's own wait: {}", own)
+    print("shared through Arcs: {}", through_arcs())
+    print("cancelled: {}", cancelled_wait())
+    print("timed out: {}", timed_out())
+    print("empty: {}", empty_slice())
+    print("descriptors kept: {}", open_count() != before)
+}

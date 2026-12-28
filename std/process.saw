@@ -41,6 +41,10 @@
 //! }
 //! ```
 //!
+//! `Child.wait_first` waits for the first of several children to end, as a shell's
+//! `wait -n` does, and says which, by its index, and how. It reaps nobody, so every
+//! other wait on the same children goes on.
+//!
 //! `Command.output` runs the program to its end and returns what it printed.
 //! With `output(input:)` it also types: it writes the input and reads both outputs
 //! side by side, so neither waits for the other.
@@ -1953,6 +1957,123 @@ func process_awaited_until(pid: Int, deadline: UInt64) unsafe blocking -> Int {
     answer
 }
 
+// THE FIRST END: which of the children `pids` has ended first, and its answer
+// as `proc_exit_status` gives it. `index` is `NO_CHILD` when the deadline passed
+// or the task was cancelled with every child still running, and `NO_MEMORY`
+// when the wait could not set itself up. A child that has ended, or whose status
+// was read already, is reported at once, the lowest index first. Nothing is
+// reaped, so every other wait on the same children goes on.
+//
+// In a task each round asks every child for an end descriptor, waits on one
+// descriptor that any of them readies, and gives all of them back before it
+// looks again, so a round holds one descriptor for each child and one more.
+// A host that cannot hand them out, or that has none left, is looked at on a
+// doubling sleep of the task, as `process_awaited_until` does: a child that
+// ended meanwhile is found by the look and never waits for a nap.
+// ENTRY POINTS:
+//     Child.wait_first
+struct FirstEnd {
+    index: Int
+    answer: Int
+}
+
+static NO_CHILD: Int = -1
+static NO_MEMORY: Int = -2
+
+func process_first_ended(pids: &[Int]) unsafe -> FirstEnd {
+    for i in 0..pids.len() {
+        let answer = __saw_rt_proc_exit_status(pids[i])
+        if not process_running(answer) {
+            return FirstEnd(index: i, answer: answer)
+        }
+    }
+    FirstEnd(index: NO_CHILD, answer: 0)
+}
+
+// Closes the end descriptors held in the first words of each pair of `pairs`.
+func process_release_ends(pairs: &var Vector<Int>, count: Int) unsafe {
+    for i in 0..count {
+        let _ = ProcessDescriptor(fd: pairs[PAIR_WORDS * i])
+        pairs[PAIR_WORDS * i] = NO_DESCRIPTOR
+    }
+}
+
+func process_awaited_first(pids: &[Int], deadline: UInt64) unsafe -> FirstEnd {
+    var pairs: Vector<Int> = []
+    for _ in 0..pids.len() {
+        try pairs.push(NO_DESCRIPTOR) catch { return FirstEnd(index: NO_MEMORY, answer: 0) }
+        try pairs.push(READ_INTEREST) catch { return FirstEnd(index: NO_MEMORY, answer: 0) }
+    }
+    var nap = POLL_START_NS
+    var first = process_first_ended(&pids)
+    while first.index == NO_CHILD && not cancelled() && not process_passed(deadline) {
+        var all = true
+        for i in 0..pids.len() {
+            let fd = __saw_rt_proc_exit_fd(pids[i])
+            pairs[PAIR_WORDS * i] = fd
+            if fd < 0 {
+                all = false
+            }
+        }
+        var any = ProcessDescriptor(fd: NO_DESCRIPTOR)
+        if all {
+            any = ProcessDescriptor(fd: __saw_rt_descriptors_ready_fd((&var pairs[0]) as UnsafePointer<Int>, pids.len()))
+        }
+        // The children's descriptors stay open while the wait stands on `any`:
+        // closing one takes its event from the set.
+        if any.fd >= 0 {
+            let _ = io_wait(any.fd, READ_INTEREST, deadline)
+            __saw_rt_op_budget_reset()
+            process_release_ends(&var pairs, pids.len())
+            first = process_first_ended(&pids)
+        } else {
+            process_release_ends(&var pairs, pids.len())
+            first = process_first_ended(&pids)
+            if first.index == NO_CHILD {
+                sleep(Duration.ns(process_nap(nap, deadline)))
+                nap = (nap * 2).min(POLL_MAX_NS)
+                __saw_rt_op_budget_reset()
+                first = process_first_ended(&pids)
+            }
+        }
+    }
+    if first.index == NO_CHILD {
+        first = process_first_ended(&pids)
+    }
+    if first.index >= 0 && __saw_rt_op_budget_tick() != 0 {
+        yield_now()
+    }
+    first
+}
+
+func process_awaited_first(pids: &[Int], deadline: UInt64) unsafe blocking -> FirstEnd {
+    var nap = POLL_START_NS
+    var first = process_first_ended(&pids)
+    while first.index == NO_CHILD && not process_passed(deadline) {
+        __saw_rt_sleep_ns(process_nap(nap, deadline))
+        nap = (nap * 2).min(POLL_MAX_NS)
+        first = process_first_ended(&pids)
+    }
+    first
+}
+
+// The failure of a first wait that reported no child: the task's cancel, or
+// the memory its descriptors' list needed.
+func process_first_failure(index: Int) unsafe -> Result<Timed<EndedChild>, SystemError> {
+    if index == NO_MEMORY {
+        return SystemError.raised("wait_first", SystemErrorKind.ResourcesExhausted)
+    }
+    SystemError.raised("wait_first", SystemErrorKind.Interrupted)
+}
+
+// What a first wait without a deadline answers, which is never a time out.
+func process_untimed(timed: Timed<EndedChild>) -> EndedChild {
+    match timed {
+        case Value(ended) -> ended,
+        case TimedOut -> panic("Child.wait_first: timed out with no deadline")
+    }
+}
+
 // THE GRACE: waits until the child `pid`, and the group it leads when `leads`, have
 // gone or `deadline` passed, and answers what the last look saw: 0 when nobody was
 // running, 1 or 2 when somebody was (2: only another user's, whom no signal of this
@@ -2693,6 +2814,14 @@ public struct Child {
     private killer: FuncPointer<(Int, Int) unsafe sync -> Int>?
 }
 
+/// Which of several children ended, and how: what `Child.wait_first` returns.
+public struct EndedChild {
+    /// The child's place in the slice that was waited on.
+    index: Int
+    /// How it ended.
+    status: ExitStatus
+}
+
 /// How `Child.terminate` ended a child.
 public struct Termination {
     /// How the child ended.
@@ -2772,6 +2901,93 @@ extension Child {
             return Timed<ExitStatus>.TimedOut
         }
         Timed<ExitStatus>.Value(value: try self.settled_by(answer, "wait"))
+    }
+
+    /// Waits until one of `children` has ended, and returns which, by its index,
+    /// and how it ended.
+    ///
+    /// It reaps nobody and is no `waitpid(-1)`: it asks about these children and
+    /// no others, and every other wait on them, from tasks and threads, goes on and
+    /// gets its answer. Children that ended before the call count: the one with
+    /// the lowest index is reported, and a second call with the rest reports the
+    /// next. A child that was waited for already has its status, and is reported
+    /// at once, so a loop that calls this again on the same slice gets the same
+    /// child for ever: take each reported child out of the slice before the next
+    /// call, as the example does.
+    ///
+    /// ```saw
+    /// import std.process.{Child, Command}
+    ///
+    /// func start(seconds: String) -> Child {
+    ///     var command = Command(program: "sleep")
+    ///     try! command.arg(seconds)
+    ///     try! command.spawn()
+    /// }
+    ///
+    /// func main() {
+    ///     var running: Vector<Child> = []
+    ///     try! running.push(start("0"))
+    ///     try! running.push(start("0"))
+    ///     while not running.is_empty() {
+    ///         let ended = try! Child.wait_first(&running[..])
+    ///         let child = running.remove(at: ended.index)
+    ///         print("pid {child.pid() > 0}: {ended.status}")
+    ///     }
+    /// }
+    /// // prints: pid true: exited with code 0
+    /// // prints: pid true: exited with code 0
+    /// ```
+    ///
+    /// A task parks until a child ends, and its executor's thread runs the other
+    /// tasks meanwhile. In a `Thread.spawn` body or a `blocking` function the call
+    /// blocks the calling thread instead, and looks at the children on a doubling
+    /// sleep. In a task, each round of the wait holds one descriptor for each
+    /// child, and one more, until it looks again: a program near its limit of open
+    /// files may be refused them, and the wait then looks on a timer. Every one of
+    /// them is closed whether the wait ends, fails or is cancelled.
+    ///
+    /// Returns `Err(SystemError)` of kind `InvalidArgument` for an empty slice, since
+    /// a program whose list of children ran out has nothing to wait for and
+    /// decides what that means. Returns one naming the child's program when the
+    /// wait for it failed, and of kind `Interrupted` when the waiting task is
+    /// cancelled, which leaves every child as it was: still running, and to be waited
+    /// for again. The child that is reported counts as waited for, as after `wait`.
+    public static func wait_first(children: &[Child]) unsafe -> Result<EndedChild, SystemError> {
+        process_untimed(try Child.ended_first(&children, NO_DEADLINE))
+    }
+
+    public static func wait_first(children: &[Child]) unsafe blocking -> Result<EndedChild, SystemError> {
+        process_untimed(try Child.ended_first(&children, NO_DEADLINE))
+    }
+
+    /// Waits as `wait_first(children:)` does, for children shared through `Arc`s.
+    public static func wait_first(children: &[Arc<Child>]) unsafe -> Result<EndedChild, SystemError> {
+        process_untimed(try Child.ended_first(&children, NO_DEADLINE))
+    }
+
+    public static func wait_first(children: &[Arc<Child>]) unsafe blocking -> Result<EndedChild, SystemError> {
+        process_untimed(try Child.ended_first(&children, NO_DEADLINE))
+    }
+
+    /// Waits as `wait_first(children:)` does, but at most `timeout`.
+    ///
+    /// Returns `TimedOut` when every child still runs then, and nothing has
+    /// changed for any of them. A timeout of zero asks without waiting.
+    public static func wait_first(children: &[Child], timeout: Duration) unsafe -> Result<Timed<EndedChild>, SystemError> {
+        try Child.ended_first(&children, process_deadline(timeout))
+    }
+
+    public static func wait_first(children: &[Child], timeout: Duration) unsafe blocking -> Result<Timed<EndedChild>, SystemError> {
+        try Child.ended_first(&children, process_deadline(timeout))
+    }
+
+    /// Waits as `wait_first(children:, timeout:)` does, for children shared through `Arc`s.
+    public static func wait_first(children: &[Arc<Child>], timeout: Duration) unsafe -> Result<Timed<EndedChild>, SystemError> {
+        try Child.ended_first(&children, process_deadline(timeout))
+    }
+
+    public static func wait_first(children: &[Arc<Child>], timeout: Duration) unsafe blocking -> Result<Timed<EndedChild>, SystemError> {
+        try Child.ended_first(&children, process_deadline(timeout))
     }
 
     /// Sends the child the signal `which`, and returns without waiting for what
@@ -3225,6 +3441,48 @@ extension Child {
             return SystemError.of(operation, 0 - answer, self.program)
         }
         return
+    }
+
+    // THE FIRST WAIT of `children`, whose forms all come here: which has ended by
+    // `deadline`, `TimedOut` when none had, or the failure.
+    static func ended_first(children: &[Child], deadline: UInt64) unsafe -> Result<Timed<EndedChild>, SystemError> {
+        if children.len() == 0 {
+            return SystemError.raised("wait_first", SystemErrorKind.InvalidArgument)
+        }
+        var pids: Vector<Int> = []
+        for i in 0..children.len() {
+            try pids.push(children[i].pid) catch {
+                return SystemError.raised("wait_first", SystemErrorKind.ResourcesExhausted)
+            }
+        }
+        let first = process_awaited_first(&pids[..], deadline)
+        if first.index == NO_CHILD && not process_stopped() {
+            return Timed<EndedChild>.TimedOut
+        }
+        if first.index < 0 {
+            return process_first_failure(first.index)
+        }
+        Timed<EndedChild>.Value(value: EndedChild(index: first.index, status: try children[first.index].settled_by(first.answer, "wait")))
+    }
+
+    static func ended_first(children: &[Arc<Child>], deadline: UInt64) unsafe -> Result<Timed<EndedChild>, SystemError> {
+        if children.len() == 0 {
+            return SystemError.raised("wait_first", SystemErrorKind.InvalidArgument)
+        }
+        var pids: Vector<Int> = []
+        for i in 0..children.len() {
+            try pids.push(children[i].value().pid) catch {
+                return SystemError.raised("wait_first", SystemErrorKind.ResourcesExhausted)
+            }
+        }
+        let first = process_awaited_first(&pids[..], deadline)
+        if first.index == NO_CHILD && not process_stopped() {
+            return Timed<EndedChild>.TimedOut
+        }
+        if first.index < 0 {
+            return process_first_failure(first.index)
+        }
+        Timed<EndedChild>.Value(value: EndedChild(index: first.index, status: try children[first.index].value().settled_by(first.answer, "wait")))
     }
 
     // What the last `answer` of a wait stands for, which settles the child: how

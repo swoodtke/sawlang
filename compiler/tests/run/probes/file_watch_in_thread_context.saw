@@ -1,0 +1,126 @@
+// probe: stated
+// about: `FileWatch.wait` in thread context, from a `blocking` `main` and a `Thread.spawn` body, takes its `blocking` twin and loses no change: one written before the wait is reported at once, one written by another thread while it blocks ends the wait, a timeout with no change is `TimedOut`, and a file the system cannot watch is waited for on a timer (SL-1430)
+// speeds: -O0 -O2
+// c helper: file_watch.c
+// prints: before the wait: changed, read ab
+// prints: no change: timed out
+// prints: written meanwhile by another thread: changed, read c
+// prints: in a thread: changed, read d
+// prints: no timeout: a change by another thread ends it: changed, read de
+// prints: not watchable: changed, and a short timeout: timed out
+// prints: short waits on a timer: true
+// prints: exactly 100 ms, twice: changed, changed
+// prints: a zero timeout after the interval: changed
+// No cell asserts a time: a wait that a change has not reached ends by its
+// timeout, which is long.
+import std.data.{Data}
+import std.file.{File, FileWatch}
+import std.path.{Path}
+import std.process.{Process}
+import std.thread.{Thread}
+
+extern "C" {
+    func __saw_rt_sleep_ns(ns: UInt64) safe
+    func probe_hook(mode: Int32, path: UnsafePointer<Int8>, skip: Int32)
+}
+
+static HOOK_NONE: Int32 = 0
+static HOOK_REFUSE: Int32 = 3
+static LONG_MS: UInt64 = 5000
+static SHORT_MS: UInt64 = 40
+
+func bytes(text: String) -> Data {
+    var d = Data()
+    for i in 0..text.len() {
+        try! d.push(text.byte_at(i))
+    }
+    d
+}
+
+func got(file: &var File) -> String {
+    var seen = ""
+    while {
+        let piece = try! file.read(4096)
+        if piece.is_empty() {
+            break
+        }
+        seen = "{seen}{try! piece.to_string()}"
+    }
+    seen
+}
+
+func said(watch: &var FileWatch, ms: UInt64) -> String {
+    match try! watch.wait(timeout: Duration.ms(ms)) {
+        case Value(_) -> "changed",
+        case TimedOut -> "timed out"
+    }
+}
+
+func hook(mode: Int32, path: String) unsafe {
+    if borrow let name = path.c_string() {
+        probe_hook(mode, name, 0)
+    }
+}
+
+func append(path: Path, text: String) {
+    var writer = try! File.open_append(path)
+    let _ = try! writer.write(bytes(text))
+}
+
+func followed_in_a_thread(path: Path) -> String {
+    var reader = try! File.open(path)
+    let _ = got(&var reader)
+    var watch = try! reader.watch()
+    var writer = try! Thread.spawn { [path] in append(path, "d") }
+    let told = said(&var watch, LONG_MS)
+    writer.join()
+    "{told}, read {got(&var reader)}"
+}
+
+func main() unsafe blocking {
+    let text = "/tmp/saw_file_watch_threads_{Process.id()}"
+    let path = Path(text)
+    var seed = try! File.create(path)
+    var reader = try! File.open(path)
+    var watch = try! reader.watch()
+    append(path, "a")
+    append(path, "b")
+    let first = said(&var watch, LONG_MS)
+    print("before the wait: {}, read {}", first, got(&var reader))
+    let _ = said(&var watch, SHORT_MS)
+    print("no change: {}", said(&var watch, SHORT_MS))
+
+    var writer = try! Thread.spawn { [path] in append(path, "c") }
+    let meanwhile = said(&var watch, LONG_MS)
+    writer.join()
+    print("written meanwhile by another thread: {}, read {}", meanwhile, got(&var reader))
+    let _ = said(&var watch, SHORT_MS)
+    print("in a thread: {}", followed_in_a_thread(path))
+
+    let _ = said(&var watch, SHORT_MS)
+    var last = try! Thread.spawn { [path] in append(path, "e") }
+    try! watch.wait()
+    last.join()
+    print("no timeout: a change by another thread ends it: changed, read {}", got(&var reader))
+    let _ = said(&var watch, SHORT_MS)
+
+    hook(HOOK_REFUSE, text)
+    var polled = try! reader.watch()
+    let long = said(&var polled, LONG_MS)
+    let short = said(&var polled, SHORT_MS)
+    hook(HOOK_NONE, text)
+    print("not watchable: {}, and a short timeout: {}", long, short)
+    var counted = 0
+    for _ in 0..30 {
+        if said(&var polled, 10) == "changed" {
+            counted += 1
+        }
+    }
+    print("short waits on a timer: {}", counted > 0)
+    let exact_one = said(&var polled, 100)
+    let exact_two = said(&var polled, 100)
+    print("exactly 100 ms, twice: {}, {}", exact_one, exact_two)
+    __saw_rt_sleep_ns(150_000_000)
+    print("a zero timeout after the interval: {}", said(&var polled, 0))
+    try! File.remove(path)
+}

@@ -1,0 +1,248 @@
+// probe: stated
+// about: `File.watch` and `FileWatch.wait` lose no change: a write before the watch, between the watch and the first read, between the last read and the wait, between the firing and the new arming, and between the new arming and the return is each read, or reported by the wait that follows; a cut, a rename and a removal are reported; a timeout with no change is `TimedOut`; a cancel is `Interrupted` and loses nothing; a `File` dropped under its watch leaves the watch working; a file the system cannot watch is waited for on a timer; and a re-arming that fails still reports its change and gives its failure to the next wait (SL-1430)
+// speeds: -O0 -O2
+// c helper: file_watch.c
+// prints: before the watch: read a, then timed out
+// prints: between the watch and the first read: read b
+// prints: between the last read and the wait: changed, read c
+// prints: between the firing and the new arming: changed, read eX
+// prints: between the new arming and the return: changed, read fX, and the next wait: changed
+// prints: cut short: changed, then read nothing
+// prints: no change: timed out
+// prints: renamed: changed
+// prints: removed: changed
+// prints: cancelled: wait failed (interrupted), then changed
+// prints: with no timeout: a change ends it: changed, a cancel ends it: wait failed (interrupted)
+// prints: dropped under its watch: changed
+// prints: not watchable: changed, and a short timeout: timed out
+// prints: short waits on a timer: true
+// prints: exactly 100 ms, twice: changed, changed
+// prints: a zero timeout after the interval: changed
+// prints: arming failed: changed, then wait failed (resources exhausted), then changed, then changed
+// The writes of the cells that name a place inside the re-arming are made by the
+// C helper, which stands in the system's call that registers the watch. A wait
+// that the change has not reached ends by its timeout, which is long: a change
+// that was lost is the only thing that makes it run out, and no cell asserts a
+// time.
+import std.data.{Data}
+import std.file.{File, FileWatch}
+import std.path.{Path}
+import std.process.{Process}
+import std.systemerror.{SystemError}
+
+extern "C" {
+    func probe_hook(mode: Int32, path: UnsafePointer<Int8>, skip: Int32)
+    func probe_refuse_descriptors() -> Int32
+    func probe_allow_descriptors() -> Int32
+}
+
+static HOOK_NONE: Int32 = 0
+static HOOK_WRITE_BEFORE: Int32 = 1
+static HOOK_WRITE_AFTER: Int32 = 2
+static HOOK_REFUSE: Int32 = 3
+static LONG_MS: UInt64 = 5000
+static SHORT_MS: UInt64 = 40
+
+func bytes(text: String) -> Data {
+    var d = Data()
+    for i in 0..text.len() {
+        try! d.push(text.byte_at(i))
+    }
+    d
+}
+
+// What a read to the end gives from where the file stands.
+func got(file: &var File) -> String {
+    var seen = ""
+    while {
+        let piece = try! file.read(4096)
+        if piece.is_empty() {
+            break
+        }
+        seen = "{seen}{try! piece.to_string()}"
+    }
+    seen
+}
+
+func said(watch: &var FileWatch, ms: UInt64) -> String {
+    match try! watch.wait(timeout: Duration.ms(ms)) {
+        case Value(_) -> "changed",
+        case TimedOut -> "timed out"
+    }
+}
+
+func hook(mode: Int32, path: String) unsafe {
+    if borrow let name = path.c_string() {
+        probe_hook(mode, name, 0)
+    }
+}
+
+// Appends `text` to the file at `path`, as another process would.
+func append(path: &Path, text: String) {
+    var writer = try! File.open_append(path)
+    let _ = try! writer.write(bytes(text))
+}
+
+func steps(path: Path, text: String) unsafe -> Vector<String> {
+    var said_lines: Vector<String> = []
+    var seed = try! File.create(path)
+    let _ = try! seed.write(bytes("a"))
+    var reader = try! File.open(path)
+    var watch = try! reader.watch()
+
+    let first = got(&var reader)
+    let timed = said(&var watch, 0)
+    try! said_lines.push("before the watch: read {first}, then {timed}")
+
+    append(&path, "b")
+    try! said_lines.push("between the watch and the first read: read {got(&var reader)}")
+    // The change the read above made seen may or may not be reported again.
+    let _ = said(&var watch, SHORT_MS)
+    let _ = said(&var watch, 0)
+
+    append(&path, "c")
+    let third = said(&var watch, LONG_MS)
+    try! said_lines.push("between the last read and the wait: {third}, read {got(&var reader)}")
+
+    // The registration of the next watch is where the helper writes an X: first
+    // before it, and then after it.
+    hook(HOOK_WRITE_BEFORE, text)
+    append(&path, "e")
+    let fourth = said(&var watch, LONG_MS)
+    let fourth_read = got(&var reader).replace("!", "X")
+    try! said_lines.push("between the firing and the new arming: {fourth}, read {fourth_read}")
+
+    let _ = said(&var watch, SHORT_MS)
+    hook(HOOK_WRITE_AFTER, text)
+    append(&path, "f")
+    let fifth = said(&var watch, LONG_MS)
+    let fifth_read = got(&var reader).replace("!", "X")
+    let again = said(&var watch, LONG_MS)
+    try! said_lines.push("between the new arming and the return: {fifth}, read {fifth_read}, and the next wait: {again}")
+
+    let _ = said(&var watch, SHORT_MS)
+    let _ = said(&var watch, 0)
+    // Cut short, by opening it to write again.
+    let truncator = try! File.create(path)
+    let cut = said(&var watch, LONG_MS)
+    try! said_lines.push("cut short: {cut}, then read {if got(&var reader).is_empty() { "nothing" } else { "something" }}")
+    let _ = said(&var watch, SHORT_MS)
+    let quiet = said(&var watch, SHORT_MS)
+    try! said_lines.push("no change: {quiet}")
+    let moved = Path("{text}.moved")
+    try! File.rename(path, moved)
+    try! said_lines.push("renamed: {said(&var watch, LONG_MS)}")
+    let _ = said(&var watch, SHORT_MS)
+    try! File.remove(moved)
+    try! said_lines.push("removed: {said(&var watch, LONG_MS)}")
+    move said_lines
+}
+
+func waits_for(watch: FileWatch) -> (FileWatch, String) {
+    var mine = move watch
+    match mine.wait(timeout: Duration.secs(60)) {
+        case Ok(_) -> (move mine, "changed"),
+        case Err(e) -> (move mine, "wait failed ({e.kind()})")
+    }
+}
+
+func cancelled_wait(path: Path, text: String) unsafe -> String {
+    var seed = try! File.create(path)
+    var reader = try! File.open(path)
+    let watch = try! reader.watch()
+    let group = TaskGroup()
+    let task = group.spawn(waits_for(move watch))
+    task.cancel()
+    let (back, said_first) = task.join()
+    var kept = move back
+    append(&path, "z")
+    let then = said(&var kept, LONG_MS)
+    try! File.remove(path)
+    "{said_first}, then {then}"
+}
+
+func waits_for_ever(watch: FileWatch) -> (FileWatch, String) {
+    var mine = move watch
+    match mine.wait() {
+        case Ok(_) -> (move mine, "changed"),
+        case Err(e) -> (move mine, "wait failed ({e.kind()})")
+    }
+}
+
+func with_no_timeout(path: Path) unsafe -> String {
+    var seed = try! File.create(path)
+    var reader = try! File.open(path)
+    let first = try! reader.watch()
+    let group = TaskGroup()
+    let task = group.spawn(waits_for_ever(move first))
+    append(&path, "z")
+    let (back, changed) = task.join()
+    var kept = move back
+    let second = try! reader.watch()
+    let other = group.spawn(waits_for_ever(move second))
+    other.cancel()
+    let (again, cancelled_told) = other.join()
+    try! File.remove(path)
+    "a change ends it: {changed}, a cancel ends it: {cancelled_told}"
+}
+
+func watching_a_dropped_file(path: Path) unsafe -> FileWatch {
+    var seed = try! File.create(path)
+    let reader = try! File.open(path)
+    try! reader.watch()
+}
+
+func main() unsafe {
+    let id = Process.id()
+    let text = "/tmp/saw_file_watch_{id}"
+    let lines = steps(Path(text), text)
+    for i in 0..lines.len() {
+        print("{}", lines[i])
+    }
+    print("cancelled: {}", cancelled_wait(Path(text), text))
+
+    print("with no timeout: {}", with_no_timeout(Path(text)))
+
+    var dropped = watching_a_dropped_file(Path(text))
+    append(&Path(text), "w")
+    print("dropped under its watch: {}", said(&var dropped, LONG_MS))
+    try! File.remove(Path(text))
+
+    var seed = try! File.create(Path(text))
+    var reader = try! File.open(Path(text))
+    hook(HOOK_REFUSE, text)
+    var polled = try! reader.watch()
+    let long = said(&var polled, LONG_MS)
+    let short = said(&var polled, SHORT_MS)
+    hook(HOOK_NONE, text)
+    print("not watchable: {}, and a short timeout: {}", long, short)
+    var counted = 0
+    for _ in 0..30 {
+        if said(&var polled, 10) == "changed" {
+            counted += 1
+        }
+    }
+    print("short waits on a timer: {}", counted > 0)
+    let exact_one = said(&var polled, 100)
+    let exact_two = said(&var polled, 100)
+    print("exactly 100 ms, twice: {}, {}", exact_one, exact_two)
+    sleep(Duration.ms(150))
+    print("a zero timeout after the interval: {}", said(&var polled, 0))
+
+    var watch = try! reader.watch()
+    let feeder = try! File.open_append(Path(text))
+    let _ = probe_refuse_descriptors()
+    let _ = try! feeder.write(bytes("y"))
+    let one = said(&var watch, LONG_MS)
+    var two = "?"
+    match watch.wait(timeout: Duration.ms(SHORT_MS)) {
+        case Ok(_) -> { two = "wait went on" },
+        case Err(e) -> { two = "wait failed ({e.kind()})" }
+    }
+    let _ = probe_allow_descriptors()
+    let three = said(&var watch, LONG_MS)
+    let _ = try! feeder.write(bytes("x"))
+    let four = said(&var watch, LONG_MS)
+    print("arming failed: {}, then {}, then {}, then {}", one, two, three, four)
+    try! File.remove(Path(text))
+}

@@ -13407,7 +13407,7 @@ such calls: a pool's `join()` and `Deinit`, and in thread context
 `Task.join()`, `Thread.join()` and `Channel.receive()`, run the thread's
 tasks while it has any (see [Cooperative
 tasks](#cooperative-tasks-taskgroup), *Multi-threaded execution*).
-`Command.wait()`, `Child.wait()`, `Child.kill()`, the reads, writes and `output()` of a
+`Command.wait()`, `Child.wait()`, `Child.wait_first(children:)`, `Child.kill()`, the reads, writes and `output()` of a
 child's pipes, `File.read(size:)`, `File.write()`, and
 `std.console`'s `read_line()` and `read_all()` are such calls: in thread context they block the thread and run
 none of its tasks.
@@ -13487,8 +13487,8 @@ the calling thread's own cooperative tasks while one of them is live, ready or
 parked, and block the thread only when it has none, so a thread may wait on
 what one of its own tasks sends.
 
-`Command.wait()`, `Child.wait()` and `Child.kill()` from a task park the task
-until the child process ends, while the executor runs the others, so a child may
+`Command.wait()`, `Child.wait()`, `Child.wait_first(children:)` and `Child.kill()` from a task park the task
+until the child process ends (for `wait_first`, one of several), while the executor runs the others, so a child may
 wait on what a sibling task gives it. Unlike a join, the wait is a cancellation
 point: a cancel ends it with `Interrupted`, and the child keeps running (see
 [Standard Library Overview](#9-standard-library-overview)). A child that ended
@@ -19286,6 +19286,20 @@ false for a file; `File.exists(path)` is true for either.
 `Directory.create_all(path:) -> Result<Void, SystemError>` makes a directory and
 every missing one above it, and succeeds on one already there. Its error names
 the directory that could not be made.
+
+**Following a file that grows.** `file.watch() -> Result<FileWatch, SystemError>`
+arms a watch on the open file, and `watch.wait(timeout:) -> Result<Timed<Void>,
+SystemError>` returns `Value` once the file has been written, cut, renamed or
+removed since the watch was armed or since the last wait that returned, and
+`TimedOut` when none has by the timeout. `Value` says "look again" and no more:
+it may follow a change the reader has read, and two changes may give one. A
+change is never lost between a read and the next wait, since each `wait` arms the
+next descriptor before it returns. The loop is watch, read to the end, wait, read
+to the end, wait. A task parks, a thread blocks, a cancel is `Interrupted` and
+loses nothing, and the watch holds a duplicate of the descriptor, so dropping the
+`File` leaves it working. A file the system cannot watch is waited for on a timer
+that returns `Value` at a look every 100 milliseconds, whichever call it falls in, and `TimedOut` before it, which then says only that the time ran out. `wait()` with no timeout waits for ever. If the arming that follows a change
+fails, the change is reported and the failure is what the next wait returns.
 
 **Making files and setting what they hold.** `File.create`, `File.create_new`,
 `File.open_update`, `File.open_append`, `Directory.create` and

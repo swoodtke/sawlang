@@ -1,0 +1,146 @@
+// probe: stated
+// about: in thread context `Child.wait_first`, with and without a timeout, takes its `blocking` twin, from a `Thread.spawn` body and a `blocking` `main`: children report in the order they end, one by a signal, a timeout that passes with the children still there is `TimedOut`, an empty slice is `InvalidArgument`, and a program that waits only there asks for no wait descriptor and links none of the task executor (SL-1430)
+// speeds: -O0 -O2
+// ll omits: __saw_rt_proc_exit_fd
+// ll omits: __saw_rt_descriptors_ready_fd
+// ll omits: __saw_rt_reactor_create
+// ll omits: __saw_rt_reactor_poll
+// ll omits: __saw_rt_set_thread_executor
+// ll omits: saw std.taskgroup.sweep
+// ll omits: saw std.taskgroup.this_executor
+// prints: main's order: 2 exited with code 12; 0 exited with code 10; 1 exited with code 11
+// prints: main's signal: 1 ended by signal 9 (SIGKILL)
+// prints: main's timeout: true, then 0 exited with code 71
+// prints: main's empty: wait_first failed (invalid argument)
+// prints: a thread's wait, opened from main: 1 exited with code 81
+// prints: a thread's timeout: true, then 0 exited with code 71
+// prints: a thread's shared wait: 0 exited with code 95
+// Each child reads its standard input, a gate this program closes when it wants
+// the child to end. No clock decides a cell.
+import std.process.{Child, Command, EndedChild, PipeWriter}
+import std.thread.{Thread}
+
+func gated(code: Int) -> Child {
+    var c = Command(program: "/bin/sh")
+    c.pipe_stdin()
+    try! c.arg("-c")
+    try! c.arg("read gate; exit {code}")
+    try! c.spawn()
+}
+
+func gate_of(child: &var Child) -> PipeWriter {
+    child.stdin.take()!
+}
+
+func told(ended: &EndedChild) -> String {
+    "{ended.index} {ended.status}"
+}
+
+func in_the_order_opened() -> String {
+    var running: Vector<Child> = []
+    var ids: Vector<Int> = []
+    for i in 0..3 {
+        try! running.push(gated(10 + i))
+        try! ids.push(i)
+    }
+    var said = ""
+    let order: Vector<Int> = [2, 0, 1]
+    for k in 0..order.len() {
+        let opened = order[k]
+        for at in 0..ids.len() {
+            if ids[at] == opened {
+                running[at].stdin!.close()
+            }
+        }
+        let ended = try! Child.wait_first(&running[..])
+        let child = running.remove(at: ended.index)
+        let id = ids.remove(at: ended.index)
+        let separator = if said.is_empty() { "" } else { "; " }
+        said = "{said}{separator}{id} {ended.status}"
+        if id != opened {
+            said = "{said} (wrong child)"
+        }
+    }
+    said
+}
+
+func by_a_signal() -> String {
+    var running: Vector<Child> = []
+    try! running.push(gated(1))
+    try! running.push(gated(2))
+    let _ = try! running[1].kill()
+    let ended = try! Child.wait_first(&running[..])
+    var gate = gate_of(&var running[0])
+    gate.close()
+    let _ = try! running[0].wait()
+    told(&ended)
+}
+
+func timed_out() -> String {
+    var running: Vector<Child> = []
+    try! running.push(gated(71))
+    var gate = gate_of(&var running[0])
+    var passed = false
+    match try! Child.wait_first(&running[..], timeout: Duration.ms(20)) {
+        case Value(_) -> {},
+        case TimedOut -> { passed = true }
+    }
+    gate.close()
+    match try! Child.wait_first(&running[..], timeout: Duration.secs(60)) {
+        case Value(ended) -> "{passed}, then {told(&ended)}",
+        case TimedOut -> "{passed}, then timed out again"
+    }
+}
+
+func empty_slice() -> String {
+    let none: Vector<Child> = []
+    match Child.wait_first(&none[..]) {
+        case Ok(_) -> "ended",
+        case Err(e) -> "{e}"
+    }
+}
+
+func waits_in_a_thread(children: Vector<Child>) -> (Vector<Child>, String) {
+    let ended = try! Child.wait_first(&children[..])
+    (move children, told(&ended))
+}
+
+// The thread waits while this one opens the gate of the second child.
+func opened_from_main() -> String {
+    var running: Vector<Child> = []
+    try! running.push(gated(80))
+    try! running.push(gated(81))
+    var gate = gate_of(&var running[1])
+    var waiter = try! Thread.spawn { [move running] in waits_in_a_thread(move running) }
+    gate.close()
+    let (back, said) = waiter.join()
+    var children = move back
+    var first = gate_of(&var children[0])
+    first.close()
+    let _ = try! children[0].wait()
+    let _ = try! children[1].wait()
+    said
+}
+
+func shared_in_a_thread() -> String {
+    var a = gated(95)
+    var gate = gate_of(&var a)
+    let shared: Vector<Arc<Child>> = [try! Arc(value: move a)]
+    gate.close()
+    var waiter = try! Thread.spawn { [move shared] in
+        let ended = try! Child.wait_first(&shared[..])
+        told(&ended)
+    }
+    waiter.join()
+}
+
+func main() blocking {
+    print("main's order: {}", in_the_order_opened())
+    print("main's signal: {}", by_a_signal())
+    print("main's timeout: {}", timed_out())
+    print("main's empty: {}", empty_slice())
+    print("a thread's wait, opened from main: {}", opened_from_main())
+    var timing = try! Thread.spawn { timed_out() }
+    print("a thread's timeout: {}", timing.join())
+    print("a thread's shared wait: {}", shared_in_a_thread())
+}

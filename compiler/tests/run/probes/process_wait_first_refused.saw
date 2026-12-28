@@ -1,0 +1,54 @@
+// probe: stated
+// about: `Child.wait_first` in a task, when the process has no descriptor left to give it, does not ask again at once and for ever: a child that still runs is waited for on a timer, so the time limit is met with next to no processor time spent, and a child that ends meanwhile is found by the next look and ends the wait (SL-1430)
+// speeds: -O0 -O2
+// c helper: process_wait_first_refused.c
+// prints: refused: true
+// prints: still running: timed out
+// prints: spent next to no processor time: true
+// prints: ended meanwhile: 0 exited with code 7
+// The limit on open files is lowered to the number the next open would take,
+// so `proc_exit_fd` answers that it has none to give. Without the nap between
+// asks, the wait that runs out of time spins its whole while.
+import std.process.{Child, Command, EndedChild}
+
+extern "C" {
+    func probe_refuse_descriptors() -> Int32
+    func probe_allow_descriptors() -> Int32
+    func probe_processor_microseconds() -> Int64
+}
+
+// A second of a thread's processor time is a thousand times what a nap costs.
+static WAITED_MS: UInt64 = 400
+static SPENT_AT_MOST_MICROSECONDS: Int64 = 150_000
+
+func gated(code: Int) -> Child {
+    var c = Command(program: "/bin/sh")
+    c.pipe_stdin()
+    try! c.arg("-c")
+    try! c.arg("read gate; exit {code}")
+    try! c.spawn()
+}
+
+func main() unsafe {
+    var running: Vector<Child> = []
+    try! running.push(gated(7))
+    var gate = running[0].stdin.take()!
+    // A wait that parks makes the reactor's descriptors before the limit.
+    match try! Child.wait_first(&running[..], timeout: Duration.ms(5)) {
+        case Value(_) -> print("the child ended too early"),
+        case TimedOut -> {}
+    }
+    print("refused: {}", probe_refuse_descriptors() == (0 as Int32))
+    let before = probe_processor_microseconds()
+    let timed = try! Child.wait_first(&running[..], timeout: Duration.ms(WAITED_MS))
+    let spent = probe_processor_microseconds() - before
+    match timed {
+        case Value(_) -> print("still running: ended"),
+        case TimedOut -> print("still running: timed out")
+    }
+    print("spent next to no processor time: {}", spent < SPENT_AT_MOST_MICROSECONDS)
+    gate.close()
+    let ended = try! Child.wait_first(&running[..])
+    print("ended meanwhile: {} {}", ended.index, ended.status)
+    let _ = probe_allow_descriptors()
+}

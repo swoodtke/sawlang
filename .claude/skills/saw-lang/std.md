@@ -70,6 +70,11 @@ func main() {
   when its value dies; `close()` reports the error.
 - `lock()` waits for a whole-file lock, and parks a task; `try_lock()` returns
   `Ok(false)` when another process has it.
+- `tail -f`: `var watch = try file.watch()`, then loop `read` to the end, `try watch.wait(timeout: t)`
+  (`Value` means look again, `TimedOut` none came). Each wait arms the next watch
+  before it returns, so a write between your last read and the wait is not slept
+  through; the watch outlives the `File` and holds a descriptor. A shell's `wait -n`
+  is `Child.wait_first`.
 - `File.metadata(path)` gives `kind`, `size`, `mode`, `links`, `owner`,
   `group`, `device`, `inode`, `allocated` and the times `accessed`, `modified`
   and `changed`, each a `std.time.Timestamp` (`seconds`, `nanoseconds`; ordered,
@@ -303,6 +308,14 @@ func main() {
 - A `Child`'s waits, `signal(Signal.Terminate)`, `kill()`, `terminate(grace:)` and
   `pid()` take `&self`, so share one as an `Arc<Child>`: every wait gets the same
   status, and a signal reaches that child or nobody, ended or not.
+- `Child.wait_first(&children[..])` is a shell's `wait -n`: it waits until one of
+  several children has ended, reaps nobody, and returns an `EndedChild` with the
+  `index` in the slice and the `status`; `&[Arc<Child>]` and `timeout:` forms
+  exist, and an empty slice is `InvalidArgument`. A child already waited for is
+  reported again at once, so take each reported child out of the `Vector` before
+  the next call:
+  `let done = try Child.wait_first(&running[..]); let gone = running.remove(at: done.index)`.
+  In a task each round holds one descriptor for each child.
 - A program that starts others (a build, a test run) is stopped whole by
   `command.new_process_group()`: `signal`, `kill`, `terminate` and the drop of a
   `kill_on_drop` child then reach everyone in the group, and nobody outside it.
