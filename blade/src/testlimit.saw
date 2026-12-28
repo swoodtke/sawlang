@@ -1,0 +1,185 @@
+// TestLimit - the time and memory limits of one test program (SL-1444).
+//
+// A limit is a word, `10m` or `4GB`, from `blade test`'s flag or from the
+// manifest's `[test]` table; `0` is no limit. The flag stands over the manifest,
+// and the manifest over the default.
+
+import blade.manifest.{ManifestError, in_manifest, read_manifest}
+import std.path.{Path}
+import toml.{TomlDoc, TomlKind, TomlTable}
+
+// The most digits of a limit's number, which keeps every product below inside an Int.
+static MOST_DIGITS: Int = 9
+// The longest time limit, in seconds: `Duration.secs` takes no more.
+static MOST_SECONDS: Int = 10_000_000_000
+static SECONDS_PER_MINUTE: Int = 60
+static SECONDS_PER_HOUR: Int = 3_600
+static BYTES_PER_MEGABYTE: Int = 1_000_000
+static BYTES_PER_GIGABYTE: Int = 1_000_000_000
+
+/// What a test program may use: its time and its memory, `0` for no limit, and the
+/// words they were written as, which the failure's message repeats.
+public struct TestLimits {
+    seconds: Int
+    seconds_word: String
+    bytes: Int
+    bytes_word: String
+}
+
+/// The time limit when nobody states one.
+public func default_timeout_word() -> String {
+    "10m"
+}
+
+/// The memory limit when nobody states one.
+public func default_memory_word() -> String {
+    "4GB"
+}
+
+// How many bytes at the start of `text` are ASCII digits.
+func digit_count(text: String) -> Int {
+    var n = 0
+    while n < text.len() {
+        let b = text.byte_at(n) as Int
+        if b < 48 || b > 57 {
+            break
+        }
+        n = n + 1
+    }
+    n
+}
+
+/// The seconds `text` says: a whole number and `s`, `m` or `h`, or `0`. The error
+/// is what is wrong with it, to follow the name of the flag or key.
+public func parse_seconds(text: String) -> Result<Int, String> {
+    let shape = "is not a duration: write a whole number and `s`, `m` or `h`, such as `10m`, or `0` for none"
+    let digits = digit_count(text)
+    if digits == 0 {
+        return shape
+    }
+    if digits > MOST_DIGITS {
+        return "is too long a time: the most is 10,000,000,000 seconds"
+    }
+    let number = text.substring(0, digits).to_int() ?? 0
+    let unit = text.substring(digits, text.len())
+    var per = 0
+    if unit.equals("s") {
+        per = 1
+    } else if unit.equals("m") {
+        per = SECONDS_PER_MINUTE
+    } else if unit.equals("h") {
+        per = SECONDS_PER_HOUR
+    } else if not (unit.is_empty() && number == 0) {
+        return shape
+    }
+    if number * per > MOST_SECONDS {
+        return "is too long a time: the most is 10,000,000,000 seconds"
+    }
+    number * per
+}
+
+/// The bytes `text` says: a whole number and `MB` or `GB`, which are powers of
+/// 1,000 as a disk's are, or `0`. The error is what is wrong with it.
+public func parse_bytes(text: String) -> Result<Int, String> {
+    let shape = "is not a size: write a whole number and `MB` or `GB`, such as `4GB`, or `0` for none"
+    let digits = digit_count(text)
+    if digits == 0 {
+        return shape
+    }
+    if digits > MOST_DIGITS {
+        return "is too large a size: the most is 999,999,999 GB"
+    }
+    let number = text.substring(0, digits).to_int() ?? 0
+    let unit = text.substring(digits, text.len())
+    var per = 0
+    if unit.equals("MB") {
+        per = BYTES_PER_MEGABYTE
+    } else if unit.equals("GB") {
+        per = BYTES_PER_GIGABYTE
+    } else if not (unit.is_empty() && number == 0) {
+        return shape
+    }
+    number * per
+}
+
+// The limits of the words given, a word that is "" standing for "not given".
+func limits_of(timeout: String, memory: String) -> Result<TestLimits, String> {
+    let seconds = try parse_seconds(timeout)
+    let bytes = try parse_bytes(memory)
+    TestLimits(seconds: seconds, seconds_word: timeout, bytes: bytes, bytes_word: memory)
+}
+
+// The `[test]` table `test`, read from the manifest at `path`: the keys `timeout`
+// and `memory` only, each a string. "" is a key that is not there.
+func read_test_table(test: &TomlTable, path: String) -> Result<Vector<String>, Box<any Error>> {
+    let keys = try test.keys()
+    var i = 0
+    while i < keys.len() {
+        let key = keys.get(i) ?? ""
+        i = i + 1
+        if not (key.equals("timeout") || key.equals("memory")) {
+            return ManifestError(msg: "{path}: [test] has an unknown key `{key}`: the keys are timeout and memory")
+        }
+    }
+    let timeout = try in_manifest(path, test.optional_string("timeout")) ?? ""
+    let memory = try in_manifest(path, test.optional_string("memory")) ?? ""
+    var words = Vector<String>()
+    try! words.push(timeout)
+    try! words.push(memory)
+    move words
+}
+
+/// The limits of a `blade test` in the package at `root`: `--timeout` and
+/// `--memory` as given ("" for a flag that was not), else the manifest's `[test]`
+/// table, else the defaults. A bad word in the manifest is refused naming the file,
+/// whatever the flags say.
+public func test_limits(root: Path, timeout_flag: String, memory_flag: String) -> Result<TestLimits, Box<any Error>> {
+    let manifest_path = root.join("Saw.toml")
+    let path = manifest_path.shown()
+    let doc = try read_manifest(manifest_path)
+    var timeout = ""
+    var memory = ""
+    let has = try in_manifest(path, doc.root().expect("test", TomlKind.Table))
+    if has {
+        if let test = doc.root().table("test") {
+            let words = try read_test_table(&test, path)
+            timeout = words.get(0) ?? ""
+            memory = words.get(1) ?? ""
+        }
+    }
+    if not timeout.is_empty() {
+        match parse_seconds(timeout) {
+            case Ok(_) -> {},
+            case Err(why) -> { return ManifestError(msg: "{path}: [test] timeout = \"{timeout}\" {why}") }
+        }
+    }
+    if not memory.is_empty() {
+        match parse_bytes(memory) {
+            case Ok(_) -> {},
+            case Err(why) -> { return ManifestError(msg: "{path}: [test] memory = \"{memory}\" {why}") }
+        }
+    }
+    if not timeout_flag.is_empty() {
+        timeout = timeout_flag
+    }
+    if not memory_flag.is_empty() {
+        memory = memory_flag
+    }
+    if timeout.is_empty() {
+        timeout = default_timeout_word()
+    }
+    if memory.is_empty() {
+        memory = default_memory_word()
+    }
+    match limits_of(timeout, memory) {
+        case Ok(limits) -> { return limits },
+        case Err(why) -> { return ManifestError(msg: why) }
+    }
+}
+
+/// A memory word with a space before its unit, as a message says it: `4GB` as
+/// `4 GB`.
+public func spaced_size(word: String) -> String {
+    let digits = digit_count(word)
+    "{word.substring(0, digits)} {word.substring(digits, word.len())}"
+}

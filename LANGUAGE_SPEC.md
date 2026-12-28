@@ -18519,6 +18519,23 @@ Blade's own words. The effective level is part of the up-to-date check.
 `-O` is refused before anything builds, naming `[package] optimize` and
 `--optimize`, so the level has one source.
 
+### Limits of a test program (`[test]`)
+
+`blade test` runs each test program as the leader of a process group of its own.
+Two limits apply to each program, and not to the run: `timeout`, a whole number and
+`s`, `m` or `h` (default `10m`), and `memory`, a whole number and `MB` or `GB`,
+powers of 1,000 (default `4GB`), the memory of the program and its group together.
+`0` is no limit. Both are keys of a `[test]` table and flags, `--timeout=DURATION`
+and `--memory=SIZE`, and a flag stands over the manifest; a key that is not one of
+the two, a value that is no string and a spelling that is none of these are
+refused before anything compiles. Memory is looked at periodically, so a program
+may pass the limit by what it takes between two looks. A program over its time
+is ended by `terminate` with a grace of two seconds, one over its memory by
+`SIGKILL`; it counts as failed with a message naming the file and the limit, and the
+other programs run. Ctrl-C, `SIGTERM` and `SIGHUP` to Blade end the group, or
+the compiler's, and then Blade, by that signal; one that was ignored when Blade
+started stays ignored. `blade run` has no limit.
+
 ### Lint tables (`[lint]`)
 
 A `[lint]` table sets which [lint categories](#lint-categories) the package's

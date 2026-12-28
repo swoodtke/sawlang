@@ -87,6 +87,52 @@ refused before anything builds. `blade run` reads `--optimize WORD` (or
 the program; a leading `--` ends Blade's words (`blade run -- --optimize`).
 Changing the level, in the manifest or on the command line, rebuilds.
 
+## Limits of a test program
+
+`blade test` runs each test program as the leader of a process group of its own,
+under a time limit and a memory limit, and leaves nothing it started running.
+
+```toml
+[test]
+timeout = "10m"
+memory = "4GB"
+```
+
+`timeout` is a whole number and `s`, `m` or `h`; `memory` is a whole number and
+`MB` or `GB`, which are powers of 1,000 as a disk's are. `0` is no limit. The
+defaults are ten minutes and 4 GB, for each test program and not for the run, and
+`--timeout=DURATION` and `--memory=SIZE` stand over the manifest. A spelling that
+is none of these is refused before anything compiles, naming the file or the flag.
+`blade run` has no limit: that program is yours.
+
+The memory is that of the test program and of every process in its group together.
+It is looked at every 10 to 50 ms, as often as a look that costs a hundredth of a
+core allows, so a program may pass the limit by what it can take between two
+looks. A program over its time is sent `SIGTERM` and given two
+seconds, then `SIGKILL`; one over its memory is sent `SIGKILL` at once, since a
+loop can take a gigabyte in a quarter of a second. Either way the test counts as
+failed, Blade goes on with the next, and it ends with status 1:
+
+```
+tests/seq.saw: still running after 10m; stopped
+tests/seq.saw: used more than 4 GB of memory; stopped
+```
+
+Where the system cannot say what a process holds, Blade says so once and goes on
+with the time limit alone. A process the test starts that leaves the group
+(`new_process_group`, `new_session`) is neither counted nor stopped.
+
+A Ctrl-C, `SIGTERM` or `SIGHUP` to Blade ends the running test program's group, or
+the compiler's while a test compiles, within a second, and then ends Blade by that
+signal. A signal that was ignored when Blade started stays ignored, as under
+`nohup`: Blade does not watch it, and a program started that way runs to its end.
+The test program itself starts with every signal at its default. `SIGKILL` cannot be caught: Blade starts
+a small `sh` that holds the other end of a pipe from Blade and, when the pipe
+closes, ends the group that was running. The test program's standard input is the
+null device, since a process group that is not the terminal's foreground one is
+stopped when it reads the terminal; its standard output is discarded and its
+standard error is Blade's own.
+
 ## Limiting a task's frame
 
 `sawc --max-task-frame=SIZE` sets the most bytes a spawned task's frame may

@@ -8,6 +8,7 @@
 // prints: a drop, a member made after the SIGKILL and missed by the next look: made true, running afterwards false
 // prints: a drop, when its time is spent after the signal that made it, a member made after the SIGKILL and missed by the next look: made true, running afterwards false
 // prints: a drop of a group that no signal reaches: looks from 100 to 110: true
+// prints: members that clean up in the grace, one look blind: each said [cleaned] true, killed false
 // prints: a terminate whose first look in the grace finds nobody of a group that runs: killed true
 // prints: a group that has ended: looks at most 8 true, killed false
 // The probe's C helper (process_late_member.c) makes the miss happen at the one moment it can: right after the SIGKILL
@@ -97,6 +98,29 @@ func drop_of_a_group_no_signal_reaches() {
     print("a drop of a group that no signal reaches: looks from 100 to 110: {looks >= 100 && looks <= 110}")
 }
 
+// The members clean up within the grace, which takes a while: one look on the way finds nobody, and the second finds them.
+// A SIGKILL between the two would end them before they have said so, and a single look would end the grace and send one.
+func cleans_up_in_the_grace() {
+    let script = "m() ( trap 'sleep 0.3; echo cleaned; exit 0' TERM; i=0; while [ $i -lt 20 ]; do sleep 1 & wait; i=$((i+1)); done ); m & m & sleep 0.5; echo ready; exit 0"
+    var child = shell(script)
+    // The leader has ended, so only the members can make a look find somebody.
+    let _ = try! child.wait()
+    late_hide_next()
+    let ended = try! child.terminate(Duration.secs(5))
+    var text = ""
+    while {
+        match child.stdout!.read(timeout: Duration.secs(5)) {
+            case Ok(Value(bytes)) -> {
+                if bytes.is_empty() { break }
+                text = "{text}{try! bytes.to_string()}"
+            },
+            case Ok(TimedOut) -> { text = "timed out"; break },
+            case Err(_) -> { text = "failed"; break }
+        }
+    }
+    print("members that clean up in the grace, one look blind: each said [cleaned] {text == "cleaned\ncleaned\n"}, killed {ended.killed}")
+}
+
 func terminates() {
     // A leader that ignores SIGTERM runs when the SIGKILL goes out, so the host answers the signal with no refusal and no
     // look of its own comes between it and the settle's.
@@ -137,6 +161,7 @@ func main() {
     drops()
     drops_with_its_time_spent()
     drop_of_a_group_no_signal_reaches()
+    cleans_up_in_the_grace()
     hidden_grace()
     ended_group()
 }

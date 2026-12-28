@@ -1,10 +1,14 @@
 /* The C side of the probe of the member that a look misses: it makes the miss happen at the one moment it can, with no
-   race to hope for. `late_after_kill(group)` arms it: the next SIGKILL sent to the group is followed at once by a new
-   member of the group, one the signal never reached, and the next look at the group's members finds nobody, as a look
-   does that is taken while the member is being made. `late_hide_next()` makes the next look find nobody with no
-   member made. `late_after_nth_kill(group, n)` makes it at the n-th SIGKILL with the looks left true, `late_oversleep_once(us)`
-   makes the signal that makes the member take that much longer, as one does on a loaded host, and `late_swallow_kills(n)` makes the next n SIGKILLs go nowhere, and the looks are counted. `late_blind_until_signal()` makes the armed miss last: the looks that follow find nobody until another SIGKILL
-   has gone to the group, as they do over a member that goes on making others. The runtime's calls bind to the definitions here ahead of the C library's. */
+   race to hope for. The runtime's calls bind to the definitions here ahead of the C library's.
+   - `late_after_kill(group)` arms it: the next SIGKILL sent to the group is followed at once by a new member of the
+     group, one the signal never reached, and the next look at the group's members finds nobody, as a look does that is
+     taken while the member is being made.
+   - `late_hide_next()` makes the next look find nobody, with no member made.
+   - `late_blind_until_signal()` makes the armed miss last: the looks that follow find nobody until another SIGKILL has
+     gone to the group, as they do over a member that goes on making others.
+   - `late_after_nth_kill(group, n)` makes the member at the n-th SIGKILL, with the looks left true.
+   - `late_oversleep_once(us)` makes the signal that makes the member take that much longer, as one does on a loaded host.
+   - `late_swallow_kills(n)` makes the next n SIGKILLs go nowhere, and the looks are counted. */
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>

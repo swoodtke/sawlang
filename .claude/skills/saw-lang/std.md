@@ -337,6 +337,9 @@ func main() {
   not when nobody was there. It parks a task and blocks a thread, and a
   failed look or a member of another user is a refusal it reports, with the child
   settled.
+- `child.memory()` is the bytes of memory the child and its group hold now (macOS's
+  footprint, Linux's resident and swapped memory), what a limit on a whole program
+  asks; a member that has ended or is another user's counts nothing.
 - A dropped `Child` panics unless a wait or a kill finished or was cancelled; one
   that timed out does not count. `kill_on_drop()` on the command kills it instead,
   and `(move child).detach()` lets it run on. The drop is what reaps the child, so
@@ -490,6 +493,9 @@ func main() {
   group or everybody). A number can be reused after its process is reaped; a child's
   `signal` cannot miss. `Process.id()`, `Process.identity()` and `Process.lead_group()`
   say who this process is.
+- `Signal.Hangup.is_ignored()` says whether the process was started to ignore the signal (`nohup`).
+  A watch takes an ignored signal back, so a program that keeps to what it was started
+  with asks first and does not watch it.
 - `Instant.now()` and `elapsed()` measure with a monotonic clock. `Duration`
   constructors take a `UInt64`: `Duration.ms(n as UInt64)`. Durations
   compare, add and subtract, and panic below zero or past the range.

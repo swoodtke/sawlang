@@ -6,35 +6,181 @@
 // the same compiler invocation `blade build` uses, runs it, and reports
 // per-test ok/FAILED plus a summary. Execution is sequential (parallelism is a
 // later refinement). No new language surface: the test harness is just Saw.
+//
+// Each test program runs as the leader of a process group of its own, under a
+// time limit and a memory limit, and nothing it started outlives it: a limit
+// passed, a Ctrl-C, SIGTERM or SIGHUP to Blade ends the whole group, and a
+// SIGKILL to Blade, which nothing can catch, is answered by a guard process that
+// ends the group when the pipe from Blade closes.
 
 import blade.builder.{Builder, BuildError}
 import blade.layout.*
 import blade.manifest.*
 import blade.resolver.*
 import blade.sosimg.{environment_value}
+import blade.testlimit.*
 import std.directory.{Directory}
 import std.env.{Env}
 import std.path.{Path}
-import std.process.{Command}
+import std.process.{Child, Command, ExitStatus}
+import std.signal.{Signal, SignalWatch}
 import std.time.{Instant}
+
+// How often a running program's time and memory are looked at: as often as a look
+// that costs a hundredth of a core allows, between a fastest and a slowest rest.
+static SLOWEST_LOOK_NS: UInt64 = 50_000_000
+static FASTEST_LOOK_NS: UInt64 = 10_000_000
+static LOOK_COST_SHARE: UInt64 = 100
+// How long a program stopped for its time has to say where it was before
+// everything it started is killed, in seconds.
+static GRACE_SECONDS: UInt64 = 2
+// The same when Blade itself was told to end, which a person waits for, in milliseconds.
+static SIGNAL_GRACE_MS: UInt64 = 500
+// What the signal watchers store, one number for each of the signals Blade ends by.
+static CAUGHT_TERMINATE: Int = 1
+static CAUGHT_INTERRUPT: Int = 2
+static CAUGHT_HANGUP: Int = 3
+// The status Blade ends with when the signal it was to end by does not end it.
+static INTERRUPTED_STATUS: Int = 130
+
+/// How a program Blade ran came to its end.
+enum Verdict {
+    case Ended(status: ExitStatus),
+    case TooLong,
+    case TooBig,
+    case Stopped,
+    case Failed(message: String)
+}
+
+// The guard process: `sh`, reading lines from Blade, `start GROUP` as a test
+// program begins and `end GROUP` as it is over. When the pipe closes, which
+// the system does when Blade is killed whatever the signal, it ends the group
+// that was begun and not over.
+func guard_script() -> String {
+    "cur=; while read -r verb id; do if [ \"$verb\" = start ]; then cur=$id; else cur=; fi; done; if [ -n \"$cur\" ]; then kill -KILL \"-$cur\" 2>/dev/null; fi"
+}
+
+// The guard process and what Blade has said to it.
+struct Sentry: NoCopy {
+    child: Child?
+    said: Bool
+}
+
+extension Sentry {
+    // Starts the guard in a session of its own, so a Ctrl-C does not reach it. A
+    // guard that cannot start is said once, and Blade goes on without it.
+    static func start() -> Sentry {
+        var command = Command(program: "sh")
+        try! command.arg("-c")
+        try! command.arg(guard_script())
+        command.pipe_stdin()
+        command.discard_stdout()
+        command.new_session()
+        match command.spawn() {
+            case Ok(started) -> {
+                Sentry(child: move started, said: false)
+            },
+            case Err(e) -> {
+                print("note: no guard process ({e}): a SIGKILL of blade leaves a running test program behind")
+                Sentry(child: None, said: true)
+            }
+        }
+    }
+
+    // Tells the guard that the group `group` begins (`start`) or is over (`end`).
+    func announce(&var self, verb: String, group: Int) {
+        var failed = false
+        if &var watcher = self.child {
+            match watcher.stdin!.write("{verb} {group}\n") {
+                case Ok(_) -> {},
+                case Err(_) -> { failed = true }
+            }
+        }
+        if failed && not self.said {
+            self.said = true
+            print("note: the guard process has ended: a SIGKILL of blade leaves a running test program behind")
+        }
+    }
+
+    // Lets the guard go: it ends when its pipe does.
+    func finish(&var self) {
+        if &var watcher = self.child {
+            watcher.stdin!.close()
+            let _ = watcher.wait()
+        }
+    }
+}
+
+// What a run of `blade test` holds while it goes: the limits, the number of the
+// signal that asked it to stop (0 while none has), the guard, and whether the
+// system still answers for a program's memory.
+struct Supervision: NoCopy {
+    limits: TestLimits
+    stop: Arc<Atomic<Int>>
+    sentry: Sentry
+    memory_answers: Bool
+}
+
+// A task that waits for `watch`'s signal and stores `number` where the run looks.
+func await_signal(watch: SignalWatch, number: Int, stop: Arc<Atomic<Int>>) {
+    if watch.next().is_ok() {
+        stop.value().store(number)
+    }
+}
+
+// The watch on `which`, or None when the process was started to ignore the signal,
+// which then stays ignored as under `nohup`, or when the watch cannot be had, said
+// once.
+func watch_of(which: Signal) -> SignalWatch? {
+    if which.is_ignored() {
+        return None
+    }
+    match SignalWatch.watch(which) {
+        case Ok(watch) -> { move watch },
+        case Err(e) -> {
+            print("note: {e}: blade cannot end the running test program when it is signalled")
+            None
+        }
+    }
+}
+
+// The signal a stored number stands for.
+func caught_signal(number: Int) -> Signal {
+    if number == CAUGHT_INTERRUPT {
+        return Signal.Interrupt
+    }
+    if number == CAUGHT_HANGUP {
+        return Signal.Hangup
+    }
+    Signal.Terminate
+}
 
 public struct Tester {
     private manifest: Manifest
     private layout: BuildLayout
     // `--optimize`, or empty: replaces the root's `[package] optimize`.
     private optimize: String
+    // `--timeout` and `--memory` as written, or "": they stand over `[test]`.
+    private timeout: String
+    private memory: String
 }
 
 extension Tester {
     // Tests are compiled and RUN, so they are built for the host — the one
     // target this machine can execute.
     public init(m: Manifest) -> Tester {
-        Tester(manifest: m, layout: BuildLayout(), optimize: "")
+        Tester(manifest: m, layout: BuildLayout(), optimize: "", timeout: "", memory: "")
     }
 
     // The same at `--optimize`'s word, "" for the manifest's.
     public init(m: Manifest, optimize: String) -> Tester {
-        Tester(manifest: m, layout: BuildLayout(), optimize: optimize)
+        Tester(manifest: m, layout: BuildLayout(), optimize: optimize, timeout: "", memory: "")
+    }
+
+    // The same with the limits' words `--timeout` and `--memory` gave, "" for a
+    // flag that was not.
+    public init(m: Manifest, optimize: String, timeout: String, memory: String) -> Tester {
+        Tester(manifest: m, layout: BuildLayout(), optimize: optimize, timeout: timeout, memory: memory)
     }
 
     // The builder whose level, compiler and link plan the tests share.
@@ -100,26 +246,67 @@ extension Tester {
         move args
     }
 
-    // Run `cmd` with its stdout discarded and its stderr let THROUGH, and say
-    // whether it exited 0. sawc writes its "Compiled ..." line to stdout and
-    // every diagnostic to stderr, and a `panic`/failed `assert` aborts to
-    // stderr, so on success the report stays clean while a compile error or a
-    // test's failure reason is shown, never swallowed. A signal death is a
-    // nonzero code, so a `panic`'s SIGABRT fails. A program that cannot launch
-    // says so. (design 97)
-    func passes(&self, cmd: &Command, what: String) -> Bool {
-        match cmd.output() {
-            case Ok(out) -> out.success(),
-            case Err(e) -> {
-                print("error: could not launch {what}: {e}")
-                false
+    // Waits for `child`, which ends by itself, by a limit, or by a signal Blade
+    // was sent, looking at it every rest between `FASTEST_LOOK_NS` and
+    // `SLOWEST_LOOK_NS`. A program stopped for its time is asked to end, and given
+    // `GRACE_SECONDS` to say where it was; one past its memory is not waited for;
+    // one Blade is told to end for gets `SIGNAL_GRACE_MS`. All they started goes.
+    func watch_child(&self, child: &Child, limits: &TestLimits, sup: &var Supervision) -> Verdict {
+        let began = Instant.now()
+        var rest = FASTEST_LOOK_NS
+        while {
+            let waited = child.wait(timeout: Duration.ns(rest))
+            match waited {
+                case Ok(timed) -> {
+                    match timed {
+                        case Value(status) -> { return Verdict.Ended(status: status) },
+                        case TimedOut -> {}
+                    }
+                },
+                case Err(e) -> { return Verdict.Failed(message: "{e}") }
+            }
+            if sup.stop.value().load() != 0 {
+                self.end_gently(&child, Duration.ms(SIGNAL_GRACE_MS))
+                return Verdict.Stopped
+            }
+            if limits.seconds > 0 && began.elapsed().as_secs() >= (limits.seconds as UInt64) {
+                self.end_gently(&child, Duration.secs(GRACE_SECONDS))
+                return Verdict.TooLong
+            }
+            if limits.bytes > 0 && sup.memory_answers {
+                let asked = Instant.now()
+                let asked_of = child.memory()
+                rest = (asked.elapsed().as_nanos() * LOOK_COST_SHARE).clamp(FASTEST_LOOK_NS, SLOWEST_LOOK_NS)
+                match asked_of {
+                    case Ok(held) -> {
+                        if held > limits.bytes {
+                            let _ = child.kill()
+                            return Verdict.TooBig
+                        }
+                    },
+                    case Err(e) -> {
+                        sup.memory_answers = false
+                        print("note: the memory of a test program cannot be asked here ({e}): only the time limit applies")
+                    }
+                }
             }
         }
     }
 
+    // Asks `child`, and its group, to end, and kills what is left after `grace`.
+    func end_gently(&self, child: &Child, grace: Duration) {
+        match child.terminate(grace: grace) {
+            case Ok(_) -> {},
+            case Err(_) -> { let _ = child.kill() }
+        }
+    }
+
     // Compile `source` to `bin` (with `flags`, one argument each), then run
-    // it. Passes iff both succeed.
-    public func run_one(&self, source: Path, bin: Path, flags: &Vector<String>) -> Bool {
+    // it as the leader of a group of its own. Passes iff both succeed. The
+    // program's standard input is the null device, since a group that is not the
+    // terminal's foreground one is stopped when it reads the terminal; its
+    // standard output is discarded and its standard error is Blade's own.
+    func run_one(&self, source: Path, bin: Path, flags: &Vector<String>, sup: &var Supervision) -> Bool {
         var compile = self.builder().compiler_command()
         try! compile.arg(source)
         try! compile.arg("-o")
@@ -132,19 +319,65 @@ extension Tester {
         // The compile inherits stdout and stderr, so every diagnostic and
         // warning of sawc reaches the terminal as it prints, once; a nonzero
         // exit makes the caller report this test FAILED.
-        match compile.wait() {
-            case Ok(status) -> {
-                if not status.success() {
-                    return false
-                }
-            },
+        // A group of its own, so that what the compiler starts goes with it when a
+        // signal ends the run; the compiler reads no standard input.
+        compile.discard_stdin()
+        compile.new_process_group()
+        compile.kill_on_drop()
+        let compiler = match compile.spawn() {
+            case Ok(started) -> move started,
             case Err(e) -> {
                 print("error: could not launch the compiler: {e}")
                 return false
             }
         }
-        let run = Command(program: bin.shown())
-        self.passes(&run, bin.shown())
+        let unlimited = TestLimits(seconds: 0, seconds_word: "", bytes: 0, bytes_word: "")
+        match self.watch_child(&compiler, &unlimited, &var sup) {
+            case Ended(status) -> {
+                if not status.success() {
+                    return false
+                }
+            },
+            case Failed(message) -> {
+                print("error: could not wait for the compiler: {message}")
+                return false
+            },
+            case _ -> { return false }
+        }
+
+        var run = Command(program: bin.shown())
+        run.discard_stdin()
+        run.discard_stdout()
+        run.new_process_group()
+        run.kill_on_drop()
+        let started = match run.spawn() {
+            case Ok(child) -> move child,
+            case Err(e) -> {
+                print("error: could not launch {bin.shown()}: {e}")
+                return false
+            }
+        }
+        let group = started.process_group() ?? 0
+        sup.sentry.announce("start", group)
+        let limits = sup.limits
+        let verdict = self.watch_child(&started, &limits, &var sup)
+        sup.sentry.announce("end", group)
+        match verdict {
+            case Ended(status) -> { status.success() },
+            case TooLong -> {
+                print("{source.shown()}: still running after {limits.seconds_word}; stopped")
+                false
+            },
+            case TooBig -> {
+                print("{source.shown()}: used more than {spaced_size(limits.bytes_word)} of memory; stopped")
+                false
+            },
+            case Stopped -> { false },
+            case Failed(message) -> {
+                print("error: could not wait for {bin.shown()}: {message}")
+                false
+            }
+        }
     }
 
     // Discover tests/*.saw, run each, report. Returns the process exit code:
@@ -198,13 +431,15 @@ extension Tester {
             return 1
         }
 
-        print("   Testing {self.manifest.name()} v{self.manifest.version()}")
+        let limits = match test_limits(self.manifest.root_dir, self.timeout, self.memory) {
+            case Ok(found) -> found,
+            case Err(e) -> {
+                print("error: {e}")
+                return 1
+            }
+        }
 
-        // design 57 dogfood: time the whole run with the monotonic clock, and
-        // collect failed test names in a Map so they can be reported in a
-        // deterministic (sorted) order at the end regardless of directory order.
-        let started = Instant.now()
-        var failed_tests = Map<String, Bool>()
+        print("   Testing {self.manifest.name()} v{self.manifest.version()}")
 
         // Resolve the compile arguments once for the whole run.
         let flags = match self.compile_arguments() {
@@ -215,11 +450,58 @@ extension Tester {
             }
         }
 
+        // Ctrl-C, SIGTERM and SIGHUP are watched for the whole run; whichever
+        // comes ends the program being run and the run, and Blade then ends by the
+        // signal as it would have.
+        let stop = try! Arc(value: Atomic(0))
+        let tasks = TaskGroup()
+        var watchers = Vector<Task<Void>>()
+        let on_terminate = watch_of(Signal.Terminate)
+        if let watch = move on_terminate {
+            try! watchers.push(tasks.spawn(await_signal(move watch, CAUGHT_TERMINATE, stop.copy())))
+        }
+        let on_interrupt = watch_of(Signal.Interrupt)
+        if let watch = move on_interrupt {
+            try! watchers.push(tasks.spawn(await_signal(move watch, CAUGHT_INTERRUPT, stop.copy())))
+        }
+        let on_hangup = watch_of(Signal.Hangup)
+        if let watch = move on_hangup {
+            try! watchers.push(tasks.spawn(await_signal(move watch, CAUGHT_HANGUP, stop.copy())))
+        }
+        var sup = Supervision(limits: limits, stop: stop.copy(), sentry: Sentry.start(), memory_answers: true)
+        let code = self.run_tests(&entries, out_dir, &flags, &var sup)
+        sup.sentry.finish()
+        var at = 0
+        while at < watchers.len() {
+            watchers[at].cancel()
+            at = at + 1
+        }
+        tasks.join()
+        let caught = stop.value().load()
+        if caught != 0 {
+            let _ = caught_signal(caught).send_to_self()
+            return INTERRUPTED_STATUS
+        }
+        code
+    }
+
+    // Compiles and runs each test of `entries`, and reports. 0 when every test
+    // passed, 1 when any failed or the run was asked to stop.
+    func run_tests(&self, entries: &Vector<Path>, out_dir: Path, flags: &Vector<String>, sup: &var Supervision) -> Int {
+        // design 57 dogfood: time the whole run with the monotonic clock, and
+        // collect failed test names in a Map so they can be reported in a
+        // deterministic (sorted) order at the end regardless of directory order.
+        let started = Instant.now()
+        var failed_tests = Map<String, Bool>()
+
         var total = 0
         var passed = 0
 
         var i = 0
         while i < entries.len() {
+            if sup.stop.value().load() != 0 {
+                return 1
+            }
             if let entry = entries.get(i) {
                 if let ext_str = entry.file_extension() {
                     if ext_str.is("saw") {
@@ -231,8 +513,11 @@ extension Tester {
 
                         // Per-test timing (design 64 B7, std.time Duration).
                         let t0 = Instant.now()
-                        let ok = self.run_one(entry, bin, &flags)
+                        let ok = self.run_one(entry, bin, &flags, &var sup)
                         let dur = t0.elapsed()
+                        if sup.stop.value().load() != 0 {
+                            return 1
+                        }
                         if ok {
                             passed = passed + 1
                             print("test {name} ... ok ({dur})")

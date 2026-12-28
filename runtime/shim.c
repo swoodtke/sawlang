@@ -879,38 +879,21 @@ long __saw_rt_proc_exit_status(long pid) {
     return -__saw_classify_code(EAGAIN);
 }
 
-/* What a look at the group `group`, and the child that has its id, finds
- * (rt/ABI.md): 0 when nobody runs, 1 when somebody runs whom a signal of this
- * process reaches or who is on its way out, 2 when all who run are another
- * user's, or the negated tag of a look that could not be made. A member that has
- * ended and is not reaped yet is listed as a zombie and does not run.
- *
- * Each running member is asked with `kill(member, 0)`: 0 reaches it, ESRCH says it
- * is on its way out (as does 0, for a process whose exit is slow, which both hosts
- * still reach), and EPERM that it is another user's. `killpg` cannot tell, since
- * macOS answers it EPERM for a group of nothing but ended members, for one that
- * is exiting and for another user's alike. The child itself is asked by `waitid`,
- * as its end is, since it runs wherever it has moved to. */
 #ifdef __APPLE__
+#include <libproc.h>
 #include <sys/proc.h>
 #include <sys/sysctl.h>
 #else
 #include <dirent.h>
 #endif
 
-/* Notes one running process in a look: whether this process may signal it. */
-static void saw_look_at(pid_t pid, int *reachable, int *others) {
-    errno = 0;
-    if (kill(pid, 0) != 0 && errno == EPERM) {
-        *others = 1;
-    } else {
-        *reachable = 1;
-    }
-}
+/* The one walk of a group's members, which both `__saw_rt_proc_group_running`
+ * and `__saw_rt_proc_group_memory` make: `visit` is called with `context` for each
+ * member that has not ended, and sets `*leader_runs` when the leader is one. The
+ * answer is 0, or the negated tag of a listing that could not be made. */
+typedef void (*saw_member_visit)(pid_t pid, void *context);
 
-long __saw_rt_proc_group_running(long group) {
-    if (group < 1 || group > INT_MAX) return -__saw_classify_code(EINVAL);
-    int reachable = 0, others = 0, leader_runs = 0;
+static long saw_visit_members(long group, saw_member_visit visit, void *context, int *leader_runs) {
 #ifdef __APPLE__
     int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PGRP, (int)group};
     struct kinfo_proc *members = NULL;
@@ -937,8 +920,8 @@ long __saw_rt_proc_group_running(long group) {
     for (size_t i = 0; i < size / sizeof(struct kinfo_proc); i++) {
         if (members[i].kp_proc.p_stat == SZOMB) continue;
         pid_t pid = members[i].kp_proc.p_pid;
-        if (pid == (pid_t)group) leader_runs = 1;
-        saw_look_at(pid, &reachable, &others);
+        if (pid == (pid_t)group) *leader_runs = 1;
+        visit(pid, context);
     }
     free(members);
 #else
@@ -1000,20 +983,109 @@ long __saw_rt_proc_group_running(long group) {
          * has ended by `pthread_exit` and /proc says Z for all. */
         int ended = state == 'X' || state == 'x' || (state == 'Z' && fields[16] <= 1);
         if (ended) continue;
-        if (pid == (pid_t)group) leader_runs = 1;
-        saw_look_at(pid, &reachable, &others);
+        if (pid == (pid_t)group) *leader_runs = 1;
+        visit(pid, context);
     }
     closedir(proc);
 #endif
+    return 0;
+}
+
+/* The members of `group` and the child that has its id, which runs wherever it
+ * has moved to, each visited once: 0, or the negated tag of a look that could not
+ * be made. The child itself is asked by `waitid`, as its end is. */
+static long saw_visit_group(long group, saw_member_visit visit, void *context) {
+    if (group < 1 || group > INT_MAX) return -__saw_classify_code(EINVAL);
+    int leader_runs = 0;
+    long listed = saw_visit_members(group, visit, context, &leader_runs);
+    if (listed < 0) return listed;
     if (!leader_runs) {
         long end = __saw_rt_proc_exit_status(group);
         if (end == -__saw_classify_code(EAGAIN)) {
-            saw_look_at((pid_t)group, &reachable, &others);
+            visit((pid_t)group, context);
         } else if (end < 0) {
             return end;
         }
     }
-    return reachable ? 1 : others ? 2 : 0;
+    return 0;
+}
+
+/* What a look finds: whether this process may signal a running member. */
+typedef struct {
+    int reachable;
+    int others;
+} saw_look;
+
+static void saw_look_at(pid_t pid, void *context) {
+    saw_look *look = (saw_look *)context;
+    errno = 0;
+    if (kill(pid, 0) != 0 && errno == EPERM) {
+        look->others = 1;
+    } else {
+        look->reachable = 1;
+    }
+}
+
+/* What a look at the group `group`, and the child that has its id, finds
+ * (rt/ABI.md): 0 when nobody runs, 1 when somebody runs whom a signal of this
+ * process reaches or who is on its way out, 2 when all who run are another
+ * user's, or the negated tag of a look that could not be made. A member that has
+ * ended and is not reaped yet is listed as a zombie and does not run.
+ *
+ * Each running member is asked with `kill(member, 0)`: 0 reaches it, ESRCH says it
+ * is on its way out (as does 0, for a process whose exit is slow, which both hosts
+ * still reach), and EPERM that it is another user's. `killpg` cannot tell, since
+ * macOS answers it EPERM for a group of nothing but ended members, for one that
+ * is exiting and for another user's alike. The child itself is asked by `waitid`,
+ * as its end is, since it runs wherever it has moved to. */
+long __saw_rt_proc_group_running(long group) {
+    saw_look look = {0, 0};
+    long failed = saw_visit_group(group, saw_look_at, &look);
+    if (failed < 0) return failed;
+    return look.reachable ? 1 : look.others ? 2 : 0;
+}
+
+/* The bytes of memory process `pid` holds, or 0 for one that has ended, that is
+ * another user's, or that the system will not say. macOS reports the physical
+ * footprint, which counts memory that is compressed or swapped; Linux adds the
+ * resident set and the swap from the process's `status`, with no per-mapping
+ * walk, so a page two members share counts for each. */
+#ifdef __APPLE__
+static long saw_process_memory(pid_t pid) {
+    struct rusage_info_v2 info;
+    if (proc_pid_rusage(pid, RUSAGE_INFO_V2, (rusage_info_t *)&info) != 0) return 0;
+    return (long)info.ri_phys_footprint;
+}
+#else
+/* The kilobytes the line `key` of a `status` text gives, as bytes, or 0. */
+static long saw_status_bytes(const char *text, const char *key) {
+    const char *at = strstr(text, key);
+    if (at == NULL) return 0;
+    return strtol(at + strlen(key), NULL, 10) * 1024;
+}
+
+static long saw_process_memory(pid_t pid) {
+    char path[64];
+    snprintf(path, sizeof path, "/proc/%ld/status", (long)pid);
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
+    char text[8192];
+    ssize_t n = read(fd, text, sizeof text - 1);
+    close(fd);
+    if (n <= 0) return 0;
+    text[n] = 0;
+    return saw_status_bytes(text, "\nVmRSS:") + saw_status_bytes(text, "\nVmSwap:");
+}
+#endif
+
+static void saw_add_memory(pid_t pid, void *context) {
+    *(long *)context += saw_process_memory(pid);
+}
+
+long __saw_rt_proc_group_memory(long group) {
+    long total = 0;
+    long failed = saw_visit_group(group, saw_add_memory, &total);
+    return failed < 0 ? failed : total;
 }
 
 /* ---- The message of a stack overflow -----------------------------------
@@ -2661,6 +2733,26 @@ void __saw_rt_signal_unwatch(long signo) {
                      __ATOMIC_RELEASE);
     __saw_sig_discard(s);
     pthread_mutex_unlock(&__saw_sig_m);
+}
+
+/* Whether `signo` is ignored: 1, 0 for a signal that is not or that is watched, or the
+ * negated tag (`-Invalid` for a number that is no signal, one past 32 bits too). It asks
+ * `sigaction` and sets nothing, under the mutex of the watch transaction, so a watch in
+ * progress is never read as an ignored signal. */
+long __saw_rt_signal_ignored(long signo) {
+    if (signo <= 0 || signo >= NSIG) return -SAW_TAG_INVALID;
+    int s = (int)signo;
+    pthread_mutex_lock(&__saw_sig_m);
+    if (__saw_sig_state[s] & SAW_SIG_WATCHED) {
+        pthread_mutex_unlock(&__saw_sig_m);
+        return 0;
+    }
+    struct sigaction now;
+    int asked = sigaction(s, NULL, &now);
+    long refused = asked != 0 ? -__saw_rt_last_syserror() : 0;
+    pthread_mutex_unlock(&__saw_sig_m);
+    if (asked != 0) return refused;
+    return (now.sa_flags & SA_SIGINFO) == 0 && now.sa_handler == SIG_IGN;
 }
 
 /* Send `signo` to this process: 0, or the negated tag of the refusal. */

@@ -1,0 +1,135 @@
+// The limits of a test program (SL-1444): the words of `--timeout` and `--memory`
+// and of the manifest's `[test]` table, their defaults, the flag standing over the
+// manifest, `0` for none, and the refusal of each misspelling.
+import blade.cli.{Cli, BladeCommand}
+import blade.testlimit.*
+import std.path.{Path}
+
+func seconds_of(text: String) -> Int {
+    match parse_seconds(text) {
+        case Ok(n) -> n,
+        case Err(why) -> panic("`{text}` should be a duration: {why}")
+    }
+}
+
+func bytes_of(text: String) -> Int {
+    match parse_bytes(text) {
+        case Ok(n) -> n,
+        case Err(why) -> panic("`{text}` should be a size: {why}")
+    }
+}
+
+func seconds_refused(text: String, said: String) {
+    match parse_seconds(text) {
+        case Ok(n) -> panic("`{text}` should be refused, and is {n}"),
+        case Err(why) -> assert(why.contains(said), "`{text}` is refused with `{why}`, not `{said}`")
+    }
+}
+
+func bytes_refused(text: String, said: String) {
+    match parse_bytes(text) {
+        case Ok(n) -> panic("`{text}` should be refused, and is {n}"),
+        case Err(why) -> assert(why.contains(said), "`{text}` is refused with `{why}`, not `{said}`")
+    }
+}
+
+func limits_in(directory: String, timeout: String, memory: String) -> TestLimits {
+    match test_limits(Path(s: "tests/fixtures/{directory}"), timeout, memory) {
+        case Ok(found) -> found,
+        case Err(e) -> panic("{directory} should load: {e}")
+    }
+}
+
+func limits_refused(directory: String, said: String) {
+    match test_limits(Path(s: "tests/fixtures/{directory}"), "", "") {
+        case Ok(_) -> panic("{directory} should be refused"),
+        case Err(e) -> {
+            let text = "{e}"
+            assert(text.contains(said), "{directory} is refused with `{text}`, not `{said}`")
+            assert(text.contains("tests/fixtures/{directory}/Saw.toml"), "the refusal names the file: {text}")
+        }
+    }
+}
+
+func flag_refusal(line: String) -> String {
+    var args = Vector<String>()
+    try! args.push("blade")
+    for part in (try! line.split(" ")).iter() {
+        try! args.push(part)
+    }
+    match Cli.parse_words(&args) {
+        case Ok(_) -> "",
+        case Err(e) -> e.message
+    }
+}
+
+func main() {
+    // The words.
+    assert(seconds_of("90s") == 90, "seconds")
+    assert(seconds_of("10m") == 600, "minutes")
+    assert(seconds_of("2h") == 7_200, "hours")
+    assert(seconds_of("0") == 0, "0 is none")
+    assert(seconds_of("0s") == 0, "0s is none")
+    assert(bytes_of("4GB") == 4_000_000_000, "GB is a power of 1,000")
+    assert(bytes_of("200MB") == 200_000_000, "MB is a power of 1,000")
+    assert(bytes_of("0") == 0, "0 is none")
+    let durations: Vector<String> = ["", "10", "10x", "10 m", "m", "-5m", "1.5h", "10M", "10min", "1e3s", "0x10s", "10ms"]
+    for word in durations {
+        seconds_refused(word, "is not a duration: write a whole number and `s`, `m` or `h`")
+    }
+    let sizes: Vector<String> = ["", "4", "4GiB", "4gb", "4 GB", "GB", "-1GB", "1.5GB", "4G", "4KB", "4B"]
+    for word in sizes {
+        bytes_refused(word, "is not a size: write a whole number and `MB` or `GB`")
+    }
+    seconds_refused("99999999999m", "too long")
+    seconds_refused("9999999999h", "too long")
+    bytes_refused("99999999999GB", "too large")
+    assert(spaced_size("4GB").equals("4 GB"), "the message says 4 GB")
+
+    // The default is ten minutes and 4 GB; the manifest and then the flag stand over it.
+    let absent = limits_in("test_limits_absent", "", "")
+    assert(absent.seconds == 600 && absent.seconds_word.equals("10m"), "the default time is ten minutes")
+    assert(absent.bytes == 4_000_000_000 && absent.bytes_word.equals("4GB"), "the default memory is 4 GB, on")
+    let given = limits_in("test_limits_given", "", "")
+    assert(given.seconds == 90 && given.bytes == 500_000_000, "the manifest's words")
+    let flagged = limits_in("test_limits_given", "5m", "")
+    assert(flagged.seconds == 300 && flagged.bytes == 500_000_000, "the flag stands over the key it names only")
+    let both = limits_in("test_limits_given", "1h", "2GB")
+    assert(both.seconds == 3_600 && both.bytes == 2_000_000_000, "both flags")
+    let none = limits_in("test_limits_none", "", "")
+    assert(none.seconds == 0 && none.bytes == 0, "0 is no limit, in the manifest")
+    let flag_none = limits_in("test_limits_given", "0", "0")
+    assert(flag_none.seconds == 0 && flag_none.bytes == 0, "0 is no limit, as a flag")
+    let hours = limits_in("test_limits_hours", "", "")
+    assert(hours.seconds == 7_200 && hours.bytes == 4_000_000_000, "a key states one limit only")
+
+    // Each misspelt value is refused, naming the file and the key.
+    limits_refused("test_limits_bad_timeout", "[test] timeout = \"10 minutes\" is not a duration")
+    limits_refused("test_limits_bad_memory", "[test] memory = \"4GiB\" is not a size")
+    limits_refused("test_limits_unknown_key", "[test] has an unknown key `timeouts`: the keys are timeout and memory")
+    limits_refused("test_limits_integer", "`timeout`")
+
+    // The flags, scanned before anything builds.
+    assert(flag_refusal("test --timeout=10m --memory=500MB").is_empty(), "both flags are accepted")
+    assert(flag_refusal("test --timeout 0 --memory 0").is_empty(), "0 is accepted")
+    assert(flag_refusal("test --timeout=10x").equals("blade test: `--timeout 10x` is not a duration: write a whole number and `s`, `m` or `h`, such as `10m`, or `0` for none"), "a misspelt time")
+    assert(flag_refusal("test --memory=4GiB").equals("blade test: `--memory 4GiB` is not a size: write a whole number and `MB` or `GB`, such as `4GB`, or `0` for none"), "a misspelt size")
+    assert(flag_refusal("test --timeout").equals("blade test: `--timeout` requires a value"), "no value")
+    assert(flag_refusal("test --timeout=1s --timeout=2s").equals("blade test: `--timeout` was given twice"), "twice")
+    assert(flag_refusal("run --timeout=1s").is_empty(), "blade run has no limit: the words are the program's own")
+    assert(flag_refusal("build --timeout=1s").equals("blade build: unknown flag `--timeout`"), "build has none")
+    let args = try! "blade test --timeout=3m --memory=1GB".split(" ")
+    match Cli.parse_words(&args) {
+        case Ok(cli) -> {
+            match cli.get_command() {
+                case Test(_, timeout, memory) -> {
+                    assert(timeout.equals("3m") && memory.equals("1GB"), "the words reach the command")
+                },
+                case _ -> panic("test did not parse as Test")
+            }
+        },
+        case Err(e) -> panic("{e.message}")
+    }
+
+    print("test_limits: ok")
+}

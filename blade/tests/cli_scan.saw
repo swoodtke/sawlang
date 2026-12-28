@@ -344,11 +344,11 @@ func main() {
         case _ -> panic("build --optimize did not parse as Build")
     }
     match parsed("test --optimize none") {
-        case Test(optimize) -> assert(optimize.equals("none"), "test's --optimize"),
+        case Test(optimize, _, _) -> assert(optimize.equals("none"), "test's --optimize"),
         case _ -> panic("test --optimize did not parse as Test")
     }
     match parsed("test") {
-        case Test(optimize) -> assert(optimize.is_empty(), "no --optimize"),
+        case Test(optimize, _, _) -> assert(optimize.is_empty(), "no --optimize"),
         case _ -> panic("test did not parse as Test")
     }
 

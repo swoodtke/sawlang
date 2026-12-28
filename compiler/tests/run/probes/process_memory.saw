@@ -1,0 +1,52 @@
+// probe: stated
+// about: `__saw_rt_proc_group_memory` answers what a child and its group hold within a fifth of what they took: the leader alone, a member alone beside a leader that took nothing, both together, a member after its leader has ended, nothing for a group that has all ended, and `-Invalid` for a group below 1 (SL-1444)
+// speeds: -O0 -O2
+// c helper: process_memory.c
+// prints: the leader holds 100 MB: true
+// prints: a member holds 100 MB, the leader nothing: true
+// prints: both hold 100 MB: true
+// prints: the leader ended, the member holds 100 MB: true
+// prints: everybody ended: 0
+// prints: a group id below 1: -14 -14
+// The seam is asked directly. Each process of the probe's C helper takes the megabytes it is told and touches
+// every page, so the system counts them its own: a macOS footprint and a Linux resident set both do.
+extern "C" {
+    func __saw_rt_proc_group_memory(group: Int) -> Int
+    func probe_start_hog(group: Int, megabytes: Int) safe -> Int
+    func probe_kill(pid: Int) safe -> Int
+    func probe_await_end(pid: Int) safe -> Int
+    func probe_end(pid: Int) safe -> Int
+}
+
+static MEGABYTE: Int = 1 << 20
+
+// Whether `held` is within a fifth of `megabytes` megabytes.
+func near(held: Int, megabytes: Int) -> Bool {
+    let want = megabytes * MEGABYTE
+    held >= want - want / 5 && held <= want + want / 5
+}
+
+func main() unsafe {
+    let alone = probe_start_hog(0, 100)
+    print("the leader holds 100 MB: {near(__saw_rt_proc_group_memory(alone), 100)}")
+    let _ = probe_end(alone)
+
+    let leader = probe_start_hog(0, 0)
+    let member = probe_start_hog(leader, 100)
+    print("a member holds 100 MB, the leader nothing: {near(__saw_rt_proc_group_memory(leader), 100)}")
+    let _ = probe_end(member)
+    let _ = probe_end(leader)
+
+    let both = probe_start_hog(0, 100)
+    let second = probe_start_hog(both, 100)
+    print("both hold 100 MB: {near(__saw_rt_proc_group_memory(both), 200)}")
+    let _ = probe_kill(both)
+    let _ = probe_await_end(both)
+    print("the leader ended, the member holds 100 MB: {near(__saw_rt_proc_group_memory(both), 100)}")
+    let _ = probe_kill(second)
+    let _ = probe_await_end(second)
+    print("everybody ended: {__saw_rt_proc_group_memory(both)}")
+    let _ = probe_end(second)
+    let _ = probe_end(both)
+    print("a group id below 1: {} {}", __saw_rt_proc_group_memory(0), __saw_rt_proc_group_memory(-4))
+}

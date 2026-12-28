@@ -161,6 +161,9 @@ extern "C" {
     func __saw_rt_proc_send(target: Int, group: Int, number: Int) -> Int
     // Makes this process the leader of a group of its own: 0 or a negated tag.
     func __saw_rt_proc_lead_group() -> Int
+    // The bytes of memory the group a child leads and the child itself hold, or a
+    // negated tag.
+    func __saw_rt_proc_group_memory(group: Int) -> Int
     // A pipe, its read end then its write end, whose end `ours` (0 or 1) is
     // non-blocking and this process's: 0 or a negated tag.
     func __saw_rt_pipe_open(ends_out: UnsafePointer<Int>, ours: Int) -> Int
@@ -2988,6 +2991,42 @@ extension Child {
 
     public static func wait_first(children: &[Arc<Child>], timeout: Duration) unsafe blocking -> Result<Timed<EndedChild>, SystemError> {
         try Child.ended_first(&children, process_deadline(timeout))
+    }
+
+    /// Returns the bytes of memory the child, and its group when it leads one, use now.
+    ///
+    /// The sum is over the child and every process of the group that has not ended,
+    /// the child itself wherever it has moved to, so a program that starts others
+    /// is counted with them: this is what a limit on a whole test run asks. A process
+    /// counts the memory it holds, swapped or compressed memory included (macOS
+    /// reports its physical footprint; Linux its resident and swapped memory, so a page that
+    /// two processes share is counted for each). One that has ended, one of another
+    /// user and one the system will not say counts nothing, and that is no failure.
+    /// Processes the child started that are not in its group are not counted, and
+    /// the figure is of one moment: memory that grows is seen at the next call.
+    ///
+    /// ```saw
+    /// import std.process.{Command}
+    ///
+    /// func main() {
+    ///     var command = Command(program: "sleep")
+    ///     try! command.arg("1")
+    ///     command.kill_on_drop()
+    ///     var child = try! command.spawn()
+    ///     print(try! child.memory() > 0)  // prints: true
+    ///     let _ = try! child.kill()
+    /// }
+    /// ```
+    ///
+    /// Returns `Err(SystemError)` naming the program when the members of the group
+    /// cannot be listed, when the child is no child of this process, and, of kind
+    /// `Unsupported`, on a system that cannot say what a process holds.
+    public func memory(&self) unsafe -> Result<Int, SystemError> {
+        let held = __saw_rt_proc_group_memory(self.pid)
+        if held < 0 {
+            return SystemError.of("memory", 0 - held, self.program)
+        }
+        held
     }
 
     /// Sends the child the signal `which`, and returns without waiting for what

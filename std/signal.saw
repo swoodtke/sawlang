@@ -53,6 +53,9 @@ extern "C" {
     func __saw_rt_signal_unwatch(signo: Int)
     // Sends a signal to this process; 0 on success, or a negated tag.
     func __saw_rt_signal_raise(signo: Int) -> Int
+    // 1 when the signal is ignored and not watched, 0 when it is not, or a negated
+    // tag (runtime/ABI.md).
+    func __saw_rt_signal_ignored(signo: Int) -> Int
     // Takes the current watch's deliveries off the signal's pipe: a positive
     // count, or a negated tag, `-WouldBlock` for nothing pending. It takes the
     // signal rather than the fd because it also checks the generation,
@@ -368,6 +371,10 @@ public struct SignalWatch {
 extension SignalWatch {
     /// Begins watching `which`, replacing its default action.
     ///
+    /// A signal the process was started to ignore is not ignored while it is
+    /// watched, so a program that is to leave one alone asks `Signal.is_ignored`
+    /// first. Dropping the watch restores the ignoring.
+    ///
     /// Fails with `AlreadyExists` if that signal is already being watched. One
     /// owner per signal is deliberate: the disposition is process-global, and
     /// the handle is what restores it, which is well defined only if exactly
@@ -437,6 +444,26 @@ extension SignalWatch: NoCopy {
 }
 
 extension Signal {
+    /// Returns whether this process ignores the signal, as one started by `nohup`
+    /// ignores `SIGHUP`.
+    ///
+    /// A signal this host lacks, and one that a `SignalWatch` has, is not ignored.
+    /// A program that watches an ignored signal takes it back, so one that keeps
+    /// to what it was started with asks first and leaves the signal alone:
+    ///
+    /// ```saw-fragment
+    /// if not Signal.Hangup.is_ignored() {
+    ///     let watch = try! SignalWatch.watch(Signal.Hangup)
+    /// }
+    /// ```
+    public func is_ignored(&self) unsafe -> Bool {
+        let signo = __saw_rt_signal_number(signal_tag(self))
+        if signo < 0 {
+            return false
+        }
+        __saw_rt_signal_ignored(signo) == 1
+    }
+
     /// Sends this signal to the current process.
     ///
     /// The way a program triggers its own shutdown path, and the way a test

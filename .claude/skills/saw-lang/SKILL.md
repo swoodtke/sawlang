@@ -975,7 +975,10 @@ func main() {
 
 ## Tests, lints and docs
 
-- A package's tests are programs in `tests/`, run by `blade test`. `@test
+- A package's tests are programs in `tests/`, run by `blade test`, each in a process
+  group of its own under a time limit (`--timeout`, `[test] timeout`, 10m) and a memory
+  limit (`--memory`, `[test] memory`, 4GB) that stop it and what it started; a test
+  reads no standard input. `@test
   "name" { … }` cases and `@test func` helpers parse and are left out of every
   build, since no test build exists yet (SL-708).
 - `sawc lint FILE` reports unused names and imports, a write to a part of a copy

@@ -36,6 +36,13 @@ Steps, each printed, the first failure ending the run:
      refuse a task whose frame is over it, builds with a larger key or none, rebuilds
      when the key changes, refuses a value that is not a size; a dependency's key does
      not reach its dependents.
+  5d-test. `blade test` stops a test program past its time or its memory with all it started, the
+     limits come from `[test]` and the flags (the flag over the manifest, `0` for none, a misspelling
+     refused), and Blade ended by Ctrl-C, SIGTERM, SIGHUP or SIGKILL leaves no test program running.
+  5d-signals. A signal ignored when Blade started stays ignored (`nohup`); a signal while sawc compiles
+     ends the run within a second; SIGKILL to Blade's whole process group leaves no test; a test
+     reads the null device under a terminal; a passing test's leftover `sleep` is ended; a program
+     over its time is sent SIGTERM and two seconds before the kill.
   5e. A path dependency's `[native]` prebuilt object, archive and library (in a directory whose
      name holds a space and quotes) reach `blade build`, `blade run` and `blade test`; a table of
      another triple is left alone; rewriting the object or the archive rebuilds; a `[native]`
@@ -80,6 +87,9 @@ Every compile goes through `build.SAWC`, handed to Blade as `SAWC`. The suite
 lock is not taken here: the battery and the patch gate run this inside the lock
 their caller already holds. Child processes start through tools/child_groups.py.
 
+With names of checks as arguments (`tools/blade_lane.py check_blade_test_limits`) it builds Blade
+and runs those alone.
+
 ENTRY POINTS:
   build_blade
   ensure_blade
@@ -90,6 +100,7 @@ import os
 import platform
 import re
 import shutil
+import signal
 import struct
 import sys
 import subprocess
@@ -2530,6 +2541,345 @@ def check_blade_max_task_frame(binary=None):
                '[dependencies]\nlib = { path = "../biglib" }\n')
     print("blade: the root's key makes the dependency's task frame an error", flush=True)
     blade_refused(binary, ["build"], root, TASK_FRAME_DIAGNOSTIC)
+
+
+TEST_RECORDS_GROUP = """
+func record() {
+    var who = Command(program: "sh")
+    try! who.args(["-c", "sleep 30 >/dev/null 2>&1 & echo $PPID > %s.group; echo $! >> %s.group"])
+    let status = try! who.wait()
+    assert(status.success(), "sh")
+}
+"""
+LIMIT_LOOP = "func main() {\n    record()\n    var i = 0\n    while {\n        i = i + 1\n    }\n}\n"
+LIMIT_GROW = ("func main() {\n    record()\n    var v = Vector<Int>()\n    while {\n        try! v.push(1)\n    }\n}\n")
+LIMIT_CHILD_GROWS = """import std.env.{Env}
+
+func main() {
+    record()
+    let args = try! Env.args()
+    if args.len() > 1 {
+        var v = Vector<Int>()
+        while {
+            try! v.push(1)
+        }
+    }
+    var again = Command(program: try! Env.executable_path())
+    try! again.arg("grow")
+    let status = try! again.wait()
+    assert(status.success(), "the growing child was ended")
+}
+"""
+LIMIT_IGNORES_TERM = """import std.signal.{Signal, SignalWatch}
+
+func main() {
+    record()
+    let ignored = try! SignalWatch.watch(Signal.Terminate)
+    while {
+        sleep(Duration.ms(50))
+    }
+}
+"""
+LIMIT_SAYS_TERM = """import std.signal.{Signal, SignalWatch}
+
+func main() {
+    record()
+    let watch = try! SignalWatch.watch(Signal.Terminate)
+    let _ = watch.next()
+    print_error("%s")
+}
+"""
+TERM_WORD = "got SIGTERM before the kill"
+LIMIT_LEAVES = "func main() {\n    record()\n}\n"
+LIMIT_READS_INPUT = ("import std.console.{read_line}\n\nfunc main() {\n    let line = try! read_line()\n"
+                     "    assert(line == None, \"the null device has no line\")\n}\n")
+LIMIT_PASSES = 'func main() {\n    assert(1 + 1 == 2, "arithmetic")\n}\n'
+LIMIT_SLEEPS = "func main() {\n    sleep(Duration.secs(2))\n}\n"
+LIMIT_HOLDS = ("func main() {\n    var v = Vector<Int>()\n    for i in 0..20_000_000 {\n        try! v.push(i)\n    }\n"
+               "    sleep(Duration.ms(400))\n    assert(v.len() == 20_000_000, \"held\")\n}\n")
+
+
+def recording_program(name, source):
+    """`source`, whose first lines may be imports, as a program that has a `record()` function: it
+    writes its group's id to NAME.group and leaves a `sleep 30` in the group."""
+    lines = source.split("\n")
+    count = 0
+    while count < len(lines) and lines[count].startswith("import "):
+        count += 1
+    return "\n".join(["import std.process.{Command}"] + lines[:count]) + "\n" + TEST_RECORDS_GROUP % (name, name) + "\n".join(lines[count:])
+
+
+def limits_package(work, name, manifest_test, tests):
+    """A package `name` under `work` whose [test] table is `manifest_test` and whose tests/ holds
+    `tests` ({file name: source}); its directory."""
+    package = os.path.join(work, name)
+    shutil.rmtree(package, ignore_errors=True)
+    write_text(os.path.join(package, "Saw.toml"),
+               '[package]\nname = "%s"\nversion = "0.1.0"\n%s' % (name, manifest_test))
+    write_text(os.path.join(package, "src", "main.saw"), PLAIN_MAIN)
+    for file_name, source in tests.items():
+        write_text(os.path.join(package, "tests", file_name), source)
+    return package
+
+
+def group_members_remain(group):
+    """Whether a process of the group `group` is left."""
+    try:
+        os.killpg(group, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def process_remains(pid):
+    """Whether the process `pid` exists."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def groups_end(package, names):
+    """Each test of `names` wrote the id of its process, which leads its group, and of the `sleep 30`
+    it left in the group to NAME.group in `package`: neither process nor group may be left a few
+    seconds after Blade is over."""
+    deadline = time.monotonic() + 3
+    for name in names:
+        path = os.path.join(package, name + ".group")
+        if not os.path.exists(path):
+            raise Failure("test %s wrote no %s.group" % (name, name))
+        pids = [int(line) for line in read_text(path).split()]
+        while any(process_remains(pid) for pid in pids) or group_members_remain(pids[0]):
+            if time.monotonic() > deadline:
+                for pid in pids:
+                    try:
+                        os.kill(pid, signal.SIGKILL)
+                    except OSError:
+                        pass
+                raise Failure("a process of test %s (%s) runs after blade ended" % (name, pids))
+            time.sleep(0.05)
+
+
+def read_text(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def check_blade_test_limits(binary=None):
+    """`blade test` stops a test program that runs past its time or its memory, with everything
+    it started: one that loops, one that grows, one whose child grows, one that ignores SIGTERM
+    (ended by the SIGKILL after the grace), each with its own message and no process left
+    behind; a test that passes in time and the tests after a stopped one still run, and the
+    exit status is 1. `[test]` and the flags set the limits, the flag over the manifest, `0`
+    is none, and a misspelling is refused before anything compiles."""
+    binary = binary or SELF_BUILT
+    work = os.path.join(WORK_DIR, "test_limits")
+    shutil.rmtree(work, ignore_errors=True)
+    tests = {}
+    for name, source in (("loops", LIMIT_LOOP), ("grows", LIMIT_GROW), ("child_grows", LIMIT_CHILD_GROWS),
+                         ("ignores_term", LIMIT_IGNORES_TERM)):
+        tests[name + ".saw"] = recording_program(name, source)
+    tests["says_term.saw"] = recording_program("says_term", LIMIT_SAYS_TERM % TERM_WORD)
+    tests["leaves_sleep.saw"] = recording_program("leaves_sleep", LIMIT_LEAVES)
+    tests["passes.saw"] = LIMIT_PASSES
+    package = limits_package(work, "limits", '\n[test]\ntimeout = "2s"\nmemory = "100MB"\n', tests)
+    print("blade: tests that loop, grow, start a child that grows and ignore SIGTERM are stopped, and the others run", flush=True)
+    code, out = run_blade(binary, ["test"], package)
+    for name, said in (("loops", "still running after 2s; stopped"), ("ignores_term", "still running after 2s; stopped"),
+                       ("says_term", "still running after 2s; stopped"),
+                       ("grows", "used more than 100 MB of memory; stopped"),
+                       ("child_grows", "used more than 100 MB of memory; stopped")):
+        line = "tests/%s.saw: %s" % (name, said)
+        if line not in out or "test %s ... FAILED" % name not in out:
+            raise Failure("blade test did not say %r and fail %s\n%s" % (line, name, out))
+    if code != 1 or "test passes ... ok" not in out or "test result: FAILED. 2 passed; 5 failed (7 total)" not in out:
+        raise Failure("blade test exited %s and did not pass the two tests that pass beside five stopped\n%s" % (code, out))
+    if TERM_WORD not in out:
+        raise Failure("a program over its time was not asked to end before the kill: its stderr is missing %r\n%s"
+                      % (TERM_WORD, out))
+    groups_end(package, ("loops", "grows", "child_grows", "ignores_term", "says_term", "leaves_sleep"))
+
+    print("blade: a limit is the flag's, else the manifest's, and 0 is none", flush=True)
+    package = limits_package(work, "flags", '\n[test]\ntimeout = "1s"\nmemory = "100MB"\n',
+                             {"sleeps.saw": LIMIT_SLEEPS, "holds.saw": LIMIT_HOLDS})
+    code, out = run_blade(binary, ["test"], package)
+    if (code != 1 or "tests/sleeps.saw: still running after 1s; stopped" not in out
+            or "tests/holds.saw: used more than 100 MB of memory; stopped" not in out):
+        raise Failure("the manifest's limits did not stop the two tests (exit %s)\n%s" % (code, out))
+    for args in (["--timeout=10s", "--memory=1GB"], ["--timeout=0", "--memory=0"], ["--timeout=1h", "--memory=2GB"]):
+        blade_ok(binary, ["test"] + args, package, "test result: ok. 2 passed")
+    code, out = run_blade(binary, ["test", "--timeout=10s"], package)
+    if code != 1 or "used more than 100 MB of memory" not in out or "still running" in out:
+        raise Failure("--timeout alone did not leave the manifest's memory in force (exit %s)\n%s" % (code, out))
+
+    print("blade: a misspelt limit is refused before anything compiles", flush=True)
+    for args, said in ((["--timeout=5x"], "blade test: `--timeout 5x` is not a duration"),
+                       (["--timeout=5"], "is not a duration"), (["--memory=4GiB"], "blade test: `--memory 4GiB` is not a size"),
+                       (["--memory=-1GB"], "is not a size")):
+        blade_refused(binary, ["test"] + args, package, said)
+    refused = limits_package(work, "refused", '\n[test]\ntimeout = "5x"\n', {"passes.saw": LIMIT_PASSES})
+    blade_refused(binary, ["test"], refused, "[test] timeout = \"5x\" is not a duration")
+    code, out = run_blade(binary, ["test"], refused)
+    if "Compiling" in out or "test passes" in out:
+        raise Failure("a refused manifest still compiled a test\n%s" % out)
+
+
+def start_blade_test(binary, package, extra_env=None, shell_prefix=None):
+    """`blade test` in `package`, in a session of its own (so a signal to its group reaches nothing else),
+    its output on a pipe; `shell_prefix`, a shell command, is run before `exec blade test`."""
+    env = blade_environment(extra_env)
+    argv = [binary, "test"]
+    if shell_prefix:
+        argv = ["sh", "-c", shell_prefix + '; exec "$0" test', binary]
+    return child_groups.start(argv, cwd=package, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True)
+
+
+def wait_for_group_file(proc, path, what):
+    """Waits for the two process ids a recording test writes to `path`."""
+    deadline = time.monotonic() + TEST_TIMEOUT_S
+    while not (os.path.exists(path) and len(read_text(path).split()) == 2):
+        if proc.poll() is not None or time.monotonic() > deadline:
+            raise Failure("blade test never started the test before %s" % what)
+        time.sleep(0.05)
+
+
+def stop_blade_test(proc):
+    child_groups.kill(proc)
+    child_groups.forget(proc)
+    proc.communicate()
+
+
+def check_blade_test_signals(binary=None):
+    """Blade ended by Ctrl-C, SIGTERM, SIGHUP or SIGKILL in the middle of a test leaves nothing
+    of it running a second later: the first three end its group first and Blade ends by the
+    signal, and for SIGKILL a guard process ends the group, also when the signal goes to the
+    whole of Blade's process group, which is how a gate ends a run (the guard has a session of
+    its own)."""
+    binary = binary or SELF_BUILT
+    work = os.path.join(WORK_DIR, "test_signals")
+    shutil.rmtree(work, ignore_errors=True)
+    package = limits_package(work, "signals", "", {"sleeps.saw": recording_program("sleeps", LIMIT_IGNORES_TERM)})
+    for sig, whole_group in ((signal.SIGINT, False), (signal.SIGTERM, False), (signal.SIGHUP, False),
+                             (signal.SIGKILL, False), (signal.SIGKILL, True)):
+        print("blade: %s to blade%s in the middle of a test leaves nothing of it running"
+              % (sig.name, "'s whole process group" if whole_group else ""), flush=True)
+        group_file = os.path.join(package, "sleeps.group")
+        if os.path.exists(group_file):
+            os.remove(group_file)
+        proc = start_blade_test(binary, package)
+        try:
+            wait_for_group_file(proc, group_file, sig.name)
+            time.sleep(0.3)
+            if whole_group:
+                os.killpg(proc.pid, sig)
+            else:
+                os.kill(proc.pid, sig)
+            try:
+                proc.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                raise Failure("blade did not end on %s" % sig.name)
+            if proc.returncode != -sig:
+                raise Failure("blade ended with status %s on %s, not by the signal" % (proc.returncode, sig.name))
+            groups_end(package, ("sleeps",))
+        finally:
+            stop_blade_test(proc)
+
+
+IGNORED_SIGNALS_SLEEP = "func main() {\n    record()\n    sleep(Duration.secs(2))\n}\n"
+
+
+def check_blade_test_ignored_signals(binary=None):
+    """A signal that was ignored when Blade started stays ignored, as under `nohup`: Blade started
+    with SIGHUP, SIGINT or SIGTERM ignored, and sent that signal in the middle of a test, runs the
+    test to its end and exits 0."""
+    binary = binary or SELF_BUILT
+    work = os.path.join(WORK_DIR, "test_ignored_signals")
+    shutil.rmtree(work, ignore_errors=True)
+    package = limits_package(work, "ignored", "", {"sleeps.saw": recording_program("sleeps", IGNORED_SIGNALS_SLEEP)})
+    for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+        print("blade: %s, ignored when blade started, does nothing to it or to its test" % sig.name, flush=True)
+        group_file = os.path.join(package, "sleeps.group")
+        if os.path.exists(group_file):
+            os.remove(group_file)
+        proc = start_blade_test(binary, package, shell_prefix='trap "" %s' % sig.name[3:])
+        try:
+            wait_for_group_file(proc, group_file, sig.name)
+            time.sleep(0.3)
+            os.kill(proc.pid, sig)
+            try:
+                out, _ = proc.communicate(timeout=60)
+            except subprocess.TimeoutExpired:
+                raise Failure("blade did not end after the ignored %s" % sig.name)
+            if proc.returncode != 0 or "test result: ok. 1 passed" not in out:
+                raise Failure("blade, started with %s ignored, ended with status %s and not with its test whole\n%s"
+                              % (sig.name, proc.returncode, out))
+            groups_end(package, ("sleeps",))
+        finally:
+            stop_blade_test(proc)
+
+
+COMPILE_SIGNAL_BOUND_S = 5.0
+
+
+def check_blade_test_compile_signal(binary=None):
+    """A signal to Blade while sawc compiles a test ends the run without waiting for the compiler, and
+    the compiler and what it started are gone: the one here ignores SIGTERM, leaves a `sleep` behind
+    and would run for 30 seconds. Blade ends within a second, and the bound allows for a loaded host."""
+    binary = binary or SELF_BUILT
+    work = os.path.join(WORK_DIR, "test_compile_signal")
+    shutil.rmtree(work, ignore_errors=True)
+    package = limits_package(work, "compiling", "", {"passes.saw": LIMIT_PASSES})
+    slow = os.path.join(work, "slow_sawc.sh")
+    write_script(slow, '#!/bin/sh\ncase "$*" in\n  *tests/*.saw*) trap "" TERM; sleep 30 >/dev/null 2>&1 & echo $! > "%s"; wait;;\nesac\n'
+                       'exec "%s" "$@"\n' % (os.path.join(package, "compiler.pid"), build.SAWC))
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        print("blade: %s to blade while sawc compiles ends the run at once" % sig.name, flush=True)
+        pid_file = os.path.join(package, "compiler.pid")
+        if os.path.exists(pid_file):
+            os.remove(pid_file)
+        proc = start_blade_test(binary, package, {"SAWC": slow})
+        try:
+            deadline = time.monotonic() + TEST_TIMEOUT_S
+            while not (os.path.exists(pid_file) and read_text(pid_file).strip()):
+                if proc.poll() is not None or time.monotonic() > deadline:
+                    raise Failure("blade test never started the compiler before %s" % sig.name)
+                time.sleep(0.02)
+            sleeping = int(read_text(pid_file))
+            time.sleep(0.2)
+            began = time.monotonic()
+            os.kill(proc.pid, sig)
+            try:
+                proc.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                raise Failure("blade did not end on %s while sawc compiled" % sig.name)
+            took = time.monotonic() - began
+            if took > COMPILE_SIGNAL_BOUND_S or proc.returncode != -sig:
+                raise Failure("blade ended in %.1f s with status %s on %s while sawc compiled, not at once by the signal"
+                              % (took, proc.returncode, sig.name))
+            if process_remains(sleeping):
+                os.kill(sleeping, signal.SIGKILL)
+                raise Failure("what the compiler started runs after blade ended on %s" % sig.name)
+        finally:
+            stop_blade_test(proc)
+
+
+def check_blade_test_reads_the_null_device(binary=None):
+    """With a terminal for Blade, a test program that reads standard input gets the end of the null
+    device and is not stopped by the terminal: its group is not the terminal's foreground one."""
+    binary = binary or SELF_BUILT
+    work = os.path.join(WORK_DIR, "test_null_device")
+    shutil.rmtree(work, ignore_errors=True)
+    package = limits_package(work, "reading", '\n[test]\ntimeout = "5s"\n', {"reads.saw": LIMIT_READS_INPUT})
+    print("blade: a test that reads standard input gets the null device, with a terminal for blade", flush=True)
+    code, out = pseudo_terminal.run_controlling([binary, "test"], package, blade_environment(), BUILD_TIMEOUT_S)
+    if code != 0 or "test result: ok. 1 passed" not in out or "still running" in out:
+        raise Failure("a test reading standard input did not pass under a terminal (exit %s)\n%s" % (code, out))
 
 
 def manifest_app(work, deps):
@@ -5186,7 +5536,9 @@ def check_blade_linked_path_dependencies(binary=None):
     blade_refused(binary, ["build"], app, "dependency cycle", env)
 
 
-def lane():
+def lane(only=()):
+    """The whole lane, or, with `only`, the named checks (`check_blade_test_limits`, ...) over the
+    self-built Blade."""
     ok, out = (True, "") if build.handed_down() else build.build_sawc()
     if not ok:
         print("%s\nblade: FAIL: sawc does not build" % out)
@@ -5203,6 +5555,11 @@ def lane():
         step("Blade builds itself", [BLADE_BINARY, "build"], BUILD_TIMEOUT_S, cwd=BLADE_DIR)
         if not os.path.exists(SELF_BUILT):
             raise Failure("the self-build left no %s" % SELF_BUILT)
+        if only:
+            for name in only:
+                globals()[name](SELF_BUILT)
+            print("blade: ok")
+            return 0
         tests_passed("blade test in blade/", SELF_BUILT, BLADE_DIR)
         for lib in LIBRARIES:
             tests_passed("blade test in libs/%s" % lib, SELF_BUILT, os.path.join(LIBS_DIR, lib))
@@ -5236,6 +5593,11 @@ def lane():
         check_blade_c_places()
         check_blade_no_hidden_alloc()
         check_blade_max_task_frame()
+        check_blade_test_limits()
+        check_blade_test_signals()
+        check_blade_test_ignored_signals()
+        check_blade_test_compile_signal()
+        check_blade_test_reads_the_null_device()
         check_blade_native()
         check_blade_native_c()
         check_blade_native_archive()
@@ -5273,4 +5635,4 @@ if __name__ == "__main__":
     child_groups.install()
     # sawc's builds of Blade, and Blade's own, share the run's sawc cache.
     patch_gate.gate_cache()
-    sys.exit(lane())
+    sys.exit(lane(sys.argv[1:]))

@@ -8,6 +8,7 @@ grace, KILLs what is left, and exits with 128 plus the signal's number.
 
 ENTRY POINTS:
   start
+  adopt
   forget
   kill
   install
@@ -41,6 +42,19 @@ def start(argv, grace=GRACE_SECONDS, **popen_kw):
     if _stopping:
         _signal_group(proc.pid, signal.SIGTERM)
     return proc
+
+
+def adopt(pid, grace=GRACE_SECONDS):
+    """Records the process `pid`, which leads a group that a pseudo-terminal made for it, as
+    `start` does for a child, until `forget_group`."""
+    _groups[pid] = grace
+    if _stopping:
+        _signal_group(pid, signal.SIGTERM)
+
+
+def forget_group(pid):
+    """Drops the record `adopt` made, once the leader has been reaped."""
+    _groups.pop(pid, None)
 
 
 def forget(proc):

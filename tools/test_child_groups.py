@@ -306,7 +306,7 @@ PROSE = (".md", ".txt", ".tsv", ".json")
 # The runtime makes a group only for a program whose launch asks for one, and
 # `std.process` is where a launch asks, for a program that says so.
 EXEMPT = {"tools/child_groups.py", "tools/test_child_groups.py", "runtime/shim.c", "runtime/common/proc.saw",
-          "std/process.saw"}
+          "std/process.saw", "tools/pseudo_terminal.py"}
 # A test program whose subject needs a group says at the place what ends that
 # group when its runner is stopped: `// own group: WHY`. A runner has no such
 # way out, since `child_groups.start` serves it.

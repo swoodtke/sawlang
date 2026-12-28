@@ -1,0 +1,43 @@
+// probe: stated
+// about: `__saw_rt_signal_ignored` answers 1 for a signal the process ignores, 0 for one at its default or caught, 0 for one that a watch holds (and 1 again once the watch is dropped over an ignored signal), and `-Invalid` for a number that is no signal, one past 32 bits and a negative one included; `Signal.is_ignored` says the same (SL-1444)
+// speeds: -O0 -O2
+// c helper: runtime_signal_ignored.c
+// prints: at its default: 0 false
+// prints: ignored: 1 true
+// prints: caught: 0
+// prints: ignored and watched: 0 false
+// prints: watch dropped: 1 true
+// prints: numbers that are no signal: -14 -14 -14 -14
+// The seam is asked directly, and `Signal.is_ignored` beside it. SIGUSR2 is the signal.
+import std.signal.{Signal, SignalWatch}
+
+extern "C" {
+    func __saw_rt_signal_number(tag: Int) safe -> Int
+    func __saw_rt_signal_ignored(signo: Int) -> Int
+    func probe_ignore(signo: Int) safe
+    func probe_default(signo: Int) safe
+    func probe_catch(signo: Int) safe
+}
+
+static SECOND_USER_TAG: Int = 6
+static PAST_32_BITS: Int = 4_294_967_298
+
+// The watch lasts for this call.
+func watched(user: Int) unsafe {
+    let watch = try! SignalWatch.watch(Signal.User2)
+    print("ignored and watched: {__saw_rt_signal_ignored(user)} {Signal.User2.is_ignored()}")
+}
+
+func main() unsafe {
+    let user = __saw_rt_signal_number(SECOND_USER_TAG)
+    probe_default(user)
+    print("at its default: {__saw_rt_signal_ignored(user)} {Signal.User2.is_ignored()}")
+    probe_ignore(user)
+    print("ignored: {__saw_rt_signal_ignored(user)} {Signal.User2.is_ignored()}")
+    probe_catch(user)
+    print("caught: {__saw_rt_signal_ignored(user)}")
+    probe_ignore(user)
+    watched(user)
+    print("watch dropped: {__saw_rt_signal_ignored(user)} {Signal.User2.is_ignored()}")
+    print("numbers that are no signal: {__saw_rt_signal_ignored(0)} {__saw_rt_signal_ignored(9999)} {__saw_rt_signal_ignored(PAST_32_BITS)} {__saw_rt_signal_ignored(-1)}")
+}

@@ -692,6 +692,13 @@ nothing for a signal that is not watched, and closes nothing.
 ### `__saw_rt_signal_raise(signo: word) -> word  (0/-tag)`
 Sends the signal to this process.
 
+### `__saw_rt_signal_ignored(signo: word) -> word  (1/0/-tag)`
+Whether the process ignores the signal: `1` when its disposition is to ignore it,
+as one started by `nohup` ignores `SIGHUP`, `0` when it is not, and `-Invalid` for
+a number that is no signal, one past 32 bits included. The body asks `sigaction`
+and sets nothing, under the mutex of the watch transaction, and a signal that is
+watched answers `0`: a watch in progress is not read as an ignored signal.
+
 ### `__saw_rt_signal_drain(signo: word) -> word`
 Takes the deliveries that belong to the current watch off the signal's pipe: a
 positive count, or `-WouldBlock` when nothing is pending, which is the answer
@@ -1718,6 +1725,29 @@ without one and treats its `0` as what it is: it may be wrong on Linux, and the
 settle that follows signals in any case. `std`'s `process_group_looked` is that
 rule, and every caller that ends on `0` goes through it. A runtime that repeats the
 look itself keeps the rule, and the caller's second look is one more of the same.
+
+### `__saw_rt_proc_group_memory(group: word) -> word`
+The bytes of memory that the process group `group` and the child that has that id
+hold now, which the caller holds unreaped: the sum, over each member that runs and
+over the child itself, wherever it has moved to, of what each holds. It answers the
+number of bytes, `0` or more, or `-tag`; a `group` below 1 is `-Invalid`, and a `pid`
+that is no child of this process is `-tag`, as in `__saw_rt_proc_group_running`,
+whose list of members it walks.
+
+What one process holds is the memory it has in use, swapped or compressed memory
+included, so that a process that the system has pushed out of memory is still
+counted. macOS answers the physical footprint of `proc_pid_rusage`, which counts
+compressed memory; Linux answers `VmRSS` and `VmSwap` of the process's `status`,
+without walking its mappings, so a page that two members share is counted for each.
+A member that has ended counts nothing. A member of another user, one whose memory
+the system will not say, and one that ended between the listing and the question count
+nothing too, and are no failure: the sum is of what could be asked. A failure to
+list the members is `-tag`, never `0`.
+
+The answer is of one moment, and memory moves: a caller that holds a process to a
+limit is told of it when it next looks. A system that cannot say what a process
+holds answers `-Unsupported`. The hosted body is in `shim.c`, over the same walk as
+`__saw_rt_proc_group_running`.
 
 ### `__saw_rt_proc_reap(pid: word) -> word`
 Reap the child `pid` if it has ended: `0`, which frees its process id,
@@ -2793,6 +2823,8 @@ a flag bit.
 | SL-1093 (surroundings) | `__saw_rt_descriptor_duplicate`: one new symbol, behind `Command.redirect_stdin`, `redirect_stdout` and `redirect_stderr` of a `File`. A hosted runtime owes it. `__saw_rt_set_blocking` **changed** behaviour with the same signature: on macOS a socket's writes raise `SIGPIPE` again. No signature moved |
 | SL-1479 | `__saw_rt_panic_begins`: one new symbol, called once by the report of a program that runs tasks, as its first act and ahead of the output lock and its first write, with the panic's message. A runtime a program that links the executor runs on owes it (an empty body does); no existing signature moved. `__saw_rt_panic` **changed** behaviour with the same signature: on a thread that has begun a panic, the sink does not claim the lock a second time |
 | SL-1093 (groups) | `__saw_rt_proc_group_running`: one new symbol, behind `Child.terminate`, `kill` and the drop of a `kill_on_drop` child that leads a group, answering `0`, `1`, `2` or `-tag`. A hosted runtime owes it. `__saw_rt_proc_signal`'s `group` takes `1`, the group `pid` leads, where it was reserved. `__saw_rt_proc_start`'s record is eleven words, the last read only with the new flag `8`, which starts the child in a group a caller names, so a caller of ten words and a runtime that predates the flag, which refuses it, stay correct. No signature moved |
+| SL-1444 | `__saw_rt_proc_group_memory`: one new symbol, behind `Child.memory`, answering the bytes of memory a child and its group hold, or `-tag`. A hosted runtime owes it. No existing signature moved |
+| SL-1444 (signals) | `__saw_rt_signal_ignored`: one new symbol, behind `Signal.is_ignored`, answering `1`, `0` or `-tag`. A hosted runtime owes it. No existing signature moved |
 
 ## The compiler → executor boundary (design 118)
 

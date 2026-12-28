@@ -81,7 +81,12 @@ func print_help() {
     print("  update      Re-resolve dependencies and rewrite Saw.lock")
     print("  run         Build and run the project ([--optimize <level>] before the program's")
     print("              own arguments; a leading -- ends Blade's words)")
-    print("  test        Compile and run the project's tests/ (--optimize <level>)")
+    print("  test        Compile and run the project's tests/ (--optimize <level>). Each test")
+    print("              program runs in a process group of its own and is stopped, with")
+    print("              everything it started, when it runs longer than --timeout DURATION")
+    print("              (10m: a number and s, m or h) or uses more than --memory SIZE (4GB:")
+    print("              a number and MB or GB); 0 is no limit. [test] timeout and memory in")
+    print("              Saw.toml set them, and the flags stand over the manifest")
     print("  clean       Remove build output (--target <triple> for just one); .blade/deps stays")
     print("  lint        Report lint findings in the package's entry and test files")
     print("              ([lint] deny, warn and allow in Saw.toml set the categories; -W NAME and")
@@ -269,10 +274,10 @@ func main() {
                         case Err(e) -> fail("{e}", EXIT_FAILURE)
                     }
                 },
-                case Test(optimize) -> {
+                case Test(optimize, timeout, memory) -> {
                     match manifest.Manifest.load() {
                         case Ok(m) -> {
-                            let t = tester.Tester(m: m, optimize: optimize)
+                            let t = tester.Tester(m: m, optimize: optimize, timeout: timeout, memory: memory)
                             let code = t.run_all()
                             exit(code as Int32)
                         },

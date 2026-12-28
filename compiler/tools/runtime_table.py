@@ -83,6 +83,7 @@ RUNTIME_SEAMS = frozenset({
     "__saw_rt_signal_watch",
     "__saw_rt_signal_unwatch",
     "__saw_rt_signal_raise",
+    "__saw_rt_signal_ignored",
     "__saw_rt_signal_drain",
     "__saw_rt_descriptor_close",
     "__saw_rt_release_text",
@@ -151,10 +152,11 @@ RUNTIME_SEAMS = frozenset({
     "__saw_rt_env_get",
     "__saw_rt_env_contains",
     # A child's launch, its end read without the reap, whether its group still
-    # has a member running, the reap, a signal to it, and its pipes.
+    # has a member running, what its group holds in memory, the reap, a signal to it, and its pipes.
     "__saw_rt_proc_start",
     "__saw_rt_proc_exit_status",
     "__saw_rt_proc_group_running",
+    "__saw_rt_proc_group_memory",
     "__saw_rt_proc_reap",
     "__saw_rt_proc_signal",
     "__saw_rt_pipe_open",

@@ -1,0 +1,7 @@
+[package]
+name = "limits"
+version = "0.1.0"
+
+[test]
+timeout = "0"
+memory = "0"

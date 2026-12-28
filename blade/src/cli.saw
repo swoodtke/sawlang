@@ -6,6 +6,7 @@
 // =============================================================================
 
 import blade.manifest.{c_optimize_known}
+import blade.testlimit.{parse_bytes, parse_seconds}
 import std.env.{Env}
 
 /// One `--module-path NAME=DIR` as written: sawc's own flag, passed on.
@@ -43,7 +44,8 @@ public enum BladeCommand: ExplicitCopy {
     case Build(options: BuildOptions),
     case Update,
     case Run(optimize: String, args: Vector<String>),
-    case Test(optimize: String),
+    /// `--timeout` and `--memory` as written, or "" for a flag that was not given.
+    case Test(optimize: String, timeout: String, memory: String),
     case Lint(flags: Vector<String>, options: BuildOptions),
     case Fix(check: Bool, flags: Vector<String>, options: BuildOptions),
     case Clean(target: String),
@@ -151,6 +153,8 @@ public func command_spec(command: String) -> CommandSpec? {
     if command.equals("test") {
         var spec = CommandSpec(command: command, positionals: 0)
         spec.flag("--optimize", true, false)
+        spec.flag("--timeout", true, false)
+        spec.flag("--memory", true, false)
         return move spec
     }
     if command.equals("clean") {
@@ -573,7 +577,21 @@ extension Cli {
         }
         if cmd.equals("test") {
             let optimize = try optimize_of_scan("test", &scanned)
-            return Cli(command: BladeCommand.Test(optimize: optimize))
+            let timeout = scanned.value("--timeout") ?? ""
+            let memory = scanned.value("--memory") ?? ""
+            if scanned.has("--timeout") {
+                match parse_seconds(timeout) {
+                    case Ok(_) -> {},
+                    case Err(why) -> { return ParseError(msg: "blade test: `--timeout {timeout}` {why}") }
+                }
+            }
+            if scanned.has("--memory") {
+                match parse_bytes(memory) {
+                    case Ok(_) -> {},
+                    case Err(why) -> { return ParseError(msg: "blade test: `--memory {memory}` {why}") }
+                }
+            }
+            return Cli(command: BladeCommand.Test(optimize: optimize, timeout: timeout, memory: memory))
         }
         if cmd.equals("lint") {
             let options = try lint_options("lint", &scanned)

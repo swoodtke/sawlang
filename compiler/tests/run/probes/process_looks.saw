@@ -9,7 +9,7 @@
 // prints: a look that fails at the one look before the SIGKILL: Err (resources exhausted)
 // prints: the look at members that are ours and another user's: 1, and when only the other user's runs: 2
 // prints: a member that is another user's, among others: signal Ok true, kill Err (permission denied), then wait gives exited with code 0
-// prints: a member that is another user's, among others: terminate Err (permission denied) in under 1500 ms: true, SIGKILLs at most 3: true, looks from 8 to 40: true
+// prints: a member that is another user's, among others: terminate Err (permission denied) in under 1500 ms: true, SIGKILLs at most 3: true, looks from 3 to 40: true
 // prints: a kill that a member refuses settles the child: Err (permission denied), and its drop is quiet
 // prints: a member that is another user's, alone: signal as the host answers true, terminate Err (permission denied) in under 1500 ms: true
 // prints: a member that is another user's, a terminate cancelled: ended in under 1500 ms: true, a sibling task stood still 10 ms at most 100 ms: true
@@ -180,13 +180,16 @@ func among() unsafe {
     let _ = child.kill()
 }
 
+// The looks: the grace looks once and then after each rest of 20 ms until its 300 ms are spent, 16 at most, and as few as
+// two where a loaded host stretches the rests past them; the settle then looks once a round while a killed member is still
+// listed, its rests doubling from 1 ms, and once more to find only the other user's: at least one, and a few.
 func terminates_among() {
     let child = among_others()
     looks_reset()
     let from = Instant.now()
     let result = verdict(child.terminate(Duration.ms(300)))
     let quick = from.elapsed().as_millis() < 1500
-    print("a member that is another user's, among others: terminate {result} in under 1500 ms: {quick}, SIGKILLs at most 3: {kills_sent() <= 3}, looks from 8 to 40: {looks_made() >= 8 && looks_made() <= 80}")
+    print("a member that is another user's, among others: terminate {result} in under 1500 ms: {quick}, SIGKILLs at most 3: {kills_sent() <= 3}, looks from 3 to 40: {looks_made() >= 3 && looks_made() <= 40}")
     spare_none()
 }
 
