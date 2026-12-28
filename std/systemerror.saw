@@ -337,6 +337,12 @@ extension SystemError {
         SystemError(operation: operation, subject: subject, kind: kind, code: 0)
     }
 
+    // The same failure naming `subject` instead, for a walk that knows the whole
+    // path of what it was working on.
+    public(package) func naming(&self, subject: String) -> SystemError {
+        SystemError(operation: self.operation, subject: subject, kind: self.kind, code: self.code)
+    }
+
     /// Returns the kind of the failure.
     public func kind(&self) -> SystemErrorKind {
         self.kind

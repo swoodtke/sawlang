@@ -1,11 +1,13 @@
 /* The C side of file_watch.saw: it stands in the system's call that arms a
    watch on a file, so a write can be put at an exact place in a re-arming, or the
-   system can answer that it cannot watch; and a limit on open files that the next
-   open reaches. */
+   system can answer that it cannot watch; a write can be put in the look that ends
+   a wait whose time ran out; the open descriptors can be counted; and a limit on
+   open files that the next open reaches. */
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <string.h>
 #include <sys/resource.h>
 #include <unistd.h>
@@ -15,7 +17,7 @@
 #include <sys/inotify.h>
 #endif
 
-enum { HOOK_NONE = 0, HOOK_WRITE_BEFORE = 1, HOOK_WRITE_AFTER = 2, HOOK_REFUSE = 3 };
+enum { HOOK_NONE = 0, HOOK_WRITE_BEFORE = 1, HOOK_WRITE_AFTER = 2, HOOK_REFUSE = 3, HOOK_WRITE_AT_LOOK = 4 };
 
 static int hook_mode;
 static int hook_skip;
@@ -46,7 +48,7 @@ static int this_arming(void) {
     if (hook_mode == HOOK_REFUSE) {
         return -1;
     }
-    if (hook_mode == HOOK_NONE) {
+    if (hook_mode == HOOK_NONE || hook_mode == HOOK_WRITE_AT_LOOK) {
         return 0;
     }
     if (hook_skip > 0) {
@@ -97,6 +99,30 @@ int inotify_add_watch(int fd, const char *path, uint32_t mask) {
     return answer;
 }
 #endif
+
+/* Stands in poll(2): with mode HOOK_WRITE_AT_LOOK set, the first look at one
+   descriptor that asks for no wait appends one byte to the file first, so the
+   change falls in the instant after a wait's time ran out and before the look
+   that ends it. It then answers as the system does. */
+int poll(struct pollfd *fds, nfds_t nfds, int timeout) {
+    int (*real)(struct pollfd *, nfds_t, int) = (int (*)(struct pollfd *, nfds_t, int))dlsym(RTLD_NEXT, "poll");
+    if (hook_mode == HOOK_WRITE_AT_LOOK && nfds == 1 && timeout == 0 && fds[0].events == POLLIN) {
+        hook_mode = HOOK_NONE;
+        put_a_byte();
+    }
+    return real(fds, nfds, timeout);
+}
+
+/* How many descriptors this process holds open. */
+int probe_open_descriptors(void) {
+    int count = 0;
+    for (int fd = 0; fd < 4096; fd++) {
+        if (fcntl(fd, F_GETFD) >= 0) {
+            count++;
+        }
+    }
+    return count;
+}
 
 /* Lowers the limit on open files to the lowest number that is free, so every
    open after it is refused. Returns 0, or -1 when it could not. */

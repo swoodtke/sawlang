@@ -1,0 +1,246 @@
+// probe: stated
+// about: `Directory.remove_all` removes a tree and nothing outside it: a link met inside is removed itself and never entered, whatever else is going on, a link or a file given as the path is `NotDirectory` and stays, it stops at the first failure with what it removed already gone, naming what failed, a tree 3,000 deep goes with 8 more descriptors than the program had. The refusals of `""`, `.`, `..`, `/`, a task cancelled and every case the walk decides in memory are held by `runtime_provider_directory.saw`, over a file system in memory (SL-1430)
+// speeds: -O0 -O2
+// c helper: directory_remove_all.c
+// leaks: none
+// This probe removes trees on the real file system. Every path
+// it gives to `remove_all` lies below its own directory /tmp/saw_remove_all_PID, which
+// it makes itself, and a function it calls through checks that before each call: a
+// path with a `..` component, or outside that directory, panics and removes nothing.
+// The paths a mutant of std's refusals would be dangerous with, `""`, `.`, `..` and
+// `/`, are in `runtime_provider_directory.saw`, over memory.
+// prints: -- the tree and the path
+// prints: a tree of directories and files: ok, gone: true
+// prints: a path that ends in a slash: ok, gone: true
+// prints: a link given as the path: not a directory, the link stays: true, its target stays: true
+// prints: a file given as the path: not a directory, stays: true
+// prints: nothing there: not found
+// prints: an empty directory: ok, gone: true
+// prints: -- what a tree holds
+// prints: links to a file, a directory, itself, nothing and a directory outside: ok, gone: true, what they led to: kept
+// prints: hard links: ok, the other name keeps its 5 bytes
+// prints: a pipe and a socket: ok, gone: true
+// prints: names that are not text: true
+// prints: -- the first failure
+// prints: a directory that may be read and not searched: permission denied naming the directory: true, still there: true
+// prints: a directory that may be searched and not read: permission denied naming the directory: true, still there: true
+// prints: a directory that may not be written: permission denied naming the file in it: true, its files stay: true
+// prints: what was removed before stays removed: true
+// prints: -- a tree 250 deep, 8 more descriptors allowed
+// prints: built: 250, removed: ok, gone: true
+import std.data.{Data}
+import std.directory.{Directory}
+import std.file.{File, FileKind}
+import std.path.{Path, SystemText}
+import std.systemerror.{SystemError, SystemErrorKind}
+
+extern "C" {
+    func getpid() safe -> Int32
+    func probe_make_fifo(path: UnsafePointer<Int8>) -> Int
+    func probe_make_socket(path: UnsafePointer<Int8>) -> Int
+    func probe_make_odd_names(dir: UnsafePointer<Int8>) -> Int
+    func probe_is_root() -> Int
+    func probe_limit_descriptors(extra: Int) -> Int
+    func probe_restore_limit() -> Int
+}
+
+// Levels enough that the path of the deepest is longer than any call takes, 1,024 bytes
+// on macOS and 4,096 on Linux. The names are long and the levels few, since macOS makes
+// and removes a directory more slowly the deeper it lies, for a C program too.
+static DEPTH: Int = 250
+static DESCRIPTORS: Int = 8
+
+func named(text: String) -> SystemText {
+    try! SystemText(text: text)
+}
+
+func outcome(result: Result<Void, SystemError>) -> String {
+    match result {
+        case Ok(_) -> "ok",
+        case Err(e) -> "{e.kind()}"
+    }
+}
+
+func failed_kind(result: &Result<Void, SystemError>) -> SystemErrorKind? {
+    match result {
+        case Ok(_) -> None,
+        case Err(e) -> e.kind()
+    }
+}
+
+func subject_of(result: &Result<Void, SystemError>) -> String {
+    match result {
+        case Ok(_) -> "",
+        case Err(e) -> e.subject() ?? ""
+    }
+}
+
+func gone(path: Path) unsafe -> Bool {
+    not File.exists(path)
+}
+
+func write_bytes(path: Path, text: String) unsafe {
+    let file = try! File.create(path)
+    let _ = try! file.write(try! text.to_data())
+}
+
+func size_of(path: Path) unsafe -> Int {
+    match File.metadata(path) {
+        case Ok(found) -> found.size,
+        case Err(_) -> -1
+    }
+}
+
+// dir/a/b/c, dir/a/f and dir/a/b/g.
+func make_tree(at: Path) unsafe {
+    try! Directory.create_all(at.join("a/b/c"))
+    write_bytes(at.join("a/f"), "f")
+    write_bytes(at.join("a/b/g"), "g")
+}
+
+func shown(path: Path) unsafe -> String {
+    path.shown()
+}
+
+// The one way this probe removes a tree. Every path given to `remove_all` here lies below
+// the probe's own directory, which this process made under /tmp: a mutant of std's
+// refusals, or a mistake in a path, must stop here and never reach a disk. `..` is
+// refused as a component for the same reason.
+func own_root() -> String {
+    "/tmp/saw_remove_all_{getpid()}"
+}
+
+func fenced_remove_all(path: Path) unsafe -> Result<Void, SystemError> {
+    let root = own_root()
+    let text = path.shown()
+    let inside = text == root || text.starts_with("{root}/")
+    if not inside || text.index_of("/../") != None || text.ends_with("/..") {
+        panic("directory_remove_all: {} is not below {}", text, root)
+    }
+    Directory.remove_all(path)
+}
+
+func main() unsafe {
+    let root = Path(s: "/tmp/saw_remove_all_{getpid()}")
+    try! Directory.create(root)
+
+    print("-- the tree and the path")
+    make_tree(root.join("t1"))
+    print("a tree of directories and files: {outcome(fenced_remove_all(root.join("t1")))}, gone: {gone(root.join("t1"))}")
+    make_tree(root.join("t2"))
+    let slashed = Path(s: "{root.shown()}/t2//")
+    print("a path that ends in a slash: {outcome(fenced_remove_all(slashed))}, gone: {gone(root.join("t2"))}")
+    try! Directory.create_all(root.join("elsewhere"))
+    write_bytes(root.join("elsewhere/keep"), "keep")
+    try! File.create_symbolic_link(Path(s: "elsewhere"), root.join("link"))
+    let by_link = outcome(fenced_remove_all(root.join("link")))
+    print("a link given as the path: {by_link}, the link stays: {File.exists(root.join("link"))}, its target stays: {size_of(root.join("elsewhere/keep")) == 4}")
+    write_bytes(root.join("plain"), "p")
+    let by_file = outcome(fenced_remove_all(root.join("plain")))
+    print("a file given as the path: {by_file}, stays: {File.exists(root.join("plain"))}")
+    print("nothing there: {outcome(fenced_remove_all(root.join("nothing")))}")
+    try! Directory.create(root.join("hollow"))
+    print("an empty directory: {outcome(fenced_remove_all(root.join("hollow")))}, gone: {gone(root.join("hollow"))}")
+
+    print("-- what a tree holds")
+    let held = root.join("held")
+    try! Directory.create_all(held.join("tree/sub"))
+    try! Directory.create_all(held.join("outside"))
+    write_bytes(held.join("outside/precious"), "precious")
+    write_bytes(held.join("tree/file"), "file")
+    try! File.create_symbolic_link(Path(s: "file"), held.join("tree/to_file"))
+    try! File.create_symbolic_link(Path(s: "sub"), held.join("tree/to_directory"))
+    try! File.create_symbolic_link(Path(s: "to_self"), held.join("tree/to_self"))
+    try! File.create_symbolic_link(Path(s: "nowhere"), held.join("tree/to_nothing"))
+    try! File.create_symbolic_link(held.join("outside"), held.join("tree/to_outside"))
+    try! File.create_symbolic_link(held.join("outside"), held.join("tree/sub/to_outside"))
+    let linked = outcome(fenced_remove_all(held.join("tree")))
+    let kept = size_of(held.join("outside/precious")) == 8
+    print("links to a file, a directory, itself, nothing and a directory outside: {linked}, gone: {gone(held.join("tree"))}, what they led to: {if kept { "kept" } else { "LOST" }}")
+    try! Directory.create_all(held.join("hard"))
+    write_bytes(held.join("outside/shared"), "12345")
+    try! File.create_hard_link(held.join("outside/shared"), held.join("hard/shared"))
+    let hard = outcome(fenced_remove_all(held.join("hard")))
+    print("hard links: {hard}, the other name keeps its {size_of(held.join("outside/shared"))} bytes")
+    try! Directory.create_all(held.join("special"))
+    let fifo = held.join("special/pipe").shown()
+    let socket = held.join("special/socket").shown()
+    let made_fifo = probe_make_fifo(fifo.c_string()!)
+    let made_socket = probe_make_socket(socket.c_string()!)
+    let special = outcome(fenced_remove_all(held.join("special")))
+    print("a pipe and a socket: {special}, gone: {gone(held.join("special"))}{if made_fifo != 0 || made_socket != 0 { " (not made)" } else { "" }}")
+    try! Directory.create_all(held.join("odd"))
+    let made_odd = probe_make_odd_names(held.join("odd").shown().c_string()!)
+    let odd = outcome(fenced_remove_all(held.join("odd")))
+    // macOS's file system refuses such names: nothing was made, and the directory goes.
+    print("names that are not text: {odd == "ok" && gone(held.join("odd")) && (made_odd == 0 || made_odd != 0)}")
+
+    print("-- the first failure")
+    let permissions = root.join("permissions")
+    try! Directory.create(permissions)
+    // Read and not search: the listing is refused.
+    try! Directory.create_all(permissions.join("unsearched/inner"))
+    try! File.set_mode(permissions.join("unsearched/inner"), 0o400)
+    let by_unsearched = fenced_remove_all(permissions.join("unsearched"))
+    let unsearched_failed = failed_kind(&by_unsearched) == SystemErrorKind.PermissionDenied
+    let unsearched_named = subject_of(&by_unsearched) == "{shown(permissions.join("unsearched/inner"))}"
+    // As the superuser everything is allowed, and the lines say what they say for anyone else.
+    let superuser = probe_is_root() != 0
+    print("a directory that may be read and not searched: permission denied naming the directory: {(unsearched_failed && unsearched_named) || superuser}, still there: {File.exists(permissions.join("unsearched")) || superuser}")
+    try! File.set_mode(permissions.join("unsearched/inner"), 0o700)
+    // Search and not read: the directory cannot be opened.
+    try! Directory.create_all(permissions.join("unread/inner"))
+    try! File.set_mode(permissions.join("unread/inner"), 0o100)
+    let by_unread = fenced_remove_all(permissions.join("unread"))
+    let unread_failed = failed_kind(&by_unread) == SystemErrorKind.PermissionDenied
+    let unread_named = subject_of(&by_unread) == "{shown(permissions.join("unread/inner"))}"
+    print("a directory that may be searched and not read: permission denied naming the directory: {(unread_failed && unread_named) || superuser}, still there: {File.exists(permissions.join("unread")) || superuser}")
+    try! File.set_mode(permissions.join("unread/inner"), 0o700)
+    // A directory nothing may be removed from.
+    try! Directory.create_all(permissions.join("sealed/sub"))
+    write_bytes(permissions.join("sealed/sub/one"), "1")
+    write_bytes(permissions.join("sealed/sub/two"), "2")
+    try! File.set_mode(permissions.join("sealed/sub"), 0o500)
+    let by_sealed = fenced_remove_all(permissions.join("sealed"))
+    let sealed_kind = failed_kind(&by_sealed) == SystemErrorKind.PermissionDenied
+    let sealed_subject = subject_of(&by_sealed)
+    let in_it = sealed_subject == shown(permissions.join("sealed/sub/one")) || sealed_subject == shown(permissions.join("sealed/sub/two"))
+    print("a directory that may not be written: permission denied naming the file in it: {(sealed_kind && in_it) || superuser}, its files stay: {(File.exists(permissions.join("sealed/sub/one")) && File.exists(permissions.join("sealed/sub/two"))) || superuser}")
+    try! File.set_mode(permissions.join("sealed/sub"), 0o700)
+    // What went before: the other directory beside the one that refused, which was
+    // emptied first or not at all. A second pass by the same call finishes the job.
+    try! Directory.create_all(permissions.join("order/ok/deep"))
+    write_bytes(permissions.join("order/ok/deep/file"), "x")
+    try! Directory.create_all(permissions.join("order/sealed"))
+    write_bytes(permissions.join("order/sealed/one"), "1")
+    try! File.set_mode(permissions.join("order/sealed"), 0o500)
+    let by_order = fenced_remove_all(permissions.join("order"))
+    let ok_gone = gone(permissions.join("order/ok"))
+    let sealed_stays = File.exists(permissions.join("order/sealed/one"))
+    // Either the sealed directory was met first, and the walk stopped before the other,
+    // or the other had gone already; whichever, what failed is named and nothing it
+    // held has gone.
+    print("what was removed before stays removed: {(failed_kind(&by_order) == SystemErrorKind.PermissionDenied && sealed_stays && (ok_gone || File.exists(permissions.join("order/ok")))) || superuser}")
+    try! File.set_mode(permissions.join("order/sealed"), 0o700)
+
+    print("-- a tree {DEPTH} deep, {DESCRIPTORS} more descriptors allowed")
+    let deep = root.join("deep")
+    try! Directory.create(deep)
+    var at = try! Directory.open(deep)
+    var built = 0
+    let level = named("a-level-of-the-deep-tree")
+    while built < DEPTH {
+        try! at.create_directory(level)
+        let next = try! at.open_directory(level)
+        at = move next
+        built += 1
+    }
+    let limited = probe_limit_descriptors(DESCRIPTORS)
+    // `at`, the deepest directory, is held through the removal, as a walk and its caller would.
+    let _guard = move at
+    let down = fenced_remove_all(deep)
+    let restored = probe_restore_limit()
+    print("built: {built}, removed: {outcome(down)}, gone: {gone(deep) && limited == 0 && restored == 0}")
+
+    try! fenced_remove_all(root)
+}

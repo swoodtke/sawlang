@@ -1,13 +1,15 @@
-//! `Directory`: listing, creating and removing directories.
+//! `Directory`: listing, creating and removing directories, and a directory
+//! held open, in which each name is looked up by itself.
 //!
 //! Every operation is synchronous: none suspends, so the calling thread waits
 //! in the system call until it returns. That is prompt on a healthy local
 //! disk, and unbounded on a network filesystem that has stopped answering.
 
 import std.env.{c_string_length}
-import std.file.{FileKind, read_kind}
-import std.path.{Path}
-import std.systemerror.{SystemError, SystemErrorKind}
+import std.file.{File, FileAccess, FileKind, FileMetadata, TimeChange, access_bits, file_kind, metadata_of,
+                 read_kind, time_change_words, FOLLOW, NO_FOLLOW, STATUS_WORDS, TIME_WORDS}
+import std.path.{Path, SystemText}
+import std.systemerror.{SystemError, SystemErrorKind, system_error_kind}
 
 extern "C" {
     // The stream, or NULL with the positive tag stored through `status_out`
@@ -32,6 +34,25 @@ extern "C" {
     func __saw_rt_fs_getcwd(status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>?
     // Gives back text a seam handed out as the caller's to free (runtime/ABI.md).
     func __saw_rt_release_text(text: UnsafePointer<Int8>)
+    // The seams of a directory held open (runtime/ABI.md, "The directory seams").
+    // `directory` is the descriptor of the open directory, and the path is then one
+    // component of it, which the runtime checks.
+    func __saw_rt_fs_directory_open(directory: Int, path: UnsafePointer<Int8>, follow: Int) -> Int
+    func __saw_rt_fs_directory_entries(fd: Int, status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>?
+    func __saw_rt_fs_dirent_kind(entry: UnsafePointer<Int8>) -> Int
+    func __saw_rt_fs_remove_at(directory: Int, path: UnsafePointer<Int8>, what: Int) -> Int
+    func __saw_rt_fs_mkdir_at(directory: Int, path: UnsafePointer<Int8>, mode: Int) -> Int
+    func __saw_rt_fs_rename_at(from_directory: Int, from: UnsafePointer<Int8>, to_directory: Int, to: UnsafePointer<Int8>) -> Int
+    func __saw_rt_fs_status(directory: Int, path: UnsafePointer<Int8>, follow: Int, out: UnsafePointer<Int64>, count: Int) -> Int
+    func __saw_rt_descriptor_status(fd: Int, out: UnsafePointer<Int64>, count: Int) -> Int
+    func __saw_rt_fs_access(directory: Int, path: UnsafePointer<Int8>, wanted: Int, follow: Int) -> Int
+    func __saw_rt_fs_set_mode(directory: Int, path: UnsafePointer<Int8>, mode: Int, follow: Int) -> Int
+    func __saw_rt_fs_set_times(directory: Int, path: UnsafePointer<Int8>, follow: Int, times: UnsafePointer<Int64>) -> Int
+    func __saw_rt_fs_set_owner(directory: Int, path: UnsafePointer<Int8>, owner: Int, group: Int, follow: Int) -> Int
+    func __saw_rt_fs_link(existing_directory: Int, existing: UnsafePointer<Int8>, new_directory: Int, new: UnsafePointer<Int8>, follow: Int) -> Int
+    func __saw_rt_fs_symlink(text: UnsafePointer<Int8>, directory: Int, path: UnsafePointer<Int8>) -> Int
+    func __saw_rt_fs_readlink(directory: Int, path: UnsafePointer<Int8>, status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>?
+    func __saw_rt_descriptor_close(fd: Int) -> Int
 }
 
 // The most a directory's creation permission may hold; the runtime refuses more.
@@ -39,9 +60,78 @@ static MAX_DIRECTORY_MODE: Int = 0o777
 static DOT: Int8 = 46
 static SEPARATOR: Byte = 47
 
-/// Directory operations, as static methods; never constructed.
+// What `__saw_rt_fs_remove_at` removes, and the two ids `set_owner` keeps.
+static REMOVE_NAME: Int = 0
+static REMOVE_DIRECTORY: Int = 1
+static KEEP_ID: Int = -1
+static NOT_OPEN: Int = -1
+// The words of the status record a walk reads: through the device and the number.
+static IDENTITY_WORDS: Int = 8
+static DEVICE_WORD: Int = 6
+static INODE_WORD: Int = 7
+static NO_PERMISSION: Int = 0
+// The portable open modes `File.opened_in` takes, by number.
+static OPEN_READ: Int = 0
+static OPEN_CREATE: Int = 1
+static OPEN_CREATE_NEW: Int = 3
+
+/// A directory, either by its static functions, which take a path, or held
+/// open: a value that names what is inside it by one component, so that a link
+/// somebody puts in its place meanwhile leads nowhere. Dropping it closes it.
+///
+/// A name in a held directory is one component: an empty one, `.`, `..` or one
+/// with a `/` is `InvalidArgument`, refused by the runtime. A link in the last
+/// place of a name is not followed unless the call says `follow_links: true`,
+/// where `File.open(path)` follows it; a call that would make or empty a file
+/// through a link it must not follow is `InvalidArgument` and does nothing.
+/// Hold a directory when something else may be changing the tree under it:
+/// `rm -r`, `cp -r` and `find` do, and a path joined by hand does not.
+///
+/// ```saw
+/// import std.directory.{Directory}
+/// import std.path.{Path, SystemText}
+/// import std.systemerror.{SystemError}
+///
+/// func main() -> Result<Void, SystemError> {
+///     let notes = try Directory.open(Path(s: "notes"))
+///     let draft = try SystemText(text: "draft.txt")
+///     let file = try notes.open_file(draft)
+///     print((try file.metadata()).size)
+/// }
+/// ```
 public struct Directory {
-    private unused: Int
+    private descriptor: Int
+}
+
+/// What one step of a listing found: a name, and what kind of file it is when
+/// the file system says so without asking the disk.
+@synthesize
+public struct DirectoryEntry: Copy {
+    /// The name, one component and never `.` or `..`.
+    name: SystemText
+    /// What the file is, or `None` where the file system does not say; ask
+    /// `Directory.metadata` with the name then.
+    kind: FileKind?
+    // Keeps a program from building one, so that a field added later breaks no
+    // program that reads this.
+    private sealed: Bool
+}
+
+/// A listing of a directory, from its beginning, read one entry at a time.
+/// It holds a descriptor of its own, so listing again, and listing twice at
+/// once, take nothing from each other. Dropping it closes it.
+public struct DirectoryEntries: NoCopy {
+    private stream: UnsafePointer<Int8>?
+}
+
+// The levels a walk is in, from the tree's root: what the directory is called
+// in the one above it, and which directory that is. Plain numbers, so a walk
+// compares the way up with what it noted on the way down.
+@synthesize
+struct Level: Copy {
+    name: SystemText
+    above_device: Int64
+    above_inode: Int64
 }
 
 extension Directory {
@@ -254,6 +344,580 @@ extension Directory {
             case Err(_) -> false
         }
     }
+}
+
+extension Directory {
+    /// Opens the directory at `path`, to look things up in it by name.
+    ///
+    /// A link in the last place of `path` is followed unless `follow_links` is
+    /// `false`, which makes it `NotDirectory`, as a file is. A link on the way is
+    /// always followed: only the names looked up in the held directory are
+    /// protected.
+    ///
+    /// Returns `Err(SystemError)` naming `path`, with the reason open(2)
+    /// refused, such as `NotFound`, `NotDirectory` or `PermissionDenied`; a path
+    /// holding a NUL byte is `InvalidArgument`.
+    ///
+    /// ```saw
+    /// import std.directory.{Directory}
+    /// import std.path.{Path}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     let here = try Directory.open(Path(s: "."))
+    ///     print((try here.metadata()).links > 0)       // prints: true
+    /// }
+    /// ```
+    public static func open(path: Path, follow_links: Bool = true) unsafe -> Result<Directory, SystemError> {
+        if path.has_nul() {
+            return SystemError.raised("open", SystemErrorKind.InvalidArgument, path.shown())
+        }
+        let fd = __saw_rt_fs_directory_open(NOT_OPEN, path.c_bytes(), if follow_links { FOLLOW } else { NO_FOLLOW })
+        if fd < 0 {
+            return SystemError.of("open", 0 - fd, path.shown())
+        }
+        Directory(descriptor: fd)
+    }
+
+    /// Returns what the system records about this directory itself.
+    ///
+    /// It describes the directory held, not whatever the name it was opened by
+    /// leads to now, so it still answers after the directory is moved or its
+    /// last name removed.
+    public func metadata(&self) unsafe -> Result<FileMetadata, SystemError> {
+        var words = [0 as Int64; STATUS_WORDS]
+        let record = (&var words) as UnsafePointer<Int64>
+        let given = __saw_rt_descriptor_status(self.descriptor, record, STATUS_WORDS)
+        if given < 0 {
+            return SystemError.of("fstat", 0 - given)
+        }
+        metadata_of("fstat", None, record, given)
+    }
+
+    /// Returns the directory that holds this one now.
+    ///
+    /// After this directory was moved, that is its new parent, so a walk that
+    /// noted the parent it went down from compares what it gets with its note
+    /// (`FileMetadata.is_same_file`) and stops when they differ. The root of a
+    /// file system is its own parent.
+    ///
+    /// ```saw
+    /// import std.directory.{Directory}
+    /// import std.path.{Path}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     let here = try Directory.open(Path(s: "."))
+    ///     let above = try here.open_parent()
+    ///     print((try above.metadata()).links > 0)      // prints: true
+    /// }
+    /// ```
+    public func open_parent(&self) unsafe -> Result<Directory, SystemError> {
+        let up = Path(s: "..")
+        let fd = __saw_rt_fs_directory_open(self.descriptor, up.c_bytes(), NO_FOLLOW)
+        if fd < 0 {
+            return SystemError.of("open", 0 - fd, "..")
+        }
+        Directory(descriptor: fd)
+    }
+
+    /// Starts a listing of this directory from its beginning.
+    ///
+    /// Each call makes a listing of its own with its own position, so two may be
+    /// read side by side, and a directory read again after it changed lists what
+    /// it holds then. A directory that may be read and not searched is
+    /// `PermissionDenied`.
+    ///
+    /// ```saw
+    /// import std.directory.{Directory}
+    /// import std.path.{Path}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     let here = try Directory.open(Path(s: "."))
+    ///     var listing = try here.entries()
+    ///     var count = 0
+    ///     while let _entry = try listing.next() {
+    ///         count += 1
+    ///     }
+    ///     print(count > 0)                             // prints: true
+    /// }
+    /// ```
+    public func entries(&self) unsafe -> Result<DirectoryEntries, SystemError> {
+        var status = 0
+        guard let stream = __saw_rt_fs_directory_entries(self.descriptor, (&var status) as UnsafePointer<Int>) else {
+            return SystemError.of("opendir", status)
+        }
+        DirectoryEntries(stream: stream)
+    }
+
+    /// Opens the directory `name` in this one.
+    ///
+    /// A link in `name` is `NotDirectory` unless `follow_links` is `true`. The
+    /// directory is opened before anyone believes what a listing said it was.
+    ///
+    /// Returns `Err(SystemError)` naming `name`, with the reason openat(2)
+    /// refused, such as `NotFound`, `NotDirectory` or `PermissionDenied`; a name
+    /// that is not one component is `InvalidArgument`.
+    public func open_directory(&self, name: SystemText, follow_links: Bool = false) unsafe -> Result<Directory, SystemError> {
+        // The one name std reads itself: this seam alone takes `..`, for
+        // `open_parent`, and a name given here must not lead up.
+        if name.is("..") {
+            return SystemError.raised("openat", SystemErrorKind.InvalidArgument, name.shown())
+        }
+        let entry = Path(s: name)
+        let fd = __saw_rt_fs_directory_open(self.descriptor, entry.c_bytes(), if follow_links { FOLLOW } else { NO_FOLLOW })
+        if fd < 0 {
+            return SystemError.of("openat", 0 - fd, name.shown())
+        }
+        Directory(descriptor: fd)
+    }
+
+    /// Opens the file `name` in this directory for reading.
+    ///
+    /// A link in `name` is `InvalidArgument` and opens nothing unless
+    /// `follow_links` is `true`. Otherwise it is `File.open`, and the file it
+    /// gives is any other.
+    public func open_file(&self, name: SystemText, follow_links: Bool = false) unsafe -> Result<File, SystemError> {
+        File.opened_in(self.descriptor, Path(s: name), OPEN_READ, NO_PERMISSION, follow_links)
+    }
+
+    /// Creates the file `name` in this directory for writing, emptying a file
+    /// already there, as `File.create` does for a path.
+    ///
+    /// `mode` is as `File.create` has it. A link in `name` is `InvalidArgument`,
+    /// and nothing is made or emptied through it, unless `follow_links` is `true`.
+    public func create_file(&self, name: SystemText, mode: Int = 0o666, follow_links: Bool = false) unsafe -> Result<File, SystemError> {
+        File.opened_in(self.descriptor, Path(s: name), OPEN_CREATE, mode, follow_links)
+    }
+
+    /// Creates the file `name` in this directory for writing, and fails with
+    /// `AlreadyExists` when anything is there, a link included, as
+    /// `File.create_new` does for a path.
+    public func create_new_file(&self, name: SystemText, mode: Int = 0o666) unsafe -> Result<File, SystemError> {
+        File.opened_in(self.descriptor, Path(s: name), OPEN_CREATE_NEW, mode, false)
+    }
+
+    /// Removes the name `name` from this directory, whatever is not a directory
+    /// there: a file, a pipe, or a link itself, never what it leads to.
+    ///
+    /// A directory is `IsDirectory` on Linux and `PermissionDenied` on macOS;
+    /// `remove_directory` removes one.
+    public func remove_file(&self, name: SystemText) unsafe -> Result<Void, SystemError> {
+        let entry = Path(s: name)
+        let status = __saw_rt_fs_remove_at(self.descriptor, entry.c_bytes(), REMOVE_NAME)
+        if status != 0 {
+            return SystemError.of("unlinkat", 0 - status, name.shown())
+        }
+        return
+    }
+
+    /// Removes the empty directory `name` from this directory.
+    ///
+    /// A directory that has entries is `DirectoryNotEmpty`, and anything that
+    /// is not a directory, a link to one included, is `NotDirectory`.
+    public func remove_directory(&self, name: SystemText) unsafe -> Result<Void, SystemError> {
+        let entry = Path(s: name)
+        let status = __saw_rt_fs_remove_at(self.descriptor, entry.c_bytes(), REMOVE_DIRECTORY)
+        if status != 0 {
+            return SystemError.of("unlinkat", 0 - status, name.shown())
+        }
+        return
+    }
+
+    /// Makes the directory `name` in this one, with the permissions `mode` less
+    /// the creation mask, as `Directory.create` does for a path.
+    public func create_directory(&self, name: SystemText, mode: Int = 0o777) unsafe -> Result<Void, SystemError> {
+        let entry = Path(s: name)
+        let status = __saw_rt_fs_mkdir_at(self.descriptor, entry.c_bytes(), mode)
+        if status != 0 {
+            return SystemError.of("mkdirat", 0 - status, name.shown())
+        }
+        return
+    }
+
+    /// Renames `name` in this directory to `new_name` in `to`, replacing a file
+    /// already there, as `File.rename` does. A link is renamed itself.
+    ///
+    /// Both names are one component each. `to` may be this directory.
+    public func rename(&self, name: SystemText, to: &Directory, new_name: SystemText) unsafe -> Result<Void, SystemError> {
+        let from = Path(s: name)
+        let target = Path(s: new_name)
+        let status = __saw_rt_fs_rename_at(self.descriptor, from.c_bytes(), to.descriptor, target.c_bytes())
+        if status != 0 {
+            return SystemError.of("renameat", 0 - status, name.shown())
+        }
+        return
+    }
+
+    /// Returns what the system records about `name` in this directory, as
+    /// `File.metadata` does for a path: a link is itself unless `follow_links`
+    /// is `true`.
+    public func metadata(&self, name: SystemText, follow_links: Bool = false) unsafe -> Result<FileMetadata, SystemError> {
+        let operation = if follow_links { "fstatat" } else { "lfstatat" }
+        let entry = Path(s: name)
+        var words = [0 as Int64; STATUS_WORDS]
+        let record = (&var words) as UnsafePointer<Int64>
+        let given = __saw_rt_fs_status(self.descriptor, entry.c_bytes(), if follow_links { FOLLOW } else { NO_FOLLOW }, record, STATUS_WORDS)
+        if given < 0 {
+            return SystemError.of(operation, 0 - given, name.shown())
+        }
+        metadata_of(operation, name.shown(), record, given)
+    }
+
+    /// Returns whether this process may use `name` in this directory as
+    /// `access` says, as `File.permits` does for a path.
+    ///
+    /// A link in `name` is asked about itself unless `follow_links` is `true`;
+    /// Linux answers a link's own permissions `Unsupported`.
+    public func permits(&self, name: SystemText, access: FileAccess, follow_links: Bool = false) unsafe -> Result<Bool, SystemError> {
+        let entry = Path(s: name)
+        let status = __saw_rt_fs_access(self.descriptor, entry.c_bytes(), access_bits(access), if follow_links { FOLLOW } else { NO_FOLLOW })
+        if status == 0 {
+            return true
+        }
+        let kind = system_error_kind(0 - status)
+        if kind == SystemErrorKind.PermissionDenied || kind == SystemErrorKind.ReadOnlyFileSystem {
+            return false
+        }
+        return SystemError.of("faccessat", 0 - status, name.shown())
+    }
+
+    /// Returns the path the symbolic link `name` holds, as `File.read_symbolic_link`
+    /// does for a path.
+    public func read_symbolic_link(&self, name: SystemText) unsafe -> Result<Path, SystemError> {
+        let entry = Path(s: name)
+        var status = 0
+        guard let held = __saw_rt_fs_readlink(self.descriptor, entry.c_bytes(), (&var status) as UnsafePointer<Int>) else {
+            return SystemError.of("readlinkat", status, name.shown())
+        }
+        let target = Path.from_system(held, c_string_length(held))
+        __saw_rt_release_text(held)
+        target
+    }
+
+    /// Makes `name` in this directory a symbolic link that holds `target`, as
+    /// `File.create_symbolic_link` does for a path.
+    public func create_symbolic_link(&self, target: Path, name: SystemText) unsafe -> Result<Void, SystemError> {
+        if target.has_nul() {
+            return SystemError.raised("symlinkat", SystemErrorKind.InvalidArgument, name.shown())
+        }
+        let entry = Path(s: name)
+        let status = __saw_rt_fs_symlink(target.c_bytes(), self.descriptor, entry.c_bytes())
+        if status != 0 {
+            return SystemError.of("symlinkat", 0 - status, name.shown())
+        }
+        return
+    }
+
+    /// Makes `link_name` in `into` a second name of the file `name` in this
+    /// directory, as `File.create_hard_link` does for paths. A link in `name`
+    /// is made a name of itself unless `follow_links` is `true`.
+    public func create_hard_link(&self, name: SystemText, into: &Directory, link_name: SystemText, follow_links: Bool = false) unsafe -> Result<Void, SystemError> {
+        let existing = Path(s: name)
+        let made = Path(s: link_name)
+        let status = __saw_rt_fs_link(self.descriptor, existing.c_bytes(), into.descriptor, made.c_bytes(), if follow_links { FOLLOW } else { NO_FOLLOW })
+        if status != 0 {
+            return SystemError.of("linkat", 0 - status, link_name.shown())
+        }
+        return
+    }
+
+    /// Sets the permissions of `name` in this directory, as `File.set_mode`
+    /// does for a path, but a link is itself unless `follow_links` is `true`.
+    public func set_mode(&self, name: SystemText, mode: Int, follow_links: Bool = false) unsafe -> Result<Void, SystemError> {
+        let entry = Path(s: name)
+        let status = __saw_rt_fs_set_mode(self.descriptor, entry.c_bytes(), mode, if follow_links { FOLLOW } else { NO_FOLLOW })
+        if status != 0 {
+            return SystemError.of("fchmodat", 0 - status, name.shown())
+        }
+        return
+    }
+
+    /// Sets the times of `name` in this directory, as `File.set_times` does for
+    /// a path, but a link is itself unless `follow_links` is `true`.
+    public func set_times(&self, name: SystemText, accessed: TimeChange = TimeChange.Keep, modified: TimeChange = TimeChange.Keep,
+                          follow_links: Bool = false) unsafe -> Result<Void, SystemError> {
+        var words = [0 as Int64; 2 * TIME_WORDS]
+        let record = (&var words) as UnsafePointer<Int64>
+        if not time_change_words(accessed, record, 0) || not time_change_words(modified, record, TIME_WORDS) {
+            return SystemError.raised("utimensat", SystemErrorKind.InvalidArgument, name.shown())
+        }
+        let entry = Path(s: name)
+        let status = __saw_rt_fs_set_times(self.descriptor, entry.c_bytes(), if follow_links { FOLLOW } else { NO_FOLLOW }, record)
+        if status != 0 {
+            return SystemError.of("utimensat", 0 - status, name.shown())
+        }
+        return
+    }
+
+    /// Sets the owner and the group of `name` in this directory, as
+    /// `File.set_owner` does for a path, but a link is itself unless
+    /// `follow_links` is `true`.
+    public func set_owner(&self, name: SystemText, owner: Int? = None, group: Int? = None, follow_links: Bool = false) unsafe -> Result<Void, SystemError> {
+        let new_owner = owner ?? KEEP_ID
+        let new_group = group ?? KEEP_ID
+        if (owner != None && new_owner < 0) || (group != None && new_group < 0) {
+            return SystemError.raised("fchownat", SystemErrorKind.InvalidArgument, name.shown())
+        }
+        let entry = Path(s: name)
+        let status = __saw_rt_fs_set_owner(self.descriptor, entry.c_bytes(), new_owner, new_group, if follow_links { FOLLOW } else { NO_FOLLOW })
+        if status != 0 {
+            return SystemError.of("fchownat", 0 - status, name.shown())
+        }
+        return
+    }
+}
+
+extension Directory: NoCopy {
+    // The descriptor is the directory's alone, so closing it here loses nothing.
+    public func deinit(&var self) unsafe {
+        if self.descriptor >= 0 {
+            let _ = __saw_rt_descriptor_close(self.descriptor)
+        }
+    }
+}
+
+extension DirectoryEntries {
+    /// Returns the next entry, or `None` at the end of the listing.
+    ///
+    /// `.` and `..` are left out. The order is the system's and unspecified. A
+    /// file made or removed during the listing may or may not be seen, and none
+    /// is seen twice by a system that keeps its entries in order. A name that is
+    /// not UTF-8 is an entry like any other.
+    ///
+    /// Returns `Err(SystemError)` with the reason readdir(3) failed, and
+    /// `ResourcesExhausted` when a name cannot be held.
+    public func next(&var self) unsafe -> Result<DirectoryEntry?, SystemError> {
+        guard let stream = self.stream else {
+            return SystemError.raised("readdir", SystemErrorKind.InvalidArgument)
+        }
+        while true {
+            // A failure is told from the end by the status, which every call writes.
+            var status = 0
+            guard let found = __saw_rt_fs_readdir(stream, (&var status) as UnsafePointer<Int>) else {
+                if status != 0 {
+                    return SystemError.of("readdir", status)
+                }
+                return None
+            }
+            let name = __saw_rt_fs_dirent_name(found)
+            if is_dot_entry(name) {
+                continue
+            }
+            let held = try SystemText.of(name, c_string_length(name)) catch {
+                return SystemError.raised("readdir", SystemErrorKind.ResourcesExhausted)
+            }
+            let said = __saw_rt_fs_dirent_kind(found)
+            let kind: FileKind? = if said < 0 { None } else { file_kind(said as Int64) }
+            return DirectoryEntry(name: held, kind: kind, sealed: true)
+        }
+        None
+    }
+}
+
+extension DirectoryEntries {
+    // Closes the stream, and the descriptor of its own it holds.
+    public func deinit(&var self) unsafe {
+        if let stream = self.stream {
+            let _ = __saw_rt_fs_closedir(stream)
+        }
+    }
+}
+
+// The directory and the number of one open directory, from its status record.
+struct Identity {
+    device: Int64
+    inode: Int64
+}
+
+func identity_of(directory: &Directory) unsafe -> Result<Identity, SystemError> {
+    var words = [0 as Int64; IDENTITY_WORDS]
+    let record = (&var words) as UnsafePointer<Int64>
+    let given = __saw_rt_descriptor_status(directory.descriptor, record, IDENTITY_WORDS)
+    if given < 0 {
+        return SystemError.of("fstat", 0 - given)
+    }
+    // A system that numbers no files cannot say that a way up leads back to where
+    // it came from, which the walk's safety rests on.
+    if given < IDENTITY_WORDS || (record[DEVICE_WORD] == 0 && record[INODE_WORD] == 0) {
+        return SystemError.raised("fstat", SystemErrorKind.Unsupported)
+    }
+    Identity(device: record[DEVICE_WORD], inode: record[INODE_WORD])
+}
+
+// Whether the system text `name` is `.` or `..`.
+func is_dot_name(name: SystemText) -> Bool {
+    name.is(".") || name.is("..")
+}
+
+// The path of the directory a walk is in, for the error that names it: the path
+// the walk was given, then each level below the root.
+func walk_subject(root: &Path, levels: &Vector<Level>, leaf: SystemText?) unsafe -> String {
+    var at = root
+    var k = 1
+    while k < levels.len() {
+        at = at.join(levels[k].name)
+        k = k + 1
+    }
+    if let last = leaf {
+        at = at.join(last)
+    }
+    at.shown()
+}
+
+// The path of the directory a walk is leaving, whose place `level` is no longer in
+// `levels`. Asked for by an error alone: a path is as long as the tree is deep, and
+// one made at each level would cost the square of the depth.
+func left_subject(root: &Path, levels: &Vector<Level>, level: &Level) unsafe -> String {
+    if levels.is_empty() {
+        return root.shown()
+    }
+    walk_subject(&root, &levels, level.name)
+}
+
+// Opens the root of a walk by its parent, and notes the root's place in `levels`.
+// The parent is let go when this returns, so a walk holds one directory up there.
+func open_walk_root(path: &Path, levels: &var Vector<Level>) unsafe -> Result<Directory, SystemError> {
+    let shown = path.shown()
+    let whole = try path.to_system_text()
+    // `rm -r dir/` names `dir`.
+    var end = whole.len()
+    while end > 1 && whole.byte_at(end - 1) == SEPARATOR {
+        end = end - 1
+    }
+    let trimmed = Path(s: whole.substring(0, end))
+    guard let name = trimmed.file_name() else {
+        return SystemError.raised("remove_all", SystemErrorKind.InvalidArgument, shown)
+    }
+    if is_dot_name(name) {
+        return SystemError.raised("remove_all", SystemErrorKind.InvalidArgument, shown)
+    }
+    let above_path = trimmed.parent() ?? Path(s: ".")
+    let above = try Directory.open(above_path, true) catch { return error.naming(shown) }
+    let above_at = try identity_of(&above) catch { return error.naming(shown) }
+    let root = try above.open_directory(name, false) catch { return error.naming(shown) }
+    let root_at = try identity_of(&root) catch { return error.naming(shown) }
+    // A mount point is another file system's root, and is not this tree's to empty.
+    if root_at.device != above_at.device {
+        return SystemError.raised("remove_all", SystemErrorKind.DifferentFileSystem, shown)
+    }
+    try levels.push(Level(name: name, above_device: above_at.device, above_inode: above_at.inode)) catch {
+        return SystemError.raised("remove_all", SystemErrorKind.ResourcesExhausted, shown)
+    }
+    move root
+}
+
+extension Directory {
+    /// Removes the directory at `path` and everything in it, following no link.
+    ///
+    /// A link met on the way is removed itself, never entered, so no file
+    /// outside the tree can be lost, however another program changes the tree
+    /// meanwhile: each name is looked up in a directory held open, and a
+    /// directory is opened before it is believed to be one. A walk stops at the
+    /// first failure with what it had removed already gone, and the error names
+    /// the path of what failed. It stops at another file system, naming the mount
+    /// point and removing nothing in it, and at a directory that another program
+    /// has moved: that is `NotFound`, since what the walk went down from is no
+    /// longer its parent.
+    ///
+    /// A link given as `path` is `NotDirectory` and stays, and so is a file.
+    /// `path` may end in `/`; `.`, `..` and `/` are `InvalidArgument`.
+    ///
+    /// It holds at most three descriptors at any depth, however deep the tree is,
+    /// and does not recurse: a tree of any depth that a path can no longer name is
+    /// removed. The cost of a directory is its listing, and a listing again each
+    /// time the walk comes back up to it.
+    ///
+    /// A directory another program adds to after the walk has listed it is not
+    /// listed again: its removal finds it not empty, and the walk stops there with
+    /// `DirectoryNotEmpty` naming it. A task that is cancelled is told so before
+    /// the walk looks at its next entry: it stops there with `Interrupted`, with
+    /// each entry it has removed gone, and the tree still a tree.
+    ///
+    /// A system that numbers no files cannot say that the way up leads where the
+    /// walk came from, and answers `Unsupported` before removing anything.
+    ///
+    /// Returns `Err(SystemError)` with the reason the system refused, or
+    /// `InvalidArgument` for a path holding a NUL byte.
+    ///
+    /// ```saw
+    /// import std.directory.{Directory}
+    /// import std.path.{Path}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     try Directory.create_all(Path(s: "scratch/a/b"))
+    ///     try Directory.remove_all(Path(s: "scratch"))
+    ///     print(Directory.exists(Path(s: "scratch")))      // prints: false
+    /// }
+    /// ```
+    public static func remove_all(path: Path) unsafe -> Result<Void, SystemError> {
+        if path.has_nul() {
+            return SystemError.raised("remove_all", SystemErrorKind.InvalidArgument, path.shown())
+        }
+        var levels = Vector<Level>()
+        var current = try open_walk_root(&path, &var levels)
+        while true {
+            if let child = try sweep(&current, &path, &var levels) {
+                current = move child
+                continue
+            }
+            // Everything the listing gave is gone: the directory goes from the one
+            // above it, which is the one the walk noted on the way down.
+            guard let level = levels.pop() else {
+                return
+            }
+            let above = try current.open_parent() catch { return error.naming(left_subject(&path, &levels, &level)) }
+            let above_at = try identity_of(&above) catch { return error.naming(left_subject(&path, &levels, &level)) }
+            if above_at.device != level.above_device || above_at.inode != level.above_inode {
+                return SystemError.raised("remove_all", SystemErrorKind.NotFound, left_subject(&path, &levels, &level))
+            }
+            try above.remove_directory(level.name) catch { return error.naming(left_subject(&path, &levels, &level)) }
+            if levels.is_empty() {
+                return
+            }
+            current = move above
+        }
+    }
+}
+
+// One listing of `current`, from its beginning: every name that is no directory
+// is removed, and the first directory is returned, opened, with its place noted
+// in `levels`. `None` says the listing ended with nothing left to go into. A
+// directory is opened before it is believed to be one, and a kind the listing
+// gave is never read.
+func sweep(current: &Directory, path: &Path, levels: &var Vector<Level>) unsafe -> Result<Directory?, SystemError> {
+    var listing = try current.entries() catch { return error.naming(walk_subject(&path, &levels, None)) }
+    while true {
+        if cancelled() {
+            return SystemError.raised("remove_all", SystemErrorKind.Interrupted, walk_subject(&path, &levels, None))
+        }
+        guard let entry = try listing.next() catch { return error.naming(walk_subject(&path, &levels, None)) } else {
+            return None
+        }
+        let opened = current.open_directory(entry.name, false)
+        match opened {
+            case Ok(child) -> {
+                let here = try identity_of(&current) catch { return error.naming(walk_subject(&path, &levels, None)) }
+                let there = try identity_of(&child) catch { return error.naming(walk_subject(&path, &levels, entry.name)) }
+                if there.device != here.device {
+                    return SystemError.raised("remove_all", SystemErrorKind.DifferentFileSystem, walk_subject(&path, &levels, entry.name))
+                }
+                try levels.push(Level(name: entry.name, above_device: here.device, above_inode: here.inode)) catch {
+                    return SystemError.raised("remove_all", SystemErrorKind.ResourcesExhausted, walk_subject(&path, &levels, entry.name))
+                }
+                return move child
+            },
+            case Err(refusal) -> {
+                if refusal.kind() != SystemErrorKind.NotDirectory {
+                    return refusal.naming(walk_subject(&path, &levels, entry.name))
+                }
+                try current.remove_file(entry.name) catch { return error.naming(walk_subject(&path, &levels, entry.name)) }
+            }
+        }
+    }
+    None
 }
 
 // Whether the C string at `name` is `.` or `..`.

@@ -19340,6 +19340,35 @@ loses nothing, and the watch holds a duplicate of the descriptor, so dropping th
 that returns `Value` at a look every 100 milliseconds, whichever call it falls in, and `TimedOut` before it, which then says only that the time ran out. `wait()` with no timeout waits for ever. If the arming that follows a change
 fails, the change is reported and the failure is what the next wait returns.
 
+**A directory held open.** `Directory.open(path:, follow_links:)` gives a `Directory`,
+a value that closes when it is dropped, in which each name is looked up by itself.
+A name is a `SystemText` of one component: an empty one, `.`, `..`, one with a `/`
+and an absolute one are `InvalidArgument`, in every operation that takes a name
+(`open_file`, `open_directory`, `create_file`, `create_new_file`, `remove_file`,
+`remove_directory`, `create_directory`, `rename`, `metadata`, `permits`,
+`read_symbolic_link`, `create_symbolic_link`, `create_hard_link`, `set_mode`,
+`set_times`, `set_owner`). A link in the last place of a name is not followed
+unless the call says `follow_links: true`, where `File.open(path)` follows it: a
+file opened through a link is `InvalidArgument`, a directory `NotDirectory`, and
+nothing is made or emptied through one. `entries()` starts a listing of its own, from
+the beginning, read by `next()` as `DirectoryEntry` values of a name and a
+`FileKind?`, `None` where the file system does not say. `open_parent()` gives the
+directory that holds this one now, which after a move is its new parent: a walk
+that noted the parent it went down from compares with `FileMetadata.is_same_file`.
+std never answers `Unsupported` by going to a path.
+
+`Directory.remove_all(path)` removes a tree and follows no link: a link met inside
+is removed itself, and a link or a file given as `path` is `NotDirectory` and stays.
+It looks each name up in a directory held open and opens a directory before it
+believes that it is one, so no file outside the tree is lost however another
+program changes it meanwhile. It holds at most three descriptors at any depth,
+does not recurse, stops at another file system (`DifferentFileSystem`, nothing in
+it removed), at a directory that moved (`NotFound`) and at the first failure, with
+what it removed already gone and the error naming the path that failed. A directory
+that another program adds to after the walk listed it is not listed again: its
+removal finds it not empty and the walk ends there with `DirectoryNotEmpty`. A task
+cancelled before the walk looks at its next entry ends it there with `Interrupted`.
+
 **Making files and setting what they hold.** `File.create`, `File.create_new`,
 `File.open_update`, `File.open_append`, `Directory.create` and
 `Directory.create_all` take a `mode:`, 0 to `0o777`, which is the permission of a

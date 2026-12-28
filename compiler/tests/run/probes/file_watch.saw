@@ -14,6 +14,8 @@
 // prints: cancelled: wait failed (interrupted), then changed
 // prints: with no timeout: a change ends it: changed, a cancel ends it: wait failed (interrupted)
 // prints: dropped under its watch: changed
+// prints: after 300 waits on a watch that is then dropped: 300 changed, 0 descriptors left open
+// prints: a change as the time ran out: changed
 // prints: not watchable: changed, and a short timeout: timed out
 // prints: short waits on a timer: true
 // prints: exactly 100 ms, twice: changed, changed
@@ -34,12 +36,14 @@ extern "C" {
     func probe_hook(mode: Int32, path: UnsafePointer<Int8>, skip: Int32)
     func probe_refuse_descriptors() -> Int32
     func probe_allow_descriptors() -> Int32
+    func probe_open_descriptors() -> Int32
 }
 
 static HOOK_NONE: Int32 = 0
 static HOOK_WRITE_BEFORE: Int32 = 1
 static HOOK_WRITE_AFTER: Int32 = 2
 static HOOK_REFUSE: Int32 = 3
+static HOOK_WRITE_AT_LOOK: Int32 = 4
 static LONG_MS: UInt64 = 5000
 static SHORT_MS: UInt64 = 40
 
@@ -192,6 +196,23 @@ func watching_a_dropped_file(path: Path) unsafe -> FileWatch {
     try! reader.watch()
 }
 
+// Waits `times` times on a watch of a file, written to before each wait so that
+// every wait ends at once, and drops the watch, the reader and the file's
+// descriptors on return. Returns how many waits reported a change.
+func many_waits(path: Path, times: Int) unsafe -> Int {
+    var seed = try! File.create(path)
+    var reader = try! File.open(path)
+    var watch = try! reader.watch()
+    var changed = 0
+    for _ in 0..times {
+        append(&path, "k")
+        if said(&var watch, LONG_MS) == "changed" {
+            changed += 1
+        }
+    }
+    changed
+}
+
 func main() unsafe {
     let id = Process.id()
     let text = "/tmp/saw_file_watch_{id}"
@@ -206,6 +227,22 @@ func main() unsafe {
     var dropped = watching_a_dropped_file(Path(text))
     append(&Path(text), "w")
     print("dropped under its watch: {}", said(&var dropped, LONG_MS))
+    try! File.remove(Path(text))
+
+    // The reactor opens its own descriptors at the first wait of a task, so the
+    // count is taken after one watch has been waited on.
+    let _ = many_waits(Path(text), 1)
+    let before = probe_open_descriptors()
+    let counted_waits = many_waits(Path(text), 300)
+    let after = probe_open_descriptors()
+    print("after {} waits on a watch that is then dropped: {} changed, {} descriptors left open", 300, counted_waits, after - before)
+    try! File.remove(Path(text))
+
+    var late_seed = try! File.create(Path(text))
+    var late_reader = try! File.open(Path(text))
+    var late_watch = try! late_reader.watch()
+    hook(HOOK_WRITE_AT_LOOK, text)
+    print("a change as the time ran out: {}", said(&var late_watch, SHORT_MS))
     try! File.remove(Path(text))
 
     var seed = try! File.create(Path(text))

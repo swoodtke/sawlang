@@ -7,6 +7,8 @@
 // prints: written meanwhile by another thread: changed, read c
 // prints: in a thread: changed, read d
 // prints: no timeout: a change by another thread ends it: changed, read de
+// prints: after 300 waits in a thread context on a watch that is then dropped: 300 changed, 0 descriptors left open
+// prints: after 300 waits in a spawned thread on a watch that is then dropped: 300 changed, 0 descriptors left open
 // prints: not watchable: changed, and a short timeout: timed out
 // prints: short waits on a timer: true
 // prints: exactly 100 ms, twice: changed, changed
@@ -22,6 +24,7 @@ import std.thread.{Thread}
 extern "C" {
     func __saw_rt_sleep_ns(ns: UInt64) safe
     func probe_hook(mode: Int32, path: UnsafePointer<Int8>, skip: Int32)
+    func probe_open_descriptors() -> Int32
 }
 
 static HOOK_NONE: Int32 = 0
@@ -77,6 +80,32 @@ func followed_in_a_thread(path: Path) -> String {
     "{told}, read {got(&var reader)}"
 }
 
+// Waits `times` times on a watch of a file, written to before each wait so that
+// every wait ends at once, and drops the watch, the reader and the file's
+// descriptors on return. Returns how many waits reported a change.
+func many_waits(path: Path, times: Int) unsafe -> Int {
+    var seed = try! File.create(path)
+    var reader = try! File.open(path)
+    var watch = try! reader.watch()
+    var changed = 0
+    for _ in 0..times {
+        append(path, "k")
+        if said(&var watch, LONG_MS) == "changed" {
+            changed += 1
+        }
+    }
+    changed
+}
+
+// What the thread holds open after the waits less before, the executor's own
+// descriptors, which one watch already brought, left out by the warm-up.
+func descriptors_left(path: Path) unsafe -> (Int, Int) {
+    let _ = many_waits(path, 1)
+    let before = probe_open_descriptors()
+    let changed = many_waits(path, 300)
+    (changed, (probe_open_descriptors() - before) as Int)
+}
+
 func main() unsafe blocking {
     let text = "/tmp/saw_file_watch_threads_{Process.id()}"
     let path = Path(text)
@@ -103,6 +132,14 @@ func main() unsafe blocking {
     last.join()
     print("no timeout: a change by another thread ends it: changed, read {}", got(&var reader))
     let _ = said(&var watch, SHORT_MS)
+
+    let (main_changed, main_left) = descriptors_left(Path("{text}.many"))
+    print("after {} waits in a thread context on a watch that is then dropped: {} changed, {} descriptors left open", 300, main_changed, main_left)
+    var counter = try! Thread.spawn { [text] in descriptors_left(Path("{text}.spawned")) }
+    let (spawned_changed, spawned_left) = counter.join()
+    print("after {} waits in a spawned thread on a watch that is then dropped: {} changed, {} descriptors left open", 300, spawned_changed, spawned_left)
+    try! File.remove(Path("{text}.many"))
+    try! File.remove(Path("{text}.spawned"))
 
     hook(HOOK_REFUSE, text)
     var polled = try! reader.watch()

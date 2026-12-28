@@ -7231,6 +7231,70 @@ def check_file_making_provider(failures, counts):
         counts["run runtime providers linked"] = counts.get("run runtime providers linked", 0) + 1
 
 
+# The provider of the directory seams: `Directory.remove_all` over a file system in
+# memory that the program shapes, so that a mount point, a directory that moved or was
+# replaced, a name added as a listing ends and a seam that answers `Unsupported` each
+# meet the walk deterministically (SL-1430).
+DIRECTORY_PROBE = "runtime_provider_directory.saw"
+DIRECTORY_SEAMS = ("__saw_rt_fs_directory_open", "__saw_rt_fs_directory_entries", "__saw_rt_fs_dirent_kind",
+                   "__saw_rt_fs_remove_at", "__saw_rt_descriptor_status", "__saw_rt_fs_readdir")
+DIRECTORY_LINES = (
+    b"a tree: ok, what is left: 0\n"
+    b"a directory on another device: different file system naming t/a, what is in it stays: true\n"
+    b"a directory that moved: not found naming t/a/b, it and what it held stay: true, t stays: true\n"
+    b"a directory replaced by a file as the walk looks: ok, what is left, the three the replaced directory held: 3\n"
+    b"a directory the listing calls a file, and one it calls a device: ok, what is left: 0\n"
+    b"files the listing calls a directory, and one it does not know: ok, what is left: 0\n"
+    b"a directory that is not empty again: directory not empty naming t/a/b, the walk stopped: true\n"
+    b"\"\", \".\", \"..\", \"/\", \"//\", \"a/..\" and \"a/.\": invalid argument, no seam that opens or removes asked, nothing removed: true\n"
+    b"links inside the tree: ok, what they led to stays: true, the tree is gone: true\n"
+    b"a link given as the path: not a directory naming pointer, the link stays: true, what is around it stays: true\n"
+    b"a directory swapped for a link as the walk looks: ok, the link is removed and not entered: true, what is left: 3\n"
+    b"the first failure: permission denied naming t/a/b/g, removed before it stays removed: true, what failed and all above it stay: true\n"
+    b"a tree 60 deep: ok, gone: true, descriptors held at most 3: true\n"
+    b"a task cancelled before it starts: interrupted naming t, nothing removed: true\n"
+    b"not cancelled: ok, gone: true\n"
+    b"a directory's open unsupported: not supported naming t, path seams called: 0, nothing removed: true\n"
+    b"a listing's start unsupported: not supported naming t, path seams called: 0, nothing removed: true\n"
+    b"a listing's read unsupported: not supported naming t, path seams called: 0, nothing removed: true\n"
+    b"a directory's status unsupported: not supported naming t, path seams called: 0, nothing removed: true\n"
+    b"a removal unsupported: not supported naming t/a/f, path seams called: 0, nothing removed: true\n"
+)
+
+
+def check_directory_provider(failures, counts):
+    """`probes/runtime_provider_directory.saw` built with `--runtime` at -O0
+    and -O2: sawc prints nothing, the binary defines each of
+    `DIRECTORY_SEAMS` itself, and the walk meets each shaped file system as
+    `DIRECTORY_LINES` says."""
+    probe = os.path.join(PROBES, DIRECTORY_PROBE)
+    mach_o = "-apple-" in build.clang_triple(TARGET or build.host_triple())
+    for speed in ("-O0", "-O2"):
+        where = "run %s --runtime %s" % (rel(probe), speed)
+        binary = os.path.join(OUT, "directory_provider" + speed[1:])
+        r = subprocess.run([build.SAWC, "build", "--runtime", speed, "--std-root", "std"] + target_flags()
+                           + [rel(probe), "-o", binary], cwd=REPO, capture_output=True, text=True,
+                           timeout=BUILD_TIMEOUT)
+        said = (r.stdout + r.stderr).strip()
+        if r.returncode != 0 or said:
+            failures.append("%s: sawc exits %d: %s" % (where, r.returncode, said[:300]))
+            continue
+        symbols, why = object_symbols(binary, mach_o)
+        if symbols is None:
+            failures.append("%s: nm cannot read the binary: %s" % (where, why))
+            continue
+        missing = [seam for seam in DIRECTORY_SEAMS if symbols.get(seam) != "T"]
+        if missing:
+            failures.append("%s: the binary does not define %s itself" % (where, ", ".join(missing)))
+            continue
+        code, out, err = execute(binary)
+        if code != 0 or out != DIRECTORY_LINES:
+            failures.append("%s: the binary exits %s, not 0: %s%s"
+                            % (where, code, output_difference(out, DIRECTORY_LINES), stderr_tail(code, err)))
+            continue
+        counts["run runtime providers linked"] = counts.get("run runtime providers linked", 0) + 1
+
+
 # The cooperative-executor provider probes: a cooperative group built against
 # `cooperative_executor_seams`, which defines no thread, pthread or offload
 # seam, and its pool twin, refused naming the thread seam.
@@ -9498,6 +9562,7 @@ CUSTOM_PROBES = {
     OWNED_SEAMS_PROBE: check_owned_seams_provider,
     FILE_STATUS_PROBE: check_file_status_provider,
     FILE_MAKING_PROBE: check_file_making_provider,
+    DIRECTORY_PROBE: check_directory_provider,
     POOL_REFUSED_PROBE: check_pool_provider_refused,
     **{name: check_background_provider(name) for name in BACKGROUND_PROVIDERS},
     "executable_path.saw": check_executable_path,

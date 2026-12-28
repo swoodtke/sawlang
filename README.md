@@ -706,6 +706,9 @@ modules do.
   `Directory.create` take a `mode:` that the process's umask (`Process.creation_mask()`)
   narrows, as C's do; `File.create_new`, `open_update`, hard and symbolic links,
   `set_mode`, `set_times` and `set_owner` cover what `touch`, `chmod` and `ln` need.
+  `Directory.open` holds a directory, where each name is looked up by itself and a link is
+  not followed unless asked, and `Directory.remove_all(path)` removes a tree (`rm -r`)
+  that no link swapped in meanwhile can lead out of.
   `SystemText` holds an argument or a file name that may not be UTF-8:
   `Env.system_args()` returns every argument as the system gave it, where
   `Env.args()` fails for one that is not UTF-8.

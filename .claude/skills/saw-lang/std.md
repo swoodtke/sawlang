@@ -95,7 +95,12 @@ func main() {
   `set_creation_mask(mask)` are the other calls; `follow_links: false` acts on a
   link, which Linux refuses for `set_mode` (`Unsupported`).
 - `Directory` has `list`, `create`, `create_all` (like `mkdir -p`), `remove`,
-  `exists`, `current` and `set_current`. `Directory.exists` is false for a file,
+  `exists`, `current` and `set_current`, and `remove_all(path)`, `rm -r`: it follows no
+  link and stops at the first failure. To work inside a tree that may be changing
+  (`cp -r`, `find`, `chmod -R`), hold a directory instead of joining paths:
+  `Directory.open(path)`, then `open_directory(name)`, `open_file(name)`, `entries()`
+  and `open_parent()`, each by a `SystemText` of one component, a link in it not
+  followed unless `follow_links: true`. `Directory.exists` is false for a file,
   `File.exists` true for either. A `Path` holds the bytes of a name,
   UTF-8 or not, and has `join`, `parent`, `canonical`, `to_string()` (text or
   `InvalidUtf8`) and `shown()` (for a message). `file_name`, `stem` and

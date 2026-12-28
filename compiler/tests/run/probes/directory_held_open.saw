@@ -1,0 +1,346 @@
+// probe: stated
+// about: a directory held open names what is inside it by one component: each operation by name does what the same by path does, a name that is not one component is refused by every one of them, a link in the last place is followed only when the call says so, a listing is read from its beginning each time and two run side by side, and the parent of a directory that moved is its new parent (SL-1430)
+// speeds: -O0 -O2
+// c helper: directory_held_open.c
+// leaks: none
+// prints: -- each operation by name, beside the same by path
+// prints: the pairs agree: true
+// prints: -- a name that is not one component
+// prints: refused by all 16 operations: "", ".", "..", "a/b", "/", "a/", "/etc"
+// prints: -- a link in the last place
+// prints: by path: ok, held, not followed: invalid argument, followed: ok
+// prints: creating through a link: invalid argument, the file under it still 5 bytes
+// prints: creating through a link, followed: ok, the file under it now 0 bytes
+// prints: a link as a name of a directory: not a directory, followed: ok
+// prints: a link to nothing, not followed: invalid argument, followed: not found
+// prints: link/f0 as one name: invalid argument
+// prints: -- listings
+// prints: entries: 7 names, never . or ..
+// prints: kinds: file directory symbolic link pipe socket
+// prints: a second listing from the beginning: 7 names, two side by side: true
+// prints: a listing that changes while read: no name seen twice, the rest seen: true
+// prints: a name that is not text is an entry like any other: true
+// prints: -- the parent of a directory held
+// prints: the parent: the one it was opened in: true
+// prints: moved up, the parent is the new one: true, not the old: true
+// prints: moved down: true, not the old: true
+// prints: still itself: true
+// prints: -- failures
+// prints: open of a file: not a directory, of nothing: not found
+// prints: open_file of nothing: not found, naming it: true
+// prints: remove_directory of a directory that has entries: directory not empty
+// prints: remove_directory of a file: not a directory
+// prints: create_new_file over a name: already exists
+// prints: a directory that may not be searched, entries: permission denied
+import std.data.{Data}
+import std.directory.{Directory}
+import std.file.{File, FileAccess, FileKind, TimeChange}
+import std.path.{Path, SystemText}
+import std.systemerror.{SystemError, SystemErrorKind}
+import std.time.{Timestamp}
+
+extern "C" {
+    func getpid() safe -> Int32
+    func probe_make_fifo(path: UnsafePointer<Int8>) -> Int
+    func probe_make_socket(path: UnsafePointer<Int8>) -> Int
+}
+
+func named(text: String) -> SystemText {
+    try! SystemText(text: text)
+}
+
+func outcome<T>(result: Result<T, SystemError>) -> String {
+    match result {
+        case Ok(_) -> "ok",
+        case Err(e) -> "{e.kind()}"
+    }
+}
+
+func refused<T>(result: Result<T, SystemError>) -> Bool {
+    match result {
+        case Ok(_) -> false,
+        case Err(e) -> e.kind() == SystemErrorKind.InvalidArgument
+    }
+}
+
+func kind_text(kind: FileKind?) -> String {
+    guard let known = kind else {
+        return "unknown"
+    }
+    match known {
+        case File -> "file",
+        case Directory -> "directory",
+        case SymbolicLink -> "symbolic link",
+        case Pipe -> "pipe",
+        case Socket -> "socket",
+        case _ -> "other"
+    }
+}
+
+func listing_names(directory: &Directory) unsafe -> Vector<String> {
+    var names = Vector<String>()
+    var listing = try! directory.entries()
+    while let entry = try! listing.next() {
+        try! names.push(entry.name.shown())
+    }
+    move names
+}
+
+func has(names: &Vector<String>, name: String) -> Bool {
+    for i in 0..names.len() {
+        if names[i] == name {
+            return true
+        }
+    }
+    false
+}
+
+func size_of(path: Path) unsafe -> Int {
+    (try! File.metadata(path)).size
+}
+
+func write_bytes(path: Path, text: String) unsafe {
+    let file = try! File.create(path)
+    let _ = try! file.write(try! text.to_data())
+}
+
+// Every operation that takes a name, given `name`; true when each is refused as
+// `InvalidArgument`. The sixteen are the held directory's own.
+func every_operation_refuses(held: &Directory, other: &Directory, name: SystemText) unsafe -> Int {
+    var refusals = 0
+    if refused(held.open_directory(name)) { refusals += 1 }
+    if refused(held.open_file(name)) { refusals += 1 }
+    if refused(held.create_file(name)) { refusals += 1 }
+    if refused(held.create_new_file(name)) { refusals += 1 }
+    if refused(held.remove_file(name)) { refusals += 1 }
+    if refused(held.remove_directory(name)) { refusals += 1 }
+    if refused(held.create_directory(name)) { refusals += 1 }
+    if refused(held.rename(name, &other, named("x"))) { refusals += 1 }
+    if refused(held.rename(named("x"), &other, name)) { refusals += 1 }
+    if refused(held.metadata(name)) { refusals += 1 }
+    if refused(held.permits(name, FileAccess.Read)) { refusals += 1 }
+    if refused(held.read_symbolic_link(name)) { refusals += 1 }
+    if refused(held.create_symbolic_link(Path(s: "t"), name)) { refusals += 1 }
+    if refused(held.create_hard_link(named("x"), &other, name)) { refusals += 1 }
+    if refused(held.set_mode(name, 0o600)) { refusals += 1 }
+    if refused(held.set_times(name, TimeChange.Now)) { refusals += 1 }
+    return refusals
+}
+
+func main() unsafe {
+    let root = Path(s: "/tmp/saw_held_{getpid()}")
+    try! Directory.create(root)
+    let held = try! Directory.open(root)
+
+    print("-- each operation by name, beside the same by path")
+    // Two directories, `p` for the paths and `n` for the names, given the same steps.
+    try! Directory.create(root.join("p"))
+    try! Directory.create(root.join("n"))
+    let n = try! Directory.open(root.join("n"))
+    let p = root.join("p")
+    var agree = true
+    let f = named("f")
+    // create, open, metadata
+    let by_path = File.create(p.join("f"))
+    let by_name = n.create_file(f)
+    agree = agree && outcome(move by_path) == outcome(move by_name)
+    agree = agree && outcome(File.open(p.join("f"))) == outcome(n.open_file(f))
+    agree = agree && outcome(File.metadata(p.join("f"))) == outcome(n.metadata(f))
+    agree = agree && (try! File.metadata(p.join("f"))).mode == (try! n.metadata(f)).mode
+    // create_new over a name
+    agree = agree && outcome(File.create_new(p.join("f"))) == outcome(n.create_new_file(f))
+    // modes, times, permits
+    agree = agree && outcome(File.set_mode(p.join("f"), 0o640)) == outcome(n.set_mode(f, 0o640))
+    agree = agree && (try! File.metadata(p.join("f"))).mode == (try! n.metadata(f)).mode
+    let moment = TimeChange.To(time: Timestamp(seconds: 1_000, nanoseconds: 5))
+    agree = agree && outcome(File.set_times(p.join("f"), modified: moment)) == outcome(n.set_times(f, modified: moment))
+    agree = agree && (try! File.metadata(p.join("f"))).modified.seconds == (try! n.metadata(f)).modified.seconds
+    agree = agree && outcome(File.permits(p.join("f"), FileAccess.Read)) == outcome(n.permits(f, FileAccess.Read))
+    agree = agree && outcome(File.set_owner(p.join("f"))) == outcome(n.set_owner(f))
+    // links
+    agree = agree && outcome(File.create_symbolic_link(Path(s: "f"), p.join("s"))) == outcome(n.create_symbolic_link(Path(s: "f"), named("s")))
+    agree = agree && (try! File.read_symbolic_link(p.join("s"))).shown() == (try! n.read_symbolic_link(named("s"))).shown()
+    agree = agree && outcome(File.create_hard_link(p.join("f"), p.join("h"))) == outcome(n.create_hard_link(f, &n, named("h")))
+    agree = agree && (try! File.metadata(p.join("f"))).links == (try! n.metadata(f)).links
+    // directories, rename, remove
+    agree = agree && outcome(Directory.create(p.join("d"))) == outcome(n.create_directory(named("d")))
+    agree = agree && outcome(Directory.remove(p.join("d"))) == outcome(n.remove_directory(named("d")))
+    agree = agree && outcome(Directory.remove(p.join("d"))) == outcome(n.remove_directory(named("d")))
+    agree = agree && outcome(File.rename(p.join("h"), p.join("g"))) == outcome(n.rename(named("h"), &n, named("g")))
+    agree = agree && outcome(File.remove(p.join("g"))) == outcome(n.remove_file(named("g")))
+    agree = agree && outcome(File.remove(p.join("g"))) == outcome(n.remove_file(named("g")))
+    print("the pairs agree: {agree}")
+
+    print("-- a name that is not one component")
+    let other = try! Directory.open(root.join("p"))
+    var all_refused = true
+    let bad = ["", ".", "..", "a/b", "/", "a/", "/etc"]
+    for i in 0..bad.len() {
+        if every_operation_refuses(&n, &other, named(bad[i])) != 16 {
+            all_refused = false
+            print("not refused by all: \"{bad[i]}\"")
+        }
+    }
+    if all_refused {
+        print("refused by all 16 operations: \"\", \".\", \"..\", \"a/b\", \"/\", \"a/\", \"/etc\"")
+    }
+
+    print("-- a link in the last place")
+    write_bytes(root.join("target"), "12345")
+    try! File.create_symbolic_link(Path(s: "target"), root.join("link"))
+    let by_path_link = outcome(File.open(root.join("link")))
+    let not_followed = outcome(held.open_file(named("link")))
+    let followed = outcome(held.open_file(named("link"), follow_links: true))
+    print("by path: {by_path_link}, held, not followed: {not_followed}, followed: {followed}")
+    let through = outcome(held.create_file(named("link")))
+    print("creating through a link: {through}, the file under it still {size_of(root.join("target"))} bytes")
+    let through_followed = outcome(held.create_file(named("link"), follow_links: true))
+    print("creating through a link, followed: {through_followed}, the file under it now {size_of(root.join("target"))} bytes")
+    try! Directory.create(root.join("dir"))
+    try! File.create_symbolic_link(Path(s: "dir"), root.join("dirlink"))
+    print("a link as a name of a directory: {outcome(held.open_directory(named("dirlink")))}, followed: {outcome(held.open_directory(named("dirlink"), follow_links: true))}")
+    try! File.create_symbolic_link(Path(s: "nowhere"), root.join("dangling"))
+    print("a link to nothing, not followed: {outcome(held.open_file(named("dangling")))}, followed: {outcome(held.open_file(named("dangling"), follow_links: true))}")
+    try! File.create_symbolic_link(Path(s: "dir"), root.join("link2"))
+    print("link/f0 as one name: {outcome(held.open_file(named("link2/f0")))}")
+
+    print("-- listings")
+    try! Directory.create(root.join("lists"))
+    let lists = try! Directory.open(root.join("lists"))
+    let lp = root.join("lists")
+    write_bytes(lp.join("a_file"), "x")
+    try! Directory.create(lp.join("b_dir"))
+    try! File.create_symbolic_link(Path(s: "a_file"), lp.join("c_link"))
+    let _ = probe_make_fifo(lp.join("d_pipe").shown().c_string()!)
+    let _ = probe_make_socket(lp.join("e_sock").shown().c_string()!)
+    write_bytes(lp.join("f_file"), "y")
+    write_bytes(lp.join("g_file"), "z")
+    let names = listing_names(&lists)
+    var dots = false
+    for i in 0..names.len() {
+        if names[i] == "." || names[i] == ".." { dots = true }
+    }
+    print("entries: {names.len()} names, never . or ..{if dots { " (dots seen)" } else { "" }}")
+    var kinds = ""
+    var kind_listing = try! lists.entries()
+    var wanted = ["a_file", "b_dir", "c_link", "d_pipe", "e_sock"]
+    var found = Vector<String>()
+    for _ in 0..wanted.len() { try! found.push("") }
+    while let entry = try! kind_listing.next() {
+        let shown = entry.name.shown()
+        for i in 0..wanted.len() {
+            if shown == wanted[i] { found[i] = kind_text(entry.kind) }
+        }
+    }
+    for i in 0..found.len() {
+        kinds = "{kinds}{if i > 0 { " " } else { "" }}{found[i]}"
+    }
+    print("kinds: {kinds}")
+    let again = listing_names(&lists)
+    var first = try! lists.entries()
+    var second = try! lists.entries()
+    var side_by_side = true
+    var seen_first = 0
+    var seen_second = 0
+    // Two positions: one is read three entries ahead, and the other is still at its beginning.
+    for _ in 0..3 {
+        if (try! first.next()) != None { seen_first += 1 }
+    }
+    while let _entry = try! second.next() {
+        seen_second += 1
+    }
+    var rest = 0
+    while let _entry = try! first.next() {
+        rest += 1
+    }
+    side_by_side = seen_first == 3 && seen_second == names.len() && seen_first + rest == names.len()
+    print("a second listing from the beginning: {again.len()} names, two side by side: {side_by_side}")
+    // A listing that changes while it is read: entries removed after being seen and
+    // one added are no cause for a name twice.
+    var changing = try! lists.entries()
+    var seen = Vector<String>()
+    var twice = false
+    while let entry = try! changing.next() {
+        let shown = entry.name.shown()
+        if has(&seen, shown) { twice = true }
+        try! seen.push(shown)
+        if shown == "a_file" || shown == "f_file" {
+            let _ = lists.remove_file(entry.name)
+        }
+        if seen.len() == 2 {
+            write_bytes(lp.join("late"), "l")
+        }
+    }
+    var rest_seen = true
+    for i in 0..wanted.len() {
+        if wanted[i] != "a_file" && not has(&seen, wanted[i]) { rest_seen = false }
+    }
+    print("a listing that changes while read: no name seen twice, the rest seen: {not twice && rest_seen}")
+    print("a name that is not text is an entry like any other: {odd_name(&lists)}")
+
+    print("-- the parent of a directory held")
+    try! Directory.create(root.join("above"))
+    try! Directory.create(root.join("above/inner"))
+    try! Directory.create(root.join("below"))
+    let above = try! Directory.open(root.join("above"))
+    let above_note = try! above.metadata()
+    var inner = try! above.open_directory(named("inner"))
+    let inner_parent = try! inner.open_parent()
+    print("the parent: the one it was opened in: {(try! inner_parent.metadata()).is_same_file(&above_note)}")
+    // Up: `inner` becomes a child of the root, one level higher.
+    try! above.rename(named("inner"), &held, named("up"))
+    let after_up = try! inner.open_parent()
+    let held_note = try! held.metadata()
+    print("moved up, the parent is the new one: {(try! after_up.metadata()).is_same_file(&held_note)}, not the old: {not (try! after_up.metadata()).is_same_file(&above_note)}")
+    // Down: into `below`.
+    let below = try! Directory.open(root.join("below"))
+    let below_note = try! below.metadata()
+    try! held.rename(named("up"), &below, named("down"))
+    let after_down = try! inner.open_parent()
+    print("moved down: {(try! after_down.metadata()).is_same_file(&below_note)}, not the old: {not (try! after_down.metadata()).is_same_file(&held_note)}")
+    let own = try! inner.metadata()
+    let under_name = try! below.metadata(named("down"))
+    print("still itself: {own.is_same_file(&under_name)}")
+
+    print("-- failures")
+    print("open of a file: {outcome(Directory.open(root.join("target")))}, of nothing: {outcome(Directory.open(root.join("none")))}")
+    let missing = held.open_file(named("nothing_here"))
+    var naming = false
+    match missing {
+        case Ok(_) -> {},
+        case Err(e) -> { naming = e.subject() == "nothing_here" }
+    }
+    print("open_file of nothing: {outcome(held.open_file(named("nothing_here")))}, naming it: {naming}")
+    print("remove_directory of a directory that has entries: {outcome(held.remove_directory(named("lists")))}")
+    print("remove_directory of a file: {outcome(held.remove_directory(named("target")))}")
+    print("create_new_file over a name: {outcome(held.create_new_file(named("target")))}")
+    try! Directory.create(root.join("locked"), mode: 0o600)
+    let locked = try! Directory.open(root.join("locked"))
+    print("a directory that may not be searched, entries: {outcome(locked.entries())}")
+    try! File.set_mode(root.join("locked"), 0o700)
+    try! Directory.remove_all(root)
+}
+
+// Makes a file whose name is not text, where the system takes one, and lists it:
+// true when it is listed as an entry, and when the system refuses such a name.
+func odd_name(directory: &Directory) unsafe -> Bool {
+    var raw = try! "caf".to_data()
+    try! raw.push(0xE9)
+    let name = try! SystemText(bytes: raw)
+    match directory.create_file(name) {
+        case Ok(_) -> {
+            var listing = try! directory.entries()
+            while let entry = try! listing.next() {
+                if entry.name == name {
+                    let _ = directory.remove_file(name)
+                    return true
+                }
+            }
+            return false
+        },
+        case Err(_) -> {
+            // macOS's file system takes names that are text alone.
+            return true
+        }
+    }
+}

@@ -1,0 +1,402 @@
+// probe: module
+// about: a hosted provider of the directory seams over a small file system in memory, which the test shapes: names, kinds that a listing gets wrong, a device that is another's, a directory that moves or is replaced as the walk looks, a name added as a listing ends, and one seam at a time that answers `Unsupported` (SL-1430)
+// `runtime_provider_directory.saw` builds against it, `owned_seams_provider` and
+// `cooperative_executor_seams`. The path seams are traps: each counts its call and
+// answers `NotFound`, so that a walk that falls back to a path shows it.
+
+static NODES: Int = 80
+static NAME_SIZE: Int = 16
+static FREE: Int = 0
+static FILE_NODE: Int = 1
+static DIRECTORY_NODE: Int = 2
+static LINK_NODE: Int = 3
+static FIRST_FD: Int = 100
+static STREAM_BASE: Int = 5000
+static ENTRY_BASE: Int = 9000
+static NOT_FOUND: Int = 10
+static INVALID: Int = 14
+static UNSUPPORTED: Int = 25
+static NOT_DIRECTORY: Int = 27
+static NOT_EMPTY: Int = 28
+static PERMISSION_DENIED: Int = 11
+
+unsafe static var KIND: [Int; 80] = [0; 80]
+unsafe static var PARENT: [Int; 80] = [0; 80]
+unsafe static var DEVICE: [Int; 80] = [1; 80]
+unsafe static var HINT: [Int; 80] = [-2; 80]
+unsafe static var NAMES: [Int8; 1280] = [0; 1280]
+unsafe static var DESCRIPTORS: [Int; 16] = [-1; 16]
+unsafe static var CURSORS: [Int; 8] = [-1; 8]
+unsafe static var STREAM_DIRECTORY: [Int; 8] = [-1; 8]
+unsafe static var PATH_CALLS: Int = 0
+unsafe static var OPENS: Int = 0
+unsafe static var EVENT_AT: Int = -1
+unsafe static var EVENT_ACTION: Int = 0
+unsafe static var EVENT_NODE: Int = 0
+unsafe static var EVENT_OTHER: Int = 0
+unsafe static var ADD_AT_END_OF: Int = -1
+unsafe static var REFUSED: Int = 0
+unsafe static var REMOVES: Int = 0
+unsafe static var DENIED: Int = -1
+unsafe static var HELD: Int = 0
+unsafe static var MOST_HELD: Int = 0
+
+// The seams a test can make answer `Unsupported`, by this number.
+public static REFUSE_OPEN: Int = 1
+public static REFUSE_ENTRIES: Int = 2
+public static REFUSE_READ: Int = 3
+public static REFUSE_STATUS: Int = 4
+public static REFUSE_REMOVE: Int = 5
+
+// What an event does on the call it is set for.
+public static MOVE_NODE: Int = 1
+public static SET_DEVICE: Int = 2
+public static MAKE_FILE: Int = 3
+public static MAKE_LINK: Int = 4
+
+// Empties the file system: node 0 is the working directory, which holds nothing.
+public func reset() unsafe {
+    for i in 0..NODES {
+        KIND[i] = FREE
+        PARENT[i] = 0
+        DEVICE[i] = 1
+        HINT[i] = -2
+        for k in 0..NAME_SIZE {
+            NAMES[i * NAME_SIZE + k] = 0
+        }
+    }
+    for i in 0..16 { DESCRIPTORS[i] = -1 }
+    for i in 0..8 {
+        CURSORS[i] = -1
+        STREAM_DIRECTORY[i] = -1
+    }
+    KIND[0] = DIRECTORY_NODE
+    PATH_CALLS = 0
+    OPENS = 0
+    EVENT_AT = -1
+    ADD_AT_END_OF = -1
+    REFUSED = 0
+    REMOVES = 0
+    DENIED = -1
+    HELD = 0
+    MOST_HELD = 0
+}
+
+// Adds a node named `name` (up to 15 bytes) under `parent`, and returns its number.
+public func add(parent: Int, name: String, directory: Bool) unsafe -> Int {
+    var node = 1
+    while KIND[node] != FREE { node += 1 }
+    KIND[node] = if directory { DIRECTORY_NODE } else { FILE_NODE }
+    PARENT[node] = parent
+    DEVICE[node] = DEVICE[parent]
+    for k in 0..name.len() {
+        NAMES[node * NAME_SIZE + k] = name.byte_at(k) as Int8
+    }
+    node
+}
+
+// A link named `name` under `parent`: it leads somewhere, and no seam here follows it.
+public func add_link(parent: Int, name: String) unsafe -> Int {
+    let node = add(parent, name, false)
+    KIND[node] = LINK_NODE
+    node
+}
+
+// The removal of `node` is refused with `PermissionDenied`.
+public func deny(node: Int) unsafe {
+    DENIED = node
+}
+
+// How many directory opens and removals the walk has asked for.
+public func opens() unsafe -> Int {
+    OPENS
+}
+
+public func removals() unsafe -> Int {
+    REMOVES
+}
+
+// The most descriptors, a listing's own included, held at one moment.
+public func most_held() unsafe -> Int {
+    MOST_HELD
+}
+
+func count_held(change: Int) unsafe {
+    HELD += change
+    if HELD > MOST_HELD { MOST_HELD = HELD }
+}
+
+public func alive(node: Int) unsafe -> Bool {
+    KIND[node] != FREE
+}
+
+// How many nodes are alive but the working directory.
+public func living() unsafe -> Int {
+    var count = 0
+    for i in 1..NODES {
+        if KIND[i] != FREE { count += 1 }
+    }
+    count
+}
+
+public func set_device(node: Int, device: Int) unsafe {
+    DEVICE[node] = device
+}
+
+// What the listing says `node` is: 0 a file, 1 a directory, 7 a block device, -1 that it
+// does not know.
+public func set_hint(node: Int, hint: Int) unsafe {
+    HINT[node] = hint
+}
+
+// On the `call`th directory open, `action` happens to `node`, with `other` as its new
+// parent, its device, or ignored.
+public func schedule(call: Int, action: Int, node: Int, other: Int) unsafe {
+    EVENT_AT = call
+    EVENT_ACTION = action
+    EVENT_NODE = node
+    EVENT_OTHER = other
+}
+
+// As the listing of `directory` ends, a file named `late` appears in it.
+public func add_as_it_ends(directory: Int) unsafe {
+    ADD_AT_END_OF = directory
+}
+
+public func refuse(seam: Int) unsafe {
+    REFUSED = seam
+}
+
+public func path_calls() unsafe -> Int {
+    PATH_CALLS
+}
+
+func name_is(node: Int, text: UnsafePointer<Int8>) unsafe -> Bool {
+    var k = 0
+    while k < NAME_SIZE {
+        let a = NAMES[node * NAME_SIZE + k]
+        let b = text[k]
+        if a != b { return false }
+        if a == 0 { return true }
+        k += 1
+    }
+    text[NAME_SIZE] == 0
+}
+
+func is_name(text: UnsafePointer<Int8>, wanted: Int8) unsafe -> Bool {
+    text[0] == wanted && text[1] == 0
+}
+
+func descriptor_slot(fd: Int) unsafe -> Int {
+    if fd < FIRST_FD || fd >= FIRST_FD + 16 { return -1 }
+    fd - FIRST_FD
+}
+
+func hand_out(node: Int) unsafe -> Int {
+    for i in 0..16 {
+        if DESCRIPTORS[i] < 0 {
+            DESCRIPTORS[i] = node
+            count_held(1)
+            return FIRST_FD + i
+        }
+    }
+    0 - UNSUPPORTED
+}
+
+func run_event() unsafe {
+    if EVENT_AT != OPENS { return }
+    if EVENT_ACTION == MOVE_NODE {
+        PARENT[EVENT_NODE] = EVENT_OTHER
+    } else if EVENT_ACTION == SET_DEVICE {
+        DEVICE[EVENT_NODE] = EVENT_OTHER
+    } else if EVENT_ACTION == MAKE_LINK {
+        // A link stands where the directory was, as another program swapped it.
+        KIND[EVENT_NODE] = LINK_NODE
+    } else if EVENT_ACTION == MAKE_FILE {
+        // The name the walk is about to open is a file by now.
+        KIND[EVENT_NODE] = FILE_NODE
+    }
+}
+
+@export("__saw_rt_fs_directory_open")
+func provided_directory_open(directory: Int, path: UnsafePointer<Int8>, follow: Int) unsafe -> Int {
+    OPENS += 1
+    run_event()
+    if REFUSED == REFUSE_OPEN { return 0 - UNSUPPORTED }
+    var from = 0
+    if directory != -1 {
+        let slot = descriptor_slot(directory)
+        if slot < 0 || DESCRIPTORS[slot] < 0 { return 0 - INVALID }
+        from = DESCRIPTORS[slot]
+    }
+    if is_name(path, 46) {
+        // `.` is the directory itself, and only the working directory's name.
+        return hand_out(from)
+    }
+    if path[0] == 46 && path[1] == 46 && path[2] == 0 {
+        return hand_out(PARENT[from])
+    }
+    for node in 1..NODES {
+        if KIND[node] != FREE && PARENT[node] == from && name_is(node, path) {
+            if KIND[node] != DIRECTORY_NODE { return 0 - NOT_DIRECTORY }
+            return hand_out(node)
+        }
+    }
+    0 - NOT_FOUND
+}
+
+@export("__saw_rt_descriptor_close")
+func provided_descriptor_close(fd: Int) unsafe -> Int {
+    let slot = descriptor_slot(fd)
+    if slot < 0 || DESCRIPTORS[slot] < 0 { return 0 - INVALID }
+    DESCRIPTORS[slot] = -1
+    count_held(0 - 1)
+    0
+}
+
+@export("__saw_rt_fs_directory_entries")
+func provided_directory_entries(fd: Int, status_out: UnsafePointer<Int>) unsafe -> UnsafePointer<Int8> {
+    if REFUSED == REFUSE_ENTRIES {
+        status_out[0] = UNSUPPORTED
+        return 0 as UnsafePointer<Int8>
+    }
+    let slot = descriptor_slot(fd)
+    if slot < 0 || DESCRIPTORS[slot] < 0 {
+        status_out[0] = INVALID
+        return 0 as UnsafePointer<Int8>
+    }
+    for i in 0..8 {
+        if CURSORS[i] < 0 {
+            CURSORS[i] = 1
+            STREAM_DIRECTORY[i] = DESCRIPTORS[slot]
+            count_held(1)
+            status_out[0] = 0
+            return (STREAM_BASE + i) as UnsafePointer<Int8>
+        }
+    }
+    status_out[0] = UNSUPPORTED
+    0 as UnsafePointer<Int8>
+}
+
+@export("__saw_rt_fs_readdir")
+func provided_readdir(stream: UnsafePointer<Int8>, status_out: UnsafePointer<Int>) unsafe -> UnsafePointer<Int8> {
+    if REFUSED == REFUSE_READ {
+        status_out[0] = UNSUPPORTED
+        return 0 as UnsafePointer<Int8>
+    }
+    let i = (stream as Int) - STREAM_BASE
+    let directory = STREAM_DIRECTORY[i]
+    while CURSORS[i] < NODES {
+        let node = CURSORS[i]
+        CURSORS[i] = node + 1
+        if KIND[node] != FREE && PARENT[node] == directory {
+            status_out[0] = 0
+            return (ENTRY_BASE + node) as UnsafePointer<Int8>
+        }
+    }
+    if ADD_AT_END_OF == directory {
+        ADD_AT_END_OF = -1
+        let _ = add(directory, "late", false)
+    }
+    status_out[0] = 0
+    0 as UnsafePointer<Int8>
+}
+
+@export("__saw_rt_fs_closedir")
+func provided_closedir(stream: UnsafePointer<Int8>) unsafe -> Int {
+    let i = (stream as Int) - STREAM_BASE
+    CURSORS[i] = -1
+    STREAM_DIRECTORY[i] = -1
+    count_held(0 - 1)
+    0
+}
+
+@export("__saw_rt_fs_dirent_name")
+func provided_dirent_name(entry: UnsafePointer<Int8>) unsafe -> UnsafePointer<Int8> {
+    let node = (entry as Int) - ENTRY_BASE
+    (&var NAMES[node * NAME_SIZE]) as UnsafePointer<Int8>
+}
+
+@export("__saw_rt_fs_dirent_kind")
+func provided_dirent_kind(entry: UnsafePointer<Int8>) unsafe -> Int {
+    let node = (entry as Int) - ENTRY_BASE
+    if HINT[node] != -2 { return HINT[node] }
+    if KIND[node] == DIRECTORY_NODE { 1 } else { 0 }
+}
+
+@export("__saw_rt_descriptor_status")
+func provided_descriptor_status(fd: Int, out: UnsafePointer<Int>, count: Int) unsafe -> Int {
+    if REFUSED == REFUSE_STATUS { return 0 - UNSUPPORTED }
+    let slot = descriptor_slot(fd)
+    if slot < 0 || DESCRIPTORS[slot] < 0 { return 0 - INVALID }
+    let node = DESCRIPTORS[slot]
+    var given = 19
+    if count < given { given = count }
+    for k in 0..given { out[k] = 0 }
+    if given > 0 { out[0] = if KIND[node] == DIRECTORY_NODE { 1 } else { 0 } }
+    if given > 6 { out[6] = DEVICE[node] }
+    if given > 7 { out[7] = node + 1 }
+    given
+}
+
+@export("__saw_rt_fs_remove_at")
+func provided_remove_at(directory: Int, path: UnsafePointer<Int8>, what: Int) unsafe -> Int {
+    REMOVES += 1
+    if REFUSED == REFUSE_REMOVE { return 0 - UNSUPPORTED }
+    let slot = descriptor_slot(directory)
+    if slot < 0 || DESCRIPTORS[slot] < 0 { return 0 - INVALID }
+    let from = DESCRIPTORS[slot]
+    for node in 1..NODES {
+        if KIND[node] != FREE && PARENT[node] == from && name_is(node, path) {
+            if node == DENIED { return 0 - PERMISSION_DENIED }
+            if what == 0 && KIND[node] == DIRECTORY_NODE { return 0 - 26 }
+            if what == 1 && KIND[node] != DIRECTORY_NODE { return 0 - NOT_DIRECTORY }
+            if what == 1 {
+                for inner in 1..NODES {
+                    if KIND[inner] != FREE && PARENT[inner] == node { return 0 - NOT_EMPTY }
+                }
+            }
+            KIND[node] = FREE
+            return 0
+        }
+    }
+    0 - NOT_FOUND
+}
+
+// The seams that name a path: a walk that reaches one has fallen back to paths.
+@export("__saw_rt_fs_unlink")
+func trapped_unlink(path: UnsafePointer<Int8>) unsafe -> Int {
+    PATH_CALLS += 1
+    0 - NOT_FOUND
+}
+
+@export("__saw_rt_fs_rmdir")
+func trapped_rmdir(path: UnsafePointer<Int8>) unsafe -> Int {
+    PATH_CALLS += 1
+    0 - NOT_FOUND
+}
+
+@export("__saw_rt_fs_opendir")
+func trapped_opendir(path: UnsafePointer<Int8>, status_out: UnsafePointer<Int>) unsafe -> UnsafePointer<Int8> {
+    PATH_CALLS += 1
+    status_out[0] = NOT_FOUND
+    0 as UnsafePointer<Int8>
+}
+
+@export("__saw_rt_fs_status")
+func trapped_status(directory: Int, path: UnsafePointer<Int8>, follow: Int, out: UnsafePointer<Int>, count: Int) unsafe -> Int {
+    PATH_CALLS += 1
+    0 - NOT_FOUND
+}
+
+@export("__saw_rt_fs_open")
+func trapped_open(path: UnsafePointer<Int8>, mode: Int, perm: Int) unsafe -> Int {
+    PATH_CALLS += 1
+    0 - NOT_FOUND
+}
+
+@export("__saw_rt_fs_rename")
+func trapped_rename(old: UnsafePointer<Int8>, new: UnsafePointer<Int8>) unsafe -> Int {
+    PATH_CALLS += 1
+    0 - NOT_FOUND
+}

@@ -1,0 +1,209 @@
+// probe: stated
+// about: `Directory.remove_all` loses no file outside its tree while another process swaps a directory of the tree for a link that leads outside it, where the same walk by paths does, and a directory that another program keeps adding to ends the walk with nothing but a removal that finds it not empty (SL-1430)
+// speeds: -O0 -O2
+// c helper: directory_remove_all_attack.c
+// leaks: none
+// This probe removes trees on the real file system. Every path
+// it gives to `remove_all` lies below its own directory /tmp/saw_remove_all_attack_PID,
+// which it makes itself, and a function it calls through checks that before each call:
+// a path with a `..` component, or outside that directory, panics and removes nothing.
+// The helper's swapper and adder get only paths below it, which the helper checks too.
+// `other` is a link to `outside`, and both lie below the root.
+// prints: -- a directory another program adds to
+// prints: the walk ends, with nothing but ok or directory not empty: true
+// prints: -- a link swapped in under the walk, 1000 rounds
+// prints: by paths, rounds that lost a file outside the tree: some true
+// prints: by remove_all, of 1000 rounds: 0 lost a file outside
+// prints: the link and the directory changed places during more than one walk in ten: true
+// The attack is the helper's second process, which exchanges `tree/b` and a link to
+// `outside` as fast as it goes, while the walk lists, looks and removes in between.
+import std.data.{Data}
+import std.directory.{Directory}
+import std.file.{File, FileKind}
+import std.path.{Path}
+import std.systemerror.{SystemError, SystemErrorKind}
+
+extern "C" {
+    func getpid() safe -> Int32
+    func probe_root(root: UnsafePointer<Int8>) -> Int
+    func probe_count_files(dir: UnsafePointer<Int8>) -> Int
+    func probe_swap_start(one: UnsafePointer<Int8>, two: UnsafePointer<Int8>) -> Int
+    func probe_adder_start(dir: UnsafePointer<Int8>) -> Int
+    func probe_stop(pid: Int) -> Int
+    func probe_swap_rest() -> Int
+    func probe_swap_go() -> Int
+    func probe_swaps() -> Int
+    func probe_swap_next() -> Int
+}
+
+static ROUNDS: Int = 1000
+static MOST_CONTROL_ROUNDS: Int = 1000
+static CONTROL_LOSSES: Int = 5
+static MOST_LOOKS: Int = 100
+static ADDER_ROUNDS: Int = 20
+
+func write_bytes(path: Path, text: String) unsafe {
+    let file = try! File.create(path)
+    let _ = try! file.write(try! text.to_data())
+}
+
+// Whether `path` is the name in the tree that the swapper exchanges for a link.
+func is_swapped(path: Path) unsafe -> Bool {
+    path.file_name()?.is("b") ?? false
+}
+
+func is_link(path: Path) unsafe -> Bool {
+    match File.metadata(path) {
+        case Ok(found) -> found.kind == FileKind.SymbolicLink,
+        case Err(_) -> false
+    }
+}
+
+// The walk of a program that has only paths: look at a name, list it, remove what is in
+// it, one path after another. The control of the attack: it must lose a file, or the
+// test proves nothing.
+// The look at the name that is swapped comes while the directory is there: a slow swapper
+// would otherwise have the link there at every round's look, and the walk would remove it.
+func remove_by_paths(path: Path) unsafe {
+    var looks = 0
+    while is_swapped(path) && looks < MOST_LOOKS && is_link(path) {
+        looks += 1
+        let _ = probe_swap_next()
+    }
+    match File.metadata(path) {
+        case Ok(found) -> {
+            if found.kind == FileKind.Directory {
+                // The two change places once at least between the look and the use, as they may
+                // for any walk by paths.
+                if is_swapped(path) { let _ = probe_swap_next() }
+                match Directory.list(path) {
+                    case Ok(names) -> {
+                        for i in 0..names.len() {
+                            remove_by_paths(names[i])
+                        }
+                    },
+                    case Err(_) -> {}
+                }
+            } else {
+                let _ = File.remove(path)
+            }
+        },
+        case Err(_) -> {}
+    }
+}
+
+// Two files outside the tree, which a walk that leaves its tree removes.
+func fill_outside(attack: Path) unsafe {
+    write_bytes(attack.join("outside/f0"), "0")
+    write_bytes(attack.join("outside/f1"), "1")
+}
+
+// The arrangement each round begins with, made while the swapper rests: the tree's `b` is
+// a directory of two files, and `other` is a link to `outside`. The round before may have
+// left the two the other way round, or one of them gone.
+func arrange(attack: Path) unsafe {
+    fill_outside(attack)
+    let _ = fenced_remove_all(attack.join("tree"))
+    let other = attack.join("other")
+    if File.remove(other).is_err() {
+        let _ = fenced_remove_all(other)
+    }
+    try! File.create_symbolic_link(attack.join("outside"), other)
+    try! Directory.create_all(attack.join("tree/b"))
+    write_bytes(attack.join("tree/b/f0"), "0")
+    write_bytes(attack.join("tree/b/f1"), "1")
+}
+
+struct Outcome {
+    rounds: Int
+    lost: Int
+    swapped: Int
+}
+
+// Up to `most` rounds of one walk under the swapper, ended early by `losses` of them: how
+// many there were, how many lost a file outside the tree, and during how many the two
+// changed places.
+func attacked(attack: Path, most: Int, losses: Int, by_paths: Bool) unsafe -> Outcome {
+    let outside = attack.join("outside").shown()
+    var seen = Outcome(rounds: 0, lost: 0, swapped: 0)
+    while seen.rounds < most && seen.lost < losses {
+        if probe_swap_rest() != 0 {
+            panic("the swapper does not rest")
+        }
+        arrange(attack)
+        if probe_swap_go() != 0 {
+            panic("the swapper makes no swap")
+        }
+        let before = probe_swaps()
+        if by_paths {
+            remove_by_paths(attack.join("tree"))
+        } else {
+            let _ = fenced_remove_all(attack.join("tree"))
+        }
+        if probe_swaps() > before {
+            seen.swapped += 1
+        }
+        if probe_count_files(outside.c_string()!) < 2 {
+            seen.lost += 1
+        }
+        seen.rounds += 1
+    }
+    if probe_swap_rest() != 0 {
+        panic("the swapper does not rest")
+    }
+    seen
+}
+
+func own_root() -> String {
+    "/tmp/saw_remove_all_attack_{getpid()}"
+}
+
+func fenced_remove_all(path: Path) unsafe -> Result<Void, SystemError> {
+    let root = own_root()
+    let text = path.shown()
+    let inside = text == root || text.starts_with("{root}/")
+    if not inside || text.index_of("/../") != None || text.ends_with("/..") {
+        panic("directory_remove_all_attack: {} is not below {}", text, root)
+    }
+    Directory.remove_all(path)
+}
+
+func main() unsafe {
+    let root = Path(s: own_root())
+    try! Directory.create(root)
+    let _ = probe_root(own_root().c_string()!)
+
+    print("-- a directory another program adds to")
+    try! Directory.create_all(root.join("adding/inner"))
+    var only_two_ends = true
+    for _ in 0..ADDER_ROUNDS {
+        let pid = probe_adder_start(root.join("adding/inner").shown().c_string()!)
+        let ended = fenced_remove_all(root.join("adding"))
+        let _ = probe_stop(pid)
+        match ended {
+            case Ok(_) -> {},
+            case Err(e) -> {
+                if e.kind() != SystemErrorKind.DirectoryNotEmpty {
+                    only_two_ends = false
+                }
+            }
+        }
+        // What is left, if anything, is the adder's own: the next round starts clean.
+        let _ = fenced_remove_all(root.join("adding"))
+        try! Directory.create_all(root.join("adding/inner"))
+    }
+    print("the walk ends, with nothing but ok or directory not empty: {only_two_ends}")
+
+    print("-- a link swapped in under the walk, {ROUNDS} rounds")
+    let attack = root.join("attack")
+    try! Directory.create_all(attack.join("outside"))
+    let swapper = probe_swap_start(attack.join("tree/b").shown().c_string()!, attack.join("other").shown().c_string()!)
+    // The control ends once it has lost a few files, which is all it has to show.
+    let control = attacked(attack, MOST_CONTROL_ROUNDS, CONTROL_LOSSES, by_paths: true)
+    let removal = attacked(attack, ROUNDS, ROUNDS, by_paths: false)
+    let _ = probe_stop(swapper)
+    print("by paths, rounds that lost a file outside the tree: some {control.lost > 0}")
+    print("by remove_all, of {removal.rounds} rounds: {removal.lost} lost a file outside")
+    print("the link and the directory changed places during more than one walk in ten: {removal.swapped * 10 > removal.rounds}")
+    try! fenced_remove_all(root)
+}

@@ -51,6 +51,7 @@ extern "C" {
     // `path` names, or, with a nonzero `follow`, for what a link there leads to,
     // and answers how many it filled, or a negated portable tag. `directory` is
     // -1 for a path as a program gives it.
+    func __saw_rt_fs_open_at(directory: Int, path: UnsafePointer<Int8>, mode: Int, permission: Int, follow: Int) -> Int
     func __saw_rt_fs_status(directory: Int, path: UnsafePointer<Int8>, follow: Int, out: UnsafePointer<Int64>, count: Int) -> Int
     // The same for the open file `fd`.
     func __saw_rt_descriptor_status(fd: Int, out: UnsafePointer<Int64>, count: Int) -> Int
@@ -150,7 +151,7 @@ static NO_PERMISSION: Int = 0
 static TIME_KEEP: Int64 = 0
 static TIME_NOW: Int64 = 1
 static TIME_GIVEN: Int64 = 2
-static TIME_WORDS: Int = 3
+public(package) static TIME_WORDS: Int = 3
 // What `set_owner` is told to keep.
 static KEEP_ID: Int = -1
 // The descriptor of a closed file, which the deinit leaves alone.
@@ -195,11 +196,11 @@ static WATCH_POLL_NS: UInt64 = 100_000_000
 static WATCH_LONG_SECONDS: UInt64 = 3_600
 
 // The status record's length (runtime/ABI.md).
-static STATUS_WORDS: Int = 19
+public(package) static STATUS_WORDS: Int = 19
 // A path as a program gives it, and the two answers to a link in its last place.
-static NO_DIRECTORY: Int = -1
-static NO_FOLLOW: Int = 0
-static FOLLOW: Int = 1
+public(package) static NO_DIRECTORY: Int = -1
+public(package) static NO_FOLLOW: Int = 0
+public(package) static FOLLOW: Int = 1
 // What a time's nanoseconds say when the system keeps no such time, and the most
 // a real one holds.
 static NO_TIME: Int64 = -1
@@ -641,13 +642,41 @@ extension File {
             if fd < 0 {
                 return SystemError.of("open", 0 - fd, path.shown())
             }
-            // lseek(2) refuses exactly the streams.
-            let position = __saw_rt_fs_lseek(fd, 0, (SeekOrigin.Current as UInt8) as Int)
-            return File(descriptor: fd, borrowed: false, stream: position < 0, writes: mode != OpenMode.Read,
-                        reads: mode == OpenMode.Read || mode == OpenMode.Update, at_end: false, turns: SpinLock(value: WriteTurns(task: 0, threads: 0, first: 0, last: 0)))
+            return File.adopted(fd, mode)
         } else {
             return SystemError.raised("open", SystemErrorKind.InvalidArgument, path.shown())
         }
+    }
+
+    // The file of the descriptor `fd`, which a seam opened as `mode` says.
+    static func adopted(fd: Int, mode: OpenMode) unsafe -> File {
+        // lseek(2) refuses exactly the streams.
+        let position = __saw_rt_fs_lseek(fd, 0, (SeekOrigin.Current as UInt8) as Int)
+        File(descriptor: fd, borrowed: false, stream: position < 0, writes: mode != OpenMode.Read,
+             reads: mode == OpenMode.Read || mode == OpenMode.Update, at_end: false, turns: SpinLock(value: WriteTurns(task: 0, threads: 0, first: 0, last: 0)))
+    }
+
+    // THE OPEN-IN-A-DIRECTORY FUNNEL: the file `name` is in the directory held
+    // by the descriptor `directory`, opened as `mode` says, a link in the last
+    // place followed only when `follow` is true. The runtime refuses a name
+    // that is more than one component.
+    // ENTRY POINTS:
+    //     Directory.open_file
+    //     Directory.create_file
+    //     Directory.create_new_file
+    public(package) static func opened_in(directory: Int, name: Path, raw_mode: Int, permission: Int, follow: Bool) unsafe -> Result<File, SystemError> {
+        // The portable open modes by number (runtime/ABI.md): a caller outside this file
+        // names one without seeing the enum.
+        let mode = match raw_mode {
+            case 1 -> OpenMode.WriteTruncate,
+            case 3 -> OpenMode.CreateNew,
+            case _ -> OpenMode.Read
+        }
+        let fd = __saw_rt_fs_open_at(directory, name.c_bytes(), (mode as UInt8) as Int, permission, if follow { FOLLOW } else { NO_FOLLOW })
+        if fd < 0 {
+            return SystemError.of("openat", 0 - fd, name.shown())
+        }
+        File.adopted(fd, mode)
     }
 
     /// Reads the rest of the file, from the current position up to the length
@@ -1745,7 +1774,7 @@ public(package) func read_kind(operation: String, path: Path, follow: Bool) unsa
 
 // The kind the status record's word 0 stands for (runtime/ABI.md); a number
 // this list lacks is `Other`.
-func file_kind(number: Int64) -> FileKind {
+public(package) func file_kind(number: Int64) -> FileKind {
     match number {
         case 0 -> FileKind.File,
         case 1 -> FileKind.Directory,
@@ -1761,7 +1790,7 @@ func file_kind(number: Int64) -> FileKind {
 // Fills the three words at `at` of `record` for one time `change` asks for, and
 // answers false for a time the system could not hold: nanoseconds a hand-built
 // `Timestamp` has outside their range are never put right.
-func time_change_words(change: TimeChange, record: UnsafePointer<Int64>, at: Int) unsafe -> Bool {
+public(package) func time_change_words(change: TimeChange, record: UnsafePointer<Int64>, at: Int) unsafe -> Bool {
     match change {
         case Keep -> {
             record[at] = TIME_KEEP
@@ -1785,7 +1814,7 @@ func time_change_words(change: TimeChange, record: UnsafePointer<Int64>, at: Int
 }
 
 // The bits `__saw_rt_fs_access` asks for.
-func access_bits(access: FileAccess) -> Int {
+public(package) func access_bits(access: FileAccess) -> Int {
     match access {
         case Read -> 4,
         case Write -> 2,
@@ -1837,7 +1866,8 @@ func status_time(operation: String, subject: String?, words: UnsafePointer<Int64
 // ENTRY POINTS:
 //     File.metadata (a path)
 //     File.metadata (an open file)
-func metadata_of(operation: String, subject: String?, words: UnsafePointer<Int64>, given: Int) unsafe -> Result<FileMetadata, SystemError> {
+//     Directory.metadata (the directory itself, and a name in it)
+public(package) func metadata_of(operation: String, subject: String?, words: UnsafePointer<Int64>, given: Int) unsafe -> Result<FileMetadata, SystemError> {
     // The times are the last words every file has, so a record that holds them
     // holds each word before them, and the others are read only after.
     guard let accessed = try status_time(operation, subject, words, given, 11) else {

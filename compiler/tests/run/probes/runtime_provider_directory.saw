@@ -1,0 +1,143 @@
+// probe: custom
+// about: `Directory.remove_all` over a runtime of the program's own: a listing's kind is never believed, a directory on another device is a mount point the walk stops at, a directory that moved ends the walk, one that is not empty again at its removal ends it naming it, and each seam of a held directory that answers `Unsupported` is an `Err` of that kind with no path seam called and nothing removed another way (SL-1430)
+// Built with `--runtime` against `directory_provider` and
+// `cooperative_executor_seams`, so each answer is the provider's own.
+import cooperative_executor_seams
+import directory_provider.{add, add_as_it_ends, add_link, alive, deny, living, most_held, opens, path_calls, refuse, removals, reset, schedule, set_device, set_hint, REFUSE_ENTRIES, REFUSE_OPEN, REFUSE_READ, REFUSE_REMOVE, REFUSE_STATUS, MAKE_FILE, MAKE_LINK, MOVE_NODE, SET_DEVICE}
+import std.directory.{Directory}
+import std.path.{Path}
+import std.systemerror.{SystemError}
+
+func said(result: Result<Void, SystemError>) -> String {
+    match result {
+        case Ok(_) -> "ok",
+        case Err(e) -> "{e.kind()} naming {e.subject() ?? "nothing"}"
+    }
+}
+
+// t/a/f, t/a/b/g and t/h; returns the numbers of t, a, f, b, g and h.
+func build() unsafe -> [Int; 6] {
+    reset()
+    let t = add(0, "t", true)
+    let a = add(t, "a", true)
+    let f = add(a, "f", false)
+    let b = add(a, "b", true)
+    let g = add(b, "g", false)
+    let h = add(t, "h", false)
+    [t, a, f, b, g, h]
+}
+
+func removal() unsafe -> String {
+    said(Directory.remove_all(Path(s: "t")))
+}
+
+// A path that names nothing a walk may remove is refused before any seam that opens or
+// removes is asked, so a mutant of the refusal shows here, in memory, and not on a disk.
+func refused_without_a_seam(text: String) unsafe -> Bool {
+    let n = build()
+    let before = living()
+    let ended = Directory.remove_all(Path(s: text))
+    let refused = said(ended).starts_with("invalid argument")
+    refused && opens() == 0 && removals() == 0 && path_calls() == 0 && living() == before && alive(n[0])
+}
+
+func main() unsafe {
+    let path = Path(s: "t")
+
+    var n = build()
+    print("a tree: {said(Directory.remove_all(path))}, what is left: {living()}")
+
+    n = build()
+    set_device(n[1], 2)
+    let mounted = said(Directory.remove_all(path))
+    print("a directory on another device: {mounted}, what is in it stays: {alive(n[2]) && alive(n[3]) && alive(n[4])}")
+
+    n = build()
+    // The walk's fourth directory open is for `b`; the sixth, looking for the way up from
+    // `b`, finds `b` under `t`.
+    schedule(6, MOVE_NODE, n[3], n[0])
+    let moved = said(Directory.remove_all(path))
+    print("a directory that moved: {moved}, it and what it held stay: {alive(n[3])}, t stays: {alive(n[0])}")
+
+    n = build()
+    schedule(3, MAKE_FILE, n[1], 0)
+    let replaced = said(Directory.remove_all(path))
+    print("a directory replaced by a file as the walk looks: {replaced}, what is left, the three the replaced directory held: {living()}")
+
+    n = build()
+    set_hint(n[1], 0)
+    set_hint(n[3], 7)
+    print("a directory the listing calls a file, and one it calls a device: {said(Directory.remove_all(path))}, what is left: {living()}")
+
+    n = build()
+    set_hint(n[2], 1)
+    set_hint(n[5], -1)
+    print("files the listing calls a directory, and one it does not know: {said(Directory.remove_all(path))}, what is left: {living()}")
+
+    n = build()
+    add_as_it_ends(n[3])
+    let added = said(Directory.remove_all(path))
+    print("a directory that is not empty again: {added}, the walk stopped: {alive(n[0]) && alive(n[1]) && alive(n[3])}")
+
+    var all_refused = true
+    let hostile = ["", ".", "..", "/", "//", "a/..", "a/."]
+    for i in 0..hostile.len() {
+        if not refused_without_a_seam(hostile[i]) {
+            all_refused = false
+            print("not refused: \"{hostile[i]}\"")
+        }
+    }
+    print("\"\", \".\", \"..\", \"/\", \"//\", \"a/..\" and \"a/.\": invalid argument, no seam that opens or removes asked, nothing removed: {all_refused}")
+
+    n = build()
+    let outside = add(0, "outside", true)
+    let precious = add(outside, "precious", false)
+    let _ = add_link(n[0], "to_outside")
+    let _ = add_link(n[1], "to_a_file")
+    let with_links = said(Directory.remove_all(path))
+    print("links inside the tree: {with_links}, what they led to stays: {alive(outside) && alive(precious)}, the tree is gone: {not alive(n[0])}")
+
+    n = build()
+    let outside_two = add(0, "outside", true)
+    let link_path = add_link(0, "pointer")
+    let by_link = said(Directory.remove_all(Path(s: "pointer")))
+    print("a link given as the path: {by_link}, the link stays: {alive(link_path)}, what is around it stays: {alive(outside_two) && alive(n[0])}")
+
+    n = build()
+    schedule(3, MAKE_LINK, n[1], 0)
+    let swapped = said(Directory.remove_all(path))
+    print("a directory swapped for a link as the walk looks: {swapped}, the link is removed and not entered: {alive(n[2]) && alive(n[3]) && alive(n[4])}, what is left: {living()}")
+
+    n = build()
+    deny(n[4])
+    let failed = said(Directory.remove_all(path))
+    print("the first failure: {failed}, removed before it stays removed: {not alive(n[2])}, what failed and all above it stay: {alive(n[4]) && alive(n[3]) && alive(n[1]) && alive(n[0]) && alive(n[5])}")
+
+    reset()
+    var chain = add(0, "t", true)
+    for _ in 0..59 {
+        chain = add(chain, "d", true)
+    }
+    let deep = said(Directory.remove_all(path))
+    print("a tree 60 deep: {deep}, gone: {living() == 0}, descriptors held at most 3: {most_held() <= 3}")
+
+    n = build()
+    let group = TaskGroup()
+    let victim = group.spawn(removal())
+    victim.cancel()
+    let cancelled_said = victim.join()
+    print("a task cancelled before it starts: {cancelled_said}, nothing removed: {living() == 6}")
+    n = build()
+    let free = group.spawn(removal())
+    print("not cancelled: {free.join()}, gone: {living() == 0}")
+
+    let seams = [REFUSE_OPEN, REFUSE_ENTRIES, REFUSE_READ, REFUSE_STATUS, REFUSE_REMOVE]
+    let labels = ["a directory's open", "a listing's start", "a listing's read", "a directory's status", "a removal"]
+    for i in 0..seams.len() {
+        n = build()
+        let before = living()
+        refuse(seams[i])
+        let refused = said(Directory.remove_all(path))
+        print("{labels[i]} unsupported: {refused}, path seams called: {path_calls()}, nothing removed: {living() == before}")
+    }
+}
