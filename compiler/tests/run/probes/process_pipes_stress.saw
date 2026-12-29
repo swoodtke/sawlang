@@ -26,6 +26,8 @@ extern "C" {
     func probe_has_child() safe -> Int
     func probe_stray_signals() safe -> Int
     func probe_open_descriptors() safe -> Int
+    func probe_note_descriptors() safe
+    func probe_report_new_descriptors() safe
     func malloc(size: Int) -> UnsafePointer<Int8>
     func memcmp(a: UnsafePointer<Int8>, b: UnsafePointer<Int8>, count: Int) -> Int32
 }
@@ -329,6 +331,7 @@ func main() {
     // The reactor is made at the first wait that lasts, and stays open.
     sleep(Duration.ms(1))
     let before = probe_open_descriptors()
+    probe_note_descriptors()
     let reaps = probe_reaps()
     rounds("tasks on one thread", Hands.OneThread, 11)
     rounds("tasks on four threads", Hands.Pool, 22)
@@ -344,6 +347,9 @@ func main() {
         sleep(Duration.ms(1))
     }
     print("every child reaped once: {}", probe_reaps() - reaps == LAUNCHES.load())
-    print("descriptors left open: {}", probe_open_descriptors() - before)
+    let left = probe_open_descriptors() - before
+    // Names each one on standard error, which only a failure reads.
+    if left != 0 { probe_report_new_descriptors() }
+    print("descriptors left open: {}", left)
     print("signals sent to a process that was not a child: {}", probe_stray_signals())
 }

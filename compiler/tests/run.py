@@ -1010,7 +1010,15 @@ def _run_step_process(step, workers, sawc, env):
         # Through the environment, so that every process below the step runs
         # this binary, the workers of its pools included (`build.handed_down`).
         child_env["SAWC_BINARY"] = sawc or build.SAWC
-        r = subprocess.run(cmd, capture_output=True, env=child_env)
+        # The step shares the runner's group, so a KILL of that group ends it, and
+        # a launch that races the handler is refused or ended (SL-1493).
+        proc = child_groups.start_in_group(cmd, grace=child_groups.RUNNER_GRACE_SECONDS, env=child_env,
+                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            stdout, stderr = proc.communicate()
+        finally:
+            child_groups.forget(proc)
+        r = subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
         try:
             with open(result_path, encoding="utf-8") as fh:
                 result = json.load(fh)

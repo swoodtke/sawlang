@@ -20,6 +20,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -39,6 +40,14 @@ trap '' TERM
 sleep 600 &
 echo ready > "$0.$$.ready"
 wait
+"""
+
+# A child in its runner's group that ignores TERM and keeps no grandchild
+# beyond a 0.2 s sleep, so only its own pid is left to end.
+HANG_ALONE = """#!/bin/sh
+trap '' TERM
+echo ready > "$0.$$.ready"
+while true; do sleep 0.2; done
 """
 
 # A child that stays in its runner's group dies of the TERM that group gets.
@@ -71,6 +80,12 @@ RUNNERS = {
     # `./build.sh battery`, whose stage starts the hanging child: the battery
     # waits for its stage's handler, then gives its lock back.
     "battery": (child_groups.GRACE_SECONDS, "script", None),
+    # `child_groups.start` in a worker thread, the TERM arriving between its
+    # child's birth and its record; then more launches until one is refused.
+    "start_race": (child_groups.GRACE_SECONDS, "gap", None),
+    "start_race_in_group": (child_groups.GRACE_SECONDS, "gap", None),
+    # The same run.py, its whole group KILLed: the steps in it go too.
+    "run_steps_kill": (child_groups.RUNNER_GRACE_SECONDS, "kill", None),
     "recognizer_workers": (0.0, "group", None),
     "fixpoint_twin": (0.0, "group", None),
 }
@@ -97,6 +112,36 @@ def _observe_starts(pidfile):
     child_groups.start = start
 
 
+def _drive_start_race(work, hang, launch):
+    """A worker thread starts `hang`, and its first child sits unrecorded for a
+    second: the case sends the TERM then. The thread goes on starting children,
+    which the handler records or refuses, until one is refused."""
+    real = subprocess.Popen
+
+    class Slow(real):
+        births = 0
+
+        def __init__(self, *args, **kw):
+            super().__init__(*args, **kw)
+            Slow.births += 1
+            if Slow.births == 1:
+                open(os.path.join(work, "gap"), "w").close()
+                time.sleep(1.0)
+
+    subprocess.Popen = Slow
+
+    def launches():
+        try:
+            while True:
+                launch([hang])
+                time.sleep(0.01)
+        except RuntimeError:
+            pass
+
+    threading.Thread(target=launches, daemon=True).start()
+    threading.Event().wait()
+
+
 def drive(runner, work, pidfile):
     _observe_starts(pidfile)
     hang = os.path.join(work, "hang")
@@ -117,6 +162,13 @@ def drive(runner, work, pidfile):
         twin.run_both(["lex"])
         return
     child_groups.install()
+    if runner in ("start_race", "start_race_in_group"):
+        # In its own group the child's own grandchild is the handler's to end
+        # too; in the runner's group only the child is, so it has none.
+        alone = runner.endswith("_group")
+        _drive_start_race(work, os.path.join(work, "hang_alone") if alone else hang,
+                          child_groups.start_in_group if alone else child_groups.start)
+        return
     if runner == "battery":
         child_groups.start([hang]).wait()
     if runner in ("oracle_run", "oracle_build"):
@@ -156,15 +208,19 @@ def _step_results():
 
 
 def _ready(kind, work, pidfile, steps_before):
+    if kind == "gap":
+        # The first child runs, its parent has not recorded it yet.
+        return os.path.exists(os.path.join(work, "gap")) and bool(_marked(work))
     if kind == "group":
         return len([n for n in os.listdir(work) if n.endswith(".ready")]) >= 2
-    if kind == "steps":
+    if kind in ("steps", "kill"):
         return bool(_step_results() - steps_before)
     return any(os.path.exists(os.path.join(work, "hang.%d.ready" % p)) for p in _recorded(pidfile))
 
 
 def _setup(work):
-    for name, text in (("hang", HANG), ("hang_in_group", HANG_IN_GROUP), ("hang.py", HANG_PY)):
+    for name, text in (("hang", HANG), ("hang_in_group", HANG_IN_GROUP), ("hang.py", HANG_PY),
+                       ("hang_alone", HANG_ALONE)):
         path = os.path.join(work, name)
         with open(path, "w") as fh:
             fh.write(text)
@@ -184,9 +240,41 @@ def _pid_alive(pid):
         return False
 
 
+def _members(pgid):
+    """{pid: (parent pid or "?", command)} of the processes in group `pgid`
+    now, from `ps`, or from `pgrep` where `ps` is refused."""
+    found = {}
+    for argv, fields in ((["ps", "-axo", "pid=,ppid=,pgid=,command="], 4), (["pgrep", "-g", str(pgid), "-fl"], 2)):
+        try:
+            out = subprocess.run(argv, capture_output=True, text=True, timeout=10).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        for line in out.splitlines():
+            words = line.split(None, fields - 1)
+            if len(words) < fields or not words[0].isdigit():
+                continue
+            if fields == 4:
+                if words[2] == str(pgid):
+                    found[int(words[0])] = (words[1], words[3])
+            else:
+                found[int(words[0])] = ("?", words[1])
+        if found:
+            break
+    return found
+
+
+def _survivors(pgid, at_term):
+    """One line for each process left in group `pgid`: its pid, parent and
+    command, and whether the group held it when the TERM was sent."""
+    return "; ".join("pid %d parent %s %s: %s" % (pid, parent, "present at the TERM" if pid in at_term
+                                                  else "started after the TERM", command)
+                     for pid, (parent, command) in sorted(_members(pgid).items()))
+
+
 def _group_verdict(driver, kind, grace, work):
     """The TERM must end the runner and, within the slack after it, every
     process left in its group, and every marked child, wherever its group."""
+    at_term = _members(driver.pid)
     child_groups.kill(driver, signal.SIGTERM)
     limit = grace + SLACK_SECONDS
     try:
@@ -198,13 +286,45 @@ def _group_verdict(driver, kind, grace, work):
     while (_alive(driver.pid) or any(_pid_alive(p) for p in marked)) and time.monotonic() < deadline:
         time.sleep(0.05)
     if _alive(driver.pid):
-        return "processes of the runner's own group outlived it by %.0fs" % SLACK_SECONDS, [driver.pid]
+        return ("processes of the runner's own group outlived it by %.0fs: %s"
+                % (SLACK_SECONDS, _survivors(driver.pid, at_term) or "none found by ps or pgrep")), [driver.pid]
     # A marked child still alive left the runner's group, so leads its own.
     escaped = [p for p in marked if _pid_alive(p)]
     if escaped:
         return "child(ren) %s left the runner's group and outlived the TERM" % escaped, escaped
     if kind == "steps" and rc != 143:
         return "run.py exited %s, not 143" % rc, []
+    return None, []
+
+
+def _step_processes():
+    """The pids of the `run.py --step` processes of this checkout, whatever
+    their group."""
+    try:
+        out = subprocess.run(["pgrep", "-f", STEP_OUT], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    return [int(w) for w in out.split() if w.isdigit()]
+
+
+def _kill_verdict(driver):
+    """A KILL of the runner's whole group, which no handler sees, must end
+    every step it has running."""
+    running = _step_processes()
+    if not running:
+        return "no run.py step was running to be KILLed", []
+    child_groups.kill(driver, signal.SIGKILL)
+    try:
+        driver.wait(timeout=SLACK_SECONDS)
+    except subprocess.TimeoutExpired:
+        return "the runner was still running after a KILL of its group", []
+    deadline = time.monotonic() + SLACK_SECONDS
+    left = _step_processes()
+    while left and time.monotonic() < deadline:
+        time.sleep(0.05)
+        left = _step_processes()
+    if left:
+        return "run.py step(s) %s outlived a KILL of the runner's group by %.0fs" % (left, SLACK_SECONDS), left
     return None, []
 
 
@@ -215,10 +335,12 @@ def _verdict(driver, kind, grace, work, pidfile, steps_before):
         if driver.poll() is not None or time.monotonic() > deadline:
             return "the driver never had its child running (status %s)" % driver.poll(), []
         time.sleep(0.1)
-    if kind == "steps":
+    if kind in ("steps", "kill"):
         # Into a run.py step's own launches.
         time.sleep(1.0)
-    if kind in ("group", "steps"):
+    if kind == "kill":
+        return _kill_verdict(driver)
+    if kind in ("group", "steps", "gap"):
         return _group_verdict(driver, kind, grace, work)
     pids = [p for p in _recorded(pidfile) if _alive(p)]
     child_groups.kill(driver, signal.SIGTERM)
@@ -245,7 +367,7 @@ def run_case(runner):
     pidfile = os.path.join(work, "pids")
     log_path = os.path.join(work, "driver.log")
     _setup(work)
-    if kind == "steps":
+    if kind in ("steps", "kill"):
         cmd = [sys.executable, os.path.join(REPO, "compiler", "tests", "run.py")]
     else:
         cmd = [sys.executable, os.path.abspath(__file__), "--drive", runner, work, pidfile]

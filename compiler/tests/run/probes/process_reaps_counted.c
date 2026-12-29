@@ -8,6 +8,7 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <stdatomic.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -127,6 +128,29 @@ long probe_open_descriptors(void) {
         if (fcntl(fd, F_GETFD) >= 0) open++;
     }
     return open;
+}
+
+static char noted_open[HIGHEST_COUNTED];
+
+/* Remembers which descriptors are open now. */
+void probe_note_descriptors(void) {
+    for (int fd = 0; fd < HIGHEST_COUNTED; fd++) noted_open[fd] = fcntl(fd, F_GETFD) >= 0;
+}
+
+/* Writes to standard error each descriptor that is open and was not when
+   `probe_note_descriptors` looked: its number, close-on-exec, status flags and
+   what it is. A count says a descriptor leaked; this says which. */
+void probe_report_new_descriptors(void) {
+    for (int fd = 0; fd < HIGHEST_COUNTED; fd++) {
+        int flags = fcntl(fd, F_GETFD);
+        if (flags < 0 || noted_open[fd]) continue;
+        char path[64], target[256];
+        snprintf(path, sizeof path, "/proc/self/fd/%d", fd);
+        ssize_t length = readlink(path, target, sizeof target - 1);
+        if (length > 0) target[length] = '\0'; else strcpy(target, "?");
+        fprintf(stderr, "new descriptor %d: close-on-exec %d, status flags %o, %s\n", fd, flags & FD_CLOEXEC,
+                fcntl(fd, F_GETFL), target);
+    }
 }
 
 /* How many signals it sent to a process that was no child of it. */

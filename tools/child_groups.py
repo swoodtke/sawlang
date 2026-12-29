@@ -8,6 +8,7 @@ grace, KILLs what is left, and exits with 128 plus the signal's number.
 
 ENTRY POINTS:
   start
+  start_in_group
   adopt
   forget
   kill
@@ -17,6 +18,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 # A test program gets this long between TERM and KILL.
@@ -28,19 +30,60 @@ POLL_SECONDS = 0.05
 
 # Leader pid (which is the group id) -> its grace. Mutated from worker threads
 # and read by the handler on the main thread; each dict operation is atomic
-# under the GIL, so neither side takes a lock the other could be holding.
+# under the GIL. The lock below guards only the gap of a `start`.
 _groups = {}
+# The pids among them that are one process in the runner's group, not a group.
+_single = set()
 _stopping = False
+# A `start` is between its check of `_stopping` and the record of its child
+# while `_starting` is above zero: the handler may not end the process in that
+# gap, or the child would outlive it unknown. The lock makes the check and the
+# count one step, and is re-entrant for the main thread, which the handler runs on.
+_lock = threading.RLock()
+_starting = 0
+# Set while the main thread is inside `start`, where the handler cannot wait for
+# the gap to close: a signal that comes then is kept and handled as `start` ends.
+_main_starting = False
+_deferred = []
 
 
 def start(argv, grace=GRACE_SECONDS, **popen_kw):
     """`subprocess.Popen(argv, **popen_kw)` in a new session, recorded until
-    `forget`. A child started after the handler has begun is TERMed at once,
-    and the handler's next poll picks it up."""
-    proc = subprocess.Popen(argv, start_new_session=True, **popen_kw)
-    _groups[proc.pid] = grace
-    if _stopping:
-        _signal_group(proc.pid, signal.SIGTERM)
+    `forget`. Once the handler has begun no child starts: this raises, so a
+    launch racing the handler is either recorded in time for it or refused."""
+    return _launch(argv, grace, True, popen_kw)
+
+
+def start_in_group(argv, grace=GRACE_SECONDS, **popen_kw):
+    """`start` for a child that stays in the runner's own group, where a KILL
+    of that group ends it. Its record is one process: the handler signals it by
+    pid, never by group."""
+    return _launch(argv, grace, False, popen_kw)
+
+
+def _launch(argv, grace, new_session, popen_kw):
+    global _starting, _main_starting
+    on_main = threading.current_thread() is threading.main_thread()
+    if on_main:
+        _main_starting = True
+    try:
+        with _lock:
+            if _stopping:
+                raise RuntimeError("child_groups: the runner is stopping and starts no child")
+            _starting += 1
+        try:
+            proc = subprocess.Popen(argv, start_new_session=new_session, **popen_kw)
+            if not new_session:
+                _single.add(proc.pid)
+            _groups[proc.pid] = grace
+        finally:
+            with _lock:
+                _starting -= 1
+    finally:
+        if on_main:
+            _main_starting = False
+            if _deferred:
+                _on_signal(_deferred.pop(), None)
     return proc
 
 
@@ -61,6 +104,7 @@ def forget(proc):
     """Drop `proc`'s record once it has been reaped. A leader's pid can be
     reused only after its reaping, so the record must not outlive that."""
     _groups.pop(proc.pid, None)
+    _single.discard(proc.pid)
 
 
 def kill(proc, sig=signal.SIGKILL):
@@ -81,7 +125,10 @@ def install():
 
 def _signal_group(pgid, sig):
     try:
-        os.killpg(pgid, sig)
+        if pgid in _single:
+            os.kill(pgid, sig)
+        else:
+            os.killpg(pgid, sig)
         return True
     except OSError:
         return False
@@ -89,7 +136,8 @@ def _signal_group(pgid, sig):
 
 def _group_alive(pgid):
     # The handler may hold the main thread that would reap a leader, and a
-    # zombie leader keeps its group answering signals, so reap it here.
+    # zombie leader keeps its group answering signals, so reap it here. A single
+    # process answers a signal 0 as a zombie too.
     try:
         os.waitpid(pgid, os.WNOHANG)
     except ChildProcessError:
@@ -101,7 +149,11 @@ def _on_signal(signum, _frame):
     global _stopping
     if _stopping:
         return
-    _stopping = True
+    if _main_starting:
+        _deferred.append(signum)
+        return
+    with _lock:
+        _stopping = True
     deadlines = {}
     killed = 0
     while True:
@@ -115,13 +167,17 @@ def _on_signal(signum, _frame):
             # never signalled again.
             del deadlines[pgid]
             _groups.pop(pgid, None)
+            _single.discard(pgid)
         for pgid, deadline in list(deadlines.items()):
             if now >= deadline:
                 _signal_group(pgid, signal.SIGKILL)
                 killed += 1
                 del deadlines[pgid]
                 _groups.pop(pgid, None)
-        if not deadlines:
+                _single.discard(pgid)
+        # `_starting` first: a start counts down only after it has recorded its
+        # group, which the next pass then ends.
+        if not deadlines and not _starting and not _groups:
             break
         time.sleep(POLL_SECONDS)
     name = signal.Signals(signum).name
