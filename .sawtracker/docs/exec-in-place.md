@@ -2,6 +2,16 @@
 
 Extends SL:posix-std, section 6, which left it out. The steps and tests in full are in a comment on SL-1487.
 
+## Ruled (Dec 29)
+
+The owner approved the design, with one change. Where the text below says otherwise, this section holds.
+
+1. **The name is `exec`,** "to match existing systems which do exactly this".
+2. **`public func exec(&self) unsafe -> Result<Never, SystemError>`,** not the bare `SystemError`. There is no success to report, and `Never` says so: `try command.exec()` ends the path, so a function that returns an `Int` needs no value after it. A `Result` may not be thrown away already, so **the rule about a dropped `Error` is not needed for this**, and is not asked for.
+3. **`try command.exec() catch { ... }` works as one expects:** where the success type is `Never`, the expression has the type of the `catch` block, and a block that ends goes on after it. sawc refuses that form today ("expected `Never`, the type of the value the branches merge into, and found `Void`"), so that is mended first, as a unit of its own, in the same release. The spec allows `Never` as a `Result`'s success type.
+
+A `match` still names `Ok(_)`, which never comes.
+
 ## For the owner
 
 `command.exec()` turns this process into the command's program, with the same process id. It takes what a `Command`

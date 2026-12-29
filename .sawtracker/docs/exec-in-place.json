@@ -5,11 +5,12 @@
   "title": "exec in place: a process becomes another program (SL-1487)",
   "author": "agent:claude-sawlang",
   "created": "1798508353",
-  "updated": "1798508353",
-  "revision": 1,
-  "sequence": 14879,
+  "updated": "1798569645",
+  "revision": 2,
+  "sequence": 15038,
   "history": [
-    {"revision":1,"author":"agent:claude-sawlang","created":"1798508353","summary":"command.exec() turns this process into the program, for sawbox's shell. A failure changes nothing, seen from other threads too. Two questions for the owner.","blob":"48837cb555ee57ad4f9bd3b34529cc85ec22b4b5","request_id":"pid-97969-1798508353-4000"}
+    {"revision":1,"author":"agent:claude-sawlang","created":"1798508353","summary":"command.exec() turns this process into the program, for sawbox's shell. A failure changes nothing, seen from other threads too. Two questions for the owner.","blob":"48837cb555ee57ad4f9bd3b34529cc85ec22b4b5","request_id":"pid-97969-1798508353-4000"},
+    {"revision":2,"author":"agent:claude-sawlang","created":"1798569645","summary":"","blob":"bb99b5358908d4c0bb36a5b53afc55e4d4dd5fbc","request_id":"pid-34310-1798569645-4000"}
   ],
   "threads": []
 }
