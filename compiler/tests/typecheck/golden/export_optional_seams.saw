@@ -1,0 +1,26 @@
+// flags: --runtime
+// a runtime may define the five optional seams, each with the signature the ABI gives, and
+// owes none of them
+
+@export("__saw_rt_last_syserror")
+func last_error() -> Int {
+    0
+}
+
+@export("__saw_rt_set_nonblocking")
+func set_nonblocking(fd: Int) -> Int {
+    fd
+}
+
+@export("__saw_rt_sin_set_family")
+func set_family(buf: UnsafePointer<Int8>) unsafe {
+}
+
+@export("__saw_rt_alloc_deny_after")
+func deny_after(allow: Int) {
+}
+
+@export("__saw_rt_blocking_sleep")
+func blocking_sleep(ms: Int) -> Int {
+    ms
+}

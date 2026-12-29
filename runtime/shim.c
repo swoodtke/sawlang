@@ -1793,18 +1793,6 @@ long __saw_rt_descriptor_status(long fd, int64_t *out, long count) {
     return saw_status_deliver(&p, out, count);
 }
 
-/* The record std read before the full one, as three words: the kind with every
- * special file as 3, the size and the modification time in seconds. */
-long __saw_rt_fs_metadata(const char *path, long follow, int64_t *out) {
-    int64_t record[SAW_STATUS_WORDS];
-    long given = __saw_rt_fs_status(-1, path, follow, record, SAW_STATUS_WORDS);
-    if (given < 0) return given;
-    out[0] = record[0] <= 2 ? record[0] : 3;
-    out[1] = record[1];
-    out[2] = record[13];
-    return 0;
-}
-
 /* May this process, by its effective user, use `path` as `wanted` says: the
  * portable bits 1 execute, 2 write, 4 read, added up, and 0 for whether it is
  * there. */

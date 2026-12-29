@@ -1,0 +1,8 @@
+// refuses: export.unknown-seam at 5:1
+// flags: --runtime
+// a runtime exporting a seam the ABI deleted: `__saw_rt_tcp_listen` is no seam, std asks `__saw_rt_tcp_listen_with`
+
+@export("__saw_rt_tcp_listen")
+func listen(port: Int) -> Int {
+    port
+}

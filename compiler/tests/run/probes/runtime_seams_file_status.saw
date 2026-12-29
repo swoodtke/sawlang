@@ -1,5 +1,5 @@
 // probe: stated
-// about: `__saw_rt_fs_status` and `__saw_rt_descriptor_status` fill the whole record for each kind of file as the system itself reports it, honor `count` and `follow`, name each refusal by its tag and leave the buffer alone on an error, and `__saw_rt_fs_metadata` stays over them (SL-1430)
+// about: `__saw_rt_fs_status` and `__saw_rt_descriptor_status` fill the whole record for each kind of file as the system itself reports it, honor `count` and `follow`, name each refusal by its tag and leave the buffer alone on an error (SL-1430)
 // speeds: -O0 -O2
 // c helper: runtime_seams_file_status.c
 // leaks: none
@@ -26,7 +26,6 @@
 // prints: not open, negative, beyond a descriptor: -22 -14 -14
 // prints: before 1970, with nanoseconds: -5 123456789 -5 123456789
 // prints: created is a time or absent: true
-// prints: fs_metadata over it: 0 5 true, 3
 // prints: -- by name in a held directory
 // prints: file: 19 words, 0 differ
 // prints: directory: 19 words, 0 differ
@@ -49,11 +48,9 @@
 // prints: not open, negative, beyond a descriptor: -22 -14 -14
 // prints: before 1970, with nanoseconds: -5 123456789 -5 123456789
 // prints: created is a time or absent: true
-// prints: fs_metadata over it: 0 5 true, 3
 extern "C" {
     func __saw_rt_fs_status(directory: Int, path: UnsafePointer<Int8>, follow: Int, out: UnsafePointer<Int>, count: Int) -> Int
     func __saw_rt_descriptor_status(fd: Int, out: UnsafePointer<Int>, count: Int) -> Int
-    func __saw_rt_fs_metadata(path: UnsafePointer<Int8>, follow: Int, out: UnsafePointer<Int>) -> Int
     func __saw_rt_fs_open(path: UnsafePointer<Int8>, mode: Int, perm: Int) -> Int
     func __saw_rt_descriptor_close(fd: Int) -> Int
     func __saw_rt_fs_directory_open(directory: Int, path: UnsafePointer<Int8>, follow: Int) -> Int
@@ -243,21 +240,6 @@ func run(dir: String) unsafe {
     let absent = created == 0 - 1 && buffer[CREATED_SECONDS] == 0
     print("created is a time or absent: {absent || (created >= 0 && created <= 999999999)}")
 
-    // the older record, over the new one
-    var old = probe_buffer()
-    let _ = __saw_rt_fs_metadata(full_path_text, NO_FOLLOW, old)
-    let old_kind = old[0]
-    let old_size = old[1]
-    let old_time = old[2]
-    buffer = probe_buffer()
-    let _ = differ(file, NO_FOLLOW, buffer)
-    let modified = buffer[MODIFIED]
-    old = probe_buffer()
-    let null_text = c_text("/dev/null")
-    let _ = __saw_rt_fs_metadata(null_text, NO_FOLLOW, old)
-    print("fs_metadata over it: {old_kind} {old_size} {old_time == modified}, {old[0]}")
-
-    free(null_text)
     free(file_text)
     free(full_path_text)
     free(dir_text)

@@ -1,0 +1,20 @@
+(Module export_optional_seams
+  (declarations
+    (func last_error 6:6 private (signature (params) -> Int) (summary body (suspends no) (sync-callable yes)))
+    (func set_nonblocking 11:6 private (signature (params (fd Int owned)) -> Int) (summary body (suspends no) (sync-callable yes)))
+    (func set_family 16:6 private (signature (params (buf UnsafePointer<Int8> owned)) (effects unsafe) -> Void) (summary body (suspends no) (sync-callable yes)))
+    (func deny_after 20:6 private (signature (params (allow Int owned)) -> Void) (summary body (suspends no) (sync-callable yes)))
+    (func blocking_sleep 24:6 private (signature (params (ms Int owned)) -> Int) (summary body (suspends no) (sync-callable yes))))
+  (members)
+  (views)
+  (conformances)
+  (copy-tier)
+  (bodies
+    (last_error 6:6
+      (7:5-7:6 IntLit Int value temp))
+    (set_nonblocking 11:6
+      (12:5-12:7 Name Int place copy))
+    (set_family 16:6)
+    (deny_after 20:6)
+    (blocking_sleep 24:6
+      (25:5-25:7 Name Int place copy))))

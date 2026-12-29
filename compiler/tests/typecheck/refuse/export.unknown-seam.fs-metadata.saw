@@ -1,0 +1,8 @@
+// refuses: export.unknown-seam at 5:1
+// flags: --runtime
+// a runtime exporting a seam the ABI deleted: `__saw_rt_fs_metadata` is no seam, std asks `__saw_rt_fs_status`
+
+@export("__saw_rt_fs_metadata")
+func metadata(path: UnsafePointer<Int8>, follow: Int, out: UnsafePointer<Int64>) unsafe -> Int {
+    0
+}

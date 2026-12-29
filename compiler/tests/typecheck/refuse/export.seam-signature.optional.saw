@@ -1,0 +1,8 @@
+// refuses: export.seam-signature at 5:1
+// flags: --runtime
+// an optional seam is held to its signature when a runtime defines it: `__saw_rt_last_syserror` takes nothing
+
+@export("__saw_rt_last_syserror")
+func last_error(extra: Int) -> Int {
+    extra
+}

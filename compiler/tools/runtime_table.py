@@ -10,7 +10,8 @@ seam's signature out of `runtime/ABI.md` as machine classes (`word`, `i64`,
 `compiler/typecheck/src/runtimeabi.saw`, so the table sawc compiles in
 outlives Stage 0 (SL:open-questions D41). Beside each seam goes its owner: the
 program, for the argument accessors the compiler emits into every program
-(ABI.md, "Program arguments"), else the runtime.
+(ABI.md, "Program arguments"); `optional`, for the five no runtime owes
+(ABI.md, "Optional seams"); else the runtime.
 
 Per host it also records the runtime's sources, every `.saw` file of
 `runtime/common/` and the host's directory, and the seams `runtime/shim.c`
@@ -64,8 +65,6 @@ RUNTIME_SEAMS = frozenset({
     # Sockets and the status-carrying network operations.
     "__saw_rt_set_nonblocking",
     "__saw_rt_sin_set_family",
-    "__saw_rt_tcp_listen",
-    "__saw_rt_tcp_listen_on",
     "__saw_rt_tcp_listen_with",
     "__saw_rt_socket_set_option",
     "__saw_rt_tcp_local_port",
@@ -106,7 +105,6 @@ RUNTIME_SEAMS = frozenset({
     "__saw_rt_fs_lock",
     "__saw_rt_fs_try_lock",
     "__saw_rt_fs_unlock",
-    "__saw_rt_fs_metadata",
     # What a file is, may be, and can be made to be: its whole status, the
     # access it allows, its mode, times, owner and names, the creation mask,
     # and a descriptor that says it changed.
@@ -226,6 +224,18 @@ DEFAULTED_SEAMS = frozenset({
     "__saw_rt_thread_yield",
 })
 
+# The seams no runtime owes: one that defines one is held to its signature,
+# and sawc's own runtime defines all of them (ABI.md, "Optional seams"). Nothing
+# in std or the compiler calls them; the runtime's own helpers and the test
+# hooks of the allocator and the blocking offload use them.
+OPTIONAL_SEAMS = frozenset({
+    "__saw_rt_last_syserror",
+    "__saw_rt_set_nonblocking",
+    "__saw_rt_sin_set_family",
+    "__saw_rt_alloc_deny_after",
+    "__saw_rt_blocking_sleep",
+})
+
 # The seams the program defines, which a runtime must not (ABI.md, "Program
 # arguments").
 PROGRAM_SEAMS = ("__saw_rt_get_argc", "__saw_rt_get_argv")
@@ -303,7 +313,7 @@ def abi_rows():
             missing.append(name)
             continue
         params, result = sig
-        owner = "program" if name in PROGRAM_SEAMS else "runtime"
+        owner = "program" if name in PROGRAM_SEAMS else "optional" if name in OPTIONAL_SEAMS else "runtime"
         default = "std" if name in DEFAULTED_SEAMS else ""
         rows.append((name, ", ".join(params), result, owner, default))
     return rows, missing
@@ -380,7 +390,7 @@ def consistency(rows):
     """Failures of the tree against the table: each host's sources and shim
     export the runtime's seams exactly once."""
     failures = []
-    runtime = set(name for name, _, _, owner, _ in rows if owner == "runtime")
+    runtime = set(name for name, _, _, owner, _ in rows if owner in ("runtime", "optional"))
     for target, directory, defined, undefined in HOSTS:
         seams, errors = shim_seams(defined, undefined)
         failures += ["runtime table: %s" % e for e in errors]
@@ -408,8 +418,9 @@ def saw_text(rows):
     out.append("// compiled in: written by that tool's --write, never by hand.\n")
     out.append("\n")
     out.append("// Each seam's name, its parameters' machine classes separated by commas, its\n")
-    out.append("// result's class, whether the runtime or the program defines it, and \"std\" when\n")
-    out.append("// std defines a weak default of it in a freestanding image.\n")
+    out.append("// result's class, whether the runtime, the program or no one in particular\n")
+    out.append("// (\"optional\": no runtime owes it) defines it, and \"std\" when std defines a\n")
+    out.append("// weak default of it in a freestanding image.\n")
     out.append("public func tc_runtime_abi_rows(names: &var Vector<String>, params: &var Vector<String>,\n")
     out.append("                                results: &var Vector<String>, owners: &var Vector<String>,\n")
     out.append("                                defaults: &var Vector<String>) {\n")

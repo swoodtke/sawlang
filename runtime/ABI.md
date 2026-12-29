@@ -169,7 +169,7 @@ Free a block previously returned by `__saw_rt_alloc`, passed the same `size` and
 `posix_memalign` block.
 
 ### `__saw_rt_alloc_deny_after(allow: word) -> void`
-**Hosted test facility (design 123), optional for a runtime to provide.**
+**Hosted test facility (design 123), optional** (see "Optional seams").
 Permits `allow` more allocations and refuses every one after (returning NULL); a
 negative `allow` disarms the limit. This is how a test reaches the OOM path of a
 type that takes no allocator type parameter (`String`, `StringBuilder`, `Data`,
@@ -507,6 +507,7 @@ next free number. The SOS `SosStatus` enum is a separate contract (SOS spec
 §5.7) and is unaffected.
 
 ### `__saw_rt_last_syserror() -> word`
+**Optional** (see "Optional seams").
 Read the calling thread's errno and return the portable SysError tag. This is the
 single host-divergent errno→tag mapping (errno lives behind `__error()` on macOS,
 `__errno_location()` on Linux; the errno values diverge). It is a runtime-internal
@@ -568,6 +569,7 @@ status of its own answers `0` ("`0` where the platform has none").
 ## Sockets — OS-divergent helpers
 
 ### `__saw_rt_set_nonblocking(fd: word) -> word  (0/-tag)`
+**Optional** (see "Optional seams").
 Set `O_NONBLOCK` on `fd`. **OS-divergent** flag value; C shim (DF-113c: variadic
 `fcntl`). Returns 0 on success, or the negated tag of whichever of the
 `F_GETFL` read and the `F_SETFL` write failed.
@@ -584,6 +586,7 @@ runtime need not promise that readiness holds until the call.
 > cause on an `F_GETFL` failure and ignored `F_SETFL`'s result.
 
 ### `__saw_rt_sin_set_family(buf: i8*) -> void`
+**Optional** (see "Optional seams").
 Stamp the OS-divergent prefix of a `struct sockaddr_in` at `buf`, the only part
 whose layout differs by OS. macOS: `{ u8 sin_len=16; u8 sin_family=AF_INET }`;
 Linux: `{ u16 sin_family=AF_INET }` (LE). `AF_INET==2` on both.
@@ -773,25 +776,18 @@ OS-independent bodies (identical libc calls on both hosts; only the errno→tag
 mapping and `sin_set_family` diverge). The sockaddr is built internally; the errno
 is captured with `__saw_rt_last_syserror()` right after the failing syscall.
 
-### `__saw_rt_tcp_listen(port: word) -> word`
-Socket+set_nonblocking+bind+listen on 127.0.0.1:`port` (0 = ephemeral). Returns
-the listen fd or `-tag`. errno is captured before the cleanup `close()`.
-
-### `__saw_rt_tcp_listen_on(addr_be: word, port: word) -> word`
-The same nonblocking listener and error contract, bound to the supplied IPv4
-address (network-order bits in a platform word). Address zero binds all IPv4
-interfaces. `__saw_rt_tcp_listen` delegates here with loopback.
-`TcpListener.listen(port, host: "0.0.0.0")` exposes the explicit address path;
-the host must be a dotted IPv4 literal and the port 0..65535.
-
 ### `__saw_rt_tcp_listen_with(addr_be: word, port: word, reuse_address: word, backlog: word) -> word`
-(design 272) The same nonblocking listener and error contract, carrying the
-options a listening socket can only be given between `socket()` and `bind()`,
-which is why they cannot be setters on the listener the two seams above return:
-by then the window has closed. `reuse_address` non-zero sets `SO_REUSEADDR`
-before the bind; `backlog` is the `listen(2)` queue depth.
-`__saw_rt_tcp_listen_on` delegates here with `reuse_address = 1` and backlog
-16, and `__saw_rt_tcp_listen` delegates to that with loopback.
+(design 272) A listening TCP socket, non-blocking and close-on-exec, bound to
+`addr_be`:`port`: its descriptor, or `-tag`, the errno read before the cleanup
+`close()`. `addr_be` holds the network-order bits of an IPv4 address in a platform
+word, and zero binds every IPv4 interface; port 0 takes an ephemeral one.
+`TcpListener.listen(port, host: "0.0.0.0")` reaches it with a dotted IPv4 literal
+and a port of 0..65535.
+
+It carries the options a listening socket can only be given between `socket()` and
+`bind()`, which is why they cannot be setters on the listener: by then the window has
+closed. `reuse_address` non-zero sets `SO_REUSEADDR` before the bind; `backlog` is
+the `listen(2)` queue depth.
 
 Reuse does not make a genuine collision quiet: two sockets bound to the same
 address and port still refuse the second with `AddrInUse`. What it permits is
@@ -1042,16 +1038,6 @@ The hosted bodies of the three are in `runtime/common/os_ops.saw`; the
 operation bits are the same on macOS and Linux. A freestanding runtime has no
 files and supplies none of them.
 
-- `__saw_rt_fs_metadata(path: i8*, follow: word, out: Int64*) -> word` — what
-  the system records of the file `path` names: a symbolic link itself when
-  `follow` is `0`, and what it leads to when it is not. `0`, or `-tag` with
-  `out` untouched. `out` addresses three `Int64`s: the kind
-  (`0` a regular file, `1` a directory, `2` a symbolic link, `3` anything else),
-  the size in bytes, and the modification time in seconds since the Unix epoch,
-  as `__saw_rt_unix_timestamp_secs` counts them. It is `__saw_rt_fs_status`'s
-  record cut down. std no longer calls it; it stays declared for one release,
-  since a pinned seed's own std may, and goes after. The hosted body asks
-  `__saw_rt_fs_status`, in `shim.c`.
 - `__saw_rt_fs_readable(fd: word, wait: word) -> word` — whether a read of `fd`
   would return without waiting: `1`, `0` for one that would wait, `2` for one
   that would wait on a descriptor `__saw_rt_reactor_register` refuses, `3` for
@@ -2534,6 +2520,7 @@ that is not its worker; the hosted body aborts if it does rather than free
 slots a running worker still reads.
 
 ### `__saw_rt_blocking_sleep(ms: word) -> word  (ms)`
+**Optional** (see "Optional seams").
 The reference blocking primitive: a thread-blocking sleep that returns its
 argument, which the offload tests call through a `blocking func` extern.
 
@@ -2729,6 +2716,25 @@ second close, do nothing; a thread that ends without the close keeps its tasks
 for good, since nothing else ends them. Called inside a task's turn or a drive,
 it panics, as above.
 
+## Optional seams
+
+Five seams are optional: no runtime owes one, and none is called by std or the
+compiler. A runtime that defines one is held to the signature written here, as
+for any seam, and a runtime that defines none of them still links every hosted
+program. sawc's own runtime defines all five, and `sawc runtime` requires it
+to.
+
+- `__saw_rt_last_syserror`, `__saw_rt_set_nonblocking` and
+  `__saw_rt_sin_set_family` are the runtime's own helpers: its bodies call them
+  between a syscall and the answer. Another runtime has its own way to name an
+  error or stamp an address, so the seam set does not ask it for these.
+- `__saw_rt_alloc_deny_after` and `__saw_rt_blocking_sleep` are test hooks: a
+  test declares each as an `extern` to reach an allocation failure or a
+  blocking call, and a runtime whose tests need neither leaves them out.
+
+The table `compiler/tools/runtime_table.py` writes gives each of the five the
+owner `optional`, where the others have `runtime`.
+
 ## Program arguments (design 81)
 
 The hosted C entry `main(argc, argv)` stashes its two arguments in two
@@ -2834,7 +2840,6 @@ a flag bit.
 | 234    | `__saw_rt_last_raw_code`: the raw platform code beside the tag, stamped by `__saw_rt_last_syserror` and read by std's `IoError`. One new symbol, no existing signature moved; the status word still carries only the tag (see that seam's entry) |
 | 242    | `__saw_rt_thread_detach`: `pthread_detach` plus the control block's ownership handshake with the thread's own exit path. One new symbol, no existing signature moved. It takes the control block rather than a handle, and it freezes exactly one word of that block's layout (`state`, at `2 * sizeof(void*)`); see its entry |
 | 272    | `__saw_rt_tcp_listen_with`, `__saw_rt_socket_set_option`      |
-| —      | `__saw_rt_tcp_listen_on`                                       |
 | D44    | `__saw_rt_executable_path`: one new symbol, required of every runtime because std calls it. sawos's runtime owes its NULL stub when that work resumes |
 | SL-720 | `__saw_rt_fs_getcwd`: one new symbol, status-carrying like `__saw_rt_fs_opendir`, so `Env.cwd` reports the cause getcwd gave. No existing signature moved |
 | SL-737 | `__saw_rt_env_get` (status-carrying like `__saw_rt_fs_getcwd`) and `__saw_rt_env_contains`: two new symbols, so std's environment reads go through the runtime. `__saw_rt_env_set`/`_unset`, `__saw_rt_proc_spawn` and `__saw_rt_proc_spawn_env` **changed** contract: all six take one environment lock, both spawns hold it in the parent across `fork`, and `_spawn_env` copies the parent's entries under it. No existing signature moved |
@@ -2874,6 +2879,7 @@ a flag bit.
 | SL-1444 | `__saw_rt_proc_group_memory`: one new symbol, behind `Child.memory`, answering the bytes of memory a child and its group hold, or `-tag`. A hosted runtime owes it. No existing signature moved |
 | SL-1444 (signals) | `__saw_rt_signal_ignored`: one new symbol, behind `Signal.is_ignored`, answering `1`, `0` or `-tag`. A hosted runtime owes it. No existing signature moved |
 | SL-1475 | `__saw_rt_descriptor_inherit`: one new symbol, behind `File.inherited`, answering `1`, `2` or `3` (what the open file is open for) or `-tag`. A hosted runtime owes it, and one without it answers `-Unsupported`. The macOS bodies of `__saw_rt_descriptors_ready_fd`, `__saw_rt_proc_exit_fd`, `__saw_rt_reactor_create`, `__saw_rt_fs_change_fd` and the write probe of `__saw_rt_fs_write_now` make their `kqueue` close-on-exec in the same step as its making, as the runtime's pipes, sockets and accepted connections are: a runtime that makes a descriptor without the flag, or marks it outside the seam's mutex, looks inherited to the seam. `__saw_rt_fs_readable` answers `-InvalidDescriptor` for a descriptor open for writing only, and `__saw_rt_fs_write_now` for one open for reading only, where each would have answered that it would wait. `File.pipe` is `__saw_rt_pipe_open` with the write end kept, and that end set back with `__saw_rt_set_blocking`. No existing signature moved |
+| SL-1483 | `__saw_rt_fs_metadata`, `__saw_rt_tcp_listen` and `__saw_rt_tcp_listen_on` **removed**: std calls none of them, and a runtime that defines one is refused with `export.unknown-seam`. `__saw_rt_last_syserror`, `__saw_rt_set_nonblocking`, `__saw_rt_sin_set_family`, `__saw_rt_alloc_deny_after` and `__saw_rt_blocking_sleep` are **optional**: no runtime owes one (see "Optional seams"). No signature moved |
 
 ## The compiler → executor boundary (design 118)
 
@@ -3084,7 +3090,7 @@ and moves to Saw when its gap closes:
   pointer.
 - `__saw_rt_thread_detach`: DF-113b's reason plus an atomic exchange over raw
   memory (see its entry).
-- `__saw_rt_fs_metadata`, `__saw_rt_fs_status`, `__saw_rt_descriptor_status`,
+- `__saw_rt_fs_status`, `__saw_rt_descriptor_status`,
   `__saw_rt_fs_access`, `__saw_rt_fs_set_mode`, `__saw_rt_fs_set_times`,
   `__saw_rt_fs_set_owner`, `__saw_rt_fs_link`, `__saw_rt_fs_symlink`, `__saw_rt_fs_readlink`,
   `__saw_rt_fs_creation_mask`, `__saw_rt_fs_directory_open`, `__saw_rt_fs_directory_entries`,

@@ -2,16 +2,17 @@
 // compiled in: written by that tool's --write, never by hand.
 
 // Each seam's name, its parameters' machine classes separated by commas, its
-// result's class, whether the runtime or the program defines it, and "std" when
-// std defines a weak default of it in a freestanding image.
+// result's class, whether the runtime, the program or no one in particular
+// ("optional": no runtime owes it) defines it, and "std" when std defines a
+// weak default of it in a freestanding image.
 public func tc_runtime_abi_rows(names: &var Vector<String>, params: &var Vector<String>,
                                 results: &var Vector<String>, owners: &var Vector<String>,
                                 defaults: &var Vector<String>) {
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_account_id", "word, word", "word", "runtime", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_account_name", "word, word, word", "word", "runtime", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_alloc", "word, word", "word", "runtime", "")
-    tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_alloc_deny_after", "word", "void", "runtime", "")
-    tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_blocking_sleep", "word", "word", "runtime", "")
+    tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_alloc_deny_after", "word", "void", "optional", "")
+    tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_blocking_sleep", "word", "word", "optional", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_clock_monotonic_nanos", "", "i64", "runtime", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_clock_realtime_nanos", "", "i64", "runtime", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_core_count", "", "word", "runtime", "")
@@ -43,7 +44,6 @@ public func tc_runtime_abi_rows(names: &var Vector<String>, params: &var Vector<
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_fs_link", "word, word, word, word, word", "word", "runtime", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_fs_lock", "word", "word", "runtime", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_fs_lseek", "word, word, word", "word", "runtime", "")
-    tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_fs_metadata", "word, word, word", "word", "runtime", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_fs_mkdir", "word, word", "word", "runtime", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_fs_mkdir_at", "word, word, word", "word", "runtime", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_fs_open", "word, word, word", "word", "runtime", "")
@@ -71,7 +71,7 @@ public func tc_runtime_abi_rows(names: &var Vector<String>, params: &var Vector<
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_get_argc", "", "i32", "program", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_get_argv", "", "word", "program", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_last_raw_code", "", "word", "runtime", "")
-    tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_last_syserror", "", "word", "runtime", "")
+    tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_last_syserror", "", "word", "optional", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_lock_acquire", "word", "void", "runtime", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_lock_owner", "", "word", "runtime", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_lock_release", "word", "void", "runtime", "")
@@ -118,7 +118,7 @@ public func tc_runtime_abi_rows(names: &var Vector<String>, params: &var Vector<
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_release_text", "word", "void", "runtime", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_resolve_ipv4", "word, word, word", "word", "runtime", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_set_blocking", "word", "word", "runtime", "")
-    tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_set_nonblocking", "word", "word", "runtime", "")
+    tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_set_nonblocking", "word", "word", "optional", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_set_thread_executor", "word", "word", "runtime", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_signal_drain", "word", "word", "runtime", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_signal_ignored", "word", "word", "runtime", "")
@@ -126,15 +126,13 @@ public func tc_runtime_abi_rows(names: &var Vector<String>, params: &var Vector<
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_signal_raise", "word", "word", "runtime", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_signal_unwatch", "word", "void", "runtime", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_signal_watch", "word", "word", "runtime", "")
-    tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_sin_set_family", "word", "void", "runtime", "")
+    tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_sin_set_family", "word", "void", "optional", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_sleep_ns", "i64", "void", "runtime", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_socket_set_option", "word, word, word", "word", "runtime", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_system_name", "word, word", "word", "runtime", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_tcp_accept", "word", "word", "runtime", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_tcp_connect_check", "word, word, word", "word", "runtime", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_tcp_connect_start", "word, word", "word", "runtime", "")
-    tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_tcp_listen", "word", "word", "runtime", "")
-    tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_tcp_listen_on", "word, word", "word", "runtime", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_tcp_listen_with", "word, word, word, word", "word", "runtime", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_tcp_local_port", "word", "word", "runtime", "")
     tc_abi_row(&var names, &var params, &var results, &var owners, &var defaults, "__saw_rt_tcp_read", "word, word, word", "word", "runtime", "")
@@ -236,7 +234,6 @@ public func tc_runtime_shim_seams(host: String) -> Vector<String> {
         try! out.push("__saw_rt_fs_directory_open")
         try! out.push("__saw_rt_fs_dirent_kind")
         try! out.push("__saw_rt_fs_link")
-        try! out.push("__saw_rt_fs_metadata")
         try! out.push("__saw_rt_fs_mkdir_at")
         try! out.push("__saw_rt_fs_open_at")
         try! out.push("__saw_rt_fs_readdir")
@@ -294,7 +291,6 @@ public func tc_runtime_shim_seams(host: String) -> Vector<String> {
         try! out.push("__saw_rt_fs_directory_open")
         try! out.push("__saw_rt_fs_dirent_kind")
         try! out.push("__saw_rt_fs_link")
-        try! out.push("__saw_rt_fs_metadata")
         try! out.push("__saw_rt_fs_mkdir_at")
         try! out.push("__saw_rt_fs_open_at")
         try! out.push("__saw_rt_fs_readdir")
@@ -355,7 +351,6 @@ public func tc_runtime_shim_seams(host: String) -> Vector<String> {
         try! out.push("__saw_rt_fs_directory_open")
         try! out.push("__saw_rt_fs_dirent_kind")
         try! out.push("__saw_rt_fs_link")
-        try! out.push("__saw_rt_fs_metadata")
         try! out.push("__saw_rt_fs_mkdir_at")
         try! out.push("__saw_rt_fs_open_at")
         try! out.push("__saw_rt_fs_readdir")

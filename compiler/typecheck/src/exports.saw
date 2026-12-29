@@ -66,6 +66,8 @@ struct TcAbiTable {
     names: Vector<String>
     params: Vector<String>
     results: Vector<String>
+    // "runtime", "program", or "optional" for a seam no runtime owes and one
+    // that defines it holds to the signature.
     owners: Vector<String>
     // "std" for a seam std defines a weak default of, else "".
     defaults: Vector<String>
@@ -530,7 +532,7 @@ extension TcProgram {
             }
             return self.export_seam_ok(d, attr, symbol, &table, row)
         }
-        if defines_seams && owner.equals("runtime") {
+        if defines_seams && (owner.equals("runtime") || owner.equals("optional")) {
             // Any std module, not only the builtins: the one seam export std
             // may make is the builtins' weak default handled above.
             if self.std_declaration(d) {
@@ -599,7 +601,8 @@ extension TcProgram {
         let table = TcAbiTable(names: move names, params: move params, results: move results, owners: move owners,
                                defaults: move defaults)
         let row = tc_abi_row_of(&table, symbol)
-        if row < 0 || not (table.owners.get(row) ?? "").equals("runtime") {
+        let owner = table.owners.get(row) ?? ""
+        if row < 0 || not (owner.equals("runtime") || owner.equals("optional")) {
             return false
         }
         let want_params = table.params.get(row) ?? ""

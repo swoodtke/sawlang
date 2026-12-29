@@ -3850,7 +3850,8 @@ func driver_runtime_speed() -> String {
 
 // Whether `seams`, each defined by the object at the same index of
 // `definers`, are the ABI table's runtime seams, each exactly once; every way
-// they are not is printed first.
+// they are not is printed first. Sawc's own runtime owes the optional seams
+// too, though a runtime built elsewhere does not.
 func driver_runtime_seams_hold(seams: &Vector<String>, definers: &Vector<String>) -> Bool {
     var names = Vector<String>()
     var params = Vector<String>()
@@ -3864,7 +3865,7 @@ func driver_runtime_seams_hold(seams: &Vector<String>, definers: &Vector<String>
         let name = names.get(k) ?? ""
         let owner = owners.get(k) ?? ""
         k = k + 1
-        if not owner.equals("runtime") {
+        if not (owner.equals("runtime") || owner.equals("optional")) {
             continue
         }
         var first = ""
@@ -3894,7 +3895,7 @@ func driver_runtime_seams_hold(seams: &Vector<String>, definers: &Vector<String>
         while j < names.len() {
             let name = names.get(j) ?? ""
             let owner = owners.get(j) ?? ""
-            if name.equals(seam) && owner.equals("runtime") {
+            if name.equals(seam) && (owner.equals("runtime") || owner.equals("optional")) {
                 listed = true
             }
             j = j + 1

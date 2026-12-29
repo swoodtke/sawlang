@@ -137,14 +137,12 @@ static AF_INET: Int32 = 2
 static AF_UNIX: Int32 = 1
 static SOCK_STREAM: Int32 = 1
 static PROTO_DEFAULT: Int32 = 0
-static LISTEN_BACKLOG: Int32 = 16
 // Portable socket-option tags (rt/ABI.md). The host says what each one means
 // (host_*/net_os.saw); this file only ever names the portable number.
 static OPT_NO_DELAY: Int = 1
 static OPT_KEEPALIVE: Int = 2
 static OPT_REUSE_ADDRESS: Int = 3
 static SOCKADDR_IN_LEN: Int32 = 16
-static LOOPBACK_BE: UInt32 = 0x0100007f   // 127.0.0.1, network byte order (LE)
 
 // A typed stack stand-in for `struct sockaddr_in` (16 bytes, natural ABI).
 struct SockAddrIn {
@@ -215,23 +213,6 @@ func ipv4_sockaddr(addr: UInt32, port: Int) unsafe -> SockAddrIn {
     var sa = SockAddrIn(family: 0 as UInt16, port: htons(port), addr: addr, zero: 0 as UInt64)
     __saw_rt_sin_set_family((&var sa) as UnsafePointer<Int8>)
     sa
-}
-
-// Open a nonblocking listening TCP socket bound to 127.0.0.1:port (0 = ephemeral).
-// Returns the listen fd (>= 0) or -tag.
-@export("__saw_rt_tcp_listen")
-func rt_tcp_listen(port: Int) unsafe -> Int {
-    rt_tcp_listen_on(LOOPBACK_BE as Int, port)
-}
-
-// Explicit address, network-order IPv4 bits carried in a platform word.
-//
-// Forwards to the options-carrying op below with the defaults: `reuse_address`
-// on, the standard backlog. It stays a separate seam so a runtime provider
-// that implements only the v2 seam set still links.
-@export("__saw_rt_tcp_listen_on")
-func rt_tcp_listen_on(addr_be: Int, port: Int) unsafe -> Int {
-    rt_tcp_listen_with(addr_be, port, 1, LISTEN_BACKLOG as Int)
 }
 
 // Bind + listen with the options a listener can only be given between
