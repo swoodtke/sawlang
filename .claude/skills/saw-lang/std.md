@@ -107,8 +107,7 @@ func main() {
   UTF-8 or not, and has `join`, `parent`, `canonical`, `to_string()` (text or
   `InvalidUtf8`) and `shown()` (for a message). `file_name`, `stem` and
   `file_extension` are `SystemText?`: `is("x")`, `ends_with`, `shown()`.
-  `"{path}"` does not compile. `as_string()` panics on a name that is not text:
-  write `to_string()`. A `Command` takes a `String`, `SystemText` or `Path` as
+  `"{path}"` does not compile. A `Command` takes a `String`, `SystemText` or `Path` as
   an argument; its program is a `String` or a `SystemText`.
 - A `SystemError` names what the operation was given. Branch on `e.kind()`;
   `e.code()` is the platform's number, for a log.

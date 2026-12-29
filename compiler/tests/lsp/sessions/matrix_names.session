@@ -67,7 +67,7 @@ func main() {
         print(/*u_error*/error)
         return
     }
-    print(real.as_string())
+    print(real.shown())
     print(now./*u_elapsed*/elapsed().as_secs() < 100)
     for /*d_i*/i in 0../*u_limit2*/LIMIT { print(/*u_i*/i) }
 }

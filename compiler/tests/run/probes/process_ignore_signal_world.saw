@@ -87,7 +87,7 @@ func world() unsafe -> Int {
     text = "{text}streams fd 1 is ours {first == argument_or(3, "")}, fd 2 is ours {second == argument_or(4, "")}, fd 2 is fd 1 {first == second && first != "closed"}, fd 1 {if first == "closed" { "closed" } else { "open" }}\n"
     text = "{text}group {group_word(argument_or(5, "0"))}\n"
     let here = try! Directory.current()
-    text = "{text}directory {here.as_string()}\n"
+    text = "{text}directory {text_of(here)}\n"
     text = "{text}environment {probe_environ_count()} A={variable_a()}\n"
     let file = try! File.create(Path(argument_or(2, "")))
     let _ = try! file.write(try! text.to_data())
@@ -115,15 +115,24 @@ func line_of(text: String, start: String) -> String {
     ""
 }
 
+// The path's text, which these paths are: the probe builds names from it and
+// compares it with the child's account.
+func text_of(path: Path) -> String {
+    match path.to_string() {
+        case Ok(text) -> text,
+        case Err(e) -> panic("{}", e)
+    }
+}
+
 func executable_directory() unsafe -> String {
     let path = Path(try! Env.executable_path())
-    path.parent()!.as_string()
+    text_of(path.parent()!)
 }
 
 // The directory above the executable's, which is not where this process stands.
 func above_executable() unsafe -> String {
     let path = Path(executable_directory())
-    path.parent()!.as_string()
+    text_of(path.parent()!)
 }
 
 func executable_directory_name() unsafe -> String {

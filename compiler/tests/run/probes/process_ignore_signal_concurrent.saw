@@ -46,10 +46,10 @@ func holding() unsafe -> Vector<String> {
     let entries = try! Directory.list(Path(s: "/dev/fd"))
     for at in 0..entries.len() {
         let target = match File.read_symbolic_link(entries[at]) {
-            case Ok(path) -> path.as_string(),
+            case Ok(path) -> path.shown(),
             case Err(e) -> "{e}"
         }
-        try! found.push("{entries[at].as_string()} -> {target}")
+        try! found.push("{entries[at].shown()} -> {target}")
     }
     move found
 }

@@ -580,7 +580,7 @@ public struct Point { x: Int }
 // apply: Path
 // says: import `std.path` directly
 import std.file.{Path}
-func main() { print(Path(s: "a").as_string()) }
+func main() { print(try! Path(s: "a").to_string()) }
 
 === near-name-in-an-import
 // text: Piont

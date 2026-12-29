@@ -12,7 +12,6 @@
 // prints: links true
 // prints: child argument true
 // prints: program launched true
-// prints: as_string panics true
 // prints: link text true
 // prints: text refused true
 // prints: removed true
@@ -120,12 +119,6 @@ func more(work: Path, first: Path) unsafe {
 }
 
 func child() {
-    if let how = try? Env.get(child_flag()) {
-        if how.equals("panic") {
-            // The text of a path that is not text, by the call that panics.
-            let _ = Path(s: odd_name(0xFF)).as_string()
-        }
-    }
     let given = try! Env.system_args()
     print("child argument {}", given.len() == 2 && given[1] == odd_name(0xFF))
 }
@@ -233,15 +226,6 @@ func main() unsafe {
     }
 
     print("program launched {}", if File.exists(first) { launched(work, binary) } else { true })
-
-    var panicking = Command(program: binary)
-    try! panicking.env(child_flag(), "panic")
-    try! panicking.arg(odd_name(0xFF))
-    panicking.pipe_stderr()
-    print("as_string panics {}", match panicking.output() {
-        case Ok(result) -> not result.success() && result.stderr.contains("Path.as_string"),
-        case Err(_) -> false
-    })
 
     print("link text {}", link_text(work, first))
 

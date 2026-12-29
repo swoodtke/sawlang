@@ -88,15 +88,6 @@ extension Path {
         self.raw
     }
 
-    /// Returns the path's text. Panics when the bytes are not UTF-8: use
-    /// `to_string()` for the error, or `shown()` for a message.
-    public func as_string(&self) -> String {
-        match self.to_string() {
-            case Ok(text) -> text,
-            case Err(failure) -> panic("Path.as_string: {}", failure)
-        }
-    }
-
     /// Returns the path for a person to read, each byte that is not UTF-8 as
     /// `\xE9`; a path that is text shows as itself, allocating nothing.
     /// It cannot be read back into the same bytes; use `to_system_text()` for

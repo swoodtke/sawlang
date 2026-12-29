@@ -75,7 +75,7 @@ func child_state() unsafe -> Result<Void, SystemError> {
     let terminal = input_terminal()
     let size = try terminal.size()
     let path = try terminal.path()
-    let name = c_text(path.as_string())
+    let name = c_text(try path.to_string())
     let same_name = probe_name_is(0, name) != 0
     free(name)
     let controlling = try Terminal.controlling()

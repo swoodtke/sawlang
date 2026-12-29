@@ -19282,8 +19282,7 @@ by bytes. `file_name()`, `stem()` and `file_extension()` return `SystemText?`.
 `shown()` returns text for a message, a byte that is not UTF-8 as `\xE9`;
 `to_system_text()` returns the bytes as `SystemText` (`InvalidArgument` for a NUL).
 A `Path` is `Equatable`, `Comparable` and `Hashable` by its bytes, and has no
-`Printable`: `"{path}"` is refused, as it was. `as_string()` stays for one
-release as `to_string()` that panics on a path that is not UTF-8. `Command`
+`Printable`: `"{path}"` is refused. `Command`
 takes a `SystemText` or a `Path` as an argument, and a `SystemText` as its
 program, beside a `String`. A struct that holds a `Path` is `Copy` as before, with no policy to
 write.

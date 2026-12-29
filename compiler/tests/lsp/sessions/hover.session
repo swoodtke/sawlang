@@ -45,7 +45,7 @@ func main() {
     print(names./*len*/len())
     let twice = { /*z*/z: Int in z * 2 }
     print(/*twice*/twice(3) + /*shapes*/shapes.area() + getpid() as Int)
-    /*print*/print(Path(s: "a").as_string())
+    /*print*/print(try! Path(s: "a").to_string())
     let n: /*int*/Int = 3
     print(n)
 }

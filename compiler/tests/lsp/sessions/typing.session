@@ -25,7 +25,7 @@ func /*first*/first(/*r*/r: &Reading) -> Int {
 }
 
 /*between*/func /*last*/last(path: /*u_Path*/Path) -> Int {
-    /*u_first*/first(&Reading(value: 1, count: path.as_string().len()))
+    /*u_first*/first(&Reading(value: 1, count: path.shown().len()))
 }
 === shapes.saw
 public func /*area*/area() -> Int { 1 }
