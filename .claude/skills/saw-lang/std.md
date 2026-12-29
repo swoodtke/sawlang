@@ -70,6 +70,17 @@ func main() {
   `write` takes `&self`, and each write is whole.
 - `File.open` reads, `create` truncates, `open_append` appends. The file closes
   when its value dies; `close()` reports the error.
+- `File.pipe()` is `(reader, writer)`, both `File`s and blocking, which a `Command` takes
+  with `redirect_stdin`, `redirect_stdout` or `pass`. The reader ends when every
+  copy of the writer is closed, so drop your own after a child has one. A write with
+  no reader is `BrokenPipe`, never a signal. The wrong end (a write to the reader,
+  a read of the writer) is `InvalidDescriptor` at once, in a task too. Read a pipe
+  that a child or a second descriptor also writes in a thread of its own: a task
+  of the writer's thread may never run.
+- `File.inherited(number: 3)` takes over a file the parent gave with
+  `Command.pass(file, number: 3)`. It owns it from then on; a number below 3, one
+  nothing is open at, one of the program's own and one taken before are errors.
+  It is open for what the open file is; the other direction is `InvalidDescriptor`.
 - `lock()` waits for a whole-file lock, and parks a task; `try_lock()` returns
   `Ok(false)` when another process has it.
 - `tail -f`: `var watch = try file.watch()`, then loop `read` to the end, `try watch.wait(timeout: t)`

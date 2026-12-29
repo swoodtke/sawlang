@@ -8,12 +8,13 @@
 // child-exit descriptor of proc_wait.saw does.
 
 extern "C" {
-    func kqueue() safe -> Int32
+    // A kqueue that is close-on-exec before anything else can see it, or the negated
+    // tag (shim.c).
+    func __saw_kqueue_cloexec() -> Int
     func kevent(kq: Int32, changelist: UnsafePointer<Int8>, nchanges: Int32, eventlist: UnsafePointer<Int8>, nevents: Int32, timeout: UnsafePointer<Int8>) -> Int32
     func close(fd: Int32) -> Int32
     func fcntl(fd: Int32, command: Int32, ...) -> Int32
     func __saw_rt_last_syserror() safe -> Int
-    func __saw_mark_cloexec(fd: Int) -> Int
 }
 
 // struct kevent { uintptr ident; i16 filter; u16 flags; u32 fflags; intptr data;
@@ -58,15 +59,11 @@ func rt_fs_change_fd(fd: Int) unsafe -> Int {
     if fcntl(fd as Int32, F_GETFD) < (0 as Int32) {
         return 0 - __saw_rt_last_syserror()
     }
-    let kq = kqueue()
-    if kq < (0 as Int32) {
-        return 0 - __saw_rt_last_syserror()
+    let made = __saw_kqueue_cloexec()
+    if made < 0 {
+        return made
     }
-    let marked = __saw_mark_cloexec(kq as Int)
-    if marked < 0 {
-        let _ = close(kq)
-        return marked
-    }
+    let kq = made as Int32
     let nullp = 0 as UnsafePointer<Int8>
     var kev = KEvent(ident: fd, filter: EVFILT_VNODE, flags: EV_ADD | EV_CLEAR,
                      fflags: NOTE_DELETE | NOTE_WRITE | NOTE_EXTEND | NOTE_ATTRIB | NOTE_LINK | NOTE_RENAME | NOTE_REVOKE,

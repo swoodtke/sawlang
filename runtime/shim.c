@@ -372,43 +372,76 @@ long __saw_classify_code(long code) {
     return __saw_rt_last_syserror();
 }
 
-/* ---- DF-113a: no C macro (SL-910) --------------------------------------
+/* ---- THE DESCRIPTOR-MAKING FUNNEL ---------------------------------------
  * Every descriptor the runtime makes is close-on-exec, so a child keeps only
- * what a spawn hands it. Linux makes each one so atomically (`pipe2`,
- * `accept4`, `SOCK_CLOEXEC`); macOS has none of those, so each is marked
- * right after it is made, and a spawn closes every descriptor its child is
- * not given anyway (`__saw_launch`), which is the guarantee these are the
- * defense in depth for. */
+ * what a spawn hands it, and a program that asks `File.inherited` for a number
+ * never takes one the runtime holds. Linux makes each one so in the call that makes it (`pipe2`,
+ * `accept4`, `SOCK_CLOEXEC`). macOS has none of those, so it makes the
+ * descriptor and marks it in two calls, under one mutex that
+ * `__saw_rt_descriptor_inherit` takes too: nothing that asks sees the number
+ * between the two. The mutex is held for the making and the mark and for nothing
+ * else: no allocation, no other lock, no call that waits.
+ * ENTRY POINTS:
+ *     __saw_pipe_cloexec
+ *     __saw_socket_cloexec
+ *     __saw_socketpair_cloexec
+ *     __saw_accept_cloexec
+ *     __saw_kqueue_cloexec
+ * The launch's report pipe (`saw_launch_forked`) goes through the first. A spawn
+ * also closes every descriptor its child is not given (`__saw_launch`), which is
+ * the guarantee these are the defense in depth for. What the C library opens for
+ * itself (`getaddrinfo`, a directory stream) is outside this funnel (SL-1475). */
 
-/* Marks `fd` close-on-exec: 0, or the negated tag. */
-long __saw_mark_cloexec(long fd) {
-    int flags = fcntl((int)fd, F_GETFD, 0);
-    if (flags < 0) return -__saw_rt_last_syserror();
-    if (fcntl((int)fd, F_SETFD, flags | FD_CLOEXEC) < 0) return -__saw_rt_last_syserror();
+static pthread_mutex_t saw_descriptor_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static void saw_descriptor_hold(void) {
+    pthread_mutex_lock(&saw_descriptor_mutex);
+}
+
+static void saw_descriptor_release(void) {
+    pthread_mutex_unlock(&saw_descriptor_mutex);
+}
+
+/* Marks `fd` close-on-exec: 0, or the errno of the call that failed. */
+static int saw_mark(int fd) {
+    int flags = fcntl(fd, F_GETFD, 0);
+    if (flags < 0) return errno;
+    if (fcntl(fd, F_SETFD, flags | FD_CLOEXEC) < 0) return errno;
     return 0;
 }
 
-/* `pipe` with both ends close-on-exec: 0, or the negated tag with no
- * descriptor left open. */
-long __saw_pipe_cloexec(int *fds) {
+/* A `pipe` with both ends close-on-exec: 0, or the errno of the call that failed,
+ * with no descriptor left open. */
+static int saw_pipe_made(int *fds) {
 #ifdef __linux__
-    if (pipe2(fds, O_CLOEXEC) != 0) return -__saw_rt_last_syserror();
-    return 0;
+    return pipe2(fds, O_CLOEXEC) != 0 ? errno : 0;
 #else
-    if (pipe(fds) != 0) return -__saw_rt_last_syserror();
-    long marked = __saw_mark_cloexec(fds[0]);
-    if (marked == 0) marked = __saw_mark_cloexec(fds[1]);
-    if (marked != 0) {
-        close(fds[0]);
-        close(fds[1]);
-        return marked;
+    saw_descriptor_hold();
+    int failed = 0;
+    if (pipe(fds) != 0) {
+        failed = errno;
+    } else {
+        failed = saw_mark(fds[0]);
+        if (failed == 0) failed = saw_mark(fds[1]);
+        if (failed != 0) {
+            close(fds[0]);
+            close(fds[1]);
+        }
     }
-    return 0;
+    saw_descriptor_release();
+    return failed;
 #endif
 }
 
-/* The bit a `socket`/`socketpair` type carries to be made close-on-exec, or 0
- * on a host without one, which marks the descriptor afterwards. */
+/* The two calls the pinned seed's own runtime makes and marks with, which no
+ * runtime of this tree calls: the seed links this file. */
+long __saw_mark_cloexec(long fd) {
+    int failed = saw_mark((int)fd);
+    if (failed == 0) return 0;
+    errno = failed;
+    return -__saw_rt_last_syserror();
+}
+
 long __saw_socket_cloexec_type(void) {
 #ifdef SOCK_CLOEXEC
     return SOCK_CLOEXEC;
@@ -417,24 +450,119 @@ long __saw_socket_cloexec_type(void) {
 #endif
 }
 
-/* `accept` whose connection is close-on-exec: the descriptor, or -1 with
- * errno set by whichever call failed. */
+/* `pipe` with both ends close-on-exec: 0, or the negated tag with no
+ * descriptor left open. */
+long __saw_pipe_cloexec(int *fds) {
+    int failed = saw_pipe_made(fds);
+    if (failed == 0) return 0;
+    errno = failed;
+    return -__saw_rt_last_syserror();
+}
+
+/* `socket` whose descriptor is close-on-exec: the descriptor, or the negated tag
+ * with nothing left open. */
+long __saw_socket_cloexec(long domain, long type, long protocol) {
+#ifdef __linux__
+    int fd = socket((int)domain, (int)type | SOCK_CLOEXEC, (int)protocol);
+    return fd < 0 ? -__saw_rt_last_syserror() : fd;
+#else
+    saw_descriptor_hold();
+    int failed = 0;
+    int fd = socket((int)domain, (int)type, (int)protocol);
+    if (fd < 0) {
+        failed = errno;
+    } else {
+        failed = saw_mark(fd);
+        if (failed != 0) close(fd);
+    }
+    saw_descriptor_release();
+    if (failed == 0) return fd;
+    errno = failed;
+    return -__saw_rt_last_syserror();
+#endif
+}
+
+/* `socketpair` whose two descriptors are close-on-exec: 0, or the negated tag
+ * with nothing left open. */
+long __saw_socketpair_cloexec(long domain, long type, long protocol, int *fds) {
+#ifdef __linux__
+    if (socketpair((int)domain, (int)type | SOCK_CLOEXEC, (int)protocol, fds) != 0) return -__saw_rt_last_syserror();
+    return 0;
+#else
+    saw_descriptor_hold();
+    int failed = 0;
+    if (socketpair((int)domain, (int)type, (int)protocol, fds) != 0) {
+        failed = errno;
+    } else {
+        failed = saw_mark(fds[0]);
+        if (failed == 0) failed = saw_mark(fds[1]);
+        if (failed != 0) {
+            close(fds[0]);
+            close(fds[1]);
+        }
+    }
+    saw_descriptor_release();
+    if (failed == 0) return 0;
+    errno = failed;
+    return -__saw_rt_last_syserror();
+#endif
+}
+
+/* `accept` whose connection is close-on-exec: the descriptor, or -1 with errno
+ * set by whichever call failed.
+ *
+ * On macOS the call is made with the mutex held, so it must not wait: the
+ * listener has to be non-blocking, which every one the runtime makes is
+ * (`make_nonblocking` in `__saw_rt_tcp_listen_with`). A listener that is not is
+ * answered as a wrong descriptor is (EBADF) before anything is held. */
 long __saw_accept_cloexec(long fd, void *addr, void *len) {
 #ifdef __linux__
     return accept4((int)fd, (struct sockaddr *)addr, (socklen_t *)len, SOCK_CLOEXEC);
 #else
-    int c = accept((int)fd, (struct sockaddr *)addr, (socklen_t *)len);
-    if (c < 0) return -1;
-    int flags = fcntl(c, F_GETFD, 0);
-    if (flags < 0 || fcntl(c, F_SETFD, flags | FD_CLOEXEC) < 0) {
-        int saved = errno;
-        close(c);
-        errno = saved;
+    int status = fcntl((int)fd, F_GETFL, 0);
+    if (status < 0) return -1;
+    if ((status & O_NONBLOCK) == 0) {
+        errno = EBADF;
         return -1;
     }
-    return c;
+    saw_descriptor_hold();
+    int failed = 0;
+    int c = accept((int)fd, (struct sockaddr *)addr, (socklen_t *)len);
+    if (c < 0) {
+        failed = errno;
+    } else {
+        failed = saw_mark(c);
+        if (failed != 0) close(c);
+    }
+    saw_descriptor_release();
+    if (failed == 0) return c;
+    errno = failed;
+    return -1;
 #endif
 }
+
+#ifdef __APPLE__
+#include <sys/event.h>
+
+/* `kqueue` whose descriptor is close-on-exec: the descriptor, or the negated tag
+ * with nothing left open. Linux's epoll and inotify descriptors are made so by
+ * their own flags (`host_linux/`). */
+long __saw_kqueue_cloexec(void) {
+    saw_descriptor_hold();
+    int failed = 0;
+    int kq = kqueue();
+    if (kq < 0) {
+        failed = errno;
+    } else {
+        failed = saw_mark(kq);
+        if (failed != 0) close(kq);
+    }
+    saw_descriptor_release();
+    if (failed == 0) return kq;
+    errno = failed;
+    return -__saw_rt_last_syserror();
+}
+#endif
 
 /* The PATH a spawn searches when the child's environment sets none: the
  * host's `_PATH_DEFPATH`, the one execvp uses. */
@@ -662,8 +790,8 @@ static long saw_launch_forked(const saw_launch *l, const char *path, long join, 
     }
     long table = saw_close_limit();
     int ends[2];
-    if (pipe(ends) != 0) return -(long)errno;
-    fcntl(ends[0], F_SETFD, FD_CLOEXEC);
+    int refused = saw_pipe_made(ends);
+    if (refused != 0) return -(long)refused;
     /* Above every number the child is given, so that no `dup2` there replaces it. */
     int report = fcntl(ends[1], F_DUPFD_CLOEXEC, (int)highest + 1);
     int saved = errno;
@@ -2037,12 +2165,53 @@ long __saw_rt_set_blocking(long fd) {
     return 0;
 }
 
+/* ---- A descriptor this process was started with ------------------------
+ * `execve` closes every close-on-exec descriptor, and the runtime makes each
+ * one it opens close-on-exec, so a descriptor without the flag was handed down
+ * and has not been taken. Taking one sets the flag, which is what makes a
+ * second take refuse it and keeps a child this process starts from being given
+ * it too. The test and the set are one step under the mutex that the making of
+ * a descriptor takes (the funnel above), so a number that is made and not yet
+ * marked is never found. A descriptor that C code of the program opened without
+ * the flag cannot be told from an inherited one. The answer is what the open
+ * file is open for: 1 reading, 2 writing, 3 both, which a system that does not
+ * say is taken to be (SL-1475). */
+#define SAW_TAG_INVALID_DESCRIPTOR 22L
+
+/* What the open file behind `fd` is open for: 1 reading, 2 writing, 3 both, or the
+ * negated tag. */
+long __saw_descriptor_access(long fd) {
+    int status = fcntl((int)fd, F_GETFL, 0);
+    if (status < 0) return -__saw_rt_last_syserror();
+    int access = status & O_ACCMODE;
+    return access == O_RDONLY ? 1 : access == O_WRONLY ? 2 : 3;
+}
+
+long __saw_rt_descriptor_inherit(long fd) {
+    if (fd < 3 || fd != (long)(int)fd) return -SAW_TAG_INVALID;
+    saw_descriptor_hold();
+    int flags = fcntl((int)fd, F_GETFD, 0);
+    long answer = 0;
+    if (flags < 0 || (flags & FD_CLOEXEC) != 0) {
+        answer = -SAW_TAG_INVALID_DESCRIPTOR;
+    } else if (fcntl((int)fd, F_SETFD, flags | FD_CLOEXEC) < 0) {
+        answer = -__saw_rt_last_syserror();
+    } else {
+        answer = __saw_descriptor_access(fd);
+        if (answer < 0) answer = 3;
+    }
+    saw_descriptor_release();
+    return answer;
+}
+
 /* ---- A pipe's write without SIGPIPE ------------------------------------
  * A write to a pipe nobody reads raises SIGPIPE beside its EPIPE, and the
  * default action ends the process. The disposition is the program's own, so
  * nothing here touches it. macOS sends the signal to the process, where another
- * thread may take it, and can be told for one descriptor not to send it
- * (`__saw_pipe_raises_no_signal`, once, as the pipe is made). Linux has no such
+ * thread may take it, and can be told for one open file not to send it
+ * (`__saw_pipe_raises_no_signal`). A child that was given the end shares that flag
+ * and expects the signal, so a pipe `File.pipe` makes has it from this process's
+ * first write on and not before. Linux has no such
  * flag for a pipe and sends the signal to the writing thread, which therefore
  * blocks it for the write and takes back the one the write raised. One that was
  * pending before is somebody else's and stays. For the thread it is one with the
@@ -2060,6 +2229,8 @@ long __saw_pipe_raises_no_signal(long fd) {
 
 long __saw_rt_pipe_write(long fd, const char *bytes, long count) {
 #ifdef __APPLE__
+    /* A descriptor that refuses the flag refuses the write too, which reports it. */
+    (void)__saw_pipe_raises_no_signal(fd);
     ssize_t n = write((int)fd, bytes, (size_t)count);
     return n < 0 ? -__saw_rt_last_syserror() : (long)n;
 #else

@@ -1070,7 +1070,9 @@ files and supplies none of them.
   `select` does, until a read has returned that end once, by whichever process;
   from then on the answer is `3` until new bytes arrive, so a caller remembers an
   end it has read. A descriptor `select` cannot take, 1024 or above,
-  answers `1`. A descriptor outside 0..`Int32.max` is `-Invalid`.
+  answers `1`. A descriptor open for writing only is never readable and answers
+  `-InvalidDescriptor` where it would have answered `0`, which a read of it says
+  too. A descriptor outside 0..`Int32.max` is `-Invalid`.
 
 - `__saw_rt_fs_write_now(fd: word, bytes: i8*, count: word) -> word` — one write
   of what a stream takes of `count` bytes now, without waiting: how many it
@@ -1086,6 +1088,8 @@ files and supplies none of them.
   - `-tag` of a write that failed, `-BrokenPipe` once the reader has gone among
     them, after the signal write(2) raises for it, and `-Invalid` for a `count`
     below `1` or a descriptor outside 0..`Int32.max`. A tag is above `-256`.
+    A descriptor open for reading only is never writable: `-InvalidDescriptor`
+    stands where `0`, `-256` or `-257` would, which a write of it says too.
 
   A `count` of at most the host's `PIPE_BUF` is written whole or not at all to a
   pipe or FIFO, which never splits such a write either; a larger one is written
@@ -1799,16 +1803,21 @@ neither is 0, 1 or 2: a program started with a standard stream closed would
 otherwise have its child inherit an end as that stream. The caller owns both,
 hands the child's end to `__saw_rt_proc_start` as a standard stream, and then
 closes it. A write end this process keeps is written with `__saw_rt_pipe_write`.
+`File.pipe` keeps both: it asks for the read end and makes that one blocking again
+with `__saw_rt_set_blocking`, so either can be given to a child, and it writes the
+write end, which this call left as a child expects it, with `__saw_rt_pipe_write`.
 
 ### `__saw_rt_pipe_write(fd: word, bytes: i8*, count: word) -> word`
 One write of `count` bytes to `fd`, the write end of a pipe that
-`__saw_rt_pipe_open` gave this process to keep: how many it took, which may be
+`__saw_rt_pipe_open` made, whichever end that call was asked to keep: how many it took, which may be
 fewer, `-WouldBlock` when the pipe is full, `-BrokenPipe` when nobody can read it
 any more, or another `-tag`. **It never raises `SIGPIPE`**, whatever the program
 does with that signal, and it changes nothing the program can see: neither the
 disposition nor the thread's mask, nor a `SIGPIPE` that was pending before. The
-hosted body is in `shim.c`. macOS sets `F_SETNOSIGPIPE` on the end as
-`__saw_rt_pipe_open` makes it. Linux has no such flag for a pipe, so the call
+hosted body is in `shim.c`. macOS sets `F_SETNOSIGPIPE` on the end before it
+writes. The flag belongs to the open file, so a child that has the end too is told
+`EPIPE` from then on, where it would be sent `SIGPIPE`; an end that this process
+never writes stays as the child expects. Linux has no such flag for a pipe, so the call
 blocks the signal in its own thread, writes, and takes the raised one away. A
 child being started holds a copy of every descriptor of this process until its
 exec, whatever their flags, so a write made then to a pipe nobody else reads is
@@ -1827,6 +1836,32 @@ A close-on-exec duplicate of `fd` numbered `lowest` or above, the caller's to
 close, or `-tag`: `-InvalidDescriptor` when `fd` is not open, `-Exhausted` when no
 number is left. The two are one open file, so they share its position and its
 flags. std takes one of a `File` a child is to have as a standard stream.
+
+### `__saw_rt_descriptor_inherit(fd: word) -> word  (1, 2 or 3/-tag)`
+Takes over the descriptor `fd`, which this process was started with: what its open
+file is open for, `1` reading, `2` writing, `3` both, after which the caller owns
+it and closes it with `__saw_rt_descriptor_close`. An access mode the system does
+not say is `3`. An inherited descriptor is told from one the runtime made by its
+close-on-exec flag. `execve` closes every descriptor that has the flag, so one this
+process was given never has it, and every descriptor the runtime makes has it
+(SL-910), set before anything else can ask: where the system makes a descriptor
+and marks it in two calls (a `pipe`, `socket`, `socketpair`, `accept` or `kqueue` on
+macOS), the runtime does both under the one mutex this seam takes, held for those
+two calls and nothing else. A descriptor with the flag clear is inherited and not
+taken yet, and taking it **sets the flag**: a second call for the number is
+refused, and no child this process starts is given it by accident. The check and
+the set are one step under that mutex, so of two threads that name one number, one
+takes it, and a number that is made and not yet marked is never found.
+
+`-Invalid` for a number below 3 or past 32 bits; `-InvalidDescriptor` for a number
+at which nothing is open and for one that has the flag already, whether the runtime
+made it or an earlier call took it: one answer, "no inherited file has this number".
+Nothing else changes, `O_NONBLOCK` least of all, which belongs to the open file and
+is shared with the process that gave it. A descriptor that C code of the program
+opened without `O_CLOEXEC` looks inherited, and the seam cannot tell it, and what
+the C library opens for itself (`getaddrinfo`, a directory stream) is outside the
+guarantee. A runtime without the seam answers `-Unsupported`. The hosted body is in
+`shim.c`.
 
 ### `__saw_rt_descriptor_close(fd: word) -> word  (0/-tag)`
 Closes a descriptor this runtime made, `0` or `-tag`: `-InvalidDescriptor` for a
@@ -2835,6 +2870,7 @@ a flag bit.
 | SL-1093 (groups) | `__saw_rt_proc_group_running`: one new symbol, behind `Child.terminate`, `kill` and the drop of a `kill_on_drop` child that leads a group, answering `0`, `1`, `2` or `-tag`. A hosted runtime owes it. `__saw_rt_proc_signal`'s `group` takes `1`, the group `pid` leads, where it was reserved. `__saw_rt_proc_start`'s record is eleven words, the last read only with the new flag `8`, which starts the child in a group a caller names, so a caller of ten words and a runtime that predates the flag, which refuses it, stay correct. No signature moved |
 | SL-1444 | `__saw_rt_proc_group_memory`: one new symbol, behind `Child.memory`, answering the bytes of memory a child and its group hold, or `-tag`. A hosted runtime owes it. No existing signature moved |
 | SL-1444 (signals) | `__saw_rt_signal_ignored`: one new symbol, behind `Signal.is_ignored`, answering `1`, `0` or `-tag`. A hosted runtime owes it. No existing signature moved |
+| SL-1475 | `__saw_rt_descriptor_inherit`: one new symbol, behind `File.inherited`, answering `1`, `2` or `3` (what the open file is open for) or `-tag`. A hosted runtime owes it, and one without it answers `-Unsupported`. The macOS bodies of `__saw_rt_descriptors_ready_fd`, `__saw_rt_proc_exit_fd`, `__saw_rt_reactor_create`, `__saw_rt_fs_change_fd` and the write probe of `__saw_rt_fs_write_now` make their `kqueue` close-on-exec in the same step as its making, as the runtime's pipes, sockets and accepted connections are: a runtime that makes a descriptor without the flag, or marks it outside the seam's mutex, looks inherited to the seam. `__saw_rt_fs_readable` answers `-InvalidDescriptor` for a descriptor open for writing only, and `__saw_rt_fs_write_now` for one open for reading only, where each would have answered that it would wait. `File.pipe` is `__saw_rt_pipe_open` with the write end kept, and that end set back with `__saw_rt_set_blocking`. No existing signature moved |
 
 ## The compiler → executor boundary (design 118)
 
@@ -3085,6 +3121,9 @@ and moves to Saw when its gap closes:
   per-errno rule; `__saw_default_path`; `__saw_directory_open`,
   `__saw_descriptor_above`, `__saw_null_device` and
   `__saw_keep_ended_children`), the
-  close-on-exec family (`__saw_pipe_cloexec`, `__saw_accept_cloexec`,
-  `__saw_socket_cloexec_type`, `__saw_mark_cloexec`), and on Linux
+  descriptor-making funnel (`__saw_pipe_cloexec`, `__saw_socket_cloexec`,
+  `__saw_socketpair_cloexec`, `__saw_accept_cloexec`, on macOS `__saw_kqueue_cloexec`),
+  `__saw_descriptor_access` (what an open file is open for), the two calls
+  the pinned seed's runtime makes and marks with (`__saw_socket_cloexec_type`,
+  `__saw_mark_cloexec`), and on Linux
   `__saw_epoll_event_size`/`_data_offset`.

@@ -19486,6 +19486,34 @@ tasks or threads take turns, each getting whole lines. A read in thread
 context panics when a task of the same thread is part way through one: that task
 could not finish until the read returned, and the read waits for its turn.
 
+**Pipes and inherited files.** `File.pipe()` returns `(reader, writer)`, two
+ordinary `File`s over a pipe, both close-on-exec and blocking as descriptors, so
+`Command.redirect_stdin`, `redirect_stdout`, `redirect_stderr` and `pass` take
+either end. In a task a read of an empty pipe and a write to a full one park, and
+a cancel ends either with `Interrupted`. The reader ends once every copy of the
+writer is closed, the copies of children included: a parent that gave the writer
+to a child still holds its own. A write with no reader left is `BrokenPipe` and
+raises no `SIGPIPE`, where a child given the writer is sent the signal, as in a
+shell's pipeline. (On macOS a child is told `EPIPE` instead once this process has
+written to the same writer, since the two share one open file.) A write to the
+reader or a read of the writer is `InvalidDescriptor` at once, in a task as in a
+thread, and parks nothing. When somebody else writes the same pipe, a child or a
+second descriptor, a write that was told of room can find it gone and then holds
+its thread until the reader makes room; a reader that is a task of the same
+thread never runs then, so such a pipe is read in a thread of its own.
+`File.inherited(number:)` takes over the open file this process was started with
+as descriptor `number`, 3 or more, as `Command.pass` or a shell's `3<file` gives
+one. The `File` owns it from then on, and reads and writes from the open file's
+own position. It is open for what the open file is, reading, writing or both (a
+socket is both, and so is a file whose mode the system does not say), and the other
+direction is `InvalidDescriptor` at once, in a task as in a thread. A descriptor is inherited when its
+close-on-exec flag is clear, which `exec` guarantees for what a parent passed and
+the runtime guarantees against for every descriptor it makes; taking one sets the
+flag, so a second take, a descriptor of the program's own and a number at which
+nothing is open are all `InvalidDescriptor`, and no other child is given it. A
+descriptor that C code in the program opened without the flag cannot be told from
+an inherited one.
+
 **The standard streams as files.** `File.stdin()`, `File.stdout()` and
 `File.stderr()` return a `File` over descriptor 0, 1 or 2. The descriptor stays
 the process's: dropping the file closes nothing, and `close()` closes a duplicate

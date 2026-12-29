@@ -1,0 +1,22 @@
+// probe: custom
+// about: `File.inherited` and `File.pipe` over a runtime of the program's own whose descriptor-inherit and pipe seams answer `Unsupported` are an `Err` of that kind, with the process-wide numbers refused before the seam is asked (SL-1475)
+// Built with `--runtime` against `descriptor_provider`, `file_making_provider` and
+// `cooperative_executor_seams`, so each answer is the provider's own.
+import cooperative_executor_seams
+import descriptor_provider
+import file_making_provider
+import std.file.{File}
+import std.systemerror.{SystemError}
+
+func said<T>(label: String, result: Result<T, SystemError>) {
+    match result {
+        case Ok(_) -> print("{label}: ok"),
+        case Err(e) -> print("{label}: {e.kind()}")
+    }
+}
+
+func main() {
+    said("inherited 3", File.inherited(number: 3))
+    said("inherited 2", File.inherited(number: 2))
+    said("pipe", File.pipe())
+}

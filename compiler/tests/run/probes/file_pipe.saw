@@ -1,0 +1,296 @@
+// probe: stated
+// about: `File.pipe` makes a reader and a writer that are close-on-exec and blocking, a task reads an empty pipe and writes a full one without stalling a sibling and a cancel ends either with `Interrupted`, the reader ends once the last writer has gone, a write with no reader is `BrokenPipe` with SIGPIPE at its default, where a child given the writer is ended by the signal, both ends go to children (a here-document, `a 3>&1 >/dev/null | b`), the wrong end of a pipe answers at once in a task and in a thread, and a refused pipe leaves no descriptor (SL-1475)
+// speeds: -O0 -O2
+// c helper: file_pipe.c
+// leaks: none
+// prints: through: 300000 bytes, a sibling ran meanwhile: true
+// prints: flags: reader 1, writer 1 (bit 0 close-on-exec, bit 1 non-blocking)
+// prints: a parked read, cancelled: interrupted
+// prints: a parked write, cancelled: interrupted
+// prints: end of file after the last writer: "abc", then the end
+// prints: no reader: broken pipe, and in a thread: broken pipe
+// prints: no reader, a child writes: ended by SIGPIPE true
+// prints: a here-document: "line one|line two|"
+// prints: a 3>&1 >/dev/null | b: "to-three|"
+// prints: the reader waits for a child's copy: true
+// prints: a task writes to the reader: invalid descriptor
+// prints: a task reads from the writer: invalid descriptor
+// prints: a thread writes to the reader: invalid descriptor
+// prints: a thread reads from the writer: invalid descriptor
+// prints: a refused pipe: nothing left open: true, and one after it: true
+import std.data.{Data}
+import std.file.{File}
+import std.process.{Command, ExitStatus, Process}
+import std.systemerror.{SystemError, SystemErrorKind}
+import std.time.{Instant}
+
+extern "C" {
+    func probe_flags(fd: Int) safe -> Int
+    func probe_lowest_free() safe -> Int
+    func probe_limit_spare(spare: Int) safe -> Int
+    func probe_limit_restore(old: Int) safe
+    func probe_sigpipe_default() safe
+    func usleep(microseconds: UInt32) safe -> Int32
+}
+
+static TOTAL: Int = 300_000
+static PIECE: Int = 1_000
+// A write that no pipe holds.
+static HUGE_PIECES: Int = 1_000
+static DESCRIPTOR: Int = 3
+static SIGPIPE_NUMBER: Int32 = 13
+// How long a row that must answer at once may take.
+static ROW_LIMIT_MS: Int = 3_000
+
+// `count` bytes of one letter.
+func bytes_of(count: Int) -> Data {
+    var data = Data()
+    for _ in 0..count { try! data.push(65) }
+    data
+}
+
+func pipe_ends() -> (File, File) {
+    try! File.pipe()
+}
+
+// Writes `count` bytes in pieces, then drops the writer, which ends the reader.
+func fill(writer: File, count: Int) {
+    var left = count
+    let piece = bytes_of(PIECE)
+    while left > 0 {
+        let n = if left < PIECE { left } else { PIECE }
+        let _ = try! writer.write(piece.slice(0, n)!)
+        left = left - n
+    }
+}
+
+func tick(count: &Atomic<Int>) {
+    while not cancelled() {
+        sleep(Duration.ms(1))
+        let _ = count.fetch_add(1)
+    }
+}
+
+func through() {
+    let (made, writer) = pipe_ends()
+    var reader = move made
+    let ticks = Atomic(0)
+    var group = TaskGroup()
+    let counting = group.spawn(tick(&ticks))
+    let filling = group.spawn(fill(move writer, TOTAL))
+    var total = 0
+    while {
+        let data = try! reader.read(size: 4_096)
+        if data.is_empty() { break }
+        total = total + data.len()
+    }
+    filling.join()
+    counting.cancel()
+    counting.join()
+    print("through: {total} bytes, a sibling ran meanwhile: {ticks.load() > 0}")
+}
+
+func flags() {
+    // A pipe takes the two lowest numbers free.
+    let first = probe_lowest_free()
+    let (reader, writer) = pipe_ends()
+    print("flags: reader {probe_flags(first)}, writer {probe_flags(first + 1)} (bit 0 close-on-exec, bit 1 non-blocking)")
+    let _ = move reader
+    let _ = move writer
+}
+
+func read_one(reader: &var File) -> String {
+    match reader.read(size: 10) {
+        case Ok(_) -> "read",
+        case Err(e) -> if e.kind() == SystemErrorKind.Interrupted { "interrupted" } else { "{e}" }
+    }
+}
+
+func write_huge(writer: &File) -> String {
+    var huge = Data()
+    for _ in 0..HUGE_PIECES { try! huge.append(bytes_of(PIECE)) }
+    match writer.write(huge) {
+        case Ok(_) -> "wrote",
+        case Err(e) -> if e.kind() == SystemErrorKind.Interrupted { "interrupted" } else { "{e}" }
+    }
+}
+
+func cancels() {
+    let (made, writer) = pipe_ends()
+    var reader = move made
+    var group = TaskGroup()
+    let reading = group.spawn(read_one(&var reader))
+    sleep(Duration.ms(50))
+    reading.cancel()
+    print("a parked read, cancelled: {reading.join()}")
+    let writing = group.spawn(write_huge(&writer))
+    sleep(Duration.ms(50))
+    writing.cancel()
+    print("a parked write, cancelled: {writing.join()}")
+}
+
+func end_of_file() {
+    let (made, writer) = pipe_ends()
+    var reader = move made
+    let _ = try! writer.write(try! "abc".to_data())
+    let _ = move writer
+    let first = try! (try! reader.read(size: 10)).to_string()
+    let second = try! reader.read(size: 10)
+    print("end of file after the last writer: \"{first}\", then {if second.is_empty() { "the end" } else { "more" }}")
+}
+
+func kind_of(result: Result<Int, SystemError>) -> String {
+    match result {
+        case Ok(_) -> "wrote",
+        case Err(e) -> if e.kind() == SystemErrorKind.BrokenPipe { "broken pipe" } else { "{e}" }
+    }
+}
+
+func no_reader() {
+    probe_sigpipe_default()
+    let (reader, writer) = pipe_ends()
+    let _ = move reader
+    let task = kind_of(writer.write(try! "x".to_data()))
+    var thread = try! Thread.spawn { [move writer] in kind_of(writer.write(try! "x".to_data())) }
+    print("no reader: {task}, and in a thread: {thread.join()}")
+}
+
+// The child is ended by the signal, as the first command of a shell's pipeline is.
+func no_reader_for_a_child() {
+    let (reader, writer) = pipe_ends()
+    let _ = move reader
+    var a = Command(program: "/bin/sh")
+    try! a.args(["-c", "echo unread; exit 0"])
+    try! a.redirect_stdout(to: &writer)
+    let status = try! (try! a.spawn()).wait()
+    print("no reader, a child writes: ended by SIGPIPE {status == ExitStatus.Signaled(number: SIGPIPE_NUMBER)}")
+}
+
+func here_document() {
+    let (made, writer) = pipe_ends()
+    var reader = move made
+    var group = TaskGroup()
+    let filling = group.spawn(fill_text(move writer))
+    var cat = Command(program: "/bin/cat")
+    try! cat.redirect_stdin(from: &reader)
+    let out = try! cat.output()
+    filling.join()
+    print("a here-document: \"{out.stdout.replace("\n", "|")}\"")
+}
+
+func fill_text(writer: File) {
+    let _ = try! writer.write(try! "line one\nline two\n".to_data())
+}
+
+func through_two_children() {
+    let (made, writer) = pipe_ends()
+    var reader = move made
+    var a = Command(program: "/bin/sh")
+    try! a.args(["-c", "echo to-three >&3; echo hidden"])
+    a.discard_stdout()
+    try! a.pass(move writer, number: DESCRIPTOR)
+    let first = try! a.spawn()
+    var b = Command(program: "/bin/cat")
+    try! b.redirect_stdin(from: &reader)
+    let out = try! b.output()
+    let _ = try! first.wait()
+    print("a 3>&1 >/dev/null | b: \"{out.stdout.replace("\n", "|")}\"")
+}
+
+// A child that keeps its copy of the writer keeps the reader from its end.
+func child_copy() {
+    let (made, writer) = pipe_ends()
+    var reader = move made
+    var holder = Command(program: "/bin/sh")
+    try! holder.args(["-c", "sleep 1"])
+    try! holder.redirect_stdout(to: &writer)
+    let child = try! holder.spawn()
+    // The command holds a copy of the writer until it is dropped, as the parent's own is.
+    let _ = move holder
+    let _ = move writer
+    let begun = Instant.now()
+    let data = try! reader.read(size: 10)
+    let waited = begun.elapsed() >= Duration.ms(500)
+    let _ = try! child.wait()
+    print("the reader waits for a child's copy: {data.is_empty() && waited}")
+}
+
+func wrote(result: Result<Int, SystemError>) -> String {
+    match result { case Ok(n) -> "wrote {n}", case Err(e) -> "{e.kind()}" }
+}
+
+func got(result: Result<Data, SystemError>) -> String {
+    match result { case Ok(data) -> "read {data.len()}", case Err(e) -> "{e.kind()}" }
+}
+
+func write_one(file: &File) -> String {
+    wrote(file.write(try! "x".to_data()))
+}
+
+func read_some(file: &var File) -> String {
+    got(file.read(size: 10))
+}
+
+func read_owned(file: File) -> String {
+    var held = move file
+    return read_some(&var held)
+}
+
+// Ends a row that waits for ever with a line and a status, so that it is a failure
+// and no hang. The row sets `done` when it is over.
+func watch_row(name: String, done: &Atomic<Int>) {
+    var waited = 0
+    while done.load() == 0 {
+        if waited >= ROW_LIMIT_MS {
+            print("{name}: still waiting")
+            Process.exit(1)
+        }
+        let _ = usleep(1_000)
+        waited += 1
+    }
+}
+
+// The wrong direction of a pipe's end is the system's answer at once, in a task as
+// in a thread, and parks nothing.
+func wrong_ends() {
+    let (reader, made) = pipe_ends()
+    var writer = move made
+    let done = Atomic(0)
+    var watcher = try! Thread.spawn { [&done] in watch_row("the wrong ends", &done) }
+    var group = TaskGroup()
+    let writing = group.spawn(write_one(&reader))
+    let reading = group.spawn(read_some(&var writer))
+    print("a task writes to the reader: {writing.join()}")
+    print("a task reads from the writer: {reading.join()}")
+    let (thread_reader, thread_made) = pipe_ends()
+    var wrote_to_reader = try! Thread.spawn { [move thread_reader] in write_one(&thread_reader) }
+    print("a thread writes to the reader: {wrote_to_reader.join()}")
+    var read_from_writer = try! Thread.spawn { [move thread_made] in read_owned(move thread_made) }
+    print("a thread reads from the writer: {read_from_writer.join()}")
+    done.store(1)
+    watcher.join()
+}
+
+func refused() {
+    let before = probe_lowest_free()
+    let old = probe_limit_spare(1)
+    let told = match File.pipe() { case Ok(_) -> false, case Err(_) -> true }
+    probe_limit_restore(old)
+    let after = probe_lowest_free()
+    let again = match File.pipe() { case Ok(_) -> true, case Err(_) -> false }
+    print("a refused pipe: nothing left open: {told && before == after}, and one after it: {again}")
+}
+
+func main() {
+    through()
+    flags()
+    cancels()
+    end_of_file()
+    no_reader()
+    no_reader_for_a_child()
+    here_document()
+    through_two_children()
+    child_copy()
+    wrong_ends()
+    refused()
+}

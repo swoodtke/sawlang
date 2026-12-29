@@ -1,0 +1,480 @@
+// probe: stated
+// about: `File.inherited` takes over a file the parent passed by its number, once: a file and a pipe's end are read and answered on, a second take, a number nothing is open at, a taken number that was dropped, one of the program's own (a file, a directory, a pipe, a socket, a watch, a wait that is parked, the reactor) and a number below 3 or past 32 bits are refused, a child of the child does not get it, two threads that ask for one number get one answer, a drop closes it, a descriptor that is made and not yet marked close-on-exec is never found (a pipe, a listener, a connection, a pair, an accepted connection, a watch and a launch's report pipe), the wrong direction of a pipe's end, of standard input and output and of a socket is answered at once in a task, and a file open for reading refuses a write (SL-1475)
+// speeds: -O0 -O2
+// c helper: file_inherited.c
+// leaks: none
+// prints: from the parent: "0123456789"
+// prints: a write to a file opened for reading: invalid descriptor
+// prints: the blocking mode of 7 is left as it was: true
+// prints: a second take of 3: invalid descriptor
+// prints: a child of the child gets 3: false
+// prints: dropped, 3 is closed: true, and taking it again: invalid descriptor
+// prints: 0, 1, 2, -1 and past 32 bits: invalid argument, invalid argument, invalid argument, invalid argument, invalid argument
+// prints: a number nothing is open at: invalid descriptor
+// prints: a file the program opened: invalid descriptor
+// prints: a file C code opened without the flag looks inherited: ok
+// prints: every number from 3 to 255 not handed down, with a file, a directory, a pipe, a socket, a watch, a child's wait and the reactor open: taken 0
+// prints: two threads ask for 9 at once: 1 of 2 take it
+// prints: a pipe, made and not yet marked: asked for: invalid descriptor, made: true
+// prints: a listener, made and not yet marked: asked for: invalid descriptor, made: true
+// prints: a connection, made and not yet marked: asked for: invalid descriptor, made: true
+// prints: a socket pair, made and not yet marked: asked for: invalid descriptor, made: true
+// prints: an accepted connection, made and not yet marked: asked for: invalid descriptor, made: true
+// prints: a watch, made and not yet marked: asked for: invalid descriptor, made: true
+// prints: a launch's report pipe, made and not yet marked: asked for: invalid descriptor, made: true
+// prints: a task writes to an inherited pipe's read end: invalid descriptor
+// prints: a task reads from an inherited pipe's write end: invalid descriptor
+// prints: an inherited pipe's read end lent as output: false, its write end lent as input: false
+// prints: standard input, a pipe's write end, read in a task: invalid descriptor
+// prints: standard output, a pipe's read end, written in a task: invalid descriptor
+// prints: a socket as 3 lent as input and as output: true, true
+// prints: a socket as 3, read in a task: read 2
+// prints: a socket as 3, written in a task: wrote 1
+// prints: the answer on 7: "got it"
+// prints: the parent's own end of 9 sees the end: true
+import std.data.{Data}
+import std.directory.{Directory}
+import std.env.{Env}
+import std.file.{File}
+import std.net.{TcpListener, TcpStream}
+import std.path.{Path}
+import std.process.{Command, Process}
+import std.signal.{SystemSignal}
+import std.systemerror.{SystemError, SystemErrorKind}
+
+extern "C" {
+    func getpid() safe -> Int32
+    func usleep(microseconds: UInt32) safe -> Int32
+    func probe_flags(fd: Int) safe -> Int
+    func probe_lowest_free() safe -> Int
+    func probe_open_plain() safe -> Int
+    func probe_pause_on(fd: Int) safe
+    func probe_note_handed_down() safe
+    func probe_was_handed_down(fd: Int) safe -> Int
+    func probe_stall(kind: Int) safe
+    func probe_stall_off() safe
+    func probe_stalled_number() safe -> Int
+    func probe_socket_pair_plain() safe -> Int
+    func probe_close_peer() safe
+}
+
+static FILE_NUMBER: Int = 3
+static ANSWER_NUMBER: Int = 7
+static RACE_NUMBER: Int = 9
+static LAST_SCANNED: Int = 255
+static PAST_32_BITS: Int = 4_294_967_299
+static NOTHING_OPEN: Int = 50
+static LONGEST_WAIT: Int = 1_000
+// The ends of a pipe the parent passes to the child, the one it reads and the one
+// it writes, and how long a row that must answer at once may take.
+static WRONG_READER_NUMBER: Int = 10
+static WRONG_WRITER_NUMBER: Int = 11
+static SOCKET_NUMBER: Int = 3
+static ROW_LIMIT_MS: Int = 3_000
+// The makers `probe_stall` can keep waiting.
+static STALL_PIPE: Int = 1
+static STALL_SOCKET: Int = 2
+static STALL_SOCKET_PAIR: Int = 3
+static STALL_ACCEPT: Int = 4
+static STALL_WATCH: Int = 5
+
+func said(result: Result<File, SystemError>) -> String {
+    match result {
+        case Ok(_) -> "ok",
+        case Err(e) -> "{e.kind()}"
+    }
+}
+
+func opened_at(number: Int) -> String {
+    said(File.inherited(number: number))
+}
+
+// Takes 3 and 7, reads the one and answers on the other, and goes through the rows
+// that hold the descriptor.
+func taking() {
+    let nonblocking_before = probe_flags(ANSWER_NUMBER) / 2 % 2
+    var from_file = try! File.inherited(number: FILE_NUMBER)
+    let text = try! (try! from_file.read(size: 20)).to_string()
+    let answer = try! File.inherited(number: ANSWER_NUMBER)
+    let nonblocking_after = probe_flags(ANSWER_NUMBER) / 2 % 2
+    let _ = try! answer.write(try! "got it".to_data())
+    print("from the parent: \"{text}\"")
+    let refused = match from_file.write(try! "x".to_data()) {
+        case Ok(_) -> "wrote",
+        case Err(e) -> "{e.kind()}"
+    }
+    print("a write to a file opened for reading: {refused}")
+    print("the blocking mode of 7 is left as it was: {nonblocking_before == nonblocking_after}")
+    print("a second take of 3: {opened_at(FILE_NUMBER)}")
+    var check = Command(program: "/bin/sh")
+    try! check.args(["-c", "test -e /dev/fd/3"])
+    let status = try! check.wait()
+    print("a child of the child gets 3: {status.success()}")
+    let _ = move from_file
+    let closed = probe_flags(FILE_NUMBER) == -1
+    print("dropped, 3 is closed: {closed}, and taking it again: {opened_at(FILE_NUMBER)}")
+    let _ = move answer
+}
+
+func numbers() {
+    print("0, 1, 2, -1 and past 32 bits: {opened_at(0)}, {opened_at(1)}, {opened_at(2)}, {opened_at(-1)}, {opened_at(PAST_32_BITS)}")
+    print("a number nothing is open at: {opened_at(NOTHING_OPEN)}")
+    let next = probe_lowest_free()
+    let own = try! File.open(Path("/dev/null"))
+    print("a file the program opened: {opened_at(next)}")
+    let _ = move own
+    let plain = probe_open_plain()
+    print("a file C code opened without the flag looks inherited: {opened_at(plain)}")
+}
+
+// The output of a child with both streams piped is read through one descriptor that
+// serves the two pipes.
+func waits_for_output() {
+    var sleeper = Command(program: "/bin/sh")
+    try! sleeper.args(["-c", "sleep 1"])
+    sleeper.pipe_stderr()
+    let _ = try! sleeper.output()
+}
+
+// A wait with a deadline parks on a descriptor of the child's end.
+func waits_for_exit() {
+    var sleeper = Command(program: "/bin/sh")
+    try! sleeper.args(["-c", "sleep 1"])
+    let child = try! sleeper.spawn()
+    let _ = try! child.wait(timeout: Duration.secs(30))
+}
+
+func scan() -> Int {
+    var taken = 0
+    for number in FILE_NUMBER..(LAST_SCANNED + 1) {
+        // 3 and 7 are taken by now, so what lies there is the program's own.
+        let is_taken = number == FILE_NUMBER || number == ANSWER_NUMBER
+        if not is_taken && probe_was_handed_down(number) != 0 { continue }
+        if File.inherited(number: number).is_ok() { taken += 1 }
+    }
+    taken
+}
+
+// What the runtime and std hold open, with a child's wait parked on the reactor,
+// and none of it is taken.
+func held_open(path: Path) {
+    let file = try! File.open(path)
+    let directory = try! Directory.open(Path("/"))
+    let (pipe_reader, pipe_writer) = try! File.pipe()
+    let (stream_one, stream_two) = try! TcpStream.pair()
+    let watch = try! file.watch()
+    var group = TaskGroup()
+    let on_output = group.spawn(waits_for_output())
+    let on_exit = group.spawn(waits_for_exit())
+    sleep(Duration.ms(300))
+    let taken = scan()
+    on_output.join()
+    on_exit.join()
+    print("every number from 3 to 255 not handed down, with a file, a directory, a pipe, a socket, a watch, a child's wait and the reactor open: taken {taken}")
+    let _ = move file
+    let _ = move directory
+    let _ = move pipe_reader
+    let _ = move pipe_writer
+    let _ = move stream_one
+    let _ = move stream_two
+    let _ = move watch
+}
+
+// Holds what it took until the other thread has asked too, so that a descriptor
+// taken twice is still open for both.
+func taker(asked: &Atomic<Int>) -> Int {
+    let taken = File.inherited(number: RACE_NUMBER)
+    let _ = asked.fetch_add(1)
+    var waited = 0
+    while asked.load() < 2 && waited < LONGEST_WAIT {
+        let _ = usleep(1_000)
+        waited += 1
+    }
+    if taken.is_ok() { 1 } else { 0 }
+}
+
+func race() {
+    probe_pause_on(RACE_NUMBER)
+    let asked = Atomic(0)
+    var first = try! Thread.spawn { [&asked] in taker(&asked) }
+    var second = try! Thread.spawn { [&asked] in taker(&asked) }
+    print("two threads ask for 9 at once: {first.join() + second.join()} of 2 take it")
+}
+
+// What `File.inherited` says of the number the waiting maker has made, asked for
+// from here while the maker's thread waits to return it.
+func asked_while_made() -> String {
+    var waited = 0
+    while probe_stalled_number() < 0 && waited < LONGEST_WAIT {
+        let _ = usleep(1_000)
+        waited += 1
+    }
+    let number = probe_stalled_number()
+    if number < 0 { return "no descriptor was made" }
+    opened_at(number)
+}
+
+func told(name: String, asked: String, made: Bool) {
+    print("{name}, made and not yet marked: asked for: {asked}, made: {made}")
+}
+
+func made_pipe() -> Bool {
+    match File.pipe() { case Ok(_) -> true, case Err(_) -> false }
+}
+
+func made_listener() -> Bool {
+    match TcpListener.listen(0) { case Ok(_) -> true, case Err(_) -> false }
+}
+
+func made_connection(port: Int) -> Bool {
+    match TcpStream.connect("127.0.0.1", port) { case Ok(_) -> true, case Err(_) -> false }
+}
+
+func made_pair() -> Bool {
+    match TcpStream.pair() { case Ok(_) -> true, case Err(_) -> false }
+}
+
+func made_acceptance(listener: &TcpListener) -> Bool {
+    match listener.accept() { case Ok(_) -> true, case Err(_) -> false }
+}
+
+func made_watch(file: &File) -> Bool {
+    match file.watch() { case Ok(_) -> true, case Err(_) -> false }
+}
+
+func made_launch() -> Bool {
+    var command = Command(program: "/bin/sh")
+    try! command.args(["-c", "exit 0"])
+    try! command.ignore_signal(SystemSignal.named("HUP")!)
+    match command.spawn() {
+        case Ok(child) -> {
+            let _ = child.wait()
+            true
+        },
+        case Err(_) -> false
+    }
+}
+
+// Each maker is kept waiting after it has made its descriptor, while a thread asks
+// for the descriptor's number.
+func windows(path: Path) {
+    probe_stall(STALL_PIPE)
+    var pipe_asker = try! Thread.spawn { asked_while_made() }
+    let pipe_made = made_pipe()
+    told("a pipe", pipe_asker.join(), pipe_made)
+    probe_stall_off()
+
+    probe_stall(STALL_SOCKET)
+    var listener_asker = try! Thread.spawn { asked_while_made() }
+    let listener_made = made_listener()
+    told("a listener", listener_asker.join(), listener_made)
+    probe_stall_off()
+
+    let listener = try! TcpListener.listen(0)
+    let port = try! listener.local_port()
+    probe_stall(STALL_SOCKET)
+    var connect_asker = try! Thread.spawn { asked_while_made() }
+    let connect_made = made_connection(port)
+    told("a connection", connect_asker.join(), connect_made)
+    probe_stall_off()
+
+    probe_stall(STALL_SOCKET_PAIR)
+    var pair_asker = try! Thread.spawn { asked_while_made() }
+    let pair_made = made_pair()
+    told("a socket pair", pair_asker.join(), pair_made)
+    probe_stall_off()
+
+    // The connection made above waits in the listener's queue, so that the accept finds it.
+    probe_stall(STALL_ACCEPT)
+    var accept_asker = try! Thread.spawn { asked_while_made() }
+    let accept_made = made_acceptance(&listener)
+    told("an accepted connection", accept_asker.join(), accept_made)
+    probe_stall_off()
+
+    let file = try! File.open(path)
+    probe_stall(STALL_WATCH)
+    var watch_asker = try! Thread.spawn { asked_while_made() }
+    let watch_made = made_watch(&file)
+    told("a watch", watch_asker.join(), watch_made)
+    probe_stall_off()
+
+    probe_stall(STALL_PIPE)
+    var launch_asker = try! Thread.spawn { asked_while_made() }
+    let launch_made = made_launch()
+    told("a launch's report pipe", launch_asker.join(), launch_made)
+    probe_stall_off()
+}
+
+func wrote(result: Result<Int, SystemError>) -> String {
+    match result { case Ok(n) -> "wrote {n}", case Err(e) -> "{e.kind()}" }
+}
+
+func got(result: Result<Data, SystemError>) -> String {
+    match result { case Ok(data) -> "read {data.len()}", case Err(e) -> "{e.kind()}" }
+}
+
+func write_one(file: &File) -> String {
+    wrote(file.write(try! "x".to_data()))
+}
+
+func read_some(file: &var File) -> String {
+    got(file.read(size: 10))
+}
+
+func read_standard_input() -> String {
+    var input = File.stdin()
+    got(input.read(size: 1))
+}
+
+func write_standard_output() -> String {
+    wrote(File.stdout().write(try! "x".to_data()))
+}
+
+// Ends a row that waits for ever with a line and a status, so that it is a failure
+// and no hang. The row sets `done` when it is over.
+func watch_row(name: String, done: &Atomic<Int>) {
+    var waited = 0
+    while done.load() == 0 {
+        if waited >= ROW_LIMIT_MS {
+            print_error("{name}: still waiting")
+            Process.exit(1)
+        }
+        let _ = usleep(1_000)
+        waited += 1
+    }
+}
+
+// Whether a child can be given `file` as its standard output, and as its standard
+// input: only a file open for writing, and one open for reading.
+func lent_as_output(file: &File) -> Bool {
+    var command = Command(program: "/bin/cat")
+    return command.redirect_stdout(to: &file).is_ok()
+}
+
+func lent_as_input(file: &File) -> Bool {
+    var command = Command(program: "/bin/cat")
+    return command.redirect_stdin(from: &file).is_ok()
+}
+
+// The pipe's two ends as the parent passed them, used the wrong way round.
+func inherited_ends() {
+    let reader = try! File.inherited(number: WRONG_READER_NUMBER)
+    var writer = try! File.inherited(number: WRONG_WRITER_NUMBER)
+    let done = Atomic(0)
+    var watcher = try! Thread.spawn { [&done] in watch_row("inherited ends", &done) }
+    var group = TaskGroup()
+    let writing = group.spawn(write_one(&reader))
+    let reading = group.spawn(read_some(&var writer))
+    print("a task writes to an inherited pipe's read end: {writing.join()}")
+    print("a task reads from an inherited pipe's write end: {reading.join()}")
+    print("an inherited pipe's read end lent as output: {lent_as_output(&reader)}, its write end lent as input: {lent_as_input(&writer)}")
+    done.store(1)
+    watcher.join()
+}
+
+// What the program started by `wrong_standard_streams` does: standard input is a
+// pipe's write end and standard output a pipe's read end, and it says what it finds
+// on standard error.
+func standard_streams() {
+    let done = Atomic(0)
+    var watcher = try! Thread.spawn { [&done] in watch_row("standard streams", &done) }
+    var group = TaskGroup()
+    let reading = group.spawn(read_standard_input())
+    let writing = group.spawn(write_standard_output())
+    print_error("standard input, a pipe's write end, read in a task: {reading.join()}")
+    print_error("standard output, a pipe's read end, written in a task: {writing.join()}")
+    done.store(1)
+    watcher.join()
+}
+
+// A socket is open for both ways, so a task reads what its peer wrote and writes.
+func socket_as_three() {
+    var socket = try! File.inherited(number: SOCKET_NUMBER)
+    let done = Atomic(0)
+    var watcher = try! Thread.spawn { [&done] in watch_row("a socket", &done) }
+    var group = TaskGroup()
+    let reading = group.spawn(read_some(&var socket))
+    let text = reading.join()
+    let writing = group.spawn(write_one(&socket))
+    print("a socket as 3, read in a task: {text}")
+    print("a socket as 3, written in a task: {writing.join()}")
+    done.store(1)
+    watcher.join()
+}
+
+// Standard input becomes a pipe's write end and standard output a pipe's read end
+// through the shell, which `Command` itself refuses to do.
+func wrong_standard_streams() {
+    let (input_reader, input_writer) = try! File.pipe()
+    let (output_reader, output_writer) = try! File.pipe()
+    var command = Command(program: "/bin/sh")
+    try! command.args(["-c", "exec \"$0\" standard-streams 0<&4 1>&5", try! Env.executable_path()])
+    try! command.pass(move input_writer, number: 4)
+    try! command.pass(move output_reader, number: 5)
+    command.pipe_stderr()
+    let out = try! command.output()
+    print(out.stderr, terminator: "")
+    let _ = move input_reader
+    let _ = move output_writer
+}
+
+func passed_socket() {
+    let number = probe_socket_pair_plain()
+    var command = Command(program: try! Env.executable_path())
+    try! command.args(["socket"])
+    let socket = try! File.inherited(number: number)
+    print("a socket as 3 lent as input and as output: {lent_as_input(&socket)}, {lent_as_output(&socket)}")
+    try! command.pass(move socket, number: SOCKET_NUMBER)
+    let out = try! command.output()
+    print(out.stdout, terminator: "")
+    probe_close_peer()
+}
+
+func child(path: Path) {
+    probe_note_handed_down()
+    taking()
+    numbers()
+    held_open(path)
+    race()
+    windows(path)
+    inherited_ends()
+    wrong_standard_streams()
+    passed_socket()
+}
+
+func parent() {
+    let root = match Env.get("TMPDIR") { case Ok(set) -> set, case Err(_) -> "/tmp" }
+    let path = Path(root).join("saw_probe_inherited_{getpid()}")
+    let _ = try! (try! File.create(path)).write(try! "0123456789".to_data())
+    let (made, answers) = try! File.pipe()
+    var from_child = move made
+    let (race_made, race_end) = try! File.pipe()
+    var race_reader = move race_made
+    let (wrong_reader, wrong_writer) = try! File.pipe()
+    var command = Command(program: try! Env.executable_path())
+    try! command.args(["child", path.shown()])
+    try! command.pass(try! File.open(path), number: FILE_NUMBER)
+    try! command.pass(move answers, number: ANSWER_NUMBER)
+    try! command.pass(move race_end, number: RACE_NUMBER)
+    try! command.pass(move wrong_reader, number: WRONG_READER_NUMBER)
+    try! command.pass(move wrong_writer, number: WRONG_WRITER_NUMBER)
+    let out = try! command.output()
+    print(out.stdout, terminator: "")
+    let answer = try! (try! from_child.read(size: 20)).to_string()
+    print("the answer on 7: \"{answer}\"")
+    print("the parent's own end of 9 sees the end: {(try! race_reader.read(size: 1)).is_empty()}")
+    try! File.remove(path)
+}
+
+func main() {
+    let args = try! Env.args()
+    if args.len() > 1 {
+        match args[1] {
+            case "standard-streams" -> standard_streams(),
+            case "socket" -> socket_as_three(),
+            case _ -> child(Path(args[2]))
+        }
+    } else {
+        parent()
+    }
+}

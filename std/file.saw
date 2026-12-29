@@ -106,6 +106,19 @@ extern "C" {
     // A close-on-exec duplicate of `fd` numbered `lowest` or above, or a negated
     // tag.
     func __saw_rt_descriptor_duplicate(fd: Int, lowest: Int) safe -> Int
+    // Takes over the descriptor this process was started with at `fd`: what its
+    // open file is open for (1 reading, 2 writing, 3 both), or a negated tag.
+    func __saw_rt_descriptor_inherit(fd: Int) -> Int
+    // A pipe: the read end, then the write end, in `ends_out`, with this process
+    // keeping the end `ours` (0 the read end, 1 the write end) non-blocking, or a
+    // negated tag with nothing left open.
+    func __saw_rt_pipe_open(ends_out: UnsafePointer<Int>, ours: Int) -> Int
+    // One write to the write end that `__saw_rt_pipe_open` gave this process: how
+    // many bytes, or a negated tag, `BrokenPipe` for a pipe nobody reads. It never
+    // raises SIGPIPE.
+    func __saw_rt_pipe_write(fd: Int, bytes: UnsafePointer<Int8>, count: Int) -> Int
+    // Clears O_NONBLOCK on `fd`: 0, or a negated tag.
+    func __saw_rt_set_blocking(fd: Int) safe -> Int
     // 1 when a terminal is behind `fd`, else 0.
     func __saw_rt_descriptor_is_terminal(fd: Int) safe -> Int
     // A descriptor readable once the open file `fd` is written, cut, renamed or
@@ -163,6 +176,18 @@ static STANDARD_INPUT: Int = 0
 static STANDARD_OUTPUT: Int = 1
 static STANDARD_ERROR: Int = 2
 static FIRST_FREE_DESCRIPTOR: Int = 3
+// The largest descriptor number a system call takes, and the two ends of
+// `__saw_rt_pipe_open`.
+static LARGEST_DESCRIPTOR: Int = 2_147_483_647
+static READ_END: Int = 0
+static WRITE_END: Int = 1
+// What `__saw_rt_descriptor_inherit` answers for an open file open for reading
+// only and for writing only; anything else is for both.
+static INHERITED_READING: Int = 1
+static INHERITED_WRITING: Int = 2
+// How much of a pipe's write one piece of a task's write takes, which a pipe that
+// polls writable has room for whole: the least PIPE_BUF of any host.
+static PIPE_PIECE: Int = 512
 
 static ASK_ONLY: Int = 0
 static WOULD_WAIT: Int = 0
@@ -321,6 +346,9 @@ public struct File {
     // Whether the last read of a stream found its end. macOS reports a FIFO's
     // end until it has been read once and never again.
     private at_end: Bool
+    // Whether this is the write end of a pipe made by `File.pipe`, which is
+    // written with a call that raises no SIGPIPE.
+    private quiet: Bool
     // Who writes a stream, and who waits to. A task's write has the stream to
     // itself: the reactor keeps one waiter for a descriptor, and room a task was
     // told of must still be there when it writes. A thread's write needs
@@ -585,6 +613,139 @@ extension File {
         File.standard(STANDARD_ERROR)
     }
 
+    /// Takes over the open file that this process was started with as descriptor
+    /// `number`, as `Command.pass(file, number: 3)` of a parent gives one, or a
+    /// shell's `3<input`.
+    ///
+    /// From then on the `File` owns the descriptor: dropping it or calling `close`
+    /// closes it. It reads and writes from the open file's own position. It is open
+    /// for what the open file is, reading, writing or both (a socket is both, and
+    /// so is a file whose mode the system does not say), and the other direction is
+    /// `InvalidDescriptor` at once, in a task as in a thread.
+    ///
+    /// The descriptor is told apart from the program's own by its close-on-exec
+    /// flag, which every descriptor `std` opens has and which `exec` closes. Taking
+    /// one sets the flag, so a second `inherited` of the number is refused, and no
+    /// child this process starts gets it unless it is passed on. The flag is checked
+    /// and set in one step, so of two threads that ask for a number, one gets it. A
+    /// descriptor that C code in the program opened without close-on-exec looks
+    /// inherited, and a program does not name one. The open file's blocking mode is
+    /// left as the parent set it.
+    ///
+    /// Returns `Err(SystemError)`: `InvalidArgument` for a `number` below 3 or past
+    /// 32 bits, and `InvalidDescriptor` when no inherited file has that number:
+    /// nothing is open there, it is one of the program's own, or it was taken
+    /// before. `Unsupported` on a runtime without the seam.
+    ///
+    /// ```saw
+    /// import std.data.{Data}
+    /// import std.env.{Env}
+    /// import std.file.{File}
+    /// import std.process.{Command}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// static GIVEN: Int = 3
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     if (try Env.args()).len() > 1 {
+    ///         // The child: the writing end of its parent's pipe is its descriptor 3.
+    ///         let out = try File.inherited(number: GIVEN)
+    ///         let _ = try out.write(try! "from the child".to_data())
+    ///         return
+    ///     }
+    ///     let (made, writer) = try File.pipe()
+    ///     var reader = move made
+    ///     var command = Command(program: try Env.executable_path())
+    ///     try! command.args(["child"])
+    ///     try! command.pass(move writer, number: GIVEN)
+    ///     let child = try command.spawn()
+    ///     print(try! (try reader.read(size: 64)).to_string())     // prints: from the child
+    ///     let _ = try child.wait()
+    /// }
+    /// ```
+    public static func inherited(number: Int) unsafe -> Result<File, SystemError> {
+        if number < FIRST_FREE_DESCRIPTOR || number > LARGEST_DESCRIPTOR {
+            return SystemError.raised("inherited", SystemErrorKind.InvalidArgument, "descriptor {number}")
+        }
+        let status = __saw_rt_descriptor_inherit(number)
+        if status < 0 {
+            return SystemError.of("inherited", 0 - status, "descriptor {number}")
+        }
+        // What the open file is open for, as the seam says, and both when it does not.
+        let mode = if status == INHERITED_READING {
+            OpenMode.Read
+        } else if status == INHERITED_WRITING {
+            OpenMode.WriteTruncate
+        } else {
+            OpenMode.Update
+        }
+        File.adopted(number, mode)
+    }
+
+    /// Makes a pipe and returns its two ends, `(reader, writer)`, both ordinary
+    /// `File`s.
+    ///
+    /// Both ends are close-on-exec and blocking as descriptors, as a child that is
+    /// given one expects: `Command.redirect_stdin`, `redirect_stdout`,
+    /// `redirect_stderr` and `pass` take either end. In a task, a read of an empty
+    /// pipe and a write to a full one park the task while its siblings run, and a
+    /// cancel ends the wait with `Interrupted`; in a thread they block it.
+    ///
+    /// The reader sees its end of file once every copy of the writer is closed, the
+    /// copies of children included. A parent that gives the writer to a child with
+    /// `redirect_stdout(&writer)` still holds its own, and drops it to let the
+    /// reader end. A write to the reader or a read of the writer is
+    /// `InvalidDescriptor` at once, in a task as in a thread, and parks nothing. A
+    /// write with no reader left is `Err(BrokenPipe)`, and raises no
+    /// SIGPIPE, whatever the program does with that signal. A child that is given
+    /// the writer gets the signal, as in a shell's pipeline. On macOS, once this
+    /// process has written to the writer itself, a child that has it too is told of
+    /// the error instead, since the open file is one.
+    ///
+    /// When somebody else writes the same pipe, a child or a second descriptor, a
+    /// write that was told of room can find it gone and then holds its thread until
+    /// the reader makes room. A reader that is a task of the same thread then never
+    /// runs, so such a pipe is read in a thread of its own.
+    ///
+    /// Returns `Err(SystemError)` when the system refuses the pipe, as it does when
+    /// the process has no descriptor left, and nothing is left open then.
+    ///
+    /// ```saw
+    /// import std.file.{File}
+    /// import std.process.{Command}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     let (made, writer) = try File.pipe()
+    ///     var reader = move made
+    ///     var command = Command(program: "echo")
+    ///     try! command.args(["hello"])
+    ///     try command.redirect_stdout(to: &writer)
+    ///     let child = try command.spawn()
+    ///     let _ = move writer                  // the reader ends with the child
+    ///     print(try! (try reader.read(size: 64)).to_string(), terminator: "")
+    ///     // prints: hello
+    ///     let _ = try child.wait()
+    /// }
+    /// ```
+    public static func pipe() unsafe -> Result<(File, File), SystemError> {
+        var ends: [Int; 2] = [CLOSED; 2]
+        // The end this process keeps is asked for as the read end even though it keeps
+        // both: the write end is then as a child expects it, SIGPIPE included.
+        let opened = __saw_rt_pipe_open((&var ends) as UnsafePointer<Int>, READ_END)
+        if opened < 0 {
+            return SystemError.of("pipe", 0 - opened)
+        }
+        // The open file's flag, which a child given the end would have too.
+        let blocking = __saw_rt_set_blocking(ends[READ_END])
+        if blocking < 0 {
+            let _ = __saw_rt_descriptor_close(ends[READ_END])
+            let _ = __saw_rt_descriptor_close(ends[WRITE_END])
+            return SystemError.of("pipe", 0 - blocking)
+        }
+        (File.piped(ends[READ_END], writing: false), File.piped(ends[WRITE_END], writing: true))
+    }
+
     /// Returns whether a terminal is behind the file.
     ///
     /// A file that is closed, or is a pipe or a regular file, answers `false`.
@@ -606,7 +767,7 @@ extension File {
     static func standard(number: Int) unsafe -> File {
         // lseek(2) refuses exactly the streams, and a closed descriptor.
         let position = __saw_rt_fs_lseek(number, 0, (SeekOrigin.Current as UInt8) as Int)
-        File(descriptor: number, borrowed: true, stream: position < 0, writes: number != STANDARD_INPUT, reads: number == STANDARD_INPUT, at_end: false,
+        File(descriptor: number, borrowed: true, stream: position < 0, writes: number != STANDARD_INPUT, reads: number == STANDARD_INPUT, at_end: false, quiet: false,
              turns: SpinLock(value: WriteTurns(task: 0, threads: 0, first: 0, last: 0)))
     }
 
@@ -653,7 +814,15 @@ extension File {
         // lseek(2) refuses exactly the streams.
         let position = __saw_rt_fs_lseek(fd, 0, (SeekOrigin.Current as UInt8) as Int)
         File(descriptor: fd, borrowed: false, stream: position < 0, writes: mode != OpenMode.Read,
-             reads: mode == OpenMode.Read || mode == OpenMode.Update, at_end: false, turns: SpinLock(value: WriteTurns(task: 0, threads: 0, first: 0, last: 0)))
+             reads: mode == OpenMode.Read || mode == OpenMode.Update, at_end: false, quiet: false,
+             turns: SpinLock(value: WriteTurns(task: 0, threads: 0, first: 0, last: 0)))
+    }
+
+    // One end of a pipe `__saw_rt_pipe_open` made: a stream whose descriptor this
+    // file owns.
+    static func piped(fd: Int, writing: Bool) -> File {
+        File(descriptor: fd, borrowed: false, stream: true, writes: writing, reads: not writing, at_end: false, quiet: writing,
+             turns: SpinLock(value: WriteTurns(task: 0, threads: 0, first: 0, last: 0)))
     }
 
     // THE OPEN-IN-A-DIRECTORY FUNNEL: the file `name` is in the directory held
@@ -767,6 +936,9 @@ extension File {
         if not self.stream {
             return self.read_blocking(size)
         }
+        // The runtime is asked whether the descriptor is readable, and answers for the
+        // open file and not for what `reads` says: a terminal behind standard output
+        // takes a read, and a pipe's write end is refused at once.
         // The descriptor is asked and never made nonblocking: the open file
         // behind it may be the parent process's too, or a child's.
         var nap = NAP_START_MS
@@ -907,10 +1079,12 @@ extension File {
     /// again: with no `/proc`, or after `su`, when the terminal is still the
     /// first user's.
     ///
-    /// Returns `Err(SystemError)` with the cause of a failing write(2). Writing
-    /// to a pipe or FIFO with no reader left raises SIGPIPE, which ends a
-    /// process that has not chosen otherwise, and is `BrokenPipe` in one that
-    /// has.
+    /// Returns `Err(SystemError)` with the cause of a failing write(2). A file
+    /// that is not open for writing is `InvalidDescriptor` at once, in a task as in
+    /// a thread. Writing to a pipe or FIFO with no reader left raises SIGPIPE,
+    /// which ends a process that has not chosen otherwise, and is `BrokenPipe` in
+    /// one that has. The writer of `File.pipe` is the exception: its write is
+    /// `BrokenPipe` and raises no signal.
     public func write(&self, data: Data) unsafe -> Result<Int, SystemError> {
         if not self.stream || data.is_empty() {
             return self.write_blocking(data)
@@ -1009,7 +1183,11 @@ extension File {
         var done = 0
         while done < total {
             let from = (&var bytes[done]) as UnsafePointer<Int8>
-            let n = __saw_rt_fs_write(self.descriptor, from, total - done)
+            let n = if self.quiet {
+                __saw_rt_pipe_write(self.descriptor, from, total - done)
+            } else {
+                __saw_rt_fs_write(self.descriptor, from, total - done)
+            }
             if n > 0 {
                 done = done + n
                 nap = NAP_START_MS
@@ -1090,6 +1268,17 @@ extension File {
     // task holds the output lock for this one piece, since it cannot hold it
     // while it parks, and answers `WRITE_LOCK_BUSY` when a thread has it.
     func write_piece(&self, from: UnsafePointer<Int8>, count: Int) unsafe -> Int {
+        if self.quiet {
+            // The runtime's write-now seam raises SIGPIPE for a pipe nobody reads.
+            // A pipe that polls writable has room for a piece of PIPE_PIECE bytes
+            // whole, so the write that follows does not wait, and a hang-up polls
+            // writable too, so the write reports it.
+            let room = __saw_rt_descriptor_wait(self.descriptor, WRITE_INTEREST, 0)
+            if room <= 0 {
+                return room
+            }
+            return __saw_rt_pipe_write(self.descriptor, from, count.min(PIPE_PIECE))
+        }
         if not self.is_standard_output() {
             return __saw_rt_fs_write_now(self.descriptor, from, count)
         }

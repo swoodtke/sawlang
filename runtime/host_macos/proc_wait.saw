@@ -17,7 +17,9 @@
 // registration re-arms and fires again immediately rather than hanging.
 
 extern "C" {
-    func kqueue() safe -> Int32
+    // A kqueue that is close-on-exec before anything else can see it, or the negated
+    // tag (shim.c).
+    func __saw_kqueue_cloexec() -> Int
     func kevent(kq: Int32, changelist: UnsafePointer<Int8>, nchanges: Int32, eventlist: UnsafePointer<Int8>, nevents: Int32, timeout: UnsafePointer<Int8>) -> Int32
     func close(fd: Int32) -> Int32
     func __saw_rt_last_syserror() safe -> Int
@@ -60,10 +62,11 @@ func rt_proc_exit_fd(pid: Int) unsafe -> Int {
     if pid < 1 || pid > MAX_PROCESS_ID {
         return 0 - INVALID_TAG
     }
-    let kq = kqueue()
-    if kq < (0 as Int32) {
-        return 0 - __saw_rt_last_syserror()
+    let made = __saw_kqueue_cloexec()
+    if made < 0 {
+        return made
     }
+    let kq = made as Int32
     let nullp = 0 as UnsafePointer<Int8>
     var kev = KEvent(ident: pid, filter: EVFILT_PROC, flags: EV_ADD,
                      fflags: NOTE_EXIT, data: 0, udata: 0)

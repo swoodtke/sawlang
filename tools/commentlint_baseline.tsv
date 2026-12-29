@@ -357,7 +357,6 @@ runtime/common/mem.saw	refs.position	1	The global allocation seams (design 113b)
 runtime/common/op_budget.saw	refs.count	1	reset would discard another's progress (design 225). The loop-backedge budget needs no
 runtime/common/op_budget.saw	refs.position	1	Cooperative-scheduler fairness backstop (design 89), authored in Saw.
 runtime/common/op_budget.saw	refs.position	1	reset would discard another's progress (design 225). The loop-backedge budget needs no
-runtime/common/os_ops.saw	refs.position	1	Close-on-exec (shim.c, SL-910): the type bit that makes a socket so at
 runtime/common/os_ops.saw	refs.position	1	Status-carrying OS operations (design 117), authored in Saw.
 runtime/common/pthread.saw	refs.count	1	because it takes a raw C function pointer, which Saw cannot name (DF-113b).
 runtime/common/pthread.saw	refs.position	1	The pthread wrapper seams (design 113b), authored in Saw.
@@ -373,7 +372,6 @@ runtime/host_macos/lock.saw	refs.position	1	The one-word lock seams (design 186)
 runtime/host_macos/net_os.saw	refs.position	1	OS-divergent errno and socket helpers (design 117) — macOS.
 runtime/host_macos/proc_wait.saw	refs.position	1	The child-exit descriptor (design 182) — macOS, authored in Saw.
 runtime/host_macos/reactor.saw	refs.count	1	The wake is a broadcast: every thread blocked in `poll` returns (design 225).
-runtime/shim.c	refs.count	1	---- DF-113a: no C macro (SL-910) --------------------------------------
 runtime/shim.c	refs.count	1	---- DF-113a: no C macro (design 272) ----------------------------------
 runtime/shim.c	refs.count	1	---- DF-113a: no C macro, no per-host struct layout (design 184) --------
 runtime/shim.c	refs.count	1	---- DF-113b, plus no atomics over raw memory (design 242) --------------
@@ -381,7 +379,6 @@ runtime/shim.c	refs.count	1	Three rules hold for the block as a whole. Design 27
 runtime/shim.c	refs.count	1	code stays stamped (SL-768).
 runtime/shim.c	refs.count	1	in std/file.saw. Every mode is close-on-exec (SL-910).
 runtime/shim.c	refs.count	1	synthesized thunk that reads its arguments from `job->args` (design 183),
-runtime/shim.c	refs.position	2	---- DF-113a: no C macro (SL-910) --------------------------------------
 runtime/shim.c	refs.position	2	---- DF-113a: no C macro (design 272) ----------------------------------
 runtime/shim.c	refs.position	1	---- DF-113a: no C macro -----------------------------------------------
 runtime/shim.c	refs.position	2	---- DF-113a: no C macro, no per-host struct layout (design 184) --------

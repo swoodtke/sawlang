@@ -64,14 +64,12 @@ static void refuse_unseen(int events) {
 #include <dlfcn.h>
 #include <sys/event.h>
 
-int kqueue(void) {
-    hold_maker();
-    int (*real)(void) = (int (*)(void))dlsym(RTLD_NEXT, "kqueue");
-    return real();
-}
-
 int kevent64(int kq, const struct kevent64_s *changes, int nchanges, struct kevent64_s *events, int nevents,
              unsigned int flags, const struct timespec *timeout) {
+    /* The one call that adds the wake event is the reactor's making, before any
+       thread can see it. Not `kqueue`: the runtime makes one descriptor at a time,
+       so a second maker held there would never be counted. */
+    if (nevents == 0 && nchanges == 1 && changes[0].filter == EVFILT_USER && (changes[0].flags & EV_ADD)) hold_maker();
     static const struct timespec patience = {PATIENCE_MS / 1000, 0};
     int (*real)(int, const struct kevent64_s *, int, struct kevent64_s *, int, unsigned int,
                 const struct timespec *) =

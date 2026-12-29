@@ -11,7 +11,9 @@
 // wait opens one of its own.
 
 extern "C" {
-    func kqueue() safe -> Int32
+    // A kqueue that is close-on-exec before anything else can see it, or the negated
+    // tag (shim.c).
+    func __saw_kqueue_cloexec() -> Int
     func kevent(kq: Int32, changelist: UnsafePointer<Int8>, nchanges: Int32, eventlist: UnsafePointer<Int8>, nevents: Int32, timeout: UnsafePointer<Int8>) -> Int32
     func close(fd: Int32) -> Int32
     func __saw_rt_last_syserror() safe -> Int
@@ -35,10 +37,11 @@ static EV_ADD: UInt16 = 0x0001
 // ready, the caller's to close, or -tag.
 @export("__saw_rt_descriptors_ready_fd")
 func rt_descriptors_ready_fd(pairs: UnsafePointer<Int>, count: Int) unsafe -> Int {
-    let kq = kqueue()
-    if kq < (0 as Int32) {
-        return 0 - __saw_rt_last_syserror()
+    let made = __saw_kqueue_cloexec()
+    if made < 0 {
+        return made
     }
+    let kq = made as Int32
     let nothing = 0 as UnsafePointer<Int8>
     var i = 0
     while i < count {

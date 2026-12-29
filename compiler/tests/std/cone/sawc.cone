@@ -1,6 +1,6 @@
 # The cone of compiler/driver/src/main.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 671 declarations in 30 modules
+# 672 declarations in 30 modules
 
 std.alloc: 9
   extern __saw_rt_alloc
@@ -158,7 +158,7 @@ std.env: 13
   method Env.get_named
   struct Env
 
-std.file: 66
+std.file: 67
   enum Asked
   enum OpenMode
   enum SeekOrigin
@@ -174,6 +174,7 @@ std.file: 66
   extern __saw_rt_lock_owner
   extern __saw_rt_output_lock
   extern __saw_rt_output_unlock
+  extern __saw_rt_pipe_write
   extern __saw_rt_pthread_cond_broadcast
   extern __saw_rt_pthread_cond_destroy
   extern __saw_rt_pthread_cond_init_default

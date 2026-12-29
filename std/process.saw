@@ -1143,7 +1143,8 @@ extension Command {
     /// three.
     ///
     /// `number` is 3 or above, and the child must be told it, on its command line
-    /// or in a variable. One end of a `TcpStream.pair()` makes a private
+    /// or in a variable. A child written in Saw takes it over with
+    /// `File.inherited(number:)`. One end of a `TcpStream.pair()` makes a private
     /// connection, with no port:
     ///
     /// ```saw

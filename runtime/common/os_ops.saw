@@ -10,8 +10,6 @@
 // Hosted only; a freestanding runtime supplies its own.
 
 extern "C" {
-    func socket(domain: Int32, ty: Int32, protocol: Int32) safe -> Int32
-    func socketpair(domain: Int32, ty: Int32, protocol: Int32, fds: UnsafePointer<Int32>) -> Int32
     func bind(fd: Int32, addr: UnsafePointer<Int8>, len: Int32) -> Int32
     func listen(fd: Int32, backlog: Int32) -> Int32
     func connect(fd: Int32, addr: UnsafePointer<Int8>, len: Int32) -> Int32
@@ -60,6 +58,9 @@ extern "C" {
     func __saw_rt_set_nonblocking(fd: Int) -> Int
     func __saw_rt_sin_set_family(buf: UnsafePointer<Int8>)
     func __saw_rt_last_syserror() safe -> Int
+    // What the open file behind a descriptor is open for (shim.c): 1 reading, 2
+    // writing, 3 both, or the negated tag.
+    func __saw_descriptor_access(fd: Int) -> Int
     // Socket-option seams (shim.c): the portable option tag -> this host's
     // (level, name), `-1` for an option this host lacks; the per-host SIGPIPE
     // suppression; and the flags every socket send passes (design 272).
@@ -72,11 +73,12 @@ extern "C" {
     // left in errno.
     func __saw_socket_pending_error(fd: Int) -> Int
     func __saw_classify_code(code: Int) safe -> Int
-    // Close-on-exec (shim.c, SL-910): the type bit that makes a socket so at
-    // creation, 0 on a host without one; the mark for such a host; and an
-    // accept whose connection is made so.
-    func __saw_socket_cloexec_type() safe -> Int
-    func __saw_mark_cloexec(fd: Int) -> Int
+    // The descriptor-making funnel (shim.c): a socket, a pair and an accepted
+    // connection, each close-on-exec before anything else can see it. A socket and
+    // a connection answer the descriptor, a pair 0, each the negated tag on failure
+    // with nothing left open; `accept` answers -1 with errno set.
+    func __saw_socket_cloexec(domain: Int, ty: Int, protocol: Int) -> Int
+    func __saw_socketpair_cloexec(domain: Int, ty: Int, protocol: Int, fds: UnsafePointer<Int32>) -> Int
     func __saw_accept_cloexec(fd: Int, addr: UnsafePointer<Int8>, len: UnsafePointer<Int32>) -> Int
     func setsockopt(fd: Int32, level: Int32, name: Int32,
                     value: UnsafePointer<Int8>, len: Int32) -> Int32
@@ -246,10 +248,11 @@ func rt_tcp_listen_with(addr_be: Int, port: Int, reuse_address: Int,
     if not address_in_range(addr_be) || not port_in_range(port) || backlog < 1 || backlog > MAX_INT32 {
         return invalid_argument()
     }
-    let fd = socket(AF_INET, stream_type(), PROTO_DEFAULT)
-    if fd < (0 as Int32) {
-        return -__saw_rt_last_syserror()
+    let made = __saw_socket_cloexec(AF_INET as Int, SOCK_STREAM as Int, PROTO_DEFAULT as Int)
+    if made < 0 {
+        return made
     }
+    let fd = made as Int32
     let nb = make_nonblocking(fd)
     if nb < 0 {
         return nb
@@ -297,26 +300,18 @@ func rt_socket_set_option(fd: Int, option: Int, value: Int) unsafe -> Int {
     0
 }
 
-// Make the socket `fd` nonblocking, and close-on-exec on a host that could not
-// make it so at creation: 0, or the negated tag with `fd` closed. Every caller
-// passes a descriptor `socket` or `accept` has just returned, so the `fcntl`
-// calls cannot be refused by construction. The status is still checked: a
+// Make the socket `fd` nonblocking: 0, or the negated tag with `fd` closed. Every
+// caller passes a descriptor `socket` or `accept` has just returned, so the
+// `fcntl` calls cannot be refused by construction. The status is still checked: a
 // socket left blocking would block the executor's thread in its first `accept`
-// or `read`.
+// or `read`, and `__saw_accept_cloexec` holds a lock on macOS that a blocking
+// listener would keep.
 func make_nonblocking(fd: Int32) unsafe -> Int {
-    var status = __saw_rt_set_nonblocking(fd as Int)
-    if status == 0 && __saw_socket_cloexec_type() == 0 {
-        status = __saw_mark_cloexec(fd as Int)
-    }
+    let status = __saw_rt_set_nonblocking(fd as Int)
     if status < 0 {
         let _ = close(fd)
     }
     status
-}
-
-// The stream socket type, with the close-on-exec bit where the host has one.
-func stream_type() unsafe -> Int32 {
-    SOCK_STREAM | (__saw_socket_cloexec_type() as Int32)
 }
 
 // The actual local port a (possibly ephemeral) listen fd is bound to, or the
@@ -367,10 +362,11 @@ func rt_tcp_connect_start(addr_be: Int, port: Int) unsafe -> Int {
     if not address_in_range(addr_be) || not port_in_range(port) {
         return invalid_argument()
     }
-    let fd = socket(AF_INET, stream_type(), PROTO_DEFAULT)
-    if fd < (0 as Int32) {
-        return -__saw_rt_last_syserror()
+    let made = __saw_socket_cloexec(AF_INET as Int, SOCK_STREAM as Int, PROTO_DEFAULT as Int)
+    if made < 0 {
+        return made
     }
+    let fd = made as Int32
     let nb = make_nonblocking(fd)
     if nb < 0 {
         return nb
@@ -464,18 +460,13 @@ struct SocketPairFds {
 @export("__saw_rt_tcp_socketpair")
 func rt_tcp_socketpair(fds_out: UnsafePointer<Int>) unsafe -> Int {
     var fds = SocketPairFds(a: 0, b: 0)
-    if socketpair(AF_UNIX, stream_type(), PROTO_DEFAULT, (&var fds) as UnsafePointer<Int32>) != (0 as Int32) {
-        return 0 - __saw_rt_last_syserror()
+    let made = __saw_socketpair_cloexec(AF_UNIX as Int, SOCK_STREAM as Int, PROTO_DEFAULT as Int, (&var fds) as UnsafePointer<Int32>)
+    if made < 0 {
+        return made
     }
     var status = __saw_rt_set_nonblocking(fds.a as Int)
     if status == 0 {
         status = __saw_rt_set_nonblocking(fds.b as Int)
-    }
-    if status == 0 && __saw_socket_cloexec_type() == 0 {
-        status = __saw_mark_cloexec(fds.a as Int)
-        if status == 0 {
-            status = __saw_mark_cloexec(fds.b as Int)
-        }
     }
     if status < 0 {
         let _ = close(fds.a)
@@ -808,6 +799,8 @@ static READ_WOULD_WAIT: Int = 0
 static READ_WOULD_RETURN: Int = 1
 static READ_WOULD_WAIT_UNWATCHED: Int = 2
 static READ_WOULD_WAIT_END_UNSEEN: Int = 3
+// What `__saw_descriptor_access` answers for an open file open for writing only.
+static ACCESS_WRITING: Int = 2
 
 // Whether a read of `fd` would return without waiting: 1, 0 for one that
 // would wait, 2 for one that would wait where the reactor cannot say when, or
@@ -831,6 +824,11 @@ func rt_fs_readable(fd: Int, wait: Int) unsafe -> Int {
             return READ_WOULD_RETURN
         }
         if ready == (0 as Int32) {
+            // A descriptor open for writing only is never readable, and a read
+            // of it says so at once, as in a thread.
+            if __saw_descriptor_access(fd) == ACCESS_WRITING {
+                return 0 - ((SysError.InvalidDescriptor as UInt8) as Int)
+            }
             // Asked before the unbounded wait too, which would never hear of
             // such a FIFO's end.
             if __saw_fifo_end_unseen(fd) != 0 {

@@ -8,7 +8,9 @@
 // for the question.
 
 extern "C" {
-    func kqueue() safe -> Int32
+    // A kqueue that is close-on-exec before anything else can see it, or the negated
+    // tag (shim.c).
+    func __saw_kqueue_cloexec() -> Int
     func kevent(kq: Int32, changelist: UnsafePointer<Int8>, nchanges: Int32, eventlist: UnsafePointer<Int8>, nevents: Int32, timeout: UnsafePointer<Int8>) -> Int32
     func close(fd: Int32) -> Int32
     func isatty(fd: Int32) safe -> Int32
@@ -16,6 +18,9 @@ extern "C" {
     func select(count: Int32, readable: UnsafePointer<Int32>, writable: UnsafePointer<Int32>,
                 failed: UnsafePointer<Int32>, timeout: UnsafePointer<SelectTimeout>) -> Int32
     func __saw_rt_last_syserror() safe -> Int
+    // What the open file behind a descriptor is open for (shim.c): 1 reading, 2
+    // writing, 3 both, or the negated tag.
+    func __saw_descriptor_access(fd: Int) -> Int
     // Whether `fd` is a FIFO, whose reader can go without a kqueue saying so
     // (shim.c).
     func __saw_fifo_end_unseen(fd: Int) safe -> Int
@@ -53,6 +58,9 @@ static SELECT_DESCRIPTORS: Int = 1024
 static SELECT_WORD_BITS: Int = 32
 static INVALID_TAG: Int = 14
 static INPUT_OUTPUT_FAILED_TAG: Int = 23
+static INVALID_DESCRIPTOR_TAG: Int = 22
+// What `__saw_descriptor_access` answers for an open file open for reading only.
+static ACCESS_READING: Int = 1
 
 // PIPE_BUF: the system never splits a write this long or shorter to a pipe or
 // FIFO, so neither does the answer. What select calls writable takes this much.
@@ -74,6 +82,12 @@ func rt_fs_write_now(fd: Int, bytes: UnsafePointer<Int8>, count: Int) unsafe -> 
     }
     let room = free_room(fd, count)
     if room <= 0 {
+        // A descriptor open for reading only is never writable, and a write of it
+        // says so at once, as in a thread.
+        let waits = room == 0 || room == WRITE_WOULD_WAIT_UNWATCHED || room == WRITE_WOULD_WAIT_END_UNSEEN
+        if waits && __saw_descriptor_access(fd) == ACCESS_READING {
+            return 0 - INVALID_DESCRIPTOR_TAG
+        }
         return room
     }
     let written = write(fd as Int32, bytes, room)
@@ -86,11 +100,12 @@ func rt_fs_write_now(fd: Int, bytes: UnsafePointer<Int8>, count: Int) unsafe -> 
 
 // How many of `count` bytes a write of `fd` takes without waiting, or why none.
 func free_room(fd: Int, count: Int) unsafe -> Int {
-    let kq = kqueue()
-    if kq < (0 as Int32) {
+    let made = __saw_kqueue_cloexec()
+    if made < 0 {
         // No descriptor is left to ask with, and the write needs none.
         return selected_room(fd, count, WRITE_WOULD_WAIT_UNWATCHED)
     }
+    let kq = made as Int32
     var event = KEvent(ident: fd, filter: EVFILT_WRITE, flags: EV_ADD, fflags: 0, data: 0, udata: 0)
     var at_once = TimeSpec(sec: 0, nsec: 0)
     let at = (&var event) as UnsafePointer<Int8>

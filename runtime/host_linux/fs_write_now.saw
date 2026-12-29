@@ -16,6 +16,9 @@ extern "C" {
     func write(fd: Int32, bytes: UnsafePointer<Int8>, count: Int) -> Int
     func close(fd: Int32) -> Int32
     func __saw_rt_last_syserror() safe -> Int
+    // What the open file behind a descriptor is open for (shim.c): 1 reading, 2
+    // writing, 3 both, or the negated tag.
+    func __saw_descriptor_access(fd: Int) -> Int
     // A second open file of the terminal `fd` has open, for writing and
     // nonblocking, or -1 (shim.c).
     func __saw_open_terminal_again(fd: Int) safe -> Int
@@ -35,6 +38,9 @@ static MAX_DESCRIPTOR: Int = 2147483647
 static WOULD_BLOCK_TAG: Int = 1
 static INVALID_TAG: Int = 14
 static INPUT_OUTPUT_FAILED_TAG: Int = 23
+static INVALID_DESCRIPTOR_TAG: Int = 22
+// What `__saw_descriptor_access` answers for an open file open for reading only.
+static ACCESS_READING: Int = 1
 
 // PIPE_BUF: the system never splits a write this long or shorter to a pipe or
 // FIFO, so neither does this. A pipe poll calls writable takes this much.
@@ -55,6 +61,11 @@ func rt_fs_write_now(fd: Int, bytes: UnsafePointer<Int8>, count: Int) unsafe -> 
     }
     let ready = would_take(fd)
     if ready <= 0 {
+        // A descriptor open for reading only is never writable, and a write of it
+        // says so at once, as in a thread.
+        if (ready == 0 || ready == WRITE_WOULD_WAIT_UNWATCHED) && __saw_descriptor_access(fd) == ACCESS_READING {
+            return 0 - INVALID_DESCRIPTOR_TAG
+        }
         return ready
     }
     if isatty(fd as Int32) != (0 as Int32) {

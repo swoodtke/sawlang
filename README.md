@@ -706,6 +706,8 @@ modules do.
   `Directory.create` take a `mode:` that the process's umask (`Process.creation_mask()`)
   narrows, as C's do; `File.create_new`, `open_update`, hard and symbolic links,
   `set_mode`, `set_times` and `set_owner` cover what `touch`, `chmod` and `ln` need.
+  `File.pipe()` makes a reader and a writer that are ordinary `File`s, and `File.inherited(number:)` takes over
+  a file a parent passed by its number.
   `Directory.open` holds a directory, where each name is looked up by itself and a link is
   not followed unless asked, and `Directory.remove_all(path)` removes a tree (`rm -r`)
   that no link swapped in meanwhile can lead out of.

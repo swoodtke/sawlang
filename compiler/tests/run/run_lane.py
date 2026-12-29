@@ -7231,6 +7231,51 @@ def check_file_making_provider(failures, counts):
         counts["run runtime providers linked"] = counts.get("run runtime providers linked", 0) + 1
 
 
+# The provider whose descriptor-inherit and pipe seams answer `Unsupported`: a
+# program over a runtime outside the tree meets an `Err` of that kind from
+# `File.inherited` and `File.pipe`, and `File.inherited` refuses a number below 3
+# itself (SL-1475).
+DESCRIPTORS_PROBE = "runtime_provider_descriptors.saw"
+DESCRIPTORS_SEAMS = ("__saw_rt_descriptor_inherit", "__saw_rt_pipe_open", "__saw_rt_pipe_write",
+                     "__saw_rt_set_blocking", "__saw_rt_descriptor_wait")
+DESCRIPTORS_LINES = (b"inherited 3: not supported\n"
+                     b"inherited 2: invalid argument\n"
+                     b"pipe: not supported\n")
+
+
+def check_descriptors_provider(failures, counts):
+    """`probes/runtime_provider_descriptors.saw` built with `--runtime` at -O0
+    and -O2: sawc prints nothing, the binary defines each of
+    `DESCRIPTORS_SEAMS` itself, and `File.inherited` and `File.pipe` answer what
+    the provider's seams do."""
+    probe = os.path.join(PROBES, DESCRIPTORS_PROBE)
+    mach_o = "-apple-" in build.clang_triple(TARGET or build.host_triple())
+    for speed in ("-O0", "-O2"):
+        where = "run %s --runtime %s" % (rel(probe), speed)
+        binary = os.path.join(OUT, "descriptors_provider" + speed[1:])
+        r = subprocess.run([build.SAWC, "build", "--runtime", speed, "--std-root", "std"] + target_flags()
+                           + [rel(probe), "-o", binary], cwd=REPO, capture_output=True, text=True,
+                           timeout=BUILD_TIMEOUT)
+        said = (r.stdout + r.stderr).strip()
+        if r.returncode != 0 or said:
+            failures.append("%s: sawc exits %d: %s" % (where, r.returncode, said[:300]))
+            continue
+        symbols, why = object_symbols(binary, mach_o)
+        if symbols is None:
+            failures.append("%s: nm cannot read the binary: %s" % (where, why))
+            continue
+        missing = [seam for seam in DESCRIPTORS_SEAMS if symbols.get(seam) != "T"]
+        if missing:
+            failures.append("%s: the binary does not define %s itself" % (where, ", ".join(missing)))
+            continue
+        code, out, err = execute(binary)
+        if code != 0 or out != DESCRIPTORS_LINES:
+            failures.append("%s: the binary exits %s, not 0: %s%s"
+                            % (where, code, output_difference(out, DESCRIPTORS_LINES), stderr_tail(code, err)))
+            continue
+        counts["run runtime providers linked"] = counts.get("run runtime providers linked", 0) + 1
+
+
 # The provider of the directory seams: `Directory.remove_all` over a file system in
 # memory that the program shapes, so that a mount point, a directory that moved or was
 # replaced, a name added as a listing ends and a seam that answers `Unsupported` each
@@ -9607,6 +9652,7 @@ CUSTOM_PROBES = {
     OWNED_SEAMS_PROBE: check_owned_seams_provider,
     FILE_STATUS_PROBE: check_file_status_provider,
     FILE_MAKING_PROBE: check_file_making_provider,
+    DESCRIPTORS_PROBE: check_descriptors_provider,
     DIRECTORY_PROBE: check_directory_provider,
     ENVIRONMENT_PROBE: check_environment_provider,
     POOL_REFUSED_PROBE: check_pool_provider_refused,

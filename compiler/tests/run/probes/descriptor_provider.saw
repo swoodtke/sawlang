@@ -1,0 +1,31 @@
+// probe: module
+// about: a hosted provider whose `__saw_rt_descriptor_inherit`, pipe and blocking-mode seams each answer `Unsupported`, as a runtime with no inherited descriptors and no pipes does (SL-1475)
+// `runtime_provider_descriptors.saw` builds against it, `file_making_provider` and
+// `cooperative_executor_seams`.
+
+static UNSUPPORTED: Int = 25
+
+@export("__saw_rt_descriptor_inherit")
+func provided_descriptor_inherit(fd: Int) unsafe -> Int {
+    0 - UNSUPPORTED
+}
+
+@export("__saw_rt_pipe_open")
+func provided_pipe_open(ends_out: UnsafePointer<Int>, ours: Int) unsafe -> Int {
+    0 - UNSUPPORTED
+}
+
+@export("__saw_rt_pipe_write")
+func provided_pipe_write(fd: Int, bytes: UnsafePointer<Int8>, count: Int) unsafe -> Int {
+    0 - UNSUPPORTED
+}
+
+@export("__saw_rt_set_blocking")
+func provided_set_blocking(fd: Int) unsafe -> Int {
+    0 - UNSUPPORTED
+}
+
+@export("__saw_rt_descriptor_wait")
+func provided_descriptor_wait(fd: Int, write: Int, nanoseconds: Int) unsafe -> Int {
+    0 - UNSUPPORTED
+}
