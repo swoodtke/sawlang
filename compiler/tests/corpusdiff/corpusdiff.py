@@ -305,12 +305,23 @@ def measure(path, scale=1):
 def own_build_checks(src, d, binary, log, scale=1):
     """(bucket, key, detail) when a program judged by its own directives that
     sawc built fails one that reads the build: `EXPECT-ERROR-ABSENT` against
-    its output, `EXPECT-IR-*` against `--emit-ll`, `EXPECT-SYMBOL-UNDEFINED`
+    its output, a `docs` test's `EXPECT-OUTPUT` against the JSON written,
+    `EXPECT-IR-*` against `--emit-ll`, `EXPECT-SYMBOL-UNDEFINED`
     against the object it wrote, the warning directives against `sawc lint`;
     None when it holds them all."""
     absent = own_judge.judge_absent(d, log)
     if absent is not None:
         return "wrong", "output holds forbidden text", one_line(absent)
+    if d.expect == "docs" and d.output:
+        # `--emit-docs` writes its JSON where the binary would be.
+        try:
+            with open(binary, encoding="utf-8", errors="replace") as fh:
+                written = fh.read()
+        except OSError:
+            return "wrong", "fails its own directives", "--emit-docs wrote no file"
+        problem = expect.output_miss(d.output, written, indented=True)
+        if problem is not None:
+            return "wrong", "fails its own directives", one_line(problem)
     if d.ir_contains or d.ir_absent:
         code, ir, _, text = sawc_run.sawc_emit_ll(src, d.flags, sawc_run.SAWC_TIMEOUT * scale)
         if code is None:

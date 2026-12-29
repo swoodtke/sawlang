@@ -3,8 +3,9 @@
 lane over tests/corpus/ needs no Stage 0.
 
 Every directive the corpus states is read here: `KNOWN` names them, and a
-header line spelling another `EXPECT-...:` or `XFAIL...:` directive is kept in
-`Directives.unknown` for the judge to refuse by name. The header ends at the
+header line spelling another `EXPECT-...:` or `XFAIL...:` directive, or a known
+one in a form that is not read, is kept in `Directives.unknown` for the judge to
+refuse by name. The header ends at the
 first line that is neither blank nor a comment. `judge` holds a run to the
 directives that state one; the build-side directives (`EXPECT-ERROR-*`,
 `EXPECT-IR-*`, the object and warning ones, `LINT-FLAGS`) are judged by corpusdiff's
@@ -53,12 +54,14 @@ class Directives:
         self.exit = None
         self.flags = []
         self.lint_flags = []
+        self.path = ""
 
 
 def read(path):
     """The directives of the program at `path`; `{TESTDIR}` in its flags
     expands to the directory holding it."""
     d = Directives()
+    d.path = path
     in_output = False
     with open(path, encoding="utf-8") as fh:
         for line in fh:
@@ -132,7 +135,9 @@ def read(path):
                 raw = line.split("// COMPILE-FLAGS:")[1].strip()
                 d.flags = raw.replace("{TESTDIR}", os.path.dirname(path)).split()
                 in_output = False
-            elif _SPELLED.match(line) and _SPELLED.match(line).group(1) not in KNOWN:
+            elif _SPELLED.match(line):
+                # A name nobody reads, or a known one in a form none of the
+                # tests above took (`//EXPECT: x`, `// EXPECT-NO-WARNINGS: x`).
                 d.unknown.append(_SPELLED.match(line).group(1))
                 in_output = False
             elif in_output:
@@ -152,10 +157,78 @@ def _exact(text):
     return text[1:] if text.startswith(" ") else text
 
 
+# The kinds `EXPECT:` names. `skip` leaves the corpus; a program with no
+# `EXPECT:` at all is built and not run, and held to its build directives alone.
+KINDS = ("success", "panic", "error", "compiles", "object", "docs", "skip")
+
+# The directives a kind of ending cannot hold, so a program stating one is
+# refused as its header is read instead of passing with the directive ignored.
+# A panic's exit is the abort, so `EXPECT-EXIT` has nothing to say; a refusal
+# never runs or lints, and a run never reads the refusal's directives; a built
+# program that is not run (`compiles`, `object`) has no output to hold, and a
+# `docs` one is held to its `EXPECT-OUTPUT`, compared with the JSON written.
+_EXIT = ("EXPECT-EXIT", "exit")
+_OUTPUT = ("EXPECT-OUTPUT", "output")
+_OUTPUT_TEXT = (("EXPECT-OUTPUT-CONTAINS", "output_contains"), ("EXPECT-STDERR-CONTAINS", "stderr_contains"))
+_PANIC_TEXT = ("EXPECT-PANIC-CONTAINS", "panic_contains")
+_REFUSAL_ONLY = (("EXPECT-ERROR-CONTAINS", "error_contains"), ("EXPECT-ERROR-RULE", "error_rule"))
+_RUN_ONLY = (_EXIT, _OUTPUT) + _OUTPUT_TEXT + (_PANIC_TEXT,)
+_BUILT_ONLY = (_EXIT,) + _OUTPUT_TEXT + (_PANIC_TEXT,) + _REFUSAL_ONLY
+_UNHELD = {
+    "panic": (_EXIT,) + _REFUSAL_ONLY,
+    "success": (_PANIC_TEXT,) + _REFUSAL_ONLY,
+    "error": _RUN_ONLY + (("EXPECT-IR-CONTAINS", "ir_contains"), ("EXPECT-IR-ABSENT", "ir_absent"),
+                          ("EXPECT-SYMBOL-UNDEFINED", "symbol_undefined"),
+                          ("EXPECT-WARNING-CONTAINS", "warning_contains"), ("EXPECT-NO-WARNINGS", "no_warnings")),
+    "compiles": (_OUTPUT,) + _BUILT_ONLY,
+    "object": (_OUTPUT,) + _BUILT_ONLY,
+    "docs": _BUILT_ONLY,
+}
+
+
+def _stated(value):
+    return value not in (None, [], "", False)
+
+
+def misplaced(d):
+    """None when `d` names a known kind and every directive it states is one
+    that kind holds, else a sentence naming the file and the first that is not."""
+    where = d.path or "<header>"
+    if d.expect is not None and d.expect not in KINDS:
+        return "%s: `EXPECT: %s` is no kind (%s), so the program would be built and pass unread" \
+            % (where, d.expect, ", ".join(KINDS))
+    for name, field in _UNHELD.get(d.expect, ()):
+        if _stated(getattr(d, field)):
+            return "%s: %s is not held by `EXPECT: %s`, so it would pass unread" % (where, name, d.expect)
+    if d.lint_flags and not d.warning_contains and not d.no_warnings:
+        return "%s: LINT-FLAGS has no EXPECT-WARNING-CONTAINS or EXPECT-NO-WARNINGS beside it, so nothing is linted" % where
+    return None
+
+
+def output_miss(want, text, indented=False):
+    """None when `text` is the lines `want` states (`EXPECT-OUTPUT`), else the
+    first line that differs. `indented` strips each line of `text` as `read`
+    strips each of `want`, for output that carries its own indentation."""
+    got = text.strip().split("\n")
+    if indented:
+        got = [line.strip() for line in got]
+    if got == want:
+        return None
+    k = next(i for i in range(max(len(got), len(want)))
+             if (got[i] if i < len(got) else None) != (want[i] if i < len(want) else None))
+    return "output line %d is %r, expected %r" % (k + 1, got[k] if k < len(got) else "<end>",
+                                                  want[k] if k < len(want) else "<end>")
+
+
 def judge(d, code, stdout, stderr):
     """None when a run that exited with `code` (negative for a signal, None
     for a timeout) and printed `stdout` and `stderr` is what `d` expects,
-    else the first way it is not."""
+    else the first way it is not. A panic is held to its panic checks and
+    then to the output it printed before it and the report on standard
+    error; a directive its kind cannot hold is refused first (`misplaced`)."""
+    bad = misplaced(d)
+    if bad is not None:
+        return bad
     if code is None:
         return "timed out"
     if d.expect == "panic":
@@ -172,8 +245,7 @@ def judge(d, code, stdout, stderr):
         for want in d.panic_contains:
             if want not in (output if ".saw:" in want else bare):
                 return "the panic does not contain %r" % want
-        return None
-    if d.exit is not None:
+    elif d.exit is not None:
         if code != d.exit:
             return "exit %d, expected %d" % (code, d.exit)
     elif code != 0:
@@ -190,10 +262,4 @@ def judge(d, code, stdout, stderr):
         if found < 0:
             return "standard error does not contain %r%s" % (want, " in order" if want in stderr else "")
         cursor = found + len(want)
-    if d.output and stdout.strip().split("\n") != d.output:
-        got = stdout.strip().split("\n")
-        k = next(i for i in range(max(len(got), len(d.output)))
-                 if (got[i] if i < len(got) else None) != (d.output[i] if i < len(d.output) else None))
-        return "output line %d is %r, expected %r" % (k + 1, got[k] if k < len(got) else "<end>",
-                                                      d.output[k] if k < len(d.output) else "<end>")
-    return None
+    return output_miss(d.output, stdout) if d.output else None

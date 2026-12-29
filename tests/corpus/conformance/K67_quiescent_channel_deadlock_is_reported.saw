@@ -19,7 +19,7 @@
 // task is parked and where, not merely that something is.
 // EXPECT: panic
 // EXPECT-PANIC-CONTAINS: deadlock: every task is waiting to receive from a channel
-// EXPECT-OUTPUT-CONTAINS: task group 1 slot 0 gen 1 channel-parked
+// EXPECT-STDERR-CONTAINS: task group 1 slot 0 gen 1 channel-parked
 
 import std.channel.{Channel}
 

@@ -59,12 +59,16 @@ def xfail_citation(d):
 def static_verdict(d):
     """(bucket, key, detail) for what the directives alone decide, before
     anything is built, else None. The first of: an unknown directive, an
-    `XFAIL` citing no issue, an empty IR text, a directive no judge can read
+    `XFAIL` citing no issue, a directive its `EXPECT:` kind cannot hold
+    (`expect.misplaced`), an empty IR text, a directive no judge can read
     yet, a refusal test naming nothing it is refused for, a
     panic test naming nothing it panics for."""
     if d.unknown:
         return "wrong", "unknown directive %s" % d.unknown[0], \
             "%s is no directive the judge reads" % ", ".join(sorted(set(d.unknown)))
+    bad = expect.misplaced(d)
+    if bad is not None:
+        return "wrong", "directive its kind cannot hold", bad
     if d.xfail is not None and xfail_citation(d) is None:
         return "wrong", "XFAIL cites no issue", "an XFAIL marker cites the filed finding (SL-N or DF-N): %s" % d.xfail[:80]
     if "" in d.ir_contains + d.ir_absent:

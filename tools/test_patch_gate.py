@@ -734,6 +734,86 @@ def check_panic_runs():
     got = expect.judge(d, abort, "", "panic at t.saw:3: other\n")
     check(got is not None and "index out of range" in got, "a panic of other text passes: %s" % (got,))
     check(expect.judge(d, abort, "text before\n", "text\n" + line) is None, "stdout before a panic fails the test")
+    # What the program printed before it panicked, and the report, are held too.
+    d = parsed("// EXPECT: panic\n// EXPECT-PANIC-CONTAINS: index out of range\n// EXPECT-OUTPUT:\n// one\n// two")
+    check(expect.judge(d, abort, "one\ntwo\n", line) is None, "the stated output before a panic fails the test")
+    got = expect.judge(d, abort, "one\nthree\n", line)
+    check(got is not None and "output line 2" in got, "a panic with another output line passes: %s" % (got,))
+    d = parsed("// EXPECT: panic\n// EXPECT-PANIC-CONTAINS: index out of range\n// EXPECT-OUTPUT-CONTAINS: one")
+    check(expect.judge(d, abort, "one\n", line) is None, "a stated output text fails a panic test")
+    got = expect.judge(d, abort, "two\n", line)
+    check(got is not None and "'one'" in got, "a panic with a wrong EXPECT-OUTPUT-CONTAINS passes: %s" % (got,))
+    d = parsed("// EXPECT: panic\n// EXPECT-PANIC-CONTAINS: index out of range\n// EXPECT-STDERR-CONTAINS: task dump")
+    check(expect.judge(d, abort, "", line + "task dump\n") is None, "a stated standard error text fails a panic test")
+    got = expect.judge(d, abort, "task dump\n", line)
+    check(got is not None and "standard error" in got, "a panic with a wrong EXPECT-STDERR-CONTAINS passes: %s" % (got,))
+    # A directive the ending cannot hold is refused, naming the file and the directive.
+    for header, name in (("// EXPECT: panic\n// EXPECT-PANIC-CONTAINS: x\n// EXPECT-EXIT: 1", "EXPECT-EXIT"),
+                         ("// EXPECT: panic\n// EXPECT-PANIC-CONTAINS: x\n// EXPECT-ERROR-RULE: type.mismatch", "EXPECT-ERROR-RULE"),
+                         ("// EXPECT: success\n// EXPECT-PANIC-CONTAINS: x", "EXPECT-PANIC-CONTAINS"),
+                         ("// EXPECT: error\n// EXPECT-ERROR-RULE: type.mismatch\n// EXPECT-OUTPUT-CONTAINS: x", "EXPECT-OUTPUT-CONTAINS"),
+                         ("// EXPECT: error\n// EXPECT-ERROR-RULE: type.mismatch\n// EXPECT-IR-ABSENT: x", "EXPECT-IR-ABSENT")):
+        d = parsed(header)
+        got = expect.judge(d, -signal.SIGABRT, "", line)
+        check(got is not None and name in got and "t.saw" in got, "%s is held by its ending: %s" % (name, got))
+        static = own_judge.static_verdict(d)
+        check(static is not None and static[0] == "wrong" and name in static[2], "%s is not refused as read: %s" % (name, static))
+    # A test that is only built holds none of the run's or the refusal's directives.
+    for kind in ("compiles", "object", "docs"):
+        for name in ("EXPECT-EXIT: 1", "EXPECT-OUTPUT-CONTAINS: x", "EXPECT-STDERR-CONTAINS: x", "EXPECT-PANIC-CONTAINS: x",
+                     "EXPECT-ERROR-CONTAINS: x", "EXPECT-ERROR-RULE: type.mismatch"):
+            d = parsed("// EXPECT: %s\n// %s" % (kind, name))
+            static = own_judge.static_verdict(d)
+            check(static is not None and static[0] == "wrong" and name.split(":")[0] in static[2],
+                  "`EXPECT: %s` passes %s unread: %s" % (kind, name, static))
+        if kind != "docs":
+            d = parsed("// EXPECT: %s\n// EXPECT-OUTPUT:\n// one" % kind)
+            static = own_judge.static_verdict(d)
+            check(static is not None and static[0] == "wrong", "`EXPECT: %s` passes EXPECT-OUTPUT unread: %s" % (kind, static))
+    check(own_judge.static_verdict(parsed("// EXPECT: docs\n// EXPECT-OUTPUT:\n// one")) is None,
+          "a docs test stating its output is refused as misplaced")
+    # A refusal is never linted, so a warning directive on one is read by nothing.
+    for text in ("EXPECT-WARNING-CONTAINS: x", "EXPECT-NO-WARNINGS"):
+        d = parsed("// EXPECT: error\n// EXPECT-ERROR-RULE: type.mismatch\n// %s" % text)
+        static = own_judge.static_verdict(d)
+        check(static is not None and static[0] == "wrong" and text.split(":")[0] in static[2],
+              "a refusal test passes %s unread: %s" % (text, static))
+    check(own_judge.static_verdict(parsed("// EXPECT: success\n// EXPECT-NO-WARNINGS")) is None, "a run test stating EXPECT-NO-WARNINGS is refused as misplaced")
+    # Lint flags without a warning directive lint nothing.
+    static = own_judge.static_verdict(parsed("// EXPECT: success\n// LINT-FLAGS: -W unused-import"))
+    check(static is not None and static[0] == "wrong" and "LINT-FLAGS" in static[2], "LINT-FLAGS alone passes unread: %s" % (static,))
+    check(own_judge.static_verdict(parsed("// EXPECT: success\n// LINT-FLAGS: -W unused-import\n// EXPECT-NO-WARNINGS")) is None,
+          "LINT-FLAGS beside a warning directive is refused")
+    # A known directive in a form the reader does not take is refused, not dropped.
+    for text in ("//EXPECT-OUTPUT-CONTAINS: x", "// EXPECT-NO-WARNINGS: x", "// EXPECT-EXIT"):
+        static = own_judge.static_verdict(parsed("// EXPECT: success\n%s" % text))
+        check(static is not None and static[0] == "wrong", "%r is dropped unread" % text)
+    # A kind that is none is refused by name, not built and passed.
+    d = parsed("// EXPECT: succes")
+    static = own_judge.static_verdict(d)
+    check(static is not None and static[0] == "wrong" and "succes" in static[2] and "t.saw" in static[2],
+          "an unknown kind passes: %s" % (static,))
+    got = expect.judge(d, 0, "", "")
+    check(got is not None and "succes" in got, "an unknown kind passes a run: %s" % (got,))
+    for kind in expect.KINDS:
+        got = expect.misplaced(parsed("// EXPECT: %s" % kind))
+        check(got is None, "a known kind is refused as unknown: %s" % (got,))
+    # A docs test is held to its output, line by line, indentation aside.
+    d = parsed("// EXPECT: docs\n// EXPECT-OUTPUT:\n// {\n//   \"a\": 1,\n//   \"b\": 2\n// }")
+    with tempfile.TemporaryDirectory() as tmp:
+        written = os.path.join(tmp, "out")
+
+        def docs_verdict(text):
+            with open(written, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            return corpusdiff.own_build_checks("t.saw", d, written, "")
+        check(docs_verdict('{\n  "a": 1,\n  "b": 2\n}\n') is None, "the docs a test states fail it")
+        got = docs_verdict('{\n  "a": 1,\n  "b": 3\n}\n')
+        check(got is not None and got[0] == "wrong" and "line 3" in got[2], "docs of another line pass: %s" % (got,))
+        got = docs_verdict('{\n  "a": 1,\n  "b": 2\n')
+        check(got is not None and got[0] == "wrong" and "line 4" in got[2], "docs a line short pass: %s" % (got,))
+        got = corpusdiff.own_build_checks("t.saw", d, os.path.join(tmp, "none"), "")
+        check(got is not None and got[0] == "wrong", "a docs test that wrote no file passes: %s" % (got,))
 
 
 def check_run_directives():

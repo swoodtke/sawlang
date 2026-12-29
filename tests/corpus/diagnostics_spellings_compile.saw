@@ -2,23 +2,25 @@
 // form sawc refuses sends the reader from one error to another. The programs
 // in `errors/diagnostics_*.saw` pin the hints; this one holds what they say to
 // write.
-// EXPECT: a-b
-// EXPECT: 1e-9 is small
-// EXPECT: 1500000.0
-// EXPECT: false
-// EXPECT: a b
-// EXPECT: 2 0 1 0 2 1
-// EXPECT: x x
-// EXPECT: fail: bad 0
-// EXPECT: none
-// EXPECT: 3 2 4
-// EXPECT: TRIMMED
-// EXPECT: 7 8
-// EXPECT: 5
-// EXPECT: 3
-// EXPECT: 2
-// EXPECT: 9
-// EXPECT: 6
+// EXPECT: success
+// EXPECT-OUTPUT:
+// a-b
+// 1e-9 is small
+// 1500000.0
+// false
+// a b
+// 2 0 1 0 2 1
+// x x
+// fail: bad 0
+// none
+// 3 2 4
+// TRIMMED
+// 7 8
+// 5
+// 3
+// 2
+// 9
+// 6
 
 struct Res { id: Int }
 extension Res: NoCopy {}

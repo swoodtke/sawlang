@@ -54,7 +54,8 @@ failing directive, or what sawc printed. The first of these that applies
 decides a program's bucket:
 
 1. The directives alone decide it (`own_judge.static_verdict`): an unknown
-   directive, an `XFAIL` citing no issue, a refusal or panic test stating
+   directive, an `EXPECT:` that names no kind, a directive its kind cannot
+   hold (`wrong`, `directive its kind cannot hold`; the matrix below), an `XFAIL` citing no issue, a refusal or panic test stating
    nothing, or a directive no judge reads yet.
 2. sawc's build printed an `INVARIANT` line: `crash`.
 3. A refusal test (`EXPECT: error`) is judged by `own_judge.judge_refusal`: `pass`
@@ -66,7 +67,9 @@ decides a program's bucket:
    `--target` sawc has no layout for is `driver driver.unknown-target`.
 5. A `compiles`, `object` or `docs` test that builds is checked against the
    build directives (`EXPECT-ERROR-ABSENT`, `EXPECT-IR-*`,
-   `EXPECT-SYMBOL-UNDEFINED`): `pass`, or `wrong`.
+   `EXPECT-SYMBOL-UNDEFINED`, the warning directives) and, for `docs`, its
+   `EXPECT-OUTPUT` against the JSON `--emit-docs` wrote, line by line with each
+   line's indentation stripped: `pass`, or `wrong`.
 6. A build that fails otherwise: `crash` when sawc panicked, died by a signal
    or printed no error; `link` when clang or the linker printed one.
 7. The binary died by a signal, a panic's abort aside: `crash`.
@@ -100,11 +103,11 @@ must fail; `check_directive_matrix` holds this table to `expect.KNOWN`.
 
 | directive | read as | when it fails | fixture |
 |---|---|---|---|
-| `EXPECT` | the kind: `success` and `panic` are built and run; `error` is a refusal test; `compiles`, `object` and `docs` are built only; `skip` leaves the corpus | the kind's own verdicts below | `check_run_directives`, `check_refusal_outcomes` |
+| `EXPECT` | the kind: `success` and `panic` are built and run; `error` is a refusal test; `compiles` and `object` are built only; `docs` is built with `--emit-docs` and its JSON compared with `EXPECT-OUTPUT`; `skip` leaves the corpus | the kind's own verdicts below | `check_run_directives`, `check_refusal_outcomes` |
 | `EXPECT-EXIT` | the run's exit status | `wrong`, `fails its own directives` | `check_run_directives` |
-| `EXPECT-OUTPUT` | the run's whole stdout, line by line | `wrong`, `fails its own directives` | `check_run_directives` |
+| `EXPECT-OUTPUT` | the run's whole stdout, line by line; a panic test's is what it printed before the panic; a `docs` test's is the JSON `--emit-docs` wrote, each line's indentation stripped | `wrong`, `fails its own directives` | `check_run_directives` |
 | `EXPECT-OUTPUT-CONTAINS` | each text in stdout, in order | `wrong`, `fails its own directives` | `check_run_directives` |
-| `EXPECT-STDERR-CONTAINS` | each text in stderr, in order | `wrong`, `fails its own directives` | `check_run_directives` |
+| `EXPECT-STDERR-CONTAINS` | each text in stderr, in order; a panic's report is there | `wrong`, `fails its own directives` | `check_run_directives` |
 | `EXPECT-PANIC-CONTAINS` | each text in the panic's output; a panic test requires a `panic at` line and the abort (exit -6), so a nonzero exit alone is no panic | `wrong`, `fails its own directives`; a panic test stating no text is `wrong`, `states nothing it panics for` | `check_panic_runs`, `check_static_verdicts` |
 | `EXPECT-ERROR-CONTAINS` | each text in sawc's whole output | `wrong`, `refusal lacks its expected text` | `check_refusal_outcomes` |
 | `EXPECT-ERROR-RULE` | each rule id (`type.mismatch`) is carried by some refusal sawc prints | `wrong`, `refused by another rule` | `check_refusal_rule` |
@@ -118,6 +121,26 @@ must fail; `check_directive_matrix` holds this table to `expect.KNOWN`.
 | `LINT-FLAGS` | the `-W` and `-Wno-` flags of that lint run, `{TESTDIR}` expanded; with none the run uses sawc's defaults | the lint run's own verdicts | `check_lint_directives` |
 | `COMPILE-FLAGS` | the flags of every sawc build of the program, `{TESTDIR}` expanded | the build's own verdicts | `check_run_directives` |
 | `XFAIL` | the program is judged by the rest with the result inverted; the marker must cite `SL-N` or `DF-N` | failing them is `xfail`, keyed `XFAIL SL-N`; passing is `wrong`, `XPASS: remove the marker`; no citation is `wrong`, `XFAIL cites no issue` | `check_xfail`, `check_static_verdicts` |
+
+Which kind holds which directive (`expect._UNHELD`, one row per kind; a header
+stating a refused cell is `wrong`, `directive its kind cannot hold`, and a
+program whose `EXPECT:` is no kind is refused the same way). `read` means a judge
+reads it; `refused` means the program is `wrong` as its header is read. A program
+with no `EXPECT:` is built and not run, and a `skip` one leaves the corpus.
+
+| directive | success | panic | error | compiles | object | docs |
+|---|---|---|---|---|---|---|
+| `EXPECT-EXIT` | read | refused | refused | refused | refused | refused |
+| `EXPECT-OUTPUT` | read | read | refused | refused | refused | read |
+| `EXPECT-OUTPUT-CONTAINS`, `EXPECT-STDERR-CONTAINS` | read | read | refused | refused | refused | refused |
+| `EXPECT-PANIC-CONTAINS` | refused | read | refused | refused | refused | refused |
+| `EXPECT-ERROR-CONTAINS`, `EXPECT-ERROR-RULE` | refused | refused | read | refused | refused | refused |
+| `EXPECT-ERROR-ABSENT` | read | read | read | read | read | read |
+| `EXPECT-IR-CONTAINS`, `EXPECT-IR-ABSENT`, `EXPECT-SYMBOL-UNDEFINED` | read | read | refused | read | read | read, and fails: `--emit-docs` cannot combine with `--emit-ll`, and the file written is no object |
+| `EXPECT-WARNING-CONTAINS`, `EXPECT-NO-WARNINGS` | read | read | refused | read | read | read, and fails: `sawc lint` takes no `--emit-docs` |
+| `EXPECT-OBJECT-MAX-BYTES` | gap (SL-918) | gap | gap | gap | gap | gap |
+| `LINT-FLAGS`, refused without a warning directive | read | read | refused | read | read | read, always fails |
+| `COMPILE-FLAGS`, `XFAIL` | read | read | read | read | read | read |
 
 The lint run follows a successful build, so an `EXPECT: error` program (refused by the build) is never linted, and a lint exit of 3 on one is no miss. Any other exit than 0 or 1 on a built program is a miss.
 
