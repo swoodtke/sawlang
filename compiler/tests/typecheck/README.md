@@ -28,8 +28,8 @@ typecheck/
 ## `sawc typecheck`
 
 ```sh
-.build/sawc-stage1 typecheck (--dump | --check) [--notes] [--interfaces] [--summaries] [--runtime]
-                       [--freestanding] [--std-root DIR] [--module-path NAME=DIR]... [FILE | @LIST]...
+.build/sawc-stage1 typecheck (--dump | --check) [--notes] [--interfaces] [--summaries] [--runtime[=LIST]]
+                       [--runtime-unsupported=LIST] [--freestanding] [--std-root DIR] [--module-path NAME=DIR]... [FILE | @LIST]...
 ```
 
 Each FILE is the entry of its own program, which is resolved, then checked,
@@ -38,7 +38,9 @@ with every module it imports. The flags are resolve's (see
 builtin modules, whose signatures are checked as interfaces; `--runtime` (or
 v0.18.0's `--runtime-provider`) checks each program as a runtime provider,
 whose exports may be the frozen seams (the `export.*` rules), the permission
-`sawc runtime` gives a runtime's own sources too; `--freestanding` checks it
+`sawc runtime` gives a runtime's own sources too, and `--runtime=LIST` with
+`--runtime-unsupported=LIST` name its groups, so that a seam of a group left out
+is `export.unnamed-group`; `--freestanding` checks it
 under the freestanding profile (`spawn.freestanding`,
 `extern.freestanding-blocking`, `import.hosted-only`), where a `main` is held
 to the entry-point rule. The flags make the program's profile record,

@@ -11,7 +11,7 @@ import sawresolve.loader.{res_read_file}
 import sawresolve.model.{ResDeclKind, ResModuleKind}
 import sawtypecheck.conform.{TcSubst}
 import sawtypecheck.program.{TcProgram, TcSeams}
-import sawtypecheck.runtimeabi.{tc_runtime_abi_rows}
+import sawtypecheck.runtimeabi.{tc_runtime_abi_rows, tc_runtime_seam_groups}
 import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.strings.{TcStringPosition}
 import sawtypecheck.typeops.{TcClient}
@@ -31,6 +31,7 @@ public func tc_export_rules() -> Vector<String> {
     try! out.push("export.signature-disagree")
     try! out.push("export.suspends")
     try! out.push("export.unknown-seam")
+    try! out.push("export.unnamed-group")
     try! out.push("export.weak-alone")
     try! out.push("export.weak-default")
     move out
@@ -71,6 +72,14 @@ struct TcAbiTable {
     owners: Vector<String>
     // "std" for a seam std defines a weak default of, else "".
     defaults: Vector<String>
+    // Each seam's group (runtime/ABI.md, "Groups"), "" for a seam in none, by
+    // the seam's name in `group_names`.
+    group_names: Vector<String>
+    groups: Vector<String>
+    // The groups `--runtime=` and `--runtime-unsupported=` name, comma-separated;
+    // both are empty when the command names no list, and then no group is judged.
+    provided: String
+    unsupported: String
 }
 
 extension TcAbiTable: NoCopy {}
@@ -84,17 +93,24 @@ extension TcAbiTable: NoCopy {}
 // which emits no test-only declaration (SL:testing).
 // Each layer's exports are checked in its step, against every earlier
 // declaration's.
+// With a runtime's groups named (`inputs`), a seam export of a group the
+// runtime does not provide is `export.unnamed-group`.
 // ENTRY POINTS:
 //     tc_run_layer
-public func tc_check_exports(p: &var TcProgram, layer: &FrontLayer) {
+public func tc_check_exports(p: &var TcProgram, layer: &FrontLayer, inputs: &FrontInputs) {
     var names = Vector<String>()
     var params = Vector<String>()
     var results = Vector<String>()
     var owners = Vector<String>()
     var defaults = Vector<String>()
     tc_runtime_abi_rows(&var names, &var params, &var results, &var owners, &var defaults)
+    var group_names = Vector<String>()
+    var groups = Vector<String>()
+    var answers = Vector<String>()
+    tc_runtime_seam_groups(&var group_names, &var groups, &var answers)
     let table = TcAbiTable(names: move names, params: move params, results: move results, owners: move owners,
-                           defaults: move defaults)
+                           defaults: move defaults, group_names: move group_names, groups: move groups,
+                           provided: inputs.runtime_groups, unsupported: inputs.runtime_unsupported)
     var d = layer.decl_first
     while d < p.res.decls.len() {
         let info = p.res.decls[d]
@@ -543,6 +559,9 @@ extension TcProgram {
                 self.refuse_in(m, attr, "export.std-seam", msg.build())
                 return false
             }
+            if owner.equals("runtime") && not self.export_group_named(d, attr, symbol, &table) {
+                return false
+            }
             return self.export_seam_ok(d, attr, symbol, &table, row)
         }
         if defines_seams && row < 0 && symbol.starts_with("__saw_rt_") {
@@ -564,6 +583,39 @@ extension TcProgram {
             try! msg.append("` collides with a reserved runtime symbol (`main`, `saw_*`, `__saw_*`); choose another with `@export(\"name\")`")
         }
         self.refuse_in(m, attr, "export.reserved", msg.build())
+        false
+    }
+
+    // Whether seam export `d` may stand under the groups the command names: a
+    // runtime provides a seam's group, or the seam answers for nothing it
+    // owes. With no list named, `core`, a seam in no group and the optional
+    // seams, nothing is judged. A seam of a group only in
+    // `--runtime-unsupported` would stand beside the program's own answer for
+    // it, and one of a group in neither list would never be used.
+    func export_group_named(&var self, d: Int, attr: Int, symbol: String, table: &TcAbiTable) -> Bool {
+        if table.provided.is_empty() {
+            return true
+        }
+        let at = table.group_names.index_of(&symbol) ?? -1
+        let group = if at >= 0 { table.groups[at] } else { "" }
+        if group.is_empty() || group.equals("core") || tc_group_listed(&table.provided, group) {
+            return true
+        }
+        var msg = StringBuilder()
+        try! msg.append("`@export` seam `")
+        try! msg.append(symbol)
+        try! msg.append("` is of the group `")
+        try! msg.append(group)
+        if tc_group_listed(&table.unsupported, group) {
+            try! msg.append("`, which this runtime lists in --runtime-unsupported: add `")
+            try! msg.append(group)
+            try! msg.append("` to --runtime and take it out of --runtime-unsupported, or delete the function, since the program answers for that group itself")
+        } else {
+            try! msg.append("`, which this runtime does not name: add `")
+            try! msg.append(group)
+            try! msg.append("` to --runtime with the rest of its functions, or delete this one, since a program that reaches the group is refused")
+        }
+        self.refuse_in(self.res.decls[d].module, attr, "export.unnamed-group", msg.build())
         false
     }
 
@@ -599,7 +651,8 @@ extension TcProgram {
         var defaults = Vector<String>()
         tc_runtime_abi_rows(&var names, &var params, &var results, &var owners, &var defaults)
         let table = TcAbiTable(names: move names, params: move params, results: move results, owners: move owners,
-                               defaults: move defaults)
+                               defaults: move defaults, group_names: Vector<String>(), groups: Vector<String>(),
+                               provided: "", unsupported: "")
         let row = tc_abi_row_of(&table, symbol)
         let owner = table.owners.get(row) ?? ""
         if row < 0 || not (owner.equals("runtime") || owner.equals("optional")) {
@@ -728,6 +781,19 @@ extension TcProgram {
         let kind = self.res.module(self.res.decls[d].module).kind
         kind != ResModuleKind.Std && kind != ResModuleKind.Builtin
     }
+}
+
+// Whether `group` is one of the comma-separated names in `list`.
+func tc_group_listed(list: &String, group: String) -> Bool {
+    var wrapped = StringBuilder()
+    try! wrapped.append(",")
+    try! wrapped.append(list)
+    try! wrapped.append(",")
+    var wanted = StringBuilder()
+    try! wanted.append(",")
+    try! wanted.append(group)
+    try! wanted.append(",")
+    wrapped.build().contains(wanted.build())
 }
 
 // The row of the ABI table naming `symbol`, or -1.

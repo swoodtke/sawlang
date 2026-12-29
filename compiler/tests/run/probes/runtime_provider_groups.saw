@@ -1,0 +1,27 @@
+// probe: custom
+// about: a runtime provider names its groups with --runtime=LIST, and a seam of a group it leaves out is refused where it stands (SL-1483)
+// A provider of three seams: `core_count`, of `core`, `alloc_deny_after`, an
+// optional seam in no group, and `tcp_read`, of `network`. Built with `-c`, the
+// seams it leaves out stay undefined for the link. `check_runtime_groups` builds
+// it with no list and with lists that name `network` and `threads`, which it
+// accepts, and with lists that do not name `network`, or name it only in
+// `--runtime-unsupported`, which `export.unnamed-group` refuses; a provider of
+// the first two alone stands under the least list, `--runtime=core`.
+
+@export("__saw_rt_core_count")
+func provided_core_count() -> Int {
+    1
+}
+
+@export("__saw_rt_alloc_deny_after")
+func provided_deny_after(allow: Int) {
+}
+
+@export("__saw_rt_tcp_read")
+func provided_tcp_read(fd: Int, buf: UnsafePointer<Int8>, len: Int) unsafe -> Int {
+    0
+}
+
+func main() {
+    print(1)
+}

@@ -36,15 +36,20 @@ public func asserts_typecheck_program(path: String, std_root: String, names: &Ve
 // The program's layer of entry file `path` typechecked through the
 // layout-assert funnel, on `p`, which std's layer has already run over:
 // std's cut, whether computed or read from an image, or std's layer alone.
-// `--no-hidden-alloc` is the program's, since std is exempt from it.
+// `--no-hidden-alloc` is the program's, since std is exempt from it, and so are
+// the runtime's groups.
 // ENTRY POINTS:
 //     asserts_typecheck_program
 //     driver_resolve
 //     driver_build_lint_gate
 //     driver_emit_docs
 public func asserts_program_layer(p: &var TcProgram, path: String, names: &Vector<String>, dirs: &Vector<String>,
-                                  no_hidden_alloc: Bool) {
-    let _ = asserts_step_layer(&var p, &front_program_step(path, &names, &dirs), no_hidden_alloc)
+                                  no_hidden_alloc: Bool, runtime_groups: String = "",
+                                  runtime_unsupported: String = "") {
+    var step = front_program_step(path, &names, &dirs)
+    step.inputs.runtime_groups = runtime_groups
+    step.inputs.runtime_unsupported = runtime_unsupported
+    let _ = asserts_step_layer(&var p, &step, no_hidden_alloc)
 }
 
 // The layer `step` describes, on `p`, which every earlier layer has run over,

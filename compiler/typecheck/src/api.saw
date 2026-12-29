@@ -181,7 +181,7 @@ public func tc_run_layer(p: &var TcProgram, layer: &var FrontLayer, inputs: &Fro
     tc_check_memory_views(&var p, &layer)
     tc_check_func_pointer_types(&var p, &layer)
     tc_check_target_atomics(&var p, &layer)
-    tc_check_exports(&var p, &layer)
+    tc_check_exports(&var p, &layer, &inputs)
     tc_check_seam_providers(&var p, &layer, &inputs)
     tc_check_inline(&var p, &layer)
     tc_lint_attributes(&var p, &layer)

@@ -199,6 +199,29 @@ here because it returns a bare number: a default of `0` would say 1970.
 - A seam never moves to another group, and is never renamed, without a row in
   the deprecation table at the end of this document that lists the break.
 
+**How a runtime names them.** `sawc build --runtime=LIST` takes the groups the
+runtime provides, comma-separated (`--runtime=core,threads,files`), and
+`--runtime-unsupported=LIST` those it answers "not supported" for. `sawc
+typecheck`, `lint` and `fix` take the same two flags. `--runtime` alone, with
+no list, names nothing, and a build is as it was before groups. The lists are
+written once and read by every command, so a program is judged by one
+statement of the runtime:
+
+- `core` is always owed, and the list says so: `--runtime=core` is the least
+  list, and one without `core` is refused, since a list that leaves it out was
+  written by someone who does not know that every runtime owes it.
+  `--runtime-unsupported` takes no `core`.
+- A group is in one list at most. An unknown group, a group twice, a group
+  without a group it needs, and `--runtime-unsupported` with no
+  `--runtime=LIST` are each refused by `sawc` with exit status 2. A needed group
+  that is only in `--runtime-unsupported` is refused too: its seams would fail
+  in other ways.
+- With a list named, a seam export (`@export`) of a group in neither list, or
+  only in `--runtime-unsupported`, is `export.unnamed-group`, refused where it
+  stands: the program answers for a group of the second list itself, and one
+  that reaches a group in neither list is refused, so no program would use it. `core`, the optional seams and a seam in no group
+  are never refused. With no list named, nothing is judged.
+
 **The default answer** is what a program that reaches a seam of a group its
 runtime does not provide gets. It is one word from a closed set, and the word
 fits the seam's signature:

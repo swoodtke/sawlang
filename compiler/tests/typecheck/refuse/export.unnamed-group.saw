@@ -1,0 +1,18 @@
+// refuses: export.unnamed-group at 11:1
+// flags: --runtime=core,threads
+// message: of the group `network`, which this runtime does not name
+// a runtime that names `core` and `threads` exporting a seam of `network`: the program answers for that group itself
+
+@export("__saw_rt_core_count")
+func core_count() -> Int {
+    1
+}
+
+@export("__saw_rt_tcp_read")
+func tcp_read(fd: Int, buf: UnsafePointer<Int8>, len: Int) unsafe -> Int {
+    0
+}
+
+func main() {
+    print(core_count())
+}

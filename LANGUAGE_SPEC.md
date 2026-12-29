@@ -22250,8 +22250,8 @@ builds on first use.
 ```
 sawc build [-O0 | -O1 | -O2 | -Os | -Oz] [-g | -g0] [-c] [--std-root DIR]
            [--target TRIPLE] [--target-features FEATURES] [--target-cpu NAME]
-           [--sanitize address] [--freestanding] [--runtime] [--no-hidden-alloc]
-           [-W NAME | -Wno-NAME]... [--lint-module NAME]...
+           [--sanitize address] [--freestanding] [--runtime[=LIST]] [--runtime-unsupported=LIST]
+           [--no-hidden-alloc] [-W NAME | -Wno-NAME]... [--lint-module NAME]...
            [--time-stages] [--codegen-units=1|module] [--lto=thin|full|none]
            [--no-object-cache] [--no-front-cache] [--max-task-frame=SIZE]
            [--diagnostics=records|text|auto]
@@ -22340,6 +22340,15 @@ sawc --build-id [--std-root DIR]
   runtime provider: its `@export`s may be the frozen seams, each checked
   against `runtime/ABI.md`, and a hosted one links with none of sawc's runtime
   objects (see Profiles). It combines with `--freestanding` and `-c`.
+- `--runtime=LIST` also names the groups of seams the runtime provides, such as
+  `--runtime=core,threads,files`, and `--runtime-unsupported=LIST` the groups it
+  answers "not supported" for (`runtime/ABI.md`, "Groups"). `core` is always in
+  the first list, since every runtime owes it. A group is in one list at most, a
+  group comes with the groups it needs, and the second list needs the first;
+  `sawc` refuses a list that breaks one of these with exit status 2. An
+  `@export` of a seam whose group is in neither list, or only in the second, is
+  `export.unnamed-group`. With no list, nothing is judged, as before. `sawc
+  typecheck`, `lint` and `fix` take both flags.
 - `--codegen-units=module`, the default of a hosted build, compiles the
   program as one LLVM module per Saw module, the modules in parallel, then
   links them into the one executable or, with `-c` or `--freestanding`, the

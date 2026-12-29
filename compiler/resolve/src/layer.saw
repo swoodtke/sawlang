@@ -142,6 +142,9 @@ public func front_layers() -> Vector<FrontLayer> {
 // the entry's own package that nothing the entry reaches need import, which only
 // a view of a whole package lists (`res_view_plan`), and `included`, the mapped
 // modules the command line adds to the program. `given` is any layer's.
+// `runtime_groups` and `runtime_unsupported` are the comma-separated groups
+// that `--runtime=` and `--runtime-unsupported=` name, both empty when the
+// command names none; a layer's export rules read them, so its key holds them.
 public struct FrontInputs {
     path: String
     names: Vector<String>
@@ -152,6 +155,8 @@ public struct FrontInputs {
     modules: Vector<String>
     included: Vector<String>
     given: ResGiven
+    runtime_groups: String
+    runtime_unsupported: String
 }
 
 extension FrontInputs: NoCopy {}
@@ -159,7 +164,8 @@ extension FrontInputs: NoCopy {}
 public func front_inputs(path: String, names: &Vector<String>, dirs: &Vector<String>,
                          builtins: Vector<String>) -> FrontInputs {
     FrontInputs(path: path, names: names.copy(), dirs: dirs.copy(), builtins: move builtins, package: "",
-                files: Vector<String>(), modules: Vector<String>(), included: Vector<String>(), given: res_given())
+                files: Vector<String>(), modules: Vector<String>(), included: Vector<String>(), given: res_given(),
+                runtime_groups: "", runtime_unsupported: "")
 }
 
 // A package layer's inputs: mapping `name` to `dir`, then its modules.
@@ -170,7 +176,8 @@ public func front_package_inputs(name: String, dir: String, files: &Vector<Strin
     var dirs = Vector<String>()
     try! dirs.push(dir)
     FrontInputs(path: "", names: move names, dirs: move dirs, builtins: Vector<String>(), package: name,
-                files: files.copy(), modules: modules.copy(), included: Vector<String>(), given: given.copy())
+                files: files.copy(), modules: modules.copy(), included: Vector<String>(), given: given.copy(),
+                runtime_groups: "", runtime_unsupported: "")
 }
 
 // One layer after std's to run: its kind, its name for `--time-stages` and
@@ -197,7 +204,8 @@ public func front_view_step(path: String, names: &Vector<String>, dirs: &Vector<
                             given: &ResGiven) -> FrontStep {
     let inputs = FrontInputs(path: path, names: names.copy(), dirs: dirs.copy(), builtins: Vector<String>(),
                              package: package, files: files.copy(), modules: modules.copy(),
-                             included: included.copy(), given: given.copy())
+                             included: included.copy(), given: given.copy(), runtime_groups: "",
+                             runtime_unsupported: "")
     FrontStep(kind: FrontLayerKind.Program, name: "program", inputs: move inputs)
 }
 

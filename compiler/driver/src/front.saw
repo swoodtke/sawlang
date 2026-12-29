@@ -59,6 +59,12 @@ public struct DriverFront {
     runtime: Bool
     freestanding: Bool
     provider: Bool
+    // The groups `--runtime=` and `--runtime-unsupported=` name, comma-separated
+    // in the table's order, or empty: each layer of a plan carries them
+    // (`driver_plan`), so they are in its key and not in std's, whose exports
+    // are all `core`'s.
+    runtime_groups: String
+    runtime_unsupported: String
     on: Bool
     timed: Bool
     opened: Bool
@@ -103,11 +109,13 @@ extension DriverFront: NoCopy {
 // `target` under the profile the three flags name, using the std front cache
 // when `on`.
 public func driver_front(std_root: String, target: TcTarget, runtime: Bool, freestanding: Bool, provider: Bool,
-                         on: Bool, timed: Bool) unsafe -> DriverFront {
+                         on: Bool, timed: Bool, runtime_groups: String = "",
+                         runtime_unsupported: String = "") unsafe -> DriverFront {
     let none = DriverCache(kind: driver_front_kind(), dir: "", thinlto: "", clang: "", fingerprint: "",
                            entries: DRIVER_FRONT_ENTRIES, token: "")
     DriverFront(std_root: std_root, target: target, runtime: runtime, freestanding: freestanding, provider: provider,
-                on: on, timed: timed, opened: false, cache: none, key: "", image: Data(), given: res_given(),
+                runtime_groups: runtime_groups, runtime_unsupported: runtime_unsupported, on: on, timed: timed,
+                opened: false, cache: none, key: "", image: Data(), given: res_given(),
                 verify: driver_environment("SAWC_FRONT_VERIFY").equals("1"), stores: Vector<Thread<Int>>(),
                 compiler: "", writers: 0)
 }
@@ -213,7 +221,23 @@ func driver_front_open(front: &var DriverFront) unsafe {
 // loaded beside the entry's own imports.
 public func driver_plan(front: &DriverFront, path: String, names: &Vector<String>,
                         dirs: &Vector<String>, included: Vector<String> = Vector<String>()) -> ResLayerPlan {
-    res_view_plan(front.std_root, path, &names, &dirs, &Vector<String>(), &included, &res_given())
+    var plan = res_view_plan(front.std_root, path, &names, &dirs, &Vector<String>(), &included, &res_given())
+    driver_plan_runtime(&var plan, &front)
+    move plan
+}
+
+// Every layer of `plan` carries the groups `front`'s command names, which its
+// export rules read and its key holds (`driver_layer_key`).
+// ENTRY POINTS:
+//     driver_plan
+//     driver_view_plan
+func driver_plan_runtime(plan: &var ResLayerPlan, front: &DriverFront) {
+    var k = 0
+    while k < plan.layers.len() {
+        plan.layers[k].step.inputs.runtime_groups = front.runtime_groups
+        plan.layers[k].step.inputs.runtime_unsupported = front.runtime_unsupported
+        k = k + 1
+    }
 }
 
 // `driver_plan` for a view: `files` of the entry's package are loaded with the
@@ -221,7 +245,9 @@ public func driver_plan(front: &DriverFront, path: String, names: &Vector<String
 // (`res_view_plan`).
 public func driver_view_plan(front: &DriverFront, path: String, names: &Vector<String>, dirs: &Vector<String>,
                              files: &Vector<String>, given: &ResGiven) -> ResLayerPlan {
-    res_view_plan(front.std_root, path, &names, &dirs, &files, &Vector<String>(), &given)
+    var plan = res_view_plan(front.std_root, path, &names, &dirs, &files, &Vector<String>(), &given)
+    driver_plan_runtime(&var plan, &front)
+    move plan
 }
 
 // The mappings the entry's layer of `plan` adds, as `--module-path` names
@@ -656,6 +682,8 @@ func driver_verify_shrunk(table: String) {
 //   the part and image formats              another layout is never looked up
 //   the layer's kind and name               the entry's layer checks `main`
 //   `--no-hidden-alloc`                     every layer after std's reads it
+//   `--runtime=` and                        the export rules of every layer
+//   `--runtime-unsupported=`                after std's read the groups
 //   each mapping the layer adds: its name,  `add_package` interns them; the
 //   its directory as spelled, its real      spelling reaches diagnostics and
 //   path                                    `#file`, the real path identity
@@ -695,6 +723,10 @@ public func driver_layer_key(parent: String, layer: &ResPlannedLayer, no_hidden_
     try! head.append(if layer.step.kind == FrontLayerKind.Package { "package " } else { "program " })
     driver_key_text(&var head, layer.step.name)
     try! head.append(if no_hidden_alloc { "\nno-hidden-alloc" } else { "\nhidden-alloc" })
+    try! head.append("\nruntime-groups ")
+    driver_key_text(&var head, layer.step.inputs.runtime_groups)
+    try! head.append("\nruntime-unsupported ")
+    driver_key_text(&var head, layer.step.inputs.runtime_unsupported)
     var k = 0
     while k < layer.step.inputs.names.len() {
         try! head.append("\nmap ")

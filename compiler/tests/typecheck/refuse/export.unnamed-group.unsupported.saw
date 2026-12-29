@@ -1,0 +1,13 @@
+// refuses: export.unnamed-group at 6:1
+// flags: --runtime=core,threads --runtime-unsupported=network
+// message: which this runtime lists in --runtime-unsupported
+// a seam of a group the runtime answers "not supported" for: the program's own bodies answer for it
+
+@export("__saw_rt_tcp_read")
+func tcp_read(fd: Int, buf: UnsafePointer<Int8>, len: Int) unsafe -> Int {
+    0
+}
+
+func main() {
+    print(1)
+}

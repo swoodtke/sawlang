@@ -276,7 +276,11 @@ final, or for the one call where it is not:
     summary. `main`, `saw_*` and `__saw_*` are reserved, except that a
     runtime (`runtime_build`, set by `sawc runtime` and `typecheck
     --runtime`) defines the frozen seams it owns, each against the ABI table
-    `runtimeabi.saw`: its arity and every width class.
+    `runtimeabi.saw`: its arity and every width class. With the groups of a
+    runtime named (`--runtime=LIST` and `--runtime-unsupported=LIST`, carried in
+    the layer's `FrontInputs`), a seam of a group in neither list, or only in
+    the second, is `export.unnamed-group`; `core`, the optional seams and a seam
+    in no group never are.
 
 ## Constants
 

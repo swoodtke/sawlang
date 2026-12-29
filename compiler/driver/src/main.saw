@@ -107,7 +107,7 @@ import sawtypecheck.program.{TcProgram, TcTarget}
 import sawtypecheck.api.{TypecheckOptions, typecheck_record_from, typecheck_report}
 import sawtypecheck.lint.{Lint, LintConfig, LintMode, lint_config_apply, lint_config_start}
 import sawtypecheck.lintselect.{LintSelection, append_lint_findings, lint_select, tc_module_is_std}
-import sawtypecheck.runtimeabi.{tc_runtime_abi_rows, tc_runtime_shim_seams, tc_runtime_sources}
+import sawtypecheck.runtimeabi.{tc_runtime_abi_rows, tc_runtime_group_needs, tc_runtime_shim_seams, tc_runtime_sources}
 import std.data.{Data}
 import std.directory.{Directory}
 import std.env.{Env}
@@ -144,19 +144,21 @@ func driver_usage() -> Int {
     print("       sawc parse --redump [FILE | @LIST]...")
     print("       sawc resolve (--dump | --check) [--notes] [--lowerings] [--std-root DIR]")
     print("                    [--module-path NAME=DIR]... [FILE | @LIST]...")
-    print("       sawc typecheck (--dump | --check) [--notes] [--interfaces] [--summaries] [--runtime]")
-    print("                      [--freestanding] [--no-hidden-alloc] [--lowerings] [-W NAME | -Wno-NAME]... [--lint-module NAME]...")
+    print("       sawc typecheck (--dump | --check) [--notes] [--interfaces] [--summaries] [--runtime[=LIST]]")
+    print("                      [--runtime-unsupported=LIST] [--freestanding] [--no-hidden-alloc] [--lowerings] [-W NAME | -Wno-NAME]... [--lint-module NAME]...")
     print("                      [--std-root DIR] [--target TRIPLE] [--target-features FEATURES] [--target-cpu NAME]")
     print("                      [--module-path NAME=DIR]... [FILE | @LIST]...")
     print("       sawc lint [-W NAME | -Wno-NAME]... [--lint-module NAME]... [--std-root DIR] [--target TRIPLE]")
-    print("                 [--target-features FEATURES] [--target-cpu NAME] [--freestanding] [--runtime] [--no-hidden-alloc]")
+    print("                 [--target-features FEATURES] [--target-cpu NAME] [--freestanding] [--runtime[=LIST]]")
+    print("                 [--runtime-unsupported=LIST] [--no-hidden-alloc]")
     print("                 [--no-front-cache] [--diagnostics=records|text|auto] [--module-path NAME=DIR]... [BUILD-FLAG]...")
     print("                 (FILE | @LIST)...")
     print("       sawc lint --categories")
     print("       (lint exits 0 clean, 1 on a finding, 2 for usage, 3 when a file does not typecheck; errors of the")
     print("        passes after typecheck are `sawc build`'s)")
     print("       sawc fix [--check] [-W NAME | -Wno-NAME]... [--lint-module NAME]... [--std-root DIR] [--target TRIPLE]")
-    print("                [--target-features FEATURES] [--target-cpu NAME] [--freestanding] [--runtime] [--no-hidden-alloc]")
+    print("                [--target-features FEATURES] [--target-cpu NAME] [--freestanding] [--runtime[=LIST]]")
+    print("                [--runtime-unsupported=LIST] [--no-hidden-alloc]")
     print("                [--no-front-cache] [--diagnostics=records|text|auto] [--module-path NAME=DIR]... [BUILD-FLAG]...")
     print("                (FILE | @LIST)...")
     print("       (fix rewrites every file lint would report on, with lint's flags)")
@@ -186,7 +188,7 @@ func driver_usage() -> Int {
     print("                 [--target-cpu NAME] [--module-path NAME=DIR]... [FILE | @LIST]...")
     print("       sawc build [-O0 | -O1 | -O2 | -Os | -Oz] [-g | -g0] [-c] [--std-root DIR] [--target TRIPLE]")
     print("                  [--target-features FEATURES] [--target-cpu NAME] [--sanitize address] [--freestanding]")
-    print("                  [--runtime] [--no-hidden-alloc]")
+    print("                  [--runtime[=LIST]] [--runtime-unsupported=LIST] [--no-hidden-alloc]")
     print("                  [-W NAME | -Wno-NAME]... [--lint-module NAME]... [--time-stages] [--codegen-units=1|module]")
     print("                  [--lto=thin|full|none]")
     print("                  [--no-object-cache] [--no-front-cache] [--max-task-frame=SIZE] [--module-path NAME=DIR]...")
@@ -210,6 +212,12 @@ func driver_usage() -> Int {
     print("                               define runtime seams. With it, a hosted `-c` object is a whole program: it owes a")
     print("                               `main` and every seam it reaches; a `--freestanding` object owes neither. It")
     print("                               repeats, names a module once, and only `build` takes it")
+    print("       --runtime[=LIST]        build a runtime provider. LIST names the groups it provides, `core` first and always:")
+    print("                               core, threads, files, file-extras, file-locks, network, processes, environment,")
+    print("                               terminal (runtime/ABI.md, \"Groups\"). Each needs the groups ABI.md lists, and an")
+    print("                               `@export` of a seam in a group the list leaves out is refused. With no list, nothing is")
+    print("                               judged. `--runtime-unsupported=LIST` names the groups the runtime answers \"not")
+    print("                               supported\" for; it needs a LIST, takes no `core`, and no group is in both")
     print("       --emit-docs             type-check FILE and write its API JSON (schema_version 5), for it and every module it")
     print("                               imports, to OUT or standard output instead of compiling; --emit-docs-all keeps the")
     print("                               private members; it takes none of -c, --emit-ll and --runtime")
@@ -318,6 +326,8 @@ func driver_add_function_list(spec: String, lists: &var Vector<LlLevelEntry>, ra
 // provider: it may export the frozen seams, each checked against
 // runtime/ABI.md, and a hosted one links with none of sawc's runtime objects,
 // so it must define every seam it reaches (`ll_check_provider_seams`);
+// `--runtime=LIST` and `--runtime-unsupported=LIST` name the runtime's groups
+// (`driver_runtime_lists_problem`), which every layer's export rules read;
 // `--runtime-build` is refused, naming `sawc runtime`. `--no-hidden-alloc`
 // has typecheck refuse the allocations no source construct names
 // (`refuse_hidden_allocation`). `--max-task-frame=SIZE` sets the most bytes a
@@ -355,6 +365,7 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
     var sanitize = false
     var freestanding = false
     var provider = false
+    var runtime_lists = driver_runtime_lists_start()
     var hidden = false
     var debug = true
     var lint = lint_config_start(LintMode.Build)
@@ -427,6 +438,8 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
             freestanding = true
         } else if arg.equals("--runtime") || arg.equals("--runtime-provider") {
             provider = true
+        } else if driver_runtime_lists_arg(arg, &var runtime_lists) {
+            provider = true
         } else if arg.equals("--no-hidden-alloc") {
             hidden = true
         } else if arg.equals("--runtime-build") {
@@ -494,6 +507,11 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
     // clang runs is what `driver_pipeline_level` makes of it and the lists.
     let base = speed
     speed = driver_pipeline_level(base, lists_given, lists_raise)
+    let unlisted = driver_runtime_lists_problem(&var runtime_lists)
+    if unlisted.len() > 0 {
+        print("sawc build: {unlisted}")
+        return DRIVER_EXIT_USAGE
+    }
     var shown = driver_shown(form)
     if docs {
         let conflict = (if object { "-c" } else if emit { "--emit-ll" } else if provider { "--runtime" }
@@ -590,7 +608,7 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
     cpu = resolved_cpu
     features = target_effective_features(triple, cpu, features, freestanding)
     var front = driver_front(std_root, target_front_end(triple, features), false, freestanding, provider,
-                             front_on == 1, timed)
+                             front_on == 1, timed, runtime_lists.groups, runtime_lists.unsupported)
     let plan = driver_plan(&front, path, &names, &dirs, included.copy())
     // A program compiled with its provider in it (`--include-module`) is a whole
     // one, whoever links it: it owes a `main` and every seam it reaches.
@@ -4441,6 +4459,7 @@ func driver_resolve(args: &Vector<String>, stage: Int) -> Int {
     var interfaces = false
     var summaries = false
     var provider = false
+    var runtime_lists = driver_runtime_lists_start()
     var freestanding = false
     var hidden = false
     var counted = false
@@ -4479,6 +4498,8 @@ func driver_resolve(args: &Vector<String>, stage: Int) -> Int {
         } else if arg.equals("--summaries") && typecheck {
             summaries = true
         } else if (arg.equals("--runtime") || arg.equals("--runtime-provider")) && typecheck {
+            provider = true
+        } else if typecheck && driver_runtime_lists_arg(arg, &var runtime_lists) {
             provider = true
         } else if arg.equals("--freestanding") && typecheck {
             freestanding = true
@@ -4524,6 +4545,11 @@ func driver_resolve(args: &Vector<String>, stage: Int) -> Int {
     try! command.append("sawc ")
     try! command.append(args.get(1) ?? "")
     let named = command.build()
+    let unlisted = driver_runtime_lists_problem(&var runtime_lists)
+    if unlisted.len() > 0 {
+        print("{named}: {unlisted}")
+        return DRIVER_EXIT_USAGE
+    }
     guard let checked_for = driver_check_target(named, triple, cpu, features, freestanding) else {
         return DRIVER_EXIT_USAGE
     }
@@ -4538,7 +4564,8 @@ func driver_resolve(args: &Vector<String>, stage: Int) -> Int {
     // Every stage starts from std's cut, brought through drops whatever stage
     // the command stops at, so a cut read from the cache and one computed
     // give every record the same program.
-    var front = driver_front(std_root, checked_for, false, freestanding, provider, front_on == 1, false)
+    var front = driver_front(std_root, checked_for, false, freestanding, provider, front_on == 1, false,
+                             runtime_lists.groups, runtime_lists.unsupported)
     let options = ResolveOptions(std_root: std_root, dump: dump, notes: notes)
     driver_lint_scope(&var lint, "", &names)
     var checking = TypecheckOptions(std_root: std_root, dump: dump, notes: notes,
@@ -4596,7 +4623,8 @@ func driver_resolve(args: &Vector<String>, stage: Int) -> Int {
             } else if typecheck {
                 checking.lint.entry = input.path
                 let first = cut.drops.bc.mir.tc.res.module_count()
-                asserts_program_layer(&var cut.drops.bc.mir.tc, input.path, &entry_names, &entry_dirs, hidden)
+                asserts_program_layer(&var cut.drops.bc.mir.tc, input.path, &entry_names, &entry_dirs, hidden,
+                                      runtime_lists.groups, runtime_lists.unsupported)
                 result = typecheck_record_from(out: &var out, p: &cut.drops.bc.mir.tc, options: &checking,
                                                first: first)
             } else {
@@ -4674,6 +4702,7 @@ struct DriverLintFlags {
     check: Bool
     no_front: Bool
     provider: Bool
+    runtime: DriverRuntimeLists
     freestanding: Bool
     hidden: Bool
     std_root: String
@@ -4691,7 +4720,8 @@ extension DriverLintFlags: NoCopy {}
 
 func driver_lint_flags_start(mode: LintMode) -> DriverLintFlags {
     DriverLintFlags(lint: lint_config_start(mode), form: DriverForm.Auto, categories: false, check: false, no_front: false,
-                    provider: false, freestanding: false, hidden: false, std_root: "",
+                    provider: false, runtime: driver_runtime_lists_start(), freestanding: false, hidden: false,
+                    std_root: "",
                     triple: "", features: "", cpu: "", names: Vector<String>(), dirs: Vector<String>(),
                     words: Vector<String>(), inputs: Vector<DriverInput>())
 }
@@ -4730,6 +4760,8 @@ func driver_lint_flags(args: &Vector<String>, command: String, fixing: Bool, fla
             }
             i = i + taken - 1
         } else if arg.equals("--runtime") || arg.equals("--runtime-provider") {
+            flags.provider = true
+        } else if driver_runtime_lists_arg(arg, &var flags.runtime) {
             flags.provider = true
         } else if arg.equals("--freestanding") {
             flags.freestanding = true
@@ -4770,6 +4802,11 @@ func driver_lint_flags(args: &Vector<String>, command: String, fixing: Bool, fla
         }
         i = i + 1
     }
+    let unlisted = driver_runtime_lists_problem(&var flags.runtime)
+    if unlisted.len() > 0 {
+        print("{}: {}", command, unlisted)
+        return DRIVER_EXIT_USAGE
+    }
     -1
 }
 
@@ -4784,6 +4821,8 @@ struct DriverLintRun {
     target: TcTarget
     freestanding: Bool
     provider: Bool
+    runtime_groups: String
+    runtime_unsupported: String
     hidden: Bool
     names: Vector<String>
     dirs: Vector<String>
@@ -4795,12 +4834,14 @@ extension DriverLintRun: NoCopy {
     func same_session(&self, other: &DriverLintRun) -> Bool {
         (self.std_root.equals(other.std_root) && self.triple.equals(other.triple) && self.cpu.equals(other.cpu)
          && self.features.equals(other.features) && self.freestanding == other.freestanding
-         && self.provider == other.provider && self.hidden == other.hidden)
+         && self.provider == other.provider && self.hidden == other.hidden
+         && self.runtime_groups.equals(other.runtime_groups)
+         && self.runtime_unsupported.equals(other.runtime_unsupported))
     }
 
     func session(&self, front_on: Bool) -> DriverSession {
         driver_session(driver_front(self.std_root, self.target, false, self.freestanding, self.provider, front_on,
-                                    false), self.hidden)
+                                    false, self.runtime_groups, self.runtime_unsupported), self.hidden)
     }
 }
 
@@ -4884,8 +4925,9 @@ func driver_lint_runs(flags: &DriverLintFlags, command: String, mode: LintMode) 
         var lint = driver_lint_config(&words, &flags.words, &flags.lint.modules, mode)
         driver_lint_scope(&var lint, path, &names)
         try! runs.push(DriverLintRun(path: path, std_root: std_root, triple: triple, cpu: cpu, features: features,
-                                     target: target, freestanding: freestanding, provider: provider, hidden: hidden,
-                                     names: move names, dirs: move dirs, lint: move lint))
+                                     target: target, freestanding: freestanding, provider: provider,
+                                     runtime_groups: flags.runtime.groups, runtime_unsupported: flags.runtime.unsupported,
+                                     hidden: hidden, names: move names, dirs: move dirs, lint: move lint))
     }
     if refusals.len() > 0 {
         return None
@@ -5279,6 +5321,147 @@ func driver_append_lowerings(out: &var StringBuilder, lowerings: Int) {
     try! out.append("LOWERINGS\t")
     try! out.append(lowerings)
     try! out.append("\n")
+}
+
+// The groups a command's `--runtime=LIST` and `--runtime-unsupported=LIST` name
+// (runtime/ABI.md, "Groups"): as written until `driver_runtime_lists_problem`
+// accepts them, then comma-separated in the table's order, so two spellings of
+// one list make one key.
+struct DriverRuntimeLists {
+    groups: String
+    unsupported: String
+    groups_named: Bool
+    unsupported_named: Bool
+}
+
+func driver_runtime_lists_start() -> DriverRuntimeLists {
+    DriverRuntimeLists(groups: "", unsupported: "", groups_named: false, unsupported_named: false)
+}
+
+// Reads `arg` into `lists` when it is `--runtime=LIST` or
+// `--runtime-unsupported=LIST`.
+// ENTRY POINTS:
+//     driver_build
+//     driver_resolve
+//     driver_lint_flags
+func driver_runtime_lists_arg(arg: String, lists: &var DriverRuntimeLists) -> Bool {
+    if arg.starts_with("--runtime=") {
+        lists.groups = arg.substring(10, arg.len())
+        lists.groups_named = true
+        return true
+    }
+    if arg.starts_with("--runtime-unsupported=") {
+        lists.unsupported = arg.substring(22, arg.len())
+        lists.unsupported_named = true
+        return true
+    }
+    false
+}
+
+// Why `lists` cannot be taken, or "" once they are (and are in the table's
+// order). A list without `core` is refused rather than completed: the list is
+// the whole of what the runtime says, and every runtime owes `core`, so a list
+// that leaves it out was written by someone who does not know that.
+func driver_runtime_lists_problem(lists: &var DriverRuntimeLists) -> String {
+    if lists.unsupported_named && not lists.groups_named {
+        return "--runtime-unsupported needs --runtime=LIST, the groups the runtime provides: a runtime answers \"not supported\" for the groups it lists there and defines the others"
+    }
+    if not lists.groups_named {
+        return ""
+    }
+    var known = Vector<String>()
+    var needs = Vector<String>()
+    tc_runtime_group_needs(&var known, &var needs)
+    var provided = Vector<String>()
+    var refused = driver_group_list("--runtime", lists.groups, &known, &var provided)
+    if refused.len() > 0 {
+        return refused
+    }
+    var unsupported = Vector<String>()
+    if lists.unsupported_named {
+        refused = driver_group_list("--runtime-unsupported", lists.unsupported, &known, &var unsupported)
+        if refused.len() > 0 {
+            return refused
+        }
+    }
+    if unsupported.contains(&"core") {
+        return "--runtime-unsupported names `core`, which every runtime owes: nothing can answer \"not supported\" for memory, output or the executor"
+    }
+    if not provided.contains(&"core") {
+        return "--runtime names no `core`, which every runtime owes: `--runtime=core` is the least list"
+    }
+    var k = 0
+    while k < provided.len() {
+        let name = provided[k]
+        if unsupported.contains(&name) {
+            return "`{name}` is in --runtime and in --runtime-unsupported: a runtime provides a group or answers \"not supported\" for it, not both"
+        }
+        k = k + 1
+    }
+    k = 0
+    while k < provided.len() {
+        let name = provided[k]
+        let at = known.index_of(&name) ?? 0
+        let wanted = needs[at]
+        if wanted.len() > 0 {
+            for need in try! wanted.split(",") {
+                if not provided.contains(&need) {
+                    let why = if unsupported.contains(&need) {
+                        "`{need}` is only in --runtime-unsupported, and the functions of `{name}` would fail in other ways without it"
+                    } else {
+                        "the functions of `{name}` would fail in other ways without it"
+                    }
+                    return "--runtime names `{name}` without `{need}`, which it needs: {why}"
+                }
+            }
+        }
+        k = k + 1
+    }
+    lists.groups = driver_group_join(&known, &provided)
+    lists.unsupported = driver_group_join(&known, &unsupported)
+    ""
+}
+
+// The groups `text` names, in `out`, or why it names none that `known` holds:
+// an unknown group, a group twice, or an empty list. `flag` is the flag it came from.
+func driver_group_list(flag: String, text: String, known: &Vector<String>, out: &var Vector<String>) -> String {
+    if text.len() == 0 {
+        if flag.equals("--runtime") {
+            return "--runtime names no `core`, which every runtime owes: `--runtime=core` is the least list"
+        }
+        return "--runtime-unsupported names no group: leave the flag out to name none"
+    }
+    for name in try! text.split(",") {
+        if not known.contains(&name) {
+            var catalog = StringBuilder()
+            var k = 0
+            while k < known.len() {
+                try! catalog.append(if k == 0 { "" } else if k == known.len() - 1 { " and " } else { ", " })
+                try! catalog.append(known[k])
+                k = k + 1
+            }
+            return "{flag} names `{name}`, which is no group of the runtime: they are {catalog.build()}"
+        }
+        if out.contains(&name) {
+            return "{flag} names `{name}` twice"
+        }
+        try! out.push(name)
+    }
+    ""
+}
+
+// `chosen`'s groups, comma-separated in `known`'s order.
+func driver_group_join(known: &Vector<String>, chosen: &Vector<String>) -> String {
+    var out = StringBuilder()
+    var first = true
+    for name in known {
+        if chosen.contains(&name) {
+            try! out.append(if first { "" } else { "," })
+            try! out.append(name)
+            first = false
+        }
+    }
+    out.build()
 }
 
 // Adds a `NAME=DIR` package mapping; false when the text has no `=`.

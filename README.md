@@ -902,8 +902,8 @@ and flag, including one subcommand per compiler stage (`lex`, `parse`,
 
 ```bash
 sawc build [-O0 | -O1 | -O2 | -Os | -Oz] [-g | -g0] [-c] [--target TRIPLE]
-           [--target-features FEATURES] [--target-cpu NAME] [--freestanding] [--runtime]
-           [--max-task-frame=SIZE] [--module-path NAME=DIR]... [--include-module NAME]...
+           [--target-features FEATURES] [--target-cpu NAME] [--freestanding] [--runtime[=LIST]]
+           [--runtime-unsupported=LIST] [--max-task-frame=SIZE] [--module-path NAME=DIR]... [--include-module NAME]...
            [-W NAME | -Wno-NAME]... [--diagnostics=records|text|auto]
            [--link-object FILE]... [--link-archive FILE]... [--link-library NAME]...
            [--link-library-path DIR]... [--link-framework NAME]... [--link-flag FLAG]... (FILE [-o OUT] | --emit-ll FILE)

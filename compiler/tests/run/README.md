@@ -1006,6 +1006,17 @@ them and leaves libc's `write` undefined; a bare-metal `--runtime` link and
 `runtime_provider_missing_seam.saw` leaves out `__saw_rt_last_raw_code`: with
 `--runtime` it is refused by one `provider.undefined-seam` record naming it,
 nothing written, and with `--runtime -c` its object leaves the seam undefined.
+`runtime_provider_groups.saw` exports a seam of `core`, an optional one and one
+of `network`: built with `-c` under `--runtime` alone or a list that names
+`network` and `threads` it defines the three and writes one module; under a list
+without `network`, or with it only in `--runtime-unsupported`, it is refused by
+one `export.unnamed-group` record, in `build`, `typecheck` and `lint`, for a
+freestanding object too; a provider of the first two stands under
+`--runtime=core`. Each malformed list (an unknown group, one twice, one in both
+lists, one without a group it needs, `core` in the second, none for the
+second, no `core`) is refused with exit status 2 by the three commands. The
+front cache holds a build that names `network`, and a build that differs in the
+lists alone is still refused.
 `cooperative_group_provider.saw` runs a cooperative `TaskGroup` whose tasks
 sleep and pass a message over a channel that is sent to, closed and dropped,
 against the module probe `cooperative_executor_seams.saw`, a single-threaded
