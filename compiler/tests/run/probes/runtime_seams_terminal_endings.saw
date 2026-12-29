@@ -1,5 +1,5 @@
 // probe: stated
-// about: a terminal made raw by `__saw_rt_terminal_set_raw` is put back, as the terminal reads from outside once the program is over, by a return from `main`, `Process.exit`, a panic, `abort`, SIGTERM, SIGHUP, SIGINT from mode 2's key, a fault and a stack overflow, each still ending as it would have; SIGKILL and a stop leave it raw; a signal somebody watches, handles or ignores is theirs, whichever of the watch and the raw terminal came first; and an exit while another thread turns raw mode on and off holds up nobody (SL-1430)
+// about: a terminal made raw by `__saw_rt_terminal_set_raw` is put back, as the terminal reads from outside once the program is over, by a return from `main`, `Process.exit`, a panic, `abort`, SIGTERM, SIGHUP, SIGINT from mode 2's key, a fault and a stack overflow, each still ending as it would have; SIGKILL and a stop leave it raw; a signal somebody watches, handles or ignores is theirs, whichever of the watch and the raw terminal came first; an exit while another thread turns raw mode on and off holds up nobody, the handlers stand from the first raw mode on so a signal between a restore and another thread's raw request ends the process with the terminal as it was, and a raw request on another thread that the end of the process finds waits there for the end and does not panic (SL-1430)
 // speeds: -O0 -O2
 // c helper: runtime_seams_terminal_endings.c
 // leaks: none
@@ -24,7 +24,11 @@
 // prints: panic with abort watched: ended as it should and the terminal as it should be true
 // prints: own handler: ended as it should and the terminal as it should be true
 // prints: ignored signal: ended as it should and the terminal as it should be true
+// prints: a signal between a restore and another thread's raw request: ended as it should and the terminal as it should be true
+// prints: a raw request on another thread while the process exits: ended as it should and the terminal as it should be true
+// prints: a raw request on another thread while a signal ends the process: ended as it should and the terminal as it should be true
 // prints: exit while another thread turns raw mode on and off: 60 of 60 as they should be
+// prints: a signal while two threads turn raw mode on and off: 200 of 200 as they should be
 // Each scenario runs this program again as a child on a pseudo-terminal of the probe's own, with
 // the terminal's other end here, and reads the terminal's attributes from this side afterwards.
 // The scenarios' steps are in the C half; the child's own behavior is `child` below.
@@ -49,6 +53,11 @@ extern "C" {
     func probe_wait_forever()
     func probe_arm_between(number: Int)
     func probe_start_paused_race()
+    func probe_hold(which: Int)
+    func probe_mark_requester()
+    func probe_wait_held()
+    func probe_block_signals_here()
+    func probe_handler_stands(signal_number: Int) -> Int
     func probe_wait_foreground()
     func probe_read_key() -> Int
     func probe_abort()
@@ -66,6 +75,11 @@ static UNWATCHED: Int = 117
 static COOKED: Int = 99
 static INTERRUPT_KEY: Int = 3
 static RACES: Int = 60
+// Signals that end a process whose two threads turn raw mode on and off, each at its own moment.
+static TOGGLE_ENDS: Int = 200
+static WRONG: Int = 120
+static HOLD_UNTIL_THE_END_BEGINS: Int = 1
+static HOLD_BEFORE_ANYTHING: Int = 2
 // The race's lifetimes, in milliseconds, repeat from 0 to this one.
 static LONGEST_RACE_MS: Int = 5
 static NAP_MS: Int = 1
@@ -109,6 +123,21 @@ func await_delivery(signal_number: Int) unsafe {
 func watch(signal_number: Int) unsafe {
     let descriptor = __saw_rt_signal_watch(signal_number)
     if descriptor < 0 { panic("watch refused: {descriptor}") }
+}
+
+// What a raw request does on a thread of its own: it asks, and a refusal is a panic, as a program
+// that says `try!` has it.
+func request_on_a_thread() unsafe {
+    probe_block_signals_here()
+    probe_mark_requester()
+    raw(1)
+}
+
+func toggle() unsafe {
+    for _ in 0..TOGGLES {
+        let _ = __saw_rt_terminal_set_raw(TERMINAL, 1)
+        let _ = __saw_rt_terminal_set_raw(TERMINAL, 0)
+    }
 }
 
 func child(mode: String, delay: Int) unsafe blocking {
@@ -211,6 +240,40 @@ func child(mode: String, delay: Int) unsafe blocking {
         probe_start_paused_race()
         probe_note(READY)
         Process.exit(0)
+    } else if mode.equals("restore_then_request") {
+        // The second request has done nothing yet when the signal comes, and the handlers must
+        // already stand: they were put in by the first raw mode and the restore left them.
+        raw(1)
+        raw(0)
+        probe_hold(HOLD_BEFORE_ANYTHING)
+        var thread = try! Thread.spawn { request_on_a_thread() }
+        thread.detach()
+        probe_wait_held()
+        probe_note(if probe_handler_stands(term) != 0 { READY } else { WRONG })
+        probe_wait_forever()
+    } else if mode.equals("request_while_exit") {
+        probe_hold(HOLD_UNTIL_THE_END_BEGINS)
+        var thread = try! Thread.spawn { request_on_a_thread() }
+        thread.detach()
+        probe_wait_held()
+        probe_note(READY)
+        Process.exit(0)
+    } else if mode.equals("request_while_signal") {
+        probe_hold(HOLD_UNTIL_THE_END_BEGINS)
+        var thread = try! Thread.spawn { request_on_a_thread() }
+        thread.detach()
+        probe_wait_held()
+        probe_note(READY)
+        probe_wait_forever()
+    } else if mode.equals("toggle_ends") {
+        raw(1)
+        raw(0)
+        var first = try! Thread.spawn { toggle() }
+        var second = try! Thread.spawn { toggle() }
+        first.detach()
+        second.detach()
+        probe_note(READY)
+        probe_wait_forever()
     } else if mode.equals("handler_then_raw") {
         probe_install_handler(term)
         raw(1)
@@ -257,7 +320,7 @@ func main() unsafe blocking {
         child(arguments[2], delay)
         return
     }
-    let names = ["return", "exit", "panic", "abort", "segv", "overflow", "term", "hup", "interrupt key", "interrupt key as a byte", "kill", "stop key", "watch before", "watch after", "watch outlives raw", "watch ends while raw", "watch ends and the signal comes at once", "exit beside a raw request that loses its core", "panic with abort watched", "own handler", "ignored signal"]
+    let names = ["return", "exit", "panic", "abort", "segv", "overflow", "term", "hup", "interrupt key", "interrupt key as a byte", "kill", "stop key", "watch before", "watch after", "watch outlives raw", "watch ends while raw", "watch ends and the signal comes at once", "exit beside a raw request that loses its core", "panic with abort watched", "own handler", "ignored signal", "a signal between a restore and another thread's raw request", "a raw request on another thread while the process exits", "a raw request on another thread while a signal ends the process"]
     for i in 0..names.len() {
         print("{names[i]}: ended as it should and the terminal as it should be {scenario(names[i], 0)}")
     }
@@ -265,4 +328,8 @@ func main() unsafe blocking {
     var held = 0
     for delay in 0..RACES { if scenario(race, delay % (LONGEST_RACE_MS + 1)) { held += 1 } }
     print("{race}: {held} of {RACES} as they should be")
+    let toggled = "a signal while two threads turn raw mode on and off"
+    var ended = 0
+    for index in 0..TOGGLE_ENDS { if scenario(toggled, index) { ended += 1 } }
+    print("{toggled}: {ended} of {TOGGLE_ENDS} as they should be")
 }

@@ -1,15 +1,15 @@
 // probe: stated
-// about: a raw terminal's handlers are the runtime's own to put and to take back: none is left after the 0 or after a request that failed, a handler the program installs while the terminal is raw and one it had before a watch stay its own, the runtime's duplicate of the descriptor is close-on-exec and closed by the 0, a `fork` child that exits puts nothing back, and the 0 for a terminal that has gone answers 0 (SL-1430)
+// about: a raw terminal's handlers are the runtime's own: a first request that fails leaves none, and once a raw mode has begun they stand after the 0 and after a request that failed, a handler the program installs while the terminal is raw and one it had before a watch stay its own, the runtime's duplicate of the descriptor is close-on-exec and closed by the 0, a `fork` child that exits puts nothing back, and the 0 for a terminal that has gone answers 0 (SL-1430)
 // speeds: -O0 -O2
 // c helper: runtime_seams_terminal_handlers.c
-// prints: handlers while raw: more than before true, after the 0 as before true, after a request that failed as before true, the next request 0, back 0
+// prints: handlers while raw: more than before true, after a first request that failed as before true, after the 0 as during true, after a later request that failed as during true, the next request 0, back 0
 // prints: the duplicate: one new descriptor true, close-on-exec true, closed by the 0 true
 // prints: a fork child that exits leaves the terminal raw: true
 // prints: a handler installed after the 1 survives the 0: true
 // prints: a watch that ends while raw leaves the program's own handler: true, and a SIG_IGN: true
 // prints: the 0 for a terminal that has gone: 0, then a new request 0, back 0
 // prints: the 0 that fails for another reason: -14, the terminal stays raw: -12, then 0
-// prints: a watch that ends leaves no handler: with no raw terminal true, after the 0 true
+// prints: a watch that ends leaves the dispositions as they were: with no raw terminal true, after the 0 true
 // prints: a signal that ends nothing, once its watch is over, leaves the terminal raw: true
 // There is no leak check: a `fork` child that exits ends under `leaks --atExit`, which hangs it.
 // The terminal is a pseudo-terminal of the probe's own. A stand-in for `tcsetattr` answers one
@@ -49,8 +49,12 @@ func main() unsafe {
     let alarm = __saw_rt_signal_number(ALARM_TAG)
     var terminal = probe_pty_open()
 
-    // Handlers: counted by the signals that are not at their default.
+    // Handlers: counted by the signals that are not at their default. The first request that fails
+    // leaves none; one that succeeds leaves them standing for the rest of the process.
     let before = probe_non_default()
+    probe_tcsetattr_fail(INPUT_OUTPUT_ERROR)
+    let first_refused = __saw_rt_terminal_set_raw(terminal, 1)
+    let after_first = probe_non_default()
     let on = __saw_rt_terminal_set_raw(terminal, 1)
     let during = probe_non_default()
     let off = __saw_rt_terminal_set_raw(terminal, 0)
@@ -60,7 +64,7 @@ func main() unsafe {
     let after_refusal = probe_non_default()
     let next = __saw_rt_terminal_set_raw(terminal, 1)
     let back = __saw_rt_terminal_set_raw(terminal, 0)
-    print("handlers while raw: more than before {on == 0 && during > before}, after the 0 as before {off == 0 && after == before}, after a request that failed as before {refused < 0 && after_refusal == before}, the next request {next}, back {back}")
+    print("handlers while raw: more than before {on == 0 && during > before}, after a first request that failed as before {first_refused < 0 && after_first == before}, after the 0 as during {off == 0 && after == during}, after a later request that failed as during {refused < 0 && after_refusal == during}, the next request {next}, back {back}")
 
     // The runtime's own duplicate of the descriptor.
     probe_fds_keep()
@@ -127,7 +131,7 @@ func main() unsafe {
     let _ = __saw_rt_signal_watch(user1)
     let _ = __saw_rt_terminal_set_raw(fresh, 0)
     __saw_rt_signal_unwatch(user1)
-    print("a watch that ends leaves no handler: with no raw terminal {without_raw}, after the 0 {probe_non_default() == quiet}")
+    print("a watch that ends leaves the dispositions as they were: with no raw terminal {without_raw}, after the 0 {probe_non_default() == quiet}")
 
     // A window that changes its size ends nothing, so its handler is never the raw terminal's.
     let window = __saw_rt_signal_number(WINDOW_TAG)

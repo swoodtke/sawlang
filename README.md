@@ -725,6 +725,11 @@ modules do.
   it 64 KB at a time (and each line, on a terminal); `BufferedReader` hands out
   lines of bytes with their endings. A dropped writer writes what it holds and
   panics if that fails, so no failure is lost without a word.
+- **std.terminal**: `Terminal.of(&file)` and `Terminal.controlling()` give a
+  terminal's size, path and foreground group. `raw()` hands input over a key at a
+  time, unechoed, until the `RawTerminal` it returns is dropped; the runtime puts
+  the terminal back itself at `Process.exit`, a panic, an error out of `main` and
+  any catchable signal that ends the program.
 - **std.signal**: OS signals as suspending events. `SignalWatch.watch(which:)`
   takes a `Signal` case such as `.Terminate` and returns a `Result` holding a
   watch whose `next()` suspends until the signal arrives. `SystemSignal` names any

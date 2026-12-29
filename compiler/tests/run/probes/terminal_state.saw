@@ -1,0 +1,248 @@
+// probe: stated
+// about: std.terminal answers the size, the path and the foreground group of a pseudo-terminal the probe makes, a size nobody set, a change of the size through SIGWINCH, what a file that is no terminal, a closed one, a terminal whose other end is gone and a process with no terminal at all answer, hands the foreground to a child's group and back from the background without being stopped, gives back every descriptor it made when a raw mode is refused or dropped and when a terminal is dropped, and reports a restore the system refuses (SL-1430)
+// speeds: -O0 -O2
+// c helper: terminal_state.c
+// leaks: none
+// prints: state: size 33 101, name as ttyname has it true, the controlling terminal has the same size true
+// prints: state: /dev/null is no terminal true, a closed file is none true
+// prints: state ended 0
+// prints: zero: size 0 0
+// prints: zero ended 0
+// prints: resize: after the window changed 40 120
+// prints: resize ended 0
+// prints: gone: size ok true, drop of the raw mode quiet true
+// prints: gone ended 0
+// prints: detached: no terminal, kind other error, errno 6 true
+// prints: detached ended 0
+// prints: foreground: group is its own true, set to its own ok
+// prints: foreground: refused: group 0 invalid argument, another session's permission denied, nobody's true
+// prints: foreground: the job holds it true, from the background size 33 101, raw and back ok, not stopped
+// prints: foreground: back to its own true
+// prints: foreground ended 0
+// prints: descriptors: a dropped raw mode keeps none true, a refused raw (already exists) keeps none true, a dropped terminal keeps none true
+// prints: descriptors ended 0
+// prints: restore: a refusal is reported as invalid argument, the terminal stays raw true, the next restore is ok true and puts it back true
+// prints: restore ended 0
+// The children are this program run again as the leader of a session, on a new pseudo-terminal of the
+// probe's own, or with none at all. The foreground child hands the foreground to a job it makes,
+// which leaves it a process in the background.
+import std.env.{Env}
+import std.file.{File}
+import std.path.{Path}
+import std.signal.{Signal, SignalWatch}
+import std.systemerror.{SystemError, SystemErrorKind}
+import std.terminal.{Terminal}
+
+extern "C" {
+    func probe_run_session(mode: UnsafePointer<Int8>, rows: Int, columns: Int, controlling: Int) -> Int
+    func probe_pty_open(rows: Int, columns: Int) -> Int
+    func probe_pty_hang_up()
+    func probe_name_is(fd: Int, name: UnsafePointer<Int8>) -> Int
+    func probe_resize(fd: Int, rows: Int, columns: Int)
+    func probe_my_group() -> Int
+    func probe_other_session_group() -> Int
+    func probe_other_session_end()
+    func probe_job_start() -> Int
+    func probe_job_end()
+    func probe_lowest_free() -> Int
+    func probe_tcsetattr_fail(code: Int)
+    func probe_term_cooked(fd: Int) -> Int
+    func strdup(text: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    func free(block: UnsafePointer<Int8>)
+}
+
+static ROWS: Int = 33
+static COLUMNS: Int = 101
+static RESIZED_ROWS: Int = 40
+static RESIZED_COLUMNS: Int = 120
+static MASTER_DESCRIPTOR: Int = 4
+static INT32_MAX: Int = 2147483647
+// The platform's own number for "no such device or address", which no portable kind has.
+static NO_SUCH_DEVICE: Int = 6
+static INVALID_ARGUMENT_NUMBER: Int = 22
+
+func c_text(text: String) unsafe -> UnsafePointer<Int8> {
+    strdup(text.c_string()!)
+}
+
+func input_terminal() unsafe -> Terminal {
+    let input = File.stdin()
+    guard let terminal = try! Terminal.of(&input) else { panic("standard input is no terminal") }
+    return move terminal
+}
+
+func child_state() unsafe -> Result<Void, SystemError> {
+    let terminal = input_terminal()
+    let size = try terminal.size()
+    let path = try terminal.path()
+    let name = c_text(path.as_string())
+    let same_name = probe_name_is(0, name) != 0
+    free(name)
+    let controlling = try Terminal.controlling()
+    // The system names `/dev/tty` itself for what `controlling` opens, so the size is what tells it.
+    let same_terminal = (try controlling.size()) == size
+    print("state: size {size.rows} {size.columns}, name as ttyname has it {same_name}, the controlling terminal has the same size {same_terminal}")
+    let null = try File.open(Path(s: "/dev/null"))
+    var closed = File.stdin()
+    let _ = closed.close()
+    print("state: /dev/null is no terminal {(try Terminal.of(&null)).is_none()}, a closed file is none {(try Terminal.of(&closed)).is_none()}")
+    return
+}
+
+func child_zero() unsafe -> Result<Void, SystemError> {
+    let size = try input_terminal().size()
+    print("zero: size {size.rows} {size.columns}")
+    return
+}
+
+func child_resize() unsafe -> Result<Void, SystemError> {
+    let terminal = input_terminal()
+    let watch = try! SignalWatch.watch(Signal.WindowChanged)
+    probe_resize(MASTER_DESCRIPTOR, RESIZED_ROWS, RESIZED_COLUMNS)
+    try! watch.next()
+    let size = try terminal.size()
+    print("resize: after the window changed {size.rows} {size.columns}")
+    return
+}
+
+// A terminal whose other end goes while the program holds it raw. macOS still answers its size
+// and Linux says `InputOutputFailed`.
+func child_gone() unsafe -> Result<Void, SystemError> {
+    let slave = probe_pty_open(ROWS, COLUMNS)
+    var file = try File.open(Path(s: "/dev/fd/{slave}"))
+    guard let terminal = try Terminal.of(&file) else { panic("no terminal behind the pseudo-terminal") }
+    var raw = try terminal.raw()
+    probe_pty_hang_up()
+    let size_ok = match terminal.size() {
+        case Ok(_) -> true,
+        case Err(e) -> e.kind() == SystemErrorKind.InputOutputFailed
+    }
+    let quiet = match raw.restore() {
+        case Ok(_) -> true,
+        case Err(_) -> false
+    }
+    print("gone: size ok {size_ok}, drop of the raw mode quiet {quiet}")
+    return
+}
+
+func child_detached() unsafe {
+    match Terminal.controlling() {
+        case Ok(_) -> print("detached: found a terminal"),
+        case Err(e) -> print("detached: no terminal, kind {e.kind()}, errno {e.code()} {e.code() == NO_SUCH_DEVICE}")
+    }
+}
+
+func drop_a_raw_mode(terminal: &Terminal) unsafe {
+    let _raw = try! terminal.raw()
+}
+
+func drop_a_terminal() unsafe {
+    let _terminal = input_terminal()
+}
+
+// The lowest descriptor number that is free is the same before and after each of these, so none of
+// them keeps one it made.
+func child_descriptors() unsafe -> Result<Void, SystemError> {
+    let terminal = input_terminal()
+    let base = probe_lowest_free()
+    drop_a_raw_mode(&terminal)
+    let after_raw_drop = probe_lowest_free()
+    var held = try terminal.raw()
+    let with_raw = probe_lowest_free()
+    let refusal = match terminal.raw() {
+        case Ok(_) -> "accepted",
+        case Err(e) -> "{e.kind()}"
+    }
+    let after_refusal = probe_lowest_free()
+    try held.restore()
+    let before_terminal = probe_lowest_free()
+    drop_a_terminal()
+    let after_terminal_drop = probe_lowest_free()
+    print("descriptors: a dropped raw mode keeps none {after_raw_drop == base}, a refused raw ({refusal}) keeps none {after_refusal == with_raw}, a dropped terminal keeps none {after_terminal_drop == before_terminal}")
+    return
+}
+
+// The system refuses the put-back once.
+func child_restore() unsafe -> Result<Void, SystemError> {
+    let terminal = input_terminal()
+    var raw = try terminal.raw()
+    probe_tcsetattr_fail(INVALID_ARGUMENT_NUMBER)
+    let reported = match raw.restore() {
+        case Ok(_) -> "not reported",
+        case Err(e) -> "reported as {e.kind()}"
+    }
+    let stays_raw = probe_term_cooked(0) == 0
+    let next_ok = match raw.restore() {
+        case Ok(_) -> true,
+        case Err(_) -> false
+    }
+    print("restore: a refusal is {reported}, the terminal stays raw {stays_raw}, the next restore is ok {next_ok} and puts it back {probe_term_cooked(0) != 0}")
+    return
+}
+
+func child_foreground() unsafe -> Result<Void, SystemError> {
+    let terminal = input_terminal()
+    let own = probe_my_group()
+    let is_own = (try terminal.foreground_group()) == own
+    try terminal.set_foreground_group(own)
+    print("foreground: group is its own {is_own}, set to its own ok")
+    let zero = match terminal.set_foreground_group(0) {
+        case Ok(_) -> "accepted",
+        case Err(e) -> "{e.kind()}"
+    }
+    let other = probe_other_session_group()
+    let foreign = match terminal.set_foreground_group(other) {
+        case Ok(_) -> "accepted",
+        case Err(e) -> "{e.kind()}"
+    }
+    probe_other_session_end()
+    // A group nobody has is `NotFound` on Linux and `InvalidArgument` on macOS.
+    let nobody = match terminal.set_foreground_group(INT32_MAX) {
+        case Ok(_) -> false,
+        case Err(e) -> e.kind() == SystemErrorKind.NotFound || e.kind() == SystemErrorKind.InvalidArgument
+    }
+    print("foreground: refused: group 0 {zero}, another session's {foreign}, nobody's {nobody}")
+    let job = probe_job_start()
+    try terminal.set_foreground_group(job)
+    // From here the caller is in the background: each call below would stop it by SIGTTOU unless
+    // std asks for it not to.
+    let holds = (try terminal.foreground_group()) == job
+    let size = try terminal.size()
+    var raw = try terminal.raw()
+    try raw.restore()
+    print("foreground: the job holds it {holds}, from the background size {size.rows} {size.columns}, raw and back ok, not stopped")
+    try terminal.set_foreground_group(own)
+    print("foreground: back to its own {(try terminal.foreground_group()) == own}")
+    probe_job_end()
+    return
+}
+
+func run(mode: String, rows: Int, columns: Int, controlling: Int) unsafe {
+    let name = c_text(mode)
+    print("{mode} ended {probe_run_session(name, rows, columns, controlling)}")
+    free(name)
+}
+
+func main() unsafe -> Result<Void, SystemError> {
+    let arguments = try! Env.args()
+    if arguments.len() > 2 {
+        let mode = arguments[2]
+        if mode.equals("state") { return child_state() }
+        if mode.equals("zero") { return child_zero() }
+        if mode.equals("resize") { return child_resize() }
+        if mode.equals("gone") { return child_gone() }
+        if mode.equals("detached") { child_detached(); return }
+        if mode.equals("descriptors") { return child_descriptors() }
+        if mode.equals("restore") { return child_restore() }
+        return child_foreground()
+    }
+    run("state", ROWS, COLUMNS, 1)
+    run("zero", 0, 0, 1)
+    run("resize", ROWS, COLUMNS, 1)
+    run("gone", ROWS, COLUMNS, 1)
+    run("detached", 0, 0, 0)
+    run("foreground", ROWS, COLUMNS, 1)
+    run("descriptors", ROWS, COLUMNS, 1)
+    run("restore", ROWS, COLUMNS, 1)
+    return
+}

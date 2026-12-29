@@ -1,0 +1,209 @@
+// probe: stated
+// about: std.terminal puts the terminal back at every end that can be caught, as the terminal reads from outside once the program is over: a return, Process.exit, a panic, an error out of main, a drop in the middle, a restore called twice, a value dropped after a later raw mode, and SIGTERM, SIGHUP; a signal the program watches is its own, SIGKILL and a stop key leave the terminal raw; a second raw mode is AlreadyExists; the keys arrive as bytes without signals and send them with signals; and a task that ends the raw mode under a task that reads keys (SL-1430)
+// speeds: -O0 -O2
+// c helper: terminal_ends.c
+// leaks: none
+// prints: return: ended as it should and the terminal as it should be true
+// prints: exit: ended as it should and the terminal as it should be true
+// prints: panic: ended as it should and the terminal as it should be true
+// prints: error out of main: ended as it should and the terminal as it should be true
+// prints: term: ended as it should and the terminal as it should be true
+// prints: hup: ended as it should and the terminal as it should be true
+// prints: kill: ended as it should and the terminal as it should be true
+// prints: drop in the middle: ended as it should and the terminal as it should be true
+// prints: restore twice: ended as it should and the terminal as it should be true
+// prints: dropped value does not undo a later raw: ended as it should and the terminal as it should be true
+// prints: a second raw: ended as it should and the terminal as it should be true
+// prints: watched signal: ended as it should and the terminal as it should be true
+// prints: interrupt key without signals: ended as it should and the terminal as it should be true
+// prints: interrupt key with signals: ended as it should and the terminal as it should be true
+// prints: stop key with signals: ended as it should and the terminal as it should be true
+// prints: keys without signals: ended as it should and the terminal as it should be true
+// prints: a task ends the raw mode under a reader: ended as it should and the terminal as it should be true
+// Each scenario runs this program again as a child on a pseudo-terminal of the probe's own, with the
+// terminal's other end here, and reads the terminal's attributes from this side afterwards. The
+// scenarios' steps are in the C half; the child's own behavior is `child` below. SIGKILL and a
+// stop leave the terminal raw, as the module says.
+import std.channel.{Channel}
+import std.env.{Env}
+import std.file.{File}
+import std.path.{Path}
+import std.process.{Process}
+import std.signal.{Signal, SignalWatch}
+import std.systemerror.{SystemError, SystemErrorKind}
+import std.terminal.{Terminal, RawTerminal}
+
+extern "C" {
+    func probe_supervise(mode: UnsafePointer<Int8>)
+    func probe_scenario(name: UnsafePointer<Int8>, term: Int, hup: Int, intr: Int, tstp: Int, kil: Int, abrt: Int) -> Int
+    func probe_host_signal(which: Int) -> Int
+    func probe_note(byte: Int)
+    func probe_wait_forever()
+    func probe_wait_foreground()
+    func strdup(text: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    func free(block: UnsafePointer<Int8>)
+}
+
+static READY: Int = 114
+static COOKED: Int = 99
+static GOT: Int = 103
+static REFUSED: Int = 101
+static OTHER: Int = 120
+static INTERRUPT_KEY: Int = 3
+static QUIT_BYTE: Int = 113
+static END_BYTE: Int = 122
+static KEYS: Int = 5
+static EXIT_CODE: Int = 3
+static OTHER_CODE: Int = 9
+
+func c_text(text: String) unsafe -> UnsafePointer<Int8> {
+    strdup(text.c_string()!)
+}
+
+func terminal_of_input() unsafe -> Terminal {
+    let input = File.stdin()
+    guard let terminal = try! Terminal.of(&input) else { panic("standard input is no terminal") }
+    return move terminal
+}
+
+// A raw mode that lasts for this call alone.
+func raw_for_a_while(terminal: &Terminal) unsafe -> Result<Void, SystemError> {
+    let _raw = try terminal.raw()
+    probe_note(READY)
+    return
+}
+
+// Ends a raw mode by dropping it.
+func let_go(raw: RawTerminal) {}
+
+func read_keys(wake: Channel<Int>) unsafe {
+    var input = File.stdin()
+    while {
+        let data = try! input.read(size: 1)
+        if data.is_empty() { break }
+        let byte = data[0] as Int
+        probe_note(byte)
+        if byte == QUIT_BYTE { try! wake.send(1) }
+        if byte == END_BYTE { break }
+    }
+}
+
+func end_raw(wake: Channel<Int>) unsafe {
+    let terminal = terminal_of_input()
+    var raw = try! terminal.raw()
+    probe_note(READY)
+    let _ = try! wake.receive()
+    try! raw.restore()
+    probe_note(COOKED)
+}
+
+func child(mode: String) unsafe -> Result<Void, SystemError> {
+    probe_wait_foreground()
+    let terminal = terminal_of_input()
+    if mode.equals("return") {
+        let _raw = try terminal.raw()
+        probe_note(READY)
+    } else if mode.equals("exit") {
+        let _raw = try terminal.raw()
+        probe_note(READY)
+        Process.exit(EXIT_CODE)
+    } else if mode.equals("panic") {
+        let _raw = try terminal.raw()
+        probe_note(READY)
+        panic("the terminal comes back")
+    } else if mode.equals("error") {
+        let _raw = try terminal.raw()
+        probe_note(READY)
+        let _file = try File.open(Path(s: "/nonexistent/terminal-probe"))
+    } else if mode.equals("wait") {
+        let _raw = try terminal.raw()
+        probe_note(READY)
+        probe_wait_forever()
+    } else if mode.equals("drop") {
+        try raw_for_a_while(&terminal)
+        probe_note(COOKED)
+        probe_wait_forever()
+    } else if mode.equals("restore_twice") {
+        var raw = try terminal.raw()
+        probe_note(READY)
+        try raw.restore()
+        probe_note(COOKED)
+        try raw.restore()
+        probe_note(COOKED)
+        probe_wait_forever()
+    } else if mode.equals("stale_drop") {
+        var first = try terminal.raw()
+        try first.restore()
+        probe_note(COOKED)
+        let _second = try terminal.raw()
+        let_go(move first)
+        probe_note(READY)
+        probe_wait_forever()
+    } else if mode.equals("second") {
+        let _first = try terminal.raw()
+        match terminal.raw() {
+            case Ok(_) -> probe_note(OTHER),
+            case Err(e) -> probe_note(if e.kind() == SystemErrorKind.AlreadyExists { REFUSED } else { OTHER })
+        }
+        probe_note(READY)
+        probe_wait_forever()
+    } else if mode.equals("watched") {
+        let watch = try! SignalWatch.watch(Signal.Terminate)
+        let _raw = try terminal.raw()
+        probe_note(READY)
+        try! watch.next()
+        probe_note(GOT)
+        probe_wait_forever()
+    } else if mode.equals("interrupt_byte") {
+        var input = File.stdin()
+        let _raw = try terminal.raw()
+        probe_note(READY)
+        let data = try input.read(size: 1)
+        Process.exit(if (data[0] as Int) == INTERRUPT_KEY { 0 } else { OTHER_CODE })
+    } else if mode.equals("signals_wait") {
+        let _raw = try terminal.raw(signals: true)
+        probe_note(READY)
+        probe_wait_forever()
+    } else if mode.equals("keys") {
+        var input = File.stdin()
+        let _raw = try terminal.raw()
+        probe_note(READY)
+        for _ in 0..KEYS {
+            let data = try input.read(size: 1)
+            probe_note(data[0] as Int)
+        }
+    } else {
+        let wake = try! Channel<Int>()
+        let group = TaskGroup()
+        group.spawn(read_keys(wake))
+        group.spawn(end_raw(wake))
+        group.join()
+    }
+    return
+}
+
+func scenario(name: String) unsafe -> Bool {
+    let text = c_text(name)
+    let held = probe_scenario(text, probe_host_signal(0), probe_host_signal(1), probe_host_signal(2), probe_host_signal(3), probe_host_signal(4), probe_host_signal(5)) != 0
+    free(text)
+    held
+}
+
+func main() unsafe -> Result<Void, SystemError> {
+    let arguments = try! Env.args()
+    if arguments.len() > 3 && arguments[2].equals("supervise") {
+        let mode = c_text(arguments[3])
+        probe_supervise(mode)
+        return
+    }
+    if arguments.len() > 2 {
+        return child(arguments[2])
+    }
+    let names = ["return", "exit", "panic", "error out of main", "term", "hup", "kill", "drop in the middle", "restore twice", "dropped value does not undo a later raw", "a second raw", "watched signal", "interrupt key without signals", "interrupt key with signals", "stop key with signals", "keys without signals", "a task ends the raw mode under a reader"]
+    for i in 0..names.len() {
+        let name = names[i]
+        if arguments.len() == 2 && not arguments[1].equals(name) { continue }
+        print("{name}: ended as it should and the terminal as it should be {scenario(name)}")
+    }
+    return
+}

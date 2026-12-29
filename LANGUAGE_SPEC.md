@@ -19533,6 +19533,35 @@ through `Command` begins at the defaults again). Only the child changes: this
 process's dispositions, a `SignalWatch` of the same signal and a raw terminal's
 handlers stay as they are. `SIGKILL` and `SIGSTOP` are `InvalidArgument`.
 
+**The terminal.** `std.terminal` has `Terminal`, which holds a descriptor of its own for
+the terminal behind a file (`Terminal.of(&file)`, `None` when no terminal is behind it)
+or for the one the process belongs to (`Terminal.controlling()`, an error when the
+system has none: `Unknown` with the platform's `ENXIO` on macOS and Linux). `size()`
+gives rows and columns, `0` and `0` when the terminal does not know; `path()` gives
+the path `tty` prints; a change of the size is `Signal.WindowChanged` and a new
+`size()`. `foreground_group()` and `set_foreground_group(group)` read and change the
+foreground group, and neither stops a process that is in the background.
+`raw(signals: false)` returns a `RawTerminal` and hands input over a key at a time,
+unechoed, and without translating Return (byte 13); output keeps turning `\n` into a
+new line. In raw mode Ctrl-C, Ctrl-Z and Ctrl-\ arrive as the bytes 3, 26 and 28,
+and `signals: true` keeps them sending `SIGINT`, `SIGTSTP` and `SIGQUIT`. One
+terminal is raw in a process at a time: a second `raw` is `AlreadyExists`. The
+`RawTerminal` puts the terminal back when it is dropped or `restore()` is called,
+once: a value that was restored sends nothing at its drop, so it never undoes the
+raw mode a later `raw` made. The runtime also puts the terminal back, whatever the
+program does, when it ends by `Process.exit`, a panic, an error out of `main`, a
+return from `main` or a stack overflow, and when a signal ends it whose default
+action ends the process and that can be caught (the process still ends by that
+signal). A signal the program watches or handles is the program's: the terminal then
+stays raw until the value is dropped. `SIGKILL` leaves the terminal raw; a stop
+(Ctrl-Z with `signals: true`, `SIGSTOP`, `SIGTTIN`, `SIGTTOU`) leaves it raw until the
+program goes on; a child started meanwhile inherits it; and two programs in one
+foreground group see each other's setting. On sawos the terminal's server puts it
+back for every end. A file with no terminal behind it, a closed one and a terminal
+whose other end has gone: `Terminal.of` answers `None` for the first two; a terminal
+that has gone answers its size as before on macOS and `InputOutputFailed` on
+Linux, and its `restore` and drop are quiet, since nothing is left to put back.
+
 **Ending the process.** `Process.exit(code:) -> Never` ends the process at once.
 No deinit runs, no background task or group is cancelled or joined, and other
 threads stop where they are; output already printed is out, bytes a
@@ -19736,7 +19765,7 @@ references no `__atomic_*` routine at any width it accepts. Freestanding
 programs may use `core` and the `alloc`-layer types (`String`, `Vector`, `Map`,
 `Data`, `StringBuilder`, `Path`), which allocate only through the seams; the
 hosted-only modules (`File`, `process` (`Command`), `Env`, `Directory`, `time`,
-`net`, `signal`, `console`, `buffered`) are unavailable: importing one is refused at the import
+`net`, `signal`, `console`, `buffered`, `terminal`) are unavailable: importing one is refused at the import
 (`import.hosted-only`). See `designs/19-freestanding-profile.md` for the full design.
 
 A freestanding object defines the C routines LLVM calls on its own, so the

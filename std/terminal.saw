@@ -1,0 +1,320 @@
+//! The terminal: its size and name, raw mode that is always put back, and the
+//! foreground group.
+//!
+//! `Terminal.of(&file)` holds the terminal behind a file, and
+//! `Terminal.controlling()` the one this process belongs to. `raw()` hands input
+//! over a key at a time, unechoed, until the `RawTerminal` it returns is dropped
+//! or `restore()` is called.
+//!
+//! ```saw
+//! import std.file.{File}
+//! import std.systemerror.{SystemError}
+//! import std.terminal.{Terminal}
+//!
+//! func main() -> Result<Void, SystemError> {
+//!     var input = File.stdin()
+//!     guard let terminal = try Terminal.of(&input) else { return }
+//!     var raw = try terminal.raw()
+//!     let key = try input.read(size: 1)
+//!     try raw.restore()
+//!     if key.is_empty() { return }
+//!     print("key {key[0]}")
+//! }
+//! ```
+//!
+//! Hosted only: a freestanding target has no terminal to ask.
+//!
+//! **What puts the terminal back.** From `raw()` until the value is dropped or
+//! restored, the runtime puts the terminal back itself when the process ends by
+//! `Process.exit`, a panic, an error out of `main`, a return from `main`, a stack
+//! overflow, or a signal whose default action ends the process and that can be
+//! caught; the process still ends by that signal. A signal the program watches
+//! (`SignalWatch`) or handles is the program's, and the terminal stays raw until
+//! the value is dropped or the process ends some other way. On sawos the
+//! terminal's server puts the terminal back when the process goes, whatever ended it.
+//!
+//! **What does not.** `SIGKILL` cannot be caught and leaves the terminal raw. A
+//! stop (`SIGTSTP` from Ctrl-Z with `signals: true`, `SIGSTOP`, `SIGTTIN`,
+//! `SIGTTOU`) leaves it raw until the program goes on, so a shell that takes the
+//! terminal back finds it unechoed. A process made by `fork` in C that ends
+//! without `exec` puts nothing back.
+//!
+//! **Raw mode belongs to the terminal, not to the program.** A child that is
+//! started while the terminal is raw inherits it, and two programs in one
+//! foreground group see each other's setting. Only one terminal is raw in a
+//! process at a time.
+
+import std.env.{c_string_length}
+import std.file.{File}
+import std.path.{Path, system_text}
+import std.systemerror.{SystemError}
+
+extern "C" {
+    func __saw_rt_descriptor_close(fd: Int) -> Int
+    // A close-on-exec duplicate numbered `lowest` or above, or a negated tag.
+    func __saw_rt_descriptor_duplicate(fd: Int, lowest: Int) safe -> Int
+    func __saw_rt_descriptor_is_terminal(fd: Int) safe -> Int
+    func __saw_rt_terminal_size(fd: Int, out: UnsafePointer<Int>) -> Int
+    func __saw_rt_terminal_name(fd: Int, status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>?
+    func __saw_rt_terminal_set_raw(fd: Int, mode: Int) -> Int
+    func __saw_rt_terminal_group(fd: Int) -> Int
+    func __saw_rt_terminal_set_group(fd: Int, group: Int) -> Int
+    func __saw_rt_release_text(text: UnsafePointer<Int8>)
+}
+
+// The modes of `__saw_rt_terminal_set_raw`.
+enum RawMode: Int {
+    case Cooked = 0,
+    case Raw = 1,
+    case RawWithSignals = 2
+}
+
+// A duplicate of a descriptor is numbered above the three standard streams, so
+// that dropping a terminal never closes one of them.
+static LOWEST_DESCRIPTOR: Int = 3
+static CLOSED: Int = -1
+static SIZE_WORDS: Int = 2
+
+/// The size of a terminal in character cells.
+///
+/// Both are `0` when the terminal does not know its size.
+public struct TerminalSize {
+    /// The number of rows.
+    rows: Int
+    /// The number of columns.
+    columns: Int
+}
+
+/// A terminal, held by a descriptor of its own: dropping the file it came from
+/// changes nothing, and dropping the terminal closes only its own descriptor.
+public struct Terminal {
+    private descriptor: Int
+}
+
+extension Terminal {
+    /// Returns the terminal behind `file`, or `None` when no terminal is behind
+    /// it: a pipe, a regular file, a closed file.
+    ///
+    /// Returns `Err(SystemError)` when the system cannot give the terminal a
+    /// descriptor of its own, as `ResourcesExhausted` when none is left.
+    ///
+    /// ```saw
+    /// import std.file.{File}
+    /// import std.systemerror.{SystemError}
+    /// import std.terminal.{Terminal}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     let output = File.stdout()
+    ///     if let terminal = try Terminal.of(&output) {
+    ///         let size = try terminal.size()
+    ///         print("{size.rows} rows, {size.columns} columns")
+    ///     } else {
+    ///         print("not a terminal")
+    ///     }
+    /// }
+    /// ```
+    public static func of(file: &File) unsafe -> Result<Terminal?, SystemError> {
+        let fd = file.descriptor_number()
+        if fd < 0 || __saw_rt_descriptor_is_terminal(fd) != 1 {
+            return None
+        }
+        let copy = __saw_rt_descriptor_duplicate(fd, LOWEST_DESCRIPTOR)
+        if copy < 0 {
+            return SystemError.of("terminal", 0 - copy)
+        }
+        Terminal(descriptor: copy)
+    }
+
+    /// Opens the terminal this process belongs to, as `/dev/tty` names it.
+    ///
+    /// Returns `Err(SystemError)` with the reason the open failed. A process with
+    /// no controlling terminal, as one started by a service manager, gets the
+    /// system's refusal of the open: `Unknown` with the platform's `ENXIO` on
+    /// macOS and Linux. A system with no `/dev/tty`, as sawos may be, answers
+    /// `NotFound`.
+    public static func controlling() unsafe -> Result<Terminal, SystemError> {
+        var file = try File.open(Path(s: "/dev/tty"))
+        Terminal(descriptor: file.released())
+    }
+
+    /// Returns the terminal's size.
+    ///
+    /// Returns `Err(SystemError)` when the system cannot say: `InputOutputFailed`
+    /// on Linux for a terminal whose other end has gone, where macOS still answers.
+    /// A terminal that does not know its size answers `0` and `0`. A program
+    /// that wants to follow a window as it changes watches `Signal.WindowChanged`
+    /// and asks again after each delivery.
+    public func size(&self) unsafe -> Result<TerminalSize, SystemError> {
+        var out = [0; SIZE_WORDS]
+        let status = __saw_rt_terminal_size(self.descriptor, (&var out[0]) as UnsafePointer<Int>)
+        if status != 0 {
+            return SystemError.of("terminal size", 0 - status)
+        }
+        TerminalSize(rows: out[0], columns: out[1])
+    }
+
+    /// Returns the terminal's path, as `tty` prints it.
+    ///
+    /// Returns `Err(SystemError)` with the reason the system gave, and
+    /// `InvalidUtf8` for a path that is not text.
+    public func path(&self) unsafe -> Result<Path, SystemError> {
+        var status = 0
+        guard let found = __saw_rt_terminal_name(self.descriptor, (&var status) as UnsafePointer<Int>) else {
+            return SystemError.of("terminal path", status)
+        }
+        let decoded = system_text("terminal path", found, c_string_length(found))
+        __saw_rt_release_text(found)
+        return Path(s: try decoded)
+    }
+
+    /// Hands input over a key at a time, unechoed, until the result is dropped or
+    /// restored.
+    ///
+    /// No line editing, no echo, no translation of the Return key (it arrives as
+    /// byte 13), and no flow control keys: every key arrives as the bytes it
+    /// sends. Output is untouched, so `\n` still starts a new line.
+    ///
+    /// With `signals: false`, Ctrl-C, Ctrl-Z and Ctrl-\ arrive as the bytes 3, 26
+    /// and 28, and send no signal. With `signals: true` they keep sending
+    /// `SIGINT`, `SIGTSTP` and `SIGQUIT`, which end or stop the program as they
+    /// would in cooked mode, for a program that edits a line and leaves the rest
+    /// to the shell.
+    ///
+    /// Returns `Err(SystemError)`: `AlreadyExists` when a terminal is raw already
+    /// in this process, and the system's reason when the terminal cannot be read
+    /// or changed. A terminal that fails leaves nothing raw. A call on another
+    /// thread while the process is ending waits there for the end, ten seconds at
+    /// most, so `try!` on it does not panic in place of the signal or the exit.
+    ///
+    /// A stop leaves the terminal raw until the program goes on, `SIGKILL` leaves
+    /// it raw, and a child started meanwhile inherits it.
+    ///
+    /// ```saw
+    /// import std.file.{File}
+    /// import std.systemerror.{SystemError, SystemErrorKind}
+    /// import std.terminal.{Terminal}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     var input = File.stdin()
+    ///     guard let terminal = try Terminal.of(&input) else { return }
+    ///     let _first = try terminal.raw(signals: true)
+    ///     match terminal.raw() {
+    ///         case Ok(_) -> print("two at once"),
+    ///         case Err(e) -> print("second refused: {e.kind() == SystemErrorKind.AlreadyExists}")
+    ///     }
+    ///     // prints: second refused: true
+    /// }
+    /// ```
+    public func raw(&self, signals: Bool = false) unsafe -> Result<RawTerminal, SystemError> {
+        let copy = __saw_rt_descriptor_duplicate(self.descriptor, LOWEST_DESCRIPTOR)
+        if copy < 0 {
+            return SystemError.of("terminal raw", 0 - copy)
+        }
+        let mode = if signals { RawMode.RawWithSignals } else { RawMode.Raw }
+        let status = __saw_rt_terminal_set_raw(copy, mode as Int)
+        if status != 0 {
+            // Built before the close, which would replace the raw code.
+            let error = SystemError.of("terminal raw", 0 - status)
+            let _ = __saw_rt_descriptor_close(copy)
+            return error
+        }
+        RawTerminal(descriptor: copy, active: true)
+    }
+
+    /// Returns the foreground group of the terminal, the one its keys' signals go to.
+    ///
+    /// A background process may ask. Returns `Err(SystemError)` when the terminal
+    /// is not this process's controlling terminal, as `Unknown` with the platform's
+    /// `ENOTTY`.
+    public func foreground_group(&self) unsafe -> Result<Int, SystemError> {
+        let group = __saw_rt_terminal_group(self.descriptor)
+        if group < 0 {
+            return SystemError.of("terminal foreground group", 0 - group)
+        }
+        group
+    }
+
+    /// Makes `group` the foreground group.
+    ///
+    /// A process in the background asks without being stopped. A shell that
+    /// starts a job sets the job's group after `spawn`, then sends the group
+    /// `SIGCONT`, since a child that reads the terminal first is stopped.
+    ///
+    /// Returns `Err(SystemError)`: `InvalidArgument` for a `group` below 1,
+    /// `PermissionDenied` for a group of another session, and `NotFound` on Linux
+    /// and `InvalidArgument` on macOS for a group nobody has.
+    public func set_foreground_group(&self, group: Int) unsafe -> Result<Void, SystemError> {
+        let status = __saw_rt_terminal_set_group(self.descriptor, group)
+        if status != 0 {
+            return SystemError.of("terminal set foreground group", 0 - status)
+        }
+        return
+    }
+}
+
+/// `Terminal` is move-only; its deinit closes its descriptor.
+extension Terminal: NoCopy {
+    /// Closes the terminal's own descriptor. The terminal itself is untouched.
+    public func deinit(&var self) unsafe {
+        let _ = __saw_rt_descriptor_close(self.descriptor)
+    }
+}
+
+/// The raw mode of a terminal, which lasts as long as this value.
+///
+/// Dropping it puts the terminal back as it was, once. A value that was restored
+/// already sends nothing at its drop, so it never undoes the raw mode of a later
+/// `raw()`.
+public struct RawTerminal {
+    private descriptor: Int
+    // Whether this value still holds the raw mode.
+    private active: Bool
+}
+
+extension RawTerminal {
+    /// Puts the terminal back as it was, and reports a failure.
+    ///
+    /// A second call, and a call after the terminal went away, answer `Ok`. When
+    /// the system refuses, the terminal stays raw, this value keeps the raw mode
+    /// and the drop tries again; the runtime also tries at the process's end.
+    ///
+    /// ```saw
+    /// import std.file.{File}
+    /// import std.systemerror.{SystemError}
+    /// import std.terminal.{Terminal}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     let input = File.stdin()
+    ///     guard let terminal = try Terminal.of(&input) else { return }
+    ///     var raw = try terminal.raw()
+    ///     try raw.restore()
+    ///     try raw.restore()
+    /// }
+    /// ```
+    public func restore(&var self) unsafe -> Result<Void, SystemError> {
+        if not self.active {
+            return
+        }
+        let status = __saw_rt_terminal_set_raw(self.descriptor, RawMode.Cooked as Int)
+        if status != 0 {
+            return SystemError.of("terminal restore", 0 - status)
+        }
+        self.active = false
+        return
+    }
+}
+
+/// `RawTerminal` is move-only; its deinit puts the terminal back.
+extension RawTerminal: NoCopy {
+    /// Puts the terminal back as it was if this value still holds the raw mode,
+    /// and closes its descriptor.
+    ///
+    /// A drop cannot report a failure, and none is hidden: a refusal leaves the
+    /// terminal raw for the runtime to put back when the process ends.
+    public func deinit(&var self) unsafe {
+        if self.active {
+            let _ = __saw_rt_terminal_set_raw(self.descriptor, RawMode.Cooked as Int)
+        }
+        let _ = __saw_rt_descriptor_close(self.descriptor)
+    }
+}

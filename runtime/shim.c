@@ -2286,11 +2286,14 @@ static void __saw_sig_discard(int s) {
  *      so the process still ends by that signal.
  *   3. A watch that begins while that handler is installed saves it as the
  *      watch's "previous" disposition (state 2), and the watch's end installs
- *      it again if the terminal is still raw. A watch that ends while the
- *      terminal is raw, over a default disposition, installs the handler.
- *   4. The terminal's 0 takes the handler out of each signal that still has
- *      it, and out of each watch's saved disposition, and leaves any other
- *      handler alone.
+ *      it again. A watch that ends after a raw mode has begun, over a default
+ *      disposition, installs the handler.
+ *   4. Nothing takes the handler out once a raw mode has begun (a request
+ *      that fails before any has succeeded excepted): the 0 leaves it where it
+ *      stands until the process ends. A handler that stands over a cooked
+ *      terminal puts nothing back and ends the process as the default would,
+ *      which keeps a signal that comes between two raw modes from ending the
+ *      process while another thread is still making the terminal raw.
  * The stack-overflow handler (`saw_fault_handler`) puts the terminal back
  * itself, so SIGSEGV and SIGBUS are not touched where it stands.
  *
@@ -2322,6 +2325,14 @@ static volatile pid_t saw_term_owner;
 static unsigned saw_term_seq;
 static int saw_term_raw;
 static int saw_term_closing;
+/* The thread that began the end, which cannot wait for it: `closer` is
+ * written once, before `closer_known` is set. */
+static pthread_t saw_term_closer;
+static int saw_term_closer_claimed;
+static int saw_term_closer_known;
+/* Under `__saw_sig_m`: whether a raw mode has stood since the handlers were
+ * installed, so a watch that ends puts the handler back whatever the terminal. */
+static int saw_term_armed;
 /* Nonzero while a thread is about to change the terminal to raw or is doing it. */
 static int saw_term_in_flight;
 static int saw_term_exit_registered;
@@ -2401,6 +2412,10 @@ static void saw_terminal_put_back(void) {
  * yet changed the terminal does not, and a thread that is changing it is waited
  * for and its change undone. */
 static void saw_terminal_restore(void) {
+    if (!__atomic_exchange_n(&saw_term_closer_claimed, 1, __ATOMIC_SEQ_CST)) {
+        saw_term_closer = pthread_self();
+        __atomic_store_n(&saw_term_closer_known, 1, __ATOMIC_SEQ_CST);
+    }
     __atomic_store_n(&saw_term_closing, 1, __ATOMIC_SEQ_CST);
     saw_terminal_put_back();
     if (__atomic_load_n(&saw_term_in_flight, __ATOMIC_SEQ_CST)) {
@@ -2450,7 +2465,7 @@ static void saw_terminal_claim_all(void) {
     }
 }
 
-/* Rule 4, at the end. The caller holds `__saw_sig_m`. */
+/* Rule 4, for a first raw mode that failed. The caller holds `__saw_sig_m`. */
 static void saw_terminal_release_all(void) {
     for (int s = 1; s < NSIG; s++) {
         if (saw_term_state[s] == 1) {
@@ -2472,13 +2487,14 @@ static void saw_terminal_watch_began(int s) {
 }
 
 /* Rule 3, as a watch of `s` ends: whether the raw terminal's handler takes the
- * watch's place, in one step, where the disposition to return to is the default. */
+ * watch's place, in one step, where the disposition to return to is the default
+ * and a raw mode has begun. */
 static int saw_terminal_takes_over(int s) {
     if (saw_term_state[s] == 2) {
         saw_term_state[s] = 1;
         return 0;
     }
-    if (!__atomic_load_n(&saw_term_raw, __ATOMIC_SEQ_CST) || !saw_terminal_ends(s) ||
+    if (!saw_term_armed || !saw_terminal_ends(s) ||
         !saw_disposition_is_default(&__saw_sig_old[s])) return 0;
     saw_terminal_claim(s);
     return saw_term_state[s] == 1;
@@ -2494,6 +2510,31 @@ static long saw_failure(void) {
     int code = errno;
     long tag = __saw_rt_last_syserror();
     return -(code == ESRCH ? SAW_TAG_NOT_FOUND : tag);
+}
+
+/* How long a raw request that finds the process ending waits for the end, in
+ * milliseconds. The end comes by a signal's default action, `exit` or an abort
+ * as soon as the thread that began it is done, so the wait is the end's own
+ * time; the limit only keeps a program whose exit handlers wait for this thread
+ * from hanging. */
+#define SAW_TERMINAL_END_WAIT_MS 10000
+
+/* What a raw request answers once the process's end has begun: it waits there
+ * for the end, and the answer is `-Other` only when the end has not come within
+ * the limit, or when this thread is the one that is ending the process, which
+ * cannot wait for itself. The caller holds no lock. */
+static long saw_terminal_awaits_end(void) {
+    struct timespec start, now;
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    for (;;) {
+        if (__atomic_load_n(&saw_term_closer_known, __ATOMIC_SEQ_CST) && pthread_equal(saw_term_closer, pthread_self()))
+            break;
+        poll(NULL, 0, 10);
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        long waited = (long)(now.tv_sec - start.tv_sec) * 1000 + (now.tv_nsec - start.tv_nsec) / 1000000;
+        if (waited >= SAW_TERMINAL_END_WAIT_MS) break;
+    }
+    return -SAW_TAG_OTHER;
 }
 
 /* 1 raw, 2 raw with the keys that send signals, 0 as it was. */
@@ -2514,7 +2555,6 @@ long __saw_rt_terminal_set_raw(long fd, long mode) {
                 answer = -__saw_rt_last_syserror();
             } else {
                 __atomic_store_n(&saw_term_raw, 0, __ATOMIC_SEQ_CST);
-                saw_terminal_release_all();
                 close(saw_term_fd);
                 saw_term_fd = -1;
             }
@@ -2528,7 +2568,7 @@ long __saw_rt_terminal_set_raw(long fd, long mode) {
     }
     if (__atomic_load_n(&saw_term_closing, __ATOMIC_SEQ_CST)) {
         pthread_mutex_unlock(&__saw_sig_m);
-        return -SAW_TAG_OTHER;
+        return saw_terminal_awaits_end();
     }
     if (!saw_term_exit_registered) {
         if (atexit(saw_terminal_at_exit) != 0) {
@@ -2559,14 +2599,17 @@ long __saw_rt_terminal_set_raw(long fd, long mode) {
     saw_term_owner = getpid();
     __atomic_store_n(&saw_term_seq, seq + 2, __ATOMIC_RELEASE);
     __atomic_store_n(&saw_term_raw, 1, __ATOMIC_SEQ_CST);
+    int first = !saw_term_armed;
     saw_terminal_claim_all();
     sigset_t blocked;
     int rc = -1;
+    int ending = 0;
     /* `in_flight` before the check of `closing`: an ending process either sees it
      * and waits, or has set `closing` first and this thread does not change anything. */
     __atomic_store_n(&saw_term_in_flight, 1, __ATOMIC_SEQ_CST);
     if (__atomic_load_n(&saw_term_closing, __ATOMIC_SEQ_CST)) {
         answer = -SAW_TAG_OTHER;
+        ending = 1;
     } else {
         saw_ttou_block(&blocked);
         do { rc = tcsetattr(own, TCSANOW, &raw); } while (rc != 0 && errno == EINTR);
@@ -2576,16 +2619,20 @@ long __saw_rt_terminal_set_raw(long fd, long mode) {
     __atomic_store_n(&saw_term_in_flight, 0, __ATOMIC_SEQ_CST);
     if (rc == 0 && __atomic_load_n(&saw_term_closing, __ATOMIC_SEQ_CST)) {
         answer = -SAW_TAG_OTHER;
+        ending = 1;
     }
     if (answer != 0) {
         saw_terminal_put_back();
         __atomic_store_n(&saw_term_raw, 0, __ATOMIC_SEQ_CST);
-        saw_terminal_release_all();
         close(own);
         saw_term_fd = -1;
     }
+    /* A request that fails as the first leaves no disposition changed, except
+     * for an end that has begun, which needs the handlers. */
+    if (answer != 0 && first && !ending) saw_terminal_release_all();
+    else saw_term_armed = 1;
     pthread_mutex_unlock(&__saw_sig_m);
-    return answer;
+    return ending ? saw_terminal_awaits_end() : answer;
 }
 
 /* A portable signal tag to this host's number (SIGUSR1 is 30 on macOS, 10 on

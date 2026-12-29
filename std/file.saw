@@ -1739,6 +1739,12 @@ extension File {
         self.descriptor
     }
 
+    // The descriptor's number, or below zero for a closed file, for a caller
+    // that duplicates it or asks the system about it and keeps no number.
+    public(package) func descriptor_number(&self) -> Int {
+        self.descriptor
+    }
+
     // The descriptor, which is the caller's to close from now on, or below zero
     // for a closed file. The file is closed after it.
     public(package) func released(&var self) -> Int {

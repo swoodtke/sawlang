@@ -166,6 +166,11 @@ static long finish(struct run *r) {
     return !r->failed;
 }
 
+static void pause_us(long us) {
+    struct timespec t = {us / 1000000, (us % 1000000) * 1000};
+    nanosleep(&t, NULL);
+}
+
 /* Runs the scenario `name`; 1 when each step held. `delay` is the race's own number. */
 long probe_scenario(const char *name, long delay, long term, long hup, long intr, long tstp, long kil, long segv, long bus, long abrt) {
     struct run r;
@@ -258,6 +263,24 @@ long probe_scenario(const char *name, long delay, long term, long hup, long intr
     } else if (!strcmp(name, "exit beside a raw request that loses its core")) {
         BEGIN("race_paused", extra);
         wait_byte(&r, 'r'); expect_end(&r, 0, 0); expect_terminal(&r, 0);
+    } else if (!strcmp(name, "a signal between a restore and another thread's raw request")) {
+        BEGIN("restore_then_request", extra);
+        wait_byte(&r, 'r'); send_signal(&r, (int)term);
+        expect_end(&r, ENDED_BY(term), ENDED_BY(term)); expect_terminal(&r, 0);
+    } else if (!strcmp(name, "a raw request on another thread while the process exits")) {
+        BEGIN("request_while_exit", extra);
+        wait_byte(&r, 'r'); expect_end(&r, 0, 0); expect_terminal(&r, 0);
+    } else if (!strcmp(name, "a raw request on another thread while a signal ends the process")) {
+        BEGIN("request_while_signal", extra);
+        wait_byte(&r, 'r'); send_signal(&r, (int)term);
+        expect_end(&r, ENDED_BY(term), ENDED_BY(term)); expect_terminal(&r, 0);
+    } else if (!strcmp(name, "a signal while two threads turn raw mode on and off")) {
+        BEGIN("toggle_ends", extra);
+        wait_byte(&r, 'r');
+        /* The signal comes within the first three milliseconds, at a different moment each time. */
+        pause_us((delay * 37) % 3000);
+        send_signal(&r, (int)term);
+        expect_end(&r, ENDED_BY(term), ENDED_BY(term)); expect_terminal(&r, 0);
     } else if (!strcmp(name, "own handler")) {
         BEGIN("handler_then_raw", extra);
         wait_byte(&r, 'r'); expect_terminal(&r, 1);
@@ -366,9 +389,65 @@ int sigaction(int number, const struct sigaction *act, struct sigaction *old) {
 static atomic_int race_armed, requester_changed, requester_looked, exiter_put_back;
 static pthread_t requester;
 
+/* A raw request on a thread of its own that the end of the process finds half done. `hold` 1 stops
+ * the requester before its change to raw until the ending thread has put the terminal back, and
+ * makes that thread wait a second after its second put-back, so that the requester is done with its
+ * answer long before the process is gone. `hold` 2 stops the requester before it has read the
+ * terminal's attributes, so before it has done anything of the request. */
+static atomic_int hold, requester_marked, requester_held, ender_began, ender_second;
+
+void probe_hold(long which) { atomic_store(&hold, (int)which); }
+
+void probe_mark_requester(void) {
+    requester = pthread_self();
+    atomic_store(&requester_marked, 1);
+}
+
+static int is_requester(void) {
+    return atomic_load(&requester_marked) && pthread_equal(pthread_self(), requester);
+}
+
+/* Waits until the requester is held. */
+void probe_wait_held(void) {
+    for (int k = 0; k < 5000 && !atomic_load(&requester_held); k++) pause_ms(1);
+}
+
+/* Blocks every signal in the calling thread, so that the ending signal reaches another one. */
+void probe_block_signals_here(void) {
+    sigset_t all;
+    sigfillset(&all);
+    pthread_sigmask(SIG_BLOCK, &all, NULL);
+}
+
+/* Whether the signal's disposition is a handler, as the runtime's stands after a restore. */
+long probe_handler_stands(long signal_number) {
+    struct sigaction now;
+    return sigaction((int)signal_number, NULL, &now) == 0 && (now.sa_handler != SIG_DFL || (now.sa_flags & SA_SIGINFO));
+}
+
+int tcgetattr(int fd, struct termios *attributes) {
+    static int (*real)(int, struct termios *);
+    if (!real) real = (int (*)(int, struct termios *))dlsym(RTLD_NEXT, "tcgetattr");
+    if (atomic_load(&hold) == 2 && is_requester()) {
+        atomic_store(&requester_held, 1);
+        for (int k = 0; k < 5000; k++) pause_ms(1);
+    }
+    return real(fd, attributes);
+}
+
 int tcsetattr(int fd, int actions, const struct termios *attributes) {
     static int (*real)(int, int, const struct termios *);
     if (!real) real = (int (*)(int, int, const struct termios *))dlsym(RTLD_NEXT, "tcsetattr");
+    if (atomic_load(&hold) == 1) {
+        if (is_requester()) {
+            if (!atomic_exchange(&requester_held, 1))
+                for (int k = 0; k < 5000 && !atomic_load(&ender_began); k++) pause_ms(1);
+            return real(fd, actions, attributes);
+        }
+        int answer = real(fd, actions, attributes);
+        if (atomic_exchange(&ender_began, 1) && !atomic_exchange(&ender_second, 1)) pause_ms(1000);
+        return answer;
+    }
     if (!atomic_load(&race_armed)) return real(fd, actions, attributes);
     if (pthread_equal(pthread_self(), requester)) {
         if (atomic_load(&requester_changed)) return real(fd, actions, attributes);

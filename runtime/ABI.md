@@ -1397,8 +1397,8 @@ terminal that is raw. A terminal that has gone (`EIO`, `ENOTTY`, `EBADF`,
 `0`. Any other failure of the put-back is `-tag`, and the terminal stays raw, so a
 later `0` and the process's end try again. A raw request answers the cause when the
 terminal cannot be read or changed (`-Other` for no terminal), and leaves nothing
-raw and no signal's disposition changed. A request that arrives once the process's
-end has begun is `-Other`.
+raw and, for the first raw mode of the process, no signal's disposition changed. A
+request that arrives once the process's end has begun waits for it (see "Exits").
 
 **The promise.** From a `1` or `2` until the `0`, the runtime itself puts the
 terminal back before the process ends by `__saw_rt_exit`, a return from `main`,
@@ -1424,16 +1424,21 @@ terminal and a watch never change one signal's disposition at the same time:
    raises it again, so the process ends by that signal and a parent reads the same
    status.
 3. A watch of such a signal that begins while the handler stands saves it as the
-   disposition it returns to; its end puts the handler back if the terminal is
-   still raw. A watch that ends while the terminal is raw, over a default
-   disposition, installs the handler.
-4. The `0` takes the handler out of every signal that still has it and out of every
-   watch's saved disposition, and leaves any other handler alone.
+   disposition it returns to; its end puts the handler back. A watch that ends
+   after a raw mode has begun, over a default disposition, installs the handler.
+4. **The handlers stay from the first raw mode until the process ends.** The `0`
+   leaves them, and so does a later request that fails. With the terminal cooked a
+   handler puts nothing back and ends the process as the default would, so a signal
+   that comes between two raw modes cannot end the process while another thread
+   goes on to make the terminal raw. Only a first request that fails takes them
+   out again. The first raw mode puts them in before it changes the terminal, so
+   a signal that comes while it does ends the process by its default with the
+   terminal untouched. A program's own handler or `SIG_IGN` set later stays its own.
 5. The stack overflow's handler (below) puts the terminal back before it reports,
    so `SIGSEGV` and `SIGBUS` are not touched where it stands.
 
 **What runs in a handler** is `tcsetattr`, `sigaction`, `raise`, `pthread_sigmask`,
-`getpid`, `poll`, `sigemptyset`, `sigaddset` and atomic loads and stores, each of
+`pthread_self`, `getpid`, `poll`, `sigemptyset`, `sigaddset` and atomic loads and stores, each of
 them on POSIX's list of async-signal-safe functions, and nothing else: no
 allocation and no lock. (The wait below is `poll`, not `nanosleep`, which the list
 does not have.) The terminal's saved attributes, its
@@ -1455,7 +1460,12 @@ changes nothing if it is set; so whichever of the two comes second sees the othe
 no ordering leaves the terminal raw. Neither waits for the other while holding
 something the other needs: the raw request holds the signal mutex for its few system
 calls, and the ending path never takes it. A request that arrives once the process's
-end has begun is `-Other`.
+end has begun, or that finds it begun when it is done, undoes its change, gives up the
+mutex and waits there for the end, which a signal's default action, `exit` or an
+abort brings at once, so that a caller that ends by a panic when the request fails is
+not the cause of one. The wait is bounded, at ten seconds, for a program whose exit
+handlers wait for the thread that waits, and the request is then `-Other`, as it is
+at once on the thread that began the end, which cannot wait for itself.
 
 **A stop while raw.** `SIGTSTP` (Ctrl-Z in mode 2, or `kill -TSTP`), `SIGTTIN` and
 `SIGTTOU` stop the process with the terminal still raw, and so does `SIGSTOP`: the

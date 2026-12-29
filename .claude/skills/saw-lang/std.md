@@ -12,6 +12,7 @@ Files, directories, environment, processes, sockets, signals, `std.console` and
 | `std.env`, `std.process` | `Env`, `Command`, `Child`, `PipeReader`, `PipeWriter`, `ExitStatus`, `Process` |
 | `std.console` | `read_line`, `read_all` |
 | `std.buffered` | `BufferedWriter`, `BufferedReader`: a file written in 64 KB pieces and read by lines |
+| `std.terminal` | `Terminal`, `RawTerminal`, `TerminalSize`: a terminal's size, path, raw mode and foreground group |
 | `std.systemerror` | `SystemError`, `SystemErrorKind`: what the modules above fail with |
 | `std.net` | `TcpListener`, `TcpStream`, `IoError`, `IoErrorKind` |
 | `std.duration` | `Timed`, what a call with a `timeout:` returns; `std.net` gives it too |
@@ -232,6 +233,40 @@ func main() -> Result<Void, SystemError> {
 - A line longer than a piece is read whole. `give_back()` moves the file back to just
   past what was handed out, for a child or a second reader of the same file; a pipe
   cannot, and that is its error. The `(size:)` reads return what is held first.
+
+## The terminal
+
+`Terminal.of(&file)` is `None` for a pipe or a closed file, and holds a descriptor of
+its own otherwise. A program that reads one key:
+
+```saw
+import std.file.{File}
+import std.systemerror.{SystemError}
+import std.terminal.{Terminal}
+
+func main() -> Result<Void, SystemError> {
+    var input = File.stdin()
+    guard let terminal = try Terminal.of(&input) else { return }
+    var raw = try terminal.raw()             // keys one at a time, unechoed
+    let key = try input.read(size: 1)
+    try raw.restore()
+    if key.is_empty() { return }
+    print("key {key[0]}")
+}
+```
+
+- In raw mode Ctrl-C arrives as the byte 3. `raw(signals: true)` keeps Ctrl-C, Ctrl-Z
+  and Ctrl-\ sending signals, for a line editor that leaves the rest to the shell.
+- The `RawTerminal` puts the terminal back at its drop or `restore()`, once, and a
+  restored one sends nothing at its drop. One terminal is raw at a time: a second
+  `raw` is `AlreadyExists`. The runtime also puts it back at `Process.exit`, a panic,
+  an error out of `main` and a catchable signal that ends the program. `SIGKILL` and a
+  stop (Ctrl-Z with `signals: true`) leave it raw; a child inherits it.
+- `size()` is rows and columns (`0` and `0` when unknown); watch `Signal.WindowChanged`
+  and ask again. `path()` is what `tty` prints. `Terminal.controlling()` opens
+  `/dev/tty`, and fails for a process with no terminal (`Unknown`, errno `ENXIO`).
+- `foreground_group()` and `set_foreground_group(group)` never stop a background
+  process for asking: a shell hands the foreground to a job's group after `spawn`.
 
 ## Environment and processes
 
