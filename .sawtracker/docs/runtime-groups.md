@@ -4,6 +4,18 @@ A design for the owner to approve and for sawos's lead to read. Written against 
 
 Marks: **(ran)** built or run here, on a prototype that puts the default bodies into the `.ll` that sawc writes. **(read)** in the source. **UNVERIFIED** is a guess. Function names leave out `__saw_rt_`.
 
+## Ruled (Dec 28)
+
+The owner approved this design with the lead's recommendations. Where sections 1 to 10 say otherwise, this section holds.
+
+1. **The runtime decides, group by group (1a).** It lists the groups it provides and, apart from those, the groups it answers "not supported" for. A program that reaches a group in neither list is refused at the build, naming the std call, the group, the runtime and the line of the program that reaches the call. This softens SL-549, which refused every missing group.
+2. **Nine groups.** `fs_lock`, `fs_try_lock`, `fs_unlock` and `fs_change_fd` leave `file-extras` for `file-locks`, which needs `threads`; `file-extras` needs `files` alone.
+3. **A missing function of a named group always stops the build.**
+4. **`needs` waits until somebody asks.** Unit 7 is not built now.
+5. **Three functions go, five stay** as owed by nobody (section 8).
+
+Unit 4 also takes the second list, and unit 5 the refusal. Building starts after sawbox's work.
+
 ## First page
 
 **The shape.** 134 functions in eight groups. `core` is owed by every runtime; seven more are named by the runtime that has them.
