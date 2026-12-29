@@ -19248,6 +19248,30 @@ offset, since a cut through a character leaves system text all the same.
 | bytes of a file, a socket or a codec | `Data` |
 | an argument, a file name or a variable's value | `SystemText` |
 
+**The environment, the system and accounts.** `Env.variables() ->
+Result<Vector<EnvironmentVariable>, SystemError>` returns every variable as
+`EnvironmentVariable { name, value }`, both `SystemText`, in no order. The list
+is a copy of one moment taken under the lock `Env.set` and `Env.unset` take, so
+another thread's change never shows half done. A value that is not UTF-8 fails
+nothing; a duplicate arrives twice; an entry with no `=` has its whole text as
+the name and an empty value; the split is at the first `=`. `Env.get(name:)`,
+`Env.set(name:value:)`, `Env.unset(name:)` and `Env.contains(name:)` also take `SystemText`: a name need not be UTF-8, and
+`get` still returns `Err` of kind `InvalidUtf8` for a value that is not text,
+whose bytes `variables()` gives whole. `Env.system() ->
+Result<SystemDescription, SystemError>` returns the five words of `uname`
+(`name`, `release`, `version`, `machine`, `host`) as `String`s, and the
+description keeps a private field, so a later release can add a word.
+
+`Account` (`std.account`, hosted-only) turns numbers into names and back:
+`user_name(id)` and `group_name(id)` return `Result<SystemText?, SystemError>`,
+`user_id(name)` and `group_id(name)` return `Result<Int?, SystemError>`, the
+name a `SystemText` or a `String`. A number or a name nobody has is `Ok(None)`, so
+"no such account" differs from a failure. A number outside `0...4294967295` and a
+name holding a NUL are `InvalidArgument`, and a runtime with no accounts answers
+`Unsupported`, which stays an `Err`. A lookup may wait for a directory service:
+in a task it runs on a thread of its own and the task parks, and in a thread or a
+`blocking` function it blocks the thread.
+
 **`Path`** holds the bytes of a file's name, as a `SystemText` does, so a file
 whose name is not UTF-8 can be made, listed, opened, renamed, removed and given
 to a child like any other. `Path(s:)` takes a `String` or a `SystemText`; a
@@ -19628,7 +19652,8 @@ need one of the three [import forms](#imports).
 | `std.console` | `read_line`, `read_all` | no |
 | `std.net` | `TcpListener`, `TcpStream`, `IoError`, `Timed<T>` | no |
 | `std.signal` | `Signal`, `SignalWatch`, `SystemSignal` | no |
-| `std.process` / `std.env` | `Process`, `Command`, `Child`, `PipeReader`, `PipeWriter`, `ExitStatus`, `CommandOutput`, `CommandByteOutput`, `Env` | no |
+| `std.process` / `std.env` | `Process`, `Command`, `Child`, `PipeReader`, `PipeWriter`, `ExitStatus`, `CommandOutput`, `CommandByteOutput`, `Env`, `EnvironmentVariable`, `SystemDescription` | no |
+| `std.account` | `Account` | no |
 | `std.duration` | `Duration`, `Timed<T>` | `Duration` |
 | `std.time` | `Instant`, `unix_timestamp` | no |
 | `std.fixedbuf` | `FixedBuf<N>`, `FixedStringBuilder<N>` | no |
@@ -19765,7 +19790,7 @@ references no `__atomic_*` routine at any width it accepts. Freestanding
 programs may use `core` and the `alloc`-layer types (`String`, `Vector`, `Map`,
 `Data`, `StringBuilder`, `Path`), which allocate only through the seams; the
 hosted-only modules (`File`, `process` (`Command`), `Env`, `Directory`, `time`,
-`net`, `signal`, `console`, `buffered`, `terminal`) are unavailable: importing one is refused at the import
+`net`, `signal`, `console`, `buffered`, `terminal`, `account`) are unavailable: importing one is refused at the import
 (`import.hosted-only`). See `designs/19-freestanding-profile.md` for the full design.
 
 A freestanding object defines the C routines LLVM calls on its own, so the

@@ -1,0 +1,121 @@
+// probe: stated
+// about: `Account` turns user and group numbers into names and back, beside a C twin that asks the account database itself: this user and group, root and group 0, the highest number a group can have, a number and a name nobody has (an absence, not a failure), a name with a NUL, a number out of range, an empty name, and the same lookups from a task and from a thread (SL-1430)
+// speeds: -O0 -O2
+// c helper: account_lookups.c
+// leaks: none
+// prints: this user: name true, number true
+// prints: this group: name true, number true
+// prints: root: name true, number true
+// prints: group 0: name true, number true
+// prints: highest user: name true
+// prints: highest group: name true
+// prints: absent number: user none true group none true twin none true
+// prints: absent name: user none true group none true twin agrees true true
+// prints: empty name: none true true
+// prints: a name with a NUL: invalid argument invalid argument
+// prints: out of range: invalid argument invalid argument
+// prints: in a task: true true
+// prints: in a thread: true true
+import std.account.{Account}
+import std.path.{SystemText}
+import std.systemerror.{SystemError}
+
+extern "C" {
+    func probe_uid() -> Int
+    func probe_gid() -> Int
+    func probe_name_agrees(kind: Int, id: Int, text: UnsafePointer<Int8>, length: Int) -> Int
+    func probe_name_exists(kind: Int, id: Int) -> Int
+    func probe_id_agrees(kind: Int, name: UnsafePointer<Int8>, found: Int, id: Int) -> Int
+}
+
+static USER: Int = 0
+static GROUP: Int = 1
+static ABSENT: Int = 4000000000
+
+func name_of(kind: Int, id: Int) -> SystemText? {
+    if kind == USER {
+        return try! Account.user_name(id)
+    }
+    return try! Account.group_name(id)
+}
+
+func number_of(kind: Int, name: SystemText) -> Int? {
+    if kind == USER {
+        return try! Account.user_id(name)
+    }
+    return try! Account.group_id(name)
+}
+
+// Whether the name Saw finds for `id` is the twin's.
+func name_agrees(kind: Int, id: Int) unsafe -> Bool {
+    if let name = name_of(kind, id) {
+        let bytes = name.bytes()
+        return probe_name_agrees(kind, id, bytes.byte_ptr() as UnsafePointer<Int8>, bytes.len()) != 0
+    }
+    return probe_name_agrees(kind, id, 0 as UnsafePointer<Int8>, 0) != 0
+}
+
+// Whether the number of the name of `id` is the twin's, and is `id` again.
+func number_agrees(kind: Int, id: Int) unsafe -> Bool {
+    guard let name = name_of(kind, id) else {
+        return false
+    }
+    let text = name.shown()
+    let found = number_of(kind, name)
+    if let number = found {
+        return number == id && probe_id_agrees(kind, text.c_string()!, 1, number) != 0
+    }
+    return false
+}
+
+func report(label: String, kind: Int, id: Int) unsafe {
+    print("{label}: name {name_agrees(kind, id)}, number {number_agrees(kind, id)}")
+}
+
+func kind_of<T>(result: Result<T, SystemError>) -> String {
+    match result {
+        case Ok(_) -> "ok",
+        case Err(e) -> e.kind().describe()
+    }
+}
+
+func in_task(kind: Int, id: Int) unsafe -> Bool {
+    name_agrees(kind, id) && number_agrees(kind, id)
+}
+
+func in_thread() unsafe -> Bool {
+    name_agrees(USER, probe_uid()) && number_agrees(USER, probe_uid())
+}
+
+func main() unsafe {
+    report("this user", USER, probe_uid())
+    report("this group", GROUP, probe_gid())
+    report("root", USER, 0)
+    report("group 0", GROUP, 0)
+    print("highest user: name {name_agrees(USER, 4294967295)}")
+    print("highest group: name {name_agrees(GROUP, 4294967295)}")
+
+    let no_user = (try! Account.user_name(ABSENT)) == None
+    let no_group = (try! Account.group_name(ABSENT)) == None
+    let twin_none = probe_name_exists(USER, ABSENT) == 0 && probe_name_exists(GROUP, ABSENT) == 0
+    print("absent number: user none {no_user} group none {no_group} twin none {twin_none}")
+
+    let nobody = "no-such-account-saw-test"
+    let no_user_name = (try! Account.user_id(nobody)) == None
+    let no_group_name = (try! Account.group_id(nobody)) == None
+    let twin_user = probe_id_agrees(USER, nobody.c_string()!, 0, 0) != 0
+    let twin_group = probe_id_agrees(GROUP, nobody.c_string()!, 0, 0) != 0
+    print("absent name: user none {no_user_name} group none {no_group_name} twin agrees {twin_user} {twin_group}")
+
+    print("empty name: none {(try! Account.user_id("")) == None} {(try! Account.group_id("")) == None}")
+    print("a name with a NUL: {kind_of(Account.user_id("a\0b"))} {kind_of(Account.group_id("a\0b"))}")
+    print("out of range: {kind_of(Account.user_name(-1))} {kind_of(Account.group_name(4294967296))}")
+
+    let user_task = Task.spawn(in_task(USER, probe_uid()))
+    let group_task = Task.spawn(in_task(GROUP, probe_gid()))
+    print("in a task: {user_task.join()} {group_task.join()}")
+
+    var thread = try! Thread.spawn { in_thread() }
+    var second = try! Thread.spawn { in_task(GROUP, 0) }
+    print("in a thread: {thread.join()} {second.join()}")
+}

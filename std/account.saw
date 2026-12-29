@@ -1,0 +1,191 @@
+//! `Account`: the names of users and groups, and the numbers behind them.
+//!
+//! `File.metadata` and `Process.user` give a user or group as a number, and
+//! `ls -l`, `stat` and `id` show a name. `Account` goes between the two by
+//! asking the system's account database, in both directions. A number or a
+//! name that nobody has is not a failure: the lookup answers `None`, so a caller
+//! tells "no such account" from "the database cannot be asked". A name is a
+//! `SystemText`, whatever bytes the database holds.
+//!
+//! A lookup may wait for a directory service, so it can be slow. In a task it
+//! suspends: the call runs on a thread of its own and the task parks, so its
+//! siblings keep running and a cancel waits for the call to return. In a
+//! `Thread.spawn` body or a `blocking` function it blocks the thread. A `main`
+//! that looks one up suspends, and so runs the executor; `func main() blocking`
+//! looks up in thread context.
+//!
+//! ```saw
+//! import std.account.{Account}
+//!
+//! func main() {
+//!     let root = try! Account.user_name(0)         // the name of user 0, if it has one
+//!     print(root!.shown())                       // prints: root
+//!     print((try! Account.user_id("root"))!)       // prints: 0
+//!     print(try! Account.group_name(4000000000) == None)   // prints: true
+//! }
+//! ```
+
+import std.env.{c_string_length}
+import std.path.{Path, SystemText, nul_ended}
+import std.systemerror.{SystemError, SystemErrorKind}
+
+extern "C" {
+    // The name of user (`kind` 0) or group (1) `id` in a buffer the caller gives
+    // back, or the null pointer with the positive tag stored through
+    // `status_out` (runtime/ABI.md). A directory service may keep the call
+    // waiting for seconds, so it is offloaded and the task parks. An offloaded
+    // return is no optional, so the null is read as an address. The pointer to
+    // `status_out` is made in the call's own arguments, so none stays in the
+    // suspended frame.
+    blocking func __saw_rt_account_name(kind: Int, id: Int, status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>
+    // The number of the user or group called `name`, or a negated portable tag.
+    blocking func __saw_rt_account_id(kind: Int, name: UnsafePointer<Int8>) -> Int
+    // Gives back text a seam handed out as the caller's to free (runtime/ABI.md).
+    func __saw_rt_release_text(text: UnsafePointer<Int8>)
+}
+
+// The seam's own numbers for what is asked about.
+static USER: Int = 0
+static GROUP: Int = 1
+
+/// The system's users and groups, as static methods; never constructed.
+public struct Account {
+    private unused: Int
+}
+
+extension Account {
+    /// Returns the name of the user numbered `id`, or `None` when no user has
+    /// that number.
+    ///
+    /// Returns `Err(SystemError)` when the database cannot be asked, such as
+    /// `ResourcesExhausted` for a record too large, and of kind `InvalidArgument`
+    /// for an `id` outside `0...4294967295`. A system with no accounts has none:
+    /// every number is `None`, or `Unsupported` where the system says so.
+    ///
+    /// ```saw
+    /// import std.account.{Account}
+    ///
+    /// func main() {
+    ///     match try! Account.user_name(0) {
+    ///         case Some(name) -> print(name.shown()),     // prints: root
+    ///         case None -> print("nobody")
+    ///     }
+    /// }
+    /// ```
+    public static func user_name(id: Int) unsafe -> Result<SystemText?, SystemError> {
+        return Account.name_of(USER, id, "user_name")
+    }
+
+    /// Returns the name of the group numbered `id`, or `None` when no group has
+    /// that number.
+    ///
+    /// The errors are those of `user_name`.
+    ///
+    /// ```saw
+    /// import std.account.{Account}
+    ///
+    /// func main() {
+    ///     print(try! Account.group_name(4000000000) == None)   // prints: true
+    /// }
+    /// ```
+    public static func group_name(id: Int) unsafe -> Result<SystemText?, SystemError> {
+        return Account.name_of(GROUP, id, "group_name")
+    }
+
+    /// Returns the number of the user called `name`, or `None` when there is
+    /// none. An empty name is none.
+    ///
+    /// Returns `Err(SystemError)` when the database cannot be asked.
+    ///
+    /// ```saw
+    /// import std.account.{Account}
+    /// import std.path.{SystemText}
+    ///
+    /// func main() {
+    ///     let root = try! SystemText(text: "root")
+    ///     print((try! Account.user_id(root))!)     // prints: 0
+    /// }
+    /// ```
+    public static func user_id(name: SystemText) unsafe -> Result<Int?, SystemError> {
+        let key = nul_ended(name)
+        return Account.id_at(USER, key, "user_id", name.shown())
+    }
+
+    /// Returns the number of the user called `name`, or `None` when there is none.
+    ///
+    /// Returns `Err(SystemError)` of kind `InvalidArgument` for a `name` that holds
+    /// a NUL byte, which no account has, and the errors of the `SystemText` form.
+    public static func user_id(name: String) unsafe -> Result<Int?, SystemError> {
+        return Account.id_of(USER, name, "user_id", name)
+    }
+
+    /// Returns the number of the group called `name`, or `None` when there is
+    /// none. An empty name is none.
+    ///
+    /// Returns `Err(SystemError)` when the database cannot be asked.
+    ///
+    /// ```saw
+    /// import std.account.{Account}
+    /// import std.path.{SystemText}
+    ///
+    /// func main() {
+    ///     let nobody = try! SystemText(text: "no-such-group-here")
+    ///     print(try! Account.group_id(nobody) == None)   // prints: true
+    /// }
+    /// ```
+    public static func group_id(name: SystemText) unsafe -> Result<Int?, SystemError> {
+        let key = nul_ended(name)
+        return Account.id_at(GROUP, key, "group_id", name.shown())
+    }
+
+    /// Returns the number of the group called `name`, or `None` when there is none.
+    ///
+    /// Returns `Err(SystemError)` of kind `InvalidArgument` for a `name` that holds
+    /// a NUL byte, which no account has, and the errors of the `SystemText` form.
+    public static func group_id(name: String) unsafe -> Result<Int?, SystemError> {
+        return Account.id_of(GROUP, name, "group_id", name)
+    }
+
+    // The name of the user or group `id`. The `NotFound` of the database is the
+    // absence, and every other answer is a failure.
+    static func name_of(kind: Int, id: Int, operation: String) unsafe -> Result<SystemText?, SystemError> {
+        var status = 0
+        let text = __saw_rt_account_name(kind, id, (&var status) as UnsafePointer<Int>)
+        if (text as Int) == 0 {
+            let failure = SystemError.of(operation, status, "{id}")
+            if failure.kind() == SystemErrorKind.NotFound {
+                return None
+            }
+            return failure
+        }
+        let made = SystemText.of(text, c_string_length(text))
+        __saw_rt_release_text(text)
+        match move made {
+            case Ok(name) -> return name,
+            case Err(_) -> return SystemError.raised(operation, SystemErrorKind.ResourcesExhausted, "{id}")
+        }
+    }
+
+    // The number of the user or group `key`, which errors show as `subject`.
+    static func id_of(kind: Int, key: String, operation: String, subject: String) unsafe -> Result<Int?, SystemError> {
+        if key.index_of(0).is_some() {
+            return SystemError.raised(operation, SystemErrorKind.InvalidArgument, subject)
+        }
+        return Account.id_at(kind, Path(s: key), operation, subject)
+    }
+
+    // The number of the user or group named by `key`, which holds no NUL. The
+    // pointer is made in the call's own arguments, so none stays in the
+    // suspended frame, which a spawned task needs to be `Send`.
+    static func id_at(kind: Int, key: Path, operation: String, subject: String) unsafe -> Result<Int?, SystemError> {
+        let answer = __saw_rt_account_id(kind, key.c_bytes())
+        if answer >= 0 {
+            return answer
+        }
+        let failure = SystemError.of(operation, 0 - answer, subject)
+        if failure.kind() == SystemErrorKind.NotFound {
+            return None
+        }
+        return failure
+    }
+}

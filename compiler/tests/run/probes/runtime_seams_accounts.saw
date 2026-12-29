@@ -12,8 +12,9 @@
 // prints: a null name: -14
 // prints: the largest id, as the system has it: true true
 extern "C" {
-    func __saw_rt_account_name(kind: Int, id: Int, status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>?
-    func __saw_rt_account_id(kind: Int, name: UnsafePointer<Int8>?) -> Int
+    // As std.account declares them: every declaration of one symbol agrees.
+    blocking func __saw_rt_account_name(kind: Int, id: Int, status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>
+    blocking func __saw_rt_account_id(kind: Int, name: UnsafePointer<Int8>) -> Int
     func __saw_rt_release_text(text: UnsafePointer<Int8>)
     func probe_user_name(id: Int) -> UnsafePointer<Int8>?
     func probe_group_name(id: Int) -> UnsafePointer<Int8>?
@@ -41,10 +42,10 @@ func name_agrees(kind: Int, id: Int) unsafe -> Bool {
     var status = 0 - 1
     let seam = __saw_rt_account_name(kind, id, (&var status) as UnsafePointer<Int>)
     let twin = if kind == USER { probe_user_name(id) } else { probe_group_name(id) }
-    if let name = seam {
+    if seam as Int != 0 {
         var same = false
-        if let expected = twin { same = probe_equal(name, expected) != 0 && status == 0 }
-        __saw_rt_release_text(name)
+        if let expected = twin { same = probe_equal(seam, expected) != 0 && status == 0 }
+        __saw_rt_release_text(seam)
         return same
     }
     twin.is_none() && status == 10
@@ -53,8 +54,8 @@ func name_agrees(kind: Int, id: Int) unsafe -> Bool {
 func name_status(kind: Int, id: Int) unsafe -> Int {
     var status = 0 - 1
     let seam = __saw_rt_account_name(kind, id, (&var status) as UnsafePointer<Int>)
-    if let name = seam {
-        __saw_rt_release_text(name)
+    if seam as Int != 0 {
+        __saw_rt_release_text(seam)
         return 0 - 100
     }
     status
@@ -91,6 +92,6 @@ func main() unsafe {
     print("a name no account has: {id_of(USER, "no such account")} {id_of(GROUP, "no such account")}, an empty one: {id_of(USER, "")} {id_of(GROUP, "")}, a long one: {__saw_rt_account_id(USER, long)} {__saw_rt_account_id(GROUP, long)}")
     print("a kind that is neither: {name_status(2, 0)} {name_status(0 - 1, 0)} {id_of(2, "root")} {id_of(0 - 1, "root")}")
     print("an id outside 0..4294967295: {name_status(USER, LARGEST_ID + 1)} {name_status(GROUP, 0 - 1)}")
-    print("a null name: {__saw_rt_account_id(USER, None)}")
+    print("a null name: {__saw_rt_account_id(USER, 0 as UnsafePointer<Int8>)}")
     print("the largest id, as the system has it: {name_agrees(USER, LARGEST_ID)} {name_agrees(GROUP, LARGEST_ID)}")
 }

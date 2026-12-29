@@ -1,0 +1,67 @@
+// probe: module
+// about: a hosted provider whose environment, system-name and account seams each answer one refusal the test chooses, `Unsupported` or `NotFound`, as a runtime with no such thing does (SL-1430)
+// `runtime_provider_environment.saw` builds against it, `owned_seams_provider` and
+// `cooperative_executor_seams`.
+
+// The offload runs each blocking call to its end on the caller's thread: C, since Saw cannot
+// call the thunk's function pointer (`environment_provider.c`, linked by the probe that
+// imports this module).
+extern "C" {
+    func provider_offload_start(fn: Int, argp: Int, argc: Int, job_out: UnsafePointer<Int>) -> Int
+    func provider_offload_done(job: Int) -> Int
+    func provider_offload_pipe_fd(job: Int) -> Int
+    func provider_offload_take(job: Int) -> Int
+}
+
+@export("__saw_rt_offload_start")
+func provided_offload_start(fn: Int, argp: Int, argc: Int, job_out: UnsafePointer<Int>) unsafe -> Int {
+    provider_offload_start(fn, argp, argc, job_out)
+}
+
+@export("__saw_rt_offload_done")
+func provided_offload_done(job: Int) unsafe -> Int {
+    provider_offload_done(job)
+}
+
+@export("__saw_rt_offload_pipe_fd")
+func provided_offload_pipe_fd(job: Int) unsafe -> Int {
+    provider_offload_pipe_fd(job)
+}
+
+@export("__saw_rt_offload_take")
+func provided_offload_take(job: Int) unsafe -> Int {
+    provider_offload_take(job)
+}
+
+static NOT_FOUND: Int = 10
+static UNSUPPORTED: Int = 25
+
+unsafe static var ANSWER: Int = 25
+
+// The positive tag every next call answers: 25 (`Unsupported`) or 10 (`NotFound`).
+public func answer_with(tag: Int) unsafe {
+    ANSWER = tag
+}
+
+@export("__saw_rt_env_all")
+func provided_env_all(status_out: UnsafePointer<Int>) unsafe -> UnsafePointer<Int8> {
+    status_out[0] = ANSWER
+    0 as UnsafePointer<Int8>
+}
+
+@export("__saw_rt_system_name")
+func provided_system_name(which: Int, status_out: UnsafePointer<Int>) unsafe -> UnsafePointer<Int8> {
+    status_out[0] = ANSWER
+    0 as UnsafePointer<Int8>
+}
+
+@export("__saw_rt_account_name")
+func provided_account_name(kind: Int, id: Int, status_out: UnsafePointer<Int>) unsafe -> UnsafePointer<Int8> {
+    status_out[0] = ANSWER
+    0 as UnsafePointer<Int8>
+}
+
+@export("__saw_rt_account_id")
+func provided_account_id(kind: Int, name: UnsafePointer<Int8>) unsafe -> Int {
+    0 - ANSWER
+}

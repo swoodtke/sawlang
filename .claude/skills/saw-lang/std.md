@@ -10,6 +10,7 @@ Files, directories, environment, processes, sockets, signals, `std.console` and
 |---|---|
 | `std.file`, `std.directory`, `std.path` | `File`, `FileMetadata`, `FileKind`, `Directory`, `Path` |
 | `std.env`, `std.process` | `Env`, `Command`, `Child`, `PipeReader`, `PipeWriter`, `ExitStatus`, `Process` |
+| `std.account` | `Account`: user and group numbers to names and back, `None` for one nobody has |
 | `std.console` | `read_line`, `read_all` |
 | `std.buffered` | `BufferedWriter`, `BufferedReader`: a file written in 64 KB pieces and read by lines |
 | `std.terminal` | `Terminal`, `RawTerminal`, `TerminalSize`: a terminal's size, path, raw mode and foreground group |
@@ -297,6 +298,12 @@ func main() -> Result<Void, SystemError> {
     }
 }
 ```
+- `env` is `Env.variables()` (name and value as `SystemText`, any order, a value
+  that is not UTF-8 fails nothing; `get`, `set`, `unset` and `contains` also take a
+  `SystemText` name, so `env -u NAME` keeps every byte); `uname` is `Env.system()`. `id` and `ls -l`'s
+  names are `Account.user_name(id)` and `group_name(id)`, and `user_id(name)` is the
+  way back: each returns `Result<..?, SystemError>`, `Ok(None)` for a number or name
+  nobody has. A lookup may wait for a directory service: it parks a task and blocks a thread.
 - `Process.exit(code)` ends the program at once, with no `deinit` run and no task
   joined. Otherwise return the status from `main`.
 - `Command` runs a program with exact arguments and never a shell:

@@ -397,6 +397,14 @@ public(package) func system_text(operation: String, subject: String, bytes: Unsa
     string_from_bytes(source, count)
 }
 
+// The NUL-ended copy of `text` that a seam takes, held as a `Path`: its storage
+// is `String`-shaped but is not text, so it never leaves std as a `String`, and
+// a caller reads it only through `c_bytes()`. Every by-name seam call of std.env
+// and std.account goes through here.
+public(package) func nul_ended(text: SystemText) unsafe -> Path {
+    Path(s: text)
+}
+
 /// Text as the system holds it: nearly always UTF-8, and any bytes but NUL when
 /// it is not. It is what an argument, a file's name or a variable's value is
 /// when no program may assume it is valid UTF-8.

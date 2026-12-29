@@ -1,0 +1,203 @@
+// probe: stated
+// about: `Env.variables()` lists the environment the process holds, beside a C twin that splits `environ` itself: none, many, a value with `=` in it, an empty value, an empty name, bytes that are no text, a duplicate and an entry with no `=` come whole and fail nothing, and a thread that sets while another lists never shows a half-made entry; `Env.get` and `Env.set` take a `SystemText` (SL-1430)
+// speeds: -O0 -O2
+// c helper: env_variables_listing.c
+// leaks: none
+// prints: set and get: hello true
+// prints: a value that is no text: not valid UTF-8, 4 bytes listed
+// prints: a name that is no text: 1 listed, got yes
+// prints: contains and unset, a name that is no text: true false, a name that is text: true false
+// prints: refused: invalid argument invalid argument
+// prints: overwrite false: first
+// prints: child none: entries 0, twin 0, matched 0
+// prints: none ended 0
+// prints: child many: entries 300, twin 300, matched 300, distinct 300
+// prints: many ended 0
+// prints: child odd: entries 9, twin 9, matched 9
+// prints: child odd: no equals 1, equals in value 1, empty value 1, empty name 1, bytes 1, bytes name 1, duplicates 1 1, tail 1
+// prints: odd ended 0
+// prints: child race: copies 600, torn 0, listed 600
+// prints: race ended 0
+// The parent starts this program again as a child whose environment it chose, so that each
+// listing is of an environment the test made; the children's lines come out in the parent's
+// order. The race child runs with the allocator scribbling on what it frees, so a listing that
+// reads the system's copy after giving it back, or a half-made one, shows garbage.
+import std.data.{Data}
+import std.env.{Env, EnvironmentVariable}
+import std.path.{SystemText}
+
+extern "C" {
+    func probe_run_child(mode: UnsafePointer<Int8>, kind: Int) -> Int
+    func probe_environ_entries() -> Int
+    func probe_environ_matches(name: UnsafePointer<Int8>, name_length: Int, value: UnsafePointer<Int8>, value_length: Int) -> Int
+    func probe_race_end()
+    func probe_race_is_over() -> Int
+}
+
+static COPIES: Int = 600
+static RACE_NAMES: Int = 32
+
+func text(of: String) -> SystemText {
+    try! SystemText(text: of)
+}
+
+// The system text of exactly these bytes, which need not be UTF-8.
+func raw_text(bytes: Vector<UInt8>) -> SystemText {
+    var held = Data()
+    for byte in bytes {
+        try! held.push(byte)
+    }
+    try! SystemText(bytes: held)
+}
+
+// How many listed variables are exactly `name` and `value`.
+func count(all: &Vector<EnvironmentVariable>, name: SystemText, value: SystemText) -> Int {
+    var n = 0
+    for variable in all {
+        if variable.name == name && variable.value == value {
+            n += 1
+        }
+    }
+    n
+}
+
+// How many listed variables the C twin finds at least one entry for.
+func matched(all: &Vector<EnvironmentVariable>) unsafe -> Int {
+    var n = 0
+    for variable in all {
+        let name = variable.name.bytes()
+        let value = variable.value.bytes()
+        if probe_environ_matches(name.byte_ptr() as UnsafePointer<Int8>, name.len(),
+                                 value.byte_ptr() as UnsafePointer<Int8>, value.len()) >= 1 {
+            n += 1
+        }
+    }
+    n
+}
+
+func race() unsafe {
+    var thread = try! Thread.spawn {
+        var round = 0
+        while probe_race_is_over() == 0 {
+            for k in 0..RACE_NAMES {
+                if (round + k) % 3 == 0 {
+                    try! Env.unset("RACE_{k}")
+                } else {
+                    try! Env.set("RACE_{k}", "value_{k}")
+                }
+            }
+            round += 1
+        }
+    }
+    var torn = 0
+    var listed = 0
+    for _ in 0..COPIES {
+        var seen = Set<Int>()
+        let all = try! Env.variables()
+        listed += 1
+        for variable in all {
+            if variable.name.starts_with("RACE_") {
+                let tail = variable.name.substring(5, variable.name.len())
+                guard let k = tail.shown().to_int() else {
+                    torn += 1
+                    continue
+                }
+                if k < 0 || k >= RACE_NAMES || not variable.value.is("value_{k}") || not (try! seen.insert(k)) {
+                    torn += 1
+                }
+            }
+        }
+    }
+    probe_race_end()
+    thread.join()
+    print("child race: copies {COPIES}, torn {torn}, listed {listed}")
+}
+
+func child(mode: String) unsafe {
+    let all = try! Env.variables()
+    if mode.equals("none") {
+        print("child none: entries {all.len()}, twin {probe_environ_entries()}, matched {matched(&all)}")
+    } else if mode.equals("many") {
+        var names = Set<String>()
+        for variable in all {
+            let _ = try! names.insert(variable.name.shown())
+        }
+        print("child many: entries {all.len()}, twin {probe_environ_entries()}, matched {matched(&all)}, distinct {names.len()}")
+    } else if mode.equals("odd") {
+        print("child odd: entries {all.len()}, twin {probe_environ_entries()}, matched {matched(&all)}")
+        let none = text("")
+        let bytes = raw_text([0x63, 0x61, 0x66, 0xE9, 0xFF])
+        let bytes_name = raw_text([0x41, 0xE9, 0x4E])
+        let no_equals = count(&all, text("NOEQ"), none)
+        let in_value = count(&all, text("A"), text("b=c"))
+        let empty_value = count(&all, text("EMPTY"), none)
+        let empty_name = count(&all, none, text("lead"))
+        print("child odd: no equals {no_equals}, equals in value {in_value}, empty value {empty_value}, empty name {empty_name}, bytes {count(&all, text("BYTES"), bytes)}, bytes name {count(&all, bytes_name, text("x"))}, duplicates {count(&all, text("DUP"), text("1"))} {count(&all, text("DUP"), text("2"))}, tail {count(&all, text("TAIL"), text("end"))}")
+    } else {
+        race()
+    }
+}
+
+func run(mode: String, kind: Int) unsafe {
+    print("{mode} ended {probe_run_child(mode.c_string()!, kind)}")
+}
+
+func main() unsafe blocking {
+    let arguments = try! Env.args()
+    if arguments.len() > 2 {
+        child(arguments[2])
+        return
+    }
+    try! Env.set(text("SET_VAR"), text("hello"))
+    print("set and get: {try! Env.get(text("SET_VAR"))} {(try! Env.get("SET_VAR")) == "hello"}")
+
+    let no_text = raw_text([0x63, 0x61, 0x66, 0xE9])
+    try! Env.set(text("NO_TEXT"), no_text)
+    match Env.get(text("NO_TEXT")) {
+        case Ok(_) -> print("a value that is no text: UNEXPECTED ok"),
+        case Err(e) -> {
+            var length = 0
+            for variable in try! Env.variables() {
+                if variable.name.is("NO_TEXT") {
+                    length = variable.value.len()
+                }
+            }
+            print("a value that is no text: {e.kind().describe()}, {length} bytes listed")
+        }
+    }
+
+    let odd_name = raw_text([0x4E, 0xE9])
+    try! Env.set(odd_name, text("yes"))
+    var listed = 0
+    for variable in try! Env.variables() {
+        if variable.name == odd_name {
+            listed += 1
+        }
+    }
+    print("a name that is no text: {listed} listed, got {try! Env.get(odd_name)}")
+
+    let before = Env.contains(odd_name)
+    try! Env.unset(odd_name)
+    print("contains and unset, a name that is no text: {before} {Env.contains(odd_name)}, a name that is text: {Env.contains(text("SET_VAR"))} {Env.contains(text("NOT_SET_HERE"))}")
+
+    var empty_kind = "UNEXPECTED"
+    match Env.set(text(""), text("x")) {
+        case Ok(_) -> {},
+        case Err(e) -> empty_kind = e.kind().describe()
+    }
+    var equals_kind = "UNEXPECTED"
+    match Env.set(text("A=B"), text("x")) {
+        case Ok(_) -> {},
+        case Err(e) -> equals_kind = e.kind().describe()
+    }
+    print("refused: {empty_kind} {equals_kind}")
+
+    try! Env.set(text("KEPT"), text("first"))
+    try! Env.set(text("KEPT"), text("second"), overwrite: false)
+    print("overwrite false: {try! Env.get("KEPT")}")
+
+    run("none", 0)
+    run("many", 1)
+    run("odd", 2)
+    run("race", 3)
+}

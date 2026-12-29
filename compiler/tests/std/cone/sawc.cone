@@ -1,6 +1,6 @@
 # The cone of compiler/driver/src/main.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 669 declarations in 30 modules
+# 671 declarations in 30 modules
 
 std.alloc: 9
   extern __saw_rt_alloc
@@ -143,7 +143,7 @@ std.duration: 4
   method Duration.ns
   struct Duration
 
-std.env: 12
+std.env: 13
   extern __saw_rt_env_get
   extern __saw_rt_executable_path
   extern __saw_rt_get_argc
@@ -155,6 +155,7 @@ std.env: 12
   method Env.argument_count
   method Env.executable_path
   method Env.get
+  method Env.get_named
   struct Env
 
 std.file: 66
@@ -356,11 +357,12 @@ std.panic: 2
   extern __saw_rt_panic
   func panic_sink
 
-std.path: 33
+std.path: 34
   extern __saw_rt_fs_getcwd
   extern __saw_rt_fs_realpath
   extern __saw_rt_release_text
   func hex_digit
+  func nul_ended
   func path_storage
   func shown_bytes
   func system_text

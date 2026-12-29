@@ -7296,6 +7296,50 @@ def check_directory_provider(failures, counts):
         counts["run runtime providers linked"] = counts.get("run runtime providers linked", 0) + 1
 
 
+# The provider whose environment, system-name and account seams all answer one
+# refusal, `Unsupported` and then `NotFound`: a program over a runtime outside
+# the tree meets an `Err` from the environment and the system, and from an
+# account an absence only for `NotFound` (SL-1430).
+ENVIRONMENT_PROBE = "runtime_provider_environment.saw"
+ENVIRONMENT_SEAMS = ("__saw_rt_env_all", "__saw_rt_system_name", "__saw_rt_account_name", "__saw_rt_account_id")
+ENVIRONMENT_LINES = (
+    b"unsupported: variables not supported, system not supported, user_name not supported, "
+    b"group_name not supported, user_id not supported, group_id not supported\n"
+    b"not found: variables not found, system not found, user_name none, group_name none, "
+    b"user_id none, group_id none\n")
+
+
+def check_environment_provider(failures, counts):
+    """`probes/runtime_provider_environment.saw` built with `--runtime` at -O0
+    and -O2: sawc prints nothing, the binary defines each of
+    `ENVIRONMENT_SEAMS` itself, and every call answers what the provider's
+    refusal makes of it."""
+    probe = os.path.join(PROBES, ENVIRONMENT_PROBE)
+    mach_o = "-apple-" in build.clang_triple(TARGET or build.host_triple())
+    for speed in ("-O0", "-O2"):
+        where = "run %s --runtime %s" % (rel(probe), speed)
+        binary = os.path.join(OUT, "environment_provider" + speed[1:])
+        built, binary, said = build_with_helper(probe, speed, os.path.join(PROBES, "environment_provider.c"),
+                                                binary, flags=["--runtime"])
+        if not built or said:
+            failures.append("%s: sawc does not build it: %s" % (where, said[:300]))
+            continue
+        symbols, why = object_symbols(binary, mach_o)
+        if symbols is None:
+            failures.append("%s: nm cannot read the binary: %s" % (where, why))
+            continue
+        missing = [seam for seam in ENVIRONMENT_SEAMS if symbols.get(seam) != "T"]
+        if missing:
+            failures.append("%s: the binary does not define %s itself" % (where, ", ".join(missing)))
+            continue
+        code, out, err = execute(binary)
+        if code != 0 or out != ENVIRONMENT_LINES:
+            failures.append("%s: the binary exits %s, not 0: %s%s"
+                            % (where, code, output_difference(out, ENVIRONMENT_LINES), stderr_tail(code, err)))
+            continue
+        counts["run runtime providers linked"] = counts.get("run runtime providers linked", 0) + 1
+
+
 # The cooperative-executor provider probes: a cooperative group built against
 # `cooperative_executor_seams`, which defines no thread, pthread or offload
 # seam, and its pool twin, refused naming the thread seam.
@@ -9564,6 +9608,7 @@ CUSTOM_PROBES = {
     FILE_STATUS_PROBE: check_file_status_provider,
     FILE_MAKING_PROBE: check_file_making_provider,
     DIRECTORY_PROBE: check_directory_provider,
+    ENVIRONMENT_PROBE: check_environment_provider,
     POOL_REFUSED_PROBE: check_pool_provider_refused,
     **{name: check_background_provider(name) for name in BACKGROUND_PROVIDERS},
     "executable_path.saw": check_executable_path,

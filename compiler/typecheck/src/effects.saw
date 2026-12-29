@@ -68,6 +68,7 @@ func tc_hosted_modules() -> Vector<String> {
     try! out.push("std.console")
     try! out.push("std.buffered")
     try! out.push("std.terminal")
+    try! out.push("std.account")
     move out
 }
 

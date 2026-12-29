@@ -1,0 +1,30 @@
+// probe: stated
+// about: `Env.system()` answers the five words of `uname(2)`, each in its own field and none empty, beside a C twin that asks the system itself (SL-1430)
+// speeds: -O0 -O2
+// c helper: env_system_description.c
+// leaks: none
+// prints: name true
+// prints: release true
+// prints: version true
+// prints: machine true
+// prints: host true
+// prints: none empty true
+import std.env.{Env}
+
+extern "C" {
+    func probe_uname_is(which: Int, text: UnsafePointer<Int8>, length: Int) -> Int
+}
+
+func same(which: Int, word: String) unsafe -> Bool {
+    probe_uname_is(which, word.c_string()!, word.len()) != 0
+}
+
+func main() unsafe {
+    let system = try! Env.system()
+    print("name {same(0, system.name)}")
+    print("release {same(1, system.release)}")
+    print("version {same(2, system.version)}")
+    print("machine {same(3, system.machine)}")
+    print("host {same(4, system.host)}")
+    print("none empty {system.name.len() > 0 && system.release.len() > 0 && system.machine.len() > 0}")
+}

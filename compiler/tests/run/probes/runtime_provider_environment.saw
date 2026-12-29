@@ -1,0 +1,37 @@
+// probe: custom
+// about: std reads the environment, the system's names and the accounts through a runtime of the program's own whose seams answer `Unsupported`, or `NotFound`: the environment and the system are an `Err` of that kind, an account that is not there is `None`, and `Unsupported` stays an `Err` for the accounts too, never an absence (SL-1430)
+// c helper: environment_provider.c
+// Built with `--runtime` against `environment_provider`, `owned_seams_provider` and
+// `cooperative_executor_seams`, so each answer is the provider's own; the helper holds the
+// offload seams that `Account`'s blocking lookups reach.
+import cooperative_executor_seams
+import environment_provider.{answer_with}
+import owned_seams_provider
+import std.account.{Account}
+import std.env.{Env}
+import std.systemerror.{SystemError}
+
+func said<T>(result: Result<T, SystemError>) -> String {
+    match result {
+        case Ok(_) -> "ok",
+        case Err(e) -> "{e.kind()}"
+    }
+}
+
+func absent<T>(result: Result<T?, SystemError>) -> String {
+    match result {
+        case Ok(found) -> if found == None { "none" } else { "found" },
+        case Err(e) -> "{e.kind()}"
+    }
+}
+
+func round(label: String) unsafe {
+    print("{label}: variables {said(Env.variables())}, system {said(Env.system())}, user_name {absent(Account.user_name(0))}, group_name {absent(Account.group_name(0))}, user_id {absent(Account.user_id("root"))}, group_id {absent(Account.group_id("root"))}")
+}
+
+func main() unsafe {
+    answer_with(25)
+    round("unsupported")
+    answer_with(10)
+    round("not found")
+}

@@ -711,7 +711,10 @@ modules do.
   that no link swapped in meanwhile can lead out of.
   `SystemText` holds an argument or a file name that may not be UTF-8:
   `Env.system_args()` returns every argument as the system gave it, where
-  `Env.args()` fails for one that is not UTF-8.
+  `Env.args()` fails for one that is not UTF-8. `Env.variables()` lists the
+  environment, `Env.system()` gives what `uname` prints, and `Account` (`std.account`)
+  maps user and group numbers to names and back, the way `ls -l` and `id` need;
+  a number or name nobody has is `None`, not an error.
   A `Path` holds any file name the system can have, so a file whose
   name is not UTF-8 is listed, opened and removed like the rest; `to_string()`
   asks for its text, and `shown()` gives text for a message.
