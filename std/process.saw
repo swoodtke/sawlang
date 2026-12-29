@@ -296,6 +296,8 @@ static MAX_EXIT_CODE: Int = 255
 static ASK_CREATION_MASK: Int = -1
 // `=`, which ends an environment entry's name, so a name may not hold one.
 static NAME_END: Byte = 61
+// The `=` and the NUL an entry holds beside its name and value.
+static ENTRY_EXTRA: Int = 2
 // The most one read of a child's output takes.
 static DRAIN_CHUNK: Int = 4096
 // What a pipe holds before a write to it waits, as both hosts make one.
@@ -702,8 +704,8 @@ public struct Command {
     // The directory the child starts in, when that is not this process's.
     private directory: Path?
     // The child's environment changes, one entry per name: `NAME=VALUE` sets it,
-    // and a bare `NAME` removes it.
-    private environment: Vector<String>
+    // and a bare `NAME` removes it. Each ends in a NUL, as the launch reads it.
+    private environment: Vector<Data>
     // Whether the child inherits no variable.
     private clears_environment: Bool
     // Whether `env` or `remove_env` was given a name or value no environment
@@ -789,7 +791,7 @@ extension Command {
                 stdout: CommandStream.Inherited, stderr: CommandStream.Inherited,
                 handed: HandedDescriptor(fd: Atomic(NO_DESCRIPTOR)), stdin_file: no_descriptor(),
                 stdout_file: no_descriptor(), stderr_file: no_descriptor(), passed: Vector<PassedDescriptor>(),
-                directory: None, environment: Vector<String>(), clears_environment: false,
+                directory: None, environment: Vector<Data>(), clears_environment: false,
                 bad_environment: false, group: CommandGroup.Shared, ignored: 0, killer: None)
     }
 
@@ -842,16 +844,45 @@ extension Command {
     /// is empty or holds `=`, or a name or value holding a NUL byte, is no
     /// environment entry, and the spawn then reports `InvalidArgument` without
     /// launching anything.
-    public func env(&var self, name: String, value: String) -> Result<Void, AllocError> {
-        if process_holds_nul(value) {
+    public func env(&var self, name: String, value: String) unsafe -> Result<Void, AllocError> {
+        guard let given = try environment_text(&name) else {
             self.bad_environment = true
             return
         }
-        var entry = StringBuilder()
-        try entry.append(name)
-        try entry.append("=")
-        try entry.append(value)
-        self.changes(name, entry.build())
+        guard let wanted = try environment_text(&value) else {
+            self.bad_environment = true
+            return
+        }
+        self.env(given, wanted)
+    }
+
+    /// Sets the environment variable `name` to `value` for the child only, as
+    /// `env(name: String, value: String)` does, for a name or value that need not
+    /// be UTF-8.
+    ///
+    /// A variable counts once whichever form set it, and names compare by their
+    /// bytes: `env("x", ...)` and a later `env(SystemText("x"), ...)` are one
+    /// entry, the second. The failures are the String form's, a NUL excepted,
+    /// which a `SystemText` cannot hold.
+    ///
+    /// ```saw
+    /// import std.data.{Data}
+    /// import std.path.{SystemText}
+    /// import std.process.{Command}
+    ///
+    /// func main() {
+    ///     var raw = Data()
+    ///     try! raw.push(0xFF)
+    ///     try! raw.push(0x41)
+    ///     var command = Command(program: "sh")
+    ///     command.clear_env()
+    ///     try! command.args(["-c", "printf %s \"$x\" | od -An -tx1 | tr -s ' '"])
+    ///     try! command.env(try! SystemText(text: "x"), try! SystemText(bytes: raw))
+    ///     print((try! command.output()).stdout.trim())     // prints: ff 41
+    /// }
+    /// ```
+    public func env(&var self, name: SystemText, value: SystemText) unsafe -> Result<Void, AllocError> {
+        self.changes(name, value)
     }
 
     /// Removes the environment variable `name` from what the child gets; this
@@ -860,8 +891,18 @@ extension Command {
     /// It removes an inherited variable and one an earlier `env` set, and a later
     /// `env` sets it again. Removing one that is not there does nothing. `env`'s
     /// failures are its failures too.
-    public func remove_env(&var self, name: String) -> Result<Void, AllocError> {
-        self.changes(name, name)
+    public func remove_env(&var self, name: String) unsafe -> Result<Void, AllocError> {
+        guard let given = try environment_text(&name) else {
+            self.bad_environment = true
+            return
+        }
+        self.remove_env(given)
+    }
+
+    /// Removes the environment variable `name` from what the child gets, as
+    /// `remove_env(name: String)` does, for a name that need not be UTF-8.
+    public func remove_env(&var self, name: SystemText) unsafe -> Result<Void, AllocError> {
+        self.changes(name, None)
     }
 
     /// Gives the child none of this process's environment variables, only those
@@ -884,16 +925,22 @@ extension Command {
         self.clears_environment = true
     }
 
-    // Makes `entry` the one change of the variable `name`.
-    func changes(&var self, name: String, entry: String) -> Result<Void, AllocError> {
-        if name.is_empty() || name.contains("=") || process_holds_nul(name) {
+    // Makes `value`, or the removal when it is None, the one change of the
+    // variable `name`. A refused allocation leaves the changes as they were.
+    // THE ENVIRONMENT FUNNEL: every form of `env` and `remove_env` ends here, so
+    // a name counts once whichever form set it.
+    // ENTRY POINTS:
+    //     Command.env
+    //     Command.remove_env
+    func changes(&var self, name: SystemText, value: SystemText?) unsafe -> Result<Void, AllocError> {
+        if name.is_empty() || name.index_of("=").is_some() {
             self.bad_environment = true
             return
         }
+        let entry = try environment_entry(&name, value)
         var i = 0
         while i < self.environment.len() {
-            let existing = self.environment.get(i) ?? ""
-            if process_names(existing, name) {
+            if process_names(&self.environment[i], &name) {
                 self.environment.set(i, entry)
                 return
             }
@@ -1189,7 +1236,8 @@ extension Command {
     /// `pass(stream:number:)` gives a stream.
     ///
     /// The child reads or writes it from its position, whichever it was opened for.
-    /// A closed `file` is `InvalidArgument` at the spawn.
+    /// A closed `file` is `InvalidArgument` at the spawn. To give one file to
+    /// several children, pass a `File.duplicate()` to each.
     public func pass(&var self, file: File, number: Int) -> Result<Void, AllocError> {
         var given = move file
         self.gives(given.released(), number)
@@ -1562,7 +1610,7 @@ extension Command {
         }
         var envp: ProcessStrings? = None
         if not self.environment.is_empty() {
-            envp = process_strings(None, &self.environment)
+            envp = process_strings(&self.environment)
             if envp.is_none() {
                 return SystemError.raised("spawn", SystemErrorKind.ResourcesExhausted, self.program)
             }
@@ -1762,31 +1810,21 @@ extension ProcessStrings: NoCopy {
     }
 }
 
-// The strings of `rest`, behind `head` when there is one, or None when the
-// array cannot be allocated.
-func process_strings(head: String?, rest: &Vector<String>) unsafe -> ProcessStrings? {
-    var slots = rest.len() + 1
-    if head.is_some() {
-        slots = slots + 1
-    }
+// The environment entries of `rest`, or None when the array cannot be
+// allocated.
+func process_strings(rest: &Vector<Data>) unsafe -> ProcessStrings? {
+    let slots = rest.len() + 1
     guard let block = GlobalAllocator().alloc(slots * sizeof<UnsafePointer<Int8>>(), alignof<UnsafePointer<Int8>>()) else {
         return None
     }
     let strings = ProcessStrings(block: block, slots: slots)
     let out = strings.first()
-    var w = 0
-    if let text = head {
-        out[w] = text.c_bytes()
-        w = w + 1
-    }
     var i = 0
     while i < rest.len() {
-        let text = rest.get(i) ?? ""
-        out[w] = text.c_bytes()
-        w = w + 1
+        out[i] = rest[i].byte_ptr()
         i = i + 1
     }
-    out[w] = 0 as UnsafePointer<Int8>
+    out[rest.len()] = 0 as UnsafePointer<Int8>
     move strings
 }
 
@@ -2436,23 +2474,41 @@ func process_running(answer: Int) -> Bool {
     }
 }
 
-// Whether `entry`, `NAME=VALUE` or a bare `NAME`, is the one for `name`:
-// `PATH=/bin` names `PATH` and not `PAT`.
-func process_names(entry: String, name: String) -> Bool {
-    let n = name.len()
-    entry.starts_with(name) && (entry.len() == n || entry.byte_at(n) == NAME_END)
+// `text` as system text, or None when it holds a NUL. Not `SystemText(text:)`,
+// which panics when its allocation is refused.
+func environment_text(text: &String) unsafe -> Result<SystemText?, AllocError> {
+    if text.index_of(0).is_some() {
+        return None
+    }
+    try SystemText.of(bytes: text.c_bytes(), count: text.len())
 }
 
-// Whether `text` holds a NUL byte, which would end its C string early.
-func process_holds_nul(text: String) -> Bool {
+// `NAME=VALUE`, or a bare `NAME` when there is no value, and the NUL after it.
+func environment_entry(name: &SystemText, value: SystemText?) unsafe -> Result<Data, AllocError> {
+    let room = name.len() + (value?.len() ?? 0) + ENTRY_EXTRA
+    var entry = Data()
+    try entry.reserve(room)
+    try entry.append(name.bytes())
+    if let wanted = value {
+        try entry.push(NAME_END as UInt8)
+        try entry.append(wanted.bytes())
+    }
+    try entry.push(0)
+    entry
+}
+
+// Whether `entry`, `NAME=VALUE` or a bare `NAME`, is the one for `name`:
+// `PATH=/bin` names `PATH` and not `PAT`.
+func process_names(entry: &Data, name: &SystemText) unsafe -> Bool {
+    // A name holds no NUL, so an entry that is shorter differs at its end.
+    let at = entry.byte_ptr() as UnsafePointer<UInt8>
+    let n = name.len()
     var i = 0
-    while i < text.len() {
-        if text.byte_at(i) == 0 {
-            return true
-        }
+    while i < n {
+        if at[i] != name.byte_at(i) { return false }
         i = i + 1
     }
-    false
+    at[n] == 0 || at[n] == NAME_END
 }
 
 extension Command: NoCopy {}

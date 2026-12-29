@@ -746,6 +746,51 @@ extension File {
         (File.piped(ends[READ_END], writing: false), File.piped(ends[WRITE_END], writing: true))
     }
 
+    /// Returns a second `File` over the same open file, as dup(2) makes one, close-on-exec.
+    ///
+    /// The two share the position and what the file was opened for, and each is
+    /// closed by itself: closing or dropping one leaves the other open. A
+    /// duplicate of a standard stream is an ordinary file that closes only itself
+    /// and leaves descriptor 0, 1 or 2 open. A duplicate is never given to a child
+    /// unasked; `Command.pass` gives one, so a file goes to several children by a
+    /// duplicate for each.
+    ///
+    /// Two things a duplicate of a standard stream does not share. The bytes of
+    /// standard input that `read_line` read ahead stay with the console, so
+    /// `File.stdin().seek_current(0)` first gives a file's back. Writes of a
+    /// duplicate of standard output take no turn with `print`'s, so pieces of two
+    /// tasks that write at once may mix. Of a pipe's write end, the reader ends
+    /// only when the duplicate is closed too.
+    ///
+    /// Returns `Err(SystemError)` with `InvalidArgument` for a closed file and
+    /// `ResourcesExhausted` when no descriptor is left.
+    ///
+    /// ```saw
+    /// import std.data.{Data}
+    /// import std.file.{File}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     let output = File.stdout()
+    ///     let copy = try output.duplicate()
+    ///     let _ = try copy.write(try! "from the duplicate\n".to_data())
+    ///     print("from print")
+    ///     // prints: from the duplicate
+    ///     // prints: from print
+    /// }
+    /// ```
+    public func duplicate(&self) unsafe -> Result<File, SystemError> {
+        if self.descriptor < 0 {
+            return SystemError.raised("duplicate", SystemErrorKind.InvalidArgument)
+        }
+        let copy = __saw_rt_descriptor_duplicate(self.descriptor, FIRST_FREE_DESCRIPTOR)
+        if copy < 0 {
+            return SystemError.of("duplicate", 0 - copy)
+        }
+        File(descriptor: copy, borrowed: false, stream: self.stream, writes: self.writes, reads: self.reads, at_end: self.at_end, quiet: self.quiet,
+             turns: SpinLock(value: WriteTurns(task: 0, threads: 0, first: 0, last: 0)))
+    }
+
     /// Returns whether a terminal is behind the file.
     ///
     /// A file that is closed, or is a pipe or a regular file, answers `false`.

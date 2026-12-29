@@ -1,0 +1,286 @@
+// probe: stated
+// about: `File.duplicate` makes a second `File` over the open file, close-on-exec: the two share the position, each closes by itself in either order, a duplicate of a standard stream closes only itself (`exec 3>&1; echo a >&3; echo b`), no child has it unasked, one file goes to three children by three duplicates, a file opened one way refuses the other as before, two duplicates of a pipe or a FIFO each park in a task and both get on, the reader of a pipe ends only once the duplicate of its writer is closed too, a closed file is `InvalidArgument`, no descriptor left is `ResourcesExhausted` and leaks none, a duplicate of a duplicate is one more, and a duplicate of a pipe's writer that nobody reads is `BrokenPipe` with `SIGPIPE` at its default, in a task and in a thread (SL-1490)
+// speeds: -O0 -O2
+// c helper: file_duplicate.c
+// leaks: none
+// prints: the position is shared: "012", "345", then 8 and "89"
+// prints: a seek is shared: 7, and "23" after 2
+// prints: closed either way round: "ab", "cd"
+// prints: a duplicate of standard output, written and dropped, then print:
+// prints: a
+// prints: b
+// prints: standard streams 0, 1 and 2 stay open: true, and nothing else is left: true
+// prints: close-on-exec on the duplicate: true, no child has it: true
+// prints: three children, three duplicates: "one|two|three|"
+// prints: read-only refuses a write as the original does: true, write-only refuses a read: true, and a child's output: true
+// prints: a pipe in two tasks: both got on: true
+// prints: a FIFO in two tasks: both got on: true
+// prints: the reader ends after the duplicate of the writer closes too: true
+// prints: a closed file: duplicate failed (invalid argument)
+// prints: no descriptor left: resources exhausted, nothing left open: true, and one after it: true
+// prints: a duplicate of a duplicate: "89"
+// prints: no reader, only the duplicate writes: broken pipe, and in a thread: broken pipe
+import std.data.{Data}
+import std.file.{File}
+import std.path.{Path}
+import std.process.{Command}
+import std.systemerror.{SystemError, SystemErrorKind}
+
+extern "C" {
+    func probe_flags(fd: Int) safe -> Int
+    func probe_lowest_free() safe -> Int
+    func probe_limit_spare(spare: Int) safe -> Int
+    func probe_limit_restore(old: Int) safe
+    func probe_make_fifo(path: UnsafePointer<Int8>) -> Int
+    func probe_sigpipe_default() safe
+}
+
+static DESCRIPTOR: Int = 3
+static LAST_STANDARD: Int = 2
+static SETTLE_MS: UInt64 = 100
+func fifo_name() -> String { "file_duplicate.fifo" }
+
+func scratch() -> Path {
+    Path(s: "file_duplicate.tmp")
+}
+
+// A file of the digits 0 to 9, open for reading.
+func digits() -> File {
+    let made = try! File.create(scratch())
+    let _ = try! made.write(try! "0123456789".to_data())
+    try! File.open(scratch())
+}
+
+func text(file: &var File, size: Int) -> String {
+    try! (try! file.read(size: size)).to_string()
+}
+
+func shared_position() {
+    var a = digits()
+    var b = try! a.duplicate()
+    let first = text(&var a, 3)
+    let second = text(&var b, 3)
+    let moved = try! b.seek_start(8)
+    let last = text(&var a, 5)
+    print("the position is shared: \"{first}\", \"{second}\", then {moved} and \"{last}\"")
+    let _ = try! a.seek_start(7)
+    let at = try! b.position()
+    let _ = try! b.seek_start(2)
+    print("a seek is shared: {at}, and \"{text(&var a, 2)}\" after 2")
+}
+
+func closed_either_way() {
+    let made = try! File.create(scratch())
+    let _ = try! made.write(try! "abcd".to_data())
+    var a = try! File.open(scratch())
+    var b = try! a.duplicate()
+    try! a.close()
+    let first = text(&var b, 2)
+    var c = try! File.open(scratch())
+    var d = try! c.duplicate()
+    try! d.close()
+    let _ = try! c.seek_start(2)
+    let second = text(&var c, 2)
+    print("closed either way round: \"{first}\", \"{second}\"")
+}
+
+func standard_output() {
+    print("a duplicate of standard output, written and dropped, then print:")
+    let copy = try! File.stdout().duplicate()
+    let _ = try! copy.write(try! "a\n".to_data())
+    let _ = move copy
+    print("b")
+}
+
+func standard_streams() {
+    var open = true
+    let before = probe_lowest_free()
+    for number in 0..(LAST_STANDARD + 1) {
+        let file = if number == 0 { File.stdin() } else if number == 1 { File.stdout() } else { File.stderr() }
+        var copy = try! file.duplicate()
+        try! copy.close()
+        let again = try! file.duplicate()
+        let _ = move again
+        if probe_flags(number) < 0 { open = false }
+    }
+    print("standard streams 0, 1 and 2 stay open: {open}, and nothing else is left: {probe_lowest_free() == before}")
+}
+
+func exec_flag() {
+    let number = probe_lowest_free()
+    let file = digits()
+    let copy = try! file.duplicate()
+    let flags = probe_flags(number)
+    var check = Command(program: "/bin/sh")
+    try! check.args(["-c", "test -e /dev/fd/{number}"])
+    let status = try! check.wait()
+    print("close-on-exec on the duplicate: {flags % 2 == 1}, no child has it: {not status.success()}")
+    let _ = move copy
+}
+
+func three_children() {
+    let file = try! File.create(scratch())
+    let words: Vector<String> = ["one", "two", "three"]
+    for word in words {
+        var command = Command(program: "/bin/sh")
+        try! command.args(["-c", "echo {word} >&3"])
+        try! command.pass(try! file.duplicate(), number: DESCRIPTOR)
+        let _ = try! command.wait()
+    }
+    var back = try! File.open(scratch())
+    print("three children, three duplicates: \"{(try! (try! back.read()).to_string()).replace("\n", "|")}\"")
+}
+
+func kind_of(result: Result<Int, SystemError>) -> String {
+    match result {
+        case Ok(_) -> "worked",
+        case Err(e) -> "{e.kind()}"
+    }
+}
+
+func kind_of_data(result: Result<Data, SystemError>) -> String {
+    match result {
+        case Ok(_) -> "worked",
+        case Err(e) -> "{e.kind()}"
+    }
+}
+
+func other_direction() {
+    let one = digits()
+    let two = try! one.duplicate()
+    let refused_write = kind_of(one.write(try! "x".to_data()))
+    let copy_write = kind_of(two.write(try! "x".to_data()))
+    var made = try! File.create(scratch())
+    var third = try! made.duplicate()
+    let refused_read = kind_of_data(made.read(size: 1))
+    let copy_read = kind_of_data(third.read(size: 1))
+    // A child's standard output is refused a file that was not opened to write.
+    var one_command = Command(program: "/bin/true")
+    var two_command = Command(program: "/bin/true")
+    let refused_stream = one_command.redirect_stdout(to: &one).is_err() && two_command.redirect_stdout(to: &two).is_err()
+    print("read-only refuses a write as the original does: {refused_write == copy_write && refused_write != "worked"}, write-only refuses a read: {refused_read == copy_read && refused_read != "worked"}, and a child's output: {refused_stream}")
+}
+
+// Two tasks read one byte each, from two descriptors of one stream, and the stream is
+// fed one byte at a time.
+func got_on(first: &var File, second: &var File, feeder: &File) -> Bool {
+    var group = TaskGroup()
+    let one = group.spawn(text(&var first, 1))
+    let two = group.spawn(text(&var second, 1))
+    sleep(Duration.ms(SETTLE_MS))
+    let _ = try! feeder.write(try! "a".to_data())
+    sleep(Duration.ms(SETTLE_MS))
+    let _ = try! feeder.write(try! "b".to_data())
+    let x = one.join()
+    let y = two.join()
+    (x == "a" && y == "b") || (x == "b" && y == "a")
+}
+
+func pipe_in_tasks() {
+    let (made, writer) = try! File.pipe()
+    var first = move made
+    var second = try! first.duplicate()
+    print("a pipe in two tasks: both got on: {got_on(&var first, &var second, &writer)}")
+}
+
+func fifo_in_tasks() unsafe {
+    let _ = probe_make_fifo(fifo_name().c_string()!)
+    var first = try! File.open_update(Path(s: fifo_name()))
+    var second = try! first.duplicate()
+    let feeder = try! File.open_update(Path(s: fifo_name()))
+    let both = got_on(&var first, &var second, &feeder)
+    let _ = File.remove(Path(s: fifo_name()))
+    print("a FIFO in two tasks: both got on: {both}")
+}
+
+func read_to_end(reader: &var File, ended: &Atomic<Int>) -> Bool {
+    let data = try! reader.read(size: 10)
+    ended.store(1)
+    data.is_empty()
+}
+
+func writer_copies() {
+    let (made, writer) = try! File.pipe()
+    var reader = move made
+    var copy = try! writer.duplicate()
+    let _ = move writer
+    let ended = Atomic(0)
+    var group = TaskGroup()
+    let reading = group.spawn(read_to_end(&var reader, &ended))
+    sleep(Duration.ms(SETTLE_MS))
+    let waiting = ended.load() == 0
+    try! copy.close()
+    let empty = reading.join()
+    print("the reader ends after the duplicate of the writer closes too: {waiting && empty}")
+}
+
+func closed_file() {
+    var file = digits()
+    try! file.close()
+    match file.duplicate() {
+        case Ok(_) -> print("a closed file: duplicated"),
+        case Err(e) -> print("a closed file: {e}")
+    }
+}
+
+func none_left() {
+    let file = digits()
+    // The limit is put above descriptor 3, where the system calls a request for a number at
+    // or above it invalid, and a descriptor is told apart from a number.
+    let held = try! File.open(scratch())
+    let before = probe_lowest_free()
+    let old = probe_limit_spare(0)
+    let told = match file.duplicate() {
+        case Ok(_) -> "duplicated",
+        case Err(e) -> "{e.kind()}"
+    }
+    probe_limit_restore(old)
+    let after = probe_lowest_free()
+    let again = file.duplicate().is_ok()
+    print("no descriptor left: {told}, nothing left open: {before == after}, and one after it: {again}")
+}
+
+func of_a_duplicate() {
+    var a = digits()
+    let b = try! a.duplicate()
+    var c = try! b.duplicate()
+    try! a.close()
+    let _ = move b
+    let _ = try! c.seek_start(8)
+    print("a duplicate of a duplicate: \"{text(&var c, 5)}\"")
+}
+
+// The one writer of a pipe with no reader, a duplicate that nothing was written
+// through before.
+func unread_duplicate() -> File {
+    let (reader, writer) = try! File.pipe()
+    let _ = move reader
+    try! writer.duplicate()
+}
+
+func no_reader() {
+    probe_sigpipe_default()
+    let one = unread_duplicate()
+    let two = unread_duplicate()
+    let task = kind_of(one.write(try! "x".to_data()))
+    var thread = try! Thread.spawn { [move two] in kind_of(two.write(try! "x".to_data())) }
+    print("no reader, only the duplicate writes: {task}, and in a thread: {thread.join()}")
+}
+
+func main() unsafe {
+    shared_position()
+    closed_either_way()
+    standard_output()
+    standard_streams()
+    exec_flag()
+    three_children()
+    other_direction()
+    pipe_in_tasks()
+    fifo_in_tasks()
+    writer_copies()
+    closed_file()
+    none_left()
+    of_a_duplicate()
+    no_reader()
+    let _ = File.remove(scratch())
+}

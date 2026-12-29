@@ -1,0 +1,202 @@
+// probe: stated
+// about: `Command.env` and `remove_env` take `SystemText` beside `String`: a value that is not UTF-8 reaches a child that had its environment cleared, a name that is not UTF-8 does too, a variable counts once whichever form set it in either order, `remove_env` takes out a variable either form set, a name that is empty or holds `=` is `InvalidArgument` at the spawn in both forms, a NUL in a `String` form is too, an allocation refused is an `AllocError` in every form and leaves the changes as they were, and `Env.variables()` handed on whole after `clear_env()` gives the child the environment it would have inherited (SL-1490)
+// speeds: -O0 -O2
+// c helper: process_env_bytes.c
+// leaks: none
+// prints: a value of FF 41: 783dff41
+// prints: a name of n FF: 6eff3d76
+// prints: String then SystemText: 783d32, SystemText then String: 783d42
+// prints: a name of n FF set twice: 6eff3d32
+// prints: a name that starts another's: 5041543d31|504154483d32
+// prints: remove_env of either form: 793d32, 783d31, 6eff3d31
+// prints: refused at the spawn: empty true true, with = true true, NUL in a value true, NUL in a name true
+// prints: an allocation refused: env true true, remove_env true true
+// prints: Env.variables() handed on whole: true
+import std.data.{Data}
+import std.env.{Env}
+import std.path.{SystemText}
+import std.process.{Command}
+import std.systemerror.{SystemErrorKind}
+
+extern "C" {
+    func probe_dump_environment() safe
+    // Lets `allow` more allocations through and refuses the rest; -1 refuses none.
+    func __saw_rt_alloc_deny_after(allow: Int)
+}
+
+static HIGH_BYTE: UInt8 = 0xFF
+static LOWER_A: UInt8 = 0x41
+static LOWER_N: UInt8 = 0x6E
+// More allocations than any form of `env` makes.
+static MOST_ALLOCATIONS: Int = 16
+static NO_REFUSAL: Int = -1
+
+func named(text: String) -> SystemText {
+    try! SystemText(text: text)
+}
+
+// `NAME` followed by the byte FF: a name no `String` holds.
+func odd_name() -> SystemText {
+    var raw = Data()
+    try! raw.push(LOWER_N)
+    try! raw.push(HIGH_BYTE)
+    try! SystemText(bytes: raw)
+}
+
+func odd_value() -> SystemText {
+    var raw = Data()
+    try! raw.push(HIGH_BYTE)
+    try! raw.push(LOWER_A)
+    try! SystemText(bytes: raw)
+}
+
+// A command that runs this program again as the child that lists its environment.
+func child() -> Command {
+    var command = Command(program: try! Env.executable_path())
+    try! command.args(["child"])
+    move command
+}
+
+func listed(command: &Command) -> String {
+    (try! command.output()).stdout.trim().replace("\n", "|")
+}
+
+func refused(command: &Command) -> Bool {
+    match command.wait() {
+        case Ok(_) -> false,
+        case Err(e) -> e.kind() == SystemErrorKind.InvalidArgument
+    }
+}
+
+func bytes() {
+    var one = child()
+    one.clear_env()
+    try! one.env(named("x"), odd_value())
+    print("a value of FF 41: {listed(&one)}")
+    var two = child()
+    two.clear_env()
+    try! two.env(odd_name(), named("v"))
+    print("a name of n FF: {listed(&two)}")
+}
+
+func replacing() {
+    var one = child()
+    one.clear_env()
+    try! one.env("x", "1")
+    try! one.env(named("x"), named("2"))
+    var two = child()
+    two.clear_env()
+    try! two.env(named("x"), named("A"))
+    try! two.env("x", "B")
+    print("String then SystemText: {listed(&one)}, SystemText then String: {listed(&two)}")
+    var three = child()
+    three.clear_env()
+    try! three.env(odd_name(), named("1"))
+    try! three.env(odd_name(), named("2"))
+    print("a name of n FF set twice: {listed(&three)}")
+    var four = child()
+    four.clear_env()
+    try! four.env(named("PATH"), named("2"))
+    try! four.env("PAT", "1")
+    print("a name that starts another's: {listed(&four)}")
+}
+
+func removing() {
+    var one = child()
+    one.clear_env()
+    try! one.env("x", "1")
+    try! one.env("y", "2")
+    try! one.remove_env(named("x"))
+    var two = child()
+    two.clear_env()
+    try! two.env(named("x"), named("1"))
+    try! two.env(named("y"), named("2"))
+    try! two.remove_env("y")
+    var three = child()
+    three.clear_env()
+    try! three.env(odd_name(), named("1"))
+    try! three.env("y", "2")
+    try! three.remove_env("y")
+    print("remove_env of either form: {listed(&one)}, {listed(&two)}, {listed(&three)}")
+}
+
+func refusals() {
+    var a = Command(program: "/bin/true")
+    try! a.env(named(""), named("v"))
+    var b = Command(program: "/bin/true")
+    try! b.env("", "v")
+    var c = Command(program: "/bin/true")
+    try! c.env(named("a=b"), named("v"))
+    var d = Command(program: "/bin/true")
+    try! d.env("a=b", "v")
+    var e = Command(program: "/bin/true")
+    try! e.env("x", "a\0b")
+    var f = Command(program: "/bin/true")
+    try! f.env("a\0b", "v")
+    print("refused at the spawn: empty {refused(&a)} {refused(&b)}, with = {refused(&c)} {refused(&d)}, NUL in a value {refused(&e)}, NUL in a name {refused(&f)}")
+}
+
+enum Form {
+    case Env
+    case EnvSystemText
+    case Remove
+    case RemoveSystemText
+}
+
+// Whether `form` answers an error while one of its allocations is refused, the first,
+// the second and so on, and is done once all are let through.
+func reports_no_memory(form: Form) unsafe -> Bool {
+    let name = "A_NAME_THAT_IS_NO_SHORT_ONE"
+    let value = "a value that is longer than any that fits in place"
+    let raw_name = named(name)
+    let raw_value = named(value)
+    var refused = 0
+    for allow in 0..MOST_ALLOCATIONS {
+        var command = child()
+        command.clear_env()
+        try! command.env("kept", "1")
+        __saw_rt_alloc_deny_after(allow)
+        let said = match form {
+            case Env -> command.env(name, value),
+            case EnvSystemText -> command.env(raw_name, raw_value),
+            case Remove -> command.remove_env(name),
+            case RemoveSystemText -> command.remove_env(raw_name)
+        }
+        __saw_rt_alloc_deny_after(NO_REFUSAL)
+        if said.is_err() {
+            if refused != allow || listed(&command) != "6b6570743d31" { return false }
+            refused += 1
+        }
+    }
+    refused > 0 && refused < MOST_ALLOCATIONS
+}
+
+func out_of_memory() unsafe {
+    print("an allocation refused: env {reports_no_memory(Form.Env)} {reports_no_memory(Form.EnvSystemText)}, remove_env {reports_no_memory(Form.Remove)} {reports_no_memory(Form.RemoveSystemText)}")
+}
+
+func handed_on() {
+    try! Env.set(odd_name(), odd_value())
+    var inherited = child()
+    var handed = child()
+    handed.clear_env()
+    for variable in try! Env.variables() {
+        try! handed.env(variable.name, variable.value)
+    }
+    let first = listed(&inherited)
+    let second = listed(&handed)
+    print("Env.variables() handed on whole: {first == second && first.contains("6eff3d")}")
+}
+
+func main() unsafe {
+    if (try! Env.args()).len() > 1 {
+        probe_dump_environment()
+        return
+    }
+    bytes()
+    replacing()
+    removing()
+    refusals()
+    out_of_memory()
+    handed_on()
+}

@@ -81,6 +81,11 @@ func main() {
   `Command.pass(file, number: 3)`. It owns it from then on; a number below 3, one
   nothing is open at, one of the program's own and one taken before are errors.
   It is open for what the open file is; the other direction is `InvalidDescriptor`.
+- `file.duplicate()` is a second `File` over the same open file, close-on-exec, sharing
+  the position; each closes by itself, and one of a standard stream leaves 0, 1 or 2
+  open. Give one file to several children with `pass(try! file.duplicate(), number: 3)`
+  each. It shares neither the bytes `read_line` read ahead nor `print`'s turn.
+- `env` and `remove_env` take `SystemText` too, for a value that is not UTF-8.
 - `lock()` waits for a whole-file lock, and parks a task; `try_lock()` returns
   `Ok(false)` when another process has it.
 - `tail -f`: `var watch = try file.watch()`, then loop `read` to the end, `try watch.wait(timeout: t)`

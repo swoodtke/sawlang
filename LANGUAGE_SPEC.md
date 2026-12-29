@@ -19180,7 +19180,9 @@ that names the directory, `chdir "/nowhere" failed (not found)`, and nothing is
 started.
 
 `env(name:value:)` sets a variable, `remove_env(name:)` removes an inherited one or one
-set before, and of several calls for one name the last counts. `clear_env()` drops
+set before, and of several calls for one name the last counts. Each takes `String`s or
+`SystemText`s, for a name or value that is not UTF-8, and names compare by their bytes:
+`env("x", ...)` and a later `env(SystemText("x"), ...)` set one variable. `clear_env()` drops
 everything inherited and everything said so far, so the child gets only what later
 `env` calls set. A program named without a `/` is looked for on the `PATH` the child
 gets, and on the system's default, `/usr/bin:/bin`, when it gets none.
@@ -19513,6 +19515,18 @@ flag, so a second take, a descriptor of the program's own and a number at which
 nothing is open are all `InvalidDescriptor`, and no other child is given it. A
 descriptor that C code in the program opened without the flag cannot be told from
 an inherited one.
+
+**Duplicating a file.** `File.duplicate()` returns a second `File` over the same open
+file, as `dup` does with close-on-exec: the two share the position and what the file
+was opened for, and each is closed by itself. A duplicate of a standard stream is an
+ordinary owned `File` that closes only itself. A closed file is `InvalidArgument` and a
+process with no descriptor left `ResourcesExhausted`. To give one file to several
+children, `Command.pass` a duplicate to each. A duplicate of standard input does not
+see the bytes `read_line` has read ahead, which stay with the console
+(`File.stdin().seek_current(0)` gives a file's back first), and writes of a duplicate
+of standard output take no turn with `print`'s, so pieces of two tasks may mix. Two
+duplicates of a write end written from tasks of two threads can both be told of one
+room, and the second write then blocks its thread until the reader reads.
 
 **The standard streams as files.** `File.stdin()`, `File.stdout()` and
 `File.stderr()` return a `File` over descriptor 0, 1 or 2. The descriptor stays
