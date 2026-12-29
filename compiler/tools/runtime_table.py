@@ -11,7 +11,10 @@ seam's signature out of `runtime/ABI.md` as machine classes (`word`, `i64`,
 outlives Stage 0 (SL:open-questions D41). Beside each seam goes its owner: the
 program, for the argument accessors the compiler emits into every program
 (ABI.md, "Program arguments"); `optional`, for the five no runtime owes
-(ABI.md, "Optional seams"); else the runtime.
+(ABI.md, "Optional seams"); else the runtime. Each seam's group and default
+answer, and the groups each group needs, come from ABI.md's "Groups" and the
+`[group NAME, default WORD]` after each signature; the table records them as
+data, and `group_failures` holds them to the frozen set and the signatures.
 
 Per host it also records the runtime's sources, every `.saw` file of
 `runtime/common/` and the host's directory, and the seams `runtime/shim.c`
@@ -301,6 +304,166 @@ def abi_signatures(path=ABI_DOC):
     return found
 
 
+# What follows a seam's first signature in ABI.md: `[group NAME, default WORD]`,
+# or `[no group]` for the seams in no group (ABI.md, "Groups").
+_MARK = re.compile(r"\s*\[(?:group ([a-z-]+), default ([^\],]+)|(no group))\]")
+
+# A row of the document's table of groups: `| `name` | needs | what it is |`.
+_GROUP_ROW = re.compile(r"^\|\s*`([a-z-]+)`\s*\|([^|]*)\|")
+
+# The words a seam's default answer may be (ABI.md, "Groups"). Each fits some
+# machine classes of the signature, which `answer_fits` holds it to.
+ANSWER_WORDS = ("none", "empty", "-Unsupported", "null", "0", "-1", "panic", "in-place")
+OFFLOAD_SEAMS = ("__saw_rt_offload_start", "__saw_rt_offload_done", "__saw_rt_offload_take")
+
+# The group no seam may leave: its seams have no honest default but `none`, or
+# `empty` where the contract allows nothing to do.
+CORE_GROUP = "core"
+
+
+def abi_param_names(path=ABI_DOC):
+    """{seam: parameter names} of each seam's first signature in the document at `path`."""
+    with open(path) as fh:
+        text = fh.read()
+    found = {}
+    for m in _SIGNATURE.finditer(text):
+        if m.group(1) not in found:
+            found[m.group(1)] = [part.split(":", 1)[0].strip() for part in m.group(2).split(",") if part.strip()]
+    return found
+
+
+def answer_fits(seam, answer, params, result, names):
+    """Whether the default `answer` can be written for a seam of this signature."""
+    status_out = bool(names) and names[-1] == "status_out"
+    if answer == "none" or answer == "panic":
+        return True
+    if answer == "empty":
+        return result == "void"
+    if answer == "in-place":
+        return seam in OFFLOAD_SEAMS
+    if answer == "null":
+        return result == "word" and status_out
+    if answer in ("-Unsupported", "0", "-1"):
+        return result == "word" and not status_out
+    return False
+
+
+def abi_groups(path=ABI_DOC):
+    """(needs, marks, failures) read from the document at `path`: `needs` is
+    {group: (needed groups)} in document order; `marks` is {seam: (group,
+    answer)}, both None for a seam in no group. A seam is marked at its first
+    signature, and a mark anywhere else is a failure."""
+    with open(path) as fh:
+        text = fh.read()
+    failures = []
+    needs = {}
+    start = text.find("\n## Groups")
+    if start < 0:
+        failures.append('runtime/ABI.md has no "Groups" section')
+        section = ""
+    else:
+        end = text.find("\n## ", start + 1)
+        section = text[start:end if end >= 0 else len(text)]
+    in_table = False
+    for line in section.split("\n"):
+        if in_table and not line.startswith("|"):
+            break
+        in_table = in_table or line.startswith("| group ")
+        m = _GROUP_ROW.match(line)
+        if not m or not in_table:
+            continue
+        group, cell = m.group(1), m.group(2).strip()
+        listed = re.findall(r"`([a-z-]+)`", cell)
+        if cell != "-" and (not listed or re.sub(r"[`a-z,\s-]", "", cell)):
+            failures.append("the table of groups gives `%s` the needs `%s`, which is `-` or a list of groups" % (group, cell))
+            continue
+        if group in needs:
+            failures.append("the table of groups lists `%s` twice" % group)
+        needs[group] = tuple(listed) if cell != "-" else ()
+    marks = {}
+    for m in _SIGNATURE.finditer(text):
+        name = m.group(1)
+        mark = _MARK.match(text, m.end())
+        if name in marks:
+            if mark:
+                failures.append("`%s` is marked twice; the mark follows its first signature only" % name)
+            continue
+        if not mark:
+            marks[name] = None
+        elif mark.group(3):
+            marks[name] = (None, None)
+        else:
+            marks[name] = (mark.group(1), mark.group(2).strip())
+    return needs, marks, failures
+
+
+def group_failures(path=ABI_DOC):
+    """The failures of the document's groups against the frozen set and the
+    signatures: each seam in exactly one group or in none by name, each group
+    that is needed present and without a cycle, each answer one of the words and
+    fitting its seam's signature."""
+    needs, marks, failures = abi_groups(path)
+    sigs = abi_signatures(path)
+    names = abi_param_names(path)
+    unowed = set(OPTIONAL_SEAMS) | set(PROGRAM_SEAMS)
+    for group in needs:
+        for needed in needs[group]:
+            if needed not in needs:
+                failures.append("group `%s` needs `%s`, which is no group" % (group, needed))
+            elif needed == group:
+                failures.append("group `%s` needs itself" % group)
+    for group in needs:
+        reached = []
+        stack = list(needs[group])
+        while stack:
+            at = stack.pop()
+            if at in needs and at not in reached:
+                reached.append(at)
+                stack += needs[at]
+        if group in reached and group not in needs[group]:
+            failures.append("group `%s` needs itself through %s" % (group, ", ".join("`%s`" % r for r in reached)))
+    if CORE_GROUP not in needs:
+        failures.append("the table of groups has no `%s`" % CORE_GROUP)
+    elif needs[CORE_GROUP]:
+        failures.append("`%s` needs no group" % CORE_GROUP)
+    used = set()
+    for seam in sorted(RUNTIME_SEAMS):
+        mark = marks.get(seam)
+        if mark is None:
+            failures.append("`%s` has no group: write `[group NAME, default WORD]` or `[no group]` after its signature" % seam)
+            continue
+        group, answer = mark
+        if group is None:
+            if seam not in unowed:
+                failures.append("`%s` is marked `[no group]`, and only the optional seams and the program's are in none" % seam)
+            continue
+        if seam in unowed:
+            failures.append("`%s` is owed by no runtime and is marked as in the group `%s`" % (seam, group))
+        used.add(group)
+        if group not in needs:
+            failures.append("`%s` is in the group `%s`, which the table of groups does not list" % (seam, group))
+        if answer not in ANSWER_WORDS:
+            failures.append("`%s` has the default `%s`, which is none of %s" % (seam, answer, ", ".join(ANSWER_WORDS)))
+            continue
+        if (group == CORE_GROUP) != (answer in ("none", "empty")):
+            failures.append("`%s` is in `%s` with the default `%s`: `none` and `empty` are the defaults of `%s`, and of nothing else"
+                            % (seam, group, answer, CORE_GROUP))
+        sig = sigs.get(seam)
+        if sig and not answer_fits(seam, answer, sig[0], sig[1], names.get(seam, [])):
+            failures.append("`%s` has the default `%s`, which does not fit its signature (%s -> %s)"
+                            % (seam, answer, ", ".join(names.get(seam, [])), sig[1]))
+    for seam in sorted(unowed):
+        if marks.get(seam) not in ((None, None), None):
+            failures.append("`%s` is owed by no runtime and has a group" % seam)
+    for group in needs:
+        if group not in used:
+            failures.append("the group `%s` has no seam" % group)
+    for seam in sorted(set(marks) - set(RUNTIME_SEAMS)):
+        if marks[seam] is not None:
+            failures.append("`%s` carries a group and is no runtime seam" % seam)
+    return failures
+
+
 def abi_rows():
     """[(seam, param classes, result class, owner, default)], sorted by seam;
     `default` is "std" for a defaulted seam, else ""."""
@@ -461,6 +624,35 @@ def saw_text(rows):
     out.append("    try! owners.push(owner)\n")
     out.append("    try! defaults.push(default)\n")
     out.append("}\n")
+    out.append("\n")
+    needs, marks, _ = abi_groups()
+    out.append("// Each seam's group and its default answer (runtime/ABI.md, \"Groups\"); both are\n")
+    out.append("// empty for a seam in no group.\n")
+    out.append("public func tc_runtime_seam_groups(names: &var Vector<String>, groups: &var Vector<String>,\n")
+    out.append("                                   answers: &var Vector<String>) {\n")
+    for name, _, _, _, _ in rows:
+        group, answer = marks.get(name) or (None, None)
+        out.append('    tc_group_row(&var names, &var groups, &var answers, "%s", "%s", "%s")\n'
+                   % (name, group or "", answer or ""))
+    out.append("}\n")
+    out.append("\n")
+    out.append("// Each group and the groups it needs, separated by commas, in the document's order.\n")
+    out.append("public func tc_runtime_group_needs(names: &var Vector<String>, needs: &var Vector<String>) {\n")
+    for group, needed in needs.items():
+        out.append('    tc_needs_row(&var names, &var needs, "%s", "%s")\n' % (group, ",".join(needed)))
+    out.append("}\n")
+    out.append("\n")
+    out.append("func tc_needs_row(names: &var Vector<String>, needs: &var Vector<String>, name: String, needed: String) {\n")
+    out.append("    try! names.push(name)\n")
+    out.append("    try! needs.push(needed)\n")
+    out.append("}\n")
+    out.append("\n")
+    out.append("func tc_group_row(names: &var Vector<String>, groups: &var Vector<String>,\n")
+    out.append("                  answers: &var Vector<String>, name: String, group: String, answer: String) {\n")
+    out.append("    try! names.push(name)\n")
+    out.append("    try! groups.push(group)\n")
+    out.append("    try! answers.push(answer)\n")
+    out.append("}\n")
     return "".join(out)
 
 
@@ -470,6 +662,7 @@ def check():
     rows, missing = abi_rows()
     failures = ["runtime table: `%s` has no signature in runtime/ABI.md" % name for name in missing]
     failures += consistency(rows)
+    failures += ["runtime table: %s" % f for f in group_failures()]
     try:
         with open(SAW_FILE) as fh:
             current = fh.read()
@@ -487,7 +680,8 @@ def main():
     args = ap.parse_args()
     if args.write:
         rows, missing = abi_rows()
-        for failure in ["`%s` has no signature" % m for m in missing] + consistency(rows):
+        for failure in (["`%s` has no signature" % m for m in missing] + consistency(rows)
+                        + group_failures()):
             print(failure)
         with open(SAW_FILE, "w") as fh:
             fh.write(saw_text(rows))

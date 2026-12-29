@@ -147,9 +147,85 @@ Promoting one to `safe` is an ABI change: it adds a promise to every provider.
 
 ---
 
+## Groups
+
+Every seam but seven belongs to one of nine groups. A group is a set of seams
+that a runtime provides whole or not at all, so that a runtime for a system
+with no sockets leaves out `network` and nothing else. A seam says its group
+and its default answer right after its signature, in one form,
+`[group files, default -Unsupported]`.
+
+The five optional seams (see "Optional seams") and the two the program defines
+(see "Program arguments") carry `[no group]`: no runtime owes them. A seam is in
+exactly one group or in none.
+
+| group | needs | what it is |
+|---|---|---|
+| `core` | - | memory, output, panic, clocks, locks, the task executor and its reactor, the start and the end of the process |
+| `threads` | - | `Thread.spawn`, pools, and the calls a task makes on a thread of its own |
+| `files` | - | open, read, write, names, directories, standard input, a descriptor's status, descriptors this process was started with |
+| `file-extras` | `files` | modes, times, owners, links, directories held open and used by name, the creation mask, account names |
+| `file-locks` | `files`, `threads` | locks on an open file, and word that another process changed it |
+| `network` | `threads` | sockets and name lookup |
+| `processes` | `files` | children, pipes, process ids, signals |
+| `environment` | - | variables, the system's name, the program's path |
+| `terminal` | `files` | size, name, raw mode, foreground group |
+
+**Naming a group.** A runtime that names a group defines every seam of it. A
+body may still refuse: a runtime that names `files` and cannot duplicate a
+descriptor writes `__saw_rt_descriptor_duplicate` and answers `-Unsupported`,
+so a gap inside a group is always something its author wrote down. A runtime
+names a group only together with the groups it needs, because the seams of the
+group fail in other ways without them. The bytes of a pipe go through
+`__saw_rt_fs_read`, so `processes` needs `files`. A file lock and a name lookup
+wait on a thread of their own when a task calls them, so `file-locks` and
+`network` need `threads`: waited for in place, a lock could wait for a task of the
+same thread, for ever. An account lookup is a call of that kind too, and
+`file-extras` needs no `threads` for it: without them it runs in place, holds its
+thread for its length, and returns. The needs form no cycle.
+
+**What stays in `core`.** A hosted runtime owes all of `core`; a freestanding
+one owes the seams its image reaches, since a kernel with no tasks has no
+reactor to write. A seam is in `core` when no body could answer for it honestly
+(memory, output, the clocks, the locks, the executor), or when several groups
+use it (`__saw_rt_descriptor_close`, `__saw_rt_release_text`). The wall clock is
+here because it returns a bare number: a default of `0` would say 1970.
+
+**Growth.** Two rules keep a new seam from costing every runtime a release:
+
+- A seam goes into `core` only if no honest answer exists for it, and it gets
+  the default `empty` if its contract can allow nothing to do, as
+  `__saw_rt_panic_begins` does.
+- A seam never moves to another group, and is never renamed, without a row in
+  the deprecation table at the end of this document that lists the break.
+
+**The default answer** is what a program that reaches a seam of a group its
+runtime does not provide gets. It is one word from a closed set, and the word
+fits the seam's signature:
+
+| default | the answer | fits |
+|---|---|---|
+| `none` | there is none: the runtime owes the seam | any seam |
+| `empty` | the body does nothing | a seam that returns `void` |
+| `-Unsupported` | returns the negated tag of `Unsupported` (25), with raw code `0` | a seam that returns a status or a count and has no `status_out` |
+| `null` | returns NULL and writes the tag of `Unsupported` (25), positive, through `status_out` | a seam that returns a pointer through a `status_out` |
+| `0` | returns `0` | a seam that returns `word` and has no room for an error |
+| `-1` | returns `-1` | the same, where the contract reads `-1` as "does not say" |
+| `panic` | traps, naming the seam | a seam that takes what only a refused call could have given |
+| `in-place` | runs the call on the caller's thread, for as long as the call takes | `__saw_rt_offload_start`, `__saw_rt_offload_done` and `__saw_rt_offload_take` |
+
+`panic` is for seams that cannot be reached: each takes a lock, a thread, a
+directory entry, a watch or a pipe that only a successful call of its own group
+could have made. `0` and `-1` stand only where the std call reads them as "not
+so" and "does not say", which is what the answer is. `compiler/tools/runtime_table.py`
+reads the group and the default of each seam from this document, and refuses a
+default that does not fit.
+
+---
+
 ## Allocation / output / panic
 
-### `__saw_rt_alloc(size: word, align: word) -> i8*`
+### `__saw_rt_alloc(size: word, align: word) -> i8*` [group core, default none]
 Global allocator. Returns a block of at least `size` bytes aligned to at least
 `align`, or NULL on failure. `align` is a power of two, and a runtime MUST serve
 every one up to 4096 (`@align`'s cap): sawc's IR states the alignment of what it
@@ -163,12 +239,12 @@ means failure to the caller. The hosted default asks for one byte in that case.
 The hosted default is `malloc` for an `align` of 16 or less (malloc guarantees
 `alignof(max_align_t)`, 16 on every hosted target) and `posix_memalign` above.
 
-### `__saw_rt_dealloc(ptr: i8*, size: word, align: word) -> void`
+### `__saw_rt_dealloc(ptr: i8*, size: word, align: word) -> void` [group core, default none]
 Free a block previously returned by `__saw_rt_alloc`, passed the same `size` and
 `align` as the matching `alloc`. Hosted default: `free(ptr)`, which also frees a
 `posix_memalign` block.
 
-### `__saw_rt_alloc_deny_after(allow: word) -> void`
+### `__saw_rt_alloc_deny_after(allow: word) -> void` [no group]
 **Hosted test facility (design 123), optional** (see "Optional seams").
 Permits `allow` more allocations and refuses every one after (returning NULL); a
 negative `allow` disarms the limit. This is how a test reaches the OOM path of a
@@ -195,7 +271,7 @@ then. `print`'s lowering keeps every argument read, every rendering, and every
 user `format` call before the seam call, so no compiled code runs inside the
 locked window at all.
 
-### `__saw_rt_write_line(parts: ptr, count: word) -> word  (0/-tag)`
+### `__saw_rt_write_line(parts: ptr, count: word) -> word  (0/-tag)` [group core, default none]
 The output primitive behind `print`. `parts` addresses `count` part records,
 each `{ ptr: i8*, len: word }` (two words, in that order); `count` may be 0.
 Under the output lock it writes each part's `len` bytes in order, then one
@@ -220,7 +296,7 @@ process; the runtime keeps that disposition (see the SIGPIPE helpers below), so
 `BrokenPipe` reaches the caller only when the process started with `SIGPIPE`
 ignored.
 
-### `__saw_rt_write(ptr: i8*, len: word) -> word  (0/-tag)`
+### `__saw_rt_write(ptr: i8*, len: word) -> word  (0/-tag)` [group core, default none]
 Writes `len` bytes from `ptr` to standard output under the output lock, with
 no line break: `__saw_rt_write_line` with one part and no newline, for output
 written in pieces (a task dump on standard output). Returns `0` or `-tag`, as
@@ -232,8 +308,8 @@ written in pieces (a task dump on standard output). Returns `0` or `-tag`, as
 > calls it once per part between `__saw_rt_output_lock` and
 > `__saw_rt_output_unlock`; any other `print` calls `__saw_rt_write_line`.
 
-### `__saw_rt_output_lock() -> void`
-### `__saw_rt_output_unlock() -> void`
+### `__saw_rt_output_lock() -> void` [group core, default none]
+### `__saw_rt_output_unlock() -> void` [group core, default none]
 Take and give back the output lock around a sequence of writes that must not be
 split: a task dump, which is written in many pieces. Recursive, as above, so
 `__saw_rt_write` and the panic sink may be called inside the sequence. Every
@@ -249,7 +325,7 @@ behind it indefinitely. A claim waits for the lock at most one second (a
 holder blocked writing to a standard output nobody drains never releases
 it); past that the claimer proceeds without the lock.
 
-### `__saw_rt_output_try_lock() -> word`
+### `__saw_rt_output_try_lock() -> word` [group core, default none]
 Takes the output lock if that needs no wait: `1` taken, to be given back by one
 `__saw_rt_output_unlock` on the same thread; `0` another thread holds it or has
 claimed it, and nothing is taken and nothing is given back. A thread that holds
@@ -260,7 +336,7 @@ is not taken. std calls it from a task, which cannot hold the lock while it
 parks, and looks again shortly after a `0`. A runtime with one thread answers
 `1` every time.
 
-### `__saw_rt_write_error(ptr: i8*, len: word) -> void`
+### `__saw_rt_write_error(ptr: i8*, len: word) -> void` [group core, default none]
 Writes `len` bytes from `ptr` to standard error, unbuffered: the hosted default
 calls `write(2)` on fd 2 until every byte is out, retrying an interrupted call
 and polling fd 2 for room when it is non-blocking and full (a long line is not
@@ -276,7 +352,7 @@ returns a `Result`, whose `Err` line the program entry writes through it (see
 "The program entry"), and when it calls `print_error`, which writes its line one
 part per call between `__saw_rt_output_lock` and `__saw_rt_output_unlock`.
 
-### `__saw_rt_panic_begins(ptr: i8*, len: word) -> void`
+### `__saw_rt_panic_begins(ptr: i8*, len: word) -> void` [group core, default empty]
 Tells the runtime that a panic's report is about to be written, ahead of its
 first write. std calls it once, from the report a program that runs tasks
 installs (`report_on_panic` in `std.taskgroup`), as the report's first act: the
@@ -328,7 +404,7 @@ writes an empty body.
   was, and panics as above; a child the runtime starts (`__saw_rt_proc_start`)
   runs no Saw code before `exec`.
 
-### `__saw_rt_panic(ptr: i8*, len: word) -> ! (noreturn)`
+### `__saw_rt_panic(ptr: i8*, len: word) -> ! (noreturn)` [group core, default none]
 The panic sink. Takes the output lock, writes the message at `ptr` to standard
 error through `__saw_rt_write_error`, and does not return; the lock is never
 given back. Holding it keeps a panic's text out of the middle of another
@@ -360,7 +436,7 @@ kernel's does).
 
 ## Time
 
-### `__saw_rt_sleep_ns(ns: i64) -> void`
+### `__saw_rt_sleep_ns(ns: i64) -> void` [group core, default none]
 Park the current OS thread for `ns` nanoseconds, read as unsigned: the whole
 u64 range is a valid request. Zero returns at once.
 
@@ -378,16 +454,16 @@ its timeout and `__saw_rt_reactor_wake` can rouse it. This seam is the body
 behind a park that never needs abandoning and behind a `sleep` reached outside
 any executor.
 
-### `__saw_rt_clock_monotonic_nanos() -> Int64`
+### `__saw_rt_clock_monotonic_nanos() -> Int64` [group core, default none]
 A monotonic clock as nanoseconds since an arbitrary epoch (behind `Instant.now()`).
 Hosted default: `clock_gettime(CLOCK_MONOTONIC, &ts)`. **OS-divergent:** the
 `CLOCK_MONOTONIC` id is 6 on macOS, 1 on Linux.
 
-### `__saw_rt_unix_timestamp_secs() -> Int64`
+### `__saw_rt_unix_timestamp_secs() -> Int64` [group core, default none]
 Wall clock as seconds since the Unix epoch. Hosted default:
 `clock_gettime(CLOCK_REALTIME=0, &ts)` returning `ts.tv_sec`.
 
-### `__saw_rt_clock_realtime_nanos() -> Int64`
+### `__saw_rt_clock_realtime_nanos() -> Int64` [group core, default none]
 The wall clock as nanoseconds since the Unix epoch, negative before it. It never
 fails. Hosted default: `clock_gettime(CLOCK_REALTIME=0, &ts)` returning
 `ts.tv_sec * 1000000000 + ts.tv_nsec`, which wraps in the year 2262, as
@@ -506,7 +582,7 @@ know. Reusing or renumbering a tag would be an ABI change; a new tag takes the
 next free number. The SOS `SosStatus` enum is a separate contract (SOS spec
 §5.7) and is unaffected.
 
-### `__saw_rt_last_syserror() -> word`
+### `__saw_rt_last_syserror() -> word` [no group]
 **Optional** (see "Optional seams").
 Read the calling thread's errno and return the portable SysError tag. This is the
 single host-divergent errno→tag mapping (errno lives behind `__error()` on macOS,
@@ -519,7 +595,7 @@ It also stamps the raw code the next seam hands back. That stamp is part of this
 seam's contract, not an implementation detail: a runtime whose classifier
 forgets it answers a stale number.
 
-### `__saw_rt_last_raw_code() -> word`
+### `__saw_rt_last_raw_code() -> word` [group core, default none]
 The raw platform error code behind this thread's most recent
 `__saw_rt_last_syserror()` classification: the hosted errno itself, not a tag.
 `0` where the platform has none, and `0` on a thread that has classified
@@ -576,7 +652,7 @@ status of its own answers `0` ("`0` where the platform has none").
 
 ## Sockets — OS-divergent helpers
 
-### `__saw_rt_set_nonblocking(fd: word) -> word  (0/-tag)`
+### `__saw_rt_set_nonblocking(fd: word) -> word  (0/-tag)` [no group]
 **Optional** (see "Optional seams").
 Set `O_NONBLOCK` on `fd`. **OS-divergent** flag value; C shim (DF-113c: variadic
 `fcntl`). Returns 0 on success, or the negated tag of whichever of the
@@ -593,7 +669,7 @@ runtime need not promise that readiness holds until the call.
 > **Amended in sawc 0.15.0 (SL-765 T3a, SL-768):** it returned `-1` with no
 > cause on an `F_GETFL` failure and ignored `F_SETFL`'s result.
 
-### `__saw_rt_sin_set_family(buf: i8*) -> void`
+### `__saw_rt_sin_set_family(buf: i8*) -> void` [no group]
 **Optional** (see "Optional seams").
 Stamp the OS-divergent prefix of a `struct sockaddr_in` at `buf`, the only part
 whose layout differs by OS. macOS: `{ u8 sin_len=16; u8 sin_family=AF_INET }`;
@@ -646,7 +722,7 @@ Linux), and a watch is a handler, a pipe and a generation word, so the five
 operations are seams a runtime defines. A hosted runtime's bodies are in
 `shim.c`.
 
-### `__saw_rt_signal_number(tag: word) -> word`
+### `__saw_rt_signal_number(tag: word) -> word` [group processes, default -Unsupported]
 Maps a portable tag to this host's number, `-1` for a signal this host lacks
 (not a tag: a number is never negative). The tag space:
 
@@ -689,28 +765,28 @@ tags from 8 on. A signal the host does not have is `-1`: macOS has no `SIGPOLL`.
 The raw terminal's handler may stand where a watch of one of these is asked
 for ("The environment, the system, the terminal, processes and accounts").
 
-### `__saw_rt_signal_watch(signo: word) -> word  (fd/-tag)`
+### `__saw_rt_signal_watch(signo: word) -> word  (fd/-tag)` [group processes, default -Unsupported]
 Installs a handler for `signo` and returns the read end of the watch's pipe, a
 descriptor the reactor takes like any other, or `-tag`: `-Invalid` for a number
 that is no signal, `-Exists` for one already watched (one owner per
 process-global disposition), and the cause the system gave when the pipe or the
 handler could not be made (`-Exhausted` with no descriptor left, for one).
 
-### `__saw_rt_signal_unwatch(signo: word) -> void`
+### `__saw_rt_signal_unwatch(signo: word) -> void` [group processes, default panic]
 Restores the disposition the watch replaced and empties the pipe. It does
 nothing for a signal that is not watched, and closes nothing.
 
-### `__saw_rt_signal_raise(signo: word) -> word  (0/-tag)`
+### `__saw_rt_signal_raise(signo: word) -> word  (0/-tag)` [group processes, default -Unsupported]
 Sends the signal to this process.
 
-### `__saw_rt_signal_ignored(signo: word) -> word  (1/0/-tag)`
+### `__saw_rt_signal_ignored(signo: word) -> word  (1/0/-tag)` [group processes, default -Unsupported]
 Whether the process ignores the signal: `1` when its disposition is to ignore it,
 as one started by `nohup` ignores `SIGHUP`, `0` when it is not, and `-Invalid` for
 a number that is no signal, one past 32 bits included. The body asks `sigaction`
 and sets nothing, under the mutex of the watch transaction, and a signal that is
 watched answers `0`: a watch in progress is not read as an ignored signal.
 
-### `__saw_rt_signal_drain(signo: word) -> word`
+### `__saw_rt_signal_drain(signo: word) -> word` [group processes, default -Unsupported]
 Takes the deliveries that belong to the current watch off the signal's pipe: a
 positive count, or `-WouldBlock` when nothing is pending, which is the answer
 and not a failure, or `-Invalid` for a number that is no signal. It takes the
@@ -784,7 +860,7 @@ OS-independent bodies (identical libc calls on both hosts; only the errno→tag
 mapping and `sin_set_family` diverge). The sockaddr is built internally; the errno
 is captured with `__saw_rt_last_syserror()` right after the failing syscall.
 
-### `__saw_rt_tcp_listen_with(addr_be: word, port: word, reuse_address: word, backlog: word) -> word`
+### `__saw_rt_tcp_listen_with(addr_be: word, port: word, reuse_address: word, backlog: word) -> word` [group network, default -Unsupported]
 (design 272) A listening TCP socket, non-blocking and close-on-exec, bound to
 `addr_be`:`port`: its descriptor, or `-tag`, the errno read before the cleanup
 `close()`. `addr_be` holds the network-order bits of an IPv4 address in a platform
@@ -801,7 +877,7 @@ Reuse does not make a genuine collision quiet: two sockets bound to the same
 address and port still refuse the second with `AddrInUse`. What it permits is
 binding over the remains of a connection that has already closed.
 
-### `__saw_rt_socket_set_option(fd: word, option: word, value: word) -> word`
+### `__saw_rt_socket_set_option(fd: word, option: word, value: word) -> word` [group network, default -Unsupported]
 (design 272) Sets one socket option by portable tag → `0` or `-tag`. The option
 tag space is the table below; the host maps each tag to its own `(level, name)`
 pair, as it maps its errno numbers to the `SysError` space, because the
@@ -819,24 +895,24 @@ never-hide-errors rule forbids.
 | 2   | KeepAlive     | `SOL_SOCKET`/`SO_KEEPALIVE` | `SOL_SOCKET`/`SO_KEEPALIVE` |
 | 3   | ReuseAddress  | `SOL_SOCKET`/`SO_REUSEADDR` | `SOL_SOCKET`/`SO_REUSEADDR` |
 
-### `__saw_rt_tcp_local_port(fd: word) -> word`
+### `__saw_rt_tcp_local_port(fd: word) -> word` [group network, default -Unsupported]
 `getsockname` → the bound local port (resolves an ephemeral 0), or `-tag`.
 
 > **Amended in sawc 0.15.0 (SL-765 T3a, SL-768):** a refused `getsockname`
 > answered port `0`.
 
-### `__saw_rt_tcp_accept(listen_fd: word) -> word`
+### `__saw_rt_tcp_accept(listen_fd: word) -> word` [group network, default -Unsupported]
 Nonblocking accept → a nonblocking conn fd, or `-tag` (`-WouldBlock` when no
 client is waiting).
 
-### `__saw_rt_tcp_connect_start(addr_be: word, port: word) -> word`
+### `__saw_rt_tcp_connect_start(addr_be: word, port: word) -> word` [group network, default -Unsupported]
 Start a nonblocking connect to `addr_be`:`port` → the connecting fd (`>= 0`,
 including the EINPROGRESS "wait for writable" case) or `-tag` on a real failure.
 `addr_be` is the IPv4 address as it sits in `sockaddr_in.sin_addr` (network
 byte order), which is what both std's dotted-quad parser and
 `__saw_rt_resolve_ipv4` produce.
 
-### `__saw_rt_tcp_connect_check(fd: word, addr_be: word, port: word) -> word`
+### `__saw_rt_tcp_connect_check(fd: word, addr_be: word, port: word) -> word` [group network, default -Unsupported]
 The state of the connect `connect_start` began on `fd` (design 90). `0` =
 connected; `-InProgress` = still connecting (re-park); `-tag` = a real failure.
 std calls it before its first park and after every wake, so it must answer
@@ -861,7 +937,7 @@ refused socket that has no peer (SL-972).
 `addr_be` and `port` are unused. They stay because the seam's signature is
 frozen; a runtime may ignore them.
 
-### `__saw_rt_resolve_ipv4(host: i8*, out: u32*, max: word) -> word`
+### `__saw_rt_resolve_ipv4(host: i8*, out: u32*, max: word) -> word` [group network, default -Unsupported]
 **Blocking (design 184).** Resolve the NUL-terminated hostname at `host` to
 IPv4 addresses, writing at most `max` of them to `out` in network byte order,
 ready to drop into `sockaddr_in.sin_addr`. Returns the count written (`0` = the
@@ -890,13 +966,13 @@ included (`take` joins the worker before the task takes its cancel path).
 `WouldBlock`, the tag whose errno (`EAGAIN`) means the same thing. A name with no
 address is `-NotFound`.
 
-### `__saw_rt_tcp_read(fd: word, buf: i8*, len: word) -> word`
+### `__saw_rt_tcp_read(fd: word, buf: i8*, len: word) -> word` [group network, default -Unsupported]
 Nonblocking read → byte count (0 = EOF) or `-tag` (`-WouldBlock` on would-block).
 
-### `__saw_rt_tcp_write(fd: word, buf: i8*, len: word) -> word`
+### `__saw_rt_tcp_write(fd: word, buf: i8*, len: word) -> word` [group network, default -Unsupported]
 Nonblocking write → bytes written (may be `< len`) or `-tag`.
 
-### `__saw_rt_tcp_socketpair(fds_out: word*) -> word  (0/-tag)`
+### `__saw_rt_tcp_socketpair(fds_out: word*) -> word  (0/-tag)` [group network, default -Unsupported]
 A connected local stream pair (`socketpair(AF_UNIX, SOCK_STREAM, 0)`), the
 seam behind `TcpStream.pair()`. Both descriptors are made nonblocking and get
 the SIGPIPE suppression every runtime socket gets (above), then go to the two
@@ -910,15 +986,15 @@ reported kind `Unknown`.
 Each does its libc call and returns `0` on success or `-tag` on failure (errno
 captured right after). C-string args.
 
-- `__saw_rt_fs_unlink(path: i8*) -> word`
-- `__saw_rt_fs_rename(old: i8*, new: i8*) -> word`
-- `__saw_rt_fs_mkdir(path: i8*, mode: word) -> word` — `mode` is the permission
+- `__saw_rt_fs_unlink(path: i8*) -> word` [group files, default -Unsupported]
+- `__saw_rt_fs_rename(old: i8*, new: i8*) -> word` [group files, default -Unsupported]
+- `__saw_rt_fs_mkdir(path: i8*, mode: word) -> word` [group files, default -Unsupported] — `mode` is the permission
   less the creation mask, 0..`0777`, and anything else is `-Invalid`: a host may
   drop the set-id and sticky bits without a word (macOS drops all of them, Linux
   some), so a caller that wants them sets them with `__saw_rt_fs_set_mode`.
-- `__saw_rt_fs_rmdir(path: i8*) -> word`
-- `__saw_rt_fs_chdir(path: i8*) -> word`
-- `__saw_rt_fs_getcwd(status_out: word*) -> i8*` — the current working
+- `__saw_rt_fs_rmdir(path: i8*) -> word` [group files, default -Unsupported]
+- `__saw_rt_fs_chdir(path: i8*) -> word` [group files, default -Unsupported]
+- `__saw_rt_fs_getcwd(status_out: word*) -> i8*` [group files, default null] — the current working
   directory as a NUL-terminated string the caller releases with
   `__saw_rt_release_text`, or NULL. A pointer
   cannot fold a tag into its return, so the status goes to the out-parameter as
@@ -927,7 +1003,7 @@ captured right after). C-string args.
   `getcwd(NULL, 0)`, which allocates a buffer sized to the path (POSIX leaves
   that call unspecified; macOS and glibc define it), so no path is cut short
   and no buffer size is guessed. The pointer comes back raw, as opendir's does.
-- `__saw_rt_fs_realpath(path: i8*, status_out: word*) -> i8*` — `path` with
+- `__saw_rt_fs_realpath(path: i8*, status_out: word*) -> i8*` [group files, default null] — `path` with
   every symbolic link, `.` and `..` resolved, as an absolute NUL-terminated
   string the caller releases with `__saw_rt_release_text`, or NULL. The status
   goes to the out-parameter as `__saw_rt_fs_getcwd`'s does: `0` on success, the POSITIVE tag on failure (a
@@ -936,14 +1012,14 @@ captured right after). C-string args.
   is guessed. macOS's result spells each component as the directory stores
   it, which on a case-insensitive volume may differ from `path`'s spelling;
   glibc's keeps the spelling it was given.
-- `__saw_rt_fs_dirent_name(entry: i8*) -> i8*` — **OS-divergent** (design 122).
+- `__saw_rt_fs_dirent_name(entry: i8*) -> i8*` [group files, default panic] — **OS-divergent** (design 122).
   The NUL-terminated name of an entry `__saw_rt_fs_readdir` returned, valid as
   long as that entry is. The hosted bodies read `d_name` of a `struct dirent`,
   whose offset is 21 on macOS and 19 on Linux; another runtime's entry is
   whatever it hands out, and only this seam reads it. `entry` is non-NULL.
-- `__saw_rt_env_set(name: i8*, value: i8*, overwrite: word) -> word`
-- `__saw_rt_env_unset(name: i8*) -> word`
-- `__saw_rt_env_get(name: i8*, status_out: word*) -> i8*` — the value of
+- `__saw_rt_env_set(name: i8*, value: i8*, overwrite: word) -> word` [group environment, default -Unsupported]
+- `__saw_rt_env_unset(name: i8*) -> word` [group environment, default -Unsupported]
+- `__saw_rt_env_get(name: i8*, status_out: word*) -> i8*` [group environment, default null] — the value of
   `name` copied into a NUL-terminated string the caller releases with
   `__saw_rt_release_text`, or NULL. On
   NULL the out-parameter says why, as `__saw_rt_fs_getcwd`'s does: `0` when
@@ -953,9 +1029,9 @@ captured right after). C-string args.
 - `__saw_rt_env_all`, the whole environment in one block, is below, with the
   system's name and the terminal ("The environment, the system, the terminal,
   processes and accounts").
-- `__saw_rt_env_contains(name: i8*) -> word` — `1` when `name` is set, even to
+- `__saw_rt_env_contains(name: i8*) -> word` [group environment, default 0] — `1` when `name` is set, even to
   an empty value, else `0`. It cannot fail.
-- `__saw_rt_release_text(text: i8*) -> void` — gives back a string a seam handed
+- `__saw_rt_release_text(text: i8*) -> void` [group core, default none] — gives back a string a seam handed
   out as the caller's to release: the results of `__saw_rt_fs_getcwd`,
   `__saw_rt_fs_realpath`, `__saw_rt_fs_readlink`, `__saw_rt_env_get`,
   `__saw_rt_env_all`, `__saw_rt_executable_path`, `__saw_rt_system_name`,
@@ -983,7 +1059,7 @@ reaches std as a tag (`__saw_rt_last_syserror` is runtime-internal and must not
 be called after a bare libc op). Each returns its natural non-negative result
 or `-tag`.
 
-- `__saw_rt_fs_open(path: i8*, mode: word, perm: word) -> word` — the fd, or
+- `__saw_rt_fs_open(path: i8*, mode: word, perm: word) -> word` [group files, default -Unsupported] — the fd, or
   `-tag`. `mode` is a **portable open mode**, not a POSIX flag word: `0` read an
   existing file, `1` write from the beginning creating-or-emptying, `2` append
   creating-if-absent, `3` write creating, and `-Exists` when the file is there
@@ -1002,19 +1078,19 @@ or `-tag`.
   The mode is portable because the `O_*` bits are per-host C macros. A runtime
   translates it into its own host's bits; the hosted runtime does so in
   `shim.c` (`__saw_open_flags`), the only place that can see `<fcntl.h>`.
-- `__saw_rt_fs_read(fd: word, buf: i8*, count: word) -> word` — bytes read
+- `__saw_rt_fs_read(fd: word, buf: i8*, count: word) -> word` [group files, default -Unsupported] — bytes read
   (`0` = end of file), or `-tag`.
-- `__saw_rt_fs_write(fd: word, buf: i8*, count: word) -> word` — bytes written,
+- `__saw_rt_fs_write(fd: word, buf: i8*, count: word) -> word` [group files, default -Unsupported] — bytes written,
   or `-tag`.
-- `__saw_rt_fs_lseek(fd: word, offset: word, whence: word) -> word` — the new
+- `__saw_rt_fs_lseek(fd: word, offset: word, whence: word) -> word` [group files, default -Unsupported] — the new
   absolute offset, or `-tag`. A negative result is the only failure signal, as
   it is for `lseek(2)` itself.
-- `__saw_rt_fs_opendir(path: i8*, status_out: word*) -> i8*` — the `DIR*`, or
+- `__saw_rt_fs_opendir(path: i8*, status_out: word*) -> i8*` [group files, default null] — the `DIR*`, or
   NULL. A `DIR*` cannot fold a tag into its return, so the status goes to the
   out-parameter: `0` on success, the POSITIVE tag on failure. The pointer comes
   back raw because an exported return may not be optional (design 113b); std's
   `extern` declaration does the `?`-wrapping.
-- `__saw_rt_fs_readdir(dir: i8*, status_out: word*) -> i8*` — the next entry of
+- `__saw_rt_fs_readdir(dir: i8*, status_out: word*) -> i8*` [group files, default null] — the next entry of
   the stream `__saw_rt_fs_opendir` returned, or NULL. On NULL the out-parameter
   tells the end from a failure: `0` is the end of the directory, a POSITIVE tag
   a failure (`InputOutputFailed` for a read the device refused). On an entry
@@ -1023,10 +1099,10 @@ or `-tag`.
   the name past the next `readdir` of that stream, and it is valid until that
   call or the stream's `__saw_rt_fs_closedir`. A provider with no `struct
   dirent` hands out a pointer into its own listing.
-- `__saw_rt_fs_closedir(dir: i8*) -> word` — ends the stream, `0` or `-tag`.
+- `__saw_rt_fs_closedir(dir: i8*) -> word` [group files, default -Unsupported] — ends the stream, `0` or `-tag`.
   The stream is gone whatever the answer, so the caller never closes it twice,
   and every entry `__saw_rt_fs_readdir` gave for it is gone too.
-- `__saw_rt_fs_lock(fd: word) -> word` — **Blocking.** Takes an exclusive,
+- `__saw_rt_fs_lock(fd: word) -> word` [group file-locks, default -Unsupported] — **Blocking.** Takes an exclusive,
   advisory, whole-file lock on the open file `fd` names (`flock(2)` with
   `LOCK_EX`), waiting until no other open file holds one: `0`, or `-tag`. The
   lock belongs to the open file, so the OS releases it when the last
@@ -1036,17 +1112,17 @@ or `-tag`.
   runs on an offload worker thread while the calling task parks, as
   `__saw_rt_resolve_ipv4`'s does. A descriptor outside 0..`Int32.max` is
   `-Invalid`.
-- `__saw_rt_fs_try_lock(fd: word) -> word` — the same lock without waiting
+- `__saw_rt_fs_try_lock(fd: word) -> word` [group file-locks, default -Unsupported] — the same lock without waiting
   (`LOCK_EX | LOCK_NB`): `1` when this call took it, `0` when another open
   file holds it, or `-tag`. A held lock is the answer `0`, never a failure.
-- `__saw_rt_fs_unlock(fd: word) -> word` — releases the lock `fd`'s open file
+- `__saw_rt_fs_unlock(fd: word) -> word` [group file-locks, default -Unsupported] — releases the lock `fd`'s open file
   holds (`LOCK_UN`): `0`, or `-tag`. Releasing a lock not held is `0`.
 
 The hosted bodies of the three are in `runtime/common/os_ops.saw`; the
 operation bits are the same on macOS and Linux. A freestanding runtime has no
 files and supplies none of them.
 
-- `__saw_rt_fs_readable(fd: word, wait: word) -> word` — whether a read of `fd`
+- `__saw_rt_fs_readable(fd: word, wait: word) -> word` [group files, default -Unsupported] — whether a read of `fd`
   would return without waiting: `1`, `0` for one that would wait, `2` for one
   that would wait on a descriptor `__saw_rt_reactor_register` refuses, `3` for
   one that would wait on a descriptor the reactor wakes for bytes and not for
@@ -1068,7 +1144,7 @@ files and supplies none of them.
   `-InvalidDescriptor` where it would have answered `0`, which a read of it says
   too. A descriptor outside 0..`Int32.max` is `-Invalid`.
 
-- `__saw_rt_fs_write_now(fd: word, bytes: i8*, count: word) -> word` — one write
+- `__saw_rt_fs_write_now(fd: word, bytes: i8*, count: word) -> word` [group files, default -Unsupported] — one write
   of what a stream takes of `count` bytes now, without waiting: how many it
   wrote, or why none:
   - `1` to `count`: that many were written.
@@ -1161,7 +1237,7 @@ there says the system keeps no such time**, which only the creation time may be
 step gives its nanoseconds as a multiple of the step. A time the system records
 as zero is `0` and `0`, not an absence: macOS says so of a device node's creation.
 
-### `__saw_rt_fs_status(directory: word, path: i8*, follow: word, out: Int64*, count: word) -> word`
+### `__saw_rt_fs_status(directory: word, path: i8*, follow: word, out: Int64*, count: word) -> word` [group files, default -Unsupported]
 Fills up to `count` words of the record for the file `path` names (in `directory`), and returns how
 many it filled, which is `count` or the record's length, whichever is smaller:
 `0` for a `count` of `0`, which still asks and so reports a refusal. Or `-tag`,
@@ -1180,13 +1256,13 @@ does not), and then the creation time is absent; where the kernel has no
 `statx`, or a sandbox filters it, they are `fstatat(2)` and the creation
 time is absent.
 
-### `__saw_rt_descriptor_status(fd: word, out: Int64*, count: word) -> word`
+### `__saw_rt_descriptor_status(fd: word, out: Int64*, count: word) -> word` [group files, default -Unsupported]
 The same for the open file `fd` names, which has no link to follow. `-InvalidDescriptor`
 for a descriptor that is not open; `-Invalid` for one outside 0..`Int32.max` or a
 negative `count`. A descriptor and a path to the same file answer the same record
 but for the times a read since has moved.
 
-### `__saw_rt_fs_access(directory: word, path: i8*, wanted: word, follow: word) -> word`
+### `__saw_rt_fs_access(directory: word, path: i8*, wanted: word, follow: word) -> word` [group file-extras, default -Unsupported]
 Whether this process may use `path` so, by its effective user and group; with
 `follow` `0` a link in the last place is asked about itself. `wanted` is `1` to execute (to search, for a directory), `2` to write and
 `4` to read, added up, or `0` to ask only whether the path can be reached; a value
@@ -1197,13 +1273,13 @@ takes none. Any other `-tag` says the path cannot be asked about (`-NotFound`,
 with `AT_EACCESS`; asked of the superuser, execute is yes only where some
 execute bit is set.
 
-### `__saw_rt_fs_set_mode(directory: word, path: i8*, mode: word, follow: word) -> word  (0/-tag)`
+### `__saw_rt_fs_set_mode(directory: word, path: i8*, mode: word, follow: word) -> word  (0/-tag)` [group file-extras, default -Unsupported]
 Sets the permission, set-user-id, set-group-id and sticky bits to `mode`. A `mode`
 outside 0..`07777` is `-Invalid`, and is never masked. With `follow` `0` it acts
 on a symbolic link itself, which Linux refuses (`-Unsupported`) and macOS does.
 The hosted body is `fchmodat(2)`.
 
-### `__saw_rt_fs_set_times(directory: word, path: i8*, follow: word, times: Int64*) -> word  (0/-tag)`
+### `__saw_rt_fs_set_times(directory: word, path: i8*, follow: word, times: Int64*) -> word  (0/-tag)` [group file-extras, default -Unsupported]
 `times` addresses six `Int64`s: for the access time and then for the modification
 time, what to do, a number of seconds and a number of nanoseconds. What to do is
 `0` keep the time, `1` set it to now, `2` set it to the seconds and nanoseconds
@@ -1216,28 +1292,28 @@ narrower range than it accepted: APFS takes the year 2603 without an error and
 stores 2262, so a caller that must be sure reads the time back. The change time
 moves to now whatever is set. The hosted body is `utimensat(2)`.
 
-### `__saw_rt_fs_set_owner(directory: word, path: i8*, owner: word, group: word, follow: word) -> word  (0/-tag)`
+### `__saw_rt_fs_set_owner(directory: word, path: i8*, owner: word, group: word, follow: word) -> word  (0/-tag)` [group file-extras, default -Unsupported]
 Sets the owner and the group of the file. `-1` keeps one. Any other value outside
 0..4294967294 is `-Invalid`, since the system's own "keep" is 4294967295. A process
 that is not privileged may change only the group, to one it belongs to, and gets
 `-PermissionDenied` for the rest. A system with no users answers `0` for `0` and
 `-1`, and `-Unsupported` for another. The hosted body is `fchownat(2)`.
 
-### `__saw_rt_fs_link(existing_directory: word, existing: i8*, new_directory: word, new: i8*, follow: word) -> word  (0/-tag)`
+### `__saw_rt_fs_link(existing_directory: word, existing: i8*, new_directory: word, new: i8*, follow: word) -> word  (0/-tag)` [group file-extras, default -Unsupported]
 Makes `new` (in `new_directory`) a second name for the file `existing` (in
 `existing_directory`) names. With `follow` `0` and a
 link at `existing`, the new name is of the link itself, and with a nonzero one of
 what it leads to. `-Exists` when `new` is taken, `-DifferentFileSystem` across two
 file systems, `-PermissionDenied` for a directory. The hosted body is `linkat(2)`.
 
-### `__saw_rt_fs_symlink(text: i8*, directory: word, path: i8*) -> word  (0/-tag)`
+### `__saw_rt_fs_symlink(text: i8*, directory: word, path: i8*) -> word  (0/-tag)` [group file-extras, default -Unsupported]
 Makes a symbolic link at `path` (in `directory`) that holds `text`, which need not name anything.
 `-Exists` when `path` is taken. A `text` longer than the system holds is `-Other`
 (the limit is the host's own). An empty `text` is the system's
 own choice: macOS makes a link that holds nothing and Linux answers `-NotFound`.
 A system with no symbolic links answers `-Unsupported`.
 
-### `__saw_rt_fs_readlink(directory: word, path: i8*, status_out: word*) -> i8*`
+### `__saw_rt_fs_readlink(directory: word, path: i8*, status_out: word*) -> i8*` [group file-extras, default null]
 The text the link at `path` holds, as a NUL-terminated string the caller gives
 back through `__saw_rt_release_text`, or NULL. The status goes to the
 out-parameter as `__saw_rt_fs_getcwd`'s does: `0` on success, the POSITIVE tag on
@@ -1246,7 +1322,7 @@ read again into a larger one. `Invalid` is what a file that is no link answers o
 both hosted systems; `NotFound` a name that is not there. The hosted body is
 `readlinkat(2)`.
 
-### `__saw_rt_fs_creation_mask(mask: word) -> word`
+### `__saw_rt_fs_creation_mask(mask: word) -> word` [group file-extras, default -Unsupported]
 The creation mask (`umask`) before the call: the permission bits a new file or
 directory is made without. A `mask` of `-1` asks and changes nothing; `0` to `0777`
 sets it; any other value is `-Invalid`. A system has no call that only reads the
@@ -1265,7 +1341,7 @@ cannot. They stand beside `__saw_rt_fs_open`, `__saw_rt_fs_unlink`,
 their signatures (a word put in front of a path would be read as the path by a
 runtime that has the old one) and take a path alone; these take `-1` as well.
 
-### `__saw_rt_fs_directory_open(directory: word, path: i8*, follow: word) -> word`
+### `__saw_rt_fs_directory_open(directory: word, path: i8*, follow: word) -> word` [group file-extras, default -Unsupported]
 The descriptor of the directory `path` names, the caller's to close with
 `__saw_rt_descriptor_close`, or `-tag`. `-NotDirectory` for a file, and for a link
 when following none (`O_DIRECTORY` with `O_NOFOLLOW` answers it on both hosted
@@ -1274,7 +1350,7 @@ that holds `directory` now: after the directory was moved that is its new parent
 so a caller that walks up compares what it got with what it noted. The hosted body
 is `openat(2)` with `O_DIRECTORY` and `O_CLOEXEC`.
 
-### `__saw_rt_fs_directory_entries(fd: word, status_out: word*) -> i8*`
+### `__saw_rt_fs_directory_entries(fd: word, status_out: word*) -> i8*` [group file-extras, default null]
 A stream over the open directory `fd`, from its beginning, to be read by
 `__saw_rt_fs_readdir` and ended by `__saw_rt_fs_closedir`, or NULL with the
 POSITIVE tag in the out-parameter. The stream reads through an open file of its
@@ -1282,12 +1358,12 @@ own, so two streams over one directory have two positions, and `fd` stays the
 caller's. A directory that may be read and not searched may answer
 `PermissionDenied`. The hosted body is `openat(fd, ".")` and `fdopendir(3)`.
 
-### `__saw_rt_fs_dirent_kind(entry: i8*) -> word`
+### `__saw_rt_fs_dirent_kind(entry: i8*) -> word` [group file-extras, default -1]
 The kind of an entry `__saw_rt_fs_readdir` gave, as word 0 of the status record
 has it, a link as a link, or `-1` when the file system does not say. It asks no
 disk. The hosted body reads `d_type`.
 
-### `__saw_rt_fs_open_at(directory: word, path: i8*, mode: word, permission: word, follow: word) -> word`
+### `__saw_rt_fs_open_at(directory: word, path: i8*, mode: word, permission: word, follow: word) -> word` [group file-extras, default -Unsupported]
 `__saw_rt_fs_open` with its modes, in `directory`. With `follow` `0` a link in
 the last place is `-Invalid`, and nothing is made, emptied or opened through it
 (`O_NOFOLLOW`; an exclusive creation of a name that is a link is `-Invalid` too,
@@ -1298,20 +1374,20 @@ word, and a caller that wants them sets them with `__saw_rt_fs_set_mode`. Openin
 FIFO waits for its other end (see the top of this section). The hosted body is
 `openat(2)`.
 
-### `__saw_rt_fs_remove_at(directory: word, path: i8*, what: word) -> word  (0/-tag)`
+### `__saw_rt_fs_remove_at(directory: word, path: i8*, what: word) -> word  (0/-tag)` [group file-extras, default -Unsupported]
 `what` `0` removes a name that is no directory, a link itself included, and `1` an
 empty directory; another value is `-Invalid`. `0` on a directory is `-IsDirectory`
 on Linux and `-PermissionDenied` on macOS, and `1` on anything else
 `-NotDirectory`. The hosted body is `unlinkat(2)`.
 
-### `__saw_rt_fs_mkdir_at(directory: word, path: i8*, mode: word) -> word  (0/-tag)`
+### `__saw_rt_fs_mkdir_at(directory: word, path: i8*, mode: word) -> word  (0/-tag)` [group file-extras, default -Unsupported]
 An empty directory, `mode` (0..`0777`, else `-Invalid`, as `permission` is) less the creation mask.
 The hosted body is `mkdirat(2)`.
 
-### `__saw_rt_fs_rename_at(from_directory: word, from: i8*, to_directory: word, to: i8*) -> word  (0/-tag)`
+### `__saw_rt_fs_rename_at(from_directory: word, from: i8*, to_directory: word, to: i8*) -> word  (0/-tag)` [group file-extras, default -Unsupported]
 As `__saw_rt_fs_rename`: a link is renamed itself. The hosted body is `renameat(2)`.
 
-### `__saw_rt_fs_change_fd(fd: word) -> word`
+### `__saw_rt_fs_change_fd(fd: word) -> word` [group file-locks, default -Unsupported]
 **OS-divergent** (`rt/host_*/fs_change.saw`). A descriptor readable once the open file
 `fd` is written, cut, renamed or removed, the caller's to close, or `-tag`: for
 one wait, as `__saw_rt_proc_exit_fd`'s is. It reports a change made after the call;
@@ -1343,7 +1419,7 @@ which is what `ENOTTY` and `ENODEV` are: no seam here has a tag of its own for "
 terminal behind this descriptor". A system without the thing a seam asks for
 answers `-Unsupported`, unless the entry says otherwise.
 
-### `__saw_rt_env_all(status_out: word*) -> i8*`
+### `__saw_rt_env_all(status_out: word*) -> i8*` [group environment, default null]
 Every variable of the environment as one block: each `NAME=VALUE` entry ended by a
 NUL, the last by two, and an environment with none is two NULs. The entries are as
 the process holds them, in no order, with no splitting at the `=`: an entry with no
@@ -1356,19 +1432,19 @@ shows it a half-rewritten `environ`. `status_out` is `0`, or the positive
 which a process whose C code cleared it holds as NULL: that is an empty
 environment.
 
-### `__saw_rt_system_name(which: word, status_out: word*) -> i8*`
+### `__saw_rt_system_name(which: word, status_out: word*) -> i8*` [group environment, default null]
 One word of what the system calls itself: `0` the system, `1` its release, `2` its
 version, `3` the machine, `4` the host. Any other `which` is `Invalid` in
 `status_out`. The hosted body is `uname(2)`, whose fields are `Darwin`, `27.3.0`, a
 kernel's build text, `arm64` and the name the host answers to on macOS, and `Linux`,
 the release, `#1 SMP ...`, `aarch64` or `x86_64` and the host's name on Linux.
 
-### `__saw_rt_descriptor_is_terminal(fd: word) -> word`
+### `__saw_rt_descriptor_is_terminal(fd: word) -> word` [group files, default 0]
 `1` when a terminal is behind `fd`, else `0`: a pipe, a file, a descriptor that
 is not open, and a number no descriptor can have (below 0 or above `Int32.max`)
 are `0`. It never fails. The hosted body is `isatty(3)`.
 
-### `__saw_rt_terminal_size(fd: word, out: word*) -> word`
+### `__saw_rt_terminal_size(fd: word, out: word*) -> word` [group terminal, default -Unsupported]
 Stores the rows, then the columns, in `out[0]` and `out[1]`, and answers `0`; both
 are `0` when the terminal does not know its size. On a failure `out` is untouched.
 A descriptor with no terminal behind it is `-Other` (`ENOTTY`; macOS says `ENODEV`
@@ -1376,12 +1452,12 @@ for `/dev/null`), a closed one `-InvalidDescriptor`. A terminal whose other end 
 gone answers on macOS as before and `-InputOutputFailed` on Linux. The hosted body
 is `TIOCGWINSZ`.
 
-### `__saw_rt_terminal_name(fd: word, status_out: word*) -> i8*`
+### `__saw_rt_terminal_name(fd: word, status_out: word*) -> i8*` [group terminal, default null]
 The terminal's path, as `tty` prints it. The status is `0`, or the positive tag:
 `Other` for no terminal, `InvalidDescriptor`, `InputOutputFailed` for a Linux
 terminal whose other end has gone. The hosted body is `ttyname_r(3)`.
 
-### `__saw_rt_terminal_set_raw(fd: word, mode: word) -> word`
+### `__saw_rt_terminal_set_raw(fd: word, mode: word) -> word` [group terminal, default -Unsupported]
 `mode` `1` makes the terminal behind `fd` raw: no echo, no line editing, input a
 key at a time (`VMIN` 1, `VTIME` 0), no translation of `CR`, no `XON`/`XOFF` and no
 `IEXTEN` keys; output processing is untouched, so `\n` still starts a new line.
@@ -1478,26 +1554,26 @@ decide between the two.
 (SO-438), so the promise holds for `SIGKILL` as well, and none of the rule above
 applies.
 
-### `__saw_rt_terminal_group(fd: word) -> word`
+### `__saw_rt_terminal_group(fd: word) -> word` [group terminal, default -Unsupported]
 The foreground group of the terminal behind `fd`, or `-tag`. A terminal that is not
 the caller's controlling terminal is `-Other` (`ENOTTY`), as is no terminal. A
 background process may ask.
 
-### `__saw_rt_terminal_set_group(fd: word, group: word) -> word  (0/-tag)`
+### `__saw_rt_terminal_set_group(fd: word, group: word) -> word  (0/-tag)` [group terminal, default -Unsupported]
 Makes `group` the foreground group. `SIGTTOU` is blocked on the calling thread
 meanwhile, so a process in the background group is not stopped for asking. A
 `group` below 1 is `-Invalid`. `-PermissionDenied` for a group of another session.
 A group nobody has is `-NotFound` on Linux, where `tcsetpgrp` answers `ESRCH`, and
 `-Invalid` on macOS, which answers `EINVAL`.
 
-### `__saw_rt_proc_identity(out: word*, count: word) -> word`
+### `__saw_rt_proc_identity(out: word*, count: word) -> word` [group processes, default -Unsupported]
 Fills up to `count` of eight words: the process, its parent, its group, its
 session, its user, its effective user, its user's group and its effective group. It
 answers how many it filled, `count` or `8`, whichever is smaller; a `count` below
 `0` is `-Invalid` and `out` is written only by a call that answers a count. A runtime
 with no users answers `0` for each of the four. A word may gain a place at the end.
 
-### `__saw_rt_proc_send(target: word, group: word, number: word) -> word  (0/-tag)`
+### `__saw_rt_proc_send(target: word, group: word, number: word) -> word  (0/-tag)` [group processes, default -Unsupported]
 Sends the host's signal `number` (a number from `__saw_rt_signal_number`, never a
 tag) to the process `target`, or to the group `target` when `group` is `1`. A
 `number` of `0` sends nothing and asks whether the process or group is there. `0`
@@ -1515,12 +1591,12 @@ a `number` below `0`, above `Int32.max`, or one the host does not accept (`kill`
 signal to a stranger's number can reach whoever holds it by now; for a child,
 `__saw_rt_proc_signal` cannot miss. The hosted body is `kill(2)` or `killpg(2)`.
 
-### `__saw_rt_proc_lead_group() -> word  (0/-tag)`
+### `__saw_rt_proc_lead_group() -> word  (0/-tag)` [group processes, default -Unsupported]
 Makes the caller the leader of a group of its own, and answers `0` when it was
 already, a session's leader included: `setpgid(0, 0)` is refused to a session's
 leader, so the hosted body asks `getpgrp()` first.
 
-### `__saw_rt_account_name(kind: word, id: word, status_out: word*) -> i8*`
+### `__saw_rt_account_name(kind: word, id: word, status_out: word*) -> i8*` [group file-extras, default null]
 The name of user (`kind` `0`) or group (`kind` `1`) `id`, as the system's account
 database holds it, bytes and all. `NotFound` in `status_out` when it has none; a
 `kind` other than 0 and 1, or an `id` outside 0..4294967295, is `Invalid`. A
@@ -1531,7 +1607,7 @@ cannot be asked answers its cause. The call may wait for a directory service. Th
 hosted body is `getpwuid_r(3)` or `getgrgid_r(3)` with a buffer that doubles until
 the record fits, to a limit past which the answer is `Exhausted`.
 
-### `__saw_rt_account_id(kind: word, name: i8*) -> word`
+### `__saw_rt_account_id(kind: word, name: i8*) -> word` [group file-extras, default -Unsupported]
 The way back: the number of the user or group called `name`, `0` or more, or `-tag`:
 `-NotFound` for no such account, an empty name included, `-Invalid` for a `kind`
 other than 0 and 1 or a NULL name, and `-Unsupported` for every name in a runtime
@@ -1607,7 +1683,7 @@ ordinary read-interest registration. A runtime that cannot hand out a wait
 descriptor is still correct: asking again is a poll, slower but never wedging
 anything.
 
-### `__saw_rt_proc_start(request: word*) -> word`
+### `__saw_rt_proc_start(request: word*) -> word` [group processes, default -Unsupported]
 Start the program `request` describes: its process id once it is running,
 `-tag` when no child could be made, or the two biased answers above. The caller
 reaps it (`__saw_rt_proc_reap`). Everything `request` points at is read before
@@ -1673,14 +1749,14 @@ The child's environment is copied under the environment lock (above), which is
 given back before the launch, so a slow exec holds up no other reader of the
 environment.
 
-### `__saw_rt_proc_exit_status(pid: word) -> word`
+### `__saw_rt_proc_exit_status(pid: word) -> word` [group processes, default -Unsupported]
 How the child `pid` ended, **without reaping it**: `0`..`255` for an exit code,
 `256 + n` for one signal `n` ended, `-WouldBlock` while it runs (stopped
 included), or `-tag`. Any number of callers may ask, at once or later, and get
 the same answer until the reap. The hosted body is `waitid` with `WNOWAIT`, in
 `shim.c`.
 
-### `__saw_rt_proc_group_running(group: word) -> word`
+### `__saw_rt_proc_group_running(group: word) -> word` [group processes, default -Unsupported]
 A look at the process group `group` and at the child that has that id, which the
 caller holds unreaped. It answers:
 
@@ -1737,7 +1813,7 @@ settle that follows signals in any case. `std`'s `process_group_looked` is that
 rule, and every caller that ends on `0` goes through it. A runtime that repeats the
 look itself keeps the rule, and the caller's second look is one more of the same.
 
-### `__saw_rt_proc_group_memory(group: word) -> word`
+### `__saw_rt_proc_group_memory(group: word) -> word` [group processes, default -Unsupported]
 The bytes of memory that the process group `group` and the child that has that id
 hold now, which the caller holds unreaped: the sum, over each member that runs and
 over the child itself, wherever it has moved to, of what each holds. It answers the
@@ -1760,11 +1836,11 @@ limit is told of it when it next looks. A system that cannot say what a process
 holds answers `-Unsupported`. The hosted body is in `shim.c`, over the same walk as
 `__saw_rt_proc_group_running`.
 
-### `__saw_rt_proc_reap(pid: word) -> word`
+### `__saw_rt_proc_reap(pid: word) -> word` [group processes, default -Unsupported]
 Reap the child `pid` if it has ended: `0`, which frees its process id,
 `-WouldBlock` while it runs, or `-tag`. Never waits.
 
-### `__saw_rt_proc_signal(pid: word, group: word, signal: word) -> word`
+### `__saw_rt_proc_signal(pid: word, group: word, signal: word) -> word` [group processes, default -Unsupported]
 Send a signal to the child `pid`: `0`, or `-tag`. `signal` is a tag of the table
 under "The signal seams", `8` for `SIGKILL`; one this host lacks
 is `-Invalid`, and so is a `pid` below 1, which `kill(2)` would read as a group
@@ -1790,7 +1866,7 @@ out needs no signal, whoever must be gone is looked at again by the caller, and 
 `1` that is a member reachable after all, one that joined between the two calls,
 is for that caller's next look. A look that failed is its own `-tag`.
 
-### `__saw_rt_pipe_open(ends_out: word*, ours: word) -> word`
+### `__saw_rt_pipe_open(ends_out: word*, ours: word) -> word` [group processes, default -Unsupported]
 A pipe between this process and a child it is about to start: `0` with the read
 end in `ends_out[0]` and the write end in `ends_out[1]`, or `-tag` with nothing
 left open. `ours` says which end this process keeps, `0` the read end and `1`
@@ -1804,7 +1880,7 @@ closes it. A write end this process keeps is written with `__saw_rt_pipe_write`.
 with `__saw_rt_set_blocking`, so either can be given to a child, and it writes the
 write end, which this call left as a child expects it, with `__saw_rt_pipe_write`.
 
-### `__saw_rt_pipe_write(fd: word, bytes: i8*, count: word) -> word`
+### `__saw_rt_pipe_write(fd: word, bytes: i8*, count: word) -> word` [group processes, default -Unsupported]
 One write of `count` bytes to `fd`, the write end of a pipe that
 `__saw_rt_pipe_open` made, whichever end that call was asked to keep: how many it took, which may be
 fewer, `-WouldBlock` when the pipe is full, `-BrokenPipe` when nobody can read it
@@ -1820,7 +1896,7 @@ child being started holds a copy of every descriptor of this process until its
 exec, whatever their flags, so a write made then to a pipe nobody else reads is
 taken and lost.
 
-### `__saw_rt_set_blocking(fd: word) -> word  (0/-tag)`
+### `__saw_rt_set_blocking(fd: word) -> word  (0/-tag)` [group processes, default -Unsupported]
 Clear `O_NONBLOCK` on `fd`, as `__saw_rt_set_nonblocking` sets it. The flag
 belongs to the open file and not to the descriptor, so a child given a pipe's end
 or a socket this process kept would have it too, and a program expects its
@@ -1828,13 +1904,13 @@ descriptors to block. std calls it before it hands such an end on. On macOS it
 clears a socket's `SO_NOSIGPIPE` too, which the runtime sets on each it makes and
 which would keep the child's writes from raising `SIGPIPE`.
 
-### `__saw_rt_descriptor_duplicate(fd: word, lowest: word) -> word`
+### `__saw_rt_descriptor_duplicate(fd: word, lowest: word) -> word` [group files, default -Unsupported]
 A close-on-exec duplicate of `fd` numbered `lowest` or above, the caller's to
 close, or `-tag`: `-InvalidDescriptor` when `fd` is not open, `-Exhausted` when no
 number is left. The two are one open file, so they share its position and its
 flags. std takes one of a `File` a child is to have as a standard stream.
 
-### `__saw_rt_descriptor_inherit(fd: word) -> word  (1, 2 or 3/-tag)`
+### `__saw_rt_descriptor_inherit(fd: word) -> word  (1, 2 or 3/-tag)` [group files, default -Unsupported]
 Takes over the descriptor `fd`, which this process was started with: what its open
 file is open for, `1` reading, `2` writing, `3` both, after which the caller owns
 it and closes it with `__saw_rt_descriptor_close`. An access mode the system does
@@ -1860,7 +1936,7 @@ the C library opens for itself (`getaddrinfo`, a directory stream) is outside th
 guarantee. A runtime without the seam answers `-Unsupported`. The hosted body is in
 `shim.c`.
 
-### `__saw_rt_descriptor_close(fd: word) -> word  (0/-tag)`
+### `__saw_rt_descriptor_close(fd: word) -> word  (0/-tag)` [group core, default none]
 Closes a descriptor this runtime made, `0` or `-tag`: `-InvalidDescriptor` for a
 number that is not open and `-InputOutputFailed` for a close the device refused.
 **The descriptor is gone whatever the answer**, `-Interrupted` included, so the
@@ -1868,7 +1944,7 @@ caller reports a failure and never closes the number again or retries: a second
 close could take a descriptor another thread has opened since. A number outside
 0..`Int32.max` is `-Invalid` and closes nothing.
 
-### `__saw_rt_descriptors_ready_fd(pairs: word*, count: word) -> word`
+### `__saw_rt_descriptors_ready_fd(pairs: word*, count: word) -> word` [group processes, default -Unsupported]
 **OS-divergent** (`rt/host_*/descriptors_ready.saw`). A descriptor readable
 once any of `count` descriptors is ready, the caller's to close, or `-tag`.
 `pairs` holds `count` (descriptor, write) pairs, `write` nonzero for room to
@@ -1879,7 +1955,7 @@ answers for one wait: on macOS it may stay readable once the readiness has gone,
 the caller opens another for the next. It is a `kqueue` on macOS and an `epoll` set
 on Linux, level-triggered, and nobody reads its events.
 
-### `__saw_rt_descriptor_wait(fd: word, write: word, nanoseconds: word) -> word`
+### `__saw_rt_descriptor_wait(fd: word, write: word, nanoseconds: word) -> word` [group files, default -Unsupported]
 Block the calling thread until `fd` is ready, to read, or to write when `write`
 is nonzero: `1` once it is, an error or a hang-up included, which the operation
 itself then reports, or `-tag`. `0` when it is not yet: `nanoseconds` have
@@ -1887,7 +1963,7 @@ passed, when they are not negative, or a signal came, or the wait is longer than
 the host makes one, so the caller looks at its clock and asks again. Only thread
 context calls it; a task parks on the reactor.
 
-### `__saw_rt_proc_exit_fd(pid: word) -> word`
+### `__saw_rt_proc_exit_fd(pid: word) -> word` [group processes, default -Unsupported]
 **OS-divergent**: the one host-specific piece of the wait. A descriptor
 readable once process `pid` has exited, the caller's to close, or `-tag`: this
 child cannot be waited for by descriptor right now, and the caller asks
@@ -1915,11 +1991,11 @@ once so a busy always-ready socket cannot monopolize the executor. The budget
 is per thread, so each MT worker has its own allowance and reset. Op-count, not
 wall-clock. Default budget 128.
 
-### `__saw_rt_op_budget_tick() -> word  (1/0)`
+### `__saw_rt_op_budget_tick() -> word  (1/0)` [group core, default none]
 Decrement the budget. Returns `1` (and resets to the default) when it reaches zero
 — the caller then force-yields — else `0`.
 
-### `__saw_rt_op_budget_reset() -> void`
+### `__saw_rt_op_budget_reset() -> void` [group core, default none]
 Restore the default budget (a genuine park already ceded).
 
 ## The thread's executor record (SL-793)
@@ -1937,11 +2013,11 @@ The hosted bodies keep the word in pthread thread-specific data, as
 `rt/common/op_budget.saw` keeps its budget. A single-threaded provider (a
 freestanding runtime with one executor thread) keeps one static word.
 
-### `__saw_rt_thread_executor() -> word`
+### `__saw_rt_thread_executor() -> word` [group core, default none]
 The word the calling thread last stored, or `0` when it stored none. Also `0`
 when no thread-specific key can be made; the store then reports it.
 
-### `__saw_rt_set_thread_executor(record: word) -> word  (0/-1)`
+### `__saw_rt_set_thread_executor(record: word) -> word  (0/-1)` [group core, default none]
 Stores `record` as the calling thread's word. Returns `0`, or `-1` when no
 thread-specific key can be made or the store is refused. A refusal has no
 process-wide fallback, which would hand one thread's record to another.
@@ -1977,7 +2053,7 @@ of the threads at the blocking call: a poller that consumed the wake re-posts
 it while that count is positive, and the chain stops when a consumer reads
 zero. `tests/corpus/reactor_cross_thread_wake.saw` is the seam-level test.
 
-### `__saw_rt_reactor_create(r_out: word*) -> word  (0/-tag)`
+### `__saw_rt_reactor_create(r_out: word*) -> word  (0/-tag)` [group core, default none]
 Create a reactor instance: a kqueue (macOS) / epoll (Linux) fd + its wake source
 (an armed `EVFILT_USER` event / a nonblocking `eventfd`). Stores the opaque
 instance pointer (as a `word`) through `r_out` and returns `0`, or returns
@@ -1990,7 +2066,7 @@ and the executor would spin through every timed wait.
 > returned the instance itself, one holding fd `-1` when a call inside it
 > failed.
 
-### `__saw_rt_reactor_register(r: ptr, fd: word, write: word, token: word) -> word  (0/-tag)`
+### `__saw_rt_reactor_register(r: ptr, fd: word, write: word, token: word) -> word  (0/-tag)` [group core, default none]
 Arm **one-shot** readiness interest on `fd` in `r` for read (`write==0`) or write
 (`write!=0`). `token` is carried as the event's user-data and is **the address of
 the waiting task's event word** (design 91), the precise-routing contract, or
@@ -2031,7 +2107,7 @@ the task tries its operation, finds nothing, and waits again.
 The words of an offload's registrations hold a value `poll` never finds to be
 `-1`, so their events rouse the poll and latch nothing.
 
-### `__saw_rt_reactor_unregister(r: ptr, fd: word, write: word) -> void`
+### `__saw_rt_reactor_unregister(r: ptr, fd: word, write: word) -> void` [group core, default none]
 Drop readiness interest on `fd` in `r` for read (`write==0`) or write
 (`write!=0`): `EV_DELETE` on kqueue, `EPOLL_CTL_DEL` on epoll. **Idempotent:**
 an already-fired one-shot, a closed fd, and an fd that was never armed all
@@ -2045,7 +2121,7 @@ instance and ends no later wait early. Memory safety does not rest on it. A
 thread in `poll` may have taken the event already and not yet latched it, and an
 unregister finds nothing of that; the token's word outlives both (above).
 
-### `__saw_rt_reactor_poll(r: ptr, timeout_ms: word, count_out: word*) -> word  (0/-tag)`
+### `__saw_rt_reactor_poll(r: ptr, timeout_ms: word, count_out: word*) -> word  (0/-tag)` [group core, default none]
 Block in `kevent`/`epoll_wait` on `r` up to `timeout_ms` (`< 0` = forever). For
 each ready event with a nonzero token, **latch its token word to 0 (ready)**,
 waking the task whose frame registered for that `(fd, direction)`. The token
@@ -2084,7 +2160,7 @@ costs the thread its time slice.
 > **Amended in sawc 0.15.0 (SL-765 T3a, SL-768):** it returned the count
 > itself, and `-1` with no cause on a failure.
 
-### `__saw_rt_reactor_wake(r: ptr) -> void`
+### `__saw_rt_reactor_wake(r: ptr) -> void` [group core, default none]
 Rouse every thread blocked in `poll` on `r`, from any thread, including one the
 executor knows nothing about. Its callers: the cancel wake (a `cancel()` on an
 already io-parked task rouses the poll; the scheduler re-checks `cancelled()`
@@ -2095,7 +2171,7 @@ not lost: the source is state rather than an edge, so the next `poll` returns
 on it at once. Which frames are woken stays precise (a non-cancelled sibling
 parked on an idle fd stays parked); the broadcast is over pollers, not frames.
 
-### `__saw_rt_reactor_destroy(r: ptr) -> void`
+### `__saw_rt_reactor_destroy(r: ptr) -> void` [group core, default none]
 Close the instance's fds and free it. (Called by the singleton getter on the
 CAS-loser's spare, which no other thread has seen; the process-lifetime instance
 itself is never destroyed, so no poll meets a destroyed one.)
@@ -2142,7 +2218,7 @@ missing seam.
 
 ## The main thread
 
-### `__saw_rt_main_start() -> void`
+### `__saw_rt_main_start() -> void` [group core, default empty]
 Readies the runtime on the main thread. The hosted C entry calls it once, after
 it has stored the program's arguments and before `__saw_main`, when no other
 thread exists. It must return, and it reports nothing: a runtime that cannot
@@ -2238,7 +2314,7 @@ v1's `__saw_rt_pthread_create`/`__saw_rt_pthread_join` are replaced by
 spawn/join (see the migration table); detach was added later. pthread symbols
 resolve from libSystem (macOS) / libc+libpthread (Linux).
 
-### `__saw_rt_thread_spawn(entry: void*(*)(void*), env: i8*, handle_out: word*) -> word  (0/-tag)`
+### `__saw_rt_thread_spawn(entry: void*(*)(void*), env: i8*, handle_out: word*) -> word  (0/-tag)` [group threads, default -Unsupported]
 Start an OS thread that runs `entry(env)`; store its handle (`pthread_t`,
 pointer-sized on both hosts) as a word through `handle_out` and return `0`, or
 return `-tag` and store nothing, the thread never started. A thread limit
@@ -2258,7 +2334,7 @@ all.
 > returned the handle itself, and ignored `pthread_create`'s result, handing
 > back an uninitialized handle when the thread was refused (SL-276).
 
-### `__saw_rt_thread_join(handle: word) -> word  (0/-tag)`
+### `__saw_rt_thread_join(handle: word) -> word  (0/-tag)` [group threads, default -Unsupported]
 `pthread_join((pthread_t)handle, NULL)`: join by the handle value. Returns `0`,
 or `-tag` when the join is refused: a thread joining itself is `EDEADLK`, and
 a handle that names no joinable thread `EINVAL` or `ESRCH`. Saw body
@@ -2267,7 +2343,7 @@ a handle that names no joinable thread `EINVAL` or `ESRCH`. Saw body
 > **Amended in sawc 0.15.0 (SL-765 T3a, SL-768):** it returned `void` and
 > ignored `pthread_join`'s result.
 
-### `__saw_rt_thread_detach(ctrl: i8*) -> word  (1 caller frees / 0)`
+### `__saw_rt_thread_detach(ctrl: i8*) -> word  (1 caller frees / 0)` [group threads, default panic]
 `pthread_detach` on the thread whose control block is `ctrl`, and the
 settlement of which side frees that block. C shim (DF-113b's reason plus one
 of its own, below). The daemon-thread fate (design 242): the values a thread
@@ -2326,12 +2402,12 @@ thread and would tell a caller its thread was detached when no thread exists.
 Without the spawn seam, a `Thread.spawn` fails at link before a `detach` could
 be reached, which is that refusal.
 
-### `__saw_rt_pthread_mutex_init_default(m: i8*) -> word  (0/-tag)`
+### `__saw_rt_pthread_mutex_init_default(m: i8*) -> word  (0/-tag)` [group threads, default -Unsupported]
 `pthread_mutex_init(m, NULL)`. Saw reserves a conservative slot (<= 64 bytes).
 Returns `0`, or `-tag` when the platform refuses (`ENOMEM` and `EAGAIN` are
 both `Exhausted`).
 
-### `__saw_rt_pthread_cond_init_default(c: i8*) -> word  (0/-tag)`
+### `__saw_rt_pthread_cond_init_default(c: i8*) -> word  (0/-tag)` [group threads, default -Unsupported]
 `pthread_cond_init(c, NULL)`. `pthread_cond_t` is 48 bytes on macOS/glibc; std
 reserves 64. Returns `0`, or `-tag` when the platform refuses (`ENOMEM` and
 `EAGAIN` are both `Exhausted`).
@@ -2342,13 +2418,13 @@ reserves 64. Returns `0`, or `-tag` when the platform refuses (`ENOMEM` and
 > **Amended in sawc 0.16.0 (SL-783):** `EAGAIN` reported `WouldBlock`. Same
 > signature.
 
-### `__saw_rt_pthread_mutex_lock(m: i8*) -> void`
-### `__saw_rt_pthread_mutex_unlock(m: i8*) -> void`
-### `__saw_rt_pthread_mutex_try_lock(m: i8*) -> word  (1 taken / 0 busy)`
-### `__saw_rt_pthread_mutex_destroy(m: i8*) -> void`
-### `__saw_rt_pthread_cond_wait(c: i8*, m: i8*) -> void`
-### `__saw_rt_pthread_cond_broadcast(c: i8*) -> void`
-### `__saw_rt_pthread_cond_destroy(c: i8*) -> void`
+### `__saw_rt_pthread_mutex_lock(m: i8*) -> void` [group threads, default panic]
+### `__saw_rt_pthread_mutex_unlock(m: i8*) -> void` [group threads, default panic]
+### `__saw_rt_pthread_mutex_try_lock(m: i8*) -> word  (1 taken / 0 busy)` [group threads, default panic]
+### `__saw_rt_pthread_mutex_destroy(m: i8*) -> void` [group threads, default panic]
+### `__saw_rt_pthread_cond_wait(c: i8*, m: i8*) -> void` [group threads, default panic]
+### `__saw_rt_pthread_cond_broadcast(c: i8*) -> void` [group threads, default panic]
+### `__saw_rt_pthread_cond_destroy(c: i8*) -> void` [group threads, default panic]
 **The operations on an initialized gate (SL-933).** A gate is the mutex and
 condition variable the two inits above made in std's slots: a
 `TaskGroup(threads:)` pool's run-queue lock and its idle workers' condition
@@ -2370,8 +2446,8 @@ call, as `__saw_rt_offload_take` aborts on a failed join. `EBUSY` from
 `pthread_mutex_trylock` is its `0` answer, not a failure. Hosted bodies: Saw
 (`rt/common/pthread.saw`).
 
-### `__saw_rt_lock_acquire(state: word*) -> void`
-### `__saw_rt_lock_release(state: word*) -> void`
+### `__saw_rt_lock_acquire(state: word*) -> void` [group core, default none]
+### `__saw_rt_lock_release(state: word*) -> void` [group core, default none]
 **The one-word lock (design 186).** `state` addresses one platform word that
 `Mutex<T>` carries inline, and **zero means unlocked**: that is the contract on
 every host, and it is what lets `static M: Mutex<T>` be declared with no
@@ -2393,7 +2469,7 @@ Host bodies: macOS is `os_unfair_lock_lock`/`_unlock` in Saw
 stays C because a futex needs 32-bit atomics through a pointer, which Saw
 cannot spell (DF-186c).
 
-### `__saw_rt_lock_try_acquire(state: word*) -> word`
+### `__saw_rt_lock_try_acquire(state: word*) -> word` [group core, default none]
 **The non-blocking take (SL-1202).** The same word as `acquire`: answers `1`
 when the lock was free and is now held by the caller, `0` when it was busy.
 It never blocks and never panics, and it answers `0` for a word the calling
@@ -2409,7 +2485,7 @@ bodies: macOS is `os_unfair_lock_trylock` alone, in Saw
 `1`, seq_cst on failure too, in `rt/shim.c`; a single-threaded freestanding
 body is a test-and-set.
 
-### `__saw_rt_lock_owner() -> word`
+### `__saw_rt_lock_owner() -> word` [group core, default none]
 **The lock owner (SL-843).** The identity of the calling context, which a lock
 records as its owner and compares against before it acquires: positive (the
 top bit clear), so std can shift it left by one and set the low bit to tell a
@@ -2425,7 +2501,7 @@ owner is the CPU or hart plus the interrupt context, since the re-entry that
 matters in a kernel is an interrupt handler taking a lock its own core holds;
 that contract is planned.
 
-### `__saw_rt_thread_yield() -> void`
+### `__saw_rt_thread_yield() -> void` [group core, default empty]
 **The thread yield (SL-1159).** Offers the processor to another thread the
 caller's scheduler could run, and returns; it may return at once. It is not the
 cooperative `yield_now` (std.task), which hands a task to its executor's next
@@ -2497,7 +2573,7 @@ that storage after the join. What a pointer slot points at is the caller's
 obligation (LANGUAGE_SPEC, "Blocking externs and the offload"): it must live in
 the suspended frame or the heap, both of which outlive the park.
 
-### `__saw_rt_offload_start(fn: word, argp: ptr, argc: word, job_out: word*) -> word  (0/-tag)`
+### `__saw_rt_offload_start(fn: word, argp: ptr, argc: word, job_out: word*) -> word  (0/-tag)` [group threads, default in-place]
 Copy `argc` argument slots from `argp` into the job, then spawn a thread that runs
 `fn(<the job's copy>)`, stores the result, publishes `done` (atomic release), and
 writes one byte to the job pipe. `argc == 0` copies nothing and passes a null
@@ -2513,14 +2589,14 @@ parks on a job that does not exist.
 > returned the job itself, and checked none of its steps: a refused `pipe`
 > left both descriptors 0, so `take` closed the program's standard input.
 
-### `__saw_rt_offload_done(job: word) -> word  (0/nonzero)`
+### `__saw_rt_offload_done(job: word) -> word  (0/nonzero)` [group threads, default in-place]
 Acquire-load the published `done` flag: `0` while the call runs, nonzero once it
 has returned. The hosted body packs the worker's raw code into the word.
 
-### `__saw_rt_offload_pipe_fd(job: word) -> word`
+### `__saw_rt_offload_pipe_fd(job: word) -> word` [group threads, default panic]
 The job's readable pipe fd (the parked task registers this with the reactor).
 
-### `__saw_rt_offload_take(job: word) -> word  (result)`
+### `__saw_rt_offload_take(job: word) -> word  (result)` [group threads, default in-place]
 Join the worker (full barrier), read the result, close the pipe, free the argument
 slots and the job. One result word; a Void/Never extern's caller ignores it. The
 join is unconditional: a cancelled task still takes, which is what makes freeing
@@ -2529,7 +2605,7 @@ for the thread that takes the job. The join cannot fail, since each job is taken
 that is not its worker; the hosted body aborts if it does rather than free
 slots a running worker still reads.
 
-### `__saw_rt_blocking_sleep(ms: word) -> word  (ms)`
+### `__saw_rt_blocking_sleep(ms: word) -> word  (ms)` [no group]
 **Optional** (see "Optional seams").
 The reference blocking primitive: a thread-blocking sleep that returns its
 argument, which the offload tests call through a `blocking func` extern.
@@ -2753,15 +2829,15 @@ these accessors. The compiler emits both accessors, and the globals, into every
 hosted program; the hosted runtime does not export them. A freestanding object
 has neither, and `std.env` is hosted-only.
 
-### `__saw_rt_get_argc() -> i32`
+### `__saw_rt_get_argc() -> i32` [no group]
 The `argc` main received.
 
-### `__saw_rt_get_argv() -> i8**`
+### `__saw_rt_get_argv() -> i8**` [no group]
 The `argv` main received.
 
 ## The executable's path (D44)
 
-### `__saw_rt_executable_path(status_out: word*) -> i8*`
+### `__saw_rt_executable_path(status_out: word*) -> i8*` [group environment, default null]
 **OS-divergent**, and required of every runtime: std's `Env.executable_path`
 calls it, so a runtime without it fails to link any program that reaches
 `Env`. It returns the running executable's absolute path with every symbolic
@@ -2786,13 +2862,13 @@ turns NULL into `Err(SystemError)` of that kind.
 
 ## The processor count and the process's end
 
-### `__saw_rt_core_count() -> word`
+### `__saw_rt_core_count() -> word` [group core, default none]
 The processors online, at least `1`, or `-tag` when the host cannot say. The
 hosted body is `sysconf(_SC_NPROCESSORS_ONLN)`, in `shim.c` because the constant
 is a per-host C macro. It counts what the machine has online, not what an
 affinity mask or a container's quota leaves this process.
 
-### `__saw_rt_exit(status: word) -> ! (noreturn)`
+### `__saw_rt_exit(status: word) -> ! (noreturn)` [group core, default none]
 Ends the process with `status`, which std has checked is 0...255. No task is
 cancelled or joined, no other thread is waited for, and no Saw deinit runs. The
 hosted body is libc's `exit`, so C code's `atexit` handlers run and what it left
@@ -2891,6 +2967,7 @@ a flag bit.
 | SL-1483 | every answered tag has its raw code: `0` for a refusal the runtime makes itself, the number the system gave otherwise (see `__saw_rt_last_raw_code`). A duty for whoever writes a runtime, no signature moved. `__saw_rt_offload_take` stamps the worker's code for the taking thread, and `__saw_rt_offload_done` answers nonzero rather than `1` |
 | SL-1475 | `__saw_rt_descriptor_inherit`: one new symbol, behind `File.inherited`, answering `1`, `2` or `3` (what the open file is open for) or `-tag`. A hosted runtime owes it, and one without it answers `-Unsupported`. The macOS bodies of `__saw_rt_descriptors_ready_fd`, `__saw_rt_proc_exit_fd`, `__saw_rt_reactor_create`, `__saw_rt_fs_change_fd` and the write probe of `__saw_rt_fs_write_now` make their `kqueue` close-on-exec in the same step as its making, as the runtime's pipes, sockets and accepted connections are: a runtime that makes a descriptor without the flag, or marks it outside the seam's mutex, looks inherited to the seam. `__saw_rt_fs_readable` answers `-InvalidDescriptor` for a descriptor open for writing only, and `__saw_rt_fs_write_now` for one open for reading only, where each would have answered that it would wait. `File.pipe` is `__saw_rt_pipe_open` with the write end kept, and that end set back with `__saw_rt_set_blocking`. No existing signature moved |
 | SL-1483 | `__saw_rt_fs_metadata`, `__saw_rt_tcp_listen` and `__saw_rt_tcp_listen_on` **removed**: std calls none of them, and a runtime that defines one is refused with `export.unknown-seam`. `__saw_rt_last_syserror`, `__saw_rt_set_nonblocking`, `__saw_rt_sin_set_family`, `__saw_rt_alloc_deny_after` and `__saw_rt_blocking_sleep` are **optional**: no runtime owes one (see "Optional seams"). No signature moved |
+| SL-1483 (groups) | every seam but the five optional ones and the two the program defines has a group and a default answer (see "Groups"). No signature moved, and no runtime is held to a group yet |
 
 ## The compiler → executor boundary (design 118)
 
