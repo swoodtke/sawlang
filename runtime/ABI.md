@@ -1529,8 +1529,10 @@ leader, so the hosted body asks `getpgrp()` first.
 ### `__saw_rt_account_name(kind: word, id: word, status_out: word*) -> i8*`
 The name of user (`kind` `0`) or group (`kind` `1`) `id`, as the system's account
 database holds it, bytes and all. `NotFound` in `status_out` when it has none; a
-`kind` other than 0 and 1, or an `id` outside 0..4294967295, is `Invalid`. The
-bound is the largest group number macOS has an account for. A database that
+`kind` other than 0 and 1, or an `id` outside 0..4294967295, is `Invalid`. A
+runtime with no accounts answers `Unsupported` for every `id`, not `NotFound`: std
+makes `NotFound` into `None`, on which a program acts (`find -nouser` would match
+every file). The bound is the largest group number macOS has an account for. A database that
 cannot be asked answers its cause. The call may wait for a directory service. The
 hosted body is `getpwuid_r(3)` or `getgrgid_r(3)` with a buffer that doubles until
 the record fits, to a limit past which the answer is `Exhausted`.
@@ -1538,7 +1540,8 @@ the record fits, to a limit past which the answer is `Exhausted`.
 ### `__saw_rt_account_id(kind: word, name: i8*) -> word`
 The way back: the number of the user or group called `name`, `0` or more, or `-tag`:
 `-NotFound` for no such account, an empty name included, `-Invalid` for a `kind`
-other than 0 and 1 or a NULL name.
+other than 0 and 1 or a NULL name, and `-Unsupported` for every name in a runtime
+with no accounts.
 
 ## Process spawn (design 122)
 

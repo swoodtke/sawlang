@@ -59,8 +59,9 @@ extension Account {
     ///
     /// Returns `Err(SystemError)` when the database cannot be asked, such as
     /// `ResourcesExhausted` for a record too large, and of kind `InvalidArgument`
-    /// for an `id` outside `0...4294967295`. A system with no accounts has none:
-    /// every number is `None`, or `Unsupported` where the system says so.
+    /// for an `id` outside `0...4294967295`. A system with no accounts is
+    /// `Unsupported` for every number, never `None`, which says that the
+    /// database was asked and has no such user.
     ///
     /// ```saw
     /// import std.account.{Account}
