@@ -1,5 +1,5 @@
 // probe: stated
-// about: `Directory.remove_all` removes a tree and nothing outside it: a link met inside is removed itself and never entered, whatever else is going on, a link or a file given as the path is `NotDirectory` and stays, it stops at the first failure with what it removed already gone, naming what failed, a tree 3,000 deep goes with 8 more descriptors than the program had. The refusals of `""`, `.`, `..`, `/`, a task cancelled and every case the walk decides in memory are held by `runtime_provider_directory.saw`, over a file system in memory (SL-1430)
+// about: `Directory.remove_all` removes a tree and nothing outside it: a link met inside is removed itself and never entered, whatever else is going on, a link or a file given as the path is `NotDirectory` and stays, it stops at the first failure with what it removed already gone, naming what failed, a tree 250 deep goes with 8 more descriptors than the program had, and a directory of 20,000 files with directories between them goes whole. The refusals of `""`, `.`, `..`, `/`, a task cancelled and every case the walk decides in memory are held by `runtime_provider_directory.saw`, over a file system in memory (SL-1430)
 // speeds: -O0 -O2
 // c helper: directory_remove_all.c
 // leaks: none
@@ -26,6 +26,8 @@
 // prints: a directory that may be searched and not read: permission denied naming the directory: true, still there: true
 // prints: a directory that may not be written: permission denied naming the file in it: true, its files stay: true
 // prints: what was removed before stays removed: true
+// prints: -- a wide directory
+// prints: 20000 files and 40 directories between them: ok, gone: true
 // prints: -- a tree 250 deep, 8 more descriptors allowed
 // prints: built: 250, removed: ok, gone: true
 import std.data.{Data}
@@ -49,6 +51,11 @@ extern "C" {
 // and removes a directory more slowly the deeper it lies, for a C program too.
 static DEPTH: Int = 250
 static DESCRIPTORS: Int = 8
+
+// Files enough that one listing takes many reads of the directory, each after names
+// the walk has removed, and a directory after every so many of them.
+static WIDE: Int = 20_000
+static FILES_BETWEEN: Int = 500
 
 func named(text: String) -> SystemText {
     try! SystemText(text: text)
@@ -222,6 +229,23 @@ func main() unsafe {
     // held has gone.
     print("what was removed before stays removed: {(failed_kind(&by_order) == SystemErrorKind.PermissionDenied && sealed_stays && (ok_gone || File.exists(permissions.join("order/ok")))) || superuser}")
     try! File.set_mode(permissions.join("order/sealed"), 0o700)
+
+    print("-- a wide directory")
+    let wide = root.join("wide")
+    try! Directory.create(wide)
+    let wide_open = try! Directory.open(wide)
+    var directories = 0
+    for i in 0..WIDE {
+        let _ = try! wide_open.create_file(named("file-{i}"))
+        if i % FILES_BETWEEN == 0 {
+            let between = named("directory-{i}")
+            try! wide_open.create_directory(between)
+            let _ = try! (try! wide_open.open_directory(between)).create_file(named("in-it"))
+            directories += 1
+        }
+    }
+    let wide_down = fenced_remove_all(wide)
+    print("{WIDE} files and {directories} directories between them: {outcome(wide_down)}, gone: {gone(wide)}")
 
     print("-- a tree {DEPTH} deep, {DESCRIPTORS} more descriptors allowed")
     let deep = root.join("deep")

@@ -7246,6 +7246,7 @@ DIRECTORY_LINES = (
     b"a directory the listing calls a file, and one it calls a device: ok, what is left: 0\n"
     b"files the listing calls a directory, and one it does not know: ok, what is left: 0\n"
     b"a directory that is not empty again: directory not empty naming t/a/b, the walk stopped: true\n"
+    b"a listing that passes over names: ok, what is left: 0\n"
     b"\"\", \".\", \"..\", \"/\", \"//\", \"a/..\" and \"a/.\": invalid argument, no seam that opens or removes asked, nothing removed: true\n"
     b"links inside the tree: ok, what they led to stays: true, the tree is gone: true\n"
     b"a link given as the path: not a directory naming pointer, the link stays: true, what is around it stays: true\n"

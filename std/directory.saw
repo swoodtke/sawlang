@@ -495,7 +495,9 @@ extension Directory {
     /// `AlreadyExists` when anything is there, a link included, as
     /// `File.create_new` does for a path.
     public func create_new_file(&self, name: SystemText, mode: Int = 0o666) unsafe -> Result<File, SystemError> {
-        File.opened_in(self.descriptor, Path(s: name), OPEN_CREATE_NEW, mode, false)
+        // An exclusive creation follows no link whatever it is told, and says that the
+        // name is there; told to follow none, the seam calls a link invalid instead.
+        File.opened_in(self.descriptor, Path(s: name), OPEN_CREATE_NEW, mode, true)
     }
 
     /// Removes the name `name` from this directory, whatever is not a directory
@@ -829,9 +831,14 @@ extension Directory {
     /// removed. The cost of a directory is its listing, and a listing again each
     /// time the walk comes back up to it.
     ///
-    /// A directory another program adds to after the walk has listed it is not
-    /// listed again: its removal finds it not empty, and the walk stops there with
-    /// `DirectoryNotEmpty` naming it. A task that is cancelled is told so before
+    /// The directory above `path` is opened too, so it has to be readable, as well as
+    /// writable and searched. A second mount of the same file system (a bind mount on
+    /// Linux) cannot be told from a directory, and is emptied like one.
+    ///
+    /// A directory is listed once more after a listing that removed something, since a
+    /// file system may pass over names while others go. A name that another program
+    /// adds after that is not looked for: the directory's removal finds it not
+    /// empty, and the walk stops there with `DirectoryNotEmpty` naming it. A task that is cancelled is told so before
     /// the walk looks at its next entry: it stops there with `Interrupted`, with
     /// each entry it has removed gone, and the tree still a tree.
     ///
@@ -882,19 +889,28 @@ extension Directory {
     }
 }
 
-// One listing of `current`, from its beginning: every name that is no directory
+// A listing of `current`, from its beginning: every name that is no directory
 // is removed, and the first directory is returned, opened, with its place noted
-// in `levels`. `None` says the listing ended with nothing left to go into. A
+// in `levels`. A listing that removed something is followed by one more, and no
+// third, so a program that keeps adding names cannot hold the walk here. `None`
+// says the last listing ended with nothing left to go into. A
 // directory is opened before it is believed to be one, and a kind the listing
 // gave is never read.
 func sweep(current: &Directory, path: &Path, levels: &var Vector<Level>) unsafe -> Result<Directory?, SystemError> {
     var listing = try current.entries() catch { return error.naming(walk_subject(&path, &levels, None)) }
+    var removed = false
+    var is_last = false
     while true {
         if cancelled() {
             return SystemError.raised("remove_all", SystemErrorKind.Interrupted, walk_subject(&path, &levels, None))
         }
         guard let entry = try listing.next() catch { return error.naming(walk_subject(&path, &levels, None)) } else {
-            return None
+            if is_last || not removed {
+                return None
+            }
+            is_last = true
+            listing = try current.entries() catch { return error.naming(walk_subject(&path, &levels, None)) }
+            continue
         }
         let opened = current.open_directory(entry.name, false)
         match opened {
@@ -914,6 +930,7 @@ func sweep(current: &Directory, path: &Path, levels: &var Vector<Level>) unsafe 
                     return refusal.naming(walk_subject(&path, &levels, entry.name))
                 }
                 try current.remove_file(entry.name) catch { return error.naming(walk_subject(&path, &levels, entry.name)) }
+                removed = true
             }
         }
     }

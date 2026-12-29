@@ -31,6 +31,7 @@
 // prints: remove_directory of a directory that has entries: directory not empty
 // prints: remove_directory of a file: not a directory
 // prints: create_new_file over a name: already exists
+// prints: over a link to a file: already exists, over a link to nothing: already exists, nothing made: true
 // prints: a directory that may not be searched, entries: permission denied
 import std.data.{Data}
 import std.directory.{Directory}
@@ -314,6 +315,9 @@ func main() unsafe {
     print("remove_directory of a directory that has entries: {outcome(held.remove_directory(named("lists")))}")
     print("remove_directory of a file: {outcome(held.remove_directory(named("target")))}")
     print("create_new_file over a name: {outcome(held.create_new_file(named("target")))}")
+    try! File.create_symbolic_link(Path(s: "target"), root.join("new_over_link"))
+    try! File.create_symbolic_link(Path(s: "never_made"), root.join("new_over_nothing"))
+    print("over a link to a file: {outcome(held.create_new_file(named("new_over_link")))}, over a link to nothing: {outcome(held.create_new_file(named("new_over_nothing")))}, nothing made: {not File.exists(root.join("never_made"))}")
     try! Directory.create(root.join("locked"), mode: 0o600)
     let locked = try! Directory.open(root.join("locked"))
     print("a directory that may not be searched, entries: {outcome(locked.entries())}")

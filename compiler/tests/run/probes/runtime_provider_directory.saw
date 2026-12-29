@@ -1,9 +1,9 @@
 // probe: custom
-// about: `Directory.remove_all` over a runtime of the program's own: a listing's kind is never believed, a directory on another device is a mount point the walk stops at, a directory that moved ends the walk, one that is not empty again at its removal ends it naming it, and each seam of a held directory that answers `Unsupported` is an `Err` of that kind with no path seam called and nothing removed another way (SL-1430)
+// about: `Directory.remove_all` over a runtime of the program's own: a listing's kind is never believed, a directory on another device is a mount point the walk stops at, a directory that moved ends the walk, one that is not empty again at its removal ends it naming it, a listing that passes over names is followed by one that finds them, and each seam of a held directory that answers `Unsupported` is an `Err` of that kind with no path seam called and nothing removed another way (SL-1430)
 // Built with `--runtime` against `directory_provider` and
 // `cooperative_executor_seams`, so each answer is the provider's own.
 import cooperative_executor_seams
-import directory_provider.{add, add_as_it_ends, add_link, alive, deny, living, most_held, opens, path_calls, refuse, removals, reset, schedule, set_device, set_hint, REFUSE_ENTRIES, REFUSE_OPEN, REFUSE_READ, REFUSE_REMOVE, REFUSE_STATUS, MAKE_FILE, MAKE_LINK, MOVE_NODE, SET_DEVICE}
+import directory_provider.{add, add_as_it_ends, add_link, alive, deny, living, most_held, opens, pass_over, path_calls, refuse, removals, reset, schedule, set_device, set_hint, REFUSE_ENTRIES, REFUSE_OPEN, REFUSE_READ, REFUSE_REMOVE, REFUSE_STATUS, MAKE_FILE, MAKE_LINK, MOVE_NODE, SET_DEVICE}
 import std.directory.{Directory}
 import std.path.{Path}
 import std.systemerror.{SystemError}
@@ -78,6 +78,11 @@ func main() unsafe {
     add_as_it_ends(n[3])
     let added = said(Directory.remove_all(path))
     print("a directory that is not empty again: {added}, the walk stopped: {alive(n[0]) && alive(n[1]) && alive(n[3])}")
+
+    n = build()
+    for _ in 0..5 { let _ = add(n[1], "more", false) }
+    pass_over(n[1])
+    print("a listing that passes over names: {said(Directory.remove_all(path))}, what is left: {living()}")
 
     var all_refused = true
     let hostile = ["", ".", "..", "/", "//", "a/..", "a/."]

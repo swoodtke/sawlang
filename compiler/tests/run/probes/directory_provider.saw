@@ -1,5 +1,5 @@
 // probe: module
-// about: a hosted provider of the directory seams over a small file system in memory, which the test shapes: names, kinds that a listing gets wrong, a device that is another's, a directory that moves or is replaced as the walk looks, a name added as a listing ends, and one seam at a time that answers `Unsupported` (SL-1430)
+// about: a hosted provider of the directory seams over a small file system in memory, which the test shapes: names, kinds that a listing gets wrong, a device that is another's, a directory that moves or is replaced as the walk looks, a name added each time a listing ends, a listing that passes over names, and one seam at a time that answers `Unsupported` (SL-1430)
 // `runtime_provider_directory.saw` builds against it, `owned_seams_provider` and
 // `cooperative_executor_seams`. The path seams are traps: each counts its call and
 // answers `NotFound`, so that a walk that falls back to a path shows it.
@@ -35,6 +35,8 @@ unsafe static var EVENT_ACTION: Int = 0
 unsafe static var EVENT_NODE: Int = 0
 unsafe static var EVENT_OTHER: Int = 0
 unsafe static var ADD_AT_END_OF: Int = -1
+unsafe static var PASSED_OVER_IN: Int = -1
+unsafe static var PASS_NEXT: Bool = false
 unsafe static var REFUSED: Int = 0
 unsafe static var REMOVES: Int = 0
 unsafe static var DENIED: Int = -1
@@ -75,6 +77,8 @@ public func reset() unsafe {
     OPENS = 0
     EVENT_AT = -1
     ADD_AT_END_OF = -1
+    PASSED_OVER_IN = -1
+    PASS_NEXT = false
     REFUSED = 0
     REMOVES = 0
     DENIED = -1
@@ -158,7 +162,13 @@ public func schedule(call: Int, action: Int, node: Int, other: Int) unsafe {
     EVENT_OTHER = other
 }
 
-// As the listing of `directory` ends, a file named `late` appears in it.
+// The next listing of `directory` gives every second name alone, as a file system may
+// that loses its place while names go.
+public func pass_over(directory: Int) unsafe {
+    PASSED_OVER_IN = directory
+}
+
+// Each time a listing of `directory` ends, a file named `late` appears in it.
 public func add_as_it_ends(directory: Int) unsafe {
     ADD_AT_END_OF = directory
 }
@@ -290,12 +300,19 @@ func provided_readdir(stream: UnsafePointer<Int8>, status_out: UnsafePointer<Int
         let node = CURSORS[i]
         CURSORS[i] = node + 1
         if KIND[node] != FREE && PARENT[node] == directory {
+            if PASSED_OVER_IN == directory {
+                PASS_NEXT = not PASS_NEXT
+                if not PASS_NEXT { continue }
+            }
             status_out[0] = 0
             return (ENTRY_BASE + node) as UnsafePointer<Int8>
         }
     }
+    if PASSED_OVER_IN == directory {
+        PASSED_OVER_IN = -1
+        PASS_NEXT = false
+    }
     if ADD_AT_END_OF == directory {
-        ADD_AT_END_OF = -1
         let _ = add(directory, "late", false)
     }
     status_out[0] = 0
