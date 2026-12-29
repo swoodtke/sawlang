@@ -959,6 +959,41 @@ def check_runtime(failures, counts):
         counts["run runtime defects refused"] = counts.get("run runtime defects refused", 0) + 1
 
 
+RUNTIME_OBJECT_REPEATS = 16
+
+
+def check_runtime_object_stable(failures, counts):
+    """The runtime's `proc.ll`, which carries the panic helpers, compiles to
+    one object however often clang runs on it: its interprocedural pass must
+    have nothing to decide by the order it visits the helpers' callers.
+    `check_runtime` wrote the .ll; a Linux host's clang is the one that varies
+    (SL-1492)."""
+    if not build.host_triple().endswith("-linux-gnu"):
+        return
+    ll = os.path.join(OUT, "runtime-a", "proc.ll")
+    r = subprocess.run([build.SAWC, "tools"] + target_flags(), capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+    found = tool_lines(r.stdout)
+    clang = found.get("clang", "")
+    if r.returncode != 0 or not os.path.isfile(clang) or not os.path.isfile(ll):
+        failures.append("run runtime objects: no clang from `sawc tools` or no %s to compile again" % ll)
+        return
+    object_path = os.path.join(OUT, "runtime-stable.o")
+    seen = set()
+    for _ in range(RUNTIME_OBJECT_REPEATS):
+        r = subprocess.run([clang, "-target", found.get("triple", build.clang_triple(build.host_triple())), "-O2",
+                            "-ffunction-sections", "-fdata-sections", "-c", "-x", "ir", ll, "-o", object_path],
+                           capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+        if r.returncode != 0:
+            failures.append("run runtime objects: clang does not compile proc.ll again: %s" % r.stderr[:300])
+            return
+        with open(object_path, "rb") as fh:
+            seen.add(fh.read())
+    if len(seen) != 1:
+        failures.append("run runtime objects: clang makes %d different objects of one proc.ll in %d runs"
+                        % (len(seen), RUNTIME_OBJECT_REPEATS))
+    counts["run runtime objects compiled again"] = RUNTIME_OBJECT_REPEATS
+
+
 def check_foreign_targets(failures, counts):
     """`sawc build --target T` links for the host and for every target whose
     runtime manifest `build.py --runtime T` wrote beside sawc, and every other
@@ -9826,6 +9861,7 @@ def run(names=None, write=False):
         float_lowering.check(failures, counts)
         builtin_lowering.check(failures, counts)
         check_runtime(failures, counts)
+        check_runtime_object_stable(failures, counts)
         check_default_std_root(failures, counts)
         check_default_output(failures, counts)
         check_scratch_files(failures, counts)

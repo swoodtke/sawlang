@@ -1397,7 +1397,11 @@ func ll_fail_helpers(sink: String, word: String, wide: Bool) -> String {
     try! out.append(" \{\n")
     try! out.append(ll_spell("entry:\n  %at = call $W @__saw_append(ptr %buf, $W 0, ptr @__saw_fail_at, $W 9)\n", word, word, ""))
     try! out.append(ll_spell("  %named = call $W @__saw_append(ptr %buf, $W %at, ptr %file, $W %file_len)\n", word, word, ""))
-    try! out.append(ll_spell("  %known = icmp sge $W %line, 0\n  br i1 %known, label %number, label %tail\n", word, word, ""))
+    // The test reads a frozen copy of the line: the interprocedural pass
+    // otherwise folds it from a range of the callers' lines whose width
+    // depends on the order the pass visits them, and one `.ll` gives two
+    // objects (SL-1492).
+    try! out.append(ll_spell("  %seen = freeze $W %line\n  %known = icmp sge $W %seen, 0\n  br i1 %known, label %number, label %tail\n", word, word, ""))
     try! out.append(ll_spell("number:\n  %colon = call $W @__saw_append(ptr %buf, $W %named, ptr @__saw_fail_colon, $W 1)\n", word, word, ""))
     try! out.append(ll_spell("  %lined = call $W @__saw_append_uint(ptr %buf, $W %colon, $W %line)\n  br label %tail\n", word, word, ""))
     try! out.append(ll_spell("tail:\n  %pos = phi $W [ %named, %entry ], [ %lined, %number ]\n", word, word, ""))

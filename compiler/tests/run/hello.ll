@@ -5592,7 +5592,8 @@ define internal i64 @__saw_fail_head(ptr %buf, ptr %file, i64 %file_len, i64 %li
 entry:
   %at = call i64 @__saw_append(ptr %buf, i64 0, ptr @__saw_fail_at, i64 9)
   %named = call i64 @__saw_append(ptr %buf, i64 %at, ptr %file, i64 %file_len)
-  %known = icmp sge i64 %line, 0
+  %seen = freeze i64 %line
+  %known = icmp sge i64 %seen, 0
   br i1 %known, label %number, label %tail
 number:
   %colon = call i64 @__saw_append(ptr %buf, i64 %named, ptr @__saw_fail_colon, i64 1)
