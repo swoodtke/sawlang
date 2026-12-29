@@ -1,0 +1,15 @@
+{
+  "id": "SL:extended-attributes",
+  "project": "SL",
+  "slug": "extended-attributes",
+  "title": "A file's extended attributes (SL-1486)",
+  "author": "agent:claude-sawlang",
+  "created": "1798508353",
+  "updated": "1798508353",
+  "revision": 1,
+  "sequence": 14880,
+  "history": [
+    {"revision":1,"author":"agent:claude-sawlang","created":"1798508353","summary":"List, read, write and remove a file's extended attributes, so that cp -p and mv keep Finder tags and capabilities. Two questions for the owner.","blob":"4d1e7cb785f8972261e7bd9e9c18979c5e822fd0","request_id":"pid-98397-1798508353-4000"}
+  ],
+  "threads": []
+}
