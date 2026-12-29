@@ -30,6 +30,9 @@ extern "C" {
     func __saw_rt_sleep_ns(ns: UInt64) safe
     // errno -> SysError tag mapper (net_os.saw).
     func __saw_rt_last_syserror() safe -> Int
+    // An error number classified as `__saw_rt_last_syserror` classifies errno,
+    // its raw code stamped (shim.c).
+    func __saw_classify_code(code: Int) safe -> Int
     // The offload thread thunk's address (shim). Saw cannot name a C function
     // pointer, so the shim exposes it as an opaque pointer for pthread_create.
     func __saw_offload_thread_ptr() -> UnsafePointer<Int8>
@@ -167,6 +170,9 @@ func rt_offload_take(job: Int) unsafe -> Int {
         abort()
     }
     let result = p[0].result
+    // What the call stamped on the worker's thread (`1 + 2 * code`, shim.c),
+    // stamped again here, where the caller reads it.
+    let _ = __saw_classify_code(p[0].done.load() / 2)
     close(p[0].pipe_r)
     close(p[0].pipe_w)
     free_arg_slots(p[0].args)

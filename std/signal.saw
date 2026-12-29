@@ -39,8 +39,8 @@ import std.task.{IoWaitOutcome, io_wait, yield_now}
 
 extern "C" {
     // Portable signal tag -> this host's number, -1 for a signal the host
-    // lacks. The numbers differ between hosts (SIGUSR1 is 30 on macOS, 10 on
-    // Linux).
+    // lacks, and a negated tag below -1 for a runtime with no signals at all.
+    // The numbers differ between hosts (SIGUSR1 is 30 on macOS, 10 on Linux).
     func __saw_rt_signal_number(tag: Int) safe -> Int
     // Installs the handler and pipe for `signo` and returns the read end, or
     // a negated portable tag (runtime/ABI.md): `-Invalid` for a number that is
@@ -146,6 +146,7 @@ enum CommonSignal: UInt8 {
 }
 
 // The portable tags of runtime/ABI.md that a signal seam answers by name.
+static TAG_WOULD_BLOCK: Int = 1
 static TAG_EXISTS: Int = 12
 static TAG_INVALID: Int = 14
 
@@ -268,7 +269,8 @@ public(package) func system_signal_ignorable(number: Int) -> Bool {
 
 extension SystemSignal {
     /// Returns the signal called `name`, with its `SIG` or without it, or `None`
-    /// for a name this system has no signal of: macOS has no `POLL`.
+    /// for a name this system has no signal of: macOS has no `POLL`, and a runtime
+    /// with no signals has none.
     ///
     /// ```saw-fragment
     /// print("{SystemSignal.named("SIGHUP")! == SystemSignal.named("HUP")!}")   // prints: true
@@ -303,7 +305,8 @@ extension SystemSignal {
         SystemSignal(raw: number)
     }
 
-    /// Returns every signal this system names, by number.
+    /// Returns every signal this system names, by number: none, for a runtime
+    /// with no signals.
     ///
     /// ```saw-fragment
     /// for each in SystemSignal.all() {
@@ -353,6 +356,16 @@ func watch_error(operation: String, which: Signal, tag: Int) -> IoError {
     IoError.of(syscall: operation, subject: name, tag: tag)
 }
 
+// The error for a signal number the runtime did not give: `-1` is a signal this
+// host lacks, and a number below it is the negated tag of the runtime's own
+// refusal, `Unsupported` for a runtime with no signals.
+func number_error(operation: String, which: Signal, answer: Int) -> IoError {
+    if answer < -1 {
+        return watch_error(operation, which, 0 - answer)
+    }
+    watch_error(operation, which, TAG_INVALID)
+}
+
 /// A live watch on one signal.
 ///
 /// While the handle exists, the signal's default action does not run: a
@@ -381,12 +394,13 @@ extension SignalWatch {
     /// one handle holds it. A program that needs several readers of one signal
     /// builds that from one watch and a `Channel`.
     ///
-    /// Fails with `InvalidArgument` if this host has no such signal, and
-    /// `ResourcesExhausted` if the handler or its pipe could not be installed.
+    /// Fails with `InvalidArgument` if this host has no such signal,
+    /// `Unsupported` if its runtime has no signals, and `ResourcesExhausted` if
+    /// the handler or its pipe could not be installed.
     public static func watch(which: Signal) unsafe -> Result<SignalWatch, IoError> {
         let signo = __saw_rt_signal_number(signal_tag(which))
         if signo < 0 {
-            return watch_error("watch", which, TAG_INVALID)
+            return number_error("watch", which, signo)
         }
         let fd = __saw_rt_signal_watch(signo)
         if fd < 0 {
@@ -403,14 +417,21 @@ extension SignalWatch {
     /// platform never had one to give.
     ///
     /// Fails with `Interrupted` if the task is cancelled while parked, as every
-    /// other cooperative wait does.
+    /// other cooperative wait does, and with the runtime's own refusal if it
+    /// cannot take the deliveries, as `Unsupported`.
     public func next(&self) unsafe -> Result<Void, IoError> {
         while true {
             if cancelled() {
                 return IoError.of(syscall: "next", subject: signal_name(self.which), kind: IoErrorKind.Interrupted)
             }
-            if __saw_rt_signal_drain(self.signo) > 0 {
+            let drained = __saw_rt_signal_drain(self.signo)
+            if drained > 0 {
                 break
+            }
+            // Only `WouldBlock` is "nothing pending"; any other refusal would
+            // never end by parking.
+            if drained < 0 && drained != 0 - TAG_WOULD_BLOCK {
+                return watch_error("next", self.which, 0 - drained)
             }
             // Nothing pending for this watch, so park. The write end is never
             // closed, so the pipe has no end-of-stream case to handle.
@@ -447,7 +468,8 @@ extension Signal {
     /// Returns whether this process ignores the signal, as one started by `nohup`
     /// ignores `SIGHUP`.
     ///
-    /// A signal this host lacks, and one that a `SignalWatch` has, is not ignored.
+    /// A signal this host lacks, one that a `SignalWatch` has, and every signal
+    /// of a runtime with no signals are not ignored.
     /// A program that watches an ignored signal takes it back, so one that keeps
     /// to what it was started with asks first and leaves the signal alone:
     ///
@@ -468,7 +490,8 @@ extension Signal {
     ///
     /// The way a program triggers its own shutdown path, and the way a test
     /// exercises a watch without anything outside the process. Fails with
-    /// `InvalidArgument` if this host has no such signal.
+    /// `InvalidArgument` if this host has no such signal, and `Unsupported` if its
+    /// runtime has no signals.
     ///
     /// ```saw-fragment
     /// try! Signal.Terminate.send_to_self()
@@ -479,7 +502,7 @@ extension Signal {
     public func send_to_self(&self) unsafe -> Result<Void, IoError> {
         let signo = __saw_rt_signal_number(signal_tag(self))
         if signo < 0 {
-            return watch_error("send_to_self", self, TAG_INVALID)
+            return number_error("send_to_self", self, signo)
         }
         let status = __saw_rt_signal_raise(signo)
         if status != 0 {

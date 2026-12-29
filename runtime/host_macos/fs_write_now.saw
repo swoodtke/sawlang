@@ -18,6 +18,11 @@ extern "C" {
     func select(count: Int32, readable: UnsafePointer<Int32>, writable: UnsafePointer<Int32>,
                 failed: UnsafePointer<Int32>, timeout: UnsafePointer<SelectTimeout>) -> Int32
     func __saw_rt_last_syserror() safe -> Int
+    // The negated tag of a refusal the runtime makes itself, its raw code stamped 0 (shim.c).
+    func __saw_refuse(tag: Int) safe -> Int
+    // An error number classified as `__saw_rt_last_syserror` classifies errno,
+    // its raw code stamped (shim.c).
+    func __saw_classify_code(code: Int) safe -> Int
     // What the open file behind a descriptor is open for (shim.c): 1 reading, 2
     // writing, 3 both, or the negated tag.
     func __saw_descriptor_access(fd: Int) -> Int
@@ -57,8 +62,10 @@ static MAX_DESCRIPTOR: Int = 2147483647
 static SELECT_DESCRIPTORS: Int = 1024
 static SELECT_WORD_BITS: Int = 32
 static INVALID_TAG: Int = 14
+
+// EBADF on both hosts: what a thread's own write of such a descriptor stamps.
+static EBADF_CODE: Int = 9
 static INPUT_OUTPUT_FAILED_TAG: Int = 23
-static INVALID_DESCRIPTOR_TAG: Int = 22
 // What `__saw_descriptor_access` answers for an open file open for reading only.
 static ACCESS_READING: Int = 1
 
@@ -78,7 +85,7 @@ static WRITE_WOULD_WAIT_END_UNSEEN: Int = -257
 @export("__saw_rt_fs_write_now")
 func rt_fs_write_now(fd: Int, bytes: UnsafePointer<Int8>, count: Int) unsafe -> Int {
     if fd < 0 || fd > MAX_DESCRIPTOR || count < 1 {
-        return 0 - INVALID_TAG
+        return __saw_refuse(INVALID_TAG)
     }
     let room = free_room(fd, count)
     if room <= 0 {
@@ -86,7 +93,7 @@ func rt_fs_write_now(fd: Int, bytes: UnsafePointer<Int8>, count: Int) unsafe -> 
         // says so at once, as in a thread.
         let waits = room == 0 || room == WRITE_WOULD_WAIT_UNWATCHED || room == WRITE_WOULD_WAIT_END_UNSEEN
         if waits && __saw_descriptor_access(fd) == ACCESS_READING {
-            return 0 - INVALID_DESCRIPTOR_TAG
+            return 0 - __saw_classify_code(EBADF_CODE)
         }
         return room
     }
@@ -95,7 +102,7 @@ func rt_fs_write_now(fd: Int, bytes: UnsafePointer<Int8>, count: Int) unsafe -> 
         return written
     }
     // A write that takes none of its bytes and says nothing made no progress.
-    if written == 0 { 0 - INPUT_OUTPUT_FAILED_TAG } else { 0 - __saw_rt_last_syserror() }
+    if written == 0 { __saw_refuse(INPUT_OUTPUT_FAILED_TAG) } else { 0 - __saw_rt_last_syserror() }
 }
 
 // How many of `count` bytes a write of `fd` takes without waiting, or why none.

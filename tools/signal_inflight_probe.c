@@ -55,6 +55,10 @@ long __saw_rt_last_syserror(void);
 long __saw_rt_last_syserror(void) {
     return 0;
 }
+long __saw_rt_last_raw_code(void);
+long __saw_rt_last_raw_code(void) {
+    return 0;
+}
 
 long __saw_rt_signal_number(long tag);
 long __saw_rt_signal_watch(long signo);

@@ -24,6 +24,7 @@ static REACTOR_HANDLE: Int = 1
 
 // The executor word, the virtual clock and the reactor's pending wake. One
 // thread runs the program and nothing interrupts it, so no access races.
+unsafe static var RAW_CODE: Int = 0
 unsafe static var EXECUTOR: Int = 0
 unsafe static var NOW: Int64 = 0
 unsafe static var WOKEN: Bool = false
@@ -97,9 +98,15 @@ func provided_panic(message: UnsafePointer<Int8>, length: UInt) unsafe -> Never 
     abort()
 }
 
+// The raw code the last failing seam left, which stays stamped until the next one: a probe sets
+// it to hold that an error shows its own seam's code and never an earlier one's.
+public func stamp_raw_code(code: Int) unsafe {
+    RAW_CODE = code
+}
+
 @export("__saw_rt_last_raw_code")
-func provided_last_raw_code() -> Int {
-    0
+func provided_last_raw_code() unsafe -> Int {
+    RAW_CODE
 }
 
 @export("__saw_rt_thread_executor")

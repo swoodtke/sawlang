@@ -16,6 +16,11 @@ extern "C" {
     func write(fd: Int32, bytes: UnsafePointer<Int8>, count: Int) -> Int
     func close(fd: Int32) -> Int32
     func __saw_rt_last_syserror() safe -> Int
+    // The negated tag of a refusal the runtime makes itself, its raw code stamped 0 (shim.c).
+    func __saw_refuse(tag: Int) safe -> Int
+    // An error number classified as `__saw_rt_last_syserror` classifies errno,
+    // its raw code stamped (shim.c).
+    func __saw_classify_code(code: Int) safe -> Int
     // What the open file behind a descriptor is open for (shim.c): 1 reading, 2
     // writing, 3 both, or the negated tag.
     func __saw_descriptor_access(fd: Int) -> Int
@@ -37,8 +42,10 @@ static POLL_AT_ONCE: Int32 = 0
 static MAX_DESCRIPTOR: Int = 2147483647
 static WOULD_BLOCK_TAG: Int = 1
 static INVALID_TAG: Int = 14
+
+// EBADF on both hosts: what a thread's own write of such a descriptor stamps.
+static EBADF_CODE: Int = 9
 static INPUT_OUTPUT_FAILED_TAG: Int = 23
-static INVALID_DESCRIPTOR_TAG: Int = 22
 // What `__saw_descriptor_access` answers for an open file open for reading only.
 static ACCESS_READING: Int = 1
 
@@ -57,14 +64,14 @@ static WRITE_WOULD_WAIT_UNWATCHED: Int = -256
 @export("__saw_rt_fs_write_now")
 func rt_fs_write_now(fd: Int, bytes: UnsafePointer<Int8>, count: Int) unsafe -> Int {
     if fd < 0 || fd > MAX_DESCRIPTOR || count < 1 {
-        return 0 - INVALID_TAG
+        return __saw_refuse(INVALID_TAG)
     }
     let ready = would_take(fd)
     if ready <= 0 {
         // A descriptor open for reading only is never writable, and a write of it
         // says so at once, as in a thread.
         if (ready == 0 || ready == WRITE_WOULD_WAIT_UNWATCHED) && __saw_descriptor_access(fd) == ACCESS_READING {
-            return 0 - INVALID_DESCRIPTOR_TAG
+            return 0 - __saw_classify_code(EBADF_CODE)
         }
         return ready
     }
@@ -90,7 +97,7 @@ func outcome(written: Int) unsafe -> Int {
     if written > 0 {
         return written
     }
-    if written == 0 { 0 - INPUT_OUTPUT_FAILED_TAG } else { 0 - __saw_rt_last_syserror() }
+    if written == 0 { __saw_refuse(INPUT_OUTPUT_FAILED_TAG) } else { 0 - __saw_rt_last_syserror() }
 }
 
 // 1 when poll(2) calls `fd` writable, 0 when it does not, or the negated tag.

@@ -1,0 +1,675 @@
+// probe: module
+// about: a hosted provider of every seam outside the cooperative core, each answering `Unsupported` as a runtime with none of those groups does, and with `late(true)` each seam that opens something succeeding, so that every call on what it opened meets `Unsupported` too (SL-1483)
+// Written from runtime/ABI.md's table and std's externs, over `cooperative_executor_seams`, which
+// holds the core. The answers are the plain ones: `-TAG` for a status, a NULL with status `TAG` for a
+// pointer, nothing for a seam with no room for an error, and a panic for a seam that only a refused
+// call could have handed something to. The offload runs each call in place, in C
+// (`environment_provider.c`, linked by the probe that imports this module). The probes
+// `runtime_provider_network.saw`, `runtime_provider_unsupported.saw`,
+// `runtime_provider_unsupported_handles.saw`, `runtime_provider_no_threads.saw` and
+// `runtime_provider_no_processes.saw` build against it.
+
+extern "C" {
+    func provider_offload_start(fn: Int, argp: Int, argc: Int, job_out: UnsafePointer<Int>) -> Int
+    func provider_offload_done(job: Int) -> Int
+    func provider_offload_pipe_fd(job: Int) -> Int
+    func provider_offload_take(job: Int) -> Int
+    func exit(status: Int32) safe -> Never
+}
+
+// Whether the seams that open something succeed, the portable tag every refusal carries, and the
+// bytes a listing's stream points at.
+unsafe static var LATE: Bool = false
+unsafe static var TAG: Int = 25
+unsafe static var STREAM_BYTES: [Int8; 64] = [0; 64]
+
+// Makes the seams that open a file, a directory, a socket, a pipe, a signal watch or a child
+// succeed (`on`), or answer `Unsupported` again.
+public func late(on: Bool) unsafe {
+    LATE = on
+}
+
+// Makes every refusal carry `tag`, the positive tag of runtime/ABI.md's table, in place of
+// `Unsupported` (25).
+public func refuse_with(tag: Int) unsafe {
+    TAG = tag
+}
+
+@export("__saw_rt_account_id")
+func provided_account_id(kind: Int, name: UnsafePointer<Int8>) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_account_name")
+func provided_account_name(kind: Int, id: Int, status_out: UnsafePointer<Int>) unsafe -> UnsafePointer<Int8> {
+    status_out[0] = TAG
+    0 as UnsafePointer<Int8>
+}
+
+@export("__saw_rt_clock_realtime_nanos")
+func provided_clock_realtime_nanos() unsafe -> Int64 {
+    0
+}
+
+@export("__saw_rt_core_count")
+func provided_core_count() unsafe -> Int {
+    1
+}
+
+@export("__saw_rt_descriptor_close")
+func provided_descriptor_close(fd: Int) unsafe -> Int {
+    0
+}
+
+@export("__saw_rt_descriptor_duplicate")
+func provided_descriptor_duplicate(fd: Int, lowest: Int) unsafe -> Int {
+    if LATE {
+        return 203
+    }
+    0 - TAG
+}
+
+@export("__saw_rt_descriptor_inherit")
+func provided_descriptor_inherit(fd: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_descriptor_is_terminal")
+func provided_descriptor_is_terminal(fd: Int) unsafe -> Int {
+    if LATE {
+        return 1
+    }
+    0
+}
+
+@export("__saw_rt_descriptor_status")
+func provided_descriptor_status(fd: Int, out: UnsafePointer<Int64>, count: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_descriptor_wait")
+func provided_descriptor_wait(fd: Int, write: Int, nanoseconds: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_descriptors_ready_fd")
+func provided_descriptors_ready_fd(pairs: UnsafePointer<Int>, count: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_env_all")
+func provided_env_all(status_out: UnsafePointer<Int>) unsafe -> UnsafePointer<Int8> {
+    status_out[0] = TAG
+    0 as UnsafePointer<Int8>
+}
+
+@export("__saw_rt_env_contains")
+func provided_env_contains(name: UnsafePointer<Int8>) unsafe -> Int {
+    0
+}
+
+@export("__saw_rt_env_get")
+func provided_env_get(name: UnsafePointer<Int8>, status_out: UnsafePointer<Int>) unsafe -> UnsafePointer<Int8> {
+    status_out[0] = TAG
+    0 as UnsafePointer<Int8>
+}
+
+@export("__saw_rt_env_set")
+func provided_env_set(name: UnsafePointer<Int8>, value: UnsafePointer<Int8>, overwrite: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_env_unset")
+func provided_env_unset(name: UnsafePointer<Int8>) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_executable_path")
+func provided_executable_path(status_out: UnsafePointer<Int>) unsafe -> UnsafePointer<Int8> {
+    status_out[0] = TAG
+    0 as UnsafePointer<Int8>
+}
+
+@export("__saw_rt_exit")
+func provided_exit(status: Int) -> Never {
+    exit(status as Int32)
+}
+
+@export("__saw_rt_fs_access")
+func provided_fs_access(directory: Int, path: UnsafePointer<Int8>, wanted: Int, follow: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_fs_change_fd")
+func provided_fs_change_fd(fd: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_fs_chdir")
+func provided_fs_chdir(path: UnsafePointer<Int8>) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_fs_closedir")
+func provided_fs_closedir(dirp: UnsafePointer<Int8>) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_fs_creation_mask")
+func provided_fs_creation_mask(mask: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_fs_directory_entries")
+func provided_fs_directory_entries(fd: Int, status_out: UnsafePointer<Int>) unsafe -> UnsafePointer<Int8> {
+    if LATE {
+        status_out[0] = 0
+        return (&var STREAM_BYTES) as UnsafePointer<Int8>
+    }
+    status_out[0] = TAG
+    0 as UnsafePointer<Int8>
+}
+
+@export("__saw_rt_fs_directory_open")
+func provided_fs_directory_open(directory: Int, path: UnsafePointer<Int8>, follow: Int) unsafe -> Int {
+    if LATE {
+        return 201
+    }
+    0 - TAG
+}
+
+@export("__saw_rt_fs_dirent_kind")
+func provided_fs_dirent_kind(entry: UnsafePointer<Int8>) unsafe -> Int {
+    -1
+}
+
+@export("__saw_rt_fs_dirent_name")
+func provided_fs_dirent_name(entry: UnsafePointer<Int8>) unsafe -> UnsafePointer<Int8> {
+    panic("cannot be reached: fs_dirent_name")
+}
+
+@export("__saw_rt_fs_getcwd")
+func provided_fs_getcwd(status_out: UnsafePointer<Int>) unsafe -> UnsafePointer<Int8> {
+    status_out[0] = TAG
+    0 as UnsafePointer<Int8>
+}
+
+@export("__saw_rt_fs_link")
+func provided_fs_link(existing_directory: Int, existing: UnsafePointer<Int8>, new_directory: Int, new: UnsafePointer<Int8>, follow: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_fs_lock")
+func provided_fs_lock(fd: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_fs_lseek")
+func provided_fs_lseek(fd: Int, offset: Int, whence: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_fs_mkdir")
+func provided_fs_mkdir(path: UnsafePointer<Int8>, mode: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_fs_mkdir_at")
+func provided_fs_mkdir_at(directory: Int, path: UnsafePointer<Int8>, mode: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_fs_open")
+func provided_fs_open(path: UnsafePointer<Int8>, mode: Int, perm: Int) unsafe -> Int {
+    if LATE {
+        return 200
+    }
+    0 - TAG
+}
+
+@export("__saw_rt_fs_open_at")
+func provided_fs_open_at(directory: Int, path: UnsafePointer<Int8>, mode: Int, permission: Int, follow: Int) unsafe -> Int {
+    if LATE {
+        return 202
+    }
+    0 - TAG
+}
+
+@export("__saw_rt_fs_opendir")
+func provided_fs_opendir(name: UnsafePointer<Int8>, status_out: UnsafePointer<Int>) unsafe -> UnsafePointer<Int8> {
+    if LATE {
+        status_out[0] = 0
+        return (&var STREAM_BYTES) as UnsafePointer<Int8>
+    }
+    status_out[0] = TAG
+    0 as UnsafePointer<Int8>
+}
+
+@export("__saw_rt_fs_read")
+func provided_fs_read(fd: Int, buf: UnsafePointer<Int8>, count: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_fs_readable")
+func provided_fs_readable(fd: Int, wait: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_fs_readdir")
+func provided_fs_readdir(dirp: UnsafePointer<Int8>, status_out: UnsafePointer<Int>) unsafe -> UnsafePointer<Int8> {
+    status_out[0] = TAG
+    0 as UnsafePointer<Int8>
+}
+
+@export("__saw_rt_fs_readlink")
+func provided_fs_readlink(directory: Int, path: UnsafePointer<Int8>, status_out: UnsafePointer<Int>) unsafe -> UnsafePointer<Int8> {
+    status_out[0] = TAG
+    0 as UnsafePointer<Int8>
+}
+
+@export("__saw_rt_fs_realpath")
+func provided_fs_realpath(path: UnsafePointer<Int8>, status_out: UnsafePointer<Int>) unsafe -> UnsafePointer<Int8> {
+    status_out[0] = TAG
+    0 as UnsafePointer<Int8>
+}
+
+@export("__saw_rt_fs_remove_at")
+func provided_fs_remove_at(directory: Int, path: UnsafePointer<Int8>, what: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_fs_rename")
+func provided_fs_rename(old: UnsafePointer<Int8>, new: UnsafePointer<Int8>) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_fs_rename_at")
+func provided_fs_rename_at(from_directory: Int, from: UnsafePointer<Int8>, to_directory: Int, to: UnsafePointer<Int8>) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_fs_rmdir")
+func provided_fs_rmdir(path: UnsafePointer<Int8>) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_fs_set_mode")
+func provided_fs_set_mode(directory: Int, path: UnsafePointer<Int8>, mode: Int, follow: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_fs_set_owner")
+func provided_fs_set_owner(directory: Int, path: UnsafePointer<Int8>, owner: Int, group: Int, follow: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_fs_set_times")
+func provided_fs_set_times(directory: Int, path: UnsafePointer<Int8>, follow: Int, times: UnsafePointer<Int64>) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_fs_status")
+func provided_fs_status(directory: Int, path: UnsafePointer<Int8>, follow: Int, out: UnsafePointer<Int64>, count: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_fs_symlink")
+func provided_fs_symlink(text: UnsafePointer<Int8>, directory: Int, path: UnsafePointer<Int8>) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_fs_try_lock")
+func provided_fs_try_lock(fd: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_fs_unlink")
+func provided_fs_unlink(path: UnsafePointer<Int8>) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_fs_unlock")
+func provided_fs_unlock(fd: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_fs_write")
+func provided_fs_write(fd: Int, buf: UnsafePointer<Int8>, count: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_fs_write_now")
+func provided_fs_write_now(fd: Int, bytes: UnsafePointer<Int8>, count: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_lock_owner")
+func provided_lock_owner() unsafe -> Int {
+    1
+}
+
+@export("__saw_rt_lock_try_acquire")
+func provided_lock_try_acquire(state: UnsafePointer<Int>) unsafe -> Int {
+    1
+}
+
+@export("__saw_rt_offload_done")
+func provided_offload_done(job: Int) unsafe -> Int {
+    provider_offload_done(job)
+}
+
+@export("__saw_rt_offload_pipe_fd")
+func provided_offload_pipe_fd(job: Int) unsafe -> Int {
+    provider_offload_pipe_fd(job)
+}
+
+@export("__saw_rt_offload_start")
+func provided_offload_start(fn: Int, argp: Int, argc: Int, job_out: UnsafePointer<Int>) unsafe -> Int {
+    provider_offload_start(fn, argp, argc, job_out)
+}
+
+@export("__saw_rt_offload_take")
+func provided_offload_take(a0: Int) unsafe -> Int {
+    provider_offload_take(a0)
+}
+
+@export("__saw_rt_op_budget_reset")
+func provided_op_budget_reset() unsafe {
+}
+
+@export("__saw_rt_op_budget_tick")
+func provided_op_budget_tick() unsafe -> Int {
+    0
+}
+
+@export("__saw_rt_output_try_lock")
+func provided_output_try_lock() unsafe -> Int {
+    1
+}
+
+@export("__saw_rt_pipe_open")
+func provided_pipe_open(ends_out: UnsafePointer<Int>, ours: Int) unsafe -> Int {
+    if LATE {
+        ends_out[0] = 230
+        ends_out[1] = 231
+        return 0
+    }
+    0 - TAG
+}
+
+@export("__saw_rt_pipe_write")
+func provided_pipe_write(fd: Int, bytes: UnsafePointer<Int8>, count: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_proc_exit_fd")
+func provided_proc_exit_fd(pid: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_proc_exit_status")
+func provided_proc_exit_status(pid: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_proc_group_memory")
+func provided_proc_group_memory(group: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_proc_group_running")
+func provided_proc_group_running(group: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_proc_identity")
+func provided_proc_identity(out: UnsafePointer<Int>, count: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_proc_lead_group")
+func provided_proc_lead_group() unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_proc_reap")
+func provided_proc_reap(pid: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_proc_send")
+func provided_proc_send(target: Int, group: Int, number: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_proc_signal")
+func provided_proc_signal(pid: Int, group: Int, signal: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_proc_start")
+func provided_proc_start(request: UnsafePointer<Int8>) unsafe -> Int {
+    if LATE {
+        return 99999
+    }
+    0 - TAG
+}
+
+@export("__saw_rt_pthread_cond_broadcast")
+func provided_pthread_cond_broadcast(c: UnsafePointer<UInt8>) unsafe {
+    panic("cannot be reached: pthread_cond_broadcast")
+}
+
+@export("__saw_rt_pthread_cond_destroy")
+func provided_pthread_cond_destroy(c: UnsafePointer<UInt8>) unsafe {
+    panic("cannot be reached: pthread_cond_destroy")
+}
+
+@export("__saw_rt_pthread_cond_init_default")
+func provided_pthread_cond_init_default(c: UnsafePointer<UInt8>) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_pthread_cond_wait")
+func provided_pthread_cond_wait(c: UnsafePointer<UInt8>, m: UnsafePointer<UInt8>) unsafe {
+    panic("cannot be reached: pthread_cond_wait")
+}
+
+@export("__saw_rt_pthread_mutex_destroy")
+func provided_pthread_mutex_destroy(m: UnsafePointer<UInt8>) unsafe {
+    panic("cannot be reached: pthread_mutex_destroy")
+}
+
+@export("__saw_rt_pthread_mutex_init_default")
+func provided_pthread_mutex_init_default(m: UnsafePointer<UInt8>) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_pthread_mutex_lock")
+func provided_pthread_mutex_lock(m: UnsafePointer<UInt8>) unsafe {
+    panic("cannot be reached: pthread_mutex_lock")
+}
+
+@export("__saw_rt_pthread_mutex_try_lock")
+func provided_pthread_mutex_try_lock(m: UnsafePointer<UInt8>) unsafe -> Int {
+    panic("cannot be reached: pthread_mutex_try_lock")
+}
+
+@export("__saw_rt_pthread_mutex_unlock")
+func provided_pthread_mutex_unlock(m: UnsafePointer<UInt8>) unsafe {
+    panic("cannot be reached: pthread_mutex_unlock")
+}
+
+@export("__saw_rt_reactor_register")
+func provided_reactor_register(r: Int, fd: Int, write: Int, token: Int) unsafe -> Int {
+    0
+}
+
+@export("__saw_rt_reactor_unregister")
+func provided_reactor_unregister(r: Int, fd: Int, write: Int) unsafe {
+}
+
+@export("__saw_rt_release_text")
+func provided_release_text(text: UnsafePointer<Int8>) unsafe {
+}
+
+@export("__saw_rt_resolve_ipv4")
+func provided_resolve_ipv4(host: UnsafePointer<Int8>, out: UnsafePointer<UInt32>, max: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_set_blocking")
+func provided_set_blocking(fd: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_signal_drain")
+func provided_signal_drain(signo: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_signal_ignored")
+func provided_signal_ignored(signo: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_signal_number")
+func provided_signal_number(tag: Int) unsafe -> Int {
+    if LATE {
+        return 40 + tag
+    }
+    0 - TAG
+}
+
+@export("__saw_rt_signal_raise")
+func provided_signal_raise(signo: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_signal_unwatch")
+func provided_signal_unwatch(signo: Int) unsafe {
+    if LATE {
+        return
+    }
+    panic("cannot be reached: signal_unwatch")
+}
+
+@export("__saw_rt_signal_watch")
+func provided_signal_watch(signo: Int) unsafe -> Int {
+    if LATE {
+        return 220
+    }
+    0 - TAG
+}
+
+@export("__saw_rt_socket_set_option")
+func provided_socket_set_option(fd: Int, option: Int, value: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_system_name")
+func provided_system_name(which: Int, status_out: UnsafePointer<Int>) unsafe -> UnsafePointer<Int8> {
+    status_out[0] = TAG
+    0 as UnsafePointer<Int8>
+}
+
+@export("__saw_rt_tcp_accept")
+func provided_tcp_accept(listen_fd: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_tcp_connect_check")
+func provided_tcp_connect_check(fd: Int, addr_be: Int, port: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_tcp_connect_start")
+func provided_tcp_connect_start(addr_be: Int, port: Int) unsafe -> Int {
+    if LATE {
+        return 213
+    }
+    0 - TAG
+}
+
+@export("__saw_rt_tcp_listen_with")
+func provided_tcp_listen_with(addr_be: Int, port: Int, reuse_address: Int, backlog: Int) unsafe -> Int {
+    if LATE {
+        return 212
+    }
+    0 - TAG
+}
+
+@export("__saw_rt_tcp_local_port")
+func provided_tcp_local_port(fd: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_tcp_read")
+func provided_tcp_read(fd: Int, buf: UnsafePointer<Int8>, len: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_tcp_socketpair")
+func provided_tcp_socketpair(fds_out: UnsafePointer<Int>) unsafe -> Int {
+    if LATE {
+        fds_out[0] = 210
+        fds_out[1] = 211
+        return 0
+    }
+    0 - TAG
+}
+
+@export("__saw_rt_tcp_write")
+func provided_tcp_write(fd: Int, buf: UnsafePointer<Int8>, len: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_terminal_group")
+func provided_terminal_group(fd: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_terminal_name")
+func provided_terminal_name(fd: Int, status_out: UnsafePointer<Int>) unsafe -> UnsafePointer<Int8> {
+    status_out[0] = TAG
+    0 as UnsafePointer<Int8>
+}
+
+@export("__saw_rt_terminal_set_group")
+func provided_terminal_set_group(fd: Int, group: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_terminal_set_raw")
+func provided_terminal_set_raw(fd: Int, mode: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_terminal_size")
+func provided_terminal_size(fd: Int, out: UnsafePointer<Int>) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_thread_detach")
+func provided_thread_detach(ctrl: UnsafePointer<Int8>) unsafe -> Int {
+    panic("cannot be reached: thread_detach")
+}
+
+@export("__saw_rt_thread_join")
+func provided_thread_join(handle: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_thread_spawn")
+func provided_thread_spawn(a0: Int, a1: Int, a2: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_thread_yield")
+func provided_thread_yield() unsafe {
+}
+
+@export("__saw_rt_unix_timestamp_secs")
+func provided_unix_timestamp_secs() unsafe -> Int64 {
+    0
+}

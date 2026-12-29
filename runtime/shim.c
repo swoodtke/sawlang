@@ -44,6 +44,34 @@
 #include <time.h>
 
 long __saw_rt_last_syserror(void);
+long __saw_rt_last_raw_code(void);
+
+/* ---- THE REFUSAL FUNNEL -------------------------------------------------
+ * A function that answers `-tag` stamps the raw code (rt/ABI.md). A tag the
+ * runtime makes itself has no system number, so its code is 0: the classifier
+ * reads errno 0 and stamps it, which keeps the number of an earlier error from
+ * showing as this one's. A refusal that a system call gave stamps through the
+ * classifier or `__saw_classify_code` instead.
+ *
+ * ENTRY POINTS:
+ *   saw_refuse          the negated answer
+ *   saw_refused         the positive status a seam hands back through `status_out`
+ *   __saw_refuse        the same for the Saw side of the runtime (runtime/common) */
+static long saw_refused(long tag) {
+    int saved = errno;
+    errno = 0;
+    (void)__saw_rt_last_syserror();
+    errno = saved;
+    return tag;
+}
+
+static long saw_refuse(long tag) {
+    return -saw_refused(tag);
+}
+
+long __saw_refuse(long tag) {
+    return saw_refuse(tag);
+}
 
 /* Puts a raw terminal back; safe in a signal handler (the terminal's block). */
 static void saw_terminal_restore(void);
@@ -1645,10 +1673,10 @@ static long saw_at(long directory, const char *path, int allow_parent, int *desc
         *descriptor = AT_FDCWD;
         return 0;
     }
-    if (directory < 0 || directory > INT_MAX) return -SAW_TAG_INVALID;
+    if (directory < 0 || directory > INT_MAX) return saw_refuse(SAW_TAG_INVALID);
     if (path[0] == 0 || strchr(path, '/') != NULL || strcmp(path, ".") == 0
         || (!allow_parent && strcmp(path, "..") == 0))
-        return -SAW_TAG_INVALID;
+        return saw_refuse(SAW_TAG_INVALID);
     *descriptor = (int)directory;
     return 0;
 }
@@ -1754,7 +1782,7 @@ static long saw_status_deliver(const saw_plain *p, int64_t *out, long count) {
 long __saw_rt_fs_status(long directory, const char *path, long follow, int64_t *out, long count) {
     int at;
     long refused = saw_at(directory, path, 0, &at);
-    if (refused != 0 || count < 0) return refused != 0 ? refused : -SAW_TAG_INVALID;
+    if (refused != 0 || count < 0) return refused != 0 ? refused : saw_refuse(SAW_TAG_INVALID);
     saw_plain p;
     int rc;
 #ifdef __linux__
@@ -1774,7 +1802,7 @@ long __saw_rt_fs_status(long directory, const char *path, long follow, int64_t *
 }
 
 long __saw_rt_descriptor_status(long fd, int64_t *out, long count) {
-    if (count < 0 || fd < 0 || fd > INT_MAX) return -SAW_TAG_INVALID;
+    if (count < 0 || fd < 0 || fd > INT_MAX) return saw_refuse(SAW_TAG_INVALID);
     saw_plain p;
     int rc;
 #ifdef __linux__
@@ -1800,7 +1828,7 @@ long __saw_rt_fs_access(long directory, const char *path, long wanted, long foll
     int at;
     long refused = saw_at(directory, path, 0, &at);
     if (refused != 0) return refused;
-    if (wanted < 0 || wanted > 7) return -SAW_TAG_INVALID;
+    if (wanted < 0 || wanted > 7) return saw_refuse(SAW_TAG_INVALID);
     int mode = wanted == 0 ? F_OK : ((wanted & 1) ? X_OK : 0) | ((wanted & 2) ? W_OK : 0) | ((wanted & 4) ? R_OK : 0);
     int rc;
     SAW_RETRY(rc, faccessat(at, path, mode, AT_EACCESS | (follow ? 0 : AT_SYMLINK_NOFOLLOW)));
@@ -1811,7 +1839,7 @@ long __saw_rt_fs_set_mode(long directory, const char *path, long mode, long foll
     int at;
     long refused = saw_at(directory, path, 0, &at);
     if (refused != 0) return refused;
-    if (mode < 0 || mode > 07777) return -SAW_TAG_INVALID;
+    if (mode < 0 || mode > 07777) return saw_refuse(SAW_TAG_INVALID);
     int rc;
     SAW_RETRY(rc, fchmodat(at, path, (mode_t)mode, follow ? 0 : AT_SYMLINK_NOFOLLOW));
     return rc == 0 ? 0 : -__saw_rt_last_syserror();
@@ -1833,12 +1861,12 @@ long __saw_rt_fs_set_times(long directory, const char *path, long follow, const 
             spec[k].tv_sec = 0;
             spec[k].tv_nsec = UTIME_NOW;
         } else if (what == 2) {
-            if (nanoseconds < 0 || nanoseconds > 999999999) return -SAW_TAG_INVALID;
+            if (nanoseconds < 0 || nanoseconds > 999999999) return saw_refuse(SAW_TAG_INVALID);
             spec[k].tv_sec = (time_t)seconds;
-            if ((int64_t)spec[k].tv_sec != seconds) return -SAW_TAG_INVALID;
+            if ((int64_t)spec[k].tv_sec != seconds) return saw_refuse(SAW_TAG_INVALID);
             spec[k].tv_nsec = (long)nanoseconds;
         } else {
-            return -SAW_TAG_INVALID;
+            return saw_refuse(SAW_TAG_INVALID);
         }
     }
     int rc;
@@ -1853,7 +1881,7 @@ long __saw_rt_fs_set_owner(long directory, const char *path, long owner, long gr
     long refused = saw_at(directory, path, 0, &at);
     if (refused != 0) return refused;
     if (owner < -1 || owner > 4294967294L || group < -1 || group > 4294967294L)
-        return -SAW_TAG_INVALID;
+        return saw_refuse(SAW_TAG_INVALID);
     int rc;
     SAW_RETRY(rc, fchownat(at, path, (uid_t)owner, (gid_t)group, follow ? 0 : AT_SYMLINK_NOFOLLOW));
     return rc == 0 ? 0 : -__saw_rt_last_syserror();
@@ -1893,7 +1921,7 @@ char *__saw_rt_fs_readlink(long directory, const char *path, long *status_out) {
     for (;;) {
         char *buffer = malloc(size);
         if (buffer == NULL) {
-            status_out[0] = SAW_TAG_EXHAUSTED;
+            status_out[0] = __saw_classify_code(ENOMEM);
             return NULL;
         }
         ssize_t length = readlinkat(at, path, buffer, size - 1);
@@ -1923,7 +1951,7 @@ char *__saw_rt_fs_readlink(long directory, const char *path, long *status_out) {
 static pthread_mutex_t saw_creation_mask_lock = PTHREAD_MUTEX_INITIALIZER;
 
 long __saw_rt_fs_creation_mask(long mask) {
-    if (mask < -1 || mask > 0777) return -SAW_TAG_INVALID;
+    if (mask < -1 || mask > 0777) return saw_refuse(SAW_TAG_INVALID);
     pthread_mutex_lock(&saw_creation_mask_lock);
     mode_t before = umask(mask < 0 ? 0777 : (mode_t)mask);
     if (mask < 0) umask(before);
@@ -1954,7 +1982,7 @@ long __saw_rt_fs_directory_open(long directory, const char *path, long follow) {
  * be read and not searched lacks, and that is `PermissionDenied`. */
 void *__saw_rt_fs_directory_entries(long fd, long *status_out) {
     if (fd < 0 || fd > INT_MAX) {
-        status_out[0] = SAW_TAG_INVALID;
+        status_out[0] = saw_refused(SAW_TAG_INVALID);
         return NULL;
     }
     int own;
@@ -1997,7 +2025,7 @@ long __saw_rt_fs_open_at(long directory, const char *path, long mode, long permi
     long refused = saw_at(directory, path, 0, &at);
     if (refused != 0) return refused;
     long flags = __saw_open_flags(mode);
-    if (flags < 0 || permission < 0 || permission > 0777) return -SAW_TAG_INVALID;
+    if (flags < 0 || permission < 0 || permission > 0777) return saw_refuse(SAW_TAG_INVALID);
     if (!follow) flags |= O_NOFOLLOW;
     int fd;
     SAW_RETRY(fd, openat(at, path, (int)flags, (mode_t)permission));
@@ -2017,7 +2045,7 @@ long __saw_rt_fs_remove_at(long directory, const char *path, long what) {
     int at;
     long refused = saw_at(directory, path, 0, &at);
     if (refused != 0) return refused;
-    if (what != 0 && what != 1) return -SAW_TAG_INVALID;
+    if (what != 0 && what != 1) return saw_refuse(SAW_TAG_INVALID);
     int rc;
     SAW_RETRY(rc, unlinkat(at, path, what ? AT_REMOVEDIR : 0));
     return rc == 0 ? 0 : -__saw_rt_last_syserror();
@@ -2027,7 +2055,7 @@ long __saw_rt_fs_mkdir_at(long directory, const char *path, long mode) {
     int at;
     long refused = saw_at(directory, path, 0, &at);
     if (refused != 0) return refused;
-    if (mode < 0 || mode > 0777) return -SAW_TAG_INVALID;
+    if (mode < 0 || mode > 0777) return saw_refuse(SAW_TAG_INVALID);
     int rc;
     SAW_RETRY(rc, mkdirat(at, path, (mode_t)mode));
     return rc == 0 ? 0 : -__saw_rt_last_syserror();
@@ -2176,12 +2204,14 @@ long __saw_descriptor_access(long fd) {
 }
 
 long __saw_rt_descriptor_inherit(long fd) {
-    if (fd < 3 || fd != (long)(int)fd) return -SAW_TAG_INVALID;
+    if (fd < 3 || fd != (long)(int)fd) return saw_refuse(SAW_TAG_INVALID);
     saw_descriptor_hold();
     int flags = fcntl((int)fd, F_GETFD, 0);
     long answer = 0;
-    if (flags < 0 || (flags & FD_CLOEXEC) != 0) {
-        answer = -SAW_TAG_INVALID_DESCRIPTOR;
+    if (flags < 0) {
+        answer = -__saw_rt_last_syserror();
+    } else if ((flags & FD_CLOEXEC) != 0) {
+        answer = saw_refuse(SAW_TAG_INVALID_DESCRIPTOR);
     } else if (fcntl((int)fd, F_SETFD, flags | FD_CLOEXEC) < 0) {
         answer = -__saw_rt_last_syserror();
     } else {
@@ -2693,12 +2723,12 @@ static long saw_terminal_awaits_end(void) {
         long waited = (long)(now.tv_sec - start.tv_sec) * 1000 + (now.tv_nsec - start.tv_nsec) / 1000000;
         if (waited >= SAW_TERMINAL_END_WAIT_MS) break;
     }
-    return -SAW_TAG_OTHER;
+    return saw_refuse(SAW_TAG_OTHER);
 }
 
 /* 1 raw, 2 raw with the keys that send signals, 0 as it was. */
 long __saw_rt_terminal_set_raw(long fd, long mode) {
-    if (fd < 0 || fd > INT_MAX || mode < 0 || mode > 2) return -SAW_TAG_INVALID;
+    if (fd < 0 || fd > INT_MAX || mode < 0 || mode > 2) return saw_refuse(SAW_TAG_INVALID);
     long answer = 0;
     pthread_mutex_lock(&__saw_sig_m);
     if (mode == 0) {
@@ -2723,7 +2753,7 @@ long __saw_rt_terminal_set_raw(long fd, long mode) {
     }
     if (__atomic_load_n(&saw_term_raw, __ATOMIC_SEQ_CST)) {
         pthread_mutex_unlock(&__saw_sig_m);
-        return -SAW_TAG_EXISTS;
+        return saw_refuse(SAW_TAG_EXISTS);
     }
     if (__atomic_load_n(&saw_term_closing, __ATOMIC_SEQ_CST)) {
         pthread_mutex_unlock(&__saw_sig_m);
@@ -2732,7 +2762,7 @@ long __saw_rt_terminal_set_raw(long fd, long mode) {
     if (!saw_term_exit_registered) {
         if (atexit(saw_terminal_at_exit) != 0) {
             pthread_mutex_unlock(&__saw_sig_m);
-            return -SAW_TAG_EXHAUSTED;
+            return saw_refuse(SAW_TAG_EXHAUSTED);
         }
         saw_term_exit_registered = 1;
     }
@@ -2767,7 +2797,7 @@ long __saw_rt_terminal_set_raw(long fd, long mode) {
      * and waits, or has set `closing` first and this thread does not change anything. */
     __atomic_store_n(&saw_term_in_flight, 1, __ATOMIC_SEQ_CST);
     if (__atomic_load_n(&saw_term_closing, __ATOMIC_SEQ_CST)) {
-        answer = -SAW_TAG_OTHER;
+        answer = saw_refuse(SAW_TAG_OTHER);
         ending = 1;
     } else {
         saw_ttou_block(&blocked);
@@ -2777,7 +2807,7 @@ long __saw_rt_terminal_set_raw(long fd, long mode) {
     }
     __atomic_store_n(&saw_term_in_flight, 0, __ATOMIC_SEQ_CST);
     if (rc == 0 && __atomic_load_n(&saw_term_closing, __ATOMIC_SEQ_CST)) {
-        answer = -SAW_TAG_OTHER;
+        answer = saw_refuse(SAW_TAG_OTHER);
         ending = 1;
     }
     if (answer != 0) {
@@ -2843,7 +2873,7 @@ long __saw_rt_signal_number(long tag) {
  * already watched (one owner per process-global disposition), and the
  * classified cause when the pipe or the handler could not be made. */
 long __saw_rt_signal_watch(long signo) {
-    if (signo <= 0 || signo >= NSIG) return -SAW_TAG_INVALID;
+    if (signo <= 0 || signo >= NSIG) return saw_refuse(SAW_TAG_INVALID);
     int s = (int)signo;
 
     pthread_mutex_lock(&__saw_sig_m);       /* RULE 1 */
@@ -2860,7 +2890,7 @@ long __saw_rt_signal_watch(long signo) {
     saw_sig_word cur = __saw_sig_state[s];
     if (cur & SAW_SIG_WATCHED) {
         pthread_mutex_unlock(&__saw_sig_m);
-        return -SAW_TAG_EXISTS;
+        return saw_refuse(SAW_TAG_EXISTS);
     }
 
     if (__saw_sig_wr[s] < 0) {
@@ -2946,7 +2976,7 @@ void __saw_rt_signal_unwatch(long signo) {
  * `sigaction` and sets nothing, under the mutex of the watch transaction, so a watch in
  * progress is never read as an ignored signal. */
 long __saw_rt_signal_ignored(long signo) {
-    if (signo <= 0 || signo >= NSIG) return -SAW_TAG_INVALID;
+    if (signo <= 0 || signo >= NSIG) return saw_refuse(SAW_TAG_INVALID);
     int s = (int)signo;
     pthread_mutex_lock(&__saw_sig_m);
     if (__saw_sig_state[s] & SAW_SIG_WATCHED) {
@@ -2963,7 +2993,7 @@ long __saw_rt_signal_ignored(long signo) {
 
 /* Send `signo` to this process: 0, or the negated tag of the refusal. */
 long __saw_rt_signal_raise(long signo) {
-    if ((long)(int)signo != signo) return -SAW_TAG_INVALID;
+    if ((long)(int)signo != signo) return saw_refuse(SAW_TAG_INVALID);
     return raise((int)signo) == 0 ? 0 : -__saw_rt_last_syserror();
 }
 
@@ -2976,10 +3006,10 @@ long __saw_rt_signal_raise(long signo) {
  * In C rather than Saw because a Saw `extern "C" func read` is program-global
  * and would collide with programs that declare `read` themselves. */
 long __saw_rt_signal_drain(long signo) {
-    if (signo <= 0 || signo >= NSIG) return -SAW_TAG_INVALID;
+    if (signo <= 0 || signo >= NSIG) return saw_refuse(SAW_TAG_INVALID);
     int s = (int)signo;
     int fd = __saw_sig_rd[s];
-    if (fd < 0) return -SAW_TAG_WOULD_BLOCK;
+    if (fd < 0) return saw_refuse(SAW_TAG_WOULD_BLOCK);
     saw_sig_word want = SAW_SIG_GEN(
         __atomic_load_n(&__saw_sig_state[s], __ATOMIC_ACQUIRE));
     long matched = 0;
@@ -2994,7 +3024,7 @@ long __saw_rt_signal_drain(long signo) {
         }
         if ((size_t)n < sizeof(buf)) break;   /* drained what was there */
     }
-    return matched > 0 ? matched : -SAW_TAG_WOULD_BLOCK;
+    return matched > 0 ? matched : saw_refuse(SAW_TAG_WOULD_BLOCK);
 }
 
 /* The pinned seed's runtime calls the number seam by this old name. It goes
@@ -3015,7 +3045,7 @@ static char *saw_copy_text(const char *text, size_t most, long *status_out) {
     size_t length = strnlen(text, most);
     char *copy = malloc(length + 1);
     if (copy == NULL) {
-        *status_out = SAW_TAG_EXHAUSTED;
+        *status_out = __saw_classify_code(ENOMEM);
         return NULL;
     }
     memcpy(copy, text, length);
@@ -3027,7 +3057,7 @@ static char *saw_copy_text(const char *text, size_t most, long *status_out) {
 /* 0 the system, 1 its release, 2 its version, 3 the machine, 4 the host. */
 char *__saw_rt_system_name(long which, long *status_out) {
     if (which < 0 || which > 4) {
-        *status_out = SAW_TAG_INVALID;
+        *status_out = saw_refused(SAW_TAG_INVALID);
         return NULL;
     }
     struct utsname names;
@@ -3044,7 +3074,7 @@ char *__saw_rt_system_name(long which, long *status_out) {
 
 /* Rows, then columns, in `out`; 0 and 0 when the terminal does not know. */
 long __saw_rt_terminal_size(long fd, long *out) {
-    if (fd < 0 || fd > INT_MAX) return -SAW_TAG_INVALID;
+    if (fd < 0 || fd > INT_MAX) return saw_refuse(SAW_TAG_INVALID);
     struct winsize size;
     int rc;
     do { rc = ioctl((int)fd, TIOCGWINSZ, &size); } while (rc != 0 && errno == EINTR);
@@ -3057,7 +3087,7 @@ long __saw_rt_terminal_size(long fd, long *out) {
 /* The terminal's path as `ttyname_r` gives it, in a block the caller gives back. */
 char *__saw_rt_terminal_name(long fd, long *status_out) {
     if (fd < 0 || fd > INT_MAX) {
-        *status_out = SAW_TAG_INVALID;
+        *status_out = saw_refused(SAW_TAG_INVALID);
         return NULL;
     }
     char path[4096];
@@ -3072,7 +3102,7 @@ char *__saw_rt_terminal_name(long fd, long *status_out) {
 
 /* The foreground group of the terminal, or the negated tag. */
 long __saw_rt_terminal_group(long fd) {
-    if (fd < 0 || fd > INT_MAX) return -SAW_TAG_INVALID;
+    if (fd < 0 || fd > INT_MAX) return saw_refuse(SAW_TAG_INVALID);
     pid_t group;
     do { group = tcgetpgrp((int)fd); } while (group < 0 && errno == EINTR);
     return group < 0 ? saw_failure() : (long)group;
@@ -3081,7 +3111,7 @@ long __saw_rt_terminal_group(long fd) {
 /* Makes `group` the foreground group. `SIGTTOU` is blocked meanwhile, so a
  * caller in the background is not stopped for asking. */
 long __saw_rt_terminal_set_group(long fd, long group) {
-    if (fd < 0 || fd > INT_MAX || group < 1 || group > INT_MAX) return -SAW_TAG_INVALID;
+    if (fd < 0 || fd > INT_MAX || group < 1 || group > INT_MAX) return saw_refuse(SAW_TAG_INVALID);
     sigset_t before;
     int rc;
     saw_ttou_block(&before);
@@ -3094,7 +3124,7 @@ long __saw_rt_terminal_set_group(long fd, long group) {
 /* The words of `out`: process, parent, group, session, user, effective user,
  * user's group, effective group; how many were filled. */
 long __saw_rt_proc_identity(long *out, long count) {
-    if (count < 0) return -SAW_TAG_INVALID;
+    if (count < 0) return saw_refuse(SAW_TAG_INVALID);
     long words[8] = { (long)getpid(), (long)getppid(), (long)getpgrp(), (long)getsid(0), (long)getuid(),
                       (long)geteuid(), (long)getgid(), (long)getegid() };
     long given = count < 8 ? count : 8;
@@ -3107,7 +3137,7 @@ long __saw_rt_proc_identity(long *out, long count) {
  * target below 1 is refused before any call. */
 long __saw_rt_proc_send(long target, long group, long number) {
     if (target < 1 || target > INT_MAX || (group != 0 && group != 1) || number < 0 || number > INT_MAX)
-        return -SAW_TAG_INVALID;
+        return saw_refuse(SAW_TAG_INVALID);
     int rc;
     do { rc = group ? killpg((pid_t)target, (int)number) : kill((pid_t)target, (int)number); }
     while (rc != 0 && errno == EINTR);
@@ -3127,8 +3157,11 @@ long __saw_rt_proc_lead_group(void) {
 /* The record call's answer as a status: 0 found, NotFound for a name or id
  * the system has none of, else the error's tag. */
 static long saw_account_status(int code, int found) {
-    if (code == 0) return found ? 0 : SAW_TAG_NOT_FOUND;
-    if (code == ENOENT || code == ESRCH) return SAW_TAG_NOT_FOUND;
+    if (code == 0) return found ? 0 : saw_refused(SAW_TAG_NOT_FOUND);
+    if (code == ENOENT || code == ESRCH) {
+        __saw_classify_code(code);
+        return SAW_TAG_NOT_FOUND;
+    }
     return __saw_classify_code(code);
 }
 
@@ -3143,7 +3176,7 @@ static long saw_account_run(saw_account_ask ask, const void *key, void *record, 
     for (;;) {
         char *buffer = malloc((size_t)size);
         int found = 0;
-        if (buffer == NULL) return SAW_TAG_EXHAUSTED;
+        if (buffer == NULL) return __saw_classify_code(ENOMEM);
         int code = ask(key, buffer, (size_t)size, record, &found);
         if (code == EINTR) {
             free(buffer);
@@ -3151,7 +3184,10 @@ static long saw_account_run(saw_account_ask ask, const void *key, void *record, 
         }
         if (code == ERANGE) {
             free(buffer);
-            if (size >= SAW_ACCOUNT_BUFFER_MOST) return SAW_TAG_EXHAUSTED;
+            if (size >= SAW_ACCOUNT_BUFFER_MOST) {
+                __saw_classify_code(ERANGE);
+                return SAW_TAG_EXHAUSTED;
+            }
             size *= 2;
             continue;
         }
@@ -3195,7 +3231,7 @@ static int saw_ask_id(const void *key, char *buffer, size_t size, void *record, 
  * back, or NULL with the positive tag: `NotFound` when it has none. */
 char *__saw_rt_account_name(long kind, long id, long *status_out) {
     if ((kind != 0 && kind != 1) || id < 0 || id > 4294967295L) {
-        *status_out = SAW_TAG_INVALID;
+        *status_out = saw_refused(SAW_TAG_INVALID);
         return NULL;
     }
     struct saw_account_key key = { kind, (unsigned long)id, NULL };
@@ -3213,7 +3249,7 @@ char *__saw_rt_account_name(long kind, long id, long *status_out) {
 
 /* The id of the user or group called `name`: 0 or more, or the negated tag. */
 long __saw_rt_account_id(long kind, const char *name) {
-    if ((kind != 0 && kind != 1) || name == NULL) return -SAW_TAG_INVALID;
+    if ((kind != 0 && kind != 1) || name == NULL) return saw_refuse(SAW_TAG_INVALID);
     struct saw_account_key key = { kind, 0, name };
     union { struct passwd user; struct group group; } record;
     char *buffer = NULL;
@@ -3232,6 +3268,10 @@ long __saw_rt_account_id(long kind, const char *name) {
  * and the pipe's write end: run, store the result, publish `done` with
  * release, then write one byte.
  *
+ * The raw code a failing call stamps lands in this thread's slot, which the
+ * caller never reads, so `done` carries it: `1 + 2 * code`, and
+ * `__saw_rt_offload_take` stamps it on the thread that takes the job.
+ *
  * Layout must match `struct Job` in offload.saw (48 bytes, static_assert
  * there). `done` is accessed atomically on both sides. */
 struct saw_offload_job {
@@ -3249,7 +3289,7 @@ static void *__saw_offload_thread(void *jobp) {
     long (*thunk)(long) = (long (*)(long))job->fn;
     long res = thunk(job->args);
     job->result = res;
-    __atomic_store_n(&job->done, 1L, __ATOMIC_RELEASE);
+    __atomic_store_n(&job->done, 1L + 2L * __saw_rt_last_raw_code(), __ATOMIC_RELEASE);
     unsigned char one = 1;
     ssize_t w = write(job->pipe_w, &one, 1);
     (void)w;

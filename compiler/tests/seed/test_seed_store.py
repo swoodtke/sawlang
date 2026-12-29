@@ -54,12 +54,15 @@ define i32 @main() {
   ret i32 %v
 }
 """
-# The one runtime symbol runtime/shim.c calls, beside the value.
+# The two runtime symbols runtime/shim.c calls, beside the value.
 RUNTIME_IR = b"""define i32 @seed_value() {
   ret i32 %d
 }
 
 define i64 @__saw_rt_last_syserror() {
+  ret i64 0
+}
+define i64 @__saw_rt_last_raw_code() {
   ret i64 0
 }
 """ % EXIT_VALUE

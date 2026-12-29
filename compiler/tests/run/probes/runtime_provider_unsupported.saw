@@ -1,0 +1,150 @@
+// probe: custom
+// about: std over a runtime of the program's own that answers `Unsupported` for every seam outside the core: each call that can fail is an `Err` of kind `Unsupported` with code 0, in a task and out of one, and each call with no room for an error says nothing was found (SL-1483)
+// c helper: environment_provider.c
+// Built with `--runtime` against `unsupported_provider` and `cooperative_executor_seams`, so each
+// answer is the provider's own. `Process.id` and `TaskGroup(threads:)`, which have no `Err` to
+// give, are held by `runtime_provider_no_processes.saw` and `runtime_provider_no_threads.saw`.
+import cooperative_executor_seams
+import unsupported_provider
+import std.account.{Account}
+import std.console
+import std.directory.{Directory}
+import std.env.{Env}
+import std.file.{File, FileAccess, TimeChange}
+import std.net.{IoError, TcpListener, TcpStream}
+import std.path.{Path}
+import std.process.{Command, Process}
+import std.signal.{Signal, SignalWatch, SystemSignal}
+import std.systemerror.{SystemError}
+import std.terminal.{Terminal}
+import std.thread.{Thread}
+import std.time.{Timestamp}
+import std.data.{Data}
+
+func said<T>(label: String, result: Result<T, SystemError>) {
+    match result {
+        case Ok(_) -> print("{label}: ok"),
+        case Err(e) -> print("{label}: {e.kind()} code {e.code()}")
+    }
+}
+
+func said_io<T>(label: String, result: Result<T, IoError>) {
+    match result {
+        case Ok(_) -> print("{label}: ok"),
+        case Err(e) -> print("{label}: {e.kind()} code {e.code()}")
+    }
+}
+
+func plain(label: String, value: String) {
+    print("{label}: = {value}")
+}
+
+func battery() unsafe {
+    let path = Path(s: "/anything")
+    let other = Path(s: "/other")
+    // files
+    said("File.open", File.open(path))
+    said("File.create", File.create(path))
+    said("File.open_append", File.open_append(path))
+    plain("File.exists", "{File.exists(path)}")
+    said("File.metadata(path)", File.metadata(path))
+    said("File.permits", File.permits(path, FileAccess.Read))
+    said("File.read_symbolic_link", File.read_symbolic_link(path))
+    said("File.create_hard_link", File.create_hard_link(path, other))
+    said("File.create_symbolic_link", File.create_symbolic_link(path, other))
+    said("File.set_mode", File.set_mode(path, mode: 0o644))
+    said("File.set_times", File.set_times(path, modified: TimeChange.Now))
+    said("File.set_owner", File.set_owner(path, owner: 0))
+    said("File.remove", File.remove(path))
+    said("File.rename", File.rename(path, other))
+    said("File.inherited", File.inherited(number: 3))
+    said("File.pipe", File.pipe())
+    var input = File.stdin()
+    said("stdin.read", input.read())
+    said("stdin.read(size)", input.read(16))
+    said("stdin.metadata", input.metadata())
+    said("stdin.duplicate", input.duplicate())
+    said("stdin.seek_start", input.seek_start(0))
+    said("stdin.position", input.position())
+    said("stdin.lock", input.lock())
+    said("stdin.try_lock", input.try_lock())
+    said("stdin.unlock", input.unlock())
+    said("stdin.watch", input.watch())
+    plain("stdin.is_terminal", "{input.is_terminal()}")
+    let output = File.stdout()
+    said("stdout.write", output.write(try! "x\n".to_data()))
+    said("Terminal.of(stdout)", Terminal.of(&output))
+    // directories
+    said("Directory.list", Directory.list(path))
+    said("Directory.create", Directory.create(path))
+    said("Directory.create_all", Directory.create_all(path))
+    said("Directory.remove", Directory.remove(path))
+    said("Directory.remove_all", Directory.remove_all(path))
+    said("Directory.current", Directory.current())
+    said("Directory.set_current", Directory.set_current(path))
+    plain("Directory.exists", "{Directory.exists(path)}")
+    said("Directory.open", Directory.open(path))
+    said("Path.canonical", path.canonical())
+    // environment, accounts
+    said("Env.get", Env.get("HOME"))
+    said("Env.set", Env.set("SL1483", "x"))
+    said("Env.unset", Env.unset("SL1483"))
+    plain("Env.contains", "{Env.contains("HOME")}")
+    said("Env.variables", Env.variables())
+    said("Env.system", Env.system())
+    said("Env.executable_path", Env.executable_path())
+    plain("Env.core_count", "{Env.core_count() > 0}")
+    said("Account.user_name", Account.user_name(0))
+    said("Account.group_name", Account.group_name(0))
+    said("Account.user_id", Account.user_id("root"))
+    said("Account.group_id", Account.group_id("root"))
+    // terminal
+    said("Terminal.controlling", Terminal.controlling())
+    // processes
+    said("Process.creation_mask", Process.creation_mask())
+    said("Process.set_creation_mask", Process.set_creation_mask(0o022))
+    said("Process.identity", Process.identity())
+    said("Process.signal", Process.signal(1, SystemSignal.numbered(15)!))
+    said("Process.signal_group", Process.signal_group(1, SystemSignal.numbered(15)!))
+    said("Process.exists", Process.exists(1))
+    said("Process.lead_group", Process.lead_group())
+    said("Command.output", Command("true").output())
+    said("Command.output_bytes", Command("true").output_bytes())
+    said("Command.spawn", Command("true").spawn())
+    said("Command.wait", Command("true").wait())
+    var piped = Command("true")
+    piped.pipe_stdin()
+    said("Command.pipe_stdin.spawn", piped.spawn())
+    var redirect = Command("true")
+    said("Command.redirect_stdin(File)", redirect.redirect_stdin(&input))
+    // signals
+    plain("Signal.is_ignored", "{Signal.Hangup.is_ignored()}")
+    said_io("SignalWatch.watch", SignalWatch.watch(Signal.Interrupt))
+    said_io("Signal.send_to_self", Signal.Interrupt.send_to_self())
+    plain("SystemSignal.named", "{SystemSignal.named("TERM").is_none()}")
+    plain("SystemSignal.all", "{SystemSignal.all().len()}")
+    // network
+    said_io("TcpStream.connect(ip)", TcpStream.connect("127.0.0.1", port: 9))
+    said_io("TcpStream.connect(name)", TcpStream.connect("localhost", port: 9))
+    said_io("TcpListener.listen", TcpListener.listen(0))
+    said_io("TcpStream.pair", TcpStream.pair())
+    // console
+    said("console.read_line", console.read_line())
+    said("console.read_all", console.read_all())
+    // threads
+    match Thread.spawn({ 1 }) {
+        case Ok(var t) -> t.detach(),
+        case Err(e) -> print("Thread.spawn: {e}")
+    }
+    plain("Timestamp.now", "{Timestamp.now().seconds >= 0}")
+}
+
+func main() unsafe {
+    print("outside a task")
+    battery()
+    print("in a task")
+    var group = TaskGroup()
+    let handle = group.spawn(battery())
+    handle.join()
+    print("end")
+}

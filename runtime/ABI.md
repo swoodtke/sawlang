@@ -548,17 +548,25 @@ hosted bodies use pthread thread-specific data, which is what
 `rt/common/op_budget.saw` uses for the same reason (Saw has no thread-local
 storage).
 
+**Every answered tag has its code.** A function that answers `-tag`, or a tag
+through a `status_out`, stamps the raw code in the same call: the number the
+system gave, or `0` when it gave none. A refusal the runtime makes itself
+(`-Invalid` for an argument out of range, `-Exists` for a signal already
+watched, `-WouldBlock` for a drain with nothing pending, `-Unsupported` for a
+call it has no notion of) stamps `0`, so that no error shows the code of the
+one before it; a number the system gave and the runtime maps to another tag
+(`ENOMEM` as `Exhausted`, `ESRCH` as `NotFound`) stamps that number. A runtime
+that answers a tag without stamping hands std the code of whatever failed
+before. std reads the code of `Unsupported` as `0` whatever was stamped.
+
 **Freshness is the caller's obligation.** The value is valid immediately after
-a failing op returned `-tag`, on the same thread. A tag the runtime synthesizes
-without consulting errno leaves the slot alone (`-Invalid` for an unrecognized
-open mode, `-NotFound` for a name the resolver answered with no IPv4 address),
-so a caller pairing one of those with a raw code must supply `0` itself. std
-does: `IoError.of(syscall:tag:)` reads this seam and is used only where a
-runtime op just classified, while the synthesized paths build their error
-through `IoError.of(syscall:kind:)`, whose `code` is `0`. The blocking
-`__saw_rt_resolve_ipv4` is on the synthesized side for a second reason: it runs
-on an offload worker thread (design 183), so its classification is not on the
-calling thread's slot at all.
+a failing op returned `-tag`, on the same thread. std builds an error through
+`IoError.of(syscall:tag:)`, which reads this seam, only where a runtime op just
+answered; the paths std makes its own refusals on build theirs through
+`IoError.of(syscall:kind:)`, whose `code` is `0`. A call offloaded to a worker
+thread (design 183) stamps the worker's slot, and `__saw_rt_offload_take` stamps
+it again on the thread that takes the job, so the code a `blocking` seam
+leaves is the caller's to read after the call.
 
 **SOS / freestanding.** A SOS or kernel runtime answers its native status word,
 which on SOS coincides numerically with the SysError tag (the SOS syscall ABI's
@@ -2505,8 +2513,9 @@ parks on a job that does not exist.
 > returned the job itself, and checked none of its steps: a refused `pipe`
 > left both descriptors 0, so `take` closed the program's standard input.
 
-### `__saw_rt_offload_done(job: word) -> word  (0/1)`
-Acquire-load the published `done` flag.
+### `__saw_rt_offload_done(job: word) -> word  (0/nonzero)`
+Acquire-load the published `done` flag: `0` while the call runs, nonzero once it
+has returned. The hosted body packs the worker's raw code into the word.
 
 ### `__saw_rt_offload_pipe_fd(job: word) -> word`
 The job's readable pipe fd (the parked task registers this with the reactor).
@@ -2515,7 +2524,8 @@ The job's readable pipe fd (the parked task registers this with the reactor).
 Join the worker (full barrier), read the result, close the pipe, free the argument
 slots and the job. One result word; a Void/Never extern's caller ignores it. The
 join is unconditional: a cancelled task still takes, which is what makes freeing
-the slots safe. The join cannot fail, since each job is taken once by a thread
+the slots safe. It also stamps the raw code the call left on the worker's thread
+for the thread that takes the job. The join cannot fail, since each job is taken once by a thread
 that is not its worker; the hosted body aborts if it does rather than free
 slots a running worker still reads.
 
@@ -2878,6 +2888,7 @@ a flag bit.
 | SL-1093 (groups) | `__saw_rt_proc_group_running`: one new symbol, behind `Child.terminate`, `kill` and the drop of a `kill_on_drop` child that leads a group, answering `0`, `1`, `2` or `-tag`. A hosted runtime owes it. `__saw_rt_proc_signal`'s `group` takes `1`, the group `pid` leads, where it was reserved. `__saw_rt_proc_start`'s record is eleven words, the last read only with the new flag `8`, which starts the child in a group a caller names, so a caller of ten words and a runtime that predates the flag, which refuses it, stay correct. No signature moved |
 | SL-1444 | `__saw_rt_proc_group_memory`: one new symbol, behind `Child.memory`, answering the bytes of memory a child and its group hold, or `-tag`. A hosted runtime owes it. No existing signature moved |
 | SL-1444 (signals) | `__saw_rt_signal_ignored`: one new symbol, behind `Signal.is_ignored`, answering `1`, `0` or `-tag`. A hosted runtime owes it. No existing signature moved |
+| SL-1483 | every answered tag has its raw code: `0` for a refusal the runtime makes itself, the number the system gave otherwise (see `__saw_rt_last_raw_code`). A duty for whoever writes a runtime, no signature moved. `__saw_rt_offload_take` stamps the worker's code for the taking thread, and `__saw_rt_offload_done` answers nonzero rather than `1` |
 | SL-1475 | `__saw_rt_descriptor_inherit`: one new symbol, behind `File.inherited`, answering `1`, `2` or `3` (what the open file is open for) or `-tag`. A hosted runtime owes it, and one without it answers `-Unsupported`. The macOS bodies of `__saw_rt_descriptors_ready_fd`, `__saw_rt_proc_exit_fd`, `__saw_rt_reactor_create`, `__saw_rt_fs_change_fd` and the write probe of `__saw_rt_fs_write_now` make their `kqueue` close-on-exec in the same step as its making, as the runtime's pipes, sockets and accepted connections are: a runtime that makes a descriptor without the flag, or marks it outside the seam's mutex, looks inherited to the seam. `__saw_rt_fs_readable` answers `-InvalidDescriptor` for a descriptor open for writing only, and `__saw_rt_fs_write_now` for one open for reading only, where each would have answered that it would wait. `File.pipe` is `__saw_rt_pipe_open` with the write end kept, and that end set back with `__saw_rt_set_blocking`. No existing signature moved |
 | SL-1483 | `__saw_rt_fs_metadata`, `__saw_rt_tcp_listen` and `__saw_rt_tcp_listen_on` **removed**: std calls none of them, and a runtime that defines one is refused with `export.unknown-seam`. `__saw_rt_last_syserror`, `__saw_rt_set_nonblocking`, `__saw_rt_sin_set_family`, `__saw_rt_alloc_deny_after` and `__saw_rt_blocking_sleep` are **optional**: no runtime owes one (see "Optional seams"). No signature moved |
 

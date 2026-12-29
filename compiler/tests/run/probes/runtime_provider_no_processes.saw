@@ -1,0 +1,15 @@
+// probe: custom
+// about: `Process.id` over a runtime whose process seams answer `Unsupported` panics saying so, since it has no `Err` to give, and `Process.identity` is an `Err` of that kind (SL-1483)
+// c helper: environment_provider.c
+// Built with `--runtime` against `unsupported_provider` and `cooperative_executor_seams`.
+import cooperative_executor_seams
+import std.process.{Process}
+import unsupported_provider
+
+func main() unsafe {
+    match Process.identity() {
+        case Ok(_) -> print("identity: ok"),
+        case Err(e) -> print("identity: {e.kind()}")
+    }
+    print("id: {Process.id()}")
+}

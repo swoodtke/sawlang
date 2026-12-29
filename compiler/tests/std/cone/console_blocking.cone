@@ -1,6 +1,6 @@
 # The cone of compiler/tests/std/cone/console_blocking.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 142 declarations in 15 modules
+# 143 declarations in 15 modules
 
 std.alloc: 6
   extern __saw_rt_alloc
@@ -159,9 +159,10 @@ std.stringbuilder: 20
   method StringBuilder.set
   struct StringBuilder
 
-std.systemerror: 6
+std.systemerror: 7
   enum SystemErrorKind
   extern __saw_rt_last_raw_code
+  func raw_code_behind
   func system_error_kind
   method SystemError.of
   method SystemError.raised

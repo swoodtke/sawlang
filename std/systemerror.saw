@@ -204,6 +204,17 @@ public(package) func system_error_kind(tag: Int) -> SystemErrorKind {
     }
 }
 
+// THE RAW-CODE FUNNEL: the platform's code behind `tag`, read where the error is
+// built (`SystemError.of`, `IoError.of`). `Unsupported` carries none: a system that
+// has no such operation has no number for it, and the code stamped before is an
+// earlier error's, so telling `ENOTSUP` from `ENOSYS` is given up on every host.
+public(package) func raw_code_behind(tag: Int) -> Int {
+    if tag == TAG_UNSUPPORTED {
+        return 0
+    }
+    __saw_rt_last_raw_code()
+}
+
 extension SystemErrorKind {
     /// Returns a short description, the one `SystemError` renders.
     public func describe(&self) -> String {
@@ -318,13 +329,13 @@ extension SystemError {
     //     std.console.console_step
     public(package) static func of(operation: String, tag: Int) -> SystemError {
         SystemError(operation: operation, subject: None, kind: system_error_kind(tag),
-                    code: __saw_rt_last_raw_code())
+                    code: raw_code_behind(tag))
     }
 
     // The funnel for an operation given `subject`.
     public(package) static func of(operation: String, tag: Int, subject: String) -> SystemError {
         SystemError(operation: operation, subject: subject, kind: system_error_kind(tag),
-                    code: __saw_rt_last_raw_code())
+                    code: raw_code_behind(tag))
     }
 
     // An error the standard library raises itself, with no tag behind it.
@@ -357,7 +368,8 @@ extension SystemError {
 
     /// Returns the platform's error number behind the failure, for a log:
     /// `0` when there is none, as for a failure the standard library raised
-    /// itself. Branch on `kind`, which reads the same on every host.
+    /// itself and for `Unsupported`, whose number differs between hosts and
+    /// is never reported. Branch on `kind`, which reads the same on every host.
     public func code(&self) -> Int {
         self.code
     }

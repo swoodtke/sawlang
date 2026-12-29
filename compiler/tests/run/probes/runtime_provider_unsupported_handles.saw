@@ -1,0 +1,430 @@
+// probe: custom
+// about: std over a runtime of the program's own whose seams that open a file, a directory, a pipe, a signal watch or a child succeed and whose every other seam answers `Unsupported`: each call on what was opened is an `Err` of that kind, in a task and out of one, and a wait for a signal that the runtime cannot take is an `Err`, not a wait (SL-1483)
+// c helper: environment_provider.c
+// Built with `--runtime` against `unsupported_provider` and `cooperative_executor_seams`, with
+// `late(true)`, so every call that follows a successful opening is refused by its own seam.
+import cooperative_executor_seams
+import unsupported_provider.{late}
+import std.data.{Data}
+import std.directory.{Directory}
+import std.duration.{Duration}
+import std.file.{File, TimeChange, FileAccess}
+import std.net.{IoError}
+import std.path.{Path}
+import std.process.{Child, Command}
+import std.signal.{Signal, SignalWatch}
+import std.systemerror.{SystemError}
+import std.terminal.{Terminal}
+
+func said<T>(label: String, result: Result<T, SystemError>) {
+    match result {
+        case Ok(_) -> print("{label}: ok"),
+        case Err(e) -> print("{label}: {e.kind()} code {e.code()}")
+    }
+}
+
+func said_io<T>(label: String, result: Result<T, IoError>) {
+    match result {
+        case Ok(_) -> print("{label}: ok"),
+        case Err(e) -> print("{label}: {e.kind()} code {e.code()}")
+    }
+}
+
+func name() unsafe -> Path {
+    Path(s: "a/entry")
+}
+
+func bytes() -> Data {
+    try! "x".to_data()
+}
+
+func directory_label(which: Int) -> String {
+    if which == 0 {
+        return "Directory.metadata"
+    }
+    if which == 1 {
+        return "Directory.open_parent"
+    }
+    if which == 2 {
+        return "Directory.entries.next"
+    }
+    if which == 3 {
+        return "Directory.open_directory"
+    }
+    if which == 4 {
+        return "Directory.open_file"
+    }
+    if which == 5 {
+        return "Directory.create_file"
+    }
+    if which == 6 {
+        return "Directory.create_new_file"
+    }
+    if which == 7 {
+        return "Directory.remove_file"
+    }
+    if which == 8 {
+        return "Directory.remove_directory"
+    }
+    if which == 9 {
+        return "Directory.create_directory"
+    }
+    if which == 10 {
+        return "Directory.rename"
+    }
+    if which == 11 {
+        return "Directory.metadata(name)"
+    }
+    if which == 12 {
+        return "Directory.permits"
+    }
+    if which == 13 {
+        return "Directory.read_symbolic_link"
+    }
+    if which == 14 {
+        return "Directory.create_symbolic_link"
+    }
+    if which == 15 {
+        return "Directory.create_hard_link"
+    }
+    if which == 16 {
+        return "Directory.set_mode"
+    }
+    if which == 17 {
+        return "Directory.set_times"
+    }
+    if which == 18 {
+        return "Directory.set_owner"
+    }
+    "?"
+}
+
+func file_label(which: Int) -> String {
+    if which == 0 {
+        return "File.read"
+    }
+    if which == 1 {
+        return "File.read(size)"
+    }
+    if which == 2 {
+        return "File.write"
+    }
+    if which == 3 {
+        return "File.seek_start"
+    }
+    if which == 4 {
+        return "File.seek_current"
+    }
+    if which == 5 {
+        return "File.seek_end"
+    }
+    if which == 6 {
+        return "File.position"
+    }
+    if which == 7 {
+        return "File.metadata"
+    }
+    if which == 8 {
+        return "File.duplicate"
+    }
+    if which == 9 {
+        return "File.lock"
+    }
+    if which == 10 {
+        return "File.try_lock"
+    }
+    if which == 11 {
+        return "File.unlock"
+    }
+    if which == 12 {
+        return "File.watch"
+    }
+    if which == 13 {
+        return "File.close"
+    }
+    if which == 14 {
+        return "FileWatch.wait(timeout)"
+    }
+    if which == 15 {
+        return "FileWatch.wait"
+    }
+    if which == 16 {
+        return "Terminal.size"
+    }
+    if which == 17 {
+        return "Terminal.path"
+    }
+    if which == 18 {
+        return "Terminal.raw"
+    }
+    if which == 19 {
+        return "Terminal.foreground_group"
+    }
+    if which == 20 {
+        return "Terminal.set_foreground_group"
+    }
+    if which == 21 {
+        return "File.pipe"
+    }
+    if which == 22 {
+        return "File.inherited"
+    }
+    "?"
+}
+
+func signal_label(which: Int) -> String {
+    if which == 0 {
+        return "SignalWatch.next"
+    }
+    if which == 1 {
+        return "Signal.send_to_self"
+    }
+    if which == 2 {
+        return "Signal.is_ignored"
+    }
+    "?"
+}
+
+func child_label(which: Int) -> String {
+    if which == 0 {
+        return "Child.wait"
+    }
+    if which == 1 {
+        return "Child.wait(timeout)"
+    }
+    if which == 2 {
+        return "Child.signal"
+    }
+    if which == 3 {
+        return "Child.kill"
+    }
+    if which == 4 {
+        return "Child.terminate"
+    }
+    if which == 5 {
+        return "Child.memory"
+    }
+    if which == 6 {
+        return "Child.pid"
+    }
+    if which == 7 {
+        return "Child.wait_first"
+    }
+    if which == 8 {
+        return "Child.output"
+    }
+    if which == 9 {
+        return "Child.output(timeout)"
+    }
+    if which == 10 {
+        return "Child.detach"
+    }
+    if which == 11 {
+        return "Command.output piped"
+    }
+    "?"
+}
+
+func with_directory(which: Int) unsafe {
+    let label = directory_label(which)
+    let path = Path(s: "/anything")
+    let item = name().file_name()!
+    match Directory.open(path) {
+        case Err(e) -> print("{label}: Directory.open {e.kind()}"),
+        case Ok(d) -> {
+            if which == 0 { said(label, d.metadata()) }
+            if which == 1 { said(label, d.open_parent()) }
+            if which == 2 {
+                match d.entries() {
+                    case Ok(var entries) -> said(label, entries.next()),
+                    case Err(e) -> print("{label}: entries {e.kind()}")
+                }
+            }
+            if which == 3 { said(label, d.open_directory(item)) }
+            if which == 4 { said(label, d.open_file(item)) }
+            if which == 5 { said(label, d.create_file(item)) }
+            if which == 6 { said(label, d.create_new_file(item)) }
+            if which == 7 { said(label, d.remove_file(item)) }
+            if which == 8 { said(label, d.remove_directory(item)) }
+            if which == 9 { said(label, d.create_directory(item)) }
+            if which == 10 { said(label, d.rename(item, &d, item)) }
+            if which == 11 { said(label, d.metadata(item)) }
+            if which == 12 { said(label, d.permits(item, FileAccess.Read)) }
+            if which == 13 { said(label, d.read_symbolic_link(item)) }
+            if which == 14 { said(label, d.create_symbolic_link(path, item)) }
+            if which == 15 { said(label, d.create_hard_link(item, &d, item)) }
+            if which == 16 { said(label, d.set_mode(item, 0o644)) }
+            if which == 17 { said(label, d.set_times(item, modified: TimeChange.Now)) }
+            if which == 18 { said(label, d.set_owner(item, owner: 0)) }
+        }
+    }
+}
+
+func with_file(which: Int) unsafe {
+    let label = file_label(which)
+    match File.open(Path(s: "/anything")) {
+        case Err(e) -> print("{label}: File.open {e.kind()}"),
+        case Ok(var f) -> {
+            if which == 0 { said(label, f.read()) }
+            if which == 1 { said(label, f.read(16)) }
+            if which == 2 { said(label, f.write(bytes())) }
+            if which == 3 { said(label, f.seek_start(0)) }
+            if which == 4 { said(label, f.seek_current(0)) }
+            if which == 5 { said(label, f.seek_end(0)) }
+            if which == 6 { said(label, f.position()) }
+            if which == 7 { said(label, f.metadata()) }
+            if which == 8 { said(label, f.duplicate()) }
+            if which == 9 { said(label, f.lock()) }
+            if which == 10 { said(label, f.try_lock()) }
+            if which == 11 { said(label, f.unlock()) }
+            if which == 12 { said(label, f.watch()) }
+            if which == 13 { said(label, f.close()) }
+            if which == 14 {
+                match f.watch() {
+                    case Ok(var w) -> said(label, w.wait(Duration.ms(1))),
+                    case Err(e) -> print("{label}: watch {e.kind()}")
+                }
+            }
+            if which == 15 {
+                match f.watch() {
+                    case Ok(var w) -> said(label, w.wait()),
+                    case Err(e) -> print("{label}: watch {e.kind()}")
+                }
+            }
+            if which == 16 {
+                match Terminal.of(&f) {
+                    case Ok(found) -> {
+                        match found {
+                            case Some(t) -> said(label, t.size()),
+                            case None -> print("{label}: none")
+                        }
+                    },
+                    case Err(e) -> print("{label}: Terminal.of {e.kind()}")
+                }
+            }
+            if which == 17 {
+                match Terminal.of(&f) {
+                    case Ok(found) -> {
+                        match found {
+                            case Some(t) -> said(label, t.path()),
+                            case None -> print("{label}: none")
+                        }
+                    },
+                    case Err(e) -> print("{label}: Terminal.of {e.kind()}")
+                }
+            }
+            if which == 18 {
+                match Terminal.of(&f) {
+                    case Ok(found) -> {
+                        match found {
+                            case Some(t) -> said(label, t.raw()),
+                            case None -> print("{label}: none")
+                        }
+                    },
+                    case Err(e) -> print("{label}: Terminal.of {e.kind()}")
+                }
+            }
+            if which == 19 {
+                match Terminal.of(&f) {
+                    case Ok(found) -> {
+                        match found {
+                            case Some(t) -> said(label, t.foreground_group()),
+                            case None -> print("{label}: none")
+                        }
+                    },
+                    case Err(e) -> print("{label}: Terminal.of {e.kind()}")
+                }
+            }
+            if which == 21 { said(label, File.pipe()) }
+            if which == 22 { said(label, File.inherited(number: 3)) }
+            if which == 20 {
+                match Terminal.of(&f) {
+                    case Ok(found) -> {
+                        match found {
+                            case Some(t) -> said(label, t.set_foreground_group(1)),
+                            case None -> print("{label}: none")
+                        }
+                    },
+                    case Err(e) -> print("{label}: Terminal.of {e.kind()}")
+                }
+            }
+        }
+    }
+}
+
+func with_signal(which: Int) unsafe {
+    let label = signal_label(which)
+    match SignalWatch.watch(Signal.Interrupt) {
+        case Err(e) -> print("{label}: watch {e.kind()}"),
+        case Ok(w) -> {
+            if which == 0 { said_io(label, w.next()) }
+            if which == 1 { said_io(label, Signal.Interrupt.send_to_self()) }
+            if which == 2 { print("{label}: = {Signal.Interrupt.is_ignored()}") }
+        }
+    }
+}
+
+func with_child(which: Int) unsafe {
+    let label = child_label(which)
+    var command = Command("true")
+    if which == 11 || which == 13 { command.pipe_stdout() }
+    if which == 12 { command.pipe_stdin() }
+    match command.spawn() {
+        case Err(e) -> print("{label}: spawn {e.kind()}"),
+        case Ok(var c) -> {
+            if which == 0 { said(label, c.wait()) }
+            else if which == 1 { said(label, c.wait(Duration.ms(5))) }
+            else if which == 2 { said(label, c.signal(Signal.Terminate)) }
+            else if which == 3 { said(label, c.kill()) }
+            else if which == 4 { said(label, c.terminate(Duration.ms(5))) }
+            else if which == 5 { said(label, c.memory()) }
+            else if which == 6 { print("{label}: = {c.pid()}") }
+            else if which == 7 {
+                let running = [move c]
+                said(label, Child.wait_first(&running[..]))
+            }
+            else if which == 8 { said(label, c.output()) }
+            else if which == 9 { said(label, c.output(timeout: Duration.ms(5))) }
+            else if which == 10 { (move c).detach() }
+            else if which == 11 { said(label, c.output()) }
+            else if which == 12 { said(label, c.stdin!.write("a")) }
+            else if which == 13 { said(label, c.stdout!.read()) }
+        }
+    }
+}
+
+func round() unsafe {
+    var i = 0
+    while i < 19 {
+        with_directory(i)
+        i = i + 1
+    }
+    said("Directory.list", Directory.list(Path(s: "/anything")))
+    i = 0
+    while i < 23 {
+        with_file(i)
+        i = i + 1
+    }
+    i = 0
+    while i < 3 {
+        with_signal(i)
+        i = i + 1
+    }
+    // The children a call settles: one that is left running panics when it is dropped.
+    with_child(0)
+    with_child(1)
+    with_child(7)
+    with_child(8)
+    with_child(9)
+    with_child(11)
+}
+
+func main() unsafe {
+    late(true)
+    print("outside a task")
+    round()
+    print("in a task")
+    var group = TaskGroup()
+    let handle = group.spawn(round())
+    handle.join()
+}

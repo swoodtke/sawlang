@@ -1,0 +1,74 @@
+// probe: custom
+// about: std's sockets and name lookup over a runtime of the program's own whose network seams answer `Unsupported`: every call is an `Err` of the kind `Unsupported`, in a task and out of one, whether the call that opens a socket is refused or a call on a socket it opened is, and its code is 0 and never the one an earlier failure stamped (SL-1483)
+// c helper: environment_provider.c
+// Built with `--runtime` against `unsupported_provider` and `cooperative_executor_seams`, so each
+// answer is the provider's own; the helper holds the offload that the name lookup runs on.
+import cooperative_executor_seams.{stamp_raw_code}
+import std.data.{Data}
+import std.duration.{Duration}
+import std.net.{IoError, IoErrorKind, TcpListener, TcpStream}
+import unsupported_provider.{late, refuse_with}
+
+func said<T>(label: String, result: Result<T, IoError>) {
+    match result {
+        case Ok(_) -> print("{label}: ok"),
+        case Err(e) -> print("{label}: {e}, kind {e.kind() == IoErrorKind.Unsupported}, code {e.code()}")
+    }
+}
+
+func opened() unsafe {
+    said("listen", TcpListener.listen(0))
+    said("connect", TcpStream.connect("127.0.0.1", port: 9))
+    said("connect with a timeout", TcpStream.connect("127.0.0.1", port: 9, timeout: Duration.ms(5)))
+    said("connect by name", TcpStream.connect("localhost", port: 9))
+    said("pair", TcpStream.pair())
+}
+
+func on_what_opened() unsafe {
+    let payload = try! "x".to_data()
+    match TcpStream.pair() {
+        case Err(e) -> print("pair: {e}"),
+        case Ok(ends) -> {
+            said("read", ends.0.read())
+            said("read with a timeout", ends.0.read(Duration.ms(5)))
+            said("write", ends.0.write(payload))
+            said("write text", ends.0.write("x"))
+            said("set_no_delay", ends.0.set_no_delay(true))
+            said("set_keepalive", ends.0.set_keepalive(true))
+        }
+    }
+    match TcpListener.listen(0) {
+        case Err(e) -> print("listen: {e}"),
+        case Ok(listener) -> {
+            said("local_port", listener.local_port())
+            said("accept", listener.accept())
+            said("accept with a timeout", listener.accept(Duration.ms(5)))
+        }
+    }
+    said("connect", TcpStream.connect("127.0.0.1", port: 9))
+    said("connect with a timeout", TcpStream.connect("127.0.0.1", port: 9, timeout: Duration.ms(5)))
+}
+
+func round() unsafe {
+    print("refused at the opening:")
+    opened()
+    late(true)
+    print("refused on what was opened:")
+    on_what_opened()
+    late(false)
+}
+
+func main() unsafe {
+    stamp_raw_code(6)
+    print("outside a task")
+    round()
+    print("in a task")
+    var group = TaskGroup()
+    let handle = group.spawn(round())
+    handle.join()
+    print("another refusal keeps the code of its own failure:")
+    refuse_with(19)
+    said("listen", TcpListener.listen(0))
+    refuse_with(25)
+    said("listen", TcpListener.listen(0))
+}

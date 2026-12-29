@@ -1,0 +1,12 @@
+// probe: custom
+// about: `TaskGroup(threads:)` over a runtime whose thread seams answer `Unsupported` panics saying the system has no threads, and never an error number that is no cause (SL-1483)
+// c helper: environment_provider.c
+// Built with `--runtime` against `unsupported_provider` and `cooperative_executor_seams`: the
+// pool's lock is the first seam the group asks, and the group has no `Err` to give for it.
+import cooperative_executor_seams
+import unsupported_provider
+
+func main() {
+    let _ = try! TaskGroup(threads: 4)
+    print("a pool was made")
+}

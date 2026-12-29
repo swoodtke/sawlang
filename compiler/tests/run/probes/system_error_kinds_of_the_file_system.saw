@@ -9,7 +9,7 @@
 // prints: write past the size a file may reach: file too large
 // prints: the host's numbers, as tags: 25 25 25 26 27 28 29 30 31 31 32 11 10
 // prints: the eight kinds, in words: not supported, is a directory, not a directory, directory not empty, different file system, read-only file system, no space left, file too large
-// prints: an IoError keeps them as they were: other error other error other error other error other error other error resources exhausted other error
+// prints: an IoError keeps them as they were: not supported other error other error other error other error other error resources exhausted other error
 // prints: tag 33 is Unknown: other error
 // Each of the first four is a real call on a scratch directory of the program's
 // own, named by its pid under the temporary root. The rename goes from there to

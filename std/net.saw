@@ -23,7 +23,7 @@
 
 import std.data.{Data}
 public import std.duration.{Timed}
-import std.systemerror.{append_subject, system_error_kind}
+import std.systemerror.{append_subject, raw_code_behind, system_error_kind}
 import std.task.{IoWaitOutcome, io_wait, yield_now}
 
 extern "C" {
@@ -49,10 +49,6 @@ extern "C" {
 
     // The monotonic clock, in nanoseconds: the one a park's deadline is read on.
     func __saw_rt_clock_monotonic_nanos() safe -> Int64
-
-    // The raw platform code behind the tag a failing seam just returned, on
-    // this thread; anything that runs in between may replace it.
-    func __saw_rt_last_raw_code() safe -> Int
 
     // The io budget (runtime/common/op_budget.saw): a tick answers nonzero
     // once a run of operations that never parked has used the budget up.
@@ -155,7 +151,11 @@ public enum IoErrorKind {
     /// The descriptor is closed or was never open.
     case InvalidDescriptor,
     /// The device or disk failed the transfer.
-    case InputOutputFailed
+    case InputOutputFailed,
+    /// The system does not do this: it has no sockets, signals or other thing
+    /// the operation asks for, as against one it refuses to do for this caller
+    /// or this argument.
+    case Unsupported
 }
 
 extension IoErrorKind {
@@ -193,7 +193,7 @@ extension IoErrorKind {
             case NotExecutable -> IoErrorKind.Unknown,
             case InvalidUtf8 -> IoErrorKind.Unknown,
             case LimitReached -> IoErrorKind.Unknown,
-            case Unsupported -> IoErrorKind.Unknown,
+            case Unsupported -> IoErrorKind.Unsupported,
             case IsDirectory -> IoErrorKind.Unknown,
             case NotDirectory -> IoErrorKind.Unknown,
             case DirectoryNotEmpty -> IoErrorKind.Unknown,
@@ -229,7 +229,8 @@ extension IoErrorKind {
             case HostDown -> "host is down",
             case NetworkDown -> "network is down",
             case InvalidDescriptor -> "invalid descriptor",
-            case InputOutputFailed -> "input/output failed"
+            case InputOutputFailed -> "input/output failed",
+            case Unsupported -> "not supported"
         }
     }
 }
@@ -271,7 +272,8 @@ extension IoError {
     }
 
     /// Returns the platform's own code for the failure, or 0 where there is
-    /// none, as for a failure std raised itself.
+    /// none, as for a failure std raised itself and for `Unsupported`, whose
+    /// number differs between hosts and is never reported.
     ///
     /// The number is not portable: `ECONNREFUSED` is 61 on macOS and 111 on
     /// Linux. Log it, and branch on `kind()`.
@@ -287,14 +289,14 @@ extension IoError {
     /// between may replace it. A failure no operation reported takes
     /// `of(syscall:kind:)`.
     public static func of(syscall: String, tag: Int) -> IoError {
-        IoError(syscall: syscall, subject: None, kind: IoErrorKind.of(tag), code: raw_code_now())
+        IoError(syscall: syscall, subject: None, kind: IoErrorKind.of(tag), code: raw_code_now(tag))
     }
 
     /// Returns the error for `syscall`, given `subject`, from the portable
     /// tag a failing runtime operation just returned, on the terms of
     /// `of(syscall:tag:)`.
     public static func of(syscall: String, subject: String, tag: Int) -> IoError {
-        IoError(syscall: syscall, subject: subject, kind: IoErrorKind.of(tag), code: raw_code_now())
+        IoError(syscall: syscall, subject: subject, kind: IoErrorKind.of(tag), code: raw_code_now(tag))
     }
 
     /// Returns an error for `syscall` of the given `kind`, for a failure the
@@ -348,10 +350,10 @@ extension IoError: Error {
     }
 }
 
-// The raw code the runtime captured with the last tag, or 0 when it does not
-// fit an `Int32`: a diagnostic field must not be able to panic.
-func raw_code_now() -> Int32 {
-    Int32.from(__saw_rt_last_raw_code()) ?? 0
+// The raw code behind `tag` (`raw_code_behind`), or 0 when it does not fit an
+// `Int32`: a diagnostic field must not be able to panic.
+func raw_code_now(tag: Int) -> Int32 {
+    Int32.from(raw_code_behind(tag)) ?? 0
 }
 
 // A wait the task's cancellation cut short. Nothing classified an errno, so

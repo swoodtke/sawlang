@@ -14799,6 +14799,11 @@ on its own behalf such as a park cut short by cancellation. Log the code, branch
 on the kind. Growth is loud: promoting a code out of `Unknown` into a new kind
 breaks an exhaustive match at compile time instead of silently rerouting it.
 
+`IoErrorKind.Unsupported` is a system that has no such operation: a runtime
+with no sockets or no signals answers it, as against one that refuses for this
+caller or this argument. Every `IoError` of that kind has `code()` `0`, since
+the number that names it differs between hosts and is never reported.
+
 User code builds an `IoError` with `IoError.of(syscall:kind:)`, or
 `IoError.of(syscall:subject:kind:)` to name what the operation was given, for
 a test double or a failure of its own. The result's `code()` is `0`.

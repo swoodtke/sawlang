@@ -1,6 +1,6 @@
 # The cone of compiler/driver/src/main.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 672 declarations in 30 modules
+# 673 declarations in 30 modules
 
 std.alloc: 9
   extern __saw_rt_alloc
@@ -645,9 +645,10 @@ std.stringbuilder: 24
   method StringBuilder.set
   struct StringBuilder
 
-std.systemerror: 9
+std.systemerror: 10
   enum SystemErrorKind
   extern __saw_rt_last_raw_code
+  func raw_code_behind
   func system_error_kind
   method SystemError.kind
   method SystemError.of

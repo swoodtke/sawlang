@@ -7420,6 +7420,237 @@ def check_environment_provider(failures, counts):
         counts["run runtime providers linked"] = counts.get("run runtime providers linked", 0) + 1
 
 
+# The providers that answer `Unsupported`: a program over a runtime of its own whose seams outside
+# the core refuse every call meets `Err` of that kind, with code 0, whatever the seam, in a task and
+# out of one; where a call has no `Err` to give it panics and says what the system lacks (SL-1483).
+NETWORK_PROBE = "runtime_provider_network.saw"
+UNSUPPORTED_PROBE = "runtime_provider_unsupported.saw"
+UNSUPPORTED_HANDLES_PROBE = "runtime_provider_unsupported_handles.saw"
+NO_THREADS_PROBE = "runtime_provider_no_threads.saw"
+NO_PROCESSES_PROBE = "runtime_provider_no_processes.saw"
+UNSUPPORTED_HELPER = "environment_provider.c"
+UNSUPPORTED_SEAMS = ("__saw_rt_tcp_listen_with", "__saw_rt_proc_identity", "__saw_rt_pthread_mutex_init_default",
+                     "__saw_rt_signal_number", "__saw_rt_fs_open")
+
+UNSUPPORTED_ROUND = (
+    b"File.open: not supported code 0\n"
+    b"File.create: not supported code 0\n"
+    b"File.open_append: not supported code 0\n"
+    b"File.exists: = false\n"
+    b"File.metadata(path): not supported code 0\n"
+    b"File.permits: not supported code 0\n"
+    b"File.read_symbolic_link: not supported code 0\n"
+    b"File.create_hard_link: not supported code 0\n"
+    b"File.create_symbolic_link: not supported code 0\n"
+    b"File.set_mode: not supported code 0\n"
+    b"File.set_times: not supported code 0\n"
+    b"File.set_owner: not supported code 0\n"
+    b"File.remove: not supported code 0\n"
+    b"File.rename: not supported code 0\n"
+    b"File.inherited: not supported code 0\n"
+    b"File.pipe: not supported code 0\n"
+    b"stdin.read: not supported code 0\n"
+    b"stdin.read(size): not supported code 0\n"
+    b"stdin.metadata: not supported code 0\n"
+    b"stdin.duplicate: not supported code 0\n"
+    b"stdin.seek_start: not supported code 0\n"
+    b"stdin.position: not supported code 0\n"
+    b"stdin.lock: not supported code 0\n"
+    b"stdin.try_lock: not supported code 0\n"
+    b"stdin.unlock: not supported code 0\n"
+    b"stdin.watch: not supported code 0\n"
+    b"stdin.is_terminal: = false\n"
+    b"stdout.write: not supported code 0\n"
+    b"Terminal.of(stdout): ok\n"
+    b"Directory.list: not supported code 0\n"
+    b"Directory.create: not supported code 0\n"
+    b"Directory.create_all: not supported code 0\n"
+    b"Directory.remove: not supported code 0\n"
+    b"Directory.remove_all: not supported code 0\n"
+    b"Directory.current: not supported code 0\n"
+    b"Directory.set_current: not supported code 0\n"
+    b"Directory.exists: = false\n"
+    b"Directory.open: not supported code 0\n"
+    b"Path.canonical: not supported code 0\n"
+    b"Env.get: not supported code 0\n"
+    b"Env.set: not supported code 0\n"
+    b"Env.unset: not supported code 0\n"
+    b"Env.contains: = false\n"
+    b"Env.variables: not supported code 0\n"
+    b"Env.system: not supported code 0\n"
+    b"Env.executable_path: not supported code 0\n"
+    b"Env.core_count: = true\n"
+    b"Account.user_name: not supported code 0\n"
+    b"Account.group_name: not supported code 0\n"
+    b"Account.user_id: not supported code 0\n"
+    b"Account.group_id: not supported code 0\n"
+    b"Terminal.controlling: not supported code 0\n"
+    b"Process.creation_mask: not supported code 0\n"
+    b"Process.set_creation_mask: not supported code 0\n"
+    b"Process.identity: not supported code 0\n"
+    b"Process.signal: not supported code 0\n"
+    b"Process.signal_group: not supported code 0\n"
+    b"Process.exists: not supported code 0\n"
+    b"Process.lead_group: not supported code 0\n"
+    b"Command.output: not supported code 0\n"
+    b"Command.output_bytes: not supported code 0\n"
+    b"Command.spawn: not supported code 0\n"
+    b"Command.wait: not supported code 0\n"
+    b"Command.pipe_stdin.spawn: not supported code 0\n"
+    b"Command.redirect_stdin(File): not supported code 0\n"
+    b"Signal.is_ignored: = false\n"
+    b"SignalWatch.watch: not supported code 0\n"
+    b"Signal.send_to_self: not supported code 0\n"
+    b"SystemSignal.named: = true\n"
+    b"SystemSignal.all: = 0\n"
+    b"TcpStream.connect(ip): not supported code 0\n"
+    b"TcpStream.connect(name): not supported code 0\n"
+    b"TcpListener.listen: not supported code 0\n"
+    b"TcpStream.pair: not supported code 0\n"
+    b"console.read_line: not supported code 0\n"
+    b"console.read_all: not supported code 0\n"
+    b"Thread.spawn: pthread_create failed (not supported)\n"
+    b"Timestamp.now: = true\n"
+)
+
+UNSUPPORTED_END = (
+    b"end\n"
+)
+
+HANDLES_ROUND = (
+    b"Directory.metadata: not supported code 0\n"
+    b"Directory.open_parent: ok\n"
+    b"Directory.entries.next: not supported code 0\n"
+    b"Directory.open_directory: ok\n"
+    b"Directory.open_file: ok\n"
+    b"Directory.create_file: ok\n"
+    b"Directory.create_new_file: ok\n"
+    b"Directory.remove_file: not supported code 0\n"
+    b"Directory.remove_directory: not supported code 0\n"
+    b"Directory.create_directory: not supported code 0\n"
+    b"Directory.rename: not supported code 0\n"
+    b"Directory.metadata(name): not supported code 0\n"
+    b"Directory.permits: not supported code 0\n"
+    b"Directory.read_symbolic_link: not supported code 0\n"
+    b"Directory.create_symbolic_link: not supported code 0\n"
+    b"Directory.create_hard_link: not supported code 0\n"
+    b"Directory.set_mode: not supported code 0\n"
+    b"Directory.set_times: not supported code 0\n"
+    b"Directory.set_owner: not supported code 0\n"
+    b"Directory.list: not supported code 0\n"
+    b"File.read: not supported code 0\n"
+    b"File.read(size): not supported code 0\n"
+    b"File.write: not supported code 0\n"
+    b"File.seek_start: not supported code 0\n"
+    b"File.seek_current: not supported code 0\n"
+    b"File.seek_end: not supported code 0\n"
+    b"File.position: not supported code 0\n"
+    b"File.metadata: not supported code 0\n"
+    b"File.duplicate: ok\n"
+    b"File.lock: not supported code 0\n"
+    b"File.try_lock: not supported code 0\n"
+    b"File.unlock: not supported code 0\n"
+    b"File.watch: ok\n"
+    b"File.close: ok\n"
+    b"FileWatch.wait(timeout): ok\n"
+    b"FileWatch.wait: ok\n"
+    b"Terminal.size: not supported code 0\n"
+    b"Terminal.path: not supported code 0\n"
+    b"Terminal.raw: not supported code 0\n"
+    b"Terminal.foreground_group: not supported code 0\n"
+    b"Terminal.set_foreground_group: not supported code 0\n"
+    b"File.pipe: not supported code 0\n"
+    b"File.inherited: not supported code 0\n"
+    b"SignalWatch.next: not supported code 0\n"
+    b"Signal.send_to_self: not supported code 0\n"
+    b"Signal.is_ignored: = false\n"
+    b"Child.wait: not supported code 0\n"
+    b"Child.wait(timeout): not supported code 0\n"
+    b"Child.wait_first: not supported code 0\n"
+    b"Child.output: not supported code 0\n"
+    b"Child.output(timeout): not supported code 0\n"
+    b"Command.output piped: not supported code 0\n"
+)
+
+NETWORK_ROUND = (
+    b"refused at the opening:\n"
+    b"listen: io error: listen \"127.0.0.1\" failed (not supported), kind true, code 0\n"
+    b"connect: io error: connect \"127.0.0.1\" failed (not supported), kind true, code 0\n"
+    b"connect with a timeout: io error: connect \"127.0.0.1\" failed (not supported), kind true, code 0\n"
+    b"connect by name: io error: resolve \"localhost\" failed (not supported), kind true, code 0\n"
+    b"pair: io error: socketpair failed (not supported), kind true, code 0\n"
+    b"refused on what was opened:\n"
+    b"read: io error: read failed (not supported), kind true, code 0\n"
+    b"read with a timeout: io error: read failed (not supported), kind true, code 0\n"
+    b"write: io error: write failed (not supported), kind true, code 0\n"
+    b"write text: io error: write failed (not supported), kind true, code 0\n"
+    b"set_no_delay: io error: set_no_delay failed (not supported), kind true, code 0\n"
+    b"set_keepalive: io error: set_keepalive failed (not supported), kind true, code 0\n"
+    b"local_port: io error: getsockname failed (not supported), kind true, code 0\n"
+    b"accept: io error: accept failed (not supported), kind true, code 0\n"
+    b"accept with a timeout: io error: accept failed (not supported), kind true, code 0\n"
+    b"connect: io error: connect \"127.0.0.1\" failed (not supported), kind true, code 0\n"
+    b"connect with a timeout: io error: connect \"127.0.0.1\" failed (not supported), kind true, code 0\n"
+)
+
+NETWORK_END = (
+    b"another refusal keeps the code of its own failure:\n"
+    b"listen: io error: listen \"127.0.0.1\" failed (timed out), kind false, code 6\n"
+    b"listen: io error: listen \"127.0.0.1\" failed (not supported), kind true, code 0\n"
+)
+
+
+NETWORK_LINES = (b"outside a task\n" + NETWORK_ROUND + b"in a task\n" + NETWORK_ROUND
+                 + NETWORK_END)
+UNSUPPORTED_LINES = (b"outside a task\n" + UNSUPPORTED_ROUND + b"in a task\n"
+                     + UNSUPPORTED_ROUND + UNSUPPORTED_END)
+UNSUPPORTED_HANDLES_LINES = (b"outside a task\n" + HANDLES_ROUND + b"in a task\n"
+                             + HANDLES_ROUND)
+NO_THREADS_PANIC = "TaskGroup(threads:): this system has no threads"
+NO_PROCESSES_LINES = b"identity: not supported\n"
+NO_PROCESSES_PANIC = "Process.id: not supported: this system has no processes"
+
+
+def check_unsupported_provider(name, binary_stem, expected, panic=None):
+    """The check of one probe over `unsupported_provider.saw`, built with `--runtime` and the offload
+    helper at -O0 and -O2: sawc prints nothing, the binary defines `UNSUPPORTED_SEAMS` itself, and
+    it prints `expected`. With `panic`, it ends in that panic after printing."""
+    def check(failures, counts):
+        probe = os.path.join(PROBES, name)
+        mach_o = "-apple-" in build.clang_triple(TARGET or build.host_triple())
+        for speed in ("-O0", "-O2"):
+            where = "run %s --runtime %s" % (rel(probe), speed)
+            binary = os.path.join(OUT, binary_stem + speed[1:])
+            built, binary, said = build_with_helper(probe, speed, os.path.join(PROBES, UNSUPPORTED_HELPER),
+                                                    binary, flags=["--runtime"])
+            if not built or said:
+                failures.append("%s: sawc does not build it: %s" % (where, said[:300]))
+                continue
+            symbols, why = object_symbols(binary, mach_o)
+            if symbols is None:
+                failures.append("%s: nm cannot read the binary: %s" % (where, why))
+                continue
+            missing = [seam for seam in UNSUPPORTED_SEAMS if symbols.get(seam) != "T"]
+            if missing:
+                failures.append("%s: the binary does not define %s itself" % (where, ", ".join(missing)))
+                continue
+            code, out, err = execute(binary)
+            if panic is None:
+                if code != 0 or out != expected:
+                    failures.append("%s: the binary exits %s, not 0: %s%s"
+                                    % (where, code, output_difference(out, expected), stderr_tail(code, err)))
+                    continue
+            else:
+                text = err.decode("utf-8", "replace") if isinstance(err, bytes) else err
+                if code in (0, None) or out != expected or panic not in text:
+                    failures.append("%s: the binary exits %s, not in a panic saying `%s`: %s%s"
+                                    % (where, code, panic, output_difference(out, expected),
+                                       stderr_tail(code, err, status=-1)))
+                    continue
+            counts["run runtime providers linked"] = counts.get("run runtime providers linked", 0) + 1
+    return check
+
+
 # The cooperative-executor provider probes: a cooperative group built against
 # `cooperative_executor_seams`, which defines no thread, pthread or offload
 # seam, and its pool twin, refused naming the thread seam.
@@ -9690,6 +9921,14 @@ CUSTOM_PROBES = {
     DESCRIPTORS_PROBE: check_descriptors_provider,
     DIRECTORY_PROBE: check_directory_provider,
     ENVIRONMENT_PROBE: check_environment_provider,
+    NETWORK_PROBE: check_unsupported_provider(NETWORK_PROBE, "network_provider", NETWORK_LINES),
+    UNSUPPORTED_PROBE: check_unsupported_provider(UNSUPPORTED_PROBE, "unsupported_provider", UNSUPPORTED_LINES),
+    UNSUPPORTED_HANDLES_PROBE: check_unsupported_provider(UNSUPPORTED_HANDLES_PROBE, "unsupported_handles_provider",
+                                                          UNSUPPORTED_HANDLES_LINES),
+    NO_THREADS_PROBE: check_unsupported_provider(NO_THREADS_PROBE, "no_threads_provider", b"",
+                                                 panic=NO_THREADS_PANIC),
+    NO_PROCESSES_PROBE: check_unsupported_provider(NO_PROCESSES_PROBE, "no_processes_provider", NO_PROCESSES_LINES,
+                                                   panic=NO_PROCESSES_PANIC),
     POOL_REFUSED_PROBE: check_pool_provider_refused,
     **{name: check_background_provider(name) for name in BACKGROUND_PROVIDERS},
     "executable_path.saw": check_executable_path,

@@ -18,6 +18,11 @@ extern "C" {
     func malloc(size: Int) -> UnsafePointer<Int8>
     func free(ptr: UnsafePointer<Int8>)
     func __saw_rt_last_syserror() safe -> Int
+    // The negated tag of a refusal the runtime makes itself, its raw code stamped 0 (shim.c).
+    func __saw_refuse(tag: Int) safe -> Int
+    // An error number classified as `__saw_rt_last_syserror` classifies errno,
+    // its raw code stamped (shim.c).
+    func __saw_classify_code(code: Int) safe -> Int
 }
 
 static IN_CLOEXEC: Int32 = 0x80000
@@ -32,6 +37,9 @@ static MAX_DESCRIPTOR: Int = 2147483647
 static INVALID_TAG: Int = 14
 static NOT_FOUND_TAG: Int = 10
 static EXHAUSTED_TAG: Int = 15
+
+// ENOMEM on both hosts: the code of an allocation refused.
+static ENOMEM_CODE: Int = 12
 static UNSUPPORTED_TAG: Int = 25
 static STORAGE_FULL_TAG: Int = 31
 
@@ -70,7 +78,7 @@ func fd_path(fd: Int, buffer: UnsafePointer<Int8>) unsafe {
 @export("__saw_rt_fs_change_fd")
 func rt_fs_change_fd(fd: Int) unsafe -> Int {
     if fd < 0 || fd > MAX_DESCRIPTOR {
-        return 0 - INVALID_TAG
+        return __saw_refuse(INVALID_TAG)
     }
     // /proc/self/fd/N is also missing for a descriptor that is not open, which
     // is not the same answer as a system with no /proc.
@@ -79,7 +87,7 @@ func rt_fs_change_fd(fd: Int) unsafe -> Int {
     }
     let path = malloc(PROC_PATH_SIZE)
     if (path as Int) == 0 {
-        return 0 - EXHAUSTED_TAG
+        return 0 - __saw_classify_code(ENOMEM_CODE)
     }
     fd_path(fd, path)
     let watch = inotify_init1(IN_CLOEXEC | IN_NONBLOCK)

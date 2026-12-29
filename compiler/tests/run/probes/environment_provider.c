@@ -1,6 +1,7 @@
-/* The C half of environment_provider.saw: the blocking-extern offload, which Saw cannot write
- * since it cannot call the thunk's function pointer. Each call runs on the caller's thread, to
- * its end, before `start` returns, so a job is done at once and nothing parks. */
+/* The C half of environment_provider.saw and unsupported_provider.saw: the blocking-extern
+ * offload, which Saw cannot write since it cannot call the thunk's function pointer. Each call
+ * runs on the caller's thread, to its end, before `start` returns, so a job is done at once and
+ * nothing parks. */
 #include <stdlib.h>
 #include <unistd.h>
 

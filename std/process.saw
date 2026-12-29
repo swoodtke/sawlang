@@ -434,7 +434,9 @@ extension Process {
         before
     }
 
-    /// Returns this process's id.
+    /// Returns this process's id. It has no `Err` to give, so a runtime with no
+    /// processes, which answers `Unsupported`, panics with "not supported"; ask
+    /// `Process.identity` where that can happen.
     ///
     /// ```saw-fragment
     /// let id = Process.id()
@@ -442,6 +444,9 @@ extension Process {
     public static func id() unsafe -> Int {
         var words: [Int; 1] = [0]
         let filled = __saw_rt_proc_identity((&var words[0]) as UnsafePointer<Int>, 1)
+        if filled < 0 && system_error_kind(0 - filled) == SystemErrorKind.Unsupported {
+            panic("Process.id: not supported: this system has no processes")
+        }
         if filled != 1 {
             panic("Process.id: the runtime filled {} words of 1", filled)
         }

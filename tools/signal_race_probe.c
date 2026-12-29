@@ -44,6 +44,10 @@ long __saw_rt_last_syserror(void);
 long __saw_rt_last_syserror(void) {
     return 0;
 }
+long __saw_rt_last_raw_code(void);
+long __saw_rt_last_raw_code(void) {
+    return 0;
+}
 
 /* The shim's signal surface. */
 long __saw_rt_signal_number(long tag);

@@ -58,6 +58,9 @@ extern "C" {
     func __saw_rt_set_nonblocking(fd: Int) -> Int
     func __saw_rt_sin_set_family(buf: UnsafePointer<Int8>)
     func __saw_rt_last_syserror() safe -> Int
+    // The negated tag of a refusal the runtime makes itself, its raw code
+    // stamped 0 (shim.c).
+    func __saw_refuse(tag: Int) safe -> Int
     // What the open file behind a descriptor is open for (shim.c): 1 reading, 2
     // writing, 3 both, or the negated tag.
     func __saw_descriptor_access(fd: Int) -> Int
@@ -202,8 +205,11 @@ func descriptor_in_range(fd: Int) -> Bool {
     fd >= 0 && fd <= MAX_INT32
 }
 
+// EBADF on both hosts: what a thread's own read of a descriptor open for writing stamps.
+static EBADF_CODE: Int = 9
+
 func invalid_argument() -> Int {
-    0 - ((SysError.Invalid as UInt8) as Int)
+    __saw_refuse((SysError.Invalid as UInt8) as Int)
 }
 
 // An `addr`:`port` sockaddr with the OS-correct family prefix. `addr` is in
@@ -271,7 +277,7 @@ func rt_socket_set_option(fd: Int, option: Int, value: Int) unsafe -> Int {
     let level = __saw_sockopt_level(option)
     let name = __saw_sockopt_name(option)
     if level < 0 || name < 0 {
-        return 0 - (SysError.Invalid as UInt8) as Int
+        return invalid_argument()
     }
     var v: Int32 = value as Int32
     if setsockopt(fd as Int32, level as Int32, name as Int32,
@@ -475,7 +481,7 @@ func rt_tcp_socketpair(fds_out: UnsafePointer<Int>) unsafe -> Int {
 @export("__saw_rt_resolve_ipv4")
 func rt_resolve_ipv4(host: UnsafePointer<Int8>, out: UnsafePointer<UInt32>, max: Int) unsafe -> Int {
     if max <= 0 {
-        return 0 - ((SysError.Invalid as UInt8) as Int)
+        return invalid_argument()
     }
     var hints = AddrInfoHints(flags: 0 as Int32, family: AF_INET,
                               socktype: SOCK_STREAM, protocol: PROTO_DEFAULT,
@@ -489,10 +495,11 @@ func rt_resolve_ipv4(host: UnsafePointer<Int8>, out: UnsafePointer<UInt32>, max:
     if rc != (0 as Int32) {
         // EAI_SYSTEM answers 0: its cause is in errno, read on the next line
         // with nothing in between.
-        var tag = __saw_gai_tag(rc as Int)
-        if tag == 0 {
-            tag = __saw_rt_last_syserror()
+        let named = __saw_gai_tag(rc as Int)
+        if named != 0 {
+            return __saw_refuse(named)
         }
+        var tag = __saw_rt_last_syserror()
         if tag == 0 {
             tag = (SysError.Other as UInt8) as Int
         }
@@ -528,7 +535,7 @@ func rt_resolve_ipv4(host: UnsafePointer<Int8>, out: UnsafePointer<UInt32>, max:
 func rt_fs_open(path: UnsafePointer<Int8>, mode: Int, perm: Int) unsafe -> Int {
     let flags = __saw_open_flags(mode)
     if flags < 0 || perm < 0 || perm > MAX_PERMISSION {
-        return 0 - ((SysError.Invalid as UInt8) as Int)
+        return invalid_argument()
     }
     while {
         let fd = open(path, flags as Int32, perm)
@@ -639,7 +646,7 @@ func rt_fs_rename(oldpath: UnsafePointer<Int8>, newpath: UnsafePointer<Int8>) un
 @export("__saw_rt_fs_mkdir")
 func rt_fs_mkdir(path: UnsafePointer<Int8>, mode: Int) unsafe -> Int {
     if mode < 0 || mode > MAX_PERMISSION {
-        return 0 - ((SysError.Invalid as UInt8) as Int)
+        return invalid_argument()
     }
     if mkdir(path, mode) == (0 as Int32) {
         0
@@ -808,7 +815,7 @@ func rt_fs_readable(fd: Int, wait: Int) unsafe -> Int {
             // A descriptor open for writing only is never readable, and a read
             // of it says so at once, as in a thread.
             if __saw_descriptor_access(fd) == ACCESS_WRITING {
-                return 0 - ((SysError.InvalidDescriptor as UInt8) as Int)
+                return 0 - __saw_classify_code(EBADF_CODE)
             }
             // Asked before the unbounded wait too, which would never hear of
             // such a FIFO's end.

@@ -1,0 +1,66 @@
+// probe: stated
+// about: an error the runtime makes itself, rather than one the system gave, reads code 0 right after an error that had a number, one the system gave and the runtime maps keeps its number, and so does one that a blocking call was given on a thread of its own (SL-1483)
+// speeds: -O0 -O2
+// prints: stale: 2
+// prints: user_name(-1): invalid argument, code 0
+// prints: group_name(5000000000): invalid argument, code 0
+// prints: inherited(77): invalid descriptor, code 9
+// prints: set_mode(07777 + 1): invalid argument, code 0
+// prints: set_owner(5000000000): invalid argument, code 0
+// prints: exists(5000000000): invalid argument, code 0
+// prints: signal(5000000000): invalid argument, code 0
+// prints: listen(99999): invalid argument, code 0
+// prints: a lock of descriptor 999, asked on a thread of its own: tag 22, code 9
+import std.account.{Account}
+import std.file.{File}
+import std.net.{TcpListener}
+import std.path.{Path}
+import std.process.{Process}
+import std.signal.{SystemSignal}
+import std.systemerror.{SystemError}
+
+extern "C" {
+    blocking func __saw_rt_fs_lock(fd: Int) safe -> Int
+    func __saw_rt_last_raw_code() safe -> Int
+}
+
+// No descriptor of this program has it.
+static NOT_OPEN: Int = 999
+
+// The code of an error that the system gave: a file that is not there.
+func stale() -> Int {
+    match File.open(Path(s: "/no/such/file")) { case Ok(_) -> 0, case Err(e) -> e.code() }
+}
+
+func said<T>(label: String, result: Result<T, SystemError>) {
+    match result {
+        case Ok(_) -> print("{label}: ok"),
+        case Err(e) -> print("{label}: {e.kind()}, code {e.code()}")
+    }
+}
+
+func main() {
+    print("stale: {stale()}")
+    let _ = stale()
+    said("user_name(-1)", Account.user_name(-1))
+    let _ = stale()
+    said("group_name(5000000000)", Account.group_name(5_000_000_000))
+    let _ = stale()
+    said("inherited(77)", File.inherited(number: 77))
+    let _ = stale()
+    said("set_mode(07777 + 1)", File.set_mode(Path(s: "/no/such/file"), mode: 0o10000))
+    let _ = stale()
+    said("set_owner(5000000000)", File.set_owner(Path(s: "/no/such/file"), owner: 5_000_000_000))
+    let _ = stale()
+    said("exists(5000000000)", Process.exists(5_000_000_000))
+    let _ = stale()
+    said("signal(5000000000)", Process.signal(5_000_000_000, SystemSignal.named("TERM")!))
+    let _ = stale()
+    match TcpListener.listen(99_999) {
+        case Ok(_) -> print("listen(99999): ok"),
+        case Err(e) -> print("listen(99999): {e.kind()}, code {e.code()}")
+    }
+    let _ = stale()
+    let answer = __saw_rt_fs_lock(NOT_OPEN)
+    print("a lock of descriptor {NOT_OPEN}, asked on a thread of its own: tag {0 - answer}, code {__saw_rt_last_raw_code()}")
+}

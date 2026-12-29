@@ -16,6 +16,8 @@
 extern "C" {
     func pidfd_open(pid: Int32, flags: UInt32) safe -> Int32
     func __saw_rt_last_syserror() safe -> Int
+    // The negated tag of a refusal the runtime makes itself, its raw code stamped 0 (shim.c).
+    func __saw_refuse(tag: Int) safe -> Int
 }
 
 // A process id is a C `int` above zero; anything else is `-Invalid` (tag 14,
@@ -27,7 +29,7 @@ static INVALID_TAG: Int = 14
 @export("__saw_rt_proc_exit_fd")
 func rt_proc_exit_fd(pid: Int) unsafe -> Int {
     if pid < 1 || pid > MAX_PROCESS_ID {
-        return 0 - INVALID_TAG
+        return __saw_refuse(INVALID_TAG)
     }
     let fd = pidfd_open(pid as Int32, 0 as UInt32)
     if fd < (0 as Int32) {

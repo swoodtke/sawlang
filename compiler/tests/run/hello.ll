@@ -1114,18 +1114,19 @@ bb1:
   call void @"saw std.systemerror.system_error_kind(tag: Int)"(ptr %l6, i64 %t1)
   br label %bb2
 bb2:
-  %t2 = call i64 @__saw_rt_last_raw_code()
-  store i64 %t2, ptr %l7
+  %t2 = load i64, ptr %l2
+  %t3 = call i64 @"saw std.systemerror.raw_code_behind(tag: Int)"(i64 %t2)
+  store i64 %t3, ptr %l7
   br label %bb3
 bb3:
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l8, ptr align 8 %l4, i64 8, i1 false)
-  %t3 = getelementptr i8, ptr %l8, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %t3, ptr align 8 %l5, i64 16, i1 false)
-  %t4 = getelementptr i8, ptr %l8, i64 24
-  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %t4, ptr align 4 %l6, i64 4, i1 false)
-  %t5 = getelementptr i8, ptr %l8, i64 32
-  %t6 = load i64, ptr %l7
-  store i64 %t6, ptr %t5
+  %t4 = getelementptr i8, ptr %l8, i64 8
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %t4, ptr align 8 %l5, i64 16, i1 false)
+  %t5 = getelementptr i8, ptr %l8, i64 24
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %t5, ptr align 4 %l6, i64 4, i1 false)
+  %t6 = getelementptr i8, ptr %l8, i64 32
+  %t7 = load i64, ptr %l7
+  store i64 %t7, ptr %t6
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l0, ptr align 8 %l8, i64 40, i1 false)
   call void @"saw drop glue String"(ptr %l1)
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 40, i1 false)
@@ -1249,7 +1250,7 @@ bb2:
   br i1 %t6, label %forced.0, label %unforced.1
 unforced.1:
   %t7 = getelementptr i8, ptr %l6, i64 8
-  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 371, ptr %t7)
+  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 383, ptr %t7)
   unreachable
 forced.0:
   %t8 = getelementptr i8, ptr %l6, i64 8
@@ -1295,7 +1296,7 @@ bb7:
   br i1 %t27, label %forced.3, label %unforced.4
 unforced.4:
   %t28 = getelementptr i8, ptr %l12, i64 8
-  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 373, ptr %t28)
+  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 385, ptr %t28)
   unreachable
 forced.3:
   %t29 = getelementptr i8, ptr %l12, i64 8
@@ -1325,7 +1326,7 @@ bb10:
   br i1 %t39, label %forced.5, label %unforced.6
 unforced.6:
   %t40 = getelementptr i8, ptr %l18, i64 8
-  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 375, ptr %t40)
+  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 387, ptr %t40)
   unreachable
 forced.5:
   %t41 = getelementptr i8, ptr %l18, i64 8
@@ -1339,7 +1340,7 @@ bb11:
   br i1 %t44, label %forced.7, label %unforced.8
 unforced.8:
   %t45 = getelementptr i8, ptr %l21, i64 8
-  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 377, ptr %t45)
+  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 389, ptr %t45)
   unreachable
 forced.7:
   %t46 = getelementptr i8, ptr %l21, i64 8
@@ -1363,7 +1364,7 @@ bb13:
   br i1 %t54, label %forced.9, label %unforced.10
 unforced.10:
   %t55 = getelementptr i8, ptr %l26, i64 8
-  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 378, ptr %t55)
+  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 390, ptr %t55)
   unreachable
 forced.9:
   %t56 = getelementptr i8, ptr %l26, i64 8
@@ -1429,7 +1430,7 @@ bb25:
   br i1 %t81, label %forced.11, label %unforced.12
 unforced.12:
   %t82 = getelementptr i8, ptr %l32, i64 8
-  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 384, ptr %t82)
+  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 396, ptr %t82)
   unreachable
 forced.11:
   %t83 = getelementptr i8, ptr %l32, i64 8
@@ -1451,7 +1452,7 @@ bb26:
   br i1 %t92, label %forced.13, label %unforced.14
 unforced.14:
   %t93 = getelementptr i8, ptr %l36, i64 8
-  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 385, ptr %t93)
+  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 397, ptr %t93)
   unreachable
 forced.13:
   %t94 = getelementptr i8, ptr %l36, i64 8
@@ -1464,7 +1465,7 @@ bb27:
   br i1 %t97, label %forced.15, label %unforced.16
 unforced.16:
   %t98 = getelementptr i8, ptr %l39, i64 8
-  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 387, ptr %t98)
+  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 399, ptr %t98)
   unreachable
 forced.15:
   %t99 = getelementptr i8, ptr %l39, i64 8
@@ -2111,6 +2112,40 @@ bb63:
   br label %bb1
 }
 
+define internal i64 @"saw std.systemerror.raw_code_behind(tag: Int)"(i64 %p1) #0 {
+entry:
+  %l0 = alloca i64, align 8
+  %l1 = alloca i64, align 8
+  %l2 = alloca i8, align 1
+  %l3 = alloca i64, align 8
+  store i64 %p1, ptr %l1
+  br label %bb0
+bb0:
+  %t0 = load i64, ptr %l1
+  %t1 = load i64, ptr @"static std.systemerror.TAG_UNSUPPORTED"
+  %t2 = icmp eq i64 %t0, %t1
+  %t3 = zext i1 %t2 to i8
+  store i8 %t3, ptr %l2
+  %t4 = load i8, ptr %l2
+  %t5 = icmp ne i8 %t4, 0
+  br i1 %t5, label %bb2, label %bb3
+bb1:
+  %t6 = call i64 @__saw_rt_last_raw_code()
+  store i64 %t6, ptr %l3
+  br label %bb4
+bb2:
+  store i64 0, ptr %l0
+  %t7 = load i64, ptr %l0
+  ret i64 %t7
+bb3:
+  br label %bb1
+bb4:
+  %t8 = load i64, ptr %l3
+  store i64 %t8, ptr %l0
+  %t9 = load i64, ptr %l0
+  ret i64 %t9
+}
+
 define internal void @"saw drop glue String"(ptr noalias %p1) #0 {
 entry:
   %l0 = alloca [0 x i8], align 1
@@ -2437,7 +2472,7 @@ bb6:
   %t18 = extractvalue { i64, i1 } %t16, 1
   br i1 %t18, label %check.0, label %checked.1
 check.0:
-  call void @__saw_fail_overflow(ptr @.bytes.11, i64 15, i64 402)
+  call void @__saw_fail_overflow(ptr @.bytes.11, i64 15, i64 414)
   unreachable
 checked.1:
   store i64 %t17, ptr %l14
@@ -2482,7 +2517,7 @@ bb14:
   br i1 %t31, label %forced.2, label %unforced.3
 unforced.3:
   %t32 = getelementptr i8, ptr %l18, i64 8
-  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 405, ptr %t32)
+  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 417, ptr %t32)
   unreachable
 forced.2:
   %t33 = getelementptr i8, ptr %l18, i64 8
@@ -2539,7 +2574,7 @@ bb21:
   %t57 = extractvalue { i64, i1 } %t55, 1
   br i1 %t57, label %check.4, label %checked.5
 check.4:
-  call void @__saw_fail_overflow(ptr @.bytes.11, i64 15, i64 416)
+  call void @__saw_fail_overflow(ptr @.bytes.11, i64 15, i64 428)
   unreachable
 checked.5:
   store i64 %t56, ptr %l38
@@ -2570,7 +2605,7 @@ bb24:
   br i1 %t69, label %forced.6, label %unforced.7
 unforced.7:
   %t70 = getelementptr i8, ptr %l32, i64 8
-  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 412, ptr %t70)
+  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 424, ptr %t70)
   unreachable
 forced.6:
   %t71 = getelementptr i8, ptr %l32, i64 8
@@ -2583,7 +2618,7 @@ bb25:
   br i1 %t74, label %forced.8, label %unforced.9
 unforced.9:
   %t75 = getelementptr i8, ptr %l36, i64 8
-  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 414, ptr %t75)
+  call void @"saw try failure std.alloc.AllocError"(ptr @.bytes.11, i64 15, i64 426, ptr %t75)
   unreachable
 forced.8:
   %t76 = getelementptr i8, ptr %l36, i64 8

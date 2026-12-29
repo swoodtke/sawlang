@@ -48,6 +48,8 @@ extern "C" {
     // An error number classified as `__saw_rt_last_syserror` classifies errno,
     // its raw code stamped (shim.c).
     func __saw_classify_code(code: Int) safe -> Int
+    // The negated tag of a refusal the runtime makes itself, its raw code stamped 0 (shim.c).
+    func __saw_refuse(tag: Int) safe -> Int
     func __saw_rt_set_nonblocking(fd: Int) -> Int
     // Keeps a pipe's write end from raising SIGPIPE, on a host that can say so
     // for one descriptor (shim.c): 0 or a negated tag.
@@ -251,9 +253,20 @@ struct PipeFds {
     w: Int32
 }
 
-// The negated tag a failing seam answers.
+// The negated tag of a refusal the runtime makes itself, its raw code 0.
 func failed(tag: SysError) sync -> Int {
-    0 - ((tag as UInt8) as Int)
+    __saw_refuse((tag as UInt8) as Int)
+}
+
+// ENOMEM on both hosts: what an allocation this runtime cannot make is stamped.
+static ENOMEM_CODE: Int = 12
+
+// EPERM on both hosts: the code of a group that only another user's processes remain in.
+static EPERM_CODE: Int = 1
+
+// -Exhausted for an allocation that was refused, with the code ENOMEM.
+func allocation_refused() sync -> Int {
+    0 - __saw_classify_code(ENOMEM_CODE)
 }
 
 // The value of the `PATH=` entry in the NULL-terminated environment `env`, as
@@ -585,7 +598,7 @@ func launch_search(launch: UnsafePointer<Launch>, candidates: UnsafePointer<Unsa
             // raw code stays stamped by the classifier (SL-768).
             let tag = __saw_classify_code(last)
             if tag == ((SysError.WouldBlock as UInt8) as Int) {
-                return failed(SysError.Exhausted)
+                return 0 - ((SysError.Exhausted as UInt8) as Int)
             }
             return 0 - tag
         }
@@ -610,7 +623,7 @@ func launch_search(launch: UnsafePointer<Launch>, candidates: UnsafePointer<Unsa
 func is_open(fd: Int) unsafe -> Bool {
     let copy = __saw_descriptor_above(fd, STANDARD_STREAMS)
     if copy < 0 {
-        return copy != failed(SysError.InvalidDescriptor)
+        return copy != 0 - ((SysError.InvalidDescriptor as UInt8) as Int)
     }
     let _ = close(copy as Int32)
     true
@@ -682,7 +695,7 @@ func rt_proc_start(request: UnsafePointer<ProcRequest>) unsafe -> Int {
     let flags = request[0].flags
     let env = merge_environ(request[0].environment, (flags & ((RequestFlag.ClearEnvironment as UInt8) as Int)) != 0)
     if env == NULL_ADDRESS {
-        return failed(SysError.Exhausted)
+        return allocation_refused()
     }
     let count = request[0].passed_count
     // The passed pairs, then at most one descriptor for the directory, two for
@@ -690,7 +703,7 @@ func rt_proc_start(request: UnsafePointer<ProcRequest>) unsafe -> Int {
     let words = malloc((2 * count + 1 + 2 * STANDARD_STREAMS + count) * sizeof<Int>())
     if (words as Int) == NULL_ADDRESS {
         free(env as UnsafePointer<Int8>)
-        return failed(SysError.Exhausted)
+        return allocation_refused()
     }
     let pairs = words as UnsafePointer<Int>
     var opened = Opened(list: pairs + 2 * count, count: 0)
@@ -712,7 +725,7 @@ func rt_proc_start(request: UnsafePointer<ProcRequest>) unsafe -> Int {
     if answer == 0 {
         let candidates = exec_candidates(request[0].program, env as UnsafePointer<UnsafePointer<Int8>>)
         if candidates == NULL_ADDRESS {
-            answer = failed(SysError.Exhausted)
+            answer = allocation_refused()
         } else {
             answer = launch_search((&var launch) as UnsafePointer<Launch>, candidates as UnsafePointer<UnsafePointer<Int8>>, joins, ignored)
             free(candidates as UnsafePointer<Int8>)
@@ -787,7 +800,7 @@ func signal_group(group: Int, number: Int) unsafe -> Int {
     }
     let running = __saw_rt_proc_group_running(group)
     if running == 2 {
-        return failed(SysError.PermissionDenied)
+        return 0 - __saw_classify_code(EPERM_CODE)
     }
     if running < 0 {
         return running
@@ -929,7 +942,7 @@ func rt_env_get(name: UnsafePointer<Int8>, status_out: UnsafePointer<Int>) unsaf
         let size = strlen(value) + 1
         let raw = malloc(size)
         if (raw as Int) == 0 {
-            status = (SysError.Exhausted as UInt8) as Int
+            status = __saw_classify_code(ENOMEM_CODE)
         } else {
             let _ = memcpy(raw, value, size)
             copy = raw
@@ -964,7 +977,7 @@ func rt_env_all(status_out: UnsafePointer<Int>) unsafe -> UnsafePointer<Int8> {
     let block = malloc(total)
     if (block as Int) == NULL_ADDRESS {
         env_lock_give()
-        status_out[0] = (SysError.Exhausted as UInt8) as Int
+        status_out[0] = __saw_classify_code(ENOMEM_CODE)
         return 0 as UnsafePointer<Int8>
     }
     var used = 0

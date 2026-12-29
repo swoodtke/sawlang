@@ -1016,6 +1016,14 @@ binary names none of those seams and prints its line.
 `pool_group_provider_refused.saw` makes a `TaskGroup(threads: 2)` against the
 same provider and is refused by `provider.undefined-seam` records alone, one
 naming `__saw_rt_thread_spawn`, with nothing written.
+`unsupported_provider.saw` is a module probe: every seam outside the cooperative core
+answers `Unsupported`, and `late(true)` makes the seams that open something succeed.
+`runtime_provider_network.saw`, `runtime_provider_unsupported.saw`,
+`runtime_provider_unsupported_handles.saw`, `runtime_provider_no_threads.saw` and
+`runtime_provider_no_processes.saw` are built with `--runtime` against it at -O0 and
+-O2: each call that can fail is an `Err` of kind `Unsupported` with code 0, in a task
+and out of one, and `TaskGroup(threads:)` and `Process.id` panic saying what the system
+lacks (SL-1483).
 `freestanding_object.saw` is built with `--freestanding --target
 aarch64-unknown-none-elf` at -O0 and -O2: an ELF64 AArch64 relocatable object
 whose export `nm` reads defined and external in a `.text.` section of its

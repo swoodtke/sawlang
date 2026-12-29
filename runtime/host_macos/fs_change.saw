@@ -15,6 +15,8 @@ extern "C" {
     func close(fd: Int32) -> Int32
     func fcntl(fd: Int32, command: Int32, ...) -> Int32
     func __saw_rt_last_syserror() safe -> Int
+    // The negated tag of a refusal the runtime makes itself, its raw code stamped 0 (shim.c).
+    func __saw_refuse(tag: Int) safe -> Int
 }
 
 // struct kevent { uintptr ident; i16 filter; u16 flags; u32 fflags; intptr data;
@@ -52,7 +54,7 @@ static UNSUPPORTED_TAG: Int = 25
 @export("__saw_rt_fs_change_fd")
 func rt_fs_change_fd(fd: Int) unsafe -> Int {
     if fd < 0 || fd > MAX_DESCRIPTOR {
-        return 0 - INVALID_TAG
+        return __saw_refuse(INVALID_TAG)
     }
     // kevent answers a descriptor that is not open as it does a file it cannot
     // watch, so the two are told apart first.

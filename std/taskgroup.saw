@@ -15,7 +15,7 @@
 
 import std.mem.{copy_bytes, drop_in_place}
 import std.panic.{PANIC_REPORT}
-import std.systemerror.{SystemError}
+import std.systemerror.{SystemError, SystemErrorKind}
 import std.thread.{PARK_TAG_JOIN, PosixThread, RUNNING_THREADS, ThreadControlBlock, ThreadEvent}
 import std.thread.{__saw_park_thread, free_thread_block, install_thread_observer, thread_exit_word, thread_join_park}
 
@@ -117,6 +117,9 @@ static PARK_TAG_MASK: Int = 3
 static PARK_TAG_CHANNEL: Int = 0
 static PARK_TAG_OFFLOAD: Int = 2
 static PARK_TAG_LOCK: Int = 3
+
+// The runtime's portable tag for a system that does not do what was asked.
+static TAG_UNSUPPORTED: Int = 25
 
 // The wait a park word names, by the vocabulary above.
 enum ParkReason {
@@ -871,9 +874,9 @@ extension TaskGroup {
     /// tasks run alongside the thread that owns the group, in parallel, so
     /// every value a spawned frame carries must be `Send`. `threads: 1` or
     /// less is the cooperative engine, exactly as `TaskGroup()` is. Returns
-    /// `Err(AllocError)` if the pool's lock cannot be allocated. A worker
-    /// thread the operating system refuses panics at the first spawn, naming
-    /// the error.
+    /// `Err(AllocError)` if the pool's lock cannot be allocated. On a runtime
+    /// with no threads it panics, saying so, here or at the first spawn; so
+    /// does a worker thread the operating system refuses, naming the error.
     public init(threads: Int) unsafe -> Result<TaskGroup, AllocError> {
         if threads <= 1 {
             return TaskGroup()
@@ -889,12 +892,13 @@ extension TaskGroup {
         let gate = (raw as Int + pool_gate_offset()) as UnsafePointer<UInt8>
         // A refused initialization is no allocation failure, and `AllocError`
         // is all this constructor reports, so it panics with the cause.
-        if __saw_rt_pthread_mutex_init_default(gate) != 0 {
-            panic("TaskGroup(threads:): initializing its lock failed (errno {})", __saw_rt_last_raw_code())
+        let locked = __saw_rt_pthread_mutex_init_default(gate)
+        if locked != 0 {
+            pool_gate_refused("initializing its lock", locked)
         }
-        if __saw_rt_pthread_cond_init_default(gate + QUEUE_GATE_SLOT) != 0 {
-            panic("TaskGroup(threads:): initializing its condition variable failed (errno {})",
-                  __saw_rt_last_raw_code())
+        let waiting = __saw_rt_pthread_cond_init_default(gate + QUEUE_GATE_SLOT)
+        if waiting != 0 {
+            pool_gate_refused("initializing its condition variable", waiting)
         }
         let timers = (gate as Int + QUEUE_GATE_SLOT * 2) as UnsafePointer<PoolTimers>
         timers[0] = PoolTimers(sleeps: 0, wake: SleepQueue())
@@ -4163,7 +4167,7 @@ func observe_threads() unsafe {
 // reporting a deadlock (`exec_worker`).
 //
 // The group has no error channel at a spawn, so a thread the operating
-// system refuses panics, naming the error.
+// system refuses panics, naming the error; a runtime with no threads says so.
 //
 // The workers it starts write the group while this runs, so it reads and
 // writes only `threads` and `crew`, which no worker touches.
@@ -4180,12 +4184,25 @@ func start_crew(group: &var GroupCore, addr: Int) unsafe {
                 alloc_or_fault(group.crew.push(PoolThread(block: block, reaped: false)), "TaskGroup(threads:)")
             },
             case Err(e) -> {
+                if e.kind() == SystemErrorKind.Unsupported {
+                    panic("TaskGroup(threads: {}): this system has no threads", n)
+                }
                 panic("TaskGroup(threads: {}): starting worker thread {} failed (errno {}): {}", n, i + 1,
-                      __saw_rt_last_raw_code(), e)
+                      e.code(), e)
             }
         }
         i = i + 1
     }
+}
+
+// The panic of a pool whose lock or condition variable the runtime refuses:
+// `Unsupported` is a runtime with no threads, which says so, and any other
+// answer names its code. `TaskGroup.init(threads:)` is the one caller.
+func pool_gate_refused(step: String, answer: Int) -> Never {
+    if answer == 0 - TAG_UNSUPPORTED {
+        panic("TaskGroup(threads:): this system has no threads")
+    }
+    panic("TaskGroup(threads:): {} failed (errno {})", step, __saw_rt_last_raw_code())
 }
 
 // Retires the pool of the group at `at`, from its teardown: no more work is
