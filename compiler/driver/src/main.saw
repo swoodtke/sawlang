@@ -111,9 +111,9 @@ import sawtypecheck.runtimeabi.{tc_runtime_abi_rows, tc_runtime_shim_seams, tc_r
 import std.data.{Data}
 import std.directory.{Directory}
 import std.env.{Env}
-import std.file.{File}
+import std.file.{File, FileKind}
 import std.path.{Path}
-import std.process.{Child, Command}
+import std.process.{Child, Command, Process}
 import std.systemerror.{SystemError}
 import std.time
 import cache.{DriverCache, DriverCacheKind, driver_cache_directory, driver_cache_read, driver_cache_rotate,
@@ -124,7 +124,7 @@ import docs.{docs_json}
 import front.{DriverFront, driver_binary_digest, driver_entry_dirs, driver_entry_names, driver_front,
               driver_front_chain, driver_front_std_files, driver_hash_std_files, driver_key_text, driver_plan}
 import lsp.{driver_lsp, driver_lsp_answers, driver_lsp_coverage}
-import host.{DRIVER_NEWLINE, DRIVER_SLASH, driver_directory_exists, driver_environment, driver_make_directories,
+import host.{DRIVER_KEPT_MASK, DRIVER_NEWLINE, DRIVER_SLASH, driver_directory_exists, driver_environment, driver_make_directories,
              driver_path, driver_read_bytes, driver_time_line, driver_write_bytes, driver_write_error}
 import project.{driver_lint_config, driver_lint_scope, driver_project_checking, driver_projects}
 import session.{DriverSession, driver_session, driver_session_check}
@@ -1354,11 +1354,7 @@ func driver_link_mach_o(link: &DriverLink, objects: &Vector<String>, inputs: &Dr
     driver_collect_arguments(&var arguments, true, false, true, &link.exports)
     try! arguments.push(object)
     try! arguments.push("-Wl,-reproducible")
-    var prefix = StringBuilder()
-    try! prefix.append("-Wl,-oso_prefix,")
-    try! prefix.append(dir)
-    try! prefix.append("/")
-    try! arguments.push(prefix.build())
+    driver_linker_pair(&var arguments, "-oso_prefix", "{dir}/")
     driver_link_tail(&var arguments, &link, &objects, &inputs)
     stagetime_begin(StageTime.Link)
     let linked = driver_clang("sawc build", link.clang, &arguments)
@@ -1528,7 +1524,7 @@ func driver_collect_arguments(arguments: &var Vector<String>, mach_o: Bool, plac
     if roots {
         var x = 0
         while x < exports.len() {
-            try! arguments.push(driver_undefined_argument(exports.get(x) ?? "", mach_o))
+            driver_undefined_arguments(&var arguments, exports.get(x) ?? "", mach_o)
             x = x + 1
         }
     }
@@ -1963,6 +1959,14 @@ func driver_split_link(split: &DriverSplit, dir: String, compiled: &Vector<Strin
     let link = DriverLink(clang: split.clang, ll: "", out: split.out, speed: split.speed, sanitize: split.sanitize,
                           triple: split.triple, debug: split.debug, token: split.token, exports: Vector<String>())
     let mach_o = driver_mach_o(split.triple)
+    var caches = split.lto.equals("thin") && thinlto.len() > 0
+    if caches {
+        let problem = driver_thinlto_tighten(thinlto)
+        if problem.len() > 0 {
+            driver_cache_warning("no ThinLTO cache: {problem}, so the link optimises every module")
+            caches = false
+        }
+    }
     var arguments = driver_link_head(&link)
     if split.object {
         try! arguments.push("-r")
@@ -1981,7 +1985,7 @@ func driver_split_link(split: &DriverSplit, dir: String, compiled: &Vector<Strin
         if split.object && not mach_o && not split.bare_metal {
             try! arguments.push("-Wl,-mllvm,-relocation-model=pic")
         }
-        if split.lto.equals("thin") && thinlto.len() > 0 {
+        if caches {
             driver_thinlto_cache_arguments(&var arguments, thinlto, mach_o)
         }
         // LTO would make an executable's global symbols local, `@export`s
@@ -1991,7 +1995,7 @@ func driver_split_link(split: &DriverSplit, dir: String, compiled: &Vector<Strin
         if not split.object {
             var x = 0
             while x < exports.len() {
-                try! arguments.push(driver_export_argument(exports.get(x) ?? "", mach_o))
+                driver_export_arguments(&var arguments, exports.get(x) ?? "", mach_o)
                 x = x + 1
             }
         }
@@ -2026,7 +2030,7 @@ func driver_split_link(split: &DriverSplit, dir: String, compiled: &Vector<Strin
         try! arguments.push("-o")
         try! arguments.push(split.out)
         stagetime_begin(StageTime.Link)
-        var status = driver_clang("sawc build", split.clang, &arguments)
+        var status = driver_clang_link(split.clang, &arguments, split.out, caches)
         // ELF's relocatable link keeps a hidden symbol global, where Mach-O's
         // makes it local; every unit's own definitions are hidden, so they
         // are made local as a whole-module object's internal ones are.
@@ -2053,11 +2057,7 @@ func driver_split_link(split: &DriverSplit, dir: String, compiled: &Vector<Strin
             return 1
         }
         try! arguments.push("-Wl,-reproducible")
-        var prefix = StringBuilder()
-        try! prefix.append("-Wl,-oso_prefix,")
-        try! prefix.append(real_dir)
-        try! prefix.append("/")
-        try! arguments.push(prefix.build())
+        driver_linker_pair(&var arguments, "-oso_prefix", "{real_dir}/")
         if not split.lto.equals("none") {
             var units_dir = StringBuilder()
             try! units_dir.append(driver_base_name(split.out))
@@ -2079,15 +2079,12 @@ func driver_split_link(split: &DriverSplit, dir: String, compiled: &Vector<Strin
             if not driver_make_marked(kept) {
                 return 1
             }
-            var path = StringBuilder()
-            try! path.append("-Wl,-object_path_lto,")
-            try! path.append(kept)
-            try! arguments.push(path.build())
+            driver_linker_pair(&var arguments, "-object_path_lto", kept)
         }
     }
     driver_link_tail(&var arguments, &link, &objects, &inputs)
     stagetime_begin(StageTime.Link)
-    let linked = driver_clang("sawc build", split.clang, &arguments)
+    let linked = driver_clang_link(split.clang, &arguments, split.out, caches)
     stagetime_end(StageTime.Link)
     if linked != 0 || not lines {
         return linked
@@ -2110,30 +2107,66 @@ func driver_lto_path(dir: String, number: Int) -> String {
     driver_path(dir, name.build(), "")
 }
 
-// The linker flag that keeps C symbol `symbol` global through an LTO link:
-// Mach-O names it with its leading underscore, ELF as written.
-func driver_export_argument(symbol: String, mach_o: Bool) -> String {
-    var flag = StringBuilder()
-    if mach_o {
-        try! flag.append("-Wl,-exported_symbol,_")
-    } else {
-        try! flag.append("-Wl,--export-dynamic-symbol=")
-    }
-    try! flag.append(symbol)
-    flag.build()
+// THE LINKER HAND-OVER: a name or a path that reaches the linker goes through
+// clang as `-Xlinker WORD`, one argument that clang neither splits at a comma
+// (`-Wl,` does) nor reads as an option. Constant flags keep `-Wl,`. Every
+// linker flag built from a name or a path is made here (SL-1477).
+// ENTRY POINTS:
+//     driver_linker_word
+//     driver_linker_pair
+func driver_linker_word(arguments: &var Vector<String>, word: String) {
+    try! arguments.push("-Xlinker")
+    try! arguments.push(word)
 }
 
-// The linker flag that makes C symbol `symbol` a root of a collecting link:
-// Mach-O names it with its leading underscore, ELF as written.
-func driver_undefined_argument(symbol: String, mach_o: Bool) -> String {
-    var flag = StringBuilder()
+// `flag` and its operand `value`, as two linker words, for a linker that reads
+// an option's operand as the next word (ld64's `-exported_symbol _name`).
+func driver_linker_pair(arguments: &var Vector<String>, flag: String, value: String) {
+    driver_linker_word(&var arguments, flag)
+    driver_linker_word(&var arguments, value)
+}
+
+// The linker flags that keep C symbol `symbol` global through an LTO link:
+// Mach-O names it with its leading underscore, ELF as written. Both linkers
+// read the operand as a glob, so the name's own `\`, `*`, `?` and `[` are
+// escaped to match themselves. lld takes an operand without a wildcard as it is
+// written, where an escape would be a character more.
+func driver_export_arguments(arguments: &var Vector<String>, symbol: String, mach_o: Bool) {
     if mach_o {
-        try! flag.append("-Wl,-u,_")
+        driver_linker_pair(&var arguments, "-exported_symbol", "_{driver_glob_escape(symbol)}")
     } else {
-        try! flag.append("-Wl,-u,")
+        let wild = symbol.contains("*") || symbol.contains("?") || symbol.contains("[")
+        let pattern = if wild { driver_glob_escape(symbol) } else { symbol }
+        driver_linker_word(&var arguments, "--export-dynamic-symbol={pattern}")
     }
-    try! flag.append(symbol)
-    flag.build()
+}
+
+// `text` with a backslash before each character a linker's glob would read as
+// a pattern.
+func driver_glob_escape(text: String) -> String {
+    var out = StringBuilder()
+    var i = 0
+    while i < text.len() {
+        let b = text.byte_at(i)
+        let code = b as Int
+        // `\`, `*`, `?` and `[`.
+        if code == 92 || code == 42 || code == 63 || code == 91 {
+            try! out.append("\\")
+        }
+        try! out.append(b)
+        i = i + 1
+    }
+    out.build()
+}
+
+// The linker flags that make C symbol `symbol` a root of a collecting link:
+// Mach-O names it with its leading underscore, ELF as written.
+func driver_undefined_arguments(arguments: &var Vector<String>, symbol: String, mach_o: Bool) {
+    if mach_o {
+        driver_linker_pair(&var arguments, "-u", "_{symbol}")
+    } else {
+        driver_linker_pair(&var arguments, "-u", symbol)
+    }
 }
 
 // Removes the LTO objects a link kept in the directory `kept` for dsymutil
@@ -2522,6 +2555,63 @@ func driver_environment_line(out: &var StringBuilder, name: String) {
     }
 }
 
+// THE THINLTO CACHE'S MODES: the linker takes each entry of `dir` as it finds
+// it, so an entry that the group or others may write, or that another user
+// owns, is code someone else could have planted. Before a link that uses the
+// cache, each such entry is removed (the linker makes it again), and the
+// directory itself loses its group and other write bits. What is tight and
+// ours stays. The answer is the reason the cache cannot be trusted, or "": an
+// entry that cannot be removed, or a directory that is not this user's or
+// cannot be tightened. That link then runs without the cache (SL-1480).
+func driver_thinlto_tighten(dir: String) blocking -> String {
+    let mine = if let identity = try? Process.identity() { identity.effective_user } else { -1 }
+    let home = Path(s: dir)
+    // The directory may be a link to one elsewhere, whose own mode and owner
+    // are the ones that count.
+    if let found = try? File.metadata(home, follow_links: true) {
+        if mine >= 0 && found.owner != mine {
+            return "{dir} is another user's"
+        }
+        if (found.mode & DRIVER_KEPT_MASK) != 0 {
+            match File.set_mode(home, mode: found.mode ^ (found.mode & DRIVER_KEPT_MASK)) {
+                case Ok(_) -> {},
+                case Err(e) -> { return "cannot take the group's and the others' write permission from {dir}: {e}" }
+            }
+        }
+    }
+    let entries = match Directory.list(home) {
+        case Ok(found) -> move found,
+        case Err(e) -> { return "cannot list the ThinLTO cache {dir}: {e}" }
+    }
+    var k = 0
+    while k < entries.len() {
+        let at = k
+        k = k + 1
+        guard let found = try? File.metadata(entries[at], follow_links: false) else {
+            continue
+        }
+        if found.kind == FileKind.Directory {
+            continue
+        }
+        let loose = (found.mode & DRIVER_KEPT_MASK) != 0 || found.kind == FileKind.SymbolicLink
+        let foreign = mine >= 0 && found.owner != mine
+        if loose || foreign {
+            match File.remove(entries[at]) {
+                case Ok(_) -> {},
+                case Err(e) -> {
+                    match e.kind() {
+                        case NotFound -> {},
+                        case _ -> {
+                            return "cannot remove {entries[at].shown()} from the ThinLTO cache, which the group or another user may write: {e}"
+                        }
+                    }
+                }
+            }
+        }
+    }
+    ""
+}
+
 // THE THINLTO CACHE FLAGS: a ThinLTO link keeps each module's optimised
 // result in `dir`, keyed by the linker on the module and what it imports,
 // and prunes it by the linker's own policy: an entry unused for a week goes,
@@ -2529,18 +2619,13 @@ func driver_environment_line(out: &var StringBuilder, name: String) {
 // the disk's free space, and on ELF at most 1 GiB (ld64 has no byte cap).
 // `mach_o` picks ld64's spelling over lld's.
 func driver_thinlto_cache_arguments(arguments: &var Vector<String>, dir: String, mach_o: Bool) {
-    var path = StringBuilder()
     if mach_o {
-        try! path.append("-Wl,-cache_path_lto,")
-        try! path.append(dir)
-        try! arguments.push(path.build())
+        driver_linker_pair(&var arguments, "-cache_path_lto", dir)
         try! arguments.push("-Wl,-prune_interval_lto,3600")
         try! arguments.push("-Wl,-prune_after_lto,604800")
         try! arguments.push("-Wl,-max_relative_cache_size_lto,10")
     } else {
-        try! path.append("-Wl,--thinlto-cache-dir=")
-        try! path.append(dir)
-        try! arguments.push(path.build())
+        driver_linker_word(&var arguments, "--thinlto-cache-dir={dir}")
         try! arguments.push("-Wl,--thinlto-cache-policy=prune_interval=1h:prune_after=168h:cache_size=10%:cache_size_bytes=1g")
     }
 }
@@ -3349,7 +3434,14 @@ func driver_output_directory(out: String) -> String {
         }
     }
     match Path(s: dir).canonical() {
-        case Ok(real) -> real.shown(),
+        case Ok(real) -> match real.to_string() {
+            case Ok(text) -> text,
+            case Err(_) -> {
+                // `shown()` would answer escapes that name no directory.
+                print("sawc build: the real path of the directory {} is written into, {}, is not text", out, real.shown())
+                ""
+            }
+        },
         case Err(e) -> {
             print("sawc build: cannot find the directory {} is written into: {}", out, e)
             ""
@@ -3499,6 +3591,35 @@ func driver_link_libraries(triple: String) -> Vector<String> {
 // or 1 once the reason it could not run is printed, headed by `command`.
 func driver_clang(command: String, program: String, arguments: &Vector<String>) -> Int {
     driver_tool(command, "clang", program, &arguments)
+}
+
+// Runs clang to link `out`. With `caches`, under a creation mask that takes the
+// group's and the others' write bits: a ThinLTO link writes its cache entries
+// itself, and a later link takes them as they are, so an entry another user of
+// the group could write is code they plant. The mask is the process's, so it is
+// put back after the run, and `out` is given the bits that the user's own mask
+// leaves it (SL-1480).
+func driver_clang_link(program: String, arguments: &Vector<String>, out: String, caches: Bool) blocking -> Int {
+    if not caches {
+        return driver_clang("sawc build", program, &arguments)
+    }
+    guard let before = try? Process.creation_mask() else {
+        return driver_clang("sawc build", program, &arguments)
+    }
+    let _ = try? Process.set_creation_mask(before | DRIVER_KEPT_MASK)
+    let status = driver_clang("sawc build", program, &arguments)
+    let _ = try? Process.set_creation_mask(before)
+    let withheld = DRIVER_KEPT_MASK ^ (before & DRIVER_KEPT_MASK)
+    if status == 0 && withheld != 0 {
+        let path = Path(s: out)
+        if let written = try? File.metadata(path, follow_links: true) {
+            // A device, such as /dev/null, keeps its mode.
+            if written.kind == FileKind.File {
+                let _ = try? File.set_mode(path, mode: written.mode | withheld)
+            }
+        }
+    }
+    status
 }
 
 // Whether `program`, a tool a record names by absolute path, is gone, and if

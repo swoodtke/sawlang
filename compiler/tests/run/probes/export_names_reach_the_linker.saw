@@ -1,0 +1,31 @@
+// probe: custom
+// about: an exported name with a comma, a backslash, a glob character or a letter outside ASCII reaches the executable as written (SL-1477)
+// Exported names that a linker reads as more than a name: a comma (clang's
+// `-Wl,` splits at one), a backslash and the glob characters `*`, `?` and `[`.
+// Each must reach the executable's symbol table as written (SL-1477).
+
+@export("name,comma")
+func comma_name() -> Int32 { 1 }
+
+@export("name\\slash")
+func slash_name() -> Int32 { 2 }
+
+@export("name*star")
+func star_name() -> Int32 { 3 }
+
+@export("name?mark")
+func mark_name() -> Int32 { 4 }
+
+@export("name[bracket")
+func bracket_name() -> Int32 { 5 }
+
+@export("name space")
+func space_name() -> Int32 { 6 }
+
+@export("caf\u{E9}")
+func accent_name() -> Int32 { 7 }
+
+@export("name\\slash*star")
+func slash_star_name() -> Int32 { 8 }
+
+func main() -> Int { 0 }

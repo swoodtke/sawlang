@@ -26,6 +26,8 @@ public static DRIVER_SLASH: Int = 47
 // another user of the group plant an entry a later build trusts.
 public static DRIVER_KEPT_DIRECTORY_MODE: Int = 0o755
 public static DRIVER_KEPT_FILE_MODE: Int = 0o644
+// The creation mask bits a child that writes the cache must not have cleared.
+public static DRIVER_KEPT_MASK: Int = 0o022
 
 // The runtime's tags for a wait and for a signal's interruption
 // (runtime/ABI.md, "Errors").
@@ -217,4 +219,14 @@ public func driver_path(dir: String, name: String, suffix: String) -> String {
     try! out.append(name)
     try! out.append(suffix)
     out.build()
+}
+
+// The name of the directory entry `entry` as text, or "" when it has none or
+// is no text. A walk that finds source files skips such an entry: no module is
+// named by it, and `shown()` would spell a file that is not there (SL-1482).
+public func driver_entry_text(entry: &Path) unsafe -> String {
+    guard let name = entry.file_name() else {
+        return ""
+    }
+    (try? name.text()) ?? ""
 }

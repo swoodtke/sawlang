@@ -1,6 +1,6 @@
 # The cone of compiler/driver/src/main.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 673 declarations in 30 modules
+# 693 declarations in 30 modules
 
 std.alloc: 9
   extern __saw_rt_alloc
@@ -158,16 +158,19 @@ std.env: 13
   method Env.get_named
   struct Env
 
-std.file: 67
+std.file: 78
   enum Asked
+  enum FileKind
   enum OpenMode
   enum SeekOrigin
   extern __saw_rt_descriptor_close
   extern __saw_rt_descriptor_duplicate
+  extern __saw_rt_descriptor_status
   extern __saw_rt_fs_lseek
   extern __saw_rt_fs_open
   extern __saw_rt_fs_read
   extern __saw_rt_fs_rename
+  extern __saw_rt_fs_set_mode
   extern __saw_rt_fs_status
   extern __saw_rt_fs_unlink
   extern __saw_rt_fs_write
@@ -188,12 +191,17 @@ std.file: 67
   func close_gate
   func file_check_size
   func file_interrupted
+  func file_kind
   func file_longer
   func gate_condition
   func grant
+  func metadata_of
   func open_gate
   func own_task_ahead
   func sleep_on_gate
+  func status_error
+  func status_int
+  func status_time
   func unlink_writer
   func waiting_writer
   func wake_from_gate
@@ -210,6 +218,7 @@ std.file: 67
   method File.exists
   method File.is_standard_input
   method File.is_standard_output
+  method File.metadata
   method File.open
   method File.opened
   method File.queue
@@ -217,11 +226,13 @@ std.file: 67
   method File.read_blocking
   method File.remove
   method File.rename
+  method File.set_mode
   method File.sought
   method File.write
   method File.write_all
   method File.write_blocking
   struct File
+  struct FileMetadata
   struct NextWriters
   struct WaitingWriter
   struct WriteTurns
@@ -358,7 +369,7 @@ std.panic: 2
   extern __saw_rt_panic
   func panic_sink
 
-std.path: 34
+std.path: 35
   extern __saw_rt_fs_getcwd
   extern __saw_rt_fs_realpath
   extern __saw_rt_release_text
@@ -391,6 +402,7 @@ std.path: 34
   method SystemText.len
   method SystemText.matches
   method SystemText.shown
+  method SystemText.text
   struct Path
   struct SystemText
 
@@ -426,15 +438,17 @@ std.prelude: 30
   struct RangeFull
   struct UnsafeMutableInterior
 
-std.process: 59
+std.process: 66
   enum CommandGroup
   enum CommandStream
   enum ExitStatus
   enum ProcessFlag
   enum ProcessStream
   extern __saw_rt_descriptor_close
+  extern __saw_rt_fs_creation_mask
   extern __saw_rt_pipe_open
   extern __saw_rt_proc_exit_status
+  extern __saw_rt_proc_identity
   extern __saw_rt_proc_reap
   extern __saw_rt_proc_start
   extern __saw_rt_sleep_ns
@@ -471,6 +485,9 @@ std.process: 59
   method HandedDescriptor.deinit
   method HandedDescriptor.put
   method HandedDescriptor.take
+  method Process.creation_mask
+  method Process.identity
+  method Process.set_creation_mask
   method ProcessDescriptor.deinit
   method ProcessDescriptor.released
   method ProcessStrings.deinit
@@ -481,7 +498,9 @@ std.process: 59
   struct PassedDescriptor
   struct PipeReader
   struct PipeWriter
+  struct Process
   struct ProcessDescriptor
+  struct ProcessIdentity
   struct ProcessOrphans
   struct ProcessRequest
   struct ProcessStrings
@@ -675,13 +694,14 @@ std.thread: 16
   struct Thread
   struct ThreadControlBlock
 
-std.time: 6
+std.time: 7
   extern __saw_rt_clock_monotonic_nanos
   extern __saw_rt_unix_timestamp_secs
   func unix_timestamp
   method Instant.elapsed
   method Instant.now
   struct Instant
+  struct Timestamp
 
 std.utf8: 5
   func utf8_byte

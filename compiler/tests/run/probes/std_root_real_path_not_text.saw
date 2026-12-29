@@ -1,0 +1,5 @@
+// probe: custom
+// about: a std root whose real path is no text warns that it has no front cache key, and the build still succeeds (SL-1482)
+// The check builds its own program over a copy of std; this probe is the lane's handle on it.
+
+func main() -> Int { 0 }

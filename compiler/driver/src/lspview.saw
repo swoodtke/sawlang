@@ -4,7 +4,7 @@
 
 import checkroot.{driver_check_triple, driver_locate_std_root, driver_target_record}
 import front.{driver_front, driver_front_key, driver_front_std_files, driver_view_plan}
-import host.{driver_path}
+import host.{driver_entry_text, driver_path}
 import lspmend.{LspMended, lsp_mend, lsp_word_in}
 import lsptarget.{lsp_module}
 import lsptext.{lsp_line_of, lsp_line_starts}
@@ -277,7 +277,7 @@ func view_walk(dir: String, real: String, out: &var Vector<String>) {
         case Err(_) -> { return }
     }
     for k in 0..entries.len() {
-        let name = entries[k].file_name()?.shown() ?? ""
+        let name = driver_entry_text(&entries[k])
         if name.is_empty() || name.starts_with(".") {
             continue
         }

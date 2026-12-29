@@ -1,0 +1,5 @@
+// probe: custom
+// about: the files sawc's cache keeps have no group or other write bit under a creation mask of 002, the ThinLTO cache's too (SL-1480)
+// The check builds its own two-file program; this probe is the lane's handle on it.
+
+func main() -> Int { 0 }

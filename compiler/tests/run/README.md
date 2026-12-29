@@ -1106,6 +1106,7 @@ link with `-Wl,-dead_strip` the unreferenced unplaced ones are gone, and so is
 the referenced function at -O1, where the optimizer inlines its only call and
 no reference reaches the link (SL-1083). The ELF half is
 `check_exported_placed_link`.
+`export_names_reach_the_linker.saw` exports names holding a comma, a backslash, `*`, `?`, `[` and a space, built at -O0 and -O2 in a directory whose name holds a comma: `nm` finds each as written. sawc hands every name and path to the linker as `-Xlinker WORD`, never inside `-Wl,` (SL-1477).
 `link_collects_runtime.saw` is built at -O0, -O1, -O2 and -Oz, and whole-module at -O0 and -O2, and its
 executable's symbols listed: `__saw_rt_tcp_connect_start`, which a program
 with no socket cannot reach, is not there; an `@export` nothing references, an

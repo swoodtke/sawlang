@@ -3076,6 +3076,19 @@ def check_blade_native(binary=None):
         blade_refused(binary, ["build"], package, said)
     print("blade: blade test refuses a `[native]` input that is not there", flush=True)
     blade_refused(binary, ["test"], os.path.join(work, "refused5"), "`gone.o` does not exist")
+    # A host whose file system takes no name that is not text has no such row.
+    package = os.path.join(work, "oddnative")
+    write_text(os.path.join(package, "Saw.toml"),
+               '[package]\nname = "odd"\nversion = "0.1.0"\n\n[native]\nobjects = ["prebuilt/*.o"]\n')
+    write_text(os.path.join(package, "src", "main.saw"), PLAIN_MAIN)
+    try:
+        os.makedirs(os.path.join(os.fsencode(package), b"prebuilt"))
+        with open(os.path.join(os.fsencode(package), b"prebuilt", b"x\xe9.o"), "wb"):
+            pass
+    except OSError:
+        return
+    print("blade: a `[native]` pattern that matches a name that is not text is refused", flush=True)
+    blade_refused(binary, ["build"], package, "whose name is not text")
 
 
 NATIVE_C_SOURCES = {
@@ -4894,6 +4907,27 @@ def check_blade_image_places(binary=None):
     os.remove(link)
 
 
+def check_blade_image_real_path(binary=None):
+    """An image file whose real path is not text is refused by name, before
+    anything is compiled. A host whose file system takes no such name has no
+    row (SL-1482)."""
+    binary = binary or SELF_BUILT
+    if not has_sawc_record(IMAGE_TRIPLE):
+        print("blade: no sawc record for %s: an image file's real path is not checked" % IMAGE_TRIPLE, flush=True)
+        return
+    print("blade: image: a file whose real path is not text is refused by name", flush=True)
+    package, root = image_package()
+    package = os.path.join(root, "imagepkg")
+    odd = os.path.join(os.fsencode(root), b"images\xe9")
+    try:
+        os.rename(os.path.join(os.fsencode(root), b"images"), odd)
+    except OSError:
+        return
+    os.symlink(odd, os.path.join(root, "images-link"))
+    image_fails(binary, ["build", "--image", "../images-link/riscv32.toml"], package, "a real path that is not text",
+                "is not text")
+
+
 def check_logging_tool_overlap():
     """Runs of one `logging_tool` script that overlap each keep their own line, whole and in the
     order the runs claimed them: 40 runs at once with lines of 3 KB leave 40 lines of 3 KB."""
@@ -5580,6 +5614,7 @@ def lane(only=()):
         check_blade_image_module_path()
         check_blade_image_of_package()
         check_blade_image_places()
+        check_blade_image_real_path()
         check_blade_image_options()
         check_blade_image_program_keys()
         check_blade_freshness_hosted()

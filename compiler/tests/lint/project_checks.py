@@ -136,6 +136,7 @@ def check(lane, sawc, repo, work):
     check_checkouts(p)
     check_targets(p)
     check_refusals(p)
+    check_non_text_root(p)
     check_flags(p)
     check_paths(p)
     check_several(p)
@@ -377,6 +378,22 @@ def check_refusals(p):
                       error="sawc lint: warning: %s: the dependency `far` is left out: nobody fetched it" % toml)
     p.lane.check(err.count("far") == 1, "projects: a missing dependency is said once: %r" % err)
     p.blade_runs()
+
+
+def check_non_text_root(p):
+    """A package root whose real path is no text is refused by name, where its
+    shown spelling would name a directory that is not there. Only a host whose
+    file system takes such a name can make one (SL-1482)."""
+    odd = os.path.join(os.fsencode(p.root), b"fault", b"odd\xe9")
+    try:
+        os.makedirs(odd)
+    except OSError:
+        return
+    os.symlink(odd, os.path.join(os.fsencode(p.root), b"fault", b"oddlink"))
+    main = p.write("fault/src/main.saw", "func main() {\n    print(1)\n}\n")
+    p.write("fault/saw-project.json", described([("app", "oddlink")]))
+    out, err = p.lint("a root whose real path is no text", [main], 2, text="has a real path that is not text")
+    os.remove(os.path.join(p.root, "fault", "saw-project.json"))
 
 
 def check_flags(p):

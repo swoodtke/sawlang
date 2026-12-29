@@ -1680,7 +1680,13 @@ extension Builder {
             case Ok(real) -> real,
             case Err(e) -> { return BuildError(msg: "{self.image}: {e}") }
         }
-        let mine = relative_path(package.shown(), file.shown())
+        guard let package_text = try? package.to_string() else {
+            return BuildError(msg: "blade build: the real path of the package's directory is not text: {package.shown()}")
+        }
+        guard let file_text = try? file.to_string() else {
+            return BuildError(msg: "blade build: the real path of `--image {self.image}` is not text: {file.shown()}")
+        }
+        let mine = relative_path(package_text, file_text)
         let record = layout.artifact("image-file")
         let held = read_file(record).trim()
         if held.equals(mine) {

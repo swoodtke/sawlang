@@ -595,7 +595,10 @@ extension DriverProjectReader {
                 return self.refusal("the root of {one}, {root}, is no directory: there is none at {at}")
             }
             let real = match Path(s: at).canonical() {
-                case Ok(path) -> path.shown(),
+                case Ok(path) -> match path.to_string() {
+                    case Ok(text) -> text,
+                    case Err(_) -> { return self.refusal("the root of {one}, {root}, has a real path that is not text: {path.shown()}") }
+                },
                 case Err(e) -> { return self.refusal("the root of {one}, {root}, has no real path: {e}") }
             }
             try! found.push(DriverProjectPackage(name: name, dir: self.spelled(real), real: real))

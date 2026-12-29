@@ -4,7 +4,7 @@
 
 import cache.{DriverCache, DriverCacheKind, driver_cache_directory, driver_cache_read, driver_cache_rotate,
               driver_cache_token, driver_cache_warning, driver_cache_write, driver_object_digest}
-import host.{driver_environment, driver_make_directories, driver_path, driver_read_bytes, driver_time_line}
+import host.{driver_entry_text, driver_environment, driver_make_directories, driver_path, driver_read_bytes, driver_time_line}
 import sawasserts.layout.{asserts_inputs}
 import sawmono.api.{mono_front_layer, mono_front_std}
 import sawmono.frontchain.{FRONT_PART_FORMAT, front_part_decode, front_part_encode}
@@ -784,7 +784,14 @@ public func driver_front_key(front: &DriverFront) unsafe -> String? {
         return None
     }
     let real = match Path(s: front.std_root).canonical() {
-        case Ok(p) -> p.shown(),
+        case Ok(p) -> match p.to_string() {
+            case Ok(text) -> text,
+            case Err(_) -> {
+                let root = front.std_root
+                driver_cache_warning("no front cache: the real path of {root} is not text, so std's front end is computed")
+                return None
+            }
+        },
         case Err(e) -> {
             let root = front.std_root
             driver_cache_warning("no front cache: cannot find the real path of {root}: {e}, so std's front end is computed")
@@ -923,8 +930,11 @@ func driver_front_walk(root: String, rel: String, out: &var Vector<String>) unsa
     }
     var k = 0
     while k < entries.len() {
-        let name = entries[k].file_name()?.shown() ?? ""
+        let name = driver_entry_text(&entries[k])
         k = k + 1
+        if name.is_empty() {
+            continue
+        }
         let child = if rel.len() == 0 { name } else { driver_path(rel, name, "") }
         if name.ends_with(".saw") {
             try! out.push(child)

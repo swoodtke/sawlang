@@ -595,8 +595,14 @@ func expand_native_paths(package: String, dir: String, kind: String, value: Stri
             while i < entries.len() {
                 if let entry = entries.get(i) {
                     let name = entry.file_name()?.shown() ?? ""
-                    if glob_match(pattern, name) && not is_directory(entry.shown()) {
-                        try! out.push("{directory}/{name}")
+                    if glob_match(pattern, name) {
+                        // A name that is no text cannot be handed to the link as one.
+                        guard let spelled = try? entry.to_string() else {
+                            return NativeError(msg: "package `{package}` [native] {key}: `{value}` matches {entry.shown()}, whose name is not text")
+                        }
+                        if not is_directory(spelled) {
+                            try! out.push("{directory}/{name}")
+                        }
                     }
                 }
                 i = i + 1

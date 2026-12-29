@@ -23,8 +23,12 @@ public func sorted_entries(dir: String) -> Vector<String> {
         case Ok(entries) -> {
             var i = 0
             while i < entries.len() {
+                // An entry that is no text is no module's, and `shown()` would
+                // spell a path that is not there.
                 if let e = entries.get(i) {
-                    try! paths.push(e.shown())
+                    if let text = try? e.to_string() {
+                        try! paths.push(text)
+                    }
                 }
                 i = i + 1
             }

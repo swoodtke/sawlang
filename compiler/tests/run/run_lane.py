@@ -112,7 +112,10 @@ what its own header lines state.
   (`probes/export_link_collection.saw`, mach-O hosts);
 - a hosted executable at -O0, -O1, -O2 and -Oz defines no seam its program
   cannot reach, and defines an unreferenced `@export`, a placed static and
-  the backtrace table (`probes/link_collects_runtime.saw`).
+  the backtrace table (`probes/link_collects_runtime.saw`);
+- an `@export` name with a comma, a backslash or a glob character is in the
+  executable as written, at -O0 and -O2, in an output directory whose name
+  holds a comma (`probes/export_names_reach_the_linker.saw`).
 """
 import fcntl
 import glob
@@ -2710,6 +2713,175 @@ def check_export_link_collection(failures, counts):
                         "held" if row[index] else "absent"))
                 counts["run export link collection symbols checked"] = \
                     counts.get("run export link collection symbols checked", 0) + 1
+
+
+EXPORT_NAMES = ("name,comma", "name\\slash", "name*star", "name?mark", "name[bracket", "name space", "caf\u00e9", "name\\slash*star")
+
+
+def check_export_names_reach_the_linker(failures, counts):
+    """An exported name with a comma, a backslash or a glob character reaches
+    the executable as written, whole-module and split, in an output directory
+    whose own name holds a comma (SL-1477)."""
+    probe = os.path.join(PROBES, "export_names_reach_the_linker.saw")
+    for speed in ("-O0", "-O2"):
+        label = "run export names reach the linker %s" % speed
+        work = os.path.join(OUT, "export-names,%s" % speed)
+        shutil.rmtree(work, ignore_errors=True)
+        os.makedirs(work)
+        binary = os.path.join(work, "probe")
+        r = subprocess.run([build.SAWC, "build"] + target_flags() + [speed, "-g", probe, "-o", binary],
+                           cwd=REPO, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+        if r.returncode != 0:
+            failures.append("%s: the build fails: %s" % (label, (r.stdout + r.stderr).strip()[:300]))
+            continue
+        r = subprocess.run(["nm", binary], capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+        if r.returncode != 0:
+            failures.append("%s: nm cannot read the executable: %s" % (label, (r.stdout + r.stderr).strip()[:300]))
+            continue
+        names = {line.split(None, 2)[2].lstrip("_") for line in r.stdout.splitlines()
+                 if len(line.split(None, 2)) == 3 and line.split()[1] in "TtDdSsBb"}
+        for symbol in EXPORT_NAMES:
+            if symbol not in names:
+                failures.append("%s: the executable does not define `%s`" % (label, symbol))
+            counts["run export names checked"] = counts.get("run export names checked", 0) + 1
+
+
+def check_cache_modes_under_group_umask(failures, counts):
+    """What sawc keeps for later builds is writable by its owner alone, under
+    a creation mask of 002 too: the ThinLTO link writes its own cache entries,
+    and a later link takes them as they are. The program and the object keep
+    the mode that the user's mask gives them. A cache that an older sawc filled
+    loosely is made tight before a link: a loose entry, a loose directory and
+    one of another kind are gone or tight, and a tight entry stays (SL-1480)."""
+    where = "run cache modes under umask 002"
+    work = os.path.join(OUT, "cache-modes")
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work)
+    main = os.path.join(work, "main.saw")
+    with open(main, "w") as fh:
+        fh.write(CODEGEN_UNITS_MAIN)
+    with open(os.path.join(work, "helper.saw"), "w") as fh:
+        fh.write(CODEGEN_UNITS_HELPER)
+    cache = os.path.join(work, "cache")
+    thinlto = os.path.join(cache, "thinlto")
+    env = dict(os.environ, SAWC_CACHE_DIR=cache, SAWC_FRONT_CACHE="off")
+    for name in ("SAWC_OBJECT_CACHE", "SAWC_CACHE_ENTRIES", "SAWC_CODEGEN_UNITS", "SAWC_LTO"):
+        env.pop(name, None)
+
+    def sawc(args, out):
+        return subprocess.run([build.SAWC, "build", "-O2", "-g0", "--lto=thin", "--codegen-units=module"]
+                              + target_flags() + args + [main, "-o", os.path.join(work, out)], cwd=work,
+                              capture_output=True, text=True, timeout=BUILD_TIMEOUT, env=env, umask=0o002)
+
+    def loose(label):
+        found = 0
+        for top, directories, files in os.walk(cache):
+            for name in directories + files:
+                path = os.path.join(top, name)
+                found += 1
+                if os.lstat(path).st_mode & 0o022:
+                    failures.append("%s: %s: %s is writable by the group or others" % (where, label, rel(path)))
+        return found
+
+    seen = 0
+    for label, args, out in (("an executable", [], "out"), ("an object", ["-c"], "out.o")):
+        r = sawc(args, out)
+        if r.returncode != 0:
+            failures.append("%s: %s: the build fails: %s" % (where, label, (r.stdout + r.stderr).strip()[:300]))
+            return
+        seen += loose(label)
+        # The output is the user's, whose mask says what the group may do with it.
+        mode = os.stat(os.path.join(work, out)).st_mode & 0o777
+        if mode != 0o775 and mode != 0o664:
+            failures.append("%s: %s has the mode %o, not what the mask leaves it" % (where, label, mode))
+        if label == "an executable" and mode != 0o775:
+            failures.append("%s: the program has the mode %o, not the 775 that the mask leaves it" % (where, mode))
+        if label == "an object" and mode != 0o664:
+            failures.append("%s: the object has the mode %o, not the 664 that the mask leaves it" % (where, mode))
+    entries = sorted(n for n in os.listdir(thinlto) if n.startswith("llvmcache-"))
+    if not entries:
+        failures.append("%s: the ThinLTO cache holds no entry, so the pin proves nothing" % where)
+        return
+    # What an older sawc left under 002: a loose entry, a loose directory, a
+    # link, and a tight entry that a link may use.
+    kept = os.path.join(thinlto, entries[0])
+    with open(kept, "rb") as fh:
+        kept_bytes = fh.read()
+    planted = os.path.join(thinlto, "llvmcache-0000000000000000000000000000000000000000")
+    with open(planted, "w") as fh:
+        fh.write("planted")
+    os.chmod(planted, 0o664)
+    linked = os.path.join(thinlto, "llvmcache-1111111111111111111111111111111111111111")
+    os.symlink(kept, linked)
+    os.chmod(thinlto, 0o775)
+    r = sawc([], "out2")
+    if r.returncode != 0:
+        failures.append("%s: the build over a loose cache fails: %s" % (where, (r.stdout + r.stderr).strip()[:300]))
+        return
+    for path in (planted, linked):
+        if os.path.lexists(path):
+            failures.append("%s: %s is still in the cache after a build" % (where, rel(path)))
+    if not os.path.exists(kept) or open(kept, "rb").read() != kept_bytes or os.stat(kept).st_mode & 0o022:
+        failures.append("%s: a tight entry of the cache was not kept as it was" % where)
+    seen += loose("a loose cache")
+    # A cache that this user may not tidy costs the cache alone, never the build.
+    with open(planted, "w") as fh:
+        fh.write("planted")
+    os.chmod(planted, 0o664)
+    os.chmod(thinlto, 0o555)
+    r = sawc([], "out3")
+    os.chmod(thinlto, 0o755)
+    if r.returncode != 0 or "no ThinLTO cache: " not in r.stdout + r.stderr:
+        failures.append("%s: a cache that cannot be tidied: exit %d: %s"
+                        % (where, r.returncode, (r.stdout + r.stderr).strip()[:300]))
+    os.remove(planted)
+    # A cache behind a link: the directory there keeps the mode it has.
+    away = os.path.join(work, "away")
+    os.rename(thinlto, away)
+    os.chmod(away, 0o700)
+    os.symlink(away, thinlto)
+    if hasattr(os, "lchmod"):
+        # A link has a mode of its own on macOS, and is 777 on Linux.
+        os.lchmod(thinlto, 0o775)
+    r = sawc([], "out4")
+    if r.returncode != 0 or os.stat(away).st_mode & 0o777 != 0o700:
+        failures.append("%s: a cache behind a link: exit %d, its directory is %o, not 700"
+                        % (where, r.returncode, os.stat(away).st_mode & 0o777))
+    counts["run cache entries checked for their mode"] = counts.get("run cache entries checked for their mode", 0) + seen
+
+
+def check_std_root_real_path_not_text(failures, counts):
+    """A std root whose real path is no text has no front cache key: the build
+    says so in a warning, computes std's front end, and still succeeds. The
+    root is a link, whose own name is text, to a copy of std in a directory
+    whose name is not. A host whose file system takes no such name has no row
+    (SL-1482)."""
+    where = "run std root with a real path that is not text"
+    work = os.path.join(OUT, "std-root-not-text")
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work)
+    odd = os.path.join(os.fsencode(work), b"odd\xe9")
+    try:
+        os.makedirs(odd)
+    except OSError:
+        counts["run std root with a real path that is not text skipped: no such name"] = 1
+        return
+    odd = os.fsdecode(odd)
+    shutil.copytree(os.path.join(REPO, "std"), os.path.join(odd, "std"), symlinks=True)
+    os.symlink(os.path.join(odd, "std"), os.path.join(work, "std-link"))
+    with open(os.path.join(work, "main.saw"), "w") as fh:
+        fh.write(TIME_STAGES_SOURCE)
+    env = dict(os.environ, SAWC_CACHE_DIR=os.path.join(work, "cache"))
+    env.pop("SAWC_FRONT_CACHE", None)
+    r = subprocess.run([build.SAWC, "build", "-g0", "--std-root", "std-link"] + target_flags()
+                       + ["main.saw", "-o", "out"], cwd=work, capture_output=True, text=True,
+                       timeout=BUILD_TIMEOUT, env=env)
+    text = r.stdout + r.stderr
+    if r.returncode != 0 or not os.path.exists(os.path.join(work, "out")):
+        failures.append("%s: the build fails: %s" % (where, text.strip()[:300]))
+    elif "no front cache: the real path of std-link is not text" not in text:
+        failures.append("%s: no warning says the root has no key: %s" % (where, text.strip()[:300]))
+    counts["run std roots with a real path that is not text checked"] = 1
 
 
 # What `probes/link_collects_runtime.saw`'s executable must define and must
@@ -9937,6 +10109,9 @@ CUSTOM_PROBES = {
     LINK_FRAMEWORK_PROBE: check_link_framework,
     "export_link_collection.saw": check_export_link_collection,
     "link_collects_runtime.saw": check_link_collects_runtime,
+    "cache_modes_under_group_umask.saw": check_cache_modes_under_group_umask,
+    "std_root_real_path_not_text.saw": check_std_root_real_path_not_text,
+    "export_names_reach_the_linker.saw": check_export_names_reach_the_linker,
     FENCE_PROBE: check_fence_seq_cst,
     ORDER_IR_PROBE: check_atomic_order_ir,
     "lock_dump_names_a_thread_holder.saw": check_lock_dump_holder("lock_dump_names_a_thread_holder.saw", "a thread"),
