@@ -7,7 +7,11 @@
     tools/linux.py remove-clone NAME [--self]
                                      # remove ~/sawlang/NAME in the VM (never this checkout's
                                      # own clone without --self)
-    tools/linux.py shell [CMD...]    # CMD (or a login shell) in the VM's clone
+    tools/linux.py shell [CMD...]    # CMD (or a login shell) in the VM's clone; never waits
+                                     # for the VM's lock, and says who holds it
+    tools/linux.py hold [--wait SECONDS] -- CMD...
+                                     # CMD here, on the host, with the VM's lock held for its
+                                     # length: one plain command for an evening of several
     tools/linux.py run-lane [--arch aarch64|x86_64] [NAME...]
                                      # sync, build the stages in the VM, run the run lane
                                      # (x86_64: cross-built, run under Rosetta)
@@ -24,6 +28,21 @@ which is what lets the `linux` battery lane skip rather than fail. When
 limactl is installed but cannot report Lima's state, every command exits 4
 with limactl's message: the VM's state is unknown, and the lane fails on it
 (tools/test_linux.py pins both).
+
+One user builds or runs in the VM at a time. `sync`, `run-lane`, `lane`, `seed`
+and `hold` take the VM's lock first: a second one waits, says who holds it and
+since when every `LOCK_BEAT_SECONDS`, and gives up after `SAWLANG_VM_LOCK_WAIT`
+seconds when that is set (the battery's `lane` after `LANE_WAIT_SECONDS`, by
+failing, naming the holder). `status` names the holder. The lock is a `flock`
+in the VM on `LOCK_FILE`, held by a process there that lives as long as the
+command that took it: a TERM or KILL of this tool, or a stop of the VM, ends that
+process and frees the lock, so none goes stale (a command the tool started in
+the VM may still end by itself, outside the lock), and a user who has no use for this tool
+(a session working in the VM itself) takes it with a plain
+`flock /tmp/sawlang-vm.lock COMMAND...`. It is in the VM, not on the host, so
+that both sides reach it, whichever checkout, directory or process tree they run
+from. A lock is not taken again by a command that runs under one (`hold`'s CMD
+inherits `SAWLANG_VM_LOCK_HELD`).
 
 `sync`, `run-lane`, `lane` and `seed` refuse while the VM has under
 `LOW_SPACE_BYTES` free, naming the clones; `remove-clone` frees one.
@@ -44,6 +63,7 @@ VM emits it, it is copied back into this checkout's `.build/seed-write/`, and
 `seed.py publish` uploads it from here, since only this machine holds the blob
 host's upload key. The VM fetches the seed it builds from over HTTPS.
 """
+import contextlib
 import json
 import os
 import re
@@ -51,6 +71,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 VM = "sawlang-linux"
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -74,6 +95,17 @@ CLONE_NAME = re.compile(r"[A-Za-z0-9_.-]+")
 ARCHES = {"aarch64": None, "x86_64": "x86_64-unknown-linux-gnu"}
 # The targets whose seed a bump emits in the VM.
 LINUX_SEEDS = ("aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu")
+# The VM's lock: a file in the VM that `flock` holds (`SAWLANG_VM_LOCK_FILE`
+# names another, for the tests), and beside it `.holder`, the record its holder
+# writes: `pid=N|checkout|command|epoch`. A record whose pid is gone is stale.
+LOCK_FILE = "/tmp/sawlang-vm.lock"
+LOCK_HELD = "SAWLANG_VM_LOCK_HELD"
+LOCK_WAIT = "SAWLANG_VM_LOCK_WAIT"
+# Seconds between a waiter's reports of who holds the lock (`SAWLANG_VM_LOCK_BEAT`).
+LOCK_BEAT_SECONDS = 30
+# How long the battery's `lane` waits for the lock before it fails.
+LANE_WAIT_SECONDS = 2 * 3600
+EXIT_LOCK_TIMEOUT = 5
 # Where a run lane in the VM records its failures, in the clone.
 LANE_FAILURES = ".build/linux-lane.failures"
 
@@ -92,6 +124,158 @@ def limactl(args, **kwargs):
     except FileNotFoundError:
         raise VmError("linux: limactl is not installed; Lima runs the `%s` VM (%s)" % (VM, rel(CONFIG)),
                       EXIT_NOT_RUNNING)
+
+
+# Run in the VM as `bash -c SCRIPT vmlock LOCK CHECKOUT WHAT LIMIT BEAT`: waits
+# for `flock` on LOCK, reporting its holder every BEAT seconds and giving up
+# after LIMIT seconds (0: never); a lock file it cannot open, or a `flock` that
+# fails for any reason but the lock being held, ends it with `FAIL` and the
+# reason, since that is no holder to wait for. Then it writes its own record, prints LOCKED and
+# holds the lock until standard input ends, which is when the command that took
+# it is done, or this tool or the connection is gone.
+HOLDER_FUNCTION = r"""
+holder() {
+    line=$(head -1 "$1.holder" 2>/dev/null)
+    pid=${line#pid=}; pid=${pid%%|*}
+    if [ -n "$line" ] && kill -0 "$pid" 2>/dev/null; then echo "$line"; else echo -; fi
+}
+"""
+LOCK_SCRIPT = HOLDER_FUNCTION + r"""
+lock="$1"; checkout="$2"; what="$3"; limit="$4"; beat="$5"
+exec 9>>"$lock" || { echo "FAIL cannot open the lock file $lock"; exit 74; }
+waited=0
+while :; do
+    step=$beat
+    if [ "$limit" -gt 0 ] && [ $((limit - waited)) -lt "$step" ]; then step=$((limit - waited)); fi
+    flock -w "$step" 9
+    rc=$?
+    [ "$rc" -ne 0 ] || break
+    [ "$rc" -eq 1 ] || { echo "FAIL flock on $lock exited $rc"; exit 74; }
+    waited=$((waited + step))
+    echo "WAIT $waited $(holder "$lock")"
+    if [ "$limit" -gt 0 ] && [ "$waited" -ge "$limit" ]; then echo "TIMEOUT $waited $(holder "$lock")"; exit 75; fi
+done
+echo "pid=$$|$checkout|$what|$(date +%s)" > "$lock.holder"
+trap 'rm -f "$lock.holder"' EXIT
+echo LOCKED
+cat > /dev/null
+"""
+# Run as `bash -c SCRIPT vmstate LOCK`: FREE, or HELD and the holder's record
+# (`-` when the holder wrote none, as a plain `flock` does not).
+STATE_SCRIPT = HOLDER_FUNCTION + r"""
+lock="$1"
+exec 9>>"$lock" || { echo "FAIL cannot open the lock file $lock"; exit 74; }
+flock -n 9
+rc=$?
+if [ "$rc" -eq 0 ]; then echo FREE
+elif [ "$rc" -eq 1 ]; then echo "HELD $(holder "$lock")"
+else echo "FAIL flock on $lock exited $rc"; fi
+"""
+
+
+def lock_file():
+    return os.environ.get("SAWLANG_VM_LOCK_FILE") or LOCK_FILE
+
+
+def seconds_from(name, default, least=0):
+    """The whole number of seconds that environment variable `name` holds, or
+    `default` when it is unset; a refusal in a sentence for any other value."""
+    text = os.environ.get(name)
+    if not text:
+        return default
+    if not text.isdigit() or int(text) < least:
+        raise VmError("linux: %s is %r, which is not a whole number of seconds%s"
+                      % (name, text, " of at least %d" % least if least else ""), 2)
+    return int(text)
+
+
+def lock_beat():
+    return seconds_from("SAWLANG_VM_LOCK_BEAT", LOCK_BEAT_SECONDS, 1)
+
+
+def describe_holder(record):
+    """Who a lock's holder record names, in words; the record is `-` for a
+    holder that wrote none."""
+    fields = record.split("|")
+    if len(fields) != 4 or not fields[3].isdigit():
+        return "held by a process that did not name itself (not taken through tools/linux.py)"
+    since = int(fields[3])
+    return "held by %s (%s), since %s, %d min ago" % (fields[1], fields[2], time.strftime("%H:%M:%S", time.localtime(since)),
+                                                      max(0, time.time() - since) // 60)
+
+
+def lock_state():
+    """None when the VM's lock is free, else words naming its holder."""
+    r = run_in_vm(["bash", "-c", STATE_SCRIPT, "vmstate", lock_file()], capture=True)
+    said = r.stdout.strip()
+    if said == "FREE":
+        return None
+    if said.startswith("HELD "):
+        return describe_holder(said[5:])
+    if said.startswith("FAIL "):
+        raise VmError("linux: the VM's lock cannot be read: %s" % said[5:])
+    raise VmError("linux: cannot read the VM's lock (exit %d): %s" % (r.returncode, (r.stderr or said).strip()[:300]))
+
+
+class VmLock:
+    """The VM's lock, held for a `with` block. A block inside another's, here or
+    in a command the first started, takes nothing."""
+
+    def __init__(self, what, wait=None):
+        self.what = what
+        self.wait = wait if wait is not None else seconds_from(LOCK_WAIT, 0)
+        self.child = None
+
+    def __enter__(self):
+        if os.environ.get(LOCK_HELD):
+            return self
+        what = re.sub(r"[|\s]+", " ", self.what).strip()[:80]
+        beat = lock_beat()
+        argv = ["limactl", "shell", "--workdir", "/tmp", VM, "--", "bash", "-c", LOCK_SCRIPT, "vmlock", lock_file(),
+                os.path.basename(REPO), what, str(self.wait), str(beat)]
+        try:
+            child = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        except FileNotFoundError:
+            raise VmError("linux: limactl is not installed", EXIT_NOT_RUNNING)
+        self.child = child
+        for line in child.stdout:
+            word, _, rest = line.rstrip("\n").partition(" ")
+            if word == "LOCKED":
+                os.environ[LOCK_HELD] = "1"
+                return self
+            if word == "WAIT":
+                waited, _, who = rest.partition(" ")
+                print("linux: waiting for the VM, %s (waited %ss)" % (describe_holder(who), waited), flush=True)
+            elif word == "FAIL":
+                self.close()
+                raise VmError("linux: the VM's lock cannot be taken: %s" % rest)
+            elif word == "TIMEOUT":
+                waited, _, who = rest.partition(" ")
+                self.close()
+                raise VmError("linux: the VM is still %s after %ss; not waiting longer (tools/linux.py status names "
+                              "the holder)" % (describe_holder(who), waited), EXIT_LOCK_TIMEOUT)
+        status = child.wait()
+        self.close()
+        raise VmError("linux: cannot take the VM's lock (exit %d)" % status)
+
+    def close(self):
+        child, self.child = self.child, None
+        if child is None:
+            return
+        try:
+            child.stdin.close()
+        except BrokenPipeError:
+            pass
+        try:
+            child.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait()
+
+    def __exit__(self, *_):
+        if self.child is not None:
+            os.environ.pop(LOCK_HELD, None)
+            self.close()
 
 
 def rel(path):
@@ -332,6 +516,8 @@ def command_status(record, _args):
     r = run_in_vm(["bash", "-c", probe, "status", clone_dir()])
     for line in disk_lines():
         print(line)
+    holder = lock_state()
+    print("linux: the VM's lock is %s" % (holder or "free"))
     print("host: %s at %s" % (REPO, host_git(["rev-parse", "--short", "HEAD"])))
     return r.returncode
 
@@ -375,9 +561,34 @@ def command_shell(record, args):
     exists = run_in_vm(["test", "-d", dest], capture=True).returncode == 0
     if not exists:
         raise VmError("linux: the VM has no clone of this checkout yet; run `tools/linux.py sync`")
+    if not os.environ.get(LOCK_HELD):
+        holder = lock_state()
+        if holder:
+            print("linux: not waiting for the VM's lock, which is %s" % holder)
     if not args:
         return limactl(["shell", "--workdir", dest, VM]).returncode
     return run_in_vm(args, workdir=dest, stdin=None).returncode
+
+
+def command_hold(record, args):
+    """`hold [--wait SECONDS] -- CMD...`: CMD runs here, on the host, with the
+    VM's lock held until it ends; its status is this one's."""
+    wait = None
+    if args[:1] == ["--wait"]:
+        if len(args) < 2 or not args[1].isdigit():
+            print("linux: hold: --wait takes a whole number of seconds")
+            return 2
+        wait, args = int(args[1]), args[2:]
+    if args[:1] == ["--"]:
+        args = args[1:]
+    if not args:
+        return usage()
+    with VmLock("hold " + " ".join(args), wait):
+        try:
+            return subprocess.run(args).returncode
+        except OSError as e:
+            print("linux: hold: cannot run %s: %s" % (args[0], e.strerror))
+            return 127
 
 
 def command_run_lane(record, args):
@@ -455,9 +666,15 @@ COMMANDS = {
     "status": command_status,
     "sync": command_sync,
     "shell": command_shell,
+    "hold": command_hold,
     "run-lane": command_run_lane,
     "seed": command_seed,
 }
+
+
+# The commands that take the VM's lock themselves; `hold` takes it in its own
+# way, and `status`, `shell` and `remove-clone` never wait for it.
+LOCKED = ("sync", "run-lane", "seed")
 
 
 def usage():
@@ -487,19 +704,26 @@ def lane(argv):
         return e.status
     failed = 0
     try:
-        for arch in ARCHES:
-            print("--- linux run lane, %s" % arch)
-            try:
-                status = command_run_lane(record, ["--arch", arch])
-                if temporary:
-                    # Both arches' programs at once might not fit the VM's disk.
-                    run_in_vm(["bash", "-c", "rm -rf .build/run-lane*"], workdir=clone_dir())
-            except VmError as e:
-                print(e)
-                gate_report.record(str(e), arch)
-                status = e.status
-            if status != 0:
-                failed += 1
+        # One hold for both arches, so no other user's run lands between them;
+        # a lock that does not come in time fails the lane, never skips it.
+        with VmLock("lane", seconds_from(LOCK_WAIT, LANE_WAIT_SECONDS)):
+            for arch in ARCHES:
+                print("--- linux run lane, %s" % arch)
+                try:
+                    status = command_run_lane(record, ["--arch", arch])
+                    if temporary:
+                        # Both arches' programs at once might not fit the VM's disk.
+                        run_in_vm(["bash", "-c", "rm -rf .build/run-lane*"], workdir=clone_dir())
+                except VmError as e:
+                    print(e)
+                    gate_report.record(str(e), arch)
+                    status = e.status
+                if status != 0:
+                    failed += 1
+    except VmError as e:
+        print(e)
+        gate_report.record(str(e))
+        return e.status
     finally:
         if temporary and not removed(record):
             failed += 1
@@ -546,7 +770,8 @@ def main(argv):
         return usage()
     try:
         record = instance()
-        return COMMANDS[argv[0]](record, argv[1:])
+        with VmLock(" ".join(argv)) if argv[0] in LOCKED else contextlib.nullcontext():
+            return COMMANDS[argv[0]](record, argv[1:])
     except VmError as e:
         print(e)
         return e.status

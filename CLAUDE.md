@@ -69,7 +69,11 @@ a checkout whose git directory no mount covers, such as the server's, is sent
 as a `git bundle`, and `lane` removes the clone it made for one;
 `shell CMD...` runs there; `run-lane --arch aarch64|x86_64` builds the stages
 in the VM and runs the run lane, x86_64 cross-built and run under Rosetta.
-`status` shows the VM's free space and each clone's size; `sync`, `run-lane`,
+One user builds or runs in the VM at a time: `sync`, `run-lane`, `lane`, `seed` and
+`hold -- CMD...` take its `flock` first (a waiter names the holder; `status`
+shows it; `shell` never waits; a session without this tool uses
+`flock /tmp/sawlang-vm.lock COMMAND...`). `status` also shows the VM's free
+space and each clone's size; `sync`, `run-lane`,
 `lane` and `seed` refuse under 2 GiB free; `remove-clone NAME` removes
 `~/sawlang/NAME` (the checkout's own clone only with `--self`). Run
 VM-side git through `tools/linux.py`, never in a hand-written `limactl shell`.

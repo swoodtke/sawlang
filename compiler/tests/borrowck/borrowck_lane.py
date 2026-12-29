@@ -59,10 +59,13 @@ TESTS = os.path.dirname(HERE)
 COMPILER = os.path.dirname(TESTS)
 REPO = os.path.dirname(COMPILER)
 sys.path.insert(0, os.path.join(COMPILER, "tools"))
+sys.path.insert(0, os.path.join(REPO, "tools"))
 sys.path.insert(0, TESTS)
 
 import build  # noqa: E402
 import fixture_headers  # noqa: E402
+import check_ledgers as check_ledgers_module  # noqa: E402
+from check_ledgers import LEDGERS, duplicate_rows, ledger_rows  # noqa: E402
 
 INDEX = os.path.join(REPO, "tests", "corpus", "conformance", "INDEX.md")
 MATRIX = os.path.join(HERE, "CONFORMANCE.md")
@@ -74,18 +77,8 @@ CORPUS = os.path.join(REPO, "tests", "corpus")
 STD_ENTRY = os.path.join(TESTS, "std", "entry.saw")
 RULES_SOURCE = os.path.join(COMPILER, "borrowck", "src", "check.saw")
 TIMEOUT = 3600
-GITATTRIBUTES = os.path.join(REPO, ".gitattributes")
 LEDGER_FIXTURES = os.path.join(HERE, "ledger")
 
-# The ledgers `.gitattributes` merges by union, each with the shape of its
-# rows: a markdown table row's first cell, or a tsv line's first field after
-# the header. A union merge keeps both sides' rows, so two patches that chose
-# one id both land, and `check_ledgers` is what refuses that.
-LEDGERS = (
-    ("tests/corpus/conformance/INDEX.md", "table"),
-    ("compiler/tests/borrowck/CONFORMANCE.md", "table"),
-    ("compiler/tests/drops/conformance.tsv", "tsv"),
-)
 # Each fixture of `ledger/`, its shape, and the one id it carries twice.
 LEDGER_FIXTURE_CASES = (
     ("duplicate_row.md", "table", "V02"),
@@ -272,65 +265,12 @@ def section_rows(path, headings):
     return out
 
 
-def ledger_rows(path, shape):
-    """[(line number, id, line)] for each row of a ledger of `shape`."""
-    out = []
-    header = shape == "tsv"
-    with open(path) as fh:
-        for number, line in enumerate(fh, start=1):
-            line = line.rstrip("\n")
-            if shape == "table":
-                m = _ROW.match(line)
-                if m:
-                    out.append((number, m.group(1), line))
-            elif line and not line.startswith("#"):
-                if header:
-                    header = False
-                    continue
-                out.append((number, line.split("\t")[0], line))
-    return out
-
-
-def duplicate_rows(path, shape):
-    """One failure per id carried by more than one row, quoting each of those
-    rows in full."""
-    by_id = collections.OrderedDict()
-    for number, ident, line in ledger_rows(path, shape):
-        by_id.setdefault(ident, []).append((number, line))
-    failures = []
-    for ident, rows in by_id.items():
-        if len(rows) > 1:
-            failures.append("borrowck ledger %s: row id %s is carried by %d rows: %s"
-                            % (rel(path), ident, len(rows),
-                               " / ".join("line %d: %s" % row for row in rows)))
-    return failures
-
-
-def union_paths():
-    """The paths `.gitattributes` marks `merge=union`, in order."""
-    out = []
-    with open(GITATTRIBUTES) as fh:
-        for line in fh:
-            fields = line.split()
-            if fields and not fields[0].startswith("#") and "merge=union" in fields[1:]:
-                out.append(fields[0])
-    return out
-
-
 def check_ledgers(failures, counts):
     """Every union-merged ledger's row ids are unique, the union-merged paths
     are exactly `LEDGERS`, and each fixture's duplicate is refused with both
     of its rows quoted."""
-    marked = union_paths()
-    listed = [path for path, _ in LEDGERS]
-    for path in marked:
-        if path not in listed:
-            failures.append("borrowck ledger %s: %s merges by union, and LEDGERS does not check its row ids"
-                            % (rel(GITATTRIBUTES), path))
+    failures += check_ledgers_module.listing_failures()
     for path, shape in LEDGERS:
-        if path not in marked:
-            failures.append("borrowck ledger %s: %s is in LEDGERS but is not marked merge=union"
-                            % (rel(GITATTRIBUTES), path))
         failures += duplicate_rows(os.path.join(REPO, path), shape)
         counts["union-merged ledgers"] = counts.get("union-merged ledgers", 0) + 1
     for name, shape, ident in LEDGER_FIXTURE_CASES:

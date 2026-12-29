@@ -72,6 +72,7 @@ STAGES=(
     "citations|no|the files nothing compiles: stale DF/SL citations, committed conflict markers|$PY tools/check_citations.py"
     "toolchain|no|the toolchain resolver: four steps, the version check, the refusal|$PY tools/test_toolchain.py"
     "suitelock|no|the suite lock names its holder, heartbeats, reports its wait; build.sh hands the wait to the gate and gives the lock back on a TERM; a battery that is stopped or KILLed gives it back and lets a waiting run go first|$PY tools/test_suite_lock.py"
+    "ledgers|no|the union-merged ledgers carry each row id once, and a real union merge that doubles a row is named|$PY tools/test_check_ledgers.py && $PY tools/check_ledgers.py"
     "patchgate|no|the per-patch gate's decision per changed path, and the corpusdiff baseline's regression rule|$PY tools/test_patch_gate.py"
     "childgroups|no|a TERM to a runner ends every child group it started in a session of its own|$PY tools/test_child_groups.py"
     "floatvectors|no|the Float<->text vectors against CPython's own conversions|$PY tools/sawfloat.py verify --rule"

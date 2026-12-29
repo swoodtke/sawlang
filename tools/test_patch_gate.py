@@ -73,7 +73,7 @@ def decisions(paths):
     return {name: run for name, run, _, _ in patch_gate.plan(paths, "test")}
 
 
-ALL = ("grammar corpus", "freestanding", "corpusdiff", "blade", "fixpoint", "compiler tests")
+ALL = ("ledgers", "grammar corpus", "freestanding", "corpusdiff", "blade", "fixpoint", "compiler tests")
 GRAMMAR_FILES = "grammar: changed .saw files"
 # What a stage after the parser, std or the runtime reaches: everything but the
 # grammar corpus.
@@ -97,7 +97,9 @@ CASES = (
     ({"tools/linux.py"}, ("compiler tests",)),
     ({".claude/skills/saw-lang/SKILL.md"}, ("compiler tests",)),
     ({"compiler/README.md"}, ("compiler tests", "fixpoint")),
-    ({".gitattributes"}, ("compiler tests",)),
+    ({".gitattributes"}, ("compiler tests", "ledgers")),
+    ({"compiler/tests/drops/conformance.tsv"}, ("compiler tests", "fixpoint", "ledgers")),
+    ({"tools/check_ledgers.py"}, ("compiler tests", "ledgers")),
     ({"designs/INDEX.md", ".sawtracker/version"}, ALL),
     (set(), ("compiler tests",)),
     ({"tools/gate_report.py"}, ALL),
@@ -123,8 +125,8 @@ CASES = (
     ({"compiler/llvm/src/program.saw"}, BACKEND),
     ({"compiler/target/src/layout.saw"}, BACKEND),
     ({"compiler/parse/src/grammar.saw"}, ("compiler tests", "fixpoint", "grammar corpus", "corpusdiff", "blade")),
-    ({"compiler/driver/src/main.saw"}, ALL),
-    ({"compiler/tools/build.py"}, ALL),
+    ({"compiler/driver/src/main.saw"}, ALL[1:]),
+    ({"compiler/tools/build.py"}, ALL[1:]),
     ({"std/vector.saw"}, BACKEND),
     ({"runtime/common/os_ops.saw"}, BACKEND),
     ({"runtime/ABI.md"}, ("compiler tests", "fixpoint", "corpusdiff", "blade", "freestanding")),
@@ -359,6 +361,18 @@ def check_run_order():
     check(code == 0 and "ran" in out, "`leaks` fails a gate that checks no leaks:\n%s" % out)
     code, out = gate_run([("one", None), ("compiler tests", None)])
     check(code == 0 and "----" not in out, "a gate that selects nothing builds sawc:\n%s" % out)
+    # A doubled ledger row ends the gate before the build, naming both rows in
+    # what the server keeps.
+    twice = "gate_report.record('row id K228 is carried by 2 rows: line 1: ' + 'a' * 150 + ' / line 2: ' + 'b' * 150)\nsys.exit(1)"
+    code, out = gate_run([("one", say % 0), ("ledgers", twice), ("two", say % 0), ("compiler tests", say % 0)])
+    check(code == 1 and "ran" not in out and re.findall(r"^gate: ---- (.*) ----$", out, re.M) == ["ledgers"]
+          and "a" * 150 in out and "b" * 150 in out and "no failing case recorded" not in out
+          and re.search(r"^gate: ledgers FAILED, exit 1 \(\d+s\); one not run; two not run; compiler tests not run$",
+                        out, re.M),
+          "a doubled ledger row lets a part start, or loses its rows:\n%s" % out)
+    code, out = gate_run([("one", say % 0), ("ledgers", "pass"), ("two", say % 0)])
+    check(code == 0 and re.findall(r"^gate: ---- (.*) ----$", out, re.M) == ["ledgers", "sawc build", "one", "two"],
+          "a clean ledger check does not come first:\n%s" % out)
 
 
 def check_leaks_probe():
@@ -419,7 +433,7 @@ def check_run_lane_leaks():
 
 def check_plans():
     order = [name for name, _, _, _ in patch_gate.plan(None, "test")]
-    check(order == ["grammar corpus", GRAMMAR_FILES] + list(ALL[1:]), "the parts run in the order %s" % order)
+    check(order == ["ledgers", "grammar corpus", GRAMMAR_FILES] + list(ALL[2:]), "the parts run in the order %s" % order)
     for paths, want in CASES:
         got = decisions(paths)
         ran = tuple(name for name in got if got[name])

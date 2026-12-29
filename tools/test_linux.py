@@ -21,9 +21,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import child_groups  # noqa: E402
 import gate_report  # noqa: E402
 
 REPO = os.path.dirname(HERE)
@@ -73,7 +75,7 @@ while [ "$1" != "--" ]; do shift; done
 shift
 bytes=$(cat | wc -c | tr -d ' ')
 echo "$1 $bytes" >> "$STUB_LOG"
-case "$1" in printenv) echo /home/stub ;; esac
+case "$1" in printenv) echo /home/stub ;; bash) echo FREE ;; esac
 exit 0
 """
 SHELL_INPUT_BYTES = 500
@@ -99,7 +101,7 @@ def check_shell_input(failures):
         r = subprocess.run([sys.executable, LINUX, "shell", "wc", "-c"], cwd=REPO, env=env, stdin=fh,
                            capture_output=True, text=True, timeout=60)
     calls = open(log).read().split("\n") if os.path.exists(log) else []
-    want = ["printenv 0", "test 0", "wc %d" % SHELL_INPUT_BYTES, ""]
+    want = ["printenv 0", "test 0", "bash 0", "wc %d" % SHELL_INPUT_BYTES, ""]
     if r.returncode != 0 or calls != want:
         failures.append("`shell wc -c < FILE` exits %d, and the stub's calls (command, standard input bytes) are %r, "
                         "not %r: %s" % (r.returncode, calls, want, (r.stdout + r.stderr).strip()[:300]))
@@ -116,6 +118,9 @@ if [ "$1" = list ]; then
 fi
 while [ "$1" != "--" ]; do shift; done
 shift
+# The lock's own calls: the lock is taken at once, and free.
+[ "$4" != vmlock ] || { echo LOCKED; cat >/dev/null; exit 0; }
+[ "$4" != vmstate ] || { echo FREE; exit 0; }
 for a in "$@"; do printf '[%s]' "$a" >> "$STUB_LOG"; done
 echo >> "$STUB_LOG"
 case "$1" in
@@ -221,6 +226,33 @@ case "$1" in
 esac
 exec "$@"
 """
+# `flock` as util-linux has it, for the options the lock uses (-n, -w SECONDS)
+# on an inherited descriptor, since the stub VM is a Mac that has none.
+FLOCK_STUB = """#!%s
+import fcntl, sys, time
+args = sys.argv[1:]
+wait = 0.0
+while args[0].startswith("-"):
+    if args[0] == "-w":
+        wait = float(args[1]); args = args[2:]
+    else:
+        wait = 0.0 if args[0] == "-n" else wait; args = args[1:]
+if args[0].isdigit():
+    fd = int(args[0])
+else:
+    import os
+    fd = os.open(args[0], os.O_RDWR | os.O_CREAT)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    os.set_inheritable(fd, True)
+    os.execvp(args[1], args[1:])
+end = time.time() + wait
+while True:
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB); sys.exit(0)
+    except OSError:
+        if time.time() >= end: sys.exit(1)
+        time.sleep(0.05)
+""" % sys.executable
 UV_STUB = """#!/bin/sh
 mkdir -p .venv/bin && ln -s "%s" .venv/bin/python
 """ % sys.executable
@@ -259,6 +291,7 @@ class SmallCheckout:
         files = {os.path.join(self.repo, name): text for name, text in LANE_FILES.items()}
         files[os.path.join(self.repo, ".gitignore")] = ".venv/\n.build/\n__pycache__/\n"
         files[os.path.join(bin_dir, "limactl")] = HERE_STUB
+        files[os.path.join(bin_dir, "flock")] = FLOCK_STUB
         files[os.path.join(self.home, ".local", "bin", "uv")] = UV_STUB
         for path, text in files.items():
             os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -290,14 +323,27 @@ class SmallCheckout:
         self.git(self.tree, "commit", "-q", "-m", text)
         return self.git(self.tree, "rev-parse", "HEAD")
 
-    def linux(self, *args, mounts=()):
+    def env(self, mounts=(), **more):
+        env = dict(os.environ, PATH=self.path, STUB_LOG=self.log, STUB_HOME=self.home, STUB_MOUNTS=json.dumps(mounts),
+                   SAW_GATE_FAILURES=self.record, SAWLANG_VM_LOCK_FILE=os.path.join(self.home, "vm.lock"),
+                   SAWLANG_VM_LOCK_BEAT="1")
+        env.update(more)
+        return env
+
+    def popen(self, *args, **more):
+        """A linux.py run in the background, its output in a pipe, in a group
+        of its own that `child_groups.kill` ends."""
+        return child_groups.start([sys.executable, os.path.join(self.tree, "tools", "linux.py")] + list(args),
+                                  cwd=self.tree, env=self.env(**more), stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+    def linux(self, *args, mounts=(), **more):
         """(exit, output, the calls the VM got) of the worktree's linux.py."""
         for path in (self.log, self.record):
             open(path, "w").close()
-        env = dict(os.environ, PATH=self.path, STUB_LOG=self.log, STUB_HOME=self.home, STUB_MOUNTS=json.dumps(mounts),
-                   SAW_GATE_FAILURES=self.record)
         r = subprocess.run([sys.executable, os.path.join(self.tree, "tools", "linux.py")] + list(args), cwd=self.tree,
-                           env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+                           env=self.env(mounts, **more), stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                           timeout=120)
         return r.returncode, r.stdout + r.stderr, open(self.log).read()
 
     def at(self):
@@ -395,11 +441,89 @@ def check_uncovered(failures):
                   "`%s` of a git directory with no objects exits %d" % (command, code), said)
 
 
+def check_lock(failures):
+    """The VM's lock: a second user waits and says who holds it; `status` names
+    the holder; `shell` does not wait; a wait that is bounded fails naming the
+    holder; a holder killed with no chance to clean up frees the lock; a command under `hold` is not made to wait
+    for the hold it runs in."""
+    def check(cond, what, said):
+        if not cond:
+            failures.append("lock: %s: %s" % (what, said.strip()[-600:]))
+
+    def wait_for(text, child, seconds=20):
+        end = time.time() + seconds
+        while time.time() < end:
+            code, said, _ = child.linux("status")
+            if text in said:
+                return said
+            time.sleep(0.2)
+        return said
+
+    with tempfile.TemporaryDirectory() as root:
+        one = SmallCheckout(root)
+        code, said, _ = one.linux("sync")
+        check(code == 0, "a sync takes and gives back the lock, exit %d" % code, said)
+        first = one.popen("hold", "--", "sleep", "60")
+        said = wait_for("held by SL-r1 (hold sleep 60)", one)
+        check("the VM's lock is held by SL-r1 (hold sleep 60), since" in said, "`status` does not name the holder", said)
+        code, said, _ = one.linux("shell", "echo", "quick")
+        check(code == 0 and "not waiting for the VM's lock, which is held by SL-r1" in said and "quick" in said,
+              "`shell` waits or does not say who holds the lock, exit %d" % code, said)
+        code, said, _ = one.linux("hold", "--wait", "2", "--", "echo", "nope")
+        check(code == 5 and "nope" not in said and "waiting for the VM, held by SL-r1" in said
+              and "not waiting longer" in said, "a bounded wait exits %d without failing by name" % code, said)
+        code, said, _ = one.linux("lane", SAWLANG_VM_LOCK_WAIT="2")
+        check(code == 5 and "SKIPPED" not in said and "held by SL-r1 (hold sleep 60)" in said
+              and "held by SL-r1" in open(one.record).read(), "a lane that cannot get the lock exits %d" % code, said)
+        second = one.popen("hold", "--", "echo", "got-it")
+        time.sleep(2.5)
+        # No chance to clean up: the VM's side ends with its connection.
+        child_groups.kill(first)
+        first.wait()
+        child_groups.forget(first)
+        out, _ = second.communicate(timeout=60)
+        check(second.returncode == 0 and "got-it" in out and "waiting for the VM" in out,
+              "a waiter does not get the lock of a killed holder, exit %d" % second.returncode, out)
+        code, said, _ = one.linux("status")
+        check("the VM's lock is free" in said, "the lock is not free after both are gone", said)
+        # A plain `flock` by a user of the VM is a holder that names nobody.
+        plain = subprocess.Popen(["flock", os.path.join(one.home, "vm.lock"), "sleep", "5"], env=one.env())
+        time.sleep(1)
+        code, said, _ = one.linux("status")
+        check("held by a process that did not name itself" in said, "a plain flock is not named as such", said)
+        plain.kill()
+        plain.wait()
+        # A lock file that cannot be opened, and a number that is none, are refused in a sentence.
+        nowhere = os.path.join(one.home, "nowhere", "vm.lock")
+        for command in (("hold", "--", "true"), ("status",), ("shell", "true")):
+            code, said, _ = one.linux(*command, SAWLANG_VM_LOCK_FILE=nowhere)
+            check(code != 0 and "cannot open the lock file %s" % nowhere in said and "waiting" not in said
+                  and "Traceback" not in said,
+                  "`%s` with a lock file that cannot be opened exits %d" % (" ".join(command), code), said)
+        code, said, _ = one.linux("lane", SAWLANG_VM_LOCK_FILE=nowhere)
+        check(code != 0 and "cannot open the lock file %s" % nowhere in said and "SKIPPED" not in said
+              and "cannot open the lock file" in open(one.record).read(),
+              "a lane with a lock file that cannot be opened exits %d" % code, said)
+        for name, value in (("SAWLANG_VM_LOCK_WAIT", "soon"), ("SAWLANG_VM_LOCK_BEAT", "soon"),
+                            ("SAWLANG_VM_LOCK_BEAT", "0")):
+            for command in (("hold", "--", "true"), ("lane",)):
+                code, said, _ = one.linux(*command, **{name: value})
+                check(code == 2 and "%s is %r" % (name, value) in said and "Traceback" not in said,
+                      "`%s` with %s=%s exits %d" % (" ".join(command), name, value, code), said)
+        code, said, _ = one.linux("hold", "--wait", "soon", "--", "true")
+        check(code == 2 and "--wait takes a whole number" in said and "Traceback" not in said,
+              "`hold --wait soon` exits %d" % code, said)
+        # The command under a hold may call the tool again, and the lane runs both arches in one hold.
+        code, said, _ = one.linux("hold", "--", sys.executable, os.path.join(one.tree, "tools", "linux.py"), "sync")
+        check(code == 0 and "waiting" not in said, "a command under `hold` waits for its own hold, exit %d" % code, said)
+
+
 def main():
     failures = []
     check_shell_input(failures)
     check_disk(failures)
     check_uncovered(failures)
+    check_lock(failures)
     for name, body, want_status, text, want_lane in CASES:
         status, said, lane, lane_said = run_case(name, body)
         if status != want_status or text not in said:
@@ -422,7 +546,7 @@ def main():
         print(failure)
         gate_report.record(failure)
     print("linux tool: %s: %d stub cases, `stage0` refused, `shell` carries its standard input, the disk checks, "
-          "a checkout no mount covers"
+          "a checkout no mount covers, the VM's lock"
           % ("FAIL (%d)" % len(failures) if failures else "ok", len(CASES)))
     return 1 if failures else 0
 

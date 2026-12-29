@@ -40,6 +40,9 @@ GATE_DEFINITION = ("build.sh", "tools/patch_gate.py", "tools/gate_report.py", "t
                    "tools/suite_lock.sh", ".sawtracker/")
 
 COMPILER_TESTS = "compiler tests"
+# The part that reads text alone and ends a gate at once, before the build, when
+# a ledger row stands twice: the rest of the run would cost most of an hour.
+LEDGERS = "ledgers"
 
 # Paths no step of compiler/tests/run.py reads, as shell patterns whose `*`
 # also crosses `/`: a patch that changes nothing else skips the compiler tests.
@@ -73,6 +76,13 @@ SAWC_SOURCES = tuple(directory + "/" for _, directory in build.STAGE_PACKAGES) +
 
 # Paths each suite reads, as prefixes, taken from the runners.
 SUITE_INPUTS = {
+    "ledgers": (
+        "tests/corpus/conformance/INDEX.md",       # the ledgers it reads
+        "compiler/tests/borrowck/CONFORMANCE.md",
+        "compiler/tests/drops/conformance.tsv",
+        ".gitattributes",                         # which of them merge by union
+        "tools/check_ledgers.py",                 # the check
+    ),
     "fixpoint": (
         "compiler/",                # the compiler the stages are built from, and the seed
         "std/",                     # the std the seed and Stage 1 build against
@@ -153,6 +163,7 @@ SAWC_BUILD = ("sawc build", [["compiler/tools/build.py", "--quiet"]])
 # freestanding stage does, because it needs no QEMU and pins the runner's tool
 # decisions.
 PARTS = (
+    ("ledgers", [["tools/check_ledgers.py"]]),
     ("grammar corpus", [[GRAMMAR_CORPUS]]),
     ("freestanding", [["tools/test_freestanding_runner.py"], ["tools/freestanding_runner.py"]]),
     ("corpusdiff", [["compiler/tests/corpusdiff/corpusdiff.py", "gate"]]),
@@ -323,11 +334,11 @@ LOGS = os.path.join(REPO, ".build", "gate")
 
 def run_gate(decisions, extra_env, probe=None, sawc_build=SAWC_BUILD):
     """Runs the parts `decisions` selects, then prints what failed, the
-    summary and the time; the gate's exit status. Two things come first, and
+    summary and the time; the gate's exit status. Three things come first, and
     when one fails no part runs: on macOS, when the compiler tests with their
     leak checks are selected, `probe` (`leaks_probe.problem`), and the one
-    build of sawc. Past them every selected part runs, whatever the others
-    did."""
+    build of sawc, and the `ledgers` part, which reads text alone. Past them
+    every selected part runs, whatever the others did."""
     tests_start = time.time()
     results, failed = [], []
     selected = [name for name, run, _, _ in decisions if run]
@@ -345,10 +356,15 @@ def run_gate(decisions, extra_env, probe=None, sawc_build=SAWC_BUILD):
                 fh.write(gate_report.line(why))
             failed.append((LEAKS_CHECK, 1, record, log, name))
             results.append("%s FAILED, exit 1 (%s)" % (LEAKS_CHECK, duration(time.time() - start)))
+    for name, run, _, commands in decisions:
+        if name == LEDGERS and run and not failed:
+            results.append(_run_named(name, commands, extra_env, failed))
     if selected and not failed:
         results.append(_run_named(*sawc_build, extra_env, failed))
     blocked = bool(failed)
     for name, run, _, commands in decisions:
+        if name == LEDGERS and run:
+            continue
         if not run:
             results.append("%s skipped" % name)
         elif blocked:
