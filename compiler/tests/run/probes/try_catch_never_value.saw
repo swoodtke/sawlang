@@ -1,0 +1,60 @@
+// probe: stated
+// about: `try e catch { … }` over a `Result<Never, E>` has the type of its catch block where a value is wanted: `let`, the tail of an `Int` function, an argument, the arm of a value `if`, a closure's result; a block that ends the path with `return` makes the whole `Never`, so nothing after it runs and an owned value drops on the way out (SL-1499)
+// speeds: -O0 -O2
+// leaks: none
+// prints: let 7
+// prints: tail 3
+// prints: argument 9
+// prints: if 1
+// prints: closure 4
+// prints: left 5
+// prints: drop 6
+// prints: left 6
+// prints: string x-refused 8
+
+func refuse(n: Int) -> Result<Never, String> { return "refused {n}" }
+
+struct Holder {
+    n: Int
+}
+
+extension Holder: NoCopy {
+    func deinit(&var self) { print("drop {self.n}") }
+}
+
+func tail() -> Int {
+    try refuse(3) catch { 3 }
+}
+
+func double(x: Int) -> Int { x }
+
+func leave(n: Int) -> Int {
+    try refuse(n) catch { return n }
+    print("never")
+    0
+}
+
+func leave_holding() -> Int {
+    let held = Holder(n: 6)
+    try refuse(6) catch { return held.n }
+    print("never")
+    0
+}
+
+func text() -> String {
+    try refuse(8) catch { "x-{error}" }
+}
+
+func main() {
+    let n = try refuse(7) catch { 7 }
+    print("let {n}")
+    print("tail {tail()}")
+    print("argument {double(x: try refuse(9) catch { 9 })}")
+    let v = if n > 0 { try refuse(1) catch { 1 } } else { 2 }
+    print("if {v}")
+    let c = { try refuse(4) catch { 4 } }
+    print("closure {c()}")
+    print("left {leave(n: 5)}")
+    print("left {leave_holding()}")
+    print("string {text()}")
+}

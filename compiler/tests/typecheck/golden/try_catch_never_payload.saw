@@ -1,0 +1,45 @@
+// `try e catch { … }` over a `Result<Never, E>` has the type of its catch block:
+// `Void` for a block that gives no value, the block's value where one is
+// written, `Never` for a block that ends the path (SL-1499).
+
+func refuse() -> Result<Never, String> { return "no" }
+
+func statement() {
+    try refuse() catch { print("caught {error}") }
+}
+
+func value() -> Int {
+    let n = try refuse() catch { 7 }
+    n
+}
+
+func tail() -> Int {
+    try refuse() catch { 3 }
+}
+
+func wanted(x: Int) -> Int { x }
+
+func argument() -> Int {
+    wanted(x: try refuse() catch { 9 })
+}
+
+func leaves() -> Int {
+    try refuse() catch { return 1 }
+    2
+}
+
+func ends_in_panic() {
+    try refuse() catch { panic("stop") }
+}
+
+func closure() {
+    let c = { try refuse() catch { print("c") } }
+    c()
+}
+
+func passes_on() -> Result<Void, String> {
+    try refuse()
+}
+
+func main() {
+}

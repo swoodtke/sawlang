@@ -1,0 +1,27 @@
+// A value that lives over a `try … catch` of a `Result<Never, E>`: the catch
+// block reads it and the path goes on, so it is still whole after the
+// construct; a catch block that leaves ends every path (SL-1499).
+
+func refuse() -> Result<Never, String> { return "no" }
+
+func reads_after() -> Int {
+    var names = Vector<String>()
+    try! names.push("a")
+    try refuse() catch { print("caught {error} {names.len()}") }
+    names.len()
+}
+
+func reads_in_the_block() {
+    let name = "a"
+    try refuse() catch { print("{error}: {name}") }
+    print(name)
+}
+
+func leaves() -> Int {
+    let name = "a"
+    try refuse() catch { return name.len() }
+    0
+}
+
+func main() {
+}

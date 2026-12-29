@@ -1,0 +1,24 @@
+// probe: panics
+// about: a catch block over a `Result<Never, E>` that ends in `panic` makes the construct `Never`, so the statement after it never runs; `try` without a catch hands the error to the caller as before (SL-1499)
+// speeds: -O0 -O2
+// prints: passed on refused 1
+// panics: gave up: refused 2
+
+func refuse(n: Int) -> Result<Never, String> { return "refused {n}" }
+
+func pass_on() -> Result<Void, String> {
+    try refuse(1)
+}
+
+func give_up() {
+    try refuse(2) catch { panic("gave up: {error}") }
+    print("never")
+}
+
+func main() {
+    match pass_on() {
+        case Ok(_) -> print("ok"),
+        case Err(e) -> print("passed on {e}")
+    }
+    give_up()
+}

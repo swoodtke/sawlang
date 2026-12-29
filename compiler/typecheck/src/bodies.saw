@@ -8068,6 +8068,18 @@ extension TcProgram {
         self.local_types[handler] = err
         if self.has_error(ok) {
             let _ = self.check_block(handler, TC_WANT_NONE, TcTail.Branch)
+        } else if self.is_never(ok) {
+            // A `Never` payload gives no value, so the catch block's type is
+            // the construct's: `Void` for a block that gives none, `Never`
+            // for one that ends the path (SL-1499).
+            let ct = self.check_block(handler, if want >= 0 { want } else { TC_WANT_NONE }, TcTail.Branch)
+            if want >= 0 {
+                self.check_branch_value(handler, ct, want)
+                if self.is_void(ct) && not self.is_void(want) {
+                    return self.set_type(e, want, false)
+                }
+            }
+            return self.set_type(e, ct, false)
         } else if self.is_alias(ok) && self.joins_arm(handler) {
             // The catch block's value joins the `Ok` payload, which MIR
             // retypes where the join is up the payload's chain.

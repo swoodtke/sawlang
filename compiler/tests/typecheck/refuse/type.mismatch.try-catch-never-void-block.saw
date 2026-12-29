@@ -1,0 +1,11 @@
+// refuses: type.mismatch at 9:39
+// errors: 2
+// a `try … catch` over a `Result<Never, E>` has its catch block's type, so a block that gives no value where a value is wanted is refused (SL-1499)
+// message: expected `Int`, the type of the value the branches merge into, and found `Void`
+
+func refuse() -> Result<Never, String> { return "no" }
+
+func main() {
+    let n: Int = try refuse() catch { print("x") }
+    print("{n}")
+}

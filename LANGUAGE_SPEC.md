@@ -1314,7 +1314,8 @@ dynamic dispatch) are **implemented** (see Traits).
 Common types — `Int`, `UInt`, the sized `Int8`…`Int64`/`UInt8`…`UInt64`,
 `Float`, `Bool`, and `String` — are implemented. `Int128`/`UInt128`,
 `Float32`, and `Char` are *planned*. `Never` (the bottom type) is the type of a
-diverging expression and is spellable as a return type (`func boom() -> Never`;
+diverging expression and is spellable as a return type (`func boom() -> Never`) and as a
+`Result`'s success type (see [Never](#never);
 `@export`'s `_start` shape lowers it to `void` + noreturn, design 58). Two
 expressions have it: `panic(...)` (design 49) and a conditionless
 `while { ... }` with no `break` (design 177, see
@@ -1665,9 +1666,36 @@ called directly.
 `Hashable` included: no `Never` value ever exists to break what a trait
 promises.
 
-`Never` is spellable wherever a return type is written, and only there: it is
-not a type values are stored at (`sawc` does not refuse it elsewhere yet,
-SL-1007). A `-> Never` declaration lowers to a `void` symbol, and each call to
+**`Never` as a `Result`'s success type.** `Result<Never, E>` is a Result that
+holds an error and nothing else, and a function declared `-> Result<Never, E>`
+promises to return only an error. A call that replaces the running program has
+this shape: the one outcome it can report is that it could not. The `Ok` case is
+never made; a `match` over one still lists `Ok(_)`, and that arm does not run.
+
+On such a Result, `try e` is `Never`, as before: the error leaves the function
+and nothing follows. `try e catch { … }` has the type of its catch block,
+since the `Ok` payload gives no value for the construct to have. A block that
+gives no value makes it `Void` and the path goes on after it; a block that
+ends the path (`return`, `panic`, a call of a `-> Never` function) makes the
+whole `Never`; a block that gives a value gives it, and an expected type from
+outside holds the block to that type.
+
+```saw-fragment
+func report(command: &Command) {
+    try command.replace_process() catch { print("could not run: {error}") }
+    print("goes on")                         // runs when the call failed
+}
+
+func status(command: &Command) -> Int {
+    try command.replace_process() catch { return 127 }   // the block leaves: `Never`
+}
+```
+
+`Never` is spellable as a return type and as a `Result`'s success type, and
+nowhere else: it is not a type values are stored at (`sawc` does not refuse it
+elsewhere yet, SL-1007). In a generic body the success type is the type
+parameter, not `Never`, whatever it is instantiated with, so a catch block
+there still has to give the value `T` is. A `-> Never` declaration lowers to a `void` symbol, and each call to
 it is followed by `unreachable`, which is the C `_start`/`abort` shape and
 what makes `@export`ing one usable as a bare-metal entry point (see
 [Interoperability](#10-interoperability)).

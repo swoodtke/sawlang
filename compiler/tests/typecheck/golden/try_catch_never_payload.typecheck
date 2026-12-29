@@ -1,0 +1,72 @@
+(Module try_catch_never_payload
+  (declarations
+    (func refuse 5:6 private (signature (params) -> Result<Never, String>) (summary body (suspends no) (sync-callable yes)))
+    (func statement 7:6 private (signature (params) -> Void) (summary body (suspends no) (sync-callable yes)))
+    (func value 11:6 private (signature (params) -> Int) (summary body (suspends no) (sync-callable yes)))
+    (func tail 16:6 private (signature (params) -> Int) (summary body (suspends no) (sync-callable yes)))
+    (func wanted 20:6 private (signature (params (x Int owned)) -> Int) (summary body (suspends no) (sync-callable yes)))
+    (func argument 22:6 private (signature (params) -> Int) (summary body (suspends no) (sync-callable yes)))
+    (func leaves 26:6 private (signature (params) -> Int) (summary body (suspends no) (sync-callable yes)))
+    (func ends_in_panic 31:6 private (signature (params) -> Void) (summary body (suspends no) (sync-callable yes)))
+    (func closure 35:6 private (signature (params) -> Void) (summary body (suspends no) (sync-callable no)))
+    (func passes_on 40:6 private (signature (params) -> Result<Void, String>) (summary body (suspends no) (sync-callable yes)))
+    (func main 44:6 private (signature (params) -> Void) (summary body (suspends no) (sync-callable yes))))
+  (members)
+  (views)
+  (conformances)
+  (copy-tier)
+  (bodies
+    (refuse 5:6
+      (5:49-5:53 StringLit String (err Result<Never, String>) value temp))
+    (statement 7:6
+      (8:5-8:51 Try.catch Void value temp (error String))
+      (8:9-8:17 Call.paren Result<Never, String> value temp (call try_catch_never_payload.refuse()))
+      (8:26-8:49 Call.paren Void value temp (builtin print))
+      (8:32-8:48 Interp String value temp)
+      (8:41-8:46 Name String place borrow))
+    (value 11:6
+      (12:9-12:10 BindingName Int place temp)
+      (12:13-12:37 Try.catch Int value temp (error String))
+      (12:17-12:25 Call.paren Result<Never, String> value temp (call try_catch_never_payload.refuse()))
+      (12:34-12:35 IntLit Int value temp)
+      (13:5-13:6 Name Int place copy))
+    (tail 16:6
+      (17:5-17:29 Try.catch Int value temp (error String))
+      (17:9-17:17 Call.paren Result<Never, String> value temp (call try_catch_never_payload.refuse()))
+      (17:26-17:27 IntLit Int value temp))
+    (wanted 20:6
+      (20:30-20:31 Name Int place copy))
+    (argument 22:6
+      (23:5-23:40 Call.paren Int value temp (call try_catch_never_payload.wanted(x: Int)))
+      (23:15-23:39 Try.catch Int value temp (error String))
+      (23:19-23:27 Call.paren Result<Never, String> value temp (call try_catch_never_payload.refuse()))
+      (23:36-23:37 IntLit Int value temp))
+    (leaves 26:6
+      (27:5-27:36 Try.catch Never value temp (error String))
+      (27:9-27:17 Call.paren Result<Never, String> value temp (call try_catch_never_payload.refuse()))
+      (27:33-27:34 IntLit Int value temp)
+      (28:5-28:6 IntLit Int value temp))
+    (ends_in_panic 31:6
+      (32:5-32:41 Try.catch Never value temp (error String))
+      (32:9-32:17 Call.paren Result<Never, String> value temp (call try_catch_never_payload.refuse()))
+      (32:26-32:39 Call.paren Never value temp (builtin panic))
+      (32:32-32:38 StringLit String value temp))
+    (closure 35:6
+      (36:9-36:10 BindingName () sendable -> Void place temp)
+      (36:13-36:50 Closure () sendable -> Void value temp)
+      (36:15-36:48 Try.catch Void value temp (error String))
+      (36:19-36:27 Call.paren Result<Never, String> value temp (call try_catch_never_payload.refuse()))
+      (36:36-36:46 Call.paren Void value temp (builtin print))
+      (36:42-36:45 StringLit String value temp)
+      (37:5-37:8 Call.paren Void value temp (value (owner () sendable -> Void)))
+      (37:5-37:6 Name () sendable -> Void place borrow))
+    (passes_on 40:6
+      (41:5-41:17 Try.propagate Never (never Result<Void, String>) value temp)
+      (41:9-41:17 Call.paren Result<Never, String> value temp (call try_catch_never_payload.refuse())))
+    (main 44:6))
+  (string-positions
+    (5:49 literal std.string.string_literal)
+    (8:32 interpolation std.stringbuilder.StringBuilder)
+    (32:32 message std.string.string_literal)
+    (32:26 panic std.panic.panic_sink)
+    (36:42 message std.string.string_literal)))

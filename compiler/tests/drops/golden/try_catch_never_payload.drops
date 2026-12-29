@@ -1,0 +1,194 @@
+module try_catch_never_payload
+
+fn try_catch_never_payload.refuse() -> Result<Never, String> {
+    let _0: Result<Never, String>;  // return
+    let _1: Result<Never, String>;
+
+    bb0: {
+        _1 = Result<Never, String>::Err(const "no": String);
+        _0 = move _1;
+        return;
+    }
+}
+
+fn try_catch_never_payload.reads_after() -> Int {
+    let _0: Int;  // return
+    let _1: std.vector.Vector<String, std.alloc.GlobalAllocator>;  // names
+    let _2: std.vector.Vector<String, std.alloc.GlobalAllocator>;
+    let _3: &var std.vector.Vector<String, std.alloc.GlobalAllocator>;
+    let _4: Result<Void, std.alloc.AllocError>;
+    let _5: Void;
+    let _6: Result<Never, String>;
+    let _7: String;  // error
+    let _8: &String;
+    let _9: &std.vector.Vector<String, std.alloc.GlobalAllocator>;
+    let _10: Int;
+    let _11: String;
+    let _12: &std.vector.Vector<String, std.alloc.GlobalAllocator>;
+    let _13: Int;
+
+    bb0: {
+        _2 = call std.vector.Vector.init() (owner std.vector.Vector<String, std.alloc.GlobalAllocator>) [] -> [return: bb1];
+    }
+
+    bb1: {
+        _1 = move _2;
+        _3 = ref(exclusive, _1);
+        _4 = call std.vector.Vector.push(value: T) (owner std.vector.Vector<String, std.alloc.GlobalAllocator>) [move _3, const "a": String] -> [return: bb2];
+    }
+
+    bb2: {
+        _5 = copy (_4 as Ok!).0;
+        drop(_4);
+        _6 = call try_catch_never_payload.refuse() [] -> [return: bb3];
+    }
+
+    bb3: {
+        switch discriminant(_6) -> [Ok: bb4, Err: bb5];
+    }
+
+    bb4: {
+        drop(_6);
+        unreachable;
+    }
+
+    bb5: {
+        _7 = move (_6 as Err).0;
+        _8 = ref(shared, _7);
+        _9 = ref(shared, _1);
+        _10 = call std.vector.Vector.len() (owner std.vector.Vector<String, std.alloc.GlobalAllocator>) [move _9] -> [return: bb7];
+    }
+
+    bb6: {
+        _12 = ref(shared, _1);
+        _13 = call std.vector.Vector.len() (owner std.vector.Vector<String, std.alloc.GlobalAllocator>) [move _12] -> [return: bb9];
+    }
+
+    bb7: {
+        _11 = interpolate [const "caught ": String, move _8, const " ": String, copy _10];
+        call builtin print [move _11] -> [return: bb8];
+    }
+
+    bb8: {
+        drop(_7);
+        goto -> bb6;
+    }
+
+    bb9: {
+        _0 = move _13;
+        drop(_1);
+        return;
+    }
+
+    glue Result<Never, String>: structural
+    glue Result<Void, std.alloc.AllocError>: structural
+    glue String: deinit std.string.String.deinit() in the Copy conformance, then structural
+    glue std.vector.Vector<String, std.alloc.GlobalAllocator>: deinit std.vector.Vector.deinit() in the ExplicitCopy conformance, then structural
+}
+
+fn try_catch_never_payload.reads_in_the_block() -> Void {
+    let _0: Void;  // return
+    let _1: String;  // name
+    let _2: Result<Never, String>;
+    let _3: String;  // error
+    let _4: &String;
+    let _5: &String;
+    let _6: String;
+    let _7: &String;
+    let _8: String;
+
+    bb0: {
+        _1 = const "a": String;
+        _2 = call try_catch_never_payload.refuse() [] -> [return: bb1];
+    }
+
+    bb1: {
+        switch discriminant(_2) -> [Ok: bb2, Err: bb3];
+    }
+
+    bb2: {
+        drop(_2);
+        unreachable;
+    }
+
+    bb3: {
+        _3 = move (_2 as Err).0;
+        _4 = ref(shared, _3);
+        _5 = ref(shared, _1);
+        _6 = interpolate [move _4, const ": ": String, move _5];
+        call builtin print [move _6] -> [return: bb5];
+    }
+
+    bb4: {
+        _7 = ref(shared, _1);
+        _8 = call std.string.String.copy() (owner String) [move _7] -> [return: bb6];
+    }
+
+    bb5: {
+        drop(_3);
+        goto -> bb4;
+    }
+
+    bb6: {
+        call builtin print [move _8] -> [return: bb7];
+    }
+
+    bb7: {
+        drop(_1);
+        return;
+    }
+
+    glue Result<Never, String>: structural
+    glue String: deinit std.string.String.deinit() in the Copy conformance, then structural
+}
+
+fn try_catch_never_payload.leaves() -> Int {
+    let _0: Int;  // return
+    let _1: String;  // name
+    let _2: Result<Never, String>;
+    let _3: String;  // error
+    let _4: &String;
+    let _5: Int;
+
+    bb0: {
+        _1 = const "a": String;
+        _2 = call try_catch_never_payload.refuse() [] -> [return: bb1];
+    }
+
+    bb1: {
+        switch discriminant(_2) -> [Ok: bb2, Err: bb3];
+    }
+
+    bb2: {
+        drop(_2);
+        unreachable;
+    }
+
+    bb3: {
+        _3 = move (_2 as Err).0;
+        _4 = ref(shared, _1);
+        _5 = call std.string.String.len() (owner String) [move _4] -> [return: bb5];
+    }
+
+    bb4: {
+        unreachable;
+    }
+
+    bb5: {
+        _0 = move _5;
+        drop(_3);
+        drop(_1);
+        return;
+    }
+
+    glue Result<Never, String>: structural
+    glue String: deinit std.string.String.deinit() in the Copy conformance, then structural
+}
+
+fn try_catch_never_payload.main() -> Void {
+    let _0: Void;  // return
+
+    bb0: {
+        return;
+    }
+}

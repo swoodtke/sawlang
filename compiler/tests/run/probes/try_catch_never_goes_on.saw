@@ -1,0 +1,76 @@
+// probe: stated
+// about: `try e catch { … }` over a `Result<Never, E>` takes the type of its catch block: a block that gives no value makes it `Void` and the path goes on after it, as a statement, as the tail of a `Void` function and as an arm; an owned value that lives over the `try` is read in the block and dropped once (SL-1499)
+// speeds: -O0 -O2
+// leaks: none
+// prints: caught: refused 1
+// prints: goes on
+// prints: tail caught refused 2
+// prints: after the tail
+// prints: arm 3
+// prints: other
+// prints: names: a, b, 2
+// prints: held 4 in the block
+// prints: held 4 after
+// prints: drop 4
+// prints: closure caught 5
+// prints: closure done
+// prints: suspended caught later 6
+// prints: suspended goes on
+
+import std.duration.{Duration}
+import std.task.{sleep}
+
+func refuse(n: Int) -> Result<Never, String> { return "refused {n}" }
+
+func later(n: Int) -> Result<Never, String> {
+    sleep(Duration.ms(5))
+    return "later {n}"
+}
+
+struct Holder {
+    n: Int
+}
+
+extension Holder: NoCopy {
+    func deinit(&var self) { print("drop {self.n}") }
+}
+
+func statement() {
+    try refuse(1) catch { print("caught: {error}") }
+    print("goes on")
+}
+
+func tail() {
+    try refuse(2) catch { print("tail caught {error}") }
+}
+
+func arm(b: Bool) {
+    match b {
+        case true -> try refuse(3) catch { print("arm 3") },
+        case false -> print("other")
+    }
+}
+
+func owned() {
+    var names = Vector<String>()
+    try! names.push("a")
+    try! names.push("b")
+    try refuse(0) catch { print("names: {names[0]}, {names[1]}, {names.len()}") }
+    let held = Holder(n: 4)
+    try refuse(4) catch { print("held {held.n} in the block") }
+    print("held {held.n} after")
+}
+
+func main() {
+    statement()
+    tail()
+    print("after the tail")
+    arm(b: true)
+    arm(b: false)
+    owned()
+    let c = { try refuse(5) catch { print("closure caught 5") } }
+    c()
+    print("closure done")
+    try later(6) catch { print("suspended caught {error}") }
+    print("suspended goes on")
+}

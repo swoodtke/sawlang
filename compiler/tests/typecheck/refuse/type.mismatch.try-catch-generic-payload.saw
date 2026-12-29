@@ -1,0 +1,11 @@
+// refuses: type.mismatch at 7:21
+// errors: 2
+// the success type of a generic body's `try … catch` is `T`, not `Never`, whatever `T` is instantiated with: a block that gives no value is refused (SL-1499)
+// message: expected `T`, the type of the value the branches merge into, and found `Void`
+
+func run<T>(f: () -> Result<T, String>) {
+    try f() catch { print("x") }
+}
+
+func main() {
+}

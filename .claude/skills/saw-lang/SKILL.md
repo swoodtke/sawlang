@@ -124,7 +124,9 @@ func main() {
 - `while { }` with no condition is the infinite loop. With no `break` in it,
   its type is `Never`, so it ends a `-> Never` function; `while true { }` has
   type `Void` and draws a lint. An expression of type `Never` (`panic(…)`, a
-  call of a `-> Never` function) fits any expected type.
+  call of a `-> Never` function) fits any expected type. `Result<Never, E>`
+  holds an error only: `try e` over one is `Never`, and `try e catch { … }`
+  has the type of its block (`Void`, a value, or `Never` when it leaves).
 - `import`, `type`, `const`, `private` and `consumes` are contextual, so they
   are legal names. `case`, `in`, `init`, `lend`, `match`, `move`, `static` and
   the other words of the spec's Appendix A are not.
