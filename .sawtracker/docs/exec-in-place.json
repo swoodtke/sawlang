@@ -1,0 +1,15 @@
+{
+  "id": "SL:exec-in-place",
+  "project": "SL",
+  "slug": "exec-in-place",
+  "title": "exec in place: a process becomes another program (SL-1487)",
+  "author": "agent:claude-sawlang",
+  "created": "1798508353",
+  "updated": "1798508353",
+  "revision": 1,
+  "sequence": 14879,
+  "history": [
+    {"revision":1,"author":"agent:claude-sawlang","created":"1798508353","summary":"command.exec() turns this process into the program, for sawbox's shell. A failure changes nothing, seen from other threads too. Two questions for the owner.","blob":"48837cb555ee57ad4f9bd3b34529cc85ec22b4b5","request_id":"pid-97969-1798508353-4000"}
+  ],
+  "threads": []
+}
