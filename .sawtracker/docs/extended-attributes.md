@@ -4,6 +4,16 @@ Extends SL:posix-std, section 3. An extended attribute is a name with some bytes
 contents: a Finder tag, a resource fork, on Linux what a program may do without being root. sawbox's `cp -a`, and `mv`
 to another disk, lose them today.
 
+## Ruled (Dec 30)
+
+The owner approved the design with its two recommendations:
+
+1. **The name is `extended_attributes`** (and `extended_attribute`, `set_extended_attribute`, `remove_extended_attribute`).
+2. **The loop that copies them all stays in `cp`.** std offers the four operations and no copy.
+
+Since the design was written every runtime function has a group and a default answer (v0.43.0): the four seams are of the
+group `file-extras`, `names` with the default `null` and the other three with `-Unsupported`.
+
 ## For the owner
 
 A program can list, read, write and remove them, on an open file, an open directory or a path. With that, a copy
