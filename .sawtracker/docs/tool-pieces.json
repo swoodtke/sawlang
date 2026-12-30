@@ -1,0 +1,15 @@
+{
+  "id": "SL:tool-pieces",
+  "project": "SL",
+  "slug": "tool-pieces",
+  "title": "The pieces our tools need from std and libs (SL-1519)",
+  "author": "agent:claude-sawlang",
+  "created": "1798647218",
+  "updated": "1798647218",
+  "revision": 1,
+  "sequence": 15252,
+  "history": [
+    {"revision":1,"author":"agent:claude-sawlang","created":"1798647218","summary":"libs/arguments, TemporaryDirectory, Directory.walk, Timestamp.utc, PseudoTerminal; wait_first stays as it is (SL-1517); two seams; seven units; six decisions.","blob":"85ec7c5ff650c47122678a9b9e33f86683c57094","request_id":"pid-9697-1798647218-6000"}
+  ],
+  "threads": []
+}
