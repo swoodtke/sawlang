@@ -1,0 +1,64 @@
+// probe: stated
+// about: a program in the background of its terminal that reads it while it holds an `IgnoredSignal` of `SIGTTIN` gets `EIO` at once, where the same program without the ignore is stopped by the system; the ignore is `SIG_IGN` and no handler, conformance row K390 (SL-1515)
+// speeds: -O0 -O2
+// c helper: signal_ignored_background_read.c
+// prints: without the ignore the background read stops the program: true
+// prints: with the ignore the read fails with EIO at once: true
+// The program is this one again, in a group of its own on a pseudo-terminal of the probe's own. A
+// program that does not read ends by itself after a few seconds, whatever happens to the probe.
+import std.env.{Env}
+import std.signal.{IgnoredSignal, SystemSignal}
+import std.systemerror.{SystemErrorKind}
+
+extern "C" {
+    func probe_alarm(seconds: Int) safe
+    func probe_read_once() safe -> Int
+    func probe_eio() safe -> Int
+    func probe_background(program: UnsafePointer<Int8>, mode: UnsafePointer<Int8>) -> Int
+    func strdup(text: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    func free(block: UnsafePointer<Int8>)
+}
+
+static LIFETIME_SECONDS: Int = 20
+static STOPPED: Int = 98
+static NOT_EIO: Int = 1
+
+func argument_or(index: Int, fallback: String) -> String {
+    match Env.argument(index) {
+        case Ok(value) -> value,
+        case Err(e) if e.kind() == SystemErrorKind.NotFound -> fallback,
+        case Err(e) -> panic("{}", e)
+    }
+}
+
+func c_text(text: String) unsafe -> UnsafePointer<Int8> {
+    strdup(text.c_string()!)
+}
+
+func scenario(mode: String) unsafe -> Int {
+    let program = c_text(try! Env.executable_path())
+    let word = c_text(mode)
+    let report = probe_background(program, word)
+    free(program)
+    free(word)
+    report
+}
+
+func main() unsafe -> Int {
+    let mode = argument_or(1, "")
+    if mode.equals("plain") {
+        probe_alarm(LIFETIME_SECONDS)
+        let _ = probe_read_once()
+        return NOT_EIO
+    }
+    if mode.equals("ignoring") {
+        probe_alarm(LIFETIME_SECONDS)
+        let held = try! IgnoredSignal.ignore(SystemSignal.named("TTIN")!)
+        let failure = probe_read_once()
+        let _ = move held
+        return if failure == probe_eio() { 0 } else { NOT_EIO }
+    }
+    print("without the ignore the background read stops the program: {scenario("plain") == STOPPED}")
+    print("with the ignore the read fails with EIO at once: {scenario("ignoring") == 0}")
+    0
+}

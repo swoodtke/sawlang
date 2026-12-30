@@ -35,6 +35,7 @@
 // disposition the default, so it is not shared with a watcher.
 
 import std.net.{IoError, IoErrorKind}
+import std.systemerror.{SystemError}
 import std.task.{IoWaitOutcome, io_wait, yield_now}
 
 extern "C" {
@@ -56,6 +57,10 @@ extern "C" {
     // 1 when the signal is ignored and not watched, 0 when it is not, or a negated
     // tag (runtime/ABI.md).
     func __saw_rt_signal_ignored(signo: Int) -> Int
+    // Takes one hold of an ignoring (`on` 1) or gives one back (`on` 0); 0, or a
+    // negated tag: `-Exists` while the signal is watched, `-Invalid` for one that
+    // cannot be ignored.
+    func __saw_rt_signal_ignore(signo: Int, on: Int) -> Int
     // Takes the current watch's deliveries off the signal's pipe: a positive
     // count, or a negated tag, `-WouldBlock` for nothing pending. It takes the
     // signal rather than the fd because it also checks the generation,
@@ -96,7 +101,13 @@ public enum Signal {
     /// `SIGUSR2`, the second signal with no meaning of its own.
     case User2,
     /// `SIGWINCH`, the terminal window changed size.
-    case WindowChanged
+    case WindowChanged,
+    /// `SIGTSTP`, Ctrl-Z at the terminal: a request to stop. A program that draws on
+    /// the terminal watches it to put the terminal back, then stops itself.
+    case TerminalStop,
+    /// `SIGCONT`, the program goes on after a stop. It goes on whether or not this
+    /// is watched; a watch says when to draw again.
+    case Continue
 }
 
 // The portable tag the host maps. It sits beside the enum so the two orders
@@ -109,7 +120,9 @@ public(package) func signal_tag(which: Signal) -> Int {
         case Quit -> 4,
         case User1 -> 5,
         case User2 -> 6,
-        case WindowChanged -> 7
+        case WindowChanged -> 7,
+        case TerminalStop -> TERMINAL_STOP_TAG,
+        case Continue -> CONTINUE_TAG
     }
 }
 
@@ -122,7 +135,9 @@ func signal_name(which: Signal) -> String {
         case Quit -> "SIGQUIT",
         case User1 -> "SIGUSR1",
         case User2 -> "SIGUSR2",
-        case WindowChanged -> "SIGWINCH"
+        case WindowChanged -> "SIGWINCH",
+        case TerminalStop -> "SIGTSTP",
+        case Continue -> "SIGCONT"
     }
 }
 
@@ -153,6 +168,10 @@ static TAG_INVALID: Int = 14
 // The runtime's tag of SIGBUS, which is no case of `Signal` (runtime/ABI.md).
 static BUS_ERROR_TAG: Int = 9
 
+// The tags of the two stop-related cases (runtime/ABI.md, the signal table).
+static CONTINUE_TAG: Int = 13
+static TERMINAL_STOP_TAG: Int = 23
+
 // The POSIX name of the signal this host gives `number`, or `None` for one with
 // no name here.
 public(package) func platform_signal_name(number: Int) -> String? {
@@ -176,7 +195,7 @@ public(package) func platform_signal_name(number: Int) -> String? {
         }
     }
     if __saw_rt_signal_number(BUS_ERROR_TAG) == number { return "SIGBUS" }
-    let hosts: [Signal; 3] = [Signal.User1, Signal.User2, Signal.WindowChanged]
+    let hosts: [Signal; 5] = [Signal.User1, Signal.User2, Signal.WindowChanged, Signal.TerminalStop, Signal.Continue]
     var i = 0
     while i < hosts.len() {
         if __saw_rt_signal_number(signal_tag(hosts[i])) == number {
@@ -197,7 +216,7 @@ static GREATEST_SIGNAL_NUMBER: Int = 64
 /// Any signal of this system, by its number, to send with `Process.signal` or
 /// to have a child ignore.
 ///
-/// `Signal` holds the seven a program can watch, and `SystemSignal` every signal
+/// `Signal` holds the nine a program can watch, and `SystemSignal` every signal
 /// there is, `SIGKILL` and `SIGSTOP` included, which no program can watch or
 /// ignore. A number is the system's own: `SIGUSR1` is 30 on macOS and 10 on
 /// Linux, so a program names a signal by `named` and keeps the number for the
@@ -388,7 +407,8 @@ extension SignalWatch {
     /// watched, so a program that is to leave one alone asks `Signal.is_ignored`
     /// first. Dropping the watch restores the ignoring.
     ///
-    /// Fails with `AlreadyExists` if that signal is already being watched. One
+    /// Fails with `AlreadyExists` if that signal is already being watched, or
+    /// while an `IgnoredSignal` holds it. One
     /// owner per signal is deliberate: the disposition is process-global, and
     /// the handle is what restores it, which is well defined only if exactly
     /// one handle holds it. A program that needs several readers of one signal
@@ -461,6 +481,72 @@ extension SignalWatch: NoCopy {
     /// the signal.
     public func deinit(&var self) unsafe {
         __saw_rt_signal_unwatch(self.signo)
+    }
+}
+
+/// A signal this process ignores, for as long as this value lives.
+///
+/// An ignored signal does nothing at all, which is not the same as a watched one
+/// whose news nobody reads. A program in the background that reads the terminal
+/// while it **ignores** `SIGTTIN` gets an error at once; while it **watches** the
+/// signal it is sent it again and again. A shell ignores `SIGTSTP`, `SIGTTIN` and
+/// `SIGTTOU` before its first prompt, or its own keys would stop it.
+///
+/// Several values may hold one signal, each from another part of the program. It
+/// is ignored until the last one is dropped, and then does what it did before the
+/// first: it stays ignored in a program that `nohup` started.
+///
+/// Name the value. `let _ = …`, or a statement alone, drops it at once, and the
+/// signal is not ignored.
+///
+/// ```saw
+/// import std.signal.{IgnoredSignal, Signal, SystemSignal}
+/// import std.systemerror.{SystemError}
+///
+/// func main() -> Result<Void, SystemError> {
+///     let quiet = try IgnoredSignal.ignore(SystemSignal.named("HUP")!)
+///     try! Signal.Hangup.send_to_self()       // nothing happens
+///     print(Signal.Hangup.is_ignored())       // prints: true
+///     let _ = move quiet
+///     print(Signal.Hangup.is_ignored())       // prints: false
+/// }
+/// ```
+///
+/// A child started by `Command`, and the program `Command.exec` becomes, begin with
+/// the signal at its default all the same. `Command.ignore_signal` is what they take.
+public struct IgnoredSignal {
+    private signo: Int
+}
+
+extension IgnoredSignal {
+    /// Ignores `which` from now on.
+    ///
+    /// Returns `Err(SystemError)` naming the signal: `AlreadyExists` while a
+    /// `SignalWatch` has it (drop the watch first), and `InvalidArgument` for one
+    /// that cannot be ignored. Those are `SIGKILL` and `SIGSTOP`; the signals of a
+    /// fault, `SIGSEGV`, `SIGBUS`, `SIGILL`, `SIGFPE` and `SIGTRAP`, since a program
+    /// that ignores its own fault can repeat it for ever; and `SIGCHLD`, since the
+    /// system then forgets how a child ended.
+    public static func ignore(which: SystemSignal) unsafe -> Result<IgnoredSignal, SystemError> {
+        let status = __saw_rt_signal_ignore(which.number(), 1)
+        if status != 0 {
+            return SystemError.of("ignore", 0 - status, subject: ignored_subject(which))
+        }
+        IgnoredSignal(signo: which.number())
+    }
+}
+
+// What an error of `ignore` names: the POSIX name, or the number when this system has none.
+func ignored_subject(which: SystemSignal) -> String {
+    which.name() ?? "signal {which.number()}"
+}
+
+/// `IgnoredSignal` is move-only; its deinit takes the ignoring back.
+extension IgnoredSignal: NoCopy {
+    /// Ends this hold on the signal, and puts back what stood before the first
+    /// holder when it was the last.
+    public func deinit(&var self) unsafe {
+        let _ = __saw_rt_signal_ignore(self.signo, 0)
     }
 }
 

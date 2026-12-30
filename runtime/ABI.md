@@ -832,6 +832,18 @@ a number that is no signal, one past 32 bits included. The body asks `sigaction`
 and sets nothing, under the mutex of the watch transaction, and a signal that is
 watched answers `0`: a watch in progress is not read as an ignored signal.
 
+### `__saw_rt_signal_ignore(signo: word, on: word) -> word  (0/-tag)` [group processes, default -Unsupported]
+With `on` `1`, ignores the host's signal `signo`; with `0`, takes one such request back. It
+counts: the first `1` saves the disposition that stood, a program's handler, `SIG_IGN` from
+`nohup` or the default included, and the `0` that matches the last `1` puts that back. A `0`
+with nothing to take back is `0`. The answer is `-Exists` for a signal that is watched, and
+`-Invalid` for a number that is no signal, for `SIGKILL`, `SIGSTOP`, `SIGCHLD`, and the signals
+of a fault (`SIGSEGV`, `SIGBUS`, `SIGILL`, `SIGFPE`, `SIGTRAP`), and for an `on` other than `0`
+and `1`, each before anything changes. `__saw_rt_signal_watch` answers `-Exists` while the count
+is above zero. The body shares the watch's transaction and its rule for a raw terminal's handler:
+an ignore that begins over that handler returns to it, and one that ends after a raw mode has
+begun installs it. A child and a program `Command.exec` becomes begin with the default all the same.
+
 ### `__saw_rt_signal_drain(signo: word) -> word` [group processes, default -Unsupported]
 Takes the deliveries that belong to the current watch off the signal's pipe: a
 positive count, or `-WouldBlock` when nothing is pending, which is the answer

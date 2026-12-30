@@ -1,0 +1,134 @@
+// probe: stated
+// about: `IgnoredSignal.ignore` ignores a signal while a value holds it and `SIGUSR2` sent to this program then does nothing; two holders, dropped in either order, keep it ignored until the last; the drop puts back what stood before the first holder (the default, a C handler, a `SIG_IGN` as `nohup` leaves it); a watch and an ignore of one signal refuse each other with `AlreadyExists` and each works once the other has gone; `SIGKILL`, `SIGSTOP`, `SIGCHLD`, `SIGSEGV`, `SIGBUS`, `SIGILL`, `SIGFPE` and `SIGTRAP` are `InvalidArgument` and nothing changes; `Signal.TerminalStop` and `Signal.Continue` are `SIGTSTP` and `SIGCONT`, conformance row K390 (SL-1515)
+// speeds: -O0 -O2
+// c helper: signal_ignored_value.c
+// prints: held: ignored true, and after the drop at its default true
+// prints: two holders, the first dropped first: ignored true, then default true
+// prints: two holders, the second dropped first: ignored true, then default true
+// prints: over a C handler, the drop puts it back: true
+// prints: over SIG_IGN, the drop leaves it ignored: true
+// prints: a watch refuses an ignore: AlreadyExists, and the ignore works after it: true
+// prints: an ignore refuses a watch: AlreadyExists, and the watch works after it: true
+// prints: the eight are InvalidArgument: 8 of 8, dispositions unchanged: true
+// prints: TerminalStop is SIGTSTP: ignoring SIGTSTP is seen as ignored true, a watch refused true, and sent to this program it does nothing
+// prints: Continue is SIGCONT: ignoring SIGCONT is seen as ignored true, a watch refused true, and sent to this program it does nothing
+// A signal that is ignored is sent to this program and the program goes on: if one of these held no
+// ignore, the default of `SIGUSR2` would end it.
+import std.net.{IoErrorKind}
+import std.signal.{IgnoredSignal, Signal, SignalWatch, SystemSignal}
+import std.systemerror.{SystemErrorKind}
+
+extern "C" {
+    func probe_default(number: Int) safe
+    func probe_ignore(number: Int) safe
+    func probe_install_handler(number: Int) safe
+    func probe_is_ignored(number: Int) safe -> Int
+    func probe_is_default(number: Int) safe -> Int
+    func probe_is_theirs(number: Int) safe -> Int
+    func probe_non_default() safe -> Int
+}
+
+func user() -> SystemSignal {
+    SystemSignal.named("USR2")!
+}
+
+func hold(which: SystemSignal) unsafe -> IgnoredSignal {
+    try! IgnoredSignal.ignore(which)
+}
+
+func held_once(number: Int) unsafe {
+    let first = hold(user())
+    try! Signal.User2.send_to_self()
+    let during = probe_is_ignored(number) != 0
+    let _ = move first
+    print("held: ignored {during}, and after the drop at its default {probe_is_default(number) != 0}")
+}
+
+func two_holders(number: Int, first_first: Bool) unsafe {
+    let first = hold(user())
+    let second = hold(user())
+    try! Signal.User2.send_to_self()
+    var middle = false
+    var first_name = "first"
+    if first_first {
+        let _ = move first
+        middle = probe_is_ignored(number) != 0
+        let _ = move second
+    } else {
+        first_name = "second"
+        let _ = move second
+        middle = probe_is_ignored(number) != 0
+        let _ = move first
+    }
+    print("two holders, the {first_name} dropped first: ignored {middle}, then default {probe_is_default(number) != 0}")
+}
+
+func kind_of_ignore(which: SystemSignal) unsafe -> SystemErrorKind? {
+    match IgnoredSignal.ignore(which) {
+        case Ok(held) -> {
+            let _ = move held
+            None
+        },
+        case Err(e) -> e.kind()
+    }
+}
+
+func watch_refused_by_ignore() unsafe -> String {
+    let held = hold(user())
+    match SignalWatch.watch(Signal.User2) {
+        case Ok(w) -> { let _ = move w; "no refusal" },
+        case Err(e) -> if e.kind() == IoErrorKind.AlreadyExists { "AlreadyExists" } else { "{e}" }
+    }
+}
+
+func main() unsafe {
+    let number = user().number()
+    held_once(number)
+    two_holders(number, true)
+    two_holders(number, false)
+
+    probe_install_handler(number)
+    let over_handler = hold(user())
+    let _ = move over_handler
+    print("over a C handler, the drop puts it back: {probe_is_theirs(number) != 0}")
+    probe_ignore(number)
+    let over_ignore = hold(user())
+    let _ = move over_ignore
+    print("over SIG_IGN, the drop leaves it ignored: {probe_is_ignored(number) != 0}")
+    probe_default(number)
+
+    // A watch holds the signal: an ignore is refused, and works once the watch is dropped.
+    let watch = try! SignalWatch.watch(Signal.User2)
+    let refused = kind_of_ignore(user())
+    let _ = move watch
+    let after_watch = kind_of_ignore(user()) == None
+    print("a watch refuses an ignore: {if refused == SystemErrorKind.AlreadyExists { "AlreadyExists" } else { "other" }}, and the ignore works after it: {after_watch}")
+    print("an ignore refuses a watch: {watch_refused_by_ignore()}, and the watch works after it: {SignalWatch.watch(Signal.User2).is_ok()}")
+
+    let before = probe_non_default()
+    let names = ["KILL", "STOP", "CHLD", "SEGV", "BUS", "ILL", "FPE", "TRAP"]
+    var invalid = 0
+    for i in 0..names.len() {
+        if kind_of_ignore(SystemSignal.named(names[i])!) == SystemErrorKind.InvalidArgument { invalid += 1 }
+    }
+    print("the eight are InvalidArgument: {invalid} of {names.len()}, dispositions unchanged: {probe_non_default() == before}")
+
+    stop_signals()
+}
+
+// The two cases added for job control are the signals their names say: held ignored by
+// number, each is ignored, refused as a watch, and harmless to send.
+func stop_signals() unsafe {
+    let stop = hold(SystemSignal.named("TSTP")!)
+    let stop_ignored = Signal.TerminalStop.is_ignored()
+    let stop_refused = SignalWatch.watch(Signal.TerminalStop).is_err()
+    try! Signal.TerminalStop.send_to_self()
+    print("TerminalStop is SIGTSTP: ignoring SIGTSTP is seen as ignored {stop_ignored}, a watch refused {stop_refused}, and sent to this program it does nothing")
+    let _ = move stop
+    let resume = hold(SystemSignal.named("CONT")!)
+    let resume_ignored = Signal.Continue.is_ignored()
+    let resume_refused = SignalWatch.watch(Signal.Continue).is_err()
+    try! Signal.Continue.send_to_self()
+    print("Continue is SIGCONT: ignoring SIGCONT is seen as ignored {resume_ignored}, a watch refused {resume_refused}, and sent to this program it does nothing")
+    let _ = move resume
+}

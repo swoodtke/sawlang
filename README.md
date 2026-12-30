@@ -742,6 +742,8 @@ modules do.
   signal of the system, and `Process.signal(id, which)`, `Process.exists(id)` and
   `Command.ignore_signal(which)` send one to any process, ask whether one is there
   and start a child that ignores one, as `kill`, `kill -0` and `nohup` do.
+  `IgnoredSignal.ignore(which)` ignores a signal in this process for as long as the
+  value lives, as a shell does for Ctrl-Z.
 - **std.process**: child processes. `Command` runs a program to its end and
   returns an `ExitStatus`, which tells an exit code from a signal. `spawn()`
   returns a `Child`, which tasks and threads can share: wait for it, with a

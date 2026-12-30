@@ -88,6 +88,7 @@ RUNTIME_SEAMS = frozenset({
     "__saw_rt_signal_unwatch",
     "__saw_rt_signal_raise",
     "__saw_rt_signal_ignored",
+    "__saw_rt_signal_ignore",
     "__saw_rt_signal_drain",
     "__saw_rt_descriptor_close",
     "__saw_rt_release_text",

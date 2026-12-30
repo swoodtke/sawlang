@@ -27,6 +27,8 @@
 // prints: a signal between a restore and another thread's raw request: ended as it should and the terminal as it should be true
 // prints: a raw request on another thread while the process exits: ended as it should and the terminal as it should be true
 // prints: a raw request on another thread while a signal ends the process: ended as it should and the terminal as it should be true
+// prints: an ignore that is undone after the raw mode began: ended as it should and the terminal as it should be true
+// prints: an ignore that began over the raw terminal's handler and is undone: ended as it should and the terminal as it should be true
 // prints: exit while another thread turns raw mode on and off: 60 of 60 as they should be
 // prints: a signal while two threads turn raw mode on and off: 200 of 200 as they should be
 // Each scenario runs this program again as a child on a pseudo-terminal of the probe's own, with
@@ -42,6 +44,7 @@ extern "C" {
     func __saw_rt_signal_unwatch(signo: Int)
     func __saw_rt_signal_drain(signo: Int) -> Int
     func __saw_rt_signal_raise(signo: Int) -> Int
+    func __saw_rt_signal_ignore(signo: Int, on: Int) -> Int
     func probe_supervise(mode: UnsafePointer<Int8>, extra: UnsafePointer<Int8>)
     func probe_scenario(name: UnsafePointer<Int8>, delay: Int, term: Int, hup: Int, intr: Int, tstp: Int, kil: Int, segv: Int, bus: Int, abrt: Int) -> Int
     func probe_host_signal(tag: Int) -> Int
@@ -68,6 +71,7 @@ extern "C" {
 static TERMINAL: Int = 0
 static TERMINATE_TAG: Int = 1
 static ABORT_TAG: Int = 10
+static FIRST_USER_TAG: Int = 5
 static NEAR_NULL: Int = 8
 static READY: Int = 114
 static GOT: Int = 103
@@ -118,6 +122,11 @@ func raw(mode: Int) unsafe {
 // Waits until the watch of `signal_number` has a delivery.
 func await_delivery(signal_number: Int) unsafe {
     while { if __saw_rt_signal_drain(signal_number) > 0 { break }; probe_nap(NAP_MS) }
+}
+
+func ignore(signal_number: Int, on: Int) unsafe {
+    let answer = __saw_rt_signal_ignore(signal_number, on)
+    if answer != 0 { panic("ignore refused: {answer}") }
 }
 
 func watch(signal_number: Int) unsafe {
@@ -286,6 +295,29 @@ func child(mode: String, delay: Int) unsafe blocking {
         raw(1)
         probe_note(READY)
         probe_wait_forever()
+    } else if mode.equals("ignore_raw_then_undo") {
+        // The raw mode begins over an ignored signal, which it leaves alone; the undo then
+        // has to give the signal to the raw terminal's handler.
+        probe_install_handler(__saw_rt_signal_number(FIRST_USER_TAG))
+        ignore(term, 1)
+        raw(1)
+        probe_note(READY)
+        while probe_handler_ran() == 0 { probe_nap(NAP_MS) }
+        probe_note(GOT)
+        ignore(term, 0)
+        probe_note(UNWATCHED)
+        probe_wait_forever()
+    } else if mode.equals("raw_ignore_then_undo") {
+        // The ignore begins over the raw terminal's handler and ends by putting it back.
+        probe_install_handler(__saw_rt_signal_number(FIRST_USER_TAG))
+        raw(1)
+        ignore(term, 1)
+        probe_note(READY)
+        while probe_handler_ran() == 0 { probe_nap(NAP_MS) }
+        probe_note(GOT)
+        ignore(term, 0)
+        probe_note(UNWATCHED)
+        probe_wait_forever()
     } else {
         // Another thread turns raw mode on and off while this one ends the program.
         var thread = try! Thread.spawn {
@@ -320,7 +352,7 @@ func main() unsafe blocking {
         child(arguments[2], delay)
         return
     }
-    let names = ["return", "exit", "panic", "abort", "segv", "overflow", "term", "hup", "interrupt key", "interrupt key as a byte", "kill", "stop key", "watch before", "watch after", "watch outlives raw", "watch ends while raw", "watch ends and the signal comes at once", "exit beside a raw request that loses its core", "panic with abort watched", "own handler", "ignored signal", "a signal between a restore and another thread's raw request", "a raw request on another thread while the process exits", "a raw request on another thread while a signal ends the process"]
+    let names = ["return", "exit", "panic", "abort", "segv", "overflow", "term", "hup", "interrupt key", "interrupt key as a byte", "kill", "stop key", "watch before", "watch after", "watch outlives raw", "watch ends while raw", "watch ends and the signal comes at once", "exit beside a raw request that loses its core", "panic with abort watched", "own handler", "ignored signal", "a signal between a restore and another thread's raw request", "a raw request on another thread while the process exits", "a raw request on another thread while a signal ends the process", "an ignore that is undone after the raw mode began", "an ignore that began over the raw terminal's handler and is undone"]
     for i in 0..names.len() {
         print("{names[i]}: ended as it should and the terminal as it should be {scenario(names[i], 0)}")
     }

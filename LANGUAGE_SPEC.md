@@ -16418,7 +16418,9 @@ func shutdown(watch: SignalWatch, work: Task<Void>) {
 ```
 
 `Signal` is curated: `Terminate`, `Interrupt`, `Hangup`, `Quit`, `User1`,
-`User2`, `WindowChanged`. `SIGKILL` and `SIGSTOP` are absent because no process
+`User2`, `WindowChanged`, `TerminalStop` (`SIGTSTP`, Ctrl-Z) and `Continue`
+(`SIGCONT`). `SIGCONT` continues a stopped program whether or not it is
+watched; the watch says when to draw again. `SIGKILL` and `SIGSTOP` are absent because no process
 may intercept them — there is no refusal to report because there is no way to
 spell the request. `SIGPIPE` is absent because sockets never raise it (a write
 to a hung-up peer is an ordinary `BrokenPipe` error) and the process-wide
@@ -16446,9 +16448,24 @@ the system names by number (SIGPOLL is missing on macOS), `name()` returns
 `String?` (`SIGTERM`) and `number()` the system's number, which differs between
 systems: `SIGUSR1` is 30 on macOS and 10 on Linux. `numbered` takes 1 to 64, so a
 real-time signal of Linux has a number and no name, and sending one a host lacks is
-refused when it is sent. `Signal` keeps its seven cases, so `SIGKILL` and `SIGSTOP`
+refused when it is sent. `Signal` keeps its nine cases, so `SIGKILL` and `SIGSTOP`
 cannot be watched and can be sent: `Process.signal`, `Child.signal` and
 `Command.ignore_signal` take a `SystemSignal`.
+
+`IgnoredSignal.ignore(which)` ignores a `SystemSignal` for as long as the returned
+value lives, and dropping it puts back what stood before the first holder: a
+handler of C code, `SIG_IGN` (a program started by `nohup`) or the default. An
+ignored signal does nothing at all, which is not the same as a watched one whose
+news nobody reads: a background program that reads the terminal while it ignores
+`SIGTTIN` gets an error at once, and one that watches it is sent the signal
+again and again. Several values may hold one signal, and it is ignored until the
+last is dropped. The value must be named: `let _ = IgnoredSignal.ignore(…)`, or a
+statement alone, drops it at once. `ignore` returns `Err(SystemError)` of kind
+`AlreadyExists` while a `SignalWatch` has the signal (and `SignalWatch.watch` of
+one while an `IgnoredSignal` has it), and `InvalidArgument` for `SIGKILL`,
+`SIGSTOP`, `SIGCHLD` and the signals of a fault (`SIGSEGV`, `SIGBUS`, `SIGILL`,
+`SIGFPE`, `SIGTRAP`). A child and the program `Command.exec` becomes start with the
+default all the same.
 
 There is no exit registry. Cleanup rides cancellation and deinits: a task
 watches the signal, cancels the rest of the work, values are destroyed

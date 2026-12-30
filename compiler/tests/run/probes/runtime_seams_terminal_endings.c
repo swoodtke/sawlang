@@ -294,6 +294,17 @@ long probe_scenario(const char *name, long delay, long term, long hup, long intr
         send_signal(&r, (int)term);
         send_signal(&r, (int)hup);
         expect_end(&r, ENDED_BY(hup), ENDED_BY(hup)); expect_terminal(&r, 0);
+    } else if (!strcmp(name, "an ignore that is undone after the raw mode began") ||
+               !strcmp(name, "an ignore that began over the raw terminal's handler and is undone")) {
+        BEGIN(strstr(name, "began over") ? "raw_ignore_then_undo" : "ignore_raw_then_undo", extra);
+        wait_byte(&r, 'r'); expect_terminal(&r, 1);
+        /* The ignored signal does nothing; the one that follows, which is caught, shows the child there. */
+        send_signal(&r, (int)term);
+        send_signal(&r, SIGUSR1);
+        wait_byte(&r, 'g'); expect_terminal(&r, 1);
+        wait_byte(&r, 'u'); expect_terminal(&r, 1);
+        send_signal(&r, (int)term);
+        expect_end(&r, ENDED_BY(term), ENDED_BY(term)); expect_terminal(&r, 0);
     } else if (!strcmp(name, "exit while another thread turns raw mode on and off")) {
         BEGIN("race", extra);
         wait_byte(&r, 'r'); expect_end(&r, 0, 0); expect_terminal(&r, 0);

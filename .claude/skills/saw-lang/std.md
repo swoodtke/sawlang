@@ -541,7 +541,9 @@ func main() {
   While it lives, the signal's default action is off. One watch per signal;
   repeats may merge. [concurrency.md](concurrency.md) shows a graceful shutdown.
 - `SystemSignal` is any signal by name or number (`named("TERM")` with or without
-  `SIG`, `numbered(15)`, `all()`); `Signal` stays the seven a program can watch.
+  `SIG`, `numbered(15)`, `all()`); `Signal` stays the nine a program can watch.
+  `IgnoredSignal.ignore(which)` ignores one while the value lives (name it: `let _ =`
+  drops it at once), and a watch of an ignored signal is `AlreadyExists`.
   Another process, as `kill` does:
 
   ```saw-fragment

@@ -533,6 +533,11 @@ func provided_signal_drain(signo: Int) unsafe -> Int {
     0 - TAG
 }
 
+@export("__saw_rt_signal_ignore")
+func provided_signal_ignore(signo: Int, on: Int) unsafe -> Int {
+    0 - TAG
+}
+
 @export("__saw_rt_signal_ignored")
 func provided_signal_ignored(signo: Int) unsafe -> Int {
     0 - TAG

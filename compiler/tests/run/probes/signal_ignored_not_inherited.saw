@@ -1,0 +1,58 @@
+// probe: stated
+// about: a child of a program that holds an `IgnoredSignal` starts with that signal at its default, and so does the program `Command.exec` becomes; after an `exec` that fails the ignore stands, conformance row K390 (SL-1515)
+// speeds: -O0 -O2
+// prints: a child of a program that ignores SIGUSR2 has it at its default: true
+// prints: the program exec becomes has it at its default: true
+// prints: after a failed exec the ignore stands: true
+// Each program is this one again, run with `count`, `exec` or `failexec`, and says in its exit
+// status whether it ignores SIGUSR2.
+import std.env.{Env}
+import std.process.{Command}
+import std.signal.{IgnoredSignal, Signal, SystemSignal}
+import std.systemerror.{SystemErrorKind}
+
+static IGNORED: Int32 = 10
+static AT_DEFAULT: Int32 = 20
+static NOT_RUN: Int32 = 99
+
+func ignoring() -> Int32 {
+    if Signal.User2.is_ignored() { IGNORED } else { AT_DEFAULT }
+}
+
+func argument_or(index: Int, fallback: String) -> String {
+    match Env.argument(index) {
+        case Ok(value) -> value,
+        case Err(e) if e.kind() == SystemErrorKind.NotFound -> fallback,
+        case Err(e) -> panic("{}", e)
+    }
+}
+
+func ran_as(mode: String) unsafe -> Int32 {
+    var command = Command(program: try! Env.executable_path())
+    try! command.arg(mode)
+    (try! command.wait()).shell_code()
+}
+
+func main() unsafe -> Int {
+    let mode = argument_or(1, "")
+    if mode.equals("count") {
+        return ignoring() as Int
+    }
+    let held = try! IgnoredSignal.ignore(SystemSignal.named("USR2")!)
+    if mode.equals("exec") {
+        var command = Command(program: try! Env.executable_path())
+        try! command.arg("count")
+        let _ = command.exec()
+        return NOT_RUN as Int
+    }
+    if mode.equals("failexec") {
+        let command = Command(program: "/no/such/program")
+        let _ = command.exec()
+        return ignoring() as Int
+    }
+    print("a child of a program that ignores SIGUSR2 has it at its default: {ran_as("count") == AT_DEFAULT}")
+    print("the program exec becomes has it at its default: {ran_as("exec") == AT_DEFAULT}")
+    print("after a failed exec the ignore stands: {ran_as("failexec") == IGNORED}")
+    let _ = move held
+    0
+}

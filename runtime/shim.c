@@ -2423,6 +2423,10 @@ static volatile sig_atomic_t __saw_sig_wr[NSIG];
 static int __saw_sig_rd[NSIG];
 static struct sigaction __saw_sig_old[NSIG];
 static int __saw_sig_init = 0;
+/* Under `__saw_sig_m`: how many `__saw_rt_signal_ignore` holds a signal has. A signal has one
+ * holder at a time, a watch or the holds of an ignore, so both keep the disposition they replaced
+ * in `__saw_sig_old` and share the raw terminal's rule for it. */
+static unsigned long saw_sig_ignores[NSIG];
 
 /* tools/signal_hook_shim.py rewrites the SAW_SIGNAL_TEST_HOOK marker in the
  * handler into a test hook, so the race pins can pause a real handler there.
@@ -3197,7 +3201,7 @@ long __saw_rt_signal_watch(long signo) {
     }
 
     saw_sig_word cur = __saw_sig_state[s];
-    if (cur & SAW_SIG_WATCHED) {
+    if ((cur & SAW_SIG_WATCHED) || saw_sig_ignores[s] != 0) {
         pthread_mutex_unlock(&__saw_sig_m);
         return saw_refuse(SAW_TAG_EXISTS);
     }
@@ -3298,6 +3302,51 @@ long __saw_rt_signal_ignored(long signo) {
     pthread_mutex_unlock(&__saw_sig_m);
     if (asked != 0) return refused;
     return (now.sa_flags & SA_SIGINFO) == 0 && now.sa_handler == SIG_IGN;
+}
+
+/* Whether `signo` can be ignored at all: not the two the system keeps, not the
+ * signals of a fault (ignored, a fault repeats for ever on one host and ends the
+ * program on the other), and not `SIGCHLD`, whose ignoring makes the system forget
+ * how a child ended. */
+static int saw_signal_ignorable(int s) {
+    return s != SIGKILL && s != SIGSTOP && s != SIGCHLD && s != SIGSEGV && s != SIGBUS && s != SIGILL &&
+           s != SIGFPE && s != SIGTRAP;
+}
+
+/* Ignores `signo` (`on` 1) or takes one hold back (`on` 0): 0, or the negated tag. The first hold
+ * saves what stood and the last puts it back, over a raw terminal's handler as a watch's end
+ * does (`saw_terminal_watch_began`, `saw_terminal_takes_over`). A watched signal is `-Exists`, a
+ * number that is no signal, one that cannot be ignored and an `on` of another value `-Invalid`,
+ * all before anything changes. A `0` with no hold is `0`. */
+long __saw_rt_signal_ignore(long signo, long on) {
+    if (signo <= 0 || signo >= NSIG || (on != 0 && on != 1) || !saw_signal_ignorable((int)signo))
+        return saw_refuse(SAW_TAG_INVALID);
+    int s = (int)signo;
+    long answer = 0;
+    pthread_mutex_lock(&__saw_sig_m);
+    if (on == 1) {
+        if (saw_sig_ignores[s] == 0) {
+            if (__saw_sig_state[s] & SAW_SIG_WATCHED) {
+                pthread_mutex_unlock(&__saw_sig_m);
+                return saw_refuse(SAW_TAG_EXISTS);
+            }
+            struct sigaction none;
+            memset(&none, 0, sizeof none);
+            none.sa_handler = SIG_IGN;
+            sigemptyset(&none.sa_mask);
+            if (sigaction(s, &none, &__saw_sig_old[s]) != 0) {
+                answer = -__saw_rt_last_syserror();
+                pthread_mutex_unlock(&__saw_sig_m);
+                return answer;
+            }
+            saw_terminal_watch_began(s);
+        }
+        saw_sig_ignores[s]++;
+    } else if (saw_sig_ignores[s] > 0 && --saw_sig_ignores[s] == 0) {
+        if (!saw_terminal_takes_over(s)) (void)sigaction(s, &__saw_sig_old[s], NULL);
+    }
+    pthread_mutex_unlock(&__saw_sig_m);
+    return answer;
 }
 
 /* Send `signo` to this process: 0, or the negated tag of the refusal. */

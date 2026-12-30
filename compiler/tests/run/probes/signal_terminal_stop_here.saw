@@ -1,0 +1,64 @@
+// probe: stated
+// about: a program that watches `Signal.TerminalStop` and `Signal.Continue` hears Ctrl-Z's `SIGTSTP`, puts its watch down, stops itself with `Signal.TerminalStop.send_to_self()` (the default stop), and hears `Signal.Continue` once its parent lets it go on, as a program that draws on the terminal does; a parent written in C plays the shell, conformance row K390 (SL-1515)
+// speeds: -O0 -O2
+// c helper: signal_terminal_stop_here.c
+// prints: the program stopped by SIGTSTP, went on and ended by itself: true
+// The unit-1 twin of this row, a parent that learns of the stop with `Child.wait_change`, is the
+// lead's to add once both units are in. A program whose watch of `TerminalStop` has the wrong tag
+// never hears the signal and is ended by its alarm.
+import std.env.{Env}
+import std.signal.{Signal, SignalWatch}
+import std.systemerror.{SystemErrorKind}
+
+extern "C" {
+    func probe_alarm(seconds: Int) safe
+    func probe_ready() safe
+    func probe_parent(program: UnsafePointer<Int8>, mode: UnsafePointer<Int8>) -> Int
+    func strdup(text: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    func free(block: UnsafePointer<Int8>)
+}
+
+static LIFETIME_SECONDS: Int = 30
+
+func argument_or(index: Int, fallback: String) -> String {
+    match Env.argument(index) {
+        case Ok(value) -> value,
+        case Err(e) if e.kind() == SystemErrorKind.NotFound -> fallback,
+        case Err(e) -> panic("{}", e)
+    }
+}
+
+func c_text(text: String) unsafe -> UnsafePointer<Int8> {
+    strdup(text.c_string()!)
+}
+
+// Puts the watch of Ctrl-Z down, so the default is back, stops, and watches again once let go.
+func stop_here(watch: SignalWatch) unsafe -> SignalWatch {
+    let _ = move watch
+    try! Signal.TerminalStop.send_to_self()
+    try! SignalWatch.watch(Signal.TerminalStop)
+}
+
+func program() unsafe -> Int {
+    probe_alarm(LIFETIME_SECONDS)
+    var stop = try! SignalWatch.watch(Signal.TerminalStop)
+    let resume = try! SignalWatch.watch(Signal.Continue)
+    probe_ready()
+    try! stop.next()
+    stop = stop_here(move stop)
+    try! resume.next()
+    return 0
+}
+
+func main() unsafe -> Int {
+    if argument_or(1, "").equals("stopper") {
+        return program()
+    }
+    let path = c_text(try! Env.executable_path())
+    let mode = c_text("stopper")
+    let report = probe_parent(path, mode)
+    free(path)
+    free(mode)
+    print("the program stopped by SIGTSTP, went on and ended by itself: {report == 0}")
+    0
+}
