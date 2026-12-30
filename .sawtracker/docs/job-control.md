@@ -686,7 +686,7 @@ Each is about a day and lands alone, in this order: all touch `shim.c`, `ABI.md`
 | a pipe, a terminal that has gone | the error swallowed |
 | the shell: Ctrl-Z, `bg`, `fg`, `stty`, a job killed raw, `exit` twice | any of the three units broken |
 
-**Unit 4. `in_foreground`.** `std/process.saw`, `runtime/common/proc.saw`, `shim.c`.
+**Unit 4. `in_foreground`.** `std/terminal.saw`, `std/process.saw`, `runtime/common/proc.saw`, `shim.c`. The method is an extension of `Command` in `std/terminal.saw`: it names `Terminal`, and std's modules may not import each other in a circle (the compiler refuses it, ran). Nothing changes for the caller. Flags 4 and 32 together stay refused here; `SL:tool-pieces` gives that pair its meaning later.
 
 | test | red when |
 |---|---|
