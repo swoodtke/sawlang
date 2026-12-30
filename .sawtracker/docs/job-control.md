@@ -648,6 +648,7 @@ Each is about a day and lands alone, in this order: all touch `shim.c`, `ABI.md`
 | stopped and killed at once, 100 children | the look for a stop goes before the look for the end |
 | `wait()` in a sibling task goes on through a stop and has the end | `wait()` is built on `proc_change` |
 | a sibling task ticks meanwhile; a cancel ends the wait and leaves the stop | it sleeps with the thread; the cancel is not looked at |
+| a stand-in runtime that answers `2048` and makes the descriptor readable at a stop: the wait has it, and looks once for each time it was woken | the rests go on; the answer is taken for an error |
 | the end wakes it: one child is let end by the test over a pipe, and fewer looks than rests are counted by a stand-in for `waitid` | the descriptor is not waited on |
 | descriptors: the lowest free number is the same after an end, a timeout and a cancel | one is not closed |
 | `sigaction(SIGCHLD)` before, during and after | something installs a handler |
