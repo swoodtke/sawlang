@@ -13435,7 +13435,7 @@ such calls: a pool's `join()` and `Deinit`, and in thread context
 `Task.join()`, `Thread.join()` and `Channel.receive()`, run the thread's
 tasks while it has any (see [Cooperative
 tasks](#cooperative-tasks-taskgroup), *Multi-threaded execution*).
-`Command.wait()`, `Child.wait()`, `Child.wait_first(children:)`, `Child.kill()`, the reads, writes and `output()` of a
+`Command.wait()`, `Child.wait()`, `Child.wait_first(children:)`, `Child.wait_change()`, `Child.wait_first_change(children:)`, `Child.kill()`, the reads, writes and `output()` of a
 child's pipes, `File.read(size:)`, `File.write()`, and
 `std.console`'s `read_line()` and `read_all()` are such calls: in thread context they block the thread and run
 none of its tasks.
@@ -13472,7 +13472,7 @@ redundant, the way `constexpr sync` is, and a `sync` function may call a
 
 One operation may need to suspend in a task and block in a thread;
 `Channel.receive`, `Thread.join`, `Task.join`, `TaskGroup.join`,
-`Command.wait`, `Child.wait`, `Child.kill`, `File.read(size:)` and `File.write`
+`Command.wait`, `Child.wait`, `Child.wait_change`, `Child.kill`, `File.read(size:)` and `File.write`
 are among std's. It is declared
 twice: the DEFAULT declaration, and a `blocking` TWIN with the same signature.
 
@@ -13523,6 +13523,16 @@ point: a cancel ends it with `Interrupted`, and the child keeps running (see
 before the cancel still gives its status. In thread context the wait
 blocks the calling thread and runs none of its tasks, so a child that waits on
 one of them never exits.
+
+`Child.wait_change()` and `Child.wait_first_change(children:)` wait for more than the end: until the child
+ends, stops or goes on, and say which, as a `ChildStatus` (`Running`, `Stopped(signal)` or `Ended(status)`; the
+second says it by the index in the slice, as a `ChangedChild`). They park a task and block a thread as the waits
+above do, and are cancellation points the same way. `wait()` is told of no stop and goes on waiting through one.
+Each stop and each continue is reported once, to one wait, and the end to every wait, each time; a child that
+stopped and went on before anybody asked is `Running`, and one that stopped and was killed is `Ended`. An end
+wakes a task at once, and a stop is looked for every 32 milliseconds or sooner, since no host tells of one by a
+descriptor; a runtime that does says so, and the wait then rests by no clock. No handler is installed for
+`SIGCHLD`.
 
 A `sync` function, a `deinit` that is not `blocking`, a `borrows(sync)` window
 and an `@export` function may make neither a `Task.join()` nor a child's wait:
@@ -19073,7 +19083,7 @@ so the module list below is also the import list: a leaf name is what
 Actually shipped today: `String`, `StringBuilder`, `Vector<T, A>`,
 `Map<K, V, A>`, `Set<T, A>`, `Arc<T>`, `Box<T, A>`, `Mutex<T>`, `Channel<T>`,
 `Thread<T>`, `TaskGroup`, `File`, `Directory`, `Path`, `Data`, `Env`,
-`Process`/`Command`/`Child`/`PipeReader`/`PipeWriter`/`ExitStatus`/`CommandOutput`/`CommandByteOutput` (std.process — a real argv spawn, never a shell: one
+`Process`/`Command`/`Child`/`PipeReader`/`PipeWriter`/`ExitStatus`/`ChildStatus`/`ChangedChild`/`CommandOutput`/`CommandByteOutput` (std.process — a real argv spawn, never a shell: one
 `arg()`, or one element of `args()`, is one argv element and nothing in it is split, expanded or executed;
 run `/bin/sh -c` explicitly if a shell is what you want, design 122. `env(name:
 value:)` sets one environment variable in the child's environment only, under
@@ -19116,7 +19126,9 @@ second at most; `wait` and `output` wait for the child alone, and
 `process_group() -> Int?` is the id or `None`. A
 process the child starts that starts a group or session of its own is out of it.
 `terminate(grace:) -> Result<Termination, SystemError>`, a pair, sends `SIGTERM`
-to the child or its group, waits at most `grace` for everyone to have gone (a
+to the child or its group and then `SIGCONT` to the same (a stopped process
+takes no `SIGTERM` until it goes on, so a stopped child is let go on to end; a
+`SIGCONT` that fails changes nothing of the answer), waits at most `grace` for everyone to have gone (a
 task parks on a lone child's end, and a group, which has no event for its end, is
 looked at every 20 ms), sends `SIGKILL` to whatever is left, waits for the
 child, and answers `Termination { status, killed }`, `killed` saying whether
@@ -19797,7 +19809,7 @@ need one of the three [import forms](#imports).
 | `std.console` | `read_line`, `read_all` | no |
 | `std.net` | `TcpListener`, `TcpStream`, `IoError`, `Timed<T>` | no |
 | `std.signal` | `Signal`, `SignalWatch`, `SystemSignal` | no |
-| `std.process` / `std.env` | `Process`, `Command`, `Child`, `PipeReader`, `PipeWriter`, `ExitStatus`, `CommandOutput`, `CommandByteOutput`, `Env`, `EnvironmentVariable`, `SystemDescription` | no |
+| `std.process` / `std.env` | `Process`, `Command`, `Child`, `PipeReader`, `PipeWriter`, `ExitStatus`, `ChildStatus`, `ChangedChild`, `CommandOutput`, `CommandByteOutput`, `Env`, `EnvironmentVariable`, `SystemDescription` | no |
 | `std.account` | `Account` | no |
 | `std.duration` | `Duration`, `Timed<T>` | `Duration` |
 | `std.time` | `Instant`, `unix_timestamp` | no |

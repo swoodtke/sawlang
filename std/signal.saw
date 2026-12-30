@@ -267,6 +267,11 @@ func system_signal_name(tag: Int) -> String? {
     }
 }
 
+// The signal a runtime's own answer numbers `number`, as `Child.wait_change` reads a stop.
+public(package) func system_signal_numbered(number: Int) -> SystemSignal {
+    SystemSignal(raw: number)
+}
+
 // The portable tag of the signal this host numbers `number`, or 0 for one with
 // no name here.
 public(package) func system_signal_tag(number: Int) -> Int {

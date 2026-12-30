@@ -1,0 +1,21 @@
+// probe: panics
+// about: a `Child` that `wait_change` only saw stop, dropped before a wait, a kill or a detach, panics naming the program as an unwaited child does: the stop does not settle it, conformance row K389 (SL-1515)
+// speeds: -O0 -O2
+// prints: stopped
+// panics: Child: the child `/bin/sh` was dropped without being waited for
+// The child leads a group of its own and stops itself. When this program ends its group is orphaned with a
+// stopped member, and the system sends that group SIGHUP and SIGCONT, so the child ends by itself.
+import std.process.{Child, ChildStatus, Command}
+
+func main() {
+    var c = Command(program: "/bin/sh")
+    c.new_process_group()
+    try! c.arg("-c")
+    try! c.arg("kill -STOP $$; read gate")
+    let child = try! c.spawn()
+    match try! child.wait_change() {
+        case Stopped(_) -> print("stopped"),
+        case _ -> print("something else")
+    }
+    let _ = move child
+}

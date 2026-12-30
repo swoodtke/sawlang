@@ -1,0 +1,131 @@
+// probe: stated
+// about: `Child.terminate` of a stopped child lets it go on so that it can end: a child that traps SIGTERM, writes a line and exits is stopped and terminated, alone and as the leader of a group, and the line is there with `killed` false; the same for a group whose second member is the stopped one; a stopped child that ignores SIGTERM still has its grace and then the SIGKILL; a child that was not stopped notices nothing, conformance row K392 (SL-1516)
+// speeds: -O0 -O2
+// c helper: process_change_seam.c
+// prints: a stopped child alone, cleans up at TERM: exited with code 0, killed: false, log: [cleaned]
+// prints: a stopped leader of a group, cleans up at TERM: exited with code 0, killed: false, log: [cleaned]
+// prints: a group whose second member is stopped: exited with code 0, killed: false, log: [member cleaned]
+// prints: a stopped child alone, ignores TERM: ended by signal 9 (SIGKILL), killed: true, log: []
+// prints: a stopped leader of a group, ignores TERM: ended by signal 9 (SIGKILL), killed: true, log: []
+// prints: a child that was not stopped: exited with code 0, killed: false, log: [cleaned]
+// A broken `terminate` shows on Linux as `killed: true` and an empty log, after the short grace the broken cases are
+// given: a stopped process does not end by SIGTERM there until it goes on. The helper returns once the system reports
+// the stop, so no clock decides when to terminate; no case asserts how long anything took. Every child ends by
+// itself, and each is `kill_on_drop` besides.
+import std.env.{Env}
+import std.file.{File}
+import std.path.{Path}
+import std.process.{Child, Command, Termination}
+
+extern "C" {
+    func getpid() safe -> Int32
+    func probe_stop(pid: Int)
+}
+
+enum Shape { case Plain, case Group }
+
+// Long enough that a correct `terminate` never meets it on a busy host.
+func grace() -> Duration {
+    Duration.secs(15)
+}
+
+func names(shape: Shape) -> String {
+    match shape {
+        case Plain -> "alone",
+        case Group -> "as the leader of a group"
+    }
+}
+
+func cleans_up() -> String {
+    "trap 'echo cleaned >> \"$1\"; exit 0' TERM; echo ready; i=0; while [ $i -lt 90 ]; do sleep 1 & wait; i=$((i+1)); done"
+}
+
+func ignores() -> String {
+    "trap '' TERM; echo ready; i=0; while [ $i -lt 20 ]; do sleep 1; i=$((i+1)); done"
+}
+
+// The leader of a group whose member is the stopped one: it ends at TERM and says nothing.
+func quiet_leader() -> String {
+    "trap 'exit 0' TERM; echo ready; i=0; while [ $i -lt 90 ]; do sleep 1 & wait; i=$((i+1)); done"
+}
+
+func member_cleans_up() -> String {
+    "trap 'echo member cleaned >> \"$1\"; exit 0' TERM; echo ready; i=0; while [ $i -lt 90 ]; do sleep 1 & wait; i=$((i+1)); done"
+}
+
+func gate(script: String, log: String, shape: Shape) -> Command {
+    var command = Command(program: "/bin/sh")
+    try! command.args(["-c", script, "gate", log])
+    command.discard_stdin()
+    command.pipe_stdout()
+    command.kill_on_drop()
+    if shape == Shape.Group { command.new_process_group() }
+    move command
+}
+
+func log_of(path: String) -> String {
+    match File.open(Path(path)) {
+        case Ok(file) -> {
+            var reader = move file
+            match reader.read() {
+                case Ok(bytes) -> {
+                    match bytes.to_string() {
+                        case Ok(text) -> text.trim(),
+                        case Err(_) -> "not text"
+                    }
+                },
+                case Err(_) -> ""
+            }
+        },
+        case Err(_) -> ""
+    }
+}
+
+func forget(path: String) {
+    let _ = File.remove(Path(path))
+}
+
+func ready(child: &var Child) {
+    let _ = try! child.stdout!.read_until("ready\n", timeout: Duration.secs(60))
+}
+
+func says(ended: Termination) -> String {
+    "{ended.status}, killed: {ended.killed}"
+}
+
+func stopped_one(place: String, label: String, script: String, shape: Shape, stopped: Bool, within: Duration) unsafe {
+    let log = "{place}.log"
+    forget(log)
+    var child = try! gate(script, log, shape).spawn()
+    ready(&var child)
+    if stopped { probe_stop(child.pid()) }
+    let ended = try! child.terminate(within)
+    print("{label}: {says(ended)}, log: [{log_of(log)}]")
+    forget(log)
+}
+
+func second_member_stopped(place: String) unsafe {
+    let log = "{place}.log"
+    forget(log)
+    var leader = try! gate(quiet_leader(), log, Shape.Group).spawn()
+    ready(&var leader)
+    var joining = gate(member_cleans_up(), log, Shape.Plain)
+    var member = try! joining.spawn(in_group_of: &leader)
+    ready(&var member)
+    probe_stop(member.pid())
+    let ended = try! leader.terminate(grace())
+    print("a group whose second member is stopped: {says(ended)}, log: [{log_of(log)}]")
+    let _ = try! member.wait()
+    forget(log)
+}
+
+func main() unsafe {
+    let root = match Env.get("TMPDIR") { case Ok(set) -> set, case Err(_) -> "/tmp" }
+    let place = Path(root).join("saw_probe_terminate_stopped_{getpid()}").shown()
+    stopped_one(place, "a stopped child alone, cleans up at TERM", cleans_up(), Shape.Plain, true, grace())
+    stopped_one(place, "a stopped leader of a group, cleans up at TERM", cleans_up(), Shape.Group, true, grace())
+    second_member_stopped(place)
+    stopped_one(place, "a stopped child alone, ignores TERM", ignores(), Shape.Plain, true, Duration.ms(100))
+    stopped_one(place, "a stopped leader of a group, ignores TERM", ignores(), Shape.Group, true, Duration.ms(100))
+    stopped_one(place, "a child that was not stopped", cleans_up(), Shape.Plain, false, grace())
+}

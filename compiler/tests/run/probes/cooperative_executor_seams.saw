@@ -29,6 +29,16 @@ unsafe static var EXECUTOR: Int = 0
 unsafe static var NOW: Int64 = 0
 unsafe static var WOKEN: Bool = false
 
+// Descriptors that a script has registered interest in and makes readable at a virtual instant
+// (SL-1515): the descriptor, the token its registration carried, and when it is readable; none
+// of them is ever readable unless the script says. A registration is one-shot, as the reactor's.
+static WATCHED: Int = 8
+static NEVER: Int64 = 9_223_372_036_854_775_807
+unsafe static var WATCHED_FD: [Int; 8] = [0; 8]
+unsafe static var WATCHED_TOKEN: [Int; 8] = [0; 8]
+unsafe static var READABLE_FD: [Int; 8] = [0; 8]
+unsafe static var READABLE_AT: [Int64; 8] = [0; 8]
+
 // The hosted C entry calls it before `main`; this runtime has nothing to ready.
 @export("__saw_rt_main_start")
 func provided_main_start() {
@@ -145,13 +155,108 @@ func provided_reactor_wake(r: Int) unsafe {
     WOKEN = true
 }
 
-// Returns at once after a wake; otherwise waits out the timeout, and an
-// unbounded wait with nothing pending could never end, so it panics.
+// Registers one-shot interest in `fd`, as `__saw_rt_reactor_register` does, for a provider that
+// scripts which descriptors are readable and when.
+public func watch(fd: Int, token: Int) unsafe {
+    var slot = 0
+    while slot < WATCHED && WATCHED_FD[slot] != 0 && WATCHED_FD[slot] != fd {
+        slot = slot + 1
+    }
+    if slot == WATCHED {
+        panic("reactor: more descriptors watched than the script holds")
+    }
+    WATCHED_FD[slot] = fd
+    WATCHED_TOKEN[slot] = token
+}
+
+// Drops the interest in `fd`.
+public func unwatch(fd: Int) unsafe {
+    for slot in 0..WATCHED {
+        if WATCHED_FD[slot] == fd {
+            WATCHED_FD[slot] = 0
+        }
+    }
+}
+
+// Makes `fd` readable from the virtual instant `at` on, until `readable_never`.
+public func readable_at(fd: Int, at: Int64) unsafe {
+    var slot = 0
+    while slot < WATCHED && READABLE_FD[slot] != 0 && READABLE_FD[slot] != fd {
+        slot = slot + 1
+    }
+    if slot == WATCHED {
+        panic("reactor: more descriptors made readable than the script holds")
+    }
+    READABLE_FD[slot] = fd
+    READABLE_AT[slot] = at
+}
+
+public func readable_never(fd: Int) unsafe {
+    for slot in 0..WATCHED {
+        if READABLE_FD[slot] == fd {
+            READABLE_FD[slot] = 0
+        }
+    }
+}
+
+// The virtual instant, in nanoseconds.
+public func virtual_nanos() unsafe -> Int64 {
+    NOW
+}
+
+// When the scripted descriptor `fd` is readable, `NEVER` for one that is not.
+func readable_when(fd: Int) unsafe -> Int64 {
+    for slot in 0..WATCHED {
+        if READABLE_FD[slot] == fd {
+            return READABLE_AT[slot]
+        }
+    }
+    NEVER
+}
+
+// Latches the token of each watched descriptor that is readable by now, drops that registration
+// as a one-shot is, and counts them.
+func deliver_readable() unsafe -> Int {
+    var count = 0
+    for slot in 0..WATCHED {
+        let fd = WATCHED_FD[slot]
+        if fd != 0 && readable_when(fd) <= NOW {
+            let token = WATCHED_TOKEN[slot]
+            WATCHED_FD[slot] = 0
+            if token != 0 {
+                let word = token as UnsafePointer<Int>
+                if word[0] == -1 {
+                    word[0] = 0
+                }
+            }
+            count = count + 1
+        }
+    }
+    count
+}
+
+// Returns at once after a wake or when a scripted descriptor is readable; otherwise waits out the
+// timeout, up to the instant the first scripted descriptor becomes readable, and an unbounded wait
+// with nothing pending could never end, so it panics.
 @export("__saw_rt_reactor_poll")
 func provided_reactor_poll(r: Int, timeout_ms: Int, count_out: UnsafePointer<Int>) unsafe -> Int {
     count_out[0] = 0
     if WOKEN {
         WOKEN = false
+        return 0
+    }
+    var soonest = NEVER
+    for slot in 0..WATCHED {
+        let fd = WATCHED_FD[slot]
+        if fd != 0 && readable_when(fd) < soonest {
+            soonest = readable_when(fd)
+        }
+    }
+    if soonest != NEVER && (timeout_ms < 0 || soonest <= NOW + (timeout_ms as Int64) * NANOS_PER_MILLI) {
+        if soonest > NOW {
+            NOW = soonest
+        }
+        count_out[0] = deliver_readable()
         return 0
     }
     if timeout_ms < 0 {

@@ -9,6 +9,8 @@
 // `runtime_provider_unsupported_handles.saw`, `runtime_provider_no_threads.saw` and
 // `runtime_provider_no_processes.saw` build against it.
 
+import cooperative_executor_seams
+
 extern "C" {
     func provider_offload_start(fn: Int, argp: Int, argc: Int, job_out: UnsafePointer<Int>) -> Int
     func provider_offload_done(job: Int) -> Int
@@ -27,6 +29,76 @@ unsafe static var STREAM_BYTES: [Int8; 64] = [0; 64]
 // succeed (`on`), or answer `Unsupported` again.
 public func late(on: Bool) unsafe {
     LATE = on
+}
+
+// The children a script makes (SL-1515): `script_children(true)` makes `__saw_rt_proc_start` succeed with
+// the next of the pids 5000 on, and answers for each pid what `child_answers` and `child_settles` say
+// of it, with wait descriptors 600 on and 900 for the one that any of them ready. `descriptor_opens`
+// and `descriptor_closes` count the descriptors made and closed, `change_looks` the asks of
+// `__saw_rt_proc_change`. The children's end descriptors are readable when the script says so, by
+// `readable_at` of `cooperative_executor_seams`.
+static CHILDREN_FIRST_PID: Int = 5000
+static CHILDREN: Int = 8
+static QUEUED: Int = 8
+static ANY_READY_FD: Int = 900
+static END_FD_FIRST: Int = 600
+unsafe static var SCRIPTED: Bool = false
+unsafe static var STARTED: Int = 0
+unsafe static var OPENS: Int = 0
+unsafe static var CLOSES: Int = 0
+unsafe static var LOOKS: Int = 0
+unsafe static var WITHOUT_DESCRIPTORS: Bool = false
+unsafe static var QUEUE: [Int; 64] = [0; 64]
+unsafe static var QUEUE_AT: [Int64; 64] = [0; 64]
+unsafe static var QUEUED_COUNT: [Int; 8] = [0; 8]
+unsafe static var LOOK_AT: [Int64; 64] = [0; 64]
+public func look_instant(i: Int) unsafe -> Int64 { LOOK_AT[i] }
+unsafe static var NOTHING: [Int; 8] = [-1; 8]
+unsafe static var FINAL: [Int; 8] = [-1; 8]
+unsafe static var FINAL_AT: [Int64; 8] = [9_223_372_036_854_775_807; 8]
+
+public func script_children(on: Bool) unsafe {
+    SCRIPTED = on
+}
+
+// Makes the wait descriptors a refusal, as a host that has none does.
+public func script_without_descriptors(on: Bool) unsafe {
+    WITHOUT_DESCRIPTORS = on
+}
+
+// The next answers of the child `pid`, at the virtual instant `at` or after: each is said once.
+public func child_answers(pid: Int, answer: Int, at: Int64) unsafe {
+    let child = pid - CHILDREN_FIRST_PID
+    let slot = child * QUEUED + QUEUED_COUNT[child]
+    QUEUE[slot] = answer
+    QUEUE_AT[slot] = at
+    QUEUED_COUNT[child] = QUEUED_COUNT[child] + 1
+}
+
+// What the child `pid` answers whenever its queue is empty, from the virtual instant `at` on: an end
+// that is said every time, or `-1` / `2048` for nothing yet.
+public func child_settles(pid: Int, answer: Int, at: Int64) unsafe {
+    let child = pid - CHILDREN_FIRST_PID
+    FINAL[child] = answer
+    FINAL_AT[child] = at
+}
+
+// What the child `pid` answers while it has nothing to say: `-1`, or `2048` for a runtime whose
+// descriptor tells of a change too.
+public func child_has_nothing(pid: Int, answer: Int) unsafe {
+    NOTHING[pid - CHILDREN_FIRST_PID] = answer
+}
+
+public func descriptor_opens() unsafe -> Int {
+    OPENS
+}
+
+public func descriptor_closes() unsafe -> Int {
+    CLOSES
+}
+
+public func change_looks() unsafe -> Int {
+    LOOKS
 }
 
 // Makes every refusal carry `tag`, the positive tag of runtime/ABI.md's table, in place of
@@ -58,6 +130,9 @@ func provided_core_count() unsafe -> Int {
 
 @export("__saw_rt_descriptor_close")
 func provided_descriptor_close(fd: Int) unsafe -> Int {
+    if SCRIPTED {
+        CLOSES = CLOSES + 1
+    }
     0
 }
 
@@ -94,6 +169,10 @@ func provided_descriptor_wait(fd: Int, write: Int, nanoseconds: Int) unsafe -> I
 
 @export("__saw_rt_descriptors_ready_fd")
 func provided_descriptors_ready_fd(pairs: UnsafePointer<Int>, count: Int) unsafe -> Int {
+    if SCRIPTED && not WITHOUT_DESCRIPTORS {
+        OPENS = OPENS + 1
+        return ANY_READY_FD
+    }
     0 - TAG
 }
 
@@ -423,8 +502,37 @@ func provided_pipe_write(fd: Int, bytes: UnsafePointer<Int8>, count: Int) unsafe
     0 - TAG
 }
 
+@export("__saw_rt_proc_change")
+func provided_proc_change(pid: Int) unsafe -> Int {
+    if SCRIPTED {
+        if LOOKS < 64 { LOOK_AT[LOOKS] = cooperative_executor_seams.virtual_nanos() }
+        LOOKS = LOOKS + 1
+        let child = pid - CHILDREN_FIRST_PID
+        let now = cooperative_executor_seams.virtual_nanos()
+        let held = QUEUED_COUNT[child]
+        if held > 0 && QUEUE_AT[child * QUEUED] <= now {
+            let answer = QUEUE[child * QUEUED]
+            for i in 1..held {
+                QUEUE[child * QUEUED + i - 1] = QUEUE[child * QUEUED + i]
+                QUEUE_AT[child * QUEUED + i - 1] = QUEUE_AT[child * QUEUED + i]
+            }
+            QUEUED_COUNT[child] = held - 1
+            return answer
+        }
+        if FINAL_AT[child] <= now {
+            return FINAL[child]
+        }
+        return NOTHING[child]
+    }
+    0 - TAG
+}
+
 @export("__saw_rt_proc_exit_fd")
 func provided_proc_exit_fd(pid: Int) unsafe -> Int {
+    if SCRIPTED && not WITHOUT_DESCRIPTORS {
+        OPENS = OPENS + 1
+        return END_FD_FIRST + pid - CHILDREN_FIRST_PID
+    }
     0 - TAG
 }
 
@@ -455,6 +563,9 @@ func provided_proc_lead_group() unsafe -> Int {
 
 @export("__saw_rt_proc_reap")
 func provided_proc_reap(pid: Int) unsafe -> Int {
+    if SCRIPTED {
+        return 0
+    }
     0 - TAG
 }
 
@@ -465,6 +576,9 @@ func provided_proc_send(target: Int, group: Int, number: Int) unsafe -> Int {
 
 @export("__saw_rt_proc_signal")
 func provided_proc_signal(pid: Int, group: Int, signal: Int) unsafe -> Int {
+    if SCRIPTED {
+        return 0
+    }
     0 - TAG
 }
 
@@ -475,6 +589,16 @@ func provided_proc_replace(request: UnsafePointer<Int8>) unsafe -> Int {
 
 @export("__saw_rt_proc_start")
 func provided_proc_start(request: UnsafePointer<Int8>) unsafe -> Int {
+    if SCRIPTED {
+        // The eight children a script holds are used in turn, each fresh.
+        let child = STARTED % CHILDREN
+        STARTED = STARTED + 1
+        QUEUED_COUNT[child] = 0
+        NOTHING[child] = -1
+        FINAL[child] = -1
+        FINAL_AT[child] = 9_223_372_036_854_775_807
+        return CHILDREN_FIRST_PID + child
+    }
     if LATE {
         return 99999
     }
@@ -528,11 +652,17 @@ func provided_pthread_mutex_unlock(m: UnsafePointer<UInt8>) unsafe {
 
 @export("__saw_rt_reactor_register")
 func provided_reactor_register(r: Int, fd: Int, write: Int, token: Int) unsafe -> Int {
+    if SCRIPTED {
+        cooperative_executor_seams.watch(fd, token)
+    }
     0
 }
 
 @export("__saw_rt_reactor_unregister")
 func provided_reactor_unregister(r: Int, fd: Int, write: Int) unsafe {
+    if SCRIPTED {
+        cooperative_executor_seams.unwatch(fd)
+    }
 }
 
 @export("__saw_rt_release_text")

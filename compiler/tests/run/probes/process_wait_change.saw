@@ -1,0 +1,359 @@
+// probe: stated
+// about: `Child.wait_change` and `Child.wait_first_change` in a task, each in its six forms (plain, with a timeout, over a slice of children, over one of `Arc`s): a stop, a continue and an end are each said, a stop and a continue once and the end every time; the lowest index goes first and a stop stays in the slice; a stopped child that is killed is `Ended` alone, for each of a hundred; `wait()` in a sibling task goes on through a stop and has the end; a sibling task runs while a wait parks, and a cancelled wait ends and leaves the stop for the next; no descriptor is left open by an end, a time out or a cancel; `SIGCHLD` keeps its disposition before, during and after; an empty slice is `InvalidArgument`, conformance row K389 (SL-1515)
+// speeds: -O0 -O2
+// c helper: process_wait_change.c
+// prints: form 0 wait_change: stopped(SIGSTOP), timed out, running, ended(ended by signal 9 (SIGKILL)), ended(ended by signal 9 (SIGKILL))
+// prints: form 1 wait_change with a timeout: stopped(SIGSTOP), timed out, running, ended(ended by signal 9 (SIGKILL)), ended(ended by signal 9 (SIGKILL))
+// prints: form 2 wait_first_change: stopped(SIGSTOP), timed out, running, ended(ended by signal 9 (SIGKILL)), ended(ended by signal 9 (SIGKILL))
+// prints: form 3 wait_first_change with a timeout: stopped(SIGSTOP), timed out, running, ended(ended by signal 9 (SIGKILL)), ended(ended by signal 9 (SIGKILL))
+// prints: form 4 wait_first_change of Arcs: stopped(SIGSTOP), timed out, running, ended(ended by signal 9 (SIGKILL)), ended(ended by signal 9 (SIGKILL))
+// prints: form 5 wait_first_change of Arcs with a timeout: stopped(SIGSTOP), timed out, running, ended(ended by signal 9 (SIGKILL)), ended(ended by signal 9 (SIGKILL))
+// prints: the lowest index first: 0 stopped(SIGSTOP), then 1 ended(exited with code 4), and again 1 ended(exited with code 4), the stop is not said twice: timed out
+// prints: a hundred stopped and killed: each is Ended and none is Stopped: true
+// prints: wait() in a sibling task: it is told of no stop: true, has the end: ended by signal 9 (SIGKILL), the follower had stopped(SIGSTOP) then ended(ended by signal 9 (SIGKILL))
+// prints: a sibling task ticked while the wait parked: 40, and the wait says stopped(SIGSTOP)
+// prints: cancelled: interrupted, the stop is left for the next wait: stopped(SIGSTOP)
+// prints: descriptors left by an end, a time out and a cancel: 0 0 0
+// prints: SIGCHLD is as it was before, during and after: true
+// prints: an empty slice: invalid argument, with a timeout: invalid argument
+// The children read their standard input, a gate this program closes, and lead groups of their own: when this
+// program ends a child that is stopped has its orphaned group sent SIGHUP and SIGCONT, so each ends by itself. The C helper returns once the system reports a stop, a continue or an end to a parent, so no clock decides
+// when to look. A wait that slept with its thread would never let the sibling tasks run, and hang.
+import std.arc.{Arc}
+import std.duration.{Timed}
+import std.process.{ChangedChild, Child, ChildStatus, Command, Process}
+import std.signal.{SystemSignal}
+import std.systemerror.{SystemErrorKind}
+import std.task.{yield_now}
+
+extern "C" {
+    func probe_stop(pid: Int)
+    func probe_await_continued(pid: Int)
+    func probe_await_end(pid: Int)
+    func probe_chld_handler() safe -> Int
+    func probe_chld_flags() safe -> Int
+    func fcntl(fd: Int32, command: Int32, ...) -> Int32
+}
+
+static F_GETFD: Int32 = 1
+static MOST_DESCRIPTORS: Int32 = 256
+static SIX: Int = 6
+static HUNDRED: Int = 100
+static TICKS: Int = 40
+
+// What a sibling task leaves for the main one.
+static TICKED: Atomic<Int> = Atomic(0)
+static WAITER_DONE: Atomic<Int> = Atomic(0)
+static HANDLER_SEEN: Atomic<Int> = Atomic(-2)
+static FLAGS_SEEN: Atomic<Int> = Atomic(-2)
+
+func gated(code: Int) -> Child {
+    var c = Command(program: "/bin/sh")
+    c.pipe_stdin()
+    c.new_process_group()
+    try! c.arg("-c")
+    try! c.arg("read gate; exit {code}")
+    try! c.spawn()
+}
+
+func signal_of(name: String) -> SystemSignal {
+    SystemSignal.named(name)!
+}
+
+func stop(pid: Int) unsafe {
+    probe_stop(pid)
+}
+
+func go_on(pid: Int) unsafe {
+    try! Process.signal(pid, signal_of("CONT"))
+    probe_await_continued(pid)
+}
+
+func end_it(pid: Int) unsafe {
+    try! Process.signal(pid, signal_of("KILL"))
+    probe_await_end(pid)
+}
+
+func told(status: &ChildStatus) -> String {
+    match status {
+        case Running -> "running",
+        case Stopped(signal) -> "stopped({signal.name()!})",
+        case Ended(ended) -> "ended({ended})"
+    }
+}
+
+func told_timed(timed: &Timed<ChildStatus>) -> String {
+    match timed {
+        case Value(status) -> told(&status),
+        case TimedOut -> "timed out"
+    }
+}
+
+// What a form of `wait_first_change` says of its child, which is the only one: the status.
+func told_first(timed: &Timed<ChangedChild>) -> String {
+    match timed {
+        case Value(changed) -> if changed.index == 0 { told(&changed.status) } else { "the wrong child" },
+        case TimedOut -> "timed out"
+    }
+}
+
+// The change of the one child in `plain` or `shared`, asked as `kind` asks it: 0 and 1 are `wait_change` and
+// its timeout, 2 and 3 `wait_first_change` over a slice and its timeout, 4 and 5 the same over `Arc`s. A
+// kind with a timeout waits for a minute; `zero` asks for no time at all, which every kind can.
+func ask(kind: Int, zero: Bool, plain: &Vector<Child>, shared: &Vector<Arc<Child>>) unsafe -> String {
+    let timeout = if zero { Duration.ms(0) } else { Duration.ms(60_000) }
+    let timed = zero || kind % 2 == 1
+    match kind / 2 {
+        case 0 -> {
+            if timed {
+                told_timed(&try! plain[0].wait_change(timeout: timeout))
+            } else {
+                told(&try! plain[0].wait_change())
+            }
+        },
+        case 1 -> {
+            if timed {
+                told_first(&try! Child.wait_first_change(&plain[..], timeout: timeout))
+            } else {
+                told_first(&Timed<ChangedChild>.Value(value: try! Child.wait_first_change(&plain[..])))
+            }
+        },
+        case _ -> {
+            if timed {
+                told_first(&try! Child.wait_first_change(&shared[..], timeout: timeout))
+            } else {
+                told_first(&Timed<ChangedChild>.Value(value: try! Child.wait_first_change(&shared[..])))
+            }
+        }
+    }
+}
+
+func form_name(kind: Int) -> String {
+    match kind {
+        case 0 -> "wait_change",
+        case 1 -> "wait_change with a timeout",
+        case 2 -> "wait_first_change",
+        case 3 -> "wait_first_change with a timeout",
+        case 4 -> "wait_first_change of Arcs",
+        case _ -> "wait_first_change of Arcs with a timeout"
+    }
+}
+
+// A stop, nothing more, a continue, the end and the end again, as one form asks them.
+func each_form(kind: Int) unsafe -> String {
+    var plain: Vector<Child> = []
+    var shared: Vector<Arc<Child>> = []
+    let child = gated(0)
+    let pid = child.pid()
+    if kind >= 4 { try! shared.push(try! Arc(value: move child)) } else { try! plain.push(move child) }
+    stop(pid)
+    let stopped = ask(kind, false, &plain, &shared)
+    let nothing = ask(kind, true, &plain, &shared)
+    go_on(pid)
+    let running = ask(kind, false, &plain, &shared)
+    end_it(pid)
+    let ended = ask(kind, false, &plain, &shared)
+    let again = ask(kind, false, &plain, &shared)
+    // The end settles the child: the drop is quiet.
+    "form {kind} {form_name(kind)}: {stopped}, {nothing}, {running}, {ended}, {again}"
+}
+
+func the_lowest_index_first() unsafe -> String {
+    var all: Vector<Child> = []
+    try! all.push(gated(0))
+    try! all.push(gated(4))
+    let slow = all[0].pid()
+    let quick = all[1].pid()
+    stop(slow)
+    all[1].stdin!.close()
+    probe_await_end(quick)
+    // Both have a change: the first child's stop, the second's end. The lowest index goes first.
+    let first = try! Child.wait_first_change(&all[..])
+    // The stop is taken now, so the end is the only change left, and it is said each time.
+    let second = try! Child.wait_first_change(&all[..])
+    let third = try! Child.wait_first_change(&all[..])
+    let quiet = try! Child.wait_first_change(&all[..1], timeout: Duration.ms(0))
+    let quiet_said = match quiet { case Value(_) -> "a change", case TimedOut -> "timed out" }
+    try! Process.signal(slow, signal_of("KILL"))
+    let _ = try! all[0].wait()
+    "the lowest index first: {first.index} {told(&first.status)}, then {second.index} {told(&second.status)}, and again {third.index} {told(&third.status)}, the stop is not said twice: {quiet_said}"
+}
+
+func a_hundred() unsafe -> String {
+    var all: Vector<Child> = []
+    for _ in 0..HUNDRED { try! all.push(gated(0)) }
+    for i in 0..HUNDRED { stop(all[i].pid()) }
+    for i in 0..HUNDRED { end_it(all[i].pid()) }
+    var each = true
+    var left = HUNDRED
+    while left > 0 {
+        let changed = try! Child.wait_first_change(&all[..])
+        match changed.status {
+            case Ended(_) -> {},
+            case _ -> { each = false }
+        }
+        let gone = all.remove(at: changed.index)
+        let _ = try! gone.wait()
+        left -= 1
+    }
+    "a hundred stopped and killed: each is Ended and none is Stopped: {each}"
+}
+
+func waits_for_the_end(child: Arc<Child>) -> String {
+    let ended = try! child.value().wait()
+    WAITER_DONE.store(1)
+    "{ended}"
+}
+
+// `wait()` takes no stop from `wait_change`, and goes on waiting through it.
+func a_sibling_waits() unsafe -> String {
+    let child = try! Arc(value: gated(0))
+    let pid = child.value().pid()
+    let group = TaskGroup()
+    let waiter = group.spawn(waits_for_the_end(child.copy()))
+    yield_now()
+    stop(pid)
+    // Time for a wait that looks for a stop on a timer to have found this one.
+    sleep(Duration.ms(30))
+    let first = try! child.value().wait_change()
+    // The waiter had its turns, and is told of no stop.
+    for _ in 0..TICKS { yield_now() }
+    let told_of_none = WAITER_DONE.load() == 0
+    end_it(pid)
+    let second = try! child.value().wait_change()
+    let said = waiter.join()
+    "wait() in a sibling task: it is told of no stop: {told_of_none}, has the end: {said}, the follower had {told(&first)} then {told(&second)}"
+}
+
+func ticks(pid: Int) {
+    for _ in 0..TICKS {
+        TICKED.store(TICKED.load() + 1)
+        yield_now()
+    }
+    stop(pid)
+}
+
+func a_sibling_ticks() unsafe -> String {
+    let child = gated(0)
+    let pid = child.pid()
+    let group = TaskGroup()
+    let ticker = group.spawn(ticks(pid))
+    let change = try! child.wait_change()
+    ticker.join()
+    let ticked = TICKED.load()
+    end_it(pid)
+    let _ = try! child.wait()
+    "a sibling task ticked while the wait parked: {ticked}, and the wait says {told(&change)}"
+}
+
+func follows(child: Child) -> (Child, String) {
+    let said = match child.wait_change() {
+        case Ok(status) -> told(&status),
+        case Err(e) -> "{e.kind()}"
+    }
+    (move child, said)
+}
+
+func a_cancel() unsafe -> String {
+    let child = gated(0)
+    let pid = child.pid()
+    let group = TaskGroup()
+    let task = group.spawn(follows(move child))
+    yield_now()
+    task.cancel()
+    let (back, said) = task.join()
+    stop(pid)
+    let next = try! back.wait_change()
+    end_it(pid)
+    let _ = try! back.wait()
+    "cancelled: {said}, the stop is left for the next wait: {told(&next)}"
+}
+
+// How many descriptors this process has open.
+func open_count() unsafe -> Int {
+    var count = 0
+    for fd in 0..(MOST_DESCRIPTORS as Int) {
+        if fcntl(fd as Int32, F_GETFD) >= (0 as Int32) {
+            count += 1
+        }
+    }
+    count
+}
+
+func an_end_is_waited_for(child: Child) -> Child {
+    let _ = try! child.wait_change()
+    move child
+}
+
+func descriptors() unsafe -> String {
+    // The first park makes what the reactor needs, which stays.
+    var warm = gated(0)
+    let _ = try! warm.wait_change(timeout: Duration.ms(2))
+    warm.stdin!.close()
+    let _ = try! warm.wait()
+    let ending = gated(0)
+    var waiting = gated(0)
+    let before = open_count()
+    // An end: another task opens the gate while the wait parks.
+    let group = TaskGroup()
+    let opener = group.spawn(end_by_signal(ending.pid()))
+    let _ = try! ending.wait_change()
+    opener.join()
+    let after_end = open_count() - before
+    // A time out.
+    let _ = try! waiting.wait_change(timeout: Duration.ms(2))
+    let after_timeout = open_count() - before
+    // A cancel.
+    let task = group.spawn(follows(move waiting))
+    yield_now()
+    task.cancel()
+    let (returned, _) = task.join()
+    let after_cancel = open_count() - before
+    var back = move returned
+    back.stdin!.close()
+    let _ = try! back.wait()
+    "descriptors left by an end, a time out and a cancel: {after_end} {after_timeout} {after_cancel}"
+}
+
+func end_by_signal(pid: Int) {
+    try! Process.signal(pid, signal_of("KILL"))
+}
+
+func samples_the_disposition(pid: Int) {
+    HANDLER_SEEN.store(probe_chld_handler())
+    FLAGS_SEEN.store(probe_chld_flags())
+    end_it(pid)
+}
+
+func the_disposition_of_sigchld() unsafe -> String {
+    let handler = probe_chld_handler()
+    let flags = probe_chld_flags()
+    let child = gated(0)
+    let pid = child.pid()
+    let group = TaskGroup()
+    let sampler = group.spawn(samples_the_disposition(pid))
+    let _ = try! child.wait_change()
+    sampler.join()
+    let _ = try! child.wait()
+    let same = HANDLER_SEEN.load() == handler && FLAGS_SEEN.load() == flags && probe_chld_handler() == handler && probe_chld_flags() == flags
+    "SIGCHLD is as it was before, during and after: {same}"
+}
+
+func an_empty_slice() unsafe -> String {
+    let none: Vector<Child> = []
+    let plain = match Child.wait_first_change(&none[..]) { case Ok(_) -> "ok", case Err(e) -> "{e.kind()}" }
+    let timed = match Child.wait_first_change(&none[..], timeout: Duration.ms(1)) { case Ok(_) -> "ok", case Err(e) -> "{e.kind()}" }
+    "an empty slice: {plain}, with a timeout: {timed}"
+}
+
+func main() unsafe {
+    for kind in 0..SIX { print("{}", each_form(kind)) }
+    print("{}", the_lowest_index_first())
+    print("{}", a_hundred())
+    print("{}", a_sibling_waits())
+    print("{}", a_sibling_ticks())
+    print("{}", a_cancel())
+    print("{}", descriptors())
+    print("{}", the_disposition_of_sigchld())
+    print("{}", an_empty_slice())
+}

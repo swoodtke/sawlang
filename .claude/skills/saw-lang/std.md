@@ -384,6 +384,14 @@ func main() {
   the next call:
   `let done = try Child.wait_first(&running[..]); let gone = running.remove(at: done.index)`.
   In a task each round holds one descriptor for each child.
+- `child.wait_change()` waits until the child ends, stops or goes on and returns a
+  `ChildStatus`: `Running`, `Stopped(signal)` or `Ended(status)`; `Child.wait_first_change(&children[..])`
+  returns a `ChangedChild` (`index`, `status`), and both take `timeout:` (zero looks without waiting) and,
+  for the slice, `&[Arc<Child>]`. A stop and a continue are said once, to one wait, so let one task follow a
+  child; the end is said to every wait each time, so take an ended child out of the slice. A child that
+  stopped and went on unseen is `Running`, and one that stopped and was killed `Ended`. `wait()` goes on
+  waiting through a stop. A child seen only to stop still panics if it is dropped unwaited: wait, kill or
+  detach it. A stop is looked for every 32 ms or sooner, and an end wakes the task at once.
 - A program that starts others (a build, a test run) is stopped whole by
   `command.new_process_group()`: `signal`, `kill`, `terminate` and the drop of a
   `kill_on_drop` child then reach everyone in the group, and nobody outside it.
@@ -394,7 +402,8 @@ func main() {
   this program: `discard_stdin`, `redirect_stdout(to: &log)`, `merge_stderr`,
   `new_session`, `spawn`, `(move child).detach()`. `spawn(in_group_of: &leader)`
   starts a second program in a running leader's group (not a session's).
-- `child.terminate(grace: Duration.secs(10))` sends `SIGTERM`, waits for everyone
+- `child.terminate(grace: Duration.secs(10))` sends `SIGTERM` and then `SIGCONT`
+  (a stopped child goes on to end and clean up), waits for everyone
   in the group to go, sends `SIGKILL` to what is left and returns a `Termination`:
   `status`, and `killed`, which is false when nobody was seen at the last look,
   not when nobody was there. It parks a task and blocks a thread, and a

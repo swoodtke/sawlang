@@ -1,0 +1,188 @@
+// probe: custom
+// about: `Child.wait_first_change` and `Child.wait_change` over a runtime of the program's own whose `__saw_rt_proc_change` answers `2048`, which tells of a change by the descriptor: the wait stands on the descriptors alone and rests by no clock, and takes each stop as it wakes, once; over one that answers `-WouldBlock` it rests on 1, 2, 4 milliseconds and looks again, yet an end wakes it at once; a descriptor that says "ended" while the look finds nothing is not waited on again, and the end is found by the rests; a runtime that gives no descriptor is rested on too, and none is left open by an end, a time out or a cancel, conformance row K389 (SL-1515)
+// c helper: environment_provider.c
+// Built with `--runtime` against `unsupported_provider` and `cooperative_executor_seams`, with
+// `script_children(true)`: the provider starts children with the pids 5000 on, answers for each what the
+// script gives, and makes its wait descriptors readable at the virtual instants the script names. The
+// clock is virtual, so a rest is counted in the microseconds it advances and no time passes in fact.
+import cooperative_executor_seams.{readable_at, readable_never, virtual_nanos}
+import std.process.{Child, ChildStatus, Command}
+import std.systemerror.{SystemError}
+import std.task.{yield_now}
+import unsupported_provider.{change_looks, child_answers, child_has_nothing, child_settles, descriptor_closes, descriptor_opens, script_children, script_without_descriptors}
+
+static STOPPED_BY_18: Int = 530
+static EXITED_3: Int = 3
+static EVENTS: Int = 2048
+static WOULD_BLOCK: Int = -1
+static ANY_READY_FD: Int = 900
+static MS: Int64 = 1_000_000
+static US: Int64 = 1_000
+
+func children(count: Int) -> Vector<Child> {
+    var all: Vector<Child> = []
+    for _ in 0..count {
+        var command = Command(program: "stand-in")
+        try! all.push(try! command.spawn())
+    }
+    move all
+}
+
+// Children that answer `answer` while they have nothing to say.
+func quiet(count: Int, answer: Int) -> Vector<Child> {
+    let all = children(count)
+    for i in 0..count { child_has_nothing(all[i].pid(), answer) }
+    move all
+}
+
+func told(status: &ChildStatus) -> String {
+    match status {
+        case Running -> "running",
+        case Stopped(signal) -> "stopped by {signal.number()}",
+        case Ended(ended) -> "{ended}"
+    }
+}
+
+func let_go(all: Vector<Child>) {
+    var rest = move all
+    while let each = rest.pop() { (move each).detach() }
+}
+
+// What the script has seen: looks, virtual time and descriptors.
+struct Mark {
+    looks: Int
+    clock: Int64
+    opens: Int
+    closes: Int
+}
+
+func mark() unsafe -> Mark {
+    Mark(looks: change_looks(), clock: virtual_nanos(), opens: descriptor_opens(), closes: descriptor_closes())
+}
+
+func cost(before: &Mark) unsafe -> String {
+    let now = mark()
+    "looks {now.looks - before.looks}, clock {(now.clock - before.clock) / US} us, descriptors {now.opens - before.opens} opened, {now.closes - before.closes} closed"
+}
+
+func stops_at_once(pid: Int) {
+    child_answers(pid, STOPPED_BY_18, 0)
+    readable_at(ANY_READY_FD, 0)
+}
+
+func stops_quietly_after(pid: Int, ms: Int) {
+    sleep(Duration.ms(ms as UInt64))
+    child_answers(pid, STOPPED_BY_18, 0)
+}
+
+// Both answer 2048: the stop is told by the descriptor, and the clock is never asked for a rest.
+func events_a_stop_wakes_it() unsafe {
+    let all = quiet(2, EVENTS)
+    let before = mark()
+    let group = TaskGroup()
+    let helper = group.spawn(stops_at_once(all[1].pid()))
+    let changed = try! Child.wait_first_change(&all[..])
+    helper.join()
+    readable_never(ANY_READY_FD)
+    print("2048, a stop: child {} {}; {}", changed.index, told(&changed.status), cost(&before))
+    let_go(move all)
+}
+
+// With nothing to tell, the wait stands on the descriptors alone until its time is up.
+func events_nothing_more() unsafe {
+    let all = quiet(2, EVENTS)
+    let before = mark()
+    let timed = try! Child.wait_first_change(&all[..], timeout: Duration.ms(100))
+    let said = match timed { case Value(_) -> "a change", case TimedOut -> "timed out" }
+    print("2048, nothing: {}; {}", said, cost(&before))
+    let_go(move all)
+}
+
+// One answers -WouldBlock: it looks again after each rest, and the rest that follows the stop finds it.
+func rests_find_a_stop() unsafe {
+    let all = quiet(2, WOULD_BLOCK)
+    child_has_nothing(all[0].pid(), EVENTS)
+    let before = mark()
+    let group = TaskGroup()
+    let helper = group.spawn(stops_quietly_after(all[1].pid(), 5))
+    let changed = try! Child.wait_first_change(&all[..])
+    helper.join()
+    print("-WouldBlock, a stop after 5 ms: child {} {}; {}", changed.index, told(&changed.status), cost(&before))
+    let_go(move all)
+}
+
+// The end of a child is told by its descriptor in the middle of a rest, so the wait does not sleep it out.
+func an_end_wakes_it_at_once() unsafe {
+    let all = quiet(2, WOULD_BLOCK)
+    let start = virtual_nanos()
+    child_settles(all[0].pid(), EXITED_3, start + 2500 * US)
+    readable_at(ANY_READY_FD, start + 2500 * US)
+    let before = mark()
+    let changed = try! Child.wait_first_change(&all[..])
+    readable_never(ANY_READY_FD)
+    print("an end at 2500 us: child {} {}; {}", changed.index, told(&changed.status), cost(&before))
+    let_go(move all)
+}
+
+// A descriptor that is ready for ever while the look finds nothing is waited on once, and the end that comes later is found.
+func a_ready_descriptor_that_tells_nothing(answer: Int, name: String) unsafe {
+    let all = quiet(2, answer)
+    child_settles(all[0].pid(), EXITED_3, virtual_nanos() + 20 * MS)
+    readable_at(ANY_READY_FD, 0)
+    let before = mark()
+    let changed = try! Child.wait_first_change(&all[..])
+    readable_never(ANY_READY_FD)
+    let looked = change_looks() - before.looks
+    print("{}, ready with nothing to find: child {} {}; {}; no spin: {}", name, changed.index, told(&changed.status), cost(&before), looked < 30)
+    let_go(move all)
+}
+
+// A runtime that gives no descriptor is looked at on the rests, whatever it answers.
+func no_descriptors() unsafe {
+    script_without_descriptors(true)
+    let all = quiet(2, EVENTS)
+    let before = mark()
+    let group = TaskGroup()
+    let helper = group.spawn(stops_quietly_after(all[1].pid(), 5))
+    let changed = try! Child.wait_first_change(&all[..])
+    helper.join()
+    script_without_descriptors(false)
+    print("2048 and no descriptor: child {} {}; {}", changed.index, told(&changed.status), cost(&before))
+    let_go(move all)
+}
+
+func waits_for_a_change(child: Child) -> (Child, String) {
+    let said = match child.wait_change() {
+        case Ok(status) -> told(&status),
+        case Err(e) -> "{e.kind()}"
+    }
+    (move child, said)
+}
+
+// A cancelled wait gives the descriptors back and takes nothing: the stop is there for the next one.
+func a_cancel() unsafe {
+    var all = quiet(1, EVENTS)
+    let before = mark()
+    let group = TaskGroup()
+    let task = group.spawn(waits_for_a_change(all.pop()!))
+    yield_now()
+    task.cancel()
+    let (child, said) = task.join()
+    child_answers(child.pid(), STOPPED_BY_18, 0)
+    let next = try! child.wait_change(timeout: Duration.ms(1))
+    let after = match next { case Value(status) -> told(&status), case TimedOut -> "timed out" }
+    print("a cancel: {}, then the stop is there: {}; {}", said, after, cost(&before))
+    (move child).detach()
+}
+
+func main() unsafe {
+    script_children(true)
+    events_a_stop_wakes_it()
+    events_nothing_more()
+    rests_find_a_stop()
+    an_end_wakes_it_at_once()
+    a_ready_descriptor_that_tells_nothing(WOULD_BLOCK, "-WouldBlock")
+    a_ready_descriptor_that_tells_nothing(EVENTS, "2048")
+    no_descriptors()
+    a_cancel()
+}

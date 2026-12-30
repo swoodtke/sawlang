@@ -1046,6 +1046,35 @@ long __saw_rt_proc_exit_status(long pid) {
     return -__saw_classify_code(EAGAIN);
 }
 
+/* What happened to the child `pid` that has not been said: rt/ABI.md. The end is
+ * asked first, without taking it, so that a stop nobody heard of never hides
+ * it; a stop or a continue is taken by the second call, which is what says it
+ * once. Linux answers ECHILD to a question about stops alone once the child has
+ * ended, and the end is then asked again. */
+long __saw_rt_proc_change(long pid) {
+    if (pid < 1 || pid > INT_MAX) return -__saw_classify_code(EINVAL);
+    siginfo_t info;
+    for (;;) {
+        memset(&info, 0, sizeof info);
+        if (waitid(P_PID, (id_t)pid, &info, WEXITED | WNOWAIT | WNOHANG) != 0) {
+            if (errno == EINTR) continue;
+            return -__saw_rt_last_syserror();
+        }
+        if (info.si_pid != 0) {
+            if (info.si_code == CLD_EXITED) return info.si_status & 255;
+            if (info.si_code == CLD_KILLED || info.si_code == CLD_DUMPED) return 256 + info.si_status;
+        }
+        memset(&info, 0, sizeof info);
+        if (waitid(P_PID, (id_t)pid, &info, WSTOPPED | WCONTINUED | WNOHANG) != 0) {
+            if (errno == EINTR || errno == ECHILD) continue;
+            return -__saw_rt_last_syserror();
+        }
+        if (info.si_pid == 0) return -__saw_classify_code(EAGAIN);
+        if (info.si_code == CLD_CONTINUED) return 1024;
+        if (info.si_code == CLD_STOPPED) return 512 + info.si_status;
+    }
+}
+
 #ifdef __APPLE__
 #include <libproc.h>
 #include <sys/proc.h>

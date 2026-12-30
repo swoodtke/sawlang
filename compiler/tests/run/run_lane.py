@@ -8532,6 +8532,16 @@ UNSUPPORTED_HANDLES_LINES = (b"outside a task\n" + HANDLES_ROUND + b"in a task\n
                              + HANDLES_ROUND)
 NO_THREADS_PANIC = "TaskGroup(threads:): this system has no threads"
 NO_PROCESSES_LINES = b"identity: not supported\n"
+CHILD_CHANGES_PROBE = "runtime_provider_child_changes.saw"
+CHILD_CHANGES_LINES = (
+    b"2048, a stop: child 1 stopped by 18; looks 4, clock 0 us, descriptors 3 opened, 3 closed\n"
+    b"2048, nothing: timed out; looks 6, clock 100000 us, descriptors 3 opened, 3 closed\n"
+    b"-WouldBlock, a stop after 5 ms: child 1 stopped by 18; looks 8, clock 7000 us, descriptors 3 opened, 3 closed\n"
+    b"an end at 2500 us: child 0 exited with code 3; looks 5, clock 2500 us, descriptors 3 opened, 3 closed\n"
+    b"-WouldBlock, ready with nothing to find: child 0 exited with code 3; looks 11, clock 30000 us, descriptors 3 opened, 3 closed; no spin: true\n"
+    b"2048, ready with nothing to find: child 0 exited with code 3; looks 13, clock 31000 us, descriptors 3 opened, 3 closed; no spin: true\n"
+    b"2048 and no descriptor: child 1 stopped by 18; looks 8, clock 7000 us, descriptors 0 opened, 0 closed\n"
+    b"a cancel: interrupted, then the stop is there: stopped by 18; looks 4, clock 0 us, descriptors 2 opened, 2 closed\n")
 NO_PROCESSES_PANIC = "Process.id: not supported: this system has no processes"
 
 
@@ -10863,6 +10873,7 @@ CUSTOM_PROBES = {
                                                  panic=NO_THREADS_PANIC),
     NO_PROCESSES_PROBE: check_unsupported_provider(NO_PROCESSES_PROBE, "no_processes_provider", NO_PROCESSES_LINES,
                                                    panic=NO_PROCESSES_PANIC),
+    CHILD_CHANGES_PROBE: check_unsupported_provider(CHILD_CHANGES_PROBE, "child_changes_provider", CHILD_CHANGES_LINES),
     POOL_REFUSED_PROBE: check_pool_provider_refused,
     **{name: check_background_provider(name) for name in BACKGROUND_PROVIDERS},
     "executable_path.saw": check_executable_path,

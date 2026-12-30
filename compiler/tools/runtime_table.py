@@ -165,6 +165,7 @@ RUNTIME_SEAMS = frozenset({
     "__saw_rt_proc_start",
     "__saw_rt_proc_replace",
     "__saw_rt_proc_exit_status",
+    "__saw_rt_proc_change",
     "__saw_rt_proc_group_running",
     "__saw_rt_proc_group_memory",
     "__saw_rt_proc_reap",

@@ -1943,6 +1943,37 @@ included), or `-tag`. Any number of callers may ask, at once or later, and get
 the same answer until the reap. The hosted body is `waitid` with `WNOWAIT`, in
 `shim.c`.
 
+### `__saw_rt_proc_change(pid: word) -> word` [group processes, default -Unsupported]
+What happened to the child `pid` that has not been said: `0`..`255` it exited and
+`256 + n` signal `n` ended it (both as `__saw_rt_proc_exit_status` says them, **not
+reaped, and said each time**), `512 + n` signal `n` stopped it and `1024` it went on
+(both said **once**, to whoever asks first), `-WouldBlock` for nothing yet, `2048` for
+nothing yet **and** the descriptor `__saw_rt_proc_exit_fd` gives for the child tells
+of a change too, or `-tag`. It never waits.
+
+**The end goes before a stop that nobody heard of**: a child that was stopped and then
+ended answers its end, and the stop is not said. A runtime where no child ever stops
+answers what `__saw_rt_proc_exit_status` answers, and that is honest. `-Invalid` for
+a `pid` below 1 or above `Int32.max`, and the tag of the system's reason for a
+`pid` that is no child of this process or has been reaped, as for
+`__saw_rt_proc_exit_status`.
+
+**The answer `2048`** is for a runtime that can tell of a stop or a continue as it
+tells of an end, by the descriptor. Such a descriptor is readable while a change is
+there that nobody took, and no longer once this call has said it, and an end keeps
+it readable. When every child of a wait answers `2048`, std waits on the descriptors
+alone and rests by no clock; when one answers `-WouldBlock` it looks again after
+rests of 1 to 32 milliseconds, as for a child whose descriptor it could not get.
+Our own hosts answer `-WouldBlock`: no host has a descriptor for a stop.
+
+The hosted body, in `shim.c`, asks `waitid` for the end with `WEXITED | WNOWAIT |
+WNOHANG` and, when that finds none, for a stop or a continue with `WSTOPPED |
+WCONTINUED | WNOHANG`, which takes it. Linux answers `ECHILD` to the second when
+the child has ended since the first, and the call then asks again. It installs no
+handler and changes no disposition, and several waits on one child each have the
+end. *sawos:* one `Wait` at `procd` that is not held, with `WNOHANG`, for the end
+with `WNOWAIT` and for the other two with `WUNTRACED` and `WCONTINUED`.
+
 ### `__saw_rt_proc_group_running(group: word) -> word` [group processes, default -Unsupported]
 A look at the process group `group` and at the child that has that id, which the
 caller holds unreaped. It answers:
@@ -3154,6 +3185,7 @@ a flag bit.
 | SL-1483 | every answered tag has its raw code: `0` for a refusal the runtime makes itself, the number the system gave otherwise (see `__saw_rt_last_raw_code`). A duty for whoever writes a runtime, no signature moved. `__saw_rt_offload_take` stamps the worker's code for the taking thread, and `__saw_rt_offload_done` answers nonzero rather than `1` |
 | SL-1475 | `__saw_rt_descriptor_inherit`: one new symbol, behind `File.inherited`, answering `1`, `2` or `3` (what the open file is open for) or `-tag`. A hosted runtime owes it, and one without it answers `-Unsupported`. The macOS bodies of `__saw_rt_descriptors_ready_fd`, `__saw_rt_proc_exit_fd`, `__saw_rt_reactor_create`, `__saw_rt_fs_change_fd` and the write probe of `__saw_rt_fs_write_now` make their `kqueue` close-on-exec in the same step as its making, as the runtime's pipes, sockets and accepted connections are: a runtime that makes a descriptor without the flag, or marks it outside the seam's mutex, looks inherited to the seam. `__saw_rt_fs_readable` answers `-InvalidDescriptor` for a descriptor open for writing only, and `__saw_rt_fs_write_now` for one open for reading only, where each would have answered that it would wait. `File.pipe` is `__saw_rt_pipe_open` with the write end kept, and that end set back with `__saw_rt_set_blocking`. No existing signature moved |
 | SL-1483 | `__saw_rt_fs_metadata`, `__saw_rt_tcp_listen` and `__saw_rt_tcp_listen_on` **removed**: std calls none of them, and a runtime that defines one is refused with `export.unknown-seam`. `__saw_rt_last_syserror`, `__saw_rt_set_nonblocking`, `__saw_rt_sin_set_family`, `__saw_rt_alloc_deny_after` and `__saw_rt_blocking_sleep` are **optional**: no runtime owes one (see "Optional seams"). No signature moved |
+| SL-1515 (change) | `__saw_rt_proc_change`: one new symbol, in group `processes`, behind `Child.wait_change` and `Child.wait_first_change`: what happened to a child that has not been said (its end, as `__saw_rt_proc_exit_status` says it, a stop or a continue once), or `2048` for a runtime whose wait descriptor tells of a change too. A hosted runtime owes it, and a runtime without it answers `-Unsupported` through its group's default. No existing signature moved |
 | SL-1483 (groups) | every seam but the five optional ones and the two the program defines has a group and a default answer (see "Groups"). No signature moved, and no runtime is held to a group yet |
 | SL-1487 | `__saw_rt_proc_replace`: one new symbol, in group `processes`, which turns this process into the program a `__saw_rt_proc_start` record describes and returns only on a failure. `Command.exec` calls it. A hosted runtime owes it, and a runtime without it answers `-Unsupported` through its group's default. No existing signature moved |
 | SL-1486 | `__saw_rt_fs_attribute_names`, `__saw_rt_fs_attribute_read`, `__saw_rt_fs_attribute_write` and `__saw_rt_fs_attribute_remove`: four new symbols in group `file-extras` (see "The extended attribute seams"), behind the extended attributes of `File` and `Directory`. A hosted runtime owes them, and a runtime without them answers `-Unsupported`, `names` through its default NULL. No existing signature moved |

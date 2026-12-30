@@ -8,6 +8,7 @@
 // prints: ended by signal 15 (SIGTERM): success false, code none, shell 143
 // prints: this host's number for it: (SIGUSR1)
 // prints: this host's number for it: (SIGBUS)
+// prints: this host's numbers for the two of job control: (SIGTSTP) (SIGCONT)
 // prints: ended by signal 11 (SIGSEGV)
 // prints: ended by signal 64
 // prints: 137 by its code is 137 by a signal: false
@@ -15,6 +16,7 @@
 // prints: output: said, exited with code 4, exit_code 4, success false
 // prints: output_bytes: 4 bytes, ended by signal 9 (SIGKILL), exit_code 137, success false
 import std.process.{Command, ExitStatus}
+import std.signal.{SystemSignal}
 
 // SIGUSR1's number on macOS, whose SIGBUS is 10 where Linux's is 7.
 static DARWIN_USER1: Int32 = 30
@@ -39,6 +41,10 @@ func name_of(status: ExitStatus) -> String {
     text.substring(text.index_of("(") ?? 0, text.len())
 }
 
+func ended_by(name: String) -> ExitStatus {
+    ExitStatus.Signaled(number: SystemSignal.named(name)!.number() as Int32)
+}
+
 func main() {
     show("exit 0")
     show("exit 3")
@@ -49,6 +55,7 @@ func main() {
     print("this host's number for it: {}", name_of(user1))
     let bus = if user1 == ExitStatus.Signaled(number: DARWIN_USER1) { DARWIN_BUS_ERROR } else { LINUX_BUS_ERROR }
     print("this host's number for it: {}", name_of(ExitStatus.Signaled(number: bus)))
+    print("this host's numbers for the two of job control: {name_of(ended_by("TSTP"))} {name_of(ended_by("CONT"))}")
     print(ExitStatus.Signaled(number: 11))
     print(ExitStatus.Signaled(number: 64))
     let coded = try! shell("exit 137").wait()

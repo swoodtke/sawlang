@@ -1,0 +1,157 @@
+// probe: stated
+// about: `__saw_rt_proc_change` says what happened to a child that was not said: a child that runs is `-WouldBlock`, a stop and a continue are said once each, the end is said every time and never reaps, and a child that was stopped and then ended is its end and nothing else, for each of a hundred; a pid below 1 or no child's is refused, conformance row K389 (SL-1515)
+// speeds: -O0 -O2
+// c helper: process_change_seam.c
+// prints: while it runs: -1
+// prints: stopped by SIGSTOP: true, then nothing: -1
+// prints: gone on: 1024, then nothing: -1
+// prints: stopped, gone on, stopped with nobody asking: the last stop alone: true, then nothing: -1
+// prints: a stop and the end: the end alone, asked twice: 265 265
+// prints: a hundred stopped and killed: each its end alone: true
+// prints: the end is never taken: exited with code 7
+// prints: exited with 7, asked twice: 7 7
+// prints: no pid: -14 -14, no child: true
+// The children read their standard input, a pipe this program holds, and lead groups of their own: when this
+// program ends, its pipe closes, and a child that is stopped has its orphaned group sent SIGHUP and SIGCONT, so each ends by itself. The C helper returns once the system reports a stop, a continue or an end to a parent, so no clock decides
+// when to ask. The seam is called as std calls it (runtime/ABI.md, "Process spawn").
+import std.process.{Child, Command, PipeWriter}
+import std.signal.{SystemSignal}
+
+extern "C" {
+    func __saw_rt_proc_change(pid: Int) -> Int
+    func probe_stop(pid: Int)
+    func probe_await_continued(pid: Int)
+    func probe_await_end(pid: Int)
+}
+
+static WOULD_BLOCK: Int = -1
+static STOPPED_BIAS: Int = 512
+static CONTINUED: Int = 1024
+static SIGNAL_BIAS: Int = 256
+static HUNDRED: Int = 100
+
+struct Gated {
+    child: Child
+    gate: PipeWriter
+}
+extension Gated: NoCopy {}
+
+func gated(code: Int) -> Gated {
+    var c = Command(program: "/bin/sh")
+    c.pipe_stdin()
+    c.new_process_group()
+    try! c.arg("-c")
+    try! c.arg("read gate; exit {code}")
+    var child = try! c.spawn()
+    let gate = child.stdin.take()!
+    Gated(child: move child, gate: move gate)
+}
+
+func signal_of(name: String) -> SystemSignal {
+    SystemSignal.named(name)!
+}
+
+func stop(who: &Gated) unsafe {
+    probe_stop(who.child.pid())
+}
+
+func go_on(who: &Gated) unsafe {
+    try! who.child.signal(signal_of("CONT"))
+    probe_await_continued(who.child.pid())
+}
+
+func end_it(who: &Gated) unsafe {
+    try! who.child.signal(signal_of("KILL"))
+    probe_await_end(who.child.pid())
+}
+
+func finish(who: Gated) unsafe {
+    var done = move who
+    done.gate.close()
+    let _ = try! done.child.wait()
+}
+
+func running_and_stopped() unsafe {
+    let who = gated(0)
+    let pid = who.child.pid()
+    print("while it runs: {}", __saw_rt_proc_change(pid))
+    stop(&who)
+    let first = __saw_rt_proc_change(pid)
+    let second = __saw_rt_proc_change(pid)
+    print("stopped by SIGSTOP: {}, then nothing: {}", first == STOPPED_BIAS + signal_of("STOP").number(), second)
+    go_on(&who)
+    let again = __saw_rt_proc_change(pid)
+    let after = __saw_rt_proc_change(pid)
+    print("gone on: {}, then nothing: {}", again, after)
+    finish(move who)
+}
+
+func the_last_stop_alone() unsafe {
+    let who = gated(0)
+    let pid = who.child.pid()
+    stop(&who)
+    go_on(&who)
+    stop(&who)
+    let first = __saw_rt_proc_change(pid)
+    let second = __saw_rt_proc_change(pid)
+    print("stopped, gone on, stopped with nobody asking: the last stop alone: {}, then nothing: {}",
+          first == STOPPED_BIAS + signal_of("STOP").number(), second)
+    end_it(&who)
+    let _ = __saw_rt_proc_change(pid)
+    finish(move who)
+}
+
+func a_stop_and_the_end() unsafe {
+    let who = gated(0)
+    let pid = who.child.pid()
+    stop(&who)
+    end_it(&who)
+    let first = __saw_rt_proc_change(pid)
+    let second = __saw_rt_proc_change(pid)
+    print("a stop and the end: the end alone, asked twice: {} {}", first, second)
+    finish(move who)
+}
+
+func a_hundred() unsafe {
+    var all: Vector<Gated> = []
+    for _ in 0..HUNDRED { try! all.push(gated(0)) }
+    for i in 0..HUNDRED { stop(&all[i]) }
+    for i in 0..HUNDRED { end_it(&all[i]) }
+    var alone = true
+    for i in 0..HUNDRED {
+        let answer = __saw_rt_proc_change(all[i].child.pid())
+        if answer != SIGNAL_BIAS + signal_of("KILL").number() { alone = false }
+    }
+    print("a hundred stopped and killed: each its end alone: {}", alone)
+    while let each = all.pop() { finish(move each) }
+}
+
+func the_end_is_never_taken() unsafe {
+    var who = gated(7)
+    let pid = who.child.pid()
+    who.gate.close()
+    probe_await_end(pid)
+    let first = __saw_rt_proc_change(pid)
+    let second = __saw_rt_proc_change(pid)
+    // A reap by the seam would leave nothing for `wait` to say.
+    let waited = try! who.child.wait()
+    print("the end is never taken: {}", waited)
+    print("exited with 7, asked twice: {} {}", first, second)
+}
+
+func refused() unsafe {
+    let who = gated(0)
+    let pid = who.child.pid()
+    finish(move who)
+    // `finish` reaped it, and no process of ours has the id any more.
+    print("no pid: {} {}, no child: {}", __saw_rt_proc_change(0), __saw_rt_proc_change(-1), __saw_rt_proc_change(pid) < 0)
+}
+
+func main() unsafe {
+    running_and_stopped()
+    the_last_stop_alone()
+    a_stop_and_the_end()
+    a_hundred()
+    the_end_is_never_taken()
+    refused()
+}

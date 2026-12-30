@@ -45,6 +45,10 @@
 //! `wait -n` does, and says which, by its index, and how. It reaps nobody, so every
 //! other wait on the same children goes on.
 //!
+//! `Child.wait_change` and `Child.wait_first_change` wait for a stop or a continue as
+//! well as an end, and return a `ChildStatus` (`Running`, `Stopped` or `Ended`), as a
+//! shell with job control needs. `wait()` goes on waiting through a stop.
+//!
 //! `Command.exec` does not start a child: it turns this process into the program,
 //! with the same process id, and returns only the error that stopped it.
 //!
@@ -128,7 +132,7 @@ import std.duration.{Timed}
 import std.file.{File}
 import std.net.{TcpStream}
 import std.path.{Path, SystemText}
-import std.signal.{Signal, SystemSignal, platform_signal_name, signal_tag, system_signal_ignorable, system_signal_tag}
+import std.signal.{Signal, SystemSignal, platform_signal_name, signal_tag, system_signal_ignorable, system_signal_numbered, system_signal_tag}
 import std.spinlock.{SpinLock}
 import std.systemerror.{SystemError, SystemErrorKind, system_error_kind}
 import std.task.{io_wait, sleep, yield_now}
@@ -149,6 +153,11 @@ extern "C" {
     // How a child ended, without reaping it: an exit code, `SIGNAL_BIAS` plus
     // a signal's number, `-WouldBlock` while it runs, or another negated tag.
     func __saw_rt_proc_exit_status(pid: Int) -> Int
+    // What happened to a child that has not been said: its end as `proc_exit_status` says it,
+    // `STOPPED_BIAS` plus the signal that stopped it or `CONTINUED_ANSWER` (each said once),
+    // `EVENTS_ANSWER` for nothing yet from a runtime whose wait descriptor tells of a change
+    // too, `-WouldBlock` for nothing yet, or another negated tag.
+    func __saw_rt_proc_change(pid: Int) -> Int
     // Reaps an ended child, which frees its id: 0, `-WouldBlock` while it
     // runs, or another negated tag.
     func __saw_rt_proc_reap(pid: Int) -> Int
@@ -257,12 +266,20 @@ static DIRECTORY_FAILED_BIAS: Int = 512
 // What the exit status seam adds to the number of the signal that ended a
 // child, and what a shell adds to that number for the exit code it reports.
 static SIGNAL_BIAS: Int = 256
+// What `proc_change` adds to the number of the signal that stopped a child, its answer for
+// one that went on, and its answer for nothing yet when the wait descriptor tells of a
+// change as it tells of an end.
+static STOPPED_BIAS: Int = 512
+static CONTINUED_ANSWER: Int = 1024
+static EVENTS_ANSWER: Int = 2048
 static SHELL_SIGNAL_BIAS: Int32 = 128
 // Which end of a pipe this process keeps, as `__saw_rt_pipe_open` numbers them.
 static KEEP_READ_END: Int = 0
 static KEEP_WRITE_END: Int = 1
 // The runtime's tag of SIGKILL, which is no case of `Signal` (runtime/ABI.md).
 static KILL_SIGNAL: Int = 8
+// The runtime's tag of SIGCONT, which is no case of `Signal` either.
+static CONTINUE_SIGNAL: Int = 13
 // What `__saw_rt_proc_signal` takes as `group` to reach the group a child leads,
 // and to reach the child alone.
 static REACH_GROUP: Int = 1
@@ -2190,6 +2207,109 @@ func process_untimed(timed: Timed<EndedChild>) -> EndedChild {
     }
 }
 
+// THE FIRST CHANGE: which of the children `pids` has changed first, ended, stopped or gone
+// on, and its answer as `proc_change` gives it; `index` is as `FirstEnd`'s. The lowest index is
+// reported, and a stop or a continue is taken by the look that finds it, so the next call
+// reports the next. An end is reported at every call, as `process_first_ended` does.
+//
+// A look asks every child, the end before a stop (the seam's order), and says whether each
+// answered `EVENTS_ANSWER`: the descriptor of its end then tells of a change too. In a task a
+// wait that is told so stands on the descriptors alone, with no rest by a clock, since each
+// look takes what its wake was for. Any other wait looks again after rests that double from
+// `POLL_START_NS` to `POLL_MAX_NS`, no host having a descriptor for a stop, and its end still
+// wakes it at once while the descriptors stand. A descriptor that is ready while the look finds
+// nothing is never waited on again, so no wait spins, and the end it may have told of is found
+// by the next look. The descriptors are given back whether the wait ends, fails or is cancelled.
+// ENTRY POINTS:
+//     Child.wait_change
+//     Child.wait_first_change
+func process_first_changed(pids: &[Int], events: &var Bool) unsafe -> FirstEnd {
+    events = true
+    for i in 0..pids.len() {
+        let answer = __saw_rt_proc_change(pids[i])
+        if answer == EVENTS_ANSWER {
+            continue
+        }
+        if not process_running(answer) {
+            return FirstEnd(index: i, answer: answer)
+        }
+        events = false
+    }
+    FirstEnd(index: NO_CHILD, answer: 0)
+}
+
+func process_awaited_change(pids: &[Int], deadline: UInt64) unsafe -> FirstEnd {
+    var pairs: Vector<Int> = []
+    for _ in 0..pids.len() {
+        try pairs.push(NO_DESCRIPTOR) catch { return FirstEnd(index: NO_MEMORY, answer: 0) }
+        try pairs.push(READ_INTEREST) catch { return FirstEnd(index: NO_MEMORY, answer: 0) }
+    }
+    var any = ProcessDescriptor(fd: NO_DESCRIPTOR)
+    var asks = true
+    var nap = POLL_START_NS
+    var events = false
+    var first = process_first_changed(&pids, &var events)
+    while first.index == NO_CHILD && not cancelled() && not process_passed(deadline) {
+        if asks {
+            asks = false
+            var all = true
+            for i in 0..pids.len() {
+                let fd = __saw_rt_proc_exit_fd(pids[i])
+                pairs[PAIR_WORDS * i] = fd
+                if fd < 0 {
+                    all = false
+                }
+            }
+            if all {
+                any = ProcessDescriptor(fd: __saw_rt_descriptors_ready_fd((&var pairs[0]) as UnsafePointer<Int>, pids.len()))
+            }
+        }
+        // The children's descriptors stay open while the wait stands on `any`:
+        // closing one takes its event from the set.
+        var told = false
+        if any.fd >= 0 && events {
+            told = match io_wait(any.fd, READ_INTEREST, deadline) { case Ready -> true, case _ -> false }
+        } else if any.fd >= 0 {
+            let until = (__saw_rt_clock_monotonic_nanos() as UInt64) + process_nap(nap, deadline)
+            told = match io_wait(any.fd, READ_INTEREST, until) { case Ready -> true, case _ -> false }
+            nap = (nap * 2).min(POLL_MAX_NS)
+        } else {
+            sleep(Duration.ns(process_nap(nap, deadline)))
+            nap = (nap * 2).min(POLL_MAX_NS)
+        }
+        // A park ceded to the scheduler, so the run of operations that never
+        // parked starts over.
+        __saw_rt_op_budget_reset()
+        first = process_first_changed(&pids, &var events)
+        if told && first.index == NO_CHILD && any.fd >= 0 {
+            process_release_ends(&var pairs, pids.len())
+            let _ = ProcessDescriptor(fd: any.released())
+        }
+    }
+    process_release_ends(&var pairs, pids.len())
+    if first.index == NO_CHILD {
+        first = process_first_changed(&pids, &var events)
+    }
+    if first.index >= 0 && __saw_rt_op_budget_tick() != 0 {
+        yield_now()
+    }
+    first
+}
+
+// The same in thread context: it rests with the calling thread on the same doubling rests, and
+// no cancel can reach it.
+func process_awaited_change(pids: &[Int], deadline: UInt64) unsafe blocking -> FirstEnd {
+    var nap = POLL_START_NS
+    var events = false
+    var first = process_first_changed(&pids, &var events)
+    while first.index == NO_CHILD && not process_passed(deadline) {
+        __saw_rt_sleep_ns(process_nap(nap, deadline))
+        nap = (nap * 2).min(POLL_MAX_NS)
+        first = process_first_changed(&pids, &var events)
+    }
+    first
+}
+
 // THE GRACE: waits until the child `pid`, and the group it leads when `leads`, have
 // gone or `deadline` passed, and answers what the last look saw: 0 when nobody was
 // running, 1 or 2 when somebody was (2: only another user's, whom no signal of this
@@ -2966,6 +3086,49 @@ public struct EndedChild {
     status: ExitStatus
 }
 
+/// Where a child stands: what `Child.wait_change` returns.
+///
+/// It prints as `running`, `stopped by signal 18 (SIGTSTP)`, or as the
+/// `ExitStatus` does.
+@synthesize
+public enum ChildStatus: Equatable {
+    /// The child runs. A wait says so when it goes on after a stop; on macOS also for a
+    /// `SIGCONT` sent to a child that was not stopped.
+    case Running,
+    /// The child is stopped, by this signal: `SIGTSTP` for a Ctrl-Z, `SIGTTIN` for
+    /// a read of the terminal from the background, `SIGTTOU` for a write that the
+    /// terminal refuses there, or `SIGSTOP`. It has not ended: `SIGCONT` lets it go on.
+    case Stopped(signal: SystemSignal),
+    /// The child ended, and how.
+    case Ended(status: ExitStatus)
+}
+
+extension ChildStatus: Printable {
+    public func format(&self, into: &var StringBuilder) {
+        match self {
+            case Running -> { try! into.append("running") },
+            case Stopped(signal) -> {
+                try! into.append("stopped by signal ")
+                try! into.append(signal.number())
+                if let name = signal.name() {
+                    try! into.append(" (")
+                    try! into.append(name)
+                    try! into.append(")")
+                }
+            },
+            case Ended(status) -> { status.format(&var into) }
+        }
+    }
+}
+
+/// Which of several children changed, and how: what `Child.wait_first_change` returns.
+public struct ChangedChild {
+    /// The child's place in the slice that was waited on.
+    index: Int
+    /// Where it stands now.
+    status: ChildStatus
+}
+
 /// How `Child.terminate` ended a child.
 public struct Termination {
     /// How the child ended.
@@ -3292,6 +3455,14 @@ extension Child {
     /// `/proc` mounted with `hidepid` shows no process of another user: a member that
     /// is one is not seen, and `killed` does not say that it was there.
     ///
+    /// A child that is stopped is let go on so that it can end: the `SIGTERM` is
+    /// followed by `SIGCONT`, to the same child or group, as a shell's `kill` does.
+    /// Linux holds the `SIGTERM` of a stopped process back until it goes on, and
+    /// macOS does so when the process catches it, so without the `SIGCONT` the
+    /// grace runs out and the child never cleans up. A child that was not stopped
+    /// notices nothing on Linux; on macOS a `wait_change` of it says that it went on.
+    /// A `SIGCONT` that is refused changes nothing of the answer.
+    ///
     /// The `SIGKILL` goes whatever the last look saw, to the child or the group, so
     /// a process that started or that the look could not see does not outlive the
     /// call. For a group, it is sent again until nobody in it runs, since a member
@@ -3333,6 +3504,16 @@ extension Child {
     func terminated_within(&self, grace: Duration) unsafe -> Result<Termination, SystemError> {
         let deadline = process_deadline(grace)
         try self.send("terminate", signal_tag(Signal.Terminate))
+        // A stopped process takes no SIGTERM until it goes on, on Linux, and on
+        // macOS when it catches it. It goes on after the SIGTERM, so that it finds
+        // the signal already there. The answer is dropped: the child that has just
+        // ended, or a group of other users' processes, changes nothing of the
+        // call, and the SIGTERM above has been answered. A pid that is no child of
+        // this process any more gets nothing, since a stranger may have it (SL-1516).
+        let standing = __saw_rt_proc_exit_status(self.pid)
+        if standing >= 0 || process_running(standing) {
+            let _ = self.send("terminate", CONTINUE_SIGNAL)
+        }
         let seen = process_awaited_gone(self.pid, self.leads_group, deadline)
         if process_lost(seen, self.pid) {
             return SystemError.of("terminate", 0 - seen, self.program)
@@ -3681,6 +3862,206 @@ extension Child {
             return ExitStatus.Signaled(number: (answer - SIGNAL_BIAS) as Int32)
         }
         ExitStatus.Exited(code: answer as Int32)
+    }
+
+    /// Waits until the child ends, stops or goes on, and returns which.
+    ///
+    /// Each stop and each continue is reported once, to one wait, so let one task
+    /// follow a child's changes. The end is reported to every wait, each time.
+    /// `wait()` is not told of stops and goes on waiting through them.
+    ///
+    /// It says where the child stands, not each step on the way: a child that stopped
+    /// and went on before anybody asked is `Running`, and one that stopped and was
+    /// killed is `Ended`.
+    ///
+    /// A task parks, and its executor's thread runs the other tasks meanwhile. An end
+    /// wakes it at once, and it looks for a stop every 32 milliseconds or sooner. In a
+    /// `Thread.spawn` body or a `blocking` function it blocks the thread.
+    ///
+    /// Returns `Err(SystemError)` naming the program when the wait fails, and of kind
+    /// `Interrupted` when the task is cancelled, which takes no report from the next
+    /// wait. A child that was only seen to stop or go on still has to be waited for,
+    /// killed or detached before it is dropped.
+    ///
+    /// ```saw
+    /// import std.process.{Child, ChildStatus, Command}
+    /// import std.signal.{SystemSignal}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     var command = Command(program: "sleep")
+    ///     try! command.arg("30")
+    ///     let child = try command.spawn()
+    ///     try child.signal(SystemSignal.named("STOP")!)
+    ///     match try child.wait_change() {
+    ///         case Stopped(signal) -> print("stopped by {signal.name()!}"),
+    ///         case Running -> print("runs"),
+    ///         case Ended(status) -> print("{status}")
+    ///     }
+    ///     // prints: stopped by SIGSTOP
+    ///     try child.signal(SystemSignal.named("CONT")!)
+    ///     print(try child.wait_change())        // prints: running
+    ///     print(try child.kill())               // prints: ended by signal 9 (SIGKILL)
+    /// }
+    /// ```
+    public func wait_change(&self) unsafe -> Result<ChildStatus, SystemError> {
+        process_unchanged(try self.changed(NO_DEADLINE))
+    }
+
+    public func wait_change(&self) unsafe blocking -> Result<ChildStatus, SystemError> {
+        process_unchanged(try self.changed(NO_DEADLINE))
+    }
+
+    /// Waits as `wait_change()` does, but at most `timeout`.
+    ///
+    /// Returns `TimedOut` when nothing happened by then. A timeout of zero asks without
+    /// waiting, as a shell does before each prompt.
+    public func wait_change(&self, timeout: Duration) unsafe -> Result<Timed<ChildStatus>, SystemError> {
+        self.changed(process_deadline(timeout))
+    }
+
+    public func wait_change(&self, timeout: Duration) unsafe blocking -> Result<Timed<ChildStatus>, SystemError> {
+        self.changed(process_deadline(timeout))
+    }
+
+    /// Waits until one of `children` ends, stops or goes on, and returns which, by its
+    /// index, and what happened.
+    ///
+    /// Of several that changed, the one with the lowest index is reported, and the next
+    /// call reports the next. A child that stopped stays in the slice: it is reported
+    /// again when it goes on or ends. One that ended is reported at every call, so take it
+    /// out of the slice, as for `wait_first`. The errors are `wait_first`'s.
+    public static func wait_first_change(children: &[Child]) unsafe -> Result<ChangedChild, SystemError> {
+        process_unchanged_first(try Child.changed_first(&children, NO_DEADLINE))
+    }
+
+    public static func wait_first_change(children: &[Child]) unsafe blocking -> Result<ChangedChild, SystemError> {
+        process_unchanged_first(try Child.changed_first(&children, NO_DEADLINE))
+    }
+
+    /// Waits as `wait_first_change(children:)` does, for children shared through `Arc`s.
+    public static func wait_first_change(children: &[Arc<Child>]) unsafe -> Result<ChangedChild, SystemError> {
+        process_unchanged_first(try Child.changed_first(&children, NO_DEADLINE))
+    }
+
+    public static func wait_first_change(children: &[Arc<Child>]) unsafe blocking -> Result<ChangedChild, SystemError> {
+        process_unchanged_first(try Child.changed_first(&children, NO_DEADLINE))
+    }
+
+    /// Waits as `wait_first_change(children:)` does, but at most `timeout`.
+    ///
+    /// Returns `TimedOut` when no child changed by then. A timeout of zero asks without
+    /// waiting.
+    public static func wait_first_change(children: &[Child], timeout: Duration) unsafe -> Result<Timed<ChangedChild>, SystemError> {
+        try Child.changed_first(&children, process_deadline(timeout))
+    }
+
+    public static func wait_first_change(children: &[Child], timeout: Duration) unsafe blocking -> Result<Timed<ChangedChild>, SystemError> {
+        try Child.changed_first(&children, process_deadline(timeout))
+    }
+
+    /// Waits as `wait_first_change(children:, timeout:)` does, for children shared through `Arc`s.
+    public static func wait_first_change(children: &[Arc<Child>], timeout: Duration) unsafe -> Result<Timed<ChangedChild>, SystemError> {
+        try Child.changed_first(&children, process_deadline(timeout))
+    }
+
+    public static func wait_first_change(children: &[Arc<Child>], timeout: Duration) unsafe blocking -> Result<Timed<ChangedChild>, SystemError> {
+        try Child.changed_first(&children, process_deadline(timeout))
+    }
+
+    // THE CHANGE of one child by `deadline`, which `wait_change`'s forms all come here for.
+    func changed(&self, deadline: UInt64) unsafe -> Result<Timed<ChildStatus>, SystemError> {
+        let pids: [Int; 1] = [self.pid]
+        let first = process_awaited_change(&pids[..], deadline)
+        if first.index == NO_CHILD && not process_stopped() {
+            return Timed<ChildStatus>.TimedOut
+        }
+        if first.index == NO_MEMORY {
+            return SystemError.raised("wait_change", SystemErrorKind.ResourcesExhausted, self.program)
+        }
+        if first.index == NO_CHILD {
+            self.settled.store(SETTLED)
+            return SystemError.raised("wait_change", SystemErrorKind.Interrupted, self.program)
+        }
+        Timed<ChildStatus>.Value(value: try self.change_of(first.answer))
+    }
+
+    // What the answer of `proc_change` says of this child. Only an end settles it: a child seen
+    // to stop is still to be waited for.
+    func change_of(&self, answer: Int) unsafe -> Result<ChildStatus, SystemError> {
+        if answer == CONTINUED_ANSWER {
+            return ChildStatus.Running
+        }
+        if answer >= STOPPED_BIAS {
+            return ChildStatus.Stopped(signal: system_signal_numbered(answer - STOPPED_BIAS))
+        }
+        ChildStatus.Ended(status: try self.settled_by(answer, "wait_change"))
+    }
+
+    // THE FIRST CHANGE of `children` by `deadline`, which `wait_first_change`'s forms all come
+    // here for.
+    static func changed_first(children: &[Child], deadline: UInt64) unsafe -> Result<Timed<ChangedChild>, SystemError> {
+        if children.len() == 0 {
+            return SystemError.raised("wait_first_change", SystemErrorKind.InvalidArgument)
+        }
+        var pids: Vector<Int> = []
+        for i in 0..children.len() {
+            try pids.push(children[i].pid) catch {
+                return SystemError.raised("wait_first_change", SystemErrorKind.ResourcesExhausted)
+            }
+        }
+        let first = process_awaited_change(&pids[..], deadline)
+        if first.index == NO_CHILD && not process_stopped() {
+            return Timed<ChangedChild>.TimedOut
+        }
+        if first.index < 0 {
+            return process_change_failure(first.index)
+        }
+        Timed<ChangedChild>.Value(value: ChangedChild(index: first.index, status: try children[first.index].change_of(first.answer)))
+    }
+
+    static func changed_first(children: &[Arc<Child>], deadline: UInt64) unsafe -> Result<Timed<ChangedChild>, SystemError> {
+        if children.len() == 0 {
+            return SystemError.raised("wait_first_change", SystemErrorKind.InvalidArgument)
+        }
+        var pids: Vector<Int> = []
+        for i in 0..children.len() {
+            try pids.push(children[i].value().pid) catch {
+                return SystemError.raised("wait_first_change", SystemErrorKind.ResourcesExhausted)
+            }
+        }
+        let first = process_awaited_change(&pids[..], deadline)
+        if first.index == NO_CHILD && not process_stopped() {
+            return Timed<ChangedChild>.TimedOut
+        }
+        if first.index < 0 {
+            return process_change_failure(first.index)
+        }
+        Timed<ChangedChild>.Value(value: ChangedChild(index: first.index, status: try children[first.index].value().change_of(first.answer)))
+    }
+}
+
+// The failure of a first change that reported no child: the task's cancel, or the memory its
+// descriptors' list needed.
+func process_change_failure(index: Int) unsafe -> Result<Timed<ChangedChild>, SystemError> {
+    if index == NO_MEMORY {
+        return SystemError.raised("wait_first_change", SystemErrorKind.ResourcesExhausted)
+    }
+    SystemError.raised("wait_first_change", SystemErrorKind.Interrupted)
+}
+
+// What a change wait without a deadline answers, which is never a time out.
+func process_unchanged(timed: Timed<ChildStatus>) -> ChildStatus {
+    match timed {
+        case Value(status) -> status,
+        case TimedOut -> panic("Child.wait_change: timed out with no deadline")
+    }
+}
+
+func process_unchanged_first(timed: Timed<ChangedChild>) -> ChangedChild {
+    match timed {
+        case Value(changed) -> changed,
+        case TimedOut -> panic("Child.wait_first_change: timed out with no deadline")
     }
 }
 
