@@ -22,6 +22,9 @@
 //! }
 //! ```
 //!
+//! `settings()` takes how the terminal is set up and `apply(&settings)` puts it back, as a
+//! shell does after a job that may have died raw.
+//!
 //! Hosted only: a freestanding target has no terminal to ask.
 //!
 //! **What puts the terminal back.** From `raw()` until the value is dropped or
@@ -59,6 +62,8 @@ extern "C" {
     func __saw_rt_terminal_set_raw(fd: Int, mode: Int) -> Int
     func __saw_rt_terminal_group(fd: Int) -> Int
     func __saw_rt_terminal_set_group(fd: Int, group: Int) -> Int
+    func __saw_rt_terminal_settings(fd: Int, out: UnsafePointer<UInt8>, room: Int) -> Int
+    func __saw_rt_terminal_apply(fd: Int, from: UnsafePointer<UInt8>, count: Int) -> Int
     func __saw_rt_release_text(text: UnsafePointer<Int8>)
 }
 
@@ -74,6 +79,9 @@ enum RawMode: Int {
 static LOWEST_DESCRIPTOR: Int = 3
 static CLOSED: Int = -1
 static SIZE_WORDS: Int = 2
+// Room for the bytes of `__saw_rt_terminal_settings`, which are the host's own record: more than
+// any host has.
+static SETTINGS_ROOM: Int = 128
 
 /// The size of a terminal in character cells.
 ///
@@ -83,6 +91,16 @@ public struct TerminalSize {
     rows: Int
     /// The number of columns.
     columns: Int
+}
+
+/// How a terminal is set up: echo, line editing, its special keys and the rest.
+///
+/// It is taken with `Terminal.settings` and put back with `Terminal.apply`, and has
+/// nothing to look at. It cannot be compared, since a system may change a part by
+/// itself. It is a copy: a terminal that changes later does not change it.
+public struct TerminalSettings {
+    private bytes: [UInt8; 128]
+    private count: Int
 }
 
 /// A terminal, held by a descriptor of its own: dropping the file it came from
@@ -220,6 +238,63 @@ extension Terminal {
             return error
         }
         RawTerminal(descriptor: copy, active: true)
+    }
+
+    /// Returns how the terminal is set up now, whoever set it.
+    ///
+    /// A shell takes the settings at its start, and again whenever a program has
+    /// exited, since what `stty` sets is meant to stay. After a program that a
+    /// signal ended or stopped, it puts its own back with `apply`.
+    ///
+    /// Returns `Err(SystemError)`: `AlreadyExists` while this process holds a
+    /// `RawTerminal`, whose `restore` is what puts that back, and the system's
+    /// reason for a terminal that has gone.
+    ///
+    /// ```saw
+    /// import std.file.{File}
+    /// import std.systemerror.{SystemError, SystemErrorKind}
+    /// import std.terminal.{Terminal}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     let input = File.stdin()
+    ///     guard let terminal = try Terminal.of(&input) else { return }
+    ///     let before = try terminal.settings()
+    ///     let raw = try terminal.raw()
+    ///     match terminal.settings() {
+    ///         case Ok(_) -> print("taken while raw"),
+    ///         case Err(e) -> print("refused: {e.kind() == SystemErrorKind.AlreadyExists}")
+    ///     }
+    ///     // prints: refused: true
+    ///     let _ = move raw
+    ///     try terminal.apply(&before)
+    /// }
+    /// ```
+    public func settings(&self) unsafe -> Result<TerminalSettings, SystemError> {
+        var found = TerminalSettings(bytes: [0; 128], count: 0)
+        let answer = __saw_rt_terminal_settings(self.descriptor, (&var found.bytes[0]) as UnsafePointer<UInt8>, SETTINGS_ROOM)
+        if answer < 0 {
+            return SystemError.of("terminal settings", 0 - answer)
+        }
+        found.count = answer
+        found
+    }
+
+    /// Sets the terminal up as `settings` says, at once.
+    ///
+    /// A process in the background is not stopped for it. The settings stay when this
+    /// process ends, however it ends. Settings that a different kind of system took
+    /// are not checked.
+    ///
+    /// Returns the errors of `settings()`, and `InvalidArgument` for settings the
+    /// terminal does not take. While this process holds a `RawTerminal` the raw mode is
+    /// left as it is.
+    public func apply(&self, settings: &TerminalSettings) unsafe -> Result<Void, SystemError> {
+        var wanted = settings.bytes
+        let answer = __saw_rt_terminal_apply(self.descriptor, (&var wanted[0]) as UnsafePointer<UInt8>, settings.count)
+        if answer < 0 {
+            return SystemError.of("terminal apply", 0 - answer)
+        }
+        return
     }
 
     /// Returns the foreground group of the terminal, the one its keys' signals go to.

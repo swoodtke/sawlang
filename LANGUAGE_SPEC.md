@@ -19743,6 +19743,17 @@ whose other end has gone: `Terminal.of` answers `None` for the first two; a term
 that has gone answers its size as before on macOS and `InputOutputFailed` on
 Linux, and its `restore` and drop are quiet, since nothing is left to put back.
 
+`settings()` returns a `TerminalSettings`, a copy of how the terminal is set up (echo,
+line editing, special keys, speeds), and `apply(&settings)` puts it back at once, from
+the background too, without stopping the process. A `TerminalSettings` has nothing to look
+at and cannot be compared, since a system may change a part of it by itself. A shell takes
+the settings at its start and after a program that exited, and applies its own after one
+that a signal ended or stopped, which may have died raw. While this process holds a
+`RawTerminal` both calls are `AlreadyExists` and leave the raw mode as it is: its
+`restore` puts the settings back, and an `apply` that came after a process's end began could
+otherwise undo what the end put back. `apply` is `InvalidArgument` for settings the terminal
+does not take, and the settings stay when the process ends, however it ends.
+
 **Ending the process.** `Process.exit(code:) -> Never` ends the process at once.
 No deinit runs, no background task or group is cancelled or joined, and other
 threads stop where they are; output already printed is out, bytes a

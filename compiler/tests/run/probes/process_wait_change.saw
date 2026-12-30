@@ -13,6 +13,7 @@
 // prints: wait() in a sibling task: it is told of no stop: true, has the end: ended by signal 9 (SIGKILL), the follower had stopped(SIGSTOP) then ended(ended by signal 9 (SIGKILL))
 // prints: a sibling task ticked while the wait parked: 40, and the wait says stopped(SIGSTOP)
 // prints: cancelled: interrupted, the stop is left for the next wait: stopped(SIGSTOP)
+// prints: a child dropped after a cancelled wait: interrupted, and the drop is quiet
 // prints: descriptors left by an end, a time out and a cancel: 0 0 0
 // prints: SIGCHLD is as it was before, during and after: true
 // prints: an empty slice: invalid argument, with a timeout: invalid argument
@@ -269,6 +270,19 @@ func a_cancel() unsafe -> String {
     "cancelled: {said}, the stop is left for the next wait: {told(&next)}"
 }
 
+// A cancelled wait settles the child, as `wait()` does, so its drop does not panic. The drop closes
+// the gate, and the child ends by itself.
+func dropped_after_a_cancel() unsafe -> String {
+    let child = gated(0)
+    let group = TaskGroup()
+    let task = group.spawn(follows(move child))
+    yield_now()
+    task.cancel()
+    let (back, said) = task.join()
+    let _ = move back
+    "a child dropped after a cancelled wait: {said}, and the drop is quiet"
+}
+
 // How many descriptors this process has open.
 func open_count() unsafe -> Int {
     var count = 0
@@ -353,6 +367,7 @@ func main() unsafe {
     print("{}", a_sibling_waits())
     print("{}", a_sibling_ticks())
     print("{}", a_cancel())
+    print("{}", dropped_after_a_cancel())
     print("{}", descriptors())
     print("{}", the_disposition_of_sigchld())
     print("{}", an_empty_slice())

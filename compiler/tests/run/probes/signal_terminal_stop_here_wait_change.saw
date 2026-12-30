@@ -1,0 +1,95 @@
+// probe: stated
+// about: a program that watches `Signal.TerminalStop` and `Signal.Continue` hears Ctrl-Z's `SIGTSTP`, puts its watch down, stops itself with `Signal.TerminalStop.send_to_self()`, and hears `Signal.Continue` once it goes on, as a program that draws on the terminal does; its parent is a Saw program that learns of the stop with `Child.wait_change` and sees `Stopped(SIGTSTP)`, then `Running`, then the end, conformance rows K389 and K390 (SL-1515)
+// speeds: -O0 -O2
+// prints: the parent saw: stopped(SIGTSTP), running, ended(exited with code 0)
+// prints: the program said ready: true, went on: true
+// The twin of signal_terminal_stop_here.saw, whose parent is C. The program leads a group of its own, which its parent's group is
+// the parent of, so the group is not orphaned and a stop is not discarded. It ends only when its parent closes its input, so the
+// continue is the last change before the end. A program whose watch of `TerminalStop` has the wrong tag never hears
+// the signal, and its alarm ends it.
+import std.env.{Env}
+import std.file.{File}
+import std.process.{Child, ChildStatus, Command}
+import std.signal.{Signal, SignalWatch, SystemSignal}
+import std.systemerror.{SystemError, SystemErrorKind}
+
+extern "C" {
+    func alarm(seconds: UInt32) -> UInt32
+}
+
+static LIFETIME_SECONDS: UInt32 = 30
+static MOST_SECONDS: UInt64 = 20
+
+func argument_or(index: Int, fallback: String) -> String {
+    match Env.argument(index) {
+        case Ok(value) -> value,
+        case Err(e) if e.kind() == SystemErrorKind.NotFound -> fallback,
+        case Err(e) -> panic("{}", e)
+    }
+}
+
+// Puts the watch of Ctrl-Z down, so the default is back, stops, and watches again once let go.
+func stop_here(watch: SignalWatch) unsafe -> SignalWatch {
+    let _ = move watch
+    try! Signal.TerminalStop.send_to_self()
+    try! SignalWatch.watch(Signal.TerminalStop)
+}
+
+// The program: draws, hears Ctrl-Z, stops, hears the continue, and waits to be told to end.
+func stopper() unsafe {
+    alarm(LIFETIME_SECONDS)
+    var stop = try! SignalWatch.watch(Signal.TerminalStop)
+    let resume = try! SignalWatch.watch(Signal.Continue)
+    print("ready")
+    try! stop.next()
+    stop = stop_here(move stop)
+    try! resume.next()
+    print("went on")
+    var input = File.stdin()
+    let _ = try! input.read(size: 1)
+}
+
+func told(status: &ChildStatus) -> String {
+    match status {
+        case Running -> "running",
+        case Stopped(signal) -> "stopped({signal.name()!})",
+        case Ended(ended) -> "ended({ended})"
+    }
+}
+
+// Whether the program printed `text` before the limit, which only a program that is stuck reaches.
+func said(child: &var Child, text: String) unsafe -> Bool {
+    match try! child.stdout!.read_until(text, timeout: Duration.secs(MOST_SECONDS)) {
+        case Value(_) -> true,
+        case TimedOut -> false
+    }
+}
+
+func parent() unsafe -> Result<Void, SystemError> {
+    alarm(LIFETIME_SECONDS)
+    var command = Command(program: try Env.executable_path())
+    try! command.arg("stopper")
+    command.pipe_stdin()
+    command.pipe_stdout()
+    command.new_process_group()
+    var child = try command.spawn()
+    let ready = said(&var child, "ready")
+    try child.signal(SystemSignal.named("TSTP")!)
+    let stopped = told(&(try child.wait_change()))
+    try child.signal(SystemSignal.named("CONT")!)
+    let running = told(&(try child.wait_change()))
+    let went = said(&var child, "went on")
+    child.stdin!.close()
+    let ended = told(&(try child.wait_change()))
+    print("the parent saw: {stopped}, {running}, {ended}")
+    print("the program said ready: {ready}, went on: {went}")
+    return
+}
+
+func main() unsafe -> Result<Void, SystemError> {
+    if argument_or(1, "").equals("stopper") {
+        stopper()
+        return
+    }
+    try parent()
+}

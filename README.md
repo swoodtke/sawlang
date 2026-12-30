@@ -737,7 +737,8 @@ modules do.
   terminal's size, path and foreground group. `raw()` hands input over a key at a
   time, unechoed, until the `RawTerminal` it returns is dropped; the runtime puts
   the terminal back itself at `Process.exit`, a panic, an error out of `main` and
-  any catchable signal that ends the program.
+  any catchable signal that ends the program. `settings()` and `apply(&settings)`
+  take how the terminal is set up and put it back, as a shell does after a job.
 - **std.signal**: OS signals as suspending events. `SignalWatch.watch(which:)`
   takes a `Signal` case such as `.Terminate` and returns a `Result` holding a
   watch whose `next()` suspends until the signal arrives. `SystemSignal` names any

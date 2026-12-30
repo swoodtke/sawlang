@@ -1,0 +1,286 @@
+// probe: stated
+// about: std.terminal puts a terminal back with `settings` and `apply` as a C twin reads it from outside, field by field: after a program died raw, from the background of its session without being stopped by SIGTTOU, refuses both while this process holds a raw mode and leaves that mode as it was, beside a raw mode that begins and ends on another thread and beside a process that ends, and reports a change the system refuses and a terminal that has gone (SL-1515)
+// speeds: -O0 -O2
+// c helper: terminal_settings.c
+// leaks: none
+// prints: killed: the child died by signal 9 (1009): true, it left the terminal raw true, a field differs before apply true
+// prints: killed: after apply the twin reads each field as it was true (differing: 0)
+// prints: killed ended 0
+// prints: background: in the background true, settings and apply from there went on, the twin reads each field as it was true (differing: 0)
+// prints: background: the child ended 0
+// prints: background ended 0
+// prints: raw: settings already exists, apply already exists, the raw mode is untouched true (differing: 0), still raw true
+// prints: raw: after restore the terminal is as it was true (differing: 0), apply ok true
+// prints: raw ended 0
+// prints: refusal: apply is an error of kind invalid argument, the terminal is as it was true, the next apply is ok true
+// prints: refusal ended 0
+// prints: gone: settings answer ok or an input/output error true, apply true
+// prints: gone ended 0
+// prints: race: the raw mode was seen not raw 0 times, apply answered Ok or AlreadyExists only true, the terminal is as it was true (differing: 0)
+// prints: race ended 0
+// prints: ending: the child ended 0, the terminal is as it was true (differing: 0)
+// prints: ending ended 0
+// The children are this program run again as the leader of a session, on a new pseudo-terminal of the
+// probe's own. The leader runs its own children in its session: one in its group, which dies raw or
+// ends beside an `apply`, and one in a group of its own, which is in the background of the terminal.
+import std.env.{Env}
+import std.file.{File}
+import std.path.{Path}
+import std.process.{Process}
+import std.signal.{SystemSignal}
+import std.systemerror.{SystemError, SystemErrorKind}
+import std.terminal.{Terminal, TerminalSettings}
+import std.thread.{Thread}
+
+extern "C" {
+    func probe_run_session(mode: UnsafePointer<Int8>) -> Int
+    func probe_spawn_self(mode: UnsafePointer<Int8>, own_group: Int) -> Int
+    func probe_wait(pid: Int) -> Int
+    func probe_pty_open(rows: Int, columns: Int) -> Int
+    func probe_pty_hang_up()
+    func probe_tcsetattr_fail(code: Int)
+    func probe_term_snapshot(fd: Int, slot: Int)
+    func probe_term_diff(fd: Int, slot: Int) -> Int
+    func probe_term_mark(fd: Int)
+    func probe_term_perturb(fd: Int)
+    func probe_term_is_raw(fd: Int) -> Int
+    func strdup(text: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    func free(block: UnsafePointer<Int8>)
+}
+
+static TERMINAL: Int = 0
+static ROWS: Int = 33
+static COLUMNS: Int = 101
+static ROUNDS: Int = 400
+static INVALID_ARGUMENT_NUMBER: Int = 22
+// What `probe_wait` says of a child that signal 9 ended: 1000 and the signal.
+static KILLED: Int = 1009
+static GRACE: UInt64 = 20
+
+func c_text(text: String) unsafe -> UnsafePointer<Int8> {
+    strdup(text.c_string()!)
+}
+
+func input_terminal() unsafe -> Terminal {
+    let input = File.stdin()
+    guard let terminal = try! Terminal.of(&input) else { panic("standard input is no terminal") }
+    return move terminal
+}
+
+// What an answer was, in a word.
+func kind_of(result: &Result<Void, SystemError>) -> String {
+    match result {
+        case Ok(_) -> "ok",
+        case Err(e) -> "{e.kind()}"
+    }
+}
+
+func spawn_and_wait(mode: String, own_group: Int) unsafe -> Int {
+    let name = c_text(mode)
+    let pid = probe_spawn_self(name, own_group)
+    free(name)
+    return probe_wait(pid)
+}
+
+// A program that dies raw: `SIGKILL` runs no handler, so nothing puts the terminal back.
+func child_die_raw() unsafe -> Result<Void, SystemError> {
+    let terminal = input_terminal()
+    let _raw = try terminal.raw(signals: true)
+    try Process.signal(Process.id(), SystemSignal.named("KILL")!)
+    return
+}
+
+func child_killed() unsafe -> Result<Void, SystemError> {
+    let terminal = input_terminal()
+    probe_term_mark(TERMINAL)
+    let before = try terminal.settings()
+    probe_term_snapshot(TERMINAL, 0)
+    let how = spawn_and_wait("die_raw", 0)
+    let left_raw = probe_term_is_raw(TERMINAL) != 0
+    let differs = probe_term_diff(TERMINAL, 0) != 0
+    print("killed: the child died by signal 9 ({KILLED}): {how == KILLED}, it left the terminal raw {left_raw}, a field differs before apply {differs}")
+    try terminal.apply(&before)
+    print("killed: after apply the twin reads each field as it was {probe_term_diff(TERMINAL, 0) == 0} (differing: {probe_term_diff(TERMINAL, 0)})")
+    return
+}
+
+// A process in the background group of its session, with `SIGTTOU` at its default: each call below
+// would stop it if std did not block the signal around its change.
+func child_in_background() unsafe -> Result<Void, SystemError> {
+    let terminal = input_terminal()
+    let in_background = (try terminal.foreground_group()) != (try Process.identity()).group
+    probe_term_mark(TERMINAL)
+    let taken = try terminal.settings()
+    probe_term_snapshot(TERMINAL, 0)
+    probe_term_perturb(TERMINAL)
+    try terminal.apply(&taken)
+    print("background: in the background {in_background}, settings and apply from there went on, the twin reads each field as it was {probe_term_diff(TERMINAL, 0) == 0} (differing: {probe_term_diff(TERMINAL, 0)})")
+    return
+}
+
+func child_background() unsafe {
+    probe_term_mark(TERMINAL)
+    print("background: the child ended {spawn_and_wait("in_background", 1)}")
+}
+
+func child_raw() unsafe -> Result<Void, SystemError> {
+    let terminal = input_terminal()
+    probe_term_mark(TERMINAL)
+    let cooked = try terminal.settings()
+    probe_term_snapshot(TERMINAL, 0)
+    var held = try terminal.raw(signals: true)
+    probe_term_snapshot(TERMINAL, 1)
+    let taking = match terminal.settings() {
+        case Ok(_) -> "ok",
+        case Err(e) -> "{e.kind()}"
+    }
+    let applying = terminal.apply(&cooked)
+    print("raw: settings {taking}, apply {kind_of(&applying)}, the raw mode is untouched {probe_term_diff(TERMINAL, 1) == 0} (differing: {probe_term_diff(TERMINAL, 1)}), still raw {probe_term_is_raw(TERMINAL) != 0}")
+    try held.restore()
+    let again = try terminal.settings()
+    let reapplied = terminal.apply(&again)
+    print("raw: after restore the terminal is as it was {probe_term_diff(TERMINAL, 0) == 0} (differing: {probe_term_diff(TERMINAL, 0)}), apply ok {kind_of(&reapplied) == "ok"}")
+    return
+}
+
+// The system refuses the change once.
+func child_refusal() unsafe -> Result<Void, SystemError> {
+    let terminal = input_terminal()
+    probe_term_mark(TERMINAL)
+    let taken = try terminal.settings()
+    probe_term_snapshot(TERMINAL, 0)
+    probe_term_perturb(TERMINAL)
+    probe_term_snapshot(TERMINAL, 1)
+    probe_tcsetattr_fail(INVALID_ARGUMENT_NUMBER)
+    let refused = terminal.apply(&taken)
+    // Nothing was changed: the perturbed terminal is still as it was just before.
+    let unchanged = probe_term_diff(TERMINAL, 1) == 0
+    let next = terminal.apply(&taken)
+    print("refusal: apply is an error of kind {kind_of(&refused)}, the terminal is as it was {unchanged}, the next apply is ok {kind_of(&next) == "ok"}")
+    return
+}
+
+// A terminal whose other end goes: the host answers as it does, and what std answers is the host's, never a
+// swallowed error or a panic.
+func child_gone() unsafe -> Result<Void, SystemError> {
+    let slave = probe_pty_open(ROWS, COLUMNS)
+    var file = try File.open(Path(s: "/dev/fd/{slave}"))
+    guard let terminal = try Terminal.of(&file) else { panic("no terminal behind the pseudo-terminal") }
+    let taken = try terminal.settings()
+    probe_pty_hang_up()
+    // macOS answers as before and Linux with an input/output error; nothing else is the host's answer.
+    let reading = match terminal.settings() {
+        case Ok(_) -> true,
+        case Err(e) -> e.kind() == SystemErrorKind.InputOutputFailed
+    }
+    let writing = match terminal.apply(&taken) {
+        case Ok(_) -> true,
+        case Err(e) -> e.kind() == SystemErrorKind.InputOutputFailed
+    }
+    print("gone: settings answer ok or an input/output error {reading}, apply {writing}")
+    return
+}
+
+// A thread that makes the terminal raw and checks, from outside, that it is raw while it holds the mode.
+func raw_rounds() unsafe -> Int {
+    let terminal = input_terminal()
+    var seen_cooked = 0
+    for _ in 0..ROUNDS {
+        var held = try! terminal.raw()
+        if probe_term_is_raw(TERMINAL) == 0 { seen_cooked += 1 }
+        try! held.restore()
+    }
+    return seen_cooked
+}
+
+func child_race() unsafe -> Result<Void, SystemError> {
+    let terminal = input_terminal()
+    probe_term_mark(TERMINAL)
+    let cooked = try terminal.settings()
+    probe_term_snapshot(TERMINAL, 0)
+    var thread = try! Thread.spawn { raw_rounds() }
+    var strange = 0
+    for _ in 0..ROUNDS {
+        match terminal.apply(&cooked) {
+            case Ok(_) -> {},
+            case Err(e) -> { if e.kind() != SystemErrorKind.AlreadyExists { strange += 1 } }
+        }
+    }
+    let seen_cooked = thread.join()
+    print("race: the raw mode was seen not raw {seen_cooked} times, apply answered Ok or AlreadyExists only {strange == 0}, the terminal is as it was {probe_term_diff(TERMINAL, 0) == 0} (differing: {probe_term_diff(TERMINAL, 0)})")
+    return
+}
+
+func child_race_leader() unsafe {
+    match child_race() {
+        case Ok(_) -> {},
+        case Err(e) -> print("race: {e}")
+    }
+}
+
+// A thread that applies other settings again and again while the process ends with a raw mode held.
+func apply_forever(other: TerminalSettings) unsafe {
+    let terminal = input_terminal()
+    for _ in 0..(ROUNDS * 50) {
+        let _ = terminal.apply(&other)
+    }
+}
+
+func child_end_apply() unsafe -> Result<Void, SystemError> {
+    let terminal = input_terminal()
+    let before = try terminal.settings()
+    probe_term_perturb(TERMINAL)
+    let other = try terminal.settings()
+    try terminal.apply(&before)
+    let _raw = try terminal.raw()
+    var thread = try! Thread.spawn { [other] in apply_forever(other) }
+    thread.detach()
+    // Gives the thread time to be in its loop; nothing is asserted about the time.
+    sleep(Duration.ms(GRACE))
+    Process.exit(0)
+}
+
+func child_ending() unsafe {
+    probe_term_mark(TERMINAL)
+    probe_term_snapshot(TERMINAL, 0)
+    let how = spawn_and_wait("end_apply", 0)
+    print("ending: the child ended {how}, the terminal is as it was {probe_term_diff(TERMINAL, 0) == 0} (differing: {probe_term_diff(TERMINAL, 0)})")
+}
+
+func run(mode: String) unsafe {
+    let name = c_text(mode)
+    print("{mode} ended {probe_run_session(name)}")
+    free(name)
+}
+
+func report(result: Result<Void, SystemError>) {
+    match result {
+        case Ok(_) -> {},
+        case Err(e) -> print("error: {e}")
+    }
+}
+
+func main() unsafe {
+    let arguments = try! Env.args()
+    if arguments.len() > 2 {
+        let mode = arguments[2]
+        if mode.equals("killed") { report(child_killed()) }
+        else if mode.equals("die_raw") { report(child_die_raw()) }
+        else if mode.equals("background") { child_background() }
+        else if mode.equals("in_background") { report(child_in_background()) }
+        else if mode.equals("raw") { report(child_raw()) }
+        else if mode.equals("refusal") { report(child_refusal()) }
+        else if mode.equals("gone") { report(child_gone()) }
+        else if mode.equals("race") { child_race_leader() }
+        else if mode.equals("ending") { child_ending() }
+        else if mode.equals("end_apply") { report(child_end_apply()) }
+        return
+    }
+    run("killed")
+    run("background")
+    run("raw")
+    run("refusal")
+    run("gone")
+    run("race")
+    run("ending")
+}

@@ -785,6 +785,11 @@ func provided_tcp_write(fd: Int, buf: UnsafePointer<Int8>, len: Int) unsafe -> I
     0 - TAG
 }
 
+@export("__saw_rt_terminal_apply")
+func provided_terminal_apply(fd: Int, from: UnsafePointer<Int8>, count: Int) unsafe -> Int {
+    0 - TAG
+}
+
 @export("__saw_rt_terminal_group")
 func provided_terminal_group(fd: Int) unsafe -> Int {
     0 - TAG
@@ -803,6 +808,11 @@ func provided_terminal_set_group(fd: Int, group: Int) unsafe -> Int {
 
 @export("__saw_rt_terminal_set_raw")
 func provided_terminal_set_raw(fd: Int, mode: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_terminal_settings")
+func provided_terminal_settings(fd: Int, out: UnsafePointer<Int8>, room: Int) unsafe -> Int {
     0 - TAG
 }
 

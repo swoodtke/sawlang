@@ -169,7 +169,7 @@ exactly one group or in none.
 | `network` | `threads` | sockets and name lookup |
 | `processes` | `files` | children, pipes, process ids, signals |
 | `environment` | - | variables, the system's name, the program's path |
-| `terminal` | `files` | size, name, raw mode, foreground group |
+| `terminal` | `files` | size, name, raw mode, settings, foreground group |
 
 **Naming a group.** A runtime that names a group defines every seam of it. A
 body may still refuse: a runtime that names `files` and cannot duplicate a
@@ -1668,6 +1668,33 @@ meanwhile, so a process in the background group is not stopped for asking. A
 `group` below 1 is `-Invalid`. `-PermissionDenied` for a group of another session.
 A group nobody has is `-NotFound` on Linux, where `tcsetpgrp` answers `ESRCH`, and
 `-Invalid` on macOS, which answers `EINVAL`.
+
+### `__saw_rt_terminal_settings(fd: word, out: i8*, room: word) -> word` [group terminal, default -Unsupported]
+Writes how the terminal behind `fd` is set up to `out`, and answers how many bytes: an
+opaque copy that only `__saw_rt_terminal_apply` reads, the host's own record of echo, line
+editing, special keys and speeds. `-Invalid` when `room` is too small, and nothing is
+written; std gives `128`, where macOS needs `72` and Linux `60`. A descriptor with no
+terminal behind it is `-Other` (`ENOTTY`; macOS says `ENODEV` for `/dev/null`), a closed one
+`-InvalidDescriptor`, and a terminal whose other end has gone the system's reason. **`-Exists`
+while a `__saw_rt_terminal_set_raw` of 1 or 2 is in force:** what that raw mode's `0` puts back
+is the terminal's settings, so they are not taken from under it. A background process may ask.
+The check and the read are made under the mutex of the signal seams, which every begin and end
+of a raw mode takes, so a raw mode on another thread is either over or not begun.
+
+### `__saw_rt_terminal_apply(fd: word, from: i8*, count: word) -> word  (0/-tag)` [group terminal, default -Unsupported]
+Sets the terminal behind `fd` up as the `count` bytes at `from` say, which are bytes
+`__saw_rt_terminal_settings` answered, at once: `tcsetattr` with `TCSANOW`, since the other
+forms wait for output, and a stopped output holds them for ever. `-Invalid` for a `count`
+other than the size of those bytes, before anything is changed. `-Exists` while a raw mode of
+this process is in force, and that mode is untouched: this call neither undoes it nor
+overrides what its `0` or the process's end puts back. `SIGTTOU` is blocked on the calling
+thread meanwhile, so a process in the background group is not stopped for it. A terminal that
+takes only a part of the settings is `0`, since `tcsetattr` reports a failure only when
+nothing was taken. The settings of another host or architecture are not checked. The change
+is made under the mutex of the signal seams, so it never overlaps a begin or end of a raw
+mode. The end of a process takes no lock and puts back only while the raw flag stands, the one
+state in which this call refuses; so an `apply` that races with an end never changes what the
+end put back. A process that is ending owes this call nothing, and it promises no return.
 
 ### `__saw_rt_proc_identity(out: word*, count: word) -> word` [group processes, default -Unsupported]
 Fills up to `count` of eight words: the process, its parent, its group, its

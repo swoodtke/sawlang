@@ -3683,6 +3683,59 @@ long __saw_rt_terminal_set_group(long fd, long group) {
     return answer;
 }
 
+/* How the terminal behind `fd` is set up, as the host's `struct termios` bytes written to `out`:
+ * their count, or the negated tag. It is `-Exists` while a raw mode of this process stands, whose
+ * restore is what puts those settings back, and `-Invalid` when `room` cannot hold them. The
+ * mutex of the raw terminal orders this call beside a raw mode that begins or ends on another
+ * thread. */
+long __saw_rt_terminal_settings(long fd, char *out, long room) {
+    if (fd < 0 || fd > INT_MAX || out == NULL || room < (long)sizeof(struct termios)) return saw_refuse(SAW_TAG_INVALID);
+    pthread_mutex_lock(&__saw_sig_m);
+    if (__atomic_load_n(&saw_term_raw, __ATOMIC_SEQ_CST)) {
+        pthread_mutex_unlock(&__saw_sig_m);
+        return saw_refuse(SAW_TAG_EXISTS);
+    }
+    struct termios now;
+    memset(&now, 0, sizeof now);
+    int rc;
+    do { rc = tcgetattr((int)fd, &now); } while (rc != 0 && errno == EINTR);
+    long answer = rc == 0 ? (long)sizeof now : saw_failure();
+    pthread_mutex_unlock(&__saw_sig_m);
+    if (rc == 0) memcpy(out, &now, sizeof now);
+    return answer;
+}
+
+/* Sets the terminal behind `fd` up as the `count` bytes `__saw_rt_terminal_settings` wrote say,
+ * at once (`TCSANOW`: the other forms wait for output, which a stopped output holds for ever):
+ * 0, or the negated tag. `-Invalid` for a `count` that is not their size. `-Exists` while a raw
+ * mode of this process stands, with that mode untouched. `SIGTTOU` is blocked on the calling
+ * thread meanwhile, so a caller in the background is not stopped.
+ *
+ * The change is made under `__saw_sig_m`, which every begin and end of a raw mode takes, so
+ * none of them overlaps it. The end of a process takes no lock and puts back only while the raw
+ * flag stands, which is the one state in which this call refuses: it never changes what an end
+ * put back. */
+long __saw_rt_terminal_apply(long fd, const char *from, long count) {
+    if (fd < 0 || fd > INT_MAX || from == NULL || count != (long)sizeof(struct termios)) return saw_refuse(SAW_TAG_INVALID);
+    struct termios wanted;
+    memcpy(&wanted, from, sizeof wanted);
+    pthread_mutex_lock(&__saw_sig_m);
+    if (__atomic_load_n(&saw_term_raw, __ATOMIC_SEQ_CST)) {
+        pthread_mutex_unlock(&__saw_sig_m);
+        return saw_refuse(SAW_TAG_EXISTS);
+    }
+    sigset_t before;
+    int rc;
+    saw_ttou_block(&before);
+    do { rc = tcsetattr((int)fd, TCSANOW, &wanted); } while (rc != 0 && errno == EINTR);
+    int code = errno;
+    pthread_sigmask(SIG_SETMASK, &before, NULL);
+    errno = code;
+    long answer = rc == 0 ? 0 : saw_failure();
+    pthread_mutex_unlock(&__saw_sig_m);
+    return answer;
+}
+
 /* The words of `out`: process, parent, group, session, user, effective user,
  * user's group, effective group; how many were filled. */
 long __saw_rt_proc_identity(long *out, long count) {

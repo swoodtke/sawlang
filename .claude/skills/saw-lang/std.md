@@ -13,7 +13,7 @@ Files, directories, environment, processes, sockets, signals, `std.console` and
 | `std.account` | `Account`: user and group numbers to names and back, `None` for one nobody has |
 | `std.console` | `read_line`, `read_all` |
 | `std.buffered` | `BufferedWriter`, `BufferedReader`: a file written in 64 KB pieces and read by lines |
-| `std.terminal` | `Terminal`, `RawTerminal`, `TerminalSize`: a terminal's size, path, raw mode and foreground group |
+| `std.terminal` | `Terminal`, `RawTerminal`, `TerminalSettings`, `TerminalSize`: a terminal's size, path, raw mode, settings and foreground group |
 | `std.systemerror` | `SystemError`, `SystemErrorKind`: what the modules above fail with |
 | `std.net` | `TcpListener`, `TcpStream`, `IoError`, `IoErrorKind` |
 | `std.duration` | `Timed`, what a call with a `timeout:` returns; `std.net` gives it too |
@@ -289,6 +289,10 @@ func main() -> Result<Void, SystemError> {
   `/dev/tty`, and fails for a process with no terminal (`Unknown`, errno `ENXIO`).
 - `foreground_group()` and `set_foreground_group(group)` never stop a background
   process for asking: a shell hands the foreground to a job's group after `spawn`.
+- `settings()` returns an opaque `TerminalSettings` (no fields, no `==`) and
+  `apply(&settings)` puts it back, from the background too. Both are `AlreadyExists`
+  while this process holds a `RawTerminal`, which is untouched. Take the settings after
+  a program that exited, and `apply` your own after one a signal ended or stopped.
 
 ## Environment and processes
 

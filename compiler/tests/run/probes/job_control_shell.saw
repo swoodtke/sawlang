@@ -1,0 +1,566 @@
+// probe: stated
+// about: a small shell with job control, built on std's calls and run on a pseudo-terminal of the probe's own that types only after the screen shows what it waits for: Ctrl-Z of a pipeline, `jobs`, `bg`, `fg`, a job stopped by a read of the terminal from the background, `stty` whose change stays after a job that exited, a job killed while the terminal is raw (the settings come back), a raw job stopped and let go on, `exit` with a stopped job (a warning, and the second `exit` leaves), and no program left once the shell has gone; conformance rows K389, K390 and K391 (SL-1515)
+// speeds: -O0 -O2
+// c helper: job_control_shell.c
+// leaks: none
+// prints: the shell's own keys do not end or stop it: true
+// prints: stty: the terminal echoes control keys before, not after the job that exited: true
+// prints: a pipeline stopped by Ctrl-Z: true
+// prints: bg: the job runs again: true
+// prints: fg and Ctrl-C: the job ended by SIGINT: true
+// prints: a read from the background stopped the job by SIGTTIN: true
+// prints: fg of that job: the read ended and the shell has the prompt: true
+// prints: a job killed raw: line editing and echo are back: true
+// prints: what stty set stayed: true
+// prints: a raw job stopped by Ctrl-Z: the shell's settings are back: true
+// prints: fg puts the job's back: true
+// prints: its key came: true
+// prints: exit with a stopped job: a warning: true
+// prints: the second exit left with status 0: true
+// prints: no program of any job is left: true
+// The shell is this program run again with the mode `shell`, a job of a session on the pseudo-terminal; the programs it runs are
+// this program again (`napper`, `rawkill`, `rawkey`), /bin/cat and /bin/stty. A wait that fails prints the screen it had,
+// and every program that was started ends by itself, by its alarm, or by the system when the shell is gone.
+import std.console.{read_line}
+import std.env.{Env}
+import std.file.{File}
+import std.process.{Child, ChildStatus, Command, ExitStatus, Process}
+import std.signal.{IgnoredSignal, Signal, SignalWatch, SystemSignal}
+import std.systemerror.{SystemError}
+import std.terminal.{Terminal, TerminalSettings}
+
+extern "C" {
+    func probe_alarm(seconds: Int) safe
+    func probe_is_macos() safe -> Int
+    func probe_start(mode: UnsafePointer<Int8>) -> Int
+    func probe_type(keys: UnsafePointer<Int8>)
+    func probe_expect(text: UnsafePointer<Int8>, from: Int) -> Int
+    func probe_has(text: UnsafePointer<Int8>, from: Int) -> Int
+    func probe_screen_end() -> Int
+    func probe_print_screen()
+    func probe_number_after(marker: UnsafePointer<Int8>, from: Int) -> Int
+    func probe_flag(name: UnsafePointer<Int8>) -> Int
+    func probe_finish(leader: Int) -> Int
+    func probe_abort(leader: Int)
+    func probe_gone(pid: Int) -> Int
+    func strdup(text: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    func free(block: UnsafePointer<Int8>)
+}
+
+static LIFETIME_SECONDS: Int = 30
+// The keys that the terminal turns into a signal or an end of input.
+func control_c() -> String { "\u{3}" }
+func control_d() -> String { "\u{4}" }
+func control_quit() -> String { "\u{1c}" }
+func control_z() -> String { "\u{1a}" }
+// How often the runner asks `jobs` for a stop it has not yet been told of, one question for each prompt.
+static MOST_QUESTIONS: Int = 400
+
+// ---- the shell: section 2 of the design, over the calls it was written against ----
+
+/// A pipeline. Its programs share a process group, which has the first one's id.
+struct Job: NoCopy {
+    number: Int,
+    text: String,
+    group: Int,
+    // Those that have not ended, and beside each where it stands.
+    children: Vector<Child>,
+    states: Vector<ChildStatus>,
+    // The process whose end is the job's.
+    last: Int,
+    status: ExitStatus?,
+    // How it left the terminal when it stopped.
+    settings: TerminalSettings?
+}
+
+struct Shell: NoCopy {
+    terminal: Terminal,
+    settings: TerminalSettings,
+    group: Int,
+    jobs: Vector<Job>,
+    // Whether the last `exit` was refused because of stopped jobs.
+    warned: Bool
+}
+
+func signal(name: String) -> SystemSignal { SystemSignal.named(name)! }
+
+extension Job {
+    func stopped_by(&self) -> SystemSignal? {
+        // Stopped as a whole: nobody in it runs.
+        var first: SystemSignal? = None
+        for i in 0..self.states.len() {
+            match self.states[i] {
+                case Stopped(signal) -> { if first.is_none() { first = signal } },
+                case _ -> { return None }
+            }
+        }
+        first
+    }
+
+    func rests(&self) -> Bool { self.children.is_empty() || self.stopped_by().is_some() }
+
+    func note(&var self, index: Int, status: ChildStatus) {
+        match status {
+            case Ended(exit) -> {
+                if self.children[index].pid() == self.last { self.status = exit }
+                let _ = self.states.remove(at: index)
+                let _ = self.children.remove(at: index)
+            },
+            case _ -> { self.states[index] = status }
+        }
+    }
+
+    // Lets everyone go on. A job that ended meanwhile has nobody to signal, and the wait says so.
+    func go_on(&var self) {
+        for i in 0..self.states.len() { self.states[i] = ChildStatus.Running }
+        let _ = Process.signal_group(self.group, signal("CONT"))
+    }
+
+    // What changed while nobody looked.
+    func look(&var self) -> Result<Void, SystemError> {
+        while not self.children.is_empty() {
+            match try Child.wait_first_change(&self.children[..], timeout: Duration.ms(0)) {
+                case Value(changed) -> { self.note(changed.index, changed.status) },
+                case TimedOut -> { return }
+            }
+        }
+    }
+
+    func state(&self) -> String {
+        if let status = self.status && self.children.is_empty() {
+            return if status.success() { "Done" } else { "{status}" }
+        }
+        guard let which = self.stopped_by() else { return "Running" }
+        if which == signal("TTIN") { "Stopped (tty input)" } else { "Stopped" }
+    }
+}
+
+extension Shell {
+    /// Takes the terminal: waits until the shell is in front, and leads a group of its own.
+    static func start(terminal: Terminal) -> Result<Shell, SystemError> {
+        while (try terminal.foreground_group()) != (try Process.identity()).group {
+            try Process.signal(Process.id(), signal("TTIN"))
+        }
+        try Process.lead_group()
+        let group = Process.id()
+        try terminal.set_foreground_group(group)
+        let settings = try terminal.settings()
+        Shell(terminal: move terminal, settings: settings, group: group, jobs: [], warned: false)
+    }
+
+    func launch(&var self, line: String, in_front: Bool) -> Result<Void, SystemError> {
+        let parts = try! line.split("|")
+        let started: Vector<Child> = []
+        var job = Job(number: if self.jobs.is_empty() { 1 } else { self.jobs.last()!.number + 1 }, text: line, group: 0,
+                      children: move started, states: [], last: 0, status: None, settings: None)
+        var input: File? = None
+        for i in 0..parts.len() {
+            let words = try! parts[i].trim().split(" ")
+            var command = Command(program: words[0])
+            for k in 1..words.len() { if not words[k].is_empty() { try! command.arg(words[k]) } }
+            if let from = input.take() { try command.redirect_stdin(from: &from) }
+            if i + 1 < parts.len() {
+                let (reader, writer) = try File.pipe()
+                try command.redirect_stdout(to: &writer)
+                input = move reader
+            }
+            if i == 0 { command.new_process_group() }
+            let child = if i == 0 { try command.spawn() } else { try command.spawn(in_group_of: &job.children[0]) }
+            if i == 0 {
+                job.group = child.pid()
+                if in_front { try self.terminal.set_foreground_group(job.group) }
+            }
+            job.last = child.pid()
+            try! job.children.push(move child)
+            try! job.states.push(ChildStatus.Running)
+        }
+        if in_front { return self.run_in_front(move job) }
+        print("[{job.number}] {job.last}")
+        try! self.jobs.push(move job)
+        return
+    }
+
+    /// Gives `job` the terminal until it ends or stops, and takes the terminal back.
+    func run_in_front(&var self, job: Job) -> Result<Void, SystemError> {
+        var job = move job
+        try self.terminal.set_foreground_group(job.group)
+        if let settings = job.settings.take() { try self.terminal.apply(&settings) }
+        job.go_on()
+        // The screen's cue that the job has the terminal and has been let go on.
+        print("-- in front")
+        while not job.rests() {
+            let changed = try Child.wait_first_change(&job.children[..])
+            job.note(changed.index, changed.status)
+        }
+        try self.terminal.set_foreground_group(self.group)
+        let has_exited = if let status = job.status { status.code().is_some() } else { false }
+        if job.children.is_empty() && has_exited {
+            // What `stty` sets is meant to stay.
+            self.settings = try self.terminal.settings()
+            return
+        }
+        if not job.children.is_empty() { job.settings = try self.terminal.settings() }
+        try self.terminal.apply(&self.settings)
+        print("\n[{job.number}]+ {job.state()}  {job.text}")
+        if not job.children.is_empty() { try! self.jobs.push(move job) }
+        return
+    }
+
+    /// Tells of each job that ended or stopped since the last prompt.
+    func tell(&var self, all: Bool) -> Result<Void, SystemError> {
+        var i = 0
+        while i < self.jobs.len() {
+            let before = self.jobs[i].state()
+            try self.jobs[i].look()
+            let now = self.jobs[i].state()
+            if all || now != before { print("[{self.jobs[i].number}]  {now}  {self.jobs[i].text}") }
+            if self.jobs[i].children.is_empty() { let _ = self.jobs.remove(at: i) } else { i += 1 }
+        }
+        return
+    }
+
+    /// Whether the shell may end. Its stopped jobs get `SIGHUP` and `SIGCONT` from the system once it has.
+    func may_leave(&var self) -> Bool {
+        var stopped = false
+        for i in 0..self.jobs.len() { if self.jobs[i].stopped_by().is_some() { stopped = true } }
+        if stopped && not self.warned {
+            print("There are stopped jobs.")
+            self.warned = true
+            return false
+        }
+        while let job = self.jobs.pop() {
+            var left = move job
+            while let child = left.children.pop() { (move child).detach() }
+        }
+        true
+    }
+
+    /// Runs one line; false ends the shell.
+    func run(&var self, line: String) -> Result<Bool, SystemError> {
+        let line = line.trim()
+        if line == "exit" { return not self.may_leave() }
+        self.warned = false
+        match line {
+            case "" -> {},
+            case "jobs" -> { try self.tell(all: true) },
+            case "fg" -> {
+                guard let job = self.jobs.pop() else { print("fg: no job"); return true }
+                print(job.text)
+                try self.run_in_front(move job)
+            },
+            case "bg" -> {
+                if self.jobs.is_empty() { print("bg: no job"); return true }
+                let at = self.jobs.len() - 1
+                self.jobs[at].go_on()
+                print("[{self.jobs[at].number}] {self.jobs[at].text} &")
+            },
+            case _ -> {
+                let behind = line.ends_with("&")
+                let text = if behind { line.substring(0, line.len() - 1).trim() } else { line }
+                try self.launch(text, in_front: not behind) catch { print_error("sh: {error}") }
+            }
+        }
+        true
+    }
+}
+
+func shell_main() -> Result<Void, SystemError> {
+    guard let terminal = try Terminal.of(&File.stdin()) else { return }
+    var shell = try Shell.start(move terminal)
+    var ignored: Vector<IgnoredSignal> = []
+    let keys: Vector<String> = ["INT", "QUIT", "TSTP", "TTIN", "TTOU"]
+    for name in keys { try! ignored.push(try IgnoredSignal.ignore(signal(name))) }
+    while {
+        try shell.tell(all: false)
+        print("$ ", terminator: "")
+        guard let line = try read_line() else { break }
+        if not (try shell.run(line)) { break }
+    }
+    return
+}
+
+// ---- the programs it runs ----
+
+// Says it is ready, and says it each time it is let go on: what a program that draws on the terminal hears.
+func napper() unsafe {
+    probe_alarm(LIFETIME_SECONDS)
+    let resume = try! SignalWatch.watch(Signal.Continue)
+    print("pid={Process.id()} ready")
+    while {
+        try! resume.next()
+        print("going on")
+    }
+}
+
+// Makes the terminal raw and dies at once: nothing puts it back.
+func rawkill() unsafe {
+    probe_alarm(LIFETIME_SECONDS)
+    let input = File.stdin()
+    guard let terminal = try! Terminal.of(&input) else { return }
+    let _raw = try! terminal.raw(signals: true)
+    try! Process.signal(Process.id(), signal("KILL"))
+}
+
+// Waits for one key in raw mode, the keys that send signals kept, and knows nothing of job control.
+func rawkey() unsafe {
+    probe_alarm(LIFETIME_SECONDS)
+    var input = File.stdin()
+    guard let terminal = try! Terminal.of(&input) else { return }
+    var raw = try! terminal.raw(signals: true)
+    print("pid={Process.id()} wants a key")
+    let key = try! input.read(size: 1)
+    try! raw.restore()
+    print("key {key[0]}")
+}
+
+// ---- the screen and the keyboard ----
+
+func c_text(text: String) unsafe -> UnsafePointer<Int8> {
+    strdup(text.c_string()!)
+}
+
+struct Keyboard: NoCopy {
+    leader: Int,
+    // Where the screen has been read to.
+    at: Int,
+    ok: Bool,
+    // The group of each job that was started, for the check that none is left.
+    groups: Vector<Int>
+}
+
+extension Keyboard {
+    func fail(&var self, what: String) unsafe {
+        if self.ok {
+            self.ok = false
+            print("FAILED: {what}")
+            probe_print_screen()
+        }
+    }
+
+    func type(&var self, keys: String) unsafe {
+        if not self.ok { return }
+        let text = c_text(keys)
+        probe_type(text)
+        free(text)
+    }
+
+    func line(&var self, text: String) unsafe { self.type("{text}\n") }
+
+    // Waits for `text` after what was read, and reads to its end.
+    func wait_for(&var self, text: String) unsafe {
+        if not self.ok { return }
+        let c = c_text(text)
+        let end = probe_expect(c, self.at)
+        free(c)
+        if end < 0 { self.fail("waited for \"{text}\"") } else { self.at = end }
+    }
+
+    // Waits for every one of `texts`, whichever comes first on the screen, and reads to the last.
+    func wait_all(&var self, texts: Vector<String>) unsafe {
+        if not self.ok { return }
+        var furthest = self.at
+        for i in 0..texts.len() {
+            let c = c_text(texts[i])
+            let end = probe_expect(c, self.at)
+            free(c)
+            if end < 0 { self.fail("waited for \"{texts[i]}\""); return }
+            if end > furthest { furthest = end }
+        }
+        self.at = furthest
+    }
+
+    func prompt(&var self) unsafe { self.wait_for("$ ") }
+
+    // The number the screen shows after `marker`, from what was read before this wait.
+    func number_after(&var self, marker: String, from: Int) unsafe -> Int {
+        let c = c_text(marker)
+        let found = probe_number_after(c, from)
+        free(c)
+        if found < 0 { self.fail("a number after \"{marker}\"") }
+        return found
+    }
+
+    func flag(&self, name: String) unsafe -> Int {
+        let c = c_text(name)
+        let value = probe_flag(c)
+        free(c)
+        return value
+    }
+
+    func note_group(&var self, pid: Int) {
+        if pid > 1 { try! self.groups.push(pid) }
+    }
+
+    func said(&self, text: String, from: Int) unsafe -> Bool {
+        let c = c_text(text)
+        let found = probe_has(c, from) != 0
+        free(c)
+        return found
+    }
+}
+
+func report(label: String, held: Bool) {
+    print("{label}: {held}")
+}
+
+func texts(first: String, second: String) -> Vector<String> {
+    let all: Vector<String> = [first, second]
+    return move all
+}
+
+func texts3(first: String, second: String, third: String) -> Vector<String> {
+    let all: Vector<String> = [first, second, third]
+    return move all
+}
+
+func run_scenario() unsafe {
+    probe_alarm(120)
+    let path = try! Env.executable_path()
+    let mode = c_text("shell")
+    let leader = probe_start(mode)
+    free(mode)
+    if leader <= 1 {
+        print("FAILED: no pseudo-terminal")
+        return
+    }
+    var k = Keyboard(leader: leader, at: 0, ok: true, groups: [])
+    let macos = probe_is_macos() != 0
+    let napping = "{path} napper | /bin/cat"
+    k.prompt()
+
+    // The keys of the terminal that would end or stop the shell at its own prompt do neither.
+    k.type("{control_c()}{control_quit()}{control_z()}")
+    k.line("")
+    k.prompt()
+    report("the shell's own keys do not end or stop it", held: k.ok)
+
+    // `stty` is a program that exits: what it changed stays.
+    let echoed_before = k.flag("echoctl") == 1
+    k.line("/bin/stty -echoctl")
+    k.prompt()
+    report("stty: the terminal echoes control keys before, not after the job that exited", held: echoed_before && k.flag("echoctl") == 0)
+
+    // A pipeline, stopped by Ctrl-Z, listed, let go on in the background, brought to the front and ended by Ctrl-C.
+    var from = k.at
+    k.line(napping)
+    k.wait_all(texts(" ready", "-- in front"))
+    k.note_group(k.number_after("pid=", from: from))
+    k.type(control_z())
+    k.wait_for("+ Stopped  ")
+    k.prompt()
+    let stopped = k.ok
+    k.line("jobs")
+    k.wait_for("[1]  Stopped  ")
+    k.prompt()
+    report("a pipeline stopped by Ctrl-Z", held: stopped && k.ok == true)
+    k.line("bg")
+    // The program's own word and the shell's prompt come in either order.
+    k.wait_all(texts3("going on", " &", "$ "))
+    k.line("jobs")
+    k.wait_for("[1]  Running  ")
+    k.prompt()
+    report("bg: the job runs again", held: k.ok)
+    k.line("fg")
+    k.wait_all(texts("-- in front", "going on"))
+    k.type(control_c())
+    k.wait_for("ended by signal 2 (SIGINT)")
+    k.prompt()
+    report("fg and Ctrl-C: the job ended by SIGINT", held: k.ok)
+
+    // A read of the terminal from the background stops the job; the shell asks `jobs` until it says so.
+    from = k.at
+    k.line("/bin/cat &")
+    k.wait_for("[1] ")
+    k.note_group(k.number_after("[1] ", from: from))
+    k.prompt()
+    var told = false
+    var asked = 0
+    while k.ok && not told && asked < MOST_QUESTIONS {
+        let before = k.at
+        k.line("jobs")
+        k.prompt()
+        told = k.said("Stopped (tty input)", from: before)
+        asked += 1
+    }
+    if k.ok && not told { k.fail("the job read from the background and was not stopped by SIGTTIN") }
+    report("a read from the background stopped the job by SIGTTIN", held: k.ok)
+    k.line("fg")
+    if macos {
+        // The read that was stopped fails when the job goes on.
+        k.wait_for("Interrupted system call")
+    } else {
+        k.wait_for("-- in front")
+        k.line("one line")
+        k.wait_for("one line")
+        k.wait_for("one line")
+        k.type(control_d())
+    }
+    k.prompt()
+    report("fg of that job: the read ended and the shell has the prompt", held: k.ok)
+
+    // A job killed while the terminal is raw: the shell puts the settings back, those `stty` set as well.
+    k.line("{path} rawkill")
+    k.wait_for("ended by signal 9 (SIGKILL)")
+    k.prompt()
+    let cooked = k.flag("icanon") == 1 && k.flag("echo") == 1
+    report("a job killed raw: line editing and echo are back", held: k.ok && cooked)
+    report("what stty set stayed", held: k.ok && k.flag("echoctl") == 0)
+
+    // A raw job that Ctrl-Z stops: the shell's settings are back, `fg` puts the job's own back.
+    from = k.at
+    k.line("{path} rawkey")
+    // Ctrl-Z only once the shell has let the job go on: before that it would stop the job and the shell would continue it.
+    k.wait_all(texts("wants a key", "-- in front"))
+    k.note_group(k.number_after("pid=", from: from))
+    k.type(control_z())
+    k.wait_for("+ Stopped  ")
+    k.prompt()
+    let shells_own = k.ok && k.flag("icanon") == 1
+    k.line("fg")
+    k.wait_for("-- in front")
+    let jobs_own = k.ok && k.flag("icanon") == 0
+    k.type("x")
+    k.wait_for("key 120")
+    k.prompt()
+    report("a raw job stopped by Ctrl-Z: the shell's settings are back", held: shells_own)
+    report("fg puts the job's back", held: jobs_own)
+    report("its key came", held: k.ok)
+
+    // `exit` with a stopped job warns, and the second one leaves.
+    from = k.at
+    k.line(napping)
+    k.wait_all(texts(" ready", "-- in front"))
+    k.note_group(k.number_after("pid=", from: from))
+    k.type(control_z())
+    k.wait_for("+ Stopped  ")
+    k.prompt()
+    k.line("exit")
+    k.wait_for("There are stopped jobs.")
+    k.prompt()
+    let warned = k.ok
+    k.line("exit")
+    var status = -1
+    if k.ok {
+        status = probe_finish(k.leader)
+    } else {
+        probe_abort(k.leader)
+    }
+    report("exit with a stopped job: a warning", held: warned)
+    report("the second exit left with status 0", held: status == 0)
+
+    var left = false
+    for i in 0..k.groups.len() {
+        if probe_gone(k.groups[i]) == 0 { left = true }
+    }
+    report("no program of any job is left", held: not left)
+}
+
+func main() unsafe -> Result<Void, SystemError> {
+    let mode = if Env.argument(1).is_ok() { try! Env.argument(1) } else { "" }
+    if mode.equals("shell") { return shell_main() }
+    if mode.equals("napper") { napper(); return }
+    if mode.equals("rawkill") { rawkill(); return }
+    if mode.equals("rawkey") { rawkey(); return }
+    run_scenario()
+    return
+}

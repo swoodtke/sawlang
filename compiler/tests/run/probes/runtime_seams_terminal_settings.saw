@@ -1,0 +1,89 @@
+// probe: stated
+// about: __saw_rt_terminal_settings and __saw_rt_terminal_apply answer the host's own settings of a pseudo-terminal the probe makes and put them back as a twin reads them, refuse a room that is too small, a count that is not the size, a pipe, /dev/null, a closed descriptor and one outside range before anything changes, and refuse both while a raw mode is in force, leaving that mode as it was (SL-1515)
+// speeds: -O0 -O2
+// c helper: runtime_seams_terminal_settings.c
+// leaks: none
+// prints: settings: the size is the host's true, room for 16 -14 and nothing written true
+// prints: apply: the same settings 0, a count of 3 -14, of the size and one more -14, of 0 -14, no bytes -14
+// prints: round trip: perturbed true, applied 0, as it was true
+// prints: no terminal: a pipe settings -16, apply -16; /dev/null settings -16, apply -16
+// prints: a closed descriptor: settings -22, apply -22
+// prints: a descriptor outside range: settings -14, apply -14
+// prints: raw: settings -12 and nothing written true, apply -12, still raw true, untouched true
+// prints: raw: back 0, as it was true, settings ok true, apply ok 0
+extern "C" {
+    func __saw_rt_terminal_settings(fd: Int, out: UnsafePointer<UInt8>, room: Int) -> Int
+    func __saw_rt_terminal_apply(fd: Int, from: UnsafePointer<UInt8>, count: Int) -> Int
+    func __saw_rt_terminal_set_raw(fd: Int, mode: Int) -> Int
+    func probe_pty_open() -> Int
+    func probe_pipe() -> Int
+    func probe_closed() -> Int
+    func probe_null() -> Int
+    func probe_termios_size() -> Int
+    func probe_term_snapshot(fd: Int, slot: Int)
+    func probe_term_diff(fd: Int, slot: Int) -> Int
+    func probe_term_perturb(fd: Int)
+    func probe_term_is_raw(fd: Int) -> Int
+}
+
+static ROOM: Int = 128
+static SENTINEL: UInt8 = 171
+static NOT_A_FD: Int = 2147483648
+
+func settings_of(fd: Int, bytes: &var [UInt8; 128], room: Int) unsafe -> Int {
+    __saw_rt_terminal_settings(fd, (&var bytes[0]) as UnsafePointer<UInt8>, room)
+}
+
+func apply_of(fd: Int, bytes: &[UInt8; 128], count: Int) unsafe -> Int {
+    var copy = bytes
+    __saw_rt_terminal_apply(fd, (&var copy[0]) as UnsafePointer<UInt8>, count)
+}
+
+func settings_answer(fd: Int) unsafe -> Int {
+    var scratch = [SENTINEL; 128]
+    settings_of(fd, &var scratch, ROOM)
+}
+
+func untouched(bytes: &[UInt8; 128]) -> Bool {
+    for i in 0..128 { if bytes[i] != SENTINEL { return false } }
+    true
+}
+
+func main() unsafe {
+    let terminal = probe_pty_open()
+    var bytes = [SENTINEL; 128]
+    let size = settings_of(terminal, &var bytes, ROOM)
+    var small = [SENTINEL; 128]
+    let too_small = settings_of(terminal, &var small, 16)
+    print("settings: the size is the host's {size == probe_termios_size()}, room for 16 {too_small} and nothing written {untouched(&small)}")
+    let same = apply_of(terminal, &bytes, size)
+    let short = apply_of(terminal, &bytes, 3)
+    let more = apply_of(terminal, &bytes, size + 1)
+    let none = apply_of(terminal, &bytes, 0)
+    let missing = __saw_rt_terminal_apply(terminal, 0 as UnsafePointer<UInt8>, size)
+    print("apply: the same settings {same}, a count of 3 {short}, of the size and one more {more}, of 0 {none}, no bytes {missing}")
+
+    // What the twin reads, not what these calls say.
+    probe_term_snapshot(terminal, 0)
+    probe_term_perturb(terminal)
+    let perturbed = probe_term_diff(terminal, 0) != 0
+    let applied = apply_of(terminal, &bytes, size)
+    print("round trip: perturbed {perturbed}, applied {applied}, as it was {probe_term_diff(terminal, 0) == 0}")
+
+    let pipe = probe_pipe()
+    let null = probe_null()
+    print("no terminal: a pipe settings {settings_answer(pipe)}, apply {apply_of(pipe, &bytes, size)}; /dev/null settings {settings_answer(null)}, apply {apply_of(null, &bytes, size)}")
+    let closed = probe_closed()
+    print("a closed descriptor: settings {settings_answer(closed)}, apply {apply_of(closed, &bytes, size)}")
+    print("a descriptor outside range: settings {settings_answer(NOT_A_FD)}, apply {apply_of(NOT_A_FD, &bytes, size)}")
+
+    // A raw mode of this process: both refuse, and the mode is as it was, read from outside.
+    let raw = __saw_rt_terminal_set_raw(terminal, 1)
+    probe_term_snapshot(terminal, 1)
+    var held = [SENTINEL; 128]
+    let refused = settings_of(terminal, &var held, ROOM)
+    let applying = apply_of(terminal, &bytes, size)
+    print("raw: settings {refused} and nothing written {untouched(&held)}, apply {applying}, still raw {raw == 0 && probe_term_is_raw(terminal) != 0}, untouched {probe_term_diff(terminal, 1) == 0}")
+    let back = __saw_rt_terminal_set_raw(terminal, 0)
+    print("raw: back {back}, as it was {probe_term_diff(terminal, 0) == 0}, settings ok {settings_answer(terminal) == size}, apply ok {apply_of(terminal, &bytes, size)}")
+}
