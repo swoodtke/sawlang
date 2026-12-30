@@ -39,6 +39,8 @@ RT = os.path.join(REPO, "runtime")
 ABI_DOC = os.path.join(RT, "ABI.md")
 SHIM = os.path.join(RT, "shim.c")
 SAW_FILE = os.path.join(REPO, "compiler", "typecheck", "src", "runtimeabi.saw")
+# The provider every std call was tried over: each seam outside `core` answers there.
+PROVIDER = os.path.join(REPO, "compiler", "tests", "run", "probes", "unsupported_provider.saw")
 
 # The frozen runtime ABI: the functions a runtime implements and the compiler
 # only declares and calls. It is stated here, apart from ABI.md, so that
@@ -657,6 +659,59 @@ def saw_text(rows):
     return "".join(out)
 
 
+# The seams whose provider answer is not the table's default, each with why.
+PROVIDER_EXCEPTIONS = {
+    "__saw_rt_offload_pipe_fd": "the provider runs each offload in place, so no park asks for a job's pipe; "
+                                "the table's `panic` is for a seam only a refused call could reach",
+}
+
+_PROVIDER_FUNCTION = re.compile(r'@export\("(__saw_rt_[A-Za-z0-9_]+)"\)\nfunc [^\n]*\{\n(.*?)^\}', re.S | re.M)
+
+
+def provider_answer(body):
+    """The table's word for the answer the provider body `body` ends in."""
+    lines = [line.strip() for line in body.split("\n") if line.strip()]
+    if not lines:
+        return "empty"
+    last = lines[-1]
+    if last == "0 - TAG":
+        return "-Unsupported"
+    if last in ("0", "-1"):
+        return last
+    if last.startswith("0 as UnsafePointer") and len(lines) > 1 and lines[-2] == "status_out[0] = TAG":
+        return "null"
+    if last.startswith("panic("):
+        return "panic"
+    if last.startswith("provider_offload_"):
+        return "in-place"
+    return "an answer of its own: %s" % last
+
+
+def provider_failures(marks=None, path=PROVIDER):
+    """The seams outside `core` whose answer in the provider at `path` is not the
+    table's default: one missing there, or answering something else, fails by name,
+    but for `PROVIDER_EXCEPTIONS`. `marks` is `abi_groups`' seam to (group, answer)."""
+    if marks is None:
+        marks = abi_groups()[1]
+    with open(path) as fh:
+        text = fh.read()
+    answers = {m.group(1): provider_answer(m.group(2)) for m in _PROVIDER_FUNCTION.finditer(text)}
+    failures = []
+    for seam in sorted(marks):
+        mark = marks[seam]
+        if not mark or not mark[0] or mark[0] == CORE_GROUP:
+            continue
+        if seam in PROVIDER_EXCEPTIONS:
+            continue
+        if seam not in answers:
+            failures.append("`%s` (group `%s`, default `%s`) has no body in %s"
+                            % (seam, mark[0], mark[1], os.path.relpath(path, REPO)))
+        elif answers[seam] != mark[1]:
+            failures.append("`%s` (group `%s`) has the default `%s` and the provider answers `%s`"
+                            % (seam, mark[0], mark[1], answers[seam]))
+    return failures
+
+
 def check():
     """(failures, counts): the Saw table against a fresh reading, and the tree
     against the table."""
@@ -664,6 +719,7 @@ def check():
     failures = ["runtime table: `%s` has no signature in runtime/ABI.md" % name for name in missing]
     failures += consistency(rows)
     failures += ["runtime table: %s" % f for f in group_failures()]
+    failures += ["runtime table: %s" % f for f in provider_failures()]
     try:
         with open(SAW_FILE) as fh:
             current = fh.read()

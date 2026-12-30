@@ -1,0 +1,563 @@
+// The runtime's groups in the backend, as runtime/ABI.md's "Groups" has them.
+// With `--runtime=LIST` a program is judged by what its runtime says: a seam of a
+// group it provides is owed whole, a seam of a group it answers "not supported"
+// for gets a body written into the program, and a seam of any other group may
+// not be reached. With no list nothing here runs and the module is as it was.
+// (SL-1483)
+
+import sawllvm.attributes.{ll_function_attributes}
+// For the extensions writing a body: `text_bytes` and `debug_artificial`.
+import sawllvm.debug.{LL_DEBUG_FIRST}
+import sawllvm.module.{LlEmitter, ll_export_symbol}
+import sawllvm.prims.{ll_parts_helper_prefix}
+import sawmir.model.{MirTermKind}
+import sawmono.program.{MonoItemKind, MonoProgram}
+import sawresolve.model.{ResModuleKind}
+// For the extension answering `node_module`.
+import sawtypecheck.checks.{tc_check_unsafe}
+import sawtypecheck.runtimeabi.{tc_runtime_abi_rows, tc_runtime_seam_groups}
+
+// The tag `Unsupported` has in runtime/ABI.md's table of portable tags.
+static LL_UNSUPPORTED_TAG: Int = 25
+
+// The one function that every default of the answer `panic` calls, so that the
+// seams' texts are all a program pays for.
+func ll_unreachable_seam() -> String {
+    "__saw_unsupported_seam"
+}
+
+// Every seam by name: its group and default answer (the table's two columns,
+// `tc_runtime_seam_groups`) and its parameters and result (`tc_runtime_abi_rows`).
+struct LlGroupTable {
+    index: Map<String, Int>
+    groups: Vector<String>
+    answers: Vector<String>
+    abi_index: Map<String, Int>
+    params: Vector<String>
+    results: Vector<String>
+}
+
+extension LlGroupTable: NoCopy {}
+
+func ll_group_table() -> LlGroupTable {
+    var names = Vector<String>()
+    var groups = Vector<String>()
+    var answers = Vector<String>()
+    tc_runtime_seam_groups(&var names, &var groups, &var answers)
+    var index = Map<String, Int>()
+    var k = 0
+    while k < names.len() {
+        let _ = try! index.insert(names[k], k)
+        k = k + 1
+    }
+    var abi_names = Vector<String>()
+    var params = Vector<String>()
+    var results = Vector<String>()
+    var owners = Vector<String>()
+    var defaults = Vector<String>()
+    tc_runtime_abi_rows(&var abi_names, &var params, &var results, &var owners, &var defaults)
+    var abi_index = Map<String, Int>()
+    k = 0
+    while k < abi_names.len() {
+        let _ = try! abi_index.insert(abi_names[k], k)
+        k = k + 1
+    }
+    LlGroupTable(index: move index, groups: move groups, answers: move answers, abi_index: move abi_index,
+                 params: move params, results: move results)
+}
+
+// The groups a comma-separated list names.
+func ll_group_names(text: String) -> Vector<String> {
+    var out = Vector<String>()
+    if text.len() == 0 {
+        return move out
+    }
+    for name in try! text.split(",") {
+        try! out.push(name)
+    }
+    move out
+}
+
+// What a seam is as the module declares it: its result type and each
+// parameter's type, read from the declaration line (`declare RESULT @NAME(TYPE, ...)`).
+struct LlSeamShape {
+    result: String
+    params: Vector<String>
+}
+
+extension LlSeamShape: NoCopy {}
+
+func ll_seam_shape(line: String) -> LlSeamShape {
+    var params = Vector<String>()
+    let at = line.index_of(" @") ?? line.len()
+    let head = line.substring(0, at)
+    let result_at = head.last_index_of(32) ?? 0
+    let result = if head.starts_with("declare ") { head.substring(result_at + 1, head.len()) } else { "void" }
+    let open = line.index_of(40) ?? line.len()
+    let close = line.last_index_of(41) ?? line.len()
+    if open + 1 < close {
+        for one in try! line.substring(open + 1, close).split(",") {
+            let word = one.trim()
+            let stop = word.index_of(32) ?? word.len()
+            try! params.push(word.substring(0, stop))
+        }
+    }
+    LlSeamShape(result: result, params: move params)
+}
+
+// `(word, word) -> word`, the signature runtime/ABI.md's table gives `symbol`.
+func ll_seam_signature(table: &LlGroupTable, symbol: String) -> String {
+    let at = table.abi_index.get(symbol) ?? -1
+    if at < 0 {
+        return ""
+    }
+    var out = StringBuilder()
+    try! out.append("(")
+    try! out.append(table.params[at])
+    try! out.append(") -> ")
+    try! out.append(table.results[at])
+    out.build()
+}
+
+// The seam symbols the program itself exports.
+func ll_exported_seams(mono: &MonoProgram) -> Vector<String> {
+    var out = Vector<String>()
+    var x = 0
+    while x < mono.export_items.len() {
+        try! out.push(ll_export_symbol(&mono, mono.export_items[x]))
+        x = x + 1
+    }
+    move out
+}
+
+// Whether module `m` is std's or the builtin module's.
+func ll_std_module(mono: &MonoProgram, m: Int) -> Bool {
+    let kind = mono.dp.bc.mir.tc.res.module(m).kind
+    kind == ResModuleKind.Std || kind == ResModuleKind.Builtin
+}
+
+// The extern item that declares `symbol`, or -1.
+func ll_extern_item(mono: &MonoProgram, symbol: String) -> Int {
+    var k = 0
+    while k < mono.items.len() {
+        let it = mono.items[k]
+        if it.kind == MonoItemKind.Extern && it.decl >= 0 {
+            let name = mono.dp.bc.mir.tc.res.name_text(mono.dp.bc.mir.tc.res.decls[it.decl].name)
+            if name.equals(symbol) {
+                return k
+            }
+        }
+        k = k + 1
+    }
+    -1
+}
+
+// The item whose body is MIR function `f`, or -1.
+func ll_function_item(mono: &MonoProgram, f: Int) -> Int {
+    if f < 0 {
+        return -1
+    }
+    var k = 0
+    while k < mono.items.len() {
+        if mono.items[k].body == f {
+            return k
+        }
+        k = k + 1
+    }
+    -1
+}
+
+// THE PROGRAM'S LINE FOR A SEAM: walks the chain of items that first reached
+// item `k` (the worklist reaches items breadth first, so a chain is a shortest
+// one from the roots) to the first item the program itself calls, and returns
+// the node of that call in `site` and the item called in `call`; -1 for each
+// when no line of the program is on the chain.
+func ll_program_call(mono: &MonoProgram, k: Int, site: &var Int, call: &var Int) {
+    site = -1
+    call = -1
+    // A seam the program's own function calls has no node of its own on the
+    // chain (an extern item records the item that reached it, not the call).
+    if k >= 0 && mono.items[k].kind == MonoItemKind.Extern && mono.items[k].origin >= 0 {
+        let node = ll_call_node(&mono, mono.items[k].origin, k)
+        if node >= 0 && not ll_std_module(&mono, mono.dp.bc.mir.tc.node_module(node)) {
+            site = node
+            call = k
+            return
+        }
+    }
+    var at = k
+    while at >= 0 {
+        let it = mono.items[at]
+        let n = it.origin_node
+        if n >= 0 {
+            let m = mono.dp.bc.mir.tc.node_module(n)
+            if m >= 0 && not ll_std_module(&mono, m) {
+                site = n
+                call = at
+                return
+            }
+        }
+        at = it.origin
+    }
+}
+
+// The node of the first call in item `from`'s body that calls item `target`, or -1.
+func ll_call_node(mono: &MonoProgram, from: Int, target: Int) -> Int {
+    if from < 0 || mono.items[from].body < 0 {
+        return -1
+    }
+    let info = mono.dp.bc.mir.funcs[mono.items[from].body]
+    var b = 0
+    while b < info.block_count {
+        let block = mono.dp.bc.mir.blocks[info.block_first + b]
+        b = b + 1
+        if block.term == MirTermKind.Call && mono.call_item(block.call) == target {
+            return mono.dp.bc.mir.calls[block.call].node
+        }
+    }
+    -1
+}
+
+// One call of the program, and what it reaches of a group the runtime says
+// nothing about.
+struct LlGroupReach {
+    site: Int
+    call: Int
+    group: String
+    // The seams, each in backquotes, separated by commas, and how many.
+    seams: String
+    count: Int
+}
+
+extension LlGroupReach: NoCopy {}
+
+// THE GROUPS' FUNNEL: judges every runtime seam the module declares and does
+// not define, by the group the table gives it and the runtime's two lists, in
+// one pass:
+//   - a seam of a group in `provided`, in a whole program, is owed: the owed
+//     seams the program does not define are all refused, reached or not
+//     (`provider.missing-seam`), but for the `empty` defaults of `core`;
+//   - a seam of a group in `unsupported` that the program reaches is defined
+//     here with the table's answer, an ordinary definition;
+//   - a seam of any other group that the program reaches is refused, at the
+//     line of the program that reaches it (`provider.unnamed-group`).
+// A seam in no group is left to `ll_check_provider_seams`. `whole` says the
+// module is a whole program with its runtime in it, which is the case that
+// owes every seam of the groups its runtime provides.
+// ENTRY POINTS:
+//     llvm_emit_leveled
+public func ll_runtime_groups(mono: &var MonoProgram, e: &var LlEmitter, provided_text: String,
+                              unsupported_text: String, whole: Bool) {
+    let table = ll_group_table()
+    let provided = ll_group_names(provided_text)
+    let unsupported = ll_group_names(unsupported_text)
+    let exported = ll_exported_seams(&mono)
+    let entry = mono.dp.bc.mir.tc.entry_module_index()
+    let root = mono.dp.bc.mir.tc.res.module(entry).root
+    // What the program reaches and nobody defines, in first-use order.
+    let reached = e.externs.copy()
+    let nodes = e.extern_nodes.copy()
+    var filled = Vector<String>()
+    var reaches = Vector<LlGroupReach>()
+    var k = 0
+    while k < reached.len() {
+        let symbol = reached[k]
+        let declared_in = e.extern_funcs[k]
+        let line = e.extern_lines[k]
+        let declared_at = nodes[k]
+        k = k + 1
+        let at = table.index.get(symbol) ?? -1
+        if at < 0 || table.groups[at].len() == 0 {
+            continue
+        }
+        let group = table.groups[at]
+        let answer = table.answers[at]
+        if provided.contains(&group) {
+            if whole && answer.equals("empty") && not exported.contains(&symbol) {
+                try! filled.push(symbol)
+                ll_write_default(&var e, &mono, &table, symbol, answer, group, line)
+            }
+        } else if unsupported.contains(&group) {
+            try! filled.push(symbol)
+            ll_write_default(&var e, &mono, &table, symbol, answer, group, line)
+        } else {
+            var from = ll_extern_item(&mono, symbol)
+            if from < 0 {
+                from = ll_function_item(&mono, declared_in)
+            }
+            var site = -1
+            var call = -1
+            ll_program_call(&mono, from, &var site, &var call)
+            // A seam the backend declares at a call of the program is reported
+            // at that call, not at the call of the function around it.
+            if declared_at >= 0 && not ll_std_module(&mono, mono.dp.bc.mir.tc.node_module(declared_at)) {
+                site = declared_at
+                call = -1
+            }
+            // One mistake, one message: a blocking call already refused by
+            // `extern.blocking-without-threads` owns the std seams its offload reaches.
+            if site >= 0 && e.blocked_nodes.contains(&site) {
+                continue
+            }
+            var found = -1
+            var r = 0
+            while r < reaches.len() {
+                if reaches[r].site == site && reaches[r].call == call && reaches[r].group.equals(group) {
+                    found = r
+                }
+                r = r + 1
+            }
+            if found < 0 {
+                try! reaches.push(LlGroupReach(site: site, call: call, group: group, seams: "`{symbol}`", count: 1))
+            } else {
+                reaches[found].seams = "{reaches[found].seams}, `{symbol}`"
+                reaches[found].count = reaches[found].count + 1
+            }
+        }
+    }
+    if whole {
+        ll_refuse_missing_seams(&var mono, &table, &provided, &exported, root)
+    }
+    var r = 0
+    while r < reaches.len() {
+        ll_refuse_unnamed_group(&var mono, &reaches[r], provided_text, unsupported_text, root)
+        r = r + 1
+    }
+    e.drop_declarations(&filled)
+    // What this funnel judged is not `ll_check_provider_seams`'s to refuse again.
+    var rest = Vector<String>()
+    var rest_lines = Vector<String>()
+    var rest_funcs = Vector<Int>()
+    var rest_nodes = Vector<Int>()
+    k = 0
+    while k < e.externs.len() {
+        let symbol = e.externs[k]
+        let at = table.index.get(symbol) ?? -1
+        if at < 0 || table.groups[at].len() == 0 {
+            try! rest.push(symbol)
+            try! rest_lines.push(e.extern_lines[k])
+            try! rest_funcs.push(e.extern_funcs[k])
+            try! rest_nodes.push(e.extern_nodes[k])
+        }
+        k = k + 1
+    }
+    e.externs = move rest
+    e.extern_lines = move rest_lines
+    e.extern_funcs = move rest_funcs
+    e.extern_nodes = move rest_nodes
+}
+
+// Every seam of a group the runtime provides that the program does not
+// export, refused once, for a whole program: the runtime named the group, so
+// it owes the group whole whether or not this program reaches a seam of it.
+func ll_refuse_missing_seams(mono: &var MonoProgram, table: &LlGroupTable, provided: &Vector<String>,
+                             exported: &Vector<String>, root: Int) {
+    var names = Vector<String>()
+    var groups = Vector<String>()
+    var answers = Vector<String>()
+    tc_runtime_seam_groups(&var names, &var groups, &var answers)
+    var k = 0
+    while k < names.len() {
+        let symbol = names[k]
+        let group = groups[k]
+        let answer = answers[k]
+        k = k + 1
+        if group.len() == 0 || not provided.contains(&group) || exported.contains(&symbol) || answer.equals("empty") {
+            continue
+        }
+        var msg = StringBuilder()
+        if group.equals("core") {
+            try! msg.append("every runtime owes the group `core`, and this one does not define the seam `")
+        } else {
+            try! msg.append("the runtime names the group `")
+            try! msg.append(group)
+            try! msg.append("` and does not define the seam `")
+        }
+        try! msg.append(symbol)
+        try! msg.append("`: export it as `")
+        try! msg.append(ll_seam_signature(&table, symbol))
+        try! msg.append("` (runtime/ABI.md says what it answers")
+        if answer.equals("-Unsupported") {
+            try! msg.append(", and -25 is \"not supported\"")
+        }
+        try! msg.append(")")
+        if not group.equals("core") {
+            try! msg.append(", or take `")
+            try! msg.append(group)
+            try! msg.append("` out of the runtime's groups")
+        }
+        mono.refuse(root, "provider.missing-seam", msg.build())
+    }
+}
+
+// The refusal of a call of the program that reaches seams of `reach.group`,
+// which the runtime names in neither list.
+func ll_refuse_unnamed_group(mono: &var MonoProgram, reach: &LlGroupReach, provided_text: String,
+                             unsupported_text: String, root: Int) {
+    var msg = StringBuilder()
+    if reach.call >= 0 && mono.items[reach.call].kind == MonoItemKind.Extern {
+        try! msg.append("the program calls the runtime seam")
+    } else if reach.call >= 0 {
+        let it = mono.items[reach.call]
+        let name = if it.kind == MonoItemKind.Function { mono.instance_text(reach.call) } else { mono.item_name(reach.call) }
+        try! msg.append("the program calls `")
+        try! msg.append(name)
+        try! msg.append("`, which reaches the runtime seam")
+    } else {
+        try! msg.append("the program reaches the runtime seam")
+    }
+    if reach.count > 1 {
+        try! msg.append("s")
+    }
+    try! msg.append(" ")
+    try! msg.append(reach.seams)
+    try! msg.append(" of the group `")
+    try! msg.append(reach.group)
+    try! msg.append("`, and the runtime (--runtime=")
+    try! msg.append(provided_text)
+    if unsupported_text.len() > 0 {
+        try! msg.append(" --runtime-unsupported=")
+        try! msg.append(unsupported_text)
+    }
+    try! msg.append(") neither provides that group nor answers \"not supported\" for it: add `")
+    try! msg.append(reach.group)
+    try! msg.append("` to --runtime and define its functions, or to --runtime-unsupported, or leave the call out")
+    mono.refuse(if reach.site >= 0 { reach.site } else { root }, "provider.unnamed-group", msg.build())
+}
+
+// Writes the definition of seam `symbol`, declared by `line`, with the table's
+// `answer`, into `e`'s definitions.
+func ll_write_default(e: &var LlEmitter, mono: &MonoProgram, table: &LlGroupTable, symbol: String, answer: String,
+                      group: String, line: String) {
+    let shape = ll_seam_shape(line)
+    var out = StringBuilder()
+    try! out.append("define ")
+    try! out.append(e.preemption())
+    try! out.append(shape.result)
+    try! out.append(" @")
+    try! out.append(symbol)
+    try! out.append("(")
+    var p = 0
+    while p < shape.params.len() {
+        if p > 0 {
+            try! out.append(", ")
+        }
+        try! out.append(shape.params[p])
+        try! out.append(" %p")
+        try! out.append(p + 1)
+        p = p + 1
+    }
+    try! out.append(")")
+    try! out.append(ll_function_attributes(""))
+    try! out.append(" \{\nentry:\n")
+    let result = shape.result
+    if answer.equals("empty") {
+        try! out.append("  ret void\n")
+    } else if answer.equals("-Unsupported") {
+        try! out.append("  ret ")
+        try! out.append(result)
+        try! out.append(" -")
+        try! out.append(LL_UNSUPPORTED_TAG)
+        try! out.append("\n")
+    } else if answer.equals("0") || answer.equals("-1") {
+        try! out.append("  ret ")
+        try! out.append(result)
+        try! out.append(" ")
+        try! out.append(answer)
+        try! out.append("\n")
+    } else if answer.equals("null") {
+        // The last parameter is `status_out`, a word the tag is written through.
+        try! out.append("  store ")
+        try! out.append(e.word)
+        try! out.append(" ")
+        try! out.append(LL_UNSUPPORTED_TAG)
+        try! out.append(", ptr %p")
+        try! out.append(shape.params.len())
+        try! out.append("\n  ret ptr null\n")
+    } else if answer.equals("panic") {
+        var text = StringBuilder()
+        try! text.append("`")
+        try! text.append(symbol)
+        try! text.append("` is of the group `")
+        try! text.append(group)
+        try! text.append("`, which this runtime does not provide, and only a call of that group can hand it what it takes")
+        let bytes = e.text_bytes(text.build())
+        let global = e.pooled(&bytes, false, 0)
+        ll_declare_unreachable_seam(&var e, &mono)
+        try! out.append("  call void @")
+        try! out.append(ll_unreachable_seam())
+        try! out.append("(ptr ")
+        try! out.append(global)
+        try! out.append(", ")
+        try! out.append(e.word)
+        try! out.append(" ")
+        try! out.append(bytes.len())
+        try! out.append(")\n  unreachable\n")
+    } else if answer.equals("in-place") {
+        try! out.append(ll_in_place_body(e.word, symbol))
+    }
+    try! out.append("\}\n\n")
+    try! e.defs.append(e.debug_artificial(&mono, out.build()))
+}
+
+// The body of an offload seam that runs the call on the caller's thread: the
+// job word is the call's result (runtime/ABI.md, "Blocking-extern offload").
+func ll_in_place_body(word: String, symbol: String) -> String {
+    var out = StringBuilder()
+    if symbol.ends_with("offload_start") {
+        try! out.append("  %fn = inttoptr ")
+        try! out.append(word)
+        try! out.append(" %p1 to ptr\n  %result = call ")
+        try! out.append(word)
+        try! out.append(" %fn(")
+        try! out.append(word)
+        try! out.append(" %p2)\n  store ")
+        try! out.append(word)
+        try! out.append(" %result, ptr %p4\n  ret ")
+        try! out.append(word)
+        try! out.append(" 0\n")
+    } else if symbol.ends_with("offload_done") {
+        try! out.append("  ret ")
+        try! out.append(word)
+        try! out.append(" 1\n")
+    } else {
+        try! out.append("  ret ")
+        try! out.append(word)
+        try! out.append(" %p1\n")
+    }
+    out.build()
+}
+
+// Defines the one function the `panic` defaults share, once.
+func ll_declare_unreachable_seam(e: &var LlEmitter, mono: &MonoProgram) {
+    let name = ll_unreachable_seam()
+    var k = 0
+    while k < e.declared.len() {
+        if e.declared[k].equals(name) {
+            return
+        }
+        k = k + 1
+    }
+    try! e.declared.push(name)
+    var panic = StringBuilder()
+    try! panic.append("declare void @__saw_rt_panic(ptr, ")
+    try! panic.append(e.word)
+    try! panic.append(")")
+    e.declare("__saw_rt_panic", panic.build())
+    var out = StringBuilder()
+    try! out.append("define internal void @")
+    try! out.append(name)
+    try! out.append("(ptr %text, ")
+    try! out.append(e.word)
+    try! out.append(" %length)")
+    try! out.append(ll_function_attributes("noreturn"))
+    try! out.append(" \{\nentry:\n  call void @__saw_rt_panic(ptr %text, ")
+    try! out.append(e.word)
+    try! out.append(" %length)\n  unreachable\n\}\n\n")
+    try! e.defs.append(e.debug_artificial(&mono, out.build()))
+}
+
+// Whether comma-separated `text` lists group `name`.
+public func ll_group_listed(text: String, name: String) -> Bool {
+    ll_group_names(text).contains(&name)
+}

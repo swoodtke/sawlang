@@ -1,0 +1,78 @@
+// probe: module
+// about: a provider of the group `core` whole, bar the three seams whose default is an empty body, over `cooperative_executor_seams`: the runtime a build names with `--runtime=core` (SL-1483)
+// `cooperative_executor_seams` holds the executor's set; this module adds the rest of `core`, each
+// seam answering what a system with one thread and nothing else does. `thread_yield` is left out, so
+// a program that reaches it gets the default `empty` body. `runtime_group_defaults.saw` and its
+// siblings build against it.
+import cooperative_executor_seams.{stamp_raw_code}
+
+extern "C" {
+    func exit(status: Int32) safe -> Never
+}
+
+// The raw code the last failing seam left (`cooperative_executor_seams.stamp_raw_code`).
+public func core_provider_stamp(code: Int) unsafe {
+    stamp_raw_code(code)
+}
+
+@export("__saw_rt_clock_realtime_nanos")
+func provided_clock_realtime_nanos() unsafe -> Int64 {
+    0
+}
+
+@export("__saw_rt_core_count")
+func provided_core_count() unsafe -> Int {
+    1
+}
+
+@export("__saw_rt_descriptor_close")
+func provided_descriptor_close(fd: Int) unsafe -> Int {
+    0
+}
+
+@export("__saw_rt_exit")
+func provided_exit(status: Int) -> Never {
+    exit(status as Int32)
+}
+
+@export("__saw_rt_lock_owner")
+func provided_lock_owner() unsafe -> Int {
+    1
+}
+
+@export("__saw_rt_lock_try_acquire")
+func provided_lock_try_acquire(state: UnsafePointer<Int>) unsafe -> Int {
+    1
+}
+
+@export("__saw_rt_op_budget_reset")
+func provided_op_budget_reset() unsafe {
+}
+
+@export("__saw_rt_op_budget_tick")
+func provided_op_budget_tick() unsafe -> Int {
+    0
+}
+
+@export("__saw_rt_output_try_lock")
+func provided_output_try_lock() unsafe -> Int {
+    1
+}
+
+@export("__saw_rt_reactor_register")
+func provided_reactor_register(r: Int, fd: Int, write: Int, token: Int) unsafe -> Int {
+    0
+}
+
+@export("__saw_rt_reactor_unregister")
+func provided_reactor_unregister(r: Int, fd: Int, write: Int) unsafe {
+}
+
+@export("__saw_rt_release_text")
+func provided_release_text(text: UnsafePointer<Int8>) unsafe {
+}
+
+@export("__saw_rt_unix_timestamp_secs")
+func provided_unix_timestamp_secs() unsafe -> Int64 {
+    0
+}

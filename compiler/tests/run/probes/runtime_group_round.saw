@@ -1,0 +1,72 @@
+// probe: module
+// about: the calls `runtime_group_defaults.saw` and `runtime_group_sawos.saw` make of every group a runtime may leave out, each printing what it answers (SL-1483)
+// Each call that can fail prints its error and the code of it; `exists` and `contains`, which have
+// no error to give, print what they answer.
+import std.account.{Account}
+import std.console
+import std.directory.{Directory}
+import std.env.{Env}
+import std.file.{File}
+import std.net.{TcpStream}
+import std.path.{Path}
+import std.process.{Command, Process}
+import std.signal.{Signal, SignalWatch}
+import std.systemerror.{SystemError}
+import std.terminal.{Terminal}
+import std.thread.{Thread}
+
+func said<T>(label: String, result: Result<T, SystemError>) {
+    match result {
+        case Ok(_) -> print("{label}: ok"),
+        case Err(e) -> print("{label}: {e}, code {e.code()}")
+    }
+}
+
+public func round() unsafe {
+    let path = Path(s: "/tmp/no-such-file-1483")
+    match TcpStream.connect("127.0.0.1", port: 9) {
+        case Ok(_) -> print("net: ok"),
+        case Err(e) -> print("net: {e}")
+    }
+    match TcpStream.connect("localhost", port: 9) {
+        case Ok(_) -> print("net by name: ok"),
+        case Err(e) -> print("net by name: {e}")
+    }
+    match SignalWatch.watch(Signal.Interrupt) {
+        case Ok(_) -> print("signal: ok"),
+        case Err(e) -> print("signal: {e}")
+    }
+    said("symbolic link", File.read_symbolic_link(path))
+    said("file", File.open(path))
+    said("list", Directory.list(Path(s: "/")))
+    said("current", Directory.current())
+    said("canonical", Path(s: "/tmp").canonical())
+    said("env get", Env.get("HOME"))
+    said("env set", Env.set("SL1483", "x"))
+    said("variables", Env.variables())
+    said("system", Env.system())
+    said("executable", Env.executable_path())
+    said("account", Account.user_name(0))
+    said("terminal", Terminal.controlling())
+    said("command", Command("true").output())
+    said("identity", Process.identity())
+    said("process exists", Process.exists(1))
+    said("line", console.read_line())
+    print("exists: {File.exists(Path(s: "/tmp"))}, contains HOME: {Env.contains("HOME")}")
+    print("stdin is a terminal: {File.stdin().is_terminal()}")
+    match Thread.spawn({ 1 }) {
+        case Ok(var t) -> t.detach(),
+        case Err(e) -> print("thread: {e}")
+    }
+}
+
+// The program of the two probes, started by their `main`s: once on the main thread and once in a task.
+public func rounds() unsafe {
+    print("outside a task")
+    round()
+    print("in a task")
+    var group = TaskGroup()
+    let handle = group.spawn(round())
+    handle.join()
+    print("end")
+}

@@ -1,0 +1,13 @@
+// probe: custom
+// about: the program of `runtime_group_defaults.saw` over a runtime that provides `core`, `threads`, `files` and `environment` and answers "not supported" for the rest, as sawos's lists do: the groups it provides are its own bodies, the others the compiler's, and the program prints the same (SL-1483)
+// c helper: environment_provider.c
+// Built with `--runtime=core,threads,files,environment` and the other four groups in `--runtime-unsupported`,
+// against `groups_provider`, whose bodies for the three groups each answer `Unsupported`, and the offload
+// helper that runs a call in place.
+import groups_provider.{groups_provider_stamp}
+import runtime_group_round.{rounds}
+
+func main() unsafe {
+    groups_provider_stamp(6)
+    rounds()
+}

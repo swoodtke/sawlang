@@ -1,0 +1,31 @@
+// probe: custom
+// about: a task that calls the program's own `blocking` function is refused at the build when the runtime's lists do not provide `threads`, at the line of the call, whether `threads` is in `--runtime-unsupported` or in neither list; a runtime that provides it builds the same program; that refusal is the whole account of the task's call, while a `Thread.spawn` of the same program keeps its own `provider.unnamed-group` record at its own line (SL-1483)
+// Built over `core_provider`, which has no thread seam: with `--runtime=core,threads` and `-c`
+// (the control) the object leaves the offload seams to the link. `check_runtime_group_refusals` holds both.
+import core_provider.{core_provider_stamp}
+import std.thread.{Thread}
+
+extern "C" {
+    blocking func usleep(microseconds: UInt32) safe -> Int32
+}
+
+func work() -> Int {
+    let _ = usleep(10)
+    1
+}
+
+func spawn_one() {
+    match Thread.spawn({ 1 }) {
+        case Ok(var t) -> t.detach(),
+        case Err(e) -> print("thread: {e}")
+    }
+}
+
+func main() unsafe {
+    core_provider_stamp(0)
+    spawn_one()
+    var group = TaskGroup()
+    let handle = group.spawn(work())
+    handle.join()
+    print("done")
+}

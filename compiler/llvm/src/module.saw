@@ -32,6 +32,24 @@ public struct LlEmitter {
     // Each symbol the module declares and does not define, in first-use
     // order: what its link must supply.
     externs: Vector<String>
+    // By extern, the declaration line it was declared with and the MIR
+    // function being written when it was (-1 for none), which the runtime
+    // groups' funnel reads (`ll_runtime_groups`).
+    extern_lines: Vector<String>
+    extern_funcs: Vector<Int>
+    // By extern, the node of the program's call that made the backend declare
+    // it (-1 for none): a seam the backend writes a call of itself, which the
+    // function being written does not say the line of.
+    extern_nodes: Vector<Int>
+    // The node `declare` records for the next seam it declares.
+    declare_node: Int
+    // The nodes of the blocking calls refused by `extern.blocking-without-threads`,
+    // whose offload seams std reaches on their account and nobody asked for.
+    blocked_nodes: Vector<Int>
+    // Whether the build names its runtime's groups, and whether it provides
+    // `threads` (`ll_runtime_groups`).
+    groups_named: Bool
+    threads_provided: Bool
     // The byte constants made so far, by their `c"..."` text, and whether
     // each is a String literal block.
     pool_texts: Vector<String>
@@ -234,7 +252,9 @@ public func ll_lowering(coro: &CoroProgram) -> LlLowering {
 extension LlEmitter {
     public init(lowering: LlLowering) -> LlEmitter {
         LlEmitter(globals: StringBuilder(), decls: StringBuilder(), defs: StringBuilder(), declared: Vector<String>(),
-                  externs: Vector<String>(), pool_texts: Vector<String>(), pool_blocks: Vector<Bool>(), statics: Vector<Int>(),
+                  externs: Vector<String>(), extern_lines: Vector<String>(), extern_funcs: Vector<Int>(),
+                  extern_nodes: Vector<Int>(), declare_node: -1, blocked_nodes: Vector<Int>(),
+                  groups_named: false, threads_provided: false, pool_texts: Vector<String>(), pool_blocks: Vector<Bool>(), statics: Vector<Int>(),
                   try_errors: Vector<Int>(), parts_shapes: Vector<String>(), parts_names: Vector<String>(), shape_kinds: Vector<Vector<Int>>(),
                   shape_types: Vector<Vector<Int>>(), current: -1,
                   body: StringBuilder(), allocas: StringBuilder(), temps: 0, labels: 0, sret: false, refused: false,
@@ -797,6 +817,9 @@ extension LlEmitter {
         }
         try! self.declared.push(name)
         try! self.externs.push(name)
+        try! self.extern_lines.push(line)
+        try! self.extern_funcs.push(self.current)
+        try! self.extern_nodes.push(self.declare_node)
         // An intrinsic names no symbol, so it takes no preemption specifier.
         if self.image && line.starts_with("declare ") && not name.starts_with("llvm.") {
             try! self.decls.append("declare ")
@@ -806,6 +829,37 @@ extension LlEmitter {
             try! self.decls.append(line)
         }
         try! self.decls.append("\n")
+    }
+
+    // `declare` for a seam the backend writes a call of itself at `node`, a
+    // call of the program or of std: the node is the line a refusal names.
+    public func declare_at(&var self, node: Int, name: String, line: String) {
+        self.declare_node = node
+        self.declare(name, line)
+        self.declare_node = -1
+    }
+
+    // Drops the declarations of `names`, each of which the module now defines.
+    public func drop_declarations(&var self, names: &Vector<String>) {
+        if names.is_empty() {
+            return
+        }
+        let text = self.decls.build()
+        self.decls = StringBuilder()
+        for line in text.lines() {
+            var dropped = false
+            if line.starts_with("declare ") {
+                let at = line.index_of(" @") ?? 0
+                let open = line.index_of(40) ?? 0
+                if at > 0 && open > at {
+                    dropped = names.contains(&line.substring(at + 2, open))
+                }
+            }
+            if not dropped {
+                try! self.decls.append(line)
+                try! self.decls.append("\n")
+            }
+        }
     }
 
     // Records that the module defines symbol `name` itself, so an `extern`

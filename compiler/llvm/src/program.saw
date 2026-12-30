@@ -10,6 +10,7 @@ import sawllvm.calls.{ll_block}
 import sawllvm.closures.{ll_env_lead}
 import sawllvm.debug.{LL_DEBUG_FIRST}
 import sawllvm.erased.{ll_drop_nothing}
+import sawllvm.groups.{ll_group_listed, ll_runtime_groups}
 import sawllvm.prims.{LL_FAIL_KINDS, LL_FAIL_PART_SIZE, LL_MESSAGE_LIMIT, LL_PART_BOOL, LL_PART_SIGNED,
                           LL_PART_SIGNED_WIDE, LL_PART_UNSIGNED, LL_PART_UNSIGNED_WIDE, ll_fail_reason,
                           ll_fail_symbol}
@@ -55,11 +56,16 @@ public func llvm_emit_program(mono: &var MonoProgram, target: &var Target, lower
 // `llvm_emit_program` with per-function levels: `speed` is the pipeline's
 // flag, the one clang runs, `base` the level every function no list names
 // compiles at, and `levels` the level of each item (`ll_resolve_levels`), or
-// empty when no list names a function.
+// empty when no list names a function. With `provided` and `unsupported`, the
+// groups the runtime provides and answers "not supported" for, the module is
+// judged by them (`ll_runtime_groups`).
 public func llvm_emit_leveled(mono: &var MonoProgram, target: &var Target, lowering: LlLowering, speed: String,
                               base: String, levels: Vector<LlLevel>, module_triple: String, debug: Bool,
-                              cpu: String, features: String, object: Bool, included: Bool = false) -> String {
+                              cpu: String, features: String, object: Bool, included: Bool = false,
+                              provided: String = "", unsupported: String = "") -> String {
     var e = LlEmitter(lowering: move lowering)
+    e.groups_named = provided.len() > 0
+    e.threads_provided = ll_group_listed(provided, "threads")
     e.builtins = ll_builtin_items(&mono)
     e.levels = move levels
     e.base_optnone = base.equals("-O0") && not speed.equals("-O0")
@@ -300,6 +306,9 @@ public func llvm_emit_leveled(mono: &var MonoProgram, target: &var Target, lower
     // functions' values, each called through a thunk under the closure one.
     e.emit_code_thunks(&var mono, &var target)
     e.emit_value_thunks(&var mono, &var target)
+    if provided.len() > 0 {
+        ll_runtime_groups(&var mono, &var e, provided, unsupported, profile.defines_every_seam() && not object)
+    }
     if profile.defines_every_seam() && not object {
         ll_check_provider_seams(&var mono, &e, included)
     }

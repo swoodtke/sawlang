@@ -41,6 +41,8 @@ from runtime_table import RUNTIME_SEAMS  # noqa: E402
 from runtime_table import abi_groups  # noqa: E402
 from runtime_table import abi_signatures  # noqa: E402
 from runtime_table import group_failures  # noqa: E402
+from runtime_table import PROVIDER  # noqa: E402
+from runtime_table import provider_failures  # noqa: E402
 
 # Seams std declares `blocking` run on a thread of their own when a task calls
 # them, so their group needs `threads`. These two are in `file-extras`, which
@@ -263,6 +265,21 @@ def main() -> int:
             fh.write(text.replace("| `network` | `threads` |", "| `network` | - |"))
         if not any("__saw_rt_resolve_ipv4" in f for f in caller_failures(path)):
             failures.append("a copy of the document where `network` needs no `threads` passes the blocking seams")
+
+    failures += provider_failures()
+    with open(PROVIDER) as fh:
+        provider = fh.read()
+    with tempfile.TemporaryDirectory() as scratch:
+        path = os.path.join(scratch, "provider.saw")
+        for what, old, new, names in (
+                ("a seam answering `Unsupported` that answers 0", "func provided_env_set(name: UnsafePointer<Int8>, value: UnsafePointer<Int8>, overwrite: Int) unsafe -> Int {\n    0 - TAG",
+                 "func provided_env_set(name: UnsafePointer<Int8>, value: UnsafePointer<Int8>, overwrite: Int) unsafe -> Int {\n    0", "__saw_rt_env_set"),
+                ("a seam with no body", '@export("__saw_rt_env_unset")', '@export("__saw_rt_env_unset_gone")', "__saw_rt_env_unset")):
+            assert old in provider, what
+            with open(path, "w") as fh:
+                fh.write(provider.replace(old, new, 1))
+            if not any(names in f for f in provider_failures(path=path)):
+                failures.append("a copy of the provider with %s does not fail naming %s" % (what, names))
 
     if failures:
         print("runtime/ABI.md is out of step with the frozen ABI set:\n")

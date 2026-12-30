@@ -1,0 +1,17 @@
+// probe: custom
+// about: a program that reaches no seam of a group its runtime leaves out is the same program under any lists that name its seams: the same `.ll`, byte for byte, with no list, with `core` alone and with every other group answered "not supported" (SL-1483)
+// Built with `--emit-ll` over `core_provider`, which defines every seam of `core` this program reaches;
+// `check_runtime_group_unreached` compares the modules. A refused build with no list at all
+// is the control for a seam that is missing: the same program, one seam fewer, is refused as before.
+import core_provider.{core_provider_stamp}
+
+func main() unsafe {
+    core_provider_stamp(0)
+    var total = 0
+    var k = 0
+    while k < 10 {
+        total = total + k
+        k = k + 1
+    }
+    print("sum {total}")
+}

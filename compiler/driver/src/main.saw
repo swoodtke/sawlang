@@ -619,7 +619,8 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
                                     freestanding: freestanding, provider: provider, no_hidden_alloc: hidden,
                                     sanitize_address: sanitize, debug_info: debug, features: features, cpu: cpu,
                                     object: partial, included: not included.is_empty(), max_task_frame: task_frame,
-                                    base: base, listed: move lists)
+                                    base: base, listed: move lists, runtime_groups: runtime_lists.groups,
+                                    runtime_unsupported: runtime_lists.unsupported)
         return driver_emit(path, &var front, &plan, &emitting, &lint, &var shown)
     }
     // Another target links against its own runtime, which a manifest of its
@@ -673,7 +674,8 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
                                no_hidden_alloc: hidden, sanitize_address: sanitize, debug_info: debug,
                                features: features, cpu: cpu, object: partial, included: not included.is_empty(),
                                max_task_frame: task_frame,
-                               base: base, listed: move lists)
+                               base: base, listed: move lists, runtime_groups: runtime_lists.groups,
+                               runtime_unsupported: runtime_lists.unsupported)
     var refused = Report()
     var ir = StringBuilder()
     let compiler = if cross { foreign_clang.build() } else { clang.build() }
@@ -3848,7 +3850,8 @@ func driver_runtime(args: &Vector<String>) -> Int {
                                module_triple: target_clang_triple(host), runtime: true, freestanding: false,
                                provider: false, no_hidden_alloc: false,
                                sanitize_address: false, debug_info: false, features: "", cpu: "", object: false,
-                               included: false, max_task_frame: 0, base: "", listed: Vector<LlLevelEntry>())
+                               included: false, max_task_frame: 0, base: "", listed: Vector<LlLevelEntry>(),
+                               runtime_groups: "", runtime_unsupported: "")
     let names = Vector<String>()
     let dirs = Vector<String>()
     let front_on = driver_front_choice("sawc runtime", false)

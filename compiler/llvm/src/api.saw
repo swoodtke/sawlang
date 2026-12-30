@@ -60,6 +60,10 @@ public struct BuildOptions {
     // pipeline clang runs, which a list may raise above the base level.
     base: String
     listed: Vector<LlLevelEntry>
+    // The groups `--runtime=` and `--runtime-unsupported=` name,
+    // comma-separated, or "" for a command that names none (`ll_runtime_groups`).
+    runtime_groups: String
+    runtime_unsupported: String
 }
 
 extension BuildOptions: NoCopy {}
@@ -115,7 +119,8 @@ func llvm_build_planned(out: &var Report, ir: &var StringBuilder, exports: &var 
     let lines = options.debug_info && not coro.mono.dp.bc.mir.tc.profile.runtime_source()
     let base = if options.base.len() > 0 { options.base } else { options.speed }
     let text = llvm_emit_leveled(&var coro.mono, &var target, move lowering, options.speed, base, move levels,
-                                 options.module_triple, lines, options.cpu, options.features, options.object, options.included)
+                                 options.module_triple, lines, options.cpu, options.features, options.object, options.included,
+                                 options.runtime_groups, options.runtime_unsupported)
     stagetime_end(StageTime.Llvm)
     if text.len() == 0 {
         out.join(&head)

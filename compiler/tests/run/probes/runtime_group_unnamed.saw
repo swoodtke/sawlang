@@ -1,0 +1,15 @@
+// probe: custom
+// about: a call of the program that reaches a seam of a group its runtime names in neither list is refused at the build, naming the std call, the group, the runtime and the line of the call; a runtime that answers "not supported" for the group builds it (SL-1483)
+// Built over `core_provider` with `--runtime=core` (refused by `provider.unnamed-group`, at the line of the
+// `Env.get` below) and with `environment` in `--runtime-unsupported` (the control, which builds and prints
+// the answer). `check_runtime_group_refusals` holds both, in a task and out of one.
+import core_provider.{core_provider_stamp}
+import std.env.{Env}
+
+func main() unsafe {
+    core_provider_stamp(0)
+    match Env.get("HOME") {
+        case Ok(_) -> print("home"),
+        case Err(e) -> print("no home: {e}")
+    }
+}

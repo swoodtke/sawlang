@@ -7445,6 +7445,389 @@ def check_runtime_groups(failures, counts):
                 counts["run runtime group layer keys held"] = counts.get("run runtime group layer keys held", 0) + 1
 
 
+# The groups a runtime leaves out are answered by the compiler:
+# `ll_runtime_groups` writes the bodies, refuses the groups no list names, and
+# holds a runtime to the groups it provides (runtime/ABI.md, "Groups"; SL-1483).
+GROUP_OTHERS = "threads,files,file-extras,file-locks,network,processes,environment,terminal"
+GROUP_CORE_LISTS = ["--runtime=core", "--runtime-unsupported=" + GROUP_OTHERS]
+GROUP_SAWOS_LISTS = ["--runtime=core,threads,files,environment",
+                     "--runtime-unsupported=file-extras,file-locks,network,processes,terminal"]
+GROUP_DEFAULTS_PROBE = "runtime_group_defaults.saw"
+GROUP_SAWOS_PROBE = "runtime_group_sawos.saw"
+GROUP_UNREACHED_PROBE = "runtime_group_unreached.saw"
+GROUP_UNNAMED_PROBE = "runtime_group_unnamed.saw"
+GROUP_BLOCKING_PROBE = "runtime_group_blocking.saw"
+GROUP_HELPER = "environment_provider.c"
+# A freestanding object that calls a seam of `network` itself.
+GROUP_FREESTANDING = """extern "C" {
+    func __saw_rt_tcp_read(fd: Int, buf: UnsafePointer<Int8>, len: Int) -> Int
+}
+
+@export("fs_main")
+func fs_main() unsafe {
+    let _ = __saw_rt_tcp_read(0, 0 as UnsafePointer<Int8>, 0)
+}
+"""
+GROUP_ROUND = b"".join(line + b"\n" for line in (
+    b'net: io error: connect "127.0.0.1" failed (not supported)',
+    b'net by name: io error: resolve "localhost" failed (not supported)',
+    b'signal: io error: watch "SIGINT" failed (not supported)',
+    b'symbolic link: readlink "/tmp/no-such-file-1483" failed (not supported), code 0',
+    b'file: open "/tmp/no-such-file-1483" failed (not supported), code 0',
+    b'list: opendir "/" failed (not supported), code 0',
+    b'current: getcwd failed (not supported), code 0',
+    b'canonical: realpath "/tmp" failed (not supported), code 0',
+    b'env get: getenv "HOME" failed (not supported), code 0',
+    b'env set: setenv "SL1483" failed (not supported), code 0',
+    b'variables: variables failed (not supported), code 0',
+    b'system: system failed (not supported), code 0',
+    b'executable: executable_path failed (not supported), code 0',
+    b'account: user_name "0" failed (not supported), code 0',
+    b'terminal: open "/dev/tty" failed (not supported), code 0',
+    b'command: spawn "true" failed (not supported), code 0',
+    b'identity: identity failed (not supported), code 0',
+    b'process exists: exists "id 1" failed (not supported), code 0',
+    b'line: read failed (not supported), code 0',
+    b'exists: false, contains HOME: false',
+    b'stdin is a terminal: false',
+    b'thread: pthread_create failed (not supported)'))
+GROUP_LINES = b"outside a task\n" + GROUP_ROUND + b"in a task\n" + GROUP_ROUND + b"end\n"
+# How a build is cut: whole, into a unit a module, and through ThinLTO.
+GROUP_SHAPES = (("whole", []), ("split", ["--codegen-units=module"]),
+                ("thin", ["--codegen-units=module", "--lto=thin"]))
+# The bodies a runtime of `core` alone gets of the compiler, by seam: the shape
+# of each answer (runtime/ABI.md, "The default answer"), as the `.ll` writes it.
+GROUP_BODIES = (
+    ("__saw_rt_tcp_connect_start", r"ret i(?:32|64) -25"),
+    ("__saw_rt_fs_open", r"ret i(?:32|64) -25"),
+    ("__saw_rt_env_get", r"store i(?:32|64) 25, ptr %p2\n  ret ptr null"),
+    ("__saw_rt_descriptor_is_terminal", r"ret i(?:32|64) 0"),
+    ("__saw_rt_thread_yield", r"ret void"),
+    ("__saw_rt_offload_start", r"%fn = inttoptr i(?:32|64) %p1 to ptr\n  %result = call i(?:32|64) %fn\(i(?:32|64) %p2\)\n"
+                               r"  store i(?:32|64) %result, ptr %p4\n  ret i(?:32|64) 0"),
+    ("__saw_rt_offload_done", r"ret i(?:32|64) 1"),
+    ("__saw_rt_offload_take", r"ret i(?:32|64) %p1"),
+    ("__saw_rt_thread_detach", r"call void @__saw_unsupported_seam\(ptr @\.bytes\.\d+, i(?:32|64) \d+\)\n  unreachable"))
+
+
+def group_body(ir, seam, body):
+    """Whether `ir` defines `seam` as an ordinary definition with `body`."""
+    return re.search(r"^define (?:dso_local )?\S+ @%s\([^)]*\) #\d+ \{\nentry:\n  %s\n\}$" % (seam, body), ir, re.M)
+
+
+def check_runtime_group_answers(name, lists, helper, others_in_provider):
+    """`probes/NAME`, built with `lists` over its provider at -O0 and -O2, whole,
+    cut into a unit a module, and through ThinLTO: sawc prints nothing, each
+    call that can fail is `Err` of the kind `Unsupported` with code 0, outside
+    a task and in one, the program goes on to its end, and its `.ll` holds an
+    ordinary body of each answer's shape for the seams the provider does not
+    define (all of `GROUP_BODIES` when `others_in_provider` is false)."""
+    def check(failures, counts):
+        probe = os.path.join(PROBES, name)
+        for speed in ("-O0", "-O2"):
+            for shape, flags in GROUP_SHAPES:
+                where = "run %s %s %s %s" % (rel(probe), " ".join(lists), speed, shape)
+                out = os.path.join(OUT, "%s.%s.%s" % (name[:-4], shape, speed[1:]))
+                if helper is None:
+                    r = subprocess.run([build.SAWC, "build", speed, "--std-root", "std"] + target_flags() + lists + flags
+                                       + [rel(probe), "-o", out], cwd=REPO, capture_output=True, text=True,
+                                       timeout=BUILD_TIMEOUT)
+                    built, said = r.returncode == 0, (r.stdout + r.stderr).strip()
+                else:
+                    built, _, said = build_with_helper(probe, speed, helper, out, flags=lists + flags)
+                if not built or said:
+                    failures.append("%s: sawc does not build it quietly: %s" % (where, said[:300]))
+                    continue
+                code, stdout, err = execute(out)
+                if code != 0 or stdout != GROUP_LINES:
+                    failures.append("%s: the binary exits %s: %s%s" % (where, code, output_difference(stdout, GROUP_LINES),
+                                                                       stderr_tail(code, err)))
+                    continue
+                counts["run runtime group answers"] = counts.get("run runtime group answers", 0) + 1
+        r = subprocess.run([build.SAWC, "build", "--emit-ll", "-g0", "--std-root", "std"] + target_flags() + lists
+                           + [rel(probe)], cwd=REPO, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+        if r.returncode != 0:
+            failures.append("run %s --emit-ll: %s" % (rel(probe), (r.stdout + r.stderr).strip()[:300]))
+            return
+        for seam, body in GROUP_BODIES:
+            owned = others_in_provider and seam in GROUP_PROVIDED_SEAMS
+            if owned:
+                continue
+            if not group_body(r.stdout, seam, body):
+                failures.append("run %s %s: the module has no ordinary definition of %s with the body %s"
+                                % (rel(probe), " ".join(lists), seam, body))
+            else:
+                counts["run runtime group bodies"] = counts.get("run runtime group bodies", 0) + 1
+        if "weak" in "".join(l for l in r.stdout.splitlines() if "define" in l and "__saw_rt_" in l):
+            failures.append("run %s: a body of a group the runtime leaves out is weak" % rel(probe))
+    return check
+
+
+# The seams of `GROUP_BODIES` that `groups_provider` defines itself, so that the compiler writes none.
+GROUP_PROVIDED_SEAMS = ("__saw_rt_fs_open", "__saw_rt_descriptor_is_terminal", "__saw_rt_env_get",
+                        "__saw_rt_offload_start", "__saw_rt_offload_done", "__saw_rt_offload_take",
+                        "__saw_rt_thread_detach")
+
+
+def group_seams(group):
+    """The seams of `group`, from the table the compiler is built with."""
+    with open(os.path.join(REPO, "compiler", "typecheck", "src", "runtimeabi.saw")) as fh:
+        rows = re.findall(r'tc_group_row\(&var names, &var groups, &var answers, "(__saw_rt_\w+)", "([\w-]*)"', fh.read())
+    return sorted(seam for seam, owner in rows if owner == group)
+
+
+def check_runtime_group_unreached(failures, counts):
+    """`probes/runtime_group_unreached.saw` reaches no seam outside `core`: its
+    `.ll` is the same bytes with `--runtime` alone, with `--runtime=core`, and
+    with every other group in `--runtime-unsupported`. A runtime that names a
+    group it does not define is refused for each seam of it, reached or not,
+    in a whole program (`provider.missing-seam`), with the seam, its signature
+    and the group in the text; the same program as an object, or a plain
+    `-c`, is not (it is linked later). `runtime_provider_missing_seam.saw`,
+    which leaves a seam of `core` out, is refused the same way, with the words
+    for `core`, and with no list is refused as it was
+    (`provider.undefined-seam`)."""
+    probe = os.path.join(PROBES, GROUP_UNREACHED_PROBE)
+    where = "run %s" % rel(probe)
+
+    def sawc(flags, src=probe, command=("build",)):
+        return subprocess.run([build.SAWC] + list(command) + ["--std-root", "std"] + target_flags() + flags
+                              + [rel(src)], cwd=REPO, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+
+    modules = {}
+    for label, lists in (("--runtime", ["--runtime"]), ("--runtime=core", ["--runtime=core"]),
+                         ("every group answered", GROUP_CORE_LISTS)):
+        r = sawc(["--emit-ll"] + lists)
+        if r.returncode != 0:
+            failures.append("%s %s: %s" % (where, label, (r.stdout + r.stderr).strip()[:300]))
+            return
+        modules[label] = hashlib.sha256(r.stdout.encode()).hexdigest()
+    if len(set(modules.values())) != 1:
+        failures.append("%s: the module is not one for a program that reaches no group left out: %s" % (where, modules))
+    else:
+        counts["run runtime group identical modules"] = counts.get("run runtime group identical modules", 0) + 1
+    wanted = group_seams("files")
+    r = sawc(["--runtime=core,files", "-o", os.path.join(OUT, "group_missing")])
+    records = [line.split("\t") for line in r.stdout.split("\n") if line.startswith("ERROR\t")]
+    named = sorted(re.search(r"seam `(__saw_rt_\w+)`", f[3]).group(1) for f in records
+                   if len(f) == 4 and f[1] == "provider.missing-seam" and f[3].startswith("the runtime names the group `files` and does not define the seam `")
+                   and re.search(r"seam `(__saw_rt_\w+)`: export it as `\([a-z0-9, ]*\) -> [a-z0-9]+` \(runtime/ABI.md says what it answers", f[3]))
+    if r.returncode != 1 or len(records) != len(wanted) or named != wanted:
+        failures.append("%s --runtime=core,files: not refused once for each of the %d seams of `files`, in one build: "
+                        "exit %d, %d records, naming %s" % (where, len(wanted), r.returncode, len(records), named[:3]))
+    else:
+        counts["run runtime group missing seams"] = counts.get("run runtime group missing seams", 0) + len(wanted)
+    r = sawc(["--runtime=core,files", "-c", "-o", os.path.join(OUT, "group_missing.o")])
+    if r.returncode != 0 or (r.stdout + r.stderr).strip():
+        failures.append("%s --runtime=core,files -c: a plain object is linked later, but sawc says: %s"
+                        % (where, (r.stdout + r.stderr).strip()[:300]))
+    missing = os.path.join(PROBES, PROVIDER_MISSING_PROBE)
+    r = sawc(["--runtime=core"], src=missing)
+    records = [line.split("\t") for line in r.stdout.split("\n") if line.startswith("ERROR\t")]
+    core = [f for f in records if len(f) == 4 and f[1] == "provider.missing-seam"
+            and ("the seam `%s`: export it as" % PROVIDER_MISSING_SEAM) in f[3]
+            and f[3].startswith("every runtime owes the group `core`, and this one does not define the seam `")]
+    if r.returncode != 1 or not core or any(len(f) != 4 or f[1] != "provider.missing-seam" for f in records):
+        failures.append("%s --runtime=core: %s not refused in the words for `core`: exit %d: %s"
+                        % (rel(missing), PROVIDER_MISSING_SEAM, r.returncode, (r.stdout + r.stderr).strip()[:300]))
+    r = sawc(["--runtime"], src=missing)
+    if r.returncode != 1 or "provider.undefined-seam" not in r.stdout or "provider.missing-seam" in r.stdout:
+        failures.append("%s with no list: not refused by provider.undefined-seam alone: exit %d: %s"
+                        % (rel(missing), r.returncode, (r.stdout + r.stderr).strip()[:300]))
+    else:
+        counts["run runtime group refusals"] = counts.get("run runtime group refusals", 0) + 1
+
+
+def source_line(probe, text):
+    """The 1-based line of `probe` that holds `text`."""
+    with open(probe) as fh:
+        for number, line in enumerate(fh.read().split("\n"), 1):
+            if text in line:
+                return number
+    return 0
+
+
+def group_sawc(flags, src):
+    return subprocess.run([build.SAWC, "build", "--std-root", "std"] + target_flags() + flags + [rel(src)],
+                          cwd=REPO, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+
+
+def group_records(r):
+    return [line.split("\t") for line in r.stdout.split("\n") if line.startswith("ERROR\t")]
+
+
+def check_runtime_group_refusals(failures, counts):
+    """A call that reaches a seam of a group the runtime names in neither list
+    is refused at the build by `provider.unnamed-group`, naming the std call,
+    the group, the runtime's lists and the line of the call, in a whole
+    program, as an object and under the freestanding profile; with the group in
+    `--runtime-unsupported` the same program builds and runs, and with it
+    provided, as an object, the seam is left to the link."""
+    mach_o = "-apple-" in build.clang_triple(TARGET or build.host_triple())
+    sawc = group_sawc
+    records = group_records
+
+    unnamed = os.path.join(PROBES, GROUP_UNNAMED_PROBE)
+    line = source_line(unnamed, "Env.get(")
+    where = "run %s" % rel(unnamed)
+    for label, flags in (("whole", []), ("object", ["-c"])):
+        r = sawc(["--runtime=core"] + flags + ["-o", os.path.join(OUT, "group_unnamed." + label)], unnamed)
+        found = records(r)
+        good = [f for f in found if len(f) == 4 and f[1] == "provider.unnamed-group"
+                and f[2].startswith("%s:%d:" % (rel(unnamed), line))
+                and "the program calls `std.env.Env.get`, which reaches the runtime seam `__saw_rt_env_get` of the group `environment`" in f[3]
+                and "(--runtime=core)" in f[3]]
+        if r.returncode != 1 or len(good) != 1 or len(found) != 1:
+            failures.append("%s --runtime=core %s: not refused by one provider.unnamed-group record at line %d naming "
+                            "std.env.Env.get, the group and the runtime: exit %d: %s"
+                            % (where, label, line, r.returncode, (r.stdout + r.stderr).strip()[:400]))
+        else:
+            counts["run runtime group refusals"] = counts.get("run runtime group refusals", 0) + 1
+    problem = bare_metal_record_problem(rel(unnamed))
+    if problem:
+        failures.append(problem)
+    else:
+        fixture = os.path.join(OUT, "group_unnamed_freestanding.saw")
+        with open(fixture, "w") as fh:
+            fh.write(GROUP_FREESTANDING)
+        bare = ["--freestanding", "--target", BARE_METAL_TARGET, "-c"]
+        for label, lists, refused in (("--runtime=core", ["--runtime=core"], True),
+                                      ("--runtime=core --runtime-unsupported=network",
+                                       ["--runtime=core", "--runtime-unsupported=network"], False),
+                                      ("--runtime=core,threads,network", ["--runtime=core,threads,network"], False)):
+            obj = os.path.join(OUT, "group_unnamed.bare.o")
+            if os.path.exists(obj):
+                os.remove(obj)
+            r = sawc(lists + bare + ["-o", obj], fixture)
+            found = records(r)
+            if refused:
+                good = (r.returncode == 1 and len(found) == 1 and found[0][1] == "provider.unnamed-group"
+                        and "the program calls the runtime seam `__saw_rt_tcp_read` of the group `network`" in found[0][3]
+                        and found[0][2].startswith("%s:%d:" % (rel(fixture), source_line(fixture, "__saw_rt_tcp_read(0"))))
+            else:
+                good = r.returncode == 0 and not (r.stdout + r.stderr).strip() and os.path.exists(obj)
+            if not good:
+                failures.append("run a freestanding object over %s: %s: exit %d: %s"
+                                % (label, "not refused by provider.unnamed-group at its call" if refused
+                                   else "not built", r.returncode, (r.stdout + r.stderr).strip()[:300]))
+            else:
+                counts["run runtime group refusals" if refused else "run runtime group controls"] = \
+                    counts.get("run runtime group refusals" if refused else "run runtime group controls", 0) + 1
+    out = os.path.join(OUT, "group_unnamed.control")
+    r = sawc(["--runtime=core", "--runtime-unsupported=environment", "-o", out], unnamed)
+    code, stdout, err = execute(out) if r.returncode == 0 else (None, b"", b"")
+    if r.returncode != 0 or (r.stdout + r.stderr).strip() or code != 0 or not stdout.startswith(b"no home: getenv"):
+        failures.append("%s with `environment` in --runtime-unsupported: not built and run: exit %s: %s %s"
+                        % (where, r.returncode, (r.stdout + r.stderr).strip()[:300], stdout[:100]))
+    else:
+        counts["run runtime group controls"] = counts.get("run runtime group controls", 0) + 1
+    obj = os.path.join(OUT, "group_unnamed.provided.o")
+    r = sawc(["--runtime=core,environment", "-c", "-o", obj], unnamed)
+    symbols = object_symbols(obj, mach_o)[0] if r.returncode == 0 and os.path.exists(obj) else None
+    if r.returncode != 0 or (r.stdout + r.stderr).strip() or symbols is None or symbols.get("__saw_rt_env_get") != "U":
+        failures.append("%s -c --runtime=core,environment: not an object that leaves __saw_rt_env_get to its link: %s"
+                        % (where, (r.stdout + r.stderr).strip()[:300]))
+    else:
+        counts["run runtime group controls"] = counts.get("run runtime group controls", 0) + 1
+
+
+
+def check_runtime_group_blocking(failures, counts):
+    """A task that calls the program's own `blocking` function is refused by
+    `extern.blocking-without-threads` at the line of the call whenever the
+    runtime's lists do not provide `threads`, and the same program builds when
+    they do."""
+    mach_o = "-apple-" in build.clang_triple(TARGET or build.host_triple())
+    sawc = group_sawc
+    records = group_records
+    blocking = os.path.join(PROBES, GROUP_BLOCKING_PROBE)
+    line = source_line(blocking, "usleep(10)")
+    where = "run %s" % rel(blocking)
+    spawn_line = source_line(blocking, "Thread.spawn(")
+    for label, lists in (("in --runtime-unsupported", GROUP_CORE_LISTS), ("in neither list", ["--runtime=core"])):
+        r = sawc(lists + ["-o", os.path.join(OUT, "group_blocking")], blocking)
+        found = records(r)
+        first = [f for f in found if len(f) == 4 and f[1] == "extern.blocking-without-threads"]
+        others = [f for f in found if f not in first]
+        # One mistake, one message: the refused call leaves no record naming std's offload functions;
+        # the program's own `Thread.spawn` keeps its record, at its own line.
+        spawn = [f for f in others if len(f) == 4 and f[1] == "provider.unnamed-group" and "`__saw_rt_thread_spawn`" in f[3]
+                 and f[2].startswith("%s:%d:" % (rel(blocking), spawn_line))]
+        extra = [f for f in others if f not in spawn and not (len(f) == 4 and f[1] == "provider.unnamed-group"
+                                                              and "`__saw_rt_thread_detach`" in f[3])]
+        if (r.returncode != 1 or len(first) != 1 or extra or not first[0][2].startswith("%s:%d:" % (rel(blocking), line))
+                or "this task calls `usleep`, a `blocking` function, which runs on a thread of its own, and the runtime names no `threads`" not in first[0][3]
+                or (label == "in --runtime-unsupported" and len(found) != 1)
+                or (label == "in neither list" and len(spawn) != 1)):
+            failures.append("%s, `threads` %s: not refused by extern.blocking-without-threads alone at line %d (and, in neither list, by one record "
+                            "of `__saw_rt_thread_spawn` at line %d): exit %d: %s"
+                            % (where, label, line, spawn_line, r.returncode, (r.stdout + r.stderr).strip()[:400]))
+        else:
+            counts["run runtime group refusals"] = counts.get("run runtime group refusals", 0) + 1
+    obj = os.path.join(OUT, "group_blocking.provided.o")
+    r = sawc(["--runtime=core,threads", "-c", "-o", obj], blocking)
+    symbols = object_symbols(obj, mach_o)[0] if r.returncode == 0 and os.path.exists(obj) else None
+    if r.returncode != 0 or (r.stdout + r.stderr).strip() or symbols is None or symbols.get("__saw_rt_offload_start") != "U":
+        failures.append("%s -c --runtime=core,threads: not an object that leaves the offload to its link: %s"
+                        % (where, (r.stdout + r.stderr).strip()[:300]))
+    else:
+        counts["run runtime group controls"] = counts.get("run runtime group controls", 0) + 1
+
+
+def check_runtime_group_cache_keys(failures, counts):
+    """The object cache's key holds what a body depends on: two `-c` builds of
+    `runtime_group_unnamed.saw` into units, sharing one cache and differing in
+    the lists alone, compile the unit that holds the compiler's body of
+    `__saw_rt_env_get` again, take the units the lists leave alone from the
+    cache and write two objects; a rerun of either takes every unit."""
+    probe = os.path.join(PROBES, GROUP_UNNAMED_PROBE)
+    where = "run %s object cache" % rel(probe)
+    work = os.path.join(OUT, "group_cache")
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work)
+    env = dict(os.environ)
+    for name in ("SAWC_OBJECT_CACHE", "SAWC_CACHE_ENTRIES", "CCC_OVERRIDE_OPTIONS", "SAWC_CODEGEN_UNITS", "SAWC_LTO"):
+        env.pop(name, None)
+    env["SAWC_CACHE_DIR"] = os.path.join(work, "cache")
+    env["SAWC_FRONT_CACHE"] = "off"
+
+    def units(lists, out):
+        r = subprocess.run([build.SAWC, "build", "--time-stages", "--codegen-units=module", "-c", "--std-root", "std"]
+                           + target_flags() + lists + [rel(probe), "-o", os.path.join(work, out)], cwd=REPO,
+                           capture_output=True, text=True, timeout=BUILD_TIMEOUT, env=env)
+        if r.returncode != 0:
+            failures.append("%s: %s fails: %s" % (where, " ".join(lists), (r.stdout + r.stderr).strip()[:300]))
+            return None
+        return {m.group(1): bool(m.group(2)) for m in OBJECT_CACHE_UNIT.finditer(r.stderr)}
+
+    answered = ["--runtime=core", "--runtime-unsupported=environment"]
+    provided = ["--runtime=core,environment"]
+    cold = units(answered, "answered.o")
+    if cold is None or not cold or any(cold.values()):
+        failures.append("%s: a cold build takes units from the cache: %r" % (where, cold))
+        return
+    other = units(provided, "provided.o")
+    if other is None:
+        return
+    missed = sorted(unit for unit, cached in other.items() if not cached)
+    if "-program" not in missed or len(missed) == len(other):
+        failures.append("%s: the build that provides `environment` compiles %r of %r, not the unit that holds the compiler's "
+                        "body of the seam and no other that the lists leave alone" % (where, missed, sorted(other)))
+        return
+    with open(os.path.join(work, "answered.o"), "rb") as fh:
+        first = fh.read()
+    with open(os.path.join(work, "provided.o"), "rb") as fh:
+        second = fh.read()
+    if first == second:
+        failures.append("%s: the two objects are the same bytes" % where)
+        return
+    again = units(answered, "answered.again.o")
+    if again is None or not all(again.values()):
+        failures.append("%s: a warm rerun compiles units: %r" % (where, again))
+        return
+    counts["run runtime group cache keys held"] = counts.get("run runtime group cache keys held", 0) + 1
+
+
 # The provider of the signal, descriptor, directory and text seams, and of the
 # open and opendir beside them: a program over a runtime outside the tree runs
 # std's signal, directory and file code over its bodies alone (SL-1429).
@@ -10258,6 +10641,13 @@ CUSTOM_PROBES = {
     PROVIDER_PROBE: check_runtime_provider,
     PROVIDER_MISSING_PROBE: check_provider_missing_seam,
     GROUPS_PROBE: check_runtime_groups,
+    GROUP_DEFAULTS_PROBE: check_runtime_group_answers(GROUP_DEFAULTS_PROBE, GROUP_CORE_LISTS, None, False),
+    GROUP_SAWOS_PROBE: check_runtime_group_answers(GROUP_SAWOS_PROBE, GROUP_SAWOS_LISTS,
+                                                    os.path.join(PROBES, GROUP_HELPER), True),
+    GROUP_UNREACHED_PROBE: check_runtime_group_unreached,
+    GROUP_UNNAMED_PROBE: lambda failures, counts: (check_runtime_group_refusals(failures, counts),
+                                                    check_runtime_group_cache_keys(failures, counts)) and None,
+    GROUP_BLOCKING_PROBE: check_runtime_group_blocking,
     COOPERATIVE_PROBE: check_cooperative_provider,
     OWNED_SEAMS_PROBE: check_owned_seams_provider,
     FILE_STATUS_PROBE: check_file_status_provider,

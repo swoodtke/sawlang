@@ -670,6 +670,25 @@ TEST_CASES = [
         "expect_clean_exit": True,
     },
     {
+        # `--runtime=LIST` on the miniature runtime: `core` and `environment`
+        # are named and the other groups answered "not supported", so each
+        # seam this case calls of those is a body the compiler writes into the
+        # object, and `fsrt`'s own seam of `environment` still answers.
+        "name": "runtime_groups",
+        "runtime": False,
+        "extra_flags": ["--runtime=core,environment",
+                        "--runtime-unsupported=threads,files,file-extras,file-locks,network,processes,terminal"],
+        "expect_out": ["fs check network_status=1",
+                       "fs check files_pointer_is_null=1",
+                       "fs check files_status_unsupported=1",
+                       "fs check files_no_error_answer=1",
+                       "fs check threads_offload_done=1",
+                       "fs check environment_provided_is_null=1",
+                       "fs check environment_provided_status=1",
+                       "fs done runtime_groups ok"],
+        "expect_clean_exit": True,
+    },
+    {
         # The panic seam, which ends the machine. The STATUS is asserted as
         # well as the message: `fsrt`'s ExitCode.Panic.
         "name": "runtime_panic",

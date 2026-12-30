@@ -1,0 +1,12 @@
+// probe: custom
+// about: over a runtime of `core` alone, with every other group answered "not supported" by the compiler, each call that can fail is an `Err` of the kind `Unsupported` with code 0, outside a task and in one, and the program goes on to its end (SL-1483)
+// Built with `--runtime=core --runtime-unsupported=...` against `core_provider`, which holds no seam outside
+// `core`: every other seam the program reaches is a body the compiler writes (`ll_runtime_groups`). The raw
+// code is stamped first, so that an answer that left an earlier one's code would show.
+import core_provider.{core_provider_stamp}
+import runtime_group_round.{rounds}
+
+func main() unsafe {
+    core_provider_stamp(6)
+    rounds()
+}

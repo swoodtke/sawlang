@@ -1035,6 +1035,25 @@ answers `Unsupported`, and `late(true)` makes the seams that open something succ
 -O2: each call that can fail is an `Err` of kind `Unsupported` with code 0, in a task
 and out of one, and `TaskGroup(threads:)` and `Process.id` panic saying what the system
 lacks (SL-1483).
+With a runtime's groups named (`--runtime=LIST`, `--runtime-unsupported=LIST`) the
+backend judges the module (`ll_runtime_groups`, `compiler/llvm/src/groups.saw`):
+
+| rule | refuses |
+|---|---|
+| `provider.missing-seam` | a whole program (hosted `--runtime`, or `-c --include-module`) that does not define a seam of a group the runtime provides, once per seam and whether or not it is reached; `core` has its own words |
+| `provider.unnamed-group` | a reached seam of a group in neither list, at the line of the program's call (the nearest call of the program on the chain of items that reached the seam, which the worklist's breadth-first order makes a shortest one), naming the std function called, the group and the lists; once per call and group |
+| `extern.blocking-without-threads` | a task that calls the program's own `blocking` function when `threads` is not in `--runtime`, at the call |
+
+A reached seam of a group in `--runtime-unsupported` is defined in the module,
+an ordinary definition, with the answer runtime/ABI.md gives it, in the shared
+unit of a split build. `core_provider.saw` (`core` whole but for the three `empty`
+seams) and `groups_provider.saw` (`threads`, `files`, `environment`) are the
+providers the `runtime_group_*` probes build against: `runtime_group_defaults.saw`
+and `runtime_group_sawos.saw` run `runtime_group_round.saw` at -O0 and -O2, whole,
+split and through ThinLTO, `runtime_group_unreached.saw` holds the module of a
+program that reaches no group left out and `provider.missing-seam`,
+`runtime_group_unnamed.saw` and `runtime_group_blocking.saw` the two refusals each
+with its control, and the object cache's key (SL-1483).
 `freestanding_object.saw` is built with `--freestanding --target
 aarch64-unknown-none-elf` at -O0 and -O2: an ELF64 AArch64 relocatable object
 whose export `nm` reads defined and external in a `.text.` section of its

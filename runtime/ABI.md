@@ -222,6 +222,21 @@ statement of the runtime:
   that reaches a group in neither list is refused, so no program would use it. `core`, the optional seams and a seam in no group
   are never refused. With no list named, nothing is judged.
 
+**What `sawc` does with the lists.** In a whole program (a hosted `--runtime`
+build, or `-c` with `--include-module`), every seam of a group in `--runtime`
+that the program does not define is `provider.missing-seam`, reached or not; a
+missing seam with the default `empty` (`__saw_rt_thread_yield`,
+`__saw_rt_main_start`, `__saw_rt_panic_begins`) is instead given an empty body
+when the program reaches it. A reached seam of a group in
+`--runtime-unsupported` is defined in the program with its default answer, an
+ordinary (not weak) definition; the `panic` answers share one function, and the
+`in-place` offload answers run the call on the caller's thread, which is the one
+exception to "an offload runs on its own thread". A reached seam of a group in
+neither list is `provider.unnamed-group`, at the line of the program that
+reaches it. A task that calls the program's own `blocking` function without
+`threads` in `--runtime` is `extern.blocking-without-threads`. A plain `-c` and a
+freestanding object get the bodies and the second refusal, not the first.
+
 **The default answer** is what a program that reaches a seam of a group its
 runtime does not provide gets. It is one word from a closed set, and the word
 fits the seam's signature:

@@ -1,0 +1,52 @@
+// `--runtime=LIST`, the POSITIVE row for the groups (SL-1483; runtime/ABI.md,
+// "Groups"): the runtime names `core` and `environment` and answers "not
+// supported" for the other groups, so a seam of one of those that this case
+// calls is a body sawc writes into the object, and a seam of `environment`
+// is `fsrt`'s own.
+//
+//   __saw_rt_tcp_read          `network`, answered: -25, the negated tag
+//   __saw_rt_fs_getcwd         `files`, answered: NULL, and the tag, positive,
+//                              through the status word
+//   __saw_rt_descriptor_is_terminal  `files`, answered: 0
+//   __saw_rt_offload_done      `threads`, answered: nonzero, the call having
+//                              run in place
+//   __saw_rt_executable_path   `environment`, provided: `fsrt`'s NULL with
+//                              `NotFound`, not the compiler's `Unsupported`
+//
+// The runner passes the two lists in place of `--runtime`, so `fsrt`'s exports
+// are judged by them too: its one seam outside `core` is of `environment`.
+
+import fscore.*
+import fsrt
+
+extern "C" {
+    func __saw_rt_tcp_read(fd: Int, buf: UnsafePointer<Int8>, len: Int) -> Int
+    func __saw_rt_fs_getcwd(status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>?
+    func __saw_rt_descriptor_is_terminal(fd: Int) safe -> Int
+    func __saw_rt_offload_done(job: Int) -> Int
+    func __saw_rt_executable_path(status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>?
+}
+
+/// The portable tags of runtime/ABI.md: `Unsupported`, and a missing file.
+static UNSUPPORTED_TAG: Int = 25
+static NOT_FOUND_TAG: Int = 10
+
+@export("fs_main")
+func fs_main() unsafe {
+    check_value("network_status", __saw_rt_tcp_read(0, 0 as UnsafePointer<Int8>, 0), 0 - UNSUPPORTED_TAG)
+
+    var status = 0
+    let cwd = __saw_rt_fs_getcwd((&var status) as UnsafePointer<Int>)
+    check("files_pointer_is_null", cwd.is_none())
+    check_value("files_status_unsupported", status, UNSUPPORTED_TAG)
+
+    check_value("files_no_error_answer", __saw_rt_descriptor_is_terminal(1), 0)
+    check("threads_offload_done", __saw_rt_offload_done(0) != 0)
+
+    var provided = 0
+    let path = __saw_rt_executable_path((&var provided) as UnsafePointer<Int>)
+    check("environment_provided_is_null", path.is_none())
+    check_value("environment_provided_status", provided, NOT_FOUND_TAG)
+
+    finish("runtime_groups")
+}

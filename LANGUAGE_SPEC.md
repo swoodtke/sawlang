@@ -22366,7 +22366,22 @@ sawc --build-id [--std-root DIR]
   `sawc` refuses a list that breaks one of these with exit status 2. An
   `@export` of a seam whose group is in neither list, or only in the second, is
   `export.unnamed-group`. With no list, nothing is judged, as before. `sawc
-  typecheck`, `lint` and `fix` take both flags.
+  typecheck`, `lint` and `fix` take both flags. Once a list is named, `sawc
+  build` also judges what the program reaches:
+  - a seam of a group in the second list is defined in the program with the
+    answer `runtime/ABI.md` gives it (an `Err` of kind `Unsupported`, `0`, an
+    empty body, a panic naming the seam, or an offload run in place), only if the
+    program reaches it, as an ordinary definition;
+  - a seam of a group in neither list that the program reaches is refused by
+    `provider.unnamed-group`, at the line of the program's call, naming the std
+    function it calls, the group and the lists;
+  - a whole program (a hosted `--runtime` build, or `-c` with `--include-module`)
+    must define every seam of every group in the first list, reached or not:
+    each one it lacks is `provider.missing-seam`;
+  - a task that calls the program's own `blocking` function when `threads` is
+    not in the first list is refused by `extern.blocking-without-threads`.
+  A plain `-c` object and a freestanding object are linked later, so they get
+  the bodies and the `unnamed-group` refusal and no `missing-seam`.
 - `--codegen-units=module`, the default of a hosted build, compiles the
   program as one LLVM module per Saw module, the modules in parallel, then
   links them into the one executable or, with `-c` or `--freestanding`, the

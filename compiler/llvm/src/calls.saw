@@ -20,6 +20,7 @@ import sawllvm.text.{ll_format_pieces, ll_integer_value, ll_string_bytes}
 import sawllvm.attributes.{ll_address_attributes, ll_function_attributes}
 import sawcoro.program.{CoroPoint}
 import sawresolve.prelude.{res_is_print}
+import sawresolve.model.{ResModuleKind}
 import sawmir.model.{MirBlock, MirCall, MirCallKind, MirConstKind, MirOperandKind, MirSwitchKind}
 import sawmono.program.{MONO_KEY_DROP, MonoItemKind, MonoProgram, MonoThreadSpawn}
 import sawtarget.layout.{Target, TargetCClass, TargetKind, TargetLayout, TargetShape,
@@ -1092,6 +1093,18 @@ extension LlEmitter {
         if not sig.ok {
             return
         }
+        if self.groups_named && not self.threads_provided && self.program_extern(&mono, point.child) {
+            try! self.blocked_nodes.push(node)
+            if not self.refused {
+                var msg = StringBuilder()
+                try! msg.append("this task calls `")
+                try! msg.append(sig.name)
+                try! msg.append("`, a `blocking` function, which runs on a thread of its own, and the runtime names no `threads`")
+                mono.refuse(node, "extern.blocking-without-threads", msg.build())
+            }
+            self.refused = true
+            return
+        }
         let plan = self.offload_plan(&var mono, point.child, &sig)
         let thunk = self.offload_thunk(&mono, point.child, &sig, &plan)
         var k = 0
@@ -1165,7 +1178,7 @@ extension LlEmitter {
         try! declaration.append(", ")
         try! declaration.append(word)
         try! declaration.append(", ptr)")
-        self.declare("__saw_rt_offload_start", declaration.build())
+        self.declare_at(node, "__saw_rt_offload_start", declaration.build())
         var call = StringBuilder()
         try! call.append("call ")
         try! call.append(word)
@@ -1225,6 +1238,10 @@ extension LlEmitter {
         if not sig.ok {
             return
         }
+        // The start of this offload was refused (`extern.blocking-without-threads`).
+        if self.groups_named && not self.threads_provided && self.program_extern(&mono, point.child) {
+            return
+        }
         let job_at = self.offset_addr("%frame", point.slot)
         let wt = self.word
         let job = self.load(wt, job_at)
@@ -1234,7 +1251,7 @@ extension LlEmitter {
         try! declaration.append(" @__saw_rt_offload_take(")
         try! declaration.append(wt)
         try! declaration.append(")")
-        self.declare("__saw_rt_offload_take", declaration.build())
+        self.declare_at(node, "__saw_rt_offload_take", declaration.build())
         var call = StringBuilder()
         try! call.append("call ")
         try! call.append(wt)
@@ -1257,6 +1274,17 @@ extension LlEmitter {
         }
         let dest = self.place_addr(&var mono, &var target, info.dest, node)
         self.store(sig.ret_type, v, dest)
+    }
+
+    // Whether extern item `ext` is declared by the program's own code and not
+    // by std's.
+    func program_extern(&self, mono: &MonoProgram, ext: Int) -> Bool {
+        let d = mono.items[ext].decl
+        if d < 0 {
+            return false
+        }
+        let kind = mono.dp.bc.mir.tc.res.module(mono.dp.bc.mir.tc.res.decls[d].module).kind
+        kind != ResModuleKind.Std && kind != ResModuleKind.Builtin
     }
 
     // Extern item `ext`'s signature as an offload carries it: its result
@@ -2561,7 +2589,7 @@ extension LlEmitter {
         try! seam.append("declare ")
         try! seam.append(word)
         try! seam.append(" @__saw_rt_thread_spawn(ptr, ptr, ptr)")
-        self.declare("__saw_rt_thread_spawn", seam.build())
+        self.declare_at(node, "__saw_rt_thread_spawn", seam.build())
         var call = StringBuilder()
         try! call.append("call ")
         try! call.append(word)
