@@ -1347,12 +1347,20 @@ extension Builder {
     // THE COMPILE-MODE FUNNEL: the sawc flags that say what KIND of program the
     // package is (runtime seams, hidden-allocation rule, task-frame cap), so a
     // command that only typechecks reads the package as the build does.
+    // `runtime` is the manifest whose `runtime` and `unsupported` keys name the
+    // runtime of the compile: this package's own, or for an image over a runtime
+    // the runtime package the image file names. The two lists go to sawc as
+    // `--runtime=LIST` and `--runtime-unsupported=LIST`, so every command that
+    // hands on `--runtime` hands on both. (SL-1483)
     // ENTRY POINTS:
     //   add_image_arguments
     //   add_hosted_arguments
-    func add_mode_arguments(&self, cmd: &var Command, provided: Bool = false) {
-        if provided || self.manifest.is_runtime() {
-            try! cmd.arg("--runtime")
+    func add_mode_arguments(&self, cmd: &var Command, runtime: &Manifest) {
+        if runtime.is_runtime() {
+            try! cmd.arg(runtime.runtime_flag())
+            if not runtime.runtime_unsupported_flag().is_empty() {
+                try! cmd.arg(runtime.runtime_unsupported_flag())
+            }
         }
         if self.manifest.is_no_hidden_alloc() {
             try! cmd.arg("--no-hidden-alloc")
@@ -1369,18 +1377,27 @@ extension Builder {
     // an ordinary package over a runtime (`--image`) is a hosted program for a
     // bare triple, an object with the runtime's module in it: `-c`, and the
     // runtime's seams are the program's own.
-    func add_image_arguments(&self, cmd: &var Command, cfg: &SosConfig) {
+    func add_image_arguments(&self, cmd: &var Command, cfg: &SosConfig) -> Result<Void, BuildError> {
         let over_runtime = not cfg.runtime.is_empty()
         try! cmd.arg(if over_runtime { "-c" } else { "--freestanding" })
         try! cmd.arg("--target")
         try! cmd.arg(cfg.target)
-        self.add_mode_arguments(&var cmd, provided: over_runtime)
+        if over_runtime {
+            let found = match Manifest.load_from(Path(s: cfg.runtime)) {
+                case Ok(loaded) -> move loaded,
+                case Err(e) -> { return BuildError(msg: "{self.image}: [sos] runtime: {e}") }
+            }
+            self.add_mode_arguments(&var cmd, &found)
+        } else {
+            self.add_mode_arguments(&var cmd, &self.manifest)
+        }
         let machine = saw_machine_arguments(&cfg)
         var m = 0
         while m < machine.len() {
             try! cmd.arg(machine.get(m) ?? "")
             m = m + 1
         }
+        return
     }
 
     // The flags of a hosted compile (`build`, `lint`): the requested triple, if
@@ -1390,7 +1407,7 @@ extension Builder {
             try! cmd.arg("--target")
             try! cmd.arg(triple)
         }
-        self.add_mode_arguments(&var cmd)
+        self.add_mode_arguments(&var cmd, &self.manifest)
     }
 
     // Pass the `--module-path` entries on to sawc, after the package's own and
@@ -1521,7 +1538,7 @@ extension Builder {
             try! cmd.arg("--check")
         }
         if let cfg = sos_cfg {
-            self.add_image_arguments(&var cmd, &cfg)
+            try self.add_image_arguments(&var cmd, &cfg)
         } else {
             self.add_hosted_arguments(&var cmd)
         }
@@ -1650,7 +1667,7 @@ extension Builder {
             case Err(e) -> { return BuildError(msg: "{self.image}: [sos] runtime: {e}") }
         }
         if not found.is_runtime() {
-            return BuildError(msg: "{self.image}: [sos] runtime: the package `{found.name()}` in {cfg.runtime} is no runtime: its Saw.toml lacks `runtime = true`")
+            return BuildError(msg: "{self.image}: [sos] runtime: the package `{found.name()}` in {cfg.runtime} is no runtime: its Saw.toml lacks `runtime = true` or a list of groups")
         }
         found.name()
     }
@@ -1837,7 +1854,7 @@ extension Builder {
             try! saw.arg(plan.link_flags.get(lflag) ?? "")
             lflag = lflag + 1
         }
-        self.add_image_arguments(&var saw, &cfg)
+        try self.add_image_arguments(&var saw, &cfg)
         // The package's own name maps to its module root, so its sources may
         // import one another as `<name>.module`.
         try! saw.arg("--module-path")
@@ -2213,7 +2230,7 @@ extension Builder {
             return BuildError(msg: "blade build: `--image {self.image}` describes an image of a package that runs on any system, and `{self.manifest.name()}` has an [sos] table, so it is a program for sawos alone: build it without --image, or take the table out")
         }
         if self.manifest.is_runtime() {
-            return BuildError(msg: "blade build: `--image {self.image}` gives the program its runtime, and `{self.manifest.name()}` says it is one itself (`runtime = true`)")
+            return BuildError(msg: "blade build: `--image {self.image}` gives the program its runtime, and `{self.manifest.name()}` says it is one itself (`runtime` is `true` or a list)")
         }
         let text = try read_image_file(self.image)
         let loaded = match load_image_config(Path(s: self.image), text, self.requested_target) {

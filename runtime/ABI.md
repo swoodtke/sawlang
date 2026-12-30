@@ -222,6 +222,12 @@ statement of the runtime:
   that reaches a group in neither list is refused, so no program would use it. `core`, the optional seams and a seam in no group
   are never refused. With no list named, nothing is judged.
 
+A Blade package writes the lists in its `Saw.toml`: `runtime = ["core", "files"]`
+becomes `--runtime=core,files`, and `unsupported = ["network"]` becomes
+`--runtime-unsupported=network`, on every `sawc` run of its build. `runtime = true`
+is `--runtime` alone. `unsupported` beside anything but a list is refused by Blade;
+every other judgement of the lists is `sawc`'s.
+
 **What `sawc` does with the lists.** In a whole program (a hosted `--runtime`
 build, or `-c` with `--include-module`), every seam of a group in `--runtime`
 that the program does not define is `provider.missing-seam`, reached or not; a

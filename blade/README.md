@@ -156,6 +156,37 @@ dependency's key applies when that package is itself the one being built or
 tested. Blade refuses a value that is not a string of that shape, naming the key;
 sawc judges the size (zero, or past an `Int`). Changing the key rebuilds.
 
+## A package that is a runtime
+
+`runtime` in `[package]` makes a package a runtime provider, and Blade passes
+`--runtime` to every `sawc` run of its build. It is `true`, `false` or a list of
+the groups the runtime provides (`runtime/ABI.md`, "Groups"):
+
+```toml
+[package]
+name = "stdport"
+version = "0.1.0"
+runtime = ["core", "threads", "files", "environment"]
+unsupported = ["network", "processes", "terminal", "file-extras", "file-locks"]
+```
+
+A list is handed on as `--runtime=core,threads,files,environment`, in the order
+written, and `unsupported` as `--runtime-unsupported=network,processes,...`. With
+`runtime = true` the flag has no list and nothing is judged by group. An empty
+`runtime` list is refused (a runtime that provides no more than `core` writes
+`["core"]`), as is a value that is not `true`, `false` or a list of strings, an
+entry that is empty or holds a comma, and `unsupported` beside `true`, `false` or
+no `runtime`: it names nothing without the list. Blade does not know the groups.
+Which names exist, which group needs which and a group in both lists are judged
+by `sawc`, and Blade shows its message.
+
+`blade build`, `run`, `lint` and `fix` hand on both lists, and so does a build of
+the package as a freestanding image. `blade build --image FILE` hands on the lists
+of the runtime package `FILE` names, not the program's. `blade test` passes no
+`--runtime`. `blade project --json` says `"runtime": true` for a list.
+`Saw.toml` is in the build's freshness key, so a change of either list builds
+again.
+
 ## Linting
 
 `blade lint` runs `sawc lint` over the package's entry files and `tests/*.saw`
@@ -165,8 +196,8 @@ notices. `blade fix` applies the fix-its of the same findings, and `blade fix
 reports and has no fix-it. The categories and groups are in the spec's
 Lint categories section, and `sawc lint --categories` lists them.
 
-Both commands typecheck the package as `blade build` compiles it: a `runtime =
-true` package with `--runtime`, and an `[sos]` image freestanding for its
+Both commands typecheck the package as `blade build` compiles it: a runtime
+package (`runtime = true` or a list) with `--runtime`, and an `[sos]` image freestanding for its
 target. A package that builds for several machines takes `--target <triple>`,
 as `blade build` does. A module the build supplies, which the package imports
 but no dependency provides, is given with `--module-path NAME=DIR`; without it
@@ -226,7 +257,9 @@ runtime = "../rt/stdport"
 blade build --image box.image.toml --out-dir out/box
 ```
 
-`runtime` is the directory of a package whose `Saw.toml` says `runtime = true`.
+`runtime` is the directory of a package whose `Saw.toml` says `runtime = true` or
+lists its groups; the lists reach `sawc` as `--runtime=LIST` and
+`--runtime-unsupported=LIST`.
 Every path in the file is relative to the file. The keys are `emit`, `target`,
 `linker-script`, `native`, `priorities`, `device-window`, `device-window-size`,
 `target-cpu`, `target-features` and `runtime`, read as a manifest's `[sos]` is;
@@ -259,7 +292,7 @@ How the program's own `Saw.toml` acts:
 | `[native.<triple>]` | The image's triple in the image, the host's on the host |
 | `[native] libraries` | The link fails: the image has no library to find |
 | `[sos]` | Refused beside `--image` |
-| `[package] runtime = true` | Refused beside `--image` |
+| `[package] runtime` | Refused beside `--image` (`true` or a list) |
 | a dependency's `[sos]` | Not read |
 
 An image is up to date when its object key and its link key are as before. The

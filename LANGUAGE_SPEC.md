@@ -19976,6 +19976,25 @@ the seams it defines and leaves the rest undefined in its object, for its
 link to supply. `sawc build --runtime-build`, v0.18.0's build of its own
 runtime, is refused, naming `sawc runtime`.
 
+`runtime` also takes a list of group names, and `unsupported` a list of the groups the
+runtime answers "not supported" for (`runtime/ABI.md`, "Groups"):
+
+```toml
+[package]
+name = "stdport"
+runtime = ["core", "threads", "files", "environment"]
+unsupported = ["network", "processes", "terminal", "file-extras", "file-locks"]
+```
+
+Blade passes `--runtime=core,threads,files,environment`, in the order written, and
+`--runtime-unsupported=network,processes,...`, to every `sawc` run it makes for the
+package, and for `blade build --image FILE` those of the runtime package `FILE` names.
+`runtime = true` is `--runtime` alone. Blade refuses an empty `runtime` list, a
+`runtime` that is not `true`, `false` or a list of strings, an entry that is empty or
+holds a comma, and `unsupported` beside `true`, `false` or no `runtime`. Which names
+are groups, which group needs which and a name in both lists are judged by `sawc`
+(`--runtime=LIST`), and Blade shows its message.
+
 A hosted provider may declare either background entry or both in an
 `extern "C"` block (runtime/ABI.md, "The background group"), for the threads
 it makes without std. The object defines both: the drive answers `-1` and runs

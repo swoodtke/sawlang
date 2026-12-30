@@ -1,0 +1,5 @@
+[package]
+name = "rtgroups"
+version = "0.1.0"
+runtime = ["core"]
+unsupported = ["environment"]

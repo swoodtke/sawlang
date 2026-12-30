@@ -10,14 +10,14 @@ import blade.sosimg.{load_sos_config}
 import std.path.{Path}
 
 func main() {
-    // A string where a boolean is wanted.
+    // A string where a boolean or a list is wanted.
     match Manifest.load_from(Path(s: "tests/fixtures/typed_runtime_string")) {
         case Ok(_) -> panic("runtime = \"true\" should be refused"),
         case Err(e) -> {
             let said = "{e}"
-            assert(said.contains("`runtime`") && said.contains("is a string, not a boolean"),
-                   "the refusal names the key and both types: {said}")
-            assert(said.contains("tests/fixtures/typed_runtime_string/Saw.toml: line 4, column 11"),
+            assert(said.contains("`runtime`") && said.contains("is a string, not true, false or a list of group names"),
+                   "the refusal names the key, its type and what it may be: {said}")
+            assert(said.contains("tests/fixtures/typed_runtime_string/Saw.toml: line 4, column 1"),
                    "the refusal names the file and the position: {said}")
         }
     }

@@ -126,13 +126,21 @@ extension DepList {
 public struct Package {
     private name: String
     private version: String
-    // design 149: `runtime = true` declares this package a RUNTIME PROVIDER —
-    // it implements the `__saw_rt_*` seams itself. Blade passes
-    // `--runtime`, which permits the exports, checks each seam's
+    // `runtime = true`, or a list of group names, declares this package a
+    // RUNTIME PROVIDER: it implements the `__saw_rt_*` seams itself. Blade
+    // passes `--runtime`, which permits the exports, checks each seam's
     // signature against runtime/ABI.md, and links no runtime of ours beside it.
-    // Absent or any other value means false; a package is not a runtime by
-    // accident.
+    // Absent or `false` means an ordinary package; a package is not a runtime
+    // by accident. (design 149)
     private runtime: Bool
+    // The groups `runtime = [...]` names, in the order written, comma separated
+    // as `--runtime=LIST` carries them; "" for `true`, `false` and an absent
+    // key. Which names exist is sawc's to say. (SL-1483)
+    private runtime_groups: String
+    // `unsupported = [...]`: the groups the runtime answers "not supported" for,
+    // comma separated as `--runtime-unsupported=LIST` carries them. "" unless
+    // `runtime` is a list.
+    private runtime_unsupported: String
     // `no-hidden-alloc = true` makes every compile of a build this package is
     // the root of refuse the allocations the compiler inserts on its own, as
     // `sawc --no-hidden-alloc` does. A dependency's key is not read when it is
@@ -193,7 +201,7 @@ func read_package(doc: &TomlDoc, path: String) -> Result<Package, Box<any Error>
         return ManifestError(msg: "{path}: [package] name `{name}` {name_fault}")
     }
     let version = try in_manifest(path, doc.root().table("package")!.string("version"))
-    let runtime = try in_manifest(path, doc.root().table("package")!.optional_boolean("runtime")) ?? false
+    let runtime = try read_runtime_keys(&doc.root().table("package")!, path, name)
     let no_hidden_alloc = try in_manifest(path, doc.root().table("package")!.optional_boolean("no-hidden-alloc")) ?? false
     var max_task_frame = ""
     if let given = try in_manifest(path, doc.root().table("package")!.optional_string("max-task-frame")) {
@@ -209,8 +217,77 @@ func read_package(doc: &TomlDoc, path: String) -> Result<Package, Box<any Error>
         }
         optimize = word
     }
-    Package(name: name, version: version, runtime: runtime, no_hidden_alloc: no_hidden_alloc,
+    Package(name: name, version: version, runtime: runtime.provider, runtime_groups: runtime.groups,
+            runtime_unsupported: runtime.unsupported, no_hidden_alloc: no_hidden_alloc,
             max_task_frame: max_task_frame, optimize: optimize)
+}
+
+// What `[package] runtime` and `unsupported` say.
+struct RuntimeKeys {
+    provider: Bool
+    groups: String
+    unsupported: String
+}
+
+// Reads `runtime` (true, false or a list of group names) and `unsupported`. A
+// name is one word of the flag `--runtime=LIST` carries, so an empty one or one
+// with a comma is refused here; which names are groups, which needs which and
+// which stands in both lists is sawc's to judge, and Blade shows its message.
+func read_runtime_keys(package: &TomlTable, path: String, name: String) -> Result<RuntimeKeys, Box<any Error>> {
+    var groups = ""
+    var provider = false
+    var listed = false
+    if let kind = package.kind("runtime") {
+        if kind == TomlKind.Boolean {
+            provider = try in_manifest(path, package.boolean("runtime"))
+        } else if kind == TomlKind.Array {
+            groups = try group_names(&package, path, name, "runtime")
+            if groups.is_empty() {
+                return ManifestError(msg: "{path}: {key_at(&package, "runtime")}: `runtime` in [package] of `{name}` is an empty list: a runtime that provides no more than `core` writes [\"core\"]")
+            }
+            provider = true
+            listed = true
+        } else {
+            return ManifestError(msg: "{path}: {key_at(&package, "runtime")}: `runtime` in [package] of `{name}` is {kind}, not true, false or a list of group names such as [\"core\", \"files\"]")
+        }
+    }
+    var unsupported = ""
+    if package.contains("unsupported") {
+        if not listed {
+            let beside = if provider { "`runtime = true`" } else if package.contains("runtime") { "`runtime = false`" } else { "no `runtime`" }
+            return ManifestError(msg: "{path}: {key_at(&package, "unsupported")}: `unsupported` in [package] of `{name}` stands beside {beside}: it names the groups a runtime answers \"not supported\" for, and says nothing without the list of groups `runtime` provides")
+        }
+        unsupported = try group_names(&package, path, name, "unsupported")
+    }
+    RuntimeKeys(provider: provider, groups: groups, unsupported: unsupported)
+}
+
+// Where `key` stands in the manifest, as the parser's errors spell it.
+func key_at(package: &TomlTable, key: String) -> String {
+    if let at = package.position(key) {
+        return "{at}"
+    }
+    "line 1, column 1"
+}
+
+// The strings of the list `key` of [package], each one a word of a comma
+// separated flag.
+func group_names(package: &TomlTable, path: String, name: String, key: String) -> Result<String, Box<any Error>> {
+    if let kind = package.kind(key) {
+        if kind != TomlKind.Array {
+            return ManifestError(msg: "{path}: {key_at(&package, key)}: `{key}` in [package] of `{name}` is {kind}, not a list of group names")
+        }
+    }
+    let found = try read_string_list(&package, path, key)
+    var i = 0
+    while i < found.len() {
+        let word = found.get(i) ?? ""
+        if word.is_empty() || word.contains(",") {
+            return ManifestError(msg: "{path}: {key_at(&package, key)}: `{key}` in [package] of `{name}` holds \"{word}\": an entry is one group name, not empty and with no comma")
+        }
+        i = i + 1
+    }
+    found.join(",")
 }
 
 // Whether `text` is the shape `sawc --max-task-frame=` reads: digits, then
@@ -864,9 +941,31 @@ extension Manifest {
         "{self.package.name}={root.shown()}"
     }
 
-    // Whether this package provides the `__saw_rt_*` runtime seams (design 149).
+    // Whether this package provides the `__saw_rt_*` runtime seams (design 149):
+    // `runtime = true` or a list of groups.
     public func is_runtime(&self) -> Bool {
         self.package.runtime
+    }
+
+    // The flag that makes sawc build this package as a runtime: `--runtime`, or
+    // `--runtime=` and the groups in the order written. "" for an ordinary package.
+    public func runtime_flag(&self) -> String {
+        if not self.package.runtime {
+            return ""
+        }
+        if self.package.runtime_groups.is_empty() {
+            return "--runtime"
+        }
+        "--runtime={self.package.runtime_groups}"
+    }
+
+    // `--runtime-unsupported=` and the groups the runtime answers "not supported"
+    // for, or "" when it names none.
+    public func runtime_unsupported_flag(&self) -> String {
+        if self.package.runtime_unsupported.is_empty() {
+            return ""
+        }
+        "--runtime-unsupported={self.package.runtime_unsupported}"
     }
 
     // The `[package] optimize` word, or "" when the package states none.

@@ -21,7 +21,6 @@ blade/src/main.saw	refs.position	1	released it (DF-288a). The argv vector is a
 blade/src/manifest.saw	refs.position	1	(This was columnar `Vector<String>` until design 68 root-caused DF6(b): an
 blade/src/manifest.saw	refs.position	1	(design 64 B1). Re-reads Saw.toml from `root_dir` so `Manifest` stays a
 blade/src/manifest.saw	refs.position	1	A manifest error is a Printable error (design 56): manifest loading returns
-blade/src/manifest.saw	refs.position	1	design 149: `runtime = true` declares this package a RUNTIME PROVIDER —
 blade/src/manifest.saw	refs.position	1	design 56 dogfood: this returns an ERASED Result. A `ManifestError`
 blade/src/resolver.saw	history	1	The graph walk used to be a self-recursive `visit`, which is a SUSPENDING
 blade/src/resolver.saw	refs.count	1	dogfood. This was blocked until design 68 root-caused the cross-module

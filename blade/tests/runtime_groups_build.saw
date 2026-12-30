@@ -1,0 +1,70 @@
+// A hosted package whose runtime names its groups (`runtime = ["core"]`,
+// `unsupported = ["environment"]`), built and run by Blade over a runtime of its
+// own: the call of `environment` the program makes is answered "not supported" by
+// the compiler. The same package with `environment` in neither list is refused,
+// and Blade shows sawc's message, which names the call, the group and the lists
+// (SL-1483). It runs the Blade that `blade build` made, and does nothing when
+// there is none.
+
+import std.data.{Data}
+import std.file.{File}
+import std.path.{Path}
+
+extern "C" {
+    func system(command: UnsafePointer<Int8>) -> Int32
+}
+
+func sh(cmd: String) unsafe -> Bool {
+    let full = "( {cmd} ) > /dev/null 2>&1"
+    system(full.c_string()!) == (0 as Int32)
+}
+
+func read_log(log: String) -> String {
+    var f = match File.open(Path(s: log)) {
+        case Ok(handle) -> move handle,
+        case Err(e) -> { panic("log should be readable: {e}") }
+    }
+    match f.read() {
+        case Ok(bytes) -> match bytes.to_string() {
+            case Ok(text) -> text,
+            case Err(_) -> panic("log should be text")
+        },
+        case Err(e) -> { panic("log should read: {e}") }
+    }
+}
+
+// Whether `blade COMMAND` succeeds in `directory`, three levels below here, its output in `log`.
+func blade(directory: String, command: String, log: String) unsafe -> Bool {
+    sh("cd {directory} && ../../../.build/host/blade {command} > ../../../{log} 2>&1")
+}
+
+func main() unsafe {
+    if not File.exists(Path(s: ".build/host/blade")) {
+        print("runtime_groups_build: skipped, no blade built yet")
+        return
+    }
+    let log = ".build/scratch/runtime_groups_build.log"
+    assert(sh("mkdir -p .build/scratch"), "scratch directory available")
+
+    let fixture = "tests/fixtures/runtime_groups"
+    let ran = blade(fixture, "run", log)
+    let output = read_log(log)
+    assert(ran, "the runtime that answers `environment` as not supported should build and run: {output}")
+    assert(output.contains("Env.get: not supported code 0"), "the call is answered by the compiler: {output}")
+
+    // The same program over a runtime that names `core` alone: `environment` is in neither list.
+    let work = ".build/scratch/runtime_groups_refused"
+    assert(sh("rm -rf {work} && cp -R {fixture} {work} && rm -rf {work}/.build"), "copy of the fixture")
+    var manifest = try! File.create(Path(s: "{work}/Saw.toml"))
+    let _ = try! manifest.write(try! "[package]\nname = \"rtgroups\"\nversion = \"0.1.0\"\nruntime = [\"core\"]\n".to_data())
+    let _ = try! manifest.close()
+    let built = blade(work, "build", log)
+    let refused = read_log(log)
+    assert(not built, "a group in neither list should be refused: {refused}")
+    assert(refused.contains("provider.unnamed-group") && refused.contains("src/main.saw:9:11"),
+           "sawc's refusal is shown with the line of the call: {refused}")
+    assert(refused.contains("`std.env.Env.get`") && refused.contains("the group `environment`") && refused.contains("(--runtime=core)"),
+           "the refusal names the call, the group and the list: {refused}")
+
+    print("runtime_groups_build: ok")
+}

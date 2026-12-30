@@ -1,0 +1,111 @@
+// `[package] runtime` is true, false or a list of group names, and `unsupported`
+// a list of the groups the runtime answers "not supported" for. A list reads as
+// `--runtime=core,threads` in the order written, `unsupported` as
+// `--runtime-unsupported=`; true is `--runtime` alone and false or no key none.
+// Blade knows no group: it refuses an empty list, a value of another type, an
+// entry that is empty or holds a comma, and `unsupported` beside anything but a
+// list, and leaves every other judgement to sawc (SL-1483).
+
+import blade.manifest.*
+import std.data.{Data}
+import std.file.{File}
+import std.path.{Path}
+
+extern "C" {
+    func system(command: UnsafePointer<Int8>) -> Int32
+}
+
+func sh(cmd: String) unsafe -> Bool {
+    let full = "( {cmd} ) > /dev/null 2>&1"
+    system(full.c_string()!) == (0 as Int32)
+}
+
+func write_manifest(work: String, keys: String) {
+    let _ = sh("rm -rf {work}")
+    assert(sh("mkdir -p {work}"), "mkdir {work}")
+    var f = try! File.create(Path(s: "{work}/Saw.toml"))
+    let text = "[package]\nname = \"rt\"\nversion = \"0.1.0\"\n{keys}"
+    let _ = try! f.write(try! text.to_data())
+    let _ = try! f.close()
+}
+
+func loaded(work: String, keys: String) -> Manifest {
+    write_manifest(work, keys)
+    match Manifest.load_from(Path(s: work)) {
+        case Ok(m) -> { return m },
+        case Err(e) -> panic("`{keys}` should load: {e}")
+    }
+}
+
+func refusal(work: String, keys: String) -> String {
+    write_manifest(work, keys)
+    match Manifest.load_from(Path(s: work)) {
+        case Ok(_) -> panic("`{keys}` should be refused"),
+        case Err(e) -> { return "{e}" }
+    }
+}
+
+func flags(m: &Manifest) -> String {
+    "[{m.runtime_flag()}] [{m.runtime_unsupported_flag()}]"
+}
+
+func main() {
+    let work = ".build/scratch/manifest_runtime_groups_work"
+    let file = "{work}/Saw.toml"
+
+    var m = loaded(work, "")
+    assert(not m.is_runtime() && flags(&m).equals("[] []"), "no key: {flags(&m)}")
+    m = loaded(work, "runtime = false\n")
+    assert(not m.is_runtime() && flags(&m).equals("[] []"), "false: {flags(&m)}")
+    m = loaded(work, "runtime = true\n")
+    assert(m.is_runtime() && flags(&m).equals("[--runtime] []"), "true: {flags(&m)}")
+
+    m = loaded(work, "runtime = [\"core\", \"threads\", \"files\", \"environment\"]\n")
+    assert(m.is_runtime(), "a list is a runtime")
+    assert(flags(&m).equals("[--runtime=core,threads,files,environment] []"), "a list, in the order written: {flags(&m)}")
+    m = loaded(work, "runtime = [\"files\", \"core\"]\nunsupported = [\"network\", \"processes\"]\n")
+    assert(flags(&m).equals("[--runtime=files,core] [--runtime-unsupported=network,processes]"),
+           "both lists, nothing sorted or completed: {flags(&m)}")
+    m = loaded(work, "runtime = [\"core\"]\nunsupported = []\n")
+    assert(flags(&m).equals("[--runtime=core] []"), "an empty `unsupported` hands on no flag: {flags(&m)}")
+
+    // Blade does not know the groups: a name twice, an unknown name and a name in
+    // both lists reach sawc, which says what is wrong.
+    m = loaded(work, "runtime = [\"core\", \"core\", \"nonesuch\"]\nunsupported = [\"core\"]\n")
+    assert(flags(&m).equals("[--runtime=core,core,nonesuch] [--runtime-unsupported=core]"), "passed on as written: {flags(&m)}")
+
+    var said = refusal(work, "runtime = []\n")
+    assert(said.contains(file) && said.contains("`runtime` in [package] of `rt` is an empty list")
+           && said.contains("[\"core\"]") && said.contains("line 4, column 1:"), "empty list: {said}")
+    said = refusal(work, "runtime = \"core\"\n")
+    assert(said.contains("`runtime` in [package] of `rt` is a string, not true, false or a list of group names"),
+           "a string: {said}")
+    said = refusal(work, "runtime = 1\n")
+    assert(said.contains("`runtime` in [package] of `rt` is an integer, not true, false or a list"), "an integer: {said}")
+    said = refusal(work, "runtime = \{ core = true \}\n")
+    assert(said.contains("`runtime` in [package] of `rt` is a table, not true, false or a list"), "a table: {said}")
+    said = refusal(work, "runtime = [1]\n")
+    assert(said.contains("element 0 of `runtime`") && said.contains("not a string"), "an entry of another type: {said}")
+    said = refusal(work, "runtime = [\"core\", \"\"]\n")
+    assert(said.contains("`runtime` in [package] of `rt` holds \"\": an entry is one group name"), "an empty entry: {said}")
+    said = refusal(work, "runtime = [\"core,files\"]\n")
+    assert(said.contains("holds \"core,files\"") && said.contains("no comma"), "an entry with a comma: {said}")
+    said = refusal(work, "runtime = [\"core\"]\nunsupported = [\"net,work\"]\n")
+    assert(said.contains("`unsupported` in [package] of `rt` holds \"net,work\""), "a comma in unsupported: {said}")
+    said = refusal(work, "runtime = [\"core\"]\nunsupported = [\"\"]\n")
+    assert(said.contains("`unsupported` in [package] of `rt` holds \"\""), "an empty entry in unsupported: {said}")
+    said = refusal(work, "runtime = [\"core\"]\nunsupported = \"network\"\n")
+    assert(said.contains("`unsupported` in [package] of `rt` is a string, not a list of group names"), "unsupported a string: {said}")
+
+    said = refusal(work, "runtime = true\nunsupported = [\"network\"]\n")
+    assert(said.contains("`unsupported` in [package] of `rt` stands beside `runtime = true`") && said.contains("line 5, column 1"),
+           "beside true: {said}")
+    said = refusal(work, "runtime = false\nunsupported = [\"network\"]\n")
+    assert(said.contains("stands beside `runtime = false`"), "beside false: {said}")
+    said = refusal(work, "unsupported = [\"network\"]\n")
+    assert(said.contains("`unsupported` in [package] of `rt` stands beside no `runtime`"), "alone: {said}")
+    said = refusal(work, "runtime = true\nunsupported = []\n")
+    assert(said.contains("stands beside `runtime = true`"), "an empty list beside true is refused as well: {said}")
+
+    print("manifest_runtime_groups: ok")
+}

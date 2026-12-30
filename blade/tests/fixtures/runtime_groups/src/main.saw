@@ -1,0 +1,13 @@
+// A hosted runtime of its own that provides `core` and answers "not supported" for `environment`
+// (Saw.toml): the program reaches `Env.get`, a call of `environment`, and the answer is the one
+// the compiler writes. A runtime that names `core` alone leaves `environment` in neither list,
+// and the same program is refused.
+import rtgroups.core_provider
+import std.env.{Env}
+
+func main() {
+    match Env.get("HOME") {
+        case Ok(_) -> print("Env.get: ok"),
+        case Err(e) -> print("Env.get: {e.kind()} code {e.code()}")
+    }
+}

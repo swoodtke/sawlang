@@ -1,0 +1,172 @@
+// A single-threaded provider of the seams a cooperative TaskGroup owes: the seam the C entry
+// calls, the output and allocation seams every printing program reaches, the executor word, a
+// virtual clock, one reactor instance and the one-word lock. It is `cooperative_executor_seams`
+// of the compiler's run probes, as a package module.
+
+extern "C" {
+    func write(fd: Int32, bytes: UnsafePointer<Int8>, count: UInt) -> Int
+    func malloc(size: UInt) -> UnsafePointer<Int8>
+    func free(block: UnsafePointer<Int8>)
+    func posix_memalign(out: UnsafePointer<UnsafePointer<Int8>>, align: UInt, size: UInt) -> Int32
+    func abort() safe -> Never
+}
+
+static STANDARD_OUTPUT: Int32 = 1
+static STANDARD_ERROR: Int32 = 2
+static NANOS_PER_MILLI: Int64 = 1_000_000
+// The one reactor instance's handle: any nonzero word.
+static REACTOR_HANDLE: Int = 1
+
+// The executor word, the virtual clock and the reactor's pending wake. One
+// thread runs the program and nothing interrupts it, so no access races.
+unsafe static var RAW_CODE: Int = 0
+unsafe static var EXECUTOR: Int = 0
+unsafe static var NOW: Int64 = 0
+unsafe static var WOKEN: Bool = false
+
+// The hosted C entry calls it before `main`; this runtime has nothing to ready.
+@export("__saw_rt_main_start")
+func provided_main_start() {
+}
+
+@export("__saw_rt_alloc")
+func provided_alloc(size: UInt, align: UInt) unsafe -> UnsafePointer<Int8> {
+    // malloc aligns to 16; a wider request needs posix_memalign (runtime/ABI.md).
+    var bytes = size
+    if bytes < 1 {
+        bytes = 1
+    }
+    if align <= 16 {
+        return malloc(bytes)
+    }
+    var block = 0 as UnsafePointer<Int8>
+    if posix_memalign((&var block) as UnsafePointer<UnsafePointer<Int8>>, align, bytes) != 0 {
+        return 0 as UnsafePointer<Int8>
+    }
+    block
+}
+
+@export("__saw_rt_dealloc")
+func provided_dealloc(block: UnsafePointer<Int8>, size: UInt, align: UInt) unsafe {
+    free(block)
+}
+
+@export("__saw_rt_write_line")
+func provided_write_line(parts: UnsafePointer<UInt>, count: Int) unsafe -> Int {
+    var i = 0
+    while i < count {
+        let _ = write(STANDARD_OUTPUT, parts[2 * i] as UnsafePointer<Int8>, parts[2 * i + 1])
+        i = i + 1
+    }
+    let newline = "\n"
+    let _ = write(STANDARD_OUTPUT, newline.c_string()!, 1)
+    0
+}
+
+@export("__saw_rt_write")
+func provided_write(bytes: UnsafePointer<Int8>, length: UInt) unsafe -> Int {
+    let _ = write(STANDARD_OUTPUT, bytes, length)
+    0
+}
+
+@export("__saw_rt_write_error")
+func provided_write_error(bytes: UnsafePointer<Int8>, length: UInt) unsafe {
+    let _ = write(STANDARD_ERROR, bytes, length)
+}
+
+@export("__saw_rt_output_lock")
+func provided_output_lock() {
+}
+
+@export("__saw_rt_output_unlock")
+func provided_output_unlock() {
+}
+
+// The report's first call; this provider keeps no text.
+@export("__saw_rt_panic_begins")
+func provided_panic_begins(message: UnsafePointer<Int8>, length: UInt) unsafe {
+}
+
+@export("__saw_rt_panic")
+func provided_panic(message: UnsafePointer<Int8>, length: UInt) unsafe -> Never {
+    let _ = write(STANDARD_ERROR, message, length)
+    abort()
+}
+
+// The raw code the last failing seam left, which stays stamped until the next one: a probe sets
+// it to hold that an error shows its own seam's code and never an earlier one's.
+public func stamp_raw_code(code: Int) unsafe {
+    RAW_CODE = code
+}
+
+@export("__saw_rt_last_raw_code")
+func provided_last_raw_code() unsafe -> Int {
+    RAW_CODE
+}
+
+@export("__saw_rt_thread_executor")
+func provided_thread_executor() unsafe -> Int {
+    EXECUTOR
+}
+
+@export("__saw_rt_set_thread_executor")
+func provided_set_thread_executor(record: Int) unsafe -> Int {
+    EXECUTOR = record
+    0
+}
+
+@export("__saw_rt_clock_monotonic_nanos")
+func provided_clock() unsafe -> Int64 {
+    NOW
+}
+
+@export("__saw_rt_sleep_ns")
+func provided_sleep(ns: UInt64) unsafe {
+    NOW = NOW + (ns as Int64)
+}
+
+@export("__saw_rt_reactor_create")
+func provided_reactor_create(r_out: UnsafePointer<Int>) unsafe -> Int {
+    r_out[0] = REACTOR_HANDLE
+    0
+}
+
+@export("__saw_rt_reactor_destroy")
+func provided_reactor_destroy(r: Int) {
+}
+
+@export("__saw_rt_reactor_wake")
+func provided_reactor_wake(r: Int) unsafe {
+    WOKEN = true
+}
+
+// Returns at once after a wake; otherwise waits out the timeout, and an
+// unbounded wait with nothing pending could never end, so it panics.
+@export("__saw_rt_reactor_poll")
+func provided_reactor_poll(r: Int, timeout_ms: Int, count_out: UnsafePointer<Int>) unsafe -> Int {
+    count_out[0] = 0
+    if WOKEN {
+        WOKEN = false
+        return 0
+    }
+    if timeout_ms < 0 {
+        panic("reactor: an unbounded poll with no wake pending would wait forever")
+    }
+    NOW = NOW + (timeout_ms as Int64) * NANOS_PER_MILLI
+    0
+}
+
+// The one-word lock, zero unlocked. One thread can never see a lock another
+// holds, so a held one is a re-entry, and it panics rather than wait forever.
+@export("__saw_rt_lock_acquire")
+func provided_lock_acquire(state: UnsafePointer<Int>) unsafe {
+    if state[0] != 0 {
+        panic("lock: taken again by the thread that holds it")
+    }
+    state[0] = 1
+}
+
+@export("__saw_rt_lock_release")
+func provided_lock_release(state: UnsafePointer<Int>) unsafe {
+    state[0] = 0
+}

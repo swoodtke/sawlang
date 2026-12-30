@@ -2467,6 +2467,114 @@ def check_blade_no_hidden_alloc_image(binary):
     blade_refused(binary, args, package, HIDDEN_ALLOC_DIAGNOSTIC, env)
 
 
+# The keys a runtime package writes, and the sawc flags each hands on (SL-1483).
+RUNTIME_KEY_ROWS = (
+    ("runtime = true", "runtime = true\n", ["--runtime"]),
+    ("a list", 'runtime = ["core", "files"]\n', ["--runtime=core,files"]),
+    ("both lists", 'runtime = ["core", "files"]\nunsupported = ["network", "processes"]\n',
+     ["--runtime=core,files", "--runtime-unsupported=network,processes"]),
+)
+
+
+def runtime_flags_of(line):
+    """The `--runtime` words of one recorded sawc command line."""
+    return [word for word in line.split() if word.startswith("--runtime")]
+
+
+def recorded_runtime_flags(binary, args, package, env, log, what):
+    """Run `blade args` in `package` with a recording `SAWC`, and answer the `--runtime` words of
+    each sawc command line it recorded; none recorded is a Failure."""
+    shutil.rmtree(log, ignore_errors=True)
+    run_blade(binary, args, package, env)
+    lines = log_lines(log)
+    if not lines:
+        raise Failure("blade %s (%s) ran no sawc build" % (" ".join(args), what))
+    return [runtime_flags_of(line) for line in lines]
+
+
+def check_blade_runtime_groups(binary=None):
+    """A runtime package's `runtime` list and `unsupported` list reach every sawc run that gets
+    `--runtime`: `blade build`, `run`, `lint`, `fix`, a freestanding image of the package and an
+    image over the runtime package a `--image` file names (the runtime's lists, not the program's);
+    `blade test` hands on no `--runtime`, as it did; `blade project --json` says yes for a list. A
+    change of either list builds again, the same bytes do not."""
+    binary = binary or SELF_BUILT
+    work = os.path.join(WORK_DIR, "runtime_groups")
+    shutil.rmtree(work, ignore_errors=True)
+    script, log = recording_compiler(os.path.join(work, "compiler"))
+    env = blade_environment({"SAWC": script})
+    for title, keys, expected in RUNTIME_KEY_ROWS:
+        package = os.path.join(work, "rt")
+        shutil.rmtree(package, ignore_errors=True)
+        write_text(os.path.join(package, "Saw.toml"), '[package]\nname = "rtpkg"\nversion = "0.1.0"\n%s' % keys)
+        write_text(os.path.join(package, "src", "main.saw"), PLAIN_MAIN)
+        write_text(os.path.join(package, "tests", "t.saw"), PLAIN_MAIN)
+        for args in (["build"], ["run"], ["lint"], ["fix", "--check"]):
+            print("blade: blade %s of a package with %s hands on %s" % (" ".join(args), title, " ".join(expected)), flush=True)
+            for found in recorded_runtime_flags(binary, args, package, env, log, title):
+                if found != expected:
+                    raise Failure("blade %s with %s gave sawc %s, not %s" % (" ".join(args), title, found, expected))
+        print("blade: blade test of a package with %s hands on no --runtime" % title, flush=True)
+        for found in recorded_runtime_flags(binary, ["test"], package, env, log, title):
+            if found:
+                raise Failure("blade test with %s gave sawc %s" % (title, found))
+        code, out = run_blade(binary, ["project", "--json"], package, env)
+        if code != 0 or '"runtime": true' not in out:
+            raise Failure("blade project --json with %s did not say `\"runtime\": true` (exit %s)\n%s" % (title, code, out))
+    plain = os.path.join(work, "plain")
+    write_text(os.path.join(plain, "Saw.toml"), '[package]\nname = "plain"\nversion = "0.1.0"\n')
+    write_text(os.path.join(plain, "src", "main.saw"), PLAIN_MAIN)
+    if recorded_runtime_flags(binary, ["build"], plain, env, log, "no key") != [[]]:
+        raise Failure("blade build of a package with no runtime key handed on --runtime")
+
+    triple = IMAGE_TRIPLE
+    if not has_sawc_record(triple):
+        print("blade: no sawc record for %s: a freestanding image and --image are not checked" % triple, flush=True)
+    else:
+        for title, keys, expected in RUNTIME_KEY_ROWS:
+            package, root = image_package()
+            manifest = os.path.join(package, "Saw.toml")
+            with open(manifest, encoding="utf-8") as f:
+                text = f.read()
+            write_text(manifest, text.replace("runtime = true\n", keys, 1))
+            print("blade: a freestanding image of a package with %s hands on %s" % (title, " ".join(expected)), flush=True)
+            found = recorded_runtime_flags(binary, ["build", "--target", triple], package, env, log, title)
+            if found != [expected]:
+                raise Failure("blade build --target with %s gave sawc %s, not %s" % (title, found, expected))
+            _bladepkg, root = image_package()
+            package, _file = image_case(root)
+            runtime_manifest = os.path.join(root, "hostrt", "Saw.toml")
+            with open(runtime_manifest, encoding="utf-8") as f:
+                text = f.read()
+            write_text(runtime_manifest, text.replace("runtime = true\n", keys, 1))
+            print("blade: an image over a runtime package with %s hands on %s" % (title, " ".join(expected)), flush=True)
+            found = recorded_runtime_flags(binary, ["build", "--image", "../images/riscv32.toml"], package, env, log, title)
+            if found != [expected]:
+                raise Failure("blade build --image over a runtime with %s gave sawc %s, not %s" % (title, found, expected))
+
+    print("blade: a change of either list builds again, the same bytes do not", flush=True)
+    fresh = os.path.join(work, "fresh")
+    shutil.copytree(os.path.join(BLADE_DIR, "tests", "fixtures", "runtime_groups"), fresh,
+                    ignore=shutil.ignore_patterns(".build"))
+    manifest = os.path.join(fresh, "Saw.toml")
+    with open(manifest, encoding="utf-8") as f:
+        original = f.read()
+    plain_env = blade_environment()
+    rebuilds_after(binary, "`unsupported` list", ["build"], fresh,
+                   lambda: write_text(manifest, original.replace('unsupported = ["environment"]', 'unsupported = ["environment", "network"]')),
+                   plain_env)
+    unchanged = original.replace('unsupported = ["environment"]', 'unsupported = ["environment", "network"]')
+    write_text(manifest, unchanged)
+    blade_ok(binary, ["build"], fresh, "(up to date)", plain_env)
+    write_text(manifest, unchanged.replace('runtime = ["core"]', 'runtime = ["core", "environment"]').replace(
+        'unsupported = ["environment", "network"]', 'unsupported = ["network"]'))
+    code, out = run_blade(binary, ["build"], fresh, plain_env)
+    if code == 0 or "Compiling" not in out or "(up to date)" in out:
+        raise Failure("a changed `runtime` list left the build up to date (exit %s)\n%s" % (code, out))
+    if "provider.missing-seam" not in out or "`environment`" not in out:
+        raise Failure("sawc's refusal of the new list is not shown\n%s" % out)
+
+
 TASK_FRAME_DIAGNOSTIC = "task.frame-size"
 BIG_TASK_SOURCE = ("import std.task.*\n\nfunc hold() {\n    var a = [0u8; 70_000]\n    yield_now()\n    a[0] = 1\n}\n\n"
                    "func %s {\n    let t = Task.spawn(hold())\n    t.join()\n}\n")
@@ -5628,6 +5736,7 @@ def lane(only=()):
         check_blade_c_places()
         check_blade_no_hidden_alloc()
         check_blade_max_task_frame()
+        check_blade_runtime_groups()
         check_blade_test_limits()
         check_blade_test_signals()
         check_blade_test_ignored_signals()
