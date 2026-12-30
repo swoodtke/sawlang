@@ -374,7 +374,7 @@ It reads a directory whole and closes it, so it holds no descriptor between two 
 
 **Patterns.** None. `ends_with` and `starts_with` on `entry.name` say `*.saw` and `clang-*`. One tool of ours has real patterns (`fnmatch` in `patch_gate.py`), and `libs/regex` serves it. sawbox's `patterns.saw` has the shell's whole language, tested, in 250 lines. If a second program needs that, the file becomes a library.
 
-**Who uses it in sawbox.** `grep -r`, `chmod -R` and `ls -R` could. `find` cannot, for its `-L`, `-depth` and `-xdev`. `rm` and `cp` should hold directories open.
+**Who uses it in sawbox.** `grep -r` and `ls -R` can. `find` cannot, for its `-L`, `-depth` and `-xdev`. `rm`, `cp` and `chmod -R` hold directories open, so that a name changed under them does no harm.
 
 Python: `os.walk`, `Path.rglob`; `os.walk` says nothing of an error. Rust: the crate `walkdir`. Go: `filepath.WalkDir`, sorted, and `SkipDir`. Swift: `FileManager.enumerator`.
 
