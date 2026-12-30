@@ -12,6 +12,7 @@ Owner, Dec 30: all five decisions are yes. The type of the first is `ChildStatus
 /// Gives the terminal to `job` until it ends or stops.
 func run_in_front(job: &Child, terminal: &Terminal, mine: &var TerminalSettings) -> Result<ChildStatus, SystemError> {
     try terminal.set_foreground_group(job.pid())
+    // For a job that was stopped. A new one that was started `in_foreground` needs none.
     try job.signal(SystemSignal.named("CONT")!)
     var change = try job.wait_change()
     while change == ChildStatus.Running { change = try job.wait_change() }
@@ -538,6 +539,10 @@ There are stopped jobs.
 $ exit
 ```
 
+**A new job should not be told to go on.** (Found by the shell as a test, Dec 30, once in 50 runs on Linux.) A Ctrl-Z that is typed between the start and the `SIGCONT` stops the job, and the `SIGCONT` undoes it: the shell never hears of the stop. `launch` above sends it all the same, because without `in_foreground` a job that reads the terminal at once may have been stopped before it was in front. With unit 4 a new job starts `in_foreground`, and `go_on` is for `fg` and `bg` alone.
+
+**A shell that leads its session is not stopped by Ctrl-Z in any case:** its group is orphaned, and the system throws the stop away. So a test that starts a shell as the leader does not show whether it ignores the signals. Start it as a job of a leader.
+
 **What reads badly.** `SystemSignal.named("TSTP")!` needs a helper to be bearable. Children and their statuses are two lists side by side, because the wait takes a slice of `Child`. Both are how `std` is today, and I would change neither here.
 
 **Ending a stopped job.** After a `SIGTERM`, a shell's `kill %1` has to send `SIGCONT` too. On Linux a stopped program does not end by `SIGTERM` until it goes on. macOS ends it at once, unless it catches the signal (ran). So on Linux `Child.terminate` of a stopped child waits out the whole grace and then kills. I leave that as it is and would file it.
@@ -694,6 +699,7 @@ Each is about a day and lands alone, in this order: all touch `shim.c`, `ABI.md`
 | a second program of the group, whose first has ended | the group is taken from the wrong word |
 | a program that is not there, a directory that is not there: the front is the shell's | not put back |
 | no group, a session, `exec`: `InvalidArgument`, nothing started | a check missing |
+| `job_control_shell.saw` starts its new jobs `in_foreground` and sends them no `SIGCONT`; its cue `-- in front` goes, and Ctrl-Z is typed as soon as the program has spoken | the start is not in front |
 
 **After it,** a lint for a statement that drops a value whose drop undoes the call (`IgnoredSignal`, `SignalWatch`, `RawTerminal`). It is worth an issue of its own, and nothing waits for it.
 
