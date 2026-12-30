@@ -415,7 +415,11 @@ long __saw_classify_code(long code) {
  *     __saw_socketpair_cloexec
  *     __saw_accept_cloexec
  *     __saw_kqueue_cloexec
- * The launch's report pipe (`saw_launch_forked`) goes through the first. A spawn
+ * The launch's report pipe (`saw_launch_forked`) goes through the first. A launch
+ * in place holds the mutex longer, from the making of the duplicates that macOS's
+ * `POSIX_SPAWN_SETEXEC` needs, which are not close-on-exec, until it has failed
+ * (`saw_replace_spawn`), so it is the one holder that runs an exec under the
+ * mutex. A spawn
  * also closes every descriptor its child is not given (`__saw_launch`), which is
  * the guarantee these are the defense in depth for. What the C library opens for
  * itself (`getaddrinfo`, a directory stream) is outside this funnel (SL-1475). */
@@ -627,14 +631,12 @@ typedef struct {
     long leads_session;
 } saw_launch;
 
-#ifndef __APPLE__
 static int saw_launch_passes(const saw_launch *l, long number) {
     for (long i = 0; i < l->passed_count; i++) {
         if (l->passed[2 * i + 1] == number) return 1;
     }
     return 0;
 }
-#endif
 
 /* Whether descriptor `fd` is open and would outlive an exec. */
 static int saw_outlives_exec(int fd) {
@@ -856,22 +858,15 @@ static long saw_launch_forked(const saw_launch *l, const char *path, long join, 
     return (long)pid;
 }
 
-/* Starts the program at `path`, exactly that file and no shell: its pid, or
- * the negated error number. The child has every signal at its default and none
- * blocked, whatever this process ignores, blocks or watches.
- *
- * A file that is not there or may not be executed is answered before the
- * spawn, with the error the exec would give, so that a PATH search makes no
+/* A file that is not there or may not be executed is answered before any
+ * launch, with the error the exec would give, so that a PATH search makes no
  * child for each entry it passes by, and so that these are reported where the
  * C library cannot report a failed exec: an x86_64 Linux program under
  * Rosetta, whose `vfork` shares no memory. Any other refusal of the check is
- * left to the exec.
- *
- * `join` is 0, or the id of a group the child starts in, and `ignored` is 0, or
- * the signals the child ignores (`saw_launch_forked`). Neither is part of
- * `saw_launch`: the seed's runtime (compiler/seed) lays that struct out and calls
- * `__saw_launch`, and both are compiled with this file. */
-static long saw_launch_in(const saw_launch *l, const char *path, long join, long ignored) {
+ * left to the exec. 0, or the negated error number to answer. The two launches
+ * (`saw_launch_in`, `__saw_launch_in_place`) share it, so that a PATH search
+ * passes the same entries in both. */
+static long saw_launch_look(const saw_launch *l, const char *path) {
     int from = l->directory >= 0 ? (int)l->directory : AT_FDCWD;
     struct stat st;
     int refused = 0;
@@ -879,8 +874,24 @@ static long saw_launch_in(const saw_launch *l, const char *path, long join, long
     else if (S_ISDIR(st.st_mode)) refused = EACCES;
     else if (faccessat(from, path, X_OK, AT_EACCESS) != 0) refused = errno;
     if (refused == ENOENT || refused == ENOTDIR || refused == ELOOP || refused == ENAMETOOLONG || refused == EACCES) {
-        return -refused;
+        return -(long)refused;
     }
+    return 0;
+}
+
+/* Starts the program at `path`, exactly that file and no shell: its pid, or
+ * the negated error number. The child has every signal at its default and none
+ * blocked, whatever this process ignores, blocks or watches.
+ *
+ * The file is looked at first (`saw_launch_look`).
+ *
+ * `join` is 0, or the id of a group the child starts in, and `ignored` is 0, or
+ * the signals the child ignores (`saw_launch_forked`). Neither is part of
+ * `saw_launch`: the seed's runtime (compiler/seed) lays that struct out and calls
+ * `__saw_launch`, and both are compiled with this file. */
+static long saw_launch_in(const saw_launch *l, const char *path, long join, long ignored) {
+    long refused = saw_launch_look(l, path);
+    if (refused != 0) return refused;
     if (ignored != 0) return saw_launch_forked(l, path, join, ignored);
 
     posix_spawn_file_actions_t actions;
@@ -2822,6 +2833,304 @@ long __saw_rt_terminal_set_raw(long fd, long mode) {
     else saw_term_armed = 1;
     pthread_mutex_unlock(&__saw_sig_m);
     return ending ? saw_terminal_awaits_end() : answer;
+}
+
+/* ---- A launch in place ---------------------------------------------------
+ * `__saw_launch_in_place` turns this process into the program: it returns only
+ * when that failed, and then this process is as it was, even to the threads that
+ * look at its descriptors, directory and dispositions meanwhile. Changing this
+ * process and undoing the change on a failure shows those threads the new
+ * program's files, so the system changes only what the new program gets:
+ *   macOS: `posix_spawn` with `POSIX_SPAWN_SETEXEC`, whose file actions, defaults
+ *     and mask reach the new image alone. A source of an action may not be
+ *     close-on-exec, so the descriptors it names are duplicates that are not,
+ *     made and kept under the descriptor funnel's mutex: no `File.inherited`
+ *     takes one, and a launch from another thread, which closes every descriptor
+ *     it is not given, cannot hand one on.
+ *   Linux: `execve` from a thread made by `clone` that shares memory and signals
+ *     with this one and has descriptors and a directory of its own. Rosetta takes
+ *     no other flags. This thread waits on a futex and makes no other call, since
+ *     the thread shares its `errno`. A disposition is the process's: an ignored
+ *     signal that is to be at its default gets a handler that does nothing, and
+ *     the exec resets it.
+ * The signal seams' mutex and the creation mask's are held to the end: no watch or
+ * raw mode begins, and nobody reads the mask while it is 0777 for the program to
+ * inherit. A raw terminal is made cooked for the program and put raw again after a
+ * failure, without `saw_terminal_restore`, which ends the terminal's use for good. */
+
+#ifdef __linux__
+#include <sched.h>
+#include <sys/mman.h>
+#include <sys/syscall.h>
+#include <linux/futex.h>
+#ifndef CLOSE_RANGE_CLOEXEC
+#define CLOSE_RANGE_CLOEXEC (1U << 2)
+#endif
+#endif
+
+typedef struct {
+    struct sigaction before[NSIG];
+    unsigned char changed[NSIG];
+} saw_dispositions;
+
+static void saw_unheard(int s) {
+    (void)s;
+}
+
+/* Brings the dispositions to what the new program has: each signal whose bit
+ * `ignored` sets ignored, the others not. `cleared` is for a host that resets
+ * the others itself: with it, a signal that is ignored now and is not to be gets
+ * a handler that does nothing, which the exec turns to the default. */
+static void saw_dispositions_set(saw_dispositions *d, long ignored, int cleared) {
+    memset(d->changed, 0, sizeof d->changed);
+    for (int s = 1; s < NSIG; s++) {
+        if (s == SIGKILL || s == SIGSTOP || sigaction(s, NULL, &d->before[s]) != 0) continue;
+        int is = d->before[s].sa_handler == SIG_IGN && (d->before[s].sa_flags & SA_SIGINFO) == 0;
+        int wanted = s < 63 && ((ignored >> s) & 1) != 0;
+        if (is == wanted || (!wanted && !cleared)) continue;
+        struct sigaction now;
+        memset(&now, 0, sizeof now);
+        sigemptyset(&now.sa_mask);
+        now.sa_flags = SA_RESTART;
+        now.sa_handler = wanted ? SIG_IGN : saw_unheard;
+        d->changed[s] = sigaction(s, &now, NULL) == 0;
+    }
+}
+
+static void saw_dispositions_undo(const saw_dispositions *d) {
+    for (int s = 1; s < NSIG; s++) {
+        if (d->changed[s]) sigaction(s, &d->before[s], NULL);
+    }
+}
+
+/* What a raw terminal was before the launch made it cooked. */
+typedef struct {
+    int cooked;
+    struct termios raw;
+} saw_cooked;
+
+/* Makes the terminal cooked, if the runtime holds one raw: 0, or the error number,
+ * with nothing changed. The caller holds `__saw_sig_m`. */
+static int saw_cook(saw_cooked *c) {
+    c->cooked = 0;
+    if (!__atomic_load_n(&saw_term_raw, __ATOMIC_SEQ_CST)) return 0;
+    if (tcgetattr(saw_term_fd, &c->raw) != 0) return saw_terminal_gone(errno) ? 0 : errno;
+    sigset_t before;
+    saw_ttou_block(&before);
+    int rc;
+    do { rc = tcsetattr(saw_term_fd, TCSANOW, &saw_term_saved); } while (rc != 0 && errno == EINTR);
+    int code = errno;
+    pthread_sigmask(SIG_SETMASK, &before, NULL);
+    if (rc != 0) return saw_terminal_gone(code) ? 0 : code;
+    c->cooked = 1;
+    return 0;
+}
+
+/* Makes the terminal raw again after a launch that failed. This is a change to raw
+ * like the one of `__saw_rt_terminal_set_raw`, so it tells an ending process of
+ * itself in the same way: `in_flight` before the check of `closing`, and its change
+ * undone when the end began meanwhile. */
+static void saw_cook_undo(const saw_cooked *c) {
+    if (!c->cooked) return;
+    __atomic_store_n(&saw_term_in_flight, 1, __ATOMIC_SEQ_CST);
+    if (!__atomic_load_n(&saw_term_closing, __ATOMIC_SEQ_CST)) {
+        sigset_t before;
+        saw_ttou_block(&before);
+        while (tcsetattr(saw_term_fd, TCSANOW, &c->raw) != 0 && errno == EINTR) {}
+        pthread_sigmask(SIG_SETMASK, &before, NULL);
+    }
+    __atomic_store_n(&saw_term_in_flight, 0, __ATOMIC_SEQ_CST);
+    if (__atomic_load_n(&saw_term_closing, __ATOMIC_SEQ_CST)) saw_terminal_put_back();
+}
+
+#ifdef __APPLE__
+/* A duplicate of `fd` that is not close-on-exec, at a number that no descriptor
+ * the program is given has, so that no action of the launch writes over it: the
+ * number, or the negated error number. */
+static long saw_unmarked_copy(const saw_launch *l, int fd) {
+    int lowest = 3;
+    for (;;) {
+        int copy = fcntl(fd, F_DUPFD, lowest);
+        if (copy < 0) return -(long)errno;
+        if (!saw_launch_passes(l, copy)) return copy;
+        close(copy);
+        lowest = copy + 1;
+    }
+}
+
+static long saw_replace_spawn(const saw_launch *l, const char *path, long ignored, const saw_cooked *cooked) {
+    long count = l->passed_count;
+    long *pairs = malloc(((size_t)count * 2 + 1) * sizeof *pairs);
+    int *copies = malloc((size_t)(count + 3) * sizeof *copies);
+    if (pairs == NULL || copies == NULL) {
+        free(pairs);
+        free(copies);
+        return -(long)ENOMEM;
+    }
+    saw_launch mine = *l;
+    mine.passed = pairs;
+    int made = 0;
+    long rc = 0;
+    saw_dispositions d;
+    memset(&d, 0, sizeof d);
+    posix_spawn_file_actions_t actions;
+    posix_spawnattr_t attributes;
+    int actions_ready = 0, attributes_ready = 0;
+    saw_descriptor_hold();
+    for (int i = 0; i < 3 && rc == 0; i++) {
+        if (l->stream[i] < 0) continue;
+        long copy = saw_unmarked_copy(l, (int)l->stream[i]);
+        if (copy < 0) rc = -copy;
+        else { copies[made++] = (int)copy; mine.stream[i] = copy; }
+    }
+    for (long i = 0; i < count && rc == 0; i++) {
+        long copy = saw_unmarked_copy(l, (int)l->passed[2 * i]);
+        if (copy < 0) { rc = -copy; break; }
+        copies[made++] = (int)copy;
+        pairs[2 * i] = copy;
+        pairs[2 * i + 1] = l->passed[2 * i + 1];
+    }
+    if (rc == 0) rc = posix_spawn_file_actions_init(&actions);
+    if (rc == 0) actions_ready = 1;
+    if (rc == 0) rc = posix_spawnattr_init(&attributes);
+    if (rc == 0) attributes_ready = 1;
+    sigset_t at_default, none;
+    sigfillset(&at_default);
+    for (int s = 1; s < NSIG; s++) {
+        if (s < 63 && ((ignored >> s) & 1) != 0) sigdelset(&at_default, s);
+    }
+    sigemptyset(&none);
+    if (rc == 0) rc = saw_launch_actions(&mine, &actions);
+    if (rc == 0) rc = posix_spawnattr_setsigdefault(&attributes, &at_default);
+    if (rc == 0) rc = posix_spawnattr_setsigmask(&attributes, &none);
+    if (rc == 0) {
+        rc = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETEXEC | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK |
+                                                       POSIX_SPAWN_CLOEXEC_DEFAULT);
+    }
+    if (rc == 0) {
+        saw_dispositions_set(&d, ignored, 0);
+        pid_t pid;
+        rc = posix_spawn(&pid, path, &actions, &attributes, l->argv, l->env);
+        if (rc == 0) rc = EINVAL;
+    }
+    saw_cook_undo(cooked);
+    saw_dispositions_undo(&d);
+    for (int i = 0; i < made; i++) close(copies[i]);
+    saw_descriptor_release();
+    if (actions_ready) posix_spawn_file_actions_destroy(&actions);
+    if (attributes_ready) posix_spawnattr_destroy(&attributes);
+    free(pairs);
+    free(copies);
+    return -rc;
+}
+#else
+typedef struct {
+    const saw_launch *l;
+    const char *path;
+    long table;
+    int error;
+} saw_errand;
+
+/* The thread that has the descriptors and the directory for itself, and makes
+ * the exec. It returns only by the `exit` system call, with the error in the
+ * errand, since it has no stack frame to return to. */
+static int saw_replace_thread(void *at) {
+    saw_errand *e = at;
+    const saw_launch *l = e->l;
+    int failed = 0;
+    if (l->directory >= 0 && fchdir((int)l->directory) != 0) failed = errno;
+    /* Everything but what the program is given is closed by the exec. */
+    if (failed == 0 && close_range(3, ~0U, CLOSE_RANGE_CLOEXEC) != 0) {
+        for (long fd = 3; fd < e->table; fd++) {
+            int flags = fcntl((int)fd, F_GETFD, 0);
+            if (flags >= 0) fcntl((int)fd, F_SETFD, flags | FD_CLOEXEC);
+        }
+    }
+    for (int i = 0; i < 3 && failed == 0; i++) {
+        long from = l->stream[i];
+        if (from >= 0) {
+            if (dup2((int)from, i) < 0) failed = errno;
+        } else if (from == SAW_STREAM_FOLLOWS_STDOUT && (l->stream[1] >= 0 || saw_outlives_exec(1))) {
+            if (dup2(1, i) < 0) failed = errno;
+        }
+    }
+    for (long i = 0; i < l->passed_count && failed == 0; i++) {
+        if (dup2((int)l->passed[2 * i], (int)l->passed[2 * i + 1]) < 0) failed = errno;
+    }
+    sigset_t set;
+    if (failed == 0) {
+        /* The kernel's call: this thread has no record of its own in the C library. */
+        sigemptyset(&set);
+        syscall(SYS_rt_sigprocmask, SIG_SETMASK, &set, NULL, 8);
+        execve(e->path, l->argv, l->env);
+        failed = errno;
+    }
+    sigfillset(&set);
+    syscall(SYS_rt_sigprocmask, SIG_SETMASK, &set, NULL, 8);
+    e->error = failed;
+    syscall(SYS_exit, 0);
+    return 0;
+}
+
+static long saw_replace_cloned(const saw_launch *l, const char *path, long ignored, const saw_cooked *cooked) {
+    enum { STACK = 65536 };
+    char *stack = mmap(NULL, STACK, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_STACK, -1, 0);
+    if (stack == MAP_FAILED) return -(long)ENOMEM;
+    saw_errand errand = {l, path, saw_close_limit(), 0};
+    saw_dispositions d;
+    sigset_t all, before;
+    sigfillset(&all);
+    pthread_sigmask(SIG_BLOCK, &all, &before);
+    saw_dispositions_set(&d, ignored, 1);
+    /* This thread's own record is the new one's: Rosetta takes no flags but a thread
+     * library's, less the files and the directory. */
+    void *record;
+#if defined(__x86_64__)
+    __asm__("mov %%fs:0, %0" : "=r"(record));
+#elif defined(__aarch64__)
+    __asm__("mrs %0, tpidr_el0" : "=r"(record));
+#else
+    record = __builtin_thread_pointer();
+#endif
+    int number = 0, alive = 1;
+    int id = clone(saw_replace_thread, stack + STACK,
+                   CLONE_VM | CLONE_SIGHAND | CLONE_THREAD | CLONE_SYSVSEM | CLONE_SETTLS | CLONE_PARENT_SETTID |
+                       CLONE_CHILD_CLEARTID,
+                   &errand, &number, record, &alive);
+    int refused = errno;
+    while (id > 0 && __atomic_load_n(&alive, __ATOMIC_ACQUIRE) != 0) {
+        syscall(SYS_futex, &alive, FUTEX_WAIT, 1, NULL, NULL, 0);
+    }
+    int failed = id < 0 ? refused : errand.error;
+    saw_cook_undo(cooked);
+    saw_dispositions_undo(&d);
+    pthread_sigmask(SIG_SETMASK, &before, NULL);
+    munmap(stack, STACK);
+    return -(long)(failed != 0 ? failed : EINVAL);
+}
+#endif
+
+/* Turns this process into the program at `path`: only a failure returns, as the
+ * negated error number, with this process as it was. `ignored` is `saw_launch_in`'s.
+ * The launch has no group or session to give. */
+long __saw_launch_in_place(const saw_launch *l, const char *path, long ignored) {
+    long refused = saw_launch_look(l, path);
+    if (refused != 0) return refused;
+    pthread_mutex_lock(&__saw_sig_m);
+    pthread_mutex_lock(&saw_creation_mask_lock);
+    saw_cooked cooked;
+    int failed = saw_cook(&cooked);
+    long answer = -(long)failed;
+    if (failed == 0) {
+#ifdef __APPLE__
+        answer = saw_replace_spawn(l, path, ignored, &cooked);
+#else
+        answer = saw_replace_cloned(l, path, ignored, &cooked);
+#endif
+    }
+    pthread_mutex_unlock(&saw_creation_mask_lock);
+    pthread_mutex_unlock(&__saw_sig_m);
+    return answer;
 }
 
 /* A portable signal tag to this host's number (SIGUSR1 is 30 on macOS, 10 on

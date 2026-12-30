@@ -1,0 +1,644 @@
+// probe: stated
+// about: `__saw_rt_proc_replace` turns this process into the program a request describes with the pid, directory, environment, files, ignored signals and mask a child of the same request has, from the main thread, from another and beside threads that start programs, and a failure answers what `__saw_rt_proc_start` answers and leaves this process as it was even to threads that look meanwhile, a watched signal and a raw terminal (SL-1487)
+// speeds: -O0 -O2
+// c helper: process_replace_seam.c
+// prints: from the main thread, the program has this process's pid: true
+// prints: as a child of the same request has it, but for the pid: true
+// prints: it ignores USR2 alone, blocks nothing, is in /usr, has the environment's changes: true true true true
+// prints: its descriptors are those passed: true true
+// prints: from another thread, the program has this process's pid: true
+// prints: from another thread, the same as a child of the request: true
+// prints: while two threads start programs, the process became the program: 20 of 20
+// prints: 500 late failures, all answered as a spawn answers: true
+// prints: three threads looked meanwhile: true
+// prints: they saw another file, another directory, a hang-up at its default: 0 0 0
+// prints: their writes to a dead pipe, all refused as before: true
+// prints: this process is as it was, ignored hang-ups and sent hang-ups all the while: 0 true
+// prints: a watched signal sent before each of 300 failures: none lost: true
+// prints: a file as standard output and a file as number 3 stay as they were after a failure: 0 true
+// prints: a program that is not there answers as a spawn does: true
+// prints: a file that may not be run: true
+// prints: a directory as the program: true
+// prints: a directory to start in that is not there: true
+// prints: a file as the directory: true
+// prints: a text with no interpreter: true
+// prints: an interpreter that is not there: true
+// prints: arguments too long: true
+// prints: a number passed twice: true
+// prints: a descriptor that is not open: true
+// prints: a flag nobody defines: true
+// prints: a group to lead, a session to lead, a group to join: -14 -14 -14
+// prints: after all of them this process is as it was: 0
+// prints: a spawn after the failures: 0
+// prints: the program has the file as its output and as number 3: true true
+// prints: a raw terminal is cooked for the program: true true
+// prints: after a failure it is raw again, and can be made cooked and raw again: 1 0 0
+// prints: and the process's end puts it back: true
+// prints: the first PATH entry that may not be run is passed by, as a spawn passes it: true
+// prints: while another thread asks for the creation mask, the process became the program: 60 of 60, none with 0777: true
+// The seam is called as std calls it (runtime/ABI.md, "Process spawn"). The process that becomes a
+// program and the program are this program again, run with a mode: `good`, `thread` and `busy` turn
+// this process into `tell` after starting a child of the same request; `late`, `signals`, `files`,
+// `table`, `raw-good`, `raw-fail`, `path-replace` and `mask` are the other cases.
+import std.env.{Env}
+import std.systemerror.{SystemErrorKind}
+
+struct Request {
+    program: UnsafePointer<Int8>
+    arguments: UnsafePointer<UnsafePointer<Int8>>
+    environment: Int
+    directory: Int
+    standard_input: Int
+    standard_output: Int
+    standard_error: Int
+    passed: Int
+    passed_count: Int
+    flags: Int
+    group: Int
+    ignored: Int
+}
+
+extern "C" {
+    func __saw_rt_proc_start(request: UnsafePointer<Request>) -> Int
+    func __saw_rt_proc_replace(request: UnsafePointer<Request>) -> Int
+    func __saw_rt_proc_exit_status(pid: Int) -> Int
+    func __saw_rt_proc_reap(pid: Int) -> Int
+    func __saw_rt_pipe_open(ends_out: UnsafePointer<Int>, ours: Int) -> Int
+    func __saw_rt_sleep_ns(ns: UInt64) safe
+    func __saw_rt_terminal_set_raw(fd: Int, mode: Int) -> Int
+    func close(fd: Int32) -> Int32
+    func read(fd: Int32, bytes: UnsafePointer<UInt8>, count: Int) -> Int
+    func strdup(text: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    func getpid() safe -> Int32
+    func probe_tell()
+    func probe_snapshot()
+    func probe_differences() -> Int
+    func probe_arrange()
+    func probe_arranged() -> Int
+    func probe_lookers_start(hang_up: Int)
+    func probe_lookers_stop(out: UnsafePointer<Int>)
+    func probe_watch_user1()
+    func probe_send_user1()
+    func probe_user1_came() -> Int
+    func probe_user2_number() -> Int
+    func probe_launchers_start() -> Int
+    func probe_replace_in_thread(request: UnsafePointer<Request>) -> Int
+    func probe_mask_asker_start()
+    func probe_pty_open(out: UnsafePointer<Int>)
+    func probe_terminal_state(fd: Int) -> Int
+    func probe_open_for_writing(path: UnsafePointer<Int8>) -> Int
+    func probe_open_for_reading(path: UnsafePointer<Int8>) -> Int
+}
+
+static INHERITED: Int = -1
+static CLEAR_ENVIRONMENT: Int = 1
+static LEADS_GROUP: Int = 2
+static LEADS_SESSION: Int = 4
+static JOINS_GROUP: Int = 8
+static IGNORES_SIGNALS: Int = 16
+static WOULD_BLOCK: Int = -1
+static TICK_NANOS: UInt64 = 1_000_000
+static EXECUTABLE: Int = 0o755
+static LATE_FAILURES: Int = 500
+static WATCHED_SIGNALS: Int = 300
+static BUSY_RUNS: Int = 20
+static MASK_RUNS: Int = 60
+static TERMINAL_NUMBER: Int = 9
+static WAITS_FOR_A_SIGNAL: Int = 5_000
+static TOO_LONG: Int = 2_000_000
+
+// The argument at `index`, or `fallback` when there is none; any other failure panics.
+func argument_or(index: Int, fallback: String) -> String {
+    match Env.argument(index) {
+        case Ok(value) -> value,
+        case Err(e) if e.kind() == SystemErrorKind.NotFound -> fallback,
+        case Err(e) -> panic("{}", e)
+    }
+}
+
+func pipe_ends(ours: Int) unsafe -> (Int, Int) {
+    var ends: [Int; 2] = [0; 2]
+    let opened = __saw_rt_pipe_open((&var ends) as UnsafePointer<Int>, ours)
+    if opened != 0 {
+        panic("pipe_open answered {}", opened)
+    }
+    (ends[0], ends[1])
+}
+
+// What a program is started with beside its program and arguments.
+struct Setup {
+    environment: Vector<String>
+    directory: String
+    input: Int
+    output: Int
+    error: Int
+    passed: Vector<Int>
+    flags: Int
+    ignored: Int
+}
+extension Setup: NoCopy {}
+
+extension Setup {
+    init() -> Setup {
+        Setup(environment: [], directory: "", input: INHERITED, output: INHERITED, error: INHERITED, passed: [],
+              flags: 0, ignored: 0)
+    }
+}
+
+// `text` as a C string that lives as long as the program.
+func c_text(text: String) unsafe -> UnsafePointer<Int8> {
+    strdup(text.c_string()!)
+}
+
+// How a request is carried out.
+enum How: Int {
+    case Start = 0,
+    case Replace = 1,
+    case ReplaceInThread = 2
+}
+
+func launch(program: String, arguments: &Vector<String>, setup: &Setup, how: How) unsafe -> Int {
+    var argv = Vector<UnsafePointer<Int8>>()
+    try! argv.push(c_text(program))
+    for a in arguments { try! argv.push(c_text(a)) }
+    try! argv.push(0 as UnsafePointer<Int8>)
+    var changes = Vector<UnsafePointer<Int8>>()
+    for e in setup.environment { try! changes.push(c_text(e)) }
+    try! changes.push(0 as UnsafePointer<Int8>)
+    var passed: Vector<Int> = setup.passed.copy()
+    let count = passed.len() / 2
+    try! passed.push(0)
+    var request = Request(program: c_text(program), arguments: (&var argv[0]) as UnsafePointer<UnsafePointer<Int8>>,
+                          environment: ((&var changes[0]) as UnsafePointer<UnsafePointer<Int8>>) as Int,
+                          directory: if setup.directory.is_empty() { 0 } else { c_text(setup.directory) as Int },
+                          standard_input: setup.input, standard_output: setup.output, standard_error: setup.error,
+                          passed: ((&var passed[0]) as UnsafePointer<Int>) as Int, passed_count: count,
+                          flags: setup.flags, group: 1, ignored: setup.ignored)
+    let at = (&var request) as UnsafePointer<Request>
+    if how == How.Start {
+        __saw_rt_proc_start(at)
+    } else if how == How.Replace {
+        __saw_rt_proc_replace(at)
+    } else {
+        probe_replace_in_thread(at)
+    }
+}
+
+func unreaped(pid: Int) unsafe -> Int {
+    var status = __saw_rt_proc_exit_status(pid)
+    while status == WOULD_BLOCK {
+        __saw_rt_sleep_ns(TICK_NANOS)
+        status = __saw_rt_proc_exit_status(pid)
+    }
+    status
+}
+
+func ended(pid: Int) unsafe -> Int {
+    let status = unreaped(pid)
+    if __saw_rt_proc_reap(pid) != 0 {
+        panic("a child that ended is reaped at once")
+    }
+    status
+}
+
+func collected(fd: Int) unsafe -> String {
+    var text = StringBuilder()
+    var byte: [UInt8; 1] = [0; 1]
+    while {
+        let n = read(fd as Int32, (&var byte) as UnsafePointer<UInt8>, 1)
+        if n == 1 {
+            try! text.append(Byte(byte[0]))
+        } else if n == 0 {
+            break
+        } else {
+            __saw_rt_sleep_ns(TICK_NANOS)
+        }
+    }
+    text.build().trim()
+}
+
+// What a program wrote to its standard output, once it has ended.
+func said(program: String, arguments: Vector<String>, setup: Setup) unsafe -> String {
+    let (ours, theirs) = pipe_ends(0)
+    var given = move setup
+    given.output = theirs
+    let pid = launch(program, &arguments, &given, How.Start)
+    let _ = close(theirs as Int32)
+    if pid < 0 {
+        panic("the child did not start: {}", pid)
+    }
+    let text = collected(ours)
+    let _ = close(ours as Int32)
+    let _ = ended(pid)
+    text
+}
+
+func shell_said(script: String) unsafe -> String {
+    said("/bin/sh", ["-c", script], Setup())
+}
+
+// The program is started as a child, and that child ends with what it wrote in `said`'s place.
+func runs_with(program: String, arguments: Vector<String>, setup: Setup) unsafe -> Int {
+    var given = move setup
+    let pid = launch(program, &arguments, &given, How.Start)
+    if pid < 0 {
+        panic("the child did not start: {}", pid)
+    }
+    ended(pid)
+}
+
+// The file `name` of the probe's own directory `dir`.
+func inside(dir: String, name: String) -> String {
+    "{dir}/{name}"
+}
+
+// What the program `tell` is started with in the cases that become it: environment changes, the
+// directory, a file passed at 7 and the signal USR2 ignored.
+func told_setup(seven: Int) unsafe -> Setup {
+    var setup = Setup()
+    setup.environment = ["SAW_PROBE_NEW=added", "SAW_PROBE_GONE"]
+    setup.directory = "/usr"
+    setup.passed = [seven, 7]
+    setup.flags = IGNORES_SIGNALS
+    setup.ignored = 1 << probe_user2_number()
+    move setup
+}
+
+// The process that becomes `tell` from its main thread (`how` Replace), or from another thread,
+// after it has started a child of the same request. It says what it is on standard output.
+func becomes(program: String, how: How, beside_launchers: Bool) unsafe {
+    probe_arrange()
+    try! Env.set("SAW_PROBE_GONE", "here")
+    try! Env.set("SAW_PROBE_KEPT", "kept")
+    let seven = probe_open_for_reading("/dev/null".c_string()!)
+    let arguments: Vector<String> = ["tell", "x"]
+    print("child: {said(program, arguments.copy(), told_setup(seven))}")
+    print("old pid={}", getpid())
+    if beside_launchers {
+        let _ = probe_launchers_start()
+    }
+    var setup = told_setup(seven)
+    let answer = launch(program, &arguments, &setup, how)
+    print("failed {answer}")
+}
+
+// What a mode printed, as its lines.
+func lines_of(text: String) -> Vector<String> {
+    try! text.split("\n")
+}
+
+// A line of `tell` without the pid that ends it, and its `child: ` that starts one.
+func without_pid(line: String) -> String {
+    match line.last_index_of(" pid=") {
+        case Some(at) -> line.substring(0, at),
+        case None -> line
+    }
+}
+
+func after(line: String, prefix: String) -> String {
+    line.substring(prefix.len(), line.len())
+}
+
+func becoming(program: String, mode: String) unsafe {
+    let said_lines = lines_of(said(program, [mode], Setup()))
+    if said_lines.len() != 3 {
+        print("{mode} printed {said_lines.len()} lines")
+        return
+    }
+    let child = after(said_lines[0], "child: ")
+    let old = after(said_lines[1], "old ")
+    let program_line = said_lines[2]
+    let own_pid = program_line.ends_with(" {old}")
+    let like_child = without_pid(child).equals(without_pid(program_line))
+    if mode.equals("good") {
+        print("from the main thread, the program has this process's pid: {own_pid}")
+        print("as a child of the same request has it, but for the pid: {like_child}")
+        let ignores = program_line.contains(" ignored=USR2, ")
+        let blocks = program_line.contains(" blocked= ")
+        let directory = program_line.contains(" cwd=/usr ")
+        let environment = program_line.contains(" env=added,-,kept ")
+        print("it ignores USR2 alone, blocks nothing, is in /usr, has the environment's changes: {ignores} {blocks} {directory} {environment}")
+        let passed = program_line.contains(",7,")
+        let stray = program_line.contains(",40,")
+        print("its descriptors are those passed: {passed} {not stray}")
+    } else {
+        print("from another thread, the program has this process's pid: {own_pid}")
+        print("from another thread, the same as a child of the request: {like_child}")
+    }
+}
+
+// 20 runs of the process that becomes the program while two threads start programs.
+func busy_runs(program: String) unsafe {
+    var good = 0
+    for _ in 0..BUSY_RUNS {
+        let result = lines_of(said(program, ["busy"], Setup()))
+        if result.len() == 3 {
+            let old = after(result[1], "old ")
+            if result[2].starts_with("tell ") && result[2].ends_with(" {old}") {
+                good += 1
+            }
+        }
+    }
+    print("while two threads start programs, the process became the program: {good} of {BUSY_RUNS}")
+}
+
+// A launch of a text with no interpreter that every look accepts and the exec refuses, which has the
+// passed files, the directory and the ignored signal of the request.
+func late_setup(null: Int, output: Int) unsafe -> Setup {
+    var setup = Setup()
+    setup.directory = "/usr"
+    setup.output = output
+    setup.passed = [null, 3]
+    setup.flags = IGNORES_SIGNALS
+    setup.ignored = 1 << probe_user2_number()
+    move setup
+}
+
+func late(dir: String) unsafe {
+    probe_arrange()
+    let text = inside(dir, "text")
+    let null = probe_open_for_reading("/dev/null".c_string()!)
+    let sink = probe_open_for_writing("/dev/null".c_string()!)
+    let arguments: Vector<String> = ["x"]
+    var spawn_setup = late_setup(null, sink)
+    let spawned = launch(text, &arguments, &spawn_setup, How.Start)
+    var counts: [Int; 7] = [0; 7]
+    probe_snapshot()
+    probe_lookers_start(1)
+    var same = 0
+    for _ in 0..LATE_FAILURES {
+        var setup = late_setup(null, sink)
+        if launch(text, &arguments, &setup, How.Replace) == spawned {
+            same += 1
+        }
+    }
+    probe_lookers_stop((&var counts) as UnsafePointer<Int>)
+    print("{LATE_FAILURES} late failures, all answered as a spawn answers: {same == LATE_FAILURES && spawned < 0}")
+    print("three threads looked meanwhile: {counts[0] > 0}")
+    print("they saw another file, another directory, a hang-up at its default: {counts[1]} {counts[2]} {counts[3]}")
+    let refused = counts[4] > 0 && counts[5] == 0
+    if not refused {
+        print("{counts[0]} looks, {counts[4]} writes refused, {counts[5]} others, the last with error {counts[6]}")
+    }
+    print("their writes to a dead pipe, all refused as before: {refused}")
+    print("this process is as it was, ignored hang-ups and sent hang-ups all the while: {probe_differences()} {probe_arranged() != 0}")
+}
+
+func signals(dir: String) unsafe {
+    probe_arrange()
+    probe_watch_user1()
+    let text = inside(dir, "text")
+    let arguments: Vector<String> = ["x"]
+    var setup = Setup()
+    setup.flags = IGNORES_SIGNALS
+    setup.ignored = 1 << probe_user2_number()
+    var sent = 0
+    var waits = 0
+    for _ in 0..WATCHED_SIGNALS {
+        probe_send_user1()
+        sent += 1
+        let _ = launch(text, &arguments, &setup, How.Replace)
+        while probe_user1_came() < sent && waits < WAITS_FOR_A_SIGNAL {
+            __saw_rt_sleep_ns(TICK_NANOS / 100)
+            waits += 1
+        }
+    }
+    print("a watched signal sent before each of {WATCHED_SIGNALS} failures: none lost: {probe_user1_came() == sent}")
+}
+
+// A file as standard output and another as number 3, both close-on-exec here: a failure leaves them,
+// and the program that is started has them.
+func files(dir: String) unsafe {
+    let output = probe_open_for_writing(inside(dir, "out").c_string()!)
+    let three = probe_open_for_writing(inside(dir, "three").c_string()!)
+    probe_snapshot()
+    let arguments: Vector<String> = ["x"]
+    var failing = Setup()
+    failing.output = output
+    failing.passed = [three, 3]
+    told_of_failures(&var failing)
+    let spawned = launch(inside(dir, "text"), &arguments, &failing, How.Start)
+    let replaced = launch(inside(dir, "text"), &arguments, &failing, How.Replace)
+    let alike = replaced == spawned && spawned < 0
+    if not alike {
+        print("replaced {replaced}, spawned {spawned}")
+    }
+    print("a file as standard output and a file as number 3 stay as they were after a failure: {probe_differences()} {alike}")
+    var going = Setup()
+    going.output = output
+    going.passed = [three, 3]
+    let tell: Vector<String> = ["tell"]
+    let answer = launch(try! Env.executable_path(), &tell, &going, How.Replace)
+    print("replace answered {answer}")
+}
+
+// Makes the request one that a spawn starts by `vfork` and is told of a failure of the program in
+// the child, which a spawn of another kind is not under Rosetta (`posix_spawn` shares no memory
+// there): the signal USR2 ignored.
+func told_of_failures(setup: &var Setup) unsafe {
+    setup.flags = setup.flags | IGNORES_SIGNALS
+    setup.ignored = 1 << probe_user2_number()
+}
+
+// A request refused or failed late, to be answered as a spawn answers.
+func row(label: String, program: String, arguments: Vector<String>, setup: Setup) unsafe {
+    var given = move setup
+    told_of_failures(&var given)
+    let replaced = launch(program, &arguments, &given, How.Replace)
+    let spawned = launch(program, &arguments, &given, How.Start)
+    if spawned > 0 {
+        let _ = ended(spawned)
+    }
+    print("{label}: {replaced == spawned && replaced < 0}")
+}
+
+func row_setup(file: Int) unsafe -> Setup {
+    var setup = Setup()
+    setup.passed = [file, 9]
+    move setup
+}
+
+func table(dir: String) unsafe {
+    let file = probe_open_for_reading("/dev/null".c_string()!)
+    let none: Vector<String> = []
+    probe_snapshot()
+    row("a program that is not there answers as a spawn does", "/no/such/program", none.copy(), row_setup(file))
+    row("a file that may not be run", inside(dir, "plain"), none.copy(), row_setup(file))
+    row("a directory as the program", "/etc", none.copy(), row_setup(file))
+    var absent = row_setup(file)
+    absent.directory = "/no/such/directory"
+    row("a directory to start in that is not there", "/bin/sh", none.copy(), move absent)
+    var hosts = row_setup(file)
+    hosts.directory = "/etc/hosts"
+    row("a file as the directory", "/bin/sh", none.copy(), move hosts)
+    row("a text with no interpreter", inside(dir, "text"), none.copy(), row_setup(file))
+    row("an interpreter that is not there", inside(dir, "ghost"), none.copy(), row_setup(file))
+    let huge: Vector<String> = [try! "x".repeat(TOO_LONG)]
+    row("arguments too long", inside(dir, "text"), move huge, row_setup(file))
+    var twice = Setup()
+    twice.passed = [file, 7, file, 7]
+    row("a number passed twice", "/bin/sh", none.copy(), move twice)
+    var closed = Setup()
+    closed.passed = [9999, 7]
+    row("a descriptor that is not open", "/bin/sh", none.copy(), move closed)
+    var unknown = row_setup(file)
+    unknown.flags = 1024
+    row("a flag nobody defines", "/bin/sh", none.copy(), move unknown)
+    var leads = row_setup(file)
+    leads.flags = LEADS_GROUP   // own group: none is made, the seam refuses the flag
+    var session = row_setup(file)
+    session.flags = LEADS_SESSION   // own group: none is made, the seam refuses the flag
+    var joins = row_setup(file)
+    joins.flags = JOINS_GROUP
+    let program = "/usr/bin/true"
+    let lead = launch(program, &none, &leads, How.Replace)
+    let sessions = launch(program, &none, &session, How.Replace)
+    let join = launch(program, &none, &joins, How.Replace)
+    print("a group to lead, a session to lead, a group to join: {lead} {sessions} {join}")
+    print("after all of them this process is as it was: {probe_differences()}")
+    var good = row_setup(file)
+    let after_status = ended(launch(program, &none, &good, How.Start))
+    print("a spawn after the failures: {after_status}")
+}
+
+// A terminal this process holds raw is cooked for the program it becomes; `raw-good` becomes `tell`
+// with the terminal as its standard input.
+func raw_good(program: String) unsafe {
+    let made = __saw_rt_terminal_set_raw(TERMINAL_NUMBER, 1)
+    print("raw before: {made} {probe_terminal_state(TERMINAL_NUMBER)}")
+    var setup = Setup()
+    setup.input = TERMINAL_NUMBER
+    let arguments: Vector<String> = ["tell"]
+    let answer = launch(program, &arguments, &setup, How.Replace)
+    print("failed {answer}")
+}
+
+func raw_fail(dir: String) unsafe {
+    let made = __saw_rt_terminal_set_raw(TERMINAL_NUMBER, 1)
+    var setup = Setup()
+    setup.input = TERMINAL_NUMBER
+    let arguments: Vector<String> = ["x"]
+    let answer = launch(inside(dir, "text"), &arguments, &setup, How.Replace)
+    let state = probe_terminal_state(TERMINAL_NUMBER)
+    let cooked = __saw_rt_terminal_set_raw(TERMINAL_NUMBER, 0)
+    let again = __saw_rt_terminal_set_raw(TERMINAL_NUMBER, 1)
+    let held = if made == 0 && answer < 0 { state } else { -9 }
+    print("{held} {cooked} {again}")
+}
+
+func terminals(program: String, dir: String) unsafe {
+    var ends: [Int; 2] = [0; 2]
+    probe_pty_open((&var ends) as UnsafePointer<Int>)
+    var good = Setup()
+    good.passed = [ends[1], TERMINAL_NUMBER]
+    let seen = said(program, ["raw-good", dir], move good)
+    let was_raw = seen.starts_with("raw before: 0 1")
+    let cooked = seen.contains(" tty=cooked ")
+    print("a raw terminal is cooked for the program: {was_raw} {cooked}")
+    var failing = Setup()
+    failing.passed = [ends[1], TERMINAL_NUMBER]
+    let failed_text = said(program, ["raw-fail", dir], move failing)
+    print("after a failure it is raw again, and can be made cooked and raw again: {failed_text}")
+    print("and the process's end puts it back: {probe_terminal_state(ends[1]) == 0}")
+    let _ = close(ends[0] as Int32)
+    let _ = close(ends[1] as Int32)
+}
+
+// The PATH of the directories of `dir` that the search walks, in order.
+func search_path(dir: String) -> String {
+    let first = inside(dir, "first")
+    let second = inside(dir, "second")
+    "PATH={first}:{second}"
+}
+
+func path_walk(program: String, dir: String) unsafe {
+    var setup = Setup()
+    setup.environment = [search_path(dir)]
+    let none: Vector<String> = []
+    let spawned = said("tool", none.copy(), move setup)
+    var replaced = Setup()
+    replaced.environment = [search_path(dir)]
+    let replaced_text = said(program, ["path-replace", dir], move replaced)
+    let ran = "ran second"
+    print("the first PATH entry that may not be run is passed by, as a spawn passes it: {spawned.equals(replaced_text) && spawned.equals(ran)}")
+}
+
+func mask_runs(program: String) unsafe {
+    var good = 0
+    var all_clear = true
+    for _ in 0..MASK_RUNS {
+        let line = said(program, ["mask"], Setup())
+        if line.starts_with("tell ") {
+            good += 1
+            if line.contains(" umask=777 ") {
+                all_clear = false
+            }
+        }
+    }
+    print("while another thread asks for the creation mask, the process became the program: {good} of {MASK_RUNS}, none with 0777: {all_clear}")
+}
+
+func main() unsafe {
+    let program = try! Env.executable_path()
+    let mode = argument_or(1, "")
+    let dir = argument_or(2, "")
+    if mode.equals("tell") {
+        probe_tell()
+    } else if mode.equals("good") {
+        becomes(program, How.Replace, false)
+    } else if mode.equals("thread") {
+        becomes(program, How.ReplaceInThread, false)
+    } else if mode.equals("busy") {
+        becomes(program, How.Replace, true)
+    } else if mode.equals("late") {
+        late(dir)
+    } else if mode.equals("signals") {
+        signals(dir)
+    } else if mode.equals("files") {
+        files(dir)
+    } else if mode.equals("table") {
+        table(dir)
+    } else if mode.equals("raw-good") {
+        raw_good(program)
+    } else if mode.equals("raw-fail") {
+        raw_fail(dir)
+    } else if mode.equals("path-replace") {
+        let none: Vector<String> = []
+        var setup = Setup()
+        setup.environment = [search_path(dir)]
+        let answer = launch("tool", &none, &setup, How.Replace)
+        print("failed {answer}")
+    } else if mode.equals("mask") {
+        probe_mask_asker_start()
+        probe_arrange()
+        let arguments: Vector<String> = ["tell"]
+        var setup = Setup()
+        let answer = launch(program, &arguments, &setup, How.Replace)
+        print("failed {answer}")
+    } else {
+        driver(program)
+    }
+}
+
+// The directory of files the modes use: a text no program may be made of, one with an interpreter that
+// is not there, one that may not be run, and two directories to search.
+func driver(program: String) unsafe {
+    let dir = "/tmp/saw_probe_replace_{getpid()}"
+    let _ = shell_said("rm -rf '{dir}'; mkdir -p '{dir}/first' '{dir}/second' && cd '{dir}' && printf 'plain text\\n' > text && chmod 755 text && printf '#!/no/such/interpreter\\n' > ghost && chmod 755 ghost && printf 'plain text\\n' > plain && chmod 644 plain && cp plain first/tool && chmod 644 first/tool && printf '#!/bin/sh\\necho ran second\\n' > second/tool && chmod 755 second/tool")
+    becoming(program, "good")
+    becoming(program, "thread")
+    busy_runs(program)
+    let modes: Vector<String> = ["late", "signals", "files", "table"]
+    for mode in modes {
+        let status = runs_with(program, [mode, dir], Setup())
+        if status != 0 {
+            print("{mode} ended with {status}")
+        }
+    }
+    let written = shell_said("cat '{dir}/out'")
+    print("the program has the file as its output and as number 3: {written.contains(" tty=none ")} {written.contains(",3,")}")
+    terminals(program, dir)
+    path_walk(program, dir)
+    mask_runs(program)
+    let _ = shell_said("rm -rf '{dir}'")
+}

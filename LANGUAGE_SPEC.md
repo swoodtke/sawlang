@@ -1681,13 +1681,13 @@ whole `Never`; a block that gives a value gives it, and an expected type from
 outside holds the block to that type.
 
 ```saw-fragment
-func report(command: &Command) {
-    try command.replace_process() catch { print("could not run: {error}") }
+func report(command: &Command) unsafe {
+    try command.exec() catch { print("could not run: {error}") }
     print("goes on")                         // runs when the call failed
 }
 
-func status(command: &Command) -> Int {
-    try command.replace_process() catch { return 127 }   // the block leaves: `Never`
+func status(command: &Command) unsafe -> Int {
+    try command.exec() catch { return 127 }   // the block leaves: `Never`
 }
 ```
 
@@ -19630,6 +19630,24 @@ it starts (an ignored signal is inherited across `exec`, and a program started
 through `Command` begins at the defaults again). Only the child changes: this
 process's dispositions, a `SignalWatch` of the same signal and a raw terminal's
 handlers stay as they are. `SIGKILL` and `SIGSTOP` are `InvalidArgument`.
+
+**A process that becomes a program.** `Command.exec(&self) unsafe -> Result<Never,
+SystemError>` turns this process into the command's program, as a shell's `exec`
+does, and returns only when that failed. The program has this process's id, parent,
+group, session and creation mask, and starts otherwise as a child of `spawn()` does:
+found on the same `PATH`, with the streams, files and directory the command says, no
+signal blocked, and every signal at its default but those `ignore_signal` names.
+`try command.exec()` ends the path that calls it, and a `match` names `Ok(_)`, which
+never comes. Nothing of the process is cleaned up: no `deinit` runs, other threads and
+tasks stop where they are, and a `BufferedWriter`'s bytes and input that `read_line`
+read ahead are lost. A raw terminal is put back for the program. The call never
+suspends, so it is the same in a task and in a thread. A failure is the error `spawn()`
+gives for the same command, with `exec` named where it says `spawn` (near the limit of open
+files it can be `ResourcesExhausted` alone, since macOS needs a descriptor for each file
+given on); the process is as it was, and the command, the files it passes included, can be
+used again. While the call tries, other threads see their files and directory unchanged, a
+raw terminal cooked and the signals of `ignore_signal` ignored. A command with a pipe, a new group or session, or
+`kill_on_drop` is `InvalidArgument` and nothing is tried.
 
 **The terminal.** `std.terminal` has `Terminal`, which holds a descriptor of its own for
 the terminal behind a file (`Terminal.of(&file)`, `None` when no terminal is behind it)

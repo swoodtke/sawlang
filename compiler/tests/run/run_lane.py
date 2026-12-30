@@ -7837,6 +7837,7 @@ UNSUPPORTED_ROUND = (
     b"Command.output: not supported code 0\n"
     b"Command.output_bytes: not supported code 0\n"
     b"Command.spawn: not supported code 0\n"
+    b"Command.exec: not supported code 0\n"
     b"Command.wait: not supported code 0\n"
     b"Command.pipe_stdin.spawn: not supported code 0\n"
     b"Command.redirect_stdin(File): not supported code 0\n"

@@ -187,7 +187,8 @@ extension Terminal {
     /// most, so `try!` on it does not panic in place of the signal or the exit.
     ///
     /// A stop leaves the terminal raw until the program goes on, `SIGKILL` leaves
-    /// it raw, and a child started meanwhile inherits it.
+    /// it raw, and a child started meanwhile inherits it. `Command.exec` puts the
+    /// terminal back for the program it becomes, and makes it raw again if that fails.
     ///
     /// ```saw
     /// import std.file.{File}

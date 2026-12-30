@@ -1772,6 +1772,88 @@ The child's environment is copied under the environment lock (above), which is
 given back before the launch, so a slow exec holds up no other reader of the
 environment.
 
+### `__saw_rt_proc_replace(request: word*) -> word` [group processes, default -Unsupported]
+Turn this process into the program `request` describes, and return only when that
+failed. `request` is the record of `__saw_rt_proc_start`, and the answers are its
+answers: `-tag`, `-(256 + tag)` when the program could not be executed and
+`-(512 + tag)` when the directory could not be entered, each with its raw code
+stamped. The program has this process's id, parent, group, session and creation
+mask; everything else is what a child of `__saw_rt_proc_start` has, found on the same
+`PATH` by the same code: the standard three and the descriptors the request passes and
+no other, no signal blocked, and every signal at its default but those the request
+ignores. Flags `2`, `4` and `8`, a group or a session, are `-Invalid`, since each needs a
+parent that stays; flags `1` and `16` read as they do there. A request outside the table is
+`-Invalid` as there.
+
+**After a failure this process is as it was.** Its other threads never see a descriptor, the
+directory or a mask of theirs changed, also while the call tries. What they can notice until
+it has failed: a raw terminal is cooked (step 3); a signal the request ignores is ignored by
+the whole process (steps 4 and 5); and on Linux one that is ignored now, and is not to be,
+has a handler that does nothing, which a thread that asks for the disposition sees, and a
+descriptor that a thread closes meanwhile is open in the launch's own table until it has
+failed, so the other end of a pipe learns of the close that much later (step 5). Changing
+this process's files and directory and putting them back does not meet that, since another
+thread that writes a file, or asks for the directory, in that time uses the new program's.
+The system changes only what the new program gets (seen: 500 failures under three threads
+that look at descriptors 1 to 3, the directory and a disposition changed none of them, where
+the change-and-undo form was seen changed 3,190 times). What it does not do:
+`__saw_keep_ended_children` is not called, so a child that has ended is as it was; nothing
+is flushed, closed or run in this process, and on success nothing of it is cleaned up. The
+hosted body is `__saw_launch_in_place` in `shim.c`. In order:
+
+1. **The file is looked at first** by the code `__saw_rt_proc_start` uses (`fstatat`,
+   `faccessat`), so that a `PATH` search passes the same entries, and a file that is not
+   there or may not be run is answered before anything is taken.
+2. **Two locks are taken, the signal seams' and then the creation mask's, and given back in
+   the other order after a failure.** With the first held no watch and no raw terminal
+   begins meanwhile, and so no disposition changes under the launch. Asking for the mask
+   sets it to `0777` for a moment, which the program would inherit.
+3. **A raw terminal is made cooked, and raw again after a failure.** Its attributes are
+   read, `SIGTTOU` is blocked, and the saved ones are put back; after a failure the ones
+   just read are set first, before anything else is undone. `saw_terminal_restore` is not
+   used, since it marks the terminal closing, after which this process could never make one
+   raw again. A terminal that is gone (`EIO`, `ENOTTY`) is left alone, and another error
+   from it is the answer, with nothing changed.
+4. **macOS: `posix_spawn` with `POSIX_SPAWN_SETEXEC`**, which applies directory, descriptor
+   actions, signal defaults and mask to the new image alone and returns an error with this
+   process unchanged (seen). The signals the request ignores are left out of the default
+   set and set to `SIG_IGN` just before, their old dispositions kept and put back after a
+   failure. A source of a descriptor action that is close-on-exec is `EBADF` under
+   `SETEXEC`, so the actions get duplicates that are not, at numbers none of the program's
+   descriptors has, held under the descriptor mutex of `shim.c` (see "The descriptor-making
+   funnel") from the making to the close after a failure. Nothing that asks `File.inherited`
+   takes one, and a launch of another thread, which closes every descriptor it is not
+   given, never hands one on. So the call needs a free descriptor for each file the request
+   gives on, where `__saw_rt_proc_start` needs one in all: near the limit it answers
+   `-Exhausted` for a request that a start serves.
+5. **Linux, in the calling thread.** Every signal is blocked. A signal that is ignored now
+   and is not to be gets a handler that does nothing, with `SA_RESTART`, since the exec
+   makes a handler the default and nothing runs the default meanwhile; one to be ignored
+   and not yet is set to `SIG_IGN`; the old dispositions are kept. A thread is made with
+   `clone` and `CLONE_VM | CLONE_SIGHAND | CLONE_THREAD | CLONE_SYSVSEM | CLONE_SETTLS |
+   CLONE_PARENT_SETTID | CLONE_CHILD_CLEARTID`, this thread's own record as its, and a
+   stack from `mmap`. It leaves out `CLONE_FILES` and `CLONE_FS`, so the thread has
+   descriptors and a directory of its own. Rosetta accepts no other flags. `unshare` would
+   do the same but Docker's standard profile refuses it. This thread then waits on the
+   word the kernel clears, with a futex and no other call, since the new thread shares its
+   `errno`.
+6. **Linux, in the new thread.** `fchdir`; every descriptor from 3 on marked
+   close-on-exec (`close_range` with `CLOSE_RANGE_CLOEXEC`, or, before Linux 5.11, `FD_CLOEXEC`
+   on each number up to the table's limit); the `dup2`s of the request, a stream that
+   follows standard output included; every signal unblocked by the kernel's own call, the
+   thread having no record in the C library; `execve`. On an error: every signal blocked,
+   the number left for the caller, and the `exit` system call. The thread's own table goes
+   with it, so nothing is closed or unmarked by hand.
+7. **After a failure the dispositions are put back, and then the mask.**
+
+A runtime that cannot answers `-Unsupported`. One that lacks the name fails to link a
+program that calls `Command.exec`, and no other. Seen: the call from the main thread and
+from another, also while two threads start programs, on macOS and on Linux, native and as
+x86_64 under Rosetta; a signal the program watches is not lost across failures, and one
+that the request ignores is ignored by the whole process for the length of a failure. A
+signal that C code blocked in every thread and that is waiting would act during the call on
+Linux, even a failing one.
+
 ### `__saw_rt_proc_exit_status(pid: word) -> word` [group processes, default -Unsupported]
 How the child `pid` ended, **without reaping it**: `0`..`255` for an exit code,
 `256 + n` for one signal `n` ended, `-WouldBlock` while it runs (stopped
@@ -2991,6 +3073,7 @@ a flag bit.
 | SL-1475 | `__saw_rt_descriptor_inherit`: one new symbol, behind `File.inherited`, answering `1`, `2` or `3` (what the open file is open for) or `-tag`. A hosted runtime owes it, and one without it answers `-Unsupported`. The macOS bodies of `__saw_rt_descriptors_ready_fd`, `__saw_rt_proc_exit_fd`, `__saw_rt_reactor_create`, `__saw_rt_fs_change_fd` and the write probe of `__saw_rt_fs_write_now` make their `kqueue` close-on-exec in the same step as its making, as the runtime's pipes, sockets and accepted connections are: a runtime that makes a descriptor without the flag, or marks it outside the seam's mutex, looks inherited to the seam. `__saw_rt_fs_readable` answers `-InvalidDescriptor` for a descriptor open for writing only, and `__saw_rt_fs_write_now` for one open for reading only, where each would have answered that it would wait. `File.pipe` is `__saw_rt_pipe_open` with the write end kept, and that end set back with `__saw_rt_set_blocking`. No existing signature moved |
 | SL-1483 | `__saw_rt_fs_metadata`, `__saw_rt_tcp_listen` and `__saw_rt_tcp_listen_on` **removed**: std calls none of them, and a runtime that defines one is refused with `export.unknown-seam`. `__saw_rt_last_syserror`, `__saw_rt_set_nonblocking`, `__saw_rt_sin_set_family`, `__saw_rt_alloc_deny_after` and `__saw_rt_blocking_sleep` are **optional**: no runtime owes one (see "Optional seams"). No signature moved |
 | SL-1483 (groups) | every seam but the five optional ones and the two the program defines has a group and a default answer (see "Groups"). No signature moved, and no runtime is held to a group yet |
+| SL-1487 | `__saw_rt_proc_replace`: one new symbol, in group `processes`, which turns this process into the program a `__saw_rt_proc_start` record describes and returns only on a failure. `Command.exec` calls it. A hosted runtime owes it, and a runtime without it answers `-Unsupported` through its group's default. No existing signature moved |
 
 ## The compiler → executor boundary (design 118)
 

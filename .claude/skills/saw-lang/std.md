@@ -488,6 +488,11 @@ func main() {
   gets the three standard descriptors, what you `pass`, and no other one of yours.
   `command.ignore_signal(SystemSignal.named("HUP")!)` starts a child with one
   ignored, as `nohup` does, and a program it starts through a shell inherits that.
+- `command.exec()` (`unsafe -> Result<Never, SystemError>`) turns this process into
+  the program, with the same pid, and returns only the error `spawn()` would give
+  (named `exec`), the process as it was. `try command.exec()` ends the path. No
+  `deinit` runs and a `BufferedWriter`'s bytes are lost, so flush first. A pipe, a
+  new group or session, or `kill_on_drop` is `InvalidArgument`.
 
 ## Sockets
 

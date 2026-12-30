@@ -1,0 +1,294 @@
+// probe: stated
+// about: each guard of `Command.exec` that no other probe notices the loss of has a scene that is red without it: the descriptor mutex while the copies of a launch stand (no number is given to another thread), the signals' mutex (a watch that begins or ends beside a failing launch leaves the signal at its default), the copies keeping clear of the numbers passed (each file arrives as itself, as for a child of `spawn`), `SIGTTOU` blocked while the terminal is cooked (a launch from a group that is not the foreground neither stops this process nor fails), a terminal that is gone (a launch that fails gives its own error, one that succeeds becomes the program) and `SIGCHLD` (a process that ignores it still does after a failure), conformance row K385 (SL-1487)
+// speeds: -O0 -O2
+// c helper: process_exec_guards.c
+// prints: failing launches in place with six files passed, while another thread asks for descriptors 3 to 29: none is given: true
+// prints: watches of USR1 beginning and ending beside failing launches that ignore it, 20 rounds: it is at its default after each: true
+// prints: six files passed at the six free numbers, the last first, arrive as themselves for a child of spawn: true
+// prints: six files passed at the six free numbers, the last first, arrive as themselves for the program exec becomes: true
+// prints: a raw terminal while another group has the foreground, a launch that fails answers its own error and one that succeeds becomes the program: true
+// prints: a raw terminal that is gone, a launch that fails answers its own error and one that succeeds becomes the program: true
+// prints: a process that ignores SIGCHLD still does after two failures that are the launch's own: true
+// The program starts itself again with a mode for each scene. The terminal scenes run in a process that
+// has the terminal as its controlling one, started by `probe_terminal_scene`, which ends what it starts.
+import std.env.{Env}
+import std.file.{File}
+import std.path.{Path}
+import std.process.{Command, Process}
+import std.signal.{Signal, SignalWatch, SystemSignal}
+import std.systemerror.{SystemError}
+import std.terminal.{Terminal}
+import std.thread.{Thread}
+
+extern "C" {
+    func getpid() safe -> Int32
+    func getppid() safe -> Int32
+    func getpgid(pid: Int32) safe -> Int32
+    func probe_ignore_child()
+    func probe_child_ignored() -> Int
+    func probe_user1_reset() -> Int
+    func probe_inode_of_number(k: Int) -> Int
+    func probe_free_numbers(out: UnsafePointer<Int>, count: Int)
+    func probe_given_number(n: Int) -> Int
+    func probe_dump_files()
+    func probe_wait_terminal_gone()
+    func probe_terminal_scene(gone: Int) -> Int
+}
+
+// Launches of the failing command and the rounds of the thread that asks, chosen so that each guard's
+// absence is seen in every run.
+static INHERIT_LAUNCHES: Int = 1500
+static WATCH_ROUNDS: Int = 20
+static WATCH_STEPS: Int = 400
+static PASSED_NUMBER: Int = 60
+
+func kind(r: Result<Never, SystemError>) -> String {
+    match r {
+        case Ok(_) -> "went",
+        case Err(e) -> "{e}"
+    }
+}
+
+// Whether the text is the launch's own error for the text file that may not be run, and no other.
+func is_refusal(text: String) -> Bool {
+    text.contains("launch") && text.contains("failed (not an executable)")
+}
+
+func said_by(program: String, arguments: Vector<String>) unsafe -> String {
+    var command = Command(program: program)
+    try! command.args(move arguments)
+    match command.output() {
+        case Ok(output) -> output.stdout,
+        case Err(e) -> panic("the program did not start: {}", e)
+    }
+}
+
+func lines_of(text: String) -> Vector<String> {
+    var lines = try! text.trim().split("\n")
+    if lines.len() == 1 && lines[0].is_empty() {
+        lines = Vector<String>()
+    }
+    move lines
+}
+
+func after(line: String, prefix: String) -> String {
+    line.substring(prefix.len(), line.len())
+}
+
+// A command that the looks accept and the exec refuses, with six files passed at numbers no thread asks for.
+func failing(text: String) unsafe -> Command {
+    var c = Command(program: text)
+    let sink = try! File.create(Path(s: "/dev/null"))
+    try! c.redirect_stdout(&sink)
+    try! c.redirect_stderr(&sink)
+    for n in PASSED_NUMBER..PASSED_NUMBER + 6 {
+        try! c.pass(try! File.open(Path(s: "/dev/null")), n)
+    }
+    move c
+}
+
+func inherit(dir: String) unsafe {
+    // The numbers that were given to this process to begin with (Rosetta's own, under it) are not asked for.
+    var given: [Int; 30] = [0; 30]
+    for n in 3..30 {
+        given[n] = probe_given_number(n)
+    }
+    var launcher = try! Thread.spawn { [dir] in
+        let c = failing("{dir}/text")
+        for _k in 0..INHERIT_LAUNCHES {
+            let _ = c.exec()
+        }
+        0
+    }
+    var taken = 0
+    for _k in 0..INHERIT_LAUNCHES * 6 {
+        for n in 3..30 {
+            if given[n] == 0 && File.inherited(n).is_ok() {
+                taken = taken + 1
+            }
+        }
+    }
+    let _ = launcher.join()
+    print("failing launches in place with six files passed, while another thread asks for descriptors 3 to 29: none is given: {taken == 0}")
+}
+
+func watch(dir: String) unsafe {
+    var stale = 0
+    for _r in 0..WATCH_ROUNDS {
+        var launcher = try! Thread.spawn { [dir] in
+            var c = Command(program: "{dir}/text")
+            try! c.ignore_signal(SystemSignal.named("USR1")!)
+            for _k in 0..WATCH_STEPS {
+                let _ = c.exec()
+            }
+            0
+        }
+        for _k in 0..WATCH_STEPS {
+            let w = try! SignalWatch.watch(Signal.User1)
+            let _ = move w
+        }
+        let _ = launcher.join()
+        if probe_user1_reset() != 0 {
+            stale = stale + 1
+        }
+    }
+    print("watches of USR1 beginning and ending beside failing launches that ignore it, {WATCH_ROUNDS} rounds: it is at its default after each: {stale == 0}")
+}
+
+// Six files at the six numbers that are free here, the last one first: where a copy would stand if it
+// did not keep clear of them. The command says which file is at which number.
+func numbered(program: String, dir: String) unsafe -> Command {
+    var c = Command(program: program)
+    try! c.arg("dump")
+    var files = Vector<File>()
+    for k in 0..6 {
+        try! files.push(try! File.create(Path(s: "{dir}/n{k}")))
+    }
+    var free: [Int; 6] = [0; 6]
+    probe_free_numbers((&var free) as UnsafePointer<Int>, 6)
+    var expected = "expect files"
+    for j in 0..6 {
+        expected = "{expected} {free[j]}:{probe_inode_of_number(j)}"
+    }
+    print(expected)
+    for k in 0..6 {
+        try! c.pass(files.pop()!, free[5 - k])
+    }
+    move c
+}
+
+func numbers(program: String, dir: String) unsafe {
+    try! Env.set("SAW_PROBE_SCENE_DIR", dir)
+    let spawned = numbered(program, dir)
+    let child = try! spawned.spawn()
+    let _ = try! child.wait()
+    let replaced = numbered(program, dir)
+    print("{kind(replaced.exec())}")
+}
+
+// The terminal is raw and another group has the foreground: a launch may not stop this process.
+func background(text: String) unsafe {
+    let input = File.stdin()
+    let terminal = (try! Terminal.of(&input))!
+    let held = try! terminal.raw()
+    try! terminal.set_foreground_group(getpgid(getppid()) as Int)
+    let said = kind(Command(program: text).exec())
+    print_error("bg: failed {is_refusal(said)}")
+    var c = Command(program: "/bin/sh")
+    try! c.args(["-c", "echo bg: went >&2"])
+    print_error("bg: {kind(c.exec())}")
+    let _ = move held
+}
+
+// The terminal is raw and then gone, its other side closed: the launch goes on without it.
+func gone(text: String) unsafe {
+    let input = File.stdin()
+    let terminal = (try! Terminal.of(&input))!
+    let held = try! terminal.raw()
+    print_error("ready")
+    var reader = File.stdin()
+    while true {
+        let data = try reader.read(10) catch { break }
+        if data.is_empty() {
+            break
+        }
+    }
+    probe_wait_terminal_gone()
+    let said = kind(Command(program: text).exec())
+    print_error("gone: failed {is_refusal(said)}")
+    var c = Command(program: "/bin/sh")
+    try! c.args(["-c", "echo gone: went >&2"])
+    // The hang-up of the session comes when the terminal goes, which may be after the program has started.
+    try! c.ignore_signal(SystemSignal.named("HUP")!)
+    print_error("gone: {kind(c.exec())}")
+    let _ = move held
+}
+
+func children(dir: String) unsafe {
+    probe_ignore_child()
+    let first = kind(Command(program: "{dir}/text").exec())
+    let c = failing("{dir}/text")
+    let second = c.exec()
+    print("a process that ignores SIGCHLD still does after two failures that are the launch's own: {probe_child_ignored() != 0 && is_refusal(first) && is_refusal(kind(second))}")
+}
+
+// One terminal scene, whose process is started by the helper: the lines it printed, as a verdict.
+func terminal_scene(program: String, dir: String, scene: String, expected: Vector<String>, words: String) unsafe {
+    let text = said_by(program, ["{scene}-launcher", dir])
+    let lines = lines_of(text)
+    var same = lines.len() == expected.len()
+    if same {
+        for k in 0..lines.len() {
+            if lines[k] != expected[k] {
+                same = false
+            }
+        }
+    }
+    var seen = ""
+    if not same {
+        seen = " (it printed:"
+        for line in lines {
+            seen = "{seen} [{line}]"
+        }
+        seen = "{seen})"
+    }
+    print("{words}: {same}{seen}")
+}
+
+func main() unsafe {
+    let program = try! Env.executable_path()
+    let mode = match Env.argument(1) {
+        case Ok(m) -> m,
+        case Err(_) -> ""
+    }
+    let dir = match Env.argument(2) {
+        case Ok(m) -> m,
+        case Err(_) -> ""
+    }
+    if mode == "inherit" {
+        inherit(dir)
+    } else if mode == "watch" {
+        watch(dir)
+    } else if mode == "numbers" {
+        numbers(program, dir)
+    } else if mode == "dump" {
+        probe_dump_files()
+    } else if mode == "chld" {
+        children(dir)
+    } else if mode == "bg" {
+        background("{dir}/text")
+    } else if mode == "gone" {
+        gone("{dir}/text")
+    } else if mode == "bg-launcher" || mode == "gone-launcher" {
+        try! Env.set("SAW_PROBE_SCENE_PROGRAM", program)
+        try! Env.set("SAW_PROBE_SCENE_MODE", if mode == "bg-launcher" { "bg" } else { "gone" })
+        try! Env.set("SAW_PROBE_SCENE_DIR", dir)
+        let refused = probe_terminal_scene(if mode == "gone-launcher" { 1 } else { 0 })
+        if refused != 0 {
+            print("no terminal scene: {refused}")
+        }
+    } else {
+        driver(program)
+    }
+}
+
+// The directory the scenes use: a text that every look accepts and the exec refuses.
+func driver(program: String) unsafe {
+    let dir = "/tmp/saw_probe_exec_guards_{getpid()}"
+    let _ = said_by("/bin/sh", ["-c", "rm -rf '{dir}'; mkdir -p '{dir}' && cd '{dir}' && printf 'plain text\\n' > text && chmod 755 text"])
+    let modes: Vector<String> = ["inherit", "watch"]
+    for mode in modes {
+        print("{said_by(program, [mode, dir]).trim()}")
+    }
+    let lines = lines_of(said_by(program, ["numbers", dir]))
+    if lines.len() == 4 {
+        print("six files passed at the six free numbers, the last first, arrive as themselves for a child of spawn: {lines[1] == after(lines[0], "expect ")}")
+        print("six files passed at the six free numbers, the last first, arrive as themselves for the program exec becomes: {lines[3] == after(lines[2], "expect ")}")
+    } else {
+        print("numbers: {lines.len()} lines")
+    }
+    terminal_scene(program, dir, "bg", ["bg: failed true", "bg: went"], "a raw terminal while another group has the foreground, a launch that fails answers its own error and one that succeeds becomes the program")
+    terminal_scene(program, dir, "gone", ["gone: failed true", "gone: went"], "a raw terminal that is gone, a launch that fails answers its own error and one that succeeds becomes the program")
+    print("{said_by(program, ["chld", dir]).trim()}")
+    let _ = said_by("/bin/sh", ["-c", "rm -rf '{dir}'"])
+}

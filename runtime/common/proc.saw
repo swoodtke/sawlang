@@ -63,6 +63,9 @@ extern "C" {
     // The same, ignoring the host's signals whose bits `ignored` sets; and whether
     // `ignored` names only signals a child can ignore.
     func __saw_launch_ignoring(launch: UnsafePointer<Launch>, path: UnsafePointer<Int8>, group: Int, ignored: Int) -> Int
+    // The same, turning this process into the program: it returns only on a failure, a
+    // negated error number, with this process as it was.
+    func __saw_launch_in_place(launch: UnsafePointer<Launch>, path: UnsafePointer<Int8>, ignored: Int) -> Int
     func __saw_ignored_valid(ignored: Int) safe -> Int
     func __saw_launch_next(launch: UnsafePointer<Launch>, path: UnsafePointer<Int8>, code: Int) -> Int
     func __saw_directory_open(path: UnsafePointer<Int8>) -> Int
@@ -575,14 +578,17 @@ func stream_source(request: UnsafePointer<ProcRequest>, number: Int, asked: Int,
 
 // Tries each of `candidates` in order, in the group `joins` when that is 1 or
 // more: the child's pid, or a biased or plain negated tag. A permission refusal
-// is reported only once the rest of PATH has been tried.
-func launch_search(launch: UnsafePointer<Launch>, candidates: UnsafePointer<UnsafePointer<Int8>>, joins: Int, ignored: Int) unsafe -> Int {
+// is reported only once the rest of PATH has been tried. With `in_place` the
+// launch turns this process into the program and answers only a failure.
+func launch_search(launch: UnsafePointer<Launch>, candidates: UnsafePointer<UnsafePointer<Int8>>, joins: Int, ignored: Int, in_place: Bool) unsafe -> Int {
     var refused = 0
     var last = 0
     var i = 0
     var going = true
     while going && (candidates[i] as Int) != 0 {
-        let answer = if ignored != 0 {
+        let answer = if in_place {
+            __saw_launch_in_place(launch, candidates[i], ignored)
+        } else if ignored != 0 {
             __saw_launch_ignoring(launch, candidates[i], joins, ignored)
         } else {
             __saw_launch_joining(launch, candidates[i], joins)
@@ -677,21 +683,24 @@ func launch_plan(request: UnsafePointer<ProcRequest>, launch: &var Launch, pairs
     status
 }
 
-// Starts the program `request` describes and returns once it is running: its
-// pid, `-tag`, `-(256 + tag)` when the program could not be executed or
-// `-(512 + tag)` when the directory could not be entered. The child is this
-// process's to reap. Nothing the launch opens outlives it, and the child is
-// given nothing the request does not name, whatever another thread opens
-// meanwhile.
-@export("__saw_rt_proc_start")
-func rt_proc_start(request: UnsafePointer<ProcRequest>) unsafe -> Int {
+// The launch `rt_proc_start` and `rt_proc_replace` share, from the request's
+// check to the close of what it opened. With `in_place` it turns this process
+// into the program and answers only a failure; a group or a session is then
+// `-Invalid`, since each needs a parent that stays, and the ended children are
+// left as they are.
+func launch_request(request: UnsafePointer<ProcRequest>, in_place: Bool) unsafe -> Int {
     if not is_valid(request) {
+        return failed(SysError.Invalid)
+    }
+    if in_place && (request[0].flags & (((RequestFlag.LeadsGroup as UInt8) as Int) | ((RequestFlag.LeadsSession as UInt8) as Int) | ((RequestFlag.JoinsGroup as UInt8) as Int))) != 0 {
         return failed(SysError.Invalid)
     }
     if not names_open(request) {
         return failed(SysError.InvalidDescriptor)
     }
-    __saw_keep_ended_children()
+    if not in_place {
+        __saw_keep_ended_children()
+    }
     let flags = request[0].flags
     let env = merge_environ(request[0].environment, (flags & ((RequestFlag.ClearEnvironment as UInt8) as Int)) != 0)
     if env == NULL_ADDRESS {
@@ -727,7 +736,7 @@ func rt_proc_start(request: UnsafePointer<ProcRequest>) unsafe -> Int {
         if candidates == NULL_ADDRESS {
             answer = allocation_refused()
         } else {
-            answer = launch_search((&var launch) as UnsafePointer<Launch>, candidates as UnsafePointer<UnsafePointer<Int8>>, joins, ignored)
+            answer = launch_search((&var launch) as UnsafePointer<Launch>, candidates as UnsafePointer<UnsafePointer<Int8>>, joins, ignored, in_place)
             free(candidates as UnsafePointer<Int8>)
         }
     }
@@ -735,6 +744,25 @@ func rt_proc_start(request: UnsafePointer<ProcRequest>) unsafe -> Int {
     free(words)
     free(env as UnsafePointer<Int8>)
     answer
+}
+
+// Starts the program `request` describes and returns once it is running: its
+// pid, `-tag`, `-(256 + tag)` when the program could not be executed or
+// `-(512 + tag)` when the directory could not be entered. The child is this
+// process's to reap. Nothing the launch opens outlives it, and the child is
+// given nothing the request does not name, whatever another thread opens
+// meanwhile.
+@export("__saw_rt_proc_start")
+func rt_proc_start(request: UnsafePointer<ProcRequest>) unsafe -> Int {
+    launch_request(request, false)
+}
+
+// Turns this process into the program `request` describes. It returns only
+// when that failed, with the answers of `__saw_rt_proc_start` and this process
+// as it was.
+@export("__saw_rt_proc_replace")
+func rt_proc_replace(request: UnsafePointer<ProcRequest>) unsafe -> Int {
+    launch_request(request, true)
 }
 
 // Reaps the child `pid` if it has ended, which frees its process id: 0,

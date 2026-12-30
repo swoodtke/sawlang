@@ -447,6 +447,11 @@ func provided_proc_signal(pid: Int, group: Int, signal: Int) unsafe -> Int {
     0 - TAG
 }
 
+@export("__saw_rt_proc_replace")
+func provided_proc_replace(request: UnsafePointer<Int8>) unsafe -> Int {
+    0 - TAG
+}
+
 @export("__saw_rt_proc_start")
 func provided_proc_start(request: UnsafePointer<Int8>) unsafe -> Int {
     if LATE {

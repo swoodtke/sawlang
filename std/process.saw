@@ -45,6 +45,9 @@
 //! `wait -n` does, and says which, by its index, and how. It reaps nobody, so every
 //! other wait on the same children goes on.
 //!
+//! `Command.exec` does not start a child: it turns this process into the program,
+//! with the same process id, and returns only the error that stopped it.
+//!
 //! `Command.output` runs the program to its end and returns what it printed.
 //! With `output(input:)` it also types: it writes the input and reads both outputs
 //! side by side, so neither waits for the other.
@@ -139,6 +142,10 @@ extern "C" {
     // `EXEC_FAILED_BIAS` for a program that could not be executed, or by
     // `DIRECTORY_FAILED_BIAS` for a directory that could not be entered.
     func __saw_rt_proc_start(request: UnsafePointer<ProcessRequest>) -> Int
+    // Turns this process into the program a request describes and returns only
+    // on a failure, with what `__saw_rt_proc_start` answers and this process as
+    // it was (runtime/ABI.md, "Process spawn").
+    func __saw_rt_proc_replace(request: UnsafePointer<ProcessRequest>) -> Int
     // How a child ended, without reaping it: an exit code, `SIGNAL_BIAS` plus
     // a signal's number, `-WouldBlock` while it runs, or another negated tag.
     func __saw_rt_proc_exit_status(pid: Int) -> Int
@@ -353,7 +360,8 @@ extension Process {
     /// descriptor is closed by the system, and a temporary file is not removed.
     /// Background tasks and task groups are neither cancelled nor joined, and
     /// other threads stop wherever they are. A child process keeps running. Return a
-    /// status from `main` instead when the program should unwind first.
+    /// status from `main` instead when the program should unwind first, or use
+    /// `Command.exec` to end this process by becoming another program.
     ///
     /// Output already printed is not lost: `print`, `print_error` and
     /// `File.write` hand every byte to the system before they return. Bytes a
@@ -1452,7 +1460,7 @@ extension Command {
     /// Returns the `Err(SystemError)` `wait()` returns for a program that cannot
     /// be run.
     public func spawn(&self) unsafe -> Result<Child, SystemError> {
-        self.started(self.stdin, self.stdout, NO_GROUP)
+        self.started(self.stdin, self.stdout, NO_GROUP, false, process_start)
     }
 
     /// Starts the child in the process group that `in_group_of` leads, so that
@@ -1474,7 +1482,59 @@ extension Command {
         if not in_group_of.leads_group || in_group_of.leads_session || self.group != CommandGroup.Shared {
             return SystemError.raised("spawn", SystemErrorKind.InvalidArgument, self.program)
         }
-        self.started(self.stdin, self.stdout, in_group_of.pid)
+        self.started(self.stdin, self.stdout, in_group_of.pid, false, process_start)
+    }
+
+    /// Turns this process into the program, and returns only when that failed.
+    ///
+    /// The program has this process's id, parent, group, session and creation mask.
+    /// Otherwise it starts as a child of `spawn()` does: found on the same `PATH`,
+    /// with the streams, files and directory the command says and no other
+    /// descriptor, no signal blocked, and every signal at its default but those
+    /// `ignore_signal` names. `try command.exec()` ends the path that calls it, and
+    /// a `match` names `Ok(_)`, which never comes.
+    ///
+    /// Nothing of this program is cleaned up: no `deinit` runs, other threads and
+    /// tasks stop where they are, bytes a `BufferedWriter` still holds are lost
+    /// (flush first), and so is input that `read_line` read ahead of the line it
+    /// returned. Text that C code left in stdio is lost as well, where `Process.exit`
+    /// writes it. A raw terminal is put back to what it was before `raw`. Children
+    /// run on, `kill_on_drop` or not, as children of the new program, which knows
+    /// nothing of them.
+    ///
+    /// The call never suspends, so it is the same in a task and in a thread, and a
+    /// program with tasks and threads running can call it. A signal this process
+    /// ignores is at its default in the program, as in a child; name it with
+    /// `ignore_signal` to keep it ignored, as `nohup` does.
+    ///
+    /// Returns the error `spawn()` would give, naming `exec` where it names
+    /// `spawn`, with this process as it was. While the call tries, other threads can
+    /// notice that a raw terminal is not raw and that a signal named by
+    /// `ignore_signal` is ignored, and on Linux a pipe that one of them closes
+    /// meanwhile ends for its other side only once the call has failed. On macOS the call
+    /// needs a free descriptor for each file it gives on, so near the limit it can be
+    /// `ResourcesExhausted` where `spawn()` runs the program. The command can be used
+    /// again, by `exec` or `spawn`, with the files it was given to pass still in place. A command with a pipe, a new
+    /// group or session, or `kill_on_drop` is `InvalidArgument` and nothing is
+    /// tried, since each needs a parent that stays. Where the system cannot go
+    /// back, a program that is damaged ends this process by a signal.
+    ///
+    /// ```saw-fragment
+    /// // The shell's `exec server --port 80`; this runs on only when the exec failed.
+    /// var command = Command(program: "server")
+    /// try! command.args(["--port", "80"])
+    /// try command.exec() catch {
+    ///     print_error("sh: {error}")
+    /// }
+    /// ```
+    public func exec(&self) unsafe -> Result<Never, SystemError> {
+        let piped = CommandStream.Piped
+        let pipes = self.stdin == piped || self.stdout == piped || self.stderr == piped
+        if pipes || self.group != CommandGroup.Shared || self.killer.is_some() {
+            return SystemError.raised("exec", SystemErrorKind.InvalidArgument, self.program)
+        }
+        let _ = try self.started(self.stdin, self.stdout, NO_GROUP, true, process_replace)
+        panic("Command.exec: the program started and this process went on")
     }
 
     /// Runs the program and captures what it prints: its standard output, and its
@@ -1576,7 +1636,7 @@ extension Command {
 
     func captured_from(&self, stdin: CommandStream) unsafe -> Result<Child, SystemError> {
         let stdout = if self.stdout == CommandStream.Inherited { CommandStream.Piped } else { self.stdout }
-        let child = try self.started(stdin, stdout, NO_GROUP)
+        let child = try self.started(stdin, stdout, NO_GROUP, false, process_start)
         child.settled.store(SETTLED)
         move child
     }
@@ -1595,29 +1655,34 @@ extension Command {
     // answers the cause it could not. This process's ends of the pipes go to the
     // `Child`, and the child's are closed here on every way out, since a pipe ends
     // only once nobody else holds its other end.
+    // `launcher` is the seam it ends in: `exec` passes the one that replaces this
+    // process, which only a program that calls `exec` links.
     // ENTRY POINTS:
     //     Command.spawn
     //     Command.captured_from
-    func started(&self, stdin: CommandStream, stdout: CommandStream, joins: Int) unsafe -> Result<Child, SystemError> {
+    //     Command.exec
+    func started(&self, stdin: CommandStream, stdout: CommandStream, joins: Int, replacing: Bool,
+                 launcher: FuncPointer<(UnsafePointer<ProcessRequest>) unsafe sync -> Int>) unsafe -> Result<Child, SystemError> {
         process_sweep()
+        let operation = if replacing { "exec" } else { "spawn" }
         if self.program_bytes.has_nul() || self.bad_environment {
-            return SystemError.raised("spawn", SystemErrorKind.InvalidArgument, self.program)
+            return SystemError.raised(operation, SystemErrorKind.InvalidArgument, self.program)
         }
         var i = 0
         while i < self.arguments.len() {
             if self.arguments[i].has_nul() {
-                return SystemError.raised("spawn", SystemErrorKind.InvalidArgument, self.program)
+                return SystemError.raised(operation, SystemErrorKind.InvalidArgument, self.program)
             }
             i = i + 1
         }
         guard let argv = process_path_strings(self.program_bytes, &self.arguments) else {
-            return SystemError.raised("spawn", SystemErrorKind.ResourcesExhausted, self.program)
+            return SystemError.raised(operation, SystemErrorKind.ResourcesExhausted, self.program)
         }
         var envp: ProcessStrings? = None
         if not self.environment.is_empty() {
             envp = process_strings(&self.environment)
             if envp.is_none() {
-                return SystemError.raised("spawn", SystemErrorKind.ResourcesExhausted, self.program)
+                return SystemError.raised(operation, SystemErrorKind.ResourcesExhausted, self.program)
             }
         }
         if let path = self.directory {
@@ -1629,7 +1694,7 @@ extension Command {
         // leaves it as it was.
         var pairs = Vector<Int>()
         if pairs.reserve(PAIR_WORDS * self.passed.len()).is_err() {
-            return SystemError.raised("spawn", SystemErrorKind.ResourcesExhausted, self.program)
+            return SystemError.raised(operation, SystemErrorKind.ResourcesExhausted, self.program)
         }
         var input = try stream_ends(stdin, KEEP_WRITE_END, self.stdin_file.fd, self.program)
         var output = try stream_ends(stdout, KEEP_READ_END, self.stdout_file.fd, self.program)
@@ -1639,7 +1704,7 @@ extension Command {
             input.stands = input.theirs.fd
             if input.stands < 0 {
                 // An earlier spawn gave the pipe to its child.
-                return SystemError.raised("spawn", SystemErrorKind.InvalidArgument, self.program)
+                return SystemError.raised(operation, SystemErrorKind.InvalidArgument, self.program)
             }
         }
         var pid = 0
@@ -1654,15 +1719,18 @@ extension Command {
                 passed_count: self.passed.len(),
                 flags: process_flags(self.clears_environment, self.group, joins, self.ignored != 0),
                 group: joins, ignored: self.ignored)
-            pid = __saw_rt_proc_start((&var request) as UnsafePointer<ProcessRequest>)
+            pid = launcher((&var request) as UnsafePointer<ProcessRequest>)
+            if replacing && pid > 0 {
+                panic("__saw_rt_proc_replace returned {}, and it returns only a failure", pid)
+            }
         }
         if pid <= 0 {
             // Built first, since what follows may replace the failure's code.
             let failure = if all_there {
-                process_spawn_failure(0 - pid, self.program, if let path = self.directory { path.shown() } else { "" })
+                process_spawn_failure(operation, 0 - pid, self.program, if let path = self.directory { path.shown() } else { "" })
             } else {
                 // An earlier spawn gave one to its child, or a file was closed.
-                SystemError.raised("spawn", SystemErrorKind.InvalidArgument, self.program)
+                SystemError.raised(operation, SystemErrorKind.InvalidArgument, self.program)
             }
             if stdin == CommandStream.Handed {
                 self.handed.put(input.theirs.released())
@@ -2326,18 +2394,28 @@ func process_flags(clears: Bool, group: CommandGroup, joins: Int, ignores: Bool)
     flags
 }
 
+// The two seams a launch ends in, apart so that a program that never calls
+// `Command.exec` does not link `__saw_rt_proc_replace`.
+func process_start(request: UnsafePointer<ProcessRequest>) unsafe sync -> Int {
+    __saw_rt_proc_start(request)
+}
+
+func process_replace(request: UnsafePointer<ProcessRequest>) unsafe sync -> Int {
+    __saw_rt_proc_replace(request)
+}
+
 // The error a negated `answer` of the start seam stands for: `chdir` for a
 // directory that could not be entered, `launch` for a program that could not be
-// executed, `spawn` for a launch that never made a child. Built at once, as the
-// code funnel requires.
-func process_spawn_failure(answer: Int, program: String, directory: String) -> SystemError {
+// executed, `operation` (`spawn` or `exec`) for a launch that never made a child.
+// Built at once, as the code funnel requires.
+func process_spawn_failure(operation: String, answer: Int, program: String, directory: String) -> SystemError {
     if answer > DIRECTORY_FAILED_BIAS {
         return SystemError.of("chdir", answer - DIRECTORY_FAILED_BIAS, directory)
     }
     if answer > EXEC_FAILED_BIAS {
         return SystemError.of("launch", answer - EXEC_FAILED_BIAS, program)
     }
-    SystemError.of("spawn", answer, program)
+    SystemError.of(operation, answer, program)
 }
 
 // THE PIPE WAITS: the places where a pipe's reader or writer waits, or gives way.

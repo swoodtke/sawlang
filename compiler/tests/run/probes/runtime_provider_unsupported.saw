@@ -111,6 +111,7 @@ func battery() unsafe {
     said("Command.output", Command("true").output())
     said("Command.output_bytes", Command("true").output_bytes())
     said("Command.spawn", Command("true").spawn())
+    said("Command.exec", Command("true").exec())
     said("Command.wait", Command("true").wait())
     var piped = Command("true")
     piped.pipe_stdin()
