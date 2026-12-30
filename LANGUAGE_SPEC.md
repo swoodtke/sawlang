@@ -22392,8 +22392,10 @@ sawc --build-id [--std-root DIR]
     empty body, a panic naming the seam, or an offload run in place), only if the
     program reaches it, as an ordinary definition;
   - a seam of a group in neither list that the program reaches is refused by
-    `provider.unnamed-group`, at the line of the program's call, naming the std
-    function it calls, the group and the lists;
+    `provider.unnamed-group`, at each line of the program's calls, in source
+    order, naming the std function it calls, the group and the lists; one group
+    draws at most twenty such records, and a last one says how many lines are
+    left and where the first is;
   - a whole program (a hosted `--runtime` build, or `-c` with `--include-module`)
     must define every seam of every group in the first list, reached or not:
     each one it lacks is `provider.missing-seam`;

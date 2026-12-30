@@ -1,0 +1,35 @@
+// probe: custom
+// about: past twenty lines of one group, the twenty-first draws a last record that counts the lines left and names the first of them, and the lines after it draw none of their own (SL-1509)
+// Built over `core_provider` with `--runtime=core`: twenty-five calls of `Env.get`, so twenty records, then one
+// that says five lines are left and the first is the twenty-first call. `check_runtime_group_each_call` holds them.
+import core_provider.{core_provider_stamp}
+import std.env.{Env}
+
+func main() {
+    core_provider_stamp(0)
+    let _ = Env.get("A01")
+    let _ = Env.get("A02")
+    let _ = Env.get("A03")
+    let _ = Env.get("A04")
+    let _ = Env.get("A05")
+    let _ = Env.get("A06")
+    let _ = Env.get("A07")
+    let _ = Env.get("A08")
+    let _ = Env.get("A09")
+    let _ = Env.get("A10")
+    let _ = Env.get("A11")
+    let _ = Env.get("A12")
+    let _ = Env.get("A13")
+    let _ = Env.get("A14")
+    let _ = Env.get("A15")
+    let _ = Env.get("A16")
+    let _ = Env.get("A17")
+    let _ = Env.get("A18")
+    let _ = Env.get("A19")
+    let _ = Env.get("A20")
+    let _ = Env.get("A21")
+    let _ = Env.get("A22")
+    let _ = Env.get("A23")
+    let _ = Env.get("A24")
+    let _ = Env.get("A25")
+}

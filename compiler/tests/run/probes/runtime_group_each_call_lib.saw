@@ -1,0 +1,9 @@
+// probe: module
+// about: a module the program imports whose function calls `Env.get` at two lines, which `runtime_group_each_call_package.saw` calls (SL-1509)
+import std.env.{Env}
+
+public func lookup() -> Int {
+    let _ = Env.get("LIB_ONE")
+    let _ = Env.get("LIB_TWO")
+    1
+}

@@ -1,0 +1,21 @@
+// probe: custom
+// about: a program that calls one std function of a group its runtime names in neither list, at ten lines, is refused at each of the ten, in source order; past twenty lines of one group a last record counts the rest and names the first of them (SL-1509)
+// Built over `core_provider` with `--runtime=core`. `check_runtime_group_each_call` holds the records: ten at
+// the `Env.get` lines of `main`, each the same text; and, with the loop in `many` enabled by the
+// `--runtime=core` build of `runtime_group_each_call_many.saw`, the capped form.
+import core_provider.{core_provider_stamp}
+import std.env.{Env}
+
+func main() unsafe {
+    core_provider_stamp(0)
+    let _ = Env.get("A0")
+    let _ = Env.get("A1")
+    let _ = Env.get("A2")
+    let _ = Env.get("A3")
+    let _ = Env.get("A4")
+    let _ = Env.get("A5")
+    let _ = Env.get("A6")
+    let _ = Env.get("A7")
+    let _ = Env.get("A8")
+    let _ = Env.get("A9")
+}

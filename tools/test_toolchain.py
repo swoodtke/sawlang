@@ -290,6 +290,72 @@ def test_step3_cache_hit(tmp):
           os.path.join(cache, sha, "libs", "imgformat", "src"))
 
 
+def git_in(cwd, *argv):
+    """A git call of the test's own, with the repository named by `cwd` alone."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update({"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+                "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"})
+    r = subprocess.run(["git", *argv], cwd=cwd, env=env,
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError(f"git {' '.join(argv)}: {r.stdout}{r.stderr}")
+    return r.stdout
+
+
+def test_step3_fetch_ignores_callers_repository(tmp):
+    print("step 3: a fetch from a process that git started (a hook)")
+    import toolchain
+
+    # The upstream: one commit that holds a `bin/sawc`.
+    upstream = os.path.join(tmp, "upstream")
+    make_checkout(tmp, "upstream")
+    git_in(upstream, "init", "--quiet")
+    git_in(upstream, "add", "-f", "bin/sawc")
+    git_in(upstream, "commit", "--quiet", "-m", "toolchain")
+    sha = git_in(upstream, "rev-parse", "HEAD").strip()
+
+    # The repository whose hook is running: a staged file, a clean status.
+    theirs = os.path.join(tmp, "theirs")
+    os.makedirs(theirs)
+    git_in(theirs, "init", "--quiet")
+    with open(os.path.join(theirs, "theirs.txt"), "w") as f:
+        f.write("staged\n")
+    git_in(theirs, "add", "theirs.txt")
+    git_in(theirs, "commit", "--quiet", "-m", "first")
+    before_status = git_in(theirs, "status", "--porcelain")
+    before_index = open(os.path.join(theirs, ".git", "index"), "rb").read()
+
+    saved = {k: os.environ.get(k) for k in ("GIT_DIR", "GIT_INDEX_FILE")}
+    os.environ["GIT_DIR"] = os.path.join(theirs, ".git")
+    os.environ["GIT_INDEX_FILE"] = os.path.join(theirs, ".git", "index")
+    old_url = toolchain.UPSTREAM_URL
+    toolchain.UPSTREAM_URL = "file://" + upstream
+    cache = os.path.join(tmp, "cache")
+    try:
+        try:
+            dest = toolchain._fetch(sha, {"PATH": os.environ["PATH"],
+                                          "SAW_TOOLCHAIN_CACHE": cache})
+            fetched = os.path.isfile(os.path.join(dest, "bin", "sawc"))
+            detail = dest
+        except ToolchainError as e:
+            fetched, detail = False, str(e)
+    finally:
+        toolchain.UPSTREAM_URL = old_url
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+    check("the pinned checkout is fetched", fetched, detail)
+    check("the caller's index is unchanged",
+          open(os.path.join(theirs, ".git", "index"), "rb").read()
+          == before_index)
+    check("the caller's status is unchanged",
+          git_in(theirs, "status", "--porcelain") == before_status,
+          git_in(theirs, "status", "--porcelain"))
+
+
 def test_step3_missing_prereq(tmp):
     print("step 3: the fetch's prerequisites")
     c = consumer(tmp)
@@ -370,6 +436,7 @@ TESTS = [
     test_step2_installed_sawc_is_self_hosted,
     test_step2_has_no_sources,
     test_step3_cache_hit,
+    test_step3_fetch_ignores_callers_repository,
     test_step3_missing_prereq,
     test_step4_refusal,
     test_pin_parsing,

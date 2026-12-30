@@ -1,0 +1,25 @@
+// probe: custom
+// about: a task that calls a `blocking` runtime seam of a group the runtime names in neither list is refused once, by `extern.blocking-without-threads` at the line of the call, and `provider.unnamed-group` draws no record at that line (SL-1509)
+// Built over `core_provider` with `--runtime=core`; `check_runtime_group_blocking_seam` holds the records. The
+// seam is the program's own extern, so its call is the one line that needs it.
+import core_provider.{core_provider_stamp}
+import std.file.{File}
+
+extern "C" {
+    blocking func __saw_rt_fs_lock(fd: Int) safe -> Int
+}
+
+func work() -> Int {
+    let _ = __saw_rt_fs_lock(1)
+    1
+}
+
+func main() unsafe {
+    core_provider_stamp(0)
+    var group = TaskGroup()
+    let handle = group.spawn(work())
+    handle.join()
+    let file = File.stdout()
+    let _ = file.lock()
+    print("done")
+}

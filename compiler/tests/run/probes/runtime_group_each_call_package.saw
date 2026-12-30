@@ -1,0 +1,13 @@
+// probe: custom
+// about: the lines of an imported module that call a std function of a group the runtime names in neither list are refused too, beside the program's own (SL-1509)
+// Built over `core_provider` with `--runtime=core`: two `Env.get` lines in `runtime_group_each_call_lib.saw`
+// and one here. `check_runtime_group_each_call` holds the three, each at its file and line.
+import core_provider.{core_provider_stamp}
+import runtime_group_each_call_lib.{lookup}
+import std.env.{Env}
+
+func main() {
+    core_provider_stamp(0)
+    let _ = lookup()
+    let _ = Env.get("HERE")
+}

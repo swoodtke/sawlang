@@ -1,0 +1,27 @@
+// probe: custom
+// about: each `Thread.spawn` of the program is refused when the runtime names no `threads`, the call the backend declares its seam for as much as the first (SL-1509)
+// Built over `core_provider` with `--runtime=core`: three spawns in two functions, each its own
+// `provider.unnamed-group` record for `__saw_rt_thread_spawn`, and the three `detach` calls reach
+// `__saw_rt_thread_detach`, also each. `check_runtime_group_each_call` holds the lines.
+import core_provider.{core_provider_stamp}
+import std.thread.{Thread}
+
+func start() {
+    match Thread.spawn({ 1 }) {
+        case Ok(var t) -> t.detach(),
+        case Err(e) -> print("thread: {e}")
+    }
+}
+
+func main() {
+    core_provider_stamp(0)
+    start()
+    match Thread.spawn({ 2 }) {
+        case Ok(var t) -> t.detach(),
+        case Err(e) -> print("thread: {e}")
+    }
+    match Thread.spawn({ 3 }) {
+        case Ok(var t) -> t.detach(),
+        case Err(e) -> print("thread: {e}")
+    }
+}

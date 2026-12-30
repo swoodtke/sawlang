@@ -238,10 +238,12 @@ when the program reaches it. A reached seam of a group in
 ordinary (not weak) definition; the `panic` answers share one function, and the
 `in-place` offload answers run the call on the caller's thread, which is the one
 exception to "an offload runs on its own thread". A reached seam of a group in
-neither list is `provider.unnamed-group`, at the line of the program that
-reaches it. A task that calls the program's own `blocking` function without
-`threads` in `--runtime` is `extern.blocking-without-threads`. A plain `-c` and a
-freestanding object get the bodies and the second refusal, not the first.
+neither list is `provider.unnamed-group`, at each line of the program that
+reaches it, in source order; one group draws at most twenty such records, and a
+last one counts the rest and names where the first of them is. A task that calls
+the program's own `blocking` function without `threads` in `--runtime` is
+`extern.blocking-without-threads`. A plain `-c` and a freestanding object get
+the bodies and the second refusal, not the first.
 
 **The default answer** is what a program that reaches a seam of a group its
 runtime does not provide gets. It is one word from a closed set, and the word

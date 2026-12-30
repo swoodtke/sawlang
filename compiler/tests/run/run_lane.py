@@ -7732,6 +7732,119 @@ def check_runtime_group_refusals(failures, counts):
 
 
 
+def source_lines(probe, text):
+    """Every 1-based line of `probe` that holds `text`."""
+    with open(probe) as fh:
+        return [number for number, line in enumerate(fh.read().split("\n"), 1) if text in line]
+
+
+FILE_OPEN = ("the program calls `std.file.File.open`, which reaches the runtime seams `__saw_rt_fs_open`, "
+             "`__saw_rt_fs_lseek` of the group `files`")
+ENV_GET = "the program calls `std.env.Env.get`, which reaches the runtime seam `__saw_rt_env_get` of the group `environment`"
+
+
+def each_call_rows(name):
+    """What `provider.unnamed-group` must say for the probe `name`, over `--runtime=core`: one
+    (file, line, text it holds) row for each record, in the order of the source."""
+    probe = os.path.join(PROBES, name)
+
+    def at(text, fragment, file=probe):
+        return [(file, line, fragment) for line in source_lines(file, text)]
+
+    if name == "runtime_group_each_call.saw":
+        return at("Env.get(", ENV_GET)
+    if name == "runtime_group_each_call_many.saw":
+        rows = at("Env.get(", ENV_GET)
+        first_left = rows[20][1]
+        return rows[:20] + [(probe, first_left, "the program reaches seams of the group `environment` at 5 more lines, which "
+                             "the runtime names in neither list either; the first is %s:%d" % (name, first_left))]
+    if name == "runtime_group_each_call_spawn.saw":
+        return (at("Thread.spawn(", "the program reaches the runtime seam `__saw_rt_thread_spawn` of the group `threads`")
+                + at("t.detach()", "which reaches the runtime seam `__saw_rt_thread_detach` of the group `threads`"))
+    if name == "runtime_group_each_call_shapes.saw":
+        return (at("Env.get(", ENV_GET)
+                + at("Env.variables()", "the program calls `std.env.Env.variables`, which reaches the runtime seam `__saw_rt_env_all` "
+                                        "of the group `environment`"))
+    if name == "runtime_group_each_call_groups.saw":
+        return (at("command.output()", "`std.process.Command.output`, which reaches the runtime seams")
+                + at("command.output()", "the runtime seam `__saw_rt_fs_read` of the group `files`")
+                + at("command.spawn()", "`std.process.Command.spawn`, which reaches the runtime seams"))
+    if name == "runtime_group_each_call_std.saw":
+        return (at("File.open(", FILE_OPEN)
+                + at("Terminal.controlling(", "the program calls `std.terminal.Terminal.controlling`, which reaches the runtime seams "
+                                              "`__saw_rt_fs_open`, `__saw_rt_descriptor_duplicate`, `__saw_rt_fs_lseek` of the group `files`"))
+    if name == "runtime_group_each_call_workers.saw":
+        return (at("Thread.spawn(", "the program reaches the runtime seam `__saw_rt_thread_spawn` of the group `threads`")
+                + at("t.join()", "the program calls `std.thread.Thread<Int>.join`, which reaches the runtime seam "
+                                 "`__saw_rt_thread_join` of the group `threads`")
+                + at("TaskGroup(threads: 2)", "the program calls `std.taskgroup.TaskGroup.init`, which reaches the runtime seams"))
+    if name == "runtime_group_each_call_shared.saw":
+        return (at("File.open_append(", "the program calls `std.file.File.open_append`, which reaches the runtime seams "
+                                        "`__saw_rt_fs_open`, `__saw_rt_fs_lseek` of the group `files`")
+                + at("File.open(", FILE_OPEN)
+                + at("File.create(", "the program calls `std.file.File.create`, which reaches the runtime seams "
+                                     "`__saw_rt_fs_open`, `__saw_rt_fs_lseek` of the group `files`"))
+    if name == "runtime_group_each_call_value.saw":
+        return at("= Env.get", ENV_GET)
+    lib = os.path.join(PROBES, "runtime_group_each_call_lib.saw")
+    return at("Env.get(", ENV_GET, lib) + at("Env.get(", ENV_GET)
+
+
+def check_runtime_group_each_call(name, records_wanted):
+    """A call that reaches a group the runtime names in neither list is refused at each line that makes
+    it (`provider.unnamed-group`), in source order and once for each group, whichever way the call is
+    written: twenty-five lines draw twenty records and a last one that counts five; every
+    `Thread.spawn` draws one; a generic function instantiated twice, a closure, the method of a type
+    behind `Box<any T>` and a module the program imports each draw the lines they have. Two std calls
+    that need one function are two lines, a call std makes itself is no line, a function of the
+    program that makes the call is named at the call inside it, and a std function taken as a value
+    at the line that takes it. `records_wanted` is the number of
+    records, the rows' own count."""
+    def check(failures, counts):
+        probe = os.path.join(PROBES, name)
+        where = "run %s --runtime=core" % rel(probe)
+        r = group_sawc(["--runtime=core", "-o", os.path.join(OUT, "group_each_call")], probe)
+        found = [f for f in group_records(r) if len(f) == 4]
+        rows = each_call_rows(name)
+        wanted = {}
+        for file, line, fragment in rows:
+            key = ("%s:%d" % (rel(file), line), fragment)
+            wanted[key] = wanted.get(key, 0) + 1
+        problems = []
+        if r.returncode != 1 or len(found) != len(rows) or len(rows) != records_wanted:
+            problems.append("exit %d, %d records of the %d wanted (%d rows)" % (r.returncode, len(found), records_wanted, len(rows)))
+        if any(f[1] != "provider.unnamed-group" for f in found):
+            problems.append("a record of another rule: %s" % sorted({f[1] for f in found}))
+        for f in found:
+            place = ":".join(f[2].split(":")[:2])
+            hit = [key for key in wanted if key[0] == place and key[1] in f[3] and wanted[key] > 0]
+            if hit:
+                wanted[hit[0]] -= 1
+            else:
+                problems.append("a record at %s that is not wanted: %s" % (place, f[3][:120]))
+        left = [key for key, n in wanted.items() if n > 0]
+        if left:
+            problems.append("not refused: %s" % left[:3])
+        # Source order within one file.
+        order = [(f[2].split(":")[0], int(f[2].split(":")[1])) for f in found]
+        for file in {path for path, _ in order}:
+            lines = [line for path, line in order if path == file]
+            if lines != sorted(lines):
+                problems.append("%s: the records are not in source order: %s" % (file, lines))
+        if problems:
+            failures.append("%s: %s" % (where, "; ".join(problems)))
+        else:
+            counts["run runtime group each-call records"] = counts.get("run runtime group each-call records", 0) + len(found)
+    return check
+
+
+EACH_CALL_PROBES = (("runtime_group_each_call.saw", 10), ("runtime_group_each_call_many.saw", 21),
+                    ("runtime_group_each_call_spawn.saw", 6), ("runtime_group_each_call_shapes.saw", 5),
+                    ("runtime_group_each_call_groups.saw", 5), ("runtime_group_each_call_package.saw", 3),
+                    ("runtime_group_each_call_std.saw", 3), ("runtime_group_each_call_workers.saw", 3),
+                    ("runtime_group_each_call_shared.saw", 3), ("runtime_group_each_call_value.saw", 1))
+
+
 def check_runtime_group_blocking(failures, counts):
     """A task that calls the program's own `blocking` function is refused by
     `extern.blocking-without-threads` at the line of the call whenever the
@@ -7772,6 +7885,27 @@ def check_runtime_group_blocking(failures, counts):
                         % (where, (r.stdout + r.stderr).strip()[:300]))
     else:
         counts["run runtime group controls"] = counts.get("run runtime group controls", 0) + 1
+
+
+def check_runtime_group_blocking_seam(failures, counts):
+    """A `blocking` call that `extern.blocking-without-threads` refuses draws no `provider.unnamed-group`
+    record, whether the program writes the call or std does behind `File.lock`: the lines of both are
+    refused once, and the one other record is the unrelated `File.stdout` line. The walk back from the
+    seam both calls reaches both refused lines, and names neither."""
+    probe = os.path.join(PROBES, "runtime_group_blocking_seam.saw")
+    where = "run %s --runtime=core" % rel(probe)
+    r = group_sawc(["--runtime=core", "-o", os.path.join(OUT, "group_blocking_seam")], probe)
+    found = [f for f in group_records(r) if len(f) == 4]
+    blocked = sorted(f[2].split(":")[1] for f in found if f[1] == "extern.blocking-without-threads")
+    named = [f for f in found if f[1] == "provider.unnamed-group"]
+    refused = [str(source_line(probe, "__saw_rt_fs_lock(1)")), str(source_line(probe, "file.lock()"))]
+    stdout = str(source_line(probe, "File.stdout()"))
+    if (r.returncode != 1 or blocked != sorted(refused) or len(named) != 1 or not named[0][2].startswith("%s:%s:" % (rel(probe), stdout))
+            or len(found) != 3):
+        failures.append("%s: not refused by extern.blocking-without-threads at lines %s and by one provider.unnamed-group record at line %s: "
+                        "exit %d: %s" % (where, " and ".join(refused), stdout, r.returncode, (r.stdout + r.stderr).strip()[:500]))
+    else:
+        counts["run runtime group refusals"] = counts.get("run runtime group refusals", 0) + 1
 
 
 def check_runtime_group_cache_keys(failures, counts):
@@ -10648,6 +10782,8 @@ CUSTOM_PROBES = {
     GROUP_UNNAMED_PROBE: lambda failures, counts: (check_runtime_group_refusals(failures, counts),
                                                     check_runtime_group_cache_keys(failures, counts)) and None,
     GROUP_BLOCKING_PROBE: check_runtime_group_blocking,
+    "runtime_group_blocking_seam.saw": check_runtime_group_blocking_seam,
+    **{each_call: check_runtime_group_each_call(each_call, wanted) for each_call, wanted in EACH_CALL_PROBES},
     COOPERATIVE_PROBE: check_cooperative_provider,
     OWNED_SEAMS_PROBE: check_owned_seams_provider,
     FILE_STATUS_PROBE: check_file_status_provider,

@@ -1,0 +1,14 @@
+// probe: custom
+// about: a call that std makes itself is no line of the program: `Terminal.controlling` opens its file with `File.open`, and the program is refused at its own three lines alone (SL-1509)
+// Built over `core_provider` with `--runtime=core`; `check_runtime_group_each_call` holds the records.
+import core_provider.{core_provider_stamp}
+import std.file.{File}
+import std.path.{Path}
+import std.terminal.{Terminal}
+
+func main() unsafe {
+    core_provider_stamp(0)
+    let _ = File.open(Path("a"))
+    let _ = Terminal.controlling()
+    let _ = File.open(Path("b"))
+}

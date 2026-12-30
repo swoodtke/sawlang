@@ -1,0 +1,14 @@
+// probe: custom
+// about: one call that reaches seams of two groups the runtime names in neither list is refused once for each group, at each line that makes it (SL-1509)
+// Built over `core_provider` with `--runtime=core`: `Command.output` reaches `processes` and `files`, so each of
+// its two lines below draws two records, and a third call, of `Command.spawn`, one. `check_runtime_group_each_call` holds them.
+import core_provider.{core_provider_stamp}
+import std.process.{Command}
+
+func main() {
+    core_provider_stamp(0)
+    let command = Command("true")
+    let _ = command.output()
+    let _ = command.output()
+    let _ = command.spawn()
+}

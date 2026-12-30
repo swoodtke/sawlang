@@ -1,0 +1,20 @@
+// probe: custom
+// about: two different std calls that need one function are both lines of the program, and a function of the program that makes a std call is named at the call inside it, not at the two places that call it (SL-1509)
+// Built over `core_provider` with `--runtime=core`; `check_runtime_group_each_call` holds the records. `File.open`,
+// `File.create` and `File.open_append` open the file through one std function, which the first of them reaches
+// first; `opener` is called twice.
+import core_provider.{core_provider_stamp}
+import std.file.{File}
+import std.path.{Path}
+
+func opener() {
+    let _ = File.open_append(Path("c"))
+}
+
+func main() unsafe {
+    core_provider_stamp(0)
+    let _ = File.open(Path("a"))
+    let _ = File.create(Path("b"))
+    opener()
+    opener()
+}

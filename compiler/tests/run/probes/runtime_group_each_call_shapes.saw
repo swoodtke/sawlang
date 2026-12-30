@@ -1,0 +1,35 @@
+// probe: custom
+// about: each line that calls a std function of a group the runtime names in neither list is refused once, whether the call is written in a generic function that is instantiated twice, in a closure, in the method of a type behind `Box<any T>`, or in plain code; one call that reaches a second group is refused once for each (SL-1509)
+// Built over `core_provider` with `--runtime=core`. `check_runtime_group_each_call` holds the lines of the
+// `Env.get` calls below, in source order, once each, and the lines of the `Env.variables` call.
+import core_provider.{core_provider_stamp}
+import std.env.{Env}
+
+trait Look {
+    func look(&self)
+}
+
+struct Plain {}
+
+extension Plain: Look {
+    func look(&self) {
+        let _ = Env.get("IN_METHOD")
+    }
+}
+
+func generic<T>(value: T) {
+    let _ = Env.get("IN_GENERIC")
+}
+
+func main() {
+    core_provider_stamp(0)
+    generic(1)
+    generic("two")
+    let closure = { Env.get("IN_CLOSURE") }
+    let _ = closure()
+    let boxed = Box<any Look>.make(Plain())
+    boxed.look()
+    boxed.look()
+    let _ = Env.get("IN_MAIN")
+    let _ = Env.variables()
+}

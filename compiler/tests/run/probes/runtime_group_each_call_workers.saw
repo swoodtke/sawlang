@@ -1,0 +1,28 @@
+// probe: custom
+// about: std starts the workers of `TaskGroup(threads:)` with `Thread.spawn` itself, before the program's own spawn is written: both lines of the program are refused (SL-1509)
+// Built over `core_provider` with `--runtime=core`; `check_runtime_group_each_call` holds the records. The
+// spawn stands some calls deep, so that the functions of the group are written before it.
+import core_provider.{core_provider_stamp}
+import std.thread.{Thread}
+
+func one() -> Int { 1 }
+
+func fifth() {
+    match Thread.spawn({ 1 }) {
+        case Ok(var t) -> { let _ = t.join() },
+        case Err(e) -> print("{e}")
+    }
+}
+
+func fourth() { fifth() }
+func third() { fourth() }
+func second() { third() }
+func first() { second() }
+
+func main() {
+    core_provider_stamp(0)
+    var group = try! TaskGroup(threads: 2)
+    let handle = group.spawn(one())
+    let _ = handle.join()
+    first()
+}

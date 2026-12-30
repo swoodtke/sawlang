@@ -218,7 +218,24 @@ func ll_call_node(mono: &MonoProgram, from: Int, target: Int) -> Int {
     -1
 }
 
-// One call of the program, and what it reaches of a group the runtime says
+// One seam the program reaches that the runtime says nothing about, as the
+// emitter met it: where the backend declared it, and the line the chain of
+// items that first reached it gives.
+struct LlRefusedSeam {
+    symbol: String
+    group: String
+    // The extern item that declares the seam, or the item whose body made the
+    // backend declare it; -1 for neither.
+    seed: Int
+    // The node of the call the backend declared the seam for, or -1.
+    declared_at: Int
+    site: Int
+    call: Int
+}
+
+extension LlRefusedSeam: NoCopy {}
+
+// One line of the program, and what it reaches of a group the runtime says
 // nothing about.
 struct LlGroupReach {
     site: Int
@@ -227,6 +244,8 @@ struct LlGroupReach {
     // The seams, each in backquotes, separated by commas, and how many.
     seams: String
     count: Int
+    // The index in the refused seams of the last one added.
+    last: Int
 }
 
 extension LlGroupReach: NoCopy {}
@@ -239,7 +258,7 @@ extension LlGroupReach: NoCopy {}
 //     (`provider.missing-seam`), but for the `empty` defaults of `core`;
 //   - a seam of a group in `unsupported` that the program reaches is defined
 //     here with the table's answer, an ordinary definition;
-//   - a seam of any other group that the program reaches is refused, at the
+//   - a seam of any other group that the program reaches is refused, at each
 //     line of the program that reaches it (`provider.unnamed-group`).
 // A seam in no group is left to `ll_check_provider_seams`. `whole` says the
 // module is a whole program with its runtime in it, which is the case that
@@ -258,7 +277,7 @@ public func ll_runtime_groups(mono: &var MonoProgram, e: &var LlEmitter, provide
     let reached = e.externs.copy()
     let nodes = e.extern_nodes.copy()
     var filled = Vector<String>()
-    var reaches = Vector<LlGroupReach>()
+    var refused = Vector<LlRefusedSeam>()
     var k = 0
     while k < reached.len() {
         let symbol = reached[k]
@@ -281,7 +300,8 @@ public func ll_runtime_groups(mono: &var MonoProgram, e: &var LlEmitter, provide
             try! filled.push(symbol)
             ll_write_default(&var e, &mono, &table, symbol, answer, group, line)
         } else {
-            var from = ll_extern_item(&mono, symbol)
+            let extern_item = ll_extern_item(&mono, symbol)
+            var from = extern_item
             if from < 0 {
                 from = ll_function_item(&mono, declared_in)
             }
@@ -294,34 +314,16 @@ public func ll_runtime_groups(mono: &var MonoProgram, e: &var LlEmitter, provide
                 site = declared_at
                 call = -1
             }
-            // One mistake, one message: a blocking call already refused by
-            // `extern.blocking-without-threads` owns the std seams its offload reaches.
-            if site >= 0 && e.blocked_nodes.contains(&site) {
-                continue
-            }
-            var found = -1
-            var r = 0
-            while r < reaches.len() {
-                if reaches[r].site == site && reaches[r].call == call && reaches[r].group.equals(group) {
-                    found = r
-                }
-                r = r + 1
-            }
-            if found < 0 {
-                try! reaches.push(LlGroupReach(site: site, call: call, group: group, seams: "`{symbol}`", count: 1))
-            } else {
-                reaches[found].seams = "{reaches[found].seams}, `{symbol}`"
-                reaches[found].count = reaches[found].count + 1
-            }
+            try! refused.push(LlRefusedSeam(symbol: symbol, group: group, seed: from, declared_at: declared_at,
+                                            site: site, call: call))
         }
     }
+    let blocked = e.blocked_nodes.copy()
     if whole {
         ll_refuse_missing_seams(&var mono, &table, &provided, &exported, root)
     }
-    var r = 0
-    while r < reaches.len() {
-        ll_refuse_unnamed_group(&var mono, &reaches[r], provided_text, unsupported_text, root)
-        r = r + 1
+    if refused.len() > 0 {
+        ll_refuse_each_call(&var mono, &refused, &blocked, provided_text, unsupported_text, root)
     }
     e.drop_declarations(&filled)
     // What this funnel judged is not `ll_check_provider_seams`'s to refuse again.
@@ -390,9 +392,270 @@ func ll_refuse_missing_seams(mono: &var MonoProgram, table: &LlGroupTable, provi
     }
 }
 
-// The refusal of a call of the program that reaches seams of `reach.group`,
+// The symbol of the backend's own thread start.
+func ll_spawn_symbol() -> String {
+    "__saw_rt_thread_spawn"
+}
+
+// The most records one group draws before a last one counts the rest.
+static LL_GROUP_RECORDS_MOST: Int = 20
+
+// Whether `node` is a line of the program: not std's, not the builtin module's
+// (a package the program imports counts as the program).
+func ll_program_node(mono: &MonoProgram, node: Int) -> Bool {
+    if node < 0 {
+        return false
+    }
+    let m = mono.dp.bc.mir.tc.node_module(node)
+    m >= 0 && not ll_std_module(&mono, m)
+}
+
+// Where a node lies in the source, one number: its module, then its offset.
+func ll_node_key(mono: &MonoProgram, node: Int) -> Int {
+    mono.dp.bc.mir.tc.node_module(node) * 4294967296 + mono.dp.bc.mir.tc.res.node(node).start
+}
+
+// Adds seam `index` of `refused` to the record of line `node` for its group,
+// which is made when there is none, once.
+func ll_add_reach(reaches: &var Vector<LlGroupReach>, refused: &Vector<LlRefusedSeam>, index: Int, node: Int, call: Int) {
+    let symbol = refused[index].symbol
+    let group = refused[index].group
+    var r = 0
+    while r < reaches.len() {
+        if reaches[r].site == node && reaches[r].group.equals(group) {
+            if reaches[r].last != index {
+                reaches[r].seams = "{reaches[r].seams}, `{symbol}`"
+                reaches[r].count = reaches[r].count + 1
+                reaches[r].last = index
+            }
+            return
+        }
+        r = r + 1
+    }
+    try! reaches.push(LlGroupReach(site: node, call: call, group: group, seams: "`{symbol}`", count: 1, last: index))
+}
+
+// THE PROGRAM'S LINES FOR THE SEAMS: for each refused seam, the lines of the
+// program that need it, found backwards from where the seam is called: the
+// extern item (or the item whose body made the backend declare it), and each
+// item that writes a `Thread.spawn`, through the std items that call them,
+// until a call written at a node of the program, which is one line and is not
+// followed further. The line of the chain that first reached a seam is the
+// answer only when no call shows (a drop, a vtable, a function taken as a
+// value, a closure). A line that `extern.blocking-without-threads` refused
+// draws nothing. The result is one record for each line and group, with the
+// seams in first-use order. Costs one visit of each item for each seam.
+func ll_reaches(mono: &MonoProgram, refused: &Vector<LlRefusedSeam>, blocked: &Vector<Int>) -> Vector<LlGroupReach> {
+    var reaches = Vector<LlGroupReach>()
+    // Who calls whom: the calls of each item are a list through `edge_next`.
+    var head = Vector<Int>()
+    var seen = Vector<Int>()
+    var k = 0
+    while k < mono.items.len() {
+        try! head.push(-1)
+        try! seen.push(-1)
+        k = k + 1
+    }
+    var edge_next = Vector<Int>()
+    var edge_caller = Vector<Int>()
+    var edge_node = Vector<Int>()
+    var spawn_item = Vector<Int>()
+    var spawn_node = Vector<Int>()
+    // The item whose body holds the call at each node a seam was declared for.
+    var declared_item = Map<Int, Int>()
+    var d = 0
+    while d < refused.len() {
+        if refused[d].declared_at >= 0 {
+            let _ = try! declared_item.insert(refused[d].declared_at, -1)
+        }
+        d = d + 1
+    }
+    k = 0
+    while k < mono.items.len() {
+        let body = mono.items[k].body
+        let caller = k
+        k = k + 1
+        if body < 0 {
+            continue
+        }
+        let info = mono.dp.bc.mir.funcs[body]
+        var b = 0
+        while b < info.block_count {
+            let block = mono.dp.bc.mir.blocks[info.block_first + b]
+            b = b + 1
+            if block.term != MirTermKind.Call {
+                continue
+            }
+            let node = mono.dp.bc.mir.calls[block.call].node
+            if declared_item.contains_key(&node) {
+                let _ = try! declared_item.insert(node, caller)
+            }
+            if mono.thread_spawn_at(block.call) >= 0 {
+                try! spawn_item.push(caller)
+                try! spawn_node.push(node)
+            }
+            let callee = mono.call_item(block.call)
+            if callee >= 0 {
+                try! edge_next.push(head[callee])
+                try! edge_caller.push(caller)
+                try! edge_node.push(node)
+                head[callee] = edge_next.len() - 1
+            }
+        }
+    }
+    var i = 0
+    while i < refused.len() {
+        let symbol = refused[i].symbol
+        let seed = refused[i].seed
+        let declared_at = refused[i].declared_at
+        let site = refused[i].site
+        let call = refused[i].call
+        var named = false
+        var queue = Vector<Int>()
+        if ll_program_node(&mono, declared_at) {
+            // No blocked line: a refused offload declares nothing at its call.
+            named = true
+            ll_add_reach(&var reaches, &refused, i, declared_at, -1)
+        } else {
+            if seed >= 0 && seen[seed] != i {
+                seen[seed] = i
+                try! queue.push(seed)
+            }
+            if declared_at >= 0 {
+                let writer = declared_item.get(&declared_at) ?? -1
+                if writer >= 0 && seen[writer] != i {
+                    seen[writer] = i
+                    try! queue.push(writer)
+                }
+            }
+        }
+        if symbol.equals(ll_spawn_symbol()) {
+            var s = 0
+            while s < spawn_item.len() {
+                let node = spawn_node[s]
+                if ll_program_node(&mono, node) {
+                    named = true
+                    if not blocked.contains(&node) {
+                        ll_add_reach(&var reaches, &refused, i, node, -1)
+                    }
+                } else if seen[spawn_item[s]] != i {
+                    seen[spawn_item[s]] = i
+                    try! queue.push(spawn_item[s])
+                }
+                s = s + 1
+            }
+        }
+        var at = 0
+        while at < queue.len() {
+            let x = queue[at]
+            at = at + 1
+            var edge = head[x]
+            while edge >= 0 {
+                let node = edge_node[edge]
+                let caller = edge_caller[edge]
+                if ll_program_node(&mono, node) {
+                    named = true
+                    if not blocked.contains(&node) {
+                        ll_add_reach(&var reaches, &refused, i, node, x)
+                    }
+                } else if seen[caller] != i {
+                    seen[caller] = i
+                    try! queue.push(caller)
+                }
+                edge = edge_next[edge]
+            }
+        }
+        if not named && not (site >= 0 && blocked.contains(&site)) {
+            ll_add_reach(&var reaches, &refused, i, site, call)
+        }
+        i = i + 1
+    }
+    move reaches
+}
+
+// THE REFUSAL OF UNNAMED GROUPS: one `provider.unnamed-group` record for each
+// line of the program that reaches a seam the runtime names in neither list,
+// in source order, for the lines `ll_reaches` finds. One group draws at
+// most `LL_GROUP_RECORDS_MOST` records, and a last one says how many lines
+// are left and where the first is. Only a build that refuses reaches this, which
+// is the only time the bodies are searched.
+// ENTRY POINTS:
+//     ll_runtime_groups
+func ll_refuse_each_call(mono: &var MonoProgram, refused: &Vector<LlRefusedSeam>, blocked: &Vector<Int>,
+                         provided_text: String, unsupported_text: String, root: Int) {
+    var reaches = ll_reaches(&mono, &refused, &blocked)
+    // Source order, a stable insertion sort: the lists are a program's calls
+    // of what it was told not to call.
+    var order = Vector<Int>()
+    while order.len() < reaches.len() {
+        try! order.push(order.len())
+    }
+    var i = 1
+    while i < order.len() {
+        let reach = order[i]
+        let node = reaches[reach].site
+        let key = if node >= 0 { ll_node_key(&mono, node) } else { -1 }
+        var j = i
+        while j > 0 {
+            let before = reaches[order[j - 1]].site
+            let before_key = if before >= 0 { ll_node_key(&mono, before) } else { -1 }
+            if before_key <= key {
+                break
+            }
+            order[j] = order[j - 1]
+            j = j - 1
+        }
+        order[j] = reach
+        i = i + 1
+    }
+    var groups = Vector<String>()
+    var drawn = Vector<Int>()
+    var left = Vector<Int>()
+    var first_left = Vector<Int>()
+    var e = 0
+    while e < order.len() {
+        let reach = order[e]
+        let node = reaches[reach].site
+        e = e + 1
+        var g = 0
+        while g < groups.len() && not groups[g].equals(reaches[reach].group) {
+            g = g + 1
+        }
+        if g == groups.len() {
+            try! groups.push(reaches[reach].group)
+            try! drawn.push(0)
+            try! left.push(0)
+            try! first_left.push(-1)
+        }
+        if drawn[g] < LL_GROUP_RECORDS_MOST {
+            drawn[g] = drawn[g] + 1
+            ll_refuse_unnamed_group(&var mono, &reaches[reach], node, provided_text, unsupported_text, root)
+        } else {
+            if left[g] == 0 {
+                first_left[g] = node
+            }
+            left[g] = left[g] + 1
+        }
+    }
+    var g = 0
+    while g < groups.len() {
+        if left[g] > 0 {
+            var msg = StringBuilder()
+            try! msg.append("the program reaches seams of the group `")
+            try! msg.append(groups[g])
+            try! msg.append("` at ")
+            try! msg.append(left[g])
+            try! msg.append(" more lines, which the runtime names in neither list either; the first is ")
+            try! msg.append(mono.site_text(first_left[g]))
+            mono.refuse(if first_left[g] >= 0 { first_left[g] } else { root }, "provider.unnamed-group", msg.build())
+        }
+        g = g + 1
+    }
+}
+
+// The refusal of the call at `node` that reaches seams of `reach.group`,
 // which the runtime names in neither list.
-func ll_refuse_unnamed_group(mono: &var MonoProgram, reach: &LlGroupReach, provided_text: String,
+func ll_refuse_unnamed_group(mono: &var MonoProgram, reach: &LlGroupReach, node: Int, provided_text: String,
                              unsupported_text: String, root: Int) {
     var msg = StringBuilder()
     if reach.call >= 0 && mono.items[reach.call].kind == MonoItemKind.Extern {
@@ -422,7 +685,7 @@ func ll_refuse_unnamed_group(mono: &var MonoProgram, reach: &LlGroupReach, provi
     try! msg.append(") neither provides that group nor answers \"not supported\" for it: add `")
     try! msg.append(reach.group)
     try! msg.append("` to --runtime and define its functions, or to --runtime-unsupported, or leave the call out")
-    mono.refuse(if reach.site >= 0 { reach.site } else { root }, "provider.unnamed-group", msg.build())
+    mono.refuse(if node >= 0 { node } else { root }, "provider.unnamed-group", msg.build())
 }
 
 // Writes the definition of seam `symbol`, declared by `line`, with the table's

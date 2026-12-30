@@ -1095,6 +1095,11 @@ extension LlEmitter {
         }
         if self.groups_named && not self.threads_provided && self.program_extern(&mono, point.child) {
             try! self.blocked_nodes.push(node)
+            // A refusal inside std is shown at the program's line that reached it.
+            let shown = mono.user_site()
+            if shown >= 0 {
+                try! self.blocked_nodes.push(shown)
+            }
             if not self.refused {
                 var msg = StringBuilder()
                 try! msg.append("this task calls `")

@@ -1,0 +1,12 @@
+// probe: custom
+// about: a std function that the program only takes as a value is refused at the line that takes it, though no call of it shows (SL-1509)
+// Built over `core_provider` with `--runtime=core`; `check_runtime_group_each_call` holds the record.
+import core_provider.{core_provider_stamp}
+import std.env.{Env}
+import std.systemerror.{SystemError}
+
+func main() unsafe {
+    core_provider_stamp(0)
+    let look_up: (String) unsafe -> Result<String, SystemError> = Env.get
+    let _ = look_up("VALUE")
+}
