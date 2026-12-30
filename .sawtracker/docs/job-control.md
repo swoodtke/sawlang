@@ -6,11 +6,11 @@
 
 ```saw
 /// Gives the terminal to `job` until it ends or stops.
-func run_in_front(job: &Child, terminal: &Terminal, mine: &var TerminalSettings) -> Result<ChildChange, SystemError> {
+func run_in_front(job: &Child, terminal: &Terminal, mine: &var TerminalSettings) -> Result<ChildStatus, SystemError> {
     try terminal.set_foreground_group(job.pid())
     try job.signal(SystemSignal.named("CONT")!)
     var change = try job.wait_change()
-    while change == ChildChange.Continued { change = try job.wait_change() }
+    while change == ChildStatus.Running { change = try job.wait_change() }
     try terminal.set_foreground_group(Process.id())
     match change {
         case Ended(Exited(_)) -> { mine = try terminal.settings() },     // what `stty` set is meant to stay
@@ -26,7 +26,7 @@ A whole small shell (pipelines, `&`, Ctrl-Z, `fg`, `bg`, `jobs`, `exit` with sto
 
 | for | the call | says |
 |---|---|---|
-| a child that stops | `child.wait_change()`, `Child.wait_first_change(&children)`, each also with `timeout:` | `Ended(status)`, `Stopped(signal)` or `Continued` |
+| a child that stops | `child.wait_change()`, `Child.wait_first_change(&children)`, each also with `timeout:` | `Running`, `Stopped(signal)` or `Ended(status)` |
 | never being stopped oneself | `IgnoredSignal.ignore(which)` | the signal is ignored while the value lives |
 | the terminal after a job | `terminal.settings()`, `terminal.apply(&settings)` | how the terminal is set up, to put back |
 | a program that redraws | `Signal.TerminalStop`, `Signal.Continue` | two more signals to watch |
@@ -36,7 +36,7 @@ Nothing of today changes its meaning. `ExitStatus` stays as it is, and `wait()` 
 
 **Decisions wanted.** "Yes to all" is enough.
 
-1. **A type of its own for a change?** *Yes: `ChildChange`, beside `ExitStatus`.* A case added to `ExitStatus` would break every full `match` on it, and `wait()` could then return a child that has not ended.
+1. **A type of its own for where a child stands?** *Yes: `ChildStatus`, with `Running`, `Stopped` and `Ended`, beside `ExitStatus`.* The name is the owner's (Dec 30): a wait says where the child stands now and not each step on the way, and a shell keeps the same value for each program of a job. A case added to `ExitStatus` would break every full `match` on it, and `wait()` could then return a child that has not ended. There is no call that asks for the status without waiting for a change: a system tells of a stop once, so the question would take the news from whoever waits.
 2. **May the wait look for a stop about 31 times a second, and install nothing?** *Yes.* It costs 0.03 to 0.04 % of one core on this Mac and 0.13 % in the Linux VM, only while a program is in front, and you see the prompt at most 32 ms after Ctrl-Z. A child's **end** still wakes the wait at once. The other way is a handler for `SIGCHLD` in the program. It clashes with C code that has one, and on macOS it still misses a child that goes on, since macOS sends no signal for that (ran). `SO:job-control` asked for a descriptor fed by such a handler; this leaves it out (section 3).
 3. **Is the ignoring a value that ends it when dropped?** *Yes, as `SignalWatch` and `RawTerminal` are.* The other way is two calls, `ignore` and `restore`, which an early `try` can leave half done. The price: a program that does not name the value has undone it at once, and today no lint says so.
 4. **Are settings a value nobody can look into or compare?** *Yes.* They are for putting back. macOS changes a bit by itself, so two equal terminals can compare as different (ran).
@@ -47,31 +47,31 @@ Nothing of today changes its meaning. `ExitStatus` stays as it is, and `wait()` 
 ## `std.process`
 
 ```saw
-/// What happened to a child: what `Child.wait_change` returns.
+/// Where a child stands: what `Child.wait_change` returns.
 ///
-/// It prints as `stopped by signal 18 (SIGTSTP)`, `continued`, or as the
+/// It prints as `running`, `stopped by signal 18 (SIGTSTP)`, or as the
 /// `ExitStatus` does.
 @synthesize
-public enum ChildChange: Equatable {
-    /// The child ended, and how.
-    case Ended(status: ExitStatus),
+public enum ChildStatus: Equatable {
+    /// The child runs. A wait says so when it goes on after a stop; on macOS also for a
+    /// `SIGCONT` sent to a child that was not stopped.
+    case Running,
     /// The child is stopped, by this signal: `SIGTSTP` for a Ctrl-Z, `SIGTTIN` for
     /// a read of the terminal from the background, `SIGTTOU` for a write that the
     /// terminal refuses there, or `SIGSTOP`. It has not ended: `SIGCONT` lets it go on.
     case Stopped(signal: SystemSignal),
-    /// The child runs again after a stop. On macOS a `SIGCONT` sent to a child that
-    /// was not stopped is reported too, so read it as "it runs".
-    case Continued
+    /// The child ended, and how.
+    case Ended(status: ExitStatus)
 }
 
-extension ChildChange: Printable { … }
+extension ChildStatus: Printable { … }
 
 /// Which of several children changed, and how: what `Child.wait_first_change` returns.
 public struct ChangedChild {
     /// The child's place in the slice that was waited on.
     index: Int
-    /// What happened to it.
-    change: ChildChange
+    /// Where it stands now.
+    status: ChildStatus
 }
 
 extension Child {
@@ -82,7 +82,7 @@ extension Child {
     /// `wait()` is not told of stops and goes on waiting through them.
     ///
     /// It says where the child stands, not each step on the way: a child that stopped
-    /// and went on before anybody asked is `Continued`, and one that stopped and was
+    /// and went on before anybody asked is `Running`, and one that stopped and was
     /// killed is `Ended`.
     ///
     /// A task parks, and its executor's thread runs the other tasks meanwhile. An end
@@ -95,7 +95,7 @@ extension Child {
     /// detached before it is dropped.
     ///
     /// ```saw
-    /// import std.process.{Child, ChildChange, Command}
+    /// import std.process.{Child, ChildStatus, Command}
     /// import std.signal.{SystemSignal}
     /// import std.systemerror.{SystemError}
     ///
@@ -106,22 +106,22 @@ extension Child {
     ///     try child.signal(SystemSignal.named("STOP")!)
     ///     match try child.wait_change() {
     ///         case Stopped(signal) -> print("stopped by {signal.name()!}"),
-    ///         case Continued -> print("goes on"),
+    ///         case Running -> print("runs"),
     ///         case Ended(status) -> print("{status}")
     ///     }
     ///     // prints: stopped by SIGSTOP
     ///     try child.signal(SystemSignal.named("CONT")!)
-    ///     print(try child.wait_change())        // prints: continued
+    ///     print(try child.wait_change())        // prints: running
     ///     print(try child.kill())               // prints: ended by signal 9 (SIGKILL)
     /// }
     /// ```
-    public func wait_change(&self) unsafe -> Result<ChildChange, SystemError>
+    public func wait_change(&self) unsafe -> Result<ChildStatus, SystemError>
 
     /// Waits as `wait_change()` does, but at most `timeout`.
     ///
     /// Returns `TimedOut` when nothing happened by then. A timeout of zero asks without
     /// waiting, as a shell does before each prompt.
-    public func wait_change(&self, timeout: Duration) unsafe -> Result<Timed<ChildChange>, SystemError>
+    public func wait_change(&self, timeout: Duration) unsafe -> Result<Timed<ChildStatus>, SystemError>
 
     /// Waits until one of `children` ends, stops or goes on, and returns which, by its
     /// index, and what happened.
@@ -260,7 +260,7 @@ extension Terminal {
 
 | | a child that stops | ignoring | the terminal |
 |---|---|---|---|
-| **here** | `wait_change`, `ChildChange.Stopped` | `IgnoredSignal.ignore` | `settings`, `apply` |
+| **here** | `wait_change`, `ChildStatus.Stopped` | `IgnoredSignal.ignore` | `settings`, `apply` |
 | Python | `os.waitid(…, WSTOPPED)`, `os.WIFSTOPPED`; nothing in `subprocess` | `signal.signal(s, SIG_IGN)`, returns the old one | `termios.tcgetattr`, `tcsetattr` |
 | Rust, `nix` | `waitpid` with `WUNTRACED`, `WaitStatus::Stopped` | `signal(s, SigHandler::SigIgn)` | `tcgetattr`, `tcsetattr` |
 | Go | `syscall.WaitStatus.Stopped()`; nothing in `os/exec` | `signal.Ignore`, `signal.Reset` | `term.GetState`, `term.Restore` |
@@ -279,7 +279,7 @@ extension Terminal {
 
 import std.console.{read_line}
 import std.file.{File}
-import std.process.{Child, ChildChange, Command, ExitStatus, Process}
+import std.process.{Child, ChildStatus, Command, ExitStatus, Process}
 import std.signal.{IgnoredSignal, SystemSignal}
 import std.systemerror.{SystemError}
 import std.terminal.{Terminal, TerminalSettings}
@@ -289,9 +289,9 @@ struct Job: NoCopy {
     number: Int,
     text: String,
     group: Int,
-    // Those that have not ended, and beside each the signal it is stopped by.
+    // Those that have not ended, and beside each where it stands.
     children: Vector<Child>,
-    stops: Vector<SystemSignal?>,
+    states: Vector<ChildStatus>,
     // The process whose end is the job's.
     last: Int,
     status: ExitStatus?,
@@ -313,27 +313,32 @@ func signal(name: String) -> SystemSignal { SystemSignal.named(name)! }
 extension Job {
     func stopped_by(&self) -> SystemSignal? {
         // Stopped as a whole: nobody in it runs.
-        for i in 0..self.stops.len() { if self.stops[i].is_none() { return None } }
-        if self.stops.is_empty() { None } else { self.stops[0] }
+        var first: SystemSignal? = None
+        for i in 0..self.states.len() {
+            match self.states[i] {
+                case Stopped(signal) -> { if first.is_none() { first = signal } },
+                case _ -> { return None }
+            }
+        }
+        first
     }
 
     func rests(&self) -> Bool { self.children.is_empty() || self.stopped_by().is_some() }
 
-    func note(&var self, index: Int, change: ChildChange) {
-        match change {
-            case Stopped(signal) -> { self.stops[index] = signal },
-            case Continued -> { self.stops[index] = None },
-            case Ended(status) -> {
-                if self.children[index].pid() == self.last { self.status = status }
-                let _ = self.stops.remove(at: index)
+    func note(&var self, index: Int, status: ChildStatus) {
+        match status {
+            case Ended(exit) -> {
+                if self.children[index].pid() == self.last { self.status = exit }
+                let _ = self.states.remove(at: index)
                 let _ = self.children.remove(at: index)
-            }
+            },
+            case _ -> { self.states[index] = status }
         }
     }
 
     // Lets everyone go on. A job that ended meanwhile has nobody to signal, and the wait says so.
     func go_on(&var self) {
-        for i in 0..self.stops.len() { self.stops[i] = None }
+        for i in 0..self.states.len() { self.states[i] = ChildStatus.Running }
         let _ = Process.signal_group(self.group, signal("CONT"))
     }
 
@@ -341,7 +346,7 @@ extension Job {
     func look(&var self) -> Result<Void, SystemError> {
         while not self.children.is_empty() {
             match try Child.wait_first_change(&self.children[..], timeout: Duration.ms(0)) {
-                case Value(changed) -> { self.note(changed.index, changed.change) },
+                case Value(changed) -> { self.note(changed.index, changed.status) },
                 case TimedOut -> { return }
             }
         }
@@ -373,7 +378,7 @@ extension Shell {
         let parts = try! line.split("|")
         let started: Vector<Child> = []
         var job = Job(number: if self.jobs.is_empty() { 1 } else { self.jobs.last()!.number + 1 }, text: line, group: 0,
-                      children: move started, stops: [], last: 0, status: None, settings: None)
+                      children: move started, states: [], last: 0, status: None, settings: None)
         var input: File? = None
         for i in 0..parts.len() {
             let words = try! parts[i].trim().split(" ")
@@ -394,7 +399,7 @@ extension Shell {
             }
             job.last = child.pid()
             try! job.children.push(move child)
-            try! job.stops.push(None)
+            try! job.states.push(ChildStatus.Running)
         }
         if in_front { return self.run_in_front(move job) }
         print("[{job.number}] {job.last}")
@@ -410,7 +415,7 @@ extension Shell {
         job.go_on()
         while not job.rests() {
             let changed = try Child.wait_first_change(&job.children[..])
-            job.note(changed.index, changed.change)
+            job.note(changed.index, changed.status)
         }
         try self.terminal.set_foreground_group(self.group)
         let has_exited = if let status = job.status { status.code().is_some() } else { false }
@@ -529,7 +534,7 @@ There are stopped jobs.
 $ exit
 ```
 
-**What reads badly.** `SystemSignal.named("TSTP")!` needs a helper to be bearable. Children and their stops are two lists side by side, because the wait takes a slice of `Child`. Both are how `std` is today, and I would change neither here.
+**What reads badly.** `SystemSignal.named("TSTP")!` needs a helper to be bearable. Children and their statuses are two lists side by side, because the wait takes a slice of `Child`. Both are how `std` is today, and I would change neither here.
 
 **Ending a stopped job.** After a `SIGTERM`, a shell's `kill %1` has to send `SIGCONT` too. On Linux a stopped program does not end by `SIGTERM` until it goes on. macOS ends it at once, unless it catches the signal (ran). So on Linux `Child.terminate` of a stopped child waits out the whole grace and then kills. I leave that as it is and would file it.
 
@@ -595,11 +600,11 @@ With looks, nothing of this matters: whose handler it is, `SA_NOCLDSTOP`, `Comma
 | when | what happens | |
 |---|---|---|
 | `wait()` on a stopped child | waits on, until the end | M |
-| a stop, then a continue, nobody looked | `Continued` alone | M L |
+| a stop, then a continue, nobody looked | `Running` alone | M L |
 | a stop, a continue, a stop | the last stop alone | M L |
 | a stop, then `SIGKILL` | `Ended` alone. Linux answers `ECHILD` to a question about stops alone, so the end is asked with it | M L |
 | 500 children stopped and killed at once; 2,000 rounds of stop and continue | none lost, none twice | M L |
-| `SIGCONT` to a child that runs | macOS `Continued`, Linux nothing | M L |
+| `SIGCONT` to a child that runs | macOS `Running`, Linux nothing | M L |
 | two waits on one child, one stop | one of them has it; both have the end | M |
 | a wait cancelled, then a stop | the next wait has the stop | M |
 | C code calls `waitpid(-1, WUNTRACED)` | it may take the stop, as it may take an end today | R |
