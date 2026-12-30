@@ -553,7 +553,7 @@ Three units add four functions. The fourth unit adds a flag. All have the defaul
 
 **The start flag.** The child takes its group, makes that the front of the terminal, and only then runs the program. With neither flag `2` nor `8`, or with `4`, the request is `-Invalid`. After a failed launch the front is what it was. An older runtime refuses the flag, as it does every flag it does not know. *sawos:* a flag of `SpawnBegin`, as `SO:job-control` has it.
 
-**`proc_change_fd` is not among them,** though `SO:job-control` asks for it. With section 4's wait nobody needs it. On sawos a look is one request to `procd`, 31 a second for a shell with a job in front. If that is ever too much, the function can come later and `std` waits on it where there is one: no public call changes.
+**`proc_change_fd` is not among them,** though `SO:job-control` asks for it. With section 4's wait nobody needs it. On sawos a look is one request to `procd`, 31 a second for a shell with a job in front. **A runtime that can do better says so** with the answer `2048` (asked for by sawos's lead, whose `procd` posts to the parent at a stop and at a continue as at an end): when every child of a wait answers it, `std` waits on the descriptors alone and rests by no clock. Such a descriptor is readable while a change is there that nobody took, and no longer once `proc_change` has said it. Our own hosts answer `-WouldBlock`.
 
 **A runtime that names these groups owes the functions on the day it takes the release.** sawos has to write all four, or a one-line refusal, when it moves its pin.
 
