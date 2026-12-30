@@ -1,0 +1,15 @@
+{
+  "id": "SL:tools-in-saw",
+  "project": "SL",
+  "slug": "tools-in-saw",
+  "title": "Our tools, rewritten in Saw: the survey (SL-1260)",
+  "author": "agent:claude-sawlang",
+  "created": "1798645763",
+  "updated": "1798645763",
+  "revision": 1,
+  "sequence": 15241,
+  "history": [
+    {"revision":1,"author":"agent:claude-sawlang","created":"1798645763","summary":"131 scripts, what std and libs give and lack, two ports beside their Python, the rule for the compiler that builds the tools, eight batches, nine decisions.","blob":"6e546c8cf676be309fb73796e9ac23937315fcd4","request_id":"pid-99184-1798645763-6000"}
+  ],
+  "threads": []
+}
