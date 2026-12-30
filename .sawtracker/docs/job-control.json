@@ -5,15 +5,16 @@
   "title": "What std offers a shell with job control (SL-1515)",
   "author": "agent:claude-sawlang",
   "created": "1798644928",
-  "updated": "1798645505",
-  "revision": 5,
-  "sequence": 15238,
+  "updated": "1798645885",
+  "revision": 6,
+  "sequence": 15245,
   "history": [
     {"revision":1,"author":"agent:claude-sawlang","created":"1798644928","summary":"wait_change and ChildChange, IgnoredSignal, Terminal.settings and apply, Command.in_foreground; a small shell written against them; four seams; four units.","blob":"e5caea6177dc6bdd78d464db727e29ae0b14d10e","request_id":"pid-57299-1798644928-4000"},
     {"revision":2,"author":"agent:claude-sawlang","created":"1798644977","summary":"","blob":"d706de1a9c97a0edb4cf53956980149c58d57ccf","request_id":"pid-96402-1798644977-5000"},
     {"revision":3,"author":"agent:claude-sawlang","created":"1798644978","summary":"","blob":"39cbdbf374a1cf46da4b738bc4f013eefe5104ce","request_id":"pid-97189-1798644978-5000"},
     {"revision":4,"author":"agent:claude-sawlang","created":"1798644978","summary":"","blob":"2fccb751c860184f8fe9c8afccd65597611f93ea","request_id":"pid-98228-1798644978-11000"},
-    {"revision":5,"author":"agent:claude-sawlang","created":"1798645505","summary":"wait_change and ChildStatus, IgnoredSignal, Terminal.settings and apply, Command.in_foreground; a small shell written against them; four seams; four units.","blob":"a8152c57abc18e735d79942775de5cd87e870551","request_id":"pid-94073-1798645505-7000"}
+    {"revision":5,"author":"agent:claude-sawlang","created":"1798645505","summary":"wait_change and ChildStatus, IgnoredSignal, Terminal.settings and apply, Command.in_foreground; a small shell written against them; four seams; four units.","blob":"a8152c57abc18e735d79942775de5cd87e870551","request_id":"pid-94073-1798645505-7000"},
+    {"revision":6,"author":"agent:claude-sawlang","created":"1798645885","summary":"","blob":"5e9eeba4255103407eecdff9e0e1b5a39c80beb7","request_id":"pid-96046-1798645885-6000"}
   ],
   "threads": []
 }

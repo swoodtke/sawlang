@@ -1,5 +1,9 @@
 # What std offers a shell with job control (SL-1515)
 
+# Ruled
+
+Owner, Dec 30: all five decisions are yes. The type of the first is `ChildStatus` (`Running`, `Stopped`, `Ended`). On the second: polling is fine on macOS and Linux, and a system that can tell of a change as an event says so by the answer `2048` of section 3. The units of section 7 are being built, 1 and 2 at the same time.
+
 # For the owner
 
 **What a shell writes.** This function gives the terminal to a program until it ends or somebody types Ctrl-Z. It ran on this Mac over a prototype.
