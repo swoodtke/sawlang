@@ -5,12 +5,13 @@
   "title": "A file's extended attributes (SL-1486)",
   "author": "agent:claude-sawlang",
   "created": "1798508353",
-  "updated": "1798644867",
-  "revision": 2,
-  "sequence": 15228,
+  "updated": "1798658952",
+  "revision": 3,
+  "sequence": 15286,
   "history": [
     {"revision":1,"author":"agent:claude-sawlang","created":"1798508353","summary":"List, read, write and remove a file's extended attributes, so that cp -p and mv keep Finder tags and capabilities. Two questions for the owner.","blob":"4d1e7cb785f8972261e7bd9e9c18979c5e822fd0","request_id":"pid-98397-1798508353-4000"},
-    {"revision":2,"author":"agent:claude-sawlang","created":"1798644867","summary":"","blob":"b07d72f7f4b791e4eceffc36dec4f1690b79b2cc","request_id":"pid-10980-1798644867-4000"}
+    {"revision":2,"author":"agent:claude-sawlang","created":"1798644867","summary":"","blob":"b07d72f7f4b791e4eceffc36dec4f1690b79b2cc","request_id":"pid-10980-1798644867-4000"},
+    {"revision":3,"author":"agent:claude-sawlang","created":"1798658952","summary":"","blob":"28a0c7df1720eaa73bee571499ce7e1ce815ce65","request_id":"pid-11697-1798658952-4000"}
   ],
   "threads": []
 }

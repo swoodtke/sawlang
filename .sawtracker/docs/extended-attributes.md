@@ -94,6 +94,7 @@ modification time (all ran). Linux drops `security.capability` when the owner ch
 | Finder information that is not 32 bytes | `ERANGE` | - | `InvalidArgument` |
 
 - **An attribute that grows between two calls** is read again until it fits, so a value is never cut.
+- **A fork that is being written may be missing or mixed for a reader, and two writers at once can leave a mix of both** (seen by the review of Dec 30: 711 of 90,000 reads, 3,749 of 4,000 rounds). A program that shares one needs a lock. A fork with no bytes is no fork.
 - **macOS writes over a resource fork and does not replace it:** 3 bytes over 10 leave 10. The seam removes a longer one
   first, so a write that then fails leaves none.
 - **`com.apple.provenance`** takes a write without an error and keeps its own value. macOS put it on every file my programs made.
