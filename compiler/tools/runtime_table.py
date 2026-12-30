@@ -133,6 +133,11 @@ RUNTIME_SEAMS = frozenset({
     "__saw_rt_fs_remove_at",
     "__saw_rt_fs_mkdir_at",
     "__saw_rt_fs_rename_at",
+    # The names and values a system keeps beside a file.
+    "__saw_rt_fs_attribute_names",
+    "__saw_rt_fs_attribute_read",
+    "__saw_rt_fs_attribute_write",
+    "__saw_rt_fs_attribute_remove",
     # The whole environment, the system's name, the terminal and its raw mode,
     # the process's identity and signals, and the accounts.
     "__saw_rt_output_try_lock",

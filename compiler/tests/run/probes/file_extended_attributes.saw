@@ -1,0 +1,562 @@
+// probe: stated
+// about: a file's extended attributes through `File` by descriptor and by path and through an open `Directory`: write, list, read whole and remove as the system does; a link and its target told apart by `follow_links`; a value longer than the first buffer, 300 names and a value that another thread makes longer and shorter, read whole each time; a resource fork written over by a shorter value; each refusal with its kind, its subject and its code, never `Unknown` (SL-1486)
+// speeds: -O0 -O2
+// c helper: runtime_seams_file_extended_attributes.c
+// leaks: none
+// prints: -- a file by descriptor
+// prints: set ok, listed true, 5 bytes the same true, an empty value of 0 bytes listed true, replaced by 3 bytes the same true
+// prints: a name that is not UTF-8 as this host answers it: true
+// prints: removed ok, then not found, naming user.a: true
+// prints: -- a file by path
+// prints: set ok, listed true, 5 bytes the same true, an empty value of 0 bytes listed true, replaced by 3 bytes the same true
+// prints: a name that is not UTF-8 as this host answers it: true
+// prints: removed ok, then not found, naming user.a: true
+// prints: -- a directory held open
+// prints: set ok, listed true, 5 bytes the same true, an empty value of 0 bytes listed true, replaced by 3 bytes the same true
+// prints: a name that is not UTF-8 as this host answers it: true
+// prints: removed ok, then not found, naming user.a: true
+// prints: -- the file and the directory are told apart
+// prints: the file holds user.a and the directory does not: true
+// prints: -- a link and its target
+// prints: the link's own attribute: written as the system does true, listed by the link as written true, never listed by the target true
+// prints: followed, it lands on the target true, not on the link true, read by the link itself: not found
+// prints: the link's own, read and removed by path: as written true
+// prints: -- a long value, and many names
+// prints: a value of 1000 bytes: 1000 bytes, all of one letter true
+// prints: many names: more than 100 written true, all listed true, all removed true
+// prints: -- a fork written over by a shorter value
+// prints: 3 bytes, all of the second value true
+// prints: an empty one: written ok, then read as this host answers it (a Mac keeps none): true
+// prints: -- a value made longer and shorter
+// prints: at least 4000 reads, each whole and of one letter: true, the writer wrote more than 100 values true
+// prints: -- each refusal
+// prints: a name the file lacks: not found, naming user.nothing true, the system's code true, removed likewise true
+// prints: a file that is not there, by path: not found, naming the path true
+// prints: an empty name, a name of 300 bytes: invalid argument invalid argument, code 0 0, naming the attribute true
+// prints: a file this user may not write: permission denied, naming the attribute true, the system's code true
+// prints: a file system that keeps none: not supported, code 0
+// prints: a value of 5,000 bytes, one over 64 KB: the kinds are the system's true true
+// prints: Finder information of 5 bytes, a name with no prefix: the kinds are the system's true true
+// prints: trusted. without root, written and read: the kinds are the system's true true
+// prints: user. on a pipe: the kind is the system's true
+// prints: none is unknown true
+// prints: a closed file: invalid argument, a path holding a NUL: invalid argument invalid argument invalid argument invalid argument
+import std.data.{Data}
+import std.directory.{Directory}
+import std.file.{File}
+import std.path.{Path, SystemText}
+import std.systemerror.{SystemError, SystemErrorKind}
+
+extern "C" {
+    func strdup(text: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    func free(block: UnsafePointer<Int8>)
+    func getpid() safe -> Int32
+    func probe_is_apple() -> Int
+    func probe_make_scratch(dir: UnsafePointer<Int8>) -> Int
+    func probe_remove_scratch(dir: UnsafePointer<Int8>) -> Int
+    func probe_system_get(fd: Int, path: UnsafePointer<Int8>, name: UnsafePointer<Int8>, follow: Int, buffer: UnsafePointer<Int8>, count: Int) -> Int
+    func probe_system_set(fd: Int, path: UnsafePointer<Int8>, name: UnsafePointer<Int8>, follow: Int, bytes: UnsafePointer<Int8>, count: Int) -> Int
+    func probe_system_has(fd: Int, path: UnsafePointer<Int8>, name: UnsafePointer<Int8>, follow: Int) -> Int
+    func probe_expected_tag(code: Int) -> Int
+    func probe_value(length: Int, letter: Int) -> UnsafePointer<Int8>
+    func probe_tmpfs_file() -> UnsafePointer<Int8>?
+    func probe_tmpfs_remove(path: UnsafePointer<Int8>)
+    func probe_fork_name() -> UnsafePointer<Int8>
+    func probe_race_start(path: UnsafePointer<Int8>, name: UnsafePointer<Int8>) -> Int
+    func probe_race_stop() -> Int
+    func probe_race_rounds() -> Int
+}
+
+static MANY: Int = 300
+static RACE_READS: Int = 4000
+// The reads go on until the writer has made this many values, and no further than a bound.
+static ENOUGH_VALUES: Int = 200
+static MOST_READS: Int = 400000
+static LARGE: Int = 65537
+static BIG: Int = 5000
+static NAME_LENGTH: Int = 300
+static ODD_BYTE: UInt8 = 0xE9
+static MISSING_ATTRIBUTE: Int = 266
+static OWN_CODE: Int = 0
+
+func c_text(text: String) unsafe -> UnsafePointer<Int8> {
+    strdup(text.c_string()!)
+}
+
+func name_of(text: String) -> SystemText {
+    try! SystemText(text: text)
+}
+
+// `count` bytes of one letter.
+func data_of(letter: String, count: Int) -> Data {
+    if count == 0 { return Data() }
+    try! (try! letter.repeat(count: count)).to_data()
+}
+
+// Whether every byte of `value` is `letter`'s and there are `count` of them.
+func all_of(value: &Data, letter: String, count: Int) -> Bool {
+    if value.len() != count { return false }
+    let first = letter.byte_at(0)
+    for k in 0..count {
+        if value[k] != first { return false }
+    }
+    true
+}
+
+// The one letter every byte of `value` is, or None.
+func one_letter(value: &Data) -> Bool {
+    if value.len() == 0 { return false }
+    for k in 1..value.len() {
+        if value[k] != value[0] { return false }
+    }
+    true
+}
+
+func kind_of(error: &SystemError) -> String {
+    error.kind().describe()
+}
+
+// The kind the design's table gives a tag of the twin.
+func kind_for(tag: Int) -> SystemErrorKind {
+    if tag == 11 { return SystemErrorKind.PermissionDenied }
+    if tag == 25 { return SystemErrorKind.Unsupported }
+    if tag == 31 { return SystemErrorKind.StorageFull }
+    if tag == 32 { return SystemErrorKind.FileTooLarge }
+    if tag == 14 { return SystemErrorKind.InvalidArgument }
+    if tag == 266 { return SystemErrorKind.NotFound }
+    SystemErrorKind.Unknown
+}
+
+// What an attribute call is asked of: an open file, a path or an open directory.
+struct Subject: NoCopy {
+    form: Int
+    file: File?
+    directory: Directory?
+    path: Path
+}
+
+static BY_FILE: Int = 0
+static BY_PATH: Int = 1
+static BY_DIRECTORY: Int = 2
+
+extension Subject {
+    func names(&self) unsafe -> Result<Vector<SystemText>, SystemError> {
+        if self.form == BY_PATH { return File.extended_attributes(self.path, follow_links: true) }
+        if let directory = self.directory { return directory.extended_attributes() }
+        if let file = self.file { return file.extended_attributes() }
+        panic("the subject holds neither a file nor a directory")
+    }
+
+    func value(&self, name: SystemText) unsafe -> Result<Data, SystemError> {
+        if self.form == BY_PATH { return File.extended_attribute(self.path, name, follow_links: true) }
+        if let directory = self.directory { return directory.extended_attribute(name) }
+        if let file = self.file { return file.extended_attribute(name) }
+        panic("the subject holds neither a file nor a directory")
+    }
+
+    func set(&self, name: SystemText, value: Data) unsafe -> Result<Void, SystemError> {
+        if self.form == BY_PATH { return File.set_extended_attribute(self.path, name, value, follow_links: true) }
+        if let directory = self.directory { return directory.set_extended_attribute(name, value) }
+        if let file = self.file { return file.set_extended_attribute(name, value) }
+        panic("the subject holds neither a file nor a directory")
+    }
+
+    func remove(&self, name: SystemText) unsafe -> Result<Void, SystemError> {
+        if self.form == BY_PATH { return File.remove_extended_attribute(self.path, name, follow_links: true) }
+        if let directory = self.directory { return directory.remove_extended_attribute(name) }
+        if let file = self.file { return file.remove_extended_attribute(name) }
+        panic("the subject holds neither a file nor a directory")
+    }
+
+    func lists(&self, name: SystemText) unsafe -> Bool {
+        match self.names() {
+            case Ok(names) -> names.contains(&name),
+            case Err(_) -> false
+        }
+    }
+}
+
+func succeeded(result: &Result<Void, SystemError>) -> Bool {
+    match result {
+        case Ok(_) -> true,
+        case Err(_) -> false
+    }
+}
+
+func is_unknown(result: &Result<Void, SystemError>) -> Bool {
+    match result {
+        case Ok(_) -> false,
+        case Err(e) -> e.kind() == SystemErrorKind.Unknown
+    }
+}
+
+func ok_word(result: &Result<Void, SystemError>) -> String {
+    if succeeded(&result) { "ok" } else { "refused" }
+}
+
+// The same eight things, whatever is asked.
+func round_trip(subject: &Subject) unsafe {
+    let a = name_of("user.a")
+    let empty = name_of("user.empty")
+    let set = subject.set(a, data_of("a", 5))
+    let listed = subject.lists(a)
+    var five = false
+    if let value = try? subject.value(a) { five = all_of(&value, "a", 5) }
+    let set_empty = subject.set(empty, Data())
+    var zero = false
+    if let value = try? subject.value(empty) { zero = value.len() == 0 }
+    let shorter = subject.set(a, data_of("b", 3))
+    var three = false
+    if let value = try? subject.value(a) { three = all_of(&value, "b", 3) }
+    print("set {ok_word(&set)}, listed {listed}, 5 bytes the same {five}, an empty value of 0 bytes listed {zero && subject.lists(empty) && succeeded(&set_empty)}, replaced by 3 bytes the same {three && succeeded(&shorter)}")
+
+    // A name that is bytes and not text: Linux holds it, a Mac refuses it.
+    var raw = try! "user.caf".to_data()
+    try! raw.push(ODD_BYTE)
+    let odd = try! SystemText(bytes: raw)
+    let odd_set = subject.set(odd, data_of("c", 3))
+    var as_host = false
+    if probe_is_apple() != 0 {
+        match odd_set {
+            case Err(e) -> { as_host = e.kind() == SystemErrorKind.InvalidArgument },
+            case Ok(_) -> { as_host = false }
+        }
+    } else {
+        as_host = succeeded(&odd_set) && subject.lists(odd)
+        if let value = try? subject.value(odd) { as_host = as_host && all_of(&value, "c", 3) }
+        let _ = subject.remove(odd)
+    }
+    print("a name that is not UTF-8 as this host answers it: {as_host}")
+
+    let removed = subject.remove(a)
+    var gone = false
+    match subject.value(a) {
+        case Ok(_) -> {},
+        case Err(e) -> { gone = e.kind() == SystemErrorKind.NotFound && e.subject() == "user.a" }
+    }
+    let _ = subject.remove(empty)
+    print("removed {ok_word(&removed)}, then not found, naming user.a: {gone}")
+}
+
+func many_names(file: &File) unsafe {
+    var written = Vector<SystemText>()
+    var failed = false
+    for k in 0..MANY {
+        if not failed {
+            let name = name_of("user.m{k}")
+            let made = file.set_extended_attribute(name, Data())
+            if succeeded(&made) { try! written.push(name) } else { failed = true }
+        }
+    }
+    var all = true
+    let listed = try! file.extended_attributes()
+    for k in 0..written.len() {
+        if not listed.contains(&written[k]) { all = false }
+    }
+    var gone = true
+    for k in 0..written.len() {
+        let removed = file.remove_extended_attribute(written[k])
+        if not succeeded(&removed) { gone = false }
+    }
+    print("many names: more than 100 written {written.len() > 100}, all listed {all}, all removed {gone}")
+}
+
+func links(dir: String) unsafe {
+    let target = Path(s: "{dir}/f")
+    let link = Path(s: "{dir}/l")
+    let own = name_of("user.l")
+    let followed_name = name_of("user.t")
+    let _ = File.set_extended_attribute(target, name_of("user.a"), data_of("a", 5), follow_links: true)
+    let written = File.set_extended_attribute(link, own, data_of("l", 4), follow_links: false)
+    // The system's answer to the same write, from the twin.
+    let link_text = c_text("{dir}/l")
+    let own_text = c_text("user.l")
+    let system = probe_system_set(0 - 1, link_text, own_text, 0, probe_value(4, 1), 4)
+    let as_system = succeeded(&written) == (system >= 0)
+    var link_lists = false
+    if let names = try? File.extended_attributes(link, follow_links: false) { link_lists = names.contains(&own) }
+    var target_lists = false
+    if let names = try? File.extended_attributes(link, follow_links: true) { target_lists = names.contains(&own) }
+    print("the link's own attribute: written as the system does {as_system}, listed by the link as written {link_lists == succeeded(&written)}, never listed by the target {not target_lists}")
+
+    let followed = File.set_extended_attribute(link, followed_name, data_of("t", 4), follow_links: true)
+    var on_target = false
+    if let names = try? File.extended_attributes(target, follow_links: true) { on_target = names.contains(&followed_name) }
+    var on_link = false
+    if let names = try? File.extended_attributes(link, follow_links: false) { on_link = names.contains(&followed_name) }
+    var by_link = "found"
+    match File.extended_attribute(link, followed_name, follow_links: false) {
+        case Ok(_) -> {},
+        case Err(e) -> { by_link = kind_of(&e) }
+    }
+    print("followed, it lands on the target {on_target && succeeded(&followed)}, not on the link {not on_link}, read by the link itself: {by_link}")
+
+    // The link's own attribute is read and removed by path only with the flag that was written with.
+    var as_written = true
+    if succeeded(&written) {
+        as_written = (try? File.extended_attribute(link, own, follow_links: false)) != None
+        as_written = as_written && (try? File.extended_attribute(link, own, follow_links: true)) == None
+        let removed = File.remove_extended_attribute(link, own, follow_links: false)
+        as_written = as_written && succeeded(&removed)
+    }
+    print("the link's own, read and removed by path: as written {as_written}")
+    free(link_text)
+    free(own_text)
+}
+
+func fork(file: &File) unsafe {
+    let name = try! SystemText(text: if probe_is_apple() != 0 { "com.apple.ResourceFork" } else { "user.fork" })
+    try! file.set_extended_attribute(name, data_of("a", 10))
+    try! file.set_extended_attribute(name, data_of("b", 3))
+    let value = try! file.extended_attribute(name)
+    try! file.remove_extended_attribute(name)
+    print("{value.len()} bytes, all of the second value {all_of(&value, "b", 3)}")
+    let written = file.set_extended_attribute(name, Data()).is_ok()
+    let as_the_host = match file.extended_attribute(name) {
+        case Ok(empty) -> probe_is_apple() == 0 && empty.len() == 0,
+        case Err(e) -> probe_is_apple() != 0 && e.kind() == SystemErrorKind.NotFound
+    }
+    if probe_is_apple() == 0 { try! file.remove_extended_attribute(name) }
+    print("an empty one: written {if written { "ok" } else { "refused" }}, then read as this host answers it (a Mac keeps none): {as_the_host}")
+}
+
+// A value that another thread makes longer and shorter as fast as it goes is read
+// whole each time, and every byte of it is one writer's letter.
+func race(file: &File, dir: String) unsafe {
+    let name = name_of("user.race")
+    try! file.set_extended_attribute(name, data_of("a", 300))
+    let path = c_text("{dir}/f")
+    let text = c_text("user.race")
+    if probe_race_start(path, text) != 0 { panic("the writer did not start") }
+    var whole = 0
+    var reads = 0
+    while reads < RACE_READS || (probe_race_rounds() < ENOUGH_VALUES && reads < MOST_READS) {
+        if let value = try? file.extended_attribute(name) {
+            if value.len() >= 300 && value.len() <= 3000 && one_letter(&value) { whole += 1 }
+        }
+        reads += 1
+    }
+    let wrote = probe_race_stop()
+    try! file.remove_extended_attribute(name)
+    free(path)
+    free(text)
+    print("at least {RACE_READS} reads, each whole and of one letter: {whole == reads}, the writer wrote more than 100 values {wrote > 100}")
+}
+
+// The kind of an attempt the twin also makes, and whether the two agree.
+func same_kind(result: &Result<Void, SystemError>, system: Int) unsafe -> Bool {
+    match result {
+        case Ok(_) -> system >= 0,
+        case Err(e) -> system < 0 && e.kind() == kind_for(probe_expected_tag(0 - system))
+    }
+}
+
+// The twin's answer to the same write or read, asked of the path in `where`.
+func system_set(where: UnsafePointer<Int8>, name: String, count: Int) unsafe -> Int {
+    let text = c_text(name)
+    let answer = probe_system_set(0 - 1, where, text, 1, probe_value(count, 0), count)
+    free(text)
+    answer
+}
+
+func system_get(where: UnsafePointer<Int8>, name: String) unsafe -> Int {
+    let text = c_text(name)
+    let answer = probe_system_get(0 - 1, where, text, 1, probe_value(0, 0), 0)
+    free(text)
+    answer
+}
+
+func refusals(dir: String, file: &File) unsafe {
+    // A name the file lacks, its code the system's.
+    let lacks = name_of("user.nothing")
+    let path_text = c_text("{dir}/f")
+    let lacks_text = c_text("user.nothing")
+    let system = probe_system_get(0 - 1, path_text, lacks_text, 1, probe_value(0, 0), 0)
+    var missing = false
+    var coded = false
+    match file.extended_attribute(lacks) {
+        case Ok(_) -> {},
+        case Err(e) -> {
+            missing = e.kind() == SystemErrorKind.NotFound && e.subject() == "user.nothing"
+            coded = e.code() == 0 - system
+        }
+    }
+    var likewise = false
+    match file.remove_extended_attribute(lacks) {
+        case Ok(_) -> {},
+        case Err(e) -> { likewise = e.kind() == SystemErrorKind.NotFound && e.subject() == "user.nothing" && e.code() == 0 - system }
+    }
+    print("a name the file lacks: not found, naming user.nothing {missing}, the system's code {coded}, removed likewise {likewise}")
+
+    var path_names = false
+    match File.extended_attributes(Path(s: "{dir}/nothing"), follow_links: true) {
+        case Ok(_) -> {},
+        case Err(e) -> { path_names = e.kind() == SystemErrorKind.NotFound && e.subject() == "{dir}/nothing" }
+    }
+    print("a file that is not there, by path: not found, naming the path {path_names}")
+
+    var empty_kind = "ok"
+    var empty_code = 1
+    var empty_subject = false
+    match file.set_extended_attribute(name_of(""), Data()) {
+        case Ok(_) -> {},
+        case Err(e) -> {
+            empty_kind = kind_of(&e)
+            empty_code = e.code()
+            empty_subject = e.subject() == ""
+        }
+    }
+    var long_kind = "ok"
+    var long_code = 1
+    let long_name = "user.{try! "n".repeat(count: NAME_LENGTH)}"
+    match file.set_extended_attribute(name_of(long_name), Data()) {
+        case Ok(_) -> {},
+        case Err(e) -> {
+            long_kind = kind_of(&e)
+            long_code = e.code()
+        }
+    }
+    print("an empty name, a name of 300 bytes: {empty_kind} {long_kind}, code {empty_code} {long_code}, naming the attribute {empty_subject}")
+
+    let read_only = try! File.open(Path(s: "{dir}/ro"))
+    var denied = false
+    var denied_subject = false
+    var denied_code = false
+    let ro_text = c_text("{dir}/ro")
+    let ro_system = probe_system_set(0 - 1, ro_text, lacks_text, 1, probe_value(1, 0), 1)
+    match read_only.set_extended_attribute(name_of("user.a"), data_of("a", 1)) {
+        case Ok(_) -> {},
+        case Err(e) -> {
+            denied = e.kind() == SystemErrorKind.PermissionDenied
+            denied_subject = e.subject() == "user.a"
+            denied_code = e.code() == 0 - ro_system
+        }
+    }
+    print("a file this user may not write: permission denied, naming the attribute {denied && denied_subject}, the system's code {denied_code}")
+    free(ro_text)
+
+    var kept = "not supported, code 0"
+    if let tmpfs = probe_tmpfs_file() {
+        let held = try! File.open_update(Path(s: "/dev/shm/saw_attributes_{getpid()}"))
+        match held.set_extended_attribute(name_of("user.a"), data_of("a", 1)) {
+            case Ok(_) -> { kept = "ok" },
+            case Err(e) -> { kept = "{kind_of(&e)}, code {e.code()}" }
+        }
+        probe_tmpfs_remove(tmpfs)
+    }
+    print("a file system that keeps none: {kept}")
+
+    let five = file.set_extended_attribute(name_of("user.five"), data_of("a", BIG))
+    let five_system = system_set(path_text, "user.five", BIG)
+    let large = file.set_extended_attribute(name_of("user.large"), data_of("a", LARGE))
+    let large_system = system_set(path_text, "user.large", LARGE)
+    print("a value of 5,000 bytes, one over 64 KB: the kinds are the system's {same_kind(&five, five_system)} {same_kind(&large, large_system)}")
+    let _ = file.remove_extended_attribute(name_of("user.five"))
+    let _ = file.remove_extended_attribute(name_of("user.large"))
+
+    let finder = file.set_extended_attribute(name_of("com.apple.FinderInfo"), data_of("a", 5))
+    let finder_system = system_set(path_text, "com.apple.FinderInfo", 5)
+    let plain = file.set_extended_attribute(name_of("plain"), data_of("a", 5))
+    let plain_system = system_set(path_text, "plain", 5)
+    print("Finder information of 5 bytes, a name with no prefix: the kinds are the system's {same_kind(&finder, finder_system)} {same_kind(&plain, plain_system)}")
+    let _ = file.remove_extended_attribute(name_of("com.apple.FinderInfo"))
+    let _ = file.remove_extended_attribute(name_of("plain"))
+
+    let trusted = file.set_extended_attribute(name_of("trusted.x"), data_of("a", 5))
+    let trusted_system = system_set(path_text, "trusted.x", 5)
+    var read_agrees = false
+    let trusted_get = system_get(path_text, "trusted.x")
+    match file.extended_attribute(name_of("trusted.x")) {
+        case Ok(_) -> { read_agrees = trusted_get >= 0 },
+        case Err(e) -> { read_agrees = trusted_get < 0 && e.kind() == kind_for(probe_expected_tag(0 - trusted_get)) }
+    }
+    print("trusted. without root, written and read: the kinds are the system's {same_kind(&trusted, trusted_system)} {read_agrees}")
+    let _ = file.remove_extended_attribute(name_of("trusted.x"))
+
+    let pipe_path = Path(s: "{dir}/fifo")
+    let fifo_text = c_text("{dir}/fifo")
+    let pipe_set = File.set_extended_attribute(pipe_path, name_of("user.a"), data_of("a", 5), follow_links: true)
+    let pipe_system = system_set(fifo_text, "user.a", 5)
+    print("user. on a pipe: the kind is the system's {same_kind(&pipe_set, pipe_system)}")
+    let _ = File.remove_extended_attribute(pipe_path, name_of("user.a"), follow_links: true)
+
+    let unknown = is_unknown(&five) || is_unknown(&large) || is_unknown(&finder) || is_unknown(&plain) || is_unknown(&trusted) || is_unknown(&pipe_set)
+    print("none is unknown {not unknown}")
+
+    var held = try! File.open_update(Path(s: "{dir}/f"))
+    var closed_kind = "ok"
+    let _ = held.close()
+    match held.extended_attributes() {
+        case Ok(_) -> {},
+        case Err(e) -> { closed_kind = kind_of(&e) }
+    }
+    var nul_kind = "ok"
+    var nul_set_kind = "ok"
+    match File.extended_attributes(Path(s: "a\0b"), follow_links: true) {
+        case Ok(_) -> {},
+        case Err(e) -> { nul_kind = kind_of(&e) }
+    }
+    match File.set_extended_attribute(Path(s: "a\0b"), name_of("user.a"), Data(), follow_links: true) {
+        case Ok(_) -> {},
+        case Err(e) -> { nul_set_kind = kind_of(&e) }
+    }
+    var nul_read_kind = "ok"
+    var nul_remove_kind = "ok"
+    match File.extended_attribute(Path(s: "a\0b"), name_of("user.a"), follow_links: true) {
+        case Ok(_) -> {},
+        case Err(e) -> { nul_read_kind = kind_of(&e) }
+    }
+    match File.remove_extended_attribute(Path(s: "a\0b"), name_of("user.a"), follow_links: true) {
+        case Ok(_) -> {},
+        case Err(e) -> { nul_remove_kind = kind_of(&e) }
+    }
+    print("a closed file: {closed_kind}, a path holding a NUL: {nul_kind} {nul_set_kind} {nul_read_kind} {nul_remove_kind}")
+    free(path_text)
+    free(lacks_text)
+    free(fifo_text)
+}
+
+func pass(label: String, form: Int, dir: String, dir_text: UnsafePointer<Int8>) unsafe {
+    print(label)
+    var subject = Subject(form: form, file: None, directory: None, path: Path(s: "{dir}/f"))
+    if form == BY_FILE { subject.file = try! File.open_update(Path(s: "{dir}/f")) }
+    if form == BY_DIRECTORY { subject.directory = try! Directory.open(Path(s: dir)) }
+    round_trip(&subject)
+}
+
+func main() unsafe {
+    let dir = "/tmp/saw_file_extended_attributes_std_{getpid()}"
+    let dir_text = c_text(dir)
+    let _ = probe_remove_scratch(dir_text)
+    if probe_make_scratch(dir_text) != 0 { panic("the scratch was not made") }
+    pass("-- a file by descriptor", BY_FILE, dir, dir_text)
+    pass("-- a file by path", BY_PATH, dir, dir_text)
+    pass("-- a directory held open", BY_DIRECTORY, dir, dir_text)
+
+    print("-- the file and the directory are told apart")
+    let file = try! File.open_update(Path(s: "{dir}/f"))
+    let folder = try! Directory.open(Path(s: dir))
+    try! file.set_extended_attribute(name_of("user.a"), data_of("a", 5))
+    let tag = name_of("user.a")
+    let in_file_names = try! file.extended_attributes()
+    let in_directory_names = try! folder.extended_attributes()
+    print("the file holds user.a and the directory does not: {in_file_names.contains(&tag) && not in_directory_names.contains(&tag)}")
+    try! file.remove_extended_attribute(name_of("user.a"))
+
+    print("-- a link and its target")
+    links(dir)
+    print("-- a long value, and many names")
+    try! file.set_extended_attribute(name_of("user.big"), data_of("z", 1000))
+    let big = try! file.extended_attribute(name_of("user.big"))
+    print("a value of 1000 bytes: {big.len()} bytes, all of one letter {all_of(&big, "z", 1000)}")
+    try! file.remove_extended_attribute(name_of("user.big"))
+    many_names(&file)
+    print("-- a fork written over by a shorter value")
+    fork(&file)
+    print("-- a value made longer and shorter")
+    race(&file, dir)
+    print("-- each refusal")
+    refusals(dir, &file)
+    let _ = probe_remove_scratch(dir_text)
+    free(dir_text)
+}

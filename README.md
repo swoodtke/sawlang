@@ -706,6 +706,8 @@ modules do.
   `Directory.create` take a `mode:` that the process's umask (`Process.creation_mask()`)
   narrows, as C's do; `File.create_new`, `open_update`, hard and symbolic links,
   `set_mode`, `set_times` and `set_owner` cover what `touch`, `chmod` and `ln` need.
+  `extended_attributes()` and its three companions list, read, write and remove a file's
+  extended attributes (a Finder tag, a resource fork, a `user.` value), by open file or by path.
   `File.pipe()` makes a reader and a writer that are ordinary `File`s, and `File.inherited(number:)` takes over
   a file a parent passed by its number. `File.duplicate()` makes a second `File` over an open file, to give to
   one more child.

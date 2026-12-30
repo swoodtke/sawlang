@@ -12,7 +12,7 @@ import std.directory.{Directory}
 import std.env.{Env}
 import std.file.{File, FileAccess, TimeChange}
 import std.net.{IoError, TcpListener, TcpStream}
-import std.path.{Path}
+import std.path.{Path, SystemText}
 import std.process.{Command, Process}
 import std.signal.{Signal, SignalWatch, SystemSignal}
 import std.systemerror.{SystemError}
@@ -55,6 +55,10 @@ func battery() unsafe {
     said("File.set_mode", File.set_mode(path, mode: 0o644))
     said("File.set_times", File.set_times(path, modified: TimeChange.Now))
     said("File.set_owner", File.set_owner(path, owner: 0))
+    said("File.extended_attributes(path)", File.extended_attributes(path, follow_links: true))
+    said("File.extended_attribute(path)", File.extended_attribute(path, try! SystemText(text: "user.a"), follow_links: true))
+    said("File.set_extended_attribute(path)", File.set_extended_attribute(path, try! SystemText(text: "user.a"), Data(), follow_links: true))
+    said("File.remove_extended_attribute(path)", File.remove_extended_attribute(path, try! SystemText(text: "user.a"), follow_links: true))
     said("File.remove", File.remove(path))
     said("File.rename", File.rename(path, other))
     said("File.inherited", File.inherited(number: 3))

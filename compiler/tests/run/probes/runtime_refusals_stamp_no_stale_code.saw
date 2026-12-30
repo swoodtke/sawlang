@@ -7,6 +7,8 @@
 // prints: inherited(77): invalid descriptor, code 9
 // prints: set_mode(07777 + 1): invalid argument, code 0
 // prints: set_owner(5000000000): invalid argument, code 0
+// prints: extended_attribute(empty name): invalid argument, code 0
+// prints: extended_attributes(missing file): not found, code 2
 // prints: exists(5000000000): invalid argument, code 0
 // prints: signal(5000000000): invalid argument, code 0
 // prints: listen(99999): invalid argument, code 0
@@ -14,7 +16,7 @@
 import std.account.{Account}
 import std.file.{File}
 import std.net.{TcpListener}
-import std.path.{Path}
+import std.path.{Path, SystemText}
 import std.process.{Process}
 import std.signal.{SystemSignal}
 import std.systemerror.{SystemError}
@@ -51,6 +53,10 @@ func main() {
     said("set_mode(07777 + 1)", File.set_mode(Path(s: "/no/such/file"), mode: 0o10000))
     let _ = stale()
     said("set_owner(5000000000)", File.set_owner(Path(s: "/no/such/file"), owner: 5_000_000_000))
+    let _ = stale()
+    said("extended_attribute(empty name)", File.extended_attribute(Path(s: "/no/such/file"), try! SystemText(text: ""), follow_links: true))
+    let _ = stale()
+    said("extended_attributes(missing file)", File.extended_attributes(Path(s: "/no/such/file"), follow_links: true))
     let _ = stale()
     said("exists(5000000000)", Process.exists(5_000_000_000))
     let _ = stale()

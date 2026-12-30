@@ -19501,6 +19501,42 @@ another thread makes while it is being asked for has too few permissions and
 never too many, and a child started in that moment inherits the asking mask of
 `0o777`.
 
+**Extended attributes.** An extended attribute is a name with some bytes that a
+system keeps beside a file: a Finder tag or a resource fork on macOS, a
+`user.` value on Linux. `file.extended_attributes()` returns the names, in no
+particular order, as `Vector<SystemText>`; `file.extended_attribute(name)` returns the
+whole value as `Data`, which may be empty, and `NotFound` when the file has none of
+that name; `file.set_extended_attribute(name, value)` makes the attribute or
+replaces the whole of what it held; `file.remove_extended_attribute(name)` removes it
+or fails with `NotFound`. An open `Directory` has the same four, about itself. `File`
+also has each as a `static` of a `path` and `follow_links`, which has no default: a
+link is itself when it is `false` and what it leads to when `true`, and a copy that
+read by one rule and wrote by the other would put a link's attributes on the file
+behind it. A value is read again until it fits, so it is never cut or mixed, however
+long it is or however another thread changes it, but for a resource fork on macOS
+(below). A name in a held `Directory` is not asked: open the file. A name is bytes, and on macOS must be UTF-8.
+
+`NotFound` names the attribute as its `subject()` where a missing file names its
+path. A file system that keeps none lists nothing and answers `Unsupported` to a
+write, as does a name with a prefix that Linux does not take (it takes `user.`,
+`trusted.`, `security.` and `system.`); `PermissionDenied` is a file this user may
+not write, `user.` on a link or a pipe on Linux, and `trusted.` without privilege;
+`StorageFull` is a value that the file system cannot hold (ext4 keeps one in a
+block); `FileTooLarge` is a value over 64 KB on Linux; an empty name, one that is
+too long (127 bytes on macOS, 255 on Linux) and Finder information that is not 32
+bytes are `InvalidArgument`. macOS writes over a resource fork and does not replace
+it, so `set_extended_attribute` removes a longer one first, and a write that then
+fails leaves none. These are steps that others can see: a fork that is being written
+may be missing or mixed for a reader, and two writers at once can leave a mix of both
+in the file, so programs that share a fork need a lock of their own. A fork with no
+bytes is no fork: writing an empty one succeeds, and reading it is `NotFound`.
+`com.apple.provenance` takes a write without an error and keeps
+its own value. A Mac's access lists are no attribute there and stay out; Linux keeps
+them as `system.posix_acl_access`, which is listed and copied like any other. std has
+no call that copies every attribute, since a copy must decide which refusals to leave
+out; `File.extended_attributes` shows the loop. A runtime without the seams answers
+`Unsupported`.
+
 **Standard input (`std.console`).** `read_line() -> Result<String?,
 SystemError>` hands back one line without its `\n` or `\r\n`, and `None` at the
 end of input, so an empty line, the end and a failure are three answers.

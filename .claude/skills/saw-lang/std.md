@@ -112,6 +112,12 @@ func main() {
   `Now`, `To(time:)`), `set_owner` (`Int?`s) and `Process.creation_mask()` /
   `set_creation_mask(mask)` are the other calls; `follow_links: false` acts on a
   link, which Linux refuses for `set_mode` (`Unsupported`).
+- `file.extended_attributes()` lists names (`Vector<SystemText>`), `extended_attribute(name)`
+  reads a whole value (`Data`; `NotFound` names the attribute),
+  `set_extended_attribute(name, value)` and `remove_extended_attribute(name)` change it. The
+  `File` statics take a `path` and a `follow_links` with no default. std has no copy-all: the
+  doc comment of `File.extended_attributes` has the loop, which leaves out what is refused
+  with `PermissionDenied` or `Unsupported`.
 - `Directory` has `list`, `create`, `create_all` (like `mkdir -p`), `remove`,
   `exists`, `current` and `set_current`, and `remove_all(path)`, `rm -r`: it follows no
   link and stops at the first failure. To work inside a tree that may be changing

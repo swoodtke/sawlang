@@ -164,7 +164,7 @@ exactly one group or in none.
 | `core` | - | memory, output, panic, clocks, locks, the task executor and its reactor, the start and the end of the process |
 | `threads` | - | `Thread.spawn`, pools, and the calls a task makes on a thread of its own |
 | `files` | - | open, read, write, names, directories, standard input, a descriptor's status, descriptors this process was started with |
-| `file-extras` | `files` | modes, times, owners, links, directories held open and used by name, the creation mask, account names |
+| `file-extras` | `files` | modes, times, owners, links, directories held open and used by name, the creation mask, extended attributes, account names |
 | `file-locks` | `files`, `threads` | locks on an open file, and word that another process changed it |
 | `network` | `threads` | sockets and name lookup |
 | `processes` | `files` | children, pipes, process ids, signals |
@@ -1444,6 +1444,51 @@ The hosted body is `mkdirat(2)`.
 
 ### `__saw_rt_fs_rename_at(from_directory: word, from: i8*, to_directory: word, to: i8*) -> word  (0/-tag)` [group file-extras, default -Unsupported]
 As `__saw_rt_fs_rename`: a link is renamed itself. The hosted body is `renameat(2)`.
+
+### The extended attribute seams
+An extended attribute is a name with some bytes that a system keeps beside a file. Each of
+the four asks about the open file `fd` when `path` is NULL, and otherwise about what `path`
+names, with `fd` `-1`; both given is `-Invalid`, and is kept for a name in a held
+directory. `fd` outside 0..`Int32.max` is `-Invalid` as well, and one that is not open
+`-InvalidDescriptor`. With `follow` `0` a link in the last place of a path is asked about
+itself, with a nonzero one what it leads to. A name is bytes with no NUL, ended by one; an
+empty name, one the system cannot hold (macOS 127 bytes, Linux 255) and, on macOS, one that
+is not UTF-8 are `-Invalid`. An attribute that is not there is `-(256 + NotFound)`, to tell it
+from a file that is not, which is `-NotFound` as ever. A value that a file system cannot
+hold is `-StorageFull` (ext4 keeps one in its inode's block), one over 64 KB
+`-FileTooLarge`, and a name the system does not take (a prefix Linux has no use for)
+`-Unsupported`. `-PermissionDenied` is a file this user may not write, `user.` on a link or
+a pipe on Linux, and `trusted.` or a real `security.capability` without privilege. A file
+system that keeps none answers an empty list and `-Unsupported` to a write.
+
+### `__saw_rt_fs_attribute_names(fd: word, path: i8*, follow: word, status_out: word*) -> i8*` [group file-extras, default null]
+Every name, each ended by a NUL and the last by two (an empty list is two NULs), for the
+caller to give back through `__saw_rt_release_text`, in no particular order. No name is two
+NULs, so the end is plain. NULL has the POSITIVE tag in `status_out`. The list is asked
+again with more room while it does not fit, so it is whole. macOS may list names the
+program did not write (`com.apple.provenance`), and does not list an access list. The
+hosted body is `listxattr(2)` (`flistxattr`, `llistxattr`).
+
+### `__saw_rt_fs_attribute_read(fd: word, path: i8*, name: i8*, follow: word, buffer: i8*, count: word) -> word` [group file-extras, default -Unsupported]
+The size of the value, which may be `0`. Its bytes are in `buffer` only when that is at most
+`count`; when it is larger the caller asks again with that much room, so a value that grows
+between two calls is never cut and one that shrinks is read again. A `count` below `0` is
+`-Invalid`. The hosted body is `getxattr(2)` at position 0 (`fgetxattr`, `lgetxattr`); a
+macOS resource fork that fills the buffer is asked for its size, since the system gives
+the part that fits without a word. A fork that somebody writes meanwhile may be missing or
+mixed: the system does not write one in one step.
+
+### `__saw_rt_fs_attribute_write(fd: word, path: i8*, name: i8*, follow: word, bytes: i8*, count: word) -> word  (0/-tag)` [group file-extras, default -Unsupported]
+Gives the attribute the value, making it or replacing the whole of what it held; `count`
+may be `0` and `bytes` is not read then. A `count` below `0` is `-Invalid`. macOS writes
+over a resource fork and does not replace it, so a longer one is removed first, and a write
+that then fails leaves none; two writers of one fork at once can leave a mix of both, and a
+fork with no bytes is not there afterwards. `com.apple.provenance` takes a write without an error and keeps
+its own value. The hosted body is `setxattr(2)` (`fsetxattr`, `lsetxattr`).
+
+### `__saw_rt_fs_attribute_remove(fd: word, path: i8*, name: i8*, follow: word) -> word  (0/-tag)` [group file-extras, default -Unsupported]
+Removes the attribute, or `-(256 + NotFound)` when the file has none of that name. The
+hosted body is `removexattr(2)` (`fremovexattr`, `lremovexattr`).
 
 ### `__saw_rt_fs_change_fd(fd: word) -> word` [group file-locks, default -Unsupported]
 **OS-divergent** (`rt/host_*/fs_change.saw`). A descriptor readable once the open file
@@ -3111,6 +3156,7 @@ a flag bit.
 | SL-1483 | `__saw_rt_fs_metadata`, `__saw_rt_tcp_listen` and `__saw_rt_tcp_listen_on` **removed**: std calls none of them, and a runtime that defines one is refused with `export.unknown-seam`. `__saw_rt_last_syserror`, `__saw_rt_set_nonblocking`, `__saw_rt_sin_set_family`, `__saw_rt_alloc_deny_after` and `__saw_rt_blocking_sleep` are **optional**: no runtime owes one (see "Optional seams"). No signature moved |
 | SL-1483 (groups) | every seam but the five optional ones and the two the program defines has a group and a default answer (see "Groups"). No signature moved, and no runtime is held to a group yet |
 | SL-1487 | `__saw_rt_proc_replace`: one new symbol, in group `processes`, which turns this process into the program a `__saw_rt_proc_start` record describes and returns only on a failure. `Command.exec` calls it. A hosted runtime owes it, and a runtime without it answers `-Unsupported` through its group's default. No existing signature moved |
+| SL-1486 | `__saw_rt_fs_attribute_names`, `__saw_rt_fs_attribute_read`, `__saw_rt_fs_attribute_write` and `__saw_rt_fs_attribute_remove`: four new symbols in group `file-extras` (see "The extended attribute seams"), behind the extended attributes of `File` and `Directory`. A hosted runtime owes them, and a runtime without them answers `-Unsupported`, `names` through its default NULL. No existing signature moved |
 
 ## The compiler → executor boundary (design 118)
 
@@ -3329,6 +3375,9 @@ and moves to Saw when its gap closes:
   `__saw_rt_fs_mkdir_at`, `__saw_rt_fs_rename_at`, `__saw_rt_core_count` and `__saw_rt_proc_exit_status`: a per-host struct
   layout (`stat`, `statx`, `siginfo_t`, `timespec`) or a per-host C macro
   (`AT_*`, `UTIME_*`, `*_OK`) (DF-113a).
+- `__saw_rt_fs_attribute_names`, `_read`, `_write` and `_remove`: the calls differ
+  by host (macOS's take a position and options, Linux has a call for a link and
+  macOS a flag), and `XATTR_*` and `ENOATTR` are macros of one (DF-113a).
 - `__saw_rt_system_name`, `__saw_rt_terminal_size`, `__saw_rt_terminal_name`,
   `__saw_rt_terminal_set_raw`, `__saw_rt_terminal_group`,
   `__saw_rt_terminal_set_group`, `__saw_rt_proc_identity`, `__saw_rt_proc_send`,

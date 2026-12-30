@@ -20,9 +20,10 @@
 //! the file found; the deinit only releases the descriptor (SL:hazards S28).
 
 import std.console.{console_read_some, console_seek}
+import std.env.{c_string_length}
 import std.duration.{Timed}
 import std.data.{Data}
-import std.path.{Path}
+import std.path.{Path, SystemText, nul_ended}
 import std.spinlock.{SpinLock}
 import std.systemerror.{SystemError, SystemErrorKind, system_error_kind}
 import std.task.{__saw_park_channel, io_wait, yield_now}
@@ -71,6 +72,17 @@ extern "C" {
     // `__saw_rt_release_text`, or NULL with the positive tag in `status_out`.
     func __saw_rt_fs_readlink(directory: Int, path: UnsafePointer<Int8>, status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>?
     func __saw_rt_release_text(text: UnsafePointer<Int8>)
+    // A file's extended attributes (runtime/ABI.md, "The extended attribute seams"):
+    // `path` is NULL to ask about the open file `fd`, else `fd` is -1. The names
+    // come as a block, each ended by a NUL and the last by two, the caller's to
+    // give back through `__saw_rt_release_text`, or NULL with the positive tag
+    // in `status_out`. A value's size is answered, and its bytes are in `buffer`
+    // only when that is at most `count`. The others return 0 or a negated tag,
+    // -(256 + NotFound) for an attribute that is not there.
+    func __saw_rt_fs_attribute_names(fd: Int, path: UnsafePointer<Int8>, follow: Int, status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>?
+    func __saw_rt_fs_attribute_read(fd: Int, path: UnsafePointer<Int8>, name: UnsafePointer<Int8>, follow: Int, buffer: UnsafePointer<Int8>, count: Int) -> Int
+    func __saw_rt_fs_attribute_write(fd: Int, path: UnsafePointer<Int8>, name: UnsafePointer<Int8>, follow: Int, bytes: UnsafePointer<Int8>, count: Int) -> Int
+    func __saw_rt_fs_attribute_remove(fd: Int, path: UnsafePointer<Int8>, name: UnsafePointer<Int8>, follow: Int) -> Int
     // Whether a read would return without waiting: 1, 0, 2 when it would wait
     // where the reactor cannot say when, 3 when the reactor would report bytes
     // and not the end, or a negated tag. A nonzero `wait` blocks the thread
@@ -1843,6 +1855,171 @@ extension File {
         }
     }
 
+    /// Returns the names of this file's extended attributes, in no particular order.
+    ///
+    /// An extended attribute is a name with some bytes that a system keeps beside a
+    /// file: a Finder tag or a resource fork on macOS, a `user.` value on Linux. A
+    /// name is bytes, and on macOS UTF-8. A Mac may list names the program did not
+    /// write, `com.apple.provenance` among them, so compare the list as a set. It does
+    /// not list an access list; Linux keeps one as `system.posix_acl_access`.
+    ///
+    /// A file system that keeps none lists nothing. Returns `Err(SystemError)` with
+    /// the cause of a failing flistxattr(2), `InvalidArgument` for a file already
+    /// closed, and `Unsupported` where the runtime has no attributes. The error names
+    /// nothing, as the file has no path.
+    ///
+    /// std has no call that copies every attribute, since a copy decides which refusals
+    /// it leaves out. This is the loop, for a copy that leaves out what the system will
+    /// not take (a program that copies a mode and times does so after it):
+    ///
+    /// ```saw
+    /// import std.file.{File}
+    /// import std.path.{Path, SystemText}
+    /// import std.systemerror.{SystemError, SystemErrorKind}
+    ///
+    /// // Whether a copy goes on without an attribute that was refused so.
+    /// func may_leave_out(why: SystemErrorKind) -> Bool {
+    ///     why == SystemErrorKind.PermissionDenied || why == SystemErrorKind.Unsupported
+    /// }
+    ///
+    /// // Gives `to` the attributes of `from`, and returns those the system would not take.
+    /// func copy_attributes(from: &File, to: &File) -> Result<Vector<SystemText>, SystemError> {
+    ///     var left_out = Vector<SystemText>()
+    ///     let names = try from.extended_attributes() catch {
+    ///         if error.kind() != SystemErrorKind.Unsupported { return error }
+    ///         return move left_out                 // no attributes here, so none is lost
+    ///     }
+    ///     for name in names {
+    ///         let value = try from.extended_attribute(name)
+    ///         match to.set_extended_attribute(name, value) {
+    ///             case Ok(_) -> {},
+    ///             case Err(e) if may_leave_out(e.kind()) -> { try! left_out.push(name) },
+    ///             case Err(e) -> return e
+    ///         }
+    ///     }
+    ///     move left_out
+    /// }
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     let from = try File.open(Path(s: "photo.jpg"))
+    ///     let to = try File.create(Path(s: "copy.jpg"))
+    ///     for name in try copy_attributes(&from, &to) { print("left out: {name.shown()}") }
+    /// }
+    /// ```
+    public func extended_attributes(&self) unsafe -> Result<Vector<SystemText>, SystemError> {
+        return attribute_names(self.descriptor, 0 as UnsafePointer<Int8>, FOLLOW, None)
+    }
+
+    /// Returns the value of the attribute `name`, all of it, or `NotFound` when the
+    /// file has none of that name.
+    ///
+    /// The value may be empty. One that grows between two asks is asked for again until
+    /// it fits, so it is never cut. A resource fork can be huge and is read into memory
+    /// whole; a program that will not have that opens `photo/..namedfork/rsrc` as a
+    /// `File`, which macOS allows. A fork that somebody is writing may be missing or
+    /// mixed (see `set_extended_attribute`).
+    ///
+    /// Returns `Err(SystemError)` with the cause of a failing fgetxattr(2). A missing
+    /// attribute is `NotFound` and its `subject()` is the attribute, where a missing
+    /// file's is the path. An empty `name`, one over what the system holds (127 bytes on
+    /// macOS, 255 on Linux) and, on macOS, one that is not UTF-8 are `InvalidArgument`;
+    /// a closed file is too. A refused allocation is `ResourcesExhausted`.
+    ///
+    /// ```saw
+    /// import std.file.{File}
+    /// import std.path.{Path, SystemText}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     let file = try File.open(Path(s: "photo.jpg"))
+    ///     let tag = try SystemText(text: "user.comment")
+    ///     let comment = try file.extended_attribute(tag)
+    ///     print("{comment.len()} bytes")
+    /// }
+    /// ```
+    public func extended_attribute(&self, name: SystemText) unsafe -> Result<Data, SystemError> {
+        return attribute_value(self.descriptor, 0 as UnsafePointer<Int8>, name, FOLLOW, None)
+    }
+
+    /// Gives the attribute `name` the value `value`, making it or replacing the whole
+    /// of what it held.
+    ///
+    /// The value may be empty. A value written over a longer one leaves none of the
+    /// longer one's end, a resource fork included: macOS writes over a fork and does not
+    /// replace it, so a longer one is removed first, and a write that then fails leaves
+    /// none. Others can see these steps, and two writers of one fork at once can leave a
+    /// mix of both, so programs that share a fork need a lock of their own. A fork with
+    /// no bytes is no fork: writing an empty one succeeds, and reading it is `NotFound`.
+    ///
+    /// `com.apple.provenance` takes a write without an error and keeps its own
+    /// value. A file with mode 0444 takes no attribute, even through a descriptor
+    /// opened before, and writing a resource fork changes the modification time.
+    ///
+    /// Returns `Err(SystemError)` with the cause of a failing fsetxattr(2):
+    /// `PermissionDenied` for a file this user may not write, for `user.` on a link or a
+    /// pipe on Linux and for `trusted.` without privilege; `Unsupported` for a file
+    /// system that keeps none and for a name with a prefix Linux does not take;
+    /// `StorageFull` for a value its file system cannot hold (ext4 keeps one in a
+    /// block); `FileTooLarge` for one over 64 KB on Linux; and `InvalidArgument` for the
+    /// names `extended_attribute` refuses and for Finder information that is not 32
+    /// bytes. Each names the attribute.
+    public func set_extended_attribute(&self, name: SystemText, value: Data) unsafe -> Result<Void, SystemError> {
+        return attribute_set(self.descriptor, 0 as UnsafePointer<Int8>, name, value, FOLLOW, None)
+    }
+
+    /// Removes the attribute `name`, or fails with `NotFound`.
+    ///
+    /// Returns `Err(SystemError)` with the cause of a failing fremovexattr(2), naming
+    /// the attribute; the refusals of `set_extended_attribute` apply.
+    public func remove_extended_attribute(&self, name: SystemText) unsafe -> Result<Void, SystemError> {
+        return attribute_remove(self.descriptor, 0 as UnsafePointer<Int8>, name, FOLLOW, None)
+    }
+
+    /// Returns the names of the extended attributes of what `path` names, as
+    /// `extended_attributes` does for an open file.
+    ///
+    /// A link is itself when `follow_links` is `false` and what it leads to when `true`.
+    /// There is no default: `File.metadata` does not follow and `File.set_mode` does,
+    /// and a copy that read by one rule and wrote by the other would put a link's
+    /// attributes on the file behind it. A Mac allows attributes on a link, and Linux
+    /// refuses `user.` ones. A path holding a NUL byte is `InvalidArgument`. An error
+    /// names `path`, but for a missing attribute, which names itself.
+    public static func extended_attributes(path: Path, follow_links: Bool) unsafe -> Result<Vector<SystemText>, SystemError> {
+        if path.has_nul() {
+            return SystemError.raised("listxattr", SystemErrorKind.InvalidArgument, path.shown())
+        }
+        return attribute_names(NO_DIRECTORY, path.c_bytes(), if follow_links { FOLLOW } else { NO_FOLLOW }, path.shown())
+    }
+
+    /// Returns the value of the attribute `name` of what `path` names, as
+    /// `extended_attribute` does for an open file, a link being itself unless
+    /// `follow_links` is `true`.
+    public static func extended_attribute(path: Path, name: SystemText, follow_links: Bool) unsafe -> Result<Data, SystemError> {
+        if path.has_nul() {
+            return SystemError.raised("getxattr", SystemErrorKind.InvalidArgument, path.shown())
+        }
+        return attribute_value(NO_DIRECTORY, path.c_bytes(), name, if follow_links { FOLLOW } else { NO_FOLLOW }, path.shown())
+    }
+
+    /// Gives the attribute `name` of what `path` names the value `value`, as
+    /// `set_extended_attribute` does for an open file, a link being itself unless
+    /// `follow_links` is `true`.
+    public static func set_extended_attribute(path: Path, name: SystemText, value: Data, follow_links: Bool) unsafe -> Result<Void, SystemError> {
+        if path.has_nul() {
+            return SystemError.raised("setxattr", SystemErrorKind.InvalidArgument, path.shown())
+        }
+        return attribute_set(NO_DIRECTORY, path.c_bytes(), name, value, if follow_links { FOLLOW } else { NO_FOLLOW }, path.shown())
+    }
+
+    /// Removes the attribute `name` of what `path` names, as `remove_extended_attribute`
+    /// does for an open file, a link being itself unless `follow_links` is `true`.
+    public static func remove_extended_attribute(path: Path, name: SystemText, follow_links: Bool) unsafe -> Result<Void, SystemError> {
+        if path.has_nul() {
+            return SystemError.raised("removexattr", SystemErrorKind.InvalidArgument, path.shown())
+        }
+        return attribute_remove(NO_DIRECTORY, path.c_bytes(), name, if follow_links { FOLLOW } else { NO_FOLLOW }, path.shown())
+    }
+
     /// Removes the file at `path`.
     ///
     /// Returns `Err(SystemError)` with the cause of a failing unlink(2), or
@@ -2677,4 +2854,98 @@ extension FileMetadata {
         }
         self.device == other.device && self.inode == other.inode
     }
+}
+
+// ---- Extended attributes ----------------------------------------------------
+// THE EXTENDED ATTRIBUTE FUNNEL. A `File`'s four calls, its four statics and an
+// open `Directory`'s four answer through these functions: one place that asks
+// the seams, reads a value again until it fits, and names each refusal. The
+// seams answer -(256 + NotFound) for an attribute that is not there, which is
+// told from a file that is not (runtime/ABI.md, "The extended attribute seams").
+//
+// ENTRY POINTS:
+//     File.extended_attributes
+//     File.extended_attribute
+//     File.set_extended_attribute
+//     File.remove_extended_attribute
+//     Directory.extended_attributes
+//     Directory.extended_attribute
+//     Directory.set_extended_attribute
+//     Directory.remove_extended_attribute
+static ATTRIBUTE_MISSING_BIAS: Int = 256
+static FIRST_ATTRIBUTE_ROOM: Int = 256
+
+// The error of an answer `-answer` that a value seam gave, naming the attribute
+// when it is the attribute that is missing, and else what the call was given: the
+// path, or for an open file the name.
+func attribute_error(operation: String, answer: Int, name: SystemText, path_subject: String?) unsafe -> SystemError {
+    if answer > ATTRIBUTE_MISSING_BIAS {
+        return SystemError.of(operation, answer - ATTRIBUTE_MISSING_BIAS, name.shown())
+    }
+    SystemError.of(operation, answer, path_subject ?? name.shown())
+}
+
+public(package) func attribute_names(fd: Int, path: UnsafePointer<Int8>, follow: Int, path_subject: String?) unsafe -> Result<Vector<SystemText>, SystemError> {
+    var status = 0
+    guard let block = __saw_rt_fs_attribute_names(fd, path, follow, (&var status) as UnsafePointer<Int>) else {
+        if let subject = path_subject {
+            return SystemError.of("listxattr", status, subject)
+        }
+        return SystemError.of("listxattr", status)
+    }
+    var names = Vector<SystemText>()
+    var at = 0
+    while block[at] != 0 {
+        let entry = (&var block[at]) as UnsafePointer<Int8>
+        let length = c_string_length(entry)
+        let held = try SystemText.of(entry, length) catch {
+            __saw_rt_release_text(block)
+            return SystemError.raised("listxattr", SystemErrorKind.ResourcesExhausted)
+        }
+        try names.push(held) catch {
+            __saw_rt_release_text(block)
+            return SystemError.raised("listxattr", SystemErrorKind.ResourcesExhausted)
+        }
+        at = at + length + 1
+    }
+    __saw_rt_release_text(block)
+    return move names
+}
+
+public(package) func attribute_value(fd: Int, path: UnsafePointer<Int8>, name: SystemText, follow: Int, path_subject: String?) unsafe -> Result<Data, SystemError> {
+    let text = nul_ended(name)
+    var room = FIRST_ATTRIBUTE_ROOM
+    while {
+        guard var data = Data.reserved(room) else {
+            return SystemError.raised("getxattr", SystemErrorKind.ResourcesExhausted, name.shown())
+        }
+        let size = __saw_rt_fs_attribute_read(fd, path, text.c_bytes(), follow, data.spare(), room)
+        if size < 0 {
+            return attribute_error("getxattr", 0 - size, name, path_subject)
+        }
+        if size <= room {
+            data.grow(size)
+            return data
+        }
+        room = size
+    }
+}
+
+public(package) func attribute_set(fd: Int, path: UnsafePointer<Int8>, name: SystemText, value: Data, follow: Int, path_subject: String?) unsafe -> Result<Void, SystemError> {
+    let text = nul_ended(name)
+    let bytes = value.first_byte() ?? (0 as UnsafePointer<Int8>)
+    let status = __saw_rt_fs_attribute_write(fd, path, text.c_bytes(), follow, bytes, value.len())
+    if status < 0 {
+        return attribute_error("setxattr", 0 - status, name, path_subject)
+    }
+    return
+}
+
+public(package) func attribute_remove(fd: Int, path: UnsafePointer<Int8>, name: SystemText, follow: Int, path_subject: String?) unsafe -> Result<Void, SystemError> {
+    let text = nul_ended(name)
+    let status = __saw_rt_fs_attribute_remove(fd, path, text.c_bytes(), follow)
+    if status < 0 {
+        return attribute_error("removexattr", 0 - status, name, path_subject)
+    }
+    return
 }

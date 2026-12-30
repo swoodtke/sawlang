@@ -96,7 +96,7 @@ public enum SystemErrorKind {
     case ReadOnlyFileSystem,
     /// The device has no room left, or the caller's quota on it is used up.
     case StorageFull,
-    /// The file would pass the largest size a write may give it.
+    /// The file would pass the largest size a write may give it, or an extended attribute's value the largest a system keeps.
     case FileTooLarge
 }
 

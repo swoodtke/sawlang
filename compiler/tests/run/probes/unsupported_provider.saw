@@ -140,6 +140,27 @@ func provided_fs_access(directory: Int, path: UnsafePointer<Int8>, wanted: Int, 
     0 - TAG
 }
 
+@export("__saw_rt_fs_attribute_names")
+func provided_fs_attribute_names(fd: Int, path: UnsafePointer<Int8>, follow: Int, status_out: UnsafePointer<Int>) unsafe -> UnsafePointer<Int8> {
+    status_out[0] = TAG
+    0 as UnsafePointer<Int8>
+}
+
+@export("__saw_rt_fs_attribute_read")
+func provided_fs_attribute_read(fd: Int, path: UnsafePointer<Int8>, name: UnsafePointer<Int8>, follow: Int, buffer: UnsafePointer<Int8>, count: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_fs_attribute_remove")
+func provided_fs_attribute_remove(fd: Int, path: UnsafePointer<Int8>, name: UnsafePointer<Int8>, follow: Int) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_fs_attribute_write")
+func provided_fs_attribute_write(fd: Int, path: UnsafePointer<Int8>, name: UnsafePointer<Int8>, follow: Int, bytes: UnsafePointer<Int8>, count: Int) unsafe -> Int {
+    0 - TAG
+}
+
 @export("__saw_rt_fs_change_fd")
 func provided_fs_change_fd(fd: Int) unsafe -> Int {
     0 - TAG

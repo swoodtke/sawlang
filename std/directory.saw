@@ -6,8 +6,10 @@
 //! disk, and unbounded on a network filesystem that has stopped answering.
 
 import std.env.{c_string_length}
-import std.file.{File, FileAccess, FileKind, FileMetadata, TimeChange, access_bits, file_kind, metadata_of,
-                 read_kind, time_change_words, FOLLOW, NO_FOLLOW, STATUS_WORDS, TIME_WORDS}
+import std.data.{Data}
+import std.file.{File, FileAccess, FileKind, FileMetadata, TimeChange, access_bits, attribute_names, attribute_remove,
+                 attribute_set, attribute_value, file_kind, metadata_of, read_kind, time_change_words, FOLLOW,
+                 NO_FOLLOW, STATUS_WORDS, TIME_WORDS}
 import std.path.{Path, SystemText}
 import std.systemerror.{SystemError, SystemErrorKind, system_error_kind}
 
@@ -668,6 +670,33 @@ extension Directory {
             return SystemError.of("fchownat", 0 - status, name.shown())
         }
         return
+    }
+
+    /// Returns the names of the extended attributes of this directory itself, as
+    /// `File.extended_attributes` does for an open file.
+    ///
+    /// The attributes of a name in a held directory are not asked: open the file and
+    /// ask that. An error names nothing.
+    public func extended_attributes(&self) unsafe -> Result<Vector<SystemText>, SystemError> {
+        return attribute_names(self.descriptor, 0 as UnsafePointer<Int8>, FOLLOW, None)
+    }
+
+    /// Returns the value of the attribute `name` of this directory itself, as
+    /// `File.extended_attribute` does for an open file.
+    public func extended_attribute(&self, name: SystemText) unsafe -> Result<Data, SystemError> {
+        return attribute_value(self.descriptor, 0 as UnsafePointer<Int8>, name, FOLLOW, None)
+    }
+
+    /// Gives the attribute `name` of this directory itself the value `value`, as
+    /// `File.set_extended_attribute` does for an open file.
+    public func set_extended_attribute(&self, name: SystemText, value: Data) unsafe -> Result<Void, SystemError> {
+        return attribute_set(self.descriptor, 0 as UnsafePointer<Int8>, name, value, FOLLOW, None)
+    }
+
+    /// Removes the attribute `name` of this directory itself, as
+    /// `File.remove_extended_attribute` does for an open file.
+    public func remove_extended_attribute(&self, name: SystemText) unsafe -> Result<Void, SystemError> {
+        return attribute_remove(self.descriptor, 0 as UnsafePointer<Int8>, name, FOLLOW, None)
     }
 }
 

@@ -10,7 +10,7 @@ import std.directory.{Directory}
 import std.duration.{Duration}
 import std.file.{File, TimeChange, FileAccess}
 import std.net.{IoError}
-import std.path.{Path}
+import std.path.{Path, SystemText}
 import std.process.{Child, Command}
 import std.signal.{Signal, SignalWatch}
 import std.systemerror.{SystemError}
@@ -32,6 +32,10 @@ func said_io<T>(label: String, result: Result<T, IoError>) {
 
 func name() unsafe -> Path {
     Path(s: "a/entry")
+}
+
+func attribute() -> SystemText {
+    try! SystemText(text: "user.a")
 }
 
 func bytes() -> Data {
@@ -95,6 +99,18 @@ func directory_label(which: Int) -> String {
     }
     if which == 18 {
         return "Directory.set_owner"
+    }
+    if which == 19 {
+        return "Directory.extended_attributes"
+    }
+    if which == 20 {
+        return "Directory.extended_attribute"
+    }
+    if which == 21 {
+        return "Directory.set_extended_attribute"
+    }
+    if which == 22 {
+        return "Directory.remove_extended_attribute"
     }
     "?"
 }
@@ -168,6 +184,18 @@ func file_label(which: Int) -> String {
     }
     if which == 22 {
         return "File.inherited"
+    }
+    if which == 23 {
+        return "File.extended_attributes"
+    }
+    if which == 24 {
+        return "File.extended_attribute"
+    }
+    if which == 25 {
+        return "File.set_extended_attribute"
+    }
+    if which == 26 {
+        return "File.remove_extended_attribute"
     }
     "?"
 }
@@ -256,6 +284,10 @@ func with_directory(which: Int) unsafe {
             if which == 16 { said(label, d.set_mode(item, 0o644)) }
             if which == 17 { said(label, d.set_times(item, modified: TimeChange.Now)) }
             if which == 18 { said(label, d.set_owner(item, owner: 0)) }
+            if which == 19 { said(label, d.extended_attributes()) }
+            if which == 20 { said(label, d.extended_attribute(attribute())) }
+            if which == 21 { said(label, d.set_extended_attribute(attribute(), bytes())) }
+            if which == 22 { said(label, d.remove_extended_attribute(attribute())) }
         }
     }
 }
@@ -337,6 +369,10 @@ func with_file(which: Int) unsafe {
             }
             if which == 21 { said(label, File.pipe()) }
             if which == 22 { said(label, File.inherited(number: 3)) }
+            if which == 23 { said(label, f.extended_attributes()) }
+            if which == 24 { said(label, f.extended_attribute(attribute())) }
+            if which == 25 { said(label, f.set_extended_attribute(attribute(), bytes())) }
+            if which == 26 { said(label, f.remove_extended_attribute(attribute())) }
             if which == 20 {
                 match Terminal.of(&f) {
                     case Ok(found) -> {
@@ -395,13 +431,13 @@ func with_child(which: Int) unsafe {
 
 func round() unsafe {
     var i = 0
-    while i < 19 {
+    while i < 23 {
         with_directory(i)
         i = i + 1
     }
     said("Directory.list", Directory.list(Path(s: "/anything")))
     i = 0
-    while i < 23 {
+    while i < 27 {
         with_file(i)
         i = i + 1
     }

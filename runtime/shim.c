@@ -1970,6 +1970,181 @@ long __saw_rt_fs_creation_mask(long mask) {
     return (long)before;
 }
 
+/* ---- Extended attributes ------------------------------------------------
+ * A name with some bytes that a system keeps beside a file. A NULL `path` asks
+ * about the open file `fd`; otherwise `fd` is -1, and the two together are
+ * `-Invalid` (a name in a held directory is not asked yet). `follow` picks the
+ * link itself or what it leads to, for a path alone. Three codes are read in
+ * these seams alone, so the shared errno table stays as it is: ENOATTR and
+ * ENODATA (the attribute is not there: `NotFound` plus SAW_ATTRIBUTE_MISSING,
+ * to tell it from a file that is not), ERANGE (a value the system will not
+ * take: `Invalid`) and E2BIG (a value over what it holds: `FileTooLarge`). */
+#include <sys/xattr.h>
+
+#define SAW_TAG_NOT_FOUND_ATTRIBUTE 10L
+#define SAW_TAG_FILE_TOO_LARGE 32L
+/* Added to `NotFound` when it is the attribute that is missing. */
+#define SAW_ATTRIBUTE_MISSING 256L
+
+#ifdef __APPLE__
+#define SAW_NO_ATTRIBUTE ENOATTR
+#define SAW_LONGEST_ATTRIBUTE_NAME XATTR_MAXNAMELEN
+static ssize_t saw_xattr_get(int fd, const char *path, const char *name, void *value, size_t size, long follow) {
+    return path ? getxattr(path, name, value, size, 0, follow ? 0 : XATTR_NOFOLLOW)
+                : fgetxattr(fd, name, value, size, 0, 0);
+}
+static int saw_xattr_put(int fd, const char *path, const char *name, const void *value, size_t size, long follow) {
+    return path ? setxattr(path, name, value, size, 0, follow ? 0 : XATTR_NOFOLLOW)
+                : fsetxattr(fd, name, value, size, 0, 0);
+}
+static ssize_t saw_xattr_list(int fd, const char *path, char *names, size_t size, long follow) {
+    return path ? listxattr(path, names, size, follow ? 0 : XATTR_NOFOLLOW) : flistxattr(fd, names, size, 0);
+}
+static int saw_xattr_take(int fd, const char *path, const char *name, long follow) {
+    return path ? removexattr(path, name, follow ? 0 : XATTR_NOFOLLOW) : fremovexattr(fd, name, 0);
+}
+/* The one attribute that a write goes over and does not replace, and that a
+ * read may give in part. */
+static int saw_xattr_is_fork(const char *name) {
+    return strcmp(name, XATTR_RESOURCEFORK_NAME) == 0;
+}
+#else
+#define SAW_NO_ATTRIBUTE ENODATA
+#define SAW_LONGEST_ATTRIBUTE_NAME 255
+static ssize_t saw_xattr_get(int fd, const char *path, const char *name, void *value, size_t size, long follow) {
+    return !path ? fgetxattr(fd, name, value, size)
+                 : follow ? getxattr(path, name, value, size) : lgetxattr(path, name, value, size);
+}
+static int saw_xattr_put(int fd, const char *path, const char *name, const void *value, size_t size, long follow) {
+    return !path ? fsetxattr(fd, name, value, size, 0)
+                 : follow ? setxattr(path, name, value, size, 0) : lsetxattr(path, name, value, size, 0);
+}
+static ssize_t saw_xattr_list(int fd, const char *path, char *names, size_t size, long follow) {
+    return !path ? flistxattr(fd, names, size)
+                 : follow ? listxattr(path, names, size) : llistxattr(path, names, size);
+}
+static int saw_xattr_take(int fd, const char *path, const char *name, long follow) {
+    return !path ? fremovexattr(fd, name) : follow ? removexattr(path, name) : lremovexattr(path, name);
+}
+static int saw_xattr_is_fork(const char *name) {
+    (void)name;
+    return 0;
+}
+#endif
+
+/* The negated answer of the call that just failed: the raw code is stamped by
+ * the classifier, then the three codes it has no word for are told apart. */
+static long saw_xattr_failure(void) {
+    int code = errno;
+    long tag = __saw_rt_last_syserror();
+    if (code == SAW_NO_ATTRIBUTE) return -(SAW_ATTRIBUTE_MISSING + SAW_TAG_NOT_FOUND_ATTRIBUTE);
+    if (code == ERANGE) return -SAW_TAG_INVALID;
+    if (code == E2BIG) return -SAW_TAG_FILE_TOO_LARGE;
+    return -tag;
+}
+
+/* The descriptor `fd` is for, or -Invalid for the two together, a descriptor
+ * outside the range of one and a name the system cannot hold. */
+static long saw_xattr_target(long fd, const char *path, const char *name, int *descriptor) {
+    if (path != NULL ? fd != -1 : (fd < 0 || fd > INT_MAX)) return saw_refuse(SAW_TAG_INVALID);
+    if (name != NULL) {
+        size_t length = strlen(name);
+        if (length == 0 || length > SAW_LONGEST_ATTRIBUTE_NAME) return saw_refuse(SAW_TAG_INVALID);
+    }
+    *descriptor = (int)fd;
+    return 0;
+}
+
+/* The value's size. Its bytes are in `buffer` when that is at most `count`; a
+ * larger answer asks the caller for more room. A value that changes between
+ * the two calls is asked for again, so what is handed back is one value, but for
+ * a resource fork, which macOS itself does not write in one step. */
+long __saw_rt_fs_attribute_read(long fd, const char *path, const char *name, long follow, char *buffer, long count) {
+    int at;
+    long refused = saw_xattr_target(fd, path, name, &at);
+    if (refused != 0) return refused;
+    if (count < 0) return saw_refuse(SAW_TAG_INVALID);
+    for (;;) {
+        ssize_t got = -1;
+        if (count > 0) SAW_RETRY(got, saw_xattr_get(at, path, name, buffer, (size_t)count, follow));
+        /* A resource fork that fills the buffer may be longer: macOS cuts it without a word. */
+        if (got >= 0 && !(saw_xattr_is_fork(name) && got == count)) return got;
+        if (count > 0 && got < 0 && errno != ERANGE) return saw_xattr_failure();
+        ssize_t size;
+        SAW_RETRY(size, saw_xattr_get(at, path, name, NULL, 0, follow));
+        if (size < 0) return saw_xattr_failure();
+        if (size > count || size == 0 || got == size) return size;
+    }
+}
+
+/* The whole value. A resource fork on macOS is written over and not replaced,
+ * so a longer one is removed first and a write that then fails leaves none. */
+long __saw_rt_fs_attribute_write(long fd, const char *path, const char *name, long follow, const char *bytes, long count) {
+    int at;
+    long refused = saw_xattr_target(fd, path, name, &at);
+    if (refused != 0) return refused;
+    if (count < 0) return saw_refuse(SAW_TAG_INVALID);
+    if (saw_xattr_is_fork(name)) {
+        ssize_t size;
+        SAW_RETRY(size, saw_xattr_get(at, path, name, NULL, 0, follow));
+        int rc;
+        if (size > count) {
+            SAW_RETRY(rc, saw_xattr_take(at, path, name, follow));
+            if (rc != 0) return saw_xattr_failure();
+        }
+    }
+    int rc;
+    SAW_RETRY(rc, saw_xattr_put(at, path, name, count > 0 ? bytes : "", (size_t)count, follow));
+    return rc == 0 ? 0 : saw_xattr_failure();
+}
+
+long __saw_rt_fs_attribute_remove(long fd, const char *path, const char *name, long follow) {
+    int at;
+    long refused = saw_xattr_target(fd, path, name, &at);
+    if (refused != 0) return refused;
+    int rc;
+    SAW_RETRY(rc, saw_xattr_take(at, path, name, follow));
+    return rc == 0 ? 0 : saw_xattr_failure();
+}
+
+/* Every name, each ended by a NUL and the last by two, as `__saw_rt_env_all`
+ * has them, for the caller to give back through `__saw_rt_release_text`; a
+ * name is never two NULs, so the end is plain. The list is asked again with
+ * twice the room while the system says it does not fit. NULL has the POSITIVE
+ * tag in `status_out`. */
+char *__saw_rt_fs_attribute_names(long fd, const char *path, long follow, long *status_out) {
+    int at;
+    long refused = saw_xattr_target(fd, path, NULL, &at);
+    if (refused != 0) {
+        status_out[0] = -refused;
+        return NULL;
+    }
+    size_t room = 256;
+    for (;;) {
+        char *names = malloc(room + 2);
+        if (names == NULL) {
+            status_out[0] = __saw_classify_code(ENOMEM);
+            return NULL;
+        }
+        ssize_t got;
+        SAW_RETRY(got, saw_xattr_list(at, path, names, room, follow));
+        if (got >= 0) {
+            names[got] = 0;
+            names[got + 1] = 0;
+            status_out[0] = 0;
+            return names;
+        }
+        int too_small = errno == ERANGE;
+        long failed = too_small ? 0 : saw_xattr_failure();
+        free(names);
+        if (!too_small) {
+            status_out[0] = -failed;
+            return NULL;
+        }
+        room *= 2;
+    }
+}
+
 /* ---- The directory seams ------------------------------------------------
  * A directory held open names what is inside it by one component, so a link
  * somebody swaps in cannot lead a walk out of it. `-1` for a directory is a
