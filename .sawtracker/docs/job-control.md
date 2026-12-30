@@ -600,7 +600,9 @@ With looks, nothing of this matters: whose handler it is, `SA_NOCLDSTOP`, `Comma
 
 **The settings.** `tcgetattr` and `tcsetattr(TCSANOW)` under the same mutex, with `SIGTTOU` blocked as `raw` does it. `TCSANOW`, since the other forms wait for output, and output can be held for ever by a Ctrl-S. An ending process owes nothing: `apply` promises no return, as `raw` does.
 
-**The start in front.** The launch goes through `vfork`, as one with `ignore_signal` does: the child calls `setpgid`, then `tcsetpgrp` with every signal blocked, then `execve`. One way for both hosts (ran on both, `front.c`). macOS could also start it suspended (ran earlier), but that would be a second way. A failed launch puts the front back in the parent.
+**The start in front.** The child calls `setpgid`, then `tcsetpgrp` with every signal blocked, then `execve`. One way for both hosts (ran on both, `front.c`). macOS could also start it suspended (ran earlier), but that would be a second way. A failed launch puts the front back in the parent.
+
+It is made by `fork` and not by `vfork`, as other launches are. **A Ctrl-Z typed after the child took the front and before its `execve` stops it there,** and a parent that `vfork` holds would wait for ever for a child that nobody continues (shown on both hosts, Dec 30). The parent waits for the pipe that reports a failure, by `poll` with a rest of 10 ms, and between two rests asks whether the child is stopped. If it is, the start has succeeded, and the stop is left for `wait_change`. An `execve` that fails after such a stop ends the child with 127. `fork` costs a millisecond or two on macOS, and on Linux a tenth of one, or some 6 for a parent of 4 GB.
 
 # 5. Edges
 
@@ -636,7 +638,12 @@ With looks, nothing of this matters: whose handler it is, `SA_NOCLDSTOP`, `Comma
 | a stopped child dropped without a wait | the panic of today; `detach`, `kill` or `kill_on_drop` | R |
 | `kill()` of a stopped child | ends it at once | M |
 | a shell that is process 1 on Linux | its own group is 1, which `Process.signal_group` must not be given until SL-1505 is mended; section 2 never does | R |
-| `in_foreground` and the program is not found | the front is as it was | S |
+| `in_foreground` and the program is not found, or its `execve` fails | the front is as it was | M L |
+| Ctrl-Z before the child is the program | the start succeeds, the child is `Stopped`, and `fg` lets it go on into its program | M L |
+| the same, and the `execve` then fails | the child ends with 127; the front is the shell's matter | M L |
+| Ctrl-C before the child is the program | the start succeeds, and the child ended by `SIGINT` | M L |
+| Ctrl-Z while the second program of a pipeline starts | the start succeeds, and both are stopped | M L |
+| `in_foreground` of a terminal that is not this process's own | the error, and nothing starts | M L |
 
 # 6. Conformance rows
 
