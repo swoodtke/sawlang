@@ -1,0 +1,19 @@
+// refuses: memory.write-only at 6:5
+// `read()` of a struct holding a `WriteOnly` field through structs declared
+// after the function that reads them (SL-1500)
+
+func reach(address: Int) unsafe -> Outer {
+    UnsafeMemory<Outer, Normal>(address).read()
+}
+
+struct Outer {
+    first: Inner
+}
+
+struct Inner {
+    clear: WriteOnly<UInt32>
+}
+
+func main() {
+    print(0)
+}

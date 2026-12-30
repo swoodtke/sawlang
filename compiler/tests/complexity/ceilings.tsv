@@ -17,3 +17,4 @@ match_tuple_guarded	1600	2.07	0.10
 refused	1600	2.02	0.10
 blocked	1600	2.13	0.11
 undefined	1600	1.40	0.10
+shared	1600	3.89	0.10

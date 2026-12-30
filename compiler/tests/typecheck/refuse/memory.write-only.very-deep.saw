@@ -1,0 +1,19 @@
+// refuses: memory.write-only at 14:13
+// A `WriteOnly` field that only stands inside a hundred tuples, and a read of the
+// whole value (SL-1500)
+
+struct Marked {
+    flag: WriteOnly<UInt32>
+}
+
+struct Deep {
+    below: ((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((Marked,),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),)
+}
+
+func reach(address: Int, value: Deep) unsafe {
+    let _ = UnsafeMemory<Deep, Normal>(address).read()
+}
+
+func main() {
+    print(0)
+}

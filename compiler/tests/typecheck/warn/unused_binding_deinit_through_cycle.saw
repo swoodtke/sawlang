@@ -1,0 +1,38 @@
+// warns: 1
+// lint: unused-binding
+// fix: none
+// `Left` and `Right` hold each other through a `Vector`, and only `Left` holds a
+// type that writes a `deinit`. Dropping a `Right` drops a `Vector<Left>`, so no
+// binding of either type is reported, whichever is asked first: the answer for
+// `Right` that is found while `Left` is still being walked is not final. Only
+// `spare` is reported (SL-1500)
+// message: the binding `spare` is never read
+
+struct Guard {
+    n: Int
+}
+
+extension Guard: NoCopy {
+    func deinit(&var self) {
+        print(self.n)
+    }
+}
+
+struct Left {
+    others: Vector<Right>
+    held: Guard
+}
+
+extension Left: NoCopy {}
+
+struct Right {
+    lefts: Vector<Left>
+}
+
+extension Right: NoCopy {}
+
+func main() {
+    let left = Left(others: Vector<Right>(), held: Guard(n: 1))
+    let right = Right(lefts: Vector<Left>())
+    let spare = 5
+}

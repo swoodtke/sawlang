@@ -1,0 +1,19 @@
+// refuses: memory.read-only at 14:5
+// A `ReadOnly` field that only stands inside a hundred tuples: no depth hides one
+// (SL-1500)
+
+struct Marked {
+    flag: ReadOnly<UInt32>
+}
+
+struct Deep {
+    below: ((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((Marked,),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),)
+}
+
+func reach(address: Int, value: Deep) unsafe {
+    UnsafeMemory<Deep, Normal>(address).write(value)
+}
+
+func main() {
+    print(0)
+}

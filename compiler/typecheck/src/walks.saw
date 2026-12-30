@@ -22,6 +22,19 @@ public static TC_WALK_EXT_SELF: Int = 12
 public static TC_WALK_ENUM: Int = 13
 // Keyed by a type: its representation (`representation`).
 public static TC_WALK_REPRESENTATION: Int = 14
+// Keyed by a type: whether `==` on it compares in place (`compares_in_place`).
+public static TC_WALK_IN_PLACE: Int = 15
+// Keyed by a type: the final answers of the walks over what a value of it holds
+// (`drop_runs_written_deinit`, `holds_arc`, `drop_blocks_through` one above its
+// declaration, `plain_copy_walk`), each written by that function alone.
+public static TC_WALK_DROP_DEINIT: Int = 16
+public static TC_WALK_HOLDS_ARC: Int = 17
+public static TC_WALK_DROP_BLOCKS: Int = 18
+public static TC_WALK_PLAIN_COPY: Int = 19
+// Inline questions: whether a value holds a `ReadOnly` or a `WriteOnly` in its
+// own storage (`holds_memory_marker`).
+public static TC_WALK_READ_ONLY: Int = 20
+public static TC_WALK_WRITE_ONLY: Int = 21
 
 // How deeply a type that a derivation reaches may nest before it is refused
 // (spec, "Instantiation depth is bounded").

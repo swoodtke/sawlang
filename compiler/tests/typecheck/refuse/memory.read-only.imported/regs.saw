@@ -1,0 +1,9 @@
+// The register blocks a driver in another module writes whole.
+
+public struct Outer {
+    public first: Inner
+}
+
+public struct Inner {
+    public status: ReadOnly<UInt32>
+}

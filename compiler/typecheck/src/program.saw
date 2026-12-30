@@ -350,6 +350,11 @@ public struct TcProgram {
     member_first: Vector<Int>  // front: rewritten in place
     member_count: Vector<Int>  // front: rewritten in place
     tiers: Vector<TcTier>
+    // The parameter sets of the masks too wide for a word, by handle: set `i`
+    // is `wide_items` from `wide_starts[i]` to the next start, in order
+    // (`mask_bit`).
+    wide_starts: Vector<Int>
+    wide_items: Vector<Int>
     obligations: Vector<TcObligation>
     // How many of `obligations` are answered; one recorded later waits for
     // the next `check_obligations`. The funnel is closed at each layer's
@@ -850,6 +855,7 @@ public func tc_program(res: ResProgram, target: TcTarget) -> TcProgram {
                       conformances: Vector<TcConformance>(), statuses: Vector<TcStatus>(),
                       members: Vector<TcMember>(), member_first: Vector<Int>(),
                       member_count: Vector<Int>(), tiers: Vector<TcTier>(),
+                      wide_starts: Vector<Int>(), wide_items: Vector<Int>(),
                       obligations: Vector<TcObligation>(), obligations_checked: 0, obligations_open: false,
                       func_nodes: Vector<Int>(), keep_escaping: false,
                       diags: Vector<TcDiag>(), warnings: Vector<TcWarning>(), lint_sites: tc_lint_sites(), lint_allows: Vector<TcLintAllow>(), lend_tops: Vector<Int>(),

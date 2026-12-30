@@ -25,6 +25,7 @@ import sawtypecheck.lint.{Lint}
 import sawtypecheck.nodetable.{TcNodeTable}
 import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.typeops.{TcClient}
+import sawtypecheck.walks.{TC_WALK_DROP_BLOCKS, TcMemo}
 import sawtypecheck.model.{TC_BIND_DEFAULT, TC_CAUSE_BLOCKS_THREAD, TC_CAUSE_PAIRED, TC_EFFECT_BLOCKING, TC_EFFECT_BORROWS,
                                TC_EFFECT_CONSTEXPR, TC_EFFECT_SYNC, TC_FLAG_BLOCKING, TC_FLAG_VARIADIC, TC_FLAG_DEFAULT_BODY, TC_FLAG_SAFE, TC_FLAG_STATIC, TC_FLAG_UNSAFE_WRITTEN, TC_FLAG_WRITTEN_RETURN,
                                TC_FORBID_CLOSURE, TC_FORBID_ERASE, TC_FORBID_ROOT_ERASED, TC_FORBID_ROOT_VALUE,
@@ -2100,16 +2101,34 @@ extension TcProgram {
     // (spec, Blocking drops). A generic type that writes a `deinit` is taken
     // to drop its arguments, since it may hold them through raw storage. This
     // answers only the public declaration's question; the post-mono drop
-    // check decides each real drop. `seen` holds the nominal types on the
-    // way, so a recursive type ends.
+    // check decides each real drop. `seen` holds the nominal and tuple types
+    // met, so a recursive type ends and a type held twice is walked once.
     // ENTRY POINTS:
     //     check_blocking_containment
-    func drop_blocks_through(&var self, t: Int, seen: &var Vector<Int>) -> Int {
+    func drop_blocks_through(&var self, t: Int, seen: &var TcMemo) -> Int {
         if t < 0 {
             return -1
         }
+        let known = self.walks.get(t, TC_WALK_DROP_BLOCKS)
+        if known >= 0 {
+            return known - 1
+        }
+        let top = seen.used == 0
+        let found = self.drop_blocks_through_of(t, &var seen)
+        // A found declaration rests on what was found; none only on what was
+        // met before it, which is all there is once no walk is open above.
+        if found >= 0 || top {
+            self.walks.set(t, TC_WALK_DROP_BLOCKS, found + 1)
+        }
+        found
+    }
+
+    func drop_blocks_through_of(&var self, t: Int, seen: &var TcMemo) -> Int {
         let info = self.types.ty(t)
         if info.kind == TcKind.Tuple {
+            if not seen.mark(t, 0) {
+                return -1
+            }
             var k = 0
             while k < info.count {
                 let element = self.types.arg(t, k)
@@ -2127,14 +2146,10 @@ extension TcProgram {
         if info.kind != TcKind.Nominal {
             return -1
         }
-        var k = 0
-        while k < seen.len() {
-            if seen[k] == t {
-                return -1
-            }
-            k = k + 1
+        if not seen.mark(t, 0) {
+            return -1
         }
-        try! seen.push(t)
+        var k = 0
         let d = info.decl
         if self.blocking_deinit_of(d) >= 0 {
             return d
@@ -2231,7 +2246,7 @@ extension TcProgram {
                 if self.mentions_param(written) {
                     continue
                 }
-                var seen = Vector<Int>()
+                var seen = TcMemo.empty()
                 let blocker = self.drop_blocks_through(written, &var seen)
                 if blocker >= 0 {
                     self.refuse_undeclared_containment(d, m, written, blocker)

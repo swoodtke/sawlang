@@ -385,6 +385,7 @@ INDEX.md, or when an owner is not one of the words below.
 | V114 | slice.not-yet | the intrinsic `__saw_suspend` (then §3.8) |
 | V115 | §3.7 | a stored closure owns its captures; the migrated file is refused first by `type.mismatch`, a migration artifact, `compiler/tests/drops/conformance.tsv` |
 | V116 | §3.7 | a non-escaping closure keeps its stack environment: `compiler/tests/drops/conformance.tsv` |
+| V265 | typecheck | `transfer.implicit-copy`: `tests/corpus/generic_type_late_parameter_decides_tier.saw`; the accepted control is `tests/corpus/generic_type_of_seventy_parameters.saw`; `operator.undefined`: `compiler/tests/typecheck/refuse/operator.undefined.deinit-past-the-word.saw`; `type.infinite-size`: `compiler/tests/typecheck/refuse/type.infinite-size.seventieth-parameter.saw`; an unheld parameter is not counted: `tests/corpus/generic_type_unheld_late_parameter_stays_copy.saw` |
 
 ## Places (`borrows` / `lend`)
 

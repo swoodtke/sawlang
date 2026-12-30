@@ -1,0 +1,46 @@
+// refuses: effect.blocking-drop-undeclared at 9:15
+// errors: 4
+// message: `Outer` is public and its drop blocks its thread
+// `Left` and `Right` hold each other through a `Vector`, and only `Left` holds a
+// type with a `blocking` `deinit`. `Outer` asks about `Left` first, so `Right` is
+// met while `Left` is still being walked; the answer found for it there is not
+// final, and `Other`, which holds only a `Right`, is refused as well (SL-1500)
+
+public struct Outer {
+    left: Left
+}
+
+extension Outer: NoCopy {}
+
+public struct Left {
+    others: Vector<Right>
+    blocker: Blocker
+}
+
+extension Left: NoCopy {}
+
+public struct Right {
+    lefts: Vector<Left>
+}
+
+extension Right: NoCopy {}
+
+public struct Other {
+    right: Right
+}
+
+extension Other: NoCopy {}
+
+public struct Blocker {
+    n: Int
+}
+
+extension Blocker: NoCopy {
+    func deinit(&var self) blocking {
+        print(self.n)
+    }
+}
+
+func main() {
+    print(0)
+}

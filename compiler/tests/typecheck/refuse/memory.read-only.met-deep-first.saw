@@ -1,0 +1,20 @@
+// refuses: memory.read-only at 15:5
+// A struct with a `ReadOnly` field that a walk of the type meets first inside 63
+// tuples and then as a field: how deep a type is met first hides nothing (SL-1500)
+
+struct Marked {
+    flag: ReadOnly<UInt32>
+}
+
+struct Deep {
+    below: (((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((Marked,),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),)
+    beside: Marked
+}
+
+func reach(address: Int, value: Deep) unsafe {
+    UnsafeMemory<Deep, Normal>(address).write(value)
+}
+
+func main() {
+    print(0)
+}

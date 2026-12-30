@@ -1,0 +1,50 @@
+// warns: 1
+// lint: unused-binding
+// fix: none
+// `Linked` and `Looped` hold each other through a `Vector`, and only `Linked`
+// holds an `Arc`. A write that stores either is no lost write, whichever is
+// asked first: the answer for `Looped` that is found while `Linked` is still
+// being walked is not final. Only `plain.n = 3` is reported (SL-1500)
+// message: `plain.n = 3` is a lost write
+
+struct Linked {
+    others: Vector<Looped>
+    shared: Arc<Int>
+}
+
+extension Linked: NoCopy {}
+
+struct Looped {
+    links: Vector<Linked>
+}
+
+extension Looped: NoCopy {}
+
+struct Holder {
+    first: Linked
+    second: Looped
+    n: Int
+}
+
+extension Holder: NoCopy {}
+
+func make_linked() -> Linked {
+    Linked(others: Vector<Looped>(), shared: try! Arc(value: 1))
+}
+
+func make_looped() -> Looped {
+    Looped(links: Vector<Linked>())
+}
+
+func make_holder() -> Holder {
+    Holder(first: make_linked(), second: make_looped(), n: 0)
+}
+
+func main() {
+    var asked_first = make_holder()
+    asked_first.first = make_linked()
+    var asked_second = make_holder()
+    asked_second.second = make_looped()
+    var plain = make_holder()
+    plain.n = 3
+}

@@ -36,7 +36,7 @@ import sawtypecheck.model.{TC_BIND_DEFAULT, TC_EFFECT_BORROWS_SYNC, TC_CAUSE_BLO
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.signatures.{TcContext}
 import sawtypecheck.spell.{tc_effects_text}
-import sawtypecheck.tier.{tc_bit}
+import sawtypecheck.tier.{tc_max}
 import sawtypecheck.typeops.{TcClient}
 import sawtypecheck.types.{TC_HOLDS_PARAM, TcKind}
 import sawtypecheck.walks.{TcMemo, tc_memo}
@@ -2003,7 +2003,7 @@ extension TcProgram {
                 var ok = true
                 var k = 0
                 while k < info.count {
-                    if (rule.mask & tc_bit(k)) != 0 {
+                    if self.mask_has(rule.mask, k) {
                         let a = self.types.arg(t, k)
                         if not self.copy_needs_in(a, site, origin, &var acc, &var seen) {
                             ok = false

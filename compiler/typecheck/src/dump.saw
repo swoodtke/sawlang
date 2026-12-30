@@ -14,7 +14,7 @@ import sawtypecheck.program.{TcProgram}
 import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.strings.{TcStringPosition}
 import sawtypecheck.summaries.{tc_solve_summaries}
-import sawtypecheck.tier.{tc_bit}
+import sawtypecheck.tier.{tc_max}
 import sawtypecheck.types.{TcKind}
 
 // Module `m`'s dump, with `visible` each module's extension set.
@@ -545,7 +545,7 @@ extension TcProgram {
             let s = self.sigs[d]
             var k = 0
             while k < s.generic_count {
-                if (tier.mask & tc_bit(k)) != 0 {
+                if self.mask_has(tier.mask, k) {
                     let g = self.generics[s.generic_first + k]
                     try! out.append(" ")
                     try! out.append(self.name_text(g.name))

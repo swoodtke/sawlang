@@ -12,7 +12,7 @@ import sawtypecheck.signatures.{TcContext}
 // For the extension writing `tier_of_decl`.
 import sawtypecheck.tier.{tc_max}
 import sawtypecheck.types.{TC_HOLDS_ERROR, TcKind, tc_kind_wraps}
-import sawtypecheck.walks.{TC_WALK_COPIES, TC_WALK_REPRESENTATION}
+import sawtypecheck.walks.{TC_WALK_COPIES, TC_WALK_IN_PLACE, TC_WALK_REPRESENTATION}
 
 // What asks an expected type to be peeled: each takes some types as they are
 // and looks through the rest (SL:architecture §3.4, "Peeling").
@@ -588,8 +588,7 @@ extension TcProgram {
                 }
                 var k = 0
                 while k < info.count {
-                    let bit = 1 << k
-                    if (rule.mask & bit) != 0 {
+                    if self.mask_has(rule.mask, k) {
                         let a = self.types.arg(t, k)
                         if not self.copies_silently(a) {
                             return false
@@ -703,6 +702,19 @@ extension TcProgram {
     //     builtin_comparable
     //     memory_comparison (compiler/llvm)
     public func compares_in_place(&var self, t: Int) -> Bool {
+        let known = self.walks.get(t, TC_WALK_IN_PLACE)
+        if known >= 0 {
+            return known == 1
+        }
+        let answer = self.compares_in_place_of(t)
+        self.walks.set(t, TC_WALK_IN_PLACE, if answer { 1 } else { 0 })
+        answer
+    }
+
+    // The answer is a function of the type and the declarations alone, and a
+    // part is judged before the whole, so no answer is written while a walk
+    // above it is open.
+    func compares_in_place_of(&var self, t: Int) -> Bool {
         let info = self.types.ty(t)
         if info.kind == TcKind.Tuple {
             var k = 0

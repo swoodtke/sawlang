@@ -1837,7 +1837,10 @@ generic_struct_deinit.saw	pass	judged by its own directives	-
 generic_struct_field_assign.saw	pass	judged by its own directives	-
 generic_struct_literal_retains_fields.saw	pass	judged by its own directives	-
 generic_tuple_result_single.saw	pass	judged by its own directives	-
+generic_type_late_parameter_decides_tier.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `generic_type_late_parameter_decides_tier.Wide<Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, In
+generic_type_of_seventy_parameters.saw	pass	judged by its own directives	-
 generic_type_param_shadows_type_name.saw	pass	judged by its own directives	-
+generic_type_unheld_late_parameter_stays_copy.saw	pass	judged by its own directives	-
 generics_multi_param.saw	pass	judged by its own directives	-
 generics_simple.saw	pass	judged by its own directives	-
 glob_import_conformance.saw	pass	judged by its own directives	-

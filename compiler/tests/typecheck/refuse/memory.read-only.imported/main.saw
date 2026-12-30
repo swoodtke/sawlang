@@ -1,0 +1,13 @@
+// refuses: memory.read-only at 8:5
+// `write(v)` of a struct whose `ReadOnly` field stands in another module's
+// struct, two levels down (SL-1500)
+
+import regs.{Outer}
+
+func reach(address: Int, value: Outer) unsafe {
+    UnsafeMemory<Outer, Normal>(address).write(value)
+}
+
+func main() {
+    print(0)
+}

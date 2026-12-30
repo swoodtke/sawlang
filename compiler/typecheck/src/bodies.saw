@@ -60,7 +60,7 @@ import sawtypecheck.types.{TC_CONST_ADOPT, TC_CONST_CAST, TC_CONST_NEG, TC_CONST
                                TC_HOLDS_PARAM, TC_HOLDS_UNFOLDED, TcKind, tc_const_op_of, tc_kind_wraps}
 // For the extension writing `record_unreachable`.
 import sawtypecheck.unreachable as _
-import sawtypecheck.walks.{TC_INSTANTIATION_DEPTH, TcMemo, tc_memo}
+import sawtypecheck.walks.{TcMemo, tc_memo}
 
 // A constant over const parameters as typecheck's type for it, `t`, and the
 // integer type its value has, `ty`; `t` is -1 outside what folds per instance
@@ -13953,7 +13953,7 @@ extension TcProgram {
             self.refuse(e, rule, msg.build())
             return
         }
-        if marker < 0 && self.holds_memory_marker(element, forbidden, 0) {
+        if marker < 0 && self.holds_memory_marker(element, reads) {
             var msg = StringBuilder()
             try! msg.append("`")
             try! msg.append(call)
@@ -13986,56 +13986,6 @@ extension TcProgram {
         }
         let d = self.nominal_decl(t)
         d >= 0 && (d == self.known.unsafe_pointer || d == self.known.unsafe_const_pointer)
-    }
-
-    // Whether a value of type `t` holds marker `marker` (`ReadOnly` or
-    // `WriteOnly`) in its own storage, in a field, a tuple's or an array's
-    // element.
-    func holds_memory_marker(&var self, t: Int, marker: Int, depth: Int) -> Bool {
-        if t < 0 || marker < 0 || depth > TC_INSTANTIATION_DEPTH {
-            return false
-        }
-        let info = self.types.ty(t)
-        if info.kind == TcKind.Array {
-            return self.holds_memory_marker(info.b, marker, depth + 1)
-        }
-        if info.kind == TcKind.Tuple {
-            var k = 0
-            while k < info.count {
-                let part = self.types.arg(t, k)
-                if self.holds_memory_marker(part, marker, depth + 1) {
-                    return true
-                }
-                k = k + 1
-            }
-            return false
-        }
-        if info.kind != TcKind.Nominal || info.decl < 0 {
-            return false
-        }
-        if info.decl == marker {
-            return true
-        }
-        if not self.is_struct_decl(info.decl) {
-            return false
-        }
-        let members = self.members_of(info.decl)
-        var k = 0
-        while k < members.len() {
-            let m = members[k]
-            k = k + 1
-            if self.res.decls[m].kind != ResDeclKind.Field {
-                continue
-            }
-            self.build_decl(m)
-            let written = self.sigs[m].result
-            let s = TcSubst(owner: info.decl, args: self.nominal_args(t))
-            let ft = self.subst(written, &s)
-            if self.holds_memory_marker(ft, marker, depth + 1) {
-                return true
-            }
-        }
-        false
     }
 
     // `Box<any Trait, A>.make(v)`, the erasing construction (spec, `any

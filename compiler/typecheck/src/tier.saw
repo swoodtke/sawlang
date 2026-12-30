@@ -19,7 +19,8 @@ import sawtypecheck.signatures.{TcContext}
 import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.types.{TC_HOLDS_ERROR, TcKind}
 import sawtypecheck.walks.{TC_INSTANTIATION_DEPTH, TC_WALK_CELL, TC_WALK_DEPTH_REFUSED, TC_WALK_ENUM,
-                           TC_WALK_RULE_BASE, TC_WALK_TRIVIAL, TcMemo, tc_memo}
+                           TC_WALK_PLAIN_COPY, TC_WALK_READ_ONLY, TC_WALK_RULE_BASE, TC_WALK_TRIVIAL,
+                           TC_WALK_WRITE_ONLY, TcMemo, tc_memo}
 
 // Every nominal type's Copy tier, `layer`'s computed.
 public func tc_compute_tiers(p: &var TcProgram, layer: &FrontLayer) {
@@ -39,8 +40,10 @@ public func tc_check_containment(p: &var TcProgram, layer: &FrontLayer) {
 static TC_TIER_UNSEEN: Int = 0
 static TC_TIER_COMPUTING: Int = 1
 static TC_TIER_DONE: Int = 2
-// A tier rule's mask holds one bit per parameter index below this.
-static TC_MASK_BITS: Int = 62
+// A mask of parameter indices is a word of one bit per index below this, or,
+// with TC_MASK_WIDE set, a handle to a set in the program's wide table.
+static TC_MASK_BITS: Int = 60
+static TC_MASK_WIDE: Int = 1 << 60
 // A declaration's inline rule while it is being built.
 static TC_RULE_BUILDING: Int = -2
 // A `satisfies` pair's state past the frame indices: decided, either way,
@@ -65,15 +68,144 @@ public func tc_max(a: Int, b: Int) -> Int {
     b
 }
 
-// The mask bit of parameter index `k`, or 0 past the mask's width.
-public func tc_bit(k: Int) -> Int {
-    if k < 0 || k >= TC_MASK_BITS {
-        return 0
-    }
-    1 << k
-}
-
 extension TcProgram {
+    // THE MASK FUNNEL: a set of parameter indices, as the word its indices all
+    // fit in or, once one does not, a handle to an interned sorted set, so
+    // equal sets are equal Ints and a type of any number of parameters has an
+    // exact rule. A handle is never made for a set the word holds.
+    // ENTRY POINTS:
+    //     mask_bit
+    //     mask_union
+    //     mask_has
+    //     mask_elements
+    public func mask_bit(&var self, k: Int) -> Int {
+        if k < 0 {
+            return 0
+        }
+        if k < TC_MASK_BITS {
+            return 1 << k
+        }
+        var one = Vector<Int>()
+        try! one.push(k)
+        self.intern_mask(&one)
+    }
+
+    public func mask_union(&var self, a: Int, b: Int) -> Int {
+        if a < TC_MASK_WIDE && b < TC_MASK_WIDE {
+            return a | b
+        }
+        if a == b || b == 0 {
+            return a
+        }
+        if a == 0 {
+            return b
+        }
+        let left = self.mask_elements(a)
+        let right = self.mask_elements(b)
+        var merged = Vector<Int>()
+        var i = 0
+        var j = 0
+        while i < left.len() || j < right.len() {
+            if j == right.len() || (i < left.len() && left[i] < right[j]) {
+                try! merged.push(left[i])
+                i = i + 1
+            } else if i == left.len() || right[j] < left[i] {
+                try! merged.push(right[j])
+                j = j + 1
+            } else {
+                try! merged.push(left[i])
+                i = i + 1
+                j = j + 1
+            }
+        }
+        self.intern_mask(&merged)
+    }
+
+    // Parameters 0 and 1: `Result`'s rule.
+    func mask_pair(&var self) -> Int {
+        let first = self.mask_bit(0)
+        let second = self.mask_bit(1)
+        self.mask_union(first, second)
+    }
+
+    public func mask_has(&self, m: Int, k: Int) -> Bool {
+        if k < 0 {
+            return false
+        }
+        if m < TC_MASK_WIDE {
+            return k < TC_MASK_BITS && ((m >> k) & 1) != 0
+        }
+        let at = m - TC_MASK_WIDE
+        let end = self.wide_end(at)
+        var j = self.wide_starts[at]
+        while j < end {
+            if self.wide_items[j] >= k {
+                return self.wide_items[j] == k
+            }
+            j = j + 1
+        }
+        false
+    }
+
+    // The indices of mask `m`, ascending.
+    public func mask_elements(&self, m: Int) -> Vector<Int> {
+        var out = Vector<Int>()
+        if m < TC_MASK_WIDE {
+            var k = 0
+            while k < TC_MASK_BITS {
+                if ((m >> k) & 1) != 0 {
+                    try! out.push(k)
+                }
+                k = k + 1
+            }
+            return move out
+        }
+        let at = m - TC_MASK_WIDE
+        let end = self.wide_end(at)
+        var j = self.wide_starts[at]
+        while j < end {
+            try! out.push(self.wide_items[j])
+            j = j + 1
+        }
+        move out
+    }
+
+    func wide_end(&self, at: Int) -> Int {
+        if at + 1 < self.wide_starts.len() {
+            return self.wide_starts[at + 1]
+        }
+        self.wide_items.len()
+    }
+
+    // The handle of the sorted set `items`, which holds an index the word
+    // does not, made on first use.
+    func intern_mask(&var self, items: &Vector<Int>) -> Int {
+        var at = 0
+        while at < self.wide_starts.len() {
+            let start = self.wide_starts[at]
+            let end = self.wide_end(at)
+            if end - start == items.len() {
+                var same = true
+                var j = 0
+                while j < items.len() && same {
+                    same = self.wide_items[start + j] == items[j]
+                    j = j + 1
+                }
+                if same {
+                    return TC_MASK_WIDE + at
+                }
+            }
+            at = at + 1
+        }
+        try! self.wide_starts.push(self.wide_items.len())
+        var j = 0
+        while j < items.len() {
+            try! self.wide_items.push(items[j])
+            j = j + 1
+        }
+        TC_MASK_WIDE + at
+    }
+
     // Every nominal type's tier, in declaration order. An earlier layer's
     // are computed already, and no conformance of a later layer can give one
     // a policy, which only its defining file declares.
@@ -168,10 +300,10 @@ extension TcProgram {
         }
         let info = self.res.decls[d]
         if d == self.known.optional {
-            return TcTier(base: TC_TIER_COPY, mask: tc_bit(0), declared: false)
+            return TcTier(base: TC_TIER_COPY, mask: self.mask_bit(0), declared: false)
         }
         if d == self.known.result {
-            return TcTier(base: TC_TIER_COPY, mask: tc_bit(0) | tc_bit(1), declared: false)
+            return TcTier(base: TC_TIER_COPY, mask: self.mask_pair(), declared: false)
         }
         if info.kind == ResDeclKind.Primitive || info.node < 0 {
             return TcTier(base: TC_TIER_COPY, mask: 0, declared: false)
@@ -188,7 +320,7 @@ extension TcProgram {
                 if s.result >= 0 {
                     let part = self.member_tier(s.result, d)
                     base = tc_max(base, part.base)
-                    mask = mask | part.mask
+                    mask = self.mask_union(mask, part.mask)
                 }
             } else if mi.kind == ResDeclKind.Case {
                 let s = self.sigs[m]
@@ -197,7 +329,7 @@ extension TcProgram {
                     let p = self.params[s.param_first + j]
                     let part = self.member_tier(p.ty, d)
                     base = tc_max(base, part.base)
-                    mask = mask | part.mask
+                    mask = self.mask_union(mask, part.mask)
                     j = j + 1
                 }
             }
@@ -235,11 +367,11 @@ extension TcProgram {
                 var mask = 0
                 var k = 0
                 while k < info.count {
-                    if (rule.mask & tc_bit(k)) != 0 {
+                    if self.mask_has(rule.mask, k) {
                         let arg = self.types.arg(t, k)
                         let part = self.type_tier_in(arg, cls, &var parts)
                         base = tc_max(base, part.base)
-                        mask = mask | part.mask
+                        mask = self.mask_union(mask, part.mask)
                     }
                     k = k + 1
                 }
@@ -247,7 +379,7 @@ extension TcProgram {
             },
             case Param -> {
                 if info.decl == cls {
-                    return TcTier(base: TC_TIER_COPY, mask: tc_bit(info.a), declared: false)
+                    return TcTier(base: TC_TIER_COPY, mask: self.mask_bit(info.a), declared: false)
                 }
                 TcTier(base: TC_TIER_NOCOPY, mask: 0, declared: false)
             },
@@ -259,7 +391,7 @@ extension TcProgram {
                     let arg = self.types.arg(t, k)
                     let part = self.type_tier_in(arg, cls, &var parts)
                     base = tc_max(base, part.base)
-                    mask = mask | part.mask
+                    mask = self.mask_union(mask, part.mask)
                     k = k + 1
                 }
                 TcTier(base: base, mask: mask, declared: false)
@@ -405,15 +537,15 @@ extension TcProgram {
     }
 }
 
-// The inline walks: `is_cell_carrying`, `is_trivial` and `holds_enum`, one
-// memoized walk keyed by TypeId over what a value holds inline. A type's
-// summary is (holds, mask): for the cell and an enum, whether it holds one
-// and which type parameters it holds inline, through which it might; for
-// triviality, whether it can be trivial and which parameters must be. A
-// generic declaration's rule is its members' summary over its own
-// parameters, so an instance is its declaration's rule with its arguments'
-// summaries in place, and the walk never substitutes into a member. A
-// declaration met while its own rule is being built holds itself inline,
+// The inline walks: `is_cell_carrying`, `is_trivial`, `holds_enum` and
+// `holds_memory_marker`, one memoized walk keyed by TypeId over what a value
+// holds inline. A type's summary is (holds, mask): for the cell, an enum and a
+// marker, whether it holds one and which type parameters it holds inline,
+// through which it might; for triviality, whether it can be trivial and which
+// parameters must be. A generic declaration's rule is its members' summary
+// over its own parameters, so an instance is its declaration's rule with its
+// arguments' summaries in place, and the walk never substitutes into a member.
+// A declaration met while its own rule is being built holds itself inline,
 // which `check_finite_size` refuses, so that meeting adds nothing.
 extension TcProgram {
     func inline_summary(&var self, t: Int, q: Int) -> Int {
@@ -438,7 +570,8 @@ extension TcProgram {
                 var k = 0
                 while k < info.count {
                     let part = self.types.arg(t, k)
-                    s = tc_summary_join(s, self.inline_summary(part, q), any_part)
+                    let held = self.inline_summary(part, q)
+                    s = self.summary_join(s, held, any_part)
                     k = k + 1
                 }
                 s
@@ -446,13 +579,7 @@ extension TcProgram {
             case Array -> self.inline_summary(info.b, q),
             case Nominal -> self.nominal_summary(t, q),
             case Param -> {
-                let bit = tc_bit(info.a)
-                if bit == 0 {
-                    // Past the mask's width a parameter cannot be named, so
-                    // it answers the refusing side.
-                    return tc_summary(any_part, 0)
-                }
-                tc_summary(not any_part, bit)
+                tc_summary(not any_part, self.mask_bit(info.a))
             },
             case Ref -> tc_summary(false, 0),
             case Slice -> tc_summary(false, 0),
@@ -482,6 +609,13 @@ extension TcProgram {
             if pointer || d == k.func_pointer || self.res.decls[d].kind == ResDeclKind.Primitive {
                 return tc_summary(false, 0)
             }
+        } else if q == TC_WALK_READ_ONLY || q == TC_WALK_WRITE_ONLY {
+            if d == (if q == TC_WALK_READ_ONLY { k.read_only } else { k.write_only }) {
+                return tc_summary(true, 0)
+            }
+            if self.res.decls[d].kind != ResDeclKind.Struct {
+                return tc_summary(false, 0)
+            }
         } else {
             if d == k.string {
                 return tc_summary(false, 0)
@@ -502,9 +636,10 @@ extension TcProgram {
         var s = tc_summary(tc_summary_holds(rule), 0)
         var j = 0
         while j < info.count {
-            if (tc_summary_mask(rule) & tc_bit(j)) != 0 {
+            if self.mask_has(tc_summary_mask(rule), j) {
                 let arg = self.types.arg(t, j)
-                s = tc_summary_join(s, self.inline_summary(arg, q), any_part)
+                let held = self.inline_summary(arg, q)
+                s = self.summary_join(s, held, any_part)
             }
             j = j + 1
         }
@@ -537,15 +672,17 @@ extension TcProgram {
                 if q == TC_WALK_TRIVIAL {
                     ft = self.member_type(ft)
                 }
-                s = tc_summary_join(s, self.inline_summary(ft, q), any_part)
+                let held = self.inline_summary(ft, q)
+                s = self.summary_join(s, held, any_part)
             } else if mi.kind == ResDeclKind.Case {
                 if q == TC_WALK_TRIVIAL && ms.param_count > 0 {
-                    s = tc_summary_join(s, tc_summary(false, 0), false)
+                    s = self.summary_join(s, tc_summary(false, 0), false)
                 }
                 var j = 0
                 while j < ms.param_count && any_part {
                     let p = self.params[ms.param_first + j]
-                    s = tc_summary_join(s, self.inline_summary(p.ty, q), true)
+                    let held = self.inline_summary(p.ty, q)
+                    s = self.summary_join(s, held, true)
                     j = j + 1
                 }
             }
@@ -571,14 +708,16 @@ func tc_summary_mask(s: Int) -> Int {
     s >> 1
 }
 
-// Two summaries joined: an existence question holds when either part does,
-// a question over every part when both do.
-func tc_summary_join(a: Int, b: Int, any_part: Bool) -> Int {
-    let mask = tc_summary_mask(a) | tc_summary_mask(b)
-    if any_part {
-        return tc_summary(tc_summary_holds(a) || tc_summary_holds(b), mask)
+extension TcProgram {
+    // Two summaries joined: an existence question holds when either part does,
+    // a question over every part when both do.
+    func summary_join(&var self, a: Int, b: Int, any_part: Bool) -> Int {
+        let mask = self.mask_union(tc_summary_mask(a), tc_summary_mask(b))
+        if any_part {
+            return tc_summary(tc_summary_holds(a) || tc_summary_holds(b), mask)
+        }
+        tc_summary(tc_summary_holds(a) && tc_summary_holds(b), mask)
     }
-    tc_summary(tc_summary_holds(a) && tc_summary_holds(b), mask)
 }
 
 // One `satisfies` question: each (type, trait) pair it asks, its answer or the
@@ -1069,7 +1208,7 @@ extension TcProgram {
         }
         var k = 0
         while k < info.count {
-            if (rule.mask & tc_bit(k)) != 0 {
+            if self.mask_has(rule.mask, k) {
                 let arg = self.types.arg(t, k)
                 let c = self.known.copy
                 if not self.satisfies_in(arg, c, env_decl, env_ext, &var run) {
@@ -1179,16 +1318,36 @@ extension TcProgram {
     // ENTRY POINTS:
     //     partial_getitem_of (MIR)
     public func copy_is_plain_memory(&var self, t: Int) -> Bool {
-        var seen = Vector<Int>()
+        var seen = TcMemo.empty()
         self.plain_copy_walk(t, &var seen)
     }
 
-    func plain_copy_walk(&var self, t: Int, seen: &var Vector<Int>) -> Bool {
+    func plain_copy_walk(&var self, t: Int, seen: &var TcMemo) -> Bool {
         if t < 0 {
             return false
         }
+        let known = self.walks.get(t, TC_WALK_PLAIN_COPY)
+        if known >= 0 {
+            return known == 1
+        }
+        let top = seen.used == 0
+        let answer = self.plain_copy_walk_of(t, &var seen)
+        // A false answer rests on what was found; a true one only on what was
+        // met before it, which is all there is once no walk is open above.
+        if not answer || top {
+            self.walks.set(t, TC_WALK_PLAIN_COPY, if answer { 1 } else { 0 })
+        }
+        answer
+    }
+
+    func plain_copy_walk_of(&var self, t: Int, seen: &var TcMemo) -> Bool {
         let info = self.types.ty(t)
         if info.kind == TcKind.Tuple {
+            // A tuple met again is in progress or was walked to a true answer,
+            // since a false one ended the whole walk.
+            if not seen.mark(t, 0) {
+                return true
+            }
             var k = 0
             while k < info.count {
                 if not self.plain_copy_walk(self.types.arg(t, k), &var seen) {
@@ -1221,17 +1380,12 @@ extension TcProgram {
         if deinit_name >= 0 && self.has_written_deinit(d, deinit_name) {
             return false
         }
-        var k = 0
-        while k < seen.len() {
-            if seen[k] == t {
-                return true
-            }
-            k = k + 1
+        if not seen.mark(t, 0) {
+            return true
         }
-        try! seen.push(t)
         let sub = TcSubst(owner: d, args: self.nominal_args(t))
         let members = self.members_of(d)
-        k = 0
+        var k = 0
         while k < members.len() {
             let m = members[k]
             k = k + 1
@@ -1266,6 +1420,17 @@ extension TcProgram {
             return false
         }
         tc_summary_holds(self.inline_summary(t, TC_WALK_ENUM))
+    }
+
+    // Whether a value of type `t` holds the field marker that forbids the access,
+    // `WriteOnly` for a read and `ReadOnly` for a write, in its own storage: `t`
+    // itself, or one in a struct's field, a tuple's or an array's element, however
+    // deep. An enum is no memory a view reaches, so its payloads are not asked.
+    public func holds_memory_marker(&var self, t: Int, reads: Bool) -> Bool {
+        if t < 0 {
+            return false
+        }
+        tc_summary_holds(self.inline_summary(t, if reads { TC_WALK_WRITE_ONLY } else { TC_WALK_READ_ONLY }))
     }
 
     // Whether `t` is trivially copyable for some arguments of the type

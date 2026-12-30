@@ -21,7 +21,7 @@ import sawtypecheck.program.{TcProgram}
 import sawtypecheck.tier.{tc_compute_tiers}
 import sawtypecheck.typeops.{TcClient}
 import sawtypecheck.types.{TcKind}
-import sawtypecheck.walks.{TcMemo}
+import sawtypecheck.walks.{TC_WALK_DROP_DEINIT, TC_WALK_HOLDS_ARC, TcMemo}
 
 // Records a finding for each module-private declaration of `layer` that
 // nothing in its module names.
@@ -396,7 +396,7 @@ extension TcProgram {
                 if (assigned[leaf] || lost >= 0) && (self.kind_of(self.local_types[leaf]) == TcKind.Ref || self.lent_bindings[leaf]) {
                     continue
                 }
-                var seen = Vector<Int>()
+                var seen = TcMemo.empty()
                 if self.drop_runs_written_deinit(self.local_types[leaf], &var seen) {
                     continue
                 }
@@ -512,17 +512,36 @@ extension TcProgram {
     // Whether dropping a value of type `t` runs a `deinit` someone wrote, which
     // a value that is only held and dropped is for. A std container's own
     // `deinit` frees storage, so it counts through what it holds; a generic
-    // type's arguments are taken as held. `seen` holds the nominal types on
-    // the way, so a recursive type ends.
-    func drop_runs_written_deinit(&var self, t: Int, seen: &var Vector<Int>) -> Bool {
+    // type's arguments are taken as held. `seen` holds the nominal and tuple
+    // types met, so a recursive type ends and a type held twice is walked once
+    // (a met type was searched in full and found nothing, or this returned).
+    func drop_runs_written_deinit(&var self, t: Int, seen: &var TcMemo) -> Bool {
         if t < 0 {
             return false
         }
+        let known = self.walks.get(t, TC_WALK_DROP_DEINIT)
+        if known >= 0 {
+            return known == 1
+        }
+        let top = seen.used == 0
+        let answer = self.drop_runs_written_deinit_of(t, &var seen)
+        // A true answer rests on what was found; a false one only on what was
+        // met before it, which is all there is once no walk is open above.
+        if answer || top {
+            self.walks.set(t, TC_WALK_DROP_DEINIT, if answer { 1 } else { 0 })
+        }
+        answer
+    }
+
+    func drop_runs_written_deinit_of(&var self, t: Int, seen: &var TcMemo) -> Bool {
         let info = self.types.ty(t)
         if info.kind == TcKind.Any {
             return true
         }
         if info.kind == TcKind.Tuple {
+            if not seen.mark(t, 0) {
+                return false
+            }
             var k = 0
             while k < info.count {
                 if self.drop_runs_written_deinit(self.types.arg(t, k), &var seen) {
@@ -538,14 +557,10 @@ extension TcProgram {
         if info.kind != TcKind.Nominal {
             return false
         }
-        var k = 0
-        while k < seen.len() {
-            if seen[k] == t {
-                return false
-            }
-            k = k + 1
+        if not seen.mark(t, 0) {
+            return false
         }
-        try! seen.push(t)
+        var k = 0
         let d = info.decl
         let name = self.res.names.find("deinit")
         let written = name >= 0 && self.has_written_deinit(d, name)
@@ -580,7 +595,7 @@ extension TcProgram {
     // holders see it: `with_unique` asks whether there are any. A `?.` target
     // has no type of its own part, so the value's type is asked too.
     func writes_arc(&var self, write: Int) -> Bool {
-        var seen = Vector<Int>()
+        var seen = TcMemo.empty()
         let t = self.expr_types[self.res.first_node_child(write)]
         let inner = self.referent(t)
         self.holds_arc(if inner >= 0 { inner } else { t }, &var seen) ||
@@ -589,11 +604,26 @@ extension TcProgram {
 
     // Whether a value of type `t` holds an `Arc`. `seen` holds the types on the
     // way, so a recursive type ends.
-    func holds_arc(&var self, t: Int, seen: &var Vector<Int>) -> Bool {
-        if t < 0 || tc_contains(&seen, t) {
+    func holds_arc(&var self, t: Int, seen: &var TcMemo) -> Bool {
+        if t < 0 {
             return false
         }
-        try! seen.push(t)
+        let known = self.walks.get(t, TC_WALK_HOLDS_ARC)
+        if known >= 0 {
+            return known == 1
+        }
+        let top = seen.used == 0
+        let answer = self.holds_arc_of(t, &var seen)
+        if answer || top {
+            self.walks.set(t, TC_WALK_HOLDS_ARC, if answer { 1 } else { 0 })
+        }
+        answer
+    }
+
+    func holds_arc_of(&var self, t: Int, seen: &var TcMemo) -> Bool {
+        if not seen.mark(t, 0) {
+            return false
+        }
         let info = self.types.ty(t)
         if info.kind == TcKind.Array {
             return self.holds_arc(info.b, &var seen)

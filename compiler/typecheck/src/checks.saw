@@ -20,7 +20,7 @@ import sawtypecheck.model.{TC_EFFECT_BORROWS, TC_EFFECT_CONSUMES, TC_EFFECT_SYNC
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.signatures.{TcContext}
 import sawtypecheck.spell.{tc_effects_text}
-import sawtypecheck.tier.{tc_bit}
+import sawtypecheck.tier.{tc_max}
 import sawtypecheck.typeops.{TcClient}
 import sawtypecheck.types.{TcKind}
 import sawtypecheck.walks.{TcMemo, tc_memo}
@@ -247,7 +247,8 @@ extension TcProgram {
             let parts = self.inline_parts(members[k])
             var j = 0
             while j < parts.len() {
-                mask = mask | self.inline_mask_walk(parts[j], &var c, build, &var memo)
+                let walked = self.inline_mask_walk(parts[j], &var c, build, &var memo)
+                mask = self.mask_union(mask, walked)
                 j = j + 1
             }
             k = k + 1
@@ -270,7 +271,7 @@ extension TcProgram {
         let info = self.types.ty(t)
         var mask = 0
         if info.kind == TcKind.Param {
-            mask = tc_bit(info.a)
+            mask = self.mask_bit(info.a)
         } else if info.kind == TcKind.Array {
             mask = self.inline_mask_walk(info.b, &var c, build, &var memo)
         } else if info.kind == TcKind.Tuple || info.kind == TcKind.Nominal {
@@ -291,9 +292,10 @@ extension TcProgram {
             }
             var k = 0
             while k < info.count {
-                if held < 0 || (held & tc_bit(k)) != 0 {
+                if held < 0 || self.mask_has(held, k) {
                     let arg = self.types.arg(t, k)
-                    mask = mask | self.inline_mask_walk(arg, &var c, build, &var memo)
+                    let walked = self.inline_mask_walk(arg, &var c, build, &var memo)
+                    mask = self.mask_union(mask, walked)
                 }
                 k = k + 1
             }
@@ -328,7 +330,7 @@ extension TcProgram {
         }
         var k = 0
         while k < info.count {
-            if held < 0 || (held & tc_bit(k)) != 0 {
+            if held < 0 || self.mask_has(held, k) {
                 let arg = self.types.arg(t, k)
                 self.collect_inline_edges(arg, &var c, &var seen)
             }

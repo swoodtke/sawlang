@@ -21,10 +21,13 @@ shape, each beside the same small `main` so that only the construct grows.
     undefined  N functions, each naming one name that is nowhere and lies near
                a function's: the search for a `did you mean` must not compare
                each miss with every name in scope
+    shared   N levels of a tuple that holds the level before it twice, of a
+             leaf with no size, then silent copies and a destructuring of the top:
+             each distinct type is judged once
 """
 
 SHAPES = ("ctor", "lets", "calls", "match", "params", "yields", "match_mixed", "match_tuple_guarded", "refused", "blocked",
-          "undefined")
+          "undefined", "shared")
 # The exit status of a shape's build, 0 where it is not named.
 STATUS = {"refused": 1, "blocked": 1, "undefined": 1}
 
@@ -69,6 +72,12 @@ def program(shape, n):
         for k in range(n):
             lines += ["    task.yield_now()", "    total = total + %d" % k]
         lines += ["    total", "}", "", "func main() {", "    let t = Task.spawn(f(3))", "    let _ = t.join()", "}", ""]
+        return "\n".join(lines)
+    if shape == "shared":
+        lines = ["struct Leaf {}", "", "func main() {", "    let a0 = Leaf()"]
+        lines += ["    let a%d = (a%d, a%d)" % (k, k - 1, k - 1) for k in range(1, n + 1)]
+        lines += ["    let copy_one = a%d" % n, "    let copy_two = a%d" % n, "    let (left, right) = a%d" % n,
+                  "    print(1)", "}", ""]
         return "\n".join(lines)
     lines = list(_HEAD)
     if shape == "ctor":
