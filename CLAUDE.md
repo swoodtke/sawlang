@@ -73,8 +73,10 @@ One user builds or runs in the VM at a time: `sync`, `run-lane`, `lane`, `seed` 
 `hold -- CMD...` take its `flock` first (a waiter names the holder; `status`
 shows it; `shell` never waits; a session without this tool uses
 `flock /tmp/sawlang-vm.lock COMMAND...`). `status` also shows the VM's free
-space and each clone's size; `sync`, `run-lane`,
-`lane` and `seed` refuse under 2 GiB free; `remove-clone NAME` removes
+space and each clone's size; `sync` and `seed` refuse under 2 GiB free,
+`run-lane` and `lane` under 5 GiB (the run lane deletes what a passed case
+wrote; `SAW_LANE_KEEP_OUTPUT=1` keeps it all, which that floor does not cover);
+`remove-clone NAME` removes
 `~/sawlang/NAME` (the checkout's own clone only with `--self`). Run
 VM-side git through `tools/linux.py`, never in a hand-written `limactl shell`.
 The battery's `linux` lane (`tools/linux.py lane`) runs both arches and SKIPS

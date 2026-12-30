@@ -740,6 +740,18 @@ the ones with no other pin.
   run` failure, and a program stating only `// exits: 0` does not
   (`check_vacuous_program`).
 
+A case that passes takes its files out of `.build/run-lane` with it: a
+program's or probe's binary, `.ll`, `.dSYM` and C helper object
+(`discard_build`), and everything a serial check made there (`settled`), but
+for `runtime-a`, which `check_runtime_object_stable` still reads and then
+removes. A case that fails keeps its files until the next run, which empties the
+directory as it starts, by name too. The run's object cache goes with a
+run that passes, and a run that passes ends with the directory empty:
+`check_nothing_left` fails it otherwise, naming what is there, so a new kind of
+probe that forgets to clean up is found. `SAW_LANE_KEEP_OUTPUT`, set
+non-empty, keeps everything, for a person who looks into a case; the Linux
+VM's floor of free space (`tools/linux.py`) does not cover a run that keeps it.
+
 ### The 32-bit word check
 
 `word32_ir.py` holds the backend to the 32-bit word of riscv32 and of

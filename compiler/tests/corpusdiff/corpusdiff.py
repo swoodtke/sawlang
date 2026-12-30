@@ -39,6 +39,7 @@ import child_groups  # noqa: E402
 import expect  # noqa: E402
 import gate_jobs  # noqa: E402
 import gate_report  # noqa: E402
+import lane_output  # noqa: E402
 import own_judge  # noqa: E402
 import patch_gate  # noqa: E402
 
@@ -53,6 +54,9 @@ RUN_KINDS = ("success", "panic")
 PASS_KEY = "judged by its own directives"
 RESULT_COLUMNS = ("path", "bucket", "key", "detail")
 BUCKETS = ("pass", "refused", "crash", "wrong", "link", "xfail", "nondeterministic", "slow")
+# The buckets a program's build output is read for no more once it is in one:
+# the others stay in `.build/corpusdiff/bin` for a person to look at (SAW_LANE_KEEP_OUTPUT keeps all).
+SETTLED_BUCKETS = ("pass", "refused", "xfail")
 QUICK_WITHOUT_BASELINE = 20
 # The moves the gate prints; the report file holds them all.
 GATE_LINES = 40
@@ -299,6 +303,8 @@ def measure(path, scale=1):
     bucket, key, detail = verdict
     if bucket == "pass":
         key = PASS_KEY
+    if bucket in SETTLED_BUCKETS:
+        lane_output.discard_build(binary)
     return dict(result, bucket=bucket, key=key, detail=detail)
 
 

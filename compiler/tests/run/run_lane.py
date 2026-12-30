@@ -147,6 +147,7 @@ import build  # noqa: E402
 import child_groups  # noqa: E402
 import gate_jobs  # noqa: E402
 import gate_report  # noqa: E402
+import lane_output  # noqa: E402
 import leaks_probe  # noqa: E402
 
 sys.path.insert(0, HERE)
@@ -173,6 +174,50 @@ def set_target(triple):
     global TARGET, OUT
     TARGET = triple
     OUT = os.path.join(REPO, ".build", "run-lane" + ("-" + triple if triple else ""))
+
+# What `check_runtime` writes and `check_runtime_object_stable` reads again.
+RUNTIME_STABLE_INPUTS = ("runtime-a",)
+# A case that passes takes its files with it (`lane_output.discard_build`,
+# `settled`) and a clean run ends with the directory empty
+# (`check_nothing_left`); `SAW_LANE_KEEP_OUTPUT` keeps everything.
+discard_build = lane_output.discard_build
+keeping_output = lane_output.keeping
+remove_path = lane_output.remove_path
+
+
+def settled(check, failures, counts, held=(), release=()):
+    """Runs `check`, and when it adds no failure removes what it newly left
+    in `OUT`, but for the names in `held`, which a later check reads, and
+    with the names in `release`, which an earlier one left for this one. The
+    serial checks write there under names of their own, so the directory's
+    listing before and after is what a check made. A check that failed keeps
+    all of it, since its message names it.
+
+    ENTRY POINTS:
+        run
+        run_check
+        check_probes
+    """
+    before = set(os.listdir(OUT)) if os.path.isdir(OUT) else set()
+    already = len(failures)
+    check(failures, counts)
+    if len(failures) != already or keeping_output():
+        return
+    for name in (set(os.listdir(OUT)) - before - set(held)) | set(release):
+        remove_path(os.path.join(OUT, name))
+
+
+def check_nothing_left(failures):
+    """A run with no failure leaves `OUT` empty: a check or a probe kind that
+    writes a file and does not discard it is found here, by name."""
+    if failures or keeping_output():
+        return
+    left = sorted(os.listdir(OUT)) if os.path.isdir(OUT) else []
+    if left:
+        failures.append("run lane: %d files or directories of passed cases are left in %s, which should hold "
+                        "nothing: %s" % (len(left), rel(OUT), ", ".join(left[:12])))
+
+
 RUN_TIMEOUT = 20
 # How long a program may take that states what it prints. The limit is there for one that
 # hangs, and never for one that is slow because the host is busy.
@@ -345,6 +390,7 @@ def check_case(src):
             return ["run %s: due, expected %s first, got %s"
                     % (rel(src), "a `// refuses: RULE at L:C` line" if refuses is None
                        else "%s at %s" % refuses, "nothing" if found is None else "%s at %s" % found)], "fail"
+        discard_build(new)
         return [], "due"
     header = probe_header(src)
     problems = program_problems(src, header)
@@ -366,6 +412,9 @@ def check_case(src):
         why = "a binary timed out" if code is None else run_failure(header, code, out, err, strict_stderr=True)
         if why is not None:
             failures.append("run %s %s: %s" % (rel(src), speed, why))
+    if not failures:
+        discard_build(new)
+        discard_build(fast)
     return failures, "fail" if failures else "pass"
 
 
@@ -4816,6 +4865,7 @@ def held_probe(src, header):
     leaks_skipped = False
     for speed in header["speeds"][0].split():
         where = "run %s %s" % (rel(src), speed)
+        problems_before = len(failures) + len(ll_failures) + len(leak_failures)
         # build_new's naming; a refused build writes no `.ll`, so a stale one
         # must not stand in for it.
         ll = os.path.join(OUT, name + (".new" if speed == "-O0" else ".new" + speed[1:]) + ".ll")
@@ -4844,6 +4894,8 @@ def held_probe(src, header):
                 else:
                     leak_failures += found
         ll_failures += ll_problems(where, ll, header)
+        if len(failures) + len(ll_failures) + len(leak_failures) == problems_before:
+            discard_build(binary)
     counts = {}
     if not failures:
         counts[PROBE_COUNTS[kind]] = 1
@@ -10868,7 +10920,7 @@ def check_probes(failures, counts, names=None):
         if problems:
             failures.extend(problems)
             continue
-        CUSTOM_PROBES[base](failures, counts)
+        settled(CUSTOM_PROBES[base], failures, counts)
 
 
 TWIN_COUNT = "run checks left to run.py's own run under the twin"
@@ -10915,7 +10967,7 @@ def run_check(check, failures, counts):
     if under_twin() and any(check is left_out and whole for left_out, whole, _ in NOT_UNDER_TWIN):
         left_to_runpy(counts)
         return
-    check(failures, counts)
+    settled(check, failures, counts)
 
 
 def check_twin_table(failures, counts):
@@ -10931,6 +10983,10 @@ def run(names=None, write=False):
         why = leaks_probe.problem()
         if why:
             return ["run lane: nothing was run: %s" % why], {}, []
+    if not keeping_output():
+        # An earlier run leaves the files of a case that failed, or all it had
+        # when it was stopped. `check_nothing_left` would blame this run for them.
+        remove_path(OUT)
     os.makedirs(OUT, exist_ok=True)
     # Every build the lane makes (its own pins, and every program, split under
     # `SAWC_CODEGEN_UNITS=module`) shares a cache of this run's own, never the
@@ -10957,53 +11013,56 @@ def run(names=None, write=False):
         for rule in ll_rules():
             if rule not in covered:
                 failures.append("run rule %s: no due program is refused by it" % rule)
-        check_vacuous_program(failures, counts)
-        check_pinned_ir(failures, counts, write)
-        check_noalias(failures, counts, write)
-        check_param_align(failures, counts, write)
-        check_debug_shape(failures, counts, write)
-        check_site_verdicts(failures, counts)
-        check_symbolization(failures, counts)
-        check_foreign_targets(failures, counts)
-        check_clang_choice(failures, counts)
-        check_clang_probes(failures, counts)
-        check_sawc_tools(failures, counts)
-        check_target_cpu(failures, counts)
-        word32_ir.check(failures, counts)
-        float_lowering.check(failures, counts)
-        builtin_lowering.check(failures, counts)
-        check_runtime(failures, counts)
-        check_runtime_object_stable(failures, counts)
-        check_default_std_root(failures, counts)
-        check_default_output(failures, counts)
-        check_scratch_files(failures, counts)
-        check_non_ascii_names(failures, counts)
+        settled(check_vacuous_program, failures, counts)
+        settled(lambda f, c: check_pinned_ir(f, c, write), failures, counts)
+        settled(lambda f, c: check_noalias(f, c, write), failures, counts)
+        settled(lambda f, c: check_param_align(f, c, write), failures, counts)
+        settled(lambda f, c: check_debug_shape(f, c, write), failures, counts)
+        settled(check_site_verdicts, failures, counts)
+        settled(check_symbolization, failures, counts)
+        settled(check_foreign_targets, failures, counts)
+        settled(check_clang_choice, failures, counts)
+        settled(check_clang_probes, failures, counts)
+        settled(check_sawc_tools, failures, counts)
+        settled(check_target_cpu, failures, counts)
+        settled(word32_ir.check, failures, counts)
+        settled(float_lowering.check, failures, counts)
+        settled(builtin_lowering.check, failures, counts)
+        settled(check_runtime, failures, counts, held=RUNTIME_STABLE_INPUTS)
+        settled(check_runtime_object_stable, failures, counts, release=RUNTIME_STABLE_INPUTS)
+        settled(check_default_std_root, failures, counts)
+        settled(check_default_output, failures, counts)
+        settled(check_scratch_files, failures, counts)
+        settled(check_non_ascii_names, failures, counts)
         run_check(check_build_id, failures, counts)
-        check_time_stages(failures, counts)
-        check_codegen_units(failures, counts)
-        check_default_codegen_units(failures, counts)
-        check_unit_stability(failures, counts)
-        check_split_object(failures, counts)
-        check_placed_symbols(failures, counts)
-        check_exported_placed_link(failures, counts)
-        check_sha256(failures, counts)
-        check_xtensa_pool_headers(failures, counts)
+        settled(check_time_stages, failures, counts)
+        settled(check_codegen_units, failures, counts)
+        settled(check_default_codegen_units, failures, counts)
+        settled(check_unit_stability, failures, counts)
+        settled(check_split_object, failures, counts)
+        settled(check_placed_symbols, failures, counts)
+        settled(check_exported_placed_link, failures, counts)
+        settled(check_sha256, failures, counts)
+        settled(check_xtensa_pool_headers, failures, counts)
         run_check(check_object_cache, failures, counts)
         run_check(check_front_cache, failures, counts)
-        check_front_cache_manifest(failures, counts)
-        check_front_cache_differential(failures, counts)
-        check_front_included(failures, counts)
-        check_include_module(failures, counts)
+        settled(check_front_cache_manifest, failures, counts)
+        settled(check_front_cache_differential, failures, counts)
+        settled(check_front_included, failures, counts)
+        settled(check_include_module, failures, counts)
         run_check(check_front_layers, failures, counts)
-        check_front_layer_edits(failures, counts)
-        check_front_scan_text(failures, counts)
-        check_front_shared_writers(failures, counts)
-        check_long_accessor(failures, counts)
-        check_deep_match(failures, counts)
+        settled(check_front_layer_edits, failures, counts)
+        settled(check_front_scan_text, failures, counts)
+        settled(check_front_shared_writers, failures, counts)
+        settled(check_long_accessor, failures, counts)
+        settled(check_deep_match, failures, counts)
         run_check(check_link_arguments, failures, counts)
-        check_link_refusals(failures, counts)
-        check_twin_table(failures, counts)
+        settled(check_link_refusals, failures, counts)
+        settled(check_twin_table, failures, counts)
     check_probes(failures, counts, names)
+    if not failures and not keeping_output():
+        shutil.rmtree(OBJECT_CACHE, ignore_errors=True)
+    check_nothing_left(failures)
     return failures, counts, dues
 
 

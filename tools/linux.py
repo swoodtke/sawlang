@@ -44,8 +44,13 @@ that both sides reach it, whichever checkout, directory or process tree they run
 from. A lock is not taken again by a command that runs under one (`hold`'s CMD
 inherits `SAWLANG_VM_LOCK_HELD`).
 
-`sync`, `run-lane`, `lane` and `seed` refuse while the VM has under
-`LOW_SPACE_BYTES` free, naming the clones; `remove-clone` frees one.
+`sync` and `seed` refuse while the VM has under `LOW_SPACE_BYTES` free, and
+`run-lane` and `lane` while it has under `RUN_LANE_BYTES`, which holds the
+lane's peak (the clone and the stage builds included) with room; each says how
+much there is and what the command needs, naming the clones. `remove-clone` frees
+one. The run lane deletes what a passed case wrote as it goes, and a whole
+run of it removes every earlier run's outputs first, so the second arch of
+`lane` starts on none of the first's.
 
 The host checkout is mounted read-only, so the VM builds in a clone on its own
 disk, `~/sawlang/<checkout name>`. `sync` carries COMMITS: the clone is checked
@@ -86,8 +91,12 @@ EXIT_LIMA_FAILED = 4
 # The clone's venv gets the Mac's Python minor.
 PYTHON = "3.14"
 UV = "$HOME/.local/bin/uv"
-# The VM's free space under which sync, run-lane, lane and seed refuse.
+# The VM's free space under which sync and seed refuse.
 LOW_SPACE_BYTES = 2 * 2 ** 30
+# And run-lane and lane: the lane's peak (the clone, the stage builds, and the
+# run lane's own directory), with room beside it. SAW_LANE_KEEP_OUTPUT keeps
+# a whole lane's files, which this floor does not cover (SL-1510).
+RUN_LANE_BYTES = 5 * 2 ** 30
 # What names a clone `remove-clone` may remove: one path segment.
 CLONE_NAME = re.compile(r"[A-Za-z0-9_.-]+")
 # Each arch the run lane runs on, and the target sawc cross-builds for it:
@@ -382,16 +391,16 @@ def disk_lines():
     return lines
 
 
-def require_space():
+def require_space(needed=LOW_SPACE_BYTES, what="syncs or builds"):
     """Refuses, naming the clones, while the VM's free space is under
-    `LOW_SPACE_BYTES`: a sync or a build into a full disk fails half way."""
+    `needed`: a sync or a build into a full disk fails half way."""
     free = free_bytes()
-    if free >= LOW_SPACE_BYTES:
+    if free >= needed:
         return
     clones = ", ".join("%s (%s)" % (name, gib(mib * 2 ** 20)) for name, mib in clone_sizes()) or "none"
-    raise VmError("linux: the VM has %s free on /, under the %s this tool wants before it syncs or builds; "
+    raise VmError("linux: the VM has %s free on /, under the %s this tool wants before it %s; "
                   "clones: %s; remove one with `tools/linux.py remove-clone NAME`"
-                  % (gib(free), gib(LOW_SPACE_BYTES), clones))
+                  % (gib(free), gib(needed), what, clones))
 
 
 def host_git(args):
@@ -486,11 +495,11 @@ def has_clone(dest):
     return r.returncode == 0
 
 
-def sync(record):
+def sync(record, needed=LOW_SPACE_BYTES, what="syncs or builds"):
     """The VM's clone of this checkout, brought to its HEAD; its path.
     Every command that syncs (`sync`, `run-lane`, `lane`, `seed`) reaches the
-    disk check here, before it does anything."""
-    require_space()
+    disk check here, before it does anything, with the space it needs."""
+    require_space(needed, what)
     common = git_directory()
     sha = host_git(["rev-parse", "HEAD"])
     if host_git(["status", "--porcelain", "--untracked-files=no"]):
@@ -608,10 +617,10 @@ def command_run_lane(record, args):
         print("linux: --arch is one of %s" % ", ".join(ARCHES))
         return 2
     target = ARCHES[arch]
-    dest = sync(record)
+    dest = sync(record, RUN_LANE_BYTES, "builds the stages and runs the run lane")
     if not names:
-        # The whole lane's programs of the other arch, or of an earlier run, would
-        # lie on top of this one's in the VM's disk; a named run reuses them.
+        # The lane empties its own directory as it starts; the other arch's would
+        # lie on top of it in the VM's disk.
         run_in_vm(["bash", "-c", "rm -rf .build/run-lane*"], workdir=dest)
     stages = [".venv/bin/python", "compiler/tools/build.py"] + (["--runtime", target] if target else [])
     build = run_in_vm(stages, workdir=dest, capture=True)

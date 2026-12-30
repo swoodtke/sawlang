@@ -132,6 +132,8 @@ esac
 exit 0
 """
 GIB = 2 ** 30
+# What `run-lane` and `lane` need free, in GiB, as linux.py spells it.
+RUN_LANE_FLOOR = "5.0"
 
 
 def run_disk(args, avail, tag, no_git=False):
@@ -166,13 +168,24 @@ def check_disk(failures):
         if text not in said:
             failures.append("`status` does not print %r: %s" % (text, said.strip()[:300]))
     for command in (["sync"], ["run-lane"], ["seed"], ["lane"]):
+        floor = "2.0" if command[0] in ("sync", "seed") else RUN_LANE_FLOOR
         code, said, calls = run_disk(command, GIB, "low-" + command[0])
-        if code == 0 or "under the 2.0 GiB" not in said or "old (2.9 GiB), new (1.0 GiB)" not in said \
-                or "remove-clone NAME" not in said:
-            failures.append("`%s` with 1 GiB free exits %d, and does not refuse naming the clones: %s"
-                            % (command[0], code, said.strip()[:300]))
+        if code == 0 or "1.0 GiB free" not in said or "under the %s GiB" % floor not in said \
+                or "old (2.9 GiB), new (1.0 GiB)" not in said or "remove-clone NAME" not in said:
+            failures.append("`%s` with 1 GiB free exits %d, and does not refuse naming the clones, how much there "
+                            "is and the %s GiB it needs: %s" % (command[0], code, floor, said.strip()[:300]))
         if any(call.startswith("[bash]") or call.startswith("[git]") for call in calls):
             failures.append("`%s` with 1 GiB free still syncs: %r" % (command[0], calls))
+    # Between the two floors: a sync goes on, a run of the lane is refused.
+    between = (2 * GIB + int(float(RUN_LANE_FLOOR) * GIB)) // 2
+    for command in (["run-lane"], ["lane"]):
+        code, said, calls = run_disk(command, between, "between-" + command[0])
+        if code == 0 or "under the %s GiB" % RUN_LANE_FLOOR not in said or any(call.startswith("[git]") for call in calls):
+            failures.append("`%s` with %.1f GiB free exits %d and is not refused for the lane's floor: %s"
+                            % (command[0], between / GIB, code, said.strip()[:300]))
+    code, said, calls = run_disk(["sync"], between, "between-sync")
+    if "under the" in said:
+        failures.append("`sync` with %.1f GiB free is refused: %s" % (between / GIB, said.strip()[:300]))
     code, said, calls = run_disk(["sync"], 5 * GIB, "enough")
     # The stub has no mounts, so a sync that gets past the check sends a bundle.
     if "under the" in said or "[sync][-]" not in "".join(calls):

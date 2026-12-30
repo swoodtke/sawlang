@@ -70,9 +70,11 @@ TESTS = os.path.dirname(HERE)
 COMPILER = os.path.dirname(TESTS)
 REPO = os.path.dirname(COMPILER)
 sys.path.insert(0, os.path.join(COMPILER, "tools"))
+sys.path.append(os.path.join(REPO, "tools"))
 sys.path.insert(0, HERE)
 
 import build  # noqa: E402
+import lane_output  # noqa: E402
 from client import Client, Ended, Text, path_of, uri_of  # noqa: E402
 
 WORK = os.path.join(REPO, ".build", "lsp-lane")
@@ -510,6 +512,10 @@ def run(names=()):
         counts["lsp names in half-written programs"] = broken.check_cases(lane, copy, os.path.join(WORK, "cases"))[0]
         counts["lsp lint files"], counts["lsp lint findings"] = lint_oracle.check(lane, copy, WORK, REPO)
         counts["lsp checks"] = lane.checks
+    if not lane.failures:
+        # The sessions' copies, their caches and the compiler's copy are read by nothing after the checks.
+        if not lane_output.keeping():
+            lane_output.remove_path(WORK)
     return lane.failures, counts
 
 

@@ -676,6 +676,31 @@ fixpoint lane builds the driver's `.ll` with Stage 2 under the switch on a
 fresh cache. `compiler/tests/run.py`'s `front_parts` step fails while the
 generated slicer is stale.
 
+### What a run leaves on the disk
+
+A lane builds a program, runs it and judges the run, and reads the files the
+build wrote (the binary, its `.ll`, its `.dSYM`) once. A case that passes
+removes them, through `tools/lane_output.py`; a case that fails keeps them,
+since its message names the case. `SAW_LANE_KEEP_OUTPUT`, set non-empty, keeps
+every file, for a person who looks into a case. What each lane keeps:
+
+- The run lane removes a program's or probe's build as the case passes
+  (`discard_build`), and the working directory of each serial check when the
+  check passes (`settled`), but for `runtime-a`, which
+  `check_runtime_object_stable` reads and then removes. A run that passes
+  begins and ends with `.build/run-lane` empty (so look at a failed case's files
+  before the next run), and `check_nothing_left` fails a run
+  that does not, naming what is there, so a new kind of probe that forgets to
+  clean up is found. Its object cache goes with a run that passes.
+- Corpusdiff removes the build of a program judged `pass`, `refused` or `xfail`
+  and keeps the others' in `.build/corpusdiff/bin`.
+- The std lane, the lsp lane, the sanitize lane and the Blade lane remove their
+  directories when they pass. Blade's own `blade/.build` and each library's
+  stay: they are what `blade test` and a self-build make there.
+- `compiler/tools/build.py` removes the `.ll` a stage's link leaves beside it.
+- A gate's sawc cache is bounded by sawc's own limits (compiler/README.md,
+  "split build"), and goes with the gate.
+
 ### How many workers the gate uses
 
 One setting sizes every pool the gate runs: `SAW_GATE_JOBS`, read through

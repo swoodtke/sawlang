@@ -97,6 +97,7 @@ sys.path.insert(0, TESTS)
 import build  # noqa: E402
 import fixture_headers  # noqa: E402
 import gate_jobs  # noqa: E402
+import lane_output  # noqa: E402
 import std_layers  # noqa: E402
 import std_cone  # noqa: E402
 import subset_check  # noqa: E402
@@ -1382,6 +1383,9 @@ def run(write=False):
     build.guarded(failures, "std parking cones", check_parking_cones, failures, counts)
     build.guarded(failures, "std driver", check_driver, failures, counts, write)
     check_layers(failures, counts)
+    if not failures and not lane_output.keeping():
+        # Every program built here is judged by its own run; a failure keeps the lot.
+        lane_output.remove_path(OUT)
     return failures, counts
 
 

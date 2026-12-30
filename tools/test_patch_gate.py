@@ -408,6 +408,35 @@ def check_leaks_probe():
         why = leaks_probe.problem(stub("broken", "echo 'no permission' >&2\nexit 3\n"))
         check(why and "(exit 3)" in why and "no permission" in why, "a `leaks` that reports nothing is taken: %s" % why)
     check_run_lane_leaks()
+    check_run_lane_start()
+
+
+def check_run_lane_start():
+    """A run of the run lane is not blamed for the files that an earlier one
+    left, and removes them; with `SAW_LANE_KEEP_OUTPUT` it leaves them. The name
+    is no case's, so nothing is built."""
+    variables = ("SAWC_CACHE_DIR", "SAW_LANE_CACHE_DIR", "SAW_LANE_KEEP_OUTPUT")
+    saved = run_lane.OUT, run_lane.OBJECT_CACHE, {name: os.environ.get(name) for name in variables}
+    with tempfile.TemporaryDirectory() as work:
+        try:
+            run_lane.OUT = os.path.join(work, "run-lane")
+            run_lane.OBJECT_CACHE = os.path.join(run_lane.OUT, "object-cache-run")
+            for keep, want in (("", []), ("1", ["earlier.new.ll"])):
+                os.environ["SAW_LANE_KEEP_OUTPUT"] = keep
+                os.makedirs(run_lane.OUT, exist_ok=True)
+                with open(os.path.join(run_lane.OUT, "earlier.new.ll"), "w") as fh:
+                    fh.write("of a case that failed\n")
+                failures, _, _ = run_lane.run(["no_such_case"])
+                left = sorted(os.listdir(run_lane.OUT))
+                check(not failures and left == want, "a run over an earlier one's file, SAW_LANE_KEEP_OUTPUT=%r: failures %s, left %s"
+                      % (keep, failures[:2], left))
+        finally:
+            run_lane.OUT, run_lane.OBJECT_CACHE, before = saved
+            for name, value in before.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
 
 
 def check_run_lane_leaks():

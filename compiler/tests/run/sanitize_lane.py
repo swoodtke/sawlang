@@ -39,6 +39,7 @@ sys.path.append(os.path.join(REPO, "tools"))
 
 import build  # noqa: E402
 import gate_jobs  # noqa: E402
+import lane_output  # noqa: E402
 import run_lane  # noqa: E402
 
 OUT = os.path.join(REPO, ".build", "sanitize-lane")
@@ -240,6 +241,9 @@ def run(names=None):
         failures.extend(found)
         if not found:
             counts["sanitizer injections reported at the access"] = 1
+    if not failures and not lane_output.keeping():
+        # Each program's two builds are judged by their runs alone; a failure keeps the lot.
+        lane_output.remove_path(OUT)
     return failures, counts
 
 

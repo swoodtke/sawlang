@@ -112,6 +112,7 @@ SUITE_INPUTS = {
         "compiler/tests/fixpoint/twin.py",
         "tools/child_groups.py",
         "tools/gate_jobs.py",            # its worker budget
+        "tools/lane_output.py",          # what a passed program leaves
     ),
     "blade": SAWC_SOURCES + (
         "blade/",                        # the package manager it builds, tests and self-builds
@@ -120,6 +121,7 @@ SUITE_INPUTS = {
         "tools/blade_lane.py",           # the lane
         "tools/child_groups.py",
         "tools/gate_jobs.py",
+        "tools/lane_output.py",
         "tools/pseudo_terminal.py",
     ),
     "freestanding": (
@@ -145,6 +147,7 @@ SUITE_INPUTS = {
         "tools/blade_lane.py",
         "tools/child_groups.py",
         "tools/gate_jobs.py",
+        "tools/lane_output.py",
         "tools/pseudo_terminal.py",
     ),
 }

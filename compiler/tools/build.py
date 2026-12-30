@@ -276,6 +276,13 @@ def link_driver(compiler, out):
                        capture_output=True, text=True, timeout=LINK_TIMEOUT)
     if r.returncode != 0:
         return (r.stdout + r.stderr).strip()[-600:] or "it exited %d" % r.returncode
+    # The driver's whole-module `.ll` is large and nothing reads it again;
+    # `SAW_LANE_KEEP_OUTPUT` keeps it, as it keeps a lane's files (SL-1510).
+    if not os.environ.get("SAW_LANE_KEEP_OUTPUT"):
+        try:
+            os.remove(out + ".ll")
+        except FileNotFoundError:
+            pass
     return ""
 
 

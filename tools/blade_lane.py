@@ -114,6 +114,7 @@ sys.path.insert(0, os.path.join(REPO, "tools"))
 import build  # noqa: E402
 import child_groups  # noqa: E402
 import gate_report  # noqa: E402
+import lane_output  # noqa: E402
 import patch_gate  # noqa: E402
 import pseudo_terminal  # noqa: E402
 
@@ -5767,6 +5768,9 @@ def lane(only=()):
              expect="Created")
         step("blade run", [SELF_BUILT, "run"], SMOKE_TIMEOUT_S, cwd=os.path.join(SMOKE_DIR, SMOKE_PACKAGE),
              expect="Hello, %s!" % SMOKE_PACKAGE)
+        # Each check built what it judged under WORK_DIR and read it once; a failure keeps the lot.
+        if not lane_output.keeping():
+            shutil.rmtree(WORK_DIR, ignore_errors=True)
     except Failure as e:
         print("blade: FAIL: %s" % e)
         gate_report.record(str(e))
