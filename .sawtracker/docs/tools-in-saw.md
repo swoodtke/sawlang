@@ -2,7 +2,11 @@
 
 Marks: **RAN** = a program compiled and ran here; **READ** = I read the source or docs; **SUPPOSE** = my guess, with what would confirm it. The machine was busy (load 19 to 35, other sessions building), so every time below is a rough figure and only ratios on the same run mean something.
 
-**The lead's note.** Read whole; the nine decisions are with the owner and none is taken. The estimate of 55 days and the days in part 5 are line counts divided by a person's pace, so do not plan by them: what sets the pace is the number of patches, at about an hour of gate each, one at a time, and the shadow period. The table's columns "needs" and "run by" are text matches.
+**Ruled.** Owner, Dec 30: yes to all nine decisions as recommended. Two points by the lead, where the text was wrong or left a choice open:
+- **`tools/gate_status.py` stays** and is ported with the lock's tools: `tools/suite_lock.sh` runs it for `--yield-to-gate`, and `tools/test_suite_lock.py` tests it. The text of decision 8 says that nothing uses it, which is wrong.
+- **`tests/freestanding/gen_atomics_widths.py` stays in Python** as a generator: its output is committed, and no tool depends on it.
+
+**The lead's note.** The estimate of 55 days and the days in part 5 are line counts divided by a person's pace, so do not plan by them: what sets the pace is the number of patches, at about an hour of gate each, one at a time, and the shadow period. The table's columns "needs" and "run by" are text matches.
 
 ## Page 1: for the owner
 
