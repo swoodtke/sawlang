@@ -5,6 +5,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <sched.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdatomic.h>
@@ -192,7 +193,7 @@ long probe_arranged(void) {
 
 static struct stat standard[4];
 static char home[1024];
-static atomic_int stop, wrong_fd, wrong_directory, wrong_hup, looks, epipes, other_errors, other_errno;
+static atomic_int stop, ready, wrong_fd, wrong_directory, wrong_hup, looks, epipes, other_errors, other_errno;
 static pthread_t lookers[3], sender;
 static int sending;
 
@@ -202,6 +203,7 @@ static void *looker(void *unused) {
     int dead[2] = {-1, -1};
     /* Under load the table of open files may be full: a thread with no pipe writes nothing. */
     if (pipe(dead) == 0) close(dead[0]);
+    atomic_fetch_add(&ready, 1);
     while (!atomic_load(&stop)) {
         struct stat now;
         for (int fd = 1; fd <= 3; fd++) {
@@ -241,7 +243,11 @@ void probe_lookers_start(long hang_up) {
     (void)!getcwd(home, sizeof home);
     for (int fd = 1; fd <= 3; fd++) fstat(fd, &standard[fd]);
     atomic_store(&stop, 0);
+    atomic_store(&ready, 0);
     for (int i = 0; i < 3; i++) pthread_create(&lookers[i], NULL, looker, NULL);
+    /* A launch has a copy of the descriptors while it tries, so a read end closed meanwhile is
+     * open until it has gone: each looker's is closed before the first launch. */
+    while (atomic_load(&ready) < 3) sched_yield();
     sending = hang_up != 0;
     if (sending) pthread_create(&sender, NULL, hanger, NULL);
 }

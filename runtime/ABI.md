@@ -1809,15 +1809,17 @@ parent that stays; flags `1` and `16` read as they do there. A request outside t
 **After a failure this process is as it was.** Its other threads never see a descriptor, the
 directory or a mask of theirs changed, also while the call tries. What they can notice until
 it has failed: a raw terminal is cooked (step 3); a signal the request ignores is ignored by
-the whole process (steps 4 and 5); and on Linux one that is ignored now, and is not to be,
-has a handler that does nothing, which a thread that asks for the disposition sees, and a
-descriptor that a thread closes meanwhile is open in the launch's own table until it has
-failed, so the other end of a pipe learns of the close that much later (step 5). Changing
-this process's files and directory and putting them back does not meet that, since another
-thread that writes a file, or asks for the directory, in that time uses the new program's.
-The system changes only what the new program gets (seen: 500 failures under three threads
-that look at descriptors 1 to 3, the directory and a disposition changed none of them, where
-the change-and-undo form was seen changed 3,190 times). What it does not do:
+the whole process (steps 4 and 5); on Linux one that is ignored now, and is not to be, has a
+handler that does nothing, which a thread that asks for the disposition sees (step 5); and a
+descriptor that a thread closes meanwhile is open in the table the launch has of its own
+until it has failed, so the other end of a pipe learns of the close that much later. The
+last is so beside any start of a program, on both systems and with close-on-exec set: a
+start copies the table before it closes what it must not hand on. Changing this process's
+files and directory and putting them back does not meet that, since another thread that
+writes a file, or asks for the directory, in that time uses the new program's. The system
+changes only what the new program gets (seen: 500 failures under three threads that look at
+descriptors 1 to 3, the directory and a disposition changed none of them, where the
+change-and-undo form was seen changed 3,190 times). What it does not do:
 `__saw_keep_ended_children` is not called, so a child that has ended is as it was; nothing
 is flushed, closed or run in this process, and on success nothing of it is cleaned up. The
 hosted body is `__saw_launch_in_place` in `shim.c`. In order:

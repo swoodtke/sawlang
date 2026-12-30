@@ -1510,11 +1510,12 @@ extension Command {
     /// Returns the error `spawn()` would give, naming `exec` where it names
     /// `spawn`, with this process as it was. While the call tries, other threads can
     /// notice that a raw terminal is not raw and that a signal named by
-    /// `ignore_signal` is ignored, and on Linux a pipe that one of them closes
-    /// meanwhile ends for its other side only once the call has failed. On macOS the call
-    /// needs a free descriptor for each file it gives on, so near the limit it can be
-    /// `ResourcesExhausted` where `spawn()` runs the program. The command can be used
-    /// again, by `exec` or `spawn`, with the files it was given to pass still in place. A command with a pipe, a new
+    /// `ignore_signal` is ignored, and a pipe that one of them closes meanwhile ends
+    /// for its other side a moment later, as beside any start of a program. On macOS
+    /// the call needs a free descriptor for each file it gives on, so near the limit it
+    /// can be `ResourcesExhausted` where `spawn()` runs the program. The command can be
+    /// used again, by `exec` or `spawn`, with the files it was given to pass still in
+    /// place. A command with a pipe, a new
     /// group or session, or `kill_on_drop` is `InvalidArgument` and nothing is
     /// tried, since each needs a parent that stays. Where the system cannot go
     /// back, a program that is damaged ends this process by a signal.

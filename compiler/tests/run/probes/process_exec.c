@@ -247,8 +247,8 @@ void probe_lookers_start(long hang_up) {
     atomic_store(&stop, 0);
     atomic_store(&ready, 0);
     for (int i = 0; i < 3; i++) pthread_create(&lookers[i], NULL, looker, NULL);
-    /* On Linux a launch has a copy of the descriptors, so a read end closed while one tries is
-     * open until it has failed: each looker's is closed before the first launch. */
+    /* A launch has a copy of the descriptors while it tries, so a read end closed meanwhile is
+     * open until it has gone: each looker's is closed before the first launch. */
     while (atomic_load(&ready) < 3) sched_yield();
     sending = hang_up != 0;
     if (sending) pthread_create(&sender, NULL, hanger, NULL);
