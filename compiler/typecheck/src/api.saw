@@ -116,6 +116,13 @@ public func tc_run_layer(p: &var TcProgram, layer: &var FrontLayer, inputs: &Fro
     stagetime_end(StageTime.Resolve)
     stagetime_begin(StageTime.Typecheck)
     p.begin_layer(&var layer)
+    if p.res.lang_unbound() {
+        // Every phase below reads the lang items it was promised, so a std
+        // that lacks one is reported by resolve alone, as `lang.missing` and
+        // beside the parse errors that lost it (SL-1447).
+        stagetime_end(StageTime.Typecheck)
+        return
+    }
     let lang = layer.kind == FrontLayerKind.Std
     if lang {
         p.find_known()
@@ -299,6 +306,11 @@ public func typecheck_record_from(out: &var StringBuilder, p: &TcProgram, option
     var report = Report()
     let status = typecheck_report(out: &var report, p: &p, options: &options, first: first)
     try! out.append(report.records())
+    if p.res.lang_unbound() {
+        // No phase ran past resolve's, so no table holds what a summary or a
+        // dump reads (SL-1447).
+        return status
+    }
     if options.summaries {
         p.summary_lines(&var out)
     }
@@ -336,6 +348,11 @@ public func typecheck_report(out: &var Report, p: &TcProgram, options: &Typechec
             append_tc_diag(out: &var out, p: &p, d: &d)
         }
         k = k + 1
+    }
+    if p.res.lang_unbound() {
+        // No phase ran past resolve's, so no table holds what a verifier or a
+        // finding reads (SL-1447).
+        return 1
     }
     let shown = lint_select(&p, &options.lint)
     append_lint_findings(out: &var out, p: &p, selection: &shown, kind: ReportKind.Warning)

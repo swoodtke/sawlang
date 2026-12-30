@@ -1,0 +1,9 @@
+// refuses: name.undefined at 7:21
+// errors: 1
+// A name that is nowhere, called with type arguments in an array's length,
+// gives the types it writes the error type, so no verifier finds one without a
+// type (SL-1454).
+// message: cannot find `nosuch` in scope
+struct A { a: [Int; nosuch<Int>()] }
+
+func main() { }

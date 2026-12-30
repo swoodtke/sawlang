@@ -104,7 +104,7 @@ extension EvalProgram {
             case Aggregate -> {
                 var out = StringBuilder()
                 if v.decl >= 0 {
-                    try! out.append(mir.tc.type_text(v.ty))
+                    try! out.append(mir.tc.type_text_whole(v.ty))
                     try! out.append(" \{ ")
                 } else {
                     try! out.append("[")
@@ -151,7 +151,7 @@ extension EvalProgram {
             },
             case Cell -> {
                 var out = StringBuilder()
-                try! out.append(mir.tc.type_text(v.ty))
+                try! out.append(mir.tc.type_text_whole(v.ty))
                 try! out.append("(")
                 try! out.append(tc_arith_text(v.bits, 64, true))
                 try! out.append(")")
@@ -166,7 +166,7 @@ extension EvalProgram {
             var out = StringBuilder()
             try! out.append(mir.tc.fold_text(&fold))
             try! out.append(": ")
-            try! out.append(mir.tc.type_text(fold.ty))
+            try! out.append(mir.tc.type_text_whole(fold.ty))
             return out.build()
         }
         eval_fault_name(fold.fault)

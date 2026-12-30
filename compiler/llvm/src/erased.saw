@@ -36,7 +36,7 @@ public func ll_vtable_symbol(mono: &MonoProgram, v: Int) -> String {
     let vt = mono.vtables[v]
     var out = StringBuilder()
     try! out.append("@\"saw vtable ")
-    try! out.append(ll_quoted(mono.dp.bc.mir.tc.type_text(vt.concrete)))
+    try! out.append(ll_quoted(mono.dp.bc.mir.tc.type_text_whole(vt.concrete)))
     try! out.append(" as ")
     try! out.append(ll_quoted(mono.dp.bc.mir.tc.res.decl_path(vt.trait_decl)))
     try! out.append("\"")

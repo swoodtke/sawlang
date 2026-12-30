@@ -9,7 +9,7 @@
 
 import sawresolve.layer.{FrontLayer}
 import sawresolve.loader.{res_read_file}
-import sawresolve.model.{ResDeclKind}
+import sawresolve.model.{ResDeclKind, ResDiag}
 import sawresolve.program.{ResProgram}
 
 // A role the compiler knows a declaration by. The types and traits are the
@@ -353,6 +353,39 @@ extension ResProgram {
     public func lang_item(&self, role: ResLang) -> Int {
         let row = res_lang_row(role)
         self.lang[row.index]
+    }
+
+    // Whether some role has no declaration: `bind_lang_items` refused it, and
+    // nothing downstream of resolve can rely on the table.
+    public func lang_unbound(&self) -> Bool {
+        var k = 0
+        while k < self.lang.len() {
+            if self.lang[k] < 0 {
+                return true
+            }
+            k = k + 1
+        }
+        false
+    }
+
+    // Keeps of the refusals from `first` on the ones that explain a std with
+    // a role unbound: the parser's, which lost the declarations, and the first
+    // `lang.missing`. The rest, one `name.undefined` for each use of what is
+    // lost, say nothing more.
+    public func narrow_std_report(&var self, first: Int) {
+        var kept = Vector<ResDiag>()
+        var k = 0
+        var named = false
+        while k < self.diags.len() {
+            let d = self.diags[k]
+            let missing = d.id.equals("lang.missing")
+            if k < first || d.id.equals("resolve.parse-refused") || (missing && not named) {
+                try! kept.push(d)
+                named = named || missing
+            }
+            k = k + 1
+        }
+        self.diags = move kept
     }
 
     // Binds every role, once the builtin and std modules are collected. Only

@@ -14,6 +14,11 @@ import sawtypecheck.types.{TC_CONST_ADD, TC_CONST_ADOPT, TC_CONST_AND, TC_CONST_
                                TC_CONST_SUB, TC_CONST_WRAP_ADD, TC_CONST_WRAP_MUL, TC_CONST_WRAP_SUB, TC_CONST_XOR,
                                TcKind, tc_const_op_text}
 
+// How many bytes of one type a diagnostic spells before each further part is
+// `…`; `type_text` and `type_text_whole` (SL-1424).
+public static TC_MESSAGE_TYPE_BYTES: Int = 400
+public static TC_SPELL_WHOLE: Int = Int.max
+
 // The effect words of `effects`, in the slot's order, each after a space.
 public func tc_effects_text(effects: Int) -> String {
     var out = StringBuilder()
@@ -57,16 +62,282 @@ extension TcProgram {
         self.res.decl_identity(d)
     }
 
-    // Type `t`'s canonical spelling.
-    public func type_text(&self, t: Int) -> String {
+    // THE TYPE-SPELLING FUNNEL. A type that holds the one before it twice has
+    // a text that doubles at each level, so a diagnostic names a type with
+    // `type_text`, which is cut past `TC_MESSAGE_TYPE_BYTES`, two types it sets
+    // against each other with `type_texts`, and a dump, a symbol or a key, which
+    // need every part, with `type_text_whole`. The API JSON of `--emit-docs`
+    // spells its own, whole by design (`docs_type_text`).
+    // ENTRY POINTS:
+    //     type_text
+    //     type_texts
+    //     type_text_whole
+    //     append_type
+
+    // Type `t`'s canonical spelling, whole.
+    public func type_text_whole(&self, t: Int) -> String {
         var out = StringBuilder()
         self.append_type(&var out, t)
         out.build()
     }
 
+    // Type `t` as a diagnostic names it: its canonical spelling, and past
+    // `TC_MESSAGE_TYPE_BYTES` bytes each further part is `…`.
+    public func type_text(&self, t: Int) -> String {
+        var out = StringBuilder()
+        self.append_type_most(&var out, t, TC_MESSAGE_TYPE_BYTES)
+        out.build()
+    }
+
+    // Types `a` and `b` as one message sets them against each other. Two
+    // short types are spelled whole. Past the bound the two are walked side by
+    // side: a part that is the same type at the same place is `…` once a fourth
+    // of the bound is spelled, so the first place where they differ is always
+    // in both texts, then what fits. Types of another shape at the root are
+    // `type_text` each.
+    public func type_texts(&self, a: Int, b: Int) -> (String, String) {
+        let text_a = self.type_text(a)
+        let text_b = self.type_text(b)
+        if a == b || (text_a.len() < TC_MESSAGE_TYPE_BYTES && text_b.len() < TC_MESSAGE_TYPE_BYTES) {
+            return (text_a, text_b)
+        }
+        var out_a = StringBuilder()
+        var out_b = StringBuilder()
+        var seen = false
+        self.append_pair(&var out_a, &var out_b, a, b, &var seen)
+        (out_a.build(), out_b.build())
+    }
+
+    // Whether types `a` and `b`, which differ, have one outer shape whose parts
+    // `append_pair` walks side by side.
+    func pair_walks(&self, a: Int, b: Int) -> Bool {
+        let ia = self.types.ty(a)
+        let ib = self.types.ty(b)
+        if ia.alias >= 0 || ib.alias >= 0 || ia.kind != ib.kind {
+            return false
+        }
+        match ia.kind {
+            case Nominal -> {
+                if ia.decl != ib.decl || ia.count != ib.count || ia.count == 0 {
+                    return false
+                }
+                if ia.decl == self.known.optional && ia.count == 1 {
+                    return self.optional_wraps(a) == self.optional_wraps(b)
+                }
+                true
+            },
+            case Tuple -> {
+                if ia.count != ib.count {
+                    return false
+                }
+                var k = 0
+                while k < ia.count {
+                    if self.types.label(a, k) != self.types.label(b, k) {
+                        return false
+                    }
+                    k = k + 1
+                }
+                true
+            },
+            case Func -> ia.count == ib.count,
+            case Ref -> ia.a == ib.a,
+            case Slice -> ia.a == ib.a,
+            case Array -> true,
+            case _ -> false
+        }
+    }
+
+    // Whether the payload of optional `t` is written in parentheses.
+    func optional_wraps(&self, t: Int) -> Bool {
+        let inner_info = self.types.ty(self.types.arg(t, 0))
+        inner_info.kind == TcKind.Ref || inner_info.kind == TcKind.Func
+    }
+
+    // Appends `a` to `out_a` and `b` to `out_b`, the walk `type_texts` is.
+    // `seen` is whether a place where they differ is written already: the
+    // first is written whatever the bound, a later one while the bound lasts.
+    func append_pair(&self, out_a: &var StringBuilder, out_b: &var StringBuilder, a: Int, b: Int, seen: &var Bool) {
+        let most = TC_MESSAGE_TYPE_BYTES
+        if a == b {
+            self.append_shared(&var out_a, &var out_b, a)
+            return
+        }
+        if seen && (out_a.len() >= most || out_b.len() >= most) {
+            try! out_a.append("…")
+            try! out_b.append("…")
+            return
+        }
+        if not self.pair_walks(a, b) {
+            let more = if seen { 0 } else { out_a.len() }
+            self.append_type_most(&var out_a, a, most + more)
+            let more_b = if seen { 0 } else { out_b.len() }
+            self.append_type_most(&var out_b, b, most + more_b)
+            seen = true
+            return
+        }
+        let ia = self.types.ty(a)
+        match ia.kind {
+            case Nominal -> {
+                if ia.decl == self.known.optional && ia.count == 1 {
+                    let wrap = self.optional_wraps(a)
+                    if wrap {
+                        try! out_a.append("(")
+                        try! out_b.append("(")
+                    }
+                    self.append_pair(&var out_a, &var out_b, self.types.arg(a, 0), self.types.arg(b, 0), &var seen)
+                    if wrap {
+                        try! out_a.append(")")
+                        try! out_b.append(")")
+                    }
+                    try! out_a.append("?")
+                    try! out_b.append("?")
+                    return
+                }
+                let name = self.nominal_name(ia.decl)
+                try! out_a.append(name)
+                try! out_b.append(name)
+                try! out_a.append("<")
+                try! out_b.append("<")
+                self.append_pair_parts(&var out_a, &var out_b, a, b, &var seen)
+                try! out_a.append(">")
+                try! out_b.append(">")
+            },
+            case Tuple -> {
+                try! out_a.append("(")
+                try! out_b.append("(")
+                var run = false
+                var k = 0
+                while k < ia.count {
+                    let label = self.types.label(a, k)
+                    var lead = StringBuilder()
+                    if label >= 0 {
+                        try! lead.append(self.name_text(label))
+                        try! lead.append(": ")
+                    }
+                    self.append_pair_item(&var out_a, &var out_b, k == 0, lead.build(), self.types.arg(a, k), self.types.arg(b, k), &var seen, &var run)
+                    k = k + 1
+                }
+                if ia.count == 1 && not ia.labeled {
+                    try! out_a.append(",")
+                    try! out_b.append(",")
+                }
+                try! out_a.append(")")
+                try! out_b.append(")")
+            },
+            case Func -> {
+                try! out_a.append("(")
+                try! out_b.append("(")
+                self.append_pair_parts(&var out_a, &var out_b, a, b, &var seen)
+                try! out_a.append(")")
+                try! out_b.append(")")
+                try! out_a.append(tc_effects_text(ia.a))
+                try! out_b.append(tc_effects_text(self.types.ty(b).a))
+                try! out_a.append(" -> ")
+                try! out_b.append(" -> ")
+                self.append_pair(&var out_a, &var out_b, ia.b, self.types.ty(b).b, &var seen)
+            },
+            case Ref -> {
+                let lead = if ia.a == 1 { "&var " } else { "&" }
+                try! out_a.append(lead)
+                try! out_b.append(lead)
+                self.append_pair(&var out_a, &var out_b, ia.b, self.types.ty(b).b, &var seen)
+            },
+            case Slice -> {
+                let lead = if ia.a == 1 { "&var [" } else { "&[" }
+                try! out_a.append(lead)
+                try! out_b.append(lead)
+                self.append_pair(&var out_a, &var out_b, ia.b, self.types.ty(b).b, &var seen)
+                try! out_a.append("]")
+                try! out_b.append("]")
+            },
+            case _ -> {
+                try! out_a.append("[")
+                try! out_b.append("[")
+                self.append_pair(&var out_a, &var out_b, ia.b, self.types.ty(b).b, &var seen)
+                try! out_a.append("; ")
+                try! out_b.append("; ")
+                self.append_pair(&var out_a, &var out_b, self.types.arg(a, 0), self.types.arg(b, 0), &var seen)
+                try! out_a.append("]")
+                try! out_b.append("]")
+            }
+        }
+    }
+
+    // The arguments of `a` and `b`, which have as many, comma-separated.
+    func append_pair_parts(&self, out_a: &var StringBuilder, out_b: &var StringBuilder, a: Int, b: Int, seen: &var Bool) {
+        let count = self.types.ty(a).count
+        var run = false
+        var k = 0
+        while k < count {
+            self.append_pair_item(&var out_a, &var out_b, k == 0, "", self.types.arg(a, k), self.types.arg(b, k), &var seen, &var run)
+            k = k + 1
+        }
+    }
+
+    // One element of a comma-separated list, after `lead` (its label): a
+    // part both types share that is `…` after another is not written again,
+    // so a run of them is one `…`. `run` is whether the last item was one.
+    func append_pair_item(&self, out_a: &var StringBuilder, out_b: &var StringBuilder, first: Bool, lead: String, a: Int, b: Int, seen: &var Bool, run: &var Bool) {
+        if a == b {
+            let text = self.shared_text(a, out_a.len(), out_b.len())
+            if text.len() == 0 && run {
+                return
+            }
+            run = text.len() == 0
+        } else {
+            run = false
+        }
+        if not first {
+            try! out_a.append(", ")
+            try! out_b.append(", ")
+        }
+        try! out_a.append(lead)
+        try! out_b.append(lead)
+        self.append_pair(&var out_a, &var out_b, a, b, &var seen)
+    }
+
+    // Type `t`, which is the same in both texts: written while a fourth of the
+    // bound is not spelled and it fits there, else `…`.
+    func append_shared(&self, out_a: &var StringBuilder, out_b: &var StringBuilder, t: Int) {
+        var text = self.shared_text(t, out_a.len(), out_b.len())
+        if text.len() == 0 {
+            text = "…"
+        }
+        try! out_a.append(text.copy())
+        try! out_b.append(text)
+    }
+
+    // The spelling of type `t`, shared by both texts when they hold `spent_a`
+    // and `spent_b` bytes: empty when a fourth of the bound is spelled or
+    // `t` does not fit in what is left of it.
+    func shared_text(&self, t: Int, spent_a: Int, spent_b: Int) -> String {
+        let quarter = TC_MESSAGE_TYPE_BYTES / 4
+        let spent = if spent_a > spent_b { spent_a } else { spent_b }
+        if spent >= quarter {
+            return ""
+        }
+        var piece = StringBuilder()
+        self.append_type_most(&var piece, t, quarter - spent)
+        let text = piece.build()
+        if text.len() >= quarter - spent {
+            return ""
+        }
+        text
+    }
+
+    // Type `t`'s canonical spelling, appended whole.
     public func append_type(&self, out: &var StringBuilder, t: Int) {
+        self.append_type_most(&var out, t, TC_SPELL_WHOLE)
+    }
+
+    // Appends `t` until `out` holds `most` bytes, then `…` for each part.
+    func append_type_most(&self, out: &var StringBuilder, t: Int, most: Int) {
         if t < 0 {
             try! out.append("?")
+            return
+        }
+        if out.len() >= most {
+            try! out.append("…")
             return
         }
         let info = self.types.ty(t)
@@ -77,7 +348,7 @@ extension TcProgram {
             return
         }
         match info.kind {
-            case Nominal -> self.append_nominal(&var out, t),
+            case Nominal -> self.append_nominal(&var out, t, most),
             case Param -> {
                 let s = self.sigs[info.decl]
                 if info.a < s.generic_count {
@@ -90,12 +361,12 @@ extension TcProgram {
             case SelfType -> try! out.append("Self"),
             case Projection -> {
                 let base = self.types.arg(t, 0)
-                self.append_type(&var out, base)
+                self.append_type_most(&var out, base, most)
                 try! out.append(".")
                 let d = self.res.decls[info.decl]
                 try! out.append(self.name_text(d.name))
             },
-            case Tuple -> self.append_tuple(&var out, t),
+            case Tuple -> self.append_tuple(&var out, t, most),
             case Func -> {
                 try! out.append("(")
                 var k = 0
@@ -104,13 +375,13 @@ extension TcProgram {
                         try! out.append(", ")
                     }
                     let part = self.types.arg(t, k)
-                    self.append_type(&var out, part)
+                    self.append_type_most(&var out, part, most)
                     k = k + 1
                 }
                 try! out.append(")")
                 try! out.append(tc_effects_text(info.a))
                 try! out.append(" -> ")
-                self.append_type(&var out, info.b)
+                self.append_type_most(&var out, info.b, most)
             },
             case Ref -> {
                 if info.a == 1 {
@@ -118,7 +389,7 @@ extension TcProgram {
                 } else {
                     try! out.append("&")
                 }
-                self.append_type(&var out, info.b)
+                self.append_type_most(&var out, info.b, most)
             },
             case Slice -> {
                 if info.a == 1 {
@@ -126,15 +397,15 @@ extension TcProgram {
                 } else {
                     try! out.append("&[")
                 }
-                self.append_type(&var out, info.b)
+                self.append_type_most(&var out, info.b, most)
                 try! out.append("]")
             },
             case Array -> {
                 try! out.append("[")
-                self.append_type(&var out, info.b)
+                self.append_type_most(&var out, info.b, most)
                 try! out.append("; ")
                 let part = self.types.arg(t, 0)
-                self.append_type(&var out, part)
+                self.append_type_most(&var out, part, most)
                 try! out.append("]")
             },
             case Any -> {
@@ -142,44 +413,44 @@ extension TcProgram {
                 try! out.append(self.nominal_name(info.decl))
             },
             case ConstInt -> try! out.append(tc_arith_text(info.a, 64, info.b == 0)),
-            case ConstExpr -> self.append_const_expr(&var out, t),
+            case ConstExpr -> self.append_const_expr(&var out, t, most),
             case Error -> try! out.append("(error)")
         }
     }
 
     // A constant expression as an author writes it: an implicit conversion
     // is no spelling, so it prints its operand alone.
-    func append_const_expr(&self, out: &var StringBuilder, t: Int) {
+    func append_const_expr(&self, out: &var StringBuilder, t: Int, most: Int) {
         let info = self.types.ty(t)
         let first = self.types.arg(t, 0)
         if info.a == TC_CONST_ADOPT {
-            self.append_type(&var out, first)
+            self.append_type_most(&var out, first, most)
             return
         }
         if info.a == TC_CONST_NEG || info.a == TC_CONST_NOT {
             try! out.append(tc_const_op_text(info.a))
-            self.append_const_operand(&var out, first, 0, false)
+            self.append_const_operand(&var out, first, 0, false, most)
             return
         }
         if info.a == TC_CONST_CAST {
-            self.append_const_operand(&var out, first, 0, false)
+            self.append_const_operand(&var out, first, 0, false, most)
             try! out.append(" as ")
-            self.append_type(&var out, info.b)
+            self.append_type_most(&var out, info.b, most)
             return
         }
         let class = self.const_class(t)
-        self.append_const_operand(&var out, first, class, true)
+        self.append_const_operand(&var out, first, class, true, most)
         try! out.append(" ")
         try! out.append(tc_const_op_text(info.a))
         try! out.append(" ")
-        self.append_const_operand(&var out, self.types.arg(t, 1), class, false)
+        self.append_const_operand(&var out, self.types.arg(t, 1), class, false, most)
     }
 
     // Operand `t` of a parent of precedence `class` (0 for a unary operator
     // or a cast): parenthesized when it is a binary expression, unless it is
     // the left operand of a parent in its own class, and when it is a cast
     // under a binary parent or a negative constant.
-    func append_const_operand(&self, out: &var StringBuilder, t: Int, class: Int, left: Bool) {
+    func append_const_operand(&self, out: &var StringBuilder, t: Int, class: Int, left: Bool, most: Int) {
         let own = self.const_class(t)
         let info = self.types.ty(t)
         var parens = false
@@ -193,7 +464,7 @@ extension TcProgram {
         if parens {
             try! out.append("(")
         }
-        self.append_type(&var out, t)
+        self.append_type_most(&var out, t, most)
         if parens {
             try! out.append(")")
         }
@@ -238,7 +509,7 @@ extension TcProgram {
     // A nominal type: `T?` for Optional, else its name and its arguments.
     // A reference or function type under `?` is parenthesized, so the
     // spelling reads back as the same type.
-    func append_nominal(&self, out: &var StringBuilder, t: Int) {
+    func append_nominal(&self, out: &var StringBuilder, t: Int, most: Int) {
         let info = self.types.ty(t)
         if info.decl == self.known.optional && info.count == 1 {
             let inner = self.types.arg(t, 0)
@@ -247,7 +518,7 @@ extension TcProgram {
             if wrap {
                 try! out.append("(")
             }
-            self.append_type(&var out, inner)
+            self.append_type_most(&var out, inner, most)
             if wrap {
                 try! out.append(")")
             }
@@ -265,13 +536,13 @@ extension TcProgram {
                 try! out.append(", ")
             }
             let part = self.types.arg(t, k)
-            self.append_type(&var out, part)
+            self.append_type_most(&var out, part, most)
             k = k + 1
         }
         try! out.append(">")
     }
 
-    func append_tuple(&self, out: &var StringBuilder, t: Int) {
+    func append_tuple(&self, out: &var StringBuilder, t: Int, most: Int) {
         let info = self.types.ty(t)
         try! out.append("(")
         var k = 0
@@ -285,7 +556,7 @@ extension TcProgram {
                 try! out.append(": ")
             }
             let part = self.types.arg(t, k)
-            self.append_type(&var out, part)
+            self.append_type_most(&var out, part, most)
             k = k + 1
         }
         if info.count == 1 && not info.labeled {

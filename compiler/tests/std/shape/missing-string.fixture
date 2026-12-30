@@ -1,0 +1,7 @@
+// A std that declares no `String` is refused by the role's own line alone: no
+// later stage reads the lang item that is not there (SL-1447).
+file: string.saw
+replace: public struct String {
+with: public struct Strung {
+refuses: lang.missing string.saw
+message: the std root declares no `String` in `std.string`

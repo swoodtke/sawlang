@@ -11,6 +11,11 @@ import sawresolve.suggest.{res_name_mark}
 // How many uses of one undefined or unimported name a module's refusals list.
 public static RES_MOST_USES: Int = 3
 
+// How many names the searches for a `did you mean` look at in all, in a layer:
+// a few hundred misses of a module with thousands of names in scope. Past it
+// a miss says no more than that its name is not found.
+public static RES_SUGGEST_VISITS: Int = 2000000
+
 // The refusals of one name by one rule in one module.
 public struct ResNameRefusals {
     module: Int
@@ -52,13 +57,16 @@ public struct ResRefusalLog {
     scope_module: Int
     scope_size: Int
     scope_names: Vector<Int>
+    // The names the searches for a `did you mean` have looked at, against
+    // `RES_SUGGEST_VISITS`.
+    suggest_visits: Int
 }
 
 extension ResRefusalLog: NoCopy {}
 
 public func res_refusal_log() -> ResRefusalLog {
     ResRefusalLog(uses: Vector<ResNameRefusals>(), uses_of: ResIndex(), chains: Vector<ResChainRefusal>(),
-                  marks: Vector<Int>(), scope_module: -1, scope_size: 0, scope_names: Vector<Int>())
+                  marks: Vector<Int>(), scope_module: -1, scope_size: 0, scope_names: Vector<Int>(), suggest_visits: 0)
 }
 
 extension ResRefusalLog {

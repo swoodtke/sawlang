@@ -4449,6 +4449,9 @@ public func front_part_local_left(c: &FrontCut) -> String {
     if c.drops.bc.mir.tc.res.refusals.scope_names.len() != f10.scope_names.len() {
         return "drops.bc.mir.tc.res.refusals.scope_names"
     }
+    if c.drops.bc.mir.tc.res.refusals.suggest_visits != f10.suggest_visits {
+        return "drops.bc.mir.tc.res.refusals.suggest_visits"
+    }
     let f11 = res_given()
     if c.drops.bc.mir.tc.res.given.reals.len() != f11.reals.len() {
         return "drops.bc.mir.tc.res.given.reals"

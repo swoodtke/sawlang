@@ -156,8 +156,8 @@ extension MonoProgram {
         k = 0
         while k < seen.len() {
             let t = seen[k]
-            try! texts.push(self.dp.bc.mir.tc.type_text(t))
-            try! sorted.push(self.dp.bc.mir.tc.type_text(t))
+            try! texts.push(self.dp.bc.mir.tc.type_text_whole(t))
+            try! sorted.push(self.dp.bc.mir.tc.type_text_whole(t))
             k = k + 1
         }
         res_sort_strings(&var sorted)

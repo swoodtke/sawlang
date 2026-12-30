@@ -1,6 +1,7 @@
 # A name misspelt in a field's type in one package, which the package above builds: the
 # fault and the error are both in the package below, and the program of the one above
 # says them.
+fault "sizex<Int>()"
 === app/main.saw
 import low
 
@@ -14,7 +15,7 @@ public struct Node { alt: Alt, room: [Int; /*type*/sizex<Int>()], n: Int }
 === saw-project.json
 {"version": 1, "packages": [{"name": "app", "root": "app"}, {"name": "low", "root": "low"}]}
 === steps
-faults "a type position has no type"
+faults "a rule that is broken for this test"
 open app/main.saw
 errors low/lib.saw
   | type name.undefined sizex

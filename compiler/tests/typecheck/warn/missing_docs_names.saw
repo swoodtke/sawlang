@@ -1,0 +1,41 @@
+// warns: 6
+// lint: missing-docs
+// fix: none
+// the message names an `init` by its labels (`init(s:)`, `init`) and a
+// subscript by its name (`[]`, `[]=`), never by the text of its declaration
+// (SL-1455)
+// message: the public method `init(s:)` has no `///` doc comment
+// message: the public method `init(a:b:)` has no `///` doc comment
+// message: the public method `init` has no `///` doc comment
+// message: the public trait member `init(x:)` has no `///` doc comment
+// message: the public method `[]` has no `///` doc comment
+// message: the public method `[]=` has no `///` doc comment
+
+/// A box.
+public struct Crate {
+    /// The size.
+    shown: Int
+}
+
+extension Crate {
+    public init(s: Int) -> Crate {
+        Crate(shown: s)
+    }
+
+    public init(a: Int, b: Int) -> Crate {
+        Crate(shown: a + b)
+    }
+
+    public init() -> Crate {
+        Crate(shown: 0)
+    }
+
+    public func [](&self, i: Int) -> Int { self.shown + i }
+
+    public func []=(&var self, i: Int, v: Int) { self.shown = i + v }
+}
+
+/// A rule.
+public trait Rule {
+    init(x: Int) -> Self
+}

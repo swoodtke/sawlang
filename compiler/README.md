@@ -514,6 +514,12 @@ refused at each stage, a broken invariant and a hundred checks, the run lane
 over slicers with a fault in the rewind, and the lint lane over entries that
 share some of their packages and modules.
 
+`SAWC_FRONT_FAULT=TEXT` is the lanes' way to a fault of the compiler's own where
+they choose it: a layer one of whose files holds TEXT has the `INVARIANT` line of
+a broken rule among its verifier lines, `mono_front_typed` writes it, and no layer
+is read from or stored in the front cache, so a program without the switch never
+meets the line. The language server's `fault` sessions use it.
+
 ### The language server
 
 `sawc lsp` (`driver/src/lsp.saw`) reads a message, acts on it and answers, on one

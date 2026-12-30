@@ -527,6 +527,9 @@ def rule_catalog():
 # Rules a `--include-module` build refuses by: `sawc typecheck` takes no such
 # flag, so the run lane's `check_include_module` holds them.
 RULES_OF_THE_RUN_LANE = {"export.seam-outside-provider"}
+# Rules that resolve refuses by, with a fixture here because typecheck runs on
+# over the refused name and has to end with no finding of its own.
+RULES_OF_RESOLVE = {"name.undefined"}
 
 
 def check_catalog(failures, counts, named):
@@ -535,7 +538,7 @@ def check_catalog(failures, counts, named):
         if rule not in named and rule not in RULES_OF_THE_RUN_LANE:
             failures.append("typecheck rule %s has no refusal fixture" % rule)
     for rule in sorted(named):
-        if rule not in catalog:
+        if rule not in catalog and rule not in RULES_OF_RESOLVE:
             failures.append("typecheck fixtures name %s, which typecheck does not refuse by"
                             % rule)
     counts["typecheck rules"] = len(catalog)

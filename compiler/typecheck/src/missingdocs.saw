@@ -72,10 +72,34 @@ extension TcProgram {
             try! msg.append("the public ")
             try! msg.append(what)
             try! msg.append(" `")
-            try! msg.append(self.res.text_of(info.module, info.leaf))
+            try! msg.append(self.documented_name(at))
             try! msg.append("` has no `///` doc comment")
             self.lint_record(info.module, info.leaf, Lint.MissingDocs, what, msg.build(), -1, -1, "", false)
         }
+    }
+
+    // How the message names declaration `d`: its name, and for an `init`, which
+    // has none written, `init` with its parameters' labels (`init(s:)`). A
+    // declaration's `leaf` is the whole `init` there, so it is never quoted.
+    func documented_name(&self, d: Int) -> String {
+        let info = self.res.decls[d]
+        if info.kind != ResDeclKind.Init && info.kind != ResDeclKind.InitRequirement {
+            return if info.name >= 0 { self.name_text(info.name) } else { self.res.text_of(info.module, info.leaf) }
+        }
+        var out = StringBuilder()
+        try! out.append("init")
+        let s = self.sigs[d]
+        if s.param_count > 0 {
+            try! out.append("(")
+            var k = 0
+            while k < s.param_count {
+                try! out.append(self.name_text(self.params[s.param_first + k].name))
+                try! out.append(":")
+                k = k + 1
+            }
+            try! out.append(")")
+        }
+        out.build()
     }
 
     // The word for declaration `d` when it is public and owes a doc, else "".

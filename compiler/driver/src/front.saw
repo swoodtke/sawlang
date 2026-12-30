@@ -75,6 +75,9 @@ public struct DriverFront {
     // the cache is off.
     given: ResGiven
     verify: Bool
+    // The lanes' `SAWC_FRONT_FAULT` text: a layer one of whose files holds it
+    // breaks a rule of the compiler's own, and no layer is read or stored.
+    fault: String
     stores: Vector<Thread<Int>>
     // The running binary's digest, which every key covers, or "" to read the
     // file the binary was started from when the first key is made. A process
@@ -116,7 +119,8 @@ public func driver_front(std_root: String, target: TcTarget, runtime: Bool, free
     DriverFront(std_root: std_root, target: target, runtime: runtime, freestanding: freestanding, provider: provider,
                 runtime_groups: runtime_groups, runtime_unsupported: runtime_unsupported, on: on, timed: timed,
                 opened: false, cache: none, key: "", image: Data(), given: res_given(),
-                verify: driver_environment("SAWC_FRONT_VERIFY").equals("1"), stores: Vector<Thread<Int>>(),
+                verify: driver_environment("SAWC_FRONT_VERIFY").equals("1"),
+                fault: driver_environment("SAWC_FRONT_FAULT"), stores: Vector<Thread<Int>>(),
                 compiler: "", writers: 0)
 }
 
@@ -362,7 +366,7 @@ public(package) func driver_front_chain(front: &var DriverFront, plan: &ResLayer
 public(package) func driver_front_extend(front: &var DriverFront, cut: &var FrontCut, plan: &ResLayerPlan, from: Int,
                                          count: Int, no_hidden_alloc: Bool, marks: &var Vector<DriverMark>,
                                          kept: Bool) {
-    let caching = front.on && front.key.len() > 0 && not plan.fallback
+    let caching = front.on && front.key.len() > 0 && not plan.fallback && front.fault.len() == 0
     var key = if kept { marks[marks.len() - 1].key } else { front.key }
     var loaded = from
     // A layer's entry that cannot be used is a warning that says so.
@@ -411,7 +415,7 @@ public(package) func driver_front_extend(front: &var DriverFront, cut: &var Fron
     while j < count {
         let started = time.Instant.now()
         let first_module = cut.drops.bc.mir.tc.res.module_count()
-        mono_front_layer(&var cut, &plan.layers[j].step, no_hidden_alloc)
+        mono_front_layer(&var cut, &plan.layers[j].step, no_hidden_alloc, front.fault.copy())
         if front.timed {
             var line = StringBuilder()
             try! line.append("front layer ")

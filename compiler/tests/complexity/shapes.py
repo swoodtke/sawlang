@@ -18,11 +18,15 @@ shape, each beside the same small `main` so that only the construct grows.
     blocked  a module of N functions, each with a type error in its body,
              imported by the program: what one module's refusals ask must not
              search the others (SL-1440)
+    undefined  N functions, each naming one name that is nowhere and lies near
+               a function's: the search for a `did you mean` must not compare
+               each miss with every name in scope
 """
 
-SHAPES = ("ctor", "lets", "calls", "match", "params", "yields", "match_mixed", "match_tuple_guarded", "refused", "blocked")
+SHAPES = ("ctor", "lets", "calls", "match", "params", "yields", "match_mixed", "match_tuple_guarded", "refused", "blocked",
+          "undefined")
 # The exit status of a shape's build, 0 where it is not named.
-STATUS = {"refused": 1, "blocked": 1}
+STATUS = {"refused": 1, "blocked": 1, "undefined": 1}
 
 # Arm k of `match_mixed`, by k % 6. A guarded range sends every later row down
 # both edges of its test, and its guard's false edge compiles them again: the
@@ -57,6 +61,9 @@ def program(shape, n):
     """The source of `shape` at size `n`."""
     if shape == "blocked":
         return "\n".join(["import low", "", "func main() {", "    print(low.f0())", "}", ""])
+    if shape == "undefined":
+        lines = ["func f%d() -> Int {\n    f%dq\n}\n" % (k, k) for k in range(n)]
+        return "\n".join(lines + ["func main() {", "    print(f0())", "}", ""])
     if shape == "yields":
         lines = ["import std.task", "", "func f(n: Int) -> Int {", "    var total = n"]
         for k in range(n):

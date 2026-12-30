@@ -1339,7 +1339,7 @@ extension Target {
     public func dump_layout(&var self, tc: &var TcProgram, t: Int) -> String {
         let l = self.layout(&var tc, t)
         var out = StringBuilder()
-        try! out.append(tc.type_text(t))
+        try! out.append(tc.type_text_whole(t))
         try! out.append(": ")
         if l.kind == TargetKind.Unsupported {
             try! out.append("unsupported: ")

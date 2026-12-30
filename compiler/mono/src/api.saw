@@ -13,6 +13,7 @@ import sawlex.stagetime.{StageTime, stagetime_begin, stagetime_end}
 import sawmir.api.{mir_append_diag, mir_append_invariants, mir_empty_front, mir_lower_layer, mir_run_layer,
                    mir_status}
 import sawparse.report.{Report}
+import sawresolve.lang as _
 import sawresolve.layer.{FrontInputs, FrontLayer, FrontLayerKind, FrontStep, front_inputs, front_layer}
 import sawmono.dump.{mono_dump_layouts}
 import sawmono.frontimage.{FrontCut}
@@ -113,9 +114,13 @@ public func mono_front_std(std_root: String, target: TcTarget, inputs: &FrontInp
     var verified = StringBuilder()
     var elaborated = StringBuilder()
     var layer = front_layer(FrontLayerKind.Std)
-    mir_run_layer(&var p.bc.mir, &var layer, &inputs)
-    let blocked = mono_layer(&var p, &var ev, &layer, &var checked, &var verified, &var elaborated, false,
+    asserts_run_layer(&var p.bc.mir.tc, &var layer, &inputs)
+    var blocked = true
+    if not p.bc.mir.tc.res.lang_unbound() {
+        mir_lower_layer(&var p.bc.mir, &var layer)
+        blocked = mono_layer(&var p, &var ev, &layer, &var checked, &var verified, &var elaborated, false,
                              verify_values: true)
+    }
     var layers = Vector<FrontLayer>()
     try! layers.push(layer)
     FrontCut(drops: move p, eval: move ev, layers: move layers, checked: checked.build(), verified: verified.build(),
@@ -126,37 +131,49 @@ public func mono_front_std(std_root: String, target: TcTarget, inputs: &FrontInp
 // computed or read from an image: the two are one value, so the program's
 // layer cannot tell them apart. `front` then holds the whole front end.
 public func mono_front_program(front: &var FrontCut, inputs: &FrontInputs, no_hidden_alloc: Bool) {
-    mono_front_inputs(&var front, FrontLayerKind.Program, &inputs, no_hidden_alloc)
+    mono_front_inputs(&var front, FrontLayerKind.Program, &inputs, no_hidden_alloc, "")
 }
 
 // One layer after std's run on `front`, the state the layers before it left,
 // whether computed or read from the cache: the two are one value. A package
 // layer and the program's are run alike, through drop elaboration.
-// `--no-hidden-alloc` reaches every layer after std's.
+// `--no-hidden-alloc` reaches every layer after std's. `fault` is the lanes'
+// switch of `mono_front_typed`.
 // ENTRY POINTS:
 //     mono_front_program
 //     driver_front_extend
 //     driver_session_check
-public func mono_front_layer(front: &var FrontCut, step: &FrontStep, no_hidden_alloc: Bool) {
-    mono_front_inputs(&var front, step.kind, &step.inputs, no_hidden_alloc)
+public func mono_front_layer(front: &var FrontCut, step: &FrontStep, no_hidden_alloc: Bool, fault: String = "") {
+    mono_front_inputs(&var front, step.kind, &step.inputs, no_hidden_alloc, fault)
 }
 
-func mono_front_inputs(front: &var FrontCut, kind: FrontLayerKind, inputs: &FrontInputs, no_hidden_alloc: Bool) {
+func mono_front_inputs(front: &var FrontCut, kind: FrontLayerKind, inputs: &FrontInputs, no_hidden_alloc: Bool,
+                       fault: String) {
     front.drops.bc.mir.tc.no_hidden_alloc = no_hidden_alloc
     var layer = front_layer(kind)
     asserts_run_layer(&var front.drops.bc.mir.tc, &var layer, &inputs)
-    mono_front_typed(&var front, layer)
+    mono_front_typed(&var front, layer, fault)
 }
 
 // The rest of `mono_front_layer` for `typed`, a layer typechecked on `front`
 // (`asserts_step_layer`): lowered, borrow checked, evaluated and elaborated. The
 // two halves leave the state the whole does, so a caller may read what typecheck
-// found before the rest runs.
+// found before the rest runs. With a `fault` text, which the lanes' switch
+// `SAWC_FRONT_FAULT` gives, a layer one of whose own files holds it also has the
+// verifier line of a rule broken (`mono_layer_fault`): the one place a layer's
+// verifier lines are written.
 // ENTRY POINTS:
 //     mono_front_inputs
 //     driver_session_borrows
-public func mono_front_typed(front: &var FrontCut, typed: FrontLayer) {
+public func mono_front_typed(front: &var FrontCut, typed: FrontLayer, fault: String = "") {
     var layer = typed
+    if front.drops.bc.mir.tc.res.lang_unbound() {
+        // Typecheck stopped at resolve's report, and no table is there to
+        // lower (SL-1447).
+        try! front.layers.push(layer)
+        front.blocked = true
+        return
+    }
     var checked = StringBuilder()
     try! checked.append(front.checked)
     var verified = StringBuilder()
@@ -167,10 +184,26 @@ public func mono_front_typed(front: &var FrontCut, typed: FrontLayer) {
     let blocked = mono_layer(&var front.drops, &var front.eval, &layer, &var checked, &var verified, &var elaborated,
                              front.blocked)
     try! front.layers.push(layer)
+    if fault.len() > 0 {
+        mono_layer_fault(&front, &layer, &fault, &var checked)
+    }
     front.checked = checked.build()
     front.verified = verified.build()
     front.elaborated = elaborated.build()
     front.blocked = blocked
+}
+
+// The line of a rule broken, in the first file of `layer`'s own that holds
+// `fault`, for a lane that needs a fault of the compiler's own where it chooses.
+func mono_layer_fault(front: &FrontCut, layer: &FrontLayer, fault: &String, checked: &var StringBuilder) {
+    for m in layer.module_first..front.drops.bc.mir.tc.res.module_count() {
+        if front.drops.bc.mir.tc.res.module_text(m).contains(fault.copy()) {
+            try! checked.append("INVARIANT\t")
+            try! checked.append(front.drops.bc.mir.tc.res.module_name(m))
+            try! checked.append("\t1:1 a rule that is broken for this test\n")
+            return
+        }
+    }
 }
 
 // One layer, lowered, through every stage before mono: verified and borrow

@@ -22,8 +22,12 @@
   `compiler/typecheck/src/bodies.saw` with a definition, which may only rise
   (`FLOORS`), and a jump from the driver to the module it imports by a bare name.
 
-A session is files and the steps of someone at an editor. `=== NAME` starts a
-file, whose text may name places, `/*place*/`; `=== steps` starts the steps:
+A session is files and the steps of someone at an editor. What stands before the
+first file is its header: `#` lines of comment, and `fault "TEXT"`, which starts the
+server with `SAWC_FRONT_FAULT=TEXT` (driver/src/front.saw): a layer one of whose
+files holds TEXT breaks a rule of the compiler's own, as a real fault does, and
+the front cache holds no layer. `=== NAME` starts a file, whose text may name
+places, `/*place*/`; `=== steps` starts the steps:
 
     open FILE | close FILE | save FILE
     edit FILE:PLACE "OLD" "NEW"       OLD, at PLACE, becomes NEW in the editor alone
@@ -117,6 +121,7 @@ class Session:
         shutil.rmtree(self.root, ignore_errors=True)
         self.disk, self.shown, self.versions = {}, {}, {}
         self.faults = []
+        self.env = {}
         self.steps = []
         section, body = None, []
         for n, line in enumerate(text.split("\n") + ["=== end"], 1):
@@ -125,7 +130,13 @@ class Session:
                 continue
             if section == "steps":
                 self.steps = [(at, one) for at, one in body if one.strip() and not one.startswith("#")]
-            elif section is not None:
+            elif section is None:
+                for _, one in body:
+                    if one.startswith("fault "):
+                        self.env["SAWC_FRONT_FAULT"] = self.quoted(one[len("fault "):])[0]
+                    elif one.strip() and not one.startswith("#"):
+                        raise AssertionError("%s.session has the header line `%s`" % (name, one))
+            else:
                 self.disk[section] = Text("\n".join(one for _, one in body) + "\n")
                 self.store(section)
             section, body = line[4:].strip(), []
@@ -149,7 +160,8 @@ class Session:
     def run(self):
         """Each step's failure; the steps after one still run, unless the server
         no longer does."""
-        self.client = Client(self.sawc, self.root, encodings=[self.encoding] if self.encoding == "utf-8" else [])
+        self.client = Client(self.sawc, self.root, env=self.env,
+                             encodings=[self.encoding] if self.encoding == "utf-8" else [])
         at, found = 0, []
 
         def note(why):

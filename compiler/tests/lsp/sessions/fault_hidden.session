@@ -1,5 +1,6 @@
 # The same typo in a function that is half written: its errors are not shown, since the
 # break may have caused them, and are what the fault comes of all the same.
+fault "b<c>()"
 === main.saw
 func /*a*/a() {
 /*typo*/    print(1)
@@ -9,7 +10,7 @@ func /*size*/size(n: Int) -> Int { n }
 
 func main() { print(/*u_size*/size(2)) }
 === steps
-faults "2:30 a type written in a body has no type"
+faults "a rule that is broken for this test"
 open main.saw
 warnings main.saw
   | a unused-private the function `a` is private

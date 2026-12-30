@@ -438,7 +438,7 @@ func docs_append_type(p: &TcProgram, out: &var StringBuilder, t: Int, named: Boo
             try! out.append(p.res.decl_path(info.decl))
         },
         case ConstInt -> try! out.append(tc_arith_text(info.a, 64, info.b == 0)),
-        case ConstExpr -> try! out.append(p.type_text(t)),
+        case ConstExpr -> try! out.append(p.type_text_whole(t)),
         case Error -> try! out.append("(error)")
     }
 }

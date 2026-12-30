@@ -818,7 +818,7 @@ extension MonoProgram {
                 self.append_run(&var out, " inst", it.inst_first, it.inst_count)
                 if it.self_type >= 0 {
                     try! out.append(" self ")
-                    try! out.append(self.dp.bc.mir.tc.type_text(it.self_type))
+                    try! out.append(self.dp.bc.mir.tc.type_text_whole(it.self_type))
                 }
                 if self.is_task_root(k) {
                     try! out.append(" task root")
@@ -842,18 +842,18 @@ extension MonoProgram {
             },
             case DropGlue -> {
                 try! out.append("drop glue ")
-                try! out.append(self.dp.bc.mir.tc.type_text(it.glue_type))
+                try! out.append(self.dp.bc.mir.tc.type_text_whole(it.glue_type))
             },
             case CopyGlue -> {
                 try! out.append("copy glue ")
-                try! out.append(self.dp.bc.mir.tc.type_text(it.glue_type))
+                try! out.append(self.dp.bc.mir.tc.type_text_whole(it.glue_type))
                 self.append_context(&var out, k)
             },
             case MemberGlue -> {
                 try! out.append("member glue ")
                 try! out.append(self.dp.bc.mir.tc.target_text(it.decl))
                 try! out.append(" on ")
-                try! out.append(self.dp.bc.mir.tc.type_text(it.glue_type))
+                try! out.append(self.dp.bc.mir.tc.type_text_whole(it.glue_type))
                 self.append_context(&var out, k)
             },
             case Extern -> {
@@ -948,7 +948,7 @@ extension MonoProgram {
         while j < count {
             try! out.append(" ")
             let t = self.item_types[first + j]
-            try! out.append(self.dp.bc.mir.tc.type_text(t))
+            try! out.append(self.dp.bc.mir.tc.type_text_whole(t))
             j = j + 1
         }
     }
@@ -981,7 +981,7 @@ extension MonoProgram {
         let info = self.dp.bc.mir.tc.res.decls[d]
         var out = StringBuilder()
         if it.self_type >= 0 {
-            try! out.append(self.dp.bc.mir.tc.type_text(it.self_type))
+            try! out.append(self.dp.bc.mir.tc.type_text_whole(it.self_type))
             try! out.append(".")
         } else if info.parent >= 0 {
             let parent = self.dp.bc.mir.tc.res.decls[info.parent]
@@ -1014,7 +1014,7 @@ extension MonoProgram {
             if j > 0 {
                 try! out.append(", ")
             }
-            try! out.append(self.dp.bc.mir.tc.type_text(self.item_types[first + j]))
+            try! out.append(self.dp.bc.mir.tc.type_text_whole(self.item_types[first + j]))
             j = j + 1
         }
         try! out.append(">")

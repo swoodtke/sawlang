@@ -80,7 +80,7 @@ public(package) func driver_session_view(session: &var DriverSession, path: Stri
     let last = plan.layers.len() - 1
     if session.front.verify {
         let top = session.marks.len() - 1
-        mono_front_layer(&var session.cut, &plan.layers[last].step, session.hidden)
+        mono_front_layer(&var session.cut, &plan.layers[last].step, session.hidden, session.front.fault.copy())
         let _ = driver_rewind(&var session.cut, &session.marks[top], true)
         let _ = asserts_step_layer(&var session.cut.drops.bc.mir.tc, &plan.layers[last].step, session.hidden)
         let _ = driver_rewind(&var session.cut, &session.marks[top], true)
@@ -95,7 +95,7 @@ public(package) func driver_session_view(session: &var DriverSession, path: Stri
 // ENTRY POINTS:
 //     check_borrows
 public(package) func driver_session_borrows(session: &var DriverSession, layer: FrontLayer) {
-    mono_front_typed(&var session.cut, layer)
+    mono_front_typed(&var session.cut, layer, session.front.fault.copy())
 }
 
 // Brings `session` to the state `plan`'s entry layer starts from: put back to

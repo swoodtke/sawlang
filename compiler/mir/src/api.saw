@@ -10,6 +10,7 @@ import sawmir.program.{MirProgram, mir_program}
 import sawmir.verify.{mir_verify_module}
 import sawparse.report.{Report, ReportKind}
 import sawresolve.api.{append_res_diag, res_report_entry}
+import sawresolve.lang as _
 import sawresolve.layer.{FrontInputs, FrontLayer, FrontLayerKind, front_layer, front_layers}
 import sawresolve.verify.{res_verify_module}
 import sawasserts.layout.{asserts_inputs, asserts_run_layer}
@@ -173,6 +174,11 @@ public func mir_append_refusals(out: &var Report, p: &MirProgram, notes: Bool) {
 // in module order: the verifiers run per module, so a layer's modules are
 // verified in its step, before a later stage rewrites their MIR.
 public func mir_append_module_checks(out: &var StringBuilder, p: &var MirProgram, first: Int) {
+    if p.tc.res.lang_unbound() {
+        // Typecheck stopped at resolve's report, so no table holds what a
+        // verifier reads (SL-1447).
+        return
+    }
     var m = first
     while m < p.tc.res.module_count() {
         stagetime_begin(StageTime.VerifyResolve)

@@ -23,7 +23,7 @@ import sawresolve.prelude.{res_is_std_intrinsic, res_is_test_driver, res_is_test
 import sawresolve.model.{res_retired_hint, ResBindKind, ResBinding, ResDeclKind, ResImportForm, ResLocal,
                          ResModuleKind, ResPending, ResPendingKind, ResQualifierShadow}
 import sawresolve.program.{ResProgram}
-import sawresolve.refusals.{RES_MOST_USES}
+import sawresolve.refusals.{RES_MOST_USES, RES_SUGGEST_VISITS}
 import sawresolve.suggest.{ResNearest, res_nearest}
 
 // Adds `b` to `out` unless a binding denoting the same thing is there.
@@ -539,7 +539,14 @@ extension ResProgram {
     // uses it as `use`, or "": the names the lookup would find there that the
     // position could take.
     func suggest_name(&var self, text: String, use: ResNameUse) -> String {
+        // Each miss looks at every name in scope, so a module of many misses
+        // costs their product: past the budget, the rest say no more than
+        // that the name is not found.
+        if self.refusals.suggest_visits > RES_SUGGEST_VISITS {
+            return ""
+        }
         self.gather_scope_names()
+        self.refusals.suggest_visits = self.refusals.suggest_visits + self.local_top + self.refusals.scope_names.len()
         var nearest = res_nearest(text)
         var k = 0
         while k < self.local_top {

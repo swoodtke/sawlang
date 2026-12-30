@@ -1696,6 +1696,7 @@ extension TcProgram {
         if not res_is_type_alt(self.node_alt(node)) {
             if slot == TcArgSlot.Type {
                 self.kind_mismatch(node, "a type")
+                self.abandon_types(node)
                 return self.error_type
             }
             return self.argument_value(node)
@@ -1710,12 +1711,14 @@ extension TcProgram {
             }
             self.node_types[node] = ty
             self.type_builds[node] += 1
+            self.abandon_types(node)
             return ty
         }
         if slot == TcArgSlot.Value {
             self.kind_mismatch(node, "a value")
             self.node_types[node] = self.error_type
             self.type_builds[node] += 1
+            self.abandon_types(node)
             return self.error_type
         }
         self.build_type(node)
@@ -2458,6 +2461,44 @@ extension TcProgram {
             try! msg.append("` does not name a type")
         }
         self.refuse(leaf, "type.not-a-type", msg.build())
+    }
+
+    // THE ABANDONED-TYPES FUNNEL: gives the error type to each type position at
+    // or under `node` that no path has built, so a path that gives up on a
+    // member's head (`T<A>.name`), on a constant or on a generic argument
+    // leaves no type written in the body without one. Positions already built
+    // keep theirs.
+    // ENTRY POINTS:
+    //     member_expr
+    //     static_member
+    //     name_expr
+    //     const_parameter_expr
+    //     chain_hop
+    //     const_parameter_value
+    //     generic_arg
+    public func abandon_types(&var self, node: Int) {
+        if node < 0 {
+            return
+        }
+        var stack = Vector<Int>()
+        try! stack.push(node)
+        while stack.len() > 0 {
+            let id = stack[stack.len() - 1]
+            stack.truncate(stack.len() - 1)
+            if res_is_type_alt(self.node_alt(id)) && self.type_builds[id] == 0 {
+                self.node_types[id] = self.error_type
+                self.type_builds[id] += 1
+            }
+            let n = self.child_count(id)
+            var k = 0
+            while k < n {
+                let c = self.child(id, k)
+                k = k + 1
+                if not self.is_leaf(c) {
+                    try! stack.push(c)
+                }
+            }
+        }
     }
 
     public func refuse_arguments_on(&var self, leaf: Int) {

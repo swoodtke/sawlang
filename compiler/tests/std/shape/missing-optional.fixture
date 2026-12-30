@@ -1,0 +1,6 @@
+// The same for `Optional`, which the type checker's first phases read (SL-1447).
+file: prelude.saw
+replace: public enum Optional<T> {
+with: public enum Maybe<T> {
+refuses: lang.missing prelude.saw
+message: the std root declares no `Optional` in `std.prelude`

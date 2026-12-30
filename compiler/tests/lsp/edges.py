@@ -62,7 +62,7 @@ def initialize(number=1):
 def check(lane, sawc, work, repo):
     for one in (check_framing, check_order, check_ends, check_replies, check_flat_outline, check_link, check_std,
                 check_unsaved_std, check_store, check_rebuilt,
-                check_broken_std, check_fault_answers, check_lone_fault,
+                check_broken_std, check_fault_answers, check_fault_cache, check_lone_fault,
                 check_driver, check_silence, check_shim):
         try:
             one(lane, sawc, work, repo)
@@ -518,7 +518,7 @@ def check_fault_answers(lane, sawc, work, _):
     switch holds each state put back to the one before the layer, byte for byte."""
     place = Place(os.path.join(work, "fault"))
     path = place.path()
-    env = {"SAWC_FRONT_VERIFY": "1"}
+    env = {"SAWC_FRONT_VERIFY": "1", "SAWC_FRONT_FAULT": "b<c>()"}
     client = Client(sawc, place.root, env=env)
 
     def write(text):
@@ -568,6 +568,33 @@ def check_fault_answers(lane, sawc, work, _):
     lines = err.splitlines()
     lane.check(status == 0 and len(lines) == 1 and lines[0].startswith("INVARIANT\t"),
                "the fault in a program with errors: exit %d, %r" % (status, err))
+
+
+def check_fault_cache(lane, sawc, work, _):
+    """A layer that carries a line of `SAWC_FRONT_FAULT` is neither read from nor stored in
+    the front cache, so a command without the switch never meets the line, and the line
+    is in what `sawc drops --check` says and in its exit status. A package's layer is stored
+    without the switch."""
+    root = os.path.join(work, "faultcache")
+    shutil.rmtree(root, ignore_errors=True)
+    os.makedirs(os.path.join(root, "low"))
+    for name, text in (("low/lib.saw", "public func there() -> Int { 1 } // MARKER\n"),
+                       ("main.saw", "import low\n\nfunc main() { print(low.there()) }\n")):
+        with open(os.path.join(root, name), "w") as fh:
+            fh.write(text)
+    stored = {}
+    for fault in ("", "MARKER"):
+        cache = os.path.join(root, "cache-" + (fault or "none"))
+        env = dict(os.environ, SAWC_CACHE_DIR=cache, SAWC_FRONT_FAULT=fault)
+        r = subprocess.run([sawc, "drops", "--check", "--module-path", "low=" + os.path.join(root, "low"),
+                            os.path.join(root, "main.saw")],
+                           capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
+        stored[fault] = len([1 for _, _, names in os.walk(cache) for name in names if name.endswith(".img")])
+        said = "INVARIANT\tlow\t" in r.stdout + r.stderr
+        lane.check((r.returncode != 0) == bool(fault) and said == bool(fault),
+                   "a check with the fault switch %r: exit %d, %r" % (fault, r.returncode, (r.stdout + r.stderr)[-300:]))
+    lane.check(stored[""] > 1 and stored["MARKER"] == 1,
+               "states stored without the fault switch %d, with it %d: std's alone" % (stored[""], stored["MARKER"]))
 
 
 def image_digest(repo, body):

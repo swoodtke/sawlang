@@ -1,5 +1,6 @@
 # A typo that a later stage of the compiler trips over, breaking a rule of its own:
 # the server says the errors, writes the fault to standard error once, and goes on.
+fault "b<c>()"
 === main.saw
 func /*a*/a() { let /*z*/z: [Int; /*b*/b</*c*/c>()] = [1] }
 
@@ -10,7 +11,7 @@ func main() {
 /*gap*/    print(/*u_n*/n)
 }
 === steps
-faults "1:27 a type written in a body has no type"
+faults "a rule that is broken for this test"
 open main.saw
 silent
 errors main.saw

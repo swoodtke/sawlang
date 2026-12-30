@@ -71,7 +71,7 @@ func check_triple(triple: String) {
         let measures = p.layout_measures(cond)
         assert(measures.len() == 1, "{}: assertion {} measures {} types", triple, seen, measures.len())
         let t = p.measured_type(measures[0])
-        let text = p.type_text(t)
+        let text = p.type_text_whole(t)
         let s = p.scalar_layout(t)
         if seen < want.len() {
             assert(text.equals(want[seen]), "{}: measured [{}] where the list has [{}]", triple, text, want[seen])

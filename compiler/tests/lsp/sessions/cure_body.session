@@ -1,0 +1,15 @@
+# A head with type arguments, `b<c>()`, where a constant stands in a type written in a body is
+# refused as the errors it is: no fault of the compiler's own, and nothing on standard error.
+=== main.saw
+func /*a*/a() { let /*k*/k = sizeof<[UInt8; /*b*/b</*c*/c>()]>() }
+
+func main() { /*u_a*/a() }
+=== steps
+open main.saw
+errors main.saw
+  | b name.undefined b
+  | c name.undefined c
+save main.saw
+errors main.saw
+  | b name.undefined b
+  | c name.undefined c

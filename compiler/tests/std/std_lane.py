@@ -17,7 +17,8 @@ profile, and the lang-item table.
   stays the prelude's;
 - the std prelude's Optional has one `take`, `is_some` and `is_none` each;
 - each `shape/NAME.fixture` edit of a copy of `std/` is refused first by the
-  rule the fixture names, with its message;
+  rule the fixture names, with its message, and `typecheck --dump` (also with
+  `--summaries` or `--interfaces`) ends with that refusal and no panic;
 - each `pairs/` program, built with sawc against `std/` and run, exits 0 or
   panics with the text its `// expect-panic:` line names, and checks, lowers
   and evaluates clean against `std/`; one
@@ -390,6 +391,15 @@ def check_shapes(failures, counts):
         elif fields.get("message", "") not in first[3]:
             failures.append("std shape %s: the message does not say `%s`: %s"
                             % (rel(path), fields.get("message"), first[3]))
+        else:
+            # A dump and the summaries read the tables a refused std never
+            # filled: each ends with the refusal and no panic.
+            for flags in (("--dump",), ("--dump", "--summaries"), ("--dump", "--interfaces")):
+                _, shown = sawc("typecheck", *flags, "--std-root", rel(root), rel(ENTRY))
+                again = [l.split("\t") for l in shown.split("\n") if l.startswith("ERROR\t")]
+                if "panic at" in shown or not again or again[0] != first:
+                    failures.append("std shape %s: typecheck %s does not end with the refusal alone: %s"
+                                    % (rel(path), " ".join(flags), shown.strip().split("\n")[-1][:160]))
         counts["lang shape fixtures"] = counts.get("lang shape fixtures", 0) + 1
 
 

@@ -1,0 +1,14 @@
+# The same typo in a `let`'s annotated type: the errors alone, and nothing on standard error.
+=== main.saw
+func /*a*/a() { let /*z*/z: [Int; /*b*/b</*c*/c>()] = [1] }
+
+func main() { /*u_a*/a() }
+=== steps
+open main.saw
+errors main.saw
+  | b name.undefined b
+  | c name.undefined c
+save main.saw
+errors main.saw
+  | b name.undefined b
+  | c name.undefined c

@@ -3311,7 +3311,7 @@ extension TcProgram {
             } else if a.kind == TC_FORBID_WINDOW {
                 try! one.append("(window ")
             }
-            try! one.append(self.type_text(a.ty))
+            try! one.append(self.type_text_whole(a.ty))
             if a.req >= 0 {
                 try! one.append(".")
                 try! one.append(self.res.decl_path(a.req))

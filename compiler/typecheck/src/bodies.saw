@@ -2009,9 +2009,10 @@ extension TcProgram {
         if stored || (t != wanted && t != also && not self.has_error(wanted)) {
             var msg = StringBuilder()
             try! msg.append("`lend` hands out a place of type `")
-            try! msg.append(self.type_text(t))
+            let (handed, lent) = self.type_texts(t, wanted)
+            try! msg.append(handed)
             try! msg.append("`, and this accessor lends `")
-            try! msg.append(self.type_text(wanted))
+            try! msg.append(lent)
             try! msg.append("`")
             self.refuse(e, "type.mismatch", msg.build())
         }
@@ -5157,41 +5158,6 @@ extension TcProgram {
         info.flag
     }
 
-    // THE ABANDONED-TYPES FUNNEL: gives the error type to each type position at
-    // or under `node` that no path has built, so a path that gives up on a
-    // member's head (`T<A>.name`) leaves no type written in the body without
-    // one. Positions already built keep theirs.
-    // ENTRY POINTS:
-    //     member_expr
-    //     static_member
-    //     name_expr
-    //     const_parameter_expr
-    //     chain_hop
-    func abandon_types(&var self, node: Int) {
-        if node < 0 {
-            return
-        }
-        var stack = Vector<Int>()
-        try! stack.push(node)
-        while stack.len() > 0 {
-            let id = stack[stack.len() - 1]
-            stack.truncate(stack.len() - 1)
-            if res_is_type_alt(self.node_alt(id)) && self.type_builds[id] == 0 {
-                self.node_types[id] = self.error_type
-                self.type_builds[id] += 1
-            }
-            let n = self.child_count(id)
-            var k = 0
-            while k < n {
-                let c = self.child(id, k)
-                k = k + 1
-                if not self.is_leaf(c) {
-                    try! stack.push(c)
-                }
-            }
-        }
-    }
-
     // THE CHAIN-ARGUMENTS FUNNEL: each name of the chain `a.b.c` that writes
     // type arguments is judged by what it denotes. A module, a value, a static,
     // a const parameter, a field or an enum's case takes none; a generic function,
@@ -7275,9 +7241,10 @@ extension TcProgram {
         if not self.cast_allowed(from, to) {
             var msg = StringBuilder()
             try! msg.append("`as` cannot convert `")
-            try! msg.append(self.type_text(from))
+            let (source, target) = self.type_texts(from, to)
+            try! msg.append(source)
             try! msg.append("` to `")
-            try! msg.append(self.type_text(to))
+            try! msg.append(target)
             if self.is_alias(to) {
                 try! msg.append("`: an alias is entered by its construction, not by a cast; `as` converts toward the type an alias names")
             } else {
@@ -7841,9 +7808,10 @@ extension TcProgram {
             } else {
                 var msg = StringBuilder()
                 try! msg.append("`try` propagates a `")
-                try! msg.append(self.type_text(err))
+                let (own, wanted) = self.type_texts(err, target_err)
+                try! msg.append(own)
                 try! msg.append("`, and this body's error type is `")
-                try! msg.append(self.type_text(target_err))
+                try! msg.append(wanted)
                 try! msg.append("`")
                 self.refuse(e, "type.try", msg.build())
             }
@@ -8473,6 +8441,16 @@ extension TcProgram {
     //     repeat_length
     //     evaluate_constant
     public func const_parameter_value(&var self, node: Int, use: TcConstPosition) -> Int {
+        let value = self.const_parameter_fold(node, use)
+        if value >= 0 && self.types.ty(value).kind == TcKind.Error {
+            // A refusal that never typed `node` leaves the types it writes
+            // unbuilt (SL-1454).
+            self.abandon_types(node)
+        }
+        value
+    }
+
+    func const_parameter_fold(&var self, node: Int, use: TcConstPosition) -> Int {
         // The refusal reads the body tables (`constant_offender` reads a
         // member's type), which a node the pre-signature pass did not type
         // ahead has no row in yet.
@@ -9205,13 +9183,14 @@ extension TcProgram {
             return returned
         }
         var msg = StringBuilder()
+        let (gives, ends) = self.type_texts(returned, tail)
         try! msg.append("this closure's `return` gives `")
-        try! msg.append(self.type_text(returned))
+        try! msg.append(gives)
         if self.is_void(tail) {
             try! msg.append("`, and its body can end without a value: end it with an expression of that type, or return one")
         } else {
             try! msg.append("`, and its body ends in `")
-            try! msg.append(self.type_text(tail))
+            try! msg.append(ends)
             try! msg.append("`: a closure's result is one type")
         }
         self.refuse(e, "type.mismatch", msg.build())
@@ -9565,9 +9544,10 @@ extension TcProgram {
     func refuse_no_common_type(&var self, tail: Int, merged: Int, bt: Int) {
         var msg = StringBuilder()
         try! msg.append("the branches have no common type: `")
-        try! msg.append(self.type_text(merged))
+        let (first, second) = self.type_texts(merged, bt)
+        try! msg.append(first)
         try! msg.append("` and `")
-        try! msg.append(self.type_text(bt))
+        try! msg.append(second)
         if self.is_alias(merged) && self.is_alias(bt) {
             try! msg.append("`, which are distinct aliases: neither flows into the other, so write one arm with `as` to the type it names")
         } else if not self.is_integer(merged) || not self.is_integer(bt) {
@@ -17018,9 +16998,10 @@ extension TcProgram {
         try! msg.append("` for `")
         try! msg.append(self.res.decl_path(owner))
         try! msg.append("`: it is required to be both `")
-        try! msg.append(self.type_text(solve.conflict_a))
+        let (first, second) = self.type_texts(solve.conflict_a, solve.conflict_b)
+        try! msg.append(first)
         try! msg.append("` and `")
-        try! msg.append(self.type_text(solve.conflict_b))
+        try! msg.append(second)
         try! msg.append("`")
         self.refuse(e, "infer.failed", msg.build())
         solve.sol[index] = self.error_type
@@ -20487,12 +20468,13 @@ extension TcProgram {
 
     func refuse_mismatch(&var self, e: Int, from: Int, slot: Int, pos: TcPosition, allow: TcAllowance) {
         var msg = StringBuilder()
+        let (expected, found) = self.type_texts(slot, from)
         try! msg.append("expected `")
-        try! msg.append(self.type_text(slot))
+        try! msg.append(expected)
         try! msg.append("`, the type of ")
         try! msg.append(self.position_text(pos))
         try! msg.append(", and found `")
-        try! msg.append(self.type_text(from))
+        try! msg.append(found)
         try! msg.append("`")
         var hint = self.static_cast_hint(e, from, slot)
         if hint.len() == 0 {
@@ -21923,9 +21905,10 @@ extension TcProgram {
     func refuse_operands_disagree(&var self, e: Int, a: Int, b: Int, joined: String = "") {
         var msg = StringBuilder()
         try! msg.append("an operator's operands agree on one type, and these are `")
-        try! msg.append(self.type_text(a))
+        let (left, right) = self.type_texts(a, b)
+        try! msg.append(left)
         try! msg.append("` and `")
-        try! msg.append(self.type_text(b))
+        try! msg.append(right)
         let hint = if joined.len() > 0 { joined } else { self.static_cast_hint(e, b, a) }
         if hint.len() > 0 {
             try! msg.append("`")
@@ -21950,27 +21933,46 @@ extension TcProgram {
     // A candidate's signature for a message: its path, then each
     // parameter's label and type.
     func cand_text(&var self, c: TcCand) -> String {
-        var out = StringBuilder()
-        try! out.append(self.res.decl_path(c.decl))
-        try! out.append("(")
+        var types = Vector<String>()
         let count = self.cand_param_count(c)
         var k = 0
         while k < count {
+            try! types.push(self.type_text(self.cand_param_type(c, k)))
+            k = k + 1
+        }
+        self.cand_signature(c, "", &types)
+    }
+
+    // Candidate `c`'s signature around the spelled parameter types `types`:
+    // `owner` and a dot lead it when it has one, else the declaration's path
+    // and its module follow it.
+    func cand_signature(&var self, c: TcCand, owner: String, types: &Vector<String>) -> String {
+        var out = StringBuilder()
+        if owner.len() > 0 {
+            try! out.append(owner)
+            try! out.append(".")
+            try! out.append(self.name_text(self.res.decls[c.decl].name))
+        } else {
+            try! out.append(self.res.decl_path(c.decl))
+        }
+        try! out.append("(")
+        var k = 0
+        while k < types.len() {
             if k > 0 {
                 try! out.append(", ")
             }
-            let name = self.cand_param_name(c, k)
-            try! out.append(self.name_text(name))
+            try! out.append(self.name_text(self.cand_param_name(c, k)))
             try! out.append(": ")
-            let t = self.cand_param_type(c, k)
-            try! out.append(self.type_text(t))
+            try! out.append(types[k].copy())
             k = k + 1
         }
         try! out.append(")")
-        let d = self.res.decls[c.decl]
-        try! out.append(" [")
-        try! out.append(self.res.module_name(d.module))
-        try! out.append("]")
+        if owner.len() == 0 {
+            let d = self.res.decls[c.decl]
+            try! out.append(" [")
+            try! out.append(self.res.module_name(d.module))
+            try! out.append("]")
+        }
         out.build()
     }
 
@@ -22064,6 +22066,8 @@ extension TcProgram {
             }
             return pool[0]
         }
+        var twin = Vector<Int>()
+        let texts = self.cand_texts_listed(&cands, &distinct, true, &var twin)
         var msg = StringBuilder()
         try! msg.append("no candidate takes these arguments: ")
         k = 0
@@ -22073,10 +22077,12 @@ extension TcProgram {
             }
             let c = cands[distinct[k]]
             try! msg.append("`")
-            try! msg.append(self.cand_instance_text(c))
+            try! msg.append(texts[k].copy())
             try! msg.append("` ")
             if bound {
-                try! msg.append(self.fit_reason(c, &args))
+                let has_twin = twin[k] >= 0
+                let other = if has_twin { cands[distinct[twin[k]]] } else { c }
+                try! msg.append(self.fit_reason(c, &args, has_twin, other))
             } else {
                 let bind = self.bind_args(c, &args)
                 try! msg.append(self.bind_reason(c, &args, bind.status, bind.detail))
@@ -22123,30 +22129,91 @@ extension TcProgram {
             return self.cand_text(c)
         }
         let sub = self.cand_subst(c)
-        var out = StringBuilder()
-        try! out.append(self.type_text(c.owner))
-        try! out.append(".")
-        try! out.append(self.name_text(self.res.decls[c.decl].name))
-        try! out.append("(")
+        var types = Vector<String>()
         let count = self.cand_param_count(c)
         var k = 0
         while k < count {
-            if k > 0 {
-                try! out.append(", ")
-            }
-            try! out.append(self.name_text(self.cand_param_name(c, k)))
-            try! out.append(": ")
             let raw = self.cand_param_type(c, k)
-            try! out.append(self.type_text(self.subst(raw, &sub)))
+            try! types.push(self.type_text(self.subst(raw, &sub)))
             k = k + 1
         }
-        try! out.append(")")
-        out.build()
+        self.cand_signature(c, self.type_text(c.owner), &types)
+    }
+
+    // The texts of candidates `c` and `d`, which one message lists, with the
+    // parts of their types that differ in both, for two whose texts read alike
+    // once cut; `instance` is the spelling of `cand_instance_text`, else
+    // `cand_text`'s.
+    func cand_texts_apart(&var self, c: TcCand, d: TcCand, instance: Bool) -> (String, String) {
+        let at_instance = instance && c.owner >= 0 && d.owner >= 0
+        let count = self.cand_param_count(c)
+        if count != self.cand_param_count(d) || (instance && not at_instance && (c.owner >= 0 || d.owner >= 0)) {
+            return (self.cand_texts_alone(c, instance), self.cand_texts_alone(d, instance))
+        }
+        var types_c = Vector<String>()
+        var types_d = Vector<String>()
+        var k = 0
+        while k < count {
+            var pc = self.cand_param_type(c, k)
+            var pd = self.cand_param_type(d, k)
+            if at_instance {
+                let sub_c = self.cand_subst(c)
+                let sub_d = self.cand_subst(d)
+                pc = self.subst(pc, &sub_c)
+                pd = self.subst(pd, &sub_d)
+            }
+            let (tc, td) = self.type_texts(pc, pd)
+            try! types_c.push(tc)
+            try! types_d.push(td)
+            k = k + 1
+        }
+        let owners = if at_instance { self.type_texts(c.owner, d.owner) } else { ("", "") }
+        (self.cand_signature(c, owners.0, &types_c), self.cand_signature(d, owners.1, &types_d))
+    }
+
+    func cand_texts_alone(&var self, c: TcCand, instance: Bool) -> String {
+        if instance { self.cand_instance_text(c) } else { self.cand_text(c) }
+    }
+
+    // Candidates `ids` of `cands`, each spelled for a message by
+    // `cand_texts_alone`, and two that read alike once cut spelled apart;
+    // `twin[k]` is the position of the one a text was set against, or -1.
+    func cand_texts_listed(&var self, cands: &Vector<TcCand>, ids: &Vector<Int>, instance: Bool, twin: &var Vector<Int>) -> Vector<String> {
+        var texts = Vector<String>()
+        var alone = Vector<String>()
+        var k = 0
+        while k < ids.len() {
+            let text = self.cand_texts_alone(cands[ids[k]], instance)
+            try! alone.push(text.copy())
+            try! texts.push(text)
+            try! twin.push(-1)
+            k = k + 1
+        }
+        k = 1
+        while k < ids.len() {
+            var j = 0
+            while j < k && twin[k] < 0 {
+                if alone[j].equals(alone[k]) {
+                    let (tj, tk) = self.cand_texts_apart(cands[ids[j]], cands[ids[k]], instance)
+                    texts[j] = tj
+                    texts[k] = tk
+                    twin[k] = j
+                    if twin[j] < 0 {
+                        twin[j] = k
+                    }
+                }
+                j = j + 1
+            }
+            k = k + 1
+        }
+        move texts
     }
 
     // Why the arguments, which bind candidate `c`'s parameters, fit one of
     // them in no way: that parameter and the argument's type.
-    func fit_reason(&var self, c: TcCand, args: &TcArgs) -> String {
+    // `twin` is the candidate whose text reads alike once cut, when `has_twin`:
+    // the parameter's type is spelled apart from its.
+    func fit_reason(&var self, c: TcCand, args: &TcArgs, has_twin: Bool, twin: TcCand) -> String {
         let bind = self.bind_args(c, &args)
         let sub = self.cand_subst(c)
         let owner = self.cand_generic_owner(c)
@@ -22159,14 +22226,22 @@ extension TcProgram {
                 let pt = self.subst(raw, &sub)
                 if self.arg_rank(v, pt, owner) <= 0 {
                     var out = StringBuilder()
+                    let given = if self.is_typed(v) { self.final_type(v) } else { -1 }
+                    var wants = self.type_text(pt)
+                    if has_twin && self.cand_param_count(twin) > p {
+                        let twin_sub = self.cand_subst(twin)
+                        let twin_pt = self.subst(self.cand_param_type(twin, p), &twin_sub)
+                        let (apart, _) = self.type_texts(pt, twin_pt)
+                        wants = apart
+                    }
                     try! out.append("expects `")
-                    try! out.append(self.type_text(pt))
+                    try! out.append(wants)
                     try! out.append("` for `")
                     try! out.append(self.name_text(self.cand_param_name(c, p)))
                     try! out.append("`")
-                    if self.is_typed(v) {
+                    if given >= 0 {
                         try! out.append(" and was given `")
-                        try! out.append(self.type_text(self.final_type(v)))
+                        try! out.append(self.type_text(given))
                         try! out.append("`")
                     } else {
                         try! out.append(", which the argument does not fit")
@@ -22203,12 +22278,14 @@ extension TcProgram {
     func refuse_ambiguous(&var self, e: Int, cands: &Vector<TcCand>, best: &Vector<Int>) {
         var msg = StringBuilder()
         try! msg.append("ambiguous call: these candidates take the arguments equally well, so write labels or type arguments that pick one: ")
+        var twin = Vector<Int>()
+        let texts = self.cand_texts_listed(&cands, &best, false, &var twin)
         var k = 0
         while k < best.len() {
             if k > 0 {
                 try! msg.append("; ")
             }
-            try! msg.append(self.cand_text(cands[best[k]]))
+            try! msg.append(texts[k].copy())
             k = k + 1
         }
         self.refuse(e, "call.ambiguous", msg.build())

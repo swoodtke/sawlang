@@ -604,7 +604,7 @@ extension LlEmitter {
                 try! key.append(":")
                 try! key.append(parts.types[k])
                 try! spelled.append(":")
-                try! spelled.append(mono.dp.bc.mir.tc.type_text(parts.types[k]))
+                try! spelled.append(mono.dp.bc.mir.tc.type_text_whole(parts.types[k]))
             }
             try! key.append(",")
             try! spelled.append(",")
@@ -809,7 +809,7 @@ public func ll_fail_symbol(kind: Int) -> String {
 public func ll_try_failure_symbol(mono: &MonoProgram, t: Int) -> String {
     var name = StringBuilder()
     try! name.append("saw try failure ")
-    try! name.append(mono.dp.bc.mir.tc.type_text(t))
+    try! name.append(mono.dp.bc.mir.tc.type_text_whole(t))
     var out = StringBuilder()
     try! out.append("@\"")
     try! out.append(ll_quoted(name.build()))
