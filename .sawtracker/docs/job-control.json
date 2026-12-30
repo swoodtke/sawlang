@@ -5,11 +5,12 @@
   "title": "What std offers a shell with job control (SL-1515)",
   "author": "agent:claude-sawlang",
   "created": "1798644928",
-  "updated": "1798644928",
-  "revision": 1,
-  "sequence": 15231,
+  "updated": "1798644977",
+  "revision": 2,
+  "sequence": 15234,
   "history": [
-    {"revision":1,"author":"agent:claude-sawlang","created":"1798644928","summary":"wait_change and ChildChange, IgnoredSignal, Terminal.settings and apply, Command.in_foreground; a small shell written against them; four seams; four units.","blob":"e5caea6177dc6bdd78d464db727e29ae0b14d10e","request_id":"pid-57299-1798644928-4000"}
+    {"revision":1,"author":"agent:claude-sawlang","created":"1798644928","summary":"wait_change and ChildChange, IgnoredSignal, Terminal.settings and apply, Command.in_foreground; a small shell written against them; four seams; four units.","blob":"e5caea6177dc6bdd78d464db727e29ae0b14d10e","request_id":"pid-57299-1798644928-4000"},
+    {"revision":2,"author":"agent:claude-sawlang","created":"1798644977","summary":"","blob":"d706de1a9c97a0edb4cf53956980149c58d57ccf","request_id":"pid-96402-1798644977-5000"}
   ],
   "threads": []
 }
