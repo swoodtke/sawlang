@@ -1,0 +1,15 @@
+{
+  "id": "SL:job-control",
+  "project": "SL",
+  "slug": "job-control",
+  "title": "What std offers a shell with job control (SL-1515)",
+  "author": "agent:claude-sawlang",
+  "created": "1798644928",
+  "updated": "1798644928",
+  "revision": 1,
+  "sequence": 15231,
+  "history": [
+    {"revision":1,"author":"agent:claude-sawlang","created":"1798644928","summary":"wait_change and ChildChange, IgnoredSignal, Terminal.settings and apply, Command.in_foreground; a small shell written against them; four seams; four units.","blob":"e5caea6177dc6bdd78d464db727e29ae0b14d10e","request_id":"pid-57299-1798644928-4000"}
+  ],
+  "threads": []
+}
