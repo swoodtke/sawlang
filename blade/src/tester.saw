@@ -55,9 +55,10 @@ enum Verdict {
 // The guard process: `sh`, reading lines from Blade, `start GROUP` as a test
 // program begins and `end GROUP` as it is over. When the pipe closes, which
 // the system does when Blade is killed whatever the signal, it ends the group
-// that was begun and not over.
+// that was begun and not over. A group of 0 or 1 would be the guard's own or
+// everybody, so it ends none below 2.
 func guard_script() -> String {
-    "cur=; while read -r verb id; do if [ \"$verb\" = start ]; then cur=$id; else cur=; fi; done; if [ -n \"$cur\" ]; then kill -KILL \"-$cur\" 2>/dev/null; fi"
+    "cur=; while read -r verb id; do if [ \"$verb\" = start ]; then cur=$id; else cur=; fi; done; if [ -n \"$cur\" ] && [ \"$cur\" -gt 1 ]; then kill -KILL \"-$cur\" 2>/dev/null; fi"
 }
 
 // The guard process and what Blade has said to it.

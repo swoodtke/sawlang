@@ -8,6 +8,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
+#include "probe_signal.h"
 #include <stdlib.h>
 #include <sys/ioctl.h>
 #include <sys/wait.h>
@@ -64,11 +65,11 @@ long probe_parent(const char *self, const char *mode) {
         struct pollfd wait = {.fd = ready[0], .events = POLLIN};
         char byte;
         if (poll(&wait, 1, WAIT_MS) <= 0 || read(ready[0], &byte, 1) != 1) {
-            kill(program, SIGKILL);
+            probe_signal_child(program, SIGKILL);
             waitpid(program, NULL, 0);
             _exit(NOT_READY);
         }
-        kill(program, SIGTSTP);
+        probe_signal_child(program, SIGTSTP);
         int status = 0;
         waitpid(program, &status, WUNTRACED);
         if (!WIFSTOPPED(status)) {
@@ -76,11 +77,11 @@ long probe_parent(const char *self, const char *mode) {
             _exit(NOT_STOPPED);
         }
         if (WSTOPSIG(status) != SIGTSTP) {
-            kill(program, SIGKILL);
+            probe_signal_child(program, SIGKILL);
             waitpid(program, NULL, 0);
             _exit(NOT_STOPPED_BY_TSTP);
         }
-        kill(program, SIGCONT);
+        probe_signal_child(program, SIGCONT);
         waitpid(program, &status, 0);
         _exit(WIFEXITED(status) ? WEXITSTATUS(status) : ENDED_BY_SIGNAL);
     }

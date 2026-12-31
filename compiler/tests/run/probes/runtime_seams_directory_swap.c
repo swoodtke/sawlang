@@ -9,6 +9,7 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <signal.h>
+#include "probe_signal.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -148,7 +149,7 @@ long probe_swap_attack(long by_name, long rounds) {
         lost += count(outside) < FILES;
         fill(b);
     }
-    kill(swapper, SIGKILL);
+    probe_signal_child(swapper, SIGKILL);
     waitpid(swapper, NULL, 0);
     return lost;
 }

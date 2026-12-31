@@ -21,6 +21,8 @@ import subprocess
 import sys
 import time
 
+import child_groups
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOCK_TOOL = os.path.join("tools", "suite_lock.sh")
 # The process the lock is taken for, for battery.sh to hand it over with.
@@ -73,7 +75,7 @@ def members():
 def signal_all(pids, sig):
     for pid in pids:
         try:
-            os.kill(pid, sig)
+            child_groups.signal_process(pid, sig)
         except OSError:
             pass
 

@@ -870,8 +870,9 @@ func signal_group(group: Int, number: Int) unsafe -> Int {
 @export("__saw_rt_proc_signal")
 func rt_proc_signal(pid: Int, group: Int, signal: Int) unsafe -> Int {
     let number = __saw_rt_signal_number(signal)
-    // `kill` reads an id of zero or less as a group or as every process.
-    if pid < 1 || pid > MAX_INT32 || (group != 0 && group != 1) || number < 0 {
+    // `kill` reads an id of zero or less as a group or as every process, and a group of 1 is
+    // every process too: the C library hands it on as -1.
+    if pid < 1 + group || pid > MAX_INT32 || (group != 0 && group != 1) || number < 0 {
         return failed(SysError.Invalid)
     }
     if group == 1 {

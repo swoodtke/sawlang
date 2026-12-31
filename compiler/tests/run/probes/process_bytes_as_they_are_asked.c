@@ -7,6 +7,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
+#include "probe_signal.h"
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <sys/wait.h>
@@ -36,7 +37,7 @@ void probe_open_after_the_next_look(long pid) {
    answers that there is no room once there is. */
 void probe_make_room_after_the_next_look(long pid) {
     if (pid < 1) abort();
-    kill((pid_t)pid, SIGSTOP);
+    probe_signal_child(pid, SIGSTOP);
     siginfo_t info;
     while (waitid(P_PID, (id_t)pid, &info, WSTOPPED | WNOWAIT) != 0 && errno == EINTR) {
     }
@@ -63,7 +64,7 @@ ssize_t write(int fd, const void *bytes, size_t count) {
     int pid;
     if (n < 0 && errno == EAGAIN && (pid = atomic_exchange(&stopped, 0)) > 0) {
         struct pollfd room = {fd, POLLOUT, 0};
-        kill((pid_t)pid, SIGCONT);
+        probe_signal_child(pid, SIGCONT);
         while (poll(&room, 1, -1) < 0 && errno == EINTR) {
         }
         errno = EAGAIN;

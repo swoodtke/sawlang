@@ -19694,7 +19694,7 @@ process, `kill -TERM 1234`, and `Process.signal_group(group, which)` to every pr
 of a group, `kill -TERM -1234`. `Process.exists(id) -> Result<Bool, SystemError>`
 sends nothing and says whether a process has the number, `kill -0`: a process that ended
 and is not reaped is there, and so is another user's, which is `true` and no
-`PermissionDenied`. An `id` or `group` below 1 or above 2147483647 is
+`PermissionDenied`. An `id` below 1, a `group` below 2 or either above 2147483647 is
 `InvalidArgument` and no call is made, since the system reads 0 as this process's own
 group and -1 as everybody; the error names the argument (`signal "id 0" failed
 (invalid argument)`). A number is used again once its process has ended and been

@@ -3,6 +3,7 @@
    counts them as its own. */
 #include <errno.h>
 #include <signal.h>
+#include "probe_signal.h"
 #include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
@@ -38,7 +39,7 @@ long probe_start_hog(long group, long megabytes) {
     } while (n < 0 && errno == EINTR);
     close(ready[0]);
     if (n != 1) {
-        kill(pid, SIGKILL);
+        probe_signal_child(pid, SIGKILL);
         waitpid(pid, NULL, 0);
         return -1;
     }
@@ -46,7 +47,7 @@ long probe_start_hog(long group, long megabytes) {
 }
 
 /* Ends the child `pid` and leaves it to be reaped. */
-long probe_kill(long pid) { return kill((pid_t)pid, SIGKILL); }
+long probe_kill(long pid) { return probe_signal_child(pid, SIGKILL); }
 
 /* Blocks until the child `pid` has ended, which is left to be reaped. */
 long probe_await_end(long pid) {
@@ -61,6 +62,6 @@ long probe_await_end(long pid) {
 /* Ends and reaps the child `pid`. */
 long probe_end(long pid) {
     int status;
-    kill((pid_t)pid, SIGKILL);
+    probe_signal_child(pid, SIGKILL);
     return waitpid((pid_t)pid, &status, 0);
 }

@@ -4,6 +4,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <signal.h>
+#include "probe_signal.h"
 #include <stdatomic.h>
 #include <string.h>
 #include <sys/wait.h>
@@ -20,7 +21,7 @@ int waitid(idtype_t kind, id_t id, siginfo_t *info, int options) {
     int answer = real(kind, id, info, options);
     if (kind == P_PID && atomic_exchange(&armed, 0) != 0) {
         siginfo_t ended;
-        kill((pid_t)id, SIGTERM);
+        probe_signal_child((long)id, SIGTERM);
         while (real(P_PID, id, &ended, WEXITED | WNOWAIT) != 0 && errno == EINTR) {
         }
     }

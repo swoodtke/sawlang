@@ -15,6 +15,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
+#include "probe_signal.h"
 #include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -233,7 +234,7 @@ static void wait_end(struct run *r) {
             next_piece = now_ms() + PIECE_PAUSE_MS;
         }
         if (now_ms() > deadline) {
-            kill(r->child, SIGKILL);
+            probe_signal_child(r->child, SIGKILL);
             waitpid(r->child, &status, 0);
             r->ended = 1;
             fail(r, "the child did not end within the limit", LIMIT_MS, 0);
@@ -329,7 +330,7 @@ static void read_tries(struct run *r, long counts[8]) {
 
 static long finish(struct run *r) {
     if (r->ended == 0 && r->child > 0) {
-        kill(r->child, SIGKILL);
+        probe_signal_child(r->child, SIGKILL);
         waitpid(r->child, NULL, 0);
     }
     free(r->got);

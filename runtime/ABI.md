@@ -1715,9 +1715,11 @@ one answers `0` on both hosts. For a group the answer is the system's own `killp
 and a runtime does not smooth it: of a group whose only members are zombies, Linux
 says `0` and macOS `-PermissionDenied`, to `0` and to a signal alike. So a caller that
 asks about a group takes neither as proof that a member still runs.
-**A `target` below 1 is `-Invalid` and no call is made:** `kill` reads `0` as the
-caller's own group and `-1` as every process it may signal, which no caller of this
-seam asks for by writing a number. So is a `group` that is neither `0` nor `1`, and
+**A `target` below 1 is `-Invalid`, and one below 2 when `group` is `1`, and no call is
+made:** `kill` reads `0` as the caller's own group and `-1` as every process it may
+signal, and `killpg` of `1` is that `-1` on a host whose C library negates the number,
+which no caller of this seam asks for by writing a number. A process of `1` is allowed.
+So is a `group` that is neither `0` nor `1`, and
 a `number` below `0`, above `Int32.max`, or one the host does not accept (`kill`'s
 `EINVAL`). A number is reused once its process has ended and been reaped, so a
 signal to a stranger's number can reach whoever holds it by now; for a child,
@@ -2113,8 +2115,8 @@ Reap the child `pid` if it has ended: `0`, which frees its process id,
 ### `__saw_rt_proc_signal(pid: word, group: word, signal: word) -> word` [group processes, default -Unsupported]
 Send a signal to the child `pid`: `0`, or `-tag`. `signal` is a tag of the table
 under "The signal seams", `8` for `SIGKILL`; one this host lacks
-is `-Invalid`, and so is a `pid` below 1, which `kill(2)` would read as a group
-or as every process.
+is `-Invalid`, and so is a `pid` below 1, or below 2 when `group` is `1`, which
+`kill(2)` would read as a group or as every process.
 **Called only before `__saw_rt_proc_reap`**, while the id is still the child's,
 which is what keeps the signal from reaching any other process. A child that has
 ended answers `0`: the signal has no effect, and

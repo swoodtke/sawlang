@@ -6,6 +6,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <signal.h>
+#include "probe_signal.h"
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -362,7 +363,7 @@ long probe_start_member(long group) {
 }
 
 /* Ends the child `pid` and leaves it to be reaped. */
-long probe_kill(long pid) { return kill((pid_t)pid, SIGKILL); }
+long probe_kill(long pid) { return probe_signal_child(pid, SIGKILL); }
 
 /* Blocks until the child `pid` has ended, which is left to be reaped. */
 long probe_await_end(long pid) {
@@ -376,7 +377,7 @@ long probe_await_end(long pid) {
 
 long probe_end(long pid) {
     int status;
-    kill((pid_t)pid, SIGKILL);
+    probe_signal_child(pid, SIGKILL);
     return waitpid((pid_t)pid, &status, 0);
 }
 

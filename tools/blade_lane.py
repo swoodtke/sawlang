@@ -2734,7 +2734,7 @@ def limits_package(work, name, manifest_test, tests):
 def group_members_remain(group):
     """Whether a process of the group `group` is left."""
     try:
-        os.killpg(group, 0)
+        child_groups.signal_process_group(group, 0)
     except ProcessLookupError:
         return False
     except PermissionError:
@@ -2745,7 +2745,7 @@ def group_members_remain(group):
 def process_remains(pid):
     """Whether the process `pid` exists."""
     try:
-        os.kill(pid, 0)
+        child_groups.signal_process(pid, 0)
     except ProcessLookupError:
         return False
     except PermissionError:
@@ -2767,7 +2767,7 @@ def groups_end(package, names):
             if time.monotonic() > deadline:
                 for pid in pids:
                     try:
-                        os.kill(pid, signal.SIGKILL)
+                        child_groups.signal_process(pid, signal.SIGKILL)
                     except OSError:
                         pass
                 raise Failure("a process of test %s (%s) runs after blade ended" % (name, pids))
@@ -2886,9 +2886,9 @@ def check_blade_test_signals(binary=None):
             wait_for_group_file(proc, group_file, sig.name)
             time.sleep(0.3)
             if whole_group:
-                os.killpg(proc.pid, sig)
+                child_groups.signal_process_group(proc.pid, sig)
             else:
-                os.kill(proc.pid, sig)
+                child_groups.signal_process(proc.pid, sig)
             try:
                 proc.wait(timeout=30)
             except subprocess.TimeoutExpired:
@@ -2920,7 +2920,7 @@ def check_blade_test_ignored_signals(binary=None):
         try:
             wait_for_group_file(proc, group_file, sig.name)
             time.sleep(0.3)
-            os.kill(proc.pid, sig)
+            child_groups.signal_process(proc.pid, sig)
             try:
                 out, _ = proc.communicate(timeout=60)
             except subprocess.TimeoutExpired:
@@ -2962,7 +2962,7 @@ def check_blade_test_compile_signal(binary=None):
             sleeping = int(read_text(pid_file))
             time.sleep(0.2)
             began = time.monotonic()
-            os.kill(proc.pid, sig)
+            child_groups.signal_process(proc.pid, sig)
             try:
                 proc.wait(timeout=30)
             except subprocess.TimeoutExpired:
@@ -2972,7 +2972,7 @@ def check_blade_test_compile_signal(binary=None):
                 raise Failure("blade ended in %.1f s with status %s on %s while sawc compiled, not at once by the signal"
                               % (took, proc.returncode, sig.name))
             if process_remains(sleeping):
-                os.kill(sleeping, signal.SIGKILL)
+                child_groups.signal_process(sleeping, signal.SIGKILL)
                 raise Failure("what the compiler started runs after blade ended on %s" % sig.name)
         finally:
             stop_blade_test(proc)

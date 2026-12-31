@@ -13,6 +13,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <signal.h>
+#include "probe_signal.h"
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
@@ -90,7 +91,7 @@ void late_clean(void) {
     atomic_store(&oversleep_us, 0);
     long pid = atomic_exchange(&late_pid, 0);
     if (pid == 0) return;
-    kill((pid_t)pid, SIGKILL);
+    probe_signal_child(pid, SIGKILL);
     waitpid((pid_t)pid, NULL, 0);
 }
 

@@ -523,7 +523,7 @@ extension Process {
     /// try Process.signal(1234, SystemSignal.named("TERM")!)       // kill -TERM 1234
     /// ```
     public static func signal(id: Int, which: SystemSignal) unsafe -> Result<Void, SystemError> {
-        try process_target("signal", "id", id)
+        try process_target("signal", "id", id, least: 1)
         let answer = __saw_rt_proc_send(id, 0, which.number())
         if answer < 0 {
             return SystemError.of("signal", 0 - answer, process_subject("id", id))
@@ -534,14 +534,15 @@ extension Process {
     /// Sends the signal `which` to everyone in the process group `group`, as `kill`
     /// does for a negative id.
     ///
-    /// The group is the id of the process that leads it. A `group` below 1 is
-    /// `InvalidArgument`, and the answers are `signal`'s.
+    /// The group is the id of the process that leads it. A `group` below 2 is
+    /// `InvalidArgument` and nothing is sent: 0 is this process's own group, and
+    /// the system may read 1 as everybody. The other answers are `signal`'s.
     ///
     /// ```saw-fragment
     /// try Process.signal_group(1234, SystemSignal.named("HUP")!)  // kill -HUP -1234
     /// ```
     public static func signal_group(group: Int, which: SystemSignal) unsafe -> Result<Void, SystemError> {
-        try process_target("signal_group", "group", group)
+        try process_target("signal_group", "group", group, least: 2)
         let answer = __saw_rt_proc_send(group, 1, which.number())
         if answer < 0 {
             return SystemError.of("signal_group", 0 - answer, process_subject("group", group))
@@ -561,7 +562,7 @@ extension Process {
     /// }
     /// ```
     public static func exists(id: Int) unsafe -> Result<Bool, SystemError> {
-        try process_target("exists", "id", id)
+        try process_target("exists", "id", id, least: 1)
         let answer = __saw_rt_proc_send(id, 0, 0)
         if answer == 0 || answer == 0 - PERMISSION_DENIED_TAG {
             return true
@@ -610,9 +611,10 @@ public struct ProcessIdentity: Equatable {
 }
 
 // What `Process.signal` and its kind refuse before any call: an id the system
-// reads as this group (0) or as everybody (-1), or one a process id cannot be.
-func process_target(operation: String, argument: String, id: Int) -> Result<Void, SystemError> {
-    if id < 1 || id > MOST_PROCESS_ID {
+// reads as this group (0) or as everybody (-1), or one a process id cannot be. A
+// group begins at 2: a group of 1 reaches the system as -1.
+func process_target(operation: String, argument: String, id: Int, least: Int) -> Result<Void, SystemError> {
+    if id < least || id > MOST_PROCESS_ID {
         return SystemError.raised(operation, SystemErrorKind.InvalidArgument, process_subject(argument, id))
     }
     return

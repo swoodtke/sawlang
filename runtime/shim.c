@@ -3822,10 +3822,11 @@ long __saw_rt_proc_identity(long *out, long count) {
 }
 
 /* A signal to a process, or to a group when `group` is 1; `number` 0 asks
- * whether it is there. `kill` reads 0 and -1 as my group and everybody, so a
- * target below 1 is refused before any call. */
+ * whether it is there. `kill` reads 0 and -1 as my group and everybody, and a
+ * group of 1 is -1 to it, so a process below 1 and a group below 2 are
+ * refused before any call. */
 long __saw_rt_proc_send(long target, long group, long number) {
-    if (target < 1 || target > INT_MAX || (group != 0 && group != 1) || number < 0 || number > INT_MAX)
+    if (target < 1 + (group == 1) || target > INT_MAX || (group != 0 && group != 1) || number < 0 || number > INT_MAX)
         return saw_refuse(SAW_TAG_INVALID);
     int rc;
     do { rc = group ? killpg((pid_t)target, (int)number) : kill((pid_t)target, (int)number); }

@@ -50,6 +50,7 @@ sys.path.insert(0, os.path.join(REPO, "tools"))
 sys.path.insert(0, os.path.join(REPO, "compiler", "tests", "corpusdiff"))
 sys.path.append(os.path.join(REPO, "compiler", "tests", "run"))
 
+import child_groups  # noqa: E402
 import patch_gate  # noqa: E402
 import commentlint  # noqa: E402
 import docverify  # noqa: E402
@@ -406,7 +407,7 @@ def check_leaks_probe():
             group = int(fh.read())
         time.sleep(0.2)
         try:
-            os.killpg(group, 0)
+            child_groups.signal_process_group(group, 0)
             check(False, "a hung `leaks` leaves its process group behind")
         except ProcessLookupError:
             pass

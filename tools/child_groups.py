@@ -12,8 +12,11 @@ ENTRY POINTS:
   adopt
   forget
   kill
+  signal_process
+  signal_process_group
   install
 """
+import errno
 import os
 import signal
 import subprocess
@@ -118,6 +121,29 @@ def kill(proc, sig=signal.SIGKILL):
             pass
 
 
+def signal_process(pid, sig):
+    """`os.kill(pid, sig)` for a process the caller started. A pid under 2 is
+    0, -1 or 1 to the system (the caller's group, everything it may signal, the
+    init process), which a failed launch or an empty file can hand over, so it
+    is refused with `OSError` EINVAL and a line on standard error, before the
+    call."""
+    _refuse_small(pid, "kill")
+    os.kill(pid, sig)
+
+
+def signal_process_group(pgid, sig):
+    """`os.killpg(pgid, sig)`, refusing a group under 2 as `signal_process`
+    does."""
+    _refuse_small(pgid, "killpg")
+    os.killpg(pgid, sig)
+
+
+def _refuse_small(number, call):
+    if not isinstance(number, int) or number < 2:
+        print("child_groups: %s of %r refused" % (call, number), file=sys.stderr, flush=True)
+        raise OSError(errno.EINVAL, "%s of %r refused" % (call, number))
+
+
 def install():
     """Route SIGTERM, SIGINT and SIGHUP through the handler. Call it from the
     main thread, before the first `start`."""
@@ -128,9 +154,9 @@ def install():
 def _signal_group(pgid, sig):
     try:
         if pgid in _single:
-            os.kill(pgid, sig)
+            signal_process(pgid, sig)
         else:
-            os.killpg(pgid, sig)
+            signal_process_group(pgid, sig)
         return True
     except OSError:
         return False

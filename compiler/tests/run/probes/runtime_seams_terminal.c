@@ -5,6 +5,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
+#include "probe_signal.h"
 #include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -134,7 +135,7 @@ long probe_other_session_group(void) {
     return other_session;
 }
 void probe_other_session_end(void) {
-    if (other_session > 0) { kill(other_session, SIGKILL); waitpid(other_session, NULL, 0); }
+    if (other_session > 0) { probe_signal_child(other_session, SIGKILL); waitpid(other_session, NULL, 0); }
 }
 
 /* A job in a group of its own that this program makes and that only waits: its group number, or
@@ -156,7 +157,7 @@ long probe_job_start(void) {
     return job_pid;
 }
 void probe_job_end(void) {
-    if (job_pid > 0) { kill(job_pid, SIGKILL); waitpid(job_pid, NULL, 0); }
+    if (job_pid > 0) { probe_signal_child(job_pid, SIGKILL); waitpid(job_pid, NULL, 0); }
 }
 
 /* Runs this program again as `mode` on a new pseudo-terminal of 33 by 101: its standard input is

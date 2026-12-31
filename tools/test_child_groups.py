@@ -13,6 +13,7 @@ of the case must be gone within the grace. A child in a group of its own
 ignores TERM, so the KILL after the grace is on trial too, and each hanging
 child has a grandchild, so the reach to the whole group is.
 """
+import errno
 import os
 import re
 import shutil
@@ -194,7 +195,7 @@ def _recorded(pidfile):
 
 def _alive(pgid):
     try:
-        os.killpg(pgid, 0)
+        child_groups.signal_process_group(pgid, 0)
         return True
     except OSError:
         return False
@@ -234,7 +235,7 @@ def _marked(work):
 
 def _pid_alive(pid):
     try:
-        os.kill(pid, 0)
+        child_groups.signal_process(pid, 0)
         return True
     except OSError:
         return False
@@ -396,7 +397,7 @@ def run_case(runner):
             child_groups.kill(driver)
         for pgid in left:
             try:
-                os.killpg(pgid, signal.SIGKILL)
+                child_groups.signal_process_group(pgid, signal.SIGKILL)
             except OSError:
                 pass
         try:
@@ -455,25 +456,78 @@ def sites(name, lines):
     return found
 
 
-def bypasses():
-    """([a place nobody explains], [one a test program explains]) over every
-    tracked source: a TERM to its runner would leave the first kind behind."""
+# A signal call whose number can be 0, -1 or 1 ends the owner's session. The
+# calls that cannot refuse one are `child_groups.signal_process` and
+# `signal_process_group` in Python and `probe_signal_child` and
+# `probe_signal_group` (probe_signal.h) in a probe's C; the runtime refuses its
+# own (runtime/ABI.md). Any other call is an own signal, said at the place:
+# `// own signal: WHY` (`# own signal: WHY`).
+SIGNAL_CALL = re.compile(r"(?<![\w.])(?:kill|killpg|sigqueue)\s*\(|\bos\.(?:kill|killpg)\s*\(")
+# The process itself, and a definition of the name (an interposer's, a Saw
+# declaration of the libc function), send nothing.
+SIGNAL_SELF = re.compile(r"(?:kill|killpg)\s*\(\s*(?:os\.)?getpid\s*\(\s*\)")
+SIGNAL_DEFINITION = re.compile(r"^\s*(?:(?:static|inline|extern)\s+)*(?:int|long|void)\s+\**(?:kill|killpg|sigqueue)\s*\("
+                               r"|^\s*(?:func|def)\s+(?:kill|killpg|sigqueue)\s*\(")
+SIGNAL_REASON = re.compile(r"(?://|#)\s*own signal:\s*(\S.*)")
+SIGNAL_COMMENT = ("//", "#", "/*", "*")
+# The sources that signal (the runtime and std are the library's, and say in
+# ABI.md where a pid under 2 is refused), and a string's text is no call.
+SIGNAL_PATHS = re.compile(r"^(?!std/|runtime/).*\.(c|h|py|saw)$")
+STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
+SIGNAL_EXEMPT = {"tools/child_groups.py", "tools/test_child_groups.py", "runtime/shim.c", "runtime/common/proc.saw",
+                 "compiler/tests/run/probes/probe_signal.h"}
+
+
+def signal_sites(name, lines):
+    """[(line number, the line, why or None)] of each place in the tracked
+    source `name` that signals a process or group without the checked calls.
+    The reason stands in the line's own comment or in the comment block right
+    above it."""
+    found = []
+    block = []
+    for number, line in enumerate(lines, 1):
+        text = line.strip()
+        comment = text.startswith(SIGNAL_COMMENT)
+        code = STRING.sub('""', line)
+        # What sends nothing is taken out, and the rest of the line is looked at.
+        code = SIGNAL_SELF.sub("", SIGNAL_DEFINITION.sub("", code))
+        if not comment and SIGNAL_CALL.search(code):
+            said = [m for m in map(SIGNAL_REASON.search, block + [text]) if m]
+            found.append((number, text, said[-1].group(1) if said else None))
+        block = block + [text] if comment else []
+    return found
+
+
+def scan():
+    """(group places nobody explains, group places a test program explains,
+    signal places nobody explains) over every tracked source, each file read
+    once: a TERM to a runner would leave the first kind behind."""
     names = subprocess.run(["git", "ls-files", "-z"], cwd=REPO, capture_output=True,
                            text=True, check=True).stdout.split("\0")
-    unexplained, explained = [], []
+    unexplained, explained, signals = [], [], []
     for name in names:
-        if not name or name in EXEMPT or name.endswith(PROSE) or name.startswith(".sawtracker/"):
+        if not name or name.endswith(PROSE) or name.startswith(".sawtracker/"):
             continue
         path = os.path.join(REPO, name)
         if not os.path.isfile(path):
             continue
         with open(path, encoding="utf-8", errors="replace") as fh:
-            for number, line, why in sites(name, fh):
-                if why:
-                    explained.append("%s:%d: %s" % (name, number, why))
-                else:
-                    unexplained.append("%s:%d: %s" % (name, number, line))
-    return unexplained, explained
+            lines = fh.readlines()
+        for number, line, why in sites(name, lines) if name not in EXEMPT else ():
+            if why:
+                explained.append("%s:%d: %s" % (name, number, why))
+            else:
+                unexplained.append("%s:%d: %s" % (name, number, line))
+        if SIGNAL_PATHS.match(name) and name not in SIGNAL_EXEMPT:
+            signals.extend("%s:%d: %s" % (name, number, line)
+                           for number, line, why in signal_sites(name, lines) if not why)
+    return unexplained, explained, signals
+
+
+def bypasses():
+    """([a place nobody explains], [one a test program explains]) over every
+    tracked source: a TERM to its runner would leave the first kind behind."""
+    return scan()[:2]
 
 
 WHY = "// own group: it has no child, and its alarm ends it"
@@ -526,6 +580,140 @@ def rule_problems():
     return wrong
 
 
+SIGNAL_WHY = "own signal: the pid is a Popen's, started on the line above"
+C_PROBE = "compiler/tests/run/probes/p.c"
+# (a tracked file, its lines, whether the scan lets it through)
+SIGNAL_CASES = (
+    # One of each language is found.
+    (C_PROBE, ["kill((pid_t)pid, SIGKILL);"], False),
+    (C_PROBE, ["return killpg(group, SIGTERM);"], False),
+    ("tools/x.py", ["os.kill(pid, signal.SIGKILL)"], False),
+    ("tools/x.py", ["os.killpg(group, 0)"], False),
+    (PROBE, ["let _ = kill(pid as Int32, 0)"], False),
+    # One that says why is not.
+    (C_PROBE, ["// " + SIGNAL_WHY, "kill(pid, SIGCONT);"], True),
+    (C_PROBE, ["kill(pid, SIGCONT); // " + SIGNAL_WHY], True),
+    ("tools/x.py", ["# " + SIGNAL_WHY, "os.kill(pid, 0)"], True),
+    ("tools/x.py", ["os.kill(pid, 0)  # " + SIGNAL_WHY], True),
+    (PROBE, ["// own signal: signal 0 only asks, and `pid >= 2` is on the line", "kill(pid, 0)"], True),
+    # The reason is for one place, and is more than the marker.
+    (C_PROBE, ["// " + SIGNAL_WHY, "kill(a, 1);", "kill(b, 1);"], False),
+    (C_PROBE, ["// own signal:", "kill(a, 1);"], False),
+    # The checked calls are the way.
+    (C_PROBE, ["probe_signal_child(pid, SIGKILL);", "probe_signal_group(group, SIGKILL);"], True),
+    ("tools/x.py", ["child_groups.signal_process(pid, 9)", "child_groups.signal_process_group(pid, 9)"], True),
+    # A line that does one of the harmless things and signals as well.
+    (C_PROBE, ["if (kill(getpid(), 0) == 0) kill(pid, SIGKILL);"], False),
+    (C_PROBE, ["int kill(pid_t pid, int n) { return killpg(pid, n); }"], False),
+    # The process itself, a method, a definition and a comment send nothing.
+    (C_PROBE, ["kill(getpid(), SIGPIPE);"], True),
+    ("tools/x.py", ["os.kill(os.getpid(), sig)"], True),
+    ("tools/x.py", ["proc.kill()", "child_groups.kill(proc)"], True),
+    (C_PROBE, ["int kill(pid_t pid, int number) {", "int killpg(int group, int number) {"], True),
+    (C_PROBE, ["    int answer = real_kill(pid, number);"], True),
+    (PROBE, ["    func kill(pid: Int32, signal: Int32) safe -> Int32"], True),
+    (C_PROBE, ["/* kill(pid, 9) is not sent here */", " * kill(pid, 9)"], True),
+    ("tools/x.py", ["# os.kill(pid, 9) is not called"], True),
+)
+
+
+def signal_rule_problems():
+    """What `signal_sites` gets wrong in SIGNAL_CASES."""
+    wrong = []
+    for name, lines, passes in SIGNAL_CASES:
+        if all(why for _, _, why in signal_sites(name, lines)) != passes:
+            wrong.append("the signal rule %s %r in %s" % ("refuses" if passes else "lets through", lines, name))
+    return wrong
+
+
+# The header's refusal is shown over stubs that stand in for `kill` and
+# `killpg`: a number under 2 never reaches one, and a real pid does. No test
+# sends a signal.
+HEADER_TEST = r"""
+#include <errno.h>
+#include <signal.h>
+#include <stdio.h>
+#include <sys/types.h>
+
+static long reached[8];
+static int reached_count;
+static int stub_kill(pid_t pid, int number) { reached[reached_count++] = (long)pid; return 0; }
+static int stub_killpg(pid_t group, int number) { reached[reached_count++] = -(long)group; return 0; }
+#define kill stub_kill
+#define killpg stub_killpg
+#include "probe_signal.h"
+#undef kill
+#undef killpg
+
+int main(void) {
+    long refused[] = {-1, 0, 1, -2, -4294967295L, 4294967295L, 2147483648L};
+    for (unsigned k = 0; k < sizeof refused / sizeof refused[0]; k++) {
+        errno = 0;
+        if (probe_signal_child(refused[k], SIGKILL) != -1 || errno != EINVAL) return 10 + k;
+        errno = 0;
+        if (probe_signal_group(refused[k], SIGKILL) != -1 || errno != EINVAL) return 30 + k;
+    }
+    if (reached_count != 0) return 50;
+    if (probe_signal_child(2, SIGKILL) != 0 || probe_signal_group(2, SIGKILL) != 0) return 51;
+    if (reached_count != 2 || reached[0] != 2 || reached[1] != -2) return 52;
+    return 0;
+}
+"""
+
+
+def header_problem():
+    """Why probe_signal.h does not refuse a number under 2 before the system
+    call, or None."""
+    compiler = shutil.which("cc") or shutil.which("clang")
+    if compiler is None:
+        return "no C compiler for the probe_signal.h test"
+    probes = os.path.join(REPO, "compiler", "tests", "run", "probes")
+    with tempfile.TemporaryDirectory() as work:
+        source, binary = os.path.join(work, "stub.c"), os.path.join(work, "stub")
+        with open(source, "w") as fh:
+            fh.write(HEADER_TEST)
+        built = subprocess.run([compiler, "-Wall", "-Werror", "-I", probes, source, "-o", binary],
+                               capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        if built.returncode != 0:
+            return "the probe_signal.h test does not build: %s" % built.stderr.strip()
+        ran = subprocess.run([binary], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+        if ran.returncode != 0:
+            return "probe_signal.h lets a number under 2 reach the call, or refuses a pid (test exit %d)" % ran.returncode
+        if ran.stderr.count("refused") != 14:
+            return "probe_signal.h does not say each refusal on standard error: %r" % ran.stderr
+    return None
+
+
+def python_problem():
+    """Why child_groups' signal functions do not refuse a number under 2
+    before the call, or None. `os.kill` and `os.killpg` are patched out, so
+    nothing is sent."""
+    sent = []
+    real = (os.kill, os.killpg)
+    os.kill = lambda pid, sig: sent.append(("kill", pid, sig))
+    os.killpg = lambda pgid, sig: sent.append(("killpg", pgid, sig))
+    saved = sys.stderr
+    sys.stderr = open(os.devnull, "w")
+    try:
+        for number in (-1, 0, 1, -2, None, "2"):
+            for function in (child_groups.signal_process, child_groups.signal_process_group):
+                try:
+                    function(number, signal.SIGKILL)
+                    return "%s(%r) is not refused" % (function.__name__, number)
+                except OSError as refusal:
+                    if refusal.errno != errno.EINVAL:
+                        return "%s(%r) is refused with %r, not EINVAL" % (function.__name__, number, refusal)
+        child_groups.signal_process(2, 0)
+        child_groups.signal_process_group(2, 0)
+    finally:
+        sys.stderr.close()
+        sys.stderr = saved
+        os.kill, os.killpg = real
+    if sent != [("kill", 2, 0), ("killpg", 2, 0)]:
+        return "the signal functions sent %r, not the two calls on pid 2" % (sent,)
+    return None
+
+
 def main():
     if sys.argv[1:2] == ["--drive"]:
         drive(*sys.argv[2:5])
@@ -541,9 +729,11 @@ def main():
         print("child groups: unknown runner(s) %s; known: %s" % (", ".join(unknown), ", ".join(RUNNERS)))
         return 2
     failed = 0
-    unexplained, explained = bypasses()
-    for problem in rule_problems() + ["a new process group outside child_groups.start: %s" % site
-                                      for site in unexplained]:
+    unexplained, explained, signals = scan()
+    own = [header_problem(), python_problem()]
+    for problem in rule_problems() + signal_rule_problems() + [p for p in own if p] \
+            + ["a new process group outside child_groups.start: %s" % site for site in unexplained] \
+            + ["a signal that can reach pid -1, 0 or 1, outside the checked calls: %s" % site for site in signals]:
         failed += 1
         print("child groups: FAIL: %s" % problem)
         gate_report.record(problem)

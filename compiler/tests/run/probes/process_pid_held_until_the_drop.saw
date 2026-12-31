@@ -58,7 +58,8 @@ func started(script: String) unsafe -> (Child, Int32) {
 }
 
 func exists(pid: Int32) unsafe -> Bool {
-    kill(pid, 0) == 0
+    // own signal: signal 0 only asks, and the pid is checked to be 2 or more on the line
+    pid >= 2 && kill(pid, 0) == 0
 }
 
 func told(status: ExitStatus, held: Bool, freed: Bool) -> String {

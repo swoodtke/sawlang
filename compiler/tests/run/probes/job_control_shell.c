@@ -8,6 +8,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
+#include "probe_signal.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -214,7 +215,7 @@ long probe_finish(long leader) {
         if (now_ms() >= end) break;
         usleep(5000);
     }
-    kill((pid_t)leader, SIGKILL);
+    probe_signal_child(leader, SIGKILL);
     waitpid((pid_t)leader, NULL, 0);
     return -1;
 }
@@ -222,7 +223,7 @@ long probe_finish(long leader) {
 /* Ends the leader and closes the terminal after a failure. The leader is a child of this program. */
 void probe_abort(long leader) {
     if (leader > 1) {
-        kill((pid_t)leader, SIGKILL);
+        probe_signal_child(leader, SIGKILL);
         waitpid((pid_t)leader, NULL, 0);
     }
     if (master >= 0) close(master);
@@ -235,10 +236,10 @@ long probe_gone(long pid) {
     if (pid <= 1) return 0;
     long end = now_ms() + LIMIT_MS;
     while (now_ms() < end) {
-        if (kill((pid_t)pid, 0) != 0 && errno == ESRCH) return 1;
+        if (probe_signal_child(pid, 0) != 0 && errno == ESRCH) return 1;
         usleep(5000);
     }
-    kill((pid_t)pid, SIGKILL);
+    probe_signal_child(pid, SIGKILL);
     return 0;
 }
 

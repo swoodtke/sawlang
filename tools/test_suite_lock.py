@@ -1000,7 +1000,7 @@ def battery_term_in_stage(root):
 
 def alive(pid):
     try:
-        os.kill(pid, 0)
+        child_groups.signal_process(pid, 0)
     except OSError:
         return False
     return True
@@ -1063,7 +1063,7 @@ def battery_stuck_with_a_group(root):
     child = int(open(lock + ".pid").read()) if started else 0
     gone = started and await_until(lambda: not alive(child), seconds=5)
     if started and not gone:
-        os.kill(child, signal.SIGKILL)
+        child_groups.signal_process(child, signal.SIGKILL)
     check(started and rc == 143 and gone, "a stuck runner's child in a session of its own is KILLed too, exit %s" % rc,
           out)
 
@@ -1092,7 +1092,7 @@ def battery_among_others(root):
     try:
         started = await_path(lock + ".started", proc)
         if started:
-            os.kill(int(open(lock + ".battery").read()), signal.SIGTERM)
+            child_groups.signal_process(int(open(lock + ".battery").read()), signal.SIGTERM)
         else:
             child_groups.kill(proc)
         _, out = finish(proc)

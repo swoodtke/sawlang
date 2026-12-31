@@ -73,7 +73,7 @@ def run_controlling(command, cwd, env=None, timeout=300):
                     break
                 out += chunk
             elif time.monotonic() > deadline:
-                os.killpg(pid, signal.SIGKILL)
+                child_groups.signal_process_group(pid, signal.SIGKILL)
                 os.waitpid(pid, 0)
                 raise subprocess.TimeoutExpired(command, timeout)
         _, raw = os.waitpid(pid, 0)

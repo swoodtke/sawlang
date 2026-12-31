@@ -12,6 +12,7 @@
 #include <dirent.h>
 #include <poll.h>
 #include <signal.h>
+#include "probe_signal.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -65,7 +66,7 @@ int tcsetpgrp(int fd, pid_t group) {
     }
     int rc = ioctl(fd, TIOCSPGRP, &group);
     pid_t me = getpid();
-    if (stop_in_child && me != stopper) kill(me, SIGTSTP);
+    if (stop_in_child && me != stopper) probe_signal_child(me, SIGTSTP);
     return rc;
 }
 
@@ -350,7 +351,7 @@ long probe_finish(long leader) {
         if (now_ms() >= end) break;
         usleep(5000);
     }
-    kill((pid_t)leader, SIGKILL);
+    probe_signal_child(leader, SIGKILL);
     waitpid((pid_t)leader, NULL, 0);
     return -1;
 }
@@ -358,13 +359,13 @@ long probe_finish(long leader) {
 /* Ends the leader and closes the terminal after a failure. The leader is a child of this program. */
 void probe_abort(long leader) {
     /* A child held and stopped by the scene's Ctrl-Z that nobody went on with: SIGKILL ends a stopped one. */
-    if (held_child > 1) kill((pid_t)held_child, SIGKILL);
+    if (held_child > 1) probe_signal_child(held_child, SIGKILL);
     /* A shell that a default `SIGTTOU` stopped says its pid; the end of the leader's session would end it too. */
     char *named = strstr(screen, "SHELL-PID ");
     long shell = named ? atol(named + 10) : 0;
-    if (shell > 1) kill((pid_t)shell, SIGKILL);
+    if (shell > 1) probe_signal_child(shell, SIGKILL);
     if (leader > 1) {
-        kill((pid_t)leader, SIGKILL);
+        probe_signal_child(leader, SIGKILL);
         waitpid((pid_t)leader, NULL, 0);
     }
     if (master >= 0) close(master);

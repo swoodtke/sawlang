@@ -6,6 +6,7 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <signal.h>
+#include "probe_signal.h"
 #include <stdlib.h>
 #include <sys/ioctl.h>
 #include <sys/wait.h>
@@ -62,7 +63,7 @@ long probe_background(const char *self, const char *mode) {
         int status = 0;
         waitpid(program, &status, WUNTRACED);
         if (WIFSTOPPED(status)) {
-            kill(program, SIGKILL);
+            probe_signal_child(program, SIGKILL);
             waitpid(program, NULL, 0);
             _exit(STOPPED);
         }

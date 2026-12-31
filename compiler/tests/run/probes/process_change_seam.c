@@ -5,6 +5,7 @@
 #include <errno.h>
 #include <sched.h>
 #include <signal.h>
+#include "probe_signal.h"
 #include <stdio.h>
 #include <string.h>
 #include <sys/types.h>
@@ -46,7 +47,7 @@ static int reports(pid_t pid, int options, int code) {
    process that is still being made may be lost, so it is sent again until the stop is there. */
 void probe_stop(long pid) {
     while (!is_stopped((pid_t)pid) || !reports((pid_t)pid, WSTOPPED, CLD_STOPPED)) {
-        kill((pid_t)pid, SIGSTOP);
+        probe_signal_child(pid, SIGSTOP);
         sched_yield();
     }
 }
@@ -68,7 +69,7 @@ void probe_await_end(long pid) {
    told: for a stop that another thread of the parent is waiting to take. */
 void probe_stop_state(long pid) {
     while (!is_stopped((pid_t)pid)) {
-        kill((pid_t)pid, SIGSTOP);
+        probe_signal_child(pid, SIGSTOP);
         sched_yield();
     }
 }

@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <sched.h>
 #include <signal.h>
+#include "probe_signal.h"
 #include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -117,7 +118,7 @@ long probe_adder_start(const char *dir) {
 }
 
 long probe_stop(long pid) {
-    kill((pid_t)pid, SIGKILL);
+    probe_signal_child(pid, SIGKILL);
     waitpid((pid_t)pid, NULL, 0);
     return 0;
 }

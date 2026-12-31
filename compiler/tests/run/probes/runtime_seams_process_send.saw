@@ -5,6 +5,7 @@
 // leaks: none
 // prints: refused, targets 0 -1 -2 2147483648 and the largest: -14 -14 -14 -14 -14
 // prints: refused, a group flag of 2 and -1, a number of -1 and 2147483648: -14 -14 -14 -14
+// prints: refused, a group of 1, which is everybody to the system: -14
 // prints: calls made by all of those: 0
 // prints: ask a live child: 0, one call 1
 // prints: a number the host rejects: -14
@@ -53,6 +54,7 @@ func main() unsafe {
     print("refused, a group flag of 2 and -1, a number of -1 and 2147483648: {__saw_rt_proc_send(child, 2, ASK)} {__saw_rt_proc_send(child, 0 - 1, ASK)} {__saw_rt_proc_send(child, 0, 0 - 1)} {__saw_rt_proc_send(child, 0, BEYOND_INT32)}")
     let _ = __saw_rt_proc_send(0, 1, ASK)
     let _ = __saw_rt_proc_send(0 - 1, 1, ASK)
+    print("refused, a group of 1, which is everybody to the system: {__saw_rt_proc_send(1, 1, ASK)}")
     print("calls made by all of those: {probe_calls()}")
 
     print("ask a live child: {__saw_rt_proc_send(child, 0, ASK)}, one call {probe_calls()}")

@@ -2,7 +2,7 @@
 // about: `Process.signal`, `signal_group` and `exists` send a signal of any name or number to a process or a group this program made, ask about one without sending, refuse an id of 0, below 0 or beyond a process id before any call and name the argument, answer a process nobody has `NotFound` and one that ended and is not reaped as there, and answer what the system refuses for another user's process, as a stand-in gives it and as the system itself does for the first process of the machine, a stopped process and a continued one; `Child.signal` takes the same signals, with an interposed `kill` and `killpg` that let nothing else through, conformance row K376 (SL-1430)
 // speeds: -O0 -O2
 // c helper: process_signal_send.c
-// prints: refused before any call: 21 of 21, calls made 0
+// prints: refused before any call: 22 of 22, calls made 0
 // prints: the error names the argument: signal "id 0" failed (invalid argument)
 // prints: and the group: signal_group "group -1" failed (invalid argument)
 // prints: and the question: exists "id 2147483648" failed (invalid argument)
@@ -108,7 +108,9 @@ func main() unsafe -> Int {
         if refused(Process.signal_group(id, term)) { refusals = refusals + 1 }
         if refused_question(Process.exists(id)) { refusals = refusals + 1 }
     }
-    print("refused before any call: {refusals} of 21, calls made {probe_calls()}")
+    // A group of 1 is everybody to the system; a process of 1 is not refused, and is not signalled here.
+    if refused(Process.signal_group(1, term)) { refusals = refusals + 1 }
+    print("refused before any call: {refusals} of 22, calls made {probe_calls()}")
     print("the error names the argument: {error_text(Process.signal(0, term))}")
     print("and the group: {error_text(Process.signal_group(0 - 1, term))}")
     print("and the question: {question_text(Process.exists(BEYOND_PROCESS_ID))}")

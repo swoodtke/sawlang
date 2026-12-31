@@ -5,6 +5,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
+#include "probe_signal.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -178,7 +179,7 @@ static void run_as_leader(int slave, int master, const int out[2], const int pid
     }
     int timed_out = !ended && !stopped;
     if (!ended) {
-        kill(scene, SIGKILL);
+        probe_signal_child(scene, SIGKILL);
         int status = 0;
         while (waitpid(scene, &status, 0) < 0 && errno == EINTR) {}
     }
@@ -242,7 +243,7 @@ long probe_terminal_scene(long gone) {
         if (!dropped && strstr(text, "ready\n")) {
             close(master);
             master = -1;
-            kill(leader, SIGKILL);
+            probe_signal_child(leader, SIGKILL);
             dropped = 1;
         }
     }
@@ -250,8 +251,8 @@ long probe_terminal_scene(long gone) {
     struct pollfd p = {pids[0], POLLIN, 0};
     if (poll(&p, 1, 0) > 0 && read(pids[0], &scene, sizeof scene) != (ssize_t)sizeof scene) scene = 0;
     int timed_out = !eof;
-    if (timed_out && scene > 0) kill(scene, SIGKILL);
-    kill(leader, SIGKILL);
+    if (timed_out && scene > 0) probe_signal_child(scene, SIGKILL);
+    probe_signal_child(leader, SIGKILL);
     int status = 0;
     while (waitpid(leader, &status, 0) < 0 && errno == EINTR) {}
     say(text, count);

@@ -108,8 +108,9 @@ func battery() unsafe {
     said("Process.creation_mask", Process.creation_mask())
     said("Process.set_creation_mask", Process.set_creation_mask(0o022))
     said("Process.identity", Process.identity())
-    said("Process.signal", Process.signal(1, SystemSignal.numbered(15)!))
-    said("Process.signal_group", Process.signal_group(1, SystemSignal.numbered(15)!))
+    // A number nobody has: should a runtime that sends signals ever be linked here, it reaches no one.
+    said("Process.signal", Process.signal(2147483647, SystemSignal.numbered(15)!))
+    said("Process.signal_group", Process.signal_group(2147483647, SystemSignal.numbered(15)!))
     said("Process.exists", Process.exists(1))
     said("Process.lead_group", Process.lead_group())
     said("Command.output", Command("true").output())

@@ -102,7 +102,8 @@ func still_runs(pid: Int32) unsafe -> Bool {
 // Spawns a child that exits at once, which sweeps the orphan list, until `pid`
 // has been reaped.
 func sweep_until_reaped(pid: Int32) unsafe {
-    while kill(pid, 0) == 0 {
+    // own signal: signal 0 only asks, and the pid is checked to be 2 or more on the line
+    while pid >= 2 && kill(pid, 0) == 0 {
         var sweeper = Command(program: "/bin/sh")
         try! sweeper.arg("-c")
         try! sweeper.arg("exit 0")

@@ -8,6 +8,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
+#include "probe_signal.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -207,7 +208,7 @@ long probe_wait(long pid) {
         if (got == (pid_t)pid) {
             if (WIFSTOPPED(status)) {
                 long stopped = 2000 + WSTOPSIG(status);
-                kill((pid_t)pid, SIGKILL);
+                probe_signal_child(pid, SIGKILL);
                 waitpid((pid_t)pid, &status, 0);
                 return stopped;
             }
@@ -217,7 +218,7 @@ long probe_wait(long pid) {
         usleep(5000);
     }
     int status;
-    kill((pid_t)pid, SIGKILL);
+    probe_signal_child(pid, SIGKILL);
     waitpid((pid_t)pid, &status, 0);
     return -1;
 }

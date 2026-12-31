@@ -28,6 +28,7 @@ import std.process.{Child, ChildStatus, Command, ExitStatus, Process}
 import std.signal.{IgnoredSignal, Signal, SignalWatch, SystemSignal}
 import std.systemerror.{SystemError}
 import std.terminal.{Terminal, TerminalSettings}
+import std.time.{Instant}
 
 extern "C" {
     func probe_alarm(seconds: Int) safe
@@ -55,7 +56,8 @@ func control_d() -> String { "\u{4}" }
 func control_quit() -> String { "\u{1c}" }
 func control_z() -> String { "\u{1a}" }
 // How often the runner asks `jobs` for a stop it has not yet been told of, one question for each prompt.
-static MOST_QUESTIONS: Int = 400
+// How long the shell is asked `jobs`: a busy machine may take seconds to start `cat`.
+static ASKING_SECONDS: UInt64 = 15
 
 // ---- the shell: a small one, written on std's calls alone ----
 
@@ -488,13 +490,13 @@ func run_scenario() unsafe {
     k.note_group(k.number_after("[1] ", from: from))
     k.prompt()
     var told = false
-    var asked = 0
-    while k.ok && not told && asked < MOST_QUESTIONS {
+    let begun = Instant.now()
+    while k.ok && not told && begun.elapsed() < Duration.secs(ASKING_SECONDS) {
         let before = k.at
         k.line("jobs")
         k.prompt()
         told = k.said("Stopped (tty input)", from: before)
-        asked += 1
+        if not told { sleep(Duration.ms(20)) }
     }
     if k.ok && not told { k.fail("the job read from the background and was not stopped by SIGTTIN") }
     report("a read from the background stopped the job by SIGTTIN", held: k.ok)

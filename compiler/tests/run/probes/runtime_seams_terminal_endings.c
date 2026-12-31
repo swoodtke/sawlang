@@ -12,6 +12,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <signal.h>
+#include "probe_signal.h"
 #include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -127,7 +128,7 @@ static void wait_byte(struct run *r, char want) {
 }
 
 static void send_signal(struct run *r, int number) {
-    if (!r->failed) kill(r->child, number);
+    if (!r->failed) probe_signal_child(r->child, number);
 }
 
 static void key(struct run *r, char byte) {
@@ -155,7 +156,7 @@ static void expect_end(struct run *r, long want, long or_want) {
 /* Ends everything the scenario started; returns whether every step held. */
 static long finish(struct run *r) {
     /* A child the leader has reaped is no longer ours to signal; a stopped one is. */
-    if (r->child > 0 && (r->ended == 0 || r->ended >= 1000)) kill(r->child, SIGKILL);
+    if (r->child > 0 && (r->ended == 0 || r->ended >= 1000)) probe_signal_child(r->child, SIGKILL);
     write(r->release[1], "x", 1);
     waitpid(r->leader, NULL, 0);
     close(r->master);
