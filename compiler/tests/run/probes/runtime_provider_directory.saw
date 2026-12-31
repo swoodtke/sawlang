@@ -1,10 +1,11 @@
 // probe: custom
-// about: `Directory.remove_all` over a runtime of the program's own: a listing's kind is never believed, a directory on another device is a mount point the walk stops at, a directory that moved ends the walk, one that is not empty again at its removal ends it naming it, a listing that passes over names is followed by one that finds them, and each seam of a held directory that answers `Unsupported` is an `Err` of that kind with no path seam called and nothing removed another way (SL-1430)
+// about: `Directory.remove_all` over a runtime of the program's own: a listing's kind is never believed, a directory on another device is a mount point the walk stops at, a directory that moved ends the walk, one that is not empty again at its removal ends it naming it, a listing that passes over names is followed by one that finds them, and each seam of a held directory that answers `Unsupported` is an `Err` of that kind with no path seam called and nothing removed another way. `Directory.walk` and `Directory.entries()` over it: a listing that gives no kinds is asked once for each entry, a read that fails half way is an item and the walk goes on, and a loop holds no descriptor between items or after a `break` (SL-1519)
 // Built with `--runtime` against `directory_provider` and
 // `cooperative_executor_seams`, so each answer is the provider's own.
 import cooperative_executor_seams
-import directory_provider.{add, add_as_it_ends, add_link, alive, deny, living, most_held, opens, pass_over, path_calls, refuse, removals, reset, schedule, set_device, set_hint, REFUSE_ENTRIES, REFUSE_OPEN, REFUSE_READ, REFUSE_REMOVE, REFUSE_STATUS, MAKE_FILE, MAKE_LINK, MOVE_NODE, SET_DEVICE}
-import std.directory.{Directory}
+import directory_provider.{add, add_as_it_ends, add_link, alive, deny, fail_read_after, held, living, most_held, opens, pass_over, path_calls, refuse, removals, reset, schedule, set_device, set_hint, status_calls, REFUSE_ENTRIES, REFUSE_OPEN, REFUSE_READ, REFUSE_REMOVE, REFUSE_STATUS, MAKE_FILE, MAKE_LINK, MOVE_NODE, SET_DEVICE}
+import std.directory.{Directory, DirectoryEntries, DirectoryWalk}
+import std.file.{FileKind}
 import std.path.{Path}
 import std.systemerror.{SystemError}
 
@@ -13,6 +14,42 @@ func said(result: Result<Void, SystemError>) -> String {
         case Ok(_) -> "ok",
         case Err(e) -> "{e.kind()} naming {e.subject() ?? "nothing"}"
     }
+}
+
+func kind_word(kind: FileKind) -> String {
+    match kind {
+        case File -> "file",
+        case Directory -> "directory",
+        case SymbolicLink -> "link",
+        case _ -> "other"
+    }
+}
+
+// Each item of a walk: the entry's path from the walk's own directory and its kind, or the
+// failure and the path it names. `closed` says that no descriptor was open at any item.
+func walk_items(walk: &var DirectoryWalk, closed: &var Bool) unsafe -> String {
+    var text = ""
+    for item in walk {
+        if held() != 0 { closed = false }
+        match item {
+            case Ok(entry) -> { text = "{text}{entry.relative().shown()}:{kind_word(entry.kind)} " },
+            case Err(e) -> { text = "{text}[{e.kind()} naming {e.subject() ?? "nothing"}] " }
+        }
+    }
+    text
+}
+
+// The items of a listing: each name, or the failure; then what two more calls say.
+func entry_items(listing: &var DirectoryEntries) unsafe -> String {
+    var text = ""
+    for item in listing {
+        match item {
+            case Ok(entry) -> { text = "{text}{entry.name.shown()} " },
+            case Err(e) -> { text = "{text}[{e.kind()}] " }
+        }
+    }
+    let after = if listing.next() == None && listing.next() == None { "none, none" } else { "more" }
+    "{text}then {after}"
 }
 
 // t/a/f, t/a/b/g and t/h; returns the numbers of t, a, f, b, g and h.
@@ -145,4 +182,57 @@ func main() unsafe {
         let refused = said(Directory.remove_all(path))
         print("{labels[i]} unsupported: {refused}, path seams called: {path_calls()}, nothing removed: {living() == before}")
     }
+
+    // A listing that gives no kinds: each entry is asked about once, by what it is
+    // itself, and a link is a link.
+    n = build()
+    for i in 1..6 { set_hint(n[i], -1) }
+    let pointer = add_link(n[0], "z_link")
+    set_hint(pointer, -1)
+    var kindless = try! Directory.walk(path)
+    var kindless_closed = true
+    let kindless_items = walk_items(&var kindless, &var kindless_closed)
+    print("a listing with no kinds: {kindless_items}, asked once for each entry: {status_calls() == 6}, no descriptor held at an item: {kindless_closed}")
+
+    // A listing that does give them is believed, and the disk is not asked.
+    n = build()
+    var told = try! Directory.walk(path)
+    var told_closed = true
+    let told_items = walk_items(&var told, &var told_closed)
+    print("a listing with kinds: {told_items}, the disk asked: {status_calls()}")
+
+    // The third read of the walk's listings is the first of `t/a`: the walk reports it and goes on.
+    n = build()
+    fail_read_after(3)
+    var failing = try! Directory.walk(path)
+    var failing_closed = true
+    let failing_items = walk_items(&var failing, &var failing_closed)
+    print("a directory that cannot be read half way: {failing_items}then none: {failing.next() == None && failing.next() == None}")
+
+    // The first read is the walk's own directory: the walk itself fails.
+    n = build()
+    fail_read_after(0)
+    print("the walk's own directory cannot be read: {said(failed_walk(path))}, descriptors left: {held()}")
+
+    reset()
+    let names = ["p", "q", "r", "s"]
+    for i in 0..names.len() { let _ = add(0, names[i], false) }
+    let here = try! Directory.open(Path(s: "."))
+    var whole = try! here.entries()
+    print("a listing: {entry_items(&var whole)}")
+    var half = try! here.entries()
+    fail_read_after(2)
+    print("a read that fails after two entries: {entry_items(&var half)}")
+    let before_loop = held()
+    var inside_loop = 0
+    for item in try! here.entries() {
+        inside_loop = held()
+        break
+    }
+    print("a loop left by break: the listing held one descriptor: {inside_loop == before_loop + 1}, none after: {held() == before_loop}")
+}
+
+func failed_walk(path: Path) unsafe -> Result<Void, SystemError> {
+    let walk = try Directory.walk(path)
+    return
 }

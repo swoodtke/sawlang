@@ -119,11 +119,16 @@ public struct DirectoryEntry: Copy {
     private sealed: Bool
 }
 
-/// A listing of a directory, from its beginning, read one entry at a time.
+/// A listing of a directory, from its beginning, read one entry at a time: the
+/// iterator `Directory.entries()` returns, which a `for` loop walks.
 /// It holds a descriptor of its own, so listing again, and listing twice at
-/// once, take nothing from each other. Dropping it closes it.
+/// once, take nothing from each other. Dropping it closes it, and so does
+/// leaving the loop that walks it.
 public struct DirectoryEntries: NoCopy {
     private stream: UnsafePointer<Int8>?
+    // Set at the end and at a failure, so that a listing says `None` for ever after and a
+    // loop that does not stop at an `Err` cannot meet the same one again.
+    private finished: Bool
 }
 
 // The levels a walk is in, from the tree's root: what the directory is called
@@ -430,6 +435,9 @@ extension Directory {
     /// it holds then. A directory that may be read and not searched is
     /// `PermissionDenied`.
     ///
+    /// The listing is an iterator, so a `for` loop reads it: each item is an entry or
+    /// the failure of the read, which `try item` passes on. Leaving the loop closes it.
+    ///
     /// ```saw
     /// import std.directory.{Directory}
     /// import std.path.{Path}
@@ -437,9 +445,9 @@ extension Directory {
     ///
     /// func main() -> Result<Void, SystemError> {
     ///     let here = try Directory.open(Path(s: "."))
-    ///     var listing = try here.entries()
     ///     var count = 0
-    ///     while let _entry = try listing.next() {
+    ///     for item in try here.entries() {
+    ///         let _entry = try item
     ///         count += 1
     ///     }
     ///     print(count > 0)                             // prints: true
@@ -450,7 +458,7 @@ extension Directory {
         guard let stream = __saw_rt_fs_directory_entries(self.descriptor, (&var status) as UnsafePointer<Int>) else {
             return SystemError.of("opendir", status)
         }
-        DirectoryEntries(stream: stream)
+        DirectoryEntries(stream: stream, finished: false)
     }
 
     /// Opens the directory `name` in this one.
@@ -709,26 +717,35 @@ extension Directory: NoCopy {
     }
 }
 
-extension DirectoryEntries {
-    /// Returns the next entry, or `None` at the end of the listing.
+extension DirectoryEntries: Iterator {
+    type Item = Result<DirectoryEntry, SystemError>
+
+    /// Returns the next item, or `None` at the end of the listing.
+    ///
+    /// An item is an entry, or `Err(SystemError)` with the reason readdir(3)
+    /// failed, `ResourcesExhausted` when a name cannot be held. A failure ends the
+    /// listing: `None` follows it, and follows the end again however often it is
+    /// asked. In a loop, `try item` leaves the function at the failure.
     ///
     /// `.` and `..` are left out. The order is the system's and unspecified. A
     /// file made or removed during the listing may or may not be seen, and none
     /// is seen twice by a system that keeps its entries in order. A name that is
     /// not UTF-8 is an entry like any other.
-    ///
-    /// Returns `Err(SystemError)` with the reason readdir(3) failed, and
-    /// `ResourcesExhausted` when a name cannot be held.
-    public func next(&var self) unsafe -> Result<DirectoryEntry?, SystemError> {
+    public func next(&var self) unsafe -> Result<DirectoryEntry, SystemError>? {
+        if self.finished {
+            return None
+        }
         guard let stream = self.stream else {
-            return SystemError.raised("readdir", SystemErrorKind.InvalidArgument)
+            self.finished = true
+            return failed_item(SystemError.raised("readdir", SystemErrorKind.InvalidArgument))
         }
         while true {
             // A failure is told from the end by the status, which every call writes.
             var status = 0
             guard let found = __saw_rt_fs_readdir(stream, (&var status) as UnsafePointer<Int>) else {
+                self.finished = true
                 if status != 0 {
-                    return SystemError.of("readdir", status)
+                    return failed_item(SystemError.of("readdir", status))
                 }
                 return None
             }
@@ -737,14 +754,25 @@ extension DirectoryEntries {
                 continue
             }
             let held = try SystemText.of(name, c_string_length(name)) catch {
-                return SystemError.raised("readdir", SystemErrorKind.ResourcesExhausted)
+                self.finished = true
+                return failed_item(SystemError.raised("readdir", SystemErrorKind.ResourcesExhausted))
             }
             let said = __saw_rt_fs_dirent_kind(found)
             let kind: FileKind? = if said < 0 { None } else { file_kind(said as Int64) }
-            return DirectoryEntry(name: held, kind: kind, sealed: true)
+            return found_item(DirectoryEntry(name: held, kind: kind, sealed: true))
         }
         None
     }
+}
+
+// The two shapes of an item, spelled out: a value is wrapped once, and an `Optional`
+// around a `Result` takes neither of its cases from a bare value.
+func found_item(entry: DirectoryEntry) -> Result<DirectoryEntry, SystemError>? {
+    Result<DirectoryEntry, SystemError>.Ok(value: entry)
+}
+
+func failed_item(failure: SystemError) -> Result<DirectoryEntry, SystemError>? {
+    Result<DirectoryEntry, SystemError>.Err(error: failure)
 }
 
 extension DirectoryEntries {
@@ -933,7 +961,7 @@ func sweep(current: &Directory, path: &Path, levels: &var Vector<Level>) unsafe 
         if cancelled() {
             return SystemError.raised("remove_all", SystemErrorKind.Interrupted, walk_subject(&path, &levels, None))
         }
-        guard let entry = try listing.next() catch { return error.naming(walk_subject(&path, &levels, None)) } else {
+        guard let item = listing.next() else {
             if is_last || not removed {
                 return None
             }
@@ -941,6 +969,7 @@ func sweep(current: &Directory, path: &Path, levels: &var Vector<Level>) unsafe 
             listing = try current.entries() catch { return error.naming(walk_subject(&path, &levels, None)) }
             continue
         }
+        let entry = try item catch { return error.naming(walk_subject(&path, &levels, None)) }
         let opened = current.open_directory(entry.name, false)
         match opened {
             case Ok(child) -> {
@@ -964,6 +993,201 @@ func sweep(current: &Directory, path: &Path, levels: &var Vector<Level>) unsafe 
         }
     }
     None
+}
+
+/// One thing that a walk found.
+@synthesize
+public struct WalkedEntry: Copy {
+    /// The path the walk was given, then the names on the way down to this entry.
+    path: Path
+    /// The name in its directory, never `.` or `..`.
+    name: SystemText
+    /// What it is. The walk asks the disk only where the listing does not say, and
+    /// a link is `SymbolicLink`, wherever it leads.
+    kind: FileKind
+    /// How many directories lie between the walk's own and this entry's: 1 for what is
+    /// right in the walk's directory.
+    depth: Int
+    // Where the part of `path` below the walk's own begins.
+    private start: Int
+}
+
+extension WalkedEntry {
+    /// Returns the path from the walk's own directory on, without the part the walk was given.
+    ///
+    /// For an entry `deep` in `b` in a walk of `b/`, that is `deep`; for `b` in
+    /// a walk of `.`, `b`, where `path` says `./b`.
+    public func relative(&self) unsafe -> Path {
+        let whole = try! self.path.to_system_text()
+        Path(s: whole.substring(self.start, whole.len()))
+    }
+}
+
+// A directory read whole: its names in order, and which of them the walk has gone past.
+struct WalkLevel: NoCopy {
+    path: Path
+    entries: Vector<DirectoryEntry>
+    next: Int
+}
+
+/// A walk of a tree, which a `for` loop reads one entry at a time. `Directory.walk` makes
+/// one.
+public struct DirectoryWalk: NoCopy {
+    private levels: Vector<WalkLevel>
+    // The directory that `next` returned last, which is read at the next call unless
+    // `skip` forgets it.
+    private pending: Path?
+    private start: Int
+}
+
+extension Directory {
+    /// Begins a walk of everything below the directory at `path`, without `path` itself.
+    ///
+    /// The entries of a directory come by name, byte by byte, and what is in a directory
+    /// comes right after it. A link is an entry and is never followed; `path` itself may
+    /// be one. The walk is read as it goes, so it holds no descriptor between two items,
+    /// and its memory is the names of the directories it is in.
+    ///
+    /// Returns `Err(SystemError)` when `path` cannot be read, as `Directory.open` does and
+    /// with the same kinds: a path that is not there, a file, a directory that may not be
+    /// read. That is a mistake of the caller, so it is not left for the first item.
+    ///
+    /// A path from a walk may lead elsewhere by the time it is used. For work that must be
+    /// safe while somebody else changes the tree, as `rm -r` is, use `Directory.open` and
+    /// the names in it.
+    ///
+    /// ```saw
+    /// import std.directory.{Directory}
+    /// import std.path.{Path}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     try Directory.create_all(Path(s: "walked/a/b"))
+    ///     var count = 0
+    ///     for item in try Directory.walk(Path(s: "walked")) {
+    ///         let entry = try item
+    ///         print(entry.relative().shown())
+    ///         count += 1
+    ///     }
+    ///     print(count)
+    ///     try Directory.remove_all(Path(s: "walked"))
+    /// }
+    /// // prints: a
+    /// // prints: a/b
+    /// // prints: 2
+    /// ```
+    public static func walk(path: Path) unsafe -> Result<DirectoryWalk, SystemError> {
+        let level = try walk_level(path, true)
+        let text = try path.to_system_text()
+        let start = if text.is_empty() || text.byte_at(text.len() - 1) == SEPARATOR { text.len() } else { text.len() + 1 }
+        var levels = Vector<WalkLevel>()
+        try levels.push(move level) catch {
+            return SystemError.raised("walk", SystemErrorKind.ResourcesExhausted, path.shown())
+        }
+        DirectoryWalk(levels: move levels, pending: None, start: start)
+    }
+}
+
+extension DirectoryWalk: Iterator {
+    type Item = Result<WalkedEntry, SystemError>
+
+    /// Returns the next item, or `None` at the end, and again at every call after.
+    ///
+    /// An item is an entry, or `Err(SystemError)` naming the path of a directory that cannot
+    /// be read, or that has gone since it was listed, or of an entry whose kind the disk
+    /// cannot say. The walk goes on after one, with what is not in that directory. In a
+    /// loop, `try item` leaves the function at the first, and one that matches the item
+    /// sees every one.
+    public func next(&var self) unsafe -> Result<WalkedEntry, SystemError>? {
+        if let place = self.pending.take() {
+            let level = try walk_level(place, false) catch { return failed_walked(error) }
+            try self.levels.push(move level) catch {
+                return failed_walked(SystemError.raised("walk", SystemErrorKind.ResourcesExhausted, place.shown()))
+            }
+        }
+        while not self.levels.is_empty() {
+            let top = self.levels.len() - 1
+            if self.levels[top].next == self.levels[top].entries.len() {
+                let _ = self.levels.pop()
+                continue
+            }
+            let entry = self.levels[top].entries[self.levels[top].next]
+            self.levels[top].next += 1
+            let path = self.levels[top].path.join(entry.name)
+            let kind = if let known = entry.kind {
+                known
+            } else {
+                // A listing that does not say what an entry is leaves the asking to the disk,
+                // and a link is asked about itself.
+                try read_kind("lstat", path, false) catch { return failed_walked(error) }
+            }
+            if kind == FileKind.Directory {
+                self.pending = path
+            }
+            return found_walked(WalkedEntry(path: path, name: entry.name, kind: kind, depth: top + 1, start: self.start))
+        }
+        None
+    }
+}
+
+extension DirectoryWalk {
+    /// Leaves out what is in the directory that came last. After any other item it does
+    /// nothing, as it does before the first.
+    ///
+    /// A `for` loop advances a walk held in a `var`, so the body can call it: write
+    /// `for item in walk`, with `var walk = try Directory.walk(path)` before it.
+    ///
+    /// ```saw
+    /// import std.directory.{Directory}
+    /// import std.file.{FileKind}
+    /// import std.path.{Path}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     try Directory.create_all(Path(s: "tree/keep/inside"))
+    ///     try Directory.create_all(Path(s: "tree/skipped/inside"))
+    ///     var walk = try Directory.walk(Path(s: "tree"))
+    ///     for item in walk {
+    ///         let entry = try item
+    ///         print(entry.relative().shown())
+    ///         if entry.kind == FileKind.Directory && entry.name.is("skipped") {
+    ///             walk.skip()
+    ///         }
+    ///     }
+    ///     try Directory.remove_all(Path(s: "tree"))
+    /// }
+    /// // prints: keep
+    /// // prints: keep/inside
+    /// // prints: skipped
+    /// ```
+    public func skip(&var self) {
+        self.pending = None
+    }
+}
+
+// The two shapes of an item, spelled out for the reason `found_item` is.
+func found_walked(entry: WalkedEntry) -> Result<WalkedEntry, SystemError>? {
+    Result<WalkedEntry, SystemError>.Ok(value: entry)
+}
+
+func failed_walked(failure: SystemError) -> Result<WalkedEntry, SystemError>? {
+    Result<WalkedEntry, SystemError>.Err(error: failure)
+}
+
+// What is in a directory, by name. Its descriptor is given back before anybody looks, and
+// every failure names `path`. `follows` is whether a link given as `path` is entered.
+func walk_level(path: Path, follows: Bool) unsafe -> Result<WalkLevel, SystemError> {
+    let directory = try Directory.open(path, follows)
+    var listing = try directory.entries() catch { return error.naming(path.shown()) }
+    var entries = Vector<DirectoryEntry>()
+    for item in listing {
+        let entry = try item catch { return error.naming(path.shown()) }
+        try entries.push(entry) catch {
+            return SystemError.raised("walk", SystemErrorKind.ResourcesExhausted, path.shown())
+        }
+    }
+    entries.sort_by { a, b in a.name.compare(&b.name) }
+    WalkLevel(path: path, entries: move entries, next: 0)
 }
 
 // Whether the C string at `name` is `.` or `..`.

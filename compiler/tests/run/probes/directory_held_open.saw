@@ -81,8 +81,8 @@ func kind_text(kind: FileKind?) -> String {
 func listing_names(directory: &Directory) unsafe -> Vector<String> {
     var names = Vector<String>()
     var listing = try! directory.entries()
-    while let entry = try! listing.next() {
-        try! names.push(entry.name.shown())
+    for item in listing {
+        try! names.push((try! item).name.shown())
     }
     move names
 }
@@ -227,7 +227,8 @@ func main() unsafe {
     var wanted = ["a_file", "b_dir", "c_link", "d_pipe", "e_sock"]
     var found = Vector<String>()
     for _ in 0..wanted.len() { try! found.push("") }
-    while let entry = try! kind_listing.next() {
+    for item in kind_listing {
+        let entry = try! item
         let shown = entry.name.shown()
         for i in 0..wanted.len() {
             if shown == wanted[i] { found[i] = kind_text(entry.kind) }
@@ -245,13 +246,13 @@ func main() unsafe {
     var seen_second = 0
     // Two positions: one is read three entries ahead, and the other is still at its beginning.
     for _ in 0..3 {
-        if (try! first.next()) != None { seen_first += 1 }
+        if first.next() != None { seen_first += 1 }
     }
-    while let _entry = try! second.next() {
+    while let _item = second.next() {
         seen_second += 1
     }
     var rest = 0
-    while let _entry = try! first.next() {
+    while let _item = first.next() {
         rest += 1
     }
     side_by_side = seen_first == 3 && seen_second == names.len() && seen_first + rest == names.len()
@@ -261,7 +262,8 @@ func main() unsafe {
     var changing = try! lists.entries()
     var seen = Vector<String>()
     var twice = false
-    while let entry = try! changing.next() {
+    for item in changing {
+        let entry = try! item
         let shown = entry.name.shown()
         if has(&seen, shown) { twice = true }
         try! seen.push(shown)
@@ -334,7 +336,8 @@ func odd_name(directory: &Directory) unsafe -> Bool {
     match directory.create_file(name) {
         case Ok(_) -> {
             var listing = try! directory.entries()
-            while let entry = try! listing.next() {
+            for item in listing {
+                let entry = try! item
                 if entry.name == name {
                     let _ = directory.remove_file(name)
                     return true

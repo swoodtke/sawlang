@@ -124,7 +124,13 @@ func main() {
   (`cp -r`, `find`, `chmod -R`), hold a directory instead of joining paths:
   `Directory.open(path)`, then `open_directory(name)`, `open_file(name)`, `entries()`
   and `open_parent()`, each by a `SystemText` of one component, a link in it not
-  followed unless `follow_links: true`. `Directory.exists` is false for a file,
+  followed unless `follow_links: true`. `entries()` is an iterator whose items are
+  `Result<DirectoryEntry, SystemError>`: `for item in try d.entries() { let e = try item … }`.
+  `Directory.walk(path)` (an `Err` for a path that cannot be read) is an iterator of
+  `Result<WalkedEntry, SystemError>` over everything below it, sorted, no link followed;
+  an unreadable directory is an `Err` item and the walk goes on; `var walk = try
+  Directory.walk(p); for item in walk { … walk.skip() }` leaves out the directory that came
+  last. A path from a walk may lead elsewhere later: hold directories for `rm -r`. `Directory.exists` is false for a file,
   `File.exists` true for either. A `Path` holds the bytes of a name,
   UTF-8 or not, and has `join`, `parent`, `canonical`, `to_string()` (text or
   `InvalidUtf8`) and `shown()` (for a message). `file_name`, `stem` and

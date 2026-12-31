@@ -1,8 +1,9 @@
 // probe: module
-// about: a hosted provider of the directory seams over a small file system in memory, which the test shapes: names, kinds that a listing gets wrong, a device that is another's, a directory that moves or is replaced as the walk looks, a name added each time a listing ends, a listing that passes over names, and one seam at a time that answers `Unsupported` (SL-1430)
+// about: a hosted provider of the directory seams over a small file system in memory, which the test shapes: names, kinds that a listing gets wrong, a device that is another's, a directory that moves or is replaced as the walk looks, a name added each time a listing ends, a listing that passes over names, a read that fails part way, and one seam at a time that answers `Unsupported` (SL-1430)
 // `runtime_provider_directory.saw` builds against it, `owned_seams_provider` and
 // `cooperative_executor_seams`. The path seams are traps: each counts its call and
-// answers `NotFound`, so that a walk that falls back to a path shows it.
+// answers `NotFound`, so that a walk that falls back to a path shows it. Two read a path
+// from memory: the open of a directory and the status of a name, which a tree walk asks.
 
 static NODES: Int = 80
 static NAME_SIZE: Int = 16
@@ -42,6 +43,8 @@ unsafe static var REMOVES: Int = 0
 unsafe static var DENIED: Int = -1
 unsafe static var HELD: Int = 0
 unsafe static var MOST_HELD: Int = 0
+unsafe static var STATUS_CALLS: Int = 0
+unsafe static var READS_BEFORE_FAILURE: Int = -1
 
 // The seams a test can make answer `Unsupported`, by this number.
 public static REFUSE_OPEN: Int = 1
@@ -84,6 +87,8 @@ public func reset() unsafe {
     DENIED = -1
     HELD = 0
     MOST_HELD = 0
+    STATUS_CALLS = 0
+    READS_BEFORE_FAILURE = -1
 }
 
 // Adds a node named `name` (up to 15 bytes) under `parent`, and returns its number.
@@ -123,6 +128,22 @@ public func removals() unsafe -> Int {
 // The most descriptors, a listing's own included, held at one moment.
 public func most_held() unsafe -> Int {
     MOST_HELD
+}
+
+// The descriptors open now, a listing's own included.
+public func held() unsafe -> Int {
+    HELD
+}
+
+// How many times the disk was asked what a name is, by a path or by a held directory.
+public func status_calls() unsafe -> Int {
+    STATUS_CALLS
+}
+
+// The `calls`th read of a listing from now on, of any listing, fails with `PermissionDenied`;
+// the reads before it answer as they do, and the failing one ends that listing for the caller.
+public func fail_read_after(calls: Int) unsafe {
+    READS_BEFORE_FAILURE = calls
 }
 
 func count_held(change: Int) unsafe {
@@ -197,6 +218,53 @@ func is_name(text: UnsafePointer<Int8>, wanted: Int8) unsafe -> Bool {
     text[0] == wanted && text[1] == 0
 }
 
+func has_separator(path: UnsafePointer<Int8>) unsafe -> Bool {
+    var k = 0
+    while path[k] != 0 {
+        if path[k] == 47 { return true }
+        k += 1
+    }
+    false
+}
+
+// Whether the `count` bytes at `text` are the name of `node`.
+func component_is(node: Int, text: UnsafePointer<Int8>, count: Int) unsafe -> Bool {
+    if count > NAME_SIZE - 1 { return false }
+    for k in 0..count {
+        if NAMES[node * NAME_SIZE + k] != text[k] { return false }
+    }
+    NAMES[node * NAME_SIZE + count] == 0
+}
+
+// The node a path of names leads to from the working directory, or -1. A link leads
+// nowhere further, as no seam here follows one.
+func resolve(path: UnsafePointer<Int8>) unsafe -> Int {
+    var node = 0
+    var at = 0
+    while path[at] != 0 {
+        if path[at] == 47 {
+            at += 1
+            continue
+        }
+        var end = at
+        while path[end] != 0 && path[end] != 47 { end += 1 }
+        let count = end - at
+        if not (count == 1 && path[at] == 46) {
+            var found = -1
+            let text = ((path as Int) + at) as UnsafePointer<Int8>
+            for candidate in 1..NODES {
+                if found < 0 && KIND[candidate] != FREE && PARENT[candidate] == node && component_is(candidate, text, count) {
+                    found = candidate
+                }
+            }
+            if found < 0 || (KIND[found] == LINK_NODE && path[end] != 0) { return -1 }
+            node = found
+        }
+        at = end
+    }
+    node
+}
+
 func descriptor_slot(fd: Int) unsafe -> Int {
     if fd < FIRST_FD || fd >= FIRST_FD + 16 { return -1 }
     fd - FIRST_FD
@@ -238,6 +306,12 @@ func provided_directory_open(directory: Int, path: UnsafePointer<Int8>, follow: 
         let slot = descriptor_slot(directory)
         if slot < 0 || DESCRIPTORS[slot] < 0 { return 0 - INVALID }
         from = DESCRIPTORS[slot]
+    }
+    if directory == -1 && has_separator(path) {
+        let node = resolve(path)
+        if node < 0 { return 0 - NOT_FOUND }
+        if KIND[node] != DIRECTORY_NODE { return 0 - NOT_DIRECTORY }
+        return hand_out(node)
     }
     if is_name(path, 46) {
         // `.` is the directory itself, and only the working directory's name.
@@ -294,6 +368,12 @@ func provided_readdir(stream: UnsafePointer<Int8>, status_out: UnsafePointer<Int
         status_out[0] = UNSUPPORTED
         return 0 as UnsafePointer<Int8>
     }
+    if READS_BEFORE_FAILURE == 0 {
+        READS_BEFORE_FAILURE = -1
+        status_out[0] = PERMISSION_DENIED
+        return 0 as UnsafePointer<Int8>
+    }
+    if READS_BEFORE_FAILURE > 0 { READS_BEFORE_FAILURE -= 1 }
     let i = (stream as Int) - STREAM_BASE
     let directory = STREAM_DIRECTORY[i]
     while CURSORS[i] < NODES {
@@ -400,10 +480,22 @@ func trapped_opendir(path: UnsafePointer<Int8>, status_out: UnsafePointer<Int>) 
     0 as UnsafePointer<Int8>
 }
 
+// What a path is, from the first word of the record: a file 0, a directory 1, a link 2.
+// A call that follows a link finds a file at its end.
 @export("__saw_rt_fs_status")
-func trapped_status(directory: Int, path: UnsafePointer<Int8>, follow: Int, out: UnsafePointer<Int>, count: Int) unsafe -> Int {
+func provided_status(directory: Int, path: UnsafePointer<Int8>, follow: Int, out: UnsafePointer<Int>, count: Int) unsafe -> Int {
     PATH_CALLS += 1
-    0 - NOT_FOUND
+    STATUS_CALLS += 1
+    if directory != -1 { return 0 - UNSUPPORTED }
+    let node = resolve(path)
+    if node < 0 { return 0 - NOT_FOUND }
+    var given = 19
+    if count < given { given = count }
+    for k in 0..given { out[k] = 0 }
+    if given > 0 { out[0] = if KIND[node] == DIRECTORY_NODE { 1 } else if KIND[node] == LINK_NODE && follow == 0 { 2 } else { 0 } }
+    if given > 6 { out[6] = DEVICE[node] }
+    if given > 7 { out[7] = node + 1 }
+    given
 }
 
 @export("__saw_rt_fs_open")

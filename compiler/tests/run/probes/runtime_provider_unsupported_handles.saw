@@ -264,7 +264,7 @@ func with_directory(which: Int) unsafe {
             if which == 1 { said(label, d.open_parent()) }
             if which == 2 {
                 match d.entries() {
-                    case Ok(var entries) -> said(label, entries.next()),
+                    case Ok(var entries) -> said(label, entries.next()!),
                     case Err(e) -> print("{label}: entries {e.kind()}")
                 }
             }

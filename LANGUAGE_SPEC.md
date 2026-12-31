@@ -19455,8 +19455,11 @@ and an absolute one are `InvalidArgument`, in every operation that takes a name
 unless the call says `follow_links: true`, where `File.open(path)` follows it: a
 file opened through a link is `InvalidArgument`, a directory `NotDirectory`, and
 nothing is made or emptied through one. `entries()` starts a listing of its own, from
-the beginning, read by `next()` as `DirectoryEntry` values of a name and a
-`FileKind?`, `None` where the file system does not say. `open_parent()` gives the
+the beginning: a `DirectoryEntries`, an `Iterator` whose items are
+`Result<DirectoryEntry, SystemError>`, an entry being a name and a `FileKind?`, `None`
+where the file system does not say. A failed read is an item, and the listing says `None`
+after it and after its end. Write `for item in try directory.entries() { let entry = try item … }`;
+leaving the loop closes the listing. `open_parent()` gives the
 directory that holds this one now, which after a move is its new parent: a walk
 that noted the parent it went down from compares with `FileMetadata.is_same_file`.
 std never answers `Unsupported` by going to a path.
@@ -19472,6 +19475,22 @@ what it removed already gone and the error naming the path that failed. A direct
 that another program adds to after the walk listed it is not listed again: its
 removal finds it not empty and the walk ends there with `DirectoryNotEmpty`. A task
 cancelled before the walk looks at its next entry ends it there with `Interrupted`.
+
+`Directory.walk(path)` begins a walk of everything below `path`, without `path` itself. It
+is `Err(SystemError)`, as `Directory.open` is, when `path` cannot be read. Otherwise it is a
+`DirectoryWalk`, an `Iterator` whose items are `Result<WalkedEntry, SystemError>`: the
+entries of a directory by name, byte by byte, and what is in a directory right after
+it; a link is an entry of kind `SymbolicLink` and is never entered, though `path` itself
+may be one. A directory that cannot be read, or that went after its entry, is an `Err` item
+naming it, and the walk goes on; after the end it says `None` again. A `WalkedEntry` has
+`path` (the walk's own path, then the names), `name`, `kind` (asked of the disk only where
+the listing gives none, and then of the link itself), `depth` (1 for what is right in the
+walk's directory) and `relative()`, the path without the walk's own part. `skip()` on a
+walk held in a `var`, called in the body of `for item in walk`, leaves out what is in the
+directory that came last; after any other item, or before the first, it does nothing. Each
+directory is read whole and closed before the next item, so a loop holds no descriptor.
+A path from a walk may lead elsewhere by the time it is used: work that must be safe against
+a tree that changes (`rm -r`) holds directories open and uses names.
 
 **Making files and setting what they hold.** `File.create`, `File.create_new`,
 `File.open_update`, `File.open_append`, `Directory.create` and

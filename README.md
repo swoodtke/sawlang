@@ -713,7 +713,9 @@ modules do.
   one more child.
   `Directory.open` holds a directory, where each name is looked up by itself and a link is
   not followed unless asked, and `Directory.remove_all(path)` removes a tree (`rm -r`)
-  that no link swapped in meanwhile can lead out of.
+  that no link swapped in meanwhile can lead out of. `Directory.walk(path)` is an iterator over
+  everything below a path, by name and following no link: `for item in try Directory.walk(path)`,
+  each item an entry or the failure to read a directory, with `walk.skip()` to leave a directory out.
   `SystemText` holds an argument or a file name that may not be UTF-8:
   `Env.system_args()` returns every argument as the system gave it, where
   `Env.args()` fails for one that is not UTF-8. `Env.variables()` lists the

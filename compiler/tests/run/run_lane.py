@@ -8225,10 +8225,11 @@ def check_descriptors_provider(failures, counts):
 # The provider of the directory seams: `Directory.remove_all` over a file system in
 # memory that the program shapes, so that a mount point, a directory that moved or was
 # replaced, a name added as a listing ends and a seam that answers `Unsupported` each
-# meet the walk deterministically (SL-1430).
+# meet the walk deterministically, and `Directory.walk` meets a listing with no kinds and a
+# read that fails half way (SL-1430).
 DIRECTORY_PROBE = "runtime_provider_directory.saw"
 DIRECTORY_SEAMS = ("__saw_rt_fs_directory_open", "__saw_rt_fs_directory_entries", "__saw_rt_fs_dirent_kind",
-                   "__saw_rt_fs_remove_at", "__saw_rt_descriptor_status", "__saw_rt_fs_readdir")
+                   "__saw_rt_fs_remove_at", "__saw_rt_descriptor_status", "__saw_rt_fs_readdir", "__saw_rt_fs_status")
 DIRECTORY_LINES = (
     b"a tree: ok, what is left: 0\n"
     b"a directory on another device: different file system naming t/a, what is in it stays: true\n"
@@ -8251,6 +8252,13 @@ DIRECTORY_LINES = (
     b"a listing's read unsupported: not supported naming t, path seams called: 0, nothing removed: true\n"
     b"a directory's status unsupported: not supported naming t, path seams called: 0, nothing removed: true\n"
     b"a removal unsupported: not supported naming t/a/f, path seams called: 0, nothing removed: true\n"
+    b"a listing with no kinds: a:directory a/b:directory a/b/g:file a/f:file h:file z_link:link , asked once for each entry: true, no descriptor held at an item: true\n"
+    b"a listing with kinds: a:directory a/b:directory a/b/g:file a/f:file h:file , the disk asked: 0\n"
+    b"a directory that cannot be read half way: a:directory [permission denied naming t/a] h:file then none: true\n"
+    b"the walk's own directory cannot be read: permission denied naming t, descriptors left: 0\n"
+    b"a listing: p q r s then none, none\n"
+    b"a read that fails after two entries: p q [permission denied] then none, none\n"
+    b"a loop left by break: the listing held one descriptor: true, none after: true\n"
 )
 
 

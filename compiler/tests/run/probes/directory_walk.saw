@@ -1,0 +1,358 @@
+// probe: stated
+// about: `Directory.walk` returns every entry below its path once, by name with what is in a directory right after it, enters no link whatever it leads to, reports a directory it cannot read as an item and goes on, fails itself when its own path cannot be read, leaves out what is in a directory on `skip` and does nothing otherwise, holds no descriptor between two items, cuts `relative()` after the walk's own path whichever way it is written, and takes a name that is not text as an entry (SL-1519)
+// speeds: -O0 -O2
+// c helper: directory_walk.c
+// leaks: none
+// This probe walks trees on the real file system. Everything it makes lies below its own
+// directory /tmp/saw_walk_PID, which it removes at the end.
+// prints: -- the order
+// prints: a, a-file, b, what is in a and in b, each once: a:directory a/x:file a-file:file b:directory b/y:file
+// prints: -- links
+// prints: links to a directory above, to itself, to nothing, to a file and to a directory outside: file:file in:directory in/out:link in/up:link loop:link nowhere:link to_file:link to_in:link
+// prints: what the links led to stays: true
+// prints: -- skip
+// prints: all: d1:directory d1/in1:file d2:directory d2/in2:file f:file z:file
+// prints: skip on d1: d1:directory d2:directory d2/in2:file f:file z:file
+// prints: skip on a file: d1:directory d1/in1:file d2:directory d2/in2:file f:file z:file
+// prints: skip before the first item: d1:directory d1/in1:file d2:directory d2/in2:file f:file z:file
+// prints: -- what cannot be read
+// prints: a directory removed after its entry, one that may not be read: a:file gone:directory [not found naming failures/gone] locked:directory [permission denied naming failures/locked] z:file
+// prints: skip after each failure: a:file gone:directory [not found naming failures/gone] locked:directory [permission denied naming failures/locked] z:file
+// prints: a directory that a link takes the place of after its entry: a:directory [not a directory naming swapped/a] z:file
+// prints: nothing there: walk fails, not found, in the head of a loop: not found, no item: true
+// prints: a file: walk fails, not a directory
+// prints: a directory that may not be read: walk fails, permission denied
+// prints: after the end: none, none
+// prints: -- descriptors
+// prints: a tree 300 deep, 8 more descriptors allowed: 300 entries, the deepest 300, none held at an item: true, none after a break: true
+// prints: a tree deeper than a path can be long: every directory a path can name is walked, then an error, and the walk ends: true
+// prints: -- relative
+// prints: from the working directory: ./a:a ./b:b ./b/deep:b/deep
+// prints: from b/: b/deep:deep
+// prints: from a link to b: lb/deep:deep
+// prints: from an absolute path: deep, in the walk's own path: true
+// prints: from /: the first entry is its name after the slash: true
+// prints: -- names
+// prints: names that are not text: true
+import std.data.{Data}
+import std.directory.{Directory}
+import std.file.{File, FileKind}
+import std.path.{Path, SystemText}
+import std.systemerror.{SystemError, SystemErrorKind}
+
+extern "C" {
+    func getpid() safe -> Int32
+    func probe_make_odd_names(dir: UnsafePointer<Int8>) -> Int
+    func probe_is_root() -> Int
+    func probe_open_descriptors() -> Int
+    func probe_limit_descriptors(extra: Int) -> Int
+    func probe_restore_limit() -> Int
+}
+
+static DEPTH: Int = 300
+static DESCRIPTORS: Int = 8
+// Levels enough that the path of the deepest is longer than any call takes, 1,024 bytes
+// on macOS and 4,096 on Linux.
+static TOO_DEEP: Int = 250
+
+func kind_word(kind: FileKind) -> String {
+    match kind {
+        case File -> "file",
+        case Directory -> "directory",
+        case SymbolicLink -> "link",
+        case _ -> "other"
+    }
+}
+
+func write_bytes(path: Path, text: String) unsafe {
+    let file = try! File.create(path)
+    let _ = try! file.write(try! text.to_data())
+}
+
+func make_link(target: String, at: Path) unsafe {
+    try! File.create_symbolic_link(Path(s: target), at)
+}
+
+// What the walk of `path` gives, as words: each entry's path from the walk's own and its
+// kind, a failure as its kind and the path it names, from `root` on.
+//
+// `skip_name` is the name of an entry after which the body calls `skip`, and
+// `skip_after_error` makes it call `skip` after each failure. `remove_name` is the name of a
+// directory the body removes whole as soon as it has seen its entry.
+func walked(path: Path, root: String, skip_name: String, skip_after_error: Bool, remove_name: String) unsafe -> String {
+    var walk = try Directory.walk(path) catch {
+        return "walk fails: {error.kind()}"
+    }
+    var text = ""
+    for item in walk {
+        match item {
+            case Ok(entry) -> {
+                text = "{text}{entry.relative().shown()}:{kind_word(entry.kind)} "
+                if entry.name.is(skip_name) { walk.skip() }
+                if entry.name.is(remove_name) { try! Directory.remove_all(entry.path) }
+            },
+            case Err(e) -> {
+                let subject = (e.subject() ?? "").replace("{root}/", "")
+                text = "{text}[{e.kind()} naming {subject}] "
+                if skip_after_error { walk.skip() }
+            }
+        }
+    }
+    text
+}
+
+func plain(path: Path, root: String) unsafe -> String {
+    walked(path, root, "no such name", false, "no such name")
+}
+
+// The walk of `path`, whose body puts a link to `outside` in the place of the directory `a` as
+// soon as it has seen its entry.
+func swapped(path: Path, outside: Path, root: String) unsafe -> String {
+    var text = ""
+    for item in try! Directory.walk(path) {
+        match item {
+            case Ok(entry) -> {
+                text = "{text}{entry.relative().shown()}:{kind_word(entry.kind)} "
+                if entry.name.is("a") {
+                    try! Directory.remove_all(entry.path)
+                    try! File.create_symbolic_link(outside, entry.path)
+                }
+            },
+            case Err(e) -> { text = "{text}[{e.kind()} naming {(e.subject() ?? "").replace("{root}/", "")}] " }
+        }
+    }
+    text
+}
+
+func as_head(path: Path) unsafe -> Result<Int, SystemError> {
+    var count = 0
+    for item in try Directory.walk(path) {
+        let _ = try item
+        count += 1
+    }
+    count
+}
+
+func failure_of(path: Path) unsafe -> String {
+    match Directory.walk(path) {
+        case Ok(_) -> "walks",
+        case Err(e) -> "walk fails, {e.kind()}"
+    }
+}
+
+func main() unsafe {
+    let text = "/tmp/saw_walk_{getpid()}"
+    let root = Path(s: text)
+    try! Directory.create(root)
+    let superuser = probe_is_root() != 0
+
+    print("-- the order")
+    let order = root.join("order")
+    try! Directory.create_all(order.join("a"))
+    try! Directory.create_all(order.join("b"))
+    write_bytes(order.join("a/x"), "x")
+    write_bytes(order.join("a-file"), "f")
+    write_bytes(order.join("b/y"), "y")
+    print("a, a-file, b, what is in a and in b, each once: {plain(order, text).trim()}")
+
+    print("-- links")
+    let links = root.join("links")
+    try! Directory.create_all(links.join("in"))
+    try! Directory.create_all(root.join("outside"))
+    write_bytes(root.join("outside/precious"), "precious")
+    write_bytes(links.join("file"), "file")
+    make_link("..", links.join("in/up"))
+    try! File.create_symbolic_link(root.join("outside"), links.join("in/out"))
+    make_link("loop", links.join("loop"))
+    make_link("nothing", links.join("nowhere"))
+    make_link("file", links.join("to_file"))
+    make_link("in", links.join("to_in"))
+    print("links to a directory above, to itself, to nothing, to a file and to a directory outside: {plain(links, text).trim()}")
+    print("what the links led to stays: {File.exists(root.join("outside/precious"))}")
+
+    print("-- skip")
+    let skips = root.join("skips")
+    try! Directory.create_all(skips.join("d1"))
+    try! Directory.create_all(skips.join("d2"))
+    write_bytes(skips.join("d1/in1"), "1")
+    write_bytes(skips.join("d2/in2"), "2")
+    write_bytes(skips.join("f"), "f")
+    write_bytes(skips.join("z"), "z")
+    print("all: {plain(skips, text).trim()}")
+    print("skip on d1: {walked(skips, text, "d1", false, "no such name").trim()}")
+    print("skip on a file: {walked(skips, text, "f", false, "no such name").trim()}")
+    var early = try! Directory.walk(skips)
+    early.skip()
+    var before_first = ""
+    for item in early {
+        let entry = try! item
+        before_first = "{before_first}{entry.relative().shown()}:{kind_word(entry.kind)} "
+    }
+    print("skip before the first item: {before_first.trim()}")
+
+    print("-- what cannot be read")
+    let failures = root.join("failures")
+    try! Directory.create_all(failures.join("gone"))
+    try! Directory.create_all(failures.join("locked"))
+    write_bytes(failures.join("a"), "a")
+    write_bytes(failures.join("gone/c"), "c")
+    write_bytes(failures.join("locked/d"), "d")
+    write_bytes(failures.join("z"), "z")
+    try! File.set_mode(failures.join("locked"), 0o000)
+    let one = walked(failures, text, "no such name", false, "gone")
+    // The directory that went is made again for the second walk.
+    try! Directory.create_all(failures.join("gone"))
+    let two = walked(failures, text, "no such name", true, "gone")
+    try! File.set_mode(failures.join("locked"), 0o700)
+    // As the superuser everything may be read, and the lines say what they say for anyone else.
+    let expected = "a:file gone:directory [not found naming failures/gone] locked:directory [permission denied naming failures/locked] z:file"
+    let free = "a:file gone:directory [not found naming failures/gone] locked:directory locked/d:file z:file"
+    print("a directory removed after its entry, one that may not be read: {if superuser && one.trim() == free { expected } else { one.trim() }}")
+    print("skip after each failure: {if superuser && two.trim() == free { expected } else { two.trim() }}")
+    let swap = root.join("swapped")
+    try! Directory.create_all(swap.join("a"))
+    write_bytes(swap.join("a/inside"), "i")
+    write_bytes(swap.join("z"), "z")
+    print("a directory that a link takes the place of after its entry: {swapped(swap, root.join("outside"), text).trim()}")
+    let missing = failure_of(root.join("nothing"))
+    var head = "no item"
+    match as_head(root.join("nothing")) {
+        case Ok(count) -> { head = "{count} items" },
+        case Err(e) -> { head = "{e.kind()}, no item" }
+    }
+    print("nothing there: {missing}, in the head of a loop: {head}: {head == "not found, no item"}")
+    print("a file: {failure_of(order.join("a-file"))}")
+    try! File.set_mode(failures.join("locked"), 0o000)
+    let unread = failure_of(failures.join("locked"))
+    try! File.set_mode(failures.join("locked"), 0o700)
+    print("a directory that may not be read: {if superuser { "walk fails, permission denied" } else { unread }}")
+    var finished = try! Directory.walk(order)
+    for item in finished { let _ = try! item }
+    print("after the end: {if finished.next() == None { "none" } else { "more" }}, {if finished.next() == None { "none" } else { "more" }}")
+
+    print("-- descriptors")
+    let deep = root.join("deep")
+    try! Directory.create(deep)
+    var at = try! Directory.open(deep)
+    var built = 0
+    while built < DEPTH {
+        let level = try! SystemText(text: "d")
+        try! at.create_directory(level)
+        let next = try! at.open_directory(level)
+        at = move next
+        built += 1
+    }
+    let guard_open = move at
+    let baseline = probe_open_descriptors()
+    let limited = probe_limit_descriptors(DESCRIPTORS)
+    var entries = 0
+    var deepest = 0
+    var none_held = true
+    var walk_deep = try! Directory.walk(deep)
+    for item in walk_deep {
+        let entry = try! item
+        entries += 1
+        if entry.depth > deepest { deepest = entry.depth }
+        if probe_open_descriptors() != baseline { none_held = false }
+    }
+    var broken = try! Directory.walk(deep)
+    for item in broken {
+        let _ = try! item
+        break
+    }
+    let none_after_break = probe_open_descriptors() == baseline
+    let restored = probe_restore_limit()
+    print("a tree {DEPTH} deep, {DESCRIPTORS} more descriptors allowed: {entries} entries, the deepest {deepest}, none held at an item: {none_held && limited == 0 && restored == 0}, none after a break: {none_after_break}")
+    let _closed = move guard_open
+
+    let too_deep = root.join("too_deep")
+    try! Directory.create(too_deep)
+    var low = try! Directory.open(too_deep)
+    let long = try! SystemText(text: "a-level-of-the-deep-tree")
+    for _ in 0..TOO_DEEP {
+        try! low.create_directory(long)
+        let next = try! low.open_directory(long)
+        low = move next
+    }
+    var named = 0
+    var errors = 0
+    var last_was_error = false
+    var walk_long = try! Directory.walk(too_deep)
+    for item in walk_long {
+        match item {
+            case Ok(_) -> { named += 1; last_was_error = false },
+            case Err(_) -> { errors += 1; last_was_error = true }
+        }
+    }
+    print("a tree deeper than a path can be long: every directory a path can name is walked, then an error, and the walk ends: {named > 20 && named < TOO_DEEP && errors == 1 && last_was_error}")
+    let _lowest = move low
+
+    print("-- relative")
+    let rel = root.join("rel")
+    try! Directory.create_all(rel.join("b"))
+    write_bytes(rel.join("a"), "a")
+    write_bytes(rel.join("b/deep"), "deep")
+    make_link("b", rel.join("lb"))
+    let here = try! Directory.current()
+    try! Directory.set_current(rel)
+    var from_dot = ""
+    var dot_walk = try! Directory.walk(Path(s: "."))
+    for item in dot_walk {
+        let entry = try! item
+        if entry.name.is("lb") { continue }
+        from_dot = "{from_dot}{entry.path.shown()}:{entry.relative().shown()} "
+    }
+    print("from the working directory: {from_dot.trim()}")
+    var from_slash = ""
+    var slash_walk = try! Directory.walk(Path(s: "b/"))
+    for item in slash_walk {
+        let entry = try! item
+        from_slash = "{from_slash}{entry.path.shown()}:{entry.relative().shown()} "
+    }
+    print("from b/: {from_slash.trim()}")
+    var from_link = ""
+    var link_walk = try! Directory.walk(Path(s: "lb"))
+    for item in link_walk {
+        let entry = try! item
+        from_link = "{from_link}{entry.path.shown()}:{entry.relative().shown()} "
+    }
+    print("from a link to b: {from_link.trim()}")
+    var from_absolute = ""
+    var absolute_in_path = false
+    var absolute_walk = try! Directory.walk(rel.join("b"))
+    for item in absolute_walk {
+        let entry = try! item
+        from_absolute = "{from_absolute}{entry.relative().shown()}"
+        absolute_in_path = entry.path.shown() == "{text}/rel/b/deep"
+    }
+    print("from an absolute path: {from_absolute}, in the walk's own path: {absolute_in_path}")
+    var first_name = ""
+    var first_cut = false
+    var top_walk = try! Directory.walk(Path(s: "/"))
+    for item in top_walk {
+        let entry = try! item
+        first_name = entry.name.shown()
+        first_cut = entry.path.shown() == "/{first_name}" && entry.relative().shown() == first_name
+        break
+    }
+    print("from /: the first entry is its name after the slash: {first_cut}")
+    try! Directory.set_current(here)
+
+    print("-- names")
+    let odd = root.join("odd")
+    try! Directory.create(odd)
+    let made = probe_make_odd_names(odd.shown().c_string()!)
+    var odd_entries = 0
+    var odd_errors = 0
+    var odd_walk = try! Directory.walk(odd)
+    for item in odd_walk {
+        match item {
+            case Ok(_) -> { odd_entries += 1 },
+            case Err(_) -> { odd_errors += 1 }
+        }
+    }
+    // macOS's file system refuses such names: nothing was made, and the walk sees nothing.
+    print("names that are not text: {(made == 0 && odd_entries == 3 && odd_errors == 0) || (made != 0 && odd_entries == 0)}")
+
+    try! Directory.remove_all(root)
+}
