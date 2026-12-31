@@ -40,6 +40,8 @@ libs/              # Real Saw library packages (semver, sha256, toml, imgformat,
                    # ...), built and tested through Blade by the same lane;
                    # imgformat is the sosimg layout, which Blade and the sawos
                    # kernel both use
+tools/saw/         # The project's own tools in Saw (`sawtools`, built by the seed into
+                   # .build/sawtools); each runs beside its Python twin until the twin goes
 tests/corpus/      # The corpus programs; tests/freestanding/ the QEMU suite
 designs/           # The design archive: briefs and rulings from before briefs
                    # moved to the tracker (INDEX.md). Nothing new goes here
@@ -58,6 +60,12 @@ interpreter, and `./build.sh test` makes it when absent. ALWAYS use it:
 ./.venv/bin/python compiler/tests/run.py --only units
 ```
 The Makefile calls bare `python3`; activate the venv to make that the venv's.
+
+Two of the tools are also written in Saw, in `tools/saw/`: `check_ledgers.py` and
+`check_citations.py`. `python compiler/tools/build.py --sawtools` builds the program
+(`.build/sawtools check-ledgers`, `check-citations`) with the seed, and the `sawtools`
+step of `compiler/tests/run.py` holds each to its Python twin and to trees broken on
+purpose. The Python ones still judge the gate.
 
 ## Linux (SL-536)
 Linux builds run in the `sawlang-linux` Lima VM (`tools/lima/sawlang-linux.yaml`:

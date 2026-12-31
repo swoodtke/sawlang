@@ -1,0 +1,199 @@
+//! The union-merged ledgers' row ids are unique, and each ledger is listed (the twin of
+//! `tools/check_ledgers.py`).
+
+import regex.{Regex, Syntax}
+import sawtools.kit.report.{record, refuse}
+import sawtools.kit.repository.{Repository}
+import sawtools.kit.text.{ReadError, character_count, fields, file_lines, first_characters, read_strict}
+
+// How much of a doubled row the gate's summary shows: it keeps few bytes of a failure's words, and both
+// rows have to fit in them.
+static CLIP: Int = 150
+
+enum Shape {
+    case Table
+    case Tsv
+}
+
+struct Ledger {
+    path: String
+    shape: Shape
+}
+
+struct Row {
+    number: Int
+    id: String
+    line: String
+}
+
+/// The usage of `sawtools check-ledgers`, as it is told after a wrong command line.
+public func usage() -> String {
+    "usage:
+    sawtools check-ledgers            # refuse a row id carried twice, naming both rows
+    sawtools check-ledgers --count    # the rows of each ledger"
+}
+
+/// What `sawtools check-ledgers --help` prints.
+public func help() -> String {
+    "{usage()}
+
+A union merge keeps both texts of a row that one side edited beside the place the other appended,
+and the row id then stands twice. This names both rows. It also refuses a ledger that .gitattributes
+merges by union and this tool does not list, and one it lists that .gitattributes does not merge by
+union.
+
+  -h, --help   print this text"
+}
+
+// The ledgers `.gitattributes` merges by union, each with the shape of its rows: a markdown table row's
+// first cell, or a tsv line's first field after the header.
+func ledgers() -> Vector<Ledger> {
+    [Ledger(path: "tests/corpus/conformance/INDEX.md", shape: Shape.Table),
+     Ledger(path: "compiler/tests/borrowck/CONFORMANCE.md", shape: Shape.Table),
+     Ledger(path: "compiler/tests/drops/conformance.tsv", shape: Shape.Tsv)]
+}
+
+// Every row of `ledger`, with its line number and text.
+func ledger_rows(repository: &Repository, ledger: &Ledger, table_row: &Regex) -> Result<Vector<Row>, ReadError> {
+    let text = try read_strict(repository.path(&ledger.path))
+    let lines = file_lines(&text)
+    var rows = Vector<Row>()
+    var header = match ledger.shape { case Tsv -> true, case Table -> false }
+    for at in 0..lines.len() {
+        let line = lines[at]
+        match ledger.shape {
+            case Table -> {
+                // The id is the cell between `| ` and ` |`, which the pattern's match ends after.
+                if let found = try! table_row.find(line) {
+                    try! rows.push(Row(number: at + 1, id: line.substring(2, found.end - 2), line: line))
+                }
+            },
+            case Tsv -> {
+                if not line.is_empty() && not line.starts_with("#") {
+                    if header {
+                        header = false
+                    } else {
+                        let cells = try! line.split("\t")
+                        try! rows.push(Row(number: at + 1, id: cells[0], line: line))
+                    }
+                }
+            }
+        }
+    }
+    return move rows
+}
+
+func clipped(line: &String) -> String {
+    if character_count(&line) <= CLIP { return line.substring(0, line.len()) }
+    return "{first_characters(&line, CLIP)}..."
+}
+
+// One failure for each id that more than one row carries, in the order the ids first stand, quoting
+// each of its rows cut to `CLIP` characters.
+func duplicate_rows(path: &String, rows: &Vector<Row>) -> Vector<String> {
+    var index: Map<String, Int> = {:}
+    var groups = Vector<Vector<Int>>()
+    for at in 0..rows.len() {
+        if let group = index.get(rows[at].id) {
+            try! groups[group].push(at)
+        } else {
+            index[rows[at].id] = groups.len()
+            try! groups.push([at])
+        }
+    }
+    var failures = Vector<String>()
+    for group in groups {
+        if group.len() > 1 {
+            var parts = Vector<String>()
+            for at in group { try! parts.push("line {rows[at].number}: {clipped(&rows[at].line)}") }
+            let id = rows[group[0]].id
+            try! failures.push("borrowck ledger {path}: row id {id} is carried by {group.len()} rows: {parts.join(" / ")}")
+        }
+    }
+    return move failures
+}
+
+// The paths `.gitattributes` marks `merge=union`, in order.
+func union_paths(repository: &Repository) -> Result<Vector<String>, ReadError> {
+    let text = try read_strict(repository.path(&".gitattributes"))
+    var marked = Vector<String>()
+    for line in file_lines(&text) {
+        let parts = fields(&line)
+        if parts.is_empty() || parts[0].starts_with("#") { continue }
+        for at in 1..parts.len() {
+            if parts[at] == "merge=union" {
+                try! marked.push(parts[0])
+                break
+            }
+        }
+    }
+    return move marked
+}
+
+// The union-merged paths are exactly the ledgers.
+func listing_failures(repository: &Repository, wanted: &Vector<Ledger>) -> Result<Vector<String>, ReadError> {
+    let marked = try union_paths(&repository)
+    var failures = Vector<String>()
+    for path in marked {
+        var listed = false
+        for ledger in wanted { if ledger.path == path { listed = true } }
+        if not listed {
+            try! failures.push("borrowck ledger .gitattributes: {path} merges by union, and LEDGERS does not check its row ids")
+        }
+    }
+    for ledger in wanted {
+        var is_marked = false
+        for path in marked { if ledger.path == path { is_marked = true } }
+        if not is_marked {
+            try! failures.push("borrowck ledger .gitattributes: {ledger.path} is in LEDGERS but is not marked merge=union")
+        }
+    }
+    return move failures
+}
+
+/// Runs `sawtools check-ledgers ARGUMENTS` over `repository`: the exit status, 0 when every ledger is
+/// listed and carries each row id once.
+public func run(repository: &Repository, arguments: &[String]) -> Result<Int, ReadError> {
+    if arguments.len() == 1 && (arguments[0] == "-h" || arguments[0] == "--help") {
+        print(help())
+        return 0
+    }
+    let count = arguments.len() == 1 && arguments[0] == "--count"
+    if arguments.len() > 0 && not count {
+        let wrong = if arguments[0].starts_with("-") { "unknown option: {arguments[0]}" } else { "unexpected argument: {arguments[0]}" }
+        return refuse(&"sawtools check-ledgers: {wrong}", &usage())
+    }
+    // `\d` is not read, so the digits are a set: `^\| ([A-Z]\d+) \|`.
+    let table_row = try! Regex(#"^\| [A-Z][0-9]+ \|"#, Syntax.Extended)
+    let wanted = ledgers()
+    var total = 0
+    var empty = Vector<String>()
+    var failures = Vector<String>()
+    if not count { for f in try listing_failures(&repository, &wanted) { try! failures.push(f) } }
+    for ledger in wanted {
+        let rows = try ledger_rows(&repository, &ledger, &table_row)
+        total += rows.len()
+        if rows.is_empty() { try! empty.push(ledger.path) }
+        if count {
+            print("{ledger.path}: {rows.len()} rows")
+        } else {
+            for f in duplicate_rows(&ledger.path, &rows) { try! failures.push(f) }
+        }
+    }
+    // A check that read no row has checked nothing.
+    for path in empty {
+        if not count { try! failures.push("borrowck ledger {path}: no row was read, so no row id was checked") }
+    }
+    if count {
+        for path in empty { print_error("check-ledgers: {path} has no row") }
+        return if empty.is_empty() { 0 } else { 1 }
+    }
+    for failure in failures {
+        print(failure)
+        try record(&failure) catch { return ReadError.Io(error: error) }
+    }
+    let verdict = if failures.is_empty() { "ok" } else { "FAIL ({failures.len()})" }
+    print("ledgers: {verdict}: {wanted.len()} union-merged ledgers, each row id once")
+    print_error("check-ledgers: read {wanted.len()} ledgers and {total} rows")
+    return if failures.is_empty() { 0 } else { 1 }
+}

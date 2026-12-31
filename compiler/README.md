@@ -728,6 +728,15 @@ pins, and std unchanged. The second, once the first is on main, bumps the
 seed to its merge commit and makes the std change, with the pins that need
 it (SL-662).
 
+The seed builds one more program: `tools/saw/`, the project's own tools
+(`build.sawtools`, which writes `.build/sawtools`), against the tree's `std/`
+and the packages of `libs/` that they import. Stage 1 and Stage 2 never build
+it, so a patch to the compiler cannot change the tool that judges that patch.
+The rule that holds for `compiler/` and `std/` holds for the tools: a tool uses
+a feature only from the release after the one that added it, by the next bump.
+A tool is tried against the seed, and a feature the seed lacks is refused by it
+as it is in `compiler/`.
+
 A lex error prints one `ERROR` record and exits 1, and so does a file the parser
 refuses. A usage or I/O failure exits 2.
 
@@ -783,6 +792,12 @@ below that runs sawc runs Stage 2. It checks these things.
   sources and shim do not export the runtime's seams exactly once each. Rerun
   it with `--write` after an ABI or runtime-source change, and review the
   difference.
+- **The tools in Saw** (`tools/test_sawtools.py`, the `sawtools` step): `tools/saw/` built
+  by the seed, and each of its tools run beside its Python twin over this tree and over
+  every tree of `tools/saw/tests/sawtools_cases.py`, broken on purpose. The step fails
+  when a tool passes a tree that has to fail, when the twin's exit status or output
+  differs, and when the failure record it writes is not the twin's byte for byte. The
+  Python tools remain the gate's judges.
 - **The seed's fetch** (`tests/seed/test_seed_store.py`): `seed_blob` and
   `build_seed` against a blob host on 127.0.0.1, with a small seed of the
   host's target and caches of their own. A cold cache builds from fetched

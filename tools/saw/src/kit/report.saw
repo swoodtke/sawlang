@@ -1,0 +1,85 @@
+//! What a tool tells the gate and the person who ran it: the failure record `tools/gate_report.py` reads
+//! back, and the refusal of a command line.
+
+import std.data.{Data}
+import std.env.{Env}
+import std.file.{File}
+import std.path.{Path}
+import std.systemerror.{SystemError, SystemErrorKind}
+
+// The environment variable that names the record file of the running part (`gate_report.VARIABLE`).
+func variable() -> String {
+    "SAW_GATE_FAILURES"
+}
+
+func hex4(into: &var StringBuilder, value: Int) {
+    try! into.append("\\u")
+    let digits = value.to_string(radix: 16)
+    var missing = 4 - digits.len()
+    while missing > 0 {
+        try! into.append("0")
+        missing -= 1
+    }
+    try! into.append(digits)
+}
+
+// `json.dumps`'s string with `ensure_ascii`: everything outside space to `~` is a `\u` escape, in
+// lower case, and a code point past U+FFFF is a surrogate pair.
+func quoted(text: &String) -> String {
+    var out = StringBuilder()
+    try! out.append("\"")
+    for scalar in text.scalars() {
+        let value = scalar.value()
+        if value == 0x22 {
+            try! out.append("\\\"")
+        } else if value == 0x5C {
+            try! out.append("\\\\")
+        } else if value == 0x0A {
+            try! out.append("\\n")
+        } else if value == 0x0D {
+            try! out.append("\\r")
+        } else if value == 0x09 {
+            try! out.append("\\t")
+        } else if value == 0x08 {
+            try! out.append("\\b")
+        } else if value == 0x0C {
+            try! out.append("\\f")
+        } else if value >= 0x20 && value < 0x7F {
+            try! out.append(scalar)
+        } else if value < 0x1_0000 {
+            hex4(&var out, value)
+        } else {
+            let offset = value - 0x1_0000
+            hex4(&var out, 0xD800 + (offset >> 10))
+            hex4(&var out, 0xDC00 + (offset & 0x3FF))
+        }
+    }
+    try! out.append("\"")
+    return out.build()
+}
+
+/// One failure as the record file holds it, the bytes `gate_report.line(text)` gives.
+public func line(text: &String) -> String {
+    "[null, {quoted(&text)}]\n"
+}
+
+/// Adds `text` as one failure of the running part to the record file that the gate named in
+/// `SAW_GATE_FAILURES`. Outside a gate or battery run it does nothing.
+public func record(text: &String) -> Result<Void, SystemError> {
+    let name = try Env.get(variable()) catch {
+        if error.kind() == SystemErrorKind.NotFound { return }
+        return error
+    }
+    if name.is_empty() { return }
+    let file = try File.open_append(Path(name))
+    let _ = try file.write(try! line(&text).to_data())
+    return
+}
+
+/// Tells the person on standard error what was wrong with the command line and how to write it, and
+/// gives the status of a refused command line.
+public func refuse(wrong: &String, usage: &String) -> Int {
+    print_error("{wrong}")
+    print_error("{usage}")
+    return 2
+}

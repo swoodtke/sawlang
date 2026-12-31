@@ -1,0 +1,40 @@
+//! The checkout that a tool reads: where it lies and how a tool names a file in it.
+
+import std.directory.{Directory}
+import std.env.{Env}
+import std.path.{Path}
+
+/// A checkout of the project, held by its root.
+public struct Repository {
+    root: Path
+}
+
+extension Repository {
+    /// The path of `name`, a path relative to the root.
+    public func path(&self, name: &String) -> Path {
+        self.root.join(name)
+    }
+
+    /// The root as text, for a message.
+    public func shown(&self) -> String {
+        self.root.shown()
+    }
+}
+
+/// The repository to check: the directory the runner named with `--root`, else the one that holds the
+/// `.build` directory this program stands in (`.build/sawtools`). A program run from anywhere else
+/// than its build directory has no repository to guess and asks for the flag.
+public func locate(named: String?) -> Result<Repository, String> {
+    if let name = named {
+        let root = Path(name)
+        if not Directory.exists(root) { return "--root {name} is not a directory" }
+        return Repository(root: root)
+    }
+    let program = try Env.executable_path() catch { return "cannot tell where this program lies ({error}); pass --root DIR" }
+    guard let build = Path(program).parent() else { return "cannot find the repository from {program}; pass --root DIR" }
+    guard let folder = build.file_name() else { return "cannot find the repository from {program}; pass --root DIR" }
+    guard let root = build.parent() && folder.is(".build") else {
+        return "{program} is not in a `.build` directory, so it cannot tell which repository to check; pass --root DIR"
+    }
+    return Repository(root: root)
+}

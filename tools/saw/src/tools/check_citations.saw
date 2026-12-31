@@ -1,0 +1,393 @@
+//! The stale-citation lint and the committed-conflict-marker check (the twin of
+//! `tools/check_citations.py`).
+
+import regex.{Regex, Syntax}
+import sawtools.kit.report.{refuse}
+import sawtools.kit.repository.{Repository}
+import sawtools.kit.text.{ReadError, decode_lossy, first_characters, pad_end, python_lines, read_if_there, strip}
+import std.data.{Data}
+import std.process.{Command}
+
+// Directories with nothing tracked in them.
+func skipped_directories() -> Vector<String> {
+    [".git", ".build", ".venv", "__pycache__", "node_modules"]
+}
+
+// The tracker server's own state, checked into the repository.
+func issues_directory() -> String {
+    ".sawtracker/issues"
+}
+
+// How much of a file's start holds an issue's status, in characters.
+static STATUS_HEAD: Int = 4096
+
+// How much of a file's start is looked at for a NUL byte, which marks it binary.
+static BINARY_HEAD: Int = 8192
+
+/// The usage of `sawtools check-citations`, as it is told after a wrong command line.
+public func usage() -> String {
+    "usage: sawtools check-citations [-h] [--list]"
+}
+
+/// What `sawtools check-citations --help` prints.
+public func help() -> String {
+    "{usage()}
+
+Both checks read files that no other lane compiles. The reason of an XFAIL comment cites the issue that owns the
+failure, and the citation is stale once that issue closes. A line opening with `<<<<<<<` paired with a
+later `>>>>>>>` in one tracked file is a conflict block somebody committed. What the check cannot
+decide is reported and passes.
+
+  --list       print every citation with its verdict
+  -h, --help   print this text"
+}
+
+struct Citation {
+    id: String
+    path: String
+    line: Int
+    text: String
+}
+
+struct Conflict {
+    path: String
+    opened: Int
+    closed: Int
+    text: String
+}
+
+// The patterns that read the files, which run against known lines first (`self_test`).
+// ERE has neither `\d` nor `(?:`: digits are a set, and `(\s|$)` is a group that is never read.
+// `\s` here is ASCII white space, where Python's reads the Unicode kind and U+001C to U+001F too; no
+// tracked line differs.
+struct Recognisers: NoCopy {
+    opener: Regex
+    closer: Regex
+    xfail: Regex
+    issue: Regex
+    status: Regex
+}
+
+/// The text of each pattern that reads the files. A test breaks one on purpose to see the self-test say so.
+public struct Patterns {
+    opener: String
+    closer: String
+    xfail: String
+    issue: String
+    status: String
+}
+
+/// The patterns the check reads the files with.
+public func patterns() -> Patterns {
+    Patterns(opener: #"^<<<<<<<(\s|$)"#, closer: #"^>>>>>>>(\s|$)"#, xfail: #"//\s*XFAIL:"#,
+             issue: #"SL-[0-9]+"#, status: #""status"\s*:\s*"([a-z]+)""#)
+}
+
+func recognisers(texts: &Patterns) -> Recognisers {
+    Recognisers(opener: try! Regex(texts.opener, Syntax.Extended), closer: try! Regex(texts.closer, Syntax.Extended),
+                xfail: try! Regex(texts.xfail, Syntax.Extended), issue: try! Regex(texts.issue, Syntax.Extended),
+                status: try! Regex(texts.status, Syntax.Extended))
+}
+
+// The issue an XFAIL reason cites: its FIRST id, "" for none. A later id in the same reason is prose.
+func cited_issue(reason: &String, issue: &Regex) -> String {
+    if let found = try! issue.find(reason) { return reason.substring(found.start, found.end) }
+    return ""
+}
+
+// The status an issue file's start holds, None when it holds none.
+func status_in(head: &String, status: &Regex) -> String? {
+    guard let found = try! status.find_groups(head) else { return None }
+    guard let group = found.find(1) else { return None }
+    return head.substring(group.start, group.end)
+}
+
+func shown_text(value: String?) -> String {
+    if let text = value { return "'{text}'" }
+    return "None"
+}
+
+// The recognisers against known lines: a lint whose recognisers match nothing reports a clean tree
+// exactly as a clean tree does. Empty means healthy.
+func self_test(found: &Recognisers) -> Vector<String> {
+    var failures = Vector<String>()
+    let citations: Vector<(String, String)> = [
+        ("SL-1020", "SL-1020"),
+        ("SL-1041 sawc builds it: signature visibility is not enforced", "SL-1041"),
+        ("SL-218a", "SL-218"),
+        ("a sibling of SL-12, beside SL-13", "SL-12"),
+        ("no id here at all", ""),
+        ("SO-31 is another project's", "")]
+    for (text, want) in citations {
+        let got = cited_issue(&text, &found.issue)
+        if got != want {
+            try! failures.push("citation read '{got}', wanted '{want}': {first_characters(&text, 48)}")
+        }
+    }
+    let statuses: Vector<(String, String?)> = [
+        (#"{"id":"SL-218","status":"open","title":"x"}"#, "open"),
+        (#"{"id":"SL-207","priority":"high","status":"closed"}"#, "closed"),
+        (#"{"id":"SL-1","title":"no status field"}"#, None)]
+    for (blob, want) in statuses {
+        let got = status_in(&blob, &found.status)
+        if got != want {
+            try! failures.push("issue status read {shown_text(got)}, wanted {shown_text(want)}")
+        }
+    }
+    let openers: Vector<String> = ["<<<<<<< HEAD", "<<<<<<< ours"]
+    for line in openers {
+        if not (try! found.opener.matches(line)) { try! failures.push("an opener must be recognised: {line}") }
+    }
+    let closers: Vector<String> = [">>>>>>> ae94bdb0 (a commit's subject)", ">>>>>>> theirs"]
+    for line in closers {
+        if not (try! found.closer.matches(line)) { try! failures.push("a closer must be recognised: {line}") }
+    }
+    let others: Vector<String> = ["=======", "======= not a marker on its own", "<<<< short",
+                                  "a line that merely mentions <<<<<<< HEAD", "<<<<<<<<< nine of them"]
+    for line in others {
+        if (try! found.opener.matches(line)) || (try! found.closer.matches(line)) {
+            try! failures.push("must NOT be read as a marker: {line}")
+        }
+    }
+    // The marker is cut in two so that this file is not itself a citation.
+    let slash = "/"
+    if not (try! found.xfail.matches("{slash}/ XFAIL: SL-1")) || (try! found.xfail.matches("an XFAIL: without its slashes")) {
+        try! failures.push("an XFAIL marker must be recognised, and only a `//` one")
+    }
+    return move failures
+}
+
+/// What the self-test says of the recognisers that read with `texts`: nothing when each recognises what it
+/// must and no more.
+public func pattern_failures(texts: &Patterns) -> Vector<String> {
+    let found = recognisers(&texts)
+    return self_test(&found)
+}
+
+// The name git tracks, which has to be text: a name read with U+FFFD in it is no file's, so the file
+// would be passed over with what is in it.
+func tracked_name(bytes: &[UInt8]) -> Result<String, String> {
+    match String.from_utf8(&bytes) {
+        case Ok(name) -> .Ok(value: name),
+        case Err(_) -> .Err(error: "the name of a tracked file is not UTF-8: {String.from_utf8(&bytes, replacement: "\u{FFFD}")}")
+    }
+}
+
+// `git ls-files -z`: every path git tracks, relative to the root. The error says why git could not
+// answer, or which name is no text.
+func tracked_files(repository: &Repository) -> Result<Vector<String>, String> {
+    var command = Command(program: "git")
+    try! command.args(["ls-files", "-z"])
+    command.working_directory(repository.root)
+    let output = try command.output_bytes() catch { return "{error}" }
+    if not output.status.success() { return "git exited with {output.status}" }
+    var names = Vector<String>()
+    var start = 0
+    for at in 0..output.stdout.len() {
+        if output.stdout[at] == 0 {
+            if at > start { try! names.push(try tracked_name(&output.stdout[start..at])) }
+            start = at + 1
+        }
+    }
+    if start < output.stdout.len() {
+        try! names.push(try tracked_name(&output.stdout[start..output.stdout.len()]))
+    }
+    return move names
+}
+
+// The text of a tracked file, None for one that is not there: a path that is tracked and deleted is
+// git's problem.
+func read_text(repository: &Repository, name: &String) -> Result<String?, ReadError> {
+    guard let bytes = try read_if_there(repository.path(&name)) else { return None }
+    return decode_lossy(&bytes)
+}
+
+func has_nul(bytes: &Data) -> Bool {
+    let end = if bytes.len() < BINARY_HEAD { bytes.len() } else { BINARY_HEAD }
+    for at in 0..end { if bytes[at] == 0 { return true } }
+    return false
+}
+
+// Committed conflict blocks. The pair is the test: `=======` alone is ordinary markdown, and an
+// opener alone could be ASCII art. A closer pairs with the OUTERMOST opener still unclosed, so a
+// nested block reports both of its pairs; an opener nothing closes is left alone.
+func find_conflicts(repository: &Repository, names: &Vector<String>, found: &Recognisers, read: &var Int) -> Result<Vector<Conflict>, ReadError> {
+    var conflicts = Vector<Conflict>()
+    for name in names {
+        guard let bytes = try read_if_there(repository.path(&name)) else { continue }
+        read += 1
+        if has_nul(&bytes) { continue }
+        let text = decode_lossy(&bytes)
+        // A file with no run of seven angle brackets holds no opener, and the lines need not be cut.
+        if not text.contains("<<<<<<<") { continue }
+        var opens = Vector<(Int, String)>()
+        var number = 0
+        for line in python_lines(&text) {
+            number += 1
+            if line.starts_with("<<<<<<<") && (try! found.opener.matches(line)) {
+                try! opens.push((number, line))
+            } else if line.starts_with(">>>>>>>") && (try! found.closer.matches(line)) && not opens.is_empty() {
+                let (at, shown) = opens.remove(at: 0)
+                try! conflicts.push(Conflict(path: name, opened: at, closed: number, text: shown))
+            }
+        }
+    }
+    return move conflicts
+}
+
+// A path's components compare one by one, as Python's `Path` does, so that `a/b` comes before `a-b/c`.
+// A NUL stands for the separator: it is below every byte a name can hold and a shorter run of
+// components is below a longer one.
+func component_key(name: &String) -> String {
+    name.replace("/", "\0")
+}
+
+func skipped(name: &String) -> Bool {
+    let parts = try! name.split("/")
+    for part in parts { for directory in skipped_directories() { if part == directory { return true } } }
+    return false
+}
+
+// The status of an issue from the server state, None when its file is missing or holds none.
+func issue_status(repository: &Repository, id: &String, status: &Regex) -> Result<String?, ReadError> {
+    guard let text = try read_text(&repository, &"{issues_directory()}/{id}.md") else { return None }
+    return status_in(&first_characters(&text, STATUS_HEAD), &status)
+}
+
+/// Runs `sawtools check-citations ARGUMENTS` over `repository`: the exit status, 0 when no citation is
+/// stale and no conflict block is committed.
+public func run(repository: &Repository, arguments: &[String]) -> Result<Int, ReadError> {
+    return run_with(&repository, &arguments, &patterns())
+}
+
+/// `run` with other patterns to read the files with: a test breaks one, and the check has to refuse to
+/// report anything.
+public func run_with(repository: &Repository, arguments: &[String], texts: &Patterns) -> Result<Int, ReadError> {
+    var list = false
+    var help_asked = false
+    var unrecognised = Vector<String>()
+    for at in 0..arguments.len() {
+        let argument = arguments[at]
+        // As `argparse` reads them: an option may be shortened while it stays unambiguous.
+        if argument == "-h" || (argument.len() >= 3 && "--help".starts_with(argument)) {
+            help_asked = true
+        } else if argument.len() >= 3 && "--list".starts_with(argument) {
+            list = true
+        } else {
+            try! unrecognised.push(argument)
+        }
+    }
+    if help_asked {
+        print(help())
+        return 0
+    }
+    if not unrecognised.is_empty() {
+        return refuse(&"sawtools check-citations: unrecognized arguments: {unrecognised.join(" ")}", &usage())
+    }
+
+    let found = recognisers(&texts)
+    let broken = self_test(&found)
+    if not broken.is_empty() {
+        print("check_citations: the recogniser self-test FAILED — this lane cannot be trusted to report anything:")
+        for why in broken { print("  {why}") }
+        return 2
+    }
+
+    let names = match tracked_files(&repository) {
+        case Ok(names) -> move names,
+        case Err(why) -> {
+            print("check_citations: `git ls-files` failed ({why}) — the conflict-marker check cannot enumerate the tree")
+            return 2
+        }
+    }
+    var read = 0
+    let conflicts = try find_conflicts(&repository, &names, &found, &var read)
+
+    var saw_names = Vector<String>()
+    for name in names {
+        if name.ends_with(".saw") && not skipped(&name) { try! saw_names.push(name) }
+    }
+    saw_names.sort_by_key { name in component_key(&name) }
+    var citations = Vector<Citation>()
+    var scanned = 0
+    for name in saw_names {
+        guard let text = try read_text(&repository, &name) else { continue }
+        scanned += 1
+        // A file with no `XFAIL:` holds no citation, and the lines need not be cut.
+        if not text.contains("XFAIL:") { continue }
+        var number = 0
+        for line in python_lines(&text) {
+            number += 1
+            if let hit = try! found.xfail.find(line) {
+                let reason = strip(&line.substring(hit.end, line.len()))
+                try! citations.push(Citation(id: cited_issue(&reason, &found.issue), path: name, line: number, text: reason))
+            }
+        }
+    }
+
+    var stale = Vector<(Citation, String)>()
+    var info = Vector<(Citation, String)>()
+    var open = 0
+    for cite in citations {
+        if cite.id.is_empty() {
+            try! info.push((cite, "the XFAIL reason cites no `SL-` issue"))
+            continue
+        }
+        match try issue_status(&repository, &cite.id, &found.status) {
+            case None -> {
+                try! info.push((cite, "no sawtracker issue file for it in `.sawtracker/issues/` — is this checkout behind the server?"))
+            },
+            case Some(status) -> {
+                if status == "open" {
+                    open += 1
+                    if list { print("  open   {pad_end(&cite.id, 10)} {cite.path}:{cite.line}") }
+                } else {
+                    try! stale.push((cite, status))
+                }
+            }
+        }
+    }
+
+    print("citations: {citations.len()} xfail; conflict markers: {conflicts.len()}")
+
+    if not conflicts.is_empty() {
+        print("")
+        print("CONFLICT MARKERS ({conflicts.len()}) — a git conflict block is committed:")
+        for conflict in conflicts {
+            print("  {conflict.path}:{conflict.opened}-{conflict.closed}  {first_characters(&conflict.text, 60)}")
+        }
+        print("")
+        print("Resolve it hunk by hunk in the editor, keeping BOTH sides of an accumulator file (INDEX.md, SKILL.md) unless they are genuine duplicates — never by taking one whole side.")
+    }
+
+    if not info.is_empty() {
+        print("")
+        print("UNDECIDED ({info.len()}) — reported, not failed:")
+        for (cite, why) in info {
+            let shown = if cite.id.is_empty() { "(no id)" } else { cite.id }
+            print("  {cite.path}:{cite.line}: {shown} — {why}")
+        }
+    }
+
+    if not stale.is_empty() {
+        print("")
+        print("STALE ({stale.len()}) — the cited issue is not open:")
+        for (cite, status) in stale {
+            print("  {cite.path}:{cite.line} cites {cite.id}, which is {status}")
+            print("      citation: {first_characters(&cite.text, 100)}")
+        }
+        print("")
+        print("A citation is a promise that the issue is still open. Either the pin asserts a behaviour the closing ruling SUPERSEDED — rewrite it as the accept row under the behaviour's own name and drop the marker — or the issue should be reopened.")
+    }
+
+    // A check that read nothing has checked nothing.
+    print_error("check-citations: read {names.len()} tracked files, {read} of them to look for conflict markers, and {scanned} .saw files")
+    if scanned == 0 {
+        print("check_citations: no tracked .saw file could be read, so no XFAIL citation was checked")
+        return 1
+    }
+    if not stale.is_empty() || not conflicts.is_empty() { return 1 }
+
+    print("citations: {open} open, {info.len()} undecided, 0 stale; no committed conflict markers")
+    return 0
+}

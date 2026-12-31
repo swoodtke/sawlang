@@ -5,6 +5,7 @@
     python compiler/tools/build.py --quiet           # the same, printing only a failure
     python compiler/tools/build.py ENTRY.saw -o OUT  # the stages, then any program over them
     python compiler/tools/build.py --runtime TRIPLE  # the stages, then another target's runtime or clang record
+    python compiler/tools/build.py --sawtools        # .build/sawtools, the project's tools, by the seed alone
 
 The seed is sawc compiled by clang from its own `.ll`, one set of files per
 host target, which `compiler/seed/manifest.tsv` names by SHA-256 and the blob
@@ -1223,6 +1224,83 @@ def build_sawc():
         return ok2, "\n".join(part for part in (output, output2) if part)
 
 
+# The project's own tools, written in Saw (tools/saw/README.md): one program, `.build/sawtools`.
+SAWTOOLS = os.path.join(BUILD_DIR, "sawtools")
+SAWTOOLS_KEY = SAWTOOLS + ".key"
+SAWTOOLS_LOCK = SAWTOOLS + ".lock"
+SAWTOOLS_ENTRY = os.path.join(REPO, "tools", "saw", "src", "main.saw")
+# (package name, source directory relative to the repo root), as STAGE_PACKAGES maps the stages: the
+# program itself and each package of libs/ that it imports.
+SAWTOOLS_PACKAGES = (
+    ("sawtools", "tools/saw/src"),
+    ("regex", "libs/regex/src"),
+)
+SAWTOOLS_OPTIMIZATION = "-O2"
+
+
+def sawtools_key(seed):
+    """What the tools are a function of: the seed that builds them (its cache key, the name of its
+    directory), the trees they compile, the std they compile against, and the whole command."""
+    digest = hashlib.sha256()
+    digest.update(b"sawtools\0" + os.path.basename(os.path.dirname(seed)).encode("utf-8") + b"\0")
+    command = sawtools_command("SEED", SAWTOOLS_ENTRY, "OUT", SAWTOOLS_OPTIMIZATION)
+    digest.update(("\0".join(command) + "\0").encode("utf-8"))
+    for name, rel in SAWTOOLS_PACKAGES:
+        digest.update(name.encode("utf-8") + b"\0")
+        _hash_tree(digest, os.path.join(REPO, rel))
+    _hash_tree(digest, STD_ROOT)
+    return digest.hexdigest()
+
+
+def sawtools_command(seed, entry, out, optimization):
+    """The argv that has the seed build `entry` (a program of the tools, a test of them included) into
+    `out`, against this tree's std and the packages in `SAWTOOLS_PACKAGES`, run from `REPO`."""
+    arguments = [seed, "build", "--std-root", "std"]
+    for name, rel in SAWTOOLS_PACKAGES:
+        arguments += ["--module-path", "%s=%s" % (name, os.path.join(REPO, rel))]
+    return arguments + [optimization, os.path.relpath(entry, REPO), "-o", out]
+
+
+def sawtools():
+    """The tools' program `.build/sawtools`, built by the SEED compiler (`build_seed`) and never by
+    Stage 1 or Stage 2, so that a patch to the compiler cannot change the tool that judges it. It
+    compiles against this tree's `std/` and the packages in `SAWTOOLS_PACKAGES`, at -O2, and is built
+    again only when its key (`sawtools_key`) has changed. Returns (path, "") or (None, the compiler's
+    own error): a build that fails is a failure of whoever asked, and no caller treats it as a skip.
+
+    ENTRY POINTS:
+      main (--sawtools)
+      test_sawtools.run
+    """
+    seed, why = build_seed()
+    if seed is None:
+        return None, "build: " + why
+    os.makedirs(BUILD_DIR, exist_ok=True)
+    key = sawtools_key(seed)
+    with open(SAWTOOLS_LOCK, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if os.path.exists(SAWTOOLS) and os.path.exists(SAWTOOLS_KEY):
+            with open(SAWTOOLS_KEY) as fh:
+                if fh.read().strip() == key:
+                    return SAWTOOLS, ""
+        if os.path.exists(SAWTOOLS_KEY):
+            os.remove(SAWTOOLS_KEY)
+        announce()
+        building = SAWTOOLS + ".tmp"
+        arguments = sawtools_command(seed, SAWTOOLS_ENTRY, building, SAWTOOLS_OPTIMIZATION)
+        r = subprocess.run(arguments, cwd=REPO, capture_output=True, text=True, timeout=LINK_TIMEOUT)
+        if r.returncode != 0:
+            return None, "the seed does not build the tools: " + (r.stdout + r.stderr).strip()
+        os.replace(building, SAWTOOLS)
+        shutil.rmtree(building + ".dSYM", ignore_errors=True)
+        if os.path.exists(building + ".ll"):
+            os.remove(building + ".ll")
+        with open(SAWTOOLS_KEY + ".tmp", "w") as fh:
+            fh.write(key + "\n")
+        os.replace(SAWTOOLS_KEY + ".tmp", SAWTOOLS_KEY)
+    return SAWTOOLS, ""
+
+
 # What `--quiet` prints on standard error once, the first time a step is about
 # to build rather than find its cached result; None prints nothing.
 ANNOUNCEMENT = None
@@ -1244,7 +1322,18 @@ def main():
                          "bare-metal target record its clang")
     ap.add_argument("--quiet", action="store_true",
                     help="print nothing when the stages build, and a failure on standard error")
+    ap.add_argument("--sawtools", action="store_true",
+                    help="build the project's tools, .build/sawtools, with the seed alone, and no stage")
     args = ap.parse_args()
+    if args.sawtools:
+        if args.entry is not None or args.runtime or args.quiet:
+            ap.error("--sawtools builds the tools alone, so it takes no ENTRY, no --runtime and no --quiet")
+        path, why = sawtools()
+        if path is None:
+            print(why, file=sys.stderr)
+            return 1
+        print("build: %s" % os.path.relpath(path, REPO))
+        return 0
     if args.quiet:
         if args.entry is not None or args.runtime:
             ap.error("--quiet builds the stages alone, so it takes no ENTRY and no --runtime")

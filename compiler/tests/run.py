@@ -50,8 +50,9 @@ generators' judges; and checks that a serial and a parallel run print the same
 (`parallel_order.py`); checks every Saw example in README.md, CLAUDE.md,
 LANGUAGE_SPEC.md and the saw-lang skill's files as its fence and output pins claim
 (`tools/docverify.py`); renders the API-docs fixture with `tools/sawdoc.py` and
-checks the pages (`sawdoc`, no sawc); and checks LANGUAGE_SPEC.md's std module table against
-resolve's prelude list, with its fixtures (`prelude_doc/`). No step runs Stage 0.
+checks the pages (`sawdoc`, no sawc); builds the tools of `tools/saw/` with the seed and holds them to
+their Python twins and to trees broken on purpose (`sawtools`, no stage of sawc); and checks
+LANGUAGE_SPEC.md's std module table against resolve's prelude list, with its fixtures (`prelude_doc/`). No step runs Stage 0.
 The census lines print first, then each failure as
 one line in a fixed order; the summary comes last, and any failure exits 1.
 
@@ -99,6 +100,7 @@ import test_fixture_headers  # noqa: E402
 import test_lint  # noqa: E402
 import test_parse  # noqa: E402
 import test_recognize  # noqa: E402
+import test_sawtools  # noqa: E402
 
 sys.path.insert(0, os.path.join(HERE, "seed"))
 import test_seed_store  # noqa: E402
@@ -774,6 +776,12 @@ def run_sawdoc(run):
     run.fail("sawdoc: tools/test_sawdoc.py printed no `Ran N tests` line")
 
 
+def run_sawtools(run):
+    """The project's tools in Saw (`tools/saw/`), built by the seed, against their Python twins over this
+    tree and over trees broken on purpose (`tools/test_sawtools.py`; no stage of sawc)."""
+    _run_module(run, test_sawtools)
+
+
 def run_prelude_doc(run):
     """The spec's std module table against resolve's prelude list, and the
     checker against its agreeing and disagreeing fixtures."""
@@ -832,6 +840,7 @@ STEPS = (
     Step("std", "built", calls_overlap=True),
     Step("docs", "built", width=4),
     Step("sawdoc", "always"),
+    Step("sawtools", "always"),
     Step("borrowck", "built"),
     Step("drops", "built"),
     Step("mono", "built"),

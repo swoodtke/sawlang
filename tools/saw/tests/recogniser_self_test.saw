@@ -1,0 +1,45 @@
+//! What the self-test of `sawtools check-citations` says of a recogniser broken on purpose.
+//!
+//! `recogniser_self_test` names no pattern for the patterns the tool reads with, and
+//! `recogniser_self_test FIELD PATTERN` replaces one of them (`opener`, `closer`, `xfail`, `issue` or
+//! `status`). Each failure of the self-test is a line of the output; a healthy set prints nothing.
+//! `recogniser_self_test run ROOT PATTERN` runs the whole check over ROOT with `PATTERN` for the opener.
+//! tools/test_sawtools.py holds the output to the failures each break has to cause.
+
+import sawtools.kit.repository.{locate}
+import sawtools.tools.check_citations.{pattern_failures, patterns, run_with}
+import std.env.{Env}
+import std.systemerror.{SystemError}
+
+func main() -> Result<Int, SystemError> {
+    let arguments = try Env.args()
+    var texts = patterns()
+    if arguments.len() == 4 && arguments[1] == "run" {
+        texts.opener = arguments[3]
+        let repository = match locate(arguments[2]) { case Ok(found) -> found, case Err(why) -> panic("{}", why) }
+        let none: Vector<String> = []
+        match run_with(&repository, &none[..], &texts) {
+            case Ok(status) -> { return status },
+            case Err(why) -> panic("{}", why)
+        }
+    }
+    if arguments.len() == 3 {
+        let field = arguments[1]
+        if field == "opener" {
+            texts.opener = arguments[2]
+        } else if field == "closer" {
+            texts.closer = arguments[2]
+        } else if field == "xfail" {
+            texts.xfail = arguments[2]
+        } else if field == "issue" {
+            texts.issue = arguments[2]
+        } else if field == "status" {
+            texts.status = arguments[2]
+        } else {
+            print_error("recogniser_self_test: no pattern called {field}")
+            return 2
+        }
+    }
+    for failure in pattern_failures(&texts) { print(failure) }
+    return 0
+}

@@ -100,6 +100,13 @@ CASES = (
     ({".gitattributes"}, ("compiler tests", "ledgers")),
     ({"compiler/tests/drops/conformance.tsv"}, ("compiler tests", "fixpoint", "ledgers")),
     ({"tools/check_ledgers.py"}, ("compiler tests", "ledgers")),
+    # The tools in Saw are held beside their Python twins by a compiler-test step (`sawtools`), so each path
+    # of tools/saw/ and its shadow runs the compiler tests, and no other part reads them.
+    ({"tools/saw/src/main.saw"}, ("compiler tests", GRAMMAR_FILES)),
+    ({"tools/saw/src/tools/check_ledgers.saw", "tools/saw/tests/record_line.saw"}, ("compiler tests", GRAMMAR_FILES)),
+    ({"tools/saw/tests/sawtools_cases.py"}, ("compiler tests",)),
+    ({"tools/saw/README.md", "tools/saw/saw-project.json"}, ("compiler tests",)),
+    ({"tools/test_sawtools.py"}, ("compiler tests",)),
     ({"designs/INDEX.md", ".sawtracker/version"}, ALL),
     (set(), ("compiler tests",)),
     ({"tools/gate_report.py"}, ALL),

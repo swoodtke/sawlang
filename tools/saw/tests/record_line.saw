@@ -1,0 +1,13 @@
+//! The failure record of each argument, as `sawtools` writes it to the gate's record file.
+//!
+//! tools/test_sawtools.py holds the bytes to those of `gate_report.line` in Python.
+
+import sawtools.kit.report.{line}
+import std.env.{Env}
+import std.systemerror.{SystemError}
+
+func main() -> Result<Int, SystemError> {
+    let arguments = try Env.args()
+    for at in 1..arguments.len() { print(line(&arguments[at]), terminator: "") }
+    return 0
+}

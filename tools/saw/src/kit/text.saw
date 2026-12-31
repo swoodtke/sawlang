@@ -1,0 +1,196 @@
+//! Reading files as text, with the line and white-space rules of the Python tools that these tools stand
+//! beside, so that both name the same line numbers and cut the same text.
+
+import std.data.{Data}
+import std.file.{File}
+import std.path.{Path}
+import std.systemerror.{SystemError}
+
+// What Python's `errors="replace"` writes for a byte that is no text.
+func replacement() -> String {
+    "\u{FFFD}"
+}
+
+/// The whole of the file at `path`, as bytes.
+public func read_bytes(path: Path) -> Result<Data, SystemError> {
+    var file = try File.open(path)
+    return try file.read()
+}
+
+/// Why a file could not be read: the system refused it, or it is not text.
+public enum ReadError {
+    case Io(error: SystemError)
+    case NotText(path: String, offset: Int)
+}
+
+extension ReadError: Error {
+    func format(&self, into: &var StringBuilder) {
+        match self {
+            case Io(error) -> { try! into.append("{error}") },
+            case NotText(path, offset) -> { try! into.append("{path} is not UTF-8: byte {offset} is not text") }
+        }
+    }
+}
+
+/// The whole of the file at `path` as text, which it must be: bytes that are no UTF-8 are a
+/// `ReadError.NotText`, as Python's `open` refuses them.
+public func read_strict(path: Path) -> Result<String, ReadError> {
+    let bytes = try read_bytes(path) catch { return ReadError.Io(error: error) }
+    match String.from_utf8(&bytes[..]) {
+        case Ok(text) -> { return text },
+        case Err(failure) -> { return ReadError.NotText(path: path.shown(), offset: failure.offset) }
+    }
+}
+
+/// The whole of the file at `path`, None when no file is there to read: nothing has the name, or a
+/// directory has it, as a submodule's does. Any other failure is an error, since a check that passed
+/// over a file it may not read would call that file clean.
+public func read_if_there(path: Path) -> Result<Data?, ReadError> {
+    match read_bytes(path) {
+        case Ok(bytes) -> { return bytes },
+        case Err(error) -> {
+            match error.kind() {
+                case NotFound -> { return None },
+                case NotDirectory -> { return None },
+                case IsDirectory -> { return None },
+                case _ -> { return ReadError.Io(error: error) }
+            }
+        }
+    }
+}
+
+/// Text that fits in `bytes`, a byte that is no UTF-8 read as U+FFFD.
+public func decode_lossy(bytes: &Data) -> String {
+    String.from_utf8(&bytes[..], replacement: replacement())
+}
+
+/// Whether `value`, a code point, is white space as Python's `str.isspace` says.
+public func is_space(value: Int) -> Bool {
+    if value >= 0x09 && value <= 0x0D { return true }
+    if value >= 0x1C && value <= 0x20 { return true }
+    if value >= 0x2000 && value <= 0x200A { return true }
+    return value == 0x85 || value == 0xA0 || value == 0x1680 || value == 0x2028 || value == 0x2029 ||
+        value == 0x202F || value == 0x205F || value == 0x3000
+}
+
+// The bytes a code point takes in UTF-8.
+func width(value: Int) -> Int {
+    if value < 0x80 { return 1 }
+    if value < 0x800 { return 2 }
+    if value < 0x1_0000 { return 3 }
+    return 4
+}
+
+// How many bytes of line ending stand at `at`: 0 for none. `unicode` adds the endings that Python's
+// `str.splitlines` knows beyond the three that a file opened as text has.
+func ending(text: &String, at: Int, unicode: Bool) -> Int {
+    let n = text.len()
+    let b = text.byte_at(at)
+    if b == 0x0A { return 1 }
+    if b == 0x0D {
+        if at + 1 < n && text.byte_at(at + 1) == 0x0A { return 2 }
+        return 1
+    }
+    if not unicode { return 0 }
+    if b == 0x0B || b == 0x0C || b == 0x1C || b == 0x1D || b == 0x1E { return 1 }
+    if b == 0xC2 && at + 1 < n && text.byte_at(at + 1) == 0x85 { return 2 }
+    if b == 0xE2 && at + 2 < n && text.byte_at(at + 1) == 0x80 &&
+        (text.byte_at(at + 2) == 0xA8 || text.byte_at(at + 2) == 0xA9) { return 3 }
+    return 0
+}
+
+func split_lines(text: &String, unicode: Bool) -> Vector<String> {
+    var lines = Vector<String>()
+    let n = text.len()
+    var start = 0
+    var at = 0
+    while at < n {
+        let skip = ending(&text, at, unicode)
+        if skip == 0 {
+            at += 1
+            continue
+        }
+        try! lines.push(text.substring(start, at))
+        at += skip
+        start = at
+    }
+    if start < n { try! lines.push(text.substring(start, n)) }
+    move lines
+}
+
+/// The lines of `text` as Python's `str.splitlines()` cuts them: at `\n`, `\r\n`, `\r`, and the vertical
+/// tab, form feed, the separators U+001C to U+001E, U+0085, U+2028 and U+2029. No ending is kept.
+public func python_lines(text: &String) -> Vector<String> {
+    split_lines(&text, true)
+}
+
+/// The lines of a file Python opens as text and walks with `for line in file`: cut at `\n`, `\r\n` and
+/// `\r`, with no ending kept.
+public func file_lines(text: &String) -> Vector<String> {
+    split_lines(&text, false)
+}
+
+/// `text` without the white space at both ends, as Python's `str.strip()` cuts it.
+public func strip(text: &String) -> String {
+    var at = 0
+    var first = -1
+    var after = 0
+    for scalar in text.scalars() {
+        let size = width(scalar.value())
+        if not is_space(scalar.value()) {
+            if first < 0 { first = at }
+            after = at + size
+        }
+        at += size
+    }
+    if first < 0 { return "" }
+    return text.substring(first, after)
+}
+
+/// The pieces of `text` between runs of white space, as Python's `str.split()` finds them.
+public func fields(text: &String) -> Vector<String> {
+    var pieces = Vector<String>()
+    var at = 0
+    var start = -1
+    for scalar in text.scalars() {
+        let size = width(scalar.value())
+        if is_space(scalar.value()) {
+            if start >= 0 {
+                try! pieces.push(text.substring(start, at))
+                start = -1
+            }
+        } else if start < 0 {
+            start = at
+        }
+        at += size
+    }
+    if start >= 0 { try! pieces.push(text.substring(start, at)) }
+    move pieces
+}
+
+/// The first `count` characters of `text` (Python's `text[:count]`): code points, not bytes.
+public func first_characters(text: &String, count: Int) -> String {
+    var at = 0
+    var seen = 0
+    for scalar in text.scalars() {
+        if seen == count { break }
+        at += width(scalar.value())
+        seen += 1
+    }
+    return text.substring(0, at)
+}
+
+/// How many characters `text` holds.
+public func character_count(text: &String) -> Int {
+    var seen = 0
+    for _scalar in text.scalars() { seen += 1 }
+    return seen
+}
+
+/// `text` followed by spaces up to `count` characters.
+public func pad_end(text: &String, count: Int) -> String {
+    let missing = count - character_count(&text)
+    if missing <= 0 { return text.substring(0, text.len()) }
+    let spaces = try! " ".repeat(count: missing)
+    return "{text}{spaces}"
+}
