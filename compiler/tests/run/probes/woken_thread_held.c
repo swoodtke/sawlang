@@ -25,6 +25,9 @@ static _Thread_local int where;
 static atomic_int held;
 static atomic_long polls;
 
+/* Whether the thread that is to be held at its wake waits for that wake. */
+static atomic_int awaits_wake;
+
 /* The course of the look one thread, the looker, makes for a deadlock: wanted,
    stopped once it has read its first pool, which is one of its own, and let go. */
 enum { FREE, WANTED, STOPPED, LET_GO };
@@ -44,15 +47,22 @@ static atomic_int hold_for;
    held to block again or to end, and that thread before it wants a look. */
 #define REST_MS 50
 
+/* How many threads are inside of a poll now, and how many wait on a condition
+   variable, for the message of a wait that ran out of patience. */
+static atomic_int in_poll, in_wait;
+
 static void patiently(int waited, const char *what) {
     if (waited > PATIENCE_MS) {
-        fprintf(stderr, "woken_thread_held: %s\n", what);
+        fprintf(stderr, "woken_thread_held: %s (%d threads in a poll, %d on a condition variable, %ld polls begun)\n",
+                what, atomic_load(&in_poll), atomic_load(&in_wait), atomic_load(&polls));
         _exit(1);
     }
     usleep(1000);
 }
 
-/* Returns once the other threads have begun `LOOKS` more polls. */
+/* Returns once the other threads have begun `LOOKS` more polls. A pool polls only
+   while one of its tasks waits: with none left its workers wait on its condition
+   variable, so the caller sees to it that a task still waits. */
 void probe_await_looks(void) {
     long from = atomic_load(&polls);
     for (int waited = 0; atomic_load(&polls) - from < LOOKS; waited++) patiently(waited, "nobody looked");
@@ -167,7 +177,11 @@ int pthread_cond_wait(pthread_cond_t *c, pthread_mutex_t *m) {
     int (*real)(pthread_cond_t *, pthread_mutex_t *) = REAL(pthread_cond_wait);
 #endif
     blocks();
+    /* With the lock held, which whoever ends the wait takes first. */
+    if (where == AT_WAKE) atomic_store(&awaits_wake, 1);
+    atomic_fetch_add(&in_wait, 1);
     int done = real(c, m);
+    atomic_fetch_sub(&in_wait, 1);
     if (where == AT_WAKE || atomic_load(&delays) != 0) {
         REAL(pthread_mutex_unlock)(m);
         passed(AT_WAKE);
@@ -202,7 +216,9 @@ int kevent64(int kq, const struct kevent64_s *changes, int nchanges, struct keve
     blocks();
     atomic_fetch_add(&polls, 1);
     if (atomic_load(&unlimited) && timeout && timeout->tv_sec == 0 && timeout->tv_nsec == CAP_MS * 1000000) timeout = NULL;
+    atomic_fetch_add(&in_poll, 1);
     int n = REAL(kevent64)(kq, changes, nchanges, events, nevents, flags, timeout);
+    atomic_fetch_sub(&in_poll, 1);
     passed(AT_POLL);
     return n;
 }
@@ -214,7 +230,9 @@ int epoll_wait(int epfd, struct epoll_event *events, int maxevents, int timeout)
     blocks();
     atomic_fetch_add(&polls, 1);
     if (atomic_load(&unlimited) && timeout == CAP_MS) timeout = -1;
+    atomic_fetch_add(&in_poll, 1);
     int n = REAL(epoll_wait)(epfd, events, maxevents, timeout);
+    atomic_fetch_sub(&in_poll, 1);
     passed(AT_POLL);
     return n;
 }
@@ -226,6 +244,13 @@ void probe_hold_me(int at) { where = at; }
 /* Returns once a thread is held. */
 void probe_await_held(void) {
     for (int waited = 0; !atomic_load(&held); waited++) patiently(waited, "no thread was held");
+}
+
+/* Returns once the thread to be held at its wake waits for it. What ends that wait
+   calls this first: a thread that came too late to wait would be held at a later
+   wait instead, with no task left for anybody to look for. */
+void probe_await_waiting(void) {
+    for (int waited = 0; !atomic_load(&awaits_wake); waited++) patiently(waited, "the thread to hold never waited");
 }
 
 /* The calling thread is the looker. */

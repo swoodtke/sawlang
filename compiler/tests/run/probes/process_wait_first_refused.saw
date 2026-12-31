@@ -9,7 +9,7 @@
 // The limit on open files is lowered to the number the next open would take,
 // so `proc_exit_fd` answers that it has none to give. Without the nap between
 // asks, the wait that runs out of time spins its whole while.
-import std.process.{Child, Command, EndedChild}
+import std.process.{Child, Command, EndedChild, PipeWriter}
 
 extern "C" {
     func probe_refuse_descriptors() -> Int32
@@ -29,15 +29,28 @@ func gated(code: Int) -> Child {
     try! c.spawn()
 }
 
+func lets_go(gate: PipeWriter) {
+    var held = move gate
+    held.close()
+}
+
+// The reactor takes its descriptors when a wait first parks, which has to be
+// ahead of the limit. The child cannot end before the task that lets it go runs,
+// and that task runs once this one is parked, so the wait parks however slow the
+// machine is.
+func makes_the_reactor() {
+    var child = gated(0)
+    let group = TaskGroup()
+    group.spawn(lets_go(child.stdin.take()!))
+    let _ = try! child.wait()
+    group.join()
+}
+
 func main() unsafe {
     var running: Vector<Child> = []
     try! running.push(gated(7))
     var gate = running[0].stdin.take()!
-    // A wait that parks makes the reactor's descriptors before the limit.
-    match try! Child.wait_first(&running[..], timeout: Duration.ms(5)) {
-        case Value(_) -> print("the child ended too early"),
-        case TimedOut -> {}
-    }
+    makes_the_reactor()
     print("refused: {}", probe_refuse_descriptors() == (0 as Int32))
     let before = probe_processor_microseconds()
     let timed = try! Child.wait_first(&running[..], timeout: Duration.ms(WAITED_MS))

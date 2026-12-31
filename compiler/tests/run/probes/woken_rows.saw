@@ -9,6 +9,7 @@ import std.channel.{Channel}
 extern "C" {
     func probe_hold_me(at: Int32) safe
     func probe_await_held() safe
+    func probe_await_waiting() safe
     func probe_await_looks() safe
     func probe_pause() safe
     func probe_look_for_me() safe
@@ -32,8 +33,9 @@ func hears(from: Channel<Int>) {
 
 func one() -> Int { 1 }
 
-func one_after_a_nap() -> Int {
-    sleep(Duration.ms(BRIEF_MS))
+// Ends once the thread that is to be held at its wake waits for this.
+func one_once_awaited() -> Int {
+    probe_await_waiting()
     1
 }
 
@@ -58,7 +60,7 @@ public func woken_from_a_join() blocking {
     let queue = try! Channel<Int>()
     let pool = try! TaskGroup(threads: POOL_THREADS)
     pool.spawn(hears(queue))
-    let short = pool.spawn(one_after_a_nap())
+    let short = pool.spawn(one_once_awaited())
     holds_me(Hold.Wake)
     sends_last(queue, short.join())
     pool.join()
@@ -69,7 +71,7 @@ public func woken_from_a_group_join() blocking {
     let pool = try! TaskGroup(threads: POOL_THREADS)
     pool.spawn(hears(queue))
     let other = try! TaskGroup(threads: POOL_THREADS)
-    other.spawn(one_after_a_nap())
+    other.spawn(one_once_awaited())
     holds_me(Hold.Wake)
     other.join()
     sends_last(queue, 1)
@@ -247,7 +249,7 @@ public func ran_between_two_reads() blocking {
     pool.spawn(looks(queue, answers))
     let other = try! TaskGroup(threads: POOL_THREADS)
     let last = other.spawn(hears(answers))
-    let short = other.spawn(one_after_a_nap())
+    let short = other.spawn(one_once_awaited())
     probe_hold_for_the_looker(0)
     holds_me(Hold.Wake)
     try! queue.send(short.join())
@@ -296,6 +298,8 @@ func holds_the_worker() {
 func runs_a_pool_whose_worker_is_held() {
     let other = try! TaskGroup(threads: POOL_THREADS)
     other.spawn(holds_the_worker()).join()
+    // A worker that is told to leave ahead of its wait never waits.
+    probe_await_waiting()
 }
 
 // The worker that runs this waits for the exits of `other`'s workers, and reads
