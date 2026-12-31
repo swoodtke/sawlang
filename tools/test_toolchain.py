@@ -356,6 +356,112 @@ def test_step3_fetch_ignores_callers_repository(tmp):
           git_in(theirs, "status", "--porcelain"))
 
 
+def test_step3_fetch_ignores_persons_settings(tmp):
+    print("step 3: a fetch under a person's git settings")
+    import toolchain
+
+    # One case per setting that changes the bytes a checkout writes. Each has
+    # a home and a git configuration of its own, so the person's are never read,
+    # and each shows the changed bytes from a plain checkout before it asks the
+    # fetch for the commit's.
+    def attributes(home):
+        path = os.path.join(home, "attributes")
+        with open(path, "w") as f:
+            f.write("* text eol=crlf\n")
+        return path
+
+    def template(home):
+        info = os.path.join(home, "template", "info")
+        os.makedirs(info)
+        with open(os.path.join(info, "attributes"), "w") as f:
+            f.write("* text eol=crlf\n")
+        return os.path.join(home, "template")
+
+    cases = [
+        ("core.attributesFile", "", lambda h: ["core.attributesFile=" + attributes(h)], None),
+        ("init.templateDir", "", lambda h: ["init.templateDir=" + template(h)], None),
+        ("GIT_TEMPLATE_DIR", "", lambda h: [], lambda h: {"GIT_TEMPLATE_DIR": template(h)}),
+        ("core.eol", "* text\n", lambda h: ["core.eol=crlf"], None),
+        ("core.symlinks", "", lambda h: ["core.symlinks=false"], None),
+        ("init.defaultObjectFormat", "", lambda h: ["init.defaultObjectFormat=sha256"], None),
+        ("GIT_DEFAULT_HASH", "", lambda h: [], lambda h: {"GIT_DEFAULT_HASH": "sha256"}),
+    ]
+    for number, (name, attrs, settings, variables) in enumerate(cases):
+        base = os.path.join(tmp, f"case{number}")
+        home = os.path.join(base, "home")
+        os.makedirs(home)
+        config = os.path.join(home, "gitconfig")
+        open(config, "w").close()
+        saved = {k: os.environ.get(k) for k in
+                 ("HOME", "XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL",
+                  "GIT_CONFIG_NOSYSTEM", "SAW_TOOLCHAIN_CACHE",
+                  "GIT_TEMPLATE_DIR", "GIT_DEFAULT_HASH")}
+        os.environ.update({"HOME": home, "XDG_CONFIG_HOME": home,
+                           "GIT_CONFIG_GLOBAL": config,
+                           "GIT_CONFIG_NOSYSTEM": "1"})
+        old_url = toolchain.UPSTREAM_URL
+        try:
+            upstream = os.path.join(base, "upstream")
+            make_checkout(base, "upstream")
+            with open(os.path.join(upstream, "text.txt"), "wb") as f:
+                f.write(b"one\ntwo\n")
+            if attrs:
+                with open(os.path.join(upstream, ".gitattributes"), "w") as f:
+                    f.write(attrs)
+            os.symlink("text.txt", os.path.join(upstream, "link"))
+            git_in(upstream, "init", "--quiet")
+            git_in(upstream, "add", "-f", ".")
+            git_in(upstream, "commit", "--quiet", "-m", "toolchain")
+            sha = git_in(upstream, "rev-parse", "HEAD").strip()
+            with open(config, "w") as f:
+                f.write("[core]\n")
+                for line in settings(home):
+                    key, value = line.split("=", 1)
+                    section, option = key.split(".", 1)
+                    f.write(f"[{section}]\n\t{option} = {value}\n")
+            if variables:
+                os.environ.update(variables(home))
+
+            def plain(dest):
+                os.makedirs(dest)
+                for argv in (["init", "--quiet"],
+                             ["fetch", "--quiet", "--depth", "1",
+                              "file://" + upstream, sha],
+                             ["checkout", "--quiet", "FETCH_HEAD"]):
+                    subprocess.run(["git", *argv], cwd=dest,
+                                   capture_output=True)
+
+            def shown(root):
+                link = os.path.join(root, "link")
+                if not os.path.exists(os.path.join(root, "text.txt")):
+                    return "nothing was checked out"
+                with open(os.path.join(root, "text.txt"), "rb") as f:
+                    return f.read(), os.path.islink(link)
+
+            plain_dest = os.path.join(base, "plain")
+            plain(plain_dest)
+            changed = shown(plain_dest) != (b"one\ntwo\n", True)
+            check(f"{name}: a plain checkout is changed by it", changed,
+                  repr(shown(plain_dest)))
+
+            toolchain.UPSTREAM_URL = "file://" + upstream
+            os.environ["SAW_TOOLCHAIN_CACHE"] = os.path.join(base, "cache")
+            try:
+                dest = toolchain._fetch(sha, dict(os.environ))
+                got = shown(dest)
+            except ToolchainError as e:
+                got = str(e)
+            check(f"{name}: the fetch writes the commit's bytes",
+                  got == (b"one\ntwo\n", True), repr(got))
+        finally:
+            toolchain.UPSTREAM_URL = old_url
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+
 def test_step3_missing_prereq(tmp):
     print("step 3: the fetch's prerequisites")
     c = consumer(tmp)
@@ -437,6 +543,7 @@ TESTS = [
     test_step2_has_no_sources,
     test_step3_cache_hit,
     test_step3_fetch_ignores_callers_repository,
+    test_step3_fetch_ignores_persons_settings,
     test_step3_missing_prereq,
     test_step4_refusal,
     test_pin_parsing,

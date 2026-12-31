@@ -1,0 +1,72 @@
+// A checkout is the bytes of its commit, whatever git settings the person who
+// runs Blade has. Each case gives the process a home and a git configuration of
+// its own (never the user's), makes a local file:// repository, shows that a
+// plain clone is changed by the setting, and requires `clone_tag` to write the
+// commit's bytes. No network.
+import blade.git.*
+import std.directory.{Directory}
+import std.env.{Env}
+
+extern "C" {
+    func system(command: UnsafePointer<Int8>) -> Int32
+}
+
+func sh(cmd: String) unsafe -> Bool {
+    let full = "( {cmd} ) > /dev/null 2>&1"
+    system(full.c_string()!) == (0 as Int32)
+}
+
+// `text.txt` is eight bytes with LF endings and ten with CRLF; `link` is a
+// symlink in the commit.
+func is_commit_bytes(root: String) unsafe -> Bool {
+    sh("test \"$(wc -c < {root}/text.txt | tr -d ' ')\" = 8 && test -L {root}/link")
+}
+
+// `setting_lines` are shell commands that append to the case's git
+// configuration; `attributes` is the commit's own `.gitattributes`, or "".
+func run_case(name: String, number: Int, setting_lines: String, attributes: String) unsafe {
+    let cwd = try! Directory.current()
+    let base = "{cwd.shown()}/.build/scratch/gitsettings_{number}"
+    let repo = "{base}/repo"
+    let config = "{base}/gitconfig"
+    let _ = sh("rm -rf {base}")
+    assert(sh("mkdir -p {repo} {base}/home"), "{name}: mkdir")
+    assert(sh("cd {repo} && (echo one; echo two) > text.txt && ln -s text.txt link"), "{name}: files")
+    if not attributes.is_empty() {
+        assert(sh("cd {repo} && echo '{attributes}' > .gitattributes"), "{name}: attributes")
+    }
+    // The repository is made under an empty configuration of its own.
+    let clean = "HOME={base}/home GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1"
+    let made = "git init -q && git add -A && git -c user.email=t@example.com -c user.name=T -c commit.gpgsign=false commit -q -m init && git tag v1.0.0"
+    assert(sh("cd {repo} && env {clean} sh -c '{made}'"), "{name}: commit")
+
+    assert(sh("( {setting_lines} ) >> {config}"), "{name}: configuration")
+    try! Env.set("HOME", "{base}/home")
+    try! Env.set("GIT_CONFIG_GLOBAL", config)
+    try! Env.set("GIT_CONFIG_NOSYSTEM", "1")
+
+    let url = "file://{repo}"
+    assert(sh("git clone -q {url} {base}/plain"), "{name}: plain clone")
+    assert(not is_commit_bytes("{base}/plain"), "{name}: a plain clone is changed by it")
+
+    assert(clone_tag(url, "v1.0.0", "{base}/clone"), "{name}: clone_tag")
+    assert(is_commit_bytes("{base}/clone"), "{name}: the clone is the commit's bytes")
+}
+
+func main() unsafe {
+    let cwd = try! Directory.current()
+    let root = "{cwd.shown()}/.build/scratch"
+    run_case("core.attributesFile", 0,
+        "echo '* text eol=crlf' > {root}/gitsettings_attributes && echo '[core]' && echo '\tattributesFile = {root}/gitsettings_attributes'",
+        "")
+    run_case("init.templateDir", 1,
+        "mkdir -p {root}/gitsettings_template/info && echo '* text eol=crlf' > {root}/gitsettings_template/info/attributes && echo '[init]' && echo '\ttemplateDir = {root}/gitsettings_template'",
+        "")
+    // The variable stands over the setting.
+    try! Env.set("GIT_TEMPLATE_DIR", "{root}/gitsettings_template")
+    run_case("GIT_TEMPLATE_DIR", 4, "true", "")
+    try! Env.unset("GIT_TEMPLATE_DIR")
+    run_case("core.eol", 2, "echo '[core]' && echo '\teol = crlf'", "* text")
+    run_case("core.symlinks", 3, "echo '[core]' && echo '\tsymlinks = false'", "")
+    print("git_person_settings: ok")
+}

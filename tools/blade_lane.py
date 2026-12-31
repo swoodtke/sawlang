@@ -4436,6 +4436,12 @@ def git_wrapper(directory, log):
     return directory
 
 
+def git_commands(log):
+    """The git calls recorded in `log`, each without the settings (`-c NAME=VALUE`) that Blade
+    puts before the command."""
+    return [re.sub(r"^(-c \S+ )+", "", line) for line in log_lines(log)]
+
+
 def check_blade_image_of_package(binary=None):
     """`blade build --image FILE`: an ordinary package built as an image over a
     runtime its file names. Each refusal says why and names the file or key; the
@@ -5279,8 +5285,8 @@ def check_blade_git_dependencies(binary=None):
     shutil.rmtree(os.path.join(app6, ".blade"), ignore_errors=True)
     clear_log(seen)
     blade_ok(binary, ["build"], app6, "Finished", wrapped)
-    if not any(line.startswith("ls-remote --tags -- file://") for line in log_lines(seen)) or \
-            not any(line.startswith("clone ") and " -- file://" in line for line in log_lines(seen)):
+    if not any(line.startswith("ls-remote --tags -- file://") for line in git_commands(seen)) or \
+            not any(line.startswith("clone ") and " -- file://" in line for line in git_commands(seen)):
         raise Failure("git was not given `--` before the repository: %s" % log_lines(seen))
 
     print("blade: two packages of one name from two subdirectories, or two commits, are refused", flush=True)
@@ -5590,7 +5596,7 @@ def check_blade_keeps_checkouts(binary=None):
         blade_ok(binary, ["build", "--force"], app, "Finished", blade_environment(handed))
     with open(log + ".environment", encoding="utf-8") as f:
         leaked = [line.strip() for line in f if line.strip()]
-    calls = log_lines(log)
+    calls = git_commands(log)
     if leaked or not calls:
         raise Failure("git was run with a variable of `git rev-parse --local-env-vars` set: %s (calls: %d)" % (leaked, len(calls)))
     if not any(line.endswith(" status --porcelain --untracked-files=normal") and line.startswith("--no-optional-locks -C ") for line in calls):

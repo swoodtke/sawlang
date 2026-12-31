@@ -135,8 +135,7 @@ compiler/
                       project_checks.py, the project descriptions' matrix
     project_file.py   `saw-project.json` against `STAGE_PACKAGES`
     mir/              the MIR lane (mir_lane.py): the dump's specification
-                      (README.md), golden dumps, refusal fixtures, and how much
-                      of tests/corpus/ lowers (corpus_info.py, for information)
+                      (README.md), golden dumps and refusal fixtures
     eval/             the evaluator lane (eval_lane.py): the record's specification
                       (README.md), golden records, refusal fixtures, and the
                       evaluator's agreement with typecheck's fold over tests/corpus/

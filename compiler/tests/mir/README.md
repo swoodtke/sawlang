@@ -16,7 +16,6 @@ mir/
   inject/          NAME.saw, a program a unit program lowers, then edits, to
                    prove the verifier refuses a shape no lowering emits, or
                    reads through the builders a shape no construct reaches
-  corpus_info.py   how much of tests/corpus/ lowers, for information
 ```
 
 ## `sawc mir`
@@ -865,5 +864,4 @@ TODO` header), that no golden or fixture record carries an `INVARIANT` line,
 and that the compiler's own source lowers whole, the sawc build and each
 unit program, with no refusal and no invariant; a unit program the parser
 refuses is counted apart. It prints how many functions of the sawc build
-were lowered. `corpus_info.py` lowers every file of `tests/corpus/` and prints
-how many lower clean; it does not gate.
+were lowered.

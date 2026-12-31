@@ -15,7 +15,6 @@ resolve/
                      tests/*.saw, each with its expected record beside it
   refuse/            RULE[.VARIANT].saw, or RULE[.VARIANT]/main.saw and its modules
   interface_pin.py   the checks on a modified std, on copies of `std/`
-  corpus_info.py     how much of tests/corpus/ resolves, for information
 ```
 
 ## `sawc resolve`
@@ -311,9 +310,3 @@ so no fixture holds the mismatch (`WAIVED`).
   `std/`: an import of a std module the parser refuses whole is
   `import.unavailable` at the import, and a std requirement's default body
   completes a user conformance that typechecks.
-
-## For information
-
-`corpus_info.py` resolves every file of `tests/corpus/` and prints how many
-resolve with no refusal, and the rules the rest are refused by. It gates
-nothing.

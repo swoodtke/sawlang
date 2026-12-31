@@ -22,7 +22,6 @@ typecheck/
   inject/            NAME.saw, a program a unit program checks, then edits, to
                      prove the body verifier reports a record no check makes,
                      or asks a predicate no refusal shows of each row
-  corpus_info.py     how much of tests/corpus/ checks, for information
 ```
 
 ## `sawc typecheck`
@@ -2196,10 +2195,3 @@ a bodyless requirement's included, that every condition is over the function's
 own type parameters, and, in a module with no refusal, that no call in a
 closure body and no coercion to `any` may suspend: `compiler/` is sync-only,
 so only the refusal fixtures and this invariant show those two checks exist.
-
-## For information
-
-`corpus_info.py` checks every file of `tests/corpus/` and prints how many
-check with no refusal, and the rules the rest are refused by; a program whose
-check crashes the process is counted as such, and the rest are checked in a
-fresh process. It gates nothing, and is kept runnable.

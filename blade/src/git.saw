@@ -191,10 +191,40 @@ func local_environment() -> Vector<String> {
     move names
 }
 
+// The settings that change the bytes a checkout writes, each turned off by a
+// `-c` before the command: line-ending conversion (`core.autocrlf`, `core.eol`),
+// an attributes file of the person's (`core.attributesFile`) or one a template
+// copies into the new repository (`init.templateDir`), symlinks written as files
+// (`core.symlinks`) and hooks. `git_command` closes the system's attributes file
+// by `GIT_ATTR_NOSYSTEM`, and takes out `GIT_TEMPLATE_DIR`, which stands over
+// `init.templateDir`. Left open: `filter.*` (the commit's own
+// `.gitattributes` names the filter, and which one is the person's),
+// `url.*.insteadOf` and credentials (a mirror is the person's to choose),
+// `core.fileMode` and `core.protectNTFS` (neither changes a byte written on a
+// POSIX host) and `safe.directory` (it refuses a repository, it writes nothing).
+func checkout_settings() -> Vector<String> {
+    var settings = Vector<String>()
+    try! settings.push("-c")
+    try! settings.push("core.autocrlf=false")
+    try! settings.push("-c")
+    try! settings.push("core.eol=lf")
+    try! settings.push("-c")
+    try! settings.push("core.attributesFile=/dev/null")
+    try! settings.push("-c")
+    try! settings.push("init.templateDir=")
+    try! settings.push("-c")
+    try! settings.push("core.symlinks=true")
+    try! settings.push("-c")
+    try! settings.push("core.hooksPath=/dev/null")
+    move settings
+}
+
 // The one place a git process is made: `git ARGS...` without the variables of
 // `local_environment`, so that what it answers depends on the directory it is
 // told to work in and not on the process that started Blade (a pre-commit hook
-// has `GIT_INDEX_FILE` set to the index of the commit being made).
+// has `GIT_INDEX_FILE` set to the index of the commit being made), and with the
+// settings of `checkout_settings`, so that a checkout is the bytes of its commit
+// whatever the person's git configuration says.
 //
 // ENTRY POINTS: ls_remote_tags, clone_tag, checkout_rev, git_output
 func git_command(args: Vector<String>) -> Command {
@@ -203,7 +233,13 @@ func git_command(args: Vector<String>) -> Command {
     for name in names.iter() {
         try! cmd.remove_env(name)
     }
-    try! cmd.args(move args)
+    try! cmd.remove_env("GIT_TEMPLATE_DIR")
+    try! cmd.env("GIT_ATTR_NOSYSTEM", "1")
+    var all = checkout_settings()
+    for arg in args.iter() {
+        try! all.push(arg)
+    }
+    try! cmd.args(move all)
     move cmd
 }
 
