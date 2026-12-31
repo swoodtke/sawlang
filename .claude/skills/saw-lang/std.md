@@ -311,6 +311,135 @@ func main() -> Result<Void, SystemError> {
   while this process holds a `RawTerminal`, which is untouched. Take the settings after
   a program that exited, and `apply` your own after one a signal ended or stopped.
 
+## Waiting for several things
+
+One task for each source, one `Channel` of an `enum`, and one `receive()` in the
+program that decides. A key, a signal and the clock:
+
+```saw
+import std.channel.{Channel}
+import std.file.{File}
+import std.signal.{Signal, SignalWatch}
+import std.systemerror.{SystemError, SystemErrorKind}
+import std.terminal.{Terminal}
+
+enum Event { case Key(byte: Int), case Hangup, case Tick, case Ended, case Failed(error: SystemError) }
+
+func keys(events: Channel<Event>) {
+    var input = File.stdin()
+    while {
+        match input.read(size: 1) {
+            case Ok(bytes) -> {
+                if bytes.is_empty() {
+                    let _ = events.send(Event.Ended)
+                    return
+                }
+                let _ = events.send(Event.Key(byte: bytes[0] as Int))
+            },
+            // The task was cancelled; any other error is the program's to hear.
+            case Err(e) if e.kind() == SystemErrorKind.Interrupted -> return,
+            case Err(e) -> {
+                let _ = events.send(Event.Failed(error: e))
+                return
+            }
+        }
+    }
+}
+
+func hangups(events: Channel<Event>) {
+    let watch = try! SignalWatch.watch(Signal.Hangup)
+    while {
+        if watch.next().is_err() { return } // the task was cancelled
+        let _ = events.send(Event.Hangup)
+    }
+}
+
+func clock(events: Channel<Event>) {
+    while {
+        sleep(Duration.ms(250))
+        if cancelled() { return }
+        let _ = events.send(Event.Tick)
+    }
+}
+
+func main() -> Result<Void, SystemError> {
+    var input = File.stdin()
+    guard let terminal = try Terminal.of(&input) else { return }
+    let _raw = try terminal.raw()
+    let events = try! Channel<Event>()
+    let group = TaskGroup()
+    let reading = group.spawn(keys(events))
+    let watching = group.spawn(hangups(events))
+    let ticking = group.spawn(clock(events))
+    print("ready")
+    var ticks = 0
+    var failure: SystemError? = None
+    while {
+        match try! events.receive() {
+            case Key(113) -> break,
+            case Key(byte) -> print("key {byte}"),
+            case Hangup -> print("hangup"),
+            case Tick -> { ticks += 1 },
+            case Ended -> break,
+            case Failed(error) -> {
+                failure = error
+                break
+            }
+        }
+    }
+    reading.cancel()
+    watching.cancel()
+    ticking.cancel()
+    if let error = failure { return error }
+    print("ticks: {ticks > 0}")
+}
+```
+
+- Every wait of a task ends when the task is cancelled: `File.read` and
+  `SignalWatch.next` with `Err` of kind `Interrupted`, `Channel.receive` with
+  `Err(Cancelled)`, and `sleep` by returning early, so the loop asks `cancelled()`.
+  An error of another kind is no cancel: send it on, or the program waits for ever.
+  A loop that ignores the error never ends and spins, since a cancelled task's wait
+  answers at once.
+- `Channel` has no `receive(timeout:)` yet, so the clock is a task. `select` over
+  channels stays in SL-396: one channel with an enum does it.
+
+For a key and the clock alone, `read(size:, timeout:)` needs no second task:
+
+```saw
+import std.file.{File}
+import std.systemerror.{SystemError}
+import std.terminal.{Terminal}
+
+func main() -> Result<Void, SystemError> {
+    var input = File.stdin()
+    guard let terminal = try Terminal.of(&input) else { return }
+    let _raw = try terminal.raw()
+    print("ready")
+    var drawn = 0
+    while {
+        match try input.read(size: 1, timeout: Duration.ms(250)) {
+            case Value(keys) -> {
+                if keys.is_empty() || keys[0] == 113 { break }
+                print("key {keys[0]}")
+            },
+            case TimedOut -> { drawn += 1 }     // the screen is drawn again here
+        }
+    }
+    print("drawn: {drawn > 0}")
+}
+```
+
+- `File.read(size:, timeout:)` answers `Result<Timed<Data>, SystemError>`, with a
+  `blocking` twin. `TimedOut` means no byte came in time. A timeout of zero asks
+  without waiting, a regular file answers at once, and a deadline that has passed
+  asks once more, so bytes that came in time are found. The time counts from the call.
+- On `File.stdin()` the read-ahead of `read_line` is answered at once, and a reader
+  that waits for the console's turn is bounded by its timeout too. A cancelled wait
+  takes nothing.
+- Bytes need no giving back: a read of bytes reads ahead nothing. `seek_current(0)`
+  after `read_line` hands the read-ahead back to a file with a position.
+
 ## Environment and processes
 
 - `Env.get(name)` and `Env.argument(i)` return `Err` of kind `NotFound` when

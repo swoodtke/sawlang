@@ -5123,6 +5123,9 @@ _CLOSED = b"read failed (invalid descriptor)\n"
 # What a step does in place of a write: the FIFO's writer goes, a new one comes,
 # or nothing for a while, in which a reader that waits says nothing either.
 _CLOSE, _OPEN, _PAUSE = "close", "open", "pause"
+# A hangup for the program the lane started, and a pause long enough for a
+# clock that ticks every quarter of a second to tick.
+_HANGUP, _WHILE = "hangup", "while"
 # Each kind of standard input `check_console_input` feeds: what it is called,
 # the program's mode, the kind, what is fed, and the output it must give. A
 # `pipe`'s, a `fifo`'s and a `terminal`'s feed is steps, each the output to wait for, then
@@ -5199,11 +5202,11 @@ CONSOLE_PANICS = (("a thread's line over its own task's", "own-task", b"console.
 CONSOLE_PANIC = b"a task of this thread is part way through a read of standard input"
 
 
-def console_run(binary, mode, kind, feed):
+def console_run(binary, mode, kind, feed, extra=()):
     """The (exit status, output, error) of `binary mode` over standard input
     of `kind` fed `feed` (CONSOLE_INPUTS). The status is None when the program
     outlives RUN_TIMEOUT, and is killed."""
-    command = [binary, mode]
+    command = [binary, mode] + list(extra)
     writer = None
     held = []
     path = tempfile.mktemp(prefix="console_input.", dir=OUT)
@@ -5267,6 +5270,11 @@ def console_run(binary, mode, kind, feed):
                 os.set_blocking(writer, True)
             elif data == _PAUSE:
                 time.sleep(0.05)
+            elif data == _WHILE:
+                time.sleep(0.8)
+            elif data == _HANGUP:
+                # The pid of the child this lane started, and no other.
+                child_groups.signal_process(child.pid, signal.SIGHUP)
             elif data:
                 # Never an empty write: right before a FIFO's last close it can
                 # lose macOS the wake-up of a reader that waits in read(2).
@@ -5391,6 +5399,128 @@ def check_file_streams(failures, counts):
                                 % (where, label, code, output_difference(out, want), err[:200]))
                 continue
             counts[FILE_STREAMS_COUNT] = counts.get(FILE_STREAMS_COUNT, 0) + 1
+
+
+FILE_READ_TIMEOUT_PROBE = "file_read_timeout.saw"
+FILE_READ_TIMEOUT_COUNT = "run file reads with a timeout as stated"
+_BEGINS = b"timed out, late enough: true, soon enough: true\n"
+_FOUND = b"[abc], before the time: true\n"
+_FOUND_LINE = b"[abc|], before the time: true\n"
+
+
+def file_read_timeout_cases():
+    """(label, mode, reads, kind, feed, want) for `check_file_read_timeout`: `reads`
+    is `stdin` or `path`, and a terminal in its line mode gives a line at a time,
+    so what is written ends in a line feed and what is read shows it."""
+    cases = []
+    for kind in ("pipe", "fifo", "terminal") + (("socket",) if _MACOS else ()):
+        line = kind == "terminal"
+        tail = b"\n" if line else b""
+        shown = b"|" if line else b""
+        for reads in ("stdin", "path"):
+            where = "%s, %s" % (kind, "standard input" if reads == "stdin" else "by its path")
+            cases += [
+                ("a quiet %s" % where, "quiet", reads, kind, [(b"timed out", b"abc" + tail)],
+                 _BEGINS + (_FOUND_LINE if line else _FOUND)),
+                ("a zero timeout on a %s" % where, "zero", reads, kind, [(b"at once", b"x" + tail)],
+                 b"timed out, at once: true\n[x" + shown + b"]\n"),
+                ("a read of a %s cancelled" % where, "cancelled", reads, kind, [(_CANCELLED * 2, b"late\n")],
+                 _CANCELLED * 2 + b"[late|]\n"),
+                ("a read of a %s beside a sibling" % where, "beside", reads, kind, [(b"late enough", b"")],
+                 _TICKS + b"timed out, late enough: true\n"),
+                ("a read of a %s in a thread" % where, "thread", reads, kind, [(b"timed out", b"abc" + tail)],
+                 _BEGINS + (_FOUND_LINE if line else _FOUND)),
+            ]
+            # A socket whose peer has gone cannot be opened by its path, and Linux
+            # holds the open of a FIFO that has no writer.
+            gone = reads == "path" and (kind == "socket" or (kind == "fifo" and not _MACOS))
+            if kind != "terminal" and not gone:
+                cases.append(("the end of a %s" % where, "end", reads, kind, [], b"end\nend\n"))
+        cases.append(("a %s whose turn is held by a line reader" % kind, "turn", "stdin", kind,
+                      [(b"interrupted", b"a line\n")],
+                      _BEGINS + b"timed out, at once: true\nlines: read failed (interrupted)\n[a line|]\n"))
+        if kind != "terminal":
+            cases.append(("a %s read ahead by a line reader" % kind, "ahead", "stdin", kind,
+                          [(b"", b"one\ntwo\nthree"), (b"then:", b"")],
+                          b"line: one\nahead: [two|three]\nthen: timed out\n"))
+    cases += [("a file by %s" % how, "file", how, "file", b"abcdef", b"[abcd]\n[ef]\nend\n")
+              for how in ("stdin", "path")]
+    return cases
+
+
+def check_file_read_timeout(failures, counts):
+    """`File.read(size:timeout:)` over each stream of `file_read_timeout_cases`:
+    `TimedOut` after the time and at once for zero, the bytes of a read that was
+    waiting, the end, a cancelled wait that takes nothing, what a line reader
+    read ahead, and a wait for the console's turn that the timeout bounds
+    (K405, SL-1450)."""
+    probe = os.path.join(PROBES, FILE_READ_TIMEOUT_PROBE)
+    for speed in ("-O0", "-O2"):
+        where = "run %s %s" % (rel(probe), speed)
+        ok, binary, log = build_new(probe, speed)
+        if not ok or log:
+            failures.append("%s: sawc %s: %s" % (where, "builds it but prints" if ok else "does not build it",
+                                                  log[:300]))
+            continue
+        for label, mode, reads, kind, feed, want in file_read_timeout_cases():
+            code, out, err = console_run(binary, mode, kind, feed, extra=[reads])
+            if code != 0 or out != want or err:
+                failures.append("%s: %s: exit %s; output: %s; %r on standard error"
+                                % (where, label, code, output_difference(out, want), err[:200]))
+                continue
+            counts[FILE_READ_TIMEOUT_COUNT] = counts.get(FILE_READ_TIMEOUT_COUNT, 0) + 1
+
+
+WAIT_PROBES = ("wait_for_keys_hangups_clock.saw", "wait_for_key_or_clock.saw")
+WAIT_COUNT = "run waits for keys, a signal and the clock as stated"
+SPEC_PATH = os.path.join(REPO, "LANGUAGE_SPEC.md")
+# What each program of "Waiting for several things" prints when a terminal of the
+# lane's own is typed on, and what is typed: after each line of output named, the
+# bytes, a hangup or a pause, and a `q` ends the program.
+_KEYS = [(b"ready", b"a"), (b"key 97", b"b"), (b"key 98", _WHILE), (b"", b"q")]
+WAIT_RUNS = {
+    "wait_for_keys_hangups_clock.saw": (
+        [(b"ready", b"a"), (b"key 97", _HANGUP), (b"hangup", b"b"), (b"key 98", _WHILE), (b"", b"q")],
+        b"ready\nkey 97\nhangup\nkey 98\nticks: true\n"),
+    "wait_for_key_or_clock.saw": (_KEYS, b"ready\nkey 97\nkey 98\ndrawn: true\n"),
+}
+
+
+def program_text(path):
+    """What a program file says without its header lines, which is what the spec shows."""
+    with open(path) as fh:
+        lines = fh.read().split("\n")
+    while lines and lines[0].startswith("//") and (lines[0].startswith("// probe:") or lines[0].startswith("// about:")):
+        lines.pop(0)
+    return "\n".join(lines)
+
+
+def check_wait_for_several(name):
+    """The program `name` of the spec's "Waiting for several things", run on a
+    terminal of the lane's own: each key as it is typed, the signal the lane sends
+    it, the clock, and an end by `q` that leaves no task behind. The spec shows
+    the program as the file has it."""
+    def check(failures, counts):
+        probe = os.path.join(PROBES, name)
+        text = program_text(probe)
+        with open(SPEC_PATH) as fh:
+            if text not in fh.read():
+                failures.append("run %s: LANGUAGE_SPEC.md does not show the program as the file has it" % rel(probe))
+        feed, want = WAIT_RUNS[name]
+        for speed in ("-O0", "-O2"):
+            where = "run %s %s" % (rel(probe), speed)
+            ok, binary, log = build_new(probe, speed)
+            if not ok or log:
+                failures.append("%s: sawc %s: %s" % (where, "builds it but prints" if ok else "does not build it",
+                                                      log[:300]))
+                continue
+            code, out, err = console_run(binary, "", "terminal", feed, extra=[])
+            if code != 0 or out != want or err:
+                failures.append("%s: exit %s; output: %s; %r on standard error"
+                                % (where, code, output_difference(out, want), err[:200]))
+                continue
+            counts[WAIT_COUNT] = counts.get(WAIT_COUNT, 0) + 1
+    return check
 
 
 STREAM_WRITES_PROBE = "file_stream_writes.saw"
@@ -10904,6 +11034,8 @@ CUSTOM_PROBES = {
     "print_error_lines_stay_whole.saw": check_print_error_lines,
     CONSOLE_PROBE: check_console_input,
     FILE_STREAMS_PROBE: check_file_streams,
+    FILE_READ_TIMEOUT_PROBE: check_file_read_timeout,
+    **{name: check_wait_for_several(name) for name in WAIT_PROBES},
     STREAM_WRITES_PROBE: check_file_stream_writes,
     STANDARD_STREAMS_PROBE: check_file_standard_streams,
     BUFFERED_STREAMS_PROBE: check_buffered_streams,

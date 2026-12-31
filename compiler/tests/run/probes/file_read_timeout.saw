@@ -1,0 +1,205 @@
+// probe: custom
+// about: `File.read(size:timeout:)` answers `Timed` for a stream, a pipe, a FIFO, a terminal or a socket, as standard input and as a file opened by its path, in a task and in a thread: a timeout of zero asks without waiting, what arrives in time is found, a cancelled wait takes nothing, what `read_line` read ahead is answered at once, and a reader that waits for the console's turn is bounded by its timeout too, conformance row K405 (SL-1450)
+// The first argument names what the program does and the second whether it reads
+// `stdin` or `path`, the file `/dev/stdin` opened by its path; the lane makes each
+// kind of stream its standard input and holds what it prints (`check_file_read_timeout`).
+import std.console
+import std.data.{Data}
+import std.duration.{Timed}
+import std.env.{Env}
+import std.file.{File}
+import std.path.{Path}
+import std.systemerror.{SystemError}
+import std.thread.{Thread}
+import std.time.{Instant}
+
+func source(how: String) -> File {
+    if how == "path" {
+        return try! File.open(Path(s: "/dev/stdin"))
+    }
+    File.stdin()
+}
+
+// What one read answers, its line ends shown.
+func shown(result: Result<Timed<Data>, SystemError>) -> String {
+    match result {
+        case Ok(timed) -> {
+            match timed {
+                case Value(data) -> {
+                    if data.is_empty() { return "end" }
+                    let text = (try! data.to_string()).replace("\n", "|")
+                    "[{text}]"
+                },
+                case TimedOut -> "timed out"
+            }
+        },
+        case Err(e) -> "{e}"
+    }
+}
+
+func got(f: &var File, size: Int, timeout: Duration) -> String {
+    shown(f.read(size: size, timeout: timeout))
+}
+
+// What a read of at most 100 bytes answers within `timeout`, with the milliseconds it took.
+func after(f: &var File, timeout: Duration) -> (String, Int) {
+    let began = Instant.now()
+    let answer = got(&var f, 100, timeout)
+    (answer, began.elapsed().as_millis() as Int)
+}
+
+// Nothing is there: the read answers `TimedOut`, and not before its time.
+func quiet(how: String) {
+    var f = source(how)
+    let (answer, took) = after(&var f, Duration.ms(80))
+    print("{}, late enough: {}, soon enough: {}", answer, took >= 70, took < 5000)
+    // The lane writes `abc` now.
+    let (next, spent) = after(&var f, Duration.secs(20))
+    print("{}, before the time: {}", next, spent < 15000)
+}
+
+func zero(how: String) {
+    var f = source(how)
+    let (answer, took) = after(&var f, Duration.ms(0))
+    print("{}, at once: {}", answer, took < 2000)
+    // The lane writes `x` now, and the reads begin again.
+    var tries = 0
+    var next = "timed out"
+    while next == "timed out" && tries < 2000 {
+        sleep(Duration.ms(5))
+        next = got(&var f, 100, Duration.ms(0))
+        tries += 1
+    }
+    print("{}", next)
+}
+
+func end_of_input(how: String) {
+    var f = source(how)
+    print("{}", got(&var f, 100, Duration.secs(20)))
+    print("{}", got(&var f, 100, Duration.secs(20)))
+}
+
+func read_cancelled(f: &var File) -> String {
+    got(&var f, 100, Duration.secs(60))
+}
+
+// A wait that is cancelled takes nothing: the bytes written later are the next read's.
+func cancelled_wait(how: String) {
+    var f = source(how)
+    var group = TaskGroup()
+    let waiting = group.spawn(read_cancelled(&var f))
+    sleep(Duration.ms(50))
+    waiting.cancel()
+    print("{}", waiting.join())
+    let unstarted = group.spawn(read_cancelled(&var f))
+    unstarted.cancel()
+    print("{}", unstarted.join())
+    // The lane writes `late` now.
+    print("{}", got(&var f, 100, Duration.secs(20)))
+}
+
+func tick(times: Int) {
+    for i in 0..times {
+        sleep(Duration.ms(5))
+        print("tick {}", i)
+    }
+}
+
+// A sibling task keeps running while the read waits.
+func beside(how: String) {
+    var f = source(how)
+    var group = TaskGroup()
+    let ticks = group.spawn(tick(5))
+    let (answer, took) = after(&var f, Duration.ms(400))
+    print("{}, late enough: {}", answer, took >= 390)
+    ticks.join()
+}
+
+// What `read_line` read ahead is answered at once, whatever the timeout.
+func ahead() {
+    var f = File.stdin()
+    print("line: {}", try! console.read_line() ?? "none")
+    print("ahead: {}", got(&var f, 100, Duration.ms(0)))
+    print("then: {}", got(&var f, 100, Duration.ms(0)))
+}
+
+func lines() {
+    while {
+        match console.read_line() {
+            case Ok(found) -> {
+                guard let line = found else {
+                    print("end of lines")
+                    return
+                }
+                print("line [{}]", line)
+            },
+            case Err(e) -> {
+                print("lines: {}", e)
+                return
+            }
+        }
+    }
+}
+
+// A reader waits for the turn that a `read_line` holds: its timeout bounds that wait,
+// and the line that comes is the line reader's.
+func turn() {
+    var f = File.stdin()
+    var group = TaskGroup()
+    let liner = group.spawn(lines())
+    sleep(Duration.ms(100))
+    let (answer, took) = after(&var f, Duration.ms(100))
+    print("{}, late enough: {}, soon enough: {}", answer, took >= 90, took < 5000)
+    let (zeroed, quick) = after(&var f, Duration.ms(0))
+    print("{}, at once: {}", zeroed, quick < 2000)
+    liner.cancel()
+    liner.join()
+    // The lane writes `a line` and its ending once the reader has been cancelled.
+    print("{}", got(&var f, 100, Duration.secs(20)))
+}
+
+func thread(how: String) {
+    var reader = try! Thread.spawn { [how] in
+        var f = source(how)
+        let (answer, took) = after(&var f, Duration.ms(80))
+        print("{}, late enough: {}, soon enough: {}", answer, took >= 70, took < 5000)
+        // The lane writes `abc` now.
+        let (next, spent) = after(&var f, Duration.secs(20))
+        print("{}, before the time: {}", next, spent < 15000)
+    }
+    reader.join()
+}
+
+// A regular file is always ready: the timeout changes nothing.
+func file(how: String) {
+    var f = source(how)
+    print("{}", got(&var f, 4, Duration.ms(0)))
+    print("{}", got(&var f, 100, Duration.ms(0)))
+    print("{}", got(&var f, 100, Duration.ms(0)))
+}
+
+func main() {
+    let mode = try! Env.argument(1)
+    let how = try! Env.argument(2)
+    if mode == "quiet" {
+        quiet(how)
+    } else if mode == "zero" {
+        zero(how)
+    } else if mode == "end" {
+        end_of_input(how)
+    } else if mode == "cancelled" {
+        cancelled_wait(how)
+    } else if mode == "beside" {
+        beside(how)
+    } else if mode == "ahead" {
+        ahead()
+    } else if mode == "turn" {
+        turn()
+    } else if mode == "thread" {
+        thread(how)
+    } else if mode == "file" {
+        file(how)
+    } else {
+        panic("no mode `{}`", mode)
+    }
+}

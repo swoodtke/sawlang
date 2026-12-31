@@ -14697,6 +14697,156 @@ A task spawned through such a window that borrows from its spawner is judged by
 the spawn-borrow rule above like any other: it must be joined before the
 function returns.
 
+### Waiting for several things
+
+A program with a screen or a prompt waits for whichever comes first: a key, a
+signal, a time or a word from another task. Saw has one way to wait, the park of
+a task, so the program gives each source a task of its own and one `Channel`
+that carries what they find. An `enum` says which source spoke. One
+`receive()` then sees the events in the order they happened, and nothing a task
+found is lost while another is handled.
+
+```saw
+import std.channel.{Channel}
+import std.file.{File}
+import std.signal.{Signal, SignalWatch}
+import std.systemerror.{SystemError, SystemErrorKind}
+import std.terminal.{Terminal}
+
+enum Event { case Key(byte: Int), case Hangup, case Tick, case Ended, case Failed(error: SystemError) }
+
+func keys(events: Channel<Event>) {
+    var input = File.stdin()
+    while {
+        match input.read(size: 1) {
+            case Ok(bytes) -> {
+                if bytes.is_empty() {
+                    let _ = events.send(Event.Ended)
+                    return
+                }
+                let _ = events.send(Event.Key(byte: bytes[0] as Int))
+            },
+            // The task was cancelled; any other error is the program's to hear.
+            case Err(e) if e.kind() == SystemErrorKind.Interrupted -> return,
+            case Err(e) -> {
+                let _ = events.send(Event.Failed(error: e))
+                return
+            }
+        }
+    }
+}
+
+func hangups(events: Channel<Event>) {
+    let watch = try! SignalWatch.watch(Signal.Hangup)
+    while {
+        if watch.next().is_err() { return } // the task was cancelled
+        let _ = events.send(Event.Hangup)
+    }
+}
+
+func clock(events: Channel<Event>) {
+    while {
+        sleep(Duration.ms(250))
+        if cancelled() { return }
+        let _ = events.send(Event.Tick)
+    }
+}
+
+func main() -> Result<Void, SystemError> {
+    var input = File.stdin()
+    guard let terminal = try Terminal.of(&input) else { return }
+    let _raw = try terminal.raw()
+    let events = try! Channel<Event>()
+    let group = TaskGroup()
+    let reading = group.spawn(keys(events))
+    let watching = group.spawn(hangups(events))
+    let ticking = group.spawn(clock(events))
+    print("ready")
+    var ticks = 0
+    var failure: SystemError? = None
+    while {
+        match try! events.receive() {
+            case Key(113) -> break,
+            case Key(byte) -> print("key {byte}"),
+            case Hangup -> print("hangup"),
+            case Tick -> { ticks += 1 },
+            case Ended -> break,
+            case Failed(error) -> {
+                failure = error
+                break
+            }
+        }
+    }
+    reading.cancel()
+    watching.cancel()
+    ticking.cancel()
+    if let error = failure { return error }
+    print("ticks: {ticks > 0}")
+}
+```
+
+Each task ends when it is cancelled, and each wait says so differently:
+
+- `File.read` and `SignalWatch.next` return an `Err` of kind `Interrupted`.
+- `Channel.receive` returns `Err(Cancelled)`.
+- `sleep` returns early and sets no error, so the loop asks `cancelled()`.
+
+A loop must end on that answer. One that ignores it asks again, and a wait of a
+cancelled task answers at once, so the loop never ends and spins. A cancel takes
+nothing: a key that arrives after the cancel is there for the next read of the
+terminal. An error of another kind is no cancel. The task sends it on, since one
+that returned without a word would leave the program waiting for its keys. The
+task with the clock is the whole of the clock. `Channel` has no
+`receive(timeout:)` yet, and `select` over several channels belongs to the
+language (SL-396), where one channel and an enum do it today.
+
+The raw terminal gives each key as it is typed (`Terminal.raw()`), so
+`read(size: 1)` returns one key, and `q` ends the loop here. The `RawTerminal`
+puts the terminal back when `main` returns.
+
+When a key and the clock are all there is to wait for, one task is enough:
+`File.read(size:, timeout:)` answers `Timed.TimedOut` when no byte came in time,
+and the screen is drawn again.
+
+```saw
+import std.file.{File}
+import std.systemerror.{SystemError}
+import std.terminal.{Terminal}
+
+func main() -> Result<Void, SystemError> {
+    var input = File.stdin()
+    guard let terminal = try Terminal.of(&input) else { return }
+    let _raw = try terminal.raw()
+    print("ready")
+    var drawn = 0
+    while {
+        match try input.read(size: 1, timeout: Duration.ms(250)) {
+            case Value(keys) -> {
+                if keys.is_empty() || keys[0] == 113 { break }
+                print("key {keys[0]}")
+            },
+            case TimedOut -> { drawn += 1 }     // the screen is drawn again here
+        }
+    }
+    print("drawn: {drawn > 0}")
+}
+```
+
+`read(size:, timeout:)` takes a pipe, a FIFO, a terminal and a socket, standard
+input among them, and has a `blocking` twin for a thread. The time is measured
+from the call. A timeout of zero asks without waiting, and a regular file, which
+is always ready, answers at once whatever the timeout. A deadline that has passed
+asks once more before it answers `TimedOut`, so bytes that came in time are
+found, and a cancelled wait is `Interrupted` and takes nothing.
+
+On `File.stdin()` the read goes through the buffer that `console.read_line` and
+`console.read_all` share, so what they read ahead is answered at once. Readers of
+standard input take turns, and a reader that waits for its turn is bounded by its
+timeout as well. A program that reads bytes alone reads no more than it is
+given, so there are no bytes to give back; after `read_line`,
+`File.stdin().seek_current(0)` hands the read-ahead back to a file with a
+position, and is the error of any pipe for one that has none.
+
 ### Task backtraces (design 158)
 
 A suspended task is not on any thread's stack, so a native backtrace of a parked

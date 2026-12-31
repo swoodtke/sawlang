@@ -1,0 +1,80 @@
+// probe: stated
+// about: `File.read()` takes the length lseek(2) reports as a hint and never as a promise: a directory, which ext4 gives an offset no file has, is read(2)'s own `IsDirectory` and never a panic, a file that reports no length (under `/proc`) is read whole, a size no allocator takes is `ResourcesExhausted`, and an empty file or a position past the end reads empty, conformance row K406 (SL-1450)
+// speeds: -O0 -O2
+// leaks: none
+// prints: directory is a directory true
+// prints: directory by size is a directory true
+// prints: absurd size refused true
+// prints: empty file empty true
+// prints: past the end empty true
+// prints: report of no length read whole true
+import std.data.{Data}
+import std.file.{File}
+import std.path.{Path}
+import std.systemerror.{SystemErrorKind}
+
+extern "C" {
+    func getpid() safe -> Int32
+}
+
+// What a read of the root directory answers, which is the same on every system.
+func directory() {
+    var f = try! File.open(Path(s: "/"))
+    let whole = match f.read() {
+        case Ok(_) -> false,
+        case Err(e) -> e.kind() == SystemErrorKind.IsDirectory
+    }
+    print("directory is a directory {}", whole)
+    let by_size = match f.read(size: 4096) {
+        case Ok(_) -> false,
+        case Err(e) -> e.kind() == SystemErrorKind.IsDirectory
+    }
+    print("directory by size is a directory {}", by_size)
+}
+
+// A size that added to the block's header would overflow is refused, not a panic.
+func absurd_size() {
+    var f = try! File.open(Path(s: "/dev/zero"))
+    let refused = match f.read(size: Int.max) {
+        case Ok(_) -> false,
+        case Err(e) -> e.kind() == SystemErrorKind.ResourcesExhausted
+    }
+    print("absurd size refused {}", refused)
+}
+
+func made(path: Path, text: String) {
+    let created = try! File.create(path)
+    let _ = try! created.write(try! text.to_data())
+}
+
+func empty_and_past_the_end() {
+    let path = Path(s: "/tmp/saw_probe_untrusted_{getpid()}")
+    made(path, "")
+    var empty = try! File.open(path)
+    print("empty file empty {}", (try! empty.read()).is_empty())
+    made(path, "hello")
+    var past = try! File.open(path)
+    let _ = try! past.seek_start(100)
+    print("past the end empty {}", (try! past.read()).is_empty())
+    try! File.remove(path)
+}
+
+// A file under `/proc` says it is empty and holds text. Where there is none the
+// line says what it should.
+func no_length() {
+    let status = Path(s: "/proc/self/status")
+    if not File.exists(status) {
+        print("report of no length read whole true")
+        return
+    }
+    var f = try! File.open(status)
+    let data = try! f.read()
+    print("report of no length read whole {}", data.len() > 0)
+}
+
+func main() {
+    directory()
+    absurd_size()
+    empty_and_past_the_end()
+    no_length()
+}

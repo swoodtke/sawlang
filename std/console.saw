@@ -43,6 +43,7 @@
 //! the read-ahead back.
 
 import std.data.{Data}
+import std.duration.{Timed}
 import std.path.{system_text}
 import std.spinlock.{SpinLock}
 import std.systemerror.{SystemError, SystemErrorKind, system_error_kind}
@@ -58,6 +59,9 @@ extern "C" {
     // and not the end, or a negated tag. A nonzero `wait` blocks the thread
     // until it would (runtime/ABI.md).
     func __saw_rt_fs_readable(fd: Int, wait: Int) safe -> Int
+    // 1 once `fd` is readable, 0 when `nanoseconds` have passed first (a zero asks
+    // without waiting), or a negated tag; only thread context calls it.
+    func __saw_rt_descriptor_wait(fd: Int, write: Int, nanoseconds: Int) safe -> Int
     // The calling thread's identity: positive, and distinct between any two
     // threads alive at once.
     func __saw_rt_lock_owner() safe -> Int
@@ -322,15 +326,24 @@ public func read_all() unsafe blocking -> Result<Data, SystemError> {
 
 // The next bytes of standard input, at most `size`, as soon as there are any,
 // and none at the end: what was read ahead first, else one read(2) of at most
-// `size`, so it never reads ahead itself. `File.stdin().read(size:)` is this.
-public(package) func console_read_some(size: Int) unsafe -> Result<Data, SystemError> {
-    guard var held = console_wait_for_turn() else {
+// `size`, so it never reads ahead itself. `File.stdin().read(size:)` is this,
+// and `deadline`, a monotonic instant in nanoseconds or `PARK_NO_DEADLINE`,
+// bounds the wait for the turn and for the bytes alike. A deadline that has
+// passed asks once more before it answers `TimedOut`, so bytes that came in time
+// are found, and what was read ahead is answered at once.
+public(package) func console_read_some(size: Int, deadline: UInt64) unsafe -> Result<Timed<Data>, SystemError> {
+    var expired = false
+    guard var held = console_wait_for_turn(deadline, &var expired) else {
+        if expired {
+            return Timed<Data>.TimedOut
+        }
         return SystemError.raised("read", SystemErrorKind.Interrupted)
     }
     var nap = NAP_START_MS
+    var last = false
     while {
         if held.len() > 0 {
-            return console_part(held, size)
+            return Timed<Data>.Value(value: console_part(held, size))
         }
         if cancelled() {
             console_end_turn(move held)
@@ -345,20 +358,41 @@ public(package) func console_read_some(size: Int) unsafe -> Result<Data, SystemE
             },
             case Ended -> {
                 console_end_turn(Data())
-                return Data()
+                return Timed<Data>.Value(value: Data())
             },
             case Empty -> {
-                let _ = io_wait(STANDARD_INPUT, READ_INTEREST, PARK_NO_DEADLINE)
+                if last {
+                    console_end_turn(move held)
+                    return Timed<Data>.TimedOut
+                }
+                last = console_passed(deadline)
+                if not last {
+                    let _ = io_wait(STANDARD_INPUT, READ_INTEREST, deadline)
+                }
                 __saw_rt_op_budget_reset()
             },
             case Unwatched -> {
-                sleep(Duration.ms(nap))
-                nap = console_longer(nap)
+                if last {
+                    console_end_turn(move held)
+                    return Timed<Data>.TimedOut
+                }
+                last = console_passed(deadline)
+                if not last {
+                    sleep(Duration.ns(console_nap_ns(nap, deadline)))
+                    nap = console_longer(nap)
+                }
                 __saw_rt_op_budget_reset()
             },
             case EndUnseen -> {
-                let _ = io_wait(STANDARD_INPUT, READ_INTEREST, console_instant(nap))
-                nap = console_longer(nap)
+                if last {
+                    console_end_turn(move held)
+                    return Timed<Data>.TimedOut
+                }
+                last = console_passed(deadline)
+                if not last {
+                    let _ = io_wait(STANDARD_INPUT, READ_INTEREST, console_sooner(console_instant(nap), deadline))
+                    nap = console_longer(nap)
+                }
                 __saw_rt_op_budget_reset()
             },
             case Failed(error) -> {
@@ -369,13 +403,89 @@ public(package) func console_read_some(size: Int) unsafe -> Result<Data, SystemE
     }
 }
 
+public(package) func console_read_some(size: Int, deadline: UInt64) unsafe blocking -> Result<Timed<Data>, SystemError> {
+    guard var held = console_await_turn_until("read", deadline) else {
+        return Timed<Data>.TimedOut
+    }
+    var nap = NAP_START_MS
+    var last = false
+    while {
+        if held.len() > 0 {
+            return Timed<Data>.Value(value: console_part(held, size))
+        }
+        // The question is asked first, since a read that waits in the call has no
+        // deadline.
+        match console_step(&var held, chunk: size) {
+            case Again -> {
+                nap = NAP_START_MS
+            },
+            case Ended -> {
+                console_end_turn(Data())
+                return Timed<Data>.Value(value: Data())
+            },
+            case Empty -> {
+                if last {
+                    console_end_turn(move held)
+                    return Timed<Data>.TimedOut
+                }
+                last = console_passed(deadline)
+                if not last {
+                    let ready = __saw_rt_descriptor_wait(STANDARD_INPUT, READ_INTEREST, console_left(deadline))
+                    if ready < 0 {
+                        console_end_turn(move held)
+                        return SystemError.of("read", 0 - ready)
+                    }
+                }
+            },
+            case Unwatched -> {
+                if last {
+                    console_end_turn(move held)
+                    return Timed<Data>.TimedOut
+                }
+                last = console_passed(deadline)
+                if not last {
+                    __saw_rt_sleep_ns(console_nap_ns(nap, deadline))
+                    nap = console_longer(nap)
+                }
+            },
+            case EndUnseen -> {
+                if last {
+                    console_end_turn(move held)
+                    return Timed<Data>.TimedOut
+                }
+                last = console_passed(deadline)
+                if not last {
+                    let ready = __saw_rt_descriptor_wait(STANDARD_INPUT, READ_INTEREST, console_nap_ns(nap, deadline) as Int)
+                    nap = console_longer(nap)
+                    if ready < 0 {
+                        console_end_turn(move held)
+                        return SystemError.of("read", 0 - ready)
+                    }
+                }
+            },
+            case Failed(error) -> {
+                console_end_turn(move held)
+                return error
+            }
+        }
+    }
+}
+
+// `console_read_some` with no deadline, which `File.stdin().read(size:)` is.
+public(package) func console_read_some(size: Int) unsafe -> Result<Data, SystemError> {
+    match try console_read_some(size, PARK_NO_DEADLINE) {
+        case Value(data) -> data,
+        case TimedOut -> Data()
+    }
+}
+
+// In thread context the read waits in the call and asks nothing first, so a
+// program that reads files only there links none of the readiness question.
 public(package) func console_read_some(size: Int) unsafe blocking -> Result<Data, SystemError> {
     var held = console_await_turn("read")
     if held.len() > 0 {
         return console_part(held, size)
     }
-    // The read waits in the call, and asks nothing first, so a program that
-    // reads files only in thread context links none of the readiness question.
     guard var data = Data.reserved(size) else {
         console_end_turn(move held)
         return SystemError.raised("read", SystemErrorKind.ResourcesExhausted)
@@ -524,7 +634,8 @@ func console_take_turn(joined: Bool = false, seeking: Bool = false) unsafe sync 
 // The turn, waited for on the calling thread for `operation`. Only a wait in
 // thread context runs it: in a task it would stop every sibling. A turn this
 // thread has already is one of its tasks', which cannot run to give it back,
-// and none of them can take it from here on.
+// and none of them can take it from here on. It reads no clock, which a program
+// that runs no task need not link.
 func console_await_turn(operation: String) unsafe sync -> Data {
     if console_reading_thread() == __saw_rt_lock_owner() {
         panic("console.{}: a task of this thread is part way through a read of standard input, and cannot finish while this read holds the thread; join the task first, or read from a task", operation)
@@ -545,16 +656,48 @@ func console_await_turn(operation: String) unsafe sync -> Data {
     }
 }
 
+// `console_await_turn` that gives up at `deadline`, answering `None`, and leaves
+// the waiting readers as it found them. Only a read with a timeout calls it.
+func console_await_turn_until(operation: String, deadline: UInt64) unsafe sync -> Data? {
+    if console_reading_thread() == __saw_rt_lock_owner() {
+        panic("console.{}: a task of this thread is part way through a read of standard input, and cannot finish while this read holds the thread; join the task first, or read from a task", operation)
+    }
+    if let held = console_take_turn() {
+        return held
+    }
+    console_join_waiting()
+    // A turn that a seek has is given back in moments.
+    __saw_rt_thread_yield()
+    var nap = NAP_START_MS
+    while {
+        if let held = console_take_turn(joined: true) {
+            return held
+        }
+        if console_passed(deadline) {
+            console_leave_waiting()
+            return None
+        }
+        __saw_rt_sleep_ns(console_nap_ns(nap, deadline))
+        nap = console_longer(nap)
+    }
+}
+
 // The turn for a task, waited for in the task: it parks, and a cancel ends the
-// wait with `None` and leaves the waiting readers as it found them. Every wait
-// ends in `console_take_turn(joined:)` or in `console_leave_waiting`, so the
-// count stays what it is.
+// wait with `None` and leaves the waiting readers as it found them, as does a
+// `deadline` that has passed, which also sets `expired`. Every wait ends in
+// `console_take_turn(joined:)` or in `console_leave_waiting`, so the count stays
+// what it is.
 //
 // ENTRY POINTS:
 //   read_line
 //   read_all
 //   console_read_some
 func console_wait_for_turn() unsafe -> Data? {
+    var expired = false
+    console_wait_for_turn(PARK_NO_DEADLINE, &var expired)
+}
+
+func console_wait_for_turn(deadline: UInt64, expired: &var Bool) unsafe -> Data? {
     if let held = console_take_turn() {
         return held
     }
@@ -569,7 +712,12 @@ func console_wait_for_turn() unsafe -> Data? {
             console_leave_waiting()
             return None
         }
-        sleep(Duration.ms(nap))
+        if console_passed(deadline) {
+            console_leave_waiting()
+            expired = true
+            return None
+        }
+        sleep(Duration.ns(console_nap_ns(nap, deadline)))
         nap = console_longer(nap)
     }
 }
@@ -601,6 +749,37 @@ func console_block_for_bytes() sync {
 // The monotonic instant `nap` milliseconds from now, for a park to end at.
 func console_instant(nap: UInt64) sync -> UInt64 {
     (__saw_rt_clock_monotonic_nanos() as UInt64) + nap * NANOS_PER_MS
+}
+
+// Whether `deadline`, a monotonic instant, has come; `PARK_NO_DEADLINE` never does.
+func console_passed(deadline: UInt64) sync -> Bool {
+    deadline != PARK_NO_DEADLINE && (__saw_rt_clock_monotonic_nanos() as UInt64) >= deadline
+}
+
+// The nanoseconds a nap of `nap` milliseconds lasts, cut to what is left before
+// `deadline`.
+func console_nap_ns(nap: UInt64, deadline: UInt64) sync -> UInt64 {
+    let span = nap * NANOS_PER_MS
+    if deadline == PARK_NO_DEADLINE {
+        return span
+    }
+    let now = __saw_rt_clock_monotonic_nanos() as UInt64
+    if now >= deadline { 0 } else { span.min(deadline - now) }
+}
+
+// What `__saw_rt_descriptor_wait` is given to wait until `deadline`: a negative
+// count waits for ever.
+func console_left(deadline: UInt64) sync -> Int {
+    if deadline == PARK_NO_DEADLINE {
+        return -1
+    }
+    let now = __saw_rt_clock_monotonic_nanos() as UInt64
+    if now >= deadline { 0 } else { (deadline - now) as Int }
+}
+
+// The earlier of two instants, where a `deadline` of `PARK_NO_DEADLINE` is none.
+func console_sooner(instant: UInt64, deadline: UInt64) sync -> UInt64 {
+    if deadline != PARK_NO_DEADLINE && deadline < instant { deadline } else { instant }
 }
 
 func console_longer(nap: UInt64) sync -> UInt64 {

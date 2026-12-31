@@ -215,6 +215,10 @@ static WRITE_LOCK_BUSY: Int = -258
 static READ_INTEREST: Int = 0
 static WRITE_INTEREST: Int = 1
 static PARK_NO_DEADLINE: UInt64 = 0
+// The most a whole-file read reserves for the length lseek(2) reports, and what it
+// asks of read(2) at a time once it reads in pieces.
+static READ_WHOLE_MOST: Int = 1 << 30
+static READ_PIECE: Int = 1 << 16
 // How long a wait naps, in milliseconds, before it looks again for what
 // nothing wakes it for. Doubling to a ceiling that bounds how late it notices.
 static NAP_START_MS: UInt64 = 1
@@ -913,6 +917,12 @@ extension File {
     /// length to report, so reading one is the `Err` of its lseek(2);
     /// `read(size:)` reads one in pieces.
     ///
+    /// The length is a hint. A file that has a position and reports no end, as
+    /// a file under `/proc` does, reports none, or reports more than a block
+    /// is worth reserving at once (a directory on Linux, a sparse file), is read
+    /// in pieces to its end instead, which holds what read(2) gives and nothing
+    /// else; a directory answers with read(2)'s own `IsDirectory`.
+    ///
     /// An empty `Ok` means nothing was left. Returns `Err(SystemError)` with
     /// the cause of a failing lseek(2) or read(2); `UnexpectedEnd` when the
     /// file ends before the length lseek(2) reported, as when it shrinks
@@ -930,11 +940,18 @@ extension File {
         }
         let end = __saw_rt_fs_lseek(self.descriptor, 0, (SeekOrigin.End as UInt8) as Int)
         if end < 0 {
-            return SystemError.of("lseek", 0 - end)
+            // A position and no end to name: a file under `/proc` refuses the seek
+            // and answers a read all the same. Its position is where it was.
+            return self.read_in_pieces()
         }
         let back = __saw_rt_fs_lseek(self.descriptor, here, (SeekOrigin.Start as UInt8) as Int)
         if back < 0 {
             return SystemError.of("lseek", 0 - back)
+        }
+        // The length is what lseek(2) says and no promise: some files say nothing
+        // (`/proc`) or an offset no file has (a directory on ext4).
+        if end - here <= 0 || end - here > READ_WHOLE_MOST {
+            return self.read_in_pieces()
         }
         // Bound in place: a copy would be a second reference, and `spare()`
         // refuses a shared block.
@@ -956,6 +973,25 @@ extension File {
             }
         }
         data
+    }
+
+    // The rest of a file whose length is not to be trusted: read(2) until it says
+    // the end, the block growing as the bytes come.
+    func read_in_pieces(&var self) unsafe -> Result<Data, SystemError> {
+        var data = Data()
+        while {
+            if data.reserve(READ_PIECE).is_err() {
+                return SystemError.raised("read", SystemErrorKind.ResourcesExhausted)
+            }
+            let n = __saw_rt_fs_read(self.descriptor, data.spare(), data.spare_count())
+            if n > 0 {
+                data.grow(n)
+            } else if n == 0 {
+                return data
+            } else if not file_interrupted(0 - n) {
+                return SystemError.of("read", 0 - n)
+            }
+        }
     }
 
     /// Reads at most `size` bytes from the current position, in one read(2).
@@ -993,56 +1029,9 @@ extension File {
         if not self.stream {
             return self.read_blocking(size)
         }
-        // The runtime is asked whether the descriptor is readable, and answers for the
-        // open file and not for what `reads` says: a terminal behind standard output
-        // takes a read, and a pipe's write end is refused at once.
-        // The descriptor is asked and never made nonblocking: the open file
-        // behind it may be the parent process's too, or a child's.
-        var nap = NAP_START_MS
-        while {
-            if cancelled() {
-                return SystemError.raised("read", SystemErrorKind.Interrupted)
-            }
-            let ready = __saw_rt_fs_readable(self.descriptor, ASK_ONLY)
-            if ready < 0 {
-                return SystemError.of("read", 0 - ready)
-            }
-            if ready == WOULD_WAIT_END_UNSEEN && self.at_end {
-                return Data()
-            }
-            if ready == WOULD_WAIT {
-                // A cancel ends the park, and the next turn of the loop sees it.
-                let _ = io_wait(self.descriptor, READ_INTEREST, PARK_NO_DEADLINE)
-            } else if ready == WOULD_WAIT_END_UNSEEN {
-                let _ = io_wait(self.descriptor, READ_INTEREST, file_instant(nap))
-                nap = file_longer(nap)
-            } else if ready == WOULD_WAIT_UNWATCHED {
-                sleep(Duration.ms(nap))
-                nap = file_longer(nap)
-            } else {
-                match self.read_stream(size) {
-                    case Bytes(data) -> {
-                        // A stream that always has bytes must not keep the
-                        // task's siblings from running.
-                        if __saw_rt_op_budget_tick() != 0 {
-                            yield_now()
-                        }
-                        return data
-                    },
-                    case Again -> {},
-                    case Nothing -> {
-                        // Another process took the bytes, or the terminal holds
-                        // them back until it has as many as it was told to.
-                        sleep(Duration.ms(nap))
-                        nap = file_longer(nap)
-                    },
-                    case Failed(error) -> {
-                        return error
-                    }
-                }
-                continue
-            }
-            __saw_rt_op_budget_reset()
+        match try self.read_stream_until(size, PARK_NO_DEADLINE) {
+            case Value(data) -> data,
+            case TimedOut -> Data()
         }
     }
 
@@ -1052,6 +1041,200 @@ extension File {
             return console_read_some(size)
         }
         self.read_blocking(size)
+    }
+
+    /// Reads at most `size` bytes as `read(size:)` does, and gives up after
+    /// `timeout`.
+    ///
+    /// `Value` holds the bytes, empty at the end of the file, and `TimedOut` means
+    /// that nothing arrived in time, so bytes, the end, a timeout and a failure
+    /// are four different answers. The deadline is measured from the call. A
+    /// timeout of zero asks without waiting, and a file that is always ready, a
+    /// regular one, answers at once whatever the timeout. A stream is asked once
+    /// more at the deadline, so bytes that came in time are found.
+    ///
+    /// Cancelling the task ends the wait with `Interrupted` and takes nothing,
+    /// and what arrives later is there for the next read, as for `read(size:)`.
+    /// A timeout leaves everything as it was too.
+    ///
+    /// On `File.stdin()` the read goes through the buffer of `std.console`: what
+    /// `read_line` or `read_all` has read ahead is answered at once, and
+    /// readers take turns, a reader that waits for its turn included, so the
+    /// timeout bounds the wait for the turn and the wait for bytes together.
+    /// Nothing is read ahead for a program that reads bytes alone, so there is no
+    /// byte to give back; after `read_line`, `seek_current(0)` gives the
+    /// read-ahead back to a file that has a position and is the error of any pipe
+    /// for one that has none.
+    ///
+    /// Waits as `read(size:)` does: the task parks, and in a `Thread.spawn` body
+    /// or a `blocking` function the thread blocks. Errors as `read(size:)` does.
+    /// Panics if `size` is not positive.
+    ///
+    /// ```saw-fragment
+    /// var input = File.stdin()
+    /// match try input.read(size: 1, timeout: Duration.ms(250)) {
+    ///     case Value(keys) -> { handle(keys) },
+    ///     case TimedOut -> { redraw() }
+    /// }
+    /// ```
+    public func read(&var self, size: Int, timeout: Duration) unsafe -> Result<Timed<Data>, SystemError> {
+        file_check_size(size)
+        let deadline = file_deadline(timeout)
+        if self.is_standard_input() {
+            return console_read_some(size, deadline)
+        }
+        if not self.stream {
+            return Timed<Data>.Value(value: try self.read_blocking(size))
+        }
+        self.read_stream_until(size, deadline)
+    }
+
+    public func read(&var self, size: Int, timeout: Duration) unsafe blocking -> Result<Timed<Data>, SystemError> {
+        file_check_size(size)
+        let deadline = file_deadline(timeout)
+        if self.is_standard_input() {
+            return console_read_some(size, deadline)
+        }
+        if not self.stream {
+            return Timed<Data>.Value(value: try self.read_blocking(size))
+        }
+        self.read_stream_blocking(size, deadline)
+    }
+
+    // The wait of a stream's read in a task, bounded by `deadline` (a monotonic
+    // instant, `PARK_NO_DEADLINE` for none). Every path that would wait asks
+    // once more after the deadline has passed, so what came in time is found.
+    func read_stream_until(&var self, size: Int, deadline: UInt64) unsafe -> Result<Timed<Data>, SystemError> {
+        // The runtime is asked whether the descriptor is readable, and answers for the
+        // open file and not for what `reads` says: a terminal behind standard output
+        // takes a read, and a pipe's write end is refused at once.
+        // The descriptor is asked and never made nonblocking: the open file
+        // behind it may be the parent process's too, or a child's.
+        var nap = NAP_START_MS
+        var last = false
+        while {
+            if cancelled() {
+                return SystemError.raised("read", SystemErrorKind.Interrupted)
+            }
+            let ready = __saw_rt_fs_readable(self.descriptor, ASK_ONLY)
+            if ready < 0 {
+                return SystemError.of("read", 0 - ready)
+            }
+            if ready == WOULD_WAIT_END_UNSEEN && self.at_end {
+                return Timed<Data>.Value(value: Data())
+            }
+            if ready == WOULD_WAIT || ready == WOULD_WAIT_END_UNSEEN || ready == WOULD_WAIT_UNWATCHED {
+                if last {
+                    return Timed<Data>.TimedOut
+                }
+                last = file_passed(deadline)
+                if not last {
+                    self.wait_for_bytes(ready, &var nap, deadline)
+                }
+                __saw_rt_op_budget_reset()
+                continue
+            }
+            match self.read_stream(size) {
+                case Bytes(data) -> {
+                    // A stream that always has bytes must not keep the
+                    // task's siblings from running.
+                    if __saw_rt_op_budget_tick() != 0 {
+                        yield_now()
+                    }
+                    return Timed<Data>.Value(value: data)
+                },
+                case Again -> {},
+                case Nothing -> {
+                    // Another process took the bytes, or the terminal holds
+                    // them back until it has as many as it was told to.
+                    if last {
+                        return Timed<Data>.TimedOut
+                    }
+                    last = file_passed(deadline)
+                    if not last {
+                        sleep(Duration.ns(file_nap_ns(nap, deadline)))
+                        nap = file_longer(nap)
+                    }
+                },
+                case Failed(error) -> {
+                    return error
+                }
+            }
+        }
+    }
+
+    // One wait of a task that found `ready` (`WOULD_WAIT`, `WOULD_WAIT_END_UNSEEN`
+    // or `WOULD_WAIT_UNWATCHED`): a cancel and the deadline end each of them.
+    func wait_for_bytes(&self, ready: Int, nap: &var UInt64, deadline: UInt64) unsafe {
+        if ready == WOULD_WAIT {
+            // A cancel ends the park, and the next turn of the loop sees it.
+            let _ = io_wait(self.descriptor, READ_INTEREST, deadline)
+        } else if ready == WOULD_WAIT_END_UNSEEN {
+            let _ = io_wait(self.descriptor, READ_INTEREST, file_sooner(file_instant(nap), deadline))
+            nap = file_longer(nap)
+        } else {
+            sleep(Duration.ns(file_nap_ns(nap, deadline)))
+            nap = file_longer(nap)
+        }
+    }
+
+    // The same wait in thread context, which blocks the thread until bytes or
+    // `deadline`. A descriptor the runtime cannot wait on is looked at again after
+    // a nap.
+    func read_stream_blocking(&var self, size: Int, deadline: UInt64) unsafe sync -> Result<Timed<Data>, SystemError> {
+        var nap = NAP_START_MS
+        var last = false
+        while {
+            let ready = __saw_rt_fs_readable(self.descriptor, ASK_ONLY)
+            if ready < 0 {
+                return SystemError.of("read", 0 - ready)
+            }
+            if ready == WOULD_WAIT_END_UNSEEN && self.at_end {
+                return Timed<Data>.Value(value: Data())
+            }
+            if ready == WOULD_WAIT || ready == WOULD_WAIT_END_UNSEEN || ready == WOULD_WAIT_UNWATCHED {
+                if last {
+                    return Timed<Data>.TimedOut
+                }
+                last = file_passed(deadline)
+                if not last {
+                    if ready == WOULD_WAIT_UNWATCHED {
+                        __saw_rt_sleep_ns(file_nap_ns(nap, deadline))
+                        nap = file_longer(nap)
+                    } else {
+                        var span = file_left(deadline)
+                        if ready == WOULD_WAIT_END_UNSEEN {
+                            span = file_nap_ns(nap, deadline) as Int
+                            nap = file_longer(nap)
+                        }
+                        let woke = __saw_rt_descriptor_wait(self.descriptor, READ_INTEREST, span)
+                        if woke < 0 {
+                            return SystemError.of("read", 0 - woke)
+                        }
+                    }
+                }
+                continue
+            }
+            match self.read_stream(size) {
+                case Bytes(data) -> {
+                    return Timed<Data>.Value(value: data)
+                },
+                case Again -> {},
+                case Nothing -> {
+                    if last {
+                        return Timed<Data>.TimedOut
+                    }
+                    last = file_passed(deadline)
+                    if not last {
+                        __saw_rt_sleep_ns(file_nap_ns(nap, deadline))
+                        nap = file_longer(nap)
+                    }
+                },
+                case Failed(error) -> {
+                    return error
+                }
+            }
+        }
     }
 
     // One read(2) that waits in the call, for a file that never waits long or
@@ -2321,6 +2504,47 @@ func file_check_size(size: Int) sync {
 
 func file_longer(nap: UInt64) sync -> UInt64 {
     if nap < NAP_MAX_MS { nap * 2 } else { nap }
+}
+
+// The monotonic instant `timeout` from now for a read to give up at, never zero,
+// which is no deadline.
+func file_deadline(timeout: Duration) sync -> UInt64 {
+    let now = __saw_rt_clock_monotonic_nanos() as UInt64
+    let span = timeout.as_nanos()
+    if span >= LATEST_INSTANT || LATEST_INSTANT - span < now {
+        return LATEST_INSTANT
+    }
+    (now + span).max(1)
+}
+
+// Whether `deadline` has come; `PARK_NO_DEADLINE` never does.
+func file_passed(deadline: UInt64) sync -> Bool {
+    deadline != PARK_NO_DEADLINE && (__saw_rt_clock_monotonic_nanos() as UInt64) >= deadline
+}
+
+// The nanoseconds before `deadline`, or a negative count for none, as
+// `__saw_rt_descriptor_wait` takes them.
+func file_left(deadline: UInt64) sync -> Int {
+    if deadline == PARK_NO_DEADLINE {
+        return -1
+    }
+    watch_left(deadline)
+}
+
+// The nanoseconds a nap of `nap` milliseconds lasts, cut to what is left before
+// `deadline`.
+func file_nap_ns(nap: UInt64, deadline: UInt64) sync -> UInt64 {
+    let span = nap * NANOS_PER_MS
+    if deadline == PARK_NO_DEADLINE {
+        return span
+    }
+    let left = watch_left(deadline) as UInt64
+    span.min(left)
+}
+
+// The earlier of two instants, `PARK_NO_DEADLINE` being none.
+func file_sooner(instant: UInt64, deadline: UInt64) sync -> UInt64 {
+    if deadline != PARK_NO_DEADLINE && deadline < instant { deadline } else { instant }
 }
 
 // The monotonic instant `nap` milliseconds from now, for a park to end at.

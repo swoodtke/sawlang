@@ -1,0 +1,78 @@
+// probe: custom
+// about: the program of "Waiting for several things" that waits for a key, a signal and the clock at once, a task for each and one channel, and ends each task by a cancel; its check types the keys on a terminal of its own and signals only the program it started (SL-1542)
+import std.channel.{Channel}
+import std.file.{File}
+import std.signal.{Signal, SignalWatch}
+import std.systemerror.{SystemError, SystemErrorKind}
+import std.terminal.{Terminal}
+
+enum Event { case Key(byte: Int), case Hangup, case Tick, case Ended, case Failed(error: SystemError) }
+
+func keys(events: Channel<Event>) {
+    var input = File.stdin()
+    while {
+        match input.read(size: 1) {
+            case Ok(bytes) -> {
+                if bytes.is_empty() {
+                    let _ = events.send(Event.Ended)
+                    return
+                }
+                let _ = events.send(Event.Key(byte: bytes[0] as Int))
+            },
+            // The task was cancelled; any other error is the program's to hear.
+            case Err(e) if e.kind() == SystemErrorKind.Interrupted -> return,
+            case Err(e) -> {
+                let _ = events.send(Event.Failed(error: e))
+                return
+            }
+        }
+    }
+}
+
+func hangups(events: Channel<Event>) {
+    let watch = try! SignalWatch.watch(Signal.Hangup)
+    while {
+        if watch.next().is_err() { return } // the task was cancelled
+        let _ = events.send(Event.Hangup)
+    }
+}
+
+func clock(events: Channel<Event>) {
+    while {
+        sleep(Duration.ms(250))
+        if cancelled() { return }
+        let _ = events.send(Event.Tick)
+    }
+}
+
+func main() -> Result<Void, SystemError> {
+    var input = File.stdin()
+    guard let terminal = try Terminal.of(&input) else { return }
+    let _raw = try terminal.raw()
+    let events = try! Channel<Event>()
+    let group = TaskGroup()
+    let reading = group.spawn(keys(events))
+    let watching = group.spawn(hangups(events))
+    let ticking = group.spawn(clock(events))
+    print("ready")
+    var ticks = 0
+    var failure: SystemError? = None
+    while {
+        match try! events.receive() {
+            case Key(113) -> break,
+            case Key(byte) -> print("key {byte}"),
+            case Hangup -> print("hangup"),
+            case Tick -> { ticks += 1 },
+            case Ended -> break,
+            case Failed(error) -> {
+                failure = error
+                break
+            }
+        }
+    }
+    reading.cancel()
+    watching.cancel()
+    ticking.cancel()
+    if let error = failure { return error }
+    print("ticks: {ticks > 0}")
+}

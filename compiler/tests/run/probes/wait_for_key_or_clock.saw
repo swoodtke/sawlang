@@ -1,0 +1,23 @@
+// probe: custom
+// about: the program of "Waiting for several things" that waits for a key or the clock with `File.read(size:timeout:)` alone, as a screen that draws again every quarter of a second does; its check types the keys on a terminal of its own (SL-1450)
+import std.file.{File}
+import std.systemerror.{SystemError}
+import std.terminal.{Terminal}
+
+func main() -> Result<Void, SystemError> {
+    var input = File.stdin()
+    guard let terminal = try Terminal.of(&input) else { return }
+    let _raw = try terminal.raw()
+    print("ready")
+    var drawn = 0
+    while {
+        match try input.read(size: 1, timeout: Duration.ms(250)) {
+            case Value(keys) -> {
+                if keys.is_empty() || keys[0] == 113 { break }
+                print("key {keys[0]}")
+            },
+            case TimedOut -> { drawn += 1 }     // the screen is drawn again here
+        }
+    }
+    print("drawn: {drawn > 0}")
+}
