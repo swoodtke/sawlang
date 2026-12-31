@@ -5,13 +5,14 @@
 //! in the system call until it returns. That is prompt on a healthy local
 //! disk, and unbounded on a network filesystem that has stopped answering.
 
-import std.env.{c_string_length}
+import std.env.{Env, c_string_length}
 import std.data.{Data}
 import std.file.{File, FileAccess, FileKind, FileMetadata, TimeChange, access_bits, attribute_names, attribute_remove,
                  attribute_set, attribute_value, file_kind, metadata_of, read_kind, time_change_words, FOLLOW,
                  NO_FOLLOW, STATUS_WORDS, TIME_WORDS}
 import std.path.{Path, SystemText}
 import std.systemerror.{SystemError, SystemErrorKind, system_error_kind}
+import std.time.{Timestamp}
 
 extern "C" {
     // The stream, or NULL with the positive tag stored through `status_out`
@@ -55,7 +56,15 @@ extern "C" {
     func __saw_rt_fs_symlink(text: UnsafePointer<Int8>, directory: Int, path: UnsafePointer<Int8>) -> Int
     func __saw_rt_fs_readlink(directory: Int, path: UnsafePointer<Int8>, status_out: UnsafePointer<Int>) -> UnsafePointer<Int8>?
     func __saw_rt_descriptor_close(fd: Int) -> Int
+    func __saw_rt_clock_realtime_nanos() safe -> Int64
 }
+
+// A temporary directory's permissions, the names tried before one is given up on, the radix
+// of the letters and digits in a name.
+static PRIVATE_MODE: Int = 0o700
+static MOST_NAMES_TRIED: Int = 1000
+static NAME_RADIX: Int = 36
+static NAME_SPAN: Int64 = 1_000_000_000_000_000
 
 // The most a directory's creation permission may hold; the runtime refuses more.
 static MAX_DIRECTORY_MODE: Int = 0o777
@@ -805,6 +814,29 @@ func identity_of(directory: &Directory) unsafe -> Result<Identity, SystemError> 
     Identity(device: record[DEVICE_WORD], inode: record[INODE_WORD])
 }
 
+// The directory a `TemporaryDirectory` made. A system may give its number to the next directory once
+// it is gone, so the time it was made is kept too, where the system has one.
+struct OwnIdentity {
+    at: Identity
+    created: Timestamp?
+}
+
+extension OwnIdentity {
+    // Whether a directory with these is the one that was made. A later one is another with its number
+    // given again. An earlier time is still ours: macOS moves it back with the time of the last change.
+    func is_it(&self, device: Int64, inode: Int64, created: Timestamp?) -> Bool {
+        if device != self.at.device || inode != self.at.inode { return false }
+        guard let mine = self.created else { return true }
+        guard let its = created else { return true }
+        its <= mine
+    }
+}
+
+func own_identity_of(directory: &Directory) unsafe -> Result<OwnIdentity, SystemError> {
+    let at = try identity_of(&directory)
+    OwnIdentity(at: at, created: (try directory.metadata()).created)
+}
+
 // Whether the system text `name` is `.` or `..`.
 func is_dot_name(name: SystemText) -> Bool {
     name.is(".") || name.is("..")
@@ -837,7 +869,7 @@ func left_subject(root: &Path, levels: &Vector<Level>, level: &Level) unsafe -> 
 
 // Opens the root of a walk by its parent, and notes the root's place in `levels`.
 // The parent is let go when this returns, so a walk holds one directory up there.
-func open_walk_root(path: &Path, levels: &var Vector<Level>) unsafe -> Result<Directory, SystemError> {
+func open_walk_root(path: &Path, levels: &var Vector<Level>, expected: OwnIdentity?) unsafe -> Result<Directory, SystemError> {
     let shown = path.shown()
     let whole = try path.to_system_text()
     // `rm -r dir/` names `dir`.
@@ -857,6 +889,13 @@ func open_walk_root(path: &Path, levels: &var Vector<Level>) unsafe -> Result<Di
     let above_at = try identity_of(&above) catch { return error.naming(shown) }
     let root = try above.open_directory(name, false) catch { return error.naming(shown) }
     let root_at = try identity_of(&root) catch { return error.naming(shown) }
+    // What stands at the name now is not what the caller made, so it is not the caller's to remove.
+    if let want = expected {
+        let created = (try root.metadata() catch { return error.naming(shown) }).created
+        if not want.is_it(root_at.device, root_at.inode, created) {
+            return SystemError.raised("remove_all", SystemErrorKind.NotFound, shown)
+        }
+    }
     // A mount point is another file system's root, and is not this tree's to empty.
     if root_at.device != above_at.device {
         return SystemError.raised("remove_all", SystemErrorKind.DifferentFileSystem, shown)
@@ -917,32 +956,250 @@ extension Directory {
     /// }
     /// ```
     public static func remove_all(path: Path) unsafe -> Result<Void, SystemError> {
-        if path.has_nul() {
-            return SystemError.raised("remove_all", SystemErrorKind.InvalidArgument, path.shown())
+        removed_tree(path, true, None)
+    }
+}
+
+// THE REMOVAL WALK: `remove_all` and a `TemporaryDirectory`'s end both go through it, so each
+// follows no link and holds at most three descriptors. `asks_cancel` says whether a cancelled
+// task stops the walk, which a drop must not do. `expected` names the directory the walk may
+// remove: a root that is another is `NotFound` and nothing is removed.
+// ENTRY POINTS:
+//     Directory.remove_all
+//     remove_temporary
+func removed_tree(path: Path, asks_cancel: Bool, expected: OwnIdentity?) unsafe -> Result<Void, SystemError> {
+    if path.has_nul() {
+        return SystemError.raised("remove_all", SystemErrorKind.InvalidArgument, path.shown())
+    }
+    var levels = Vector<Level>()
+    var current = try open_walk_root(&path, &var levels, expected)
+    while true {
+        if let child = try sweep(&current, &path, &var levels, asks_cancel) {
+            current = move child
+            continue
         }
-        var levels = Vector<Level>()
-        var current = try open_walk_root(&path, &var levels)
-        while true {
-            if let child = try sweep(&current, &path, &var levels) {
-                current = move child
-                continue
-            }
-            // Everything the listing gave is gone: the directory goes from the one
-            // above it, which is the one the walk noted on the way down.
-            guard let level = levels.pop() else {
-                return
-            }
-            let above = try current.open_parent() catch { return error.naming(left_subject(&path, &levels, &level)) }
-            let above_at = try identity_of(&above) catch { return error.naming(left_subject(&path, &levels, &level)) }
-            if above_at.device != level.above_device || above_at.inode != level.above_inode {
-                return SystemError.raised("remove_all", SystemErrorKind.NotFound, left_subject(&path, &levels, &level))
-            }
-            try above.remove_directory(level.name) catch { return error.naming(left_subject(&path, &levels, &level)) }
-            if levels.is_empty() {
-                return
-            }
-            current = move above
+        // Everything the listing gave is gone: the directory goes from the one
+        // above it, which is the one the walk noted on the way down.
+        guard let level = levels.pop() else {
+            return
         }
+        let above = try current.open_parent() catch { return error.naming(left_subject(&path, &levels, &level)) }
+        let above_at = try identity_of(&above) catch { return error.naming(left_subject(&path, &levels, &level)) }
+        if above_at.device != level.above_device || above_at.inode != level.above_inode {
+            return SystemError.raised("remove_all", SystemErrorKind.NotFound, left_subject(&path, &levels, &level))
+        }
+        try above.remove_directory(level.name) catch { return error.naming(left_subject(&path, &levels, &level)) }
+        if levels.is_empty() {
+            return
+        }
+        current = move above
+    }
+}
+
+/// A new, empty directory that goes with everything in it when this value is dropped: at the end
+/// of its scope, at an early `return` or `try`, or when the value that holds it goes.
+///
+/// It is made with the permissions `0o700`, whatever the creation mask, under a name that no
+/// other directory had, and its path is absolute from the start, so a change of the working
+/// directory does no harm. A link in it is removed and never followed, so what the link leads to
+/// stays. The drop does not ask whether its task is cancelled: a cancelled task removes all.
+///
+/// A directory that the program moved away is nothing to remove, and one that somebody put in
+/// its place is not this one's and stays: the drop removes only the directory it made. (An empty
+/// directory put there in the instant before the last step of the removal goes; no program can
+/// tell.)
+///
+/// It stays when no drop runs: after a panic, `Process.exit`, `Command.exec`, or a signal that
+/// ends the process. A program that wants none left after a Ctrl-C watches the signal and
+/// returns from `main`.
+///
+/// The drop panics, naming the path and why something could not be removed; `remove` returns
+/// that instead. The usual reason is a child that still writes in the directory, so end the
+/// child first.
+///
+/// ```saw
+/// import std.directory.{Directory, TemporaryDirectory}
+/// import std.file.{File}
+/// import std.systemerror.{SystemError}
+///
+/// func main() -> Result<Void, SystemError> {
+///     let scratch = try TemporaryDirectory.create(prefix: "report")
+///     let notes = try File.create(scratch.path().join("notes.txt"))
+///     let _ = try notes.write(try! "draft".to_data())
+///     print(Directory.exists(scratch.path()))      // prints: true
+/// }
+/// ```
+public struct TemporaryDirectory: NoCopy {
+    private place: Path
+    // What tells the directory made from another at its path, so that a removal finds what it made.
+    private ours: OwnIdentity
+}
+
+extension TemporaryDirectory {
+    /// Makes a directory in `inside`, or in the directory that the environment variable `TMPDIR`
+    /// names, or in `/tmp` when it is not set or is empty.
+    ///
+    /// The name is `prefix`, a `-`, and some letters and digits. A relative `inside` or
+    /// `TMPDIR` is made absolute by the working directory of this call. Returns the error of the
+    /// creation, `Unsupported` for a place that keeps no permissions (a memory stick, some shares), where
+    /// the directory could not be private, `NotFound` for a place that is not there, `InvalidUtf8` for a `TMPDIR` that is
+    /// not text, and `InvalidArgument` for a `prefix` with a `/` or a NUL byte in it.
+    ///
+    /// ```saw
+    /// import std.directory.{TemporaryDirectory}
+    /// import std.path.{Path}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     let scratch = try TemporaryDirectory.create(prefix: "build", inside: Path(s: "/tmp"))
+    ///     print(scratch.path().is_absolute())          // prints: true
+    /// }
+    /// ```
+    public static func create(prefix: String = "saw", inside: Path? = None) unsafe -> Result<TemporaryDirectory, SystemError> {
+        if prefix.contains("/") || prefix.contains("\0") {
+            return SystemError.raised("temporary directory", SystemErrorKind.InvalidArgument, prefix)
+        }
+        let given = if let place = inside { place } else { try temporary_place() }
+        // The working directory may be another one by the time the removal goes.
+        let base = if given.is_absolute() { given } else { (try Directory.current()).join_path(given) }
+        var tried = 0
+        while {
+            let stamp = __saw_rt_clock_realtime_nanos() % NAME_SPAN
+            let place = base.join("{prefix}-{stamp.to_string(radix: NAME_RADIX)}{tried.to_string(radix: NAME_RADIX)}")
+            match Directory.create(place, mode: PRIVATE_MODE) {
+                case Ok(_) -> {
+                    if let made = try claimed(place) { return move made }
+                    tried += 1
+                    if tried == MOST_NAMES_TRIED {
+                        return SystemError.raised("temporary directory", SystemErrorKind.AlreadyExists, place.shown())
+                    }
+                },
+                case Err(e) -> {
+                    tried += 1
+                    if e.kind() != SystemErrorKind.AlreadyExists || tried == MOST_NAMES_TRIED {
+                        return e
+                    }
+                }
+            }
+        }
+    }
+
+    /// Returns the directory's path, which is absolute.
+    public func path(&self) -> Path {
+        self.place
+    }
+
+    /// Removes the directory and everything in it now, and reports a failure. A directory that
+    /// is gone already is success.
+    ///
+    /// ```saw
+    /// import std.directory.{Directory, TemporaryDirectory}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     let scratch = try TemporaryDirectory.create()
+    ///     let place = scratch.path()
+    ///     try scratch.remove()
+    ///     print(Directory.exists(place))               // prints: false
+    /// }
+    /// ```
+    public func remove(&var self) consumes unsafe -> Result<Void, SystemError> {
+        remove_temporary(self.place, self.ours)
+    }
+
+    /// Lets the directory stay, and returns its path.
+    ///
+    /// ```saw
+    /// import std.directory.{Directory, TemporaryDirectory}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     let place = (try TemporaryDirectory.create()).keep()
+    ///     print(Directory.exists(place))               // prints: true
+    ///     try Directory.remove(place)
+    /// }
+    /// ```
+    public func keep(&var self) consumes -> Path {
+        self.place
+    }
+
+    func deinit(&var self) unsafe {
+        try remove_temporary(self.place, self.ours) catch {
+            panic("the temporary directory {self.place.shown()} could not be removed: {error}")
+        }
+    }
+}
+
+// The directory just made at `place`, or None when something else stands there by now: another hand
+// may have moved ours away between its making and this look. Ours is empty and nobody but its owner
+// has a right to it, so what is no directory and what has an entry is not ours, and is left as it is. The creation mask may have cut rights from the owner too. They are given
+// back by the name, never through a link, and the directory opened after has to be the one looked
+// at before. A failure takes the directory away again, and only an empty one can go.
+func claimed(place: Path) unsafe -> Result<TemporaryDirectory?, SystemError> {
+    let seen = try File.metadata(place, follow_links: false) catch {
+        if error.kind() == SystemErrorKind.NotFound { return None }
+        return unclaimed(place, error)
+    }
+    let rights = seen.mode & MAX_DIRECTORY_MODE
+    if not is_directory(&seen) { return None }
+    if (rights & PRIVATE_MODE) != rights {
+        // Somebody else's, or a place that keeps no permissions, as a memory stick does. Only an empty
+        // directory can be taken away: then it was as good as ours, and no other name would do better.
+        try Directory.remove(place) catch { return None }
+        return SystemError.raised("temporary directory", SystemErrorKind.Unsupported, place.shown())
+    }
+    if rights != PRIVATE_MODE {
+        try File.set_mode(place, PRIVATE_MODE, follow_links: false) catch { return unclaimed(place, error) }
+    }
+    let opened = try Directory.open(place, false) catch {
+        match File.metadata(place, follow_links: false) {
+            case Ok(now) -> { if not is_directory(&now) { return None } },
+            case Err(_) -> { return None }
+        }
+        return unclaimed(place, error)
+    }
+    let ours = try own_identity_of(&opened) catch { return unclaimed(place, error) }
+    if not ours.is_it(Int64.from(truncating: seen.device), Int64.from(truncating: seen.inode), seen.created) { return None }
+    var listing = try opened.entries() catch { return unclaimed(place, error) }
+    if let item = listing.next() {
+        let _ = try item catch { return unclaimed(place, error) }
+        return None
+    }
+    TemporaryDirectory(place: place, ours: ours)
+}
+
+func unclaimed(place: Path, why: SystemError) unsafe -> SystemError {
+    let _ = Directory.remove(place)
+    why
+}
+
+func is_directory(found: &FileMetadata) -> Bool {
+    match found.kind { case Directory -> true, case _ -> false }
+}
+
+// `TMPDIR`, or `/tmp` when it is not set or is empty.
+func temporary_place() unsafe -> Result<Path, SystemError> {
+    match Env.get("TMPDIR") {
+        case Ok(text) -> if text.is_empty() { Path(s: "/tmp") } else { Path(s: text) },
+        case Err(e) if e.kind() == SystemErrorKind.NotFound -> Path(s: "/tmp"),
+        case Err(e) -> e
+    }
+}
+
+// Removes the directory at `place` if it is still the one `ours` tells of. Nothing there, or another
+// thing there, is success, whenever it came: it is not this one's to remove.
+func remove_temporary(place: Path, ours: OwnIdentity) unsafe -> Result<Void, SystemError> {
+    try removed_tree(place, false, ours) catch {
+        if still_there(place, &ours) { return error }
+    }
+    return
+}
+
+// Whether the directory at `place` is the one `ours` tells of, or cannot be told apart.
+func still_there(place: Path, ours: &OwnIdentity) unsafe -> Bool {
+    match File.metadata(place, follow_links: false) {
+        case Ok(found) -> ours.is_it(Int64.from(truncating: found.device), Int64.from(truncating: found.inode), found.created),
+        case Err(e) -> e.kind() != SystemErrorKind.NotFound && e.kind() != SystemErrorKind.NotDirectory
     }
 }
 
@@ -953,12 +1210,12 @@ extension Directory {
 // says the last listing ended with nothing left to go into. A
 // directory is opened before it is believed to be one, and a kind the listing
 // gave is never read.
-func sweep(current: &Directory, path: &Path, levels: &var Vector<Level>) unsafe -> Result<Directory?, SystemError> {
+func sweep(current: &Directory, path: &Path, levels: &var Vector<Level>, asks_cancel: Bool) unsafe -> Result<Directory?, SystemError> {
     var listing = try current.entries() catch { return error.naming(walk_subject(&path, &levels, None)) }
     var removed = false
     var is_last = false
     while true {
-        if cancelled() {
+        if asks_cancel && cancelled() {
             return SystemError.raised("remove_all", SystemErrorKind.Interrupted, walk_subject(&path, &levels, None))
         }
         guard let item = listing.next() else {

@@ -1,0 +1,631 @@
+// probe: stated
+// about: a `TemporaryDirectory` is made new, with the permissions `0o700` whatever the creation mask, in `inside`, else in `TMPDIR`, else in `/tmp`, under an absolute path, and goes with all that is in it at the end of a scope, at an early `try`, with the struct that holds it and in a cancelled task, removing a link and never following it; a directory moved away is nothing to remove and one put in its place stays, `remove` and the drop tell what could not be removed, `keep` lets it stay, and a panic, `Process.exit` and a thread's panic drop nothing, conformance row K400 (SL-1519)
+// speeds: -O0 -O2
+// c helper: temporary_directory.c
+// leaks: none
+// This probe makes everything below its own directory /tmp/saw_temporary_PID, which it removes at the
+// end; the places that name /tmp itself are read from the error of a name that is always taken.
+// prints: -- gone
+// prints: at the end of a scope, with a read-only file in it: true
+// prints: at an early try: true
+// prints: with the struct that holds it: true
+// prints: one kept inside another that goes: true
+// prints: -- links
+// prints: links to a directory outside, to a file and to a directory above: gone: true, what they led to stays: true
+// prints: -- permissions
+// prints: under the masks 0, 0o022 and 0o777: 448 448 448
+// prints: under each of the 512 masks: 0o700, a file goes in, and it is gone: 512
+// prints: -- names
+// prints: two are two, each in the place asked, each named prefix-letters: true
+// prints: a prefix with a slash, with a NUL byte: invalid argument invalid argument
+// prints: -- places
+// prints: TMPDIR names the place, a relative TMPDIR is made absolute: true true
+// prints: an empty TMPDIR and none are /tmp: true true
+// prints: a place that is not there: not found; a TMPDIR that is not text: not valid UTF-8
+// prints: relative inside, then another working directory: removed all the same, path absolute: true true
+// prints: -- names taken
+// prints: taken twice: made after 3 tries
+// prints: taken for ever: already exists, and it ended: true
+// prints: -- cancelled
+// prints: a drop in a cancelled task: the task was cancelled, gone: true true
+// prints: -- moved away
+// prints: moved away: remove is ok, what moved stays: ok true
+// prints: moved away and another directory in its place: it stays whole, no error: true
+// prints: moved away and a link in its place: the link and what it leads to stay: true
+// prints: gone by another hand: remove is ok: ok
+// prints: -- swapped at one moment
+// prints: a full directory right after the making: another name is taken, it stays whole with its mode: true true true
+// prints: one that is as private as ours: another name is taken, its file stays: true true
+// prints: a link right after the making: another name is taken, what it leads to stays whole with its mode: true true true
+// prints: another directory before the last step: remove is ok, its file stays: ok true
+// prints: a directory of ours that goes during the walk: remove tells not found, and ours is still there: true true
+// prints: removed by another hand, a later one at the path: remove is ok, its file stays: ok true
+// prints: its own times set back: it is still ours, and goes: true
+// prints: a place that keeps no permissions: an error at the first name, nothing left behind: not supported 1 true
+// prints: -- a failure
+// prints: a directory that may not be read: remove tells permission denied, naming it: true
+// prints: -- keep
+// prints: keep returns the path and the directory stays with its file: true
+// prints: -- threads
+// prints: 200 made at once by 4 threads: 200 different, all gone: true
+// prints: -- no drop
+// prints: a panic leaves it: true
+// prints: a panic on another thread leaves it: true
+// prints: Process.exit leaves it: true
+// prints: -- a drop that fails
+// prints: it panics naming the path and the reason, and the directory stays: true
+import std.data.{Data}
+import std.directory.{Directory, TemporaryDirectory}
+import std.env.{Env}
+import std.file.{File, TimeChange}
+import std.path.{Path}
+import std.process.{Command, Process}
+import std.set.{Set}
+import std.systemerror.{SystemError, SystemErrorKind}
+import std.thread.{Thread}
+import std.time.{Timestamp}
+
+extern "C" {
+    func getpid() safe -> Int32
+    func probe_take_names(count: Int) safe
+    func probe_mkdir_calls() safe -> Int
+    func probe_umask(mask: Int) safe -> Int
+    func probe_is_root() safe -> Int
+    func probe_set_tmpdir_not_text() safe -> Int
+    func probe_swap(which: Int, other: UnsafePointer<Int8>, aside: UnsafePointer<Int8>)
+    func probe_swap_done() safe -> Int
+    func strdup(text: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    func free(block: UnsafePointer<Int8>)
+}
+
+static FILES: Int = 20
+static THREADS: Int = 4
+static EACH: Int = 50
+static PRIVATE: Int = 0o700
+
+func argument_or(index: Int, fallback: String) -> String {
+    match Env.argument(index) {
+        case Ok(value) -> value,
+        case Err(e) if e.kind() == SystemErrorKind.NotFound -> fallback,
+        case Err(e) -> panic("{}", e)
+    }
+}
+
+func kind_word(result: Result<Void, SystemError>) -> String {
+    match result {
+        case Ok(_) -> "ok",
+        case Err(e) -> "{e.kind()}"
+    }
+}
+
+// `files` files in each of three directories below `place`, and a directory in one of them.
+func fill(place: Path, files: Int) unsafe -> Result<Void, SystemError> {
+    try Directory.create_all(place.join("a/b"))
+    try Directory.create(place.join("c"))
+    for index in 0..files {
+        let name = "f{index}"
+        let _ = try File.create(place.join(name))
+        let _ = try File.create(place.join("a").join(name))
+        let _ = try File.create(place.join("c").join(name))
+    }
+}
+
+func exists(place: Path) unsafe -> Bool {
+    match File.metadata(place, follow_links: false) {
+        case Ok(_) -> true,
+        case Err(_) -> false
+    }
+}
+
+func mode_of(place: Path) unsafe -> Int {
+    match File.metadata(place, follow_links: false) {
+        case Ok(found) -> found.mode,
+        case Err(_) -> -1
+    }
+}
+
+// What a scope that ends makes of one, with a read-only file in it.
+func at_the_end(root: Path, seen: &var Path) unsafe -> Result<Void, SystemError> {
+    let scratch = try TemporaryDirectory.create(prefix: "end", inside: root)
+    seen = scratch.path()
+    try fill(scratch.path(), 3)
+    try File.set_mode(scratch.path().join("c").join("f0"), 0o400)
+}
+
+func early_try(root: Path, seen: &var Path) unsafe -> Result<Void, SystemError> {
+    let scratch = try TemporaryDirectory.create(prefix: "early", inside: root)
+    seen = scratch.path()
+    try fill(scratch.path(), 2)
+    let _ = try Directory.list(scratch.path().join("nothing here"))
+}
+
+struct Holder: NoCopy {
+    label: String
+    scratch: TemporaryDirectory
+}
+
+func in_a_struct(root: Path, seen: &var Path) unsafe -> Result<Void, SystemError> {
+    let holder = Holder(label: "holder", scratch: try TemporaryDirectory.create(prefix: "held", inside: root))
+    seen = holder.scratch.path()
+    try fill(holder.scratch.path(), 2)
+}
+
+// One kept inside another: the inner one's path, and the outer one's.
+func nested(root: Path, outer_seen: &var Path, inner_seen: &var Path) unsafe -> Result<Void, SystemError> {
+    let outer = try TemporaryDirectory.create(prefix: "outer", inside: root)
+    outer_seen = outer.path()
+    let inner = try TemporaryDirectory.create(prefix: "inner", inside: outer.path())
+    try fill(inner.path(), 2)
+    inner_seen = (move inner).keep()
+}
+
+func the_ends(root: Path) unsafe {
+    var path = Path(s: "")
+    try! at_the_end(root, &var path)
+    print("at the end of a scope, with a read-only file in it: {not exists(path)}")
+    var early = Path(s: "")
+    let refused = early_try(root, &var early)
+    print("at an early try: {not exists(early) && kind_word(refused) == "not found"}")
+    var held = Path(s: "")
+    try! in_a_struct(root, &var held)
+    print("with the struct that holds it: {not exists(held)}")
+    var outer = Path(s: "")
+    var inner = Path(s: "")
+    try! nested(root, &var outer, &var inner)
+    print("one kept inside another that goes: {not exists(outer) && not exists(inner)}")
+}
+
+// A link to a directory outside, to a file, and one back to the directory above, none followed.
+func with_links(root: Path, seen: &var Path) unsafe -> Result<Void, SystemError> {
+    let outside = root.join("outside")
+    try Directory.create_all(outside.join("deep"))
+    let _ = try File.create(outside.join("deep").join("precious"))
+    let _ = try File.create(root.join("outside_file"))
+    let scratch = try TemporaryDirectory.create(prefix: "links", inside: root)
+    seen = scratch.path()
+    try File.create_symbolic_link(outside, scratch.path().join("to_directory"))
+    try File.create_symbolic_link(root.join("outside_file"), scratch.path().join("to_file"))
+    try File.create_symbolic_link(root, scratch.path().join("up"))
+    try File.create_symbolic_link(Path(s: "."), scratch.path().join("itself"))
+    try Directory.create(scratch.path().join("inner"))
+    try File.create_symbolic_link(outside, scratch.path().join("inner").join("again"))
+}
+
+func links(root: Path) unsafe {
+    var path = Path(s: "")
+    try! with_links(root, &var path)
+    let stays = exists(root.join("outside").join("deep").join("precious")) && exists(root.join("outside_file"))
+    print("links to a directory outside, to a file and to a directory above: gone: {not exists(path)}, what they led to stays: {stays}")
+}
+
+func permissions(root: Path) unsafe {
+    var text = ""
+    let masks = [0, 0o022, 0o777]
+    for index in 0..masks.len() {
+        let mask = masks[index]
+        let before = probe_umask(mask)
+        let made = TemporaryDirectory.create(prefix: "mode", inside: root)
+        let _ = probe_umask(before)
+        match made {
+            case Ok(scratch) -> { text = "{text}{mode_of(scratch.path())} " },
+            case Err(e) -> { text = "{text}[{e.kind()}] " }
+        }
+    }
+    print("under the masks 0, 0o022 and 0o777: {text.trim()}")
+    var right = 0
+    for mask in 0..512 {
+        let before = probe_umask(mask)
+        let made = TemporaryDirectory.create(prefix: "each", inside: root)
+        let _ = probe_umask(before)
+        if let scratch = try? move made {
+            let place = scratch.path()
+            let held = mode_of(place) == PRIVATE && File.create(place.join("file")).is_ok()
+            let went = (move scratch).remove().is_ok() && not exists(place)
+            if held && went { right += 1 }
+        }
+    }
+    print("under each of the 512 masks: 0o700, a file goes in, and it is gone: {right}")
+}
+
+func names(root: Path) unsafe {
+    let first = try! TemporaryDirectory.create(prefix: "twin", inside: root)
+    let second = try! TemporaryDirectory.create(prefix: "twin", inside: root)
+    let right_place = first.path().parent()!.shown() == root.shown() && second.path().parent()!.shown() == root.shown()
+    let called = first.path().file_name()!.shown()
+    let named = called.starts_with("twin-") && called.len() > 6
+    print("two are two, each in the place asked, each named prefix-letters: {first.path().shown() != second.path().shown() && right_place && named}")
+    let slash = kind_word(refused("a/b", root))
+    let nul = kind_word(refused("a\0b", root))
+    print("a prefix with a slash, with a NUL byte: {slash} {nul}")
+}
+
+func refused(prefix: String, root: Path) unsafe -> Result<Void, SystemError> {
+    let _ = try TemporaryDirectory.create(prefix: prefix, inside: root)
+}
+
+// The place a name is tried in, from the error of a name that is always taken.
+func tried_in() unsafe -> String {
+    probe_take_names(0 - 1)
+    let made = TemporaryDirectory.create()
+    probe_take_names(0)
+    match made {
+        case Ok(_) -> "made",
+        case Err(e) -> e.subject() ?? "nothing"
+    }
+}
+
+func relative_inside(root: Path, seen: &var Path) unsafe -> Result<Void, SystemError> {
+    try Directory.set_current(root.join("one"))
+    let scratch = try TemporaryDirectory.create(prefix: "rel", inside: Path(s: "."))
+    seen = scratch.path()
+    try fill(scratch.path(), 2)
+    try Directory.set_current(root.join("two"))
+}
+
+func places(root: Path) unsafe {
+    try! Env.set("TMPDIR", root.shown())
+    let there = try! TemporaryDirectory.create(prefix: "env")
+    let in_tmpdir = there.path().parent()!.shown() == root.shown()
+    try! Directory.set_current(root)
+    try! Directory.create(root.join("rel"))
+    try! Env.set("TMPDIR", "rel")
+    let relative = try! TemporaryDirectory.create(prefix: "env")
+    let made_absolute = relative.path().is_absolute() && relative.path().parent()!.shown() == (try! Directory.current()).join("rel").shown()
+    print("TMPDIR names the place, a relative TMPDIR is made absolute: {in_tmpdir} {made_absolute}")
+    try! Env.set("TMPDIR", "")
+    let empty = tried_in().starts_with("/tmp/saw-")
+    try! Env.unset("TMPDIR")
+    let unset = tried_in().starts_with("/tmp/saw-")
+    print("an empty TMPDIR and none are /tmp: {empty} {unset}")
+    let nowhere = kind_word(refused("x", root.join("nowhere")))
+    try! Env.unset("TMPDIR")
+    assert(probe_set_tmpdir_not_text() == 0)
+    let not_text = TemporaryDirectory.create()
+    try! Env.unset("TMPDIR")
+    let not_text_word = match not_text {
+        case Ok(_) -> "made",
+        case Err(e) -> "{e.kind()}"
+    }
+    print("a place that is not there: {nowhere}; a TMPDIR that is not text: {not_text_word}")
+    try! Directory.create(root.join("one"))
+    try! Directory.create(root.join("two"))
+    var seen = Path(s: "")
+    try! relative_inside(root, &var seen)
+    try! Directory.set_current(root)
+    print("relative inside, then another working directory: removed all the same, path absolute: {not exists(seen)} {seen.is_absolute()}")
+}
+
+func taken(root: Path) unsafe {
+    probe_take_names(2)
+    let made = TemporaryDirectory.create(prefix: "taken", inside: root)
+    let calls = probe_mkdir_calls()
+    probe_take_names(0)
+    print("taken twice: made after {calls} tries")
+    probe_take_names(0 - 1)
+    let never = TemporaryDirectory.create(prefix: "never", inside: root)
+    let tries = probe_mkdir_calls()
+    probe_take_names(0)
+    let word = match never {
+        case Ok(_) -> "made",
+        case Err(e) -> "{e.kind()}"
+    }
+    print("taken for ever: {word}, and it ended: {tries > 2}")
+}
+
+// A drop in a task that has been asked to stop: whether it was asked, and the path.
+func in_a_task(root: Path) unsafe -> String {
+    let scratch = try! TemporaryDirectory.create(prefix: "task", inside: root)
+    try! fill(scratch.path(), FILES)
+    "{cancelled()}|{scratch.path().shown()}"
+}
+
+func cancelled_drop(root: Path) unsafe {
+    let group = TaskGroup()
+    let victim = group.spawn(in_a_task(root))
+    victim.cancel()
+    let said = victim.join()
+    let parts = try! said.split("|")
+    print("a drop in a cancelled task: the task was cancelled, gone: {parts[0] == "true"} {not exists(Path(s: parts[1]))}")
+}
+
+// What a directory moved away leaves, a place that something else takes, and a hand that removes it.
+func moved(root: Path) unsafe {
+    let aside = root.join("moved_aside")
+    let first = try! TemporaryDirectory.create(prefix: "away", inside: root)
+    let from = first.path()
+    try! fill(from, 1)
+    try! File.rename(from, aside)
+    let word = kind_word((move first).remove())
+    print("moved away: remove is ok, what moved stays: {word} {exists(aside.join("a"))}")
+
+    var replaced_at = Path(s: "")
+    try! replaced(root, &var replaced_at)
+    print("moved away and another directory in its place: it stays whole, no error: {exists(replaced_at.join("mine"))}")
+
+    var linked_at = Path(s: "")
+    try! linked(root, &var linked_at)
+    let leads = exists(root.join("outside").join("deep").join("precious"))
+    print("moved away and a link in its place: the link and what it leads to stay: {exists(linked_at) && leads && exists(root.join("elsewhere").join("kept"))}")
+
+    let third = try! TemporaryDirectory.create(prefix: "handed", inside: root)
+    try! fill(third.path(), 1)
+    try! Directory.remove_all(third.path())
+    print("gone by another hand: remove is ok: {kind_word((move third).remove())}")
+}
+
+func replaced(root: Path, at: &var Path) unsafe -> Result<Void, SystemError> {
+    let scratch = try TemporaryDirectory.create(prefix: "swap", inside: root)
+    at = scratch.path()
+    try fill(scratch.path(), 1)
+    try File.rename(scratch.path(), root.join("moved_for_swap"))
+    try Directory.create(scratch.path())
+    let _ = try File.create(scratch.path().join("mine"))
+}
+
+func linked(root: Path, at: &var Path) unsafe -> Result<Void, SystemError> {
+    let scratch = try TemporaryDirectory.create(prefix: "link", inside: root)
+    at = scratch.path()
+    try fill(scratch.path(), 1)
+    try File.rename(scratch.path(), root.join("moved_for_link"))
+    try Directory.create(root.join("elsewhere"))
+    let _ = try File.create(root.join("elsewhere").join("kept"))
+    try File.create_symbolic_link(root.join("elsewhere"), scratch.path())
+}
+
+static AFTER_MKDIR_FULL: Int = 1
+static AFTER_MKDIR_LINK: Int = 2
+static BEFORE_LAST_RMDIR: Int = 3
+static DURING_THE_WALK: Int = 4
+static KEEPS_NO_MODE: Int = 5
+
+func swap(which: Int, other: Path, aside: Path) unsafe {
+    let from = strdup(other.shown().c_string()!)
+    let to = strdup(aside.shown().c_string()!)
+    probe_swap(which, from, to)
+    free(from)
+    free(to)
+}
+
+// Somebody else's directory: `0o755`, with a file two levels down.
+func strangers(root: Path, name: String) unsafe -> Path {
+    let place = root.join(name)
+    try! Directory.create(place, mode: 0o755)
+    try! File.set_mode(place, 0o755)
+    try! Directory.create(place.join("deep"))
+    let _ = try! File.create(place.join("deep").join("years of work"))
+    place
+}
+
+// What else stands beside `made` under a name that begins with `prefix`: the swapped one, or `made` itself.
+func beside(made: Path, prefix: String) unsafe -> Path {
+    for path in try! Directory.list(made.parent()!) {
+        if path.file_name()!.starts_with(prefix) && path.shown() != made.shown() { return path }
+    }
+    made
+}
+
+func whole(place: Path) unsafe -> Bool { exists(place.join("deep").join("years of work")) && mode_of(place) == 0o755 }
+
+func swapped(root: Path) unsafe {
+    let full = strangers(root, "full")
+    swap(AFTER_MKDIR_FULL, full, root.join("aside_full"))
+    let first = try! TemporaryDirectory.create(prefix: "swapfull", inside: root)
+    let made = first.path()
+    let taken = beside(made, "swapfull")
+    let another = made.shown() != taken.shown() && probe_swap_done() == 1
+    let left_alone = whole(taken)
+    try! (move first).remove()
+    print("a full directory right after the making: another name is taken, it stays whole with its mode: {another} {left_alone} {whole(taken)}")
+
+    let private = strangers(root, "private")
+    try! File.set_mode(private, PRIVATE)
+    swap(AFTER_MKDIR_FULL, private, root.join("aside_private"))
+    let quiet = try! TemporaryDirectory.create(prefix: "swapprivate", inside: root)
+    let there = beside(quiet.path(), "swapprivate")
+    let not_there = quiet.path().shown() != there.shown() && probe_swap_done() == 1
+    try! (move quiet).remove()
+    print("one that is as private as ours: another name is taken, its file stays: {not_there} {exists(there.join("deep").join("years of work"))}")
+
+    let led_to = strangers(root, "led_to")
+    swap(AFTER_MKDIR_LINK, led_to, root.join("aside_link"))
+    let second = try! TemporaryDirectory.create(prefix: "swaplink", inside: root)
+    let link = beside(second.path(), "swaplink")
+    let not_the_link = second.path().shown() != link.shown() && probe_swap_done() == 1
+    try! (move second).remove()
+    print("a link right after the making: another name is taken, what it leads to stays whole with its mode: {not_the_link} {exists(link)} {whole(led_to)}")
+
+    let third = try! TemporaryDirectory.create(prefix: "last", inside: root)
+    let place = third.path()
+    try! fill(place, 1)
+    swap(BEFORE_LAST_RMDIR, place, root.join("aside_last"))
+    let word = kind_word((move third).remove())
+    print("another directory before the last step: remove is ok, its file stays: {word} {probe_swap_done() == 1 && exists(place.join("mine"))}")
+
+    let fourth = try! TemporaryDirectory.create(prefix: "walk", inside: root)
+    let ours = fourth.path()
+    try! Directory.create(ours.join("only"))
+    let _ = try! File.create(ours.join("only").join("first"))
+    let _ = try! File.create(ours.join("only").join("second"))
+    swap(DURING_THE_WALK, ours.join("only"), root.join("aside_walk"))
+    let told = kind_word((move fourth).remove())
+    print("a directory of ours that goes during the walk: remove tells not found, and ours is still there: {told == "not found" && probe_swap_done() == 1} {exists(ours)}")
+
+    let fifth = try! TemporaryDirectory.create(prefix: "again", inside: root)
+    let again = fifth.path()
+    // A file system counts the time of a making in steps of some milliseconds.
+    sleep(Duration.ms(50))
+    try! Directory.remove(again)
+    try! Directory.create(again)
+    let _ = try! File.create(again.join("mine"))
+    let answer = kind_word((move fifth).remove())
+    print("removed by another hand, a later one at the path: remove is ok, its file stays: {answer} {exists(again.join("mine"))}")
+
+    let sixth = try! TemporaryDirectory.create(prefix: "times", inside: root)
+    let old = sixth.path()
+    let long_ago = TimeChange.To(time: Timestamp(seconds: 1_000_000_000, nanoseconds: 0))
+    try! File.set_times(old, accessed: long_ago, modified: long_ago)
+    try! (move sixth).remove()
+    print("its own times set back: it is still ours, and goes: {not exists(old)}")
+
+    let stick = root.join("stick")
+    try! Directory.create(stick)
+    probe_take_names(0)
+    swap(KEEPS_NO_MODE, stick, stick)
+    let refused_there = kind_word(refused("wide", stick))
+    let tries = probe_mkdir_calls()
+    swap(0, stick, stick)
+    print("a place that keeps no permissions: an error at the first name, nothing left behind: {refused_there} {tries} {(try! Directory.list(stick)).is_empty()}")
+}
+
+func unreadable(root: Path) unsafe {
+    if probe_is_root() == 1 {
+        print("a directory that may not be read: remove tells permission denied, naming it: true")
+        return
+    }
+    let scratch = try! TemporaryDirectory.create(prefix: "locked", inside: root)
+    let place = scratch.path()
+    try! fill(place, 1)
+    try! File.set_mode(place.join("c"), 0)
+    let failed = match (move scratch).remove() {
+        case Ok(_) -> "ok",
+        case Err(e) -> "{e.kind()} {(e.subject() ?? "").ends_with("/c")}"
+    }
+    try! File.set_mode(place.join("c"), PRIVATE)
+    try! Directory.remove_all(place)
+    print("a directory that may not be read: remove tells permission denied, naming it: {failed == "permission denied true"}")
+}
+
+func kept(root: Path) unsafe {
+    let scratch = try! TemporaryDirectory.create(prefix: "kept", inside: root)
+    let place = (move scratch).keep()
+    let _ = try! File.create(place.join("file"))
+    let stays = exists(place.join("file"))
+    try! Directory.remove_all(place)
+    print("keep returns the path and the directory stays with its file: {stays}")
+}
+
+func many(root: Path) unsafe {
+    var threads: Vector<Thread<Vector<String>>> = []
+    for _ in 0..THREADS {
+        try! threads.push(try! Thread.spawn { [root] in
+            var held: Vector<TemporaryDirectory> = []
+            var paths: Vector<String> = []
+            for _ in 0..EACH {
+                let scratch = try! TemporaryDirectory.create(prefix: "many", inside: root)
+                try! paths.push(scratch.path().shown())
+                try! held.push(move scratch)
+            }
+            move paths
+        })
+    }
+    var all: Set<String> = Set()
+    var count = 0
+    var gone = true
+    for index in 0..THREADS {
+        for path in threads[index].join() {
+            count += 1
+            let _ = try! all.insert(path)
+            if exists(Path(s: path)) { gone = false }
+        }
+    }
+    print("200 made at once by 4 threads: {count} different, all gone: {all.len() == count && count == THREADS * EACH && gone}")
+}
+
+// One child that is this program, run as `mode ROOT`: what it printed and how it ended.
+func child(mode: String, root: Path) unsafe -> (String, String, Int) {
+    var command = Command(program: try! Env.executable_path())
+    try! command.arg(mode)
+    try! command.arg(root.shown())
+    command.pipe_stdout()
+    command.pipe_stderr()
+    let output = try! command.output()
+    (output.stdout.trim(), output.stderr, output.exit_code as Int)
+}
+
+func no_drop(root: Path) unsafe {
+    let after_panic = child("child_panic", root)
+    print("a panic leaves it: {exists(Path(s: after_panic.0)) && after_panic.2 != 0}")
+    let after_thread = child("child_thread_panic", root)
+    print("a panic on another thread leaves it: {exists(Path(s: after_thread.0)) && after_thread.2 != 0}")
+    let after_exit = child("child_exit", root)
+    print("Process.exit leaves it: {exists(Path(s: after_exit.0)) && after_exit.2 == 3}")
+    print("-- a drop that fails")
+    if probe_is_root() == 1 {
+        print("it panics naming the path and the reason, and the directory stays: true")
+        return
+    }
+    let stuck = child("child_stuck", root)
+    let place = Path(s: stuck.0)
+    let says = stuck.1.contains(stuck.0) && stuck.1.contains("permission denied") && stuck.2 != 0
+    let stays = exists(place)
+    try! File.set_mode(place.join("c"), PRIVATE)
+    print("it panics naming the path and the reason, and the directory stays: {says && stays}")
+}
+
+func make_in(root: Path, panics: Bool) unsafe -> Result<TemporaryDirectory, SystemError> {
+    let scratch = try TemporaryDirectory.create(prefix: "child", inside: root)
+    try fill(scratch.path(), 1)
+    print(scratch.path().shown())
+    move scratch
+}
+
+func fail_in_thread() {
+    panic("a panic on another thread")
+}
+
+func main() unsafe -> Int {
+    let mode = argument_or(1, "")
+    let given = Path(s: argument_or(2, "/nowhere"))
+    if mode == "child_panic" {
+        let scratch = try! make_in(given, true)
+        panic("a panic with a directory held")
+    }
+    if mode == "child_thread_panic" {
+        let scratch = try! make_in(given, true)
+        var thread = try! Thread.spawn { fail_in_thread() }
+        thread.join()
+        return 0
+    }
+    if mode == "child_exit" {
+        let scratch = try! make_in(given, true)
+        Process.exit(3)
+    }
+    if mode == "child_stuck" {
+        let scratch = try! make_in(given, true)
+        try! File.set_mode(scratch.path().join("c"), 0)
+        return 0
+    }
+
+    let root = Path(s: "/tmp/saw_temporary_{getpid()}")
+    try! Directory.create(root)
+    let work = Directory.current()
+    print("-- gone")
+    the_ends(root)
+    print("-- links")
+    links(root)
+    print("-- permissions")
+    permissions(root)
+    print("-- names")
+    names(root)
+    print("-- places")
+    places(root)
+    print("-- names taken")
+    taken(root)
+    print("-- cancelled")
+    cancelled_drop(root)
+    print("-- moved away")
+    moved(root)
+    print("-- swapped at one moment")
+    swapped(root)
+    print("-- a failure")
+    unreadable(root)
+    print("-- keep")
+    kept(root)
+    print("-- threads")
+    many(root)
+    print("-- no drop")
+    no_drop(root)
+    try! Directory.set_current(try! work)
+    try! Directory.remove_all(root)
+    0
+}

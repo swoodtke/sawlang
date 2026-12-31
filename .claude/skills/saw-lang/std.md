@@ -130,7 +130,12 @@ func main() {
   `Result<WalkedEntry, SystemError>` over everything below it, sorted, no link followed;
   an unreadable directory is an `Err` item and the walk goes on; `var walk = try
   Directory.walk(p); for item in walk { … walk.skip() }` leaves out the directory that came
-  last. A path from a walk may lead elsewhere later: hold directories for `rm -r`. `Directory.exists` is false for a file,
+  last. A path from a walk may lead elsewhere later: hold directories for `rm -r`.
+  `TemporaryDirectory.create(prefix:, inside:)` (`std.directory`) is a `0o700` directory that
+  goes with all in it when the value is dropped (scope end, `try`, a holding struct); `path()`,
+  `remove()` (reports), `keep()` (consumes, lets it stay). Its drop panics naming a failure; a
+  panic, `Process.exit` and a signal leave it. A temporary file is `scratch.path().join(name)`.
+  `Directory.exists` is false for a file,
   `File.exists` true for either. A `Path` holds the bytes of a name,
   UTF-8 or not, and has `join`, `parent`, `canonical`, `to_string()` (text or
   `InvalidUtf8`) and `shown()` (for a message). `file_name`, `stem` and

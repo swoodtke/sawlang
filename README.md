@@ -716,6 +716,8 @@ modules do.
   that no link swapped in meanwhile can lead out of. `Directory.walk(path)` is an iterator over
   everything below a path, by name and following no link: `for item in try Directory.walk(path)`,
   each item an entry or the failure to read a directory, with `walk.skip()` to leave a directory out.
+  `TemporaryDirectory.create()` makes a private directory that is removed with all that is in it
+  when the value goes, at any end of its scope.
   `SystemText` holds an argument or a file name that may not be UTF-8:
   `Env.system_args()` returns every argument as the system gave it, where
   `Env.args()` fails for one that is not UTF-8. `Env.variables()` lists the

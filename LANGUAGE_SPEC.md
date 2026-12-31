@@ -19476,6 +19476,26 @@ that another program adds to after the walk listed it is not listed again: its
 removal finds it not empty and the walk ends there with `DirectoryNotEmpty`. A task
 cancelled before the walk looks at its next entry ends it there with `Interrupted`.
 
+`TemporaryDirectory.create(prefix:, inside:)` makes a directory that goes with all that is
+in it when its value is dropped: at the end of its scope, at an early `return` or `try`, and
+with the value that holds it. It is made new, under a name no other directory had (`prefix`,
+a `-`, then letters and digits; a name that is taken is tried again, and the call ends in
+`AlreadyExists` after a bounded number of them), with the permissions `0o700` whatever the
+creation mask, in `inside`, else in the directory `TMPDIR` names, else in `/tmp`. Its path is
+absolute from the start, so a change of the working directory moves nothing. A `prefix` with a
+`/` or a NUL byte is `InvalidArgument`, a place that is not there is `NotFound` and a `TMPDIR`
+that is not UTF-8 is `InvalidUtf8`. The removal is `remove_all`'s walk: it follows no link, so
+what a link in the directory leads to stays, and a drop in a cancelled task removes everything
+without asking whether the task is cancelled. It removes the directory it made and no other: a
+directory that the program moved away is nothing to remove (`remove` and the drop are `Ok`,
+and what moved stays where it is), and what somebody put at its path, another directory or a
+link, stays whole. `path()` returns the path, `remove()` removes now and reports a failure,
+`keep()` lets the directory stay and returns its path. The drop that cannot remove panics,
+naming the path and the reason (the usual cause is a child still writing in it, so end the
+child first). A panic runs no drop, so after one, `Process.exit`, `Command.exec` or a signal
+that ends the process, the directory stays. A temporary file is a file in one:
+`scratch.path().join("name")`.
+
 `Directory.walk(path)` begins a walk of everything below `path`, without `path` itself. It
 is `Err(SystemError)`, as `Directory.open` is, when `path` cannot be read. Otherwise it is a
 `DirectoryWalk`, an `Iterator` whose items are `Result<WalkedEntry, SystemError>`: the
