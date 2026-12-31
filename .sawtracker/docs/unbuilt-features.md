@@ -4,7 +4,7 @@ Dec 31, on main after v0.45.0. 137 small programs, each run; every "not yet" in 
 
 ## Decisions wanted
 
-"Yes to all" is enough.
+**Ruled, Dec 31: yes to all four.** `Char` goes as the one scalar it was; characters as people see them, one or more scalars, are kept as a wish of their own (SL-1537).
 
 1. **Take these out of the spec instead of building them?** *Yes.* `macro` and `@derive` (`@synthesize` does it); compile-time reflection, `T.fields()`; `const func` (`constexpr` is the built spelling); `where` clauses (bounds are written in the `<…>`); `Int128`, `Float32` and `Char` (`Scalar` is the character); `import package.x` and `import parent.x` (a full path does it, and nobody uses them). None has a design, or a user in our code, sawos or sawbox. `Float32` can come back when somebody needs it for a graphics or audio format.
 2. **A generic `a <= b` with a NaN is `false`?** *Yes.* It is what `Float` itself answers, and what the spec says of every ordering operator. The compiler refuses the generic form today, waiting for this answer.

@@ -5,11 +5,12 @@
   "title": "What Saw specifies and sawc does not build yet",
   "author": "agent:claude-sawlang",
   "created": "1798731162",
-  "updated": "1798731162",
-  "revision": 1,
-  "sequence": 15441,
+  "updated": "1798739035",
+  "revision": 2,
+  "sequence": 15483,
   "history": [
-    {"revision":1,"author":"agent:claude-sawlang","created":"1798731162","summary":"A sweep of Dec 31: what is missing, in which order to build it, and what to take out of the spec","blob":"dbeb1b4c39f3bed5fdda86abbaddbdcd040eab69","request_id":"pid-44751-1798731162-6000"}
+    {"revision":1,"author":"agent:claude-sawlang","created":"1798731162","summary":"A sweep of Dec 31: what is missing, in which order to build it, and what to take out of the spec","blob":"dbeb1b4c39f3bed5fdda86abbaddbdcd040eab69","request_id":"pid-44751-1798731162-6000"},
+    {"revision":2,"author":"agent:claude-sawlang","created":"1798739035","summary":"","blob":"4452521398bc519e89b4920d0601f7f99ffa7721","request_id":"pid-95876-1798739035-9000"}
   ],
   "threads": []
 }
