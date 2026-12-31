@@ -763,7 +763,8 @@ modules do.
   `working_directory`, sets, removes or clears its environment variables, and can
   `pass` it an open file or socket, which no other child gets.
   `Process.exit(code:)` ends the program.
-- **std.time**: `Instant` and `unix_timestamp`.
+- **std.time**: `Instant`, `unix_timestamp`, and `Timestamp`, which prints as RFC 3339
+  in UTC and gives its `DateTime` by `utc()`.
 - **std.json**, **std.cbor**, **std.serialize**: `JsonValue` with `parse` and
   `to_json_string`, deterministic CBOR (RFC 8949), and the `Serialize` /
   `Deserialize` seam with `@synthesize` derivation.

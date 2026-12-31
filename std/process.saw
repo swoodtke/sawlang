@@ -3284,6 +3284,27 @@ extension Child {
     /// files may be refused them, and the wait then looks on a timer. Every one of
     /// them is closed whether the wait ends, fails or is cancelled.
     ///
+    /// Children that lie in a struct of the program's own are held there as an `Arc<Child>`,
+    /// and each wait is given a list of them made by `map`, as the second example does;
+    /// `ended.index` is then the index in the struct's list. A shared child has its pipes taken
+    /// out first and cannot be `detach`ed.
+    ///
+    /// ```saw
+    /// import std.process.{Child, Command}
+    /// import std.systemerror.{SystemError}
+    ///
+    /// struct Job: NoCopy { child: Arc<Child>, name: String }
+    ///
+    /// func main() -> Result<Void, SystemError> {
+    ///     var jobs: Vector<Job> = []
+    ///     var command = Command(program: "true")
+    ///     try! jobs.push(Job(child: try! Arc(value: try command.spawn()), name: "first"))
+    ///     let ended = try Child.wait_first(&(try! jobs.map { job in job.child })[..])
+    ///     print("{jobs[ended.index].name}: {ended.status}")
+    ///     // prints: first: exited with code 0
+    /// }
+    /// ```
+    ///
     /// Returns `Err(SystemError)` of kind `InvalidArgument` for an empty slice, since
     /// a program whose list of children ran out has nothing to wait for and
     /// decides what that means. Returns one naming the child's program when the

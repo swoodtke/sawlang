@@ -110,3 +110,139 @@ extension Timestamp {
         Timestamp(seconds: seconds, nanoseconds: nanoseconds as Int32)
     }
 }
+
+static DAY_SECONDS: Int64 = 86_400
+static HOUR_SECONDS: Int64 = 3_600
+static MINUTE_SECONDS: Int64 = 60
+// The days from the first of March of year 0, where a year that begins in March begins, to the epoch.
+static EPOCH_DAY: Int64 = 719_468
+// The days of 400 years, after which the calendar begins again.
+static CYCLE_DAYS: Int64 = 146_097
+
+/// A date and a time of day by the Gregorian calendar, with no zone.
+///
+/// It prints as `2026-12-30T13:38:01`, with three, six or nine digits behind a point when there
+/// is a part of a second: the fewest of the three that keep every digit. A year outside 0 to
+/// 9999 has a sign, as in `-0044-03-15T12:00:00` and `+12345-01-01T00:00:00`.
+///
+/// ```saw
+/// import std.time.{Timestamp}
+///
+/// func main() {
+///     let moment = Timestamp(seconds: 1_798_637_881, nanoseconds: 250_000_000)
+///     assert(moment.utc().to_string() == "2026-12-30T13:38:01.250", "the part of a second")
+///     assert(moment.to_string() == "2026-12-30T13:38:01.250Z", "RFC 3339")
+/// }
+/// ```
+@synthesize
+public struct DateTime: Equatable {
+    year: Int64
+    /// 1 to 12.
+    month: Int
+    /// 1 to 31.
+    day: Int
+    /// 0 to 23.
+    hour: Int
+    /// 0 to 59.
+    minute: Int
+    /// 0 to 59: no `Timestamp` has a leap second.
+    second: Int
+    /// 0 to 999_999_999.
+    nanosecond: Int
+}
+
+extension Timestamp {
+    /// Returns the date and the time of day in UTC.
+    ///
+    /// The calendar is the Gregorian one, run backward and forward without end, and it needs no
+    /// clock and no system: it answers for every `Timestamp`, `Int64.min` seconds and
+    /// `Int64.max` seconds included, and in a program built for 32 bits. A `nanoseconds` outside
+    /// 0 to 999_999_999, which only a `Timestamp` built by hand has, is carried into the seconds.
+    /// For another zone add its distance to `seconds` first.
+    ///
+    /// ```saw
+    /// import std.time.{Timestamp}
+    ///
+    /// func main() {
+    ///     let today = Timestamp(seconds: 1_798_637_881, nanoseconds: 0).utc()
+    ///     assert(today.year == 2026 && today.month == 12 && today.day == 30, "the day")
+    /// }
+    /// ```
+    public func utc(&self) -> DateTime {
+        let (carried, nanosecond) = time_divided(self.nanoseconds as Int64, NANOS_PER_SECOND)
+        let (days, rest) = time_divided(self.seconds, DAY_SECONDS)
+        // A second taken from or given to a day by nanoseconds outside their range.
+        let (more, second_of_day) = time_divided(rest + carried, DAY_SECONDS)
+        let (cycle, day_of_cycle) = time_divided(days + more + EPOCH_DAY, CYCLE_DAYS)
+        // A year that begins in March has its leap day last.
+        let year = (day_of_cycle - day_of_cycle / 1_460 + day_of_cycle / 36_524 - day_of_cycle / 146_096) / 365
+        let day_of_year = day_of_cycle - (365 * year + year / 4 - year / 100)
+        let month = (5 * day_of_year + 2) / 153
+        DateTime(year: year + cycle * 400 + (if month >= 10 { 1 as Int64 } else { 0 as Int64 }),
+                 month: (if month < 10 { month + 3 } else { month - 9 }) as Int,
+                 day: (day_of_year - (153 * month + 2) / 5 + 1) as Int,
+                 hour: (second_of_day / HOUR_SECONDS) as Int,
+                 minute: (second_of_day / MINUTE_SECONDS % 60) as Int,
+                 second: (second_of_day % 60) as Int,
+                 nanosecond: nanosecond as Int)
+    }
+}
+
+// The floor of the quotient and the rest, which is never negative: `/` rounds toward zero, so
+// a negative value is one quotient lower than it.
+func time_divided(value: Int64, by: Int64) -> (Int64, Int64) {
+    let rest = value % by
+    if rest < (0 as Int64) {
+        return (value / by - 1, rest + by)
+    }
+    (value / by, rest)
+}
+
+func time_append_digits(value: Int64, width: Int, into: &var StringBuilder) {
+    let digits = value.to_string()
+    for _ in 0..(width - digits.len()).max(0) { try! into.append("0") }
+    try! into.append(digits)
+}
+
+extension DateTime: Printable {
+    /// Writes `2026-12-30T13:38:01`, then a point and three, six or nine digits when there is a
+    /// part of a second.
+    public func format(&self, into: &var StringBuilder) {
+        if self.year < (0 as Int64) {
+            try! into.append("-")
+        } else if self.year > (9_999 as Int64) {
+            try! into.append("+")
+        }
+        time_append_digits(if self.year < (0 as Int64) { (0 as Int64) - self.year } else { self.year }, 4, &var into)
+        try! into.append("-")
+        time_append_digits(self.month as Int64, 2, &var into)
+        try! into.append("-")
+        time_append_digits(self.day as Int64, 2, &var into)
+        try! into.append("T")
+        time_append_digits(self.hour as Int64, 2, &var into)
+        try! into.append(":")
+        time_append_digits(self.minute as Int64, 2, &var into)
+        try! into.append(":")
+        time_append_digits(self.second as Int64, 2, &var into)
+        if self.nanosecond == 0 {
+            return
+        }
+        try! into.append(".")
+        if self.nanosecond % 1_000_000 == 0 {
+            time_append_digits((self.nanosecond / 1_000_000) as Int64, 3, &var into)
+        } else if self.nanosecond % 1_000 == 0 {
+            time_append_digits((self.nanosecond / 1_000) as Int64, 6, &var into)
+        } else {
+            time_append_digits(self.nanosecond as Int64, 9, &var into)
+        }
+    }
+}
+
+/// Prints the moment in UTC, as RFC 3339 has it: `2026-12-30T13:38:01Z`, with the part of a
+/// second as `DateTime` prints it.
+extension Timestamp: Printable {
+    public func format(&self, into: &var StringBuilder) {
+        self.utc().format(&var into)
+        try! into.append("Z")
+    }
+}

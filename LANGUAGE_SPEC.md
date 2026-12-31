@@ -19960,6 +19960,18 @@ span methods panic rather than report a negative one: `elapsed` if the monotonic
 clock stepped backward, `duration_since` if `earlier` is in fact the later of
 the two.
 
+`Timestamp.utc()` returns the `DateTime` of a `Timestamp` in UTC: `year` (an
+`Int64`), `month`, `day`, `hour`, `minute`, `second` and `nanosecond`, by the
+Gregorian calendar run backward and forward without end. It answers for every
+`Timestamp`, `Int64.min` and `Int64.max` seconds included, and a `nanoseconds`
+outside 0 to 999,999,999, which only a `Timestamp` built by hand has, is carried
+into the seconds. A `Timestamp` and a `DateTime` are `Printable`: a `Timestamp`
+prints in UTC as RFC 3339 (`2026-12-30T13:38:01Z`), and a `DateTime` prints the
+same without the `Z`. A part of a second follows a point as three, six or nine
+digits, the fewest that keep every one; a year outside 0 to 9999 has a sign
+(`-0044-03-15T12:00:00Z`, `+12345-01-01T00:00:00Z`). No zone, weekday, format
+string or reading of a date from text exists.
+
 ### Profiles (hosted and freestanding)
 
 **Status: implemented.** `sawc build --freestanding` writes an ELF object: for

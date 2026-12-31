@@ -6,3 +6,6 @@ std/float.saw	date	SPE 2021	a paper citation's year, not a dated note
 compiler/lex/src/lib.saw	history	previously emitted	token order, not history
 std/task.saw	numbers.line	worker.saw:21	quoted program output in an example
 tools/gate_jobs.py	numbers.count	75%	the stated core budget the module implements, not a statistic
+std/time.saw	date	2026-12-30T13:38:01.250"	an example that shows the text of a moment, which is a date
+std/time.saw	date	today.year == 2026	an example that shows the year of a moment
+std/time.saw	date	2026-12-30T13:38:01.250Z"	an example that shows the text of a moment, which is a date

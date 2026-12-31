@@ -17,7 +17,7 @@ Files, directories, environment, processes, sockets, signals, `std.console` and
 | `std.systemerror` | `SystemError`, `SystemErrorKind`: what the modules above fail with |
 | `std.net` | `TcpListener`, `TcpStream`, `IoError`, `IoErrorKind` |
 | `std.duration` | `Timed`, what a call with a `timeout:` returns; `std.net` gives it too |
-| `std.signal`, `std.time` | `Signal`, `SignalWatch`; `Instant`, `unix_timestamp` |
+| `std.signal`, `std.time` | `Signal`, `SignalWatch`; `Instant`, `Timestamp`, `DateTime`, `unix_timestamp` |
 | `std.data` | `Data`, and `"text".to_data()` |
 | `std.json`, `std.cbor`, `std.serialize` | encoders, decoders, `JsonValue`; the traits and errors behind them |
 | `std.fixedbuf` | `FixedBuf<N>`, `FixedStringBuilder<N>`: no allocation |
@@ -96,7 +96,7 @@ func main() {
 - `File.metadata(path)` gives `kind`, `size`, `mode`, `links`, `owner`,
   `group`, `device`, `inode`, `allocated` and the times `accessed`, `modified`
   and `changed`, each a `std.time.Timestamp` (`seconds`, `nanoseconds`; ordered,
-  hashable), and `created`, a `Timestamp?`. A link is reported as itself unless
+  hashable; `utc()` gives its `DateTime`, and it prints as RFC 3339 in UTC, `2026-12-30T13:38:01.250Z`), and `created`, a `Timestamp?`. A link is reported as itself unless
   `follow_links: true`; `file.metadata()` asks the open file. `a.is_same_file(&b)`
   tells two names of one file. A `match` over `FileKind` ends in `case _`.
   `File.permits(path, FileAccess.Read)` is `Ok(false)` for a refusal;
