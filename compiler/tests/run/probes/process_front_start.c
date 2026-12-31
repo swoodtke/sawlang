@@ -103,6 +103,16 @@ long probe_open_fds(long pid) {
 
 long probe_fd(long at) { return at >= 0 && at < FD_LIST_MAX ? fd_list[at] : -1; }
 
+/* Whether this is an x86_64 program under Rosetta. Its threads may block inside it for ever when one of them
+ * starts programs beside another that does too, so the scene of the launching thread is left out there. */
+long probe_emulated(void) {
+#if defined(__linux__) && defined(__x86_64__)
+    return access("/proc/sys/fs/binfmt_misc/rosetta", F_OK) == 0 || access("/run/rosetta/rosetta", F_OK) == 0;
+#else
+    return 0;
+#endif
+}
+
 static volatile long launches_done;
 static volatile long launches_stop;
 

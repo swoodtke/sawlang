@@ -45,6 +45,7 @@ extern "C" {
     func probe_stop_in_child(on: Int) safe
     func probe_open_fds(pid: Int) safe -> Int
     func probe_fd(at: Int) safe -> Int
+    func probe_emulated() safe -> Int
     func probe_launch_counted() safe
     func probe_launches() safe -> Int
     func probe_launches_stop(on: Int) safe
@@ -438,11 +439,13 @@ func front_main() unsafe -> Result<Void, SystemError> {
 
     // Another thread starts programs that ignore a signal (a launch that waits for its report pipe to close)
     // while such a child stands stopped: they go on. A round that sees none go on within its bound is stuck.
-    probe_launches_stop(0)
+    // Under Rosetta there is no other thread and no round (`probe_emulated`), and the line says nothing.
+    let rounds = if probe_emulated() != 0 { 0 } else { 40 }
+    probe_launches_stop(if rounds == 0 { 1 } else { 0 })
     var launcher = try! Thread.spawn { launching() }
     probe_nap(100)
     var stuck = 0
-    for _ in 0..40 {
+    for _ in 0..rounds {
         if stuck > 0 { break }
         var round = Command(program: "/usr/bin/true")
         round.new_process_group()

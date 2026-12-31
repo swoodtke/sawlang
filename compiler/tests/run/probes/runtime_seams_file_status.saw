@@ -151,7 +151,8 @@ func run(dir: String) unsafe {
     report("fifo", at(dir, "fifo"), NO_FOLLOW)
     report("socket", at(dir, "sock"), NO_FOLLOW)
     if HELD < 0 {
-        report("character device", "/dev/null", NO_FOLLOW)
+        // Not `/dev/null`: a write to it by any program changes its times between the two readings.
+        report("character device", "/dev/zero", NO_FOLLOW)
     }
     if let device = probe_block_device() && HELD < 0 {
         let buffer = probe_buffer()

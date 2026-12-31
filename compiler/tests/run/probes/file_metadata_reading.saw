@@ -273,7 +273,8 @@ func run(dir: String) unsafe {
     by_path("a link that leads nowhere, not followed", dangling, false)
     by_path("fifo", fifo, false)
     by_path("socket", "{dir}/sock", false)
-    by_path("character device", "/dev/null", false)
+    // Not `/dev/null`: a write to it by any program changes its times between the two readings.
+    by_path("character device", "/dev/zero", false)
     block_device()
     by_path("the working directory", "/", false)
 
