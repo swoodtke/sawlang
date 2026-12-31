@@ -455,9 +455,10 @@ def run():
         if replaying:
             parts.append((replay_lanes, [], {}))
         records = None
+        refused = []
         with gate_jobs.budget():
             if gate_jobs.jobs() >= 2:
-                threads = [threading.Thread(target=_on_token, args=part) for part in checks]
+                threads = [threading.Thread(target=_on_token, args=part + (refused,)) for part in checks]
                 for t in threads:
                     t.start()
             else:
@@ -468,6 +469,10 @@ def run():
                 records = replay_lanes(parts[-1][1], parts[-1][2], progress=sys.stderr)
             for t in threads:
                 t.join()
+            # A check the budget could not hold a token for, because it was
+            # gone, runs here on this process's own token, one at a time.
+            for check, part_failures, part_counts in refused:
+                check(part_failures, part_counts)
         for _, part_failures, part_counts in parts:
             failures += part_failures
             counts.update(part_counts)
@@ -476,8 +481,11 @@ def run():
     return failures, counts
 
 
-def _on_token(check, part_failures, part_counts):
+def _on_token(check, part_failures, part_counts, refused):
     token = gate_jobs.acquire()
+    if token is None:
+        refused.append((check, part_failures, part_counts))
+        return
     try:
         check(part_failures, part_counts)
     finally:

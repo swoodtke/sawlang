@@ -1,0 +1,104 @@
+// A `catch` with no `try` before its call is refused with a message that says
+// the `catch` belongs to a `try`, in every position a value may stand in. A `try`
+// inside the call's own brackets, or in the element before, is not the one it could belong to.
+// EXPECT: error
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_without_try.saw:27:32 `catch` belongs to a `try`
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_without_try.saw:31:32 `catch` belongs to a `try`
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_without_try.saw:35:31 `catch` belongs to a `try`
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_without_try.saw:40:28 `catch` belongs to a `try`
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_without_try.saw:44:35 `catch` belongs to a `try`
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_without_try.saw:50:38 `catch` belongs to a `try`
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_without_try.saw:56:38 `catch` belongs to a `try`
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_without_try.saw:60:26 `catch` belongs to a `try`
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_without_try.saw:64:27 `catch` belongs to a `try`
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_without_try.saw:70:24 `catch` belongs to a `try`
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_without_try.saw:75:9 `catch` belongs to a `try`
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_without_try.saw:79:40 `catch` belongs to a `try`, and the expression before it does not begin with one
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_without_try.saw:83:54 `catch` belongs to a `try`, and the expression before it does not begin with one
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_without_try.saw:87:44 `catch` belongs to a `try`, and the expression before it does not begin with one
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_without_try.saw:91:39 `catch` belongs to a `try`, and the expression before it does not begin with one
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_without_try.saw:95:51 `catch` belongs to a `try`, and the expression before it does not begin with one
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_without_try.saw:99:58 `catch` belongs to a `try`, and the expression before it does not begin with one
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_without_try.saw:103:79 `catch` belongs to a `try`, and the expression before it does not begin with one
+// EXPECT-ERROR-CONTAINS: put `try` before the call that fails
+
+func in_let(line: String) {
+    let m = pattern.find(line) catch { None }
+}
+
+func in_var(line: String) {
+    var m = pattern.find(line) catch { None }
+}
+
+func in_return(line: String) -> Int {
+    return pattern.find(line) catch { 0 }
+}
+
+func in_assignment(line: String) {
+    var m = 0
+    m = pattern.find(line) catch { 0 }
+}
+
+func in_if_let(line: String) {
+    if let m = pattern.find(line) catch { None } {
+        print(m)
+    }
+}
+
+func in_while_let(line: String) {
+    while let m = pattern.find(line) catch { None } {
+        print(m)
+    }
+}
+
+func in_guard_let(line: String) {
+    guard let m = pattern.find(line) catch { None } else { return }
+}
+
+func in_argument(line: String) {
+    g(pattern.find(line) catch { 0 })
+}
+
+func in_condition(line: String) {
+    if pattern.find(line) catch { false } {
+        print(1)
+    }
+}
+
+func last_in_block(line: String) -> Int {
+    pattern.find(line) catch { 0 }
+}
+
+func on_the_next_line(line: String) {
+    let m = pattern.find(line)
+        catch { None }
+}
+
+func after_an_inner_optional_try(line: String) {
+    let m = f(try? pattern.find(line)) catch { None }
+}
+
+func after_an_inner_try_with_its_catch(line: String) {
+    let m = f(try pattern.find(line) catch { None }) catch { None }
+}
+
+func after_a_closure_with_a_try(line: String) {
+    let m = f({ try! pattern.find(line) }) catch { None }
+}
+
+func after_parentheses(line: String) {
+    let m = (try? pattern.find(line)) catch { None }
+}
+
+func after_a_try_in_the_argument_before(line: String) {
+    h(try? pattern.find(line), pattern.find(line) catch { None })
+}
+
+func after_a_try_in_the_element_before(line: String) {
+    let m = [try! pattern.find(line), pattern.find(line) catch { None }]
+}
+
+func after_a_field_with_its_own_catch(line: String) {
+    let p = P(x: try pattern.find(line) catch { None }, y: pattern.find(line) catch { None })
+}

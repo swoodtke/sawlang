@@ -1,0 +1,48 @@
+// A `catch` where a name, a pattern, a type or a declaration is wanted is
+// refused with the message of the construct, as for any other word there: no
+// expression has ended, so the `catch` has nothing to be told about its `try`.
+// EXPECT: error
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_where_a_name_is_wanted.saw:17:9 expected the binding's name
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_where_a_name_is_wanted.saw:20:21 expected a parameter name
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_where_a_name_is_wanted.saw:25:14 expected a pattern
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_where_a_name_is_wanted.saw:29:16 expected a name
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_where_a_name_is_wanted.saw:32:6 expected the function's name
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_where_a_name_is_wanted.saw:36:12 expected a type
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_where_a_name_is_wanted.saw:40:9 expected the binding's name
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_where_a_name_is_wanted.saw:45:17 expected an expression
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_where_a_name_is_wanted.saw:48:1 expected a declaration
+
+func let_name() {
+    let catch = 1
+}
+
+func parameter_name(catch: Int) {
+}
+
+func case_pattern(x: Int) {
+    match x {
+        case catch -> 1,
+    }
+}
+
+extension Foo: catch {
+}
+
+func catch() {
+}
+
+func type_position() {
+    let x: catch = 1
+}
+
+func for_name() {
+    for catch in values() {
+    }
+}
+
+func after_an_operator() {
+    let x = 1 + catch
+}
+
+catch { 1 }

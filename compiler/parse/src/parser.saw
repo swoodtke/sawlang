@@ -603,6 +603,8 @@ public struct Checkpoint {
     lifted_brace: Int
     dropped: Int
     catchless_try: Int
+    expression_end: Int
+    try_kind: Int
 }
 
 public struct Parser {
@@ -717,6 +719,13 @@ public struct Parser {
     // `catch` after the statement is then refused as outside its extent
     // (syntax.rule.try-extent).
     private catchless_try: Int
+    // The token position where the last postfix expression, `try` expression
+    // or `try` block ended, or -1: only a `catch` there has an expression to
+    // follow, so only there is it a `catch` without its `try`.
+    private expression_end: Int
+    // What the statement's last `try` that takes no `catch` was: 1 for `try?`,
+    // 2 for `try!`, 3 for a `try` that has its `catch` already, or 0.
+    private try_kind: Int
     // How many depth refusals the parse has met, speculations included, and
     // the opener of the last.
     private depth_refusals: Int
@@ -779,7 +788,7 @@ public func new_parser(builder: TreeBuilder, tokens: Vector<ParseToken>,
                         head_brace: -1, head_start: -1, head_follow: TokenKind.LBrace,
                         shadow_brace: -1, lifted_brace: -1, primed: false,
                         spine_alts: Vector<Alt>(), spine_count: 0, literal_arm: -1,
-                        catchless_try: -1, depth_refusals: 0,
+                        catchless_try: -1, expression_end: -1, try_kind: 0, depth_refusals: 0,
                         depth_opener: -1, interface: false,
                         dropped_declarations: Vector<DroppedDeclaration>(), accounted: 0,
                         own_generics: false)
@@ -1268,6 +1277,8 @@ extension Parser {
     //     spine_count: restored
     //     literal_arm: restored
     //     catchless_try: restored
+    //     expression_end: restored
+    //     try_kind: restored
     //     depth_refusals: kept, because it only counts up, so a speculation sees the refusals of those nested in it
     //     depth_opener: kept, because it names the opener a depth refusal a restore undid is reported at
     //     interface: unchanged, because only parse_interface_file writes it, before the parse begins
@@ -1298,7 +1309,8 @@ extension Parser {
                                literal_arm: self.literal_arm, head_brace: self.head_brace,
                                head_start: self.head_start, head_follow: self.head_follow,
                                shadow_brace: self.shadow_brace, lifted_brace: self.lifted_brace,
-                               dropped: self.dropped, catchless_try: self.catchless_try)
+                               dropped: self.dropped, catchless_try: self.catchless_try,
+                               expression_end: self.expression_end, try_kind: self.try_kind)
         self.speculating = self.speculating + 1
         saved
     }
@@ -1344,6 +1356,8 @@ extension Parser {
         self.shadow_brace = saved.shadow_brace
         self.lifted_brace = saved.lifted_brace
         self.catchless_try = saved.catchless_try
+        self.expression_end = saved.expression_end
+        self.try_kind = saved.try_kind
     }
 
     // Keeps what the speculation since `saved` parsed.
@@ -1524,8 +1538,57 @@ extension Parser {
                                "a shift is two `<` or two `>` with no space between them",
                                "write `<<` or `>>`, or parenthesize a comparison")
         }
+        if self.kind() == TokenKind.Catch && self.follows_expression() {
+            return self.refuse_catch()
+        }
         let told = if hint.len() > 0 { hint } else { self.gap_hint() }
         self.report(None, self.pos, message, told)
+        false
+    }
+
+    // Whether only line breaks stand between the end of the last expression
+    // and the current token, which is where a `catch` has an expression to
+    // follow. Anywhere else a name, a pattern or a declaration is wanted, and
+    // the plain message says so.
+    func follows_expression(&self) -> Bool {
+        var at = self.expression_end
+        if at < 0 {
+            return false
+        }
+        while at < self.pos && self.tokens[at].kind == TokenKind.Newline {
+            at = at + 1
+        }
+        at == self.pos
+    }
+
+    // A `catch` after an expression where the productions stop: it belongs to
+    // a `try` that parsed without it (syntax.rule.try-extent), to a `try?`
+    // or `try!`, which take none, to a `try` that has its `catch`, or to no
+    // `try`, in which case the message names where the `try` goes. Every
+    // plain error at a `catch` that follows an expression comes through
+    // `error_hinted`, whatever construct it ended.
+    func refuse_catch(&var self) -> Bool {
+        if self.try_kind == 1 {
+            self.report(None, self.pos, "`try?` gives an Optional, so it takes no `catch`",
+                        "handle the error with `try f() catch \{ 0 \}`, or give the Optional a default: `try? f() ?? 0`")
+            return false
+        }
+        if self.try_kind == 2 {
+            self.report(None, self.pos, "`try!` stops the program on an error, so it takes no `catch`",
+                        "handle the error with `try f() catch \{ 0 \}`, or drop the `catch`")
+            return false
+        }
+        if self.try_kind == 3 {
+            return self.error_by(Rule.Rule_TryExtent, "a `try` takes one `catch`",
+                                 "handle every error in the one block: `try f() catch \{ … \}`")
+        }
+        if self.catchless_try >= 0 {
+            return self.error_by(Rule.Rule_TryExtent,
+                                 "`try` applies to the prefix expression after it, so no `catch` follows the expression it began",
+                                 "catch on the `try` itself, `try f() catch \{ … \}`, and convert its value after")
+        }
+        self.report(None, self.pos, "`catch` belongs to a `try`, and the expression before it does not begin with one",
+                    "put `try` before the call that fails, where the value is used: `let x = try f() catch \{ 0 \}`")
         false
     }
 
@@ -4833,6 +4896,10 @@ extension Parser {
         self.rejected_list = -1
         self.head_brace = -1
         self.catchless_try = -1
+        // A `catch` that starts a line goes on with the statement above it.
+        if self.kind() != TokenKind.Catch {
+            self.try_kind = 0
+        }
     }
 
     // A refusal unit's items, statements and top-level items alike, separated
@@ -4954,9 +5021,7 @@ extension Parser {
             return self.refuse_target()
         }
         if kind == TokenKind.Catch && self.catchless_try >= 0 {
-            return self.error_by(Rule.Rule_TryExtent,
-                                 "`try` applies to the prefix expression after it, so no `catch` follows the expression it began",
-                                 "catch on the `try` itself, `try f() catch \{ … \}`, and convert its value after")
+            return self.refuse_catch()
         }
         self.error("two statements on one line need a `;` between them")
     }
@@ -9117,9 +9182,18 @@ extension Parser {
             }
         } else if alt == Alt.Expr_Try_Propagate && not routed {
             self.catchless_try = open
+            self.try_kind = 0
         }
         if routed {
             alt = Alt.Expr_Try_Route
+        }
+        self.expression_end = self.pos
+        if alt == Alt.Expr_Try_Optional {
+            self.try_kind = 1
+        } else if alt == Alt.Expr_Try_Force {
+            self.try_kind = 2
+        } else if alt == Alt.Expr_Try_Catch {
+            self.try_kind = 3
         }
         self.see(Alt.Expr_Prefix_Try)
         self.see(alt)
@@ -9182,6 +9256,8 @@ extension Parser {
         if not self.parse_block() {
             return false
         }
+        self.expression_end = self.pos
+        self.try_kind = 3
         self.close(mark, Alt.Expr_TryBlock, start)
         self.leave_level()
         true
@@ -9291,6 +9367,13 @@ extension Parser {
             self.leave_level()
             hops = hops - 1
         }
+        // A `try` inside this expression's brackets, or in the element before it, is not
+        // the one a `catch` after it could belong to: a prefix `try` sets its kind after
+        // its operand. A `try` block that ended here is.
+        if self.expression_end != self.pos {
+            self.try_kind = 0
+        }
+        self.expression_end = self.pos
         true
     }
 

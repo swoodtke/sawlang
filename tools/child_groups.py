@@ -21,6 +21,8 @@ import sys
 import threading
 import time
 
+import gate_jobs
+
 # A test program gets this long between TERM and KILL.
 GRACE_SECONDS = 2.0
 # A child that is itself a runner forwarding to groups of its own needs longer
@@ -189,6 +191,8 @@ def _on_signal(signum, _frame):
             stream.flush()
         except (OSError, ValueError):
             pass
+    # No `finally` of the runner runs from here, so its token directory goes now.
+    gate_jobs.cleanup()
     # Not sys.exit: worker threads would go on starting children while the
     # interpreter waited for them.
     os._exit(128 + signum)

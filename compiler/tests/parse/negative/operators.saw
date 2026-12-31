@@ -65,3 +65,129 @@ func f() {
 func f() {
     let y = x as (A) -> B ?? z
 }
+
+// case: syntax.rule.try-extent/catch-without-a-try-in-a-let
+// No `try` comes before the call, so the `catch` has nothing to belong to.
+func f(line: String) {
+    let m = pattern.find(line) catch { None }
+}
+
+// case: syntax.rule.try-extent/catch-without-a-try-in-a-var
+// No `try` comes before the call, so the `catch` has nothing to belong to.
+func f(line: String) {
+    var m = pattern.find(line) catch { None }
+}
+
+// case: syntax.rule.try-extent/catch-without-a-try-in-a-return
+// No `try` comes before the call, so the `catch` has nothing to belong to.
+func f(line: String) -> Int {
+    return pattern.find(line) catch { 0 }
+}
+
+// case: syntax.rule.try-extent/catch-without-a-try-in-an-assignment
+// No `try` comes before the call, so the `catch` has nothing to belong to.
+func f(line: String) {
+    var m = 0
+    m = pattern.find(line) catch { 0 }
+}
+
+// case: syntax.rule.try-extent/catch-without-a-try-in-an-if-let
+// No `try` comes before the call, so the `catch` has nothing to belong to.
+func f(line: String) {
+    if let m = pattern.find(line) catch { None } {
+        print(m)
+    }
+}
+
+// case: syntax.rule.try-extent/catch-without-a-try-in-a-while-let
+// No `try` comes before the call, so the `catch` has nothing to belong to.
+func f(line: String) {
+    while let m = pattern.find(line) catch { None } {
+        print(m)
+    }
+}
+
+// case: syntax.rule.try-extent/catch-without-a-try-in-a-guard-let
+// No `try` comes before the call, so the `catch` has nothing to belong to.
+func f(line: String) {
+    guard let m = pattern.find(line) catch { None } else { return }
+}
+
+// case: syntax.rule.try-extent/catch-without-a-try-in-an-argument
+// No `try` comes before the call, so the `catch` has nothing to belong to.
+func f(line: String) {
+    g(pattern.find(line) catch { 0 })
+}
+
+// case: syntax.rule.try-extent/catch-without-a-try-in-a-condition
+// No `try` comes before the call, so the `catch` has nothing to belong to.
+func f(line: String) {
+    if pattern.find(line) catch { false } {
+        print(1)
+    }
+}
+
+// case: syntax.rule.try-extent/catch-without-a-try-last-in-a-block
+// No `try` comes before the call, so the `catch` has nothing to belong to.
+func f(line: String) -> Int {
+    pattern.find(line) catch { 0 }
+}
+
+// case: syntax.rule.try-extent/catch-after-a-try-optional
+// `try?` gives an Optional, so no `catch` follows it.
+func f(line: String) {
+    let m = try? pattern.find(line) catch { None }
+}
+
+// case: syntax.rule.try-extent/catch-after-a-try-force
+// `try!` stops the program on an error, so no `catch` follows it.
+func f(line: String) {
+    let m = try! pattern.find(line) catch { None }
+}
+
+// case: syntax.rule.try-extent/second-catch-after-a-try
+// A `try` takes one `catch`.
+func f(line: String) {
+    let m = try pattern.find(line) catch { None } catch { None }
+}
+
+// case: syntax.rule.try-extent/second-catch-after-a-try-block
+// A `try` block takes one `catch`.
+func f(line: String) {
+    let m = try { pattern.find(line) } catch { None } catch { None }
+}
+
+// case: syntax.rule.try-extent/catch-on-the-next-line-without-a-try
+// The expression above has ended, and it does not begin with a `try`.
+func f(line: String) {
+    let m = pattern.find(line)
+        catch { None }
+}
+
+// case: syntax.rule.try-extent/catch-where-a-binding-name-is-wanted
+// A name is wanted, not an expression, so the message is the binding's.
+func f() {
+    let catch = 1
+}
+
+// case: syntax.rule.try-extent/catch-where-a-parameter-name-is-wanted
+// A name is wanted, not an expression, so the message is the parameter's.
+func f(catch: Int) {
+}
+
+// case: syntax.rule.try-extent/catch-where-a-pattern-is-wanted
+// A pattern is wanted, not an expression, so the message is the pattern's.
+func f(x: Int) {
+    match x {
+        case catch -> 1,
+    }
+}
+
+// case: syntax.rule.try-extent/catch-where-a-trait-name-is-wanted
+// A name is wanted after the extension's `:`.
+extension Foo: catch {
+}
+
+// case: syntax.rule.try-extent/catch-where-a-declaration-is-wanted
+// A declaration is wanted at the top of a file.
+catch { 1 }

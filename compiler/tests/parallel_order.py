@@ -8,7 +8,9 @@
 
 - the worker-count knob, `tools/gate_jobs.py`: three quarters of the cores,
   rounded down and at least one, with SAW_GATE_JOBS clamped to it, and a
-  budget of N tokens never running more than N at once;
+  budget of N tokens never running more than N at once, and its token
+  directory gone after each end of its run that can remove it, cleared by
+  the next budget after one that cannot (`gate_jobs_tokens.py`);
 - a few of run.py's steps, run serially (one worker) and in parallel (this
   step's budget), print the same bytes, with a failure injected into one case
   of the coro lane appearing in both at the same place, and each writes one
@@ -55,6 +57,7 @@ sys.path.insert(0, os.path.join(HERE, "fixpoint"))
 sys.path.append(os.path.join(REPO, "tools"))
 
 import gate_jobs  # noqa: E402
+import gate_jobs_tokens  # noqa: E402
 import hand_on  # noqa: E402
 
 OUT = os.path.join(REPO, ".build", "parallel-order")
@@ -373,6 +376,9 @@ def run():
     failures = []
     counts = {"parallel order knob cases": check_knob(failures)}
     hand_on.check(failures, counts)
+    tokens_failures, tokens_counts = gate_jobs_tokens.run()
+    failures.extend(tokens_failures)
+    counts.update(tokens_counts)
     budget = gate_jobs.jobs()
     wrapper = write_wrapper()
     check_stage_steps(failures, R, wrapper, budget)

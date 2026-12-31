@@ -33,3 +33,63 @@ refuses parse-error at 4:23
 
 // case: syntax.rule.cast-target-question/coalesce-after-a-function-cast-target
 refuses parse-error at 4:27
+
+// case: syntax.rule.try-extent/catch-without-a-try-in-a-let
+refuses parse-error at 3:32
+
+// case: syntax.rule.try-extent/catch-without-a-try-in-a-var
+refuses parse-error at 3:32
+
+// case: syntax.rule.try-extent/catch-without-a-try-in-a-return
+refuses parse-error at 3:31
+
+// case: syntax.rule.try-extent/catch-without-a-try-in-an-assignment
+refuses parse-error at 4:28
+
+// case: syntax.rule.try-extent/catch-without-a-try-in-an-if-let
+refuses parse-error at 3:35
+
+// case: syntax.rule.try-extent/catch-without-a-try-in-a-while-let
+refuses parse-error at 3:38
+
+// case: syntax.rule.try-extent/catch-without-a-try-in-a-guard-let
+refuses parse-error at 3:38
+
+// case: syntax.rule.try-extent/catch-without-a-try-in-an-argument
+refuses parse-error at 3:26
+
+// case: syntax.rule.try-extent/catch-without-a-try-in-a-condition
+refuses parse-error at 3:27
+
+// case: syntax.rule.try-extent/catch-without-a-try-last-in-a-block
+refuses parse-error at 3:24
+
+// case: syntax.rule.try-extent/catch-after-a-try-optional
+refuses parse-error at 3:37
+
+// case: syntax.rule.try-extent/catch-after-a-try-force
+refuses parse-error at 3:37
+
+// case: syntax.rule.try-extent/second-catch-after-a-try
+refuses syntax.rule.try-extent at 3:51
+
+// case: syntax.rule.try-extent/second-catch-after-a-try-block
+refuses syntax.rule.try-extent at 3:55
+
+// case: syntax.rule.try-extent/catch-on-the-next-line-without-a-try
+refuses parse-error at 4:9
+
+// case: syntax.rule.try-extent/catch-where-a-binding-name-is-wanted
+refuses parse-error at 3:9
+
+// case: syntax.rule.try-extent/catch-where-a-parameter-name-is-wanted
+refuses parse-error at 2:8
+
+// case: syntax.rule.try-extent/catch-where-a-pattern-is-wanted
+refuses parse-error at 4:14
+
+// case: syntax.rule.try-extent/catch-where-a-trait-name-is-wanted
+refuses parse-error at 2:16
+
+// case: syntax.rule.try-extent/catch-where-a-declaration-is-wanted
+refuses parse-error at 2:1

@@ -712,7 +712,9 @@ everything running at once, in every process: the outermost runner makes the
 budget as tokens (lock files in a temporary directory), every process it
 starts draws on the same tokens, and a pool takes a token for each worker
 beyond its first, so parts running side by side share one budget instead of
-each having its own.
+each having its own. The directory goes when the runner ends, by a TERM too;
+after a KILL the next outermost runner clears it, by the lock its maker held
+on its `owner` file and the locks on its tokens, never by age.
 
 ```bash
 SAW_GATE_JOBS=1 ./.venv/bin/python compiler/tests/run.py   # serially

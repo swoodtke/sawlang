@@ -1,0 +1,39 @@
+// A `catch` after a `try` that cannot take it is refused with the words that
+// are true of that `try`: `try?` gives an Optional, `try!` stops the program on
+// an error, and a `try` takes one `catch`.
+// EXPECT: error
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_after_a_try.saw:17:37 `try?` gives an Optional, so it takes no `catch`
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_after_a_try.saw:21:37 `try!` stops the program on an error, so it takes no `catch`
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_after_a_try.saw:25:51 a `try` takes one `catch`
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_after_a_try.saw:29:55 a `try` takes one `catch`
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_after_a_try.saw:34:9 a `try` takes one `catch`
+// EXPECT-ERROR-CONTAINS: diagnostics_catch_after_a_try.saw:38:31 `try?` gives an Optional, so it takes no `catch`
+// EXPECT-ERROR-CONTAINS: handle the error with `try f() catch { 0 }`, or give the Optional a default: `try? f() ?? 0`
+// EXPECT-ERROR-CONTAINS: handle the error with `try f() catch { 0 }`, or drop the `catch`
+// EXPECT-ERROR-CONTAINS: handle every error in the one block: `try f() catch { … }`
+
+func optional_try(line: String) {
+    let m = try? pattern.find(line) catch { None }
+}
+
+func forced_try(line: String) {
+    let m = try! pattern.find(line) catch { None }
+}
+
+func second_catch(line: String) {
+    let m = try pattern.find(line) catch { None } catch { None }
+}
+
+func try_block_second_catch(line: String) {
+    let m = try { pattern.find(line) } catch { None } catch { None }
+}
+
+func second_catch_on_the_next_line(line: String) {
+    let m = try pattern.find(line) catch { None }
+        catch { None }
+}
+
+func optional_try_in_an_argument(line: String) {
+    g(try? pattern.find(line) catch { 0 })
+}

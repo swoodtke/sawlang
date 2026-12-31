@@ -1256,6 +1256,9 @@ errors/df151j_tuple_element_exclusivity.saw	pass	judged by its own directives	lo
 errors/df151j_tuple_let_root.saw	pass	judged by its own directives	mutability.immutable: this exclusive borrow of `t.0` would let it be written, and `t` is a `let` binding, which is never written: every binding is initialized where it is declared, so only a `var` tak
 errors/df151j_tuple_let_root_assign.saw	pass	judged by its own directives	mutability.immutable: this assignment writes `t.0`, and `t` is a `let` binding, which is never written: every binding is initialized where it is declared, so only a `var` takes a new value
 errors/diagnostics_brace_too_many.saw	pass	judged by its own directives	resolve.parse-refused: expected `{` to open the body (parse-error)
+errors/diagnostics_catch_after_a_try.saw	pass	judged by its own directives	resolve.parse-refused: `try?` gives an Optional, so it takes no `catch` (parse-error)
+errors/diagnostics_catch_where_a_name_is_wanted.saw	pass	judged by its own directives	resolve.parse-refused: expected the binding's name (parse-error)
+errors/diagnostics_catch_without_try.saw	pass	judged by its own directives	resolve.parse-refused: `catch` belongs to a `try`, and the expression before it does not begin with one (parse-error)
 errors/diagnostics_collection_literals.saw	pass	judged by its own directives	type.mismatch: expected `std.set.Set<Int, std.alloc.GlobalAllocator>`, the type of the annotated binding, and found `() sendable -> Int`; `{4}` is a closure, and a set of one value is `try! Set.of(4)`
 errors/diagnostics_collection_literals_near_misses.saw	pass	judged by its own directives	type.mismatch: expected `std.set.Set<Int, std.alloc.GlobalAllocator>`, the type of the annotated binding, and found `() sendable -> String`
 errors/diagnostics_every_parse_error.saw	pass	judged by its own directives	resolve.parse-refused: expected an expression (parse-error)

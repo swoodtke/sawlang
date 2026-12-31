@@ -15,6 +15,9 @@ ENTRY POINTS:
   ceiling
   jobs
   budget
+  cleanup
+  clear_stale
+  gone
   try_acquire
   acquire
   release
@@ -32,8 +35,18 @@ import time
 
 VARIABLE = "SAW_GATE_JOBS"
 # The directory of token files a budget is held in; a token is an exclusive
-# flock on one of them, which the kernel drops when its holder dies.
+# flock on one of them, which the kernel drops when its holder dies; the
+# maker holds one on the `owner` file for as long as it lives.
 TOKENS = "SAW_GATE_TOKENS"
+PREFIX = "saw-gate-tokens-"
+# A directory is made under this name and renamed to PREFIX + a suffix once
+# its owner file is locked. A clearing leaves this name alone: before the lock
+# a directory that is being made looks like one whose maker is gone.
+STAGING = ".saw-gate-staging-"
+OWNER = "owner"
+ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
+# (pid, directory, owner fd) of the directory this process made.
+_made = []
 
 
 def ceiling(cpus=None):
@@ -70,19 +83,111 @@ def child_env(count, base=None):
 def budget():
     """The budget this process draws on: the one it inherited, or, in the
     outermost runner, a new one of `jobs()` tokens, the first of them this
-    process's own, made for the block and removed after it."""
+    process's own, made for the block and removed after it. A new one first
+    clears the directories of runs that are gone (`clear_stale`)."""
     if os.environ.get(TOKENS):
         yield
         return
-    directory = tempfile.mkdtemp(prefix="saw-gate-tokens-")
+    clear_stale()
+    directory = _make_directory(jobs() - 1)
+    os.environ[TOKENS] = directory
     try:
-        for k in range(jobs() - 1):
-            open(os.path.join(directory, "token-%d" % k), "w").close()
-        os.environ[TOKENS] = directory
         yield
     finally:
         os.environ.pop(TOKENS, None)
+        cleanup()
+
+
+def _make_directory(count):
+    """A directory of `count` token files whose OWNER file this process holds
+    locked from before the directory has its final name. `clear_stale` only
+    looks at final names, so it can never find a directory that is still
+    being made, and finds every one it makes with its owner already held."""
+    base = tempfile.gettempdir()
+    staging = tempfile.mkdtemp(prefix=STAGING, dir=base)
+    owner = os.open(os.path.join(staging, OWNER), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(owner, fcntl.LOCK_EX)
+        for k in range(count):
+            open(os.path.join(staging, "token-%d" % k), "w").close()
+        while True:
+            final = os.path.join(base, PREFIX + "".join(random.choices(ALPHABET, k=8)))
+            try:
+                # Atomic; onto a directory that exists it fails, since each
+                # one holds its owner file.
+                os.rename(staging, final)
+                break
+            except OSError:
+                if not os.path.isdir(staging):
+                    raise
+    except BaseException:
+        os.close(owner)
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    _made[:] = [(os.getpid(), final, owner)]
+    return final
+
+
+def cleanup():
+    """Remove the directory this process made, and only this process: a
+    forked copy of it, which has the same record, leaves it. A runner ended by
+    a signal calls it as it exits (`child_groups`), since no `finally` runs
+    there."""
+    for pid, directory, owner in list(_made):
+        if pid != os.getpid():
+            continue
+        _made.remove((pid, directory, owner))
         shutil.rmtree(directory, ignore_errors=True)
+        os.close(owner)
+
+
+def clear_stale():
+    """Remove each token directory of this user whose run is gone: its owner
+    file can be locked and so can every token in it, which the kernel only
+    allows once the owner has died and no process it started still draws on
+    the budget. The lock decides, never the age, so a gate that is running,
+    in this checkout or another, keeps its directory. A directory with no
+    owner file belongs to a `budget` that did not write one; it is left."""
+    base = tempfile.gettempdir()
+    try:
+        names = os.listdir(base)
+    except OSError:
+        return
+    for name in names:
+        if name.startswith(PREFIX):
+            _clear(os.path.join(base, name))
+
+
+def _clear(directory):
+    held = []
+    try:
+        if os.stat(directory).st_uid != os.getuid():
+            return
+        owner = os.open(os.path.join(directory, OWNER), os.O_RDONLY)
+        held.append(owner)
+        fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        for name in os.listdir(directory):
+            if name != OWNER:
+                fd = os.open(os.path.join(directory, name), os.O_RDONLY)
+                held.append(fd)
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return
+    else:
+        shutil.rmtree(directory, ignore_errors=True)
+    finally:
+        for fd in held:
+            os.close(fd)
+
+
+def gone():
+    """True when this process has no budget to draw on: none was handed down,
+    or its directory was cleared once its run was KILLed. A token is then
+    never to be had, so a caller goes on with the one it has and does not
+    wait; None from `try_acquire` alone does not tell this from every token
+    being held."""
+    directory = os.environ.get(TOKENS)
+    return not directory or not os.path.isdir(directory)
 
 
 def try_acquire():
@@ -94,6 +199,7 @@ def try_acquire():
         names = os.listdir(directory)
     except OSError:
         return None
+    names = [n for n in names if n != OWNER]
     random.shuffle(names)
     for name in names:
         try:
@@ -109,7 +215,8 @@ def try_acquire():
 
 
 def acquire(until=None):
-    """A token, waiting for one; None once `until()` is true first."""
+    """A token, waiting for one; None once `until()` is true first, and None
+    when the budget is `gone`, which no wait would end."""
     pause = 0.01
     while True:
         if until is not None and until():
@@ -117,6 +224,8 @@ def acquire(until=None):
         token = try_acquire()
         if token is not None:
             return token
+        if gone():
+            return None
         time.sleep(pause)
         pause = min(pause * 2, 0.1)
 

@@ -125,6 +125,9 @@ tests/corpus/errors/consumes_needs_a_receiver.saw	FAIL	a-error: 15:32 refused by
 tests/corpus/errors/consumes_needs_var_self.saw	FAIL	a-error: 14:24 refused by syntax.rule.effect-slot
 tests/corpus/errors/consumes_trait_requirement.saw	FAIL	a-error: 14:28 refused by syntax.rule.requirement-borrows
 tests/corpus/errors/diagnostics_brace_too_many.saw	FAIL	a-error: 18:9 near IDENT 'n'
+tests/corpus/errors/diagnostics_catch_after_a_try.saw	FAIL	a-error: 17:37 near CATCH 'catch'
+tests/corpus/errors/diagnostics_catch_where_a_name_is_wanted.saw	FAIL	a-error: 17:9 near CATCH 'catch'
+tests/corpus/errors/diagnostics_catch_without_try.saw	FAIL	a-error: 27:32 near CATCH 'catch'
 tests/corpus/errors/diagnostics_every_parse_error.saw	FAIL	a-error: 19:5 near RETURN 'return'
 tests/corpus/errors/diagnostics_first_of_a_run.saw	FAIL	a-error: 9:26 near SELF 'self'
 tests/corpus/errors/diagnostics_innermost_bracket.saw	FAIL	a-error: 19:23 near RPAREN ')'

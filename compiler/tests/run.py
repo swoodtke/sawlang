@@ -914,7 +914,12 @@ def run_steps(steps, build_sawc=None, sawc=None, env=None, budget=None, call_tok
         return 1 if step.calls_overlap else call_tokens
 
     def take(count):
-        """`count` tokens, the own one first, or None when they are not free."""
+        """`count` tokens, the own one first, or None when they are not free.
+        Once the budget is gone (a KILLed parent's, cleared) the own token is
+        all there is: a step then takes it alone, whatever it would cost,
+        and the steps run one at a time."""
+        if gate_jobs.gone():
+            count = 1
         held = []
         if state["own"]:
             state["own"] = False
