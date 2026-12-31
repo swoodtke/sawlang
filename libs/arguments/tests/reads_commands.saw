@@ -1,0 +1,39 @@
+// A key of a command that was not named has its default, `false`, `None` or nothing in it, never
+// the value the other command was given; `command()` names the one that was.
+import arguments.{Arguments}
+import support.check.*
+import support.programs.*
+
+func main() {
+    var failed = 0
+    let corpus = corpusdiff()
+    let run_words = line("run --jobs 3 --quick --report out.txt a b")
+    if let given = given_of("run", &corpus.arguments, &run_words[..]) {
+        failed += same("run is named", given.command() ?? "-none-", "run")
+        failed += same("jobs", "{given.value(corpus.run.jobs)}", "3")
+        failed += holds("quick", given.value(corpus.run.quick))
+        failed += holds("baseline is off", not given.value(corpus.run.baseline))
+        failed += same("report", given.value(corpus.run.report)!.shown(), "out.txt")
+        failed += same("paths", "{given.value(corpus.run.paths).len()}", "2")
+        failed += holds("gate's --no-build is off, though run has one", not given.value(corpus.gate.no_build))
+    }
+
+    let gate_words = line("gate --no-build")
+    if let given = given_of("gate", &corpus.arguments, &gate_words[..]) {
+        failed += same("gate is named", given.command() ?? "-none-", "gate")
+        failed += holds("gate's --no-build", given.value(corpus.gate.no_build))
+        failed += same("run's jobs is its default", "{given.value(corpus.run.jobs)}", "1")
+        failed += holds("run's --no-build is off, though gate has one", not given.value(corpus.run.no_build))
+        failed += holds("run's report is None", given.value(corpus.run.report) == None)
+        failed += same("run's paths are none", "{given.value(corpus.run.paths).len()}", "0")
+    }
+
+    var plain = Arguments("plain", "Has no command.")
+    let flag = plain.flag("-f", "a switch")
+    let words = line("-f")
+    if let given = given_of("plain", &plain, &words[..]) {
+        failed += holds("no command", given.command() == None)
+        failed += holds("a switch", given.value(flag))
+    }
+    finish("reads_commands", failed)
+}

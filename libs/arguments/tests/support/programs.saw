@@ -1,0 +1,61 @@
+//! The declarations the tests read command lines against: a program with two commands, a copy
+//! of `cp`'s shape, and a bundle of switches.
+import arguments.{Argument, Arguments, ArgumentValue}
+import std.path.{Path, SystemText}
+
+/// A closed set of words, as a program's own type reads them.
+public enum Rule { case Dates, case History, case References }
+
+extension Rule: ArgumentValue {
+    public static func from_argument(word: SystemText) -> Result<Rule, String> {
+        if word.is("dates") { return Rule.Dates }
+        if word.is("history") { return Rule.History }
+        if word.is("references") { return Rule.References }
+        "must be one of dates, history, references"
+    }
+    public func as_argument(&self) -> String {
+        match self { case Dates -> "dates", case History -> "history", case References -> "references" }
+    }
+}
+
+/// The keys of `run`, the first command of `Corpus`.
+public struct RunKeys: NoCopy {
+    jobs: Argument<Int>
+    no_build: Argument<Bool>
+    baseline: Argument<Bool>
+    quick: Argument<Bool>
+    report: Argument<Path?>
+    paths: Argument<Vector<Path>>
+}
+
+/// The keys of `gate`.
+public struct GateKeys: NoCopy {
+    no_build: Argument<Bool>
+}
+
+/// `corpusdiff`, with its commands `run` and `gate`.
+public struct Corpus: NoCopy {
+    arguments: Arguments
+    run: RunKeys
+    gate: GateKeys
+}
+
+public func corpusdiff() -> Corpus {
+    var run = Arguments("run", "Builds and measures the corpus programs, one bucket and key each.")
+    let jobs = run.option("--jobs", "N", "how many programs to measure at a time", default: 1)
+    let no_build = run.flag("--no-build", "use the sawc that is there")
+    let baseline = run.flag("--baseline", "record the verdicts in corpus_diff.tsv")
+    let quick = run.flag("--quick", "measure one program of each bucket and key")
+    let report = run.option<Path>("--report", "FILE", "write the report here too")
+    let paths = run.positionals<Path>("PATH", "the programs to measure, all of them without one")
+
+    var gate = Arguments("gate", "Measures all of them, and fails when a verdict has moved.")
+    let gate_no_build = gate.flag("--no-build", "use the sawc that is there")
+
+    var arguments = Arguments("corpusdiff", "Holds every program of tests/corpus to its recorded verdict.")
+    arguments.command(move run)
+    arguments.command(move gate)
+    Corpus(arguments: move arguments,
+           run: RunKeys(jobs: jobs, no_build: no_build, baseline: baseline, quick: quick, report: report, paths: paths),
+           gate: GateKeys(no_build: gate_no_build))
+}

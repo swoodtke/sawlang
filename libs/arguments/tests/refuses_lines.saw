@@ -1,0 +1,67 @@
+// Each case of `ArgumentProblem`, with the command it was found in and the name as it was written.
+import arguments.{Arguments}
+import std.path.{Path}
+import support.check.*
+import support.programs.*
+
+func tool() -> Arguments {
+    var arguments = Arguments("tool", "Tries the refusals.")
+    let _ = arguments.flag("-q, --quiet", "be quiet")
+    let _ = arguments.option("-l, --level", "N", "a level", default: 0)
+    let _ = arguments.option<String>("--name", "NAME", "a name")
+    let _ = arguments.option<Path>("--report", "FILE", "where to write")
+    let _ = arguments.positional<String>("INPUT", "what to read")
+    move arguments
+}
+
+func main() {
+    var failed = 0
+    let tool = tool()
+    failed += refused("unknown long", &tool, "--job a", "tool", "UnknownOption(--job)", "tool: no option --job")
+    failed += refused("unknown long with a value", &tool, "--job=4 a", "tool", "UnknownOption(--job)", "tool: no option --job")
+    failed += refused("unknown short", &tool, "-x a", "tool", "UnknownOption(-x)", "tool: no option -x")
+    failed += refused("unknown in a bundle", &tool, "-qx a", "tool", "UnknownOption(-x)", "tool: no option -x")
+    failed += refused("a name is not guessed from its start", &tool, "--lev 3 a", "tool", "UnknownOption(--lev)",
+                      "tool: no option --lev")
+    failed += refused("missing value, long", &tool, "a --report", "tool", "MissingValue(--report)", "tool: --report needs a value")
+    failed += refused("missing value, short", &tool, "a -l", "tool", "MissingValue(-l)", "tool: -l needs a value")
+    failed += refused("missing value at the end of a bundle", &tool, "a -ql", "tool", "MissingValue(-l)", "tool: -l needs a value")
+    failed += refused("an option is no value, long", &tool, "--report --quiet a", "tool", "MissingValue(--report)",
+                      "tool: --report needs a value")
+    failed += refused("an option is no value, short", &tool, "-l -q a", "tool", "MissingValue(-l)", "tool: -l needs a value")
+    failed += refused("needless value", &tool, "--quiet=1 a", "tool", "NeedlessValue(--quiet)", "tool: --quiet takes no value")
+    failed += refused("bad value, apart", &tool, "--level x a", "tool", "BadValue(--level, x, must be a whole number)",
+                      "tool: --level x: must be a whole number")
+    failed += refused("bad value, attached short", &tool, "-lx a", "tool", "BadValue(-l, x, must be a whole number)",
+                      "tool: -l x: must be a whole number")
+    failed += refused("bad value, with an equals", &tool, "--level=1.5 a", "tool", "BadValue(--level, 1.5, must be a whole number)",
+                      "tool: --level 1.5: must be a whole number")
+    failed += refused("an empty number", &tool, "--level= a", "tool", "BadValue(--level, , must be a whole number)",
+                      "tool: --level : must be a whole number")
+    failed += refused("given twice", &tool, "--level 1 -l 2 a", "tool", "GivenTwice(-l)", "tool: -l is given twice")
+    failed += refused("given twice, long", &tool, "--name x --name=y a", "tool", "GivenTwice(--name)", "tool: --name is given twice")
+    failed += refused("missing argument", &tool, "-q", "tool", "MissingArgument(INPUT)", "tool: INPUT is missing")
+    failed += refused("one argument too many", &tool, "a b", "tool", "UnexpectedArgument(b)", "tool: b is one argument too many")
+    failed += refused("after --", &tool, "a -- --level", "tool", "UnexpectedArgument(--level)",
+                      "tool: --level is one argument too many")
+
+    let corpus = corpusdiff()
+    failed += refused("no command", &corpus.arguments, "", "corpusdiff", "MissingCommand", "corpusdiff: a command is missing")
+    failed += refused("an option before the command", &corpus.arguments, "--quick run", "corpusdiff", "UnknownOption(--quick)",
+                      "corpusdiff: no option --quick")
+    failed += refused("unknown command", &corpus.arguments, "walk", "corpusdiff", "UnknownCommand(walk)",
+                      "corpusdiff: no command walk")
+    failed += refused("a command's own problem", &corpus.arguments, "run --jobs x", "corpusdiff run",
+                      "BadValue(--jobs, x, must be a whole number)", "corpusdiff run: --jobs x: must be a whole number")
+    failed += refused("an option of the other command", &corpus.arguments, "gate --quick", "corpusdiff gate",
+                      "UnknownOption(--quick)", "corpusdiff gate: no option --quick")
+    failed += refused("a closed set of words", &rule_tool(), "--rule dates2", "commentlint", "BadValue(--rule, dates2, must be one of dates, history, references)",
+                      "commentlint: --rule dates2: must be one of dates, history, references")
+    finish("refuses_lines", failed)
+}
+
+func rule_tool() -> Arguments {
+    var arguments = Arguments("commentlint", "Checks comments.")
+    let _ = arguments.option<Rule>("--rule", "RULE", "the findings of this rule alone")
+    move arguments
+}

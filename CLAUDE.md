@@ -37,7 +37,7 @@ compiler/          # The self-hosted compiler, in Saw (README.md): one dir per
 blade/             # Blade package manager (written in Saw, built by sawc;
                    # the `blade` gate part, tools/blade_lane.py)
 libs/              # Real Saw library packages (semver, sha256, toml, imgformat,
-                   # ...), built and tested through Blade by the same lane;
+                   # arguments, ...), built and tested through Blade by the same lane;
                    # imgformat is the sosimg layout, which Blade and the sawos
                    # kernel both use
 tools/saw/         # The project's own tools in Saw (`sawtools`, built by the seed into

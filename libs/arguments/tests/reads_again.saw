@@ -1,0 +1,158 @@
+// An option that may be given again and again, what a bundle is where a value is wanted, the widest
+// line of the help text, a character cut short, `fail` after a command, and the names that are always there.
+import arguments.{Arguments}
+import std.env.{Env}
+import std.path.{SystemText}
+import std.process.{Command}
+import support.check.*
+
+func included(text: String) -> String {
+    var arguments = Arguments("tool", "Tries a repeated option.")
+    let include = arguments.options<String>("-I, --include", "DIR", "a directory")
+    let mode = arguments.option<String>("-m", "MODE", "a mode")
+    let quiet = arguments.flag("-q", "be quiet")
+    let words = line(text)
+    match arguments.parse(&words[..]) {
+        case Ok(Given(given)) -> {
+            let found: Vector<String> = given.value(include)
+            "{found.join(",")}|{given.value(mode) ?? "-none-"}|{given.value(quiet)}"
+        },
+        case Ok(Told(said)) -> "told {said}",
+        case Err(e) -> "refused {e}; {e.usage}"
+    }
+}
+
+func refusal(bytes: &[Int]) -> String {
+    let words: Vector<SystemText> = [word_of(&bytes)]
+    match Arguments("tool", "Reads odd words.").parse(&words[..]) {
+        case Ok(_) -> "taken",
+        case Err(e) -> "{e}"
+    }
+}
+
+func named(text: String) -> String {
+    var arguments = Arguments("tool", "Tries the names that are always there.", version: "tool 1")
+    let name = arguments.option<String>("--name", "NAME", "a name")
+    let words = line(text)
+    match arguments.parse(&words[..]) {
+        case Ok(Given(given)) -> "name {given.value(name) ?? "-none-"}",
+        case Ok(Told(_)) -> "told",
+        case Err(e) -> "{e}"
+    }
+}
+
+// A program with a short name outside ASCII, and with no version, so that `--version` is free to declare.
+func odd_name(text: String) -> String {
+    var arguments = Arguments("tool", "Tries odd names.")
+    let mode = arguments.option<String>("--mode", "MODE", "a mode")
+    let _ = arguments.flag("-é, --été", "in summer")
+    let version = arguments.flag("--version", "tell more than a version")
+    let words = line(text)
+    match arguments.parse(&words[..]) {
+        case Ok(Given(given)) -> if given.value(version) { "its own" } else { "mode {given.value(mode) ?? "-none-"}" },
+        case Ok(Told(_)) -> "told",
+        case Err(e) -> "{e}"
+    }
+}
+
+func nested() -> Arguments {
+    var arguments = Arguments("tool", "Has commands in commands.")
+    let outers: Vector<String> = ["remote", "branch"]
+    for outer in outers {
+        var group = Arguments(outer, "Keeps each {outer}.")
+        group.command(Arguments("add", "Adds a {outer}."))
+        arguments.command(move group)
+    }
+    move arguments
+}
+
+func command_of(text: String) -> String {
+    let words = line(text)
+    match nested().parse(&words[..]) {
+        case Ok(Given(given)) -> given.command() ?? "-none-",
+        case Ok(Told(said)) -> said,
+        case Err(e) -> "{e}"
+    }
+}
+
+func child(scenario: String) {
+    var arguments = Arguments("tool", "Has a command.")
+    if scenario == "two_dashes" {
+        let _ = arguments.flag("--", "no name")
+        return
+    }
+    if scenario == "equals" {
+        let _ = arguments.option("--jobs=N", "N", "how many", default: 1)
+        return
+    }
+    if scenario == "blank" {
+        let _ = arguments.flag("--be quiet", "be quiet")
+        return
+    }
+    if scenario == "dash_command" || scenario == "empty_command" || scenario == "blank_command" {
+        arguments.command(Arguments(if scenario == "dash_command" { "--run" } else if scenario == "empty_command" { "" } else { "run now" }, "Runs."))
+        return
+    }
+    var run = Arguments("run", "Runs.")
+    let _ = run.flag("--quick", "be quick")
+    arguments.command(move run)
+    arguments.parse_or_exit().fail("no")
+}
+
+func ended(scenario: String) -> String {
+    var command = Command(program: try! Env.executable_path())
+    try! command.env("ARGUMENTS_TEST_AGAIN", scenario)
+    try! command.arg("run")
+    command.pipe_stderr()
+    let output = try! command.output()
+    output.stderr
+}
+
+func main() {
+    if let scenario = try? Env.get("ARGUMENTS_TEST_AGAIN") {
+        child(scenario)
+        return
+    }
+    var failed = 0
+    failed += same("given three times", included("-I a --include=b -q -Ic"), "a,b,c|-none-|true")
+    failed += same("not given", included(""), "|-none-|false")
+    failed += same("a bundle is no value", included("-m -qI"),
+                   "refused tool: -m needs a value; usage: tool [--include DIR]... [-m MODE] [-q]")
+    failed += same("a character with a wrong byte in it", refusal(&[0x2D, 0xC3, 0x61]), "tool: no option -\\xC3")
+    failed += same("a character that the word cuts short", refusal(&[0x2D, 0xE2, 0x82]), "tool: no option -\\xE2")
+
+    // 80 columns are a whole line, and 81 are two.
+    let full = "a sentence whose last word ends in the last of the eighty columns of the text, o"
+    failed += holds("80 columns", Arguments("t", full).help_text()!.contains("\n{full}\n"))
+    failed += holds("81 columns", Arguments("t", "{full}k").help_text()!.contains(" text,\nok\n"))
+
+    failed += same("fail after a command", ended("fail"), "tool run: no\nusage: tool run [--quick]\n")
+    failed += holds("two dashes are no name", ended("two_dashes").contains("arguments: `--` is not a name of an option"))
+    failed += holds("an equals sign in a name", ended("equals").contains("arguments: `--jobs=N` is not a name of an option"))
+    failed += holds("a blank in a name", ended("blank").contains("arguments: `--be quiet` is not a name of an option"))
+    failed += holds("a command with a dash", ended("dash_command").contains("arguments: `--run` is not a name of a command"))
+    failed += holds("a command with no name", ended("empty_command").contains("arguments: `` is not a name of a command"))
+    failed += holds("a blank in a command", ended("blank_command").contains("arguments: `run now` is not a name of a command"))
+
+    // `-h`, `--help` and `--version` are options of every program that has them.
+    failed += same("-h is no value", named("--name -h"), "tool: --name needs a value")
+    failed += same("-h with the value on it", named("--name=-h"), "name -h")
+    failed += same("a short name of two bytes is no value", odd_name("--mode -é"), "tool: --mode needs a value")
+    failed += same("--version of a program's own", odd_name("--version"), "its own")
+    failed += same("a value on --version", named("--version=2"), "tool: --version takes no value")
+    failed += same("a value on --help", named("--help=1"), "tool: --help takes no value")
+
+    failed += same("a command in a command", command_of("remote add"), "remote add")
+    failed += same("the same name in another", command_of("branch add"), "branch add")
+    failed += same("its help by its name", nested().help_text("branch add") ?? "-none-", command_of("branch add --help"))
+    failed += same("no such one", nested().help_text("branch gone") ?? "-none-", "-none-")
+
+    // The columns are characters, and an empty default shows as one.
+    var wide = Arguments("t", "Counts.")
+    let _ = wide.option("--größe", "N", "how big", default: "")
+    let _ = wide.option("--groesse", "N", "how big", default: "2")
+    let help = wide.help_text()!
+    failed += holds("the column of a name with an umlaut", help.contains("\n  --größe N               how big (default \"\")\n"))
+    failed += holds("the column of one without", help.contains("\n  --groesse N             how big (default 2)\n"))
+    finish("reads_again", failed)
+}

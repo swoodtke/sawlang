@@ -1,0 +1,88 @@
+//! Rows of the tests: each check returns 0 when the row holds and 1 after printing `FAIL id: ...`,
+//! so a test adds them up and ends with `finish`.
+import arguments.{Arguments, ArgumentProblem, GivenArguments}
+import std.data.{Data}
+import std.path.{SystemText}
+
+/// The words of `text`, split at each blank; no text is no words.
+public func line(text: String) -> Vector<SystemText> {
+    var words: Vector<SystemText> = []
+    if text.is_empty() { return move words }
+    for part in try! text.split(" ") { try! words.push(try! SystemText(part)) }
+    move words
+}
+
+/// `text` as one word whose bytes are `bytes`, which may not be UTF-8.
+public func word_of(bytes: &[Int]) -> SystemText {
+    var data = Data()
+    for i in 0..bytes.len() { try! data.push(bytes[i] as UInt8) }
+    try! SystemText(data)
+}
+
+/// Writes a problem as its case and its parts.
+public func render(problem: &ArgumentProblem) -> String {
+    match problem {
+        case UnknownOption(name) -> "UnknownOption({name})",
+        case MissingValue(name) -> "MissingValue({name})",
+        case NeedlessValue(name) -> "NeedlessValue({name})",
+        case BadValue(name, word, why) -> "BadValue({name}, {word}, {why})",
+        case GivenTwice(name) -> "GivenTwice({name})",
+        case MissingArgument(name) -> "MissingArgument({name})",
+        case UnexpectedArgument(word) -> "UnexpectedArgument({word})",
+        case MissingCommand -> "MissingCommand",
+        case UnknownCommand(name) -> "UnknownCommand({name})"
+    }
+}
+
+/// Returns 0 when `got` is `want`.
+public func same(id: String, got: String, want: String) -> Int {
+    if got == want { return 0 }
+    print("FAIL {id}: got `{got}`, want `{want}`")
+    1
+}
+
+/// Returns 0 when `got` holds.
+public func holds(id: String, got: Bool) -> Int {
+    if got { return 0 }
+    print("FAIL {id}: it does not hold")
+    1
+}
+
+/// Reads `words` and hands back what was given; a refusal is a failed row.
+public func given_of(id: String, arguments: &Arguments, words: &[SystemText]) -> GivenArguments? {
+    match arguments.parse(&words) {
+        case Ok(Given(given)) -> move given,
+        case Ok(Told(text)) -> {
+            print("FAIL {id}: a text was asked for: {text}")
+            None
+        },
+        case Err(e) -> {
+            print("FAIL {id}: refused with {e}")
+            None
+        }
+    }
+}
+
+/// Returns 0 when the words of `text` are refused, in `command`, as `problem`, with `message`.
+public func refused(id: String, arguments: &Arguments, text: String, command: String, problem: String,
+                    message: String) -> Int {
+    let words = line(text)
+    match arguments.parse(&words[..]) {
+        case Ok(_) -> {
+            print("FAIL {id}: the line was taken")
+            1
+        },
+        case Err(e) -> {
+            var failed = same("{id} command", e.command, command)
+            failed += same("{id} problem", render(&e.problem), problem)
+            failed += same("{id} message", "{e}", message)
+            failed
+        }
+    }
+}
+
+/// Ends the test: it passes when no row failed.
+public func finish(name: String, failed: Int) {
+    assert(failed == 0, "{name}: {failed} rows failed")
+    print("{name}: ok")
+}

@@ -1,0 +1,632 @@
+//! A program's command line: declare what it takes, and get it typed, with a help
+//! text and an error that names the word at fault.
+//!
+//! ```saw
+//! import arguments.{Arguments}
+//!
+//! func main() {
+//!     var arguments = Arguments("count", "Counts the lines of files.")
+//!     let jobs = arguments.option("-j, --jobs", "N", "how many files at a time", default: 1)
+//!     let quiet = arguments.flag("-q, --quiet", "print the total alone")
+//!     let files = arguments.positionals<Path>("FILE", "the files to count")
+//!     let given = arguments.parse_or_exit()
+//!     print("{given.value(files).len()} files, {given.value(jobs)} at a time, quiet {given.value(quiet)}")
+//! }
+//! ```
+
+import std.env.{Env}
+import std.path.{Path, SystemText}
+import std.process.{Process}
+
+static USAGE_STATUS: Int = 2
+static HELP_COLUMN: Int = 26
+static HELP_WIDTH: Int = 80
+static DASH: UInt8 = 0x2D
+static NEXT_ID: Atomic<Int> = Atomic(1)
+
+/// A type that a word of the command line can be read as.
+///
+/// `Int`, `String`, `Path` and `SystemText` are. A closed set of words is an enum with this
+/// conformance, whose error says what the words are.
+public trait ArgumentValue {
+    /// Reads `word`, or says what it has to be: `must be a number`.
+    static func from_argument(word: SystemText) -> Result<Self, String>
+    /// The word that is read as this value, which the help text shows for a default.
+    func as_argument(&self) -> String
+}
+
+extension Int: ArgumentValue {
+    public static func from_argument(word: SystemText) -> Result<Int, String> {
+        guard let text = try? word.text() && let number = text.to_int() else { return "must be a whole number" }
+        number
+    }
+    public func as_argument(&self) -> String { self.to_string() }
+}
+
+extension String: ArgumentValue {
+    public static func from_argument(word: SystemText) -> Result<String, String> {
+        guard let text = try? word.text() else { return .Err(error: "is not valid UTF-8") }
+        .Ok(value: text)
+    }
+    public func as_argument(&self) -> String { self }
+}
+
+extension SystemText: ArgumentValue {
+    public static func from_argument(word: SystemText) -> Result<SystemText, String> { word }
+    public func as_argument(&self) -> String { self.shown() }
+}
+
+extension Path: ArgumentValue {
+    public static func from_argument(word: SystemText) -> Result<Path, String> { Path(word) }
+    public func as_argument(&self) -> String { self.shown() }
+}
+
+/// One thing a program takes, as `Arguments` declared it. `GivenArguments.value` gives its value.
+@synthesize
+public struct Argument<T>: Copy {
+    private read: (&GivenArguments) escaping -> T
+}
+
+enum Shape { case Flag, case Option, case Positional, case Rest }
+
+struct Parameter: NoCopy {
+    id: Int
+    shape: Shape
+    // `-j` and `--jobs`, or a positional's one name.
+    names: Vector<String>
+    value_name: String
+    help: String
+    default: String?
+    least: Int
+    repeats: Bool
+    // What is wrong with a word, or `None`.
+    fault: (SystemText) escaping -> String?
+}
+
+/// What a program, or one command of it, takes, and what that is for.
+///
+/// Options stand anywhere among the arguments. `--jobs=4`, `--jobs 4`, `-j4` and `-j 4` are the
+/// same, `-qf` is `-q -f`, and `--` ends the options. `-` alone is an argument. A name is never
+/// guessed from its beginning. `-h` and `--help` are always there.
+///
+/// A declaration that is wrong (a name given twice, an option name with no `-`) panics when it is
+/// made, with a sentence that names it.
+public struct Arguments: NoCopy {
+    private name: String
+    private about: String
+    private version: String?
+    private parameters: Vector<Parameter>
+    private commands: Vector<Arguments>
+}
+
+/// What a command line gave.
+public struct GivenArguments: NoCopy {
+    private words: Map<Int, Vector<SystemText>>
+    private command: String?
+    private usage: String
+    private name: String
+}
+
+/// What `Arguments.parse` found: a command line to run on, or a text that was asked for.
+public enum ParsedArguments: NoCopy {
+    case Given(given: GivenArguments),
+    /// `--help` or `--version` was asked for, and this is the text to print.
+    case Told(text: String)
+}
+
+/// What is wrong with a command line.
+public enum ArgumentProblem {
+    case UnknownOption(name: String),
+    case MissingValue(name: String),
+    case NeedlessValue(name: String),
+    case BadValue(name: String, word: String, why: String),
+    case GivenTwice(name: String),
+    case MissingArgument(name: String),
+    case UnexpectedArgument(word: String),
+    case MissingCommand,
+    case UnknownCommand(name: String)
+}
+
+/// A command line that the program does not take: which command of it, and why.
+public struct ArgumentError {
+    /// The program's name, and the commands named before the one at fault, as `corpusdiff run`.
+    command: String
+    /// What is wrong. The option is named as the person wrote it.
+    problem: ArgumentProblem
+    /// The usage lines of `command`.
+    usage: String
+}
+
+extension ArgumentError: Error {
+    func format(&self, into: &var StringBuilder) {
+        try! into.append(self.command)
+        try! into.append(": ")
+        try! into.append(match self.problem {
+            case UnknownOption(name) -> "no option {name}",
+            case MissingValue(name) -> "{name} needs a value",
+            case NeedlessValue(name) -> "{name} takes no value",
+            case BadValue(name, word, why) -> "{name} {word}: {why}",
+            case GivenTwice(name) -> "{name} is given twice",
+            case MissingArgument(name) -> "{name} is missing",
+            case UnexpectedArgument(word) -> "{word} is one argument too many",
+            case MissingCommand -> "a command is missing",
+            case UnknownCommand(name) -> "no command {name}"
+        })
+    }
+}
+
+func reader<T: ArgumentValue>(word: SystemText) -> T {
+    // Every word was read once when the line was parsed.
+    match T.from_argument(word) { case Ok(value) -> move value, case Err(why) -> panic("arguments: {}", why) }
+}
+
+func fault_of<T: ArgumentValue>(word: SystemText) -> String? {
+    match T.from_argument(word) { case Ok(_) -> None, case Err(why) -> why }
+}
+
+extension Arguments {
+    /// Declares a program, or a command, by its name and a sentence that the help text begins with.
+    ///
+    /// With `version`, `--version` prints it.
+    public init(name: String, about: String, version: String? = None) -> Arguments {
+        Arguments(name: name, about: about, version: version, parameters: [], commands: [])
+    }
+
+    func add(&var self, shape: Shape, names: String, value_name: String, help: String, default: String?, least: Int, repeats: Bool,
+             fault: (SystemText) escaping -> String?) -> Int {
+        let id = NEXT_ID.fetch_add(1)
+        let list = try! names.split(", ")
+        for i in 0..list.len() {
+            if shape_is_named(shape) && not is_option_name(list[i]) {
+                panic("arguments: `{}` is not a name of an option: write `-j, --jobs`", list[i])
+            }
+            if list[i].is_empty() { panic("arguments: a name is empty: write `FILE`") }
+            if self.find(list[i]).is_some() || self.is_always_there(list[i]) {
+                panic("arguments: {} is declared twice", list[i])
+            }
+            for k in 0..i { if list[k] == list[i] { panic("arguments: {} is declared twice", list[i]) } }
+        }
+        if shape_is_named(shape) { return self.push(id, shape, move list, value_name, help, default, least, repeats, fault) }
+        if not self.commands.is_empty() { panic(both_kinds(list[0], self.commands[0].name)) }
+        if self.rest_at().is_some() { panic("arguments: {} is declared after the rest, which takes every argument", list[0]) }
+        self.push(id, shape, move list, value_name, help, default, least, repeats, fault)
+    }
+
+    func push(&var self, id: Int, shape: Shape, list: Vector<String>, value_name: String, help: String, default: String?, least: Int,
+              repeats: Bool, fault: (SystemText) escaping -> String?) -> Int {
+        try! self.parameters.push(Parameter(id: id, shape: shape, names: move list, value_name: value_name, help: help, default: default,
+                                            least: least, repeats: repeats, fault: fault))
+        id
+    }
+
+    /// A switch, which is `true` when it is given.
+    public func flag(&var self, names: String, help: String) -> Argument<Bool> {
+        let id = self.add(Shape.Flag, names, "", help, None, 0, false, { _word in None })
+        Argument(read: { given in given.words.contains_key(&id) })
+    }
+
+    /// An option with a value, which is `default` when it is not given. The help text shows the default.
+    ///
+    /// Given twice it is an error. So is a value that begins with `--`, or that is itself an option
+    /// of this program: write `--name=VALUE` for one that is meant.
+    public func option<T: ArgumentValue + Copy>(&var self, names: String, value: String, help: String, default: T) -> Argument<T> {
+        let id = self.add(Shape.Option, names, value, help, default.as_argument(), 0, false, { word in fault_of<T>(word) })
+        Argument(read: { given in if let word = given.last(id) { reader<T>(word) } else { default } })
+    }
+
+    /// An option with a value, which is `None` when it is not given.
+    public func option<T: ArgumentValue>(&var self, names: String, value: String, help: String) -> Argument<T?> {
+        let id = self.add(Shape.Option, names, value, help, None, 0, false, { word in fault_of<T>(word) })
+        Argument(read: { given in if let word = given.last(id) { reader<T>(word) } else { None } })
+    }
+
+    /// An option that may be given again and again, whose values come in the order given.
+    public func options<T: ArgumentValue>(&var self, names: String, value: String, help: String) -> Argument<Vector<T>> {
+        let id = self.add(Shape.Option, names, value, help, None, 0, true, { word in fault_of<T>(word) })
+        Argument(read: { given in given.all<T>(id) })
+    }
+
+    /// An argument by its place, which has to be given.
+    public func positional<T: ArgumentValue>(&var self, name: String, help: String) -> Argument<T> {
+        let id = self.add(Shape.Positional, name, name, help, None, 1, false, { word in fault_of<T>(word) })
+        Argument(read: { given in
+            guard let word = given.last(id) else { panic("arguments: {} was not given, since its command was not", name) }
+            reader<T>(word)
+        })
+    }
+
+    /// An argument by its place, which is `None` when it is not given.
+    public func optional_positional<T: ArgumentValue>(&var self, name: String, help: String) -> Argument<T?> {
+        let id = self.add(Shape.Positional, name, name, help, None, 0, false, { word in fault_of<T>(word) })
+        Argument(read: { given in if let word = given.last(id) { reader<T>(word) } else { None } })
+    }
+
+    /// All arguments that are left, `least` at the least.
+    public func positionals<T: ArgumentValue>(&var self, name: String, help: String, least: Int = 0) -> Argument<Vector<T>> {
+        let id = self.add(Shape.Positional, name, name, help, None, least, true, { word in fault_of<T>(word) })
+        Argument(read: { given in given.all<T>(id) })
+    }
+
+    /// Everything from the first argument on, options among them, as `env` and `xargs` hand it to
+    /// another program.
+    public func rest(&var self, name: String, help: String) -> Argument<Vector<SystemText>> {
+        let id = self.add(Shape.Rest, name, name, help, None, 0, true, { _word in None })
+        Argument(read: { given in given.all<SystemText>(id) })
+    }
+
+    /// Adds a command, which the first argument names. A program with commands has no positionals of
+    /// its own: each command declares its own. A command may have commands in its turn.
+    public func command(&var self, command: Arguments) {
+        if command.name.is_empty() || command.name.starts_with("-") || has_blank(command.name) {
+            panic("arguments: `{}` is not a name of a command: write one word that begins with no `-`", command.name)
+        }
+        for i in 0..self.parameters.len() {
+            if not self.parameters[i].shape_is_named() { panic(both_kinds(self.parameters[i].names[0], command.name)) }
+        }
+        for i in 0..self.commands.len() {
+            if self.commands[i].name == command.name { panic("arguments: command {} is declared twice", command.name) }
+        }
+        try! self.commands.push(move command)
+    }
+
+    func find(&self, name: String) -> Int? {
+        for i in 0..self.parameters.len() { if self.parameters[i].names.contains(&name) { return i } }
+        None
+    }
+
+    // Whether `word` names an option of this program, alone or with a value on it.
+    func names_an_option(&self, word: SystemText) -> Bool {
+        if word.len() < 2 || word.byte_at(0) != DASH { return false }
+        let spelled = if word.starts_with("--") { word.substring(0, word.index_of(0x3D) ?? word.len()).shown() } else {
+            word.substring(0, 1 + scalar_width(word, 1)).shown()
+        }
+        self.is_always_there(spelled) || self.find(spelled).is_some()
+    }
+
+    func is_always_there(&self, name: String) -> Bool {
+        name == "--help" || name == "-h" || (self.version.is_some() && name == "--version")
+    }
+
+    /// Reads the program's own command line.
+    ///
+    /// It prints the help text or the version on standard output and ends with 0 when that is asked
+    /// for. After an error it prints what is wrong and the usage on standard error and ends with 2.
+    public func parse_or_exit(&self) -> GivenArguments {
+        let all = try Env.system_args() catch {
+            print_error(error)
+            Process.exit(USAGE_STATUS)
+        }
+        // A program can be started with no words at all, not even its name.
+        match self.parse(&all[(1).min(all.len())..]) {
+            case Ok(Given(given)) -> move given,
+            case Ok(Told(text)) -> {
+                print(text, terminator: "")
+                Process.exit(0)
+            },
+            case Err(e) -> {
+                print_error("{e}\n{e.usage}")
+                Process.exit(USAGE_STATUS)
+            }
+        }
+    }
+
+    /// Reads `words`, which have no program's name before them, and ends nothing.
+    ///
+    /// For a test, and for a program with messages of its own.
+    public func parse(&self, words: &[SystemText]) -> Result<ParsedArguments, ArgumentError> {
+        var given = GivenArguments(words: {:}, command: None, usage: "", name: self.name)
+        if let text = try self.read(&words, "", &var given) { return ParsedArguments.Told(text: text) }
+        ParsedArguments.Given(given: move given)
+    }
+
+    // Reads `words` into `given`. `above` is the name of the program and its commands before
+    // this one, with a blank after it. The result is a text that was asked for.
+    func read(&self, words: &[SystemText], above: String, given: &var GivenArguments) -> Result<String?, ArgumentError> {
+        let name = "{above}{self.name}"
+        given.name = name
+        given.usage = self.usage(name)
+        var operands: Vector<SystemText> = []
+        var only_operands = false
+        let rest = self.rest_at()
+        var i = 0
+        while i < words.len() {
+            let word = words[i]
+            i += 1
+            if only_operands || word.len() < 2 || word.byte_at(0) != DASH {
+                if not self.commands.is_empty() {
+                    for k in 0..self.commands.len() {
+                        if word.is(self.commands[k].name) {
+                            given.command = if let before = given.command { "{before} {self.commands[k].name}" } else { self.commands[k].name }
+                            return self.commands[k].read(&words[i..], "{name} ", &var given)
+                        }
+                    }
+                    return self.wrong(name, ArgumentProblem.UnknownCommand(name: word.shown()))
+                }
+                try! operands.push(word)
+                if rest.is_some() { only_operands = true }
+                continue
+            }
+            if word.is("--") {
+                only_operands = true
+                continue
+            }
+            if word.is("--help") || word.is("-h") { return self.help(name) }
+            if let version = self.version && word.is("--version") { return "{version}\n" }
+            if word.starts_with("--") {
+                let equals = word.index_of(0x3D)
+                let spelled = word.substring(0, equals ?? word.len()).shown()
+                if self.is_always_there(spelled) { return self.wrong(name, ArgumentProblem.NeedlessValue(name: spelled)) }
+                guard let at = self.find(spelled) else { return self.wrong(name, ArgumentProblem.UnknownOption(name: spelled)) }
+                let attached: SystemText? = if let e = equals { word.substring(e + 1, word.len()) } else { None }
+                if try self.take(at, spelled, attached, &words, i, name, &var given) { i += 1 }
+                continue
+            }
+            var offset = 1
+            while offset < word.len() {
+                let width = scalar_width(word, offset)
+                let spelled = "-{word.substring(offset, offset + width).shown()}"
+                offset += width
+                if spelled == "-h" { return self.help(name) }
+                guard let at = self.find(spelled) else { return self.wrong(name, ArgumentProblem.UnknownOption(name: spelled)) }
+                let has_value = self.parameters[at].shape_is_option()
+                let attached: SystemText? = if has_value && offset < word.len() { word.substring(offset, word.len()) } else { None }
+                if try self.take(at, spelled, attached, &words, i, name, &var given) { i += 1 }
+                if has_value { break }
+            }
+        }
+        if not self.commands.is_empty() { return self.wrong(name, ArgumentProblem.MissingCommand) }
+        try self.place(&operands[..], name, &var given)
+        None
+    }
+
+    // Notes the option at `at`. True when it took `words[next]` for its value.
+    func take(&self, at: Int, spelled: String, attached: SystemText?, words: &[SystemText], next: Int, name: String,
+              given: &var GivenArguments) -> Result<Bool, ArgumentError> {
+        let id = self.parameters[at].id
+        if not self.parameters[at].repeats && self.parameters[at].shape_is_option() && given.words.contains_key(&id) {
+            return self.wrong(name, ArgumentProblem.GivenTwice(name: spelled))
+        }
+        if not self.parameters[at].shape_is_option() {
+            if attached.is_some() { return self.wrong(name, ArgumentProblem.NeedlessValue(name: spelled)) }
+            if not given.words.contains_key(&id) { given.words[id] = [] }
+            return false
+        }
+        var took = false
+        var value = attached
+        if value.is_none() {
+            // A word that begins with `--`, or names an option here, was not meant as a value.
+            if next < words.len() && not (words[next].starts_with("--") || self.names_an_option(words[next])) {
+                value = words[next]
+                took = true
+            }
+        }
+        guard let word = value else { return self.wrong(name, ArgumentProblem.MissingValue(name: spelled)) }
+        try self.note(at, spelled, word, name, &var given)
+        took
+    }
+
+    func note(&self, at: Int, spelled: String, word: SystemText, name: String, given: &var GivenArguments) -> Result<Void, ArgumentError> {
+        let fault = self.parameters[at].fault
+        if let why = fault(word) { return self.wrong(name, ArgumentProblem.BadValue(name: spelled, word: word.shown(), why: why)) }
+        let id = self.parameters[at].id
+        if &var list = given.words.find(&id) { try! list.push(word) } else { given.words[id] = [word] }
+        return
+    }
+
+    // Gives each operand to the positional it stands at. One that takes several leaves enough
+    // for those after it.
+    func place(&self, operands: &[SystemText], name: String, given: &var GivenArguments) -> Result<Void, ArgumentError> {
+        var wanted = 0
+        for i in 0..self.parameters.len() {
+            if self.parameters[i].shape_is_named() { continue }
+            wanted += self.parameters[i].least
+            if operands.len() < wanted { return self.wrong(name, ArgumentProblem.MissingArgument(name: self.parameters[i].names[0])) }
+        }
+        var next = 0
+        for i in 0..self.parameters.len() {
+            if self.parameters[i].shape_is_named() { continue }
+            var later = 0
+            for k in i + 1..self.parameters.len() { if not self.parameters[k].shape_is_named() { later += self.parameters[k].least } }
+            let most = if self.parameters[i].repeats { Int.max } else { 1 }
+            let count = (operands.len() - next - later).max(0).min(most)
+            for _ in 0..count {
+                try self.note(i, self.parameters[i].names[0], operands[next], name, &var given)
+                next += 1
+            }
+        }
+        if next < operands.len() { return self.wrong(name, ArgumentProblem.UnexpectedArgument(word: operands[next].shown())) }
+        return
+    }
+
+    func rest_at(&self) -> Int? {
+        for i in 0..self.parameters.len() { match self.parameters[i].shape { case Rest -> { return i }, case _ -> {} } }
+        None
+    }
+
+    func wrong(&self, name: String, problem: ArgumentProblem) -> ArgumentError {
+        ArgumentError(command: name, problem: problem, usage: self.usage(name))
+    }
+
+    func usage(&self, name: String) -> String {
+        var line = "usage: {name}"
+        var text = StringBuilder()
+        for i in 0..self.parameters.len() {
+            let part = self.parameters[i].usage()
+            if columns(line) + 1 + columns(part) > HELP_WIDTH {
+                try! text.append("{line}\n")
+                line = "      "
+            }
+            line = "{line} {part}"
+        }
+        if not self.commands.is_empty() { line = "{line} COMMAND ..." }
+        try! text.append(line)
+        text.build()
+    }
+
+    /// Returns the help text of the program, or of its command `command`, `None` when it has none
+    /// of that name. A command in a command is named as `GivenArguments.command` names it,
+    /// `remote add`.
+    public func help_text(&self, command: String? = None) -> String? {
+        guard let wanted = command else { return self.help(self.name) }
+        self.help_below(self.name, wanted)
+    }
+
+    func help_below(&self, above: String, wanted: String) -> String? {
+        for i in 0..self.commands.len() {
+            let name = self.commands[i].name
+            if name == wanted { return self.commands[i].help("{above} {name}") }
+            if wanted.starts_with("{name} ") {
+                return self.commands[i].help_below("{above} {name}", wanted.substring(name.len() + 1, wanted.len()))
+            }
+        }
+        None
+    }
+
+    func help(&self, name: String) -> String {
+        var out = StringBuilder()
+        try! out.append("{self.usage(name)}\n\n")
+        append_wrapped(self.about, 0, &var out)
+        var has_title = false
+        for i in 0..self.parameters.len() {
+            if self.parameters[i].shape_is_named() { continue }
+            if not has_title { try! out.append("\nArguments:\n") }
+            has_title = true
+            append_row(self.parameters[i].names[0], self.parameters[i].help, &var out)
+        }
+        if not self.commands.is_empty() {
+            try! out.append("\nCommands:\n")
+            for i in 0..self.commands.len() { append_row(self.commands[i].name, self.commands[i].about, &var out) }
+            try! out.append("\n{name} COMMAND --help says more of one.\n")
+        }
+        try! out.append("\nOptions:\n")
+        for i in 0..self.parameters.len() {
+            if not self.parameters[i].shape_is_named() { continue }
+            let names = self.parameters[i].names.join(", ")
+            let left = if self.parameters[i].shape_is_option() { "{names} {self.parameters[i].value_name}" } else { names }
+            let said = if let default = self.parameters[i].default { " (default {shown_default(default)})" } else { "" }
+            append_row(left, "{self.parameters[i].help}{said}", &var out)
+        }
+        append_row("-h, --help", "print this text", &var out)
+        if self.version.is_some() { append_row("--version", "print the version", &var out) }
+        out.build()
+    }
+}
+
+// The bytes of the character at `at`, so that an error names `-é` and not half of it. A byte that
+// begins no whole character is one by itself, which `shown` writes as `\xE9`.
+func scalar_width(word: SystemText, at: Int) -> Int {
+    let lead = word.byte_at(at)
+    let width = if lead >= 0xF0 { 4 } else if lead >= 0xE0 { 3 } else if lead >= 0xC0 { 2 } else { 1 }
+    if at + width > word.len() { return 1 }
+    for k in 1..width { if (word.byte_at(at + k) & 0xC0) != 0x80 { return 1 } }
+    width
+}
+
+// A name that a person can type and this library can find again: `-j`, or `--jobs` with no `=` and
+// no blank in it.
+func is_option_name(name: String) -> Bool {
+    if name.contains("=") || has_blank(name) || not name.starts_with("-") || name == "--" { return false }
+    name.starts_with("--") || columns(name) == 2
+}
+
+// An empty default is told as two quotes, so that something stands there.
+func shown_default(text: String) -> String { if text.is_empty() { "\"\"" } else { text } }
+
+func has_blank(text: String) -> Bool { text.contains(" ") || text.contains("\t") || text.contains("\n") }
+
+// The characters of `text`, one a column.
+func columns(text: String) -> Int {
+    var count = 0
+    for _scalar in text.scalars() { count += 1 }
+    count
+}
+
+// The first argument names a command, so nothing would ever stand at a place beside one.
+func both_kinds(positional: String, command: String) -> String {
+    "arguments: {positional} is declared beside the command {command}, which the first argument names: declare it in the command"
+}
+
+func shape_is_named(shape: Shape) -> Bool { match shape { case Flag -> true, case Option -> true, case _ -> false } }
+
+extension Parameter {
+    func shape_is_option(&self) -> Bool { match self.shape { case Option -> true, case _ -> false } }
+    func shape_is_named(&self) -> Bool { shape_is_named(self.shape) }
+
+    func usage(&self) -> String {
+        match self.shape {
+            case Flag -> "[{self.names[self.names.len() - 1]}]",
+            case Option -> "[{self.names[self.names.len() - 1]} {self.value_name}]{if self.repeats { "..." } else { "" }}",
+            case _ -> {
+                let name = "{self.names[0]}{if self.repeats { "..." } else { "" }}"
+                if self.least > 0 { name } else { "[{name}]" }
+            }
+        }
+    }
+}
+
+// `left` in its column, and `help` beside it, or below when `left` is too long.
+func append_row(left: String, help: String, out: &var StringBuilder) {
+    try! out.append("  {left}")
+    if help.is_empty() {
+        try! out.append("\n")
+        return
+    }
+    if columns(left) + 4 > HELP_COLUMN {
+        try! out.append("\n{try! " ".repeat(count: HELP_COLUMN)}")
+    } else {
+        try! out.append(try! " ".repeat(count: HELP_COLUMN - columns(left) - 2))
+    }
+    append_wrapped(help, HELP_COLUMN, &var out)
+}
+
+func append_wrapped(text: String, indent: Int, out: &var StringBuilder) {
+    var at = indent
+    var is_first = true
+    for word in try! text.split(" ") {
+        if not is_first {
+            if at + 1 + columns(word) > HELP_WIDTH {
+                try! out.append("\n{try! " ".repeat(count: indent)}")
+                at = indent
+            } else {
+                try! out.append(" ")
+                at += 1
+            }
+        }
+        is_first = false
+        try! out.append(word)
+        at += columns(word)
+    }
+    try! out.append("\n")
+}
+
+extension GivenArguments {
+    /// Returns what the command line gave for `argument`.
+    ///
+    /// An argument of a command that was not the one named has its default, `false`, `None` or
+    /// nothing in it. Panics for a positional that has to be given, of such a command.
+    public func value<T>(&self, argument: Argument<T>) -> T {
+        let read = argument.read
+        read(&self)
+    }
+
+    /// Returns the command that was named, or `None` for a program that has none. For a command in a
+    /// command it is both, with a blank between them: `remote add`.
+    public func command(&self) -> String? { self.command }
+
+    /// Ends the program with status 2 and `problem`, for what no declaration can say, such as two
+    /// options that exclude each other.
+    public func fail(&self, problem: String) -> Never {
+        print_error("{self.name}: {problem}\n{self.usage}")
+        Process.exit(USAGE_STATUS)
+    }
+
+    func last(&self, id: Int) -> SystemText? {
+        if let list = self.words.find(&id) { list.get(list.len() - 1) } else { None }
+    }
+
+    func all<T: ArgumentValue>(&self, id: Int) -> Vector<T> {
+        var found: Vector<T> = []
+        if let list = self.words.find(&id) { for i in 0..list.len() { try! found.push(reader<T>(list[i])) } }
+        move found
+    }
+}

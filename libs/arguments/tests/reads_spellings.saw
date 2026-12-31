@@ -1,0 +1,50 @@
+// Each spelling of an option, a bundle whose last switch takes a value, and what stands where a
+// value is wanted: `-l -5` has the value `-5`, `-m -` the value `-`, and `--report --quick` has none.
+import arguments.{Arguments}
+import std.path.{Path}
+import support.check.*
+
+// What `tool` read from `text`, as one line.
+func read(text: String) -> String {
+    var arguments = Arguments("tool", "Tries the spellings.")
+    let force = arguments.flag("-f, --force", "force it")
+    let quiet = arguments.flag("-q, --quiet", "be quiet")
+    let level = arguments.option("-l, --level", "N", "a level", default: 0)
+    let mode = arguments.option<String>("-m, --mode", "MODE", "a mode")
+    let report = arguments.option<Path>("--report", "FILE", "where to write")
+    let names = arguments.positionals<String>("NAME", "what to read")
+    let words = line(text)
+    match arguments.parse(&words[..]) {
+        case Ok(Given(given)) -> {
+            let found: Vector<String> = given.value(names)
+            "force={given.value(force)} quiet={given.value(quiet)} level={given.value(level)} mode={given.value(mode) ?? "-none-"} report={if let p = given.value(report) { p.shown() } else { "-none-" }} names={found.join(",")}"
+        },
+        case Ok(Told(said)) -> "told {said}",
+        case Err(e) -> "refused {e}"
+    }
+}
+
+func main() {
+    var failed = 0
+    failed += same("long, apart", read("--level 4"), "force=false quiet=false level=4 mode=-none- report=-none- names=")
+    failed += same("long, attached", read("--level=4"), "force=false quiet=false level=4 mode=-none- report=-none- names=")
+    failed += same("short, apart", read("-l 4"), "force=false quiet=false level=4 mode=-none- report=-none- names=")
+    failed += same("short, attached", read("-l4"), "force=false quiet=false level=4 mode=-none- report=-none- names=")
+    failed += same("bundle", read("-fq"), "force=true quiet=true level=0 mode=-none- report=-none- names=")
+    failed += same("bundle, value apart", read("-fql 5"), "force=true quiet=true level=5 mode=-none- report=-none- names=")
+    failed += same("bundle, value attached", read("-fql5"), "force=true quiet=true level=5 mode=-none- report=-none- names=")
+    failed += same("bundle, the rest is the value", read("-qmfq"), "force=false quiet=true level=0 mode=fq report=-none- names=")
+    failed += same("a negative value", read("-l -5"), "force=false quiet=false level=-5 mode=-none- report=-none- names=")
+    failed += same("a dash is a value", read("-m -"), "force=false quiet=false level=0 mode=- report=-none- names=")
+    failed += same("an empty value", read("--mode="), "force=false quiet=false level=0 mode= report=-none- names=")
+    failed += same("options among arguments", read("a -f b --level 2 c"),
+                   "force=true quiet=false level=2 mode=-none- report=-none- names=a,b,c")
+    failed += same("-- ends the options", read("a -- -f --level"),
+                   "force=false quiet=false level=0 mode=-none- report=-none- names=a,-f,--level")
+    failed += same("a dash alone is an argument", read("- a"), "force=false quiet=false level=0 mode=-none- report=-none- names=-,a")
+    failed += same("a value after --", read("--report -- x"), "refused tool: --report needs a value")
+    failed += same("-- as a value of a short", read("-m --"), "refused tool: -m needs a value")
+    failed += same("both ends", read("--report=r.txt -f a"), "force=true quiet=false level=0 mode=-none- report=r.txt names=a")
+    failed += same("the last of a repeated switch", read("-f -f"), "force=true quiet=false level=0 mode=-none- report=-none- names=")
+    finish("reads_spellings", failed)
+}

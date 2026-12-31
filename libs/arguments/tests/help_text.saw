@@ -1,0 +1,102 @@
+// The help text, letter by letter: the usage and its break, the rows, a default, a name longer
+// than the column, an empty help and a sentence that wraps. The width is 80 whatever the terminal is.
+import arguments.{Arguments}
+import std.path.{Path}
+import support.check.*
+import support.programs.*
+
+// The program whose rows lie either side of the column: a left side of 22 bytes has its help
+// beside it, one of 23 has it below.
+func columns() -> Arguments {
+    var arguments = Arguments("columns", "A program whose sentence is longer than a line of eighty columns, so that it wraps at a blank.",
+                              version: "columns 1.0")
+    let _ = arguments.flag("--aaaaaaaaaaaaaaaaaaaa", "22 bytes, so a blank pair sits between")
+    let _ = arguments.flag("--bbbbbbbbbbbbbbbbbbbbb", "23 bytes, so the help is below")
+    let _ = arguments.option<Path>("--cccccccccccccccc, -c", "WHERE", "a long list of names")
+    let _ = arguments.flag("--silent", "")
+    let _ = arguments.flag("--wrapper", "this help is long enough that it has to continue on a second line of the text, and then a third one, after eighty columns")
+    let _ = arguments.option("--defaulted", "N", "with a default", default: 12)
+    let _ = arguments.positional<String>("A-POSITIONAL-NAME-LONGER-THAN-THE-COLUMN", "its help")
+    move arguments
+}
+
+func lines(text: &[String]) -> String {
+    var out = StringBuilder()
+    for i in 0..text.len() { try! out.append("{text[i]}\n") }
+    out.build()
+}
+
+func main() {
+    var failed = 0
+    let corpus = corpusdiff()
+    failed += same("corpusdiff", corpus.arguments.help_text() ?? "-none-", lines(&[
+        "usage: corpusdiff COMMAND ...",
+        "",
+        "Holds every program of tests/corpus to its recorded verdict.",
+        "",
+        "Commands:",
+        "  run                     Builds and measures the corpus programs, one bucket",
+        "                          and key each.",
+        "  gate                    Measures all of them, and fails when a verdict has",
+        "                          moved.",
+        "",
+        "corpusdiff COMMAND --help says more of one.",
+        "",
+        "Options:",
+        "  -h, --help              print this text"
+    ]))
+    failed += same("run", corpus.arguments.help_text("run") ?? "-none-", lines(&[
+        "usage: corpusdiff run [--jobs N] [--no-build] [--baseline] [--quick]",
+        "       [--report FILE] [PATH...]",
+        "",
+        "Builds and measures the corpus programs, one bucket and key each.",
+        "",
+        "Arguments:",
+        "  PATH                    the programs to measure, all of them without one",
+        "",
+        "Options:",
+        "  --jobs N                how many programs to measure at a time (default 1)",
+        "  --no-build              use the sawc that is there",
+        "  --baseline              record the verdicts in corpus_diff.tsv",
+        "  --quick                 measure one program of each bucket and key",
+        "  --report FILE           write the report here too",
+        "  -h, --help              print this text"
+    ]))
+    failed += same("gate", corpus.arguments.help_text("gate") ?? "-none-", lines(&[
+        "usage: corpusdiff gate [--no-build]",
+        "",
+        "Measures all of them, and fails when a verdict has moved.",
+        "",
+        "Options:",
+        "  --no-build              use the sawc that is there",
+        "  -h, --help              print this text"
+    ]))
+    failed += holds("no such command", corpus.arguments.help_text("walk") == None)
+    failed += same("columns", columns().help_text() ?? "-none-", lines(&[
+        "usage: columns [--aaaaaaaaaaaaaaaaaaaa] [--bbbbbbbbbbbbbbbbbbbbb] [-c WHERE]",
+        "       [--silent] [--wrapper] [--defaulted N]",
+        "       A-POSITIONAL-NAME-LONGER-THAN-THE-COLUMN",
+        "",
+        "A program whose sentence is longer than a line of eighty columns, so that it",
+        "wraps at a blank.",
+        "",
+        "Arguments:",
+        "  A-POSITIONAL-NAME-LONGER-THAN-THE-COLUMN",
+        "                          its help",
+        "",
+        "Options:",
+        "  --aaaaaaaaaaaaaaaaaaaa  22 bytes, so a blank pair sits between",
+        "  --bbbbbbbbbbbbbbbbbbbbb",
+        "                          23 bytes, so the help is below",
+        "  --cccccccccccccccc, -c WHERE",
+        "                          a long list of names",
+        "  --silent",
+        "  --wrapper               this help is long enough that it has to continue on a",
+        "                          second line of the text, and then a third one, after",
+        "                          eighty columns",
+        "  --defaulted N           with a default (default 12)",
+        "  -h, --help              print this text",
+        "  --version               print the version"
+    ]))
+    finish("help_text", failed)
+}

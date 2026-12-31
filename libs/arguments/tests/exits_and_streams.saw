@@ -1,0 +1,158 @@
+// The exit statuses and streams of a program that is really started: help and the version go to
+// standard output with status 0, a refused line goes to standard error with status 2 and
+// nothing to standard output, and `fail` ends the same way. A declaration that is wrong ends the
+// program at once with a sentence that names it. The test starts itself, the scenario in the
+// environment.
+import arguments.{Arguments}
+import std.env.{Env}
+import std.path.{Path, SystemText}
+import std.process.{Command}
+import support.check.*
+
+func scenario_variable() -> String { "ARGUMENTS_TEST_SCENARIO" }
+
+// A declaration that is wrong, by its scenario. Each ends the program, and one that does not
+// leaves the child to end with status 0.
+func declare_wrongly(scenario: String) {
+    var arguments = Arguments("count", "Counts the lines of files.", version: "count 1.2")
+    if scenario == "twice" {
+        let _ = arguments.flag("-q, --quiet", "print the total alone")
+        let _ = arguments.flag("-v, --quiet", "say more")
+    } else if scenario == "twice_in_one" {
+        let _ = arguments.flag("-q, -q", "print the total alone")
+    } else if scenario == "no_dash" {
+        let _ = arguments.flag("quiet", "print the total alone")
+    } else if scenario == "one_dash_long" {
+        let _ = arguments.flag("-quiet", "print the total alone")
+    } else if scenario == "help_declared" {
+        let _ = arguments.flag("-h", "print the total alone")
+    } else if scenario == "version_declared" {
+        let _ = arguments.flag("--version", "print the total alone")
+    } else if scenario == "after_rest" {
+        let _ = arguments.rest("COMMAND", "what to run")
+        let _ = arguments.positional<String>("NAME", "a name")
+    } else if scenario == "command_twice" {
+        arguments.command(Arguments("run", "Runs."))
+        arguments.command(Arguments("run", "Runs again."))
+    } else if scenario == "positional_before_command" {
+        let _ = arguments.positional<String>("NAME", "a name")
+        arguments.command(Arguments("run", "Runs."))
+    } else if scenario == "positional_after_command" {
+        arguments.command(Arguments("run", "Runs."))
+        let _ = arguments.positional<String>("NAME", "a name")
+    } else if scenario == "positional_twice" {
+        let _ = arguments.positional<String>("NAME", "a name")
+        let _ = arguments.positional<String>("NAME", "another name")
+    }
+}
+
+// The program the parent starts, by its scenario.
+func child(scenario: String) {
+    if scenario != "count" && scenario != "fail" {
+        declare_wrongly(scenario)
+        return
+    }
+    var arguments = Arguments("count", "Counts the lines of files.", version: "count 1.2")
+    let jobs = arguments.option("-j, --jobs", "N", "how many files at a time", default: 1)
+    let quiet = arguments.flag("-q, --quiet", "print the total alone")
+    let files = arguments.positionals<Path>("FILE", "the files to count")
+    let given = arguments.parse_or_exit()
+    if scenario == "fail" && given.value(quiet) { given.fail("--quiet is not for files") }
+    print("{given.value(files).len()} files, {given.value(jobs)} at a time, quiet {given.value(quiet)}")
+}
+
+struct Ran: NoCopy {
+    code: Int
+    out: String
+    err: String
+}
+
+// Starts this program as the scenario, with `words` for its command line.
+func start(scenario: String, words: &[SystemText]) -> Ran {
+    var command = Command(program: try! Env.executable_path())
+    try! command.env(scenario_variable(), scenario)
+    for i in 0..words.len() { try! command.arg(words[i]) }
+    command.pipe_stderr()
+    match command.output() {
+        case Ok(output) -> Ran(code: output.exit_code as Int, out: output.stdout, err: output.stderr),
+        case Err(e) -> panic("cannot start the program: {}", e)
+    }
+}
+
+func started(scenario: String, text: String) -> Ran {
+    let words = line(text)
+    start(scenario, &words[..])
+}
+
+func main() {
+    if let scenario = try? Env.get(scenario_variable()) {
+        child(scenario)
+        return
+    }
+    var failed = 0
+
+    let plain = started("count", "-q -j 3 a b")
+    failed += same("a good line: status", "{plain.code}", "0")
+    failed += same("a good line: out", plain.out, "2 files, 3 at a time, quiet true\n")
+    failed += same("a good line: err", plain.err, "")
+
+    let help = started("count", "--help")
+    failed += same("--help: status", "{help.code}", "0")
+    failed += holds("--help: the text is on standard output", help.out.starts_with("usage: count [--jobs N] [--quiet] [FILE...]\n\nCounts the lines of files.\n"))
+    failed += holds("--help: it ends with the version row", help.out.ends_with("  --version               print the version\n"))
+    failed += same("--help: err", help.err, "")
+
+    let short = started("count", "-qh")
+    failed += same("-h in a bundle: status", "{short.code}", "0")
+    failed += same("-h in a bundle: the same text", short.out, help.out)
+
+    let version = started("count", "--version")
+    failed += same("--version: status", "{version.code}", "0")
+    failed += same("--version: out", version.out, "count 1.2\n")
+    failed += same("--version: err", version.err, "")
+
+    let refused = started("count", "--jobs x")
+    failed += same("a refused line: status", "{refused.code}", "2")
+    failed += same("a refused line: out", refused.out, "")
+    failed += same("a refused line: err", refused.err,
+                   "count: --jobs x: must be a whole number\nusage: count [--jobs N] [--quiet] [FILE...]\n")
+
+    let unknown = started("count", "--nope")
+    failed += same("an unknown option: status", "{unknown.code}", "2")
+    failed += same("an unknown option: out", unknown.out, "")
+    failed += holds("an unknown option: err", unknown.err.starts_with("count: no option --nope\nusage: count "))
+
+    let odd = word_of(&[0x2D, 0x2D, 0x6A, 0x6F, 0x62, 0x73, 0x3D, 0xE9])
+    let words: Vector<SystemText> = [odd]
+    let bytes = start("count", &words[..])
+    failed += same("bytes that are not UTF-8: status", "{bytes.code}", "2")
+    failed += holds("bytes that are not UTF-8: err", bytes.err.starts_with("count: --jobs \\xE9: must be a whole number\n"))
+
+    let failing = started("fail", "-q a")
+    failed += same("fail: status", "{failing.code}", "2")
+    failed += same("fail: out", failing.out, "")
+    failed += same("fail: err", failing.err,
+                   "count: --quiet is not for files\nusage: count [--jobs N] [--quiet] [FILE...]\n")
+
+    failed += declaration("twice", "arguments: --quiet is declared twice")
+    failed += declaration("twice_in_one", "arguments: -q is declared twice")
+    failed += declaration("no_dash", "arguments: `quiet` is not a name of an option: write `-j, --jobs`")
+    failed += declaration("one_dash_long", "arguments: `-quiet` is not a name of an option: write `-j, --jobs`")
+    failed += declaration("help_declared", "arguments: -h is declared twice")
+    failed += declaration("version_declared", "arguments: --version is declared twice")
+    failed += declaration("after_rest", "arguments: NAME is declared after the rest")
+    failed += declaration("command_twice", "arguments: command run is declared twice")
+    failed += declaration("positional_before_command", "arguments: NAME is declared beside the command run")
+    failed += declaration("positional_after_command", "arguments: NAME is declared beside the command run")
+    failed += declaration("positional_twice", "arguments: NAME is declared twice")
+    finish("exits_and_streams", failed)
+}
+
+// A wrong declaration ends the program at once, before it reads a word, with `sentence`.
+func declaration(scenario: String, sentence: String) -> Int {
+    let ran = started(scenario, "-q")
+    var failed = holds("{scenario}: it ends", ran.code != 0)
+    failed += same("{scenario}: nothing on standard output", ran.out, "")
+    failed += holds("{scenario}: the sentence, in `{ran.err}`", ran.err.contains(sentence))
+    failed
+}

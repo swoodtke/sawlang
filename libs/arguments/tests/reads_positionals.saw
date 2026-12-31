@@ -1,0 +1,69 @@
+// Arguments by their place: `SOURCE... TARGET` leaves the last word to TARGET, an optional one
+// may be missing, `rest` takes everything from the first argument on, and a count is checked.
+import arguments.{Arguments}
+import support.check.*
+
+// What `copy` read from `text`: its sources, a bar, its target.
+func copy(text: String) -> String {
+    var arguments = Arguments("copy", "Copies files.")
+    let force = arguments.flag("-f", "overwrite")
+    let sources = arguments.positionals<String>("SOURCE", "what to copy", least: 1)
+    let target = arguments.positional<String>("TARGET", "where to")
+    let words = line(text)
+    match arguments.parse(&words[..]) {
+        case Ok(Given(given)) -> {
+            let found: Vector<String> = given.value(sources)
+            "{found.join(",")}|{given.value(target)}|{given.value(force)}"
+        },
+        case Ok(Told(said)) -> "told {said}",
+        case Err(e) -> "refused {e}"
+    }
+}
+
+// What `run` read from `text`: its name, a bar, its optional second word, a bar, its rest.
+func run(text: String) -> String {
+    var arguments = Arguments("run", "Runs a program.")
+    let quiet = arguments.flag("-q", "say nothing")
+    let name = arguments.positional<String>("PROGRAM", "what to run")
+    let rest = arguments.rest("ARGUMENT", "handed to it")
+    let words = line(text)
+    match arguments.parse(&words[..]) {
+        case Ok(Given(given)) -> {
+            var shown: Vector<String> = []
+            for word in given.value(rest) { try! shown.push(word.shown()) }
+            "{given.value(name)}|{given.value(quiet)}|{shown.join(",")}"
+        },
+        case Ok(Told(said)) -> "told {said}",
+        case Err(e) -> "refused {e}"
+    }
+}
+
+func optional(text: String) -> String {
+    var arguments = Arguments("show", "Shows a file.")
+    let name = arguments.optional_positional<String>("FILE", "what to show")
+    let words = line(text)
+    match arguments.parse(&words[..]) {
+        case Ok(Given(given)) -> "{given.value(name) ?? "-none-"}",
+        case Ok(Told(said)) -> "told {said}",
+        case Err(e) -> "refused {e}"
+    }
+}
+
+func main() {
+    var failed = 0
+    failed += same("one word is the target", copy("a"), "refused copy: TARGET is missing")
+    failed += same("two words", copy("a b"), "a|b|false")
+    failed += same("three words", copy("a b c"), "a,b|c|false")
+    failed += same("four words, an option among them", copy("a -f b c d"), "a,b,c|d|true")
+    failed += same("none", copy(""), "refused copy: SOURCE is missing")
+    failed += same("after --", copy("-- -f a"), "-f|a|false")
+    failed += same("rest takes the options", run("tool -q --level x"), "tool|false|-q,--level,x")
+    failed += same("an option before the rest", run("-q tool a"), "tool|true|a")
+    failed += same("rest, empty", run("tool"), "tool|false|")
+    failed += same("rest, the program is missing", run("-q"), "refused run: PROGRAM is missing")
+    failed += same("rest and --", run("tool -- x"), "tool|false|--,x")
+    failed += same("optional, given", optional("a"), "a")
+    failed += same("optional, not given", optional(""), "-none-")
+    failed += same("optional, one too many", optional("a b"), "refused show: b is one argument too many")
+    finish("reads_positionals", failed)
+}

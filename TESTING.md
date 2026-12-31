@@ -1181,6 +1181,10 @@ own `Saw.toml` and `blade test` suite (libs/README.md):
   Blade with no OS tree present; its suite pins the wire constants and the
   header/segment rules a loader judges by.
 
+- `libs/arguments` — a program's command line: typed keys, a help text, errors
+  that name the word at fault (SL-1519). Its tests include one program that
+  starts itself, for the exit statuses and the streams.
+
 Run a package's own tests by pointing Blade at its directory (`blade test`
 from inside its directory under `libs/`); the `blade` stage runs them all.
 

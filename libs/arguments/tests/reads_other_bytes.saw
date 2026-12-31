@@ -1,0 +1,78 @@
+// A word that is not UTF-8: a `Path` and a `SystemText` take it whole, a `String` and an `Int`
+// refuse it with an error that shows the byte as `\xE9`, and no word is read through `shown()`.
+import arguments.{Arguments}
+import std.path.{Path, SystemText}
+import support.check.*
+
+func odd() -> SystemText { word_of(&[0x61, 0xE9, 0x62]) }
+
+func main() {
+    var failed = 0
+    var arguments = Arguments("tool", "Reads odd words.")
+    let path = arguments.option<Path>("--path", "FILE", "a path")
+    let text = arguments.option<SystemText>("--text", "TEXT", "system text")
+    let _ = arguments.option<String>("--name", "NAME", "a name")
+    let _ = arguments.option<Int>("--number", "N", "a number")
+    let many = arguments.positionals<Path>("FILE", "files")
+
+    let word = odd()
+    var taken: Vector<SystemText> = []
+    try! taken.push(try! SystemText("--path"))
+    try! taken.push(word)
+    try! taken.push(try! SystemText("--text"))
+    try! taken.push(word)
+    try! taken.push(word)
+    if let given = given_of("path, text and an argument", &arguments, &taken[..]) {
+        failed += holds("a Path keeps its bytes", (try! given.value(path)!.to_system_text()).equals(&word))
+        failed += holds("a SystemText keeps its bytes", given.value(text)!.equals(&word))
+        failed += holds("so does an argument", (try! given.value(many)[0].to_system_text()).equals(&word) && given.value(many).len() == 1)
+        failed += same("what a person reads", given.value(many)[0].shown(), "a\\xE9b")
+    }
+
+    var as_string: Vector<SystemText> = []
+    try! as_string.push(try! SystemText("--name"))
+    try! as_string.push(word)
+    failed += same("a String refuses it", match arguments.parse(&as_string[..]) {
+        case Err(e) -> "{e}|{render(&e.problem)}",
+        case Ok(_) -> "taken"
+    }, "tool: --name a\\xE9b: is not valid UTF-8|BadValue(--name, a\\xE9b, is not valid UTF-8)")
+
+    var as_number: Vector<SystemText> = []
+    try! as_number.push(try! SystemText("--number"))
+    try! as_number.push(word)
+    failed += same("an Int refuses it", match arguments.parse(&as_number[..]) {
+        case Err(e) -> "{e}",
+        case Ok(_) -> "taken"
+    }, "tool: --number a\\xE9b: must be a whole number")
+
+    // The value attached to its name, and the digits of a number with a stray byte after them.
+    var attached: Vector<SystemText> = []
+    try! attached.push(word_of(&[0x2D, 0x2D, 0x6E, 0x75, 0x6D, 0x62, 0x65, 0x72, 0x3D, 0x31, 0xE9]))
+    failed += same("attached", match arguments.parse(&attached[..]) {
+        case Err(e) -> "{e}",
+        case Ok(_) -> "taken"
+    }, "tool: --number 1\\xE9: must be a whole number")
+
+    // The word of an option that does not exist.
+    var unknown: Vector<SystemText> = []
+    try! unknown.push(word_of(&[0x2D, 0x2D, 0x61, 0xE9]))
+    failed += same("an option of odd bytes", match arguments.parse(&unknown[..]) {
+        case Err(e) -> "{e}",
+        case Ok(_) -> "taken"
+    }, "tool: no option --a\\xE9")
+
+    // A bundle names the character that is not an option whole, and the byte that is none alone.
+    var bundle: Vector<SystemText> = []
+    try! bundle.push(word_of(&[0x2D, 0xC3, 0xA9]))
+    failed += same("a character of two bytes in a bundle", match arguments.parse(&bundle[..]) {
+        case Err(e) -> "{e}",
+        case Ok(_) -> "taken"
+    }, "tool: no option -\u{E9}")
+    var lone: Vector<SystemText> = []
+    try! lone.push(word_of(&[0x2D, 0xE9]))
+    failed += same("a byte in a bundle", match arguments.parse(&lone[..]) {
+        case Err(e) -> "{e}",
+        case Ok(_) -> "taken"
+    }, "tool: no option -\\xE9")
+    finish("reads_other_bytes", failed)
+}

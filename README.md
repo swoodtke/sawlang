@@ -1146,7 +1146,7 @@ runtime/               # The runtime, authored in Saw (ABI.md is its contract)
 bin/                   # `sawc` and `blade` shims (see `make install`)
 tests/corpus/          # The corpus programs, measured on every patch
 blade/                 # Blade package manager (written in Saw)
-libs/                  # Real Saw library packages (semver, sha256, toml, imgformat)
+libs/                  # Real Saw library packages (semver, sha256, toml, imgformat, arguments, ...)
 designs/               # Design briefs and the project tracker
 LANGUAGE_SPEC.md       # Full language specification
 GRAMMAR.md             # The formal grammar
