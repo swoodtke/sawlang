@@ -19770,8 +19770,27 @@ the settings at its start and after a program that exited, and applies its own a
 that a signal ended or stopped, which may have died raw. While this process holds a
 `RawTerminal` both calls are `AlreadyExists` and leave the raw mode as it is: its
 `restore` puts the settings back, and an `apply` that came after a process's end began could
-otherwise undo what the end put back. `apply` is `InvalidArgument` for settings the terminal
+otherwise undo what the end put back: the end leaves the raw mode standing, so `apply` refuses
+until this process puts the raw mode back itself, and goes through after that, though the
+process is still ending. `apply` is `InvalidArgument` for settings the terminal
 does not take, and the settings stay when the process ends, however it ends.
+
+`Command.in_foreground(of: &terminal)` starts a child in the foreground of a terminal, so that a
+job a shell starts in front never runs and is not in front: the child makes its group the
+foreground group itself, before it is the program, and a program that reads the terminal at
+once is not stopped for it, nor sent `SIGCONT` afterwards, which could undo a Ctrl-Z typed
+meanwhile. The group is the one the child starts in, its own (`new_process_group()`) or a
+running or ended leader's (`spawn(in_group_of:)`); a command with neither, one that says
+`new_session()`, and `exec` are `InvalidArgument` and start nothing. The command holds a
+duplicate of the terminal, so `terminal` may be dropped, and every spawn of the command is
+in front. A start that fails after the child took the front puts the foreground group back as
+it was, and one for a terminal that is not this process's controlling terminal fails and starts
+nothing. This process is in the background once the child runs, so it takes the terminal
+back with `set_foreground_group` from a process that ignores or blocks `SIGTTOU`. A Ctrl-Z typed
+before the child is the program stops it there, and the start has succeeded: it answers the child, which
+`wait_change` reports `Stopped`, and `fg` lets it go on into its program. A program a
+job stopped, on macOS, whose read of the terminal began in the background fails that read with
+`Interrupted` when it goes on; one started in front is never in that state.
 
 **Ending the process.** `Process.exit(code:) -> Never` ends the process at once.
 No deinit runs, no background task or group is cancelled or joined, and other

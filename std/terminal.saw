@@ -50,6 +50,7 @@
 import std.env.{c_string_length}
 import std.file.{File}
 import std.path.{Path, system_text}
+import std.process.{Command}
 import std.systemerror.{SystemError}
 
 extern "C" {
@@ -80,7 +81,8 @@ static LOWEST_DESCRIPTOR: Int = 3
 static CLOSED: Int = -1
 static SIZE_WORDS: Int = 2
 // Room for the bytes of `__saw_rt_terminal_settings`, which are the host's own record: more than
-// any host has.
+// any host has. The array of `TerminalSettings` and the one `settings()` fills are this long, so the
+// runtime is never told of more room than there is.
 static SETTINGS_ROOM: Int = 128
 
 /// The size of a terminal in character cells.
@@ -99,7 +101,7 @@ public struct TerminalSize {
 /// nothing to look at. It cannot be compared, since a system may change a part by
 /// itself. It is a copy: a terminal that changes later does not change it.
 public struct TerminalSettings {
-    private bytes: [UInt8; 128]
+    private bytes: [UInt8; SETTINGS_ROOM]
     private count: Int
 }
 
@@ -270,7 +272,7 @@ extension Terminal {
     /// }
     /// ```
     public func settings(&self) unsafe -> Result<TerminalSettings, SystemError> {
-        var found = TerminalSettings(bytes: [0; 128], count: 0)
+        var found = TerminalSettings(bytes: [0; SETTINGS_ROOM], count: 0)
         let answer = __saw_rt_terminal_settings(self.descriptor, (&var found.bytes[0]) as UnsafePointer<UInt8>, SETTINGS_ROOM)
         if answer < 0 {
             return SystemError.of("terminal settings", 0 - answer)
@@ -312,9 +314,11 @@ extension Terminal {
 
     /// Makes `group` the foreground group.
     ///
-    /// A process in the background asks without being stopped. A shell that
-    /// starts a job sets the job's group after `spawn`, then sends the group
-    /// `SIGCONT`, since a child that reads the terminal first is stopped.
+    /// A process in the background asks without being stopped. A shell gives the
+    /// terminal back to a job it stopped with this, and sends the group `SIGCONT`.
+    /// A new job is started with `Command.in_foreground` instead: a child that reads
+    /// the terminal before it is in front is stopped, and on macOS the read it was
+    /// in fails with `Interrupted` when the child goes on.
     ///
     /// Returns `Err(SystemError)`: `InvalidArgument` for a `group` below 1,
     /// `PermissionDenied` for a group of another session, and `NotFound` on Linux
@@ -324,6 +328,44 @@ extension Terminal {
         if status != 0 {
             return SystemError.of("terminal set foreground group", 0 - status)
         }
+        return
+    }
+}
+
+extension Command {
+    /// Starts the child in the foreground of `of`, the terminal this process belongs
+    /// to, so that its first read of the terminal is never stopped.
+    ///
+    /// The child takes the front itself, in its group and before it is the program,
+    /// so there is no moment in which it runs and is not in front. The group is the
+    /// one it starts in: its own (`new_process_group`), or the leader's with
+    /// `spawn(in_group_of:)`. A shell that put a new job in front after `spawn`
+    /// would have to send it `SIGCONT` too, and a Ctrl-Z typed between the two
+    /// would be undone. Take the terminal back with `Terminal.set_foreground_group`
+    /// once the job has ended or stopped, from a process that ignores or blocks
+    /// `SIGTTOU`: this process is in the background once the child runs. A start that
+    /// fails leaves the foreground as it was. A Ctrl-Z typed before the child is the
+    /// program stops it there and the start has succeeded: the child is `Stopped`,
+    /// and `fg` lets it go on into its program.
+    ///
+    /// The command holds a duplicate of the terminal, so `of` may be dropped, and
+    /// every later spawn of the command is in front too. The spawn returns
+    /// `Err(SystemError)` when `of` is not this process's controlling terminal, and
+    /// of kind `InvalidArgument` when the child would start in this process's own
+    /// group or in a new session, and so does `exec`; nothing is started then.
+    ///
+    /// Returns `Err(SystemError)` when no descriptor is left for the duplicate.
+    ///
+    /// ```saw-fragment
+    /// // A shell's foreground job: the editor has the terminal when it starts.
+    /// guard let terminal = try Terminal.of(&File.stdin()) else { return }
+    /// var command = Command(program: "vi")
+    /// command.new_process_group()
+    /// try command.in_foreground(of: &terminal)
+    /// let job = try command.spawn()
+    /// ```
+    public func in_foreground(&var self, of: &Terminal) -> Result<Void, SystemError> {
+        try self.fronts(of.descriptor)
         return
     }
 }

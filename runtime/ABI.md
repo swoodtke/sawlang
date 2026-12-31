@@ -1692,9 +1692,11 @@ thread meanwhile, so a process in the background group is not stopped for it. A 
 takes only a part of the settings is `0`, since `tcsetattr` reports a failure only when
 nothing was taken. The settings of another host or architecture are not checked. The change
 is made under the mutex of the signal seams, so it never overlaps a begin or end of a raw
-mode. The end of a process takes no lock and puts back only while the raw flag stands, the one
-state in which this call refuses; so an `apply` that races with an end never changes what the
-end put back. A process that is ending owes this call nothing, and it promises no return.
+mode. The end of a process takes no lock and puts back only while the raw flag stands, and it
+leaves the flag standing, which is the one state in which this call refuses: so an `apply`
+that races with an end never changes what the end put back, until this process puts the raw
+mode back itself. After that the call goes through, though the process is still ending, as
+the program asked. A process that is ending owes this call nothing, and it promises no return.
 
 ### `__saw_rt_proc_identity(out: word*, count: word) -> word` [group processes, default -Unsupported]
 Fills up to `count` of eight words: the process, its parent, its group, its
@@ -1819,9 +1821,9 @@ Start the program `request` describes: its process id once it is running,
 reaps it (`__saw_rt_proc_reap`). Everything `request` points at is read before
 the call returns.
 
-`request` is a record of twelve `word`s, of which a runtime reads each of the last
-two only when `flags` says so (flag `8` for the eleventh, `16` for the twelfth), so
-a caller that uses neither may end its record at `flags`:
+`request` is a record of thirteen `word`s, of which a runtime reads each of the last
+three only when `flags` says so (flag `8` for the eleventh, `16` for the twelfth, `32` for
+the thirteenth), so a caller that uses none of them may end its record at `flags`:
 
 | word | field | meaning |
 |------|-------|---------|
@@ -1834,9 +1836,10 @@ a caller that uses neither may end its record at `flags`:
 | 6 | standard error | the same, or `-3`: wherever standard output goes |
 | 7 | passed | `word*`: (descriptor here, number in the child) pairs, or NULL |
 | 8 | passed count | how many pairs. A number is 3 or more and appears once; one at or above this process's limit on descriptors is `-InvalidDescriptor` |
-| 9 | flags | `1` the child inherits no variable, only those `environment` sets; `2` it leads a new process group; `4` it leads a new session, and so a new group; `8` it starts in the group `group` names, which it does not lead; `16` it ignores the signals `ignored` names |
+| 9 | flags | `1` the child inherits no variable, only those `environment` sets; `2` it leads a new process group; `4` it leads a new session, and so a new group; `8` it starts in the group `group` names, which it does not lead; `16` it ignores the signals `ignored` names; `32` it makes its group the foreground group of the terminal `terminal` names before it is the program |
 | 10 | group | read only with flag `8`: the id of the group to start in, `1` or more. With flag `2` or `4` too, or below `1`, the request is `-Invalid` |
 | 11 | ignored | read only with flag `16`: the host's signals the child starts ignoring, bit *n* for the signal number *n* of this host (a number from `__saw_rt_signal_number`, never a tag). Bit 0, a bit above the host's last signal, `SIGKILL` and `SIGSTOP` make the request `-Invalid`, as does a word below 0. Every other signal starts at its default, in the child and in a program it starts |
+| 12 | terminal | read only with flag `32`: a descriptor of this process, open on a terminal that is this process's controlling terminal, `0` or more. The child's group, the one it leads (flag `2`) or the one it joins (flag `8`), is made the foreground group of that terminal, by the child itself and before it runs the program: there is no moment in which it runs and is not in front, so a program that reads the terminal at once is never stopped for it. The request is `-Invalid` without flag `2` or `8` (a child has no group to put in front then), with flag `4` (a session), and for a word below `0`; `-InvalidDescriptor` when the descriptor is not open. A descriptor that is no terminal, or the terminal of another session, is the launch's failure: nothing runs, and it is answered as a failed exec is. A launch that fails after the child took the front puts the foreground group back to what it was before the call, so a failed start leaves it as it was. The descriptor stays the caller's, open and unchanged |
 
 **What the flag costs a host.** No `posix_spawn` of either host starts a child with a
 signal ignored: an ignored disposition is inherited, and the attributes can only reset
@@ -1859,6 +1862,28 @@ margin, would reach the child. Nothing here changes a disposition of this proces
 ignoring and a raw terminal's handlers stay as they are. A failed `execve` comes back
 as the launch's failure, as it does for a spawn. A runtime without the flag
 refuses it (`-Invalid`) and never starts the child with the signal at its default.
+
+A request with flag `32` is started by `fork`, on both hosts, whether or not it has flag
+`16`: no `posix_spawn` takes the front of a terminal, and a parent that did so after the
+start would leave a gap in which the child runs, and a read of the terminal in it stops the
+child with `SIGTTIN`, and on macOS fails when it goes on. The child, in its own or the joined
+group, makes that group the foreground group of the terminal before the `execve`, with every
+signal still blocked (blocked here around the `fork` too, so that no handler of this process
+runs in the child): a process of a background group that does not block `SIGTTOU` is stopped by
+that call, and the child is in the background until it. The signals stay blocked until the child has
+closed every descriptor but those it is given and its report, right before the `execve`, so that a
+child a Ctrl-Z stops holds nothing that another thread's launch waits to see closed. It is `fork` and not `vfork` because
+the child is in front from that call on, and a Ctrl-Z typed before its `execve` stops it there:
+a `vfork` holds the calling thread until the child has its program or has ended, and nobody
+would send the `SIGCONT`. The caller waits for the close-on-exec pipe that reports a failed
+`execve`, by `poll` with a rest of some milliseconds, and between two rests asks the child by
+`waitid` with `WSTOPPED | WNOHANG | WNOWAIT`: a child that is stopped is a start that succeeded,
+and its pid is the answer. The stop is left for whoever waits for the child (`wait_change` says
+`Stopped`), and the front is then the caller's matter, as after any job. If its `execve` fails
+after it went on, the child ends with 127, with `SIGPIPE` ignored for the report that nobody
+reads. The caller reads the foreground group before the `fork` and puts it back, with `SIGTTOU`
+blocked, when the launch failed. A runtime without the flag refuses it (`-Invalid`) and starts
+nothing.
 
 A group is joined by the id of its leader, which the caller holds unreaped, so
 the group exists. `setpgid` refuses (`EPERM`, POSIX) a group that has nobody
@@ -1889,7 +1914,7 @@ mask; everything else is what a child of `__saw_rt_proc_start` has, found on the
 `PATH` by the same code: the standard three and the descriptors the request passes and
 no other, no signal blocked, and every signal at its default but those the request
 ignores. Flags `2`, `4` and `8`, a group or a session, are `-Invalid`, since each needs a
-parent that stays; flags `1` and `16` read as they do there. A request outside the table is
+parent that stays, and so is `32`, which needs one of them; flags `1` and `16` read as they do there. A request outside the table is
 `-Invalid` as there.
 
 **After a failure this process is as it was.** Its other threads never see a descriptor, the
@@ -3216,6 +3241,7 @@ a flag bit.
 | SL-1483 (groups) | every seam but the five optional ones and the two the program defines has a group and a default answer (see "Groups"). No signature moved, and no runtime is held to a group yet |
 | SL-1487 | `__saw_rt_proc_replace`: one new symbol, in group `processes`, which turns this process into the program a `__saw_rt_proc_start` record describes and returns only on a failure. `Command.exec` calls it. A hosted runtime owes it, and a runtime without it answers `-Unsupported` through its group's default. No existing signature moved |
 | SL-1486 | `__saw_rt_fs_attribute_names`, `__saw_rt_fs_attribute_read`, `__saw_rt_fs_attribute_write` and `__saw_rt_fs_attribute_remove`: four new symbols in group `file-extras` (see "The extended attribute seams"), behind the extended attributes of `File` and `Directory`. A hosted runtime owes them, and a runtime without them answers `-Unsupported`, `names` through its default NULL. No existing signature moved |
+| SL-1515 (front) | `__saw_rt_proc_start`'s record is thirteen words, the last read only with the new flag `32`, which starts the child in the foreground of a terminal, so a caller of twelve words and a runtime that predates the flag, which refuses it, stay correct: std passes thirteen to a runtime that reads twelve, and sets the flag only for `Command.in_foreground`. No symbol is new and no signature moved |
 
 ## The compiler → executor boundary (design 118)
 

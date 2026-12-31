@@ -1,5 +1,5 @@
 // probe: stated
-// about: a small shell with job control, built on std's calls and run on a pseudo-terminal of the probe's own that types only after the screen shows what it waits for: Ctrl-Z of a pipeline, `jobs`, `bg`, `fg`, a job stopped by a read of the terminal from the background, `stty` whose change stays after a job that exited, a job killed while the terminal is raw (the settings come back), a raw job stopped and let go on, `exit` with a stopped job (a warning, and the second `exit` leaves), and no program left once the shell has gone; conformance rows K389, K390 and K391 (SL-1515)
+// about: a small shell with job control, built on std's calls and run on a pseudo-terminal of the probe's own that types only after the screen (or, for the settings, the terminal) shows what it waits for: Ctrl-Z of a pipeline, `jobs`, `bg`, `fg`, a job stopped by a read of the terminal from the background, `stty` whose change stays after a job that exited, a job killed while the terminal is raw (the settings come back), a raw job stopped and let go on, `exit` with a stopped job (a warning, and the second `exit` leaves), and no program left once the shell has gone; a job started in front starts `in_foreground` and is sent no `SIGCONT` (one started with `&` does not, and `fg` and `bg` send it), and Ctrl-Z is typed as soon as the program has spoken; conformance rows K389, K390, K391 and K399 (SL-1515)
 // speeds: -O0 -O2
 // c helper: job_control_shell.c
 // leaks: none
@@ -40,6 +40,7 @@ extern "C" {
     func probe_print_screen()
     func probe_number_after(marker: UnsafePointer<Int8>, from: Int) -> Int
     func probe_flag(name: UnsafePointer<Int8>) -> Int
+    func probe_wait_flag(name: UnsafePointer<Int8>, value: Int) -> Int
     func probe_finish(leader: Int) -> Int
     func probe_abort(leader: Int)
     func probe_gone(pid: Int) -> Int
@@ -56,7 +57,7 @@ func control_z() -> String { "\u{1a}" }
 // How often the runner asks `jobs` for a stop it has not yet been told of, one question for each prompt.
 static MOST_QUESTIONS: Int = 400
 
-// ---- the shell: section 2 of the design, over the calls it was written against ----
+// ---- the shell: a small one, written on std's calls alone ----
 
 /// A pipeline. Its programs share a process group, which has the first one's id.
 struct Job: NoCopy {
@@ -165,29 +166,30 @@ extension Shell {
                 input = move reader
             }
             if i == 0 { command.new_process_group() }
+            // A job in front is in front from its first instruction: nothing runs and is not, and so nothing
+            // has to be told to go on.
+            if in_front { try command.in_foreground(of: &self.terminal) }
             let child = if i == 0 { try command.spawn() } else { try command.spawn(in_group_of: &job.children[0]) }
-            if i == 0 {
-                job.group = child.pid()
-                if in_front { try self.terminal.set_foreground_group(job.group) }
-            }
+            if i == 0 { job.group = child.pid() }
             job.last = child.pid()
             try! job.children.push(move child)
             try! job.states.push(ChildStatus.Running)
         }
-        if in_front { return self.run_in_front(move job) }
+        if in_front { return self.run_in_front(move job, resumed: false) }
         print("[{job.number}] {job.last}")
         try! self.jobs.push(move job)
         return
     }
 
-    /// Gives `job` the terminal until it ends or stops, and takes the terminal back.
-    func run_in_front(&var self, job: Job) -> Result<Void, SystemError> {
+    /// Waits for `job` until it ends or stops, and takes the terminal back. A job that was stopped, `resumed`,
+    /// is given the terminal and its own settings, and let go on; a new one has the terminal already.
+    func run_in_front(&var self, job: Job, resumed: Bool) -> Result<Void, SystemError> {
         var job = move job
-        try self.terminal.set_foreground_group(job.group)
-        if let settings = job.settings.take() { try self.terminal.apply(&settings) }
-        job.go_on()
-        // The screen's cue that the job has the terminal and has been let go on.
-        print("-- in front")
+        if resumed {
+            try self.terminal.set_foreground_group(job.group)
+            if let settings = job.settings.take() { try self.terminal.apply(&settings) }
+            job.go_on()
+        }
         while not job.rests() {
             let changed = try Child.wait_first_change(&job.children[..])
             job.note(changed.index, changed.status)
@@ -246,7 +248,7 @@ extension Shell {
             case "fg" -> {
                 guard let job = self.jobs.pop() else { print("fg: no job"); return true }
                 print(job.text)
-                try self.run_in_front(move job)
+                try self.run_in_front(move job, resumed: true)
             },
             case "bg" -> {
                 if self.jobs.is_empty() { print("bg: no job"); return true }
@@ -380,6 +382,16 @@ extension Keyboard {
         return found
     }
 
+    // Whether the terminal comes to have the flag `name` at `value`, which the shell sets when it gives a job the
+    // terminal; the wait ends at its own limit.
+    func waits_for_flag(&self, name: String, value: Int) unsafe -> Bool {
+        if not self.ok { return false }
+        let c = c_text(name)
+        let held = probe_wait_flag(c, value) != 0
+        free(c)
+        return held
+    }
+
     func flag(&self, name: String) unsafe -> Int {
         let c = c_text(name)
         let value = probe_flag(c)
@@ -443,7 +455,9 @@ func run_scenario() unsafe {
     // A pipeline, stopped by Ctrl-Z, listed, let go on in the background, brought to the front and ended by Ctrl-C.
     var from = k.at
     k.line(napping)
-    k.wait_all(texts(" ready", "-- in front"))
+    // Ctrl-Z as soon as the program has spoken: it started in front, so nothing is let go on afterwards that
+    // could undo the stop.
+    k.wait_for(" ready")
     k.note_group(k.number_after("pid=", from: from))
     k.type(control_z())
     k.wait_for("+ Stopped  ")
@@ -461,7 +475,7 @@ func run_scenario() unsafe {
     k.prompt()
     report("bg: the job runs again", held: k.ok)
     k.line("fg")
-    k.wait_all(texts("-- in front", "going on"))
+    k.wait_for("going on")
     k.type(control_c())
     k.wait_for("ended by signal 2 (SIGINT)")
     k.prompt()
@@ -489,7 +503,9 @@ func run_scenario() unsafe {
         // The read that was stopped fails when the job goes on.
         k.wait_for("Interrupted system call")
     } else {
-        k.wait_for("-- in front")
+        // The shell says the job's text, then gives it the terminal; the line waits in the terminal's queue until
+        // the job reads.
+        k.wait_for("/bin/cat")
         k.line("one line")
         k.wait_for("one line")
         k.wait_for("one line")
@@ -509,16 +525,15 @@ func run_scenario() unsafe {
     // A raw job that Ctrl-Z stops: the shell's settings are back, `fg` puts the job's own back.
     from = k.at
     k.line("{path} rawkey")
-    // Ctrl-Z only once the shell has let the job go on: before that it would stop the job and the shell would continue it.
-    k.wait_all(texts("wants a key", "-- in front"))
+    k.wait_for("wants a key")
     k.note_group(k.number_after("pid=", from: from))
     k.type(control_z())
     k.wait_for("+ Stopped  ")
     k.prompt()
     let shells_own = k.ok && k.flag("icanon") == 1
     k.line("fg")
-    k.wait_for("-- in front")
-    let jobs_own = k.ok && k.flag("icanon") == 0
+    // The shell puts the job's settings back before it lets the job go on, which the job does not say.
+    let jobs_own = k.waits_for_flag("icanon", value: 0)
     k.type("x")
     k.wait_for("key 120")
     k.prompt()
@@ -529,7 +544,7 @@ func run_scenario() unsafe {
     // `exit` with a stopped job warns, and the second one leaves.
     from = k.at
     k.line(napping)
-    k.wait_all(texts(" ready", "-- in front"))
+    k.wait_for(" ready")
     k.note_group(k.number_after("pid=", from: from))
     k.type(control_z())
     k.wait_for("+ Stopped  ")

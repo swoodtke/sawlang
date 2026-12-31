@@ -6,6 +6,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -58,6 +59,22 @@ void probe_pty_hang_up(void) { close(master_fd); master_fd = -1; }
 static long pending_failure;
 void probe_tcsetattr_fail(long code) { pending_failure = code; }
 
+/* The next `tcsetattr` of the program waits this many milliseconds before it asks the system, so that a
+ * thread can act while it is under way, and says so in `entered`. `applied` is the scene's own mark that
+ * the caller of that `tcsetattr` has its answer. */
+static long hold_ms;
+static int entered, applied;
+void probe_tcsetattr_hold(long ms) { __atomic_store_n(&hold_ms, ms, __ATOMIC_SEQ_CST); }
+void probe_mark_applied(void) { __atomic_store_n(&applied, 1, __ATOMIC_SEQ_CST); }
+
+/* A thread's wait for a mark. It ends by itself after a few seconds, so that a scene whose other half
+ * never comes is not held by it; the scene's own limit is the rule. */
+static void wait_for_mark(int *mark) {
+    for (int looks = 0; looks < 5000 && !__atomic_load_n(mark, __ATOMIC_SEQ_CST); looks++) usleep(1000);
+}
+void probe_wait_entered(void) { wait_for_mark(&entered); }
+void probe_wait_applied(void) { wait_for_mark(&applied); }
+
 static int (*real_tcsetattr)(int, int, const struct termios *);
 
 int tcsetattr(int fd, int actions, const struct termios *attributes) {
@@ -67,7 +84,42 @@ int tcsetattr(int fd, int actions, const struct termios *attributes) {
         pending_failure = 0;
         return -1;
     }
+    long ms = __atomic_exchange_n(&hold_ms, 0, __ATOMIC_SEQ_CST);
+    if (ms > 0) {
+        __atomic_store_n(&entered, 1, __ATOMIC_SEQ_CST);
+        struct timespec t = {ms / 1000, (ms % 1000) * 1000000L};
+        while (nanosleep(&t, &t) != 0 && errno == EINTR) {}
+    }
     return real_tcsetattr(fd, actions, attributes);
+}
+
+/* A scene that may not return ends by the system after `seconds`: `SIGALRM` at its default, which the
+ * leader's own status says. */
+void probe_limit(long seconds) { alarm((unsigned)seconds); }
+
+/* Types `text` at the master end of the pseudo-terminal `probe_pty_open` made. */
+long probe_master_write(const char *text) {
+    long n = (long)strlen(text);
+    return write(master_fd, text, (size_t)n) == n ? 0 : -1;
+}
+
+/* Waits until the typed keys are readable at the slave end. Linux hands them to the line discipline from
+ * a worker, so a change made before then finds nothing to drop; the wait ends by itself after a few
+ * seconds, and the scene's own limit is the rule. */
+void probe_keys_arrived(void) {
+    struct pollfd one = {.fd = slave_fd, .events = POLLIN};
+    poll(&one, 1, 5000);
+}
+
+/* Reads and drops whatever the master end holds, which is what the terminal echoed, and so leaves no
+ * output for a change that waits for it to be sent. */
+void probe_master_empty(void) {
+    char buffer[256];
+    for (;;) {
+        struct pollfd one = {.fd = master_fd, .events = POLLIN};
+        if (poll(&one, 1, 0) <= 0 || !(one.revents & POLLIN)) return;
+        if (read(master_fd, buffer, sizeof buffer) <= 0) return;
+    }
 }
 
 /* The twin's own change of a terminal, with `SIGTTOU` blocked as a process in the background needs. */

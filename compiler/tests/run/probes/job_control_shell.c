@@ -189,6 +189,16 @@ long probe_flag(const char *name) {
     return -1;
 }
 
+/* Waits until the local flag `name` is `value` (0 or 1): 1 when it is, 0 when the limit came first. */
+long probe_wait_flag(const char *name, long value) {
+    long end = now_ms() + LIMIT_MS;
+    for (;;) {
+        if (probe_flag(name) == value) return 1;
+        if (now_ms() >= end) return 0;
+        usleep(2000);
+    }
+}
+
 /* Waits for the terminal to have no writer left, which is when the shell and every program it started that
  * held the terminal are gone, then for the leader: its exit status, 1000 + n when signal n ended it, -1 when
  * the limit came first (and then the leader is ended). */

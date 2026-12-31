@@ -1,0 +1,114 @@
+// probe: stated
+// about: `__saw_rt_proc_start`'s flag `32`, a child that takes the front of a terminal, is refused by the runtime itself and starts nothing: with no group to put in front, with a session, with a word that is no descriptor, with a descriptor that is not open, and with a flag nobody defines; a descriptor that is no terminal is the launch's failure, answered as a failed exec is; and `__saw_rt_proc_replace` refuses the flag, conformance row K399 (SL-1515)
+// speeds: -O0 -O2
+// prints: no group of its own or joined: -14
+// prints: a session: -14, with a group too: -14
+// prints: a word below zero: -14, one above any descriptor: -14
+// prints: a descriptor that is not open: -22
+// prints: a flag nobody defines: -14
+// prints: a descriptor that is no terminal, with a group of its own: a failed exec: true
+// prints: the same, joining a group: a failed exec: true
+// prints: nothing was started by any of them: true
+// prints: exec with the flag, with a group and with none: -14 -14
+// The seam is called as std calls it (runtime/ABI.md, "Process spawn"), with the thirteenth word. A request that is
+// refused starts nothing, so none of them needs a terminal.
+
+struct Request {
+    program: UnsafePointer<Int8>
+    arguments: UnsafePointer<UnsafePointer<Int8>>
+    environment: Int
+    directory: Int
+    standard_input: Int
+    standard_output: Int
+    standard_error: Int
+    passed: Int
+    passed_count: Int
+    flags: Int
+    group: Int
+    ignored: Int
+    terminal: Int
+}
+
+extern "C" {
+    func __saw_rt_proc_start(request: UnsafePointer<Request>) -> Int
+    func __saw_rt_proc_replace(request: UnsafePointer<Request>) -> Int
+    func __saw_rt_proc_exit_status(pid: Int) -> Int
+    func __saw_rt_proc_reap(pid: Int) -> Int
+    func __saw_rt_sleep_ns(ns: UInt64) safe
+    func open(path: UnsafePointer<Int8>, flags: Int32) -> Int32
+    func strdup(text: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    func getpgrp() safe -> Int32
+}
+
+static INHERITED: Int = -1
+static JOINS_GROUP: Int = 8
+static FRONTS_TERMINAL: Int = 32
+// The flag `32` with `2` (a group of its own), with `4` (a session) and with both, spelled as words: every request
+// that uses them is refused, or fails before a child is made, and a child that did start ends at once.
+static FRONT_AND_GROUP: Int = 34
+static FRONT_AND_SESSION: Int = 36
+static FRONT_AND_BOTH: Int = 38
+static NOT_A_FLAG: Int = 64
+static ABOVE_ANY_DESCRIPTOR: Int = 2_200_000_000
+static NOT_OPEN: Int = 987
+static TICK_NANOS: UInt64 = 1_000_000
+// The tags of a start's answer: a failed exec is biased by 256 (runtime/ABI.md).
+static EXEC_FAILED_BIAS: Int = 256
+
+func c_text(text: String) unsafe -> UnsafePointer<Int8> {
+    strdup(text.c_string()!)
+}
+
+// A request of `/bin/sh -c :` with these flags, group and terminal words; what the seam answers. A child that
+// started is waited for, so that a missing refusal leaves nothing behind.
+func asked(flags: Int, group: Int, terminal: Int, replacing: Bool) unsafe -> Int {
+    var argv = Vector<UnsafePointer<Int8>>()
+    try! argv.push(c_text("sh"))
+    try! argv.push(c_text("-c"))
+    try! argv.push(c_text(":"))
+    try! argv.push(0 as UnsafePointer<Int8>)
+    var request = Request(program: c_text("/bin/sh"), arguments: (&var argv[0]) as UnsafePointer<UnsafePointer<Int8>>,
+                          environment: 0, directory: 0, standard_input: INHERITED, standard_output: INHERITED,
+                          standard_error: INHERITED, passed: 0, passed_count: 0, flags: flags, group: group,
+                          ignored: 0, terminal: terminal)
+    let pointer = (&var request) as UnsafePointer<Request>
+    let answer = if replacing { __saw_rt_proc_replace(pointer) } else { __saw_rt_proc_start(pointer) }
+    if answer > 0 {
+        while __saw_rt_proc_exit_status(answer) == -1 { __saw_rt_sleep_ns(TICK_NANOS) }
+        let _ = __saw_rt_proc_reap(answer)
+    }
+    return answer
+}
+
+func main() unsafe {
+    // A descriptor that is open and is no terminal.
+    let file = open(c_text("/dev/null"), 0) as Int
+    let own_group = getpgrp() as Int
+
+    let ungrouped = asked(FRONTS_TERMINAL, 0, file, false)
+    let session = asked(FRONT_AND_SESSION, 0, file, false)
+    let session_and_group = asked(FRONT_AND_BOTH, 0, file, false)
+    let below = asked(FRONT_AND_GROUP, 0, -1, false)
+    let above = asked(FRONT_AND_GROUP, 0, ABOVE_ANY_DESCRIPTOR, false)
+    let closed = asked(FRONT_AND_GROUP, 0, NOT_OPEN, false)
+    let unknown = asked(NOT_A_FLAG, 0, file, false)
+    let own = asked(FRONT_AND_GROUP, 0, file, false)
+    let joining = asked(FRONTS_TERMINAL | JOINS_GROUP, own_group, file, false)
+    let replaced = asked(FRONT_AND_GROUP, 0, file, true)
+    let replaced_alone = asked(FRONTS_TERMINAL, 0, file, true)
+
+    print("no group of its own or joined: {ungrouped}")
+    print("a session: {session}, with a group too: {session_and_group}")
+    print("a word below zero: {below}, one above any descriptor: {above}")
+    print("a descriptor that is not open: {closed}")
+    print("a flag nobody defines: {unknown}")
+    print("a descriptor that is no terminal, with a group of its own: a failed exec: {own <= -EXEC_FAILED_BIAS}")
+    print("the same, joining a group: a failed exec: {joining <= -EXEC_FAILED_BIAS}")
+    let answers: [Int; 11] = [ungrouped, session, session_and_group, below, above, closed, unknown, own, joining, replaced, replaced_alone]
+    var started = 0
+    for i in 0..answers.len() {
+        if answers[i] > 0 { started += 1 }
+    }
+    print("nothing was started by any of them: {started == 0}")
+    print("exec with the flag, with a group and with none: {replaced} {replaced_alone}")
+}

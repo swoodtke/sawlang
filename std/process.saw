@@ -242,6 +242,9 @@ struct ProcessRequest {
     // The host's signals the child ignores, a bit for each number, read by a
     // runtime only with `IgnoresSignals`: one that predates the flag refuses it.
     ignored: Int
+    // The descriptor of the terminal the child takes the front of, read by a
+    // runtime only with `FrontsTerminal`.
+    terminal: Int
 }
 
 // The bits of a request's `flags`.
@@ -255,7 +258,9 @@ enum ProcessFlag: Int {
     // The child starts in the group `group` names, which it does not lead.
     case JoinsGroup = 1 << 3,
     // The child ignores the signals `ignored` names.
-    case IgnoresSignals = 1 << 4
+    case IgnoresSignals = 1 << 4,
+    // The child makes its group the foreground group of the terminal `terminal` names, before it runs.
+    case FrontsTerminal = 1 << 5
 }
 
 // What the start seam adds to the tag of a program it could not execute, and to
@@ -745,6 +750,9 @@ public struct Command {
     private group: CommandGroup
     // The signals the child ignores, as `ProcessRequest.ignored` has them.
     private ignored: Int
+    // This command's duplicate of the terminal `in_foreground` was given, which the
+    // child takes the front of before it runs; none unless it was.
+    private front: ProcessDescriptor
     // What the drop of a `Child` calls with the child's process id and the
     // `__saw_rt_proc_signal` group it reaches, once `kill_on_drop` plants it. It
     // is a pointer so that a program which never asks for that links no signal
@@ -822,7 +830,7 @@ extension Command {
                 handed: HandedDescriptor(fd: Atomic(NO_DESCRIPTOR)), stdin_file: no_descriptor(),
                 stdout_file: no_descriptor(), stderr_file: no_descriptor(), passed: Vector<PassedDescriptor>(),
                 directory: None, environment: Vector<Data>(), clears_environment: false,
-                bad_environment: false, group: CommandGroup.Shared, ignored: 0, killer: None)
+                bad_environment: false, group: CommandGroup.Shared, ignored: 0, front: no_descriptor(), killer: None)
     }
 
     /// Adds one argument, which the child receives as exactly one element of
@@ -1287,8 +1295,9 @@ extension Command {
     /// Nobody outside it is signalled, this process included.
     ///
     /// **A Ctrl-C at the terminal no longer reaches the child**, which is not in
-    /// the terminal's foreground group any more, so a program that wants it to
-    /// stop passes the signal on. A `SignalWatch` in a task does it, and
+    /// the terminal's foreground group any more (a shell's foreground job is started
+    /// by `in_foreground(of:)` of `std.terminal`, which puts the group in front), so
+    /// a program that wants it to stop passes the signal on. A `SignalWatch` in a task does it, and
     /// `terminate` ends the child and everything it started:
     ///
     /// ```saw
@@ -1425,6 +1434,19 @@ extension Command {
             return SystemError.raised("ignore_signal", SystemErrorKind.InvalidArgument, self.program)
         }
         self.ignored = self.ignored | (1 << number)
+        return
+    }
+
+    // What `Command.in_foreground` (std/terminal.saw) calls: this command's own
+    // duplicate of the terminal's descriptor `terminal`, which every spawn of the
+    // command gives the start seam. A second call replaces the first, and a failed
+    // one leaves it as it was.
+    public(package) func fronts(&var self, terminal: Int) -> Result<Void, SystemError> {
+        let copy = __saw_rt_descriptor_duplicate(terminal, STANDARD_STREAMS)
+        if copy < 0 {
+            return SystemError.of("in_foreground", 0 - copy, self.program)
+        }
+        self.front = ProcessDescriptor(fd: copy)
         return
     }
 
@@ -1686,6 +1708,12 @@ extension Command {
         if self.program_bytes.has_nul() || self.bad_environment {
             return SystemError.raised(operation, SystemErrorKind.InvalidArgument, self.program)
         }
+        // A child takes the front of the terminal with a group of its own or one it joins, and
+        // there is no child to do it for `exec`; a session is the pair the runtime refuses too.
+        let has_group = self.group == CommandGroup.Leads || joins != NO_GROUP
+        if self.front.fd >= 0 && (replacing || self.group == CommandGroup.LeadsSession || not has_group) {
+            return SystemError.raised(operation, SystemErrorKind.InvalidArgument, self.program)
+        }
         var i = 0
         while i < self.arguments.len() {
             if self.arguments[i].has_nul() {
@@ -1735,8 +1763,8 @@ extension Command {
                 standard_input: input.stands, standard_output: output.stands, standard_error: error.stands,
                 passed: if pairs.is_empty() { 0 } else { ((&var pairs[0]) as UnsafePointer<Int>) as Int },
                 passed_count: self.passed.len(),
-                flags: process_flags(self.clears_environment, self.group, joins, self.ignored != 0),
-                group: joins, ignored: self.ignored)
+                flags: process_flags(self.clears_environment, self.group, joins, self.ignored != 0, self.front.fd >= 0),
+                group: joins, ignored: self.ignored, terminal: self.front.fd)
             pid = launcher((&var request) as UnsafePointer<ProcessRequest>)
             if replacing && pid > 0 {
                 panic("__saw_rt_proc_replace returned {}, and it returns only a failure", pid)
@@ -2495,10 +2523,13 @@ func process_send_kill(pid: Int, group: Int) unsafe sync -> Int {
 }
 
 // The `flags` of a request: the environment, and where the child starts.
-func process_flags(clears: Bool, group: CommandGroup, joins: Int, ignores: Bool) -> Int {
+func process_flags(clears: Bool, group: CommandGroup, joins: Int, ignores: Bool, fronts: Bool) -> Int {
     var flags = if clears { ProcessFlag.ClearEnvironment as Int } else { 0 }
     if ignores {
         flags = flags | (ProcessFlag.IgnoresSignals as Int)
+    }
+    if fronts {
+        flags = flags | (ProcessFlag.FrontsTerminal as Int)
     }
     match group {
         case Shared -> {},

@@ -63,6 +63,9 @@ extern "C" {
     // The same, ignoring the host's signals whose bits `ignored` sets; and whether
     // `ignored` names only signals a child can ignore.
     func __saw_launch_ignoring(launch: UnsafePointer<Launch>, path: UnsafePointer<Int8>, group: Int, ignored: Int) -> Int
+    // The same, the child taking the front of the terminal that the descriptor `terminal` is
+    // open on before it is the program, and the front put back when the launch fails.
+    func __saw_launch_fronting(launch: UnsafePointer<Launch>, path: UnsafePointer<Int8>, group: Int, ignored: Int, terminal: Int) -> Int
     // The same, turning this process into the program: it returns only on a failure, a
     // negated error number, with this process as it was.
     func __saw_launch_in_place(launch: UnsafePointer<Launch>, path: UnsafePointer<Int8>, ignored: Int) -> Int
@@ -181,14 +184,15 @@ enum RequestFlag: UInt8 {
     case LeadsGroup = 1 << 1,
     case LeadsSession = 1 << 2,
     case JoinsGroup = 1 << 3,
-    case IgnoresSignals = 1 << 4
+    case IgnoresSignals = 1 << 4,
+    case FrontsTerminal = 1 << 5
 }
-static REQUEST_FLAGS: Int = 31
+static REQUEST_FLAGS: Int = 63
 
 // What `__saw_rt_proc_start` is given (ABI.md, which fixes this layout). A
 // pointer it leaves out is NULL_ADDRESS. `group` is read only when `flags` has
-// `JoinsGroup`, and `ignored` only with `IgnoresSignals`, so a caller that
-// uses neither may end its record at `flags`.
+// `JoinsGroup`, `ignored` only with `IgnoresSignals` and `terminal` only with
+// `FrontsTerminal`, so a caller that uses none of them may end its record at `flags`.
 struct ProcRequest {
     program: UnsafePointer<Int8>
     arguments: UnsafePointer<Int8>
@@ -202,8 +206,9 @@ struct ProcRequest {
     flags: Int
     group: Int
     ignored: Int
+    terminal: Int
 }
-static_assert(sizeof<ProcRequest>() == 12 * sizeof<Int>(), "a request is twelve words")
+static_assert(sizeof<ProcRequest>() == 13 * sizeof<Int>(), "a request is thirteen words")
 
 // One launch as shim.c's `saw_launch` lays it out, every descriptor in it
 // clear of the numbers the child is given (`clear_of_given`).
@@ -491,6 +496,16 @@ func is_valid(request: UnsafePointer<ProcRequest>) unsafe sync -> Bool {
     if (r[0].flags & ((RequestFlag.IgnoresSignals as UInt8) as Int)) != 0 && __saw_ignored_valid(r[0].ignored) == 0 {
         return false
     }
+    // The front of a terminal is taken by a child that has a group to put in front: its own, or
+    // one it joins, never a session (the one check of the pair `4` and `32`), and the word is
+    // read only here.
+    if (r[0].flags & ((RequestFlag.FrontsTerminal as UInt8) as Int)) != 0 {
+        let groups = ((RequestFlag.LeadsGroup as UInt8) as Int) | ((RequestFlag.JoinsGroup as UInt8) as Int)
+        let session = (RequestFlag.LeadsSession as UInt8) as Int
+        if (r[0].flags & groups) == 0 || (r[0].flags & session) != 0 || r[0].terminal < 0 || r[0].terminal > MAX_INT32 {
+            return false
+        }
+    }
     let null = Stream.NullDevice as Int
     if r[0].standard_input < null || r[0].standard_output < null || r[0].standard_error < (Stream.StandardOutput as Int) {
         return false
@@ -579,8 +594,10 @@ func stream_source(request: UnsafePointer<ProcRequest>, number: Int, asked: Int,
 // Tries each of `candidates` in order, in the group `joins` when that is 1 or
 // more: the child's pid, or a biased or plain negated tag. A permission refusal
 // is reported only once the rest of PATH has been tried. With `in_place` the
-// launch turns this process into the program and answers only a failure.
-func launch_search(launch: UnsafePointer<Launch>, candidates: UnsafePointer<UnsafePointer<Int8>>, joins: Int, ignored: Int, in_place: Bool) unsafe -> Int {
+// launch turns this process into the program and answers only a failure. A
+// `terminal` of 0 or more is the descriptor whose terminal the child takes the
+// front of.
+func launch_search(launch: UnsafePointer<Launch>, candidates: UnsafePointer<UnsafePointer<Int8>>, joins: Int, ignored: Int, terminal: Int, in_place: Bool) unsafe -> Int {
     var refused = 0
     var last = 0
     var i = 0
@@ -588,6 +605,8 @@ func launch_search(launch: UnsafePointer<Launch>, candidates: UnsafePointer<Unsa
     while going && (candidates[i] as Int) != 0 {
         let answer = if in_place {
             __saw_launch_in_place(launch, candidates[i], ignored)
+        } else if terminal >= 0 {
+            __saw_launch_fronting(launch, candidates[i], joins, ignored, terminal)
         } else if ignored != 0 {
             __saw_launch_ignoring(launch, candidates[i], joins, ignored)
         } else {
@@ -635,8 +654,11 @@ func is_open(fd: Int) unsafe -> Bool {
     true
 }
 
-// Whether every descriptor `request` names is open.
+// Whether every descriptor `request` names is open, the terminal's included.
 func names_open(request: UnsafePointer<ProcRequest>) unsafe -> Bool {
+    if (request[0].flags & ((RequestFlag.FrontsTerminal as UInt8) as Int)) != 0 && not is_open(request[0].terminal) {
+        return false
+    }
     let streams: [Int; 3] = [request[0].standard_input, request[0].standard_output, request[0].standard_error]
     var i = 0
     while i < STANDARD_STREAMS {
@@ -730,13 +752,17 @@ func launch_request(request: UnsafePointer<ProcRequest>, in_place: Bool) unsafe 
     if (flags & ((RequestFlag.IgnoresSignals as UInt8) as Int)) != 0 {
         ignored = request[0].ignored
     }
+    var terminal = NO_FD as Int
+    if (flags & ((RequestFlag.FrontsTerminal as UInt8) as Int)) != 0 {
+        terminal = request[0].terminal
+    }
     var answer = launch_plan(request, &var launch, pairs, &var opened)
     if answer == 0 {
         let candidates = exec_candidates(request[0].program, env as UnsafePointer<UnsafePointer<Int8>>)
         if candidates == NULL_ADDRESS {
             answer = allocation_refused()
         } else {
-            answer = launch_search((&var launch) as UnsafePointer<Launch>, candidates as UnsafePointer<UnsafePointer<Int8>>, joins, ignored, in_place)
+            answer = launch_search((&var launch) as UnsafePointer<Launch>, candidates as UnsafePointer<UnsafePointer<Int8>>, joins, ignored, terminal, in_place)
             free(candidates as UnsafePointer<Int8>)
         }
     }

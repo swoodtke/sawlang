@@ -294,7 +294,13 @@ func main() -> Result<Void, SystemError> {
   and ask again. `path()` is what `tty` prints. `Terminal.controlling()` opens
   `/dev/tty`, and fails for a process with no terminal (`Unknown`, errno `ENXIO`).
 - `foreground_group()` and `set_foreground_group(group)` never stop a background
-  process for asking: a shell hands the foreground to a job's group after `spawn`.
+  process for asking: a shell hands the foreground back to a job it stopped, and takes it back
+  from the background once a job has ended or stopped.
+- `command.in_foreground(of: &terminal)` (with `new_process_group()` or `spawn(in_group_of:)`) starts
+  a new job in front: the child takes the front before it runs, so a read of the terminal never
+  stops it and no `SIGCONT` follows. A Ctrl-Z that comes before its program is a start that
+  succeeded and a `Stopped` child. A command with no group, a session or `exec` is
+  `InvalidArgument`.
 - `settings()` returns an opaque `TerminalSettings` (no fields, no `==`) and
   `apply(&settings)` puts it back, from the background too. Both are `AlreadyExists`
   while this process holds a `RawTerminal`, which is untouched. Take the settings after

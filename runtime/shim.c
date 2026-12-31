@@ -759,7 +759,8 @@ static void saw_close_but(const saw_launch *l, long keep, long table) {
  * error number. Never inlined and never returning, so that nothing of the caller's frame is
  * the child's to change. */
 __attribute__((noinline, noreturn))
-static void saw_forked_child(const saw_launch *l, const char *path, long join, long ignored, int report, long table) {
+static void saw_forked_child(const saw_launch *l, const char *path, long join, long ignored, long terminal, int report,
+                             long table) {
     struct sigaction disposition;
     memset(&disposition, 0, sizeof disposition);
     sigemptyset(&disposition.sa_mask);
@@ -768,9 +769,6 @@ static void saw_forked_child(const saw_launch *l, const char *path, long join, l
         disposition.sa_handler = (number < 63 && ((ignored >> number) & 1) != 0) ? SIG_IGN : SIG_DFL;
         sigaction(number, &disposition, NULL);
     }
-    sigset_t none;
-    sigemptyset(&none);
-    sigprocmask(SIG_SETMASK, &none, NULL);
     int failed = 0;
     if (l->leads_session) {
         if (setsid() < 0) failed = errno;
@@ -779,6 +777,12 @@ static void saw_forked_child(const saw_launch *l, const char *path, long join, l
     } else if (join > 0) {
         if (setpgid(0, (pid_t)join) != 0) failed = errno;
     }
+    /* The front is taken while every signal is still blocked: a process of a background group that
+     * does not block `SIGTTOU` is stopped by `tcsetpgrp`, and the child is in the background until
+     * this call. The signals stay blocked until the descriptors are closed (below): a Ctrl-Z that
+     * stopped the child sooner would leave it holding every descriptor of its parent, among them the
+     * report pipe of another thread's launch, which waits for that pipe to close. */
+    if (failed == 0 && terminal >= 0 && tcsetpgrp((int)terminal, getpgrp()) != 0) failed = errno;
     if (failed == 0 && l->directory >= 0 && fchdir((int)l->directory) != 0) failed = errno;
     for (int i = 0; i < 3 && failed == 0; i++) {
         long from = l->stream[i];
@@ -793,13 +797,63 @@ static void saw_forked_child(const saw_launch *l, const char *path, long join, l
     }
     if (failed == 0) {
         saw_close_but(l, report, table);
+        sigset_t none;
+        sigemptyset(&none);
+        sigprocmask(SIG_SETMASK, &none, NULL);
         execve(path, l->argv, l->env);
         failed = errno;
     }
     int code = failed;
+    /* A launch that answered at a stop has closed the pipe's read end, and the write would end this child
+     * by `SIGPIPE`: it ends with 127, as a shell's child does. */
+    disposition.sa_handler = SIG_IGN;
+    sigaction(SIGPIPE, &disposition, NULL);
     ssize_t written = write(report, &code, sizeof code);
     (void)written;
     _exit(127);
+}
+
+/* Puts the foreground group of `terminal` back to `previous` after a launch that failed once its child had
+ * taken the front. */
+static void saw_put_front_back(int terminal, pid_t previous) {
+    if (tcgetpgrp(terminal) == previous) return;
+    /* This process is in the background by now, and the call stops it unless `SIGTTOU` is blocked. */
+    sigset_t ttou, before;
+    sigemptyset(&ttou);
+    sigaddset(&ttou, SIGTTOU);
+    pthread_sigmask(SIG_BLOCK, &ttou, &before);
+    (void)tcsetpgrp(terminal, previous);
+    pthread_sigmask(SIG_SETMASK, &before, NULL);
+}
+
+/* How long the launch of a child in front waits for its report before it looks at the child, in
+ * milliseconds. */
+#define SAW_STOP_REST_MS 10
+
+/* Waits until the child `pid` has reported through `pipe_end`, which is closed on `execve`: 1 when
+ * it reported a failure (in `*code`), 0 when the program began, or when the child is stopped, which
+ * is a start that succeeded, or ended by a signal. With `watch_stop` the child is looked at between
+ * rests by `waitid`, which leaves a stop for whoever waits for the child (`WNOWAIT`). */
+static int saw_report_or_stop(int pipe_end, pid_t pid, int watch_stop, int *code) {
+    for (;;) {
+        if (watch_stop) {
+            struct pollfd wait = {.fd = pipe_end, .events = POLLIN};
+            int ready = poll(&wait, 1, SAW_STOP_REST_MS);
+            if (ready == 0) {
+                siginfo_t info;
+                memset(&info, 0, sizeof info);
+                if (waitid(P_PID, (id_t)pid, &info, WSTOPPED | WNOHANG | WNOWAIT) == 0 && info.si_pid == pid &&
+                    info.si_code == CLD_STOPPED) {
+                    return 0;
+                }
+                continue;
+            }
+            if (ready < 0) continue;
+        }
+        ssize_t got = read(pipe_end, code, sizeof *code);
+        if (got < 0 && errno == EINTR) continue;
+        return got == (ssize_t)sizeof *code;
+    }
 }
 
 /* `saw_launch_in` for a child that ignores signals, which no `posix_spawn` can
@@ -812,8 +866,21 @@ static void saw_forked_child(const saw_launch *l, const char *path, long join, l
  * its program. Every signal is blocked here from before the `vfork` until it
  * returns, so that no handler of this process runs in the child. The child's
  * failure comes back through a close-on-exec pipe, which also works where
- * `vfork` shares no memory (Rosetta), as a failed spawn answers it. */
-static long saw_launch_forked(const saw_launch *l, const char *path, long join, long ignored) {
+ * `vfork` shares no memory (Rosetta), as a failed spawn answers it.
+ *
+ * With `terminal` (a descriptor of this process, or -1) the child makes its group the foreground
+ * group of that terminal itself before it runs the program, so there is no moment in which it
+ * runs and is not in front. A launch that fails after it did so puts the front back to what
+ * stood here before the launch. Such a child is made by `fork`: a Ctrl-Z typed after it took the
+ * front stops it before its program, and a thread that `vfork` holds would wait for a stop that
+ * nobody continues. The launch answers its pid once the child is stopped (`saw_report_or_stop`),
+ * and the stop is left for whoever waits for the child. */
+static long saw_launch_forked(const saw_launch *l, const char *path, long join, long ignored, long terminal) {
+    pid_t previous = -1;
+    if (terminal >= 0) {
+        previous = tcgetpgrp((int)terminal);
+        if (previous < 0) return -(long)errno;
+    }
     long highest = 2;
     for (long i = 0; i < l->passed_count; i++) {
         if (l->passed[2 * i + 1] > highest) highest = l->passed[2 * i + 1];
@@ -835,9 +902,9 @@ static long saw_launch_forked(const saw_launch *l, const char *path, long join, 
     pthread_sigmask(SIG_BLOCK, &all, &before);
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    pid_t pid = vfork();
+    pid_t pid = terminal >= 0 ? fork() : vfork();
 #pragma clang diagnostic pop
-    if (pid == 0) saw_forked_child(l, path, join, ignored, report, table);
+    if (pid == 0) saw_forked_child(l, path, join, ignored, terminal, report, table);
     saved = errno;
     pthread_sigmask(SIG_SETMASK, &before, NULL);
     close(report);
@@ -846,13 +913,11 @@ static long saw_launch_forked(const saw_launch *l, const char *path, long join, 
         return -(long)saved;
     }
     int code = 0;
-    ssize_t got;
-    do {
-        got = read(ends[0], &code, sizeof code);
-    } while (got < 0 && errno == EINTR);
+    int failed = saw_report_or_stop(ends[0], pid, terminal >= 0, &code);
     close(ends[0]);
-    if (got == (ssize_t)sizeof code) {
+    if (failed) {
         while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {}
+        if (terminal >= 0) saw_put_front_back((int)terminal, previous);
         return -(long)code;
     }
     return (long)pid;
@@ -886,13 +951,15 @@ static long saw_launch_look(const saw_launch *l, const char *path) {
  * The file is looked at first (`saw_launch_look`).
  *
  * `join` is 0, or the id of a group the child starts in, and `ignored` is 0, or
- * the signals the child ignores (`saw_launch_forked`). Neither is part of
- * `saw_launch`: the seed's runtime (compiler/seed) lays that struct out and calls
- * `__saw_launch`, and both are compiled with this file. */
-static long saw_launch_in(const saw_launch *l, const char *path, long join, long ignored) {
+ * the signals the child ignores (`saw_launch_forked`); `terminal` is -1, or a
+ * descriptor whose terminal the child takes the front of, which only that launch
+ * can do. None of the three is part of `saw_launch`: the seed's runtime
+ * (compiler/seed) lays that struct out and calls `__saw_launch`, and both are
+ * compiled with this file. */
+static long saw_launch_in(const saw_launch *l, const char *path, long join, long ignored, long terminal) {
     long refused = saw_launch_look(l, path);
     if (refused != 0) return refused;
-    if (ignored != 0) return saw_launch_forked(l, path, join, ignored);
+    if (ignored != 0 || terminal >= 0) return saw_launch_forked(l, path, join, ignored, terminal);
 
     posix_spawn_file_actions_t actions;
     posix_spawnattr_t attributes;
@@ -931,17 +998,23 @@ static long saw_launch_in(const saw_launch *l, const char *path, long join, long
 }
 
 long __saw_launch(const saw_launch *l, const char *path) {
-    return saw_launch_in(l, path, 0, 0);
+    return saw_launch_in(l, path, 0, 0, -1);
 }
 
 /* The same, starting the child in the process group `group`. */
 long __saw_launch_joining(const saw_launch *l, const char *path, long group) {
-    return saw_launch_in(l, path, group, 0);
+    return saw_launch_in(l, path, group, 0, -1);
 }
 
 /* The same, with the host's signals whose bits `ignored` sets ignored by the child. */
 long __saw_launch_ignoring(const saw_launch *l, const char *path, long group, long ignored) {
-    return saw_launch_in(l, path, group, ignored);
+    return saw_launch_in(l, path, group, ignored, -1);
+}
+
+/* The same, and the child is in the foreground of the terminal `terminal` is open on before
+ * it runs the program (`saw_launch_forked`); `group` is the group it joins, or 0 for its own. */
+long __saw_launch_fronting(const saw_launch *l, const char *path, long group, long ignored, long terminal) {
+    return saw_launch_in(l, path, group, ignored, terminal);
 }
 
 /* Whether `ignored` names only signals a child can ignore: bit n for the host's
@@ -3713,8 +3786,9 @@ long __saw_rt_terminal_settings(long fd, char *out, long room) {
  *
  * The change is made under `__saw_sig_m`, which every begin and end of a raw mode takes, so
  * none of them overlaps it. The end of a process takes no lock and puts back only while the raw
- * flag stands, which is the one state in which this call refuses: it never changes what an end
- * put back. */
+ * flag stands, and it leaves the flag standing, which is the one state in which this call
+ * refuses: it never changes what an end put back until this process restores the raw mode
+ * itself, and after that it goes through while the process is still ending, as asked. */
 long __saw_rt_terminal_apply(long fd, const char *from, long count) {
     if (fd < 0 || fd > INT_MAX || from == NULL || count != (long)sizeof(struct termios)) return saw_refuse(SAW_TAG_INVALID);
     struct termios wanted;

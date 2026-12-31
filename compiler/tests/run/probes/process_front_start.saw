@@ -1,0 +1,557 @@
+// probe: stated
+// about: `Command.in_foreground(of:)` starts a child in the foreground of the terminal before it is the program, on a pseudo-terminal of the probe's own where this program, as a job of a session, plays a shell: a program that reads at once is never stopped, not by its own group, not by a running leader's, not by an ended one's, and not when the start is held by a stand-in for `tcsetpgrp` for a while; a start that fails after the child took the front puts the front back; a command with no group, with a session and `exec` are `InvalidArgument` and start nothing; a Ctrl-Z typed while a stand-in holds the child's `execve` stops it and the start has succeeded, which `fg` lets go on (also the second program of a pipeline, and a child whose exec then fails ends with 127), a Ctrl-C ends it by the signal and the start has succeeded, a terminal that is not this process's own is a failed start, a child stopped as soon as the launch unblocks its signals holds only the three standard descriptors and its report (listed from outside) while another thread's launches go on, a program that leaves `SIGTTOU` at its default and starts something that fails after the child took the front is not stopped by the put-back, and no descriptor is left open once the commands are gone, conformance row K399 (SL-1515)
+// speeds: -O0 -O2
+// c helper: process_front_start.c
+// prints: a program that reads at once, started in front by its own group, is not stopped, though the start is held: true
+// prints: the shell has the terminal back after it: true
+// prints: a second program of a running leader's group, in front: true
+// prints: a second program of a leader that ended and is not reaped, in front: true
+// prints: a file that is no program: the start fails: true
+// prints: the front is the shell's after it: true
+// prints: a program that is not there: the start fails and the front is the shell's: true
+// prints: no group of its own, a new session: InvalidArgument and nothing was started: true
+// prints: exec: InvalidArgument and nothing was started: true
+// prints: the terminal may be dropped before the spawn, and the command still starts in front: true
+// prints: a Ctrl-Z before the child is the program: the start succeeded, the child is stopped, and `fg` lets it go on: true
+// prints: a Ctrl-C before the child is the program: the start succeeded and the child ended by SIGINT: true
+// prints: a Ctrl-Z in the window of a pipeline's second program: both are stopped and its start succeeded: true
+// prints: a Ctrl-Z, then the exec fails: the start had succeeded and the child ends with 127: true
+// prints: a terminal that is not this process's own: the start fails, nothing was started and the front is the shell's: true
+// prints: a child stopped before it is the program holds the standard three and its report, and nothing else: true
+// prints: another thread's launches go on while such a child stands stopped: true
+// prints: the lowest free descriptor is the same after all of it: true
+// prints: a program that leaves SIGTTOU at its default: the failed start puts the front back and the program is not stopped: true
+// This program runs again as `front` and as `back`, jobs of a session on a pseudo-terminal each, and as `reader`, the programs it
+// starts. The terminal's side types a line for each `reader` that says it waits for one; the programs end by
+// themselves, by their alarms, or by the end of the session. Nothing here is asserted about a time.
+import std.data.{Data}
+import std.env.{Env}
+import std.file.{File}
+import std.path.{Path}
+import std.process.{Child, ChildStatus, Command, Process}
+import std.signal.{IgnoredSignal, SystemSignal}
+import std.systemerror.{SystemError, SystemErrorKind}
+import std.terminal.{Terminal}
+import std.thread.{Thread}
+
+extern "C" {
+    func probe_alarm(seconds: Int) safe
+    func probe_hold(ms: Int) safe
+    func probe_hold_exec(ms: Int) safe
+    func probe_other_terminal() safe -> Int
+    func probe_other_byte(at: Int) safe -> Int
+    func probe_other_close() safe
+    func probe_lowest_free() safe -> Int
+    func probe_stop_in_child(on: Int) safe
+    func probe_open_fds(pid: Int) safe -> Int
+    func probe_fd(at: Int) safe -> Int
+    func probe_launch_counted() safe
+    func probe_launches() safe -> Int
+    func probe_launches_stop(on: Int) safe
+    func probe_launches_stopped() safe -> Int
+    func probe_nap(ms: Int) safe
+    func probe_start(mode: UnsafePointer<Int8>) -> Int
+    func probe_serve() -> Int
+    func probe_print_results()
+    func probe_print_screen()
+    func probe_finish(leader: Int) -> Int
+    func probe_abort(leader: Int)
+    func strdup(text: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    func free(block: UnsafePointer<Int8>)
+}
+
+static LIFETIME_SECONDS: Int = 60
+// How long the start of the first scene is held, in milliseconds: far longer than a program takes to begin.
+static HOLD_MS: Int = 400
+
+func signal(name: String) -> SystemSignal { SystemSignal.named(name)! }
+
+// ---- the programs ----
+
+// Says it waits for a line, and ends with 0 once it has read a byte of it. A program that is stopped by the
+// terminal does not get so far.
+func reader() unsafe {
+    probe_alarm(LIFETIME_SECONDS)
+    print("READER-WAITS")
+    let bytes = File.stdin().read(size: 1)
+    Process.exit(if bytes.is_ok() { 0 } else { 1 })
+}
+
+// ---- the shell ----
+
+func command_of(mode: String) unsafe -> Command {
+    var command = Command(program: try! Env.executable_path())
+    try! command.arg(mode)
+    return move command
+}
+
+func line(text: String) {
+    // On a line of its own: a key echoed by the terminal may stand before it.
+    print("\nr: {text}")
+}
+
+func report(label: String, held: Bool, detail: String) {
+    line("{label}: {held}")
+    if not held { line("   it was: {detail}") }
+}
+
+// Waits until `child` ends or stops. A child that stopped is killed, so that nothing waits for it. The terminal
+// is taken back after either. What happened, as text.
+func settle(child: &Child, terminal: &Terminal, me: Int) unsafe -> String {
+    var change = try! child.wait_change()
+    while change == ChildStatus.Running { change = try! child.wait_change() }
+    var text = ""
+    match change {
+        case Stopped(signal) -> {
+            text = "stopped by {signal.name()!}"
+            let _ = try! child.kill()
+        },
+        case Ended(status) -> {
+            text = if let code = status.code() { "ended with code {code}" } else { "ended by {status}" }
+            let _ = try! child.wait()
+        },
+        case Running -> { text = "running" }
+    }
+    try! terminal.set_foreground_group(me)
+    return text
+}
+
+// Ends a child whose stop has been seen, and takes the terminal back.
+func end_stopped(child: &Child, terminal: &Terminal, me: Int) unsafe {
+    let _ = try! child.kill()
+    let _ = try! child.wait()
+    try! terminal.set_foreground_group(me)
+}
+
+// What became of a start: the failure it answered, or what `settle` says of the child it made.
+func settled(result: Result<Child, SystemError>, terminal: &Terminal, me: Int) unsafe -> String {
+    match result {
+        case Ok(child) -> settle(&child, &terminal, me),
+        case Err(error) -> "{error}"
+    }
+}
+
+// A start that answered a child stopped before its program (`group` is the group to put in front, or 0 for the
+// child's own): waits for the stop, puts the child in front and lets
+// it go on, as `fg` does, and says how it ended. A start that failed says the error.
+func after_stop(result: Result<Child, SystemError>, group: Int, terminal: &Terminal, me: Int) unsafe -> String {
+    match result {
+        case Err(error) -> { return "{error}" },
+        case Ok(child) -> {
+            var seen = try! child.wait_change()
+            while seen == ChildStatus.Running { seen = try! child.wait_change() }
+            var stopped = false
+            match seen {
+                case Stopped(which) -> { stopped = which == signal("TSTP") },
+                case _ -> {}
+            }
+            if not stopped { return "not stopped" }
+            let front = if group > 0 { group } else { child.pid() }
+            try! terminal.set_foreground_group(front)
+            let _ = try! Process.signal_group(front, signal("CONT"))
+            let ended = settle(&child, &terminal, me)
+            return "stopped, then {ended}"
+        }
+    }
+}
+
+func started_text(result: &Result<Child, SystemError>) -> String {
+    match result {
+        case Ok(_) -> "started",
+        case Err(error) -> "{error}"
+    }
+}
+
+func invalid(result: &Result<Child, SystemError>) -> Bool {
+    match result {
+        case Err(error) -> error.kind() == SystemErrorKind.InvalidArgument,
+        case _ -> false
+    }
+}
+
+// The other thread's work: programs that ignore a signal, which are started by a launch that waits for its report
+// pipe to close, one after the other until told to stop.
+func launching() unsafe {
+    while probe_launches_stopped() == 0 {
+        var command = Command(program: "/usr/bin/true")
+        command.discard_stdin()
+        try! command.ignore_signal(signal("HUP"))
+        command.new_process_group()
+        let child = try! command.spawn()
+        let _ = try! child.wait()
+        probe_launch_counted()
+    }
+}
+
+// A shell that leaves `SIGTTOU` at its default and starts, in front, a file that is no program: the child takes
+// the front, the exec fails, and the launch puts the front back from a group that is in the background. Without
+// `SIGTTOU` blocked there the call would stop this process, which the terminal's side ends by its limit.
+func back_main() unsafe -> Result<Void, SystemError> {
+    probe_alarm(LIFETIME_SECONDS)
+    let path = try! Env.executable_path()
+    guard let terminal = try Terminal.of(&File.stdin()) else {
+        line("no terminal")
+        return
+    }
+    while (try terminal.foreground_group()) != (try Process.identity()).group {
+        try Process.signal(Process.id(), signal("TTIN"))
+    }
+    try Process.lead_group()
+    let me = Process.id()
+    var ignored: Vector<IgnoredSignal> = []
+    let names: Vector<String> = ["TTIN", "TSTP"]
+    for name in names { try! ignored.push(try IgnoredSignal.ignore(signal(name))) }
+    print("\nSHELL-PID {me}")
+    let broken = "{path}.not_a_program_back"
+    let made = try File.create(Path(broken))
+    let _ = try made.write(try! "not a program\n".to_data())
+    try File.set_mode(Path(broken), 0o755)
+    var bad = Command(program: broken)
+    bad.new_process_group()
+    try bad.in_foreground(of: &terminal)
+    var failed = bad.spawn()
+    let front = (try terminal.foreground_group()) == me
+    let _ = File.remove(Path(broken))
+    report("a program that leaves SIGTTOU at its default: the failed start puts the front back and the program is not stopped",
+           held: failed.is_err() && front, detail: "{started_text(&failed)}, front is the shell's: {front}")
+    print("FRONT-END")
+    return
+}
+
+func front_main() unsafe -> Result<Void, SystemError> {
+    probe_alarm(LIFETIME_SECONDS)
+    let path = try! Env.executable_path()
+    guard let terminal = try Terminal.of(&File.stdin()) else {
+        line("no terminal")
+        return
+    }
+    // The shell's own group is in front when it starts, and it leads it. It ignores what would stop it
+    // once a child has the front: `SIGTTOU` for taking the terminal back, and the keys of the terminal.
+    while (try terminal.foreground_group()) != (try Process.identity()).group {
+        try Process.signal(Process.id(), signal("TTIN"))
+    }
+    try Process.lead_group()
+    let me = Process.id()
+    var ignored: Vector<IgnoredSignal> = []
+    let names: Vector<String> = ["TTOU", "TTIN", "TSTP"]
+    for name in names { try! ignored.push(try IgnoredSignal.ignore(signal(name))) }
+    let free_before = probe_lowest_free()
+
+    // A program that reads at once, started in front, with the start held by the stand-in.
+    var first = command_of("reader")
+    first.new_process_group()
+    try first.in_foreground(of: &terminal)
+    probe_hold(HOLD_MS)
+    let started = first.spawn()
+    probe_hold(0)
+    let said = settled(move started, &terminal, me)
+    report("a program that reads at once, started in front by its own group, is not stopped, though the start is held",
+           held: said == "ended with code 0", detail: said)
+    report("the shell has the terminal back after it", held: (try terminal.foreground_group()) == me, detail: "no")
+
+    // A second program of a group whose leader runs.
+    var sleeper = Command(program: "/bin/sleep")
+    try! sleeper.arg("10")
+    sleeper.new_process_group()
+    let leader = try sleeper.spawn()
+    var second = command_of("reader")
+    try second.in_foreground(of: &terminal)
+    let joined_said = settled(second.spawn(in_group_of: &leader), &terminal, me)
+    let _ = try! leader.kill()
+    report("a second program of a running leader's group, in front", held: joined_said == "ended with code 0", detail: joined_said)
+
+    // A second program of a group whose leader has ended and is still held.
+    var quick = Command(program: "/bin/sh")
+    try! quick.args(["-c", ":"])
+    quick.new_process_group()
+    let gone = try quick.spawn()
+    var change = try gone.wait_change()
+    while change == ChildStatus.Running { change = try gone.wait_change() }
+    var third = command_of("reader")
+    try third.in_foreground(of: &terminal)
+    let late_said = settled(third.spawn(in_group_of: &gone), &terminal, me)
+    let _ = try! gone.wait()
+    report("a second program of a leader that ended and is not reaped, in front", held: late_said == "ended with code 0", detail: late_said)
+
+    // A file that is executable and no program: the child takes the front and the exec fails.
+    let broken = "{path}.not_a_program"
+    let made = try File.create(Path(broken))
+    let _ = try made.write(try! "not a program\n".to_data())
+    try File.set_mode(Path(broken), 0o755)
+    var bad = Command(program: broken)
+    bad.new_process_group()
+    try bad.in_foreground(of: &terminal)
+    var failed = bad.spawn()
+    report("a file that is no program: the start fails", held: failed.is_err(), detail: started_text(&failed))
+    report("the front is the shell's after it", held: (try terminal.foreground_group()) == me, detail: "no")
+    let _ = File.remove(Path(broken))
+
+    // A program that is not there.
+    var absent = Command(program: "/nonexistent/program")
+    absent.new_process_group()
+    try absent.in_foreground(of: &terminal)
+    var nothing = absent.spawn()
+    report("a program that is not there: the start fails and the front is the shell's",
+           held: nothing.is_err() && (try terminal.foreground_group()) == me, detail: started_text(&nothing))
+
+    // No group of its own, a new session, and exec: nothing starts.
+    let marker = "{path}.front_marker"
+    let _ = File.remove(Path(marker))
+    var touching = Command(program: "/usr/bin/touch")
+    try! touching.arg(marker)
+    try touching.in_foreground(of: &terminal)
+    var ungrouped = touching.spawn()
+    touching.new_session()
+    var sessioned = touching.spawn()
+    let refused = ungrouped.is_err() && sessioned.is_err()
+    let kinds = invalid(&ungrouped) && invalid(&sessioned)
+    report("no group of its own, a new session: InvalidArgument and nothing was started",
+           held: refused && kinds && not File.exists(Path(marker)), detail: "{started_text(&ungrouped)} / {started_text(&sessioned)}")
+
+    var replacing = Command(program: "/usr/bin/touch")
+    try! replacing.arg(marker)
+    try replacing.in_foreground(of: &terminal)
+    var replaced = true
+    match replacing.exec() {
+        case Err(error) -> { replaced = error.kind() != SystemErrorKind.InvalidArgument },
+        case Ok(_) -> {}
+    }
+    report("exec: InvalidArgument and nothing was started", held: not replaced && not File.exists(Path(marker)), detail: "{replaced}")
+    let _ = File.remove(Path(marker))
+
+    // The command holds the terminal by a duplicate of its own.
+    var lent = command_of("reader")
+    lent.new_process_group()
+    guard let borrowed = try Terminal.of(&File.stdin()) else { return }
+    try lent.in_foreground(of: &borrowed)
+    let _ = move borrowed
+    let after_said = settled(lent.spawn(), &terminal, me)
+    report("the terminal may be dropped before the spawn, and the command still starts in front", held: after_said == "ended with code 0", detail: after_said)
+
+    // A key typed while the stand-in holds the child's `execve`: the child is in front and is not the program yet.
+    // The terminal's side types Ctrl-Z, Ctrl-C, Ctrl-Z and Ctrl-Z for the four starts below, in order.
+    // A Ctrl-Z: the start succeeded, the child is stopped, and `fg` lets it go on.
+    var early = command_of("reader")
+    early.new_process_group()
+    try early.in_foreground(of: &terminal)
+    probe_hold_exec(HOLD_MS)
+    let early_started = early.spawn()
+    probe_hold_exec(0)
+    let early_said = after_stop(move early_started, 0, &terminal, me)
+    report("a Ctrl-Z before the child is the program: the start succeeded, the child is stopped, and `fg` lets it go on",
+           held: early_said == "stopped, then ended with code 0", detail: early_said)
+
+    // A Ctrl-C: the start succeeded, and the child ended by the signal.
+    var broken_in = command_of("reader")
+    broken_in.new_process_group()
+    try broken_in.in_foreground(of: &terminal)
+    probe_hold_exec(HOLD_MS)
+    let broken_started = broken_in.spawn()
+    probe_hold_exec(0)
+    let broken_said = settled(move broken_started, &terminal, me)
+    report("a Ctrl-C before the child is the program: the start succeeded and the child ended by SIGINT",
+           held: broken_said.starts_with("ended by"), detail: broken_said)
+
+    // The second program of a pipeline, whose leader runs: a Ctrl-Z stops both, and the start has succeeded.
+    var pace = Command(program: "/bin/sleep")
+    try! pace.arg("20")
+    pace.new_process_group()
+    let pacer = try pace.spawn()
+    var follower = command_of("reader")
+    try follower.in_foreground(of: &terminal)
+    probe_hold_exec(HOLD_MS)
+    let follower_started = follower.spawn(in_group_of: &pacer)
+    probe_hold_exec(0)
+    var pacer_change = try pacer.wait_change()
+    while pacer_change == ChildStatus.Running { pacer_change = try pacer.wait_change() }
+    var pacer_stopped = false
+    match pacer_change {
+        case Stopped(_) -> { pacer_stopped = true },
+        case _ -> {}
+    }
+    let follower_said = after_stop(move follower_started, pacer.pid(), &terminal, me)
+    let _ = try! pacer.kill()
+    let _ = try! pacer.wait()
+    report("a Ctrl-Z in the window of a pipeline's second program: both are stopped and its start succeeded",
+           held: follower_said == "stopped, then ended with code 0" && pacer_stopped, detail: "{follower_said}, leader stopped: {pacer_stopped}")
+
+    // A Ctrl-Z, and the exec fails once the child goes on: the start had succeeded, the child ends with 127, not by SIGPIPE.
+    let not_program = "{path}.not_a_program_late"
+    let late = try File.create(Path(not_program))
+    let _ = try late.write(try! "not a program\n".to_data())
+    try File.set_mode(Path(not_program), 0o755)
+    var doomed = Command(program: not_program)
+    doomed.new_process_group()
+    try doomed.in_foreground(of: &terminal)
+    probe_hold_exec(HOLD_MS)
+    let doomed_started = doomed.spawn()
+    probe_hold_exec(0)
+    let doomed_said = after_stop(move doomed_started, 0, &terminal, me)
+    let _ = File.remove(Path(not_program))
+    report("a Ctrl-Z, then the exec fails: the start had succeeded and the child ends with 127",
+           held: doomed_said == "stopped, then ended with code 127", detail: doomed_said)
+
+    // A terminal that is not this process's own: the start is refused, nothing is started, and the front stays.
+    let other_length = probe_other_terminal()
+    var other_bytes: Vector<UInt8> = []
+    for at in 0..other_length { try! other_bytes.push(UInt8.from(probe_other_byte(at))!) }
+    let other_path = try! String.from_utf8(&other_bytes[..])
+    let other_file = try File.open(Path(other_path))
+    var foreign = Command(program: "/usr/bin/touch")
+    try! foreign.arg(marker)
+    foreign.new_process_group()
+    if let other_terminal = try Terminal.of(&other_file) {
+        try foreign.in_foreground(of: &other_terminal)
+    }
+    var foreign_started = foreign.spawn()
+    probe_other_close()
+    report("a terminal that is not this process's own: the start fails, nothing was started and the front is the shell's",
+           held: foreign_started.is_err() && not File.exists(Path(marker)) && (try terminal.foreground_group()) == me,
+           detail: started_text(&foreign_started))
+    let _ = File.remove(Path(marker))
+
+    // A child that a Ctrl-Z stops as soon as its launch unblocks its signals (a stand-in for `tcsetpgrp` sends
+    // the signal, which is pending until then): listed from outside, it holds the standard three and its report,
+    // and nothing of what this process has open.
+    let kept = try File.open(Path(path))
+    var holder = Command(program: "/usr/bin/true")
+    holder.new_process_group()
+    try holder.in_foreground(of: &terminal)
+    probe_stop_in_child(1)
+    let holder_started = holder.spawn()
+    probe_stop_in_child(0)
+    var open_count = -1
+    var open_numbers = ""
+    match holder_started {
+        case Err(error) -> { open_numbers = "{error}" },
+        case Ok(child) -> {
+            var seen = try! child.wait_change()
+            while seen == ChildStatus.Running { seen = try! child.wait_change() }
+            open_count = probe_open_fds(child.pid())
+            for at in 0..open_count { open_numbers = "{open_numbers} {probe_fd(at)}" }
+            end_stopped(&child, &terminal, me)
+        }
+    }
+    let _ = move kept
+    report("a child stopped before it is the program holds the standard three and its report, and nothing else",
+           held: open_count == 4, detail: "{open_count} open:{open_numbers}")
+
+    // Another thread starts programs that ignore a signal (a launch that waits for its report pipe to close)
+    // while such a child stands stopped: they go on. A round that sees none go on within its bound is stuck.
+    probe_launches_stop(0)
+    var launcher = try! Thread.spawn { launching() }
+    probe_nap(100)
+    var stuck = 0
+    for _ in 0..40 {
+        if stuck > 0 { break }
+        var round = Command(program: "/usr/bin/true")
+        round.new_process_group()
+        try! round.in_foreground(of: &terminal)
+        probe_stop_in_child(1)
+        let round_started = round.spawn()
+        probe_stop_in_child(0)
+        match round_started {
+            case Err(_) -> { stuck += 1 },
+            case Ok(child) -> {
+                var seen = try! child.wait_change()
+                while seen == ChildStatus.Running { seen = try! child.wait_change() }
+                let before = probe_launches()
+                var naps = 0
+                var moved = probe_launches() - before
+                while moved < 3 && naps < 100 {
+                    probe_nap(50)
+                    naps += 1
+                    moved = probe_launches() - before
+                }
+                if moved < 3 { stuck += 1 }
+                end_stopped(&child, &terminal, me)
+            }
+        }
+    }
+    probe_launches_stop(1)
+    let _ = launcher.join()
+    report("another thread's launches go on while such a child stands stopped", held: stuck == 0, detail: "stuck: {stuck}")
+
+    // Every duplicate went with its command.
+    let _ = move first
+    let _ = move foreign
+    let _ = move other_file
+    let _ = move early
+    let _ = move broken_in
+    let _ = move follower
+    let _ = move doomed
+    let _ = move second
+    let _ = move third
+    let _ = move bad
+    let _ = move absent
+    let _ = move touching
+    let _ = move replacing
+    let _ = move lent
+    report("the lowest free descriptor is the same after all of it", held: probe_lowest_free() == free_before, detail: "{free_before} then {probe_lowest_free()}")
+    print("FRONT-END")
+    return
+}
+
+// ---- the terminal's side ----
+
+// One session of `shell_mode` (`front` or `back`): false when it failed, with the screen printed.
+func session(shell_mode: String) unsafe -> Bool {
+    let mode = strdup(shell_mode.c_string()!)
+    let leader = probe_start(mode)
+    free(mode)
+    if leader <= 1 {
+        print("FAILED: no pseudo-terminal")
+        return false
+    }
+    let done = probe_serve() == 1
+    if not done {
+        print("FAILED: the shell did not finish")
+        probe_print_screen()
+        probe_abort(leader)
+        return false
+    }
+    probe_print_results()
+    let status = probe_finish(leader)
+    if status != 0 {
+        print("FAILED: the shell left with {status}")
+        probe_print_screen()
+        return false
+    }
+    return true
+}
+
+func scenario() unsafe {
+    probe_alarm(240)
+    let first = session("front")
+    if first {
+        let _ = session("back")
+    }
+}
+
+func main() unsafe -> Result<Void, SystemError> {
+    let mode = if Env.argument(1).is_ok() { try! Env.argument(1) } else { "" }
+    if mode.equals("front") {
+        // A scene that cannot go on still says so, and the terminal's side stops waiting.
+        match front_main() {
+            case Err(error) -> {
+                line("the shell stopped: {error}")
+                print("FRONT-END")
+            },
+            case Ok(_) -> {}
+        }
+        return
+    }
+    if mode.equals("back") {
+        match back_main() {
+            case Err(error) -> {
+                line("the shell stopped: {error}")
+                print("FRONT-END")
+            },
+            case Ok(_) -> {}
+        }
+        return
+    }
+    if mode.equals("reader") { reader(); return }
+    scenario()
+    return
+}

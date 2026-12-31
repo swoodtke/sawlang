@@ -752,7 +752,7 @@ modules do.
 - **std.process**: child processes. `Command` runs a program to its end and
   returns an `ExitStatus`, which tells an exit code from a signal. `spawn()`
   returns a `Child`, which tasks and threads can share: wait for it, with a
-  timeout or without, wait for the first of several (`Child.wait_first`), wait for it to stop or go on as well as end (`Child.wait_change`, `Child.wait_first_change`, for a shell with job control), `signal` it, `kill` it, `terminate` it or `detach` it. `exec()` turns this process into the program instead, as a shell's `exec` does, and returns only the error that stopped it. A signal
+  timeout or without, wait for the first of several (`Child.wait_first`), wait for it to stop or go on as well as end (`Child.wait_change`, `Child.wait_first_change`, for a shell with job control, whose new jobs start in front of the terminal with `Command.in_foreground(of:)`), `signal` it, `kill` it, `terminate` it or `detach` it. `exec()` turns this process into the program instead, as a shell's `exec` does, and returns only the error that stopped it. A signal
   reaches that child or nobody, or everything in its process group when the
   command says `new_process_group()`: `terminate(grace:)` sends `SIGTERM`, waits
   for everyone to go and sends `SIGKILL` to what is left. `output(input:)` feeds a child and reads what it prints
