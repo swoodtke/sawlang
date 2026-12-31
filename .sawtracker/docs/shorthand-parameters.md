@@ -2,6 +2,8 @@
 
 Main at 1a6eed910. Everything below ran on a prototype, unless it says UNVERIFIED.
 
+**Ruled, Dec 31: yes to all three questions.**
+
 ## For the owner
 
 `$0` is the first parameter of the closure it stands in, `$1` the second. A closure

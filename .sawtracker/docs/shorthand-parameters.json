@@ -5,11 +5,12 @@
   "title": "Short closure parameters: { $0 * 2 }",
   "author": "agent:claude-sawlang",
   "created": "1798740348",
-  "updated": "1798740348",
-  "revision": 1,
-  "sequence": 15496,
+  "updated": "1798740768",
+  "revision": 2,
+  "sequence": 15502,
   "history": [
-    {"revision":1,"author":"agent:claude-sawlang","created":"1798740348","summary":"SL-828's open half: what $0 means, where it is built, two units; three questions for the owner","blob":"724a8799c587a5010ec919274aa22b3eb3eb462d","request_id":"pid-75228-1798740348-4000"}
+    {"revision":1,"author":"agent:claude-sawlang","created":"1798740348","summary":"SL-828's open half: what $0 means, where it is built, two units; three questions for the owner","blob":"724a8799c587a5010ec919274aa22b3eb3eb462d","request_id":"pid-75228-1798740348-4000"},
+    {"revision":2,"author":"agent:claude-sawlang","created":"1798740768","summary":"","blob":"4f8f478d31684e166097aa0e91daf2ad5ba32fbd","request_id":"pid-46479-1798740768-4000"}
   ],
   "threads": []
 }
