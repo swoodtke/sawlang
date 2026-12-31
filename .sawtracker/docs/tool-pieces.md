@@ -29,8 +29,9 @@ try check(draft)
 **3. A walk of a tree: std, `Directory.walk`.**
 
 ```saw
-var walk = try Directory.walk(Path("src"))
-while let entry = try walk.next() {
+var walk = Directory.walk(Path("src"))
+for item in walk {
+    let entry = try item
     if entry.name.is(".build") { walk.skip() }
     if entry.name.ends_with(".saw") { print(entry.path.shown()) }
 }
@@ -333,21 +334,27 @@ extension Directory {
     /// The entries of a directory come by name, byte by byte, and what is in a directory comes right
     /// after it. A link is an entry and is never followed; `path` itself may be one.
     ///
-    /// Returns `Err(SystemError)` when `path` cannot be read, as `Directory.open` does.
+    /// A `path` that cannot be read is the walk's first and only item, an `Err(SystemError)`.
     ///
     /// For work that must be safe while somebody else changes the tree, as `rm -r` is, use
     /// `Directory.open` and the names in it: a path from a walk may lead elsewhere by the time it is used.
-    public static func walk(path: Path) -> Result<DirectoryWalk, SystemError>
+    public static func walk(path: Path) -> DirectoryWalk
+}
+
+/// What a `for` loop walks. Each item is an entry or a failure: `try item` ends the caller at the
+/// first failure, and a loop that matches it and goes on sees all the rest.
+extension DirectoryWalk: Iterator {
+    type Item = Result<WalkedEntry, SystemError>
+    /// Returns the next item, or `None` at the end.
+    ///
+    /// An `Err(SystemError)` names the path of a directory that cannot be read, or that has gone
+    /// since it was listed. The walk goes on after it.
+    public func next(&var self) -> Result<WalkedEntry, SystemError>?
 }
 
 extension DirectoryWalk {
-    /// Returns the next entry, or `None` at the end.
-    ///
-    /// Returns `Err(SystemError)` naming the path for a directory that cannot be read, or that has gone since
-    /// it was listed. The walk goes on after it: `try` ends at the first problem, and a loop that
-    /// catches the error and continues sees all the rest.
-    public func next(&var self) -> Result<WalkedEntry?, SystemError>
-    /// Leaves out what is in the directory that `next` returned last. After another entry it does nothing.
+    /// Leaves out what is in the directory that came last. After another entry it does nothing. In a
+    /// loop, give the walk a name (`var walk`), and call it in the body.
     public func skip(&var self)
 }
 
@@ -368,6 +375,10 @@ extension WalkedEntry {
 }
 ```
 
+**Why an iterator** (the owner's question, Dec 30). `for item in Directory.walk(path)` reads as a walk should, and a failure cannot be passed over by mistake: `item.name` is refused, since the item is a `Result` (ran). The language has what it takes: a `for` over a named `var` advances it where it stands, so `walk.skip()` in the body changes the loop that runs (spec, "Iteration"; ran with a stand-in for the walk). `walk` itself cannot fail, so there is one place for errors and not two; Rust's `walkdir` does the same.
+
+`DirectoryEntries`, what `Directory.entries()` returns, has the older shape, `next() -> Result<DirectoryEntry?, SystemError>`. It should become an `Iterator` in the same unit, so that both listings read alike; it breaks a loop written as `while let entry = try listing.next()`.
+
 It reads a directory whole and closes it, so it holds no descriptor between two calls. The memory is the names of the directories it is in.
 
 **What it costs.** 6,577 `.saw` files below `compiler/`: 18 ms at `-O2`. `find` took 30 ms, and the survey's port with a `stat` for each entry 119 ms. (Single runs on a busy host, so take the order and not the numbers.)
@@ -384,7 +395,7 @@ Python: `os.walk`, `Path.rglob`; `os.walk` says nothing of an error. Rust: the c
 | one that goes between its entry and its listing | the entry, then `NotFound`; the walk goes on | M |
 | a link to a directory above; one that leads nowhere | each an entry of kind `SymbolicLink` | M |
 | the walk's own path is a link; ends in `/`; is `.` | entered; `b/deep`; `./a` | M |
-| a file; nothing there | `NotDirectory`; `NotFound`, from `walk` itself | M |
+| a file; nothing there | `NotDirectory`; `NotFound`, as the only item | S |
 | 400 directories deep | walked | M |
 | deeper than a path can be long | an error for that directory; the walk goes on | S |
 | `skip` before the first `next` | nothing | M |
@@ -599,6 +610,7 @@ Every std unit adds its row to `INDEX.md` first, updates the spec, README and th
 | a file that the listing gives no kind for | `kind` is guessed |
 | 300 deep with 8 more descriptors allowed | each level keeps its descriptor |
 | `relative()` from `.`, `b/`, `/` and an absolute path | the cut is off by the `/` |
+| `for item in walk` with `walk.skip()` in the body; a path that is not there is one `Err` and then the end | the loop has a copy of the walk; the failure is lost |
 
 **D. `Timestamp.utc()`.** Probe `timestamp_utc.saw` with a table that Python wrote once. `dates_check.py` is the maker.
 
