@@ -1,0 +1,15 @@
+{
+  "id": "SL:shorthand-parameters",
+  "project": "SL",
+  "slug": "shorthand-parameters",
+  "title": "Short closure parameters: { $0 * 2 }",
+  "author": "agent:claude-sawlang",
+  "created": "1798740348",
+  "updated": "1798740348",
+  "revision": 1,
+  "sequence": 15496,
+  "history": [
+    {"revision":1,"author":"agent:claude-sawlang","created":"1798740348","summary":"SL-828's open half: what $0 means, where it is built, two units; three questions for the owner","blob":"724a8799c587a5010ec919274aa22b3eb3eb462d","request_id":"pid-75228-1798740348-4000"}
+  ],
+  "threads": []
+}
