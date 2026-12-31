@@ -1,0 +1,15 @@
+{
+  "id": "SL:timed-receive",
+  "project": "SL",
+  "slug": "timed-receive",
+  "title": "Channel.receive(timeout:): a message or the clock",
+  "author": "agent:claude-sawlang",
+  "created": "1798748221",
+  "updated": "1798748221",
+  "revision": 1,
+  "sequence": 15523,
+  "history": [
+    {"revision":1,"author":"agent:claude-sawlang","created":"1798748221","summary":"SL-1542: a channel park with a deadline, in std alone; the rules, the evidence, two units","blob":"c54d2587bd1b6f3230720623246f9bd7b91cbd46","request_id":"pid-21523-1798748221-3000"}
+  ],
+  "threads": []
+}
