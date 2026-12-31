@@ -29,7 +29,7 @@ try check(draft)
 **3. A walk of a tree: std, `Directory.walk`.**
 
 ```saw
-var walk = Directory.walk(Path("src"))
+var walk = try Directory.walk(Path("src"))
 for item in walk {
     let entry = try item
     if entry.name.is(".build") { walk.skip() }
@@ -334,11 +334,11 @@ extension Directory {
     /// The entries of a directory come by name, byte by byte, and what is in a directory comes right
     /// after it. A link is an entry and is never followed; `path` itself may be one.
     ///
-    /// A `path` that cannot be read is the walk's first and only item, an `Err(SystemError)`.
+    /// Returns `Err(SystemError)` when `path` cannot be read, as `Directory.open` does.
     ///
     /// For work that must be safe while somebody else changes the tree, as `rm -r` is, use
     /// `Directory.open` and the names in it: a path from a walk may lead elsewhere by the time it is used.
-    public static func walk(path: Path) -> DirectoryWalk
+    public static func walk(path: Path) -> Result<DirectoryWalk, SystemError>
 }
 
 /// What a `for` loop walks. Each item is an entry or a failure: `try item` ends the caller at the
@@ -375,7 +375,9 @@ extension WalkedEntry {
 }
 ```
 
-**Why an iterator** (the owner's question, Dec 30). `for item in Directory.walk(path)` reads as a walk should, and a failure cannot be passed over by mistake: `item.name` is refused, since the item is a `Result` (ran). The language has what it takes: a `for` over a named `var` advances it where it stands, so `walk.skip()` in the body changes the loop that runs (spec, "Iteration"; ran with a stand-in for the walk). `walk` itself cannot fail, so there is one place for errors and not two; Rust's `walkdir` does the same.
+**Why an iterator** (the owner's question, Dec 30). `for item in try Directory.walk(path)` reads as a walk should, and a failure cannot be passed over by mistake: `item.name` is refused, since the item is a `Result` (ran). The language has what it takes: a `for` over a named `var` advances it where it stands, so `walk.skip()` in the body changes the loop that runs (spec, "Iteration"; ran with a stand-in for the walk).
+
+**`walk` itself fails when its own path cannot be read** (the owner, Dec 30). That is a mistake of the caller, a misspelt path say, and not something met on the way. A loop that reports what it could not read and goes on would take it for one unreadable directory more, and end as if all were well. `File.open` and `Directory.open` fail at once too. (Rust's `walkdir` hands it out as the first item.)
 
 `DirectoryEntries`, what `Directory.entries()` returns, has the older shape, `next() -> Result<DirectoryEntry?, SystemError>`. It should become an `Iterator` in the same unit, so that both listings read alike; it breaks a loop written as `while let entry = try listing.next()`.
 
@@ -395,7 +397,7 @@ Python: `os.walk`, `Path.rglob`; `os.walk` says nothing of an error. Rust: the c
 | one that goes between its entry and its listing | the entry, then `NotFound`; the walk goes on | M |
 | a link to a directory above; one that leads nowhere | each an entry of kind `SymbolicLink` | M |
 | the walk's own path is a link; ends in `/`; is `.` | entered; `b/deep`; `./a` | M |
-| a file; nothing there | `NotDirectory`; `NotFound`, as the only item | S |
+| a file; nothing there | `NotDirectory`; `NotFound`, from `walk` itself | M |
 | 400 directories deep | walked | M |
 | deeper than a path can be long | an error for that directory; the walk goes on | S |
 | `skip` before the first `next` | nothing | M |
@@ -610,7 +612,7 @@ Every std unit adds its row to `INDEX.md` first, updates the spec, README and th
 | a file that the listing gives no kind for | `kind` is guessed |
 | 300 deep with 8 more descriptors allowed | each level keeps its descriptor |
 | `relative()` from `.`, `b/`, `/` and an absolute path | the cut is off by the `/` |
-| `for item in walk` with `walk.skip()` in the body; a path that is not there is one `Err` and then the end | the loop has a copy of the walk; the failure is lost |
+| `for item in walk` with `walk.skip()` in the body; a path that is not there fails in the head, `for item in try …` | the loop has a copy of the walk; the failure comes as an item |
 
 **D. `Timestamp.utc()`.** Probe `timestamp_utc.saw` with a table that Python wrote once. `dates_check.py` is the maker.
 
