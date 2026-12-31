@@ -1,0 +1,15 @@
+{
+  "id": "SL:unbuilt-features",
+  "project": "SL",
+  "slug": "unbuilt-features",
+  "title": "What Saw specifies and sawc does not build yet",
+  "author": "agent:claude-sawlang",
+  "created": "1798731162",
+  "updated": "1798731162",
+  "revision": 1,
+  "sequence": 15441,
+  "history": [
+    {"revision":1,"author":"agent:claude-sawlang","created":"1798731162","summary":"A sweep of Dec 31: what is missing, in which order to build it, and what to take out of the spec","blob":"dbeb1b4c39f3bed5fdda86abbaddbdcd040eab69","request_id":"pid-44751-1798731162-6000"}
+  ],
+  "threads": []
+}
