@@ -674,6 +674,40 @@ against them as `sawc build` does, all with the clang `choose_clang` picks.
 The shim is the tree's, not the pin's, so a change to a shim seam the pinned
 runtime IR calls owes a bump.
 
+**The seed store.** A seed is built once for the machine, not once for each
+checkout: `build_seed` takes a finished seed of the wanted key from
+`~/.cache/sawc-seed` (`$XDG_CACHE_HOME/sawc-seed`, or `SAWC_SEED_STORE`; `off`
+for none), and builds a missing one into it. The store sits beside sawc's cache
+and does not follow `SAWC_CACHE_DIR`, which a gate run and a sandboxed agent set
+to a directory of their own. The key (`seed_key`) holds the manifest's digests,
+the shim's bytes, the text of the functions that build a seed, the target, the
+clang and the variables it reads, and no path of a checkout, so every checkout
+of a machine that builds a seed the same way agrees on it, and one that
+builds it another way has a seed of its own. How it behaves:
+
+- A store that cannot be written is ordinary: its finished seeds are still
+  taken, and a missing one is built in the checkout's `.build/seed/`, with one
+  line on stderr saying so.
+- Whoever can write the store can change the compiler that builds ours, so it
+  is created 0700, and one that belongs to another user, that others can write
+  or that is a link is refused with a sentence: it is neither read nor written.
+- A seed is built in `KEY.building` and renamed, under the key's `flock`, so a
+  second builder of the key, in another checkout, waits and takes the first's,
+  and a builder that dies leaves nothing that passes for finished. The `done`
+  file, written last, holds the key and the SHA-256 of every other file; a
+  directory is taken only when those all match and the binary runs, and a
+  damaged one is said and built again.
+- A seed nobody took for 30 days is removed when another is published, never
+  one in use, and nothing in the store that is not a seed of ours by its name
+  and its lock file: a take refreshes the `done` file's mtime and holds the file
+  locked for the life of the process, and the pruning takes that lock
+  exclusively before it removes a thing.
+- Every user of `build_seed` takes the stored seed, `seed.py check` included:
+  the key names the manifest's digests, and the files of the seed are checked
+  against the digests recorded when it was built, so a stored seed is the
+  one the blobs build. The blob cache stays in each checkout's `.build/blobs/`,
+  since only a missing seed fetches blobs, and `seed.py check` reads them there.
+
 `tools/seed.py check` requires every target's IR to hold no absolute path,
 so the IR depends only on the source and the target, and the seed to
 reproduce itself: built from the manifest's IR, it emits, for the pinned
@@ -805,7 +839,12 @@ below that runs sawc runs Stage 2. It checks these things.
   entry is fetched again; a hash that matches no blob, bytes of the wrong
   size or hash, and a refused connection fail naming the file, the URL and the
   expected hash; and `seed.py publish` uploads only a changed file and fetches
-  it back.
+  it back. The seed store has a store of its own (`SAWC_SEED_STORE`), never the
+  user's: a second checkout takes the first's seed; a store that cannot be
+  written is read, and a seed it lacks is built in the checkout; one that
+  others or another user can write is refused; two builders of a key take
+  turns; a builder killed half-way leaves nothing finished; a damaged seed
+  (nine ways) is built again; and pruning keeps a seed taken since or in use.
 - **The grammar tools** in `tests/grammar/`: the lint over `GRAMMAR.md`, with a
   fixture per check that injects one defect and names the line the check must
   report, and the reference recognizer's pinned trees, coverage records and

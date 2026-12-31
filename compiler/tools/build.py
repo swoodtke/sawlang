@@ -19,8 +19,8 @@ every process below it that way. `bin/sawc` runs `--quiet` before every
 compile, so an installed `sawc` is always this tree's.
 
 Every step is cached by key, so an unchanged tree compiles and links nothing:
-the seed's files under `.build/blobs/` by SHA-256 (`seed_blob`), the seed under
-`.build/seed/<key>/` (`build_seed`), Stage 1 and Stage 2 beside their
+the seed's files under `.build/blobs/` by SHA-256 (`seed_blob`), the seed in
+the machine's seed store, else under `.build/seed/<key>/` (`build_seed`), Stage 1 and Stage 2 beside their
 binaries. Stage 1 links against the seed's runtime; every link
 after that takes the runtime Stage 1 builds from `runtime/` with `sawc
 runtime`, cached under `.build/rt2/<key>/` by a key covering Stage 1, `runtime/`,
@@ -42,13 +42,16 @@ import fcntl
 import glob
 import hashlib
 import http.client
+import inspect
 import os
 import platform
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from collections import namedtuple
@@ -84,6 +87,25 @@ SEED_DRIVER = "sawc.ll.xz"
 # that changes it changes this, and `seed.py check` fails until it does.
 SEED_RUNTIME_MANIFEST = "sawc-runtime.txt"
 SEED_CACHE = os.path.join(BUILD_DIR, "seed")
+# What clang takes from the environment into an object or a link.
+CLANG_VARIABLES = ("SDKROOT", "MACOSX_DEPLOYMENT_TARGET", "CPATH", "C_INCLUDE_PATH", "LIBRARY_PATH",
+                   "CCC_OVERRIDE_OPTIONS")
+# The seed store: seeds built once for the machine, shared by every checkout,
+# beside sawc's own cache and never under SAWC_CACHE_DIR, which a gate run or a
+# sandboxed agent points at a directory of its own. The variable names another
+# directory, or "off" for none (`seed_store_directory`).
+SEED_STORE_VARIABLE = "SAWC_SEED_STORE"
+SEED_STORE_NAME = "sawc-seed"
+# A seed nobody has taken for this many days goes when another is published
+# (`prune_seed_store`).
+SEED_UNUSED_DAYS = 30
+# A seed directory is published by renaming `KEY.building` to `KEY`; its `done`
+# file, written last, names the key and the SHA-256 of every other file.
+SEED_DONE = "done"
+SEED_BINARY = "sawc"
+SEED_STAGING_SUFFIX = ".building"
+# The name of a seed's directory: its key, as `seed_key` gives it.
+SEED_NAME = re.compile(r"([0-9a-f]{16})(?:%s)?" % re.escape(SEED_STAGING_SUFFIX))
 # The blob host serves a file at its lowercase hex SHA-256, publicly, and never
 # changes or deletes one; the variable names a mirror instead. The cache holds
 # the fetched files under the same names.
@@ -986,10 +1008,17 @@ def seed_blob(entry, fresh=False):
 def seed_key(triple, clang):
     """What the seed of `triple` built with `clang` is a function of: the
     manifest's digests of its files, the C shim, the recipe, the runtime
-    manifest's name, the target and the clang. It reads no seed file, so a
-    cached seed needs no network."""
+    manifest's name, the target, the clang's path and version, and the variables
+    that clang reads (`CLANG_VARIABLES`). The recipe is the source text of the
+    functions that build (`seed_recipe`), so a checkout that changes how a seed
+    is built never publishes its own under the key of another's. It reads no
+    seed file, so a cached seed needs no network. It holds no path of a
+    checkout (the shim is hashed by its bytes and named relative to the
+    repository, and the objects are compiled without debug information), so
+    one machine's checkouts agree on it; the macOS SDK that the shim's headers
+    come from is the one input it does not name."""
     digest = hashlib.sha256()
-    digest.update(SEED_RECIPE)
+    digest.update(seed_recipe())
     digest.update(SEED_RUNTIME_MANIFEST.encode("utf-8") + b"\0")
     for entry in seed_entries(triple):
         digest.update(("%s/%s\0" % (entry.triple, entry.name)).encode("utf-8") + bytes.fromhex(entry.sha256))
@@ -998,7 +1027,15 @@ def seed_key(triple, clang):
         digest.update(hashlib.sha256(fh.read()).digest())
     digest.update(("%s\0%s\0" % (triple, clang)).encode("utf-8"))
     digest.update(clang_version(clang).encode("utf-8"))
+    for name in CLANG_VARIABLES:
+        digest.update(("\0%s=%s" % (name, os.environ.get(name, ""))).encode("utf-8", "surrogateescape"))
     return digest.hexdigest()[:16]
+
+
+def seed_recipe():
+    """What `seed_key` holds of the way a seed is built: `SEED_RECIPE`, and the
+    source of each function whose text decides a byte of it."""
+    return SEED_RECIPE + "".join(inspect.getsource(f) for f in SEED_RECIPE_FUNCTIONS).encode("utf-8")
 
 
 def _clang(clang, arguments):
@@ -1017,14 +1054,27 @@ def _decompress(source, destination):
 
 
 def build_seed(triple=None):
-    """The seed binary of `triple`, the host when None, built from the IR its
-    manifest lines name (`seed_blob`) into `.build/seed/<key>/` unless that
-    directory already holds the build of the same key: each runtime IR
+    """The seed binary of `triple`, the host when None, as (path, "") or
+    (None, why). A finished seed of the wanted key is taken from the seed store
+    (`seed_store`, one per machine), else from `.build/seed/<key>/`; a missing
+    one is built, into the store when it can be written, else into the
+    checkout, from the IR its manifest lines name (`seed_blob`): each runtime IR
     compiled as `sawc runtime` compiles it, `runtime/shim.c` too, and the
     driver's IR linked against them as `sawc build` links, all by
     `choose_clang`'s clang. Beside the binary goes the runtime manifest naming
-    those objects, which the seed links Stage 1 against. Returns (path, "")
-    or (None, why)."""
+    those objects, which the seed links Stage 1 against.
+
+    A seed is built in `KEY.building`, then renamed, so a builder that dies
+    leaves nothing that passes for finished, and two builders of one key, in
+    two checkouts, take turns on the key's lock and the second takes the
+    first's. A directory taken is whole (`seed_directory_state`): a damaged one is
+    said and built again. The key alone decides the bytes (`seed_key`).
+
+    EVERY USER of the seed may take the store's: `bootstrap_stage1`, `sawtools`,
+    `tools/test_sawtools.py` and `seed.check_reproduces`, which still judges the
+    manifest's bytes, since the key holds their digests and the seed's own
+    files are checked against the digests recorded when it was built.
+    """
     triple = triple or host_triple()
     try:
         entries = seed_entries(triple)
@@ -1037,52 +1087,325 @@ def build_seed(triple=None):
     if clang is None:
         return None, why
     key = seed_key(triple, clang)
-    os.makedirs(SEED_CACHE, exist_ok=True)
-    # Real paths, as in `build_runtime`: the manifest beside the seed names them.
-    directory = os.path.join(os.path.realpath(SEED_CACHE), key)
-    binary = os.path.join(directory, "sawc")
-    done = os.path.join(directory, "done")
-    seed_manifest_file = os.path.join(directory, SEED_RUNTIME_MANIFEST)
-    target = clang_triple(triple)
-    # As in `build_runtime`: the build of a key holds its lock, and the check
-    # for a finished one is repeated under it.
-    with open(os.path.join(SEED_CACHE, key + ".lock"), "w") as lock:
+    store, writable = seed_store()
+    # The store first, then this checkout's own build.
+    for root, private in ((store, True), (SEED_CACHE, False)):
+        if root is None:
+            continue
+        directory = os.path.join(os.path.realpath(root), key)
+        state, problem = _take_seed(directory, key, private)
+        if state == "whole":
+            return os.path.join(directory, SEED_BINARY), ""
+        if state == "damaged":
+            if private and not writable:
+                print("seed: the seed in %s is damaged (%s); it cannot be written, so it is built in %s instead"
+                      % (directory, problem, os.path.relpath(SEED_CACHE, REPO)), file=sys.stderr, flush=True)
+            else:
+                print("seed: the seed in %s is damaged (%s); building it again" % (directory, problem),
+                      file=sys.stderr, flush=True)
+    root, private, lock, why_not = _seed_lock(store, writable, key)
+    with lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if not os.path.exists(done) or not finished_build(seed_manifest_file):
-            announce()
-            try:
-                blobs = [seed_blob(entry) for entry in entries]
-            except SeedError as e:
-                return None, str(e)
-            shutil.rmtree(directory, ignore_errors=True)
-            os.makedirs(directory)
-            objects = []
-            for entry, blob in zip(entries[1:], blobs[1:]):
-                name = entry.name
-                stem = os.path.join(directory, name[:-len(".ll.xz")])
-                _decompress(blob, stem + ".ll")
-                why = _clang(clang, ["-c", "-target", target, "-O2", "-x", "ir", stem + ".ll", "-o", stem + ".o"])
-                if why:
-                    return None, "the seed's %s does not compile: %s" % (name, why)
-                os.remove(stem + ".ll")
-                objects.append(stem + ".o")
-            shim = os.path.join(directory, "shim.o")
-            why = _clang(clang, ["-c", SHIM_C, "-O2", "-fno-strict-aliasing", "-target", target, "-o", shim])
-            if why:
-                return None, "%s does not compile for the seed: %s" % (os.path.relpath(SHIM_C, REPO), why)
-            objects.append(shim)
-            ll = os.path.join(directory, "sawc.ll")
-            _decompress(blobs[0], ll)
-            why = _clang(clang, ["-target", target, "-O2", "-x", "ir", ll, "-x", "none"] + objects
-                         + link_libraries(triple) + ["-o", binary])
-            if why:
-                return None, "the seed of %s does not link: %s" % (triple, why)
-            os.remove(ll)
-            with open(os.path.join(directory, SEED_RUNTIME_MANIFEST), "w") as fh:
-                fh.write("target %s\nclang %s\n" % (triple, clang) + "".join("object %s\n" % o for o in objects))
-            with open(done, "w") as fh:
-                fh.write(key + "\n")
-    return binary, ""
+        # Real paths, as in `build_runtime`: the manifest beside the seed names them.
+        directory = os.path.join(os.path.realpath(root), key)
+        state, problem = _take_seed(directory, key, private)
+        if state == "whole":
+            return os.path.join(directory, SEED_BINARY), ""
+        announce()
+        if why_not:
+            print("seed: %s; building the seed in %s" % (why_not, os.path.relpath(SEED_CACHE, REPO)),
+                  file=sys.stderr, flush=True)
+        try:
+            blobs = [seed_blob(entry) for entry in entries]
+        except SeedError as e:
+            return None, str(e)
+        staging = directory + SEED_STAGING_SUFFIX
+        shutil.rmtree(staging, ignore_errors=True)
+        os.makedirs(staging)
+        # Whatever the umask: a seed directory others can write is refused (`_private_problem`).
+        os.chmod(staging, 0o700)
+        why = _make_seed(triple, clang, entries, blobs, staging, directory, key)
+        if why:
+            shutil.rmtree(staging, ignore_errors=True)
+            return None, why
+        shutil.rmtree(directory, ignore_errors=True)
+        os.rename(staging, directory)
+        _take_seed(directory, key, private)
+    if private:
+        prune_seed_store(store, key)
+    return os.path.join(directory, SEED_BINARY), ""
+
+
+def _seed_lock(store, writable, key):
+    """(root, private, lock, why_not): the directory the seed of `key` is
+    built in, whether it is the store, and the key's lock file there, opened.
+    The store when it can be written, else this checkout's `.build/seed`, with
+    `why_not` saying why the store was not used ("" when it was)."""
+    if store is None:
+        why_not = "no seed store is usable (%s, else ~/.cache/%s)" % (SEED_STORE_VARIABLE, SEED_STORE_NAME)
+    elif not writable:
+        why_not = "the seed store %s cannot be written" % store
+    else:
+        try:
+            return store, True, open(os.path.join(store, key + ".lock"), "a"), ""
+        except OSError as e:
+            why_not = "the seed store %s cannot be written (%s)" % (store, e.strerror or e)
+    os.makedirs(SEED_CACHE, exist_ok=True)
+    return SEED_CACHE, False, open(os.path.join(SEED_CACHE, key + ".lock"), "a"), why_not
+
+
+def seed_store_directory():
+    """The seed store's directory, or None when it is off: `SAWC_SEED_STORE`
+    (`off` for none), else `$XDG_CACHE_HOME/sawc-seed`, else
+    `~/.cache/sawc-seed`. It does not follow `SAWC_CACHE_DIR`: a gate run and a
+    sandboxed agent set that to a directory of their own, and a store there
+    would be built again for each."""
+    named = os.environ.get(SEED_STORE_VARIABLE)
+    if named:
+        return None if named == "off" else os.path.abspath(named)
+    for variable, relative in (("XDG_CACHE_HOME", ()), ("HOME", (".cache",))):
+        base = os.environ.get(variable)
+        if base:
+            return os.path.join(base, *relative, SEED_STORE_NAME)
+    return None
+
+
+def _private_problem(path):
+    """Why `path` is not a directory only this user can change, or ""."""
+    try:
+        st = os.lstat(path)
+    except OSError as e:
+        return "cannot be read (%s)" % (e.strerror or e)
+    if not stat.S_ISDIR(st.st_mode):
+        return "is not a directory (a link is not one)"
+    if st.st_uid != os.geteuid():
+        return "belongs to another user (uid %d, not %d)" % (st.st_uid, os.geteuid())
+    if st.st_mode & 0o022:
+        return "can be written by others (mode %o)" % stat.S_IMODE(st.st_mode)
+    return ""
+
+
+_STORE_SAID = set()
+
+
+def seed_store():
+    """(directory, writable) of the seed store, created 0700 when missing and
+    possible; (None, False) when it is off, cannot be created, or is not this
+    user's alone, which says so once on stderr: whoever can write the
+    directory can change the compiler that builds ours, so such a directory is
+    neither read nor written. A directory that exists but cannot be written is
+    ordinary: its finished seeds are still taken."""
+    path = seed_store_directory()
+    if path is None:
+        return None, False
+    if not os.path.lexists(path):
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+        except OSError:
+            # A sandbox that hides the directory says that it exists already.
+            return None, False
+        try:
+            os.mkdir(path, 0o700)
+            os.chmod(path, 0o700)
+        except FileExistsError:
+            pass
+        except OSError:
+            return None, False
+    problem = _private_problem(path)
+    if problem:
+        text = ("seed: the seed store %s %s, so it is not used; make it a directory of yours that no one else "
+                "can write, or name another in %s" % (path, problem, SEED_STORE_VARIABLE))
+        if text not in _STORE_SAID:
+            _STORE_SAID.add(text)
+            print(text, file=sys.stderr, flush=True)
+        return None, False
+    return path, os.access(path, os.W_OK | os.X_OK)
+
+
+def _tree_digests(directory):
+    """{relative path: SHA-256} of every file under `directory` but its `done`
+    file; a link, which no build makes, reads as a digest no file has."""
+    found = {}
+    for root, _, files in os.walk(directory):
+        for name in files:
+            path = os.path.join(root, name)
+            relative = os.path.relpath(path, directory)
+            if relative == SEED_DONE:
+                continue
+            if os.path.islink(path):
+                found[relative] = "link"
+                continue
+            with open(path, "rb") as fh:
+                found[relative] = hashlib.sha256(fh.read()).hexdigest()
+    return found
+
+
+def _done_text(key, directory):
+    """The `done` file of the finished seed in `directory`: its key, then each
+    file's SHA-256 and relative path."""
+    digests = _tree_digests(directory)
+    return key + "\n" + "".join("%s  %s\n" % (digests[name], name) for name in sorted(digests))
+
+
+def seed_directory_state(directory, key, private):
+    """(state, why) of `directory` as the seed of `key`: "absent" (no finished
+    build is there, which includes one made before `done` listed its files),
+    "whole", or "damaged" with why. Whole is what `finished_build` checks, the
+    binary being runnable, and every file being the one the build recorded
+    and no other. A `private` directory (the store's) is also this user's alone."""
+    try:
+        with open(os.path.join(directory, SEED_DONE), encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+    except FileNotFoundError:
+        return "absent", ""
+    except (OSError, UnicodeDecodeError) as e:
+        return "damaged", "its %s cannot be read: %s" % (SEED_DONE, e)
+    if lines == [key]:
+        return "absent", ""
+    if private:
+        problem = _private_problem(directory)
+        if problem:
+            return "damaged", "the directory " + problem
+    if not lines or lines[0] != key:
+        return "damaged", "its %s names another key" % SEED_DONE
+    recorded = {}
+    for line in lines[1:]:
+        digest, separator, name = line.partition("  ")
+        if not separator or not name:
+            return "damaged", "its %s has a line that is not a digest and a name" % SEED_DONE
+        recorded[name] = digest
+    if SEED_BINARY not in recorded or SEED_RUNTIME_MANIFEST not in recorded:
+        return "damaged", "its %s does not list the binary and the runtime manifest" % SEED_DONE
+    try:
+        found = _tree_digests(directory)
+    except OSError as e:
+        return "damaged", "a file cannot be read: %s" % (e.strerror or e)
+    for name in sorted(set(recorded) | set(found)):
+        if recorded.get(name) != found.get(name):
+            what = "is not there" if name not in found else "is not in the build" if name not in recorded else "differs"
+            return "damaged", "%s %s" % (name, what)
+    binary = os.path.join(directory, SEED_BINARY)
+    if not os.access(binary, os.X_OK):
+        return "damaged", "%s cannot be run" % SEED_BINARY
+    if not finished_build(os.path.join(directory, SEED_RUNTIME_MANIFEST)):
+        return "damaged", "an object its runtime manifest names is not there"
+    return "whole", ""
+
+
+# The `done` files of the seeds this process takes, open and locked shared for
+# its life: `prune_seed_store` removes a seed only when it can lock that file
+# exclusively, which none of them allows.
+_SEEDS_IN_USE = []
+
+
+def _take_seed(directory, key, private):
+    """(state, why) as `seed_directory_state`; a whole seed is also marked as
+    taken now (the `done` file's mtime, when that can be written) and held in
+    use until this process ends."""
+    done = os.path.join(directory, SEED_DONE)
+    try:
+        fh = open(done, "rb")
+    except FileNotFoundError:
+        return "absent", ""
+    except OSError as e:
+        return "damaged", "its %s cannot be read: %s" % (SEED_DONE, e.strerror or e)
+    fcntl.flock(fh, fcntl.LOCK_SH)
+    state, why = seed_directory_state(directory, key, private)
+    if state != "whole":
+        fh.close()
+        return state, why
+    _SEEDS_IN_USE.append(fh)
+    try:
+        os.utime(done)
+    except OSError:
+        pass
+    return state, why
+
+
+def release_seeds_in_use():
+    """Lets go of the seeds this process holds in use (`_take_seed`), as the
+    end of the process does."""
+    while _SEEDS_IN_USE:
+        _SEEDS_IN_USE.pop().close()
+
+
+def prune_seed_store(store, keep, days=SEED_UNUSED_DAYS):
+    """Removes from `store` each seed (and each half-built one) that has not
+    been taken for `days` days, never `keep`'s. One is in use when a process
+    holds its `done` file locked (`_take_seed`) or its key's lock (a build),
+    and a seed in use is skipped however old; a take refreshes the mtime that
+    ages it. Runs when a seed is published, with the store writable.
+
+    ONLY WHAT `build_seed` MADE GOES: a directory named as a key, or as one
+    being built, whose key has its lock file here. The store is wherever the
+    variable says, a directory with somebody's files in it too."""
+    now = time.time()
+    for name in sorted(os.listdir(store)):
+        path = os.path.join(store, name)
+        made = SEED_NAME.fullmatch(name)
+        if made is None or not os.path.isfile(os.path.join(store, made.group(1) + ".lock")):
+            continue
+        if name == keep or os.path.islink(path) or not os.path.isdir(path):
+            continue
+        done = os.path.join(path, SEED_DONE)
+        try:
+            age = now - os.stat(done if os.path.exists(done) else path).st_mtime
+        except OSError:
+            continue
+        if age < days * 86400:
+            continue
+        try:
+            with open(os.path.join(store, made.group(1) + ".lock"), "r+") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if os.path.exists(done):
+                    with open(done, "rb") as fh:
+                        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        shutil.rmtree(path)
+                else:
+                    shutil.rmtree(path)
+        except OSError:
+            continue
+
+
+def _make_seed(triple, clang, entries, blobs, staging, final, key):
+    """Builds the seed into `staging`, which is to be renamed to `final`: each
+    runtime IR compiled as `sawc runtime` compiles it, `runtime/shim.c`, and
+    the driver's IR linked against them as `sawc build` links. The runtime
+    manifest names the objects by their paths in `final`. Returns the error
+    text, or "" with the `done` file written."""
+    target = clang_triple(triple)
+    objects = []
+    for entry, blob in zip(entries[1:], blobs[1:]):
+        name = entry.name
+        stem = os.path.join(staging, name[:-len(".ll.xz")])
+        _decompress(blob, stem + ".ll")
+        why = _clang(clang, ["-c", "-target", target, "-O2", "-x", "ir", stem + ".ll", "-o", stem + ".o"])
+        if why:
+            return "the seed's %s does not compile: %s" % (name, why)
+        os.remove(stem + ".ll")
+        objects.append(stem + ".o")
+    shim = os.path.join(staging, "shim.o")
+    why = _clang(clang, ["-c", SHIM_C, "-O2", "-fno-strict-aliasing", "-target", target, "-o", shim])
+    if why:
+        return "%s does not compile for the seed: %s" % (os.path.relpath(SHIM_C, REPO), why)
+    objects.append(shim)
+    ll = os.path.join(staging, "sawc.ll")
+    _decompress(blobs[0], ll)
+    why = _clang(clang, ["-target", target, "-O2", "-x", "ir", ll, "-x", "none"] + objects
+                 + link_libraries(triple) + ["-o", os.path.join(staging, SEED_BINARY)])
+    if why:
+        return "the seed of %s does not link: %s" % (triple, why)
+    os.remove(ll)
+    with open(os.path.join(staging, SEED_RUNTIME_MANIFEST), "w") as fh:
+        fh.write("target %s\nclang %s\n" % (triple, clang)
+                 + "".join("object %s\n" % os.path.join(final, os.path.relpath(o, staging)) for o in objects))
+    with open(os.path.join(staging, SEED_DONE), "w") as fh:
+        fh.write(_done_text(key, staging))
+    return ""
+
+
+# Every function of this file that a seed's bytes go through (`seed_recipe`).
+SEED_RECIPE_FUNCTIONS = (_make_seed, _clang, _decompress, link_libraries, clang_triple)
 
 
 def stage1_key(seed):

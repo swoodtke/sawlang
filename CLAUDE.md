@@ -122,7 +122,10 @@ terminal, text with each source line; `--diagnostics=` asks for one form
 wherever the output goes (the spec's Appendix 0, Diagnostics).
 With no `--std-root`, it compiles against the checkout's `std/`. A sandboxed
 agent can't write `~/.cache/sawc`, so it exports `SAWC_CACHE_DIR=<worktree>/
-.build/cache` in the same shell call as every sawc, build or lane command. The lanes
+.build/cache` in the same shell call as every sawc, build or lane command. That
+cache does not hold the bootstrap seed, which is built once for the machine in
+`~/.cache/sawc-seed` (`SAWC_SEED_STORE` names another, `off` none): a sandboxed
+agent reads a seed built there and builds a missing one in its `.build/seed/`. The lanes
 run the stage binaries directly (`build.SAWC`; `SAWC_STAGE=1` selects Stage
 1, `SAWC_BINARY` hands a chosen binary down, `SAWC_CLANG` names the clang); a
 `SAWC2_*` spelling is refused, naming its new name. `--emit-docs` writes the API

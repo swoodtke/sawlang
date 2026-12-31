@@ -627,7 +627,10 @@ objects (the object cache) under `$SAWC_CACHE_DIR`, else the user's cache
 directory. No test run reads or writes the user's: every run gets a fresh
 directory under `.build/`, named to sawc through `SAWC_CACHE_DIR`, and removed
 when the run ends. Its first compile stores std's front end, and every later
-compile of the run loads it.
+compile of the run loads it. The bootstrap seed is not in that directory: it is
+built once for the machine, in the seed store (`~/.cache/sawc-seed`, or
+`SAWC_SEED_STORE`), which every run shares and `compiler/README.md`, "The seed",
+describes.
 
 - `./build.sh test` (the per-patch gate, here and on the server, which sets no
   cache of its own) makes `.build/gate-cache/PID` once, in
