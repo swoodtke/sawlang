@@ -264,6 +264,31 @@ def check_failure_text():
     check(code == 0 and "FAILED" not in out, "a passing gate prints a failure:\n%s" % out)
 
 
+STEPPED = """
+for name, seconds in %r:
+    print("run.py: started %%s" %% name)
+    print("run.py: %%s %%s (%%d s)" %% ("failed" if name == "std" else "finished", name, seconds))
+"""
+
+
+def check_slowest_steps():
+    """The line before the last names the five longest steps, run.py's own in
+    place of the part that ran them, and stands in what the server keeps when
+    every part fails at length."""
+    steps = [("units", 300), ("golden", 1), ("std", 400), ("programs", 3000), ("drops", 1200), ("eval", 900),
+             ("mono", 90)]
+    parts = [("compiler tests", STEPPED % steps), ("blade", "pass")]
+    parts += [("part %d" % k, "gate_report.record('case fails ' + 'y' * 5000)\nsys.exit(1)") for k in range(6)]
+    _, out = gate_run(parts)
+    want = "gate: slowest steps: programs 3000 s, drops 1200 s, eval 900 s, std 400 s, units 300 s"
+    kept = out.encode("utf-8")[-(SERVER_KEEPS - AFTER_THE_GATE):].decode("utf-8", "replace")
+    check(kept.rstrip().split("\n")[-2] == want, "the line before the last is not %r:\n%s" % (want, kept))
+    for k in range(6):
+        check("gate: part %d FAILED" % k in kept, "the slowest steps' line pushes part %d out:\n%s" % (k, kept))
+    _, out = gate_run([("one", None)])
+    check("slowest" not in out, "a gate that ran nothing names a slowest step:\n%s" % out)
+
+
 def check_crash_text():
     """A part that dies, or fails without recording why, says so, with its
     last lines."""
@@ -527,6 +552,25 @@ def check_leaks_probe():
         check(why and "(exit 3)" in why and "no permission" in why, "a `leaks` that reports nothing is taken: %s" % why)
     check_run_lane_leaks()
     check_run_lane_start()
+    check_run_lane_parts()
+
+
+def check_run_lane_parts():
+    """The run lane's parts share no directory (`settled` reads a directory's
+    listing, and a cache two parts fill answers neither alone), and each is a
+    step of run.py, `programs` naming them all."""
+    dirs = [run_lane.out_for(part) for part in run_lane.PARTS]
+    check(len(set(dirs)) == len(dirs), "two parts of the run lane share an output directory: %s" % dirs)
+    check(all(os.path.commonpath([a, b]) != a for a in dirs for b in dirs if a != b),
+          "a part's output directory lies inside another's: %s" % dirs)
+    with open(os.path.join(REPO, "compiler", "tests", "run.py"), encoding="utf-8") as fh:
+        text = fh.read()
+    steps = re.findall(r'^    Step\("(\w+)"', text, re.M)
+    group = re.search(r'STEP_GROUPS = \{"programs": \(([^)]*)\)', text)
+    named = re.findall(r'"(\w+)"', group.group(1)) if group else []
+    check(sorted(named) == sorted(run_lane.PARTS), "run.py's `programs` names %s, not the parts %s" % (named, run_lane.PARTS))
+    for part in run_lane.PARTS:
+        check(part in steps and ("def run_%s(run)" % part) in text, "the run lane's part %s is no step of run.py" % part)
 
 
 def check_run_lane_start():
@@ -534,22 +578,24 @@ def check_run_lane_start():
     left, and removes them; with `SAW_LANE_KEEP_OUTPUT` it leaves them. The name
     is no case's, so nothing is built."""
     variables = ("SAWC_CACHE_DIR", "SAW_LANE_CACHE_DIR", "SAW_LANE_KEEP_OUTPUT")
-    saved = run_lane.OUT, run_lane.OBJECT_CACHE, {name: os.environ.get(name) for name in variables}
+    saved = (run_lane.OUT_BASE, run_lane.OUT, run_lane.OBJECT_CACHE, {name: os.environ.get(name) for name in variables})
     with tempfile.TemporaryDirectory() as work:
         try:
-            run_lane.OUT = os.path.join(work, "run-lane")
-            run_lane.OBJECT_CACHE = os.path.join(run_lane.OUT, "object-cache-run")
+            run_lane.OUT_BASE = os.path.join(work, "run-lane")
+            names = ["no_such_case"]
             for keep, want in (("", []), ("1", ["earlier.new.ll"])):
                 os.environ["SAW_LANE_KEEP_OUTPUT"] = keep
-                os.makedirs(run_lane.OUT, exist_ok=True)
-                with open(os.path.join(run_lane.OUT, "earlier.new.ll"), "w") as fh:
-                    fh.write("of a case that failed\n")
-                failures, _, _ = run_lane.run(["no_such_case"])
-                left = sorted(os.listdir(run_lane.OUT))
-                check(not failures and left == want, "a run over an earlier one's file, SAW_LANE_KEEP_OUTPUT=%r: failures %s, left %s"
-                      % (keep, failures[:2], left))
+                for part in run_lane.parts_for(names):
+                    os.makedirs(run_lane.out_for(part), exist_ok=True)
+                    with open(os.path.join(run_lane.out_for(part), "earlier.new.ll"), "w") as fh:
+                        fh.write("of a case that failed\n")
+                failures, _, _ = run_lane.run(names)
+                for part in run_lane.parts_for(names):
+                    left = sorted(os.listdir(run_lane.out_for(part)))
+                    check(not failures and left == want, "a run over an earlier one's file in %s, SAW_LANE_KEEP_OUTPUT=%r: "
+                          "failures %s, left %s" % (part, keep, failures[:2], left))
         finally:
-            run_lane.OUT, run_lane.OBJECT_CACHE, before = saved
+            run_lane.OUT_BASE, run_lane.OUT, run_lane.OBJECT_CACHE, before = saved
             for name, value in before.items():
                 if value is None:
                     os.environ.pop(name, None)
@@ -1159,6 +1205,7 @@ def main():
     check_unread_list()
     check_parts()
     check_failure_text()
+    check_slowest_steps()
     check_crash_text()
     check_records()
     check_changed_since()

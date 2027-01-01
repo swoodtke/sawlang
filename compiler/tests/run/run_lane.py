@@ -117,6 +117,8 @@ what its own header lines state.
   executable as written, at -O0 and -O2, in an output directory whose name
   holds a comma (`probes/export_names_reach_the_linker.saw`).
 """
+import ast
+import collections
 import fcntl
 import glob
 import hashlib
@@ -155,8 +157,12 @@ import builtin_lowering  # noqa: E402
 import float_lowering  # noqa: E402
 import word32_ir  # noqa: E402
 
-OUT = os.path.join(REPO, ".build", "run-lane")
-# The object cache of one run of the lane (`run`).
+OUT_BASE = os.path.join(REPO, ".build", "run-lane")
+# The output directory and object cache of the part running (`begin`). A part
+# has ones of its own, so the parts can run at once: `settled` reads its
+# directory's listing, and a cache that two parts fill is no cache either reads
+# alone.
+OUT = OUT_BASE
 OBJECT_CACHE = os.path.join(OUT, "object-cache-run")
 # The target sawc builds the programs for, None for the host. A program's
 # header lines are the same on every target, which is the claim a cross-built
@@ -171,9 +177,10 @@ def target_flags():
 def set_target(triple):
     """Build sawc's side for `triple` (None for the host), into a directory
     of its own so two targets' binaries never mix."""
-    global TARGET, OUT
+    global TARGET, OUT_BASE, OUT
     TARGET = triple
-    OUT = os.path.join(REPO, ".build", "run-lane" + ("-" + triple if triple else ""))
+    OUT_BASE = os.path.join(REPO, ".build", "run-lane" + ("-" + triple if triple else ""))
+    OUT = OUT_BASE
 
 # What `check_runtime` writes and `check_runtime_object_stable` reads again.
 RUNTIME_STABLE_INPUTS = ("runtime-a",)
@@ -203,7 +210,9 @@ def settled(check, failures, counts, held=(), release=()):
     check(failures, counts)
     if len(failures) != already or keeping_output():
         return
-    for name in (set(os.listdir(OUT)) - before - set(held)) | set(release):
+    # The part's object cache is its own, filled by the first build it makes.
+    cache = {os.path.basename(OBJECT_CACHE)}
+    for name in (set(os.listdir(OUT)) - before - set(held) - cache) | set(release):
         remove_path(os.path.join(OUT, name))
 
 
@@ -330,15 +339,15 @@ def execute(binary):
 
 
 def stderr_tail(code, err, status=0):
-    """`; standard error: ...` holding the last five lines of a program's
-    standard error, each cut at 200 characters, when its exit status `code` is
-    not the `status` it should have, else "": a panic's text is what a failed
-    exit most needs in the log."""
-    if code == status:
-        return ""
+    """`; standard error: ...` holding the last five lines of a failed
+    program's standard error, each cut at 200 characters: a panic's text, or
+    what a probe says of a count that is wrong. Without one it says so when the
+    exit status `code` is not the `status` it should have, else ""."""
     text = err.decode("utf-8", "replace") if isinstance(err, bytes) else err
     lines = [line[:200] for line in text.strip().split("\n")[-5:] if line.strip()]
-    return "; standard error: %s" % " | ".join(lines) if lines else "; no standard error"
+    if lines:
+        return "; standard error: %s" % " | ".join(lines)
+    return "" if code == status else "; no standard error"
 
 
 def lines_of(text):
@@ -4322,13 +4331,13 @@ def check_front_scan_text(failures, counts):
 
 
 def check_front_shared_writers(failures, counts):
-    """Two store threads of one command may write one key: `typecheck --check`
-    over two entries that share the fixture's packages, on a cold cache,
-    stores the packages' layers from the first input's thread while the
-    second input misses and stores them again. Each writer has a temporary
-    name of its own, so every run succeeds with no warning and no temporary
-    left, and the next command loads every layer. Both commands name one
-    triple: the check stages default to a fixed one and a build to the
+    """Two store threads may write one key: two `typecheck --check` commands
+    that share the fixture's packages, started together on a cold cache (one
+    command checks its files in one session, which stores each layer once),
+    store the packages' layers from a thread of each. Each writer has a
+    temporary name of its own, so every run succeeds with no warning and no
+    temporary left, and the next command loads every layer. All commands name
+    one triple: the check stages default to a fixed one and a build to the
     host's, and the cache key holds the triple."""
     work = os.path.join(OUT, "front-shared-writers")
     shutil.rmtree(work, ignore_errors=True)
@@ -4339,16 +4348,26 @@ def check_front_shared_writers(failures, counts):
         fh.write("import geometry.{Point}\nimport shapes.{Square}\n\nfunc main() {\n"
                  "    print(\"{}\", Square(corner: Point(x: 0, y: 0), side: 2))\n}\n")
     triple = ["--target", TARGET or build.host_triple()]
-    args = ["typecheck", "--check"] + triple + layers_arguments(tree) + [second]
+    commands = [["typecheck", "--check"] + triple + layers_arguments(tree),
+                ["typecheck", "--check"] + triple + layers_arguments(tree)[:-1] + [second]]
     checked = 0
     for k in range(8):
         cache = os.path.join(work, "cache%d" % k)
-        r = subprocess.run([build.SAWC] + args, cwd=work, capture_output=True, text=True, timeout=BUILD_TIMEOUT,
-                           env=front_cache_environment(cache))
+        started = [subprocess.Popen([build.SAWC] + args, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    text=True, env=front_cache_environment(cache)) for args in commands]
+        try:
+            ended = [(proc.communicate(timeout=BUILD_TIMEOUT), proc.returncode) for proc in started]
+        except subprocess.TimeoutExpired:
+            for proc in started:
+                proc.kill()
+                proc.communicate()
+            failures.append("run front shared writers: round %d did not end in %d s" % (k, BUILD_TIMEOUT))
+            continue
         left = glob.glob(os.path.join(cache, "front", "g*", "*.tmp"))
-        if r.returncode != 0 or r.stderr or left:
-            failures.append("run front shared writers: round %d exits %d, leaves %r: %s"
-                            % (k, r.returncode, left, (r.stdout + r.stderr).strip()[:300]))
+        bad = [(code, out + err) for (out, err), code in ended if code != 0 or err]
+        if bad or left:
+            failures.append("run front shared writers: round %d exits %r, leaves %r: %s"
+                            % (k, [code for _, code in ended], left, (bad[0][1] if bad else "").strip()[:300]))
             continue
         warm = subprocess.run([build.SAWC, "build", "--time-stages", "--emit-ll", "-g0"] + triple
                               + layers_arguments(tree), cwd=work, capture_output=True, text=True,
@@ -5008,6 +5027,21 @@ def check_vacuous_program(failures, counts):
     if not found or silent:
         return
     counts["run vacuous programs refused"] = 1
+
+
+def check_failed_run_shown(failures, counts):
+    """A run that exits as it should but prints a wrong line is shown with
+    what it said on standard error, where a probe names what it counted, and
+    one that said nothing there without it."""
+    header = {"prints": ["left open: 0"]}
+    said = run_failure(header, 0, b"left open: 2\n", b"new descriptor 7: pipe:[1]\n")
+    quiet = run_failure(header, 0, b"left open: 2\n", b"")
+    if said is None or not said.endswith("; standard error: new descriptor 7: pipe:[1]"):
+        failures.append("run failed run: its standard error is not shown: %r" % said)
+    elif quiet is None or "standard error" in quiet:
+        failures.append("run failed run: a silent one is said to have said something: %r" % quiet)
+    else:
+        counts["run failed runs shown with their standard error"] = 1
 
 
 def check_long_accessor(failures, counts):
@@ -11084,22 +11118,32 @@ def probes(names=None):
     return found
 
 
-def check_probes(failures, counts, names=None):
+def custom_probe_sources(names=None):
+    return [src for src in probes(names) if probe_header(src).get("probe") == ["custom"]]
+
+
+def check_probes(failures, counts, names=None, custom_kind=None):
     """Every probe of `probes/`, found by the listing and held as its header
     states. A custom probe must have its check in `CUSTOM_PROBES`, and over
-    the whole listing every entry there must be a custom probe."""
+    the whole listing every entry there must be a custom probe. `custom_kind`
+    None runs both kinds, True the custom probes and the listing's own checks,
+    False the stated ones: the parts that run them (`run_programs_pool`,
+    `run_custom_probes`) make no probe twice."""
     srcs = probes(names)
-    custom = [src for src in srcs if probe_header(src).get("probe") == ["custom"]]
-    if not names:
+    custom = custom_probe_sources(names)
+    if not names and custom_kind is not False:
         failures.extend(orphan_helpers())
         for base in CUSTOM_PROBES:
             if os.path.join(PROBES, base) not in custom:
                 failures.append("run %s: `CUSTOM_PROBES` names it, but no such `// probe: custom` probe exists"
                                 % rel(os.path.join(PROBES, base)))
-    for found, added in gate_jobs.map_ordered(check_probe, [src for src in srcs if src not in custom]):
-        failures.extend(found)
-        for key, n in added.items():
-            counts[key] = counts.get(key, 0) + n
+    if custom_kind is not True:
+        for found, added in gate_jobs.map_ordered(check_probe, [src for src in srcs if src not in custom]):
+            failures.extend(found)
+            for key, n in added.items():
+                counts[key] = counts.get(key, 0) + n
+    if custom_kind is False:
+        return
     for src in custom:
         problems = probe_problems(src, probe_header(src))
         base = os.path.basename(src)
@@ -11128,60 +11172,135 @@ def left_to_runpy(counts):
     counts[TWIN_COUNT] = counts.get(TWIN_COUNT, 0) + 1
 
 
-# What `run` leaves out under the twin: (the check, whether all of it, why).
-# A check left out in part tests `under_twin` itself, at that part.
+# What `run` leaves out under the twin: (the check, whether all of it, the
+# part that runs it, why). A check left out in part tests `under_twin` itself,
+# at that part.
 NOT_UNDER_TWIN = (
-    (check_split_object, False, "its last part copies the binary beside an edited runtime record, and the twin is "
-                                "a wrapper with no record beside it"),
-    (check_sawc_tools, False, "its refusal part copies the binary beside the records less one, for the same "
-                              "reason"),
-    (check_clang_probes, False, "its last part copies the binary beside a record naming a stub clang, for the same "
-                                "reason"),
-    (check_target_cpu, False, "its last part copies the binary beside a record naming a stub clang, for the same "
-                              "reason"),
-    (check_object_cache, True, "it counts one compiler's cache entries, and the twin writes two compilers' to one "
-                               "cache"),
-    (check_front_cache, True, "it counts one compiler's cache images and expects the other stage to miss them"),
-    (check_front_layers, True, "it counts one compiler's cache parts and expects the other stage to miss them"),
-    (check_link_arguments, True, "it copies the binary beside made-up runtime records, and the twin is a wrapper "
-                                 "with no record beside it"),
-    (check_build_id, True, "its output is the running binary's own digest, which the two stages never share"),
+    (check_split_object, False, "lane_checks", "its last part copies the binary beside an edited runtime record, and "
+                                               "the twin is a wrapper with no record beside it"),
+    (check_sawc_tools, False, "lane_checks", "its refusal part copies the binary beside the records less one, for "
+                                             "the same reason"),
+    (check_clang_probes, False, "lane_checks", "its last part copies the binary beside a record naming a stub "
+                                               "clang, for the same reason"),
+    (check_target_cpu, False, "lane_checks", "its last part copies the binary beside a record naming a stub clang, "
+                                             "for the same reason"),
+    (check_object_cache, True, "lane_checks", "it counts one compiler's cache entries, and the twin writes two "
+                                              "compilers' to one cache"),
+    (check_front_cache, True, "front_cache", "it counts one compiler's cache images and expects the other stage to "
+                                             "miss them"),
+    (check_front_layers, True, "front_cache", "it counts one compiler's cache parts and expects the other stage to "
+                                              "miss them"),
+    (check_link_arguments, True, "lane_checks", "it copies the binary beside made-up runtime records, and the twin "
+                                                "is a wrapper with no record beside it"),
+    (check_build_id, True, "lane_checks", "its output is the running binary's own digest, which the two stages "
+                                          "never share"),
 )
 
 
 def run_check(check, failures, counts):
     """`check`, unless the twin is in use and the table above leaves all of it
     out."""
-    if under_twin() and any(check is left_out and whole for left_out, whole, _ in NOT_UNDER_TWIN):
+    if under_twin() and any(check is left_out and whole for left_out, whole, _, _ in NOT_UNDER_TWIN):
         left_to_runpy(counts)
         return
     settled(check, failures, counts)
 
 
-def check_twin_table(failures, counts):
-    """Under the twin, what was left out is what the table names: one count a
-    row, so a check that leaves itself out without a row fails here."""
-    if under_twin() and counts.get(TWIN_COUNT, 0) != len(NOT_UNDER_TWIN):
-        failures.append("run lane: %d checks were left to run.py's own run under the twin, and NOT_UNDER_TWIN "
-                        "names %d" % (counts.get(TWIN_COUNT, 0), len(NOT_UNDER_TWIN)))
+def check_twin_table(failures, counts, part):
+    """Under the twin, what `part` left out is what the table names for it: one
+    count a row, so a check that leaves itself out without a row fails here."""
+    named = sum(1 for _, _, where, _ in NOT_UNDER_TWIN if where == part)
+    if under_twin() and counts.get(TWIN_COUNT, 0) != named:
+        failures.append("run lane: %d checks of %s were left to run.py's own run under the twin, and NOT_UNDER_TWIN "
+                        "names %d" % (counts.get(TWIN_COUNT, 0), part, named))
 
 
-def run(names=None, write=False):
-    if sys.platform == "darwin" and any("leaks" in probe_header(src) for src in probes(names)):
-        why = leaks_probe.problem()
-        if why:
-            return ["run lane: nothing was run: %s" % why], {}, []
+def check_every_check_runs(failures, counts):
+    """Every `check_*` of this file is called somewhere in it, and the parts run
+    none twice: one that is written and called by no part would pass unseen."""
+    with open(os.path.abspath(__file__), encoding="utf-8") as fh:
+        tree = ast.parse(fh.read())
+    defined = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+    named = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
+    for name in defined:
+        if name.startswith("check_") and name not in named:
+            failures.append("run lane: nothing calls `%s`" % name)
+    runs = collections.Counter()
+    for part in (run_programs_pool, run_checks, run_front_cache, run_custom_probes):
+        for n in ast.walk(defined[part.__name__]):
+            if isinstance(n, ast.Call) and getattr(n.func, "id", "") in ("settled", "run_check"):
+                check = n.args[0].body.func if isinstance(n.args[0], ast.Lambda) else n.args[0]
+                runs[ast.unparse(check)] += 1
+    for name, times in sorted(runs.items()):
+        # Each part that leaves checks out under the twin holds its own rows.
+        if times > 1 and name != check_twin_table.__name__:
+            failures.append("run lane: the parts run `%s` %d times" % (name, times))
+    counts["run lane checks the parts run"] = len(runs)
+
+
+# The parts of the run lane, each a step of run.py and each with a directory
+# and an object cache of its own (`begin`): what `run` calls is called by
+# exactly one of them.
+#
+# ENTRY POINTS:
+#     run_programs_pool
+#     run_checks
+#     run_front_cache
+#     run_custom_probes
+PARTS = ("stated_programs", "lane_checks", "front_cache", "custom_probes")
+
+
+def out_for(part):
+    """The output directory of `part`."""
+    return "%s-%s" % (OUT_BASE, part)
+
+
+def leaks_refusal(srcs):
+    """Why nothing is run, when a probe of `srcs` runs under `leaks` and
+    `leaks` does not work; else None."""
+    if sys.platform == "darwin" and any("leaks" in probe_header(src) for src in srcs):
+        return leaks_probe.problem()
+    return None
+
+
+def begin(part, srcs):
+    """Starts `part` in its own output directory and object cache, which it
+    alone reads and writes; returns why it cannot run, else None. Every build
+    the part makes (its own pins, and every program, split under
+    `SAWC_CODEGEN_UNITS=module`) shares that cache, never the user's: std's
+    front-end image and the split units' objects."""
+    global OUT, OBJECT_CACHE
+    why = leaks_refusal(srcs)
+    if why:
+        return "run lane: nothing was run: %s" % why
+    OUT = out_for(part)
+    OBJECT_CACHE = os.path.join(OUT, "object-cache-run")
     if not keeping_output():
         # An earlier run leaves the files of a case that failed, or all it had
         # when it was stopped. `check_nothing_left` would blame this run for them.
         remove_path(OUT)
     os.makedirs(OUT, exist_ok=True)
-    # Every build the lane makes (its own pins, and every program, split under
-    # `SAWC_CODEGEN_UNITS=module`) shares a cache of this run's own, never the
-    # user's: std's front-end image and the split units' objects.
     shutil.rmtree(OBJECT_CACHE, ignore_errors=True)
     os.environ["SAWC_CACHE_DIR"] = OBJECT_CACHE
     os.environ["SAW_LANE_CACHE_DIR"] = OBJECT_CACHE
+    return None
+
+
+def end(failures):
+    """Ends the part `begin` started: its cache goes when it passed, and its
+    directory must then be empty."""
+    if not failures and not keeping_output():
+        shutil.rmtree(OBJECT_CACHE, ignore_errors=True)
+    check_nothing_left(failures)
+
+
+def run_programs_pool(names=None):
+    """The programs of this directory, built at -O0 and -O2 and held to their
+    headers, the due ones refused where they say, and every probe that states
+    its run; (failures, counts, due programs)."""
+    refused = begin("stated_programs", [src for src in probes(names) if src not in custom_probe_sources(names)])
+    if refused:
+        return [refused], {}, []
     failures = []
     counts = {}
     srcs = cases(names)
@@ -11201,56 +11320,122 @@ def run(names=None, write=False):
         for rule in ll_rules():
             if rule not in covered:
                 failures.append("run rule %s: no due program is refused by it" % rule)
-        settled(check_vacuous_program, failures, counts)
-        settled(lambda f, c: check_pinned_ir(f, c, write), failures, counts)
-        settled(lambda f, c: check_noalias(f, c, write), failures, counts)
-        settled(lambda f, c: check_param_align(f, c, write), failures, counts)
-        settled(lambda f, c: check_debug_shape(f, c, write), failures, counts)
-        settled(check_site_verdicts, failures, counts)
-        settled(check_symbolization, failures, counts)
-        settled(check_foreign_targets, failures, counts)
-        settled(check_clang_choice, failures, counts)
-        settled(check_clang_probes, failures, counts)
-        settled(check_sawc_tools, failures, counts)
-        settled(check_target_cpu, failures, counts)
-        settled(word32_ir.check, failures, counts)
-        settled(float_lowering.check, failures, counts)
-        settled(builtin_lowering.check, failures, counts)
-        settled(check_runtime, failures, counts, held=RUNTIME_STABLE_INPUTS)
-        settled(check_runtime_object_stable, failures, counts, release=RUNTIME_STABLE_INPUTS)
-        settled(check_default_std_root, failures, counts)
-        settled(check_default_output, failures, counts)
-        settled(check_scratch_files, failures, counts)
-        settled(check_non_ascii_names, failures, counts)
-        run_check(check_build_id, failures, counts)
-        settled(check_time_stages, failures, counts)
-        settled(check_codegen_units, failures, counts)
-        settled(check_default_codegen_units, failures, counts)
-        settled(check_unit_stability, failures, counts)
-        settled(check_split_object, failures, counts)
-        settled(check_placed_symbols, failures, counts)
-        settled(check_exported_placed_link, failures, counts)
-        settled(check_sha256, failures, counts)
-        settled(check_xtensa_pool_headers, failures, counts)
-        run_check(check_object_cache, failures, counts)
-        run_check(check_front_cache, failures, counts)
-        settled(check_front_cache_manifest, failures, counts)
-        settled(check_front_cache_differential, failures, counts)
-        settled(check_front_included, failures, counts)
-        settled(check_include_module, failures, counts)
-        run_check(check_front_layers, failures, counts)
-        settled(check_front_layer_edits, failures, counts)
-        settled(check_front_scan_text, failures, counts)
-        settled(check_front_shared_writers, failures, counts)
-        settled(check_long_accessor, failures, counts)
-        settled(check_deep_match, failures, counts)
-        run_check(check_link_arguments, failures, counts)
-        settled(check_link_refusals, failures, counts)
-        settled(check_twin_table, failures, counts)
-    check_probes(failures, counts, names)
-    if not failures and not keeping_output():
-        shutil.rmtree(OBJECT_CACHE, ignore_errors=True)
-    check_nothing_left(failures)
+    check_probes(failures, counts, names, custom_kind=False)
+    end(failures)
+    return failures, counts, dues
+
+
+def run_checks(write=False):
+    """The lane's serial checks of its pins, of the compiler's own outputs and
+    of the link, from `check_vacuous_program` to `check_link_refusals`, but
+    for the front cache's; (failures, counts, [])."""
+    refused = begin("lane_checks", [])
+    if refused:
+        return [refused], {}, []
+    failures = []
+    counts = {}
+    settled(check_every_check_runs, failures, counts)
+    settled(check_vacuous_program, failures, counts)
+    settled(check_failed_run_shown, failures, counts)
+    settled(lambda f, c: check_pinned_ir(f, c, write), failures, counts)
+    settled(lambda f, c: check_noalias(f, c, write), failures, counts)
+    settled(lambda f, c: check_param_align(f, c, write), failures, counts)
+    settled(lambda f, c: check_debug_shape(f, c, write), failures, counts)
+    settled(check_site_verdicts, failures, counts)
+    settled(check_symbolization, failures, counts)
+    settled(check_foreign_targets, failures, counts)
+    settled(check_clang_choice, failures, counts)
+    settled(check_clang_probes, failures, counts)
+    settled(check_sawc_tools, failures, counts)
+    settled(check_target_cpu, failures, counts)
+    settled(word32_ir.check, failures, counts)
+    settled(float_lowering.check, failures, counts)
+    settled(builtin_lowering.check, failures, counts)
+    settled(check_runtime, failures, counts, held=RUNTIME_STABLE_INPUTS)
+    settled(check_runtime_object_stable, failures, counts, release=RUNTIME_STABLE_INPUTS)
+    settled(check_default_std_root, failures, counts)
+    settled(check_default_output, failures, counts)
+    settled(check_scratch_files, failures, counts)
+    settled(check_non_ascii_names, failures, counts)
+    run_check(check_build_id, failures, counts)
+    settled(check_time_stages, failures, counts)
+    settled(check_codegen_units, failures, counts)
+    settled(check_default_codegen_units, failures, counts)
+    settled(check_unit_stability, failures, counts)
+    settled(check_split_object, failures, counts)
+    settled(check_placed_symbols, failures, counts)
+    settled(check_exported_placed_link, failures, counts)
+    settled(check_sha256, failures, counts)
+    settled(check_xtensa_pool_headers, failures, counts)
+    run_check(check_object_cache, failures, counts)
+    settled(check_include_module, failures, counts)
+    settled(check_long_accessor, failures, counts)
+    settled(check_deep_match, failures, counts)
+    run_check(check_link_arguments, failures, counts)
+    settled(check_link_refusals, failures, counts)
+    settled(lambda f, c: check_twin_table(f, c, "lane_checks"), failures, counts)
+    end(failures)
+    return failures, counts, []
+
+
+def run_front_cache():
+    """The front cache's checks: its images and parts, the differential over
+    every command, the layers and their edits, and the writers of one key;
+    (failures, counts, [])."""
+    refused = begin("front_cache", [])
+    if refused:
+        return [refused], {}, []
+    failures = []
+    counts = {}
+    run_check(check_front_cache, failures, counts)
+    settled(check_front_cache_manifest, failures, counts)
+    settled(check_front_cache_differential, failures, counts)
+    settled(check_front_included, failures, counts)
+    run_check(check_front_layers, failures, counts)
+    settled(check_front_layer_edits, failures, counts)
+    settled(check_front_scan_text, failures, counts)
+    settled(check_front_shared_writers, failures, counts)
+    settled(lambda f, c: check_twin_table(f, c, "front_cache"), failures, counts)
+    end(failures)
+    return failures, counts, []
+
+
+def run_custom_probes(names=None):
+    """The probes whose own check judges them (`CUSTOM_PROBES`), one after
+    another, and the listing's checks of the probes' files; (failures,
+    counts, [])."""
+    refused = begin("custom_probes", custom_probe_sources(names))
+    if refused:
+        return [refused], {}, []
+    failures = []
+    counts = {}
+    check_probes(failures, counts, names, custom_kind=True)
+    end(failures)
+    return failures, counts, []
+
+
+def parts_for(names):
+    """The parts `run` runs for `names`: a named program or probe runs in
+    its own, and the checks run for no name."""
+    return ("stated_programs", "custom_probes") if names else PARTS
+
+
+def run(names=None, write=False):
+    """Every part of the lane, one after another (`compiler/tests/run.py`
+    runs them at once, a step each); the failures, the counts added up, and
+    the due programs."""
+    why = leaks_refusal(probes(names))
+    if why:
+        return ["run lane: nothing was run: %s" % why], {}, []
+    calls = {"stated_programs": lambda: run_programs_pool(names), "lane_checks": lambda: run_checks(write),
+             "front_cache": run_front_cache, "custom_probes": lambda: run_custom_probes(names)}
+    failures, counts, dues = [], {}, []
+    for part in parts_for(names):
+        more, added, due = calls[part]()
+        failures += more
+        dues += due
+        for key, n in added.items():
+            counts[key] = counts.get(key, 0) + n
     return failures, counts, dues
 
 

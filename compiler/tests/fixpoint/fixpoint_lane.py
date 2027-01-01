@@ -86,7 +86,8 @@ TIMEOUT = 1800
 
 # The steps of run.py that drive sawc, in run.py's order.
 LANES = ("golden", "subset", "grammar_lint", "recognizer", "grammar_parse", "parser", "resolver", "typechecker", "mir",
-         "eval", "std", "borrowck", "drops", "mono", "coro", "programs")
+         "eval", "std", "borrowck", "drops", "mono", "coro", "stated_programs", "lane_checks", "front_cache",
+         "custom_probes")
 
 
 def mode():

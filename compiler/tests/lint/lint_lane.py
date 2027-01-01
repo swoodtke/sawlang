@@ -1213,6 +1213,47 @@ def check_session(lane):
                        % (name, switch, [f for f in now if now[f] != left[f]]))
 
 
+SESSION_STAGES = ("resolve", "typecheck", "mir", "eval", "borrowck", "drops")
+
+
+def check_stage_sessions(lane):
+    """For each stage command that checks its files in one session, one command
+    over SESSION_ORDER prints, and exits with, what a command per file gives
+    together, for `--check` and for `--dump`, with the cache off, on, and under
+    the verify switch. The entries leave the state they end in to the next, so
+    a rewind that puts too little back shows in the bytes."""
+    def tree(name):
+        for file, text in SESSION_FILES.items():
+            write("%s/%s" % (name, file), text)
+        root = os.path.relpath(os.path.join(WORK, name), REPO)
+        maps = []
+        for package in ("alpha", "beta", "gamma"):
+            maps += ["--module-path", "%s=%s/%s" % (package, root, package)]
+        return maps, ["%s/%s.saw" % (root, e) for e in SESSION_ORDER]
+
+    flags, entries = tree("stage-session")
+    switches = (("the cache off", {"SAWC_FRONT_CACHE": "off"}), ("the cache on", {}),
+                ("the verify switch", {"SAWC_FRONT_VERIFY": "1"}))
+    for stage in SESSION_STAGES:
+        for mode in ("--check", "--dump"):
+            own = [mode] + (["--dump-skip-std"] if mode == "--dump" and stage in ("borrowck", "drops") else [])
+            each = {e: sawc([stage] + own + flags + [e]) for e in set(entries)}
+            alone = [each[e] for e in entries]
+            want = (max(code for code, _, _ in alone), "".join(out for _, out, _ in alone),
+                    "".join(err for _, _, err in alone))
+            for name, extra in switches:
+                # The verify switch checks what a command stores, so its cache is new.
+                if "SAWC_FRONT_VERIFY" in extra:
+                    extra = dict(extra, SAWC_CACHE_DIR=os.path.join(WORK, "stage-session-cache-%s%s" % (stage, mode)))
+                got = sawc([stage] + own + flags + entries, extra)
+                lane.check(got == want, "one %s %s of %d files under %s prints otherwise than one of each: exit %d, %s"
+                           % (stage, mode, len(entries), name, got[0],
+                              first_difference(got[1] + got[2], want[1] + want[2])))
+            if mode == "--check":
+                lane.check(len({code for code, _, _ in alone}) > 1,
+                           "the session's entries exit alike for `%s --check`, so one command tells nothing" % stage)
+
+
 def first_difference(got, want):
     """The first line `got` and `want` differ at, each as it is there."""
     a, b = got.split("\n"), want.split("\n")
@@ -1253,6 +1294,7 @@ def run():
         check_dead_code(lane)
         check_while_true_fix(lane)
         check_session(lane)
+        check_stage_sessions(lane)
         project_checks.check(lane, build.SAWC, REPO, WORK)
     except subprocess.TimeoutExpired as expired:
         lane.failures.append("lint: %s timed out" % " ".join(expired.cmd[:3]))

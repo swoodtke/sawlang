@@ -40,7 +40,8 @@ checks that the front cache's generated slicer is current (`front_parts`); runs 
 over `coro/`, whose golden frame decisions and refusal fixtures hold `sawc
 coro`, and whose decisions must agree with typecheck's summaries; runs the run
 lane over `run/`, which builds each program with `sawc build` and compares
-its binary's output with Stage 0's recorded run; runs the sanitizer lane, which
+its binary's output with Stage 0's recorded run, in four steps (`programs`
+names them all in `--only`); runs the sanitizer lane, which
 builds the coroutine programs with `sawc build --sanitize address`, holds
 each to its plain build and requires an overlap injected past the verifier
 to be reported at its access; runs the complexity lane over `complexity/`,
@@ -58,7 +59,9 @@ one line in a fixed order; the summary comes last, and any failure exits 1.
 
 Each of those parts is a step (`STEPS`) run in a process of its own, as many
 at once as `SAW_GATE_JOBS` allows (`tools/gate_jobs.py`, `run_steps`); the
-output is merged in `STEPS` order, so it is the same at every worker count.
+output is merged in `STEPS` order, so it is the same at every worker count. A
+step that fails writes each failure's first line to standard error and records
+it for the gate's reprint as it ends, not after the last step (`announce`).
 """
 import argparse
 import collections
@@ -696,15 +699,38 @@ def run_coro(run):
         run.count(key, n)
 
 
-def run_programs(run):
-    """The run lane (compiler/tests/run/run_lane.py): each program built by
-    sawc, its binary's output and exit status compared with Stage 0's recorded run,
-    the due programs refused where they say, and hello's `.ll` pinned."""
-    failures, counts, _ = run_lane.run()
+def _run_lane_part(run, part):
+    """One part of the run lane (compiler/tests/run/run_lane.py), which runs in
+    a directory and an object cache of its own beside the others."""
+    failures, counts, _ = part()
     for failure in failures:
         run.fail(failure)
     for key, n in counts.items():
         run.count(key, n)
+
+
+def run_stated_programs(run):
+    """The run lane's programs and the probes that state their run: each built
+    by sawc at -O0 and -O2, its binary's output and exit status held to its
+    header, the due programs refused where they say."""
+    _run_lane_part(run, run_lane.run_programs_pool)
+
+
+def run_lane_checks(run):
+    """The run lane's serial checks: hello's `.ll` and the other pins, the
+    compiler's records, clang and the tools, the object cache, the link."""
+    _run_lane_part(run, run_lane.run_checks)
+
+
+def run_front_cache(run):
+    """The run lane's front cache checks: its images and parts, the
+    differential over every command, the layers and their edits."""
+    _run_lane_part(run, run_lane.run_front_cache)
+
+
+def run_custom_probes(run):
+    """The run lane's probes that carry a check of their own."""
+    _run_lane_part(run, run_lane.run_custom_probes)
 
 
 def run_sanitize(run):
@@ -846,7 +872,10 @@ STEPS = (
     Step("mono", "built"),
     Step("front_parts", "always"),
     Step("coro", "built"),
-    Step("programs", "built", calls_overlap=True),
+    Step("stated_programs", "built", calls_overlap=True),
+    Step("lane_checks", "built"),
+    Step("front_cache", "built", calls_overlap=True),
+    Step("custom_probes", "built"),
     Step("sanitize", "built", calls_overlap=True),
     Step("lockstress", "built"),
     Step("fuzz", "built", calls_overlap=True),
@@ -856,9 +885,13 @@ STEPS = (
 STEP_BY_NAME = {step.name: step for step in STEPS}
 
 # The longest steps start first, so that the short ones fill in around them;
-# the rest start in `STEPS` order. Only the wall time depends on this.
-LONG_STEPS = ("units", "subset", "drops", "borrowck", "grammar_parse", "eval", "programs",
-              "std", "docs", "typechecker", "parser", "parallel_order")
+# the rest start in `STEPS` order. Only the wall time depends on this. The run
+# lane's four parts lead: its last part to end is the last step of a gate.
+LONG_STEPS = ("stated_programs", "custom_probes", "lane_checks", "front_cache", "typechecker", "grammar_parse",
+              "units", "parallel_order", "sanitize", "borrowck", "drops")
+
+# A name that `--only` takes for several steps: the run lane in its parts.
+STEP_GROUPS = {"programs": ("stated_programs", "lane_checks", "front_cache", "custom_probes")}
 
 STEP_OUT = os.path.join(REPO, ".build", "compiler-tests-steps")
 
@@ -868,7 +901,7 @@ CALL_TOKENS = "SAW_GATE_CALL_TOKENS"
 
 
 def run_steps(steps, build_sawc=None, sawc=None, env=None, budget=None, call_tokens=1, progress=None,
-              label="run.py"):
+              label="run.py", announce=False):
     """Runs each of `steps` in a process of its own and returns (the build's
     (ok, output), or None without one; [(step, result)] in the order of
     `steps`). A result is a dict: failures, counts, inventory, stdout, stderr,
@@ -890,6 +923,11 @@ def run_steps(steps, build_sawc=None, sawc=None, env=None, budget=None, call_tok
     they end, and a skipped step `LABEL: skipped NAME`, in the order they
     happen. Only this process writes them, never a step, so the steps' own
     output stays the same at every worker count.
+
+    With `announce`, a step that fails hands its failures to
+    `gate_report.record` as it ends, and writes the first line of each to
+    `progress` as `LABEL: failure NAME: LINE` after its `failed` line, so a
+    red run says why at the step's end and not after the last step's.
     """
     limit = min(budget or gate_jobs.jobs(), gate_jobs.jobs())
     call_tokens = max(1, min(call_tokens, limit))
@@ -916,6 +954,13 @@ def run_steps(steps, build_sawc=None, sawc=None, env=None, budget=None, call_tok
 
     def ended(result):
         return "failed" if result["failures"] or result["crashed"] else "finished"
+
+    def announce_failures(name, result):
+        for failure in result["failures"]:
+            gate_report.record(failure, name)
+            if progress is not None:
+                progress.write("%s: failure %s: %s\n" % (label, name, _first_line(failure)))
+                progress.flush()
 
     def cost(step):
         if step.width:
@@ -953,6 +998,8 @@ def run_steps(steps, build_sawc=None, sawc=None, env=None, budget=None, call_tok
             if name is not None:
                 results[name] = result
                 say(ended(result), name)
+                if announce:
+                    announce_failures(name, result)
             give_back(held)
             state["running"] -= 1
             cond.notify_all()
@@ -1090,13 +1137,16 @@ def render(run):
 
 def only_steps(text):
     """The steps `--only` names, comma-separated, in `STEPS` order, and None;
-    or None and the error naming every step, when a name is no step's."""
+    or None and the error naming every step, when a name is no step's. A name
+    in `STEP_GROUPS` stands for all of its steps."""
     names = text.split(",")
-    unknown = [name for name in names if name not in STEP_BY_NAME]
+    unknown = [name for name in names if name not in STEP_BY_NAME and name not in STEP_GROUPS]
     if unknown:
-        return None, "--only: no step is named %s; the steps are %s" % (
-            ", ".join(repr(name) for name in unknown), ", ".join(step.name for step in STEPS))
-    return [step for step in STEPS if step.name in names], None
+        return None, "--only: no step is named %s; the steps are %s, and %s stand for several" % (
+            ", ".join(repr(name) for name in unknown), ", ".join(step.name for step in STEPS),
+            ", ".join(STEP_GROUPS))
+    named = {part for name in names for part in STEP_GROUPS.get(name, (name,))}
+    return [step for step in STEPS if step.name in named], None
 
 
 def needs_build(steps):
@@ -1130,16 +1180,14 @@ def report(steps, build_sawc=None, sawc=None, out=None, err=None):
         build_sawc = None
     elif build_sawc is None:
         build_sawc = build.build_sawc
-    build_outcome, results = run_steps(steps, build_sawc=build_sawc, sawc=sawc, progress=_Progress(err))
+    build_outcome, results = run_steps(steps, build_sawc=build_sawc, sawc=sawc, progress=_Progress(err),
+                                       announce=True)
     for _, result in results:
         out.write(result["stdout"])
         err.write(result["stderr"])
     err.flush()
     if build_outcome is not None and not build_outcome[0]:
         gate_report.record("sawc does not compile: %s" % build_outcome[1].strip(), "build")
-    for step, result in results:
-        for failure in result["failures"]:
-            gate_report.record(failure, step.name)
     run = merge(build_outcome, results)
     out.write(render(run).encode("utf-8"))
     out.flush()

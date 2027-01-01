@@ -350,7 +350,7 @@ def run_gate(decisions, extra_env, probe=None, sawc_build=SAWC_BUILD):
     every selected part runs, whatever the others did; Blade and the compiler
     tests, when both run, at the same time (`_run_parts`)."""
     tests_start = time.time()
-    results, failed = [], []
+    results, failed, took = [], [], []
     selected = [name for name, run, _, _ in decisions if run]
     if probe is None and sys.platform == "darwin":
         probe = leaks_probe.problem
@@ -368,17 +368,38 @@ def run_gate(decisions, extra_env, probe=None, sawc_build=SAWC_BUILD):
             results.append("%s FAILED, exit 1 (%s)" % (LEAKS_CHECK, duration(time.time() - start)))
     for name, run, _, commands in decisions:
         if name == LEDGERS and run and not failed:
-            results.append(_run_named(name, commands, extra_env, failed))
+            results.append(_run_named(name, commands, extra_env, failed, took))
     if selected and not failed:
-        results.append(_run_named(*sawc_build, extra_env, failed))
-    results.extend(_run_parts(decisions, extra_env, failed, bool(failed)))
+        results.append(_run_named(*sawc_build, extra_env, failed, took))
+    results.extend(_run_parts(decisions, extra_env, failed, took, bool(failed)))
     print(gate_report.reprint(failed), end="")
     print("gate: " + "; ".join(results))
+    if took:
+        print("gate: slowest steps: " + slowest(took))
     print("gate: time: %s; tests %s" % (lock_wait(), duration(time.time() - tests_start)))
     return 1 if failed else 0
 
 
-def _run_parts(decisions, extra_env, failed, blocked):
+# How many of the slowest steps the summary names: the line shares the bytes the
+# server keeps with the failures.
+SLOWEST = 5
+# A step's ending, as compiler/tests/run.py's `run_steps` writes it.
+_STEP_TOOK = re.compile(r"^run\.py: (?:finished|failed) (\w+) \((\d+) s\)$", re.M)
+
+
+def slowest(took):
+    """The `SLOWEST` steps that took longest, longest first, as `NAME N s` by
+    the clock. `took` is [(part name, seconds, its output)]; a part whose
+    output times steps of its own is replaced by those."""
+    steps = []
+    for name, seconds, text in took:
+        own = [(step, int(n)) for step, n in _STEP_TOOK.findall(text)]
+        steps += own or [(name, int(round(seconds)))]
+    steps.sort(key=lambda step: -step[1])
+    return ", ".join("%s %d s" % step for step in steps[:SLOWEST])
+
+
+def _run_parts(decisions, extra_env, failed, took, blocked):
     """The summary entry of each part but the ledgers, in the plan's order.
     The parts run one after another, but for Blade and the compiler tests when
     both are selected and the budget has a token to spare: those two run last,
@@ -400,13 +421,13 @@ def _run_parts(decisions, extra_env, failed, blocked):
     with gate_jobs.budget():
         for name, commands in runnable:
             if not (paired and name in BESIDE):
-                entries[name] = _run_named(name, commands, extra_env, failed)
+                entries[name] = _run_named(name, commands, extra_env, failed, took)
         if paired:
-            entries.update(_run_beside(beside, extra_env, failed))
+            entries.update(_run_beside(beside, extra_env, failed, took))
     return [entries[name] for name, run, _, _ in decisions if not (name == LEDGERS and run)]
 
 
-def _run_beside(parts, extra_env, failed):
+def _run_beside(parts, extra_env, failed, took):
     """{name: summary entry} of Blade and the compiler tests run at once. The
     compiler tests take the process's own token and Blade one of the
     budget's, taken before either starts, so that the compiler tests' pools
@@ -422,7 +443,7 @@ def _run_beside(parts, extra_env, failed):
 
     def blade(commands):
         try:
-            entries[BLADE] = _run_named(BLADE, commands, extra_env, rows[BLADE], quiet=True, lock=lock)
+            entries[BLADE] = _run_named(BLADE, commands, extra_env, rows[BLADE], took, quiet=True, lock=lock)
         except BaseException as e:  # raised once the compiler tests have ended
             errors.append(e)
         finally:
@@ -433,7 +454,7 @@ def _run_beside(parts, extra_env, failed):
     thread.start()
     try:
         entries[COMPILER_TESTS] = _run_named(COMPILER_TESTS, by_name[COMPILER_TESTS], extra_env, rows[COMPILER_TESTS],
-                                             lock=lock)
+                                             took, lock=lock)
     finally:
         thread.join()
     for name, _ in parts:
@@ -443,10 +464,10 @@ def _run_beside(parts, extra_env, failed):
     return entries
 
 
-def _run_named(name, commands, extra_env, failed, quiet=False, lock=None):
-    """Runs one part: its summary entry, and a row added to `failed` when it
-    fails. A `quiet` part prints its header and its whole output when it ends
-    instead (`_run_beside`)."""
+def _run_named(name, commands, extra_env, failed, took, quiet=False, lock=None):
+    """Runs one part: its summary entry, a row added to `failed` when it
+    fails, and its time and output added to `took`. A `quiet` part prints its
+    header and its whole output when it ends instead (`_run_beside`)."""
     if not quiet:
         print("gate: ---- %s ----" % name, flush=True)
     start = time.time()
@@ -465,7 +486,10 @@ def _run_named(name, commands, extra_env, failed, quiet=False, lock=None):
             gate_report.show(log)
     if code != 0:
         failed.append((name, code, record, log, shown))
-    return "%s %s (%s)" % (name, "passed" if code == 0 else "FAILED, exit %d" % code, duration(time.time() - start))
+    seconds = time.time() - start
+    with open(log, encoding="utf-8", errors="replace") as fh:
+        took.append((name, seconds, fh.read()))
+    return "%s %s (%s)" % (name, "passed" if code == 0 else "FAILED, exit %d" % code, duration(seconds))
 
 
 def _log_path(name):

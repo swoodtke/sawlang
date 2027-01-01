@@ -6,6 +6,15 @@ that session. `start` records each such group. On SIGTERM, SIGINT or SIGHUP
 the handler `install` sets up sends every live one TERM, waits the group's
 grace, KILLs what is left, and exits with 128 plus the signal's number.
 
+`install` also puts `_Tracked` in the place of `subprocess.Popen`, so that a
+plain launch of any thread (`subprocess.run` included) is recorded too. Once
+the handler has begun, no process starts: a launch raises `Ending`, an
+`OSError`, and every plain child still running is ended like a recorded group.
+What this covers is the launches made through `subprocess` after `install`. A
+child that a plain child starts in the same group is that child's business when
+it is a runner of ours with a handler of its own, and the TERM of the group's
+otherwise; a process made by `os.fork` or `os.posix_spawn` is not covered.
+
 ENTRY POINTS:
   start
   start_in_group
@@ -50,6 +59,49 @@ _starting = 0
 # the gap to close: a signal that comes then is kept and handled as `start` ends.
 _main_starting = False
 _deferred = []
+# A test's hook, called when the handler has ended what it knew of and has not
+# yet exited: a launch now must be refused.
+_after_ending = None
+# pid -> the plain `subprocess.Popen` launched since `install`. An entry whose
+# `returncode` is set has been reaped, and is never signalled: its pid may be
+# another process's by now.
+_plain = {}
+# True in a thread while `_launch` is inside its own Popen, which it records itself.
+_local = threading.local()
+
+
+class Ending(OSError):
+    """A launch was refused because the runner is ending on a signal."""
+
+
+class _Tracked(subprocess.Popen):
+    """`subprocess.Popen` that records its child for the handler and is refused
+    once the handler has begun. The lock is held from before the fork until the
+    child is recorded, so the handler sees every child that exists."""
+
+    def __init__(self, *args, **kwargs):
+        global _main_starting
+        if getattr(_local, "launching", False):
+            super().__init__(*args, **kwargs)
+            return
+        on_main = threading.current_thread() is threading.main_thread()
+        outer = _main_starting
+        if on_main:
+            _main_starting = True
+        try:
+            with _lock:
+                if _stopping:
+                    self._child_created = False
+                    raise Ending(errno.EINTR, "child_groups: the runner is ending and starts no process")
+                super().__init__(*args, **kwargs)
+                for pid in [p for p, q in _plain.items() if q.returncode is not None]:
+                    del _plain[pid]
+                _plain[self.pid] = self
+        finally:
+            if on_main:
+                _main_starting = outer
+                if not outer and _deferred:
+                    _on_signal(_deferred.pop(), None)
 
 
 def start(argv, grace=GRACE_SECONDS, **popen_kw):
@@ -77,7 +129,11 @@ def _launch(argv, grace, new_session, popen_kw):
                 raise RuntimeError("child_groups: the runner is stopping and starts no child")
             _starting += 1
         try:
-            proc = subprocess.Popen(argv, start_new_session=new_session, **popen_kw)
+            _local.launching = True
+            try:
+                proc = subprocess.Popen(argv, start_new_session=new_session, **popen_kw)
+            finally:
+                _local.launching = False
             if not new_session:
                 _single.add(proc.pid)
             _groups[proc.pid] = grace
@@ -147,11 +203,15 @@ def _refuse_small(number, call):
 def install():
     """Route SIGTERM, SIGINT and SIGHUP through the handler. Call it from the
     main thread, before the first `start`."""
+    subprocess.Popen = _Tracked
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(sig, _on_signal)
 
 
 def _signal_group(pgid, sig):
+    plain = _plain.get(pgid)
+    if plain is not None and plain.returncode is not None:
+        return False
     try:
         if pgid in _single:
             signal_process(pgid, sig)
@@ -180,8 +240,13 @@ def _on_signal(signum, _frame):
     if _main_starting:
         _deferred.append(signum)
         return
+    _stopping = True
     with _lock:
-        _stopping = True
+        # A launch in flight has recorded its child by now, and none follows.
+        for pid, proc in list(_plain.items()):
+            if proc.returncode is None and pid not in _groups:
+                _groups[pid] = GRACE_SECONDS
+                _single.add(pid)
     deadlines = {}
     killed = 0
     while True:
@@ -208,6 +273,8 @@ def _on_signal(signum, _frame):
         if not deadlines and not _starting and not _groups:
             break
         time.sleep(POLL_SECONDS)
+    if _after_ending is not None:
+        _after_ending()
     name = signal.Signals(signum).name
     note = f", {killed} by KILL" if killed else ""
     print(f"{os.path.basename(sys.argv[0])}: {name}: ended its child process "

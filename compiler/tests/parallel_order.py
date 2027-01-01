@@ -2,7 +2,7 @@
 """A serial and a parallel run print the same, an injected failure included.
 
     python compiler/tests/parallel_order.py
-    python compiler/tests/parallel_order.py --section programs
+    python compiler/tests/parallel_order.py --section stated_programs
 
 `compiler/tests/run.py` runs `run()`. It checks:
 
@@ -15,6 +15,8 @@
   step's budget), print the same bytes, with a failure injected into one case
   of the coro lane appearing in both at the same place, and each writes one
   progress line as it starts and one as it ends, outside those bytes;
+- a step that fails writes its failures and records them as it ends, while a
+  later step still runs (`announce`), and only when asked;
 - `run.py --only coro`, its sawc missing until the build makes it, builds
   first, exits 1 on that failure and prints exactly coro's part of that run;
   `--only` over a step that needs no sawc builds nothing, and an unknown
@@ -34,7 +36,7 @@
 
 `--section NAME` checks `run.py --only NAME` against NAME's part of a run
 beside other steps, with nothing injected, for a step too long to run twice in
-every gate (`programs`).
+every gate (`stated_programs`); NAME is one step, not a group such as `programs`.
 
 Each injection goes through a wrapper written under `.build/`, put where the
 lanes expect sawc or where the twin expects Stage 2; nothing tracked changes.
@@ -260,7 +262,7 @@ def split_progress(err):
     progress, rest = [], []
     for line in err.splitlines(True):
         words = line.split(" ")
-        if words[0] == "run.py:" and words[1:2] and words[1] in ("started", "finished", "failed", "skipped"):
+        if words[0] == "run.py:" and words[1:2] and words[1] in ("started", "finished", "failed", "failure", "skipped"):
             progress.append(" ".join(words[:3]).rstrip("\n"))
         else:
             rest.append(line)
@@ -290,6 +292,7 @@ def check_only_section(failures, R, wrapper, name, section):
     progress = split_progress(err)[0]
     want_progress = ["run.py: started build", "run.py: finished build", "run.py: started %s" % name,
                      "run.py: %s %s" % ("failed" if section[1]["failures"] else "finished", name)]
+    want_progress += ["run.py: failure %s:" % name] * len(section[1]["failures"])
     if builds != [name] or progress != want_progress:
         failures.append("parallel order: run.py --only %s built %d times and wrote the progress lines %r, "
                         "expected one build, then the step: %r" % (name, len(builds), progress, want_progress))
@@ -309,6 +312,68 @@ def compare_section(failures, R, name, section, out, err):
             result["stdout"].decode("utf-8", "replace") + R.render(R.merge(None, [(step, result)])), out, sides)
     compare(failures, "%s's standard error" % name, result["stderr"].decode("utf-8", "replace"),
             split_progress(err)[1], sides)
+
+
+class StampedStream:
+    """A progress stream that remembers when each line was written."""
+
+    def __init__(self):
+        self.lines = []
+
+    def write(self, text):
+        self.lines.append((time.time(), text.rstrip("\n")))
+
+    def flush(self):
+        pass
+
+
+def check_failures_at_once(failures, R):
+    """A step that fails writes its failures to the progress stream and
+    records them as it ends, while a later step still runs, and a run that
+    does not ask for it (`announce`) does neither. The steps are stand-ins for
+    the step process: one fails and ends at once, the other waits and reads
+    the record as it ends."""
+    import gate_report
+    a, b = R.Step("early", "always"), R.Step("late", "always")
+    work = os.path.join(OUT, "at-once")
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work)
+    record = os.path.join(work, "record")
+    seen = {}
+
+    def stand_in(step, workers, sawc, env):
+        if step is a:
+            return R._result(["early: a case fails\nwith a second line"])
+        time.sleep(1.5)
+        with open(record, encoding="utf-8") as fh:
+            seen["when the late step ends"] = fh.read()
+        return R._result()
+
+    saved = R._run_step_process, gate_report._RECORD
+    try:
+        R._run_step_process = stand_in
+        gate_report._RECORD = record
+        for announce in (True, False):
+            open(record, "w").close()
+            seen.clear()
+            stream = StampedStream()
+            R.run_steps([a, b], budget=2, progress=stream, announce=announce)
+            said = [text for _, text in stream.lines]
+            wrote = [text for text in said if "failure early" in text]
+            recorded = seen.get("when the late step ends", "")
+            if announce:
+                told = [when for when, text in stream.lines if text == "run.py: failure early: early: a case fails"]
+                late = [when for when, text in stream.lines if text.startswith("run.py: finished late (")]
+                if len(wrote) != 1 or not told or not late or late[0] - told[0] < 1.0:
+                    failures.append("parallel order: a failing step wrote %r to the progress stream, expected its "
+                                    "first line as it ended, a second before the later step ended" % wrote)
+                if "early: a case fails" not in recorded:
+                    failures.append("parallel order: the record held %r when the later step ended, expected the "
+                                    "early step's failure" % recorded)
+            elif wrote or recorded:
+                failures.append("parallel order: a run without `announce` wrote %r and recorded %r" % (wrote, recorded))
+    finally:
+        R._run_step_process, gate_report._RECORD = saved
 
 
 def check_only_entry(failures, R):
@@ -383,6 +448,7 @@ def run():
     wrapper = write_wrapper()
     check_stage_steps(failures, R, wrapper, budget)
     check_only_entry(failures, R)
+    check_failures_at_once(failures, R)
     check_fixpoint(failures, F, wrapper, budget)
     counts["parallel order comparisons"] = 4
     counts["handed-down binary checks"] = check_handed_down(failures, R)
@@ -598,6 +664,9 @@ def section(name):
     STAGE_STEPS, with nothing injected and the sawc on disk, built first."""
     import run as R
     failures = []
+    if name not in R.STEP_BY_NAME:
+        return ["parallel order: --section takes one step of run.py, and %r is none (%s)"
+                % (name, ", ".join(R.STEP_GROUPS.get(name, ())) or "no such name")], {}
     ok, output = R.build.build_sawc()
     if not ok:
         return ["parallel order: sawc does not build: %s" % R._first_line(output)], {}

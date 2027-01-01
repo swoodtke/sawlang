@@ -390,6 +390,12 @@ adds or updates its conformance rows as its FIRST unit.
 ./.venv/bin/python compiler/tests/run.py --only mir,programs   # those steps, building sawc first if they need it
 ```
 
+`programs` is the run lane, which runs as four steps, each with an output
+directory and an object cache of its own: `stated_programs` (the programs and
+the probes that state their run), `lane_checks`, `front_cache` and
+`custom_probes`. `--only programs` names all four, and each is a step by its
+own name too.
+
 The compiler written in Saw (`compiler/`, epic SL-398) has its own tests until
 it can run its own `@test` sidecars. `compiler/README.md` describes them in
 full; in short, the runner:
@@ -644,8 +650,8 @@ describes.
   inside one of the above keeps the enclosing run's directory, which
   `SAW_LANE_CACHE_DIR` names beside `SAWC_CACHE_DIR`; a `SAWC_CACHE_DIR` set
   without it, such as a user's own, is never used.
-- The run lane gives itself `.build/run-lane/object-cache-run` on every run,
-  and each of its cache pins a directory of the pin's own.
+- Each part of the run lane gives itself `.build/run-lane-PART/object-cache-run`
+  on every run, and each of its cache pins a directory of the pin's own.
 - `tools/blade_lane.py` and `tools/freestanding_runner.py` run Blade with its
   object store off (`BLADE_OBJECT_CACHE=off`), and `BLADE_CACHE_DIR` names a
   directory of the lane's own. The lane's store checks turn it on under a
@@ -691,7 +697,7 @@ every file, for a person who looks into a case. What each lane keeps:
   (`discard_build`), and the working directory of each serial check when the
   check passes (`settled`), but for `runtime-a`, which
   `check_runtime_object_stable` reads and then removes. A run that passes
-  begins and ends with `.build/run-lane` empty (so look at a failed case's files
+  begins and ends with each part's `.build/run-lane-PART` empty (so look at a failed case's files
   before the next run), and `check_nothing_left` fails a run
   that does not, naming what is there, so a new kind of probe that forgets to
   clean up is found. Its object cache goes with a run that passes.

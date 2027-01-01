@@ -686,8 +686,15 @@ the ones with no other pin.
 ## The lane
 
 `run_lane.py` builds every program with sawc, eight at a time, under
-`.build/run-lane/`: `sawc build` run by the binary the runner selected
-(Stage 2 by default, `compiler/tools/build.py`). The lane compares:
+`.build/run-lane-PART/`: `sawc build` run by the binary the runner selected
+(Stage 2 by default, `compiler/tools/build.py`). The lane has four parts,
+which `run.py` runs as steps at once, each in an output directory and an
+object cache of its own: `stated_programs` (`run_programs_pool`: the
+programs and the probes that state their run), `lane_checks` (`run_checks`:
+the serial checks from the vacuous program to the link refusals),
+`front_cache` (`run_front_cache`: the front cache's checks) and
+`custom_probes` (`run_custom_probes`). `run()` calls them one after another,
+and `tools/linux.py run-lane` runs it so. The lane compares:
 
 - a plain program states its run in its leading comment lines ("Program
   headers") and passes when sawc's binary, built at -O0 and again at -O2,
@@ -728,7 +735,7 @@ the ones with no other pin.
   (`sleep.saw` without its `@export`) or defines one twice (the host's
   `dirent.saw` exporting `os_ops.saw`'s `__saw_rt_fs_chdir`), naming the seam and printing
   no manifest;
-- an accessor the lane writes to `.build/run-lane/long_accessor.saw`, with a
+- an accessor the lane writes to `.build/run-lane-lane_checks/long_accessor.saw`, with a
   local live across its `lend` and 1100 `if`s after it, is held as a stated
   probe (below) to the `42` and `5` it prints: its length is past the round
   count a capped dataflow stops at (SL-610);
@@ -739,7 +746,7 @@ the ones with no other pin.
   run` failure, and a program stating only `// exits: 0` does not
   (`check_vacuous_program`).
 
-A case that passes takes its files out of `.build/run-lane` with it: a
+A case that passes takes its files out of its part's `.build/run-lane-PART` with it: a
 program's or probe's binary, `.ll`, `.dSYM` and C helper object
 (`discard_build`), and everything a serial check made there (`settled`), but
 for `runtime-a`, which `check_runtime_object_stable` still reads and then

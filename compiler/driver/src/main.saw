@@ -127,7 +127,7 @@ import lsp.{driver_lsp, driver_lsp_answers, driver_lsp_coverage}
 import host.{DRIVER_KEPT_MASK, DRIVER_NEWLINE, DRIVER_SLASH, driver_directory_exists, driver_environment, driver_make_directories,
              driver_path, driver_read_bytes, driver_time_line, driver_write_bytes, driver_write_error}
 import project.{driver_lint_config, driver_lint_scope, driver_project_checking, driver_projects}
-import session.{DriverSession, driver_session, driver_session_check}
+import session.{DriverSession, driver_session, driver_session_check, driver_session_start}
 import sha256.{Sha256}
 
 static DRIVER_EXIT_LEX_ERROR: Int = 1
@@ -4567,8 +4567,13 @@ func driver_resolve(args: &Vector<String>, stage: Int) -> Int {
     // Every stage starts from std's cut, brought through drops whatever stage
     // the command stops at, so a cut read from the cache and one computed
     // give every record the same program.
-    var front = driver_front(std_root, checked_for, false, freestanding, provider, front_on == 1, false,
-                             runtime_lists.groups, runtime_lists.unsupported)
+    // The files share one session, which reads std's cut once and puts it back
+    // after each file's own layer (`driver_session_start`).
+    if inputs.len() == 0 {
+        return 0
+    }
+    var session = driver_session(driver_front(std_root, checked_for, false, freestanding, provider, front_on == 1,
+                                              false, runtime_lists.groups, runtime_lists.unsupported), hidden)
     let options = ResolveOptions(std_root: std_root, dump: dump, notes: notes)
     driver_lint_scope(&var lint, "", &names)
     var checking = TypecheckOptions(std_root: std_root, dump: dump, notes: notes,
@@ -4593,46 +4598,43 @@ func driver_resolve(args: &Vector<String>, stage: Int) -> Int {
             // front cache or computed and stored, whatever stage the command
             // stops at, so its sections print alike whatever the cache held;
             // the record runs the entry's layer to its own stage.
-            let plan = driver_plan(&front, input.path, &names, &dirs)
+            let plan = driver_plan(&session.front, input.path, &names, &dirs)
             let entry_names = driver_entry_names(&plan)
             let entry_dirs = driver_entry_dirs(&plan)
-            var cut = driver_front_chain(&var front, &plan, false, hidden)
+            driver_session_start(&var session, &plan)
             // The earlier layers' lines, as each recorded them when it ran.
-            let checked_std = cut.checked
+            let checked_std = session.cut.checked
             if stage == DRIVER_STAGE_DROPS {
-                let start = DropsStart(checked: checked_std, verified: cut.verified, elaborated: cut.elaborated,
-                                       blocked: cut.blocked)
-                let prior = cut.layers.copy()
-                result = drops_record_from(out: &var out, p: &var cut.drops, prior: &prior, start: start,
+                let start = DropsStart(checked: checked_std, verified: session.cut.verified,
+                                       elaborated: session.cut.elaborated, blocked: session.cut.blocked)
+                let prior = session.cut.layers.copy()
+                result = drops_record_from(out: &var out, p: &var session.cut.drops, prior: &prior, start: start,
                                            path: input.path, options: &elaborating, names: &entry_names,
                                            dirs: &entry_dirs, lowerings: &var lowerings)
             } else if stage == DRIVER_STAGE_BORROWCK {
-                let start = BorrowckStart(checked: checked_std, verified: cut.verified, verified_std: true)
-                result = borrowck_record_from(out: &var out, p: &var cut.drops.bc, start: start, path: input.path,
+                let start = BorrowckStart(checked: checked_std, verified: session.cut.verified, verified_std: true)
+                result = borrowck_record_from(out: &var out, p: &var session.cut.drops.bc, start: start, path: input.path,
                                               options: &borrowing, names: &entry_names, dirs: &entry_dirs,
                                               lowerings: &var lowerings)
             } else if stage == DRIVER_STAGE_EVAL {
                 let start = EvalStart(checked: checked_std, verified_std: true)
-                let (taken, values) = (move cut).take_program()
-                var lowered = move taken
-                var evaluated = move values
-                result = eval_record_from(out: &var out, lowered: &var lowered.bc.mir, p: &var evaluated,
+                result = eval_record_from(out: &var out, lowered: &var session.cut.drops.bc.mir, p: &var session.cut.eval,
                                           start: start, path: input.path, options: &evaluating, names: &entry_names,
                                           dirs: &entry_dirs, lowerings: &var lowerings)
             } else if stage == DRIVER_STAGE_MIR {
-                result = mir_record_from(out: &var out, p: &var cut.drops.bc.mir, checked: checked_std,
+                result = mir_record_from(out: &var out, p: &var session.cut.drops.bc.mir, checked: checked_std,
                                          verified_std: true, path: input.path, options: &lowering,
                                          names: &entry_names, dirs: &entry_dirs, lowerings: &var lowerings)
             } else if typecheck {
                 checking.lint.entry = input.path
-                let first = cut.drops.bc.mir.tc.res.module_count()
-                asserts_program_layer(&var cut.drops.bc.mir.tc, input.path, &entry_names, &entry_dirs, hidden,
+                let first = session.cut.drops.bc.mir.tc.res.module_count()
+                asserts_program_layer(&var session.cut.drops.bc.mir.tc, input.path, &entry_names, &entry_dirs, hidden,
                                       runtime_lists.groups, runtime_lists.unsupported)
-                result = typecheck_record_from(out: &var out, p: &cut.drops.bc.mir.tc, options: &checking,
+                result = typecheck_record_from(out: &var out, p: &session.cut.drops.bc.mir.tc, options: &checking,
                                                first: first)
             } else {
                 let start = ResolveStart(checked: checked_std, verified_std: true)
-                result = resolve_record_from(out: &var out, p: &var cut.drops.bc.mir.tc.res, start: start,
+                result = resolve_record_from(out: &var out, p: &var session.cut.drops.bc.mir.tc.res, start: start,
                                              path: input.path, options: &options, names: &entry_names,
                                              dirs: &entry_dirs)
             }

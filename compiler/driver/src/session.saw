@@ -53,6 +53,16 @@ public(package) func driver_session(front: DriverFront, hidden: Bool) -> DriverS
     DriverSession(front: move mine, hidden: hidden, cut: move cut, marks: move marks, ran: false)
 }
 
+// Brings `session` to the state `plan`'s entry layer starts from, for a caller
+// that runs that layer on `session.cut` itself, to whatever stage it stops at.
+// The next start undoes what it ran.
+// ENTRY POINTS:
+//     driver_resolve
+public(package) func driver_session_start(session: &var DriverSession, plan: &ResLayerPlan) {
+    driver_session_stand(&var session, &plan)
+    session.ran = true
+}
+
 // The program of entry file `path`, under the mappings `names` to `dirs`,
 // checked through typecheck; `session.cut` holds it until the next check.
 // Returns the index of the first module of the entry's layer.

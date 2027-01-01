@@ -477,11 +477,14 @@ once over sawc's own build.
 
 ### The session
 
-`sawc lint` and `sawc fix` check every file they are given in one session
-(`driver/src/session.saw`), which loads std and the packages once. A check
-runs the entry's own layer on top of them, the command reads the program, and
-the next check first puts the state back. Each file prints what a command of
-its own would.
+`sawc lint` and `sawc fix`, and the stage commands `resolve`, `typecheck`,
+`mir`, `eval`, `borrowck` and `drops`, check every file they are given in one
+session (`driver/src/session.saw`), which loads std and the packages once. A
+check runs the entry's own layer on top of them, the command reads the
+program, and the next check first puts the state back. Each file prints what a
+command of its own would (`driver_session_start` is the stage commands' way in,
+which run the layer to their own stage). `mono` and `coro` still load the front
+end for each file.
 
 Putting the state back is the slicer's third use of what it knows.
 `front_part_rewind` cuts each appended table to its length at the mark, and

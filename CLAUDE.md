@@ -215,7 +215,9 @@ JSON, which `tools/sawdoc.py html|page|pdf` renders.
   the gate. **The server runs `compiler/tests/run.py` on every patch that
   changes a path a compiler test may read (user, Oct 14 and Dec 21),** so a
   `compiler/` change runs only the steps for the stages it touches, `compiler/tests/run.py --only
-  NAME[,NAME]` (e.g. `mir`, `typechecker`, `programs`), never the whole of it
+  NAME[,NAME]` (e.g. `mir`, `typechecker`, `programs`, which names the run
+  lane's four steps: `stated_programs`, `lane_checks`, `front_cache`,
+  `custom_probes`), never the whole of it
   nor the battery's `compiler` stage, which stays for manual runs; every
   local run holds the one suite lock the server's gate also waits on. No
   branch owes the full battery, and no merge waits for it: sawtracker runs
