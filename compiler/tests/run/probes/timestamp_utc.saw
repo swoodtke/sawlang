@@ -7,6 +7,13 @@
 // prints: Timestamp: 2026-12-30T13:38:01.250Z
 // prints: fields: 2026 12 30 13 38 1 250000000
 // prints: equal: true true
+// prints: year -9223372036854775808: -9223372036854775808-01-01T00:00:00
+// prints: year 9223372036854775807: +9223372036854775807-01-01T00:00:00
+// prints: year -1: -0001-01-01T00:00:00
+// prints: year 0: 0000-01-01T00:00:00
+// prints: year 10000: +10000-01-01T00:00:00
+// prints: month 13, day 0: 2026-13-00T99:60:61.000000005
+// prints: extremes print: true
 // Each row of the table is the seconds, the nanoseconds and the text of the moment, from Python's `datetime`
 // inside the years 1 to 9999 and from the same moment moved by whole cycles of 400 years outside them, where the
 // calendar begins again: the last and the first moment a `Timestamp` holds, the days either side of a leap
@@ -214,4 +221,16 @@ func main() {
     let date = moment.utc()
     print("fields: {date.year} {date.month} {date.day} {date.hour} {date.minute} {date.second} {date.nanosecond}")
     print("equal: {date == moment.utc()} {date != Timestamp(seconds: 0, nanoseconds: 0).utc()}")
+    let years: Vector<Int64> = [Int64.min, Int64.max, -1 as Int64, 0 as Int64, 10_000 as Int64]
+    for year in years {
+        let far = DateTime(year: year, month: 1, day: 1, hour: 0, minute: 0, second: 0, nanosecond: 0)
+        print("year {year}: {far}")
+    }
+    let outside = DateTime(year: 2026, month: 13, day: 0, hour: 99, minute: 60, second: 61, nanosecond: 5)
+    print("month 13, day 0: {outside}")
+    let widest = DateTime(year: Int64.min, month: Int.min, day: Int.max, hour: Int.min, minute: Int.max,
+                          second: Int.min, nanosecond: Int.min)
+    let least = DateTime(year: Int64.max, month: Int.max, day: Int.min, hour: Int.max, minute: Int.min,
+                         second: Int.max, nanosecond: Int.max)
+    print("extremes print: {widest.to_string().len() > 0 && least.to_string().len() > 0}")
 }

@@ -1,0 +1,471 @@
+// probe: stated
+// about: a place written through a chain above a `borrows` call opens the call's window exclusively, a root accessor with no receiver included (SL-1551)
+// speeds: -O0 -O2
+// leaks: none
+// prints: root field: store 10 compound 8 var-arg 8 var-self 8 if-var 8 shared-arg 7 read 7
+// prints: root array: store 10 compound 8 var-arg 8 var-self 8 if-var 8 shared-arg 7 read 7
+// prints: root nested: store 10 compound 8 var-arg 8 var-self 8 if-var 8 shared-arg 7 read 7
+// prints: method field: store 10 compound 8 var-arg 8 var-self 8 if-var 8 shared-arg 7 read 7
+// prints: method array: store 10 compound 8 var-arg 8 var-self 8 if-var 8 shared-arg 7 read 7
+// prints: method nested: store 10 compound 8 var-arg 8 var-self 8 if-var 8 shared-arg 7 read 7
+// prints: conditional field: store 10 compound 8 var-arg 8 var-self 8 if-var 8 shared-arg 7 read 7
+// prints: conditional array: store 10 compound 8 var-arg 8 var-self 8 if-var 8 shared-arg 7 read 7
+// prints: conditional nested: store 10 compound 8 var-arg 8 var-self 8 if-var 8 shared-arg 7 read 7
+// prints: pointer field: store 10 compound 8 var-arg 8 var-self 8 if-var 8 shared-arg 7 read 7
+// prints: pointer array: store 10 compound 8 var-arg 8 var-self 8 if-var 8 shared-arg 7 read 7
+// prints: pointer nested: store 10 compound 8 var-arg 8 var-self 8 if-var 8 shared-arg 7 read 7
+// prints: deref field: store 10 compound 8 var-arg 8 var-self 8 if-var 8 shared-arg 7 read 7
+// prints: deref array: store 10 compound 8 var-arg 8 var-self 8 if-var 8 shared-arg 7 read 7
+// prints: deref nested: store 10 compound 8 var-arg 8 var-self 8 if-var 8 shared-arg 7 read 7
+//
+// Each row is one accessor over one kind of place (a field, an element of an
+// array, a field two structs deep), and each cell one use of the place: a
+// store, a compound store, an `&var` argument, an `&var self` method, an
+// `if &var` binding, a `&` argument and a read. A cell prints the place's
+// value after it, from a fresh book whose leaves hold 7. A root accessor has
+// no receiver whose `&var self` could carry its window's mode, so the chain
+// above it does.
+
+struct Leaf {
+    n: Int
+}
+
+extension Leaf {
+    func bump(&var self) {
+        self.n += 1
+    }
+}
+
+struct Inner {
+    leaf: Leaf
+    opt: Leaf?
+}
+
+struct Middle {
+    inner: Inner
+}
+
+struct Book {
+    field: Leaf
+    opt: Leaf?
+    array: [Leaf; 2]
+    opt_array: [Leaf?; 2]
+    nested: Middle
+}
+
+func fresh() -> Book {
+    Book(field: Leaf(n: 7), opt: Leaf(n: 7), array: [Leaf(n: 7), Leaf(n: 7)], opt_array: [Leaf(n: 7), Leaf(n: 7)],
+         nested: Middle(inner: Inner(leaf: Leaf(n: 7), opt: Leaf(n: 7))))
+}
+
+unsafe static var BOOK: Book
+
+func root_book() unsafe sync borrows(sync, BOOK) -> &var Book {
+    lend BOOK
+}
+
+struct Shelf {
+    book: Book
+}
+
+extension Shelf {
+    func book_of(&var self) borrows -> &var Book {
+        lend self.book
+    }
+
+    func book_if(&var self, present: Bool) borrows -> &var Book? {
+        if not present {
+            return None
+        }
+        lend self.book
+    }
+}
+
+func add_one(leaf: &var Leaf) {
+    leaf.n += 1
+}
+
+func read_leaf(leaf: &Leaf) -> Int {
+    leaf.n
+}
+
+func row_root_field() unsafe {
+    root_book() = fresh()
+    root_book().field = Leaf(n: 10)
+    let store = root_book().field.n
+    root_book() = fresh()
+    root_book().field.n += 1
+    let compound = root_book().field.n
+    root_book() = fresh()
+    add_one(&var root_book().field)
+    let var_arg = root_book().field.n
+    root_book() = fresh()
+    root_book().field.bump()
+    let var_self = root_book().field.n
+    root_book() = fresh()
+    if &var held = root_book().opt { held.n += 1 }
+    let if_var = root_book().opt!.n
+    root_book() = fresh()
+    let shared_arg = read_leaf(&root_book().field)
+    let read = root_book().field.n
+    print("root field: store {} compound {} var-arg {} var-self {} if-var {} shared-arg {} read {}",
+          store, compound, var_arg, var_self, if_var, shared_arg, read)
+}
+
+func row_root_array() unsafe {
+    root_book() = fresh()
+    root_book().array[0] = Leaf(n: 10)
+    let store = root_book().array[0].n
+    root_book() = fresh()
+    root_book().array[0].n += 1
+    let compound = root_book().array[0].n
+    root_book() = fresh()
+    add_one(&var root_book().array[0])
+    let var_arg = root_book().array[0].n
+    root_book() = fresh()
+    root_book().array[0].bump()
+    let var_self = root_book().array[0].n
+    root_book() = fresh()
+    if &var held = root_book().opt_array[0] { held.n += 1 }
+    let if_var = root_book().opt_array[0]!.n
+    root_book() = fresh()
+    let shared_arg = read_leaf(&root_book().array[0])
+    let read = root_book().array[0].n
+    print("root array: store {} compound {} var-arg {} var-self {} if-var {} shared-arg {} read {}",
+          store, compound, var_arg, var_self, if_var, shared_arg, read)
+}
+
+func row_root_nested() unsafe {
+    root_book() = fresh()
+    root_book().nested.inner.leaf = Leaf(n: 10)
+    let store = root_book().nested.inner.leaf.n
+    root_book() = fresh()
+    root_book().nested.inner.leaf.n += 1
+    let compound = root_book().nested.inner.leaf.n
+    root_book() = fresh()
+    add_one(&var root_book().nested.inner.leaf)
+    let var_arg = root_book().nested.inner.leaf.n
+    root_book() = fresh()
+    root_book().nested.inner.leaf.bump()
+    let var_self = root_book().nested.inner.leaf.n
+    root_book() = fresh()
+    if &var held = root_book().nested.inner.opt { held.n += 1 }
+    let if_var = root_book().nested.inner.opt!.n
+    root_book() = fresh()
+    let shared_arg = read_leaf(&root_book().nested.inner.leaf)
+    let read = root_book().nested.inner.leaf.n
+    print("root nested: store {} compound {} var-arg {} var-self {} if-var {} shared-arg {} read {}",
+          store, compound, var_arg, var_self, if_var, shared_arg, read)
+}
+
+func row_method_field() unsafe {
+    var shelf = Shelf(book: fresh())
+    shelf.book = fresh()
+    shelf.book_of().field = Leaf(n: 10)
+    let store = shelf.book_of().field.n
+    shelf.book = fresh()
+    shelf.book_of().field.n += 1
+    let compound = shelf.book_of().field.n
+    shelf.book = fresh()
+    add_one(&var shelf.book_of().field)
+    let var_arg = shelf.book_of().field.n
+    shelf.book = fresh()
+    shelf.book_of().field.bump()
+    let var_self = shelf.book_of().field.n
+    shelf.book = fresh()
+    if &var held = shelf.book_of().opt { held.n += 1 }
+    let if_var = shelf.book_of().opt!.n
+    shelf.book = fresh()
+    let shared_arg = read_leaf(&shelf.book_of().field)
+    let read = shelf.book_of().field.n
+    print("method field: store {} compound {} var-arg {} var-self {} if-var {} shared-arg {} read {}",
+          store, compound, var_arg, var_self, if_var, shared_arg, read)
+}
+
+func row_method_array() unsafe {
+    var shelf = Shelf(book: fresh())
+    shelf.book = fresh()
+    shelf.book_of().array[0] = Leaf(n: 10)
+    let store = shelf.book_of().array[0].n
+    shelf.book = fresh()
+    shelf.book_of().array[0].n += 1
+    let compound = shelf.book_of().array[0].n
+    shelf.book = fresh()
+    add_one(&var shelf.book_of().array[0])
+    let var_arg = shelf.book_of().array[0].n
+    shelf.book = fresh()
+    shelf.book_of().array[0].bump()
+    let var_self = shelf.book_of().array[0].n
+    shelf.book = fresh()
+    if &var held = shelf.book_of().opt_array[0] { held.n += 1 }
+    let if_var = shelf.book_of().opt_array[0]!.n
+    shelf.book = fresh()
+    let shared_arg = read_leaf(&shelf.book_of().array[0])
+    let read = shelf.book_of().array[0].n
+    print("method array: store {} compound {} var-arg {} var-self {} if-var {} shared-arg {} read {}",
+          store, compound, var_arg, var_self, if_var, shared_arg, read)
+}
+
+func row_method_nested() unsafe {
+    var shelf = Shelf(book: fresh())
+    shelf.book = fresh()
+    shelf.book_of().nested.inner.leaf = Leaf(n: 10)
+    let store = shelf.book_of().nested.inner.leaf.n
+    shelf.book = fresh()
+    shelf.book_of().nested.inner.leaf.n += 1
+    let compound = shelf.book_of().nested.inner.leaf.n
+    shelf.book = fresh()
+    add_one(&var shelf.book_of().nested.inner.leaf)
+    let var_arg = shelf.book_of().nested.inner.leaf.n
+    shelf.book = fresh()
+    shelf.book_of().nested.inner.leaf.bump()
+    let var_self = shelf.book_of().nested.inner.leaf.n
+    shelf.book = fresh()
+    if &var held = shelf.book_of().nested.inner.opt { held.n += 1 }
+    let if_var = shelf.book_of().nested.inner.opt!.n
+    shelf.book = fresh()
+    let shared_arg = read_leaf(&shelf.book_of().nested.inner.leaf)
+    let read = shelf.book_of().nested.inner.leaf.n
+    print("method nested: store {} compound {} var-arg {} var-self {} if-var {} shared-arg {} read {}",
+          store, compound, var_arg, var_self, if_var, shared_arg, read)
+}
+
+func row_conditional_field() unsafe {
+    var shelf = Shelf(book: fresh())
+    shelf.book = fresh()
+    shelf.book_if(true)!.field = Leaf(n: 10)
+    let store = shelf.book_if(true)!.field.n
+    shelf.book = fresh()
+    shelf.book_if(true)!.field.n += 1
+    let compound = shelf.book_if(true)!.field.n
+    shelf.book = fresh()
+    add_one(&var shelf.book_if(true)!.field)
+    let var_arg = shelf.book_if(true)!.field.n
+    shelf.book = fresh()
+    shelf.book_if(true)!.field.bump()
+    let var_self = shelf.book_if(true)!.field.n
+    shelf.book = fresh()
+    if &var held = shelf.book_if(true)!.opt { held.n += 1 }
+    let if_var = shelf.book_if(true)!.opt!.n
+    shelf.book = fresh()
+    let shared_arg = read_leaf(&shelf.book_if(true)!.field)
+    let read = shelf.book_if(true)!.field.n
+    print("conditional field: store {} compound {} var-arg {} var-self {} if-var {} shared-arg {} read {}",
+          store, compound, var_arg, var_self, if_var, shared_arg, read)
+}
+
+func row_conditional_array() unsafe {
+    var shelf = Shelf(book: fresh())
+    shelf.book = fresh()
+    shelf.book_if(true)!.array[0] = Leaf(n: 10)
+    let store = shelf.book_if(true)!.array[0].n
+    shelf.book = fresh()
+    shelf.book_if(true)!.array[0].n += 1
+    let compound = shelf.book_if(true)!.array[0].n
+    shelf.book = fresh()
+    add_one(&var shelf.book_if(true)!.array[0])
+    let var_arg = shelf.book_if(true)!.array[0].n
+    shelf.book = fresh()
+    shelf.book_if(true)!.array[0].bump()
+    let var_self = shelf.book_if(true)!.array[0].n
+    shelf.book = fresh()
+    if &var held = shelf.book_if(true)!.opt_array[0] { held.n += 1 }
+    let if_var = shelf.book_if(true)!.opt_array[0]!.n
+    shelf.book = fresh()
+    let shared_arg = read_leaf(&shelf.book_if(true)!.array[0])
+    let read = shelf.book_if(true)!.array[0].n
+    print("conditional array: store {} compound {} var-arg {} var-self {} if-var {} shared-arg {} read {}",
+          store, compound, var_arg, var_self, if_var, shared_arg, read)
+}
+
+func row_conditional_nested() unsafe {
+    var shelf = Shelf(book: fresh())
+    shelf.book = fresh()
+    shelf.book_if(true)!.nested.inner.leaf = Leaf(n: 10)
+    let store = shelf.book_if(true)!.nested.inner.leaf.n
+    shelf.book = fresh()
+    shelf.book_if(true)!.nested.inner.leaf.n += 1
+    let compound = shelf.book_if(true)!.nested.inner.leaf.n
+    shelf.book = fresh()
+    add_one(&var shelf.book_if(true)!.nested.inner.leaf)
+    let var_arg = shelf.book_if(true)!.nested.inner.leaf.n
+    shelf.book = fresh()
+    shelf.book_if(true)!.nested.inner.leaf.bump()
+    let var_self = shelf.book_if(true)!.nested.inner.leaf.n
+    shelf.book = fresh()
+    if &var held = shelf.book_if(true)!.nested.inner.opt { held.n += 1 }
+    let if_var = shelf.book_if(true)!.nested.inner.opt!.n
+    shelf.book = fresh()
+    let shared_arg = read_leaf(&shelf.book_if(true)!.nested.inner.leaf)
+    let read = shelf.book_if(true)!.nested.inner.leaf.n
+    print("conditional nested: store {} compound {} var-arg {} var-self {} if-var {} shared-arg {} read {}",
+          store, compound, var_arg, var_self, if_var, shared_arg, read)
+}
+
+func row_pointer_field() unsafe {
+    var shelf = Shelf(book: fresh())
+    let p = (&var shelf.book) as UnsafePointer<Book>
+    p[0] = fresh()
+    p[0].field = Leaf(n: 10)
+    let store = p[0].field.n
+    p[0] = fresh()
+    p[0].field.n += 1
+    let compound = p[0].field.n
+    p[0] = fresh()
+    add_one(&var p[0].field)
+    let var_arg = p[0].field.n
+    p[0] = fresh()
+    p[0].field.bump()
+    let var_self = p[0].field.n
+    p[0] = fresh()
+    if &var held = p[0].opt { held.n += 1 }
+    let if_var = p[0].opt!.n
+    p[0] = fresh()
+    let shared_arg = read_leaf(&p[0].field)
+    let read = p[0].field.n
+    print("pointer field: store {} compound {} var-arg {} var-self {} if-var {} shared-arg {} read {}",
+          store, compound, var_arg, var_self, if_var, shared_arg, read)
+}
+
+func row_pointer_array() unsafe {
+    var shelf = Shelf(book: fresh())
+    let p = (&var shelf.book) as UnsafePointer<Book>
+    p[0] = fresh()
+    p[0].array[0] = Leaf(n: 10)
+    let store = p[0].array[0].n
+    p[0] = fresh()
+    p[0].array[0].n += 1
+    let compound = p[0].array[0].n
+    p[0] = fresh()
+    add_one(&var p[0].array[0])
+    let var_arg = p[0].array[0].n
+    p[0] = fresh()
+    p[0].array[0].bump()
+    let var_self = p[0].array[0].n
+    p[0] = fresh()
+    if &var held = p[0].opt_array[0] { held.n += 1 }
+    let if_var = p[0].opt_array[0]!.n
+    p[0] = fresh()
+    let shared_arg = read_leaf(&p[0].array[0])
+    let read = p[0].array[0].n
+    print("pointer array: store {} compound {} var-arg {} var-self {} if-var {} shared-arg {} read {}",
+          store, compound, var_arg, var_self, if_var, shared_arg, read)
+}
+
+func row_pointer_nested() unsafe {
+    var shelf = Shelf(book: fresh())
+    let p = (&var shelf.book) as UnsafePointer<Book>
+    p[0] = fresh()
+    p[0].nested.inner.leaf = Leaf(n: 10)
+    let store = p[0].nested.inner.leaf.n
+    p[0] = fresh()
+    p[0].nested.inner.leaf.n += 1
+    let compound = p[0].nested.inner.leaf.n
+    p[0] = fresh()
+    add_one(&var p[0].nested.inner.leaf)
+    let var_arg = p[0].nested.inner.leaf.n
+    p[0] = fresh()
+    p[0].nested.inner.leaf.bump()
+    let var_self = p[0].nested.inner.leaf.n
+    p[0] = fresh()
+    if &var held = p[0].nested.inner.opt { held.n += 1 }
+    let if_var = p[0].nested.inner.opt!.n
+    p[0] = fresh()
+    let shared_arg = read_leaf(&p[0].nested.inner.leaf)
+    let read = p[0].nested.inner.leaf.n
+    print("pointer nested: store {} compound {} var-arg {} var-self {} if-var {} shared-arg {} read {}",
+          store, compound, var_arg, var_self, if_var, shared_arg, read)
+}
+
+func row_deref_field() unsafe {
+    var shelf = Shelf(book: fresh())
+    let p = (&var shelf.book) as UnsafePointer<Book>
+    *p = fresh()
+    (*p).field = Leaf(n: 10)
+    let store = (*p).field.n
+    *p = fresh()
+    (*p).field.n += 1
+    let compound = (*p).field.n
+    *p = fresh()
+    add_one(&var (*p).field)
+    let var_arg = (*p).field.n
+    *p = fresh()
+    (*p).field.bump()
+    let var_self = (*p).field.n
+    *p = fresh()
+    if &var held = (*p).opt { held.n += 1 }
+    let if_var = (*p).opt!.n
+    *p = fresh()
+    let shared_arg = read_leaf(&(*p).field)
+    let read = (*p).field.n
+    print("deref field: store {} compound {} var-arg {} var-self {} if-var {} shared-arg {} read {}",
+          store, compound, var_arg, var_self, if_var, shared_arg, read)
+}
+
+func row_deref_array() unsafe {
+    var shelf = Shelf(book: fresh())
+    let p = (&var shelf.book) as UnsafePointer<Book>
+    *p = fresh()
+    (*p).array[0] = Leaf(n: 10)
+    let store = (*p).array[0].n
+    *p = fresh()
+    (*p).array[0].n += 1
+    let compound = (*p).array[0].n
+    *p = fresh()
+    add_one(&var (*p).array[0])
+    let var_arg = (*p).array[0].n
+    *p = fresh()
+    (*p).array[0].bump()
+    let var_self = (*p).array[0].n
+    *p = fresh()
+    if &var held = (*p).opt_array[0] { held.n += 1 }
+    let if_var = (*p).opt_array[0]!.n
+    *p = fresh()
+    let shared_arg = read_leaf(&(*p).array[0])
+    let read = (*p).array[0].n
+    print("deref array: store {} compound {} var-arg {} var-self {} if-var {} shared-arg {} read {}",
+          store, compound, var_arg, var_self, if_var, shared_arg, read)
+}
+
+func row_deref_nested() unsafe {
+    var shelf = Shelf(book: fresh())
+    let p = (&var shelf.book) as UnsafePointer<Book>
+    *p = fresh()
+    (*p).nested.inner.leaf = Leaf(n: 10)
+    let store = (*p).nested.inner.leaf.n
+    *p = fresh()
+    (*p).nested.inner.leaf.n += 1
+    let compound = (*p).nested.inner.leaf.n
+    *p = fresh()
+    add_one(&var (*p).nested.inner.leaf)
+    let var_arg = (*p).nested.inner.leaf.n
+    *p = fresh()
+    (*p).nested.inner.leaf.bump()
+    let var_self = (*p).nested.inner.leaf.n
+    *p = fresh()
+    if &var held = (*p).nested.inner.opt { held.n += 1 }
+    let if_var = (*p).nested.inner.opt!.n
+    *p = fresh()
+    let shared_arg = read_leaf(&(*p).nested.inner.leaf)
+    let read = (*p).nested.inner.leaf.n
+    print("deref nested: store {} compound {} var-arg {} var-self {} if-var {} shared-arg {} read {}",
+          store, compound, var_arg, var_self, if_var, shared_arg, read)
+}
+
+func main() unsafe {
+    row_root_field()
+    row_root_array()
+    row_root_nested()
+    row_method_field()
+    row_method_array()
+    row_method_nested()
+    row_conditional_field()
+    row_conditional_array()
+    row_conditional_nested()
+    row_pointer_field()
+    row_pointer_array()
+    row_pointer_nested()
+    row_deref_field()
+    row_deref_array()
+    row_deref_nested()
+}

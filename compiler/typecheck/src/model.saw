@@ -433,6 +433,11 @@ public struct TcCall {
     // compared with the other operand by this record's operator. -1 for
     // every other record.
     optional_operand: Int
+    // A `borrows` call whose window takes its root exclusively: its use
+    // writes through the place it lends, or it is exclusive at every use.
+    // MIR reads it for a call with no receiver (an accessor of a root),
+    // whose mode no receiver adjustment carries.
+    lent_exclusive: Bool
 }
 
 // A parameter no written argument binds, which its default fills.

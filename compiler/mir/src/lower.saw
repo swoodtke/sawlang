@@ -4073,10 +4073,11 @@ extension MirProgram {
     }
 
     // Whether lend `e` with receiver `base` is borrowed exclusively: its
-    // receiver's use, or, with none, its own.
+    // receiver's use, or, with none, its own or the chain's above it that
+    // typecheck settled (`TcCall.lent_exclusive`).
     func lend_exclusive(&self, e: Int, base: Int) -> Bool {
         if self.lend_receiver_less(base) {
-            return self.borrows_exclusively(e)
+            return self.borrows_exclusively(e) || self.tc.calls[self.tc.call_at[e]].lent_exclusive
         }
         self.borrows_exclusively(base)
     }

@@ -123,7 +123,9 @@ static CYCLE_DAYS: Int64 = 146_097
 ///
 /// It prints as `2026-12-30T13:38:01`, with three, six or nine digits behind a point when there
 /// is a part of a second: the fewest of the three that keep every digit. A year outside 0 to
-/// 9999 has a sign, as in `-0044-03-15T12:00:00` and `+12345-01-01T00:00:00`.
+/// 9999 has a sign, as in `-0044-03-15T12:00:00` and `+12345-01-01T00:00:00`. A `DateTime` built
+/// by hand prints for any values of its fields, `Int64.min` for the year included, and a month,
+/// a day or a time of day outside its range prints as the number it is.
 ///
 /// ```saw
 /// import std.time.{Timestamp}
@@ -204,6 +206,15 @@ func time_append_digits(value: Int64, width: Int, into: &var StringBuilder) {
     try! into.append(digits)
 }
 
+// The year's digits with no sign, at least four. `Int64.min` has no positive twin, so the
+// digits come from the text of the year, not from its negation.
+func time_append_year(year: Int64, into: &var StringBuilder) {
+    let text = year.to_string()
+    let digits = if year < (0 as Int64) { text.substring(1, text.len()) } else { text }
+    for _ in 0..(4 - digits.len()).max(0) { try! into.append("0") }
+    try! into.append(digits)
+}
+
 extension DateTime: Printable {
     /// Writes `2026-12-30T13:38:01`, then a point and three, six or nine digits when there is a
     /// part of a second.
@@ -213,7 +224,7 @@ extension DateTime: Printable {
         } else if self.year > (9_999 as Int64) {
             try! into.append("+")
         }
-        time_append_digits(if self.year < (0 as Int64) { (0 as Int64) - self.year } else { self.year }, 4, &var into)
+        time_append_year(self.year, &var into)
         try! into.append("-")
         time_append_digits(self.month as Int64, 2, &var into)
         try! into.append("-")

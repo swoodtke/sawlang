@@ -1,6 +1,6 @@
 # The cone of compiler/driver/src/main.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 700 declarations in 30 modules
+# 701 declarations in 30 modules
 
 std.alloc: 9
   extern __saw_rt_alloc
@@ -695,10 +695,11 @@ std.thread: 16
   struct Thread
   struct ThreadControlBlock
 
-std.time: 13
+std.time: 14
   extern __saw_rt_clock_monotonic_nanos
   extern __saw_rt_unix_timestamp_secs
   func time_append_digits
+  func time_append_year
   func time_divided
   func unix_timestamp
   method DateTime.format

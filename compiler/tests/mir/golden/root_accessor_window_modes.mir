@@ -1,0 +1,166 @@
+module root_accessor_window_modes
+
+fn root_accessor_window_modes.Leaf.bump() -> Void {
+    let _0: Void;  // return
+    let _1: &var root_accessor_window_modes.Leaf;  // self
+
+    bb0: {
+        (*_1).n = Add(copy (*_1).n, const 1: Int);
+        return;
+    }
+}
+
+fn prologue root_accessor_window_modes.book() -> &var root_accessor_window_modes.Book {
+    let _0: &var root_accessor_window_modes.Book;  // return
+    let _1: &var root_accessor_window_modes.Book;
+
+    bb0: {
+        _1 = ref(exclusive, static root_accessor_window_modes.BOOK);
+        _0 = move _1;
+        return;
+    }
+}
+
+fn epilogue root_accessor_window_modes.book() -> Void {
+    let _0: Void;  // return
+
+    bb0: {
+        goto -> bb1;
+    }
+
+    bb1: {
+        return;
+    }
+}
+
+fn root_accessor_window_modes.add(x: &var Int) -> Void {
+    let _0: Void;  // return
+    let _1: &var Int;  // param x
+
+    bb0: {
+        (*_1) = Add(copy (*_1), const 1: Int);
+        return;
+    }
+}
+
+fn root_accessor_window_modes.store() -> Void {
+    let _0: Void;  // return
+    let _1: root_accessor_window_modes.Book;
+    let _2: Int;
+    let _3: &var root_accessor_window_modes.Book;
+    window w0: root_accessor_window_modes.book() exclusive sync;
+
+    bb0: {
+        _2 = const 0: Int;
+        _3 = window_open w0 prologue root_accessor_window_modes.book() [] -> [present: bb1];
+    }
+
+    bb1: {
+        (*_3).keys[_2] = const 1: Int;
+        window_close w0 epilogue root_accessor_window_modes.book() -> [return: bb2];
+    }
+
+    bb2: {
+        return;
+    }
+}
+
+fn root_accessor_window_modes.compound() -> Void {
+    let _0: Void;  // return
+    let _1: root_accessor_window_modes.Book;
+    let _2: Int;
+    let _3: &var root_accessor_window_modes.Book;
+    window w0: root_accessor_window_modes.book() exclusive sync;
+
+    bb0: {
+        _2 = const 0: Int;
+        _3 = window_open w0 prologue root_accessor_window_modes.book() [] -> [present: bb1];
+    }
+
+    bb1: {
+        (*_3).keys[_2] = Add(copy (*_3).keys[_2], const 1: Int);
+        window_close w0 epilogue root_accessor_window_modes.book() -> [return: bb2];
+    }
+
+    bb2: {
+        return;
+    }
+}
+
+fn root_accessor_window_modes.var_argument() -> Void {
+    let _0: Void;  // return
+    let _1: root_accessor_window_modes.Book;
+    let _2: Int;
+    let _3: &var root_accessor_window_modes.Book;
+    let _4: &var Int;
+    window w0: root_accessor_window_modes.book() exclusive sync;
+
+    bb0: {
+        _2 = const 0: Int;
+        _3 = window_open w0 prologue root_accessor_window_modes.book() [] -> [present: bb1];
+    }
+
+    bb1: {
+        _4 = ref(exclusive, (*_3).keys[_2]);
+        call root_accessor_window_modes.add(x: &var Int) [move _4] -> [return: bb2];
+    }
+
+    bb2: {
+        window_close w0 epilogue root_accessor_window_modes.book() -> [return: bb3];
+    }
+
+    bb3: {
+        return;
+    }
+}
+
+fn root_accessor_window_modes.var_self() -> Void {
+    let _0: Void;  // return
+    let _1: root_accessor_window_modes.Book;
+    let _2: &var root_accessor_window_modes.Book;
+    let _3: &var root_accessor_window_modes.Leaf;
+    let _4: Void;
+    window w0: root_accessor_window_modes.book() exclusive sync;
+
+    bb0: {
+        _2 = window_open w0 prologue root_accessor_window_modes.book() [] -> [present: bb1];
+    }
+
+    bb1: {
+        _3 = ref(exclusive, (*_2).leaf);
+        call root_accessor_window_modes.Leaf.bump() (owner root_accessor_window_modes.Leaf) [move _3] -> [return: bb2];
+    }
+
+    bb2: {
+        _4 = const (): Void;
+        window_close w0 epilogue root_accessor_window_modes.book() -> [return: bb3];
+    }
+
+    bb3: {
+        return;
+    }
+}
+
+fn root_accessor_window_modes.read() -> Int {
+    let _0: Int;  // return
+    let _1: root_accessor_window_modes.Book;
+    let _2: Int;
+    let _3: &root_accessor_window_modes.Book;
+    let _4: Int;
+    window w0: root_accessor_window_modes.book() shared sync;
+
+    bb0: {
+        _2 = const 0: Int;
+        _3 = window_open w0 prologue root_accessor_window_modes.book() [] -> [present: bb1];
+    }
+
+    bb1: {
+        _4 = copy (*_3).keys[_2];
+        window_close w0 epilogue root_accessor_window_modes.book() -> [return: bb2];
+    }
+
+    bb2: {
+        _0 = move _4;
+        return;
+    }
+}

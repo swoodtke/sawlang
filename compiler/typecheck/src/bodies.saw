@@ -701,7 +701,7 @@ extension TcProgram {
         try! self.calls.push(TcCall(node: e, target: target, role: role, derived: false, owner: owner,
                                     inst_first: first, inst_count: inst.len(), spelling: -1, twin: -1,
                                     bind_first: -1, bind_count: 0, variadic_from: -1,
-                                    test: in_test, optional_operand: -1))
+                                    test: in_test, optional_operand: -1, lent_exclusive: false))
         at
     }
 
@@ -12079,7 +12079,7 @@ extension TcProgram {
         let record = TcCall(node: e, target: target, role: TcRole.Builtin, derived: false, owner: owner,
                             inst_first: first, inst_count: 0, spelling: self.res.intern("init"), twin: -1,
                             bind_first: bind_first, bind_count: bind_count, variadic_from: -1, test: in_test,
-                            optional_operand: -1)
+                            optional_operand: -1, lent_exclusive: false)
         if at >= 0 {
             self.calls[at] = record
         } else {
@@ -19521,6 +19521,11 @@ extension TcProgram {
             let settled = self.calls[at]
             let forced = self.exclusive_at_every_use(settled.target)
             exclusive = settled.role == TcRole.Setitem || (settled.role == TcRole.Place && writes) || forced || compound
+        }
+        if lending && exclusive && not subscript {
+            var rootless = self.calls[at]
+            rootless.lent_exclusive = true
+            self.calls[at] = rootless
         }
         if receiver < 0 || self.expr_use[receiver] != TcUse.Unused {
             return

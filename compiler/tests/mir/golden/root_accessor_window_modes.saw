@@ -1,0 +1,48 @@
+// A root accessor has no receiver whose `&var self` carries its window's mode,
+// so the use of the chain above its call does: a store, a compound store, an
+// `&var` argument and an `&var self` method open it exclusively, and a read
+// opens it shared.
+struct Leaf {
+    n: Int
+}
+
+extension Leaf {
+    func bump(&var self) {
+        self.n += 1
+    }
+}
+
+struct Book {
+    keys: [Int; 2]
+    leaf: Leaf
+}
+
+unsafe static var BOOK: Book
+
+func book() unsafe sync borrows(sync, BOOK) -> &var Book {
+    lend BOOK
+}
+
+func add(x: &var Int) {
+    x += 1
+}
+
+func store() unsafe {
+    book().keys[0] = 1
+}
+
+func compound() unsafe {
+    book().keys[0] += 1
+}
+
+func var_argument() unsafe {
+    add(&var book().keys[0])
+}
+
+func var_self() unsafe {
+    book().leaf.bump()
+}
+
+func read() unsafe -> Int {
+    book().keys[0]
+}
