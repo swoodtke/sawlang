@@ -2020,12 +2020,19 @@ alone and rests by no clock; when one answers `-WouldBlock` it looks again after
 rests of 1 to 32 milliseconds, as for a child whose descriptor it could not get.
 Our own hosts answer `-WouldBlock`: no host has a descriptor for a stop.
 
+**A stop is said only when it is finished**: a `SIGCONT` sent after the answer `512 + n`
+always lets the child go on. A runtime whose system reports a stop before the child is
+suspended answers `-WouldBlock` until it is.
+
 The hosted body, in `shim.c`, asks `waitid` for the end with `WEXITED | WNOWAIT |
 WNOHANG` and, when that finds none, for a stop or a continue with `WSTOPPED |
-WCONTINUED | WNOHANG`, which takes it. Linux answers `ECHILD` to the second when
-the child has ended since the first, and the call then asks again. It installs no
-handler and changes no disposition, and several waits on one child each have the
-end. *sawos:* one `Wait` at `procd` that is not held, with `WNOHANG`, for the end
+WCONTINUED | WNOWAIT | WNOHANG`, and again for the kind it found without `WNOWAIT`,
+which takes it. Between the two, macOS is asked whether a child it reports as stopped
+is suspended (`task_name_for_pid` and `task_info`), since it reports a stop first and
+suspends the child after; a child it will not say this of, another user's, is taken as
+stopped. Linux answers `ECHILD` to the second when the child has ended since the first,
+and the call then asks again. It installs no handler and changes no disposition, and
+several waits on one child each have the end. *sawos:* one `Wait` at `procd` that is not held, with `WNOHANG`, for the end
 with `WNOWAIT` and for the other two with `WUNTRACED` and `WCONTINUED`.
 
 ### `__saw_rt_proc_group_running(group: word) -> word` [group processes, default -Unsupported]
@@ -3244,6 +3251,7 @@ a flag bit.
 | SL-1487 | `__saw_rt_proc_replace`: one new symbol, in group `processes`, which turns this process into the program a `__saw_rt_proc_start` record describes and returns only on a failure. `Command.exec` calls it. A hosted runtime owes it, and a runtime without it answers `-Unsupported` through its group's default. No existing signature moved |
 | SL-1486 | `__saw_rt_fs_attribute_names`, `__saw_rt_fs_attribute_read`, `__saw_rt_fs_attribute_write` and `__saw_rt_fs_attribute_remove`: four new symbols in group `file-extras` (see "The extended attribute seams"), behind the extended attributes of `File` and `Directory`. A hosted runtime owes them, and a runtime without them answers `-Unsupported`, `names` through its default NULL. No existing signature moved |
 | SL-1515 (front) | `__saw_rt_proc_start`'s record is thirteen words, the last read only with the new flag `32`, which starts the child in the foreground of a terminal, so a caller of twelve words and a runtime that predates the flag, which refuses it, stay correct: std passes thirteen to a runtime that reads twelve, and sets the flag only for `Command.in_foreground`. No symbol is new and no signature moved |
+| SL-1546 | `__saw_rt_proc_change` **changed** behaviour with the same signature: a stop is answered only once the system has finished it, so that a `SIGCONT` sent at the answer lets the child go on. Our macOS body looks before it takes the stop; a runtime whose system says a stop and suspends the child in one step owes nothing |
 
 ## The compiler → executor boundary (design 118)
 

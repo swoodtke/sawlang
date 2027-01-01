@@ -830,6 +830,34 @@ static void saw_put_front_back(int terminal, pid_t previous) {
  * milliseconds. */
 #define SAW_STOP_REST_MS 10
 
+#ifdef __APPLE__
+#include <mach/mach_init.h>
+#include <mach/mach_port.h>
+#include <mach/mach_traps.h>
+#include <mach/task.h>
+#include <mach/task_info.h>
+#endif
+
+/* Whether the child `pid`, which the system reports as stopped, is not suspended yet. macOS
+ * reports a stop a moment before it suspends the child, and a SIGCONT sent in between is spent on
+ * nothing: the child is suspended after it, and one whose only thread is in its SIGCONT handler
+ * is let go on by no further one. The name port asked for here only informs. A child that this
+ * process may not ask about is taken at the system's word. */
+static int saw_stop_unfinished(long pid) {
+#ifdef __APPLE__
+    mach_port_t task = MACH_PORT_NULL;
+    if (task_name_for_pid(mach_task_self(), (int)pid, &task) != KERN_SUCCESS) return 0;
+    struct mach_task_basic_info now;
+    mach_msg_type_number_t room = MACH_TASK_BASIC_INFO_COUNT;
+    kern_return_t asked = task_info(task, MACH_TASK_BASIC_INFO, (task_info_t)&now, &room);
+    mach_port_deallocate(mach_task_self(), task);
+    return asked == KERN_SUCCESS && now.suspend_count == 0;
+#else
+    (void)pid;
+    return 0;
+#endif
+}
+
 /* Waits until the child `pid` has reported through `pipe_end`, which is closed on `execve`: 1 when
  * it reported a failure (in `*code`), 0 when the program began, or when the child is stopped, which
  * is a start that succeeded, or ended by a signal. With `watch_stop` the child is looked at between
@@ -843,7 +871,7 @@ static int saw_report_or_stop(int pipe_end, pid_t pid, int watch_stop, int *code
                 siginfo_t info;
                 memset(&info, 0, sizeof info);
                 if (waitid(P_PID, (id_t)pid, &info, WSTOPPED | WNOHANG | WNOWAIT) == 0 && info.si_pid == pid &&
-                    info.si_code == CLD_STOPPED) {
+                    info.si_code == CLD_STOPPED && !saw_stop_unfinished(pid)) {
                     return 0;
                 }
                 continue;
@@ -1121,9 +1149,10 @@ long __saw_rt_proc_exit_status(long pid) {
 
 /* What happened to the child `pid` that has not been said: rt/ABI.md. The end is
  * asked first, without taking it, so that a stop nobody heard of never hides
- * it; a stop or a continue is taken by the second call, which is what says it
- * once. Linux answers ECHILD to a question about stops alone once the child has
- * ended, and the end is then asked again. */
+ * it. A stop or a continue is looked at before it is taken, so that a stop the system
+ * has not finished is left for the next call, and the third call takes it, which is
+ * what says it once. Linux answers ECHILD to a question about stops alone once the
+ * child has ended, and the end is then asked again. */
 long __saw_rt_proc_change(long pid) {
     if (pid < 1 || pid > INT_MAX) return -__saw_classify_code(EINVAL);
     siginfo_t info;
@@ -1138,7 +1167,17 @@ long __saw_rt_proc_change(long pid) {
             if (info.si_code == CLD_KILLED || info.si_code == CLD_DUMPED) return 256 + info.si_status;
         }
         memset(&info, 0, sizeof info);
-        if (waitid(P_PID, (id_t)pid, &info, WSTOPPED | WCONTINUED | WNOHANG) != 0) {
+        if (waitid(P_PID, (id_t)pid, &info, WSTOPPED | WCONTINUED | WNOWAIT | WNOHANG) != 0) {
+            if (errno == EINTR || errno == ECHILD) continue;
+            return -__saw_rt_last_syserror();
+        }
+        if (info.si_pid == 0) return -__saw_classify_code(EAGAIN);
+        if (info.si_code == CLD_STOPPED && saw_stop_unfinished(pid)) return -__saw_classify_code(EAGAIN);
+        /* Only the kind that was looked at: a child that went on and stopped again meanwhile has
+         * a stop that nobody asked about. */
+        int kind = info.si_code == CLD_CONTINUED ? WCONTINUED : WSTOPPED;
+        memset(&info, 0, sizeof info);
+        if (waitid(P_PID, (id_t)pid, &info, kind | WNOHANG) != 0) {
             if (errno == EINTR || errno == ECHILD) continue;
             return -__saw_rt_last_syserror();
         }

@@ -1,0 +1,81 @@
+// probe: stated
+// about: `Child.wait_change` says `Stopped` only once the system has finished stopping the child, so a `SIGCONT` sent at once always lets it go on: a program that stops itself and is let go on, over and over, never stays behind, conformance row K389 (SL-1546)
+// speeds: -O0 -O2
+// prints: each stop heard and each gone on from: true
+// macOS reports a stop a moment before it suspends the child, and a `SIGCONT` sent in between leaves the child suspended with
+// nobody to let it go on. The program watches `Signal.Continue`, so no second `SIGCONT` helps it either. A runtime that takes a
+// stop as soon as it is reported loses one only now and then, so the rounds are many; on a slow machine the clock ends them.
+import std.env.{Env}
+import std.process.{Child, Command}
+import std.signal.{Signal, SignalWatch, SystemSignal}
+import std.systemerror.{SystemError}
+import std.time.{Instant}
+
+extern "C" {
+    func alarm(seconds: UInt32) -> UInt32
+}
+
+static ROUNDS: Int = 300_000
+static ENOUGH_SECONDS: UInt64 = 10
+static MOST_SECONDS: UInt64 = 8
+static LIFETIME_SECONDS: UInt32 = 50
+
+// Stops itself each time it is told to, and says so once it goes on.
+func stopper() unsafe {
+    alarm(LIFETIME_SECONDS)
+    let resume = try! SignalWatch.watch(Signal.Continue)
+    for i in 0..ROUNDS {
+        try! Signal.TerminalStop.send_to_self()
+        try! resume.next()
+        print("went on {i}")
+    }
+}
+
+// Whether the child stops within the limit. The continue of the round before is still to be said.
+func stops(child: &Child) unsafe -> Result<Bool, SystemError> {
+    while {
+        match try child.wait_change(timeout: Duration.secs(MOST_SECONDS)) {
+            case Value(Running) -> {},
+            case Value(Stopped(_)) -> { return true },
+            case _ -> { return false }
+        }
+    }
+}
+
+func parent() unsafe -> Result<Void, SystemError> {
+    alarm(LIFETIME_SECONDS)
+    var command = Command(program: try Env.executable_path())
+    try! command.arg("stopper")
+    command.pipe_stdout()
+    command.new_process_group()
+    command.kill_on_drop()
+    var child = try command.spawn()
+    let resume = SystemSignal.named("CONT")!
+    let began = Instant.now()
+    for i in 0..ROUNDS {
+        if began.elapsed() > Duration.secs(ENOUGH_SECONDS) { break }
+        let stopped = try stops(&child)
+        try child.signal(resume)
+        match try child.stdout!.read_until("went on {i}\n", timeout: Duration.secs(MOST_SECONDS)) {
+            case Value(_) -> {},
+            case TimedOut -> {
+                print("round {i}: a stop was heard: {stopped}, and after its SIGCONT the program did not go on")
+                return
+            }
+        }
+        if not stopped {
+            print("round {i}: no stop was heard")
+            return
+        }
+    }
+    print("each stop heard and each gone on from: true")
+    return
+}
+
+func main() unsafe -> Result<Void, SystemError> {
+    match Env.argument(1) {
+        case Ok(_) -> stopper(),
+        case Err(_) -> { try parent() }
+    }
+    return
+}

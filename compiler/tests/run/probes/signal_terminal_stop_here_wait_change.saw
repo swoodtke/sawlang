@@ -6,7 +6,8 @@
 // The twin of signal_terminal_stop_here.saw, whose parent is C. The program leads a group of its own, which its parent's group is
 // the parent of, so the group is not orphaned and a stop is not discarded. It ends only when its parent closes its input, so the
 // continue is the last change before the end. A program whose watch of `TerminalStop` has the wrong tag never hears
-// the signal, and its alarm ends it.
+// the signal. Each wait of the parent has a limit, and one that passes it says which wait it was and the last step the program
+// told of; the program's own steps are the lines it prints.
 import std.env.{Env}
 import std.file.{File}
 import std.process.{Child, ChildStatus, Command}
@@ -17,8 +18,9 @@ extern "C" {
     func alarm(seconds: UInt32) -> UInt32
 }
 
-static LIFETIME_SECONDS: UInt32 = 30
-static MOST_SECONDS: UInt64 = 20
+// Longer than all five waits of the parent together, so that a stuck one is named before any alarm.
+static LIFETIME_SECONDS: UInt32 = 50
+static MOST_SECONDS: UInt64 = 8
 
 func argument_or(index: Int, fallback: String) -> String {
     match Env.argument(index) {
@@ -30,8 +32,11 @@ func argument_or(index: Int, fallback: String) -> String {
 
 // Puts the watch of Ctrl-Z down, so the default is back, stops, and watches again once let go.
 func stop_here(watch: SignalWatch) unsafe -> SignalWatch {
+    print("heard the stop signal")
     let _ = move watch
+    print("stops itself")
     try! Signal.TerminalStop.send_to_self()
+    print("runs again")
     try! SignalWatch.watch(Signal.TerminalStop)
 }
 
@@ -65,6 +70,25 @@ func said(child: &var Child, text: String) unsafe -> Bool {
     }
 }
 
+// The child's next change, or that none came in time.
+func changed(child: &Child) unsafe -> Result<String, SystemError> {
+    match try child.wait_change(timeout: Duration.secs(MOST_SECONDS)) {
+        case Value(status) -> told(&status),
+        case TimedOut -> "nothing in {MOST_SECONDS} s"
+    }
+}
+
+// The last whole line the program printed that nobody has read.
+func last_step(child: &var Child) unsafe -> String {
+    var last = "nothing since"
+    while {
+        match child.stdout!.read_until("\n", timeout: Duration.ms(0)) {
+            case Ok(Value(line)) -> { last = String.from_utf8(&line, replacement: "?").trim() },
+            case _ -> { return last }
+        }
+    }
+}
+
 func parent() unsafe -> Result<Void, SystemError> {
     alarm(LIFETIME_SECONDS)
     var command = Command(program: try Env.executable_path())
@@ -72,15 +96,20 @@ func parent() unsafe -> Result<Void, SystemError> {
     command.pipe_stdin()
     command.pipe_stdout()
     command.new_process_group()
+    command.kill_on_drop()
     var child = try command.spawn()
-    let ready = said(&var child, "ready")
+    let ready = said(&var child, "ready\n")
     try child.signal(SystemSignal.named("TSTP")!)
-    let stopped = told(&(try child.wait_change()))
+    let stopped = try changed(&child)
     try child.signal(SystemSignal.named("CONT")!)
-    let running = told(&(try child.wait_change()))
-    let went = said(&var child, "went on")
+    let running = try changed(&child)
+    let went = said(&var child, "went on\n")
+    if not went {
+        print("stuck: ready: {ready}, after SIGTSTP: {stopped}, after SIGCONT: {running}, the program's last step: {last_step(&var child)}")
+        return
+    }
     child.stdin!.close()
-    let ended = told(&(try child.wait_change()))
+    let ended = try changed(&child)
     print("the parent saw: {stopped}, {running}, {ended}")
     print("the program said ready: {ready}, went on: {went}")
     return
