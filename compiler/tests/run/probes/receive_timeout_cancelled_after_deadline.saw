@@ -1,0 +1,42 @@
+// probe: stated
+// about: a task whose timed receive has passed its deadline, and is then cancelled before it runs again, answers `Cancelled` and not `TimedOut`, and takes nothing the cancel left queued, conformance row K407 (SL-1542)
+// speeds: -O0 -O2
+// leaks: none
+// prints: parked
+// prints: cancelled the receiving task was cancelled
+// prints: message kept 9
+import std.channel.{Channel, ChannelError}
+import std.duration.{Timed}
+import std.task.{yield_now}
+
+extern "C" {
+    func usleep(microseconds: UInt32) safe -> Int32
+}
+
+static DEADLINE_MS: UInt64 = 5
+static PAST_THE_DEADLINE_MICROS: UInt32 = 60_000
+
+func waits(ch: Channel<Int>) {
+    match ch.receive(timeout: Duration.ms(DEADLINE_MS)) {
+        case Ok(t) -> match t {
+            case Value(v) -> print("value {}", v),
+            case TimedOut -> print("timed out")
+        },
+        case Err(e) -> print("cancelled {}", e)
+    }
+}
+
+func main() {
+    let ch = try! Channel<Int>()
+    let group = TaskGroup()
+    let task = group.spawn(waits(ch))
+    yield_now()
+    print("parked")
+    // The thread holds still past the deadline with the task parked, then the
+    // cancel arrives, so the task wakes with both the deadline and the cancel true.
+    let _ = usleep(PAST_THE_DEADLINE_MICROS)
+    task.cancel()
+    try! ch.send(9)
+    task.join()
+    print("message kept {}", try! ch.receive())
+}

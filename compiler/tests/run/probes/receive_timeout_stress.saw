@@ -1,0 +1,105 @@
+// probe: stated
+// about: deadlines of microseconds against senders in a loop, on pools of one to four threads beside a thread: every message is received once, and one sent ahead of a deadline is never a timeout, conformance row K407 (SL-1542)
+// speeds: -O0 -O2
+// leaks: none
+// prints: 1 threads: true true timeouts true
+// prints: 2 threads: true true timeouts true
+// prints: 3 threads: true true timeouts true
+// prints: 4 threads: true true timeouts true
+// prints: sent ahead and missed: 0, timeouts true
+import std.channel.{Channel, ChannelError}
+import std.time.{Instant}
+
+static MESSAGES: Int = 4000
+static RECEIVERS: Int = 3
+
+static GOT: Atomic<Int> = Atomic(0)
+static SUM: Atomic<Int> = Atomic(0)
+static OUTS: Atomic<Int> = Atomic(0)
+static MISSED: Atomic<Int> = Atomic(0)
+
+func takes(ch: Channel<Int>, seed: Int) {
+    var n = seed
+    while {
+        n = (n * 7 + 3) % 61
+        match ch.receive(timeout: Duration.us(n as UInt64)) {
+            case Ok(t) -> match t {
+                case Value(v) -> {
+                    let _ = GOT.fetch_add(1)
+                    let _ = SUM.fetch_add(v)
+                },
+                case TimedOut -> { let _ = OUTS.fetch_add(1) }
+            },
+            case Err(_) -> break
+        }
+    }
+}
+
+func sends(ch: Channel<Int>, from: Int, to: Int) {
+    for i in from..to {
+        try! ch.send(i)
+        if i % 3 == 0 { sleep(Duration.us((i % 40) as UInt64)) }
+    }
+}
+
+// One sender and one receiver: what was sent ahead of the deadline is found.
+func stamped(ch: Channel<Int>, stamp: Arc<Atomic<Int>>, epoch: Instant, rounds: Channel<Int>) {
+    while let n = try? rounds.receive() {
+        sleep(Duration.us((n % 30) as UInt64))
+        try! ch.send(n)
+        stamp.value().store(epoch.elapsed().as_nanos() as Int)
+    }
+}
+
+func one(threads: Int) {
+    GOT.store(0)
+    SUM.store(0)
+    OUTS.store(0)
+    let ch = try! Channel<Int>()
+    let pool = try! TaskGroup(threads: threads)
+    let senders = try! TaskGroup(threads: 2)
+    for i in 0..RECEIVERS { pool.spawn(takes(ch, i + 1)) }
+    var t = try! Thread.spawn { [ch] in takes(ch, 11) }
+    senders.spawn(sends(ch, 0, MESSAGES / 2))
+    senders.spawn(sends(ch, MESSAGES / 2, MESSAGES))
+    senders.join()
+    try! ch.close()
+    pool.join()
+    t.join()
+    print("{} threads: {} {} timeouts {}", threads, GOT.load() == MESSAGES,
+          SUM.load() == MESSAGES * (MESSAGES - 1) / 2, OUTS.load() > 0)
+}
+
+func ahead() {
+    let ch = try! Channel<Int>()
+    let rounds = try! Channel<Int>()
+    let stamp = try! Arc(value: Atomic(0))
+    let epoch = Instant.now()
+    let pool = try! TaskGroup(threads: 2)
+    pool.spawn(stamped(ch, stamp, epoch, rounds))
+    var outs = 0
+    for n in 0..2000 {
+        try! rounds.send(n)
+        let before = epoch.elapsed().as_nanos() as Int
+        let span = 1000 * (n % 37)
+        match try! ch.receive(timeout: Duration.ns(span as UInt64)) {
+            case Value(v) -> assert(v == n, "a message out of turn"),
+            case TimedOut -> {
+                outs += 1
+                assert(try! ch.receive() == n, "a message out of turn")
+                while stamp.value().load() == 0 {}
+                if stamp.value().load() < before + span { let _ = MISSED.fetch_add(1) }
+            }
+        }
+        while stamp.value().load() == 0 {}
+        stamp.value().store(0)
+    }
+    try! rounds.close()
+    pool.join()
+    print("sent ahead and missed: {}, timeouts {}", MISSED.load(), outs > 0)
+}
+
+func main() {
+    for n in 1..=4 { one(n) }
+    ahead()
+}

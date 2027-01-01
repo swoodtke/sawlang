@@ -30,15 +30,18 @@
 //! `send` or a `close` on that channel sets it. In thread context, a
 //! `Thread.spawn` body or a `blocking` function, the same call waits with the
 //! calling thread instead, running that thread's own tasks meanwhile while it
-//! has any (a pair: spec, Blocking functions). Disconnection is
+//! has any (a pair: spec, Blocking functions). `receive(timeout:)` waits the
+//! same ways for a message or a deadline, whichever comes first. Disconnection is
 //! explicit, since a handle carries no sender or receiver role and so no count
 //! of producers exists: a channel nobody closes and nobody sends to is a
 //! deadlock.
 
+import std.duration.{Timed}
 import std.mem.{drop_in_place}
 import std.systemerror.{SystemError}
 import std.task.{__saw_park_channel}
-import std.taskgroup.{__saw_exec_channel_park}
+import std.taskgroup.{__saw_exec_bounded_park, __saw_exec_channel_park, __saw_exec_deadline_passed}
+import std.taskgroup.{__saw_exec_drive_until, __saw_exec_timer_deadline}
 import std.thread.{ThreadEvent, notify_observer}
 
 extern "C" {
@@ -298,6 +301,86 @@ extension Channel<T: Send> {
             return ChannelError.Closed
         }
         move v
+    }
+
+    /// Waits for the next message, for up to `timeout`.
+    ///
+    /// - `Ok(Value(v))`: a message, dequeued.
+    /// - `Ok(TimedOut)`: `timeout` passed with nothing queued. Not a failure:
+    ///   the channel is open, and the next call may wait again.
+    /// - `Err(Closed)`: the channel is closed and everything queued before the
+    ///   close has been handed out.
+    /// - `Err(Cancelled)`: the waiting task was cancelled. A cancelled receive
+    ///   dequeues nothing, whatever else is true.
+    ///
+    /// No message is lost to the deadline. The clock is read before the queue,
+    /// so a message sent before the deadline is found by the last look, and one
+    /// sent after it stays queued for the next receive. A message and a
+    /// deadline that arrive together answer `Value`, and a closed, drained
+    /// channel answers `Err(Closed)` before `TimedOut`. A `timeout` of zero
+    /// looks once without suspending.
+    ///
+    /// The time counts from this call, so a loop that receives again after each
+    /// message restarts it: a caller that must act at a fixed instant keeps that
+    /// instant and passes what is left of it. A wait that has a deadline is
+    /// never reported as a deadlock. A `timeout` past the clock's end waits
+    /// without end.
+    ///
+    /// A task suspends, as `receive()` does, and so does a `main`, which runs
+    /// the executor. In a `Thread.spawn` body or a `blocking` function the
+    /// calling thread waits instead, running its own tasks meanwhile (none need
+    /// exist). That wait has no cancel to answer and needs no gate, so it never
+    /// answers `Cancelled`, `Alloc` or `System`.
+    public func receive(&self, timeout: Duration) -> Result<Timed<T>, ChannelError> {
+        let deadline = __saw_exec_timer_deadline(timeout.as_nanos())
+        while not cancelled() {
+            // The clock is read ahead of the queue, so a message sent before the
+            // deadline is found by the last look.
+            let late = __saw_exec_deadline_passed(deadline)
+            var drained = false
+            if let v = self.take(&var drained) {
+                return Timed<T>.Value(value: move v)
+            }
+            if drained {
+                return ChannelError.Closed
+            }
+            if late {
+                return Timed<T>.TimedOut
+            }
+            __saw_park_channel(self.park_word_until(deadline))
+        }
+        return ChannelError.Cancelled
+    }
+
+    public func receive(&self, timeout: Duration) blocking -> Result<Timed<T>, ChannelError> {
+        let deadline = __saw_exec_timer_deadline(timeout.as_nanos())
+        while {
+            let late = __saw_exec_deadline_passed(deadline)
+            var drained = false
+            if let v = self.take(&var drained) {
+                return Timed<T>.Value(value: move v)
+            }
+            if drained {
+                return ChannelError.Closed
+            }
+            if late {
+                return Timed<T>.TimedOut
+            }
+            self.drive_until(deadline)
+        }
+    }
+
+    // The park word of a wait that also ends at `deadline`. It is made in the
+    // park's own argument (`__saw_exec_bounded_park`).
+    func park_word_until(&self, deadline: UInt64) unsafe -> Int {
+        __saw_exec_bounded_park(self.park_word(), deadline)
+    }
+
+    // A thread's wait until the readiness word is set or `deadline` comes,
+    // which runs the thread's own tasks meanwhile (`__saw_exec_drive_until`).
+    func drive_until(&self, deadline: UInt64) unsafe {
+        let block = self.block
+        __saw_exec_drive_until((&var block[0].ready) as UnsafePointer<Int>, deadline)
     }
 
     // Blocks this thread until the readiness word is set. The waiter counts

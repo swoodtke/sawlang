@@ -1,0 +1,41 @@
+// probe: stated
+// about: `Channel.receive(timeout:)` in a `blocking` main and in a `Thread.spawn` body, programs that run no task, answers `TimedOut`, a message and `Closed`, conformance row K408 (SL-1542)
+// speeds: -O0 -O2
+// leaks: none
+// prints: main alone timed out
+// prints: thread waits timed out
+// prints: main gets value 1
+// prints: thread gets value 2
+// prints: thread closed channel is closed
+// prints: main at once channel is closed
+// The thread's twin, in a program that runs no task.
+import std.channel.{Channel, ChannelError}
+import std.duration.{Timed}
+
+func say(name: String, got: Result<Timed<Int>, ChannelError>) {
+    match got {
+        case Ok(t) -> match t {
+            case Value(v) -> print("{} value {}", name, v),
+            case TimedOut -> print("{} timed out", name)
+        },
+        case Err(e) -> print("{} {}", name, e)
+    }
+}
+
+func main() blocking {
+    let ch = try! Channel<Int>()
+    let back = try! Channel<Int>()
+    say("main alone", ch.receive(timeout: Duration.ms(20)))
+    var t = try! Thread.spawn { [ch, back] in
+        say("thread waits", ch.receive(timeout: Duration.ms(20)))
+        try! back.send(1)
+        say("thread gets", ch.receive(timeout: Duration.secs(20)))
+        say("thread closed", ch.receive(timeout: Duration.secs(20)))
+    }
+    say("main gets", back.receive(timeout: Duration.secs(20)))
+    try! ch.send(2)
+    try! ch.close()
+    t.join()
+    // closed and out of time together: closed is the answer
+    say("main at once", ch.receive(timeout: Duration.ms(0)))
+}

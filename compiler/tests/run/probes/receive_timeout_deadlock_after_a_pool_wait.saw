@@ -1,0 +1,15 @@
+// probe: panics
+// about: once the last timed wait of a pool task has ended and sent nothing, main's wait for good is reported as a deadlock, conformance row K409 (SL-1542)
+// speeds: -O0 -O2
+// prints: gave up
+// panics: deadlock: every task is waiting to receive from a channel
+// The last timed wait of a pool ends and sends nothing: main's wait is then reported.
+import std.channel.{Channel}
+func gives_up(q: Channel<Int>) { let _ = q.receive(timeout: Duration.ms(60)); print("gave up") }
+func main() {
+    let q = try! Channel<Int>()
+    let out = try! Channel<Int>()
+    let pool = try! TaskGroup(threads: 2)
+    pool.spawn(gives_up(q))
+    print(try! out.receive())
+}

@@ -1,0 +1,20 @@
+// probe: panics
+// about: a plain receive that follows a timed one on the same task has no deadline of its own: the deadlock is reported, conformance row K409 (SL-1542)
+// speeds: -O0 -O2
+// prints: waits for good
+// panics: deadlock: every task is waiting to receive from a channel
+// A plain receive after a sleep has no deadline: the deadlock is reported.
+import std.channel.{Channel}
+
+func consume(orders: Channel<Int>) -> Int {
+    sleep(Duration.ms(5))
+    let _ = orders.receive(timeout: Duration.ms(5))
+    print("waits for good")
+    try! orders.receive()
+}
+
+func main() {
+    let g = TaskGroup()
+    let orders = try! Channel<Int>()
+    print(g.spawn(consume(orders)).join())
+}

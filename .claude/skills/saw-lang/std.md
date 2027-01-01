@@ -313,8 +313,9 @@ func main() -> Result<Void, SystemError> {
 
 ## Waiting for several things
 
-One task for each source, one `Channel` of an `enum`, and one `receive()` in the
-program that decides. A key, a signal and the clock:
+One task for each source that waits on its own, one `Channel` of an `enum`, and one
+`receive(timeout:)` in the program that decides, whose timeout is the clock. A key, a
+signal and the clock:
 
 ```saw
 import std.channel.{Channel}
@@ -322,8 +323,9 @@ import std.file.{File}
 import std.signal.{Signal, SignalWatch}
 import std.systemerror.{SystemError, SystemErrorKind}
 import std.terminal.{Terminal}
+import std.time.{Instant}
 
-enum Event { case Key(byte: Int), case Hangup, case Tick, case Ended, case Failed(error: SystemError) }
+enum Event { case Key(byte: Int), case Hangup, case Ended, case Failed(error: SystemError) }
 
 func keys(events: Channel<Event>) {
     var input = File.stdin()
@@ -354,13 +356,7 @@ func hangups(events: Channel<Event>) {
     }
 }
 
-func clock(events: Channel<Event>) {
-    while {
-        sleep(Duration.ms(250))
-        if cancelled() { return }
-        let _ = events.send(Event.Tick)
-    }
-}
+func tick() -> Duration { Duration.ms(250) }
 
 func main() -> Result<Void, SystemError> {
     var input = File.stdin()
@@ -370,39 +366,55 @@ func main() -> Result<Void, SystemError> {
     let group = TaskGroup()
     let reading = group.spawn(keys(events))
     let watching = group.spawn(hangups(events))
-    let ticking = group.spawn(clock(events))
     print("ready")
     var ticks = 0
     var failure: SystemError? = None
+    let start = Instant.now()
+    var due = tick()
     while {
-        match try! events.receive() {
-            case Key(113) -> break,
-            case Key(byte) -> print("key {byte}"),
-            case Hangup -> print("hangup"),
-            case Tick -> { ticks += 1 },
-            case Ended -> break,
-            case Failed(error) -> {
+        // The tick is looked at first and the wait lasts until the next one, so
+        // keys neither put it off nor, in a stream without a gap, stop it.
+        let elapsed = start.elapsed()
+        if elapsed >= due {
+            ticks += 1
+            due = due + tick()
+            continue
+        }
+        match try! events.receive(timeout: due - elapsed) {
+            case Value(Key(113)) -> break,
+            case Value(Key(byte)) -> print("key {byte}"),
+            case Value(Hangup) -> print("hangup"),
+            case Value(Ended) -> break,
+            case Value(Failed(error)) -> {
                 failure = error
                 break
-            }
+            },
+            case TimedOut -> {}                 // the tick is due
         }
     }
     reading.cancel()
     watching.cancel()
-    ticking.cancel()
     if let error = failure { return error }
     print("ticks: {ticks > 0}")
 }
 ```
 
-- Every wait of a task ends when the task is cancelled: `File.read` and
-  `SignalWatch.next` with `Err` of kind `Interrupted`, `Channel.receive` with
-  `Err(Cancelled)`, and `sleep` by returning early, so the loop asks `cancelled()`.
-  An error of another kind is no cancel: send it on, or the program waits for ever.
-  A loop that ignores the error never ends and spins, since a cancelled task's wait
-  answers at once.
-- `Channel` has no `receive(timeout:)` yet, so the clock is a task. `select` over
-  channels stays in SL-396: one channel with an enum does it.
+- Every wait ends at a cancel: `File.read` and `SignalWatch.next` with `Err` of
+  kind `Interrupted`, `Channel.receive` (a timed one too) with `Err(Cancelled)`, and
+  `sleep` by returning early, so a loop around it asks `cancelled()`. An error of
+  another kind is no cancel: send it on, or the program waits for ever. A loop that
+  ignores the error never ends and spins, since a cancelled task's wait answers at once.
+- The clock is the timeout of `receive(timeout:)`, which counts from the call. A
+  timeout that restarts at every event is the mistake: steady typing would put the
+  tick off for ever. Keep the time of the next tick and pass what is left of it, as
+  `main` does above. `select` over channels stays in SL-396: one channel with an
+  enum does it.
+- `receive(timeout:)` answers `Result<Timed<T>, ChannelError>`: `Ok(Value(v))`,
+  `Ok(TimedOut)` (no error, the channel is open), `Err(Closed)` (closed and drained)
+  and `Err(Cancelled)`. A timeout of zero looks once. A cancel wins over everything,
+  then a message, then closed, then the deadline, so a message sent before the
+  deadline is never missed. A wait with a deadline is no deadlock. A thread waits
+  with it too, and needs no task.
 
 For a key and the clock alone, `read(size:, timeout:)` needs no second task:
 

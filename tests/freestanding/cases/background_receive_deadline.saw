@@ -1,0 +1,32 @@
+// A task parked on a channel with a deadline: the drive answers that deadline
+// (`soon`) and not `no-deadline`, and once the clock passes it the task wakes,
+// times out and reports. Without the deadline in the park's answer the drive
+// ends at the park, and the task never wakes.
+//
+// `soon` is a deadline under 150 ms ahead (`fsdrive`); the receive's is 100 ms.
+
+import fscore.*
+import fsdrive
+import std.channel.{Channel}
+import std.task.*
+
+static DEADLINE_MS: UInt64 = 100
+
+func waiter(orders: Channel<Int>) {
+    report("waiter_parks", 1)
+    match try! orders.receive(timeout: Duration.ms(DEADLINE_MS)) {
+        case Value(order) -> report("waiter_got", order),
+        case TimedOut -> report("waiter_timed_out", 1)
+    }
+}
+
+func main() {
+    report("main_entered", 1)
+}
+
+@export("fs_after_main")
+func after_main() {
+    let orders = try! Channel<Int>()
+    let w = Task.spawn(waiter(orders.copy()))
+    w.detach()
+}

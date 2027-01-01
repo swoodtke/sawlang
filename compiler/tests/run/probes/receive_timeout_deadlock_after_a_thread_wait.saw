@@ -1,0 +1,13 @@
+// probe: panics
+// about: once the last timed wait of a thread has ended and sent nothing, main's wait for good is reported as a deadlock, conformance row K409 (SL-1542)
+// speeds: -O0 -O2
+// prints: gave up
+// panics: deadlock: every task is waiting to receive from a channel
+import std.channel.{Channel}
+func main() {
+    let q = try! Channel<Int>()
+    let out = try! Channel<Int>()
+    var t = try! Thread.spawn { [q] in let _ = q.receive(timeout: Duration.ms(60)); print("gave up") }
+    print(try! out.receive())
+    t.join()
+}

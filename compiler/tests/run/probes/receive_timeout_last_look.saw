@@ -1,0 +1,31 @@
+// probe: stated
+// about: a message sent ahead of the deadline is the answer even when the receiver is stopped between its look at the clock and its look at the queue past the deadline, conformance row K407 (SL-1542)
+// speeds: -O0 -O2
+// c helper: receive_timeout_slow_clock.c
+// leaks: none
+// prints: value 5
+// A message sent ahead of the deadline, while the receiver is stopped between its two looks.
+import std.channel.{Channel}
+extern "C" {
+    func usleep(microseconds: UInt32) safe -> Int32
+    func probe_hold_look(nth: Int) safe
+    func probe_open() safe
+}
+func main() blocking {
+    let ch = try! Channel<Int>()
+    let go = try! Channel<Int>()
+    var t = try! Thread.spawn { [ch, go] in
+        let _ = try! go.receive()
+        let _ = usleep(2000)
+        try! ch.send(5)
+        let _ = usleep(400_000)
+        probe_open()
+    }
+    try! go.send(1)
+    probe_hold_look(2)
+    match try! ch.receive(timeout: Duration.ms(300)) {
+        case Value(v) -> print("value {}", v),
+        case TimedOut -> print("timed out")
+    }
+    t.join()
+}

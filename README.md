@@ -690,6 +690,8 @@ modules do.
   element, except in `filter`, whose result is a new vector.
 - **TaskGroup** (prelude), **std.channel**, **std.mutex**, **std.once**:
   cooperative task groups, channels, and the synchronization primitives.
+  `Channel.receive(timeout:)` waits for a message for a time and answers
+  `Timed<T>`, so a timeout is no error.
 - **std.data**: `Data`, a copy-on-write byte buffer.
 - **std.net**: `TcpListener` and `TcpStream`. `accept`, `read`, `read_into` and
   `connect` take an optional `timeout: Duration` and answer `Timed<T>`.

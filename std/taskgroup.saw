@@ -67,7 +67,9 @@ extern "C" {
 // the address's two low bits, which are clear, since each such address is
 // non-null and aligned to at least 4:
 //
-//   tag 0   a channel's readiness word: ready once the word is set
+//   tag 0   a channel's readiness word: ready once the word is set, or, when
+//           the context's `deadline` is nonzero, once the clock reaches it
+//           (`bounded_by`), whichever comes first
 //   tag 1   a thread control block's handshake word: a join, ready once the
 //           thread's exit leaves the word negative
 //   tag 2   an offload job: the job's completion, ready once its C call has
@@ -227,7 +229,7 @@ func park_on(address: Int, tag: Int, what: String) -> Int {
 //
 // ENTRY POINTS:
 //   Channel.park_word
-//   drive_until_set
+//   __saw_exec_drive_until
 //   exec_worker
 //   writer_park_word (std/file.saw)
 public(package) func __saw_exec_channel_park(word: UnsafePointer<Int>) unsafe -> Int {
@@ -245,15 +247,28 @@ public(package) func __saw_exec_lock_park(word: UnsafePointer<Int>) unsafe -> In
     park_on(word as Int, PARK_TAG_LOCK, "a lock waiter's ready word")
 }
 
-// Whether the executor waits on park word `park` by blocking in the reactor's
-// poll until a deadline or a descriptor: a timer, a descriptor, and an
-// offload's completion, whose pipe the poll watches.
-func polls_for(park: Int) -> Bool {
+// Bounds the park the running task makes next, whose word is `park`, by the
+// monotonic instant `deadline`, and answers the word for the park to record.
+// Called in the park's own argument, so no other park comes between: each resume
+// clears the deadline with the park word.
+public(package) func __saw_exec_bounded_park(park: Int, deadline: UInt64) unsafe -> Int {
+    let cx = this_executor()[0].current
+    if cx == 0 {
+        panic("executor: a bounded park made outside a task's turn")
+    }
+    (cx as UnsafePointer<TaskContext>)[0].deadline = deadline
+    park
+}
+
+// Whether the executor waits on park word `park`, with the context's `deadline`
+// `deadline`, by blocking in the reactor's poll until a deadline or a
+// descriptor: a timer, a bounded park, a descriptor, and an offload's
+// completion, whose pipe the poll watches.
+func polls_for(park: Int, deadline: UInt64) -> Bool {
     match park_reason(park) {
-        case Timer -> true,
         case Descriptor -> true,
         case Offload -> true,
-        case _ -> false
+        case _ -> bounded_by(park, deadline)
     }
 }
 
@@ -351,8 +366,10 @@ public struct TaskContext {
     cancel: UnsafePointer<Bool>
     /// The task's identity, for the task backtrace.
     task: Int
-    /// The monotonic instant, in nanoseconds, that the task's timer park, or
-    /// its bounded descriptor park, waits until; 0 when its park has none.
+    /// The monotonic instant, in nanoseconds, that the task's timer park, its
+    /// bounded descriptor park, or its bounded channel park waits until; 0 when
+    /// its park has none. It belongs to one park: each resume clears it with the
+    /// park word.
     ///
     /// It is 64 bits on every target, so a deadline never narrows to fit the
     /// park word. The backend reaches each field by its offset, so the order
@@ -2272,7 +2289,7 @@ func request_cancel(cell: UnsafePointer<TaskCell>) unsafe {
 // resumes at once, a timer's long before its deadline (SL:coroutines §3.1);
 // when it is a timer whose deadline has passed; when it is a bounded
 // descriptor park whose deadline has passed; when it is a channel's
-// readiness word that is set; when it is a join whose thread has exited; and
+// readiness word that is set, or, bounded, whose deadline has passed; when it is a join whose thread has exited; and
 // when it is an offload whose C call has returned. A cancel wakes neither of
 // the last two: a thread cannot be asked to stop and a C call cannot be
 // interrupted, so a woken wait would only park again, at once, until it ends.
@@ -2294,7 +2311,8 @@ func request_cancel(cell: UnsafePointer<TaskCell>) unsafe {
 // reactor (`__saw_exec_lock_wake`). A cancel does not wake it.
 //
 // A channel park registers nothing anywhere: the park word itself is the
-// registration, and every resume overwrites it with `PARK_UNSET` first. It is
+// registration, and every resume overwrites it with `PARK_UNSET` first (and
+// clears the deadline, which a bounded channel park carries beside it). It is
 // read only while its task is live and parked, when the receiver's handle,
 // held in the parked frame, keeps the word allocated.
 //
@@ -2337,7 +2355,11 @@ func park_woken(cx: UnsafePointer<TaskContext>, park: Int) unsafe -> Bool {
     }
     if reason == ParkReason.Channel {
         let word = park_address(park) as UnsafePointer<Int>
-        return __saw_atomic_load_i64_seq_cst(word) != 0
+        if __saw_atomic_load_i64_seq_cst(word) != 0 {
+            return true
+        }
+        let deadline = cx[0].deadline
+        return deadline != 0 && monotonic_now() >= deadline
     }
     reason == ParkReason.Timer && monotonic_now() >= cx[0].deadline
 }
@@ -2593,6 +2615,7 @@ func resume_slot(at: UnsafePointer<GroupCore>, slot: Int, record: UnsafePointer<
     borrow var g[0].slots[slot].active = true
     borrow var g[0].slots[slot].runner = record as Int
     cell[0].park.word = PARK_UNSET
+    cell[0].context.deadline = 0
     cell[0].turn = record[0].drives
     unlock_queue(at)
     let context = (&var cell[0].context) as UnsafePointer<TaskContext>
@@ -3271,7 +3294,7 @@ extension SleepQueue {
 
 // A pass woke nothing: blocks in the reactor's poll, which latches each
 // descriptor that becomes ready, until the earliest deadline among the timers
-// and the bounded descriptor parks off this thread's stack, the drive point's
+// and the bounded descriptor and channel parks off this thread's stack, the drive point's
 // park at `waiter` among them, or with no deadline at all when only unbounded
 // descriptor parks and offloads wait, and answers true; answers false when there is no
 // such park and no channel park either, since every live frame is then on
@@ -3279,8 +3302,8 @@ extension SleepQueue {
 // perform is refused rather than spun on, since nothing here would ever wake
 // it.
 //
-// With no timer or descriptor to wait for and a channel park left, the
-// deadlock walk decides (`check_quiescent`): it reports when nothing in the
+// With no timer, bounded park or descriptor to wait for and an unbounded
+// channel park left, the deadlock walk decides (`check_quiescent`): it reports when nothing in the
 // process can run, and otherwise this blocks in the reactor's poll and
 // answers true, since the word's writer is then code running on another
 // thread: a `Thread.spawn` body or a pool's task, whose `send` and `close`
@@ -3289,7 +3312,8 @@ extension SleepQueue {
 // same way, for the poke its thread's exit makes after it sets the word, and
 // a join or a teardown on a pool driven here (`drive_on_word`) waits for the
 // poke a worker makes once the word is set, and a thread-context receive
-// driven here (`drive_until_set`) for the poke its sender makes. A pool's
+// driven here (`__saw_exec_drive_until`) for the poke its sender makes, or for
+// its deadline, which the poll's own time ends. A pool's
 // frames are its workers' to wait for, and another thread's groups that
 // thread's, so neither is read here.
 func idle(waiter: Int, record: UnsafePointer<ExecutorRecord>) unsafe -> Bool {
@@ -3301,7 +3325,7 @@ func idle(waiter: Int, record: UnsafePointer<ExecutorRecord>) unsafe -> Bool {
         if park_woken(w, park) {
             return true
         }
-        if polls_for(park) {
+        if polls_for(park, w[0].deadline) {
             look.waits = true
             if bounded_by(park, w[0].deadline) {
                 look.earliest = w[0].deadline
@@ -3368,9 +3392,9 @@ func note_park(look: &var IdleLook, cx: UnsafePointer<TaskContext>, lead: &Strin
     if not waits_on(park) {
         refuse_park(&lead, "a task", park)
     }
-    if polls_for(park) {
+    let deadline = cx[0].deadline
+    if polls_for(park, deadline) {
         look.waits = true
-        let deadline = cx[0].deadline
         if bounded_by(park, deadline) && deadline < look.earliest {
             look.earliest = deadline
         }
@@ -3851,8 +3875,9 @@ func thread_waits(record: UnsafePointer<ExecutorRecord>, found: &var LookFound) 
 
 // Whether the park recorded through `cx`, a parked frame's or a resting
 // thread's, has not woken and is ended by running code alone: a channel's
-// readiness word that is clear, a lock waiter's ready word that is clear, or a
-// join's word that is not negative. A parked task holds no lock, so the holder a
+// readiness word that is clear and has no deadline, a lock waiter's ready word
+// that is clear, or a join's word that is not negative. A channel park that a
+// deadline bounds ends by itself, so it is not waiting for good. A parked task holds no lock, so the holder a
 // lock's waiter waits for is code the walk sees running. A thread's join word is
 // set before its exit lowers `RUNNING_THREADS`, which the walk reads first, so a
 // join that has not woken at that point waits for a task, or for a pool's worker
@@ -3860,7 +3885,7 @@ func thread_waits(record: UnsafePointer<ExecutorRecord>, found: &var LookFound) 
 // code that can run, and what it names is never read.
 func waits_for_good(cx: UnsafePointer<TaskContext>, found: &var LookFound) unsafe -> Bool {
     let park = park_word(cx)
-    if not waits_for_word(park) || park_woken(cx, park) {
+    if not waits_for_word(park) || bounded_by(park, cx[0].deadline) || park_woken(cx, park) {
         return false
     }
     if park_reason(park) == ParkReason.Lock {
@@ -3924,11 +3949,12 @@ func check_quiescent(walker: UnsafePointer<ExecutorRecord>, came: Bool) unsafe {
 }
 
 // Whether park word `park` waits until the context's `deadline`: a timer
-// always does, and a descriptor park when its deadline is nonzero.
+// always does, and a descriptor or channel park when its deadline is nonzero.
 func bounded_by(park: Int, deadline: UInt64) -> Bool {
     match park_reason(park) {
         case Timer -> true,
         case Descriptor -> deadline != 0,
+        case Channel -> deadline != 0,
         case _ -> false
     }
 }
@@ -4335,7 +4361,7 @@ func drive_on_word(word: UnsafePointer<Int>) unsafe {
 // `cancel` are the waiter's own locals, `cancel` false for good.
 //
 // ENTRY POINTS:
-//   drive_until_set
+//   __saw_exec_drive_until
 //   drive_on_exit
 //   join_crew
 //   block_on_queue
@@ -4344,20 +4370,32 @@ func word_wait(park: UnsafePointer<Int>, cancel: UnsafePointer<Bool>) unsafe -> 
     TaskContext(park: park, cancel: cancel, task: 0, deadline: 0)
 }
 
-// Runs the calling thread's tasks until the word at `word` is nonzero: a
-// nested sweep whose drive point is parked on that word as a channel's
-// readiness word, so `idle` and the deadlock walk read it as they read any
-// drive point's park. The word's writer pokes the reactor after it writes, so
-// a drive blocked in the poll looks again. A cancel does not end it, as it
-// does not end a join.
+// Runs the calling thread's tasks until the word at `word` is nonzero or, when
+// `deadline` is nonzero, the monotonic clock reaches it: a nested sweep whose
+// drive point is parked on that word as a channel's readiness word, bounded by
+// `deadline`, so `idle` and the deadlock walk read it as they read any drive
+// point's park. The word's writer pokes the reactor after it writes, so a
+// drive blocked in the poll looks again, and a deadline ends the poll itself.
+// A cancel does not end it, as it does not end a join.
 //
-// The frame that asked stays on this thread's stack until the word is set, so
+// The frame that asked stays on this thread's stack until the wait ends, so
 // the waits begun inside the drive, a join's or a teardown's, return first.
-func drive_until_set(word: UnsafePointer<Int>) unsafe {
+//
+// ENTRY POINTS:
+//   drive_until_set
+//   Channel.drive_until
+public(package) func __saw_exec_drive_until(word: UnsafePointer<Int>, deadline: UInt64) unsafe {
     var park = __saw_exec_channel_park(word)
     var cancel = false
-    let context = word_wait((&var park) as UnsafePointer<Int>, (&var cancel) as UnsafePointer<Bool>)
-    sweep(0, -1, 0, (&context) as UnsafeConstPointer<TaskContext> as Int, 0)
+    var context = word_wait((&var park) as UnsafePointer<Int>, (&var cancel) as UnsafePointer<Bool>)
+    context.deadline = deadline
+    sweep(0, -1, 0, (&var context) as UnsafePointer<TaskContext> as Int, 0)
+}
+
+// Runs the calling thread's tasks until the word at `word` is nonzero, with no
+// deadline (`__saw_exec_drive_until`).
+func drive_until_set(word: UnsafePointer<Int>) unsafe {
+    __saw_exec_drive_until(word, 0)
 }
 
 // Joins each of a stopping pool's workers. A worker puts itself back in
@@ -4773,6 +4811,7 @@ func worker_resume(at: UnsafePointer<GroupCore>, slot: Int, record: UnsafePointe
         borrow var g[0].slots[slot].active = true
         borrow var g[0].slots[slot].runner = record as Int
         cell[0].park.word = PARK_UNSET
+        cell[0].context.deadline = 0
         let context = (&var cell[0].context) as UnsafePointer<TaskContext>
         let descriptor = cell[0].descriptor
         unlock_queue(at)
@@ -4842,7 +4881,7 @@ func worker_resume(at: UnsafePointer<GroupCore>, slot: Int, record: UnsafePointe
         // one may next run something long, or wait in place for that very task.
         let polling = queue_changed(at)
         let driven = finished && POOL_DRIVES.load() > 0
-        let unseen = not finished && g[0].slots[slot].bound == 0 && polls_for(cell[0].park.word)
+        let unseen = not finished && g[0].slots[slot].bound == 0 && polls_for(cell[0].park.word, cell[0].context.deadline)
         if driven || (polling && (unseen || (finished && g[0].stopping))) {
             unlock_queue(at)
             poke_reactor()
@@ -5350,6 +5389,7 @@ func drive_frame(descriptor: UnsafePointer<FrameDescriptor>, frame: UnsafePointe
             sweep(0, -1, 0, cx as Int, order)
         }
         words[0].word = PARK_UNSET
+        cx[0].deadline = 0
     }
     steps
 }

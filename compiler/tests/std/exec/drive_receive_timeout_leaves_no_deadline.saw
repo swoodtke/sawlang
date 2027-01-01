@@ -1,0 +1,29 @@
+// A frame `__saw_drive` drives, which makes a timed receive that times out
+// and then a plain one, keeps no deadline from the first: the plain receive
+// waits for the message a sibling task sends, the drive reports two `Pending`,
+// and ends. A drive point that kept the first deadline would read the plain park
+// as bounded and past, resume it at once, and never end (SL-1542).
+import std.channel.{Channel}
+
+func timed_then_plain(orders: Channel<Int>) -> Int {
+    match try! orders.receive(timeout: Duration.ms(5)) {
+        case Value(order) -> order,
+        case TimedOut -> try! orders.receive()
+    }
+}
+
+func sends_late(orders: Channel<Int>) {
+    sleep(Duration.ms(60))
+    try! orders.send(4)
+}
+
+func drive_it(orders: Channel<Int>) -> Int {
+    __saw_drive_steps(timed_then_plain(orders))
+}
+
+func main() {
+    let orders = try! Channel<Int>()
+    let group = TaskGroup()
+    group.spawn(sends_late(orders.copy()))
+    print("pending {}", drive_it(orders))
+}

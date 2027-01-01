@@ -1331,6 +1331,20 @@ TEST_CASES = [
         "expect_clean_exit": True,
     },
     {
+        # A channel park with a deadline is a bounded park: the drive answers its deadline.
+        "name": "background_receive_deadline",
+        "expect_out": ["fs drive n=1", "fs value waiter_parks=1", "fs drive answer=soon", "fs drive n=2",
+                       "fs value waiter_timed_out=1", "fs drive answer=nothing-live", "fs entry status=0"],
+        "expect_clean_exit": True,
+    },
+    {
+        "name": "receive_timeout_values",
+        "expect_out": ["fs check alone_timed_out=1", "fs check floor=1", "fs check value_in_time=1",
+                       "fs check zero_took=1", "fs check short_out=1", "fs check long_got=1",
+                       "fs done receive_timeout_values ok"],
+        "expect_clean_exit": True,
+    },
+    {
         "name": "background_deadlines",
         "expect_out": ["fs drive n=1", "fs drive answer=soon", "fs value quick_done=1", "fs drive answer=later",
                        "fs value slow_done=1", "fs drive answer=nothing-live", "fs entry status=0"],

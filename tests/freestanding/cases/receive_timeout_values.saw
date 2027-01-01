@@ -1,0 +1,36 @@
+// A receive with a deadline in a freestanding image, whose words lie above 2^31 on riscv32: the answers a task sees, a message that is there at a timeout of zero, and two receivers with two deadlines.
+import fscore.*
+import std.channel.{Channel}
+
+extern "C" { func __saw_rt_clock_monotonic_nanos() safe -> Int64 }
+
+func taken(ch: Channel<Int>, ms: Int) -> Int {
+    match try! ch.receive(timeout: Duration.ms(ms as UInt64)) {
+        case Value(v) -> v,
+        case TimedOut -> -1
+    }
+}
+
+func sent(ch: Channel<Int>, ms: Int, v: Int) {
+    sleep(Duration.ms(ms as UInt64))
+    try! ch.send(v)
+}
+
+@export("fs_main")
+func fs_main() unsafe blocking {
+    let ch = try! Channel<Int>()
+    let group = TaskGroup()
+    let begun = __saw_rt_clock_monotonic_nanos()
+    check_value("alone_timed_out", if taken(ch, 20) == -1 { 1 } else { 0 }, 1)
+    check_value("floor", if __saw_rt_clock_monotonic_nanos() - begun >= 20_000_000 { 1 } else { 0 }, 1)
+    group.spawn(sent(ch, 5, 7))
+    check_value("value_in_time", group.spawn(taken(ch, 20_000)).join(), 7)
+    try! ch.send(8)
+    check_value("zero_took", taken(ch, 0), 8)
+    let short = group.spawn(taken(ch, 10))
+    let long = group.spawn(taken(ch, 20_000))
+    group.spawn(sent(ch, 60, 9))
+    check_value("short_out", if short.join() == -1 { 1 } else { 0 }, 1)
+    check_value("long_got", long.join(), 9)
+    finish("receive_timeout_values")
+}

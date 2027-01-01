@@ -43,7 +43,7 @@ scheduler runs there, so a call either blocks the thread or is refused.
 
 | Call | In a task | In thread context |
 |---|---|---|
-| `Channel.receive`, `join`, `Mutex.lock`, `File.lock`, `Command.wait`, `Command.output`, `Child.wait`, `Child.kill`, `Child.terminate`, `Child.output`, a child's `PipeReader` and `PipeWriter`, `File.read(size:)` and `File.write` of a pipe or terminal, `console.read_line`, `console.read_all`, a `blocking` C function | parks (but see pools, above) | blocks the thread |
+| `Channel.receive` (and `receive(timeout:)`), `join`, `Mutex.lock`, `File.lock`, `Command.wait`, `Command.output`, `Child.wait`, `Child.kill`, `Child.terminate`, `Child.output`, a child's `PipeReader` and `PipeWriter`, `File.read(size:)` and `File.write` of a pipe or terminal, `console.read_line`, `console.read_all`, a `blocking` C function | parks (but see pools, above) | blocks the thread |
 | `sleep`, `yield_now`, socket calls, `SignalWatch.next` | parks | refused (`effect.thread-body`, `effect.blocking-body`) |
 
 - **Only some loops give way.** A loop yields by itself every so often in a
@@ -63,6 +63,8 @@ scheduler runs there, so a call either blocks the thread or is refused.
   program panics with `deadlock: …` and a dump of the tasks. With a
   `Thread.spawn` thread in the knot it hangs instead. `dump_tasks()` from
   `std.task` prints the dump.
+  A wait with a deadline (`receive(timeout:)`) is not waiting for good and is never
+  reported; a program that is still stuck after it ends is.
 
 ## Channels
 
@@ -75,6 +77,10 @@ close.
 - `receive` hands out what is queued before it says `Closed`. Nothing closes a
   channel for you: a producer that is done calls `close()`.
 - `try_receive` never waits; `Err(Empty)` is "nothing yet".
+- `receive(timeout: Duration)` returns `Result<Timed<T>, ChannelError>`: `Ok(Value(v))`
+  or `Ok(TimedOut)`, which is no error, and `Err(Closed)` or `Err(Cancelled)`. The time counts from the call: to act at a fixed
+  instant keep it and pass what is left. A wait with a deadline is never reported as
+  a deadlock.
 - `while let x = try? ch.receive() { … }` drains until any error. Match when
   a cancellation must read differently from the end.
 

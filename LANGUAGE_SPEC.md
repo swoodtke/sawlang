@@ -11833,7 +11833,8 @@ the multi-task `TaskGroup` (designs 44/45/52/52b, below).
   pair (see [Pairs](#pairs)): a task suspends while the queue is empty, a
   `Thread.spawn` body blocks its thread, and both answer `Err(Closed)` once the
   channel is closed and drained (a blocked thread's refused wait gate is
-  `Err(Alloc(e))` or `Err(System(e))`, never a panic). `close() -> Result<Void, ChannelError>` is how a producer says it is
+  `Err(Alloc(e))` or `Err(System(e))`, never a panic). `receive(timeout:)` is the
+  same pair with a deadline (below). `close() -> Result<Void, ChannelError>` is how a producer says it is
   finished (design 230, below): there is no sender count to derive it from.
   `T: Send` is enforced on the type at construction.
 
@@ -12814,8 +12815,7 @@ anti-suspension boundary, so it is `sync`) plus `wake_reason(&self) sync -> Int`
   vocabulary, which is design 234 §1's rule for a compound domain enum. It
   renders through the leaf — `the channel could not allocate memory:
   allocation of 64 bytes (align 8) failed`.
-  `ChannelError` is an enum because a receive TIMEOUT is the other legitimate way
-  one of these calls can fail to deliver; that case is reserved, not yet built.
+  A receive that is given a time is the next item.
 
   ```saw
   import std.channel.{Channel}
@@ -12838,8 +12838,69 @@ anti-suspension boundary, so it is `sync`) plus `wake_reason(&self) sync -> Int`
   }
   ```
 
-  There is NO automatic close when the last handle drops, which is the same
-  point restated: roles are uncountable, so there is no last handle to key on.
+- **`receive(timeout: Duration)` waits for a message for a time.** It returns
+  `Result<Timed<T>, ChannelError>`, with `Timed` of `std.duration` (the type the
+  reads with a `timeout:` answer as well), and is a pair like `receive()`. It has
+  four answers:
+
+  | Answer | Meaning |
+  |---|---|
+  | `Ok(Value(v))` | A message, dequeued. |
+  | `Ok(TimedOut)` | The time passed with nothing queued. The channel is open, and the next call may wait again. |
+  | `Err(Closed)` | The channel is closed and everything queued before the close has been handed out. |
+  | `Err(Cancelled)` | The waiting task was cancelled. Nothing was dequeued. |
+
+  A timeout is no error: it is the second case of `Timed`, and `ChannelError`
+  has no case for it. `try` passes the `Result` on and leaves `Value` or
+  `TimedOut` to a `match`.
+
+  ```saw
+  import std.channel.{Channel}
+
+  func main() {
+      let events = try! Channel<Int>()
+      try! events.send(7)
+      match try! events.receive(timeout: Duration.ms(10)) {
+          case Value(n) -> print("got {n}"),
+          case TimedOut -> print("timed out")
+      }
+      match try! events.receive(timeout: Duration.ms(10)) {
+          case Value(n) -> print("got {n}"),
+          case TimedOut -> print("timed out")
+      }
+      try! events.close()
+      match events.receive(timeout: Duration.ms(10)) {
+          case Ok(_) -> print("a message"),
+          case Err(Closed) -> print("closed"),
+          case Err(_) -> print("another error")
+      }
+      // prints: got 7
+      // prints: timed out
+      // prints: closed
+  }
+  ```
+
+  No message is lost to the deadline. The receive reads the clock before the
+  queue, so a message sent before the deadline is found by its last look, and one
+  sent after it stays queued for the next receive. When two things are true
+  together, the first of these answers: a cancel (`Err(Cancelled)`, whatever else
+  is true and with nothing taken), a message (`Value`), a closed and drained
+  channel (`Err(Closed)`), the passed deadline (`TimedOut`). A timeout of zero
+  looks once, without suspending, and answers `Value`, `Err(Closed)` or
+  `TimedOut`, never `Err(Empty)`. A timeout past the end of the clock waits
+  without end, and still counts as a wait with a deadline.
+
+  The time counts from the call, so a loop that receives again after each message
+  restarts it. A caller that must act at a fixed instant keeps that instant and
+  passes what is left of it (see [Waiting for several
+  things](#waiting-for-several-things)). A task suspends, as `receive()` does,
+  and so does a `main`. In a `Thread.spawn` body or a `blocking` function the
+  calling thread waits instead, running its own cooperative tasks meanwhile when
+  it has any, and none need exist. That wait answers neither `Cancelled` nor
+  `Alloc` nor `System`, since a thread has no cancel to answer and the wait needs
+  no gate.
+- There is NO automatic close when the last handle drops: a handle carries no
+  sender or receiver role, so there is no last sender to key on.
   A channel nobody closes and nobody sends to is a deadlock, and the executor
   reports it (below) rather than waiting forever. A split
   `Sender<T>`/`Receiver<T>` surface, which would make disconnection automatic
@@ -12858,6 +12919,11 @@ anti-suspension boundary, so it is `sync`) plus `wake_reason(&self) sync -> Int`
     task group 1 slot 0 gen 1 channel-parked
       at worker.saw:5 in consume
   ```
+
+  **A wait with a deadline does not wait for good.** A task parked in
+  `receive(timeout:)` continues when the time passes, so it counts as one that
+  can run: it ends the walk, as a sleeping task does, and a program whose other
+  tasks all wait for good is reported once no such wait is left.
 
   The report is decided by elimination, never by counting resumes: design 127's
   op budget force-yields a long computation exactly the way a permanent wait
@@ -13432,8 +13498,8 @@ context instead, and its tasks are paused whenever `main` is blocked in a
 `blocking` call, so a call that waits on something one of those tasks would
 produce, before the join, never returns. The waits std makes there are not
 such calls: a pool's `join()` and `Deinit`, and in thread context
-`Task.join()`, `Thread.join()` and `Channel.receive()`, run the thread's
-tasks while it has any (see [Cooperative
+`Task.join()`, `Thread.join()` and `Channel.receive()`, with a timeout or
+without, run the thread's tasks while it has any (see [Cooperative
 tasks](#cooperative-tasks-taskgroup), *Multi-threaded execution*).
 `Command.wait()`, `Child.wait()`, `Child.wait_first(children:)`, `Child.wait_change()`, `Child.wait_first_change(children:)`, `Child.kill()`, the reads, writes and `output()` of a
 child's pipes, `File.read(size:)`, `File.write()`, and
@@ -13471,7 +13537,7 @@ redundant, the way `constexpr sync` is, and a `sync` function may call a
 ##### Pairs
 
 One operation may need to suspend in a task and block in a thread;
-`Channel.receive`, `Thread.join`, `Task.join`, `TaskGroup.join`,
+`Channel.receive` (with and without `timeout:`), `Thread.join`, `Task.join`, `TaskGroup.join`,
 `Command.wait`, `Child.wait`, `Child.wait_change`, `Child.kill`, `File.read(size:)` and `File.write`
 are among std's. It is declared
 twice: the DEFAULT declaration, and a `blocking` TWIN with the same signature.
@@ -14701,10 +14767,11 @@ function returns.
 
 A program with a screen or a prompt waits for whichever comes first: a key, a
 signal, a time or a word from another task. Saw has one way to wait, the park of
-a task, so the program gives each source a task of its own and one `Channel`
-that carries what they find. An `enum` says which source spoke. One
-`receive()` then sees the events in the order they happened, and nothing a task
-found is lost while another is handled.
+a task, so the program gives each source that has a wait of its own a task, and
+one `Channel` carries what they find. An `enum` says which source spoke. One
+`receive(timeout:)` then sees the events in the order they happened, nothing a
+task found is lost while another is handled, and the time is its timeout: the
+clock needs no task.
 
 ```saw
 import std.channel.{Channel}
@@ -14712,8 +14779,9 @@ import std.file.{File}
 import std.signal.{Signal, SignalWatch}
 import std.systemerror.{SystemError, SystemErrorKind}
 import std.terminal.{Terminal}
+import std.time.{Instant}
 
-enum Event { case Key(byte: Int), case Hangup, case Tick, case Ended, case Failed(error: SystemError) }
+enum Event { case Key(byte: Int), case Hangup, case Ended, case Failed(error: SystemError) }
 
 func keys(events: Channel<Event>) {
     var input = File.stdin()
@@ -14744,13 +14812,7 @@ func hangups(events: Channel<Event>) {
     }
 }
 
-func clock(events: Channel<Event>) {
-    while {
-        sleep(Duration.ms(250))
-        if cancelled() { return }
-        let _ = events.send(Event.Tick)
-    }
-}
+func tick() -> Duration { Duration.ms(250) }
 
 func main() -> Result<Void, SystemError> {
     var input = File.stdin()
@@ -14760,45 +14822,58 @@ func main() -> Result<Void, SystemError> {
     let group = TaskGroup()
     let reading = group.spawn(keys(events))
     let watching = group.spawn(hangups(events))
-    let ticking = group.spawn(clock(events))
     print("ready")
     var ticks = 0
     var failure: SystemError? = None
+    let start = Instant.now()
+    var due = tick()
     while {
-        match try! events.receive() {
-            case Key(113) -> break,
-            case Key(byte) -> print("key {byte}"),
-            case Hangup -> print("hangup"),
-            case Tick -> { ticks += 1 },
-            case Ended -> break,
-            case Failed(error) -> {
+        // The tick is looked at first and the wait lasts until the next one, so
+        // keys neither put it off nor, in a stream without a gap, stop it.
+        let elapsed = start.elapsed()
+        if elapsed >= due {
+            ticks += 1
+            due = due + tick()
+            continue
+        }
+        match try! events.receive(timeout: due - elapsed) {
+            case Value(Key(113)) -> break,
+            case Value(Key(byte)) -> print("key {byte}"),
+            case Value(Hangup) -> print("hangup"),
+            case Value(Ended) -> break,
+            case Value(Failed(error)) -> {
                 failure = error
                 break
-            }
+            },
+            case TimedOut -> {}                 // the tick is due
         }
     }
     reading.cancel()
     watching.cancel()
-    ticking.cancel()
     if let error = failure { return error }
     print("ticks: {ticks > 0}")
 }
 ```
 
-Each task ends when it is cancelled, and each wait says so differently:
+Every wait ends at a cancel, each in its own way:
 
 - `File.read` and `SignalWatch.next` return an `Err` of kind `Interrupted`.
-- `Channel.receive` returns `Err(Cancelled)`.
-- `sleep` returns early and sets no error, so the loop asks `cancelled()`.
+- `Channel.receive` returns `Err(Cancelled)`, with a timeout too.
+- `sleep` returns early and sets no error, so a loop around it asks `cancelled()`.
 
 A loop must end on that answer. One that ignores it asks again, and a wait of a
 cancelled task answers at once, so the loop never ends and spins. A cancel takes
 nothing: a key that arrives after the cancel is there for the next read of the
-terminal. An error of another kind is no cancel. The task sends it on, since one
-that returned without a word would leave the program waiting for its keys. The
-task with the clock is the whole of the clock. `Channel` has no
-`receive(timeout:)` yet, and `select` over several channels belongs to the
-language (SL-396), where one channel and an enum do it today.
+terminal. An error of another kind is no cancel. The task sends it on, and `main`
+ends with it, since one that returned without a word would leave the program
+waiting for its keys.
+
+The timeout of `receive(timeout:)` counts from the call. A program that passed
+the whole period each time would put the tick off at every key, and a screen
+typed on steadily would never be drawn. `main` keeps the time of its next tick
+and passes what is left of it, so keys do not move the tick. `select` over
+several channels belongs to the language (SL-396); one channel and an enum do it
+today.
 
 The raw terminal gives each key as it is typed (`Terminal.raw()`), so
 `read(size: 1)` returns one key, and `q` ends the loop here. The `RawTerminal`

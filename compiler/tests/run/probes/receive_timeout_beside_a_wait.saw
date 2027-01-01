@@ -1,0 +1,23 @@
+// probe: stated
+// about: main waits for a channel for good while a pool task waits for one by the clock: no deadlock is reported, and the task's deadline ends it, conformance rows K408 and K409 (SL-1542)
+// speeds: -O0 -O2
+// leaks: none
+// prints: got 7
+// main waits for good, a pool's task waits by the clock: no deadlock.
+import std.channel.{Channel}
+
+func late(quiet: Channel<Int>, out: Channel<Int>) {
+    match try! quiet.receive(timeout: Duration.ms(80)) {
+        case Value(v) -> try! out.send(v),
+        case TimedOut -> try! out.send(7)
+    }
+}
+
+func main() {
+    let quiet = try! Channel<Int>()
+    let out = try! Channel<Int>()
+    let pool = try! TaskGroup(threads: 2)
+    pool.spawn(late(quiet, out))
+    print("got {}", try! out.receive())
+    pool.join()
+}

@@ -1,0 +1,22 @@
+// probe: stated
+// about: a thread that waits with `Channel.receive(timeout:)` runs its own tasks meanwhile, one that waits by the clock among them, conformance row K408 (SL-1542)
+// speeds: -O0 -O2
+// leaks: none
+// prints: task timed out
+// prints: got 3
+// prints: out
+// A thread's timed wait runs its own tasks meanwhile, a timed one among them.
+import std.channel.{Channel}
+func quiet(q: Channel<Int>, out: Channel<Int>) {
+    let _ = q.receive(timeout: Duration.ms(10))
+    print("task timed out")
+    try! out.send(3)
+}
+func main() blocking {
+    let q = try! Channel<Int>()
+    let out = try! Channel<Int>()
+    let g = TaskGroup()
+    g.spawn(quiet(q, out))
+    match try! out.receive(timeout: Duration.secs(20)) { case Value(v) -> print("got {}", v), case TimedOut -> print("out") }
+    match try! out.receive(timeout: Duration.ms(10)) { case Value(v) -> print("got {}", v), case TimedOut -> print("out") }
+}

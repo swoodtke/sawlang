@@ -288,7 +288,9 @@ func thread_finished() unsafe {
 // A channel reports the two word events with its readiness word's address:
 // `AwaitWord` from a thread-context receive, ahead of blocking the thread
 // until the word is nonzero, and `WordSet` from a send or a close, after it
-// writes the word, which a parked task or another thread's wait may watch.
+// writes the word, which a parked task or another thread's wait may watch. A
+// timed receive in thread context waits through the executor alone
+// (`__saw_exec_drive_until`) and never asks `AwaitWord`.
 public(package) enum ThreadEvent {
     case ExitBegins,
     case ExitPublished,
@@ -306,7 +308,9 @@ public(package) enum ThreadEvent {
 // after its write to a word needs no wake either: every thread that waits
 // inside the executor installed the observer, or saw it installed, before its
 // last look at the word, all sequentially consistent, so that look sees the
-// write.
+// write. A timed receive's wait is one of them: its drive point enters the
+// executor, which installs the observer, ahead of the drive point's own look
+// at the word.
 static THREAD_OBSERVER: Atomic<Int> = Atomic(0)
 
 // Installs `observer`, once per process: the executor's call as it makes its

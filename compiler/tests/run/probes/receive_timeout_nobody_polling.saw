@@ -1,0 +1,58 @@
+// probe: stated
+// about: a pool whose only event to come is one timed receive's deadline, with its other workers asleep and no limit on any poll, while threads are made and end beside it and are stopped at random between a wake and what they do with it: the deadline is watched by some thread and every receive answers `TimedOut`, conformance row K408 (SL-1542)
+// speeds: -O0 -O2
+// c helper: woken_thread_held.c
+// prints: 1 thread: every deadline arrived
+// prints: 2 threads: every deadline arrived
+// prints: 3 threads: every deadline arrived
+// prints: 4 threads: every deadline arrived
+// leaks: none
+// A deadline that no thread watches is a hang, which the helper's alarm ends: the
+// task's only way out is the clock, and nothing else in the program ever sends.
+import std.channel.{Channel}
+
+extern "C" {
+    func probe_delay_all(seed: Int32) safe
+    func probe_limit_no_poll() safe
+}
+
+static MOST_THREADS: Int = 4
+static ROUNDS: Int = 12
+static DEADLINE_MS: UInt64 = 5
+static CHURN: Int = 6
+
+static TIMED_OUT: Atomic<Int> = Atomic(0)
+
+func gives_up(quiet: Channel<Int>) {
+    match try! quiet.receive(timeout: Duration.ms(DEADLINE_MS)) {
+        case Value(_) -> { },
+        case TimedOut -> { let _ = TIMED_OUT.fetch_add(1) }
+    }
+}
+
+// Threads that come and go while the pool's workers look and sleep.
+func churn() blocking {
+    for _ in 0..CHURN {
+        var t = try! Thread.spawn { }
+        t.join()
+    }
+}
+
+func round(threads: Int) blocking {
+    let quiet = try! Channel<Int>()
+    let pool = try! TaskGroup(threads: threads)
+    pool.spawn(gives_up(quiet))
+    churn()
+    pool.join()
+}
+
+func main() blocking {
+    probe_limit_no_poll()
+    for threads in 1..=MOST_THREADS {
+        TIMED_OUT.store(0)
+        probe_delay_all(threads as Int32)
+        for _ in 0..ROUNDS { round(threads) }
+        let all = if TIMED_OUT.load() == ROUNDS { "every deadline arrived" } else { "a deadline was lost" }
+        print("{threads} {if threads == 1 { "thread" } else { "threads" }}: {all}")
+    }
+}

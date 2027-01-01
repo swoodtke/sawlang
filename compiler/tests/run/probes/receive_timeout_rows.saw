@@ -1,0 +1,96 @@
+// probe: stated
+// about: `Channel.receive(timeout:)` in a task answers its four things (a message, `TimedOut`, `Closed`, `Cancelled`), takes a message that is there at a timeout of zero, does not wrap at the end of the clock, leaves a message to the receiver whose deadline is longer, and keeps no deadline for the plain receive that follows a sleep, conformance rows K407 and K408 (SL-1542)
+// speeds: -O0 -O2
+// leaks: none
+// prints: alone timed out
+// prints: floor true
+// prints: zero full value 1
+// prints: zero empty timed out
+// prints: in time value 2
+// prints: far value 3
+// prints: short timed out
+// prints: long value 4
+// prints: cancelled the receiving task was cancelled
+// prints: queued value 5
+// prints: closed channel is closed
+// prints: closed at once channel is closed
+// prints: plain 6
+// The rules, one line each.
+import std.channel.{Channel, ChannelError}
+import std.duration.{Timed}
+import std.task.{yield_now}
+import std.time.{Instant}
+
+func say(name: String, got: Result<Timed<Int>, ChannelError>) {
+    match got {
+        case Ok(t) -> match t {
+            case Value(v) -> print("{} value {}", name, v),
+            case TimedOut -> print("{} timed out", name)
+        },
+        case Err(e) -> print("{} {}", name, e)
+    }
+}
+
+func wait(name: String, ch: Channel<Int>, ms: Int) {
+    say(name, ch.receive(timeout: Duration.ms(ms as UInt64)))
+}
+
+func send_after(ch: Channel<Int>, ms: Int, v: Int) {
+    sleep(Duration.ms(ms as UInt64))
+    try! ch.send(v)
+}
+
+func close_after(ch: Channel<Int>, ms: Int) {
+    sleep(Duration.ms(ms as UInt64))
+    try! ch.close()
+}
+
+func plain_after_sleep(ch: Channel<Int>) -> Int {
+    sleep(Duration.ms(5))
+    try! ch.receive()
+}
+
+func main() {
+    // alone, with nobody to send: no deadlock, and it ends
+    let alone = try! Channel<Int>()
+    let begun = Instant.now()
+    say("alone", alone.receive(timeout: Duration.ms(30)))
+    let took = begun.elapsed()
+    print("floor {}", took.as_nanos() >= 30_000_000)
+    // a message there already, with no time at all
+    try! alone.send(1)
+    say("zero full", alone.receive(timeout: Duration.ms(0)))
+    say("zero empty", alone.receive(timeout: Duration.ms(0)))
+    // a message in time
+    let g = TaskGroup()
+    g.spawn(send_after(alone, 10, 2))
+    say("in time", alone.receive(timeout: Duration.secs(20)))
+    g.join()
+    // a far deadline does not wrap
+    g.spawn(send_after(alone, 10, 3))
+    say("far", alone.receive(timeout: Duration.ns(UInt64.max)))
+    g.join()
+    // two receivers, two deadlines, one message
+    g.spawn(wait("short", alone, 20))
+    g.spawn(wait("long", alone, 20_000))
+    g.spawn(send_after(alone, 60, 4))
+    g.join()
+    // cancelled
+    let h = g.spawn(wait("cancelled", alone, 20_000))
+    yield_now()
+    h.cancel()
+    h.join()
+    // closed while it waits, drained first
+    try! alone.send(5)
+    g.spawn(close_after(alone, 10))
+    say("queued", alone.receive(timeout: Duration.secs(20)))
+    say("closed", alone.receive(timeout: Duration.secs(20)))
+    // closed and out of time together: closed is the answer
+    say("closed at once", alone.receive(timeout: Duration.ms(0)))
+    g.join()
+    // a plain receive after a sleep keeps no deadline
+    let late = try! Channel<Int>()
+    let p = g.spawn(plain_after_sleep(late))
+    g.spawn(send_after(late, 40, 6))
+    print("plain {}", p.join())
+}
