@@ -1,0 +1,12 @@
+// refuses: member.unknown at 8:8
+// a dot reaches one pointer deep, so a pointer to a pointer names its own pointee first
+// message: one pointer deep, so write `(*p).x`
+
+struct Pt { x: Int }
+
+func read(pp: UnsafePointer<UnsafePointer<Pt>>) unsafe -> Int {
+    pp.x
+}
+
+func main() {
+}

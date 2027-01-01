@@ -1,0 +1,53 @@
+// A dot on a pointer that is lent by an accessor, or is a value of its own: the
+// pointer is copied and its window closed before the pointee is used, and an
+// accessor of the pointee borrows the pointee, so each twin pair `NAME_dot` and
+// `NAME_star` lowers to one body (the lane compares them).
+
+struct Pt: NoCopy { x: Int, tag: Int?, items: Vector<Int> }
+struct Holder { at: UnsafePointer<Pt>, maybe: UnsafePointer<Pt>? }
+struct Bag: NoCopy { held: Vector<Holder> }
+extension Pt {
+    func sum(&self) -> Int { self.x }
+    func shift(&var self, by: Int) { self.x += by }
+    @synthesize(shared)
+    func cell(&var self, i: Int) borrows -> &var Int { lend self.x }
+    func only(&var self, i: Int) borrows -> &var Int { lend self.x }
+}
+extension Bag {
+    @synthesize(shared)
+    func slot(&var self, i: Int) borrows -> &var Holder { lend self.held[i] }
+}
+func bump(n: &var Int) { n += 1 }
+func element_method_dot(v: &Vector<UnsafePointer<Pt>>) unsafe -> Int { v[0].sum() }
+func element_method_star(v: &Vector<UnsafePointer<Pt>>) unsafe -> Int { (*v[0]).sum() }
+func element_var_method_dot(v: &Vector<UnsafePointer<Pt>>) unsafe { v[0].shift(by: 1) }
+func element_var_method_star(v: &Vector<UnsafePointer<Pt>>) unsafe { (*v[0]).shift(by: 1) }
+func element_take_dot(v: &Vector<UnsafePointer<Pt>>) unsafe -> Int? { v[0].tag.take() }
+func element_take_star(v: &Vector<UnsafePointer<Pt>>) unsafe -> Int? { (*v[0]).tag.take() }
+func field_method_dot(v: &Vector<Holder>) unsafe { v[0].at.shift(by: 1) }
+func field_method_star(v: &Vector<Holder>) unsafe { (*v[0].at).shift(by: 1) }
+func field_borrow_dot(v: &Vector<Holder>) unsafe { borrow let r = v[0].at.items { let _ = r.len() } }
+func field_borrow_star(v: &Vector<Holder>) unsafe { borrow let r = (*v[0].at).items { let _ = r.len() } }
+func field_if_dot(v: &Vector<Holder>) unsafe { if borrow var r = v[0].at.tag { r = 1 } }
+func field_if_star(v: &Vector<Holder>) unsafe { if borrow var r = (*v[0].at).tag { r = 1 } }
+func field_for_dot(v: &Vector<Holder>) unsafe { for i in v[0].at.items { let _ = i } }
+func field_for_star(v: &Vector<Holder>) unsafe { for i in (*v[0].at).items { let _ = i } }
+func accessor_read_dot(b: &Bag) unsafe -> Int { b.slot(0).at.x }
+func accessor_read_star(b: &Bag) unsafe -> Int { (*b.slot(0).at).x }
+func accessor_store_dot(b: &Bag) unsafe { b.slot(0).at.x = 4 }
+func accessor_store_star(b: &Bag) unsafe { (*b.slot(0).at).x = 4 }
+func accessor_borrow_dot(b: &Bag) unsafe { borrow var r = b.slot(0).at.items { r.clear() } }
+func accessor_borrow_star(b: &Bag) unsafe { borrow var r = (*b.slot(0).at).items { r.clear() } }
+func cell_read_dot(p: UnsafePointer<Pt>) unsafe -> Int { p.cell(0) }
+func cell_read_star(p: UnsafePointer<Pt>) unsafe -> Int { (*p).cell(0) }
+func cell_store_dot(p: UnsafePointer<Pt>) unsafe { p.cell(0) = 3 }
+func cell_store_star(p: UnsafePointer<Pt>) unsafe { (*p).cell(0) = 3 }
+func cell_bump_dot(p: UnsafePointer<Pt>) unsafe { bump(&var p.cell(0)) }
+func cell_bump_star(p: UnsafePointer<Pt>) unsafe { bump(&var (*p).cell(0)) }
+func only_read_dot(p: UnsafePointer<Pt>) unsafe -> Int { (p + 1).only(0) }
+func only_read_star(p: UnsafePointer<Pt>) unsafe -> Int { (*(p + 1)).only(0) }
+func element_cell_dot(v: &Vector<UnsafePointer<Pt>>) unsafe { v[0].cell(0) += 3 }
+func element_cell_star(v: &Vector<UnsafePointer<Pt>>) unsafe { (*v[0]).cell(0) += 3 }
+func hop_method_only(h: &Holder) unsafe { h.maybe?.shift(by: 1) }
+func hop_store_only(v: &Vector<Holder>) unsafe { v[0].maybe?.x = 4 }
+func main() {}

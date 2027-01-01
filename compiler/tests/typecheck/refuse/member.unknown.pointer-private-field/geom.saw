@@ -1,0 +1,8 @@
+public struct Pt {
+    public x: Int
+    private secret: Int
+}
+
+extension Pt {
+    public func hidden(&self) -> Int { self.secret }
+}

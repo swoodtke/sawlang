@@ -1,0 +1,29 @@
+# A dot on a raw pointer selects a member of what the pointer points to, so a
+# field and a method answer with their declarations in the pointee's type.
+=== main.saw
+struct Point {
+    /// How far right.
+    /*d_x*/x: Int,
+    y: Int
+}
+
+extension Point {
+    func /*d_sum*/sum(&self) -> Int { self.x + self.y }
+}
+
+func read(p: UnsafePointer<Point>) unsafe -> Int { p./*u_x*/x + p./*u_sum*/sum() }
+
+func chained(p: UnsafePointer<Point>?) unsafe -> Int? { p?./*u_chained*/x }
+
+func main() {}
+=== steps
+open main.saw
+definition main.saw:u_x -> main.saw:d_x
+definition main.saw:u_sum -> main.saw:d_sum
+definition main.saw:u_chained -> main.saw:d_x
+hover main.saw:u_x
+  | ```saw
+  | x: Int
+  | ```
+  |
+  | How far right.

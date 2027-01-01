@@ -330,7 +330,10 @@ public enum TcAdjustKind: UInt8 {
     case PayloadVar = 14,
     // A distinct alias value read as the type one link up its chain: the
     // representation is one, so nothing is built (design 250).
-    case Project = 15
+    case Project = 15,
+    // A raw pointer read through to its pointee by a dot, as `(*p)` reads it:
+    // the pointer's value is copied and its pointee is the place.
+    case Pointee = 16
 }
 
 // What a funnel position lets a conversion build beyond the exact and

@@ -6,7 +6,7 @@ import sawparse.grammar.{Alt}
 import sawresolve.collect.{res_is_top_level}
 import sawresolve.model.{ResDeclKind}
 import sawtypecheck.conform.{TcSubst}
-import sawtypecheck.model.{TC_TIER_COPY, TcRole}
+import sawtypecheck.model.{TC_TIER_COPY, TcAdjustKind, TcRole}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.signatures.{TcContext}
 // For the extension writing `tier_of_decl`.
@@ -231,6 +231,19 @@ extension TcProgram {
     // Whether `t` is std's `TaskGroup`.
     public func is_task_group(&self, t: Int) -> Bool {
         self.is_nominal_of(t, self.known.task_group)
+    }
+
+    // The pointee type `base`'s dot reads through to, or -1 when it reads no
+    // raw pointer.
+    public func dotted_pointee(&self, base: Int) -> Int {
+        var a = self.adj_head[base]
+        while a >= 0 {
+            if self.adjusts[a].kind == TcAdjustKind.Pointee {
+                return self.adjusts[a].to
+            }
+            a = self.adjusts[a].next
+        }
+        -1
     }
 
     // The declaration of nominal type `t`, or -1.

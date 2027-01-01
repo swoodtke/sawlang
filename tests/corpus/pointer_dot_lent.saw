@@ -1,0 +1,63 @@
+// A dot on a pointer that an accessor lends copies the pointer and lets its
+// container go: a method of the pointee may empty the vector the pointer stood
+// in, a shared container is enough for a write through the pointer, and a `?.`
+// hop reads the optional pointer alone.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// emptied 0 7
+// shared 12
+// hop 13
+// hop store 20
+// accessor 21 21
+// taken 5 none
+
+struct Pt: NoCopy { x: Int, tag: Int? }
+
+struct Holder { at: UnsafePointer<Pt>, maybe: UnsafePointer<Pt>? }
+
+extension Pt {
+    func shift(&var self, by: Int) { self.x += by }
+    func empties(&var self, all: &var Vector<UnsafePointer<Pt>>) unsafe {
+        all.clear()
+        self.x = 7
+    }
+    @synthesize(shared)
+    func cell(&var self) borrows -> &var Int { lend self.x }
+}
+
+func place(value: Pt) unsafe -> UnsafePointer<Pt> {
+    guard let raw = GlobalAllocator().alloc(sizeof<Pt>(), alignof<Pt>()) else {
+        panic("place: allocation failed")
+    }
+    let slot = raw as UnsafePointer<Pt>
+    *slot = move value
+    slot
+}
+
+func shift_first(all: &Vector<UnsafePointer<Pt>>) unsafe { all[0].shift(by: 5) }
+
+func hop(holder: &Holder) unsafe { holder.maybe?.shift(by: 1) }
+
+func hop_store(all: &Vector<Holder>) unsafe { all[0].maybe?.x = 20 }
+
+func raise(n: &var Int) { n += 1 }
+
+func main() unsafe {
+    let p = place(Pt(x: 1, tag: 5))
+    var all: Vector<UnsafePointer<Pt>> = [p]
+    all[0].empties(all: &var all)
+    print("emptied {} {}", all.len(), p.x)
+    try! all.push(p)
+    shift_first(&all)
+    print("shared {}", p.x)
+    let holders: Vector<Holder> = [Holder(at: p, maybe: p)]
+    hop(&holders[0])
+    print("hop {}", p.x)
+    hop_store(&holders)
+    print("hop store {}", p.x)
+    raise(&var holders[0].at.cell())
+    print("accessor {} {}", p.cell(), (p + 0).cell())
+    let taken = all[0].tag.take()
+    print("taken {} {}", taken ?? 0, if p.tag.is_none() { "none" } else { "some" })
+    GlobalAllocator().dealloc(p as UnsafePointer<Int8>, sizeof<Pt>(), alignof<Pt>())
+}

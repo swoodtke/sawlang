@@ -1,0 +1,18 @@
+// refuses: mutability.read-only-pointer at 14:5
+// a store through the accessor of a pointee whose read-only pointer is a value
+// message: and `p + 1` is a read-only pointer
+
+struct Pt { x: Int }
+
+extension Pt {
+    func shift(&var self, by: Int) { self.x += by }
+    @synthesize(shared)
+    func cell(&var self, i: Int) borrows -> &var Int { lend self.x }
+}
+
+func store(p: UnsafeConstPointer<Pt>) unsafe {
+    (p + 1).cell(0) = 3
+}
+
+func main() {
+}

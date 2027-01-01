@@ -1,0 +1,12 @@
+// refuses: transfer.partial-move at 7:13
+// `move *p.id` is a field of the pointee, which no `move` takes
+
+struct Res { id: Int }
+
+func grab(p: UnsafePointer<Res>) unsafe -> Int {
+    let r = move *p.id
+    r
+}
+
+func main() {
+}

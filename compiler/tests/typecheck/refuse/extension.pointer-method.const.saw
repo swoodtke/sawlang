@@ -1,0 +1,10 @@
+// refuses: extension.pointer-method at 5:11
+// the same through a read-only pointer
+// message: write a function that takes the pointer
+
+extension UnsafeConstPointer<T> {
+    func nothing(&self) unsafe -> Int { 2 }
+}
+
+func main() {
+}

@@ -185,7 +185,28 @@ def check_golden_group(failures, counts, write, key, cases, out):
         for line in record.split("\n"):
             if line.startswith(("ERROR\t", "INVARIANT\t")):
                 failures.append("mir golden %s: %s" % (rel(src), line))
+        check_twins(failures, counts, src, record)
         counts[key] = counts.get(key, 0) + 1
+
+
+def check_twins(failures, counts, src, record):
+    """A golden program's functions `NAME_dot` and `NAME_star` lower to one
+    body: a dot on a raw pointer is read as `(*p)` reads it, so `p.x` and
+    `(*p).x` are the same MIR to the letter."""
+    module = os.path.splitext(os.path.basename(src))[0]
+    bodies = {}
+    for m in re.finditer(r"^fn %s\.(\w+)\((.*?)\n}\n" % re.escape(module), record, re.S | re.M):
+        bodies[m.group(1)] = m.group(0)
+    for name, text in sorted(bodies.items()):
+        if not name.endswith("_dot"):
+            continue
+        twin = name[:-len("_dot")] + "_star"
+        if twin not in bodies:
+            failures.append("mir golden %s: %s has no twin %s" % (rel(src), name, twin))
+            continue
+        counts["mir dot twins"] = counts.get("mir dot twins", 0) + 1
+        if text.replace(name, "F", 1) != bodies[twin].replace(twin, "F", 1):
+            failures.append("mir golden %s: %s and %s lower differently" % (rel(src), name, twin))
 
 
 def first_error(record):

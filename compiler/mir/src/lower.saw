@@ -1634,6 +1634,7 @@ extension MirProgram {
             if self.tc.has_alt(hop, Alt.Expr_OptionalMember) && not (lending && innermost) {
                 p = self.chain_hop_payload(p, skip, -1)
             }
+            p = self.pointee_of_payload(self.tc.res.first_node_child(hop), p)
             let holder = self.place_type(p)
             let member = self.member_step(hop, holder)
             if member.kind == MIR_STEP_TUPLE {
@@ -1728,6 +1729,11 @@ extension MirProgram {
         var a = self.tc.adj_head[base]
         while a >= 0 {
             let adj = self.tc.adjusts[a]
+            if adj.kind == TcAdjustKind.Pointee {
+                q = self.pointee_place(MirVal(place: q, fresh: false), adj.to, base)
+                a = adj.next
+                continue
+            }
             if adj.kind != TcAdjustKind.Deref {
                 return q
             }
@@ -2164,8 +2170,27 @@ extension MirProgram {
             },
             case Payload -> self.payload_val(v, u, e, adj.to),
             case PayloadVar -> self.payload_val(v, u, e, adj.to),
-            case Project -> self.projected(v, &adj, u, e)
+            case Project -> self.projected(v, &adj, u, e),
+            case Pointee -> {
+                let q = self.pointee_place(v, adj.to, e)
+                MirVal(place: q, fresh: false)
+            }
         }
+    }
+
+    // THE POINTEE FUNNEL: the place a dot on raw pointer value `v` of
+    // expression `e` names, `(*p)`: the pointer is copied into a temporary
+    // and its pointee, of type `t`, is the place, as `*p` reads it.
+    //
+    // ENTRY POINTS (pointee_place):
+    //     adjust
+    //     prepare_base_before_hop
+    //     base_refs
+    func pointee_place(&var self, v: MirVal, t: Int, e: Int) -> Int {
+        let o = self.transfer(v, TcUse.Copy, e, false)
+        self.hold_operand(o)
+        let p = self.as_place(MirVal(operand: o), e)
+        self.project(p, MirProjKind.Deref, -1, -1, t)
     }
 
     // THE ALIAS PROJECTION FUNNEL: lowered value `v`, of an alias type, read
@@ -3447,6 +3472,57 @@ extension MirProgram {
         let hop = self.prepare_base_before_hop(e, &var steps)
         if hop {
             self.hop_steps(e, &var steps)
+            self.pointee_after_hop(e, &var steps)
+        }
+    }
+
+    // Payload place `p` of base `e`'s `?.` hop, read through to its pointee
+    // when the payload is a raw pointer.
+    func pointee_of_payload(&var self, e: Int, p: Int) -> Int {
+        var hopped = false
+        var a = self.tc.adj_head[e]
+        while a >= 0 {
+            let adj = self.tc.adjusts[a]
+            a = adj.next
+            if adj.kind == TcAdjustKind.Payload || adj.kind == TcAdjustKind.PayloadVar {
+                hopped = true
+            } else if hopped && adj.kind == TcAdjustKind.Pointee {
+                return self.pointee_place(MirVal(place: p, fresh: false), adj.to, e)
+            }
+        }
+        p
+    }
+
+    // Whether the chain from adjustment `a` is reference reads and then a
+    // pointee step.
+    func reads_pointee_first(&self, a: Int) -> Bool {
+        var at = a
+        while at >= 0 {
+            let kind = self.tc.adjusts[at].kind
+            if kind == TcAdjustKind.Pointee {
+                return true
+            }
+            if kind != TcAdjustKind.Deref {
+                return false
+            }
+            at = self.tc.adjusts[at].next
+        }
+        false
+    }
+
+    // The pointee step that follows base `e`'s `?.` hop when the payload is a
+    // raw pointer: the payload is read, copied, and its pointee is the root.
+    func pointee_after_hop(&var self, e: Int, steps: &var Vector<MirStep>) {
+        var a = self.tc.adj_head[e]
+        while a >= 0 {
+            let adj = self.tc.adjusts[a]
+            a = adj.next
+            if adj.kind == TcAdjustKind.Pointee {
+                let v = self.realize_read(&steps, false)
+                let q = self.pointee_place(v, adj.to, e)
+                steps = Vector<MirStep>()
+                self.push_root(&var steps, e, q, false)
+            }
         }
     }
 
@@ -3454,6 +3530,24 @@ extension MirProgram {
     // its caller; whether there is one. An optional assignment tests its hops
     // after its right side, so it takes them here (`lower_chain_write`).
     func prepare_base_before_hop(&var self, e: Int, steps: &var Vector<MirStep>) -> Bool {
+        let first = self.tc.adj_head[e]
+        if first >= 0 && self.reads_pointee_first(first) {
+            // The pointer, read through its references, is read as `*p` reads
+            // its operand, then its pointee is the root of the plan.
+            var v = self.lower_val(e)
+            let u = self.tc.expr_use[e]
+            var at = first
+            while at >= 0 {
+                let adj = self.tc.adjusts[at]
+                at = adj.next
+                if adj.kind == TcAdjustKind.Pointee {
+                    let q = self.pointee_place(v, adj.to, e)
+                    self.push_root(&var steps, e, q, false)
+                    return false
+                }
+                v = self.adjust(v, &adj, u, e)
+            }
+        }
         self.prepare(e, &var steps)
         var a = self.tc.adj_head[e]
         while a >= 0 {

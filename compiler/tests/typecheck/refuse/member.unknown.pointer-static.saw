@@ -1,0 +1,16 @@
+// refuses: member.unknown at 12:7
+// a static method named through a pointer is refused as through a value
+// message: `make` is a static method of `Pt`
+
+struct Pt { x: Int }
+
+extension Pt {
+    static func make() -> Pt { Pt(x: 1) }
+}
+
+func build(p: UnsafePointer<Pt>) unsafe -> Pt {
+    p.make()
+}
+
+func main() {
+}

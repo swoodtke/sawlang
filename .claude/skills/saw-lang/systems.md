@@ -60,13 +60,22 @@ func address() unsafe -> UnsafePointer<Int> {
 }
 ```
 
-- `p[0]` and `*p` are the same place. `p + n` and `p[n]` step by elements; cast
-  to `UnsafePointer<Int8>` for bytes. `p as Int` loses what the optimizer knows
-  about the pointer, so keep it for real address arithmetic.
+- A pointer to one value is `*p`, and a field or method of it is `p.x` and
+  `p.sum()`; `p[i]` is for a pointer to several. `*p`, `p.x` and `p[0]` name the
+  same place. `p + n` and `p[n]` step by elements; cast to `UnsafePointer<Int8>`
+  for bytes. `p as Int` loses what the optimizer knows about the pointer, so keep
+  it for real address arithmetic.
+- **A dot on a raw pointer always reaches what it points to**, as `(*p).x` does,
+  one pointer deep: `p.copy()` and `p.to_string()` are the pointee's, and
+  `pp.x` over a pointer to a pointer is `(*pp).x`. A `&var self` method needs an
+  `UnsafePointer`, a `consumes` one is `(move *p).finish()`. The pointer's own
+  `Copy`, `Printable`, `Equatable` and `Hashable` stay, for generic code and
+  `"{p}"`; an extension that adds a method with a receiver to a
+  pointer is `extension.pointer-method`, so write a function.
 - A non-Copy element moves both ways through an `UnsafePointer`:
-  `p[i] = move value` places it and `move p[i]` takes it. You track which slots
-  are live. `p[i] = value` never destroys what was there, so take a live value
-  out first.
+  `*p = move value` places it and `move *p` takes it (`p[i]` for the i-th). You
+  track which slots are live. `*p = value` never destroys what was there, so take
+  a live value out first.
 - An address must be aligned for `T`. Copy a record at an odd offset into a local
   through a `UInt8` pointer.
 - A pointer into `self` addresses the caller's storage.

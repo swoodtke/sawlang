@@ -1,0 +1,16 @@
+// refuses: mutability.read-only-pointer at 12:5
+// a `&var self` method through a read-only pointer
+// message: through which nothing is written
+
+struct Pt { x: Int }
+
+extension Pt {
+    func shift(&var self, by: Int) { self.x += by }
+}
+
+func shift(p: UnsafeConstPointer<Pt>) unsafe {
+    p.shift(by: 1)
+}
+
+func main() {
+}

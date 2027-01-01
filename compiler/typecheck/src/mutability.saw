@@ -15,7 +15,7 @@ import sawtypecheck.binders.{TcBinder, tc_binder_of, tc_binder_text}
 import sawtypecheck.bodies.{tc_check_bodies}
 import sawtypecheck.checks.{tc_check_unsafe}
 import sawtypecheck.lint.{Lint}
-import sawtypecheck.model.{TC_EFFECT_BORROWS, TC_FLAG_UNSAFE_VAR, TcLend, TcReceiver, TcRole, TcUse}
+import sawtypecheck.model.{TC_EFFECT_BORROWS, TC_FLAG_UNSAFE_VAR, TcAdjustKind, TcLend, TcReceiver, TcRole, TcUse}
 import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.nodetable.{TcNodeTable, tc_node_table}
 import sawtypecheck.program.{TcProgram}
@@ -156,15 +156,18 @@ extension TcProgram {
         while k < n {
             let at = k
             k = k + 1
-            let u = self.expr_use[at]
+            // A pointer a dot reads through is itself only read, and may be any
+            // value: what is borrowed exclusively is its pointee.
+            let pointee = self.borrows_pointee_exclusively(at)
+            let u = if pointee { TcUse.BorrowVar } else { self.expr_use[at] }
             if u != TcUse.Write && u != TcUse.Update && u != TcUse.BorrowVar {
                 continue
             }
-            if skipped[at] || not self.expr_place[at] {
+            if skipped[at] || not (pointee || self.expr_place[at]) {
                 continue
             }
             let statement = self.has_alt(at, Alt.Borrow_Place_Var) || self.has_alt(at, Alt.Borrow_Place_Shared)
-            if not statement && (receivers[at] || not self.is_place_alt(at)) {
+            if not statement && (receivers[at] || not (pointee || self.is_place_alt(at))) {
                 continue
             }
             var verdict = TcWriteVerdict.ok()
@@ -437,6 +440,10 @@ extension TcProgram {
             steps = steps + 1
             if self.has_alt(node, Alt.Expr_Member) || self.has_alt(node, Alt.Expr_TupleIndex) || self.has_alt(node, Alt.Expr_Paren) {
                 node = self.res.first_node_child(node)
+                // A walk stops at the first raw pointer, which place_verdict judged.
+                if self.dotted_pointer(node) {
+                    return true
+                }
                 continue
             }
             let at = self.call_at[node]
@@ -502,7 +509,7 @@ extension TcProgram {
                 continue
             }
             let place = self.res.first_node_child(e)
-            if not (self.has_alt(place, Alt.Expr_Subscript_Single) || self.has_alt(place, Alt.Expr_Subscript_Multi)) {
+            if not (self.has_alt(place, Alt.Expr_Subscript_Single) || self.has_alt(place, Alt.Expr_Subscript_Multi) || self.has_alt(place, Alt.Expr_Deref)) {
                 continue
             }
             let pointer = self.res.first_node_child(place)
@@ -532,7 +539,10 @@ extension TcProgram {
             try! msg.append(", or copy the value by dropping the `move`")
         } else if self.established_tier(t).equals("ExplicitCopy") {
             try! msg.append(", or copy the value with `")
+            let deref = self.has_alt(place, Alt.Expr_Deref)
+            try! msg.append(if deref { "(" } else { "" })
             try! msg.append(text)
+            try! msg.append(if deref { ")" } else { "" })
             try! msg.append(".copy()`")
         }
         self.refuse_in(m, e, verdict.reason.rule(), msg.build())
@@ -598,11 +608,12 @@ extension TcProgram {
                 continue
             }
             let receiver = self.call_receiver(e)
-            if receiver < 0 || not self.is_place_alt(receiver) {
+            let pointee = receiver >= 0 && self.dotted_pointer(receiver)
+            if receiver < 0 || not (pointee || self.is_place_alt(receiver)) {
                 continue
             }
             let receiver_type = self.expr_types[receiver]
-            if not self.expr_place[receiver] && not self.is_reference(receiver_type) {
+            if not pointee && not self.expr_place[receiver] && not self.is_reference(receiver_type) {
                 continue
             }
             let verdict = self.place_verdict(receiver, &var tables)
@@ -704,6 +715,10 @@ extension TcProgram {
     func place_verdict(&var self, e: Int, tables: &var TcMutTables) -> TcWriteVerdict {
         if e < 0 {
             return TcWriteVerdict.ok()
+        }
+        // The pointee a dot names is judged by the pointer's own type.
+        if self.dotted_pointer(e) {
+            return self.pointee_verdict(e) ?? TcWriteVerdict.ok()
         }
         // A range view writes where its base does, as an element does.
         if self.is_range_view(e) {
@@ -808,10 +823,26 @@ extension TcProgram {
             return TcWriteVerdict.ok()
         }
         let receiver_type = self.expr_types[receiver]
-        if not self.expr_place[receiver] && not self.is_reference(receiver_type) {
+        if not self.expr_place[receiver] && not self.is_reference(receiver_type) && not self.dotted_pointer(receiver) {
             return TcWriteVerdict.ok()
         }
         self.place_verdict(receiver, &var tables)
+    }
+
+    // The type of `e` before a dot reads it through to its pointee, which is
+    // the pointer's own, or its final type where no dot does.
+    func pointer_type(&self, e: Int) -> Int {
+        var t = self.expr_types[e]
+        var a = self.adj_head[e]
+        while a >= 0 {
+            let adj = self.adjusts[a]
+            if adj.kind == TcAdjustKind.Pointee {
+                return t
+            }
+            t = adj.to
+            a = adj.next
+        }
+        self.final_type(e)
     }
 
     // THE raw-pointer step of the funnel: whether the pointee of pointer
@@ -826,7 +857,7 @@ extension TcProgram {
     //     exclusive_borrow_ok (an accessor's receiver)
     //     check_pointee_moves (a spelled `move`'s operand)
     func pointee_verdict(&self, e: Int) -> TcWriteVerdict? {
-        var t = self.final_type(e)
+        var t = self.pointer_type(e)
         let r = self.referent(t)
         if r >= 0 {
             t = r
@@ -1248,7 +1279,7 @@ extension TcProgram {
     // Names pointer expression `at` as the read-only pointer that refuses,
     // with its type.
     func append_read_only_pointer(&var self, msg: &var StringBuilder, at: Int) {
-        var t = self.final_type(at)
+        var t = self.pointer_type(at)
         if self.is_reference(t) {
             t = self.deref_type(t)
         }

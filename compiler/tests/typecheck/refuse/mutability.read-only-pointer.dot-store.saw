@@ -1,0 +1,12 @@
+// refuses: mutability.read-only-pointer at 8:5
+// a dot on a read-only pointer reads and never writes
+// message: this assignment writes `p.x`, and `p` is a read-only pointer
+
+struct Pt { x: Int }
+
+func store(p: UnsafeConstPointer<Pt>) unsafe {
+    p.x = 1
+}
+
+func main() {
+}

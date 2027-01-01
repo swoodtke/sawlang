@@ -1,0 +1,1465 @@
+module pointer_dot
+
+fn pointer_dot.Pt.area() -> Int {
+    let _0: Int;  // return
+    let _1: &pointer_dot.Pt;  // self
+    let _2: Int;
+
+    bb0: {
+        _2 = Mul(copy (*_1).x, copy (*_1).y);
+        _0 = move _2;
+        return;
+    }
+}
+
+fn pointer_dot.Pt.sum() -> Int {
+    let _0: Int;  // return
+    let _1: &pointer_dot.Pt;  // self
+    let _2: Int;
+
+    bb0: {
+        _2 = Add(copy (*_1).x, copy (*_1).y);
+        _0 = move _2;
+        return;
+    }
+}
+
+fn pointer_dot.Pt.shift(by: Int) -> Void {
+    let _0: Void;  // return
+    let _1: &var pointer_dot.Pt;  // self
+    let _2: Int;  // param by
+
+    bb0: {
+        (*_1).x = Add(copy (*_1).x, copy _2);
+        return;
+    }
+}
+
+fn pointer_dot.Pt.total() -> Int {
+    let _0: Int;  // return
+    let _1: &pointer_dot.Pt;  // self
+
+    bb0: {
+        _0 = copy (*_1).x;
+        return;
+    }
+}
+
+fn pointer_dot.Pt.gen(other: &T) -> Int {
+    let _0: Int;  // return
+    let _1: &pointer_dot.Pt;  // self
+    let _2: &T;  // param other
+    let _3: &T;
+    let _4: Int;
+    let _5: Int;
+
+    bb0: {
+        _3 = ref(shared, (*_2));
+        _4 = call pointer_dot.Area.area() (owner T) [move _3] -> [return: bb1] suspends when T.Area.area park? site;
+    }
+
+    bb1: {
+        _5 = Add(move _4, copy (*_1).x);
+        _0 = move _5;
+        return;
+    }
+}
+
+fn pointer_dot.Big.finish() -> Int {
+    let _0: Int;  // return
+    let _1: pointer_dot.Big;  // self
+
+    bb0: {
+        _0 = copy _1.n;
+        drop(_1);
+        return;
+    }
+}
+
+fn pointer_dot.Big.count() -> Int {
+    let _0: Int;  // return
+    let _1: &pointer_dot.Big;  // self
+    let _2: &std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+    let _3: Int;
+
+    bb0: {
+        _2 = ref(shared, (*_1).items);
+        _3 = call std.vector.Vector.len() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _2] -> [return: bb1];
+    }
+
+    bb1: {
+        _0 = move _3;
+        return;
+    }
+}
+
+fn pointer_dot.take(n: Int) -> Int {
+    let _0: Int;  // return
+    let _1: Int;  // param n
+
+    bb0: {
+        _0 = copy _1;
+        return;
+    }
+}
+
+fn pointer_dot.bump(n: &var Int) -> Void {
+    let _0: Void;  // return
+    let _1: &var Int;  // param n
+
+    bb0: {
+        (*_1) = Add(copy (*_1), const 1: Int);
+        return;
+    }
+}
+
+fn pointer_dot.look(n: &Int) -> Int {
+    let _0: Int;  // return
+    let _1: &Int;  // param n
+
+    bb0: {
+        _0 = copy (*_1);
+        return;
+    }
+}
+
+fn pointer_dot.sa_dot(p: UnsafePointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = copy _1;
+        _0 = copy (*_2).x;
+        return;
+    }
+}
+
+fn pointer_dot.sa_star(p: UnsafePointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = copy _1;
+        _0 = copy (*_2).x;
+        return;
+    }
+}
+
+fn pointer_dot.sb_dot(p: UnsafePointer<pointer_dot.Pt>) -> Void {
+    let _0: Void;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = copy _1;
+        (*_2).x = const 5: Int;
+        return;
+    }
+}
+
+fn pointer_dot.sb_star(p: UnsafePointer<pointer_dot.Pt>) -> Void {
+    let _0: Void;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = copy _1;
+        (*_2).x = const 5: Int;
+        return;
+    }
+}
+
+fn pointer_dot.sc_dot(p: UnsafePointer<pointer_dot.Pt>) -> Void {
+    let _0: Void;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = copy _1;
+        (*_2).x = Add(copy (*_2).x, const 5: Int);
+        return;
+    }
+}
+
+fn pointer_dot.sc_star(p: UnsafePointer<pointer_dot.Pt>) -> Void {
+    let _0: Void;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = copy _1;
+        (*_2).x = Add(copy (*_2).x, const 5: Int);
+        return;
+    }
+}
+
+fn pointer_dot.sd_dot(p: UnsafePointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+    let _3: &Int;
+    let _4: Int;
+
+    bb0: {
+        _2 = copy _1;
+        _3 = ref(shared, (*_2).x);
+        _4 = call pointer_dot.look(n: &Int) [move _3] -> [return: bb1];
+    }
+
+    bb1: {
+        _0 = move _4;
+        return;
+    }
+}
+
+fn pointer_dot.sd_star(p: UnsafePointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+    let _3: &Int;
+    let _4: Int;
+
+    bb0: {
+        _2 = copy _1;
+        _3 = ref(shared, (*_2).x);
+        _4 = call pointer_dot.look(n: &Int) [move _3] -> [return: bb1];
+    }
+
+    bb1: {
+        _0 = move _4;
+        return;
+    }
+}
+
+fn pointer_dot.se_dot(p: UnsafePointer<pointer_dot.Pt>) -> Void {
+    let _0: Void;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+    let _3: &var Int;
+
+    bb0: {
+        _2 = copy _1;
+        _3 = ref(exclusive, (*_2).x);
+        call pointer_dot.bump(n: &var Int) [move _3] -> [return: bb1];
+    }
+
+    bb1: {
+        return;
+    }
+}
+
+fn pointer_dot.se_star(p: UnsafePointer<pointer_dot.Pt>) -> Void {
+    let _0: Void;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+    let _3: &var Int;
+
+    bb0: {
+        _2 = copy _1;
+        _3 = ref(exclusive, (*_2).x);
+        call pointer_dot.bump(n: &var Int) [move _3] -> [return: bb1];
+    }
+
+    bb1: {
+        return;
+    }
+}
+
+fn pointer_dot.sf_dot(p: UnsafePointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = copy _1;
+        _0 = copy (*_2).inner.v;
+        return;
+    }
+}
+
+fn pointer_dot.sf_star(p: UnsafePointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = copy _1;
+        _0 = copy (*_2).inner.v;
+        return;
+    }
+}
+
+fn pointer_dot.sg_dot(p: UnsafePointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+    let _3: Int;
+
+    bb0: {
+        _2 = copy _1;
+        _3 = const 2: Int;
+        _0 = copy (*_2).inner.items[_3];
+        return;
+    }
+}
+
+fn pointer_dot.sg_star(p: UnsafePointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+    let _3: Int;
+
+    bb0: {
+        _2 = copy _1;
+        _3 = const 2: Int;
+        _0 = copy (*_2).inner.items[_3];
+        return;
+    }
+}
+
+fn pointer_dot.sh_dot(p: UnsafePointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = copy _1;
+        _0 = copy (*_2).pair.0;
+        return;
+    }
+}
+
+fn pointer_dot.sh_star(p: UnsafePointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = copy _1;
+        _0 = copy (*_2).pair.0;
+        return;
+    }
+}
+
+fn pointer_dot.si_dot(p: UnsafePointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+    let _3: &pointer_dot.Pt;
+    let _4: Int;
+
+    bb0: {
+        _2 = copy _1;
+        _3 = ref(shared, (*_2));
+        _4 = call pointer_dot.Pt.sum() (owner pointer_dot.Pt) [move _3] -> [return: bb1];
+    }
+
+    bb1: {
+        _0 = move _4;
+        return;
+    }
+}
+
+fn pointer_dot.si_star(p: UnsafePointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+    let _3: &pointer_dot.Pt;
+    let _4: Int;
+
+    bb0: {
+        _2 = copy _1;
+        _3 = ref(shared, (*_2));
+        _4 = call pointer_dot.Pt.sum() (owner pointer_dot.Pt) [move _3] -> [return: bb1];
+    }
+
+    bb1: {
+        _0 = move _4;
+        return;
+    }
+}
+
+fn pointer_dot.sj_dot(p: UnsafePointer<pointer_dot.Pt>) -> Void {
+    let _0: Void;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+    let _3: &var pointer_dot.Pt;
+
+    bb0: {
+        _2 = copy _1;
+        _3 = ref(exclusive, (*_2));
+        call pointer_dot.Pt.shift(by: Int) (owner pointer_dot.Pt) [move _3, const 1: Int] -> [return: bb1];
+    }
+
+    bb1: {
+        return;
+    }
+}
+
+fn pointer_dot.sj_star(p: UnsafePointer<pointer_dot.Pt>) -> Void {
+    let _0: Void;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+    let _3: &var pointer_dot.Pt;
+
+    bb0: {
+        _2 = copy _1;
+        _3 = ref(exclusive, (*_2));
+        call pointer_dot.Pt.shift(by: Int) (owner pointer_dot.Pt) [move _3, const 1: Int] -> [return: bb1];
+    }
+
+    bb1: {
+        return;
+    }
+}
+
+fn pointer_dot.sk_dot(p: UnsafePointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+    let _3: &pointer_dot.Pt;
+    let _4: Int;
+
+    bb0: {
+        _2 = copy _1;
+        _3 = ref(shared, (*_2));
+        _4 = call pointer_dot.Pt.area() (owner pointer_dot.Pt) [move _3] -> [return: bb1];
+    }
+
+    bb1: {
+        _0 = move _4;
+        return;
+    }
+}
+
+fn pointer_dot.sk_star(p: UnsafePointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+    let _3: &pointer_dot.Pt;
+    let _4: Int;
+
+    bb0: {
+        _2 = copy _1;
+        _3 = ref(shared, (*_2));
+        _4 = call pointer_dot.Pt.area() (owner pointer_dot.Pt) [move _3] -> [return: bb1];
+    }
+
+    bb1: {
+        _0 = move _4;
+        return;
+    }
+}
+
+fn pointer_dot.sl_dot(p: UnsafePointer<pointer_dot.Pt>, q: UnsafePointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;  // param q
+    let _3: UnsafePointer<pointer_dot.Pt>;
+    let _4: UnsafePointer<pointer_dot.Pt>;
+    let _5: &pointer_dot.Pt;
+    let _6: pointer_dot.Pt;
+    let _7: &pointer_dot.Pt;
+    let _8: &pointer_dot.Pt;
+    let _9: Int;
+
+    bb0: {
+        _3 = copy _1;
+        _4 = copy _2;
+        _5 = ref(shared, (*_4));
+        _6 = call builtin copy (owner pointer_dot.Pt) [move _5] -> [return: bb1];
+    }
+
+    bb1: {
+        _7 = ref(shared, _6);
+        _8 = ref(shared, (*_3));
+        _9 = call pointer_dot.Pt.gen(other: &T) (owner pointer_dot.Pt) (inst pointer_dot.Pt) [move _8, move _7] -> [return: bb2];
+    }
+
+    bb2: {
+        _0 = move _9;
+        drop(_6);
+        return;
+    }
+}
+
+fn pointer_dot.sl_star(p: UnsafePointer<pointer_dot.Pt>, q: UnsafePointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;  // param q
+    let _3: UnsafePointer<pointer_dot.Pt>;
+    let _4: UnsafePointer<pointer_dot.Pt>;
+    let _5: &pointer_dot.Pt;
+    let _6: pointer_dot.Pt;
+    let _7: &pointer_dot.Pt;
+    let _8: &pointer_dot.Pt;
+    let _9: Int;
+
+    bb0: {
+        _3 = copy _1;
+        _4 = copy _2;
+        _5 = ref(shared, (*_4));
+        _6 = call builtin copy (owner pointer_dot.Pt) [move _5] -> [return: bb1];
+    }
+
+    bb1: {
+        _7 = ref(shared, _6);
+        _8 = ref(shared, (*_3));
+        _9 = call pointer_dot.Pt.gen(other: &T) (owner pointer_dot.Pt) (inst pointer_dot.Pt) [move _8, move _7] -> [return: bb2];
+    }
+
+    bb2: {
+        _0 = move _9;
+        drop(_6);
+        return;
+    }
+}
+
+fn pointer_dot.sm_only(p: UnsafePointer<pointer_dot.Pt>?) -> Int? {
+    let _0: Int?;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>?;  // param p
+    let _2: Int?;
+    let _3: &UnsafePointer<pointer_dot.Pt>;
+    let _4: UnsafePointer<pointer_dot.Pt>;
+    let _5: Int?;
+
+    bb0: {
+        switch discriminant(_1) -> [Some: bb3, None: bb4];
+    }
+
+    bb1: {
+        _5 = Int?::None;
+        _2 = move _5;
+        goto -> bb2;
+    }
+
+    bb2: {
+        _0 = move _2;
+        return;
+    }
+
+    bb3: {
+        _3 = ref(shared, (_1 as Some).0);
+        _4 = copy (*_3);
+        _2 = Int?::Some(copy (*_4).x);
+        goto -> bb2;
+    }
+
+    bb4: {
+        goto -> bb1;
+    }
+}
+
+fn pointer_dot.sn_dot(p: UnsafePointer<pointer_dot.Node>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Node>;  // param p
+    let _2: UnsafePointer<pointer_dot.Node>;
+    let _3: UnsafePointer<pointer_dot.Node>;
+
+    bb0: {
+        _2 = copy _1;
+        _3 = copy (*_2).next;
+        _0 = copy (*_3).value;
+        return;
+    }
+}
+
+fn pointer_dot.sn_star(p: UnsafePointer<pointer_dot.Node>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Node>;  // param p
+    let _2: UnsafePointer<pointer_dot.Node>;
+    let _3: UnsafePointer<pointer_dot.Node>;
+
+    bb0: {
+        _2 = copy _1;
+        _3 = copy (*_2).next;
+        _0 = copy (*_3).value;
+        return;
+    }
+}
+
+fn pointer_dot.so_dot(p: UnsafeConstPointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafeConstPointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafeConstPointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = copy _1;
+        _0 = copy (*_2).x;
+        return;
+    }
+}
+
+fn pointer_dot.so_star(p: UnsafeConstPointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafeConstPointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafeConstPointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = copy _1;
+        _0 = copy (*_2).x;
+        return;
+    }
+}
+
+fn pointer_dot.sp_dot(p: UnsafePointer<pointer_dot.Wrap<Int>>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Wrap<Int>>;  // param p
+    let _2: UnsafePointer<pointer_dot.Wrap<Int>>;
+
+    bb0: {
+        _2 = copy _1;
+        _0 = copy (*_2).item;
+        return;
+    }
+}
+
+fn pointer_dot.sp_star(p: UnsafePointer<pointer_dot.Wrap<Int>>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Wrap<Int>>;  // param p
+    let _2: UnsafePointer<pointer_dot.Wrap<Int>>;
+
+    bb0: {
+        _2 = copy _1;
+        _0 = copy (*_2).item;
+        return;
+    }
+}
+
+fn pointer_dot.sq_dot(p: UnsafePointer<pointer_dot.Pt>) -> String {
+    let _0: String;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+    let _3: &String;
+    let _4: String;
+
+    bb0: {
+        _2 = copy _1;
+        _3 = ref(shared, (*_2).name);
+        _4 = call std.string.String.copy() (owner String) [move _3] -> [return: bb1];
+    }
+
+    bb1: {
+        _0 = move _4;
+        return;
+    }
+}
+
+fn pointer_dot.sq_star(p: UnsafePointer<pointer_dot.Pt>) -> String {
+    let _0: String;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+    let _3: &String;
+    let _4: String;
+
+    bb0: {
+        _2 = copy _1;
+        _3 = ref(shared, (*_2).name);
+        _4 = call std.string.String.copy() (owner String) [move _3] -> [return: bb1];
+    }
+
+    bb1: {
+        _0 = move _4;
+        return;
+    }
+}
+
+fn pointer_dot.sr_dot(p: UnsafePointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+    let _3: &String;
+    let _4: Int;
+
+    bb0: {
+        _2 = copy _1;
+        _3 = ref(shared, (*_2).name);
+        _4 = call std.string.String.len() (owner String) [move _3] -> [return: bb1];
+    }
+
+    bb1: {
+        _0 = move _4;
+        return;
+    }
+}
+
+fn pointer_dot.sr_star(p: UnsafePointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+    let _3: &String;
+    let _4: Int;
+
+    bb0: {
+        _2 = copy _1;
+        _3 = ref(shared, (*_2).name);
+        _4 = call std.string.String.len() (owner String) [move _3] -> [return: bb1];
+    }
+
+    bb1: {
+        _0 = move _4;
+        return;
+    }
+}
+
+fn pointer_dot.ss_dot(p: UnsafePointer<pointer_dot.Big>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Big>;  // param p
+    let _2: UnsafePointer<pointer_dot.Big>;
+    let _3: &pointer_dot.Big;
+    let _4: Int;
+
+    bb0: {
+        _2 = copy _1;
+        _3 = ref(shared, (*_2));
+        _4 = call pointer_dot.Big.count() (owner pointer_dot.Big) [move _3] -> [return: bb1];
+    }
+
+    bb1: {
+        _0 = move _4;
+        return;
+    }
+}
+
+fn pointer_dot.ss_star(p: UnsafePointer<pointer_dot.Big>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Big>;  // param p
+    let _2: UnsafePointer<pointer_dot.Big>;
+    let _3: &pointer_dot.Big;
+    let _4: Int;
+
+    bb0: {
+        _2 = copy _1;
+        _3 = ref(shared, (*_2));
+        _4 = call pointer_dot.Big.count() (owner pointer_dot.Big) [move _3] -> [return: bb1];
+    }
+
+    bb1: {
+        _0 = move _4;
+        return;
+    }
+}
+
+fn pointer_dot.st_dot(p: UnsafePointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+    let _3: Int;
+
+    bb0: {
+        _2 = copy _1;
+        _3 = call pointer_dot.take(n: Int) [copy (*_2).x] -> [return: bb1];
+    }
+
+    bb1: {
+        _0 = move _3;
+        return;
+    }
+}
+
+fn pointer_dot.st_star(p: UnsafePointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+    let _3: Int;
+
+    bb0: {
+        _2 = copy _1;
+        _3 = call pointer_dot.take(n: Int) [copy (*_2).x] -> [return: bb1];
+    }
+
+    bb1: {
+        _0 = move _3;
+        return;
+    }
+}
+
+fn pointer_dot.su_dot(p: UnsafePointer<pointer_dot.Pt>) -> Int? {
+    let _0: Int?;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = copy _1;
+        _0 = copy (*_2).tag;
+        return;
+    }
+}
+
+fn pointer_dot.su_star(p: UnsafePointer<pointer_dot.Pt>) -> Int? {
+    let _0: Int?;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = copy _1;
+        _0 = copy (*_2).tag;
+        return;
+    }
+}
+
+fn pointer_dot.sv_dot(p: UnsafePointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = copy _1;
+        _0 = copy ((*_2).tag as Some!).0;
+        return;
+    }
+}
+
+fn pointer_dot.sv_star(p: UnsafePointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = copy _1;
+        _0 = copy ((*_2).tag as Some!).0;
+        return;
+    }
+}
+
+fn pointer_dot.sw_dot(p: UnsafePointer<pointer_dot.Pt>) -> Int? {
+    let _0: Int?;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: Int?;
+    let _3: UnsafePointer<pointer_dot.Pt>;
+    let _4: &Int;
+    let _5: &Int;
+    let _6: Int;
+    let _7: Int?;
+
+    bb0: {
+        _3 = copy _1;
+        switch discriminant((*_3).tag) -> [Some: bb3, None: bb4];
+    }
+
+    bb1: {
+        _7 = Int?::None;
+        _2 = move _7;
+        goto -> bb2;
+    }
+
+    bb2: {
+        _0 = move _2;
+        return;
+    }
+
+    bb3: {
+        _4 = ref(shared, ((*_3).tag as Some).0);
+        _5 = ref(shared, (*_4));
+        _6 = call std.numeric.Int.abs() (owner Int) [move _5] -> [return: bb5];
+    }
+
+    bb4: {
+        goto -> bb1;
+    }
+
+    bb5: {
+        _2 = Int?::Some(move _6);
+        goto -> bb2;
+    }
+}
+
+fn pointer_dot.sw_star(p: UnsafePointer<pointer_dot.Pt>) -> Int? {
+    let _0: Int?;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: Int?;
+    let _3: UnsafePointer<pointer_dot.Pt>;
+    let _4: &Int;
+    let _5: &Int;
+    let _6: Int;
+    let _7: Int?;
+
+    bb0: {
+        _3 = copy _1;
+        switch discriminant((*_3).tag) -> [Some: bb3, None: bb4];
+    }
+
+    bb1: {
+        _7 = Int?::None;
+        _2 = move _7;
+        goto -> bb2;
+    }
+
+    bb2: {
+        _0 = move _2;
+        return;
+    }
+
+    bb3: {
+        _4 = ref(shared, ((*_3).tag as Some).0);
+        _5 = ref(shared, (*_4));
+        _6 = call std.numeric.Int.abs() (owner Int) [move _5] -> [return: bb5];
+    }
+
+    bb4: {
+        goto -> bb1;
+    }
+
+    bb5: {
+        _2 = Int?::Some(move _6);
+        goto -> bb2;
+    }
+}
+
+fn pointer_dot.sx_dot(v: &std.vector.Vector<UnsafePointer<pointer_dot.Pt>, std.alloc.GlobalAllocator>) -> Int {
+    let _0: Int;  // return
+    let _1: &std.vector.Vector<UnsafePointer<pointer_dot.Pt>, std.alloc.GlobalAllocator>;  // param v
+    let _2: UnsafePointer<pointer_dot.Pt>;
+    let _3: &UnsafePointer<pointer_dot.Pt>;
+    let _4: &std.vector.Vector<UnsafePointer<pointer_dot.Pt>, std.alloc.GlobalAllocator>;
+    window w0: std.vector.Vector.[](index: Int) shared;
+
+    bb0: {
+        _4 = ref(shared, (*_1));
+        _3 = window_open w0 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<UnsafePointer<pointer_dot.Pt>, std.alloc.GlobalAllocator>) [move _4, const 0: Int] -> [present: bb1];
+    }
+
+    bb1: {
+        _2 = copy (*_3);
+        window_close w0 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<UnsafePointer<pointer_dot.Pt>, std.alloc.GlobalAllocator>) -> [return: bb2];
+    }
+
+    bb2: {
+        _0 = copy (*_2).x;
+        return;
+    }
+}
+
+fn pointer_dot.sx_star(v: &std.vector.Vector<UnsafePointer<pointer_dot.Pt>, std.alloc.GlobalAllocator>) -> Int {
+    let _0: Int;  // return
+    let _1: &std.vector.Vector<UnsafePointer<pointer_dot.Pt>, std.alloc.GlobalAllocator>;  // param v
+    let _2: UnsafePointer<pointer_dot.Pt>;
+    let _3: &UnsafePointer<pointer_dot.Pt>;
+    let _4: &std.vector.Vector<UnsafePointer<pointer_dot.Pt>, std.alloc.GlobalAllocator>;
+    window w0: std.vector.Vector.[](index: Int) shared;
+
+    bb0: {
+        _4 = ref(shared, (*_1));
+        _3 = window_open w0 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<UnsafePointer<pointer_dot.Pt>, std.alloc.GlobalAllocator>) [move _4, const 0: Int] -> [present: bb1];
+    }
+
+    bb1: {
+        _2 = copy (*_3);
+        window_close w0 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<UnsafePointer<pointer_dot.Pt>, std.alloc.GlobalAllocator>) -> [return: bb2];
+    }
+
+    bb2: {
+        _0 = copy (*_2).x;
+        return;
+    }
+}
+
+fn pointer_dot.sy_only(p: UnsafePointer<pointer_dot.Big>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Big>;  // param p
+    let _2: UnsafePointer<pointer_dot.Big>;
+    let _3: Int;
+
+    bb0: {
+        _2 = copy _1;
+        _3 = call pointer_dot.Big.finish() (owner pointer_dot.Big) [move (*_2)] -> [return: bb1];
+    }
+
+    bb1: {
+        _0 = move _3;
+        return;
+    }
+}
+
+fn pointer_dot.Holder.held_dot() -> Int {
+    let _0: Int;  // return
+    let _1: &pointer_dot.Holder;  // self
+    let _2: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = copy (*_1).at;
+        _0 = copy (*_2).x;
+        return;
+    }
+}
+
+fn pointer_dot.Holder.held_star() -> Int {
+    let _0: Int;  // return
+    let _1: &pointer_dot.Holder;  // self
+    let _2: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = copy (*_1).at;
+        _0 = copy (*_2).x;
+        return;
+    }
+}
+
+fn pointer_dot.give(p: UnsafePointer<pointer_dot.Pt>) -> UnsafePointer<pointer_dot.Pt> {
+    let _0: UnsafePointer<pointer_dot.Pt>;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+
+    bb0: {
+        _0 = copy _1;
+        return;
+    }
+}
+
+fn pointer_dot.ca_dot(p: UnsafePointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = call pointer_dot.give(p: UnsafePointer<pointer_dot.Pt>) [copy _1] -> [return: bb1];
+    }
+
+    bb1: {
+        _0 = copy (*_2).x;
+        return;
+    }
+}
+
+fn pointer_dot.ca_star(p: UnsafePointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = call pointer_dot.give(p: UnsafePointer<pointer_dot.Pt>) [copy _1] -> [return: bb1];
+    }
+
+    bb1: {
+        _0 = copy (*_2).x;
+        return;
+    }
+}
+
+fn pointer_dot.cb_dot(p: UnsafePointer<pointer_dot.Pt>) -> Void {
+    let _0: Void;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = call pointer_dot.give(p: UnsafePointer<pointer_dot.Pt>) [copy _1] -> [return: bb1];
+    }
+
+    bb1: {
+        (*_2).x = const 1: Int;
+        return;
+    }
+}
+
+fn pointer_dot.cb_star(p: UnsafePointer<pointer_dot.Pt>) -> Void {
+    let _0: Void;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = call pointer_dot.give(p: UnsafePointer<pointer_dot.Pt>) [copy _1] -> [return: bb1];
+    }
+
+    bb1: {
+        (*_2).x = const 1: Int;
+        return;
+    }
+}
+
+fn pointer_dot.cc_dot(p: UnsafePointer<pointer_dot.Pt>) -> Void {
+    let _0: Void;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+    let _3: &var pointer_dot.Pt;
+
+    bb0: {
+        _2 = call pointer_dot.give(p: UnsafePointer<pointer_dot.Pt>) [copy _1] -> [return: bb1];
+    }
+
+    bb1: {
+        _3 = ref(exclusive, (*_2));
+        call pointer_dot.Pt.shift(by: Int) (owner pointer_dot.Pt) [move _3, const 1: Int] -> [return: bb2];
+    }
+
+    bb2: {
+        return;
+    }
+}
+
+fn pointer_dot.cc_star(p: UnsafePointer<pointer_dot.Pt>) -> Void {
+    let _0: Void;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+    let _3: &var pointer_dot.Pt;
+
+    bb0: {
+        _2 = call pointer_dot.give(p: UnsafePointer<pointer_dot.Pt>) [copy _1] -> [return: bb1];
+    }
+
+    bb1: {
+        _3 = ref(exclusive, (*_2));
+        call pointer_dot.Pt.shift(by: Int) (owner pointer_dot.Pt) [move _3, const 1: Int] -> [return: bb2];
+    }
+
+    bb2: {
+        return;
+    }
+}
+
+fn pointer_dot.cd_dot(p: UnsafePointer<pointer_dot.Pt>) -> Void {
+    let _0: Void;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+    let _3: &var Int;
+
+    bb0: {
+        _2 = call pointer_dot.give(p: UnsafePointer<pointer_dot.Pt>) [copy _1] -> [return: bb1];
+    }
+
+    bb1: {
+        _3 = ref(exclusive, (*_2).x);
+        call pointer_dot.bump(n: &var Int) [move _3] -> [return: bb2];
+    }
+
+    bb2: {
+        return;
+    }
+}
+
+fn pointer_dot.cd_star(p: UnsafePointer<pointer_dot.Pt>) -> Void {
+    let _0: Void;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+    let _3: &var Int;
+
+    bb0: {
+        _2 = call pointer_dot.give(p: UnsafePointer<pointer_dot.Pt>) [copy _1] -> [return: bb1];
+    }
+
+    bb1: {
+        _3 = ref(exclusive, (*_2).x);
+        call pointer_dot.bump(n: &var Int) [move _3] -> [return: bb2];
+    }
+
+    bb2: {
+        return;
+    }
+}
+
+fn pointer_dot.ce_dot(p: UnsafePointer<pointer_dot.Pt>) -> Void {
+    let _0: Void;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = call pointer_dot.give(p: UnsafePointer<pointer_dot.Pt>) [copy _1] -> [return: bb1];
+    }
+
+    bb1: {
+        (*_2).x = Add(copy (*_2).x, const 2: Int);
+        return;
+    }
+}
+
+fn pointer_dot.ce_star(p: UnsafePointer<pointer_dot.Pt>) -> Void {
+    let _0: Void;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = call pointer_dot.give(p: UnsafePointer<pointer_dot.Pt>) [copy _1] -> [return: bb1];
+    }
+
+    bb1: {
+        (*_2).x = Add(copy (*_2).x, const 2: Int);
+        return;
+    }
+}
+
+fn pointer_dot.cf_dot(p: UnsafePointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = Add(copy _1, const 1: Int);
+        _0 = copy (*_2).x;
+        return;
+    }
+}
+
+fn pointer_dot.cf_star(p: UnsafePointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = Add(copy _1, const 1: Int);
+        _0 = copy (*_2).x;
+        return;
+    }
+}
+
+fn pointer_dot.cg_dot(p: UnsafePointer<pointer_dot.Pt>) -> Void {
+    let _0: Void;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+    let _3: &var pointer_dot.Pt;
+
+    bb0: {
+        _2 = Add(copy _1, const 1: Int);
+        _3 = ref(exclusive, (*_2));
+        call pointer_dot.Pt.shift(by: Int) (owner pointer_dot.Pt) [move _3, const 1: Int] -> [return: bb1];
+    }
+
+    bb1: {
+        return;
+    }
+}
+
+fn pointer_dot.cg_star(p: UnsafePointer<pointer_dot.Pt>) -> Void {
+    let _0: Void;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;
+    let _3: &var pointer_dot.Pt;
+
+    bb0: {
+        _2 = Add(copy _1, const 1: Int);
+        _3 = ref(exclusive, (*_2));
+        call pointer_dot.Pt.shift(by: Int) (owner pointer_dot.Pt) [move _3, const 1: Int] -> [return: bb1];
+    }
+
+    bb1: {
+        return;
+    }
+}
+
+fn pointer_dot.ch_dot(p: UnsafePointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: Int;
+    let _3: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = cast(copy _1 as Int);
+        _3 = cast(move _2 as UnsafePointer<pointer_dot.Pt>);
+        _0 = copy (*_3).x;
+        return;
+    }
+}
+
+fn pointer_dot.ch_star(p: UnsafePointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>;  // param p
+    let _2: Int;
+    let _3: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = cast(copy _1 as Int);
+        _3 = cast(move _2 as UnsafePointer<pointer_dot.Pt>);
+        _0 = copy (*_3).x;
+        return;
+    }
+}
+
+fn pointer_dot.ci_dot(p: UnsafePointer<pointer_dot.Pt>?) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>?;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;  // q
+    let _3: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        switch discriminant(_1) -> [Some: bb2, None: bb3];
+    }
+
+    bb1: {
+        return;
+    }
+
+    bb2: {
+        _2 = copy (_1 as Some).0;
+        _3 = copy _2;
+        _0 = copy (*_3).x;
+        goto -> bb1;
+    }
+
+    bb3: {
+        _0 = const 0: Int;
+        goto -> bb1;
+    }
+}
+
+fn pointer_dot.ci_star(p: UnsafePointer<pointer_dot.Pt>?) -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<pointer_dot.Pt>?;  // param p
+    let _2: UnsafePointer<pointer_dot.Pt>;  // q
+    let _3: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        switch discriminant(_1) -> [Some: bb2, None: bb3];
+    }
+
+    bb1: {
+        return;
+    }
+
+    bb2: {
+        _2 = copy (_1 as Some).0;
+        _3 = copy _2;
+        _0 = copy (*_3).x;
+        goto -> bb1;
+    }
+
+    bb3: {
+        _0 = const 0: Int;
+        goto -> bb1;
+    }
+}
+
+fn pointer_dot.cj_dot(h: &pointer_dot.Holder) -> Int {
+    let _0: Int;  // return
+    let _1: &pointer_dot.Holder;  // param h
+    let _2: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = copy (*_1).at;
+        _0 = copy (*_2).x;
+        return;
+    }
+}
+
+fn pointer_dot.cj_star(h: &pointer_dot.Holder) -> Int {
+    let _0: Int;  // return
+    let _1: &pointer_dot.Holder;  // param h
+    let _2: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = copy (*_1).at;
+        _0 = copy (*_2).x;
+        return;
+    }
+}
+
+fn pointer_dot.ck_dot(h: &pointer_dot.Holder) -> Void {
+    let _0: Void;  // return
+    let _1: &pointer_dot.Holder;  // param h
+    let _2: UnsafePointer<pointer_dot.Pt>;
+    let _3: &var pointer_dot.Pt;
+
+    bb0: {
+        _2 = copy (*_1).at;
+        _3 = ref(exclusive, (*_2));
+        call pointer_dot.Pt.shift(by: Int) (owner pointer_dot.Pt) [move _3, const 1: Int] -> [return: bb1];
+    }
+
+    bb1: {
+        return;
+    }
+}
+
+fn pointer_dot.ck_star(h: &pointer_dot.Holder) -> Void {
+    let _0: Void;  // return
+    let _1: &pointer_dot.Holder;  // param h
+    let _2: UnsafePointer<pointer_dot.Pt>;
+    let _3: &var pointer_dot.Pt;
+
+    bb0: {
+        _2 = copy (*_1).at;
+        _3 = ref(exclusive, (*_2));
+        call pointer_dot.Pt.shift(by: Int) (owner pointer_dot.Pt) [move _3, const 1: Int] -> [return: bb1];
+    }
+
+    bb1: {
+        return;
+    }
+}
+
+fn pointer_dot.ref_read(q: &UnsafePointer<pointer_dot.Pt>) -> Int {
+    let _0: Int;  // return
+    let _1: &UnsafePointer<pointer_dot.Pt>;  // param q
+    let _2: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = copy (*_1);
+        _0 = copy (*_2).x;
+        return;
+    }
+}
+
+fn pointer_dot.ref_store(q: &UnsafePointer<pointer_dot.Pt>) -> Void {
+    let _0: Void;  // return
+    let _1: &UnsafePointer<pointer_dot.Pt>;  // param q
+    let _2: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _2 = copy (*_1);
+        (*_2).x = const 3: Int;
+        return;
+    }
+}
+
+fn pointer_dot.ref_method(q: &UnsafePointer<pointer_dot.Pt>) -> Void {
+    let _0: Void;  // return
+    let _1: &UnsafePointer<pointer_dot.Pt>;  // param q
+    let _2: UnsafePointer<pointer_dot.Pt>;
+    let _3: &var pointer_dot.Pt;
+
+    bb0: {
+        _2 = copy (*_1);
+        _3 = ref(exclusive, (*_2));
+        call pointer_dot.Pt.shift(by: Int) (owner pointer_dot.Pt) [move _3, const 1: Int] -> [return: bb1];
+    }
+
+    bb1: {
+        return;
+    }
+}
+
+fn pointer_dot.ref_map(w: &std.vector.Vector<UnsafePointer<pointer_dot.Pt>, std.alloc.GlobalAllocator>) -> Int {
+    let _0: Int;  // return
+    let _1: &std.vector.Vector<UnsafePointer<pointer_dot.Pt>, std.alloc.GlobalAllocator>;  // param w
+    let _2: (&UnsafePointer<pointer_dot.Pt>) -> Int;
+    let _3: &std.vector.Vector<UnsafePointer<pointer_dot.Pt>, std.alloc.GlobalAllocator>;
+    let _4: Result<std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.AllocError>;
+    let _5: &std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+    let _6: Int;
+
+    bb0: {
+        _2 = closure#0 of pointer_dot.ref_map(w: &std.vector.Vector<UnsafePointer<pointer_dot.Pt>, std.alloc.GlobalAllocator>) [];
+        _3 = ref(shared, (*_1));
+        _4 = call std.vector.Vector.map(transform: (&T) -> U) (owner std.vector.Vector<UnsafePointer<pointer_dot.Pt>, std.alloc.GlobalAllocator>) (inst Int) [move _3, move _2] -> [return: bb1];
+    }
+
+    bb1: {
+        _5 = ref(shared, (_4 as Ok!).0);
+        _6 = call std.vector.Vector.len() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _5] -> [return: bb2];
+    }
+
+    bb2: {
+        _0 = move _6;
+        drop(_4);
+        return;
+    }
+}
+
+fn closure#0 of pointer_dot.ref_map(w: &std.vector.Vector<UnsafePointer<pointer_dot.Pt>, std.alloc.GlobalAllocator>) -> Int {
+    let _0: Int;  // return
+    let _1: &();  // env
+    let _2: &UnsafePointer<pointer_dot.Pt>;  // param q
+    let _3: UnsafePointer<pointer_dot.Pt>;
+
+    bb0: {
+        _3 = copy (*_2);
+        _0 = copy (*_3).x;
+        return;
+    }
+}
+
+fn pointer_dot.main() -> Void {
+    let _0: Void;  // return
+
+    bb0: {
+        return;
+    }
+}

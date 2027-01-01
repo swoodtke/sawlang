@@ -1,0 +1,260 @@
+// A dot on a raw pointer reaches what it points to: `p.x`, `p.sum()` and the
+// rest do what `(*p).x` and `(*p).sum()` do. The pointer's own conformances
+// stay the pointer's in generic code.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// call 6 11
+// arithmetic 24 24
+// cast 6
+// reference 7 7
+// reference map 2
+// held 8 10
+// payload 10
+// vector 3 1
+// element write 4
+// item 6
+// optional method 2 3
+// capture 3
+// match 9
+// borrowed 1
+// read 1 2
+// store 10
+// compound 12
+// ref 12
+// var ref 13
+// nested 7
+// element 30
+// element store 21
+// tuple 4
+// shared 18
+// exclusive 15
+// trait 30
+// generic 17
+// closure 99
+// optional field 5
+// copied 15
+// consuming 3
+// generic pointee 4 42
+// const 8
+// chain 1
+// vector 15
+// some 15
+// none -1
+// generic copy true
+// generic text true
+// optional store 8
+// suspended 8
+
+import std.task.{yield_now}
+
+struct Inner { v: Int, items: [Int; 3] }
+
+struct Pt { x: Int, y: Int, inner: Inner, pair: (Int, Int), run: () -> Int, tag: Int? }
+
+struct Node { value: Int, next: UnsafePointer<Node> }
+
+struct Wrap<T> { item: T, count: Int }
+
+struct Big: NoCopy { items: Vector<Int>, n: Int }
+
+trait Area { func area(&self) -> Int }
+
+extension Pt: Area {
+    func area(&self) -> Int { self.x * self.y }
+}
+
+extension Pt {
+    func sum(&self) -> Int { self.x + self.y + self.pair.0 }
+    func shift(&var self, by: Int) { self.x += by }
+    func gen<T: Area>(&self, other: &T) -> Int { other.area() + self.x }
+    func pause(&self) -> Int {
+        yield_now()
+        self.x
+    }
+}
+
+extension Big {
+    func finish(&var self) consumes -> Int { self.n }
+}
+
+extension Wrap<Int> {
+    func twice(&self) -> Int { self.item * 2 }
+}
+
+func place<T>(value: T) unsafe -> UnsafePointer<T> {
+    guard let raw = GlobalAllocator().alloc(sizeof<T>(), alignof<T>()) else {
+        panic("place: allocation failed")
+    }
+    let slot = raw as UnsafePointer<T>
+    *slot = move value
+    slot
+}
+
+func release<T>(slot: UnsafePointer<T>) unsafe {
+    GlobalAllocator().dealloc(slot as UnsafePointer<Int8>, sizeof<T>(), alignof<T>())
+}
+
+func look(n: &Int) -> Int { n }
+
+func bump(n: &var Int) { n += 1 }
+
+func make() -> Pt {
+    Pt(x: 1, y: 2, inner: Inner(v: 7, items: [10, 20, 30]), pair: (3, 4), run: { 99 }, tag: 5)
+}
+
+func copy_of<T: Copy>(x: &T) -> T { x.copy() }
+
+func text_of<T: Printable>(x: &T) -> String { "{x}" }
+
+func count_of<T>(p: UnsafePointer<Wrap<T>>) unsafe -> Int { p.count }
+
+func read_const(p: UnsafeConstPointer<Pt>) unsafe -> Int { p.x + p.inner.v }
+
+func first_x(v: &Vector<UnsafePointer<Pt>>) unsafe -> Int { v[0].x }
+
+func opt_x(p: UnsafePointer<Pt>?) unsafe -> Int? { p?.x }
+
+func store_through(p: UnsafePointer<Pt>?) unsafe {
+    p?.x = 7
+    p?.x += 1
+}
+
+func next_value(p: UnsafePointer<Node>) unsafe -> Int { p.next.value }
+
+struct Item { n: Int }
+
+struct Bag: NoCopy { items: Vector<Item>, nums: Vector<Int>, tag: Int?, cnt: Int, mode: Mode }
+
+enum Mode { case Idle, case Busy(n: Int) }
+
+extension Mode: NoCopy {}
+
+extension Bag {
+    func total(&self) -> Int { self.cnt }
+    func bump(&var self) { self.cnt += 1 }
+}
+
+func total_of(p: UnsafePointer<Bag>?) unsafe -> Int? { p?.total() }
+
+func bump_of(p: UnsafePointer<Bag>?) unsafe { p?.bump() }
+
+func bag() unsafe {
+    let p = place(Bag(items: [Item(n: 5)], nums: [1], tag: None, cnt: 2, mode: Mode.Busy(n: 9)))
+    try! p.nums.push(3)
+    print("vector {} {}", p.nums.len() + 1, p.nums[0])
+    p.nums[0] = 4
+    print("element write {}", p.nums[0])
+    p.items[0].n += 1
+    print("item {}", p.items[0].n)
+    print("optional method {} {}", total_of(p) ?? -1, { bump_of(p); return total_of(p) ?? -1 }())
+    let count = { p.cnt }
+    print("capture {}", count())
+    match p.mode {
+        case Idle -> print("match idle"),
+        case Busy(n) -> print("match {}", n)
+    }
+    borrow var item = p.items[0] { item.n = 1 }
+    print("borrowed {}", p.items[0].n)
+    release(p)
+}
+
+struct Holder { at: UnsafePointer<Pt> }
+
+extension Holder {
+    func held(&self) unsafe -> Int {
+        self.at.shift(by: 1)
+        return self.at.x
+    }
+}
+
+func give(p: UnsafePointer<Pt>) unsafe -> UnsafePointer<Pt> { p }
+
+func read_ref(q: &UnsafePointer<Pt>) unsafe -> Int { q.x }
+
+func store_ref(q: &UnsafePointer<Pt>) unsafe { q.x = 7 }
+
+func payload(o: UnsafePointer<Pt>?) unsafe -> Int {
+    if let q = o {
+        q.shift(by: 2)
+        return q.x
+    }
+    0
+}
+
+func reaches() unsafe {
+    let a = place(make())
+    give(a).x = 5
+    give(a).shift(by: 1)
+    print("call {} {}", give(a).x, give(a).sum())
+    let first = place(make())
+    first.x = 20
+    (first + 0).x += 2
+    (first + 0).shift(by: 2)
+    print("arithmetic {} {}", (first + 0).x, first.x)
+    release(first)
+    print("cast {}", ((a as Int) as UnsafePointer<Pt>).x)
+    store_ref(&a)
+    print("reference {} {}", read_ref(&a), a.x)
+    var seen: Vector<UnsafePointer<Pt>> = []
+    try! seen.push(a)
+    try! seen.push(a)
+    print("reference map {}", (try! seen.map { q in q.x }).len())
+    let h = Holder(at: a)
+    print("held {} {}", h.held(), payload(a))
+    print("payload {}", a.x)
+    release(a)
+}
+
+func main() unsafe {
+    reaches()
+    bag()
+    let p = place(make())
+    print("read {} {}", p.x, p.y)
+    p.x = 10
+    print("store {}", p.x)
+    p.x += 2
+    print("compound {}", p.x)
+    print("ref {}", look(&p.x))
+    bump(&var p.x)
+    print("var ref {}", p.x)
+    print("nested {}", p.inner.v)
+    print("element {}", p.inner.items[2])
+    p.inner.items[1] = 21
+    print("element store {}", p.inner.items[1])
+    print("tuple {}", p.pair.1)
+    p.x = 13
+    print("shared {}", p.sum())
+    p.shift(by: 2)
+    print("exclusive {}", p.x)
+    print("trait {}", p.area())
+    print("generic {}", p.gen(&make()))
+    print("closure {}", p.run())
+    print("optional field {}", p.tag!)
+    print("copied {}", p.copy().x)
+    let big = place(Big(items: [1], n: 3))
+    print("consuming {}", (move *big).finish())
+    release(big)
+    let wrap = place(Wrap(item: 21, count: 4))
+    print("generic pointee {} {}", count_of(wrap), wrap.twice())
+    release(wrap)
+    let local = make()
+    print("const {}", read_const((&local) as UnsafeConstPointer<Pt>))
+    let tail = place(Node(value: 1, next: p as Int as UnsafePointer<Node>))
+    let head = place(Node(value: 2, next: tail))
+    print("chain {}", next_value(head))
+    release(tail)
+    release(head)
+    var ptrs: Vector<UnsafePointer<Pt>> = []
+    try! ptrs.push(p)
+    print("vector {}", first_x(&ptrs))
+    print("some {}", opt_x(p) ?? -1)
+    let none: UnsafePointer<Pt>? = None
+    print("none {}", opt_x(none) ?? -1)
+    print("generic copy {}", copy_of(&p) as Int == p as Int)
+    print("generic text {}", text_of(&p).len() > 0)
+    store_through(p)
+    store_through(none)
+    print("optional store {}", p.x)
+    print("suspended {}", p.pause())
+    release(p)
+}

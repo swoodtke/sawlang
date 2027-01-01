@@ -514,6 +514,7 @@ extension TcProgram {
             case ForgetSendable -> self.types.forgets_sendable(from, to),
             case Payload -> fi.kind == TcKind.Nominal && fi.decl == self.known.optional && self.types.arg(from, 0) == to,
             case PayloadVar -> fi.kind == TcKind.Nominal && fi.decl == self.known.optional && self.types.arg(from, 0) == to,
+            case Pointee -> self.pointee_of(from) == to,
             // One link up the alias's chain, which its declaration built.
             case Project -> {
                 if fi.alias >= 0 && self.sigs[fi.alias].result == to {

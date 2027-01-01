@@ -1,0 +1,13 @@
+// refuses: transfer.implicit-copy at 8:13
+// a field behind a dot on a pointer that a vector lends is no part of the lend
+// message: which is NoCopy, by value
+
+struct Res: NoCopy { id: Int }
+struct Pt: NoCopy { res: Res }
+func grab(v: &Vector<UnsafePointer<Pt>>) unsafe -> Int {
+    let r = v[0].res
+    r.id
+}
+
+func main() {
+}

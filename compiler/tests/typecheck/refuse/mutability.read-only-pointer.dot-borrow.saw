@@ -1,0 +1,14 @@
+// refuses: mutability.read-only-pointer at 10:15
+// an exclusive borrow of a field through a read-only pointer
+// message: this exclusive borrow of `p.x` would let it be written
+
+struct Pt { x: Int }
+
+func bump(n: &var Int) { n += 1 }
+
+func raise(p: UnsafeConstPointer<Pt>) unsafe {
+    bump(&var p.x)
+}
+
+func main() {
+}

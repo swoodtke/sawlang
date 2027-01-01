@@ -1,0 +1,10 @@
+// refuses: extension.pointer-method at 5:11
+// a plain extension of a raw pointer that adds a method: a dot reaches the pointee
+// message: a dot on a raw pointer reaches the members of what it points to
+
+extension UnsafePointer<T> {
+    func peek(&self) unsafe -> Int { 1 }
+}
+
+func main() {
+}

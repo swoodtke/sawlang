@@ -1,5 +1,5 @@
 // probe: stated
-// about: a raw pointer is `Equatable`, `Comparable`, `Hashable` and `Printable` by its address, directly and through a bound: two pointers into one allocation order as their offsets, equal pointers hash equal, a pointer keys a `Set` and a `Map`, and one renders as `0x` and lowercase hex (SL-964)
+// about: a raw pointer is `Equatable`, `Comparable`, `Hashable` and `Printable` by its address, directly and through a bound: two pointers into one allocation order as their offsets, equal pointers hash equal, a pointer keys a `Set` and a `Map`, and one renders as `0x` and lowercase hex, which a dot never reaches (SL-964)
 // speeds: -O0 -O2
 // prints: true false true false
 // prints: true true true false
@@ -39,6 +39,10 @@ func shown<T: Printable>(x: &T) -> String {
     x.to_string()
 }
 
+func compared<T: Comparable>(a: &T, b: &T) -> Ordering {
+    a.compare(&b)
+}
+
 func main() unsafe {
     var cells: [Int; 4] = [5, 6, 7, 8]
     let base = (&var cells) as UnsafePointer<Int>
@@ -46,7 +50,7 @@ func main() unsafe {
     let last = base + 3
     print("{} {} {} {}", base == base, base == next, base != next, same(base, next))
     print("{} {} {} {}", base < next, next > base, order(base, last), order(last, next))
-    print("{} {} {}", order_name(base.compare(&next)), order_name(last.compare(&next)), order_name(next.compare(&next)))
+    print("{} {} {}", order_name(compared(&base, &next)), order_name(compared(&last, &next)), order_name(compared(&next, &next)))
     let again = next - 1
     print("{} {}", hashed(&base) == hashed(&again), hashed(&base) != hashed(&next))
     let other = base as UnsafeConstPointer<Int>
@@ -72,5 +76,5 @@ func main() unsafe {
     let high = 65_520 as UnsafeConstPointer<Int>
     print("{} {} {}", page, zero, high)
     print("{} {}", "v={page}", shown(&page))
-    print("{} {}", page.to_string().equals("0x1000"), "{zero}".equals("0x0"))
+    print("{} {}", shown(&page).equals("0x1000"), "{zero}".equals("0x0"))
 }

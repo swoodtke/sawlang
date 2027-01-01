@@ -1,0 +1,16 @@
+// refuses: consumes.move at 12:5
+// a consuming method through a dot on a pointer names the transfer to spell
+// message: spell the transfer, `(move *p).finish(...)`
+
+struct Big: NoCopy { items: Vector<Int>, n: Int }
+
+extension Big {
+    func finish(&var self) consumes -> Int { self.n }
+}
+
+func end(p: UnsafePointer<Big>) unsafe -> Int {
+    p.finish()
+}
+
+func main() {
+}

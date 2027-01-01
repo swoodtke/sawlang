@@ -1,0 +1,17 @@
+// refuses: mutability.read-only-pointer at 13:5
+// a read through an accessor that borrows the pointee exclusively at every use
+// message: declares no shared twin
+
+struct Pt { x: Int }
+
+extension Pt {
+    func shift(&var self, by: Int) { self.x += by }
+    func only(&var self, i: Int) borrows -> &var Int { lend self.x }
+}
+
+func read(p: UnsafeConstPointer<Pt>) unsafe -> Int {
+    (p + 1).only(0)
+}
+
+func main() {
+}

@@ -730,6 +730,10 @@ extension TcProgram {
         let target = self.ext_target(d)
         if target >= 0 {
             self.check_extension_head(d, head, target)
+            if self.refuse_pointer_methods(d, head, target) {
+                try! self.skipped.push(self.res.decls[d].node)
+                return -1
+            }
             return target
         }
         if head < 0 {
@@ -760,6 +764,61 @@ extension TcProgram {
         }
         try! self.skipped.push(self.res.decls[d].node)
         -1
+    }
+
+    // Whether the method declared at node `id` of module `m` says `static`.
+    func written_static(&self, m: Int, id: Int) -> Bool {
+        let words = self.leading_words(m, id)
+        var k = 0
+        while k < words.len() {
+            if (words.get(k) ?? "").equals("static") {
+                return true
+            }
+            k = k + 1
+        }
+        false
+    }
+
+    // A plain extension of a raw pointer type that adds a method with a
+    // receiver: a dot on a pointer reaches what it points to, so such a method
+    // could never be called with one. An extension that adds a conformance stays, its
+    // methods the trait's. Whether it refused.
+    func refuse_pointer_methods(&var self, d: Int, head: Int, target: Int) -> Bool {
+        if target != self.known.unsafe_pointer && target != self.known.unsafe_const_pointer {
+            return false
+        }
+        let node = self.res.decls[d].node
+        if node < 0 || head < 0 || self.res.header_first_path(node) >= 0 {
+            return false
+        }
+        let n = self.child_count(node)
+        var c = 0
+        while c < n {
+            let child = self.child(node, c)
+            if child != head && self.has_alt(child, Alt.Type_Path) {
+                return false
+            }
+            c = c + 1
+        }
+        var adds = false
+        var k = d + 1
+        while k < self.res.decls.len() && self.res.decls[k].parent == d {
+            let info = self.res.decls[k]
+            if info.kind == ResDeclKind.Method && info.node >= 0 && not self.written_static(info.module, info.node) {
+                adds = true
+            }
+            k = k + 1
+        }
+        if not adds {
+            return false
+        }
+        let leaf = self.res.last_leaf_of(head)
+        var msg = StringBuilder()
+        try! msg.append("a dot on a raw pointer reaches the members of what it points to, so a method added to `")
+        try! msg.append(self.text(self.current, leaf))
+        try! msg.append("` could never be called with one: write a function that takes the pointer")
+        self.refuse(leaf, "extension.pointer-method", msg.build())
+        true
     }
 
     // A head that names something no extension attaches to, so none of its

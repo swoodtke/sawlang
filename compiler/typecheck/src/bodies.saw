@@ -667,10 +667,21 @@ extension TcProgram {
         t
     }
 
+    // Records the use expression `e` is put to. A raw pointer a dot reads through
+    // (`through_dot`) is read by value, whatever is done to the member behind
+    // the dot, so that use stays.
     public func set_use(&var self, e: Int, u: TcUse) {
-        if e >= 0 {
+        if e >= 0 && not self.reads_dotted_pointer(e) {
             self.expr_use[e] = u
         }
+    }
+
+    // Whether `e` is a pointer read by value for the dot after it, which ends
+    // the place chain `e` belongs to: what follows is the pointee's, as after
+    // `(*p)`.
+    func reads_dotted_pointer(&self, e: Int) -> Bool {
+        let u = self.expr_use[e]
+        (u == TcUse.Copy || u == TcUse.Temp || u == TcUse.Move) && self.dotted_pointer(e)
     }
 
     // Whether expression `e` has been typed.
@@ -1109,6 +1120,11 @@ extension TcProgram {
                 return -1
             }
             node = self.res.first_node_child(node)
+            // What a dot reads through a pointer holds nothing of the place
+            // the pointer was copied from.
+            if node >= 0 && self.reads_dotted_pointer(node) {
+                return -1
+            }
         }
         -1
     }
@@ -1727,8 +1743,8 @@ extension TcProgram {
         self.refuse_chain_arguments(base, false)
         let bt = self.chain_hop(base)
         self.set_use(base, TcUse.Project)
-        let place = self.expr_place[base] || self.referent(bt) >= 0
-        let t = if optional { self.optional_hop(e, base) } else { self.through_refs(base) }
+        let t = if optional { self.optional_hop(e, base) } else { self.through_dot(base) }
+        let place = self.expr_place[base] || self.referent(bt) >= 0 || self.dotted_pointer(base)
         if self.has_error(t) {
             self.abandon_types(e)
             let poisoned = self.error_type
@@ -3930,7 +3946,7 @@ extension TcProgram {
     // The use a by-value read of expression `e` records: a `Move`, a `Temp`
     // or a `Copy` of a place.
     func by_value_use(&self, e: Int) -> TcUse {
-        if self.has_alt(e, Alt.Expr_Move_Place) || self.has_alt(e, Alt.Expr_MoveDeref_Name) || self.has_alt(e, Alt.Expr_MoveDeref_Self) {
+        if self.has_alt(e, Alt.Expr_Move_Place) {
             return TcUse.Move
         }
         if not self.expr_place[e] {
@@ -5449,13 +5465,13 @@ extension TcProgram {
         }
         let bt = self.expr(base, TC_WANT_NONE)
         self.set_use(base, TcUse.Project)
-        let t = self.through_refs(base)
+        let t = self.through_dot(base)
         if self.has_error(t) {
             self.abandon_types(e)
             let poisoned = self.error_type
             return self.set_type(e, poisoned, true)
         }
-        let place = self.expr_place[base] || self.referent(bt) >= 0
+        let place = self.expr_place[base] || self.referent(bt) >= 0 || self.dotted_pointer(base)
         if self.refuse_after_chain(leaf, base, t, "member.unknown", "member") {
             self.abandon_types(e)
             let poisoned = self.error_type
@@ -5471,8 +5487,8 @@ extension TcProgram {
         let leaf = self.res.first_leaf(e)
         let bt = self.expr(base, TC_WANT_NONE)
         self.set_use(base, TcUse.Project)
-        let place = self.expr_place[base] || self.referent(bt) >= 0
         let payload = self.optional_hop(e, base)
+        let place = self.expr_place[base] || self.referent(bt) >= 0 || self.dotted_pointer(base)
         if self.has_error(payload) {
             let poisoned = self.error_type
             return self.set_type(e, poisoned, place)
@@ -5500,7 +5516,17 @@ extension TcProgram {
             return self.error_type
         }
         let payload = self.arg_of(t, 0)
+        let pointee = self.pointee_of(payload)
+        if pointee >= 0 {
+            // The optional pointer is only read, whatever is done behind the hop.
+            self.set_use(base, TcUse.Unused)
+            self.consume(base)
+        }
         self.add_adjust(base, TcAdjustKind.Payload, payload)
+        if pointee >= 0 {
+            self.add_adjust(base, TcAdjustKind.Pointee, pointee)
+            return pointee
+        }
         payload
     }
 
@@ -5643,6 +5669,80 @@ extension TcProgram {
         }
         let poisoned = self.error_type
         self.set_type(e, poisoned, place)
+    }
+
+    // The pointee type when `t` is a raw pointer, read directly and not
+    // through a reference, else -1.
+    public func pointee_of(&self, t: Int) -> Int {
+        if t < 0 || self.has_error(t) {
+            return -1
+        }
+        let d = self.nominal_decl(t)
+        if d >= 0 && (d == self.known.unsafe_pointer || d == self.known.unsafe_const_pointer) {
+            return self.arg_of(t, 0)
+        }
+        -1
+    }
+
+    // Whether `base`'s adjustment chain reads a raw pointer's pointee, which
+    // a dot does (`through_dot`); a receiver's borrow follows the step.
+    public func dotted_pointer(&self, base: Int) -> Bool {
+        var a = self.adj_head[base]
+        while a >= 0 {
+            if self.adjusts[a].kind == TcAdjustKind.Pointee {
+                return true
+            }
+            a = self.adjusts[a].next
+        }
+        false
+    }
+
+    // Whether what a dot reads through pointer `base` is then borrowed
+    // exclusively, by a `&var self` method or a `take()`.
+    public func borrows_pointee_exclusively(&self, base: Int) -> Bool {
+        var through = false
+        var a = self.adj_head[base]
+        while a >= 0 {
+            let kind = self.adjusts[a].kind
+            if kind == TcAdjustKind.Pointee {
+                through = true
+            } else if through && kind == TcAdjustKind.BorrowVar {
+                return true
+            }
+            a = self.adjusts[a].next
+        }
+        false
+    }
+
+    // THE DOT FUNNEL: the type the member or method after a dot on `base`
+    // belongs to. A raw pointer is read through to its pointee as `(*p).x`
+    // reads it, one pointer deep and recorded as a `Pointee` step, and a
+    // pointer's own value is copied to do it; anything else is read through
+    // its references (`through_refs`). A pointer behind a reference, or
+    // behind another pointer, is a pointer still.
+    //
+    // ENTRY POINTS (through_dot):
+    //     member_expr
+    //     chain_hop
+    //     tuple_index
+    //     optional_hop (a payload that is a pointer)
+    //     method_call
+    func through_dot(&var self, base: Int) -> Int {
+        let ft = self.final_type(base)
+        let referent = self.referent(ft)
+        let pointee = self.pointee_of(if referent >= 0 { referent } else { ft })
+        if pointee >= 0 {
+            if referent >= 0 {
+                self.add_adjust(base, TcAdjustKind.Deref, referent)
+            }
+            // The pointer is read as `*p` reads its operand: copied from a
+            // place, a temporary otherwise.
+            self.set_use(base, TcUse.Unused)
+            self.consume(base)
+            self.add_adjust(base, TcAdjustKind.Pointee, pointee)
+            return pointee
+        }
+        self.through_refs(base)
     }
 
     // Expression `base`'s type read through any reference, recording the
@@ -5925,8 +6025,8 @@ extension TcProgram {
         let leaf = self.res.last_leaf_of(e)
         let bt = self.expr(base, TC_WANT_NONE)
         self.set_use(base, TcUse.Project)
-        let t = self.through_refs(base)
-        let place = self.expr_place[base] || self.referent(bt) >= 0
+        let t = self.through_dot(base)
+        let place = self.expr_place[base] || self.referent(bt) >= 0 || self.dotted_pointer(base)
         if self.has_error(t) {
             let poisoned = self.error_type
             return self.set_type(e, poisoned, place)
@@ -12356,6 +12456,8 @@ extension TcProgram {
         var rt = self.final_type(base)
         if self.has_alt(callee, Alt.Expr_OptionalMember) {
             rt = self.optional_hop(callee, base)
+        } else if self.pointee_of(if self.referent(rt) >= 0 { self.referent(rt) } else { rt }) >= 0 {
+            rt = self.through_dot(base)
         }
         let inner = self.referent(rt)
         let t = if inner >= 0 { inner } else { rt }
@@ -12729,7 +12831,7 @@ extension TcProgram {
         }
         self.refuse_head_arguments(callee, "a field that holds a function")
         self.set_use(base, TcUse.Project)
-        let place = self.expr_place[base] || self.referent(bt) >= 0
+        let place = self.expr_place[base] || self.referent(bt) >= 0 || self.dotted_pointer(base)
         let ft = self.field_type(t, field)
         let _ = self.set_type(callee, ft, place)
         self.set_use(callee, TcUse.Borrow)
@@ -12793,7 +12895,7 @@ extension TcProgram {
         let exclusive = text.equals("take")
         let r = self.mk_ref(exclusive, t)
         if exclusive {
-            if not self.expr_place[base] && inner < 0 {
+            if not self.expr_place[base] && inner < 0 && not self.dotted_pointer(base) {
                 self.refuse_not_a_place(base)
             }
             self.add_adjust(base, TcAdjustKind.BorrowVar, r)
@@ -17338,7 +17440,8 @@ extension TcProgram {
                 return
             }
             let spelled = self.has_alt(receiver, Alt.Expr_Move_Place)
-            if self.expr_place[receiver] && not spelled && self.expr_use[receiver] == TcUse.Unused {
+            let dotted = self.dotted_pointer(receiver)
+            if (dotted || (self.expr_place[receiver] && self.expr_use[receiver] == TcUse.Unused)) && not spelled {
                 // Both ends of a consuming call are marked: at every Copy
                 // tier the transfer is spelled at the call.
                 self.set_use(receiver, TcUse.Copy)
@@ -17353,7 +17456,7 @@ extension TcProgram {
         }
         let t = self.final_type(receiver)
         if sig.receiver == TcReceiver.Exclusive {
-            if not self.expr_place[receiver] && self.copy_valued(t) {
+            if not self.expr_place[receiver] && not self.dotted_pointer(receiver) && self.copy_valued(t) {
                 if sig.result < 0 || sig.result == self.void_type() {
                     self.refuse_copy_receiver(receiver)
                 } else {
@@ -18903,7 +19006,7 @@ extension TcProgram {
         var steps = 0
         while steps < 10_000 {
             let up = parents[node]
-            if up < 0 || self.res.first_node_child(up) != node || not self.chain_step(up) {
+            if up < 0 || self.res.first_node_child(up) != node || not self.chain_step(up) || self.reads_dotted_pointer(node) {
                 return node
             }
             node = up
@@ -19574,7 +19677,9 @@ extension TcProgram {
             rootless.lent_exclusive = true
             self.calls[at] = rootless
         }
-        if receiver < 0 || self.expr_use[receiver] != TcUse.Unused {
+        // A pointer a dot reads through has its use already, and its pointee is
+        // what the accessor borrows.
+        if receiver < 0 || (self.expr_use[receiver] != TcUse.Unused && not self.reads_dotted_pointer(receiver)) {
             return
         }
         let t = self.final_type(receiver)
@@ -21472,12 +21577,36 @@ extension TcProgram {
         self.refuse(e, "transfer.implicit-copy", msg.build())
     }
 
+    // The pointer name `p` that receiver `e` reads through, for `p.m()` or
+    // `(*p).m()` where `p` is a name or `self` that `move *p` can spell; -1
+    // when `e` is no pointee or its pointer is another kind of expression.
+    func pointee_receiver(&self, e: Int) -> Int {
+        let at = self.unparen(e)
+        var pointer = -1
+        if self.has_alt(at, Alt.Expr_Deref) {
+            pointer = self.unparen(self.res.first_node_child(at))
+        } else if self.dotted_pointer(at) {
+            pointer = at
+        }
+        if pointer >= 0 && (self.has_alt(pointer, Alt.Expr_Name) || self.has_alt(pointer, Alt.Expr_NameRef) || self.has_alt(pointer, Alt.Expr_Self)) {
+            return pointer
+        }
+        -1
+    }
+
     // A bare call of a `consumes` method on a place (spec, `consumes`: "Both
     // ends are marked").
     func refuse_bare_consume(&var self, receiver: Int, d: Int) {
         let m = self.current
         let name_id = self.res.decls[d].name
         let name = self.name_text(name_id)
+        let pointer = self.pointee_receiver(receiver)
+        if pointer >= 0 {
+            let written = self.text(m, pointer)
+            self.refuse(receiver, "consumes.move",
+                        "`{name}` consumes its receiver, and a pointer's pointee is not moved whole by a call through it: spell the transfer, `(move *{written}).{name}(...)`")
+            return
+        }
         if not self.owns_binding(self.unparen(receiver)) {
             self.refuse(receiver, "consumes.move",
                         "`{name}` consumes its receiver, and only a binding that owns its value is moved whole: take the value out of its place into one, as `value`, and write `(move value).{name}(...)`")
@@ -21728,8 +21857,19 @@ extension TcProgram {
         try! msg.append(text)
         try! msg.append("` this module can see")
         try! msg.append(self.deinit_scope_note(self.current_decl))
+        try! msg.append(self.pointer_dot_note(t, text))
         try! msg.append(self.near_member(t, text, false, on_type))
         self.refuse(leaf, "member.unknown", msg.build())
+    }
+
+    // The note on a member named on a raw pointer that is itself the pointee
+    // of a dot: a dot reaches one pointer deep, so the pointer to a pointer
+    // is read through first.
+    func pointer_dot_note(&self, t: Int, member: String) -> String {
+        if self.pointee_of(t) < 0 {
+            return ""
+        }
+        "; a dot on a raw pointer reaches the members of what it points to, one pointer deep, so write `(*p).{member}` for a pointer `p` to a pointer"
     }
 
     func refuse_no_method(&var self, leaf: Int, t: Int, name: Int, on_type: Bool = false) {
@@ -21746,6 +21886,7 @@ extension TcProgram {
         try! msg.append(self.name_text(name))
         try! msg.append("` this module can see")
         try! msg.append(self.deinit_scope_note(self.current_decl))
+        try! msg.append(self.pointer_dot_note(t, self.name_text(name)))
         try! msg.append(self.near_member(t, self.name_text(name), true, on_type))
         self.refuse(leaf, "member.unknown", msg.build())
     }

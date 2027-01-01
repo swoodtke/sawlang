@@ -22153,11 +22153,9 @@ transfer points.
 
 ### Prefix `*` — the pointer place, spelled
 
-**Status: implemented (design 219), except `move *p`, which is not built in
-`sawc` yet (SL-1051).** `*p` names the same place as `p[0]`. It is parser
-sugar: the two spellings produce one production, so everything the index form
-supports the prefix form supports, and neither the typechecker nor codegen
-knows there are two.
+**Status: implemented (design 219).** `*p` names the same place as `p[0]`, so
+everything the index form supports the prefix form supports, `move *p` included
+and refused through an `UnsafeConstPointer` as `move p[0]` is.
 
 ```saw-fragment
 let v = *p                  // value read
@@ -22176,6 +22174,44 @@ pointer place, not an operator surface.
 
 Every use sits inside `unsafe`-declared code, since naming an `UnsafePointer`
 is what forces that declaration.
+
+### A dot on a raw pointer
+
+**Status: implemented.** Where `p` is an `UnsafePointer<T>` or an
+`UnsafeConstPointer<T>`, a dot on `p` names a member of what it points to,
+the place `(*p)` names: `p.x`, `p.x = 5`, `p.x += 1`, `&p.x`, `&var p.x`,
+`p.inner.items[2]`, `p.0`, and a call `p.sum()`, whatever the method's
+receiver. The pointer is copied first, so a container that lent it is let go
+before the member is used.
+
+```saw-fragment
+let width = p.size.width        // (*p).size.width
+p.count += 1                    // (*p).count += 1
+p.shift(by: 2)                  // (*p).shift(by: 2), a `&var self` method
+p?.count = 0                    // writes where the optional pointer is present
+```
+
+- A raw pointer has no member that a dot reaches: `p.copy()` and
+  `p.to_string()` are the pointee's. The pointer's own conformances stay, so
+  generic code over a `T` that is a pointer copies, prints, compares and hashes
+  the pointer, and `"{p}"` prints its address.
+- A reference is transparent to a dot, as everywhere: `q.x` over a
+  `&UnsafePointer<P>` reads through the reference, then through the pointer. A
+  dot reaches one pointer deep. Of a pointer `pp` to a pointer, `pp.x` is
+  `member.unknown`, which names `(*pp).x`; a pointer held in a field is reached
+  by the next dot, `p.next.value`.
+- Through an `UnsafeConstPointer` a dot reads and never writes: a store, an
+  exclusive borrow of a field and a `&var self` method or accessor are
+  `mutability.read-only-pointer`, whether the pointer is a place or a value
+  such as `(p + 1)`.
+- A `consumes` method called through a dot is refused, as through a reference
+  (`consumes.move`), and the message spells `(move *p).finish()`.
+- An extension of `UnsafePointer` or `UnsafeConstPointer` that adds a method
+  with a receiver is `extension.pointer-method` (a `static` method and an `init`
+  are called on the type, and stay); one that adds a conformance is accepted, and
+  a dot does not reach its methods.
+- A field's visibility is judged as through any other place. A dot is allowed
+  where `*p` is, in `unsafe`-declared code.
 
 ### Address casts (`&T` → pointer, pointer ↔ `Int`)
 

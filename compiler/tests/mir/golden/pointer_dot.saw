@@ -1,0 +1,106 @@
+// A dot on a raw pointer names the member of what it points to: `p.x`,
+// `p.sum()` and the rest lower to the MIR of `(*p).x`, each twin pair
+// `NAME_dot` and `NAME_star` to one body (the lane compares them).
+
+struct Inner { v: Int, items: [Int; 3] }
+struct Pt { x: Int, y: Int, inner: Inner, pair: (Int, Int), name: String, tag: Int? }
+struct Node { value: Int, next: UnsafePointer<Node> }
+struct Wrap<T> { item: T, count: Int }
+struct Big: NoCopy { items: Vector<Int>, n: Int }
+
+trait Area { func area(&self) -> Int }
+extension Pt: Area { func area(&self) -> Int { self.x * self.y } }
+extension Pt {
+    func sum(&self) -> Int { self.x + self.y }
+    func shift(&var self, by: Int) { self.x += by }
+    func total(&self) -> Int { self.x }
+    func gen<T: Area>(&self, other: &T) -> Int { other.area() + self.x }
+}
+extension Big {
+    func finish(&var self) consumes -> Int { self.n }
+    func count(&self) -> Int { self.items.len() }
+}
+func take(n: Int) -> Int { n }
+func bump(n: &var Int) { n += 1 }
+func look(n: &Int) -> Int { n }
+func sa_dot(p: UnsafePointer<Pt>) unsafe -> Int { p.x }
+func sa_star(p: UnsafePointer<Pt>) unsafe -> Int { (*p).x }
+func sb_dot(p: UnsafePointer<Pt>) unsafe { p.x = 5 }
+func sb_star(p: UnsafePointer<Pt>) unsafe { (*p).x = 5 }
+func sc_dot(p: UnsafePointer<Pt>) unsafe { p.x += 5 }
+func sc_star(p: UnsafePointer<Pt>) unsafe { (*p).x += 5 }
+func sd_dot(p: UnsafePointer<Pt>) unsafe -> Int { look(&p.x) }
+func sd_star(p: UnsafePointer<Pt>) unsafe -> Int { look(&(*p).x) }
+func se_dot(p: UnsafePointer<Pt>) unsafe { bump(&var p.x) }
+func se_star(p: UnsafePointer<Pt>) unsafe { bump(&var (*p).x) }
+func sf_dot(p: UnsafePointer<Pt>) unsafe -> Int { p.inner.v }
+func sf_star(p: UnsafePointer<Pt>) unsafe -> Int { (*p).inner.v }
+func sg_dot(p: UnsafePointer<Pt>) unsafe -> Int { p.inner.items[2] }
+func sg_star(p: UnsafePointer<Pt>) unsafe -> Int { (*p).inner.items[2] }
+func sh_dot(p: UnsafePointer<Pt>) unsafe -> Int { p.pair.0 }
+func sh_star(p: UnsafePointer<Pt>) unsafe -> Int { (*p).pair.0 }
+func si_dot(p: UnsafePointer<Pt>) unsafe -> Int { p.sum() }
+func si_star(p: UnsafePointer<Pt>) unsafe -> Int { (*p).sum() }
+func sj_dot(p: UnsafePointer<Pt>) unsafe { p.shift(by: 1) }
+func sj_star(p: UnsafePointer<Pt>) unsafe { (*p).shift(by: 1) }
+func sk_dot(p: UnsafePointer<Pt>) unsafe -> Int { p.area() }
+func sk_star(p: UnsafePointer<Pt>) unsafe -> Int { (*p).area() }
+func sl_dot(p: UnsafePointer<Pt>, q: UnsafePointer<Pt>) unsafe -> Int { p.gen(&q.copy()) }
+func sl_star(p: UnsafePointer<Pt>, q: UnsafePointer<Pt>) unsafe -> Int { (*p).gen(&(*q).copy()) }
+func sm_only(p: UnsafePointer<Pt>?) unsafe -> Int? { p?.x }
+func sn_dot(p: UnsafePointer<Node>) unsafe -> Int { p.next.value }
+func sn_star(p: UnsafePointer<Node>) unsafe -> Int { (*(*p).next).value }
+func so_dot(p: UnsafeConstPointer<Pt>) unsafe -> Int { p.x }
+func so_star(p: UnsafeConstPointer<Pt>) unsafe -> Int { (*p).x }
+func sp_dot(p: UnsafePointer<Wrap<Int>>) unsafe -> Int { p.item }
+func sp_star(p: UnsafePointer<Wrap<Int>>) unsafe -> Int { (*p).item }
+func sq_dot(p: UnsafePointer<Pt>) unsafe -> String { p.name }
+func sq_star(p: UnsafePointer<Pt>) unsafe -> String { (*p).name }
+func sr_dot(p: UnsafePointer<Pt>) unsafe -> Int { p.name.len() }
+func sr_star(p: UnsafePointer<Pt>) unsafe -> Int { (*p).name.len() }
+func ss_dot(p: UnsafePointer<Big>) unsafe -> Int { p.count() }
+func ss_star(p: UnsafePointer<Big>) unsafe -> Int { (*p).count() }
+func st_dot(p: UnsafePointer<Pt>) unsafe -> Int { take(p.x) }
+func st_star(p: UnsafePointer<Pt>) unsafe -> Int { take((*p).x) }
+func su_dot(p: UnsafePointer<Pt>) unsafe -> Int? { p.tag }
+func su_star(p: UnsafePointer<Pt>) unsafe -> Int? { (*p).tag }
+func sv_dot(p: UnsafePointer<Pt>) unsafe -> Int { p.tag! }
+func sv_star(p: UnsafePointer<Pt>) unsafe -> Int { (*p).tag! }
+func sw_dot(p: UnsafePointer<Pt>) unsafe -> Int? { p.tag?.abs() }
+func sw_star(p: UnsafePointer<Pt>) unsafe -> Int? { (*p).tag?.abs() }
+func sx_dot(v: &Vector<UnsafePointer<Pt>>) unsafe -> Int { v[0].x }
+func sx_star(v: &Vector<UnsafePointer<Pt>>) unsafe -> Int { (*v[0]).x }
+func sy_only(p: UnsafePointer<Big>) unsafe -> Int { (move *p).finish() }
+struct Holder { at: UnsafePointer<Pt> }
+extension Holder {
+    func held_dot(&self) unsafe -> Int { self.at.x }
+    func held_star(&self) unsafe -> Int { (*self.at).x }
+}
+func give(p: UnsafePointer<Pt>) unsafe -> UnsafePointer<Pt> { p }
+func ca_dot(p: UnsafePointer<Pt>) unsafe -> Int { give(p).x }
+func ca_star(p: UnsafePointer<Pt>) unsafe -> Int { (*give(p)).x }
+func cb_dot(p: UnsafePointer<Pt>) unsafe { give(p).x = 1 }
+func cb_star(p: UnsafePointer<Pt>) unsafe { (*give(p)).x = 1 }
+func cc_dot(p: UnsafePointer<Pt>) unsafe { give(p).shift(by: 1) }
+func cc_star(p: UnsafePointer<Pt>) unsafe { (*give(p)).shift(by: 1) }
+func cd_dot(p: UnsafePointer<Pt>) unsafe { bump(&var give(p).x) }
+func cd_star(p: UnsafePointer<Pt>) unsafe { bump(&var (*give(p)).x) }
+func ce_dot(p: UnsafePointer<Pt>) unsafe { give(p).x += 2 }
+func ce_star(p: UnsafePointer<Pt>) unsafe { (*give(p)).x += 2 }
+func cf_dot(p: UnsafePointer<Pt>) unsafe -> Int { (p + 1).x }
+func cf_star(p: UnsafePointer<Pt>) unsafe -> Int { (*(p + 1)).x }
+func cg_dot(p: UnsafePointer<Pt>) unsafe { (p + 1).shift(by: 1) }
+func cg_star(p: UnsafePointer<Pt>) unsafe { (*(p + 1)).shift(by: 1) }
+func ch_dot(p: UnsafePointer<Pt>) unsafe -> Int { ((p as Int) as UnsafePointer<Pt>).x }
+func ch_star(p: UnsafePointer<Pt>) unsafe -> Int { (*((p as Int) as UnsafePointer<Pt>)).x }
+func ci_dot(p: UnsafePointer<Pt>?) unsafe -> Int { if let q = p { q.x } else { 0 } }
+func ci_star(p: UnsafePointer<Pt>?) unsafe -> Int { if let q = p { (*q).x } else { 0 } }
+func cj_dot(h: &Holder) unsafe -> Int { h.at.x }
+func cj_star(h: &Holder) unsafe -> Int { (*h.at).x }
+func ck_dot(h: &Holder) unsafe { h.at.shift(by: 1) }
+func ck_star(h: &Holder) unsafe { (*h.at).shift(by: 1) }
+func ref_read(q: &UnsafePointer<Pt>) unsafe -> Int { q.x }
+func ref_store(q: &UnsafePointer<Pt>) unsafe { q.x = 3 }
+func ref_method(q: &UnsafePointer<Pt>) unsafe { q.shift(by: 1) }
+func ref_map(w: &Vector<UnsafePointer<Pt>>) unsafe -> Int { (try! w.map { q in q.x }).len() }
+func main() {}

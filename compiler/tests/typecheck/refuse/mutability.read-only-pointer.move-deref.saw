@@ -1,0 +1,16 @@
+// refuses: mutability.read-only-pointer at 11:13
+// a `move *p` of the pointee: a NoCopy value has no copy to offer
+// message: this `move` takes `*p` out, which ends the value in its place as a write would
+// message: through which nothing is written or moved out: take an `UnsafePointer`
+
+struct Res { id: Int }
+
+extension Res: NoCopy {}
+
+func grab(p: UnsafeConstPointer<Res>) unsafe {
+    let r = move *p
+    print(r.id)
+}
+
+func main() {
+}

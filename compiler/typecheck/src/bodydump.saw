@@ -51,7 +51,8 @@ public func tc_adjust_text(k: TcAdjustKind) -> String {
         case ForgetSendable -> "forget-sendable",
         case Payload -> "payload",
         case PayloadVar -> "payload-var",
-        case Project -> "project"
+        case Project -> "project",
+        case Pointee -> "pointee"
     }
 }
 

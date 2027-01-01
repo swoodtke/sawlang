@@ -1,0 +1,12 @@
+// refuses: member.unknown at 9:51
+// a dot on a pointer judges a field's visibility as through any other place
+// message: has no member `secret` this module can see
+
+import geom.{Pt}
+
+func read(p: UnsafePointer<Pt>) unsafe -> Int { p.x + p.hidden() }
+
+func peek(p: UnsafePointer<Pt>) unsafe -> Int { p.secret }
+
+func main() {
+}

@@ -255,11 +255,18 @@ extension ResProgram {
         is_leaf_shape(n.shape)
     }
 
-    // The alternative a built node records, or None for any other shape.
+    // The alternative a built node records, or None for any other shape. The
+    // dereference a `move` takes is read as the one `*p` builds, so every stage
+    // that knows a pointer place knows it (SL-1051).
     public func alt_of(&self, id: Int) -> Alt? {
         let n = self.nodes[id]
         match n.shape {
-            case Built -> n.alt,
+            case Built -> {
+                if n.alt == Alt.Expr_MoveDeref_Name || n.alt == Alt.Expr_MoveDeref_Self {
+                    return Alt.Expr_Deref
+                }
+                n.alt
+            },
             case _ -> None
         }
     }

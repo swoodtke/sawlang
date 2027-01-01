@@ -1,0 +1,16 @@
+// refuses: consumes.move at 12:5
+// a Copy pointee is refused as through a reference is: the transfer is spelled
+// message: spell the transfer, `(move *p).eat(...)`
+
+struct Cp { a: Int }
+
+extension Cp {
+    func eat(&var self) consumes -> Int { self.a }
+}
+
+func end(p: UnsafePointer<Cp>) unsafe -> Int {
+    p.eat()
+}
+
+func main() {
+}

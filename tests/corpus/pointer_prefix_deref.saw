@@ -1,9 +1,9 @@
 // Design 219 wave-B rider: prefix `*` is the pointer place, spelled.
 //
-// `*p` desugars IN THE PARSER to exactly the place `p[0]` already names, so
-// every position that worked on the index spelling works on this one: a value
-// read, a store, a field projection, a `&` argument, and `move *p` — wave A's
-// pointer-place transfer, in its most readable form.
+// `*p` names exactly the place `p[0]` names, so every position that works on
+// the index spelling works on this one: a value read, a store, a field
+// projection, a `&` argument, and `move *p`, wave A's pointer-place transfer
+// in its most readable form.
 //
 // `p[0]` conflates array indexing with single-pointee dereference. Std's
 // pointer sites are mostly single-object, where `*slot` states which one is
@@ -28,29 +28,29 @@ func bump(n: &var Int) {
 
 func main() unsafe {
     var slot = 41
-    let p = (&slot) as UnsafePointer<Int>
+    let p = (&var slot) as UnsafePointer<Int>
 
     // value read
     print("read {*p}")
 
     // store through the place
     *p = 7
-    print("after store {slot}")
+    print("after store {*p}")
 
     // field projection through the deref
     var pt = Point(x: 3, y: 4)
-    let pp = (&pt) as UnsafePointer<Point>
+    let pp = (&var pt) as UnsafePointer<Point>
     print("field {(*pp).x}")
 
     // `&` of the place, handed to a `&var` parameter
     var n = 7
-    let np = (&n) as UnsafePointer<Int>
+    let np = (&var n) as UnsafePointer<Int>
     bump(&var *np)
-    print("via ref {n}")
+    print("via ref {*np}")
 
     // `move *p` — the transfer spelling, on an owning single-object pointee
     var owned = Res(name: "gamma")
-    let rp = (&owned) as UnsafePointer<Res>
+    let rp = (&var owned) as UnsafePointer<Res>
     let taken = move *rp
     print("moved {taken.name}")
 

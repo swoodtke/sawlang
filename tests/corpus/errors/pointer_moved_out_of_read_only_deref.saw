@@ -1,0 +1,31 @@
+// `move *p` is refused through a read-only pointer as `move p[0]` is, and the
+// copy it offers is spelled with the parentheses its dereference needs.
+// EXPECT: error
+// EXPECT-ERROR-RULE: mutability.read-only-pointer
+// EXPECT-ERROR-CONTAINS: this `move` takes `*p` out
+// EXPECT-ERROR-CONTAINS: through which nothing is written or moved out
+// EXPECT-ERROR-CONTAINS: take an `UnsafePointer`
+// EXPECT-ERROR-CONTAINS: copy the value with `(*p).copy()`
+
+struct Res { id: Int }
+
+extension Res: NoCopy {
+    func deinit(&var self) {
+        print("deinit {}", self.id)
+    }
+}
+
+func grab(p: UnsafeConstPointer<Res>) unsafe -> Res {
+    move *p
+}
+
+func grab_numbers(p: UnsafeConstPointer<Vector<Int>>) unsafe -> Vector<Int> {
+    move *p
+}
+
+func main() unsafe {
+    let kept = Res(id: 1)
+    print(grab((&kept) as UnsafeConstPointer<Res>).id)
+    let numbers: Vector<Int> = [1, 2]
+    print(grab_numbers((&numbers) as UnsafeConstPointer<Vector<Int>>).len())
+}

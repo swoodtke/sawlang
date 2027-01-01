@@ -273,7 +273,10 @@ func target_field(p: &TcProgram, m: Int, leaf: Int, from: Int) -> Int {
             if base < 0 {
                 return -1
             }
-            return target_member(&p, target_nominal(&p, p.expr_types[base], chained), &p.text(m, leaf))
+            // A dot on a raw pointer selects a member of its pointee.
+            let pointee = p.dotted_pointee(base)
+            let owner = if pointee >= 0 { target_nominal(&p, pointee, false) } else { target_nominal(&p, p.expr_types[base], chained) }
+            return target_member(&p, owner, &p.text(m, leaf))
         }
         at = p.res.node_around(at)
     }

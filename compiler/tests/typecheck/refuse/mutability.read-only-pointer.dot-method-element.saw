@@ -1,0 +1,16 @@
+// refuses: mutability.read-only-pointer at 12:5
+// the same through one that a vector lends
+// message: and `v[0]` is a read-only pointer
+
+struct Pt { x: Int }
+
+extension Pt {
+    func shift(&var self, by: Int) { self.x += by }
+}
+
+func shift(v: &Vector<UnsafeConstPointer<Pt>>) unsafe {
+    v[0].shift(by: 1)
+}
+
+func main() {
+}
