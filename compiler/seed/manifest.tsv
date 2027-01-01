@@ -1,12 +1,12 @@
 # The seed: each file's target, name, SHA-256 and size in bytes, in build.py's
 # seed_files order; the blob host serves each at its SHA-256. compiler/tools/seed.py
 # writes this file, and compiler/README.md, "The seed", says when.
-arm64-apple-darwin	sawc.ll.xz	26523c40a20775f6d3155e790411d08f219a7e23865ade449ca974200883e66b	4207060
+arm64-apple-darwin	sawc.ll.xz	74c3185c6617f763138774e6bee6910d0db0279bd3ac16caa1e9eed8cbe4d687	4221704
 arm64-apple-darwin	runtime/common/mem.ll.xz	e71b94f6554e23a42bb1242b4db6fbfe5bcf1ddca2daab84ab1b0eef3a532822	5232
 arm64-apple-darwin	runtime/common/offload.ll.xz	813ca2f674ceac730a12afe95742ee4fff649a3aee10a67157b5d12c09777dd7	7032
 arm64-apple-darwin	runtime/common/op_budget.ll.xz	8641d9122330eb9b7790d87183cfed893533dce997e237254d96d77ead4e3ab9	5816
 arm64-apple-darwin	runtime/common/os_ops.ll.xz	7b7fe1cedfc99c3e1857c09dfff4160c0c8493a2de8e9bda10f4b13936a9a507	18120
-arm64-apple-darwin	runtime/common/proc.ll.xz	3e25fcc7937afd8536bb9c5f31aeacd5caa225b5324c69d0b68cc6977b8d56b6	26328
+arm64-apple-darwin	runtime/common/proc.ll.xz	6c98264ee1d58ad38af10ea9a1dff7a89f22eb1cf902f6b1b2204d2ea3886cf1	26324
 arm64-apple-darwin	runtime/common/pthread.ll.xz	2276dd8ed8abe928c7f2e010472fbe212019a6beeb7afacc651a639786ac2061	7320
 arm64-apple-darwin	runtime/common/sleep.ll.xz	a04c340eaa7b2e2292a439e925bad835e48328641b2e79e3648ecdb8515d98fb	5108
 arm64-apple-darwin	runtime/common/thread_executor.ll.xz	103a402b1ca7e5d2dfa7756beb1c35a7f59c3fa1ab76ef51f71a84ae44a2ba91	5232
@@ -20,12 +20,12 @@ arm64-apple-darwin	runtime/host_macos/lock.ll.xz	caf63d5e043f25da933934626430bf0
 arm64-apple-darwin	runtime/host_macos/net_os.ll.xz	44f9a7a768b5ee13e3d843140a1ce964478b4fe0aac4f02355f9ead0ffa3e943	7604
 arm64-apple-darwin	runtime/host_macos/proc_wait.ll.xz	fa65e7e813d154dcdbcafb9ade4eee61de8abb194260408a181c5b87a16398a2	5160
 arm64-apple-darwin	runtime/host_macos/reactor.ll.xz	e7d27cd7810ddc48d3d200d77a095cce56f095dddf9388b7f048a0112b8d6ffb	9180
-x86_64-unknown-linux-gnu	sawc.ll.xz	a6d201bf8ff72a52110ef05f938ce835d54fd7bec53a9accc13426789c8176ff	4207036
+x86_64-unknown-linux-gnu	sawc.ll.xz	2fd07f2b40cddb814e31d1953d606fe84e592223b49acf64e8992e8ad53f698a	4220168
 x86_64-unknown-linux-gnu	runtime/common/mem.ll.xz	2d26d8d37b9da1eb99aa4644c439c0bfcb9673bc6bc9903d531ce2098298e528	5220
 x86_64-unknown-linux-gnu	runtime/common/offload.ll.xz	bce69a182985e723da06e25dcdc1969e73208885dde1e4e916da2a081f1dac04	7032
 x86_64-unknown-linux-gnu	runtime/common/op_budget.ll.xz	25ef6e08199df227d5699abf5942e92ea215b46bae4d2773e0539fd696f5c8fb	5820
 x86_64-unknown-linux-gnu	runtime/common/os_ops.ll.xz	b1a13cc1e15a4c83773f3e3d07e391516da585bd1e260ac3bc6f27bbb13b2a0f	18120
-x86_64-unknown-linux-gnu	runtime/common/proc.ll.xz	d9c545b7bd06ddcfd828208dd62b147c302172dcffde2d5e77409114e4169e61	26292
+x86_64-unknown-linux-gnu	runtime/common/proc.ll.xz	47b93eeaee87294b9580fcd0484b2ac18cc3d1784bf63dc5baf5988a35295289	26304
 x86_64-unknown-linux-gnu	runtime/common/pthread.ll.xz	29847920360a4c7aa4f8da116a37aa114a196d5ad91e85ad6ab4bf9c63b06a78	7304
 x86_64-unknown-linux-gnu	runtime/common/sleep.ll.xz	9f24f246ab5a1851196150b6b624d5fd7178143fba91b097fdaa12b72a2e4878	5104
 x86_64-unknown-linux-gnu	runtime/common/thread_executor.ll.xz	25e8605e6f14c77a5a98a13f4c5690fe4889f45085a964f13ca430b397100b69	5216
@@ -38,12 +38,12 @@ x86_64-unknown-linux-gnu	runtime/host_linux/fs_write_now.ll.xz	88acba903145c3763
 x86_64-unknown-linux-gnu	runtime/host_linux/net_os.ll.xz	84e9b27359a9fffa8481e6214dc8c23a3b6de2dc4992eada83e8e44ff1f988b6	7568
 x86_64-unknown-linux-gnu	runtime/host_linux/proc_wait.ll.xz	b24736e6f43824cd9dfe43c7f0f82d236f598104af83b4f11e63159922f2bccd	4892
 x86_64-unknown-linux-gnu	runtime/host_linux/reactor.ll.xz	3f9f769085e1b0eebe102ff4967c8043b8857ee26b98faaae85d5ff48f0af2c2	9576
-aarch64-unknown-linux-gnu	sawc.ll.xz	b6f70b538c2d7d54c09fc9408c06f80460ed18aba4e438de33986921c933f9ad	4207484
+aarch64-unknown-linux-gnu	sawc.ll.xz	ef790b9d25951544950e64616370fee8d6a66a766d521b966b62e80c87a86482	4219672
 aarch64-unknown-linux-gnu	runtime/common/mem.ll.xz	7066b90edbb91cf6793921e9a62c2664b6cd87be5e78f248e5de94bf5a08e414	5220
 aarch64-unknown-linux-gnu	runtime/common/offload.ll.xz	0bfdf6ab4085d182ece75296fd5f23074790c763137d15d62fb1b43c613b2909	7020
 aarch64-unknown-linux-gnu	runtime/common/op_budget.ll.xz	42802cdffd019a86ba657b335724006db60b5251b9fa1af272022e0a15588689	5820
 aarch64-unknown-linux-gnu	runtime/common/os_ops.ll.xz	bb5894136ac29c4334d00ffb3eacab554032c4f367c2977334a9d7a1aa926421	18148
-aarch64-unknown-linux-gnu	runtime/common/proc.ll.xz	d5384b1c8063cd08d0c796f443bb47b922ab7dd21df44ae18a6737d8b9373235	26268
+aarch64-unknown-linux-gnu	runtime/common/proc.ll.xz	76ef23054d6ef70498f3454ce628f7273a6320fb98f38bf2f5ece9a6a480c716	26360
 aarch64-unknown-linux-gnu	runtime/common/pthread.ll.xz	f0921ba33d2f430eb41a9b2d92c03379dba9cd55e48064e8d13dca55344fd69e	7308
 aarch64-unknown-linux-gnu	runtime/common/sleep.ll.xz	fc455b8eba2bdecd37df833b552e77d8e0e909ed5990ad02625020455f31daec	5104
 aarch64-unknown-linux-gnu	runtime/common/thread_executor.ll.xz	4e6b6f546265e7d00c15afb5adf07e8e3bc672a558ae9c13da3cf517ed6c804a	5212
