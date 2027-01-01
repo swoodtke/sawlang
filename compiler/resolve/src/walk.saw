@@ -1098,7 +1098,7 @@ extension ResProgram {
                 while k < n {
                     let c = self.child(e, k)
                     if self.is_alt(c, Alt.Type_Path) {
-                        let _ = self.walk_path(c, ResSpace.Value)
+                        self.walk_route_path(c)
                     } else if not self.is_leaf(c) {
                         let _ = self.walk_expr(c)
                     }
@@ -1788,6 +1788,79 @@ extension ResProgram {
     // trait's `Self`, names an associated type, decided by `settle_pending`.
     public func walk_path(&var self, path: Int, space: ResSpace) -> ResBinding {
         self.walk_path_as(path, space, false)
+    }
+
+    // A routing clause's path (`try(as E.Case)`): each segment is looked up as
+    // `walk_path` does, and the last must be a case of the enum the others
+    // name. A path that is not one is refused here, with the enum's cases in
+    // hand, and its last segment recorded as refused (SL-1532).
+    func walk_route_path(&var self, path: Int) {
+        let n = self.child_count(path)
+        let first = self.child(path, 0)
+        var b = self.lookup(self.leaf_name(first), first, ResSpace.Value)
+        self.record(first, b)
+        var holder = b
+        var k = 1
+        while k < n {
+            let leaf = self.child(path, k)
+            holder = b
+            if b.kind == ResBindKind.Error {
+                self.record_error(leaf)
+            } else {
+                b = self.member_of(b, leaf)
+                if b.kind == ResBindKind.Member {
+                    self.record_error(leaf)
+                }
+            }
+            k = k + 1
+        }
+        if b.kind != ResBindKind.Case && holder.kind != ResBindKind.Error {
+            self.refuse_route_path(path, holder)
+        }
+    }
+
+    // A routing clause's `path` that names no case. `holder` is what its
+    // segments before the last one denote.
+    func refuse_route_path(&var self, path: Int, holder: ResBinding) {
+        let m = self.current
+        let n = self.child_count(path)
+        var written = StringBuilder()
+        var k = 0
+        while k < n - 1 {
+            if k > 0 {
+                try! written.append(".")
+            }
+            try! written.append(self.text_of(m, self.child(path, k)))
+            k = k + 1
+        }
+        var msg = StringBuilder()
+        let is_enum = holder.kind == ResBindKind.Decl && holder.decl >= 0 && self.decls[holder.decl].kind == ResDeclKind.Enum
+        if is_enum {
+            try! msg.append("enum `")
+            try! msg.append(written.build())
+            try! msg.append("` has no case `")
+            try! msg.append(self.text_of(m, self.child(path, n - 1)))
+            try! msg.append("`; its cases are ")
+            var first = true
+            var d = holder.decl + 1
+            while d < self.decls.len() && self.decls[d].parent == holder.decl {
+                if self.decls[d].kind == ResDeclKind.Case {
+                    if not first {
+                        try! msg.append(", ")
+                    }
+                    first = false
+                    try! msg.append("`")
+                    try! msg.append(self.name_text(self.decls[d].name))
+                    try! msg.append("`")
+                }
+                d = d + 1
+            }
+        } else {
+            try! msg.append("`")
+            try! msg.append(written.build())
+            try! msg.append("` is not an enum in scope: a routing clause names an enum and one of its cases, as `try(as ConfigError.Alloc)`")
+        }
+        self.refuse(path, "name.try-route", msg.build())
     }
 
     // THE PATH WALK: `walk_path`, and with `argument` the path is a whole

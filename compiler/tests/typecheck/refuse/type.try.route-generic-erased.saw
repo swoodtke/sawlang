@@ -1,0 +1,55 @@
+// refuses: type.try at 50:19
+// message: is a case of a generic enum, whose arguments only the body's own error type can give
+// a generic enum's arguments come only from the body's own error type
+
+struct Small { size: Int }
+extension Small: Printable {
+    func format(&self, into: &var StringBuilder) { try! into.append("small") }
+}
+extension Small: Error {}
+
+struct Other { n: Int }
+extension Other: Printable {
+    func format(&self, into: &var StringBuilder) { try! into.append("other") }
+}
+extension Other: Error {}
+
+enum Domain {
+    case Small(e: Small),
+    case Bare,
+    case Pair(a: Int, b: Int),
+    case Wrong(e: Other)
+}
+extension Domain: Printable {
+    func format(&self, into: &var StringBuilder) { try! into.append("domain") }
+}
+extension Domain: Error {}
+
+enum Foreign {
+    case Small(e: Small)
+}
+extension Foreign: Printable {
+    func format(&self, into: &var StringBuilder) { try! into.append("foreign") }
+}
+extension Foreign: Error {}
+
+enum Wrap<T: Send> {
+    case Inner(e: T)
+}
+extension Wrap<T: Send>: Printable {
+    func format(&self, into: &var StringBuilder) { try! into.append("wrap") }
+}
+extension Wrap<T: Send>: Error {}
+
+func small(n: Int) -> Result<Int, Small> {
+    if n > 10 { return Small(size: n) }
+    return n
+}
+
+func run(n: Int) -> Result<Int, Box<any Error>> {
+    return try(as Wrap.Inner) small(n)
+}
+
+func main() {
+    let _ = run(1)
+}

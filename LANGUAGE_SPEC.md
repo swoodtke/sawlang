@@ -9449,8 +9449,7 @@ let content = try! read_file("data.txt")  // Panics if Err
 ### Error routing at `try`
 
 A `try` whose callee fails with a different error type than the enclosing
-function declares spells the conversion, as a prefix clause (not built in
-`sawc` yet, SL-884):
+function declares spells the conversion, as a prefix clause:
 
 ```saw-fragment
 import std.data.{Data}
@@ -9475,9 +9474,13 @@ func build() -> Result<Config, ConfigError> {
 ```
 
 The clause converts the error channel only; the Ok value is untouched. The
-named case must carry exactly one payload, and the callee's error type must fit
-it. There is no candidate search and no lifting trait — editing an enum never
+named case must carry exactly one payload, and it has the callee's error type: a
+field of type `E?` is not filled by the clause. There is no candidate search and no lifting trait — editing an enum never
 changes what a distant `try` does, and every construction site is greppable.
+
+The enum the clause names is the error type of the enclosing function, or of the
+`try` block around it. In a function whose error is `Box<any Error>` it is any enum
+that is an `Error`, and the case is boxed as a returned error is.
 
 The clause is written in PREFIX position because a trailing one could not be
 told apart from a cast. `ConfigError.Alloc` and `time.Instant` are the same

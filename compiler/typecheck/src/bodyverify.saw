@@ -825,6 +825,7 @@ public func tc_is_expression_alt(alt: Alt) -> Bool {
         case Expr_Try_Force -> true,
         case Expr_Try_Optional -> true,
         case Expr_Try_Catch -> true,
+        case Expr_Try_Route -> true,
         case Expr_TryBlock -> true,
         case Expr_OptionalMember -> true,
         case Expr_Tuple_Unit -> true,

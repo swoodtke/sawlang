@@ -1,0 +1,80 @@
+// A routing clause, `try(as E.Case) f()` (SL-1532): the callee's error wrapped
+// as the case where `try` propagates it. One row per way the operand and the
+// destination differ: a temporary subject, a place read in place, an error
+// that owns memory, a generic enum, a `try` block, and a body whose error is
+// erased into a `Box<any Error>`.
+
+struct Small { size: Int }
+extension Small: Printable {
+    func format(&self, into: &var StringBuilder) { try! into.append("small") }
+}
+extension Small: Error {}
+
+struct Owned: NoCopy { items: Vector<Int> }
+extension Owned: Printable {
+    func format(&self, into: &var StringBuilder) { try! into.append("owned") }
+}
+extension Owned: Error {}
+
+enum Domain: NoCopy {
+    case Small(e: Small),
+    case Owned(e: Owned),
+    case Bare
+}
+extension Domain: Printable {
+    func format(&self, into: &var StringBuilder) { try! into.append("domain") }
+}
+extension Domain: Error {}
+
+enum Wrap<T: Send> {
+    case Inner(e: T)
+}
+extension Wrap<T: Send>: Printable {
+    func format(&self, into: &var StringBuilder) { try! into.append("wrap") }
+}
+extension Wrap<T: Send>: Error {}
+
+func small(n: Int) -> Result<Int, Small> {
+    if n > 10 { return Small(size: n) }
+    return n
+}
+
+func owned(n: Int) -> Result<Int, Owned> {
+    if n > 10 { return Owned(items: []) }
+    return n
+}
+
+func temporary(n: Int) -> Result<Int, Domain> {
+    let a = try(as Domain.Small) small(n)
+    return a
+}
+
+func place(n: Int) -> Result<Int, Domain> {
+    let r = small(n)
+    let a = try(as Domain.Small) r
+    return a
+}
+
+func owning(n: Int) -> Result<Int, Domain> {
+    return try(as Domain.Owned) owned(n)
+}
+
+func generic(n: Int) -> Result<Int, Wrap<Small>> {
+    return try(as Wrap.Inner) small(n)
+}
+
+func block(n: Int) -> Int {
+    var out = 0
+    try {
+        out = try(as Domain.Small) small(n)
+    } catch {
+        out = -1
+    }
+    out
+}
+
+func erased(n: Int) -> Result<Int, Box<any Error>> {
+    return try(as Domain.Small) small(n)
+}
+
+func main() {}

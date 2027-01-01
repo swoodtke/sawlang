@@ -282,10 +282,10 @@ extension TcProgram {
     // The name `try` form `id` reads in place, or -1: its subject, when it is
     // a plain name whose use `try_subject` made `project`.
     func try_subject_name(&self, id: Int) -> Int {
-        if not (self.has_alt(id, Alt.Expr_Try_Propagate) || self.has_alt(id, Alt.Expr_Try_Force) || self.has_alt(id, Alt.Expr_Try_Optional) || self.has_alt(id, Alt.Expr_Try_Catch)) {
+        if not (self.has_alt(id, Alt.Expr_Try_Propagate) || self.has_alt(id, Alt.Expr_Try_Force) || self.has_alt(id, Alt.Expr_Try_Optional) || self.has_alt(id, Alt.Expr_Try_Catch) || self.has_alt(id, Alt.Expr_Try_Route)) {
             return -1
         }
-        let operand = self.res.first_node_child(id)
+        let operand = self.try_operand(id)
         if operand >= 0 && self.has_alt(operand, Alt.Expr_Name) && self.expr_use[operand] == TcUse.Project {
             return operand
         }
@@ -498,7 +498,7 @@ extension TcProgram {
                 self.merge_into_frame(&var w, f, which, &st)
             }
             st[w.width - 1] = 1
-        } else if self.has_alt(id, Alt.Expr_Try_Propagate) {
+        } else if self.has_alt(id, Alt.Expr_Try_Propagate) || self.has_alt(id, Alt.Expr_Try_Route) {
             // An error leaves for the `try` block's catch block or the
             // closure the propagation stands in.
             self.walk_children(&var w, id, -1, &var st)

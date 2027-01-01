@@ -61,7 +61,6 @@ last one it accepts and leaves out.
 | `$0` closure parameters | SL-828 | `{ x in … }` |
 | `break value` out of a loop | SL-674 | a `var` set before `break` |
 | `b.is<T>()`, `b.take<T>()` on a `Box<any Trait>` | SL-745 | an enum of the errors you need to tell apart |
-| `try(as E.Case) f()` | SL-884 | `try f() catch { return E.Case(e: error) }` |
 | one `try { }` block raising two error types | SL-680 | a block per type, or an inline `catch` |
 | `m[k, default: e]` | SL-990 | `m.get(k) ?? e`, then `m[k] = …` |
 | `extension S: Trait<Int>` (conforming to a generic trait) | SL-990 | an associated type |
@@ -549,6 +548,7 @@ func main() {
   `try!`, a `catch` or a `match`. `try!` panics with the error, and `try?` gives
   an Optional.
 - A `catch` body may supply the value or leave (`return`, `break`, `panic`).
+- `try(as E.Case) f()` wraps the callee's error as `E.Case(error)`, a case with one payload of that type, where `try` propagates it: `let buf = try(as ConfigError.Alloc) alloc_buffer(4096)`. It takes no `catch`, and `try!` and `try?` take no clause.
 - `try { … } catch { … }` catches one error type for a whole block.
 - A `Result<Void, E>` function succeeds by reaching its end or with a bare
   `return`; match it with `case Ok(_)`.

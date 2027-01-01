@@ -259,6 +259,7 @@ is resolved with.
 | `name.retired` | THE RETIRED-NAME FUNNEL (`refuse_retired`): a name the language retired, met where nothing binds it, with what replaced it: the bare `spawn { }` (`name.retired`), `TaskHandle` (`.type`) and `VoidTaskHandle` (`.void-task-handle`); a program's own declaration of one binds first (SL-580) |
 | `name.self-outside-method` | `self` with no receiver |
 | `name.self-outside-type` | `Self` with no enclosing type |
+| `name.try-route` | a routing clause, `try(as E.Case)`, whose path names no case of an enum: the enum is no enum, or has no such case (its cases are listed) |
 | `name.unknown-case` | an implicit member no enum in the module's import closure declares as a case |
 | `import.unknown-module` | an import of a module that does not exist |
 | `import.src-path` | a path headed by `src`, which no module path contains: a package's module root is its `src/` (LANGUAGE_SPEC, Package Structure); the hint names `import X` and `import NAME.X` |

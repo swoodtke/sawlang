@@ -1,0 +1,371 @@
+// SL-1532 — `try(as E.Case) f()` is `try f() catch { return E.Case(error) }`
+// in every respect: the Ok value untouched, the drops, the moves, the place a
+// task is suspended, and the Err of the enclosing function. This file is the
+// position matrix beside `try_routing_clause.saw` (which holds statement, let,
+// argument, interpolation, match subject, coalesce, return, tail, two sources,
+// a `try` block, a module-qualified target and a suspending body).
+//
+// Rows:
+//   condition      — an `if` condition
+//   loop_head      — a `while` condition, re-read each pass
+//   for_sequence   — `for x in try(as …) f()`
+//   chain          — the routed value starts a method chain
+//   place          — the operand is a local Result, read in place
+//   subscript      — the operand is an element of a Vector, lent to the try
+//   generic_enum   — the enum is generic, its arguments the body's
+//   generic_callee — the callee's error is a type parameter's instance
+//   generic_body   — the enclosing function is generic, so is its error
+//   import_alias   — the enum of another module, by an import alias
+//   owned_error    — an error that owns memory and is NoCopy, dropped once
+//   guards         — what stood before the `try` drops as the error leaves
+//   cancelled      — a task cancelled in the suspending callee
+//   closure        — a closure is the enclosing function
+//   try_block      — a routed `try` in a block names the enum to its catch,
+//                    over a temporary and over a local Result
+//   boxed          — the body's error is a `Box<any Error>`
+//   drops_ok       — the Ok path drops what the callee returned, once
+// COMPILE-FLAGS: --module-path route={TESTDIR}/modules/route_dep
+// EXPECT: success
+// EXPECT-OUTPUT:
+// condition ok yes
+// condition err alloc/A30
+// loop_head ok 3
+// loop_head err alloc/A30
+// for_sequence ok 6
+// for_sequence err alloc/A30
+// chain ok 4
+// chain err alloc/A30
+// place ok 12
+// place err alloc/A30
+// subscript ok 6
+// subscript err alloc/A30
+// generic_enum ok 6
+// generic_enum err wrap/A30
+// generic_callee ok 5
+// generic_callee err alloc/A30
+// generic_body ok 6
+// generic_body err wrap/A30
+// import_alias ok 9
+// import_alias err dep alloc 30
+// owned_error ok 4
+// owned_error err owned/owned-a
+// drop owned-a
+// guard-1 still held 7
+// drop guard-1
+// guards ok 4
+// drop guard-1
+// guards err alloc/A30
+// cancelled ok 1
+// cancelled err cancelled
+// closure ok 6
+// closure err alloc/A30
+// try_block ok 6
+// try_block caught alloc/A30
+// try_block place ok 6
+// try_block place caught alloc/A30
+// boxed ok 6
+// boxed err alloc/A30
+// drop kept
+// drops_ok done
+
+import std.task.*
+import route
+import route.{DepError as DepDomain}
+
+struct AllocFail { size: Int }
+extension AllocFail: Printable {
+    func format(&self, into: &var StringBuilder) {
+        try! into.append("A")
+        try! into.append(self.size)
+    }
+}
+extension AllocFail: Error {}
+
+struct Stop {}
+extension Stop: Printable {
+    func format(&self, into: &var StringBuilder) { try! into.append("stop") }
+}
+extension Stop: Error {}
+
+struct OwnedFail: NoCopy {
+    name: String
+    items: Vector<Int>
+}
+extension OwnedFail: Printable {
+    func format(&self, into: &var StringBuilder) { try! into.append(self.name) }
+}
+extension OwnedFail {
+    func deinit(&var self) { print("drop {self.name}") }
+}
+extension OwnedFail: Error {}
+
+enum LocalError {
+    case Alloc(e: AllocFail),
+    case Owned(e: OwnedFail),
+    case Cancelled(e: Stop)
+}
+extension LocalError: Printable {
+    func format(&self, into: &var StringBuilder) {
+        match self {
+            case Alloc(e) -> { try! into.append("alloc/"); e.format(into: &var into) },
+            case Owned(e) -> { try! into.append("owned/"); e.format(into: &var into) },
+            case Cancelled(_) -> try! into.append("cancelled")
+        }
+    }
+}
+extension LocalError: Error {}
+extension LocalError: NoCopy {}
+
+enum Wrap<T: Send> {
+    case Inner(e: T)
+}
+extension Wrap<T: Send>: Printable {
+    func format(&self, into: &var StringBuilder) {
+        match self {
+            case Inner(_) -> try! into.append("wrap/A30")
+        }
+    }
+}
+extension Wrap<T: Send>: Error {}
+
+struct Guard {
+    name: String
+}
+extension Guard: NoCopy {
+    func deinit(&var self) { print("drop {self.name}") }
+}
+
+func grab(n: Int) -> Result<Int, AllocFail> {
+    if n > 10 { return AllocFail(size: n) }
+    return n * 2
+}
+
+func check(n: Int) -> Result<Bool, AllocFail> {
+    if n > 10 { return AllocFail(size: n) }
+    return n < 5
+}
+
+func items(n: Int) -> Result<Vector<Int>, AllocFail> {
+    if n > 10 { return AllocFail(size: n) }
+    var v = Vector<Int>()
+    for i in 0..n { try! v.push(i) }
+    return move v
+}
+
+func fail_with<E: Error>(n: Int, e: E) -> Result<Int, E> {
+    if n > 10 { return e }
+    return n
+}
+
+func owned(n: Int) -> Result<Int, OwnedFail> {
+    if n > 10 {
+        var v = Vector<Int>()
+        try! v.push(n)
+        return OwnedFail(name: "owned-a", items: move v)
+    }
+    return n + 1
+}
+
+func waiting(n: Int) -> Result<Int, Stop> {
+    while not cancelled() {
+        if n > 0 { return n }
+        yield_now()
+    }
+    return Stop()
+}
+
+func show(label: String, r: Result<Int, LocalError>) {
+    match r {
+        case Ok(v) -> print("{label} ok {v}"),
+        case Err(e) -> print("{label} err {e}")
+    }
+}
+
+func row_condition(n: Int) -> Result<String, LocalError> {
+    if try(as LocalError.Alloc) check(n) { return "yes" }
+    return "no"
+}
+
+func row_loop_head(n: Int) -> Result<Int, LocalError> {
+    var i = 0
+    while try(as LocalError.Alloc) check(n + i) {
+        i = i + 1
+    }
+    return i
+}
+
+func row_for_sequence(n: Int) -> Result<Int, LocalError> {
+    var total = 0
+    for x in try(as LocalError.Alloc) items(n) {
+        total = total + x
+    }
+    return total
+}
+
+func row_chain(n: Int) -> Result<Int, LocalError> {
+    let v = (try(as LocalError.Alloc) items(n)).len()
+    return move v
+}
+
+func row_place(n: Int) -> Result<Int, LocalError> {
+    let r = grab(n)
+    let a = try(as LocalError.Alloc) r
+    let b = try(as LocalError.Alloc) r
+    return a + b - 4
+}
+
+func row_subscript(n: Int) -> Result<Int, LocalError> {
+    var results: Vector<Result<Int, AllocFail>> = []
+    try! results.push(grab(n))
+    return try(as LocalError.Alloc) results[0]
+}
+
+func row_generic_enum(n: Int) -> Result<Int, Wrap<AllocFail>> {
+    let a = try(as Wrap.Inner) grab(n)
+    return a
+}
+
+func row_generic_callee(n: Int) -> Result<Int, LocalError> {
+    return try(as LocalError.Alloc) fail_with(n, e: AllocFail(size: n)) + 0
+}
+
+func row_generic_body<E: Error>(n: Int, e: E) -> Result<Int, Wrap<E>> {
+    let a = try(as Wrap.Inner) fail_with(n, e: e)
+    return a + 1
+}
+
+func row_import_alias(n: Int) -> Result<Int, DepDomain> {
+    return try(as DepDomain.Alloc) route.fetch(n)
+}
+
+func row_owned_error(n: Int) -> Result<Int, LocalError> {
+    let a = try(as LocalError.Owned) owned(n)
+    return a
+}
+
+func row_guards(n: Int) -> Result<Int, LocalError> {
+    let g = Guard(name: "guard-1")
+    let a = try(as LocalError.Alloc) grab(n)
+    print("guard-1 still held {g.name.len()}")
+    return a - 4 + 2
+}
+
+func row_cancelled(n: Int) -> Result<Int, LocalError> {
+    return try(as LocalError.Cancelled) waiting(n)
+}
+
+func row_try_block(n: Int) -> String {
+    var out = ""
+    try {
+        let a = try(as LocalError.Alloc) grab(n)
+        out = "ok {a}"
+    } catch {
+        out = "caught {error}"
+    }
+    return out
+}
+
+func row_try_block_place(n: Int) -> String {
+    let r = grab(n)
+    var out = ""
+    try {
+        let a = try(as LocalError.Alloc) r
+        out = "ok {a}"
+    } catch {
+        out = "caught {error}"
+    }
+    return out
+}
+
+func row_boxed(n: Int) -> Result<Int, Box<any Error>> {
+    return try(as LocalError.Alloc) grab(n)
+}
+
+func row_drops_ok(n: Int) -> Result<Void, LocalError> {
+    let kept = Guard(name: "kept")
+    let a = try(as LocalError.Alloc) grab(n)
+    if a > 100 { return }
+    return
+}
+
+func main() {
+    match row_condition(3) {
+        case Ok(s) -> print("condition ok {s}"),
+        case Err(e) -> print("condition err {e}")
+    }
+    match row_condition(30) {
+        case Ok(s) -> print("condition ok {s}"),
+        case Err(e) -> print("condition err {e}")
+    }
+    show("loop_head", row_loop_head(2))
+    show("loop_head", row_loop_head(30))
+    show("for_sequence", row_for_sequence(4))
+    show("for_sequence", row_for_sequence(30))
+    show("chain", row_chain(4))
+    show("chain", row_chain(30))
+    show("place", row_place(4))
+    show("place", row_place(30))
+    show("subscript", row_subscript(3))
+    show("subscript", row_subscript(30))
+    match row_generic_enum(3) {
+        case Ok(v) -> print("generic_enum ok {v}"),
+        case Err(e) -> print("generic_enum err {e}")
+    }
+    match row_generic_enum(30) {
+        case Ok(v) -> print("generic_enum ok {v}"),
+        case Err(e) -> print("generic_enum err {e}")
+    }
+    show("generic_callee", row_generic_callee(5))
+    show("generic_callee", row_generic_callee(30))
+    match row_generic_body(5, e: AllocFail(size: 30)) {
+        case Ok(v) -> print("generic_body ok {v}"),
+        case Err(e) -> print("generic_body err {e}")
+    }
+    match row_generic_body(30, e: AllocFail(size: 30)) {
+        case Ok(v) -> print("generic_body ok {v}"),
+        case Err(e) -> print("generic_body err {e}")
+    }
+    match row_import_alias(3) {
+        case Ok(v) -> print("import_alias ok {v}"),
+        case Err(e) -> print("import_alias err {e}")
+    }
+    match row_import_alias(30) {
+        case Ok(v) -> print("import_alias ok {v}"),
+        case Err(e) -> print("import_alias err {e}")
+    }
+    show("owned_error", row_owned_error(3))
+    show("owned_error", row_owned_error(30))
+    show("guards", row_guards(3))
+    show("guards", row_guards(30))
+
+    let group = TaskGroup()
+    show("cancelled", group.spawn(row_cancelled(1)).join())
+    let waiter = group.spawn(row_cancelled(0))
+    yield_now()
+    waiter.cancel()
+    show("cancelled", waiter.join())
+
+    let double: (Int) -> Result<Int, LocalError> = { n in
+        let a = try(as LocalError.Alloc) grab(n)
+        return a
+    }
+    show("closure", double(3))
+    show("closure", double(30))
+
+    print("try_block {row_try_block(3)}")
+    print("try_block {row_try_block(30)}")
+    print("try_block place {row_try_block_place(3)}")
+    print("try_block place {row_try_block_place(30)}")
+    match row_boxed(3) {
+        case Ok(v) -> print("boxed ok {v}"),
+        case Err(e) -> print("boxed err {e}")
+    }
+    match row_boxed(30) {
+        case Ok(v) -> print("boxed ok {v}"),
+        case Err(e) -> print("boxed err {e}")
+    }
+    match row_drops_ok(3) {
+        case Ok(_) -> print("drops_ok done"),
+        case Err(e) -> print("drops_ok err {e}")
+    }
+}

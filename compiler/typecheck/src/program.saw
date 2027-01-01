@@ -1127,6 +1127,15 @@ extension TcProgram {
         return -1
     }
 
+    // The operand of `try` form `id`: a routing clause stands before it, so
+    // its path is the first node child and the operand the last.
+    public func try_operand(&self, id: Int) -> Int {
+        if self.has_alt(id, Alt.Expr_Try_Route) {
+            return self.res.last_node_child(id)
+        }
+        self.res.first_node_child(id)
+    }
+
     // The source text of node `id` in module `m`.
     public func text(&self, m: Int, id: Int) -> String { self.res.text_of(m, id) }
 

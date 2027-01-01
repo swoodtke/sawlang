@@ -2710,6 +2710,7 @@ extension MirProgram {
             case Expr_Lends -> MirVal(operand: self.reference(e, self.tc.kind_of(t) == TcKind.Ref && self.tc.types.ty(t).a == 1)),
             case Expr_Move_Place -> self.move_val(e),
             case Expr_Try_Propagate -> MirVal(operand: self.try_propagate(e)),
+            case Expr_Try_Route -> MirVal(operand: self.try_propagate(e)),
             case Expr_Try_Force -> self.try_force(e),
             case Expr_Try_Optional -> MirVal(operand: self.try_optional(e)),
             case Expr_Tuple_Unit -> MirVal(operand: self.op_const(MirConstKind.Unit, "()", t)),
@@ -6198,7 +6199,7 @@ extension MirProgram {
     // returns from the body, as its own Result's `Err`, after every scope's
     // exits; the `Ok` payload is the value.
     func try_propagate(&var self, e: Int) -> Int {
-        let inner = self.tc.res.first_node_child(e)
+        let inner = self.tc.try_operand(e)
         if self.reads_in_place(inner) {
             return self.try_propagate_place(e, inner)
         }
@@ -6225,17 +6226,26 @@ extension MirProgram {
         self.enter(bad)
         let error = self.project(p, MirProjKind.Payload, err, 0, et)
         let caught = self.catches.len()
+        let routed = self.tc.has_alt(e, Alt.Expr_Try_Route)
         if caught > 0 {
             let c = self.catches[caught - 1]
-            if self.local_type(c.error) != et {
+            let held = if routed { self.route_type(e) } else { et }
+            if self.local_type(c.error) != held {
                 self.missing(e, "a `try` in a `try` block propagates an error of a type its catch block's `error` does not hold")
             }
-            let rv = self.rv_move(error)
+            var rv = self.rv_move(error)
+            if routed {
+                rv = self.rv_use(self.routed_error(e, self.op_move(error)))
+            }
             self.assign_local(c.error, rv)
         } else {
             let result = self.local_type(0)
             var ops = Vector<Int>()
-            try! ops.push(self.op_move(error))
+            if routed {
+                try! ops.push(self.routed_error(e, self.op_move(error)))
+            } else {
+                try! ops.push(self.op_move(error))
+            }
             let rv = self.rv_aggregate(MirAggregate.Case, err, result, &ops)
             let ret = self.place_local(0)
             self.assign(ret, rv)
@@ -6262,6 +6272,31 @@ extension MirProgram {
             return self.op_move(value)
         }
         self.take_payload(p, value, e)
+    }
+
+    // The enum type the routing clause of `try` form `e` builds.
+    func route_type(&self, e: Int) -> Int {
+        self.tc.calls[self.tc.call_at[e]].owner
+    }
+
+    // The error `carried` of routed `try` `e`, built into the case its clause
+    // names, and erased where the body's error type is a `Box<any Error>`
+    // the enum is not. The `Err` or the catch block's `error` takes it from
+    // here, as it takes a plain `try`'s.
+    func routed_error(&var self, e: Int, carried: Int) -> Int {
+        let call = self.tc.calls[self.tc.call_at[e]]
+        var ops = Vector<Int>()
+        try! ops.push(carried)
+        let rv = self.rv_aggregate(MirAggregate.Case, call.target, call.owner, &ops)
+        let l = self.temp_of(rv)
+        var built = self.op_move(self.place_local(l))
+        if self.catches.len() == 0 {
+            let target = self.tc.arg_of(self.local_type(0), 1)
+            if target != call.owner {
+                built = self.rebuilt(MirRvalueKind.Erase, target, built).operand
+            }
+        }
+        built
     }
 
     // A consumed temporary's one payload `value`, moved into a temporary of
@@ -6435,9 +6470,14 @@ extension MirProgram {
         let error = self.project(p, MirProjKind.Payload, err, 0, et)
         var carried = self.copied_part(error)
         let caught = self.catches.len()
+        let routed = self.tc.has_alt(e, Alt.Expr_Try_Route)
+        if routed {
+            carried = self.routed_error(e, carried)
+        }
         if caught > 0 {
             let c = self.catches[caught - 1]
-            if self.local_type(c.error) != et {
+            let held = if routed { self.route_type(e) } else { et }
+            if self.local_type(c.error) != held {
                 self.missing(e, "a `try` in a `try` block propagates an error of a type its catch block's `error` does not hold")
             }
             let rv = self.rv_use(carried)

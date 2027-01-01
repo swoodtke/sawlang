@@ -980,7 +980,6 @@ Every body construct in the slice, and how it is typed:
 |---|---|
 | an optional chain read, `a?.b`, and a call through `?.` in an optional assignment's target | `slice.not-yet` (`syntax.expr.optional-member`) |
 | a `try` block whose `try`s propagate more than one error type, which its `error` holds as their union | `slice.not-yet` (error-union) |
-| a `try(as ...)` route | `slice.not-yet` (the alternative) |
 | an open range, `a..` or `..b` | `slice.not-yet` (the alternative); as a repeat count, `static.not-constant`, refused once (static.not-constant.repeat-count-range) |
 | `for borrow`, `while borrow`, `move *p` | `slice.not-yet` (the alternative) |
 | a `$0` shorthand parameter | resolve's `slice.not-yet`, refused once (shorthand-parameter) |

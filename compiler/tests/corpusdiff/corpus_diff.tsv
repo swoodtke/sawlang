@@ -340,7 +340,7 @@ conformance/K138_window_acquire_sequence.saw	pass	judged by its own directives	-
 conformance/K13_mt_sum_under_mutex.saw	pass	judged by its own directives	-
 conformance/K140_window_under_cancellation.saw	pass	judged by its own directives	-
 conformance/K141_mutex_guarded_for_is_sync.saw	pass	judged by its own directives	-
-conformance/K147_inline_catch_splits.saw	refused	typecheck slice.not-yet	`syntax.expr.try.route` is not in the bootstrap slice yet
+conformance/K147_inline_catch_splits.saw	pass	judged by its own directives	-
 conformance/K149_sawtracker_loop_shape.saw	pass	judged by its own directives	-
 conformance/K14_spawn_ref_param_join_releases.saw	pass	judged by its own directives	-
 conformance/K15_spawn_ref_param_exclusion_window.saw	pass	judged by its own directives	loan.read-while-exclusive: exclusive access violation: `n` cannot be read here — the task spawned at 28:30 holds `&var n` until `h.join()` releases it; join the task first — `h.join()` or the group (`
@@ -1894,7 +1894,7 @@ infer_move_argument_checked_once.saw	pass	judged by its own directives	-
 infer_overload.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
 infer_overload_driven.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
 infer_type_args.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
-init_fallible_result.saw	refused	typecheck slice.not-yet	`syntax.expr.try.route` is not in the bootstrap slice yet
+init_fallible_result.saw	pass	judged by its own directives	-
 init_fallible_result_module_qualified.saw	pass	judged by its own directives	-
 init_fallible_result_shapes.saw	pass	judged by its own directives	-
 init_generic_body_isolates_cleanup_state.saw	pass	judged by its own directives	-
@@ -2738,10 +2738,11 @@ try_inline_catch_diverging_arm.saw	pass	judged by its own directives	-
 try_optional.saw	pass	judged by its own directives	-
 try_optional_void_result.saw	pass	judged by its own directives	-
 try_propagate.saw	pass	judged by its own directives	-
-try_routing_clause.saw	refused	typecheck slice.not-yet	`syntax.expr.try.route` is not in the bootstrap slice yet
+try_routing_clause.saw	pass	judged by its own directives	-
 try_routing_clause_needs_a_case.saw	pass	judged by its own directives	resolve.parse-refused: a routing clause names an enum and a case (syntax.rule.try-route-case): write the case with its enum: `try(as ConfigError.Alloc)`
+try_routing_clause_positions.saw	pass	judged by its own directives	-
 try_routing_clause_refusals.saw	pass	judged by its own directives	resolve.parse-refused: only a plain `try` routes its error, and a routed `try` takes no `catch` (syntax.expr.refused-try-route): write `try(as E.Case) f()` alone
-try_routing_clause_typecheck_refusals.saw	refused	resolve name.undefined	`Alloc` cannot be named through a path here
+try_routing_clause_typecheck_refusals.saw	pass	judged by its own directives	name.try-route: `NotAnEnum` is not an enum in scope: a routing clause names an enum and one of its cases, as `try(as ConfigError.Alloc)`
 tuple_element_literal_out_of_range_error.saw	pass	judged by its own directives	type.mismatch: integer literal 300 does not fit in `Int8` (range -128..=127)
 tuple_index_member_access.saw	pass	judged by its own directives	-
 tuples.saw	pass	judged by its own directives	-

@@ -145,8 +145,7 @@ func main() {
 
 A bare `try` propagates the error. `try!` panics with it, and `try?` gives an
 `Optional`. When the callee fails with a different type than your signature
-names, a routing clause (not built in `sawc` yet, SL-884) says where the error
-goes:
+names, a routing clause says where the error goes:
 
 ```saw-fragment
 enum ConfigError {

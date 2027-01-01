@@ -1,0 +1,36 @@
+frame #0: try_route.main()  (size 168 align 8, lower bound 168)
+    suspend 1: bb2 call Task.join
+    suspend 2: bb7 call __saw_park_thread
+    (*frame).[0: Int]  size 8 align 8  state
+    (*frame).[168: Void]  size 0 align 1  _0 result
+    (*frame).[152: std.taskgroup.TaskGroup]  size 16 align 8  _1 group  (across 1 2)
+    (*frame).[112: std.taskgroup.Task<Result<Int, try_route.Domain>>]  size 40 align 8  _4  (across 1)
+    (*frame).[8: frame std.taskgroup.Task.join() args Result<Int, try_route.Domain>]  size 104 align 8  child  (across 1)
+    stack: _2 _3 _5 _6 _7 _8 _9
+frame #6: try_route.suspending(n: Int) task root  (size 72 align 8, lower bound 72)
+    suspend 1: bb0 call yield_now
+    suspend 2: bb3 call yield_now
+    (*frame).[0: Int]  size 8 align 8  state
+    (*frame).[8: Result<Int, try_route.Domain>]  size 48 align 8  _0 result
+    (*frame).[56: Int]  size 8 align 8  _1 param n  (across 1 2)
+    (*frame).[64: Int]  size 8 align 8  _2 a  (across 2)
+    (*frame).[8: frame std.task.yield_now()]  size 8 align 8  child  (across 1)
+    (*frame).[8: frame std.task.yield_now()]  size 8 align 8  child  (across 2)
+    stack: _3 _4 _5
+frame #11: std.taskgroup.Task.join() args Result<Int, try_route.Domain>  (size 104 align 8, lower bound 97)
+    suspend 1: bb20 budget
+    suspend 2: bb22 call __saw_park_thread
+    (*frame).[0: Int]  size 8 align 8  state
+    (*frame).[56: Int]  size 8 align 8  op budget
+    (*frame).[8: Result<Int, try_route.Domain>]  size 48 align 8  _0 result
+    (*frame).[64: &std.taskgroup.Task<Result<Int, try_route.Domain>>]  size 8 align 8  _1 self  (across 1 2)
+    (*frame).[96: Bool]  size 1 align 1  _5 pooled  (across 1 2)
+    (*frame).[72: Int]  size 8 align 8  _10  (across 1 2)
+    (*frame).[80: Int]  size 8 align 8  _11 word  (across 1 2)
+    (*frame).[88: Int]  size 8 align 8  _16  (across 1 2)
+    stack: _2 _3 _4 _6 _7 _8 _9 _12 _13 _14 _15 _17 _18 _19 _20 _21 _22 _23 _24 _25
+frame #27: std.task.yield_now()  (size 8 align 8, lower bound 8)
+    suspend 1: bb0 call __saw_park_ready
+    (*frame).[0: Int]  size 8 align 8  state
+    (*frame).[8: Void]  size 0 align 1  _0 result
+    stack: none

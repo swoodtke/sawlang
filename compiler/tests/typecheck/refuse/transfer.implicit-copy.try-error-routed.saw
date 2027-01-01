@@ -1,0 +1,21 @@
+// refuses: transfer.implicit-copy at 16:35
+// a routed `try` that propagates a NoCopy error out of a place, which keeps
+// it: the advice keeps the routing clause, without which the error is not the
+// one the body returns (SL-1532)
+// message: this `try` propagates its error, of type
+// message: is NoCopy: only a Copy type copies silently; write `try(as Wider.Inner) move r` to take the whole Result, use `try!` or `try?`, which take no error, or borrow it
+
+enum Bad { case Nope }
+extension Bad: NoCopy {}
+
+enum Wider { case Inner(e: Bad) }
+extension Wider: NoCopy {}
+
+func pass(r: Result<Int, Bad>) -> Result<Int, Wider> {
+    let n = 1
+    let got = try(as Wider.Inner) r
+    got + n
+}
+
+func main() {
+}

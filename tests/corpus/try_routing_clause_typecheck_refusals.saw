@@ -1,24 +1,26 @@
 // Design 234 §3 — a routing clause the typechecker refuses, each named at the
 // clause and reported once. The spec's section "Error routing at `try`" says the
 // named case must carry exactly one payload and the callee's error type must
-// fit it; `sawc` does not build the clause yet, so the rows stop at
-// `slice.not-yet` and the program is a pin of SL-884.
+// fit it.
 //
 // Rows:
 //   not_an_enum  — the target names a struct
-//   no_such_type — the target names nothing in scope
 //   no_such_case — the enum has no such case (the hint lists the cases)
 //   payload_free — the case carries nothing, so it cannot carry the error
 //   two_fields   — the case carries two, so which one is the error?
 //   wrong_type   — the case's payload is not what this call fails with
-// XFAIL: SL-884 the try routing clause is not built
+//   not_a_result — the operand is no Result
+//   no_result    — the body returns no Result, so nothing propagates
+//   foreign_enum — the case builds an enum that is not the body's error type
 // EXPECT: error
 // EXPECT-ERROR-CONTAINS: `NotAnEnum` is not an enum in scope
-// EXPECT-ERROR-CONTAINS: `NoSuchType` is not an enum in scope
 // EXPECT-ERROR-CONTAINS: enum `LocalError` has no case `Nope`
 // EXPECT-ERROR-CONTAINS: case `Bare` carries no payload
 // EXPECT-ERROR-CONTAINS: case `Pair` carries 2 payload fields
-// EXPECT-ERROR-CONTAINS: case `Wrong` carries `Other`, but this call fails with `AllocFail`
+// EXPECT-ERROR-CONTAINS: case `Wrong` carries `try_routing_clause_typecheck_refusals.Other`, but this call fails with `try_routing_clause_typecheck_refusals.AllocFail`
+// EXPECT-ERROR-CONTAINS: `try` unwraps a Result
+// EXPECT-ERROR-CONTAINS: this body returns `Int`, not a Result
+// EXPECT-ERROR-CONTAINS: builds a `try_routing_clause_typecheck_refusals.ForeignError`, and this body's error type is `try_routing_clause_typecheck_refusals.LocalError`
 
 struct AllocFail { size: Int }
 extension AllocFail: Printable {
@@ -54,10 +56,6 @@ func row_not_an_enum(n: Int) -> Result<Int, LocalError> {
     return try(as NotAnEnum.Alloc) grab(n)
 }
 
-func row_no_such_type(n: Int) -> Result<Int, LocalError> {
-    return try(as NoSuchType.Alloc) grab(n)
-}
-
 func row_no_such_case(n: Int) -> Result<Int, LocalError> {
     return try(as LocalError.Nope) grab(n)
 }
@@ -72,6 +70,26 @@ func row_two_fields(n: Int) -> Result<Int, LocalError> {
 
 func row_wrong_type(n: Int) -> Result<Int, LocalError> {
     return try(as LocalError.Wrong) grab(n)
+}
+
+enum ForeignError {
+    case Alloc(e: AllocFail)
+}
+extension ForeignError: Printable {
+    func format(&self, into: &var StringBuilder) { try! into.append("F") }
+}
+extension ForeignError: Error {}
+
+func row_not_a_result(n: Int) -> Result<Int, LocalError> {
+    return try(as LocalError.Alloc) n
+}
+
+func row_no_result(n: Int) -> Int {
+    return try(as LocalError.Alloc) grab(n)
+}
+
+func row_foreign_enum(n: Int) -> Result<Int, LocalError> {
+    return try(as ForeignError.Alloc) grab(n)
 }
 
 func main() {

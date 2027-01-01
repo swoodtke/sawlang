@@ -4203,6 +4203,7 @@ extension TcProgram {
             case Expr_Try_Force -> self.try_expr(e, 1),
             case Expr_Try_Optional -> self.try_expr(e, 2),
             case Expr_Try_Catch -> self.try_catch_expr(e, want),
+            case Expr_Try_Route -> self.try_route_expr(e),
             case Expr_TryBlock -> self.try_block_expr(e, want),
             case Expr_Tuple_Unit -> self.tuple_expr(e, want, false),
             case Expr_Tuple_Positional -> self.tuple_expr(e, want, false),
@@ -7819,6 +7820,138 @@ extension TcProgram {
         self.set_type(e, ok, false)
     }
 
+    // `try(as E.Case) f()` (spec, Error routing at `try`): `try f()` whose
+    // error is wrapped as `E.Case(error)` where `try` propagates it. The node
+    // holds the clause's path first and the operand last; the case and the
+    // enum type `E` it builds are recorded as a Case call on the node, which
+    // MIR lowers as the propagation of the wrapped error (SL-1532).
+    func try_route_expr(&var self, e: Int) -> Int {
+        let path = self.res.first_node_child(e)
+        let operand = self.res.last_node_child(e)
+        let _ = self.expr(operand, TC_WANT_NONE)
+        let t = self.try_subject(e, operand, 0)
+        if self.has_error(t) {
+            return self.set_type(e, t, false)
+        }
+        if not self.is_result(t) {
+            self.refuse_operand(e, "`try` unwraps a Result", t)
+            let poisoned = self.error_type
+            return self.set_type(e, poisoned, false)
+        }
+        let ok = self.arg_of(t, 0)
+        let err = self.arg_of(t, 1)
+        let c = self.route_case(path)
+        if c < 0 {
+            return self.set_type(e, ok, false)
+        }
+        let d = self.res.decls[c].parent
+        let target = self.route_target(e, path, c)
+        if target < 0 {
+            return self.set_type(e, ok, false)
+        }
+        let cand = TcCand(decl: c, kind: TcCandKind.Case, member: -1, owner: target)
+        let count = self.cand_param_count(cand)
+        let m = self.current
+        let case_text = self.text(m, self.res.last_leaf_of(path))
+        if count != 1 {
+            var msg = StringBuilder()
+            try! msg.append("case `")
+            try! msg.append(case_text)
+            if count == 0 {
+                try! msg.append("` carries no payload, so it cannot carry the error: route into a case with one payload field")
+            } else {
+                try! msg.append("` carries ")
+                try! msg.append(count)
+                try! msg.append(" payload fields, and the routing clause fills exactly one: route into a case with one payload field")
+            }
+            self.refuse(path, "type.try", msg.build())
+            return self.set_type(e, ok, false)
+        }
+        let sub = TcSubst(owner: d, args: self.nominal_args(target))
+        let payload = self.subst(self.cand_param_type(cand, 0), &sub)
+        if payload != err && not self.has_error(payload) && not self.has_error(err) {
+            var msg = StringBuilder()
+            try! msg.append("case `")
+            try! msg.append(case_text)
+            try! msg.append("` carries `")
+            let (own, got) = self.type_texts(payload, err)
+            try! msg.append(own)
+            try! msg.append("`, but this call fails with `")
+            try! msg.append(got)
+            try! msg.append("`: route into a case that carries that error")
+            self.refuse(path, "type.try", msg.build())
+            return self.set_type(e, ok, false)
+        }
+        let none = Vector<Int>()
+        let _ = self.record_call(e, c, TcRole.Case, target, &none)
+        if self.catch_frames.len() > 0 {
+            self.note_caught(target)
+            return self.set_type(e, ok, false)
+        }
+        let result = self.body_result
+        if result < 0 || self.has_error(result) {
+            return self.set_type(e, ok, false)
+        }
+        if not self.is_result(result) {
+            var msg = StringBuilder()
+            try! msg.append("`try` propagates an error, and this body returns `")
+            try! msg.append(self.type_text(result))
+            try! msg.append("`, not a Result; handle the error, or use `try!`")
+            self.refuse(e, "type.try", msg.build())
+            return self.set_type(e, ok, false)
+        }
+        let target_err = self.arg_of(result, 1)
+        if target_err != target && not self.has_error(target_err) && not self.erases_to(target, target_err) {
+            var msg = StringBuilder()
+            try! msg.append("case `")
+            try! msg.append(self.text(m, path))
+            try! msg.append("` builds a `")
+            let (own, wanted) = self.type_texts(target, target_err)
+            try! msg.append(own)
+            try! msg.append("`, and this body's error type is `")
+            try! msg.append(wanted)
+            try! msg.append("`: route into a case of the body's error type")
+            self.refuse(path, "type.try", msg.build())
+        }
+        self.set_type(e, ok, false)
+    }
+
+    // The case `path` of a routing clause names, or -1 when resolve refused
+    // the path.
+    func route_case(&var self, path: Int) -> Int {
+        let n = self.child_count(path)
+        let b = self.binding_at(self.child(path, n - 1))
+        if b.kind == ResBindKind.Case && b.decl >= 0 {
+            return b.decl
+        }
+        -1
+    }
+
+    // The enum type case `c` of a routing clause builds: the enum's own type,
+    // or for a generic enum the body's error type when that is the enum
+    // (inside a `try` block or an erased body nothing fixes its arguments).
+    // -1 once refused.
+    func route_target(&var self, e: Int, path: Int, c: Int) -> Int {
+        let d = self.res.decls[c].parent
+        self.ensure_generics(d)
+        if self.sigs[d].generic_count == 0 {
+            return self.self_type_of(d)
+        }
+        let result = self.body_result
+        if self.catch_frames.len() == 0 && result >= 0 && not self.has_error(result) && self.is_result(result) {
+            let target_err = self.arg_of(result, 1)
+            if self.nominal_decl(target_err) == d {
+                return target_err
+            }
+        }
+        var msg = StringBuilder()
+        try! msg.append("case `")
+        try! msg.append(self.text(self.current, path))
+        try! msg.append("` is a case of a generic enum, whose arguments only the body's own error type can give: route into the body's error type")
+        self.refuse(path, "type.try", msg.build())
+        -1
+    }
+
     // THE TRY-SUBJECT FUNNEL: the subject `operand` of `try` form `e`, `which`
     // 0 for `try`, 1 for `try!`, 2 for `try?` and 3 for `try … catch`, read
     // by what its spelling takes. A temporary or a spelled `move` is taken
@@ -7832,6 +7965,7 @@ extension TcProgram {
     //
     // ENTRY POINTS:
     //     try_expr
+    //     try_route_expr
     //     try_catch_expr
     func try_subject(&var self, e: Int, operand: Int, which: Int) -> Int {
         let whole = self.final_type(operand)
@@ -7860,25 +7994,25 @@ extension TcProgram {
             if self.copies_silently(ok) {
                 self.implied_copies[e] = ok
             } else {
-                self.refuse_try_part(operand, which, t, ok, false)
+                self.refuse_try_part(e, operand, which, t, ok, false)
             }
         }
         if (which == 0 || which == 3) && not self.is_void(err) && not self.is_never(err) {
             if self.copies_silently(err) {
                 self.implied_copies[operand] = err
             } else {
-                self.refuse_try_part(operand, which, t, err, true)
+                self.refuse_try_part(e, operand, which, t, err, true)
             }
         }
         t
     }
 
-    // A `try` of spelling `which` copies `part`, the Ok payload or, with
+    // `try` form `e`, of spelling `which`, copies `part`, the Ok payload or, with
     // `error`, the error, out of place `operand` of Result type `whole`, and
     // `part` does not copy silently. The fixes name the spelling on the
     // subject, which takes the whole Result, and where it offers none a
     // place's own part is borrowed.
-    func refuse_try_part(&var self, operand: Int, which: Int, whole: Int, part: Int, error: Bool) {
+    func refuse_try_part(&var self, e: Int, operand: Int, which: Int, whole: Int, part: Int, error: Bool) {
         let place = self.unparenthesized(operand)
         let m = self.node_module(place)
         let text = self.text(m, place)
@@ -7914,7 +8048,7 @@ extension TcProgram {
             try! moved.append(text)
             let spelled = moved.build()
             try! msg.append("write `")
-            try! msg.append(self.try_written(which, &spelled))
+            try! msg.append(self.try_written(e, which, &spelled))
             try! msg.append("` to take the whole Result, ")
             offered = true
         } else if self.has_alt(place, Alt.Expr_Member) {
@@ -7931,7 +8065,7 @@ extension TcProgram {
             try! copied.append(".copy()")
             let spelled = copied.build()
             try! msg.append("write `")
-            try! msg.append(self.try_written(which, &spelled))
+            try! msg.append(self.try_written(e, which, &spelled))
             try! msg.append("` for a copy of the whole Result, ")
             offered = true
         }
@@ -7957,14 +8091,20 @@ extension TcProgram {
         }
     }
 
-    // `try` form `which` over `subject`, as it is written.
-    func try_written(&self, which: Int, subject: &String) -> String {
+    // `try` form `e`, of spelling `which`, over `subject`, as it is written: a
+    // routing clause stays.
+    func try_written(&self, e: Int, which: Int, subject: &String) -> String {
         var out = StringBuilder()
         try! out.append(match which {
             case 1 -> "try!",
             case 2 -> "try?",
             case _ -> "try"
         })
+        if self.has_alt(e, Alt.Expr_Try_Route) {
+            try! out.append("(as ")
+            try! out.append(self.text(self.node_module(e), self.res.first_node_child(e)))
+            try! out.append(")")
+        }
         try! out.append(" ")
         try! out.append(subject)
         if which == 3 {
@@ -19162,10 +19302,10 @@ extension TcProgram {
     func lent_to_try(&self, e: Int, parents: &TcNodeTable<Int>) -> Bool {
         let top = self.projection_top(e, &parents)
         let p = parents[top]
-        if p < 0 || self.expr_use[top] != TcUse.Project || self.res.first_node_child(p) != top {
+        if p < 0 || self.expr_use[top] != TcUse.Project || self.try_operand(p) != top {
             return false
         }
-        self.has_alt(p, Alt.Expr_Try_Propagate) || self.has_alt(p, Alt.Expr_Try_Force) || self.has_alt(p, Alt.Expr_Try_Optional) || self.has_alt(p, Alt.Expr_Try_Catch)
+        self.has_alt(p, Alt.Expr_Try_Propagate) || self.has_alt(p, Alt.Expr_Try_Force) || self.has_alt(p, Alt.Expr_Try_Optional) || self.has_alt(p, Alt.Expr_Try_Catch) || self.has_alt(p, Alt.Expr_Try_Route)
     }
 
     // Whether node `p`, holding a projection, lends the place it names
@@ -21360,8 +21500,8 @@ extension TcProgram {
         // A `try`, `try!` or `try?` over the call passes its payload on, so a
         // discard of the payload discards the call's result.
         var head = self.unparen(e)
-        while self.has_alt(head, Alt.Expr_Try_Propagate) || self.has_alt(head, Alt.Expr_Try_Force) || self.has_alt(head, Alt.Expr_Try_Optional) {
-            head = self.unparen(self.res.first_node_child(head))
+        while self.has_alt(head, Alt.Expr_Try_Propagate) || self.has_alt(head, Alt.Expr_Try_Force) || self.has_alt(head, Alt.Expr_Try_Optional) || self.has_alt(head, Alt.Expr_Try_Route) {
+            head = self.unparen(self.try_operand(head))
         }
         let top = head
         if self.res.nodes[head].shape == NodeShape.OptionalChain {

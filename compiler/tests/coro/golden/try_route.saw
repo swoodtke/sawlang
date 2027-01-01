@@ -1,0 +1,53 @@
+// A routing clause in a suspending body, `try(as E.Case) f()` (SL-1532): the
+// callee's error is wrapped as the case where `try` propagates it, with a
+// suspension on each side of the `try`, so the error and the value it routes
+// live in the frame.
+
+import std.task.*
+
+struct Small { size: Int }
+extension Small: Printable {
+    func format(&self, into: &var StringBuilder) { try! into.append("small") }
+}
+extension Small: Error {}
+
+struct Owned: NoCopy { items: Vector<Int> }
+extension Owned: Printable {
+    func format(&self, into: &var StringBuilder) { try! into.append("owned") }
+}
+extension Owned: Error {}
+
+enum Domain: NoCopy {
+    case Small(e: Small),
+    case Owned(e: Owned),
+    case Bare
+}
+extension Domain: Printable {
+    func format(&self, into: &var StringBuilder) { try! into.append("domain") }
+}
+extension Domain: Error {}
+
+enum Wrap<T: Send> {
+    case Inner(e: T)
+}
+extension Wrap<T: Send>: Printable {
+    func format(&self, into: &var StringBuilder) { try! into.append("wrap") }
+}
+extension Wrap<T: Send>: Error {}
+
+func small(n: Int) -> Result<Int, Small> {
+    if n > 10 { return Small(size: n) }
+    return n
+}
+
+func suspending(n: Int) -> Result<Int, Domain> {
+    yield_now()
+    let a = try(as Domain.Small) small(n)
+    yield_now()
+    return a
+}
+
+func main() {
+    let group = TaskGroup()
+    let _ = group.spawn(suspending(3)).join()
+}

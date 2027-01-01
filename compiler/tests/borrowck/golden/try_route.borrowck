@@ -1,0 +1,323 @@
+module try_route
+
+fn try_route.Small.format(into: &var std.stringbuilder.StringBuilder) {
+    place _4: Result<Void, std.alloc.AllocError>;  // _4
+    loan L0: exclusive (*_2);  // argument at 9:57
+
+    bb0: {
+        [U] {} _3 = ref(exclusive, (*_2));
+        [U] {L0} _4 = call std.stringbuilder.StringBuilder.append(s: String) (owner std.stringbuilder.StringBuilder) [move _3, const "small": String] -> [return: bb1];
+    }
+
+    bb1: {
+        [W] {} _5 = copy (_4 as Ok!).0;
+        [W] {} drop(_4);  // static
+        [D] {} return;
+    }
+}
+
+fn try_route.Owned.format(into: &var std.stringbuilder.StringBuilder) {
+    place _4: Result<Void, std.alloc.AllocError>;  // _4
+    loan L0: exclusive (*_2);  // argument at 15:57
+
+    bb0: {
+        [U] {} _3 = ref(exclusive, (*_2));
+        [U] {L0} _4 = call std.stringbuilder.StringBuilder.append(s: String) (owner std.stringbuilder.StringBuilder) [move _3, const "owned": String] -> [return: bb1];
+    }
+
+    bb1: {
+        [W] {} _5 = copy (_4 as Ok!).0;
+        [W] {} drop(_4);  // static
+        [D] {} return;
+    }
+}
+
+fn try_route.Domain.format(into: &var std.stringbuilder.StringBuilder) {
+    place _4: Result<Void, std.alloc.AllocError>;  // _4
+    loan L0: exclusive (*_2);  // argument at 25:57
+
+    bb0: {
+        [U] {} _3 = ref(exclusive, (*_2));
+        [U] {L0} _4 = call std.stringbuilder.StringBuilder.append(s: String) (owner std.stringbuilder.StringBuilder) [move _3, const "domain": String] -> [return: bb1];
+    }
+
+    bb1: {
+        [W] {} _5 = copy (_4 as Ok!).0;
+        [W] {} drop(_4);  // static
+        [D] {} return;
+    }
+}
+
+fn try_route.Wrap.format(into: &var std.stringbuilder.StringBuilder) {
+    place _4: Result<Void, std.alloc.AllocError>;  // _4
+    loan L0: exclusive (*_2);  // argument at 33:57
+
+    bb0: {
+        [U] {} _3 = ref(exclusive, (*_2));
+        [U] {L0} _4 = call std.stringbuilder.StringBuilder.append(s: String) (owner std.stringbuilder.StringBuilder) [move _3, const "wrap": String] -> [return: bb1];
+    }
+
+    bb1: {
+        [W] {} _5 = copy (_4 as Ok!).0;
+        [W] {} drop(_4);  // static
+        [D] {} return;
+    }
+}
+
+fn try_route.small(n: Int) {
+    place _0: Result<Int, try_route.Small>;  // _0
+    place _4: Result<Int, try_route.Small>;  // _4
+    place _5: Result<Int, try_route.Small>;  // _5
+
+    bb0: {
+        [U U U] _2 = Gt(copy _1, const 10: Int);
+        [U U U] switch move _2 -> [true: bb2, false: bb3];
+    }
+
+    bb1: {
+        [U U U] _5 = Result<Int, try_route.Small>::Ok(copy _1);
+        [U U W] _0 = move _5;
+        [W U M] return;
+    }
+
+    bb2: {
+        [U U U] _3 = try_route.Small { size: copy _1 };
+        [U U U] _4 = Result<Int, try_route.Small>::Err(move _3);
+        [U W U] _0 = move _4;
+        [W M U] return;
+    }
+
+    bb3: {
+        [U U U] goto -> bb1;
+    }
+}
+
+fn try_route.owned(n: Int) {
+    place _0: Result<Int, try_route.Owned>;  // _0
+    place _3: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _3
+    place _4: try_route.Owned;  // _4
+    place _5: Result<Int, try_route.Owned>;  // _5
+    place _6: Result<Int, try_route.Owned>;  // _6
+
+    bb0: {
+        [U U U U U] _2 = Gt(copy _1, const 10: Int);
+        [U U U U U] switch move _2 -> [true: bb2, false: bb3];
+    }
+
+    bb1: {
+        [U U U U U] _6 = Result<Int, try_route.Owned>::Ok(copy _1);
+        [U U U U W] _0 = move _6;
+        [W U U U M] return;
+    }
+
+    bb2: {
+        [U U U U U] _3 = vector []: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U U U] _4 = try_route.Owned { items: move _3 };
+        [U M W U U] _5 = Result<Int, try_route.Owned>::Err(move _4);
+        [U M M W U] _0 = move _5;
+        [W M M M U] return;
+    }
+
+    bb3: {
+        [U U U U U] goto -> bb1;
+    }
+}
+
+fn try_route.temporary(n: Int) {
+    place _0: Result<Int, try_route.Domain>;  // _0
+    place _3: Result<Int, try_route.Small>;  // _3
+    place _4: try_route.Domain;  // _4
+    place _5: Result<Int, try_route.Domain>;  // _5
+
+    bb0: {
+        [U U U U] _3 = call try_route.small(n: Int) [copy _1] -> [return: bb1];
+    }
+
+    bb1: {
+        [U W U U] switch discriminant(_3) -> [Ok: bb2, Err: bb3];
+    }
+
+    bb2: {
+        [U W U U] _2 = copy (_3 as Ok).0;
+        [U W U U] drop(_3);  // static
+        [U D U U] _5 = Result<Int, try_route.Domain>::Ok(copy _2);
+        [U D U W] _0 = move _5;
+        [W D U M] return;
+    }
+
+    bb3: {
+        [U W U U] _4 = try_route.Domain::Small(copy (_3 as Err).0);
+        [U W W U] _0 = Result<Int, try_route.Domain>::Err(move _4);
+        [W W M U] drop(_3);  // static
+        [W D M U] return;
+    }
+}
+
+fn try_route.place(n: Int) {
+    place _0: Result<Int, try_route.Domain>;  // _0
+    place _2: Result<Int, try_route.Small>;  // r
+    place _3: Result<Int, try_route.Small>;  // _3
+    place _5: try_route.Domain;  // _5
+    place _6: Result<Int, try_route.Domain>;  // _6
+
+    bb0: {
+        [U U U U U] _3 = call try_route.small(n: Int) [copy _1] -> [return: bb1];
+    }
+
+    bb1: {
+        [U U W U U] _2 = move _3;
+        [U W M U U] switch discriminant(_2) -> [Ok: bb2, Err: bb3];
+    }
+
+    bb2: {
+        [U W M U U] _4 = copy (_2 as Ok).0;
+        [U W M U U] _6 = Result<Int, try_route.Domain>::Ok(copy _4);
+        [U W M U W] _0 = move _6;
+        [W W M U M] drop(_2);  // static
+        [W D M U M] return;
+    }
+
+    bb3: {
+        [U W M U U] _5 = try_route.Domain::Small(copy (_2 as Err).0);
+        [U W M W U] _0 = Result<Int, try_route.Domain>::Err(move _5);
+        [W W M M U] drop(_2);  // static
+        [W D M M U] return;
+    }
+}
+
+fn try_route.owning(n: Int) {
+    place _0: Result<Int, try_route.Domain>;  // _0
+    place _2: Result<Int, try_route.Owned>;  // _2
+    place _3: try_route.Domain;  // _3
+    place _5: Result<Int, try_route.Domain>;  // _5
+    place (_2 as Err).0: try_route.Owned;  // (_2 as Err).0
+
+    bb0: {
+        [U U U U U] _2 = call try_route.owned(n: Int) [copy _1] -> [return: bb1];
+    }
+
+    bb1: {
+        [U W U U W] switch discriminant(_2) -> [Ok: bb2, Err: bb3];
+    }
+
+    bb2: {
+        [U W U U W] _4 = copy (_2 as Ok).0;
+        [U W U U W] drop(_2);  // static
+        [U D U U D] _5 = Result<Int, try_route.Domain>::Ok(move _4);
+        [U D U W D] _0 = move _5;
+        [W D U M D] return;
+    }
+
+    bb3: {
+        [U W U U W] _3 = try_route.Domain::Owned(move (_2 as Err).0);
+        [U P W U M] _0 = Result<Int, try_route.Domain>::Err(move _3);
+        [W P M U M] return;
+    }
+}
+
+fn try_route.generic(n: Int) {
+    place _0: Result<Int, try_route.Wrap<try_route.Small>>;  // _0
+    place _2: Result<Int, try_route.Small>;  // _2
+    place _3: try_route.Wrap<try_route.Small>;  // _3
+    place _4: Result<Int, try_route.Wrap<try_route.Small>>;  // _4
+
+    bb0: {
+        [U U U U] _2 = call try_route.small(n: Int) [copy _1] -> [return: bb1];
+    }
+
+    bb1: {
+        [U W U U] switch discriminant(_2) -> [Ok: bb2, Err: bb3];
+    }
+
+    bb2: {
+        [U W U U] _4 = Result<Int, try_route.Wrap<try_route.Small>>::Ok(copy (_2 as Ok).0);
+        [U W U W] _0 = move _4;
+        [W W U M] drop(_2);  // static
+        [W D U M] return;
+    }
+
+    bb3: {
+        [U W U U] _3 = try_route.Wrap<try_route.Small>::Inner(copy (_2 as Err).0);
+        [U W W U] _0 = Result<Int, try_route.Wrap<try_route.Small>>::Err(move _3);
+        [W W M U] drop(_2);  // static
+        [W D M U] return;
+    }
+}
+
+fn try_route.block(n: Int) {
+    place _3: try_route.Domain;  // error
+    place _4: Result<Int, try_route.Small>;  // _4
+    place _5: try_route.Domain;  // _5
+
+    bb0: {
+        [U U U] _2 = const 0: Int;
+        [U U U] _4 = call try_route.small(n: Int) [copy _1] -> [return: bb3];
+    }
+
+    bb1: {
+        [W D M] _6 = Neg(const 1: Int);
+        [W D M] _2 = move _6;
+        [W D M] drop(_3);  // static
+        [D D M] goto -> bb2;
+    }
+
+    bb2: {
+        [UD D UM] _0 = copy _2;
+        [UD D UM] return;
+    }
+
+    bb3: {
+        [U W U] switch discriminant(_4) -> [Ok: bb4, Err: bb5];
+    }
+
+    bb4: {
+        [U W U] _2 = copy (_4 as Ok).0;
+        [U W U] drop(_4);  // static
+        [U D U] goto -> bb2;
+    }
+
+    bb5: {
+        [U W U] _5 = try_route.Domain::Small(copy (_4 as Err).0);
+        [U W W] _3 = move _5;
+        [W W M] drop(_4);  // static
+        [W D M] goto -> bb1;
+    }
+}
+
+fn try_route.erased(n: Int) {
+    place _0: Result<Int, std.box.Box<any Error, std.alloc.GlobalAllocator>>;  // _0
+    place _2: Result<Int, try_route.Small>;  // _2
+    place _3: try_route.Domain;  // _3
+    place _4: std.box.Box<any Error, std.alloc.GlobalAllocator>;  // _4
+    place _5: Result<Int, std.box.Box<any Error, std.alloc.GlobalAllocator>>;  // _5
+
+    bb0: {
+        [U U U U U] _2 = call try_route.small(n: Int) [copy _1] -> [return: bb1];
+    }
+
+    bb1: {
+        [U W U U U] switch discriminant(_2) -> [Ok: bb2, Err: bb3];
+    }
+
+    bb2: {
+        [U W U U U] _5 = Result<Int, std.box.Box<any Error, std.alloc.GlobalAllocator>>::Ok(copy (_2 as Ok).0);
+        [U W U U W] _0 = move _5;
+        [W W U U M] drop(_2);  // static
+        [W D U U M] return;
+    }
+
+    bb3: {
+        [U W U U U] _3 = try_route.Domain::Small(copy (_2 as Err).0);
+        [U W W U U] _4 = erase(move _3 as std.box.Box<any Error, std.alloc.GlobalAllocator>);
+        [U W M W U] _0 = Result<Int, std.box.Box<any Error, std.alloc.GlobalAllocator>>::Err(move _4);
+        [W W M M U] drop(_2);  // static
+        [W D M M U] return;
+    }
+}
+
+fn try_route.main() {
+
+    bb0: {
+        [] return;
+    }
+}

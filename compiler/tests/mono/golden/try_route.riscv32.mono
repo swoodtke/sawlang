@@ -1,0 +1,796 @@
+item #0: try_route.main()
+fn -> Void {
+    let _0: Void;  // return
+    let _1: try_route.Small;
+    let _2: Result<Int, try_route.Wrap<try_route.Small>>;
+    let _3: Result<Int, try_route.Domain>;
+
+    bb0: {
+        _1 = try_route.Small { size: const 1: Int };
+        _2 = call try_route.lift(n: Int, e: E) (inst try_route.Small) [const 3: Int, move _1] -> [return: bb1]; => #5
+    }
+
+    bb1: {
+        drop(_2);
+        _3 = call try_route.temporary(n: Int) [const 1: Int] -> [return: bb2]; => #7
+    }
+
+    bb2: {
+        drop(_3);
+        return;
+    }
+}
+
+item #1: std.panic.panic_sink(message: UnsafePointer<Int8>, length: Int)
+fn -> Never {
+    let _0: Never;  // return
+    let _1: UnsafePointer<Int8>;  // param message
+    let _2: Int;  // param length
+    let _3: Int;  // at
+    let _4: std.atomic.LoadOrder;
+    let _5: &Atomic<Int>;
+    let _6: Int;
+    let _7: Bool;
+    let _8: Bool;
+    let _9: std.atomic.MemoryOrder;
+    let _10: std.atomic.LoadOrder;
+    let _11: &Atomic<Int>;
+    let _12: Result<Int, Int>;
+    let _13: &Result<Int, Int>;
+    let _14: Bool;
+    let _15: FuncPointer<(UnsafePointer<Int8>, Int) unsafe sync -> Void>;  // report
+    let _16: UnsafePointer<UInt8>;
+    let _17: FuncPointer<(UnsafePointer<Int8>, Int) unsafe sync -> Void>;
+
+    bb0: {
+        _4 = call default Atomic.load(order: std.atomic.LoadOrder).order (owner Atomic<Int>) [] -> [return: bb1]; => #9
+    }
+
+    bb1: {
+        _5 = ref(shared, static std.panic.PANIC_REPORT);
+        _6 = call Atomic.load(order: std.atomic.LoadOrder) (owner Atomic<Int>) [move _5, move _4] -> [return: bb2]; => #10
+    }
+
+    bb2: {
+        _3 = move _6;
+        _8 = Ne(copy _3, const 0: Int);
+        switch move _8 -> [true: bb5, false: bb6];
+    }
+
+    bb3: {
+        call std.panic.__saw_rt_panic(ptr: UnsafePointer<Int8>, len: Int) [copy _1, copy _2] -> !; => #11
+    }
+
+    bb4: {
+        switch move _7 -> [true: bb11, false: bb12];
+    }
+
+    bb5: {
+        _9 = call default Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder).success (owner Atomic<Int>) [] -> [return: bb7]; => #12
+    }
+
+    bb6: {
+        _7 = const false: Bool;
+        goto -> bb4;
+    }
+
+    bb7: {
+        _10 = call default Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder).failure (owner Atomic<Int>) [] -> [return: bb8]; => #13
+    }
+
+    bb8: {
+        _11 = ref(shared, static std.panic.PANIC_REPORTING);
+        _12 = call Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder) (owner Atomic<Int>) [move _11, const 0: Int, const 1: Int, move _9, move _10] -> [return: bb9]; => #14
+    }
+
+    bb9: {
+        _13 = ref(shared, _12);
+        _14 = call Result.is_ok() (owner Result<Int, Int>) [move _13] -> [return: bb10]; => #15
+    }
+
+    bb10: {
+        _7 = move _14;
+        drop(_12);
+        goto -> bb4;
+    }
+
+    bb11: {
+        _16 = cast(copy _3 as UnsafePointer<UInt8>);
+        _17 = from_raw(move _16 as FuncPointer<(UnsafePointer<Int8>, Int) unsafe sync -> Void>);
+        _15 = move _17;
+        call value copy _15 [copy _1, copy _2] -> [return: bb13];
+    }
+
+    bb12: {
+        goto -> bb3;
+    }
+
+    bb13: {
+        call std.panic.__saw_rt_panic(ptr: UnsafePointer<Int8>, len: Int) [copy _1, const 0: Int] -> !; => #11
+    }
+}
+
+item #2: std.string.string_literal(bytes: UnsafePointer<Int8>)
+fn -> String {
+    let _0: String;  // return
+    let _1: UnsafePointer<Int8>;  // param bytes
+    let _2: String;
+
+    bb0: {
+        _2 = String { bytes: copy _1 };
+        _0 = move _2;
+        return;
+    }
+}
+
+item #3: std.string.string_bytes(text: &String)
+fn -> UnsafePointer<Int8> {
+    let _0: UnsafePointer<Int8>;  // return
+    let _1: &String;  // param text
+
+    bb0: {
+        _0 = copy (*_1).bytes;
+        return;
+    }
+}
+
+item #4: std.string.string_length(text: &String)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: &String;  // param text
+    let _2: &String;
+    let _3: Int;
+
+    bb0: {
+        _2 = ref(shared, (*_1));
+        _3 = call std.string.String.len() (owner String) [move _2] -> [return: bb1]; => #17
+    }
+
+    bb1: {
+        _0 = move _3;
+        return;
+    }
+}
+
+item #5: try_route.lift(n: Int, e: E) inst try_route.Small  (from #0)
+fn -> Result<Int, try_route.Wrap<try_route.Small>> {
+    let _0: Result<Int, try_route.Wrap<try_route.Small>>;  // return
+    let _1: Int;  // param n
+    let _2: try_route.Small;  // param e
+    let _3: Int;  // a
+    let _4: Result<Int, try_route.Small>;
+    let _5: try_route.Wrap<try_route.Small>;
+    let _6: Int;
+    let _7: Int;
+    let _8: Result<Int, try_route.Wrap<try_route.Small>>;
+
+    bb0: {
+        _4 = call try_route.fail_with(n: Int, e: E) (inst try_route.Small) [copy _1, move _2] -> [return: bb1]; => #18
+    }
+
+    bb1: {
+        switch discriminant(_4) -> [Ok: bb2, Err: bb3];
+    }
+
+    bb2: {
+        _6 = copy (_4 as Ok).0;
+        drop(_4);
+        _3 = move _6;
+        _7 = Add(copy _3, const 1: Int);
+        _8 = Result<Int, try_route.Wrap<try_route.Small>>::Ok(move _7);
+        _0 = move _8;
+        return;
+    }
+
+    bb3: {
+        _5 = try_route.Wrap<try_route.Small>::Inner(move (_4 as Err).0);
+        _0 = Result<Int, try_route.Wrap<try_route.Small>>::Err(move _5);
+        return;
+    }
+}
+
+item #6: drop glue Result<Int, try_route.Wrap<try_route.Small>>  (from #0)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: &var Result<Int, try_route.Wrap<try_route.Small>>;  // param
+
+    bb0: {
+        switch discriminant((*_1)) -> [Ok: bb2, Err: bb3];
+    }
+
+    bb1: {
+        return;
+    }
+
+    bb2: {
+        goto -> bb1;
+    }
+
+    bb3: {
+        drop(((*_1) as Err).0);
+        goto -> bb1;
+    }
+}
+
+item #7: try_route.temporary(n: Int)  (from #0)
+fn -> Result<Int, try_route.Domain> {
+    let _0: Result<Int, try_route.Domain>;  // return
+    let _1: Int;  // param n
+    let _2: Int;  // a
+    let _3: Result<Int, try_route.Small>;
+    let _4: try_route.Domain;
+    let _5: Result<Int, try_route.Domain>;
+
+    bb0: {
+        _3 = call try_route.small(n: Int) [copy _1] -> [return: bb1]; => #21
+    }
+
+    bb1: {
+        switch discriminant(_3) -> [Ok: bb2, Err: bb3];
+    }
+
+    bb2: {
+        _2 = copy (_3 as Ok).0;
+        drop(_3);
+        _5 = Result<Int, try_route.Domain>::Ok(copy _2);
+        _0 = move _5;
+        return;
+    }
+
+    bb3: {
+        _4 = try_route.Domain::Small(copy (_3 as Err).0);
+        _0 = Result<Int, try_route.Domain>::Err(move _4);
+        drop(_3);
+        return;
+    }
+}
+
+item #8: drop glue Result<Int, try_route.Domain>  (from #0)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: &var Result<Int, try_route.Domain>;  // param
+
+    bb0: {
+        switch discriminant((*_1)) -> [Ok: bb2, Err: bb3];
+    }
+
+    bb1: {
+        return;
+    }
+
+    bb2: {
+        goto -> bb1;
+    }
+
+    bb3: {
+        drop(((*_1) as Err).0);
+        goto -> bb1;
+    }
+}
+
+item #9: default Atomic.load(order: std.atomic.LoadOrder).order args Int  (from #1)
+fn -> std.atomic.LoadOrder {
+    let _0: std.atomic.LoadOrder;  // return
+    let _1: std.atomic.LoadOrder;
+
+    bb0: {
+        _1 = std.atomic.LoadOrder::SequentiallyConsistent;
+        _0 = move _1;
+        return;
+    }
+}
+
+item #10: Atomic.load(order: std.atomic.LoadOrder) args Int  (from #1)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: &Atomic<Int>;  // self
+    let _2: std.atomic.LoadOrder;  // param order
+    let _3: &Atomic<Int>;
+    let _4: UInt8;
+    let _5: Int;
+
+    bb0: {
+        _3 = ref(shared, (*_1));
+        _4 = cast(copy _2 as UInt8);
+        _5 = call atomic_load(a: &Atomic<T>, order: UInt8) (inst Int) [move _3, move _4] -> [return: bb1]; => #23
+    }
+
+    bb1: {
+        _0 = move _5;
+        return;
+    }
+}
+
+item #11: extern __saw_rt_panic  (from #1)
+
+item #12: default Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder).success args Int  (from #1)
+fn -> std.atomic.MemoryOrder {
+    let _0: std.atomic.MemoryOrder;  // return
+    let _1: std.atomic.MemoryOrder;
+
+    bb0: {
+        _1 = std.atomic.MemoryOrder::SequentiallyConsistent;
+        _0 = move _1;
+        return;
+    }
+}
+
+item #13: default Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder).failure args Int  (from #1)
+fn -> std.atomic.LoadOrder {
+    let _0: std.atomic.LoadOrder;  // return
+    let _1: std.atomic.LoadOrder;
+
+    bb0: {
+        _1 = std.atomic.LoadOrder::SequentiallyConsistent;
+        _0 = move _1;
+        return;
+    }
+}
+
+item #14: Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder) args Int  (from #1)
+fn -> Result<Int, Int> {
+    let _0: Result<Int, Int>;  // return
+    let _1: &Atomic<Int>;  // self
+    let _2: Int;  // param expected
+    let _3: Int;  // param desired
+    let _4: std.atomic.MemoryOrder;  // param success
+    let _5: std.atomic.LoadOrder;  // param failure
+    let _6: &Atomic<Int>;
+    let _7: Int;
+    let _8: Int;
+    let _9: UInt8;
+    let _10: UInt8;
+    let _11: Result<Int, Int>;
+
+    bb0: {
+        _6 = ref(shared, (*_1));
+        _7 = move _2;
+        _8 = move _3;
+        _9 = cast(copy _4 as UInt8);
+        _10 = cast(copy _5 as UInt8);
+        _11 = call atomic_compare_exchange(a: &Atomic<T>, expected: T, desired: T, success: UInt8, failure: UInt8) (inst Int) [move _6, move _7, move _8, move _9, move _10] -> [return: bb1]; => #24
+    }
+
+    bb1: {
+        _0 = move _11;
+        return;
+    }
+}
+
+item #15: Result.is_ok() args Int Int  (from #1)
+fn -> Bool {
+    let _0: Bool;  // return
+    let _1: &Result<Int, Int>;  // self
+
+    bb0: {
+        switch discriminant((*_1)) -> [Ok: bb2, otherwise: bb3];
+    }
+
+    bb1: {
+        return;
+    }
+
+    bb2: {
+        goto -> bb4;
+    }
+
+    bb3: {
+        goto -> bb5;
+    }
+
+    bb4: {
+        _0 = const true: Bool;
+        goto -> bb1;
+    }
+
+    bb5: {
+        _0 = const false: Bool;
+        goto -> bb1;
+    }
+}
+
+item #16: drop glue Result<Int, Int>  (from #1)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: &var Result<Int, Int>;  // param
+
+    bb0: {
+        switch discriminant((*_1)) -> [Ok: bb2, Err: bb3];
+    }
+
+    bb1: {
+        return;
+    }
+
+    bb2: {
+        goto -> bb1;
+    }
+
+    bb3: {
+        goto -> bb1;
+    }
+}
+
+item #17: std.string.String.len()  (from #4)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: &String;  // self
+    let _2: UnsafePointer<Int>;  // words
+    let _3: UnsafePointer<Int>;
+    let _4: Int;
+
+    bb0: {
+        _3 = cast(copy (*_1).bytes as UnsafePointer<Int>);
+        _2 = move _3;
+        _4 = copy static std.string.LENGTH_SLOT;
+        _0 = copy _2[_4];
+        return;
+    }
+}
+
+item #18: try_route.fail_with(n: Int, e: E) inst try_route.Small  (from #5)
+fn -> Result<Int, try_route.Small> {
+    let _0: Result<Int, try_route.Small>;  // return
+    let _1: Int;  // param n
+    let _2: try_route.Small;  // param e
+    let _3: Bool;
+    let _4: Result<Int, try_route.Small>;
+    let _5: Result<Int, try_route.Small>;
+
+    bb0: {
+        _3 = Gt(copy _1, const 10: Int);
+        switch move _3 -> [true: bb2, false: bb3];
+    }
+
+    bb1: {
+        _5 = Result<Int, try_route.Small>::Ok(copy _1);
+        _0 = move _5;
+        drop(_2);
+        return;
+    }
+
+    bb2: {
+        _4 = Result<Int, try_route.Small>::Err(move _2);
+        _0 = move _4;
+        return;
+    }
+
+    bb3: {
+        goto -> bb1;
+    }
+}
+
+item #19: drop glue Result<Int, try_route.Small>  (from #5)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: &var Result<Int, try_route.Small>;  // param
+
+    bb0: {
+        switch discriminant((*_1)) -> [Ok: bb2, Err: bb3];
+    }
+
+    bb1: {
+        return;
+    }
+
+    bb2: {
+        goto -> bb1;
+    }
+
+    bb3: {
+        goto -> bb1;
+    }
+}
+
+item #20: drop glue try_route.Wrap<try_route.Small>  (from #6)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: &var try_route.Wrap<try_route.Small>;  // param
+
+    bb0: {
+        switch discriminant((*_1)) -> [Inner: bb2];
+    }
+
+    bb1: {
+        return;
+    }
+
+    bb2: {
+        goto -> bb1;
+    }
+}
+
+item #21: try_route.small(n: Int)  (from #7)
+fn -> Result<Int, try_route.Small> {
+    let _0: Result<Int, try_route.Small>;  // return
+    let _1: Int;  // param n
+    let _2: Bool;
+    let _3: try_route.Small;
+    let _4: Result<Int, try_route.Small>;
+    let _5: Result<Int, try_route.Small>;
+
+    bb0: {
+        _2 = Gt(copy _1, const 10: Int);
+        switch move _2 -> [true: bb2, false: bb3];
+    }
+
+    bb1: {
+        _5 = Result<Int, try_route.Small>::Ok(copy _1);
+        _0 = move _5;
+        return;
+    }
+
+    bb2: {
+        _3 = try_route.Small { size: copy _1 };
+        _4 = Result<Int, try_route.Small>::Err(move _3);
+        _0 = move _4;
+        return;
+    }
+
+    bb3: {
+        goto -> bb1;
+    }
+}
+
+item #22: drop glue try_route.Domain  (from #8)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: &var try_route.Domain;  // param
+
+    bb0: {
+        switch discriminant((*_1)) -> [Small: bb2, Owned: bb3, Bare: bb4];
+    }
+
+    bb1: {
+        return;
+    }
+
+    bb2: {
+        goto -> bb1;
+    }
+
+    bb3: {
+        drop(((*_1) as Owned).0);
+        goto -> bb1;
+    }
+
+    bb4: {
+        goto -> bb1;
+    }
+}
+
+item #23: atomic_load(a: &Atomic<T>, order: UInt8) inst Int  (from #10)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: &Atomic<Int>;  // param a
+    let _2: UInt8;  // param order
+    let _3: &UnsafeMutableInterior<Int>;
+    let _4: UnsafePointer<Int>;
+    let _5: Int;
+
+    bb0: {
+        _3 = ref(shared, (*_1).value);
+        _4 = call UnsafeMutableInterior.ptr() (owner UnsafeMutableInterior<Int>) [move _3] -> [return: bb1]; => #26
+    }
+
+    bb1: {
+        _5 = call builtin __saw_atomic_load [move _4, copy _2] -> [return: bb2];
+    }
+
+    bb2: {
+        _0 = move _5;
+        return;
+    }
+}
+
+item #24: atomic_compare_exchange(a: &Atomic<T>, expected: T, desired: T, success: UInt8, failure: UInt8) inst Int  (from #14)
+fn -> Result<Int, Int> {
+    let _0: Result<Int, Int>;  // return
+    let _1: &Atomic<Int>;  // param a
+    let _2: Int;  // param expected
+    let _3: Int;  // param desired
+    let _4: UInt8;  // param success
+    let _5: UInt8;  // param failure
+    let _6: &UnsafeMutableInterior<Int>;
+    let _7: UnsafePointer<Int>;
+    let _8: (Int, Bool);
+    let _9: Int;  // found
+    let _10: Bool;  // wrote
+    let _11: Result<Int, Int>;
+    let _12: Result<Int, Int>;
+
+    bb0: {
+        _6 = ref(shared, (*_1).value);
+        _7 = call UnsafeMutableInterior.ptr() (owner UnsafeMutableInterior<Int>) [move _6] -> [return: bb1]; => #26
+    }
+
+    bb1: {
+        _8 = call builtin __saw_atomic_compare_exchange [move _7, move _2, move _3, copy _4, copy _5] -> [return: bb2];
+    }
+
+    bb2: {
+        _9 = move _8.0;
+        _10 = copy _8.1;
+        switch copy _10 -> [true: bb4, false: bb5];
+    }
+
+    bb3: {
+        return;
+    }
+
+    bb4: {
+        _11 = Result<Int, Int>::Ok(move _9);
+        _0 = move _11;
+        goto -> bb3;
+    }
+
+    bb5: {
+        _12 = Result<Int, Int>::Err(move _9);
+        _0 = move _12;
+        goto -> bb3;
+    }
+}
+
+item #25: drop glue try_route.Owned  (from #22)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: &var try_route.Owned;  // param
+
+    bb0: {
+        drop((*_1).items);
+        return;
+    }
+}
+
+item #26: UnsafeMutableInterior.ptr() args Int  (from #23)
+fn -> UnsafePointer<Int> {
+    let _0: UnsafePointer<Int>;  // return
+    let _1: &UnsafeMutableInterior<Int>;  // self
+    let _2: &Int;
+    let _3: UnsafePointer<Int>;
+
+    bb0: {
+        _2 = ref(shared, (*_1).value);
+        _3 = cast(move _2 as UnsafePointer<Int>);
+        _0 = move _3;
+        return;
+    }
+}
+
+item #27: drop glue std.vector.Vector<Int, std.alloc.GlobalAllocator>  (from #25)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: &var std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // param
+    let _2: &var std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+
+    bb0: {
+        _2 = ref(exclusive, (*_1));
+        call std.vector.Vector.deinit() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _2] -> [return: bb1]; => #28
+    }
+
+    bb1: {
+        return;
+    }
+}
+
+item #28: std.vector.Vector.deinit() args Int std.alloc.GlobalAllocator  (from #27)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: &var std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // self
+    let _2: UnsafePointer<Int>;  // buf
+    let _3: Int;  // i
+    let _4: Bool;
+    let _5: Int;
+    let _6: &var Int;
+    let _7: UnsafePointer<Int>;
+    let _8: Int;
+    let _9: UnsafePointer<Int8>;  // raw
+    let _10: UnsafePointer<Int8>;
+    let _11: std.alloc.GlobalAllocator;
+    let _12: UnsafePointer<Int8>;
+    let _13: Int;
+    let _14: Int;
+    let _15: Int;
+    let _16: Int;
+    let _17: &std.alloc.GlobalAllocator;
+
+    bb0: {
+        switch discriminant((*_1).buffer) -> [Some: bb2, None: bb3];
+    }
+
+    bb1: {
+        return;
+    }
+
+    bb2: {
+        _2 = copy ((*_1).buffer as Some).0;
+        _3 = const 0: Int;
+        goto -> bb4;
+    }
+
+    bb3: {
+        goto -> bb1;
+    }
+
+    bb4: {
+        _4 = Lt(copy _3, copy (*_1).length);
+        switch move _4 -> [true: bb6, false: bb5];
+    }
+
+    bb5: {
+        _10 = cast(copy _2 as UnsafePointer<Int8>);
+        _9 = move _10;
+        _11 = call builtin init (owner std.alloc.GlobalAllocator) [] -> [return: bb9];
+    }
+
+    bb6: {
+        budget(yield-capable);
+        goto -> bb7;
+    }
+
+    bb7: {
+        _5 = copy _3;
+        _6 = ref(exclusive, _2[_5]);
+        _7 = cast(move _6 as UnsafePointer<Int>);
+        call std.mem.drop_in_place(at: UnsafePointer<T>) (inst Int) [move _7] -> [return: bb8]; => #29
+    }
+
+    bb8: {
+        _8 = Add(copy _3, const 1: Int);
+        _3 = move _8;
+        goto -> bb4;
+    }
+
+    bb9: {
+        _12 = copy _9;
+        _13 = copy (*_1).capacity;
+        _14 = call builtin sizeof (inst Int) [] -> [return: bb10];
+    }
+
+    bb10: {
+        _15 = Mul(move _13, move _14);
+        _16 = call builtin alignof (inst Int) [] -> [return: bb11];
+    }
+
+    bb11: {
+        _17 = ref(shared, _11);
+        call std.alloc.Allocator.dealloc(ptr: UnsafePointer<Int8>, size: Int, align: Int) (owner std.alloc.GlobalAllocator) [move _17, move _12, move _15, move _16] -> [return: bb12] suspends when A.Allocator.dealloc; => #30
+    }
+
+    bb12: {
+        drop(_11);
+        goto -> bb1;
+    }
+}
+
+item #29: std.mem.drop_in_place(at: UnsafePointer<T>) inst Int  (from #28)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: UnsafePointer<Int>;  // param at
+    let _2: UnsafePointer<Int>;
+
+    bb0: {
+        _2 = copy _1;
+        drop((*_2));
+        return;
+    }
+}
+
+item #30: std.alloc.GlobalAllocator.dealloc(ptr: UnsafePointer<Int8>, size: Int, align: Int)  (from #28)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: &std.alloc.GlobalAllocator;  // self
+    let _2: UnsafePointer<Int8>;  // param ptr
+    let _3: Int;  // param size
+    let _4: Int;  // param align
+
+    bb0: {
+        call std.alloc.__saw_rt_dealloc(ptr: UnsafePointer<Int8>, size: Int, align: Int) [copy _2, copy _3, copy _4] -> [return: bb1]; => #31
+    }
+
+    bb1: {
+        return;
+    }
+}
+
+item #31: extern __saw_rt_dealloc  (from #30)

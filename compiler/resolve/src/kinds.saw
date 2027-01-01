@@ -127,6 +127,7 @@ public func res_is_plain_expr(alt: Alt) -> Bool {
         case Expr_MoveDeref_Self -> true,
         case Expr_Try_Propagate -> true,
         case Expr_Try_Catch -> true,
+        case Expr_Try_Route -> true,
         case Expr_Try_Optional -> true,
         case Expr_Try_Force -> true,
         case Expr_TupleIndex -> true,

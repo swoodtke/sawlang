@@ -1,0 +1,36 @@
+# A routing clause's enum and case are names like any other: each answers its
+# definition and its hover, and a path the clause misnames is an error at the
+# clause with no answer for the name.
+=== main.saw
+struct AllocFail { size: Int }
+
+enum /*d_enum*/ConfigError {
+    case /*d_alloc*/Alloc(e: AllocFail),
+    case Plain
+}
+
+func grab(n: Int) -> Result<Int, AllocFail> {
+    if n > 10 { return AllocFail(size: n) }
+    return n
+}
+
+func build(n: Int) -> Result<Int, ConfigError> {
+    let a = try(as /*u_enum*/ConfigError./*u_alloc*/Alloc) grab(n)
+    return a
+}
+
+func broken(n: Int) -> Result<Int, ConfigError> {
+    return try(as /*p0*/ConfigError./*u_missing*/Nope/*p1*/) grab(n)
+}
+=== steps
+open main.saw
+definition main.saw:u_enum -> main.saw:d_enum
+definition main.saw:u_alloc -> main.saw:d_alloc
+definition main.saw:d_alloc -> main.saw:d_alloc
+hover main.saw:u_alloc
+  | ```saw
+  | case ConfigError.Alloc(e: AllocFail)
+  | ```
+definition main.saw:u_missing -> nothing
+errors main.saw
+  | p0-p1 name.try-route enum `ConfigError` has no case `Nope`
