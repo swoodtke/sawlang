@@ -16,7 +16,7 @@ import sawparse.report.{Report}
 import sawresolve.lang as _
 import sawresolve.layer.{FrontInputs, FrontLayer, FrontLayerKind, FrontStep, front_inputs, front_layer}
 import sawmono.dump.{mono_dump_layouts}
-import sawmono.frontimage.{FrontCut}
+import sawmono.frontimage.{FrontCut, FrontRest}
 import sawmono.program.{MonoItemKind, MonoProgram, mono_program}
 import sawmono.worklist.{mono_rules}
 import sawasserts.layout.{asserts_inputs, asserts_run_layer, asserts_verdict}
@@ -69,13 +69,23 @@ public func mono_lower_file(out: &var StringBuilder, path: String, std_root: Str
 // root, the target and the profile.
 public func mono_lower_cut(out: &var StringBuilder, front: FrontCut, path: String, notes: Bool,
                            names: &Vector<String>, dirs: &Vector<String>, no_hidden_alloc: Bool = false) -> MonoProgram {
+    let (mono, _) = mono_lower_kept(out: &var out, front: move front, path: path, notes: notes, names: &names,
+                                    dirs: &dirs, no_hidden_alloc: no_hidden_alloc)
+    move mono
+}
+
+// `mono_lower_cut`, with what the cut held beside its program, for a caller
+// that gives the cut back (`MonoProgram.take_program`, `FrontRest.joined`).
+public func mono_lower_kept(out: &var StringBuilder, front: FrontCut, path: String, notes: Bool,
+                            names: &Vector<String>, dirs: &Vector<String>,
+                            no_hidden_alloc: Bool = false) -> (MonoProgram, FrontRest) {
     var program = move front
     let inputs = mono_program_inputs(path, &names, &dirs)
     mono_front_program(&var program, &inputs, no_hidden_alloc)
     var report = Report()
-    let mono = mono_from_front(out: &var report, front: move program, notes: notes)
+    let (mono, rest) = mono_from_kept(out: &var report, front: move program, notes: notes)
     try! out.append(report.records())
-    move mono
+    (move mono, move rest)
 }
 
 // What the program's layer loads for entry file `path`: the entry and the
@@ -255,17 +265,19 @@ func mono_layer(p: &var DropsProgram, ev: &var EvalProgram, layer: &FrontLayer, 
 // then mono over `front` unless the report blocks it. The program is lowered
 // once, and the program's `lowerings` says so.
 public func mono_from_front(out: &var Report, front: FrontCut, notes: Bool) -> MonoProgram {
-    let checked_text = front.checked
-    let verified_text = front.verified
-    let elaborated_text = front.elaborated
-    var blocked = front.blocked
-    let (p, ev) = (move front).take_program()
+    let (mono, _) = mono_from_kept(out: &var out, front: move front, notes: notes)
+    move mono
+}
+
+func mono_from_kept(out: &var Report, front: FrontCut, notes: Bool) -> (MonoProgram, FrontRest) {
+    let (p, rest) = (move front).take_program()
+    var blocked = rest.blocked
     var checked = StringBuilder()
-    try! checked.append(checked_text)
+    try! checked.append(rest.checked)
     var verified = StringBuilder()
-    try! verified.append(verified_text)
+    try! verified.append(rest.verified)
     var elaborated = StringBuilder()
-    try! elaborated.append(elaborated_text)
+    try! elaborated.append(rest.elaborated)
     var head = Report()
     let status = drops_append_front(&var head, &p, notes, &checked, &verified)
     out.join(&head)
@@ -284,12 +296,12 @@ public func mono_from_front(out: &var Report, front: FrontCut, notes: Bool) -> M
     var mono = mono_program(move p, blocked)
     mono.lowerings = 1
     if not blocked {
-        mono_take_statics(&var mono, &ev)
+        mono_take_statics(&var mono, &rest.eval)
         mono.run()
         mono_check_layout_asserts(&var mono)
     }
     stagetime_end(StageTime.Mono)
-    move mono
+    (move mono, move rest)
 }
 
 // The deferred `static_assert`s over a type or const parameter, each checked
@@ -439,13 +451,18 @@ func mono_take_statics(mono: &var MonoProgram, ev: &EvalProgram) {
 // line, and an `INVARIANT` line per problem it met; then, as asked, each
 // item's dump or the layout table. Returns 0 when nothing was refused and 1
 // otherwise. The program's layer starts from `front`, std's cut for the
-// options' std root and target. The program's lowerings are added to
-// `lowerings`.
+// options' std root and target, which comes back with all that ran on it. The
+// program's lowerings are added to `lowerings`.
 public func mono_record(out: &var StringBuilder, front: FrontCut, path: String, options: &MonoOptions,
-                        names: &Vector<String>, dirs: &Vector<String>, lowerings: &var Int) -> Int {
-    var mono = mono_lower_cut(out: &var out, front: move front, path: path, notes: options.notes, names: &names,
-                              dirs: &dirs)
+                        names: &Vector<String>, dirs: &Vector<String>, lowerings: &var Int) -> (Int, FrontCut) {
+    var (mono, rest) = mono_lower_kept(out: &var out, front: move front, path: path, notes: options.notes,
+                                       names: &names, dirs: &dirs)
     lowerings = lowerings + mono.lowerings
+    let status = mono_record_body(out: &var out, mono: &var mono, options: &options)
+    (status, (move rest).joined((move mono).take_program()))
+}
+
+func mono_record_body(out: &var StringBuilder, mono: &var MonoProgram, options: &MonoOptions) -> Int {
     var status = 0
     if mono.blocked {
         status = 1

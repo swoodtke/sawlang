@@ -120,8 +120,10 @@ def run_worker():
     os.chdir(REPO)
     classifier = None
     g = recognize.Grammar(extract.extract())
-    for line in sys.stdin:
-        path = line.rstrip("\n")
+    paths = [line.rstrip("\n") for line in sys.stdin]
+    # Every file in one sawc process, before any is checked.
+    recognize.lexdump.lex_files(paths)
+    for path in paths:
         verdict, detail = recognize.check_file(g, path, trees=True)
         reason = ""
         if verdict in FINDINGS:

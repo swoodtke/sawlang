@@ -9,7 +9,8 @@ normalizes. `ensure_sawc` builds the driver when it is missing or older than
 its sources or the frozen compiler that builds it.
 
 `lex_files` and `lex_texts` lex many at once through `sawc lex @LIST`, so a
-worker that knows its inputs runs one sawc process for all of them.
+worker that knows its inputs runs one sawc process for all of them, and one
+more for the interpolation segments in them (`_lex_segments`).
 
 ENTRY POINTS
     lex_file
@@ -294,6 +295,7 @@ def lex_files(paths):
     if len(todo) > 1:
         with tempfile.TemporaryDirectory(prefix="sawgrammar-") as scratch:
             _prefetched.update(lex_list(todo, scratch))
+        _lex_segments(_prefetched[p] for p in todo)
 
 
 def lex_texts(texts):
@@ -313,6 +315,14 @@ def lex_texts(texts):
         # A RuntimeError is not an answer to keep: `lex_text` meets it again.
         if not isinstance(lexed[path], RuntimeError):
             _cache[text] = lexed[path]
+    _lex_segments(lexed.values())
+
+
+def _lex_segments(answers):
+    """Lex the interpolation segments of what was just lexed, which a parse of
+    it asks `lex_text` for one by one, and the segments in those in turn."""
+    lex_texts([s.text for lexed in answers if not isinstance(lexed, Exception) for t in lexed[0]
+               for s in t.segments or () if s.kind == "expr"])
 
 
 _cache = {}
@@ -332,7 +342,8 @@ def lex_text(text):
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(text)
         try:
-            result = lex_file(path)
+            # A list of one: its tokens and its doc comments from one process.
+            result = _answer(lex_list([path], scratch)[path])
         except LexError as e:
             _cache[text] = e
             raise

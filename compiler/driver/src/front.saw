@@ -329,8 +329,6 @@ public func driver_rewind(cut: &var FrontCut, mark: &DriverMark, verify: Bool) -
 //     driver_runtime
 //     driver_build_lint_gate
 //     driver_emit_docs
-//     driver_mono
-//     driver_coro
 public(package) func driver_front_chain(front: &var DriverFront, plan: &ResLayerPlan, through_entry: Bool,
                                         no_hidden_alloc: Bool) unsafe -> FrontCut {
     var cut = driver_front_cut(&var front)

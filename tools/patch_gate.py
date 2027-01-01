@@ -43,9 +43,11 @@ GATE_DEFINITION = ("build.sh", "tools/patch_gate.py", "tools/gate_report.py", "t
                    "tools/suite_lock.sh", ".sawtracker/")
 
 COMPILER_TESTS = "compiler tests"
-# The two parts that run side by side, under one worker budget (`_run_beside`).
+# The parts that run beside the compiler tests, under one worker budget
+# (`_run_beside`): each does one thing at a time for most of its run.
 BLADE = "blade"
-BESIDE = (BLADE, COMPILER_TESTS)
+FIXPOINT = "fixpoint"
+BESIDE = (BLADE, FIXPOINT)
 # The part that reads text alone and ends a gate at once, before the build, when
 # a ledger row stands twice: the rest of the run would cost most of an hour.
 LEDGERS = "ledgers"
@@ -347,8 +349,8 @@ def run_gate(decisions, extra_env, probe=None, sawc_build=SAWC_BUILD):
     when one fails no part runs: on macOS, when the compiler tests with their
     leak checks are selected, `probe` (`leaks_probe.problem`), and the one
     build of sawc, and the `ledgers` part, which reads text alone. Past them
-    every selected part runs, whatever the others did; Blade and the compiler
-    tests, when both run, at the same time (`_run_parts`)."""
+    every selected part runs, whatever the others did; Blade and the fixpoint
+    lane at the same time as the compiler tests, when those run (`_run_parts`)."""
     tests_start = time.time()
     results, failed, took = [], [], []
     selected = [name for name, run, _, _ in decisions if run]
@@ -401,9 +403,9 @@ def slowest(took):
 
 def _run_parts(decisions, extra_env, failed, took, blocked):
     """The summary entry of each part but the ledgers, in the plan's order.
-    The parts run one after another, but for Blade and the compiler tests when
-    both are selected and the budget has a token to spare: those two run last,
-    side by side (`_run_beside`). Every part draws on the one budget made
+    The parts run one after another, but for those in BESIDE when the compiler
+    tests are selected, as many as the budget has tokens to spare for: they run
+    last, side by side (`_run_beside`). Every part draws on the one budget made
     here, so the gate keeps no more workers busy than a serial one."""
     entries = {}
     runnable = []
@@ -416,48 +418,48 @@ def _run_parts(decisions, extra_env, failed, took, blocked):
             entries[name] = "%s not run" % name
         else:
             runnable.append((name, commands))
-    beside = [part for part in runnable if part[0] in BESIDE]
-    paired = len(beside) == len(BESIDE) and gate_jobs.jobs() >= 2
+    tests = [part for part in runnable if part[0] == COMPILER_TESTS]
+    beside = [part for part in runnable if part[0] in BESIDE][:gate_jobs.jobs() - 1] if tests else []
     with gate_jobs.budget():
-        for name, commands in runnable:
-            if not (paired and name in BESIDE):
-                entries[name] = _run_named(name, commands, extra_env, failed, took)
-        if paired:
-            entries.update(_run_beside(beside, extra_env, failed, took))
+        for part in runnable:
+            if not beside or part not in beside + tests:
+                entries[part[0]] = _run_named(*part, extra_env, failed, took)
+        if beside:
+            entries.update(_run_beside(beside, tests[0], extra_env, failed, took))
     return [entries[name] for name, run, _, _ in decisions if not (name == LEDGERS and run)]
 
 
-def _run_beside(parts, extra_env, failed, took):
-    """{name: summary entry} of Blade and the compiler tests run at once. The
-    compiler tests take the process's own token and Blade one of the
-    budget's, taken before either starts, so that the compiler tests' pools
-    cannot hold them all. Blade's output is printed whole when it ends and the
-    compiler tests' as it comes, both in whole lines. Their failures join
-    `failed` in the plan's order; an error in Blade's thread is raised after
-    the compiler tests end."""
+def _run_beside(beside, tests, extra_env, failed, took):
+    """{name: summary entry} of the compiler tests, the part `tests`, and the
+    parts `beside` run at once. The compiler tests take the process's own token
+    and each other part one of the budget's, taken before any starts, so that
+    the compiler tests' pools cannot hold them all. The output of a part beside
+    them is printed whole when it ends and the compiler tests' as it comes,
+    all in whole lines. Their failures join `failed` in the plan's order; an
+    error in a thread is raised after the compiler tests end."""
     lock = threading.Lock()
-    rows = {name: [] for name, _ in parts}
+    rows = {name: [] for name, _ in beside + [tests]}
     entries = {}
     errors = []
-    token = gate_jobs.acquire()
+    tokens = [gate_jobs.acquire() for _ in beside]
 
-    def blade(commands):
+    def aside(name, commands, token):
         try:
-            entries[BLADE] = _run_named(BLADE, commands, extra_env, rows[BLADE], took, quiet=True, lock=lock)
+            entries[name] = _run_named(name, commands, extra_env, rows[name], took, quiet=True, lock=lock)
         except BaseException as e:  # raised once the compiler tests have ended
             errors.append(e)
         finally:
             gate_jobs.release(token)
 
-    by_name = dict(parts)
-    thread = threading.Thread(target=blade, args=(by_name[BLADE],), daemon=True)
-    thread.start()
+    threads = [threading.Thread(target=aside, args=part + (token,), daemon=True) for part, token in zip(beside, tokens)]
+    for thread in threads:
+        thread.start()
     try:
-        entries[COMPILER_TESTS] = _run_named(COMPILER_TESTS, by_name[COMPILER_TESTS], extra_env, rows[COMPILER_TESTS],
-                                             took, lock=lock)
+        entries[COMPILER_TESTS] = _run_named(*tests, extra_env, rows[COMPILER_TESTS], took, lock=lock)
     finally:
-        thread.join()
-    for name, _ in parts:
+        for thread in threads:
+            thread.join()
+    for name, _ in beside + [tests]:
         failed.extend(rows[name])
     if errors:
         raise errors[0]

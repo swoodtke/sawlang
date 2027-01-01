@@ -1213,29 +1213,50 @@ def check_session(lane):
                        % (name, switch, [f for f in now if now[f] != left[f]]))
 
 
-SESSION_STAGES = ("resolve", "typecheck", "mir", "eval", "borrowck", "drops")
+SESSION_STAGES = {"resolve": ("--check", "--dump"), "typecheck": ("--check", "--dump"), "mir": ("--check", "--dump"),
+                  "eval": ("--check", "--dump"), "borrowck": ("--check", "--dump"), "drops": ("--check", "--dump"),
+                  "mono": ("--check", "--dump"),
+                  "coro": ("--check", "--lowered", "--bt-table")}
+# Entries that mono and coroutine lowering add to the program for, or refuse
+# part way, and the order those two commands check them in, among some of the
+# others.
+SESSION_LATE_FILES = {
+    "widened.saw": "struct Two<T> {\n    a: T\n    b: T\n}\n\nfunc widen<T: Copy>(x: T, n: Int) -> Int {\n"
+                   "    if n <= 0 {\n        return 0\n    }\n    widen(Two<T>(a: x, b: x), n - 1)\n}\n\n"
+                   "func main() {\n    print(widen(1, 3))\n}\n",
+    "parked.saw": "import helper\n\nfunc work(n: Int) -> Int {\n    sleep(Duration.ms(n))\n    n + helper.touch()\n}\n\n"
+                  "func main() {\n    let group = TaskGroup()\n    print(group.spawn(work(1)).join())\n}\n",
+    "unsendable.saw": "import std.task.*\n\nfunc work(n: Int) -> Int {\n    var v = Vector<() sync -> Int>()\n"
+                      "    try! v.push({ 1 })\n    yield_now()\n    v.len() + n\n}\n\n"
+                      "func main() {\n    let group = try! TaskGroup(threads: 2)\n"
+                      "    print(group.spawn(work(1)).join())\n}\n",
+}
+SESSION_LATE_ORDER = ("parked", "parked", "widened", "parked", "untyped", "all", "unsendable", "parked", "over_gamma",
+                      "widened", "alone", "unsendable", "unparsed", "all")
 
 
 def check_stage_sessions(lane):
-    """For each stage command that checks its files in one session, one command
-    over SESSION_ORDER prints, and exits with, what a command per file gives
-    together, for `--check` and for `--dump`, with the cache off, on, and under
-    the verify switch. The entries leave the state they end in to the next, so
-    a rewind that puts too little back shows in the bytes."""
+    """For each stage command that checks its files in one session, and each of
+    its modes, one command over its entries in order prints, and exits with, what a
+    command per file gives together, with the cache off, on, and under the
+    verify switch. The entries leave the state they end in to the next, so a
+    rewind that puts too little back shows in the bytes."""
     def tree(name):
-        for file, text in SESSION_FILES.items():
+        for file, text in dict(SESSION_FILES, **SESSION_LATE_FILES).items():
             write("%s/%s" % (name, file), text)
         root = os.path.relpath(os.path.join(WORK, name), REPO)
         maps = []
         for package in ("alpha", "beta", "gamma"):
             maps += ["--module-path", "%s=%s/%s" % (package, root, package)]
-        return maps, ["%s/%s.saw" % (root, e) for e in SESSION_ORDER]
+        return maps, root
 
-    flags, entries = tree("stage-session")
+    flags, root = tree("stage-session")
     switches = (("the cache off", {"SAWC_FRONT_CACHE": "off"}), ("the cache on", {}),
                 ("the verify switch", {"SAWC_FRONT_VERIFY": "1"}))
-    for stage in SESSION_STAGES:
-        for mode in ("--check", "--dump"):
+    for stage, modes in SESSION_STAGES.items():
+        order = SESSION_LATE_ORDER if stage in ("mono", "coro") else SESSION_ORDER
+        entries = ["%s/%s.saw" % (root, e) for e in order]
+        for mode in modes:
             own = [mode] + (["--dump-skip-std"] if mode == "--dump" and stage in ("borrowck", "drops") else [])
             each = {e: sawc([stage] + own + flags + [e]) for e in set(entries)}
             alone = [each[e] for e in entries]

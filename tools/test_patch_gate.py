@@ -505,6 +505,30 @@ def check_run_beside():
                                   ("compiler tests", (MEET % (tests_mark, blade_mark)) + "sys.exit(1)")])
             check(code == 1 and re.search(r"blade passed \(\d+s\); compiler tests FAILED, exit 1", out),
                   "a red compiler test beside a green Blade is green:\n%s" % out)
+            # Three workers: the fixpoint lane runs beside the tests too, each
+            # part's output printed whole.
+            os.environ["SAW_GATE_JOBS"] = "3"
+            for name in os.listdir(meet):
+                os.remove(os.path.join(meet, name))
+            lane_mark = os.path.join(meet, "fixpoint")
+            talk = "for k in range(4):\n    print('%s line %%d' %% k, flush=True)\n    time.sleep(0.2)\n"
+            code, out = gate_run([("blade", (MEET % (blade_mark, tests_mark)) + talk % "blade"),
+                                  ("fixpoint", (MEET % (lane_mark, blade_mark)) + talk % "fixpoint"),
+                                  ("compiler tests", (MEET % (tests_mark, lane_mark)) + talk % "tests")])
+            lines = out.splitlines()
+            for name in ("blade", "fixpoint"):
+                at = [k for k, l in enumerate(lines) if l.startswith(name + " line")]
+                check(len(at) == 4 and at == list(range(at[0], at[0] + 4)) and lines[at[0] - 1] == "gate: ---- %s ----" % name,
+                      "%s's output is not printed whole after its header:\n%s" % (name, out))
+            check(code == 0 and re.search(r"^gate: .*blade passed \(\d+s\); fixpoint passed \(\d+s\); compiler tests passed",
+                                          out, re.M), "three parts side by side are not all reported:\n%s" % out)
+            for name in os.listdir(meet):
+                os.remove(os.path.join(meet, name))
+            code, out = gate_run([("fixpoint", (MEET % (lane_mark, tests_mark)) + red % "the fixpoint is red"),
+                                  ("compiler tests", MEET % (tests_mark, lane_mark))])
+            check(code == 1 and "the fixpoint is red" in out
+                  and re.search(r"fixpoint FAILED, exit 1 \(\d+s\); compiler tests passed", out),
+                  "a red fixpoint lane beside green tests is green:\n%s" % out)
         # One worker: the parts take turns, Blade first, each with its own header.
         os.environ["SAW_GATE_JOBS"] = "1"
         code, out = gate_run([("blade", "print('blade ran')"), ("compiler tests", "print('tests ran')")])

@@ -249,6 +249,12 @@ public struct MonoProgram {
 
 extension MonoProgram: NoCopy {}
 
+extension MonoProgram {
+    // Drop elaboration's program, with what mono and coroutine lowering added
+    // to it; every table of mono's own drops.
+    public func take_program(&var self) consumes -> DropsProgram { move self.dp }
+}
+
 // The items one concrete `Thread.spawn` call's lowering calls: the brace's
 // body, which the site's trampoline runs on the new thread, and `Thread<T>`'s
 // control-block allocation, settlement of the spawn seam's status into the

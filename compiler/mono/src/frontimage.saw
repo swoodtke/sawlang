@@ -31,11 +31,35 @@ extension FrontCut: Serialize {}
 @synthesize
 extension FrontCut: Deserialize {}
 
+// A cut without its program, kept while mono owns the program, so that the two
+// can be one cut again for a session to put back (`front_cut_joined`).
+public struct FrontRest {
+    eval: EvalProgram
+    layers: Vector<FrontLayer>
+    checked: String
+    verified: String
+    elaborated: String
+    blocked: Bool
+}
+
+extension FrontRest: NoCopy {}
+
 extension FrontCut {
-    // The program and eval's values, taken out for mono, which owns them
-    // from here.
-    public func take_program(&var self) consumes -> (DropsProgram, EvalProgram) {
-        (move self.drops, move self.eval)
+    // The program, taken out for mono, which owns it from here, and the rest.
+    public func take_program(&var self) consumes -> (DropsProgram, FrontRest) {
+        let rest = FrontRest(eval: move self.eval, layers: move self.layers, checked: self.checked,
+                             verified: self.verified, elaborated: self.elaborated, blocked: self.blocked)
+        (move self.drops, move rest)
+    }
+}
+
+extension FrontRest {
+    // The cut these were taken from, `program` with whatever mono and
+    // coroutine lowering added to it: a state to be put back to a mark before
+    // anything runs on it (`front_part_rewind`).
+    public func joined(&var self, program: DropsProgram) consumes -> FrontCut {
+        FrontCut(drops: move program, eval: move self.eval, layers: move self.layers, checked: self.checked,
+                 verified: self.verified, elaborated: self.elaborated, blocked: self.blocked)
     }
 }
 

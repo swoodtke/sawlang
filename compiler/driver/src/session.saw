@@ -58,9 +58,40 @@ public(package) func driver_session(front: DriverFront, hidden: Bool) -> DriverS
 // The next start undoes what it ran.
 // ENTRY POINTS:
 //     driver_resolve
+//     driver_mono
+//     driver_coro
 public(package) func driver_session_start(session: &var DriverSession, plan: &ResLayerPlan) {
     driver_session_stand(&var session, &plan)
     session.ran = true
+}
+
+// A session whose cut a stage owns while it runs: mono and coroutine lowering
+// take the front end's program by value. `rejoined` makes the session again.
+public struct DriverParted {
+    front: DriverFront
+    hidden: Bool
+    marks: Vector<DriverMark>
+}
+
+extension DriverParted: NoCopy {
+    // Its front end's store threads are waited for (`DriverFront`).
+    func deinit(&var self) blocking {}
+}
+
+extension DriverSession {
+    // The cut a start has just put in place, for a stage that owns it, and the
+    // session without it.
+    public(package) func parted(&var self) consumes -> (FrontCut, DriverParted) {
+        (move self.cut, DriverParted(front: move self.front, hidden: self.hidden, marks: move self.marks))
+    }
+}
+
+extension DriverParted {
+    // The session again, over `cut`, which the stage gave back with all that
+    // ran on it: the next start undoes it.
+    public(package) func rejoined(&var self, cut: FrontCut) consumes -> DriverSession {
+        DriverSession(front: move self.front, hidden: self.hidden, cut: move cut, marks: move self.marks, ran: true)
+    }
 }
 
 // The program of entry file `path`, under the mappings `names` to `dirs`,

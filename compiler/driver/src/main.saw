@@ -4190,7 +4190,11 @@ func driver_mono(args: &Vector<String>) -> Int {
     if front_on < 0 {
         return DRIVER_EXIT_USAGE
     }
-    var front = driver_front(std_root, checked_for, false, false, false, front_on == 1, false)
+    if inputs.len() == 0 {
+        return 0
+    }
+    // The files share one session, as `driver_resolve`'s do.
+    var session = driver_session(driver_front(std_root, checked_for, false, false, false, front_on == 1, false), false)
     let options = MonoOptions(std_root: std_root, target: checked_for, dump: dump, layouts: layouts, notes: notes)
     var status = 0
     var k = 0
@@ -4201,12 +4205,14 @@ func driver_mono(args: &Vector<String>) -> Int {
             try! out.append(input.path)
             try! out.append("\n")
             var lowerings = 0
-            let plan = driver_plan(&front, input.path, &names, &dirs)
+            let plan = driver_plan(&session.front, input.path, &names, &dirs)
             let entry_names = driver_entry_names(&plan)
             let entry_dirs = driver_entry_dirs(&plan)
-            let result = mono_record(out: &var out, front: driver_front_chain(&var front, &plan, false, false),
-                                     path: input.path, options: &options, names: &entry_names, dirs: &entry_dirs,
-                                     lowerings: &var lowerings)
+            driver_session_start(&var session, &plan)
+            let (cut, rest) = (move session).parted()
+            let (result, ran) = mono_record(out: &var out, front: move cut, path: input.path, options: &options,
+                                            names: &entry_names, dirs: &entry_dirs, lowerings: &var lowerings)
+            session = (move rest).rejoined(move ran)
             if counted {
                 driver_append_lowerings(&var out, lowerings)
             }
@@ -4314,7 +4320,12 @@ func driver_coro(args: &Vector<String>) -> Int {
     if front_on < 0 {
         return DRIVER_EXIT_USAGE
     }
-    var front = driver_front(std_root, checked_for, false, freestanding, false, front_on == 1, false)
+    if inputs.len() == 0 {
+        return 0
+    }
+    // The files share one session, as `driver_resolve`'s do.
+    var session = driver_session(driver_front(std_root, checked_for, false, freestanding, false, front_on == 1, false),
+                                 hidden)
     let options = CoroOptions(std_root: std_root, target: checked_for, dump: dump, layouts: layouts, lowered: lowered,
                               notes: notes, max_task_frame: task_frame, no_hidden_alloc: hidden)
     var status = 0
@@ -4325,18 +4336,19 @@ func driver_coro(args: &Vector<String>) -> Int {
             try! out.append("FILE\t")
             try! out.append(input.path)
             try! out.append("\n")
-            var result = 0
-            let plan = driver_plan(&front, input.path, &names, &dirs)
+            let plan = driver_plan(&session.front, input.path, &names, &dirs)
             let entry_names = driver_entry_names(&plan)
             let entry_dirs = driver_entry_dirs(&plan)
-            let cut = driver_front_chain(&var front, &plan, false, hidden)
-            if bt_table {
-                result = coro_bt_record(out: &var out, front: move cut, path: input.path, options: &options,
-                                        names: &entry_names, dirs: &entry_dirs)
+            driver_session_start(&var session, &plan)
+            let (cut, rest) = (move session).parted()
+            let (result, ran) = if bt_table {
+                coro_bt_record(out: &var out, front: move cut, path: input.path, options: &options,
+                               names: &entry_names, dirs: &entry_dirs)
             } else {
-                result = coro_record(out: &var out, front: move cut, path: input.path, options: &options,
-                                     names: &entry_names, dirs: &entry_dirs)
+                coro_record(out: &var out, front: move cut, path: input.path, options: &options,
+                            names: &entry_names, dirs: &entry_dirs)
             }
+            session = (move rest).rejoined(move ran)
             let printed = driver_print_record(&var out, result)
             if printed > status {
                 status = printed

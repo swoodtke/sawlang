@@ -374,9 +374,13 @@ def _group_steps(pgid):
 def _kill_verdict(driver):
     """A KILL of the runner's whole group, which no handler sees, must end
     every step it has running."""
+    # Between two short steps none runs for a moment.
+    deadline = time.monotonic() + READY_SECONDS
+    while not _group_steps(driver.pid):
+        if driver.poll() is not None or time.monotonic() > deadline:
+            return "no run.py step was running to be KILLed", []
+        time.sleep(0.02)
     at_kill = _members(driver.pid)
-    if not _group_steps(driver.pid):
-        return "no run.py step was running to be KILLed", []
     child_groups.kill(driver, signal.SIGKILL)
     try:
         driver.wait(timeout=SLACK_SECONDS)

@@ -278,8 +278,18 @@ TEST_ONLY_DECLARATION = "syntax.test.declaration.item"
 ATTRIBUTE_LISTS = ("attribute-list", "synthesize-shared-attr")
 
 
-def is_nonterminal(sym):
-    return sym.startswith("__") or bool(extract.NONTERMINAL_RE.match(sym))
+class _Nonterminals(dict):
+    """Whether each symbol asked about is a nonterminal, by its spelling."""
+
+    def __missing__(self, sym):
+        self[sym] = sym.startswith("__") or bool(extract.NONTERMINAL_RE.match(sym))
+        return self[sym]
+
+
+_NONTERMINALS = _Nonterminals()
+# A function of the spelling alone, which the chart and the forest ask of every
+# symbol they meet.
+is_nonterminal = _NONTERMINALS.__getitem__
 
 
 class Grammar:
@@ -319,6 +329,10 @@ class Grammar:
                                                    self._follow(STARTS)[CAST_TARGET])
         self.depth_limit, self.charges = depth_charges(model)
         self._list_scan = None
+        self.terminals = frozenset(s for alts in self.prods.values() for alt in alts for s in alt
+                                   if not is_nonterminal(s))
+        self._begins = None
+        self._predicted = {}
         # The completions a restricted chart makes only where their lookahead
         # rule allows them (Chart, `restrict`).
         self.open_ends = {(nt, ai) for nt, name in OPEN_ENDS
@@ -451,6 +465,50 @@ class Grammar:
                 out.add(sym)
                 return out
             out |= first[sym]
+            if sym not in self.nullable:
+                return out
+        return out
+
+    def predicted(self, nt, terms):
+        """The rules of nt, by index, that a token with the terminals `terms`
+        can begin, or that can be empty: every other one predicted before that
+        token is an item that neither scans nor completes."""
+        key = (nt, terms)
+        found = self._predicted.get(key)
+        if found is None:
+            begins = self._scanned()
+            found = self._predicted[key] = tuple(
+                ai for ai, alt in enumerate(self.prods[nt])
+                if all(s in self.nullable for s in alt) or not terms.isdisjoint(self._begin(alt, begins)))
+        return found
+
+    def _scanned(self):
+        """{nonterminal: the terminals a chart can scan first under it}. Unlike
+        `first`, a rule that names a removed production counts up to that name,
+        since the chart scans so far and its furthest token may be there."""
+        if self._begins is None:
+            begins = {nt: set() for nt in self.prods}
+            changed = True
+            while changed:
+                changed = False
+                for nt, alts in self.prods.items():
+                    for alt in alts:
+                        add = self._begin(alt, begins)
+                        if not add <= begins[nt]:
+                            begins[nt] |= add
+                            changed = True
+            self._begins = begins
+        return self._begins
+
+    def _begin(self, alt, begins):
+        out = set()
+        for sym in alt:
+            if sym == NEVER:
+                return out
+            if not is_nonterminal(sym):
+                out.add(sym)
+                return out
+            out |= begins[sym]
             if sym not in self.nullable:
                 return out
         return out
@@ -926,7 +984,8 @@ class Chart:
         self.tokens = tokens
         self.terms = chart_terms(tokens)
         # With `keep`, the items, the waiting items and the completions of every
-        # position stay, for `prefix_depths` and `Stops`.
+        # position stay, for `prefix_depths` and `Stops`, and every rule is
+        # predicted; without, only those the next token can begin.
         self.keep = keep
         self.restrict = restrict
         self.accepted, self.furthest, self.ends, self.frontier = self._run()
@@ -950,43 +1009,54 @@ class Chart:
         agenda = [[] for _ in range(n + 1)]
         waiting = [dict() for _ in range(n + 1)]
         done = [dict() for _ in range(n + 1)]
-        terms = self.terms
+        prods, nullable = g.prods, g.nullable
 
         def add(i, item):
             if item not in items[i]:
                 items[i].add(item)
                 agenda[i].append(item)
 
-        for ai in range(len(g.prods[self.start])):
+        for ai in range(len(prods[self.start])):
             add(0, (self.start, ai, 0, 0))
         furthest = 0
         for i in range(n + 1):
-            k = 0
-            while k < len(agenda[i]):
-                item = agenda[i][k]
+            here, held, work, waits, ended = self.terms[i] if i < n else (), items[i], agenda[i], waiting[i], done[i]
+            # None at the end of the input, where the frontier holds every rule.
+            begin = g.terminals.intersection(here) if i < n and not self.keep else None
+            for item in work:
                 nt, ai, dot, origin = item
-                k += 1
-                alt = g.prods[nt][ai]
+                alt = prods[nt][ai]
                 if dot < len(alt):
                     sym = alt[dot]
                     if is_nonterminal(sym):
                         if sym == NEVER:
                             continue
-                        waiting[i].setdefault(sym, []).append(item)
-                        for bj in range(len(g.prods[sym])):
-                            add(i, (sym, bj, 0, i))
+                        wait = waits.get(sym)
+                        if wait is None:
+                            # The first item to wait for sym predicts it.
+                            waits[sym] = [item]
+                            for bj in range(len(prods[sym])) if begin is None else g.predicted(sym, begin):
+                                new = (sym, bj, 0, i)
+                                if new not in held:
+                                    held.add(new)
+                                    work.append(new)
+                        else:
+                            wait.append(item)
                         # Nullable symbols, and completions made before this wait.
-                        if sym in g.nullable or i in done[i].get(sym, ()):
+                        if sym in nullable or i in ended.get(sym, ()):
                             add(i, (nt, ai, dot + 1, origin))
-                    elif i < n and sym in terms[i]:
+                    elif sym in here:
                         add(i + 1, (nt, ai, dot + 1, origin))
-                        furthest = max(furthest, i + 1)
+                        furthest = i + 1
                 else:
                     if self.restrict and self._blocked(nt, ai, origin, i):
                         continue
-                    done[i].setdefault(nt, set()).add(origin)
-                    for (pnt, pai, pdot, porigin) in list(waiting[origin].get(nt, ())):
-                        add(i, (pnt, pai, pdot + 1, porigin))
+                    ended.setdefault(nt, set()).add(origin)
+                    for (pnt, pai, pdot, porigin) in tuple(waiting[origin].get(nt, ())):
+                        new = (pnt, pai, pdot + 1, porigin)
+                        if new not in held:
+                            held.add(new)
+                            work.append(new)
         ends = {}
         for j in range(n + 1):
             for nt, origins in done[j].items():
@@ -1028,6 +1098,7 @@ class Forest:
     def __init__(self, chart, skip=()):
         self.c = chart
         self.memo = {}
+        self.ordered = {}
         self.active = set()
         self.building = []
         self.refused = collections.defaultdict(set)
@@ -1544,6 +1615,13 @@ class Forest:
             seen.add(local)
         return None
 
+    def _sorted_ends(self, sym, pos):
+        """The positions a completed `sym` from `pos` ends at, in order."""
+        found = self.ordered.get((sym, pos))
+        if found is None:
+            found = self.ordered[(sym, pos)] = sorted(self.c.ends.get((sym, pos), ()))
+        return found
+
     def _continues(self, alt, k, pos, j):
         """Whether the symbols of alt from k can take the next token at pos,
         looking past those that can only be empty there."""
@@ -1551,11 +1629,13 @@ class Forest:
             sym = alt[k]
             if not is_nonterminal(sym):
                 return pos < j and sym in self.c.terms[pos]
-            ends = [e for e in self.c.ends.get((sym, pos), ()) if e <= j]
-            if any(e > pos for e in ends):
-                return True
-            if pos not in ends:
+            ends = self._sorted_ends(sym, pos)
+            if not ends or ends[0] > j:
                 return False
+            # No end comes before pos, so the first two say whether one past it
+            # is within j.
+            if ends[0] > pos or (len(ends) > 1 and ends[1] <= j):
+                return True
             k += 1
         return pos == j
 
@@ -1570,15 +1650,18 @@ class Forest:
                 for rest in self._seq(alt, k + 1, pos + 1, j):
                     yield [(("rawtok", self.c.tokens[pos].value, pos), pos)] + rest
             return
-        for e in sorted(self.c.ends.get((sym, pos), ())):
+        for e in self._sorted_ends(sym, pos):
             if e > j:
+                break
+            # A span the rest of the sequence cannot follow is in no tree, and
+            # explains no refusal: it fails at the chart's level.
+            if not self._continues(alt, k + 1, e, j):
                 continue
-            subs = self.derivations(sym, pos, e)
+            subs = self.memo.get((sym, pos, e))
+            if subs is None:
+                subs = self.derivations(sym, pos, e)
             if not subs:
-                # Only a span the rest of the sequence could follow explains
-                # a refusal; the others fail at the chart's level anyway.
-                if self._continues(alt, k + 1, e, j):
-                    self.dead[self.building[-1]].add((sym, pos, e))
+                self.dead[self.building[-1]].add((sym, pos, e))
                 continue
             for rest in self._seq(alt, k + 1, e, j):
                 for s in subs:

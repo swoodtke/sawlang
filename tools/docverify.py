@@ -91,7 +91,6 @@ This lane does not check the spec's std module table.
 from __future__ import annotations
 
 import argparse
-import concurrent.futures
 import os
 import re
 import signal
@@ -106,6 +105,7 @@ sys.path.insert(0, str(REPO / "tools"))
 
 import build  # noqa: E402
 import check_citations  # noqa: E402
+import gate_jobs  # noqa: E402
 import patch_gate  # noqa: E402
 
 # The saw-lang skill: SKILL.md, and the files it sends a reader to.
@@ -640,11 +640,8 @@ def main() -> int:
             if marker is not None:
                 work.append((block, marker))
 
-    results: list[Result] = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        futures = [pool.submit(check, b, m) for b, m in work]
-        for f in concurrent.futures.as_completed(futures):
-            results.append(f.result())
+    # Each worker past the first takes a token of the gate's budget.
+    results: list[Result] = gate_jobs.map_ordered(lambda bm: check(*bm), work, most=max(1, args.jobs))
 
     results.sort(key=lambda r: (r.block.source, r.block.line))
     for r in results:

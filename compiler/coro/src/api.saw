@@ -19,8 +19,8 @@ import sawcoro.verify.{coro_verify_lowering, coro_verify_snapshot}
 import sawcoro.windowdrives.{coro_check_window_drives}
 import sawlex.stagetime.{StageTime, stagetime_begin, stagetime_end}
 import sawmir.api.{mir_append_diag}
-import sawmono.api.{mono_append_findings, mono_from_front, mono_lower_cut, mono_lower_file}
-import sawmono.frontimage.{FrontCut}
+import sawmono.api.{mono_append_findings, mono_from_front, mono_lower_file, mono_lower_kept}
+import sawmono.frontimage.{FrontCut, FrontRest}
 import sawmono.program.{MonoProgram}
 import sawmono.worklist.{mono_rules}
 import sawparse.report.{Report}
@@ -66,12 +66,14 @@ public func coro_lower_file(out: &var StringBuilder, path: String, std_root: Str
 }
 
 // `coro_lower_file` for a program whose layer starts from `front`, std's
-// cut, which fixes the std root, the target and the profile.
-public func coro_lower_cut(out: &var StringBuilder, front: FrontCut, path: String, notes: Bool,
-                           names: &Vector<String>, dirs: &Vector<String>, no_hidden_alloc: Bool = false) -> CoroProgram {
-    let mono = mono_lower_cut(out: &var out, front: move front, path: path, notes: notes, names: &names,
-                              dirs: &dirs, no_hidden_alloc: no_hidden_alloc)
-    coro_decide(move mono)
+// cut, which fixes the std root, the target and the profile; with what the cut
+// held beside its program, for a caller that gives the cut back
+// (`CoroProgram.take_program`, `FrontRest.joined`).
+public func coro_lower_cut(out: &var StringBuilder, front: FrontCut, path: String, notes: Bool, names: &Vector<String>,
+                           dirs: &Vector<String>, no_hidden_alloc: Bool = false) -> (CoroProgram, FrontRest) {
+    let (mono, rest) = mono_lower_kept(out: &var out, front: move front, path: path, notes: notes, names: &names,
+                                       dirs: &dirs, no_hidden_alloc: no_hidden_alloc)
+    (coro_decide(move mono), move rest)
 }
 
 // `coro_lower_cut` for `front`, the whole front end with every layer already
@@ -161,11 +163,16 @@ public func coro_lower_for(coro: &var CoroProgram, target: &var Target) {
 // the lowering meets, then each lowered frame's resume function for it.
 // Returns 0 when nothing was refused or broken and 1 otherwise. The
 // program's layer starts from `front`, std's cut for the options' std root
-// and target.
+// and target, which comes back with all that ran on it.
 public func coro_record(out: &var StringBuilder, front: FrontCut, path: String, options: &CoroOptions,
-                        names: &Vector<String>, dirs: &Vector<String>) -> Int {
-    var coro = coro_lower_cut(out: &var out, front: move front, path: path, notes: options.notes, names: &names,
-                              dirs: &dirs, no_hidden_alloc: options.no_hidden_alloc)
+                        names: &Vector<String>, dirs: &Vector<String>) -> (Int, FrontCut) {
+    var (coro, rest) = coro_lower_cut(out: &var out, front: move front, path: path, notes: options.notes,
+                                      names: &names, dirs: &dirs, no_hidden_alloc: options.no_hidden_alloc)
+    let status = coro_record_body(out: &var out, coro: &var coro, options: &options)
+    (status, (move rest).joined((move coro).take_program()))
+}
+
+func coro_record_body(out: &var StringBuilder, coro: &var CoroProgram, options: &CoroOptions) -> Int {
     coro.max_task_frame = options.max_task_frame
     var report = Report()
     coro_append_findings(out: &var report, coro: &coro)

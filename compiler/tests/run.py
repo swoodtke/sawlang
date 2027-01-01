@@ -827,14 +827,14 @@ class Step:
     says) or "built" (it runs only when sawc builds). A step holds one token
     while it runs, and its pools take more as they go
     (`gate_jobs.map_ordered`), which makes its sawc calls overlap
-    (`calls_overlap`); a step with a `width` runs a pool that takes none, so it
-    holds `width` tokens and gets that as its SAW_GATE_JOBS."""
+    (`calls_overlap`). No step asks for more than its calls may use at once: the
+    first step in line that cannot have its tokens holds up every step behind
+    it, and the pools that run take each token as it comes free."""
 
-    def __init__(self, name, when, calls_overlap=False, width=None):
+    def __init__(self, name, when, calls_overlap=False):
         self.name = name
         self.when = when
         self.calls_overlap = calls_overlap
-        self.width = width
 
     def function(self):
         return globals()["run_" + self.name]
@@ -864,7 +864,7 @@ STEPS = (
     Step("mir", "built"),
     Step("eval", "built"),
     Step("std", "built", calls_overlap=True),
-    Step("docs", "built", width=4),
+    Step("docs", "built", calls_overlap=True),
     Step("sawdoc", "always"),
     Step("sawtools", "always"),
     Step("borrowck", "built"),
@@ -886,9 +886,11 @@ STEP_BY_NAME = {step.name: step for step in STEPS}
 
 # The longest steps start first, so that the short ones fill in around them;
 # the rest start in `STEPS` order. Only the wall time depends on this. The run
-# lane's four parts lead: its last part to end is the last step of a gate.
-LONG_STEPS = ("stated_programs", "custom_probes", "lane_checks", "front_cache", "typechecker", "grammar_parse",
-              "units", "parallel_order", "sanitize", "borrowck", "drops")
+# lane's four parts lead: its last part to end is the last step of a gate. A
+# step that runs one thing at a time cannot make up for a late start, so the
+# serial ones of a minute or more are here too.
+LONG_STEPS = ("stated_programs", "front_cache", "parallel_order", "custom_probes", "grammar_parse", "units", "sanitize",
+              "lint", "lane_checks", "lsp", "typechecker", "coro", "std", "borrowck", "drops", "mono", "parser")
 
 # A name that `--only` takes for several steps: the run lane in its parts.
 STEP_GROUPS = {"programs": ("stated_programs", "lane_checks", "front_cache", "custom_probes")}
@@ -963,8 +965,6 @@ def run_steps(steps, build_sawc=None, sawc=None, env=None, budget=None, call_tok
                 progress.flush()
 
     def cost(step):
-        if step.width:
-            return min(step.width, limit)
         return 1 if step.calls_overlap else call_tokens
 
     def take(count):
@@ -1018,11 +1018,11 @@ def run_steps(steps, build_sawc=None, sawc=None, env=None, budget=None, call_tok
 
     def launch(step, held):
         step_env = dict(env or {})
-        step_env[CALL_TOKENS] = str(1 if step.calls_overlap or step.width else call_tokens)
+        step_env[CALL_TOKENS] = str(1 if step.calls_overlap else call_tokens)
 
         def go():
             try:
-                result = _run_step_process(step, step.width or limit, sawc, step_env)
+                result = _run_step_process(step, limit, sawc, step_env)
             except BaseException as e:
                 result = _crashed(step, "%s: %s" % (type(e).__name__, e), b"", b"")
             finish(step.name, result, held)

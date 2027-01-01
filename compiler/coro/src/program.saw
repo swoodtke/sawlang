@@ -2,6 +2,7 @@
 // what this stage decides about each of its items. Every decision is keyed by
 // mono's item ids; the items and their concrete MIR stay mono's.
 
+import sawdrops.program.{DropsProgram}
 import sawmir.model.{MirCall, MirDiag, MirPlace}
 import sawmir.program.{mir_diag_message}
 import sawmono.program.{MonoItemKind, MonoProgram}
@@ -85,6 +86,11 @@ public struct CoroProgram {
 }
 
 extension CoroProgram: NoCopy {}
+
+extension CoroProgram {
+    // The front end's program inside mono's (`MonoProgram.take_program`).
+    public func take_program(&var self) consumes -> DropsProgram { (move self.mono).take_program() }
+}
 
 public func coro_program(mono: MonoProgram) -> CoroProgram {
     let blocked = mono.blocked || mono.diags.len() > 0 || mono.problems.len() > 0
