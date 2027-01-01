@@ -292,9 +292,9 @@ order the unit names them, every `internal` definition is `hidden`, and glue's
 line tables sit at line 0 of its type's declaring file (the unit's own file for
 a tuple of builtins), never at a line another module's edit can move. A unit
 that is not the entry's names its own source path (`std/panic.saw`) as its
-compile unit's file, so its text is the same in every program that holds the
-same definitions of it, and its cached object in those built from one working
-directory (the key holds it). So an edit to one module leaves every other module's unit
+compile unit's file, so its text, and its cached object, is the same in every
+program that holds the same definitions of it, whatever directory each is built
+from. So an edit to one module leaves every other module's unit
 `.ll` byte for byte as it was, with two exceptions: a module that starts or
 stops using a generic instance, `Vector<Foo>.push` say, changes its
 template's unit, and the program unit changes when the backtrace table does
@@ -353,10 +353,13 @@ an edit to one module compiles that module's unit and not the rest. The key
 `clang -### FLAGS -x ir /dev/null` prints for the unit compile's flags (the
 version and toolchain directory, the cc1 binary it runs, and its whole command
 line, which carries the target and its deployment version, the SDK, every flag,
-the working directory, and what clang's configuration files and environment
+and what clang's configuration files and environment
 such as `CCC_OVERRIDE_OPTIONS` change), and the unit's text. The unit's path is
 not in it: each unit names itself as its `source_filename`, without which an
-ELF object and LTO bitcode would carry the path clang read it at. One gap is
+ELF object and LTO bitcode would carry the path clang read it at. Nor is the
+working directory, which clang puts on its command line for debug data it
+makes: a unit's debug data is in its text, every file of it in the directory
+`.`, so a unit is compiled with `-ffile-compilation-dir=.`. One gap is
 known and accepted: a clang replaced in place by another build of the same
 version string (a local LLVM build at one path, say) changes none of that, so
 clear the cache, or build with `--no-object-cache`, after replacing one.
@@ -405,12 +408,16 @@ one maker of it) and stores it, and hands it down to each stage's entry, so a
 loaded cut and a computed one are one value to every stage. The key
 (`driver_front_key`, whose comment holds the table of what is in it and what is
 not) is the SHA-256 of the entry and image formats, the running binary's
-SHA-256, the std root as spelled and its real path, every `.saw` file under the
+length and 64-bit digest (`front_mark`, the image's own, since SHA-256 over the
+binary would be a quarter of a small command's time), the std root as spelled and its real path, every `.saw` file under the
 std root with its path and bytes, the target record (triple, word bits,
 atomics, FP unit) and the profile flags. Stage 1 and Stage 2 therefore never
 share an image. Entries are `front/gN/KEY.img`, each a `sawc-front-entry 1 KEY
-LENGTH` line followed by the image, which carries its own length and digest;
-they are written, renamed and bounded by generations as objects are. An entry
+LENGTH` line followed by the image, which carries its own length and digest.
+A reader generated from the stages' structs (`mono/src/frontread.saw`, written by
+`tools/front_parts.py` beside the slicer) makes the cut from it without a dispatch for each
+number; a body it does not take goes to std's decoder, which says what is wrong.
+Entries are written, renamed and bounded by generations as objects are. An entry
 that cannot be read, is not its key's, or fails the image's own checks is a
 warning
 (`sawc build: warning: the front cache entry ... is damaged: ...`); std's front
@@ -552,7 +559,7 @@ differs or the package has another file, unless the texts to check come out the
 same, as they do while one statement is being written. The plan then finds which
 layers stand; an import of the last layer that leads nowhere, as one half typed
 does, is passed over, where a command's plan falls back to one layer for
-everything. When std's key is another, std is loaded again in a new session. Every key covers the digest of the
+everything. When std's key is another, std is loaded again in a new session. Every key covers the mark of the
 running binary read at the start, since a rebuild replaces the file under a
 server that goes on running.
 

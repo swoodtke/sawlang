@@ -197,22 +197,6 @@ public func front_frame(magic: String, format: Int, body: Data) -> Result<Data, 
     return move image
 }
 
-// The cut an image holds, or why it holds none.
-public func front_image_decode(image: Data) -> Result<FrontCut, FrontImageError> {
-    let body = match front_unframe(move image, "sawc-front", FRONT_IMAGE_FORMAT) {
-        case Ok(b) -> b,
-        case Err(e) -> { return e }
-    }
-    var dec = match front_decoder(move body) {
-        case Ok(d) -> move d,
-        case Err(e) -> { return e }
-    }
-    match FrontCut.deserialize(from: &var dec) {
-        case Ok(cut) -> { return move cut },
-        case Err(e) -> { return FrontImageError.Decode(e: e) }
-    }
-}
-
 // A decoder over a framed body, its limits from the body's length: an item
 // takes at least one byte, so the length bounds both the input and its item
 // count.
@@ -261,6 +245,17 @@ public func front_unframe(image: Data, magic: String, format: Int) -> Result<Dat
         return FrontImageError.Damaged
     }
     return body
+}
+
+// `bytes`' length and digest as text, which tells two files apart as the
+// image's first line tells a damaged body: two that differ agree with a chance
+// of about 2^-64.
+public func front_mark(bytes: &Data) -> String {
+    var out = StringBuilder()
+    try! out.append(bytes.len())
+    try! out.append("-")
+    try! out.append(front_digest_text(front_digest(&bytes)))
+    out.build()
 }
 
 // The offset of the first line's newline, or -1 when none comes within

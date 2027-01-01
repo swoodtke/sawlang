@@ -1,7 +1,9 @@
 // A layer's part as the front cache stores it: its first line, then one
 // std.cbor item (SL-955 unit 4b).
 
-import sawmono.frontimage.{FRONT_IMAGE_DEPTH, FrontImageError, front_decoder, front_frame, front_unframe}
+import sawmono.frontimage.{FRONT_IMAGE_DEPTH, FRONT_IMAGE_FORMAT, FrontCut, FrontImageError, front_decoder, front_frame, front_unframe}
+import sawmono.frontread.{front_read_cut}
+import sawmono.frontreader.{FrontReader}
 import sawmono.frontparts.{FrontPart}
 import std.cbor.{CborEncoder}
 import std.data.{Data}
@@ -45,4 +47,43 @@ public func front_part_decode(image: Data) -> Result<FrontPart, FrontImageError>
         case Ok(part) -> { return move part },
         case Err(e) -> { return FrontImageError.Decode(e: e) }
     }
+}
+
+// The cut an image holds, or why it holds none.
+public func front_image_decode(image: Data) -> Result<FrontCut, FrontImageError> {
+    let body = match front_unframe(move image, "sawc-front", FRONT_IMAGE_FORMAT) {
+        case Ok(b) -> b,
+        case Err(e) -> { return e }
+    }
+    if let cut = front_image_quick(body) {
+        return move cut
+    }
+    // Something in the body is not what the encoder writes, and the decoder
+    // says what.
+    var dec = match front_decoder(move body) {
+        case Ok(d) -> move d,
+        case Err(e) -> { return e }
+    }
+    match FrontCut.deserialize(from: &var dec) {
+        case Ok(cut) -> { return move cut },
+        case Err(e) -> { return FrontImageError.Decode(e: e) }
+    }
+}
+
+// The cut in `body`, an image's past its first line, by the generated reader
+// (`sawmono.frontread`): what the decoder makes of it, without a dispatch and a
+// `Result` for each number, or None for a body that holds no cut. A number
+// spelled longer than it need be, which the decoder refuses, is read here: the
+// digest answers for the bytes.
+// ENTRY POINTS:
+//     front_image_decode
+//     pin_round_trip
+public func front_image_quick(body: Data) -> FrontCut? {
+    let end = body.len()
+    var reader = FrontReader(bytes: body, at: 0, ok: true)
+    let cut = front_read_cut(&var reader)
+    if not reader.ok || reader.at != end {
+        return None
+    }
+    move cut
 }

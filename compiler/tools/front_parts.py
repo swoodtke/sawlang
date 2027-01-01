@@ -27,6 +27,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 OUT = os.path.join(REPO, "compiler", "mono", "src", "frontparts.saw")
+# The reader of std's image, `render_reader`'s.
+READ_OUT = os.path.join(REPO, "compiler", "mono", "src", "frontread.saw")
 MARKER = "// front: rewritten in place"
 # A field whose state is this process's alone, which no part carries: its
 # type serializes as nothing.
@@ -41,6 +43,7 @@ DECL = re.compile(r"^(?:public(?:\([a-z]+\))?\s+)?(?:borrows\s+)?(?:unsafe\s+)?(
                   r"(?:<[^>{]*>)?\s*(?::\s*(\w+)\s*)?\{(.*?)^\}", re.M | re.S)
 FIELD = re.compile(r"^\s*(?:private\s+)?(\w+)\s*:\s*([^/\n]+?)\s*(?://.*)?$")
 IDENT = re.compile(r"[A-Za-z_]\w*")
+HAND_READ = re.compile(r"^extension (\w+): Deserialize \{\n", re.M)
 MAKER = re.compile(r"^public func (\w+)\(\)\s*->\s*(\w+)\s*\{", re.M)
 BUILTIN = {"Int", "UInt", "Bool", "String", "Vector", "Optional", "Int8", "Int16", "Int32", "Int64", "UInt8",
            "UInt16", "UInt32", "UInt64", "Byte", "Float"}
@@ -54,6 +57,19 @@ BACKINGS = {}
 # (function, module) that makes an empty one}, filled by `load`.
 LOCALS = {}
 MAKERS = {}
+# {struct: every field in declaration order, (name, type)} and {enum with a
+# backing: its first case}, filled by `load`, for the reader.
+WRITTEN = {}
+FIRST_CASE = {}
+# The types whose Deserialize is written by hand, filled by `load`.
+BY_HAND = set()
+# The enum with payloads whose codec is written by hand: its cases by tag, each
+# an array of the tag and its fields (`TcPendingConstant`, typecheck/src/model.saw).
+TAGGED = {"TcPendingConstant": (
+    ("Cast", (("e", "Int"),)),
+    ("CertainFault", (("e", "Int"), ("count", "Int"), ("shifted", "Int"), ("divides", "Bool"))),
+    ("SlotRange", (("e", "Int"),)),
+    ("Position", (("e", "Int"), ("pos", "TcConstPosition"), ("d", "Int"), ("message", "Int"))))}
 
 
 class Refused(Exception):
@@ -68,13 +84,14 @@ def load():
         root = os.path.join(REPO, rel)
         for dirpath, _, files in sorted(os.walk(root)):
             for f in sorted(files):
-                if not f.endswith(".saw") or f == "frontparts.saw":
+                if not f.endswith(".saw") or f in ("frontparts.saw", "frontread.saw"):
                     continue
                 path = os.path.join(dirpath, f)
                 stem = os.path.relpath(path, root)[:-4]
                 module = package if stem == "lib" else package + "." + stem.replace(os.sep, ".")
                 with open(path, encoding="utf-8") as fh:
                     text = fh.read()
+                BY_HAND.update(m.group(1) for m in HAND_READ.finditer(text))
                 for m in MAKER.finditer(text):
                     MAKERS.setdefault(m.group(2), (m.group(1), module))
                 for m in DECL.finditer(text):
@@ -84,13 +101,16 @@ def load():
                     modules[name] = module
                     if kind == "enum" and backing:
                         BACKINGS[name] = backing
+                        FIRST_CASE[name] = re.search(r"^\s*case\s+(\w+)", body, re.M).group(1)
                     if kind == "struct":
                         fields = []
                         LOCALS[name] = []
+                        WRITTEN[name] = []
                         for line in body.split("\n"):
                             fm = FIELD.match(line)
                             if fm and not line.strip().startswith("//"):
                                 ftype = fm.group(2).strip().rstrip(",")
+                                WRITTEN[name].append((fm.group(1), ftype))
                                 if LOCAL in line:
                                     LOCALS[name].append((fm.group(1), ftype))
                                 else:
@@ -477,6 +497,123 @@ def render(unmarked=None, uncut=None, unreset=None, extra_local=None):
     return "\n".join(lines + body) + "\n"
 
 
+def render_reader(extra_hand=None):
+    """The text of `frontread.saw`: a function for each struct the cut holds
+    and each element type of its tables, reading what the synthesized
+    `Serialize` writes. A type whose codec is written by hand is one of
+    TAGGED's, or a process-local field's, written as an empty array; any
+    other is refused. `extra_hand`, a struct's name, is taken as one whose
+    codec is written by hand."""
+    structs, modules = load()
+    by_hand = BY_HAND | {extra_hand}
+    used, body, done, pending = {}, [], set(), []
+
+    def named(t):
+        used[t] = modules[t]
+        return "T_" + t
+
+    def want(kind, t):
+        if (kind, t) not in done:
+            done.add((kind, t))
+            pending.append((kind, t))
+        return "front_read_%s%s" % ("all_" if kind == "table" else "", t)
+
+    def value(t):
+        """The expression that reads a value of type `t`."""
+        if t in ("Int", "Bool", "String"):
+            return "r.%s()" % {"Int": "number", "Bool": "flag", "String": "text"}[t]
+        if t.endswith("?"):
+            return "if r.absent() { None } else { %s }" % value(t[:-1])
+        m = re.match(r"^Vector<(.+)>$", t)
+        if m:
+            return "%s(&var r)" % want("table", m.group(1))
+        if t in by_hand and t in MAKERS:
+            return "%s(&var r)" % want("empty", t)
+        if t in by_hand and t not in TAGGED:
+            raise Refused("`%s` writes its own codec, which the reader of std's image does not know: put it in TAGGED" % t)
+        if t in structs or t in BACKINGS or t in TAGGED:
+            return "%s(&var r)" % want("one", t)
+        raise Refused("no reader can be written for a `%s`" % t)
+
+    def spelled(t):
+        return t if t in BUILTIN else named(t)
+
+    def read(kind, t):
+        add = body.append
+        if kind == "table":
+            add("func front_read_all_%s(r: &var FrontReader) sync -> Vector<%s> {" % (t, spelled(t)))
+            add("    let n = r.count()")
+            add("    var out = try! Vector<%s>(capacity: n)" % spelled(t))
+            add("    var k = 0")
+            add("    while k < n && r.ok {")
+            add("        try! out.push(%s)" % value(t))
+            add("        k = k + 1")
+            add("    }")
+            add("    move out")
+        elif kind == "empty":
+            maker, module = MAKERS[t]
+            used[maker] = module
+            add("func front_read_%s(r: &var FrontReader) sync -> %s {" % (t, named(t)))
+            add("    r.fields(0)")
+            add("    %s()" % maker)
+        elif t in TAGGED:
+            add("func front_read_%s(r: &var FrontReader) sync -> %s {" % (t, named(t)))
+            add("    let n = r.count()")
+            add("    let tag = r.number()")
+            for tag, (case, fields) in enumerate(TAGGED[t]):
+                add("    if tag == %d && n == %d {" % (tag, len(fields) + 1))
+                for k, (_, ftype) in enumerate(fields):
+                    add("        let f%d = %s" % (k, value(ftype)))
+                add("        return %s.%s(%s)" % (named(t), case, ", ".join("%s: f%d" % (name, k)
+                                                                         for k, (name, _) in enumerate(fields))))
+                add("    }")
+            add("    r.ok = false")
+            add("    %s.%s(%s)" % (named(t), TAGGED[t][0][0], ", ".join("%s: 0" % name for name, _ in TAGGED[t][0][1])))
+        elif t in BACKINGS:
+            add("func front_read_%s(r: &var FrontReader) sync -> %s {" % (t, named(t)))
+            add("    let raw = r.number()")
+            add("    if let back = %s.from(raw) {" % BACKINGS[t])
+            add("        if let v = %s.from(raw: back) {" % named(t))
+            add("            return v")
+            add("        }")
+            add("    }")
+            add("    r.ok = false")
+            add("    %s.%s" % (named(t), FIRST_CASE[t]))
+        else:
+            add("func front_read_%s(r: &var FrontReader) sync -> %s {" % (t, named(t)))
+            add("    r.fields(%d)" % len(WRITTEN[t]))
+            # One read to a statement: a call may not hold `r` for two arguments.
+            for k, (_, ftype) in enumerate(WRITTEN[t]):
+                shown = ": %s?" % spelled(ftype[:-1]) if ftype.endswith("?") else ""
+                add("    let f%d%s = %s" % (k, shown, value(ftype)))
+            add("    %s(" % named(t) + ", ".join("%s: %sf%d" % (name, "" if ftype in ("Int", "Bool", "String") else "move ", k)
+                                                 for k, (name, ftype) in enumerate(WRITTEN[t])) + ")")
+        add("}")
+        add("")
+
+    want("one", "FrontCut")
+    while pending:
+        read(*pending.pop(0))
+    lines = ["// GENERATED by compiler/tools/front_parts.py from the front-end stages' struct",
+             "// declarations: do not edit; run the tool and review the diff (SL-1550).",
+             "",
+             "import sawmono.frontreader.{FrontReader}"]
+    for n, mod in sorted(used.items()):
+        lines.append("import %s.{%s}" % (mod, n if n in {m for m, _ in MAKERS.values()} else "%s as T_%s" % (n, n)))
+    lines += ["",
+              "// The cut `r` reads, whatever it holds once `r.ok` is false.",
+              "public func front_read_cut(r: &var FrontReader) sync -> T_FrontCut { front_read_FrontCut(&var r) }",
+              "",
+              "// The table whose codec is written by hand, for the pin of it.",
+              "// ENTRY POINTS:",
+              "//     pin_pending_constants",
+              "public func front_read_pending(r: &var FrontReader) sync -> Vector<T_TcPendingConstant> {",
+              "    front_read_all_TcPendingConstant(&var r)",
+              "}",
+              ""]
+    return "\n".join(lines + body).rstrip("\n") + "\n"
+
+
 def table_count():
     """How many tables the slicer cuts."""
     structs, _ = load()
@@ -485,11 +622,12 @@ def table_count():
     return len(tables)
 
 
-def check(extra_local=None):
-    """A failure line, or None when the committed slicer is current;
-    `extra_local` is `render`'s."""
+def check(extra_local=None, extra_hand=None):
+    """A failure line, or None when the committed slicer and reader are
+    current; `extra_local` is `render`'s and `extra_hand` `render_reader`'s."""
     try:
         want = render(extra_local=extra_local)
+        reader = render_reader(extra_hand=extra_hand)
     except Refused as why:
         return "compiler/tools/front_parts.py: %s" % why
     try:
@@ -499,6 +637,13 @@ def check(extra_local=None):
         have = None
     if have != want:
         return "%s is stale; run compiler/tools/front_parts.py and review the diff" % os.path.relpath(OUT, REPO)
+    try:
+        with open(READ_OUT, encoding="utf-8") as fh:
+            have = fh.read()
+    except OSError:
+        have = None
+    if have != reader:
+        return "%s is stale; run compiler/tools/front_parts.py and review the diff" % os.path.relpath(READ_OUT, REPO)
     return None
 
 
@@ -520,12 +665,17 @@ def main(argv=None):
     out = args.out or OUT
     try:
         text = render(args.unmarked, args.uncut, args.unreset)
+        reader = render_reader()
     except Refused as why:
         print("front parts: %s" % why)
         return 1
     with open(out, "w", encoding="utf-8") as fh:
         fh.write(text)
     print("front parts: wrote %s" % os.path.relpath(out, REPO))
+    if out == OUT:
+        with open(READ_OUT, "w", encoding="utf-8") as fh:
+            fh.write(reader)
+        print("front parts: wrote %s" % os.path.relpath(READ_OUT, REPO))
     return 0
 
 

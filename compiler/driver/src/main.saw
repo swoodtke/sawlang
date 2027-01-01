@@ -1560,13 +1560,18 @@ func driver_places_sections(split: &DriverSplit) -> Bool {
 // A split unit's compile arguments: `driver_object_arguments`, with a section
 // of its own for each function and global when the link collects by section.
 // The unit's object key and its compile both come from here, so a cached
-// object is never one built without sections.
+// object is never one built without sections. Clang puts its working
+// directory on its own command line for debug data it makes, and it makes none
+// from IR, whose files all have the directory `.` (compiler/llvm/src/debug.saw):
+// `-ffile-compilation-dir=.` keeps the directory out of the line, and so out of
+// the key, and builds in two directories share their objects.
 // ENTRY POINTS:
 //     driver_cache_fingerprint
 //     driver_split_units
 func driver_unit_arguments(split: &DriverSplit, ll: String, out: String) -> Vector<String> {
     var arguments = driver_object_arguments(split.triple, split.speed, split.sanitize, split.freestanding, split.lto,
                                             ll, out)
+    try! arguments.push("-ffile-compilation-dir=.")
     if driver_places_sections(&split) {
         try! arguments.push("-ffunction-sections")
         try! arguments.push("-fdata-sections")
@@ -2327,7 +2332,8 @@ func driver_cache_fingerprint(split: &DriverSplit) unsafe -> String? {
 // every flag, and what the environment changes), then the text. The unit's
 // path is not in it: each unit names itself as its `source_filename`
 // (compiler/llvm/src/split.saw), and a sanitized unit, whose object names
-// its path whatever the text says, is never cached (`driver_build`). A clang
+// its path whatever the text says, is never cached (`driver_build`). Nor is
+// the working directory (`driver_unit_arguments`). A clang
 // replaced in place by another build of the same version is not seen
 // (compiler/README.md).
 // ENTRY POINTS:

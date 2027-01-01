@@ -1,0 +1,123 @@
+// The reader under the generated `sawmono.frontread`: one body of the front-end
+// image, which CborEncoder wrote, read without a dispatch or a `Result` for
+// each of its millions of numbers.
+
+import std.data.{Data}
+
+// CBOR's head byte: the major type above the low five bits, which hold the
+// argument itself below HEAD_ONE and else say how many bytes of it follow
+// (RFC 8949, section 3).
+static HEAD_ONE: Int = 24
+static HEAD_EIGHT: Int = 27
+static MAJOR_SHIFT: Int = 5
+static MAJOR_NEGATIVE: Int = 1
+static MAJOR_TEXT: Int = 3
+static MAJOR_ARRAY: Int = 4
+static HEAD_FALSE: Int = 0xF4
+static HEAD_TRUE: Int = 0xF5
+static HEAD_NULL: Int = 0xF6
+
+// `bytes` read from `at` on. The first thing that is not what was asked for
+// turns `ok` false, and everything read from there on is a placeholder: the
+// caller asks `ok` once, at the end. No count is believed past the bytes left.
+public struct FrontReader {
+    bytes: Data
+    at: Int
+    ok: Bool
+}
+
+extension FrontReader: NoCopy {}
+
+extension FrontReader {
+    // The next head's argument, its major type in `major`.
+    func head(&var self, major: &var Int) sync -> Int {
+        let end = self.bytes.len()
+        if not self.ok || self.at >= end {
+            self.ok = false
+            major = -1
+            return 0
+        }
+        let first = self.bytes[self.at] as Int
+        self.at = self.at + 1
+        major = first >> MAJOR_SHIFT
+        let low = first & 31
+        if low < HEAD_ONE {
+            return low
+        }
+        let n = if low <= HEAD_EIGHT { 1 << (low - HEAD_ONE) } else { end }
+        if n > end - self.at {
+            self.ok = false
+            return 0
+        }
+        var v = 0
+        for k in 0..n {
+            v = (v << 8) | (self.bytes[self.at + k] as Int)
+        }
+        self.at = self.at + n
+        v
+    }
+
+    public func number(&var self) sync -> Int {
+        var major = 0
+        let v = self.head(&var major)
+        if major > MAJOR_NEGATIVE || v < 0 {
+            self.ok = false
+        }
+        if major == MAJOR_NEGATIVE { -1 - v } else { v }
+    }
+
+    public func flag(&var self) sync -> Bool {
+        if self.at < self.bytes.len() {
+            let first = self.bytes[self.at] as Int
+            self.at = self.at + 1
+            if first == HEAD_TRUE || first == HEAD_FALSE {
+                return first == HEAD_TRUE
+            }
+        }
+        self.ok = false
+        false
+    }
+
+    // Whether an Optional's value is missing, its null then read.
+    public func absent(&var self) sync -> Bool {
+        if self.at < self.bytes.len() && (self.bytes[self.at] as Int) == HEAD_NULL {
+            self.at = self.at + 1
+            return true
+        }
+        false
+    }
+
+    public func text(&var self) sync -> String {
+        var major = 0
+        let n = self.head(&var major)
+        if self.ok && major == MAJOR_TEXT && n >= 0 && n <= self.bytes.len() - self.at {
+            if let raw = self.bytes.slice(self.at, self.at + n) {
+                self.at = self.at + n
+                match raw.to_string() {
+                    case Ok(s) -> { return s },
+                    case Err(_) -> {}
+                }
+            }
+        }
+        self.ok = false
+        ""
+    }
+
+    // An array's length, 0 once anything is wrong: each entry takes a byte.
+    public func count(&var self) sync -> Int {
+        var major = 0
+        let n = self.head(&var major)
+        if not self.ok || major != MAJOR_ARRAY || n < 0 || n > self.bytes.len() - self.at {
+            self.ok = false
+            return 0
+        }
+        n
+    }
+
+    // A struct's head, which must name `n` fields.
+    public func fields(&var self, n: Int) sync {
+        if self.count() != n {
+            self.ok = false
+        }
+    }
+}

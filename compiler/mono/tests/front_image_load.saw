@@ -9,7 +9,8 @@
 import sawasserts.layout.{asserts_inputs}
 import sawmono.api.{mono_append_findings, mono_from_front, mono_front_program, mono_front_std}
 import sawmono.dump
-import sawmono.frontimage.{FrontCut, front_image_decode, front_image_encode}
+import sawmono.frontchain.{front_image_decode}
+import sawmono.frontimage.{FrontCut, front_image_encode}
 import sawparse.report.{Report}
 import sawtarget.layout.{target_front_end}
 import std.data.{Data}

@@ -1,0 +1,151 @@
+// The reader under the generated reader of std's image (sawmono.frontreader),
+// and the compiler's mark in the front cache's key (sawmono.frontimage).
+//
+// An image's digest keeps a damaged file from the reader, so what it refuses
+// is pinned on bodies made here: each is refused, never a panic, a count
+// believed or a value.
+
+import sawmono.frontimage.{front_mark}
+import sawmono.frontreader.{FrontReader}
+import std.data.{Data}
+
+func main() {
+    pin_numbers()
+    pin_flags()
+    pin_texts()
+    pin_counts()
+    pin_placeholders()
+    pin_marks()
+}
+
+func data(bytes: Vector<Int>) -> Data {
+    var d = Data()
+    var k = 0
+    while k < bytes.len() {
+        try! d.push(UInt8.from(truncating: bytes[k]))
+        k = k + 1
+    }
+    move d
+}
+
+func reader(bytes: Vector<Int>) -> FrontReader {
+    FrontReader(bytes: data(move bytes), at: 0, ok: true)
+}
+
+func number_is(bytes: Vector<Int>, want: Int) {
+    let n = bytes.len()
+    var r = reader(move bytes)
+    let got = r.number()
+    assert(r.ok && r.at == n && got == want, "a number reads as {}, not {}", got, want)
+}
+
+func number_refused(bytes: Vector<Int>, what: String) {
+    var r = reader(move bytes)
+    let _ = r.number()
+    assert(not r.ok, "{} is read as a number", what)
+}
+
+func pin_numbers() {
+    number_is([0x00], 0)
+    number_is([0x17], 23)
+    number_is([0x18, 0x18], 24)
+    number_is([0x19, 0x01, 0x00], 256)
+    number_is([0x1A, 0x00, 0x01, 0x00, 0x00], 0x1_0000)
+    number_is([0x1B, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF], Int.max)
+    number_is([0x20], -1)
+    number_is([0x38, 0xFF], -256)
+    number_is([0x3B, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF], Int.min)
+    number_refused([], "nothing")
+    number_refused([0x18], "a head with no argument")
+    number_refused([0x19, 0x01], "a head with half its argument")
+    number_refused([0x1B, 0x80, 0, 0, 0, 0, 0, 0, 0], "a number past Int.max")
+    number_refused([0x3B, 0x80, 0, 0, 0, 0, 0, 0, 0], "a number below Int.min")
+    number_refused([0x1C, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "a reserved length")
+    number_refused([0x1F, 0], "an indefinite length")
+    number_refused([0x60], "a text")
+    number_refused([0x80], "an array")
+    number_refused([0xF4], "a flag")
+}
+
+func pin_flags() {
+    var both = reader([0xF5, 0xF4])
+    let yes = both.flag()
+    let no = both.flag()
+    assert(both.ok && yes && not no, "a flag reads back as another")
+    var k = 0
+    let others: [Int; 4] = [0x00, 0xF6, 0xF7, 0x80]
+    while k < 4 {
+        var r = reader([others[k]])
+        let _ = r.flag()
+        assert(not r.ok, "the byte {} is read as a flag", others[k])
+        k = k + 1
+    }
+    var none = reader([])
+    let _ = none.flag()
+    assert(not none.ok, "nothing is read as a flag")
+    // Only a null is an absent value, and only it is taken.
+    var missing = reader([0xF6, 0x05])
+    let gone = missing.absent()
+    let there = missing.absent()
+    assert(gone && not there && missing.ok && missing.at == 1, "an absent value is not told from one that is there")
+}
+
+func text_refused(bytes: Vector<Int>, what: String) {
+    var r = reader(move bytes)
+    let _ = r.text()
+    assert(not r.ok, "{} is read as a text", what)
+}
+
+func pin_texts() {
+    var r = reader([0x60, 0x63, 0x61, 0xC3, 0xA9])
+    let empty = r.text()
+    let some = r.text()
+    assert(r.ok && r.at == 5 && empty.is_empty() && some.equals("aé"), "a text reads as `{}`", some)
+    text_refused([0x62, 0x61], "a text longer than the body")
+    text_refused([0x7B, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x61], "a text of Int.max bytes")
+    text_refused([0x61, 0xFF], "a byte that is no UTF-8")
+    text_refused([0x41, 0x61], "a string of bytes")
+    text_refused([0x01, 0x61], "a number")
+}
+
+func count_refused(bytes: Vector<Int>, what: String) {
+    var r = reader(move bytes)
+    let n = r.count()
+    assert(not r.ok && n == 0, "{} is read as an array of {}", what, n)
+}
+
+func pin_counts() {
+    var r = reader([0x82, 0x00, 0x00])
+    let n = r.count()
+    assert(r.ok && n == 2 && r.at == 1, "an array of two is one of {}", n)
+    count_refused([0x83, 0x00, 0x00], "a count past the bytes left")
+    count_refused([0x9B, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00], "a count of Int.max")
+    count_refused([0x9B, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00], "a count past Int.max")
+    count_refused([0x02, 0x00, 0x00], "a number")
+    count_refused([0xA1, 0x00, 0x00], "a map")
+    var two = reader([0x82, 0x00, 0x00])
+    two.fields(2)
+    assert(two.ok, "a struct of two fields is refused")
+    var one = reader([0x81, 0x00])
+    one.fields(2)
+    assert(not one.ok, "a struct of one field is read as one of two")
+}
+
+// Once one read fails, nothing after it is a value, whatever bytes follow.
+func pin_placeholders() {
+    var r = reader([0x00, 0x82, 0x07, 0x61, 0x61])
+    let _ = r.count()
+    let n = r.count()
+    let v = r.number()
+    let s = r.text()
+    assert(not r.ok && n == 0 && v == 0 && s.is_empty(), "a read after a failed one gives {}, {} and `{}`", n, v, s)
+}
+
+// Two binaries of one length have two marks, and so have two whose last words
+// are equal once the shorter is filled up with zeros.
+func pin_marks() {
+    let mark = front_mark(&data([1, 2, 3]))
+    assert(mark.equals(front_mark(&data([1, 2, 3]))), "one binary has two marks")
+    assert(not mark.equals(front_mark(&data([1, 2, 4]))), "two binaries of one length have one mark")
+    assert(not mark.equals(front_mark(&data([1, 2, 3, 0]))), "a binary and a longer one have one mark")
+}

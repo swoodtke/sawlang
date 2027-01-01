@@ -7,8 +7,8 @@ import cache.{DriverCache, DriverCacheKind, driver_cache_directory, driver_cache
 import host.{driver_entry_text, driver_environment, driver_make_directories, driver_path, driver_read_bytes, driver_time_line}
 import sawasserts.layout.{asserts_inputs}
 import sawmono.api.{mono_front_layer, mono_front_std}
-import sawmono.frontchain.{FRONT_PART_FORMAT, front_part_decode, front_part_encode}
-import sawmono.frontimage.{FRONT_IMAGE_FORMAT, FrontCut, front_image_decode, front_image_encode}
+import sawmono.frontchain.{FRONT_PART_FORMAT, front_image_decode, front_part_decode, front_part_encode}
+import sawmono.frontimage.{FRONT_IMAGE_FORMAT, FrontCut, front_image_encode, front_mark}
 import sawmono.frontparts.{FrontPart, FrontSnap, front_part_apply, front_part_lengths, front_part_local_left,
                            front_part_make, front_part_rewind, front_part_shrunk, front_part_snapshot}
 import sawresolve.layer.{FrontLayerKind}
@@ -79,7 +79,7 @@ public struct DriverFront {
     // breaks a rule of the compiler's own, and no layer is read or stored.
     fault: String
     stores: Vector<Thread<Int>>
-    // The running binary's digest, which every key covers, or "" to read the
+    // The running binary's mark, which every key covers, or "" to read the
     // file the binary was started from when the first key is made. A process
     // that outlives a rebuild gives the one it read at its start: the file is
     // another compiler's by then, and its key would name states this one makes.
@@ -783,7 +783,7 @@ public func driver_key_text(out: &var StringBuilder, text: String) {
 //
 //   in the key                              why
 //   the entry format, the image format      another layout is never looked up
-//   the running binary's SHA-256            the suspension and runtime-ABI
+//   the running binary's mark               the suspension and runtime-ABI
 //                                           tables are compiled in; Stage 1
 //                                           and Stage 2 never share an image
 //   the std root as spelled, its real path  diagnostics and `#file` quote the
@@ -811,7 +811,7 @@ public func driver_key_text(out: &var StringBuilder, text: String) {
 //     stand_std
 public func driver_front_key(front: &DriverFront) unsafe -> String? {
     var problem = ""
-    let compiler = if front.compiler.is_empty() { driver_binary_digest(&var problem) } else { front.compiler }
+    let compiler = if front.compiler.is_empty() { driver_binary_mark(&var problem) } else { front.compiler }
     if problem.len() > 0 {
         driver_cache_warning("no front cache: {problem}, so std's front end is computed")
         return None
@@ -874,21 +874,34 @@ public func driver_front_key(front: &DriverFront) unsafe -> String? {
     hash.finish()
 }
 
-// The hex SHA-256 of the running binary, which both the front cache's key and
-// `sawc --build-id` hold; "" once `problem` says why it cannot be had.
+// The hex SHA-256 of the running binary, which `sawc --build-id` holds; "" once
+// `problem` says why it cannot be had.
 public func driver_binary_digest(problem: &var String) unsafe -> String {
+    guard let bytes = driver_binary_bytes(&var problem) else { return "" }
+    driver_object_digest(&bytes)
+}
+
+// The running binary's mark (`front_mark`), which the front cache's key holds:
+// every command that checks a file makes that key, and SHA-256 over the binary
+// would be a quarter of a small one's time. "" as `driver_binary_digest`.
+public func driver_binary_mark(problem: &var String) unsafe -> String {
+    guard let bytes = driver_binary_bytes(&var problem) else { return "" }
+    front_mark(&bytes)
+}
+
+func driver_binary_bytes(problem: &var String) unsafe -> Data? {
     let binary = match Env.executable_path() {
         case Ok(path) -> path,
         case Err(e) -> {
             problem = "cannot find this executable's path: {e}"
-            return ""
+            return None
         }
     }
     match driver_read_bytes(binary) {
-        case Ok(bytes) -> driver_object_digest(&bytes),
+        case Ok(bytes) -> bytes,
         case Err(e) -> {
             problem = "cannot read {binary}: {e}"
-            ""
+            None
         }
     }
 }

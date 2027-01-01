@@ -10,7 +10,10 @@
 
 import sawasserts.layout.{asserts_inputs}
 import sawmono.api.{mono_front_std}
-import sawmono.frontimage.{FrontCut, FrontImageError, front_image_decode, front_image_encode, front_image_frame}
+import sawmono.frontchain.{front_image_decode, front_image_quick}
+import sawmono.frontimage.{FrontCut, FrontImageError, front_image_encode, front_image_frame}
+import sawmono.frontread.{front_read_pending}
+import sawmono.frontreader.{FrontReader}
 import sawtarget.layout.{target_front_end}
 import sawtypecheck.model.{TcConstPosition, TcPendingConstant}
 import std.cbor.{CborDecoder, CborEncoder}
@@ -90,10 +93,17 @@ func pin_round_trip(triple: String, freestanding: Bool) -> Data {
     let again = image_of(&back)
     assert(same(&image, &again), "the image of std's decoded cut on {} differs from the one it was read from",
            triple)
+    let body = image.slice(body_start(&image), image.len())!
+    guard let quick = front_image_quick(move body) else {
+        panic("the generated reader does not read std's image on {}", triple)
+    }
+    let once = image_of(&quick)
+    assert(same(&image, &once), "the image of the generated reader's cut on {} differs from the one it read", triple)
     image
 }
 
-// Each case of the hand-written TcPendingConstant body reads back as itself.
+// Each case of the hand-written TcPendingConstant body reads back as itself,
+// through the decoder and through the generated reader.
 func pin_pending_constants() {
     var cases = Vector<TcPendingConstant>()
     try! cases.push(TcPendingConstant.Cast(e: 7))
@@ -109,6 +119,13 @@ func pin_pending_constants() {
     try! back.serialize(to: &var enc2)
     let again = try! enc2.finish()
     assert(back.len() == 4 && same(&blob, &again), "a pending constant does not read back as itself")
+    var reader = FrontReader(bytes: blob.copy(), at: 0, ok: true)
+    let quick = front_read_pending(&var reader)
+    var enc3 = CborEncoder()
+    try! quick.serialize(to: &var enc3)
+    let once = try! enc3.finish()
+    assert(reader.ok && reader.at == blob.len() && same(&blob, &once),
+           "the generated reader does not read a pending constant back as itself")
 }
 
 // A damaged image is the caller's error, never a panic or another state.
@@ -128,6 +145,13 @@ func pin_damage(image: &Data) {
     // A body that is well framed and no cut: it is the decoder's to refuse.
     let body = image.slice(image.len() - 100, image.len())!
     expect_refused(try! front_image_frame(move body), "a well-framed body that is no cut", "Decode")
+    // A body the digest would pass is the generated reader's to refuse when it
+    // ends too soon or goes on.
+    let whole = image.slice(body_start(&image), n)!
+    assert(front_image_quick(whole.slice(0, whole.len() - 1)!).is_none(), "the generated reader takes a body one byte short")
+    var longer = try! whole.detached()
+    try! longer.push(0)
+    assert(front_image_quick(move longer).is_none(), "the generated reader takes a body with a byte past its cut")
     // The top bit of two and of four aligned words, which a digest that never
     // carries a difference downward lets cancel.
     let start = body_start(&image)

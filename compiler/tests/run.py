@@ -676,8 +676,10 @@ def run_mono(run):
 
 def run_front_parts(run):
     """The front cache's per-layer slicer, `compiler/mono/src/frontparts.saw`,
-    is what `compiler/tools/front_parts.py` writes from the stages' structs;
-    and the tool refuses a process-local field no rewind could make anew."""
+    is what `compiler/tools/front_parts.py` writes from the stages' structs,
+    and so is the reader of std's image, `frontread.saw`; the tool refuses a
+    process-local field no rewind could make anew, and a codec written by hand
+    that the reader does not know."""
     stale = front_parts.check()
     if stale:
         run.fail("front parts: " + stale)
@@ -686,6 +688,9 @@ def run_front_parts(run):
     why = front_parts.check(extra_local=("DropsProgram", "pinned", "DropsProgram"))
     if not why or "drops.pinned is `front: process-local`" not in why:
         run.fail("front parts: a process-local field of a type nothing makes is taken: %s" % why)
+    why = front_parts.check(extra_hand="TcFault")
+    if not why or "`TcFault` writes its own codec" not in why:
+        run.fail("front parts: a codec written by hand is read as a synthesized one: %s" % why)
 
 
 def run_coro(run):

@@ -3117,7 +3117,7 @@ def check_object_cache(failures, counts):
     cache holds its key and runs no clang for it: the program is the same
     bytes, cold and warm, at -O0 and through ThinLTO's own cache. Each key
     input misses (the speed, the LTO mode, line tables, the unit's text, the
-    environment clang reads, another clang); a damaged entry (its header, or
+    environment clang reads, another clang), and the directory is none; a damaged entry (its header, or
     one byte of its object at the same size) or an unreadable one is
     a warning, a compile and a fresh entry; builds sharing the cache at once
     all succeed while it rotates; a used entry moves to the newest generation
@@ -3268,6 +3268,27 @@ def check_object_cache(failures, counts):
     for unit in sorted(u for u, names in named.items() if names and u not in ("other", "-program")):
         failures.append("run object cache: the text of `%s` names the program's entry file" % unit)
     checked += 1
+    # The same sources in another directory take every unit from the cache, and
+    # the program is the bytes of one built there with no cache: no object names
+    # the directory it is compiled in.
+    away = os.path.join(work, "away")
+    os.makedirs(away)
+    for name in ("main.saw", "helper.saw"):
+        shutil.copy(os.path.join(work, name), away)
+    built = {}
+    for flags in ((), ("--no-object-cache",)):
+        where = "the -O0 -g build from another directory"
+        found = units(subprocess.run([build.SAWC, "build", "--time-stages", "--codegen-units=module"] + target_flags()
+                                     + ["-O0", "-g", *flags, "main.saw", "-o", "moved"], cwd=away, capture_output=True,
+                                     text=True, timeout=BUILD_TIMEOUT, env=environment(cache)), where)
+        if found is None:
+            break
+        if not flags and not all(found.values()):
+            failures.append("run object cache: %s compiles %r" % (where, sorted(u for u, c in found.items() if not c)))
+        built[flags] = read(os.path.join("away", "moved"))
+    if len(built) == 2 and len(set(built.values())) != 1:
+        failures.append("run object cache: a program of cached units is not the one its directory builds with no cache")
+    checked += 2
     # An edit to one module misses its unit and only it.
     path, old, new, module = UNIT_STABILITY_EDITS[0]
     with open(helper, "w") as fh:

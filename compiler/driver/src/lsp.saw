@@ -4,7 +4,7 @@
 // outline, and its errors when it is opened and saved. What the editor shows is
 // what is checked, saved or not (README.md, "The language server").
 
-import front.{driver_binary_digest}
+import front.{driver_binary_mark}
 import host.{driver_note_abort, driver_note_work, driver_take_output, driver_write_error}
 import lspanswer.{lsp_hover, lsp_outline}
 import lsptarget.{LspTarget, lsp_coverage, lsp_label_of, lsp_leaf, lsp_target}
@@ -231,7 +231,7 @@ public(package) func driver_lsp(release: String, cached: Bool) -> Int {
     }
     driver_note_abort()
     var problem = ""
-    let compiler = driver_binary_digest(&var problem)
+    let compiler = driver_binary_mark(&var problem)
     if not problem.is_empty() {
         driver_write_error("sawc lsp: no front cache: {problem}")
     }
