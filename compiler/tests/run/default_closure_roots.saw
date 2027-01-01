@@ -1,0 +1,20 @@
+// A function whose escaping closure calls through `T`, and one whose default
+// is such a closure, each in another module: the call leaves the defaulted
+// argument out or gives it, at a type that reaches no static and, for a given
+// closure, at one that does (SL-1560).
+// prints: 4
+// prints: 6
+// prints: 3
+// prints: 4
+// prints: 5
+
+import modules.default_closure_roots as roots
+
+func main() {
+    var s = roots.Sink()
+    print("{s.in_body<roots.Quiet>()}")
+    print("{s.in_body<roots.Quiet>(extra: 4)}")
+    print("{s.in_default<roots.Quiet>()}")
+    print("{s.in_default<roots.Quiet>(f: { 5 })}")
+    print("{s.in_default<roots.Writer>(f: { 5 })}")
+}

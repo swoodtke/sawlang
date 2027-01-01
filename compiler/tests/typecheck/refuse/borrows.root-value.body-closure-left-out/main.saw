@@ -1,0 +1,11 @@
+// refuses: borrows.root-value at 10:13
+// errors: 1
+// a closure in a generic body that calls through `T` may escape, so a call that leaves a defaulted argument out at a type reaching a static is refused (SL-1560)
+// message: may open a window on
+
+import sink
+
+func main() {
+    var s = sink.Sink()
+    let _ = s.in_body<sink.Writer>()
+}

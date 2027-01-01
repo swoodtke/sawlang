@@ -1,0 +1,15 @@
+// A function whose escaping closure calls through `T` and a function whose
+// default is such a closure, each in a module of its own, called at a type
+// that reaches no static, and the default's closure given where the type
+// reaches one: each summary holds the closures of its own run alone (SL-1560).
+import sink
+
+func main() {
+    var s = sink.Sink()
+    let a = s.in_body<sink.Quiet>()
+    let b = s.in_body<sink.Quiet>(extra: 4)
+    let c = s.in_default<sink.Quiet>()
+    let d = s.in_default<sink.Quiet>(f: { 5 })
+    let e = s.in_default<sink.Writer>(f: { 5 })
+    print("{a + b + c + d + e}")
+}

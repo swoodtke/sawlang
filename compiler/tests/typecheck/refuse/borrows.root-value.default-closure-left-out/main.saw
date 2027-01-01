@@ -1,0 +1,11 @@
+// refuses: borrows.root-value at 10:13
+// errors: 1
+// a closure that is the default of an `escaping` parameter reaches the root only where a call leaves the argument out (SL-1560)
+// message: may open a window on
+
+import sink
+
+func main() {
+    var s = sink.Sink()
+    let _ = s.in_default<sink.Writer>()
+}

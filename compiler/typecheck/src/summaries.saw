@@ -1078,7 +1078,7 @@ extension TcProgram {
             }
         }
         self.resolve_closure_roots(u, &var acc)
-        self.forbid_value_roots(u, &var acc)
+        self.forbid_value_roots(u, first, end, &var acc)
     }
 
     // Whether closure literal `e` is a value that outlives its statement, so
@@ -1100,12 +1100,18 @@ extension TcProgram {
     // A closure of top unit `u` that is a value (`closure_is_root_value`) and
     // calls through one of the owner's own type parameters may reach a root at
     // an instantiation: the condition `borrows.root-value` refuses by there.
-    func forbid_value_roots(&var self, u: Int, acc: &var TcAcc) {
+    // Only a closure that owns an item of the run `first` to `end` is taken:
+    // a default value's run and the body's are summarized apart, and each
+    // answers for its own closures alone.
+    func forbid_value_roots(&var self, u: Int, first: Int, end: Int, acc: &var TcAcc) {
         var y = u + 1
         while y < self.units.len() && self.units[y].top == u {
             let unit = self.units[y]
             y = y + 1
             if unit.node < 0 || unit.root_when_count == 0 || not self.closure_is_root_value(unit.node) {
+                continue
+            }
+            if not self.owns_item_in(y - 1, first, end) {
                 continue
             }
             var k = 0
@@ -1115,6 +1121,18 @@ extension TcProgram {
                 try! acc.forbids.push(TcAtom(ty: a.ty, req: a.req, site: unit.node, origin: unit.node, kind: TC_FORBID_ROOT_VALUE))
             }
         }
+    }
+
+    // Whether unit `y` owns an item of the run `first` to `end`.
+    func owns_item_in(&self, y: Int, first: Int, end: Int) -> Bool {
+        var k = first
+        while k < end {
+            if self.items[k].unit == y {
+                return true
+            }
+            k = k + 1
+        }
+        false
     }
 
     // A call in a `sync` body, evaluated into `inner`: what would make it

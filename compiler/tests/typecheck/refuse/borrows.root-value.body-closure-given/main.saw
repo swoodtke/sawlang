@@ -1,0 +1,11 @@
+// refuses: borrows.root-value at 10:13
+// errors: 1
+// a call that gives the defaulted argument is refused the same, since the body's closure is the function's and not the default's (SL-1560)
+// message: may open a window on
+
+import sink
+
+func main() {
+    var s = sink.Sink()
+    let _ = s.in_body<sink.Writer>(extra: 4)
+}
