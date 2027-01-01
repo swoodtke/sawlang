@@ -1,0 +1,51 @@
+// A Float static in each form its initializer may take: a literal, a negated
+// literal, a struct, an array and its repeat form holding them, and an earlier
+// static; and the same beside an `unsafe static var` of a Float, an array of
+// them, an `Atomic` and a generic body that reads one (SL-722).
+// prints: 3.14
+// prints: -2.5
+// prints: 1.5 2
+// prints: 0.1 -0.0
+// prints: 0.5 0.5 0.5
+// prints: 3.14
+// prints: 3.5 3.0 2
+// prints: 2.0 2.0
+
+struct Point {
+    x: Float
+    n: Int
+}
+
+static PI: Float = 3.14
+static NEGATIVE: Float = -2.5
+static ORIGIN: Point = Point(x: 1.5, n: 2)
+static PAIR: [Float; 2] = [0.1, -0.0]
+static HALVES: [Float; 3] = [0.5; 3]
+static ALIAS: Float = PI
+static RATE: Float = 0.5
+unsafe static var LEVEL: Float = 1.5
+unsafe static var TABLE: [Float; 2] = [0.25, 0.75]
+static HITS: Atomic<Int> = Atomic(0)
+
+func quadruple<T: Copy>(v: T) -> Float {
+    RATE * 4.0
+}
+
+func bump() unsafe {
+    LEVEL = LEVEL + 1.0
+    TABLE[1] = TABLE[1] * 2.0
+    HITS.fetch_add(1)
+}
+
+func main() unsafe {
+    print(PI)
+    print(NEGATIVE)
+    print("{} {}", ORIGIN.x, ORIGIN.n)
+    print("{} {}", PAIR[0], PAIR[1])
+    print("{} {} {}", HALVES[0], HALVES[1], HALVES[2])
+    print(ALIAS)
+    bump()
+    bump()
+    print("{} {} {}", LEVEL, TABLE[1], HITS.load())
+    print("{} {}", quadruple(1), quadruple("s"))
+}

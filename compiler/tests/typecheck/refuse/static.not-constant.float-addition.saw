@@ -1,0 +1,5 @@
+// refuses: static.not-constant at 5:28
+// message: the compiler does no arithmetic on a `Float`
+// A sum is refused as a product is, as a part of an array too (SL-722).
+
+static SUMS: [Float; 1] = [1.0 + 2.0]

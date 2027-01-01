@@ -1,0 +1,22 @@
+// A generic `<=` and `>=` at a `Float` instance and at an `Int` one: each
+// operator's own `compare` glue at `Float`, the ordinary one at `Int`, and the
+// ordinary `compare` the call through the bound makes (SL-722).
+func at_most<T: Comparable>(a: T, b: T) -> Bool {
+    a <= b
+}
+
+func at_least<T: Comparable>(a: T, b: T) -> Bool {
+    a >= b
+}
+
+func order<T: Comparable>(a: T, b: T) -> Ordering {
+    a.compare(&b)
+}
+
+func main() {
+    print(at_most(1.5, 2.5))
+    print(at_least(1.5, 2.5))
+    print(at_most(1, 2))
+    print(at_least(1, 2))
+    print(order(1.5, 2.5) == Ordering.Less)
+}

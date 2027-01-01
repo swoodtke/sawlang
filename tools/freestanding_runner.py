@@ -974,6 +974,27 @@ TEST_CASES = [
         "expect_clean_exit": True,
     },
     {
+        # A Float static's bits and a String static's literal block on a
+        # 32-bit word, read with no allocator and no start-up code (SL-121).
+        "name": "static_constants",
+        "arches": ["riscv32"],
+        "expect_out": ["fs check one_bits=1",
+                       "fs check tenth_bits=1",
+                       "fs check negative_bits=1",
+                       "fs check sample_bits=1",
+                       "fs check sample_count=1",
+                       "fs check table_first_bits=1",
+                       "fs check table_negative_zero_bits=1",
+                       "fs check name_length=1",
+                       "fs check name_equal=1",
+                       "fs check name_first_byte=1",
+                       "fs check copy_length=1",
+                       "fs check words_second=1",
+                       "fs check empty_length=1",
+                       "fs done static_constants ok"],
+        "expect_clean_exit": True,
+    },
+    {
         # `@align(N)` reaches the object at `-Oz`, on the arch and level where
         # an optimizer's repacking made a missing alignment a fault.
         "name": "align_attribute",

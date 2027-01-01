@@ -244,6 +244,7 @@ collection_literal_closure_rule.saw	refused	resolve slice.not-yet	`syntax.expr.s
 collection_literal_custom_allocator.saw	pass	judged by its own directives	-
 collection_literal_move_error.saw	pass	judged by its own directives	move.use-after: `r.id` is used after it may have been moved (moved at 19:13); a moved value is gone until it is assigned again
 comparable_custom.saw	pass	judged by its own directives	-
+comparable_float_generic_nan.saw	pass	judged by its own directives	-
 comparable_float_nan.saw	pass	judged by its own directives	-
 comparable_generic_bound.saw	pass	judged by its own directives	-
 comparable_not_comparable_error.saw	pass	judged by its own directives	operator.undefined: `<` compares two `comparable_not_comparable_error.P`, which is not `Comparable`
@@ -394,6 +395,7 @@ conformance/K37_existential_dispatch_suspending_impl_refused.saw	pass	judged by 
 conformance/K38_std_name_collision_no_frame_on_sync_method.saw	pass	judged by its own directives	-
 conformance/K39_cross_module_suspending_method_shapes_embed.saw	pass	judged by its own directives	-
 conformance/K40_suspending_match_scrutinee_head.saw	pass	judged by its own directives	-
+conformance/K410_static_string_is_shared_and_never_freed.saw	pass	judged by its own directives	-
 conformance/K41_suspending_if_condition_head.saw	pass	judged by its own directives	-
 conformance/K42_suspending_while_condition_head.saw	pass	judged by its own directives	-
 conformance/K43_suspending_for_range_head.saw	pass	judged by its own directives	-
@@ -1510,7 +1512,7 @@ errors/static_in_function.saw	pass	judged by its own directives	resolve.parse-re
 errors/static_lend_var.saw	pass	judged by its own directives	mutability.immutable: this exclusive borrow of `X` would let it be written, and a `static` is immutable: only an `unsafe static var` is written (design 149)
 errors/static_non_const.saw	pass	judged by its own directives	static.not-constant: `compute()` is not a constant, and a static's initializer is a constant expression: a call runs only at run time, an `init` body included; only a type alias's construction, `sizeo
 errors/static_non_sync.saw	pass	judged by its own directives	static.not-sync: the static `P` has type `UnsafePointer<Int>`, which is not `Sync`, and a static is reachable from every thread; give the static a `Sync` type, such as `Atomic<Int>` or a `SpinLock`, o
-errors/static_string_not_const.saw	pass	judged by its own directives	static.not-constant: `"hello"` is not a constant, and a static's initializer is a constant expression: a `String` is never a constant; state that has to be computed wants `static X: Once<T>`, set once
+errors/static_string_not_const.saw	pass	judged by its own directives	static.not-constant: `"hello {1}"` is not a constant, and a static's initializer is a constant expression: a `String` is a constant only as a literal on its own, and an interpolation or a source locat
 errors/static_user_init_not_const.saw	pass	judged by its own directives	static.not-constant: `Region(pages: 1)` is not a constant, and a static's initializer is a constant expression: a call runs only at run time, an `init` body included; only a type alias's construction,
 errors/static_var_without_unsafe.saw	pass	judged by its own directives	resolve.parse-refused: a mutable static is `unsafe static var`, and `unsafe` marks a mutable one (syntax.decl.refused-static): write `unsafe static var X: T = …`, or `static X: T = …`
 errors/std_iterator_body_mutates_source.saw	pass	judged by its own directives	loan.drop-while-borrowed: `text` is dropped here while the window of `bytes` opened at 14:14 holds `text` shared until the window closes; a borrowed value cannot be dropped, by its scope's end or by a
@@ -2580,6 +2582,7 @@ static_non_optional_types_unaffected.saw	pass	judged by its own directives	-
 static_optional_type_refused.saw	pass	judged by its own directives	static.optional: the static `SLOT` is `Int?`, and a static is never optional: it is initialized once and always present, so give it the payload's type, or compute absent state with `Once<T>` or an `un
 static_optional_type_refused_none.saw	pass	judged by its own directives	static.optional: the static `SLOT` is `Int?`, and a static is never optional: it is initialized once and always present, so give it the payload's type, or compute absent state with `Once<T>` or an `un
 static_pod.saw	pass	judged by its own directives	-
+static_string_literal.saw	pass	judged by its own directives	-
 static_zero_bss.saw	refused	driver directive.object-max-bytes	EXPECT-OBJECT-MAX-BYTES: which object it measures, and at which flags, is undetermined (SL-918)
 static_zero_init.saw	pass	judged by its own directives	-
 std_gated_name_redefined_by_user.saw	pass	judged by its own directives	-

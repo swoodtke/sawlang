@@ -1,0 +1,9 @@
+// refuses: export.c-abi at 5:28
+// message: type `String` is not a C-ABI-safe data layout
+// a `String` static is a literal's block, and its pointer is laid out as this compiler likes, so no exported static holds one (SL-121)
+
+@export("the_name") static NAME: String = "saw"
+
+func main() {
+    print(NAME)
+}

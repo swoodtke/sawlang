@@ -1,0 +1,52 @@
+// A `Float` static and a `String` static on a 32-bit target (SL-722, SL-121).
+//
+// A Float static is the binary64 bits of its literal, written as the static's
+// bytes whatever the word is, and a String static is a pointer to a literal's
+// immortal block in the image, so no allocator and no start-up code is needed
+// to read either. Each claim reads a static through a function, so no read
+// folds away at a level that would otherwise see the constant.
+
+import fscore.*
+
+struct Sample {
+    x: Float
+    n: Int
+}
+
+static ONE: Float = 1.0
+static TENTH: Float = 0.1
+static NEGATIVE: Float = -2.5
+static SAMPLE: Sample = Sample(x: 1.5, n: 2)
+static TABLE: [Float; 2] = [0.25, -0.0]
+static NAME: String = "saw"
+static WORDS: [String; 2] = ["one", "two"]
+static EMPTY: String = ""
+
+func bits(x: Float) -> UInt64 {
+    x.to_bits()
+}
+
+func text_length(text: &String) -> Int {
+    text.len()
+}
+
+@export("fs_main")
+func fs_main() unsafe {
+    check("one_bits", bits(ONE) == 0x3FF0_0000_0000_0000)
+    check("tenth_bits", bits(TENTH) == 0x3FB9_9999_9999_999A)
+    check("negative_bits", bits(NEGATIVE) == 0xC004_0000_0000_0000)
+    check("sample_bits", bits(SAMPLE.x) == 0x3FF8_0000_0000_0000)
+    check_value("sample_count", SAMPLE.n, 2)
+    check("table_first_bits", bits(TABLE[0]) == 0x3FD0_0000_0000_0000)
+    check("table_negative_zero_bits", bits(TABLE[1]) == 0x8000_0000_0000_0000)
+
+    check_value("name_length", text_length(&NAME), 3)
+    check("name_equal", NAME == "saw")
+    check_value("name_first_byte", NAME.byte_at(0) as Int, 115)
+    let copied = NAME
+    check_value("copy_length", copied.len(), 3)
+    check("words_second", WORDS[1] == "two")
+    check_value("empty_length", EMPTY.len(), 0)
+
+    finish("static_constants")
+}

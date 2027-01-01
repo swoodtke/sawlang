@@ -1,0 +1,56 @@
+// A generic `<=` and `>=` at Float, over every pair of an ordinary value, the
+// two zeros, a NaN and the two infinities, beside the same operators written
+// on Floats, which are `fcmp ole` and `fcmp oge`. An unordered pair is `false`
+// for both, whichever side the NaN is on, though `compare` says `Equal`; the
+// two zeros are ordered both ways (SL-722).
+// prints: row 0 le 1000010 | 1000010 ge 1111001 | 1111001
+// prints: row 1 le 1111010 | 1111010 ge 0100001 | 0100001
+// prints: row 2 le 1011010 | 1011010 ge 0111001 | 0111001
+// prints: row 3 le 1011010 | 1011010 ge 0111001 | 0111001
+// prints: row 4 le 0000000 | 0000000 ge 0000000 | 0000000
+// prints: row 5 le 0000010 | 0000010 ge 1111011 | 1111011
+// prints: row 6 le 1111011 | 1111011 ge 0000001 | 0000001
+
+func at_most<T: Comparable>(a: T, b: T) -> Bool {
+    a <= b
+}
+
+func at_least<T: Comparable>(a: T, b: T) -> Bool {
+    a >= b
+}
+
+func flag(b: Bool) -> Int {
+    if b { 1 } else { 0 }
+}
+
+func main() {
+    let zero = 0.0
+    var values = Vector<Float>()
+    try! values.push(1.5)
+    try! values.push(-2.25)
+    try! values.push(0.0)
+    try! values.push(-0.0)
+    try! values.push(zero / zero)
+    try! values.push(1.0 / zero)
+    try! values.push(-1.0 / zero)
+    let n = values.len()
+    var i = 0
+    while i < n {
+        var generic_le = StringBuilder()
+        var written_le = StringBuilder()
+        var generic_ge = StringBuilder()
+        var written_ge = StringBuilder()
+        var j = 0
+        while j < n {
+            let a = values[i]
+            let b = values[j]
+            try! generic_le.append(value: flag(at_most(a, b)))
+            try! written_le.append(value: flag(a <= b))
+            try! generic_ge.append(value: flag(at_least(a, b)))
+            try! written_ge.append(value: flag(a >= b))
+            j = j + 1
+        }
+        print("row {} le {} | {} ge {} | {}", i, generic_le.build(), written_le.build(), generic_ge.build(), written_ge.build())
+        i = i + 1
+    }
+}

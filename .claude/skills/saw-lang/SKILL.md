@@ -68,8 +68,6 @@ last one it accepts and leaves out.
 | `for x in c` or a `borrows` call through a generic bound | SL-1024 | take the concrete type, or a `&[T]` |
 | `o?.find(0)`, a chain ending in a `borrows` accessor | SL-917 | `if let` the payload first |
 | a method as a function value, `let f = c.area` | SL-1045 | `{ c.area() }` |
-| `static NAME: String` | SL-121 | a function returning the literal |
-| `static PI: Float = 3.14` | SL-722 | the literal at each use, or a function |
 | `move *p` | SL-1051 | `move p[0]` |
 | `constexpr` functions in a constant | SL-1369 | write the arithmetic in the `static` |
 | running a `@test "name" { }` case | SL-708 | a program under `tests/`, which `blade test` runs |

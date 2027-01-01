@@ -2995,17 +2995,18 @@ extension TcProgram {
             case Expr_Bool_False -> -1,
             case Expr_SourceLocation_Line -> -1,
             case Expr_Float -> if aggregate { -1 } else { e },
+            case Expr_String -> if aggregate && self.holds_string_literal(d) { -1 } else { e },
             case Expr_Paren -> self.constant_parts(e, pos, d),
-            case Expr_Unary_Negate -> self.constant_parts(e, pos, d),
+            case Expr_Unary_Negate -> if aggregate && self.float_operation(e) { e } else { self.constant_parts(e, pos, d) },
             case Expr_Unary_Complement -> self.constant_parts(e, pos, d),
             case Expr_Unary_Not -> self.constant_parts(e, pos, d),
-            case Expr_Additive -> if self.operator_call_in(e) >= 0 { e } else { self.constant_parts(e, pos, d) },
-            case Expr_Multiplicative -> if self.operator_call_in(e) >= 0 { e } else { self.constant_parts(e, pos, d) },
+            case Expr_Additive -> if self.operator_call_in(e) >= 0 || (aggregate && self.float_operation(e)) { e } else { self.constant_parts(e, pos, d) },
+            case Expr_Multiplicative -> if self.operator_call_in(e) >= 0 || (aggregate && self.float_operation(e)) { e } else { self.constant_parts(e, pos, d) },
             case Expr_Shift -> self.constant_parts(e, pos, d),
             case Expr_Bitand -> self.constant_parts(e, pos, d),
             case Expr_Bitor -> self.constant_parts(e, pos, d),
             case Expr_Bitxor -> self.constant_parts(e, pos, d),
-            case Expr_Compare_Pair -> self.constant_parts(e, pos, d),
+            case Expr_Compare_Pair -> if aggregate && self.float_operation(e) { e } else { self.constant_parts(e, pos, d) },
             case Expr_And -> self.constant_parts(e, pos, d),
             case Expr_Or -> self.constant_parts(e, pos, d),
             case Const_Expr -> self.constant_parts(e, pos, d),
@@ -3015,6 +3016,9 @@ extension TcProgram {
             case Const_LayoutQuery_Align -> self.constant_call(e, pos, d),
             case Type_Path -> self.constant_path(e, pos),
             case Expr_Cast -> {
+                if aggregate && self.float_operation(e) {
+                    return e
+                }
                 let operand = self.res.first_node_child(e)
                 self.constant_offender(operand, pos, d)
             },
@@ -3026,6 +3030,34 @@ extension TcProgram {
             case Expr_ImplicitMember -> self.constant_member(e, pos, d),
             case Expr_Call_Paren -> self.constant_call(e, pos, d),
             case _ -> e
+        }
+    }
+
+    // Whether static `d` may be initialized by a string literal: any `static`
+    // but an `unsafe static var`, whose writes would put a heap string where
+    // the literal was. The literal's block is immortal and read-only, so the
+    // static is too (SL-121).
+    func holds_string_literal(&self, d: Int) -> Bool {
+        d >= 0 && (self.sigs[d].flags & TC_FLAG_UNSAFE_VAR) == 0
+    }
+
+    // Whether `e` is a Float operation a static's initializer may not hold:
+    // an operator or a cast with a Float operand or result, apart from the
+    // minus of a literal, which is one constant. The evaluator folds no Float
+    // arithmetic, so the value would differ between the compiler and the
+    // program (SL-722).
+    func float_operation(&self, e: Int) -> Bool {
+        guard let alt = self.node_alt(e) else {
+            return false
+        }
+        let operand = self.res.first_node_child(e)
+        if operand < 0 {
+            return false
+        }
+        match alt {
+            case Expr_Unary_Negate -> self.is_float(self.expr_types[e]) && not self.has_alt(self.unparen(operand), Alt.Expr_Float),
+            case Expr_Cast -> self.is_float(self.expr_types[e]) || self.is_float(self.expr_types[operand]),
+            case _ -> self.is_float(self.expr_types[operand])
         }
     }
 
@@ -3101,10 +3133,54 @@ extension TcProgram {
         if b.kind == ResBindKind.TypeParam && pos != TcConstPosition.RawValue && pos != TcConstPosition.Align {
             return -1
         }
-        if b.kind == ResBindKind.Decl && self.fixed_static(b.decl) && pos != TcConstPosition.RawValue {
+        if b.kind == ResBindKind.Decl && self.fixed_static(b.decl) && pos != TcConstPosition.RawValue && not self.names_string(self.sigs[b.decl].result, 0) {
             return -1
         }
         e
+    }
+
+    // Whether type `t` holds a `String` at a depth of a few levels: itself, an
+    // array's or a tuple's part, or a field of a non-generic struct. Naming a
+    // static of such a type copies the string through a call, which no
+    // constant holds, so only a literal spells a `String` in a static (SL-121).
+    func names_string(&self, t: Int, depth: Int) -> Bool {
+        if t < 0 || depth > 6 {
+            return false
+        }
+        let info = self.types.ty(t)
+        if info.kind == TcKind.Array {
+            return self.names_string(info.b, depth + 1)
+        }
+        if info.kind == TcKind.Tuple {
+            var k = 0
+            while k < info.count {
+                if self.names_string(self.types.arg(t, k), depth + 1) {
+                    return true
+                }
+                k = k + 1
+            }
+            return false
+        }
+        if info.kind != TcKind.Nominal {
+            return false
+        }
+        if info.decl == self.known.string {
+            return true
+        }
+        let decl = self.res.decls[info.decl]
+        if decl.kind == ResDeclKind.Primitive || decl.node < 0 {
+            return false
+        }
+        let members = self.members_of(info.decl)
+        var k = 0
+        while k < members.len() {
+            let m = members[k]
+            k = k + 1
+            if self.res.decls[m].kind == ResDeclKind.Field && self.names_string(self.sigs[m].result, depth + 1) {
+                return true
+            }
+        }
+        false
     }
 
     // Whether declaration `d` is a static whose value the source fixes: one
@@ -3137,7 +3213,7 @@ extension TcProgram {
             return -1
         }
         if b.kind == ResBindKind.Decl && self.fixed_static(b.decl) {
-            if pos == TcConstPosition.RawValue {
+            if pos == TcConstPosition.RawValue || self.names_string(self.sigs[b.decl].result, 0) {
                 return e
             }
             return -1
@@ -3242,11 +3318,17 @@ extension TcProgram {
         if named && pos == TcConstPosition.Align && b.kind == ResBindKind.TypeParam {
             return "it names a const generic parameter, which has no value until the function is instantiated, and an alignment is fixed by the declaration itself; write a literal or a module static"
         }
+        if named && b.kind == ResBindKind.Decl && b.decl >= 0 && self.fixed_static(b.decl) && self.names_string(self.sigs[b.decl].result, 0) {
+            return "it names a static that holds a `String`, which a read copies through a call; a `String` is a constant only as a literal on its own, so write the literal again"
+        }
         if named && b.kind == ResBindKind.Decl && b.decl >= 0 && self.res.decls[b.decl].kind == ResDeclKind.Static {
             return "it names an `unsafe static var`, whose value belongs to the running program"
         }
         if named && b.decl >= 0 && self.res.decls[b.decl].kind == ResDeclKind.Case {
             return tc_unbacked_case_reason()
+        }
+        if pos == TcConstPosition.Static && self.float_operation(e) {
+            return "the compiler does no arithmetic on a `Float`, a cast included, so a `Float` static is a literal, a negated literal, or a struct or array of them; write the value as one literal, or compute it in a function"
         }
         let measured = self.measured_type(e)
         if measured >= 0 {
@@ -3272,8 +3354,11 @@ extension TcProgram {
         if self.has_alt(e, Alt.Expr_Call_Paren) {
             return "a call runs only at run time, an `init` body included; only a type alias's construction, `sizeof`, `alignof` and a static's memberwise construction are constants"
         }
-        if self.has_alt(e, Alt.Expr_String) || self.has_alt(e, Alt.Expr_Interpolation) || self.has_alt(e, Alt.Expr_SourceLocation_File) || self.has_alt(e, Alt.Expr_SourceLocation_Function) {
-            return "a `String` is never a constant"
+        if self.has_alt(e, Alt.Expr_String) {
+            return "an `unsafe static var` holds no `String`, since a write would put a heap string where the literal was; a `static` holds a literal"
+        }
+        if self.has_alt(e, Alt.Expr_Interpolation) || self.has_alt(e, Alt.Expr_SourceLocation_File) || self.has_alt(e, Alt.Expr_SourceLocation_Function) {
+            return "a `String` is a constant only as a literal on its own, and an interpolation or a source location builds one at run time"
         }
         "a constant is built from literals, statics, raw-backed cases and the integer limits, under operators, casts between integers and a type alias's construction"
     }

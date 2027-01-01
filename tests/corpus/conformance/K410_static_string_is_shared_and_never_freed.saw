@@ -1,0 +1,46 @@
+// Conformance row K410 — a `String` static is a literal's immortal block: it is
+// read by any number of threads at once, copied, dropped and used as a key
+// without one write to it, and its text is whole afterwards
+//
+// `static NAME: String = "saw"` is the address of a literal's block in the
+// program's read-only data, its count immortal. A copy reads the count and
+// writes nothing, a drop does the same, and nothing allocates or frees. Four
+// threads copy it, measure the copies and drop them many thousands of times
+// over while the main thread does the same; a copy that retained or a drop that
+// released the block would race on its count, free the read-only block, or fault
+// on the write, and the text would not come back whole.
+//
+// EXPECT: success
+// EXPECT-OUTPUT:
+// saw 3
+// 800000
+// saw 3 true
+
+static NAME: String = "saw"
+static WORDS: [String; 2] = ["one", "two"]
+
+static ROUNDS: Int = 40000
+
+func churn() -> Int {
+    var total = 0
+    var round = 0
+    while round < ROUNDS {
+        let own = NAME
+        let again = WORDS[1]
+        total = total + own.len() + again.len() - 2
+        round = round + 1
+    }
+    total
+}
+
+func main() {
+    print("{} {}", NAME, NAME.len())
+    var first = try! Thread.spawn { churn() }
+    var second = try! Thread.spawn { churn() }
+    var third = try! Thread.spawn { churn() }
+    var fourth = try! Thread.spawn { churn() }
+    let mine = churn()
+    let sum = first.join() + second.join() + third.join() + fourth.join() + mine
+    print(sum)
+    print("{} {} {}", NAME, NAME.len(), NAME == "saw")
+}

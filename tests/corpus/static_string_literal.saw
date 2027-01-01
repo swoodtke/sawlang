@@ -1,0 +1,31 @@
+// EXPECT: success
+// EXPECT-OUTPUT:
+// hello 5
+// hello world
+// hello hello
+// 2
+
+// A `String` static whose initializer is a literal alone (SL-121): the text
+// lies in the program's read-only data with an immortal count, so a read, a
+// copy, a lend and an interpolation allocate and free nothing, and a struct or
+// an array holds the same blocks.
+struct Greeting {
+    text: String
+    times: Int
+}
+
+static HELLO: String = "hello"
+static GREETING: Greeting = Greeting(text: "hello", times: 2)
+static WORDS: [String; 2] = ["hello", "world"]
+
+func length(text: &String) -> Int {
+    text.len()
+}
+
+func main() {
+    print("{} {}", HELLO, length(&HELLO))
+    print("{} {}", WORDS[0], WORDS[1])
+    let copy = HELLO
+    print("{} {}", copy, GREETING.text)
+    print(GREETING.times)
+}

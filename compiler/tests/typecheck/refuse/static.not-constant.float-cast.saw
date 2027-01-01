@@ -1,0 +1,5 @@
+// refuses: static.not-constant at 5:22
+// message: the compiler does no arithmetic on a `Float`, a cast included
+// A conversion to a Float is arithmetic at compile time, so it is refused (SL-722).
+
+static ROOT: Float = 3 as Float

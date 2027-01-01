@@ -1,0 +1,15 @@
+// due: an offload of a variadic extern: the thunk makes a call of fixed shape (SL-1553)
+// refuses: backend.not-yet at 9:5
+// A `blocking` extern that takes a variable argument list is called in a task.
+extern "C" {
+    blocking func twin_variadic(count: Int32, ...) -> Int32
+}
+
+func work() unsafe -> Int32 {
+    twin_variadic(1, 2)
+}
+
+func main() unsafe {
+    var group = TaskGroup()
+    print(group.spawn(work()).join())
+}

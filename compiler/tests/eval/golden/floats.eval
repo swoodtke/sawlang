@@ -1,0 +1,11 @@
+module floats
+static floats.ONE: Float = 0x3ff0000000000000
+static floats.TENTH: Float = 0x3fb999999999999a
+static floats.NEGATIVE: Float = 0xc004000000000000
+static floats.NEGATIVE_ZERO: Float = 0x8000000000000000
+static floats.LARGEST: Float = 0x7fefffffffffffff
+static floats.ORIGIN: floats.Point = floats.Point { 0x3ff8000000000000, 2 }
+static floats.PAIR: [Float; 2] = [0x3fb999999999999a, 0x8000000000000000]
+static floats.HALVES: [Float; 3] = [0x3fe0000000000000; 3]
+static floats.ALIAS: Float = 0x3fb999999999999a
+static floats.LENGTH: floats.Meters = 0x4008000000000000

@@ -708,7 +708,13 @@ extension MonoProgram {
         match self.hook_of(req) {
             case Duplicate -> self.build_scalar_copy(k, t),
             case Equals -> self.build_scalar_equals(k, t),
-            case Compare -> self.build_scalar_compare(k, t, req),
+            case Compare -> {
+                if self.items[k].ordering >= 0 {
+                    self.build_float_order(k, t, req)
+                } else {
+                    self.build_scalar_compare(k, t, req)
+                }
+            },
             case Hash -> self.build_scalar_hash(k, t, req),
             case Format -> self.build_scalar_format(k, t, req),
             case Other -> try! self.problems.push("member glue was made for no hook")
@@ -807,6 +813,45 @@ extension MonoProgram {
         self.ordering_arm(less, ordering, "Less", join)
         self.ordering_arm(equal, ordering, "Equal", join)
         self.ordering_arm(greater, ordering, "Greater", join)
+        self.dp.bc.mir.enter(join)
+        self.dp.bc.mir.ret()
+        self.finish_glue(k, f)
+    }
+
+    // The `compare(other:)` that a generic `<=` or `>=` over Float reads, the
+    // glue of item `k` for the operator it records: the operator's own test
+    // first, `<` for `<=` and `>` for `>=`, gives `Less` or `Greater`; `==`
+    // gives `Equal`; every other pair, which only a NaN leaves, gives
+    // `Greater` for `<=` and `Less` for `>=`. The operator's `!= Greater` or
+    // `!= Less` is then false for an unordered pair, as the instruction's is.
+    func build_float_order(&var self, k: Int, t: Int, req: Int) {
+        let at_most = self.dp.bc.mir.tc.res.name_text(self.items[k].ordering).equals("<=")
+        let ordering = self.dp.bc.mir.tc.sigs[req].result
+        let other = self.dp.bc.mir.tc.mk_ref(false, t)
+        let f = self.begin_hook(ordering, t, other)
+        let lead = self.dp.bc.mir.new_block()
+        let rest = self.dp.bc.mir.new_block()
+        let equal = self.dp.bc.mir.new_block()
+        let unordered = self.dp.bc.mir.new_block()
+        let join = self.dp.bc.mir.new_block()
+        var test = ">"
+        var lead_case = "Greater"
+        var unordered_case = "Less"
+        if at_most {
+            test = "<"
+            lead_case = "Less"
+            unordered_case = "Greater"
+        }
+        let first = self.compared(test, t)
+        let first_op = self.dp.bc.mir.move_local(first)
+        self.dp.bc.mir.switch_bool(first_op, lead, rest)
+        self.dp.bc.mir.enter(rest)
+        let same = self.compared("==", t)
+        let same_op = self.dp.bc.mir.move_local(same)
+        self.dp.bc.mir.switch_bool(same_op, equal, unordered)
+        self.ordering_arm(lead, ordering, lead_case, join)
+        self.ordering_arm(equal, ordering, "Equal", join)
+        self.ordering_arm(unordered, ordering, unordered_case, join)
         self.dp.bc.mir.enter(join)
         self.dp.bc.mir.ret()
         self.finish_glue(k, f)

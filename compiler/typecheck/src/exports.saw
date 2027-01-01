@@ -457,8 +457,10 @@ extension TcProgram {
     }
 
     // Whether an exported static's type has a fixed C data layout: a C scalar,
-    // or an array or a non-generic struct of them. Each type is judged once,
-    // so a struct reached twice, or through itself, adds nothing more.
+    // or an array or a non-generic struct of them. A `String` is a struct of a
+    // pointer, and what it points at is this compiler's own, so it is none.
+    // Each type is judged once, so a struct reached twice, or through itself,
+    // adds nothing more.
     func export_data_ok(&self, t: Int) -> Bool {
         var pending = Vector<Int>()
         var seen = tc_memo()
@@ -483,7 +485,7 @@ extension TcProgram {
                 continue
             }
             let d = self.nominal_decl(at)
-            if d < 0 || not self.is_struct_decl(d) {
+            if d < 0 || d == self.known.string || not self.is_struct_decl(d) {
                 return false
             }
             let own = self.sigs[d]

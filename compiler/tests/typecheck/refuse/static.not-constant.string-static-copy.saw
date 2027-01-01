@@ -1,0 +1,9 @@
+// refuses: static.not-constant at 5:23
+// a static named in another's initializer is read by a copy, which a `String` makes through a call, so a literal is written again (SL-121)
+// message: it names a static that holds a `String`
+static NAME: String = "saw"
+static TWIN: String = NAME
+
+func main() {
+    print(TWIN)
+}

@@ -178,10 +178,15 @@ func main() {
 
 - An initializer is a constant expression: literals, arithmetic, `sizeof`,
   `Int.max`, enum cases with a backing, statics declared above, an alias's
-  construction (`UserId(4)`), and memberwise constructions of those. A call or a
-  hand-written `init` is `static.not-constant`.
+  construction (`UserId(4)`), and memberwise constructions of those. A `Float` is
+  a literal or a negated literal (`3.14`, `-0.0`), alone or in an aggregate;
+  `2.0 * 3.14`, a cast and a comparison of floats are `static.not-constant`. A
+  call or a hand-written `init` is `static.not-constant`.
 - A static is `Sync`, owns nothing that needs a `deinit`, and is never an
-  Optional or a `String`.
+  Optional. `static NAME: String = "saw"` is a literal alone, alone or in a
+  struct or an array: it lies in the read-only data and every thread reads it
+  with no allocation. An interpolation, a call, another static's name and any
+  `String` in an `unsafe static var` are refused.
 - With no initializer it starts at zero, if zero is valid for every part and this
   module may build the type. A type whose zero is meaningful declares `ZeroInit`
   in its own file. A zero static takes no space in the image.

@@ -1,0 +1,6 @@
+// refuses: static.not-constant at 6:22
+// message: the compiler does no arithmetic on a `Float`
+// The minus of a named Float is arithmetic; only the minus of a literal is one constant (SL-722).
+
+static RATE: Float = 1.5
+static BACK: Float = -RATE

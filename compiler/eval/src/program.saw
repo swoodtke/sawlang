@@ -27,7 +27,11 @@ public enum EvalKind: UInt8 {
     case Aggregate = 5,
     case Repeat = 6,
     case Address = 7,
-    case Missing = 8
+    case Missing = 8,
+    // A `Float`, `bits` its IEEE binary64 pattern.
+    case Float = 9,
+    // A `String`, `bits` the interned text of its literal, quotes included.
+    case String = 10
 }
 
 // A value, or, `Missing`, the fault that left none.

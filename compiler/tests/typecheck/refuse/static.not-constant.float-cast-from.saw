@@ -1,0 +1,5 @@
+// refuses: static.not-constant at 5:21
+// message: the compiler does no arithmetic on a `Float`, a cast included
+// A conversion of a Float to an integer is refused as one to a Float is (SL-722).
+
+static WHOLE: Int = 3.5 as Int

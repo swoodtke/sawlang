@@ -1,0 +1,23 @@
+// A Float static is its literal's binary64 bits, a negated literal's with the
+// sign flipped, and an aggregate of them (SL-722). The dump writes the bits.
+struct Point {
+    x: Float
+    n: Int
+}
+
+type Meters = Float
+
+static ONE: Float = 1.0
+static TENTH: Float = 0.1
+static NEGATIVE: Float = -2.5
+static NEGATIVE_ZERO: Float = -0.0
+static LARGEST: Float = 179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.0
+static ORIGIN: Point = Point(x: 1.5, n: 2)
+static PAIR: [Float; 2] = [0.1, -0.0]
+static HALVES: [Float; 3] = [0.5; 3]
+static ALIAS: Float = TENTH
+static LENGTH: Meters = Meters(3.0)
+
+func main() {
+    print(ONE)
+}

@@ -1,20 +1,18 @@
-// refuses: backend.not-yet at 14:5
-// message: (in the instantiation `count_of<Int>`)
-// A backend refusal inside a generic body names the instance it met: a static
-// holding a Float is refused at its first read, which here is in the first
-// instance, so the refusal's clause is that instance's.
-struct Point {
-    x: Float
-    n: Int
+// refuses: backend.not-yet at 11:5
+// message: (in the instantiation `work<Int>`)
+// A backend refusal inside a generic body names the instance it met: an
+// offload of a variadic extern is refused at the first instance's call, so the
+// refusal's clause is that instance's.
+extern "C" {
+    blocking func twin_variadic(count: Int32, ...) -> Int32
 }
 
-static ORIGIN: Point = Point(x: 1.5, n: 2)
-
-func count_of<T>(v: T) -> Int {
-    ORIGIN.n
+func work<T>(v: T) unsafe -> Int32 {
+    twin_variadic(1, 2)
 }
 
-func main() {
-    print(count_of(1))
-    print(count_of("x"))
+func main() unsafe {
+    var group = TaskGroup()
+    print(group.spawn(work(1)).join())
+    print(group.spawn(work("x")).join())
 }

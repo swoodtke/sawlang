@@ -1,10 +1,11 @@
-// refuses: slice.not-yet at 10:24
-// a Float leaf, a constant the bootstrap slice's evaluator does not hold yet
-// (SL-722)
+// refuses: slice.not-yet at 11:21
+// a comparison of two structs, which typecheck's constant grammar lets pass
+// and the evaluator does not run: it is a call of `equals`
 
 struct Point {
-    x: Float
-    n: Int
+    x: Int
+    y: Int
 }
 
-static ORIGIN: Point = Point(x: 1.5, n: 2)
+static ORIGIN: Point = Point(x: 0, y: 0)
+static SAME: Bool = ORIGIN == ORIGIN

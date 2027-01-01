@@ -10602,8 +10602,11 @@ trait Comparable {          // requires Equatable
 - `a < b` is `a.compare(&b) == .Less`, `a <= b` is `!= .Greater`, etc. A
   `T: Comparable` generic bound grants the operators in a generic body.
 - **Float NaN:** a `NaN` is unordered, so every ordering operator involving it
-  is `false` (matching the primitive `fcmp`); in a three-way `compare`, an
-  unordered pair yields `Equal` (there is no total order over NaN — documented).
+  is `false` (matching the primitive `fcmp`), `<=` and `>=` included, in a
+  generic body under a `T: Comparable` bound as at `Float` itself; in a
+  three-way `compare`, an unordered pair yields `Equal` (there is no total
+  order over NaN — documented). A generic `<=` at `Float` is therefore not
+  `compare(a, b) != Greater`.
 - **An integer orders at its OWN signedness** (design 252). `UInt.max > 1` is
   true, `UInt.max.compare(&1)` is `Greater` (`sawc` still refuses the bare
   literal under `&`, SL-1031), and the two agree wherever an unsigned integer
@@ -16040,6 +16043,13 @@ Statics obey five rules, ratified in design 19:
      either spelling (`A` under `import dep.{A}`, `dep.A` under `import dep`)
      — and struct literals, fixed-array literals (including a `[v; N]`
      repeat), `Atomic(<int>)` and `UnsafeMemory(<int>)` built out of those.
+     A `Float` is a constant as a literal or a negated literal (`3.14`,
+     `-0.0`), alone or as a part of those aggregates, and holds the bits the
+     literal has anywhere else. The compiler does no arithmetic on floats:
+     `static TAU: Float = 2.0 * 3.14`, a negated static, a cast to or from a
+     `Float` and a comparison of floats are `static.not-constant`, whose
+     message says to write the value as one literal or to compute it in a
+     function.
      The initializer and every other const position share ONE evaluator, so an
      expression that folds in an array length folds here too — which is what
      lets a derived size be declared APART from the numbers it derives from:
@@ -16067,10 +16077,22 @@ Statics obey five rules, ratified in design 19:
      fact about the running program rather than about the source, and naming
      one in a constant is the same refusal that keeps it out of an array
      length.
+     A `String` is a constant as a string literal alone, a raw one and one
+     with escapes included, in a `static`: `static NAME: String = "saw"`, or
+     as a part of a struct or an array (`static NAMES: [String; 3]`). The
+     text lies in the program's read-only data, in the block a literal has
+     in a body, whose count is immortal: a read, a copy, a lend and a drop
+     write nothing to it and nothing allocates or frees, so any number of
+     threads read it at once, and no code runs to initialize it. An
+     interpolation, a call and a source location build a `String` at run
+     time and are `static.not-constant`, as is a static that names another
+     to copy it (write the literal again) and any `String` in an `unsafe
+     static var`, whose writes would put a heap string where the literal
+     was.
   3. **Runtime-computed state is never a static initializer, in any form.**
      A user `init` BODY does not run at compile time — even one that visibly
      would fold, because folding bodies is const-fn and Saw does not have it
-     — and neither does a function call, a `String`, or any heap type. State
+     — and neither does a function call, a `String` that is not a literal on its own, or any heap type. State
      that has to be computed has two spellings, and they are not
      interchangeable: **set once** wants `static X: Once<T>`
      ([`std.once`](#stdonce)), and **mutated throughout** wants
@@ -16095,7 +16117,9 @@ Statics obey five rules, ratified in design 19:
   through the `unsafe` declaration below — never silently.
 - **Immortal.** Statics never run `deinit`, so a static's type must be
   trivially destructible: no hand-written `deinit` anywhere in its type
-  tree, and no field that owns a resource. A declared copy POLICY is not
+  tree, and no field that owns a resource. A `String` in a `static` is the
+  exception that is none: it is a literal's immortal block, which no drop
+  frees. A declared copy POLICY is not
   the test — `NoCopy` says "do not duplicate me", which has nothing to say
   about a value that is never duplicated. An `unsafe static var` that a
   function declares as its `borrows` root is the one exception
@@ -21047,8 +21071,7 @@ Restrictions on an exported **function** (each a clean error):
 
 An exported **static** relaxes the whitelist (data has no calling convention):
 fixed-width integers, `Int`/`UInt`, `Float`, **arrays** thereof, and **structs**
-whose fields are all whitelisted (a `Float` static is not built in `sawc` yet,
-SL-722). Statics are already immortal and `Sync`-only
+whose fields are all whitelisted. Statics are already immortal and `Sync`-only
 (see [Statics](#module-level-statics)); `@export` only names the symbol and keeps
 it in the object.
 

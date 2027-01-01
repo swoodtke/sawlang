@@ -1,8 +1,6 @@
-// refuses: static.not-constant at 4:23
-// a raw literal is a String as an ordinary one is, and a String static is refused as it is (SL-1467)
+// refuses: static.not-constant at 4:34
+// a raw literal is a String as an ordinary one is, and an `unsafe static var` holds no String (SL-1467)
 
-static NAME: String = #"a\d"#
+unsafe static var NAME: String = #"a\d"#
 
-func main() {
-    print(NAME)
-}
+func main() {}

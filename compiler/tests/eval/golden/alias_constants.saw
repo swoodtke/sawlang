@@ -3,7 +3,7 @@
 // `static_assert` and a raw case's value, through an alias of an alias, an
 // alias over `Int8` holding a negative value or its minimum, an alias over
 // `Bool`, and over an argument that is a static or an `as`. An alias over
-// `Float` is a static's constant the evaluator does not hold yet. A call
+// `Float` keeps the literal's bits. A call
 // stays no constant, which typecheck refuses (static.not-constant).
 // Typecheck's fold reaches every value the evaluator does.
 

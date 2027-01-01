@@ -1,22 +1,13 @@
-// design 186 unit 7 tier (c), pinned by DF-307a: a String is not a constant
-// initializer, and the hint says so in the same breath as the function call
+// A `String` is a constant only as a literal on its own (SL-121): a static's
+// initializer that builds one at run time, an interpolation here, is refused
+// with a message that says so, beside the function call
 // (`static_non_const.saw`) and the user `init` body
-// (`static_user_init_not_const.saw`).
-//
-// This row exists because DF-307a WIDENED the tier — `sizeof`/`alignof` of a
-// primitive folds now, and a leaf may name an earlier static of ANY type — and
-// a widening owes a control for every clause it did NOT touch. A String is a
-// refcounted heap value built at run time; a static is image bytes.
-//
-// Two errors, deliberately: the const-init rule and design 41's own rule that a
-// static may not own a resource. Neither is redundant — the second is what
-// would still refuse the declaration if somebody made string literals foldable.
+// (`static_user_init_not_const.saw`). The literal `"hello"` is the form the
+// static holds (`static_string_literal.saw`).
 // EXPECT: error
 // EXPECT-ERROR-RULE: static.not-constant
-// EXPECT-ERROR-CONTAINS: `"hello"` is not a constant, and a static's initializer is a constant expression: a `String` is never a constant
-// EXPECT-ERROR-RULE: static.immortal
-// EXPECT-ERROR-CONTAINS: owns a resource (Deinit)
+// EXPECT-ERROR-CONTAINS: `"hello {1}"` is not a constant, and a static's initializer is a constant expression: a `String` is a constant only as a literal on its own
 
-static GREETING: String = "hello"
+static GREETING: String = "hello {1}"
 
 func main() { print(GREETING) }

@@ -137,6 +137,8 @@ extension EvalProgram {
             },
             case Integer -> tc_arith_text(v.bits, mir.tc.int_width(v.ty), not mir.tc.is_unsigned(v.ty)),
             case Boolean -> if v.bits != 0 { "true" } else { "false" },
+            case Float -> eval_float_text(v.bits),
+            case String -> mir.tc.name_text(v.bits),
             case Case -> mir.tc.res.decl_identity(v.decl),
             case Unit -> "()",
             case Address -> {
@@ -216,4 +218,19 @@ public func eval_fault_name(fault: TcFault) -> String {
         case NotConstant -> "no constant",
         case Cycle -> "a cycle"
     }
+}
+
+// A Float's bits as the dump writes them: `0x` and the sixteen hexadecimal
+// digits of its binary64 pattern.
+func eval_float_text(bits: Int) -> String {
+    let digits = "0123456789abcdef"
+    var out = StringBuilder()
+    try! out.append("0x")
+    var k = 15
+    while k >= 0 {
+        let d = (bits >> (4 * k)) & 15
+        try! out.append(digits.substring(d, d + 1))
+        k = k - 1
+    }
+    out.build()
 }

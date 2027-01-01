@@ -5933,8 +5933,9 @@ extension MirProgram {
     // A comparison a declared `equals` or `compare` answers: `!=` negates
     // `equals`, and an ordering compares `compare`'s `Ordering` with a case.
     // THE ORDERING MARK: the `compare` call built for `<=` or `>=` records
-    // its operator, which mono reads to refuse the call where the instance
-    // is `Float`, whose NaN answer is unruled (SL-722 Q3).
+    // its operator, which mono reads to answer the call at a `Float`
+    // instance, where an unordered pair makes the operator `false`
+    // although `compare` says `Equal` (SL-722).
     // ENTRY POINTS:
     //     comparison
     func operator_call(&var self, e: Int, c: &TcCall, left: Int, right: Int, op: String) -> Int {

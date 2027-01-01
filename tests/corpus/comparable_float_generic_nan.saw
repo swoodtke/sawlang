@@ -1,0 +1,28 @@
+// EXPECT: success
+// EXPECT-OUTPUT:
+// left le=false ge=false lt=false gt=false
+// right le=false ge=false lt=false gt=false
+// both le=false ge=false lt=false gt=false
+// zeros le=true ge=true lt=false gt=false
+// order le=true ge=false lt=true gt=false
+
+// A NaN is unordered, so every ordering operator involving it is `false` in a
+// generic body too, `<=` and `>=` included, though `compare` answers `Equal`
+// for the pair (SL-722). The two zeros are ordered both ways.
+func le<T: Comparable>(a: T, b: T) -> Bool { a <= b }
+func ge<T: Comparable>(a: T, b: T) -> Bool { a >= b }
+func lt<T: Comparable>(a: T, b: T) -> Bool { a < b }
+func gt<T: Comparable>(a: T, b: T) -> Bool { a > b }
+
+func row(name: String, a: Float, b: Float) {
+    print("{} le={} ge={} lt={} gt={}", name, le(a, b), ge(a, b), lt(a, b), gt(a, b))
+}
+
+func main() {
+    let nan = 0.0 / 0.0
+    row("left", nan, 1.0)
+    row("right", 1.0, nan)
+    row("both", nan, nan)
+    row("zeros", -0.0, 0.0)
+    row("order", 1.0, 2.0)
+}

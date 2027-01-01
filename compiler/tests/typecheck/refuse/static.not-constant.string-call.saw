@@ -1,0 +1,12 @@
+// refuses: static.not-constant at 8:23
+// a call that builds a `String` at run time is no constant; a literal alone is one (SL-121)
+// message: a call runs only at run time
+
+func make() -> String {
+    "saw"
+}
+static NAME: String = make()
+
+func main() {
+    print(NAME)
+}

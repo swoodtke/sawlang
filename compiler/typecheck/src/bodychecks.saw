@@ -888,14 +888,16 @@ extension TcProgram {
         if self.has_error(t) {
             return
         }
-        let owner = self.static_owner(t)
+        // A `String` in a `static` with an initializer is a literal's block, which
+        // no drop frees; one with none (`Once<String>`) is filled at run time.
+        let literal_text = (self.sigs[d].flags & TC_FLAG_UNSAFE_VAR) == 0 && self.static_initializer(d) >= 0
+        let owner = self.static_owner(t, literal_text)
         if owner < 0 {
             return
         }
         let oi = self.types.ty(owner)
         // Only a hand-written `deinit` is relaxed: a closure environment stays refused
-        // (`static.immortal.root-closure.saw`). A `String` owner never reaches this test,
-        // since `static.zero-invalid` or `static.not-constant` refuses it earlier.
+        // (`static.immortal.root-closure.saw`).
         if oi.kind == TcKind.Nominal && oi.decl != self.known.string && self.is_declared_root_var(d) {
             return
         }
@@ -914,17 +916,17 @@ extension TcProgram {
         } else {
             try! msg.append("`, whose `deinit` is written by hand")
         }
-        try! msg.append("; statics are immortal and never run deinit, so a static's type is trivially destructible: no hand-written `deinit` anywhere in it, and no `String`, `Vector`, `Box`, `Arc` or other member that owns a resource")
+        try! msg.append("; statics are immortal and never run deinit, so a static's type is trivially destructible: no hand-written `deinit` anywhere in it, and no `Vector`, `Box`, `Arc` or other member that owns a resource, nor a `String` that no literal initializes (an `unsafe static var`, a `Once<String>`)")
         let site = self.decl_site(d)
         self.refuse_in(info.module, site, "static.immortal", msg.build())
     }
 
     // The first type inside `t`, `t` included, that owns something a drop
-    // would release: a `String`, a closure, or a struct or enum whose
-    // `deinit` is written by hand; -1 when there is none. A builtin type
+    // would release: a `String` unless `string_is_immortal`, a closure, or a
+    // struct or enum whose `deinit` is written by hand; -1 when there is none. A builtin type
     // holds its arguments inline (a cell its payload), a raw pointer and a
     // reference own nothing, and each type is visited once.
-    func static_owner(&var self, t: Int) -> Int {
+    func static_owner(&var self, t: Int, string_is_immortal: Bool) -> Int {
         let deinit_name = self.res.intern("deinit")
         var seen = tc_memo()
         var pending = Vector<Int>()
@@ -957,6 +959,9 @@ extension TcProgram {
             }
             let d = info.decl
             if d == self.known.string {
+                if string_is_immortal {
+                    continue
+                }
                 return u
             }
             if d == self.known.unsafe_pointer || d == self.known.unsafe_const_pointer || d == self.known.func_pointer {

@@ -450,7 +450,8 @@ extension MonoProgram {
         try! self.items.push(MonoItem(kind: MonoItemKind.Function, source: source, type_decl: type_decl,
                                       func_decl: func_decl, args_first: args_first, args_count: args.len(),
                                       inst_first: inst_first, inst_count: inst.len(), self_type: self_type,
-                                      glue_type: -1, decl: decl, body: -1, origin: origin, origin_node: node))
+                                      glue_type: -1, decl: decl, ordering: -1, body: -1, origin: origin,
+                                      origin_node: node))
         self.by_key.add(source, key, k)
         k
     }
@@ -1269,7 +1270,7 @@ extension MonoProgram {
         let first = self.item_types.len()
         try! self.items.push(MonoItem(kind: item_kind, source: -1, type_decl: -1, func_decl: -1, args_first: first,
                                       args_count: 0, inst_first: first, inst_count: 0, self_type: -1, glue_type: t,
-                                      decl: -1, body: -1, origin: origin, origin_node: node))
+                                      decl: -1, ordering: -1, body: -1, origin: origin, origin_node: node))
         self.by_key.add(t, kind, k)
         k
     }
@@ -2215,7 +2216,7 @@ extension MonoProgram {
                     self.resolve_dispatch(k, c, &info)
                     return
                 }
-                if self.unruled_ordering(&info) {
+                if self.ordered_float(k, c, &info) {
                     return
                 }
                 if self.dp.bc.mir.tc.is_copy_requirement(info.target) && decl.parent == self.dp.bc.mir.tc.known.copy {
@@ -2641,18 +2642,22 @@ extension MonoProgram {
         self.function_item(body, type_decl, &args, decl, &inst, self_type, k, info.node, key)
     }
 
-    // THE UNRULED ORDERING: whether call `info`, a `compare` that MIR's
-    // ordering mark says a generic `<=` or `>=` desugars to, is at a `Float`
-    // instance, which is refused. Over a NaN, `compare` answers `Equal`, so
-    // the desugaring would answer `true` where a concrete `nan <= 1.0` is
-    // `false`, and which one is right is unruled (SL-722 Q3).
+    // THE ORDERED FLOAT: whether call `c`, a `compare` that MIR's ordering mark
+    // says a generic `<=` or `>=` desugars to, is at a `Float` instance, which
+    // answers it with member glue of its own. Over a NaN, `compare` answers
+    // `Equal`, so the desugaring would answer `true` where a concrete
+    // `nan <= 1.0` is `false`; the glue answers `Greater` (for `<=`) or `Less`
+    // (for `>=`) there, so the operator's test fails as the instruction's does.
     // ENTRY POINTS:
     //     resolve_call
-    func unruled_ordering(&var self, info: &MirCall) -> Bool {
+    func ordered_float(&var self, k: Int, c: Int, info: &MirCall) -> Bool {
         if info.ordering_operator < 0 || not self.dp.bc.mir.tc.is_float(info.owner) {
             return false
         }
-        self.refuse(info.node, "mono.not-yet", "a generic `<=`/`>=` over Float waits for SL-722 Q3 (NaN's answer)")
+        let item = self.member_glue_of(info.target, info.owner, MONO_KEY_FUNCTION, info.ordering_operator, k, info.node)
+        if item >= 0 {
+            self.set_call_item(c, item)
+        }
         true
     }
 
@@ -3062,7 +3067,7 @@ extension MonoProgram {
             if self.keyed_glue(req, owner) {
                 context = key
             }
-            item = self.member_glue_of(req, owner, context, k, node)
+            item = self.member_glue_of(req, owner, context, -1, k, node)
         }
         if item < 0 {
             return MonoTarget(decl: -1, self_type: -1, item: -1)
@@ -3081,9 +3086,12 @@ extension MonoProgram {
     // `key` is the call's context key: MONO_KEY_PARK and MONO_KEY_THREAD name
     // the item's PARK and THREAD specializations, anything else the ordinary
     // one.
+    // `ordering` is the interned `<=` or `>=` that a Float's `compare` glue
+    // answers for (THE ORDERED FLOAT), else -1.
     // ENTRY POINTS:
     //     glued
-    public func member_glue_of(&var self, req: Int, written: Int, key: Int, origin: Int, node: Int) -> Int {
+    //     ordered_float
+    public func member_glue_of(&var self, req: Int, written: Int, key: Int, ordering: Int, origin: Int, node: Int) -> Int {
         let t = self.dp.bc.mir.tc.representation(written)
         var member_key = MONO_KEY_MEMBER
         if key == MONO_KEY_PARK {
@@ -3094,7 +3102,7 @@ extension MonoProgram {
         var at = self.by_key.first(t, member_key)
         while at >= 0 {
             let found = self.by_key.value(at)
-            if self.items[found].decl == req {
+            if self.items[found].decl == req && self.items[found].ordering == ordering {
                 return found
             }
             at = self.by_key.following(at)
@@ -3118,8 +3126,8 @@ extension MonoProgram {
         let first = self.item_types.len()
         try! self.items.push(MonoItem(kind: MonoItemKind.MemberGlue, source: -1, type_decl: -1, func_decl: -1,
                                       args_first: first, args_count: 0, inst_first: first, inst_count: 0,
-                                      self_type: -1, glue_type: t, decl: req, body: -1, origin: origin,
-                                      origin_node: node))
+                                      self_type: -1, glue_type: t, decl: req, ordering: ordering, body: -1,
+                                      origin: origin, origin_node: node))
         self.by_key.add(t, member_key, k)
         k
     }
@@ -3587,8 +3595,8 @@ extension MonoProgram {
         let first = self.item_types.len()
         try! self.items.push(MonoItem(kind: MonoItemKind.Extern, source: -1, type_decl: -1, func_decl: -1,
                                       args_first: first, args_count: 0, inst_first: first, inst_count: 0,
-                                      self_type: -1, glue_type: -1, decl: d, body: -1, origin: origin,
-                                      origin_node: -1))
+                                      self_type: -1, glue_type: -1, decl: d, ordering: -1, body: -1,
+                                      origin: origin, origin_node: -1))
         self.by_key.add(name, MONO_KEY_EXTERN, k)
         k
     }

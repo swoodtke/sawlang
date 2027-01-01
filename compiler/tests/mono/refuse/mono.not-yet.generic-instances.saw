@@ -1,10 +1,12 @@
-// refuses: mono.not-yet at 7:5
+// refuses: mono.not-yet at 8:13
 // message: (in the instantiation `order<Int, Float>`)
-// A generic refused at two instances whose refused part is the same, a
-// generic `<=` at `Float` (SL-722 Q3): each instance is refused at the one
-// node they share, and each refusal names its instance, so the two differ.
+// A generic refused at two instances whose refused part is the same, a `{}`
+// slot beside an interpolated value: each instance is refused at the one node
+// they share, and each refusal names its instance, so the two differ.
 func order<T, U: Comparable>(tag: T, a: U, b: U) -> Bool {
-    a <= b
+    let n = 1
+    let s = "{} \{n}"
+    a < b
 }
 
 func main() {

@@ -541,9 +541,8 @@ description's (`compiler/tests/mono/README.md`, "Layouts").
   `static_aggregates`, `static_zerofill`, `static_imported`,
   `static_var_mutated`, `static_large_table`, `lock_statics` and the probe
   `static_alias_construction` pin the kinds, element types and positions
-  (SL-722); the due program `static_float_leaf` pins the refusal of a static
-  whose initializer holds a Float, since the constant evaluator holds no
-  Float value yet (SL-722).
+  (SL-722); `static_float_forms` and `static_float_values` pin a Float
+  static's forms and its literal's bits (SL-722).
 - **The entry.** The C `main(argc, argv)` keeps both for the argument
   accessors the compiler emits into every program (runtime/ABI.md, "Program
   arguments"), calls `__saw_rt_main_start` (runtime/ABI.md, "The main
@@ -612,7 +611,7 @@ description's (`compiler/tests/mono/README.md`, "Layouts").
 
 | rule | refuses | due program |
 |---|---|---|
-| `backend.not-yet` | what the backend does not lower yet: an operator on anything but an integer, a Bool, a Float, a String, two raw pointers or the memory values compared part by part, a Float operator but `+ - * /`, the comparisons and unary `-`, a slice, a static whose initializer holds a Float or a value the evaluator does not hold, a conditional borrow through a dispatch, a by-value aggregate crossing the C convention (a `UnsafePointer<any Trait>` among them, two words, and its optional), an offload of a variadic extern or of one passing or returning an optional pointer, or on a target whose word is not 64 bits, a pointer cast to or from an integer narrower than a pointer, an unsupported layout, a `main` returning neither `Void` nor `Int`; a constant is refused at its own spelling, inside an aggregate too | `static_float_leaf` |
+| `backend.not-yet` | what the backend does not lower yet: an operator on anything but an integer, a Bool, a Float, a String, two raw pointers or the memory values compared part by part, a Float operator but `+ - * /`, the comparisons and unary `-`, a slice, a static whose initializer holds a value the evaluator does not hold, a conditional borrow through a dispatch, a by-value aggregate crossing the C convention (a `UnsafePointer<any Trait>` among them, two words, and its optional), an offload of a variadic extern or of one passing or returning an optional pointer, or on a target whose word is not 64 bits, a pointer cast to or from an integer narrower than a pointer, an unsupported layout, a `main` returning neither `Void` nor `Int`; a constant is refused at its own spelling, inside an aggregate too | `offload_variadic` |
 
 **Suspension.** The backend's input is coroutine lowering's program
 (`compiler/tests/coro/README.md`), which lowers the frames whose every

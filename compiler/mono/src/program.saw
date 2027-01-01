@@ -59,6 +59,9 @@ public struct MonoItem {
     // requirement.
     glue_type: Int
     decl: Int
+    // The operator, `<=` or `>=`, interned in the texts, that a Float's
+    // `compare` member glue answers, or -1 for every other item.
+    ordering: Int
     // The concrete MIR function, once instantiated, or -1.
     body: Int
     // The item whose body first reached this one, or -1 for a root, and the
@@ -854,6 +857,11 @@ extension MonoProgram {
                 try! out.append(self.dp.bc.mir.tc.target_text(it.decl))
                 try! out.append(" on ")
                 try! out.append(self.dp.bc.mir.tc.type_text_whole(it.glue_type))
+                if it.ordering >= 0 {
+                    try! out.append(" for `")
+                    try! out.append(self.dp.bc.mir.tc.res.name_text(it.ordering))
+                    try! out.append("`")
+                }
                 self.append_context(&var out, k)
             },
             case Extern -> {

@@ -1,12 +1,14 @@
-// refuses: mono.not-yet at 9:5
+// refuses: mono.not-yet at 10:13
 // message: (in the instantiation `order<Float>`)
-// One instance that is two items, called directly and spawned: the refusal,
-// a generic `<=` at `Float`, is reported once, naming it (SL-722 Q3).
+// One instance that is two items, called directly and spawned: the refusal, a
+// `{}` slot beside an interpolated value, is reported once, naming it.
 import std.task.*
 
 func order<T: Comparable>(a: T, b: T) -> Bool {
     yield_now()
-    a <= b
+    let n = 1
+    let s = "{} \{n}"
+    a < b
 }
 
 func main() {

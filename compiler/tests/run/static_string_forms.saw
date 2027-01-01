@@ -1,0 +1,81 @@
+// A String static whose initializer is a literal alone lies in the program's
+// read-only data with the immortal count a literal's block has, so reading it,
+// copying it, lending it, interpolating it, comparing it, matching on it, using
+// it as a key, sending it to a thread and making its bytes a `Data` allocate
+// and release nothing, and no run time code initializes it. The forms: a bare
+// literal, an empty one, a raw one, one with escapes, a NUL and characters past
+// ASCII, a second one of the same text, an array and its repeat, and a struct holding one
+// (SL-121). The same literal in a body is equal to the static.
+// prints: saw
+// prints: 3 0 saw saw
+// prints: copy saw
+// prints: lent 3
+// prints: interpolated <saw> and <>
+// prints: equal true true false
+// prints: matched
+// prints: key 1 2
+// prints: raw a\d{3} 6
+// prints: escaped 24 true
+// prints: nul 3 0
+// prints: wide 13
+// prints: array one two three
+// prints: repeat ab ab
+// prints: struct n 7
+// prints: thread saw 5
+// prints: data 3
+// prints: body true
+import std.data.{Data}
+
+struct Named {
+    name: String
+    id: Int
+}
+
+static NAME: String = "saw"
+static EMPTY: String = ""
+static RAW: String = #"a\d{3}"#
+static ESCAPED: String = "tab\there \"q\" \u{e9} \u{1F600} end"
+static NUL: String = "a\0b"
+static WIDE: String = "héllo wörld"
+static TWIN: String = "saw"
+static WORDS: [String; 3] = ["one", "two", "three"]
+static DOUBLE: [String; 2] = ["ab"; 2]
+static NAMED: Named = Named(name: "n", id: 7)
+
+func show(text: &String) -> Int {
+    text.len()
+}
+
+func main() {
+    print(NAME)
+    print("{} {} {} {}", NAME.len(), EMPTY.len(), NAME, TWIN)
+    let copied = NAME
+    print("copy {}", copied)
+    print("lent {}", show(&NAME))
+    print("interpolated <{NAME}> and <{EMPTY}>")
+    print("equal {} {} {}", NAME == "saw", NAME == TWIN, NAME == EMPTY)
+    match NAME {
+        case "saw" -> print("matched"),
+        case _ -> print("missed")
+    }
+    var counts = Map<String, Int>()
+    counts[NAME] = 1
+    counts[NAME] = 2
+    print("key {} {}", counts.len(), counts.get(NAME)!)
+    print("raw {} {}", RAW, RAW.len())
+    print("escaped {} {}", ESCAPED.len(), ESCAPED.contains("\"q\""))
+    print("nul {} {}", NUL.len(), NUL.byte_at(1))
+    print("wide {}", WIDE.len())
+    print("array {} {} {}", WORDS[0], WORDS[1], WORDS[2])
+    print("repeat {} {}", DOUBLE[0], DOUBLE[1])
+    print("struct {} {}", NAMED.name, NAMED.id)
+    var reader = try! Thread.spawn {
+        let own = NAME
+        own.len() + 2
+    }
+    print("thread {} {}", NAME, reader.join())
+    let data = try! NAME.to_data()
+    print("data {}", data.len())
+    let local = "saw"
+    print("body {}", local == NAME)
+}

@@ -503,11 +503,7 @@ extension LlEmitter {
         }
         if v.kind == EvalKind.Missing {
             if mono.dp.bc.mir.tc.static_initializer(d) >= 0 {
-                if ll_holds_float(&var mono, &var target, t) {
-                    self.refuse_here(&var mono, node, "a static whose initializer holds a Float: the constant evaluator holds no Float value yet (SL-722)")
-                } else {
-                    self.refuse_here(&var mono, node, "a static whose initializer the constant evaluator does not hold is not in the backend slice yet")
-                }
+                self.refuse_here(&var mono, node, "a static whose initializer the constant evaluator does not hold is not in the backend slice yet")
                 return symbol
             }
             try! line.append("[")
@@ -545,8 +541,9 @@ extension LlEmitter {
     }
 
     // Value `v` of type `t` as an LLVM constant whose bytes are its layout's:
-    // an integer, a `Bool`, an atomic's word or a case's tag as an integer
-    // of its size, and a struct, an array or a repeat as a packed run of its
+    // an integer, a `Bool`, a `Float`'s pattern, an atomic's word or a case's
+    // tag as an integer of its size, a `String` as the address of its literal's
+    // bytes, and a struct, an array or a repeat as a packed run of its
     // parts with zeroed padding between them, so no LLVM layout rule moves a
     // part. A value no part of which is set is `zeroinitializer`.
     func static_part(&var self, mono: &var MonoProgram, target: &var Target, v: EvalValue, t: Int,
@@ -558,6 +555,23 @@ extension LlEmitter {
         match v.kind {
             case Integer -> ll_word_constant(l.size, v.bits),
             case Boolean -> ll_word_constant(l.size, v.bits),
+            case Float -> ll_word_constant(l.size, v.bits),
+            case String -> {
+                // A literal's immortal block in the read-only data, as a
+                // literal in a body reads it: the pointer is the bytes'.
+                let bytes = ll_string_bytes(mono.dp.bc.mir.tc.name_text(v.bits))
+                let header = target.literal_header_bytes()
+                let block = self.pooled(&bytes, true, header)
+                var value = StringBuilder()
+                try! value.append("getelementptr inbounds (i8, ptr ")
+                try! value.append(block)
+                try! value.append(", ")
+                try! value.append(self.word)
+                try! value.append(" ")
+                try! value.append(header)
+                try! value.append(")")
+                LlConstant(ty: "ptr", value: value.build(), zero: false, ok: true)
+            },
             case Cell -> ll_word_constant(l.size, v.bits),
             case Address -> {
                 // A `FuncPointer`: the address of the code mono reached from
@@ -1145,33 +1159,6 @@ func ll_array_constant(elements: &Vector<LlConstant>, length: Int, size: Int) ->
         return LlConstant(ty: ty.build(), value: "zeroinitializer", zero: true, ok: true)
     }
     LlConstant(ty: ty.build(), value: value.build(), zero: false, ok: true)
-}
-
-// Whether a value of type `t` holds a Float: is one, or is a struct or an
-// array with one among its parts.
-func ll_holds_float(mono: &var MonoProgram, target: &var Target, t: Int) -> Bool {
-    let l = target.layout(&var mono.dp.bc.mir.tc, t)
-    if l.kind == TargetKind.Float {
-        return true
-    }
-    if l.shape == TargetShape.Array {
-        return ll_holds_float(&var mono, &var target, l.element)
-    }
-    let d = mono.dp.bc.mir.tc.nominal_decl(t)
-    if l.shape != TargetShape.Record || d < 0 {
-        return false
-    }
-    let fields = target_struct_fields(&mono.dp.bc.mir.tc, d)
-    var k = 0
-    while k < fields.len() {
-        let written = mono.dp.bc.mir.tc.sigs[fields[k]].result
-        let member = target_member_type(&var mono.dp.bc.mir.tc, t, written)
-        if ll_holds_float(&var mono, &var target, member) {
-            return true
-        }
-        k = k + 1
-    }
-    false
 }
 
 // Whether `text` ends in `suffix`.

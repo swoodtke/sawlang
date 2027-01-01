@@ -22,7 +22,7 @@ import saweval.program.{EvalEnd, EvalKind, EvalProgram, EvalValue, eval_is_const
 import saweval.report.{eval_rules}
 import sawtypecheck.arith.{TcFault, TcValue, tc_arith_binary, tc_arith_compare, tc_arith_convert,
                                tc_arith_literal, tc_arith_max, tc_arith_min, tc_arith_negative_literal,
-                               tc_arith_shift, tc_arith_unary}
+                               tc_arith_shift, tc_arith_unary, tc_float_bits}
 import sawtypecheck.model.{TC_FLAG_UNSAFE_VAR}
 import sawtypecheck.typeops.{TcClient}
 
@@ -33,6 +33,8 @@ static EVAL_STEP_BUDGET: Int = 100_000
 // evaluation stops.
 static EVAL_RETURNS: Int = -2
 static EVAL_STOPS: Int = -3
+// A binary64's sign bit, as an `Int`'s.
+static EVAL_FLOAT_SIGN: Int = -9223372036854775807 - 1
 
 // The step budget: how many blocks one constant's evaluation may enter.
 public func eval_step_budget() -> Int {
@@ -318,6 +320,13 @@ extension EvalProgram {
                 }
                 EvalValue(kind: EvalKind.Integer, bits: r.bits, ty: t)
             },
+            case Float -> self.float_literal(&mir, f, &text, t, false),
+            case String -> {
+                if not mir.tc.is_string(t) {
+                    return self.not_yet(&mir, f, "a literal of no string type")
+                }
+                EvalValue(kind: EvalKind.String, bits: info.text, ty: t)
+            },
             case Bool -> EvalValue(kind: EvalKind.Boolean, bits: if text.equals("true") { 1 } else { 0 }, ty: t),
             case Unit -> EvalValue(kind: EvalKind.Unit, bits: 0, ty: t),
             case Builtin -> {
@@ -341,6 +350,29 @@ extension EvalProgram {
             },
             case _ -> self.not_yet(&mir, f, "a constant of a type the evaluator does not hold")
         }
+    }
+
+    // THE FLOAT LEAF FUNNEL: a Float literal's value, or with `negated` the
+    // value of its minus, the one Float arithmetic a constant holds. The bits
+    // are `tc_float_bits`', the funnel every other float literal goes through,
+    // so a static's value is the literal's anywhere else. The minus flips the
+    // sign bit, which is exact for every value, a NaN and a zero included.
+    // ENTRY POINTS:
+    //     constant
+    //     unary
+    func float_literal(&var self, mir: &MirProgram, f: Int, text: &String, t: Int, negated: Bool) -> EvalValue {
+        if not mir.tc.is_float(t) {
+            return self.not_yet(&mir, f, "a literal of no float type")
+        }
+        let m = tc_float_bits(&text)
+        if m.fault == TcFault.NotConstant {
+            return self.fault(&mir, f, m.fault, m.bits, t)
+        }
+        var bits = m.bits
+        if negated {
+            bits = bits ^ EVAL_FLOAT_SIGN
+        }
+        EvalValue(kind: EvalKind.Float, bits: bits, ty: t)
     }
 
     // THE FUNCTION-ADDRESS FUNNEL: a `FuncPointer<F>` in a constant, of type
@@ -441,6 +473,10 @@ extension EvalProgram {
         let op = mir.tc.name_text(rv.op)
         let o = mir.lists[rv.first]
         let info = mir.operands[o]
+        if op.equals("-") && info.kind == MirOperandKind.Const && info.const_kind == MirConstKind.Float {
+            let text = mir.tc.name_text(info.text)
+            return self.float_literal(&mir, f, &text, info.ty, true)
+        }
         if op.equals("-") && info.kind == MirOperandKind.Const && info.const_kind == MirConstKind.Int {
             let text = mir.tc.name_text(info.text)
             let m = tc_arith_literal(&text)

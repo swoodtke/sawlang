@@ -1,0 +1,5 @@
+// refuses: static.not-constant at 5:21
+// message: the compiler does no arithmetic on a `Float`
+// A Float static is a literal, a negated literal or an aggregate of them; a product of two literals is refused, with what to write instead (SL-722).
+
+static TAU: Float = 2.0 * 3.14

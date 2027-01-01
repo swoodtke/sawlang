@@ -1,0 +1,11 @@
+// refuses: export.c-abi at 7:29
+// message: is not a C-ABI-safe data layout
+// a struct with a `String` field is refused as the `String` itself is (SL-121)
+
+struct Named { name: String, id: Int }
+
+@export("the_named") static NAMED: Named = Named(name: "n", id: 7)
+
+func main() {
+    print(NAMED.id)
+}

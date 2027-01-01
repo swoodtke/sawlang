@@ -1,4 +1,5 @@
-// refuses: static.not-constant at 4:23
-// an interpolation in a static's initializer: a `String` is never a constant (SL-493)
+// refuses: static.not-constant at 5:23
+// an interpolation in a static's initializer: a `String` is a constant only as a literal on its own (SL-493)
+// message: a `String` is a constant only as a literal on its own
 
 static NAME: String = "v{1}"

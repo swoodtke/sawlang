@@ -1,0 +1,5 @@
+// refuses: static.not-constant at 5:22
+// message: the compiler does no arithmetic on a `Float`
+// A comparison of Floats is refused as their arithmetic is (SL-722).
+
+static BELOW: Bool = 1.0 < 2.0

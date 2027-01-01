@@ -408,7 +408,8 @@ public struct MirCall {
     drive: MirDriveForm
     // The operator, `<=` or `>=`, that a `compare` call was desugared from,
     // interned in the texts; -1 for every other call. Its answer over a NaN
-    // is unruled, so mono refuses such a call at `Float` (SL-722 Q3).
+    // is `false`, so mono answers such a call at `Float` with glue that makes
+    // the operator's test fail for an unordered pair (SL-722).
     ordering_operator: Int
     // The type a copy the source never writes as a call duplicates, when
     // this call is that copy's hook; -1 for every other call. Its suspension

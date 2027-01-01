@@ -49,8 +49,9 @@ literal, `[v; N]`, `Atomic(<int>)` as a part, and an earlier static as a
 whole part, an alias's construction keeping its parts. A `FuncPointer` is a
 function's address, from a named function or a coerced closure literal, an
 opaque constant it neither compares nor folds, which the backend writes as
-the code's symbol (`function_address` in interp.saw). It holds no Float
-value yet (SL-722). `sizeof<T>()` and `alignof<T>()` of a type the target alone
+the code's symbol (`function_address` in interp.saw). A Float is held
+as its binary64 bits, from a literal or a negated one and nothing else: no
+arithmetic over floats runs here (`float_literal` in interp.saw). `sizeof<T>()` and `alignof<T>()` of a type the target alone
 lays out, an integer, `Bool`, `Float`, `String` or a raw pointer, are the
 scalar layout function's answer (`TcProgram.scalar_layout`, which typecheck's
 fold reads too; `compiler/target/tests/scalar_layout.saw` holds it to the
