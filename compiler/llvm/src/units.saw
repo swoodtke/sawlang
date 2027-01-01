@@ -9,6 +9,7 @@
 // what the plan does not name.
 
 import sawcoro.program.{CoroPoint}
+import sawllvm.debug.{ll_debug_file_name}
 import sawllvm.module.{ll_closure_release_symbol, ll_code_thunk_symbol, ll_descriptor_symbol, ll_heap_called,
                        ll_offload_thunk_symbol, ll_resume_symbol, ll_static_symbol, ll_symbol,
                        ll_thread_trampoline_symbol, ll_value_thunk_symbol}
@@ -24,10 +25,15 @@ public static LL_UNIT_COPY: Int = -2
 // The units a split build compiles, by name, and by symbol the unit each
 // definition the plan places is in. Unit `shared` holds the whole-program
 // pieces and every definition the splitter finds no other home for.
+// `files` is, per unit, the path its module's source file has in the line
+// tables (`std/panic.saw`), or "" for a unit that is the program's own: the
+// whole-program unit and the entry module's. A unit with a path writes it as
+// the file of its compile unit, so that its text does not name the program.
 // `exports` holds the C symbol of each `@export`, function or static, in
 // declaration order: what a link that optimises across the units keeps global.
 public struct LlUnitPlan {
     names: Vector<String>
+    files: Vector<String>
     owners: Map<String, Int>
     shared: Int
     exports: Vector<String>
@@ -38,7 +44,7 @@ extension LlUnitPlan: NoCopy {}
 extension LlUnitPlan {
     // The plan of a whole-module build, which names no unit.
     public init() -> LlUnitPlan {
-        LlUnitPlan(names: Vector<String>(), owners: Map<String, Int>(), shared: 0, exports: Vector<String>())
+        LlUnitPlan(names: Vector<String>(), files: Vector<String>(), owners: Map<String, Int>(), shared: 0, exports: Vector<String>())
     }
 }
 
@@ -59,6 +65,7 @@ public func ll_unit_plan(mono: &MonoProgram, points: &Vector<CoroPoint>) -> LlUn
     var plan = LlUnitPlan()
     let heap_called = ll_heap_called(&points)
     try! plan.names.push("-program")
+    try! plan.files.push("")
     var by_module = Vector<Int>()
     var m = 0
     while m < mono.dp.bc.mir.tc.res.module_count() {
@@ -162,6 +169,7 @@ func ll_module_unit(plan: &var LlUnitPlan, by_module: &var Vector<Int>, mono: &M
     }
     let u = plan.names.len()
     try! plan.names.push(mono.dp.bc.mir.tc.res.module_name(m))
+    try! plan.files.push(if m == mono.dp.bc.mir.tc.entry_module_index() { "" } else { ll_debug_file_name(&mono, m) })
     by_module[m] = u
     u
 }

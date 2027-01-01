@@ -3234,6 +3234,31 @@ def check_object_cache(failures, counts):
     expect(sawc(["-O0", "-g0"], "override", extra={"CCC_OVERRIDE_OPTIONS": "# +-O1"}),
            "a build under CCC_OVERRIDE_OPTIONS", False, "override")
     checked += 5
+    # A different program with line tables takes std's units from the cache the
+    # first one filled: a std unit's text names its own file, never the
+    # program's entry file, in the glue of a type no source declares too.
+    with open(os.path.join(work, "other.saw"), "w") as fh:
+        fh.write(CODEGEN_UNITS_MAIN.replace('    print("unit")\n}', '    print("unit")\n    var pairs = Vector<((Int) -> Int, Int)>()\n'
+                                            '    try! pairs.push(({ x in x + 1 }, 1))\n    print(pairs.len())\n}'))
+    other = units(subprocess.run([build.SAWC, "build", "--time-stages", "--codegen-units=module"] + target_flags()
+                                 + ["-O0", "-g", "other.saw", "-o", os.path.join(work, "other")], cwd=work,
+                                 capture_output=True, text=True, timeout=BUILD_TIMEOUT,
+                                 env=environment(cache, {"SAWC_KEEP_UNITS": "1"})),
+                  "a different program's -O0 -g build")
+    if other is not None and not other.get("std.panic"):
+        failures.append("run object cache: a different program's build does not take `std.panic` from the cache "
+                        "(cached: %r)" % sorted(u for u, c in other.items() if c))
+    named = {}
+    for path in sorted(glob.glob(os.path.join(work, "other.units", "*.ll"))):
+        with open(path) as fh:
+            text = fh.read()
+        unit = re.search(r'^source_filename = "([^"]*)"', text, re.M)
+        named[unit.group(1) if unit else path] = '"other.saw"' in text
+    if other is not None and ("std.vector" not in named or not named.get("other")):
+        failures.append("run object cache: the units kept are not those of a different program: %r" % sorted(named))
+    for unit in sorted(u for u, names in named.items() if names and u not in ("other", "-program")):
+        failures.append("run object cache: the text of `%s` names the program's entry file" % unit)
+    checked += 1
     # An edit to one module misses its unit and only it.
     path, old, new, module = UNIT_STABILITY_EDITS[0]
     with open(helper, "w") as fh:

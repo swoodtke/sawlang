@@ -149,7 +149,9 @@ JSON, which `tools/sawdoc.py html|page|pdf` renders.
   `tools/gate_report.py`, `tools/leaks_probe.py`,
   `tools/suite_lock.sh`, `.sawtracker/`), or when the changed paths are
   unknown. The gate builds sawc once, then runs the short parts first: the
-  grammar, freestanding, corpusdiff, blade, fixpoint, then the compiler tests.
+  grammar, freestanding, corpusdiff, fixpoint, then the compiler tests with
+  the blade lane beside them, both under one worker budget (Blade's output is
+  printed whole when it ends).
   Before those, on macOS, it probes `leaks`; a hung one fails the gate at once,
   naming the developer-tools authorization prompt to accept on the machine's
   screen (`tools/leaks_probe.py`, SL-1359). Each failed part's own failures

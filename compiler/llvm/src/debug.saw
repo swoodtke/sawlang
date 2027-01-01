@@ -30,10 +30,13 @@ static LL_DEBUG_TYPE_DEPTH: Int = 16
 
 // The fixed nodes `debug_metadata` writes: the compile unit, the one
 // subroutine type every subprogram shares, the two module flags and the
-// type's empty list. Every other node is numbered from `LL_DEBUG_FIRST`.
+// type's empty list, and the file of the compile unit and of every function no
+// source declares, which the splitter rewrites per unit
+// (`ll_split_write_file`). Every other node is numbered from `LL_DEBUG_FIRST`.
 static LL_DEBUG_CU: Int = 0
 static LL_DEBUG_TYPE: Int = 1
-public static LL_DEBUG_FIRST: Int = 5
+public static LL_DEBUG_FILE: Int = 5
+public static LL_DEBUG_FIRST: Int = 6
 
 extension LlEmitter {
     // THE LOCATION FUNNEL: which source position the instructions `put`
@@ -61,11 +64,8 @@ extension LlEmitter {
         if node >= 0 {
             m = mono.dp.bc.mir.tc.node_module(node)
         }
-        if m < 0 {
-            m = mono.dp.bc.mir.tc.entry_module_index()
-        }
-        let file = self.debug_file(&mono, m)
-        // Glue is in its type's declaring file (the entry file for a type no
+        let file = if m < 0 { LL_DEBUG_FILE } else { self.debug_file(&mono, m) }
+        // Glue is in its type's declaring file (`LL_DEBUG_FILE` for a type no
         // declaration names, a tuple of builtins) at line 0, as the
         // backend's artificial functions are: each unit using it holds a
         // copy, which a line would tie to the lines of another module.
@@ -261,10 +261,10 @@ extension LlEmitter {
         out.build()
     }
 
-    // An artificial subprogram for the function defined as `symbol`, in the
-    // entry file.
+    // An artificial subprogram for the function defined as `symbol`, in
+    // `LL_DEBUG_FILE`.
     func debug_artificial_scope(&var self, mono: &MonoProgram, symbol: String) -> Int {
-        let file = self.debug_file(&mono, mono.dp.bc.mir.tc.entry_module_index())
+        let file = LL_DEBUG_FILE
         let id = self.debug_id()
         var text = StringBuilder()
         try! text.append("!")
@@ -323,11 +323,10 @@ extension LlEmitter {
             return ""
         }
         let entry = mono.dp.bc.mir.tc.entry_module_index()
-        let file = self.debug_file(&mono, entry)
         var out = StringBuilder()
         try! out.append("\n\n!llvm.dbg.cu = !\{!0\}\n!llvm.module.flags = !\{!2, !3\}\n")
         try! out.append("!0 = distinct !DICompileUnit(language: DW_LANG_C99, file: !")
-        try! out.append(file)
+        try! out.append(LL_DEBUG_FILE)
         try! out.append(", producer: \"sawc\", isOptimized: ")
         try! out.append(if self.dbg_optimized { "true" } else { "false" })
         try! out.append(", runtimeVersion: 0, emissionKind: LineTablesOnly)\n")
@@ -335,6 +334,9 @@ extension LlEmitter {
         try! out.append("!2 = !\{i32 7, !\"Dwarf Version\", i32 4\}\n")
         try! out.append("!3 = !\{i32 2, !\"Debug Info Version\", i32 3\}\n")
         try! out.append("!4 = !\{null\}\n")
+        try! out.append("!5 = !DIFile(filename: \"")
+        try! out.append(ll_quoted(ll_debug_file_name(&mono, entry)))
+        try! out.append("\", directory: \".\")\n")
         try! out.append(self.dbg_meta.build())
         out.build()
     }
@@ -471,7 +473,7 @@ func ll_debug_clamp(n: Int) -> Int {
 // name, and every other module's name as a path, `std/vector.saw`,
 // `sawparse/api.saw`, `modules/helper.saw`. Both are fixed by the program
 // alone, never by where its files sit.
-func ll_debug_file_name(mono: &MonoProgram, m: Int) -> String {
+public func ll_debug_file_name(mono: &MonoProgram, m: Int) -> String {
     var name = StringBuilder()
     if m == mono.dp.bc.mir.tc.entry_module_index() {
         let path = mono.dp.bc.mir.tc.res.module_file(m)

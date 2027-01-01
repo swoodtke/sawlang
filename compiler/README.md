@@ -289,8 +289,12 @@ own. A definition no module owns, which any module's use can call into being
 copy; a `private unnamed_addr constant` is copied too. Within a unit,
 definitions are in symbol order, `@.bytes.N` and metadata are numbered in the
 order the unit names them, every `internal` definition is `hidden`, and glue's
-line tables sit at line 0 of its type's declaring file (the entry file for a
-tuple of builtins), never at a line another module's edit can move. So an edit to one module leaves every other module's unit
+line tables sit at line 0 of its type's declaring file (the unit's own file for
+a tuple of builtins), never at a line another module's edit can move. A unit
+that is not the entry's names its own source path (`std/panic.saw`) as its
+compile unit's file, so its text is the same in every program that holds the
+same definitions of it, and its cached object in those built from one working
+directory (the key holds it). So an edit to one module leaves every other module's unit
 `.ll` byte for byte as it was, with two exceptions: a module that starts or
 stops using a generic instance, `Vector<Foo>.push` say, changes its
 template's unit, and the program unit changes when the backtrace table does

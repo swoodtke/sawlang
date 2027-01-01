@@ -6,7 +6,8 @@
 `build.sh` bootstraps the venv and holds the suite lock around this script,
 passing the time it waited for the lock in `SAW_GATE_LOCK_WAIT`. Every part
 runs sawc, the self-hosted compiler, which the gate builds first, once. The
-parts run from cheapest to dearest, sawc's own tests last. Those run unless no
+parts run from cheapest to dearest, sawc's own tests last, beside Blade's
+lane. The compiler tests run unless no
 compiler test reads any changed path (`UNREAD_BY_COMPILER_TESTS`); each other
 part runs only when a changed path is one it reads (`SUITE_INPUTS`); without
 the full grammar corpus, each changed .saw file gets that check on its own
@@ -24,6 +25,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -32,6 +34,7 @@ sys.path.append(os.path.join(REPO, "tools"))
 
 import build  # noqa: E402
 import child_groups  # noqa: E402
+import gate_jobs  # noqa: E402
 import gate_report  # noqa: E402
 import leaks_probe  # noqa: E402
 
@@ -40,6 +43,9 @@ GATE_DEFINITION = ("build.sh", "tools/patch_gate.py", "tools/gate_report.py", "t
                    "tools/suite_lock.sh", ".sawtracker/")
 
 COMPILER_TESTS = "compiler tests"
+# The two parts that run side by side, under one worker budget (`_run_beside`).
+BLADE = "blade"
+BESIDE = (BLADE, COMPILER_TESTS)
 # The part that reads text alone and ends a gate at once, before the build, when
 # a ledger row stands twice: the rest of the run would cost most of an hour.
 LEDGERS = "ledgers"
@@ -341,7 +347,8 @@ def run_gate(decisions, extra_env, probe=None, sawc_build=SAWC_BUILD):
     when one fails no part runs: on macOS, when the compiler tests with their
     leak checks are selected, `probe` (`leaks_probe.problem`), and the one
     build of sawc, and the `ledgers` part, which reads text alone. Past them
-    every selected part runs, whatever the others did."""
+    every selected part runs, whatever the others did; Blade and the compiler
+    tests, when both run, at the same time (`_run_parts`)."""
     tests_start = time.time()
     results, failed = [], []
     selected = [name for name, run, _, _ in decisions if run]
@@ -364,26 +371,84 @@ def run_gate(decisions, extra_env, probe=None, sawc_build=SAWC_BUILD):
             results.append(_run_named(name, commands, extra_env, failed))
     if selected and not failed:
         results.append(_run_named(*sawc_build, extra_env, failed))
-    blocked = bool(failed)
-    for name, run, _, commands in decisions:
-        if name == LEDGERS and run:
-            continue
-        if not run:
-            results.append("%s skipped" % name)
-        elif blocked:
-            results.append("%s not run" % name)
-        else:
-            results.append(_run_named(name, commands, extra_env, failed))
+    results.extend(_run_parts(decisions, extra_env, failed, bool(failed)))
     print(gate_report.reprint(failed), end="")
     print("gate: " + "; ".join(results))
     print("gate: time: %s; tests %s" % (lock_wait(), duration(time.time() - tests_start)))
     return 1 if failed else 0
 
 
-def _run_named(name, commands, extra_env, failed):
+def _run_parts(decisions, extra_env, failed, blocked):
+    """The summary entry of each part but the ledgers, in the plan's order.
+    The parts run one after another, but for Blade and the compiler tests when
+    both are selected and the budget has a token to spare: those two run last,
+    side by side (`_run_beside`). Every part draws on the one budget made
+    here, so the gate keeps no more workers busy than a serial one."""
+    entries = {}
+    runnable = []
+    for name, run, _, commands in decisions:
+        if name == LEDGERS and run:
+            continue
+        if not run:
+            entries[name] = "%s skipped" % name
+        elif blocked:
+            entries[name] = "%s not run" % name
+        else:
+            runnable.append((name, commands))
+    beside = [part for part in runnable if part[0] in BESIDE]
+    paired = len(beside) == len(BESIDE) and gate_jobs.jobs() >= 2
+    with gate_jobs.budget():
+        for name, commands in runnable:
+            if not (paired and name in BESIDE):
+                entries[name] = _run_named(name, commands, extra_env, failed)
+        if paired:
+            entries.update(_run_beside(beside, extra_env, failed))
+    return [entries[name] for name, run, _, _ in decisions if not (name == LEDGERS and run)]
+
+
+def _run_beside(parts, extra_env, failed):
+    """{name: summary entry} of Blade and the compiler tests run at once. The
+    compiler tests take the process's own token and Blade one of the
+    budget's, taken before either starts, so that the compiler tests' pools
+    cannot hold them all. Blade's output is printed whole when it ends and the
+    compiler tests' as it comes, both in whole lines. Their failures join
+    `failed` in the plan's order; an error in Blade's thread is raised after
+    the compiler tests end."""
+    lock = threading.Lock()
+    rows = {name: [] for name, _ in parts}
+    entries = {}
+    errors = []
+    token = gate_jobs.acquire()
+
+    def blade(commands):
+        try:
+            entries[BLADE] = _run_named(BLADE, commands, extra_env, rows[BLADE], quiet=True, lock=lock)
+        except BaseException as e:  # raised once the compiler tests have ended
+            errors.append(e)
+        finally:
+            gate_jobs.release(token)
+
+    by_name = dict(parts)
+    thread = threading.Thread(target=blade, args=(by_name[BLADE],), daemon=True)
+    thread.start()
+    try:
+        entries[COMPILER_TESTS] = _run_named(COMPILER_TESTS, by_name[COMPILER_TESTS], extra_env, rows[COMPILER_TESTS],
+                                             lock=lock)
+    finally:
+        thread.join()
+    for name, _ in parts:
+        failed.extend(rows[name])
+    if errors:
+        raise errors[0]
+    return entries
+
+
+def _run_named(name, commands, extra_env, failed, quiet=False, lock=None):
     """Runs one part: its summary entry, and a row added to `failed` when it
-    fails."""
-    print("gate: ---- %s ----" % name, flush=True)
+    fails. A `quiet` part prints its header and its whole output when it ends
+    instead (`_run_beside`)."""
+    if not quiet:
+        print("gate: ---- %s ----" % name, flush=True)
     start = time.time()
     log, shown = _log_path(name)
     record = log + ".failures"
@@ -393,7 +458,11 @@ def _run_named(name, commands, extra_env, failed):
     env = dict(os.environ)
     env.update(extra_env)
     env[gate_report.VARIABLE] = record
-    code = run_part(commands, env, lambda command, env: _start(command, env, log))
+    code = run_part(commands, env, lambda command, env: _start(command, env, log, not quiet, lock))
+    if quiet:
+        with lock:
+            print("gate: ---- %s ----" % name, flush=True)
+            gate_report.show(log)
     if code != 0:
         failed.append((name, code, record, log, shown))
     return "%s %s (%s)" % (name, "passed" if code == 0 else "FAILED, exit %d" % code, duration(time.time() - start))
@@ -406,9 +475,17 @@ def _log_path(name):
     return path, os.path.relpath(path, REPO)
 
 
-def _start(command, env, log):
-    """The one place a part's command becomes a process; its exit code."""
-    return gate_report.run_logged([sys.executable] + command, REPO, env, log)
+def _start(command, env, log, echo=True, lock=None):
+    """The one place a part's command becomes a process; its exit code. The
+    process is in the gate's group and recorded, so that a TERM to the gate
+    ends each part running, with the grace a runner needs for its own
+    children."""
+    return gate_report.run_logged([sys.executable] + command, REPO, env, log, echo=echo, lock=lock,
+                                  launch=_launch, forget=child_groups.forget)
+
+
+def _launch(argv, **popen_kw):
+    return child_groups.start_in_group(argv, child_groups.RUNNER_GRACE_SECONDS, **popen_kw)
 
 
 def run_part(commands, env, start):

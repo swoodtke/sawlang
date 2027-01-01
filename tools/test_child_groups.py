@@ -64,6 +64,19 @@ open("%s.%d.ready" % (sys.argv[0], os.getpid()), "w").close()
 time.sleep(600)
 """
 
+# A part of the patch gate as run.py or blade_lane.py is one: a runner with a
+# handler that ends the child it started, in a group of its own. Its own pid and
+# its child's are marked.
+PART_PY = """import os, sys
+sys.path.insert(0, %r)
+import child_groups
+child_groups.install()
+child = child_groups.start(["sleep", "600"])
+for pid in (os.getpid(), child.pid):
+    open("%%s.%%d.ready" %% (sys.argv[0], pid), "w").close()
+child.wait()
+""" % os.path.join(REPO, "tools")
+
 STEP_OUT = os.path.join(REPO, ".build", "compiler-tests-steps")
 
 # runner -> (the grace it gives its children; how the case knows they run:
@@ -87,6 +100,10 @@ RUNNERS = {
     "start_race_in_group": (child_groups.GRACE_SECONDS, "gap", None),
     # The same run.py, its whole group KILLed: the steps in it go too.
     "run_steps_kill": (child_groups.RUNNER_GRACE_SECONDS, "kill", None),
+    # patch_gate.run_gate with Blade and the compiler tests side by side, a TERM
+    # to the gate's own pid alone: both parts, and what they started, end, and
+    # the gate exits 143.
+    "patch_gate": (child_groups.RUNNER_GRACE_SECONDS, "gate", None),
     "recognizer_workers": (0.0, "group", None),
     "fixpoint_twin": (0.0, "group", None),
 }
@@ -170,6 +187,14 @@ def drive(runner, work, pidfile):
         _drive_start_race(work, os.path.join(work, "hang_alone") if alone else hang,
                           child_groups.start_in_group if alone else child_groups.start)
         return
+    if runner == "patch_gate":
+        sys.path.insert(0, os.path.join(REPO, "tools"))
+        import patch_gate
+        patch_gate.LOGS = os.path.join(work, "logs")
+        part = [[os.path.join(work, "part.py")]]
+        patch_gate.run_gate([("blade", True, "test", part), ("compiler tests", True, "test", part)], {},
+                            probe=lambda: None, sawc_build=("sawc build", [[os.path.join(work, "quick.py")]]))
+        return
     if runner == "battery":
         child_groups.start([hang]).wait()
     if runner in ("oracle_run", "oracle_build"):
@@ -212,8 +237,8 @@ def _ready(kind, work, pidfile, steps_before):
     if kind == "gap":
         # The first child runs, its parent has not recorded it yet.
         return os.path.exists(os.path.join(work, "gap")) and bool(_marked(work))
-    if kind == "group":
-        return len([n for n in os.listdir(work) if n.endswith(".ready")]) >= 2
+    if kind in ("group", "gate"):
+        return len([n for n in os.listdir(work) if n.endswith(".ready")]) >= (4 if kind == "gate" else 2)
     if kind in ("steps", "kill"):
         return bool(_step_results() - steps_before)
     return any(os.path.exists(os.path.join(work, "hang.%d.ready" % p)) for p in _recorded(pidfile))
@@ -221,7 +246,7 @@ def _ready(kind, work, pidfile, steps_before):
 
 def _setup(work):
     for name, text in (("hang", HANG), ("hang_in_group", HANG_IN_GROUP), ("hang.py", HANG_PY),
-                       ("hang_alone", HANG_ALONE)):
+                       ("hang_alone", HANG_ALONE), ("part.py", PART_PY), ("quick.py", "")):
         path = os.path.join(work, name)
         with open(path, "w") as fh:
             fh.write(text)
@@ -276,7 +301,10 @@ def _group_verdict(driver, kind, grace, work):
     """The TERM must end the runner and, within the slack after it, every
     process left in its group, and every marked child, wherever its group."""
     at_term = _members(driver.pid)
-    child_groups.kill(driver, signal.SIGTERM)
+    if kind == "gate":
+        child_groups.signal_process(driver.pid, signal.SIGTERM)
+    else:
+        child_groups.kill(driver, signal.SIGTERM)
     limit = grace + SLACK_SECONDS
     try:
         rc = driver.wait(timeout=limit)
@@ -293,8 +321,8 @@ def _group_verdict(driver, kind, grace, work):
     escaped = [p for p in marked if _pid_alive(p)]
     if escaped:
         return "child(ren) %s left the runner's group and outlived the TERM" % escaped, escaped
-    if kind == "steps" and rc != 143:
-        return "run.py exited %s, not 143" % rc, []
+    if kind in ("steps", "gate") and rc != 143:
+        return "the runner exited %s, not 143" % rc, []
     return None, []
 
 
@@ -341,7 +369,7 @@ def _verdict(driver, kind, grace, work, pidfile, steps_before):
         time.sleep(1.0)
     if kind == "kill":
         return _kill_verdict(driver)
-    if kind in ("group", "steps", "gap"):
+    if kind in ("group", "steps", "gap", "gate"):
         return _group_verdict(driver, kind, grace, work)
     pids = [p for p in _recorded(pidfile) if _alive(p)]
     child_groups.kill(driver, signal.SIGTERM)

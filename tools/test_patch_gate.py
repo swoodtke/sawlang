@@ -54,6 +54,7 @@ import child_groups  # noqa: E402
 import patch_gate  # noqa: E402
 import commentlint  # noqa: E402
 import docverify  # noqa: E402
+import gate_jobs  # noqa: E402
 import gate_report  # noqa: E402
 import leaks_probe  # noqa: E402
 import run_lane  # noqa: E402
@@ -381,6 +382,115 @@ def check_run_order():
     code, out = gate_run([("one", say % 0), ("ledgers", "pass"), ("two", say % 0)])
     check(code == 0 and re.findall(r"^gate: ---- (.*) ----$", out, re.M) == ["ledgers", "sawc build", "one", "two"],
           "a clean ledger check does not come first:\n%s" % out)
+
+
+# A stand-in part that waits, up to 30 s, for the file `other` to appear after
+# writing `mine`: it passes only when the other part runs at the same time.
+MEET = """
+import time
+open(%r, 'w').close()
+for _ in range(300):
+    if os.path.exists(%r):
+        break
+    time.sleep(0.1)
+else:
+    print('the other part never started')
+    sys.exit(1)
+"""
+
+# The compiler tests' stand-in under a budget of two workers: Blade holds the
+# one token there is, which comes back once Blade's output is printed. It
+# leaves a line half written over that time, and its last one without an end.
+HALF_LINE = """
+import gate_jobs
+if gate_jobs.try_acquire() is not None:
+    print('there is a worker too many')
+    sys.exit(1)
+print('the first half', end='', flush=True)
+for _ in range(300):
+    if gate_jobs.try_acquire() is not None:
+        break
+    time.sleep(0.1)
+else:
+    print('the worker did not come back')
+    sys.exit(1)
+print(' and the second')
+print('an end with no newline', end='')
+"""
+
+
+def check_run_beside():
+    """Blade and the compiler tests run at the same time under one budget of
+    workers, Blade's output is printed whole when it ends, each one's failures
+    are recorded, and either one red makes the gate red. With a budget of one
+    worker they run one after the other. Blade holds one worker until its
+    output is printed, and no line of one is split by the other's."""
+    saved = {name: os.environ.get(name) for name in ("SAW_GATE_JOBS", gate_jobs.TOKENS)}
+    os.environ["SAW_GATE_JOBS"] = "2"
+    os.environ.pop(gate_jobs.TOKENS, None)
+    try:
+        with tempfile.TemporaryDirectory() as meet:
+            blade_mark = os.path.join(meet, "blade")
+            tests_mark = os.path.join(meet, "tests")
+            budget = os.path.join(meet, "budget")
+            tokens = "open(%r + os.getpid().__str__(), 'w').write(os.environ.get('SAW_GATE_TOKENS', 'none'))\n" % budget
+            blade = (tokens + (MEET % (blade_mark, tests_mark))
+                     + "for k in range(4):\n    print('blade line %d' % k, flush=True)\n    time.sleep(0.3)\n")
+            tests = (tokens + (MEET % (tests_mark, blade_mark))
+                     + "for k in range(8):\n    print('tests line %d' % k, flush=True)\n    time.sleep(0.15)\n")
+            code, out = gate_run([("blade", blade), ("fixpoint", "print('fixpoint ran')"), ("compiler tests", tests)])
+            lines = out.splitlines()
+            check(code == 0 and "never started" not in out, "blade and the compiler tests do not run together:\n%s" % out)
+            check(re.findall(r"^gate: ---- (.*) ----$", out, re.M).count("blade") == 1
+                  and out.index("fixpoint ran") < out.index("tests line 0"),
+                  "a part beside another runs before the others, or its header is not once:\n%s" % out)
+            at = [k for k, l in enumerate(lines) if l.startswith("blade line")]
+            check(len(at) == 4 and at == list(range(at[0], at[0] + 4)) and lines[at[0] - 1] == "gate: ---- blade ----",
+                  "blade's output is not printed whole after its header:\n%s" % out)
+            held = {open(os.path.join(meet, f)).read() for f in os.listdir(meet) if f.startswith("budget")}
+            check(len(held) == 1 and held != {"none"}, "the two parts do not draw on one budget: %r" % held)
+            check(re.search(r"^gate: .*blade passed \(\d+s\); fixpoint passed \(\d+s\); compiler tests passed", out, re.M),
+                  "the summary is not in the plan's order:\n%s" % out)
+            for name in os.listdir(meet):
+                os.remove(os.path.join(meet, name))
+            code, out = gate_run([("blade", (MEET % (blade_mark, tests_mark)) + "time.sleep(0.5)\nprint('blade line')"),
+                                  ("compiler tests", (MEET % (tests_mark, blade_mark)) + HALF_LINE)])
+            check(code == 0, "blade does not hold one worker for as long as it runs:\n%s" % out)
+            check("blade line\n" in out and "the first half and the second\n" in out and "an end with no newline" in out,
+                  "a line of one part is split by the other's, or a last one is lost:\n%s" % out)
+            for name in os.listdir(meet):
+                os.remove(os.path.join(meet, name))
+            # Both red, each with its own failure; then one red beside a green one.
+            red = "gate_report.record(%r)\nsys.exit(1)"
+            code, out = gate_run([("blade", (MEET % (blade_mark, tests_mark)) + red % "blade case one is red"),
+                                  ("compiler tests", (MEET % (tests_mark, blade_mark)) + red % "tests case two is red")])
+            check(code == 1 and "blade FAILED: 1 failure;" in out and "compiler tests FAILED: 1 failure;" in out
+                  and "blade case one is red" in out and "tests case two is red" in out
+                  and re.search(r"blade FAILED, exit 1 \(\d+s\); compiler tests FAILED, exit 1", out),
+                  "two failed parts side by side are not both reported:\n%s" % out)
+            for name in os.listdir(meet):
+                os.remove(os.path.join(meet, name))
+            code, out = gate_run([("blade", (MEET % (blade_mark, tests_mark)) + red % "blade case one is red"),
+                                  ("compiler tests", MEET % (tests_mark, blade_mark))])
+            check(code == 1 and re.search(r"blade FAILED, exit 1 \(\d+s\); compiler tests passed", out)
+                  and "blade case one is red" in out, "a red Blade beside green tests is green:\n%s" % out)
+            for name in os.listdir(meet):
+                os.remove(os.path.join(meet, name))
+            code, out = gate_run([("blade", MEET % (blade_mark, tests_mark)),
+                                  ("compiler tests", (MEET % (tests_mark, blade_mark)) + "sys.exit(1)")])
+            check(code == 1 and re.search(r"blade passed \(\d+s\); compiler tests FAILED, exit 1", out),
+                  "a red compiler test beside a green Blade is green:\n%s" % out)
+        # One worker: the parts take turns, Blade first, each with its own header.
+        os.environ["SAW_GATE_JOBS"] = "1"
+        code, out = gate_run([("blade", "print('blade ran')"), ("compiler tests", "print('tests ran')")])
+        check(code == 0 and re.findall(r"^gate: ---- (.*) ----$", out, re.M) == ["sawc build", "blade", "compiler tests"]
+              and out.index("blade ran") < out.index("tests ran"), "a budget of one does not serialize the parts:\n%s" % out)
+    finally:
+        for name, value in saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
 
 
 def check_leaks_probe():
@@ -1055,6 +1165,7 @@ def main():
     check_default_probe()
     check_pick()
     check_run_order()
+    check_run_beside()
     check_leaks_probe()
     check_run_part()
     check_gate_cache()

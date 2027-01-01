@@ -65,5 +65,6 @@ checked.3:
 !7 = !DILocation(line: 8, column: 1, scope: !0)
 !8 = !DIFile(filename: "panic_lines.saw", directory: ".")
 !9 = !DISubroutineType(types: !11)
-!10 = distinct !DICompileUnit(language: DW_LANG_C99, file: !8, producer: "sawc", isOptimized: false, runtimeVersion: 0, emissionKind: LineTablesOnly)
+!10 = distinct !DICompileUnit(language: DW_LANG_C99, file: !12, producer: "sawc", isOptimized: false, runtimeVersion: 0, emissionKind: LineTablesOnly)
 !11 = !{null}
+!12 = !DIFile(filename: "panic_lines.saw", directory: ".")

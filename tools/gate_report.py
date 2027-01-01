@@ -11,12 +11,14 @@ ENTRY POINTS:
   record_all
   line
   run_logged
+  write
+  show
   reprint
 """
+import contextlib
 import json
 import os
 import re
-import shutil
 import signal
 import subprocess
 import sys
@@ -63,23 +65,33 @@ def line(text, group=None):
     return json.dumps([group, text]) + "\n"
 
 
-def run_logged(argv, cwd, env, log, signalled=lambda: None):
+def run_logged(argv, cwd, env, log, signalled=lambda: None, echo=True, lock=None, launch=None, forget=None):
     """`argv`'s exit code, its output appended to `log` and passed on from
     there as it comes: a pipe would stay open, and hold the caller, as long as
     any process the command left behind. A caller that handles signals names
-    the one it got in `signalled`, and the command gets it once."""
+    the one it got in `signalled`, and the command gets it once. `echo` False
+    passes nothing on, for a command whose output is printed whole when it
+    ends (`show`). With a `lock`, standard output gets whole lines, each write
+    under it, so that another command's output does not split one. `launch`
+    starts the process in place of `subprocess.Popen`, and `forget` is given
+    it once it is reaped (tools/child_groups.py)."""
     with open(log, "ab") as out, open(log, "rb") as back:
         back.seek(0, os.SEEK_END)
-        proc = subprocess.Popen(argv, cwd=cwd, env=env, stdout=out, stderr=subprocess.STDOUT)
+        proc = (launch or subprocess.Popen)(argv, cwd=cwd, env=env, stdout=out, stderr=subprocess.STDOUT)
         told = False
+        held = b""
         try:
             while True:
                 if signalled() is not None and not told:
                     told = True
                     proc.send_signal(signalled())
                 code = proc.poll()
-                shutil.copyfileobj(back, sys.stdout.buffer)
-                sys.stdout.buffer.flush()
+                if echo:
+                    held += back.read()
+                    cut = len(held) if lock is None or code is not None else held.rfind(b"\n") + 1
+                    if cut:
+                        write(held[:cut], lock)
+                        held = held[cut:]
                 if code is not None:
                     return code
                 time.sleep(0.1)
@@ -87,6 +99,24 @@ def run_logged(argv, cwd, env, log, signalled=lambda: None):
             proc.kill()
             proc.wait()
             raise
+        finally:
+            if forget is not None:
+                forget(proc)
+
+
+def write(data, lock=None):
+    """`data`, bytes, on standard output, whole under `lock` when there is one."""
+    with lock or contextlib.nullcontext():
+        sys.stdout.buffer.write(data)
+        sys.stdout.buffer.flush()
+
+
+def show(log, lock=None):
+    """The whole of the file `log` on standard output, as `write` does."""
+    with open(log, "rb") as fh:
+        data = fh.read()
+    if data:
+        write(data, lock)
 
 
 def reprint(failed, room=ROOM, run="gate"):

@@ -2655,7 +2655,7 @@ def check_blade_max_task_frame(binary=None):
 TEST_RECORDS_GROUP = """
 func record() {
     var who = Command(program: "sh")
-    try! who.args(["-c", "sleep 30 >/dev/null 2>&1 & echo $PPID > %s.group; echo $! >> %s.group"])
+    try! who.args(["-c", "sleep 300 >/dev/null 2>&1 & echo $PPID > %s.group; echo $! >> %s.group"])
     let status = try! who.wait()
     assert(status.success(), "sh")
 }
@@ -2703,14 +2703,15 @@ LIMIT_LEAVES = "func main() {\n    record()\n}\n"
 LIMIT_READS_INPUT = ("import std.console.{read_line}\n\nfunc main() {\n    let line = try! read_line()\n"
                      "    assert(line == None, \"the null device has no line\")\n}\n")
 LIMIT_PASSES = 'func main() {\n    assert(1 + 1 == 2, "arithmetic")\n}\n'
-LIMIT_SLEEPS = "func main() {\n    sleep(Duration.secs(2))\n}\n"
+# Longer than the manifest's limit beside it and far inside the flag's, which a loaded host has to meet.
+LIMIT_SLEEPS = "func main() {\n    sleep(Duration.secs(7))\n}\n"
 LIMIT_HOLDS = ("func main() {\n    var v = Vector<Int>()\n    for i in 0..20_000_000 {\n        try! v.push(i)\n    }\n"
                "    sleep(Duration.ms(400))\n    assert(v.len() == 20_000_000, \"held\")\n}\n")
 
 
 def recording_program(name, source):
     """`source`, whose first lines may be imports, as a program that has a `record()` function: it
-    writes its group's id to NAME.group and leaves a `sleep 30` in the group."""
+    writes its group's id to NAME.group and leaves a `sleep 300` in the group, which outlasts every wait here."""
     lines = source.split("\n")
     count = 0
     while count < len(lines) and lines[count].startswith("import "):
@@ -2754,10 +2755,10 @@ def process_remains(pid):
 
 
 def groups_end(package, names):
-    """Each test of `names` wrote the id of its process, which leads its group, and of the `sleep 30`
-    it left in the group to NAME.group in `package`: neither process nor group may be left a few
-    seconds after Blade is over."""
-    deadline = time.monotonic() + 3
+    """Each test of `names` wrote the id of its process, which leads its group, and of the `sleep 300`
+    it left in the group to NAME.group in `package`: neither process nor group may be left
+    after Blade is over; the time a loaded host needs to end them is allowed for."""
+    deadline = time.monotonic() + 20
     for name in names:
         path = os.path.join(package, name + ".group")
         if not os.path.exists(path):
@@ -2796,11 +2797,11 @@ def check_blade_test_limits(binary=None):
     tests["says_term.saw"] = recording_program("says_term", LIMIT_SAYS_TERM % TERM_WORD)
     tests["leaves_sleep.saw"] = recording_program("leaves_sleep", LIMIT_LEAVES)
     tests["passes.saw"] = LIMIT_PASSES
-    package = limits_package(work, "limits", '\n[test]\ntimeout = "2s"\nmemory = "100MB"\n', tests)
+    package = limits_package(work, "limits", '\n[test]\ntimeout = "6s"\nmemory = "100MB"\n', tests)
     print("blade: tests that loop, grow, start a child that grows and ignore SIGTERM are stopped, and the others run", flush=True)
     code, out = run_blade(binary, ["test"], package)
-    for name, said in (("loops", "still running after 2s; stopped"), ("ignores_term", "still running after 2s; stopped"),
-                       ("says_term", "still running after 2s; stopped"),
+    for name, said in (("loops", "still running after 6s; stopped"), ("ignores_term", "still running after 6s; stopped"),
+                       ("says_term", "still running after 6s; stopped"),
                        ("grows", "used more than 100 MB of memory; stopped"),
                        ("child_grows", "used more than 100 MB of memory; stopped")):
         line = "tests/%s.saw: %s" % (name, said)
@@ -2814,15 +2815,15 @@ def check_blade_test_limits(binary=None):
     groups_end(package, ("loops", "grows", "child_grows", "ignores_term", "says_term", "leaves_sleep"))
 
     print("blade: a limit is the flag's, else the manifest's, and 0 is none", flush=True)
-    package = limits_package(work, "flags", '\n[test]\ntimeout = "1s"\nmemory = "100MB"\n',
+    package = limits_package(work, "flags", '\n[test]\ntimeout = "4s"\nmemory = "100MB"\n',
                              {"sleeps.saw": LIMIT_SLEEPS, "holds.saw": LIMIT_HOLDS})
     code, out = run_blade(binary, ["test"], package)
-    if (code != 1 or "tests/sleeps.saw: still running after 1s; stopped" not in out
+    if (code != 1 or "tests/sleeps.saw: still running after 4s; stopped" not in out
             or "tests/holds.saw: used more than 100 MB of memory; stopped" not in out):
         raise Failure("the manifest's limits did not stop the two tests (exit %s)\n%s" % (code, out))
-    for args in (["--timeout=10s", "--memory=1GB"], ["--timeout=0", "--memory=0"], ["--timeout=1h", "--memory=2GB"]):
+    for args in (["--timeout=90s", "--memory=1GB"], ["--timeout=0", "--memory=0"], ["--timeout=1h", "--memory=2GB"]):
         blade_ok(binary, ["test"] + args, package, "test result: ok. 2 passed")
-    code, out = run_blade(binary, ["test", "--timeout=10s"], package)
+    code, out = run_blade(binary, ["test", "--timeout=90s"], package)
     if code != 1 or "used more than 100 MB of memory" not in out or "still running" in out:
         raise Failure("--timeout alone did not leave the manifest's memory in force (exit %s)\n%s" % (code, out))
 
@@ -2933,7 +2934,7 @@ def check_blade_test_ignored_signals(binary=None):
             stop_blade_test(proc)
 
 
-COMPILE_SIGNAL_BOUND_S = 5.0
+COMPILE_SIGNAL_BOUND_S = 15.0
 
 
 def check_blade_test_compile_signal(binary=None):
