@@ -418,6 +418,13 @@
           (Call.paren (Name b))
           (Name c))))))
 
+// case: syntax.stmt.assign-target.shorthand-param/alt
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (Assign (ShorthandParam $0) (Name b))))))
+
 // case: syntax.stmt.compound-target.name/alt
 (File
   (Declaration.func
@@ -464,6 +471,13 @@
           (Call.paren (Name b))
           +=
           (Name c))))))
+
+// case: syntax.stmt.compound-target.shorthand-param/alt
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (CompoundAssign (ShorthandParam $0) += (Name b))))))
 
 // case: syntax.stmt.projection-target/alt
 (File

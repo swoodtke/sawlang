@@ -1,5 +1,3 @@
-// XFAIL: SL-828 the `$0` closure shorthand is not built
-//
 // `$0` inside a `try` operand is the closure's parameter, exactly as it is
 // outside one, and a closure body that is nothing but a `try` still infers
 // one parameter.

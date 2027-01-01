@@ -1,0 +1,11 @@
+// refuses: infer.failed at 10:19
+// message: `$1` is parameter 2 of this closure
+// a closure that names a parameter the expected type does not pass: `$1` is the second, and the type has one
+
+func apply(f: (Int) -> Int) -> Int {
+    f(21)
+}
+
+func main() {
+    print(apply({ $1 }))
+}

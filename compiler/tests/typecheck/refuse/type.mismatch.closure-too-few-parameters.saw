@@ -1,0 +1,12 @@
+// refuses: type.mismatch at 11:17
+// message: this closure takes 1 parameter, and `(Int, Int) -> Int`, the type expected here, has 2
+// message: list them all, with `_` for one the body does not use
+// a closure that uses fewer parameters than it is passed: list them all, `_` for the one it does not use
+
+func apply(f: (Int, Int) -> Int) -> Int {
+    f(40, 2)
+}
+
+func main() {
+    print(apply({ $0 + 1 }))
+}

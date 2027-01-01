@@ -1,0 +1,7 @@
+// refuses: infer.failed at 6:17
+// message: `$0` has no type
+// a `$0` where nothing says what the closure takes: the message says to write the parameter with its type
+
+func main() {
+    let add = { $0 + 1 }
+}

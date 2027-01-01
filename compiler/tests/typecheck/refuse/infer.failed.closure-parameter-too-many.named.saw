@@ -1,0 +1,11 @@
+// refuses: infer.failed at 10:22
+// message: `b` is parameter 2 of this closure
+// a closure that lists a second parameter where the expected type passes one
+
+func apply(f: (Int) -> Int) -> Int {
+    f(21)
+}
+
+func main() {
+    print(apply({ a, b in a }))
+}

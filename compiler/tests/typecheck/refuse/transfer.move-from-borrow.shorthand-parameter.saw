@@ -1,0 +1,17 @@
+// refuses: transfer.move-from-borrow at 16:23
+// `move $0` of a `&T` parameter: the value is its caller's
+
+struct Own: NoCopy { id: Int }
+
+func keep(o: Own) -> Int {
+    o.id
+}
+
+func lent(f: (&Own) -> Int) -> Int {
+    let o = Own(id: 5)
+    f(&o)
+}
+
+func main() {
+    print(lent { keep(move $0) })
+}

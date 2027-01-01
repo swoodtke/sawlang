@@ -1,6 +1,6 @@
 // refuses: slice.not-yet at 10:85
 // an `extern "C"` function whose signature holds an optional pointer, which crosses C as a nullable one that a call through a function pointer does not make yet
-// message: an `extern` whose signature holds an optional pointer, taken as a `FuncPointer` (SL-828)
+// message: an `extern` whose signature holds an optional pointer, taken as a `FuncPointer` (SL-1549)
 
 extern "C" {
     func getenv(name: UnsafePointer<Int8>) -> UnsafePointer<Int8>?

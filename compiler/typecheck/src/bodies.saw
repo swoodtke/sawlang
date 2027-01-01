@@ -17,6 +17,7 @@
 
 import sawparse.grammar.{Alt, alt_name}
 import sawparse.tree.{NodeShape}
+import sawresolve.shorthand.{res_is_shorthand}
 import sawresolve.collect.{res_is_top_level}
 import sawresolve.dump.{res_sort_strings}
 import sawresolve.imports.{res_decl_binding}
@@ -4952,7 +4953,7 @@ extension TcProgram {
             k = k + 1
         }
         if optional {
-            self.not_yet(e, "an `extern` whose signature holds an optional pointer, taken as a `FuncPointer` (SL-828),")
+            self.not_yet(e, "an `extern` whose signature holds an optional pointer, taken as a `FuncPointer` (SL-1549),")
             return -1
         }
         d
@@ -9308,9 +9309,8 @@ extension TcProgram {
                 }
             } else if fwant >= 0 && params.len() < self.types.ty(fwant).count {
                 t = self.types.arg(fwant, params.len())
-            } else if want < 0 || not self.has_error(want) {
-                self.refuse(c, "infer.failed",
-                            "this closure parameter has no type: write one, as `x: Int`, or pass the closure where a function type is expected")
+            } else if (want < 0 || not self.has_error(want)) && not self.skipped_parameter(leaf) {
+                self.refuse_untyped_parameter(c, leaf, params.len() + 1, fwant)
             }
             // The closure's function type keeps the parameter's `escaping`;
             // the binding holds the value in its storage form (D35).
@@ -9321,6 +9321,10 @@ extension TcProgram {
             self.local_types[leaf] = held
             self.refuse_void_binding(c, leaf, held)
             try! params.push(t)
+        }
+        let short = fwant >= 0 && params.len() < self.types.ty(fwant).count
+        if short {
+            self.refuse_short_list(e, params.len(), fwant)
         }
         var result = -1
         var effects = 0
@@ -9387,9 +9391,52 @@ extension TcProgram {
                 effects = effects | TC_EFFECT_SENDABLE
             }
         }
-        let t = self.mk_func(&params, result, effects)
+        let t = if short { self.error_type } else { self.mk_func(&params, result, effects) }
         self.closure_never = never
         self.set_type(e, t, false)
+    }
+
+    // Whether closure parameter leaf `leaf` is one that a shorthand closure
+    // skips (an empty token): the `$k` that makes it is refused where it stands,
+    // so a missing type is not said again.
+    func skipped_parameter(&self, leaf: Int) -> Bool {
+        let node = self.res.nodes[leaf]
+        node.start == node.end
+    }
+
+    // Refuses closure `e`, whose `count` parameters are fewer than the expected
+    // function type `fwant` has.
+    func refuse_short_list(&var self, e: Int, count: Int, fwant: Int) {
+        let wanted = self.types.ty(fwant).count
+        let type = self.type_text(fwant)
+        var list = StringBuilder()
+        for k in 0..wanted {
+            try! list.append(if k == 0 { "_" } else { ", _" })
+        }
+        let takes = if count == 1 { "1 parameter" } else { "{count} parameters" }
+        self.refuse(e, "type.mismatch",
+                    "this closure takes {takes}, and `{type}`, the type expected here, has {wanted}: list them all, with `_` for one the body does not use, as `\{ {list.build()} in … \}`")
+    }
+
+    // Refuses closure parameter `c`, the closure's parameter `number`, which
+    // the expected function type `fwant`, -1 for none, gives no type.
+    func refuse_untyped_parameter(&var self, c: Int, leaf: Int, number: Int, fwant: Int) {
+        let m = self.current
+        let name = self.text(m, leaf)
+        let shorthand = res_is_shorthand(&name)
+        if fwant >= 0 {
+            let count = self.types.ty(fwant).count
+            let type = self.type_text(fwant)
+            let further = if shorthand { "; a `$` name belongs to the closure right around it, so for a parameter of one further out, name it there" } else { "" }
+            self.refuse(c, "infer.failed",
+                        "`{name}` is parameter {number} of this closure, and `{type}`, the type expected here, has {count}{further}")
+        } else if shorthand {
+            self.refuse(c, "infer.failed",
+                        "`{name}` has no type: nothing here says what this closure takes, so name the parameter with its type, as `\{ x: Int in … \}`, or pass the closure where a function type is expected")
+        } else {
+            self.refuse(c, "infer.failed",
+                        "this closure parameter has no type: write one, as `x: Int`, or pass the closure where a function type is expected")
+        }
     }
 
     // An inferred closure result: the tail's type `tail`, against what its

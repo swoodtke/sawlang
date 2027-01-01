@@ -2,7 +2,7 @@
 // parameter in a struct field lets it escape the call — rejected. The field is
 // an escaping slot; the parameter is non-escaping.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: non-escaping closure into an escaping
+// EXPECT-ERROR-CONTAINS: a non-escaping function value
 
 struct Crate {
     f: (Int) -> Int

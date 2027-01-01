@@ -1,0 +1,34 @@
+# What `$0` is to an editor: a parameter of the closure around it, typed by the
+# expected type, defined at the first `$k` of that closure and never of one further out.
+=== main.saw
+func two(f: (Int, String) -> Int) -> Int { f(40, "ab") }
+func one(f: (Int) -> Int) -> Int { f(1) }
+
+func main() {
+    print(two { /*first*/$0 + /*second*/$1.len() + /*again*/$0 })
+    print(two { /*alone*/$1.len() })
+    print(one { one { /*inner*/$0 + 1 } + /*outer*/$0 })
+}
+=== steps
+open main.saw
+hover main.saw:first
+  | ```saw
+  | $0: Int
+  | ```
+hover main.saw:second
+  | ```saw
+  | $1: String
+  | ```
+hover main.saw:alone
+  | ```saw
+  | $1: String
+  | ```
+hover main.saw:inner
+  | ```saw
+  | $0: Int
+  | ```
+definition main.saw:first -> main.saw:first
+definition main.saw:again -> main.saw:first
+definition main.saw:inner -> main.saw:inner
+definition main.saw:outer -> main.saw:outer
+errors main.saw

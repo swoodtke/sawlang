@@ -1,0 +1,107 @@
+// case: syntax.expr.move-base.shorthand-param/an-argument
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (Call
+            (Name run)
+            (Closure
+              (ExprStmt
+                (Call.paren
+                  (Name keep)
+                  (Arg.positional
+                    (Move (ShorthandParam $0))))))))))))
+
+// case: syntax.expr.move-base.shorthand-param/a-receiver-forced
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (Call
+            (Name run)
+            (Closure
+              (ExprStmt
+                (Call.paren
+                  (Member
+                    (Move (ShorthandParam $0) !)
+                    show))))))))))
+
+// case: syntax.expr.move-base.shorthand-param/a-field
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (Call
+            (Name run)
+            (Closure
+              (ExprStmt
+                (Call.paren
+                  (Name keep)
+                  (Arg.positional
+                    (Move
+                      (Member (ShorthandParam $0) part))))))))))))
+
+// case: syntax.expr.move-base.shorthand-param/an-element
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (Call
+            (Name run)
+            (Closure
+              (ExprStmt
+                (Call.paren
+                  (Name keep)
+                  (Arg.positional
+                    (Move
+                      (Subscript.single (ShorthandParam $0) (IntLit 1)))))))))))))
+
+// case: syntax.expr.move-base.shorthand-param/into-a-wildcard
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (Call
+            (Name run)
+            (Closure
+              (Let.immutable
+                (BindingName _)
+                (Move (ShorthandParam $0))))))))))
+
+// case: syntax.stmt.assign-target.shorthand-param/replaced
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (Call
+            (Name run)
+            (Closure
+              (Assign (ShorthandParam $0) (IntLit 9)))))))))
+
+// case: syntax.stmt.compound-target.shorthand-param/added-to
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (Call
+            (Name run)
+            (Closure
+              (CompoundAssign (ShorthandParam $0) += (IntLit 1)))))))))
+
+// case: syntax.stmt.compound-target.shorthand-param/shifted
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (Call
+            (Name run)
+            (Closure
+              (CompoundAssign (ShorthandParam $0) <<= (IntLit 1)))))))))

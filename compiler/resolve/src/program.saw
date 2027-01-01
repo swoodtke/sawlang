@@ -4,7 +4,7 @@
 
 import sawparse.grammar.{Alt}
 import sawparse.source.{Position}
-import sawparse.tree.{AstNode, AstTree, is_leaf_shape}
+import sawparse.tree.{AstNode, AstTree, NodeShape, is_leaf_shape}
 import sawresolve.given.{ResGiven, res_given}
 import sawresolve.kinds.{res_is_type_alt}
 import sawresolve.model.{ResBinding, ResBindKind, ResCall, ResConformance, ResDecl, ResDeclKind, ResDiag, ResExport, ResHeader, ResImport, ResLocal, ResModule, ResName, ResPending, ResQualifierShadow, ResSymbol, ResTwin}
@@ -311,9 +311,13 @@ extension ResProgram {
         return -1
     }
 
-    // The source text of node `id` in module `m`.
+    // The source text of node `id` in module `m`; `_` for the parameter that a
+    // shorthand closure skips, which no source spells.
     public func text_of(&self, m: Int, id: Int) -> String {
         let n = self.nodes[id]
+        if n.shape == NodeShape.Token && n.start == n.end {
+            return "_"
+        }
         let text = self.module_text(m)
         text.substring(n.start, n.end)
     }

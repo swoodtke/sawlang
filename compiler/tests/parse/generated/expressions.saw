@@ -289,6 +289,9 @@ func a() { move b }
 // case: syntax.expr.move-base.self/alt
 func a() { move self }
 
+// case: syntax.expr.move-base.shorthand-param/alt
+func a() { move $0 }
+
 // case: syntax.expr.move-base.deref/alt
 func a() { move * b }
 
@@ -2939,6 +2942,11 @@ func f() {
 // case: syntax.expr.shorthand-param/cell:crhs
 func f() {
     v += $0
+}
+
+// case: syntax.expr.shorthand-param/cell:atgt
+func f() {
+    $0 = x
 }
 
 // case: syntax.expr.shorthand-param/cell:ret

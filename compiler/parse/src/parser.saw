@@ -5307,6 +5307,12 @@ extension Parser {
                 return self.finish_assignment(mark, start, false, node)
             }
             let target = self.builder.node_at(mark)
+            if lead == TokenKind.DollarParam && target.count == 1 {
+                self.unsee_since(Alt.Expr_Primary_ShorthandParam, from)
+                let node = self.see_assignment(compound, Alt.Stmt_AssignTarget_ShorthandParam,
+                                               Alt.Stmt_CompoundTarget_ShorthandParam, arm)
+                return self.finish_assignment(mark, start, compound, node)
+            }
             if lead == TokenKind.Ident && target.count == 1 {
                 self.unsee_since(Alt.Expr_Primary_Name, from)
                 self.unsee_since(Alt.Expr_Name, from)
@@ -9040,6 +9046,10 @@ extension Parser {
             alt = if deref { Alt.Expr_MoveDeref_Name } else { Alt.Expr_MoveBase_Name }
             self.see(alt)
             let _ = self.token_node(Alt.Expr_NameRef, true)
+        } else if kind == TokenKind.DollarParam && not deref {
+            alt = Alt.Expr_MoveBase_ShorthandParam
+            self.see(alt)
+            let _ = self.token_node(Alt.Expr_ShorthandParam, true)
         } else {
             return self.error("`move` takes a place: a name or `self`, then its fields and elements")
         }

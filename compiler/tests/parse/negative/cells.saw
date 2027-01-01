@@ -69,11 +69,6 @@ func f() {
     let c = { [self] in x }
 }
 
-// case: syntax.expr.shorthand-param/cell:atgt
-func f() {
-    $0 = x
-}
-
 // case: syntax.expr.shorthand-param/cell:cgen
 func f() {
     let v: A<$0> = w

@@ -1,0 +1,90 @@
+// `$0` is the name of its parameter in every place a written name may stand:
+// a reference, an owned value, an Optional, a tuple, a function, and `Void`.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// drop 6
+// shared 6
+// drop 6
+// forwarded 6
+// after 107
+// drop 107
+// fields 5 7
+// elements 12 6
+// optional 9 4 9
+// replaced 7 2
+// tuple 3 2 3
+// called 5 22
+// owned 5
+// drop 5
+// drop 3
+// skipped 4
+// void 4 4
+// third 3
+// waits 5
+// drop 5
+// self 25
+
+import std.task.{yield_now}
+
+struct Inner { count: Int }
+struct Point { x: Int, inner: Inner }
+struct Own: NoCopy { id: Int }
+
+extension Own {
+    func deinit(&var self) { print("drop {self.id}") }
+    func show(&self) -> Int { self.id }
+    func bump(&var self) { self.id += 1 }
+}
+
+struct Scale { by: Int }
+extension Scale {
+    func over(&self) -> Int { one { [&self] in $0 + self.by } }
+}
+
+func look(o: &Own) -> Int { o.id }
+func add(o: &var Own, n: Int) { o.id += n }
+func one(f: (Int) -> Int) -> Int { f(21) }
+func shared(f: (&Own) -> Int) -> Int { let o = Own(id: 6); f(&o) }
+func exclusive(f: (&var Own) -> Void) { var o = Own(id: 6); f(&var o); print("after {o.id}") }
+func point(f: (&var Point) -> Void) -> Point { var p = Point(x: 1, inner: Inner(count: 2)); f(&var p); p }
+func list(f: (&var Vector<Int>) -> Void) -> Vector<Int> { var v: Vector<Int> = [4, 5]; f(&var v); move v }
+func maybe(f: (Point?) -> Int) -> Int { f(Point(x: 9, inner: Inner(count: 4))) }
+func stored(f: (&var Point?) -> Void) -> Int { var p: Point? = Point(x: 1, inner: Inner(count: 2)); f(&var p); p!.x }
+func pair(f: ((Int, String)) -> Int) -> Int { f((3, "ab")) }
+func given(f: ((Int) -> Int) -> Int) -> Int { f({ x in x + 1 }) }
+func owned(f: (Own) -> Void) { f(Own(id: 5)) }
+func owned_and(f: (Own, Int) -> Int) -> Int { f(Own(id: 3), 4) }
+func unit_and(f: ((), Int) -> Int) -> Int { f((), 4) }
+func nothing() {}
+func void_and(f: (Void, Int) -> Int) -> Int { f(nothing(), 4) }
+func three(f: (Int, Int, Int) -> Int) -> Int { f(1, 2, 3) }
+
+func main() {
+    print("shared {shared { $0.show() }}")
+    print("forwarded {shared { look(&$0) }}")
+    exclusive { $0.bump(); add(&var $0, 100) }
+    let p = point { $0.x = 5; $0.inner.count += 5 }
+    print("fields {p.x} {p.inner.count}")
+    let v = list {
+        $0[0] = 8
+        $0[0] += 4
+        borrow var e = $0[1] { e += 1 }
+    }
+    print("elements {v[0]} {v[1]}")
+    let forced = maybe { $0!.x }
+    let chained = maybe { $0?.inner.count ?? 0 }
+    let bound = maybe { if let q = $0 { q.x } else { 0 } }
+    print("optional {forced} {chained} {bound}")
+    let assigned = stored { $0?.x = 7 }
+    let reached = stored { if &var q = $0 { q.x += 1 } }
+    print("replaced {assigned} {reached}")
+    let split = pair { let (n, _) = $0; n }
+    print("tuple {pair { $0.0 }} {pair { $0.1.len() }} {split}")
+    print("called {given { $0(4) }} {given { one($0) }}")
+    owned { print("owned {$0.show()}") }
+    print("skipped {owned_and { $1 }}")
+    print("void {unit_and { $1 }} {void_and { $1 }}")
+    print("third {three { $2 }}")
+    owned { yield_now(); print("waits {$0.show()}"); yield_now() }
+    print("self {Scale(by: 4).over()}")
+}

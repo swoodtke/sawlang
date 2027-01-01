@@ -332,9 +332,9 @@ class Session:
         name, text, offset = self.place(wanted)
         if path != self.path(name) or start != text.position(offset, self.encoding):
             raise Failed("it is %s" % found)
-        # The range is the word that stands there.
+        # The range is the word that stands there; a shorthand parameter's starts with `$`.
         end = text.offset(found["range"]["end"], self.encoding)
-        if not re.fullmatch(r"\w*", text.text[offset:end]):
+        if not re.fullmatch(r"[\w$]*", text.text[offset:end]):
             raise Failed("its range holds %r" % text.text[offset:end])
 
     def step_hover(self, rest, lines):
@@ -352,7 +352,7 @@ class Session:
         name, text, offset = self.place(place)
         start = text.offset(found["range"]["start"], self.encoding)
         end = text.offset(found["range"]["end"], self.encoding)
-        if not (start <= offset <= end and re.fullmatch(r"\w+", text.text[start:end])):
+        if not (start <= offset <= end and re.fullmatch(r"[\w$]+", text.text[start:end])):
             raise Failed("its range holds %r" % text.text[start:end])
 
     def step_outline(self, name, lines):

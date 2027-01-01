@@ -1,0 +1,10 @@
+// refuses: name.shorthand at 9:19
+// `$256` is past the last parameter a closure may name, `$255`
+
+func apply(f: (Int) -> Int) -> Int {
+    f(1)
+}
+
+func main() {
+    print(apply({ $256 }))
+}

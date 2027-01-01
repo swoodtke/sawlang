@@ -58,7 +58,6 @@ last one it accepts and leaves out.
 
 | Feature | Issue | Write instead |
 |---|---|---|
-| `$0` closure parameters | SL-828 | `{ x in … }` |
 | `break value` out of a loop | SL-674 | a `var` set before `break` |
 | `b.is<T>()`, `b.take<T>()` on a `Box<any Trait>` | SL-745 | an enum of the errors you need to tell apart |
 | one `try { }` block raising two error types | SL-680 | a block per type, or an inline `catch` |
@@ -379,12 +378,13 @@ func main() {
     print(apply(3) { x in x + 1 })               // trailing closure
     print(apply(3, { [&var calls] x in calls += 1; x }))
     let add = { a: Int, b: Int in a + b }        // no slot gives the types here
+    let tripled = apply(3) { $0 * 3 }            // `$0`, `$1`: the closure right around it, no list
     let h = handler({ 7 })
-    print("{calls} {add(1, 2)} {h.run()}")
+    print("{calls} {add(1, 2)} {h.run()} {tripled}")
     // prints: 6
     // prints: 4
     // prints: 3
-    // prints: 1 3 7
+    // prints: 1 3 7 9
 }
 ```
 

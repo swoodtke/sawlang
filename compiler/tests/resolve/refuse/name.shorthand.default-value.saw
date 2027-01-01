@@ -1,0 +1,6 @@
+// refuses: name.shorthand at 4:17
+// a `$0` in a default value that is no closure
+
+func f(n: Int = $0) -> Int {
+    n
+}

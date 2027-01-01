@@ -1,0 +1,10 @@
+// refuses: mutability.immutable at 9:19
+// assigning a by-value closure parameter through its shorthand name
+
+func run(f: (Int) -> Int) -> Int {
+    f(1)
+}
+
+func main() {
+    let r = run({ $0 = 2; $0 })
+}

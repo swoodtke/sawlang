@@ -529,7 +529,7 @@ def rule_catalog():
 RULES_OF_THE_RUN_LANE = {"export.seam-outside-provider"}
 # Rules that resolve refuses by, with a fixture here because typecheck runs on
 # over the refused name and has to end with no finding of its own.
-RULES_OF_RESOLVE = {"name.undefined"}
+RULES_OF_RESOLVE = {"name.undefined", "name.shorthand"}
 
 
 def check_catalog(failures, counts, named):

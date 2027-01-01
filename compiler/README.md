@@ -762,6 +762,8 @@ pins. A bump is a patch of its own, and its diff is the manifest and the pin:
    replay), then commit `seed/manifest.tsv` and `seed/pin` on top of that
    commit.
 
+`compiler/` and `std/` use no `$0` closure parameter until the seed reads it; `tools/subset_check.py` refuses one (`shorthand-seed`, SL-828).
+
 Stage 1 is the seed compiling the tree's `std/` as well as `compiler/`, so a
 std change that needs a compiler feature the seed lacks, a new intrinsic say,
 lands in two patches. The first is the compiler half: the feature, with its

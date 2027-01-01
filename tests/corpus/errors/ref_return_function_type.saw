@@ -1,6 +1,6 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: Parse error at 12:29: a function TYPE may not return a reference
-// EXPECT-ERROR-CONTAINS: references in Saw are PARAMETERS ONLY
+// EXPECT-ERROR-CONTAINS: a function type's return may not name a reference
+// EXPECT-ERROR-CONTAINS: references are parameters only
 //
 // The function-TYPE grammar takes the rule too, or the declaration form would
 // just be a speed bump: a `(Int) sync -> &Int` parameter is how a closure that

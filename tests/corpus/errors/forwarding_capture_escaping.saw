@@ -2,7 +2,7 @@
 // parameter in an escaping closure lets it escape — rejected. The inner closure
 // is returned (escaping) and captures the non-escaping parameter `f`.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot capture non-escaping closure `f`
+// EXPECT-ERROR-CONTAINS: an escaping closure that captures it holds it past the call
 
 func wrap(f: (Int) -> Int) -> (Int) -> Int {
     { x: Int in f(x) }

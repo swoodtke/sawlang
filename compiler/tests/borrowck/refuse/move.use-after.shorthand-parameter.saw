@@ -1,0 +1,16 @@
+// refuses: move.use-after at 15:35
+// a `$0` moved twice: the parameter it names is the moved binding
+
+struct Own: NoCopy { id: Int }
+
+func keep(o: Own) -> Int {
+    o.id
+}
+
+func owned(f: (Own) -> Int) -> Int {
+    f(Own(id: 5))
+}
+
+func main() {
+    print(owned { keep(move $0) + keep(move $0) })
+}

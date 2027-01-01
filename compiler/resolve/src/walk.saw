@@ -16,6 +16,7 @@ import sawresolve.kinds.{res_is_capture, res_is_closure_param, res_is_decl_item,
                              res_is_chain, res_is_head_binding, res_is_plain_expr, res_is_plain_statement,
                              res_is_statement_alt, res_is_type_alt, res_names_type}
 import sawresolve.lookup.{ResShadow, ResSpace}
+import sawresolve.shorthand.{res_is_shorthand}
 import sawresolve.model.{ResBindKind, ResBinding, ResCall, ResCallClass, ResConformance, ResDeclKind}
 import sawresolve.program.{ResProgram}
 import sawresolve.refusals.{ResChainRefusal}
@@ -1207,7 +1208,9 @@ extension ResProgram {
                 self.unbound()
             },
             case Expr_ShorthandParam -> {
-                self.not_in_slice(e, alt)
+                self.refuse_shorthand(e)
+                let leaf = self.first_leaf(e)
+                self.record_error(leaf)
                 self.unbound()
             },
             case _ -> {
@@ -1446,7 +1449,9 @@ extension ResProgram {
                 }
                 let leaf = self.first_leaf(c)
                 let name = self.leaf_name(leaf)
-                self.bind_value(name, leaf, ResShadow.Flat, before)
+                // `$0` declares no name of the reader's, so it shadows none.
+                let shorthand = res_is_shorthand(&self.name_text(name))
+                self.bind_value(name, leaf, if shorthand { ResShadow.Capture } else { ResShadow.Flat }, before)
             } else {
                 self.walk_statement(c)
             }

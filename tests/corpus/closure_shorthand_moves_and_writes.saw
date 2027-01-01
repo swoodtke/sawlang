@@ -1,0 +1,44 @@
+// `move $0` takes an owned parameter, and `$0 = x` and `$0 += x` write what a
+// `&var` one stands for, as with a written name.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// drop 5
+// kept 5
+// drop 2
+// tail 2
+// drop 5
+// called 5
+// drop 9
+// payload 9
+// drop 5
+// dropped
+// whole 9
+// compound 29
+// drop 6
+// replaced 50
+// drop 50
+
+struct Own: NoCopy { id: Int }
+
+extension Own {
+    func deinit(&var self) { print("drop {self.id}") }
+    func show(&self) -> Int { self.id }
+}
+
+func keep(o: Own) -> Int { o.id }
+func owned(f: (Own) -> Int) -> Int { f(Own(id: 5)) }
+func give(f: (Own) -> Own) -> Own { f(Own(id: 2)) }
+func maybe(f: (Own?) -> Int) -> Int { f(Own(id: 9)) }
+func number(f: (&var Int) -> Void) -> Int { var n = 3; f(&var n); n }
+func exclusive(f: (&var Own) -> Void) { var o = Own(id: 6); f(&var o); print("replaced {o.id}") }
+
+func main() {
+    print("kept {owned { keep(move $0) }}")
+    print("tail {keep(give { move $0 })}")
+    print("called {owned { (move $0).show() }}")
+    print("payload {maybe { keep(move $0!) }}")
+    let _ = owned { let _ = move $0; print("dropped"); 0 }
+    print("whole {number { $0 = 9 }}")
+    print("compound {number { $0 *= 5; $0 <<= 1; $0 -= 1 }}")
+    exclusive { $0 = Own(id: 50) }
+}

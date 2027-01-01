@@ -1,0 +1,14 @@
+// refuses: call.ambiguous at 13:11
+// overloads that differ only in the number of a closure's parameters are ambiguous: the closure's own count chooses nothing
+
+func apply(f: (Int) -> Int) -> Int {
+    f(21)
+}
+
+func apply(f: (Int, Int) -> Int) -> Int {
+    f(40, 2)
+}
+
+func main() {
+    print(apply({ $0 + 1 }))
+}

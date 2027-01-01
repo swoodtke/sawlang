@@ -184,6 +184,9 @@ func a() { borrow b = c }
 // case: syntax.stmt.assign-target.call/alt
 func a() { b() = c }
 
+// case: syntax.stmt.assign-target.shorthand-param/alt
+func a() { $0 = b }
+
 // case: syntax.stmt.compound-target.name/alt
 func a() { b += c }
 
@@ -198,6 +201,9 @@ func a() { borrow b += c }
 
 // case: syntax.stmt.compound-target.call/alt
 func a() { b() += c }
+
+// case: syntax.stmt.compound-target.shorthand-param/alt
+func a() { $0 += b }
 
 // case: syntax.stmt.projection-target/alt
 func a() { b! = c }

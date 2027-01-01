@@ -2210,6 +2210,15 @@ func a()  b   { () = c }
 // case: syntax.stmt.assign-target.call/alt/close:8
 func a() { b(  = c }
 
+// case: syntax.stmt.assign-target.shorthand-param/alt/drop:9
+func a() { $0 = b
+
+// case: syntax.stmt.assign-target.shorthand-param/alt/dup:2
+func a a() { $0 = b }
+
+// case: syntax.stmt.assign-target.shorthand-param/alt/swap:4
+func a( {   )  $0 = b }
+
 // case: syntax.stmt.compound-target.name/alt/dup:1
 func func a() { b += c }
 
@@ -2257,6 +2266,18 @@ func a )  (  { b() += c }
 
 // case: syntax.stmt.compound-target.call/alt/close:11
 func a() { b() += c
+
+// case: syntax.stmt.compound-target.shorthand-param/alt/drop:3
+func a ) { $0 += b }
+
+// case: syntax.stmt.compound-target.shorthand-param/alt/dup:6
+func a() { $0 $0 += b }
+
+// case: syntax.stmt.compound-target.shorthand-param/alt/swap:2
+func  (  a ) { $0 += b }
+
+// case: syntax.stmt.compound-target.shorthand-param/alt/close:4
+func a(  { $0 += b }
 
 // case: syntax.stmt.projection-target/alt/drop:1
   a() { b! = c }
@@ -3067,6 +3088,15 @@ func a( {   )  move self }
 
 // case: syntax.expr.move-base.self/alt/close:4
 func a(  { move self }
+
+// case: syntax.expr.move-base.shorthand-param/alt/drop:8
+func a() { move $0
+
+// case: syntax.expr.move-base.shorthand-param/alt/dup:2
+func a a() { move $0 }
+
+// case: syntax.expr.move-base.shorthand-param/alt/swap:5
+func a()  move   {  $0 }
 
 // case: syntax.expr.move-base.deref/alt/drop:4
 func a(  { move * b }

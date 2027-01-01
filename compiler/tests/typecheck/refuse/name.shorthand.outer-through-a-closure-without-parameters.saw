@@ -1,0 +1,20 @@
+// refuses: name.shorthand at 19:43
+// errors: 1
+// the outer closure's `$0`, read in a closure that lists its parameters
+// with a closure that takes none between: one refusal
+
+func each(f: (Int) -> Void) {
+    f(1)
+}
+
+func apply(f: (Int) -> Int) -> Int {
+    f(1)
+}
+
+func later(f: () -> Void) {
+    f()
+}
+
+func main() {
+    each { later { print(apply({ x in x + $0 })) } }
+}

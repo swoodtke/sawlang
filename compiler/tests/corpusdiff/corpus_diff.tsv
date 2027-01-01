@@ -181,16 +181,19 @@ closure_deinit_struct_field.saw	pass	judged by its own directives	-
 closure_deinit_vector.saw	pass	judged by its own directives	-
 closure_escaping_move_capture_consumed_once.saw	pass	judged by its own directives	capture.escaping-consume: this `move` takes `h` out of an escaping closure's environment, which every copy of the closure shares and which outlives each call, so the body reads what it captured and ne
 closure_leaves_enclosing_void_local_visible.saw	pass	judged by its own directives	-
-closure_module_struct_field_infer.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
+closure_module_struct_field_infer.saw	pass	judged by its own directives	-
 closure_move_capture_transfers_when_body_runs.saw	pass	judged by its own directives	-
 closure_nested_ref_param_capture.saw	pass	judged by its own directives	-
 closure_propagates_to_its_own_result_not_the_enclosing_catch.saw	pass	judged by its own directives	-
 closure_pushed_into_a_vector_keeps_its_captures.saw	pass	judged by its own directives	-
 closure_return_is_local.saw	pass	judged by its own directives	-
 closure_satisfies_copy_bound.saw	pass	judged by its own directives	-
-closure_shorthand_parameter_inside_a_try.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
+closure_shorthand_is_a_name.saw	pass	judged by its own directives	-
+closure_shorthand_moves_and_writes.saw	pass	judged by its own directives	-
+closure_shorthand_parameter_inside_a_try.saw	pass	judged by its own directives	-
+closure_shorthand_whose.saw	pass	judged by its own directives	-
 closure_spawn_arc_balance.saw	pass	judged by its own directives	-
-closure_struct_field_infer.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
+closure_struct_field_infer.saw	pass	judged by its own directives	-
 closure_tail_adopts_expected_return_type.saw	pass	judged by its own directives	-
 closure_tail_autowraps_result.saw	pass	judged by its own directives	-
 closure_tail_result_ambiguous_payloads.saw	pass	judged by its own directives	type.ambiguous-result: both payloads of `Result<Int32, Int32>` can take this value, so it names neither: write `.Ok(value: ...)` or `.Err(error: ...)`
@@ -203,8 +206,8 @@ closures_capture.saw	pass	judged by its own directives	-
 closures_escaping_heap.saw	pass	judged by its own directives	-
 closures_infer.saw	pass	judged by its own directives	-
 closures_ref_param.saw	pass	judged by its own directives	-
-closures_shorthand.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
-closures_trailing.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
+closures_shorthand.saw	pass	judged by its own directives	-
+closures_trailing.saw	pass	judged by its own directives	-
 coercion/adopt_argument_return.saw	pass	judged by its own directives	-
 coercion/adopt_assign_field_const.saw	pass	judged by its own directives	-
 coercion/adopt_coalesce_operand.saw	pass	judged by its own directives	-
@@ -240,7 +243,7 @@ coercion/qualname_mod_static_immutable_error.saw	pass	judged by its own directiv
 coercion/qualname_mod_static_refarg.saw	pass	judged by its own directives	-
 coercion/qualname_obj_field.saw	pass	judged by its own directives	-
 coercion/result_slot_const_expression.saw	pass	judged by its own directives	-
-collection_literal_closure_rule.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
+collection_literal_closure_rule.saw	pass	judged by its own directives	-
 collection_literal_custom_allocator.saw	pass	judged by its own directives	-
 collection_literal_move_error.saw	pass	judged by its own directives	move.use-after: `r.id` is used after it may have been moved (moved at 19:13); a moved value is gone until it is assigned again
 comparable_custom.saw	pass	judged by its own directives	-
@@ -1049,7 +1052,7 @@ df3_generic_no_wrap_error.saw	pass	judged by its own directives	-
 df3_move_nocopy_wrap.saw	pass	judged by its own directives	-
 df3_no_double_wrap.saw	pass	judged by its own directives	-
 df3_overload_exact_wins.saw	pass	judged by its own directives	-
-diagnostics_spellings_compile.saw	pass	judged by its own directives	built
+diagnostics_spellings_compile.saw	pass	judged by its own directives	-
 directory_current_long_path.saw	pass	judged by its own directives	-
 directory_error_surfaced.saw	pass	judged by its own directives	-
 directory_list_names_exact.saw	pass	judged by its own directives	-
@@ -1258,9 +1261,9 @@ errors/df151j_tuple_element_exclusivity.saw	pass	judged by its own directives	lo
 errors/df151j_tuple_let_root.saw	pass	judged by its own directives	mutability.immutable: this exclusive borrow of `t.0` would let it be written, and `t` is a `let` binding, which is never written: every binding is initialized where it is declared, so only a `var` tak
 errors/df151j_tuple_let_root_assign.saw	pass	judged by its own directives	mutability.immutable: this assignment writes `t.0`, and `t` is a `let` binding, which is never written: every binding is initialized where it is declared, so only a `var` takes a new value
 errors/diagnostics_brace_too_many.saw	pass	judged by its own directives	resolve.parse-refused: expected `{` to open the body (parse-error)
-errors/diagnostics_catch_after_a_try.saw	pass	judged by its own directives	resolve.parse-refused: `try?` gives an Optional, so it takes no `catch` (parse-error)
+errors/diagnostics_catch_after_a_try.saw	pass	judged by its own directives	resolve.parse-refused: `try?` gives an Optional, so it takes no `catch` (parse-error): handle the error with `try f() catch { 0 }`, or give the Optional a default: `try? f() ?? 0`
 errors/diagnostics_catch_where_a_name_is_wanted.saw	pass	judged by its own directives	resolve.parse-refused: expected the binding's name (parse-error)
-errors/diagnostics_catch_without_try.saw	pass	judged by its own directives	resolve.parse-refused: `catch` belongs to a `try`, and the expression before it does not begin with one (parse-error)
+errors/diagnostics_catch_without_try.saw	pass	judged by its own directives	resolve.parse-refused: `catch` belongs to a `try`, and the expression before it does not begin with one (parse-error): put `try` before the call that fails, where the value is used: `let x = try f() c
 errors/diagnostics_collection_literals.saw	pass	judged by its own directives	type.mismatch: expected `std.set.Set<Int, std.alloc.GlobalAllocator>`, the type of the annotated binding, and found `() sendable -> Int`; `{4}` is a closure, and a set of one value is `try! Set.of(4)`
 errors/diagnostics_collection_literals_near_misses.saw	pass	judged by its own directives	type.mismatch: expected `std.set.Set<Int, std.alloc.GlobalAllocator>`, the type of the annotated binding, and found `() sendable -> String`
 errors/diagnostics_every_parse_error.saw	pass	judged by its own directives	resolve.parse-refused: expected an expression (parse-error)
@@ -1284,8 +1287,7 @@ errors/diagnostics_text_joined_near_misses.saw	pass	judged by its own directives
 errors/diagnostics_unclosed_brackets_apart.saw	pass	judged by its own directives	resolve.parse-refused: this bracket is never closed (syntax.lex.unclosed-bracket)
 errors/enum_ordering.saw	pass	judged by its own directives	operator.undefined: `<` compares two `enum_ordering.Status`, which is not `Comparable`
 errors/enum_wrong_args.saw	pass	judged by its own directives	call.arity: missing an argument for `value` of OperationResult.Success(value: Int) [enum_wrong_args]
-errors/escaping_marker_redundant.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
-errors/escaping_variance_error.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
+errors/escaping_variance_error.saw	pass	judged by its own directives	escaping.stored: `g` is a non-escaping function value, a parameter whose type does not say `escaping` or a binding of one, and an `escaping` parameter holds it past the call: mark the parameter `escap
 errors/exclusive_only_accessor_on_let_root.saw	pass	judged by its own directives	mutability.immutable: `Bag.tally` takes `&var self` and declares no shared twin, so every use borrows its receiver exclusively, a read included; this use of `frozen.tally(0)` would let its receiver be
 errors/exclusive_window_in_a_shared_lend_accessor.saw	pass	judged by its own directives	mutability.immutable: this exclusive borrow of `self.inner.plain()` would let it be written, and this method's receiver is `&self`, a shared borrow that writes neither the storage it borrows nor stora
 errors/existential_arg_wrong_trait.saw	pass	judged by its own directives	type.mismatch: expected `&var any existential_arg_wrong_trait.Logger`, the type of the parameter, and found `&var any existential_arg_wrong_trait.Counter`
@@ -1296,9 +1298,9 @@ errors/fixedstringbuilder_below_five_bytes.saw	pass	judged by its own directives
 errors/for_head_is_a_transfer.saw	refused	typecheck slice.not-yet	`syntax.stmt.break` is not in the bootstrap slice yet
 errors/for_iter_body_mutates_the_collection.saw	pass	judged by its own directives	loan.window-root: `v` is borrowed exclusively here while the window of `iter` opened at 21:14 holds `v` shared until the window closes; a window charges its whole root until it closes, so the root is
 errors/forwarded_lend_cannot_upgrade_an_inner_shared_lend.saw	pass	judged by its own directives	subscript.role: this subscript is used as a writable place: its `[]` lends read-only (`forwarded_lend_cannot_upgrade_an_inner_shared_lend.Inner` declares or derives no such role)
-errors/forwarding_capture_escaping.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
-errors/forwarding_return.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
-errors/forwarding_store_field.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
+errors/forwarding_capture_escaping.saw	pass	judged by its own directives	escaping.stored: `f` is a non-escaping function value, a parameter whose type does not say `escaping` or a binding of one, and an escaping closure that captures it holds it past the call: mark the par
+errors/forwarding_return.saw	pass	judged by its own directives	escaping.stored: `f` is a non-escaping function value, a parameter whose type does not say `escaping` or a binding of one, and the function's result holds it past the call: mark the parameter `escapin
+errors/forwarding_store_field.saw	pass	judged by its own directives	escaping.stored: `f` is a non-escaping function value, a parameter whose type does not say `escaping` or a binding of one, and a field holds it past the call: mark the parameter `escaping`, as `() esc
 errors/freestanding_macho_target_rejected.saw	pass	judged by its own directives	driver.freestanding-mach-o: `--freestanding` cannot target the Mach-O triple `arm64-apple-darwin`: the freestanding profile writes an ELF object, each function in a section of its own, and Mach-O name
 errors/funcpointer226_arg_arity.saw	pass	judged by its own directives	type.arity: `FuncPointer` takes exactly one type argument, its function type, and 2 are written
 errors/funcpointer226_arg_not_function.saw	pass	judged by its own directives	funcpointer.not-function: `FuncPointer`'s type argument must be a function type, but `Int` is not
@@ -1434,7 +1436,7 @@ errors/ref_generic_param_default.saw	pass	judged by its own directives	type.refe
 errors/ref_nonarg_binding.saw	pass	judged by its own directives	type.reference-position: `&` here is not a call argument, and references are parameters only: a reference borrows storage for the duration of one call and may not be stored, returned or bound; pass it
 errors/ref_return_dangles.saw	pass	judged by its own directives	type.reference-position: a return type may not name a reference: `&Int` is one, and references are parameters only: a reference borrows storage for the duration of one call and may not escape it; use
 errors/ref_return_extern.saw	pass	judged by its own directives	type.reference-position: a return type may not name a reference: `&Int` is one, and references are parameters only: a reference borrows storage for the duration of one call and may not escape it; use
-errors/ref_return_function_type.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
+errors/ref_return_function_type.saw	pass	judged by its own directives	type.mismatch: expected `&Int`, the type of the closure's result, and found `Int`
 errors/ref_return_method.saw	pass	judged by its own directives	type.reference-position: a return type may not name a reference: `&Int` is one, and references are parameters only: a reference borrows storage for the duration of one call and may not escape it; use
 errors/ref_return_nested_in_tuple.saw	pass	judged by its own directives	type.reference-position: a return type may not name a reference: `(Int, &Int)` holds `&Int` as a tuple element, and references are parameters only: a reference borrows storage for the duration of one
 errors/ref_return_suspending_anchored.saw	pass	judged by its own directives	type.reference-position: a return type may not name a reference: `&Int` is one, and references are parameters only: a reference borrows storage for the duration of one call and may not escape it; use
@@ -1525,7 +1527,7 @@ errors/sync_blocking_extern.saw	pass	judged by its own directives	effect.sync: `
 errors/sync_context_calls_a_closure_taking_helper.saw	pass	judged by its own directives	effect.sync: `doubled` is declared `sync`, and it calls `apply`, which is not sync-callable (`apply` → a call through a non-`sync` function value)
 errors/sync_custom_init_call.saw	pass	judged by its own directives	effect.sync: `handler` is declared `sync`, and it calls `Widget.init`, which may suspend (`Widget.init` → `__saw_test_suspend`)
 errors/sync_direct_suspend.saw	pass	judged by its own directives	effect.sync: `handler` is declared `sync`, and it calls `suspends`, which may suspend (`suspends` → `__saw_test_suspend`)
-errors/sync_effect_polymorphism.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
+errors/sync_effect_polymorphism.saw	pass	judged by its own directives	effect.sync: `handler` is declared `sync`, and it calls `apply`, which is not sync-callable (`apply` → a call through a non-`sync` function value)
 errors/sync_extension_method_suspend.saw	pass	judged by its own directives	effect.sync: `Sensor.poll` is declared `sync`, and it calls `__saw_test_suspend`, which may suspend
 errors/sync_field_call.saw	pass	judged by its own directives	effect.sync: `invoke` is declared `sync`, and it calls a function value whose type is not `sync`, which is not sync-callable
 errors/sync_generic_instantiation_suspends.saw	pass	judged by its own directives	effect.sync: `caller_slow` is declared `sync`, and it calls `run`, which may suspend (`run` → `Slow.step` → `__saw_suspend`)
@@ -1620,8 +1622,9 @@ errors/wrong_args.saw	pass	judged by its own directives	call.arity: too many arg
 errors/yield_now_bare_gated.saw	pass	judged by its own directives	name.not-in-prelude: `yield_now` is not in the prelude and must be imported: `import std.task.{yield_now}` selects it, `import std.task.*` takes the module's whole vocabulary bare, and `import std.tas
 escaping_closure_borrow_capture_local_container.saw	pass	judged by its own directives	capture.escaping-borrow: an escaping closure cannot capture `n`, a reference (`&Int`), and a borrow may not outlive the frame it points into: pass the closure straight to a parameter that does not esc
 escaping_closure_borrow_capture_stored.saw	pass	judged by its own directives	capture.escaping-borrow: an escaping closure cannot capture `n`, a reference (`&Int`), and a borrow may not outlive the frame it points into: pass the closure straight to a parameter that does not esc
+escaping_marker_redundant.saw	pass	judged by its own directives	-
 escaping_on_declaration_rejected.saw	pass	judged by its own directives	resolve.parse-refused: `escaping` describes a closure's environment, and a named function has none (syntax.decl.refused-escaping): write `escaping` on the function type instead
-escaping_variance_safe.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
+escaping_variance_safe.saw	pass	judged by its own directives	-
 exclusivity_assign_rhs_allowed_shapes.saw	pass	judged by its own directives	-
 exclusivity_assign_rhs_borrow.saw	pass	judged by its own directives	assign.rhs-borrow: `p.x` is written by this assignment while its right-hand side borrows `p` exclusively at 29:16; the right-hand side runs first, so what it writes through that borrow is overwritten
 exclusivity_byvalue_snapshot.saw	pass	judged by its own directives	-
@@ -1783,12 +1786,12 @@ format_replaced_builder_forced_error.saw	pass	judged by its own directives	-
 format_replaced_builder_panic.saw	pass	judged by its own directives	-
 format_replaced_builder_print.saw	pass	judged by its own directives	-
 format_replaced_builder_single_argument.saw	pass	judged by its own directives	-
-forwarding_nonescaping_ok.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
+forwarding_nonescaping_ok.saw	pass	judged by its own directives	-
 forwarding_transfer_drops_once_driven.saw	pass	judged by its own directives	-
 free_function_never_shadows_a_runtime_symbol.saw	pass	judged by its own directives	-
 freestanding_aarch64_no_simd.saw	pass	judged by its own directives	built
 freestanding_seams_extern_no_runtime.saw	pass	judged by its own directives	built
-funcpointer226_call.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
+funcpointer226_call.saw	pass	judged by its own directives	-
 funcpointer226_coercion_positions.saw	pass	judged by its own directives	-
 funcpointer226_composites.saw	pass	judged by its own directives	-
 funcpointer226_ffi_qsort.saw	pass	judged by its own directives	-
@@ -1824,7 +1827,7 @@ generic_instance_constructs_type_param.saw	pass	judged by its own directives	-
 generic_instantiation_unsafe_signature.saw	xfail	XFAIL SL-1279	accepts a refusal test: its directives expect a refusal
 generic_local_at_void.saw	pass	judged by its own directives	-
 generic_local_move_at_void.saw	pass	judged by its own directives	-
-generic_method_basic.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
+generic_method_basic.saw	pass	judged by its own directives	-
 generic_method_default_type_and_value_param.saw	pass	judged by its own directives	-
 generic_method_not_generic_type_args.saw	pass	judged by its own directives	type.arity: this call writes type arguments, and what it calls takes fewer
 generic_method_plain_extension.saw	pass	judged by its own directives	-
@@ -1893,9 +1896,9 @@ indexed_read_addresses_the_live_array.saw	pass	judged by its own directives	-
 infer_generic_driven.saw	pass	judged by its own directives	-
 infer_generic_spawned.saw	pass	judged by its own directives	-
 infer_move_argument_checked_once.saw	pass	judged by its own directives	-
-infer_overload.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
-infer_overload_driven.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
-infer_type_args.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
+infer_overload.saw	refused	typecheck infer.failed	`$0` has no type: nothing here says what this closure takes, so name the parameter with its type, as `{ x: Int in … }`, or pass the closure where a function type is expected
+infer_overload_driven.saw	pass	judged by its own directives	-
+infer_type_args.saw	pass	judged by its own directives	-
 init_fallible_result.saw	pass	judged by its own directives	-
 init_fallible_result_module_qualified.saw	pass	judged by its own directives	-
 init_fallible_result_shapes.saw	pass	judged by its own directives	-
@@ -2520,7 +2523,7 @@ shadow_for_derived.saw	pass	judged by its own directives	-
 shadow_for_tuple_derived.saw	pass	judged by its own directives	-
 shadow_owning_lifetime.saw	pass	judged by its own directives	-
 shadow_redef_nested_owning.saw	pass	judged by its own directives	-
-shadow_redef_same_scope.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
+shadow_redef_same_scope.saw	pass	judged by its own directives	-
 shared_self_field_call_exemption.saw	pass	judged by its own directives	-
 shared_self_write_alternatives.saw	pass	judged by its own directives	-
 shift_negative_panic.saw	pass	judged by its own directives	-
@@ -2820,7 +2823,7 @@ vector_closure_suspending_transform.saw	pass	judged by its own directives	effect
 vector_closures_over_nocopy_elements.saw	pass	judged by its own directives	-
 vector_copy.saw	pass	judged by its own directives	-
 vector_custom_alloc_grow_pairs.saw	pass	judged by its own directives	-
-vector_each_fold_map.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
+vector_each_fold_map.saw	pass	judged by its own directives	-
 vector_each_indexed.saw	pass	judged by its own directives	-
 vector_each_indexed_exclusivity_error.saw	pass	judged by its own directives	loan.closure-carrier: `v` is borrowed here while the closure capture at 11:20 holds `v` exclusively until the closure's last call; the closure carries the borrow from its creation to its last call
 vector_edits_drop_once.saw	pass	judged by its own directives	-
@@ -2839,7 +2842,7 @@ vector_literal_non_collection_error.saw	pass	judged by its own directives	type.m
 vector_literal_owning_deinit.saw	pass	judged by its own directives	-
 vector_literal_owning_use_after_move_error.saw	pass	judged by its own directives	move.use-after: `a.id` is used after it may have been moved (moved at 16:27); a moved value is gone until it is assigned again
 vector_lookups_and_order.saw	pass	judged by its own directives	-
-vector_map_fold.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
+vector_map_fold.saw	pass	judged by its own directives	-
 vector_nested_each_borrows.saw	pass	judged by its own directives	-
 vector_nocopy_elem_construct.saw	pass	judged by its own directives	-
 vector_owning_element_safety.saw	pass	judged by its own directives	-

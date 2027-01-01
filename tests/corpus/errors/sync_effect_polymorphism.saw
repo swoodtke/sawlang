@@ -5,8 +5,7 @@
 // conservative behavior (NOT xfail). See designs/22-findings.md for the
 // recommended resolution (per-instantiation effect re-inference).
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot suspend in `sync func` declaration
-// EXPECT-ERROR-CONTAINS: `apply`
+// EXPECT-ERROR-CONTAINS: `handler` is declared `sync`, and it calls `apply`
 
 func apply(f: (Int) -> Int, x: Int) -> Int {
     f(x)

@@ -1,0 +1,17 @@
+// refuses: name.shorthand at 16:35
+// errors: 1
+// the outer `$0`, read in a closure that lists its parameters, inside a closure
+// that the expected type gives none: the parameter that closure takes to hold it
+// binds nothing and asks for no type, so that one refusal is all there is
+
+func none(f: () -> Int) -> Int {
+    f()
+}
+
+func apply(f: (Int) -> Int) -> Int {
+    f(1)
+}
+
+func main() {
+    print(none { apply({ x in x + $0 }) })
+}

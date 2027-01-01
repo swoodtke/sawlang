@@ -1,0 +1,11 @@
+// refuses: type.mismatch at 10:17
+// message: this closure takes 0 parameters
+// a closure that names no parameter where the expected type passes one
+
+func apply(f: (Int) -> Int) -> Int {
+    f(21)
+}
+
+func main() {
+    print(apply({ 5 }))
+}

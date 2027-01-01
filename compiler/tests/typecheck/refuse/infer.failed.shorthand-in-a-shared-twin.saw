@@ -1,0 +1,20 @@
+// refuses: infer.failed at 12:22
+// errors: 1
+// message: `$0` has no type
+// a `$0` in an accessor with a derived twin is refused once, not once for each copy
+
+struct Bag { items: Vector<Int> }
+
+extension Bag: NoCopy {}
+extension Bag {
+    @synthesize(shared)
+    func at(&var self, i: Int) borrows -> &var Int {
+        let step = { $0 + 1 }
+        lend self.items[i]
+    }
+}
+
+func main() {
+    var bag = Bag(items: [4, 8])
+    print(bag.at(1))
+}

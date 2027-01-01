@@ -1,0 +1,15 @@
+// The `escaping` marker on a function type that is escaping anyway (a struct
+// field, a binding, a return type) is redundant but legal; it is only a
+// parameter's function type that the word changes.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// 5
+
+struct Handler {
+    action: (Int) escaping -> Int
+}
+
+func main() {
+    let h = Handler(action: { $0 + 1 })
+    print(h.action(4))
+}

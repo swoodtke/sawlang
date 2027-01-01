@@ -1051,6 +1051,7 @@ assign-target ::= name-ref  @syntax.stmt.assign-target.name
     | deref-expr  @syntax.stmt.assign-target.deref
     | borrow-place  @syntax.stmt.assign-target.borrow
     | call-target  @syntax.stmt.assign-target.call
+    | shorthand-param  @syntax.stmt.assign-target.shorthand-param
 
 # syntax.stmt.compound-target  status=current  spec="Writing through a place"  node=-
 compound-target ::= name-ref  @syntax.stmt.compound-target.name
@@ -1058,6 +1059,7 @@ compound-target ::= name-ref  @syntax.stmt.compound-target.name
     | deref-expr  @syntax.stmt.compound-target.deref
     | borrow-place  @syntax.stmt.compound-target.borrow
     | call-target  @syntax.stmt.compound-target.call
+    | shorthand-param  @syntax.stmt.compound-target.shorthand-param
 
 # syntax.stmt.projection-target  status=current  spec="Writing through a place"  node=-
 projection-target ::= primary-expr postfix-hop* place-hop
@@ -1341,6 +1343,7 @@ move-expr ::= "move" move-base move-hop* "!"?  @syntax.expr.move.place
 # syntax.expr.move-base  status=current  spec="Pointer-place reads (`move ptr[i]`)"  node=-
 move-base ::= name-ref  @syntax.expr.move-base.name
     | self-expr  @syntax.expr.move-base.self
+    | shorthand-param  @syntax.expr.move-base.shorthand-param
     | move-deref  @syntax.expr.move-base.deref
 
 # syntax.expr.move-deref  status=current  spec="Prefix `*` — the pointer place, spelled"  node=Deref
@@ -2266,7 +2269,7 @@ column:
 | syntax.expr.name | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | H | H | H | H | H | H | H | Y | Y | Y | T | Y | Y | Y | Y | Y | K | K | K | C | K | K | K | N |
 | syntax.expr.implicit-member | S | Y | S | S | Y | Y | Y | Y | Y | Y | S | Y | S | S | S | S | S | S | S | S | Y | Y | S | N | Y | S | S | S | Y | K | S | S | N | S | S | S | N |
 | syntax.expr.self | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | T | Y | Y | S | Y | S | S | S | S | N | S | S | S | N |
-| syntax.expr.shorthand-param | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | N | Y | Y | S | Y | S | S | S | S | N | S | S | S | N |
+| syntax.expr.shorthand-param | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | T | Y | Y | S | Y | S | S | S | S | N | S | S | S | N |
 | syntax.expr.paren | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | N | Y | Y | Y | Y | Y | K | K | K | C | K | K | K | N |
 | syntax.expr.tuple | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | N | Y | Y | Y | Y | Y | K | S | S | N | S | S | S | N |
 | syntax.expr.array | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | N | Y | Y | S | Y | Y | K | S | S | N | S | S | S | N |

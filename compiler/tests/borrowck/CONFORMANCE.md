@@ -81,7 +81,7 @@ INDEX.md, or when an owner is not one of the words below.
 | R02 | typecheck | `type.reference-position`: `compiler/tests/typecheck/refuse/type.reference-position.method-return.saw` |
 | R03 | typecheck | `type.reference-position`: `compiler/tests/typecheck/refuse/type.reference-position.requirement-return.saw` |
 | R04 | typecheck | `type.reference-position`: `compiler/tests/typecheck/refuse/type.reference-position.extern-return.saw` |
-| R05 | slice.not-yet | `syntax.expr.shorthand-param` in the migrated file (then typecheck, `type.reference-position`: `compiler/tests/typecheck/refuse/type.reference-position.function-type-return.saw`) |
+| R05 | typecheck | `type.reference-position`: `compiler/tests/typecheck/refuse/type.reference-position.function-type-return.saw` |
 | R06 | typecheck | `type.reference-position`: `compiler/tests/typecheck/refuse/type.reference-position.return-tuple.saw` |
 | R07 | typecheck | `type.reference-position`: `compiler/tests/typecheck/refuse/type.reference-position.return-optional.saw` |
 | R08 | typecheck | `type.reference-position`: `compiler/tests/typecheck/refuse/type.reference-position.return-vector.saw` |

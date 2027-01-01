@@ -1,0 +1,39 @@
+// case: syntax.expr.move-base.shorthand-param/an-argument
+func f() {
+    run { keep(move $0) }
+}
+
+// case: syntax.expr.move-base.shorthand-param/a-receiver-forced
+func f() {
+    run { (move $0!).show() }
+}
+
+// case: syntax.expr.move-base.shorthand-param/a-field
+func f() {
+    run { keep(move $0.part) }
+}
+
+// case: syntax.expr.move-base.shorthand-param/an-element
+func f() {
+    run { keep(move $0[1]) }
+}
+
+// case: syntax.expr.move-base.shorthand-param/into-a-wildcard
+func f() {
+    run { let _ = move $0 }
+}
+
+// case: syntax.stmt.assign-target.shorthand-param/replaced
+func f() {
+    run { $0 = 9 }
+}
+
+// case: syntax.stmt.compound-target.shorthand-param/added-to
+func f() {
+    run { $0 += 1 }
+}
+
+// case: syntax.stmt.compound-target.shorthand-param/shifted
+func f() {
+    run { $0 <<= 1 }
+}

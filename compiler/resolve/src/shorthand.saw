@@ -1,0 +1,228 @@
+// The parameters a closure's `$0`, `$1`, … stand for, declared before a module
+// is walked.
+
+import sawparse.grammar.{Alt}
+import sawparse.tree.{AstNode, NodeShape}
+// For the extension writing `first_leaf`.
+import sawresolve.collect.{res_is_top_level}
+// For the extension writing `push_built` and `set_children`.
+import sawresolve.headers.{res_derive_headers}
+import sawresolve.kinds.{res_is_capture, res_is_closure_param}
+import sawresolve.program.{ResProgram}
+
+// The highest shorthand parameter a closure may name, `$255`.
+static RES_MAX_SHORTHAND: Int = 255
+
+// What a `$k` found under a closure belongs to: nothing yet, a closure that
+// lists its parameters, or one that does not.
+static SHORTHAND_DIRECT: Int = 0
+static SHORTHAND_LISTED: Int = 1
+static SHORTHAND_PLAIN: Int = 2
+
+// Whether `text`, a binding's, is `$0`, `$1`, …, which no other name is spelled like.
+public func res_is_shorthand(text: &String) -> Bool { text.starts_with("$") }
+
+extension ResProgram {
+    // THE SHORTHAND FUNNEL: a closure with no parameter list whose own body
+    // names `$n` becomes the closure with a list of the parameters `$0` … `$n`,
+    // and each `$k` in it becomes a name. Its own body is what no closure
+    // inside it holds. A `$k` left as it was belongs to no such closure, and
+    // the walk refuses it (`refuse_shorthand`).
+    //
+    // A parameter's leaf is a copy of the first `$k` that names it; one that
+    // nothing in the closure's own body names has an empty leaf, and binds
+    // nothing.
+    //
+    // ENTRY POINTS:
+    //     parse_module
+    public func derive_shorthand_parameters(&var self, m: Int) {
+        let base = self.modules[m].node_base
+        let end = self.nodes.len()
+        var any = false
+        var id = base
+        while id < end && not any {
+            any = self.is_alt(id, Alt.Expr_ShorthandParam)
+            id = id + 1
+        }
+        if not any {
+            return
+        }
+        // A node follows what it holds, so this reads a closure before the ones
+        // in it, while a missing list still says which of them own their `$k`.
+        id = end - 1
+        while id >= base {
+            if self.is_alt(id, Alt.Expr_Closure) {
+                self.derive_closure_parameters(m, id)
+            }
+            id = id - 1
+        }
+        var info = self.modules[m]
+        info.node_count = self.nodes.len() - info.node_base
+        self.modules[m] = info
+    }
+
+    // Whether closure `e` has a parameter list.
+    func lists_parameters(&self, e: Int) -> Bool {
+        let n = self.child_count(e)
+        var k = 0
+        while k < n {
+            if res_is_closure_param(self.alt_of(self.child(e, k))) {
+                return true
+            }
+            k = k + 1
+        }
+        false
+    }
+
+    func derive_closure_parameters(&var self, m: Int, e: Int) {
+        if self.lists_parameters(e) {
+            return
+        }
+        let n = self.child_count(e)
+        var named = Vector<Int>()
+        var lost = Vector<Int>()
+        var k = 0
+        while k < n {
+            self.gather_shorthand(m, self.child(e, k), SHORTHAND_DIRECT, &var named, &var lost)
+            k = k + 1
+        }
+        let own = named.len()
+        k = 0
+        while k < lost.len() {
+            try! named.push(lost[k])
+            k = k + 1
+        }
+        if named.len() == 0 {
+            return
+        }
+        var first = Vector<Int>()
+        var last = -1
+        k = 0
+        while k < named.len() {
+            let leaf = self.first_leaf(named[k])
+            let index = self.shorthand_index(m, leaf)
+            while first.len() <= index {
+                try! first.push(-1)
+                last = leaf
+            }
+            // Only a `$k` this closure owns names its parameter: one that a
+            // closure with a list holds is refused by the walk, and its
+            // parameter binds nothing, so that refusal is the only one.
+            if k < own && first[index] < 0 {
+                first[index] = leaf
+            }
+            k = k + 1
+        }
+        var params = Vector<Int>()
+        k = 0
+        while k < first.len() {
+            var span = self.nodes[last]
+            var leaf_end = span.start
+            if first[k] >= 0 {
+                span = self.nodes[first[k]]
+                leaf_end = span.end
+            }
+            let leaf = self.nodes.len()
+            let no_kids = self.children.len()
+            try! self.nodes.push(AstNode(shape: NodeShape.Token, alt: None, start: span.start, end: leaf_end,
+                                         first: no_kids, count: 0))
+            try! self.record_of.push(-1)
+            let kids: Vector<Int> = [leaf]
+            try! params.push(self.push_built(Alt.Expr_ClosureParam_Value, span.start, span.end, &kids))
+            k = k + 1
+        }
+        k = 0
+        while k < own {
+            var node = self.nodes[named[k]]
+            node.alt = Alt.Expr_Name
+            self.nodes[named[k]] = node
+            k = k + 1
+        }
+        var kids = Vector<Int>()
+        k = 0
+        while k < n && res_is_capture(self.alt_of(self.child(e, k))) {
+            try! kids.push(self.child(e, k))
+            k = k + 1
+        }
+        var j = 0
+        while j < params.len() {
+            try! kids.push(params[j])
+            j = j + 1
+        }
+        while k < n {
+            try! kids.push(self.child(e, k))
+            k = k + 1
+        }
+        self.set_children(e, &kids)
+    }
+
+    // The `$k` nodes under `id`, in source order: into `out` those that no
+    // closure inside `id` holds, and into `lost` those whose nearest closure
+    // lists its parameters. A `$k` whose nearest closure has no list is that
+    // closure's own, and left to it. `owner` is the nearest closure so far:
+    // SHORTHAND_DIRECT for none, SHORTHAND_LISTED, SHORTHAND_PLAIN.
+    //
+    // The walk refuses a lost one. Every closure around it that has no list
+    // counts it, so that one refusal does not cause a second, a count that
+    // the type expected there does not have.
+    func gather_shorthand(&self, m: Int, id: Int, owner: Int, out: &var Vector<Int>, lost: &var Vector<Int>) {
+        if self.is_leaf(id) {
+            return
+        }
+        if self.is_alt(id, Alt.Expr_ShorthandParam) {
+            if self.shorthand_index(m, self.first_leaf(id)) < 0 {
+                return
+            }
+            if owner == SHORTHAND_LISTED {
+                try! lost.push(id)
+            } else if owner == SHORTHAND_DIRECT {
+                try! out.push(id)
+            }
+            return
+        }
+        var inside = owner
+        if self.is_alt(id, Alt.Expr_Closure) {
+            inside = if self.lists_parameters(id) { SHORTHAND_LISTED } else { SHORTHAND_PLAIN }
+        }
+        let n = self.child_count(id)
+        var k = 0
+        while k < n {
+            self.gather_shorthand(m, self.child(id, k), inside, &var out, &var lost)
+            k = k + 1
+        }
+    }
+
+    // The number of the `$k` at `leaf`, or -1 past the highest there is.
+    func shorthand_index(&self, m: Int, leaf: Int) -> Int {
+        let text = self.text_of(m, leaf)
+        let digits = text.substring(1, text.len())
+        guard let index = digits.to_int() else {
+            return -1
+        }
+        if digits.len() > 1 && digits.starts_with("0") {
+            return -1
+        }
+        if index > RES_MAX_SHORTHAND { -1 } else { index }
+    }
+
+    // Refuses the `$k` at node `e`, which no closure's parameters hold.
+    public func refuse_shorthand(&var self, e: Int) {
+        let text = self.text_of(self.current, e)
+        var at = self.node_around(e)
+        while at >= 0 && not self.is_alt(at, Alt.Expr_Closure) {
+            at = self.node_around(at)
+        }
+        if self.shorthand_index(self.current, self.first_leaf(e)) < 0 {
+            self.refuse(e, "name.shorthand", "`{text}` is no shorthand parameter: they are `$0`, `$1`, up to `$255`")
+        } else if at < 0 {
+            self.refuse(e, "name.shorthand",
+                        "`{text}` names a closure's parameter, and there is no closure around it")
+        } else {
+            self.refuse(e, "name.shorthand",
+                        "`{text}` names a parameter of the closure right around it, and that one lists its parameters: use their names; to reach a parameter of a closure further out, name it there")
+        }
+        var node = self.nodes[e]
+        node.alt = Alt.Expr_Name
+        self.nodes[e] = node
+    }
+}

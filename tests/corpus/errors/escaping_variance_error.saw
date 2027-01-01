@@ -4,7 +4,7 @@
 // a non-escaping closure parameter; forwarding it to `apply_esc` (an escaping
 // parameter) is rejected.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: non-escaping closure into an escaping
+// EXPECT-ERROR-CONTAINS: a non-escaping function value
 
 func apply_esc(f: (Int) escaping -> Int, x: Int) -> Int {
     f(x)

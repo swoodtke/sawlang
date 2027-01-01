@@ -773,6 +773,14 @@
         (ExprStmt
           (Move (SelfExpr)))))))
 
+// case: syntax.expr.move-base.shorthand-param/alt
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (Move (ShorthandParam $0)))))))
+
 // case: syntax.expr.move-base.deref/alt
 (File
   (Declaration.func
@@ -6181,6 +6189,13 @@
     (Func f
       (Block
         (CompoundAssign (Name v) += (ShorthandParam $0))))))
+
+// case: syntax.expr.shorthand-param/cell:atgt
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (Assign (ShorthandParam $0) (Name x))))))
 
 // case: syntax.expr.shorthand-param/cell:ret
 (File

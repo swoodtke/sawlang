@@ -213,7 +213,7 @@ extension ResProgram {
     }
 
     // A new node of alternative `alt` over `kids`, spanning `start` to `end`.
-    func push_built(&var self, alt: Alt, start: Int, end: Int, kids: &Vector<Int>) -> Int {
+    public func push_built(&var self, alt: Alt, start: Int, end: Int, kids: &Vector<Int>) -> Int {
         let first = self.children.len()
         var k = 0
         while k < kids.len() {
@@ -228,7 +228,7 @@ extension ResProgram {
     }
 
     // Node `id`'s children become `kids`.
-    func set_children(&var self, id: Int, kids: &Vector<Int>) {
+    public func set_children(&var self, id: Int, kids: &Vector<Int>) {
         let node = self.nodes[id]
         let first = self.children.len()
         var k = 0

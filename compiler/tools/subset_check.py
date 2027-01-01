@@ -28,6 +28,7 @@ RULES = {
     "import-allowlist": "LANGUAGE_SPEC, Package Structure",
     "redundant-visibility": "LANGUAGE_SPEC: a field's tier is stated once, on the type",
     "raw-string-seed": "SL:raw-strings: the pinned seed does not read `#\"...\"#` yet",
+    "shorthand-seed": "SL-828: the pinned seed does not read `$0` yet",
 }
 
 VISIBILITY_SPELLING = {
@@ -129,6 +130,7 @@ class FileChecker:
             self.report(self.src.grammar_error[0], "grammar", self.src.grammar_error[1])
             return self.diags
         self.check_raw_strings()
+        self.check_shorthand_parameters()
         for prog in programs(self.src.program):
             for imp in prog.imports:
                 self.check_import(imp)
@@ -152,6 +154,17 @@ class FileChecker:
                 self.report(t.line, "raw-string-seed",
                             "a raw string literal stands in source the pinned seed builds; write the "
                             "ordinary spelling until the seed is bumped (compiler/seed/README.md)")
+
+    def check_shorthand_parameters(self):
+        """The seed that builds the compiler and std does not read `$0`, so
+        neither may use one until the seed is bumped past the release that does.
+        When it is, delete this rule: its `RULES` row, this method and its call,
+        and the fixture `compiler/tests/subset/shorthand-seed.saw`."""
+        for t in self.src.tokens:
+            if t.kind == "DOLLAR_PARAM":
+                self.report(t.line, "shorthand-seed",
+                            "a shorthand closure parameter stands in source the pinned seed builds; "
+                            "name the parameter until the seed is bumped (compiler/README.md, The seed)")
 
     def check_field_visibility(self, s):
         """A field inherits its struct's tier, so writing that same tier on it

@@ -1,0 +1,15 @@
+// refuses: name.shorthand at 14:35
+// the outer closure's `$0`, read in a closure that lists its parameters:
+// one refusal, the closure around takes it into its count
+
+func each(f: (Int) -> Void) {
+    f(1)
+}
+
+func apply(f: (Int) -> Int) -> Int {
+    f(1)
+}
+
+func main() {
+    each { print(apply({ x in x + $0 })) }
+}

@@ -45,8 +45,8 @@ is marked pending with that issue.
 
 ## 2. Basic Syntax
 
-**Status: implemented**, except the shorthand closure parameter `$0` (SL-828)
-and the valued `break` (SL-674), whose examples below are marked pending.
+**Status: implemented**, except the valued `break` (SL-674), whose examples
+below are marked pending.
 Infinite loops are written `while { }`; there is no `loop` keyword.
 
 ### Statement Boundaries
@@ -425,9 +425,14 @@ greet("Sam", "Hi")       // explicit
 let doubled = numbers.map { x in x * 2 }
 ```
 
-The shorthand parameter form, `{ $0 * 3 }`, is not built yet:
+A closure without a parameter list may name its parameters by position: `$0` is
+the first, `$1` the second, up to `$255`. It has as many parameters as the
+highest number its body uses, so `{ $1 }` has two and ignores the first. A `$n`
+belongs to the innermost closure around it, and it is a name like any other
+there. A closure that lists its parameters has no `$n`. A closure must take as
+many parameters as the expected type passes.
 
-```saw-pending SL-828
+```saw
 func main() {
     let numbers: Vector<Int> = [1, 2, 3]
     let tripled = try! numbers.map { $0 * 3 }

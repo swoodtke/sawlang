@@ -207,7 +207,6 @@ GRAMMAR.md alternative; the last table lists them.
 
 | outside the slice | refused as |
 |---|---|
-| a `$0` parameter | `slice.not-yet` (`syntax.expr.shorthand-param`) |
 | a `module` declaration, in a file or inline | `slice.not-yet` |
 | a `package` or `parent` import path | `slice.not-yet` |
 | a frozen-compiler intrinsic, a name that starts `__saw_` that nothing declares and that is none of the test intrinsics and drivers the builtin module declares (`__saw_suspend`, `__saw_test_suspend`, `__saw_drive`, `__saw_drive_steps`) | `slice.not-yet` |
@@ -255,6 +254,7 @@ is resolved with.
 | `name.shadowing` | a binding that shadows a local or a module static and does not derive from it: a `let`, `var`, loop or optional binding whose initializer does not mention it, a same-scope redefinition, and always a pattern binding, a parameter and a closure parameter (designs 100 and 107) |
 | `name.duplicate-binding` | two parameters, or two generic parameters, of one name |
 | `name.ambiguous` | a bare name two explicit imports bind to two declarations that are not both functions, refused at the use; `T.Item` when `T`'s bounds reach two associated types of that name; bare `Item` in a refining trait whose parents declare two |
+| `name.shorthand` | THE SHORTHAND REFUSAL (`refuse_shorthand`): a `$k` that no closure's parameters hold, which is one outside any closure or in a default value, one in a closure that lists its parameters (a closure with no list around it counts it, so that is one refusal), and `$00` or `$256`, whose spelling is no parameter's (fixtures `name.shorthand.*`, SL-828) |
 | `name.not-in-prelude` | a std name the prelude leaves out, with the import that supplies it (design 255) |
 | `name.retired` | THE RETIRED-NAME FUNNEL (`refuse_retired`): a name the language retired, met where nothing binds it, with what replaced it: the bare `spawn { }` (`name.retired`), `TaskHandle` (`.type`) and `VoidTaskHandle` (`.void-task-handle`); a program's own declaration of one binds first (SL-580) |
 | `name.self-outside-method` | `self` with no receiver |

@@ -1,0 +1,10 @@
+// refuses: name.shorthand at 9:19
+// `$00` is no spelling of a parameter: `$0` has one
+
+func apply(f: (Int) -> Int) -> Int {
+    f(1)
+}
+
+func main() {
+    print(apply({ $00 }))
+}

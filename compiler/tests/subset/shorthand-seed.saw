@@ -1,0 +1,13 @@
+// A shorthand closure parameter in the compiler's or std's own source, which the
+// seed that builds them does not read yet.
+func apply(f: (Int) -> Int) -> Int {
+    f(1)
+}
+
+func doubled() -> Int {
+    apply({ $0 * 2 }) // refuses: shorthand-seed
+}
+
+func named() -> Int {
+    apply({ n in n * 2 })
+}

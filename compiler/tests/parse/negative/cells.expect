@@ -50,9 +50,6 @@ refuses parse-error at 2:14
 // case: syntax.expr.self/cell:cap
 refuses syntax.expr.refused-capture-self
 
-// case: syntax.expr.shorthand-param/cell:atgt
-refuses syntax.rule.assignment-target at 2:8
-
 // case: syntax.expr.shorthand-param/cell:cgen
 refuses parse-error at 2:14
 

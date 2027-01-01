@@ -1,0 +1,10 @@
+// refuses: name.shorthand at 9:28
+// a `$0` in a closure that lists its parameters, and nothing around it takes one
+
+func apply(f: (Int) -> Int) -> Int {
+    f(1)
+}
+
+func main() {
+    print(apply({ x in x + $0 }))
+}

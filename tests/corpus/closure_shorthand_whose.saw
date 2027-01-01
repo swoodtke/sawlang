@@ -1,0 +1,91 @@
+// `$0`, `$1`, … are the parameters of the closure right around them: wherever
+// in its body they stand, and never of a closure further out.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// one 42
+// gap 2
+// nested 43
+// deep 8 9 10
+// text <22 7>
+// try 14 16 14
+// catch 207 7
+// block too big: 207 7
+// trailing 63
+// list 7
+// match 22 3
+// if 21 21
+// loops 13 7
+// guard 5
+// return 21
+// literal 21 21
+// cast 21
+// default 2
+// static 3
+// field 3
+// result 3
+// accessor 8 8
+
+struct Handler { run: (Int) -> Int }
+struct Bag { items: Vector<Int> }
+
+extension Bag: NoCopy {}
+extension Bag {
+    @synthesize(shared)
+    func at(&var self, i: Int) borrows -> &var Int {
+        let index = one({ $0 - 21 + i })
+        lend self.items[index]
+    }
+}
+
+static LESS: FuncPointer<(Int) sync -> Int> = { $0 - 1 }
+
+func one(f: (Int) -> Int) -> Int { f(21) }
+func two(f: (Int, Int) -> Int) -> Int { f(40, 2) }
+func act(f: (Int) -> Void) { f(7) }
+func with(x: Int, f: (Int) -> Int) -> Int { f(x) }
+func fallback(f: (Int) -> Int = { $0 + 1 }) -> Int { f(1) }
+func maker() -> (Int) -> Int { { $0 + 1 } }
+func read(bag: &Bag) -> Int { bag.at(1) }
+
+func double(n: Int) -> Result<Int, String> {
+    if n > 100 { return "too big: {n}" }
+    n * 2
+}
+
+func main() {
+    print("one {one { $0 * 2 }}")
+    print("gap {two { $1 }}")
+    print("nested {one { one { $0 + 1 } + $0 }}")
+    act { act { act { print("deep {$0 + 1}", terminator: " ") }; print($0 + 2, terminator: " ") }; print($0 + 3) }
+    act { print("text <{one { $0 + 1 }} {$0}>") }
+    act { print("try {try! double($0)} {(try? double($0 + 1)) ?? 0} {(try? double($0)) ?? 0}") }
+    act { print("catch {try double($0 + 200) catch { $0 + 200 }} {$0}") }
+    act { try { print(try double($0 + 200)) } catch { print("block {error} {$0}") } }
+    print("trailing {one { with($0) { $0 * 3 } }}")
+    var sum = 0
+    act { [&var sum] in sum += $0 }
+    print("list {sum}")
+    let first = one { match $0 { case 21 -> $0 + 1, case _ -> 0 } }
+    let second = one { match 3 { case n if n < $0 -> n, case _ -> 0 } }
+    print("match {first} {second}")
+    let plain = one { if $0 > 3 { $0 } else { 0 } }
+    let chained = one { if false { 1 } else if $0 > 2 { $0 } else { 3 } }
+    print("if {plain} {chained}")
+    act {
+        var k = 0
+        while k < $0 { k += 1 }
+        for i in 0..$0 { if i == 6 { print("loops {i + $0} {k}") } }
+    }
+    print("guard {one { guard $0 > 2 else { return $0 }; 5 }}")
+    print("return {one { return $0 }}")
+    let from_array = one { [$0, 2][0] }
+    let from_map = one { {1: $0}.get(1)! }
+    print("literal {from_array} {from_map}")
+    print("cast {one { ($0 as Int8) as Int }}")
+    print("default {fallback()}")
+    print("static {LESS(4)}")
+    print("field {Handler(run: { $0 + 1 }).run(2)}")
+    print("result {maker()(2)}")
+    var bag = Bag(items: [4, 8])
+    print("accessor {read(&bag)} {bag.at(1)}")
+}
