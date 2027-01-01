@@ -1,0 +1,10 @@
+// The package `root` of the entry-module tag tests: the module whose whole path
+// is `root`, which the entry module's tag must never equal.
+// EXPECT: skip
+
+func helper(n: Int) -> Int { n + 100 }
+
+public func reach(n: Int) -> Int { helper(n) }
+
+@export("root_value")
+public func value() -> Int { 22 }

@@ -188,7 +188,7 @@ everywhere else:
 
 | word | position | production |
 |---|---|---|
-| `import` `export` `module` | the head of a top-level item; `export` only to be refused | syntax.decl.import, syntax.decl.refused-export, syntax.decl.module |
+| `import` `export` `module` | the head of a top-level item; `export` and `module` only to be refused | syntax.decl.import, syntax.decl.refused-export, syntax.decl.refused-module |
 | `package` `parent` | inside `public(…)` | syntax.decl.visibility |
 | `private` | before a struct field's name | syntax.decl.field-visibility |
 | `type` | followed by a name, at a declaration head | syntax.decl.type-alias, syntax.decl.assoc-type, syntax.decl.type-assign |
@@ -211,8 +211,9 @@ everywhere else:
 | `panics` `refuses` `warns` `text` `at` `none` `end` | inside `@test(…)` | syntax.test.panics, syntax.test.refuses, syntax.test.warns, syntax.test.text, syntax.test.at, syntax.test.case |
 
 `deinit`, `Self`, `Void`, `Never` and the primitive type names are ordinary
-identifiers. The planned reservations `and`, `defer`, `do`, `generic`, `macro`,
-`none`, `or`, `some` and `where` are not enforced.
+identifiers. The planned reservations `and`, `defer`, `do`, `generic`, `none`,
+`or` and `some` are not enforced. `macro` and `where` are no reservation: both
+are ordinary identifiers.
 
 ### 2.3 Literals
 
@@ -340,11 +341,11 @@ top-level-list ::= top-level-item ( NEWLINE+ top-level-item )* NEWLINE*
 
 # syntax.file.item  status=current  spec="8. Module System"  node=-
 top-level-item ::= import-decl  @syntax.file.item.import
-    | module-decl  @syntax.file.item.module
     | static-assert  @syntax.file.item.static-assert
     | declaration-item  @syntax.file.item.declaration
     | test-item  @syntax.file.item.test
     | refused-export  @syntax.file.item.refused-export
+    | refused-module  @syntax.file.item.refused-module
     | refused-const  @syntax.file.item.refused-const
     | refused-unsafe-prefix  @syntax.file.item.refused-unsafe
     | refused-visibility-prefix  @syntax.file.item.refused-visibility
@@ -399,16 +400,13 @@ import-symbol-list ::= import-symbol ( "," NEWLINE* import-symbol )* ( "," NEWLI
 import-symbol ::= IDENT NEWLINE*  @syntax.decl.import-symbol.name
     | IDENT "as" IDENT NEWLINE*  @syntax.decl.import-symbol.alias
 
-# syntax.decl.module  status=current  spec="Module Declaration"  node=ModuleDecl
-module-decl ::= "public"? 'module' IDENT  @syntax.decl.module.file
-    | "public"? 'module' IDENT NEWLINE* "{" NEWLINE* top-level-list? "}"  @syntax.decl.module.inline
-
 # syntax.decl.static-assert  status=current  spec="Compile-Time Evaluation"  node=StaticAssert
 static-assert ::= 'static_assert' "(" expr "," STRING ")"
 ```
 
-A module path's first segment may be `package` or `parent`; that is resolution's
-concern, and both are identifiers here.
+A module path's first segment may be spelled `package` or `parent`, since both
+are identifiers here; resolution refuses an import that starts with one, naming
+the full path to write.
 
 ```ebnf
 # syntax.type.path  status=current  spec="Imports"  node=Path
@@ -1891,6 +1889,10 @@ refused-export ::= 'export' path  @syntax.decl.refused-export.symbol
     | 'export' path "as" IDENT  @syntax.decl.refused-export.alias
     | 'export' path "." "*"  @syntax.decl.refused-export.glob
 
+# syntax.decl.refused-module  status=removed  spec="Module Declaration"  node=Error  ref="SL-802"
+refused-module ::= "public"? 'module' IDENT  @syntax.decl.refused-module.file
+    | "public"? 'module' IDENT NEWLINE* "{" NEWLINE* top-level-list? "}"  @syntax.decl.refused-module.inline
+
 # syntax.decl.refused-const  status=removed  spec="Module-level statics"  node=Error
 refused-const ::= attribute-list? visibility? 'const' IDENT ( ":" type )? ( "=" expr )?
 
@@ -2051,6 +2053,7 @@ Each refused form, why it is refused, and what its diagnostic suggests:
 | syntax.decl.refused-extern-prefix | An extern's `safe` or `unsafe` is written after its parameters, in the slot a function's effects use. | `func f(…) safe -> T`, `func f(…) unsafe -> T` |
 | syntax.decl.refused-unsafe-prefix | An enum, a trait or an extension is not unsafe as a whole. Only `struct` and `static var` take `unsafe` in front. | `unsafe` in the effect slot of each function that needs it |
 | syntax.decl.refused-export | `public import` is the one re-export form. | `public import m.{name}`, `public import m.{name as alias}`, or `public import m.*` |
+| syntax.decl.refused-module | A file is a module, and an import finds it by its path, so a declaration adds nothing. | for `module parser`, delete the line; for `module helpers { … }`, move the items into a file of their own and import it |
 | syntax.decl.refused-const | A module constant is a `static`, whose initializer is evaluated as a constant. | `static MAX_DEPTH: Int = 256` |
 | syntax.decl.refused-visibility-prefix | A declaration with no modifier is already module-private, and an extension has no name to be visible. | delete `private`; put the visibility on each member |
 | syntax.decl.refused-static | A mutable static is `unsafe static var`, and `unsafe` on a static marks a mutable one. | `unsafe static var X: T = …`, or `static X: T = …` |
@@ -2120,7 +2123,7 @@ that turns on type facts.
 A parser may hold at most 256 levels of nesting. Each construct below charges
 one level at its opener and keeps it while its contents are parsed. A
 construct's opener is its first token, except where a bracket decides what the
-construct is: the `{` of an inline module or a test group, and the `(` of a
+construct is: the `{` of a test group, and the `(` of a
 variant pattern's payload. The 257th
 level is refused at the opener that would take it, with the diagnostic
 `nesting exceeds the parser depth limit (256)`. The limit is one named
@@ -2168,7 +2171,6 @@ list of statements, a list of top-level items, and the `?` suffixes of a type.
 | syntax.expr.try-block | 1 | its `catch` block's end |
 | syntax.borrow.block | 1 | its body's end |
 | syntax.stmt.guard | 1 | its `else` block's end |
-| syntax.decl.module | 1 for an inline module | its `}` |
 | syntax.decl.payload | 1 for the payload's `(` | its `)` |
 | syntax.test.group | 1 | its `}` |
 | syntax.type.ref | 1 per `&` or `&var` | its inner type's end |
@@ -2404,7 +2406,7 @@ decides. The constructs column names the productions a rule governs.
 | syntax.rule.receiver-and-static | syntax.decl.param, syntax.decl.method, syntax.decl.requirement, syntax.decl.init-requirement | A receiver may only be a method's first parameter. A method or requirement without a receiver is declared `static`, and one declared `static` has no receiver. An `init`, an init requirement's included, takes no receiver and is never `static`. | Static methods | current |
 | syntax.rule.extern-abi | syntax.decl.extern-block | The ABI string is `"C"`. | C FFI | current |
 | syntax.rule.extern-effect | syntax.decl.extern-func, syntax.decl.extern-effect, syntax.decl.refused-extern-prefix | An extern function's effect slot follows its parameter list and holds at most one word, `safe` or `unsafe`. An extern with neither is unsafe. `blocking` stays before `func`: `blocking func f(…) safe -> T`. The slot takes no `sync`, which a non-`blocking` extern is by its declaration, and no second word. `safe` or `unsafe` before `func` is refused with a fix-it that moves it after the parameters. | Safe externs; SL-1312 | current |
-| syntax.rule.module-inline | syntax.decl.module | `module name` followed by `{`, on its line or the next, is an inline module. | Module Declaration | current |
+| syntax.rule.module-inline | syntax.decl.refused-module | `module name` followed by `{`, on its line or the next, is the inline form, and its body is skipped unread. | Module Declaration | current |
 | syntax.rule.try-block | syntax.expr.try-block, syntax.expr.try | `try` directly followed by `{` is a try block, never a `try` applied to a closure. | Block Try-Catch | current |
 | syntax.rule.infinite-loop | syntax.expr.while, syntax.expr.refused-brace-condition | A `{` right after `while` begins the infinite loop's body, never a condition, so a condition that starts with a closure, map or set literal is the refused form syntax.expr.refused-brace-condition. A token on the line after the loop's `}` is refused at that token, wherever the loop stands, when the refused form, reading on through it, reaches a body: `while { check() }() { step() }` is refused at its `(`, `while { a } { }` at its second `{`, and `while { a }.x { }`, `while { a }[0] { }` and `while { a } + b { }` at the `.`, the `[` and the `+`. Write `while ({ check() }()) { step() }`. A loop after which the refused form reaches no body is an operand as before, as in `let n = while { break 1 } + 2`. A line break after the `}` ends the loop, so `while { a }` followed by a line break and `{ }` is the loop and then a closure statement. | Control Flow; SL-440 | current |
 | syntax.rule.test-form | syntax.test.item, syntax.test.case, syntax.test.group, syntax.test.declaration | After `@test`, a string makes a case, `{` makes a group, and anything else makes the declaration that follows test-only. `refuses:`, `panics:` and `warns:` go only on a case. After `warns:`, `none` alone is the none form, never a category's name. A group holds declarations and cases, never statements. `@test` items stand at top level or in a group, never in an ordinary extension. On a declaration, `@test` comes before its other attributes, and a later stage refuses a combination that means nothing. | Attributes (design 58); SL:testing §2 | lockdown |
@@ -2425,12 +2427,14 @@ These forms appear in the spec as planned or illustrative, were removed
 earlier, or are refused by construction, and no production accepts them:
 
 - `loop`: the infinite loop is `while { }` (design 55).
-- `const` declarations (`const NAME: T = …`), macros, `@derive` and
-  compile-time reflection: planned. Compile-time evaluation is the effect word
-  `constexpr` (syntax.decl.constexpr), and the spec's planned `const func` is
-  refused (syntax.decl.refused-effect-prefix).
-- `where` clauses, generic type aliases (`type H<T> = …`) and computed
-  properties: planned.
+- `const` declarations (`const NAME: T = …`): planned. Macros, `@derive` and
+  compile-time reflection: not part of the language, since `@synthesize` is
+  the code generation. Compile-time evaluation is the effect word `constexpr`
+  (syntax.decl.constexpr), and `const func` is refused
+  (syntax.decl.refused-effect-prefix).
+- `where` clauses: not part of the language, since every bound is written in
+  the `<…>`. Generic type aliases (`type H<T> = …`) and computed properties:
+  planned.
 - A `subscript { get set borrow }` block: deferred; the three subscript roles
   are separate methods.
 - The operators `**`, `=>` and `::`: planned or superseded.
@@ -2457,9 +2461,8 @@ spelling holds. The spec still:
 - teaches `x as Int? ?? y`, which is refused (syntax.rule.cast-target-question);
 - describes a consuming `self` "declared without `&`", where the receiver is
   `&var self`;
-- shows the planned `const func`, and gives the slot order as
-  `consumes unsafe sync` without `constexpr` in `sync`'s place
-  (syntax.rule.effect-slot);
+- gives the slot order as `consumes unsafe sync` without `constexpr` in
+  `sync`'s place (syntax.rule.effect-slot);
 - shows enum values only as `Enum.Case`, and does not describe implicit members:
   `.Case` and `.Case(…)` where the expected type is determined, and never in a
   pattern (syntax.expr.implicit-member, syntax.rule.implicit-member). Its `.Less`

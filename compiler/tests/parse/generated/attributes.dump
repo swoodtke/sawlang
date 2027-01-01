@@ -811,18 +811,21 @@
 
 // case: syntax.test.group/opt:5:top-level-list?=present
 (File
-  (TestGroup (ModuleDecl.file a)))
+  (TestGroup
+    (Import.private (Path a))))
 
 // case: syntax.test.group/pair:2:NEWLINE*=many,4:NEWLINE*=many
 (File (TestGroup))
 
 // case: syntax.test.group/pair:2:NEWLINE*=many,5:top-level-list?=present
 (File
-  (TestGroup (ModuleDecl.file a)))
+  (TestGroup
+    (Import.private (Path a))))
 
 // case: syntax.test.group/pair:4:NEWLINE*=many,5:top-level-list?=present
 (File
-  (TestGroup (ModuleDecl.file a)))
+  (TestGroup
+    (Import.private (Path a))))
 
 // case: syntax.test.declaration.item/alt
 (File

@@ -1,0 +1,8 @@
+//! The nested half of K116's flat-versus-nested cell: the module `s.t`, beside the module `s_t`.
+
+import std.task.{yield_now}
+
+public func hop(n: Int) -> Int {
+    yield_now()
+    n + 20
+}

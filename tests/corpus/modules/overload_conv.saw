@@ -1,0 +1,10 @@
+// The module `overload_through_module.saw` calls through.
+// EXPECT: skip
+
+public func to_int(x: Int) -> Int {
+    x
+}
+
+public func to_int(x: Bool) -> Int {
+    if x { 1 } else { 0 }
+}

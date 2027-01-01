@@ -20,8 +20,8 @@ import sawresolve.imports.{res_decl_binding, res_is_function, res_same_binding}
 import sawresolve.kinds.{res_is_type_alt}
 import sawresolve.layer.{FrontLayer}
 import sawresolve.prelude.{res_is_std_intrinsic, res_is_test_driver, res_is_test_intrinsic}
-import sawresolve.model.{res_retired_hint, ResBindKind, ResBinding, ResDeclKind, ResImportForm, ResLocal,
-                         ResModuleKind, ResPending, ResPendingKind, ResQualifierShadow}
+import sawresolve.model.{res_foreign_hint, res_retired_hint, ResBindKind, ResBinding, ResDeclKind, ResImportForm,
+                         ResLocal, ResModuleKind, ResPending, ResPendingKind, ResQualifierShadow}
 import sawresolve.program.{ResProgram}
 import sawresolve.refusals.{RES_MOST_USES, RES_SUGGEST_VISITS}
 import sawresolve.suggest.{ResNearest, res_nearest}
@@ -462,7 +462,8 @@ extension ResProgram {
     }
 
     // What the refusal of `text`, which nothing binds at `leaf`, adds: the
-    // import whose qualifier reaches it, what is written in place of a wrapping
+    // import whose qualifier reaches it, what is written in place of a type
+    // another language has, what is written in place of a wrapping
     // constructor, or the near miss it may be; "" when none is certain.
     func undefined_hint(&var self, text: String, leaf: Int, space: ResSpace) -> String {
         // An interface module's refusal is a note no build prints.
@@ -473,6 +474,10 @@ extension ResProgram {
         self.note_effect_only(text, &var out)
         if out.len() > 0 {
             return out.build()
+        }
+        let foreign = res_foreign_hint(text)
+        if foreign.len() > 0 {
+            return foreign
         }
         guard let use = self.name_use(leaf, space) else {
             return ""

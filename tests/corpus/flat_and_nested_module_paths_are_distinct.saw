@@ -26,21 +26,14 @@
 // helper was not displaced by the nested module's public one.
 //
 // EXPECT: success
+// COMPILE-FLAGS: --module-path sl274paths={TESTDIR}/modules/sl274paths
 // EXPECT-OUTPUT: 101
 // EXPECT-OUTPUT: 201
 
-module a_b {
-    func helper(n: Int) -> Int { n + 100 }
-    public func reach(n: Int) -> Int { helper(n) }
-}
-
-module a {
-    public module b {
-        public func helper(n: Int) -> Int { n + 200 }
-    }
-}
+import sl274paths.a_b
+import sl274paths.a.b
 
 func main() {
     print(a_b.reach(1))
-    print(a.b.helper(1))
+    print(b.helper(1))
 }

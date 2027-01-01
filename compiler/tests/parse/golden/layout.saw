@@ -203,20 +203,6 @@ func f() {
     (while a { }) + 1
 }
 
-// case: syntax.rule.module-inline/brace-on-the-same-line
-module m {
-    func f() {
-    }
-}
-
-// case: syntax.rule.module-inline/brace-on-the-next-line
-public module m
-{
-}
-
-// case: syntax.rule.module-inline/file-module
-module m
-
 // case: syntax.rule.range-open-end/omitted-bound-at-the-end-of-input
 // This case ends the file with no line break, so the end of input follows the `..`.
 static a: Range = x..

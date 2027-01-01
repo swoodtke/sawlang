@@ -1,23 +1,11 @@
 // case: syntax.file.list/alt/drop:2
-module
-
-// case: syntax.file.list/alt/dup:1
-module module a
-
-// case: syntax.file.list/alt/swap:1
- a   module
-
-// case: syntax.file.item.import/alt/drop:2
 import
 
-// case: syntax.file.item.import/alt/dup:1
+// case: syntax.file.list/alt/dup:1
 import import a
 
-// case: syntax.file.item.import/alt/swap:1
+// case: syntax.file.list/alt/swap:1
  a   import
-
-// case: syntax.file.item.module/alt/dup:2
-module a a
 
 // case: syntax.file.item.static-assert/alt/drop:2
 static_assert  a, "C")
@@ -250,18 +238,6 @@ import a.{ b as  }   c
 // case: syntax.decl.import-symbol.alias/alt/close:8
 import a.{ b as c
 
-// case: syntax.decl.module.inline/alt/drop:2
-module   { }
-
-// case: syntax.decl.module.inline/alt/dup:4
-module a { } }
-
-// case: syntax.decl.module.inline/alt/swap:1
- a   module  { }
-
-// case: syntax.decl.module.inline/alt/close:4
-module a {
-
 // case: syntax.decl.static-assert/alt/dup:1
 static_assert static_assert (a, "C")
 
@@ -313,32 +289,38 @@ func a(b c   :  = d) { }
 // case: syntax.decl.param.default/alt/close:11
 func a(b: c = d) {
 
-// case: syntax.decl.param.receiver/alt/drop:7
-trait a { func b(  self) }
+// case: syntax.decl.param.receiver/alt/drop:9
+extension a { func b(& self  { } }
 
-// case: syntax.decl.param.receiver/alt/dup:4
-trait a { func func b(& self) }
+// case: syntax.decl.param.receiver/alt/dup:6
+extension a { func b( (& self) { } }
 
 // case: syntax.decl.param.receiver/alt/swap:6
-trait a { func b &  (  self) }
+extension a { func b &  (  self) { } }
 
-// case: syntax.decl.param.receiver/alt/close:9
-trait a { func b(& self  }
+// case: syntax.decl.receiver.shared/alt/drop:4
+extension a {   b(& self) { } }
 
-// case: syntax.decl.receiver.shared/alt/drop:10
-trait a { func b(& self)
+// case: syntax.decl.receiver.shared/alt/dup:10
+extension a { func b(& self) { { } }
 
-// case: syntax.decl.receiver.exclusive/alt/drop:4
-trait a {   b(& var self) }
+// case: syntax.decl.receiver.shared/alt/swap:5
+extension a { func  (  b & self) { } }
 
-// case: syntax.decl.receiver.exclusive/alt/dup:10
-trait a { func b(& var self) ) }
+// case: syntax.decl.receiver.shared/alt/close:11
+extension a { func b(& self) {   }
 
-// case: syntax.decl.receiver.exclusive/alt/swap:6
-trait a { func b &  (  var self) }
+// case: syntax.decl.receiver.exclusive/alt/drop:1
+  a { func b(& var self) { } }
 
-// case: syntax.decl.receiver.exclusive/alt/close:11
-trait a { func b(& var self)
+// case: syntax.decl.receiver.exclusive/alt/dup:1
+extension extension a { func b(& var self) { } }
+
+// case: syntax.decl.receiver.exclusive/alt/swap:9
+extension a { func b(& var  )  self  { } }
+
+// case: syntax.decl.receiver.exclusive/alt/close:10
+extension a { func b(& var self  { } }
 
 // case: syntax.decl.return/alt/drop:7
 func a() -> b   }

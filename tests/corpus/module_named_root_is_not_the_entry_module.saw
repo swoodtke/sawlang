@@ -17,13 +17,11 @@
 // was not displaced by the entry module's.
 //
 // EXPECT: success
+// COMPILE-FLAGS: --module-path root={TESTDIR}/modules/rootpkg
 // EXPECT-OUTPUT: entry 2
 // EXPECT-OUTPUT: root 101
 
-module root {
-    func helper(n: Int) -> Int { n + 100 }
-    public func reach(n: Int) -> Int { helper(n) }
-}
+import root
 
 func helper(n: Int) -> Int { n + 1 }
 

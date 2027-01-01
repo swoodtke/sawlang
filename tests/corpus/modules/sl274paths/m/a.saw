@@ -1,0 +1,10 @@
+// The nested module `m.a` of `extension_method_tie_break_distinguishes_nested_module_paths.saw`.
+// EXPECT: skip
+
+import sl274marker.{Marker}
+
+extension Marker {
+    public func describe(&self) -> Int { self.n + 200 }
+}
+
+public func described(n: Int) -> Int { Marker(n: n).describe() }

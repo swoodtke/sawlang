@@ -37,7 +37,7 @@ is marked pending with that issue.
 ### Non-Goals
 
 - Backward compatibility with C/C++ syntax
-- Runtime reflection (compile-time reflection only)
+- Reflection, at run time or at compile time
 - Implicit conversions between types
 - Null pointers
 
@@ -108,8 +108,8 @@ block, and a closure body.
 
 A declaration list takes a newline per unit and is never joined by a `;` at
 all, so two units of one on a line report that each takes its own line instead.
-There are five: module scope, an inline `module m { … }` body, an extension's
-members, a trait's requirements, and an `extern "C" { … }` block.
+There are four: module scope, an extension's members, a trait's requirements,
+and an `extern "C" { … }` block.
 
 A list whose separator is a comma rather than a newline is unaffected, since a
 line break carries no meaning inside one: a struct's fields, an enum's cases, a
@@ -1317,8 +1317,10 @@ dynamic dispatch) are **implemented** (see Traits).
 ### Primitive Types
 
 Common types — `Int`, `UInt`, the sized `Int8`…`Int64`/`UInt8`…`UInt64`,
-`Float`, `Bool`, and `String` — are implemented. `Int128`/`UInt128`,
-`Float32`, and `Char` are *planned*. `Never` (the bottom type) is the type of a
+`Float`, `Bool`, and `String` — are implemented. There is no `Int128`,
+`UInt128` or `Float32`, and no `Char`: a Unicode scalar value is a `Scalar`
+(see [Scalar](#scalar)); what a person sees as one character, one scalar or
+several, is planned as `Character` (SL-1537). `Never` (the bottom type) is the type of a
 diverging expression and is spellable as a return type (`func boom() -> Never`) and as a
 `Result`'s success type (see [Never](#never);
 `@export`'s `_start` shape lowers it to `void` + noreturn, design 58). Two
@@ -1333,7 +1335,6 @@ needs no return value, and such an arm/branch contributes no type to a
 // Integers
 Int8, Int16, Int32, Int64
 UInt8, UInt16, UInt32, UInt64
-Int128, UInt128    // (planned)
 Int    // Platform-native signed — pointer width (i64 on 64-bit, i32 on riscv32)
 UInt   // Platform-native unsigned — pointer width
 
@@ -1341,11 +1342,9 @@ UInt   // Platform-native unsigned — pointer width
 Float       // 64-bit IEEE 754 — the one float type (ruled Aug 20: no
             // `Float64` alias; a width-named family may return if a
             // narrower float ever lands)
-Float32     // (planned)
 
 // Other primitives
 Bool        // true, false
-Char        // (planned) Unicode scalar value — today a scalar is just an Int
 String      // Immutable, refcounted byte string (see "String" below)
 Never       // Bottom type (a diverging `panic` or `while { }` with no `break`;
             // usable as a return type)
@@ -1572,6 +1571,10 @@ match Scalar(character: "xyz") {
 A `Scalar` is not a grapheme cluster. Segmenting `é` written as `e` plus a
 combining accent, or a flag emoji, needs Unicode tables that no part of the
 standard library carries.
+
+**A `Character` is planned (SL-1537).** It is what a person sees as one
+character: one scalar or several, such as `é` written as `e` and an accent.
+Its names, `Character` and `String.characters()`, are left free for it.
 
 ### Never
 
@@ -3460,6 +3463,12 @@ refused at the first trait on it, and the message names the path:
 trait Shape: Solid { func area(&self) -> Int }
 trait Solid: Shape { func volume(&self) -> Int }
 ```
+
+**A requirement takes no type parameters of its own, for now.** `func
+convert<T>(&self, t: T) -> Int` in a `trait` is refused where it is written
+(`trait.generic-requirement`): "generic trait requirements are not supported
+yet". Write the generic function outside the trait, with the trait as a bound,
+or take an `any Trait`.
 
 **An associated type may carry bounds and the `borrows` marker.** A bound list
 is spelled as a generic parameter's: `type Iter: LendingIterator`, or
@@ -16799,8 +16808,10 @@ not-yet-initialized panic; spin on `try_get` if a wait is what you want.
 
 ## 7. Metaprogramming
 
-**Status: partially implemented** — generics are built (see below); `const
-func`, macros and compile-time reflection are planned.
+**Status: implemented.** Generics are built (see below), and so is
+compile-time evaluation (see below). Code generation is `@synthesize`
+(see [Synthesized conformances](#synthesized-conformances)); Saw has no macros and no
+reflection.
 
 ### Generics
 
@@ -17191,21 +17202,16 @@ message does not name it yet, SL-1020): `FixedBuf<Int>` reports that `N` takes
 a value, and `Pair<4>` that `T` takes a type.
 
 Not supported: const parameters of user types, comparisons over a parameter in
-the declaration (`where N > 0` — write `static_assert(N > 0, ...)` in the body),
-and variadic shapes.
+the declaration (write `static_assert(N > 0, ...)` in the body), and variadic
+shapes.
 
-**Status: planned** — `where` clauses are *illustrative* below and not yet
-implemented:
+**There is no `where` clause.** Every bound is written in the `<…>`, several
+joined by `+`:
 
 ```saw-fragment
-// (illustrative — planned) Where clauses for complex bounds
-func merge<T, U, V>(a: T, b: U) -> V
-where
-    T: Into<V>,
-    U: Into<V>,
-    V: Merge,
-{
-    V.merge(a.into(), b.into())
+func larger<T: Comparable + Printable>(a: T, b: T) -> T {
+    print("comparing {a} and {b}")
+    if a > b { a } else { b }
 }
 ```
 
@@ -17296,8 +17302,11 @@ monomorphized signature is a signature — see *Unsafe Code*).
 
 ### Compile-Time Evaluation
 
-**`static_assert` — implemented (design 53).** `const func`, macros, and
-compile-time reflection below are still *planned*.
+**`static_assert` — implemented (design 53).** A function that compile-time
+evaluation may call is declared `constexpr`, in the effect slot after the
+parameters; its value is not yet usable as a constant (SL-1369). There is no
+`const func`, and no macro or reflection to generate code: `@synthesize` does
+that (see [Synthesized conformances](#synthesized-conformances)).
 
 `static_assert(<const-expr>, "message")` is legal at top level and in statement
 position. The condition is evaluated at compile time (with authoritative target
@@ -17457,59 +17466,10 @@ repeat count beside it gave a semantic answer; both now parse everything and the
 evaluator gives the one answer.
 
 ```saw-fragment
-// Const functions evaluated at compile time (planned)
-const func factorial(n: Int) -> Int {
+// The effect word `constexpr` stands where `sync` does. Its call is not yet a
+// constant: `static FACT_10: Int = factorial(10)` is refused (SL-1369).
+func factorial(n: Int) constexpr -> Int {
     if n <= 1 { 1 } else { n * factorial(n - 1) }
-}
-
-const FACT_10: Int = factorial(10)
-```
-
-### Macros
-
-```saw-fragment
-// Declarative macros (pattern-based)
-macro vector[$($elem:expr),*] {
-    {
-        var v = Vector()
-        $(v.push($elem);)*
-        v
-    }
-}
-
-let nums = vector![1, 2, 3, 4]
-
-// Derive macros (code generation) — Saw's trait names, and the `@name`
-// attribute grammar the language already uses
-@derive(Printable, Copy, Equatable)
-struct User {
-    name: String
-    age: Int
-}
-
-// Attribute macros
-@test
-func test_addition() {
-    assert(2 + 2 == 4)
-}
-
-@inline(always)
-func hot_path() { ... }
-```
-
-### Compile-Time Reflection
-
-```saw-fragment
-// Type introspection at compile time
-const func field_names<T>() -> [String] {
-    T.fields().map { f in f.name }
-}
-
-// Generate serialization automatically
-@derive(Serialize)
-struct Config {
-    host: String
-    port: Int
 }
 ```
 
@@ -17521,24 +17481,50 @@ struct Config {
 forms), `public import` re-export, `public` visibility, scoped visibility
 (`public(package)`, `public(parent)`), import aliasing (`as`, design 53), glob
 imports (`import x.*`), and qualified access (`module.Type`) are all built.
-Inline and external `module` declarations are not built in `sawc` yet (SL-884).
+A file is a module, and the language has no `module` declaration.
 The `Saw.toml` package layout is handled by the Blade package manager.
 
 ### Module Declaration
 
-Inline and external `module` declarations are not built in `sawc` yet (SL-884).
+A file is a module, and nothing in it declares that. Its name is its path from
+its package root with the `.saw` dropped and the directories joined by dots:
+`src/parser.saw` is `parser` and `src/compiler/lexer.saw` is `compiler.lexer`.
+An `import` finds a module by that path (see [Package Structure](#package-structure)),
+and a module's `public` items are its surface.
 
-```saw-fragment
-// In lib.saw (package root)
-module parser      // Loads parser.saw or parser/module.saw
-module compiler
-public module runtime  // Public module
+A directory is not a module. `import compiler` looks for `compiler.saw` and
+never for a file inside a directory `compiler/`, so no `module.saw` or other
+file stands for the directory. The one file named for no path is a package's
+`lib.saw`, which `import NAME` finds.
 
-// Inline module
-module helpers {
-    public func utility() { ... }
-}
+Neither `module parser` nor an inline `module helpers { … }` is a declaration.
+Each is refused with one error that says what to write, and the items inside
+the braces of an inline one are not read:
+
+```saw-error
+// error-rule: syntax.decl.refused-module
+// error-contains: a file is a module
+module parser
+
+func main() {}
+// error: a `module` declaration is not Saw's: a file is a module
+// help: delete this line; an `import` finds the file by its path
 ```
+
+```saw-error
+// error-rule: syntax.decl.refused-module
+// error-contains: an inline `module` is not Saw's
+module helpers {
+    public func utility() {}
+}
+
+func main() {}
+// error: an inline `module` is not Saw's: a file is a module
+// help: put the items into a file of their own and `import` it
+```
+
+`module` is a word only at the head of a top-level item, so `let module = 3`
+and a method named `module` compile.
 
 ### Visibility
 
@@ -18208,13 +18194,11 @@ categories](#lint-categories)). An `import m` and an `import m as _` in one file
 are both accepted, since `as _` binds no qualifier to clash; the lint reports
 the `as _` line as redundant.
 
-`package` and `parent` prefixes resolve a path relative to the current package
-or the parent module:
-
-```saw-fragment
-import package.parser.{Parser}
-import parent.helpers.{utility}
-```
+An import path is always the full path: there is no `package.` or `parent.`
+prefix to start it from the current package or the parent module. `package`
+and `parent` are words only inside `public(…)` (see
+[Visibility](#visibility)). An import written with one is refused, naming the
+full path to write.
 
 A bare reference to a name that only a qualifier is in scope for is a clean
 error naming all three forms:
@@ -18710,7 +18694,6 @@ my_project/
 │   ├── main.saw      # Binary root
 │   ├── parser.saw
 │   └── compiler/
-│       ├── module.saw
 │       ├── lexer.saw
 │       └── codegen.saw
 ├── tests/
@@ -20631,7 +20614,7 @@ are **no** `unsafe` blocks and no unsafe regions: unsafety is type-carried, and 
 declaration that touches an unsafe type declares the effect in its signature (see
 [Unsafe Code](#unsafe-code--unsafe-types-and-the-functions-that-touch-them)
 below). Still *planned*: C-varargs on the export side. (The spec's
-`*Char`/`*var Void` shorthand is illustrative; the implemented
+`*UInt8`/`*var Void` shorthand is illustrative; the implemented
 spelling is `UnsafePointer<T>` / `UnsafeConstPointer<T>`.)
 
 ### C FFI
@@ -21262,16 +21245,14 @@ An `@export`ed function keeps its module identity like any other.
 compiler knows the function by, so two modules may export distinct C names from
 one Saw name:
 
-```saw-pending SL-802
-module first {
-    @export("first_value")
-    public func value() -> Int { 11 }
-}
+```saw-fragment
+// first.saw
+@export("first_value")
+public func value() -> Int { 11 }
 
-module second {
-    @export("second_value")
-    public func value() -> Int { 22 }
-}
+// second.saw
+@export("second_value")
+public func value() -> Int { 22 }
 ```
 
 The mangling is invisible to Saw source — a call site names the function, not the
@@ -23094,7 +23075,8 @@ identifiers anywhere. Everything in the second list is recognized by the parser
 or the typechecker in one specific position and is an ordinary identifier
 everywhere else, so `let module = 3` and a method named `parent` both compile.
 The module-system words are deliberately in that second group — reserving them
-would collide with user code for no gain.
+would collide with user code for no gain. `export` and `module` are recognized at
+an item's head only to be refused.
 
 The `loop` and `ref` reservations are RETIRED (design 55): `loop` was redundant
 with `while { }` (the infinite-loop idiom), and `ref` never had a design — a
@@ -23122,8 +23104,14 @@ test     shared   panics   refuses  warns    text     at       none
 end
 
 Planned / reserved:
-and  defer  do  generic  macro  none  or  some  where
+and  defer  do  generic  none  or  some
 ```
+
+`macro` and `where` are not reserved: Saw has neither a macro nor a `where`
+clause, and both are ordinary identifiers. `defer` and `do` are kept for
+features with no design yet, the statement that runs when its scope ends and
+the block that stands as a statement; `generic` is the provisional spelling of
+the opaque, static-dispatch counterpart of `any Trait`.
 
 `deinit`, `Self`, `Void`, `Never` and the primitive type names are ordinary
 identifiers (GRAMMAR.md §2.2).

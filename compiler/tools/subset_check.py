@@ -76,17 +76,6 @@ def read_sources(paths):
     return {p: SourceFile(p, readings[p]) for p in paths}
 
 
-def programs(prog):
-    """`prog` and every inline `module m { ... }` body inside it, outermost first."""
-    stack = [prog]
-    while stack:
-        p = stack.pop()
-        yield p
-        for md in reversed(p.module_decls):
-            if md.body is not None:
-                stack.append(md.body)
-
-
 def children(node):
     """The structural child nodes of `node`, in field order."""
     out = []
@@ -131,11 +120,11 @@ class FileChecker:
             return self.diags
         self.check_raw_strings()
         self.check_shorthand_parameters()
-        for prog in programs(self.src.program):
-            for imp in prog.imports:
-                self.check_import(imp)
-            for s in prog.structs:
-                self.check_field_visibility(s)
+        prog = self.src.program
+        for imp in prog.imports:
+            self.check_import(imp)
+        for s in prog.structs:
+            self.check_field_visibility(s)
         return self.diags
 
     def check_raw_strings(self):

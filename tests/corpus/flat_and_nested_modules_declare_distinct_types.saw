@@ -23,28 +23,16 @@
 // wrong declaration's body is visible rather than merely mis-symbolled.
 //
 // EXPECT: success
+// COMPILE-FLAGS: --module-path sl274paths={TESTDIR}/modules/sl274paths
 // EXPECT-OUTPUT: 101
 // EXPECT-OUTPUT: 201
 
-module t_u {
-    public struct Header { n: Int }
-    extension Header {
-        public func value(&self) -> Int { self.n + 100 }
-    }
-}
-
-module t {
-    public module u {
-        public struct Header { n: Int }
-        extension Header {
-            public func value(&self) -> Int { self.n + 200 }
-        }
-    }
-}
+import sl274paths.t_u
+import sl274paths.t.u
 
 func main() {
     let flat = t_u.Header(n: 1)
-    let nested = t.u.Header(n: 1)
+    let nested = u.Header(n: 1)
     print(flat.value())
     print(nested.value())
 }

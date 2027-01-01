@@ -557,6 +557,12 @@ func list_refusal_hint(list: CommaList) -> String {
     }
 }
 
+// What a `where` draws after a head, whose bounds stand inside the `<…>`. A
+// requirement has no body, so `parse_members` says it for one.
+func no_where_clause() -> String {
+    "there is no `where` clause: write each bound inside the `<…>`, as `func f<T: A + B>(…)`"
+}
+
 // The plain error for a token that neither separates a list's elements nor
 // closes it.
 func list_gap_message(shape: ListShape) -> String {
@@ -1427,6 +1433,21 @@ extension Parser {
         false
     }
 
+    // The refusal of a declaration's head that no body follows: `message`, or for
+    // a `where`, the spelling a person brings from another language, where its
+    // bounds go.
+    //
+    // ENTRY POINTS (refuse_no_body):
+    //     open_body (a struct, an enum, a trait, an extension)
+    //     parse_body_block (a function, a method, an `init`)
+    //     list_stop (a conformance list)
+    func refuse_no_body(&var self, message: String) -> Bool {
+        if self.word_at(0, "where") {
+            return self.error_braceless(no_where_clause())
+        }
+        self.error_braceless(message)
+    }
+
     // Notes that the item or member starting at byte `start` was parsed, with
     // `before` diagnostics recorded ahead of it, for `explain_stray_brace`: a
     // run of failed ones goes on through one that fails, and ends at a sound one
@@ -1844,7 +1865,6 @@ extension Parser {
     // at least the generic list that holds it.
     // ENTRY POINTS:
     //     parse_paren
-    //     parse_module
     //     parse_cast
     //     parse_prefix_operator
     //     parse_bracket
@@ -2151,7 +2171,7 @@ extension Parser {
         let mark = self.builder.mark()
         self.module_docs()
         self.skip_newlines()
-        self.parse_items(false, false)
+        self.parse_items(false)
         let end = self.builder.tree.source.len()
         let _ = self.builder.close(mark, NodeShape.Built, Alt.File_Source, 0, end)
         self.finish()
@@ -2191,14 +2211,13 @@ extension Parser {
     }
 
     // `top-level-list ::= top-level-item ( NEWLINE+ top-level-item )* NEWLINE*`,
-    // inside an inline module or a test group when `inline`, which a `}`
-    // closes. A test group's (`group`) holds no statement
-    // (syntax.rule.test-form).
-    func parse_items(&var self, inline: Bool, group: Bool) {
+    // inside a test group when `group`, which a `}` closes and which holds no
+    // statement (syntax.rule.test-form).
+    func parse_items(&var self, group: Bool) {
         var any = false
         while {
             let kind = self.kind()
-            if kind == TokenKind.Eof || (inline && kind == TokenKind.RBrace) {
+            if kind == TokenKind.Eof || (group && kind == TokenKind.RBrace) {
                 break
             }
             if not any {
@@ -2223,7 +2242,7 @@ extension Parser {
             self.drop_refused(ok, from, before, &point)
             self.note_unit(ok, start, before)
             let after = self.kind()
-            if after == TokenKind.RBrace && not inline && not ok && not self.interface {
+            if after == TokenKind.RBrace && not group && not ok && not self.interface {
                 // One refusal covers it. An interface parse adds the one below,
                 // which no dropped declaration accounts for, so that such a
                 // file is refused whole.
@@ -2231,7 +2250,7 @@ extension Parser {
                 self.skip_newlines()
             } else if after == TokenKind.Newline {
                 self.skip_newlines()
-            } else if after == TokenKind.Eof || (inline && after == TokenKind.RBrace) {
+            } else if after == TokenKind.Eof || (group && after == TokenKind.RBrace) {
                 break
             } else {
                 let from_here = self.pos
@@ -2255,7 +2274,7 @@ extension Parser {
                     let _ = self.error("expected a line break after the declaration")
                 }
                 self.recover(from_here)
-                if self.kind() == TokenKind.Semicolon || (not inline && self.kind() == TokenKind.RBrace) {
+                if self.kind() == TokenKind.Semicolon || (not group && self.kind() == TokenKind.RBrace) {
                     self.advance()
                 }
                 self.skip_newlines()
@@ -2294,15 +2313,11 @@ extension Parser {
             self.see(Alt.File_Item_Test)
             return self.parse_test_item()
         }
-        // Nothing else starts with `import` or `module` at an item's head, so
-        // without a name after it what is missing is that name.
+        // Nothing else starts with `import` at an item's head, so without a
+        // name after it what is missing is that name.
         if self.kind_at(1) != TokenKind.Ident && self.word_at(0, "import") {
             self.advance()
             return self.error("expected the path of the module to import")
-        }
-        if self.kind_at(1) != TokenKind.Ident && self.word_at(0, "module") {
-            self.advance()
-            return self.error("expected the module's name")
         }
         if self.kind() == TokenKind.Ident && self.kind_at(1) == TokenKind.Ident {
             if self.word_at(0, "import") {
@@ -2310,8 +2325,7 @@ extension Parser {
                 return self.parse_import(false)
             }
             if self.word_at(0, "module") {
-                self.see(Alt.File_Item_Module)
-                return self.parse_module(false)
+                return self.refuse_module(0)
             }
             if self.word_at(0, "export") {
                 let at = self.pos
@@ -2326,8 +2340,7 @@ extension Parser {
                 return self.parse_import(true)
             }
             if self.word_at(1, "module") && self.kind_at(2) == TokenKind.Ident {
-                self.see(Alt.File_Item_Module)
-                return self.parse_module(true)
+                return self.refuse_module(1)
             }
             let scoped = self.kind_at(1) == TokenKind.LParen && self.kind_at(2) == TokenKind.Ident
             if scoped && self.kind_at(3) == TokenKind.RParen && self.word_at(4, "import") {
@@ -2551,7 +2564,7 @@ extension Parser {
         }
         self.advance()
         self.skip_newlines()
-        self.parse_items(true, true)
+        self.parse_items(true)
         if self.kind() != TokenKind.RBrace {
             return self.refuse_unclosed(open)
         }
@@ -2853,6 +2866,14 @@ extension Parser {
         while self.tokens[k].kind != TokenKind.Func && self.tokens[k].kind != TokenKind.Init {
             k = k + 1
         }
+        // `const func` is the spelling a person brings from another language.
+        let first = self.tokens[at]
+        if first.kind == TokenKind.Ident && self.builder.tree.source.span_is(first.start, first.end, "const") {
+            let slot = if self.tokens[k].kind == TokenKind.Init { "`init(…) constexpr`" } else { "`func f(…) constexpr -> T`" }
+            return self.refuse(Rule.Decl_RefusedEffectPrefix, at,
+                               "there is no `const func`: compile-time evaluation is the effect `constexpr`, written after the parameters",
+                               "write {slot}")
+        }
         if self.tokens[k].kind == TokenKind.Init {
             return self.refuse(Rule.Decl_RefusedEffectPrefix, at,
                                "an `init`'s effects are written after its parameters",
@@ -3081,6 +3102,12 @@ extension Parser {
     // missing one, or one that is not a string where a string stands
     // (syntax.rule.attribute-position).
     func refuse_attribute_shape(&var self) -> Bool {
+        // `@derive` is the spelling a person brings from another language.
+        if self.word_at(0, "derive") {
+            return self.error_by(Rule.Rule_AttributePosition,
+                                 "there is no `@derive`, and no macro",
+                                 "`@synthesize` on an `extension S: Trait \{\}` writes a conformance's methods")
+        }
         self.error_by(Rule.Rule_AttributePosition,
                       "an attribute is `@export`, `@export(\"name\")`, `@section(\"name\")`, `@synthesize`, `@synthesize(shared)`, `@align(n)`, `@weak`, `@inline(always)`, `@inline(never)` or `@lint(allow=name)`",
                       "")
@@ -3156,7 +3183,7 @@ extension Parser {
     func open_body(&var self, message: String) -> Int {
         self.skip_newlines()
         if self.kind() != TokenKind.LBrace {
-            let _ = self.error_braceless(message)
+            let _ = self.refuse_no_body(message)
             return -1
         }
         let open = self.pos
@@ -3495,7 +3522,7 @@ extension Parser {
                                           "two members on one line need a line break between them",
                                           "")
                 } else {
-                    let _ = self.error("expected a line break after the member")
+                    let _ = self.error(if self.word_at(0, "where") { no_where_clause() } else { "expected a line break after the member" })
                 }
                 self.recover(from_here)
                 if self.kind() == TokenKind.Semicolon {
@@ -3848,7 +3875,7 @@ extension Parser {
     func parse_body_block(&var self, message: String) -> Bool {
         self.skip_newlines()
         if self.kind() != TokenKind.LBrace {
-            return self.error_braceless(message)
+            return self.refuse_no_body(message)
         }
         if self.interface {
             return self.skip_body()
@@ -4435,41 +4462,29 @@ extension Parser {
                    seg_count: 0)
     }
 
-    // `module-decl ::= "public"? 'module' IDENT` or the inline form, whose
-    // braces follow on its line or the next (syntax.rule.module-inline).
-    func parse_module(&var self, visible: Bool) -> Bool {
-        let start = self.here()
-        let mark = self.builder.mark()
-        if visible {
-            self.take_leaf()
-        }
-        self.advance()
-        self.take_leaf()
-        var ahead = 0
+    // `refused-module`: the `module` word is `at` tokens ahead. One refusal
+    // covers the declaration; an inline one leaves the position at its `{`,
+    // so that the recovery steps over the body without reading an item of it
+    // (syntax.rule.module-inline).
+    func refuse_module(&var self, at: Int) -> Bool {
+        var ahead = at + 2
         while self.kind_at(ahead) == TokenKind.Newline {
             ahead = ahead + 1
         }
+        let head = self.pos
         if self.kind_at(ahead) != TokenKind.LBrace {
-            self.see(Alt.Decl_Module_File)
-            self.close(mark, Alt.Decl_Module_File, start)
-            return true
+            return self.refuse(Rule.Decl_RefusedModule, head,
+                               "a `module` declaration is not Saw's: a file is a module",
+                               "delete this line; an `import` finds the file by its path")
         }
-        self.see(Alt.Decl_Module_Inline)
-        self.skip_newlines()
-        let open = self.pos
-        if not self.enter_level(open) {
-            return false
+        let _ = self.refuse(Rule.Decl_RefusedModule, head,
+                            "an inline `module` is not Saw's: a file is a module",
+                            "put the items into a file of their own and `import` it")
+        while ahead > 0 {
+            self.advance()
+            ahead = ahead - 1
         }
-        self.advance()
-        self.skip_newlines()
-        self.parse_items(true, false)
-        if self.kind() != TokenKind.RBrace {
-            return self.refuse_unclosed(open)
-        }
-        self.advance()
-        self.leave_level()
-        self.close(mark, Alt.Decl_Module_Inline, start)
-        true
+        false
     }
 
     // The bracket at `open` is never closed (syntax.lex.unclosed-bracket),
@@ -10185,7 +10200,7 @@ extension Parser {
             return self.list_error(open, message)
         }
         if closer == ListCloser.Body {
-            return self.error_braceless(message)
+            return self.refuse_no_body(message)
         }
         self.error(message)
     }

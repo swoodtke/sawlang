@@ -139,3 +139,17 @@ func f() {
 func f() {
     while a { }.b = 1
 }
+
+// case: syntax.rule.module-inline/brace-on-the-same-line
+module m {
+    func f() {
+    }
+}
+
+// case: syntax.rule.module-inline/brace-on-the-next-line
+public module m
+{
+}
+
+// case: syntax.rule.module-inline/file-module
+module m

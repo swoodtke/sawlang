@@ -2,7 +2,8 @@
 (File)
 
 // case: syntax.file.source/rep:0:NEWLINE*=0
-(File (ModuleDecl.file a))
+(File
+  (Import.private (Path a)))
 
 // case: syntax.file.source/rep:0:NEWLINE*=1
 (File)
@@ -14,42 +15,56 @@
 (File)
 
 // case: syntax.file.source/opt:1:top-level-list?=present
-(File (ModuleDecl.file a))
+(File
+  (Import.private (Path a)))
 
 // case: syntax.file.source/pair:0:NEWLINE*=many,1:top-level-list?=present
-(File (ModuleDecl.file a))
+(File
+  (Import.private (Path a)))
 
 // case: syntax.file.list/alt
-(File (ModuleDecl.file a))
+(File
+  (Import.private (Path a)))
 
 // case: syntax.file.list/rep:1:(NEWLINE+ top-level-item)*=0
-(File (ModuleDecl.file a))
+(File
+  (Import.private (Path a)))
 
 // case: syntax.file.list/rep:1:(NEWLINE+ top-level-item)*=1
-(File (ModuleDecl.file a) (ModuleDecl.file b))
+(File
+  (Import.private (Path a))
+  (Import.private (Path b)))
 
 // case: syntax.file.list/rep:1:(NEWLINE+ top-level-item)*=many
-(File (ModuleDecl.file a) (ModuleDecl.file b) (ModuleDecl.file c) (ModuleDecl.file d))
+(File
+  (Import.private (Path a))
+  (Import.private (Path b))
+  (Import.private (Path c))
+  (Import.private (Path d)))
 
 // case: syntax.file.list/rep:2:NEWLINE*=0
 (File
-  (ModuleDecl.inline a (ModuleDecl.file b)))
+  (TestGroup
+    (Import.private (Path a))))
 
 // case: syntax.file.list/rep:2:NEWLINE*=1
-(File (ModuleDecl.file a))
+(File
+  (Import.private (Path a)))
 
 // case: syntax.file.list/rep:2:NEWLINE*=many
-(File (ModuleDecl.file a))
+(File
+  (Import.private (Path a)))
 
 // case: syntax.file.list/pair:1:(NEWLINE+ top-level-item)*=many,2:NEWLINE*=many
-(File (ModuleDecl.file a) (ModuleDecl.file b) (ModuleDecl.file c) (ModuleDecl.file d))
+(File
+  (Import.private (Path a))
+  (Import.private (Path b))
+  (Import.private (Path c))
+  (Import.private (Path d)))
 
 // case: syntax.file.item.import/alt
 (File
   (Import.private (Path a)))
-
-// case: syntax.file.item.module/alt
-(File (ModuleDecl.file a))
 
 // case: syntax.file.item.static-assert/alt
 (File
@@ -405,70 +420,6 @@
 (File
   (Import.private (Path a) . { (ImportSymbol.alias b c) }))
 
-// case: syntax.decl.module.file/alt
-(File (ModuleDecl.file a))
-
-// case: syntax.decl.module.file/opt:0:"public"?=absent
-(File (ModuleDecl.file a))
-
-// case: syntax.decl.module.file/opt:0:"public"?=present
-(File (ModuleDecl.file public a))
-
-// case: syntax.decl.module.inline/alt
-(File (ModuleDecl.inline a))
-
-// case: syntax.decl.module.inline/opt:0:"public"?=absent
-(File (ModuleDecl.inline a))
-
-// case: syntax.decl.module.inline/opt:0:"public"?=present
-(File (ModuleDecl.inline public a))
-
-// case: syntax.decl.module.inline/rep:3:NEWLINE*=0
-(File (ModuleDecl.inline a))
-
-// case: syntax.decl.module.inline/rep:3:NEWLINE*=1
-(File (ModuleDecl.inline a))
-
-// case: syntax.decl.module.inline/rep:3:NEWLINE*=many
-(File (ModuleDecl.inline a))
-
-// case: syntax.decl.module.inline/rep:5:NEWLINE*=0
-(File (ModuleDecl.inline a))
-
-// case: syntax.decl.module.inline/rep:5:NEWLINE*=1
-(File (ModuleDecl.inline a))
-
-// case: syntax.decl.module.inline/rep:5:NEWLINE*=many
-(File (ModuleDecl.inline a))
-
-// case: syntax.decl.module.inline/opt:6:top-level-list?=absent
-(File (ModuleDecl.inline a))
-
-// case: syntax.decl.module.inline/opt:6:top-level-list?=present
-(File
-  (ModuleDecl.inline a (ModuleDecl.file b)))
-
-// case: syntax.decl.module.inline/pair:0:"public"?=present,3:NEWLINE*=many
-(File (ModuleDecl.inline public a))
-
-// case: syntax.decl.module.inline/pair:0:"public"?=present,5:NEWLINE*=many
-(File (ModuleDecl.inline public a))
-
-// case: syntax.decl.module.inline/pair:0:"public"?=present,6:top-level-list?=present
-(File
-  (ModuleDecl.inline public a (ModuleDecl.file b)))
-
-// case: syntax.decl.module.inline/pair:3:NEWLINE*=many,5:NEWLINE*=many
-(File (ModuleDecl.inline a))
-
-// case: syntax.decl.module.inline/pair:3:NEWLINE*=many,6:top-level-list?=present
-(File
-  (ModuleDecl.inline a (ModuleDecl.file b)))
-
-// case: syntax.decl.module.inline/pair:5:NEWLINE*=many,6:top-level-list?=present
-(File
-  (ModuleDecl.inline a (ModuleDecl.file b)))
-
 // case: syntax.decl.static-assert/alt
 (File
   (StaticAssert (Name a) "C"))
@@ -679,24 +630,33 @@
 
 // case: syntax.decl.param.receiver/alt
 (File
-  (Declaration.trait
-    (Trait a
-      (Requirement b
-        (Param.receiver (Receiver.shared))))))
+  (Declaration.extension
+    (Extension
+      (Path a)
+      (ExtensionMember.method
+        (Method b
+          (Param.receiver (Receiver.shared))
+          (Block))))))
 
 // case: syntax.decl.receiver.shared/alt
 (File
-  (Declaration.trait
-    (Trait a
-      (Requirement b
-        (Param.receiver (Receiver.shared))))))
+  (Declaration.extension
+    (Extension
+      (Path a)
+      (ExtensionMember.method
+        (Method b
+          (Param.receiver (Receiver.shared))
+          (Block))))))
 
 // case: syntax.decl.receiver.exclusive/alt
 (File
-  (Declaration.trait
-    (Trait a
-      (Requirement b
-        (Param.receiver (Receiver.exclusive))))))
+  (Declaration.extension
+    (Extension
+      (Path a)
+      (ExtensionMember.method
+        (Method b
+          (Param.receiver (Receiver.exclusive))
+          (Block))))))
 
 // case: syntax.decl.return/alt
 (File

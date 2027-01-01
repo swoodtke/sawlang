@@ -490,7 +490,7 @@ x
 @test { }
 
 // case: syntax.test.group/opt:5:top-level-list?=present
-@test { module a }
+@test { import a }
 
 // case: syntax.test.group/pair:2:NEWLINE*=many,4:NEWLINE*=many
 @test
@@ -505,13 +505,13 @@ x
 @test
 
 
-{ module a }
+{ import a }
 
 // case: syntax.test.group/pair:4:NEWLINE*=many,5:top-level-list?=present
 @test {
 
 
-    module a }
+    import a }
 
 // case: syntax.test.declaration.item/alt
 @test type a = b

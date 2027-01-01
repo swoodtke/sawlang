@@ -619,17 +619,6 @@ class StaticAssert:
 
 
 @dataclass
-class ModuleDecl:
-    """Module declaration: module parser or public module runtime"""
-    name: str
-    is_public: bool = False
-    is_inline: bool = False            # True for inline module { ... }
-    body: Optional['Program'] = None   # For inline modules
-    line: int = 0
-    column: int = 0
-
-
-@dataclass
 class ExportDecl:
     """Export declaration in init.saw facade files.
 
@@ -2944,7 +2933,6 @@ class Program(ASTNode):
     statics: List['StaticDecl'] = field(default_factory=list)
     # Module system
     imports: List['ImportDecl'] = field(default_factory=list)
-    module_decls: List['ModuleDecl'] = field(default_factory=list)
     exports: List['ExportDecl'] = field(default_factory=list)  # For init.saw facades
     static_asserts: List['StaticAssert'] = field(default_factory=list)
     source_path: Optional[str] = None      # Path to source file

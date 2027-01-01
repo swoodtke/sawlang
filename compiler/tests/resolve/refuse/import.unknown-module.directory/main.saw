@@ -1,0 +1,10 @@
+// refuses: import.unknown-module at 6:8
+// message: no module `dir`
+// a directory is not a module: `dir` is looked for as `dir.saw`, and no file
+// inside the directory stands for it
+
+import dir
+
+func f() -> Int {
+    0
+}

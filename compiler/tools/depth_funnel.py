@@ -361,10 +361,6 @@ def parens(k):
     return in_function("(" * k + "1" + ")" * k)
 
 
-def modules(k):
-    return "module m {\n" * k + "}\n" * k
-
-
 def prefix_run(k):
     return in_function("- " * k + "1")
 
@@ -521,7 +517,7 @@ def slice_types(k):
 
 
 def nested_test_groups(k):
-    """A group's level is taken at its `{`, as an inline module's is."""
+    """A group's level is taken at its `{`."""
     return "@test {\n" * k + "}\n" * k
 
 
@@ -681,7 +677,6 @@ def cells():
     out = []
     for name, build_text, find in (
             ("nested parentheses", parens, lambda t: t.index("(" * 256) + 256),
-            ("nested inline modules", modules, None),
             ("a prefix run", prefix_run, lambda t: nth(t, "- ", LIMIT + 1)),
             ("an `as` chain", cast_chain, lambda t: nth(t, " as ", LIMIT + 1, 1)),
             ("nested array literals", brackets, lambda t: nth(t, "[", LIMIT + 1)),

@@ -140,6 +140,9 @@ tests/corpus/errors/diagnostics_parse_hints_near_misses.saw	FAIL	a-error: 19:17 
 tests/corpus/errors/diagnostics_quote_hints.saw	LEXERR	a-error: Lexer error at 11:18: Unexpected character
 tests/corpus/errors/diagnostics_quote_hints_near_misses.saw	LEXERR	a-error: Lexer error at 10:16: Unexpected character
 tests/corpus/errors/diagnostics_unclosed_brackets_apart.saw	FAIL	a-error: 19:32 near RBRACE '}'
+tests/corpus/errors/hint_const_func.saw	FAIL	a-removed: syntax.decl.refused-effect-prefix
+tests/corpus/errors/hint_derive_attribute.saw	FAIL	a-error: 6:2 refused by syntax.rule.attribute-position
+tests/corpus/errors/hint_where_clause.saw	FAIL	a-error: 6:33 near IDENT 'where'
 tests/corpus/errors/raw_string_const_generic_error.saw	FAIL	a-error: 9:20 near STRING '3'
 tests/corpus/errors/raw_string_few_marks_error.saw	LEXERR	a-error: 9:16 refused by syntax.lex.raw-string: this literal is never closed on its line
 tests/corpus/errors/raw_string_lint_name_error.saw	FAIL	a-error: 6:13 near STRING 'unused-private'
@@ -154,7 +157,7 @@ tests/corpus/errors/semicolon_between_declarations.saw	FAIL	a-error: 12:24 refus
 tests/corpus/errors/semicolon_doubled.saw	FAIL	a-error: 12:15 refused by syntax.rule.statement-separator
 tests/corpus/errors/statement_juxtaposition_in_closure_and_module_scope.saw	FAIL	a-error: 17:26 refused by syntax.rule.juxtaposition
 tests/corpus/errors/statement_juxtaposition_in_control_flow_bodies.saw	FAIL	a-error: 15:28 refused by syntax.rule.juxtaposition
-tests/corpus/errors/statement_juxtaposition_in_declaration_lists.saw	FAIL	a-error: 18:50 refused by syntax.rule.declaration-separator
+tests/corpus/errors/statement_juxtaposition_in_declaration_lists.saw	FAIL	a-error: 19:57 refused by syntax.rule.declaration-separator
 tests/corpus/errors/statement_juxtaposition_in_function_and_method_bodies.saw	FAIL	a-error: 17:15 refused by syntax.rule.juxtaposition
 tests/corpus/errors/statement_juxtaposition_in_match_guard_and_try_blocks.saw	FAIL	a-error: 19:29 refused by syntax.rule.juxtaposition
 tests/corpus/errors/static236_enum_method_no_receiver.saw	FAIL	a-error: 13:5 refused by syntax.rule.receiver-and-static
@@ -185,6 +188,8 @@ tests/corpus/extension_head_visibility_package_error.saw	FAIL	a-removed: syntax.
 tests/corpus/int_literal_out_of_range.saw	LEXERR	a-error: 8:19 refused by syntax.lex.int-range: integer literal out of range for a 64-bit integer
 tests/corpus/lexer_unterminated_interpolation.saw	LEXERR	a-error: 11:22 refused by syntax.lex.unterminated-string: unterminated string: this interpolation holds an odd number of quotes, so it took the literal's closing quote
 tests/corpus/literal_suffix_out_of_range_error.saw	LEXERR	a-error: 8:13 refused by syntax.lex.int-range: integer literal out of range for its suffix
+tests/corpus/module_declaration_file_form_refused.saw	FAIL	a-removed: syntax.decl.refused-module
+tests/corpus/module_declaration_inline_form_refused.saw	FAIL	a-removed: syntax.decl.refused-module
 tests/corpus/module_tests/test_import_alias_collision_error.saw	FAIL	a-error: 7:25 refused by syntax.rule.import-names
 tests/corpus/named_tuple_mixed_labeling_error.saw	FAIL	a-removed: syntax.expr.refused-partial-named-tuple
 tests/corpus/named_tuple_pattern_deferred_error.saw	FAIL	a-removed: syntax.pat.refused-named-tuple

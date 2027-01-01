@@ -1660,3 +1660,35 @@ func main() {
 func main() {
     print("a\d")
 }
+
+=== where-clause
+// says: there is no `where` clause: write each bound inside the `<…>`
+// says: `func f<T: A + B>(…)`
+func larger<T>(a: T, b: T) -> T where T: Comparable {
+    if a > b { a } else { b }
+}
+func main() { }
+
+=== const-func
+// says: `func f(…) constexpr -> T`
+const func square(n: Int) -> Int { n * n }
+func main() { }
+
+=== derive-attribute
+// says: `@synthesize` on an `extension S: Trait {}`
+@derive(Printable)
+struct User { name: String }
+func main() { }
+
+=== char-type
+// says: one Unicode scalar is a `Scalar`
+func main() { let c: Char = 1 }
+
+=== float32-type
+// says: `Float` is its one float type
+func main() { let x: Float32 = 1.5; print(x) }
+
+=== package-import
+// says: write the full path, as in `import mypkg.helpers.{thing}`
+import package.helpers.{thing}
+func main() { }

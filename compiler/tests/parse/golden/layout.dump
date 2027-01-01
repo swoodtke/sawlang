@@ -404,18 +404,6 @@
             +
             (IntLit 1)))))))
 
-// case: syntax.rule.module-inline/brace-on-the-same-line
-(File
-  (ModuleDecl.inline m
-    (Declaration.func
-      (Func f (Block)))))
-
-// case: syntax.rule.module-inline/brace-on-the-next-line
-(File (ModuleDecl.inline public m))
-
-// case: syntax.rule.module-inline/file-module
-(File (ModuleDecl.file m))
-
 // case: syntax.rule.range-open-end/omitted-bound-at-the-end-of-input
 (File
   (Declaration.static

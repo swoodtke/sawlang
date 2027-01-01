@@ -1,0 +1,6 @@
+// The flat module `a_b` of `flat_and_nested_module_paths_are_distinct.saw`.
+// EXPECT: skip
+
+func helper(n: Int) -> Int { n + 100 }
+
+public func reach(n: Int) -> Int { helper(n) }

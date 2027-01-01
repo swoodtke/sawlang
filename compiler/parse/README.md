@@ -195,8 +195,8 @@ A body with no end marker after it, and an end marker where no body is open,
 are refused at the `@` (syntax.test.refused-unterminated,
 syntax.test.refused-stray-end). In a refusal unit a `}` that recovery stops
 at closes nothing, since only the end of input ends a unit, so it is skipped
-and the unit's loop goes on past it (`skip_unit_closer`). A group holds items,
-as an inline module does, and takes its level at its `{`. A `///` run before
+and the unit's loop goes on past it (`skip_unit_closer`). A group holds items
+and takes its level at its `{`. A `///` run before
 the `@test` of a test-only declaration documents the declaration.
 
 ## Assignment targets

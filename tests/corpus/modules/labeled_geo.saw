@@ -1,0 +1,10 @@
+// The module `labeled_args_module.saw` calls with labels.
+// EXPECT: skip
+
+public func box(w: Int, h: Int) -> Int {
+    w * 10 + h
+}
+
+public func scale(v: Int, by: Int = 1) -> Int {
+    v * by
+}

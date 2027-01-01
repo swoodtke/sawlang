@@ -2432,7 +2432,6 @@ DEPTH_CHARGES = {
     "syntax.expr.try-block": (),
     "syntax.borrow.block": (),
     "syntax.stmt.guard": (),
-    "syntax.decl.module": (("syntax.decl.module", ("syntax.decl.module.inline",), "{"),),
     "syntax.decl.payload": (),
     "syntax.test.group": (("syntax.test.group", None, "{"),),
     "syntax.type.ref": (),

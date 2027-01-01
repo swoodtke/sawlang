@@ -329,7 +329,7 @@ conformance/K111_suspension_causes_decide_framing.saw	pass	judged by its own dir
 conformance/K112_thread_body_refuses_a_multi_cause_std_method.saw	pass	judged by its own directives	effect.thread-body: cannot suspend in a `Thread.spawn { ... }` body: closure calls `TcpStream.connect` → `TcpStream.dial` → `park` → `io_wait` (parks the task): a spawned thread runs no executor, so t
 conformance/K113_test_suspend_is_a_frame_boundary_not_an_executor.saw	refused	coro coro.drive-in-suspending	`__saw_drive` may not appear in `main`, which itself suspends. This body already runs inside an executor, so `driven(...)` needs no drive site: call it directly and the suspending call embeds here (de
 conformance/K114_thread_body_refuses_every_cause_but_blocking.saw	pass	judged by its own directives	effect.thread-body: cannot suspend in a `Thread.spawn { ... }` body: closure calls `boundary` → `__saw_suspend`: a spawned thread runs no executor, so there is nothing there to resume a suspension, an
-conformance/K116_one_frame_ledger_answers_every_discovery_question.saw	refused	resolve slice.not-yet	`syntax.decl.module.inline` is not in the bootstrap slice yet
+conformance/K116_one_frame_ledger_answers_every_discovery_question.saw	pass	judged by its own directives	-
 conformance/K118_every_shape_splits_hoists_or_refuses.saw	pass	judged by its own directives	-
 conformance/K11_spinlock_captured.saw	pass	judged by its own directives	transfer.implicit-copy: the closure captures `lock` by value, and `std.spinlock.SpinLock<Int>` is NoCopy, which does not copy silently: capture it with `[move lock]`, or copy it into a local the closu
 conformance/K123_every_window_opener_reads_the_declared_mode.saw	pass	judged by its own directives	-
@@ -987,7 +987,7 @@ data_place_shared_read.saw	pass	judged by its own directives	-
 data_set_oob_panic.saw	pass	judged by its own directives	-
 data_simple.saw	pass	judged by its own directives	-
 data_to_string_validates_utf8.saw	pass	judged by its own directives	-
-declaration_lists_take_a_line_each.saw	refused	resolve slice.not-yet	`syntax.decl.module.inline` is not in the bootstrap slice yet
+declaration_lists_take_a_line_each.saw	pass	judged by its own directives	-
 declared_length_error_names_its_file_error.saw	pass	judged by its own directives	static.not-constant: `MUT` is not a constant, and an array length is a constant expression: it names an `unsafe static var`, whose value belongs to the running program
 default_param_basic.saw	pass	judged by its own directives	-
 default_param_before_required.saw	pass	judged by its own directives	-
@@ -1322,6 +1322,9 @@ errors/generic_primitive_bound_inferred.saw	pass	judged by its own directives	ty
 errors/generic_tuple_bound_violation.saw	pass	judged by its own directives	type.bound: `(Int, Int)` does not satisfy `Fooable`, the bound on `T` of `run`
 errors/global_renamed_unknown.saw	refused	resolve name.undefined	cannot find `Global` in scope
 errors/guard_let_immutable.saw	pass	judged by its own directives	mutability.immutable: this assignment writes `value`, and `value` is a `let` binding, which is never written: every binding is initialized where it is declared, so only a `var` takes a new value
+errors/hint_const_func.saw	pass	judged by its own directives	resolve.parse-refused: there is no `const func`: compile-time evaluation is the effect `constexpr`, written after the parameters (syntax.decl.refused-effect-prefix): write `func f(…) constexpr -> T`
+errors/hint_derive_attribute.saw	pass	judged by its own directives	resolve.parse-refused: there is no `@derive`, and no macro (syntax.rule.attribute-position): `@synthesize` on an `extension S: Trait {}` writes a conformance's methods
+errors/hint_where_clause.saw	pass	judged by its own directives	resolve.parse-refused: there is no `where` clause: write each bound inside the `<…>`, as `func f<T: A + B>(…)` (parse-error)
 errors/if_let_holds_the_place.saw	pass	judged by its own directives	loan.window-root: `x` now holds `m.find(&"a")`'s place for this block, so `m` is borrowed until the `}`. To work on `m` inside it, copy the value out first: `let x = m.find(&"a")` (an optional copy)
 errors/if_let_immutable.saw	pass	judged by its own directives	mutability.immutable: this assignment writes `value`, and `value` is a pattern's binding, which is never written: every binding is initialized where it is declared, so only a `var` takes a new value
 errors/immutable.saw	pass	judged by its own directives	mutability.immutable: this assignment writes `x`, and `x` is a `let` binding, which is never written: every binding is initialized where it is declared, so only a `var` takes a new value
@@ -1495,7 +1498,7 @@ errors/spinlock_needs_atomics.saw	pass	judged by its own directives	atomics.targ
 errors/spinlock_suspending_body.saw	pass	judged by its own directives	borrows.sync-window: this call may suspend while a borrow from `SpinLock.lock` is open, and that accessor is `borrows(sync)`: its borrow cannot be held across a suspension, so end the borrow before th
 errors/statement_juxtaposition_in_closure_and_module_scope.saw	pass	judged by its own directives	resolve.parse-refused: two statements on one line need a `;` between them (syntax.rule.juxtaposition): put the second statement on a line of its own, or after a `;`
 errors/statement_juxtaposition_in_control_flow_bodies.saw	pass	judged by its own directives	resolve.parse-refused: two statements on one line need a `;` between them (syntax.rule.juxtaposition): put the second statement on a line of its own, or after a `;`
-errors/statement_juxtaposition_in_declaration_lists.saw	pass	judged by its own directives	resolve.parse-refused: two declarations on one line need a line break between them (syntax.rule.declaration-separator)
+errors/statement_juxtaposition_in_declaration_lists.saw	pass	judged by its own directives	resolve.parse-refused: two members on one line need a line break between them (syntax.rule.declaration-separator)
 errors/statement_juxtaposition_in_function_and_method_bodies.saw	pass	judged by its own directives	resolve.parse-refused: two statements on one line need a `;` between them (syntax.rule.juxtaposition): put the second statement on a line of its own, or after a `;`
 errors/statement_juxtaposition_in_match_guard_and_try_blocks.saw	pass	judged by its own directives	resolve.parse-refused: two statements on one line need a `;` between them (syntax.rule.juxtaposition): put the second statement on a line of its own, or after a `;`
 errors/static236_conformance_instance_requirement_static_impl.saw	pass	judged by its own directives	conformance.signature: `Point.label` does not meet `Namer.label`, as `Point` conforms to `Namer` needs: one is static and the other is not
@@ -1532,7 +1535,7 @@ errors/sync_effect_polymorphism.saw	pass	judged by its own directives	effect.syn
 errors/sync_extension_method_suspend.saw	pass	judged by its own directives	effect.sync: `Sensor.poll` is declared `sync`, and it calls `__saw_test_suspend`, which may suspend
 errors/sync_field_call.saw	pass	judged by its own directives	effect.sync: `invoke` is declared `sync`, and it calls a function value whose type is not `sync`, which is not sync-callable
 errors/sync_generic_instantiation_suspends.saw	pass	judged by its own directives	effect.sync: `caller_slow` is declared `sync`, and it calls `run`, which may suspend (`run` → `Slow.step` → `__saw_suspend`)
-errors/sync_module_call.saw	refused	resolve slice.not-yet	`syntax.decl.module.inline` is not in the bootstrap slice yet
+errors/sync_module_call.saw	pass	judged by its own directives	effect.sync: `handler` is declared `sync`, and it calls `blockingRead`, which may suspend (`blockingRead` → `__saw_test_suspend`)
 errors/sync_nonliteral_function_value.saw	pass	judged by its own directives	type.mismatch: expected `(Int) sync -> Int`, the type of the parameter, and found `(Int) sendable -> Int`
 errors/sync_static_method_call.saw	pass	judged by its own directives	effect.sync: `handler` is declared `sync`, and it calls `Reader.load`, which may suspend (`Reader.load` → `__saw_test_suspend`)
 errors/sync_transitive_path.saw	pass	judged by its own directives	effect.sync: `handler` is declared `sync`, and it calls `f`, which may suspend (`f` → `g` → `__saw_test_suspend`)
@@ -1669,7 +1672,7 @@ export_static_type_error.saw	pass	judged by its own directives	export.c-abi: `@e
 export_string_error.saw	pass	judged by its own directives	export.c-abi: `@export` function `greeting`: its result `String` is not C-ABI-safe: an exported function returns a fixed-width integer, `Int`/`UInt`, `Float`, a pointer, `Void` or `Never`, and never a
 export_struct_byvalue_error.saw	pass	judged by its own directives	export.c-abi: `@export` function `consume`: parameter `p` has type `export_struct_byvalue_error.Point`, which is not C-ABI-safe: an exported signature takes fixed-width integers, `Int`/`UInt`, `Float`
 export_suspending_error.saw	pass	judged by its own directives	export.suspends: `@export` function `worker` may suspend: C calls an export directly, with no executor to resume it, so an exported body is sync
-exported_function_in_a_module_named_root.saw	refused	resolve slice.not-yet	`syntax.decl.module.inline` is not in the bootstrap slice yet
+exported_function_in_a_module_named_root.saw	pass	judged by its own directives	-
 expr_suspend_andor.saw	pass	judged by its own directives	-
 expr_suspend_arg.saw	pass	judged by its own directives	-
 expr_suspend_arg_order.saw	pass	judged by its own directives	-
@@ -1720,8 +1723,8 @@ extension_head_visibility_error.saw	pass	judged by its own directives	resolve.pa
 extension_head_visibility_package_error.saw	pass	judged by its own directives	resolve.parse-refused: an extension has no name to be visible (syntax.decl.refused-visibility-prefix): put the visibility on each member instead
 extension_init.saw	pass	judged by its own directives	-
 extension_method_duplicate_on_imported_type_error.saw	pass	judged by its own directives	overload.indistinguishable: `Reading.doubled()` is already declared at 18:10 as `Reading.doubled()`, and no call could tell the two apart: overloads must differ in a parameter's label or type, or in h
-extension_method_tie_break_distinguishes_nested_module_paths.saw	refused	resolve slice.not-yet	`syntax.decl.module.inline` is not in the bootstrap slice yet
-extension_method_tie_break_distinguishes_the_entry_module.saw	refused	resolve slice.not-yet	`syntax.decl.module.inline` is not in the bootstrap slice yet
+extension_method_tie_break_distinguishes_nested_module_paths.saw	pass	judged by its own directives	-
+extension_method_tie_break_distinguishes_the_entry_module.saw	pass	judged by its own directives	-
 extension_mutable.saw	pass	judged by its own directives	-
 extension_of_imported_type_with_spawn.saw	pass	judged by its own directives	-
 extension_simple.saw	pass	judged by its own directives	-
@@ -1756,8 +1759,8 @@ fixed_width_value_positions.saw	pass	judged by its own directives	-
 fixedbuf_get_out_of_range_none.saw	pass	judged by its own directives	-
 fixedbuf_set_oob_panic.saw	pass	judged by its own directives	-
 flag_enum_const.saw	refused	typecheck operator.undefined	`~` complements an integer, and this is `flag_enum_const.Perm`; an enum is a closed set of tags, not a bit set: write `~(e as UInt8)`
-flat_and_nested_module_paths_are_distinct.saw	refused	resolve slice.not-yet	`syntax.decl.module.inline` is not in the bootstrap slice yet
-flat_and_nested_modules_declare_distinct_types.saw	refused	resolve slice.not-yet	`syntax.decl.module.inline` is not in the bootstrap slice yet
+flat_and_nested_module_paths_are_distinct.saw	pass	judged by its own directives	-
+flat_and_nested_modules_declare_distinct_types.saw	pass	judged by its own directives	-
 float_integer_operand_mix.saw	pass	judged by its own directives	type.mismatch: an operator's operands agree on one type, and these are `Int` and `Float`; convert one with `as`
 float_methods.saw	pass	judged by its own directives	-
 float_text_format.saw	pass	judged by its own directives	-
@@ -1968,7 +1971,7 @@ labeled_args_basic.saw	pass	judged by its own directives	-
 labeled_args_df3_optional_wrap.saw	pass	judged by its own directives	-
 labeled_args_method_static.saw	pass	judged by its own directives	-
 labeled_args_mid_default_skip.saw	pass	judged by its own directives	-
-labeled_args_module.saw	refused	resolve slice.not-yet	`syntax.decl.module.inline` is not in the bootstrap slice yet
+labeled_args_module.saw	pass	judged by its own directives	-
 labeled_args_named_tuple_disambig.saw	pass	judged by its own directives	-
 labeled_args_struct_init_coexist.saw	pass	judged by its own directives	-
 labeled_args_trailing_closure.saw	pass	judged by its own directives	-
@@ -2064,10 +2067,8 @@ math.saw	pass	judged by its own directives	-
 method_overload_static_first_param.saw	pass	judged by its own directives	-
 method_overloads_distinguished_by_labels.saw	pass	judged by its own directives	-
 module_custom_init.saw	pass	judged by its own directives	-
-module_decl_external.saw	refused	resolve slice.not-yet	`syntax.decl.module.file` is not in the bootstrap slice yet
-module_decl_inline.saw	refused	resolve slice.not-yet	`syntax.decl.module.inline` is not in the bootstrap slice yet
-module_decl_inline_direct_error.saw	refused	resolve slice.not-yet	`syntax.decl.module.inline` is not in the bootstrap slice yet
-module_decl_inline_public.saw	refused	resolve slice.not-yet	`syntax.decl.module.inline` is not in the bootstrap slice yet
+module_declaration_file_form_refused.saw	pass	judged by its own directives	resolve.parse-refused: a `module` declaration is not Saw's: a file is a module (syntax.decl.refused-module): delete this line; an `import` finds the file by its path
+module_declaration_inline_form_refused.saw	pass	judged by its own directives	resolve.parse-refused: an inline `module` is not Saw's: a file is a module (syntax.decl.refused-module): put the items into a file of their own and `import` it
 module_import_collision.saw	pass	judged by its own directives	call.ambiguous: ambiguous call: these candidates take the arguments equally well, so write labels or type arguments that pick one: shared_value() [modules.collide_b]; shared_value() [modules.collide_a
 module_import_glob.saw	pass	judged by its own directives	-
 module_import_selective.saw	pass	judged by its own directives	-
@@ -2085,7 +2086,7 @@ module_matrix/import_form_renamed_positions.saw	pass	judged by its own directive
 module_matrix/import_form_selective_positions.saw	pass	judged by its own directives	-
 module_matrix/visibility_package_adhoc_tree_is_one_package.saw	pass	judged by its own directives	-
 module_matrix/visibility_private_method_static_cross_module_error.saw	refused	typecheck member.unknown	`modules.visprivate.lib.Crate` has no method `secret_make` this module can see
-module_named_root_is_not_the_entry_module.saw	refused	resolve slice.not-yet	`syntax.decl.module.inline` is not in the bootstrap slice yet
+module_named_root_is_not_the_entry_module.saw	pass	judged by its own directives	-
 module_path_facade_selection_error.saw	pass	judged by its own directives	visibility.private: `pkg_secret` is public(package) in `pkgvis.secret`; mark it `public` in `pkgvis.secret` to expose it
 module_path_glob_facade_bare_name_error.saw	pass	judged by its own directives	visibility.private: `pkg_secret` is public(package) in `pkgvis.secret`; mark it `public` in `pkgvis.secret` to expose it
 module_path_glob_facade_no_widen_error.saw	pass	judged by its own directives	visibility.private: `pkg_secret` is public(package) in `pkgvis.secret`; mark it `public` in `pkgvis.secret` to expose it
@@ -2113,9 +2114,9 @@ module_tests/test_import_module_alias.saw	pass	judged by its own directives	-
 module_tests/test_import_symbol_alias.saw	pass	judged by its own directives	-
 module_tests/test_lib_all_contexts.saw	pass	judged by its own directives	-
 module_tests/test_match_contexts.saw	pass	judged by its own directives	-
-module_tests/test_mod_lib_all_contexts.saw	refused	resolve slice.not-yet	`syntax.decl.module.file` is not in the bootstrap slice yet
-module_tests/test_mod_lib_return_type.saw	refused	resolve slice.not-yet	`syntax.decl.module.file` is not in the bootstrap slice yet
-module_tests/test_reexport_module.saw	refused	resolve slice.not-yet	`syntax.decl.module.file` is not in the bootstrap slice yet
+module_tests/test_mod_lib_all_contexts.saw	pass	judged by its own directives	-
+module_tests/test_mod_lib_return_type.saw	pass	judged by its own directives	-
+module_tests/test_reexport_module.saw	pass	judged by its own directives	-
 module_tests/test_return_module_enum.saw	pass	judged by its own directives	-
 module_tests/test_return_type.saw	pass	judged by its own directives	-
 module_tests/test_static_collision.saw	pass	judged by its own directives	name.ambiguous: ambiguous static `SHARED`: defined in both `static_dup_a` and `static_dup_b`; qualify the use, or import it from a single module
@@ -2315,7 +2316,7 @@ overload_set_reaches_qualified_enum.saw	pass	judged by its own directives	-
 overload_set_reaches_qualified_receiver.saw	pass	judged by its own directives	-
 overload_set_reaches_qualified_static.saw	pass	judged by its own directives	-
 overload_set_reaches_unnamed_receiver.saw	pass	judged by its own directives	-
-overload_through_module.saw	refused	resolve slice.not-yet	`syntax.decl.module.inline` is not in the bootstrap slice yet
+overload_through_module.saw	pass	judged by its own directives	-
 owned_twins_outlive_their_source.saw	pass	judged by its own directives	-
 owning_aggregate_copy.saw	pass	judged by its own directives	-
 package_tier_foreign_relative_glob_error.saw	pass	judged by its own directives	visibility.private: `secret_weight` is public(package) in `module_tests.parcel.src.store`; mark it `public` in `module_tests.parcel.src.store` to expose it
@@ -2420,8 +2421,6 @@ recursive_types_mutual_inline_refused.saw	pass	judged by its own directives	type
 recursive_types_mutual_through_vector.saw	pass	judged by its own directives	-
 recursive_types_one_indirection_is_enough.saw	pass	judged by its own directives	-
 reexport_import_error.saw	pass	judged by its own directives	import.not-reexported: `utils` is imported by `modules.lib_with_import` but not re-exported, so `utils` is not part of `modules.lib_with_import`'s surface: add `public import` there, or import `module
-reexport_private_module_error.saw	refused	resolve slice.not-yet	`syntax.decl.module.inline` is not in the bootstrap slice yet
-reexport_public_module.saw	refused	resolve slice.not-yet	`syntax.decl.module.inline` is not in the bootstrap slice yet
 ref_forwarding.saw	pass	judged by its own directives	-
 ref_forwarding_suspend.saw	pass	judged by its own directives	-
 ref_forwarding_suspend_nested.saw	pass	judged by its own directives	-
@@ -2760,7 +2759,7 @@ tuples_advanced.saw	pass	judged by its own directives	-
 two_copy_arc.saw	pass	judged by its own directives	-
 two_copy_captures.saw	pass	judged by its own directives	-
 two_escaping_copies.saw	pass	judged by its own directives	-
-two_modules_export_distinct_c_symbols.saw	refused	resolve slice.not-yet	`syntax.decl.module.inline` is not in the bootstrap slice yet
+two_modules_export_distinct_c_symbols.saw	pass	judged by its own directives	-
 type_alias.saw	pass	judged by its own directives	-
 type_alias_chained.saw	pass	judged by its own directives	-
 type_alias_construction.saw	pass	judged by its own directives	-

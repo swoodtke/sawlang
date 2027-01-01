@@ -67,9 +67,8 @@ What the tree does not record never shows:
   `AttributedLocal` node. Each holds what the declaration has of a doc comment,
   attributes and a visibility, in that order, then the declaration's own node:
   `public enum E {}` is `(Declaration.enum (Visibility.public) (Enum E))`. The
-  other top-level items, an import, a `module`, a `static_assert` and a test
-  item, are nodes of their own with no `Declaration` around them, so a
-  `public` there is a leaf: `public module m` is `(ModuleDecl.file public m)`.
+  other top-level items, an import, a `static_assert` and a test
+  item, are nodes of their own with no `Declaration` around them.
 - **Hops nest.** A postfix chain nests one node per hop, the base innermost,
   wherever the chain stands: an expression, an assignment or compound target,
   an optional-chain target, and a `move` operand's place path. A run of casts

@@ -1,0 +1,10 @@
+// The package `root` of `extension_method_tie_break_distinguishes_the_entry_module.saw`.
+// EXPECT: skip
+
+import sl274marker.{Marker}
+
+extension Marker {
+    public func describe(&self) -> Int { self.n + 100 }
+}
+
+public func described(n: Int) -> Int { Marker(n: n).describe() }

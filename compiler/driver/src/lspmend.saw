@@ -716,7 +716,6 @@ func mend_head(text: &String) -> MendHead {
             case "extension" -> { kind = word },
             case "import" -> { kind = word },
             case "type" -> { kind = word },
-            case "module" -> { kind = word },
             case "extern" -> { kind = word },
             case "init" -> { kind = word },
             case "case" -> { kind = word },

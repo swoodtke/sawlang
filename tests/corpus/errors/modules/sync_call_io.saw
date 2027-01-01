@@ -1,0 +1,7 @@
+// The file `errors/sync_module_call.saw` calls through.
+// EXPECT: skip
+
+public func blockingRead() -> Int {
+    __saw_test_suspend()
+    42
+}

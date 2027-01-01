@@ -2,18 +2,14 @@
 // A `sync func` that reaches a suspending function through `module.fn()` is
 // rejected, with the full suspension PATH crossing the module boundary.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot suspend in `sync func` declaration
-// EXPECT-ERROR-CONTAINS: `blockingRead` → __saw_test_suspend
+// EXPECT-ERROR-RULE: effect.sync
+// EXPECT-ERROR-CONTAINS: `handler` is declared `sync`, and it calls `blockingRead`, which may suspend
+// EXPECT-ERROR-CONTAINS: `blockingRead` → `__saw_test_suspend`
 
-module io {
-    public func blockingRead() -> Int {
-        __saw_test_suspend()
-        42
-    }
-}
+import modules.sync_call_io
 
 func handler() sync -> Int {
-    io.blockingRead()
+    sync_call_io.blockingRead()
 }
 
 func main() {

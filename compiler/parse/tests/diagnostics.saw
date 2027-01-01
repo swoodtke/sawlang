@@ -97,6 +97,8 @@ func main() {
     expect_ids("func g() \{\n\}; let x = 1\n", true, "")
     expect_ids("let x = 1;\n", true, "syntax.rule.statement-separator")
     reference_bindings()
+    module_declarations()
+    where_clauses()
 }
 
 // Each refusal of a `&var` binding names the spelling to write (SL-1383).
@@ -135,4 +137,37 @@ func reference_bindings() {
                   "ERROR\tsyntax.rule.discard-binding\t2:10\t{discard} `for _ in`\n")
     expect_record("func f() \{\n    match o \{ case Some(&var _) -> 1 \}\n\}\n",
                   "ERROR\tsyntax.rule.discard-binding\t2:26\t{discard} `_`\n")
+}
+
+// A `where` after any head, or after a requirement, says where a bound goes; a
+// `where` that is a name is one.
+func where_clauses() {
+    let said = "there is no `where` clause: write each bound inside the `<…>`, as `func f<T: A + B>(…)`\n"
+    let heads: Vector<(String, String)> = [("func f<T>(t: T) where T: P \{\n\}\n", "1:17"), ("func f<T>(t: T) -> T\n    where T: P \{\n    t\n\}\n", "2:5"),
+                 ("struct S<T> where T: P \{\n\}\n", "1:13"), ("enum E<T> where T: P \{\n    case A\n\}\n", "1:11"),
+                 ("trait Q where Self: P \{\n\}\n", "1:9"), ("extension S<T> where T: P \{\n\}\n", "1:16"),
+                 ("extension S<T>: Q where T: P \{\n\}\n", "1:19"),
+                 ("extension S \{\n    func g<T>(&self, t: T) where T: P \{\n    \}\n\}\n", "2:28"),
+                 ("trait Q \{\n    func g<T>(&self, t: T) where T: P\n\}\n", "2:28")]
+    for head in heads {
+        expect_record(head.0, "ERROR\tparse-error\t{head.1}\t{said}")
+    }
+    expect_ids("func f(where: Int) -> Int \{\n    where\n\}\n", false, "")
+}
+
+// A `module` declaration, either form, is one refusal that names what to write
+// instead; the body of an inline one is skipped unread (SL-802).
+func module_declarations() {
+    let file = "a `module` declaration is not Saw's: a file is a module\tdelete this line; an `import` finds the file by its path\n"
+    let inline = "an inline `module` is not Saw's: a file is a module\tput the items into a file of their own and `import` it\n"
+    expect_record("module parser\nfunc f() \{\n\}\n", "ERROR\tsyntax.decl.refused-module\t1:1\t{file}")
+    expect_record("public module parser\nfunc f() \{\n\}\n", "ERROR\tsyntax.decl.refused-module\t1:1\t{file}")
+    expect_record("func f() \{\n\}\nmodule parser\n", "ERROR\tsyntax.decl.refused-module\t3:1\t{file}")
+    expect_record("module m \{\n    func f() \{\n        let = 1\n    \}\n\}\nfunc g() \{\n\}\n",
+                  "ERROR\tsyntax.decl.refused-module\t1:1\t{inline}")
+    expect_record("public module m\n\n\{\n    import a.b\n    module n \{\n    \}\n\}\nfunc g() \{\n\}\n",
+                  "ERROR\tsyntax.decl.refused-module\t1:1\t{inline}")
+    // A name that is not a module's is no declaration's head.
+    expect_ids("func f() \{\n    let module = 3\n    var x = module\n\}\nextension S \{\n    func module(&self) \{\n    \}\n\}\n",
+               false, "")
 }

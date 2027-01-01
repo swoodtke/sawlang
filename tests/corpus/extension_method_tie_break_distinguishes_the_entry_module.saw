@@ -19,18 +19,18 @@
 // Fixing the rendering in `module_tag` fixes both sites, which is why it belongs
 // there and not in the free-function funnel.
 //
+// The entry module reaches the package `root` through `bridge.saw`, not by an
+// import of its own: a module a file imports directly puts its extensions in
+// scope there, and the entry's own call of `describe` would be ambiguous.
+//
 // EXPECT: success
-// COMPILE-FLAGS: --module-path sl274marker={TESTDIR}/modules/sl274marker
+// COMPILE-FLAGS: --module-path sl274marker={TESTDIR}/modules/sl274marker --module-path root={TESTDIR}/modules/rootpkg_extension --module-path sl274paths={TESTDIR}/modules/sl274paths
 // EXPECT-OUTPUT: entry 2
+// EXPECT-OUTPUT: root 101
 
 import sl274marker.{Marker}
 
-module root {
-    import sl274marker.{Marker}
-    extension Marker {
-        public func describe(&self) -> Int { self.n + 100 }
-    }
-}
+import sl274paths.bridge
 
 extension Marker {
     func describe(&self) -> Int { self.n + 1 }
@@ -39,4 +39,5 @@ extension Marker {
 func main() {
     let m = Marker(n: 1)
     print("entry {m.describe()}")
+    print("root {bridge.through_root(1)}")
 }

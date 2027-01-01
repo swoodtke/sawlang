@@ -21,7 +21,7 @@
 //
 // The cells, and what each one would break:
 //
-//   same_name_entry / same_name_inline / same_name_imported — THREE modules
+//   same_name_entry / same_name_inner / same_name_imported — THREE modules
 //     declaring `worker`, each suspending, each answering differently. A
 //     bare-name key collapses them and embeds whichever body it found first, so
 //     the values are the oracle (+1 / +100 / +1000) and the frame set says all
@@ -51,26 +51,29 @@
 // COMPILE-FLAGS: --module-path sl318ledger={TESTDIR}/modules/sl318ledger
 // EXPECT-OUTPUT:
 // same_name_entry 1 1
-// same_name_inline 100 1
+// same_name_inner 100 1
 // same_name_imported 1000 1
 // flat_vs_nested 11 21
 // generic_via_helper 7 1
 // closure_caller 6 0
 // imported_private_by_reference 6 1
 // spliced_mono_clone 15 1
-// EXPECT-IR-CONTAINS: __Frame_worker$m$_resume
-// EXPECT-IR-CONTAINS: __Frame_worker$m$inner_resume
-// EXPECT-IR-CONTAINS: __Frame_worker$m$sl318ledger_resume
-// EXPECT-IR-CONTAINS: __Frame_hop$m$s_0t_resume
-// EXPECT-IR-CONTAINS: __Frame_hop$m$s_t_resume
-// EXPECT-IR-CONTAINS: __Frame_spin$m$$1$Int_resume
-// EXPECT-IR-CONTAINS: __Frame_bump_private$m$sl318ledger_resume
-// EXPECT-IR-CONTAINS: __Frame_reach_private$m$sl318ledger_resume
-// EXPECT-IR-CONTAINS: __Frame_warp$m$sl318ledger$1$Int_resume
-// EXPECT-IR-ABSENT: __Frame_fold_entry$m$
+// EXPECT-IR-CONTAINS: saw resume K116_one_frame_ledger_answers_every_discovery_question.worker(n: Int)
+// EXPECT-IR-CONTAINS: saw resume sl318ledger.inner.worker(n: Int)
+// EXPECT-IR-CONTAINS: saw resume sl318ledger.worker(n: Int)
+// EXPECT-IR-CONTAINS: saw resume sl318ledger.s_t.hop(n: Int)
+// EXPECT-IR-CONTAINS: saw resume sl318ledger.s.t.hop(n: Int)
+// EXPECT-IR-CONTAINS: saw resume K116_one_frame_ledger_answers_every_discovery_question.spin(seed: Int) inst Int
+// EXPECT-IR-CONTAINS: saw resume sl318ledger.bump_private(cell: &sl318ledger.Counter)
+// EXPECT-IR-CONTAINS: saw resume sl318ledger.reach_private(cell: &sl318ledger.Counter)
+// EXPECT-IR-CONTAINS: saw resume sl318ledger.warp(seed: Int) inst Int
+// EXPECT-IR-ABSENT: saw resume K116_one_frame_ledger_answers_every_discovery_question.fold_entry(
 
 import std.task.{yield_now}
 import sl318ledger.{Counter, reach_private, warp, worker as imported_worker}
+import sl318ledger.inner
+import sl318ledger.s_t
+import sl318ledger.s.t
 
 // ---------------------------------------------------------------- same name × 3
 
@@ -80,47 +83,14 @@ func worker(n: Int) -> Int {
     n + 1
 }
 
-module inner {
-    import std.task.{yield_now}
-
-    /// An inline submodule's `worker`, one key space away from the entry
-    /// module's and from the dependency's. +100.
-    public func worker(n: Int) -> Int {
-        yield_now()
-        n + 100
-    }
-}
-
 func same_name_entry_root(n: Int) -> Int { worker(n) }
-func same_name_inline_root(n: Int) -> Int { inner.worker(n) }
+func same_name_inner_root(n: Int) -> Int { inner.worker(n) }
 func same_name_imported_root(n: Int) -> Int { imported_worker(n) }
 
 // -------------------------------------------------------------- flat vs nested
 
-module s_t {
-    import std.task.{yield_now}
-
-    func hop(n: Int) -> Int {
-        yield_now()
-        n + 10
-    }
-
-    public func reach(n: Int) -> Int { hop(n) }
-}
-
-module s {
-    public module t {
-        import std.task.{yield_now}
-
-        public func hop(n: Int) -> Int {
-            yield_now()
-            n + 20
-        }
-    }
-}
-
 func flat_root(n: Int) -> Int { s_t.reach(n) }
-func nested_root(n: Int) -> Int { s.t.hop(n) }
+func nested_root(n: Int) -> Int { t.hop(n) }
 
 // ---------------------------------------------------------- generic via helper
 
@@ -173,9 +143,9 @@ func main() {
     print("same_name_entry {} {}",
           __saw_drive(same_name_entry_root(0)),
           __saw_drive_steps(same_name_entry_root(0)))
-    print("same_name_inline {} {}",
-          __saw_drive(same_name_inline_root(0)),
-          __saw_drive_steps(same_name_inline_root(0)))
+    print("same_name_inner {} {}",
+          __saw_drive(same_name_inner_root(0)),
+          __saw_drive_steps(same_name_inner_root(0)))
     print("same_name_imported {} {}",
           __saw_drive(same_name_imported_root(0)),
           __saw_drive_steps(same_name_imported_root(0)))

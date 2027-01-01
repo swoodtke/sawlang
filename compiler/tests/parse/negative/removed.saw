@@ -1,6 +1,9 @@
 // case: syntax.file.item.refused-export
 export a
 
+// case: syntax.file.item.refused-module
+module a
+
 // case: syntax.file.item.refused-const
 const a
 
@@ -23,7 +26,7 @@ unsafe init ()
 public (a) import b
 
 // case: syntax.decl.param.refused-receiver
-trait a { func b(self) }
+extension a { func b(self) { } }
 
 // case: syntax.decl.trait-member.refused-effect-prefix
 trait a { unsafe init () }
@@ -205,6 +208,12 @@ export a as b
 // case: syntax.decl.refused-export.glob
 export a.*
 
+// case: syntax.decl.refused-module.file
+module a
+
+// case: syntax.decl.refused-module.inline
+module a { }
+
 // case: syntax.decl.refused-const
 const a
 
@@ -242,16 +251,16 @@ extension a { private static func []() { } }
 extension a { private static func b() }
 
 // case: syntax.decl.refused-receiver.var-self
-trait a { func b(var self) }
+extension a { func b(var self) { } }
 
 // case: syntax.decl.refused-receiver.by-value
-trait a { func b(self) }
+extension a { func b(self) { } }
 
 // case: syntax.decl.refused-receiver.ref-name
-trait a { func b(& c: d) }
+extension a { func b(& c: d) { } }
 
 // case: syntax.decl.refused-receiver.ref-var-name
-trait a { func b(& var c: d) }
+extension a { func b(& var c: d) { } }
 
 // case: syntax.decl.refused-escaping
 func a() escaping { }

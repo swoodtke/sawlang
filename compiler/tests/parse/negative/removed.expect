@@ -1,6 +1,9 @@
 // case: syntax.file.item.refused-export
 refuses syntax.decl.refused-export
 
+// case: syntax.file.item.refused-module
+refuses syntax.decl.refused-module
+
 // case: syntax.file.item.refused-const
 refuses syntax.decl.refused-const
 
@@ -201,6 +204,12 @@ refuses syntax.decl.refused-export
 
 // case: syntax.decl.refused-export.glob
 refuses syntax.decl.refused-export
+
+// case: syntax.decl.refused-module.file
+refuses syntax.decl.refused-module
+
+// case: syntax.decl.refused-module.inline
+refuses syntax.decl.refused-module
 
 // case: syntax.decl.refused-const
 refuses syntax.decl.refused-const

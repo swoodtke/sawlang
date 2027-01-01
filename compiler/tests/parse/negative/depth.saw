@@ -3,522 +3,6 @@ func f() {
     let x = (((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((1)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 }
 
-// case: syntax.rule.depth-limit/nested-inline-modules-at-257
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-
 // case: syntax.rule.depth-limit/a-prefix-run-at-257
 func f() {
     let x = - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 1
@@ -1346,262 +830,262 @@ func f() {
 }
 
 // case: syntax.rule.depth-limit/a-payload-as-the-257th-level
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
 enum E {
     case A(x: Int)
 }
@@ -1863,262 +1347,262 @@ enum E {
 }
 
 // case: syntax.rule.depth-limit/generic-parameters-as-the-257th-level
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
-module m {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
+@test {
 func g<T>() {
 }
 }

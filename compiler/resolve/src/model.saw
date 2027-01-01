@@ -483,6 +483,18 @@ extension ResBindKind: Serialize {}
 @synthesize
 extension ResBindKind: Deserialize {}
 
+// What an undefined `text` adds, or "" when `text` is no such name: a type that
+// another language has and Saw does not, with what to write in its place.
+public func res_foreign_hint(text: String) -> String {
+    if text.equals("Char") {
+        return "; Saw has no `Char`: one Unicode scalar is a `Scalar`, and `try! Scalar(character: \"x\")` makes one from text"
+    }
+    if text.equals("Float32") {
+        return "; Saw has no `Float32`: `Float` is its one float type, 64 bits wide"
+    }
+    ""
+}
+
 // The refusal for a name that nothing defines but the language reserves,
 // naming what to write instead, or "" when `text` is no such name. A
 // declaration of `NoMove` is refused too (`add_top`).

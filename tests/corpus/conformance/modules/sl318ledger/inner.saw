@@ -1,0 +1,10 @@
+//! A module of its own beside `worker` in the entry module and in `sl318ledger`: a third frame key for one name.
+
+import std.task.{yield_now}
+
+/// `worker` here is one key space away from the entry module's and from the
+/// package root's. +100.
+public func worker(n: Int) -> Int {
+    yield_now()
+    n + 100
+}

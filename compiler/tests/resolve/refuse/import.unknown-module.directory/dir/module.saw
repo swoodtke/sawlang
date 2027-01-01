@@ -1,0 +1,3 @@
+public func marker() -> Int {
+    1
+}

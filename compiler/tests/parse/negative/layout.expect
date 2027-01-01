@@ -81,3 +81,12 @@ refuses syntax.rule.block-tail at 4:33
 
 // case: syntax.rule.block-tail/loop-starting-an-assignment-target
 refuses syntax.rule.block-tail at 2:16
+
+// case: syntax.rule.module-inline/brace-on-the-same-line
+refuses syntax.decl.refused-module
+
+// case: syntax.rule.module-inline/brace-on-the-next-line
+refuses syntax.decl.refused-module
+
+// case: syntax.rule.module-inline/file-module
+refuses syntax.decl.refused-module

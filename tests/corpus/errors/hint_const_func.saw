@@ -1,0 +1,8 @@
+// Saw has no `const func`; compile-time evaluation is the effect `constexpr`.
+// EXPECT: error
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: there is no `const func`: compile-time evaluation is the effect `constexpr`, written after the parameters (syntax.decl.refused-effect-prefix): write `func f(…) constexpr -> T`
+
+const func square(n: Int) -> Int { n * n }
+
+func main() { print(square(3)) }

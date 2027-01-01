@@ -15,37 +15,21 @@
 // same site with the entry module on one side; both are fixed by making
 // `module_tag` injective rather than by touching either tag's own site.
 //
-// The entry module's own extension wins the call here (its `describe` is the one
-// in scope for `main`'s module), so `entry 2` says the two imported extensions
-// were registered without either displacing it.
+// The two extensions are two files, `m_a.saw` and `m/a.saw`, each calling its own
+// `describe` from a function of its file. The entry module imports both, so
+// it never calls `describe` itself: from there the two are an ambiguous call, as
+// the spec says of two modules' extensions. The values are the oracle, +100 versus
+// +200: each file's call reached its own body.
 //
 // EXPECT: success
-// COMPILE-FLAGS: --module-path sl274marker={TESTDIR}/modules/sl274marker
-// EXPECT-OUTPUT: entry 2
+// COMPILE-FLAGS: --module-path sl274marker={TESTDIR}/modules/sl274marker --module-path sl274paths={TESTDIR}/modules/sl274paths
+// EXPECT-OUTPUT: flat 101
+// EXPECT-OUTPUT: nested 201
 
-import sl274marker.{Marker}
-
-module m_a {
-    import sl274marker.{Marker}
-    extension Marker {
-        public func describe(&self) -> Int { self.n + 100 }
-    }
-}
-
-module m {
-    public module a {
-        import sl274marker.{Marker}
-        extension Marker {
-            public func describe(&self) -> Int { self.n + 200 }
-        }
-    }
-}
-
-extension Marker {
-    func describe(&self) -> Int { self.n + 1 }
-}
+import sl274paths.m_a
+import sl274paths.m.a
 
 func main() {
-    let marker = Marker(n: 1)
-    print("entry {marker.describe()}")
+    print("flat {m_a.described(1)}")
+    print("nested {a.described(1)}")
 }

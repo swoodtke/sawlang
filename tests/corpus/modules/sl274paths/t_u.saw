@@ -1,0 +1,8 @@
+// The flat module `t_u` of `flat_and_nested_modules_declare_distinct_types.saw`.
+// EXPECT: skip
+
+public struct Header { n: Int }
+
+extension Header {
+    public func value(&self) -> Int { self.n + 100 }
+}

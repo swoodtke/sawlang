@@ -1,0 +1,5 @@
+// The other module of `two_modules_export_distinct_c_symbols.saw`.
+// EXPECT: skip
+
+@export("second_value")
+public func value() -> Int { 22 }

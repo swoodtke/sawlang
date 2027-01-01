@@ -1,9 +1,6 @@
 // case: design259-R4/nested-parentheses-past-the-limit
 refuses syntax.rule.depth-limit at 2:269
 
-// case: syntax.rule.depth-limit/nested-inline-modules-at-257
-refuses syntax.rule.depth-limit at 257:10
-
 // case: syntax.rule.depth-limit/a-prefix-run-at-257
 refuses syntax.rule.depth-limit at 2:525
 

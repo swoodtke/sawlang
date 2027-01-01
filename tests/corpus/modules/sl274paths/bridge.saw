@@ -1,0 +1,7 @@
+// How `extension_method_tie_break_distinguishes_the_entry_module.saw` reaches the
+// package `root` without importing it: the extension stays out of the entry's scope.
+// EXPECT: skip
+
+import root
+
+public func through_root(n: Int) -> Int { root.described(n) }

@@ -207,7 +207,6 @@ GRAMMAR.md alternative; the last table lists them.
 
 | outside the slice | refused as |
 |---|---|
-| a `module` declaration, in a file or inline | `slice.not-yet` |
 | a `package` or `parent` import path | `slice.not-yet` |
 | a frozen-compiler intrinsic, a name that starts `__saw_` that nothing declares and that is none of the test intrinsics and drivers the builtin module declares (`__saw_suspend`, `__saw_test_suspend`, `__saw_drive`, `__saw_drive_steps`) | `slice.not-yet` |
 | a member named through an associated type, `T.Item.Key` | `slice.not-yet` |
@@ -261,7 +260,7 @@ is resolved with.
 | `name.self-outside-type` | `Self` with no enclosing type |
 | `name.try-route` | a routing clause, `try(as E.Case)`, whose path names no case of an enum: the enum is no enum, or has no such case (its cases are listed) |
 | `name.unknown-case` | an implicit member no enum in the module's import closure declares as a case |
-| `import.unknown-module` | an import of a module that does not exist |
+| `import.unknown-module` | an import of a module that does not exist, a directory's name included: no file inside a directory stands for it |
 | `import.src-path` | a path headed by `src`, which no module path contains: a package's module root is its `src/` (LANGUAGE_SPEC, Package Structure); the hint names `import X` and `import NAME.X` |
 | `import.unknown-symbol` | a name a module's surface does not have, asked for by a selective import or a qualified path |
 | `import.not-reexported` | a name a module imports but does not hand on (design 229) |

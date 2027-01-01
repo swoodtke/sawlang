@@ -39,6 +39,10 @@ before doing the thing:
 | `case 1 \| 2 ->` | two arms, or `case n if n == 1 \|\| n == 2` | No or-patterns |
 | `if let x { … }` | `if let x = x { … }` | |
 | `func f<T>(…) where T: P` | `func f<T: P + Q>(…)` | No `where` clause |
+| `#[derive(…)]`, `@derive(…)`, a macro | `@synthesize` on an `extension S: Trait {}` | No macro and no reflection: `@synthesize` is the code generation |
+| `const fn`, `const func` | `func f(…) constexpr -> T` | `constexpr` stands in the effect slot after the parameters |
+| `Char`, `'x'`, `Int128`, `Float32` | `Scalar`, `try! Scalar(character: "x")`; `Int64`; `Float` | None of the three exists. A `Character` of several scalars is planned (SL-1537) |
+| `import package.x`, `import parent.x` | the full path, `import mypkg.x` | The imports of a package are written from its name. `public(package)` and `public(parent)` stand |
 | `a < b ?? c` | `a < (b ?? c)` | `??` binds loosest of all |
 | `mask & FLAG == 0` | `(mask & FLAG) == 0` | Comparison binds tighter than `&` `^` `\|` |
 | `sleep(200)` | `sleep(Duration.ms(200))` | |

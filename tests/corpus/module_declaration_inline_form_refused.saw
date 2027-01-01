@@ -1,0 +1,19 @@
+// An inline `module name { … }` is no part of the language either (SL-802). It
+// is refused once, at the `module`, with the way out: items go in a file of
+// their own. The body is skipped unread (`compiler/parse/tests/diagnostics.saw`
+// pins that with a body that does not parse).
+// EXPECT: error
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.decl.refused-module)
+// EXPECT-ERROR-CONTAINS: an inline `module` is not Saw's: a file is a module
+// EXPECT-ERROR-CONTAINS: put the items into a file of their own and `import` it
+
+module math {
+    public func add(a: Int, b: Int) -> Int {
+        a + b
+    }
+}
+
+func main() {
+    print(math.add(10, 20))
+}

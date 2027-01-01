@@ -61,8 +61,6 @@ extension ResProgram {
                 self.collect_item(sub, true)
                 k = k + 1
             }
-        } else if alt == Alt.Decl_Module_File || alt == Alt.Decl_Module_Inline {
-            self.not_in_slice(item, alt)
         }
     }
 

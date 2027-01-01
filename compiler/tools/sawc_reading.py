@@ -464,7 +464,7 @@ def _leaf_matches(leaf, tok):
 # The token kinds a dump leaf always prints, so each must match one, but for
 # the contextual words a node's kind implies, which the lexer reads as names.
 LEAF_BEARING =("IDENT", "INT", "FLOAT", "STRING", "INTERP_STRING", "DOLLAR_PARAM")
-IMPLIED_WORDS = ("import", "module", "type", "static_assert", "blocking", "lends", "copy",
+IMPLIED_WORDS = ("import", "type", "static_assert", "blocking", "lends", "copy",
                  "const", "_", "export", "section", "synthesize", "align", "weak", "test", "package",
                  "parent", "any", "constexpr", "private", "shared", "sizeof", "alignof",
                  "inline", "always", "never")
@@ -671,8 +671,6 @@ class Reader:
         b = n.base
         if b == "Import":
             prog.imports.append(self.import_decl(n))
-        elif b == "ModuleDecl":
-            prog.module_decls.append(self.module_decl(n))
         elif b == "StaticAssert":
             prog.static_asserts.append(self.static_assert(n))
         elif b == "Declaration":
@@ -716,20 +714,6 @@ class Reader:
 
     def dotted(self, n):
         return ".".join(self.path_names(n))
-
-    def module_decl(self, n):
-        words = [unescape_leaf(x) for x in leaves(n)]
-        public = words[:1] == ["public"]
-        line = self.anchor(n, "IDENT", value="module")
-        if public:
-            line = self.leaf_line(n, self.leaf_index(n, "public"))
-        name = words[1] if public else words[0]
-        md = A.ModuleDecl(name=name, is_public=public, line=line)
-        if n.kind == "ModuleDecl.inline":
-            md.is_inline = True
-            md.body = A.Program(structs=[], functions=[])
-            self.items(n, md.body)
-        return md
 
     def static_assert(self, n):
         line = self.anchor(n, "IDENT", value="static_assert")

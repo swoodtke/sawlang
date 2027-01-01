@@ -1,0 +1,9 @@
+// Saw has no `@derive` and no macro; `@synthesize` writes a conformance.
+// EXPECT: error
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: there is no `@derive`, and no macro (syntax.rule.attribute-position)
+
+@derive(Printable)
+struct User { name: String }
+
+func main() { print(1) }

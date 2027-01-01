@@ -193,7 +193,7 @@ extension ResProgram {
             },
             case NotYet -> {
                 self.refuse(path, "slice.not-yet",
-                            "a `package` or `parent` import path is not in the bootstrap slice yet")
+                            "an import path starts at a package's name: there is no `package.` or `parent.` prefix, so write the full path, as in `import mypkg.helpers.\{thing\}`")
                 return -1
             },
             case SrcPath -> {

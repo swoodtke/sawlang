@@ -2,7 +2,7 @@ claim	unit
 syntax.file.source	U4a
 syntax.file.list	U4a
 syntax.file.item.import	U4a
-syntax.file.item.module	U4a
+syntax.file.item.refused-module	SL-802
 syntax.file.item.declaration	U4a
 syntax.decl.item.func	U4a
 syntax.decl.visibility.public	U4a
@@ -18,8 +18,9 @@ syntax.decl.import-target.selective	U4a
 syntax.decl.import-symbols	U4a
 syntax.decl.import-symbol.name	U4a
 syntax.decl.import-symbol.alias	U4a
-syntax.decl.module.file	U4a
-syntax.decl.module.inline	U4a
+syntax.decl.refused-module	SL-802
+syntax.decl.refused-module.file	SL-802
+syntax.decl.refused-module.inline	SL-802
 syntax.type.path	U4a
 syntax.decl.func	U4a
 syntax.decl.params	U4a

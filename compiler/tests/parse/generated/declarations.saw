@@ -2,7 +2,7 @@
 
 
 // case: syntax.file.source/rep:0:NEWLINE*=0
-module a
+import a
 
 // case: syntax.file.source/rep:0:NEWLINE*=1
 
@@ -16,54 +16,51 @@ module a
 
 
 // case: syntax.file.source/opt:1:top-level-list?=present
-module a
+import a
 
 // case: syntax.file.source/pair:0:NEWLINE*=many,1:top-level-list?=present
 
 
 
-module a
+import a
 
 // case: syntax.file.list/alt
-module a
+import a
 
 // case: syntax.file.list/rep:1:(NEWLINE+ top-level-item)*=0
-module a
+import a
 
 // case: syntax.file.list/rep:1:(NEWLINE+ top-level-item)*=1
-module a
-module b
+import a
+import b
 
 // case: syntax.file.list/rep:1:(NEWLINE+ top-level-item)*=many
-module a
-module b
-module c
-module d
+import a
+import b
+import c
+import d
 
 // case: syntax.file.list/rep:2:NEWLINE*=0
-module a { module b }
+@test { import a }
 
 // case: syntax.file.list/rep:2:NEWLINE*=1
-module a
+import a
 
 // case: syntax.file.list/rep:2:NEWLINE*=many
-module a
+import a
 
 
 
 // case: syntax.file.list/pair:1:(NEWLINE+ top-level-item)*=many,2:NEWLINE*=many
-module a
-module b
-module c
-module d
+import a
+import b
+import c
+import d
 
 
 
 // case: syntax.file.item.import/alt
 import a
-
-// case: syntax.file.item.module/alt
-module a
 
 // case: syntax.file.item.static-assert/alt
 static_assert (a, "C")
@@ -302,92 +299,6 @@ import a.{ b as c
 
 }
 
-// case: syntax.decl.module.file/alt
-module a
-
-// case: syntax.decl.module.file/opt:0:"public"?=absent
-module a
-
-// case: syntax.decl.module.file/opt:0:"public"?=present
-public module a
-
-// case: syntax.decl.module.inline/alt
-module a { }
-
-// case: syntax.decl.module.inline/opt:0:"public"?=absent
-module a { }
-
-// case: syntax.decl.module.inline/opt:0:"public"?=present
-public module a { }
-
-// case: syntax.decl.module.inline/rep:3:NEWLINE*=0
-module a { }
-
-// case: syntax.decl.module.inline/rep:3:NEWLINE*=1
-module a
-{ }
-
-// case: syntax.decl.module.inline/rep:3:NEWLINE*=many
-module a
-
-
-{ }
-
-// case: syntax.decl.module.inline/rep:5:NEWLINE*=0
-module a { }
-
-// case: syntax.decl.module.inline/rep:5:NEWLINE*=1
-module a {
-}
-
-// case: syntax.decl.module.inline/rep:5:NEWLINE*=many
-module a {
-
-
-}
-
-// case: syntax.decl.module.inline/opt:6:top-level-list?=absent
-module a { }
-
-// case: syntax.decl.module.inline/opt:6:top-level-list?=present
-module a { module b }
-
-// case: syntax.decl.module.inline/pair:0:"public"?=present,3:NEWLINE*=many
-public module a
-
-
-{ }
-
-// case: syntax.decl.module.inline/pair:0:"public"?=present,5:NEWLINE*=many
-public module a {
-
-
-}
-
-// case: syntax.decl.module.inline/pair:0:"public"?=present,6:top-level-list?=present
-public module a { module b }
-
-// case: syntax.decl.module.inline/pair:3:NEWLINE*=many,5:NEWLINE*=many
-module a
-
-
-{
-
-
-}
-
-// case: syntax.decl.module.inline/pair:3:NEWLINE*=many,6:top-level-list?=present
-module a
-
-
-{ module b }
-
-// case: syntax.decl.module.inline/pair:5:NEWLINE*=many,6:top-level-list?=present
-module a {
-
-
-    module b }
-
 // case: syntax.decl.static-assert/alt
 static_assert (a, "C")
 
@@ -492,13 +403,13 @@ func a(b: c) { }
 func a(b: c = d) { }
 
 // case: syntax.decl.param.receiver/alt
-trait a { func b(& self) }
+extension a { func b(& self) { } }
 
 // case: syntax.decl.receiver.shared/alt
-trait a { func b(& self) }
+extension a { func b(& self) { } }
 
 // case: syntax.decl.receiver.exclusive/alt
-trait a { func b(& var self) }
+extension a { func b(& var self) { } }
 
 // case: syntax.decl.return/alt
 func a() -> b { }

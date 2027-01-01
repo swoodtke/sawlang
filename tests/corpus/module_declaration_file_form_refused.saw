@@ -1,0 +1,14 @@
+// A `module` declaration is no part of the language: a file is a module, and an
+// import finds it by its path (SL-802). The file form is refused, public or
+// not, with the one error that says the line can go.
+// EXPECT: error
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.decl.refused-module)
+// EXPECT-ERROR-CONTAINS: a `module` declaration is not Saw's: a file is a module
+// EXPECT-ERROR-CONTAINS: delete this line; an `import` finds the file by its path
+
+public module myutils
+
+func main() {
+    print(1)
+}
