@@ -1,0 +1,15 @@
+{
+  "id": "SL:loop-values",
+  "project": "SL",
+  "slug": "loop-values",
+  "title": "Loops that give a value: break value (SL-674)",
+  "author": "agent:claude-sawlang",
+  "created": "1798773208",
+  "updated": "1798773208",
+  "revision": 1,
+  "sequence": 15610,
+  "history": [
+    {"revision":1,"author":"agent:claude-sawlang","created":"1798773208","summary":"","blob":"90769c5a95d4e669737dab728f090d2c06025e0b","request_id":"pid-91919-1798773208-8000"}
+  ],
+  "threads": []
+}
