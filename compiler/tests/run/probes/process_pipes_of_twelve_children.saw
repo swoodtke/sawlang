@@ -17,6 +17,7 @@ import std.process.{Command, ExitStatus}
 import std.thread.{Thread}
 
 static CHILDREN: Int = 12
+static LONGEST_NAP_MS: UInt64 = 2000
 static ROUNDS: Int = 5
 static WORKERS: Int = 4
 static MINUTE_S: UInt64 = 60
@@ -98,9 +99,22 @@ func open_descriptors() -> Int {
     (try! Directory.list(Path("/dev/fd"))).len()
 }
 
+// The reactor takes its descriptors at the first wait that parks and keeps them. A
+// nap that is over before the thread parks takes none, so the naps grow until the
+// count has passed `base`, and the count that matters starts from there.
+func waits_for_the_reactor(base: Int) {
+    var nap: UInt64 = 1
+    while open_descriptors() == base {
+        if nap > LONGEST_NAP_MS { panic("no reactor after a nap of {} ms", LONGEST_NAP_MS) }
+        sleep(Duration.ms(nap))
+        nap = nap * 2 + 1
+    }
+}
+
 func main() {
-    // The reactor, and whatever else a first use opens, is open before the count.
+    let base = open_descriptors()
     let _ = round(Hands.OneThread)
+    waits_for_the_reactor(base)
     let before = open_descriptors()
     rounds("tasks on one thread", Hands.OneThread)
     rounds("tasks on four threads", Hands.Pool)

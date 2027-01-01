@@ -44,6 +44,7 @@
 // prints: no group below 1: -14 -14, no signal to one: -14 -14
 // prints: no signal to a child or a group of 0 or -1: -14 -14 -14
 // prints: nor to the group of a child of 1, which is everybody: -14
+// prints: a group word that is neither 0 nor 1: -14 -14
 // prints: and none of them reached the guard: true
 // prints: a group to join with a group or a session of its own, and with none: -14 -14 -14
 // prints: with standard input closed, a pipe's ends are above the streams: true
@@ -127,6 +128,8 @@ static TICK_NANOS: UInt64 = 1_000_000
 static F_GETFD: Int32 = 1
 static SEEK_CURRENT: Int32 = 1
 static ABOVE_ANY_LIMIT: Int = 2_000_000_000
+// A process id that nobody has.
+static BIGGEST_WORD: Int = 2_147_483_647
 static LETTER_A: UInt8 = 97
 static LETTER_B: UInt8 = 98
 // Above what an emulated program starts with: Rosetta opens a few of its own.
@@ -492,6 +495,7 @@ func groups(program: String) unsafe {
     print("no signal to a child or a group of 0 or -1: {} {} {}", __saw_rt_proc_signal(0, 0, TERMINATE_TAG),
           __saw_rt_proc_signal(-1, 0, TERMINATE_TAG), __saw_rt_proc_signal(-1, 1, TERMINATE_TAG))
     print("nor to the group of a child of 1, which is everybody: {}", __saw_rt_proc_signal(1, 1, TERMINATE_TAG))
+    print("a group word that is neither 0 nor 1: {} {}", __saw_rt_proc_signal(BIGGEST_WORD, Int.max, TERMINATE_TAG), __saw_rt_proc_signal(BIGGEST_WORD, -1, TERMINATE_TAG))
     print("and none of them reached the guard: {}", probe_stopped_here() == 2)
     let _ = close(ours as Int32)
     let _ = close(said as Int32)

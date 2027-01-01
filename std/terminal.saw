@@ -47,13 +47,18 @@
 //! foreground group see each other's setting. Only one terminal is raw in a
 //! process at a time.
 
+import std.data.{Data}
+import std.duration.{Timed}
 import std.env.{c_string_length}
 import std.file.{File}
 import std.path.{Path, system_text}
-import std.process.{Command}
-import std.systemerror.{SystemError}
+import std.process.{Child, Command, PipeReader, PipeWriter}
+import std.systemerror.{SystemError, SystemErrorKind}
+import std.time.{Instant}
 
 extern "C" {
+    func __saw_rt_terminal_open_pair(ends_out: UnsafePointer<Int>) -> Int
+    func __saw_rt_terminal_set_size(fd: Int, rows: Int, columns: Int) -> Int
     func __saw_rt_descriptor_close(fd: Int) -> Int
     // A close-on-exec duplicate numbered `lowest` or above, or a negated tag.
     func __saw_rt_descriptor_duplicate(fd: Int, lowest: Int) safe -> Int
@@ -366,6 +371,220 @@ extension Command {
     /// ```
     public func in_foreground(&var self, of: &Terminal) -> Result<Void, SystemError> {
         try self.fronts(of.descriptor)
+        return
+    }
+}
+
+/// A terminal with nobody at it: this program is its screen and its keyboard.
+///
+/// What the programs on it write comes from `output`, each `\n` as `\r\n`, and with the echo of
+/// what was typed. What is written to `input` is typed: `\u{3}` is Ctrl-C, `\u{1a}` is Ctrl-Z and
+/// `\u{4}` ends the input. `terminal` is the terminal itself, for `Command.new_session(on:)`,
+/// `redirect_stdout` or `Terminal.of`.
+///
+/// Dropping it hangs the terminal up: the programs that lead a session on it get `SIGHUP`, and
+/// ones that are still running keep a terminal that reads and writes nothing, so a program that
+/// must end first is waited for before the drop. Each of the three ends is closed by its own drop. Keep `terminal` until everything is read, since macOS throws away what nobody has
+/// read once the last program has closed it.
+///
+/// Read while a program runs. On macOS the leader of a terminal's session does not end before
+/// its output is read, not even after a `SIGKILL`, so a `wait`, a `kill` or a `terminate` before
+/// the read would wait for ever, and `read_until_end` does this right on every system. A program
+/// that goes on writing is ended by a signal, which waits for nothing, and then a read:
+/// `child.signal(SystemSignal.named("KILL")!)` and `read_until_end`.
+///
+/// ```saw
+/// import std.process.{Command}
+/// import std.terminal.{PseudoTerminal}
+///
+/// func main() {
+///     var screen = try! PseudoTerminal.open(rows: 10, columns: 40)
+///     var command = Command(program: "sh")
+///     try! command.args(["-c", "echo hello; stty size"])
+///     try! command.new_session(on: &screen.terminal)
+///     var child = try! command.spawn()
+///     match try! screen.read_until_end(of: &child, timeout: Duration.secs(60)) {
+///         case Value(text) -> print(try! text.to_string()),
+///         case TimedOut -> print("it did not end")
+///     }
+///     let _ = try! child.wait()
+/// }
+/// ```
+public struct PseudoTerminal: NoCopy {
+    /// What the programs on the terminal write: its screen. The end of the output is read when
+    /// every program has closed the terminal; `terminal` holds it open too, and so does a `Command`
+    /// that was given it, until it is dropped.
+    output: PipeReader
+    /// The keyboard.
+    input: PipeWriter
+    /// The terminal, which stays open until the `PseudoTerminal` is dropped or the file is
+    /// closed.
+    terminal: File
+}
+
+extension PseudoTerminal {
+    /// Makes a terminal of `rows` and `columns`.
+    ///
+    /// Returns `Err(SystemError)`: `ResourcesExhausted` when the system or this process has no
+    /// descriptor or no terminal left, `InvalidArgument` for a size outside 0 to 65,535 (and
+    /// nothing is left open), and `Unsupported` where the system has none at all. None of the
+    /// three descriptors is one of the standard streams, and none reaches a child of this
+    /// process.
+    public static func open(rows: Int = 24, columns: Int = 80) unsafe -> Result<PseudoTerminal, SystemError> {
+        var ends = [NO_END; PAIR_ENDS]
+        let status = __saw_rt_terminal_open_pair((&var ends[0]) as UnsafePointer<Int>)
+        if status != 0 {
+            return SystemError.of("pseudo-terminal", 0 - status)
+        }
+        // Each number is somebody's from here on, so every way out closes it.
+        let output = PipeReader.of_terminal(ends[0])
+        let terminal = File.of_terminal(ends[1])
+        let copy = __saw_rt_descriptor_duplicate(ends[0], LOWEST_DESCRIPTOR)
+        if copy < 0 {
+            return SystemError.of("pseudo-terminal", 0 - copy)
+        }
+        let made = PseudoTerminal(output: move output, input: PipeWriter.of_terminal(copy), terminal: move terminal)
+        try made.resize(rows, columns)
+        move made
+    }
+
+    /// Gives the terminal another size, of which the programs in front hear by `SIGWINCH`.
+    ///
+    /// Returns `Err(SystemError)` of kind `InvalidArgument` for a size outside 0 to 65,535, which
+    /// changes nothing, and for a terminal that `File.close` closed.
+    public func resize(&self, rows: Int, columns: Int) unsafe -> Result<Void, SystemError> {
+        let status = __saw_rt_terminal_set_size(self.terminal.descriptor_number(), rows, columns)
+        if status != 0 {
+            return SystemError.of("pseudo-terminal size", 0 - status)
+        }
+        return
+    }
+
+    /// Returns everything that is written until `child` has ended, for at most `timeout`.
+    ///
+    /// A program that `child` left running does not hold it up: the call ends with the child,
+    /// and what that program wrote after it is for the next read. After `TimedOut`, or an
+    /// error, what came stays for the next read, so a test can show it. A child that writes
+    /// without end fills memory for as long as `timeout`.
+    ///
+    /// A task parks while it waits, and in a thread the call blocks the thread.
+    public func read_until_end(&var self, of: &Child, timeout: Duration) unsafe -> Result<Timed<Data>, SystemError> {
+        var all = Data()
+        match self.gather(&of, timeout, &var all) {
+            case Ok(ended) -> {
+                if ended {
+                    return Timed<Data>.Value(value: all)
+                }
+                self.output.put_back(all)
+                Timed<Data>.TimedOut
+            },
+            case Err(e) -> {
+                self.output.put_back(all)
+                return e
+            }
+        }
+    }
+
+    // Reads into `all` until `of` has ended and what it wrote is read (true), or `timeout` has
+    // passed (false). The output is looked at in short turns, since a child's end and its bytes
+    // come to no one wait together.
+    func gather(&var self, of: &Child, timeout: Duration, all: &var Data) unsafe -> Result<Bool, SystemError> {
+        let begun = Instant.now()
+        var ended = false
+        // What was read since the child ended.
+        var late = 0
+        while {
+            let passed = begun.elapsed()
+            let rest = if passed < timeout { timeout - passed } else { Duration.ms(0) }
+            // A child that has ended wrote all it did before, so one look without a wait is the last,
+            // also for one whose end is seen as the time runs out.
+            let is_last = ended
+            let look = if ended { Duration.ms(0) } else if rest < Duration.ms(LOOK_MS) { rest } else { Duration.ms(LOOK_MS) }
+            match try self.output.read(timeout: look) {
+                case Value(piece) -> {
+                    if all.append(piece).is_err() {
+                        return SystemError.raised("read", SystemErrorKind.ResourcesExhausted, "pseudo-terminal")
+                    }
+                    if is_last {
+                        late = late + piece.len()
+                        if late > LATE_BYTES {
+                            return true
+                        }
+                    }
+                    if piece.is_empty() {
+                        // The last program has closed the terminal: on macOS the leader of its
+                        // session has ended and all it wrote is read.
+                        return match try of.wait(timeout: rest) {
+                            case Value(_) -> true,
+                            case TimedOut -> false
+                        }
+                    }
+                },
+                case TimedOut -> {
+                    if ended {
+                        return true
+                    }
+                }
+            }
+            match try of.wait(timeout: Duration.ms(0)) {
+                case Value(_) -> {
+                    ended = true
+                },
+                case TimedOut -> {}
+            }
+            if rest == Duration.ms(0) && (is_last || not ended) {
+                return ended
+            }
+        }
+    }
+}
+
+static NO_END: Int = -1
+static PAIR_ENDS: Int = 2
+// How long one look at the output lasts, in milliseconds, before the child is looked at again.
+static LOOK_MS: UInt64 = 20
+// How many bytes are read once the child has ended: more than a terminal of either system holds, so all that
+// the child wrote, and no more, or a program it left that never stops writing would keep the call going.
+static LATE_BYTES: Int = 1 << 16
+
+extension Command {
+    /// Starts the child as the leader of a new session whose terminal is `on`. Its three streams are
+    /// the terminal, except those that a later call sends elsewhere.
+    ///
+    /// The child takes the terminal itself, before it is the program, and is in front of it from
+    /// its start: Ctrl-C reaches it, a read of the terminal is never stopped, and `/dev/tty` is
+    /// `on`. Its group has no parent in its own session, so a Ctrl-Z typed before it is the
+    /// program does not stop it. The command holds a duplicate of `on`, which may be dropped.
+    /// A call before this one that sent a stream elsewhere is undone by it, and a call after it
+    /// wins.
+    ///
+    /// A terminal serves one session: the spawn is `PermissionDenied` for one whose session is
+    /// still there, and on macOS a terminal is dead once the leader has ended, and `on` is then
+    /// no terminal. Returns `InvalidArgument` for a file that is no terminal, or was not opened
+    /// for reading and writing, and the command is as it was. The spawn is `InvalidArgument` for
+    /// `exec`, for a terminal that has died since, and after `in_foreground`, which is another front. A program or a directory
+    /// that is not there fails before the terminal is taken, so the next child gets it.
+    ///
+    /// ```saw
+    /// import std.process.{Command}
+    /// import std.terminal.{PseudoTerminal}
+    ///
+    /// func main() {
+    ///     var screen = try! PseudoTerminal.open()
+    ///     var command = Command(program: "sh")
+    ///     try! command.args(["-c", "read name; echo hello $name"])
+    ///     try! command.new_session(on: &screen.terminal)
+    ///     var child = try! command.spawn()
+    ///     try! screen.input.write("Ada\n")
+    ///     match try! screen.read_until_end(of: &child, timeout: Duration.secs(60)) {
+    ///         case Value(text) -> print(try! text.to_string()),
+    ///         case TimedOut -> print("it did not end")
+    ///     }
+    ///     let _ = try! child.wait()
+    /// }
+    /// ```
+    public func new_session(&var self, on: &File) -> Result<Void, SystemError> {
+        try self.starts_on_terminal(&on)
         return
     }
 }

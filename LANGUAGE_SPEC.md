@@ -20069,6 +20069,36 @@ before the child is the program stops it there, and the start has succeeded: it 
 job stopped, on macOS, whose read of the terminal began in the background fails that read with
 `Interrupted` when it goes on; one started in front is never in that state.
 
+**A terminal with nobody at it.** `PseudoTerminal.open(rows:, columns:)` of `std.terminal` makes a
+terminal whose screen and keyboard are the program, and returns a `PseudoTerminal` with three fields:
+`output`, a `PipeReader` of what the programs on it write (each `\n` as `\r\n`, with the echo of what was
+typed), `input`, a `PipeWriter` that types (`\u{3}` is Ctrl-C, `\u{4}` ends the input), and `terminal`, a
+`File` that is the terminal itself, for `Terminal.of`, `redirect_stdout` and `new_session(on:)`. The three
+descriptors are never a standard stream and never reach a child, and a failure at any step leaves none
+open: `ResourcesExhausted` when the system or the process has none left, `InvalidArgument` for a size
+outside 0 to 65,535, `Unsupported` where the runtime has no terminals. `resize(rows, columns)` gives the
+terminal another size, which the programs in front hear as `SIGWINCH`. Dropping the value hangs the
+terminal up: the session on it gets `SIGHUP`, so a program that must end first is waited for
+before the drop. When the last program has closed the terminal the output reads as its end (an empty
+read) on every system, `EIO` of Linux included.
+
+`Command.new_session(on: &file)` starts the child as the leader of a new session whose controlling
+terminal is the terminal behind `file`, taken by the child itself before it is the program, so a read
+of the terminal or of `/dev/tty` at once is never stopped and Ctrl-C reaches it. Its three standard
+streams are that terminal, except those that a later call sends elsewhere. A file that is no terminal is
+`InvalidArgument` and changes nothing; the terminal of a session that is still there is
+`PermissionDenied` at the spawn, and a program or a directory that is not there is an error before the
+terminal is taken. A group of a new session has no parent in its own session, so a Ctrl-Z typed
+before the child is the program does not stop it. `exec` with it, and `in_foreground` after it, are
+`InvalidArgument`. A terminal serves one session on macOS: it is dead once the leader has ended, and
+`new_session(on:)` then says `InvalidArgument`.
+
+`read_until_end(of: &child, timeout)` returns everything written until the child has ended, or `TimedOut`
+with what came kept for the next read. A program the child left running does not hold it up. It is the
+way to read on macOS, where the leader of a session does not end before its output is read, not even after a `SIGKILL`, so a
+`wait`, a `kill` or a `terminate` before the read waits for ever; it does as well on every system. A program
+that goes on writing is ended by `child.signal`, which waits for nothing, and a read after it.
+
 **Ending the process.** `Process.exit(code:) -> Never` ends the process at once.
 No deinit runs, no background task or group is cancelled or joined, and other
 threads stop where they are; output already printed is out, bytes a

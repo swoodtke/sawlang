@@ -1,0 +1,130 @@
+// probe: stated
+// about: __saw_rt_terminal_open_pair makes a pseudo-terminal whose two ends are close-on-exec, the program's non-blocking and the terminal blocking, neither a standard stream nor the process's controlling terminal, that carry bytes both ways and leave nothing open when the pair cannot be made (a refused grant or unlock, no descriptor to spare), and __saw_rt_terminal_set_size gives either end a size that the system reads back and refuses one outside 0 to 65535 before anything changes, conformance row K402 (SL-1519)
+// speeds: -O0 -O2
+// c helper: runtime_seams_terminal_pair.c
+// prints: open: answer 0, numbers above 2 and distinct true, both close-on-exec true, ours non-blocking true and the terminal blocking true
+// prints: open: both are terminals true, the terminal is not this process's own true
+// prints: bytes: typed at our end reaches the terminal true, written to the terminal reaches our end with the carriage return true
+// prints: size: 7 by 33 on the terminal true and on our end true, 0 by 0 true, 65535 by 65535 true
+// prints: size: -1 rows -14, 65536 columns -14, -1 columns -14, 65536 rows -14, and the size is as it was true
+// prints: size: a pipe -16, a closed descriptor -22, no table -14
+// prints: standard input closed: answer 0, numbers above 2 true, number 0 is still the lowest free true
+// prints: a refused grant: answer -11, nothing left open true
+// prints: a refused unlock: answer -11, nothing left open true
+// prints: no descriptor for the terminal's number: answer -15, nothing left open true
+// prints: room for the pair and no more: answer 0, then -15 for another, and nothing but the pair is open true
+// Everything here is this process's own: the pair, a pipe and the descriptors that the limits count. The limit is
+// put back before anything is printed.
+extern "C" {
+    func __saw_rt_terminal_open_pair(ends_out: UnsafePointer<Int>) -> Int
+    func __saw_rt_terminal_set_size(fd: Int, rows: Int, columns: Int) -> Int
+    func probe_alarm(seconds: Int) safe
+    func probe_cloexec(fd: Int) safe -> Int
+    func probe_nonblocking(fd: Int) safe -> Int
+    func probe_isatty(fd: Int) safe -> Int
+    func probe_not_controlling(fd: Int) safe -> Int
+    func probe_size(fd: Int, which: Int) safe -> Int
+    func probe_close(fd: Int) safe -> Int
+    func probe_pipe() safe -> Int
+    func probe_closed() safe -> Int
+    func probe_exchange(ours: Int, terminal: Int) safe -> Int
+    func probe_open_count() safe -> Int
+    func probe_lowest_free() safe -> Int
+    func probe_input_close() safe
+    func probe_input_back() safe
+    func probe_limit_room(room: Int) safe
+    func probe_limit_back() safe
+    func probe_refuse(which: Int) safe
+}
+
+static LIFETIME_SECONDS: Int = 120
+static ROWS: Int = 0
+static COLUMNS: Int = 1
+static NO_END: Int = -1
+static NOT_A_TABLE: Int = 0
+
+// The answer of one call of the seam, and the two numbers it wrote.
+struct Made {
+    answer: Int
+    ours: Int
+    terminal: Int
+}
+
+func made() unsafe -> Made {
+    var ends = [NO_END; 2]
+    let answer = __saw_rt_terminal_open_pair((&var ends[0]) as UnsafePointer<Int>)
+    Made(answer: answer, ours: ends[0], terminal: ends[1])
+}
+
+func closes(pair: &Made) {
+    let _ = probe_close(pair.ours)
+    let _ = probe_close(pair.terminal)
+}
+
+func is_size(fd: Int, rows: Int, columns: Int) -> Bool {
+    probe_size(fd, ROWS) == rows && probe_size(fd, COLUMNS) == columns
+}
+
+func main() unsafe {
+    probe_alarm(LIFETIME_SECONDS)
+    let pair = made()
+    let distinct = pair.ours > 2 && pair.terminal > 2 && pair.ours != pair.terminal
+    print("open: answer {pair.answer}, numbers above 2 and distinct {distinct}, both close-on-exec {probe_cloexec(pair.ours) == 1 && probe_cloexec(pair.terminal) == 1}, ours non-blocking {probe_nonblocking(pair.ours) == 1} and the terminal blocking {probe_nonblocking(pair.terminal) == 0}")
+    print("open: both are terminals {probe_isatty(pair.ours) == 1 && probe_isatty(pair.terminal) == 1}, the terminal is not this process's own {probe_not_controlling(pair.terminal) == 1}")
+    let exchanged = probe_exchange(pair.ours, pair.terminal)
+    print("bytes: typed at our end reaches the terminal {(exchanged & 1) != 0}, written to the terminal reaches our end with the carriage return {(exchanged & 2) != 0}")
+
+    let first = __saw_rt_terminal_set_size(pair.terminal, 7, 33)
+    let on_terminal = is_size(pair.terminal, 7, 33)
+    let on_ours = is_size(pair.ours, 7, 33)
+    let none = __saw_rt_terminal_set_size(pair.ours, 0, 0)
+    let zero = first == 0 && none == 0 && is_size(pair.terminal, 0, 0)
+    let most = __saw_rt_terminal_set_size(pair.terminal, 65535, 65535)
+    let largest = most == 0 && is_size(pair.ours, 65535, 65535)
+    print("size: 7 by 33 on the terminal {first == 0 && on_terminal} and on our end {on_ours}, 0 by 0 {zero}, 65535 by 65535 {largest}")
+    let _ = __saw_rt_terminal_set_size(pair.terminal, 7, 33)
+    let low_rows = __saw_rt_terminal_set_size(pair.terminal, -1, 5)
+    let high_columns = __saw_rt_terminal_set_size(pair.terminal, 5, 65536)
+    let low_columns = __saw_rt_terminal_set_size(pair.ours, 5, -1)
+    let high_rows = __saw_rt_terminal_set_size(pair.ours, 65536, 5)
+    print("size: -1 rows {low_rows}, 65536 columns {high_columns}, -1 columns {low_columns}, 65536 rows {high_rows}, and the size is as it was {is_size(pair.terminal, 7, 33)}")
+    let pipe = probe_pipe()
+    let gone = probe_closed()
+    print("size: a pipe {__saw_rt_terminal_set_size(pipe, 5, 5)}, a closed descriptor {__saw_rt_terminal_set_size(gone, 5, 5)}, no table {__saw_rt_terminal_open_pair(NOT_A_TABLE as UnsafePointer<Int>)}")
+    closes(&pair)
+    let _ = probe_close(pipe)
+
+    // A program that closed its standard input must not get an end of the pair as that stream.
+    probe_input_close()
+    let late = made()
+    let kept_free = probe_lowest_free() == 0
+    closes(&late)
+    probe_input_back()
+    print("standard input closed: answer {late.answer}, numbers above 2 {late.ours > 2 && late.terminal > 2}, number 0 is still the lowest free {kept_free}")
+
+    // A pair that fails half way leaves nothing open, whichever call refuses.
+    let before = probe_open_count()
+    probe_refuse(1)
+    let granted = made()
+    probe_refuse(0)
+    print("a refused grant: answer {granted.answer}, nothing left open {probe_open_count() == before}")
+    probe_refuse(2)
+    let unlocked = made()
+    probe_refuse(0)
+    print("a refused unlock: answer {unlocked.answer}, nothing left open {probe_open_count() == before}")
+
+    // Two free numbers: the master and its move fit, and the terminal's move has none.
+    probe_limit_room(2)
+    let short = made()
+    probe_limit_back()
+    print("no descriptor for the terminal's number: answer {short.answer}, nothing left open {probe_open_count() == before}")
+
+    // Three: the pair fits, and a second master has no number to move to.
+    probe_limit_room(3)
+    let fits = made()
+    let second = made()
+    let open_now = probe_open_count()
+    probe_limit_back()
+    print("room for the pair and no more: answer {fits.answer}, then {second.answer} for another, and nothing but the pair is open {open_now == before + 2}")
+    closes(&fits)
+}

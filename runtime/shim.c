@@ -610,6 +610,7 @@ const char *__saw_default_path(void) {
  * and `waitid` fills a `siginfo_t` whose layout is per host (DF-113a). */
 #include <signal.h>
 #include <spawn.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 
@@ -782,7 +783,11 @@ static void saw_forked_child(const saw_launch *l, const char *path, long join, l
      * this call. The signals stay blocked until the descriptors are closed (below): a Ctrl-Z that
      * stopped the child sooner would leave it holding every descriptor of its parent, among them the
      * report pipe of another thread's launch, which waits for that pipe to close. */
-    if (failed == 0 && terminal >= 0 && tcsetpgrp((int)terminal, getpgrp()) != 0) failed = errno;
+    if (failed == 0 && terminal >= 0) {
+        /* A new session takes the terminal as its own, and is in front of it by that; a group of this
+         * process's session is put in front of the terminal this session already has. */
+        if (l->leads_session ? ioctl((int)terminal, TIOCSCTTY, 0) != 0 : tcsetpgrp((int)terminal, getpgrp()) != 0) failed = errno;
+    }
     if (failed == 0 && l->directory >= 0 && fchdir((int)l->directory) != 0) failed = errno;
     for (int i = 0; i < 3 && failed == 0; i++) {
         long from = l->stream[i];
@@ -841,8 +846,10 @@ static void saw_put_front_back(int terminal, pid_t previous) {
 /* Whether the child `pid`, which the system reports as stopped, is not suspended yet. macOS
  * reports a stop a moment before it suspends the child, and a SIGCONT sent in between is spent on
  * nothing: the child is suspended after it, and one whose only thread is in its SIGCONT handler
- * is let go on by no further one. The name port asked for here only informs. A child that this
- * process may not ask about is taken at the system's word. */
+ * is let go on by no further one. A child that the signal met in the middle of its `execve` is
+ * reported as stopped too and is never suspended: it runs on, and its stop is none. The name port
+ * asked for here only informs. A child that this process may not ask about is taken at the
+ * system's word. */
 static int saw_stop_unfinished(long pid) {
 #ifdef __APPLE__
     mach_port_t task = MACH_PORT_NULL;
@@ -902,10 +909,14 @@ static int saw_report_or_stop(int pipe_end, pid_t pid, int watch_stop, int *code
  * stood here before the launch. Such a child is made by `fork`: a Ctrl-Z typed after it took the
  * front stops it before its program, and a thread that `vfork` holds would wait for a stop that
  * nobody continues. The launch answers its pid once the child is stopped (`saw_report_or_stop`),
- * and the stop is left for whoever waits for the child. */
+ * and the stop is left for whoever waits for the child. A child that leads a session (`terminal` too)
+ * takes that terminal as its controlling terminal instead, which puts its group in front, and a
+ * Ctrl-Z typed after that is held by the same care. */
 static long saw_launch_forked(const saw_launch *l, const char *path, long join, long ignored, long terminal) {
     pid_t previous = -1;
-    if (terminal >= 0) {
+    /* A child that leads a session has no front to put back: the terminal was no session's. */
+    int puts_back = terminal >= 0 && !l->leads_session;
+    if (puts_back) {
         previous = tcgetpgrp((int)terminal);
         if (previous < 0) return -(long)errno;
     }
@@ -945,7 +956,7 @@ static long saw_launch_forked(const saw_launch *l, const char *path, long join, 
     close(ends[0]);
     if (failed) {
         while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {}
-        if (terminal >= 0) saw_put_front_back((int)terminal, previous);
+        if (puts_back) saw_put_front_back((int)terminal, previous);
         return -(long)code;
     }
     return (long)pid;
@@ -3847,6 +3858,106 @@ long __saw_rt_terminal_apply(long fd, const char *from, long count) {
     long answer = rc == 0 ? 0 : saw_failure();
     pthread_mutex_unlock(&__saw_sig_m);
     return answer;
+}
+
+/* `fd` moved to a close-on-exec number of 3 or more, and the original closed: the new number, or -1
+ * with errno set. A pseudo-terminal's ends are never a standard stream, since a program that closed
+ * its standard input would otherwise hand one to a child as that stream. */
+static int saw_pty_above(int fd) {
+    int moved = fcntl(fd, F_DUPFD_CLOEXEC, 3);
+    int saved = errno;
+    close(fd);
+    errno = saved;
+    return moved;
+}
+
+/* How often a master is asked for again when the system says "open this again". */
+#define SAW_PTY_TRIES 100
+
+/* A new master, opened as `flags` say and moved to 3 or more, or -1 with errno set. macOS lets out a
+ * word of its own, `EREDRIVEOPEN` (-6, in no header a program sees), when another process opens one at
+ * the same moment, and the same call then works. No terminal left is `EAGAIN` in POSIX, `ENXIO` on
+ * macOS and `ENOSPC` on Linux, and always `EAGAIN` here. */
+static int saw_pty_master(int flags) {
+    int master = posix_openpt(flags);
+    for (int i = 0; master < 0 && errno == -6 && i < SAW_PTY_TRIES; i++) master = posix_openpt(flags);
+    if (master >= 0) return saw_pty_above(master);
+    if (errno == ENXIO || errno == ENOSPC) errno = EAGAIN;
+    return -1;
+}
+
+/* The terminal of the pseudo-terminal whose master is `master`, opened close-on-exec without making
+ * it this process's controlling terminal: its number, or -1 with errno set. Linux hands it over by
+ * `TIOCGPTPEER`, which cannot name another terminal that took the name in between, and falls back to
+ * the name on a kernel that lacks it; macOS has only the name. */
+static int saw_pty_peer(int master) {
+    char name[128];
+#ifdef TIOCGPTPEER
+    int peer = ioctl(master, TIOCGPTPEER, O_RDWR | O_NOCTTY | O_CLOEXEC);
+    if (peer >= 0 || (errno != EINVAL && errno != ENOTTY)) return peer;
+#endif
+#ifdef __APPLE__
+    if (ioctl(master, TIOCPTYGNAME, name) != 0) return -1;
+#else
+    int code = ptsname_r(master, name, sizeof name);
+    if (code != 0) {
+        errno = code;
+        return -1;
+    }
+#endif
+    return open(name, O_RDWR | O_NOCTTY | O_CLOEXEC);
+}
+
+/* The negated tag of the failed call, a full table of terminals (`EAGAIN`) as `Exhausted`. */
+static long saw_pty_failure(void) {
+    long answer = saw_failure();
+    return answer == -SAW_TAG_WOULD_BLOCK ? -SAW_TAG_EXHAUSTED : answer;
+}
+
+/* Makes a pseudo-terminal: this process's end in `ends_out[0]`, close-on-exec and non-blocking, and
+ * the terminal in `ends_out[1]`, close-on-exec and blocking, neither a standard stream and neither
+ * this process's controlling terminal. 0, or the negated tag with nothing left open. macOS makes the
+ * master and marks it in two calls, under the descriptor funnel's mutex (the top of this file). */
+long __saw_rt_terminal_open_pair(long *ends_out) {
+    if (ends_out == NULL) return saw_refuse(SAW_TAG_INVALID);
+#ifdef __linux__
+    int master = saw_pty_master(O_RDWR | O_NOCTTY | O_CLOEXEC);
+#else
+    saw_descriptor_hold();
+    int master = saw_pty_master(O_RDWR | O_NOCTTY);
+    int made = errno;
+    saw_descriptor_release();
+    errno = made;
+#endif
+    if (master < 0) return saw_pty_failure();
+    int terminal = -1;
+    if (grantpt(master) == 0 && unlockpt(master) == 0) terminal = saw_pty_peer(master);
+    if (terminal >= 0) terminal = saw_pty_above(terminal);
+    int flags = terminal >= 0 ? fcntl(master, F_GETFL) : -1;
+    if (flags < 0 || fcntl(master, F_SETFL, flags | O_NONBLOCK) != 0) {
+        long answer = saw_pty_failure();
+        int saved = errno;
+        close(master);
+        if (terminal >= 0) close(terminal);
+        errno = saved;
+        return answer;
+    }
+    ends_out[0] = master;
+    ends_out[1] = terminal;
+    return 0;
+}
+
+/* Gives the terminal behind `fd` `rows` and `columns`, each 0 to 65535; the programs in front hear of
+ * it by `SIGWINCH`. 0, or the negated tag. */
+long __saw_rt_terminal_set_size(long fd, long rows, long columns) {
+    if (fd < 0 || fd > INT_MAX || rows < 0 || rows > USHRT_MAX || columns < 0 || columns > USHRT_MAX) return saw_refuse(SAW_TAG_INVALID);
+    struct winsize size;
+    memset(&size, 0, sizeof size);
+    size.ws_row = (unsigned short)rows;
+    size.ws_col = (unsigned short)columns;
+    int rc;
+    do { rc = ioctl((int)fd, TIOCSWINSZ, &size); } while (rc != 0 && errno == EINTR);
+    return rc == 0 ? 0 : saw_failure();
 }
 
 /* The words of `out`: process, parent, group, session, user, effective user,

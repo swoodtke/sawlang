@@ -801,6 +801,16 @@ func provided_terminal_name(fd: Int, status_out: UnsafePointer<Int>) unsafe -> U
     0 as UnsafePointer<Int8>
 }
 
+@export("__saw_rt_terminal_open_pair")
+func provided_terminal_open_pair(ends_out: UnsafePointer<Int>) unsafe -> Int {
+    0 - TAG
+}
+
+@export("__saw_rt_terminal_set_size")
+func provided_terminal_set_size(fd: Int, rows: Int, columns: Int) unsafe -> Int {
+    0 - TAG
+}
+
 @export("__saw_rt_terminal_set_group")
 func provided_terminal_set_group(fd: Int, group: Int) unsafe -> Int {
     0 - TAG

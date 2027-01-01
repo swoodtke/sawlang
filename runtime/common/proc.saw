@@ -496,13 +496,12 @@ func is_valid(request: UnsafePointer<ProcRequest>) unsafe sync -> Bool {
     if (r[0].flags & ((RequestFlag.IgnoresSignals as UInt8) as Int)) != 0 && __saw_ignored_valid(r[0].ignored) == 0 {
         return false
     }
-    // The front of a terminal is taken by a child that has a group to put in front: its own, or
-    // one it joins, never a session (the one check of the pair `4` and `32`), and the word is
+    // The front of a terminal is taken by a child that has a group to put in front: its own, one it
+    // joins, or the one of a session it leads, which takes the terminal as its own. The word is
     // read only here.
     if (r[0].flags & ((RequestFlag.FrontsTerminal as UInt8) as Int)) != 0 {
-        let groups = ((RequestFlag.LeadsGroup as UInt8) as Int) | ((RequestFlag.JoinsGroup as UInt8) as Int)
-        let session = (RequestFlag.LeadsSession as UInt8) as Int
-        if (r[0].flags & groups) == 0 || (r[0].flags & session) != 0 || r[0].terminal < 0 || r[0].terminal > MAX_INT32 {
+        let groups = ((RequestFlag.LeadsGroup as UInt8) as Int) | ((RequestFlag.JoinsGroup as UInt8) as Int) | ((RequestFlag.LeadsSession as UInt8) as Int)
+        if (r[0].flags & groups) == 0 || r[0].terminal < 0 || r[0].terminal > MAX_INT32 {
             return false
         }
     }
@@ -872,7 +871,7 @@ func rt_proc_signal(pid: Int, group: Int, signal: Int) unsafe -> Int {
     let number = __saw_rt_signal_number(signal)
     // `kill` reads an id of zero or less as a group or as every process, and a group of 1 is
     // every process too: the C library hands it on as -1.
-    if pid < 1 + group || pid > MAX_INT32 || (group != 0 && group != 1) || number < 0 {
+    if (group != 0 && group != 1) || pid < 1 + group || pid > MAX_INT32 || number < 0 {
         return failed(SysError.Invalid)
     }
     if group == 1 {

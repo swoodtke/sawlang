@@ -22,6 +22,7 @@ extern "C" {
     func probe_started_ignored(number: Int) safe -> Int
 }
 
+static LONGEST_NAP_MS: UInt64 = 2000
 static THREADS: Int = 8
 static LAUNCHES: Int = 25
 static ROUNDS_OF_NOISE: Int = 400
@@ -139,13 +140,21 @@ func main() -> Int {
     let mode = argument_or(1, "")
     if mode == "count" { return own_count() }
     if mode == "ignored" { return ignored_word() }
+    let base = own_count()
     let program = try! Env.executable_path()
     let quiet = child_says(program, "count", true)
     // The runtime makes the descriptors it waits with (a Linux epoll and its eventfd, a macOS
     // kqueue) the first time a wait has to park, once for the process and never closed. A child
-    // that has ended by the time of its wait parks nothing, so one that sleeps comes first, and
-    // what is counted is what the launches leave beyond those.
+    // that has ended by the time of its wait parks nothing, and a machine that stalls for the
+    // length of the sleep gets there late, so the naps grow until the count has passed `base`,
+    // and what is counted is what the launches leave beyond those.
     let _ = sleeps(program)
+    var nap: UInt64 = 1
+    while own_count() == base {
+        if nap > LONGEST_NAP_MS { panic("no reactor after a nap of {} ms", LONGEST_NAP_MS) }
+        sleep(Duration.ms(nap))
+        nap = nap * 2 + 1
+    }
     let began = own_count()
     let held_before = holding()
     var threads = Vector<Thread<Int>>()

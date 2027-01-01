@@ -169,7 +169,7 @@ exactly one group or in none.
 | `network` | `threads` | sockets and name lookup |
 | `processes` | `files` | children, pipes, process ids, signals |
 | `environment` | - | variables, the system's name, the program's path |
-| `terminal` | `files` | size, name, raw mode, settings, foreground group |
+| `terminal` | `files` | size, name, raw mode, settings, foreground group, pseudo-terminals |
 
 **Naming a group.** A runtime that names a group defines every seam of it. A
 body may still refuse: a runtime that names `files` and cannot duplicate a
@@ -1698,6 +1698,36 @@ that races with an end never changes what the end put back, until this process p
 mode back itself. After that the call goes through, though the process is still ending, as
 the program asked. A process that is ending owes this call nothing, and it promises no return.
 
+### `__saw_rt_terminal_open_pair(ends_out: word*) -> word  (0/-tag)` [group terminal, default -Unsupported]
+Makes a pseudo-terminal that this process is the screen and the keyboard of, and writes
+its two ends to `ends_out[0]` and `ends_out[1]`: this process's end first, **close-on-exec
+and non-blocking**, and the terminal second, **close-on-exec and blocking**, the one a
+program is started on. Neither number is `0`, `1` or `2`, whichever of those this process
+has closed, and the terminal does **not become this process's own** (it is never a
+controlling terminal of anyone until a session takes it, `__saw_rt_proc_start` with flags
+`4` and `32`). On a failure nothing is left open, and the answer is the negated tag of the
+call that failed: `-Exhausted` when this process or the system has no descriptor or no
+pseudo-terminal left. A runtime that makes the end by a call that cannot mark it
+close-on-exec marks it under the descriptor funnel's mutex, as every descriptor of the
+runtime is. Linux takes the terminal from its end by `TIOCGPTPEER` (or by the name, on a
+kernel without it) and macOS opens it by name.
+
+What the two ends do is the host's. **A read of this process's end** is the bytes the
+programs on the terminal wrote, each `\n` as `\r\n`, with the echo of what was typed. When
+the last descriptor of the terminal is closed it is `0` on macOS and `-InputOutputFailed`
+(`EIO`) on Linux, and the output that nobody had read is lost on macOS and kept on Linux:
+a program that wants all of what a program wrote holds the terminal's own descriptor open
+until it has read it. On macOS the leader of a session on the terminal does not end before
+its output is read, not even after a `SIGKILL`, so a wait
+for it before the read waits for ever; Linux's ends. A
+terminal serves one session on macOS: it is dead once the leader of the first has ended.
+
+### `__saw_rt_terminal_set_size(fd: word, rows: word, columns: word) -> word  (0/-tag)` [group terminal, default -Unsupported]
+Gives the terminal behind `fd` (either end of a pseudo-terminal) `rows` and `columns`,
+and the programs in front hear of it by `SIGWINCH`. A number outside `0` to `65535` is
+`-Invalid`, and nothing is changed. A descriptor with no terminal behind it is `-Other`
+(`ENOTTY`), a closed one `-InvalidDescriptor`.
+
 ### `__saw_rt_proc_identity(out: word*, count: word) -> word` [group processes, default -Unsupported]
 Fills up to `count` of eight words: the process, its parent, its group, its
 session, its user, its effective user, its user's group and its effective group. It
@@ -1838,10 +1868,10 @@ the thirteenth), so a caller that uses none of them may end its record at `flags
 | 6 | standard error | the same, or `-3`: wherever standard output goes |
 | 7 | passed | `word*`: (descriptor here, number in the child) pairs, or NULL |
 | 8 | passed count | how many pairs. A number is 3 or more and appears once; one at or above this process's limit on descriptors is `-InvalidDescriptor` |
-| 9 | flags | `1` the child inherits no variable, only those `environment` sets; `2` it leads a new process group; `4` it leads a new session, and so a new group; `8` it starts in the group `group` names, which it does not lead; `16` it ignores the signals `ignored` names; `32` it makes its group the foreground group of the terminal `terminal` names before it is the program |
+| 9 | flags | `1` the child inherits no variable, only those `environment` sets; `2` it leads a new process group; `4` it leads a new session, and so a new group; `8` it starts in the group `group` names, which it does not lead; `16` it ignores the signals `ignored` names; `32` it makes its group the foreground group of the terminal `terminal` names before it is the program; with `4`, it takes that terminal as the controlling terminal of its new session instead |
 | 10 | group | read only with flag `8`: the id of the group to start in, `1` or more. With flag `2` or `4` too, or below `1`, the request is `-Invalid` |
 | 11 | ignored | read only with flag `16`: the host's signals the child starts ignoring, bit *n* for the signal number *n* of this host (a number from `__saw_rt_signal_number`, never a tag). Bit 0, a bit above the host's last signal, `SIGKILL` and `SIGSTOP` make the request `-Invalid`, as does a word below 0. Every other signal starts at its default, in the child and in a program it starts |
-| 12 | terminal | read only with flag `32`: a descriptor of this process, open on a terminal that is this process's controlling terminal, `0` or more. The child's group, the one it leads (flag `2`) or the one it joins (flag `8`), is made the foreground group of that terminal, by the child itself and before it runs the program: there is no moment in which it runs and is not in front, so a program that reads the terminal at once is never stopped for it. The request is `-Invalid` without flag `2` or `8` (a child has no group to put in front then), with flag `4` (a session), and for a word below `0`; `-InvalidDescriptor` when the descriptor is not open. A descriptor that is no terminal, or the terminal of another session, is the launch's failure: nothing runs, and it is answered as a failed exec is. A launch that fails after the child took the front puts the foreground group back to what it was before the call, so a failed start leaves it as it was. The descriptor stays the caller's, open and unchanged |
+| 12 | terminal | read only with flag `32`: a descriptor of this process, `0` or more, open on a terminal. **With flag `2` or `8`** it is this process's controlling terminal, and the child's group, the one it leads (flag `2`) or the one it joins (flag `8`), is made the foreground group of that terminal, by the child itself and before it runs the program: there is no moment in which it runs and is not in front, so a program that reads the terminal at once is never stopped for it. **With flag `4`** the terminal is nobody's, a pseudo-terminal's of `__saw_rt_terminal_open_pair` or one that no session holds: the child, once it leads its session, takes it as its controlling terminal (`TIOCSCTTY` without stealing), which puts the session's group in front by that, so it reads and writes it and `/dev/tty` is it. The request is `-Invalid` without flag `2`, `4` or `8` (a child has no group to put in front then) and for a word below `0`; `-InvalidDescriptor` when the descriptor is not open. A descriptor that is no terminal, or the terminal of another session (also, with flag `4`, the one this process holds as its own, and the terminal of a session that is still there), is the launch's failure: nothing runs, and it is answered as a failed exec is. A launch that fails after the child took the front of a group puts the foreground group back to what it was before the call, so a failed start leaves it as it was; one of a session has nothing to put back, and a failure before the `fork` (a file or a directory that is not there) has taken nothing. The descriptor stays the caller's, open and unchanged |
 
 **What the flag costs a host.** No `posix_spawn` of either host starts a child with a
 signal ignored: an ignored disposition is inherited, and the attributes can only reset
@@ -1886,6 +1916,17 @@ after it went on, the child ends with 127, with `SIGPIPE` ignored for the report
 reads. The caller reads the foreground group before the `fork` and puts it back, with `SIGTTOU`
 blocked, when the launch failed. A runtime without the flag refuses it (`-Invalid`) and starts
 nothing.
+
+**With flag `4` too** the same `fork`, wait and answer are used, and the child, once its `setsid`
+has made it the leader of a session with no terminal, takes `terminal` by `TIOCSCTTY` instead of
+`tcsetpgrp`, again with every signal blocked: the terminal's foreground group is the leader's by
+that, so there is no front to read before the `fork` or to put back after a failure. The
+terminal is nobody's session until that call, so no key typed before it signals the child, and
+the group of a new session is orphaned from the start, so the stop that a Ctrl-Z would cause is
+not made for it at all. A runtime that predates the pair refuses it (`-Invalid`). A
+child whose `execve` fails after the call has ended its session, and a terminal whose last
+session has ended is dead on macOS: a failure that the launch can see before the `fork`, a
+file or a directory that is not there, takes nothing.
 
 A group is joined by the id of its leader, which the caller holds unreaped, so
 the group exists. `setpgid` refuses (`EPERM`, POSIX) a group that has nobody
@@ -2029,8 +2070,8 @@ WNOHANG` and, when that finds none, for a stop or a continue with `WSTOPPED |
 WCONTINUED | WNOWAIT | WNOHANG`, and again for the kind it found without `WNOWAIT`,
 which takes it. Between the two, macOS is asked whether a child it reports as stopped
 is suspended (`task_name_for_pid` and `task_info`), since it reports a stop first and
-suspends the child after; a child it will not say this of, another user's, is taken as
-stopped. Linux answers `ECHILD` to the second when the child has ended since the first,
+suspends the child after, and reports one of a child that a signal met in its `execve`,
+which runs on; a child it will not say this of, another user's, is taken as stopped. Linux answers `ECHILD` to the second when the child has ended since the first,
 and the call then asks again. It installs no handler and changes no disposition, and
 several waits on one child each have the end. *sawos:* one `Wait` at `procd` that is not held, with `WNOHANG`, for the end
 with `WNOWAIT` and for the other two with `WUNTRACED` and `WCONTINUED`.
@@ -3252,6 +3293,7 @@ a flag bit.
 | SL-1486 | `__saw_rt_fs_attribute_names`, `__saw_rt_fs_attribute_read`, `__saw_rt_fs_attribute_write` and `__saw_rt_fs_attribute_remove`: four new symbols in group `file-extras` (see "The extended attribute seams"), behind the extended attributes of `File` and `Directory`. A hosted runtime owes them, and a runtime without them answers `-Unsupported`, `names` through its default NULL. No existing signature moved |
 | SL-1515 (front) | `__saw_rt_proc_start`'s record is thirteen words, the last read only with the new flag `32`, which starts the child in the foreground of a terminal, so a caller of twelve words and a runtime that predates the flag, which refuses it, stay correct: std passes thirteen to a runtime that reads twelve, and sets the flag only for `Command.in_foreground`. No symbol is new and no signature moved |
 | SL-1546 | `__saw_rt_proc_change` **changed** behaviour with the same signature: a stop is answered only once the system has finished it, so that a `SIGCONT` sent at the answer lets the child go on. Our macOS body looks before it takes the stop; a runtime whose system says a stop and suspends the child in one step owes nothing |
+| SL-1519 (pseudo-terminal) | `__saw_rt_terminal_open_pair` and `__saw_rt_terminal_set_size`: two new symbols in group `terminal`, behind `PseudoTerminal.open` and `PseudoTerminal.resize` of `std.terminal`, which a runtime that names the group owes and a program that never opens one does not link. The flags `4` and `32` of `__saw_rt_proc_start` together, `-Invalid` until now, start the child as the leader of a session that takes the terminal `terminal` names, behind `Command.new_session(on:)`; a runtime that predates the pair refuses it and starts nothing. No signature moved |
 
 ## The compiler → executor boundary (design 118)
 
@@ -3475,7 +3517,8 @@ and moves to Saw when its gap closes:
   macOS a flag), and `XATTR_*` and `ENOATTR` are macros of one (DF-113a).
 - `__saw_rt_system_name`, `__saw_rt_terminal_size`, `__saw_rt_terminal_name`,
   `__saw_rt_terminal_set_raw`, `__saw_rt_terminal_group`,
-  `__saw_rt_terminal_set_group`, `__saw_rt_proc_identity`, `__saw_rt_proc_send`,
+  `__saw_rt_terminal_set_group`, `__saw_rt_terminal_open_pair`, `__saw_rt_terminal_set_size`,
+  `__saw_rt_proc_identity`, `__saw_rt_proc_send`,
   `__saw_rt_proc_lead_group`, `__saw_rt_account_name` and `__saw_rt_account_id`:
   a per-host struct layout (`utsname`, `winsize`, `termios`, `passwd`, `group`),
   and for the raw terminal a signal handler's function pointer and the signal

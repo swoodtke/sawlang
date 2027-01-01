@@ -33,6 +33,7 @@ extern "C" {
 }
 
 static ROUNDS: Int = 80
+static LONGEST_NAP_MS: UInt64 = 2000
 static WORKERS: Int = 4
 static STEPS: Int = 24
 static LONGEST_WRITE: UInt64 = 40_000
@@ -326,10 +327,22 @@ func rounds(what: String, hands: Hands, seed: UInt64) {
     print("{what}: bytes out of place {MISPLACED.load()}, counts that do not hold {MISCOUNTED.load()}, wrong answers {WRONG.load()}")
 }
 
+// The reactor takes its descriptors at the first wait that parks and keeps them. A
+// nap that is over before the thread parks takes none, so the naps grow until the
+// count has, and the count that matters starts from there.
+func waits_for_the_reactor() {
+    let base = probe_open_descriptors()
+    var nap: UInt64 = 1
+    while probe_open_descriptors() == base {
+        if nap > LONGEST_NAP_MS { panic("no reactor after a nap of {} ms", LONGEST_NAP_MS) }
+        sleep(Duration.ms(nap))
+        nap = nap * 2 + 1
+    }
+}
+
 func main() {
     make_pattern()
-    // The reactor is made at the first wait that lasts, and stays open.
-    sleep(Duration.ms(1))
+    waits_for_the_reactor()
     let before = probe_open_descriptors()
     probe_note_descriptors()
     let reaps = probe_reaps()

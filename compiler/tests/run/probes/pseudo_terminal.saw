@@ -1,0 +1,423 @@
+// probe: stated
+// about: `PseudoTerminal` is a terminal whose screen and keyboard are the program: everything a child wrote is there to read after it has ended, whether or not it led a session on the terminal and before the first read, `read_until_end` does not wait for a program the child left behind, nor for one that never stops writing, answers `TimedOut` for a child that never ends, writes without end or ignores everything while a sibling task runs and the next read has what came, a closed terminal reads as the end on both systems, a resize reaches `Terminal.size`, the child's own `stty size` and its `SIGWINCH`, a size outside 0 to 65535 is refused and changes nothing, typing is echoed and Ctrl-D ends a reader, no end is a standard stream or reaches a child, every failure to open leaves no descriptor open, and the drop hangs the session up, conformance row K402 (SL-1519)
+// speeds: -O0 -O2
+// c helper: pseudo_terminal.c
+// prints: a session leader writes 40,000 bytes and ends before the first read: all of it is there true
+// prints: a child on the terminal without a session of its own does the same: all of it is there true
+// prints: a child that has ended and been waited for before the first read: what it wrote is there true
+// prints: a program the child left behind does not hold the read up: what the child wrote is there true
+// prints: a child that never ends: TimedOut true, what it wrote is there at the next read true, a sibling task ran true
+// prints: a child that ignores everything and writes nothing: TimedOut true, then killed nothing came true
+// prints: a child that writes without end: TimedOut true, a SIGKILL that nothing waits for, and the next read ends with it true
+// prints: a program left behind that never stops writing does not hold the read up once the child has ended true
+// prints: a child that writes nothing and ends: an empty Value and its exit 3 true
+// prints: the terminal closed by the program: a read says the end true
+// prints: the default size is 24 by 80 true; resize 7 by 33: Terminal.size says so true, stty in the child says so true
+// prints: a resize is heard by the program in front as SIGWINCH true
+// prints: sizes -1 and 65536 are InvalidArgument true and change nothing true
+// prints: typed text is echoed, a reader reads it and Ctrl-D ends it true
+// prints: standard input closed before open: nothing is number 0 true
+// prints: a child started meanwhile has the descriptors that one before had true, on the terminal or not true
+// prints: a size that is refused leaves nothing open true; a refused grant is PermissionDenied and leaves nothing open true; no number to spare is ResourcesExhausted and leaves nothing open true
+// prints: no terminal left is ResourcesExhausted in the word of each system true, and one refused for a moment is asked for again true
+// prints: the drop hangs the session up: a child still running is ended by SIGHUP true
+// prints: read_until_end in a thread: the same text true
+import std.data.{Data}
+import std.process.{Child, Command, ExitStatus}
+import std.signal.{SystemSignal}
+import std.systemerror.{SystemError, SystemErrorKind}
+import std.task.{sleep}
+import std.taskgroup.{TaskGroup}
+import std.terminal.{PseudoTerminal, Terminal}
+import std.thread.{Thread}
+
+extern "C" {
+    func probe_alarm(seconds: Int) safe
+    func probe_open_count() safe -> Int
+    func probe_lowest_free() safe -> Int
+    func probe_input_close() safe
+    func probe_input_back() safe
+    func probe_limit_room(room: Int) safe
+    func probe_limit_back() safe
+    func probe_refuse(on: Int) safe
+    func probe_open_refuses(word: Int, times: Int) safe
+    func probe_flood(on: Int) safe
+    func probe_open_fds(pid: Int) safe -> Int
+    func probe_fd(at: Int) safe -> Int
+}
+
+static LIFETIME_SECONDS: Int = 240
+static LONG: UInt64 = 60
+static SHORT_MS: UInt64 = 300
+static BIG: Int = 40000
+static LOOKS: Int = 10
+static LOOK_PAUSE_MS: UInt64 = 20
+static SIGHUP: Int32 = 1
+static SIGKILL: Int32 = 9
+static FLOOD_MS: UInt64 = 3000
+static FLOOD_MOST: Int = 200_000
+static OPEN_WORDS: Int = 3
+
+static TICKS: Atomic<Int> = Atomic(0)
+static STOPPING: Atomic<Bool> = Atomic(false)
+
+func text_of(bytes: Data) -> String {
+    match bytes.to_string() {
+        case Ok(text) -> text,
+        case Err(_) -> "<not text>"
+    }
+}
+
+func shell(script: String) -> Command {
+    var command = Command(program: "sh")
+    try! command.args(["-c", script])
+    move command
+}
+
+// The command on the terminal, as the leader of a session of its own.
+func started(screen: &PseudoTerminal, command: &var Command) -> Child {
+    try! command.new_session(on: &screen.terminal)
+    try! command.spawn()
+}
+
+func in_a_session(screen: &PseudoTerminal, script: String) -> Child {
+    var command = shell(script)
+    return started(&screen, &var command)
+}
+
+// The same, with the terminal for its output only: no session, so the shell does not lead the terminal.
+func without_a_session(screen: &PseudoTerminal, script: String) -> Child {
+    var command = shell(script)
+    try! command.redirect_stdout(to: &screen.terminal)
+    try! command.spawn()
+}
+
+// What the screen shows until `child` ends, or "<timed out>".
+func until_end(screen: &var PseudoTerminal, child: &Child) -> String {
+    match try! screen.read_until_end(&child, Duration.secs(LONG)) {
+        case Value(bytes) -> text_of(bytes),
+        case TimedOut -> "<timed out>"
+    }
+}
+
+func ticking() {
+    while not STOPPING.load() {
+        let _ = TICKS.fetch_add(1)
+        sleep(Duration.ms(1))
+    }
+}
+
+func all_of_it(first: Bool) -> Bool {
+    var screen = try! PseudoTerminal.open()
+    let script = "head -c {BIG} /dev/zero | tr '\\0' x; printf END"
+    let child = if first { in_a_session(&screen, script) } else { without_a_session(&screen, script) }
+    // The child has run ahead of the first read: a leader on macOS waits for the reader, and anything else has gone on.
+    sleep(Duration.ms(SHORT_MS))
+    let seen = until_end(&var screen, &child)
+    let status = try! child.wait()
+    status.success() && seen.len() == BIG + 3 && seen.ends_with("END")
+}
+
+// A child that is waited for before the first read, as only one without a session of its own may be on macOS: what it
+// wrote is there once it has ended, since the terminal is still open here.
+func ended_first(close_early: Bool) -> Bool {
+    var screen = try! PseudoTerminal.open()
+    let child = without_a_session(&screen, "printf small")
+    let status = try! child.wait()
+    if close_early { try! screen.terminal.close() }
+    let seen = until_end(&var screen, &child)
+    status.success() && seen == "small"
+}
+
+func left_behind() -> Bool {
+    var screen = try! PseudoTerminal.open()
+    let child = in_a_session(&screen, "sleep 3 & echo parent-done")
+    let seen = until_end(&var screen, &child)
+    let status = try! child.wait()
+    status.success() && seen == "parent-done\r\n"
+}
+
+func never_ends() -> Bool {
+    var screen = try! PseudoTerminal.open()
+    let group = TaskGroup()
+    TICKS.store(0)
+    STOPPING.store(false)
+    let ticker = group.spawn(ticking())
+    let child = in_a_session(&screen, "echo started; sleep 60")
+    let first = match try! screen.read_until_end(&child, Duration.ms(SHORT_MS)) {
+        case Value(_) -> false,
+        case TimedOut -> true
+    }
+    let ran = TICKS.load() > 0
+    STOPPING.store(true)
+    ticker.join()
+    let _ = try! child.kill()
+    let later = until_end(&var screen, &child)
+    print("a child that never ends: TimedOut {first}, what it wrote is there at the next read {later == "started\r\n"}, a sibling task ran {ran}")
+    true
+}
+
+func ignores_everything() -> Bool {
+    var screen = try! PseudoTerminal.open()
+    let child = in_a_session(&screen, "trap '' HUP INT TERM QUIT; sleep 60")
+    let first = match try! screen.read_until_end(&child, Duration.ms(SHORT_MS)) {
+        case Value(_) -> false,
+        case TimedOut -> true
+    }
+    let _ = try! child.kill()
+    let later = until_end(&var screen, &child)
+    print("a child that ignores everything and writes nothing: TimedOut {first}, then killed nothing came {later.is_empty()}")
+    true
+}
+
+// Ended by a signal and not by `kill`, which waits for the end: on macOS a session leader with unread output has none.
+func writes_without_end() {
+    var screen = try! PseudoTerminal.open()
+    let child = in_a_session(&screen, "while :; do echo tick; done")
+    let first = match try! screen.read_until_end(&child, Duration.ms(SHORT_MS)) {
+        case Value(_) -> false,
+        case TimedOut -> true
+    }
+    try! child.signal(SystemSignal.named("KILL")!)
+    let later = until_end(&var screen, &child)
+    let status = try! child.wait()
+    print("a child that writes without end: TimedOut {first}, a SIGKILL that nothing waits for, and the next read ends with it {later.starts_with("tick\r\n") && status == ExitStatus.Signaled(number: SIGKILL)}")
+}
+
+// The stand-in for `read` has bytes each time the terminal has none, as a program has that writes faster than they are
+// read. The child has ended, so only the bound on what is read after it ends the call before its time is up.
+func flooded() -> Bool {
+    var screen = try! PseudoTerminal.open()
+    let child = without_a_session(&screen, "printf small")
+    let _ = try! child.wait()
+    probe_flood(1)
+    let seen = match try! screen.read_until_end(&child, Duration.ms(FLOOD_MS)) {
+        case Value(bytes) -> text_of(bytes),
+        case TimedOut -> ""
+    }
+    probe_flood(0)
+    seen.starts_with("small") && seen.len() < FLOOD_MOST
+}
+
+func none_left() {
+    var all = true
+    var word = 0
+    while word < OPEN_WORDS {
+        probe_open_refuses(word, 1)
+        let refused = PseudoTerminal.open()
+        all = all && refused_as(&refused, SystemErrorKind.ResourcesExhausted)
+        word = word + 1
+    }
+    probe_open_refuses(OPEN_WORDS, 3)
+    let again = PseudoTerminal.open()
+    probe_open_refuses(0, 0)
+    print("no terminal left is ResourcesExhausted in the word of each system {all}, and one refused for a moment is asked for again {again.is_ok()}")
+}
+
+func writes_nothing() -> Bool {
+    var screen = try! PseudoTerminal.open()
+    let child = in_a_session(&screen, "exit 3")
+    let seen = until_end(&var screen, &child)
+    let status = try! child.wait()
+    seen.is_empty() && status.code() == 3
+}
+
+func closed_by_the_program() -> Bool {
+    var screen = try! PseudoTerminal.open()
+    try! screen.terminal.close()
+    match try! screen.output.read(timeout: Duration.secs(LONG)) {
+        case Value(bytes) -> bytes.is_empty(),
+        case TimedOut -> false
+    }
+}
+
+func size_of(screen: &PseudoTerminal) -> (Int, Int) {
+    match try! Terminal.of(&screen.terminal) {
+        case Some(terminal) -> {
+            let size = try! terminal.size()
+            (size.rows, size.columns)
+        },
+        case None -> (-1, -1)
+    }
+}
+
+func resized() {
+    var screen = try! PseudoTerminal.open()
+    let (rows, columns) = size_of(&screen)
+    try! screen.resize(7, 33)
+    let (now_rows, now_columns) = size_of(&screen)
+    let child = in_a_session(&screen, "stty size")
+    let seen = until_end(&var screen, &child)
+    let _ = try! child.wait()
+    print("the default size is 24 by 80 {rows == 24 && columns == 80}; resize 7 by 33: Terminal.size says so {now_rows == 7 && now_columns == 33}, stty in the child says so {seen == "7 33\r\n"}")
+}
+
+func heard_as_winch() {
+    var screen = try! PseudoTerminal.open()
+    let child = in_a_session(&screen, "trap 'echo winch; exit 0' WINCH; echo ready; sleep 30 & wait")
+    let _ = try! screen.output.read_until("ready", Duration.secs(LONG))
+    try! screen.resize(10, 33)
+    let seen = until_end(&var screen, &child)
+    let _ = try! child.wait()
+    // What follows `ready` on that line is the rest of it.
+    print("a resize is heard by the program in front as SIGWINCH {seen == "\r\nwinch\r\n"}")
+}
+
+func bad_sizes() {
+    var screen = try! PseudoTerminal.open()
+    try! screen.resize(7, 33)
+    let low = screen.resize(-1, 5)
+    let high = screen.resize(5, 65536)
+    let (rows, columns) = size_of(&screen)
+    let kinds = match low { case Err(e) -> e.kind() == SystemErrorKind.InvalidArgument, case Ok(_) -> false }
+    let kinds_high = match high { case Err(e) -> e.kind() == SystemErrorKind.InvalidArgument, case Ok(_) -> false }
+    print("sizes -1 and 65536 are InvalidArgument {kinds && kinds_high} and change nothing {rows == 7 && columns == 33}")
+}
+
+func typed() {
+    var screen = try! PseudoTerminal.open()
+    let child = in_a_session(&screen, "cat")
+    try! screen.input.write("abc\n")
+    // The echo comes first and what `cat` writes after it, whether or not the system echoes Ctrl-D as `^D`.
+    let echoed = match try! screen.output.read_until("abc\r\nabc\r\n", Duration.secs(LONG)) {
+        case Value(_) -> true,
+        case TimedOut -> false
+    }
+    try! screen.input.write("\u{4}")
+    let _ = until_end(&var screen, &child)
+    let status = try! child.wait()
+    print("typed text is echoed, a reader reads it and Ctrl-D ends it {echoed && status.success()}")
+}
+
+func input_closed() {
+    probe_input_close()
+    let screen = try! PseudoTerminal.open()
+    let free = probe_lowest_free()
+    probe_input_back()
+    print("standard input closed before open: nothing is number 0 {free == 0}")
+}
+
+// The descriptors of a child that sleeps, listed from outside, as a count and the numbers.
+// The loader of a program that has just started holds a file for a moment, so the child is looked at again and again
+// and the shortest list is its own: a descriptor it was given by mistake is in every list.
+func descriptors_of(child: &Child) -> String {
+    var fewest = probe_open_fds(child.pid())
+    var text = ""
+    var round = 0
+    while round < LOOKS {
+        let count = probe_open_fds(child.pid())
+        if count <= fewest || round == 0 {
+            fewest = count
+            var numbers = Vector<Int>()
+            var at = 0
+            while at < count {
+                try! numbers.push(probe_fd(at))
+                at = at + 1
+            }
+            text = "{count}"
+            for number in numbers { text = "{text} {number}" }
+        }
+        sleep(Duration.ms(LOOK_PAUSE_MS))
+        round = round + 1
+    }
+    text
+}
+
+func descriptors_of_children() {
+    var before = Command(program: "sleep")
+    try! before.arg("30")
+    let plain_before = try! before.spawn()
+    let first = descriptors_of(&plain_before)
+    let _ = try! plain_before.kill()
+    let screen = try! PseudoTerminal.open()
+    var again = Command(program: "sleep")
+    try! again.arg("30")
+    let plain = try! again.spawn()
+    let second = descriptors_of(&plain)
+    let _ = try! plain.kill()
+    let on_it = in_a_session(&screen, "sleep 30")
+    let third = descriptors_of(&on_it)
+    let _ = try! on_it.kill()
+    print("a child started meanwhile has the descriptors that one before had {second == first}, on the terminal or not {third == first}")
+}
+
+func refused_as(opened: &Result<PseudoTerminal, SystemError>, kind: SystemErrorKind) -> Bool {
+    match opened {
+        case Err(e) -> e.kind() == kind,
+        case Ok(_) -> false
+    }
+}
+
+func failures_leave_nothing() {
+    let free = probe_lowest_free()
+    let count = probe_open_count()
+    let refused_size = PseudoTerminal.open(rows: 70000, columns: 80)
+    let size_kind = refused_as(&refused_size, SystemErrorKind.InvalidArgument)
+    let size_clean = probe_open_count() == count && probe_lowest_free() == free
+    probe_refuse(1)
+    let granted = PseudoTerminal.open()
+    probe_refuse(0)
+    let grant_kind = refused_as(&granted, SystemErrorKind.PermissionDenied)
+    let grant_clean = probe_open_count() == count && probe_lowest_free() == free
+    probe_limit_room(2)
+    let short = PseudoTerminal.open()
+    probe_limit_back()
+    let short_kind = refused_as(&short, SystemErrorKind.ResourcesExhausted)
+    let short_clean = probe_open_count() == count && probe_lowest_free() == free
+    print("a size that is refused leaves nothing open {size_kind && size_clean}; a refused grant is PermissionDenied and leaves nothing open {grant_kind && grant_clean}; no number to spare is ResourcesExhausted and leaves nothing open {short_kind && short_clean}")
+}
+
+func leaves_to_hang_up() -> Child {
+    let screen = try! PseudoTerminal.open()
+    var command = Command(program: "sleep")
+    try! command.arg("60")
+    return started(&screen, &var command)
+}
+
+func hung_up() {
+    let child = leaves_to_hang_up()
+    let ended = match try! child.wait(timeout: Duration.secs(LONG)) {
+        case Value(status) -> status == ExitStatus.Signaled(number: SIGHUP),
+        case TimedOut -> {
+            let _ = try! child.kill()
+            false
+        }
+    }
+    print("the drop hangs the session up: a child still running is ended by SIGHUP {ended}")
+}
+
+func in_the_thread() -> Bool {
+    var screen = try! PseudoTerminal.open()
+    let child = in_a_session(&screen, "echo from a thread")
+    let seen = until_end(&var screen, &child)
+    let _ = try! child.wait()
+    seen == "from a thread\r\n"
+}
+
+static THREAD_ANSWER: Atomic<Bool> = Atomic(false)
+
+func main() {
+    probe_alarm(LIFETIME_SECONDS)
+    print("a session leader writes 40,000 bytes and ends before the first read: all of it is there {all_of_it(true)}")
+    print("a child on the terminal without a session of its own does the same: all of it is there {all_of_it(false)}")
+    print("a child that has ended and been waited for before the first read: what it wrote is there {ended_first(false)}")
+    print("a program the child left behind does not hold the read up: what the child wrote is there {left_behind()}")
+    let _ = never_ends()
+    let _ = ignores_everything()
+    writes_without_end()
+    print("a program left behind that never stops writing does not hold the read up once the child has ended {flooded()}")
+    print("a child that writes nothing and ends: an empty Value and its exit 3 {writes_nothing()}")
+    print("the terminal closed by the program: a read says the end {closed_by_the_program()}")
+    resized()
+    heard_as_winch()
+    bad_sizes()
+    typed()
+    input_closed()
+    descriptors_of_children()
+    failures_leave_nothing()
+    none_left()
+    hung_up()
+    var thread = try! Thread.spawn { THREAD_ANSWER.store(in_the_thread()) }
+    thread.join()
+    print("read_until_end in a thread: the same text {THREAD_ANSWER.load()}")
+}

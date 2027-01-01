@@ -35,7 +35,9 @@ struct Ends {
 static DESCRIPTOR_CAP: UInt64 = 64
 static NOFILE_MACOS: Int32 = 8
 static NOFILE_LINUX: Int32 = 7
-static NAP_MS: UInt64 = 10
+// The panic comes at the first park, so a long nap costs nothing, and a short one
+// that a stalled machine outlasts before the park makes no reactor to refuse.
+static NAP_MS: UInt64 = 60_000
 
 // Lowers resource `resource`'s soft limit to `DESCRIPTOR_CAP`.
 func cap(resource: Int32) unsafe {

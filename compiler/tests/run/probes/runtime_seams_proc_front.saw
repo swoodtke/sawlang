@@ -1,8 +1,8 @@
 // probe: stated
-// about: `__saw_rt_proc_start`'s flag `32`, a child that takes the front of a terminal, is refused by the runtime itself and starts nothing: with no group to put in front, with a session, with a word that is no descriptor, with a descriptor that is not open, and with a flag nobody defines; a descriptor that is no terminal is the launch's failure, answered as a failed exec is; and `__saw_rt_proc_replace` refuses the flag, conformance row K399 (SL-1515)
+// about: `__saw_rt_proc_start`'s flag `32`, a child that takes the front of a terminal, is refused by the runtime itself and starts nothing: with no group or session to put in front, with a word that is no descriptor, with a descriptor that is not open, and with a flag nobody defines; a descriptor that is no terminal is the launch's failure, answered as a failed exec is; and `__saw_rt_proc_replace` refuses the flag, conformance row K399 (SL-1515)
 // speeds: -O0 -O2
 // prints: no group of its own or joined: -14
-// prints: a session: -14, with a group too: -14
+// prints: a descriptor that is no terminal, with a session: a failed exec: true, with a group too: a failed exec: true
 // prints: a word below zero: -14, one above any descriptor: -14
 // prints: a descriptor that is not open: -22
 // prints: a flag nobody defines: -14
@@ -44,7 +44,7 @@ static INHERITED: Int = -1
 static JOINS_GROUP: Int = 8
 static FRONTS_TERMINAL: Int = 32
 // The flag `32` with `2` (a group of its own), with `4` (a session) and with both, spelled as words: every request
-// that uses them is refused, or fails before a child is made, and a child that did start ends at once.
+// that uses them is refused, or fails in the child, since no descriptor here is a terminal, and a child that did start ends at once.
 static FRONT_AND_GROUP: Int = 34
 static FRONT_AND_SESSION: Int = 36
 static FRONT_AND_BOTH: Int = 38
@@ -98,7 +98,7 @@ func main() unsafe {
     let replaced_alone = asked(FRONTS_TERMINAL, 0, file, true)
 
     print("no group of its own or joined: {ungrouped}")
-    print("a session: {session}, with a group too: {session_and_group}")
+    print("a descriptor that is no terminal, with a session: a failed exec: {session <= -EXEC_FAILED_BIAS}, with a group too: a failed exec: {session_and_group <= -EXEC_FAILED_BIAS}")
     print("a word below zero: {below}, one above any descriptor: {above}")
     print("a descriptor that is not open: {closed}")
     print("a flag nobody defines: {unknown}")

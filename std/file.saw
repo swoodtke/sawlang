@@ -886,6 +886,13 @@ extension File {
              turns: SpinLock(value: WriteTurns(task: 0, threads: 0, first: 0, last: 0)))
     }
 
+    // The terminal `fd` of a pseudo-terminal (`PseudoTerminal.open`), which this file owns: a
+    // stream that is read and written, so a child can have it as any of its three.
+    public(package) static func of_terminal(fd: Int) -> File {
+        File(descriptor: fd, borrowed: false, stream: true, writes: true, reads: true, at_end: false, quiet: false,
+             turns: SpinLock(value: WriteTurns(task: 0, threads: 0, first: 0, last: 0)))
+    }
+
     // THE OPEN-IN-A-DIRECTORY FUNNEL: the file `name` is in the directory held
     // by the descriptor `directory`, opened as `mode` says, a link in the last
     // place followed only when `follow` is true. The runtime refuses a name

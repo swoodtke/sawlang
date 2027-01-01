@@ -21,6 +21,7 @@ extern "C" {
 }
 
 static ROUNDS: Int = 5
+static LONGEST_NAP_MS: UInt64 = 2000
 static WAITERS: Int = 8
 static EACH: Int = 25
 static CODES: Int = 200
@@ -102,7 +103,22 @@ func threads() {
     report("threads", right, probe_reaps() - before, flat)
 }
 
+// The reactor takes its descriptors at the first wait that parks and keeps them. A
+// nap that is over before the thread parks takes none, so the naps grow until the
+// count has, and the first round starts from there: a round that made the reactor
+// would count it against the rounds after.
+func waits_for_the_reactor() {
+    let base = probe_open_descriptors()
+    var nap: UInt64 = 1
+    while probe_open_descriptors() == base {
+        if nap > LONGEST_NAP_MS { panic("no reactor after a nap of {} ms", LONGEST_NAP_MS) }
+        sleep(Duration.ms(nap))
+        nap = nap * 2 + 1
+    }
+}
+
 func main() {
+    waits_for_the_reactor()
     tasks()
     threads()
     print("asked after a process that was not a child: {}", probe_strangers())

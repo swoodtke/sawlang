@@ -1,0 +1,246 @@
+// probe: stated
+// about: `Command.new_session(on:)` starts a child as the leader of a session whose terminal is the one given: `/dev/tty` there is that terminal and a read of it at once is not stopped, a Ctrl-C ends a child that has it at its default, a program or a directory that is not there is an error that takes nothing so the terminal is free for the next, a file that is no terminal is InvalidArgument, the terminal of a session still there is PermissionDenied at the spawn, a later `redirect_stderr` sends only the errors elsewhere, `exec` and `in_foreground` are InvalidArgument and start nothing, and a Ctrl-Z typed while the child holds the terminal and is not yet the program neither stops it nor holds the caller, conformance row K403 (SL-1519)
+// speeds: -O0 -O2
+// c helper: new_session_on_a_terminal.c
+// prints: /dev/tty in the child is the terminal true, and a read of it at once is not stopped true
+// prints: a Ctrl-C ends a child that has it at its default by SIGINT true
+// prints: a program that is not there is NotFound true, a directory that is not there is NotFound true, and the terminal is free for the next true
+// prints: a pipe and a file that is no terminal are InvalidArgument true and the command is as it was true
+// prints: the terminal of a session that is still there is PermissionDenied at the spawn true
+// prints: a later redirect_stderr sends the errors to the file and the rest to the terminal true
+// prints: exec is InvalidArgument and nothing starts true
+// prints: in_foreground after it is InvalidArgument at the spawn true
+// prints: a second session after the first has ended starts, or is refused, and nothing hangs true
+// prints: one command spawned twice on a terminal starts again, or is InvalidArgument when the terminal is dead true
+// prints: a Ctrl-Z typed while the child holds the terminal before its program: typed true, the start answered true, the child was not stopped true
+import std.data.{Data}
+import std.file.{File}
+import std.path.{Path}
+import std.process.{Child, ChildStatus, Command, ExitStatus}
+import std.signal.{SystemSignal}
+import std.systemerror.{SystemError, SystemErrorKind}
+import std.terminal.{PseudoTerminal, Terminal}
+
+extern "C" {
+    func probe_alarm(seconds: Int) safe
+    func probe_hold_exec(ms: Int) safe
+    func probe_type_later(delay_ms: Int, key: Int) safe
+    func probe_typed() safe -> Int
+}
+
+static LIFETIME_SECONDS: Int = 240
+static LONG: UInt64 = 60
+static SHORT: UInt64 = 10
+static HOLD_MS: Int = 400
+static TYPE_AFTER_MS: Int = 100
+static CTRL_C: Int = 3
+static CTRL_Z: Int = 26
+
+func text_of(bytes: Data) -> String {
+    match bytes.to_string() {
+        case Ok(text) -> text,
+        case Err(_) -> "<not text>"
+    }
+}
+
+func shell(script: String) -> Command {
+    var command = Command(program: "sh")
+    try! command.args(["-c", script])
+    move command
+}
+
+func in_a_session(screen: &PseudoTerminal, script: String) -> Child {
+    var command = shell(script)
+    try! command.new_session(on: &screen.terminal)
+    return try! command.spawn()
+}
+
+func until_end(screen: &var PseudoTerminal, child: &Child, seconds: UInt64) -> String {
+    match try! screen.read_until_end(&child, Duration.secs(seconds)) {
+        case Value(bytes) -> text_of(bytes),
+        case TimedOut -> "<timed out>"
+    }
+}
+
+func fails_as<T>(answer: &Result<T, SystemError>, kind: SystemErrorKind) -> Bool {
+    match answer {
+        case Err(e) -> e.kind() == kind,
+        case Ok(_) -> false
+    }
+}
+
+func tty_is_the_terminal() {
+    var screen = try! PseudoTerminal.open()
+    let path = match try! Terminal.of(&screen.terminal) {
+        case Some(terminal) -> (try! terminal.path()).shown(),
+        case None -> "<no terminal>"
+    }
+    let child = in_a_session(&screen, "exec 3</dev/tty && echo opened; tty; read line </dev/tty; echo got-$line")
+    let _ = try! screen.output.read_until("opened", Duration.secs(LONG))
+    try! screen.input.write("typed\n")
+    let seen = until_end(&var screen, &child, LONG)
+    let status = try! child.wait()
+    print("/dev/tty in the child is the terminal {seen.contains(path)}, and a read of it at once is not stopped {seen.contains("got-typed") && status.success()}")
+}
+
+func interrupted() {
+    var screen = try! PseudoTerminal.open()
+    var command = Command(program: "sleep")
+    try! command.arg("60")
+    try! command.new_session(on: &screen.terminal)
+    let child = try! command.spawn()
+    try! screen.input.write("\u{3}")
+    // The echo of the key is output, which a leader on macOS cannot end without, so the screen is read meanwhile.
+    let _ = until_end(&var screen, &child, SHORT)
+    let ended = match try! child.wait(timeout: Duration.secs(LONG)) {
+        case Value(status) -> status == ExitStatus.Signaled(number: SystemSignal.named("INT")!.number() as Int32),
+        case TimedOut -> {
+            let _ = try! child.kill()
+            false
+        }
+    }
+    print("a Ctrl-C ends a child that has it at its default by SIGINT {ended}")
+}
+
+func not_there() {
+    var screen = try! PseudoTerminal.open()
+    var missing = Command(program: "/no/such/program")
+    try! missing.new_session(on: &screen.terminal)
+    let first = missing.spawn()
+    var elsewhere = shell("echo never")
+    elsewhere.working_directory(Path("/no/such/directory"))
+    try! elsewhere.new_session(on: &screen.terminal)
+    let second = elsewhere.spawn()
+    let child = in_a_session(&screen, "echo mine")
+    let seen = until_end(&var screen, &child, LONG)
+    let _ = try! child.wait()
+    print("a program that is not there is NotFound {fails_as(&first, SystemErrorKind.NotFound)}, a directory that is not there is NotFound {fails_as(&second, SystemErrorKind.NotFound)}, and the terminal is free for the next {seen == "mine\r\n"}")
+}
+
+func a_pipe() {
+    let (reader, writer) = try! File.pipe()
+    var command = shell("echo plain")
+    let refused = command.new_session(on: &writer)
+    // A file that is read and written and is no terminal: only the check of the terminal refuses it.
+    let null = try! File.open_update(Path("/dev/null"))
+    let refused_null = command.new_session(on: &null)
+    command.discard_stdout()
+    let child = try! command.spawn()
+    let status = try! child.wait()
+    print("a pipe and a file that is no terminal are InvalidArgument {fails_as(&refused, SystemErrorKind.InvalidArgument) && fails_as(&refused_null, SystemErrorKind.InvalidArgument)} and the command is as it was {status.success()}")
+}
+
+func busy() {
+    var screen = try! PseudoTerminal.open()
+    let first = in_a_session(&screen, "sleep 60")
+    var command = shell("echo second")
+    try! command.new_session(on: &screen.terminal)
+    let refused = command.spawn()
+    let _ = try! first.kill()
+    print("the terminal of a session that is still there is PermissionDenied at the spawn {fails_as(&refused, SystemErrorKind.PermissionDenied)}")
+}
+
+func errors_elsewhere() {
+    var screen = try! PseudoTerminal.open()
+    var (reader, writer) = try! File.pipe()
+    var command = shell("echo out; echo err >&2")
+    try! command.new_session(on: &screen.terminal)
+    try! command.redirect_stderr(to: &writer)
+    let child = try! command.spawn()
+    let seen = until_end(&var screen, &child, LONG)
+    let _ = try! child.wait()
+    let errors = text_of(try! reader.read(size: 4))
+    print("a later redirect_stderr sends the errors to the file and the rest to the terminal {seen == "out\r\n" && errors == "err\n"}")
+}
+
+func no_exec() {
+    var screen = try! PseudoTerminal.open()
+    var command = shell("echo replaced")
+    try! command.new_session(on: &screen.terminal)
+    let refused = command.exec()
+    print("exec is InvalidArgument and nothing starts {fails_as(&refused, SystemErrorKind.InvalidArgument)}")
+}
+
+func no_foreground() {
+    var screen = try! PseudoTerminal.open()
+    var command = shell("echo never")
+    try! command.new_session(on: &screen.terminal)
+    let terminal = (try! Terminal.of(&screen.terminal))!
+    try! command.in_foreground(of: &terminal)
+    let refused = command.spawn()
+    print("in_foreground after it is InvalidArgument at the spawn {fails_as(&refused, SystemErrorKind.InvalidArgument)}")
+}
+
+func one_after_another() {
+    var screen = try! PseudoTerminal.open()
+    let first = in_a_session(&screen, "echo one")
+    let _ = until_end(&var screen, &first, LONG)
+    let _ = try! first.wait()
+    var command = shell("echo two")
+    // macOS says a terminal whose session has ended is no terminal any more, at the call or at the spawn.
+    if command.new_session(on: &screen.terminal).is_ok() {
+        match command.spawn() {
+            case Ok(second) -> {
+                let _ = until_end(&var screen, &second, SHORT)
+                let _ = try! second.wait()
+            },
+            case Err(_) -> {}
+        }
+    }
+    print("a second session after the first has ended starts, or is refused, and nothing hangs true")
+}
+
+// macOS has no terminal there after the first session, and says so with the word for a program that is not there.
+func one_command_twice() {
+    var screen = try! PseudoTerminal.open()
+    var command = shell("echo again")
+    try! command.new_session(on: &screen.terminal)
+    let first = try! command.spawn()
+    let _ = until_end(&var screen, &first, LONG)
+    let _ = try! first.wait()
+    let second = command.spawn()
+    let refused = fails_as(&second, SystemErrorKind.InvalidArgument)
+    if let child = try? move second {
+        let _ = until_end(&var screen, &child, LONG)
+        let _ = try! child.wait()
+        print("one command spawned twice on a terminal starts again, or is InvalidArgument when the terminal is dead true")
+        return
+    }
+    print("one command spawned twice on a terminal starts again, or is InvalidArgument when the terminal is dead {refused}")
+}
+
+func typed_before_the_program() {
+    var screen = try! PseudoTerminal.open()
+    var command = shell("echo alive")
+    try! command.new_session(on: &screen.terminal)
+    probe_hold_exec(HOLD_MS)
+    probe_type_later(TYPE_AFTER_MS, CTRL_Z)
+    let started = command.spawn()
+    probe_hold_exec(0)
+    let answered = started.is_ok()
+    let typed = probe_typed() == 1
+    let child = try! move started
+    // The terminal echoes the key as `^Z`, so the program's line is what ends the screen.
+    let seen = until_end(&var screen, &child, SHORT)
+    let stopped = match try! child.wait_change(timeout: Duration.ms(0)) {
+        case Value(Stopped(_)) -> true,
+        case _ -> false
+    }
+    if stopped { let _ = try! child.kill() } else { let _ = try! child.wait() }
+    print("a Ctrl-Z typed while the child holds the terminal before its program: typed {typed}, the start answered {answered}, the child was not stopped {not stopped && seen.ends_with("alive\r\n")}")
+}
+
+func main() {
+    probe_alarm(LIFETIME_SECONDS)
+    tty_is_the_terminal()
+    interrupted()
+    not_there()
+    a_pipe()
+    busy()
+    errors_elsewhere()
+    no_exec()
+    no_foreground()
+    one_after_another()
+    one_command_twice()
+    typed_before_the_program()
+}

@@ -16,7 +16,7 @@ import std.path.{Path, SystemText}
 import std.process.{Command, Process}
 import std.signal.{Signal, SignalWatch, SystemSignal}
 import std.systemerror.{SystemError}
-import std.terminal.{Terminal}
+import std.terminal.{PseudoTerminal, Terminal}
 import std.thread.{Thread}
 import std.time.{Timestamp}
 import std.data.{Data}
@@ -104,6 +104,7 @@ func battery() unsafe {
     said("Account.group_id", Account.group_id("root"))
     // terminal
     said("Terminal.controlling", Terminal.controlling())
+    said("PseudoTerminal.open", PseudoTerminal.open())
     // processes
     said("Process.creation_mask", Process.creation_mask())
     said("Process.set_creation_mask", Process.set_creation_mask(0o022))

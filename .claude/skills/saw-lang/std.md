@@ -13,7 +13,7 @@ Files, directories, environment, processes, sockets, signals, `std.console` and
 | `std.account` | `Account`: user and group numbers to names and back, `None` for one nobody has |
 | `std.console` | `read_line`, `read_all` |
 | `std.buffered` | `BufferedWriter`, `BufferedReader`: a file written in 64 KB pieces and read by lines |
-| `std.terminal` | `Terminal`, `RawTerminal`, `TerminalSettings`, `TerminalSize`: a terminal's size, path, raw mode, settings and foreground group |
+| `std.terminal` | `Terminal`, `RawTerminal`, `TerminalSettings`, `TerminalSize`, `PseudoTerminal`: a terminal's size, path, raw mode, settings and foreground group, and a terminal of the program's own with `Command.new_session(on:)` |
 | `std.systemerror` | `SystemError`, `SystemErrorKind`: what the modules above fail with |
 | `std.net` | `TcpListener`, `TcpStream`, `IoError`, `IoErrorKind` |
 | `std.duration` | `Timed`, what a call with a `timeout:` returns; `std.net` gives it too |
@@ -310,6 +310,15 @@ func main() -> Result<Void, SystemError> {
   `apply(&settings)` puts it back, from the background too. Both are `AlreadyExists`
   while this process holds a `RawTerminal`, which is untouched. Take the settings after
   a program that exited, and `apply` your own after one a signal ended or stopped.
+- `PseudoTerminal.open(rows:, columns:)` is a terminal that the program is the screen and keyboard
+  of: `output` (`PipeReader`, `\n` as `\r\n`, with the echo), `input` (`PipeWriter`: `"\u{3}"` is
+  Ctrl-C, `"\u{4}"` ends input) and `terminal` (a `File`, for `command.new_session(on: &pty.terminal)`).
+  `new_session(on:)` starts the child as the leader of a session that owns that terminal, with all
+  three streams on it; a child on it reads `/dev/tty` and takes Ctrl-C. Read with
+  `pty.read_until_end(of: &child, timeout:)`, never `child.wait()` or `child.kill()` first: on macOS the leader does not
+  end before its output is read; end one that goes on writing by `child.signal(...)` and a read. Keep `terminal` open until all is read. Drop the value only after a
+  child that must not be hung up has ended: the drop sends `SIGHUP` to the session. `resize` sends
+  `SIGWINCH`. A terminal serves one session on macOS.
 
 ## Waiting for several things
 

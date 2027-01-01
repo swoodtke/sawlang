@@ -744,6 +744,8 @@ modules do.
   the terminal back itself at `Process.exit`, a panic, an error out of `main` and
   any catchable signal that ends the program. `settings()` and `apply(&settings)`
   take how the terminal is set up and put it back, as a shell does after a job.
+  `PseudoTerminal` is a terminal with the program at its screen and keyboard, and
+  `Command.new_session(on:)` starts a child on it, so a test can drive an interactive program.
 - **std.signal**: OS signals as suspending events. `SignalWatch.watch(which:)`
   takes a `Signal` case such as `.Terminate` and returns a `Result` holding a
   watch whose `next()` suspends until the signal arrives. `SystemSignal` names any

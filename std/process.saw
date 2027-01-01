@@ -185,6 +185,7 @@ extern "C" {
     func __saw_rt_pipe_open(ends_out: UnsafePointer<Int>, ours: Int) -> Int
     // One read(2): the count (0 at end of stream) or a negated tag.
     func __saw_rt_fs_read(fd: Int, buf: UnsafePointer<Int8>, count: Int) -> Int
+    func __saw_rt_descriptor_is_terminal(fd: Int) safe -> Int
     // One write to a pipe's end this process kept, which never raises SIGPIPE:
     // the count or a negated tag.
     func __saw_rt_pipe_write(fd: Int, bytes: UnsafePointer<Int8>, count: Int) -> Int
@@ -337,6 +338,8 @@ static PIPE_HOLDS: Int = 1 << 16
 static LATE_READS: Int = PIPE_HOLDS / DRAIN_CHUNK + 1
 // A child's standard streams.
 static STANDARD_STREAMS: Int = 3
+// The duplicates `new_session(on:)` makes: the three streams and the terminal.
+static SESSION_DESCRIPTORS: Int = 4
 // What a wait on a descriptor waits for, as `io_wait` numbers it.
 static READ_INTEREST: Int = 0
 static WRITE_INTEREST: Int = 1
@@ -755,6 +758,11 @@ public struct Command {
     // This command's duplicate of the terminal `in_foreground` was given, which the
     // child takes the front of before it runs; none unless it was.
     private front: ProcessDescriptor
+    // Whether `front` still is a terminal, asked at the start when `front` is the terminal of a
+    // new session (`new_session(on:)`) and not the foreground of a group of this process's
+    // session (`in_foreground`), for which it is none. It is a pointer so that a program which
+    // starts children on no terminal links no seam for it, as with `killer`.
+    private session_terminal: FuncPointer<(Int) unsafe sync -> Bool>?
     // What the drop of a `Child` calls with the child's process id and the
     // `__saw_rt_proc_signal` group it reaches, once `kill_on_drop` plants it. It
     // is a pointer so that a program which never asks for that links no signal
@@ -832,7 +840,7 @@ extension Command {
                 handed: HandedDescriptor(fd: Atomic(NO_DESCRIPTOR)), stdin_file: no_descriptor(),
                 stdout_file: no_descriptor(), stderr_file: no_descriptor(), passed: Vector<PassedDescriptor>(),
                 directory: None, environment: Vector<Data>(), clears_environment: false,
-                bad_environment: false, group: CommandGroup.Shared, ignored: 0, front: no_descriptor(), killer: None)
+                bad_environment: false, group: CommandGroup.Shared, ignored: 0, front: no_descriptor(), session_terminal: None, killer: None)
     }
 
     /// Adds one argument, which the child receives as exactly one element of
@@ -1385,6 +1393,9 @@ extension Command {
     /// and `detach` are what a program does that must go on after it ends. It
     /// does not turn itself into one: it starts itself again this way, by the
     /// path `Env.executable_path()` gives.
+    ///
+    /// For a session whose terminal is one the program holds, as a test of an
+    /// interactive program has, see `new_session(on:)` of `std.terminal`.
     public func new_session(&var self) {
         self.group = CommandGroup.LeadsSession
     }
@@ -1449,6 +1460,47 @@ extension Command {
             return SystemError.of("in_foreground", 0 - copy, self.program)
         }
         self.front = ProcessDescriptor(fd: copy)
+        self.session_terminal = None
+        return
+    }
+
+    // What `Command.new_session(on:)` (std/terminal.saw) calls: the child leads a new session
+    // that takes the terminal `file` is open on, and its three streams are that terminal. The
+    // command holds its own duplicates, four of them, all made before anything of the command
+    // changes, so a failure leaves it as it was.
+    public(package) func starts_on_terminal(&var self, file: &File) -> Result<Void, SystemError> {
+        if not file.is_terminal() {
+            return SystemError.raised("new_session", SystemErrorKind.InvalidArgument, self.program)
+        }
+        var copies = Vector<ProcessDescriptor>()
+        if copies.reserve(SESSION_DESCRIPTORS).is_err() {
+            return SystemError.raised("new_session", SystemErrorKind.ResourcesExhausted, self.program)
+        }
+        var at = 0
+        while at < SESSION_DESCRIPTORS {
+            guard let open = file.lent(writing: at > 0) else {
+                return SystemError.raised("new_session", SystemErrorKind.InvalidArgument, self.program)
+            }
+            let copy = __saw_rt_descriptor_duplicate(open, STANDARD_STREAMS)
+            if copy < 0 {
+                return SystemError.of("new_session", 0 - copy, self.program)
+            }
+            try! copies.push(ProcessDescriptor(fd: copy))
+            at = at + 1
+        }
+        let terminal = copies.pop()!
+        let error = copies.pop()!
+        let output = copies.pop()!
+        let input = copies.pop()!
+        self.reads(CommandStream.Redirected, NO_DESCRIPTOR)
+        self.stdin_file = move input
+        self.prints(CommandStream.Redirected)
+        self.stdout_file = move output
+        self.complains(CommandStream.Redirected)
+        self.stderr_file = move error
+        self.front = move terminal
+        self.session_terminal = process_terminal_there
+        self.group = CommandGroup.LeadsSession
         return
     }
 
@@ -1710,11 +1762,21 @@ extension Command {
         if self.program_bytes.has_nul() || self.bad_environment {
             return SystemError.raised(operation, SystemErrorKind.InvalidArgument, self.program)
         }
-        // A child takes the front of the terminal with a group of its own or one it joins, and
-        // there is no child to do it for `exec`; a session is the pair the runtime refuses too.
+        // A child takes the front of the terminal with a group of its own or one it joins, or
+        // takes the terminal as its own with the session `new_session(on:)` asked for; there is
+        // no child to do it for `exec`, and a session that `in_foreground` is given is the pair
+        // `in_foreground` does not mean.
+        let takes_session = self.group == CommandGroup.LeadsSession && self.session_terminal.is_some()
         let has_group = self.group == CommandGroup.Leads || joins != NO_GROUP
-        if self.front.fd >= 0 && (replacing || self.group == CommandGroup.LeadsSession || not has_group) {
+        if self.front.fd >= 0 && (replacing || not (takes_session || (has_group && self.group != CommandGroup.LeadsSession))) {
             return SystemError.raised(operation, SystemErrorKind.InvalidArgument, self.program)
+        }
+        // macOS has no terminal there once the session on it has ended, and its word for that is
+        // that of a program which is not there.
+        if let is_there = self.session_terminal {
+            if takes_session && not is_there(self.front.fd) {
+                return SystemError.raised(operation, SystemErrorKind.InvalidArgument, self.program)
+            }
         }
         var i = 0
         while i < self.arguments.len() {
@@ -2433,6 +2495,11 @@ func process_group_step(pid: Int) unsafe sync -> Int {
     1
 }
 
+// Whether descriptor `fd` is open on a terminal, what `Command.session_terminal` calls.
+func process_terminal_there(fd: Int) unsafe sync -> Bool {
+    __saw_rt_descriptor_is_terminal(fd) == 1
+}
+
 // Sends SIGKILL to the group `pid` leads until nobody in it runs, with no limit:
 // 0, or a negated tag. It rests with the thread where the task is cancelled, since
 // the group must be gone whatever the task does next. Used by `Child.kill` and
@@ -2679,7 +2746,7 @@ func process_reader(fd: Int, program: String) -> PipeReader? {
     if fd < 0 {
         return None
     }
-    PipeReader(pipe: ProcessDescriptor(fd: fd), held: Data(), ended: false, program: program)
+    PipeReader(pipe: ProcessDescriptor(fd: fd), held: Data(), ended: false, program: program, on_terminal: false)
 }
 
 // What `reader` holds as text, empty for no reader, or None when it is not UTF-8.
@@ -2768,6 +2835,9 @@ public struct PipeReader {
     // Whether a read found the end.
     private ended: Bool
     private program: String
+    // Whether the pipe is a pseudo-terminal's end, whose last program's close is the end of the
+    // output on every system: macOS reads 0 there, and Linux reads `EIO`.
+    private on_terminal: Bool
 }
 
 extension PipeReader: NoCopy {}
@@ -2942,6 +3012,14 @@ extension PipeReader {
                     return false
                 },
                 case Interrupted -> {},
+                case InputOutputFailed -> {
+                    // Linux's word for a pseudo-terminal whose last program has closed it.
+                    if not self.on_terminal {
+                        return SystemError.of("read", 0 - n, self.program)
+                    }
+                    self.ended = true
+                    return true
+                },
                 case _ -> {
                     return SystemError.of("read", 0 - n, self.program)
                 }
@@ -2953,6 +3031,18 @@ extension PipeReader {
         let all = self.held
         self.held = Data()
         all
+    }
+
+    // The reader of this process's end of a pseudo-terminal (`PseudoTerminal.open`), which owns `fd`.
+    public(package) static func of_terminal(fd: Int) -> PipeReader {
+        PipeReader(pipe: ProcessDescriptor(fd: fd), held: Data(), ended: false, program: "pseudo-terminal", on_terminal: true)
+    }
+
+    // Takes back bytes that a read handed out, for the next read to return first.
+    public(package) func put_back(&var self, bytes: Data) {
+        var all = bytes
+        try! all.append(self.held)
+        self.held = all
     }
 }
 
@@ -2983,6 +3073,12 @@ public struct PipeWriter {
 extension PipeWriter: NoCopy {}
 
 extension PipeWriter {
+    // The writer of a duplicate of this process's end of a pseudo-terminal (`PseudoTerminal.open`),
+    // which owns `fd`.
+    public(package) static func of_terminal(fd: Int) -> PipeWriter {
+        PipeWriter(pipe: ProcessDescriptor(fd: fd), program: "pseudo-terminal")
+    }
+
     /// Writes every byte of `bytes`, waiting while the pipe is full.
     ///
     /// Returns `Err(SystemError)` of kind `BrokenPipe` when nobody can read them
@@ -3445,6 +3541,9 @@ extension Child {
     /// What the child printed before it ended is still in its pipes, and a read
     /// that waits for one gets that and then the end. Should a process the child
     /// started hold the pipe, the end does not come until that one closes it.
+    ///
+    /// A child that leads the session of a pseudo-terminal does not end on macOS before
+    /// its output is read, so this call would wait for ever: see `PseudoTerminal`.
     public func kill(&self) unsafe -> Result<ExitStatus, SystemError> {
         try self.send("kill", KILL_SIGNAL)
         let left = if self.leads_group { process_group_settled(self.pid) } else { 0 }

@@ -13,15 +13,28 @@
 #include <unistd.h>
 #ifdef __APPLE__
 #include <libproc.h>
+#include <mach/mach_init.h>
+#include <mach/mach_port.h>
+#include <mach/mach_traps.h>
+#include <mach/task.h>
+#include <mach/task_info.h>
 #include <sys/proc.h>
 #endif
 
-/* Whether the process runs no more, because a signal stopped it. */
+/* Whether the process runs no more, because a signal stopped it. macOS says so of a child a moment before it
+   suspends it, and of one that was in the middle of its `execve`, which then runs on: the task is asked as well. */
 static int is_stopped(pid_t pid) {
 #ifdef __APPLE__
     struct proc_bsdinfo info;
     if (proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof info) != (int)sizeof info) return 0;
-    return info.pbi_status == SSTOP;
+    if (info.pbi_status != SSTOP) return 0;
+    mach_port_t task = MACH_PORT_NULL;
+    if (task_name_for_pid(mach_task_self(), pid, &task) != KERN_SUCCESS) return 0;
+    struct mach_task_basic_info now;
+    mach_msg_type_number_t room = MACH_TASK_BASIC_INFO_COUNT;
+    kern_return_t asked = task_info(task, MACH_TASK_BASIC_INFO, (task_info_t)&now, &room);
+    mach_port_deallocate(mach_task_self(), task);
+    return asked == KERN_SUCCESS && now.suspend_count > 0;
 #else
     char path[64], text[512];
     snprintf(path, sizeof path, "/proc/%d/stat", (int)pid);

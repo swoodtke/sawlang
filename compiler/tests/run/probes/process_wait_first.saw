@@ -25,6 +25,7 @@ extern "C" {
 
 static F_GETFD: Int32 = 1
 static MOST_DESCRIPTORS: Int32 = 256
+static LONGEST_NAP_MS: UInt64 = 2000
 
 func gated(code: Int) -> Child {
     var c = Command(program: "/bin/sh")
@@ -229,9 +230,21 @@ func empty_slice() -> String {
     }
 }
 
+// The reactor takes its descriptors at the first wait that parks and keeps them. A
+// nap that is over before the thread parks takes none, so the naps grow until the
+// count has, and the count that matters starts from there.
+func waits_for_the_reactor() unsafe {
+    let base = open_count()
+    var nap: UInt64 = 1
+    while open_count() == base {
+        if nap > LONGEST_NAP_MS { panic("no reactor after a nap of {} ms", LONGEST_NAP_MS) }
+        sleep(Duration.ms(nap))
+        nap = nap * 2 + 1
+    }
+}
+
 func main() unsafe {
-    // One wait that parks makes the reactor's own descriptors.
-    let _ = timed_out()
+    waits_for_the_reactor()
     let before = open_count()
     print("ended in the order opened: {}", in_the_order_opened())
     let (before_wait, again) = ended_before()

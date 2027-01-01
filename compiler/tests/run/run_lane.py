@@ -8597,6 +8597,7 @@ UNSUPPORTED_ROUND = (
     b"Account.user_id: not supported code 0\n"
     b"Account.group_id: not supported code 0\n"
     b"Terminal.controlling: not supported code 0\n"
+    b"PseudoTerminal.open: not supported code 0\n"
     b"Process.creation_mask: not supported code 0\n"
     b"Process.set_creation_mask: not supported code 0\n"
     b"Process.identity: not supported code 0\n"

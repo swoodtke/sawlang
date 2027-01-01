@@ -151,6 +151,8 @@ RUNTIME_SEAMS = frozenset({
     "__saw_rt_terminal_set_group",
     "__saw_rt_terminal_settings",
     "__saw_rt_terminal_apply",
+    "__saw_rt_terminal_open_pair",
+    "__saw_rt_terminal_set_size",
     "__saw_rt_proc_identity",
     "__saw_rt_proc_send",
     "__saw_rt_proc_lead_group",
