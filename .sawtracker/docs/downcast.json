@@ -1,0 +1,15 @@
+{
+  "id": "SL:downcast",
+  "project": "SL",
+  "slug": "downcast",
+  "title": "Getting a concrete error back out of a Box<any Error> (SL-745)",
+  "author": "agent:claude-sawlang",
+  "created": "1798765607",
+  "updated": "1798765607",
+  "revision": 1,
+  "sequence": 15579,
+  "history": [
+    {"revision":1,"author":"agent:claude-sawlang","created":"1798765607","summary":"","blob":"bf1e99fecf08ac855b7d5906ac08eee4572a9109","request_id":"pid-88426-1798765607-4000"}
+  ],
+  "threads": []
+}
