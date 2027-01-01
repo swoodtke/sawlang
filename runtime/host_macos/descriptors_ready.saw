@@ -17,6 +17,7 @@ extern "C" {
     func kevent(kq: Int32, changelist: UnsafePointer<Int8>, nchanges: Int32, eventlist: UnsafePointer<Int8>, nevents: Int32, timeout: UnsafePointer<Int8>) -> Int32
     func close(fd: Int32) -> Int32
     func __saw_rt_last_syserror() safe -> Int
+    func __saw_rt_last_raw_code() safe -> Int
 }
 
 // struct kevent; keep in step with host_macos/reactor.saw.
@@ -32,6 +33,11 @@ struct KEvent {
 static EVFILT_READ: Int16 = -1
 static EVFILT_WRITE: Int16 = -2
 static EV_ADD: UInt16 = 0x0001
+static EVFILT_USER: Int16 = -10
+static NOTE_TRIGGER: UInt32 = 0x01000000
+static ALWAYS_READY_IDENT: Int = 1
+// ENOENT: what an add of a descriptor whose device is gone answers.
+static NO_SUCH_ENTRY: Int = 2
 
 // A descriptor readable once any of the `count` (descriptor, write) pairs is
 // ready, the caller's to close, or -tag.
@@ -48,11 +54,34 @@ func rt_descriptors_ready_fd(pairs: UnsafePointer<Int>, count: Int) unsafe -> In
         let filter = if pairs[2 * i + 1] != 0 { EVFILT_WRITE } else { EVFILT_READ }
         var event = KEvent(ident: pairs[2 * i], filter: filter, flags: EV_ADD, fflags: 0, data: 0, udata: 0)
         if kevent(kq, (&var event) as UnsafePointer<Int8>, 1, nothing, 0, nothing) < (0 as Int32) {
-            let tag = __saw_rt_last_syserror()
-            let _ = close(kq)
-            return 0 - tag
+            var tag = __saw_rt_last_syserror()
+            // ENOENT is a descriptor whose device is gone, a terminal whose
+            // session leader has ended: ready in either direction (SL-1561).
+            var refused = true
+            if __saw_rt_last_raw_code() == NO_SUCH_ENTRY {
+                refused = not trigger_always_ready(kq)
+                if refused {
+                    tag = __saw_rt_last_syserror()
+                }
+            }
+            if refused {
+                let _ = close(kq)
+                return 0 - tag
+            }
         }
         i = i + 1
     }
     kq as Int
+}
+
+// Makes `kq` readable for good: a user event that is added and triggered and
+// never cleared. False when the system refuses either step, with errno set.
+func trigger_always_ready(kq: Int32) unsafe -> Bool {
+    let nothing = 0 as UnsafePointer<Int8>
+    var added = KEvent(ident: ALWAYS_READY_IDENT, filter: EVFILT_USER, flags: EV_ADD, fflags: 0, data: 0, udata: 0)
+    if kevent(kq, (&var added) as UnsafePointer<Int8>, 1, nothing, 0, nothing) < (0 as Int32) {
+        return false
+    }
+    var fired = KEvent(ident: ALWAYS_READY_IDENT, filter: EVFILT_USER, flags: 0, fflags: NOTE_TRIGGER, data: 0, udata: 0)
+    kevent(kq, (&var fired) as UnsafePointer<Int8>, 1, nothing, 0, nothing) >= (0 as Int32)
 }

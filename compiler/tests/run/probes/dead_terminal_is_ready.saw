@@ -1,0 +1,197 @@
+// probe: stated
+// about: a descriptor the system will not watch because its terminal is dead, on macOS one whose session leader has ended, is ready at once to the reactor's arm and to the descriptor set, in either direction, and a read or a write of it in a task and in a thread ends with the end of the input or an error, never a panic, even when the first look found nothing (SL-1561)
+// speeds: -O0 -O2
+// c helper: dead_terminal.c
+// prints: the arm of a dead terminal is ready, each direction and each kind, 30 rounds
+// prints: an arm with no word is accepted, and a closed descriptor is refused
+// prints: a poller blocked in the reactor is roused by the arm
+// prints: the descriptor set is readable for a dead terminal, and refuses a closed descriptor
+// prints: File.read in a task and in a thread, with and without a timeout: the end or an error
+// prints: File.write in a task and in a thread: a count or an error
+//
+// `dead_terminal.c` makes each terminal and stands in for the runtime's first look, which on macOS
+// finds nothing where the leader ends a moment later; the arm then meets the dead terminal.
+import std.data.{Data}
+import std.duration.{Timed}
+import std.file.{File}
+import std.thread.{Thread}
+
+extern "C" {
+    func probe_dead_terminal(kind: Int) -> Int
+    func probe_close_terminal(fd: Int)
+    func probe_close_master(fd: Int)
+    func probe_close_descriptor(fd: Int)
+    func probe_first_look_finds_nothing(fd: Int)
+    func probe_write_look_finds_nothing(fd: Int) -> Int
+    func probe_stood_in() -> Int
+    func probe_arm_row(fd: Int, write: Int, with_word: Int) -> Int
+    func probe_arm_wakes_poller(fd: Int) -> Int
+    func probe_ready_set(fd: Int) -> Int
+}
+
+static ROUNDS: Int = 30
+static KINDS: Int = 2
+static READ_SIZE: Int = 64
+static TIMEOUT_MS: UInt64 = 5000
+
+// How an operation on the dead terminal ended.
+static ENDED: Int = 0
+static FAILED: Int = 1
+static BYTES: Int = 2
+static TIMED_OUT: Int = 3
+
+func made(kind: Int) unsafe -> Int {
+    let fd = probe_dead_terminal(kind)
+    assert(fd >= 3, "no terminal")
+    fd
+}
+
+func the_seam() unsafe {
+    for round in 0..ROUNDS {
+        for kind in 0..KINDS {
+            let fd = made(kind)
+            for write in 0..2 {
+                let status = probe_arm_row(fd, write, 1)
+                assert(status == 0, "round {} kind {} write {}: the arm answered {}", round, kind, write, status)
+            }
+            probe_close_terminal(fd)
+        }
+    }
+    print("the arm of a dead terminal is ready, each direction and each kind, 30 rounds")
+    let fd = made(0)
+    assert(probe_arm_row(fd, 0, 0) == 0, "an arm with no word was refused")
+    probe_close_terminal(fd)
+    let gone = made(1)
+    probe_close_descriptor(gone)
+    assert(probe_arm_row(gone, 0, 1) < 0, "a closed descriptor was armed")
+    assert(probe_arm_row(gone, 1, 1) < 0, "a closed descriptor was armed for writing")
+    probe_close_master(gone)
+    print("an arm with no word is accepted, and a closed descriptor is refused")
+}
+
+func the_poller() unsafe {
+    for round in 0..ROUNDS {
+        let fd = made(0)
+        let status = probe_arm_wakes_poller(fd)
+        assert(status == 0, "round {}: the poller answered {}", round, status)
+        probe_close_terminal(fd)
+    }
+    print("a poller blocked in the reactor is roused by the arm")
+}
+
+func the_set() unsafe {
+    for round in 0..ROUNDS {
+        for kind in 0..KINDS {
+            let fd = made(kind)
+            let status = probe_ready_set(fd)
+            assert(status == 1, "round {} kind {}: the set answered {}", round, kind, status)
+            probe_close_terminal(fd)
+        }
+    }
+    let gone = made(1)
+    probe_close_descriptor(gone)
+    assert(probe_ready_set(gone) < 0, "the set took a closed descriptor")
+    probe_close_master(gone)
+    print("the descriptor set is readable for a dead terminal, and refuses a closed descriptor")
+}
+
+func ended(outcome: Int, what: String) {
+    assert(outcome == ENDED || outcome == FAILED, "{}: the read ended {}", what, outcome)
+}
+
+// The read of the terminal's descriptor by number, as the file's own.
+func read_plain(fd: Int) unsafe -> Int {
+    var file = try! File.inherited(number: fd)
+    match file.read(size: READ_SIZE) {
+        case Ok(data) -> { if data.len() == 0 { ENDED } else { BYTES } },
+        case Err(_) -> FAILED
+    }
+}
+
+func read_timed(fd: Int) unsafe -> Int {
+    var file = try! File.inherited(number: fd)
+    match file.read(size: READ_SIZE, timeout: Duration.ms(TIMEOUT_MS)) {
+        case Ok(timed) -> {
+            match timed {
+                case Value(data) -> { if data.len() == 0 { ENDED } else { BYTES } },
+                case TimedOut -> TIMED_OUT
+            }
+        },
+        case Err(_) -> FAILED
+    }
+}
+
+func write_plain(fd: Int) unsafe -> Int {
+    let file = try! File.inherited(number: fd)
+    match file.write(try! "x".to_data()) {
+        case Ok(_) -> ENDED,
+        case Err(_) -> FAILED
+    }
+}
+
+// One read on a terminal whose first look finds nothing, in a task and in a thread.
+func the_reads() unsafe {
+    for round in 0..ROUNDS {
+        for kind in 0..KINDS {
+            for way in 0..4 {
+                let fd = made(kind)
+                let before = probe_stood_in()
+                probe_first_look_finds_nothing(fd)
+                var outcome = BYTES
+                if way == 0 {
+                    let group = TaskGroup()
+                    outcome = group.spawn(read_plain(fd)).join()
+                } else if way == 1 {
+                    let group = TaskGroup()
+                    outcome = group.spawn(read_timed(fd)).join()
+                } else if way == 2 {
+                    var thread = try! Thread.spawn { [fd] in read_plain(fd) }
+                    outcome = thread.join()
+                } else {
+                    var thread = try! Thread.spawn { [fd] in read_timed(fd) }
+                    outcome = thread.join()
+                }
+                ended(outcome, "round {round} kind {kind} way {way}")
+                if way < 2 {
+                    assert(probe_stood_in() - before == 1, "round {} kind {} way {}: the first look was not stood in for", round, kind, way)
+                }
+                probe_close_master(fd)
+            }
+        }
+    }
+    print("File.read in a task and in a thread, with and without a timeout: the end or an error")
+}
+
+func the_writes() unsafe {
+    for round in 0..ROUNDS {
+        for kind in 0..KINDS {
+            for way in 0..2 {
+                let fd = made(kind)
+                let before = probe_stood_in()
+                let stands = probe_write_look_finds_nothing(fd)
+                var outcome = BYTES
+                if way == 0 {
+                    let group = TaskGroup()
+                    outcome = group.spawn(write_plain(fd)).join()
+                } else {
+                    var thread = try! Thread.spawn { [fd] in write_plain(fd) }
+                    outcome = thread.join()
+                }
+                assert(outcome == ENDED || outcome == FAILED, "round {} kind {} way {}: the write ended {}", round, kind, way, outcome)
+                if way == 0 {
+                    assert(probe_stood_in() - before == stands, "round {} kind {}: the write's look stood in {} times, not {}", round, kind, probe_stood_in() - before, stands)
+                }
+                probe_close_master(fd)
+            }
+        }
+    }
+    print("File.write in a task and in a thread: a count or an error")
+}
+
+func main() {
+    the_seam()
+    the_poller()
+    the_set()
+    the_reads()
+    the_writes()
+}

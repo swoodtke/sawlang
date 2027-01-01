@@ -1,0 +1,35 @@
+// probe: panics
+// about: a task's read of a descriptor that is closed under it still panics at the arm, naming the descriptor and EBADF, where a dead terminal's arm is ready: only ENOENT of the add is taken as ready (SL-1561)
+// speeds: -O0 -O2
+// c helper: dead_terminal.c
+// panics: for read readiness failed (errno 9)
+//
+// The first look is stood in for, so it finds nothing on a descriptor that is closed, and the
+// arm meets it.
+import std.file.{File}
+
+extern "C" {
+    func probe_dead_terminal(kind: Int) -> Int
+    func probe_close_descriptor(fd: Int)
+    func probe_first_look_finds_nothing(fd: Int)
+}
+
+static OTHER_SIDE_CLOSED: Int = 1
+static READ_SIZE: Int = 64
+
+func read_closed(fd: Int) unsafe -> Int {
+    var file = try! File.inherited(number: fd)
+    probe_close_descriptor(fd)
+    probe_first_look_finds_nothing(fd)
+    match file.read(size: READ_SIZE) {
+        case Ok(data) -> data.len(),
+        case Err(_) -> 0
+    }
+}
+
+func main() unsafe {
+    let fd = probe_dead_terminal(OTHER_SIDE_CLOSED)
+    assert(fd >= 3, "no terminal")
+    let group = TaskGroup()
+    let _ = group.spawn(read_closed(fd)).join()
+}

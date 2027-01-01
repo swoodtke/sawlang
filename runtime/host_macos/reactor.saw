@@ -45,6 +45,8 @@ extern "C" {
     func free(ptr: UnsafePointer<Int8>)
     // errno -> SysError tag mapper (net_os.saw).
     func __saw_rt_last_syserror() safe -> Int
+    // The raw platform code behind the last classification (net_os.saw).
+    func __saw_rt_last_raw_code() safe -> Int
 }
 
 // The reactor instance: the kqueue fd, plus the count of threads at the
@@ -92,6 +94,8 @@ static NOTE_TRIGGER: UInt32 = 0x01000000
 // with a file descriptor watched under EVFILT_READ/EVFILT_WRITE.
 static WAKE_IDENT: Int = 1
 static POLL_EVENTS: Int = 64
+// ENOENT: what an add of a descriptor whose device is gone answers.
+static NO_SUCH_ENTRY: Int = 2
 // The flag of a `kevent64` that returns at once, whatever its timeout.
 static KEVENT_FLAG_IMMEDIATE: UInt32 = 0x1
 
@@ -135,6 +139,13 @@ func rt_reactor_create(r_out: UnsafePointer<Int>) unsafe -> Int {
 // reports a failed change as -1 and errno (EBADF for a closed fd, ENOMEM,
 // ...); a failure that went unreported would leave its task parked on an event
 // that can never arrive, which reads exactly like a lost wake (SL-354).
+//
+// ENOENT of the add alone is a descriptor the system will not watch because its
+// device is gone: a terminal whose session leader has ended, which reads as the
+// end of its input and writes as an error. Such a descriptor is ready in both
+// directions, so the word is latched as a poll would latch it, and the pollers
+// are roused as an event would rouse one. The caller's next read or write finds
+// the end.
 @export("__saw_rt_reactor_register")
 func rt_reactor_register(r: Int, fd: Int, w: Int, token: Int) unsafe -> Int {
     let rp = r as UnsafePointer<Reactor>
@@ -144,7 +155,15 @@ func rt_reactor_register(r: Int, fd: Int, w: Int, token: Int) unsafe -> Int {
     let nullp = 0 as UnsafePointer<Int8>
     let rc = kevent64(kfd as Int32, (&var kev) as UnsafePointer<Int8>, 1, nullp, 0, 0 as UInt32, nullp)
     if rc < (0 as Int32) {
-        return 0 - __saw_rt_last_syserror()
+        let tag = __saw_rt_last_syserror()
+        if __saw_rt_last_raw_code() != NO_SUCH_ENTRY {
+            return 0 - tag
+        }
+        if token != 0 {
+            let word = token as UnsafePointer<Atomic<Int>>
+            let _ = word[0].compare_exchange(-1, 0)
+        }
+        rt_reactor_trigger(kfd)
     }
     0
 }

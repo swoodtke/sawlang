@@ -2269,7 +2269,8 @@ close could take a descriptor another thread has opened since. A number outside
 once any of `count` descriptors is ready, the caller's to close, or `-tag`.
 `pairs` holds `count` (descriptor, write) pairs, `write` nonzero for room to
 write and `0` for bytes to read; an end that has gone is ready in either
-direction. The reactor and `__saw_rt_descriptor_wait` take the answer as any
+direction, and so is a descriptor the system will not watch, such as a macOS terminal
+whose session leader has ended (SL-1561). The reactor and `__saw_rt_descriptor_wait` take the answer as any
 other descriptor, so one task or one thread can serve a child's three pipes. It
 answers for one wait: on macOS it may stay readable once the readiness has gone, so
 the caller opens another for the next. It is a `kqueue` on macOS and an `epoll` set
@@ -2407,6 +2408,16 @@ arm funnel `__saw_exec_io_register` turns a nonzero status into a panic naming
 the fd, the direction and the raw code `__saw_rt_last_raw_code` answers: a
 failed arm is a runtime invariant violation, never a recoverable condition. A
 runtime that implements this seam must report.
+
+**A descriptor the system will not watch is ready (SL-1561).** A descriptor whose
+device is gone, such as a macOS terminal whose session leader has ended, cannot be
+armed, though a read of it returns the end and a write of it an error. Its arm
+answers `0` and the descriptor is ready, for the direction asked, as if `poll` had
+taken its event: the token's word is latched by the same compare-and-swap from `-1`
+to `0` (a token of `0` latches nothing), and a thread blocked in `poll` returns, as
+it does for an event. The task then looks again and finds the end. Only the refusal
+`ENOENT` of the add is taken so; `EBADF` and every other code are reported as above.
+Linux's `epoll` watches such a terminal and reports it hung up, and needs none of it.
 
 **The park order** the executor keeps around this call: the parking side writes
 `-1` into the token's word before it calls register, and nothing on the parking
@@ -3294,6 +3305,7 @@ a flag bit.
 | SL-1515 (front) | `__saw_rt_proc_start`'s record is thirteen words, the last read only with the new flag `32`, which starts the child in the foreground of a terminal, so a caller of twelve words and a runtime that predates the flag, which refuses it, stay correct: std passes thirteen to a runtime that reads twelve, and sets the flag only for `Command.in_foreground`. No symbol is new and no signature moved |
 | SL-1546 | `__saw_rt_proc_change` **changed** behaviour with the same signature: a stop is answered only once the system has finished it, so that a `SIGCONT` sent at the answer lets the child go on. Our macOS body looks before it takes the stop; a runtime whose system says a stop and suspends the child in one step owes nothing |
 | SL-1519 (pseudo-terminal) | `__saw_rt_terminal_open_pair` and `__saw_rt_terminal_set_size`: two new symbols in group `terminal`, behind `PseudoTerminal.open` and `PseudoTerminal.resize` of `std.terminal`, which a runtime that names the group owes and a program that never opens one does not link. The flags `4` and `32` of `__saw_rt_proc_start` together, `-Invalid` until now, start the child as the leader of a session that takes the terminal `terminal` names, behind `Command.new_session(on:)`; a runtime that predates the pair refuses it and starts nothing. No signature moved |
+| SL-1561 | `__saw_rt_reactor_register` **widened** its guarantee: the arm of a descriptor the system will not watch because its device is gone (`ENOENT` of the add, a macOS terminal whose session leader has ended) answers `0` and leaves the descriptor ready, latching the token's word and rousing a blocked `poll`, where it answered `-tag` and the executor panicked. `__saw_rt_descriptors_ready_fd` makes the same descriptor ready in its set. A runtime that satisfied the old contract and never meets such a descriptor satisfies this one; no signature moved |
 
 ## The compiler → executor boundary (design 118)
 
