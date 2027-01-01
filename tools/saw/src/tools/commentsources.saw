@@ -1,0 +1,451 @@
+//! The comments of a tracked file, as blocks of lines: Saw by the kit's scanner, C and shell and Python as
+//! `tools/commentlint.py` reads them (the twin).
+//!
+//! A block is a run of comment lines of one kind on adjacent lines, none of them trailing code. The
+//! Python reader is a tokenizer that finds the strings, the comments and the documentation strings of
+//! modules, classes and functions; `ast` is not there to ask.
+
+import sawtools.kit.comments.{comments_of}
+import sawtools.kit.text.{is_space, strip}
+import sawtools.tools.commentrules.{Block, Line}
+
+static NEWLINE: Int = 10
+static QUOTE: Int = 34
+static APOSTROPHE: Int = 39
+static BACKSLASH: Int = 92
+static HASH: Int = 35
+static SLASH: Int = 47
+static STAR: Int = 42
+
+// One comment line before it is grouped.
+struct Piece {
+    number: Int
+    kind: String
+    trailing: Bool
+    text: String
+}
+
+func byte(text: &String, at: Int) -> Int {
+    text.byte_at(at) as Int
+}
+
+/// The lines of `text` cut at `\n` alone, as Python's `str.split("\n")` cuts them.
+public func newline_lines(text: &String) -> Vector<String> {
+    var lines = Vector<String>()
+    var start = 0
+    for at in 0..text.len() {
+        if byte(&text, at) == NEWLINE {
+            try! lines.push(text.substring(start, at))
+            start = at + 1
+        }
+    }
+    try! lines.push(text.substring(start, text.len()))
+    return move lines
+}
+
+// Adjacent lines of one kind make one block; a trailing line is a block of its own and nothing joins it.
+func group(pieces: &Vector<Piece>) -> Vector<Block> {
+    var blocks = Vector<Block>()
+    var open = false
+    var first_trailing = false
+    var kind = ""
+    var last = 0
+    for piece in pieces {
+        if open && not piece.trailing && not first_trailing && kind == piece.kind && piece.number == last + 1 {
+            try! blocks[blocks.len() - 1].lines.push(Line(number: piece.number, text: piece.text))
+        } else {
+            try! blocks.push(Block(lines: [Line(number: piece.number, text: piece.text)]))
+            open = true
+            first_trailing = piece.trailing
+            kind = piece.kind
+        }
+        last = piece.number
+    }
+    return move blocks
+}
+
+// The kind and body of the text after `//`: `///` is documentation, `//!` the module's, and `////` plain.
+func slash_piece(number: Int, trailing: Bool, rest: &String) -> Piece {
+    if rest.starts_with("/") && not rest.starts_with("//") {
+        return Piece(number: number, kind: "doc", trailing: trailing, text: rest.substring(1, rest.len()))
+    }
+    if rest.starts_with("!") {
+        return Piece(number: number, kind: "inner", trailing: trailing, text: rest.substring(1, rest.len()))
+    }
+    return Piece(number: number, kind: "plain", trailing: trailing, text: rest)
+}
+
+func saw_blocks(text: &String, path: &String) -> Result<Vector<Block>, String> {
+    let comments = match comments_of(&text) {
+        case Ok(found) -> move found,
+        case Err(why) -> { return "{path}:{why}" }
+    }
+    var pieces = Vector<Piece>()
+    for comment in comments { try! pieces.push(slash_piece(comment.line, comment.trailing, &comment.text)) }
+    return group(&pieces)
+}
+
+// The index past a C string literal, `at` being its quote. The twin reads a backslash as taking the
+// next byte, a line end included, without counting the line.
+func c_string_end(text: &String, at: Int, line: Int, path: &String) -> Result<Int, String> {
+    var i = at + 1
+    while {
+        if i >= text.len() || byte(&text, i) == NEWLINE { return "{path}:{line}: unterminated or multi-line string" }
+        if byte(&text, i) == BACKSLASH {
+            i += 2
+            continue
+        }
+        if byte(&text, i) == QUOTE { return i + 1 }
+        i += 1
+    }
+}
+
+func c_blocks(text: &String, path: &String) -> Result<Vector<Block>, String> {
+    var pieces = Vector<Piece>()
+    let n = text.len()
+    var line = 1
+    var i = 0
+    var code = false
+    while i < n {
+        let ch = byte(&text, i)
+        if ch == NEWLINE {
+            line += 1
+            code = false
+            i += 1
+        } else if ch == QUOTE {
+            code = true
+            i = try c_string_end(&text, i, line, &path)
+        } else if ch == APOSTROPHE {
+            code = true
+            i += 1
+            while i < n && byte(&text, i) != APOSTROPHE && byte(&text, i) != NEWLINE {
+                i += if byte(&text, i) == BACKSLASH { 2 } else { 1 }
+            }
+            i += 1
+        } else if ch == SLASH && i + 1 < n && byte(&text, i + 1) == SLASH {
+            var end = i
+            while end < n && byte(&text, end) != NEWLINE { end += 1 }
+            let rest = text.substring(i + 2, end)
+            try! pieces.push(slash_piece(line, code, &rest))
+            i = end
+        } else if ch == SLASH && i + 1 < n && byte(&text, i + 1) == STAR {
+            var end = i + 2
+            while end + 1 < n && not (byte(&text, end) == STAR && byte(&text, end + 1) == SLASH) { end += 1 }
+            if end + 1 >= n { return "{path}:{line}: unterminated block comment" }
+            let body = text.substring(i + 2, end)
+            let parts = newline_lines(&body)
+            for k in 0..parts.len() {
+                var part = strip(&parts[k])
+                if part.starts_with("*") { part = part.substring(1, part.len()) }
+                try! pieces.push(Piece(number: line + k, kind: "block", trailing: code && k == 0, text: part))
+            }
+            line += parts.len() - 1
+            i = end + 2
+            code = true
+        } else {
+            if byte(&text, i) >= 0x80 {
+                // A character past ASCII is white space only when Python says so.
+                var width = 1
+                let lead = byte(&text, i)
+                if lead >= 0xF0 { width = 4 } else if lead >= 0xE0 { width = 3 } else if lead >= 0xC0 { width = 2 }
+                let scalar = text.substring(i, (i + width).min(n))
+                var spaced = false
+                for s in scalar.scalars() { spaced = is_space(s.value()) }
+                if not spaced { code = true }
+                i += width
+            } else {
+                if not is_space(ch) { code = true }
+                i += 1
+            }
+        }
+    }
+    return group(&pieces)
+}
+
+func shell_blocks(text: &String) -> Vector<Block> {
+    var pieces = Vector<Piece>()
+    let lines = newline_lines(&text)
+    for k in 0..lines.len() {
+        let line = lines[k]
+        if k == 0 && line.starts_with("#!") { continue }
+        var quote = 0
+        var i = 0
+        while i < line.len() {
+            let ch = byte(&line, i)
+            if quote == QUOTE && ch == BACKSLASH {
+                i += 2
+                continue
+            }
+            if quote != 0 {
+                if ch == quote { quote = 0 }
+            } else if ch == QUOTE || ch == APOSTROPHE {
+                quote = ch
+            } else if ch == BACKSLASH {
+                i += 2
+                continue
+            } else if ch == HASH && (i == 0 || is_space(byte(&line, i - 1))) {
+                let before = strip(&line.substring(0, i))
+                try! pieces.push(Piece(number: k + 1, kind: "hash", trailing: not before.is_empty(), text: line.substring(i + 1, line.len())))
+                break
+            }
+            i += 1
+        }
+    }
+    return group(&pieces)
+}
+
+// ---- Python ---------------------------------------------------------------------------------------
+
+// What the scan of a Python source holds.
+struct PythonScan {
+    pieces: Vector<Piece>
+    // The first and last line of each documentation string, in order.
+    docstrings: Vector<(Int, Int)>
+}
+
+extension PythonScan: NoCopy {}
+
+// The prefixes a Python string may have, in lower case.
+func string_prefixes() -> Vector<String> {
+    ["r", "u", "b", "f", "t", "br", "rb", "fr", "rf", "tr", "rt"]
+}
+
+func is_name_start(ch: Int) -> Bool {
+    (ch >= 0x41 && ch <= 0x5A) || (ch >= 0x61 && ch <= 0x7A) || ch == 0x5F || ch >= 0x80
+}
+
+func is_name_part(ch: Int) -> Bool {
+    is_name_start(ch) || (ch >= 0x30 && ch <= 0x39)
+}
+
+// The index past a Python string literal whose quote stands at `at`, with the lines it crosses counted. A
+// formatted one holds replacement fields, in which a quote opens a string of its own.
+func python_string_end(text: &String, at: Int, formatted: Bool, line: &var Int, path: &String) -> Result<Int, String> {
+    let n = text.len()
+    let quote = byte(&text, at)
+    let triple = at + 2 < n && byte(&text, at + 1) == quote && byte(&text, at + 2) == quote
+    var i = at + (if triple { 3 } else { 1 })
+    var fields = 0
+    let opened = line
+    while i < n {
+        let ch = byte(&text, i)
+        if ch == BACKSLASH {
+            if i + 1 < n && byte(&text, i + 1) == NEWLINE { line += 1 }
+            i += 2
+            continue
+        }
+        if ch == NEWLINE {
+            if not triple && fields == 0 { return "{path}:{opened}: unterminated string literal" }
+            line += 1
+            i += 1
+            continue
+        }
+        if formatted && fields == 0 && ch == 0x7B {
+            if i + 1 < n && byte(&text, i + 1) == 0x7B {
+                i += 2
+            } else {
+                fields = 1
+                i += 1
+            }
+            continue
+        }
+        if formatted && fields > 0 {
+            if ch == 0x7B { fields += 1 }
+            if ch == 0x7D { fields -= 1 }
+            if ch == QUOTE || ch == APOSTROPHE {
+                i = try python_string_end(&text, i, false, &var line, &path)
+                continue
+            }
+            i += 1
+            continue
+        }
+        if ch == quote {
+            if not triple { return i + 1 }
+            if i + 2 < n && byte(&text, i + 1) == quote && byte(&text, i + 2) == quote { return i + 3 }
+        }
+        i += 1
+    }
+    return "{path}:{opened}: unterminated string literal"
+}
+
+// Whether `name` is one of the letters before a quote that make the quote open a string, and whether
+// the string can be a documentation string (not bytes, not formatted).
+func prefix_kind(name: &String) -> Int {
+    let lower = name.to_lowercase()
+    let prefixes = string_prefixes()
+    for prefix in prefixes {
+        if prefix == lower {
+            if lower.contains("b") || lower.contains("f") || lower.contains("t") { return 2 }
+            return 1
+        }
+    }
+    return 0
+}
+
+func python_scan(text: &String, path: &String) -> Result<PythonScan, String> {
+    var scan = PythonScan(pieces: Vector<Piece>(), docstrings: Vector<(Int, Int)>())
+    let n = text.len()
+    var i = 0
+    var line = 1
+    var line_start = 0
+    var depth = 0
+    // The tokens seen on the logical line so far, and whether the first was `async`.
+    var tokens = 0
+    var first_async = false
+    var in_header = false
+    var awaiting = true
+    var open = false
+    var group_first = 0
+    var group_last = 0
+    while i < n {
+        let ch = byte(&text, i)
+        if ch == 0x20 || ch == 0x09 || ch == 0x0C || ch == 13 {
+            i += 1
+        } else if ch == BACKSLASH && i + 1 < n && byte(&text, i + 1) == NEWLINE {
+            line += 1
+            i += 2
+            line_start = i
+        } else if ch == NEWLINE {
+            if depth == 0 && tokens > 0 {
+                if open {
+                    try! scan.docstrings.push((group_first, group_last))
+                    open = false
+                }
+                tokens = 0
+                first_async = false
+            }
+            line += 1
+            i += 1
+            line_start = i
+        } else if ch == HASH {
+            var end = i
+            while end < n && byte(&text, end) != NEWLINE { end += 1 }
+            let before = strip(&text.substring(line_start, i))
+            if not (line == 1 && i == 0 && text.starts_with("#!")) {
+                try! scan.pieces.push(Piece(number: line, kind: "hash", trailing: not before.is_empty(), text: text.substring(i + 1, end)))
+            }
+            i = end
+        } else if ch == QUOTE || ch == APOSTROPHE || is_name_start(ch) || (ch >= 0x30 && ch <= 0x39) {
+            var is_string = false
+            var kind = 0
+            var quote_at = i
+            var name = ""
+            if ch == QUOTE || ch == APOSTROPHE {
+                is_string = true
+                kind = 1
+            } else if is_name_start(ch) {
+                var end = i
+                while end < n && is_name_part(byte(&text, end)) { end += 1 }
+                name = text.substring(i, end)
+                if end < n && (byte(&text, end) == QUOTE || byte(&text, end) == APOSTROPHE) {
+                    kind = prefix_kind(&name)
+                    if kind > 0 {
+                        is_string = true
+                        quote_at = end
+                    }
+                }
+                if not is_string { i = end }
+            } else {
+                var end = i
+                while end < n && (is_name_part(byte(&text, end)) || byte(&text, end) == 0x2E) { end += 1 }
+                i = end
+            }
+            let first_line = line
+            if is_string {
+                let formatted = kind == 2 && (name.to_lowercase().contains("f") || name.to_lowercase().contains("t"))
+                i = try python_string_end(&text, quote_at, formatted, &var line, &path)
+            }
+            // Which statement this token begins matters at the first token after a header and while a
+            // documentation string is being read.
+            if awaiting {
+                awaiting = false
+                if is_string && kind == 1 {
+                    open = true
+                    group_first = first_line
+                    group_last = line
+                }
+            } else if open {
+                if is_string && kind == 1 { group_last = line } else { open = false }
+            }
+            if tokens == 0 && not is_string {
+                if name == "def" || name == "class" { in_header = true }
+                if name == "async" { first_async = true }
+            } else if tokens == 1 && first_async && name == "def" {
+                in_header = true
+            }
+            tokens += 1
+        } else {
+            if ch == 0x28 || ch == 0x5B || ch == 0x7B { depth += 1 }
+            if (ch == 0x29 || ch == 0x5D || ch == 0x7D) && depth > 0 { depth -= 1 }
+            if ch == 0x3B && depth == 0 && open {
+                try! scan.docstrings.push((group_first, group_last))
+                open = false
+            } else if open {
+                open = false
+            }
+            if awaiting { awaiting = false }
+            if ch == 0x3A && depth == 0 && in_header && not (i + 1 < n && byte(&text, i + 1) == 0x3D) {
+                in_header = false
+                awaiting = true
+            }
+            tokens += 1
+            i += 1
+        }
+    }
+    if open { try! scan.docstrings.push((group_first, group_last)) }
+    return move scan
+}
+
+// How many quotes of one kind stand at byte `at`: three, one, or none. They are read as bytes, since a
+// piece cut out of the line may end inside a character past ASCII.
+func quotes_at(line: &String, at: Int) -> Int {
+    if at < 0 || at >= line.len() { return 0 }
+    let quote = byte(&line, at)
+    if quote != QUOTE && quote != APOSTROPHE { return 0 }
+    if at + 2 < line.len() && byte(&line, at + 1) == quote && byte(&line, at + 2) == quote { return 3 }
+    return 1
+}
+
+// The text of a documentation string's lines, as the twin cuts them: each line stripped, the opening quote
+// and its prefix off the first, the closing quote off the last.
+func opening_removed(line: String) -> String {
+    var at = 0
+    while at < line.len() && byte(&line, at) < 0x80 && "rRuUbBfF".contains(line.substring(at, at + 1)) { at += 1 }
+    let quotes = quotes_at(&line, at)
+    if quotes == 0 { return line }
+    return line.substring(at + quotes, line.len())
+}
+
+func closing_removed(line: String) -> String {
+    let n = line.len()
+    if quotes_at(&line, n - 3) == 3 { return line.substring(0, n - 3) }
+    if quotes_at(&line, n - 1) == 1 { return line.substring(0, n - 1) }
+    return line
+}
+
+func python_blocks(text: &String, path: &String) -> Result<Vector<Block>, String> {
+    let scan = try python_scan(&text, &path)
+    var blocks = group(&scan.pieces)
+    let lines = newline_lines(&text)
+    for span in scan.docstrings {
+        let (first, last) = span
+        var body = Vector<Line>()
+        for number in first..last + 1 {
+            var line = strip(&lines[number - 1])
+            if number == first { line = opening_removed(line) }
+            if number == last { line = closing_removed(line) }
+            try! body.push(Line(number: number, text: line))
+        }
+        try! blocks.push(Block(lines: move body))
+    }
+    return move blocks
+}
+
+/// The blocks of comment in the file `path`, whose text is `text` with its line ends already as
+/// Python reads them (`\n`). Why it cannot be read is the error.
+public func blocks_of(path: &String, text: &String) -> Result<Vector<Block>, String> {
+    if path.ends_with(".saw") { return saw_blocks(&text, &path) }
+    if path.ends_with(".c") || path.ends_with(".h") { return c_blocks(&text, &path) }
+    if path.ends_with(".py") { return python_blocks(&text, &path) }
+    return shell_blocks(&text)
+}

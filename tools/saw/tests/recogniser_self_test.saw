@@ -17,8 +17,7 @@ func main() -> Result<Int, SystemError> {
     if arguments.len() == 4 && arguments[1] == "run" {
         texts.opener = arguments[3]
         let repository = match locate(arguments[2]) { case Ok(found) -> found, case Err(why) -> panic("{}", why) }
-        let none: Vector<String> = []
-        match run_with(&repository, &none[..], &texts) {
+        match run_with(&repository, false, &texts) {
             case Ok(status) -> { return status },
             case Err(why) -> panic("{}", why)
         }

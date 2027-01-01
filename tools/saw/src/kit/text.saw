@@ -17,35 +17,33 @@ public func read_bytes(path: Path) -> Result<Data, SystemError> {
     return try file.read()
 }
 
-/// Why a file could not be read: the system refused it, or it is not text.
-public enum ReadError {
-    case Io(error: SystemError)
-    case NotText(path: String, offset: Int)
+/// A file that is not text: byte `offset` of it is no UTF-8.
+public struct NotText {
+    path: String
+    offset: Int
 }
 
-extension ReadError: Error {
+extension NotText: Error {
     func format(&self, into: &var StringBuilder) {
-        match self {
-            case Io(error) -> { try! into.append("{error}") },
-            case NotText(path, offset) -> { try! into.append("{path} is not UTF-8: byte {offset} is not text") }
-        }
+        try! into.append("{self.path} is not UTF-8: byte {self.offset} is not text")
     }
 }
 
 /// The whole of the file at `path` as text, which it must be: bytes that are no UTF-8 are a
-/// `ReadError.NotText`, as Python's `open` refuses them.
-public func read_strict(path: Path) -> Result<String, ReadError> {
-    let bytes = try read_bytes(path) catch { return ReadError.Io(error: error) }
+/// `NotText`, as Python's `open` refuses them.
+public func read_strict(path: Path) -> Result<String, Box<any Error>> {
+    let bytes = try read_bytes(path)
     match String.from_utf8(&bytes[..]) {
         case Ok(text) -> { return text },
-        case Err(failure) -> { return ReadError.NotText(path: path.shown(), offset: failure.offset) }
+        case Err(failure) -> { return NotText(path: path.shown(), offset: failure.offset) }
     }
 }
 
-/// The whole of the file at `path`, None when no file is there to read: nothing has the name, or a
-/// directory has it, as a submodule's does. Any other failure is an error, since a check that passed
-/// over a file it may not read would call that file clean.
-public func read_if_there(path: Path) -> Result<Data?, ReadError> {
+/// The whole of the file at `path`, None when no file is there to read: nothing has the name, a
+/// directory has it (a submodule's, or the target of a tracked link), or a path component is no
+/// directory. Any other failure is an error, since a check that passed over a file it may not read
+/// would call that file clean.
+public func read_if_there(path: Path) -> Result<Data?, Box<any Error>> {
     match read_bytes(path) {
         case Ok(bytes) -> { return bytes },
         case Err(error) -> {
@@ -53,7 +51,7 @@ public func read_if_there(path: Path) -> Result<Data?, ReadError> {
                 case NotFound -> { return None },
                 case NotDirectory -> { return None },
                 case IsDirectory -> { return None },
-                case _ -> { return ReadError.Io(error: error) }
+                case _ -> { return error }
             }
         }
     }
@@ -190,7 +188,12 @@ public func character_count(text: &String) -> Int {
 /// `text` followed by spaces up to `count` characters.
 public func pad_end(text: &String, count: Int) -> String {
     let missing = count - character_count(&text)
-    if missing <= 0 { return text.substring(0, text.len()) }
+    if missing <= 0 { return text }
     let spaces = try! " ".repeat(count: missing)
     return "{text}{spaces}"
+}
+
+/// `text` with each `\r\n` and each lone `\r` made `\n`, as Python's `read_text` hands a file over.
+public func translate_newlines(text: &String) -> String {
+    text.replace("\r\n", "\n").replace("\r", "\n")
 }

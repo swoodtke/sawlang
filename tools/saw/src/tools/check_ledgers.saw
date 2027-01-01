@@ -1,10 +1,11 @@
 //! The union-merged ledgers' row ids are unique, and each ledger is listed (the twin of
 //! `tools/check_ledgers.py`).
 
+import arguments.{Argument, Arguments, GivenArguments}
 import regex.{Regex, Syntax}
-import sawtools.kit.report.{record, refuse}
+import sawtools.kit.report.{record}
 import sawtools.kit.repository.{Repository}
-import sawtools.kit.text.{ReadError, character_count, fields, file_lines, first_characters, read_strict}
+import sawtools.kit.text.{character_count, fields, file_lines, first_characters, read_strict}
 
 // How much of a doubled row the gate's summary shows: it keeps few bytes of a failure's words, and both
 // rows have to fit in them.
@@ -26,23 +27,18 @@ struct Row {
     line: String
 }
 
-/// The usage of `sawtools check-ledgers`, as it is told after a wrong command line.
-public func usage() -> String {
-    "usage:
-    sawtools check-ledgers            # refuse a row id carried twice, naming both rows
-    sawtools check-ledgers --count    # the rows of each ledger"
+/// What `check-ledgers` reads from its command line.
+public struct Keys {
+    count: Argument<Bool>
 }
 
-/// What `sawtools check-ledgers --help` prints.
-public func help() -> String {
-    "{usage()}
+extension Keys: NoCopy {}
 
-A union merge keeps both texts of a row that one side edited beside the place the other appended,
-and the row id then stands twice. This names both rows. It also refuses a ledger that .gitattributes
-merges by union and this tool does not list, and one it lists that .gitattributes does not merge by
-union.
-
-  -h, --help   print this text"
+/// The command `check-ledgers`, with the key of its option.
+public func declare() -> (Arguments, Keys) {
+    var command = Arguments("check-ledgers", "Checks that each row id of the union-merged ledgers stands once, and that each of those ledgers is listed.")
+    let count = command.flag("--count", "print the rows of each ledger and check nothing else")
+    return (move command, Keys(count: count))
 }
 
 // The ledgers `.gitattributes` merges by union, each with the shape of its rows: a markdown table row's
@@ -54,7 +50,7 @@ func ledgers() -> Vector<Ledger> {
 }
 
 // Every row of `ledger`, with its line number and text.
-func ledger_rows(repository: &Repository, ledger: &Ledger, table_row: &Regex) -> Result<Vector<Row>, ReadError> {
+func ledger_rows(repository: &Repository, ledger: &Ledger, table_row: &Regex) -> Result<Vector<Row>, Box<any Error>> {
     let text = try read_strict(repository.path(&ledger.path))
     let lines = file_lines(&text)
     var rows = Vector<Row>()
@@ -84,7 +80,7 @@ func ledger_rows(repository: &Repository, ledger: &Ledger, table_row: &Regex) ->
 }
 
 func clipped(line: &String) -> String {
-    if character_count(&line) <= CLIP { return line.substring(0, line.len()) }
+    if character_count(&line) <= CLIP { return line }
     return "{first_characters(&line, CLIP)}..."
 }
 
@@ -114,7 +110,7 @@ func duplicate_rows(path: &String, rows: &Vector<Row>) -> Vector<String> {
 }
 
 // The paths `.gitattributes` marks `merge=union`, in order.
-func union_paths(repository: &Repository) -> Result<Vector<String>, ReadError> {
+func union_paths(repository: &Repository) -> Result<Vector<String>, Box<any Error>> {
     let text = try read_strict(repository.path(&".gitattributes"))
     var marked = Vector<String>()
     for line in file_lines(&text) {
@@ -131,7 +127,7 @@ func union_paths(repository: &Repository) -> Result<Vector<String>, ReadError> {
 }
 
 // The union-merged paths are exactly the ledgers.
-func listing_failures(repository: &Repository, wanted: &Vector<Ledger>) -> Result<Vector<String>, ReadError> {
+func listing_failures(repository: &Repository, wanted: &Vector<Ledger>) -> Result<Vector<String>, Box<any Error>> {
     let marked = try union_paths(&repository)
     var failures = Vector<String>()
     for path in marked {
@@ -151,18 +147,10 @@ func listing_failures(repository: &Repository, wanted: &Vector<Ledger>) -> Resul
     return move failures
 }
 
-/// Runs `sawtools check-ledgers ARGUMENTS` over `repository`: the exit status, 0 when every ledger is
-/// listed and carries each row id once.
-public func run(repository: &Repository, arguments: &[String]) -> Result<Int, ReadError> {
-    if arguments.len() == 1 && (arguments[0] == "-h" || arguments[0] == "--help") {
-        print(help())
-        return 0
-    }
-    let count = arguments.len() == 1 && arguments[0] == "--count"
-    if arguments.len() > 0 && not count {
-        let wrong = if arguments[0].starts_with("-") { "unknown option: {arguments[0]}" } else { "unexpected argument: {arguments[0]}" }
-        return refuse(&"sawtools check-ledgers: {wrong}", &usage())
-    }
+/// Runs `sawtools check-ledgers` over `repository`: the exit status, 0 when every ledger is listed and
+/// carries each row id once.
+public func run(repository: &Repository, given: &GivenArguments, keys: &Keys) -> Result<Int, Box<any Error>> {
+    let count = given.value(keys.count)
     // `\d` is not read, so the digits are a set: `^\| ([A-Z]\d+) \|`.
     let table_row = try! Regex(#"^\| [A-Z][0-9]+ \|"#, Syntax.Extended)
     let wanted = ledgers()
@@ -190,7 +178,7 @@ public func run(repository: &Repository, arguments: &[String]) -> Result<Int, Re
     }
     for failure in failures {
         print(failure)
-        try record(&failure) catch { return ReadError.Io(error: error) }
+        try record(&failure)
     }
     let verdict = if failures.is_empty() { "ok" } else { "FAIL ({failures.len()})" }
     print("ledgers: {verdict}: {wanted.len()} union-merged ledgers, each row id once")

@@ -1,0 +1,478 @@
+//! The mechanically detectable rules of CLAUDE.md "Code comments", checked over every tracked comment and
+//! Python docstring against a baseline that may only shrink (the twin of `tools/commentlint.py`).
+
+import arguments.{Argument, Arguments, GivenArguments}
+import regex.{Regex, Syntax}
+import sawtools.kit.git.{at_base, tracked_files}
+import sawtools.kit.repository.{Repository}
+import sawtools.kit.text.{decode_lossy, read_bytes, read_if_there, strip, translate_newlines}
+import sawtools.tools.commentrules.{check_blocks, normalise, rule_names}
+import sawtools.tools.commentsources.{blocks_of, newline_lines}
+import std.data.{Data}
+import std.file.{File}
+
+func baseline_path() -> String {
+    "tools/commentlint_baseline.tsv"
+}
+
+func allowlist_path() -> String {
+    "tools/commentlint_allow.tsv"
+}
+
+/// What `commentlint` reads from its command line.
+public struct Keys {
+    write_baseline: Argument<Bool>
+    all: Argument<Bool>
+    rule: Argument<String?>
+}
+
+extension Keys: NoCopy {}
+
+/// The command `commentlint`, with the keys of its options.
+public func declare() -> (Arguments, Keys) {
+    var command = Arguments("commentlint", "Checks the code comments of the tracked files against the rules of CLAUDE.md. A finding recorded in the baseline passes, a new one fails, and so does a fixed one until the baseline is written again.")
+    let write_baseline = command.flag("--write-baseline", "record today's findings as the baseline, which only falls")
+    let all = command.flag("--all", "print every finding that the allowlist does not excuse, and the count of each rule")
+    let rule = command.option<String>("--rule", "RULE", "with --all, only the findings of this rule")
+    return (move command, Keys(write_baseline: write_baseline, all: all, rule: rule))
+}
+
+// The files that are scanned, each pattern with why: every pattern has to match at least one file.
+func includes() -> Vector<(String, String)> {
+    [("^compiler/[^/]+/src/.*\\.saw$", "each compiler stage's Saw source"),
+     ("^compiler/driver/.*\\.saw$", "the sawc driver's Saw source"),
+     ("^std/.*\\.saw$", "the standard library"),
+     ("^runtime/.*\\.saw$", "the runtime's Saw-authored seam bodies"),
+     ("^blade/src/.*\\.saw$", "the Blade package manager"),
+     ("^libs/[^/]+/src/.*\\.saw$", "the real library packages"),
+     ("^runtime/.*\\.(c|h)$", "the runtime's C shim"),
+     ("^(tools|compiler/tools|compiler/tests)/.*\\.py$", "the Python tooling and test runners"),
+     ("^tools/.*\\.sh$", "the shell tooling"),
+     ("^build\\.sh$", "the gate's entry point")]
+}
+
+func excluded(path: &String) -> Bool {
+    if path.ends_with(".saw") {
+        let parts = try! path.split("/")
+        for at in 0..parts.len() - 1 { if parts[at] == "tests" { return true } }
+    }
+    return path.starts_with("compiler/tests/grammar/") && not path.ends_with(".py")
+}
+
+// Python's `repr` of a pattern, which holds no quote: single quotes, each backslash doubled.
+func shown_pattern(pattern: &String) -> String {
+    "'{pattern.replace("\\", "\\\\")}'"
+}
+
+// The scanned paths, sorted, or the pattern that matches none.
+func select_files(tracked: &Vector<String>) -> Result<Vector<String>, String> {
+    var chosen = Vector<String>()
+    var seen = Set<String>()
+    for entry in includes() {
+        let (pattern, why) = entry
+        let regex = try! Regex(pattern, Syntax.Extended)
+        var hits = 0
+        for path in tracked {
+            if try! regex.matches(path) {
+                if excluded(&path) { continue }
+                hits += 1
+                if try! seen.insert(path) { try! chosen.push(path) }
+            }
+        }
+        if hits == 0 { return "include pattern {shown_pattern(&pattern)} ({why}) matches no file" }
+    }
+    chosen.sort()
+    return move chosen
+}
+
+// ---- findings ------------------------------------------------------------------------------------
+
+struct Located {
+    line: Int
+    rule: String
+    text: String
+}
+
+struct FileFindings {
+    path: String
+    items: Vector<Located>
+}
+
+extension FileFindings: NoCopy {}
+
+// The findings of every tracked file that has one, in the order of the files.
+struct Scan {
+    files: Int
+    findings: Vector<FileFindings>
+}
+
+extension Scan: NoCopy {}
+
+func read_source(repository: &Repository, path: &String) -> Result<String, String> {
+    let bytes = match read_bytes(repository.path(&path)) {
+        case Ok(found) -> move found,
+        case Err(error) -> { return .Err(error: "{path}: {error}") }
+    }
+    return .Ok(value: translate_newlines(&decode_lossy(&bytes)))
+}
+
+func scan(repository: &Repository) -> Result<Scan, String> {
+    let tracked = try tracked_files(&repository) catch { return "git ls-files failed: {error}" }
+    let files = try select_files(&tracked)
+    let rules = rule_names()
+    var found = Vector<FileFindings>()
+    for path in files {
+        let text = try read_source(&repository, &path)
+        let blocks = try blocks_of(&path, &text)
+        let findings = check_blocks(&blocks)
+        if not findings.is_empty() {
+            var items = Vector<Located>()
+            for finding in findings {
+                try! items.push(Located(line: finding.line, rule: rules[finding.rule], text: finding.text))
+            }
+            try! found.push(FileFindings(path: path, items: move items))
+        }
+    }
+    return Scan(files: files.len(), findings: move found)
+}
+
+// ---- the allowlist and the baseline ---------------------------------------------------------------
+
+struct Excuse {
+    number: Int
+    path: String
+    rule: String
+    text: String
+}
+
+// The rows of the allowlist, and what is wrong with it.
+struct Allowed {
+    rows: Vector<Excuse>
+    errors: Vector<String>
+}
+
+extension Allowed: NoCopy {}
+
+func parse_allowlist(text: &String) -> Allowed {
+    var allowed = Allowed(rows: Vector<Excuse>(), errors: Vector<String>())
+    let lines = newline_lines(&text)
+    for at in 0..lines.len() {
+        let line = lines[at]
+        if strip(&line).is_empty() || line.starts_with("#") { continue }
+        let parts = try! line.split("\t")
+        var whole = parts.len() == 4
+        if whole { for part in parts { if strip(&part).is_empty() { whole = false } } }
+        if not whole {
+            try! allowed.errors.push("commentlint: allowlist line {at + 1} is not PATH<TAB>RULE<TAB>TEXT<TAB>REASON")
+            continue
+        }
+        try! allowed.rows.push(Excuse(number: at + 1, path: parts[0], rule: parts[1], text: parts[2]))
+    }
+    return move allowed
+}
+
+// The text of a file that is part of the repository, None when it is not there.
+func read_optional(repository: &Repository, name: &String) -> Result<String?, String> {
+    let bytes = try read_if_there(repository.path(&name)) catch { return .Err(error: "{name}: {error}") }
+    guard let data = bytes else { return .Ok(value: None) }
+    return .Ok(value: translate_newlines(&decode_lossy(&data)))
+}
+
+func load_allowlist(repository: &Repository) -> Result<Allowed, String> {
+    guard let text = try read_optional(&repository, &allowlist_path()) else {
+        return Allowed(rows: Vector<Excuse>(), errors: Vector<String>())
+    }
+    return parse_allowlist(&text)
+}
+
+// The findings that no row of the allowlist excuses, and a failure for each row that excused nothing.
+func apply_allowlist(findings: &Vector<FileFindings>, rows: &Vector<Excuse>) -> (Vector<FileFindings>, Vector<String>) {
+    var used = Vector<Bool>()
+    for _ in 0..rows.len() { try! used.push(false) }
+    var kept = Vector<FileFindings>()
+    for file in findings {
+        var keep = Vector<Located>()
+        for item in file.items {
+            var hit = -1
+            for at in 0..rows.len() {
+                if rows[at].path == file.path && rows[at].rule == item.rule && item.text.contains(rows[at].text) {
+                    hit = at
+                    break
+                }
+            }
+            if hit >= 0 {
+                used[hit] = true
+            } else {
+                try! keep.push(Located(line: item.line, rule: item.rule, text: item.text))
+            }
+        }
+        if not keep.is_empty() { try! kept.push(FileFindings(path: file.path, items: move keep)) }
+    }
+    var stale = Vector<String>()
+    for at in 0..rows.len() {
+        if not used[at] { try! stale.push("commentlint: allowlist row {rows[at].number} matches nothing") }
+    }
+    return (move kept, move stale)
+}
+
+// A count for each (path, rule, comment text): the form of the baseline and of what a scan finds.
+struct Entry {
+    path: String
+    rule: String
+    text: String
+    count: Int
+}
+
+struct Table {
+    entries: Vector<Entry>
+    index: Map<String, Int>
+}
+
+extension Table: NoCopy {}
+
+func new_table() -> Table {
+    Table(entries: Vector<Entry>(), index: {:})
+}
+
+func key_of(path: &String, rule: &String, text: &String) -> String {
+    "{path}\0{rule}\0{text}"
+}
+
+// Gives the key `count`, or adds to what it has.
+func table_put(table: &var Table, path: &String, rule: &String, text: &String, count: Int, adding: Bool) {
+    let key = key_of(&path, &rule, &text)
+    if let at = table.index.get(&key) {
+        table.entries[at].count = if adding { table.entries[at].count + count } else { count }
+    } else {
+        table.index[key] = table.entries.len()
+        try! table.entries.push(Entry(path: path, rule: rule,
+                                      text: text, count: count))
+    }
+}
+
+func table_count(table: &Table, key: &String) -> Int {
+    if let at = table.index.get(&key) { return table.entries[at].count }
+    return 0
+}
+
+// The entries in the order of (path, rule, text), which is the order of their keys.
+func sorted_entries(table: &Table) -> Vector<Entry> {
+    var out = Vector<Entry>()
+    for entry in table.entries {
+        try! out.push(Entry(path: entry.path, rule: entry.rule,
+                            text: entry.text, count: entry.count))
+    }
+    out.sort_by_key { entry in key_of(&entry.path, &entry.rule, &entry.text) }
+    return move out
+}
+
+func count_findings(findings: &Vector<FileFindings>) -> Table {
+    var table = new_table()
+    for file in findings {
+        for item in file.items { table_put(&var table, &file.path, &item.rule, &normalise(&item.text), 1, true) }
+    }
+    return move table
+}
+
+func total(table: &Table) -> Int {
+    var sum = 0
+    for entry in table.entries { sum += entry.count }
+    return sum
+}
+
+// The baseline's rows: each line PATH, RULE, COUNT, TEXT apart by tabs, a later row for a key winning.
+func parse_baseline(text: &String) -> Result<Table, String> {
+    var table = new_table()
+    for line in newline_lines(&text) {
+        if strip(&line).is_empty() || line.starts_with("#") { continue }
+        let parts = try! line.split("\t")
+        if parts.len() != 4 { return "the baseline holds a line that is not PATH<TAB>RULE<TAB>COUNT<TAB>TEXT: {line}" }
+        guard let count = parts[2].trim().to_int() else { return "the baseline holds a count that is no number: {line}" }
+        table_put(&var table, &parts[0], &parts[1], &parts[3], count, false)
+    }
+    return move table
+}
+
+func baseline_text(current: &Table) -> String {
+    var out = StringBuilder()
+    try! out.append("# Comment-lint baseline: one row per distinct finding, PATH RULE COUNT TEXT.\n")
+    try! out.append("# Counts may only fall; tools/commentlint.py --write-baseline lowers them\n")
+    try! out.append("# and refuses a rise, and the step compares this file with the base revision's.\n")
+    for entry in sorted_entries(&current) {
+        if entry.count != 0 { try! out.append("{entry.path}\t{entry.rule}\t{entry.count}\t{entry.text}\n") }
+    }
+    return out.build()
+}
+
+// ---- the comparisons --------------------------------------------------------------------------------
+
+// A failure for every key whose count is off its baseline's.
+func compare_baseline(current: &Table, baseline: &Table, findings: &Vector<FileFindings>) -> Vector<String> {
+    var failures = Vector<String>()
+    var hint = false
+    var keys = Vector<String>()
+    var seen = Set<String>()
+    for entry in current.entries {
+        let key = key_of(&entry.path, &entry.rule, &entry.text)
+        if try! seen.insert(key) { try! keys.push(key) }
+    }
+    for entry in baseline.entries {
+        let key = key_of(&entry.path, &entry.rule, &entry.text)
+        if try! seen.insert(key) { try! keys.push(key) }
+    }
+    keys.sort()
+    for key in keys {
+        let cur = table_count(&current, &key)
+        let base = table_count(&baseline, &key)
+        let parts = try! key.split("\0")
+        let path = parts[0]
+        let rule = parts[1]
+        let text = parts[2]
+        if cur > base {
+            for file in findings {
+                if file.path != path { continue }
+                for item in file.items {
+                    if item.rule == rule && normalise(&item.text) == text {
+                        try! failures.push("commentlint: {path}:{item.line}: {rule}: {item.text}")
+                    }
+                }
+            }
+            hint = true
+        } else if cur < base {
+            try! failures.push("commentlint: {path} has {cur} {rule} finding(s) for \"{text}\", the baseline records {base}: run tools/commentlint.py --write-baseline")
+        }
+    }
+    if hint { try! failures.push("commentlint: reword the comment, or justify it in tools/commentlint_allow.tsv") }
+    return move failures
+}
+
+// The keys that writing the baseline would raise.
+func rise_refusals(current: &Table, baseline: &Table) -> Vector<String> {
+    var out = Vector<String>()
+    for entry in sorted_entries(&current) {
+        let was = table_count(&baseline, &key_of(&entry.path, &entry.rule, &entry.text))
+        if entry.count > was {
+            try! out.push("commentlint: {entry.path} {entry.rule} \"{entry.text}\" would rise from {was} to {entry.count}")
+        }
+    }
+    return move out
+}
+
+// A failure for every key whose count in the working baseline is above the base revision's.
+func base_rise_failures(base: &Table, working: &Table) -> Vector<String> {
+    var out = Vector<String>()
+    for entry in sorted_entries(&working) {
+        if entry.count > table_count(&base, &key_of(&entry.path, &entry.rule, &entry.text)) {
+            try! out.push("commentlint: the baseline rises at {entry.path} {entry.rule} \"{entry.text}\"; a new exception goes in tools/commentlint_allow.tsv with its reason")
+        }
+    }
+    return move out
+}
+
+// ---- the command --------------------------------------------------------------------------------------
+
+func load_baseline(repository: &Repository) -> Result<Table, String> {
+    guard let text = try read_optional(&repository, &baseline_path()) else { return new_table() }
+    return parse_baseline(&text)
+}
+
+// What a scan leaves after the allowlist, with what is wrong with the allowlist.
+struct Scanned {
+    files: Int
+    findings: Vector<FileFindings>
+    errors: Vector<String>
+    stale: Vector<String>
+}
+
+extension Scanned: NoCopy {}
+
+// The scan and the allowlist applied to it, or the sentence to print for what cannot be scanned.
+func scanned(repository: &Repository) -> Result<Scanned, String> {
+    let found = try scan(&repository)
+    let allowed = try load_allowlist(&repository)
+    let (kept, stale) = apply_allowlist(&found.findings, &allowed.rows)
+    return Scanned(files: found.files, findings: move kept, errors: allowed.errors.copy(), stale: move stale)
+}
+
+func write_baseline(repository: &Repository) -> Result<Int, String> {
+    let found = try scanned(&repository)
+    let current = count_findings(&found.findings)
+    if let text = try read_optional(&repository, &baseline_path()) {
+        let refused = rise_refusals(&current, &(try parse_baseline(&text)))
+        if not refused.is_empty() {
+            print(refused.join("\n"))
+            return 1
+        }
+    }
+    let file = try File.create(repository.path(&baseline_path())) catch { return "{baseline_path()}: {error}" }
+    let _ = try file.write(try! baseline_text(&current).to_data()) catch { return "{baseline_path()}: {error}" }
+    print("commentlint: wrote {current.entries.len()} baseline rows, {total(&current)} findings")
+    return 0
+}
+
+func print_all(repository: &Repository, only: String?) -> Result<Int, String> {
+    let found = try scanned(&repository)
+    let rules = rule_names()
+    var per_rule = Vector<Int>()
+    for _ in 0..rules.len() { try! per_rule.push(0) }
+    for file in found.findings {
+        for item in file.items {
+            if let wanted = only { if item.rule != wanted { continue } }
+            for at in 0..rules.len() { if rules[at] == item.rule { per_rule[at] += 1 } }
+            print("{file.path}:{item.line}: {item.rule}: {item.text}")
+        }
+    }
+    for at in 0..rules.len() {
+        if let wanted = only { if rules[at] != wanted { continue } }
+        print("{rules[at]}: {per_rule[at]}")
+    }
+    print("files scanned: {found.files}")
+    return 0
+}
+
+func check(repository: &Repository) -> Result<Int, String> {
+    let found = try scanned(&repository)
+    let current = count_findings(&found.findings)
+    let baseline = try load_baseline(&repository)
+    var rises = Vector<String>()
+    var skipped = true
+    if let base_text = at_base(&repository, &baseline_path()) {
+        match parse_baseline(&base_text) {
+            case Ok(base) -> {
+                skipped = false
+                rises = base_rise_failures(&base, &baseline)
+            },
+            case Err(_) -> {}
+        }
+    }
+    if skipped { print_error("commentlint: the base revision's baseline cannot be read, so a rise of it was not checked") }
+    var failures = Vector<String>()
+    for why in found.errors { try! failures.push(why) }
+    for why in found.stale { try! failures.push(why) }
+    for why in compare_baseline(&current, &baseline, &found.findings) { try! failures.push(why) }
+    for why in rises { try! failures.push(why) }
+    if not failures.is_empty() {
+        print(failures.join("\n"))
+        return 1
+    }
+    print("commentlint: ok, {total(&current)} baselined finding(s) in {found.files} files")
+    return 0
+}
+
+/// Runs `sawtools commentlint` over `repository`: the exit status, 0 when the findings are the baseline's.
+public func run(repository: &Repository, given: &GivenArguments, keys: &Keys) -> Result<Int, Box<any Error>> {
+    let outcome = if given.value(keys.write_baseline) {
+        write_baseline(&repository)
+    } else if given.value(keys.all) {
+        print_all(&repository, given.value(keys.rule))
+    } else {
+        check(&repository)
+    }
+    match outcome {
+        case Ok(status) -> { return status },
+        case Err(why) -> {
+            print("commentlint: {why}")
+            return 1
+        }
+    }
+}

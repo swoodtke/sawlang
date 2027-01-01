@@ -2,6 +2,8 @@
   "version": 1,
   "packages": [
     {"name": "sawtools", "root": "src"},
-    {"name": "regex", "root": "../../libs/regex/src"}
+    {"name": "regex", "root": "../../libs/regex/src"},
+    {"name": "arguments", "root": "../../libs/arguments/src"},
+    {"name": "sawlex", "root": "../../compiler/lex/src"}
   ]
 }

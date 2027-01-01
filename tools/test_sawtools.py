@@ -26,21 +26,27 @@ sys.path.insert(0, os.path.join(HERE, "saw", "tests"))
 import build  # noqa: E402
 import sawtools_cases as cases  # noqa: E402
 import gate_report  # noqa: E402
+import test_commentlint  # noqa: E402
 
 TIMEOUT = 600
-TWINS = {"check-ledgers": "check_ledgers.py", "check-citations": "check_citations.py"}
+TWINS = {"check-ledgers": "check_ledgers.py", "check-citations": "check_citations.py", "commentlint": "commentlint.py"}
 # What the Python twins import or read beside themselves.
-TWIN_FILES = ("check_ledgers.py", "check_citations.py", "gate_report.py")
+TWIN_FILES = ("check_ledgers.py", "check_citations.py", "commentlint.py", "gate_report.py")
+BASE_VARIABLE = "SAW_GATE_BASE"
 RECORD_VARIABLE = gate_report.VARIABLE
 TESTS = os.path.join(HERE, "saw", "tests")
 
 
-def environment(record=None):
-    """The environment a tool runs in: this one, with the gate's failure record named or not."""
+def environment(record=None, base=None):
+    """The environment a tool runs in: this one, with the gate's failure record named or not, and the
+    revision a patch is based on."""
     env = dict(os.environ)
     env.pop(RECORD_VARIABLE, None)
+    env.pop(BASE_VARIABLE, None)
     if record is not None:
         env[RECORD_VARIABLE] = record
+    if base is not None:
+        env[BASE_VARIABLE] = base
     return env
 
 
@@ -51,7 +57,7 @@ def execute(argv, cwd, env):
 
 
 def git(root, *args):
-    r = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", root] + list(args),
+    r = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-C", root] + list(args),
                        capture_output=True, text=True, timeout=TIMEOUT)
     if r.returncode != 0:
         raise RuntimeError("git %s failed: %s" % (" ".join(args), r.stderr.strip()))
@@ -60,14 +66,29 @@ def git(root, *args):
 def make_tree(root, case):
     """The case's files under `root`, tracked by git unless the case is no repository, and the Python
     twins beside them, untracked, where they look for their repository."""
-    for path, content in case.files.items():
-        full = os.path.join(root, path)
-        os.makedirs(os.path.dirname(full), exist_ok=True)
-        with open(full, "wb") as fh:
-            fh.write(content if isinstance(content, bytes) else content.encode("utf-8"))
+    def write(files):
+        for path, content in files.items():
+            full = os.path.join(root, path)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "wb") as fh:
+                fh.write(content if isinstance(content, bytes) else content.encode("utf-8"))
+
+    if case.base_files is not None:
+        # The revision a patch is based on: its own commit, with the files as they stood.
+        write(case.base_files)
+        git(root, "init", "-q")
+        git(root, "add", "-f", "--", *sorted(case.base_files))
+        git(root, "commit", "-q", "-m", "base")
+    write(case.files)
+    for name, target in case.links.items():
+        os.symlink(target, os.path.join(root, name))
+    for name in case.submodules:
+        os.makedirs(os.path.join(root, name), exist_ok=True)
     if not case.no_git:
         git(root, "init", "-q")
-        git(root, "add", "-f", "--", *sorted(case.files))
+        git(root, "add", "-f", "--", *sorted(case.files), *sorted(case.links))
+        for name in case.submodules:
+            git(root, "update-index", "--add", "--cacheinfo", "160000,%s,%s" % ("1" * 40, name))
     for path in case.deleted:
         os.remove(os.path.join(root, path))
     for name in case.odd_names:
@@ -128,7 +149,8 @@ def read_record(path):
 def real_tree(binary, failures, counts, workdir):
     """Each tool over this checkout, by the twin and by the Saw tool, with the root named and not."""
     runs = (("check-ledgers", []), ("check-ledgers", ["--count"]), ("check-citations", []),
-            ("check-citations", ["--list"]))
+            ("check-citations", ["--list"]), ("commentlint", []), ("commentlint", ["--all"]),
+            ("commentlint", ["--all", "--rule", "refs.position"]))
     for tool, args in runs:
         label = "the real tree, %s" % " ".join([tool] + args)
         python = execute(twin(REPO, tool) + args, workdir, environment())
@@ -147,18 +169,30 @@ def one_case(binary, case, workdir, failures, counts):
     if case.shut and os.geteuid() == 0:
         counts["cases left out, since root reads every file"] = counts.get("cases left out, since root reads every file", 0) + 1
         return
-    with tempfile.TemporaryDirectory(prefix="sawtools-case-") as root:
+    with tempfile.TemporaryDirectory(prefix="sawtools-case-") as parent:
+        # Each tool has a tree of its own, since one may write a file the other then reads.
+        root, saw_root = os.path.join(parent, "python"), os.path.join(parent, "saw")
+        os.makedirs(root)
+        os.makedirs(saw_root)
         make_tree(root, case)
+        make_tree(saw_root, case)
         python_record = os.path.join(workdir, "python.record")
         saw_record = os.path.join(workdir, "saw.record")
         for path in (python_record, saw_record):
             if os.path.exists(path):
                 os.remove(path)
+        base = "HEAD" if case.base_files is not None else None
         python = execute(twin(root, case.tool) + list(case.args), workdir,
-                         environment(python_record if case.records else None))
+                         environment(python_record if case.records else None, base))
         ours_recorded = case.records or case.unread
-        ours = execute(saw(binary, root, case.tool) + list(case.args), workdir,
-                       environment(saw_record if ours_recorded else None))
+        ours = execute(saw(binary, saw_root, case.tool) + list(case.args), workdir,
+                       environment(saw_record if ours_recorded else None, base))
+        written = [read_record(os.path.join(r, "tools", "commentlint_baseline.tsv")) for r in (root, saw_root)]
+    if case.tool == "commentlint" and case.differs is None and written[0] != written[1]:
+        differ(failures, label, "the baseline file", repr(written[0]), repr(written[1]))
+    for name, wanted in case.writes.items():
+        if wanted not in written[1].decode("utf-8", "replace"):
+            failures.append("%s: the Saw tool's baseline file lacks %r:\n%s" % (label, wanted, show(written[1].decode("utf-8", "replace"))))
     # The verdict the case is for, held to the Saw tool whatever its twin does.
     if ours[0] != case.status:
         failures.append("%s: the Saw tool exits %d, and the case needs %d:\n%s%s" % (label, ours[0], case.status,
@@ -176,6 +210,9 @@ def one_case(binary, case, workdir, failures, counts):
     elif case.differs is not None:
         if python[0] != case.differs:
             failures.append("%s: the twin exits %d, and the case says %d" % (label, python[0], case.differs))
+        if case.refusal and ("usage" not in ours[2] or ours[1]):
+            failures.append("%s: a refusal tells its usage on standard error and nothing on standard output: %r %r"
+                            % (label, ours[2], ours[1]))
     elif case.refusal:
         if python[0] != ours[0]:
             differ(failures, label, "the status", str(python[0]), str(ours[0]))
@@ -192,6 +229,29 @@ def one_case(binary, case, workdir, failures, counts):
     counts["broken cases"] = counts.get("broken cases", 0) + 1
 
 
+# Where a case of tools/test_commentlint.py is put, so that the tool scans it: by its file's extension.
+LINT_HOMES = {".saw": "std/", ".c": "runtime/", ".py": "tools/", ".sh": "tools/"}
+
+
+def commentlint_rules(binary, failures, counts):
+    """Each case of tools/test_commentlint.py, which the twin is held to, over a tree of its own: the findings
+    that `commentlint --all` lists are those the case names, and no other."""
+    for name, path, source, wanted in test_commentlint.CASES:
+        home = LINT_HOMES[os.path.splitext(path)[1]] + path
+        case = cases.Case(name, "commentlint", cases.lint({home: source}))
+        with tempfile.TemporaryDirectory(prefix="sawtools-rules-") as root:
+            make_tree(root, case)
+            status, out, err = execute([binary, "--root", root, "commentlint", "--all"], "/", environment())
+        found = []
+        for line in out.splitlines():
+            match = re.match(r"^%s:(\d+): ([a-z.]+): " % re.escape(home), line)
+            if match:
+                found.append((int(match.group(1)), match.group(2)))
+        if status != 0 or found != wanted:
+            failures.append("commentlint, the case %r: wants %s, finds %s (status %d, %s)" % (name, wanted, found, status, err))
+        counts["rule cases of the twin's test"] = counts.get("rule cases of the twin's test", 0) + 1
+
+
 def helps(binary, failures, counts):
     """What a person asks the program: its help, a command's, and the refusals."""
     for tool, args in cases.HELP_ARGUMENTS:
@@ -200,11 +260,11 @@ def helps(binary, failures, counts):
             failures.append("sawtools %s %s: status %d, output %r, error %r" % (tool, " ".join(args), status, out[:60], err))
     for args in (["--help"], ["-h"]):
         status, out, err = execute([binary] + args, "/", environment())
-        if status != 0 or "check-ledgers" not in out or "check-citations" not in out or err:
+        if status != 0 or "check-ledgers" not in out or "check-citations" not in out or "commentlint" not in out or err:
             failures.append("sawtools %s: status %d, output %r, error %r" % (" ".join(args), status, out[:60], err))
-    refused = (([], "no command given"), (["bogus"], "unknown command: bogus"), (["--bogus"], "unknown option: --bogus"),
-               (["--root"], "--root wants a directory"), (["--root", "/no/such/directory", "check-ledgers"], "is not a directory"),
-               (["bogus", "--help"], "unknown command"))
+    refused = (([], "a command is missing"), (["bogus"], "no command bogus"), (["--bogus"], "no option --bogus"),
+               (["--root"], "--root needs a value"), (["--root", "/no/such/directory", "check-ledgers"], "is not a directory"),
+               (["bogus", "--help"], "no command bogus"))
     for args, words in refused:
         status, out, err = execute([binary] + args, "/", environment())
         if status != 2 or out or words not in err or ("usage:" not in err and "directory" not in err):
@@ -243,14 +303,18 @@ def test_program(name):
     source = os.path.join(TESTS, name + ".saw")
     out = os.path.join(build.BUILD_DIR, "sawtools-tests", name)
     key = out + ".key"
+    digest = hashlib.sha256(build.sawtools_key(seed).encode("utf-8"))
+    # The lexer is compiled into a test that imports it, and is no part of the tools themselves.
+    build._hash_tree(digest, os.path.join(REPO, "compiler", "lex", "src"))
     with open(source, "rb") as fh:
-        wanted = hashlib.sha256(build.sawtools_key(seed).encode("utf-8") + fh.read()).hexdigest()
+        digest.update(fh.read())
+    wanted = digest.hexdigest()
     if os.path.exists(out) and os.path.exists(key):
         with open(key) as fh:
             if fh.read().strip() == wanted:
                 return out, ""
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    r = subprocess.run(build.sawtools_command(seed, source, out, "-O0"), cwd=REPO, capture_output=True, text=True,
+    r = subprocess.run(build.sawtools_command(seed, source, out, "-O0", build.SAWTOOLS_TEST_PACKAGES), cwd=REPO, capture_output=True, text=True,
                        timeout=build.LINK_TIMEOUT)
     if r.returncode != 0:
         return None, "the seed does not build tests/%s.saw: %s" % (name, (r.stdout + r.stderr).strip())
@@ -339,6 +403,55 @@ def built_by_the_seed(failures, counts):
                 setattr(build, name, value)
 
 
+# Saw files broken on purpose for the scanner of comments: each has a `//` in a place that is no comment, or
+# a documentation comment, so that a scanner that is wrong fails over it. `naive` sees a comment where two
+# slashes stand, `forget` finds none and `shifted` puts every column one too far.
+LEXER_FIXTURES = {
+    "string.saw": 'let url = "https://example.org"\n',
+    "raw.saw": 'let url = #"a // b "quoted" c"#\n',
+    "interpolation.saw": 'let a = "{if e { "\\"//\\"" } else { t }}"\n',
+    "doc.saw": "/// a doc comment\nfunc f() {}\n",
+    "module.saw": "//! a module comment\nfunc g() {}\n",
+    "plain.saw": "// plain\nlet x = 1 // trailing\n",
+}
+# What each wrong scanner has to get wrong: a fixture that it fails over.
+LEXER_MUTANTS = {"naive": ("string.saw", "raw.saw", "interpolation.saw"), "forget": ("doc.saw", "module.saw"),
+                 "shifted": ("doc.saw", "module.saw", "plain.saw")}
+
+
+def comments_against_lexer(failures, counts):
+    """The kit's scanner of comments against the compiler's lexer over every tracked .saw file that the lexer
+    accepts, and over files broken on purpose that make a scanner that is wrong fail."""
+    program, why = test_program("comments_vs_lexer")
+    if program is None:
+        failures.append(why)
+        return
+    tracked = subprocess.run(["git", "ls-files", "-z", "*.saw"], cwd=REPO, capture_output=True, timeout=TIMEOUT, check=True)
+    names = [os.path.join(REPO, n.decode("utf-8", "replace")) for n in tracked.stdout.split(b"\0") if n]
+    with tempfile.TemporaryDirectory(prefix="sawtools-lexer-") as work:
+        listing = os.path.join(work, "list")
+        with open(listing, "w") as fh:
+            fh.write("\n".join(names) + "\n")
+        status, out, err = execute([program, "check", listing], "/", environment())
+        if status != 0:
+            failures.append("the scanner of comments disagrees with the lexer: status %d\n%s%s" % (status, show(out), err))
+        counts["tracked .saw files held to the lexer"] = counts.get("tracked .saw files held to the lexer", 0) + len(names)
+        print("comments_vs_lexer: %s" % out.strip().splitlines()[-1] if out.strip() else "comments_vs_lexer: no output", file=sys.stderr)
+        for name, text in LEXER_FIXTURES.items():
+            with open(os.path.join(work, name), "w") as fh:
+                fh.write(text)
+        for mode in ("check",) + tuple(LEXER_MUTANTS):
+            for name in LEXER_FIXTURES:
+                fixture = os.path.join(work, name + ".list")
+                with open(fixture, "w") as fh:
+                    fh.write(os.path.join(work, name) + "\n")
+                status, out, err = execute([program, mode, fixture], "/", environment())
+                wrong = mode != "check" and name in LEXER_MUTANTS[mode]
+                if status != (1 if wrong else 0):
+                    failures.append("the %s scanner over %s: status %d, wants %d\n%s%s" % (mode, name, status, 1 if wrong else 0, show(out), err))
+                counts["files broken on purpose"] = counts.get("files broken on purpose", 0) + 1
+
+
 def record_bytes(failures, counts):
     """The failure record the kit writes is, byte for byte, `gate_report.line`'s."""
     program, why = test_program("record_line")
@@ -362,12 +475,14 @@ def run():
         return [why], counts
     with tempfile.TemporaryDirectory(prefix="sawtools-work-") as workdir:
         real_tree(binary, failures, counts, workdir)
-        for case in cases.LEDGER_CASES + cases.CITATION_CASES:
+        for case in cases.LEDGER_CASES + cases.CITATION_CASES + cases.COMMENT_CASES:
             one_case(binary, case, workdir, failures, counts)
+    commentlint_rules(binary, failures, counts)
     helps(binary, failures, counts)
     root_by_place(binary, failures, counts)
     recogniser_self_test(failures, counts)
     record_bytes(failures, counts)
+    comments_against_lexer(failures, counts)
     a_broken_recogniser_stops_the_check(failures, counts)
     built_by_the_seed(failures, counts)
     return failures, counts

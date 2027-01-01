@@ -75,11 +75,3 @@ public func record(text: &String) -> Result<Void, SystemError> {
     let _ = try file.write(try! line(&text).to_data())
     return
 }
-
-/// Tells the person on standard error what was wrong with the command line and how to write it, and
-/// gives the status of a refused command line.
-public func refuse(wrong: &String, usage: &String) -> Int {
-    print_error("{wrong}")
-    print_error("{usage}")
-    return 2
-}

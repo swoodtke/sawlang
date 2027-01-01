@@ -61,11 +61,11 @@ interpreter, and `./build.sh test` makes it when absent. ALWAYS use it:
 ```
 The Makefile calls bare `python3`; activate the venv to make that the venv's.
 
-Two of the tools are also written in Saw, in `tools/saw/`: `check_ledgers.py` and
-`check_citations.py`. `python compiler/tools/build.py --sawtools` builds the program
-(`.build/sawtools check-ledgers`, `check-citations`) with the seed, and the `sawtools`
-step of `compiler/tests/run.py` holds each to its Python twin and to trees broken on
-purpose. The Python ones still judge the gate.
+Three of the tools are also written in Saw, in `tools/saw/`: `check_ledgers.py`,
+`check_citations.py` and `commentlint.py`. `python compiler/tools/build.py --sawtools` builds the program
+(`.build/sawtools check-ledgers`, `check-citations`, `commentlint`) with the seed, and the `sawtools`
+step of `compiler/tests/run.py` holds each to its Python twin and to trees broken on purpose. The Python
+ones still judge the gate.
 
 ## Linux (SL-536)
 Linux builds run in the `sawlang-linux` Lima VM (`tools/lima/sawlang-linux.yaml`:

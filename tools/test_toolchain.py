@@ -24,6 +24,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -356,6 +357,70 @@ def test_step3_fetch_ignores_callers_repository(tmp):
           git_in(theirs, "status", "--porcelain"))
 
 
+def test_step3_fetches_side_by_side(tmp):
+    print("step 3: several runs that fetch the same commit into one cache")
+    import toolchain
+
+    upstream = os.path.join(tmp, "upstream")
+    make_checkout(tmp, "upstream")
+    git_in(upstream, "init", "--quiet")
+    git_in(upstream, "add", "-f", "bin/sawc")
+    git_in(upstream, "commit", "--quiet", "-m", "toolchain")
+    sha = git_in(upstream, "rev-parse", "HEAD").strip()
+    cache = os.path.join(tmp, "cache")
+    dest = os.path.join(cache, sha)
+    env = {"PATH": os.environ["PATH"], "SAW_TOOLCHAIN_CACHE": cache}
+    old_url, real_rename = toolchain.UPSTREAM_URL, os.rename
+    toolchain.UPSTREAM_URL = "file://" + upstream
+
+    # Each run waits at its rename for the others, so all but one come second.
+    runs = 4
+    gate = threading.Barrier(runs, timeout=120)
+
+    def rename_together(src, dst):
+        if str(src).endswith(toolchain.PARTIAL):
+            gate.wait()
+        real_rename(src, dst)
+
+    answers = []
+
+    def fetch():
+        try:
+            answers.append(toolchain._fetch(sha, env))
+        except Exception as e:
+            answers.append(repr(e))
+
+    try:
+        # Not a day old: another run's, which stays. The older one goes.
+        os.makedirs(os.path.join(cache, sha + ".young" + toolchain.PARTIAL))
+        old = os.path.join(cache, sha + ".old" + toolchain.PARTIAL)
+        os.makedirs(old)
+        os.utime(old, (1, 1))
+        os.rename = rename_together
+        threads = [threading.Thread(target=fetch) for _ in range(runs)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        os.rename = real_rename
+        check("each run has the checkout", answers == [dest] * runs, repr(answers))
+        check("the checkout is whole", os.path.isfile(os.path.join(dest, "bin", "sawc")))
+        check("nothing but the young run's is left beside it",
+              sorted(os.listdir(cache)) == [sha, sha + ".young" + toolchain.PARTIAL], repr(os.listdir(cache)))
+
+        # What stands there is no checkout: said, not taken.
+        shutil.rmtree(dest)
+        os.makedirs(os.path.join(dest, "something else"))
+        try:
+            detail = toolchain._fetch(sha, env)
+        except ToolchainError as e:
+            detail = str(e)
+        check("a directory that is no checkout is named", "remove it" in detail and dest in detail, detail)
+    finally:
+        os.rename = real_rename
+        toolchain.UPSTREAM_URL = old_url
+
+
 def test_step3_fetch_ignores_persons_settings(tmp):
     print("step 3: a fetch under a person's git settings")
     import toolchain
@@ -543,6 +608,7 @@ TESTS = [
     test_step2_has_no_sources,
     test_step3_cache_hit,
     test_step3_fetch_ignores_callers_repository,
+    test_step3_fetches_side_by_side,
     test_step3_fetch_ignores_persons_settings,
     test_step3_missing_prereq,
     test_step4_refusal,

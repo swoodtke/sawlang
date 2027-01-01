@@ -1,12 +1,12 @@
 //! The stale-citation lint and the committed-conflict-marker check (the twin of
 //! `tools/check_citations.py`).
 
+import arguments.{Argument, Arguments, GivenArguments}
 import regex.{Regex, Syntax}
-import sawtools.kit.report.{refuse}
 import sawtools.kit.repository.{Repository}
-import sawtools.kit.text.{ReadError, decode_lossy, first_characters, pad_end, python_lines, read_if_there, strip}
+import sawtools.kit.text.{decode_lossy, first_characters, pad_end, python_lines, read_if_there, strip}
+import sawtools.kit.git.{tracked_files}
 import std.data.{Data}
-import std.process.{Command}
 
 // Directories with nothing tracked in them.
 func skipped_directories() -> Vector<String> {
@@ -24,22 +24,18 @@ static STATUS_HEAD: Int = 4096
 // How much of a file's start is looked at for a NUL byte, which marks it binary.
 static BINARY_HEAD: Int = 8192
 
-/// The usage of `sawtools check-citations`, as it is told after a wrong command line.
-public func usage() -> String {
-    "usage: sawtools check-citations [-h] [--list]"
+/// What `check-citations` reads from its command line.
+public struct Keys {
+    list: Argument<Bool>
 }
 
-/// What `sawtools check-citations --help` prints.
-public func help() -> String {
-    "{usage()}
+extension Keys: NoCopy {}
 
-Both checks read files that no other lane compiles. The reason of an XFAIL comment cites the issue that owns the
-failure, and the citation is stale once that issue closes. A line opening with `<<<<<<<` paired with a
-later `>>>>>>>` in one tracked file is a conflict block somebody committed. What the check cannot
-decide is reported and passes.
-
-  --list       print every citation with its verdict
-  -h, --help   print this text"
+/// The command `check-citations`, with the key of its option.
+public func declare() -> (Arguments, Keys) {
+    var command = Arguments("check-citations", "Checks that no XFAIL citation names an issue that is closed, and that no conflict block is committed.")
+    let list = command.flag("--list", "print every citation with its verdict")
+    return (move command, Keys(list: list))
 }
 
 struct Citation {
@@ -164,40 +160,9 @@ public func pattern_failures(texts: &Patterns) -> Vector<String> {
     return self_test(&found)
 }
 
-// The name git tracks, which has to be text: a name read with U+FFFD in it is no file's, so the file
-// would be passed over with what is in it.
-func tracked_name(bytes: &[UInt8]) -> Result<String, String> {
-    match String.from_utf8(&bytes) {
-        case Ok(name) -> .Ok(value: name),
-        case Err(_) -> .Err(error: "the name of a tracked file is not UTF-8: {String.from_utf8(&bytes, replacement: "\u{FFFD}")}")
-    }
-}
-
-// `git ls-files -z`: every path git tracks, relative to the root. The error says why git could not
-// answer, or which name is no text.
-func tracked_files(repository: &Repository) -> Result<Vector<String>, String> {
-    var command = Command(program: "git")
-    try! command.args(["ls-files", "-z"])
-    command.working_directory(repository.root)
-    let output = try command.output_bytes() catch { return "{error}" }
-    if not output.status.success() { return "git exited with {output.status}" }
-    var names = Vector<String>()
-    var start = 0
-    for at in 0..output.stdout.len() {
-        if output.stdout[at] == 0 {
-            if at > start { try! names.push(try tracked_name(&output.stdout[start..at])) }
-            start = at + 1
-        }
-    }
-    if start < output.stdout.len() {
-        try! names.push(try tracked_name(&output.stdout[start..output.stdout.len()]))
-    }
-    return move names
-}
-
 // The text of a tracked file, None for one that is not there: a path that is tracked and deleted is
 // git's problem.
-func read_text(repository: &Repository, name: &String) -> Result<String?, ReadError> {
+func read_text(repository: &Repository, name: &String) -> Result<String?, Box<any Error>> {
     guard let bytes = try read_if_there(repository.path(&name)) else { return None }
     return decode_lossy(&bytes)
 }
@@ -211,7 +176,7 @@ func has_nul(bytes: &Data) -> Bool {
 // Committed conflict blocks. The pair is the test: `=======` alone is ordinary markdown, and an
 // opener alone could be ASCII art. A closer pairs with the OUTERMOST opener still unclosed, so a
 // nested block reports both of its pairs; an opener nothing closes is left alone.
-func find_conflicts(repository: &Repository, names: &Vector<String>, found: &Recognisers, read: &var Int) -> Result<Vector<Conflict>, ReadError> {
+func find_conflicts(repository: &Repository, names: &Vector<String>, found: &Recognisers, read: &var Int) -> Result<Vector<Conflict>, Box<any Error>> {
     var conflicts = Vector<Conflict>()
     for name in names {
         guard let bytes = try read_if_there(repository.path(&name)) else { continue }
@@ -249,42 +214,20 @@ func skipped(name: &String) -> Bool {
 }
 
 // The status of an issue from the server state, None when its file is missing or holds none.
-func issue_status(repository: &Repository, id: &String, status: &Regex) -> Result<String?, ReadError> {
+func issue_status(repository: &Repository, id: &String, status: &Regex) -> Result<String?, Box<any Error>> {
     guard let text = try read_text(&repository, &"{issues_directory()}/{id}.md") else { return None }
     return status_in(&first_characters(&text, STATUS_HEAD), &status)
 }
 
-/// Runs `sawtools check-citations ARGUMENTS` over `repository`: the exit status, 0 when no citation is
-/// stale and no conflict block is committed.
-public func run(repository: &Repository, arguments: &[String]) -> Result<Int, ReadError> {
-    return run_with(&repository, &arguments, &patterns())
+/// Runs `sawtools check-citations` over `repository`: the exit status, 0 when no citation is stale and
+/// no conflict block is committed.
+public func run(repository: &Repository, given: &GivenArguments, keys: &Keys) -> Result<Int, Box<any Error>> {
+    return run_with(&repository, given.value(keys.list), &patterns())
 }
 
-/// `run` with other patterns to read the files with: a test breaks one, and the check has to refuse to
-/// report anything.
-public func run_with(repository: &Repository, arguments: &[String], texts: &Patterns) -> Result<Int, ReadError> {
-    var list = false
-    var help_asked = false
-    var unrecognised = Vector<String>()
-    for at in 0..arguments.len() {
-        let argument = arguments[at]
-        // As `argparse` reads them: an option may be shortened while it stays unambiguous.
-        if argument == "-h" || (argument.len() >= 3 && "--help".starts_with(argument)) {
-            help_asked = true
-        } else if argument.len() >= 3 && "--list".starts_with(argument) {
-            list = true
-        } else {
-            try! unrecognised.push(argument)
-        }
-    }
-    if help_asked {
-        print(help())
-        return 0
-    }
-    if not unrecognised.is_empty() {
-        return refuse(&"sawtools check-citations: unrecognized arguments: {unrecognised.join(" ")}", &usage())
-    }
-
+/// `run` with other patterns to read the files with, and `list` for `--list`: a test breaks one
+/// pattern, and the check has to refuse to report anything.
+public func run_with(repository: &Repository, list: Bool, texts: &Patterns) -> Result<Int, Box<any Error>> {
     let found = recognisers(&texts)
     let broken = self_test(&found)
     if not broken.is_empty() {

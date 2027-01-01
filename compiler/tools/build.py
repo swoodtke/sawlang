@@ -1557,6 +1557,12 @@ SAWTOOLS_ENTRY = os.path.join(REPO, "tools", "saw", "src", "main.saw")
 SAWTOOLS_PACKAGES = (
     ("sawtools", "tools/saw/src"),
     ("regex", "libs/regex/src"),
+    ("arguments", "libs/arguments/src"),
+)
+# What the programs that test the tools may import besides: the compiler's own lexer, which the scanner
+# of comments is held to.
+SAWTOOLS_TEST_PACKAGES = SAWTOOLS_PACKAGES + (
+    ("sawlex", "compiler/lex/src"),
 )
 SAWTOOLS_OPTIMIZATION = "-O2"
 
@@ -1575,11 +1581,12 @@ def sawtools_key(seed):
     return digest.hexdigest()
 
 
-def sawtools_command(seed, entry, out, optimization):
+def sawtools_command(seed, entry, out, optimization, packages=SAWTOOLS_PACKAGES):
     """The argv that has the seed build `entry` (a program of the tools, a test of them included) into
-    `out`, against this tree's std and the packages in `SAWTOOLS_PACKAGES`, run from `REPO`."""
+    `out`, against this tree's std and `packages` (`SAWTOOLS_PACKAGES`, or for a test
+    `SAWTOOLS_TEST_PACKAGES`), run from `REPO`."""
     arguments = [seed, "build", "--std-root", "std"]
-    for name, rel in SAWTOOLS_PACKAGES:
+    for name, rel in packages:
         arguments += ["--module-path", "%s=%s" % (name, os.path.join(REPO, rel))]
     return arguments + [optimization, os.path.relpath(entry, REPO), "-o", out]
 

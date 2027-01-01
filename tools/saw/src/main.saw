@@ -4,73 +4,43 @@
 //! (compiler/tools/build.py, `sawtools`), and every command is held beside its Python twin until
 //! the twin is deleted.
 
-import sawtools.kit.report.{record, refuse}
-import sawtools.kit.repository.{Repository, locate}
-import sawtools.kit.text.{ReadError}
+import arguments.{Arguments}
+import sawtools.kit.report.{record}
+import sawtools.kit.repository.{locate}
 import sawtools.tools.check_citations
 import sawtools.tools.check_ledgers
-import std.env.{Env}
+import sawtools.tools.commentlint
+import std.path.{Path}
 import std.systemerror.{SystemError}
 
-func usage() -> String {
-    "usage: sawtools [--root DIR] COMMAND [OPTION...]
-       sawtools --help"
-}
-
-func help() -> String {
-    "{usage()}
-
-commands:
-  check-ledgers [--count]    the union-merged ledgers' row ids are unique, and each ledger is listed
-  check-citations [--list]   no XFAIL citation names a closed issue, and no conflict block is committed
-
-options:
-  --root DIR   the repository to read; by default the one whose .build directory holds this program
-  -h, --help   print this text; after a command, that command's"
-}
-
-func command_help(command: &String) -> String {
-    if command == "check-ledgers" { return check_ledgers.help() }
-    return check_citations.help()
-}
-
-func run(repository: &Repository, command: &String, arguments: &[String]) -> Result<Int, ReadError> {
-    if command == "check-ledgers" { return check_ledgers.run(&repository, &arguments) }
-    return check_citations.run(&repository, &arguments)
-}
-
 func main() -> Result<Int, SystemError> {
-    let arguments = try Env.args()
-    var at = 1
-    var root: String? = None
-    while at < arguments.len() && arguments[at].starts_with("-") {
-        if arguments[at] == "-h" || arguments[at] == "--help" {
-            print(help())
-            return 0
-        }
-        if arguments[at] != "--root" { return refuse(&"sawtools: unknown option: {arguments[at]}", &usage()) }
-        if at + 1 >= arguments.len() { return refuse(&"sawtools: --root wants a directory", &usage()) }
-        root = arguments[at + 1]
-        at += 2
-    }
-    if at >= arguments.len() { return refuse(&"sawtools: no command given", &usage()) }
-    let command = arguments[at]
-    if command != "check-ledgers" && command != "check-citations" {
-        return refuse(&"sawtools: unknown command: {command}", &usage())
-    }
-    let rest = arguments[at + 1..arguments.len()].copy()
-    if rest.len() == 1 && (rest[0] == "-h" || rest[0] == "--help") {
-        print(command_help(&command))
-        return 0
-    }
-    let found = match locate(root) {
-        case Ok(repository) -> repository,
+    var arguments = Arguments("sawtools", "The project's own tools, a command for each.")
+    let root = arguments.option<Path>("--root", "DIR", "the repository to read; by default the one whose .build directory holds this program")
+    let (ledgers, ledger_keys) = check_ledgers.declare()
+    let (citations, citation_keys) = check_citations.declare()
+    let (lint, lint_keys) = commentlint.declare()
+    arguments.command(move ledgers)
+    arguments.command(move citations)
+    arguments.command(move lint)
+    let given = arguments.parse_or_exit()
+
+    let named: String? = if let path = given.value(root) { path.shown() } else { None }
+    let repository = match locate(named) {
+        case Ok(found) -> found,
         case Err(why) -> {
             print_error("sawtools: {why}")
             return 2
         }
     }
-    match run(&found, &command, &rest[..]) {
+    let command = given.command() ?? ""
+    let outcome = if command == "check-ledgers" {
+        check_ledgers.run(&repository, &given, &ledger_keys)
+    } else if command == "commentlint" {
+        commentlint.run(&repository, &given, &lint_keys)
+    } else {
+        check_citations.run(&repository, &given, &citation_keys)
+    }
+    match outcome {
         case Ok(status) -> { return status },
         case Err(failure) -> {
             let said = "sawtools: {command}: {failure}"

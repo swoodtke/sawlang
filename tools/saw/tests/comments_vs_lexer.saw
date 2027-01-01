@@ -1,0 +1,184 @@
+//! The kit's scanner of comments held to the compiler's lexer.
+//!
+//! `comments_vs_lexer MODE LIST` reads the file names that LIST holds, one on a line, and for each file
+//! that the lexer accepts requires three things of the scanner:
+//!   1. each documentation comment the lexer keeps is a comment of the scanner, at the same line and
+//!      column and with the same text, and the scanner has no other comment of that kind;
+//!   2. no token the lexer gives begins inside a comment of the scanner;
+//!   3. the source with each comment of the scanner blanked has the same tokens, so that a comment never
+//!      begins inside a string or covers code.
+//! MODE `check` holds the scanner; `naive`, `forget` and `shifted` hold a scanner that is wrong on
+//! purpose (a `//` is a comment wherever it stands, no comment is found, every column is one too far), and
+//! the run has to fail. A file with a refusal case's body is left out, since that body is one token whose
+//! lines are not Saw. Each failure is a line; the status is 1 when there is one.
+//! tools/test_sawtools.py runs it over every tracked .saw file and over files broken on purpose.
+
+import sawlex.{LexResult, TokenKind, lex}
+import sawtools.kit.comments.{Comment, comments_of}
+import sawtools.kit.text.{character_count, first_characters, read_strict}
+import std.env.{Env}
+import std.path.{Path}
+
+// A scanner that sees a comment wherever two slashes stand, as a person who skims would.
+func naive_comments(text: &String) -> Vector<Comment> {
+    var found = Vector<Comment>()
+    let lines = try! text.split("\n")
+    for at in 0..lines.len() {
+        if let slashes = lines[at].index_of("//") {
+            let before = lines[at].substring(0, slashes)
+            try! found.push(Comment(line: at + 1, col: character_count(&before) + 1, text: lines[at].substring(slashes + 2, lines[at].len()),
+                                    trailing: not before.trim().is_empty()))
+        }
+    }
+    return move found
+}
+
+func scanned(mode: &String, text: &String) -> Result<Vector<Comment>, String> {
+    if mode == "naive" { return .Ok(value: naive_comments(&text)) }
+    var found = try comments_of(&text)
+    if mode == "forget" { return .Ok(value: Vector<Comment>()) }
+    if mode == "shifted" {
+        for at in 0..found.len() { found[at].col += 1 }
+    }
+    return .Ok(value: move found)
+}
+
+// What the scanner holds of one documentation comment: its kind, line, column and text, in the lexer's form.
+struct Doc {
+    kind: String
+    line: Int
+    col: Int
+    text: String
+}
+
+func docs_of(comments: &Vector<Comment>) -> Vector<Doc> {
+    var docs = Vector<Doc>()
+    for comment in comments {
+        if comment.trailing { continue }
+        var kind = ""
+        var body = ""
+        if comment.text.starts_with("/") && not comment.text.starts_with("//") {
+            kind = "doc"
+            body = comment.text.substring(1, comment.text.len())
+        } else if comment.text.starts_with("!") {
+            kind = "module"
+            body = comment.text.substring(1, comment.text.len())
+        } else {
+            continue
+        }
+        if body.starts_with(" ") { body = body.substring(1, body.len()) }
+        if body.ends_with("\r") { body = body.substring(0, body.len() - 1) }
+        try! docs.push(Doc(kind: kind, line: comment.line, col: comment.col, text: body))
+    }
+    return move docs
+}
+
+// The source with each comment turned into spaces, one for each character, so that every column stays.
+func blanked(text: &String, comments: &Vector<Comment>) -> String {
+    var lines = try! text.split("\n")
+    for comment in comments {
+        let line = lines[comment.line - 1]
+        let kept = first_characters(&line, comment.col - 1)
+        let missing = character_count(&line) - (comment.col - 1)
+        lines[comment.line - 1] = "{kept}{try! " ".repeat(count: missing)}"
+    }
+    return lines.join("\n")
+}
+
+// The first difference between two lexes of the same lines, "" for none.
+func difference(left: &LexResult, right: &LexResult) -> String {
+    if left.tokens.len() != right.tokens.len() { return "{left.tokens.len()} tokens, and {right.tokens.len()} with the comments blanked" }
+    for at in 0..left.tokens.len() {
+        let a = left.tokens[at]
+        let b = right.tokens[at]
+        if a.kind != b.kind || a.line != b.line || a.col != b.col {
+            return "token {at} is at {a.line}:{a.col}, and at {b.line}:{b.col} with the comments blanked"
+        }
+    }
+    return ""
+}
+
+// Why the scanner and the lexer disagree about `text`, one sentence for each way, or nothing.
+func disagreements(mode: &String, name: &String, text: &String, result: &LexResult) -> Vector<String> {
+    var found = Vector<String>()
+    let comments = match scanned(&mode, &text) {
+        case Ok(list) -> move list,
+        case Err(why) -> {
+            try! found.push("{name}: the scanner cannot read it: {why}")
+            return move found
+        }
+    }
+    let docs = docs_of(&comments)
+    if docs.len() != result.docs.len() {
+        try! found.push("{name}: the lexer keeps {result.docs.len()} documentation comments, and the scanner finds {docs.len()}")
+    } else {
+        for at in 0..docs.len() {
+            let lexer = result.docs[at]
+            if lexer.kind != docs[at].kind || lexer.line != docs[at].line || lexer.col != docs[at].col || lexer.text != docs[at].text {
+                try! found.push("{name}: the documentation comment at {lexer.line}:{lexer.col} is at {docs[at].line}:{docs[at].col} for the scanner, or reads differently")
+            }
+        }
+    }
+    var lengths: Map<Int, Int> = {:}
+    for comment in comments { lengths[comment.line] = comment.col + 2 + character_count(&comment.text) }
+    var starts: Map<Int, Int> = {:}
+    for comment in comments { starts[comment.line] = comment.col }
+    for token in result.tokens {
+        if let start = starts.get(&token.line) {
+            if token.col >= start && token.col < (lengths.get(&token.line) ?? 0) {
+                try! found.push("{name}: a {token.line}:{token.col} token begins inside a comment that begins at {token.line}:{start}")
+            }
+        }
+    }
+    let blank = blanked(&text, &comments)
+    match lex(blank) {
+        case Ok(again) -> {
+            let why = difference(&result, &again)
+            if not why.is_empty() { try! found.push("{name}: {why}") }
+        },
+        case Err(error) -> { try! found.push("{name}: it does not lex with the comments blanked: {error.line}:{error.col} {error.message}") }
+    }
+    return move found
+}
+
+func has_refusal_body(result: &LexResult) -> Bool {
+    for token in result.tokens { if token.kind == TokenKind.RefusalText { return true } }
+    return false
+}
+
+func main() -> Result<Int, Box<any Error>> {
+    let arguments = try Env.args()
+    if arguments.len() != 3 {
+        print_error("usage: comments_vs_lexer check|naive|forget|shifted LIST")
+        return 2
+    }
+    let mode = arguments[1]
+    let list = try read_strict(Path(arguments[2]))
+    var checked = 0
+    var skipped = 0
+    var comments = 0
+    var failures = 0
+    for name in try! list.split("\n") {
+        if name.is_empty() { continue }
+        let text = try read_strict(Path(name))
+        let result = match lex(text.substring(0, text.len())) {
+            case Ok(done) -> move done,
+            case Err(_) -> {
+                skipped += 1
+                continue
+            }
+        }
+        if has_refusal_body(&result) {
+            skipped += 1
+            continue
+        }
+        checked += 1
+        comments += match comments_of(&text) { case Ok(found) -> found.len(), case Err(_) -> 0 }
+        for why in disagreements(&mode, &name, &text, &result) {
+            print(why)
+            failures += 1
+        }
+    }
+    print("comments_vs_lexer {mode}: {checked} files checked, {skipped} left out, {comments} comments, {failures} disagreements")
+    return if failures == 0 { 0 } else { 1 }
+}

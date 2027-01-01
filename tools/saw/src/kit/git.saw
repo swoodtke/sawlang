@@ -1,0 +1,68 @@
+//! What a tool asks of git: the files it tracks, and a file as the base revision has it.
+
+import sawtools.kit.repository.{Repository}
+import sawtools.kit.text.{decode_lossy}
+import std.env.{Env}
+import std.process.{Command}
+import std.systemerror.{SystemErrorKind}
+
+// The name git tracks, which has to be text: a name read with U+FFFD in it is no file's, so the file
+// would be passed over with what is in it.
+func tracked_name(bytes: &[UInt8]) -> Result<String, String> {
+    match String.from_utf8(&bytes) {
+        case Ok(name) -> .Ok(value: name),
+        case Err(_) -> .Err(error: "the name of a tracked file is not UTF-8: {String.from_utf8(&bytes, replacement: "\u{FFFD}")}")
+    }
+}
+
+/// `git ls-files -z`: every path git tracks, relative to the root. The error says why git could not
+/// answer, or which name is no text.
+public func tracked_files(repository: &Repository) -> Result<Vector<String>, String> {
+    var command = Command(program: "git")
+    try! command.args(["ls-files", "-z"])
+    command.working_directory(repository.root)
+    let output = try command.output_bytes() catch { return "{error}" }
+    if not output.status.success() { return "git exited with {output.status}" }
+    var names = Vector<String>()
+    var start = 0
+    for at in 0..output.stdout.len() {
+        if output.stdout[at] == 0 {
+            if at > start { try! names.push(try tracked_name(&output.stdout[start..at])) }
+            start = at + 1
+        }
+    }
+    if start < output.stdout.len() {
+        try! names.push(try tracked_name(&output.stdout[start..output.stdout.len()]))
+    }
+    return move names
+}
+
+// The standard output of `git ARGUMENTS` in the repository, None when git fails.
+func git_output(repository: &Repository, arguments: Vector<String>) -> String? {
+    var command = Command(program: "git")
+    try! command.args(move arguments)
+    command.working_directory(repository.root)
+    command.discard_stderr()
+    let output = try command.output_bytes() catch { return None }
+    if not output.status.success() { return None }
+    return decode_lossy(&output.stdout)
+}
+
+/// The text of `path` as the base revision has it, None when there is no base revision or the file
+/// is not there. The base is the revision `SAW_GATE_BASE` names, which the gate sets, else the
+/// merge base of HEAD and main.
+public func at_base(repository: &Repository, path: &String) -> String? {
+    var revision = ""
+    var named = ""
+    match Env.get("SAW_GATE_BASE") {
+        case Ok(value) -> { named = value },
+        case Err(error) -> { if error.kind() != SystemErrorKind.NotFound { return None } }
+    }
+    if named.is_empty() {
+        guard let merged = git_output(&repository, ["merge-base", "HEAD", "main"]) else { return None }
+        revision = merged.trim()
+    } else {
+        revision = named
+    }
+    return git_output(&repository, ["show", "{revision}:{path}"])
+}

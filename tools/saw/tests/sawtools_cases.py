@@ -21,7 +21,7 @@ DROPS = "compiler/tests/drops/conformance.tsv"
 class Case:
     def __init__(self, name, tool, files, args=(), status=0, says=(), lacks=(), stricter=False, refusal=False,
                  records=False, normalize=None, no_git=False, deleted=(), unread=False,
-                 shut=(), odd_names=(), differs=None):
+                 shut=(), odd_names=(), differs=None, links=None, submodules=(), base_files=None, writes=None):
         self.name = name
         self.tool = tool
         self.files = files
@@ -39,6 +39,10 @@ class Case:
         self.shut = tuple(shut)
         self.differs = differs
         self.odd_names = tuple(odd_names)
+        self.links = dict(links or {})
+        self.submodules = tuple(submodules)
+        self.base_files = base_files
+        self.writes = dict(writes or {})
 
 
 def ledgers(**changes):
@@ -173,7 +177,9 @@ CITATION_CASES = [
     Case("citations: a long id is not cut by the list", "check-citations",
          citations({"b.saw": "// XFAIL: SL-12345678901 x\n", ".sawtracker/issues/SL-12345678901.md": OPEN}),
          args=["--list"], says=["  open   SL-12345678901 b.saw:1"]),
-    Case("citations: an abbreviation of --list", "check-citations", citations(), args=["--li"], says=["  open   SL-1"]),
+    # argparse takes an abbreviation of an option; the arguments library never guesses a name.
+    Case("citations: an abbreviation of --list is refused", "check-citations", citations(), args=["--li"], status=2,
+         refusal=True, differs=0),
     Case("citations: a stale citation", "check-citations",
          citations({"b.saw": "func x() {}\n//   XFAIL:   SL-2 the reason it fails\n"}),
          status=1, says=["citations: 2 xfail; conflict markers: 0", "STALE (1) — the cited issue is not open:",
@@ -283,14 +289,19 @@ CITATION_CASES = [
          citations({"b.saw": "// XFAIL: SL-2\n"}), status=1, unread=True, stricter=True, shut=[".sawtracker/issues/SL-2.md"]),
     Case("citations: an unknown option is refused", "check-citations", citations(), args=["--bogus"], status=2, refusal=True),
     Case("citations: an argument is refused", "check-citations", citations(), args=["a.saw"], status=2, refusal=True),
-    Case("citations: a lone -- is refused", "check-citations", citations(), args=["--"], status=2, refusal=True),
-    Case("citations: --l is an abbreviation of --list", "check-citations", citations(), args=["--l"],
-         says=["  open   SL-1"]),
+    # argparse refuses a lone `--` as an argument; the library reads it as the end of the options.
+    Case("citations: a lone -- ends the options", "check-citations", citations(), args=["--"], differs=2,
+         says=["citations: 1 open"]),
+    Case("citations: --l is no option", "check-citations", citations(), args=["--l"], status=2, refusal=True, differs=0),
+    Case("citations: a tracked link to a directory is nothing to read", "check-citations",
+         citations({"b.md": "text\n"}), links={"docs": ".", "b.saw": "."}, says=["citations: 1 xfail; conflict markers: 0"]),
+    Case("citations: a submodule is nothing to read", "check-citations", citations(), submodules=["vendor/lib"],
+         says=["citations: 1 xfail; conflict markers: 0"]),
 ]
 
 # Output that a person reads and the Python twin has no words for: the help of each command.
 HELP_ARGUMENTS = (("check-ledgers", ["--help"]), ("check-ledgers", ["-h"]), ("check-citations", ["--help"]),
-                  ("check-citations", ["-h"]), ("check-citations", ["--he"]))
+                  ("check-citations", ["-h"]))
 
 # What the self-test of check-citations says when one recogniser is broken on purpose:
 # {name: (the pattern's field, what it is replaced by, the failures)}. The Saw program
@@ -330,4 +341,304 @@ RECORD_TEXTS = [
     "astral 😀 and 𝄞 and \U0010ffff",
     "",
     "borrowck ledger tests/corpus/conformance/INDEX.md: row id M01 is carried by 2 rows: line 3: | M01 | one | / line 4",
+]
+
+# ---- commentlint -----------------------------------------------------------------------------------------
+
+# One file for each pattern that the tool scans, so that a tree that passes has none left unmatched.
+LINT_PATHS = ("compiler/lex/src/a.saw", "compiler/driver/d.saw", "std/s.saw", "runtime/r.saw", "blade/src/b.saw",
+              "libs/x/src/l.saw", "runtime/r.c", "tools/t.py", "tools/s.sh", "build.sh")
+LINT_CLEAN = {
+    "compiler/lex/src/a.saw": "// a plain comment\nfunc a() {}\n",
+    "compiler/driver/d.saw": "func d() {}\n",
+    "std/s.saw": "func s() {}\n",
+    "runtime/r.saw": "func r() {}\n",
+    "blade/src/b.saw": "func b() {}\n",
+    "libs/x/src/l.saw": "func l() {}\n",
+    "runtime/r.c": "int r(void) { return 0; }\n",
+    "tools/t.py": "x = 1\n",
+    "tools/s.sh": "echo hi\n",
+    "build.sh": "echo build\n",
+}
+BASELINE_FILE = "tools/commentlint_baseline.tsv"
+ALLOW_FILE = "tools/commentlint_allow.tsv"
+BASELINE_HEAD = ("# Comment-lint baseline: one row per distinct finding, PATH RULE COUNT TEXT.\n"
+                 "# Counts may only fall; tools/commentlint.py --write-baseline lowers them\n"
+                 "# and refuses a rise, and the step compares this file with the base revision's.\n")
+
+
+def lint(changes=None, **more):
+    """A tree that passes `commentlint`, with `changes` (path -> text, None to leave a file out)."""
+    files = dict(LINT_CLEAN)
+    files.update(changes or {})
+    files.update(more)
+    return {path: text for path, text in files.items() if text is not None}
+
+
+def finding_case(name, path, source, rule, shown, **kwargs):
+    """A file whose first comment line breaks one rule: the tool fails, naming it, and so does the twin."""
+    return Case("commentlint: " + name, "commentlint", lint({path: source}), status=1,
+                says=["commentlint: %s:1: %s: %s" % (path, rule, shown),
+                      "commentlint: reword the comment, or justify it in tools/commentlint_allow.tsv"], **kwargs)
+
+
+def baselined(row_path, rule, text, count=1):
+    return BASELINE_HEAD + "%s\t%s\t%d\t%s\n" % (row_path, rule, count, text)
+
+
+PY_DOCS = '''#!/usr/bin/env python3
+"""Module summary (design 1).
+
+More (design 2).
+"""
+import os  # a trailing comment, since 2026
+
+
+class A:
+    """Class docstring in 2026."""
+
+    def f(self):
+        '\'\'Summary line, previously a loop.\'\'\'
+        return "# not a comment, Aug 19"
+
+    async def g(self):
+        r"""Raw docstring, see line 40."""
+        x = f"""text 2026"""
+        return x
+
+
+def h(): "One line on the header line, 12 sites."
+
+
+def i():
+    "implicit " "concatenation of 40% strings"
+    return 1
+
+
+def j():
+    f"a formatted string is no docstring, 2026"
+
+
+def k():
+    b"bytes are none, 2026"
+
+
+def m():
+    x = {"a": 1}  # holds a "quote", and May 5
+    return x["a"] \\
+        + 1
+'''
+
+COMMENT_CASES = [
+    Case("commentlint: a clean tree", "commentlint", lint(), says=["commentlint: ok, 0 baselined finding(s) in 10 files"]),
+    finding_case("a date by month and day", "std/s.saw", "// shipped Aug 19\n", "date", "shipped Aug 19"),
+    finding_case("a date by month, a dot and the day", "std/s.saw", "// shipped Sept. 5 here\n", "date", "shipped Sept. 5 here"),
+    finding_case("a date by year", "std/s.saw", "// in 2026 we\n", "date", "in 2026 we"),
+    finding_case("a date by year, of the thirties", "std/s.saw", "// in 2031 we\n", "date", "in 2031 we"),
+    finding_case("a date in iso form", "std/s.saw", "// on 2026-09-01 we\n", "date", "on 2026-09-01 we"),
+    Case("commentlint: what is no date", "commentlint",
+         lint({"std/s.saw": "// U+2028 and U+2029 end a line\n// you may 5 times\n// the `Aug 19` literal\n// +2026 and a2026 and 20267\n"
+                            "// Aug 123 and Augx 5 and Aug 5x\n"}),
+         says=["commentlint: ok, 0 baselined"]),
+    finding_case("history: previously", "std/s.saw", "// previously a loop\n", "history", "previously a loop"),
+    finding_case("history: formerly", "std/s.saw", "// formerly a loop\n", "history", "formerly a loop"),
+    finding_case("history: retired, in capitals", "std/s.saw", "// it is RETIRED here\n", "history", "it is RETIRED here"),
+    finding_case("history: a rename", "std/s.saw", "// it was renamed, once was a loop\n", "history", "it was renamed, once was a loop"),
+    finding_case("history: before an issue", "std/s.saw", "// before SL-12 landed\n", "history", "before SL-12 landed"),
+    finding_case("history: RULED", "std/s.saw", "// RULED here\n", "history", "RULED here"),
+    finding_case("history: used to", "std/s.saw", "// it used to loop\n", "history", "it used to loop"),
+    Case("commentlint: what is no history", "commentlint",
+         lint({"std/s.saw": "// the flag is used to loop and it was used to loop\n// is used to, Are used to, being used to\n"
+                            "// no longer held here, ruled\n// it was renamedx and formerlyx\n"}),
+         says=["commentlint: ok, 0 baselined"]),
+    finding_case("a reference that does not end the line", "std/s.saw", "// design 238 splits it\n", "refs.position",
+                 "design 238 splits it"),
+    finding_case("a reference in the middle", "std/s.saw", "// does a thing (SL-12), because x\n", "refs.position",
+                 "does a thing (SL-12), because x"),
+    Case("commentlint: two references in one block", "commentlint",
+         lint({"std/s.saw": "// first (design 1)\n// second (DF-2a).\n"}), status=1,
+         says=["commentlint: std/s.saw:2: refs.count: second (DF-2a)."]),
+    Case("commentlint: every kind of reference", "commentlint",
+         lint({"std/s.saw": "// a Design 1 x\n\n// b SO-1 x\n\n// c ST-2 x\n\n// d SL:borrowing x\n\n// e DF-3b x\n\n// f SL-4a x\n"}),
+         status=1, says=["std/s.saw:1: refs.position: a Design 1 x", "std/s.saw:3: refs.position: b SO-1 x",
+                         "std/s.saw:5: refs.position: c ST-2 x", "std/s.saw:7: refs.position: d SL:borrowing x",
+                         "std/s.saw:9: refs.position: e DF-3b x"], lacks=["std/s.saw:11"]),
+    Case("commentlint: a reference that ends the line, and two that code splits", "commentlint",
+         lint({"std/s.saw": "// does a thing (design 262).\nlet x = 1\n// second (DF-2a).\n// third\n"}),
+         says=["commentlint: ok, 0 baselined"]),
+    finding_case("a line number", "std/s.saw", "// see line 40 here\n", "numbers.line", "see line 40 here"),
+    finding_case("a file and its line", "std/s.saw", "// see tools/foo.py:12 here\n", "numbers.line", "see tools/foo.py:12 here"),
+    finding_case("a tsv and its line", "std/s.saw", "// see ledger.tsv:7 here\n", "numbers.line", "see ledger.tsv:7 here"),
+    finding_case("a count of sites", "std/s.saw", "// 12 call sites use it\n", "numbers.count", "12 call sites use it"),
+    finding_case("a percentage", "std/s.saw", "// about 40% faster, or 4.5% slower\n", "numbers.count",
+                 "about 40% faster, or 4.5% slower"),
+    Case("commentlint: what is no number", "commentlint",
+         lint({"std/s.saw": "// at line 0 of the dump\n// as Stage 0 places it\n// a2 sites and 5 siteseeing\n"}),
+         says=["commentlint: ok, 0 baselined"]),
+    Case("commentlint: a finding in each language", "commentlint",
+         lint({"std/s.saw": "let u = \"https://x\" // Aug 19\n", "runtime/r.c": "char q = '\"'; // 2026\n/* in 2026 */\nint x;\n",
+               "tools/s.sh": "#!/bin/sh\nls # in 2026\necho 'a # 2026'\necho \"$#\" $# 2026\n", "tools/t.py": "x = 1  # since Aug 19\ny = \"# Aug 19\"\n"}),
+         status=1, says=["runtime/r.c:1: date: 2026", "runtime/r.c:2: date: in 2026", "tools/s.sh:2: date: in 2026",
+                         "tools/t.py:1: date: since Aug 19", "std/s.saw:1: date: Aug 19"]),
+    Case("commentlint: the docstrings and comments of Python", "commentlint", lint({"tools/t.py": PY_DOCS}), status=1,
+         says=["tools/t.py:4: refs.count: More (design 2).", "tools/t.py:6: date: a trailing comment, since 2026",
+               "tools/t.py:10: date: Class docstring in 2026.", "tools/t.py:13: history: Summary line, previously a loop.",
+               "tools/t.py:17: numbers.line: Raw docstring, see line 40.", "tools/t.py:22: numbers.count: def h():",
+               "tools/t.py:26: numbers.count: implicit", "tools/t.py:39: date: holds a \"quote\", and May 5"],
+         lacks=["tools/t.py:2:", "tools/t.py:18", "tools/t.py:30", "tools/t.py:34"]),
+    # A line cut at a byte would end inside one of these characters.
+    Case("commentlint: a docstring that begins with a character past ASCII, and a comment after one that ends in one", "commentlint",
+         lint({"tools/t.py": "'\u2192 a note of 2026'\n\n\ndef f():\n    \"\"\"Of 2026.\"\"\"  # \u2026\n    return 1\n"}), status=1,
+         says=["commentlint: tools/t.py:1: date: \u2192 a note of 2026", "commentlint: tools/t.py:5: date: Of 2026."]),
+    Case("commentlint: a doc comment and a plain one are two blocks", "commentlint",
+         lint({"std/s.saw": "/// first (design 1)\n// second (design 2).\n"}), says=["commentlint: ok, 0 baselined"]),
+    Case("commentlint: a comment after a string, and a string that holds slashes", "commentlint",
+         lint({"std/s.saw": 'let a = "x // y"\nlet b = #"raw // "quoted" Aug 19"#\nlet c = "{a}" // Aug 19\n'}), status=1,
+         says=["std/s.saw:3: date: Aug 19"], lacks=["std/s.saw:1", "std/s.saw:2"]),
+    # The twin's scanner gives up at a quote escaped in a string inside an interpolation, a string that
+    # runs over a line, and `/*`; the compiler's lexer reads all of them, and so does the tool.
+    Case("commentlint: a quote escaped in a string in an interpolation", "commentlint",
+         lint({"std/s.saw": 'let a = "{if e { "\\"\\"" } else { t }}" // Aug 19\n'}), status=1, differs=1,
+         says=["std/s.saw:1: date: Aug 19"]),
+    Case("commentlint: a string that runs over two lines", "commentlint",
+         lint({"std/s.saw": 'let a = "one\ntwo // not a comment"\n// in 2026\n'}), status=1, differs=1,
+         says=["std/s.saw:3: date: in 2026"], lacks=["std/s.saw:2"]),
+    Case("commentlint: a slash and a star in Saw are no comment", "commentlint",
+         lint({"std/s.saw": "let a = b /*c\nlet d = 1\n"}), differs=1, says=["commentlint: ok, 0 baselined"]),
+    Case("commentlint: a raw string that is never closed", "commentlint", lint({"std/s.saw": 'let a = #"open\n'}), status=1,
+         says=["commentlint: std/s.saw:1: a raw string is not closed on its line"], differs=1),
+    Case("commentlint: a C string that runs over a line", "commentlint", lint({"runtime/r.c": 'char *s = "a\nb";\n'}), status=1,
+         says=["commentlint: runtime/r.c:1: unterminated or multi-line string"]),
+    Case("commentlint: a C comment that is never closed", "commentlint", lint({"runtime/r.c": "/* open\nint x;\n"}), status=1,
+         says=["commentlint: runtime/r.c:1: unterminated block comment"]),
+    Case("commentlint: lines ended by a carriage return", "commentlint", lint({"std/s.saw": "// ok\r\n// in 2026\r\n"}), status=1,
+         says=["std/s.saw:2: date: in 2026"]),
+    Case("commentlint: a file that is not UTF-8", "commentlint", lint({"std/s.saw": b"// caf\xe9 in 2026\n"}), status=1,
+         says=["std/s.saw:1: date: caf\ufffd in 2026"]),
+    # The tool tokenizes Python and does not parse it, so a syntax error is for the compiler's own gate.
+    Case("commentlint: Python that does not parse", "commentlint", lint({"tools/t.py": "def f(:\n"}), differs=1,
+         says=["commentlint: ok, 0 baselined"]),
+    # What is scanned.
+    Case("commentlint: a tree with a pattern that matches no file", "commentlint", lint({"std/s.saw": None}), status=1,
+         says=["commentlint: include pattern '^std/.*\\\\.saw$' (the standard library) matches no file"]),
+    Case("commentlint: the files that are left out", "commentlint",
+         lint({"std/tests/t.saw": "// in 2026\n", "compiler/tests/grammar/g.saw": "// in 2026\n", "compiler/tests/grammar/g.md": "in 2026\n",
+               "compiler/tests/grammar/lint.py": "# in 2026\n", "tools/notes.txt": "# in 2026\n", "other/x.saw": "// in 2026\n"}),
+         status=1, says=["commentlint: compiler/tests/grammar/lint.py:1: date: in 2026"],
+         lacks=["std/tests", "grammar/g.saw", "notes.txt", "other/x.saw"]),
+    Case("commentlint: a tracked file that is gone", "commentlint", lint(), deleted=["std/s.saw"], status=1, differs=1),
+    # The baseline.
+    Case("commentlint: a finding that the baseline records", "commentlint",
+         lint({"std/s.saw": "// shipped Aug 19\n", BASELINE_FILE: baselined("std/s.saw", "date", "shipped Aug 19")}),
+         says=["commentlint: ok, 1 baselined finding(s) in 10 files"]),
+    Case("commentlint: the same finding twice, recorded twice", "commentlint",
+         lint({"std/s.saw": "// shipped Aug 19\nlet x = 1\n// shipped   Aug 19\n",
+               BASELINE_FILE: baselined("std/s.saw", "date", "shipped Aug 19", 2)}),
+         says=["commentlint: ok, 2 baselined"]),
+    Case("commentlint: a finding that the baseline records once and the tree has twice", "commentlint",
+         lint({"std/s.saw": "// shipped Aug 19\nlet x = 1\n// shipped Aug 19\n",
+               BASELINE_FILE: baselined("std/s.saw", "date", "shipped Aug 19")}), status=1,
+         says=["commentlint: std/s.saw:1: date: shipped Aug 19", "commentlint: std/s.saw:3: date: shipped Aug 19",
+               "commentlint: reword the comment"]),
+    Case("commentlint: a finding that is fixed", "commentlint",
+         lint({BASELINE_FILE: baselined("std/s.saw", "date", "shipped Aug 19", 2)}), status=1,
+         says=["commentlint: std/s.saw has 0 date finding(s) for \"shipped Aug 19\", the baseline records 2: run tools/commentlint.py "
+               "--write-baseline"], lacks=["reword the comment"]),
+    Case("commentlint: a finding moved to other words", "commentlint",
+         lint({"std/s.saw": "// shipped Aug 20\n", BASELINE_FILE: baselined("std/s.saw", "date", "shipped Aug 19")}), status=1,
+         says=["commentlint: std/s.saw:1: date: shipped Aug 20", "has 0 date finding(s) for \"shipped Aug 19\"",
+               "commentlint: reword the comment"]),
+    Case("commentlint: a finding moved to another file", "commentlint",
+         lint({"std/s.saw": "// shipped Aug 19\n", BASELINE_FILE: baselined("std/other.saw", "date", "shipped Aug 19")}), status=1,
+         says=["commentlint: std/s.saw:1: date: shipped Aug 19", "commentlint: std/other.saw has 0 date finding(s)"]),
+    Case("commentlint: a finding moved to another rule", "commentlint",
+         lint({"std/s.saw": "// previously Aug 19\n", BASELINE_FILE: baselined("std/s.saw", "date", "previously Aug 19")}), status=1,
+         says=["std/s.saw:1: history: previously Aug 19"]),
+    Case("commentlint: a baseline with a line of the wrong shape", "commentlint",
+         lint({BASELINE_FILE: BASELINE_HEAD + "std/s.saw\tdate\t1\n"}), status=1, differs=1),
+    Case("commentlint: a baseline with a count that is no number", "commentlint",
+         lint({BASELINE_FILE: BASELINE_HEAD + "std/s.saw\tdate\tmany\tx\n"}), status=1, differs=1),
+    # The comparison with the base revision.
+    Case("commentlint: a baseline that rises over the base revision's", "commentlint",
+         lint({"std/s.saw": "// shipped Aug 19\nlet x = 1\n// shipped Aug 19\n",
+               BASELINE_FILE: baselined("std/s.saw", "date", "shipped Aug 19", 2)}),
+         base_files=lint({"std/s.saw": "// shipped Aug 19\n", BASELINE_FILE: baselined("std/s.saw", "date", "shipped Aug 19", 1)}),
+         status=1, says=["commentlint: the baseline rises at std/s.saw date \"shipped Aug 19\"; a new exception goes in "
+                         "tools/commentlint_allow.tsv with its reason"]),
+    Case("commentlint: a baseline that gains a row over the base revision's", "commentlint",
+         lint({"std/s.saw": "// shipped Aug 19\n// in 2026\n",
+               BASELINE_FILE: baselined("std/s.saw", "date", "shipped Aug 19") + "std/s.saw\tdate\t1\tin 2026\n"}),
+         base_files=lint({"std/s.saw": "// shipped Aug 19\n", BASELINE_FILE: baselined("std/s.saw", "date", "shipped Aug 19")}),
+         status=1, says=["the baseline rises at std/s.saw date \"in 2026\""]),
+    Case("commentlint: a baseline that is equal to the base revision's, and one that falls", "commentlint",
+         lint({"std/s.saw": "// shipped Aug 19\n", BASELINE_FILE: baselined("std/s.saw", "date", "shipped Aug 19")}),
+         base_files=lint({"std/s.saw": "// shipped Aug 19\n", BASELINE_FILE: baselined("std/s.saw", "date", "shipped Aug 19")}),
+         says=["commentlint: ok, 1 baselined"]),
+    Case("commentlint: a baseline that falls below the base revision's", "commentlint",
+         lint({BASELINE_FILE: BASELINE_HEAD}),
+         base_files=lint({"std/s.saw": "// shipped Aug 19\n", BASELINE_FILE: baselined("std/s.saw", "date", "shipped Aug 19")}),
+         says=["commentlint: ok, 0 baselined"]),
+    Case("commentlint: a base revision that has no baseline", "commentlint", lint({BASELINE_FILE: BASELINE_HEAD}),
+         base_files=lint({BASELINE_FILE: None}), says=["commentlint: ok, 0 baselined"]),
+    Case("commentlint: a base revision whose baseline cannot be read", "commentlint",
+         lint({"std/s.saw": "// shipped Aug 19\n", BASELINE_FILE: baselined("std/s.saw", "date", "shipped Aug 19")}),
+         base_files=lint({BASELINE_FILE: "std/s.saw\tdate\t1\n"}), says=["commentlint: ok, 1 baselined"]),
+    # The allowlist.
+    Case("commentlint: a finding that the allowlist excuses", "commentlint",
+         lint({"std/s.saw": "// shipped Aug 19 in quoted data\n", ALLOW_FILE: "# header\nstd/s.saw\tdate\tAug 19\tquoted data\n"}),
+         says=["commentlint: ok, 0 baselined"]),
+    Case("commentlint: an allowlist row that excuses nothing", "commentlint",
+         lint({ALLOW_FILE: "std/s.saw\tdate\tAug 19\tquoted data\n\nstd/s.saw\tdate\tAug 20\tquoted data\n"}), status=1,
+         says=["commentlint: allowlist row 1 matches nothing", "commentlint: allowlist row 3 matches nothing"]),
+    Case("commentlint: an allowlist row of the wrong shape", "commentlint",
+         lint({ALLOW_FILE: "std/s.saw\tdate\tAug 19\t\nstd/s.saw\tdate\tAug 19\n"}), status=1,
+         says=["commentlint: allowlist line 1 is not PATH<TAB>RULE<TAB>TEXT<TAB>REASON",
+               "commentlint: allowlist line 2 is not PATH<TAB>RULE<TAB>TEXT<TAB>REASON"]),
+    Case("commentlint: an allowlist row that excuses only its own rule", "commentlint",
+         lint({"std/s.saw": "// previously Aug 19\n", ALLOW_FILE: "std/s.saw\tdate\tAug 19\tquoted data\n"}), status=1,
+         says=["commentlint: std/s.saw:1: history: previously Aug 19"]),
+    # The options.
+    Case("commentlint: --all lists each finding and the count of each rule", "commentlint",
+         lint({"std/s.saw": "// shipped Aug 19\n// previously (design 1) and (SL-2)\n", "tools/t.py": "# see line 40\n"}),
+         args=["--all"], says=["std/s.saw:1: date: shipped Aug 19", "std/s.saw:2: history: previously (design 1) and (SL-2)",
+                               "tools/t.py:1: numbers.line: see line 40", "date: 1", "history: 1", "refs.count: 1", "refs.position: 1",
+                               "numbers.line: 1", "numbers.count: 0", "files scanned: 10"]),
+    Case("commentlint: --all --rule names one rule", "commentlint",
+         lint({"std/s.saw": "// shipped Aug 19\n// previously a loop\n"}), args=["--all", "--rule", "history"],
+         says=["std/s.saw:2: history: previously a loop", "history: 1", "files scanned: 10"], lacks=["date", "std/s.saw:1"]),
+    Case("commentlint: --all --rule with a rule that is none", "commentlint", lint({"std/s.saw": "// shipped Aug 19\n"}),
+         args=["--rule", "nonesuch", "--all"], says=["files scanned: 10"], lacks=["date: 1"]),
+    Case("commentlint: --all does not fail on a tree that has findings", "commentlint",
+         lint({"std/s.saw": "// shipped Aug 19\n"}), args=["--all"], says=["date: 1"]),
+    Case("commentlint: --all with an allowlist row", "commentlint",
+         lint({"std/s.saw": "// shipped Aug 19\n", ALLOW_FILE: "std/s.saw\tdate\tAug 19\tquoted\n"}), args=["--all"],
+         says=["date: 0"]),
+    Case("commentlint: --all with a pattern that matches no file", "commentlint", lint({"std/s.saw": None}), args=["--all"],
+         status=1, says=["commentlint: include pattern"]),
+    Case("commentlint: --rule alone changes nothing", "commentlint", lint(), args=["--rule", "date"],
+         says=["commentlint: ok, 0 baselined"]),
+    Case("commentlint: --rule wants a value after --all", "commentlint", lint(), args=["--all", "--rule"], status=2,
+         refusal=True, differs=1),
+    Case("commentlint: --write-baseline writes today's findings", "commentlint",
+         lint({"std/s.saw": "// shipped Aug 19\n// previously a loop\n"}), args=["--write-baseline"],
+         says=["commentlint: wrote 2 baseline rows, 2 findings"],
+         writes={"a row": "std/s.saw\tdate\t1\tshipped Aug 19\n", "the head": BASELINE_HEAD}),
+    Case("commentlint: --write-baseline lowers a count", "commentlint",
+         lint({"std/s.saw": "// shipped Aug 19\n", BASELINE_FILE: baselined("std/s.saw", "date", "shipped Aug 19", 3)}),
+         args=["--write-baseline"], says=["commentlint: wrote 1 baseline rows, 1 findings"],
+         writes={"the lower count": "std/s.saw\tdate\t1\tshipped Aug 19\n"}),
+    Case("commentlint: --write-baseline refuses a rise", "commentlint",
+         lint({"std/s.saw": "// shipped Aug 19\n// in 2026\n", BASELINE_FILE: baselined("std/s.saw", "date", "shipped Aug 19")}),
+         args=["--write-baseline"], status=1,
+         says=["commentlint: std/s.saw date \"in 2026\" would rise from 0 to 1"]),
+    Case("commentlint: --write-baseline on a tree with no baseline yet", "commentlint", lint(), args=["--write-baseline"],
+         says=["commentlint: wrote 0 baseline rows, 0 findings"], writes={"the head alone": BASELINE_HEAD}),
+    Case("commentlint: --write-baseline with a pattern that matches no file", "commentlint", lint({"std/s.saw": None}),
+         args=["--write-baseline"], status=1, says=["commentlint: include pattern"]),
+    Case("commentlint: --write-baseline wins over --all", "commentlint", lint(), args=["--all", "--write-baseline"],
+         says=["commentlint: wrote 0 baseline rows"]),
+    # The twin ignores an option it does not know; the arguments library refuses it.
+    Case("commentlint: an option nobody declared is refused", "commentlint", lint(), args=["--bogus"], status=2, refusal=True,
+         differs=0),
+    Case("commentlint: an argument is refused", "commentlint", lint(), args=["std/s.saw"], status=2, refusal=True, differs=0),
 ]

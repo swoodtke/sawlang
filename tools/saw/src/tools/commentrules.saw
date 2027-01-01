@@ -1,0 +1,392 @@
+//! The rules of CLAUDE.md "Code comments" that text can show, applied to blocks of comment lines (the
+//! twin of the rules in `tools/commentlint.py`).
+//!
+//! The twin states each rule as a Python pattern with a look-behind or a word boundary, and `libs/regex`
+//! reads neither, so each rule is a function over the code points of a line. Python's `\w` and `\d`
+//! read Unicode; a character past ASCII is a word character here unless it is a space or a mark of
+//! punctuation, symbol or arrow, and a digit is one of `0` to `9`. No tracked comment tells them apart.
+
+import sawtools.kit.text.{fields, is_space, strip}
+
+/// The rules, in the order that findings of one line are given.
+public func rule_names() -> Vector<String> {
+    ["date", "history", "refs.count", "refs.position", "numbers.line", "numbers.count"]
+}
+
+/// One line of a block of comment: its number in the file and its text.
+public struct Line {
+    number: Int
+    text: String
+}
+
+/// A run of comment lines that the rules count references over together.
+public struct Block {
+    lines: Vector<Line>
+}
+
+extension Block: NoCopy {}
+
+/// What a rule found: the line, the rule's index in `rule_names`, and the line's text, stripped.
+public struct Finding {
+    line: Int
+    rule: Int
+    text: String
+}
+
+static BACKTICK: Int = 96
+
+func codepoints(text: &String) -> Vector<Int> {
+    var out = Vector<Int>()
+    for scalar in text.scalars() { try! out.push(scalar.value()) }
+    return move out
+}
+
+// The code points of `line` without each `...` span, as the twin's BACKTICK_RE removes them.
+func without_code(text: &String) -> Vector<Int> {
+    let all = codepoints(&text)
+    var out = Vector<Int>()
+    var at = 0
+    while at < all.len() {
+        if all[at] == BACKTICK {
+            var close = at + 1
+            while close < all.len() && all[close] != BACKTICK { close += 1 }
+            if close < all.len() {
+                at = close + 1
+                continue
+            }
+        }
+        try! out.push(all[at])
+        at += 1
+    }
+    return move out
+}
+
+func is_digit(value: Int) -> Bool {
+    value >= 0x30 && value <= 0x39
+}
+
+func is_lower(value: Int) -> Bool {
+    value >= 0x61 && value <= 0x7A
+}
+
+// Whether a code point is one of a word, as Python's `\w` says, to the approximation in the header.
+func is_word(value: Int) -> Bool {
+    if value < 0x80 {
+        return is_digit(value) || is_lower(value) || (value >= 0x41 && value <= 0x5A) || value == 0x5F
+    }
+    if is_space(value) { return false }
+    if value >= 0xA0 && value <= 0xBF { return value == 0xAA || value == 0xB5 || value == 0xBA }
+    if value == 0xD7 || value == 0xF7 { return false }
+    if value >= 0x2000 && value <= 0x2BFF { return false }
+    if value >= 0x3000 && value <= 0x303F { return false }
+    if value >= 0xFE00 && value <= 0xFE0F { return false }
+    if value == 0xFFFD { return false }
+    if value >= 0x1_F000 && value <= 0x1_FAFF { return false }
+    return true
+}
+
+func word_before(cp: &Vector<Int>, at: Int) -> Bool {
+    at > 0 && is_word(cp[at - 1])
+}
+
+func word_at(cp: &Vector<Int>, at: Int) -> Bool {
+    at < cp.len() && is_word(cp[at])
+}
+
+// `\b` at `at`: a word character on one side only.
+func boundary(cp: &Vector<Int>, at: Int) -> Bool {
+    word_before(&cp, at) != word_at(&cp, at)
+}
+
+// Whether the ASCII `text` stands at `at`.
+func literal(cp: &Vector<Int>, at: Int, text: String) -> Bool {
+    if at < 0 || at + text.len() > cp.len() { return false }
+    for k in 0..text.len() {
+        if cp[at + k] != (text.byte_at(k) as Int) { return false }
+    }
+    return true
+}
+
+func fold(value: Int) -> Int {
+    if value >= 0x41 && value <= 0x5A { return value + 32 }
+    return value
+}
+
+// `literal` with ASCII letters of either case; `text` is in lower case.
+func literal_folded(cp: &Vector<Int>, at: Int, text: String) -> Bool {
+    if at < 0 || at + text.len() > cp.len() { return false }
+    for k in 0..text.len() {
+        if fold(cp[at + k]) != (text.byte_at(k) as Int) { return false }
+    }
+    return true
+}
+
+// How many digits stand from `at`.
+func digits_from(cp: &Vector<Int>, at: Int) -> Int {
+    var k = at
+    while k < cp.len() && is_digit(cp[k]) { k += 1 }
+    return k - at
+}
+
+func months() -> Vector<String> {
+    ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November",
+     "December", "Jan", "Feb", "Mar", "Apr", "Jun", "Jul", "Aug", "Sep", "Sept", "Oct", "Nov", "Dec"]
+}
+
+// `\b(Month)\.? \d{1,2}\b`.
+func month_date_at(cp: &Vector<Int>, at: Int) -> Bool {
+    if boundary(&cp, at) == false { return false }
+    for month in months() {
+        if not literal(&cp, at, month) { continue }
+        let after = at + month.len()
+        var starts: Vector<Int> = [after]
+        if after < cp.len() && cp[after] == 0x2E { try! starts.push(after + 1) }
+        for start in starts {
+            if start < cp.len() && cp[start] == 0x20 {
+                let run = digits_from(&cp, start + 1)
+                if (run == 1 || run == 2) && not word_at(&cp, start + 1 + run) { return true }
+            }
+        }
+    }
+    return false
+}
+
+// `(?<![+\w])20[2-3]\d\b`.
+func year_date_at(cp: &Vector<Int>, at: Int) -> Bool {
+    if at > 0 && (cp[at - 1] == 0x2B || is_word(cp[at - 1])) { return false }
+    if not literal(&cp, at, "20") || at + 3 >= cp.len() { return false }
+    if cp[at + 2] != 0x32 && cp[at + 2] != 0x33 { return false }
+    return is_digit(cp[at + 3]) && not word_at(&cp, at + 4)
+}
+
+// `\b\d{4}-\d{2}-\d{2}\b`.
+func iso_date_at(cp: &Vector<Int>, at: Int) -> Bool {
+    if not boundary(&cp, at) || digits_from(&cp, at) < 4 { return false }
+    if at + 10 > cp.len() || cp[at + 4] != 0x2D || cp[at + 7] != 0x2D { return false }
+    for k in 5..10 { if k != 7 && not is_digit(cp[at + k]) { return false } }
+    return not word_at(&cp, at + 10)
+}
+
+func has_date(cp: &Vector<Int>) -> Bool {
+    for at in 0..cp.len() {
+        if month_date_at(&cp, at) || year_date_at(&cp, at) || iso_date_at(&cp, at) { return true }
+    }
+    return false
+}
+
+// A word and the space after it, ending right before `at`, with a word boundary before it.
+func word_before_at(cp: &Vector<Int>, at: Int, word: String) -> Bool {
+    let start = at - word.len() - 1
+    return start >= 0 && literal_folded(&cp, start, "{word} ") && boundary(&cp, start)
+}
+
+func phrase_at(cp: &Vector<Int>, at: Int, phrase: String) -> Bool {
+    return literal_folded(&cp, at, phrase) && boundary(&cp, at) && boundary(&cp, at + phrase.len())
+}
+
+// The history rule's three patterns.
+func has_history(cp: &Vector<Int>) -> Bool {
+    let phrases: Vector<String> = ["previously", "formerly", "retired", "once was", "was renamed", "renamed from", "ruled by"]
+    let lookbehinds: Vector<String> = ["is", "are", "be", "been", "being", "get", "gets", "got", "was"]
+    for at in 0..cp.len() {
+        for phrase in phrases { if phrase_at(&cp, at, phrase) { return true } }
+        if boundary(&cp, at) {
+            if (literal_folded(&cp, at, "before df-") || literal_folded(&cp, at, "before sl-")) && at + 10 < cp.len() && is_digit(cp[at + 10]) {
+                return true
+            }
+        }
+        if phrase_at(&cp, at, "used to") {
+            var excused = false
+            for word in lookbehinds { if word_before_at(&cp, at, word) { excused = true } }
+            if not excused { return true }
+        }
+        if literal(&cp, at, "RULED") && boundary(&cp, at) && boundary(&cp, at + 5) { return true }
+    }
+    return false
+}
+
+// The end of the reference that stands at `at`, -1 for none: `design N`, `Design N`, `DF-N` with letters,
+// `SL-N`, `SO-N`, `ST-N` and `SL:name`.
+func reference_end(cp: &Vector<Int>, at: Int) -> Int {
+    if not boundary(&cp, at) { return -1 }
+    let designs: Vector<String> = ["design ", "Design "]
+    for word in designs {
+        if literal(&cp, at, word) {
+            let run = digits_from(&cp, at + word.len())
+            if run > 0 { return at + word.len() + run }
+        }
+    }
+    if literal(&cp, at, "DF-") {
+        let run = digits_from(&cp, at + 3)
+        var end = at + 3 + run
+        while end < cp.len() && is_lower(cp[end]) { end += 1 }
+        if run > 0 && not word_at(&cp, end) { return end }
+    }
+    let prefixes: Vector<String> = ["SL-", "SO-", "ST-"]
+    for word in prefixes {
+        if literal(&cp, at, word) {
+            let run = digits_from(&cp, at + 3)
+            if run > 0 && not word_at(&cp, at + 3 + run) { return at + 3 + run }
+        }
+    }
+    if literal(&cp, at, "SL:") && at + 3 < cp.len() && is_lower(cp[at + 3]) {
+        var end = at + 4
+        while end < cp.len() && (is_lower(cp[end]) || cp[end] == 0x2D) { end += 1 }
+        return end
+    }
+    return -1
+}
+
+// Where each reference of the line starts, the scan going on past the end of a match.
+func reference_starts(cp: &Vector<Int>) -> Vector<Int> {
+    var starts = Vector<Int>()
+    var at = 0
+    while at < cp.len() {
+        let end = reference_end(&cp, at)
+        if end > at {
+            try! starts.push(at)
+            at = end
+        } else {
+            at += 1
+        }
+    }
+    return move starts
+}
+
+// Whether `at` sits in a parenthesised group that ends the line, apart from `.,;:` and white space.
+func is_trailing_pointer(cp: &Vector<Int>, at: Int) -> Bool {
+    var depth = 0
+    var open = -1
+    var k = at - 1
+    while k >= 0 {
+        if cp[k] == 0x29 {
+            depth += 1
+        } else if cp[k] == 0x28 {
+            if depth == 0 {
+                open = k
+                break
+            }
+            depth -= 1
+        }
+        k -= 1
+    }
+    if open < 0 { return false }
+    depth = 0
+    for j in open..cp.len() {
+        if cp[j] == 0x28 {
+            depth += 1
+        } else if cp[j] == 0x29 {
+            depth -= 1
+            if depth == 0 {
+                var tail = j + 1
+                while tail < cp.len() && (cp[tail] == 0x2E || cp[tail] == 0x2C || cp[tail] == 0x3B || cp[tail] == 0x3A) { tail += 1 }
+                while tail < cp.len() && is_space(cp[tail]) { tail += 1 }
+                return tail == cp.len()
+            }
+        }
+    }
+    return false
+}
+
+// `\blines? [1-9]\d*\b`.
+func line_number_at(cp: &Vector<Int>, at: Int) -> Bool {
+    if not boundary(&cp, at) || not literal(&cp, at, "line") { return false }
+    var start = at + 4
+    if start < cp.len() && cp[start] == 0x73 { start += 1 }
+    var froms: Vector<Int> = [start]
+    if start != at + 4 { try! froms.push(at + 4) }
+    for place in froms {
+        if place < cp.len() && cp[place] == 0x20 && place + 1 < cp.len() && cp[place + 1] >= 0x31 && cp[place + 1] <= 0x39 {
+            let run = digits_from(&cp, place + 1)
+            if not word_at(&cp, place + 1 + run) { return true }
+        }
+    }
+    return false
+}
+
+func in_path(value: Int) -> Bool {
+    is_word(value) || value == 0x2E || value == 0x2F || value == 0x2D
+}
+
+func suffixes() -> Vector<String> {
+    ["saw", "py", "c", "h", "md", "sh", "tsv"]
+}
+
+// `\b[\w./-]+\.(saw|py|c|h|md|sh|tsv):\d+\b`, found by the dot that begins the extension.
+func file_line_at(cp: &Vector<Int>, dot: Int) -> Bool {
+    if cp[dot] != 0x2E || dot == 0 || not in_path(cp[dot - 1]) { return false }
+    for suffix in suffixes() {
+        if not literal(&cp, dot + 1, suffix) { continue }
+        let colon = dot + 1 + suffix.len()
+        if colon >= cp.len() || cp[colon] != 0x3A { continue }
+        let run = digits_from(&cp, colon + 1)
+        if run == 0 || word_at(&cp, colon + 1 + run) { continue }
+        // The path before the dot: a place in its run of path characters where a word boundary is.
+        var first = dot
+        while first > 0 && in_path(cp[first - 1]) { first -= 1 }
+        for start in first..dot { if boundary(&cp, start) { return true } }
+    }
+    return false
+}
+
+func has_line_number(cp: &Vector<Int>) -> Bool {
+    for at in 0..cp.len() {
+        if line_number_at(&cp, at) || file_line_at(&cp, at) { return true }
+    }
+    return false
+}
+
+// `\b\d+ (sites|call sites|callers|occurrences|uses)\b` and `\b\d+(\.\d+)?%`.
+func count_at(cp: &Vector<Int>, at: Int) -> Bool {
+    if not boundary(&cp, at) || not is_digit(cp[at]) { return false }
+    let run = digits_from(&cp, at)
+    let after = at + run
+    if after < cp.len() && cp[after] == 0x20 {
+        let words: Vector<String> = ["sites", "call sites", "callers", "occurrences", "uses"]
+        for word in words {
+            if literal(&cp, after + 1, word) && boundary(&cp, after + 1 + word.len()) { return true }
+        }
+    }
+    if after < cp.len() && cp[after] == 0x25 { return true }
+    if after < cp.len() && cp[after] == 0x2E {
+        let fraction = digits_from(&cp, after + 1)
+        if fraction > 0 && after + 1 + fraction < cp.len() && cp[after + 1 + fraction] == 0x25 { return true }
+    }
+    return false
+}
+
+func has_count(cp: &Vector<Int>) -> Bool {
+    for at in 0..cp.len() {
+        if count_at(&cp, at) { return true }
+    }
+    return false
+}
+
+/// Every finding in `blocks`, in the order of their lines and, on one line, of the rules.
+public func check_blocks(blocks: &Vector<Block>) -> Vector<Finding> {
+    var found = Vector<Finding>()
+    for block in blocks {
+        var seen = 0
+        for line in block.lines {
+            let cp = without_code(&line.text)
+            let shown = strip(&line.text)
+            if has_date(&cp) { try! found.push(Finding(line: line.number, rule: 0, text: shown)) }
+            if has_history(&cp) { try! found.push(Finding(line: line.number, rule: 1, text: shown)) }
+            for start in reference_starts(&cp) {
+                seen += 1
+                if seen == 2 { try! found.push(Finding(line: line.number, rule: 2, text: shown)) }
+                if not is_trailing_pointer(&cp, start) { try! found.push(Finding(line: line.number, rule: 3, text: shown)) }
+            }
+            if has_line_number(&cp) { try! found.push(Finding(line: line.number, rule: 4, text: shown)) }
+            if has_count(&cp) { try! found.push(Finding(line: line.number, rule: 5, text: shown)) }
+        }
+    }
+    found.sort_by_key { finding in finding.line * 8 + finding.rule }
+    return move found
+}
+
+/// The text with every run of white space made one space, and none at the ends: the form in which the
+/// baseline keys a comment.
+public func normalise(text: &String) -> String {
+    fields(&text).join(" ")
+}
