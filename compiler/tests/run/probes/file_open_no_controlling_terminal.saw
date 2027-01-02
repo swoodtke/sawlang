@@ -1,0 +1,88 @@
+// probe: stated
+// about: opening a file never gives the program a controlling terminal: a session leader that has none and opens a pseudo-terminal by its name with `File.open` still has none, so `/dev/tty` is not there for it (the leader that has not opened the terminal is the control), and a child's `new_session(on:)` on that terminal is not refused with PermissionDenied, whether the open is `File.open`, `File.open_update` or `Directory.open_file` (SL-1564)
+// speeds: -O0 -O2
+// prints: a session leader without a terminal has no /dev/tty true
+// prints: after the terminal is opened by its name (open) the leader still has no /dev/tty true and new_session(on:) on it is not PermissionDenied true
+// prints: after the terminal is opened by its name (update) the leader still has no /dev/tty true and new_session(on:) on it is not PermissionDenied true
+// prints: after the terminal is opened by its name (create) the leader still has no /dev/tty true and new_session(on:) on it is not PermissionDenied true
+// prints: after the terminal is opened by its name (append) the leader still has no /dev/tty true and new_session(on:) on it is not PermissionDenied true
+// prints: after the terminal is opened by its name (in_directory) the leader still has no /dev/tty true and new_session(on:) on it is not PermissionDenied true
+import std.directory.{Directory}
+import std.env.{Env}
+import std.file.{File}
+import std.path.{Path}
+import std.process.{Command}
+import std.systemerror.{SystemError, SystemErrorKind}
+import std.terminal.{PseudoTerminal, Terminal}
+
+func argument_or(index: Int, fallback: String) -> String {
+    match Env.argument(index) {
+        case Ok(value) -> value,
+        case Err(e) if e.kind() == SystemErrorKind.NotFound -> fallback,
+        case Err(e) -> panic("{}", e)
+    }
+}
+
+func has_a_terminal() -> Bool {
+    match File.open(Path("/dev/tty")) {
+        case Ok(_) -> true,
+        case Err(_) -> false
+    }
+}
+
+// The leader's side: `way` is how it reaches the terminal, by its name.
+func leader(way: String) {
+    var screen = try! PseudoTerminal.open()
+    if way == "plain" {
+        print("terminal {has_a_terminal()} refused false")
+        return
+    }
+    let path = match try! Terminal.of(&screen.terminal) {
+        case Some(terminal) -> try! terminal.path(),
+        case None -> panic("the pseudo-terminal has no terminal")
+    }
+    var held = match way {
+        case "open" -> try! File.open(path),
+        case "update" -> try! File.open_update(path),
+        case "create" -> try! File.create(path),
+        case "append" -> try! File.open_append(path),
+        case _ -> {
+            let directory = try! Directory.open(path.parent()!)
+            try! directory.open_file(path.file_name()!)
+        }
+    }
+    // A child on the terminal is refused while it is this session's own.
+    var command = Command(program: "true")
+    try! command.new_session(on: &screen.terminal)
+    let refused = match command.spawn() {
+        case Ok(child) -> {
+            let _ = try! child.wait()
+            false
+        },
+        case Err(e) -> e.kind() == SystemErrorKind.PermissionDenied
+    }
+    print("terminal {has_a_terminal()} refused {refused}")
+    try! held.close()
+}
+
+func asked(way: String) -> String {
+    var command = Command(program: try! Env.executable_path())
+    try! command.args(["leader", way])
+    command.new_session()
+    command.discard_stdin()
+    let out = try! command.output()
+    return out.stdout
+}
+
+func main() {
+    if argument_or(1, "") == "leader" {
+        leader(argument_or(2, "plain"))
+        return
+    }
+    print("a session leader without a terminal has no /dev/tty {asked("plain").contains("terminal false")}")
+    let ways: Vector<String> = ["open", "update", "create", "append", "in_directory"]
+    for way in ways {
+        let seen = asked(way)
+        print("after the terminal is opened by its name ({way}) the leader still has no /dev/tty {seen.contains("terminal false")} and new_session(on:) on it is not PermissionDenied {seen.contains("refused false")}")
+    }
+}

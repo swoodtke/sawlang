@@ -1132,6 +1132,9 @@ or `-tag`.
   `__saw_rt_fs_open_at`: the one exception to "no seam sleeps" below. A program
   that walks a tree looks at the kind first and opens no FIFO; `__saw_rt_fs_directory_open`
   never waits, since a FIFO is no directory.
+  **A runtime that has controlling terminals never gives one by this call** (nor by
+  `__saw_rt_fs_open_at`): on macOS and Linux a session leader that has none would get the terminal it
+  opens, and the hosted runtime opens with `O_NOCTTY`. `new_session(on:)` is how a program asks for one.
 
   The mode is portable because the `O_*` bits are per-host C macros. A runtime
   translates it into its own host's bits; the hosted runtime does so in
@@ -3306,6 +3309,7 @@ a flag bit.
 | SL-1546 | `__saw_rt_proc_change` **changed** behaviour with the same signature: a stop is answered only once the system has finished it, so that a `SIGCONT` sent at the answer lets the child go on. Our macOS body looks before it takes the stop; a runtime whose system says a stop and suspends the child in one step owes nothing |
 | SL-1519 (pseudo-terminal) | `__saw_rt_terminal_open_pair` and `__saw_rt_terminal_set_size`: two new symbols in group `terminal`, behind `PseudoTerminal.open` and `PseudoTerminal.resize` of `std.terminal`, which a runtime that names the group owes and a program that never opens one does not link. The flags `4` and `32` of `__saw_rt_proc_start` together, `-Invalid` until now, start the child as the leader of a session that takes the terminal `terminal` names, behind `Command.new_session(on:)`; a runtime that predates the pair refuses it and starts nothing. No signature moved |
 | SL-1561 | `__saw_rt_reactor_register` **widened** its guarantee: the arm of a descriptor the system will not watch because its device is gone (`ENOENT` of the add, a macOS terminal whose session leader has ended) answers `0` and leaves the descriptor ready, latching the token's word and rousing a blocked `poll`, where it answered `-tag` and the executor panicked. `__saw_rt_descriptors_ready_fd` makes the same descriptor ready in its set. A runtime that satisfied the old contract and never meets such a descriptor satisfies this one; no signature moved |
+| SL-1564 | `__saw_rt_fs_open` and `__saw_rt_fs_open_at` **changed** behaviour with the same signature: a call never gives the process a controlling terminal, so a session leader that opens a terminal by its name still has none. The hosted body adds `O_NOCTTY` to every mode; a runtime whose system has no controlling terminals owes nothing |
 
 ## The compiler → executor boundary (design 118)
 

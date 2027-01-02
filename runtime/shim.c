@@ -319,13 +319,16 @@ void __saw_rt_panic(const char *msg, size_t len) {
  * in std/file.saw. Every mode is close-on-exec (SL-910). */
 #include <fcntl.h>
 
+/* No mode makes a terminal the process's own (`O_NOCTTY`): a session leader
+ * without one would take the terminal it opens by name, and `new_session(on:)`
+ * is how a program asks for one (SL-1564). */
 long __saw_open_flags(long mode) {
     switch (mode) {
-    case 0: return O_RDONLY | O_CLOEXEC;
-    case 1: return O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC;
-    case 2: return O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC;
-    case 3: return O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC;
-    case 4: return O_RDWR | O_CREAT | O_CLOEXEC;
+    case 0: return O_RDONLY | O_NOCTTY | O_CLOEXEC;
+    case 1: return O_WRONLY | O_CREAT | O_TRUNC | O_NOCTTY | O_CLOEXEC;
+    case 2: return O_WRONLY | O_CREAT | O_APPEND | O_NOCTTY | O_CLOEXEC;
+    case 3: return O_WRONLY | O_CREAT | O_EXCL | O_NOCTTY | O_CLOEXEC;
+    case 4: return O_RDWR | O_CREAT | O_NOCTTY | O_CLOEXEC;
     default: return -1;
     }
 }
@@ -1265,7 +1268,7 @@ static long saw_visit_members(long group, saw_member_visit visit, void *context,
         if (getpgid(pid) != (pid_t)group) continue;
         char path[64];
         snprintf(path, sizeof path, "/proc/%.20s/stat", entry->d_name);
-        int fd = open(path, O_RDONLY | O_CLOEXEC);
+        int fd = open(path, O_RDONLY | O_NOCTTY | O_CLOEXEC);
         if (fd < 0) {
             int saved = errno;
             /* A process that ended since the listing is no member; no other
@@ -1386,7 +1389,7 @@ static long saw_status_bytes(const char *text, const char *key) {
 static long saw_process_memory(pid_t pid) {
     char path[64];
     snprintf(path, sizeof path, "/proc/%ld/status", (long)pid);
-    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    int fd = open(path, O_RDONLY | O_NOCTTY | O_CLOEXEC);
     if (fd < 0) return 0;
     char text[8192];
     ssize_t n = read(fd, text, sizeof text - 1);
