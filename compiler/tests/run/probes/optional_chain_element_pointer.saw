@@ -1,0 +1,46 @@
+// probe: stated
+// about: a subscript and a tuple index after a `?.` hop on an optional raw pointer read and write through the pointer, and an absent pointer skips the key (SL-1539)
+// speeds: -O0 -O2
+// prints: read 2 none
+// prints: pair 8
+// prints: key 2
+// prints: key 4
+// prints: word 20 10
+// prints: none false true
+// prints: wrote
+// prints: 6 4 30 9 78
+// leaks: none
+
+struct Node { arr: [Int; 3], pair: (Int, Int), next: UnsafePointer<Int>, opt: Int? }
+
+func key(tag: Int, at: Int) -> Int {
+    print("key {tag}")
+    at
+}
+
+func text(n: Int?) -> String {
+    if let v = n { "{v}" } else { "none" }
+}
+
+func run(p: UnsafePointer<Node>?, q: UnsafePointer<Node>?) unsafe {
+    print("read {text(p?.arr[1])} {text(q?.arr[key(1, at: 1)])}")
+    print("pair {text(p?.pair.1)}")
+    p?.arr[key(2, at: 2)] = 30
+    q?.arr[key(3, at: 2)] = 31
+    p?.arr[0] += 5
+    p?.pair.0 = 9
+    print("word {text(p?.next[1])} {text(p?.next[key(4, at: 0)])}")
+    p?.next[1] = 77
+    p?.next[1] += 1
+    print("none {p?.arr[1] == None} {q?.arr[1] == None}")
+    if let _ = p?.arr[1] = 4 { print("wrote") }
+}
+
+func main() unsafe {
+    var cells = [10, 20, 30]
+    var node = Node(arr: [1, 2, 3], pair: (7, 8), next: (&var cells[0]) as UnsafePointer<Int>, opt: None)
+    let p: UnsafePointer<Node>? = (&var node) as UnsafePointer<Node>
+    let q: UnsafePointer<Node>? = None
+    run(p, q)
+    print("{node.arr[0]} {node.arr[1]} {node.arr[2]} {node.pair.0} {cells[1]}")
+}

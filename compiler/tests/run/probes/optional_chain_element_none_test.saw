@@ -1,0 +1,16 @@
+// probe: panics
+// about: `== None` over a `?.` chain that ends in a subscript checks the index where the chain is present, though the test reads no element (SL-1539)
+// speeds: -O0 -O2
+// prints: true
+// prints: false
+// panics: index out of range: 9 (len 3)
+
+struct Holder { arr: [Int; 3] }
+
+func main() {
+    let none: Holder? = None
+    print(none?.arr[9] == None)
+    let h: Holder? = Holder(arr: [1, 2, 3])
+    print(h?.arr[2] == None)
+    print(h?.arr[9] == None)
+}

@@ -1,0 +1,21 @@
+// refuses: loan.write-while-shared at 20:22
+// the same where the key stands behind a second `?.`: both payloads are held
+// while it runs (conformance O17)
+
+struct Row {
+    xs: [Int; 2]
+}
+struct Top {
+    row: Row?
+}
+
+func clear(t: &var Top?) -> Int {
+    t = None
+    0
+}
+
+func main() {
+    let row = Row(xs: [1, 2])
+    var t: Top? = Top(row: row)
+    t?.row?.xs[clear(&var t)] += 3
+}

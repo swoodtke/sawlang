@@ -1,0 +1,86 @@
+// probe: stated
+// about: a store through a `?.` chain whose head is a name a `borrow` bound to a conditional lend: an element behind the hop is written where the lent value is, its key runs once where the value is there and not at all where it is absent, also across a suspension (SL-1539)
+// speeds: -O0 -O2
+// leaks: none
+// prints: there: 1 20 3 | 4 50 | 3 7 | keys 3 closes 4
+// prints: absent: 1 20 3 | 4 50 | 3 7 | keys 0 closes 4
+// prints: in a task: 1 20 30 | keys 1
+import std.task.*
+
+static KEYS: Atomic<Int> = Atomic(0)
+
+struct Last {
+    n: Int,
+    a: [Int; 1]
+}
+
+struct Row {
+    cells: [Int; 3],
+    more: Vector<Int>,
+    last: Last?
+}
+
+extension Row: NoCopy {}
+
+struct Table {
+    rows: Vector<Row>,
+    closes: Int
+}
+
+extension Table: NoCopy {}
+
+extension Table {
+    func at(&var self, i: Int) borrows -> &var Row? {
+        if i >= self.rows.len() {
+            return None
+        }
+        lend self.rows[i]
+        self.closes += 1
+    }
+}
+
+func key(k: Int) -> Int {
+    KEYS.fetch_add(1)
+    k
+}
+
+func late_key(k: Int) -> Int {
+    yield_now()
+    key(k)
+}
+
+func store(t: &var Table, i: Int) {
+    KEYS.store(0)
+    borrow var row = t.at(i) { row?.cells[key(1)] = 20 }
+    borrow var row = t.at(i) { row?.more[key(1)] *= 10 }
+    borrow var row = t.at(i) { row?.last?.n += 2 }
+    borrow var row = t.at(i) { row?.last?.a[key(0)] = 7 }
+}
+
+func show(name: String, t: &Table) {
+    borrow let row = t.rows[0] {
+        let last = row.last!
+        print("{name}: {row.cells[0]} {row.cells[1]} {row.cells[2]} | {row.more[0]} {row.more[1]} | {last.n} {last.a[0]} | keys {KEYS.load()} closes {t.closes}")
+    }
+}
+
+func in_task() -> Int {
+    var t = Table(rows: Vector<Row>(), closes: 0)
+    try! t.rows.push(Row(cells: [1, 20, 3], more: [4, 5], last: None))
+    KEYS.store(0)
+    borrow var row = t.at(0) { row?.cells[late_key(2)] = 30 }
+    borrow var row = t.at(5) { row?.cells[late_key(2)] = 40 }
+    print("in a task: {t.rows[0].cells[0]} {t.rows[0].cells[1]} {t.rows[0].cells[2]} | keys {KEYS.load()}")
+    0
+}
+
+func main() {
+    var t = Table(rows: Vector<Row>(), closes: 0)
+    try! t.rows.push(Row(cells: [1, 2, 3], more: [4, 5], last: Last(n: 1, a: [6])))
+    store(&var t, 0)
+    show("there", &t)
+    store(&var t, 9)
+    show("absent", &t)
+    let group = TaskGroup()
+    let _ = group.spawn(in_task()).join()
+}

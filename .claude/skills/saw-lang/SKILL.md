@@ -626,10 +626,12 @@ func main() {
   and holds nothing in its block, not even a lock.
 - A `?.` chain stops at the first `None`, arguments included, and yields one
   Optional. Each optional hop needs its own `?`. A last hop that is a field must
-  be copyable; end in a method otherwise. A subscript ends the chain, so bind
-  first. A `!` after a member belongs to the chain: `a?.b!.c` is `None` where
-  `a` is and stops the program where `b` is, and `(a?.b)!` unwraps the chain's
-  own value. Write `a!.b!` to stop the program at either.
+  be copyable, as must a final element, `o?.xs[0]`; end in a method otherwise. A
+  `!`, a subscript and a tuple index after a member belong to the chain, and
+  only parentheses end it: `a?.b!.c` and `a?.xs[k()].c` are `None` where `a` is
+  (and `k()` is not called), `a?.b!.c` stops the program where `b` is `None`, and
+  `(a?.b)!` unwraps the chain's own value. Write `a!.b!` to stop the program at
+  either.
 - `o?.count = 3` and `o?.count += 1` write when present. The right side runs
   either way.
 - `a ?? b` peels one layer, and `b` has the peeled type.

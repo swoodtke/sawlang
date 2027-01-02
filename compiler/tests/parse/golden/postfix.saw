@@ -13,12 +13,15 @@ func f() {
 func f() {
     let y = (a?.b).c
     let z = (a?.b)?.c
+    let w = (a?.b)[0]
+    let v = (a?.b).0
 }
 
-// case: syntax.rule.optional-chain-run/closers-end-a-run
+// case: syntax.rule.optional-chain-run/subscript-continues-a-run
 func f() {
     let y = a?.b[0]
     let z = a?.b.0
+    let w = a?.b![0].c
 }
 
 // case: syntax.rule.optional-chain-run/force-continues-a-run
@@ -28,9 +31,10 @@ func f() {
     let z = (a?.b)!
 }
 
-// case: syntax.rule.optional-chain-run/new-run-after-a-closer
+// case: syntax.rule.optional-chain-run/optional-after-a-subscript
 func f() {
     let x = a?.b[0]?.c
+    let y = (a?.b)[0]?.c
 }
 
 // case: syntax.rule.optional-chain-run/optional-assignment
@@ -40,12 +44,15 @@ func f() {
     a?.b?.c = 1
     a?.b! = 2
     a?.b!.c = 3
+    a?.b[0] = 1
+    a?.b.0 = 1
+    a?.b[0].c += 1
 }
 
-// case: syntax.rule.optional-chain-run/closed-run-makes-a-plain-assignment
+// case: syntax.rule.optional-chain-run/parenthesized-run-makes-a-plain-assignment
 func f() {
-    a?.b[0] = 1
     (a?.b)! = 2
+    (a?.b)[0] = 1
 }
 
 // case: syntax.rule.optional-chain-run/optional-assignment-as-a-binding-subject

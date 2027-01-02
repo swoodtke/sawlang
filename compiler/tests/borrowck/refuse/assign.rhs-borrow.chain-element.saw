@@ -1,0 +1,17 @@
+// refuses: assign.rhs-borrow at 16:5
+// the right side of a store through a subscript in a `?.` chain may not borrow
+// the chain's root exclusively (conformance X65)
+
+struct Top {
+    xs: [Int; 2]
+}
+
+func clear(t: &var Top?) -> Int {
+    t = None
+    1
+}
+
+func main() {
+    var t: Top? = Top(xs: [1, 2])
+    t?.xs[0] = clear(&var t)
+}

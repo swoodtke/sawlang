@@ -1,0 +1,12 @@
+// refuses: transfer.implicit-copy at 11:13
+// message: a `?.` chain's final element is copied out as the chain's value
+// a subscript that ends a `?.` chain over a place names an element the chain
+// copies out as it does a final field (spec, Optionals)
+
+struct Leaf: NoCopy { baz: Int }
+struct Top: NoCopy { leaves: [Leaf; 1] }
+
+func main() {
+    let t: Top? = None
+    let x = t?.leaves[0]
+}

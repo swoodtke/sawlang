@@ -84,3 +84,32 @@ func tested(t: &var Top?) -> Int {
 func forced(t: &var Top?) {
     t?.mid?.leaf!.n = note(11)
 }
+
+struct Row {
+    cells: [Int; 2],
+    pair: (Int, Int)
+}
+
+struct Board {
+    rows: Vector<Row>,
+    row: Row
+}
+extension Board: NoCopy {}
+
+func element(b: &var Board?) {
+    b?.row.cells[note(12)] = note(13)
+    b?.row.pair.1 += note(14)
+}
+
+func window(b: &var Board?) {
+    b?.rows[note(15)].pair.0 = note(16)
+}
+
+struct Case {
+    board: Board?
+}
+extension Case: NoCopy {}
+
+func two_hops(c: &var Case?) {
+    c?.board?.row.cells[note(17)] = note(18)
+}

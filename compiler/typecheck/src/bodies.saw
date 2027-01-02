@@ -1578,7 +1578,11 @@ extension TcProgram {
     // Whether subscript `e` is the target of a compound assignment that
     // `record_compound_setitem` made a getitem and a setitem of.
     func compound_sets(&self, e: Int, parents: &TcNodeTable<Int>) -> Bool {
-        let s = parents[e]
+        var s = parents[e]
+        // An optional assignment's target is its chain, or the chain's `borrow var` form.
+        while s >= 0 && (self.res.nodes[s].shape == NodeShape.OptionalChain || self.has_alt(s, Alt.Borrow_OptionalTarget)) {
+            s = parents[s]
+        }
         if self.expr_use[e] != TcUse.Update || s < 0 || self.call_at[s] < 0 {
             return false
         }
@@ -1738,6 +1742,7 @@ extension TcProgram {
             self.check_head_hops(top)
         }
         if compound {
+            self.record_compound_setitem(s, top)
             self.check_compound_operands(s, value, t)
             return
         }
@@ -1764,6 +1769,12 @@ extension TcProgram {
         if self.has_alt(e, Alt.Expr_Force) {
             let forced = self.chain_hop(base)
             return self.forced_payload(e, base, forced)
+        }
+        if self.has_alt(e, Alt.Expr_TupleIndex) {
+            return self.tuple_index(e, true)
+        }
+        if self.has_alt(e, Alt.Expr_Subscript_Single) || self.has_alt(e, Alt.Expr_Subscript_Multi) {
+            return self.subscript_expr(e, true)
         }
         let leaf = self.res.first_leaf(e)
         self.refuse_chain_arguments(base, false)
@@ -1894,7 +1905,8 @@ extension TcProgram {
         return -1
     }
 
-    // Whether `e` is an optional hop, or a member or `!` hop over one.
+    // Whether `e` is an optional hop, or a member, `!`, subscript or tuple-index
+    // hop over one.
     func above_optional_hop(&self, e: Int) -> Bool {
         var at = e
         var steps = 0
@@ -1902,13 +1914,19 @@ extension TcProgram {
             if self.has_alt(at, Alt.Expr_OptionalMember) {
                 return true
             }
-            if not self.has_alt(at, Alt.Expr_Member) && not self.has_alt(at, Alt.Expr_Force) {
+            if not self.is_chain_hop_above(at) {
                 return false
             }
             at = self.res.first_node_child(at)
             steps = steps + 1
         }
         false
+    }
+
+    // Whether `e` is a hop a run carries past its `?.`: a member, a `!`, a
+    // subscript or a tuple index.
+    public func is_chain_hop_above(&self, e: Int) -> Bool {
+        self.has_alt(e, Alt.Expr_Member) || self.has_alt(e, Alt.Expr_Force) || self.has_alt(e, Alt.Expr_Subscript_Single) || self.has_alt(e, Alt.Expr_Subscript_Multi) || self.has_alt(e, Alt.Expr_TupleIndex)
     }
 
     // `return` and `return e`.
@@ -5716,9 +5734,11 @@ extension TcProgram {
             let poisoned = self.error_type
             return self.set_type(e, poisoned, false)
         }
-        let field = self.has_alt(top, Alt.Expr_Member) || self.has_alt(top, Alt.Expr_OptionalMember) || self.has_alt(top, Alt.Expr_Force)
+        let field = self.has_alt(top, Alt.Expr_Member) || self.has_alt(top, Alt.Expr_OptionalMember) || self.has_alt(top, Alt.Expr_Force) || self.is_element_hop(top)
         if e == self.presence_chain {
-            self.set_use(top, TcUse.Borrow)
+            // An element a getitem copies out is tested as a value is.
+            let subscript = self.has_alt(top, Alt.Expr_Subscript_Single) || self.has_alt(top, Alt.Expr_Subscript_Multi)
+            self.set_use(top, if subscript { TcUse.Test } else { TcUse.Borrow })
         } else if field && self.expr_place[top] && not self.copies_silently(ft) {
             let u = self.by_value_use(top)
             self.set_use(top, u)
@@ -5730,6 +5750,12 @@ extension TcProgram {
         }
         let t = if self.is_optional(ft) { ft } else { self.mk_optional(ft) }
         self.set_type(e, t, false)
+    }
+
+    // Whether `e` is a subscript or a tuple index, whose value a chain over a
+    // place copies out as it does a field's.
+    func is_element_hop(&self, e: Int) -> Bool {
+        self.has_alt(e, Alt.Expr_Subscript_Single) || self.has_alt(e, Alt.Expr_Subscript_Multi) || self.has_alt(e, Alt.Expr_TupleIndex)
     }
 
     // Whether chain top `top` is a call of a `borrows` accessor, whose result
@@ -5757,7 +5783,8 @@ extension TcProgram {
         } else {
             try! msg.append(", which no bound in scope makes `Copy`")
         }
-        try! msg.append(", by value: a `?.` chain's final field is copied out as the chain's value, and only a Copy type copies silently; end the chain in a method instead")
+        let part = if self.is_element_hop(top) { "element" } else { "field" }
+        try! msg.append(", by value: a `?.` chain's final {part} is copied out as the chain's value, and only a Copy type copies silently; end the chain in a method instead")
         if tier.equals("ExplicitCopy") {
             try! msg.append(", as `")
             try! msg.append(self.text(m, top))
@@ -6177,10 +6204,10 @@ extension TcProgram {
     }
 
     // `t.0`: a tuple's element.
-    func tuple_index(&var self, e: Int) -> Int {
+    func tuple_index(&var self, e: Int, chained: Bool = false) -> Int {
         let base = self.res.first_node_child(e)
         let leaf = self.res.last_leaf_of(e)
-        let bt = self.expr(base, TC_WANT_NONE)
+        let bt = if chained { self.chain_hop(base) } else { self.expr(base, TC_WANT_NONE) }
         self.set_use(base, TcUse.Project)
         let t = self.through_dot(base)
         let place = self.expr_place[base] || self.referent(bt) >= 0 || self.dotted_pointer(base)
@@ -6251,7 +6278,7 @@ extension TcProgram {
             if self.has_alt(at, Alt.Expr_OptionalMember) {
                 return true
             }
-            if not self.has_alt(at, Alt.Expr_Member) && not self.has_alt(at, Alt.Expr_Force) && not self.is_call_alt(at) {
+            if not self.is_chain_hop_above(at) && not self.is_call_alt(at) {
                 return false
             }
             at = self.res.first_node_child(at)
@@ -18477,7 +18504,9 @@ extension TcProgram {
     // `v[i]`: a fixed array's or a slice's builtin element place, or a call
     // of the type's `[]`. Which of the three roles it plays waits for its
     // use (`settle_places`, SL:borrowing §5).
-    func subscript_expr(&var self, e: Int) -> Int {
+    // `chained` when `e` is a hop of an optional assignment's target, whose
+    // base is then typed as the chain's hop (`chain_hop`).
+    func subscript_expr(&var self, e: Int, chained: Bool = false) -> Int {
         let base = self.res.first_node_child(e)
         var values = Vector<Int>()
         var labels = Vector<Int>()
@@ -18504,7 +18533,7 @@ extension TcProgram {
             }
         }
         let args = TcArgs(values: move values, labels: move labels)
-        let _ = self.expr(base, TC_WANT_NONE)
+        let _ = if chained { self.chain_hop(base) } else { self.expr(base, TC_WANT_NONE) }
         let rt = self.final_type(base)
         let inner = self.referent(rt)
         let t = if inner >= 0 { inner } else { rt }
@@ -19476,7 +19505,7 @@ extension TcProgram {
         guard let alt = self.node_alt(p) else {
             return false
         }
-        alt == Alt.Expr_Member || alt == Alt.Expr_Call_Paren || alt == Alt.Expr_Call_ParenTrailing || alt == Alt.Expr_TrailingCall || alt == Alt.Expr_Subscript_Single || alt == Alt.Expr_Subscript_Multi || alt == Alt.Expr_TupleIndex || alt == Alt.Expr_Paren || alt == Alt.Stmt_OptionalChainTarget || alt == Alt.Stmt_ChainHop_Member || alt == Alt.Stmt_ChainHop_Optional || alt == Alt.Stmt_ChainHop_Call || alt == Alt.Stmt_ChainHop_Trailing || alt == Alt.Stmt_ProjectionTarget || alt == Alt.Stmt_PlaceHop_Member || alt == Alt.Stmt_PlaceHop_TupleIndex || alt == Alt.Stmt_PlaceHop_Subscript || alt == Alt.Stmt_PlaceHop_Force
+        alt == Alt.Expr_Member || alt == Alt.Expr_Call_Paren || alt == Alt.Expr_Call_ParenTrailing || alt == Alt.Expr_TrailingCall || alt == Alt.Expr_Subscript_Single || alt == Alt.Expr_Subscript_Multi || alt == Alt.Expr_TupleIndex || alt == Alt.Expr_Paren || alt == Alt.Stmt_OptionalChainTarget || alt == Alt.Stmt_ChainHop_Member || alt == Alt.Stmt_ChainHop_Optional || alt == Alt.Stmt_ChainHop_Call || alt == Alt.Stmt_ChainHop_Trailing || alt == Alt.Stmt_ChainHop_Force || alt == Alt.Stmt_ChainHop_Subscript || alt == Alt.Stmt_ChainHop_TupleIndex || alt == Alt.Stmt_ProjectionTarget || alt == Alt.Stmt_PlaceHop_Member || alt == Alt.Stmt_PlaceHop_TupleIndex || alt == Alt.Stmt_PlaceHop_Subscript || alt == Alt.Stmt_PlaceHop_Force
     }
 
     // THE PAYLOAD-STEP PREDICATE: whether node `p` reads an Optional's payload
@@ -22350,7 +22379,7 @@ extension TcProgram {
     }
 
     // A subscript, tuple index, member or method, `what`, written at `at`
-    // after optional chain `base`, whose run it closes, so it meets the
+    // after optional chain `base`, whose parentheses end it, so it meets the
     // chain's Optional value `t` rather than its payload (GRAMMAR.md,
     // syntax.rule.optional-chain-run). Whether it refused.
     func refuse_after_chain(&var self, at: Int, base: Int, t: Int, rule: String, what: String) -> Bool {
@@ -22363,13 +22392,13 @@ extension TcProgram {
         var msg = StringBuilder()
         try! msg.append("`")
         try! msg.append(written)
-        try! msg.append("` is an optional chain, whose run ends before this ")
-        try! msg.append(what)
-        try! msg.append(", so the ")
+        try! msg.append("` is an optional chain, whose parentheses end it, so this ")
         try! msg.append(what)
         try! msg.append(" meets the chain's `")
         try! msg.append(self.type_text(t))
-        try! msg.append("`, not its payload: bind the payload first, as `if let x = ")
+        try! msg.append("`, not its payload: drop the parentheses to carry the ")
+        try! msg.append(what)
+        try! msg.append(" through the chain, or bind the payload first, as `if let x = ")
         try! msg.append(written)
         try! msg.append(" \{ … \}`")
         let forced = self.stopping_spelling(chain)

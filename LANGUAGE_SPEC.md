@@ -3138,11 +3138,48 @@ func main() {
 }
 ```
 
-A run of hops ends at a subscript, a tuple index, parentheses, or the end of the
-postfix expression (GRAMMAR.md, `syntax.rule.optional-chain-run`). So `o?.xs[0]`
-subscripts the chain's `[Int; 2]?` rather than its payload, and is refused, as
-`o?.pair.0`, `o?.xs![0]` and `(o?.j).v` are; bind the payload first, as
+A subscript and a tuple index after a member of a chain belong to it, as in
+Swift. A run of hops ends at the parentheses around it or at the end of the
+postfix expression, and nowhere else (GRAMMAR.md,
+`syntax.rule.optional-chain-run`). So `o?.xs[0]` is `None` where `o` is, and its
+key is evaluated only where the walk reaches it; `(o?.xs)[0]` subscripts the
+chain's `[Int; 2]?` rather than its payload, and is refused, as `(o?.pair).0` and
+`(o?.j).v` are: drop the parentheses, or bind the payload first, as
 `if let xs = o?.xs { xs[0] }`.
+
+```saw
+struct Shelf { books: Vector<String>, counts: [Int; 2], size: (Int, Int) }
+extension Shelf: NoCopy {}
+
+func next() -> Int {
+    print("key")
+    0
+}
+
+func main() {
+    var shelf: Shelf? = Shelf(books: ["Ada"], counts: [4, 5], size: (2, 3))
+    var none: Shelf? = None
+    print(shelf?.counts[1] ?? 0)             // prints: 5
+    print(none?.counts[next()] == None)      // prints: true
+    print(shelf?.size.1 ?? 0)                // prints: 3
+    shelf?.counts[next()] += 1               // prints: key
+    none?.counts[next()] = 9                 // nothing is written, and `next` is not called
+    print(shelf?.counts[0] ?? 0)             // prints: 5
+    print(shelf?.books[0].len() ?? 0)        // prints: 3
+}
+```
+
+Where the chain's value is an element, the same rule as for a final field holds:
+an element of a chain over a place is copied out, so it must be copyable, and
+one that does not copy is refused with `transfer.implicit-copy`. A store evaluates
+its right side first and then walks the chain. Between two `?.` the chain is an
+ordinary place: its keys are evaluated from left to right, before a `!` among them
+is checked and before a `borrows` subscript among them opens its window, as in
+`o!.rows[i()].cells[j()]`. Only a `?.` cuts: a key behind one is evaluated once that
+hop has found a value, and not at all where it has not. A store through a `borrows`
+subscript writes in place: the window it opens closes on every path, where a later
+`?.` meets `None` included. A getitem and a setitem that no accessor joins (`a?.c[k] += 1`)
+call the getitem, then the setitem, on the chain's place.
 
 A `consumes` method called through a hop takes the payload of a temporary
 (`make()?.finish()`), but never moves one out of a place: `p?.finish()` on a
@@ -3159,7 +3196,8 @@ is non-None. The RHS is evaluated first, as in every assignment, so it runs
 whether or not the chain short-circuits, and a short-circuit skips only the
 write and drops the value. A `!` in the target is checked in its turn among the
 hops, after the right side: `a?.b!.c = v` does nothing where `a` is `None` and
-stops the program where `b` is. The head must be a mutable place (a `var` or a `&var`-reachable path),
+stops the program where `b` is. A subscript's key is evaluated in its turn too:
+`a?.xs[k()] = v` evaluates `v`, and evaluates `k()` only where `a` is present. The head must be a mutable place (a `var` or a `&var`-reachable path),
 and exclusivity applies to the written root. The RHS follows ordinary assignment
 transfer rules against the field type (implicit copy where the tier allows,
 `move`/`.copy()` for ExplicitCopy/NoCopy); the old field value deinits exactly

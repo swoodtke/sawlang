@@ -1,8 +1,8 @@
 // refuses: subscript.role at 13:13
-// message: is an optional chain, whose run ends before this subscript
+// message: is an optional chain, whose parentheses end it
 // message: if let x = o?.xs
-// a subscript closes an optional chain's run, so it meets the chain's
-// Optional value (GRAMMAR.md, syntax.rule.optional-chain-run)
+// parentheses end an optional chain, so a subscript after them meets the
+// chain's Optional value (GRAMMAR.md, syntax.rule.optional-chain-run)
 
 struct S {
     xs: [Int; 2]
@@ -10,5 +10,5 @@ struct S {
 
 func main() {
     let o: S? = S(xs: [4, 5])
-    let x = o?.xs[0]
+    let x = (o?.xs)[0]
 }

@@ -412,3 +412,145 @@ fn optional_assigns.forced(t: &var optional_assigns.Top?) -> Void {
         goto -> bb2;
     }
 }
+
+fn optional_assigns.element(b: &var optional_assigns.Board?) -> Void {
+    let _0: Void;  // return
+    let _1: &var optional_assigns.Board?;  // param b
+    let _2: Int;
+    let _3: Int;
+    let _4: &optional_assigns.Board;
+    let _5: Int;
+    let _6: &optional_assigns.Board;
+    let _7: Int;
+    let _8: Int;
+
+    bb0: {
+        _2 = call optional_assigns.note(n: Int) [const 13: Int] -> [return: bb1];
+    }
+
+    bb1: {
+        _3 = move _2;
+        switch discriminant((*_1)) -> [Some: bb3, None: bb2];
+    }
+
+    bb2: {
+        _7 = call optional_assigns.note(n: Int) [const 14: Int] -> [return: bb5];
+    }
+
+    bb3: {
+        _4 = ref(shared, ((*_1) as Some).0);
+        _5 = call optional_assigns.note(n: Int) [const 12: Int] -> [return: bb4];
+    }
+
+    bb4: {
+        _6 = copy _4;
+        ((*_1) as Some!).0.row.cells[_5] = move _3;
+        goto -> bb2;
+    }
+
+    bb5: {
+        _8 = move _7;
+        switch discriminant((*_1)) -> [Some: bb7, None: bb6];
+    }
+
+    bb6: {
+        return;
+    }
+
+    bb7: {
+        ((*_1) as Some).0.row.pair.1 = Add(copy ((*_1) as Some).0.row.pair.1, move _8);
+        goto -> bb6;
+    }
+}
+
+fn optional_assigns.window(b: &var optional_assigns.Board?) -> Void {
+    let _0: Void;  // return
+    let _1: &var optional_assigns.Board?;  // param b
+    let _2: Int;
+    let _3: Int;
+    let _4: &optional_assigns.Board;
+    let _5: Int;
+    let _6: &optional_assigns.Board;
+    let _7: &var optional_assigns.Row;
+    let _8: &var std.vector.Vector<optional_assigns.Row, std.alloc.GlobalAllocator>;
+    window w0: std.vector.Vector.[](index: Int) exclusive;
+
+    bb0: {
+        _2 = call optional_assigns.note(n: Int) [const 16: Int] -> [return: bb1];
+    }
+
+    bb1: {
+        _3 = move _2;
+        switch discriminant((*_1)) -> [Some: bb3, None: bb4];
+    }
+
+    bb2: {
+        return;
+    }
+
+    bb3: {
+        _4 = ref(shared, ((*_1) as Some).0);
+        _5 = call optional_assigns.note(n: Int) [const 15: Int] -> [return: bb5];
+    }
+
+    bb4: {
+        goto -> bb2;
+    }
+
+    bb5: {
+        _6 = copy _4;
+        _8 = ref(exclusive, ((*_1) as Some!).0.rows);
+        _7 = window_open w0 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<optional_assigns.Row, std.alloc.GlobalAllocator>) [move _8, move _5] -> [present: bb6];
+    }
+
+    bb6: {
+        (*_7).pair.0 = move _3;
+        window_close w0 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<optional_assigns.Row, std.alloc.GlobalAllocator>) -> [return: bb7];
+    }
+
+    bb7: {
+        goto -> bb2;
+    }
+}
+
+fn optional_assigns.two_hops(c: &var optional_assigns.Case?) -> Void {
+    let _0: Void;  // return
+    let _1: &var optional_assigns.Case?;  // param c
+    let _2: Int;
+    let _3: Int;
+    let _4: &optional_assigns.Case;
+    let _5: &optional_assigns.Case;
+    let _6: &optional_assigns.Board;
+    let _7: Int;
+    let _8: &optional_assigns.Board;
+
+    bb0: {
+        _2 = call optional_assigns.note(n: Int) [const 18: Int] -> [return: bb1];
+    }
+
+    bb1: {
+        _3 = move _2;
+        switch discriminant((*_1)) -> [Some: bb3, None: bb2];
+    }
+
+    bb2: {
+        return;
+    }
+
+    bb3: {
+        _4 = ref(shared, ((*_1) as Some).0);
+        _5 = copy _4;
+        switch discriminant(((*_1) as Some!).0.board) -> [Some: bb4, None: bb2];
+    }
+
+    bb4: {
+        _6 = ref(shared, (((*_1) as Some!).0.board as Some).0);
+        _7 = call optional_assigns.note(n: Int) [const 17: Int] -> [return: bb5];
+    }
+
+    bb5: {
+        _8 = copy _6;
+        (((*_1) as Some!).0.board as Some!).0.row.cells[_7] = move _3;
+        goto -> bb2;
+    }
+}

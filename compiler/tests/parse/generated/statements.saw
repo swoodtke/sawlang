@@ -292,6 +292,12 @@ func a() { b?.c { } = d }
 // case: syntax.stmt.chain-hop.force/alt
 func a() { b?.c! = d }
 
+// case: syntax.stmt.chain-hop.subscript/alt
+func a() { b?.c[d] = e }
+
+// case: syntax.stmt.chain-hop.tuple-index/alt
+func a() { b?.c.1 = d }
+
 // case: syntax.stmt.return/alt
 func a() { return }
 

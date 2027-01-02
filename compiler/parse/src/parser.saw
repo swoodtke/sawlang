@@ -872,6 +872,8 @@ func chain_hop(hop: Alt) -> Alt {
         case Expr_Hop_Call -> Alt.Stmt_ChainHop_Call,
         case Expr_Hop_Trailing -> Alt.Stmt_ChainHop_Trailing,
         case Expr_Hop_Force -> Alt.Stmt_ChainHop_Force,
+        case Expr_Hop_Subscript -> Alt.Stmt_ChainHop_Subscript,
+        case Expr_Hop_TupleIndex -> Alt.Stmt_ChainHop_TupleIndex,
         case _ -> Alt.Stmt_ChainHop_Member
     }
 }
@@ -6673,17 +6675,14 @@ extension Parser {
     }
 
     // The kept hop of a chain, from `first` on, that is its optional-chain
-    // target's optional hop: the first `?.` after the last hop that closes a
-    // run, or -1 when no run is open at the chain's end
+    // target's optional hop: its first `?.`, or -1 when the chain has none
     // (syntax.rule.optional-chain-run).
     func open_optional_hop(&self, first: Int) -> Int {
         var optional = -1
         var k = first
         while k < self.spine_count {
             let alt = self.spine_alts[k]
-            if alt == Alt.Expr_Hop_Subscript || alt == Alt.Expr_Hop_TupleIndex {
-                optional = -1
-            } else if alt == Alt.Expr_Hop_Optional && optional < 0 {
+            if alt == Alt.Expr_Hop_Optional && optional < 0 {
                 optional = k
             }
             k = k + 1
@@ -9315,9 +9314,9 @@ extension Parser {
     // `postfix-expr ::= primary-expr postfix-hop*`: one node per hop, the
     // primary innermost, each hop charging a level held until the chain ends
     // (syntax.rule.postfix-per-hop). A `?.` hop opens an optional-chain run,
-    // which member, `?.`, call and `!` hops continue, and which a subscript,
-    // a tuple index or the chain's end closes into one OptionalChain node
-    // around the chain so far (syntax.rule.optional-chain-run). On a
+    // which every later hop continues, and which only the chain's end closes
+    // into one OptionalChain node around the chain so far
+    // (syntax.rule.optional-chain-run). On a
     // statement's leading chain (`spine`) the chain's alternative and each
     // hop's are kept until the statement knows whether the chain is a target.
     // A `{` right after the chain is a trailing closure, which only a name,
@@ -9363,14 +9362,10 @@ extension Parser {
                 continue
             }
             let continues = (kind == TokenKind.QuestionDot || kind == TokenKind.LParen || kind == TokenKind.Exclaim
-                             || (kind == TokenKind.Dot && after == TokenKind.Ident))
-            let closes = kind == TokenKind.LBracket || (kind == TokenKind.Dot && after == TokenKind.IntLit)
-            if not continues && not closes {
+                             || kind == TokenKind.LBracket
+                             || (kind == TokenKind.Dot && (after == TokenKind.Ident || after == TokenKind.IntLit)))
+            if not continues {
                 break
-            }
-            if run && closes {
-                self.close_run(mark, start)
-                run = false
             }
             let at = self.pos
             if not self.enter_level(at) {

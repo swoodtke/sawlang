@@ -1,0 +1,51 @@
+// probe: stated
+// about: a store through a `?.` chain that starts at a `borrow` block's name for a conditional lend, with a subscript or a tuple index behind it: written where the accessor lent, skipped with its keys not run where it lent nothing (SL-1539)
+// speeds: -O0 -O2
+// prints: array 41 vector 9 tuple 7 field 5 added 6
+// prints: absent: nothing written, keys 0
+// prints: keys 2 closes 6
+struct Cell: NoCopy {
+    n: Int,
+    row: [Int; 3],
+    tags: Vector<Int>,
+    pair: (Int, Int)
+}
+
+struct Grid: NoCopy {
+    cell: Cell,
+    closes: Int
+}
+
+extension Grid {
+    func at(&var self, i: Int) borrows -> &var Cell? {
+        if i > 0 {
+            return None
+        }
+        lend self.cell
+        self.closes = self.closes + 1
+    }
+}
+
+func key(ran: &var Int, at: Int) -> Int {
+    ran += 1
+    at
+}
+
+func main() {
+    var g = Grid(cell: Cell(n: 1, row: [1, 2, 3], tags: [4, 5], pair: (6, 6)), closes: 0)
+    var ran = 0
+    borrow var e = g.at(0) { e?.row[key(&var ran, 1)] = 41 }
+    borrow var e = g.at(0) { e?.tags[key(&var ran, 0)] = 9 }
+    borrow var e = g.at(0) { e?.pair.0 = 7 }
+    borrow var e = g.at(0) { e?.n = 5 }
+    borrow var e = g.at(0) { e?.tags[1] += 1 }
+    print("array {g.cell.row[1]} vector {g.cell.tags[0]} tuple {g.cell.pair.0} field {g.cell.n} added {g.cell.tags[1]}")
+    var skipped = 0
+    borrow var e = g.at(1) { e?.row[key(&var skipped, 1)] = 99 }
+    borrow var e = g.at(1) { e?.tags[key(&var skipped, 0)] = 99 }
+    borrow var e = g.at(1) { e?.pair.0 = 99 }
+    let same = g.cell.row[1] == 41 && g.cell.tags[0] == 9 && g.cell.pair.0 == 7
+    print("absent: {if same { "nothing" } else { "something" }} written, keys {skipped}")
+    borrow var e = g.at(0) { e?.row[2] += 1 }
+    print("keys {ran} closes {g.closes}")
+}

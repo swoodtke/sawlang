@@ -1,0 +1,26 @@
+// probe: panics
+// about: a store through a `?.` chain evaluates its right side, then its key, and an index out of range stops the program only where the chain is present (SL-1539)
+// speeds: -O0 -O2
+// prints: rhs
+// prints: rhs
+// prints: key
+// panics: index out of range: 9 (len 3)
+
+struct Holder { arr: [Int; 3] }
+
+func rhs() -> Int {
+    print("rhs")
+    0
+}
+
+func key() -> Int {
+    print("key")
+    9
+}
+
+func main() {
+    var none: Holder? = None
+    none?.arr[key()] = rhs()
+    var h: Holder? = Holder(arr: [1, 2, 3])
+    h?.arr[key()] = rhs()
+}

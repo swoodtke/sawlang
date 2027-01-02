@@ -794,6 +794,30 @@
               (OptionalMember (Name b) c)))
           (Name d))))))
 
+// case: syntax.stmt.chain-hop.subscript/alt
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (OptionalAssign.plain
+          (OptionalChain
+            (Subscript.single
+              (OptionalMember (Name b) c)
+              (Name d)))
+          (Name e))))))
+
+// case: syntax.stmt.chain-hop.tuple-index/alt
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (OptionalAssign.plain
+          (OptionalChain
+            (TupleIndex
+              (OptionalMember (Name b) c)
+              1))
+          (Name d))))))
+
 // case: syntax.stmt.return/alt
 (File
   (Declaration.func

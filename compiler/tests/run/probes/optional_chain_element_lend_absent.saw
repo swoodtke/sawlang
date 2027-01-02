@@ -1,0 +1,22 @@
+// probe: panics
+// about: a store through a `!` after a subscript that lends under a condition stops the program where nothing was lent, as a read does, where a `?.` there skips the store (SL-1539)
+// speeds: -O0 -O2
+// prints: skipped
+// panics: force unwrap of None
+struct Maybe: NoCopy { cells: [Int; 1] }
+extension Maybe {
+    func [](&var self, at: Int) borrows -> &var [Int; 1]? {
+        if at > 0 { return None }
+        lend self.cells
+    }
+}
+struct Top: NoCopy { maybe: Maybe }
+
+func main() {
+    var top: Top? = Top(maybe: Maybe(cells: [1]))
+    var none: Top? = None
+    none?.maybe[1]![0] = 2
+    print("skipped")
+    top?.maybe[1]![0] = 2
+    print("wrote")
+}

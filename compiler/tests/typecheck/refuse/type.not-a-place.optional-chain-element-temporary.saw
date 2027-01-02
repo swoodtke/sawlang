@@ -1,0 +1,11 @@
+// refuses: type.not-a-place at 10:5
+// a store through a subscript in a `?.` chain over a temporary writes an
+// element nobody can read, and is refused as a field's is (SL-1547)
+
+struct Top { xs: [Int; 2] }
+
+func make() -> Top? { Top(xs: [1, 2]) }
+
+func main() {
+    make()?.xs[0] = 5
+}

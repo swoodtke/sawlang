@@ -2429,6 +2429,27 @@ func a() { b?. !  c  = d }
 // case: syntax.stmt.chain-hop.force/alt/close:4
 func a(  { b?.c! = d }
 
+// case: syntax.stmt.chain-hop.subscript/alt/drop:5
+func a()   b?.c[d] = e }
+
+// case: syntax.stmt.chain-hop.subscript/alt/dup:11
+func a() { b?.c[d] ] = e }
+
+// case: syntax.stmt.chain-hop.subscript/alt/swap:4
+func a( {   )  b?.c[d] = e }
+
+// case: syntax.stmt.chain-hop.subscript/alt/close:4
+func a(  { b?.c[d] = e }
+
+// case: syntax.stmt.chain-hop.tuple-index/alt/drop:13
+func a() { b?.c.1 = d
+
+// case: syntax.stmt.chain-hop.tuple-index/alt/dup:4
+func a() ) { b?.c.1 = d }
+
+// case: syntax.stmt.chain-hop.tuple-index/alt/swap:3
+func a )  (  { b?.c.1 = d }
+
 // case: syntax.stmt.return/alt/drop:3
 func a ) { return }
 

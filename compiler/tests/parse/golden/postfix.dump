@@ -49,25 +49,46 @@
             (OptionalMember
               (OptionalChain
                 (OptionalMember (Name a) b))
-              c)))))))
+              c)))
+        (Let.immutable
+          (BindingName w)
+          (Subscript.single
+            (OptionalChain
+              (OptionalMember (Name a) b))
+            (IntLit 0)))
+        (Let.immutable
+          (BindingName v)
+          (TupleIndex
+            (OptionalChain
+              (OptionalMember (Name a) b))
+            0))))))
 
-// case: syntax.rule.optional-chain-run/closers-end-a-run
+// case: syntax.rule.optional-chain-run/subscript-continues-a-run
 (File
   (Declaration.func
     (Func f
       (Block
         (Let.immutable
           (BindingName y)
-          (Subscript.single
-            (OptionalChain
-              (OptionalMember (Name a) b))
-            (IntLit 0)))
+          (OptionalChain
+            (Subscript.single
+              (OptionalMember (Name a) b)
+              (IntLit 0))))
         (Let.immutable
           (BindingName z)
-          (TupleIndex
-            (OptionalChain
-              (OptionalMember (Name a) b))
-            0))))))
+          (OptionalChain
+            (TupleIndex
+              (OptionalMember (Name a) b)
+              0)))
+        (Let.immutable
+          (BindingName w)
+          (OptionalChain
+            (Member
+              (Subscript.single
+                (ForceUnwrap
+                  (OptionalMember (Name a) b))
+                (IntLit 0))
+              c)))))))
 
 // case: syntax.rule.optional-chain-run/force-continues-a-run
 (File
@@ -92,13 +113,21 @@
             (OptionalChain
               (OptionalMember (Name a) b))))))))
 
-// case: syntax.rule.optional-chain-run/new-run-after-a-closer
+// case: syntax.rule.optional-chain-run/optional-after-a-subscript
 (File
   (Declaration.func
     (Func f
       (Block
         (Let.immutable
           (BindingName x)
+          (OptionalChain
+            (OptionalMember
+              (Subscript.single
+                (OptionalMember (Name a) b)
+                (IntLit 0))
+              c)))
+        (Let.immutable
+          (BindingName y)
           (OptionalChain
             (OptionalMember
               (Subscript.single
@@ -138,24 +167,45 @@
               (ForceUnwrap
                 (OptionalMember (Name a) b))
               c))
-          (IntLit 3))))))
+          (IntLit 3))
+        (OptionalAssign.plain
+          (OptionalChain
+            (Subscript.single
+              (OptionalMember (Name a) b)
+              (IntLit 0)))
+          (IntLit 1))
+        (OptionalAssign.plain
+          (OptionalChain
+            (TupleIndex
+              (OptionalMember (Name a) b)
+              0))
+          (IntLit 1))
+        (OptionalAssign.compound
+          (OptionalChain
+            (Member
+              (Subscript.single
+                (OptionalMember (Name a) b)
+                (IntLit 0))
+              c))
+          +=
+          (IntLit 1))))))
 
-// case: syntax.rule.optional-chain-run/closed-run-makes-a-plain-assignment
+// case: syntax.rule.optional-chain-run/parenthesized-run-makes-a-plain-assignment
 (File
   (Declaration.func
     (Func f
       (Block
         (Assign
+          (ForceUnwrap
+            (OptionalChain
+              (OptionalMember (Name a) b)))
+          (IntLit 2))
+        (Assign
           (Subscript.single
             (OptionalChain
               (OptionalMember (Name a) b))
             (IntLit 0))
-          (IntLit 1))
-        (Assign
-          (ForceUnwrap
-            (OptionalChain
-              (OptionalMember (Name a) b)))
-          (IntLit 2))))))
+          (IntLit 1))))))
 
 // case: syntax.rule.optional-chain-run/optional-assignment-as-a-binding-subject
 (File

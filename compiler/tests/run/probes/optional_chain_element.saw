@@ -1,0 +1,168 @@
+// probe: stated
+// about: a subscript and a tuple index after a member of a `?.` chain belong to it: a read, a store, a compound store, a method, a `None` test, with present, absent and a `!` before and after the key, and a key runs only where the walk reaches it (SL-1539)
+// speeds: -O0 -O2
+// prints: read 2 none 7 8 none
+// prints: vec 5 6 none
+// prints: map 9
+// prints: key read
+// prints: lent 71 none
+// prints: rhs
+// prints: key store
+// prints: rhs
+// prints: key compound
+// prints: rhs
+// prints: stored 6 7 none
+// prints: rhs
+// prints: grid
+// prints: rhs
+// prints: key keys
+// prints: key keys
+// prints: rhs
+// prints: rhs
+// prints: grid 71 5
+// prints: none-grid
+// prints: rhs
+// prints: key getter
+// prints: get 1
+// prints: set 1 14
+// prints: get 1
+// prints: counter 14
+// prints: rhs
+// prints: sparse 9 none
+// prints: key force
+// prints: elements 88 77 none
+// prints: wrote skipped
+// prints: taken 77 none
+// prints: test false true
+// prints: temporary 2
+// prints: drop 81
+// prints: drop 71
+// prints: drop 72
+// prints: drop 21
+// prints: drop 31
+// prints: drop 5
+// prints: end
+// prints: drop 77
+// prints: drop 9
+// prints: drop 71
+// prints: drop 5
+// prints: drop 88
+// prints: drop 2
+// leaks: none
+// A key runs when the walk reaches it, so after the right side and never where a
+// `?.` met `None`; a value the right side made is dropped where nothing is written.
+
+struct Item: NoCopy { n: Int, opt: Int? }
+
+extension Item {
+    func set(&var self, k: Int) { self.n = k }
+    func deinit(&var self) { print("drop {self.n}") }
+}
+
+struct Grid: NoCopy { cells: Vector<Item>, width: Int }
+
+extension Grid {
+    @synthesize(shared)
+    func [](&var self, r: Int, c: Int) borrows -> &var Item { lend self.cells[r * self.width + c] }
+}
+
+struct Counter: NoCopy { cells: [Int; 3] }
+
+extension Counter {
+    func [](&self, i: Int) -> Int {
+        print("get {i}")
+        self.cells[i]
+    }
+    func []=(&var self, i: Int, value: Int) {
+        print("set {i} {value}")
+        self.cells[i] = value
+    }
+}
+
+struct Sparse: NoCopy { cells: Vector<Item> }
+
+extension Sparse {
+    func [](&var self, i: Int) borrows -> &var Item? {
+        if i < 0 || i >= self.cells.len() { return None }
+        lend self.cells[i]
+    }
+}
+
+struct Holder: NoCopy {
+    arr: [Int; 3]
+    items: Vector<Item>
+    pair: (Int, Int)
+    map: Map<String, Int>
+    slots: [Item?; 2]
+    grid: Grid
+    counter: Counter
+    sparse: Sparse
+    tuples: [(Int, Int); 2]
+}
+
+func key(tag: String, at: Int) -> Int {
+    print("key {tag}")
+    at
+}
+
+func rhs(n: Int) -> Int {
+    print("rhs")
+    n
+}
+
+func text(n: Int?) -> String {
+    if let v = n { "{v}" } else { "none" }
+}
+
+func build() -> Holder {
+    var items = Vector<Item>()
+    try! items.push(Item(n: 5, opt: 6))
+    var cells = Vector<Item>()
+    try! cells.push(Item(n: 71, opt: None))
+    try! cells.push(Item(n: 72, opt: None))
+    var more = Vector<Item>()
+    try! more.push(Item(n: 81, opt: None))
+    return Holder(arr: [1, 2, 3], items: move items, pair: (7, 8), map: {"k": 9},
+                  slots: [Item(n: 31, opt: None), Item(n: 21, opt: None)], grid: Grid(cells: move cells, width: 2),
+                  counter: Counter(cells: [4, 5, 6]), sparse: Sparse(cells: move more), tuples: [(1, 2), (3, 4)])
+}
+
+func main() {
+    var h: Holder? = build()
+    var none: Holder? = None
+    print("read {text(h?.arr[1])} {text(none?.arr[key(tag: "unreached", at: 1)])} {text(h?.pair.0)} {text(h?.pair.1)} {text(none?.pair.0)}")
+    print("vec {text(h?.items[0].n)} {text(h?.items[0].opt)} {text(none?.items[key(tag: "unreached", at: 2)].n)}")
+    print("map {text(h?.map["k"])}")
+    print("key read")
+    print("lent {text(h?.grid[0, 0].n)} {text(none?.grid[0, 0].n)}")
+    h?.arr[key(tag: "store", at: 1)] = rhs(n: 7)
+    h?.arr[key(tag: "compound", at: 0)] += rhs(n: 5)
+    none?.arr[key(tag: "unreached", at: 0)] = rhs(n: 6)
+    print("stored {text(h?.arr[0])} {text(h?.arr[1])} {text(none?.arr[0])}")
+    none?.arr[key(tag: "absent-skipped-above", at: 0)] = rhs(n: 1)
+    print("grid")
+    h?.grid[key(tag: "keys", at: 0), key(tag: "keys", at: 1)].n = rhs(n: 3)
+    h?.grid[0, 1].n += rhs(n: 2)
+    none?.grid[key(tag: "unreached", at: 0), 0].n = rhs(n: 4)
+    print("grid {text(h?.grid[0, 0].n)} {text(h?.grid[0, 1].n)}")
+    print("none-grid")
+    h?.counter[key(tag: "getter", at: 1)] += rhs(n: 9)
+    print("counter {text(h?.counter[1])}")
+    none?.counter[key(tag: "unreached", at: 1)] = rhs(n: 1)
+    h?.sparse[0]?.n = 9
+    h?.sparse[5]?.n = 10
+    print("sparse {text(h?.sparse[0]?.n)} {text(h?.sparse[5]?.n)}")
+    h?.slots[0]!.n = 88
+    h?.slots[key(tag: "force", at: 1)]!.n += 0
+    h?.slots[1]?.n = 77
+    h?.tuples[1].0 = 0
+    print("elements {text(h?.slots[0]!.n)} {text(h?.slots[1]!.n)} {text(none?.slots[0]!.n)}")
+    if let _ = h?.items[0].opt = 1 { print("wrote", terminator: " ") }
+    if let _ = none?.items[0].opt = 1 { print("wrote") } else { print("skipped") }
+    h?.items[0].set(k: 2)
+    let taken = h?.slots[1].take()
+    print("taken {text(taken?.n)} {text(h?.slots[1]?.n)}")
+    print("test {h?.arr[1] == None} {none?.arr[1] == None}")
+    print("temporary {text(build().arr[1])}")
+    print("end")
+}

@@ -59,10 +59,10 @@
               c)))
         (Let.immutable
           (BindingName e1)
-          (Subscript.single
-            (OptionalChain
-              (OptionalMember (Name a) b))
-            (IntLit 0)))
+          (OptionalChain
+            (Subscript.single
+              (OptionalMember (Name a) b)
+              (IntLit 0))))
         (Let.immutable
           (BindingName e2)
           (Subscript.single
@@ -71,10 +71,10 @@
             (IntLit 0)))
         (Let.immutable
           (BindingName f1)
-          (TupleIndex
-            (OptionalChain
-              (OptionalMember (Name a) b))
-            0))
+          (OptionalChain
+            (TupleIndex
+              (OptionalMember (Name a) b)
+              0)))
         (Let.immutable
           (BindingName f2)
           (TupleIndex
@@ -86,8 +86,7 @@
           (OptionalChain
             (OptionalMember
               (Subscript.single
-                (OptionalChain
-                  (OptionalMember (Name a) b))
+                (OptionalMember (Name a) b)
                 (IntLit 0))
               c))))))
   (Declaration.func
@@ -104,11 +103,11 @@
               z))
           +=
           (Name v))
-        (Assign
-          (Subscript.single
-            (OptionalChain
-              (OptionalMember (Name x) y))
-            (IntLit 0))
+        (OptionalAssign.plain
+          (OptionalChain
+            (Subscript.single
+              (OptionalMember (Name x) y)
+              (IntLit 0)))
           (Name v))
         (ExprStmt
           (If

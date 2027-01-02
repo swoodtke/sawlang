@@ -1607,6 +1607,15 @@ extension MirProgram {
         self.own_temp(held_place)
         var p = self.realize_optional(&steps)
         let skip = self.new_block()
+        // A window a subscript hop opens closes where the walk leaves: on an
+        // absent edge of a later `?.`, or after the write.
+        let windowed = self.opens_hop_window(&hops)
+        var walk = -1
+        if windowed {
+            walk = self.scope.len()
+            try! self.chains.push(MirChain(exit: skip, depth: self.scope_marks.len(), mark: walk, reached: false))
+        }
+        let absent = if windowed { -1 } else { skip }
         var window = -1
         if lending {
             let first = self.push_args(&args)
@@ -1620,38 +1629,109 @@ extension MirProgram {
             let inner = self.lent_type(&opened)
             p = self.project(lent, MirProjKind.Deref, -1, -1, inner)
         }
+        // What the walk reads from the last `?.` on, over `p`: a place as any
+        // other is, whose keys are all evaluated before a window it reaches
+        // opens. Only a `?.` cuts it, which tests the place so far.
+        var plan = Vector<MirStep>()
+        self.push_root(&var plan, head, p, false)
+        // A shared reference to the payload the last `?.` found, while keys
+        // behind it run: one that wrote the payload's Optional would leave
+        // the walk a payload that is gone. -1 where no key follows.
+        var over_keys = -1
+        var stored = false
+        var lend_hop = -1
         var k = hops.len() - 1
         while k >= 0 {
             let hop = hops[k]
+            let base = self.tc.res.first_node_child(hop)
             // The head's own reference reads are its plan's.
             let innermost = k == hops.len() - 1
             if not innermost {
-                let base = self.tc.res.first_node_child(hop)
-                p = self.base_refs(base, p)
+                self.base_ref_steps(base, &var plan, over_keys)
             }
+            let outermost = k == 0
             k = k - 1
             if self.tc.has_alt(hop, Alt.Expr_Force) {
-                p = self.project(p, MirProjKind.Force, self.optional_case("Some"), 0, self.node_type(hop))
+                self.push_step(&var plan, MIR_STEP_FORCE, hop, self.optional_case("Some"), 0, self.node_type(hop))
                 continue
             }
-            // A conditional lend's `?` is its window's absent edge.
-            if self.tc.has_alt(hop, Alt.Expr_OptionalMember) && not (lending && innermost) {
-                p = self.chain_hop_payload(p, skip, -1)
+            if self.tc.has_alt(hop, Alt.Expr_TupleIndex) {
+                self.push_step(&var plan, MIR_STEP_TUPLE, hop, -1, self.tuple_index_of(hop), self.node_type(hop))
+                continue
             }
-            p = self.pointee_of_payload(self.tc.res.first_node_child(hop), p)
-            let holder = self.place_type(p)
-            let member = self.member_step(hop, holder)
-            if member.kind == MIR_STEP_TUPLE {
-                p = self.project(p, MirProjKind.Tuple, -1, member.index, member.ty)
-            } else if member.kind == MIR_STEP_FIELD {
-                p = self.project(p, MirProjKind.Field, member.decl, -1, member.ty)
-            } else {
+            if self.tc.has_alt(hop, Alt.Expr_Subscript_Single) || self.tc.has_alt(hop, Alt.Expr_Subscript_Multi) {
+                let c = self.tc.calls[self.tc.call_at[hop]]
+                if outermost && c.role == TcRole.Getitem {
+                    self.update_element(s, hop, &plan, over_keys, r, step, called)
+                    stored = true
+                    continue
+                }
+                self.subscript_over(hop, &c, &var plan)
+                if outermost && c.role == TcRole.Setitem {
+                    self.end_hold(over_keys)
+                    self.store_setitem(&plan, self.op_move(self.place_local(r)))
+                    stored = true
+                } else if not outermost && self.tc.has_alt(hops[k], Alt.Expr_OptionalMember) && self.conditional_lend(hop) {
+                    // The next hop's `?` is this lend's own, which the
+                    // window's absent edge stands for.
+                    let last = plan[plan.len() - 1]
+                    self.end_hold(over_keys)
+                    over_keys = -1
+                    let holder = self.realize(&plan, plan.len() - 1)
+                    let opened = self.window_open(hop, holder, last.index == 1, last.first, last.count, true)
+                    self.enter(opened.absent)
+                    self.leave_chain()
+                    self.enter(opened.present)
+                    self.scope_window(opened.window)
+                    let lent = self.place_local(opened.dest)
+                    p = self.project(lent, MirProjKind.Deref, -1, -1, self.lent_type(&opened))
+                    plan = Vector<MirStep>()
+                    self.push_root(&var plan, hop, p, false)
+                    lend_hop = hop
+                }
+                continue
+            }
+            if self.tc.has_alt(hop, Alt.Expr_OptionalMember) {
+                self.end_hold(over_keys)
+                over_keys = -1
+                // Where the chain starts at a name a `borrow` bound, the place
+                // is a conditional lend's, which this hop tests.
+                p = self.realize_optional(&plan)
+                // A conditional lend's `?` is its window's absent edge.
+                if not (lending && innermost) && base != lend_hop {
+                    let whole = p
+                    p = self.chain_hop_payload(p, absent, -1)
+                    let pointee = self.pointee_of_payload(base, p)
+                    if pointee != p {
+                        p = pointee
+                    } else if not self.lent_optional(self.place_type(whole)) && self.key_follows(&hops, k + 1) {
+                        // A lent payload is its window's, which already
+                        // keeps it there while the keys run.
+                        over_keys = self.place_local(self.temp_of(self.rv_ref(false, p)))
+                        p = self.project(whole, MirProjKind.Force, self.optional_case("Some"), 0, self.place_type(p))
+                    }
+                } else {
+                    p = self.pointee_of_payload(base, p)
+                }
+                plan = Vector<MirStep>()
+                self.push_root(&var plan, base, p, false)
+            }
+            let member = self.member_step(hop, plan[plan.len() - 1].ty)
+            if member.kind < 0 {
                 self.missing(hop, "a field read names no field of its base's type")
+            } else {
+                try! plan.push(member)
             }
+        }
+        if not stored {
+            self.end_hold(over_keys)
+            p = self.realize(&plan, plan.len())
         }
         let t = self.place_type(p)
         let rp = self.place_local(r)
-        if called {
+        if stored {
+            // The subscript's own calls wrote it.
+        } else if called {
             self.apply_operator(step, p, self.op_move(rp))
         } else if compound {
             let op = self.compound_op(s)
@@ -1667,6 +1747,10 @@ extension MirProgram {
             }
             let rv = self.rv_move(rp)
             self.assign(p, rv)
+        }
+        if windowed {
+            self.close_windows_since(walk)
+            let _ = self.end_chain()
         }
         if window >= 0 {
             self.close_window(window)
@@ -1685,6 +1769,113 @@ extension MirProgram {
         self.goto(join)
         self.enter(join)
         self.close_scope()
+    }
+
+    // Whether a subscript follows the hop at `hops[at]`, `hops` from the
+    // outermost. Past a later `?.` too: the payload found there lies in this one.
+    func key_follows(&self, hops: &Vector<Int>, at: Int) -> Bool {
+        var k = at - 1
+        while k >= 0 {
+            if self.tc.has_alt(hops[k], Alt.Expr_Subscript_Single) || self.tc.has_alt(hops[k], Alt.Expr_Subscript_Multi) {
+                return true
+            }
+            k = k - 1
+        }
+        false
+    }
+
+    // The last use of `held`, the reference a walk holds over its keys, so
+    // its loan ends here; nothing for -1.
+    func end_hold(&var self, held: Int) {
+        if held >= 0 {
+            let _ = self.temp_of(self.rv_use(self.op_copy(held)))
+        }
+    }
+
+    // Whether a hop of an optional assignment's target, `hops` from its
+    // outermost, lends a place through a `borrows` subscript: a window its
+    // walk opens.
+    func opens_hop_window(&self, hops: &Vector<Int>) -> Bool {
+        var k = 0
+        while k < hops.len() {
+            let hop = hops[k]
+            k = k + 1
+            let subscript = self.tc.has_alt(hop, Alt.Expr_Subscript_Single) || self.tc.has_alt(hop, Alt.Expr_Subscript_Multi)
+            if subscript && self.tc.call_at[hop] >= 0 && (self.tc.calls[self.tc.call_at[hop]].role == TcRole.Place || self.conditional_lend(hop)) {
+                return true
+            }
+        }
+        false
+    }
+
+    // `o?.m[k] op= v` over a declared getitem and setitem, at the walk's last
+    // hop: `hop` is the subscript, `plan` the place it subscripts, realized
+    // once its keys are evaluated, `held` what is held over them, and `r` the
+    // temporary that holds the right side (`lower_compound_subscript`).
+    func update_element(&var self, s: Int, hop: Int, plan: &Vector<MirStep>, held: Int, r: Int, step: Int, called: Bool) {
+        let c = self.tc.calls[self.tc.call_at[hop]]
+        let set = self.tc.calls[self.tc.call_at[s]]
+        let t = self.tc.expr_types[hop]
+        let keys = self.call_arguments(hop, &c, true)
+        self.end_hold(held)
+        let p = self.realize(&plan, plan.len())
+        let right = self.op_move(self.place_local(r))
+        var first = Vector<Int>()
+        var second = Vector<Int>()
+        var k = 0
+        while k < keys.len() {
+            let q = self.place_local(self.temp_of(self.rv_use(keys[k])))
+            let kept = self.op_move(q)
+            self.hold_operand(kept)
+            try! first.push(self.snapshot(self.key_again(q)))
+            try! second.push(kept)
+            k = k + 1
+        }
+        let old = self.place_local(self.new_temp(t))
+        self.call_getitem(hop, &c, p, &first, old)
+        self.own_temp(old)
+        var result = -1
+        if called {
+            result = self.operator_step(step, self.shared_ref(old), right)
+        } else {
+            var ops = Vector<Int>()
+            try! ops.push(self.op_copy(old))
+            try! ops.push(right)
+            result = self.move_local(self.temp_of(self.rv_over(MirRvalueKind.Binary, t, self.compound_op(s), &ops)))
+        }
+        self.call_setitem(s, &set, p, &second, result)
+    }
+
+    // Pops the innermost optional chain being lowered, with the absent
+    // blocks its hops listed; the chain's own record.
+    func end_chain(&var self) -> MirChain {
+        let n = self.chains.len()
+        let c = self.chains[n - 1]
+        var kept = Vector<MirChain>()
+        var k = 0
+        while k + 1 < n {
+            try! kept.push(self.chains[k])
+            k = k + 1
+        }
+        self.chains = move kept
+        while self.absent_chains.len() > 0 && self.absent_chains[self.absent_chains.len() - 1] >= n - 1 {
+            self.forget_absent_block()
+        }
+        c
+    }
+
+    // The number a tuple index hop `e` names.
+    func tuple_index_of(&self, e: Int) -> Int {
+        let m = self.tc.node_module(e)
+        let leaf = self.tc.res.last_leaf_of(e)
+        let text = self.tc.text(m, leaf)
+        var index = 0
+        var i = 0
+        while i < text.len() {
+            index = index * 10 + (text.byte_at(i) as Int) - 48
+            i = i + 1
+        }
+        index
     }
 
     // An optional assignment's `Void?` into `result`: `Some(())` where it
@@ -1708,7 +1899,8 @@ extension MirProgram {
         self.tc.call_receiver(e)
     }
 
-    // Whether `e` is an optional hop, or a member or `!` hop over one: the part of
+    // Whether `e` is an optional hop, or a member, `!`, subscript or tuple-index
+    // hop over one: the part of
     // an optional assignment's target above its head.
     func above_optional_hop(&self, e: Int) -> Bool {
         var at = e
@@ -1717,7 +1909,7 @@ extension MirProgram {
             if self.tc.has_alt(at, Alt.Expr_OptionalMember) {
                 return true
             }
-            if not self.tc.has_alt(at, Alt.Expr_Member) && not self.tc.has_alt(at, Alt.Expr_Force) {
+            if not self.tc.is_chain_hop_above(at) {
                 return false
             }
             at = self.tc.res.first_node_child(at)
@@ -1726,25 +1918,27 @@ extension MirProgram {
         false
     }
 
-    // Place `p` of expression `base`, read through the references its
-    // adjustment chain begins with.
-    func base_refs(&var self, base: Int, p: Int) -> Int {
-        var q = p
+    // The steps that read `plan`, the place of expression `base`, through the
+    // references its adjustment chain begins with. A raw pointer is read where
+    // its pointee is named, so its pointee starts the plan anew, and what is
+    // `held` over the keys before it is used there.
+    func base_ref_steps(&var self, base: Int, plan: &var Vector<MirStep>, held: Int) {
         var a = self.tc.adj_head[base]
         while a >= 0 {
             let adj = self.tc.adjusts[a]
             if adj.kind == TcAdjustKind.Pointee {
-                q = self.pointee_place(MirVal(place: q, fresh: false), adj.to, base)
-                a = adj.next
-                continue
+                self.end_hold(held)
+                let pointer = self.realize(&plan, plan.len())
+                let pointee = self.pointee_place(MirVal(place: pointer, fresh: false), adj.to, base)
+                plan = Vector<MirStep>()
+                self.push_root(&var plan, base, pointee, false)
+            } else if adj.kind == TcAdjustKind.Deref {
+                self.push_step(&var plan, MIR_STEP_DEREF, base, -1, -1, adj.to)
+            } else {
+                return
             }
-            if adj.kind != TcAdjustKind.Deref {
-                return q
-            }
-            q = self.project(q, MirProjKind.Deref, -1, -1, adj.to)
             a = adj.next
         }
-        q
     }
 
     // The operator a compound assignment applies, its `=` dropped.
@@ -3470,15 +3664,7 @@ extension MirProgram {
             case Expr_TupleIndex -> {
                 let base = self.tc.res.first_node_child(e)
                 self.prepare_base(base, &var steps)
-                let m = self.tc.node_module(e)
-                let leaf = self.tc.res.last_leaf_of(e)
-                let text = self.tc.text(m, leaf)
-                var index = 0
-                var i = 0
-                while i < text.len() {
-                    index = index * 10 + (text.byte_at(i) as Int) - 48
-                    i = i + 1
-                }
+                let index = self.tuple_index_of(e)
                 let t = self.node_type(e)
                 self.push_step(&var steps, MIR_STEP_TUPLE, e, -1, index, t)
                 self.take_from_temporary(e, &var steps)
@@ -3823,26 +4009,15 @@ extension MirProgram {
             var steps = Vector<MirStep>()
             self.prepare(top, &var steps)
             let p = self.realize_all(&steps)
-            // The test reads nothing of the top, and a `!` is checked where
-            // its place is used.
-            if self.forces_payload(p) {
+            // The test reads nothing of the top, and a `!` or an index is
+            // checked where its place is used.
+            if self.checks_on_use(p) {
                 let _ = self.temp_of(self.rv_ref(false, p))
             }
             let yes = if some { "true" } else { "false" }
             o = self.op_const(MirConstKind.Bool, yes, b)
         }
-        let n = self.chains.len()
-        let c = self.chains[n - 1]
-        var kept = Vector<MirChain>()
-        var k = 0
-        while k + 1 < n {
-            try! kept.push(self.chains[k])
-            k = k + 1
-        }
-        self.chains = move kept
-        while self.absent_chains.len() > 0 && self.absent_chains[self.absent_chains.len() - 1] >= n - 1 {
-            self.forget_absent_block()
-        }
+        let c = self.end_chain()
         if self.live() {
             if presence || self.tc.final_type(top) == t {
                 let rv = self.rv_use(o)
@@ -3874,12 +4049,14 @@ extension MirProgram {
         MirVal(place: self.place_local(result), fresh: true)
     }
 
-    // Whether place `p` reads a payload through `!`.
-    func forces_payload(&self, p: Int) -> Bool {
+    // Whether place `p` reads a payload through `!` or an element through an
+    // index, which panic where the place is used.
+    func checks_on_use(&self, p: Int) -> Bool {
         let info = self.places[p]
         var k = 0
         while k < info.count {
-            if self.projs[info.first + k].kind == MirProjKind.Force {
+            let kind = self.projs[info.first + k].kind
+            if kind == MirProjKind.Force || kind == MirProjKind.Index {
                 return true
             }
             k = k + 1
@@ -4154,13 +4331,7 @@ extension MirProgram {
         let base = self.tc.res.first_node_child(e)
         if c.role == TcRole.BuiltinOperator {
             self.prepare_base(base, &var steps)
-            let key = self.tc.subscript_keys(e)
-            let o = self.operand(key[0])
-            let p = self.as_place(MirVal(operand: o), key[0])
-            let l = self.bare_local(p)
-            let t = self.node_type(e)
-            let kind = if self.tc.is_range_view(e) { MIR_STEP_RANGE } else { MIR_STEP_INDEX }
-            self.push_step(&var steps, kind, e, -1, l, t)
+            self.subscript_over(e, &c, &var steps)
             return
         }
         // A getitem's copy is a value like any other a place projects, owned
@@ -4179,6 +4350,34 @@ extension MirProgram {
             return
         }
         self.prepare_base(base, &var steps)
+        self.subscript_over(e, &c, &var steps)
+    }
+
+    // The step subscript `e`, with call record `c`, adds to `steps`, which
+    // end in its base: its keys are evaluated here, so an optional chain's
+    // write, which reaches a subscript after its `?.` tests, calls it where
+    // its walk is (`lower_chain_write`). A getitem or a conversion is no
+    // step over a base: it is a value.
+    //
+    // ENTRY POINTS (subscript_over):
+    //     prepare_subscript
+    //     lower_chain_write
+    func subscript_over(&var self, e: Int, c: &TcCall, steps: &var Vector<MirStep>) {
+        let base = self.tc.res.first_node_child(e)
+        if c.role == TcRole.BuiltinOperator {
+            let key = self.tc.subscript_keys(e)
+            let o = self.operand(key[0])
+            let p = self.as_place(MirVal(operand: o), key[0])
+            let l = self.bare_local(p)
+            let t = self.node_type(e)
+            let kind = if self.tc.is_range_view(e) { MIR_STEP_RANGE } else { MIR_STEP_INDEX }
+            self.push_step(&var steps, kind, e, -1, l, t)
+            return
+        }
+        if c.role == TcRole.Getitem || c.role == TcRole.Conversion {
+            self.missing(e, "a subscript that reads a value stands inside a place it does not end")
+            return
+        }
         let keys = self.call_arguments(e, &c, true)
         let first = self.push_args(&keys)
         var kind = MIR_STEP_WINDOW

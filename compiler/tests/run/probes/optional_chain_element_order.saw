@@ -1,0 +1,136 @@
+// probe: stated
+// about: the order of a store through a `?.` chain: the right side, then between two `?.` every key from left to right before a window opens, a `!` after a lend under a condition, and a key that reads the chain's root or leaves the statement (SL-1539)
+// speeds: -O0 -O2
+// leaks: none
+// prints: rhs
+// prints: key 1
+// prints: key 2
+// prints: open 0
+// prints: close 0
+// prints: as a plain place
+// prints: key 1
+// prints: key 2
+// prints: rhs
+// prints: open 0
+// prints: close 0
+// prints: cut by a hop
+// prints: rhs
+// prints: key 1
+// prints: open 1
+// prints: key 2
+// prints: close 1
+// prints: cut by an absent one
+// prints: rhs
+// prints: key 1
+// prints: open 0
+// prints: close 0
+// prints: a getter and a setter behind a window
+// prints: rhs
+// prints: key 1
+// prints: key 2
+// prints: open 0
+// prints: get 1
+// prints: set 1 18
+// prints: close 0
+// prints: forced after a lend under a condition
+// prints: ask 0
+// prints: close 0
+// prints: ask 0
+// prints: close 0
+// prints: 33
+// prints: a key that reads the root
+// prints: open 1
+// prints: close 1
+// prints: 44
+// prints: a getter's value tested
+// prints: get 0
+// prints: false
+// prints: a key that leaves
+// prints: drop 9
+// prints: left
+// prints: drop 1
+// prints: stayed
+// prints: drop 9
+struct Count: NoCopy { cells: [Int; 2] }
+extension Count {
+    func [](&self, i: Int) -> Int {
+        print("get {i}")
+        self.cells[i]
+    }
+    func []=(&var self, i: Int, value: Int) {
+        print("set {i} {value}")
+        self.cells[i] = value
+    }
+}
+
+struct Kid: NoCopy { cells: [Int; 2] }
+struct Row: NoCopy { cells: [Int; 2], count: Count, kid: Kid? }
+
+struct Grid: NoCopy { rows: [Row; 2] }
+extension Grid {
+    @synthesize(shared)
+    func [](&var self, r: Int) borrows -> &var Row {
+        print("open {r}")
+        lend self.rows[r]
+        print("close {r}")
+    }
+}
+
+struct Maybe: NoCopy { row: Row }
+extension Maybe {
+    func [](&var self, r: Int) borrows -> &var Row? {
+        print("ask {r}")
+        if r > 0 { return None }
+        lend self.row
+        print("close {r}")
+    }
+}
+
+struct Top: NoCopy { grid: Grid, maybe: Maybe, at: Int }
+
+func row(kid: Kid?) -> Row { Row(cells: [1, 2], count: Count(cells: [7, 8]), kid: move kid) }
+func key(tag: Int, at: Int) -> Int {
+    print("key {tag}")
+    at
+}
+func rhs(n: Int) -> Int {
+    print("rhs")
+    n
+}
+
+struct Loud: NoCopy { n: Int }
+extension Loud { func deinit(&var self) { print("drop {self.n}") } }
+struct Shelf: NoCopy { items: [Loud; 1] }
+
+func put(shelf: &var Shelf?, leave: Bool) {
+    shelf?.items[if leave { return } else { 0 }] = Loud(n: 9)
+    print("stayed")
+}
+
+func main() {
+    let kid = Kid(cells: [5, 6])
+    var top: Top? = Top(grid: Grid(rows: [row(None), row(move kid)]), maybe: Maybe(row: row(None)), at: 1)
+    top?.grid[key(1, at: 0)].cells[key(2, at: 1)] = rhs(3)
+    print("as a plain place")
+    top!.grid[key(1, at: 0)].cells[key(2, at: 1)] = rhs(3)
+    print("cut by a hop")
+    top?.grid[key(1, at: 1)].kid?.cells[key(2, at: 0)] = rhs(4)
+    print("cut by an absent one")
+    top?.grid[key(1, at: 0)].kid?.cells[key(2, at: 0)] = rhs(4)
+    print("a getter and a setter behind a window")
+    top?.grid[key(1, at: 0)].count[key(2, at: 1)] += rhs(10)
+    print("forced after a lend under a condition")
+    top?.maybe[0]!.cells[1] = 30
+    top?.maybe[0]!.cells[1] += 3
+    print(top!.maybe.row.cells[1])
+    print("a key that reads the root")
+    top?.grid[top?.at ?? 0].cells[top?.maybe.row.cells[0] ?? 0] = 44
+    print(top!.grid.rows[1].cells[1])
+    print("a getter's value tested")
+    print(top?.maybe.row.count[0] == None)
+    print("a key that leaves")
+    var shelf: Shelf? = Shelf(items: [Loud(n: 1)])
+    put(&var shelf, leave: true)
+    print("left")
+    put(&var shelf, leave: false)
+}

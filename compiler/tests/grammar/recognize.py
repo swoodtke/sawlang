@@ -324,7 +324,6 @@ class Grammar:
         self.flagged = self._flagged()
         by_name = {p.name: p for p in model.productions}
         self.run_opens = {by_name[n].node for n in RUN_OPENS}
-        self.run_closes = {by_name[n].node for n in RUN_CLOSES}
         self.cast_list_follow = self._local_follow(CAST_TARGET, "generic-args",
                                                    self._follow(STARTS)[CAST_TARGET])
         self.depth_limit, self.charges = depth_charges(model)
@@ -1708,7 +1707,7 @@ class Forest:
                     base = ("node", OPTIONAL_TYPE, (base,), "")
             return base
         if nt in HOP_CHAINS and flat:
-            return nest(flat, g.run_opens, g.run_closes)
+            return nest(flat, g.run_opens)
         nodes = [c for c in flat if not is_tok(c)]
         toks = [c for c in flat if is_tok(c)]
         if node == "-":
@@ -1732,26 +1731,21 @@ class Forest:
 # Hop chains written as a base and its hops, whose nodes nest one per hop.
 HOP_CHAINS = ("postfix-expr", "projection-target", "call-target", "optional-chain-target")
 SHIFT_AUX = ("__shl", "__shr")
-# The hops that open a run of an optional chain, and those that close an open
-# one; the end of the chain closes it too (syntax.rule.optional-chain-run).
+# The hops that open a run of an optional chain; only the end of the chain
+# closes it (syntax.rule.optional-chain-run).
 RUN_OPENS = ("syntax.expr.optional-member",)
-RUN_CLOSES = ("syntax.expr.tuple-index", "syntax.expr.subscript")
 OPTIONAL_CHAIN = "OptionalChain"
 
 
-def nest(items, opens=(), closes=()):
-    """The base node, wrapped by each hop node after it in turn, and each run
-    of an optional chain, from the base to the hop before the one that closes
-    it, wrapped in one OptionalChain node. `opens` and `closes` are the Kinds of
-    the hops that open and close a run."""
+def nest(items, opens=()):
+    """The base node, wrapped by each hop node after it in turn, and a run of
+    an optional chain, from the base to the chain's end, wrapped in one
+    OptionalChain node. `opens` are the Kinds of the hops that open a run."""
     base = items[0]
     running = False
     for hop in items[1:]:
         if is_tok(hop):
             continue
-        if running and hop[1] in closes:
-            base = ("node", OPTIONAL_CHAIN, (base,), "")
-            running = False
         base = ("node", hop[1], (base,) + hop[2], hop[3])
         running = running or hop[1] in opens
     if running:

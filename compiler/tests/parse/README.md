@@ -75,11 +75,9 @@ What the tree does not record never shows:
   nests one `Cast` per `as` (syntax.rule.postfix-per-hop).
 - **Optional chains.** Each run of an optional chain is one `OptionalChain`
   node, the one Kind no production's `node=` names. A run starts at its
-  chain's base and takes every hop up to the `!`, subscript or tuple index
-  that closes it, or to the chain's end (syntax.rule.optional-chain-run); a
-  hop that closes the run applies to the `OptionalChain`, and a later `?.`
-  hop opens a run around it. A parenthesized operand is a chain of its own,
-  so parentheses end a run:
+  chain's base and takes every hop up to the chain's end, subscripts, tuple
+  indexes and `!` included (syntax.rule.optional-chain-run). A parenthesized
+  operand is a chain of its own, so parentheses end a run:
 
   | source | dump |
   |---|---|
@@ -89,6 +87,8 @@ What the tree does not record never shows:
   | `(a?.b)?.c` | `(OptionalChain (OptionalMember (OptionalChain (OptionalMember (Name a) b)) c))` |
   | `a?.b!` | `(OptionalChain (ForceUnwrap (OptionalMember (Name a) b)))` |
   | `(a?.b)!` | `(ForceUnwrap (OptionalChain (OptionalMember (Name a) b)))` |
+  | `a?.b[0]` | `(OptionalChain (Subscript.single (OptionalMember (Name a) b) (Int 0)))` |
+  | `(a?.b)[0]` | `(Subscript.single (OptionalChain (OptionalMember (Name a) b)) (Int 0))` |
 
   An assignment target is a chain too: `x?.y = v` is
   `(OptionalAssign.plain (OptionalChain (OptionalMember (Name x) y)) (Name v))`,
