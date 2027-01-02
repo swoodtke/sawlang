@@ -1,10 +1,10 @@
-resume #0: lifetimes.main()  (frame size 72 align 8, pointer _9)
+resume: lifetimes.main()  (frame size 72 align 8, pointer _9)
     state 0: bb0
-    state 1: bb0 drive #5 lifetimes.across_one() at (*frame).[8]
-    state 2: bb1 drive #6 lifetimes.child_result() at (*frame).[8]
-    state 3: bb2 drive #7 lifetimes.window_record() at (*frame).[8]
-    state 4: bb3 drive #8 lifetimes.offload_storage() at (*frame).[8]
-    state 5: bb4 drive #9 lifetimes.sequential() at (*frame).[8]
+    state 1: bb0 drive lifetimes.across_one() at (*frame).[8]
+    state 2: bb1 drive lifetimes.child_result() at (*frame).[8]
+    state 3: bb2 drive lifetimes.window_record() at (*frame).[8]
+    state 4: bb3 drive lifetimes.offload_storage() at (*frame).[8]
+    state 5: bb4 drive lifetimes.sequential() at (*frame).[8]
 fn lifetimes.main() -> Void {
     let _0: Void;  // return
     let _1: Int;  // a
@@ -99,7 +99,7 @@ fn lifetimes.main() -> Void {
         goto -> bb14;
     }
 }
-resume #5: lifetimes.across_one()  (frame size 24 align 8, pointer _4, context _5)
+resume: lifetimes.across_one()  (frame size 24 align 8, pointer _4, context _5)
     state 0: bb0
     state 1: bb0 park ready
     state 2: bb2 park ready
@@ -132,9 +132,9 @@ fn lifetimes.across_one() -> Int {
         return;
     }
 }
-resume #6: lifetimes.child_result()  (frame size 32 align 8, pointer _4)
+resume: lifetimes.child_result()  (frame size 32 align 8, pointer _4)
     state 0: bb0
-    state 1: bb0 drive #20 lifetimes.child(k: Int) at (*frame).[8]
+    state 1: bb0 drive lifetimes.child(k: Int) at (*frame).[8]
 fn lifetimes.child_result() -> Int {
     let _0: Int;  // return
     let _1: Int;  // v
@@ -165,7 +165,7 @@ fn lifetimes.child_result() -> Int {
         goto -> bb2;
     }
 }
-resume #7: lifetimes.window_record()  (frame size 48 align 8, pointer _10, context _11)
+resume: lifetimes.window_record()  (frame size 48 align 8, pointer _10, context _11)
     state 0: bb0
     state 1: bb1 park ready
 fn lifetimes.window_record() -> Int {
@@ -209,11 +209,11 @@ fn lifetimes.window_record() -> Int {
         return;
     }
 }
-resume #8: lifetimes.offload_storage()  (frame size 16 align 8, pointer _1, context _2)
+resume: lifetimes.offload_storage()  (frame size 16 align 8, pointer _1, context _2)
     state 0: bb0
-    offload bb0 start #23 extern pause, storage (*frame).[8]
+    offload bb0 start extern pause, storage (*frame).[8]
     state 1: bb5 park offload
-    offload bb8 take #23 extern pause, storage (*frame).[8]
+    offload bb8 take extern pause, storage (*frame).[8]
 fn lifetimes.offload_storage() -> Void {
     let _0: Void;  // return
     let _1: &var Int;
@@ -268,10 +268,10 @@ fn lifetimes.offload_storage() -> Void {
         call lifetimes.pause() [] -> [return: bb1];
     }
 }
-resume #9: lifetimes.sequential()  (frame size 40 align 8, pointer _4)
+resume: lifetimes.sequential()  (frame size 40 align 8, pointer _4)
     state 0: bb0
-    state 1: bb0 drive #28 lifetimes.step_a(k: Int) at (*frame).[8]
-    state 2: bb1 drive #29 lifetimes.step_b(k: Int) at (*frame).[8]
+    state 1: bb0 drive lifetimes.step_a(k: Int) at (*frame).[8]
+    state 2: bb1 drive lifetimes.step_b(k: Int) at (*frame).[8]
 fn lifetimes.sequential() -> Int {
     let _0: Int;  // return
     let _1: Int;  // x
@@ -317,7 +317,7 @@ fn lifetimes.sequential() -> Int {
         goto -> bb5;
     }
 }
-resume #20: lifetimes.child(k: Int)  (frame size 24 align 8, pointer _3, context _4)
+resume: lifetimes.child(k: Int)  (frame size 24 align 8, pointer _3, context _4)
     state 0: bb0
     state 1: bb0 park ready
 fn lifetimes.child(k: Int) -> Int {
@@ -338,7 +338,7 @@ fn lifetimes.child(k: Int) -> Int {
         return;
     }
 }
-resume #28: lifetimes.step_a(k: Int)  (frame size 24 align 8, pointer _3, context _4)
+resume: lifetimes.step_a(k: Int)  (frame size 24 align 8, pointer _3, context _4)
     state 0: bb0
     state 1: bb0 park ready
 fn lifetimes.step_a(k: Int) -> Int {
@@ -359,7 +359,7 @@ fn lifetimes.step_a(k: Int) -> Int {
         return;
     }
 }
-resume #29: lifetimes.step_b(k: Int)  (frame size 24 align 8, pointer _3, context _4)
+resume: lifetimes.step_b(k: Int)  (frame size 24 align 8, pointer _3, context _4)
     state 0: bb0
     state 1: bb0 park ready
 fn lifetimes.step_b(k: Int) -> Int {

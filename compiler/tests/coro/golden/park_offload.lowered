@@ -1,6 +1,6 @@
-resume #0: park_offload.main()  (frame size 24 align 8, pointer _1)
+resume: park_offload.main()  (frame size 24 align 8, pointer _1)
     state 0: bb0
-    state 1: bb0 drive #5 std.task.offload_wait(job: Int) at (*frame).[8]
+    state 1: bb0 drive std.task.offload_wait(job: Int) at (*frame).[8]
 fn park_offload.main() -> Void {
     let _0: Void;  // return
     let _1: &var Int;
@@ -20,7 +20,7 @@ fn park_offload.main() -> Void {
         goto -> bb1;
     }
 }
-resume #5: std.task.offload_wait(job: Int)  (frame size 16 align 8, pointer _2, context _3)
+resume: std.task.offload_wait(job: Int)  (frame size 16 align 8, pointer _2, context _3)
     state 0: bb0
     state 1: bb2 park offload
 fn std.task.offload_wait(job: Int) -> Void {

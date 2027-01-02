@@ -1,4 +1,4 @@
-frame #5: pack_move.moved() task root  (size 72 align 8, lower bound 64)
+frame: pack_move.moved() task root  (size 72 align 8, lower bound 64)
     suspend 1: bb0 call __saw_suspend
     suspend 2: bb2 call __saw_suspend
     (*frame).[0: Int]  size 8 align 8  state

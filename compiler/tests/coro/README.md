@@ -15,7 +15,9 @@ coro/
   golden/                 NAME.saw, a program; NAME.coro, its frame decisions
                           and lifetimes;
                           NAME.layouts, its frames' layouts; NAME.lowered, its
-                          lowered frames' resume functions; and for a
+                          lowered frames' resume functions (each of the three
+                          holds the program's own items, see "The golden
+                          records"); and for a
                           bt_table_NAME.saw, bt_table_NAME.bttable, its
                           backtrace table, decoded
   refuse/                 RULE.saw or RULE.VARIANT.saw, a program refused
@@ -964,11 +966,43 @@ their tests' own shape; each other fixture keeps its test's shape with a `blocki
 the suspension and `main` calling the recursive function directly, and says
 which form it stands in for.
 
+## The golden records
+
+`sawc coro` lists every item of a program, most of them std's, so a change in std's executor would move each golden's `.coro`, `.layouts` and
+`.lowered`. Those three files therefore hold the program's own part
+(`filter_record` in the lane): the compiler's output without the items std
+alone owns, each with the lines under it (its lifetimes, its frame, its
+resume function and lowered body), and without item numbers, which move with
+std: a header reads `item: NAME`, and a drive, spawn, offload or heap-failure
+line names its item and gives no number. An item is std's alone when its name
+holds no identifier of the program: its module's name, the packages under
+`modules/`, each type, static and constant the program and those packages
+declare, and each function of its `extern "C"` blocks. A `park_` program owns what
+`parks/task_tail.saw` adds to std for it too, since those functions are what it
+pins, and a header `// record-items: also NAME, NAME` adds names of std's that a
+program is about: `park_timer` keeps `sleep`. So std's generic at
+the program's type (`Task.join() args Result<Int, try_route.Domain>`), glue of
+the program's types and the program's own externs stay; std's functions, its
+generics at its own types and its glue do not. Every line no item owns
+(`ERROR`, `INVARIANT`, `no frame`) stays. The lane refuses a record whose
+dropped item names a capitalized name that neither std nor the compiler
+declares: a type declared in a way the filter does not read. Every other
+check, the repeated-`ERROR` check, the `INVARIANT` check and the agreement
+with typecheck among them, reads the whole output.
+
+A program whose header says `// record-items: whole` keeps std's items in its
+records, so that what std's executor looks like stays pinned: `task_root`
+(std's executor at each task shape), `sendable_closure_spawn` (the pool
+engine, the crew's threads, `SystemError`) and `chains` (the offload pipe and
+the reactor's registration). Each of them moves with a change of std's
+executor, and is regenerated with `--write`. The records of `--bt-table` list
+no std item.
+
 ## The lane
 
 `coro_lane.py` checks that each golden program's `--dump` record equals its
 `.coro` file, its `--layouts` record its `.layouts` file and its `--lowered`
-record its `.lowered` file, and a `bt_table_` program's `--bt-table` record
+record its `.lowered` file (each as "The golden records" says), and a `bt_table_` program's `--bt-table` record
 its `.bttable` file, byte for byte (`--write` rewrites them, for
 review), with no `INVARIANT` line and no
 refusal but this stage's; that each `bt_table_` program's `sawc build

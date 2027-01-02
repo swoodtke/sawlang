@@ -1,4 +1,4 @@
-resume #5: pack_move.moved() task root  (frame size 72 align 8, pointer _13, context _14)
+resume: pack_move.moved() task root  (frame size 72 align 8, pointer _13, context _14)
     state 0: bb0
     state 1: bb0 park ready
     state 2: bb2 park ready
@@ -55,8 +55,8 @@ fn pack_move.moved() -> Int {
         return;
     }
 }
-driver #0: pack_move.main()
-    drive bb0 task root #5 pack_move.moved() task root, descriptor _2, frame _3
+driver: pack_move.main()
+    drive bb0 task root pack_move.moved() task root, descriptor _2, frame _3
 fn pack_move.main() -> Void {
     let _0: Void;  // return
     let _1: Int;

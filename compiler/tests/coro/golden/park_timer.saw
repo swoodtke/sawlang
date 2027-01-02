@@ -3,6 +3,7 @@
 // records the timer marker in the park word, and returns `Pending`. A timer
 // arms nothing, since the executor reads the deadline once it sees the
 // marker. `nap` drives `sleep` as any child.
+// record-items: also sleep
 func nap(span: Duration) {
     print("before")
     sleep(span)

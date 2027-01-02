@@ -1,6 +1,6 @@
-resume #0: park_channel.main()  (frame size 24 align 8, pointer _2)
+resume: park_channel.main()  (frame size 24 align 8, pointer _2)
     state 0: bb0
-    state 1: bb0 drive #5 std.task.channel_wait(word: Int) at (*frame).[8]
+    state 1: bb0 drive std.task.channel_wait(word: Int) at (*frame).[8]
 fn park_channel.main() -> Void {
     let _0: Void;  // return
     let _1: Int;
@@ -22,7 +22,7 @@ fn park_channel.main() -> Void {
         goto -> bb1;
     }
 }
-resume #5: std.task.channel_wait(word: Int)  (frame size 16 align 8, pointer _2, context _3)
+resume: std.task.channel_wait(word: Int)  (frame size 16 align 8, pointer _2, context _3)
     state 0: bb0
     state 1: bb0 park channel
 fn std.task.channel_wait(word: Int) -> Void {

@@ -1,4 +1,4 @@
-frame #0: dispatch_suspends.main()  (size 104 align 8, lower bound 104)
+frame: dispatch_suspends.main()  (size 104 align 8, lower bound 104)
     suspend 1: bb0 call via
     suspend 2: bb1 call via
     (*frame).[0: Int]  size 8 align 8  state
@@ -10,29 +10,24 @@ frame #0: dispatch_suspends.main()  (size 104 align 8, lower bound 104)
     (*frame).[8: frame dispatch_suspends.via(g: &any dispatch_suspends.Greeter)]  size 64 align 8  child  (across 1)
     (*frame).[8: frame dispatch_suspends.via(g: &any dispatch_suspends.Greeter)]  size 64 align 8  child  (across 2)
     stack: _2 _4 _6 _7 _8 _10 _11 _12 _13 _14 _15 _16 _17
-frame #5: dispatch_suspends.via(g: &any dispatch_suspends.Greeter)  (size 64 align 8, lower bound 64)
+frame: dispatch_suspends.via(g: &any dispatch_suspends.Greeter)  (size 64 align 8, lower bound 64)
     suspend 1: bb0 call shout
     (*frame).[0: Int]  size 8 align 8  state
     (*frame).[8: Int]  size 8 align 8  _0 result
     (*frame).[48: &any dispatch_suspends.Greeter]  size 16 align 8  _1 param g  (across 1)
     (*frame).[8: frame dispatch_suspends.shout(g: &any dispatch_suspends.Greeter)]  size 40 align 8  child  (across 1)
     stack: _2 _3
-frame #16: dispatch_suspends.shout(g: &any dispatch_suspends.Greeter)  (size 40 align 8, lower bound 40)
+frame: dispatch_suspends.shout(g: &any dispatch_suspends.Greeter)  (size 40 align 8, lower bound 40)
     suspend 1: bb0 call Greeter.greet
     (*frame).[0: Int]  size 8 align 8  state
     (*frame).[24: Int]  size 8 align 8  _0 result
     (*frame).[8: &any dispatch_suspends.Greeter]  size 16 align 8  _1 param g  (across 1)
     (*frame).[24: heap frame of a dispatch]  size 16 align 8  heap child  (across 1)
     stack: _2 _3 _4
-frame #20: dispatch_suspends.Slow.greet()  (size 24 align 8, lower bound 24)
+frame: dispatch_suspends.Slow.greet()  (size 24 align 8, lower bound 24)
     suspend 1: bb0 call yield_now
     (*frame).[0: Int]  size 8 align 8  state
     (*frame).[8: Int]  size 8 align 8  _0 result
     (*frame).[16: &dispatch_suspends.Slow]  size 8 align 8  _1 self  (across 1)
     (*frame).[8: frame std.task.yield_now()]  size 8 align 8  child  (across 1)
-    stack: none
-frame #23: std.task.yield_now()  (size 8 align 8, lower bound 8)
-    suspend 1: bb0 call __saw_park_ready
-    (*frame).[0: Int]  size 8 align 8  state
-    (*frame).[8: Void]  size 0 align 1  _0 result
     stack: none

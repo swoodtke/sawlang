@@ -1,7 +1,7 @@
-resume #5: op_budget.count(limit: Int) task root  (frame size 40 align 8, pointer _5, context _6)
+resume: op_budget.count(limit: Int) task root  (frame size 40 align 8, pointer _5, context _6)
     state 0: bb0
     state 1: bb6 park ready
-    state 2: bb4 drive #18 std.task.yield_now() at (*frame).[16]
+    state 2: bb4 drive std.task.yield_now() at (*frame).[16]
 fn op_budget.count(limit: Int) -> Int {
     let _0: Int;  // return
     let _1: Int;  // param limit
@@ -56,9 +56,9 @@ fn op_budget.count(limit: Int) -> Int {
         goto -> bb5;
     }
 }
-resume #7: op_budget.held(limit: Int) task root  (frame size 40 align 8, pointer _9)
+resume: op_budget.held(limit: Int) task root  (frame size 40 align 8, pointer _9)
     state 0: bb0
-    state 1: bb0 drive #18 std.task.yield_now() at (*frame).[16]
+    state 1: bb0 drive std.task.yield_now() at (*frame).[16]
 fn op_budget.held(limit: Int) -> Int {
     let _0: Int;  // return
     let _1: Int;  // param limit
@@ -120,7 +120,7 @@ fn op_budget.held(limit: Int) -> Int {
         goto -> bb1;
     }
 }
-resume #8: op_budget.spin(limit: Int) task root  (frame size 40 align 8, pointer _6, context _7)
+resume: op_budget.spin(limit: Int) task root  (frame size 40 align 8, pointer _6, context _7)
     state 0: bb0
     state 1: bb6 park ready
 fn op_budget.spin(limit: Int) -> Int {
@@ -172,27 +172,10 @@ fn op_budget.spin(limit: Int) -> Int {
         call std.task.__saw_park_ready() [] -> [return: bb4] suspends;
     }
 }
-resume #18: std.task.yield_now()  (frame size 8 align 8, pointer _1, context _2)
-    state 0: bb0
-    state 1: bb0 park ready
-fn std.task.yield_now() -> Void {
-    let _0: Void;  // return
-    let _1: &var Int;
-    let _2: &var std.taskgroup.TaskContext;
-
-    bb0: {
-        (*(*_2).park) = const 0: Int;
-        call std.task.__saw_park_ready() [] -> [return: bb1] suspends;
-    }
-
-    bb1: {
-        return;
-    }
-}
-driver #0: op_budget.main()
-    drive bb2 task root #5 op_budget.count(limit: Int) task root, descriptor _7, frame _8
-    drive bb6 task root #7 op_budget.held(limit: Int) task root, descriptor _9, frame _10
-    drive bb8 task root #8 op_budget.spin(limit: Int) task root, descriptor _11, frame _12
+driver: op_budget.main()
+    drive bb2 task root op_budget.count(limit: Int) task root, descriptor _7, frame _8
+    drive bb6 task root op_budget.held(limit: Int) task root, descriptor _9, frame _10
+    drive bb8 task root op_budget.spin(limit: Int) task root, descriptor _11, frame _12
 fn op_budget.main() -> Void {
     let _0: Void;  // return
     let _1: Int;  // k

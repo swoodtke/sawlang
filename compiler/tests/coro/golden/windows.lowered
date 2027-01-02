@@ -1,6 +1,6 @@
-resume #5: windows.held(n: Int) task root  (frame size 80 align 8, pointer _12)
+resume: windows.held(n: Int) task root  (frame size 80 align 8, pointer _12)
     state 0: bb0
-    state 1: bb1 drive #19 std.task.yield_now() at (*frame).[72]
+    state 1: bb1 drive std.task.yield_now() at (*frame).[72]
 fn windows.held(n: Int) -> Int {
     let _0: Int;  // return
     let _1: Int;  // param n
@@ -50,10 +50,10 @@ fn windows.held(n: Int) -> Int {
         goto -> bb2;
     }
 }
-resume #7: windows.halves(n: Int) task root  (frame size 96 align 8, pointer _12)
+resume: windows.halves(n: Int) task root  (frame size 96 align 8, pointer _12)
     state 0: bb0
-    state 1: bb0 drive #23 prologue windows.Grid.slow() receiver exclusive at (*frame).[8]
-    state 2: bb1 drive #24 epilogue windows.Grid.slow() receiver exclusive at (*frame).[8]
+    state 1: bb0 drive prologue windows.Grid.slow() receiver exclusive at (*frame).[8]
+    state 2: bb1 drive epilogue windows.Grid.slow() receiver exclusive at (*frame).[8]
 fn windows.halves(n: Int) -> Int {
     let _0: Int;  // return
     let _1: Int;  // param n
@@ -112,10 +112,10 @@ fn windows.halves(n: Int) -> Int {
         goto -> bb2;
     }
 }
-resume #8: windows.beside(n: Int) task root  (frame size 64 align 8, pointer _11)
+resume: windows.beside(n: Int) task root  (frame size 64 align 8, pointer _11)
     state 0: bb0
-    state 1: bb0 drive #19 std.task.yield_now() at (*frame).[32]
-    state 2: bb3 drive #19 std.task.yield_now() at (*frame).[32]
+    state 1: bb0 drive std.task.yield_now() at (*frame).[32]
+    state 2: bb3 drive std.task.yield_now() at (*frame).[32]
 fn windows.beside(n: Int) -> Int {
     let _0: Int;  // return
     let _1: Int;  // param n
@@ -172,26 +172,9 @@ fn windows.beside(n: Int) -> Int {
         goto -> bb4;
     }
 }
-resume #19: std.task.yield_now()  (frame size 8 align 8, pointer _1, context _2)
+resume: prologue windows.Grid.slow() receiver exclusive  (frame size 32 align 8, pointer _5)
     state 0: bb0
-    state 1: bb0 park ready
-fn std.task.yield_now() -> Void {
-    let _0: Void;  // return
-    let _1: &var Int;
-    let _2: &var std.taskgroup.TaskContext;
-
-    bb0: {
-        (*(*_2).park) = const 0: Int;
-        call std.task.__saw_park_ready() [] -> [return: bb1] suspends;
-    }
-
-    bb1: {
-        return;
-    }
-}
-resume #23: prologue windows.Grid.slow() receiver exclusive  (frame size 32 align 8, pointer _5)
-    state 0: bb0
-    state 1: bb0 drive #19 std.task.yield_now() at (*frame).[8]
+    state 1: bb0 drive std.task.yield_now() at (*frame).[8]
 fn prologue windows.Grid.slow() -> &var Int {
     let _0: &var Int;  // return
     let _1: &var (&var windows.Grid,);  // record
@@ -222,9 +205,9 @@ fn prologue windows.Grid.slow() -> &var Int {
         goto -> bb1;
     }
 }
-resume #24: epilogue windows.Grid.slow() receiver exclusive  (frame size 32 align 8, pointer _4)
+resume: epilogue windows.Grid.slow() receiver exclusive  (frame size 32 align 8, pointer _4)
     state 0: bb0
-    state 1: bb1 drive #19 std.task.yield_now() at (*frame).[24]
+    state 1: bb1 drive std.task.yield_now() at (*frame).[24]
 fn epilogue windows.Grid.slow() -> Void {
     let _0: Void;  // return
     let _1: &var (&var windows.Grid,);  // record
@@ -253,10 +236,10 @@ fn epilogue windows.Grid.slow() -> Void {
         goto -> bb2;
     }
 }
-driver #0: windows.main()
-    drive bb0 task root #5 windows.held(n: Int) task root, descriptor _4, frame _5
-    drive bb2 task root #7 windows.halves(n: Int) task root, descriptor _6, frame _7
-    drive bb4 task root #8 windows.beside(n: Int) task root, descriptor _8, frame _9
+driver: windows.main()
+    drive bb0 task root windows.held(n: Int) task root, descriptor _4, frame _5
+    drive bb2 task root windows.halves(n: Int) task root, descriptor _6, frame _7
+    drive bb4 task root windows.beside(n: Int) task root, descriptor _8, frame _9
 fn windows.main() -> Void {
     let _0: Void;  // return
     let _1: Int;

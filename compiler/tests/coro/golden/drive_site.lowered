@@ -1,4 +1,4 @@
-resume #5: drive_site.work(n: Int, label: String) task root  (frame size 32 align 8, pointer _7, context _8)
+resume: drive_site.work(n: Int, label: String) task root  (frame size 32 align 8, pointer _7, context _8)
     state 0: bb0
     state 1: bb0 park ready
 fn drive_site.work(n: Int, label: String) -> Int {
@@ -30,10 +30,10 @@ fn drive_site.work(n: Int, label: String) -> Int {
         return;
     }
 }
-resume #7: drive_site.twice(n: Int) task root  (frame size 56 align 8, pointer _5)
+resume: drive_site.twice(n: Int) task root  (frame size 56 align 8, pointer _5)
     state 0: bb0
-    state 1: bb0 drive #23 drive_site.work(n: Int, label: String) at (*frame).[8]
-    state 2: bb1 drive #23 drive_site.work(n: Int, label: String) at (*frame).[8]
+    state 1: bb0 drive drive_site.work(n: Int, label: String) at (*frame).[8]
+    state 2: bb1 drive drive_site.work(n: Int, label: String) at (*frame).[8]
 fn drive_site.twice(n: Int) -> Int {
     let _0: Int;  // return
     let _1: Int;  // param n
@@ -82,7 +82,7 @@ fn drive_site.twice(n: Int) -> Int {
         goto -> bb5;
     }
 }
-resume #8: drive_site.plain(n: Int) task root  (frame size 24 align 8, pointer _3)
+resume: drive_site.plain(n: Int) task root  (frame size 24 align 8, pointer _3)
     state 0: bb0
 fn drive_site.plain(n: Int) -> Int {
     let _0: Int;  // return
@@ -96,7 +96,7 @@ fn drive_site.plain(n: Int) -> Int {
         return;
     }
 }
-resume #9: drive_site.made(id: Int) task root  (frame size 24 align 8, pointer _3, context _4)
+resume: drive_site.made(id: Int) task root  (frame size 24 align 8, pointer _3, context _4)
     state 0: bb0
     state 1: bb0 park ready
 fn drive_site.made(id: Int) -> drive_site.Token {
@@ -117,7 +117,7 @@ fn drive_site.made(id: Int) -> drive_site.Token {
         return;
     }
 }
-resume #23: drive_site.work(n: Int, label: String)  (frame size 32 align 8, pointer _7, context _8)
+resume: drive_site.work(n: Int, label: String)  (frame size 32 align 8, pointer _7, context _8)
     state 0: bb0
     state 1: bb0 park ready
 fn drive_site.work(n: Int, label: String) -> Int {
@@ -149,12 +149,12 @@ fn drive_site.work(n: Int, label: String) -> Int {
         return;
     }
 }
-driver #0: drive_site.main()
-    drive bb0 task root #5 drive_site.work(n: Int, label: String) task root, descriptor _7, frame _8
-    drive bb2 task root #7 drive_site.twice(n: Int) task root, descriptor _9, frame _10
-    drive bb4 task root #8 drive_site.plain(n: Int) task root, descriptor _11, frame _12
-    drive bb6 task root #9 drive_site.made(id: Int) task root, descriptor _13, frame _14
-    drive bb8 task root #9 drive_site.made(id: Int) task root, descriptor _15, frame _16
+driver: drive_site.main()
+    drive bb0 task root drive_site.work(n: Int, label: String) task root, descriptor _7, frame _8
+    drive bb2 task root drive_site.twice(n: Int) task root, descriptor _9, frame _10
+    drive bb4 task root drive_site.plain(n: Int) task root, descriptor _11, frame _12
+    drive bb6 task root drive_site.made(id: Int) task root, descriptor _13, frame _14
+    drive bb8 task root drive_site.made(id: Int) task root, descriptor _15, frame _16
 fn drive_site.main() -> Void {
     let _0: Void;  // return
     let _1: Int;

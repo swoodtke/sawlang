@@ -5,7 +5,9 @@
 // plain `main` keeps its spawn sites as MIR over std's executor: the spawn
 // terminator leaves the root's descriptor, the box is allocated, its state
 // word and the root's parameter slots are written, and `__saw_spawn` mints
-// the handle with the singleton provenance.
+// the handle with the singleton provenance. Its records keep std's items, so
+// that what std's executor looks like stays pinned in one place.
+// record-items: whole
 import std.task.{yield_now}
 
 func double(n: Int) -> Int {

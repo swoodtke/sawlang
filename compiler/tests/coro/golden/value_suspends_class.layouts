@@ -1,4 +1,4 @@
-frame #0: value_suspends_class.main()  (size 88 align 8, lower bound 88)
+frame: value_suspends_class.main()  (size 88 align 8, lower bound 88)
     suspend 1: bb0 call twice
     suspend 2: bb2 call slow
     (*frame).[0: Int]  size 8 align 8  state
@@ -7,21 +7,21 @@ frame #0: value_suspends_class.main()  (size 88 align 8, lower bound 88)
     (*frame).[8: frame value_suspends_class.twice(n: Int)]  size 72 align 8  child  (across 1)
     (*frame).[8: frame value_suspends_class.slow(n: Int)]  size 72 align 8  child  (across 2)
     stack: _2
-frame #5: value_suspends_class.twice(n: Int)  (size 72 align 8, lower bound 72)
+frame: value_suspends_class.twice(n: Int)  (size 72 align 8, lower bound 72)
     suspend 1: bb0 call apply
     (*frame).[0: Int]  size 8 align 8  state
     (*frame).[8: Int]  size 8 align 8  _0 result
     (*frame).[64: Int]  size 8 align 8  _1 param n  (across 1)
     (*frame).[8: frame value_suspends_class.apply(f: (Int) -> Int, n: Int)]  size 56 align 8  child  (across 1)
     stack: _2 _3
-frame #6: value_suspends_class.slow(n: Int)  (size 72 align 8, lower bound 72)
+frame: value_suspends_class.slow(n: Int)  (size 72 align 8, lower bound 72)
     suspend 1: bb0 call apply
     (*frame).[0: Int]  size 8 align 8  state
     (*frame).[8: Int]  size 8 align 8  _0 result
     (*frame).[64: Int]  size 8 align 8  _1 param n  (across 1)
     (*frame).[8: frame value_suspends_class.apply(f: (Int) -> Int, n: Int)]  size 56 align 8  child  (across 1)
     stack: _2 _3
-frame #17: value_suspends_class.apply(f: (Int) -> Int, n: Int)  (size 56 align 8, lower bound 56)
+frame: value_suspends_class.apply(f: (Int) -> Int, n: Int)  (size 56 align 8, lower bound 56)
     suspend 1: bb0 call a function value
     (*frame).[0: Int]  size 8 align 8  state
     (*frame).[32: Int]  size 8 align 8  _0 result
@@ -29,16 +29,11 @@ frame #17: value_suspends_class.apply(f: (Int) -> Int, n: Int)  (size 56 align 8
     (*frame).[48: Int]  size 8 align 8  _2 param n  (across 1)
     (*frame).[32: heap frame of a function value]  size 16 align 8  heap child  (across 1)
     stack: _3 _4
-frame #18: closure#0 of value_suspends_class.slow(n: Int)  (size 32 align 8, lower bound 32)
+frame: closure#0 of value_suspends_class.slow(n: Int)  (size 32 align 8, lower bound 32)
     suspend 1: bb0 call yield_now
     (*frame).[0: Int]  size 8 align 8  state
     (*frame).[8: Int]  size 8 align 8  _0 result
     (*frame).[16: &()]  size 8 align 8  _1 env  (across 1)
     (*frame).[24: Int]  size 8 align 8  _2 param x  (across 1)
     (*frame).[8: frame std.task.yield_now()]  size 8 align 8  child  (across 1)
-    stack: none
-frame #23: std.task.yield_now()  (size 8 align 8, lower bound 8)
-    suspend 1: bb0 call __saw_park_ready
-    (*frame).[0: Int]  size 8 align 8  state
-    (*frame).[8: Void]  size 0 align 1  _0 result
     stack: none

@@ -1,8 +1,8 @@
-resume #0: drive_arguments.main()  (frame size 56 align 8, pointer _8)
+resume: drive_arguments.main()  (frame size 56 align 8, pointer _8)
     state 0: bb0
-    state 1: bb0 drive #5 drive_arguments.inner(a: Int) at (*frame).[8]
-    state 2: bb1 drive #6 drive_arguments.label(prefix: String, p: drive_arguments.Point) at (*frame).[8]
-    state 3: bb3 drive #7 drive_arguments.effect_only(n: Int) at (*frame).[8]
+    state 1: bb0 drive drive_arguments.inner(a: Int) at (*frame).[8]
+    state 2: bb1 drive drive_arguments.label(prefix: String, p: drive_arguments.Point) at (*frame).[8]
+    state 3: bb3 drive drive_arguments.effect_only(n: Int) at (*frame).[8]
 fn drive_arguments.main() -> Void {
     let _0: Void;  // return
     let _1: Int;  // n
@@ -76,7 +76,7 @@ fn drive_arguments.main() -> Void {
         goto -> bb9;
     }
 }
-resume #5: drive_arguments.inner(a: Int)  (frame size 32 align 8, pointer _5, context _6)
+resume: drive_arguments.inner(a: Int)  (frame size 32 align 8, pointer _5, context _6)
     state 0: bb0
     state 1: bb0 park ready
 fn drive_arguments.inner(a: Int) -> Int {
@@ -101,7 +101,7 @@ fn drive_arguments.inner(a: Int) -> Int {
         return;
     }
 }
-resume #6: drive_arguments.label(prefix: String, p: drive_arguments.Point)  (frame size 40 align 8, pointer _5, context _6)
+resume: drive_arguments.label(prefix: String, p: drive_arguments.Point)  (frame size 40 align 8, pointer _5, context _6)
     state 0: bb0
     state 1: bb0 park ready
 fn drive_arguments.label(prefix: String, p: drive_arguments.Point) -> String {
@@ -126,7 +126,7 @@ fn drive_arguments.label(prefix: String, p: drive_arguments.Point) -> String {
         return;
     }
 }
-resume #7: drive_arguments.effect_only(n: Int)  (frame size 24 align 8, pointer _3)
+resume: drive_arguments.effect_only(n: Int)  (frame size 24 align 8, pointer _3)
     state 0: bb0
 fn drive_arguments.effect_only(n: Int) -> Int {
     let _0: Int;  // return

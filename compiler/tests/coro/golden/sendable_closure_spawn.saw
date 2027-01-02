@@ -4,6 +4,9 @@
 // gate judges `f` by that closure, and both borrows reach a `Sync` value, so
 // the frame crosses. Building and running it clean under ASan waits on SL-805,
 // which moves the closure's environment out of the creator's stack.
+// Its records keep std's items: it is the one program that reaches the pool
+// engine, the crew's threads and `SystemError`.
+// record-items: whole
 import std.task.{yield_now}
 
 func run(f: () -> Int) -> Int {

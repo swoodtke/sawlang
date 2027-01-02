@@ -1,8 +1,8 @@
-resume #0: try_route.main()  (frame size 168 align 8, pointer _14, context _15)
+resume: try_route.main()  (frame size 168 align 8, pointer _14, context _15)
     state 0: bb0
-    state 1: bb2 drive #11 std.taskgroup.Task.join() args Result<Int, try_route.Domain> at (*frame).[8]
+    state 1: bb2 drive std.taskgroup.Task.join() args Result<Int, try_route.Domain> at (*frame).[8]
     state 2: bb7 park thread
-    spawn bb1 task root #6 try_route.suspending(n: Int) task root, descriptor _10, box _11
+    spawn bb1 task root try_route.suspending(n: Int) task root, descriptor _10, box _11
 fn try_route.main() -> Void {
     let _0: Void;  // return
     let _1: std.taskgroup.TaskGroup;  // group
@@ -86,10 +86,10 @@ fn try_route.main() -> Void {
         goto -> bb10;
     }
 }
-resume #6: try_route.suspending(n: Int) task root  (frame size 72 align 8, pointer _6)
+resume: try_route.suspending(n: Int) task root  (frame size 72 align 8, pointer _6)
     state 0: bb0
-    state 1: bb0 drive #27 std.task.yield_now() at (*frame).[8]
-    state 2: bb3 drive #27 std.task.yield_now() at (*frame).[8]
+    state 1: bb0 drive std.task.yield_now() at (*frame).[8]
+    state 2: bb3 drive std.task.yield_now() at (*frame).[8]
 fn try_route.suspending(n: Int) -> Result<Int, try_route.Domain> {
     let _0: Result<Int, try_route.Domain>;  // return
     let _1: Int;  // param n
@@ -142,7 +142,7 @@ fn try_route.suspending(n: Int) -> Result<Int, try_route.Domain> {
         goto -> bb5;
     }
 }
-resume #11: std.taskgroup.Task.join() args Result<Int, try_route.Domain>  (frame size 104 align 8, pointer _26, context _27)
+resume: std.taskgroup.Task.join() args Result<Int, try_route.Domain>  (frame size 104 align 8, pointer _26, context _27)
     state 0: bb0
     state 1: bb30 park ready
     state 2: bb22 park thread
@@ -321,22 +321,5 @@ fn std.taskgroup.Task.join() -> Result<Int, try_route.Domain> {
         (*_26).[56: Int] = const 128: Int;
         (*(*_27).park) = const 0: Int;
         call std.task.__saw_park_ready() [] -> [return: bb21] suspends;
-    }
-}
-resume #27: std.task.yield_now()  (frame size 8 align 8, pointer _1, context _2)
-    state 0: bb0
-    state 1: bb0 park ready
-fn std.task.yield_now() -> Void {
-    let _0: Void;  // return
-    let _1: &var Int;
-    let _2: &var std.taskgroup.TaskContext;
-
-    bb0: {
-        (*(*_2).park) = const 0: Int;
-        call std.task.__saw_park_ready() [] -> [return: bb1] suspends;
-    }
-
-    bb1: {
-        return;
     }
 }

@@ -1,7 +1,9 @@
 // Suspension through each kind of edge: a plain call, a method, a default
 // body under `Self`, and a window whose accessor's prologue suspends; and
 // what never suspends beside them: a sync helper, a closure, and the std
-// items every program reaches.
+// items every program reaches. Its records keep std's items: it is the
+// program that reaches the offload pipe and the reactor's registration.
+// record-items: whole
 extern "C" {
     blocking func usleep(us: UInt32) safe -> Int32
 }

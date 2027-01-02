@@ -1,4 +1,4 @@
-frame #5: zero_size.at_end() task root  (size 32 align 8, lower bound 32)
+frame: zero_size.at_end() task root  (size 32 align 8, lower bound 32)
     suspend 1: bb3 budget
     (*frame).[0: Int]  size 8 align 8  state
     (*frame).[8: Int]  size 8 align 8  op budget
@@ -6,7 +6,7 @@ frame #5: zero_size.at_end() task root  (size 32 align 8, lower bound 32)
     (*frame).[24: Int]  size 8 align 8  _1 i  (across 1)
     (*frame).[32: [Int; 0]]  size 0 align 8  _2 z  (across 1)
     stack: _3 _4 _5 _6 _7
-frame #7: zero_size.mid() task root  (size 32 align 8, lower bound 32)
+frame: zero_size.mid() task root  (size 32 align 8, lower bound 32)
     suspend 1: bb3 budget
     (*frame).[0: Int]  size 8 align 8  state
     (*frame).[8: Int]  size 8 align 8  op budget
@@ -14,7 +14,7 @@ frame #7: zero_size.mid() task root  (size 32 align 8, lower bound 32)
     (*frame).[32: [Int; 0]]  size 0 align 8  _1 z  (across 1)
     (*frame).[24: Int]  size 8 align 8  _3 i  (across 1)
     stack: _2 _4 _5 _6 _7
-frame #9: zero_size.children() task root  (size 40 align 8, lower bound 40)
+frame: zero_size.children() task root  (size 40 align 8, lower bound 40)
     suspend 1: bb0 call last_param
     suspend 2: bb1 call first_params
     suspend 3: bb2 call result
@@ -26,7 +26,7 @@ frame #9: zero_size.children() task root  (size 40 align 8, lower bound 40)
     (*frame).[8: frame zero_size.first_params(y: [Int; 0], z: [Int; 0], n: Int)]  size 24 align 8  child  (across 2)
     (*frame).[8: frame zero_size.result()]  size 8 align 8  child  (across 3)
     stack: _2 _3 _5 _6 _7 _8 _9 _10 _11 _12
-frame #10: zero_size.first_params(y: [Int; 0], z: [Int; 0], n: Int) task root  (size 24 align 8, lower bound 24)
+frame: zero_size.first_params(y: [Int; 0], z: [Int; 0], n: Int) task root  (size 24 align 8, lower bound 24)
     suspend 1: bb0 call __saw_suspend
     (*frame).[0: Int]  size 8 align 8  state
     (*frame).[8: Int]  size 8 align 8  _0 result
@@ -34,7 +34,7 @@ frame #10: zero_size.first_params(y: [Int; 0], z: [Int; 0], n: Int) task root  (
     (*frame).[24: [Int; 0]]  size 0 align 8  _2 param z  (across 1)
     (*frame).[16: Int]  size 8 align 8  _3 param n  (across 1)
     stack: _4 _5 _6 _7 _8
-frame #17: zero_size.enum_at_end() task root  (size 40 align 8, lower bound 36)
+frame: zero_size.enum_at_end() task root  (size 40 align 8, lower bound 36)
     suspend 1: bb3 budget
     (*frame).[0: Int]  size 8 align 8  state
     (*frame).[8: Int]  size 8 align 8  op budget
@@ -42,7 +42,7 @@ frame #17: zero_size.enum_at_end() task root  (size 40 align 8, lower bound 36)
     (*frame).[24: Int]  size 8 align 8  _1 i  (across 1)
     (*frame).[32: zero_size.One]  size 4 align 4  _2 o  (across 1)
     stack: _3 _4 _5 _6
-frame #30: zero_size.before_index(p: UnsafePointer<Int>) task root  (size 56 align 8, lower bound 56)
+frame: zero_size.before_index(p: UnsafePointer<Int>) task root  (size 56 align 8, lower bound 56)
     suspend 1: bb3 budget
     (*frame).[0: Int]  size 8 align 8  state
     (*frame).[8: Int]  size 8 align 8  op budget
@@ -53,14 +53,14 @@ frame #30: zero_size.before_index(p: UnsafePointer<Int>) task root  (size 56 ali
     (*frame).[56: [Int; 0]]  size 0 align 8  _4 z  (across 1)
     (*frame).[48: Int]  size 8 align 8  _8  (across 1)
     stack: _5 _6 _7 _9 _10 _11 _12
-frame #31: zero_size.last_param(n: Int, z: [Int; 0])  (size 24 align 8, lower bound 24)
+frame: zero_size.last_param(n: Int, z: [Int; 0])  (size 24 align 8, lower bound 24)
     suspend 1: bb0 call __saw_suspend
     (*frame).[0: Int]  size 8 align 8  state
     (*frame).[8: Int]  size 8 align 8  _0 result
     (*frame).[16: Int]  size 8 align 8  _1 param n  (across 1)
     (*frame).[24: [Int; 0]]  size 0 align 8  _2 param z  (across 1)
     stack: _3 _4 _5
-frame #32: zero_size.first_params(y: [Int; 0], z: [Int; 0], n: Int)  (size 24 align 8, lower bound 24)
+frame: zero_size.first_params(y: [Int; 0], z: [Int; 0], n: Int)  (size 24 align 8, lower bound 24)
     suspend 1: bb0 call __saw_suspend
     (*frame).[0: Int]  size 8 align 8  state
     (*frame).[8: Int]  size 8 align 8  _0 result
@@ -68,7 +68,7 @@ frame #32: zero_size.first_params(y: [Int; 0], z: [Int; 0], n: Int)  (size 24 al
     (*frame).[24: [Int; 0]]  size 0 align 8  _2 param z  (across 1)
     (*frame).[16: Int]  size 8 align 8  _3 param n  (across 1)
     stack: _4 _5 _6 _7 _8
-frame #33: zero_size.result()  (size 8 align 8, lower bound 8)
+frame: zero_size.result()  (size 8 align 8, lower bound 8)
     suspend 1: bb0 call __saw_suspend
     (*frame).[0: Int]  size 8 align 8  state
     (*frame).[8: [Int; 0]]  size 0 align 8  _0 result

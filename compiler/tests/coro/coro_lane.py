@@ -14,7 +14,11 @@ directory specifies:
   (`--layouts`) and the one in `golden/NAME.lowered` (`--lowered`), with no
   `INVARIANT` line and no refusal but coroutine lowering's own; a
   `golden/park_NAME.saw` program is brought under a copy of std whose
-  `task.saw` ends in `parks/task_tail.saw`;
+  `task.saw` ends in `parks/task_tail.saw`. The three files hold the program's
+  own items: what the compiler prints minus the items std alone owns, and
+  with no item numbers (`filter_record`), unless the program's header says
+  `// record-items: whole`, or names more to keep (`// record-items: also NAME`); every
+  other check reads the whole output;
 - each `golden/bt_table_NAME.saw` program also gives exactly the record in
   `golden/bt_table_NAME.bttable` (`--bt-table`), and its `.ll`, for each
   object format, holds that table in its section, kept by `@llvm.used`, with
@@ -39,6 +43,7 @@ directory specifies:
   std, and each `parks/run_*.saw` program is built against it at `-O0` and
   `-O2`, run, and held to its `// prints:` lines and `// ll:` lines.
 """
+import functools
 import glob
 import hashlib
 import os
@@ -88,6 +93,21 @@ _RULE = re.compile(r'try! out\.push\("([^"]+)"\)')
 _STD_PARK = re.compile(r"^// std-root: park$")
 _PRINTS = re.compile(r"^// prints: ?(.*)$")
 _LL = re.compile(r"^// ll: (.+)$")
+_RECORDS = re.compile(r"^// record-items: (?:whole|also (\w+(?:, \w+)*))$")
+
+# What the golden records' filter reads (`filter_record`).
+_DECLARATION = re.compile(r"\b(?:struct|enum|trait|union|interface|class|type|static|const)\s+([A-Za-z_]\w*)")
+_EXTERN_BLOCK = re.compile(r'\bextern\s+"C"\s*\{(.*?)^\}', re.S | re.M)
+_FUNC = re.compile(r"\bfunc\s+([A-Za-z_]\w*)")
+_TAIL_FUNC = re.compile(r"^public func ([A-Za-z_]\w*)", re.M)
+_IDENTIFIER = re.compile(r"[A-Za-z_]\w*")
+_BLOCK_HEADER = re.compile(r"^(item|lifetimes|frame|resume|spawner|driver) #\d+: (.*)$")
+_ITEM_NUMBER = re.compile(r"\b((?:drive|start|take|root|of) )#\d+ ")
+FILTERED_RECORDS = (".coro", ".layouts", ".lowered")
+# The capitalized names no source declaration gives: the compiler's own types.
+BUILTIN_TYPES = frozenset(
+    ["Bool", "Void", "Never", "Float", "Float32", "Float64", "UnsafePointer", "UnsafeConstPointer", "FuncPointer"]
+    + ["%sInt%s" % (u, w) for u in ("", "U") for w in ("", "8", "16", "32", "64")])
 
 
 def rel(path):
@@ -136,6 +156,101 @@ def wants_park_std(path):
     """Whether a fixture's leading comment says `// std-root: park`: it is brought
     under the park std, whose `task.saw` declares the sync pairs."""
     return any(_STD_PARK.match(line) for line in leading_comment(path))
+
+
+def wants_whole_records(path):
+    """Whether a golden's leading comment says `// record-items: whole`: its
+    records keep std's items too."""
+    return "// record-items: whole" in leading_comment(path)
+
+
+def named_records(path):
+    """The names a golden's leading comment gives after `// record-items: also`:
+    std's items with one of them in their name are this program's subject, and
+    its records keep them."""
+    found = [_RECORDS.match(line) for line in leading_comment(path)]
+    return {name for m in found if m and m.group(1) for name in m.group(1).split(", ")}
+
+
+def _declared(text):
+    """The names `text` declares as types, statics and constants, comments
+    left out."""
+    code = "\n".join(line for line in text.split("\n") if not line.lstrip().startswith("//"))
+    return set(_DECLARATION.findall(code))
+
+
+@functools.lru_cache(maxsize=None)
+def std_declared_names():
+    """Every name std (and the park tail) declares as a type, static or
+    constant."""
+    names = _declared(read_text(PARKS_TAIL))
+    for path in glob.glob(os.path.join(REPO, "std", "**", "*.saw"), recursive=True):
+        names |= _declared(read_text(path))
+    return frozenset(names)
+
+
+def own_names(src):
+    """The identifiers that make an item the program's own: its module's
+    name, the module packages' names, each type, static and constant its
+    source and those packages declare, each function of an `extern "C"`
+    block there, and the names its header adds (`named_records`). A `park_`
+    program owns what the lane adds to std for it too, the entry points to the
+    park points, which are what it is about. An item with none of them in its
+    name is std's alone."""
+    text = read_text(src)
+    names = {os.path.splitext(os.path.basename(src))[0]}
+    for directory in sorted(glob.glob(os.path.join(MODULES, "*"))):
+        if os.path.isdir(directory):
+            names.add(os.path.basename(directory))
+            for path in sorted(glob.glob(os.path.join(directory, "**", "*.saw"), recursive=True)):
+                text += "\n" + read_text(path)
+    names |= _declared(text)
+    for block in _EXTERN_BLOCK.findall(text):
+        names |= set(_FUNC.findall(block))
+    if os.path.basename(src).startswith("park_"):
+        tail = read_text(PARKS_TAIL)
+        names |= _declared(tail) | set(_TAIL_FUNC.findall(tail))
+    return names | named_records(src)
+
+
+def filter_record(record, suffix, own):
+    """(the program's own part of a `--dump`, `--layouts` or `--lowered`
+    record, the names it cannot place).
+
+    A block is an `item`, `lifetimes`, `frame`, `resume`, `spawner` or `driver`
+    header and the lines under it (a lowered body's too). It is std's alone
+    when its item's name holds no identifier of `own`: std's functions, std's
+    generics at std's types, glue of std's types. It goes, and so does its
+    number, which moves with std: a header is `item: NAME`, and a drive,
+    offload or spawn line names its item without one. Every line no block
+    holds stays. A dropped item whose name holds a capitalized name that
+    neither std nor the compiler declares may be an own type declared in a
+    way `own_names` does not read: the names are returned, and the lane
+    refuses the record."""
+    lowered = suffix == ".lowered"
+    tail = record.endswith("\n")
+    lines = (record[:-1] if tail else record).split("\n")
+    out = []
+    unplaced = []
+    std = std_declared_names()
+    keep = True
+    for line in lines:
+        header = _BLOCK_HEADER.match(line)
+        if header:
+            name = header.group(2).split("  (", 1)[0]
+            keep = any(t in own for t in _IDENTIFIER.findall(name))
+            if keep:
+                out.append("%s: %s" % (header.group(1), header.group(2)))
+            else:
+                unplaced += [t for t in _IDENTIFIER.findall(name)
+                             if len(t) > 1 and t[0].isupper() and t not in std and t not in BUILTIN_TYPES]
+            continue
+        continues = line == "" or line.startswith(" ") or (lowered and (line.startswith("fn ") or line == "}"))
+        if not continues:
+            keep = True
+        if keep:
+            out.append(_ITEM_NUMBER.sub(r"\1", line))
+    return "\n".join(out) + ("\n" if tail else ""), sorted(set(unplaced))
 
 
 def fixture_flags(path):
@@ -264,18 +379,25 @@ def check_golden(failures, counts, write, rules, mode, suffix, park_root, prefix
             continue
         for repeat in typecheck_lane.repeated_errors(record):
             failures.append("coro golden %s: %s" % (rel(src), repeat))
+        kept = record
+        if suffix in FILTERED_RECORDS and not wants_whole_records(src):
+            kept, unplaced = filter_record(record, suffix, own_names(src))
+            if unplaced:
+                failures.append("coro golden %s: the %s record drops items it cannot tell are std's: %s"
+                                % (rel(src), mode, ", ".join(unplaced)))
+                continue
         if write:
             with open(exp, "w") as fh:
-                fh.write(record)
+                fh.write(kept)
             continue
         if not os.path.exists(exp):
             failures.append("coro golden %s: no expectation %s" % (rel(src), rel(exp)))
             continue
         with open(exp) as fh:
             expected = fh.read()
-        if expected != record:
+        if expected != kept:
             failures.append("coro golden %s: the %s record differs at %s"
-                            % (rel(src), mode, borrowck_lane.first_difference(expected, record)))
+                            % (rel(src), mode, borrowck_lane.first_difference(expected, kept)))
         for rule, where, _ in errors(record):
             if rule not in rules:
                 failures.append("coro golden %s: refused by %s at %s, before coroutine lowering"
@@ -374,6 +496,7 @@ HEADER_RULE = fixture_headers.Rule(
      fixture_headers.Header("accepts", _ACCEPTS.pattern, "// accepts: TEXT", rows=(1,)),
      fixture_headers.Header("flags", _FLAGS.pattern, "// flags: FLAGS", rows=(2,)),
      fixture_headers.Header("std-root", _STD_PARK.pattern, "// std-root: park", rows=(2, 3)),
+     fixture_headers.Header("record-items", _RECORDS.pattern, "// record-items: whole` or `// record-items: also NAME, NAME"),
      fixture_headers.Header("message", _MESSAGE.pattern, "// message: TEXT", repeat=True)],
     misspelt={"messages": "message"})
 
@@ -661,6 +784,10 @@ def run(write=False):
     check_headers(failures)
     import test_park_std
     more, more_counts = test_park_std.run()
+    failures += more
+    counts.update(more_counts)
+    import test_record_filter
+    more, more_counts = test_record_filter.run()
     failures += more
     counts.update(more_counts)
     park_root = park_std()

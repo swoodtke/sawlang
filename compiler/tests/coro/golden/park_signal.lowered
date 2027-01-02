@@ -1,6 +1,6 @@
-resume #0: park_signal.main()  (frame size 32 align 8, pointer _4)
+resume: park_signal.main()  (frame size 32 align 8, pointer _4)
     state 0: bb0
-    state 1: bb1 drive #6 std.task.SignalWatch.next() at (*frame).[8]
+    state 1: bb1 drive std.task.SignalWatch.next() at (*frame).[8]
 fn park_signal.main() -> Void {
     let _0: Void;  // return
     let _1: std.task.SignalWatch;  // watch
@@ -29,7 +29,7 @@ fn park_signal.main() -> Void {
         goto -> bb2;
     }
 }
-resume #6: std.task.SignalWatch.next()  (frame size 16 align 8, pointer _2, context _3)
+resume: std.task.SignalWatch.next()  (frame size 16 align 8, pointer _2, context _3)
     state 0: bb0
     state 1: bb2 park fd
 fn std.task.SignalWatch.next() -> Void {

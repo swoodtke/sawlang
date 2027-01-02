@@ -1,4 +1,4 @@
-frame #5: pack_disjoint.disjoint() task root  (size 40 align 8, lower bound 40)
+frame: pack_disjoint.disjoint() task root  (size 40 align 8, lower bound 40)
     suspend 1: bb0 call __saw_suspend
     suspend 2: bb2 call __saw_suspend
     (*frame).[0: Int]  size 8 align 8  state

@@ -1,4 +1,4 @@
-resume #5: pack_disjoint.disjoint() task root  (frame size 40 align 8, pointer _8, context _9)
+resume: pack_disjoint.disjoint() task root  (frame size 40 align 8, pointer _8, context _9)
     state 0: bb0
     state 1: bb0 park ready
     state 2: bb2 park ready
@@ -42,8 +42,8 @@ fn pack_disjoint.disjoint() -> Int {
         return;
     }
 }
-driver #0: pack_disjoint.main()
-    drive bb0 task root #5 pack_disjoint.disjoint() task root, descriptor _2, frame _3
+driver: pack_disjoint.main()
+    drive bb0 task root pack_disjoint.disjoint() task root, descriptor _2, frame _3
 fn pack_disjoint.main() -> Void {
     let _0: Void;  // return
     let _1: Int;

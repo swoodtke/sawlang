@@ -1,11 +1,11 @@
-resume #0: offload.main()  (frame size 48 align 8, pointer _9, context _10)
+resume: offload.main()  (frame size 48 align 8, pointer _9, context _10)
     state 0: bb0
-    offload bb0 start #5 extern pause, storage (*frame).[8]
+    offload bb0 start extern pause, storage (*frame).[8]
     state 1: bb7 park offload
-    offload bb10 take #5 extern pause, storage (*frame).[8]
-    offload bb1 start #10 extern fill, storage (*frame).[8]
+    offload bb10 take extern pause, storage (*frame).[8]
+    offload bb1 start extern fill, storage (*frame).[8]
     state 2: bb14 park offload
-    offload bb17 take #10 extern fill, storage (*frame).[8]
+    offload bb17 take extern fill, storage (*frame).[8]
 fn offload.main() -> Void {
     let _0: Void;  // return
     let _1: [Int8; 8];  // buf

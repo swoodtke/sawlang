@@ -1,4 +1,4 @@
-frame #0: offload.main()  (size 48 align 8, lower bound 48)
+frame: offload.main()  (size 48 align 8, lower bound 48)
     suspend 1: bb0 call pause
     suspend 2: bb1 call fill
     (*frame).[0: Int]  size 8 align 8  state
