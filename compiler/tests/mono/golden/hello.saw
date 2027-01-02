@@ -1,3 +1,6 @@
+// The smallest program: its record keeps std's items, the ones a `print`
+// reaches, which the other records leave out.
+// record-items: whole
 func main() {
     print("hello, world")
 }

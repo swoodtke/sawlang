@@ -1,4 +1,4 @@
-item #0: names.main()
+item: names.main()
 fn -> Void {
     let _0: Void;  // return
     let _1: names.Grid;  // g
@@ -31,55 +31,55 @@ fn -> Void {
     bb0: {
         _2 = names.Grid { a: const 1: Int, b: const 2: Int };
         _1 = move _2;
-        _3 = call default names.Grid.at(i: Int).i (owner names.Grid) [] -> [return: bb1]; => #5
+        _3 = call default names.Grid.at(i: Int).i (owner names.Grid) [] -> [return: bb1]; => default names.Grid.at(i: Int).i receiver exclusive
     }
 
     bb1: {
         _5 = ref(exclusive, _1);
         _7 = ref(exclusive, _6);
-        _4 = window_open w0 prologue names.Grid.at(i: Int) (owner names.Grid) [move _7, move _5, move _3] -> [present: bb2]; => #6
+        _4 = window_open w0 prologue names.Grid.at(i: Int) (owner names.Grid) [move _7, move _5, move _3] -> [present: bb2]; => prologue names.Grid.at(i: Int) receiver exclusive
     }
 
     bb2: {
         _8 = ref(exclusive, (*_4));
         (*_8) = Add(copy (*_8), const 1: Int);
         _9 = ref(exclusive, _6);
-        window_close w0 epilogue names.Grid.at(i: Int) (owner names.Grid) [move _9] -> [return: bb3]; => #7
+        window_close w0 epilogue names.Grid.at(i: Int) (owner names.Grid) [move _9] -> [return: bb3]; => epilogue names.Grid.at(i: Int) receiver exclusive
     }
 
     bb3: {
         _10 = const 0: Int;
-        _11 = call default names.Grid.at(i: Int).i (owner names.Grid) [] -> [return: bb4]; => #8
+        _11 = call default names.Grid.at(i: Int).i (owner names.Grid) [] -> [return: bb4]; => default names.Grid.at(i: Int).i receiver shared
     }
 
     bb4: {
         _13 = ref(shared, _1);
         _15 = ref(exclusive, _14);
-        _12 = window_open w1 prologue names.Grid.at(i: Int) (owner names.Grid) [move _15, move _13, move _11] -> [present: bb5]; => #9
+        _12 = window_open w1 prologue names.Grid.at(i: Int) (owner names.Grid) [move _15, move _13, move _11] -> [present: bb5]; => prologue names.Grid.at(i: Int) receiver shared
     }
 
     bb5: {
         _16 = ref(shared, (*_12));
         _10 = copy (*_16);
         _17 = ref(exclusive, _14);
-        window_close w1 epilogue names.Grid.at(i: Int) (owner names.Grid) [move _17] -> [return: bb6]; => #10
+        window_close w1 epilogue names.Grid.at(i: Int) (owner names.Grid) [move _17] -> [return: bb6]; => epilogue names.Grid.at(i: Int) receiver shared
     }
 
     bb6: {
         _19 = names.Path { n: copy _10 };
         _18 = move _19;
-        _21 = call std.path.Path.init(s: String) (owner std.path.Path) [const "a": String] -> [return: bb7]; => #11
+        _21 = call std.path.Path.init(s: String) (owner std.path.Path) [const "a": String] -> [return: bb7]; => std.path.Path.init(s: String)
     }
 
     bb7: {
         _20 = move _21;
         _22 = ref(shared, _18);
-        _23 = call names.Path.weight() (owner names.Path) [move _22] -> [return: bb8]; => #12
+        _23 = call names.Path.weight() (owner names.Path) [move _22] -> [return: bb8]; => names.Path.weight()
     }
 
     bb8: {
         _24 = ref(shared, _20);
-        _25 = call names.Path.weight() (owner std.path.Path) [move _24] -> [return: bb9]; => #13
+        _25 = call names.Path.weight() (owner std.path.Path) [move _24] -> [return: bb9]; => names.Path.weight() extends std.path.Path
     }
 
     bb9: {
@@ -93,138 +93,7 @@ fn -> Void {
     }
 }
 
-item #1: std.panic.panic_sink(message: UnsafePointer<Int8>, length: Int)
-fn -> Never {
-    let _0: Never;  // return
-    let _1: UnsafePointer<Int8>;  // param message
-    let _2: Int;  // param length
-    let _3: Int;  // at
-    let _4: std.atomic.LoadOrder;
-    let _5: &Atomic<Int>;
-    let _6: Int;
-    let _7: Bool;
-    let _8: Bool;
-    let _9: std.atomic.MemoryOrder;
-    let _10: std.atomic.LoadOrder;
-    let _11: &Atomic<Int>;
-    let _12: Result<Int, Int>;
-    let _13: &Result<Int, Int>;
-    let _14: Bool;
-    let _15: FuncPointer<(UnsafePointer<Int8>, Int) unsafe sync -> Void>;  // report
-    let _16: UnsafePointer<UInt8>;
-    let _17: FuncPointer<(UnsafePointer<Int8>, Int) unsafe sync -> Void>;
-
-    bb0: {
-        _4 = call default Atomic.load(order: std.atomic.LoadOrder).order (owner Atomic<Int>) [] -> [return: bb1]; => #15
-    }
-
-    bb1: {
-        _5 = ref(shared, static std.panic.PANIC_REPORT);
-        _6 = call Atomic.load(order: std.atomic.LoadOrder) (owner Atomic<Int>) [move _5, move _4] -> [return: bb2]; => #16
-    }
-
-    bb2: {
-        _3 = move _6;
-        _8 = Ne(copy _3, const 0: Int);
-        switch move _8 -> [true: bb5, false: bb6];
-    }
-
-    bb3: {
-        call std.panic.__saw_rt_panic(ptr: UnsafePointer<Int8>, len: Int) [copy _1, copy _2] -> !; => #17
-    }
-
-    bb4: {
-        switch move _7 -> [true: bb11, false: bb12];
-    }
-
-    bb5: {
-        _9 = call default Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder).success (owner Atomic<Int>) [] -> [return: bb7]; => #18
-    }
-
-    bb6: {
-        _7 = const false: Bool;
-        goto -> bb4;
-    }
-
-    bb7: {
-        _10 = call default Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder).failure (owner Atomic<Int>) [] -> [return: bb8]; => #19
-    }
-
-    bb8: {
-        _11 = ref(shared, static std.panic.PANIC_REPORTING);
-        _12 = call Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder) (owner Atomic<Int>) [move _11, const 0: Int, const 1: Int, move _9, move _10] -> [return: bb9]; => #20
-    }
-
-    bb9: {
-        _13 = ref(shared, _12);
-        _14 = call Result.is_ok() (owner Result<Int, Int>) [move _13] -> [return: bb10]; => #21
-    }
-
-    bb10: {
-        _7 = move _14;
-        drop(_12);
-        goto -> bb4;
-    }
-
-    bb11: {
-        _16 = cast(copy _3 as UnsafePointer<UInt8>);
-        _17 = from_raw(move _16 as FuncPointer<(UnsafePointer<Int8>, Int) unsafe sync -> Void>);
-        _15 = move _17;
-        call value copy _15 [copy _1, copy _2] -> [return: bb13];
-    }
-
-    bb12: {
-        goto -> bb3;
-    }
-
-    bb13: {
-        call std.panic.__saw_rt_panic(ptr: UnsafePointer<Int8>, len: Int) [copy _1, const 0: Int] -> !; => #17
-    }
-}
-
-item #2: std.string.string_literal(bytes: UnsafePointer<Int8>)
-fn -> String {
-    let _0: String;  // return
-    let _1: UnsafePointer<Int8>;  // param bytes
-    let _2: String;
-
-    bb0: {
-        _2 = String { bytes: copy _1 };
-        _0 = move _2;
-        return;
-    }
-}
-
-item #3: std.string.string_bytes(text: &String)
-fn -> UnsafePointer<Int8> {
-    let _0: UnsafePointer<Int8>;  // return
-    let _1: &String;  // param text
-
-    bb0: {
-        _0 = copy (*_1).bytes;
-        return;
-    }
-}
-
-item #4: std.string.string_length(text: &String)
-fn -> Int {
-    let _0: Int;  // return
-    let _1: &String;  // param text
-    let _2: &String;
-    let _3: Int;
-
-    bb0: {
-        _2 = ref(shared, (*_1));
-        _3 = call std.string.String.len() (owner String) [move _2] -> [return: bb1]; => #23
-    }
-
-    bb1: {
-        _0 = move _3;
-        return;
-    }
-}
-
-item #5: default names.Grid.at(i: Int).i receiver exclusive  (from #0)
+item: default names.Grid.at(i: Int).i receiver exclusive  (from names.main())
 fn -> Int {
     let _0: Int;  // return
 
@@ -234,7 +103,7 @@ fn -> Int {
     }
 }
 
-item #6: prologue names.Grid.at(i: Int) receiver exclusive  (from #0)
+item: prologue names.Grid.at(i: Int) receiver exclusive  (from names.main())
 fn -> &var Int {
     let _0: &var Int;  // return
     let _1: &var (Int,);  // record
@@ -249,7 +118,7 @@ fn -> &var Int {
     bb0: {
         _4 = copy _3;
         _5 = closure#0 of prologue names.Grid.at(i: Int) [];
-        _6 = call names.check(i: Int, f: (Int) -> Bool) [move _4, move _5] -> [return: bb1]; => #25
+        _6 = call names.check(i: Int, f: (Int) -> Bool) [move _4, move _5] -> [return: bb1]; => names.check(i: Int, f: (Int) -> Bool)
     }
 
     bb1: {
@@ -271,7 +140,7 @@ fn -> &var Int {
     }
 }
 
-item #7: epilogue names.Grid.at(i: Int) receiver exclusive  (from #0)
+item: epilogue names.Grid.at(i: Int) receiver exclusive  (from names.main())
 fn -> Void {
     let _0: Void;  // return
     let _1: &var (Int,);  // record
@@ -299,7 +168,7 @@ fn -> Void {
     }
 }
 
-item #8: default names.Grid.at(i: Int).i receiver shared  (from #0)
+item: default names.Grid.at(i: Int).i receiver shared  (from names.main())
 fn -> Int {
     let _0: Int;  // return
 
@@ -309,7 +178,7 @@ fn -> Int {
     }
 }
 
-item #9: prologue names.Grid.at(i: Int) receiver shared  (from #0)
+item: prologue names.Grid.at(i: Int) receiver shared  (from names.main())
 fn -> &Int {
     let _0: &Int;  // return
     let _1: &var (Int,);  // record
@@ -324,7 +193,7 @@ fn -> &Int {
     bb0: {
         _4 = copy _3;
         _5 = closure#0 of prologue names.Grid.at(i: Int) [];
-        _6 = call names.check(i: Int, f: (Int) -> Bool) [move _4, move _5] -> [return: bb1]; => #25
+        _6 = call names.check(i: Int, f: (Int) -> Bool) [move _4, move _5] -> [return: bb1]; => names.check(i: Int, f: (Int) -> Bool)
     }
 
     bb1: {
@@ -346,7 +215,7 @@ fn -> &Int {
     }
 }
 
-item #10: epilogue names.Grid.at(i: Int) receiver shared  (from #0)
+item: epilogue names.Grid.at(i: Int) receiver shared  (from names.main())
 fn -> Void {
     let _0: Void;  // return
     let _1: &var (Int,);  // record
@@ -374,7 +243,7 @@ fn -> Void {
     }
 }
 
-item #11: std.path.Path.init(s: String)  (from #0)
+item: std.path.Path.init(s: String)  (from names.main())
 fn -> std.path.Path {
     let _0: std.path.Path;  // return
     let _1: String;  // param s
@@ -388,17 +257,17 @@ fn -> std.path.Path {
 
     bb0: {
         _2 = ref(shared, _1);
-        _3 = call std.string.String.copy() (owner String) [move _2] -> [return: bb1]; => #27
+        _3 = call std.string.String.copy() (owner String) [move _2] -> [return: bb1]; => std.string.String.copy()
     }
 
     bb1: {
         _4 = ref(shared, _1);
-        _5 = call std.string.String.index_of(b: UInt8) (owner String) [move _4, const 0: UInt8] -> [return: bb2]; => #28
+        _5 = call std.string.String.index_of(b: UInt8) (owner String) [move _4, const 0: UInt8] -> [return: bb2]; => std.string.String.index_of(b: UInt8)
     }
 
     bb2: {
         _6 = ref(shared, _5);
-        _7 = call Optional.is_some() (owner Int?) [move _6] -> [return: bb3]; => #29
+        _7 = call Optional.is_some() (owner Int?) [move _6] -> [return: bb3]; => Optional.is_some() args Int
     }
 
     bb3: {
@@ -409,7 +278,7 @@ fn -> std.path.Path {
     }
 }
 
-item #12: names.Path.weight()  (from #0)
+item: names.Path.weight()  (from names.main())
 fn -> Int {
     let _0: Int;  // return
     let _1: &names.Path;  // self
@@ -420,7 +289,7 @@ fn -> Int {
     }
 }
 
-item #13: names.Path.weight() extends std.path.Path  (from #0)
+item: names.Path.weight() extends std.path.Path  (from names.main())
 fn -> Int {
     let _0: Int;  // return
     let _1: &std.path.Path;  // self
@@ -431,7 +300,7 @@ fn -> Int {
     }
 }
 
-item #14: drop glue std.path.Path  (from #0)
+item: drop glue std.path.Path  (from names.main())
 fn -> Void {
     let _0: Void;  // return
     let _1: &var std.path.Path;  // param
@@ -442,167 +311,7 @@ fn -> Void {
     }
 }
 
-item #15: default Atomic.load(order: std.atomic.LoadOrder).order args Int  (from #1)
-fn -> std.atomic.LoadOrder {
-    let _0: std.atomic.LoadOrder;  // return
-    let _1: std.atomic.LoadOrder;
-
-    bb0: {
-        _1 = std.atomic.LoadOrder::SequentiallyConsistent;
-        _0 = move _1;
-        return;
-    }
-}
-
-item #16: Atomic.load(order: std.atomic.LoadOrder) args Int  (from #1)
-fn -> Int {
-    let _0: Int;  // return
-    let _1: &Atomic<Int>;  // self
-    let _2: std.atomic.LoadOrder;  // param order
-    let _3: &Atomic<Int>;
-    let _4: UInt8;
-    let _5: Int;
-
-    bb0: {
-        _3 = ref(shared, (*_1));
-        _4 = cast(copy _2 as UInt8);
-        _5 = call atomic_load(a: &Atomic<T>, order: UInt8) (inst Int) [move _3, move _4] -> [return: bb1]; => #31
-    }
-
-    bb1: {
-        _0 = move _5;
-        return;
-    }
-}
-
-item #17: extern __saw_rt_panic  (from #1)
-
-item #18: default Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder).success args Int  (from #1)
-fn -> std.atomic.MemoryOrder {
-    let _0: std.atomic.MemoryOrder;  // return
-    let _1: std.atomic.MemoryOrder;
-
-    bb0: {
-        _1 = std.atomic.MemoryOrder::SequentiallyConsistent;
-        _0 = move _1;
-        return;
-    }
-}
-
-item #19: default Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder).failure args Int  (from #1)
-fn -> std.atomic.LoadOrder {
-    let _0: std.atomic.LoadOrder;  // return
-    let _1: std.atomic.LoadOrder;
-
-    bb0: {
-        _1 = std.atomic.LoadOrder::SequentiallyConsistent;
-        _0 = move _1;
-        return;
-    }
-}
-
-item #20: Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder) args Int  (from #1)
-fn -> Result<Int, Int> {
-    let _0: Result<Int, Int>;  // return
-    let _1: &Atomic<Int>;  // self
-    let _2: Int;  // param expected
-    let _3: Int;  // param desired
-    let _4: std.atomic.MemoryOrder;  // param success
-    let _5: std.atomic.LoadOrder;  // param failure
-    let _6: &Atomic<Int>;
-    let _7: Int;
-    let _8: Int;
-    let _9: UInt8;
-    let _10: UInt8;
-    let _11: Result<Int, Int>;
-
-    bb0: {
-        _6 = ref(shared, (*_1));
-        _7 = move _2;
-        _8 = move _3;
-        _9 = cast(copy _4 as UInt8);
-        _10 = cast(copy _5 as UInt8);
-        _11 = call atomic_compare_exchange(a: &Atomic<T>, expected: T, desired: T, success: UInt8, failure: UInt8) (inst Int) [move _6, move _7, move _8, move _9, move _10] -> [return: bb1]; => #32
-    }
-
-    bb1: {
-        _0 = move _11;
-        return;
-    }
-}
-
-item #21: Result.is_ok() args Int Int  (from #1)
-fn -> Bool {
-    let _0: Bool;  // return
-    let _1: &Result<Int, Int>;  // self
-
-    bb0: {
-        switch discriminant((*_1)) -> [Ok: bb2, otherwise: bb3];
-    }
-
-    bb1: {
-        return;
-    }
-
-    bb2: {
-        goto -> bb4;
-    }
-
-    bb3: {
-        goto -> bb5;
-    }
-
-    bb4: {
-        _0 = const true: Bool;
-        goto -> bb1;
-    }
-
-    bb5: {
-        _0 = const false: Bool;
-        goto -> bb1;
-    }
-}
-
-item #22: drop glue Result<Int, Int>  (from #1)
-fn -> Void {
-    let _0: Void;  // return
-    let _1: &var Result<Int, Int>;  // param
-
-    bb0: {
-        switch discriminant((*_1)) -> [Ok: bb2, Err: bb3];
-    }
-
-    bb1: {
-        return;
-    }
-
-    bb2: {
-        goto -> bb1;
-    }
-
-    bb3: {
-        goto -> bb1;
-    }
-}
-
-item #23: std.string.String.len()  (from #4)
-fn -> Int {
-    let _0: Int;  // return
-    let _1: &String;  // self
-    let _2: UnsafePointer<Int>;  // words
-    let _3: UnsafePointer<Int>;
-    let _4: Int;
-
-    bb0: {
-        _3 = cast(copy (*_1).bytes as UnsafePointer<Int>);
-        _2 = move _3;
-        _4 = copy static std.string.LENGTH_SLOT;
-        _0 = copy _2[_4];
-        return;
-    }
-}
-
-item #24: closure#0 of prologue names.Grid.at(i: Int) receiver exclusive  (from #6)
+item: closure#0 of prologue names.Grid.at(i: Int) receiver exclusive  (from prologue names.Grid.at(i: Int) receiver exclusive)
 fn -> Bool {
     let _0: Bool;  // return
     let _1: &();  // env
@@ -616,7 +325,7 @@ fn -> Bool {
     }
 }
 
-item #25: names.check(i: Int, f: (Int) -> Bool)  (from #6)
+item: names.check(i: Int, f: (Int) -> Bool)  (from prologue names.Grid.at(i: Int) receiver exclusive)
 fn -> Bool {
     let _0: Bool;  // return
     let _1: Int;  // param i
@@ -634,7 +343,7 @@ fn -> Bool {
     }
 }
 
-item #26: closure#0 of prologue names.Grid.at(i: Int) receiver shared  (from #9)
+item: closure#0 of prologue names.Grid.at(i: Int) receiver shared  (from prologue names.Grid.at(i: Int) receiver shared)
 fn -> Bool {
     let _0: Bool;  // return
     let _1: &();  // env
@@ -648,454 +357,6 @@ fn -> Bool {
     }
 }
 
-item #27: std.string.String.copy()  (from #11)
-fn -> String {
-    let _0: String;  // return
-    let _1: &String;  // self
-    let _2: UnsafePointer<Int>;  // words
-    let _3: UnsafePointer<Int>;
-    let _4: UnsafePointer<Int>;  // count
-    let _5: Int;
-    let _6: &var Int;
-    let _7: UnsafePointer<Int>;
-    let _8: Int;
-    let _9: Bool;
-    let _10: Int;
-    let _11: String;
+item: copy glue (Int) -> Bool  (from names.check(i: Int, f: (Int) -> Bool))
 
-    bb0: {
-        _3 = cast(copy (*_1).bytes as UnsafePointer<Int>);
-        _2 = move _3;
-        _5 = copy static std.string.REFCOUNT_SLOT;
-        _6 = ref(exclusive, _2[_5]);
-        _7 = cast(move _6 as UnsafePointer<Int>);
-        _4 = move _7;
-        _8 = call builtin __saw_atomic_load_i64_relaxed [copy _4] -> [return: bb2];
-    }
-
-    bb1: {
-        _11 = String { bytes: copy (*_1).bytes };
-        _0 = move _11;
-        return;
-    }
-
-    bb2: {
-        _9 = Ne(copy _8, copy static std.string.IMMORTAL);
-        switch move _9 -> [true: bb3, false: bb4];
-    }
-
-    bb3: {
-        _10 = call builtin __saw_atomic_add_i64 [copy _4, const 1: Int] -> [return: bb5];
-    }
-
-    bb4: {
-        goto -> bb1;
-    }
-
-    bb5: {
-        goto -> bb1;
-    }
-}
-
-item #28: std.string.String.index_of(b: UInt8)  (from #11)
-fn -> Int? {
-    let _0: Int?;  // return
-    let _1: &String;  // self
-    let _2: UInt8;  // param b
-    let _3: Int;  // n
-    let _4: &String;
-    let _5: Int;
-    let _6: Int;  // i
-    let _7: Bool;
-    let _8: Int;
-    let _9: &String;
-    let _10: Byte;
-    let _11: UInt8;
-    let _12: Bool;
-    let _13: Int?;
-    let _14: Int;
-    let _15: Int?;
-
-    bb0: {
-        _4 = ref(shared, (*_1));
-        _5 = call std.string.String.len() (owner String) [move _4] -> [return: bb1]; => #23
-    }
-
-    bb1: {
-        _3 = move _5;
-        _6 = const 0: Int;
-        goto -> bb2;
-    }
-
-    bb2: {
-        _7 = Lt(copy _6, copy _3);
-        switch move _7 -> [true: bb4, false: bb3];
-    }
-
-    bb3: {
-        _15 = Int?::None;
-        _0 = move _15;
-        return;
-    }
-
-    bb4: {
-        budget(yield-capable);
-        goto -> bb5;
-    }
-
-    bb5: {
-        _8 = copy _6;
-        _9 = ref(shared, (*_1));
-        _10 = call std.string.String.byte_at(index: Int) (owner String) [move _9, move _8] -> [return: bb7]; => #35
-    }
-
-    bb6: {
-        _14 = Add(copy _6, const 1: Int);
-        _6 = move _14;
-        goto -> bb2;
-    }
-
-    bb7: {
-        _11 = alias(move _10 as UInt8);
-        _12 = Eq(move _11, copy _2);
-        switch move _12 -> [true: bb8, false: bb9];
-    }
-
-    bb8: {
-        _13 = Int?::Some(copy _6);
-        _0 = move _13;
-        return;
-    }
-
-    bb9: {
-        goto -> bb6;
-    }
-}
-
-item #29: Optional.is_some() args Int  (from #11)
-fn -> Bool {
-    let _0: Bool;  // return
-    let _1: &Int?;  // self
-
-    bb0: {
-        switch discriminant((*_1)) -> [Some: bb2, otherwise: bb3];
-    }
-
-    bb1: {
-        return;
-    }
-
-    bb2: {
-        goto -> bb4;
-    }
-
-    bb3: {
-        goto -> bb5;
-    }
-
-    bb4: {
-        _0 = const true: Bool;
-        goto -> bb1;
-    }
-
-    bb5: {
-        _0 = const false: Bool;
-        goto -> bb1;
-    }
-}
-
-item #30: drop glue String  (from #11)
-fn -> Void {
-    let _0: Void;  // return
-    let _1: &var String;  // param
-    let _2: &var String;
-
-    bb0: {
-        _2 = ref(exclusive, (*_1));
-        call std.string.String.deinit() (owner String) [move _2] -> [return: bb1]; => #36
-    }
-
-    bb1: {
-        return;
-    }
-}
-
-item #31: atomic_load(a: &Atomic<T>, order: UInt8) inst Int  (from #16)
-fn -> Int {
-    let _0: Int;  // return
-    let _1: &Atomic<Int>;  // param a
-    let _2: UInt8;  // param order
-    let _3: &UnsafeMutableInterior<Int>;
-    let _4: UnsafePointer<Int>;
-    let _5: Int;
-
-    bb0: {
-        _3 = ref(shared, (*_1).value);
-        _4 = call UnsafeMutableInterior.ptr() (owner UnsafeMutableInterior<Int>) [move _3] -> [return: bb1]; => #37
-    }
-
-    bb1: {
-        _5 = call builtin __saw_atomic_load [move _4, copy _2] -> [return: bb2];
-    }
-
-    bb2: {
-        _0 = move _5;
-        return;
-    }
-}
-
-item #32: atomic_compare_exchange(a: &Atomic<T>, expected: T, desired: T, success: UInt8, failure: UInt8) inst Int  (from #20)
-fn -> Result<Int, Int> {
-    let _0: Result<Int, Int>;  // return
-    let _1: &Atomic<Int>;  // param a
-    let _2: Int;  // param expected
-    let _3: Int;  // param desired
-    let _4: UInt8;  // param success
-    let _5: UInt8;  // param failure
-    let _6: &UnsafeMutableInterior<Int>;
-    let _7: UnsafePointer<Int>;
-    let _8: (Int, Bool);
-    let _9: Int;  // found
-    let _10: Bool;  // wrote
-    let _11: Result<Int, Int>;
-    let _12: Result<Int, Int>;
-
-    bb0: {
-        _6 = ref(shared, (*_1).value);
-        _7 = call UnsafeMutableInterior.ptr() (owner UnsafeMutableInterior<Int>) [move _6] -> [return: bb1]; => #37
-    }
-
-    bb1: {
-        _8 = call builtin __saw_atomic_compare_exchange [move _7, move _2, move _3, copy _4, copy _5] -> [return: bb2];
-    }
-
-    bb2: {
-        _9 = move _8.0;
-        _10 = copy _8.1;
-        switch copy _10 -> [true: bb4, false: bb5];
-    }
-
-    bb3: {
-        return;
-    }
-
-    bb4: {
-        _11 = Result<Int, Int>::Ok(move _9);
-        _0 = move _11;
-        goto -> bb3;
-    }
-
-    bb5: {
-        _12 = Result<Int, Int>::Err(move _9);
-        _0 = move _12;
-        goto -> bb3;
-    }
-}
-
-item #33: copy glue (Int) -> Bool  (from #25)
-
-item #34: drop glue (Int) -> Bool  (from #25)
-
-item #35: std.string.String.byte_at(index: Int)  (from #28)
-fn -> Byte {
-    let _0: Byte;  // return
-    let _1: &String;  // self
-    let _2: Int;  // param index
-    let _3: Bool;
-    let _4: Bool;
-    let _5: Int;
-    let _6: &String;
-    let _7: Int;
-    let _8: Bool;
-    let _9: Int;
-    let _10: &String;
-    let _11: Int;
-    let _12: Int;
-    let _13: UInt8;
-    let _14: Byte;
-
-    bb0: {
-        _4 = Lt(copy _2, const 0: Int);
-        switch move _4 -> [true: bb4, false: bb3];
-    }
-
-    bb1: {
-        _12 = copy _2;
-        _13 = from(truncating:)(copy (*_1).bytes[_12] as UInt8);
-        _14 = alias(move _13 as Byte);
-        _0 = move _14;
-        return;
-    }
-
-    bb2: {
-        switch move _3 -> [true: bb6, false: bb7];
-    }
-
-    bb3: {
-        _5 = copy _2;
-        _6 = ref(shared, (*_1));
-        _7 = call std.string.String.len() (owner String) [move _6] -> [return: bb5]; => #23
-    }
-
-    bb4: {
-        _3 = const true: Bool;
-        goto -> bb2;
-    }
-
-    bb5: {
-        _8 = Ge(move _5, copy _7);
-        _3 = move _8;
-        goto -> bb2;
-    }
-
-    bb6: {
-        _9 = copy _2;
-        _10 = ref(shared, (*_1));
-        _11 = call std.string.String.len() (owner String) [move _10] -> [return: bb8]; => #23
-    }
-
-    bb7: {
-        goto -> bb1;
-    }
-
-    bb8: {
-        call std.string.string_byte_out_of_range(index: Int, length: Int) [move _9, move _11] -> !; => #38
-    }
-}
-
-item #36: std.string.String.deinit()  (from #30)
-fn -> Void {
-    let _0: Void;  // return
-    let _1: &var String;  // self
-    let _2: UnsafePointer<Int>;  // words
-    let _3: UnsafePointer<Int>;
-    let _4: UnsafePointer<Int>;  // count
-    let _5: Int;
-    let _6: &var Int;
-    let _7: UnsafePointer<Int>;
-    let _8: Int;
-    let _9: Bool;
-    let _10: Int;  // old
-    let _11: Int;
-    let _12: Bool;
-    let _13: Bool;
-    let _14: Int;  // header_bytes
-    let _15: Int;
-    let _16: Int;
-    let _17: Int;
-    let _18: UnsafePointer<Int8>;  // block
-    let _19: UnsafePointer<Int8>;
-    let _20: UnsafePointer<Int8>;
-    let _21: Int;
-    let _22: Int;
-    let _23: Int;
-    let _24: Int;
-
-    bb0: {
-        _3 = cast(copy (*_1).bytes as UnsafePointer<Int>);
-        _2 = move _3;
-        _5 = copy static std.string.REFCOUNT_SLOT;
-        _6 = ref(exclusive, _2[_5]);
-        _7 = cast(move _6 as UnsafePointer<Int>);
-        _4 = move _7;
-        _8 = call builtin __saw_atomic_load_i64_relaxed [copy _4] -> [return: bb2];
-    }
-
-    bb1: {
-        _11 = call builtin __saw_atomic_sub_i64_release [copy _4, const 1: Int] -> [return: bb5];
-    }
-
-    bb2: {
-        _9 = Eq(copy _8, copy static std.string.IMMORTAL);
-        switch move _9 -> [true: bb3, false: bb4];
-    }
-
-    bb3: {
-        return;
-    }
-
-    bb4: {
-        goto -> bb1;
-    }
-
-    bb5: {
-        _10 = move _11;
-        _12 = Lt(copy _10, const 1: Int);
-        switch move _12 -> [true: bb7, false: bb8];
-    }
-
-    bb6: {
-        _13 = Eq(copy _10, const 1: Int);
-        switch move _13 -> [true: bb10, false: bb11];
-    }
-
-    bb7: {
-        call builtin panic [const "String: over-release of a String reference (refcount underflow)": String] -> !;
-    }
-
-    bb8: {
-        goto -> bb6;
-    }
-
-    bb9: {
-        return;
-    }
-
-    bb10: {
-        call builtin __saw_atomic_fence_acquire [] -> [return: bb12];
-    }
-
-    bb11: {
-        goto -> bb9;
-    }
-
-    bb12: {
-        _15 = copy static std.string.HEADER_WORDS;
-        _16 = call builtin sizeof (inst Int) [] -> [return: bb13];
-    }
-
-    bb13: {
-        _17 = Mul(move _15, move _16);
-        _14 = move _17;
-        _19 = cast(copy _4 as UnsafePointer<Int8>);
-        _18 = move _19;
-        _20 = copy _18;
-        _21 = copy _14;
-        _22 = copy static std.string.LENGTH_SLOT;
-        _23 = Add(move _21, copy _2[_22]);
-        _24 = Add(move _23, const 1: Int);
-        call std.string.__saw_rt_dealloc(ptr: UnsafePointer<Int8>, size: Int, align: Int) [move _20, move _24, copy static std.string.BLOCK_ALIGN] -> [return: bb14]; => #39
-    }
-
-    bb14: {
-        goto -> bb9;
-    }
-}
-
-item #37: UnsafeMutableInterior.ptr() args Int  (from #31)
-fn -> UnsafePointer<Int> {
-    let _0: UnsafePointer<Int>;  // return
-    let _1: &UnsafeMutableInterior<Int>;  // self
-    let _2: &Int;
-    let _3: UnsafePointer<Int>;
-
-    bb0: {
-        _2 = ref(shared, (*_1).value);
-        _3 = cast(move _2 as UnsafePointer<Int>);
-        _0 = move _3;
-        return;
-    }
-}
-
-item #38: std.string.string_byte_out_of_range(index: Int, length: Int)  (from #35)
-fn -> Never {
-    let _0: Never;  // return
-    let _1: Int;  // param index
-    let _2: Int;  // param length
-
-    bb0: {
-        call builtin panic [format "String.byte_at: index out of range: {} (len {})", copy _1, copy _2] -> !;
-    }
-}
-
-item #39: extern __saw_rt_dealloc  (from #36)
+item: drop glue (Int) -> Bool  (from names.check(i: Int, f: (Int) -> Bool))

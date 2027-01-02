@@ -1,6 +1,8 @@
 // A generic `<=` and `>=` at a `Float` instance and at an `Int` one: each
 // operator's own `compare` glue at `Float`, the ordinary one at `Int`, and the
-// ordinary `compare` the call through the bound makes (SL-722).
+// ordinary `compare` the call through the bound makes (SL-722). The record
+// keeps those member glue items: they are what the program is about.
+// record-items: also Comparable
 func at_most<T: Comparable>(a: T, b: T) -> Bool {
     a <= b
 }

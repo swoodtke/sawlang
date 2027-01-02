@@ -1,7 +1,9 @@
 // A generic body's silent copy runs a type's copy glue, which calls the
 // `copy()` its `Copy` conformance writes (`Counted`) and otherwise rebuilds
 // the value from copies of its parts (`Named`), a type that declares no
-// policy and so may write no `copy()` of its own (`copy.outside-policy`).
+// policy and so may write no `copy()` of its own (`copy.outside-policy`). The
+// record keeps the copy items of the parts, `String`'s among them.
+// record-items: also copy
 
 struct Named {
     s: String

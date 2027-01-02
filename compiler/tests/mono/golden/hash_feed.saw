@@ -2,7 +2,9 @@
 // whatever the target's word: an `Int64` as it is, an `Int32` zero-extended
 // from its own width, a `UInt64` reinterpreted, and the platform `Int`
 // widened; a `Float` goes in as its 64-bit pattern, with `-0.0` as `0.0`; a raw-backed enum, its raw value.
-// The riscv32 record is the 32-bit word's feed of the same values.
+// The riscv32 record is the 32-bit word's feed of the same values. The
+// records keep the `Hasher` and `Hashable` items: the feed is what they pin.
+// record-items: also Hasher, Hashable
 enum Wide: UInt64 {
     case Low = 0x5678,
     case High = 0x1_0000_5678

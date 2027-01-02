@@ -7,6 +7,7 @@
 with its lines, a std generic at the program's type stays, a numbered
 reference becomes the item's name, a name the filter cannot place is
 reported, a line no item owns stays, and a park program owns its park points.
+The check of the golden records refuses a record with such a report.
 """
 import os
 import sys
@@ -76,6 +77,23 @@ driver: demo.other()
 """
 
 
+def check_caller(failures):
+    """The check of the golden records refuses a record that cannot be filtered,
+    instead of comparing, or writing, what is left of it."""
+    src = os.path.join(coro_lane.GOLDEN, "lifetimes.saw")
+    printed = ("FILE\t%s\nitem #0: lifetimes.main()  (frame no)\nitem #1: std.taskgroup.Task.run() args Widget  (frame no)\n"
+               % coro_lane.rel(src))
+    kept = coro_lane.sawc
+    coro_lane.sawc = lambda args: (0, printed)
+    said = []
+    try:
+        coro_lane.check_golden(said, {}, False, (), "--dump", ".coro", "std", prefix="lifetimes")
+    finally:
+        coro_lane.sawc = kept
+    if not any("cannot tell are std" in s and "Widget" in s for s in said):
+        failures.append("coro record filter: the check compares a record it cannot filter")
+
+
 def run():
     failures = []
     for suffix, record, want in ((".coro", DUMP, DUMP_KEPT), (".lowered", LOWERED, LOWERED_KEPT)):
@@ -87,12 +105,18 @@ def run():
     _, unplaced = coro_lane.filter_record("item #0: std.taskgroup.Task.run() args Widget  (frame no)\n", ".coro", OWN)
     if unplaced != ["Widget"]:
         failures.append("coro record filter: a capitalized name nothing declares is reported, got %s" % unplaced)
+    # A package under `modules/` is the program's own, its functions without a type included.
+    own = coro_lane.own_names(os.path.join(coro_lane.GOLDEN, "lifetimes.saw"))
+    got, _ = coro_lane.filter_record("item #0: cororecursion.half(n: Int)  (frame no)\n", ".coro", own)
+    if got != "item: cororecursion.half(n: Int)  (frame no)\n":
+        failures.append("coro record filter: a module package's function is the program's, got %r" % got)
+    check_caller(failures)
     # A park program is about the park points' frames, which std's copy has for it.
     for name, subject in (("park_fd", {"fd_wait", "fd_wait_until"}), ("park_signal", {"SignalWatch"}), ("park_timer", {"sleep"})):
         lost = subject - coro_lane.own_names(os.path.join(HERE, "golden", name + ".saw"))
         if lost:
             failures.append("coro record filter: %s no longer owns %s" % (name, ", ".join(sorted(lost))))
-    return failures, {"coro record filter cases": 6}
+    return failures, {"coro record filter cases": 8}
 
 
 if __name__ == "__main__":

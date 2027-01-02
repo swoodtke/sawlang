@@ -1,7 +1,9 @@
 // Locals of the shapes the target lays out: every integer width, Bool, an
 // Optional of a scalar, of a struct and of an enum, a Result of each payload
 // alignment, a tuple, a payload-free enum, one with payloads and a raw-backed
-// one, a struct mixing alignments, and a Vector.
+// one, a struct mixing alignments, and a Vector. The record keeps the items of
+// the `Result` locals.
+// record-items: also Result
 struct Mixed {
     a: Int8
     b: Int

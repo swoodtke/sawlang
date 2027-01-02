@@ -441,17 +441,53 @@ depth is typecheck's `nesting_depth`, memoized by type, and the copy glue's
 triviality is its memoized `is_trivial`, so the limit is met in time linear in
 the depth however a type shares its parts (`mono.depth.branching`).
 
+## The golden records
+
+`sawc mono --dump` lists every item of a program, most of them std's, so a
+change in std moves each golden's `.mono`. The `.mono` files therefore hold
+the program's own part (`filter_dump` in the lane, and `compiler/tests/record_items.py`,
+which the coro lane shares): the dump without the items std alone owns, each
+with the lines under it. An item is std's alone when its name holds no
+identifier of the program: its module's name before a dot, each type, static and constant
+it declares, each function of its `extern "C"` blocks, and what a
+`--std-overlay` lays over std for it (the declarations of the overlay's files
+are what it is about). So std's generic at the program's type
+(`Vector.push(value: T) args Mine`) and glue of the program's types stay, and
+std's functions, its generics at its own types and its glue do not. Glue of a
+type that no declaration names, a tuple, an array, an optional or a function
+type (`drop glue (String, String)`), belongs to the item that reaches it first
+and stays when that one does. An item's
+number moves with std, so the file shows none: a header reads `item: NAME`,
+with `(from NAME)` for the item that first reached it, and a call ends in
+`=> NAME`, arguments included, which tells two instances of one generic apart
+and names the callee whether its item is kept or not. Every line no item owns
+stays. The lane refuses a record that drops an item naming a capitalized name
+neither std nor the compiler declares (a type declared in a way the filter does
+not read), two items of one name, and a reference to a number no item has.
+Every other check reads the whole output, and the `.layouts` files are not
+filtered.
+
+A header `// record-items: also NAME, NAME` keeps std's items with one of those
+names in theirs, for a program that is about them (`hash_feed` keeps `Hasher`
+and `Hashable`, `test_only_main` the four lang functions that are its items).
+`// record-items: whole` keeps all of std's items, numbers as the compiler
+prints them: `hello` does, so that the items a `print` reaches stay pinned in
+one program instead of in each.
+
 ## The lane
 
 `mono_lane.py` checks that each golden program's `--dump` and `--layouts`
 records equal its `.mono` and `.layouts` files byte for byte (`--write`
-rewrites them, for review) and carry no `ERROR` or `INVARIANT` line; that each
+rewrites them, for review; the `.mono` file is the program's own part of the
+dump, above) and carry no `ERROR` or `INVARIANT` line, judged over the whole
+output; that each
 golden program's `--layouts` record for `aarch64-unknown-none-elf` holds every
 line of its record for `aarch64-unknown-linux-gnu`, in order
 (`SAME_LAYOUT_TARGETS`), beside the types of std's builtin routines, which a
 program for a target with no C library holds (`target_builtins_modules`); that a
-`.riscv32.mono` record is the program's own items, those routines' left out and
-the rest numbered without them (`own_items`); that each
+`.riscv32.mono` record is the program's own part too, and for a program that
+keeps std's items (`record-items: whole`) those routines' left out and the
+rest numbered without them (`own_items`); that each
 fixture in `refuse/` is refused first at its header's position by the rule its
 name starts with, that refusal's message holding each `// message: TEXT` line
 of the fixture's leading comment and its record holding exactly N `ERROR`

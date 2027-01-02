@@ -2,7 +2,9 @@
 // build (SL-698): mono roots no `main`, so the items start at the lang
 // functions, as for a program that declares no `main` at all, and `sawc
 // build` refuses it alike. Both spellings: `@test func main` here, and a
-// `main` overload inside an `@test { }` group.
+// `main` overload inside an `@test { }` group. The record keeps the four lang
+// functions: they are its items.
+// record-items: also panic_sink, string_literal, string_bytes, string_length
 
 @test
 func main() {

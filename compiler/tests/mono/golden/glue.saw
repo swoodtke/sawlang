@@ -1,6 +1,8 @@
 // A generic body's silent copy lands on String at one instantiation and on
 // Int at another: the first runs String's copy glue, the second copies the
-// bits. A tuple of Strings gets drop glue that drops both elements.
+// bits. A tuple of Strings gets drop glue that drops both elements. The record
+// keeps the copy items of both instantiations.
+// record-items: also copy
 func dup<T: Copy>(x: T) -> (T, T) {
     (x, x)
 }

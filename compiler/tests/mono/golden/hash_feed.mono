@@ -1,4 +1,4 @@
-item #0: hash_feed.main()
+item: hash_feed.main()
 fn -> Void {
     let _0: Void;  // return
     let _1: Float;  // ratio
@@ -27,7 +27,7 @@ fn -> Void {
 
     bb0: {
         _1 = const 1.5: Float;
-        _3 = call Hasher.init() (owner Hasher) [] -> [return: bb1]; => #5
+        _3 = call Hasher.init() (owner Hasher) [] -> [return: bb1]; => Hasher.init()
     }
 
     bb1: {
@@ -39,43 +39,43 @@ fn -> Void {
         _8 = const 0x5678: Int;
         _9 = ref(exclusive, _2);
         _10 = ref(shared, _4);
-        call Hashable.hash(h: &var Hasher) (owner Int64) [move _10, move _9] -> [return: bb2]; => #6
+        call Hashable.hash(h: &var Hasher) (owner Int64) [move _10, move _9] -> [return: bb2]; => member glue Hashable.hash(h: &var Hasher) on Int64
     }
 
     bb2: {
         _11 = ref(exclusive, _2);
         _12 = ref(shared, _5);
-        call Hashable.hash(h: &var Hasher) (owner Int32) [move _12, move _11] -> [return: bb3]; => #7
+        call Hashable.hash(h: &var Hasher) (owner Int32) [move _12, move _11] -> [return: bb3]; => member glue Hashable.hash(h: &var Hasher) on Int32
     }
 
     bb3: {
         _13 = ref(exclusive, _2);
         _14 = ref(shared, _7);
-        call Hashable.hash(h: &var Hasher) (owner UInt64) [move _14, move _13] -> [return: bb4]; => #8
+        call Hashable.hash(h: &var Hasher) (owner UInt64) [move _14, move _13] -> [return: bb4]; => member glue Hashable.hash(h: &var Hasher) on UInt64
     }
 
     bb4: {
         _15 = ref(exclusive, _2);
         _16 = ref(shared, _8);
-        call Hashable.hash(h: &var Hasher) (owner Int) [move _16, move _15] -> [return: bb5]; => #9
+        call Hashable.hash(h: &var Hasher) (owner Int) [move _16, move _15] -> [return: bb5]; => member glue Hashable.hash(h: &var Hasher) on Int
     }
 
     bb5: {
         _17 = ref(exclusive, _2);
         _18 = ref(shared, _1);
-        call Hashable.hash(h: &var Hasher) (owner Float) [move _18, move _17] -> [return: bb6]; => #10
+        call Hashable.hash(h: &var Hasher) (owner Float) [move _18, move _17] -> [return: bb6]; => member glue Hashable.hash(h: &var Hasher) on Float
     }
 
     bb6: {
         _19 = hash_feed.Wide::High;
         _20 = ref(exclusive, _2);
         _21 = ref(shared, _19);
-        call Hashable.hash(h: &var Hasher) (owner hash_feed.Wide) [move _21, move _20] -> [return: bb7]; => #11
+        call Hashable.hash(h: &var Hasher) (owner hash_feed.Wide) [move _21, move _20] -> [return: bb7]; => member glue Hashable.hash(h: &var Hasher) on hash_feed.Wide
     }
 
     bb7: {
         _22 = ref(shared, _2);
-        _23 = call Hasher.finish() (owner Hasher) [move _22] -> [return: bb8]; => #12
+        _23 = call Hasher.finish() (owner Hasher) [move _22] -> [return: bb8]; => Hasher.finish()
     }
 
     bb8: {
@@ -87,138 +87,7 @@ fn -> Void {
     }
 }
 
-item #1: std.panic.panic_sink(message: UnsafePointer<Int8>, length: Int)
-fn -> Never {
-    let _0: Never;  // return
-    let _1: UnsafePointer<Int8>;  // param message
-    let _2: Int;  // param length
-    let _3: Int;  // at
-    let _4: std.atomic.LoadOrder;
-    let _5: &Atomic<Int>;
-    let _6: Int;
-    let _7: Bool;
-    let _8: Bool;
-    let _9: std.atomic.MemoryOrder;
-    let _10: std.atomic.LoadOrder;
-    let _11: &Atomic<Int>;
-    let _12: Result<Int, Int>;
-    let _13: &Result<Int, Int>;
-    let _14: Bool;
-    let _15: FuncPointer<(UnsafePointer<Int8>, Int) unsafe sync -> Void>;  // report
-    let _16: UnsafePointer<UInt8>;
-    let _17: FuncPointer<(UnsafePointer<Int8>, Int) unsafe sync -> Void>;
-
-    bb0: {
-        _4 = call default Atomic.load(order: std.atomic.LoadOrder).order (owner Atomic<Int>) [] -> [return: bb1]; => #13
-    }
-
-    bb1: {
-        _5 = ref(shared, static std.panic.PANIC_REPORT);
-        _6 = call Atomic.load(order: std.atomic.LoadOrder) (owner Atomic<Int>) [move _5, move _4] -> [return: bb2]; => #14
-    }
-
-    bb2: {
-        _3 = move _6;
-        _8 = Ne(copy _3, const 0: Int);
-        switch move _8 -> [true: bb5, false: bb6];
-    }
-
-    bb3: {
-        call std.panic.__saw_rt_panic(ptr: UnsafePointer<Int8>, len: Int) [copy _1, copy _2] -> !; => #15
-    }
-
-    bb4: {
-        switch move _7 -> [true: bb11, false: bb12];
-    }
-
-    bb5: {
-        _9 = call default Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder).success (owner Atomic<Int>) [] -> [return: bb7]; => #16
-    }
-
-    bb6: {
-        _7 = const false: Bool;
-        goto -> bb4;
-    }
-
-    bb7: {
-        _10 = call default Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder).failure (owner Atomic<Int>) [] -> [return: bb8]; => #17
-    }
-
-    bb8: {
-        _11 = ref(shared, static std.panic.PANIC_REPORTING);
-        _12 = call Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder) (owner Atomic<Int>) [move _11, const 0: Int, const 1: Int, move _9, move _10] -> [return: bb9]; => #18
-    }
-
-    bb9: {
-        _13 = ref(shared, _12);
-        _14 = call Result.is_ok() (owner Result<Int, Int>) [move _13] -> [return: bb10]; => #19
-    }
-
-    bb10: {
-        _7 = move _14;
-        drop(_12);
-        goto -> bb4;
-    }
-
-    bb11: {
-        _16 = cast(copy _3 as UnsafePointer<UInt8>);
-        _17 = from_raw(move _16 as FuncPointer<(UnsafePointer<Int8>, Int) unsafe sync -> Void>);
-        _15 = move _17;
-        call value copy _15 [copy _1, copy _2] -> [return: bb13];
-    }
-
-    bb12: {
-        goto -> bb3;
-    }
-
-    bb13: {
-        call std.panic.__saw_rt_panic(ptr: UnsafePointer<Int8>, len: Int) [copy _1, const 0: Int] -> !; => #15
-    }
-}
-
-item #2: std.string.string_literal(bytes: UnsafePointer<Int8>)
-fn -> String {
-    let _0: String;  // return
-    let _1: UnsafePointer<Int8>;  // param bytes
-    let _2: String;
-
-    bb0: {
-        _2 = String { bytes: copy _1 };
-        _0 = move _2;
-        return;
-    }
-}
-
-item #3: std.string.string_bytes(text: &String)
-fn -> UnsafePointer<Int8> {
-    let _0: UnsafePointer<Int8>;  // return
-    let _1: &String;  // param text
-
-    bb0: {
-        _0 = copy (*_1).bytes;
-        return;
-    }
-}
-
-item #4: std.string.string_length(text: &String)
-fn -> Int {
-    let _0: Int;  // return
-    let _1: &String;  // param text
-    let _2: &String;
-    let _3: Int;
-
-    bb0: {
-        _2 = ref(shared, (*_1));
-        _3 = call std.string.String.len() (owner String) [move _2] -> [return: bb1]; => #21
-    }
-
-    bb1: {
-        _0 = move _3;
-        return;
-    }
-}
-
-item #5: Hasher.init()  (from #0)
+item: Hasher.init()  (from hash_feed.main())
 fn -> Hasher {
     let _0: Hasher;  // return
     let _1: Int64;
@@ -232,7 +101,7 @@ fn -> Hasher {
     }
 }
 
-item #6: member glue Hashable.hash(h: &var Hasher) on Int64  (from #0)
+item: member glue Hashable.hash(h: &var Hasher) on Int64  (from hash_feed.main())
 fn -> Void {
     let _0: Void;  // return
     let _1: &Int64;  // param
@@ -240,7 +109,7 @@ fn -> Void {
     let _3: Void;
 
     bb0: {
-        _3 = call hasher_write_wide(h: &var Hasher, n: Int64) (owner Hasher) [copy _2, copy (*_1)] -> [return: bb1]; => #22
+        _3 = call hasher_write_wide(h: &var Hasher, n: Int64) (owner Hasher) [copy _2, copy (*_1)] -> [return: bb1]; => hasher_write_wide(h: &var Hasher, n: Int64)
     }
 
     bb1: {
@@ -248,7 +117,7 @@ fn -> Void {
     }
 }
 
-item #7: member glue Hashable.hash(h: &var Hasher) on Int32  (from #0)
+item: member glue Hashable.hash(h: &var Hasher) on Int32  (from hash_feed.main())
 fn -> Void {
     let _0: Void;  // return
     let _1: &Int32;  // param
@@ -260,7 +129,7 @@ fn -> Void {
     bb0: {
         _3 = widen(copy (*_1) as Int64);
         _4 = BitAnd(move _3, const 4294967295: Int64);
-        _5 = call hasher_write_wide(h: &var Hasher, n: Int64) (owner Hasher) [copy _2, move _4] -> [return: bb1]; => #22
+        _5 = call hasher_write_wide(h: &var Hasher, n: Int64) (owner Hasher) [copy _2, move _4] -> [return: bb1]; => hasher_write_wide(h: &var Hasher, n: Int64)
     }
 
     bb1: {
@@ -268,7 +137,7 @@ fn -> Void {
     }
 }
 
-item #8: member glue Hashable.hash(h: &var Hasher) on UInt64  (from #0)
+item: member glue Hashable.hash(h: &var Hasher) on UInt64  (from hash_feed.main())
 fn -> Void {
     let _0: Void;  // return
     let _1: &UInt64;  // param
@@ -278,7 +147,7 @@ fn -> Void {
 
     bb0: {
         _3 = from(truncating:)(copy (*_1) as Int64);
-        _4 = call hasher_write_wide(h: &var Hasher, n: Int64) (owner Hasher) [copy _2, move _3] -> [return: bb1]; => #22
+        _4 = call hasher_write_wide(h: &var Hasher, n: Int64) (owner Hasher) [copy _2, move _3] -> [return: bb1]; => hasher_write_wide(h: &var Hasher, n: Int64)
     }
 
     bb1: {
@@ -286,7 +155,7 @@ fn -> Void {
     }
 }
 
-item #9: member glue Hashable.hash(h: &var Hasher) on Int  (from #0)
+item: member glue Hashable.hash(h: &var Hasher) on Int  (from hash_feed.main())
 fn -> Void {
     let _0: Void;  // return
     let _1: &Int;  // param
@@ -296,7 +165,7 @@ fn -> Void {
 
     bb0: {
         _3 = from(truncating:)(copy (*_1) as Int64);
-        _4 = call hasher_write_wide(h: &var Hasher, n: Int64) (owner Hasher) [copy _2, move _3] -> [return: bb1]; => #22
+        _4 = call hasher_write_wide(h: &var Hasher, n: Int64) (owner Hasher) [copy _2, move _3] -> [return: bb1]; => hasher_write_wide(h: &var Hasher, n: Int64)
     }
 
     bb1: {
@@ -304,7 +173,7 @@ fn -> Void {
     }
 }
 
-item #10: member glue Hashable.hash(h: &var Hasher) on Float  (from #0)
+item: member glue Hashable.hash(h: &var Hasher) on Float  (from hash_feed.main())
 fn -> Void {
     let _0: Void;  // return
     let _1: &Float;  // param
@@ -331,7 +200,7 @@ fn -> Void {
     }
 
     bb3: {
-        _6 = call hasher_write_wide(h: &var Hasher, n: Int64) (owner Hasher) [copy _2, move _3] -> [return: bb4]; => #22
+        _6 = call hasher_write_wide(h: &var Hasher, n: Int64) (owner Hasher) [copy _2, move _3] -> [return: bb4]; => hasher_write_wide(h: &var Hasher, n: Int64)
     }
 
     bb4: {
@@ -339,7 +208,7 @@ fn -> Void {
     }
 }
 
-item #11: member glue Hashable.hash(h: &var Hasher) on hash_feed.Wide  (from #0)
+item: member glue Hashable.hash(h: &var Hasher) on hash_feed.Wide  (from hash_feed.main())
 fn -> Void {
     let _0: Void;  // return
     let _1: &hash_feed.Wide;  // param
@@ -351,7 +220,7 @@ fn -> Void {
     bb0: {
         _3 = cast(copy (*_1) as UInt64);
         _4 = from(truncating:)(move _3 as Int64);
-        _5 = call hasher_write_wide(h: &var Hasher, n: Int64) (owner Hasher) [copy _2, move _4] -> [return: bb2]; => #22
+        _5 = call hasher_write_wide(h: &var Hasher, n: Int64) (owner Hasher) [copy _2, move _4] -> [return: bb2]; => hasher_write_wide(h: &var Hasher, n: Int64)
     }
 
     bb1: {
@@ -363,7 +232,7 @@ fn -> Void {
     }
 }
 
-item #12: Hasher.finish()  (from #0)
+item: Hasher.finish()  (from hash_feed.main())
 fn -> Int {
     let _0: Int;  // return
     let _1: &Hasher;  // self
@@ -404,167 +273,7 @@ fn -> Int {
     }
 }
 
-item #13: default Atomic.load(order: std.atomic.LoadOrder).order args Int  (from #1)
-fn -> std.atomic.LoadOrder {
-    let _0: std.atomic.LoadOrder;  // return
-    let _1: std.atomic.LoadOrder;
-
-    bb0: {
-        _1 = std.atomic.LoadOrder::SequentiallyConsistent;
-        _0 = move _1;
-        return;
-    }
-}
-
-item #14: Atomic.load(order: std.atomic.LoadOrder) args Int  (from #1)
-fn -> Int {
-    let _0: Int;  // return
-    let _1: &Atomic<Int>;  // self
-    let _2: std.atomic.LoadOrder;  // param order
-    let _3: &Atomic<Int>;
-    let _4: UInt8;
-    let _5: Int;
-
-    bb0: {
-        _3 = ref(shared, (*_1));
-        _4 = cast(copy _2 as UInt8);
-        _5 = call atomic_load(a: &Atomic<T>, order: UInt8) (inst Int) [move _3, move _4] -> [return: bb1]; => #23
-    }
-
-    bb1: {
-        _0 = move _5;
-        return;
-    }
-}
-
-item #15: extern __saw_rt_panic  (from #1)
-
-item #16: default Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder).success args Int  (from #1)
-fn -> std.atomic.MemoryOrder {
-    let _0: std.atomic.MemoryOrder;  // return
-    let _1: std.atomic.MemoryOrder;
-
-    bb0: {
-        _1 = std.atomic.MemoryOrder::SequentiallyConsistent;
-        _0 = move _1;
-        return;
-    }
-}
-
-item #17: default Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder).failure args Int  (from #1)
-fn -> std.atomic.LoadOrder {
-    let _0: std.atomic.LoadOrder;  // return
-    let _1: std.atomic.LoadOrder;
-
-    bb0: {
-        _1 = std.atomic.LoadOrder::SequentiallyConsistent;
-        _0 = move _1;
-        return;
-    }
-}
-
-item #18: Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder) args Int  (from #1)
-fn -> Result<Int, Int> {
-    let _0: Result<Int, Int>;  // return
-    let _1: &Atomic<Int>;  // self
-    let _2: Int;  // param expected
-    let _3: Int;  // param desired
-    let _4: std.atomic.MemoryOrder;  // param success
-    let _5: std.atomic.LoadOrder;  // param failure
-    let _6: &Atomic<Int>;
-    let _7: Int;
-    let _8: Int;
-    let _9: UInt8;
-    let _10: UInt8;
-    let _11: Result<Int, Int>;
-
-    bb0: {
-        _6 = ref(shared, (*_1));
-        _7 = move _2;
-        _8 = move _3;
-        _9 = cast(copy _4 as UInt8);
-        _10 = cast(copy _5 as UInt8);
-        _11 = call atomic_compare_exchange(a: &Atomic<T>, expected: T, desired: T, success: UInt8, failure: UInt8) (inst Int) [move _6, move _7, move _8, move _9, move _10] -> [return: bb1]; => #24
-    }
-
-    bb1: {
-        _0 = move _11;
-        return;
-    }
-}
-
-item #19: Result.is_ok() args Int Int  (from #1)
-fn -> Bool {
-    let _0: Bool;  // return
-    let _1: &Result<Int, Int>;  // self
-
-    bb0: {
-        switch discriminant((*_1)) -> [Ok: bb2, otherwise: bb3];
-    }
-
-    bb1: {
-        return;
-    }
-
-    bb2: {
-        goto -> bb4;
-    }
-
-    bb3: {
-        goto -> bb5;
-    }
-
-    bb4: {
-        _0 = const true: Bool;
-        goto -> bb1;
-    }
-
-    bb5: {
-        _0 = const false: Bool;
-        goto -> bb1;
-    }
-}
-
-item #20: drop glue Result<Int, Int>  (from #1)
-fn -> Void {
-    let _0: Void;  // return
-    let _1: &var Result<Int, Int>;  // param
-
-    bb0: {
-        switch discriminant((*_1)) -> [Ok: bb2, Err: bb3];
-    }
-
-    bb1: {
-        return;
-    }
-
-    bb2: {
-        goto -> bb1;
-    }
-
-    bb3: {
-        goto -> bb1;
-    }
-}
-
-item #21: std.string.String.len()  (from #4)
-fn -> Int {
-    let _0: Int;  // return
-    let _1: &String;  // self
-    let _2: UnsafePointer<Int>;  // words
-    let _3: UnsafePointer<Int>;
-    let _4: Int;
-
-    bb0: {
-        _3 = cast(copy (*_1).bytes as UnsafePointer<Int>);
-        _2 = move _3;
-        _4 = copy static std.string.LENGTH_SLOT;
-        _0 = copy _2[_4];
-        return;
-    }
-}
-
-item #22: hasher_write_wide(h: &var Hasher, n: Int64)  (from #6)
+item: hasher_write_wide(h: &var Hasher, n: Int64)  (from member glue Hashable.hash(h: &var Hasher) on Int64)
 fn -> Void {
     let _0: Void;  // return
     let _1: &var Hasher;  // param h
@@ -588,93 +297,6 @@ fn -> Void {
         _9 = BitXor(move _7, move _8);
         _10 = from(truncating:)(move _9 as Int64);
         (*_1).state = move _10;
-        return;
-    }
-}
-
-item #23: atomic_load(a: &Atomic<T>, order: UInt8) inst Int  (from #14)
-fn -> Int {
-    let _0: Int;  // return
-    let _1: &Atomic<Int>;  // param a
-    let _2: UInt8;  // param order
-    let _3: &UnsafeMutableInterior<Int>;
-    let _4: UnsafePointer<Int>;
-    let _5: Int;
-
-    bb0: {
-        _3 = ref(shared, (*_1).value);
-        _4 = call UnsafeMutableInterior.ptr() (owner UnsafeMutableInterior<Int>) [move _3] -> [return: bb1]; => #25
-    }
-
-    bb1: {
-        _5 = call builtin __saw_atomic_load [move _4, copy _2] -> [return: bb2];
-    }
-
-    bb2: {
-        _0 = move _5;
-        return;
-    }
-}
-
-item #24: atomic_compare_exchange(a: &Atomic<T>, expected: T, desired: T, success: UInt8, failure: UInt8) inst Int  (from #18)
-fn -> Result<Int, Int> {
-    let _0: Result<Int, Int>;  // return
-    let _1: &Atomic<Int>;  // param a
-    let _2: Int;  // param expected
-    let _3: Int;  // param desired
-    let _4: UInt8;  // param success
-    let _5: UInt8;  // param failure
-    let _6: &UnsafeMutableInterior<Int>;
-    let _7: UnsafePointer<Int>;
-    let _8: (Int, Bool);
-    let _9: Int;  // found
-    let _10: Bool;  // wrote
-    let _11: Result<Int, Int>;
-    let _12: Result<Int, Int>;
-
-    bb0: {
-        _6 = ref(shared, (*_1).value);
-        _7 = call UnsafeMutableInterior.ptr() (owner UnsafeMutableInterior<Int>) [move _6] -> [return: bb1]; => #25
-    }
-
-    bb1: {
-        _8 = call builtin __saw_atomic_compare_exchange [move _7, move _2, move _3, copy _4, copy _5] -> [return: bb2];
-    }
-
-    bb2: {
-        _9 = move _8.0;
-        _10 = copy _8.1;
-        switch copy _10 -> [true: bb4, false: bb5];
-    }
-
-    bb3: {
-        return;
-    }
-
-    bb4: {
-        _11 = Result<Int, Int>::Ok(move _9);
-        _0 = move _11;
-        goto -> bb3;
-    }
-
-    bb5: {
-        _12 = Result<Int, Int>::Err(move _9);
-        _0 = move _12;
-        goto -> bb3;
-    }
-}
-
-item #25: UnsafeMutableInterior.ptr() args Int  (from #23)
-fn -> UnsafePointer<Int> {
-    let _0: UnsafePointer<Int>;  // return
-    let _1: &UnsafeMutableInterior<Int>;  // self
-    let _2: &Int;
-    let _3: UnsafePointer<Int>;
-
-    bb0: {
-        _2 = ref(shared, (*_1).value);
-        _3 = cast(move _2 as UnsafePointer<Int>);
-        _0 = move _3;
         return;
     }
 }

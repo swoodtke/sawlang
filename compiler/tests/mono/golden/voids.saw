@@ -1,6 +1,8 @@
 // Locals whose types hold a zero-sized `Void`: an Optional of it and of that,
 // a tuple and a struct holding one, an enum case carrying one, a Result with a
 // `Void` on either side, and an Optional of a fieldless struct beside them.
+// The record keeps the items whose types name `Void`.
+// record-items: also Void
 struct HasVoidOpt {
     v: Void?
     b: UInt8

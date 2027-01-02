@@ -970,7 +970,8 @@ which form it stands in for.
 
 `sawc coro` lists every item of a program, most of them std's, so a change in std's executor would move each golden's `.coro`, `.layouts` and
 `.lowered`. Those three files therefore hold the program's own part
-(`filter_record` in the lane): the compiler's output without the items std
+(`filter_record` in the lane; what decides an item is the program's own is
+`compiler/tests/record_items.py`, which the mono lane shares): the compiler's output without the items std
 alone owns, each with the lines under it (its lifetimes, its frame, its
 resume function and lowered body), and without item numbers, which move with
 std: a header reads `item: NAME`, and a drive, spawn, offload or heap-failure

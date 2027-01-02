@@ -11,11 +11,14 @@ directory specifies:
 - each golden program, `golden/NAME.saw`, monomorphized against the new std,
   gives exactly the record in `golden/NAME.mono` (`--dump`) and the layout
   table in `golden/NAME.layouts` (`--layouts`), neither carrying an `ERROR` or
-  `INVARIANT` line;
+  `INVARIANT` line. The `.mono` file holds the program's own items, with no item
+  numbers (`filter_dump`), unless the program's header says `// record-items:
+  whole`, or names more to keep (`// record-items: also NAME`); every other
+  check reads the whole output;
 - each golden program's records for a target with layouts of its own
-  (`OWN_LAYOUT_TARGETS`: riscv32) equal `golden/NAME.riscv32.mono`, the items of
-  std's builtin routines left out (`own_items`), and
-  `golden/NAME.riscv32.layouts`;
+  (`OWN_LAYOUT_TARGETS`: riscv32) equal `golden/NAME.riscv32.mono`, filtered the
+  same way (a `whole` program's has the items of std's builtin routines left
+  out, `own_items`), and `golden/NAME.riscv32.layouts`;
 - each fixture in `refuse/` is refused first at its header's position by the
   rule its name starts with, checked with the flags a second line
   `// flags: ...` passes, that refusal's message holds each `// message:`
@@ -45,6 +48,7 @@ sys.path.insert(0, TESTS)
 import build  # noqa: E402
 import borrowck_lane  # noqa: E402
 import fixture_headers  # noqa: E402
+import record_items  # noqa: E402
 import typecheck_lane  # noqa: E402
 
 GOLDEN = os.path.join(HERE, "golden")
@@ -110,29 +114,125 @@ def check_golden_records(failures, counts, write, mode, suffix, cases, out):
         if record is None:
             failures.append("mono golden %s: no %s record" % (rel(src), mode))
             continue
+        kept, problems = golden_record(src, mode, record)
+        if problems:
+            failures.append("mono golden %s: the %s record cannot be filtered: %s"
+                            % (rel(src), mode, "; ".join(problems)))
+            continue
         if write:
             with open(exp, "w") as fh:
-                fh.write(record)
+                fh.write(kept)
             continue
         if not os.path.exists(exp):
             failures.append("mono golden %s: no expectation %s" % (rel(src), rel(exp)))
             continue
         with open(exp) as fh:
             expected = fh.read()
-        if expected != record:
+        if expected != kept:
             failures.append("mono golden %s: the %s record differs at %s"
-                            % (rel(src), mode, borrowck_lane.first_difference(expected, record)))
+                            % (rel(src), mode, borrowck_lane.first_difference(expected, kept)))
         for line in record.split("\n"):
             if line.startswith(("ERROR\t", "INVARIANT\t")):
                 failures.append("mono golden %s: %s" % (rel(src), line))
         counts["mono golden records"] = counts.get("mono golden records", 0) + 1
 
 
-# An item's header in a `--dump` record, and a mention of an item by number; a
-# closure's own number follows a letter.
+# An item's header in a `--dump` record, its origin, and a mention of an item by
+# number; a closure's own number follows a letter.
 _ITEM = re.compile(r"^item #(\d+): (.*)$")
+_ORIGIN = re.compile(r"^(.*)  \(from #(\d+)\)$")
+_CALLEE = re.compile(r"=> #(\d+)$")
 _ITEM_NUMBER = re.compile(r"(?<![A-Za-z])#(\d+)")
 BUILTIN_ITEM = "std.builtins."
+# Glue of a type that no declaration names: a tuple or a function type, an
+# array, an optional.
+_UNNAMED_GLUE = re.compile(r"^(?:(?:copy|drop) glue |member glue .* on )(?:[(\[].*|.*\?(?: park| sync twin)?)$")
+FILTERED_RECORDS = (".mono",)
+
+
+def split_header(text):
+    """(NAME, ORIGIN number or None) of an item header's text after `item #K: `."""
+    m = _ORIGIN.match(text)
+    return (m.group(1), m.group(2)) if m else (text, None)
+
+
+def filter_dump(record, own, tails=()):
+    """(the program's own part of a `--dump` record, the problems that make it
+    unusable).
+
+    An item is std's alone when its name holds no identifier of `own`
+    (`record_items.classify_item`): std's functions, std's generics at std's
+    types, glue of std's types. Glue of a type that no declaration names
+    (`_UNNAMED_GLUE`: `drop glue (String, String)`) belongs to what reaches it
+    first, and stays when that item does. A dropped item goes with the lines
+    under it. An item's number moves with std, so the kept record shows none: a
+    header is `item: NAME` and ends in `(from NAME)` for its origin, and a call
+    ends in `=> NAME` for the item it reaches, arguments included, which tells
+    two instances of one generic apart, whether the callee is kept or not. A
+    line no item owns stays, and the blank line before a dropped last item goes.
+    The problems are a dropped item whose name holds a capitalized name that
+    neither std nor the compiler declares (an own type `own_names` does not
+    read), two items of one name, and a reference to a number no item has."""
+    lines = record.rstrip("\n").split("\n")
+    names, problems = {}, []
+    for line in lines:
+        m = _ITEM.match(line)
+        if m:
+            name = split_header(m.group(2))[0]
+            if name in names.values():
+                problems.append("two items are named %r" % name)
+            names[m.group(1)] = name
+
+    def named(number):
+        if number not in names:
+            problems.append("a reference to item #%s, which the record does not hold" % number)
+        return names.get(number, "#" + number)
+
+    out = []
+    keep = True
+    kept = {None}
+    for line in lines:
+        m = _ITEM.match(line)
+        if m:
+            name, origin = split_header(m.group(2))
+            keep, missing = record_items.classify_item(name, own, tails)
+            keep = keep or (not missing and origin in kept and bool(_UNNAMED_GLUE.match(name)))
+            if keep:
+                kept.add(m.group(1))
+                out.append("item: %s%s" % (name, "" if origin is None else "  (from %s)" % named(origin)))
+            else:
+                problems += ["the dropped item %r names %s, which nothing declares" % (name, t) for t in missing]
+            continue
+        if not (line == "" or line.startswith(" ") or line.startswith("fn ") or line == "}"):
+            keep = True
+        if keep:
+            out.append(_CALLEE.sub(lambda c: "=> " + named(c.group(1)), line))
+    return "\n".join(out).rstrip("\n") + "\n", sorted(set(problems))
+
+
+def overlay_tails(flags):
+    """The files a `--std-overlay DIR` of `flags` lays over std: what the
+    program is about, so it owns their declarations."""
+    if "--std-overlay" not in flags:
+        return ()
+    root = os.path.join(REPO, flags[flags.index("--std-overlay") + 1])
+    return tuple(sorted(glob.glob(os.path.join(root, "**", "*.saw"), recursive=True)))
+
+
+def golden_own(src):
+    """(own names, overlay tails) for a golden program."""
+    tails = overlay_tails(golden_flags(src))
+    return record_items.own_names(src, (), tails), tails
+
+
+def golden_record(src, mode, record):
+    """What a golden file holds of a program's `record`: the program's own part
+    of a `--dump` (`filter_dump`) unless its header says `record-items:
+    whole`, with the problems that part has; every other record as printed."""
+    if mode != "--dump" or record_items.wants_whole_records(src):
+        return record, []
+    own, tails = golden_own(src)
+    return filter_dump(record, own, tails)
 
 
 def own_items(record):
@@ -217,20 +317,24 @@ def check_own_targets(failures, counts, write):
                 if record is None:
                     failures.append("mono %s %s: no %s record" % (suffix, rel(src), mode))
                     continue
-                if mode == "--dump":
-                    record = own_items(record)
+                kept = own_items(record) if mode == "--dump" and record_items.wants_whole_records(src) else record
+                kept, problems = golden_record(src, mode, kept)
+                if problems:
+                    failures.append("mono %s %s: the %s record cannot be filtered: %s"
+                                    % (suffix, rel(src), mode, "; ".join(problems)))
+                    continue
                 if write:
                     with open(exp, "w") as fh:
-                        fh.write(record)
+                        fh.write(kept)
                     continue
                 if not os.path.exists(exp):
                     failures.append("mono %s %s: no expectation %s" % (suffix, rel(src), rel(exp)))
                     continue
                 with open(exp) as fh:
                     expected = fh.read()
-                if expected != record:
+                if expected != kept:
                     failures.append("mono %s %s: the %s record differs at %s"
-                                    % (suffix, rel(src), mode, borrowck_lane.first_difference(expected, record)))
+                                    % (suffix, rel(src), mode, borrowck_lane.first_difference(expected, kept)))
                 for line in record.split("\n"):
                     if line.startswith(("ERROR\t", "INVARIANT\t")):
                         failures.append("mono %s %s: %s" % (suffix, rel(src), line))
@@ -242,6 +346,7 @@ HEADER_RULE = fixture_headers.Rule(
     [fixture_headers.Header("refuses", _HEADER.pattern, "// refuses: RULE at ROW:COL", rows=(1,)),
      fixture_headers.Header("flags", _FLAGS.pattern, "// flags: FLAGS", rows=(2,)),
      fixture_headers.Header("errors", typecheck_lane._ERRORS.pattern, "// errors: N"),
+     fixture_headers.Header("record-items", record_items.RECORDS.pattern, record_items.RECORDS_SHAPE),
      fixture_headers.Header("message", _MESSAGE.pattern, "// message: TEXT", repeat=True)],
     misspelt={"error": "errors", "messages": "message"},
     before=[("errors", "message")])
@@ -417,6 +522,10 @@ def run(write=False):
     failures = []
     counts = {}
     check_headers(failures)
+    import test_dump_filter
+    more, more_counts = test_dump_filter.run()
+    failures += more
+    counts.update(more_counts)
     build.guarded(failures, "mono golden", check_golden, failures, counts, write)
     build.guarded(failures, "mono target layouts", check_target_layouts, failures, counts)
     build.guarded(failures, "mono own targets", check_own_targets, failures, counts, write)
