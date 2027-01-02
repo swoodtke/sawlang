@@ -1,0 +1,7 @@
+// refuses: type.arity at 6:7
+// flags: --std-root std
+// a downcast names the type it asks for
+
+func check(e: &Box<any Error>) -> Bool {
+    e.is()
+}

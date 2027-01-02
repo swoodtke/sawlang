@@ -1,0 +1,58 @@
+// Asking an erased box for its concrete type: `is` borrows it, `take` consumes
+// it and gives it back in `Err` on a miss, in a function and in a task.
+import std.task.*
+
+trait Shape: Send {
+    func area(&self) -> Int
+}
+
+struct Circle {
+    r: Int
+}
+
+struct Square {
+    s: Int
+}
+
+extension Circle: Shape {
+    func area(&self) -> Int { self.r }
+}
+
+extension Square: Shape {
+    func area(&self) -> Int { self.s }
+}
+
+func is_circle(b: &Box<any Shape>) -> Bool {
+    b.is<Circle>()
+}
+
+func circle_area(b: Box<any Shape>) -> Int {
+    match (move b).take<Circle>() {
+        case Ok(c) -> c.area(),
+        case Err(other) -> other.area()
+    }
+}
+
+func circle_or_up(b: Box<any Shape>) -> Result<Int, Box<any Shape>> {
+    let c = try (move b).take<Circle>()
+    c.r
+}
+
+func in_task() -> Int {
+    let b = Box<any Shape>.make(Square(s: 3))
+    yield_now()
+    match (move b).take<Square>() {
+        case Ok(s) -> s.s,
+        case Err(_) -> 0
+    }
+}
+
+func main() {
+    let b = Box<any Shape>.make(Circle(r: 7))
+    print(is_circle(&b))
+    print(circle_area(move b))
+    print(circle_area(Box<any Shape>.make(Square(s: 2))))
+    let group = TaskGroup()
+    let t = group.spawn(in_task())
+    let _ = t.join()
+}

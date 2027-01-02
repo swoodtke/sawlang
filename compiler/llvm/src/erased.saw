@@ -18,11 +18,11 @@ import sawllvm.attributes.{ll_function_attributes}
 import sawllvm.debug.{LL_DEBUG_FIRST}
 import sawllvm.module.{LlEmitter, ll_dfr_symbol, ll_symbol}
 import sawllvm.places.{ll_tag_type}
-import sawllvm.prims.{ll_offset_align}
+import sawllvm.prims.{LL_VTABLE_TYPE_ID, ll_offset_align}
 import sawllvm.render.{ll_spelled}
 import sawllvm.text.{ll_quoted}
 import sawmir.build.{mir_func_local}
-import sawmir.model.{MirProjKind, MirRvalue}
+import sawmir.model.{MirCall, MirProjKind, MirRvalue}
 import sawmono.program.{MonoProgram}
 import sawmono.worklist.{mono_rules}
 import sawresolve.dump.{res_sort_strings}
@@ -258,6 +258,57 @@ extension LlEmitter {
         }
         try! out.append("] \}\n")
         out.build()
+    }
+
+    // Whether the erased box the call's reference names holds a value of its
+    // type argument: the vtable's type id against that type's. Both are the
+    // type's interned representation, which `vtable_of` keys a table by, so
+    // the answer never depends on a table's address, which a link may merge
+    // or duplicate.
+    public func erased_is(&var self, mono: &var MonoProgram, target: &var Target, info: &MirCall) {
+        let node = info.node
+        let o = mono.dp.bc.mir.lists[info.arg_first]
+        let box = self.operand_value(&var mono, &var target, o, node)
+        if info.dest < 0 {
+            return
+        }
+        let asked = mono.dp.bc.mir.tc.representation(mono.dp.bc.mir.types[info.inst_first])
+        let table = self.load("ptr", self.offset_addr(box, target.word))
+        let word = self.word
+        let held = self.load(word, self.offset_addr(table, LL_VTABLE_TYPE_ID * target.word))
+        let same = self.assign("icmp eq {word} {held}, {asked}")
+        let answer = self.to_bool(same)
+        let dest = self.place_addr(&var mono, &var target, info.dest, node)
+        self.store("i8", answer, dest)
+    }
+
+    // The payload of the moved erased box, a value of the call's type
+    // argument (`erased_is` has said so), moved to the destination, and the
+    // allocation freed through the box's allocator. The payload's drop does
+    // not run: the destination owns the value.
+    public func erased_take(&var self, mono: &var MonoProgram, target: &var Target, info: &MirCall) {
+        let node = info.node
+        let asked = mono.dp.bc.mir.types[info.inst_first]
+        let l = self.lay_at(&var mono, &var target, asked, node)
+        let o = mono.dp.bc.mir.lists[info.arg_first]
+        let box = self.operand_addr(&var mono, &var target, o, info.owner, node)
+        let data = self.load("ptr", box)
+        if info.dest >= 0 {
+            let dest = self.place_addr(&var mono, &var target, info.dest, node)
+            self.copy_bits(&l, dest, data)
+        }
+        let dealloc = mono.erased_dealloc(mono.dp.bc.mir.tc.representation(info.owner))
+        if dealloc < 0 {
+            self.refuse_here(&var mono, node, "a downcast of a box whose release mono did not resolve")
+            return
+        }
+        let word = self.word
+        var args = Vector<String>()
+        try! args.push(ll_spelled("ptr", self.slot(1, 1)))
+        try! args.push(ll_spelled("ptr", data))
+        try! args.push(ll_spelled(word, "{l.size}"))
+        try! args.push(ll_spelled(word, "{if l.align > 0 { l.align } else { 1 }}"))
+        let _ = self.call_item_direct(&var mono, &var target, dealloc, &args, "", node)
     }
 
     // Item `k`, the drop glue of erased box type `t`: the payload's drop

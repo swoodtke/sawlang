@@ -1,0 +1,17 @@
+// refuses: type.alias-downcast at 16:10
+// flags: --std-root std
+// an erased box holds the type an alias names, and answers for that type
+
+type UserId = Int
+
+struct Missing<T> {
+    id: T
+}
+
+extension Missing<T: Send>: Error {
+    func format(&self, into: &var StringBuilder) { try! into.append("missing") }
+}
+
+func check(e: &Box<any Error>) -> Bool {
+    e.is<Missing<UserId>>()
+}

@@ -3844,42 +3844,59 @@ The vtable is a per-`(concrete type, trait)` constant (rodata; freestanding-fine
 laid out `[deinit, size, align, type_id, methods…]` with the methods in trait
 declaration order. `Box<any Trait, A>` teardown takes the deinit, size, and
 align from the vtable (never a static `sizeof<T>`, since the payload is erased)
-and routes the dealloc to `A`. The `type_id` header slot is a stable
-per-concrete-type constant that backs downcasting (below).
+and routes the dealloc to `A`. The `type_id` header slot is a constant, one per
+concrete type in the program, that backs downcasting (below).
 
 **Effects** follow the *trait* signature: a `sync` trait method stays
 sync-callable through `any`; an unmarked one conservatively suspends, like any
 call through a function value.
 
-**Downcasting (v1)** (not built in `sawc` yet, SL-745). An owned
-`Box<any Trait>` can be narrowed back to a concrete conforming type through two
-builtins with an **explicit** type argument (no inference):
+**Downcasting.** An owned `Box<any Trait>` is asked for its concrete type, and
+gives the value back as that type, through two builtins. The type argument is
+written, never inferred:
 
-- `b.is<T>() -> Bool` — compares the box's vtable `type_id` to `T`'s. A borrow:
-  the box stays live, so a caller can branch before deciding to consume.
-- `b.take<T>() -> T?` — **consumes** the box. On a match it moves the payload out
-  (freeing the shell *without* running the deinit, since ownership transfers)
-  and yields `Some(T)`; on a mismatch it drops the box (deinit + dealloc) and
-  yields `None`. It consumes the box **either way** (a mismatch is not left
-  intact — `is<T>()` first is how you branch without consuming), so a use after
-  `take` is a use-after-move error.
+- `b.is<T>() -> Bool` says whether the value is a `T`. It borrows the box, so a
+  caller can ask before deciding to consume it.
+- `(move b).take<T>() -> Result<T, Box<any Trait, A>>` consumes the box. When the
+  value is a `T`, it is moved out into `Ok`, the box is freed through its
+  allocator `A`, and the value's `deinit` does not run, since it has a new owner.
+  Otherwise the same box comes back in `Err`, untouched: its value is not
+  destroyed, and nothing is freed or allocated. The value is then dropped by
+  whoever ends the `Err`. The transfer is spelled at the call, as for every
+  consuming method, and a later use of `b` is a use after move.
 
-`T` must be a concrete type conforming to the trait. This is what lets an erased
-`Box<any Error>` be recovered to its concrete error for retry logic. Catch-side
-`match`-on-concrete sugar over an erased box is not yet provided.
+`T` is a struct or an enum that conforms to the trait, or a type parameter or an
+associated type whose bounds say so. Anything else could never be in the box and
+is refused (`type.bound`); for a type parameter or an associated type with no
+such bound, the message names the bound to add.
+
+The box holds the value that was put into it. An error wrapped on its way up, by
+a `catch` or by `try(as Whole.Case)`, is a `Whole` in the box: `is<Part>()` is
+`false`, and the part is reached by taking the `Whole` and matching it.
+
+An alias has no identity of its own at run time: a boxed `Failure<UserId>` is a
+`Failure<Int>`. Naming an alias in `T` is refused (`type.alias-downcast`); ask
+for the type it names. A type parameter that stands for an alias asks for the
+type the alias names.
+
+Type identity is the program's. Two objects compiled by two runs of `sawc`
+number their types apart, and no safe code passes a box between them.
 
 ```saw-fragment
 match step() {
     case Ok(v)  -> use(v),
     case Err(e) -> {                 // e: Box<any Error>
-        if e.is<IoErr>() {
-            if let io = e.take<IoErr>() { retry(io) }
-        } else {
-            report(e)                // still an erased Box<any Error>
+        match (move e).take<IoErr>() {
+            case Ok(io)    -> retry(io),
+            case Err(rest) -> report(move rest)   // the same box, still an erased Box<any Error>
         }
     }
 }
 ```
+
+Inside a function that returns `Result<_, Box<any Error>>`, `try` sends a miss
+up: `let busy = try (move error).take<Busy>()`. `try?` reads the result as an
+Optional and `try!` panics on a miss with the text of the error in the box.
 
 **Object safety (v1).** A trait is erasable only if every method is
 dispatchable. These are rejected with a diagnostic naming the reason:
@@ -4179,8 +4196,8 @@ format(...) {...} }` (format is inherited from `Printable`), or a split
 - Matching `Err(e)` (or a `catch` whose tried calls include an erased box) binds
   `e` as `Box<any Error>`; `"{e}"` / `e.to_string()` render it through the
   vtable. To recover a concrete error (e.g. retry only on `IoErr`), narrow the
-  box with `e.is<IoErr>()` / `e.take<IoErr>()` (see Downcasting above; not
-  built in `sawc` yet, SL-745). Catch-side
+  box with `e.is<IoErr>()` / `(move e).take<IoErr>()` (see Downcasting above).
+  Catch-side
   `match`-on-concrete sugar over the erased box is still deferred.
 
 ```saw

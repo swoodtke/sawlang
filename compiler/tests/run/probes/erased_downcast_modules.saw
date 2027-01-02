@@ -1,0 +1,50 @@
+// probe: stated
+// about: an erased box answers for the type it was made from across modules: three types named `Code`, alike in every byte, are told apart; a type erased in one module is asked for in another and in the one that made it; one type behind two traits has one answer; two empty structs are two types (SL-745)
+// speeds: -O0 -O2
+// leaks: none
+// prints: left true false false
+// prints: right false true false
+// prints: here false false true
+// prints: asked there true false
+// prints: asked here true
+// prints: shape true true
+// prints: empty true false
+// prints: taken 4
+import erased_downcast_left.{Code as LeftCode, left_error, left_is}
+import erased_downcast_right.{Code as RightCode, right_error, right_is}
+
+struct Code { n: Int }
+extension Code: Error { func format(&self, into: &var StringBuilder) { try! into.append("code") } }
+
+trait Shape { func area(&self) -> Int }
+struct Square { side: Int }
+extension Square: Shape { func area(&self) -> Int { self.side } }
+extension Square: Error { func format(&self, into: &var StringBuilder) { try! into.append("square") } }
+struct Empty {}
+extension Empty: Error { func format(&self, into: &var StringBuilder) { try! into.append("e") } }
+struct Hollow {}
+extension Hollow: Error { func format(&self, into: &var StringBuilder) { try! into.append("e") } }
+
+func show(name: String, e: &Box<any Error>) {
+    print("{name} {e.is<LeftCode>()} {e.is<RightCode>()} {e.is<Code>()}")
+}
+
+func main() {
+    show("left", &left_error())
+    show("right", &right_error())
+    show("here", &Box<any Error>.make(Code(n: 1)))
+    let there = Box<any Error>.make(LeftCode(n: 3))
+    print("asked there {left_is(&there)} {right_is(&there)}")
+    print("asked here {left_error().is<LeftCode>()}")
+    print("shape {Box<any Shape>.make(Square(side: 1)).is<Square>()} {Box<any Error>.make(Square(side: 1)).is<Square>()}")
+    let e = Box<any Error>.make(Empty())
+    print("empty {e.is<Empty>()} {e.is<Hollow>()}")
+    // A miss against the other module's type gives the box back, and the right type then hits.
+    match (move there).take<RightCode>() {
+        case Ok(_) -> print("wrong"),
+        case Err(back) -> match (move back).take<LeftCode>() {
+            case Ok(code) -> print("taken {code.n + 1}"),
+            case Err(_) -> print("wrong")
+        }
+    }
+}

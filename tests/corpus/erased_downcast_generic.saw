@@ -1,5 +1,5 @@
-// Design 72: erased-box downcasting works inside a generic body (the type-id is
-// the concrete target's, independent of the surrounding type parameter). The box
+// Erased-box downcasting works inside a generic body (the type-id is the
+// concrete target's, independent of the surrounding type parameter). The box
 // param is consumed by `take` in the monomorphized function.
 // EXPECT: success
 // EXPECT-OUTPUT:
@@ -13,8 +13,9 @@ extension Square: Shape { func area(&self) -> Int { self.s } }
 
 func circle_area<T>(tag: T, b: Box<any Shape>) -> Int {
     if b.is<Circle>() {
-        if let c = b.take<Circle>() {
-            return c.area()
+        match (move b).take<Circle>() {
+            case Ok(c) -> { return c.area() },
+            case Err(_) -> {}
         }
     }
     return -1

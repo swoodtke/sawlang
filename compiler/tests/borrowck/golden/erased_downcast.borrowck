@@ -1,0 +1,303 @@
+module erased_downcast
+
+fn erased_downcast.Circle.area() {
+
+    bb0: {
+        [] _0 = copy (*_1).r;
+        [] return;
+    }
+}
+
+fn erased_downcast.Square.area() {
+
+    bb0: {
+        [] _0 = copy (*_1).s;
+        [] return;
+    }
+}
+
+fn erased_downcast.is_circle(b: &std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>) {
+    loan L0: shared (*_1);  // argument at 26:5
+
+    bb0: {
+        [] {} _2 = ref(shared, (*_1));
+        [] {L0} _3 = call builtin erased_is (owner std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>) (inst erased_downcast.Circle) [move _2] -> [return: bb1];
+    }
+
+    bb1: {
+        [] {} _0 = move _3;
+        [] {} return;
+    }
+}
+
+fn erased_downcast.circle_area(b: std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>) {
+    place _1: std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>;  // b
+    place _2: std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>;  // _2
+    place _5: Result<erased_downcast.Circle, std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>>;  // _5
+    place _8: std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>;  // other
+    place (_5 as Err).0: std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>;  // (_5 as Err).0
+    loan L0: shared _2;  // argument at 30:11
+    loan L1: shared _7;  // argument at 31:23
+    loan L2: shared (*_8);  // argument at 32:28
+
+    bb0: {
+        [W U U U U] {} _2 = move _1;
+        [M W U U U] {} _3 = ref(shared, _2);
+        [M W U U U] {L0} _4 = call builtin erased_is (owner std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>) (inst erased_downcast.Circle) [move _3] -> [return: bb1];
+    }
+
+    bb1: {
+        [M W U U U] {} switch move _4 -> [true: bb2, false: bb3];
+    }
+
+    bb2: {
+        [M W U U U] {} _6 = call builtin erased_take (owner std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>) (inst erased_downcast.Circle) [move _2] -> [return: bb5];
+    }
+
+    bb3: {
+        [M W U U U] {} _5 = Result<erased_downcast.Circle, std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>>::Err(move _2);
+        [M M W U W] {} drop(_2);  // elided
+        [M D W U W] {} goto -> bb4;
+    }
+
+    bb4: {
+        [M D W U W] {} switch discriminant(_5) -> [Ok: bb7, Err: bb8];
+    }
+
+    bb5: {
+        [M M U U U] {} _5 = Result<erased_downcast.Circle, std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>>::Ok(move _6);
+        [M M W U W] {} drop(_2);  // elided
+        [M D W U W] {} goto -> bb4;
+    }
+
+    bb6: {
+        [M D PD UD MD] {} drop(_1);  // elided
+        [D D PD UD MD] {} return;
+    }
+
+    bb7: {
+        [M D W U W] {} _7 = copy (_5 as Ok).0;
+        [M D W U W] {} goto -> bb9;
+    }
+
+    bb8: {
+        [M D W U W] {} _8 = move (_5 as Err).0;
+        [M D P W M] {} goto -> bb10;
+    }
+
+    bb9: {
+        [M D W U W] {} _9 = ref(shared, _7);
+        [M D W U W] {L1} _10 = call erased_downcast.Circle.area() (owner erased_downcast.Circle) [move _9] -> [return: bb11];
+    }
+
+    bb10: {
+        [M D P W M] {} _11 = ref(shared, (*_8));
+        [M D P W M] {L2} _12 = call erased_downcast.Shape.area() (owner any erased_downcast.Shape) [move _11] -> [return: bb12];
+    }
+
+    bb11: {
+        [M D W U W] {} _0 = move _10;
+        [M D W U W] {} drop(_5);  // static
+        [M D D U D] {} goto -> bb6;
+    }
+
+    bb12: {
+        [M D P W M] {} _0 = move _12;
+        [M D P W M] {} drop(_8);  // static
+        [M D P D M] {} goto -> bb6;
+    }
+}
+
+fn erased_downcast.circle_or_up(b: std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>) {
+    place _0: Result<Int, std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>>;  // _0
+    place _1: std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>;  // b
+    place _3: std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>;  // _3
+    place _6: Result<erased_downcast.Circle, std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>>;  // _6
+    place _9: Result<Int, std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>>;  // _9
+    place (_6 as Err).0: std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>;  // (_6 as Err).0
+    loan L0: shared _3;  // argument at 37:17
+
+    bb0: {
+        [U W U U U U] {} _3 = move _1;
+        [U M W U U U] {} _4 = ref(shared, _3);
+        [U M W U U U] {L0} _5 = call builtin erased_is (owner std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>) (inst erased_downcast.Circle) [move _4] -> [return: bb1];
+    }
+
+    bb1: {
+        [U M W U U U] {} switch move _5 -> [true: bb2, false: bb3];
+    }
+
+    bb2: {
+        [U M W U U U] {} _7 = call builtin erased_take (owner std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>) (inst erased_downcast.Circle) [move _3] -> [return: bb5];
+    }
+
+    bb3: {
+        [U M W U U U] {} _6 = Result<erased_downcast.Circle, std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>>::Err(move _3);
+        [U M M W U W] {} drop(_3);  // elided
+        [U M D W U W] {} goto -> bb4;
+    }
+
+    bb4: {
+        [U M D W U W] {} switch discriminant(_6) -> [Ok: bb6, Err: bb7];
+    }
+
+    bb5: {
+        [U M M U U U] {} _6 = Result<erased_downcast.Circle, std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>>::Ok(move _7);
+        [U M M W U W] {} drop(_3);  // elided
+        [U M D W U W] {} goto -> bb4;
+    }
+
+    bb6: {
+        [U M D W U W] {} _8 = copy (_6 as Ok).0;
+        [U M D W U W] {} drop(_6);  // static
+        [U M D D U D] {} _2 = move _8;
+        [U M D D U D] {} _9 = Result<Int, std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>>::Ok(copy _2.r);
+        [U M D D W D] {} _0 = move _9;
+        [W M D D M D] {} drop(_1);  // elided
+        [W D D D M D] {} return;
+    }
+
+    bb7: {
+        [U M D W U W] {} _0 = Result<Int, std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>>::Err(move (_6 as Err).0);
+        [W M D P U M] {} drop(_1);  // elided
+        [W D D P U M] {} return;
+    }
+}
+
+fn erased_downcast.in_task() {
+    place _1: std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>;  // b
+    place _3: std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>;  // _3
+    place _4: std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>;  // _4
+    place _7: Result<erased_downcast.Square, std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>>;  // _7
+    loan L0: shared _4;  // argument at 44:11
+
+    bb0: {
+        [U U U U] {} _2 = erased_downcast.Square { s: const 3: Int };
+        [U U U U] {} _3 = erase(move _2 as std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>);
+        [U W U U] {} _1 = move _3;
+        [W M U U] {} call std.task.yield_now() [] -> [return: bb1] suspends;
+    }
+
+    bb1: {
+        [W M U U] {} _4 = move _1;
+        [M M W U] {} _5 = ref(shared, _4);
+        [M M W U] {L0} _6 = call builtin erased_is (owner std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>) (inst erased_downcast.Square) [move _5] -> [return: bb2];
+    }
+
+    bb2: {
+        [M M W U] {} switch move _6 -> [true: bb3, false: bb4];
+    }
+
+    bb3: {
+        [M M W U] {} _8 = call builtin erased_take (owner std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>) (inst erased_downcast.Square) [move _4] -> [return: bb6];
+    }
+
+    bb4: {
+        [M M W U] {} _7 = Result<erased_downcast.Square, std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>>::Err(move _4);
+        [M M M W] {} drop(_4);  // elided
+        [M M D W] {} goto -> bb5;
+    }
+
+    bb5: {
+        [M M D W] {} switch discriminant(_7) -> [Ok: bb8, Err: bb9];
+    }
+
+    bb6: {
+        [M M M U] {} _7 = Result<erased_downcast.Square, std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>>::Ok(move _8);
+        [M M M W] {} drop(_4);  // elided
+        [M M D W] {} goto -> bb5;
+    }
+
+    bb7: {
+        [M M D D] {} drop(_1);  // elided
+        [D M D D] {} return;
+    }
+
+    bb8: {
+        [M M D W] {} _9 = copy (_7 as Ok).0;
+        [M M D W] {} goto -> bb10;
+    }
+
+    bb9: {
+        [M M D W] {} goto -> bb11;
+    }
+
+    bb10: {
+        [M M D W] {} _0 = copy _9.s;
+        [M M D W] {} drop(_7);  // static
+        [M M D D] {} goto -> bb7;
+    }
+
+    bb11: {
+        [M M D W] {} _0 = const 0: Int;
+        [M M D W] {} drop(_7);  // static
+        [M M D D] {} goto -> bb7;
+    }
+}
+
+fn erased_downcast.main() {
+    place _1: std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>;  // b
+    place _3: std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>;  // _3
+    place _8: std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>;  // _8
+    place _10: std.taskgroup.TaskGroup;  // group
+    place _11: std.taskgroup.TaskGroup;  // _11
+    place _12: std.taskgroup.Task<Int>;  // t
+    place _14: std.taskgroup.Task<Int>;  // _14
+    loan L0: shared _1;  // argument at 52:21
+    loan L1: shared _10;  // argument at 56:13
+    loan L2: shared _10;  // handle at 56:13
+    loan L3: shared _12;  // argument at 57:13
+
+    bb0: {
+        [U U U U U U U] {} _2 = erased_downcast.Circle { r: const 7: Int };
+        [U U U U U U U] {} _3 = erase(move _2 as std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>);
+        [U W U U U U U] {} _1 = move _3;
+        [W M U U U U U] {} _4 = ref(shared, _1);
+        [W M U U U U U] {L0} _5 = call erased_downcast.is_circle(b: &std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>) [move _4] -> [return: bb1];
+    }
+
+    bb1: {
+        [W M U U U U U] {} call builtin print [copy _5] -> [return: bb2];
+    }
+
+    bb2: {
+        [W M U U U U U] {} _6 = call erased_downcast.circle_area(b: std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>) [move _1] -> [return: bb3];
+    }
+
+    bb3: {
+        [M M U U U U U] {} call builtin print [copy _6] -> [return: bb4];
+    }
+
+    bb4: {
+        [M M U U U U U] {} _7 = erased_downcast.Square { s: const 2: Int };
+        [M M U U U U U] {} _8 = erase(move _7 as std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>);
+        [M M W U U U U] {} _9 = call erased_downcast.circle_area(b: std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>) [move _8] -> [return: bb5];
+    }
+
+    bb5: {
+        [M M M U U U U] {} call builtin print [copy _9] -> [return: bb6];
+    }
+
+    bb6: {
+        [M M M U U U U] {} _11 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb7];
+    }
+
+    bb7: {
+        [M M M U W U U] {} _10 = move _11;
+        [M M M W M U U] {} _13 = ref(shared, _10);
+        [M M M W M U U] {L1} _14 = spawn group erased_downcast.in_task() [move _13] -> [return: bb8];
+    }
+
+    bb8: {
+        [M M M W M U W] {L2} _12 = move _14;
+        [M M M W M W M] {L2} _15 = ref(shared, _12);
+        [M M M W M W M] {L3} _16 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _15] -> [return: bb9] suspends;
+    }
+
+    bb9: {
+        [M M M W M W M] {} drop(_12);  // static
+        [M M M W M D M] {} drop(_10);  // static
+        [M M M D M D M] {} drop(_1);  // elided
+        [D M M D M D M] {} return;
+    }
+}

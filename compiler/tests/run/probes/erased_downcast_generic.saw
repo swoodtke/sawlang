@@ -1,0 +1,40 @@
+// probe: stated
+// about: an erased box answers for the instance it was made from: one generic at two type arguments, a const argument and the constant it names, a nested argument, and a type parameter erased in one generic and asked for in another (SL-745)
+// speeds: -O0 -O2
+// leaks: none
+// prints: int true false false
+// prints: u8 false true false
+// prints: ring4 false false true
+// prints: ring8 false false false
+// prints: computed true
+// prints: nested true false
+// prints: generic true false
+static FOUR: Int = 2 + 2
+struct Failure<T> { value: T }
+extension Failure<T: Send>: Error {
+    func format(&self, into: &var StringBuilder) { try! into.append("failure") }
+}
+struct Ring<const N: Int> { slots: [UInt8; N] }
+extension Ring<const N: Int>: Error {
+    func format(&self, into: &var StringBuilder) { try! into.append("ring") }
+}
+
+func hide<T: Error>(e: T) -> Box<any Error> { Box<any Error>.make(move e) }
+func holds<T: Error>(e: &Box<any Error>) -> Bool { e.is<T>() }
+
+func show(name: String, e: &Box<any Error>) {
+    print("{name} {e.is<Failure<Int>>()} {e.is<Failure<UInt8>>()} {e.is<Ring<4>>()}")
+}
+
+func main() {
+    show("int", &hide(Failure(value: 3)))
+    show("u8", &hide(Failure(value: 3u8)))
+    show("ring4", &hide(Ring<4>(slots: [0; 4])))
+    show("ring8", &hide(Ring<8>(slots: [0; 8])))
+    let r = hide(Ring<4>(slots: [0; 4]))
+    print("computed {r.is<Ring<FOUR>>()}")
+    let n = hide(Failure(value: Failure(value: 3)))
+    print("nested {n.is<Failure<Failure<Int>>>()} {n.is<Failure<Int>>()}")
+    let g = hide(Failure(value: 3))
+    print("generic {holds<Failure<Int>>(&g)} {holds<Failure<UInt8>>(&g)}")
+}

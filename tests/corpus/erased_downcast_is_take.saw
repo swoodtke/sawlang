@@ -1,12 +1,13 @@
-// Design 72: erased-box downcasting. `b.is<T>()` reads the vtable type-id and
-// compares (a borrow); `b.take<T>()` consumes the box, returning `Some(T)` on a
-// hit (payload moved out, shell freed) or `None` on a miss (box dropped).
+// Erased-box downcasting. `b.is<T>()` reads the vtable type-id and compares (a
+// borrow); `(move b).take<T>()` consumes the box, returning `Ok(T)` on a hit
+// (payload moved out, shell freed) or the same box in `Err` on a miss.
 // EXPECT: success
 // EXPECT-OUTPUT:
 // 1
 // 2
 // 7
 // 3
+// 5
 trait Shape { func area(&self) -> Int }
 struct Circle { r: Int }
 struct Square { s: Int }
@@ -19,17 +20,18 @@ func main() {
     if not b.is<Square>() { print(2) }      // 2 — id miss (borrow, box still live)
 
     // take on a hit: moves the Circle out
-    if let c = b.take<Circle>() {
-        print(c.area())                     // 7
-    } else {
-        print(999)
+    match (move b).take<Circle>() {
+        case Ok(c) -> print(c.area()),      // 7
+        case Err(_) -> print(999)
     }
 
-    // take on a miss: box dropped, None
+    // take on a miss: the box comes back in `Err`
     let b2 = Box<any Shape>.make(Square(s: 5))
-    if let _ = b2.take<Circle>() {
-        print(888)
-    } else {
-        print(3)                            // 3 — miss -> None
+    match (move b2).take<Circle>() {
+        case Ok(_) -> print(888),
+        case Err(back) -> {
+            print(3)                        // 3 — miss
+            print(back.area())              // 5 — the box is still the Square
+        }
     }
 }

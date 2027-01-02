@@ -1,0 +1,44 @@
+// Asking an erased box for its concrete type: `is` borrows it, `take` consumes
+// it and gives it back in `Err` on a miss.
+trait Shape: Send {
+    func area(&self) -> Int
+}
+
+struct Circle {
+    r: Int
+}
+
+struct Square {
+    s: Int
+}
+
+extension Circle: Shape {
+    func area(&self) -> Int { self.r }
+}
+
+extension Square: Shape {
+    func area(&self) -> Int { self.s }
+}
+
+func is_circle(b: &Box<any Shape>) -> Bool {
+    b.is<Circle>()
+}
+
+func circle_area(b: Box<any Shape>) -> Int {
+    match (move b).take<Circle>() {
+        case Ok(c) -> c.area(),
+        case Err(other) -> other.area()
+    }
+}
+
+func circle_or_up(b: Box<any Shape>) -> Result<Int, Box<any Shape>> {
+    let c = try (move b).take<Circle>()
+    c.r
+}
+
+func main() {
+    let b = Box<any Shape>.make(Circle(r: 7))
+    let _ = is_circle(&b)
+    let _ = circle_area(move b)
+    let _ = circle_or_up(Box<any Shape>.make(Square(s: 2)))
+}

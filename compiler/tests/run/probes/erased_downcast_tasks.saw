@@ -1,0 +1,77 @@
+// probe: stated
+// about: `take` in tasks: beside a suspension, in a task cancelled before it takes, one cancelled while the taken payload lives, one cancelled while the box of a miss lives, and a box a task gives back (SL-745)
+// speeds: -O0 -O2
+// leaks: none
+// prints: taken 1 cancelled false
+// prints: taken 2 cancelled true
+// prints: miss 3 cancelled true true
+// prints: miss 4 cancelled true true
+// prints: cancelled before 4
+// prints: joined true 5
+// prints: dropped 5
+import std.task.*
+
+static DROPPED: Atomic<Int> = Atomic(0)
+struct Res { id: Int, notes: Vector<Int> }
+extension Res: NoCopy { func deinit(&var self) { DROPPED.fetch_add(1) } }
+extension Res: Error { func format(&self, into: &var StringBuilder) { try! into.append("res") } }
+struct Other { n: Int }
+extension Other: Error { func format(&self, into: &var StringBuilder) { try! into.append("other") } }
+
+func fail(id: Int) -> Result<Int, Box<any Error>> {
+    yield_now()
+    return Res(id: id, notes: [id])
+}
+
+// `wait` parks the task until it is cancelled, before the take (`early`) or
+// while the box of a miss is held.
+func work(id: Int, wait: Bool, miss: Bool, early: Bool) {
+    match fail(id) {
+        case Ok(_) -> {},
+        case Err(e) -> {
+            if wait && early { while not cancelled() { yield_now() } }
+            if miss {
+                match (move e).take<Other>() {
+                    case Ok(_) -> print("wrong"),
+                    case Err(back) -> {
+                        if wait { while not cancelled() { yield_now() } }
+                        print("miss {id} cancelled {cancelled()} {back.is<Res>()}")
+                    }
+                }
+                return
+            }
+            match (move e).take<Res>() {
+                case Ok(r) -> {
+                    yield_now()
+                    print("taken {r.id} cancelled {cancelled()}")
+                    sleep(Duration.ms(1))
+                },
+                case Err(_) -> print("wrong")
+            }
+        }
+    }
+}
+
+func main() {
+    if true {
+        let group = TaskGroup()
+        let a = group.spawn(work(1, false, false, false))
+        let _ = a.join()
+        let b = group.spawn(work(2, true, false, false))
+        yield_now(); yield_now(); b.cancel()
+        let _ = b.join()
+        let c = group.spawn(work(3, true, true, false))
+        yield_now(); yield_now(); c.cancel()
+        let _ = c.join()
+        let early = group.spawn(work(4, true, true, true))
+        yield_now(); yield_now(); early.cancel()
+        let _ = early.join()
+        print("cancelled before 4")
+        let d = group.spawn(fail(5))
+        match d.join() {
+            case Ok(_) -> {},
+            case Err(e) -> { print("joined {e.is<Res>()}", terminator: ""); if let r = try? (move e).take<Res>() { print(" {r.id}") } }
+        }
+    }
+    print("dropped {DROPPED.load()}")
+}

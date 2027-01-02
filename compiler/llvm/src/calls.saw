@@ -13,6 +13,8 @@ import sawllvm.module.{LL_DFR_PLAIN, LlEmitter, ll_code_thunk_symbol, ll_is_scal
 import sawllvm.closures.{ll_dealloc_declaration}
 // For the extension writing `debug_artificial`.
 import sawllvm.debug.{LL_DEBUG_FIRST}
+// For the extension lowering a downcast.
+import sawllvm.erased.{ll_drop_nothing_symbol}
 import sawllvm.ops.{ll_pointer_cast}
 import sawllvm.places.{ll_local_slot}
 import sawllvm.render.{ll_spelled}
@@ -1789,6 +1791,10 @@ extension LlEmitter {
                 let dest = self.place_addr(&var mono, &var target, info.dest, node)
                 self.store(word, address, dest)
             }
+        } else if name.equals("erased_is") {
+            self.erased_is(&var mono, &var target, &info)
+        } else if name.equals("erased_take") {
+            self.erased_take(&var mono, &var target, &info)
         } else if name.equals("__saw_udiv32") || name.equals("__saw_urem32") {
             // The word division with no zero test: the bare instruction, so a
             // caller that has tested the divisor reaches no panic helper.

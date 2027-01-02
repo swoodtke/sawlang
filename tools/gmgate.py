@@ -31,7 +31,7 @@ it or refuses it by another rule, so the list cannot go stale silently.
 
 COVERAGE: ownership runs a program in 6 of its 6 categories, and 26 of its 26
 Stage 0 programs build; concurrency runs a program in 9 of its 9 categories,
-and 24 of its 25 Stage 0 programs build.
+and 25 of its 25 Stage 0 programs build.
 
 THE SELF-TEST. `gmgate_surplus_release.saw` releases one block twice. Before
 the lanes count, it must pass natively and fault under Guard Malloc; a lane
@@ -329,6 +329,9 @@ CONCURRENCY = (
             # An erased error boxed in a frame, rendered through its vtable
             # after the suspension, and its box torn down once.
             CORPUS + "erased_error_across_suspension.saw",
+            # An erased error in spawned tasks' results, taken out of its box
+            # or given back by a miss.
+            CORPUS + "erased_error_spawned_container_result.saw",
             CORPUS + "coro_try_propagate_suspending.saw",
             CORPUS + "conformance/K13_mt_sum_under_mutex.saw",
         ),
@@ -337,10 +340,7 @@ CONCURRENCY = (
             # String field.
             CORPUS + "coro_suspending_call_in_inline_catch.saw",
         ),
-        blocked=(
-            Blocked(CORPUS + "erased_error_spawned_container_result.saw", "slice.not-yet", "SL-745",
-                    "downcasting an erased box with `is` or `take` is not in the slice"),
-        )),
+        blocked=()),
     Category(
         "OS threads", "a capture moved into a thread's heap environment and a result handed back, each dropped once",
         # Stage 0 refuses `try! Thread.spawn` at parse (SL-765 Q1 (b)), so no

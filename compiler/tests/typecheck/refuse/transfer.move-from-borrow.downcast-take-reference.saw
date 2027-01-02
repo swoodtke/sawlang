@@ -1,0 +1,15 @@
+// refuses: transfer.move-from-borrow at 14:6
+// flags: --std-root std
+// `take` ends the box, which a reference does not own
+
+struct Code {
+    n: Int
+}
+
+extension Code: Error {
+    func format(&self, into: &var StringBuilder) { try! into.append("code") }
+}
+
+func code(e: &Box<any Error>) -> Bool {
+    (move e).take<Code>().is_ok()
+}

@@ -1,0 +1,33 @@
+// probe: stated
+// about: aliases around a downcast: a type parameter that stands for one asks for the type it names, and a box whose allocator is written as one is freed through the allocator it names (SL-745)
+// speeds: -O0 -O2
+// leaks: none
+// prints: asked true true
+// prints: taken 3
+// prints: pooled 4
+// prints: held 0
+static HELD: Atomic<Int> = Atomic(0)
+type UserId = Int
+type OrderId = Int
+struct Counted {}
+type Pool = Counted
+extension Counted: Allocator {
+    func alloc(&self, size: Int, align: Int) unsafe -> UnsafePointer<Int8>? { HELD.fetch_add(1); GlobalAllocator().alloc(size, align) }
+    func dealloc(&self, ptr: UnsafePointer<Int8>, size: Int, align: Int) unsafe { HELD.fetch_sub(1); GlobalAllocator().dealloc(ptr, size, align) }
+}
+struct Missing<T> { id: T }
+extension Missing<T: Send>: Error { func format(&self, into: &var StringBuilder) { try! into.append("missing") } }
+
+func asks<T: Error>(e: &Box<any Error>) -> Bool { e.is<T>() }
+func takes<T: Error>(e: Box<any Error>) -> Result<T, Box<any Error>> { (move e).take<T>() }
+func pooled(e: Box<any Error, Pool>) -> Int {
+    match (move e).take<Missing<Int>>() { case Ok(m) -> m.id, case Err(_) -> -1 }
+}
+
+func main() {
+    let e = Box<any Error>.make(Missing<UserId>(id: UserId(3)))
+    print("asked {asks<Missing<OrderId>>(&e)} {asks<Missing<Int>>(&e)}")
+    print("taken {(try! takes<Missing<OrderId>>(move e)).id as Int}")
+    print("pooled {pooled(Box<any Error, Pool>.make(Missing<Int>(id: 4)))}")
+    print("held {HELD.load()}")
+}

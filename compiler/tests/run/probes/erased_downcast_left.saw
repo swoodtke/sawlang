@@ -1,0 +1,6 @@
+// probe: module
+// about: a `Code` of the same bytes as the next module's, erased here and asked for here (SL-745)
+public struct Code { n: Int }
+extension Code: Error { public func format(&self, into: &var StringBuilder) { try! into.append("code") } }
+public func left_error() -> Box<any Error> { Box<any Error>.make(Code(n: 1)) }
+public func left_is(e: &Box<any Error>) -> Bool { e.is<Code>() }

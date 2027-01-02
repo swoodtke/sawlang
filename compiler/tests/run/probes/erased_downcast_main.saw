@@ -1,0 +1,18 @@
+// probe: stated
+// about: `main` returning `Result<Void, Box<any Error>>` handles one error it can tell apart with `try` over a `catch` and lets the next one end the process as the box it came in (SL-745)
+// speeds: -O0 -O2
+// prints: seen
+// prints: 0
+// stderr: error: busy
+// exits: 1
+import erased_downcast_store.{NotFound, fetch}
+
+func main() -> Result<Void, Box<any Error>> {
+    let n = try fetch("gone") catch {
+        let _missing = try (move error).take<NotFound>()
+        print("seen")
+        0
+    }
+    print(n)
+    print(try fetch("busy"))
+}

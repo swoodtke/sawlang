@@ -1,0 +1,7 @@
+// refuses: type.bound at 6:10
+// flags: --std-root std
+// a primitive has no boxed form, so no erased box holds one
+
+func check(e: &Box<any Printable>) -> Bool {
+    e.is<Int>()
+}

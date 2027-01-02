@@ -1,0 +1,11 @@
+// refuses: member.unknown at 10:7
+// flags: --std-root std
+// only a box of an existential is asked for its type: a box of a concrete type is that type
+
+struct Code {
+    n: Int
+}
+
+func check(e: &Box<Code>) -> Bool {
+    e.is<Code>()
+}

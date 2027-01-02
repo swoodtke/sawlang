@@ -1,0 +1,52 @@
+// probe: stated
+// about: an erased box asked for `Self` and for an associated type whose bound says it conforms: `S.Fail` of a parameter and of the trait's own `Self`, and one that an alias assigns, which asks for the type it names (SL-745)
+// speeds: -O0 -O2
+// leaks: none
+// prints: its own: io 8 true
+// prints: its own: net 9 true
+// prints: other: net 10 false
+// prints: its own: io 11 true
+// prints: by `Self`: true false
+struct Io { n: Int }
+extension Io: Error { func format(&self, into: &var StringBuilder) { try! into.append("io {self.n}") } }
+struct Net { n: Int }
+extension Net: NoCopy {}
+extension Net: Error { func format(&self, into: &var StringBuilder) { try! into.append("net {self.n}") } }
+type IoAlias = Io
+trait Known: Error { static func held(e: &Box<any Error>) -> Bool { e.is<Self>() } }
+extension Io: Known {}
+extension Net: Known {}
+
+trait Source {
+    type Fail: Error
+    func run(&self) -> Result<Int, Box<any Error>>
+    // The trait's own member, projected from `Self`.
+    func own(&self) -> Bool { match self.run() { case Ok(_) -> false, case Err(e) -> e.is<Self.Fail>() } }
+}
+struct A {}
+extension A: Source { type Fail = Io
+    func run(&self) -> Result<Int, Box<any Error>> { return Io(n: 8) } }
+struct B {}
+extension B: Source { type Fail = Net
+    func run(&self) -> Result<Int, Box<any Error>> { return Net(n: 9) } }
+struct C {}
+extension C: Source { type Fail = IoAlias
+    func run(&self) -> Result<Int, Box<any Error>> { return Net(n: 10) } }
+struct D {}
+extension D: Source { type Fail = IoAlias
+    func run(&self) -> Result<Int, Box<any Error>> { return Io(n: 11) } }
+func mine<S: Source>(s: &S) -> Result<String, Box<any Error>> {
+    match s.run() {
+        case Ok(n) -> "{n}",
+        case Err(e) -> { let own = try (move e).take<S.Fail>(); "its own: {own}" }
+    }
+}
+func text(r: Result<String, Box<any Error>>) -> String { match r { case Ok(s) -> s, case Err(e) -> "other: {e}" } }
+func main() {
+    print("{text(mine(&A()))} {A().own()}")
+    print("{text(mine(&B()))} {B().own()}")
+    print("{text(mine(&C()))} {C().own()}")
+    print("{text(mine(&D()))} {D().own()}")
+    let e = Box<any Error>.make(Io(n: 1))
+    print("by `Self`: {Io.held(&e)} {Net.held(&e)}")
+}

@@ -1,0 +1,47 @@
+// Conformance row V268 — an erased box answers only for the type it was made from
+//
+// One generic at two arguments, a const argument and the constant it names, and two types of
+// one shape each get their own answer: `is<T>()` is true for the type that was
+// erased and false for every other, and a `take` of another type gives the box back whole.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// int true false false
+// u8 false true false
+// ring4 false false true
+// computed true
+// two codes false true
+// miss gives the box back true
+static FOUR: Int = 2 + 2
+struct Failure<T> { value: T }
+extension Failure<T: Send>: Error {
+    func format(&self, into: &var StringBuilder) { try! into.append("failure") }
+}
+struct Ring<const N: Int> { slots: [UInt8; N] }
+extension Ring<const N: Int>: Error {
+    func format(&self, into: &var StringBuilder) { try! into.append("ring") }
+}
+
+struct Code { n: Int }
+extension Code: Error { func format(&self, into: &var StringBuilder) { try! into.append("code") } }
+struct Fault { n: Int }
+extension Fault: Error { func format(&self, into: &var StringBuilder) { try! into.append("code") } }
+
+func hide<T: Error>(e: T) -> Box<any Error> { Box<any Error>.make(move e) }
+
+func show(name: String, e: &Box<any Error>) {
+    print("{name} {e.is<Failure<Int>>()} {e.is<Failure<UInt8>>()} {e.is<Ring<4>>()}")
+}
+
+func main() {
+    show("int", &hide(Failure(value: 3)))
+    show("u8", &hide(Failure(value: 3u8)))
+    show("ring4", &hide(Ring<4>(slots: [0; 4])))
+    let r = hide(Ring<4>(slots: [0; 4]))
+    print("computed {r.is<Ring<FOUR>>()}")
+    let c = hide(Fault(n: 1))
+    print("two codes {c.is<Code>()} {c.is<Fault>()}")
+    match (move c).take<Code>() {
+        case Ok(_) -> print("wrong"),
+        case Err(back) -> print("miss gives the box back {back.is<Fault>()}")
+    }
+}

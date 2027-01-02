@@ -1,0 +1,18 @@
+// refuses: capture.escaping-consume at 16:28
+// flags: --std-root std
+// an escaping closure's environment frees its captures again, so its body may
+// not end the box it captured
+
+struct Code {
+    n: Int
+}
+
+extension Code: Error {
+    func format(&self, into: &var StringBuilder) { try! into.append("code") }
+}
+
+func main() {
+    let e = Box<any Error>.make(Code(n: 1))
+    let f = { [move e] in (move e).take<Code>().is_ok() }
+    let _ = f()
+}

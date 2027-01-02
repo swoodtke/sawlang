@@ -13007,13 +13007,6 @@ extension TcProgram {
                        text: &String, args: &TcArgs) -> Int {
         let leaf = self.res.first_leaf(callee)
         let boxed = x != t
-        if boxed && (text.equals("is") || text.equals("take")) {
-            self.set_use(base, TcUse.Borrow)
-            self.type_args_alone(&args)
-            self.not_yet(e, "downcasting an erased box with `is` or `take` (SL-745)", instead: "give what must be told apart an enum, and `match` it")
-            let poisoned = self.error_type
-            return self.set_type(e, poisoned, false)
-        }
         let tr = self.types.ty(x).decl
         if self.object_safety_reason(tr).len() > 0 {
             self.set_use(base, TcUse.Borrow)
@@ -13031,6 +13024,14 @@ extension TcProgram {
                 try! cands.push(TcCand(decl: req, kind: TcCandKind.Function, member: -1, owner: x))
             }
         }
+        // A requirement takes no type parameters of its own, so a call that
+        // writes a type argument can only be the box's own downcast.
+        if boxed && (text.equals("is") || text.equals("take")) {
+            let written = self.explicit_type_args(callee)
+            if written.len() > 0 || cands.len() == 0 {
+                return self.downcast_call(e, callee, base, inner, t, x, &text, &written, &args)
+            }
+        }
         if cands.len() == 0 {
             self.set_use(base, TcUse.Borrow)
             self.type_args_alone(&args)
@@ -13046,6 +13047,100 @@ extension TcProgram {
         }
         let explicit = self.explicit_type_args(callee)
         self.resolve_call(e, &cands, &args, &explicit, base, TC_WANT_NONE)
+    }
+
+    // `b.is<T>()` and `(move b).take<T>()` on an erased box of type `t`,
+    // whose existential is `x` (spec, Downcasting): whether the payload is a
+    // `T`, which borrows the box, and the payload in an `Ok`, which consumes
+    // the box and gives it back, whole, in the `Err` of a miss. The one type
+    // argument, of `written`, is a type the box could hold.
+    func downcast_call(&var self, e: Int, callee: Int, base: Int, inner: Int, t: Int, x: Int, text: &String,
+                       written: &Vector<Int>, args: &TcArgs) -> Int {
+        let takes = text.equals("take")
+        var sound = true
+        if args.values.len() > 0 {
+            self.refuse(e, "call.arity", "`{text}` takes no arguments: the type asked for is its type argument, as `{text}<T>()`")
+            self.type_args_alone(&args)
+            sound = false
+        }
+        var asked = self.error_type
+        if written.len() != 1 {
+            self.refuse(self.res.first_leaf(callee), "type.arity",
+                        "`{text}` takes one type argument, the concrete type asked for, as `{text}<T>()`")
+            sound = false
+        } else {
+            asked = written[0]
+        }
+        if self.has_error(asked) {
+            sound = false
+        } else if not self.could_be_erased(asked, x) {
+            let nodes = self.written_argument_nodes(callee)
+            let tr = self.res.decl_path(self.types.ty(x).decl)
+            if self.kind_of(asked) == TcKind.Param {
+                let name = self.type_text(asked)
+                self.refuse(nodes[0], "type.bound",
+                            "`{name}` is a type parameter no bound says conforms to `{tr}`, so no `any {tr}` is known to hold one: add the bound, as `<{name}: {tr}>`")
+            } else if self.kind_of(asked) == TcKind.Projection {
+                let member = self.name_text(self.res.decls[self.types.ty(asked).decl].name)
+                self.refuse(nodes[0], "type.bound",
+                            "`{self.type_text(asked)}` is an associated type no bound says conforms to `{tr}`, so no `any {tr}` is known to hold one: declare it with the bound, as `type {member}: {tr}`")
+            } else {
+                self.refuse(nodes[0], "type.bound",
+                            "`{self.type_text(asked)}` is not a concrete type conforming to `{tr}`, so no `any {tr}` holds one")
+            }
+            sound = false
+        } else if self.representation(asked) != asked {
+            // A box holds the type an alias names, since one generic at both
+            // is one instance; answering for the alias would let a value
+            // enter it unconstructed.
+            let named = self.representation(asked)
+            self.refuse(self.written_argument_nodes(callee)[0], "type.alias-downcast",
+                        "`{self.type_text(asked)}` names an alias, which an erased box does not tell from the type it names: ask for `{self.type_text(named)}`")
+            sound = false
+        }
+        if inner >= 0 {
+            self.add_adjust(base, TcAdjustKind.Deref, inner)
+        }
+        if takes {
+            let nodes = self.written_argument_nodes(callee)
+            let spelled = if nodes.len() > 0 { self.text(self.current, nodes[0]) } else { "T" }
+            self.receive_consumed(base, "take<{spelled}>")
+        } else {
+            let r = self.mk_ref(false, t)
+            self.add_adjust(base, TcAdjustKind.Borrow, r)
+            self.set_use(base, TcUse.Borrow)
+        }
+        if not sound {
+            let poisoned = self.error_type
+            return self.set_type(e, poisoned, false)
+        }
+        self.record_builtin(e, -1, TcRole.Builtin, if takes { "erased_take" } else { "erased_is" })
+        let at = self.call_at[e]
+        var c = self.calls[at]
+        c.owner = t
+        self.calls[at] = c
+        let result = if takes { self.mk_result(asked, t) } else { self.bool_type() }
+        self.set_type(e, result, false)
+    }
+
+    // Whether an erasure into existential `x` could have been of type `t`: a
+    // struct or an enum that conforms to `x`'s trait, or a type parameter or
+    // an associated type whose bounds say so. A primitive has no boxed form
+    // (`refuse_primitive_erasure`).
+    func could_be_erased(&var self, t: Int, x: Int) -> Bool {
+        let kind = self.kind_of(t)
+        if kind != TcKind.Nominal && kind != TcKind.Param && kind != TcKind.SelfType && kind != TcKind.Projection {
+            return false
+        }
+        let d = self.nominal_decl(t)
+        if d >= 0 && (self.is_primitive_decl(d) || d == self.known.string) {
+            return false
+        }
+        let env = self.current_decl
+        let ext = self.current_ext
+        let viewer = self.current
+        let in_test = self.current_test
+        self.satisfies(t, self.types.ty(x).decl, env, ext, viewer, in_test)
     }
 
     // A `deinit` runs once, where its value's scope ends or a consuming
@@ -17908,28 +18003,37 @@ extension TcProgram {
         self.cand_subst(at)
     }
 
+    // THE CONSUMED RECEIVER: `receiver` taken by the consuming method `name`,
+    // refused where the call does not spell the transfer.
+    // ENTRY POINTS:
+    //     receive
+    //     downcast_call
+    func receive_consumed(&var self, receiver: Int, name: String) {
+        // A `?.` hop reads its payload in place, so only a temporary's
+        // payload is the hop's to give (spec, Optionals).
+        if self.reads_payload(receiver) && self.expr_place[receiver] {
+            self.set_use(receiver, TcUse.Copy)
+            self.refuse_chain_consume(receiver, name)
+            return
+        }
+        let spelled = self.has_alt(receiver, Alt.Expr_Move_Place)
+        let dotted = self.dotted_pointer(receiver)
+        if (dotted || (self.expr_place[receiver] && self.expr_use[receiver] == TcUse.Unused)) && not spelled {
+            // Both ends of a consuming call are marked: at every Copy
+            // tier the transfer is spelled at the call.
+            self.set_use(receiver, TcUse.Copy)
+            self.refuse_bare_consume(receiver, name)
+            return
+        }
+        self.consume(receiver)
+    }
+
     // A method's receiver: borrowed shared or exclusive as its signature
     // declares, or consumed by a `consumes` method. A `borrows` accessor's
     // borrow waits for its use site (`settle_places`).
     func receive(&var self, call: Int, receiver: Int, c: TcCand, sig: TcSig) {
         if (sig.effects & TC_EFFECT_CONSUMES) != 0 {
-            // A `?.` hop reads its payload in place, so only a temporary's
-            // payload is the hop's to give (spec, Optionals).
-            if self.reads_payload(receiver) && self.expr_place[receiver] {
-                self.set_use(receiver, TcUse.Copy)
-                self.refuse_chain_consume(receiver, c.decl)
-                return
-            }
-            let spelled = self.has_alt(receiver, Alt.Expr_Move_Place)
-            let dotted = self.dotted_pointer(receiver)
-            if (dotted || (self.expr_place[receiver] && self.expr_use[receiver] == TcUse.Unused)) && not spelled {
-                // Both ends of a consuming call are marked: at every Copy
-                // tier the transfer is spelled at the call.
-                self.set_use(receiver, TcUse.Copy)
-                self.refuse_bare_consume(receiver, c.decl)
-                return
-            }
-            self.consume(receiver)
+            self.receive_consumed(receiver, self.name_text(self.res.decls[c.decl].name))
             return
         }
         if (sig.effects & TC_EFFECT_BORROWS) != 0 {
@@ -22104,10 +22208,8 @@ extension TcProgram {
 
     // A bare call of a `consumes` method on a place (spec, `consumes`: "Both
     // ends are marked").
-    func refuse_bare_consume(&var self, receiver: Int, d: Int) {
+    func refuse_bare_consume(&var self, receiver: Int, name: String) {
         let m = self.current
-        let name_id = self.res.decls[d].name
-        let name = self.name_text(name_id)
         let pointer = self.pointee_receiver(receiver)
         if pointer >= 0 {
             let written = self.text(m, pointer)
@@ -22127,9 +22229,8 @@ extension TcProgram {
 
     // A `consumes` method called through a `?.` hop whose base is a place,
     // `base`: the hop never moves the payload out of it.
-    func refuse_chain_consume(&var self, base: Int, d: Int) {
+    func refuse_chain_consume(&var self, base: Int, name: String) {
         let m = self.current
-        let name = self.name_text(self.res.decls[d].name)
         let written = self.res.quoted_source(m, base)
         let taken = written.len() > 0 && self.hint_root(base).writable
         let moved = written.len() > 0 && self.owns_binding(base)

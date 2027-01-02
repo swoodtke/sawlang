@@ -1,0 +1,40 @@
+&Atomic<Int>: size 4 align 4 pointer
+&Int: size 4 align 4 pointer
+&Result<Int, Int>: size 4 align 4 pointer
+&String: size 4 align 4 pointer
+&UnsafeMutableInterior<Int>: size 4 align 4 pointer
+&any erased_downcast.Shape: size 8 align 4 record offsets 0 4
+&erased_downcast.Circle: size 4 align 4 pointer
+&erased_downcast.Square: size 4 align 4 pointer
+&std.alloc.GlobalAllocator: size 4 align 4 pointer
+&std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>: size 4 align 4 pointer
+&var Result<Int, Int>: size 4 align 4 pointer
+&var Result<Int, std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>>: size 4 align 4 pointer
+&var Result<erased_downcast.Circle, std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>>: size 4 align 4 pointer
+&var UInt32: size 4 align 4 pointer
+&var UInt64: size 4 align 4 pointer
+(Int, Bool): size 8 align 4 record offsets 0 4
+Bool: size 1 align 1 int
+FuncPointer<(UnsafePointer<Int8>, Int) unsafe sync -> Void>: size 4 align 4 pointer
+Int: size 4 align 4 int
+Int32: size 4 align 4 int
+Int64: size 8 align 8 int
+Never: size 0 align 1 zero
+Result<Int, Int>: size 8 align 4 enum tag 4, Ok=0 @4, Err=1 @4
+Result<Int, std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>>: size 12 align 4 enum tag 4, Ok=0 @4, Err=1 @4
+Result<erased_downcast.Circle, std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>>: size 12 align 4 enum tag 4, Ok=0 @4, Err=1 @4
+String: size 4 align 4 record offsets 0
+UInt: size 4 align 4 int
+UInt32: size 4 align 4 int
+UInt64: size 8 align 8 int
+UInt8: size 1 align 1 int
+UnsafePointer<Int8>: size 4 align 4 pointer
+UnsafePointer<Int8>?: size 8 align 4 optional tag 1, Some=1 @4, None=0
+UnsafePointer<Int>: size 4 align 4 pointer
+UnsafePointer<UInt8>: size 4 align 4 pointer
+Void: size 0 align 1 zero
+erased_downcast.Circle: size 4 align 4 record offsets 0
+erased_downcast.Square: size 4 align 4 record offsets 0
+std.atomic.LoadOrder: size 1 align 1 int tag 1, Relaxed=0, Acquire=1, SequentiallyConsistent=4
+std.atomic.MemoryOrder: size 1 align 1 int tag 1, Relaxed=0, Acquire=1, Release=2, AcquireRelease=3, SequentiallyConsistent=4
+std.box.Box<any erased_downcast.Shape, std.alloc.GlobalAllocator>: size 8 align 4 record offsets 0

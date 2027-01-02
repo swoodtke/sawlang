@@ -1508,6 +1508,15 @@ TEST_CASES = [
         "expect_clean_exit": True,
     },
     {
+        # `is` and `take` on an erased box over the case's own slab, which
+        # counts each chunk: no hidden allocation, and every chunk returned.
+        "name": "erased_downcast",
+        "expect_out": ["fs check %s=1" % name for name in (
+            "is_hit", "is_miss", "taken", "held_after_hit", "dropped_while_taken", "dropped_once",
+            "miss_gives_box_back", "held_after_miss", "dropped_not_on_miss", "dropped_on_miss", "held", "made")] + ["fs done erased_downcast ok"],
+        "expect_clean_exit": True,
+    },
+    {
         # Four `@section("saw_table")` statics nothing names, one also
         # `@export`ed, walked between the linker's `__start_`/`__stop_`
         # symbols: every placement survives the link and lies in the range.

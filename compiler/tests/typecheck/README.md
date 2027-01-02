@@ -993,7 +993,6 @@ Every body construct in the slice, and how it is typed:
 | a default of a type parameter's type that is no literal and no `None` | `slice.not-yet` (generic-default) |
 | a `??` whose fallback is wider than the optional's payload | `slice.not-yet` (coalesce-wider) |
 | constructing a builtin type no declaration writes an `init` for; `Atomic(v)`, `UnsafeMutableInterior(v)` and `UnsafeMemory<T, U>(a)` are their lang roles' positional constructions | `slice.not-yet`, under Stage 0's std only; no fixture runs under that root |
-| downcasting an erased box, `b.is<T>()` and `b.take<T>()` | `slice.not-yet` (erased-box-downcast) |
 | an `extern "C"` function whose signature holds an optional pointer, taken as a `FuncPointer` (SL-1549) | `slice.not-yet` (funcpointer-optional-extern) |
 
 ## The summary and check position matrices
@@ -1235,7 +1234,6 @@ refused wherever one is recorded. Under `refuse/`:
 | a requirement of a trait that is not object-safe | `erasure.not-object-safe` where the existential is written, the call adding nothing | erasure.not-object-safe |
 | `Box<any Trait>.make` of a value that does not conform, of a primitive | refused | type.mismatch.erase-box-make, erasure.primitive.box-string |
 | a value assigned into a `&var any Trait`'s referent, which would erase into a bare `any Trait` | refused | type.mismatch.erase-bare |
-| `b.is<T>()`, `b.take<T>()` on an erased box | `slice.not-yet` | slice.not-yet.erased-box-downcast |
 | a `&any Trait` parameter of a suspending function, dispatched on both sides of a suspension | allowed (SL-721's ruling): the frame holds the reference's two words | run probe erased_reference_across_suspension |
 | a write to that parameter's referent while the suspended frame holds it | driven: unreachable, since a drive parks its caller; spawned: refused by the borrow check, since the task's handle holds the referent until its join (SL:coroutines A8c); in one argument list beside the suspending call: refused as for a plain reference | borrowck's loan.write-while-shared.spawn-erased, loan.nested-call.erased-suspending |
 

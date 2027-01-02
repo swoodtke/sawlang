@@ -635,6 +635,8 @@ conformance/V261_pattern_payload_never_writes_a_let.saw	pass	judged by its own d
 conformance/V262_absent_lend_arm_holds_no_window.saw	pass	judged by its own directives	-
 conformance/V263_exclusive_getitem_reads_only_a_writable_root.saw	pass	judged by its own directives	mutability.immutable: `Counter.[]` takes `&var self`, so every read through it borrows its receiver exclusively; this use of `c[1]` would let its receiver be written, and `c` is a `let` binding, which
 conformance/V266_break_value_moves_copies_and_ends_once.saw	pass	judged by its own directives	-
+conformance/V267_erased_take_ends_the_box_once.saw	pass	judged by its own directives	-
+conformance/V268_erased_box_answers_for_its_own_type.saw	pass	judged by its own directives	-
 conformance/V26_copy_atomic_local.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `Atomic<Int>`, which is NoCopy, by value: only a Copy type copies silently; write `move a` to take it, or borrow it
 conformance/V27_atomic_field_no_policy.saw	pass	judged by its own directives	copy.undeclared-policy: `Holder` holds `Holder.n` of type `Atomic<Int>`, which is NoCopy, so it declares its own policy: `extension Holder: NoCopy {}`, or `@synthesize` an ExplicitCopy
 conformance/V28_atomic_holder_declares_nocopy.saw	pass	judged by its own directives	-
@@ -1137,14 +1139,14 @@ equatable_optional_field.saw	pass	judged by its own directives	-
 equatable_optional_string_synth.saw	pass	judged by its own directives	-
 equatable_synth_struct.saw	pass	judged by its own directives	-
 equatable_tuple.saw	pass	judged by its own directives	-
-erased_downcast_deinit_once.saw	refused	typecheck slice.not-yet	downcasting an erased box with `is` or `take` (SL-745) is not built yet: give what must be told apart an enum, and `match` it
-erased_downcast_error_retry.saw	refused	typecheck slice.not-yet	downcasting an erased box with `is` or `take` (SL-745) is not built yet: give what must be told apart an enum, and `match` it
-erased_downcast_generic.saw	refused	typecheck slice.not-yet	downcasting an erased box with `is` or `take` (SL-745) is not built yet: give what must be told apart an enum, and `match` it
-erased_downcast_is_take.saw	refused	typecheck slice.not-yet	downcasting an erased box with `is` or `take` (SL-745) is not built yet: give what must be told apart an enum, and `match` it
-erased_downcast_nonconforming_error.saw	refused	typecheck slice.not-yet	downcasting an erased box with `is` or `take` (SL-745) is not built yet: give what must be told apart an enum, and `match` it
-erased_downcast_use_after_take_error.saw	refused	typecheck slice.not-yet	downcasting an erased box with `is` or `take` (SL-745) is not built yet: give what must be told apart an enum, and `match` it
+erased_downcast_deinit_once.saw	pass	judged by its own directives	-
+erased_downcast_error_retry.saw	pass	judged by its own directives	-
+erased_downcast_generic.saw	pass	judged by its own directives	-
+erased_downcast_is_take.saw	pass	judged by its own directives	-
+erased_downcast_nonconforming_error.saw	pass	judged by its own directives	type.bound: `erased_downcast_nonconforming_error.NotShape` is not a concrete type conforming to `Shape`, so no `any Shape` holds one
+erased_downcast_use_after_take_error.saw	pass	judged by its own directives	move.use-after: `b` is used after it may have been moved (moved at 12:17); a moved value is gone until it is assigned again
 erased_error_across_suspension.saw	pass	judged by its own directives	-
-erased_error_spawned_container_result.saw	refused	typecheck slice.not-yet	downcasting an erased box with `is` or `take` (SL-745) is not built yet: give what must be told apart an enum, and `match` it
+erased_error_spawned_container_result.saw	pass	judged by its own directives	-
 erased_error_spawned_task.saw	pass	judged by its own directives	-
 erased_referent_takes_a_diverging_value.saw	pass	judged by its own directives	-
 erased_result_catch.saw	pass	judged by its own directives	-

@@ -61,7 +61,8 @@ PROBE_KINDS = ("stated", "panics")
 # comparison reads where it is, a slot a collection edit vacates, an element
 # a pattern that binds nothing looks at and may not free, a word a poll writes
 # for an event it took before the task the event was for ended, a wait of a
-# thread's that another reads as it looks for a deadlock).
+# thread's that another reads as it looks for a deadlock, a payload taken out
+# of an erased box whose allocation is freed in the same call).
 PROBE_PATTERNS = (
     "thread_*.saw",
     "coro_*.saw",
@@ -103,6 +104,7 @@ PROBE_PATTERNS = (
     "woken_*.saw",
     "latched_*.saw",
     "loop_value_*.saw",
+    "erased_downcast_*.saw",
 )
 INJECTOR = os.path.join(TESTS, "coro", "inject", "asan_inject.saw")
 BUILD_TIMEOUT = 600

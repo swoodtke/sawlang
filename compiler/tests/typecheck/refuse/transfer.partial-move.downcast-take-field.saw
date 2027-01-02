@@ -1,0 +1,21 @@
+// refuses: transfer.partial-move at 20:6
+// flags: --std-root std
+// `take` ends the whole box, which a field is only a part of
+
+struct Code {
+    n: Int
+}
+
+extension Code: Error {
+    func format(&self, into: &var StringBuilder) { try! into.append("code") }
+}
+
+struct Holder {
+    e: Box<any Error>
+}
+
+extension Holder: NoCopy {}
+
+func code(h: Holder) -> Bool {
+    (move h.e).take<Code>().is_ok()
+}

@@ -16,6 +16,9 @@ public static LL_MESSAGE_LIMIT: Int = 508
 // The words a vtable's header holds before its first slot (erased.saw).
 public static LL_VTABLE_HEADER: Int = 4
 
+// Which of them holds the concrete type's id.
+public static LL_VTABLE_TYPE_ID: Int = 3
+
 extension LlEmitter {
     // A fresh SSA name.
     public func fresh(&var self) -> String {

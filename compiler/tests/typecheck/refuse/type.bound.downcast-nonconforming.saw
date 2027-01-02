@@ -1,0 +1,11 @@
+// refuses: type.bound at 10:10
+// flags: --std-root std
+// downcasting an erased box to a type it could not hold
+
+struct Plain {
+    n: Int
+}
+
+func check(e: &Box<any Error>) -> Bool {
+    e.is<Plain>()
+}

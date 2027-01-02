@@ -5639,6 +5639,9 @@ extension MirProgram {
         if name.equals("__saw_deinit_in_place") {
             return self.deinit_in_place(e, t)
         }
+        if name.equals("erased_take") {
+            return self.erased_take(e, &c)
+        }
         let callee = self.tc.res.first_node_child(e)
         var all = Vector<Int>()
         var call = self.blank_call(MirCallKind.Builtin, e)
@@ -5686,6 +5689,9 @@ extension MirProgram {
                 let args = self.builtin_operands(e)
                 self.append_all(&var all, &args)
             }
+            if name.equals("erased_is") {
+                self.instantiate_erased(e, &var call)
+            }
         } else if name.equals("sizeof") || name.equals("alignof") {
             var types = Vector<Int>()
             let n = self.tc.child_count(callee)
@@ -5722,6 +5728,81 @@ extension MirProgram {
         let v = self.finish_call(call, t)
         self.close_argument_windows(mark)
         v
+    }
+
+    // The type argument downcast `e` writes on its head, as `call`'s.
+    func instantiate_erased(&var self, e: Int, call: &var MirCall) {
+        let callee = self.tc.res.first_node_child(e)
+        let base = self.tc.res.first_node_child(callee)
+        var types = Vector<Int>()
+        let n = self.tc.child_count(callee)
+        var k = 0
+        while k < n {
+            let child = self.tc.child(callee, k)
+            k = k + 1
+            if child != base && not self.tc.is_leaf(child) {
+                try! types.push(self.tc.node_types[child])
+            }
+        }
+        call.inst_first = self.push_types(&types)
+        call.inst_count = types.len()
+    }
+
+    // `(move b).take<T>()`: the box held, its type tested as `is` tests it,
+    // then on a match `Ok` of the payload, moved out by the builtin
+    // `erased_take`, which frees the allocation and runs no drop, and on a
+    // miss `Err` of the same box, moved whole. Each arm moves the box, so
+    // drop elaboration owes neither a drop, and the value in a missed box
+    // is dropped by whoever ends the `Err`.
+    func erased_take(&var self, e: Int, c: &TcCall) -> MirVal {
+        let t = self.tc.expr_types[e]
+        let base = self.tc.res.first_node_child(self.tc.res.first_node_child(e))
+        let o = self.operand(base)
+        let box = self.as_place(MirVal(operand: o), base)
+        var test = self.blank_call(MirCallKind.Builtin, e)
+        test.spelling = self.tc.res.intern("erased_is")
+        test.owner = c.owner
+        self.instantiate_erased(e, &var test)
+        var seen = Vector<Int>()
+        try! seen.push(self.temp_operand(self.rv_ref(false, box)))
+        test.arg_first = self.push_args(&seen)
+        test.arg_count = 1
+        let matched = self.finish_call(test, self.tc.bool_type())
+        let r = self.new_temp(t)
+        let hit = self.new_block()
+        let miss = self.new_block()
+        let join = self.new_block()
+        self.switch_bool(self.op_move(matched.place), hit, miss)
+        self.forget_temp(box)
+        let ok = self.result_case("Ok")
+        let err = self.result_case("Err")
+        self.enter(hit)
+        var take = self.blank_call(MirCallKind.Builtin, e)
+        take.spelling = c.spelling
+        take.owner = c.owner
+        self.instantiate_erased(e, &var take)
+        var moved = Vector<Int>()
+        try! moved.push(self.op_move(box))
+        take.arg_first = self.push_args(&moved)
+        take.arg_count = 1
+        let payload = self.finish_call(take, self.tc.arg_of(t, 0))
+        var parts = Vector<Int>()
+        try! parts.push(self.op_move(payload.place))
+        self.assign(self.place_local(r), self.rv_aggregate(MirAggregate.Case, ok, t, &parts))
+        // The MIR verifier wants every owned temporary dropped on each path,
+        // so the box's drop is written; the box is moved on both paths, so
+        // drop elaboration takes it out, and the drops golden
+        // `erased_downcast` holds that neither arm keeps one.
+        self.emit_drop(box)
+        self.goto(join)
+        self.enter(miss)
+        var given = Vector<Int>()
+        try! given.push(self.op_move(box))
+        self.assign(self.place_local(r), self.rv_aggregate(MirAggregate.Case, err, t, &given))
+        self.emit_drop(box)
+        self.goto(join)
+        self.enter(join)
+        MirVal(place: self.place_local(r), fresh: true)
     }
 
     // Slice method `e` (SL:borrowing §6): the arguments first, then the

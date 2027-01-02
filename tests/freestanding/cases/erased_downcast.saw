@@ -1,0 +1,64 @@
+// `is` and `take` on an erased box with no heap: the box's own slab counts what
+// it hands out, so a `take` that allocated, or left a chunk behind, shows.
+
+import fscore.*
+import std.slab.{SlabHead, slab_alloc, slab_dealloc}
+
+unsafe static var REGION: [Int64; 8] = [0; 8]
+static HEAD: SlabHead = SlabHead(bump: Atomic(0), free: Atomic(0))
+static HELD: Atomic<Int> = Atomic(0)
+static MADE: Atomic<Int> = Atomic(0)
+static DROPPED: Atomic<Int> = Atomic(0)
+
+struct Slab {}
+extension Slab: Allocator {
+    func alloc(&self, size: Int, align: Int) unsafe -> UnsafePointer<Int8>? {
+        HELD.fetch_add(1)
+        MADE.fetch_add(1)
+        slab_alloc((&var REGION) as UnsafePointer<Int8>, 4, 16, &HEAD)
+    }
+    func dealloc(&self, ptr: UnsafePointer<Int8>, size: Int, align: Int) unsafe {
+        HELD.fetch_sub(1)
+        slab_dealloc(ptr, &HEAD)
+    }
+}
+
+trait Fault { func code(&self) -> Int }
+struct Timeout { ticks: Int }
+extension Timeout: NoCopy { func deinit(&var self) { DROPPED.fetch_add(1) } }
+extension Timeout: Fault { func code(&self) -> Int { 1 } }
+struct Parity { line: Int }
+extension Parity: Fault { func code(&self) -> Int { 2 } }
+
+func timeout(ticks: Int) -> Box<any Fault, Slab> { Box<any Fault, Slab>.make(Timeout(ticks: ticks)) }
+
+@export("fs_main")
+func fs_main() unsafe {
+    if true {
+        let fault = timeout(40)
+        check("is_hit", fault.is<Timeout>())
+        check("is_miss", not fault.is<Parity>())
+        match (move fault).take<Timeout>() {
+            case Ok(t) -> {
+                check_value("taken", t.ticks, 40)
+                check_value("held_after_hit", HELD.load(), 0)
+                check_value("dropped_while_taken", DROPPED.load(), 0)
+            },
+            case Err(_) -> check("taken", false)
+        }
+        check_value("dropped_once", DROPPED.load(), 1)
+        let other = timeout(1)
+        match (move other).take<Parity>() {
+            case Ok(_) -> check("miss_gives_box_back", false),
+            case Err(given) -> {
+                check("miss_gives_box_back", given.is<Timeout>())
+                check_value("held_after_miss", HELD.load(), 1)
+                check_value("dropped_not_on_miss", DROPPED.load(), 1)
+            }
+        }
+        check_value("dropped_on_miss", DROPPED.load(), 2)
+    }
+    check_value("held", HELD.load(), 0)
+    check_value("made", MADE.load(), 2)
+    finish("erased_downcast")
+}

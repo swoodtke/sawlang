@@ -1,0 +1,12 @@
+// refuses: type.bound at 11:10
+// flags: --std-root std
+// message: declare it with the bound, as `type Fail: Error`
+// an associated type no bound says is an `Error` is not known to be held, and the message names the bound
+
+trait Source {
+    type Fail
+}
+
+func check<S: Source>(s: &S, e: &Box<any Error>) -> Bool {
+    e.is<S.Fail>()
+}

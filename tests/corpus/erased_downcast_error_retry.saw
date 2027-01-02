@@ -1,22 +1,29 @@
-// Design 72: the motivated case — recover a concrete error after erasure into
+// The motivated case: recover a concrete error after erasure into
 // `Box<any Error>` (retry-on-IoError). A `try`/catch or match binds the erased
-// box; `is`/`take` narrow it back to the concrete type to branch on.
+// box; `is`/`take` narrow it back to the concrete type to branch on, and a
+// `take` that misses hands the box back for the next question.
 // EXPECT: success
 // EXPECT-OUTPUT:
 // retry io 1
 // give up on parse 2
+// other: unknown
 struct IoErr { n: Int }
 struct ParseErr { n: Int }
+struct Unknown {}
 extension IoErr: Error {
     func format(&self, into: &var StringBuilder) { try! into.append("io") }
 }
 extension ParseErr: Error {
     func format(&self, into: &var StringBuilder) { try! into.append("parse") }
 }
+extension Unknown: Error {
+    func format(&self, into: &var StringBuilder) { try! into.append("unknown") }
+}
 
 func step(kind: Int) -> Result<Int, Box<any Error>> {
     if kind == 1 { return IoErr(n: kind) }
-    return ParseErr(n: kind)
+    if kind == 2 { return ParseErr(n: kind) }
+    return Unknown()
 }
 
 func handle(kind: Int) {
@@ -24,12 +31,14 @@ func handle(kind: Int) {
         case Ok(v) -> print(v),
         case Err(e) -> {
             if e.is<IoErr>() {
-                if let io = e.take<IoErr>() {
-                    print("retry io {io.n}")
+                match (move e).take<IoErr>() {
+                    case Ok(io) -> print("retry io {io.n}"),
+                    case Err(_) -> {}
                 }
             } else {
-                if let p = e.take<ParseErr>() {
-                    print("give up on parse {p.n}")
+                match (move e).take<ParseErr>() {
+                    case Ok(p) -> print("give up on parse {p.n}"),
+                    case Err(other) -> print("other: {other}")
                 }
             }
         }
@@ -39,4 +48,5 @@ func handle(kind: Int) {
 func main() {
     handle(1)       // IoErr -> retry io 1
     handle(2)       // ParseErr -> give up on parse 2
+    handle(3)       // neither: the miss is the same error
 }

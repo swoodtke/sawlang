@@ -62,7 +62,6 @@ last one it accepts and leaves out.
 
 | Feature | Issue | Write instead |
 |---|---|---|
-| `b.is<T>()`, `b.take<T>()` on a `Box<any Trait>` | SL-745 | an enum of the errors you need to tell apart |
 | one `try { }` block raising two error types | SL-680 | a block per type, or an inline `catch` |
 | `m[k, default: e]` | SL-990 | `m.get(k) ?? e`, then `m[k] = …` |
 | `extension S: Trait<Int>` (conforming to a generic trait) | SL-990 | an associated type |
@@ -576,6 +575,12 @@ func main() {
   `return`; match it with `case Ok(_)`.
 - When both payloads could take the value, name the variant:
   `Result<Int, Int>.Ok(value: n)`, `Result<Int, Int>.Err(error: n)`.
+- Tell an erased error apart with `e.is<NotFound>()`, which borrows, and get
+  it out with `(move e).take<NotFound>()`, a `Result<NotFound, Box<any Error>>`
+  that consumes the box: a miss is the same box in `Err`, untouched. So
+  `let busy = try (move error).take<Busy>()` handles `Busy` and sends any other
+  error on up, and nested `match`es ask for one type after another. An error
+  that was wrapped on its way up is its wrapper: take that and match it.
 - A leaf operation returns the narrowest error that is true of it
   (`AllocError`). A domain that mixes sources declares an enum carrying them,
   `case Alloc(e: AllocError)`. Domains share case names, never a common wrapper

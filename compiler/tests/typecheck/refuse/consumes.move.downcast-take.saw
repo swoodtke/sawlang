@@ -1,0 +1,13 @@
+// refuses: consumes.move at 13:40
+// flags: --std-root std
+// `take` consumes the box, so the call spells the transfer
+
+struct Code {
+    n: Int
+}
+
+extension Code: Error {
+    func format(&self, into: &var StringBuilder) { try! into.append("code") }
+}
+
+func code(e: Box<any Error>) -> Bool { e.take<Code>().is_ok() }

@@ -1,0 +1,14 @@
+// probe: panics
+// about: `try!` on a `take` that misses panics with the text of the error the box holds (SL-745)
+// speeds: -O0 -O2
+// prints: before
+// panics: busy
+import erased_downcast_store.{NotFound, fetch}
+
+func main() {
+    print("before")
+    match fetch("busy") {
+        case Ok(_) -> {},
+        case Err(e) -> { let _missing = try! (move e).take<NotFound>() }
+    }
+}

@@ -1083,6 +1083,10 @@ func coro_builtin_targets(coro: &CoroProgram, call: Int, out: &var CoroReachSet)
         }
         return
     }
+    if name.equals("erased_take") {
+        out.add(coro.mono.erased_dealloc(coro.mono.dp.bc.mir.tc.represented(c.owner)), CoroReachWhy.Runs, -1)
+        return
+    }
     if name.equals("Thread.spawn") {
         // The body and the thread's exit run on the new thread.
         let at = coro.mono.thread_spawn_at(call)
@@ -1117,7 +1121,7 @@ func coro_builtin_runs_nothing(name: String) -> Bool {
     if name.equals("init") || name.equals("len") || name.equals("swap") || name.equals("sizeof") {
         return true
     }
-    if name.equals("alignof") || name.equals("func_pointer_address") {
+    if name.equals("alignof") || name.equals("func_pointer_address") || name.equals("erased_is") {
         return true
     }
     if name.equals("__saw_udiv32") || name.equals("__saw_urem32") {

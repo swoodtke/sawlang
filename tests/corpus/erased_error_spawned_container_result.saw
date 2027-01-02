@@ -41,7 +41,10 @@ func code_of(n: Int) -> Int {
         case Ok(v) -> v.len(),
         case Err(e) -> {
             if e.is<MyErr>() {
-                if let m = e.take<MyErr>() { return m.code }
+                match (move e).take<MyErr>() {
+                    case Ok(m) -> { return m.code },
+                    case Err(_) -> {}
+                }
             }
             0
         }

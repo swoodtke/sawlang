@@ -1,0 +1,36 @@
+// probe: stated
+// about: an error wrapped on its way up is its wrapper in the box: `is<Part>()` is false, the wrapper is taken and matched, and the part erased afresh is a `Part` (SL-745)
+// speeds: -O0 -O2
+// leaks: none
+// prints: part false whole true
+// prints: reached gone
+// prints: part again true
+import erased_downcast_store.{NotFound}
+
+enum LoadError { case Store(e: NotFound), case Empty }
+extension LoadError: Error {
+    func format(&self, into: &var StringBuilder) {
+        match self { case Store(e) -> e.format(into: &var into), case Empty -> { try! into.append("empty") } }
+    }
+}
+func fetch_one(key: String) -> Result<Int, NotFound> { NotFound(key: key) }
+func load(key: String) -> Result<Int, LoadError> { try fetch_one(key) catch { return LoadError.Store(e: error) } }
+func app(key: String) -> Result<Int, Box<any Error>> { try load(key) }
+
+func main() {
+    match app("gone") {
+        case Ok(_) -> {},
+        case Err(e) -> {
+            print("part {e.is<NotFound>()} whole {e.is<LoadError>()}")
+            if let whole = try? (move e).take<LoadError>() {
+                match move whole {
+                    case Store(part) -> {
+                        print("reached {part.key}")
+                        print("part again {Box<any Error>.make(part).is<NotFound>()}")
+                    },
+                    case Empty -> {}
+                }
+            }
+        }
+    }
+}

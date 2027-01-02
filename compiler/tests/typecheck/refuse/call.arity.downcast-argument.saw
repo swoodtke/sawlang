@@ -1,0 +1,15 @@
+// refuses: call.arity at 14:5
+// flags: --std-root std
+// a downcast takes its type as a type argument and no value
+
+struct Code {
+    n: Int
+}
+
+extension Code: Error {
+    func format(&self, into: &var StringBuilder) { try! into.append("code") }
+}
+
+func check(e: &Box<any Error>) -> Bool {
+    e.is<Code>(1)
+}

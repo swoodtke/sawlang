@@ -1,0 +1,50 @@
+// refuses: coro.window-drives at 47:23
+// message: this call reaches the executor's sweep
+// message: `Driving.dealloc` → `drop glue std.taskgroup.TaskGroup`
+// `take` frees the box it ends, and this box's allocator tears a group down as it frees
+
+struct Io {
+    n: Int
+}
+
+extension Io: Error {
+    func format(&self, into: &var StringBuilder) { try! into.append("io") }
+}
+
+struct Boot {
+    count: Int
+}
+
+unsafe static var BOOT: Boot
+
+func boot_slot() unsafe sync borrows(sync, BOOT.count) -> &var Int {
+    lend BOOT.count
+}
+
+func member() -> Int {
+    borrow var c = boot_slot() {
+        c += 100
+    }
+    1
+}
+
+struct Driving {}
+
+extension Driving: Allocator {
+    func alloc(&self, size: Int, align: Int) unsafe -> UnsafePointer<Int8>? { GlobalAllocator().alloc(size, align) }
+    func dealloc(&self, ptr: UnsafePointer<Int8>, size: Int, align: Int) unsafe {
+        var g = TaskGroup()
+        let _ = g.spawn(member())
+        GlobalAllocator().dealloc(ptr, size, align)
+    }
+}
+
+func main() {
+    let e = Box<any Error, Driving>.make(Io(n: 4))
+    borrow var b = boot_slot() {
+        b = 1
+        // The first refusal is the call, the second the drop of a miss.
+        let n = match (move e).take<Io>() { case Ok(i) -> i.n, case Err(_) -> 0 }
+        b = n
+    }
+}

@@ -1,0 +1,31 @@
+// probe: module
+// about: the errors and the store the erased-downcast probes ask about (SL-745)
+public struct NotFound { key: String }
+
+extension NotFound: Error {
+    public func format(&self, into: &var StringBuilder) {
+        try! into.append("no `")
+        try! into.append(self.key)
+        try! into.append("`")
+    }
+}
+
+public struct Busy { retry_after: Int }
+
+extension Busy: Error {
+    public func format(&self, into: &var StringBuilder) { try! into.append("busy") }
+}
+
+public struct Other {}
+
+extension Other: Error {
+    public func format(&self, into: &var StringBuilder) { try! into.append("other") }
+}
+
+public func fetch(key: String) -> Result<Int, Box<any Error>> {
+    if key == "other" { return Other() }
+    if key == "gone" { return NotFound(key: key) }
+    if key == "busy" { return Busy(retry_after: 7) }
+    if key == "odd" { return AllocError(size: 1, align: 1) }
+    key.len()
+}

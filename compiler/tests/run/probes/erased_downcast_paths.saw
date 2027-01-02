@@ -1,0 +1,156 @@
+// probe: stated
+// about: every path of `is` and `take` on a box with an allocator of its own, each payload's `deinit` and each request and release of the allocator counted: a hit, a miss given back, the `Err` discarded, handed on by `try`, asked again, kept in a field, a size-zero value and a value that holds a box (SL-745)
+// speeds: -O0 -O2
+// leaks: none
+// prints: hit 1 | dropped 1
+// prints: miss 2 back true | dropped 0
+// prints: miss 2 ended | dropped 1
+// prints: is, then the box dies | dropped 1
+// prints: discarded hit | dropped 1
+// prints: discarded miss | dropped 1
+// prints: forced 5 | dropped 1
+// prints: guard 6 | dropped 1
+// prints: guard miss | dropped 1
+// prints: by try: still a Res true, dropped 0
+// prints: asked again 7 | dropped 1
+// prints: kept in a field true | dropped 0
+// prints: kept in a field ended | dropped 1
+// prints: temporary 8 | dropped 1
+// prints: loop 0 1 2 | dropped 3
+// prints: match taken 9 | dropped 1
+// prints: zero size | dropped 1
+// prints: zero size miss | dropped 1
+// prints: inner error: outer(res) | dropped 1
+// prints: inner miss | dropped 1
+// prints: enum text long enough to be on the heap, really
+// prints: requests 22 releases 22 bytes 0
+static REQUESTS: Atomic<Int> = Atomic(0)
+static RELEASES: Atomic<Int> = Atomic(0)
+static BYTES: Atomic<Int> = Atomic(0)
+static DROPPED: Atomic<Int> = Atomic(0)
+
+struct Counted {}
+extension Counted: Allocator {
+    func alloc(&self, size: Int, align: Int) unsafe -> UnsafePointer<Int8>? {
+        REQUESTS.fetch_add(1)
+        BYTES.fetch_add(size + align)
+        GlobalAllocator().alloc(size, align)
+    }
+    func dealloc(&self, ptr: UnsafePointer<Int8>, size: Int, align: Int) unsafe {
+        RELEASES.fetch_add(1)
+        BYTES.fetch_sub(size + align)
+        GlobalAllocator().dealloc(ptr, size, align)
+    }
+}
+
+struct Res { id: Int, notes: Vector<Int> }
+extension Res: NoCopy { func deinit(&var self) { DROPPED.fetch_add(1) } }
+extension Res: Error { func format(&self, into: &var StringBuilder) { try! into.append("res") } }
+
+struct Nothing {}
+extension Nothing: NoCopy { func deinit(&var self) { DROPPED.fetch_add(1) } }
+extension Nothing: Error { func format(&self, into: &var StringBuilder) { try! into.append("nothing") } }
+
+struct Outer: NoCopy { cause: Box<any Error, Counted> }
+extension Outer: Error {
+    func format(&self, into: &var StringBuilder) { try! into.append("outer("); self.cause.format(into: &var into); try! into.append(")") }
+}
+enum Mixed: NoCopy { case Text(s: String), case Deep(r: Res) }
+extension Mixed: Error { func format(&self, into: &var StringBuilder) { try! into.append("mixed") } }
+
+func boxed<T: Error>(value: T) -> Box<any Error, Counted> { Box<any Error, Counted>.make(move value) }
+
+func res(id: Int) -> Box<any Error, Counted> { boxed(Res(id: id, notes: [id, id])) }
+
+func dropped() {
+    print(" | dropped {DROPPED.load()}")
+    DROPPED.store(0)
+}
+
+func guarded(e: Box<any Error, Counted>) {
+    guard let r = try? (move e).take<Res>() else { print("guard miss", terminator: ""); return }
+    print("guard {r.id}", terminator: "")
+}
+
+// A miss goes on up inside the `Err`, still the box it was.
+func pass_on(e: Box<any Error, Counted>) -> Result<Void, Box<any Error, Counted>> {
+    let _nothing = try (move e).take<Nothing>()
+}
+
+struct Holder: NoCopy { last: Box<any Error, Counted>? }
+
+func main() {
+    if true {
+        let b = res(1)
+        match (move b).take<Res>() { case Ok(r) -> print("hit {r.id}", terminator: ""), case Err(_) -> print("wrong") }
+    }
+    dropped()
+    if true {
+        let b = res(2)
+        match (move b).take<Nothing>() {
+            case Ok(_) -> print("wrong"),
+            case Err(back) -> {
+                print("miss 2 back {back.is<Res>()}", terminator: "")
+                dropped()
+                print("miss 2 ended", terminator: "")
+            }
+        }
+    }
+    dropped()
+    if true { let b = res(3); if b.is<Res>() && not b.is<Nothing>() { print("is, then the box dies", terminator: "") } }
+    dropped()
+    print("discarded hit", terminator: ""); let _ = res(4).take<Res>(); dropped()
+    print("discarded miss", terminator: ""); let _ = res(4).take<Outer>(); dropped()
+    if true { let r = try! res(5).take<Res>(); print("forced {r.id}", terminator: "") }
+    dropped()
+    guarded(res(6)); dropped()
+    guarded(boxed(Nothing())); dropped()
+    match pass_on(res(7)) {
+        case Ok(_) -> print("wrong"),
+        case Err(e) -> {
+            print("by try: still a Res {e.is<Res>()}, dropped {DROPPED.load()}")
+            match (move e).take<Res>() { case Ok(r) -> { print("asked again {r.id}", terminator: "") }, case Err(_) -> print("wrong") }
+        }
+    }
+    dropped()
+    if true {
+        var h = Holder(last: None)
+        match res(7).take<Nothing>() {
+            case Ok(_) -> print("wrong"),
+            case Err(back) -> { h.last = move back }
+        }
+        print("kept in a field {h.last!.is<Res>()}", terminator: "")
+        dropped()
+        print("kept in a field ended", terminator: "")
+    }
+    dropped()
+    match res(8).take<Res>() { case Ok(r) -> print("temporary {r.id}", terminator: ""), case Err(_) -> print("wrong") }
+    dropped()
+    print("loop", terminator: "")
+    for i in 0..3 {
+        let b = res(i)
+        if let r = try? (move b).take<Res>() { print(" {r.id}", terminator: ""); if i == 1 { continue } }
+    }
+    dropped()
+    match res(9).take<Res>() { case Ok(r) -> print("match taken {r.id}", terminator: ""), case Err(_) -> print("wrong") }
+    dropped()
+    if let _n = try? boxed(Nothing()).take<Nothing>() { print("zero size", terminator: "") }
+    dropped()
+    match boxed(Nothing()).take<Res>() { case Ok(_) -> print("wrong"), case Err(_) -> print("zero size miss", terminator: "") }
+    dropped()
+    if true {
+        let b = boxed(Outer(cause: res(11)))
+        if let o = try? (move b).take<Outer>() { print("inner error: {o}", terminator: "") }
+    }
+    dropped()
+    if true {
+        let b = boxed(Outer(cause: res(12)))
+        if let _o = try? (move b).take<Nothing>() { print("wrong") } else { print("inner miss", terminator: "") }
+    }
+    dropped()
+    if true {
+        let b = boxed(Mixed.Text(s: "text long enough to be on the {"heap"}, really"))
+        if let m = try? (move b).take<Mixed>() { match move m { case Text(s) -> print("enum {s}"), case Deep(_) -> print("wrong") } }
+    }
+    print("requests {REQUESTS.load()} releases {RELEASES.load()} bytes {BYTES.load()}")
+}

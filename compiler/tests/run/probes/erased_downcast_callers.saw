@@ -1,0 +1,93 @@
+// probe: stated
+// about: `(move e).take<T>()` on a `Box<any Error>` as a caller writes it: a miss goes up through `try`, comes back out of a `match`, is asked for again, is chained over three types, and reads as an Optional through `try?` (SL-745)
+// speeds: -O0 -O2
+// leaks: none
+// prints: 4
+// prints: 7
+// prints: failed: no `gone`
+// prints: 4
+// prints: 0
+// prints: gave up: busy
+// prints: create gone
+// prints: wait 7
+// prints: no memory for 1
+// prints: failed: other
+// prints: some busy 7
+// prints: none
+import erased_downcast_store.{Busy, NotFound, fetch}
+
+// Waits out a busy store; every other error goes on up in the box it came in.
+func patient(key: String) -> Result<Int, Box<any Error>> {
+    try fetch(key) catch {
+        let busy = try (move error).take<Busy>()
+        busy.retry_after
+    }
+}
+
+func run() -> Result<Void, Box<any Error>> {
+    print(try patient("four"))
+    print(try patient("busy"))
+    print(try patient("gone"))
+}
+
+// The miss comes back out of the `match`, and is the same error.
+func size_or_zero(key: String) -> Result<Int, Box<any Error>> {
+    match fetch(key) {
+        case Ok(n) -> n,
+        case Err(e) -> {
+            match (move e).take<NotFound>() {
+                case Ok(_) -> { return 0 },
+                case Err(other) -> { return move other }
+            }
+        }
+    }
+}
+
+// One error, three types in turn: each miss is the box for the next ask.
+func report(key: String) {
+    match fetch(key) {
+        case Ok(n) -> print(n),
+        case Err(e) -> {
+            match (move e).take<NotFound>() {
+                case Ok(missing) -> print("create {missing.key}"),
+                case Err(not_found) -> match (move not_found).take<Busy>() {
+                    case Ok(busy) -> print("wait {busy.retry_after}"),
+                    case Err(not_busy) -> match (move not_busy).take<AllocError>() {
+                        case Ok(full) -> print("no memory for {full.size}"),
+                        case Err(other) -> print("failed: {other}")
+                    }
+                }
+            }
+        }
+    }
+}
+
+// `is` to ask, `try!` where the answer is known, `try?` where a miss is
+// no error: the box of a miss is destroyed with its error.
+func report_by_test(key: String) {
+    match fetch(key) {
+        case Ok(_) -> {},
+        case Err(e) -> {
+            if e.is<Busy>() {
+                let busy = try! (move e).take<Busy>()
+                print("some busy {busy.retry_after}")
+            } else if let busy = try? (move e).take<Busy>() {
+                print("wrong {busy.retry_after}")
+            } else {
+                print("none")
+            }
+        }
+    }
+}
+
+func main() {
+    try run() catch { print("failed: {error}") }
+    print(try! size_or_zero("four"))
+    print(try! size_or_zero("gone"))
+    match size_or_zero("busy") { case Ok(n) -> print(n), case Err(e) -> print("gave up: {e}") }
+    let keys: Vector<String> = ["gone", "busy", "odd"]
+    for key in keys { report(key) }
+    report("other")
+    report_by_test("busy")
+    report_by_test("gone")
+}

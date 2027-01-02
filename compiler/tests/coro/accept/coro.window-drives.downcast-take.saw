@@ -1,0 +1,32 @@
+// accepts: coro.window-drives
+// `is` and `take` on a box whose allocator runs no task, inside the window
+
+struct Io {
+    n: Int
+}
+
+extension Io: Error {
+    func format(&self, into: &var StringBuilder) { try! into.append("io") }
+}
+
+struct Boot {
+    count: Int
+}
+
+unsafe static var BOOT: Boot
+
+func boot_slot() unsafe sync borrows(sync, BOOT.count) -> &var Int {
+    lend BOOT.count
+}
+
+func main() {
+    let e = Box<any Error>.make(Io(n: 4))
+    borrow var b = boot_slot() {
+        if e.is<Io>() { b = 1 }
+        match (move e).take<Io>() {
+            case Ok(i) -> { b = b + i.n },
+            case Err(_) -> { b = -1 }
+        }
+        print(b)
+    }
+}

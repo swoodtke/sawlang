@@ -1,0 +1,8 @@
+// refuses: type.bound at 7:10
+// flags: --std-root std
+// message: add the bound, as `<T: Error>`
+// a type parameter no bound says is an `Error` is not known to be held, and the message names the bound
+
+func check<T>(e: &Box<any Error>) -> Bool {
+    e.is<T>()
+}

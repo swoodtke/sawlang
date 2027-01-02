@@ -1,0 +1,37 @@
+// probe: stated
+// about: what `take` and `is` accept beside the plain forms: a trait's own methods of those names, a bounded type parameter, a chain over an Optional box, a `sync` function and a closure that reads the box (SL-745)
+// speeds: -O0 -O2
+// leaks: none
+// prints: requirement take 3, requirement is true, downcast 3
+// prints: bounded true false
+// prints: chain Some(true)
+// prints: sync 5
+// prints: closure 6
+trait Tool {
+    func take(&self) -> Int
+    func is(&self) -> Bool
+}
+struct Hammer { n: Int }
+extension Hammer: Tool {
+    func take(&self) -> Int { self.n }
+    func is(&self) -> Bool { true }
+}
+struct Io { n: Int }
+extension Io: Error { func format(&self, into: &var StringBuilder) { try! into.append("io") } }
+
+func only<T: Error>(e: Box<any Error>) -> Result<T, Box<any Error>> { (move e).take<T>() }
+func number(e: Box<any Error>) sync -> Int {
+    match (move e).take<Io>() { case Ok(i) -> i.n, case Err(_) -> 0 }
+}
+func run(f: () -> Int) -> Int { f() }
+
+func main() {
+    let t = Box<any Tool>.make(Hammer(n: 3))
+    print("requirement take {t.take()}, requirement is {t.is()}, downcast {(try! (move t).take<Hammer>()).n}")
+    print("bounded {only<Io>(Box<any Error>.make(Io(n: 1))).is_ok()} {only<AllocError>(Box<any Error>.make(Io(n: 1))).is_ok()}")
+    let o: Box<any Error>? = Box<any Error>.make(Io(n: 1))
+    print("chain {if (o?.is<Io>()) == true { "Some(true)" } else { "?" }}")
+    print("sync {number(Box<any Error>.make(Io(n: 5)))}")
+    let e = Box<any Error>.make(Io(n: 6))
+    print("closure {run({ [&e] in if e.is<Io>() { 6 } else { 0 } })}")
+}

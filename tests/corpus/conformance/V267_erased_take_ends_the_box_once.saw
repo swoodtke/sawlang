@@ -1,0 +1,60 @@
+// Conformance row V267 — `(move b).take<T>()` ends the box once on every path
+//
+// A hit moves the value out to its new owner, which drops it once, and frees the box through
+// the box's own allocator. A miss gives the same box back in `Err`: the value is not dropped
+// there, nothing is freed and nothing is allocated, and whoever ends the `Err` drops the value
+// once and frees the box once. Every request of the allocator is released, and every value
+// says `gone` once.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// hit 1
+// gone 1
+// miss 2 back is Res true
+// gone 2
+// discarded miss
+// gone 3
+// asked again 4
+// gone 4
+// held 0
+trait Fault { func code(&self) -> Int }
+struct Res { id: Int }
+struct Other {}
+extension Res: Fault { func code(&self) -> Int { self.id } }
+extension Other: Fault { func code(&self) -> Int { 0 } }
+extension Res: NoCopy { func deinit(&var self) { print("gone {self.id}") } }
+
+static HELD: Atomic<Int> = Atomic(0)
+struct Counted {}
+extension Counted: Allocator {
+    func alloc(&self, size: Int, align: Int) unsafe -> UnsafePointer<Int8>? {
+        HELD.fetch_add(1)
+        GlobalAllocator().alloc(size, align)
+    }
+    func dealloc(&self, ptr: UnsafePointer<Int8>, size: Int, align: Int) unsafe {
+        HELD.fetch_sub(1)
+        GlobalAllocator().dealloc(ptr, size, align)
+    }
+}
+
+func fault(id: Int) -> Box<any Fault, Counted> { Box<any Fault, Counted>.make(Res(id: id)) }
+
+func main() {
+    match fault(1).take<Res>() {
+        case Ok(r) -> print("hit {r.id}"),
+        case Err(_) -> print("wrong")
+    }
+    match fault(2).take<Other>() {
+        case Ok(_) -> print("wrong"),
+        case Err(back) -> print("miss 2 back is Res {back.is<Res>()}")
+    }
+    print("discarded miss")
+    let _ = fault(3).take<Other>()
+    match fault(4).take<Other>() {
+        case Ok(_) -> print("wrong"),
+        case Err(back) -> match (move back).take<Res>() {
+            case Ok(r) -> print("asked again {r.id}"),
+            case Err(_) -> print("wrong")
+        }
+    }
+    print("held {HELD.load()}")
+}
