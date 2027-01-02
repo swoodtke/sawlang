@@ -79,6 +79,8 @@ struct Parameter: NoCopy {
     default: String?
     least: Int
     repeats: Bool
+    // Read as any other, and left out of the usage and the help text.
+    hidden: Bool
     // What is wrong with a word, or `None`.
     fault: (SystemText) escaping -> String?
 }
@@ -173,7 +175,7 @@ extension Arguments {
     }
 
     func add(&var self, shape: Shape, names: String, value_name: String, help: String, default: String?, least: Int, repeats: Bool,
-             fault: (SystemText) escaping -> String?) -> Int {
+             hidden: Bool, fault: (SystemText) escaping -> String?) -> Int {
         let id = NEXT_ID.fetch_add(1)
         let list = try! names.split(", ")
         for i in 0..list.len() {
@@ -186,22 +188,24 @@ extension Arguments {
             }
             for k in 0..i { if list[k] == list[i] { panic("arguments: {} is declared twice", list[i]) } }
         }
-        if shape_is_named(shape) { return self.push(id, shape, move list, value_name, help, default, least, repeats, fault) }
+        if shape_is_named(shape) { return self.push(id, shape, move list, value_name, help, default, least, repeats, hidden, fault) }
         if not self.commands.is_empty() { panic(both_kinds(list[0], self.commands[0].name)) }
         if self.rest_at().is_some() { panic("arguments: {} is declared after the rest, which takes every argument", list[0]) }
-        self.push(id, shape, move list, value_name, help, default, least, repeats, fault)
+        self.push(id, shape, move list, value_name, help, default, least, repeats, hidden, fault)
     }
 
     func push(&var self, id: Int, shape: Shape, list: Vector<String>, value_name: String, help: String, default: String?, least: Int,
-              repeats: Bool, fault: (SystemText) escaping -> String?) -> Int {
+              repeats: Bool, hidden: Bool, fault: (SystemText) escaping -> String?) -> Int {
         try! self.parameters.push(Parameter(id: id, shape: shape, names: move list, value_name: value_name, help: help, default: default,
-                                            least: least, repeats: repeats, fault: fault))
+                                            least: least, repeats: repeats, hidden: hidden, fault: fault))
         id
     }
 
     /// A switch, which is `true` when it is given.
-    public func flag(&var self, names: String, help: String) -> Argument<Bool> {
-        let id = self.add(Shape.Flag, names, "", help, None, 0, false, { _word in None })
+    ///
+    /// A `hidden` one is read as any other and is left out of the usage and the help text.
+    public func flag(&var self, names: String, help: String, hidden: Bool = false) -> Argument<Bool> {
+        let id = self.add(Shape.Flag, names, "", help, None, 0, false, hidden, { _word in None })
         Argument(read: { given in given.words.contains_key(&id) })
     }
 
@@ -210,25 +214,41 @@ extension Arguments {
     /// Given twice it is an error. So is a value that begins with `--`, or that is itself an option
     /// of this program: write `--name=VALUE` for one that is meant.
     public func option<T: ArgumentValue + Copy>(&var self, names: String, value: String, help: String, default: T) -> Argument<T> {
-        let id = self.add(Shape.Option, names, value, help, default.as_argument(), 0, false, { word in fault_of<T>(word) })
+        self.option<T>(names, value, help, default: default, hidden: false)
+    }
+
+    /// The same, left out of the usage and the help text when it is `hidden`.
+    public func option<T: ArgumentValue + Copy>(&var self, names: String, value: String, help: String, default: T,
+                                                hidden: Bool) -> Argument<T> {
+        let id = self.add(Shape.Option, names, value, help, default.as_argument(), 0, false, hidden, { word in fault_of<T>(word) })
         Argument(read: { given in if let word = given.last(id) { reader<T>(word) } else { default } })
     }
 
     /// An option with a value, which is `None` when it is not given.
     public func option<T: ArgumentValue>(&var self, names: String, value: String, help: String) -> Argument<T?> {
-        let id = self.add(Shape.Option, names, value, help, None, 0, false, { word in fault_of<T>(word) })
+        self.option<T>(names, value, help, hidden: false)
+    }
+
+    /// The same, left out of the usage and the help text when it is `hidden`.
+    public func option<T: ArgumentValue>(&var self, names: String, value: String, help: String, hidden: Bool) -> Argument<T?> {
+        let id = self.add(Shape.Option, names, value, help, None, 0, false, hidden, { word in fault_of<T>(word) })
         Argument(read: { given in if let word = given.last(id) { reader<T>(word) } else { None } })
     }
 
     /// An option that may be given again and again, whose values come in the order given.
     public func options<T: ArgumentValue>(&var self, names: String, value: String, help: String) -> Argument<Vector<T>> {
-        let id = self.add(Shape.Option, names, value, help, None, 0, true, { word in fault_of<T>(word) })
+        self.options<T>(names, value, help, hidden: false)
+    }
+
+    /// The same, left out of the usage and the help text when it is `hidden`.
+    public func options<T: ArgumentValue>(&var self, names: String, value: String, help: String, hidden: Bool) -> Argument<Vector<T>> {
+        let id = self.add(Shape.Option, names, value, help, None, 0, true, hidden, { word in fault_of<T>(word) })
         Argument(read: { given in given.all<T>(id) })
     }
 
     /// An argument by its place, which has to be given.
     public func positional<T: ArgumentValue>(&var self, name: String, help: String) -> Argument<T> {
-        let id = self.add(Shape.Positional, name, name, help, None, 1, false, { word in fault_of<T>(word) })
+        let id = self.add(Shape.Positional, name, name, help, None, 1, false, false, { word in fault_of<T>(word) })
         Argument(read: { given in
             guard let word = given.last(id) else { panic("arguments: {} was not given, since its command was not", name) }
             reader<T>(word)
@@ -237,20 +257,20 @@ extension Arguments {
 
     /// An argument by its place, which is `None` when it is not given.
     public func optional_positional<T: ArgumentValue>(&var self, name: String, help: String) -> Argument<T?> {
-        let id = self.add(Shape.Positional, name, name, help, None, 0, false, { word in fault_of<T>(word) })
+        let id = self.add(Shape.Positional, name, name, help, None, 0, false, false, { word in fault_of<T>(word) })
         Argument(read: { given in if let word = given.last(id) { reader<T>(word) } else { None } })
     }
 
     /// All arguments that are left, `least` at the least.
     public func positionals<T: ArgumentValue>(&var self, name: String, help: String, least: Int = 0) -> Argument<Vector<T>> {
-        let id = self.add(Shape.Positional, name, name, help, None, least, true, { word in fault_of<T>(word) })
+        let id = self.add(Shape.Positional, name, name, help, None, least, true, false, { word in fault_of<T>(word) })
         Argument(read: { given in given.all<T>(id) })
     }
 
     /// Everything from the first argument on, options among them, as `env` and `xargs` hand it to
     /// another program.
     public func rest(&var self, name: String, help: String) -> Argument<Vector<SystemText>> {
-        let id = self.add(Shape.Rest, name, name, help, None, 0, true, { _word in None })
+        let id = self.add(Shape.Rest, name, name, help, None, 0, true, false, { _word in None })
         Argument(read: { given in given.all<SystemText>(id) })
     }
 
@@ -451,6 +471,7 @@ extension Arguments {
         var line = "usage: {name}"
         var text = StringBuilder()
         for i in 0..self.parameters.len() {
+            if self.parameters[i].hidden { continue }
             let part = self.parameters[i].usage()
             if columns(line) + 1 + columns(part) > HELP_WIDTH {
                 try! text.append("{line}\n")
@@ -500,7 +521,7 @@ extension Arguments {
         }
         try! out.append("\nOptions:\n")
         for i in 0..self.parameters.len() {
-            if not self.parameters[i].shape_is_named() { continue }
+            if not self.parameters[i].shape_is_named() || self.parameters[i].hidden { continue }
             let names = self.parameters[i].names.join(", ")
             let left = if self.parameters[i].shape_is_option() { "{names} {self.parameters[i].value_name}" } else { names }
             let said = if let default = self.parameters[i].default { " (default {shown_default(default)})" } else { "" }

@@ -909,7 +909,7 @@ make toolchain
 ```
 
 `tools/toolchain.py` is the one place anything locates a sawlang artifact — the
-compiler, Blade, and the `imgformat`/`toml`/`semver`/`sha256` packages a consumer
+compiler, Blade, and the `arguments`/`imgformat`/`toml`/`semver`/`sha256` packages a consumer
 compiles against. `sos_runner.py` computed none of those paths by the time it
 left, which is what let it move to the sawos repository (238 unit 5) — where
 the language is somewhere else — unchanged.

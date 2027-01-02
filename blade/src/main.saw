@@ -36,82 +36,6 @@ func fail(message: String, code: Int32) {
 static EXIT_FAILURE: Int32 = 1
 
 // =============================================================================
-// Help and Version
-// =============================================================================
-
-func print_help() {
-    print("Blade - The Saw Package Manager")
-    print("")
-    print("Usage: blade <command> [options]")
-    print("")
-    print("Commands:")
-    print("  build       Compile the current project (honors Saw.lock)")
-    print("              --force rebuilds; --target <triple> cross-compiles")
-    print("              (up to date: no source, manifest, native unit and the headers it")
-    print("              includes, linker script and the scripts it INCLUDEs, tool (by path")
-    print("              and --version line), compiler, std, runtime or Blade itself changed,")
-    print("              the compiler's last three through `sawc --build-id`, or the version")
-    print("              for a compiler without it, and the ELF and image are there.")
-    print("              A system library's bytes and a tool changed in place at the same")
-    print("              version are not tracked: --force rebuilds)")
-    print("              --out-dir <dir> puts the build in <dir>, not .build/<target>")
-    print("              (Saw.lock, .blade/deps, sawc's caches and the object store stay")
-    print("              where they are)")
-    print("              An image's compiled Saw and C objects are kept in the object store,")
-    print("              which every output directory shares: $BLADE_CACHE_DIR, else")
-    print("              $XDG_CACHE_HOME/blade, else $HOME/.cache/blade. A build that takes one")
-    print("              prints `Linking <name> (object from the store)`. BLADE_CACHE_ENTRIES")
-    print("              bounds each kind (8192), BLADE_OBJECT_CACHE=off or SAWC_OBJECT_CACHE=off builds")
-    print("              without it, and --force compiles and replaces the entry")
-    print("              --linker-script <file> replaces [sos.<triple>] linker-script")
-    print("              (an image build only)")
-    print("              --target-cpu <name> replaces [sos.<triple>] target-cpu, for both")
-    print("              halves of the image (an image build only; sawc's table decides)")
-    print("              --target-features <list> replaces [sos.<triple>] target-features")
-    print("              for both halves (an image build only). The next word is the list")
-    print("              even when it starts with `-`: --target-features -dfpaccel, or")
-    print("              --target-features=-dfpaccel")
-    print("              --optimize size|speed|none replaces [package] optimize, the level of")
-    print("              the Saw half and of every package's C (test and run take it too)")
-    print("              --module-path NAME=DIR is passed to sawc, repeatable")
-    print("              --image FILE builds an image of this ordinary package over the runtime")
-    print("              FILE names ([sos] runtime = DIR, with target, linker-script and the")
-    print("              keys of a manifest's [sos]; paths relative to FILE), in --out-dir, else")
-    print("              .build/image/NAME (blade run, test and lint refuse it)")
-    print("  update      Re-resolve dependencies and rewrite Saw.lock")
-    print("  run         Build and run the project ([--optimize <level>] before the program's")
-    print("              own arguments; a leading -- ends Blade's words)")
-    print("  test        Compile and run the project's tests/ (--optimize <level>). Each test")
-    print("              program runs in a process group of its own and is stopped, with")
-    print("              everything it started, when it runs longer than --timeout DURATION")
-    print("              (10m: a number and s, m or h) or uses more than --memory SIZE (4GB:")
-    print("              a number and MB or GB); 0 is no limit. [test] timeout and memory in")
-    print("              Saw.toml set them, and the flags stand over the manifest")
-    print("  clean       Remove build output (--target <triple> for just one); .blade/deps stays")
-    print("  lint        Report lint findings in the package's entry and test files")
-    print("              ([lint] deny, warn and allow in Saw.toml set the categories; -W NAME and")
-    print("              -Wno-NAME follow them; exits 1 when it reports a finding). Typechecks")
-    print("              as `build` does: --target <triple> picks an [sos] machine and")
-    print("              --module-path NAME=DIR names a module the build supplies")
-    print("  fix         Apply the fix-its of the findings `lint` reports (--check reports")
-    print("              what would change and writes nothing; takes -W, --target and")
-    print("              --module-path like lint)")
-    print("  tree        Print the resolved dependency graph")
-    print("  project     Describe the package for a tool that checks its files (--json, which it")
-    print("              requires): its modules and its dependencies' by name and directory, its")
-    print("              targets, its [lint] table, and each dependency that is not on disk. It")
-    print("              fetches nothing; `sawc lint` and `sawc fix` run it")
-    print("  add <name>  Add a dependency (--path <dir> | --git <url> [--version <req>])")
-    print("  new <name>  Create a new Saw project")
-    print("  help [cmd]  Show this help message (cmd is one of the commands above)")
-    print("  version     Show version information")
-}
-
-func print_version() {
-    print("blade 0.1.0")
-}
-
-// =============================================================================
 // Project Creation
 // =============================================================================
 
@@ -218,139 +142,122 @@ func run_lint(fix: Bool, check: Bool, flags: &Vector<String>, options: &cli.Buil
 }
 
 func main() {
-    match cli.Cli.parse() {
-        case Ok(parsed_cli) -> {
-            match parsed_cli.command {
-                case Build(options) -> {
-                    match manifest.Manifest.load() {
-                        case Ok(m) -> {
-                            let b = builder.Builder(m: m, options: options.copy())
-                            match b.build(options.force) {
-                                case Ok(_) -> {},
-                                case Err(e) -> fail(e.message, e.exit_code)
-                            }
-                        },
-                        case Err(e) -> fail("{e}", EXIT_FAILURE)
+    let parsed_cli = cli.Cli.parse()
+    match parsed_cli.command {
+        case Build(options) -> {
+            match manifest.Manifest.load() {
+                case Ok(m) -> {
+                    let b = builder.Builder(m: m, options: options.copy())
+                    match b.build(options.force) {
+                        case Ok(_) -> {},
+                        case Err(e) -> fail(e.message, e.exit_code)
                     }
                 },
-                case Clean(target) -> {
-                    match manifest.Manifest.load() {
-                        case Ok(m) -> {
-                            let b = builder.Builder(m: m, target: target)
-                            match b.clean() {
-                                case Ok(_) -> {},
-                                case Err(e) -> fail(e.message, e.exit_code)
-                            }
-                        },
-                        case Err(e) -> fail("{e}", EXIT_FAILURE)
+                case Err(e) -> fail("{e}", EXIT_FAILURE)
+            }
+        },
+        case Clean(target) -> {
+            match manifest.Manifest.load() {
+                case Ok(m) -> {
+                    let b = builder.Builder(m: m, target: target)
+                    match b.clean() {
+                        case Ok(_) -> {},
+                        case Err(e) -> fail(e.message, e.exit_code)
                     }
                 },
-                case Update -> {
-                    match manifest.Manifest.load() {
-                        case Ok(m) -> {
-                            let b = builder.Builder(m: m)
-                            match b.update() {
-                                case Ok(_) -> {},
-                                case Err(e) -> fail(e.message, e.exit_code)
-                            }
-                        },
-                        case Err(e) -> fail("{e}", EXIT_FAILURE)
+                case Err(e) -> fail("{e}", EXIT_FAILURE)
+            }
+        },
+        case Update -> {
+            match manifest.Manifest.load() {
+                case Ok(m) -> {
+                    let b = builder.Builder(m: m)
+                    match b.update() {
+                        case Ok(_) -> {},
+                        case Err(e) -> fail(e.message, e.exit_code)
                     }
                 },
-                case Run(optimize, args) -> {
-                    match manifest.Manifest.load() {
-                        case Ok(m) -> {
-                            let b = builder.Builder(m: m, optimize: optimize)
-                            // `args` binds a payload inside `parsed_cli`, which
-                            // this match only borrows, so `move args` handed
-                            // `run` a vector `parsed_cli` still owned and both
-                            // released it (DF-288a). The argv vector is a
-                            // handful of retained strings; copy it.
-                            match b.run(args.copy()) {
-                                case Ok(_) -> {},
-                                case Err(e) -> fail(e.message, e.exit_code)
-                            }
-                        },
-                        case Err(e) -> fail("{e}", EXIT_FAILURE)
+                case Err(e) -> fail("{e}", EXIT_FAILURE)
+            }
+        },
+        case Run(optimize, args) -> {
+            match manifest.Manifest.load() {
+                case Ok(m) -> {
+                    let b = builder.Builder(m: m, optimize: optimize)
+                    // `args` binds a payload inside `parsed_cli`, which
+                    // this match only borrows, so `move args` handed
+                    // `run` a vector `parsed_cli` still owned and both
+                    // released it (DF-288a). The argv vector is a
+                    // handful of retained strings; copy it.
+                    match b.run(args.copy()) {
+                        case Ok(_) -> {},
+                        case Err(e) -> fail(e.message, e.exit_code)
                     }
                 },
-                case Test(optimize, timeout, memory) -> {
-                    match manifest.Manifest.load() {
-                        case Ok(m) -> {
-                            let t = tester.Tester(m: m, optimize: optimize, timeout: timeout, memory: memory)
-                            let code = t.run_all()
-                            exit(code as Int32)
-                        },
-                        case Err(e) -> {
-                            print("error: {e}")
-                            exit(1 as Int32)
-                        }
-                    }
+                case Err(e) -> fail("{e}", EXIT_FAILURE)
+            }
+        },
+        case Test(optimize, timeout, memory) -> {
+            match manifest.Manifest.load() {
+                case Ok(m) -> {
+                    let t = tester.Tester(m: m, optimize: optimize, timeout: timeout, memory: memory)
+                    let code = t.run_all()
+                    exit(code as Int32)
                 },
-                case Lint(flags, options) -> {
-                    run_lint(false, false, &flags, &options)
-                },
-                case Fix(check, flags, options) -> {
-                    run_lint(true, check, &flags, &options)
-                },
-                case Tree -> {
-                    match manifest.Manifest.load() {
-                        case Ok(m) -> {
-                            let b = builder.Builder(m: m)
-                            match b.tree() {
-                                case Ok(_) -> {},
-                                case Err(e) -> fail(e.message, e.exit_code)
-                            }
-                        },
-                        case Err(e) -> fail("{e}", EXIT_FAILURE)
-                    }
-                },
-                case Project -> {
-                    match manifest.Manifest.load() {
-                        case Ok(m) -> {
-                            match project.describe(&m) {
-                                case Ok(text) -> print(text),
-                                case Err(e) -> fail(e, EXIT_FAILURE)
-                            }
-                        },
-                        case Err(e) -> fail("{e}", EXIT_FAILURE)
-                    }
-                },
-                case Add(name, kind, loc, version) -> {
-                    match manifest.Manifest.load() {
-                        case Ok(m) -> {
-                            let b = builder.Builder(m: m)
-                            match b.add_dep(name, kind, loc, version) {
-                                case Ok(_) -> {},
-                                case Err(e) -> fail(e.message, e.exit_code)
-                            }
-                        },
-                        case Err(e) -> fail("{e}", EXIT_FAILURE)
-                    }
-                },
-                case New(name) -> {
-                    if create_new_project(name) != 0 {
-                        exit(EXIT_FAILURE)
-                    }
-                },
-                case Help -> {
-                    print_help()
-                },
-                case Version -> {
-                    print_version()
-                },
-                case Unknown(cmd) -> {
-                    print("error: unknown command `{cmd}`")
-                    print("")
-                    print_help()
-                    exit(EXIT_FAILURE)
+                case Err(e) -> {
+                    print("error: {e}")
+                    exit(1 as Int32)
                 }
             }
         },
-        case Err(e) -> {
-            print("error: {e.message}")
-            print_help()
-            exit(EXIT_FAILURE)
+        case Lint(flags, options) -> {
+            run_lint(false, false, &flags, &options)
+        },
+        case Fix(check, flags, options) -> {
+            run_lint(true, check, &flags, &options)
+        },
+        case Tree -> {
+            match manifest.Manifest.load() {
+                case Ok(m) -> {
+                    let b = builder.Builder(m: m)
+                    match b.tree() {
+                        case Ok(_) -> {},
+                        case Err(e) -> fail(e.message, e.exit_code)
+                    }
+                },
+                case Err(e) -> fail("{e}", EXIT_FAILURE)
+            }
+        },
+        case Project -> {
+            match manifest.Manifest.load() {
+                case Ok(m) -> {
+                    match project.describe(&m) {
+                        case Ok(text) -> print(text),
+                        case Err(e) -> fail(e, EXIT_FAILURE)
+                    }
+                },
+                case Err(e) -> fail("{e}", EXIT_FAILURE)
+            }
+        },
+        case Add(name, kind, loc, version) -> {
+            match manifest.Manifest.load() {
+                case Ok(m) -> {
+                    let b = builder.Builder(m: m)
+                    match b.add_dep(name, kind, loc, version) {
+                        case Ok(_) -> {},
+                        case Err(e) -> fail(e.message, e.exit_code)
+                    }
+                },
+                case Err(e) -> fail("{e}", EXIT_FAILURE)
+            }
+        },
+        case New(name) -> {
+            if create_new_project(name) != 0 {
+                exit(EXIT_FAILURE)
+            }
+        },
+        case Told(text) -> {
+            print(text, terminator: "")
         }
     }
 }

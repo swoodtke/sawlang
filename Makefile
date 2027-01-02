@@ -28,7 +28,8 @@ blade:
 		--module-path toml=libs/toml/src \
 		--module-path semver=libs/semver/src \
 		--module-path sha256=libs/sha256/src \
-		--module-path imgformat=libs/imgformat/src
+		--module-path imgformat=libs/imgformat/src \
+		--module-path arguments=libs/arguments/src
 
 install: blade
 	@mkdir -p $(PREFIX)

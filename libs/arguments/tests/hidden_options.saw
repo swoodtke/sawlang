@@ -1,0 +1,48 @@
+// A `hidden` option is read as any other and is left out of the usage line and the help text.
+import arguments.{Arguments}
+import std.path.{Path}
+import support.check.*
+
+func text_has(text: String, part: String) -> Bool { text.contains(part) }
+
+func main() {
+    var failed = 0
+    var arguments = Arguments("tool", "Tries the hidden options.")
+    let shown = arguments.flag("--shown", "in the text")
+    let secret = arguments.flag("-s, --secret", "not in the text", hidden: true)
+    let level = arguments.option("--level", "N", "a level", default: 3, hidden: true)
+    let name = arguments.option<String>("--name", "NAME", "a name", hidden: true)
+    let paths = arguments.options<Path>("--path", "DIR", "a directory", hidden: true)
+    let files = arguments.positionals<String>("FILE", "the files")
+
+    let words = line("--secret --level=7 --name x --path a --path b one")
+    if let given = given_of("read", &arguments, &words[..]) {
+        failed += holds("a hidden flag is read", given.value(secret))
+        failed += holds("a shown flag is not given", not given.value(shown))
+        failed += same("a hidden option's value", "{given.value(level)}", "7")
+        failed += same("a hidden option without default", given.value(name) ?? "-none-", "x")
+        failed += same("hidden options repeat", "{given.value(paths).len()}", "2")
+        failed += same("the argument is read", given.value(files)[0], "one")
+    }
+    let short = line("-s")
+    if let given = given_of("read short", &arguments, &short[..]) {
+        failed += holds("a hidden short name is read", given.value(secret))
+        failed += same("a hidden default", "{given.value(level)}", "3")
+    }
+
+    let help = arguments.help_text() ?? "-none-"
+    failed += holds("help shows the shown option", text_has(help, "--shown"))
+    failed += holds("help shows -h", text_has(help, "--help"))
+    let left_out: Vector<String> = ["--secret", "-s,", "--level", "--name", "--path", "not in the text", "a directory"]
+    for hidden in left_out {
+        failed += holds("help leaves out {hidden}", not text_has(help, hidden))
+    }
+    failed += same("usage line", help.substring(0, help.index_of("\n") ?? help.len()), "usage: tool [--shown] [FILE...]")
+
+    // A hidden option is still refused as any other when it is wrong.
+    failed += refused("hidden twice", &arguments, "--level 1 --level 2 a", "tool", "GivenTwice(--level)", "tool: --level is given twice")
+    failed += refused("hidden bad value", &arguments, "--level x a", "tool", "BadValue(--level, x, must be a whole number)",
+                      "tool: --level x: must be a whole number")
+    failed += refused("hidden needs a value", &arguments, "a --name", "tool", "MissingValue(--name)", "tool: --name needs a value")
+    finish("hidden_options", failed)
+}

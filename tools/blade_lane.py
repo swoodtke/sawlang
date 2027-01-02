@@ -10,7 +10,8 @@ Steps, each printed, the first failure ending the run:
      under libs/.
   4. The CPU and feature list Blade gives the C half of an Xtensa image equal
      the ones sawc writes for the Saw half (`--emit-ll`, no clang needed).
-  5. Blade refuses an unknown flag or word; `--module-path`, `--out-dir` and
+  5. Blade refuses an unknown option or word, with status 2 on standard error;
+     `--module-path`, `--out-dir` and
      `--linker-script` reach the build and its freshness check; `--target-cpu`
      replaces the manifest's CPU, rebuilds on a change and is refused when sawc does
      not take it.
@@ -135,13 +136,14 @@ BUILD_TIMEOUT_S = 900
 TEST_TIMEOUT_S = 900
 SMOKE_TIMEOUT_S = 300
 
-# Blade's own module path: its package and the three libraries it imports.
+# Blade's own module path: its package and the libraries it imports.
 MODULE_PATHS = (
     ("blade", os.path.join(BLADE_DIR, "src")),
     ("toml", os.path.join(LIBS_DIR, "toml", "src")),
     ("semver", os.path.join(LIBS_DIR, "semver", "src")),
     ("sha256", os.path.join(LIBS_DIR, "sha256", "src")),
     ("imgformat", os.path.join(LIBS_DIR, "imgformat", "src")),
+    ("arguments", os.path.join(LIBS_DIR, "arguments", "src")),
 )
 
 _build_lock = threading.Lock()
@@ -382,6 +384,24 @@ def run_blade(binary, args, cwd, env=None):
     return code, out
 
 
+def run_blade_streams(binary, args, cwd):
+    """(exit status, standard output, standard error) of `binary args` in `cwd`."""
+    try:
+        proc = child_groups.start([binary] + list(args), cwd=cwd, env=blade_environment(), stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
+    except OSError as e:
+        raise Failure("blade %s: %s" % (" ".join(args), e))
+    try:
+        out, err = proc.communicate(timeout=BUILD_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        child_groups.kill(proc)
+        proc.communicate()
+        raise Failure("blade %s timed out" % " ".join(args))
+    finally:
+        child_groups.forget(proc)
+    return proc.returncode, out or "", err or ""
+
+
 def blade_ok(binary, args, cwd, expect, env=None):
     """Run `blade args` expecting exit 0 and `expect` in the output; the output."""
     code, out = run_blade(binary, args, cwd, env)
@@ -408,29 +428,41 @@ def check_blade_refuses_unknown_words(binary=None):
     blade_ok(binary, ["new", "app"], work, "Created")
     package = os.path.join(work, "app")
     refusals = (
-        (["build", "--x"], "blade build: unknown flag `--x`"),
-        (["build", "--targt", "x"], "blade build: unknown flag `--targt`"),
-        (["build", "stray"], "blade build takes no arguments, got `stray`"),
-        (["build", "--target"], "blade build: `--target` requires a value"),
-        (["build", "--force", "--force"], "blade build: `--force` was given twice"),
-        (["build", "--module-path", "nonequals"], "blade build: `--module-path nonequals` must be NAME=DIR"),
+        (["build", "--x"], "blade build: no option --x"),
+        (["build", "--targt", "x"], "blade build: no option --targt"),
+        (["build", "stray"], "blade build: stray is one argument too many"),
+        (["build", "--target"], "blade build: --target needs a value"),
+        (["build", "--target", "a", "--target", "b"], "blade build: --target is given twice"),
+        (["build", "--module-path", "nonequals"], "blade build: --module-path nonequals: must be NAME=DIR"),
         (["build", "--module-path", "a=nodir"], "no such directory `nodir`"),
         (["build", "--linker-script", "x.ld"], "`--linker-script` applies to an image build"),
         (["build", "--target-cpu", "esp32"], "`--target-cpu` applies to an image build"),
-        (["clean", "--out-dir", "d"], "blade clean: unknown flag `--out-dir`"),
-        (["test", "--x"], "blade test: unknown flag `--x`"),
-        (["tree", "stray"], "blade tree takes no arguments, got `stray`"),
-        (["update", "--x"], "blade update: unknown flag `--x`"),
-        (["new", "a", "b"], "blade new: unexpected argument `b`"),
-        (["add", "dep"], "blade add requires --path <dir> or --git <url>"),
+        (["clean", "--out-dir", "d"], "blade clean: no option --out-dir"),
+        (["test", "--x"], "blade test: no option --x"),
+        (["tree", "stray"], "blade tree: stray is one argument too many"),
+        (["update", "--x"], "blade update: no option --x"),
+        (["new", "a", "b"], "blade new: b is one argument too many"),
+        (["add", "dep"], "blade add: give `--path DIR` or `--git URL`"),
+        (["nope"], "blade: no command nope"),
     )
     for args, text in refusals:
         print("blade: blade %s is refused" % " ".join(args), flush=True)
         blade_refused(binary, args, package, text)
     if os.path.exists(os.path.join(package, ".build")):
         raise Failure("a refused command left a .build directory")
-    print("blade: blade build --help prints the help", flush=True)
-    blade_ok(binary, ["build", "--help"], package, "--out-dir")
+    print("blade: a refused line ends with status 2, its words and the usage on standard error and nothing on standard output", flush=True)
+    for args in (["build", "--x"], ["add", "dep"], ["nope"]):
+        code, out, err = run_blade_streams(binary, args, package)
+        if code != 2 or out or not err.startswith("blade") or "\nusage: blade" not in err:
+            raise Failure("blade %s exited %s with stdout %r and stderr %r, not 2, nothing and the refusal with its usage"
+                          % (" ".join(args), code, out, err))
+    print("blade: blade build --help prints the help of build alone, on standard output, with status 0", flush=True)
+    code, out, err = run_blade_streams(binary, ["build", "--help"], package)
+    if code != 0 or err or not out.startswith("usage: blade build ") or "--out-dir" not in out or "--timeout" in out:
+        raise Failure("blade build --help exited %s with stdout %r and stderr %r" % (code, out, err))
+    code, again, err = run_blade_streams(binary, ["help", "build"], package)
+    if code != 0 or again != out:
+        raise Failure("blade help build does not say what blade build --help says: %r" % again)
     if os.path.exists(os.path.join(package, ".build")):
         raise Failure("`blade build --help` built something")
 
@@ -775,7 +807,7 @@ def check_blade_target_features_flag(binary=None):
                   "blade build: `--target-features +a,,+c`, which is not a feature list: entry 2 is empty")
     blade_refused(binary, flags + ["--target-features", "fp"], package,
                   "blade build: `--target-features fp`, which is not a feature list: entry `fp` does not start with")
-    blade_refused(binary, flags + ["--target-features", "--force"], package,
+    blade_refused(binary, flags + ["--target-features=--force"], package,
                   "blade build: `--target-features --force`, which is not a feature list: entry `--force` is not `+NAME` or `-NAME`")
 
 
@@ -2828,8 +2860,8 @@ def check_blade_test_limits(binary=None):
         raise Failure("--timeout alone did not leave the manifest's memory in force (exit %s)\n%s" % (code, out))
 
     print("blade: a misspelt limit is refused before anything compiles", flush=True)
-    for args, said in ((["--timeout=5x"], "blade test: `--timeout 5x` is not a duration"),
-                       (["--timeout=5"], "is not a duration"), (["--memory=4GiB"], "blade test: `--memory 4GiB` is not a size"),
+    for args, said in ((["--timeout=5x"], "blade test: --timeout 5x: is not a duration"),
+                       (["--timeout=5"], "is not a duration"), (["--memory=4GiB"], "blade test: --memory 4GiB: is not a size"),
                        (["--memory=-1GB"], "is not a size")):
         blade_refused(binary, ["test"] + args, package, said)
     refused = limits_package(work, "refused", '\n[test]\ntimeout = "5x"\n', {"passes.saw": LIMIT_PASSES})
@@ -3614,11 +3646,11 @@ def check_blade_package_optimize(binary=None):
 
     print("blade: an unknown level, in the manifest or after --optimize, is refused", flush=True)
     blade_refused(binary, ["build", "--optimize", "debug"], app,
-                  "blade build: `--optimize debug`, which is not an optimization level", env)
+                  "blade build: --optimize debug: is not an optimization level", env)
     blade_refused(binary, ["test", "--optimize", "fast"], app,
-                  "blade test: `--optimize fast`, which is not an optimization level", env)
+                  "blade test: --optimize fast: is not an optimization level", env)
     blade_refused(binary, ["run", "--optimize", "fast"], app,
-                  "blade run: `--optimize fast`, which is not an optimization level", env)
+                  "blade run: --optimize fast: is not an optimization level", env)
     configure("debug")
     blade_refused(binary, ["build"], app, "[package] optimize: `debug` is not an optimization level", env)
 
@@ -4480,9 +4512,11 @@ def check_blade_image_of_package(binary=None):
         print("blade:   %s" % what, flush=True)
         blade_refused(binary, ["build", "--image", path], package, wanted)
     blade_refused(binary, ["build", "--image", "../images/r.toml"], package, "its Saw.toml lacks `runtime = true`")
-    for command in ("run", "test", "lint"):
+    for command in ("test", "lint", "fix"):
         print("blade:   blade %s --image" % command, flush=True)
-        blade_refused(binary, [command, "--image", "../images/riscv32.toml"], package, "`--image` applies to `blade build`")
+        blade_refused(binary, [command, "--image", "../images/riscv32.toml"], package, "blade %s: no option --image" % command)
+    print("blade:   blade run --image", flush=True)
+    blade_refused(binary, ["run", "--image", "../images/riscv32.toml"], package, "--image applies to `blade build`")
     own = copy_package(root, "imagepkg", "ownsos", lambda t: t.replace('name = "fsimage"', 'name = "ownsos"') + '\n[sos]\nemit = "sosimg"\n'
                        'target = "%s"\nlinker-script = "x.ld"\n' % IMAGE_TRIPLE)
     print("blade:   a program with an [sos] table", flush=True)

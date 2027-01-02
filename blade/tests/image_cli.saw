@@ -1,15 +1,15 @@
 // `blade build --image FILE`: the command line (SL-1428). `--image` belongs to
-// `build`; `test`, `lint`, `fix` and `run` refuse it, and the directory an
-// image builds in is named by its file.
+// `build`; `test`, `lint` and `fix` have no such option, `run` refuses it as its
+// first word, and the directory an image builds in is named by its file.
 import blade.cli.{Cli, BladeCommand}
 import blade.layout.*
+import std.path.{SystemText}
 
-func words(line: String) -> Vector<String> {
-    var args = Vector<String>()
-    try! args.push("blade")
+func words(line: String) -> Vector<SystemText> {
+    var args = Vector<SystemText>()
     for part in (try! line.split(" ")).iter() {
         if not part.is_empty() {
-            try! args.push(part)
+            try! args.push(try! SystemText(part))
         }
     }
     move args
@@ -17,21 +17,25 @@ func words(line: String) -> Vector<String> {
 
 func refusal(line: String) -> String {
     let args = words(line)
-    match Cli.parse_words(&args) {
+    match Cli.parse_words(&args[..]) {
         case Ok(_) -> "",
-        case Err(e) -> e.message
+        case Err(e) -> e.message()
     }
 }
 
 func expect_refused(line: String, command: String) {
     let got = refusal(line)
-    let want = "blade {command}: `--image` applies to `blade build`; `blade {command}` works on the package as it is built for this machine"
+    let want = if command == "run" {
+        "blade run: --image applies to `blade build`; `blade run` works on the package as it is built for this machine"
+    } else {
+        "blade {command}: no option --image"
+    }
     assert(got.equals(want), "`blade {line}`: expected `{want}`, got `{got}`")
 }
 
 func main() {
     let args = words("build --image ../images/box.image.toml --out-dir out")
-    match Cli.parse_words(&args) {
+    match Cli.parse_words(&args[..]) {
         case Ok(cli) -> match cli.get_command() {
             case Build(options) -> {
                 assert(options.image.equals("../images/box.image.toml"), "the file: {options.image}")
@@ -39,24 +43,25 @@ func main() {
             },
             case _ -> panic("not a build")
         },
-        case Err(e) -> panic("refused: {e.message}")
+        case Err(e) -> panic("refused: {e.message()}")
     }
     let attached = words("build --image=box.toml")
-    match Cli.parse_words(&attached) {
+    match Cli.parse_words(&attached[..]) {
         case Ok(cli) -> match cli.get_command() {
             case Build(options) -> assert(options.image.equals("box.toml"), "attached: {options.image}"),
             case _ -> panic("not a build")
         },
-        case Err(e) -> panic("refused: {e.message}")
+        case Err(e) -> panic("refused: {e.message()}")
     }
-    assert(refusal("build --image").equals("blade build: `--image` requires a value"), "no value: {refusal("build --image")}")
-    assert(refusal("build --image a --image b").equals("blade build: `--image` was given twice"), "twice")
+    assert(refusal("build --image").equals("blade build: --image needs a value"), "no value: {refusal("build --image")}")
+    assert(refusal("build --image a --image b").equals("blade build: --image is given twice"), "twice")
 
     expect_refused("test --image box.toml", "test")
     expect_refused("test --image=box.toml", "test")
     expect_refused("lint --image box.toml", "lint")
     expect_refused("fix --image box.toml", "fix")
     expect_refused("run --image box.toml", "run")
+    expect_refused("run --image=box.toml", "run")
     // Past `--`, and past the program's first argument, the word is the program's.
     assert(refusal("run -- --image box.toml").is_empty(), "a program's own --image after --")
     assert(refusal("run prog --image").is_empty(), "a program's own --image after its first word")

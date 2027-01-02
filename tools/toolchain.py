@@ -15,8 +15,8 @@ its ENTRY POINTS are:
     `SAWLANG_ROOT` explicitly (below) so the resolution is visible in the log.
 
 Nothing else may compute a sawlang path. What this module owns is exactly:
-the compiler, the package manager and the three Saw packages a consumer
-compiles against — `imgformat`, `toml`, `semver`, `sha256`.
+the compiler, the package manager and the Saw packages a consumer
+compiles against — `arguments`, `imgformat`, `toml`, `semver`, `sha256`.
 
 RESOLUTION ORDER (design 238 D-b, ruled Aug 19): explicit intent first, then
 `$PATH`, then a pinned fetch, then a refusal naming all three.
@@ -44,7 +44,7 @@ travels verbatim and needs no per-repository edit.
 TWO ASYMMETRIES, STATED RATHER THAN PAPERED OVER.
 
   * A `$PATH` toolchain supplies EXECUTABLES ONLY. `sawc` and `blade` are
-    programs; `imgformat`, `toml`, `semver` and `sha256` are SOURCE DIRECTORIES inside a
+    programs; `arguments`, `imgformat`, `toml`, `semver` and `sha256` are SOURCE DIRECTORIES inside a
     sawlang checkout, and no install puts those on a `$PATH`. So step 2 can
     answer `sawc()` and `blade()` and cannot answer `module_source()` — a
     consumer that compiles against `imgformat` needs a ROOT, from step 1 or
@@ -89,6 +89,7 @@ ABANDONED_SECONDS = 24 * 3600
 # One table, so a package that moves — as `imgformat` just did, design 238
 # unit 2 — is one line here rather than a search across two repositories.
 MODULE_DIRS = {
+    "arguments": ("libs", "arguments", "src"),
     "imgformat": ("libs", "imgformat", "src"),
     "toml": ("libs", "toml", "src"),
     "semver": ("libs", "semver", "src"),
@@ -228,7 +229,7 @@ class Toolchain:
     # -- the Saw packages a consumer compiles against ---------------------
 
     def module_source(self, name):
-        """The source directory for `imgformat` / `toml` / `semver` / `sha256`."""
+        """The source directory for `arguments` / `imgformat` / `toml` / `semver` / `sha256`."""
         if name not in MODULE_DIRS:
             raise ToolchainError(
                 f"`{name}` is not a sawlang package this resolver owns "

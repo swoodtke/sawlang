@@ -54,6 +54,10 @@ enough words for those after it, so `SOURCE... TARGET` is `positionals("SOURCE",
 and `positional("TARGET", ..)`. `rest` takes every word from the first argument on, options
 included, for a program that runs another.
 
+`flag`, both `option`s and `options` take a last parameter `hidden: Bool = false`. A hidden one
+is read as any other and is left out of the help text and the usage line, for an option that a
+program keeps for other programs to pass.
+
 A declaration that is wrong ends the program with a sentence that names it:
 `arguments: --quiet is declared twice`, or ``arguments: `quiet` is not a name of an option: write
 `-j, --jobs` ``. The names `-h` and `--help` are always taken, and `--version` when there is a

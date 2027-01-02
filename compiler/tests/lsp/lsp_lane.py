@@ -464,7 +464,7 @@ def blade_copy(copy):
     shutil.copytree(os.path.join(REPO, "blade", "src"), os.path.join(copy, "blade", "src"))
     shutil.copy2(os.path.join(REPO, "blade", "Saw.toml"), os.path.join(copy, "blade"))
     packages = [{"name": "blade", "root": "src"}]
-    for name in ("toml", "semver", "sha256", "imgformat"):
+    for name in ("toml", "semver", "sha256", "imgformat", "arguments"):
         packages.append({"name": name, "root": os.path.join(REPO, "libs", name, "src")})
     with open(os.path.join(copy, "blade", "describe.json"), "w") as fh:
         json.dump({"version": 1, "packages": packages}, fh)

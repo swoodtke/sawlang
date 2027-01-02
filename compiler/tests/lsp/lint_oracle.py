@@ -117,9 +117,9 @@ def check(lane, sawc, work, repo):
     with open(os.path.join(repo, "saw-project.json"), encoding="utf-8") as fh:
         compiler = [(p["name"], os.path.join(repo, p["root"])) for p in json.load(fh)["packages"]]
     blade = [("blade", os.path.join(repo, "blade", "src"))]
-    blade += [(n, os.path.join(repo, "libs", n, "src")) for n in ("toml", "semver", "sha256", "imgformat")]
+    blade += [(n, os.path.join(repo, "libs", n, "src")) for n in ("toml", "semver", "sha256", "imgformat", "arguments")]
     specs = [("blade", "blade", blade[1:], TABLE, True)]
-    specs += [(n, n, [], None, n == "semver") for n in ("imgformat", "lz4", "semver", "sha256", "toml")]
+    specs += [(n, n, [], None, n == "semver") for n in ("arguments", "imgformat", "lz4", "semver", "sha256", "toml")]
     specs += [("typecheck", "sawtypecheck", [p for p in compiler if p[0] != "sawtypecheck"], None, False)]
     sources = {"blade": blade[0][1], "typecheck": dict(compiler)["sawtypecheck"]}
     seen, total, files_total = set(), 0, 0

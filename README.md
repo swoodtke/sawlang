@@ -1074,9 +1074,10 @@ make blade                     # builds with bin/sawc -> .build/blade
 ./.build/blade add bar --git <url> --version ^1.0.0   # add a git dependency
 ```
 
-Blade refuses a flag it does not know, a flag with no value and a stray word
-on every command (`blade build --targt x` is an error, not a host build), and
-`blade <command> --help` and `blade help <command>` print the help.
+Blade refuses an option it does not know, an option with no value and a stray word
+on every command (`blade build --targt x` is an error, not a host build), with a
+message and the usage on standard error and status 2. `blade <command> --help` and
+`blade help <command>` print the help of that command.
 
 `blade build` prints `(up to date)` and skips the compile only when a hash of
 what the build reads and chooses matches the one the last build recorded: the

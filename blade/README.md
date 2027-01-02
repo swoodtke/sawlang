@@ -38,6 +38,28 @@ cd blade && ../bin/blade build
 `tools/blade_lane.py` runs these steps, plus `blade new` and `blade run` in a
 temporary directory, and the per-patch gate and the battery both run it.
 
+## Command line
+
+Blade reads its command line with `libs/arguments`, which `src/cli.saw` declares each
+command over, so `blade --help` lists the commands and `blade COMMAND --help` or
+`blade help COMMAND` prints that command's options alone. Options stand anywhere among
+a command's arguments. `--name=VALUE`, `--name VALUE` and `-WVALUE` are the same, and
+`--` ends the options. A value that begins with `--` is no value: write
+`--target-features=--force` for one that is meant. A switch given twice is the
+switch, and an option given twice is refused. A word that is not text, or an empty
+one, is no value of an option.
+
+After `blade run` and a leading `--optimize LEVEL`, every word is the program's, its options
+too: `blade run --flag x` hands `--flag x` to it, and a `--` after `blade run` or
+`blade run --optimize LEVEL` is Blade's and is not handed on. `blade run -- -- x` hands
+`-- x`. `--image` as the first word after `run` is refused.
+
+A line that is not taken prints what is wrong and the usage on standard error and ends
+with status 2, as `blade add x` does for an `add` with neither `--path` nor `--git`. The
+text the person asked for (`--help`, `--version`, `-V`, `blade version`) is on standard
+output with status 0. A build that fails ends with status 1 and prints `error: ...`
+on standard output, as before.
+
 ## Refusing hidden allocations
 
 `sawc --no-hidden-alloc` refuses the allocations the compiler inserts that no

@@ -11,3 +11,5 @@ sha256 = { path = "../libs/sha256" }
 # `libs/` beside toml and semver — design 238 D-a — so sawlang builds Blade
 # without an SOS tree present.
 imgformat = { path = "../libs/imgformat" }
+# The command line: Blade's options are declarations over it (blade/src/cli.saw).
+arguments = { path = "../libs/arguments" }

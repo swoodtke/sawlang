@@ -46,8 +46,8 @@ from client import Client, Text, path_of, uri_of  # noqa: E402
 
 WORK = os.path.join(REPO, ".build", "lsp-soak")
 PACKAGES = {"blade": "blade/src", "toml": "libs/toml/src", "semver": "libs/semver/src", "sha256": "libs/sha256/src",
-            "imgformat": "libs/imgformat/src", "sawlex": "compiler/lex/src", "sawparse": "compiler/parse/src",
-            "sawresolve": "compiler/resolve/src"}
+            "imgformat": "libs/imgformat/src", "arguments": "libs/arguments/src", "sawlex": "compiler/lex/src",
+            "sawparse": "compiler/parse/src", "sawresolve": "compiler/resolve/src"}
 FILES = {"blade": ("blade/src/builder.saw", "blade/src/manifest.saw", "blade/src/resolver.saw", "blade/src/cli.saw",
                    "libs/toml/src/lib.saw", "libs/semver/src/lib.saw"),
          "compiler": ("compiler/parse/src/parser.saw", "compiler/parse/src/tree.saw", "compiler/resolve/src/loader.saw",

@@ -1,5 +1,11 @@
 [lock]
-manifest_hash = "-4851116328142957957"
+manifest_hash = "-3161133358427680746"
+
+[pkg.arguments]
+version = "0.1.0"
+source = "path"
+loc = "../libs/arguments"
+rev = ""
 
 [pkg.imgformat]
 version = "0.1.0"

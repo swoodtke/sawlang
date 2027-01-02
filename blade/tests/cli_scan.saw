@@ -1,16 +1,16 @@
-// Test: the command-line scanner's table (SL-1098). Every subcommand has an
-// accept case and a refusal for each way a word can be wrong: an unknown or
-// single-dash flag, a value flag with no value or followed by a flag, a flag
-// that does not repeat given twice, a value given to a flag that takes none,
-// and a bare word the subcommand does not take.
+// Test: the command line's table (SL-1098, SL-1519). Every command has an accept
+// case and a refusal for each way a word can be wrong: an unknown or
+// single-dash option, a value option with no value or followed by an option, a
+// switch given a value, a word the command does not take, and the checks across
+// options that no declaration says. A switch given twice is taken.
 import blade.cli.{Cli, BladeCommand}
+import std.path.{SystemText}
 
-func words(line: String) -> Vector<String> {
-    var args = Vector<String>()
-    try! args.push("blade")
+func words(line: String) -> Vector<SystemText> {
+    var args = Vector<SystemText>()
     for part in (try! line.split(" ")).iter() {
         if not part.is_empty() {
-            try! args.push(part)
+            try! args.push(try! SystemText(part))
         }
     }
     move args
@@ -19,17 +19,17 @@ func words(line: String) -> Vector<String> {
 // The refusal text for `blade <line>`, or "" when it was accepted.
 func refusal(line: String) -> String {
     let args = words(line)
-    match Cli.parse_words(&args) {
+    match Cli.parse_words(&args[..]) {
         case Ok(_) -> "",
-        case Err(e) -> e.message
+        case Err(e) -> e.message()
     }
 }
 
 func parsed(line: String) -> BladeCommand {
     let args = words(line)
-    match Cli.parse_words(&args) {
+    match Cli.parse_words(&args[..]) {
         case Ok(cli) -> cli.get_command(),
-        case Err(e) -> panic("`blade {line}` was refused: {e.message}")
+        case Err(e) -> panic("`blade {line}` was refused: {e.message()}")
     }
 }
 
@@ -41,6 +41,14 @@ func expect_refused(line: String, text: String) {
 func expect_accepted(line: String) {
     let got = refusal(line)
     assert(got.is_empty(), "`blade {line}` was refused: {got}")
+}
+
+// The text `blade <line>` asks for, or a panic when the line asks for none.
+func told(line: String) -> String {
+    match parsed(line) {
+        case Told(text) -> text,
+        case _ -> panic("`blade {line}` asks for no text")
+    }
 }
 
 // The `-W` words a `lint` or `fix` line carries, joined by spaces.
@@ -58,6 +66,14 @@ func lint_flag_words(line: String) -> String {
     out
 }
 
+// The words a `run` line hands to the program, joined by spaces.
+func run_words(line: String) -> String {
+    match parsed(line) {
+        case Run(_, args) -> args.join(" "),
+        case _ -> panic("`blade {line}` is no run")
+    }
+}
+
 func main() {
     // ------------------------------------------------------------ lint and fix
     expect_accepted("lint")
@@ -68,6 +84,8 @@ func main() {
     assert(spelled.equals("-W docs -W no-naming-case -W style -W no-while-true "), "spellings: {spelled}")
     let fixing = lint_flag_words("fix --check -Wno-all -W borrow-prefix")
     assert(fixing.equals("-W no-all -W borrow-prefix "), "fix flags: {fixing}")
+    assert(lint_flag_words("lint -Wno-a -W b -W no-c").equals("-W no-a -W b -W no-c "), "the three spellings, in order")
+    assert(lint_flag_words("fix --check -Wx").equals("-W x "), "-WNAME on fix")
     match parsed("fix --check") {
         case Fix(check, _, _) -> assert(check, "--check reaches fix"),
         case _ -> panic("fix is Fix")
@@ -92,64 +110,77 @@ func main() {
         case _ -> panic("fix is Fix")
     }
     expect_refused("lint --module-path a=x --module-path a=y", "blade lint: `--module-path` names `a` twice")
-    expect_refused("lint -W", "blade lint: `-W` requires a value")
-    expect_refused("lint --check", "blade lint: unknown flag `--check`")
-    expect_refused("lint -X", "blade lint: unknown flag `-X`")
-    expect_refused("lint file.saw", "blade lint takes no arguments, got `file.saw`")
-    expect_refused("fix --check --check", "blade fix: `--check` was given twice")
-    expect_refused("build -Wdocs", "blade build: unknown flag `-Wdocs`")
+    expect_refused("lint -W", "blade lint: -W needs a value")
+    expect_refused("lint --check", "blade lint: no option --check")
+    expect_refused("lint -X", "blade lint: no option -X")
+    expect_refused("lint file.saw", "blade lint: file.saw is one argument too many")
+    expect_accepted("fix --check --check")
+    expect_refused("build -Wdocs", "blade build: no option -W")
     expect_accepted("help lint")
     expect_accepted("help fix")
+    // A value that begins with `-` is a value when it names no option of the command.
+    assert(lint_flag_words("lint -W -x").equals("-W -x "), "-W -x")
 
     // ----------------------------------------------------------------- build
     expect_accepted("build")
     expect_accepted("build --force --target riscv32-unknown-none-elf")
     expect_accepted("build --target=riscv32-unknown-none-elf --out-dir=o")
     expect_accepted("build --out-dir o --linker-script l.ld --module-path a=x --module-path b=y")
+    expect_accepted("build --force --target riscv32 --module-path a=b --module-path=c=d")
     expect_accepted("build --target xtensa-esp-unknown-elf --target-cpu esp32")
     expect_accepted("build --target-cpu=esp32")
-    expect_refused("build --target-cpu", "blade build: `--target-cpu` requires a value")
-    expect_refused("build --target-cpu --force", "blade build: `--target-cpu` requires a value")
-    expect_refused("build --target-cpu=", "blade build: `--target-cpu` requires a value")
-    expect_refused("build --target-cpu a --target-cpu=b", "blade build: `--target-cpu` was given twice")
+    expect_refused("build --target-cpu", "blade build: --target-cpu needs a value")
+    expect_refused("build --target-cpu --force", "blade build: --target-cpu needs a value")
+    expect_refused("build --target-cpu=", "blade build: --target-cpu : must not be empty")
+    expect_refused("build --target-cpu a --target-cpu=b", "blade build: --target-cpu is given twice")
     expect_accepted("build --target xtensa-esp-unknown-elf --target-features +fp")
     expect_accepted("build --target-features=-dfpaccel")
     expect_accepted("build --target-cpu esp32 --target-features=-dfpaccel,+fp")
-    expect_refused("build --target-features", "blade build: `--target-features` requires a value")
+    expect_refused("build --target-features", "blade build: --target-features needs a value")
     expect_accepted("build --target-features -dfpaccel")
     expect_accepted("build --target-cpu esp32 --target-features -dfpaccel,+fp --force")
-    // The next word is the value whatever it starts with: a flag here is taken
-    // for the list, and the build refuses it as one.
-    expect_accepted("build --target-features --force")
-    expect_refused("build --force --target-features", "blade build: `--target-features` requires a value")
-    expect_refused("build --target-cpu --force", "blade build: `--target-cpu` requires a value")
-    expect_refused("build --target-features=", "blade build: `--target-features` requires a value")
-    expect_refused("build --target-features +a --target-features=+b", "blade build: `--target-features` was given twice")
-    expect_refused("clean --target-features +fp", "blade clean: unknown flag `--target-features`")
-    expect_refused("test --target-features +fp", "blade test: unknown flag `--target-features`")
-    expect_refused("clean --target-cpu esp32","blade clean: unknown flag `--target-cpu`")
-    expect_refused("test --target-cpu esp32", "blade test: unknown flag `--target-cpu`")
-    expect_refused("build --x", "blade build: unknown flag `--x`")
-    expect_refused("build --targt x", "blade build: unknown flag `--targt`")
-    expect_refused("build -x", "blade build: unknown flag `-x`")
-    expect_refused("build -f", "blade build: unknown flag `-f`")
-    expect_refused("build stray", "blade build takes no arguments, got `stray`")
-    expect_refused("build --force stray", "blade build takes no arguments, got `stray`")
-    expect_refused("build --target", "blade build: `--target` requires a value")
-    expect_refused("build --target --force", "blade build: `--target` requires a value")
-    expect_refused("build --target=", "blade build: `--target` requires a value")
-    expect_refused("build --out-dir", "blade build: `--out-dir` requires a value")
-    expect_refused("build --linker-script", "blade build: `--linker-script` requires a value")
-    expect_refused("build --module-path", "blade build: `--module-path` requires a value")
-    expect_refused("build --force --force", "blade build: `--force` was given twice")
-    expect_refused("build --target a --target b", "blade build: `--target` was given twice")
-    expect_refused("build --out-dir a --out-dir=b", "blade build: `--out-dir` was given twice")
-    expect_refused("build --linker-script a --linker-script b", "blade build: `--linker-script` was given twice")
-    expect_refused("build --force=yes", "blade build: `--force` takes no value")
-    expect_refused("build --module-path nonequals", "blade build: `--module-path nonequals` must be NAME=DIR")
-    expect_refused("build --module-path =d", "blade build: `--module-path =d` has an empty NAME")
-    expect_refused("build --module-path n=", "blade build: `--module-path n=` has an empty DIR")
+    // A value that begins with `--` is no value: write `--name=VALUE` for one that is meant.
+    expect_refused("build --target-features --force", "blade build: --target-features needs a value")
+    expect_accepted("build --target-features=--force")
+    expect_refused("build --force --target-features", "blade build: --target-features needs a value")
+    expect_refused("build --target-features=", "blade build: --target-features : must not be empty")
+    expect_refused("build --target-features +a --target-features=+b", "blade build: --target-features is given twice")
+    expect_refused("clean --target-features +fp", "blade clean: no option --target-features")
+    expect_refused("test --target-features +fp", "blade test: no option --target-features")
+    expect_refused("clean --target-cpu esp32", "blade clean: no option --target-cpu")
+    expect_refused("test --target-cpu esp32", "blade test: no option --target-cpu")
+    expect_refused("build --x", "blade build: no option --x")
+    expect_refused("build --targt x", "blade build: no option --targt")
+    expect_refused("build --nope", "blade build: no option --nope")
+    expect_refused("build -x", "blade build: no option -x")
+    expect_refused("build -f", "blade build: no option -f")
+    expect_refused("build stray", "blade build: stray is one argument too many")
+    expect_refused("build extra", "blade build: extra is one argument too many")
+    expect_refused("build --force stray", "blade build: stray is one argument too many")
+    expect_refused("build --target", "blade build: --target needs a value")
+    expect_refused("build --target --force", "blade build: --target needs a value")
+    expect_refused("build --target=", "blade build: --target : must not be empty")
+    expect_refused("build --out-dir", "blade build: --out-dir needs a value")
+    expect_refused("build --linker-script", "blade build: --linker-script needs a value")
+    expect_refused("build --module-path", "blade build: --module-path needs a value")
+    expect_refused("build --target a --target b", "blade build: --target is given twice")
+    expect_refused("build --out-dir a --out-dir=b", "blade build: --out-dir is given twice")
+    expect_refused("build --linker-script a --linker-script b", "blade build: --linker-script is given twice")
+    expect_refused("build --force=yes", "blade build: --force takes no value")
+    expect_refused("build --force=1", "blade build: --force takes no value")
+    expect_refused("build --module-path nonequals", "blade build: --module-path nonequals: must be NAME=DIR")
+    expect_refused("build --module-path ab", "blade build: --module-path ab: must be NAME=DIR")
+    expect_refused("build --module-path =d", "blade build: --module-path =d: has an empty NAME")
+    expect_refused("build --module-path n=", "blade build: --module-path n=: has an empty DIR")
     expect_refused("build --module-path a=x --module-path a=y", "blade build: `--module-path` names `a` twice")
+    // A switch given twice is taken, and so is a value that names no option of the command.
+    expect_accepted("build --force --force")
+    expect_accepted("build --target -x")
+    expect_accepted("build --target -")
+    // `--` ends the options, and `-h` is the help wherever a bundle carries it.
+    expect_accepted("build --")
+    expect_refused("build -- stray", "blade build: stray is one argument too many")
+    assert(told("build -hx").starts_with("usage: blade build"), "-hx is -h and -x, and -h is read first")
 
     match parsed("build --force --target t --out-dir o --linker-script l.ld --module-path a=x --module-path b=y/z") {
         case Build(options) -> {
@@ -165,6 +196,14 @@ func main() {
         },
         case _ -> panic("build did not parse as Build")
     }
+    match parsed("build --force --force") {
+        case Build(options) -> assert(options.force, "--force given twice is --force"),
+        case _ -> panic("build --force --force did not parse as Build")
+    }
+    match parsed("build --target -x") {
+        case Build(options) -> assert(options.target.equals("-x"), "a value that names no option"),
+        case _ -> panic("build --target -x did not parse as Build")
+    }
     match parsed("build --target-cpu esp32") {
         case Build(options) -> {
             assert(options.target_cpu.equals("esp32"), "--target-cpu")
@@ -178,6 +217,7 @@ func main() {
         },
         case _ -> panic("build --target-features did not parse as Build")
     }
+    // A value with a dash is the value (`-dfpaccel`), and a later option is still an option.
     match parsed("build --target-features -dfpaccel --force") {
         case Build(options) -> {
             assert(options.target_features.equals("-dfpaccel"), "--target-features -dfpaccel, spaced")
@@ -185,12 +225,12 @@ func main() {
         },
         case _ -> panic("build --target-features -dfpaccel did not parse as Build")
     }
-    match parsed("build --target-features --force") {
+    match parsed("build --target-features=--force") {
         case Build(options) -> {
-            assert(options.target_features.equals("--force"), "the next word is the value")
+            assert(options.target_features.equals("--force"), "the attached word is the value")
             assert(not options.force, "and it is no flag")
         },
-        case _ -> panic("build --target-features --force did not parse as Build")
+        case _ -> panic("build --target-features=--force did not parse as Build")
     }
     match parsed("build --target-features +fp") {
         case Build(options) -> {
@@ -214,80 +254,142 @@ func main() {
     // ----------------------------------------------------------------- clean
     expect_accepted("clean")
     expect_accepted("clean --target riscv32-unknown-none-elf")
-    expect_refused("clean --x", "blade clean: unknown flag `--x`")
-    expect_refused("clean --force", "blade clean: unknown flag `--force`")
-    expect_refused("clean --out-dir d", "blade clean: unknown flag `--out-dir`")
-    expect_refused("clean stray", "blade clean takes no arguments, got `stray`")
-    expect_refused("clean --target", "blade clean: `--target` requires a value")
-    expect_refused("clean --target a --target b", "blade clean: `--target` was given twice")
+    match parsed("clean --target arm64") {
+        case Clean(target) -> assert(target.equals("arm64"), "clean's --target"),
+        case _ -> panic("clean is Clean")
+    }
+    expect_refused("clean --x", "blade clean: no option --x")
+    expect_refused("clean --force", "blade clean: no option --force")
+    expect_refused("clean --out-dir d", "blade clean: no option --out-dir")
+    expect_refused("clean stray", "blade clean: stray is one argument too many")
+    expect_refused("clean --target", "blade clean: --target needs a value")
+    expect_refused("clean --target a --target b", "blade clean: --target is given twice")
 
     // ---------------------------------------------------- update, test, tree
     expect_accepted("update")
     expect_accepted("test")
     expect_accepted("tree")
-    expect_refused("update --x", "blade update: unknown flag `--x`")
-    expect_refused("test --x", "blade test: unknown flag `--x`")
-    expect_refused("tree --x", "blade tree: unknown flag `--x`")
-    expect_refused("update stray", "blade update takes no arguments, got `stray`")
-    expect_refused("test stray", "blade test takes no arguments, got `stray`")
-    expect_refused("tree stray", "blade tree takes no arguments, got `stray`")
+    expect_refused("update --x", "blade update: no option --x")
+    expect_refused("test --x", "blade test: no option --x")
+    expect_refused("tree --x", "blade tree: no option --x")
+    expect_refused("update stray", "blade update: stray is one argument too many")
+    expect_refused("test stray", "blade test: stray is one argument too many")
+    expect_refused("tree stray", "blade tree: stray is one argument too many")
+    expect_refused("tree x", "blade tree: x is one argument too many")
+    match parsed("test --timeout 10m --memory 4GB") {
+        case Test(_, timeout, memory) -> assert(timeout.equals("10m") && memory.equals("4GB"), "the limits as written"),
+        case _ -> panic("test is Test")
+    }
 
     // ------------------------------------------------------------------- new
     expect_accepted("new app")
-    expect_refused("new", "blade new requires a project name")
-    expect_refused("new a b", "blade new: unexpected argument `b`")
-    expect_refused("new --x", "blade new: unknown flag `--x`")
-    expect_refused("new --x app", "blade new: unknown flag `--x`")
+    match parsed("new demo") {
+        case New(name) -> assert(name.equals("demo"), "the name"),
+        case _ -> panic("new is New")
+    }
+    expect_refused("new", "blade new: NAME is missing")
+    expect_refused("new a b", "blade new: b is one argument too many")
+    expect_refused("new --x", "blade new: no option --x")
+    expect_refused("new --x app", "blade new: no option --x")
+    // A name that begins with `-` is refused whole or as an option, never made into a directory.
+    expect_refused("new -", "blade new: NAME -: must not begin with `-`")
+    expect_refused("new -x", "blade new: no option -x")
+    // `words` drops an empty word, which a shell hands over for an unset variable.
+    let unnamed: Vector<SystemText> = [try! SystemText("new"), try! SystemText("")]
+    match Cli.parse_words(&unnamed[..]) {
+        case Ok(_) -> panic("`blade new ''` was accepted"),
+        case Err(e) -> assert(e.message() == "blade new: NAME : must not be empty", "`blade new ''`: {e.message()}")
+    }
 
     // ------------------------------------------------------------------- add
     expect_accepted("add dep --path ../dep")
     expect_accepted("add dep --git https://example.com/dep.git --version 1.2.3")
     expect_accepted("add --path ../dep dep")
-    expect_refused("add", "blade add requires a dependency name")
-    expect_refused("add --path ../dep", "blade add requires a dependency name")
-    expect_refused("add dep", "blade add requires --path <dir> or --git <url>")
-    expect_refused("add dep --x", "blade add: unknown flag `--x`")
-    expect_refused("add dep --path", "blade add: `--path` requires a value")
-    expect_refused("add dep --git --path x", "blade add: `--git` requires a value")
-    expect_refused("add dep --path a --path b", "blade add: `--path` was given twice")
-    expect_refused("add dep other --path a", "blade add: unexpected argument `other`")
+    expect_accepted("add x --path ../x")
+    expect_accepted("add x --git u --version 1")
+    match parsed("add x --git u --version 1") {
+        case Add(name, kind, loc, version) -> {
+            assert(name.equals("x") && kind.equals("git") && loc.equals("u") && version.equals("1"), "a git dependency")
+        },
+        case _ -> panic("add is Add")
+    }
+    match parsed("add x --path ../x") {
+        case Add(_, kind, loc, version) -> {
+            assert(kind.equals("path") && loc.equals("../x") && version.is_empty(), "a path dependency")
+        },
+        case _ -> panic("add is Add")
+    }
+    expect_refused("add", "blade add: NAME is missing")
+    expect_refused("add --path ../dep", "blade add: NAME is missing")
+    expect_refused("add dep", "blade add: give `--path DIR` or `--git URL`")
+    expect_refused("add x", "blade add: give `--path DIR` or `--git URL`")
+    expect_refused("add dep --version 1", "blade add: give `--path DIR` or `--git URL`")
+    expect_refused("add dep --x", "blade add: no option --x")
+    expect_refused("add dep --path", "blade add: --path needs a value")
+    expect_refused("add x --git", "blade add: --git needs a value")
+    expect_refused("add dep --git --path x", "blade add: --git needs a value")
+    expect_refused("add dep --path a --path b", "blade add: --path is given twice")
+    expect_refused("add dep other --path a", "blade add: other is one argument too many")
     expect_refused("add dep --path a --git b", "blade add: `--path` and `--git` name two sources; give one")
+    expect_refused("add x --path a --git b", "blade add: `--path` and `--git` name two sources; give one")
     expect_refused("add dep --path a --version 1", "blade add: `--version` applies to a `--git` dependency")
+    expect_refused("add -", "blade add: NAME -: must not begin with `-`")
 
     // ------------------------------------------------------- help and version
     expect_accepted("help")
     expect_accepted("version")
-    expect_refused("help --x", "blade help: unknown flag `--x`")
-    expect_refused("version --x", "blade version: unknown flag `--x`")
+    expect_refused("help --x", "blade help: no option --x")
+    expect_refused("version --x", "blade version: no option --x")
+    assert(told("version").equals("blade 0.1.0\n"), "version")
+    assert(told("--version").equals("blade 0.1.0\n"), "--version")
+    assert(told("-V").equals("blade 0.1.0\n"), "-V")
+    assert(told("-V junk").equals("blade 0.1.0\n"), "-V looks at the first word alone")
+    expect_refused("build -V", "blade build: no option -V")
 
     // -------------------------------------------------------------- project
     expect_accepted("project --json")
-    expect_refused("project", "blade project requires --json, the one form it prints")
-    expect_refused("project --json --json", "blade project: `--json` was given twice")
-    expect_refused("project --json=x", "blade project: `--json` takes no value")
-    expect_refused("project --target x", "blade project: unknown flag `--target`")
-    expect_refused("project --json app", "blade project takes no arguments, got `app`")
-    // `help` takes zero or one word: a subcommand prints the one help text.
-    match parsed("help build") {
-        case Help -> {},
-        case _ -> panic("`blade help build` is not the help text")
+    match parsed("project --json") {
+        case Project -> {},
+        case _ -> panic("project --json is Project")
     }
-    expect_refused("help x", "blade help: unknown command `x`")
-    expect_refused("help build clean", "blade help: unexpected argument `clean`")
-    // --help after any subcommand asks for the help text, ahead of any
-    // refusal later in the line.
-    match parsed("build --help") {
-        case Help -> {},
-        case _ -> panic("`blade build --help` is not the help text")
-    }
-    match parsed("clean -h") {
-        case Help -> {},
-        case _ -> panic("`blade clean -h` is not the help text")
-    }
-    match parsed("add --help") {
-        case Help -> {},
-        case _ -> panic("`blade add --help` is not the help text")
-    }
+    expect_refused("project", "blade project: `--json` is missing: it is the one form the command prints")
+    expect_accepted("project --json --json")
+    expect_refused("project --json=x", "blade project: --json takes no value")
+    expect_refused("project --target x", "blade project: no option --target")
+    expect_refused("project --json app", "blade project: app is one argument too many")
+
+    // The help of one command tells of that command alone, and `help COMMAND` and
+    // `COMMAND --help` say the same.
+    let build_help = told("help build")
+    assert(build_help.starts_with("usage: blade build "), "the usage line of build: {build_help}")
+    assert(build_help.contains("--target-features LIST"), "build's own options")
+    assert(not build_help.contains("--timeout"), "and none of test's")
+    assert(not build_help.contains("usage: blade test"), "and no other command's text")
+    assert(told("build --help").equals(build_help), "build --help is help build")
+    assert(told("build -h").equals(build_help), "build -h is help build")
+    assert(told("clean -h").starts_with("usage: blade clean"), "clean -h")
+    assert(told("help clean").equals(told("clean --help")), "help clean is clean --help")
+    assert(told("add --help").starts_with("usage: blade add"), "add --help")
+    assert(told("help run").starts_with("usage: blade run"), "help run")
+    assert(told("help help").starts_with("usage: blade help"), "help help")
+    assert(told("help lint").contains("-W NAME"), "lint's own options")
+    assert(not told("help lint").contains("--check"), "lint has no --check")
+    assert(told("help fix").contains("--check"), "fix has --check")
+    // The help of Blade lists the commands, and no option of any of them.
+    let general = told("help")
+    assert(general.starts_with("usage: blade COMMAND ..."), "the usage line of blade: {general}")
+    assert(general.contains("  update "), "the commands are there")
+    assert(not general.contains("--target-features"), "and the options are not")
+    assert(told("").equals(general), "no words is the help")
+    assert(told("-h").equals(general), "-h is the help")
+    assert(told("--help").equals(general), "--help is the help")
+    expect_refused("help nope", "blade help: no command nope")
+    expect_refused("help x", "blade help: no command x")
+    expect_refused("help build clean", "blade help: clean is one argument too many")
+    // --help after any command asks for the help text, ahead of any refusal later in the line,
+    // an option the command takes and one it does not.
+    assert(told("test --help --image x").starts_with("usage: blade test"), "--help comes before a later --image")
+    assert(told("clean -h --x").starts_with("usage: blade clean"), "-h comes before a later unknown option")
 
     // ------------------------------------------------------------------- run
     // Everything after `run` is the program's own words, nothing is refused,
@@ -299,12 +401,21 @@ func main() {
         },
         case _ -> panic("run did not parse as Run")
     }
+    assert(run_words("run --flag x").equals("--flag x"), "run --flag x hands --flag x to the program")
+    assert(run_words("run a b").equals("a b"), "run a b")
+    assert(run_words("run --help").equals("--help"), "run --help is the program's")
+    assert(run_words("run -- --help").equals("--help"), "run -- --help")
+    assert(run_words("run").equals(""), "run alone")
     match parsed("run --optimize size --x a") {
         case Run(optimize, args) -> {
             assert(optimize.equals("size"), "a leading --optimize is Blade's")
             assert(args.len() == 2, "the program's words follow it")
         },
         case _ -> panic("run --optimize did not parse as Run")
+    }
+    match parsed("run --optimize speed --flag") {
+        case Run(optimize, args) -> assert(optimize.equals("speed") && args.len() == 1, "run --optimize speed --flag"),
+        case _ -> panic("run --optimize speed --flag did not parse as Run")
     }
     match parsed("run --optimize=none a") {
         case Run(optimize, args) -> {
@@ -324,21 +435,29 @@ func main() {
         },
         case _ -> panic("run -- did not parse as Run")
     }
-    expect_refused("run --optimize", "blade run: `--optimize` requires a value")
-    expect_refused("run --optimize=", "blade run: `--optimize` requires a value")
-    expect_refused("run --optimize debug a", "blade run: `--optimize debug`, which is not an optimization level: the words are \"size\", \"speed\" and \"none\"")
+    // The `--` that ends Blade's words is not the program's: after a leading --optimize the
+    // program gets what follows it, and a second `--` is the program's.
+    assert(run_words("run --optimize=size -- X").equals("X"), "run --optimize=size -- X gives X")
+    assert(run_words("run --optimize size -- X").equals("X"), "run --optimize size -- X gives X")
+    assert(run_words("run --optimize=size -- --optimize x").equals("--optimize x"), "and keeps what is after it")
+    assert(run_words("run -- -- x").equals("-- x"), "a second `--` is the program's")
+    expect_refused("run --optimize", "blade run: --optimize needs a value")
+    expect_refused("run --optimize=", "blade run: --optimize : is not an optimization level: the words are \"size\", \"speed\" and \"none\"")
+    expect_refused("run --optimize debug a", "blade run: --optimize debug: is not an optimization level: the words are \"size\", \"speed\" and \"none\"")
 
     // ------------------------------------------------------------ --optimize
     expect_accepted("build --optimize size")
     expect_accepted("build --optimize=speed --force")
     expect_accepted("test --optimize none")
-    expect_refused("build --optimize debug", "blade build: `--optimize debug`, which is not an optimization level: the words are \"size\", \"speed\" and \"none\"")
-    expect_refused("test --optimize Size", "blade test: `--optimize Size`, which is not an optimization level: the words are \"size\", \"speed\" and \"none\"")
-    expect_refused("build --optimize", "blade build: `--optimize` requires a value")
-    expect_refused("test --optimize", "blade test: `--optimize` requires a value")
-    expect_refused("build --optimize size --optimize none", "blade build: `--optimize` was given twice")
-    expect_refused("clean --optimize size", "blade clean: unknown flag `--optimize`")
-    expect_refused("update --optimize size", "blade update: unknown flag `--optimize`")
+    expect_refused("build --optimize fast", "blade build: --optimize fast: is not an optimization level: the words are \"size\", \"speed\" and \"none\"")
+    expect_refused("build --optimize debug", "blade build: --optimize debug: is not an optimization level: the words are \"size\", \"speed\" and \"none\"")
+    expect_refused("test --optimize Size", "blade test: --optimize Size: is not an optimization level: the words are \"size\", \"speed\" and \"none\"")
+    expect_refused("build --optimize", "blade build: --optimize needs a value")
+    expect_refused("build --optimize=", "blade build: --optimize : is not an optimization level: the words are \"size\", \"speed\" and \"none\"")
+    expect_refused("test --optimize", "blade test: --optimize needs a value")
+    expect_refused("build --optimize size --optimize none", "blade build: --optimize is given twice")
+    expect_refused("clean --optimize size", "blade clean: no option --optimize")
+    expect_refused("update --optimize size", "blade update: no option --optimize")
     match parsed("build --optimize size") {
         case Build(options) -> assert(options.optimize.equals("size"), "build's --optimize"),
         case _ -> panic("build --optimize did not parse as Build")
@@ -352,11 +471,14 @@ func main() {
         case _ -> panic("test did not parse as Test")
     }
 
+    // ---------------------------------------------------------- test's limits
+    expect_refused("test --timeout 10x", "blade test: --timeout 10x: is not a duration: write a whole number and `s`, `m` or `h`, such as `10m`, or `0` for none")
+    expect_refused("test --memory=4GiB", "blade test: --memory 4GiB: is not a size: write a whole number and `MB` or `GB`, such as `4GB`, or `0` for none")
+
     // ------------------------------------------------------- unknown command
-    match parsed("frob") {
-        case Unknown(cmd) -> assert(cmd.equals("frob"), "the unknown word"),
-        case _ -> panic("frob is no command")
-    }
+    expect_refused("frob", "blade: no command frob")
+    expect_refused("nope", "blade: no command nope")
+    expect_refused("--nope", "blade: no option --nope")
 
     print("cli_scan: ok")
 }

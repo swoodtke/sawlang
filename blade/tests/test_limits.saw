@@ -3,7 +3,7 @@
 // manifest, `0` for none, and the refusal of each misspelling.
 import blade.cli.{Cli, BladeCommand}
 import blade.testlimit.*
-import std.path.{Path}
+import std.path.{Path, SystemText}
 
 func seconds_of(text: String) -> Int {
     match parse_seconds(text) {
@@ -51,15 +51,19 @@ func limits_refused(directory: String, said: String) {
     }
 }
 
-func flag_refusal(line: String) -> String {
-    var args = Vector<String>()
-    try! args.push("blade")
+func line_words(line: String) -> Vector<SystemText> {
+    var args = Vector<SystemText>()
     for part in (try! line.split(" ")).iter() {
-        try! args.push(part)
+        try! args.push(try! SystemText(part))
     }
-    match Cli.parse_words(&args) {
+    move args
+}
+
+func flag_refusal(line: String) -> String {
+    let args = line_words(line)
+    match Cli.parse_words(&args[..]) {
         case Ok(_) -> "",
-        case Err(e) -> e.message
+        case Err(e) -> e.message()
     }
 }
 
@@ -112,14 +116,15 @@ func main() {
     // The flags, scanned before anything builds.
     assert(flag_refusal("test --timeout=10m --memory=500MB").is_empty(), "both flags are accepted")
     assert(flag_refusal("test --timeout 0 --memory 0").is_empty(), "0 is accepted")
-    assert(flag_refusal("test --timeout=10x").equals("blade test: `--timeout 10x` is not a duration: write a whole number and `s`, `m` or `h`, such as `10m`, or `0` for none"), "a misspelt time")
-    assert(flag_refusal("test --memory=4GiB").equals("blade test: `--memory 4GiB` is not a size: write a whole number and `MB` or `GB`, such as `4GB`, or `0` for none"), "a misspelt size")
-    assert(flag_refusal("test --timeout").equals("blade test: `--timeout` requires a value"), "no value")
-    assert(flag_refusal("test --timeout=1s --timeout=2s").equals("blade test: `--timeout` was given twice"), "twice")
+    assert(flag_refusal("test --timeout=10x").equals("blade test: --timeout 10x: is not a duration: write a whole number and `s`, `m` or `h`, such as `10m`, or `0` for none"), "a misspelt time")
+    assert(flag_refusal("test --memory=4GiB").equals("blade test: --memory 4GiB: is not a size: write a whole number and `MB` or `GB`, such as `4GB`, or `0` for none"), "a misspelt size")
+    assert(flag_refusal("test --timeout=").equals("blade test: --timeout : is not a duration: write a whole number and `s`, `m` or `h`, such as `10m`, or `0` for none"), "an empty time")
+    assert(flag_refusal("test --timeout").equals("blade test: --timeout needs a value"), "no value")
+    assert(flag_refusal("test --timeout=1s --timeout=2s").equals("blade test: --timeout is given twice"), "twice")
     assert(flag_refusal("run --timeout=1s").is_empty(), "blade run has no limit: the words are the program's own")
-    assert(flag_refusal("build --timeout=1s").equals("blade build: unknown flag `--timeout`"), "build has none")
-    let args = try! "blade test --timeout=3m --memory=1GB".split(" ")
-    match Cli.parse_words(&args) {
+    assert(flag_refusal("build --timeout=1s").equals("blade build: no option --timeout"), "build has none")
+    let args = line_words("test --timeout=3m --memory=1GB")
+    match Cli.parse_words(&args[..]) {
         case Ok(cli) -> {
             match cli.get_command() {
                 case Test(_, timeout, memory) -> {
@@ -128,7 +133,7 @@ func main() {
                 case _ -> panic("test did not parse as Test")
             }
         },
-        case Err(e) -> panic("{e.message}")
+        case Err(e) -> panic("{e.message()}")
     }
 
     print("test_limits: ok")

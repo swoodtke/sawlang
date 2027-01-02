@@ -121,6 +121,9 @@ def test_step1_in_repo_default(tmp):
     check("imgformat resolves under libs/",
           tc.module_source("imgformat") ==
           os.path.join(here, "libs", "imgformat", "src"))
+    check("arguments resolves under libs/",
+          tc.module_source("arguments") ==
+          os.path.join(here, "libs", "arguments", "src"))
     check("module_path_arg is NAME=DIR",
           tc.module_path_arg("toml") ==
           f"toml={os.path.join(here, 'libs', 'toml', 'src')}")
@@ -594,7 +597,7 @@ def test_unknown_package(tmp):
     expect_error("a package the resolver does not own is named as such",
                  lambda: tc.module_source("nosuch"),
                  "is not a sawlang package this resolver owns",
-                 "imgformat", "semver", "sha256", "toml")
+                 "arguments", "imgformat", "semver", "sha256", "toml")
 
 
 TESTS = [

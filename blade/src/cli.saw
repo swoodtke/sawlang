@@ -1,13 +1,14 @@
-// CLI - Command line interface parsing for Blade
-// Part of the Blade package manager
+// Blade's command line, declared over `arguments`: what each command takes, the
+// checks across its options, and the `BladeCommand` that was asked for.
 
-// =============================================================================
-// Command Types
-// =============================================================================
-
+import arguments.{Argument, ArgumentError, ArgumentValue, Arguments, GivenArguments, ParsedArguments}
 import blade.manifest.{c_optimize_known}
 import blade.testlimit.{parse_bytes, parse_seconds}
 import std.env.{Env}
+import std.path.{SystemText}
+import std.process.{Process}
+
+static USAGE_STATUS: Int = 2
 
 /// One `--module-path NAME=DIR` as written: sawc's own flag, passed on.
 public struct ModulePath {
@@ -53,9 +54,9 @@ public enum BladeCommand: ExplicitCopy {
     case Tree,
     case Project,
     case Add(name: String, kind: String, loc: String, version: String),
-    case Help,
-    case Version,
-    case Unknown(cmd: String)
+    /// A text that was asked for, to print as it is: the help of Blade or of
+    /// one command, or the version.
+    case Told(text: String)
 }
 
 // design 139: `Run` carries an owned `Vector<String>`, so the enum names its
@@ -64,283 +65,316 @@ public enum BladeCommand: ExplicitCopy {
 // duplication, and it should be a visible one.
 
 // =============================================================================
-// CLI Parsing
+// The values Blade's options take
 // =============================================================================
 
-public struct ParseError {
-    message: String
+// A word that is text and not empty: no triple, file or name is the empty word.
+struct Word {
+    text: String
 }
 
-extension ParseError {
-    public init(msg: String) -> ParseError {
-        ParseError(message: msg)
+extension Word: ArgumentValue {
+    static func from_argument(word: SystemText) -> Result<Word, String> {
+        guard let text = try? word.text() else { return "is not valid UTF-8" }
+        if text.is_empty() { return "must not be empty" }
+        Word(text: text)
     }
+    func as_argument(&self) -> String { self.text }
 }
 
-// `=` separates a flag from its value in `--name=value`.
-static EQUALS_SIGN: Byte = Byte(61)
-
-/// One flag a subcommand takes.
-public struct FlagSpec {
-    name: String
-    takes_value: Bool
-    repeats: Bool
-    /// Whether the next word is the value even when it starts with `-`.
-    dash_value: Bool
+// A package's name, which begins with no `-` so that it is never taken for an option.
+struct PackageName {
+    text: String
 }
 
-/// Everything one subcommand accepts after its name: its flags, and how many
-/// bare words (positionals) it takes. `scan_args` refuses everything else.
-public struct CommandSpec: NoCopy {
-    command: String
-    flags: Vector<FlagSpec>
-    positionals: Int
+extension PackageName: ArgumentValue {
+    static func from_argument(word: SystemText) -> Result<PackageName, String> {
+        guard let text = try? word.text() else { return "is not valid UTF-8" }
+        if text.is_empty() { return "must not be empty" }
+        if text.starts_with("-") { return "must not begin with `-`" }
+        PackageName(text: text)
+    }
+    func as_argument(&self) -> String { self.text }
 }
 
-extension CommandSpec {
-    public init(command: String, positionals: Int) -> CommandSpec {
-        CommandSpec(command: command, flags: Vector<FlagSpec>(), positionals: positionals)
-    }
-
-    func flag(&var self, name: String, takes_value: Bool, repeats: Bool) {
-        try! self.flags.push(FlagSpec(name: name, takes_value: takes_value, repeats: repeats,
-                                      dash_value: false))
-    }
-
-    // A value flag whose next word is its value even when it starts with `-`,
-    // because the values it takes do (a feature list such as `-dfpaccel`).
-    func dash_flag(&var self, name: String) {
-        try! self.flags.push(FlagSpec(name: name, takes_value: true, repeats: false,
-                                      dash_value: true))
-    }
-
-    func find(&self, name: String) -> FlagSpec? {
-        var i = 0
-        while i < self.flags.len() {
-            if let f = self.flags.get(i) {
-                if f.name.equals(name) {
-                    return f
-                }
-            }
-            i = i + 1
-        }
-        None
-    }
-
-    // The refusal prefix: `blade build`.
-    func label(&self) -> String {
-        "blade {self.command}"
-    }
+// One of the three levels `--optimize` takes.
+struct Level {
+    text: String
 }
 
-/// The table: what each subcommand takes. `run` is not here, because everything
-/// after `run` belongs to the program it starts. None for a word that is no
-/// subcommand.
-public func command_spec(command: String) -> CommandSpec? {
-    if command.equals("build") {
-        var spec = CommandSpec(command: command, positionals: 0)
-        spec.flag("--target", true, false)
-        spec.flag("--force", false, false)
-        spec.flag("--out-dir", true, false)
-        spec.flag("--image", true, false)
-        spec.flag("--linker-script", true, false)
-        spec.flag("--target-cpu", true, false)
-        spec.dash_flag("--target-features")
-        spec.flag("--optimize", true, false)
-        spec.flag("--module-path", true, true)
-        return move spec
+extension Level: ArgumentValue {
+    static func from_argument(word: SystemText) -> Result<Level, String> {
+        guard let text = try? word.text() else { return "is not valid UTF-8" }
+        if not c_optimize_known(text) { return "is not an optimization level: the words are \"size\", \"speed\" and \"none\"" }
+        Level(text: text)
     }
-    if command.equals("test") {
-        var spec = CommandSpec(command: command, positionals: 0)
-        spec.flag("--optimize", true, false)
-        spec.flag("--timeout", true, false)
-        spec.flag("--memory", true, false)
-        return move spec
-    }
-    if command.equals("clean") {
-        var spec = CommandSpec(command: command, positionals: 0)
-        spec.flag("--target", true, false)
-        return move spec
-    }
-    // `-W NAME`, `-WNAME`, `-W no-NAME` and `-Wno-NAME` are sawc's lint flags,
-    // read in the order given.
-    if command.equals("lint") {
-        var spec = CommandSpec(command: command, positionals: 0)
-        spec.flag("-W", true, true)
-        spec.flag("--target", true, false)
-        spec.flag("--module-path", true, true)
-        return move spec
-    }
-    if command.equals("fix") {
-        var spec = CommandSpec(command: command, positionals: 0)
-        spec.flag("--check", false, false)
-        spec.flag("-W", true, true)
-        spec.flag("--target", true, false)
-        spec.flag("--module-path", true, true)
-        return move spec
-    }
-    if command.equals("add") {
-        var spec = CommandSpec(command: command, positionals: 1)
-        spec.flag("--path", true, false)
-        spec.flag("--git", true, false)
-        spec.flag("--version", true, false)
-        return move spec
-    }
-    // `help` takes the subcommand it is asked about.
-    if command.equals("new") || command.equals("help") {
-        return CommandSpec(command: command, positionals: 1)
-    }
-    if command.equals("update") || command.equals("tree") || command.equals("version") {
-        return CommandSpec(command: command, positionals: 0)
-    }
-    if command.equals("project") {
-        var spec = CommandSpec(command: command, positionals: 0)
-        spec.flag("--json", false, false)
-        return move spec
-    }
-    None
+    func as_argument(&self) -> String { self.text }
 }
 
-/// What a subcommand's words said: each flag given, in order, beside its value
-/// (empty for a flag with none), the bare words, and whether `--help` or `-h`
-/// asked for the help text instead.
-public struct ScanResult: NoCopy {
-    names: Vector<String>
-    values: Vector<String>
-    positional: Vector<String>
-    help: Bool
+// `10m`: a whole number and `s`, `m` or `h`, or `0`.
+struct TimeLimit {
+    text: String
 }
 
-extension ScanResult {
-    public func has(&self, flag: String) -> Bool {
-        var i = 0
-        while i < self.names.len() {
-            if (self.names.get(i) ?? "").equals(flag) {
-                return true
-            }
-            i = i + 1
-        }
-        false
+extension TimeLimit: ArgumentValue {
+    static func from_argument(word: SystemText) -> Result<TimeLimit, String> {
+        guard let text = try? word.text() else { return "is not valid UTF-8" }
+        let _ = try parse_seconds(text)
+        TimeLimit(text: text)
     }
-
-    // The value of the first `flag` given, or None when it was not.
-    public func value(&self, flag: String) -> String? {
-        var i = 0
-        while i < self.names.len() {
-            if (self.names.get(i) ?? "").equals(flag) {
-                return self.values.get(i)
-            }
-            i = i + 1
-        }
-        None
-    }
-
-    // Every value `flag` was given, in order.
-    public func all(&self, flag: String) -> Vector<String> {
-        var found = Vector<String>()
-        var i = 0
-        while i < self.names.len() {
-            if (self.names.get(i) ?? "").equals(flag) {
-                try! found.push(self.values.get(i) ?? "")
-            }
-            i = i + 1
-        }
-        move found
-    }
+    func as_argument(&self) -> String { self.text }
 }
 
-/// Scan the words of one subcommand (from `start`) against its `spec`. Refuses
-/// an unknown flag (a single-dash word included), a value flag with no value
-/// or whose next word is another flag, a flag given twice that does not repeat,
-/// a value given to a flag that takes none, and a bare word beyond what the
-/// subcommand takes. A value flag also reads as `--name=value`, which is how a
-/// value that begins with `-` is passed, except for a flag declared with
-/// `dash_flag` (`--target-features`), which takes the next word whatever it
-/// starts with. `--help` and `-h` end the scan.
-/// Each refusal names the subcommand and the word.
-public func scan_args(spec: &CommandSpec, args: &Vector<String>, start: Int) -> Result<ScanResult, ParseError> {
-    var names = Vector<String>()
-    var values = Vector<String>()
-    var positional = Vector<String>()
-    var i = start
-    while i < args.len() {
-        let word = args.get(i) ?? ""
-        i = i + 1
-        if word.equals("--help") || word.equals("-h") {
-            return ScanResult(names: move names, values: move values,
-                              positional: move positional, help: true)
-        }
-        if not word.starts_with("-") {
-            if positional.len() >= spec.positionals {
-                if spec.positionals == 0 {
-                    return ParseError(msg: "{spec.label()} takes no arguments, got `{word}`")
-                }
-                return ParseError(msg: "{spec.label()}: unexpected argument `{word}`")
-            }
-            try! positional.push(word)
-            continue
-        }
-        var name = word
-        var attached: String? = None
-        if word.starts_with("-W") && word.len() > 2 && spec.find("-W") != None {
-            name = "-W"
-            attached = word.substring(2, word.len())
-        } else if word.starts_with("--") {
-            if let at = word.index_of(EQUALS_SIGN) {
-                name = word.substring(0, at)
-                attached = word.substring(at + 1, word.len())
-            }
-        }
-        guard let flag = spec.find(name) else {
-            return ParseError(msg: "{spec.label()}: unknown flag `{name}`")
-        }
-        var value = ""
-        if flag.takes_value {
-            if let given = attached {
-                value = given
-            } else {
-                value = args.get(i) ?? ""
-                if i >= args.len() || (value.starts_with("-") && not flag.dash_value) {
-                    return ParseError(msg: "{spec.label()}: `{name}` requires a value")
-                }
-                i = i + 1
-            }
-            if value.is_empty() {
-                return ParseError(msg: "{spec.label()}: `{name}` requires a value")
-            }
-        } else if attached != None {
-            return ParseError(msg: "{spec.label()}: `{name}` takes no value")
-        }
-        if not flag.repeats {
-            var seen = 0
-            while seen < names.len() {
-                if (names.get(seen) ?? "").equals(name) {
-                    return ParseError(msg: "{spec.label()}: `{name}` was given twice")
-                }
-                seen = seen + 1
-            }
-        }
-        try! names.push(name)
-        try! values.push(value)
-    }
-    ScanResult(names: move names, values: move values, positional: move positional, help: false)
+// `4GB`: a whole number and `MB` or `GB`, or `0`.
+struct SizeLimit {
+    text: String
 }
 
-/// `NAME=DIR` as written after `--module-path`. Refuses a word with no `=`, an
-/// empty NAME and an empty DIR.
-public func parse_module_path(text: String) -> Result<ModulePath, ParseError> {
-    guard let at = text.index_of(EQUALS_SIGN) else {
-        return ParseError(msg: "blade build: `--module-path {text}` must be NAME=DIR")
+extension SizeLimit: ArgumentValue {
+    static func from_argument(word: SystemText) -> Result<SizeLimit, String> {
+        guard let text = try? word.text() else { return "is not valid UTF-8" }
+        let _ = try parse_bytes(text)
+        SizeLimit(text: text)
     }
-    let name = text.substring(0, at)
-    let dir = text.substring(at + 1, text.len())
-    if name.is_empty() {
-        return ParseError(msg: "blade build: `--module-path {text}` has an empty NAME")
+    func as_argument(&self) -> String { self.text }
+}
+
+// `NAME=DIR`, each side not empty.
+extension ModulePath: ArgumentValue {
+    static func from_argument(word: SystemText) -> Result<ModulePath, String> {
+        guard let text = try? word.text() else { return "is not valid UTF-8" }
+        guard let at = text.index_of("=") else { return "must be NAME=DIR" }
+        if at == 0 { return "has an empty NAME" }
+        if at + 1 == text.len() { return "has an empty DIR" }
+        ModulePath(name: text.substring(0, at), dir: text.substring(at + 1, text.len()))
     }
-    if dir.is_empty() {
-        return ParseError(msg: "blade build: `--module-path {text}` has an empty DIR")
+    func as_argument(&self) -> String { "{self.name}={self.dir}" }
+}
+
+// =============================================================================
+// What each command declares
+// =============================================================================
+
+@synthesize
+struct BuildKeys: Copy {
+    force: Argument<Bool>
+    target: Argument<Word?>
+    out_dir: Argument<Word?>
+    image: Argument<Word?>
+    linker_script: Argument<Word?>
+    target_cpu: Argument<Word?>
+    target_features: Argument<Word?>
+    optimize: Argument<Level?>
+    module_paths: Argument<Vector<ModulePath>>
+}
+
+func declare_build(command: &var Arguments) -> BuildKeys {
+    BuildKeys(
+        force: command.flag("--force", "Build although nothing changed, and replace the object store's entries."),
+        target: command.option<Word>("--target", "TRIPLE", "Cross-compile for this target triple."),
+        out_dir: command.option<Word>("--out-dir", "DIR", "Put the build in DIR, not .build/TRIPLE. Saw.lock, .blade/deps, sawc's caches and the object store stay where they are."),
+        image: command.option<Word>("--image", "FILE", "Build an image of this ordinary package over the runtime that FILE names ([sos] runtime = DIR, with target, linker-script and the keys of a manifest's [sos]; paths relative to FILE), in --out-dir, else .build/image/NAME."),
+        linker_script: command.option<Word>("--linker-script", "FILE", "Replace [sos.TRIPLE] linker-script (an image build only)."),
+        target_cpu: command.option<Word>("--target-cpu", "NAME", "Replace [sos.TRIPLE] target-cpu, for both halves of the image (an image build only; sawc's table decides)."),
+        target_features: command.option<Word>("--target-features", "LIST", "Replace [sos.TRIPLE] target-features for both halves (an image build only). Write --target-features=-dfpaccel for a list that begins with `-`."),
+        optimize: command.option<Level>("--optimize", "LEVEL", "size, speed or none: the level of the Saw half and of every package's C, in place of [package] optimize."),
+        module_paths: command.options<ModulePath>("--module-path", "NAME=DIR", "Pass NAME=DIR to sawc; may be repeated.")
+    )
+}
+
+@synthesize
+struct RunKeys: Copy {
+    optimize: Argument<Level?>
+    words: Argument<Vector<SystemText>>
+}
+
+func declare_run(command: &var Arguments) -> RunKeys {
+    RunKeys(
+        optimize: command.option<Level>("--optimize", "LEVEL", "size, speed or none, in place of [package] optimize. Only a leading --optimize is Blade's."),
+        words: command.rest("ARGUMENT", "The program's own arguments, options among them. A leading `--` ends Blade's words.")
+    )
+}
+
+@synthesize
+struct TestKeys: Copy {
+    optimize: Argument<Level?>
+    timeout: Argument<TimeLimit?>
+    memory: Argument<SizeLimit?>
+}
+
+func declare_test(command: &var Arguments) -> TestKeys {
+    TestKeys(
+        optimize: command.option<Level>("--optimize", "LEVEL", "size, speed or none, in place of [package] optimize."),
+        timeout: command.option<TimeLimit>("--timeout", "DURATION", "Stop a test that runs longer: a number and s, m or h (10m); 0 is no limit. [test] timeout in Saw.toml sets it, and the flag stands over the manifest."),
+        memory: command.option<SizeLimit>("--memory", "SIZE", "Stop a test that uses more: a number and MB or GB (4GB); 0 is no limit. [test] memory in Saw.toml sets it, and the flag stands over the manifest.")
+    )
+}
+
+@synthesize
+struct CleanKeys: Copy {
+    target: Argument<Word?>
+}
+
+func declare_clean(command: &var Arguments) -> CleanKeys {
+    CleanKeys(target: command.option<Word>("--target", "TRIPLE", "Remove the build of this target alone."))
+}
+
+@synthesize
+struct LintKeys: Copy {
+    flags: Argument<Vector<Word>>
+    target: Argument<Word?>
+    module_paths: Argument<Vector<ModulePath>>
+}
+
+// `lint` and `fix` take the same words. `-W NAME`, `-WNAME`, `-W no-NAME` and
+// `-Wno-NAME` are sawc's lint flags, in the order given.
+func declare_lint(command: &var Arguments) -> LintKeys {
+    LintKeys(
+        flags: command.options<Word>("-W", "NAME", "Turn a lint category on, or off as no-NAME. They follow the [lint] table of Saw.toml."),
+        target: command.option<Word>("--target", "TRIPLE", "Typecheck as `build` does for this [sos] machine."),
+        module_paths: command.options<ModulePath>("--module-path", "NAME=DIR", "Name a module the build supplies; may be repeated.")
+    )
+}
+
+@synthesize
+struct AddKeys: Copy {
+    name: Argument<PackageName>
+    path: Argument<Word?>
+    git: Argument<Word?>
+    version: Argument<Word?>
+}
+
+func declare_add(command: &var Arguments) -> AddKeys {
+    AddKeys(
+        name: command.positional<PackageName>("NAME", "The dependency's name."),
+        path: command.option<Word>("--path", "DIR", "A package on this machine."),
+        git: command.option<Word>("--git", "URL", "A repository."),
+        version: command.option<Word>("--version", "REQUIREMENT", "The version of a --git package that is wanted.")
+    )
+}
+
+// =============================================================================
+// From what was given to a command
+// =============================================================================
+
+func or_empty(word: Word?) -> String {
+    if let given = word { given.text } else { "" }
+}
+
+// The `--module-path` entries as written, a repeated NAME refused.
+func module_paths_of(given: Vector<ModulePath>) -> Result<Vector<ModulePath>, String> {
+    var paths = Vector<ModulePath>()
+    for i in 0..given.len() {
+        for k in 0..paths.len() {
+            if paths[k].name == given[i].name { return "`--module-path` names `{given[i].name}` twice" }
+        }
+        try! paths.push(given[i])
     }
-    return ModulePath(name: name, dir: dir)
+    move paths
+}
+
+// Each `-W` word as the two arguments sawc takes, in the order given.
+func lint_words(flags: Vector<Word>) -> Vector<String> {
+    var words = Vector<String>()
+    for i in 0..flags.len() {
+        try! words.push("-W")
+        try! words.push(flags[i].text)
+    }
+    move words
+}
+
+// The compile inputs `lint` and `fix` share with `build`: the target and the
+// `--module-path` entries, which name a module the build supplies.
+func lint_options(target: Word?, module_paths: Vector<ModulePath>) -> Result<BuildOptions, String> {
+    let paths = try module_paths_of(move module_paths)
+    BuildOptions(force: false, target: or_empty(target), out_dir: "", image: "", linker_script: "", target_cpu: "",
+                 target_features: "", optimize: "", module_paths: move paths)
+}
+
+func build_command(given: &GivenArguments, keys: &BuildKeys) -> Result<BladeCommand, String> {
+    let paths = try module_paths_of(given.value(keys.module_paths))
+    let optimize = if let level = given.value(keys.optimize) { level.text } else { "" }
+    BladeCommand.Build(options: BuildOptions(
+        force: given.value(keys.force), target: or_empty(given.value(keys.target)),
+        out_dir: or_empty(given.value(keys.out_dir)), image: or_empty(given.value(keys.image)),
+        linker_script: or_empty(given.value(keys.linker_script)), target_cpu: or_empty(given.value(keys.target_cpu)),
+        target_features: or_empty(given.value(keys.target_features)), optimize: optimize, module_paths: move paths))
+}
+
+// `words` are the whole line. `--image` builds an image and nothing else does, but as the
+// first word after `run` it would go to the program, so it is refused there.
+func run_command(given: &GivenArguments, keys: &RunKeys, words: &[SystemText]) -> Result<BladeCommand, String> {
+    if words.len() > 1 && (words[1].is("--image") || words[1].starts_with("--image=")) {
+        return "--image applies to `blade build`; `blade run` works on the package as it is built for this machine"
+    }
+    var args = Vector<String>()
+    let program_words = given.value(keys.words)
+    for i in 0..program_words.len() {
+        guard let text = try? program_words[i].text() else { return "{program_words[i].shown()} is not valid UTF-8" }
+        try! args.push(text)
+    }
+    let optimize = if let level = given.value(keys.optimize) { level.text } else { "" }
+    BladeCommand.Run(optimize: optimize, args: move args)
+}
+
+func test_command(given: &GivenArguments, keys: &TestKeys) -> BladeCommand {
+    let optimize = if let level = given.value(keys.optimize) { level.text } else { "" }
+    let timeout = if let limit = given.value(keys.timeout) { limit.text } else { "" }
+    let memory = if let limit = given.value(keys.memory) { limit.text } else { "" }
+    BladeCommand.Test(optimize: optimize, timeout: timeout, memory: memory)
+}
+
+func add_command(given: &GivenArguments, keys: &AddKeys) -> Result<BladeCommand, String> {
+    let path = given.value(keys.path)
+    let git = given.value(keys.git)
+    let version = given.value(keys.version)
+    if path.is_some() && git.is_some() { return "`--path` and `--git` name two sources; give one" }
+    guard path.is_some() || git.is_some() else { return "give `--path DIR` or `--git URL`" }
+    if path.is_some() && version.is_some() { return "`--version` applies to a `--git` dependency" }
+    let name = given.value(keys.name).text
+    if let dir = path { return BladeCommand.Add(name: name, kind: "path", loc: dir.text, version: "") }
+    BladeCommand.Add(name: name, kind: "git", loc: or_empty(git), version: or_empty(version))
+}
+
+// Everything after `run` and a leading `--optimize LEVEL` is the program's, its
+// options too: a `--` goes in front of them, unless one is there already.
+func run_words_apart(words: &[SystemText]) -> Vector<SystemText> {
+    var all = words.copy()
+    if words[0].is("run") {
+        var at = 1
+        if words.len() > 1 && words[1].is("--optimize") {
+            at = 3
+        } else if words.len() > 1 && words[1].starts_with("--optimize=") {
+            at = 2
+        }
+        if at <= words.len() && not (at < words.len() && words[at].is("--")) {
+            try! all.insert(at: at, value: try! SystemText("--"))
+        }
+    }
+    move all
+}
+
+/// The text `--version`, `-V` and `blade version` print.
+public func version_text() -> String {
+    "blade 0.1.0\n"
+}
+
+/// Why a command line is not taken.
+public enum CliRefusal: NoCopy {
+    /// The library refuses the line: an option, a value or an argument is wrong.
+    case Line(error: ArgumentError),
+    /// Each option is right and together they are not: the command and what is wrong.
+    case Across(command: String, problem: String, given: GivenArguments)
+}
+
+extension CliRefusal {
+    /// What is said of it, without the usage lines.
+    public func message(&self) -> String {
+        match self {
+            case Line(error) -> "{error}",
+            case Across(command, problem, _) -> "blade {command}: {problem}"
+        }
+    }
 }
 
 @synthesize
@@ -351,280 +385,111 @@ public struct Cli: ExplicitCopy {
 // The containment cascade: `Cli` holds an ExplicitCopy field, so it picks the
 // same policy its field has.
 
-/// The refusal of an `--optimize` word that is no level, in the shape of
-/// `--target-features`'s, or "" for one that is. `command` is the subcommand.
-public func optimize_refusal(command: String, word: String) -> String {
-    if c_optimize_known(word) {
-        return ""
-    }
-    "blade {command}: `--optimize {word}`, which is not an optimization level: the words are \"size\", \"speed\" and \"none\""
-}
-
-// The `--optimize` word of `scanned`, "" when it was not given; one that is no
-// level is refused before anything builds.
-func optimize_of_scan(command: String, scanned: &ScanResult) -> Result<String, ParseError> {
-    let word = scanned.value("--optimize") ?? ""
-    if scanned.has("--optimize") {
-        let said = optimize_refusal(command, word)
-        if not said.is_empty() {
-            return ParseError(msg: said)
-        }
-    }
-    return word
-}
-
-// The `--module-path` entries of `scanned`, a repeated NAME refused; `command`
-// is the subcommand the refusal names.
-func module_paths_of(command: String, scanned: &ScanResult) -> Result<Vector<ModulePath>, ParseError> {
-    var module_paths = Vector<ModulePath>()
-    let given = scanned.all("--module-path")
-    var i = 0
-    while i < given.len() {
-        let entry = try parse_module_path(given.get(i) ?? "")
-        var j = 0
-        while j < module_paths.len() {
-            if let earlier = module_paths.get(j) {
-                if earlier.name.equals(entry.name) {
-                    return ParseError(msg: "blade {command}: `--module-path` names `{entry.name}` twice")
-                }
-            }
-            j = j + 1
-        }
-        try! module_paths.push(entry)
-        i = i + 1
-    }
-    return move module_paths
-}
-
-// Whether `word` is `--image`, alone or with its value attached.
-func image_word(word: String) -> Bool {
-    word.equals("--image") || word.starts_with("--image=")
-}
-
-// The refusal of `--image` on a command that is not `build`: the tests, the
-// lint and the run of a package are hosted, and an image is built and not run.
-func image_refusal(command: String) -> String {
-    "blade {command}: `--image` applies to `blade build`; `blade {command}` works on the package as it is built for this machine"
-}
-
-// The compile inputs `lint` and `fix` share with `build`: the target and the
-// `--module-path` entries, which name a module the build supplies.
-func lint_options(command: String, scanned: &ScanResult) -> Result<BuildOptions, ParseError> {
-    let module_paths = try module_paths_of(command, &scanned)
-    return BuildOptions(force: false, target: scanned.value("--target") ?? "", out_dir: "", image: "",
-                        linker_script: "", target_cpu: "", target_features: "", optimize: "",
-                        module_paths: move module_paths)
-}
-
-// The `build` words, scanned: `--module-path` entries parsed, a repeated NAME
-// refused.
-func build_command(scanned: &ScanResult) -> Result<Cli, ParseError> {
-    let optimize = try optimize_of_scan("build", &scanned)
-    let module_paths = try module_paths_of("build", &scanned)
-    let options = BuildOptions(force: scanned.has("--force"),
-                               target: scanned.value("--target") ?? "",
-                               out_dir: scanned.value("--out-dir") ?? "",
-                               image: scanned.value("--image") ?? "",
-                               linker_script: scanned.value("--linker-script") ?? "",
-                               target_cpu: scanned.value("--target-cpu") ?? "",
-                               target_features: scanned.value("--target-features") ?? "",
-                               optimize: optimize,
-                               module_paths: move module_paths)
-    return Cli(command: BladeCommand.Build(options: move options))
-}
-
-// The lint words of `scanned`, each `-W` flag as the two arguments sawc takes
-// (`-W`, then the name, `no-` first when it turns one off), in the order given.
-func lint_words(scanned: &ScanResult) -> Vector<String> {
-    var words = Vector<String>()
-    var i = 0
-    while i < scanned.names.len() {
-        if (scanned.names.get(i) ?? "").equals("-W") {
-            try! words.push("-W")
-            try! words.push(scanned.values.get(i) ?? "")
-        }
-        i = i + 1
-    }
-    move words
-}
-
-// The `add` words, scanned: the dependency's source and what the manifest line
-// says.
-func add_command(scanned: &ScanResult) -> Result<Cli, ParseError> {
-    guard let name = scanned.positional.get(0) else {
-        return ParseError(msg: "blade add requires a dependency name")
-    }
-    if scanned.has("--path") && scanned.has("--git") {
-        return ParseError(msg: "blade add: `--path` and `--git` name two sources; give one")
-    }
-    var kind = ""
-    var loc = ""
-    if let path_loc = scanned.value("--path") {
-        kind = "path"
-        loc = path_loc
-    } else if let git_loc = scanned.value("--git") {
-        kind = "git"
-        loc = git_loc
-    }
-    if kind.is_empty() {
-        return ParseError(msg: "blade add requires --path <dir> or --git <url>")
-    }
-    if kind.equals("path") && scanned.has("--version") {
-        return ParseError(msg: "blade add: `--version` applies to a `--git` dependency")
-    }
-    let version = scanned.value("--version") ?? ""
-    return Cli(command: BladeCommand.Add(name: name, kind: kind, loc: loc, version: version))
-}
-
 extension Cli {
-    // Parse command line arguments into a Cli struct
-    public static func parse() -> Result<Cli, ParseError> {
-        let args = try! Env.args()
-        return Cli.parse_words(&args)
+    /// Reads Blade's own command line. A line that is not taken prints what is wrong and
+    /// the usage on standard error and ends with status 2, as `Arguments.parse_or_exit`
+    /// does; it is not called for a line that can be rewritten (`run`), so the words go
+    /// through `parse_words`.
+    public static func parse() -> Cli {
+        let all = try Env.system_args() catch {
+            print_error(error)
+            Process.exit(USAGE_STATUS)
+        }
+        // A program can be started with no words at all, not even its name.
+        match Cli.parse_words(&all[(1).min(all.len())..]) {
+            case Ok(cli) -> move cli,
+            case Err(Line(error)) -> {
+                print_error("{error}\n{error.usage}")
+                Process.exit(USAGE_STATUS)
+            },
+            case Err(Across(_, problem, given)) -> given.fail(problem)
+        }
     }
 
-    /// The same over a given argument list, `args[0]` being the program.
-    public static func parse_words(args: &Vector<String>) -> Result<Cli, ParseError> {
-        if args.len() < 2 {
-            return Cli(command: BladeCommand.Help)
+    /// The same over a given argument list, which has no program's name before it.
+    public static func parse_words(words: &[SystemText]) -> Result<Cli, CliRefusal> {
+        if words.len() > 0 && words[0].is("-V") {
+            return Cli(command: BladeCommand.Told(text: version_text()))
         }
+        var blade = Arguments("blade", "Builds, tests and describes Saw packages.", version: "blade 0.1.0")
 
-        guard let cmd = args.get(1) else {
-            return ParseError(msg: "No command provided")
-        }
+        var build = Arguments("build", "Compiles the package, honoring Saw.lock, and does nothing when nothing has changed.")
+        let build_keys = declare_build(&var build)
+        var run = Arguments("run", "Builds the package and runs it.")
+        let run_keys = declare_run(&var run)
+        var test = Arguments("test", "Compiles and runs the programs in the package's tests/, each in a process group of its own.")
+        let test_keys = declare_test(&var test)
+        var clean = Arguments("clean", "Removes the build output; .blade/deps stays.")
+        let clean_keys = declare_clean(&var clean)
+        var lint = Arguments("lint", "Reports the lint findings in the package's entry and test files, and exits 1 when it reports one.")
+        let lint_keys = declare_lint(&var lint)
+        var fix = Arguments("fix", "Applies the fix-its of the findings `lint` reports.")
+        let check = fix.flag("--check", "Report what would change and write nothing.")
+        let fix_keys = declare_lint(&var fix)
+        var project = Arguments("project", "Describes the package for a tool that checks its files, and fetches nothing.")
+        let json = project.flag("--json", "The one form it prints, and required.")
+        var add = Arguments("add", "Adds a dependency to Saw.toml.")
+        let add_keys = declare_add(&var add)
+        var new = Arguments("new", "Creates a package in a directory of its name.")
+        let new_name = new.positional<PackageName>("NAME", "The package's name.")
+        var help = Arguments("help", "Prints the help of Blade, or of one command.")
+        let topic = help.optional_positional<String>("COMMAND", "One of the commands above.")
 
-        if cmd.equals("--help") || cmd.equals("-h") {
-            return Cli(command: BladeCommand.Help)
-        }
-        if cmd.equals("--version") || cmd.equals("-V") {
-            return Cli(command: BladeCommand.Version)
-        }
-        if cmd.equals("run") {
-            if image_word(args.get(2) ?? "") {
-                return ParseError(msg: image_refusal("run"))
-            }
-            // Everything after "run" is the program's own arguments, except a
-            // leading `--optimize WORD` (or `--optimize=WORD`), which is Blade's;
-            // a leading `--` ends Blade's words, so a program whose first
-            // argument is `--optimize` can still be run.
-            var run_args = Vector<String>()
-            var optimize = ""
-            var i = 2
-            let first = args.get(2) ?? ""
-            if first.equals("--optimize") {
-                optimize = args.get(3) ?? ""
-                i = 4
-                if args.len() < 4 || optimize.is_empty() {
-                    return ParseError(msg: "blade run: `--optimize` requires a value")
-                }
-            } else if first.starts_with("--optimize=") {
-                optimize = first.substring("--optimize=".len(), first.len())
-                i = 3
-                if optimize.is_empty() {
-                    return ParseError(msg: "blade run: `--optimize` requires a value")
-                }
-            } else if first.equals("--") {
-                i = 3
-            }
-            if not optimize.is_empty() {
-                let said = optimize_refusal("run", optimize)
-                if not said.is_empty() {
-                    return ParseError(msg: said)
-                }
-            }
-            while i < args.len() {
-                if let arg = args.get(i) {
-                    try! run_args.push(arg)
-                }
-                i = i + 1
-            }
-            return Cli(command: BladeCommand.Run(optimize: optimize, args: move run_args))
-        }
-        guard let spec = command_spec(cmd) else {
-            return Cli(command: BladeCommand.Unknown(cmd: cmd))
-        }
-        if cmd.equals("test") || cmd.equals("lint") || cmd.equals("fix") {
-            var at = 2
-            while at < args.len() {
-                if image_word(args.get(at) ?? "") {
-                    return ParseError(msg: image_refusal(cmd))
-                }
-                at = at + 1
-            }
-        }
-        let scanned = try scan_args(&spec, &args, 2)
-        if scanned.help {
-            return Cli(command: BladeCommand.Help)
-        }
+        blade.command(move build)
+        blade.command(Arguments("update", "Re-resolves the dependencies and rewrites Saw.lock."))
+        blade.command(move run)
+        blade.command(move test)
+        blade.command(move clean)
+        blade.command(move lint)
+        blade.command(move fix)
+        blade.command(Arguments("tree", "Prints the resolved dependency graph."))
+        blade.command(move project)
+        blade.command(move add)
+        blade.command(move new)
+        blade.command(move help)
+        blade.command(Arguments("version", "Prints the version."))
 
-        if cmd.equals("build") {
-            return build_command(&scanned)
-        }
-        if cmd.equals("clean") {
-            return Cli(command: BladeCommand.Clean(target: scanned.value("--target") ?? ""))
-        }
-        if cmd.equals("add") {
-            return add_command(&scanned)
-        }
-        if cmd.equals("new") {
-            guard let name = scanned.positional.get(0) else {
-                return ParseError(msg: "blade new requires a project name")
-            }
-            return Cli(command: BladeCommand.New(name: name))
-        }
-        if cmd.equals("update") {
-            return Cli(command: BladeCommand.Update)
-        }
-        if cmd.equals("test") {
-            let optimize = try optimize_of_scan("test", &scanned)
-            let timeout = scanned.value("--timeout") ?? ""
-            let memory = scanned.value("--memory") ?? ""
-            if scanned.has("--timeout") {
-                match parse_seconds(timeout) {
-                    case Ok(_) -> {},
-                    case Err(why) -> { return ParseError(msg: "blade test: `--timeout {timeout}` {why}") }
+        if words.len() == 0 { return Cli(command: BladeCommand.Told(text: blade.help_text()!)) }
+        let apart = run_words_apart(&words)
+        match blade.parse(&apart[..]) {
+            case Err(e) -> { return CliRefusal.Line(error: e) },
+            case Ok(Told(text)) -> { return Cli(command: BladeCommand.Told(text: text)) },
+            case Ok(Given(given)) -> {
+                let name = given.command() ?? ""
+                let made: Result<BladeCommand, String> = match name {
+                    case "build" -> build_command(&given, &build_keys),
+                    case "run" -> run_command(&given, &run_keys, &words),
+                    case "test" -> test_command(&given, &test_keys),
+                    case "clean" -> BladeCommand.Clean(target: or_empty(given.value(clean_keys.target))),
+                    case "lint" -> match lint_options(given.value(lint_keys.target), given.value(lint_keys.module_paths)) {
+                        case Ok(options) -> BladeCommand.Lint(flags: lint_words(given.value(lint_keys.flags)), options: move options),
+                        case Err(why) -> why
+                    },
+                    case "fix" -> match lint_options(given.value(fix_keys.target), given.value(fix_keys.module_paths)) {
+                        case Ok(options) -> BladeCommand.Fix(check: given.value(check), flags: lint_words(given.value(fix_keys.flags)),
+                                                             options: move options),
+                        case Err(why) -> why
+                    },
+                    case "add" -> add_command(&given, &add_keys),
+                    case "new" -> BladeCommand.New(name: given.value(new_name).text),
+                    case "project" -> if given.value(json) { BladeCommand.Project } else { "`--json` is missing: it is the one form the command prints" },
+                    case "help" -> match given.value(topic) {
+                        case None -> BladeCommand.Told(text: blade.help_text()!),
+                        case Some(wanted) -> match blade.help_text(command: wanted) {
+                            case Some(text) -> BladeCommand.Told(text: text),
+                            case None -> "no command {wanted}"
+                        }
+                    },
+                    case "version" -> BladeCommand.Told(text: version_text()),
+                    case "update" -> BladeCommand.Update,
+                    case _ -> BladeCommand.Tree
+                }
+                match made {
+                    case Ok(command) -> { return Cli(command: move command) },
+                    case Err(problem) -> { return CliRefusal.Across(command: name, problem: problem, given: move given) }
                 }
             }
-            if scanned.has("--memory") {
-                match parse_bytes(memory) {
-                    case Ok(_) -> {},
-                    case Err(why) -> { return ParseError(msg: "blade test: `--memory {memory}` {why}") }
-                }
-            }
-            return Cli(command: BladeCommand.Test(optimize: optimize, timeout: timeout, memory: memory))
         }
-        if cmd.equals("lint") {
-            let options = try lint_options("lint", &scanned)
-            return Cli(command: BladeCommand.Lint(flags: lint_words(&scanned), options: move options))
-        }
-        if cmd.equals("fix") {
-            let options = try lint_options("fix", &scanned)
-            return Cli(command: BladeCommand.Fix(check: scanned.has("--check"), flags: lint_words(&scanned),
-                                                 options: move options))
-        }
-        if cmd.equals("help") {
-            if let topic = scanned.positional.get(0) {
-                var known = topic.equals("run")
-                match command_spec(topic) {
-                    case Some(_) -> { known = true },
-                    case None -> {}
-                }
-                if not known {
-                    return ParseError(msg: "blade help: unknown command `{topic}`")
-                }
-            }
-            return Cli(command: BladeCommand.Help)
-        }
-        if cmd.equals("version") {
-            return Cli(command: BladeCommand.Version)
-        }
-        if cmd.equals("project") {
-            if not scanned.has("--json") {
-                return ParseError(msg: "blade project requires --json, the one form it prints")
-            }
-            return Cli(command: BladeCommand.Project)
-        }
-        return Cli(command: BladeCommand.Tree)
     }
 
     // Get the parsed command. Hands out an owned copy — `self` is borrowed, so
