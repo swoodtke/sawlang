@@ -2178,7 +2178,7 @@ extension MonoProgram {
                     var msg = StringBuilder()
                     try! msg.append("the builtin `")
                     try! msg.append(name)
-                    try! msg.append("` is not in the backend slice yet")
+                    try! msg.append("` is not built yet")
                     self.refuse(info.node, "mono.not-yet", msg.build())
                     return
                 }
@@ -2613,7 +2613,7 @@ extension MonoProgram {
             var msg = StringBuilder()
             try! msg.append("a call of `")
             try! msg.append(self.dp.bc.mir.tc.target_text(decl))
-            try! msg.append("`, whose body this program does not lower, is not in the backend slice yet")
+            try! msg.append("`, whose body this program does not lower, is not built yet")
             self.refuse(info.node, "mono.not-yet", msg.build())
             return -1
         }
@@ -3117,7 +3117,7 @@ extension MonoProgram {
             try! msg.append(self.dp.bc.mir.tc.target_text(req))
             try! msg.append("` on `")
             try! msg.append(self.dp.bc.mir.tc.type_text(t))
-            try! msg.append("` is not in the backend slice yet: ")
+            try! msg.append("` is not built yet: ")
             try! msg.append(why)
             self.refuse(node, "mono.not-yet", msg.build())
             return -1
@@ -3381,7 +3381,7 @@ extension MonoProgram {
             j = j + 1
             let op = self.dp.bc.mir.operands[o]
             if op.kind == MirOperandKind.Const && op.const_kind == MirConstKind.Placeholder {
-                self.refuse(node, "mono.not-yet", "a `\{\}` slot in an interpolation is not in the backend slice yet")
+                self.refuse(node, "mono.not-yet", "a `\{\}` slot in an interpolation is not built yet")
                 return
             }
             var t = op.ty
@@ -3812,7 +3812,7 @@ extension MonoProgram {
             try! msg.append(self.dp.bc.mir.tc.type_text(a))
             try! msg.append("` declares no `")
             try! msg.append(name)
-            try! msg.append("` is not in the backend slice yet")
+            try! msg.append("` is not built yet")
             self.refuse(node, "mono.not-yet", msg.build())
             return -1
         }

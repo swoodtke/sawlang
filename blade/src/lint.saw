@@ -97,12 +97,13 @@ public func load_lint(m: &Manifest) -> Result<LintConfig, Box<any Error>> {
     return read_lint(&doc, manifest_path.shown())
 }
 
-/// The names sawc's lint registry holds: every category, and every group its
-/// categories belong to.
+/// The names sawc's lint registry holds: every category, every group its
+/// categories belong to, and each category's group, in the categories' order.
 @synthesize
 public struct LintNames: ExplicitCopy {
     categories: Vector<String>
     groups: Vector<String>
+    group_of: Vector<String>
 }
 
 /// The names in `text`, the output of `sawc lint --categories`: one
@@ -110,6 +111,7 @@ public struct LintNames: ExplicitCopy {
 public func parse_lint_names(text: String) -> LintNames {
     var categories = Vector<String>()
     var groups = Vector<String>()
+    var group_of = Vector<String>()
     let lines = try! text.split("\n")
     var i = 0
     while i < lines.len() {
@@ -120,11 +122,12 @@ public func parse_lint_names(text: String) -> LintNames {
         }
         try! categories.push(columns.get(1) ?? "")
         let group = columns.get(2) ?? ""
+        try! group_of.push(group)
         if not has_name(&groups, group) {
             try! groups.push(group)
         }
     }
-    LintNames(categories: move categories, groups: move groups)
+    LintNames(categories: move categories, groups: move groups, group_of: move group_of)
 }
 
 // How specific a name is: `all` is 0, a group 1, a category 2.
@@ -153,18 +156,47 @@ func append_rank(out: &var Vector<String>, names: &Vector<String>, known: &LintN
     }
 }
 
-/// The `-W` words of `config`, for `sawc lint` and `sawc fix` when `build` is
-/// false (`allow` turns a name off, `warn` and `deny` on) and for `sawc build`
-/// when it is true (only `deny` turns a name on; the others are off). Every
-/// word of a less specific kind comes before the more specific ones, `all`,
-/// then groups, then categories, so a category beats its group whichever list
-/// each is in; sawc applies flags left to right.
+// Appends the `-W` words of a build, which only `deny` and `allow` give: a
+// category takes the list that names it, else its group's, else `all`'s. One
+// that `warn` takes gets no word, since a word of either kind would end the
+// warning a build makes of it with no flag.
+func append_build_words(out: &var Vector<String>, config: &LintConfig, known: &LintNames) {
+    var i = 0
+    while i < known.categories.len() {
+        let category = known.categories.get(i) ?? ""
+        let names = [category, known.group_of.get(i) ?? "", "all"]
+        i = i + 1
+        var k = 0
+        while k < 3 {
+            let name = names[k]
+            k = k + 1
+            let denied = has_name(&config.deny, name)
+            if denied || has_name(&config.allow, name) {
+                try! out.push("-W")
+                try! out.push(if denied { category } else { "no-{category}" })
+                break
+            }
+            if has_name(&config.warn, name) { break }
+        }
+    }
+}
+
+/// The `-W` words of `config`. For `sawc lint` and `sawc fix`, `build` false,
+/// `allow` turns a name off, `warn` and `deny` on, and every word of a less
+/// specific kind comes before the more specific ones, `all`, then groups, then
+/// categories, so a category beats its group whichever list each is in; sawc
+/// applies flags left to right. For `sawc build`, `build` true, there is a word
+/// for each category that `deny` turns on or `allow` off.
 public func lint_flags(config: &LintConfig, known: &LintNames, build: Bool) -> Vector<String> {
     var out = Vector<String>()
+    if build {
+        append_build_words(&var out, &config, &known)
+        return move out
+    }
     var rank = 0
     while rank < 3 {
         append_rank(&var out, &config.deny, &known, rank, true)
-        append_rank(&var out, &config.warn, &known, rank, not build)
+        append_rank(&var out, &config.warn, &known, rank, true)
         append_rank(&var out, &config.allow, &known, rank, false)
         rank = rank + 1
     }

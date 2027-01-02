@@ -287,7 +287,7 @@ extension LlEmitter {
             return
         }
         if l.kind != TargetKind.Int && l.kind != TargetKind.Pointer {
-            self.refuse_here(&var mono, node, "an operator on this type is not in the backend slice yet")
+            self.refuse_here(&var mono, node, "an operator on this type is not built yet")
             return
         }
         let offsetting = op.equals("+") || op.equals("-")
@@ -306,7 +306,7 @@ extension LlEmitter {
                 try! msg.append(op)
                 try! msg.append("` on `")
                 try! msg.append(mono.dp.bc.mir.tc.type_text(left_type))
-                try! msg.append("` is not in the backend slice yet")
+                try! msg.append("` is not built yet")
                 self.refuse_here(&var mono, node, msg.build())
                 return
             }
@@ -352,7 +352,7 @@ extension LlEmitter {
             let count = self.lay_at(&var mono, &var target, right_type, node)
             result = self.shift(&var mono, &var target, op, signed, l.bits, x, y, count.bits, node)
         } else {
-            self.refuse_here(&var mono, node, "this operator is not in the backend slice yet")
+            self.refuse_here(&var mono, node, "this operator is not built yet")
             return
         }
         self.store(ty, result, dest)
@@ -369,7 +369,7 @@ extension LlEmitter {
             var msg = StringBuilder()
             try! msg.append("the operator `")
             try! msg.append(op)
-            try! msg.append("` on a Float is not in the backend slice yet")
+            try! msg.append("` on a Float is not built yet")
             self.refuse_here(&var mono, node, msg.build())
             return
         }
@@ -396,7 +396,7 @@ extension LlEmitter {
             try! msg.append(op)
             try! msg.append("` on `")
             try! msg.append(mono.dp.bc.mir.tc.type_text(t))
-            try! msg.append("` is not in the backend slice yet: only `==` and `!=` on integers, Floats, Bools, raw pointers, payload-free enums, and Optionals, structs and tuples of them")
+            try! msg.append("` is not built yet: only `==` and `!=` on integers, Floats, Bools, raw pointers, payload-free enums, and Optionals, structs and tuples of them")
             self.refuse_here(&var mono, node, msg.build())
             return
         }
@@ -522,7 +522,7 @@ extension LlEmitter {
             var msg = StringBuilder()
             try! msg.append("the operator `")
             try! msg.append(op)
-            try! msg.append("` on Strings, with no String role bound for it, is not in the backend slice yet")
+            try! msg.append("` on Strings, with no String role bound for it, is not built yet")
             self.refuse_here(&var mono, node, msg.build())
             return
         }
@@ -548,7 +548,7 @@ extension LlEmitter {
         let ordering = mono.dp.bc.mir.locals[mono.dp.bc.mir.funcs[body].local_first].ty
         let ol = self.lay_at(&var mono, &var target, ordering, node)
         if ol.kind != TargetKind.Memory {
-            self.refuse_here(&var mono, node, "an `Ordering` held other than in memory is not in the backend slice yet")
+            self.refuse_here(&var mono, node, "an `Ordering` held other than in memory is not built yet")
             return
         }
         let result = self.slot(ol.size, ol.align)
@@ -814,7 +814,7 @@ extension LlEmitter {
             return
         }
         if l.kind != TargetKind.Int {
-            self.refuse_here(&var mono, node, "this operator's operand type is not in the backend slice yet")
+            self.refuse_here(&var mono, node, "this operator's operand type is not built yet")
             return
         }
         let ty = ll_value_type(&l)
@@ -938,7 +938,7 @@ extension LlEmitter {
             return
         }
         if fl.kind != TargetKind.Int || tl.kind != TargetKind.Int {
-            self.refuse_here(&var mono, node, "this conversion is not in the backend slice yet")
+            self.refuse_here(&var mono, node, "this conversion is not built yet")
             return
         }
         let x = self.operand_value(&var mono, &var target, a, node)
@@ -971,7 +971,7 @@ extension LlEmitter {
             self.store(ty, v, dest)
             return
         }
-        self.refuse_here(&var mono, node, "this conversion is not in the backend slice yet")
+        self.refuse_here(&var mono, node, "this conversion is not built yet")
     }
 
     // `x as T` with a Float on either side (SL-927). An integer becomes the
@@ -993,7 +993,7 @@ extension LlEmitter {
             return
         }
         if fl.kind != TargetKind.Float || tl.kind != TargetKind.Int {
-            self.refuse_here(&var mono, node, "this conversion is not in the backend slice yet")
+            self.refuse_here(&var mono, node, "this conversion is not built yet")
             return
         }
         let ts = self.signed_type(&mono, to)
@@ -1146,7 +1146,7 @@ extension LlEmitter {
             return
         }
         if fl.kind != TargetKind.Int || pl.kind != TargetKind.Int {
-            self.refuse_here(&var mono, node, "this conversion is not in the backend slice yet")
+            self.refuse_here(&var mono, node, "this conversion is not built yet")
             return
         }
         let x = self.operand_value(&var mono, &var target, a, node)

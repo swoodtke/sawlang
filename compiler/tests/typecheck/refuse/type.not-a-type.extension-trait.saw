@@ -1,0 +1,16 @@
+// refuses: type.not-a-type at 10:11
+// errors: 1
+// a trait named where a type is extended: its default methods go in its body
+// message: `Named` is a trait, and only a type can be extended
+
+trait Named {
+    func name(&self) -> String
+}
+
+extension Named {
+    func shout(&self) -> String {
+        self.name()
+    }
+}
+
+func main() {}

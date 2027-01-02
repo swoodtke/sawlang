@@ -319,7 +319,10 @@ extension Tester {
         }
         // The compile inherits stdout and stderr, so every diagnostic and
         // warning of sawc reaches the terminal as it prints, once; a nonzero
-        // exit makes the caller report this test FAILED.
+        // exit makes the caller report this test FAILED. The one warning it
+        // does not print is `unrun-test`: a file that holds `@test` cases is
+        // taken by many programs, so `note_unrun_cases` names each file once.
+        try! compile.arg("-Wno-unrun-test")
         // A group of its own, so that what the compiler starts goes with it when a
         // signal ends the run; the compiler reads no standard input.
         compile.discard_stdin()
@@ -378,6 +381,69 @@ extension Tester {
                 print("error: could not wait for {bin.shown()}: {message}")
                 false
             }
+        }
+    }
+
+    // One line for each file that holds `@test` cases, however many of the test
+    // programs take it: one `sawc lint` over all of them, whose findings of one
+    // place print once. The package's `[lint]` table can turn the category off.
+    func note_unrun_cases(&self, entries: &Vector<Path>, flags: &Vector<String>) {
+        var ask = self.builder().compiler_query()
+        try! ask.arg("lint")
+        try! ask.arg("--diagnostics=records")
+        let words = match self.builder().lint_arguments(false) {
+            case Ok(found) -> move found,
+            case Err(e) -> {
+                print("note: {e.message}")
+                return
+            }
+        }
+        var i = 0
+        while i < words.len() {
+            try! ask.arg(words.get(i) ?? "")
+            i = i + 1
+        }
+        i = 0
+        while i < flags.len() {
+            try! ask.arg(flags.get(i) ?? "")
+            i = i + 1
+        }
+        var programs = 0
+        i = 0
+        while i < entries.len() {
+            if let entry = entries.get(i) {
+                if let ext_str = entry.file_extension() {
+                    if ext_str.is("saw") {
+                        try! ask.arg(entry)
+                        programs = programs + 1
+                    }
+                }
+            }
+            i = i + 1
+        }
+        if programs == 0 {
+            return
+        }
+        guard let out = try? ask.output() else {
+            print("note: could not run `sawc lint` to look for `@test` cases that do not run")
+            return
+        }
+        let lines = try! out.stdout.split("\n")
+        var seen = Set<String>()
+        i = 0
+        while i < lines.len() {
+            let columns = try! (lines.get(i) ?? "").split("\t")
+            i = i + 1
+            if columns.len() < 4 || not (columns.get(0) ?? "").equals("WARNING") || not (columns.get(1) ?? "").equals("unrun-test") {
+                continue
+            }
+            let at = columns.get(2) ?? ""
+            if seen.contains(&at) {
+                continue
+            }
+            try! seen.insert(at.copy())
+            let said = columns.get(3) ?? ""
+            print("{at}: warning: {said}")
         }
     }
 
@@ -534,6 +600,7 @@ extension Tester {
 
         let failed = total - passed
         let elapsed = started.elapsed()
+        self.note_unrun_cases(&entries, &flags)
         print("")
         if failed == 0 {
             print("test result: ok. {passed} passed; 0 failed ({total} total) in {elapsed}")

@@ -123,7 +123,7 @@ extension LlEmitter {
             var msg = StringBuilder()
             try! msg.append("the type `")
             try! msg.append(mono.dp.bc.mir.tc.type_text(t))
-            try! msg.append("` is not in the backend slice yet: ")
+            try! msg.append("` is not built yet: ")
             try! msg.append(target.reason_of(&l))
             self.refuse_here(&var mono, node, msg.build())
         }

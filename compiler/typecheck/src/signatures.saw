@@ -21,8 +21,8 @@
 //     build_function
 //     build_extern
 
-import sawparse.grammar.{Alt, alt_name}
-import sawresolve.collect.{res_is_top_level}
+import sawparse.grammar.{Alt}
+import sawresolve.collect.{res_is_top_level, res_unbuilt_message}
 import sawresolve.kinds.{res_is_type_alt}
 import sawresolve.layer.{FrontLayer}
 import sawresolve.model.{ResBindKind, ResDeclKind}
@@ -2561,16 +2561,12 @@ extension TcProgram {
     }
 
 
-    // A construct the bootstrap slice does not type yet: refused by name,
+    // A construct that is not built yet: refused by name,
     // never mis-typed. Refused once however many paths reach it: resolve may
     // have refused the node already, and a repeat count is both typed and
     // folded (typecheck lane: no `ERROR` line twice in one record).
     public func not_in_slice(&var self, id: Int, alt: Alt) {
-        var msg = StringBuilder()
-        try! msg.append("`")
-        try! msg.append(alt_name(alt))
-        try! msg.append("` is not in the bootstrap slice yet")
-        let text = msg.build()
+        let text = res_unbuilt_message(alt)
         if not self.slice_refusal_stands(id, text) {
             self.refuse(id, "slice.not-yet", text)
         }

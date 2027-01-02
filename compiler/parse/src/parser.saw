@@ -10217,6 +10217,10 @@ extension Parser {
         if shape.list == CommaList.BorrowBindings {
             return self.refuse_blockless_binding(open)
         }
+        // A generic trait written with its arguments where a type conforms.
+        if shape.closer == ListCloser.Body && self.kind() == TokenKind.Lt {
+            return self.error_braceless("a conformance to a generic trait, as in `extension S: Maker<Int>`, is not built yet (SL-990): give the trait an associated type instead")
+        }
         self.list_stop(shape.closer, open, list_gap_message(shape))
     }
 

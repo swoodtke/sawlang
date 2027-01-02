@@ -1,6 +1,7 @@
-// refuses: slice.not-yet at 16:5
+// refuses: slice.not-yet at 17:5
 // flags: --std-root std
 // downcasting an erased box with `is`
+// message: downcasting an erased box with `is` or `take` (SL-745) is not built yet: give what must be told apart an enum, and `match` it
 
 struct Code {
     n: Int

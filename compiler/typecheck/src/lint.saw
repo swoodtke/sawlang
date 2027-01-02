@@ -27,7 +27,8 @@ public enum Lint: UInt8 {
     case ExternInSafe = 17,
     case UnmarkedVar = 18,
     case UnheldLend = 19,
-    case LiteralInterpolation = 20
+    case LiteralInterpolation = 20,
+    case UnrunTest = 21
 }
 
 @synthesize
@@ -47,7 +48,7 @@ public enum LintGroup: UInt8 {
 }
 
 // How many categories and groups the registry holds.
-public static LINT_COUNT: Int = 21
+public static LINT_COUNT: Int = 22
 public static LINT_GROUP_COUNT: Int = 6
 
 extension Lint {
@@ -74,7 +75,8 @@ extension Lint {
             case ExternInSafe -> "extern-in-safe",
             case UnmarkedVar -> "unmarked-var",
             case UnheldLend -> "unheld-lend",
-            case LiteralInterpolation -> "literal-interpolation"
+            case LiteralInterpolation -> "literal-interpolation",
+            case UnrunTest -> "unrun-test"
         }
     }
 
@@ -100,7 +102,8 @@ extension Lint {
             case ExternInSafe -> LintGroup.Migration,
             case UnmarkedVar -> LintGroup.Migration,
             case UnheldLend -> LintGroup.Suspicious,
-            case LiteralInterpolation -> LintGroup.Suspicious
+            case LiteralInterpolation -> LintGroup.Suspicious,
+            case UnrunTest -> LintGroup.Suspicious
         }
     }
 
@@ -127,7 +130,8 @@ extension Lint {
             case ExternInSafe -> true,
             case UnmarkedVar -> true,
             case UnheldLend -> true,
-            case LiteralInterpolation -> true
+            case LiteralInterpolation -> true,
+            case UnrunTest -> true
         }
     }
 
@@ -154,8 +158,14 @@ extension Lint {
             case ExternInSafe -> false,
             case UnmarkedVar -> true,
             case UnheldLend -> false,
-            case LiteralInterpolation -> false
+            case LiteralInterpolation -> false,
+            case UnrunTest -> false
         }
+    }
+
+    // Whether `sawc build` warns of the category with no flag, and goes on.
+    public func warns_in_build(&self) -> Bool {
+        self == Lint.UnrunTest
     }
 
     // What the category reports, in one line.
@@ -181,7 +191,8 @@ extension Lint {
             case ExternInSafe -> "nothing: naming an extern not declared `safe` from a function not declared `unsafe` is a compile error, and the name stays registered so a stale allow is reported as unused",
             case UnmarkedVar -> "a `var` binding that writes the original in place, which `&var` marks",
             case UnheldLend -> "a pattern that binds nothing over a lock or another lend whose close runs code, which closes before the block runs",
-            case LiteralInterpolation -> "a string interpolation whose whole expression is a decimal integer, as in the pattern `\"[0-9]\{3\}\"`, which holds `3` and no braces"
+            case LiteralInterpolation -> "a string interpolation whose whole expression is a decimal integer, as in the pattern `\"[0-9]\{3\}\"`, which holds `3` and no braces",
+            case UnrunTest -> "a file whose `@test` cases `sawc build` leaves out, which no runner runs yet"
         }
     }
 
@@ -270,6 +281,9 @@ public struct LintConfig {
     modules: Vector<String>
     // The entry file, which is always loud.
     entry: String
+    // The categories a build reports as warnings and goes on: a flag that
+    // names one, on or off, takes it from here.
+    warned: Vector<Bool>
 }
 
 extension LintConfig: NoCopy {}
@@ -295,13 +309,38 @@ extension LintFlagError: Error {}
 // The configuration `mode` starts from, before any flag applies.
 public func lint_config_start(mode: LintMode) -> LintConfig {
     var enabled = Vector<Bool>()
+    var warned = Vector<Bool>()
     let every = Lint.all()
     var k = 0
     while k < every.len() {
         try! enabled.push(mode != LintMode.Build && every[k].on_by_default())
+        try! warned.push(mode == LintMode.Build && every[k].warns_in_build())
         k = k + 1
     }
-    LintConfig(enabled: move enabled, mapped: Vector<String>(), modules: Vector<String>(), entry: "")
+    LintConfig(enabled: move enabled, mapped: Vector<String>(), modules: Vector<String>(), entry: "", warned: move warned)
+}
+
+// The configuration that makes a build's warnings: the categories `cfg` leaves
+// to warn about, and no other.
+public func lint_warned_config(cfg: &LintConfig) -> LintConfig {
+    var out = lint_config_start(LintMode.Build)
+    var k = 0
+    while k < cfg.warned.len() {
+        out.enabled[k] = cfg.warned[k]
+        k = k + 1
+    }
+    k = 0
+    while k < cfg.mapped.len() {
+        try! out.mapped.push(cfg.mapped[k].copy())
+        k = k + 1
+    }
+    k = 0
+    while k < cfg.modules.len() {
+        try! out.modules.push(cfg.modules[k].copy())
+        k = k + 1
+    }
+    out.entry = cfg.entry.copy()
+    move out
 }
 
 // THE `-W` PARSER: applies one flag operand, `NAME` or `no-NAME`, to `cfg`.
@@ -322,6 +361,7 @@ public func lint_config_apply(cfg: &var LintConfig, flag: String) -> Result<Void
         var k = 0
         while k < cfg.enabled.len() {
             cfg.enabled[k] = on
+            cfg.warned[k] = false
             k = k + 1
         }
         return
@@ -332,6 +372,7 @@ public func lint_config_apply(cfg: &var LintConfig, flag: String) -> Result<Void
         while k < every.len() {
             if every[k].group() == group {
                 cfg.enabled[every[k] as Int] = on
+                cfg.warned[every[k] as Int] = false
             }
             k = k + 1
         }
@@ -339,6 +380,7 @@ public func lint_config_apply(cfg: &var LintConfig, flag: String) -> Result<Void
     }
     if let lint = Lint.named(name) {
         cfg.enabled[lint as Int] = on
+        cfg.warned[lint as Int] = false
         return
     }
     return LintFlagError(name: flag, nearest: lint_nearest(name))

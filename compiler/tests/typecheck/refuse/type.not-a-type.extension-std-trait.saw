@@ -1,0 +1,10 @@
+// refuses: type.not-a-type at 6:11
+// flags: --std-root std
+// errors: 1
+// a trait of std named where a type is extended: nobody here can write in its body
+// message: the trait's body is std's, so write a function with the bound, `func name<T: Printable>(value: &T) -> String { ... }`
+extension Printable {
+    func twice(&self) -> String { "{self}{self}" }
+}
+
+func main() {}

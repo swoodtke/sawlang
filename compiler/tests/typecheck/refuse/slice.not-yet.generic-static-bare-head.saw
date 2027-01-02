@@ -1,7 +1,8 @@
-// refuses: slice.not-yet at 17:17
+// refuses: slice.not-yet at 18:17
 // a generic static method called on a generic type written without its type
 // arguments, which would infer the type's parameters and the method's at
 // once (SL-657)
+// message: without its type arguments (SL-657) is not built yet: write them, as in `Tag<Int>.pair(…)`
 
 struct Tag<T> {
     t: T

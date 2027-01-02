@@ -1731,3 +1731,67 @@ func main() {
     let t = Top(mid: Mid(leaf: Leaf(baz: 1)))
     print(t.mid?.leaf!.baz)
 }
+
+=== field-of-a-box
+// text: b.x
+// says: reach it with `b.value().x`
+// apply: b.value().x
+struct Point { x: Int }
+func main() {
+    let b = try! Box<Point>.make(Point(x: 1))
+    print(b.x)
+}
+
+=== field-of-an-optional-box
+// text: b?.x
+// says: reach it with `b?.value().x`
+// apply: b?.value().x
+struct Point { x: Int }
+func main() {
+    let b: Box<Point>? = try! Box<Point>.make(Point(x: 1))
+    print(b?.x ?? 0)
+}
+
+=== field-of-an-arc
+// text: a.x = 5
+// says: reach it with `a.value().x` to read it
+// apply: a.value().x
+// fill: 5
+// apply: if &var p = a.unique() { p.x = … }
+struct Point { x: Int }
+func main() {
+    var a = try! Arc<Point>(value: Point(x: 1))
+    a.x = 5
+}
+
+=== method-as-a-value
+// text: c.area
+// says: a method used as a value, as in `let f = c.area`, is not built yet (SL-1045)
+// apply: { c.area() }
+struct Square { side: Int }
+extension Square { func area(&self) -> Int { self.side * self.side } }
+func main() {
+    let c = Square(side: 3)
+    let f = c.area
+    print(f())
+}
+
+=== default-of-a-missing-key
+// text: m[k, default: e]
+// says: a default for a missing key, `m[k, default: e]`, is not built yet (SL-990)
+// apply: m.get(k) ?? e
+func main() {
+    let m: Map<String, Int> = {"a": 1}
+    let k = "b"
+    let e = 7
+    print(m[k, default: e])
+}
+
+=== conformance-to-a-generic-trait
+// text: extension S: Maker<Int>
+// says: a conformance to a generic trait, as in `extension S: Maker<Int>`, is not built yet (SL-990): give the trait an associated type instead
+// silent
+trait Maker<T> { func make(&self) -> T }
+struct S { n: Int }
+extension S: Maker<Int> { func make(&self) -> Int { self.n } }
+func main() { print(S(n: 1).make()) }

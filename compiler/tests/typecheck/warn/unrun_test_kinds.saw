@@ -1,0 +1,26 @@
+// warns: 1
+// lint: unrun-test
+// fix: none
+// every kind of case counts, and the finding stands at the first
+// message: this file has 4 `@test` cases, and this build does not run them (SL-708)
+
+@test "runs" {
+    assert(1 + 1 == 2)
+}
+
+@test(panics: index.out-of-range) "panics" {
+    let v: Vector<Int> = []
+    let _ = v[0]
+}
+
+@test(warns: none) "warns" {
+    let _ = 3
+}
+
+@test(refuses: type.mismatch) "refuses"
+    let x: String = 3
+@test(end: refuses)
+
+func main() {
+    print(1)
+}

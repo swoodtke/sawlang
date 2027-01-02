@@ -1,0 +1,15 @@
+// refuses: member.through-pointer at 14:7
+// flags: --std-root std
+// a field of the payload stored through its `Box`; the payload is reached as `b.value().x`
+// message: `x` is a field of the payload
+// message: not of the `Box`; reach it with `b.value().x`
+
+struct Point {
+    x: Int,
+    y: Int
+}
+
+func main() {
+    var b = try! Box<Point>.make(Point(x: 1, y: 2))
+    b.x = 0
+}

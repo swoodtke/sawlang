@@ -1307,7 +1307,7 @@ extension ResProgram {
         let d = self.lang_item(ResLang.ThreadStruct)
         if d < 0 {
             self.refuse(e, "slice.not-yet",
-                        "`Thread.spawn` under a std root that declares no `Thread` is not in the bootstrap slice yet")
+                        "`Thread.spawn` under a std root that declares no `Thread` is not built yet")
             try! self.skipped.push(e)
             return self.error_binding()
         }

@@ -3,6 +3,7 @@
 // speeds: -O0 -O2
 // The control for `test_only_main_overloads`: no test-only `main`, only a
 // test-only function, a group and a case, none of which a normal build emits.
+// warns: this file has 1 `@test` case, and this build does not run it
 // prints: prod 3
 // ll defines: saw test_only_beside_main.main()
 // ll omits: fake_count

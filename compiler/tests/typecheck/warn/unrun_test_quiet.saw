@@ -1,0 +1,13 @@
+// warns: 0
+// lint: unrun-test
+// fix: none
+// a test-only declaration is no case: `unrun-test` names `@test "name" { }` cases
+// alone, so a file with none is quiet
+
+@test func sample() -> Int {
+    1
+}
+
+func main() {
+    print(1)
+}

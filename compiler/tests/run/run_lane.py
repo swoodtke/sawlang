@@ -61,7 +61,7 @@ what its own header lines state.
   (`builtin_lowering.py`);
 - each `probes/NAME.saw` states in its leading comment lines how it is held
   (README.md, "Probes"): `// probe: stated` is built by sawc alone at its
-  `// speeds:` with nothing printed and prints exactly its `// prints:` lines,
+  `// speeds:` with nothing printed but its `// warns:` lines and prints exactly its `// prints:` lines,
   then exits with its `// exits:` status, 0 when it states none, with exactly
   its `// stderr:` lines on standard error when it states any,
   `// probe: panics` prints them and then panics with its `// panics:` text,
@@ -4686,7 +4686,7 @@ def long_accessor_source(ifs):
 PROBES = os.path.join(HERE, "probes")
 # A probe's header lines, `// NAME: VALUE`, as README.md's "Probes" lists them.
 _DIRECTIVE = re.compile(
-    r"^// (probe|about|speeds|prints|exits|stderr|panics|undefined|ll defines|ll omits|ll holds|leaks|c helper): ?(.*)$")
+    r"^// (probe|about|speeds|warns|prints|exits|stderr|panics|undefined|ll defines|ll omits|ll holds|leaks|c helper): ?(.*)$")
 # A C helper's name: a `.c` file in `probes/` itself.
 _C_HELPER = re.compile(r"^[A-Za-z0-9_]+\.c$")
 _ISSUE = re.compile(r"\(SL-\d+\)$")
@@ -4697,7 +4697,7 @@ SPEEDS = ("-O0", "-O1", "-O2", "-Os", "-Oz")
 _BUILT = {"probe": (1, 1), "about": (1, 1), "speeds": (1, 1),
           "ll defines": (0, None), "ll omits": (0, None), "ll holds": (0, None), "c helper": (0, 1)}
 PROBE_LINES = {
-    "stated": dict(_BUILT, prints=(0, None), exits=(0, 1), stderr=(0, None), leaks=(0, 1)),
+    "stated": dict(_BUILT, warns=(0, None), prints=(0, None), exits=(0, 1), stderr=(0, None), leaks=(0, 1)),
     "panics": dict(_BUILT, prints=(0, None), panics=(1, 1)),
     "link-fails": dict(_BUILT, undefined=(1, None)),
     "custom": {"probe": (1, 1), "about": (1, 1), "c helper": (0, 1)},
@@ -4739,6 +4739,17 @@ PROGRAM_LINES = {"prints": (0, None), "exits": (0, 1), "stderr": (0, None), "pan
 # panic line's location too: the program's own file, never a std file's.
 _LOCATED = re.compile(r"^[A-Za-z0-9_]+\.saw:\d+: ")
 _EXIT_STATUS = re.compile(r"^(0|[1-9][0-9]{0,2})$")
+
+
+def _says(log, warns):
+    """Whether a build that printed `log` warned as the `// warns:` lines say:
+    one WARNING record for each, in order, holding its text, and nothing else
+    but the file's own line; nothing at all when there are none."""
+    lines = log.splitlines()
+    if not warns:
+        return not lines
+    return (len(lines) == len(warns) + 1 and lines[0].startswith("FILE\t")
+            and all(line.startswith("WARNING\t") and text in line for line, text in zip(lines[1:], warns)))
 
 
 def program_problems(src, header):
@@ -4945,9 +4956,9 @@ def held_probe(src, header):
                 failures.append("%s: sawc %s, not a link failure naming %s undefined: %s"
                                 % (where, "links it" if ok else "fails otherwise",
                                    ", ".join("`%s`" % s for s in symbols), log[:300]))
-        elif not ok or log:
+        elif not ok or not _says(log, header.get("warns", [])):
             failures.append("%s: sawc %s: %s" % (where, "builds it but prints" if ok else "does not build it",
-                                                  log[:300]))
+                                                  log[:300] or "nothing, and a `// warns:` line is stated"))
             continue
         else:
             code, out, err = execute(binary)

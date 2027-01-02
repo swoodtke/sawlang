@@ -1,5 +1,5 @@
 // refuses: slice.not-yet at 7:16
-// message: the compiler intrinsic `__saw_urem32` is not in the bootstrap slice yet
+// message: the compiler intrinsic `__saw_urem32` is not built yet
 
 // Nor the unchecked word remainder (SL-1232).
 func main() {

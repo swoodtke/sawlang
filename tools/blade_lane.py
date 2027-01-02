@@ -3024,6 +3024,52 @@ def check_blade_test_reads_the_null_device(binary=None):
         raise Failure("a test reading standard input did not pass under a terminal (exit %s)\n%s" % (code, out))
 
 
+def check_blade_says_unrun_cases_once_for_each_file(binary=None):
+    """`blade test` names a file that holds `@test` cases once, before its summary, however many
+    test programs take the file; `blade build` says it once, and a build that is up to date says
+    nothing. `allow` in `[lint]` silences both, and `warn` beside a `deny` silences neither."""
+    binary = binary or SELF_BUILT
+    work = os.path.join(WORK_DIR, "test_unrun_cases")
+    shutil.rmtree(work, ignore_errors=True)
+    package = os.path.join(work, "app")
+    said = "2 `@test` cases, and this build does not run them"
+    shapes = ('public func area() -> Int {\n    4\n}\n\n'
+              '@test "first" {\n    assert(area() == 4)\n}\n\n@test "second" {\n    assert(area() > 0)\n}\n')
+    user = "import app.shapes.{area}\n\nfunc main() {\n    print(area())\n}\n"
+    write_text(os.path.join(package, "Saw.toml"), '[package]\nname = "app"\nversion = "0.1.0"\n')
+    write_text(os.path.join(package, "src", "shapes.saw"), shapes)
+    write_text(os.path.join(package, "src", "main.saw"), user)
+    write_text(os.path.join(package, "tests", "one.saw"), user)
+    write_text(os.path.join(package, "tests", "two.saw"), user)
+    # A test program with a case of its own, which its compile would warn of as the entry it is.
+    write_text(os.path.join(package, "tests", "three.saw"), "func main() {\n    print(3)\n}\n\n@test \"own\" {\n}\n")
+    print("blade: blade test names a file of @test cases once, before the summary", flush=True)
+    out = blade_ok(binary, ["test"], package, "test result: ok")
+    if out.count("1 `@test` case, and this build does not run it") != 1:
+        raise Failure("blade test did not name three.saw once\n%s" % out)
+    if out.count(said) != 1 or "shapes.saw" not in out:
+        raise Failure("blade test did not name shapes.saw once\n%s" % out)
+    if out.index(said) > out.index("test result"):
+        raise Failure("blade test named the file after its summary\n%s" % out)
+    if out.index(said) < out.index("test two") or out.index(said) < out.index("test one"):
+        raise Failure("blade test named the file between two tests\n%s" % out)
+    print("blade: blade build says it once, and not when up to date", flush=True)
+    out = blade_ok(binary, ["build"], package, "")
+    if out.count(said) != 1:
+        raise Failure("blade build did not say it once\n%s" % out)
+    out = blade_ok(binary, ["build"], package, "")
+    if said in out:
+        raise Failure("a build that is up to date said it\n%s" % out)
+    print("blade: [lint] allow silences it, and warn beside a deny does not", flush=True)
+    for table, want in (('allow = ["unrun-test"]', 0), ('allow = ["suspicious"]', 0), ('deny = ["unused"]\nwarn = ["unrun-test"]', 1),
+                        ('deny = ["unused"]\nwarn = ["suspicious"]', 1), ('deny = ["suspicious"]\nwarn = ["unrun-test"]', 1)):
+        write_text(os.path.join(package, "Saw.toml"), '[package]\nname = "app"\nversion = "0.1.0"\n\n[lint]\n%s\n' % table)
+        for word in ("build", "test"):
+            out = blade_ok(binary, [word], package, "")
+            if out.count(said) != want:
+                raise Failure("blade %s with `%s` said it %d times, not %d\n%s" % (word, table.replace("\n", ", "), out.count(said), want, out))
+
+
 def manifest_app(work, deps):
     """`work/app`, a package whose Saw.toml states `deps` under [dependencies]."""
     package = os.path.join(work, "app")
@@ -3561,8 +3607,9 @@ def check_blade_package_optimize(binary=None):
                    '\n[dependencies]\ndep = { path = "../dep" }\n')
 
     def levels_of(args, expected, what):
-        """The one sawc build `args` ran: it holds the `-O` flag `expected` and no other."""
-        lines = log_lines(log)
+        """The one sawc build `args` ran: it holds the `-O` flag `expected` and no other. The `lint`
+        by which `blade test` looks for `@test` cases is no build."""
+        lines = [line for line in log_lines(log) if not line.startswith("lint ")]
         if len(lines) != 1:
             raise Failure("%s ran %d sawc builds, not one: %s" % (what, len(lines), lines))
         flags = [word for word in lines[0].split() if word.startswith("-O")]
@@ -5784,6 +5831,7 @@ def lane(only=()):
         check_blade_test_ignored_signals()
         check_blade_test_compile_signal()
         check_blade_test_reads_the_null_device()
+        check_blade_says_unrun_cases_once_for_each_file()
         check_blade_native()
         check_blade_native_c()
         check_blade_native_archive()

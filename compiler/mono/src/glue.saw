@@ -435,7 +435,7 @@ extension MonoProgram {
             var msg = StringBuilder()
             try! msg.append("a copy of `")
             try! msg.append(self.dp.bc.mir.tc.type_text(t))
-            try! msg.append("` is not in the backend slice yet")
+            try! msg.append("` is not built yet")
             self.refuse(-1, "mono.not-yet", msg.build())
         }
         self.dp.bc.mir.ret()

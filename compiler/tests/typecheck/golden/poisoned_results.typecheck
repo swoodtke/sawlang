@@ -1,6 +1,6 @@
 ERROR	name.ambiguous	compiler/tests/typecheck/golden/poisoned_results.saw:18:45	ambiguous `T.Item`: the bounds of `T` reach the associated types `Left.Item` and `Right.Item`
 ERROR	name.undefined	compiler/tests/typecheck/golden/poisoned_results.saw:22:39	`T` has no associated type `Item`: its bound `Equatable` and the traits it refines declare none
-ERROR	slice.not-yet	compiler/tests/typecheck/golden/poisoned_results.saw:29:40	`Key` is named through the associated type `T.Item`, which is not in the bootstrap slice yet
+ERROR	slice.not-yet	compiler/tests/typecheck/golden/poisoned_results.saw:29:40	`Key` is named through the associated type `T.Item`, which is not built yet
 ERROR	name.ambiguous	compiler/tests/typecheck/golden/poisoned_results.saw:33:43	ambiguous `T.Item`: the bounds of `T` reach the associated types `Left.Item` and `Right.Item`
 ERROR	name.undefined	compiler/tests/typecheck/golden/poisoned_results.saw:37:46	`T` has no associated type `Item`: its bound `Equatable` and the traits it refines declare none
 (Module poisoned_results

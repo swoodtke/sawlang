@@ -1,5 +1,5 @@
 // The lint categories judged from the syntax tree alone: `while-true`,
-// `literal-grouping`, `naming-case` and `literal-interpolation`, each over the
+// `literal-grouping`, `naming-case`, `literal-interpolation` and `unrun-test`, each over the
 // nodes of a layer's modules (LANGUAGE_SPEC, Lint categories). (SL-1292)
 
 import sawparse.grammar.{Alt}
@@ -23,8 +23,8 @@ struct Regroup {
     text: String
 }
 
-// Records the `while-true`, `literal-grouping`, `naming-case` and
-// `literal-interpolation` findings of `layer`'s modules.
+// Records the `while-true`, `literal-grouping`, `naming-case`,
+// `literal-interpolation` and `unrun-test` findings of `layer`'s modules.
 public func tc_check_style_lints(p: &var TcProgram, layer: &FrontLayer) {
     if layer.kind == FrontLayerKind.Std {
         return
@@ -188,6 +188,8 @@ extension TcProgram {
                 continue
             }
             let parents = self.node_parents(&info)
+            var cases = 0
+            var first_case = -1
             k = 0
             while k < info.node_count {
                 let id = info.node_base + k
@@ -195,7 +197,12 @@ extension TcProgram {
                 guard let alt = self.res.alt_of(id) else {
                     continue
                 }
-                if alt == Alt.Expr_While_Conditional {
+                if alt == Alt.Test_Case_Run || alt == Alt.Test_Case_Panics || alt == Alt.Test_Case_Warns || alt == Alt.Test_Case_Refuses {
+                    if first_case < 0 {
+                        first_case = id
+                    }
+                    cases = cases + 1
+                } else if alt == Alt.Expr_While_Conditional {
                     self.judge_while(at, &info, &parents, id)
                 } else if alt == Alt.Expr_Interpolation {
                     self.judge_interpolation(at, id)
@@ -210,6 +217,9 @@ extension TcProgram {
                 } else if alt == Alt.Generic_Param_Const {
                     self.judge_leading_name(at, id, "const generic parameter", NameCase.Screaming)
                 }
+            }
+            if cases > 0 {
+                self.judge_test_cases(at, first_case, cases)
             }
         }
     }
@@ -384,6 +394,16 @@ extension TcProgram {
         try! msg.append("`")
         self.lint_record(m, id, Lint.LiteralGrouping, "literal", msg.build(), n.start + found.start, n.start + found.end,
                          found.text, false)
+    }
+
+    // THE `unrun-test` rule for the `count` `@test` cases of module `m`, the
+    // first at `id`: no build runs a case, so one note for the file says how
+    // many it holds and what a test is until one does.
+    func judge_test_cases(&var self, m: Int, id: Int, count: Int) {
+        let noun = if count == 1 { "1 `@test` case" } else { "{count} `@test` cases" }
+        let verb = if count == 1 { "it" } else { "them" }
+        let msg = "this file has {noun}, and this build does not run {verb} (SL-708): a test is a program under `tests/`, which `blade test` runs"
+        self.lint_record(m, id, Lint.UnrunTest, "case", msg, -1, -1, "", false)
     }
 
     // THE `literal-interpolation` rule for the string at node `id`: an

@@ -626,15 +626,29 @@ extension ResProgram {
         return -1
     }
 
-    // A construct the bootstrap slice does not resolve yet: refused by name,
-    // never mis-resolved.
+    // A construct that is not built yet: refused by name, never mis-resolved.
+    // THE UNBUILT-CONSTRUCT FUNNEL of resolve and typecheck: both say what
+    // `res_unbuilt_message` says of it.
     public func not_in_slice(&var self, id: Int, alt: Alt) {
-        var msg = StringBuilder()
-        try! msg.append("`")
-        try! msg.append(alt_name(alt))
-        try! msg.append("` is not in the bootstrap slice yet")
-        self.refuse(id, "slice.not-yet", msg.build())
+        self.refuse(id, "slice.not-yet", res_unbuilt_message(alt))
         try! self.skipped.push(id)
+    }
+}
+
+// What a refusal says of a construct that is not built yet: the feature in a
+// person's words, the issue that owns it, and what to write instead. A
+// construct with no row names itself by its grammar rule.
+public func res_unbuilt_message(alt: Alt) -> String {
+    match alt {
+        case Expr_Member -> "a method used as a value, as in `let f = c.area`, is not built yet (SL-1045): write a closure, `\{ c.area() \}`",
+        case Pat_Variant -> "this pattern's head is no case of the type matched: a case pattern names a case of its enum, and matching the error of a `try` block that holds two error types is not built yet (SL-680)",
+        case _ -> {
+            var msg = StringBuilder()
+            try! msg.append("this construct (`")
+            try! msg.append(alt_name(alt))
+            try! msg.append("`) is not built yet")
+            msg.build()
+        }
     }
 }
 

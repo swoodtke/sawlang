@@ -1,0 +1,13 @@
+// refuses: name.shorthand at 12:19
+// errors: 1
+// `$256` alone in a closure that a parameter is expected of: the misspelt name is
+// the one refusal, and the closure's missing parameter list is not asked for
+// message: `$256` is no shorthand parameter
+
+func apply(f: (Int) -> Int) -> Int {
+    f(1)
+}
+
+func main() {
+    print(apply({ $256 }))
+}

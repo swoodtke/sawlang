@@ -1809,12 +1809,16 @@ extension MirProgram {
 
     // A construct the MIR does not lower yet: refused by name, never lowered
     // wrong; the function it stands in is not dumped.
-    public func not_yet(&var self, node: Int, what: String) {
+    public func not_yet(&var self, node: Int, what: String, instead: String = "") {
         let m = self.tc.node_module(node)
         let n = self.tc.res.nodes[node]
         var msg = StringBuilder()
         try! msg.append(what)
-        try! msg.append(" is not lowered to MIR in the bootstrap slice yet")
+        try! msg.append(" is not built yet")
+        if instead.len() > 0 {
+            try! msg.append(": ")
+            try! msg.append(instead)
+        }
         var d = MirDiag(module: m, start: n.start, end: n.end, id: "slice.not-yet", message: msg.build())
         if let text = mir_diag_message(&self.tc.res, &self.diags, node, &d) {
             d.message = text

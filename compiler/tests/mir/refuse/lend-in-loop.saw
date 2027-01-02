@@ -1,0 +1,21 @@
+// refuses: slice.not-yet at 8:46
+// message: an accessor whose code after `lend` is reachable without lending (SL-1025) is not built yet: choose the place first, then `lend` it once
+// A `lend` inside of a loop, with code after it that the loop also reaches when
+// it lent nothing.
+struct Bag: NoCopy { items: Vector<Int> }
+
+extension Bag {
+    func big(&var self) borrows -> &var Int? {
+        var k = 0
+        while k < self.items.len() {
+            if self.items[k] > 2 { lend self.items[k] }
+            k += 1
+        }
+        print("closed")
+    }
+}
+
+func main() {
+    var b = Bag(items: [1, 3])
+    if &var x = b.big() { x += 1 }
+}

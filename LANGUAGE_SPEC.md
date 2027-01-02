@@ -17275,9 +17275,8 @@ Passing the wrong kind of argument is a clean error naming the parameter (the
 message does not name it yet, SL-1020): `FixedBuf<Int>` reports that `N` takes
 a value, and `Pair<4>` that `T` takes a type.
 
-Not supported: const parameters of user types, comparisons over a parameter in
-the declaration (write `static_assert(N > 0, ...)` in the body), and variadic
-shapes.
+Not supported: comparisons over a parameter in the declaration (write
+`static_assert(N > 0, ...)` in the body), and variadic shapes.
 
 **There is no `where` clause.** Every bound is written in the `<…>`, several
 joined by `+`:
@@ -18527,14 +18526,15 @@ above covers it.
 
 ### Lint categories
 
-**Status:** `sawc` has the `borrow-prefix`, `redundant-visibility`,
-`prelude-import`, `unused-import` and `shadowed-qualifier` categories. The
-other categories and the `@lint` attribute are specified in SL-1292 and are
-not in `sawc` yet.
+**Status: implemented.** `sawc lint --categories` lists every category, and
+the `@lint` attribute allows one for a declaration. SL-1292 still holds the
+rest of the work (Blade's `lint` and `fix` commands).
 
 A lint category names one kind of finding in a program that compiles.
 `sawc lint` reports findings. `sawc build` reports none unless asked, and
-then refuses the program over them.
+then refuses the program over them, except `unrun-test`: a build warns of it
+with no flag, on the error stream, and goes on. `-Wno-unrun-test` silences it,
+and `-W unrun-test` makes it refuse.
 
 ```
 sawc lint [-W NAME | -Wno-NAME]... [--lint-module NAME]... [BUILD-FLAG]... FILE...
@@ -18571,6 +18571,7 @@ wherever a category's is.
 | `shadowed-qualifier` | suspicious | a local binding that takes the name of a module qualifier in scope (see [Qualifier bindings are weak](#qualifier-bindings-are-weak)) | no | on |
 | `unheld-lend` | suspicious | a pattern that binds nothing over a conditional lend whose close runs code, a lock's `try_lock()` or an accessor with a statement after its `lend`: an `if let _`, `else if let _` or `while let _` head, or a `match` arm that a lent place reaches (`case Some(_)`, `_`). The lend is closed before the block runs (see [Lends and their windows](#lends-and-their-windows)); a name that begins with `_` holds it | no | on |
 | `literal-interpolation` | suspicious | a string interpolation whose whole expression is a decimal integer with no `_` and no suffix, as in the `{3}` of the regex `"[0-9]{3}"`: the text holds `3` and no braces. A hexadecimal, binary or octal number, a number with a `_` or a suffix, and any other expression are not reported. The message names three ways out, `\{3\}` for the braces, `3` for the digit and a raw string literal `#"..."#` for the whole text, and there is no fix-it, since only the author knows which was meant | no | on |
+| `unrun-test` | suspicious | a file with `@test` cases, which `sawc build` leaves out and no runner runs yet (SL-708); one finding for the file, at its first case | no | on |
 | `while-true` | style | a `while true` loop, which the conditionless `while` spells (see [Diverging loops](#diverging-loops)). The fix-it applies only where the loop's type does not change: its body holds a plain `break`, or holds none and the loop is not the last expression of a closure or spawn brace. A valued `break` reports with no fix-it. A statement after a loop with no `break` becomes unreachable only once the loop is rewritten, so `sawc fix` clears it, through `unreachable-code`'s fix-it, on a second run | yes | on |
 | `literal-grouping` | style | an integer literal of five or more digits whose `_` groups are not by thousands (decimal) or fours (hex), counted from the right; binary and octal literals and a type suffix are left alone | yes | on |
 | `naming-case` | style | a type, associated type or enum case that is not UpperCamelCase (one trailing `_` that escapes a keyword, as in `True_`, is ignored), a static that is not SCREAMING_SNAKE_CASE, or a function, method, requirement, field, parameter, `let`/`var` binding or generic parameter that is not snake_case (a const generic parameter is SCREAMING_SNAKE_CASE); leading `_` is ignored. Exempt: `@export` and `extern` declarations and members of a conformance extension, whose names something else fixes. Pattern bindings, `for` variables and closure parameters are not checked | no | on |
@@ -18675,7 +18676,7 @@ FILE	app.saw
 WARNING	borrow-prefix	app.saw:17:5	this `borrow` prefix is redundant: an unnamed lend lasts for its expression, and a binding that opens a block names the lend for it (SL:borrowing §12); write `v[0].n`
 LINT	1
 
-$ sawc build app.saw                       # findings are ignored
+$ sawc build app.saw                       # findings are ignored, `unrun-test` warns
 $ sawc build -W borrow-prefix app.saw      # and here they refuse the build
 FILE	app.saw
 ERROR	borrow-prefix	app.saw:17:5	this `borrow` prefix is redundant: ...
@@ -21507,6 +21508,14 @@ Test code counts as a file of its own, so it cannot declare a policy
 conformance for a production type (see [Policy conformances: declared beside
 the type](#policy-conformances-declared-beside-the-type)).
 
+No build runs a case yet (SL-708). `sawc build` leaves the cases out and, once for
+each file that has any, warns of the `unrun-test` lint category (see [Lint
+categories](#lint-categories)), saying how many cases the file holds.
+`blade build` and `blade run` pass that warning on, and `blade test` names each
+file once, before its summary, however many test programs take the file. In the
+`[lint]` table of `Saw.toml`, `allow = ["unrun-test"]` silences all three. A test
+today is a program under `tests/`.
+
 A `@test "name" { }` case is exempt from the trigger rule: it has no effect
 slot, and it may name an unsafe extern, an unsafe type or an `unsafe static
 var`. A `@test func` is a function and is charged like one.
@@ -23098,8 +23107,7 @@ The inputs are not part of `--build-id`, the object cache or the ThinLTO cache:
 none of them reaches a module's compile. A build tool that reuses an
 executable must watch the files itself.
 
-**Not yet in `sawc`.** The lint categories other than `borrow-prefix`, and the
-`@lint` attribute (SL-1292). Blade and `libs/` build with `sawc`.
+Blade and `libs/` build with `sawc`.
 
 ### Optimization levels
 

@@ -1,0 +1,13 @@
+// warns: 1
+// lint: unrun-test
+// fix: none
+// a file with one case says `1 `@test` case`, and `it`
+// message: this file has 1 `@test` case, and this build does not run it (SL-708)
+
+@test "only" {
+    assert(1 + 1 == 2)
+}
+
+func main() {
+    print(1)
+}

@@ -1,0 +1,7 @@
+// refuses: name.undefined at 7:22
+// errors: 1
+// a `static_assert` that measures a type already refused where it is written has
+// that one error, and nothing is said of the layout
+func main() { print(1) }
+
+static_assert(sizeof<Nothing>() == 4, "size")

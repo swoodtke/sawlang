@@ -71,7 +71,22 @@ last one it accepts and leaves out.
 | `o?.find(0)`, a chain ending in a `borrows` accessor | SL-917 | `if let` the payload first |
 | a method as a function value, `let f = c.area` | SL-1045 | `{ c.area() }` |
 | `constexpr` functions in a constant | SL-1369 | write the arithmetic in the `static` |
-| running a `@test "name" { }` case | SL-708 | a program under `tests/`, which `blade test` runs |
+| running a `@test "name" { }` case (`sawc build` and `blade test` leave it out and warn, `unrun-test`) | SL-708 | a program under `tests/`, which `blade test` runs |
+| `move self` in a `consumes` body that moves the whole receiver | none | `move self.field` for each field |
+| a consuming destructure of a type that writes its own `deinit` | none | a method |
+| `T.Item.Item`, a chained associated type in a generic signature | SL-1227 | the concrete type |
+| a default value of a type parameter's type that is no literal or `None` | none | an overload |
+| `o ?? n` where `n` is wider than the payload | none | `let wide: Int? = if let x = o { x } else { None }`, then `wide ?? n` |
+| a generic static method on a generic type written without its arguments, `Tag.pair(t: 1, u: true)` | SL-657 | `Tag<Int>.pair(…)` |
+| an accessor with code that a path reaches without lending, as a `lend` inside a loop | SL-1025 | choose the place, then one `lend` after |
+| an accessor that lends what itself or a cycle of accessors lends, as a recursive one | none | a loop |
+| a `match` or `if let` holding what its pattern left across a `lend` | none | bind first |
+| `p.items = [2]`, a write to an owning part of a raw pointer's pointee | none | write the whole, `*p = node` |
+| a `FuncPointer` from an extern with an optional pointer | SL-1549 | a wrapper function that calls it |
+| a variadic `blocking` extern called in a task | none | call it in a `Thread.spawn` body |
+| `r?.shelf.find(0)?.n = 4`, an assignment whose head hops through `?.` | SL-919 | `if let` first |
+| a named tuple where a positional tuple of one shape is expected | SL-1008 | `let (a, b) = named`, then `(a, b)` |
+| `Vector<any Shape>`, `Arc<any Shape>` (refused, `type.any-position`) | SL-1013 | `Vector<Box<any Shape>>`, `Arc<Box<any Shape>>` |
 
 ## Syntax
 
@@ -991,7 +1006,8 @@ func main() {
   limit (`--memory`, `[test] memory`, 4GB) that stop it and what it started; a test
   reads no standard input. `@test
   "name" { … }` cases and `@test func` helpers parse and are left out of every
-  build, since no test build exists yet (SL-708).
+  build, since no test build exists yet (SL-708); a build warns once for each
+  file that holds a case (`unrun-test`).
 - `sawc lint FILE` reports unused names and imports, a write to a part of a copy
   that nothing reads afterwards (`var q = v[0]; q.n = 3`), a counter only ever
   counted (`k += 1`), a `var` never written,

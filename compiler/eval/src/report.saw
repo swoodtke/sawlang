@@ -58,7 +58,7 @@ extension EvalProgram {
         try! msg.append(what)
         try! msg.append(" in ")
         try! msg.append(self.constant_subject(&mir, f))
-        try! msg.append(" is not evaluated as a constant in the bootstrap slice yet")
+        try! msg.append(" is not evaluated as a constant yet")
         self.report_at(&mir, f, "slice.not-yet", msg.build())
         self.last_fault = TcFault.NotConstant
         EvalValue.missing(fault: TcFault.NotConstant)
@@ -88,7 +88,7 @@ extension EvalProgram {
             try! msg.append(" divides by zero")
         } else {
             rule = "slice.not-yet"
-            try! msg.append(" is not a constant the bootstrap slice evaluates yet")
+            try! msg.append(" is not a constant that is evaluated yet")
         }
         self.report_at(&mir, f, rule, msg.build())
         self.last_fault = fault

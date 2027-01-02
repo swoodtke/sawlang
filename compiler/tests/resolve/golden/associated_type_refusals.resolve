@@ -2,7 +2,7 @@ ERROR	name.ambiguous	compiler/tests/resolve/golden/associated_type_refusals.saw:
 ERROR	name.undefined	compiler/tests/resolve/golden/associated_type_refusals.saw:24:40	`T` has no associated type `Missing`: its bound `Source` and the traits it refines declare none
 ERROR	name.undefined	compiler/tests/resolve/golden/associated_type_refusals.saw:28:48	`T` has no associated type `Missing`: its bounds `Source`, `Plain` and the traits they refine declare none
 ERROR	name.undefined	compiler/tests/resolve/golden/associated_type_refusals.saw:32:31	`T` has no associated type `Item`: it has no bounds
-ERROR	slice.not-yet	compiler/tests/resolve/golden/associated_type_refusals.saw:36:42	`Key` is named through the associated type `T.Item`, which is not in the bootstrap slice yet
+ERROR	slice.not-yet	compiler/tests/resolve/golden/associated_type_refusals.saw:36:42	`Key` is named through the associated type `T.Item`, which is not built yet
 ERROR	name.undefined	compiler/tests/resolve/golden/associated_type_refusals.saw:42:31	`Self` has no associated type `Other`: `Holder` and the traits it refines declare none
 ERROR	name.undefined	compiler/tests/resolve/golden/associated_type_refusals.saw:45:36	cannot find `Item` in scope; an associated type of a bound is named through its type parameter, as `T.Item`
 ERROR	name.undefined	compiler/tests/resolve/golden/associated_type_refusals.saw:49:52	cannot find `Item` in scope; an associated type of a bound is named through its type parameter, as `T.Item` or `U.Item`

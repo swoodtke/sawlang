@@ -1,6 +1,7 @@
-// refuses: slice.not-yet at 22:5
+// refuses: slice.not-yet at 23:5
 // a `try` block whose `try`s propagate two error types, which its `error`
 // holds as their union (spec, The error union)
+// message: which its `error` holds as their union (SL-680), is not built yet: write a block for each error type, or an inline `catch` after each `try`
 
 struct IoError {
     code: Int

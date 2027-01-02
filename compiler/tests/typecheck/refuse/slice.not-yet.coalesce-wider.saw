@@ -1,5 +1,6 @@
-// refuses: slice.not-yet at 7:13
+// refuses: slice.not-yet at 8:13
 // a `??` fallback wider than the payload, whose widening no adjustment records
+// message: is not built yet: widen the payload first, as `let wide: Int? = if let x = o { x } else { None }`
 
 func main() {
     let o: Int16? = None

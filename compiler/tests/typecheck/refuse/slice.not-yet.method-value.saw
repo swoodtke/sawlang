@@ -1,6 +1,6 @@
 // refuses: slice.not-yet at 13:27
 // a method named as a value, through an instance or its type: methods are not first-class values (spec, Consuming receivers; SL-950)
-// message: `syntax.expr.member` is not in the bootstrap slice yet
+// message: a method used as a value, as in `let f = c.area`, is not built yet (SL-1045): write a closure, `{ c.area() }`
 
 struct Counter { n: Int }
 

@@ -1,0 +1,12 @@
+// refuses: name.shorthand at 11:27
+// errors: 2
+// `$00` in a closure inside of another that lists no parameter: the misspelt name
+// is the inner one's, and the outer one still has to list its own
+// message: `$00` is no shorthand parameter
+func apply(f: (Int) -> Int) -> Int {
+    f(1)
+}
+
+func main() {
+    print(apply({ apply({ $00 }) }))
+}

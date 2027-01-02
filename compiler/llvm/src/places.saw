@@ -503,7 +503,7 @@ extension LlEmitter {
         }
         if v.kind == EvalKind.Missing {
             if mono.dp.bc.mir.tc.static_initializer(d) >= 0 {
-                self.refuse_here(&var mono, node, "a static whose initializer the constant evaluator does not hold is not in the backend slice yet")
+                self.refuse_here(&var mono, node, "a static whose initializer the constant evaluator does not hold is not built yet")
                 return symbol
             }
             try! line.append("[")
@@ -587,7 +587,7 @@ extension LlEmitter {
             case Case -> {
                 let c = target.case_of(&var mono.dp.bc.mir.tc, t, v.decl)
                 if c.decl < 0 || l.tag_bytes <= 0 {
-                    self.refuse_here(&var mono, node, "a static holding a case of this type is not in the backend slice yet")
+                    self.refuse_here(&var mono, node, "a static holding a case of this type is not built yet")
                     return LlConstant(ty: "", value: "", zero: true, ok: false)
                 }
                 let tag = ll_word_constant(l.tag_bytes, c.tag)
@@ -647,7 +647,7 @@ extension LlEmitter {
                 ll_array_constant(&elements, l.length, l.size)
             },
             case _ -> {
-                self.refuse_here(&var mono, node, "a static holding this value is not in the backend slice yet")
+                self.refuse_here(&var mono, node, "a static holding this value is not built yet")
                 LlConstant(ty: "", value: "", zero: true, ok: false)
             }
         }
@@ -695,7 +695,7 @@ extension LlEmitter {
         }
         let addr = self.place_addr(&var mono, &var target, op.place, node)
         if not ll_is_scalar(&l) {
-            self.refuse_here(&var mono, node, "a memory value where a scalar is read is not in the backend slice yet")
+            self.refuse_here(&var mono, node, "a memory value where a scalar is read is not built yet")
             return "0"
         }
         self.load(ll_value_type(&l), addr)
@@ -903,15 +903,15 @@ extension LlEmitter {
         if op.const_kind == MirConstKind.Float {
             try! msg.append("a Float constant, `")
             try! msg.append(text)
-            try! msg.append("`, is not in the backend slice yet")
+            try! msg.append("`, is not built yet")
         } else if op.const_kind == MirConstKind.String {
             try! msg.append("the string literal ")
             try! msg.append(text)
-            try! msg.append(" read as a scalar is not in the backend slice yet")
+            try! msg.append(" read as a scalar is not built yet")
         } else {
             try! msg.append("the constant `")
             try! msg.append(text)
-            try! msg.append("` is not in the backend slice yet")
+            try! msg.append("` is not built yet")
         }
         self.refuse_here(&var mono, at, msg.build())
         "0"
@@ -941,7 +941,7 @@ extension LlEmitter {
                 return
             }
             if not ll_is_scalar(&l) {
-                self.refuse_here(&var mono, node, "a memory constant is not in the backend slice yet")
+                self.refuse_here(&var mono, node, "a memory constant is not built yet")
                 return
             }
             let v = self.const_value(&var mono, &op, &l, node)
@@ -978,7 +978,7 @@ extension LlEmitter {
             var msg = StringBuilder()
             try! msg.append("copy glue for `")
             try! msg.append(mono.dp.bc.mir.tc.type_text(t))
-            try! msg.append("`, whose layout is not memory, is not in the backend slice")
+            try! msg.append("`, whose layout is not memory, is not built yet")
             self.refuse_here(&var mono, node, msg.build())
             return true
         }

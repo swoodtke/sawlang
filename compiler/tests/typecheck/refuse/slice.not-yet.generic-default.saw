@@ -1,5 +1,6 @@
-// refuses: slice.not-yet at 8:27
+// refuses: slice.not-yet at 9:27
 // a default of a type parameter's type that is no literal, which would need a typing per instantiation
+// message: no literal and no `None` is not built yet: declare an overload without the parameter
 
 func zero() -> Int {
     0

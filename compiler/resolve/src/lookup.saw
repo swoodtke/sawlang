@@ -370,7 +370,7 @@ extension ResProgram {
             // them, are no names a program writes.
             try! msg.append("the compiler intrinsic `")
             try! msg.append(text)
-            try! msg.append("` is not in the bootstrap slice yet")
+            try! msg.append("` is not built yet")
             self.refuse(leaf, "slice.not-yet", msg.build())
             return self.error_binding()
         }
@@ -1277,7 +1277,7 @@ extension ResProgram {
                 try! msg.append(head)
                 try! msg.append(".")
                 try! msg.append(text)
-                try! msg.append("`, which is not in the bootstrap slice yet")
+                try! msg.append("`, which is not built yet")
                 self.refuse(p.chain, "slice.not-yet", msg.build())
             }
             return

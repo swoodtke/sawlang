@@ -206,7 +206,7 @@ extension LlEmitter {
     func conditional_open(&var self, mono: &var MonoProgram, target: &var Target, c: Int, info: &MirCall) {
         let node = info.node
         if mono.dispatch_slot(c) >= 0 {
-            self.refuse_here(&var mono, node, "a conditional borrow through a dispatch is not in the backend slice yet")
+            self.refuse_here(&var mono, node, "a conditional borrow through a dispatch is not built yet")
             return
         }
         let item = mono.call_item(c)
@@ -888,7 +888,7 @@ extension LlEmitter {
         try! msg.append(what)
         try! msg.append(" of type `")
         try! msg.append(mono.dp.bc.mir.tc.type_text(t))
-        try! msg.append("` crosses the C convention as a by-value aggregate, which is not in the backend slice yet")
+        try! msg.append("` crosses the C convention as a by-value aggregate, which is not built yet")
         self.refuse_here(&var mono, node, msg.build())
     }
 
@@ -1311,13 +1311,13 @@ extension LlEmitter {
             k = k + 1
         }
         if sig.variadic {
-            self.refuse_here(&var mono, node, "an offload of a variadic extern is not in the backend slice yet")
+            self.refuse_here(&var mono, node, "an offload of a variadic extern is not built yet")
             sig.ok = false
         } else if nullable {
             // Typecheck refuses an optional pointer in a `blocking` signature
             // first (`extern.offload-c-abi`), so no source program reaches
             // this refusal; it stands for a signature that gets past it.
-            self.refuse_here(&var mono, node, "an offload of an extern that passes or returns an optional pointer is not in the backend slice yet")
+            self.refuse_here(&var mono, node, "an offload of an extern that passes or returns an optional pointer is not built yet")
             sig.ok = false
         }
         move sig

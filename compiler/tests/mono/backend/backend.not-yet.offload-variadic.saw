@@ -1,5 +1,5 @@
 // refuses: backend.not-yet at 12:5
-// message: an offload of a variadic extern is not in the backend slice yet
+// message: an offload of a variadic extern is not built yet
 // A `blocking` extern that takes a variable argument list, called in a task,
 // is offloaded through a thunk that makes a call of fixed shape, which a
 // variadic callee's call is not. The refusal names the extern's kind and no

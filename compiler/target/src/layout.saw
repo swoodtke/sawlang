@@ -931,7 +931,7 @@ extension Target {
             }
             return self.tagged(&var tc, t)
         }
-        self.unsupported("a builtin type with no layout in this slice")
+        self.unsupported("a builtin type that has no layout yet")
     }
 
     // Two words, one at each of offsets 0 and a word: a slice's address and

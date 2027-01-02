@@ -238,8 +238,10 @@ allow = ["naming-case"]            # off
 Each list holds category or group names, and a name takes one list. A category
 beats its group, so `allow = ["style"]` with `deny = ["while-true"]` still
 reports `while-true`. `blade build` and `blade run` refuse a package over a
-finding in a `deny` category and print it as an `ERROR` record; `blade test`
-ignores the table. Pass `-W NAME` or `-Wno-NAME` to `blade lint` or `blade
+finding in a `deny` category and print it as an `ERROR` record. One finding is
+a warning of a build with no list naming it: `unrun-test`, a file with `@test`
+cases that nothing runs yet. `allow` silences it and `warn` leaves it.
+`blade test` reads the table for that one alone. Pass `-W NAME` or `-Wno-NAME` to `blade lint` or `blade
 fix` to override the table for one run; those flags come last, so they win.
 Only the root package's table counts, and a dependency is never reported.
 

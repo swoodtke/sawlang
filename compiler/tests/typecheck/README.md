@@ -549,7 +549,7 @@ that covers it.
 | arithmetic over a const parameter | a symbolic constant, folded per instance (golden `constant_parameter_lengths`) |
 | a constant argument written with `/`, `%`, a shift, a bit operator, a call or a member | `slice.not-yet` (the alternative) |
 | a generic type alias | `slice.not-yet` (`syntax.decl.type-alias`) |
-| an extension of a trait, or of another declaration that is not a type | `slice.not-yet` (`syntax.decl.extension`); an alias is `extension.alias`, a function, a static, a module or a case is `type.not-a-type` |
+| an extension of a trait, or of another declaration that is not a type | a trait, a function, a static, a module or a case is `type.not-a-type`, a trait with where its default methods go; an alias is `extension.alias`; anything else is `slice.not-yet` (`syntax.decl.extension`) |
 | a member named through an associated type, `T.Item.Key` | resolve's `slice.not-yet` |
 
 The slice is what `compiler/` and the std cone use; a construct outside it is
@@ -1833,6 +1833,7 @@ category `sawc lint --categories` lists needs a fixture.
 | `mutability.immutable` | a write or an exclusive borrow of a place nothing makes writable: rooted in a `let`, a pattern's, a `for` loop's or a closure parameter's binding, a parameter taken by value, a plain `static`, `self` under `&self`, a binding a closure captured by value (in every closure, SL-472) or by shared borrow, or reached through a shared reference or a read-only lend (the mutability matrix); or that a `match`'s guard would change under its own arms, the scrutinee, a part of it or what it is a part of (`guarded_scrutinee`; SL-1398) |
 | `mutability.read-only-pointer` | a write or an exclusive borrow of a place reached through an `UnsafeConstPointer`, or a `move` of its pointee (SL-1361), named through any alias or behind a reference (the mutability matrix; spec, "Writable pointers come from writable references"; SL-1296) |
 | `unsafe.writable-pointer` | a shared reference or an `UnsafeConstPointer` converted to an `UnsafePointer`, at the reference or the cast; the message writes `&var x` only where `&var x` is accepted, so a place reached through a read-only pointer is not told to (`.const-field-place`, `.const-element-place`; SL-1296) |
+| `type.any-position` | an `any Trait` written as a type argument of anything but `Box`, as in `Vector<any Shape>` (`refuse_any_argument`); the other positions the spec names are SL-1013's |
 | `type.reference-position` | a reference where a type is stored, returned or bound: every written position but a parameter, a function type's parameter, a `borrows` lend and a borrowing struct's `&T` or `&var T` field, at any depth; a bare `&` outside a call argument or a pointer cast; a binding inferred to name one; a call instantiated at one (the reference-position matrix) |
 | `transfer.partial-move` | a spelled `move` of a part of a binding: a field, a tuple element, an element, an optional field's payload, at any depth (the field move-out matrix) |
 | `transfer.move-from-borrow` | a spelled `move` of a binding that owns nothing: a reference, a closure's reference parameter, a `borrow` binding, a `[&x]` or `[&var x]` capture, a pattern's binding aliasing a part of a borrowed scrutinee, which a name reading through a borrow is as a scrutinee (spec, Reference Semantics; DF-288a) |

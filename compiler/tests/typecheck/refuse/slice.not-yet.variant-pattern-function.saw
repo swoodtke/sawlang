@@ -2,7 +2,7 @@
 // errors: 1
 // A variant pattern whose head is a function is refused as a struct is, and
 // types the patterns inside it (SL-1440).
-// message: `syntax.pat.variant` is not in the bootstrap slice yet
+// message: this pattern's head is no case of the type matched
 enum Tag { case Red, case Other(code: Int) }
 func rank(t: Tag) -> Int { match t { case Red -> 1, case rank(code) -> code } }
 

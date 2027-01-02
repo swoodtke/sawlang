@@ -763,7 +763,7 @@ const_length_grammar_unified.saw	pass	judged by its own directives	-
 const_qualified_length.saw	pass	judged by its own directives	-
 const_sizeof_agrees_across_phases.saw	pass	judged by its own directives	-
 const_static_generic_arg.saw	pass	judged by its own directives	-
-const_static_leaf_at_struct_type.saw	refused	llvm backend.not-yet	a static whose initializer the constant evaluator does not hold is not in the backend slice yet
+const_static_leaf_at_struct_type.saw	refused	llvm backend.not-yet	a static whose initializer the constant evaluator does not hold is not built yet
 const_static_length.saw	pass	judged by its own directives	-
 const_static_length_crossmodule.saw	pass	judged by its own directives	-
 const_static_length_freestanding.saw	pass	judged by its own directives	built
@@ -949,7 +949,7 @@ coro_tail_suspend_void.saw	pass	judged by its own directives	-
 coro_transform_error_anchors_in_defining_module.saw	pass	judged by its own directives	effect.closure-suspends: a closure body that suspends allocates its frame on the heap at each call through its value, and this calls `yield_now`, which may suspend — `--no-hidden-alloc` forbids alloca
 coro_try_block_positions.saw	pass	judged by its own directives	-
 coro_try_block_suspending.saw	pass	judged by its own directives	-
-coro_try_block_two_error_types.saw	refused	typecheck slice.not-yet	a `try` block whose `try`s propagate more than one error type (`coro_try_block_two_error_types.Flaky`, `coro_try_block_two_error_types.Other`), which its `error` holds as their union, is not in the bo
+coro_try_block_two_error_types.saw	refused	typecheck slice.not-yet	a `try` block whose `try`s propagate more than one error type (`coro_try_block_two_error_types.Flaky`, `coro_try_block_two_error_types.Other`), which its `error` holds as their union (SL-680), is not
 coro_try_catch_early_exit.saw	pass	judged by its own directives	-
 coro_try_catch_suspending.saw	pass	judged by its own directives	-
 coro_try_in_borrowed_place_index.saw	pass	judged by its own directives	-
@@ -1004,7 +1004,7 @@ default_param_suspend_sync_error.saw	pass	judged by its own directives	effect.sy
 default_type_param.saw	pass	judged by its own directives	-
 deinit_automatic.saw	pass	judged by its own directives	-
 deinit_early_return.saw	pass	judged by its own directives	-
-deinit_in_place_misuse_error.saw	refused	resolve slice.not-yet	the compiler intrinsic `__saw_deinit_in_place` is not in the bootstrap slice yet
+deinit_in_place_misuse_error.saw	refused	resolve slice.not-yet	the compiler intrinsic `__saw_deinit_in_place` is not built yet
 deinit_interface.saw	pass	judged by its own directives	-
 deinit_nested.saw	pass	judged by its own directives	-
 deinit_plain_extension_drops_once.saw	pass	judged by its own directives	-
@@ -1137,14 +1137,14 @@ equatable_optional_field.saw	pass	judged by its own directives	-
 equatable_optional_string_synth.saw	pass	judged by its own directives	-
 equatable_synth_struct.saw	pass	judged by its own directives	-
 equatable_tuple.saw	pass	judged by its own directives	-
-erased_downcast_deinit_once.saw	refused	typecheck slice.not-yet	downcasting an erased box with `is` or `take` is not in the bootstrap slice yet
-erased_downcast_error_retry.saw	refused	typecheck slice.not-yet	downcasting an erased box with `is` or `take` is not in the bootstrap slice yet
-erased_downcast_generic.saw	refused	typecheck slice.not-yet	downcasting an erased box with `is` or `take` is not in the bootstrap slice yet
-erased_downcast_is_take.saw	refused	typecheck slice.not-yet	downcasting an erased box with `is` or `take` is not in the bootstrap slice yet
-erased_downcast_nonconforming_error.saw	refused	typecheck slice.not-yet	downcasting an erased box with `is` or `take` is not in the bootstrap slice yet
-erased_downcast_use_after_take_error.saw	refused	typecheck slice.not-yet	downcasting an erased box with `is` or `take` is not in the bootstrap slice yet
+erased_downcast_deinit_once.saw	refused	typecheck slice.not-yet	downcasting an erased box with `is` or `take` (SL-745) is not built yet: give what must be told apart an enum, and `match` it
+erased_downcast_error_retry.saw	refused	typecheck slice.not-yet	downcasting an erased box with `is` or `take` (SL-745) is not built yet: give what must be told apart an enum, and `match` it
+erased_downcast_generic.saw	refused	typecheck slice.not-yet	downcasting an erased box with `is` or `take` (SL-745) is not built yet: give what must be told apart an enum, and `match` it
+erased_downcast_is_take.saw	refused	typecheck slice.not-yet	downcasting an erased box with `is` or `take` (SL-745) is not built yet: give what must be told apart an enum, and `match` it
+erased_downcast_nonconforming_error.saw	refused	typecheck slice.not-yet	downcasting an erased box with `is` or `take` (SL-745) is not built yet: give what must be told apart an enum, and `match` it
+erased_downcast_use_after_take_error.saw	refused	typecheck slice.not-yet	downcasting an erased box with `is` or `take` (SL-745) is not built yet: give what must be told apart an enum, and `match` it
 erased_error_across_suspension.saw	pass	judged by its own directives	-
-erased_error_spawned_container_result.saw	refused	typecheck slice.not-yet	downcasting an erased box with `is` or `take` is not in the bootstrap slice yet
+erased_error_spawned_container_result.saw	refused	typecheck slice.not-yet	downcasting an erased box with `is` or `take` (SL-745) is not built yet: give what must be told apart an enum, and `match` it
 erased_error_spawned_task.saw	pass	judged by its own directives	-
 erased_referent_takes_a_diverging_value.saw	pass	judged by its own directives	-
 erased_result_catch.saw	pass	judged by its own directives	-
@@ -1165,7 +1165,7 @@ errors/any_sync_suspend.saw	pass	judged by its own directives	effect.sync: `comp
 errors/any_unknown_method.saw	refused	typecheck member.unknown	`any any_unknown_method.Shape` has no method `perimeter` this module can see
 errors/any_unsized_binding.saw	pass	judged by its own directives	type.mismatch: expected `any any_unsized_binding.Shape`, the type of the annotated binding, and found `any_unsized_binding.Circle`
 errors/any_unsized_by_value.saw	xfail	XFAIL SL-1013	accepts a refusal test: its directives expect a refusal
-errors/any_unsized_container.saw	xfail	XFAIL SL-1013	accepts a refusal test: its directives expect a refusal
+errors/any_unsized_container.saw	pass	judged by its own directives	type.any-position: `any any_unsized_container.Shape` is written as a type argument in `std.vector.Vector<any any_unsized_container.Shape, std.alloc.GlobalAllocator>`, and an `any Trait` stands only be
 errors/arc_forward_var_self.saw	pass	judged by its own directives	member.through-pointer: `bump` is a method of the payload, `arc_forward_var_self.Counter`, not of the `Arc`; it takes `&var self`, and an `Arc` lends its payload shared, since every handle names it; w
 errors/array_elem_field_immutable.saw	pass	judged by its own directives	mutability.immutable: this assignment writes `a[0].v`, and `a` is a `let` binding, which is never written: every binding is initialized where it is declared, so only a `var` takes a new value
 errors/array_immutable.saw	pass	judged by its own directives	mutability.immutable: this assignment writes `arr[0]`, and `arr` is a `let` binding, which is never written: every binding is initialized where it is declared, so only a `var` takes a new value
@@ -1193,8 +1193,8 @@ errors/borrows_bare_cross_module_use.saw	pass	judged by its own directives	borro
 errors/borrows_bare_return_type.saw	pass	judged by its own directives	borrows.result: `Grid.at` is declared `borrows`, and lends `Cell`: a `borrows` declaration names the LENT REFERENCE and its mode, not a returned value; write `borrows -> &Cell` if a use site may only
 errors/borrows_body_never_lends.saw	pass	judged by its own directives	lend.missing: this path through the `borrows` body of `at` ends without lending; an accessor whose lend is not conditional lends on every path, and returns no value
 errors/borrows_effect_slot_order.saw	pass	judged by its own directives	resolve.parse-refused: effect words stand once each, in one order (syntax.rule.effect-slot): write `consumes unsafe sync borrows` after a declaration's parameters, with `constexpr` or `blocking` in `s
-errors/borrows_lend_coverage_partial.saw	refused	mir slice.not-yet	an accessor whose code after `lend` is reachable without lending is not lowered to MIR in the bootstrap slice yet
-errors/borrows_lend_in_loop.saw	refused	mir slice.not-yet	an accessor whose code after `lend` is reachable without lending is not lowered to MIR in the bootstrap slice yet
+errors/borrows_lend_coverage_partial.saw	refused	mir slice.not-yet	an accessor whose code after `lend` is reachable without lending (SL-1025) is not built yet: choose the place first, then `lend` it once
+errors/borrows_lend_in_loop.saw	refused	mir slice.not-yet	an accessor whose code after `lend` is reachable without lending (SL-1025) is not built yet: choose the place first, then `lend` it once
 errors/borrows_lend_needs_a_place.saw	pass	judged by its own directives	lend.root: `lend` hands out `_4`, which is not rooted in the receiver: it is the accessor's own local or parameter, storage a parameter refers to, or a static. An accessor lends storage its receiver a
 errors/borrows_lends_twice.saw	pass	judged by its own directives	lend.twice: this path lends twice: a `borrows` body pauses at its first `lend` and resumes after it, so the code after a `lend` must not reach another
 errors/borrows_return_none_needs_optional.saw	pass	judged by its own directives	type.mismatch: expected `Int`, the type of the function's result, and found `Int?`
@@ -1316,7 +1316,7 @@ errors/generic_body_unbound_method.saw	refused	typecheck member.unknown	`T` has 
 errors/generic_body_wrong_return.saw	pass	judged by its own directives	type.mismatch: expected `Int`, the type of the function's result, which the body's last expression is, and found `Bool`
 errors/generic_bound_call_borrow_spelling.saw	pass	judged by its own directives	type.mismatch: this expects `&T`, and `b` read here is its referent's value: forward the reference with its sigil, `&b`, as the parameter spells it
 errors/generic_bound_propagation_unmet.saw	pass	judged by its own directives	type.bound: `T` does not satisfy `Seed`, the bound on `T` of `inner`
-errors/generic_default_value_bound.saw	refused	typecheck slice.not-yet	a default value of a type parameter's type that is no literal and no `None` is not in the bootstrap slice yet
+errors/generic_default_value_bound.saw	refused	typecheck slice.not-yet	a default value of a type parameter's type that is no literal and no `None` is not built yet: declare an overload without the parameter
 errors/generic_default_value_float.saw	pass	judged by its own directives	type.mismatch: this call uses the default value of `b`, which does not fit `Float`, the type this call gives it; pass the argument
 errors/generic_instantiation_depth_limit.saw	pass	judged by its own directives	mono.depth: this call instantiates a type nested more than 64 deep: a generic that instantiates itself at a growing type has no finite set of instances (polymorphic recursion, SL-507)
 errors/generic_primitive_bound_explicit.saw	pass	judged by its own directives	type.bound: `Int` does not satisfy `Fooable`, the bound on `T` of `run`
@@ -1340,7 +1340,7 @@ errors/infer_underdetermined.saw	pass	judged by its own directives	infer.failed:
 errors/init_result_ok_must_be_receiver.saw	pass	judged by its own directives	init.result: an `init` returns its receiver, `init_result_ok_must_be_receiver.Third`, or `Result<init_result_ok_must_be_receiver.Third, E>`, and this one returns `Result<init_result_ok_must_be_receive
 errors/init_return_must_name_receiver.saw	refused	typecheck member.unknown	`Int` has no member `m` this module can see
 errors/init_return_optional_encodes_as_result.saw	pass	judged by its own directives	init.result: an `init` may not return an optional: an optional creation is `Result<init_return_optional_encodes_as_result.Other, E>`, because a `None` names no cause
-errors/inline_catch_multi_error.saw	refused	typecheck slice.not-yet	a `try` block whose `try`s propagate more than one error type (`inline_catch_multi_error.Alpha`, `inline_catch_multi_error.Beta`), which its `error` holds as their union, is not in the bootstrap slice
+errors/inline_catch_multi_error.saw	refused	typecheck slice.not-yet	a `try` block whose `try`s propagate more than one error type (`inline_catch_multi_error.Alpha`, `inline_catch_multi_error.Beta`), which its `error` holds as their union (SL-680), is not built yet: wr
 errors/interior_cell_wrapper_var_self.saw	pass	judged by its own directives	mutability.immutable: this exclusive borrow of `self.hits` would let it be written, and this method's receiver is `&self`, a shared borrow that writes neither the storage it borrows nor storage reache
 errors/interp_error_position.saw	pass	judged by its own directives	format.argument: `interp_error_position.Blob` is formatted here, and it is neither `Printable` nor a primitive
 errors/interp_error_position_after_escape.saw	pass	judged by its own directives	format.argument: `interp_error_position_after_escape.Blob` is formatted here, and it is neither `Printable` nor a primitive
@@ -1782,7 +1782,7 @@ format_args_mixed_error.saw	pass	judged by its own directives	format.mixed: this
 format_args_nonliteral_error.saw	pass	judged by its own directives	format.slot-count: a message with format arguments is a string literal whose `{}` slots they fill
 format_args_not_printable_error.saw	pass	judged by its own directives	format.argument: `format_args_not_printable_error.Opaque` is formatted here, and it is neither `Printable` nor a primitive
 format_args_panic.saw	pass	judged by its own directives	-
-format_args_placeholder_error.saw	refused	mono mono.not-yet	a `{}` slot in an interpolation is not in the backend slice yet
+format_args_placeholder_error.saw	refused	mono mono.not-yet	a `{}` slot in an interpolation is not built yet
 format_args_print.saw	pass	judged by its own directives	-
 format_args_too_many_error.saw	pass	judged by its own directives	format.slot-count: the format string has 1 `{}` slots, and 2 arguments follow it; each slot takes one argument
 format_into_builtin_alloc_free.saw	pass	judged by its own directives	-
@@ -2735,9 +2735,9 @@ trait_simple.saw	pass	judged by its own directives	-
 try_catch_block.saw	pass	judged by its own directives	-
 try_catch_error_edge_releases_try_locals.saw	pass	judged by its own directives	-
 try_catch_inline.saw	pass	judged by its own directives	-
-try_catch_multi_match.saw	refused	typecheck slice.not-yet	a `try` block whose `try`s propagate more than one error type (`try_catch_multi_match.ParseError`, `try_catch_multi_match.FileError`), which its `error` holds as their union, is not in the bootstrap s
-try_catch_union_conformance.saw	refused	typecheck slice.not-yet	a `try` block whose `try`s propagate more than one error type (`try_catch_union_conformance.ParseError`, `try_catch_union_conformance.FileError`), which its `error` holds as their union, is not in the
-try_catch_union_escape_error.saw	refused	typecheck slice.not-yet	a `try` block whose `try`s propagate more than one error type (`try_catch_union_escape_error.ParseError`, `try_catch_union_escape_error.FileError`), which its `error` holds as their union, is not in t
+try_catch_multi_match.saw	refused	typecheck slice.not-yet	a `try` block whose `try`s propagate more than one error type (`try_catch_multi_match.ParseError`, `try_catch_multi_match.FileError`), which its `error` holds as their union (SL-680), is not built yet
+try_catch_union_conformance.saw	refused	typecheck slice.not-yet	a `try` block whose `try`s propagate more than one error type (`try_catch_union_conformance.ParseError`, `try_catch_union_conformance.FileError`), which its `error` holds as their union (SL-680), is n
+try_catch_union_escape_error.saw	refused	typecheck slice.not-yet	a `try` block whose `try`s propagate more than one error type (`try_catch_union_escape_error.ParseError`, `try_catch_union_escape_error.FileError`), which its `error` holds as their union (SL-680), is
 try_catch_union_nonexhaustive_error.saw	refused	typecheck slice.not-yet	a `try` block whose `try`s propagate more than one error type (`try_catch_union_nonexhaustive_error.ParseError`, `try_catch_union_nonexhaustive_error.FileError`), which its `error` holds as their unio
 try_catch_void_result.saw	pass	judged by its own directives	-
 try_catch_void_result_spawned.saw	pass	judged by its own directives	-

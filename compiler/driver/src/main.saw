@@ -105,7 +105,7 @@ import sawtarget.layout.{Target, target_bare_metal, target_clang_triple, target_
 import sawtypecheck.model.{TcWarning}
 import sawtypecheck.program.{TcProgram, TcTarget}
 import sawtypecheck.api.{TypecheckOptions, typecheck_record_from, typecheck_report}
-import sawtypecheck.lint.{Lint, LintConfig, LintMode, lint_config_apply, lint_config_start}
+import sawtypecheck.lint.{Lint, LintConfig, LintMode, lint_config_apply, lint_config_start, lint_warned_config}
 import sawtypecheck.lintselect.{LintSelection, append_lint_findings, lint_select, tc_module_is_std}
 import sawtypecheck.runtimeabi.{tc_runtime_abi_rows, tc_runtime_group_needs, tc_runtime_shim_seams, tc_runtime_sources}
 import std.data.{Data}
@@ -912,6 +912,7 @@ func driver_build_lint_gate(path: String, p: &TcProgram, config: &LintConfig, sh
     if p.error_count() > 0 {
         return false
     }
+    driver_build_warn(path, &p, &config, &shown)
     let selection = lint_select(&p, &config)
     if selection.found.len() == 0 {
         return false
@@ -921,6 +922,27 @@ func driver_build_lint_gate(path: String, p: &TcProgram, config: &LintConfig, sh
     driver_show(driver_file_line(path), &found, "", &var shown)
     driver_show_count(&shown)
     true
+}
+
+// The warnings a build makes with no flag, on the error stream so that a
+// program's `--emit-ll` text stays whole; the build goes on after them.
+func driver_build_warn(path: String, p: &TcProgram, config: &LintConfig, shown: &DriverShown) {
+    let warned = lint_warned_config(&config)
+    let selection = lint_select(&p, &warned)
+    if selection.found.len() == 0 {
+        return
+    }
+    var found = Report()
+    append_lint_findings(out: &var found, p: &p, selection: &selection, kind: ReportKind.Warning)
+    if shown.text {
+        let text = found.text()
+        if text.len() > 0 {
+            driver_write_error(text.substring(0, text.len() - 1))
+        }
+        return
+    }
+    let records = found.records()
+    driver_write_error("{driver_file_line(path)}{records.substring(0, records.len() - 1)}")
 }
 
 // Prints what refused a build of `path`, in the build's form; the records are

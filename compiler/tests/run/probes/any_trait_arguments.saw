@@ -1,0 +1,35 @@
+// probe: stated
+// about: where an `any Trait` is a legal type argument: a `Box` however it is named, at a call's head and in any other type, and a raw pointer (SL-1013)
+// speeds: -O0
+// leaks: none
+// prints: 3 4 5 6
+// prints: 7 8
+// prints: 9
+import std.box
+import std.box.{Box as Crate}
+
+trait Shape {
+    func area(&self) -> Int
+}
+struct Dot { n: Int }
+extension Dot: Shape { func area(&self) -> Int { self.n } }
+type Held = Box<any Shape>
+
+// Named and never read: the pointee is another language's.
+struct Foreign { at: UnsafePointer<any Shape>? }
+func rest(all: &Vector<UnsafePointer<any Shape>>) unsafe -> Int { all.len() }
+
+func main() unsafe {
+    let a = Box<any Shape>.make(Dot(n: 3))
+    let b: box.Box<any Shape> = box.Box<any Shape>.make(Dot(n: 4))
+    let c = Crate<any Shape>.make(Dot(n: 5))
+    let d = Held(Box<any Shape>.make(Dot(n: 6)))
+    print("{a.area()} {b.area()} {c.area()} {d.area()}")
+    var all: Vector<Box<any Shape>> = []
+    try! all.push(Box<any Shape>.make(Dot(n: 7)))
+    let shared = try! Arc<Box<any Shape>>(value: Box<any Shape>.make(Dot(n: 8)))
+    print("{all[0].area()} {shared.value().area()}")
+    let none: Vector<UnsafePointer<any Shape>> = []
+    let foreign = Foreign(at: None)
+    print(rest(&none) + (if foreign.at == None { 9 } else { 0 }))
+}

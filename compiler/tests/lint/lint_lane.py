@@ -12,7 +12,8 @@ holds what a category does not decide:
 - `sawc lint` exits 0 with no finding, 1 with one, 2 for a usage error and 3
   when the program does not typecheck (a later pass's refusal is `build`'s), whose `ERROR` lines print and which is
   linted no further;
-- `sawc build` and `--emit-ll` ignore a finding until `-W` turns its category
+- `sawc build` warns of `unrun-test` with no flag, on standard error, and goes on;
+- `sawc build` and `--emit-ll` ignore any other finding until `-W` turns its category
   on, and then print it as an `ERROR` record of that category and exit 1
   with no output file written;
 - flags apply left to right, and `-W NAME`, `-WNAME`, `-W no-NAME`,
@@ -381,6 +382,65 @@ def check_build(lane, clean, prefixed):
                and lines(out, "ERROR"), "a build under -W borrow-prefix stops before codegen: %s" % (out + err)[-200:])
     code, out, err = sawc(["build", "-O0", "-W", "borrow-prefix", clean, "-o", exe])
     lane.check(code == 0 and os.path.exists(exe), "a build under -W borrow-prefix links a clean program")
+
+
+CASES_MODULE = """public func area() -> Int { 4 }
+
+@test "one" {
+    assert(area() == 4)
+}
+
+@test "two" {
+    assert(area() > 0)
+}
+"""
+
+CASES_MAIN = """import shapes.{area}
+
+func main() {
+    while true { break }
+    print(area())
+}
+"""
+
+
+def check_build_warning(lane):
+    """`unrun-test`, the one category a build warns of with no flag: on standard error and with exit 0, until a flag
+    that takes it in turns it into a refusal or off. Flags for other categories leave it."""
+    write("cases/shapes.saw", CASES_MODULE)
+    main = write("cases/main.saw", CASES_MAIN)
+    exe = os.path.join(WORK, "cases-exe")
+    builds = [
+        ([], 0, 1), (["-W", "while-true"], 1, 1), (["-Wno-style"], 0, 1), (["-Wno-unrun-test"], 0, 0), (["-W", "no-unrun-test"], 0, 0),
+        (["-Wno-suspicious"], 0, 0), (["-Wno-all"], 0, 0), (["-W", "unrun-test"], 1, 0), (["-W", "suspicious"], 1, 0), (["-Wall"], 1, 0),
+        (["-W", "unrun-test", "-Wno-unrun-test"], 0, 0), (["-Wno-unrun-test", "-W", "unrun-test"], 1, 0),
+    ]
+    for flags, want, warned in builds:
+        code, out, err = sawc(["build", "--diagnostics=records"] + flags + [main, "-o", exe])
+        label = "`sawc build %s` over `@test` cases" % " ".join(flags)
+        found = [l for l in lines(err, "WARNING") if l.split("\t")[1] == "unrun-test"]
+        lane.check(code == want, "%s exits %d, not %d: %s" % (label, code, want, (out + err)[-200:]))
+        lane.check(len(found) == warned and len(lines(err, "WARNING")) == warned and not lines(out, "WARNING"),
+                   "%s: %d warnings on standard error, not %d: %s" % (label, len(found), warned, err[:200]))
+        if found:
+            lane.check(err.startswith("FILE\t") and "shapes.saw:3:1\t" in found[0] and "2 `@test` cases" in found[0],
+                       "%s: one line for the file, at its first case: %s" % (label, err[:200]))
+        refused = [l.split("\t")[1] for l in lines(out, "ERROR")]
+        lane.check(("unrun-test" in refused) == (want == 1 and not warned), "%s: refused by %s" % (label, refused))
+    # Another package's file is its own business, until a flag names the package.
+    write("casesdep/far/lib.saw", CASES_MODULE)
+    user = write("cases/user.saw", "import far.lib.{area}\n\nfunc main() { print(area()) }\n")
+    far = ["--module-path", "far=" + os.path.relpath(os.path.join(WORK, "casesdep/far"), REPO)]
+    for flags, warned in (([], 0), (["--lint-module", "far"], 1)):
+        code, out, err = sawc(["build", "--diagnostics=records"] + far + flags + [user, "-o", exe])
+        lane.check(code == 0 and len(lines(err, "WARNING")) == warned, "another package's `@test` cases, with %s: %d, %s" % (flags, code, (out + err)[:200]))
+    code, out, err = sawc(["build", "--diagnostics=text", main, "-o", exe])
+    lane.check(code == 0 and "shapes.saw:3:1: warning: this file has 2 `@test` cases" in err and not out,
+               "the warning as text, on standard error: %d, %s" % (code, (out + err)[:200]))
+    code, out, err = sawc(["build", "--emit-ll", main])
+    quiet = sawc(["build", "--emit-ll", "-Wno-unrun-test", main])
+    lane.check(code == 0 and lines(err, "WARNING") and out == quiet[1] and not quiet[2],
+               "the module `--emit-ll` prints is whole beside the warning: %d, %s" % (code, err[:200]))
 
 
 def check_typecheck(lane, prefixed):
@@ -1300,6 +1360,7 @@ def run():
         check_exit_codes(lane, clean, prefixed, broken)
         check_flags(lane, clean, prefixed)
         check_build(lane, clean, prefixed)
+        check_build_warning(lane)
         check_typecheck(lane, prefixed)
         check_quiet(lane, clean, uses_dep)
         check_categories(lane)

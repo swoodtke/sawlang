@@ -1,0 +1,14 @@
+// refuses: member.through-pointer at 13:14
+// flags: --std-root std
+// errors: 1
+// a field of the payload read through an Optional `Box`: the advice keeps the `?`
+// message: not of the `Box`; reach it with `b?.value().x`
+
+struct Point {
+    x: Int
+}
+
+func main() {
+    let b: Box<Point>? = try! Box<Point>.make(Point(x: 1))
+    print(b?.x ?? 0)
+}

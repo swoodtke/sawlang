@@ -79,9 +79,15 @@ func main() {
     let lint = lint_flags(&mixed, &known, false)
     assert(words(&lint).equals("-W style -W docs -W no-naming-case "), "lint: {words(&lint)}")
 
-    // `blade build`: only deny is on, warn and allow are off.
+    assert(known.group_of.len() == 4 && (known.group_of.get(2) ?? "").equals("style"), "each category has its group")
+
+    // `blade build`: deny is on and allow off, category by category, and warn
+    // has no word: one would end a warning the build makes of itself.
     let build = lint_flags(&mixed, &known, true)
-    assert(words(&build).equals("-W style -W no-docs -W no-naming-case "), "build: {words(&build)}")
+    assert(words(&build).equals("-W while-true -W no-naming-case "), "build: {words(&build)}")
+    let warned = LintConfig(deny: ["style"], warn: ["while-true", "migration"], allow: ["all"])
+    let warned_flags = lint_flags(&warned, &known, true)
+    assert(words(&warned_flags).equals("-W naming-case -W no-missing-docs "), "warn has no word: {words(&warned_flags)}")
 
     // A denied category follows an allowed group, whichever list is first.
     let late = LintConfig(deny: ["while-true"], warn: [], allow: ["style"])

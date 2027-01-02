@@ -168,6 +168,12 @@ public func asserts_verdict(p: &var TcProgram, target: &var Target, cond: Int, m
     p.measured_values = Vector<Int>()
     var j = 0
     while j < measures.len() {
+        // A type already refused where it was written holds the one error.
+        if p.has_error(types[j]) {
+            p.measured_nodes = Vector<Int>()
+            p.measured_values = Vector<Int>()
+            return AssertsVerdict(rule: "", message: "")
+        }
         let l = target.layout(&var p, types[j])
         let why = target.reason_of(&l)
         if l.overflow {
@@ -177,7 +183,7 @@ public func asserts_verdict(p: &var TcProgram, target: &var Target, cond: Int, m
         }
         if why.len() > 0 {
             var msg = StringBuilder()
-            try! msg.append("a layout this `static_assert` measures is not in the bootstrap slice yet: ")
+            try! msg.append("a layout this `static_assert` measures is not built yet: ")
             try! msg.append(why)
             p.measured_nodes = Vector<Int>()
             p.measured_values = Vector<Int>()

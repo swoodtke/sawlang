@@ -1,0 +1,9 @@
+// refuses: member.unknown at 8:45
+// flags: --std-root std
+// a `private` field of the payload named on its `Box` from another module: `value()` would not show it, so nothing says that there is one
+// message: has no member `secret` this module can see
+import keys.{Key}
+
+func main() {
+    print((try! Box<Key>.make(Key.fresh())).secret)
+}

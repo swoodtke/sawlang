@@ -35,6 +35,8 @@ public static TC_WALK_PLAIN_COPY: Int = 19
 // own storage (`holds_memory_marker`).
 public static TC_WALK_READ_ONLY: Int = 20
 public static TC_WALK_WRITE_ONLY: Int = 21
+// The `any Trait` a type holds as an argument, its TypeId and one, 0 for none.
+public static TC_WALK_ANY_ARGUMENT: Int = 22
 
 // How deeply a type that a derivation reaches may nest before it is refused
 // (spec, "Instantiation depth is bounded").

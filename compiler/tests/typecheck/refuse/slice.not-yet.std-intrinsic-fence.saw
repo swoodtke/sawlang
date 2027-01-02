@@ -1,5 +1,5 @@
 // refuses: slice.not-yet at 6:5
-// message: the compiler intrinsic `__saw_atomic_fence_seq_cst` is not in the bootstrap slice yet
+// message: the compiler intrinsic `__saw_atomic_fence_seq_cst` is not built yet
 
 // A user module never sees a std intrinsic (SL-1202).
 func main() {

@@ -1,0 +1,13 @@
+// refuses: type.any-position at 11:25
+// errors: 1
+// an `any Trait` as a type argument of anything but `Box`
+// message: is written as a type argument, and an `any Trait` stands only behind a reference or inside a `Box`
+
+trait Shape {
+    func area(&self) -> Int
+}
+
+func main() {
+    var shapes = Vector<any Shape>()
+    print(1)
+}

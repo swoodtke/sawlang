@@ -92,7 +92,7 @@ extension MirProgram {
         b = 0
         while b < n_blocks {
             if before[b] && after[b] {
-                self.not_yet_at(f, info.root, "an accessor whose code after `lend` is reachable without lending")
+                self.not_yet_at(f, info.root, "an accessor whose code after `lend` is reachable without lending (SL-1025)", instead: "choose the place first, then `lend` it once")
                 return
             }
             b = b + 1
@@ -180,9 +180,9 @@ extension MirProgram {
     }
 
     // A refusal in function `f`, at node `node`.
-    public func not_yet_at(&var self, f: Int, node: Int, what: String) {
+    public func not_yet_at(&var self, f: Int, node: Int, what: String, instead: String = "") {
         let outer = self.refused
-        self.not_yet(node, what)
+        self.not_yet(node, what, instead: instead)
         self.refused = outer
         var info = self.funcs[f]
         info.refused = true

@@ -1,0 +1,18 @@
+// warns: 1
+// lint: unrun-test
+// fix: none
+// a file holding `@test` cases is noted once, with the number it holds: a build
+// leaves them out and no runner runs them yet (SL-708)
+// message: this file has 2 `@test` cases, and this build does not run them (SL-708): a test is a program under `tests/`, which `blade test` runs
+
+@test "first" {
+    assert(1 + 1 == 2)
+}
+
+@test "second" {
+    assert(2 + 2 == 4)
+}
+
+func main() {
+    print(1)
+}

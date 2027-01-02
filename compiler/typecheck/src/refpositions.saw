@@ -11,14 +11,14 @@ import sawresolve.collect.{res_is_top_level}
 import sawresolve.dump.{res_sort_strings}
 import sawresolve.kinds.{res_is_type_alt}
 import sawresolve.layer.{FrontLayer}
-import sawresolve.model.{ResDeclKind}
+import sawresolve.model.{ResBindKind, ResDeclKind}
 import sawtypecheck.checks.{tc_check_unsafe}
 import sawtypecheck.model.{TC_EFFECT_BORROWS, TC_FLAG_BORROWS_STRUCT, TcRole, TcUse}
 import sawtypecheck.nodetable.{TcNodeTable, tc_node_table}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.types.{TcKind}
-import sawtypecheck.walks.{TC_WALK_REFERENCE}
+import sawtypecheck.walks.{TC_WALK_ANY_ARGUMENT, TC_WALK_REFERENCE}
 
 // Runs every reference-position check over the modules checked in full.
 public func tc_check_reference_positions(p: &var TcProgram, layer: &FrontLayer) {
@@ -143,6 +143,7 @@ extension TcProgram {
             }
             let hit = self.reference_in(t, tc_ref_allow(pos))
             if hit.ty < 0 {
+                self.refuse_any_argument(m, at, t, pos, &parents)
                 continue
             }
             if pos == TcRefPosition.BorrowingField && hit.within == TcRefWithin.Top {
@@ -155,6 +156,82 @@ extension TcProgram {
                 self.refuse_reference(m, at, t, hit, tc_ref_position_text(pos))
             }
         }
+    }
+
+    // An `any Trait` written as a type argument of anything but `Box`, as in
+    // `Vector<any Shape>`: it stands only behind a reference or in a `Box`
+    // (spec, `any Trait` existentials). The other positions the spec names
+    // are still open. (SL-1013)
+    func refuse_any_argument(&var self, m: Int, at: Int, t: Int, pos: TcRefPosition, parents: &TcNodeTable<Int>) {
+        var found = self.any_argument_in(t)
+        if found < 0 && pos == TcRefPosition.TypeArgument && self.types.ty(t).kind == TcKind.Any {
+            // `Vector<any Shape>()`: the argument stands at the head's name.
+            let head = parents[at]
+            let b = self.binding_at(self.res.first_leaf(head))
+            if not (b.kind == ResBindKind.Decl && b.decl == self.known.box) {
+                found = t
+            }
+        }
+        if found < 0 {
+            return
+        }
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(self.type_text(found))
+        try! msg.append("` is written as a type argument")
+        if found != t {
+            try! msg.append(" in `")
+            try! msg.append(self.type_text(t))
+            try! msg.append("`")
+        }
+        try! msg.append(", and an `any Trait` stands only behind a reference or inside a `Box`: write `Box<")
+        try! msg.append(self.type_text(found))
+        try! msg.append(">` (SL-1013)")
+        self.refuse_in(m, at, "type.any-position", msg.build())
+    }
+
+    // The first `any Trait` type `t` holds as an argument of a type other than
+    // `Box`, or -1. The answer is kept by TypeId, as `reference_part` keeps
+    // its own: a type may reach one part by more paths than can be walked.
+    func any_argument_in(&var self, t: Int) -> Int {
+        if t < 0 {
+            return -1
+        }
+        let known = self.walks.get(t, TC_WALK_ANY_ARGUMENT)
+        if known >= 0 {
+            return known - 1
+        }
+        let found = self.any_argument_of_parts(t)
+        self.walks.set(t, TC_WALK_ANY_ARGUMENT, found + 1)
+        found
+    }
+
+    func any_argument_of_parts(&var self, t: Int) -> Int {
+        let info = self.types.ty(t)
+        if info.kind == TcKind.Ref || info.kind == TcKind.Slice || info.kind == TcKind.Array {
+            return self.any_argument_in(info.b)
+        }
+        if info.kind != TcKind.Nominal && info.kind != TcKind.Tuple {
+            return -1
+        }
+        // A raw pointer to an erased value is the C ABI's to refuse.
+        let boxed = info.kind == TcKind.Nominal && (info.decl == self.known.box || self.name_text(self.res.decls[info.decl].name).starts_with("Unsafe"))
+        var k = 0
+        while k < info.count {
+            let arg = self.types.arg(t, k)
+            k = k + 1
+            if arg < 0 {
+                continue
+            }
+            if self.types.ty(arg).kind == TcKind.Any && info.kind == TcKind.Nominal && not boxed && info.decl != self.known.optional {
+                return arg
+            }
+            let deeper = self.any_argument_in(arg)
+            if deeper >= 0 {
+                return deeper
+            }
+        }
+        -1
     }
 
     // The position written type node `at` stands in, read off its parent.

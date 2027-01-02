@@ -723,7 +723,8 @@ extension TcProgram {
     // applied to a parameter for each of its own; a bare head over a generic
     // type, an alias, a function, a static, a module or an enum's case is
     // refused at the name, and a refused extension's members are never
-    // registered or checked. A trait is not in the slice yet. (SL-1453)
+    // registered or checked. A trait is refused with where its default
+    // methods go. (SL-1453)
     // ENTRY POINTS:
     //     build_extension
     func check_extension_name(&var self, d: Int, head: Int) -> Int {
@@ -750,6 +751,8 @@ extension TcProgram {
                 self.refuse_extension_alias(leaf, b.decl)
             } else if kind == ResDeclKind.Static || kind == ResDeclKind.Extern || kind == ResDeclKind.Func || kind == ResDeclKind.BuiltinFunc {
                 self.refuse_extension_not_type(leaf, if kind == ResDeclKind.Static { "a static" } else { "a function" })
+            } else if kind == ResDeclKind.Trait {
+                self.refuse_extension_of_trait(leaf, b.decl)
             } else {
                 self.not_in_slice(head, Alt.Decl_Extension)
             }
@@ -819,6 +822,27 @@ extension TcProgram {
         try! msg.append("` could never be called with one: write a function that takes the pointer")
         self.refuse(leaf, "extension.pointer-method", msg.build())
         true
+    }
+
+    // An extension of a trait: a default method goes in the trait's body, and
+    // where that is std's, a function with the bound does its work.
+    func refuse_extension_of_trait(&var self, leaf: Int, t: Int) {
+        let name = self.text(self.current, leaf)
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(name)
+        try! msg.append("` is a trait, and only a type can be extended: ")
+        let owner = self.res.module_name(self.res.decls[t].module)
+        if owner.starts_with("std.") {
+            try! msg.append("the trait's body is std's, so write a function with the bound, `func name<T: ")
+            try! msg.append(name)
+            try! msg.append(">(value: &T) -> String \{ ... \}`")
+        } else {
+            try! msg.append("a method every conformer gets goes in the trait's body, `trait ")
+            try! msg.append(name)
+            try! msg.append(" \{ func name(&self) -> String \{ ... \} \}`")
+        }
+        self.refuse(leaf, "type.not-a-type", msg.build())
     }
 
     // A head that names something no extension attaches to, so none of its

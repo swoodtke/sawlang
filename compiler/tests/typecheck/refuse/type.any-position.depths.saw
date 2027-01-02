@@ -1,0 +1,16 @@
+// refuses: type.any-position at 10:11
+// errors: 5
+// an `any Trait` as a type argument at every depth a written type has: behind a
+// reference, in another argument, a tuple, a result and a function type
+// message: is written as a type argument in
+trait Shape {
+    func area(&self) -> Int
+}
+
+func a(v: &Vector<any Shape>) {}
+func b(v: &Vector<Vector<any Shape>>) {}
+func c(v: &(Int, Arc<any Shape>)) {}
+func d() -> Result<any Shape, String> { "no" }
+func e(f: (Vector<any Shape>) -> Int) {}
+
+func main() {}

@@ -947,6 +947,8 @@ among its prose:
 - `// speeds: -O0 -O2`, the levels sawc builds it at, each a build held whole
   (a read of an uninitialised local can pass at one level and not another);
 - `// prints: LINE`, a line of its standard output, in order;
+- `// warns: TEXT`, on a `stated` probe, text of a warning its build prints, one
+  line for each warning in order; a probe stating none builds with nothing printed;
 - `// exits: N`, on a `stated` probe, the exit status its run ends with, 0 to
   255, where a probe stating none must exit 0;
 - `// stderr: LINE`, on a `stated` probe, a line of its standard error, in
@@ -972,7 +974,7 @@ among its prose:
 
 | kind | sawc at each speed | its lines |
 |---|---|---|
-| `stated` | builds it with nothing printed; the binary prints exactly its `// prints:` lines, writes exactly its `// stderr:` lines on standard error when it states any, and exits with its `// exits:` status, else 0, and with `// leaks: none` leaks nothing | `prints` and `stderr`, at least one between them; at most one `exits`; at most one `leaks` |
+| `stated` | builds it with nothing printed but a warning for each `// warns:` line; the binary prints exactly its `// prints:` lines, writes exactly its `// stderr:` lines on standard error when it states any, and exits with its `// exits:` status, else 0, and with `// leaks: none` leaks nothing | `prints` and `stderr`, at least one between them; at most one `exits`; at most one `leaks`; any `warns` |
 | `panics` | builds it with nothing printed; the binary prints exactly its `// prints:` lines on standard output and one `panic at` line holding the `// panics:` text on standard error, followed by nothing or by the panic path's task dump (its header, then each task's line and its frame lines), and aborts | `prints`, any number; one `panics` |
 | `link-fails` | does not link it: the build prints no refusal, and the linker names every `// undefined:` symbol undefined | `undefined`, at least one |
 | `custom` | whatever its function in `run_lane.py`'s `CUSTOM_PROBES` checks | `probe` and `about`; at most one `c helper`, which its function links |

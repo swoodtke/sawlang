@@ -5820,7 +5820,7 @@ extension TcProgram {
         if not self.refuse_type_member(leaf, t, name, false) {
             if found.len() > 0 {
                 self.not_in_slice(e, Alt.Expr_Member)
-            } else {
+            } else if not self.refuse_field_through_pointer(leaf, e, t, name) {
                 self.refuse_unknown_member(leaf, t)
             }
         }
@@ -7559,7 +7559,9 @@ extension TcProgram {
             // The merged home would be the fallback's type, and no adjustment
             // widens a payload inside its Optional.
             if self.widens_losslessly(payload, fallback) {
-                self.not_yet(e, "a `??` whose fallback is wider than the optional's payload")
+                let wide = self.type_text(fallback)
+                self.not_yet(e, "a `??` whose fallback is wider than the optional's payload",
+                             instead: "widen the payload first, as `let wide: {wide}? = if let x = o \{ x \} else \{ None \}`")
                 let poisoned = self.error_type
                 return self.set_type(e, poisoned, false)
             }
@@ -8753,8 +8755,8 @@ extension TcProgram {
             try! what.append("`")
             k = k + 1
         }
-        try! what.append("), which its `error` holds as their union,")
-        self.not_yet(e, what.build())
+        try! what.append("), which its `error` holds as their union (SL-680),")
+        self.not_yet(e, what.build(), instead: "write a block for each error type, or an inline `catch` after each `try`")
     }
 
     // A tuple: each element, against the expected tuple's element when one
@@ -9675,7 +9677,7 @@ extension TcProgram {
             try! params.push(t)
         }
         let short = fwant >= 0 && params.len() < self.types.ty(fwant).count
-        if short {
+        if short && not (params.len() == 0 && self.holds_refused_shorthand(e)) {
             self.refuse_short_list(e, params.len(), fwant)
         }
         var result = -1
@@ -9746,6 +9748,31 @@ extension TcProgram {
         let t = if short { self.error_type } else { self.mk_func(&params, result, effects) }
         self.closure_never = never
         self.set_type(e, t, false)
+    }
+
+    // Whether the own body of closure `e`, which lists no parameter, holds a
+    // `$k` that resolve refused as no parameter, as `$00` or `$256`: that
+    // refusal says what is wrong, so the closure's missing list is not asked
+    // for as well. A nested closure's body is not its own.
+    func holds_refused_shorthand(&self, e: Int) -> Bool {
+        let n = self.res.child_count(e)
+        var k = 0
+        while k < n {
+            let c = self.res.child(e, k)
+            k = k + 1
+            if self.res.is_leaf(c) || self.has_alt(c, Alt.Expr_Closure) {
+                continue
+            }
+            if self.has_alt(c, Alt.Expr_Name) {
+                let name = self.text(self.current, self.res.first_leaf(c))
+                if res_is_shorthand(&name) {
+                    return true
+                }
+            } else if self.holds_refused_shorthand(c) {
+                return true
+            }
+        }
+        false
     }
 
     // Whether closure parameter leaf `leaf` is one that a shorthand closure
@@ -12956,7 +12983,7 @@ extension TcProgram {
         if boxed && (text.equals("is") || text.equals("take")) {
             self.set_use(base, TcUse.Borrow)
             self.type_args_alone(&args)
-            self.not_yet(e, "downcasting an erased box with `is` or `take`")
+            self.not_yet(e, "downcasting an erased box with `is` or `take` (SL-745)", instead: "give what must be told apart an enum, and `match` it")
             let poisoned = self.error_type
             return self.set_type(e, poisoned, false)
         }
@@ -13121,6 +13148,64 @@ extension TcProgram {
         }
         self.refuse(leaf, "member.through-pointer", msg.build())
         true
+    }
+
+    // A field of the payload written on its `Box` or `Arc`, read or stored,
+    // is refused as `refuse_through_pointer` refuses a method: the payload
+    // is reached by `value()`. Says whether it refused.
+    func refuse_field_through_pointer(&var self, leaf: Int, e: Int, t: Int, name: Int) -> Bool {
+        let d = self.nominal_decl(t)
+        if d < 0 || (d != self.known.box && d != self.known.arc) || self.nominal_args(t).len() == 0 {
+            return false
+        }
+        let payload = self.arg_of(t, 0)
+        let inner = self.nominal_decl(payload)
+        let field = if inner >= 0 { self.field_named(inner, name) } else { -1 }
+        let base = self.res.first_node_child(e)
+        if field < 0 || base < 0 || not self.sees_member(inner, name, field) {
+            return false
+        }
+        let arc = d == self.known.arc
+        let pointer = if arc { "Arc" } else { "Box" }
+        let receiver = self.text(self.current, base)
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(self.name_text(name))
+        try! msg.append("` is a field of the payload, `")
+        try! msg.append(self.type_text(payload))
+        try! msg.append("`, not of the `")
+        try! msg.append(pointer)
+        try! msg.append("`; reach it with `")
+        try! msg.append(receiver)
+        if self.has_alt(e, Alt.Expr_OptionalMember) {
+            try! msg.append("?")
+        }
+        try! msg.append(".value().")
+        try! msg.append(self.name_text(name))
+        try! msg.append("`")
+        if arc {
+            try! msg.append(" to read it; every handle names the payload, so write to it through a lock, `Arc<Mutex<T>>`, or on a `var` handle that is the only strong owner, as `if &var p = ")
+            try! msg.append(receiver)
+            try! msg.append(".unique() \{ p.")
+            try! msg.append(self.name_text(name))
+            try! msg.append(" = … \}`")
+        }
+        self.refuse(leaf, "member.through-pointer", msg.build())
+        true
+    }
+
+    // Whether the body being checked sees member declaration `d` of type
+    // `owner` under `name`: a `private` field is no news to another module.
+    func sees_member(&var self, owner: Int, name: Int, d: Int) -> Bool {
+        let seen = self.members_in_phase(owner, name, self.current, self.current_test)
+        var k = 0
+        while k < seen.len() {
+            if self.members[seen[k]].decl == d {
+                return true
+            }
+            k = k + 1
+        }
+        false
     }
 
     // The node call `e`'s receiver is read from, or -1 for a call with
@@ -13896,7 +13981,7 @@ extension TcProgram {
             // One solve holds one declaration's parameters, and this call
             // would need the type's and the method's at once.
             self.type_args_alone(&args)
-            self.not_yet(e, "a generic static method called on a generic type written without its type arguments")
+            self.not_yet(e, "a generic static method called on a generic type written without its type arguments (SL-657)", instead: "write them, as in `Tag<Int>.pair(…)`")
             let poisoned = self.error_type
             return self.set_type(e, poisoned, false)
         }
@@ -14003,7 +14088,7 @@ extension TcProgram {
         if d < 0 || error < 0 || result < 0 {
             // The brace is still checked whole: Stage 0's std declares no
             // `SystemError`, and its summary table is what a body there reads.
-            self.refuse(e, "slice.not-yet", "`Thread.spawn` under a std root that declares no `Thread` or `SystemError` is not in the bootstrap slice yet")
+            self.refuse(e, "slice.not-yet", "`Thread.spawn` under a std root that declares no `Thread` or `SystemError` is not built yet")
             let poisoned = self.error_type
             return self.set_type(e, poisoned, false)
         }
@@ -16582,7 +16667,7 @@ extension TcProgram {
         try! msg.append(self.unformed_type_text(d))
         try! msg.append("` from ")
         try! msg.append(self.unavailable_std_text())
-        try! msg.append(", a module the parser refuses, so this call is not in the bootstrap slice yet")
+        try! msg.append(", a module the parser refuses, so this call is not built yet")
         self.refuse(e, "slice.not-yet", msg.build())
         try! self.skipped.push(e)
     }
@@ -17264,7 +17349,7 @@ extension TcProgram {
         }
         let own = self.default_literal_type(value)
         if own < 0 {
-            self.not_yet(value, "a default value of a type parameter's type that is no literal and no `None`")
+            self.not_yet(value, "a default value of a type parameter's type that is no literal and no `None`", instead: "declare an overload without the parameter")
             let poisoned = self.error_type
             let _ = self.set_type(value, poisoned, false)
             return
@@ -18042,9 +18127,9 @@ extension TcProgram {
         }
         if not (printing || name.equals("panic") || name.equals("assert")) {
             var msg = StringBuilder()
-            try! msg.append("`")
+            try! msg.append("the compiler intrinsic `")
             try! msg.append(name)
-            try! msg.append("` is outside the sync-only bootstrap slice")
+            try! msg.append("` is not built yet")
             self.refuse(e, "slice.not-yet", msg.build())
             try! self.skipped.push(e)
             let poisoned = self.error_type
@@ -21157,12 +21242,17 @@ extension TcProgram {
         self.refuse(e, "result.discarded", msg.build())
     }
 
-    // A body construct outside the bootstrap slice, named by what it is
-    // rather than by one grammar alternative; nothing under it is verified.
-    func not_yet(&var self, e: Int, what: String) {
+    // A body construct that is not built yet, named by what it is
+    // rather than by one grammar alternative, with what to write `instead`
+    // when there is something; nothing under it is verified.
+    func not_yet(&var self, e: Int, what: String, instead: String = "") {
         var msg = StringBuilder()
         try! msg.append(what)
-        try! msg.append(" is not in the bootstrap slice yet")
+        try! msg.append(" is not built yet")
+        if instead.len() > 0 {
+            try! msg.append(": ")
+            try! msg.append(instead)
+        }
         self.refuse(e, "slice.not-yet", msg.build())
         try! self.skipped.push(e)
     }
@@ -23079,6 +23169,9 @@ extension TcProgram {
             try! out.append("has no parameter labeled `")
             try! out.append(self.name_text(args.labels[detail]))
             try! out.append("`")
+            if self.name_text(args.labels[detail]).equals("default") && self.cand_text(c).contains(".[](") {
+                try! out.append(": a default for a missing key, `m[k, default: e]`, is not built yet (SL-990); write `m.get(k) ?? e`")
+            }
         } else {
             try! out.append("takes the label `")
             try! out.append(self.name_text(args.labels[detail]))

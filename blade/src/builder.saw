@@ -1457,19 +1457,22 @@ extension Builder {
     }
 
     // The words the root's `[lint]` table adds to a sawc call: its `-W` flags
-    // (`build` says whether the call is `sawc build`, where only `deny` is on),
+    // (`build` says whether the call is `sawc build`, which `warn` leaves alone),
     // then `--lint-module` for the package's own name, which Blade maps with
     // `--module-path` and which sawc therefore reports only when asked. A
-    // build with nothing denied gets no words, since every category is off in
-    // `sawc build` already. The caller puts them after the machine flags and
-    // module paths, and before any flag the user gave.
-    func lint_arguments(&self, build: Bool) -> Result<Vector<String>, BuildError> {
+    // build that denies or allows nothing gets the `--lint-module` alone: every
+    // category but `unrun-test` is off in `sawc build`, and that one warns of
+    // the package's own files with no flag. The caller puts them after the
+    // machine flags and module paths, and before any flag the user gave.
+    public func lint_arguments(&self, build: Bool) -> Result<Vector<String>, BuildError> {
         var words = Vector<String>()
         let config = match load_lint(&self.manifest) {
             case Ok(found) -> move found,
             case Err(e) -> { return BuildError(msg: "{e}") }
         }
-        if build && config.deny.len() == 0 {
+        if build && config.deny.len() == 0 && config.allow.len() == 0 {
+            try! words.push("--lint-module")
+            try! words.push(self.manifest.name())
             return move words
         }
         if not config.is_empty() {
